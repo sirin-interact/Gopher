@@ -88,6 +88,6 @@ func (im *Image) Levels(l Light, i int) *Levels {
 
 // HeightWords returns the packed height map in the form used on disk.
 func (im *Image) HeightWords(kind uint8) []uint64 {
-	at := im.Sections()*sectionSize + int(kind)*wordsPerMap*8
+	at := im.Sections()*sectionSize + int(placeOf[kind&7])*wordsPerMap*8
 	return unsafe.Slice((*uint64)(unsafe.Pointer(&im.Data[at])), wordsPerMap)[:im.Dim.mem.heights.words]
 }

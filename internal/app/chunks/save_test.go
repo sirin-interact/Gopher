@@ -249,6 +249,44 @@ func TestAutoSaveIsSpreadOverItsInterval(t *testing.T) {
 	}
 }
 
+// TestSectionsShrinkAgain builds something in every chunk and removes it while nothing is saved.
+func TestSectionsShrinkAgain(t *testing.T) {
+	f := open(t)
+	f.Ticket(f.level(0), at(0, 0), 5, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 5) })
+	f.SetAutoSave(false)
+	edited := func(state registry.State) func() {
+		return func() {
+			around(at(0, 0), 5, func(p geom.ChunkPos, _ int) { f.put(geom.BlockPos{X: p.X*16 + 1, Y: 56, Z: p.Z*16 + 1}, state) })
+		}
+	}
+	large := func() (n int) {
+		for _, c := range f.levels[0].loaded {
+			if c.column.Blocks(int(56-c.column.Dim.MinY)>>4+1).Bits != 0 {
+				n++
+			}
+		}
+		return n
+	}
+	if n := large(); n != 0 {
+		t.Fatalf("something is in %d chunks already", n)
+	}
+	f.tick(edited(stone))
+	f.tick(edited(air))
+	if n := large(); n < 100 {
+		t.Fatalf("only %d chunks need more memory now", n)
+	}
+	most := 0
+	for range 2 * tidyEvery { // whoever takes the place of a chunk that has left may miss a turn
+		before := large()
+		f.tick()
+		most = max(most, before-large())
+	}
+	if n := large(); n != 0 || most > 1 {
+		t.Fatalf("%d chunks still need more memory, and %d had their turn in one tick", n, most)
+	}
+}
+
 func (f *fixture) dirty() (n int) {
 	for _, c := range f.levels[0].loaded {
 		if c.column.Dirty {
