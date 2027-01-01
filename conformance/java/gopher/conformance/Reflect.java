@@ -24,10 +24,15 @@ final class Reflect {
     }
 
     static Class<?> game(String name) {
+        return external("net.minecraft." + name);
+    }
+
+    /** A class of the game or of its libraries. */
+    static Class<?> external(String name) {
         try {
-            return Class.forName("net.minecraft." + name);
+            return Class.forName(name);
         } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("the jars have no class net.minecraft." + name, e);
+            throw new IllegalStateException("the jars have no class " + name, e);
         }
     }
 
