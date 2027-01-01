@@ -23,6 +23,7 @@ func FuzzRead(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(packed)
+	f.Add(nbt.Encode(nil, "", nbt.NewCompound().Put("size", nbt.NewList(nbt.Int, int32(1), int32(1), int32(1)))))
 	f.Fuzz(func(t *testing.T, file []byte) {
 		c, err := Unpack(file)
 		if err != nil {
