@@ -35,6 +35,7 @@ type Reader struct {
 	threshold int
 	limit     int
 	plain     []byte
+	reads     uint64
 }
 
 // NewReader refuses packets above limit bytes, also when they are compressed.
@@ -53,6 +54,9 @@ func (r *Reader) SetDecrypter(dec *crypt.CFB8) {
 	r.dec = dec
 	dec.XORKeyStream(r.buf[r.pos:r.end], r.buf[r.pos:r.end])
 }
+
+// Reads returns how often something has come from the source. What has come at once is there at the same time.
+func (r *Reader) Reads() uint64 { return r.reads }
 
 // Next returns a packet that stays valid until the following call.
 func (r *Reader) Next() ([]byte, error) {
@@ -121,6 +125,7 @@ func (r *Reader) fill(n int) error {
 		}
 		m, err := r.src.Read(r.buf[r.end:])
 		if m > 0 {
+			r.reads++
 			if r.dec != nil {
 				r.dec.XORKeyStream(r.buf[r.end:r.end+m], r.buf[r.end:r.end+m])
 			}

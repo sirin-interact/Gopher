@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
@@ -88,6 +89,8 @@ func (l *link) read(session *login.Session, inbox port.Inbox) error {
 		move = new(in.Move)
 		decode = func(packet []byte) (in.Message, error) { return fast.DecodeInto(packet, move) }
 	}
+	var now time.Duration // when the packets came that are in the buffer
+	seen := uint64(math.MaxUint64)
 	for {
 		packet, err := session.Reader.Next()
 		if errors.Is(err, frame.ErrLength) || errors.Is(err, frame.ErrCompression) {
@@ -96,7 +99,9 @@ func (l *link) read(session *login.Session, inbox port.Inbox) error {
 		if err != nil {
 			return fmt.Errorf("network: %w", err)
 		}
-		now := clock.Now()
+		if reads := session.Reader.Reads(); reads != seen {
+			now, seen = clock.Now(), reads
+		}
 		ok, drop := limit.allow(now, len(packet)), l.DropPackets
 		if ok {
 			ok, drop = kinds.allow(now, packet)

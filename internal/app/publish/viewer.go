@@ -1,6 +1,8 @@
 package publish
 
 import (
+	"iter"
+	"maps"
 	"math"
 	"math/bits"
 	"sort"
@@ -208,6 +210,9 @@ func (v *Viewer) Hides(id entity.UUID) bool {
 	_, hidden := v.hidden[id]
 	return hidden
 }
+
+// Hidden returns what Hide was called for, in no particular order.
+func (v *Viewer) Hidden() iter.Seq[entity.UUID] { return maps.Keys(v.hidden) }
 
 func (v *Viewer) HidesAnybody() bool { return len(v.hidden) > 0 }
 
