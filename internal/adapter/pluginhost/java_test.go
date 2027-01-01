@@ -76,6 +76,13 @@ var (
 		if msg, err := exec.Command(filepath.Join(home, "bin", "javac"+exeSuffix()), args...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("javac: %w\n%s", err, msg)
 		}
+		// Load the generated event classes from one jar, like the real host.
+		// Opening hundreds of files on the first event can trip the watchdog.
+		jar := filepath.Join(out, "peer.jar")
+		if msg, err := exec.Command(filepath.Join(home, "bin", "jar"+exeSuffix()), "--create", "--file", jar, "-C", peerClasses, ".").CombinedOutput(); err != nil {
+			return "", fmt.Errorf("jar: %w\n%s", err, msg)
+		}
+		peerClasses = jar
 		return filepath.Join(home, "bin", "java"+exeSuffix()), nil
 	})
 )

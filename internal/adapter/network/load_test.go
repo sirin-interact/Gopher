@@ -430,6 +430,9 @@ func TestConnectionsLeaveNothing(t *testing.T) {
 		runtime.ReadMemStats(&m)
 		return quiet, m.HeapAlloc
 	}
+	// A disconnect can be the first timestamp the logger formats. Load the
+	// local time zone before measuring. On Windows this can outlast the quiet period.
+	time.Now().Zone()
 	run(warmUp)
 	goroutines, heap := state()
 	run(connects)
