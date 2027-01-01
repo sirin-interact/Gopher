@@ -221,6 +221,7 @@ type Service struct {
 	began     time.Duration             // the tick, on the clock of opt.Now
 	elapsed   int                       // ticks of the clients since the one before
 	players   []*Player                 // in the order they joined
+	tabList   out.PlayerInfo            // scratch for initial lists and latency updates
 	dismissed []*Player                 // who leave as soon as what goes on is over
 	byLevel   map[*tick.Level][]*Player // in the order they entered each level
 	online    atomic.Pointer[[]*Player]
