@@ -75,8 +75,6 @@ import org.bukkit.entity.Stray;
 import org.bukkit.entity.Strider;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.TextDisplay;
-import org.bukkit.entity.Turtle;
-import org.bukkit.entity.Vex;
 import org.bukkit.entity.Vindicator;
 import org.bukkit.entity.Witch;
 import org.bukkit.entity.Wolf;
@@ -920,36 +918,6 @@ final class EntityChecks {
         same(Material.LEGACY_STONE, cart.getDisplayBlock().getItemType());
     }
 
-    /** What the core says about some kinds only. */
-    public static void rareQuestionsAreAnswered() {
-        Pig pig = world().spawn(place(), Pig.class);
-        same(Material.CARROT_ON_A_STICK, pig.getSteerMaterial());
-        same(Material.WARPED_FUNGUS_ON_A_STICK, world().spawn(place(), Strider.class).getSteerMaterial());
-        same(PistonMoveReaction.MOVE, pig.getPistonMoveReaction());
-        ((HostEntity) pig).field("pushed", "IGNORE");
-        same(PistonMoveReaction.IGNORE, pig.getPistonMoveReaction());
-        Object monster = world().spawn(place(), Zombie.class);
-        if (monster instanceof Sound.Source.Provider audible) { // only newer ones are
-            same(Sound.Source.HOSTILE, audible.soundSource());
-        }
-        Boat boat = (Boat) world().spawnEntity(place(), EntityType.OAK_BOAT);
-        same(Boat.Status.NOT_IN_WORLD, boat.getStatus());
-        ((HostEntity) boat).field("afloat", "UNDER_FLOWING_WATER");
-        same(Boat.Status.UNDER_FLOWING_WATER, boat.getStatus());
-        Llama first = world().spawn(place(), Llama.class);
-        Llama second = world().spawn(place(), Llama.class);
-        holds(!second.inCaravan() && !second.hasCaravanTail(), "alone");
-        ((HostEntity) second).field("caravan", Compound.builder().put("ahead", first.getEntityId()).put("behind", -1).build());
-        holds(second.inCaravan() && second.getCaravanHead() == first && second.getCaravanTail() == null, "the last one");
-        Witch witch = world().spawn(place(), Witch.class);
-        holds(witch.getDrinkingPotion().isEmpty(), "she drinks nothing");
-        witch.getEquipment().setItemInMainHand(new ItemStack(Material.POTION));
-        ((HostEntity) witch).field("DATA_USING_ITEM", (byte) 1);
-        same(Material.POTION, witch.getDrinkingPotion().getType());
-        same(Armadillo.State.IDLE, world().spawn(place(), Armadillo.class).getState());
-        same(org.bukkit.Sound.ENTITY_VINDICATOR_CELEBRATE, world().spawn(place(), Vindicator.class).getCelebrationSound());
-    }
-
     /** What the core knows of its beings. */
     public static void beingsTellWhatTheyDo() {
         Wolf wolf = world().spawn(place(), Wolf.class);
@@ -988,17 +956,47 @@ final class EntityChecks {
         guardian.setLaserTicks(40);
         same(List.of(true, 40), List.of(guardian.hasLaser(), guardian.getLaserTicks()));
 
-        Turtle turtle = world().spawn(place(), Turtle.class);
+        var turtle = world().spawn(place(), org.bukkit.entity.Turtle.class);
         holds(!turtle.isGoingHome(), "it stays");
         ((HostEntity) turtle).field("wishes", Compound.of("list",
                 List.of(Compound.builder().put("name", "turtle_go_home").put("runs", (byte) 1).build())));
         holds(turtle.isGoingHome(), "it goes");
-        Vex vex = world().spawn(place(), Vex.class);
+        var vex = world().spawn(place(), org.bukkit.entity.Vex.class);
         holds(!vex.hasLimitedLife() && vex.getSummoner() == null, "it is on its own");
         vex.setLimitedLifetime(true);
         vex.setLimitedLifetimeTicks(50);
         vex.setSummoner(raider);
         same(List.of(true, 50, raider), List.of(vex.hasLimitedLife(), vex.getLifeTicks(), vex.getSummoner()));
+    }
+
+    /** What the core says about some kinds only. */
+    public static void rareQuestionsAreAnswered() {
+        Pig pig = world().spawn(place(), Pig.class);
+        same(Material.CARROT_ON_A_STICK, pig.getSteerMaterial());
+        same(Material.WARPED_FUNGUS_ON_A_STICK, world().spawn(place(), Strider.class).getSteerMaterial());
+        same(PistonMoveReaction.MOVE, pig.getPistonMoveReaction());
+        ((HostEntity) pig).field("pushed", "IGNORE");
+        same(PistonMoveReaction.IGNORE, pig.getPistonMoveReaction());
+        Object monster = world().spawn(place(), Zombie.class);
+        if (monster instanceof Sound.Source.Provider audible) { // only newer ones are
+            same(Sound.Source.HOSTILE, audible.soundSource());
+        }
+        Boat boat = (Boat) world().spawnEntity(place(), EntityType.OAK_BOAT);
+        same(Boat.Status.NOT_IN_WORLD, boat.getStatus());
+        ((HostEntity) boat).field("afloat", "UNDER_FLOWING_WATER");
+        same(Boat.Status.UNDER_FLOWING_WATER, boat.getStatus());
+        Llama first = world().spawn(place(), Llama.class);
+        Llama second = world().spawn(place(), Llama.class);
+        holds(!second.inCaravan() && !second.hasCaravanTail(), "alone");
+        ((HostEntity) second).field("caravan", Compound.builder().put("ahead", first.getEntityId()).put("behind", -1).build());
+        holds(second.inCaravan() && second.getCaravanHead() == first && second.getCaravanTail() == null, "the last one");
+        Witch witch = world().spawn(place(), Witch.class);
+        holds(witch.getDrinkingPotion().isEmpty(), "she drinks nothing");
+        witch.getEquipment().setItemInMainHand(new ItemStack(Material.POTION));
+        ((HostEntity) witch).field("DATA_USING_ITEM", (byte) 1);
+        same(Material.POTION, witch.getDrinkingPotion().getType());
+        same(Armadillo.State.IDLE, world().spawn(place(), Armadillo.class).getState());
+        same(org.bukkit.Sound.ENTITY_VINDICATOR_CELEBRATE, world().spawn(place(), Vindicator.class).getCelebrationSound());
     }
 
     /** Plugins look for these classes before there is any such entity. */

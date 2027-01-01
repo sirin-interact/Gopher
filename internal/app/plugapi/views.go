@@ -76,6 +76,12 @@ var views = map[string]view{
 		}
 		return truth(a.game.Entities.LeavesPeace(e))
 	}},
+	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
+		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
+			return nil
+		}
+		return nbt.NewCompound().PutBool("now", true)
+	}},
 	"weight": {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
 	"gills":  {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
 	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Idle(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
@@ -99,12 +105,6 @@ var views = map[string]view{
 			return []int32{at.X, at.Y, at.Z}
 		}
 		return nil
-	}},
-	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
-		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
-			return nil
-		}
-		return nbt.NewCompound().PutBool("now", true)
 	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
@@ -404,6 +404,23 @@ func verdictOf(v *nbt.Compound) (entity.Verdict, bool) {
 	return entity.Verdict(n), ok && n >= 0 && n <= int32(entity.Always)
 }
 
+// luckView is what the offers of enchanting tables depend on.
+func luckView(_ *API, e *entity.Entity) any {
+	if p := playerIn(e); p != nil {
+		return p.XP.Seed
+	}
+	return nil
+}
+
+func setLuck(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32(theValue)
+	p := playerIn(e)
+	if ok = ok && p != nil; ok {
+		p.XP.Seed = n
+	}
+	return ok
+}
+
 func ticksIn(n int32, ok bool) any {
 	if !ok {
 		return nil
@@ -439,23 +456,6 @@ func beamView(a *API, e *entity.Entity) any {
 func setBeam(a *API, e *entity.Entity, v *nbt.Compound) bool {
 	n, ok := v.Int32("ticks")
 	return ok && a.game.Entities.SetBeam(e, n)
-}
-
-// luckView is what the offers of enchanting tables depend on.
-func luckView(_ *API, e *entity.Entity) any {
-	if p := playerIn(e); p != nil {
-		return p.XP.Seed
-	}
-	return nil
-}
-
-func setLuck(_ *API, e *entity.Entity, v *nbt.Compound) bool {
-	n, ok := v.Int32(theValue)
-	p := playerIn(e)
-	if ok = ok && p != nil; ok {
-		p.XP.Seed = n
-	}
-	return ok
 }
 
 func castView(a *API, e *entity.Entity) any {
