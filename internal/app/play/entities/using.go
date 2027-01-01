@@ -912,7 +912,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		return s.bindCompass(p, slot, st, at)
 	}
 	if s.part(st, cushionPart) != nil {
-		return s.putCushion(p, slot, off, st, at, side)
+		return s.putCushion(p, slot, off, st, at, side, cursor)
 	}
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None {
