@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -140,7 +139,7 @@ func (s *giantJungleTrunk) grow(t *tree, a *Area, r random.Source, height, x, y,
 	s.giantTrunk.grow(t, a, r, height, x, y, z)
 	for h := height - 2 - r.IntN(4); h > height/2; h -= 2 + r.IntN(4) {
 		way := float64(r.Float() * (math.Pi * 2))
-		dx, dz := angle.Cos(way), angle.Sin(way)
+		dx, dz := t.angles.Cos(way), t.angles.Sin(way)
 		var px, pz int32
 		for i := range int32(5) {
 			px, pz = int32(1.5+float32(dx*float32(i))), int32(1.5+float32(dz*float32(i)))

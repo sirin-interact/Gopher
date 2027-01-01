@@ -25,12 +25,37 @@ func (b *Book) coralOf(o *object) *Placed {
 	return p
 }
 
-func (b *Book) coralTree(o *object) (Feature, error) { return coralTree{b.coralOf(o)}, o.end() }
-func (b *Book) coralClaw(o *object) (Feature, error) { return coralClaw{b.coralOf(o)}, o.end() }
+// Up to 26.2 the files did not say what a block of a coral is.
+
+func (b *Book) coralTree(o *object) (Feature, error) {
+	if !o.has("feature") && b.coded {
+		return b.codedCoral(o, treeShape)
+	}
+	return coralTree{b.coralOf(o)}, o.end()
+}
+
+func (b *Book) coralClaw(o *object) (Feature, error) {
+	if !o.has("feature") && b.coded {
+		return b.codedCoral(o, clawShape)
+	}
+	return coralClaw{b.coralOf(o)}, o.end()
+}
+
+// placer puts one block of a coral with what grows on it, or reports that there is no room.
+type placer interface {
+	Place(a *Area, r random.Source, x, y, z int32) bool
+}
 
 func (c coralTree) Place(a *Area, r random.Source, x, y, z int32) bool {
+	return growCoralTree(c.of, a, r, x, y, z)
+}
+func (c coralClaw) Place(a *Area, r random.Source, x, y, z int32) bool {
+	return growCoralClaw(c.of, a, r, x, y, z)
+}
+
+func growCoralTree[P placer](of P, a *Area, r random.Source, x, y, z int32) bool {
 	for range r.IntN(3) + 1 {
-		if !c.of.Place(a, r, x, y, z) {
+		if !of.Place(a, r, x, y, z) {
 			return true
 		}
 		y++
@@ -42,7 +67,7 @@ func (c coralTree) Place(a *Area, r random.Source, x, y, z int32) bool {
 		px, py, pz := x+d[0], y, z+d[1]
 		length, since := r.IntN(5)+2, 0
 		for i := range length {
-			if !c.of.Place(a, r, px, py, pz) {
+			if !of.Place(a, r, px, py, pz) {
 				break
 			}
 			since++
@@ -55,8 +80,8 @@ func (c coralTree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	return true
 }
 
-func (c coralClaw) Place(a *Area, r random.Source, x, y, z int32) bool {
-	if !c.of.Place(a, r, x, y, z) {
+func growCoralClaw[P placer](of P, a *Area, r random.Source, x, y, z int32) bool {
+	if !of.Place(a, r, x, y, z) {
 		return false
 	}
 	way := r.IntN(4)
@@ -79,14 +104,14 @@ func (c coralClaw) Place(a *Area, r random.Source, x, y, z int32) bool {
 			second = r.IntN(3) + 3
 		}
 		for range first {
-			if !c.of.Place(a, r, px, py, pz) {
+			if !of.Place(a, r, px, py, pz) {
 				break
 			}
 			px, py, pz = px+step[0], py+step[1], pz+step[2]
 		}
 		px, py, pz = px-step[0]+ahead[0], py-step[1]+1, pz-step[2]+ahead[1]
 		for range second {
-			if !c.of.Place(a, r, px, py, pz) {
+			if !of.Place(a, r, px, py, pz) {
 				break
 			}
 			if r.Float() < coralRises {

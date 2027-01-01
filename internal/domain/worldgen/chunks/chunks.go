@@ -47,7 +47,8 @@ type Generator struct {
 	plan   *feature.Plan
 	biomes []biome // by number
 	used   []uint16
-	cubes  bool // chunks keep the biomes of cubes of four blocks
+	cubes  bool  // chunks keep the biomes of cubes of four blocks
+	mixed  int64 // the seed as it spreads those to the blocks
 
 	planner *building.Planner // nil without structures
 	starts  [startsWide * startsWide]atomic.Pointer[begun]
@@ -143,7 +144,7 @@ func open(o Options) (*Generator, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Generator{o: o, facts: facts, used: used, cubes: older.Is(o.Files)}
+	g := &Generator{o: o, facts: facts, used: used, cubes: older.Is(o.Files), mixed: climate.Scramble(o.Seed)}
 	reg := o.Data.Reg[biomes]
 	g.biomes = make([]biome, len(reg.Keys))
 	all := make([]string, len(reg.Keys))
@@ -399,6 +400,8 @@ func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
 	a.Warm = g.warmth
 	a.Roof = min(a.Top, g.ground.Top)
 	a.Oldest = g.ground.Oldest()
+	a.Scrambled = g.mixed
+	a.Bright = g.cubes && !a.Oldest // not measured: a world with a sky and the oldest generator, or the other way round
 	return a
 }
 

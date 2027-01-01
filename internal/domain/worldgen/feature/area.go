@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -128,6 +129,8 @@ type Area struct {
 	Chunks      [9]*Chunk
 	Oldest      bool                                      // the world draws its numbers from the oldest generator, as the nether and the end do
 	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
+	Scrambled   int64                                     // what climate.Scramble makes of the seed, for versions whose chunks keep biomes of cubes
+	Bright      bool                                      // every place counts as lit by the sky while the land is made, also in caves: in the overworld before 26.4
 
 	visits []*visit // that nobody uses now
 	blob   blob
@@ -352,11 +355,20 @@ func (a *Area) Height(kind int, x, z int32) int32 {
 	return c.Heights[kind][z&15<<4|x&15]
 }
 
-// Biome returns the number of the biome of a place. Places above and below the world have that of the nearest block.
+// Biome returns the number of the biome of a place. Places above and below the world have that of the nearest block. In versions that keep biomes for cubes only, they
+// have that of the nearest cube for their own height: src/measure/old_who.py of the oracle has 32 wrong blocks of emerald, whose places go up to 480, in 15 areas of 26.3
+// with the nearest block, and none so.
 func (a *Area) Biome(x, y, z int32) uint16 {
 	c := a.chunk(x, z)
 	if c == nil {
 		return 0
+	}
+	if c.Cubes != nil && (y < a.Bottom || y >= a.Top) {
+		qx, qy, qz := climate.Zoom(a.Scrambled, x, y, z)
+		if by := a.chunk(qx<<2, qz<<2); by != nil && by.Cubes != nil {
+			qy = min(max(qy, a.Bottom>>2), a.Top>>2-1) - a.Bottom>>2
+			return by.Cubes[qy<<4|qz&3<<2|qx&3]
+		}
 	}
 	y = min(max(y, a.Bottom), a.Top-1)
 	return c.Biomes[(y-a.Bottom)<<8|z&15<<4|x&15]
