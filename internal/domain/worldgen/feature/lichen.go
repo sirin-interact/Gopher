@@ -1,9 +1,12 @@
 package feature
 
-// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the whole procedure.
-// It has to be derived from measurements anew, see README of the oracle.
+// Measured with src/measure/lich1.py to lich23.py on 153,000 places (labs licha to lichf); lich17 to lich22 asked every block of the game.
+// not measured: growth at the very top and bottom of the world, and what Place reports.
 
 import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -11,156 +14,180 @@ import (
 
 func init() { kinds["multiface_growth"] = (*Book).lichen }
 
-// lichen clings to the sides of blocks: it looks for a place beside the ground and from there may spread once more.
+// lichen is a thin growth on the sides of blocks: glow lichen, or a vein of sculk. It begins with one side, which may bring a second one.
 type lichen struct {
-	block  registry.ID
-	water  registry.ID
-	state  State // dry and without any face
-	faces  []int // of allSides, to which it may cling
-	search int32
-	chance float32
-	on     *Set
-	with   [6][]State // a state of it with one more face, by the order of allSides
-	wet    []State    // the same in water
-	vein   bool
+	first  State       // the states of its own block begin here
+	with   [6][]State  // by side and own state, the state with that side too
+	fresh  [6][2]State // by side, the state with that side alone, dry and wet
+	ways   []geom.Face // the sides that it may begin with. It looks around in the same directions
+	listed *Set        // the blocks that it may begin on
+	holds  [6]*Set     // by side, the blocks with a face that holds it
+	open   *Set        // where it may begin
+	room   *Set        // what it may replace when it spreads
+	wet    *Set        // what leaves water in it
+	chance float32     // that it spreads
 }
+
+// The order of the sides before they are shuffled, for the beginning and for spreading.
+var (
+	lichenWays    = [6]geom.Face{geom.Up, geom.Down, geom.North, geom.East, geom.South, geom.West}
+	lichenSpreads = [6]geom.Face{geom.Down, geom.Up, geom.North, geom.South, geom.West, geom.East}
+)
 
 func (b *Book) lichen(o *object) (Feature, error) {
-	f := &lichen{search: o.integer("search_range", 10), chance: float32(o.number("chance_of_spreading", 0.5))}
-	s, err := b.Parse(o.text("block"))
-	o.fail(err)
-	if o.flag("can_place_on_ceiling", false) {
-		f.faces = append(f.faces, 1)
-	}
-	if o.flag("can_place_on_floor", false) {
-		f.faces = append(f.faces, 0)
-	}
-	if o.flag("can_place_on_wall", false) {
-		f.faces = append(f.faces, 2, 5, 3, 4) // north, east, south, west
-	}
-	f.on, err = b.NamedIn(o.raw("can_be_placed_on"))
-	o.fail(err)
-	if o.err != nil {
-		return nil, o.err
-	}
-	f.block = b.Block(s)
-	wet, err := b.Parse("minecraft:water")
-	o.fail(err)
-	f.water = b.Block(wet)
-	names := [6]string{"down", "up", "north", "south", "west", "east"}
-	for _, n := range names {
-		s = b.With(s, n, "false")
-	}
-	f.state = b.With(s, "waterlogged", "false")
-	f.vein = b.Data.Blocks[f.block].Class == "SculkVeinBlock"
-	f.wet = make([]State, len(b.Data.States))
-	for i, n := range names {
-		f.with[i] = make([]State, len(b.Data.States))
-		for s := range f.with[i] {
-			if b.Block(State(s)) == f.block {
-				f.with[i][s] = b.With(State(s), n, "true")
-				f.wet[s] = b.With(State(s), "waterlogged", "true")
-			}
+	name := o.text("block")
+	f := &lichen{listed: b.named(o, "can_be_placed_on"), chance: float32(o.number("chance_of_spreading", 0.5))}
+	o.integer("search_range", 1) // it never looks further than one block, whatever the range is
+	floor, ceiling, wall := o.flag("can_place_on_floor", false), o.flag("can_place_on_ceiling", false), o.flag("can_place_on_wall", false)
+	for _, side := range lichenWays {
+		if side == geom.Down && floor || side == geom.Up && ceiling || side > geom.Up && wall {
+			f.ways = append(f.ways, side)
 		}
 	}
-	return f, o.end()
+	if err := o.end(); err != nil {
+		return nil, err
+	}
+	if name != "minecraft:glow_lichen" && name != "minecraft:sculk_vein" { // the game refuses resin_clump
+		return nil, fmt.Errorf("%w: growth of %s", ErrUnsupported, name)
+	}
+	bare, err := b.Parse(name + "[down=false,east=false,north=false,south=false,up=false,waterlogged=false,west=false]")
+	if err != nil {
+		return nil, err
+	}
+	own := b.Data.BlockOf(registry.State(bare))
+	f.first = State(own.First)
+	for i, side := range [6]string{"down", "up", "north", "south", "west", "east"} {
+		one := b.With(bare, side, "true")
+		f.fresh[i] = [2]State{one, b.With(one, "waterlogged", "true")}
+		for s := own.First; s < own.First+own.Count(); s++ {
+			f.with[i] = append(f.with[i], b.With(State(s), side, "true"))
+		}
+		f.holds[i] = b.holdsGrowth(geom.Face(i))
+	}
+	return f, b.lichenRoom(f, name == "minecraft:sculk_vein")
 }
 
-func (f *lichen) room(a *Area, s State) bool {
-	return a.IsAir(s) || a.Block(s) == f.water
+// holdsGrowth returns the blocks that hold a growth on one of its sides: with a full face, or with walls that cover the face.
+func (b *Book) holdsGrowth(side geom.Face) *Set {
+	face := block.Opposite(side)
+	s := b.Blocks(nil)
+	for i := range b.Data.States {
+		if at := registry.State(i); b.Table.Sturdy(at, face, block.Full) || block.Covers(block.Whole, face, b.Table.Walls(at), nil) {
+			s.words[i>>6] |= 1 << (i & 63)
+		}
+	}
+	return s
 }
+
+// lichenRoom finds where the growth may be. It begins in air and in water of every level. It spreads into air and still water, and a vein also
+// over everything that gives way to blocks, such as grass and glow lichen, unless that holds another fluid than still water.
+func (b *Book) lichenRoom(f *lichen, vein bool) error {
+	water, err := b.Parse("minecraft:water[level=0]")
+	if err != nil {
+		return err
+	}
+	pool, fluid := b.Block(water), b.Fluid(water).Fluid
+	still := func(s *registry.StateInfo) bool { l := &b.Data.Fluids[s.Fluid]; return l.Source && l.Fluid == fluid }
+	f.wet = b.Where(still)
+	f.open = b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Air != 0 || s.Block == pool })
+	f.room = b.Where(func(s *registry.StateInfo) bool {
+		dry := b.Data.Fluids[s.Fluid].Amount == 0
+		return s.Flags&registry.Air != 0 || still(s) && s.Block == pool || vein && s.Flags&registry.Replaceable != 0 && (dry || still(s))
+	})
+	return nil
+}
+
+// own reports whether a state is growth of the same block.
+func (f *lichen) own(s State) bool { return int(s)-int(f.first) < len(f.with[0]) && s >= f.first }
+
+// has reports whether growth of the same block has a side already.
+func (f *lichen) has(s State, side geom.Face) bool { return f.own(s) && f.with[side][s-f.first] == s }
 
 func (f *lichen) Place(a *Area, r random.Source, x, y, z int32) bool {
-	if !f.room(a, a.Get(x, y, z)) {
+	if !f.open.Has(a.Get(x, y, z)) {
 		return false
 	}
-	var few, other [6]int
-	first := few[:copy(few[:], f.faces)]
-	random.Shuffle(r, first)
-	if f.begin(a, r, x, y, z, first) {
+	var few [6]geom.Face
+	ways := few[:copy(few[:], f.ways)]
+	random.Shuffle(r, ways)
+	if side, ok := f.hold(a, ways, x, y, z); ok {
+		f.begin(a, r, x, y, z, side)
 		return true
 	}
-	for _, way := range first {
-		rest := other[:0]
-		for _, k := range f.faces {
-			if k != way^1 {
-				rest = append(rest, k)
-			}
-		}
-		random.Shuffle(r, rest)
-		d := allSides[way]
-		for k := range f.search {
-			px, py, pz := x+d[0]*(k+1), y+d[1]*(k+1), z+d[2]*(k+1)
-			if s := a.Get(px, py, pz); !f.room(a, s) && a.Block(s) != f.block {
-				break
-			}
-			if f.begin(a, r, px, py, pz, rest) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// begin puts the first face.
-func (f *lichen) begin(a *Area, r random.Source, x, y, z int32, faces []int) bool {
-	for _, k := range faces {
-		d := allSides[k]
-		if !f.on.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
-			continue
-		}
-		if !f.cling(a, x, y, z, k) {
-			return false
-		}
-		if r.Float() < f.chance {
-			f.goOn(a, r, x, y, z, k)
-		}
-		return true
-	}
-	return false
-}
-
-func (f *lichen) may(a *Area, x, y, z int32, face int) bool {
-	s := a.Get(x, y, z)
-	return (a.Block(s) != f.block || f.with[face][s] != s) && a.clings(x, y, z, geom.Face(face))
-}
-
-// cling adds a face at a place, if it finds a hold there.
-func (f *lichen) cling(a *Area, x, y, z int32, face int) bool {
-	if !f.may(a, x, y, z, face) {
-		return false
-	}
-	s := a.Get(x, y, z)
-	if a.Block(s) != f.block {
-		wet := a.Fluid(s).Source
-		if s = f.state; wet {
-			s = f.wet[s]
-		}
-	}
-	a.Set(x, y, z, f.with[face][s])
-	return true
-}
-
-// goOn spreads from a face to the first of its shuffled sides that has room: to another side of the same place, to the next block of the same
-// ground, or around the edge of it.
-func (f *lichen) goOn(a *Area, r random.Source, x, y, z int32, face int) {
-	ways := [6]int{0, 1, 2, 3, 4, 5}
-	random.Shuffle(r, ways[:])
-	here, n := a.Get(x, y, z), allSides[face]
 	for _, way := range ways {
-		if way>>1 == face>>1 || f.with[way][here] == here {
+		var few [6]geom.Face
+		sides := few[:0]
+		for _, side := range f.ways {
+			if side != block.Opposite(way) {
+				sides = append(sides, side)
+			}
+		}
+		random.Shuffle(r, sides)
+		d := allSides[way]
+		px, py, pz := x+d[0], y+d[1], z+d[2]
+		s := a.Get(px, py, pz)
+		if !f.open.Has(s) && !f.own(s) {
+			continue
+		}
+		if side, ok := f.hold(a, sides, px, py, pz); ok && !f.has(s, side) {
+			f.begin(a, r, px, py, pz, side)
+			return true
+		}
+	}
+	return false
+}
+
+// hold returns the first side with a block that the growth may begin on, and whether that holds it. The sides after it are not tried.
+func (f *lichen) hold(a *Area, sides []geom.Face, x, y, z int32) (geom.Face, bool) {
+	for _, side := range sides {
+		d := allSides[side]
+		if s := a.Get(x+d[0], y+d[1], z+d[2]); f.listed.Has(s) {
+			return side, f.holds[side].Has(s)
+		}
+	}
+	return 0, false
+}
+
+// begin grows the first side and, by chance, a second one: the first of the shuffled ways across that has room. This is another side of the same
+// place, the same side of the place beside, or around the edge a side of the block that holds the first one.
+func (f *lichen) begin(a *Area, r random.Source, x, y, z int32, side geom.Face) {
+	f.grow(a, x, y, z, side)
+	if r.Float() >= f.chance {
+		return
+	}
+	ways, e := lichenSpreads, allSides[side]
+	random.Shuffle(r, ways[:])
+	for _, way := range ways {
+		if way>>1 == side>>1 {
 			continue
 		}
 		d := allSides[way]
-		for _, to := range [3]struct {
-			x, y, z int32
-			face    int
-		}{{x, y, z, way}, {x + d[0], y + d[1], z + d[2], face}, {x + d[0] + n[0], y + d[1] + n[1], z + d[2] + n[2], way ^ 1}} {
-			s := a.Get(to.x, to.y, to.z)
-			if (a.IsAir(s) || a.Block(s) == f.block || a.Block(s) == f.water && a.Fluid(s).Source) && f.may(a, to.x, to.y, to.z, to.face) {
-				f.cling(a, to.x, to.y, to.z, to.face)
-				return
-			}
+		bx, by, bz := x+d[0], y+d[1], z+d[2]
+		if f.spread(a, x, y, z, way) || f.spread(a, bx, by, bz, side) || f.spread(a, bx+e[0], by+e[1], bz+e[2], block.Opposite(way)) {
+			return
 		}
 	}
+}
+
+// spread grows a side where there is room and a hold for it.
+func (f *lichen) spread(a *Area, x, y, z int32, side geom.Face) bool {
+	s, d := a.Get(x, y, z), allSides[side]
+	if f.own(s) && f.has(s, side) || !f.own(s) && !f.room.Has(s) || !f.holds[side].Has(a.Get(x+d[0], y+d[1], z+d[2])) {
+		return false
+	}
+	return f.grow(a, x, y, z, side)
+}
+
+// grow adds a side to what is there.
+func (f *lichen) grow(a *Area, x, y, z int32, side geom.Face) bool {
+	s := a.Get(x, y, z)
+	switch {
+	case f.own(s):
+		s = f.with[side][s-f.first]
+	case f.wet.Has(s):
+		s = f.fresh[side][1]
+	default:
+		s = f.fresh[side][0]
+	}
+	return a.Set(x, y, z, s)
 }
