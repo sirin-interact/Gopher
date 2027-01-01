@@ -1253,11 +1253,6 @@ func TestSulfurCubeGrows(t *testing.T) {
 		}
 		equal(t, "loaded block", fresh.Logic.(*Mob).Gear[BodyArmor], b.stack("tnt", 1))
 		near(t, "loaded steadiness", fresh.Logic.(*Mob).Value(b.known.steadiness), -1)
-		fresh, err = b.Load(nbt.NewCompound().Put("id", "minecraft:sulfur_cube").Put("Size", int32(0)).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
-		if err != nil {
-			t.Fatal(err)
-		}
-		equal(t, "a small one without an age", fresh.Logic.(*Mob).Baby(), true)
 
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
 		small, own, _ := b.sulfur("", 0.5, 64, 0.5)
@@ -1284,6 +1279,85 @@ func TestSulfurCubeGrows(t *testing.T) {
 		equal(t, "looks well", well, map[bool]int{true: thrives / thrivesGap}[b.data.Version.Protocol >= thrivesOn])
 		equal(t, "event", b.shown("VILLAGER_HAPPY"), 0)
 		b.Vanish(e)
+	}, "sulfur_cube")
+}
+
+// The size in the data of a sulfur cube holds whatever its age is, until it grows up.
+func TestSulfurCubesKeepTheirSize(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		loaded := func(data []any) (*entity.Entity, *Mob) {
+			e := b.load(t, "sulfur_cube", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, append(data, "NoAI", int8(1))...)
+			return e, e.Logic.(*Mob)
+		}
+		size, age := func(n int32) []any { return []any{"Size", n} }, func(n, ticks int32) []any { return []any{"Size", n, "Age", ticks} }
+		for _, c := range []struct {
+			data  []any
+			size  int32
+			young bool
+			parts int // it divides into
+			left  int32
+		}{
+			{nil, 0, false, 0, 0}, {size(0), 0, false, 0, 0}, {size(1), 1, false, 2, 0}, {size(2), 2, false, 2, 0}, {size(3), 3, false, 2, 1}, {size(13), 13, false, 2, 6}, {size(-3), 0, false, 0, 0}, {size(200), 126, false, 0, 0},
+			{age(0, -childhood), 0, true, 0, 0}, {age(1, -childhood), 1, true, 2, 0}, {age(2, -childhood), 2, true, 2, 0},
+		} {
+			e, m := loaded(c.data)
+			name := fmt.Sprint(c.data, " ")
+			near(t, name+"width", float64(e.Body.Size.Width), 0.49*float64(c.size+1))
+			near(t, name+"height", float64(e.Body.Size.Height), 0.49*float64(c.size+1))
+			near(t, name+"health", float64(m.Health), 4*float64(c.size+1))
+			near(t, name+"speed", m.Value(b.known.speed), 0.3+0.1*float64(c.size))
+			equal(t, name+"is a baby", m.Baby(), c.young)
+			equal(t, name+"pays", m.kind.pays(b.Entities, m) > 0, !c.young)
+			equal(t, name+"saved", number(b.Save(e), "Size", -1), c.size)
+			if b.Vanish(e); c.size > 13 {
+				continue
+			}
+			m.Nature.(*SulfurCube).divide(b.Entities, e)
+			parts := b.of("sulfur_cube")
+			equal(t, name+"parts", len(parts), c.parts)
+			for _, o := range parts {
+				equal(t, name+"size of a part", number(b.Save(o), "Size", -1), c.left)
+				equal(t, name+"a part is a baby", o.Logic.(*Mob).Baby(), true)
+				near(t, name+"health of a part", float64(o.Logic.(*Mob).Health), 4*float64(c.left+1))
+				b.Vanish(o)
+			}
+		}
+		for _, data := range [][]any{age(0, -3), age(2, -3)} {
+			e, m := loaded(data)
+			b.pass(5)
+			equal(t, fmt.Sprint(data, " grown"), [3]any{number(b.Save(e), "Size", -1), m.Health, m.Value(b.known.maxHealth)}, [3]any{int32(1), float32(8), 8.0})
+			b.Vanish(e)
+		}
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:sulfur_cube").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Vary(e, b.level, Summoned)
+		equal(t, "one that nobody says anything about", [3]any{number(b.Save(e), "Size", -1), e.Logic.(*Mob).Health, e.Body.Size.Width}, [3]any{int32(1), float32(8), float32(0.98)})
+
+		own := nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:max_health").Put("base", 50.0), nbt.NewCompound().Put("id", "minecraft:movement_speed").Put("base", 0.75))
+		for _, c := range []struct {
+			data          []any
+			told          string
+			value         int32
+			size          int32
+			health, speed float64
+		}{
+			{size(2), "Air", 5, 2, 12, 0.5}, {size(2), "Size", 3, 3, 12, 0.5}, {size(2), "Size", 0, 0, 12, 0.5}, {size(2), "Age", -300, 2, 12, 0.5},
+			{append(size(2), "attributes", own), "Air", 5, 2, 50, 0.75}, {append(size(2), "attributes", own), "Size", 0, 0, 50, 0.75},
+		} {
+			e, _ := loaded(c.data)
+			if err := b.Rewrite(e, b.Save(e).Put(c.told, c.value)); err != nil {
+				t.Fatal(err)
+			}
+			m := e.Logic.(*Mob)
+			name := fmt.Sprint(c.data, " told ", c.told, " ", c.value, ": ")
+			equal(t, name+"size", number(b.Save(e), "Size", -1), c.size)
+			near(t, name+"width", float64(e.Body.Size.Width), 0.49*float64(c.size+1))
+			near(t, name+"most health", m.Value(b.known.maxHealth), c.health)
+			near(t, name+"speed", m.Value(b.known.speed), c.speed)
+			b.Vanish(e)
+		}
 	}, "sulfur_cube")
 }
 

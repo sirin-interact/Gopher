@@ -246,6 +246,9 @@ func (s *Entities) eye(e *entity.Entity) float32 {
 	if m := bodyOf(e); m != nil {
 		return m.eyes
 	}
+	if x, ok := e.Logic.(*Stand); ok {
+		return x.eyes
+	}
 	_, eye := s.built(e, e.Body.Pose, false)
 	return eye
 }

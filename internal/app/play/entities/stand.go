@@ -92,7 +92,8 @@ func (s *Entities) shape(e *entity.Entity, x *Stand) {
 	case s.like(e, standMarker):
 		size, eyes = entity.Size{}, 0
 	case s.like(e, standSmall):
-		size, eyes = entity.Size{Width: size.Width * smallStand, Height: size.Height * smallStand}, eyes*smallStand
+		size = entity.Size{Width: size.Width * smallStand, Height: size.Height * smallStand}
+		eyes = size.Height
 	}
 	x.eyes, x.rest.now = eyes, false
 	edit(e, func(b *entity.Body) { b.Size = size })
