@@ -27,6 +27,16 @@ type (
 	acaciaLeaves struct{ crownSize }
 	// darkOakLeaves are a wide roof over the trunk and a small one over each post.
 	darkOakLeaves struct{ crownSize }
+	// bushLeaves are a heap that gets one block wider with each layer.
+	bushLeaves struct {
+		crownSize
+		tall int32
+	}
+	// giantPineLeaves are round layers that get wider below. Where two in a row are as wide, the one at an even height is wider.
+	giantPineLeaves struct {
+		crownSize
+		tall ints
+	}
 	// fancyLeaves are a ball at the end of each branch.
 	fancyLeaves struct {
 		crownSize
@@ -48,6 +58,10 @@ func (b *Book) foliage(o, of *object) leafShape {
 		l = &acaciaLeaves{c}
 	case "dark_oak_foliage_placer":
 		l = &darkOakLeaves{c}
+	case "bush_foliage_placer":
+		l = &bushLeaves{c, o.integer("height")}
+	case "mega_pine_foliage_placer":
+		l = &giantPineLeaves{c, o.ints("crown_height")}
 	case "fancy_foliage_placer":
 		f := &fancyLeaves{c, o.integer("height")}
 		if f.wide != (constInt{2}) || f.offset != (constInt{4}) || f.tall != 4 {
@@ -180,5 +194,46 @@ func (l *fancyLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd
 			wide--
 		}
 		t.disk(a, r, &e, e.y+dy, wide, func(random.Source) bool { return false })
+	}
+}
+
+func (l *bushLeaves) height(random.Source, int32) int32 { return l.tall }
+
+func (l *bushLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, height, radius int32) {
+	top := l.offset.draw(r)
+	for dy := top; dy >= top-height; dy-- {
+		t.disk(a, r, &e, e.y+dy, radius+e.more-1-dy, func(r random.Source) bool { return r.IntN(2) != 0 })
+	}
+}
+
+// round puts a layer of leaves in a circle.
+func (t *tree) round(a *Area, r random.Source, e *treeEnd, y, radius int32) {
+	more := int32(0)
+	if e.wide {
+		more = 1
+	}
+	t.layer(a, r, e, y, radius, func(dx, dz int32) bool {
+		if dx > 0 {
+			dx -= more
+		}
+		if dz > 0 {
+			dz -= more
+		}
+		return dx*dx+dz*dz <= radius*radius
+	})
+}
+
+func (l *giantPineLeaves) height(r random.Source, _ int32) int32 { return l.tall.draw(r) }
+
+func (l *giantPineLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, height, radius int32) {
+	top, below := e.y+l.offset.draw(r), int32(0)
+	for y := top - height; y <= top; y++ {
+		wide := radius + e.more + int32(float32(float32(e.y-y)/float32(height))*3.5)
+		more := wide
+		if y < e.y && wide == below && y&1 == 0 {
+			more++
+		}
+		t.round(a, r, &e, y, more)
+		below = wide
 	}
 }

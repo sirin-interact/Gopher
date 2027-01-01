@@ -15,6 +15,8 @@ type (
 	forkingTrunk struct{ straightTrunk }
 	// darkOakTrunk is four blocks thick, may lean, and has short posts around its top.
 	darkOakTrunk struct{ straightTrunk }
+	// giantTrunk is four blocks thick and straight. One of the four is a block higher than the others.
+	giantTrunk struct{ straightTrunk }
 	// fancyTrunk has one branch for each layer of its crown. All 797 branches of 361 trees were where it puts them.
 	fancyTrunk struct{ straightTrunk }
 )
@@ -56,7 +58,7 @@ func (s *forkingTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z i
 }
 
 func (s *darkOakTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
-	for _, c := range [4][2]int32{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+	for _, c := range square {
 		t.dirt(a, r, x+c[0], y-1, z+c[1])
 	}
 	way := r.IntN(4)
@@ -86,6 +88,23 @@ func (s *darkOakTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z i
 			a.grown.ends = append(a.grown.ends, treeEnd{x: x + dx, y: top, z: z + dz})
 		}
 	}
+}
+
+// square are the four columns of a thick trunk.
+var square = [4][2]int32{{0, 0}, {1, 0}, {0, 1}, {1, 1}}
+
+func (s *giantTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	for _, c := range square {
+		t.dirt(a, r, x+c[0], y-1, z+c[1])
+	}
+	for h := range height {
+		for i, c := range square {
+			if i == 0 || h < height-1 {
+				t.log(a, r, x+c[0], y+h, z+c[1])
+			}
+		}
+	}
+	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + height, z: z, wide: true})
 }
 
 // What was measured of fancy trees. Steepness and bare were only narrowed down to 0.3714 to 0.3922 and 0.6 to 0.625: with the one size of
@@ -157,6 +176,8 @@ func (b *Book) trunk(o, of *object) trunkShape {
 		t = &forkingTrunk{s}
 	case "dark_oak_trunk_placer":
 		t = &darkOakTrunk{s}
+	case "giant_trunk_placer":
+		t = &giantTrunk{s}
 	case "fancy_trunk_placer":
 		if s.base != 3 || s.a != 11 || s.b != 0 {
 			of.fail(o.unknown("size of fancy trunks"))

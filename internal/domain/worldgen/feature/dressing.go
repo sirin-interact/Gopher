@@ -34,6 +34,8 @@ type (
 		of                  provider
 		radius, tall, tries int32
 	}
+	// newGround is other ground around the trunk, in round patches around each of its lowest blocks.
+	newGround struct{ of provider }
 	// sideways is something that stands next to some logs or leaves, such as mushrooms on a log.
 	sideways struct {
 		of     provider
@@ -75,6 +77,8 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 		d = &nest{float32(o.number("probability")), state("minecraft:bee_nest[facing=south,honey_level=0]")}
 	case "place_on_ground":
 		d = &litter{b.providerOf(o, "block_state_provider"), o.integer("radius", 2), o.integer("height", 1), o.integer("tries", 128)}
+	case "alter_ground":
+		d = &newGround{b.providerOf(o, "provider")}
 	case "attached_to_logs":
 		p := &sideways{of: b.providerOf(o, "block_provider"), chance: float32(o.number("probability"))}
 		for _, side := range o.names("directions") {
@@ -236,6 +240,43 @@ func (d *sideways) dress(_ *tree, a *Area, r random.Source) {
 		}
 		if s, ok := d.of.at(a, r, x, y, z); ok {
 			a.Set(x, y, z, s)
+		}
+	}
+}
+
+func (d *newGround) dress(_ *tree, a *Area, r random.Source) {
+	l := a.inOrder(a.grown.logs)
+	for _, p := range l {
+		if p[1] != l[0][1] {
+			return
+		}
+		for _, c := range [4][2]int32{{-1, -1}, {2, -1}, {-1, 2}, {2, 2}} {
+			d.patch(a, r, p[0]+c[0], p[1], p[2]+c[1])
+		}
+		for range 5 {
+			k := r.IntN(64)
+			if dx, dz := k%8, k/8; dx == 0 || dx == 7 || dz == 0 || dz == 7 {
+				d.patch(a, r, p[0]+dx-3, p[1], p[2]+dz-3)
+			}
+		}
+	}
+}
+
+func (d *newGround) patch(a *Area, r random.Source, x, y, z int32) {
+	for dx := int32(-2); dx <= 2; dx++ {
+		for dz := int32(-2); dz <= 2; dz++ {
+			if dx*dx == 4 && dz*dz == 4 {
+				continue
+			}
+			for dy := int32(2); dy >= -3; dy-- {
+				if s, ok := d.of.at(a, r, x+dx, y+dy, z+dz); ok {
+					a.Set(x+dx, y+dy, z+dz, s)
+					break
+				}
+				if dy < 0 && !a.IsAir(a.Get(x+dx, y+dy, z+dz)) {
+					break
+				}
+			}
 		}
 	}
 }
