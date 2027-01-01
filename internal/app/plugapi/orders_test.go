@@ -101,12 +101,28 @@ func TestHomeOfPlayer(t *testing.T) {
 		if at, err := core.PlayerRespawnAt(c.id); err != nil || at == nil || *at != (Loc{W: 1, X: 1, Y: 2, Z: 3, Yaw: 90}) {
 			t.Errorf("home %+v, %v", at, err)
 		}
+		forced := func() bool {
+			v, err := core.EntityMeta(c.id, "forcedHome")
+			if err != nil {
+				t.Error(err)
+			}
+			return v.(*nbt.Compound).Len() != 0
+		}
+		if !forced() {
+			t.Error("the home needs a bed")
+		}
+		if err := core.EntitySetMeta(c.id, "respawn", home.Clone().PutBool("forced", false)); err != nil || forced() {
+			t.Errorf("the home needs no bed, %v", err)
+		}
 		r.wantErr("a home in no world", core.EntitySetMeta(c.id, "respawn", home.Clone().Put("dimension", "a:b")), ErrArgument)
 		if err := core.EntitySetMeta(c.id, "respawn", nbt.NewCompound()); err != nil {
 			t.Error(err)
 		}
 		if at, _ := core.PlayerRespawnAt(c.id); at != nil {
 			t.Errorf("home %+v", at)
+		}
+		if forced() {
+			t.Error("there is a home")
 		}
 	})
 }

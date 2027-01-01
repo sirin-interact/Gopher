@@ -1415,6 +1415,18 @@ public final class MemoryCore implements Link {
         }
     }
 
+    private void moveHome(CoreEntity player, Compound to) {
+        player.fields.put("forcedHome", to.flag("forced", false) ? to : Compound.EMPTY);
+        player.home = null;
+        for (CoreWorld world : worlds.values()) {
+            if (world.info.key().equals(to.string("dimension"))) {
+                List<Object> at = to.list("pos");
+                player.home = new Loc(world.info.w(), (Integer) at.get(0), (Integer) at.get(1), (Integer) at.get(2),
+                        (float) to.decimal("yaw", 0), (float) to.decimal("pitch", 0));
+            }
+        }
+    }
+
     private void crowd(Out out, int world, Predicate<CoreEntity> wanted) {
         List<CoreEntity> found = entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
                 .filter(wanted).toList();
@@ -1881,7 +1893,11 @@ public final class MemoryCore implements Link {
             case 326 -> {
                 CoreEntity entity = entity(in.i32());
                 String field = in.str();
-                entity.fields.put(field, nbt(in.bytes()));
+                Object value = nbt(in.bytes());
+                entity.fields.put(field, value);
+                if (field.equals("respawn")) {
+                    moveHome(entity, (Compound) value);
+                }
             }
             case 327 -> {
                 CoreEntity shooter = entity(in.i32());
