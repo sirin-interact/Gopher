@@ -2018,8 +2018,9 @@ public final class MemoryCore implements Link {
             }
             case 335 -> { // no bed of this world has a place beside it
                 CoreEntity player = entity(in.i32());
+                boolean stands = in.bool();
                 Loc home = player.home;
-                if (home != null && in.bool()) {
+                if (home != null && stands) {
                     home = player.forcedHome ? new Loc(home.w(), home.x() + 0.5, home.y() + 0.1, home.z() + 0.5, home.yaw(), home.pitch()) : null;
                 }
                 out.opt(home, MemoryCore::writeLoc);
