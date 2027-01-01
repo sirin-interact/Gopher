@@ -21,14 +21,25 @@ func onBlocks(tag key.Key) func(*worker, dice, geom.BlockPos) bool {
 	return func(w *worker, _ dice, at geom.BlockPos) bool { return w.greets(at, tag) }
 }
 
-const pleasant = 12 // the light from which on animals appear away from grass and mycelium
+const (
+	pleasant            = 12 // the light from which on animals appear away from grass and mycelium
+	usualGround key.Key = "minecraft:animals_spawnable_on"
+)
 
 // greets reports whether an animal may appear on the blocks of a tag. On grass and mycelium it needs a place that the sky or a lamp reaches,
-// whatever the time is, and elsewhere light enough right now.
+// whatever the time is, and elsewhere light enough right now. Trial spawners ask less.
 func (w *worker) greets(at geom.BlockPos, tag key.Key) bool {
-	if !w.stands(at, tag) || w.room.shine(at) <= animalLight {
+	if !w.stands(at, tag) {
 		return false
 	}
+	if lit := w.room.shine(at) > animalLight; !lit || w.trial {
+		return w.trial && (lit || tag == usualGround)
+	}
+	return w.invites(at)
+}
+
+// invites reports whether a place is one that animals like: on grass or in the light.
+func (w *worker) invites(at geom.BlockPos) bool {
 	below, _ := w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
 	return w.s.pasture[w.s.data.States[below].Block] || w.room.brightness(at) >= pleasant
 }

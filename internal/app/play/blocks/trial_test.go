@@ -196,6 +196,24 @@ func TestTrialSpawnersSeePlayers(t *testing.T) {
 	})
 }
 
+func TestTrialSpawnersPassOnTheirData(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, _ := trialScene(t, d)
+		s.zombieTrial(p3(0, 1, 0), "waiting_for_players", nil)
+		s.player().stand(1.5, 1, 2.5, 0, 0)
+		if s.run(4 * trialLooks); len(s.crowd.broods) == 0 || s.crowd.broods[0].Rules != nil {
+			t.Errorf("zombies of a trial have rules of their own: %v", s.crowd.broods)
+		}
+		s.crowd.broods = nil
+		own := nbt.NewCompound().Put("block_light_limit", int32(7))
+		s.zombieTrial(p3(0, 1, 0), "waiting_for_players", func(c *nbt.Compound) { c.Put("spawn_data", caged("minecraft:zombie").Put("custom_spawn_rules", own)) })
+		s.run(4 * trialLooks)
+		if len(s.crowd.broods) == 0 || s.crowd.broods[0].Rules == nil {
+			t.Error("a trial forgets the rules of its zombie")
+		}
+	})
+}
+
 func TestTrialSpawnersStopByRules(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		for rule, off := range map[key.Key]int32{"minecraft:spawn_mobs": 0, "minecraft:spawner_blocks_work": 0, "peaceful": 1} {

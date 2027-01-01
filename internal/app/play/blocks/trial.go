@@ -545,10 +545,6 @@ func (l *level) setTrial(p pos, s state, to int) {
 	l.set(p, l.b.table.With(s, block.TrialState, to), notify)
 }
 
-var anyLightAtAll = nbt.NewCompound().
-	Put("block_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15))).
-	Put("sky_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15)))
-
 func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 	d, ok := e.Data.(*trial)
 	if !ok {
@@ -679,7 +675,8 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 	if !ok {
 		return
 	}
-	brood := Brood{Being: being, Rules: anyLightAtAll, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
+	rules, _ := d.data.Compound("custom_spawn_rules")
+	brood := Brood{Being: being, Rules: rules, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
 	if birth := l.b.env.Beings.Release(l.place(p, s), &brood); birth != Born || brood.Born == nil {
 		if birth != NoRoom {
 			d.next = now + int64(c.pause)
