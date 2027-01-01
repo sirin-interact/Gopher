@@ -42,9 +42,11 @@ func testWatcher(t *testing.T, version string) {
 	(&evening{running: x.running}).end()
 }
 
-// eye comes from Alice, so that it is behind everything she has done before.
+// eye comes from Alice, so that it is behind everything she has done before. The console must be done as well.
 func (x *eavesdropper) eye(what string) {
 	x.Helper()
+	x.asked++
+	x.allows(fmt.Sprint(x.asked)) // nothing, but the answer comes after all earlier orders
 	x.alice.must("ask", x.alice.Command("eye "+what))
 }
 
@@ -192,8 +194,7 @@ func (x *eavesdropper) gardens() {
 func (x *eavesdropper) station(block string, items ...string) {
 	x.Helper()
 	at := x.at(2, 0, 0)
-	x.order("clear Alice")
-	x.alice.until("empty hands", func() bool { return x.alice.Slots()[firstHotbar].Count == 0 })
+	x.emptiesHands()
 	x.sets(at, "minecraft:air")
 	x.sets(at, "minecraft:"+block)
 	name, _, _ := strings.Cut(block, "[")

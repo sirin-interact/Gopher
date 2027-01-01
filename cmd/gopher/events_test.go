@@ -26,6 +26,7 @@ type eavesdropper struct {
 	alice  bot
 	spot   geom.BlockPos
 	orders string // the command of the plugin
+	asked  int
 }
 
 // hears waits until the plugin has said something, now or before.
@@ -57,11 +58,18 @@ func (x *eavesdropper) allows(event string) {
 	x.hears("Now to allow " + event)
 }
 
+// emptiesHands takes away what lies around as well, or Alice picks it up in between.
+func (x *eavesdropper) emptiesHands() {
+	x.Helper()
+	x.order("kill @e[type=item]")
+	x.order("clear Alice")
+	x.alice.until("empty hands", func() bool { return x.alice.Slots()[firstHotbar].Count == 0 })
+}
+
 // holds gives Alice nothing but one stack, in the first slot of her hotbar.
 func (x *eavesdropper) holds(name key.Key, rest string) {
 	x.Helper()
-	x.order("clear Alice")
-	x.alice.until("empty hands", func() bool { return x.alice.Slots()[firstHotbar].Count == 0 })
+	x.emptiesHands()
 	x.order("give Alice %s%s", name, rest)
 	x.alice.until("a "+string(name), func() bool { return x.alice.carries(name) > 0 })
 	x.alice.must("hold it", x.alice.Hold(0))
