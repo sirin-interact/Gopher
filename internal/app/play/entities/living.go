@@ -27,6 +27,7 @@ type Living struct {
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
 	Fallen             float64 // distance since it last stood
+	keepsFall          bool    // see KeepFall
 	felt               float64 // what somebody has made of the fall that has just ended, below 0 for nothing
 	DeadFor            int32
 	ArrowCooldown      int32                 // ticks until an arrow falls off while one is stuck
@@ -55,8 +56,9 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
-	clung    cling // what it might fall from
-	dropped  drop  // the fall of a mob whose damage is on its way
+	clung    cling    // what it might fall from
+	cushion  *cushion // after a push by a wind charge, or a hit with a mace
+	dropped  drop     // the fall of a mob whose damage is on its way
 	fight    *fight
 	leaving  bool   // while the listener hears of its death
 	life     int32  // grows whenever a player comes back to life
@@ -293,9 +295,9 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 		return s.data.BlockOf(state).Class == "BubbleColumnBlock"
 	}
 	switch {
-	case !l.fluids.EyesWet || bubbles():
+	case !l.fluids.EyesWet || bubbles() || l.breathesWater(&s.known):
 		s.setAir(e, l, min(l.Air+breath, l.MostAir()))
-	case isPlayer && p.Abilities.Invulnerable, l.breathesWater(&s.known):
+	case isPlayer && p.Abilities.Invulnerable, l.holdsBreath(&s.known):
 	default:
 		if spare := l.Value(s.known.oxygen); spare <= 0 || s.rand.Float64() < 1/(spare+1) {
 			s.setAir(e, l, l.Air-1)
@@ -316,10 +318,12 @@ func (s *Entities) tellAir(e *entity.Entity, l *Living) {
 	}
 }
 
-// breathesWater reports whether an effect keeps a being from drowning.
+// breathesWater reports whether an effect gives a being air under water, and holdsBreath whether one keeps what it has.
 func (l *Living) breathesWater(k *known) bool {
-	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0 || l.Effect(k.nautilus) > 0)
+	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0)
 }
+
+func (l *Living) holdsBreath(k *known) bool { return len(l.ailments) > 0 && l.Effect(k.nautilus) > 0 }
 
 // flame shows whether an entity burns. Those that are alight look as if they always did.
 func (s *Entities) flame(e *entity.Entity, burns bool) {

@@ -98,6 +98,7 @@ const (
 	// Numbers of out.Sound.Source.
 	blockSounds   = 4
 	neutralSounds = 6
+	playerSounds  = 7
 
 	near    = 16
 	farther = 64

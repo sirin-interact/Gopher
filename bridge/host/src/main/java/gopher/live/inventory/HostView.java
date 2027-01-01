@@ -27,7 +27,7 @@ public abstract class HostView implements InventoryView {
     /** The number that asks for the window that is open now. */
     public static final int CURRENT = -1;
     /** The window that is always there. */
-    private static final int OWN = 0;
+    public static final int OWN = 0;
     private static final int PLANNED = -2;
     private static final int REFUSED = -1;
     private static final List<String> VIEWS = Stream.concat(Stream.of("InventoryView"), Stream.of("Anvil", "Beacon", "BrewingStand",

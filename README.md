@@ -170,6 +170,7 @@ Every change is tested on Linux and Windows, there also with the race detector, 
 - the most frequent packets, chunks, a join and a session of a bot, decoded and encoded again by the classes of Mojang's client and server, for all five versions
 - 228 scenes that bots play on Paper and on Gopher, comparing what the clients receive
 - light computed anew for worlds that Minecraft has saved, compared level by level
+- the end-to-end tests with bots and plugins once more, with the race detector in the server
 
 ## Plugins
 

@@ -83,6 +83,7 @@ type link struct {
 var (
 	_ port.Link   = (*link)(nil)
 	_ port.Steady = (*link)(nil)
+	_ port.Detour = (*link)(nil)
 )
 
 func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, session *login.Session) (*link, error) {
@@ -127,6 +128,14 @@ func (l *link) Keep() (release func(), gone <-chan struct{}) {
 		return func() {}, nil
 	}
 	return l.tunnel.Keep()
+}
+
+// Trail is that of the tunnel. Without one nothing is held back.
+func (l *link) Trail() (passed func() bool) {
+	if l.tunnel == nil {
+		return nil
+	}
+	return l.tunnel.Trail()
 }
 
 func (l *link) ID() uint32             { return l.id }

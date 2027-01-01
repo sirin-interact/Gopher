@@ -6,7 +6,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestPowderSnow(t *testing.T) {
@@ -82,6 +84,32 @@ func TestFiresGoOut(t *testing.T) {
 		b.audience.near = nil
 		equal(t, "a cauldron", [3]any{b.Douse(e), m.Fire, b.heard("minecraft:entity.generic.extinguish_fire")}, [3]any{true, int32(0), 1})
 		equal(t, "nothing burns", b.Douse(e), false)
+	})
+}
+
+// Measured: plates, strings and cauldrons feel whatever flies into them. What burns goes out in a cauldron.
+func TestBlocksFeelShots(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		if b.data.ID("minecraft:block", "minecraft:water_cauldron") == registry.None {
+			t.Skip("no cauldrons")
+		}
+		feels := &bobberFeels{asks: b.data.ID("minecraft:block", "minecraft:water_cauldron")}
+		b.SetFeeling(feels)
+		b.blocks.Fill(0, 64, 0, 0, 64, 0, "water_cauldron")
+		for _, kind := range []string{"arrow", "trident", "snowball", "egg"} {
+			for _, burns := range []int32{0, 200} {
+				feels.inside = nil
+				e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), At: geom.Vec3{X: 0.5, Y: 65.4, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 0.6})
+				e.Logic.(*Projectile).Fire = burns
+				b.pass(1)
+				if b.pass(2); len(feels.inside) == 0 {
+					t.Errorf("%s with %d ticks of fire: its cauldron hears nothing", kind, burns)
+				}
+				equal(t, kind+" was on fire", b.Douse(e), burns > 0)
+				equal(t, kind+" still burns", Burns(e), false)
+				b.Erase(e, Erased)
+			}
+		}
 	})
 }
 

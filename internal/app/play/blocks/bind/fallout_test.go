@@ -412,6 +412,11 @@ func (s *shop) breakers() map[string]func() {
 	}
 }
 
+// spills reports whether a block drops what it holds when a plugin puts another one in its place.
+func (s *shop) spills(name string) bool {
+	return s.d.Version.Protocol >= 776 && !strings.HasSuffix(name, "shulker_box")
+}
+
 // Whatever plugins do while a full block breaks, nothing is there twice, and nothing is lost but what a plugin has forbidden.
 func TestPluginsMeddleWithFullBlocks(t *testing.T) {
 	const own = 10
@@ -439,6 +444,10 @@ func TestPluginsMeddleWithFullBlocks(t *testing.T) {
 			}
 			ways := s.breakers()
 			ways["a player who gets nothing"] = ways["a player"]
+			if s.spills(kind.block) {
+				ways["air of a plugin"] = func() { s.blocks.SetByPlugin(s.level, at, s.state("air"), true) }
+				ways["quiet air of a plugin"] = func() { s.blocks.SetByPlugin(s.level, at, s.state("air"), false) }
+			}
 			if strings.Contains(kind.block, "shulker") || kind.block == "decorated_pot" {
 				ways["a piston"] = func() {
 					s.put(block.Next(at, geom.West), "piston[facing=east]")
@@ -895,6 +904,70 @@ func TestBrokenWithoutATool(t *testing.T) {
 			if got := s.lying()["cobblestone"]; left != suits || (got == 1) != suits || s.name(at) != "minecraft:air" {
 				t.Errorf("suits: %v, answer %v, %d cobblestone, %s is there", suits, left, got, s.name(at))
 			}
+		}
+	})
+}
+
+// A plugin that refuses the lit TNT or the falling block takes away what it came from, as on Paper. A plugin that keeps the TNT from being lit, or puts
+// something else in its place, leaves the player the fire charge.
+func TestRefusedBodiesTakeTheirBlock(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		dispenser := block.Far(at, geom.East, 4)
+		bodies := func() (n int) {
+			for e := range s.level.Ents.(*entity.Index).All() {
+				switch e.Logic.(type) {
+				case *blocks.Primed, *blocks.Falling:
+					n++
+				}
+			}
+			return n
+		}
+		asked, meddle := 0, func() bool { return true }
+		s.barred = func(e *entity.Entity) bool {
+			switch e.Logic.(type) {
+			case *blocks.Primed, *blocks.Falling:
+				asked++
+				return meddle()
+			}
+			return false
+		}
+		expect := func(what, name string, questions int) {
+			t.Helper()
+			if s.name(at) != "minecraft:"+name || asked != questions || bodies() != 0 {
+				t.Errorf("%s: %s is there, a plugin was asked %d times, %d bodies", what, s.name(at), asked, bodies())
+			}
+			asked = 0
+		}
+		s.put(at, "tnt")
+		s.put(block.Next(at, geom.East), "redstone_block")
+		expect("a signal", "air", 1)
+		s.put(block.Next(at, geom.East), "air")
+
+		s.put(at, "tnt")
+		s.hold("fire_charge")
+		s.click(at)
+		if expect("a fire charge", "air", 1); s.carried("fire_charge") != 0 {
+			t.Error("the fire charge was not used up")
+		}
+		s.put(at, "tnt")
+		s.hold("fire_charge")
+		meddle = func() bool { s.put(at, "stone"); return false }
+		s.click(at)
+		if expect("a fire charge on TNT that becomes stone", "stone", 1); s.carried("fire_charge") != 1 {
+			t.Error("the fire charge was used up for nothing")
+		}
+		meddle = func() bool { return true }
+
+		s.put(block.Next(at, geom.Down), "stone")
+		s.put(at, "sand")
+		s.put(block.Next(at, geom.Down), "air")
+		s.ticks(4)
+		expect("sand", "air", 1)
+		s.put(block.Next(at, geom.Down), "stone")
+
+		s.dispense(dispenser, "tnt", 1)
+		if asked != 1 || s.held(dispenser, 0) != 0 || bodies() != 0 {
+			t.Errorf("a dispenser: asked %d times, %d TNT left, %d bodies", asked, s.held(dispenser, 0), bodies())
 		}
 	})
 }

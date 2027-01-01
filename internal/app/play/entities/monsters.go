@@ -185,7 +185,7 @@ func stubborn(t *thought) bool {
 }
 
 func clings(t *thought) {
-	if t.m.grip == webGrip { // cobwebs do not hold spiders
+	if inWeb(t.m.grip) { // cobwebs do not hold spiders
 		t.m.grip = geom.Vec3{}
 	}
 	touching := (t.m.ground.X || t.m.ground.Z) && !(t.w.room.set.SlickBorder && t.w.room.ends.Touches(t.b.Box()))

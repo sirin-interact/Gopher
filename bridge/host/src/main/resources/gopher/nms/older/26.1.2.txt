@@ -10,3 +10,6 @@ static net.minecraft.ChatFormatting asVanilla(net.kyori.adventure.text.format.Te
 in net.minecraft.server.network.ServerGamePacketListenerImpl
 void detectRateSpam() = Handles.nothing
 void detectRateSpam(java.lang.String) = Handles.nothing
+
+in org.bukkit.craftbukkit.util.CraftMagicNumbers
+org.bukkit.inventory.ItemStack deserializeItem(net.minecraft.nbt.CompoundTag) = Bridges.saved

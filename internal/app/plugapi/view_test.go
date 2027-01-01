@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -82,6 +83,43 @@ func TestPluginInventoryViews(t *testing.T) {
 		v.Retire()
 		if rev, err := core.InvWriteBack(id, 4, last.Revision, r.stones(3)); err != nil || rev != 0 {
 			t.Errorf("a retired inventory accepted a change, revision %d, %v", rev, err)
+		}
+	})
+}
+
+// A plugin that has looked at a chest still sees what was in it after the chest has vanished, and nobody else does.
+func TestVanishedChests(t *testing.T) {
+	r := newRig(t)
+	at := geom.BlockPos{X: 3, Y: 1, Z: 3}
+	r.do(func() {
+		core := r.api.Core()
+		v := inventory.New(r.items, 27)
+		r.blocks.chests[at] = []*inventory.Inventory{v, inventory.New(r.items, 27)}
+		r.blocks.saved[at] = nbt.NewCompound()
+		v.Set(4, r.stones(5))
+		view, err := core.BlockView(0, at)
+		if err != nil || view.Held <= 0 {
+			t.Fatalf("the block has the inventory %d, %v", view.Held, err)
+		}
+		if half, err := core.BlockInventory(0, at, false); err != nil || half != view.Held {
+			t.Errorf("the block has the inventory %d and %d, %v", view.Held, half, err)
+		}
+		delete(r.blocks.chests, at)
+		v.Abandon()
+		if it, err := core.InvGet(view.Held, 4); err != nil || it != r.stones(5) {
+			t.Errorf("a plugin sees %v, %v", it, err)
+		}
+		if !v.Get(4).Empty() || !v.Take(4, 1).Empty() || v.Put(5, r.stones(1)).Count != 1 || v.Retire() != nil {
+			t.Error("somebody else gets something")
+		}
+		if err := core.InvSet(view.Held, 4, r.stones(2)); err != nil {
+			t.Error(err)
+		}
+		if list, err := core.InvAll(view.Held); err != nil || list[4] != r.stones(2) || !v.Get(4).Empty() {
+			t.Errorf("a plugin sees %v, %v", list, err)
+		}
+		if view, err = core.BlockView(0, at); err != nil || view.Held != 0 {
+			t.Errorf("the block without a chest has the inventory %d, %v", view.Held, err)
 		}
 	})
 }
@@ -395,6 +433,44 @@ func TestViews(t *testing.T) {
 			t.Errorf("%d windows were not forgotten", n)
 		}
 	})
+}
+
+// TestInventoryOfWhoQuits: the own inventory closes behind every quit, also when a window has closed before it.
+func TestInventoryOfWhoQuits(t *testing.T) {
+	r := newRig(t)
+	var heard []string
+	r.host.On(event.KindPlayerQuit, func(event.Event) { heard = append(heard, "quit") })
+	r.host.On(event.KindInventoryClose, func(e event.Event) {
+		x := e.(*event.InventoryClose)
+		v, err := r.api.Core().ViewInfo(x.P)
+		top, _ := r.api.Core().InvInfo(v.Top)
+		if err != nil || v.View != x.View {
+			t.Errorf("while window %d closes: %+v, %v", x.View, v, err)
+		}
+		heard = append(heard, x.Reason+" "+top.Kind)
+	})
+	for _, x := range []struct {
+		window bool
+		want   []string
+	}{{false, []string{"quit", "DISCONNECT CRAFTING"}}, {true, []string{"DISCONNECT CHEST", "quit", "DISCONNECT CRAFTING"}}} {
+		heard = nil
+		c := r.join("Steve")
+		if x.window {
+			r.do(func() {
+				shop, _ := r.api.Core().InvCreate(27, noMenu, text.Plain("Shop"))
+				if number, err := r.api.Core().ViewOpen(c.id, shop, text.Plain("Shop")); err != nil || number <= 0 {
+					t.Errorf("open: %d, %v", number, err)
+				}
+			})
+		}
+		c.inbox.Closed(nil)
+		r.leaves(c)
+		r.do(func() {
+			if !slices.Equal(heard, x.want) {
+				t.Errorf("with a window %v plugins heard %q, want %q", x.window, heard, x.want)
+			}
+		})
+	}
 }
 
 // TestWindowOfPlayer opens the 43 slots of a player in rows of nine.

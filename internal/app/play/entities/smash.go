@@ -36,27 +36,52 @@ type twirl struct {
 	with item.Stack
 }
 
-// smashes ends the fall of a player who hits a being with a mace, and pushes everybody around away.
+// smashes ends the fall of a player who hits a being with a mace.
 func (s *Entities) smashes(p *Player, e *entity.Entity) {
-	r, deep := s.roomOf(p.Entity), p.Fallen > deepSmash
 	v := s.flow(p.Entity)
 	s.SetVelocity(p.Entity, geom.Vec3{X: v.X, Y: smashStops, Z: v.Z})
-	if height := p.Body.Pos.Y; p.cushion == nil || p.cushion.height > height {
-		p.cushion = &cushion{height: height}
+	height := p.Body.Pos.Y
+	if p.cushion != nil {
+		height = min(height, p.cushion.height)
 	}
-	sound := key.Key("minecraft:item.mace.smash_air")
+	p.cushion = &cushion{height: height, until: p.Age + blastLasts}
+	s.quakes(p.Entity, e, p.Fallen > deepSmash)
+}
+
+// swoops ends the fall of a mob that is about to hit with a mace. The blow knows how deep that was, and how fast it goes on should the blow fail.
+func (t *thought) swoops(d deed) deed {
+	if t.m.Fallen > smashFrom && t.holds("minecraft:mace") {
+		d.n, d.at.Y = float32(t.m.Fallen), t.b.Vel.Y
+		t.b.Vel.Y = smashStops
+		if t.w.s.data.Version.Protocol >= windOnly { // before that it is hurt when it lands
+			t.m.cushion = &cushion{height: t.b.Pos.Y}
+		}
+	}
+	return d
+}
+
+// quakes is heard of a mace that smashes somebody, and pushes everybody around away.
+func (s *Entities) quakes(by, e *entity.Entity, deep bool) {
+	r, sound := s.roomOf(by), key.Key("minecraft:item.mace.smash_air")
 	if e.Body.OnGround {
 		if sound = "minecraft:item.mace.smash_ground"; deep {
 			sound = "minecraft:item.mace.smash_ground_heavy"
 		}
 	}
-	s.play(p.Entity, sound, 1, 1, true)
+	if s.data.Version.Data > version263 {
+		s.play(by, sound, 1, 1, true)
+	} else { // also of those who are silent
+		s.sound(r.Level, by.Body.Pos, sound, s.sourceOf(by), 1, 1)
+	}
 	below := e.Body.Pos
 	below.Y -= sole
 	s.happen(r.Level, blockAt(below), "PARTICLES_SMASH_ATTACK", waveDust)
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(e.Body.Box(), waveReach, waveReach, waveReach), func(o *entity.Entity) bool {
-		if o != e && o != p.Entity && LivingOf(o) != nil && hittable(o) && between(o.Body.Pos, e.Body.Pos) <= waveReach*waveReach && !s.tamedBy(o, p.UUID) {
+		if p, ok := o.Logic.(*Player); ok && p.Abilities.Flying {
+			return true
+		}
+		if o != e && o != by && LivingOf(o) != nil && hittable(o) && between(o.Body.Pos, e.Body.Pos) <= waveReach*waveReach && !s.tamedBy(o, by.UUID) {
 			near = append(near, o)
 		}
 		return true
@@ -76,7 +101,7 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 			continue
 		}
 		push := geom.Vec3{X: way.X / max(far, tiny) * force, Y: waveUp, Z: way.Z / max(far, tiny) * force}
-		if push, ok := s.env.Listener.Shoving(o, p.Entity, ShovedAside, force, push); ok && alive(o) {
+		if push, ok := s.env.Listener.Shoving(o, by, ShovedAside, force, push); ok && alive(o) {
 			s.hurl(o, plus(s.paceOf(o), push))
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -59,13 +60,25 @@ func (s *Entities) Griefs(e *entity.Entity) bool {
 	return !mob || s.rule(s.Level(e), "minecraft:mob_griefing")
 }
 
-// Smashes reports whether what somebody shoots may break pots and other fragile blocks. In 26.3 only what mobs shoot never does.
-func (s *Entities) Smashes(e *entity.Entity) bool {
-	if x, ok := e.Logic.(*Projectile); ok && s.data.Version.Data == version263 {
-		_, mob := entityLogic[*Mob](s.shooterOf(e, x))
-		return !mob
+// Smashes reports whether what somebody shoots may break a pot or another fragile block. may tells whether an item lets adventurers break
+// it. Since 26.3 they need an arrow or a trident that does, and shots of nobody break nothing where new players are adventurers. In 26.3
+// shots of mobs never break anything.
+func (s *Entities) Smashes(e *entity.Entity, may func(item.Stack) bool) bool {
+	x, ok := e.Logic.(*Projectile)
+	if !ok || s.data.Version.Data < version263 {
+		return s.Griefs(e)
 	}
-	return s.Griefs(e)
+	by := s.shooterOf(e, x)
+	if by == nil {
+		return s.env.NewMode == nil || s.env.NewMode() != Adventure
+	}
+	switch who := by.Logic.(type) {
+	case *Mob:
+		return s.data.Version.Data > version263 && s.Griefs(e)
+	case *Player:
+		return who.Mode != Adventure || x.flight.arrow && may(x.Item)
+	}
+	return true
 }
 
 // tooHigh reports whether a projectile is so far above its level that it bursts. Up to 26.3 only wind charges do.

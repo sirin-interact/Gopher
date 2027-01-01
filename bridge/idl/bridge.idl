@@ -111,6 +111,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
 // another plugin refused. InvInfo.kind is the name of the type of inventory in the API, menu is -1 for one without a window of its own.
+// held of BlockView is the inventory of the block alone, or 0. A copy of the block goes on knowing it when the block has gone.
 // entity.inventory has 0 for what a player carries and 1 for the ender chest. It and block.inventory give -1 for nothing. An inventory of a
 // block that nobody asked for in ten minutes is gone under its number and gets a new one.
 // Lines of commands have no slash, except in AsyncTabComplete, whose line is what the client wrote. Addresses have a port behind them.
@@ -135,7 +136,7 @@ struct Profile { id uuid; name str; props list<Prop>; }
 struct Prop { name str; value str; sig opt<str>; }
 struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY i32; seed i64; sea i32; }
 struct BlockSet { x i32; y i32; z i32; s state; }
-struct BlockView { s state; biome i32; light u8; data opt<nbt>; }
+struct BlockView { s state; biome i32; light u8; data opt<nbt>; held inv; }
 struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }

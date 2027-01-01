@@ -146,6 +146,7 @@ public final class MemoryCore implements Link {
     private boolean everything;
     private Runnable beforeArrival = () -> { };
     private Runnable meanwhile = () -> { };
+    private Runnable amid = () -> { };
     /** Ops that this core does not carry out. */
     private final Set<Integer> refused = new HashSet<>();
 
@@ -169,6 +170,11 @@ public final class MemoryCore implements Link {
     /** Whether events are sent also when nobody has asked for them. */
     public void sendEverything(boolean all) {
         everything = all;
+    }
+
+    /** Runs once, when the next block has changed and the plugin does not know yet. */
+    public void amidTheNextChange(Runnable action) {
+        amid = action;
     }
 
     /** Runs again and again while another thread takes its time, and should let ticks go by. */
@@ -494,11 +500,17 @@ public final class MemoryCore implements Link {
             out.bool(false);
             out.u8(0);
         });
+        fire(Events.InventoryClose.NUMBER, out -> {
+            out.i32(id);
+            out.i32(OWN_VIEW);
+            out.str("DISCONNECT");
+        });
         offline.put(player.uuid, Compound.builder().put("Pos", List.of(player.at.x(), player.at.y(), player.at.z()))
                 .put("Dimension", worlds.get(player.at.w()).info.key())
                 .put("bukkit", Compound.builder().put("lastKnownName", player.login).put("firstPlayed", 1L)
                         .put("lastPlayed", 2L).build()).build());
         remove(id, Why.QUIT);
+        inventories.values().removeIf(inventory -> inventory.info.holder() == id);
     }
 
     private void remove(int id, Why why) {
@@ -904,7 +916,7 @@ public final class MemoryCore implements Link {
     CoreWorld world(int id) {
         CoreWorld world = worlds.get(id);
         if (world == null) {
-            throw error(Err.UNLOADED, "no world " + id);
+            throw error(Err.GONE, "no world " + id);
         }
         return world;
     }
@@ -936,7 +948,19 @@ public final class MemoryCore implements Link {
         return inventory;
     }
 
+    private int containerAt(CoreWorld world, Pos at, boolean whole) {
+        int state = world.get(at.x(), at.y(), at.z());
+        boolean isDouble = whole && Check.hasPack() && BlockForms.of(state) instanceof Chest chest && chest.getType() != Chest.Type.SINGLE;
+        String name = Values.current().blocks().ofState(state).name();
+        boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream().anyMatch(kind -> name.equals("minecraft:" + kind));
+        return !container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
+                .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at));
+    }
+
     private int set(CoreWorld world, int x, int y, int z, int state) {
+        if (Values.current().blocks().ofState(state) != Values.current().blocks().ofState(world.get(x, y, z))) {
+            blockInventories.getOrDefault(world.info.w(), new LinkedHashMap<>()).remove(new Pos(x, y, z));
+        }
         world.set(x, y, z, state);
         return TestRegion.touch(region, world.info.w(), x >> 4, y >> 4, z >> 4);
     }
@@ -1123,6 +1147,7 @@ public final class MemoryCore implements Link {
                 out.i32(world.biomes.getOrDefault(at, 0));
                 out.u8(at.y() > CoreWorld.GROUND ? 15 << 4 : 0);
                 out.opt(world.tiles.get(at), (o, tile) -> o.bytes(nbt(tile)));
+                out.i32(Math.max(containerAt(world, at, false), 0));
             }
             case 112 -> {
                 CoreWorld world = world(in.i32());
@@ -1230,7 +1255,11 @@ public final class MemoryCore implements Link {
                 Pos at = in.pos();
                 int state = in.i32();
                 in.bool();
-                out.i32(set(world, at.x(), at.y(), at.z(), state));
+                set(world, at.x(), at.y(), at.z(), state);
+                Runnable asked = amid;
+                amid = () -> { };
+                nested(asked);
+                out.i32(region.sectionRevision(world.info.w(), at.x() >> 4, at.y() >> 4, at.z() >> 4));
             }
             case 201 -> {
                 CoreWorld world = world(in.i32());
@@ -1380,14 +1409,7 @@ public final class MemoryCore implements Link {
                     MemoryCore::writeProfile);
             case 226 -> {
                 CoreWorld world = world(in.i32());
-                Pos at = in.pos();
-                boolean isDouble = in.bool() && Check.hasPack() && BlockForms.of(world.get(at.x(), at.y(), at.z())) instanceof Chest chest
-                        && chest.getType() != Chest.Type.SINGLE;
-                String name = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).name();
-                boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream()
-                        .anyMatch(kind -> name.equals("minecraft:" + kind));
-                out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
-                        .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at)));
+                out.i32(containerAt(world, in.pos(), in.bool()));
             }
             case 227 -> {
                 int id = in.i32();
@@ -1396,6 +1418,18 @@ public final class MemoryCore implements Link {
                 out.i32(world.loaded.size());
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
+        }
+    }
+
+    private void moveHome(CoreEntity player, Compound to) {
+        player.fields.put("forcedHome", to.flag("forced", false) ? to : Compound.EMPTY);
+        player.home = null;
+        for (CoreWorld world : worlds.values()) {
+            if (world.info.key().equals(to.string("dimension"))) {
+                List<Object> at = to.list("pos");
+                player.home = new Loc(world.info.w(), (Integer) at.get(0), (Integer) at.get(1), (Integer) at.get(2),
+                        (float) to.decimal("yaw", 0), (float) to.decimal("pitch", 0));
+            }
         }
     }
 
@@ -1442,6 +1476,7 @@ public final class MemoryCore implements Link {
 
     private CoreEntity make(In in) {
         Loc at = readLoc(in);
+        world(at.w());
         CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), in.i32(), at);
         entity.fields.putAll(((Compound) nbt(in.bytes())).entries());
         if (entity.fields.get("Motion") instanceof List<?> speed) {
@@ -1865,7 +1900,11 @@ public final class MemoryCore implements Link {
             case 326 -> {
                 CoreEntity entity = entity(in.i32());
                 String field = in.str();
-                entity.fields.put(field, nbt(in.bytes()));
+                Object value = nbt(in.bytes());
+                entity.fields.put(field, value);
+                if (field.equals("respawn")) {
+                    moveHome(entity, (Compound) value);
+                }
             }
             case 327 -> {
                 CoreEntity shooter = entity(in.i32());

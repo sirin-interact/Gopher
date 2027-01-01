@@ -646,7 +646,7 @@ func (s *Entities) jolt(cart, e *entity.Entity, fallen float64) {
 		s.jolt(cart, o, fallen)
 		if l := LivingOf(o); l != nil && alive(o) {
 			l.Fallen = fallen
-			s.land(r, o, &cart.Body, l, geom.Vec3{Y: -fallen})
+			s.land(r, o, &cart.Body, l, geom.Vec3{Y: -fallen}, true)
 			l.Fallen = 0
 		}
 	}

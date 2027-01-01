@@ -19,6 +19,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
 import gopher.gen.Events;
+import gopher.gen.Fuse;
 import gopher.gen.In;
 import gopher.gen.Loc;
 import gopher.gen.Out;
@@ -185,6 +186,22 @@ final class EventChecks {
             event.run();
         });
         same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
+    }
+
+    /** The newest Paper only has the event of Bukkit. */
+    public static void litTntIsNotHeardTwice() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        List<String> heard = new ArrayList<>();
+        listening(event -> heard.add(event.getClass().getName()), () -> core.fire(Events.TntLit.NUMBER, out -> {
+            out.i32(0);
+            out.pos(new Pos(4, 100, 4));
+            out.u8(Fuse.PLAYER.ordinal());
+            out.i32(alice);
+            out.pos(new Pos(4, 100, 4));
+        }));
+        String usual = "org.bukkit.event.block.TNTPrimeEvent";
+        same(Bukkit.getMinecraftVersion().equals("26.4.1") ? List.of(usual)
+                : List.of(usual, "com.destroystokyo.paper.event.block.TNTPrimeEvent"), heard);
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */

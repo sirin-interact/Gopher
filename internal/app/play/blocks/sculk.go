@@ -158,6 +158,16 @@ func (l *level) forgetEars(chunk geom.ChunkPos) {
 	}
 }
 
+// wants reports whether a sensor is set to a frequency: a calibrated one by the signal at its back, all others hear every one.
+func (l *level) wants(p pos, s state, frequency uint8) bool {
+	if l.kind(s).hears != calibratedReach {
+		return true
+	}
+	back := block.Opposite(l.b.table.Facing(s))
+	wanted := l.weak(block.Next(p, back), block.Opposite(back))
+	return wanted == 0 || wanted == int(frequency)
+}
+
 const earsEvery = 1200 // ticks between two looks for those whose chunks are gone
 
 // listen lets one block judge what it hears.
@@ -167,7 +177,7 @@ func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, 
 		return
 	}
 	s := l.get(e.at)
-	b, k := l.b, l.kind(s)
+	b := l.b
 	if !b.audible[what] && d.ear || !d.ear && what != b.noises[noise.SensorClicks] || by != nil && b.quiet(by, what) || b.table.In(on, b.tags.Muffles) {
 		return
 	}
@@ -180,11 +190,8 @@ func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, 
 		if own || frequency == 0 || b.table.Get(s, block.Phase) != block.PhaseInactive {
 			return
 		}
-		if k.hears == calibratedReach {
-			back := block.Opposite(b.table.Facing(s))
-			if wanted := l.weak(block.Next(e.at, back), block.Opposite(back)); wanted != 0 && wanted != int(frequency) {
-				return
-			}
+		if !l.wants(e.at, s, frequency) {
+			return
 		}
 	} else if v.player == 0 || b.table.Is(s, block.Shrieking) {
 		return
@@ -367,15 +374,16 @@ func removedSensor(l *level, p pos, s state, _ bool) {
 	}
 }
 
+// steppedSensor hears everybody who stands on it, also those who sneak.
 func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
-	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || l.b.noises[noise.Step] == registry.None {
+	what := l.b.noises[noise.Step]
+	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || what == registry.None || !l.b.env.Beings.Describe(e).Noisy {
 		return
 	}
-	if what := l.b.noises[noise.Step]; !l.b.quiet(e, what) {
-		if d, ok := l.dataAt(p).(*sculk); ok && d.comes == nil {
-			d.frequency = int32(l.b.data.GameEvents[what].Frequency)
-			l.activate(p, s, fullPower, uint8(d.frequency), e)
-		}
+	frequency := l.b.data.GameEvents[what].Frequency
+	if d, ok := l.dataAt(p).(*sculk); ok && d.comes == nil && l.wants(p, s, frequency) {
+		d.frequency = int32(frequency)
+		l.activate(p, s, fullPower, frequency, e)
 	}
 }
 

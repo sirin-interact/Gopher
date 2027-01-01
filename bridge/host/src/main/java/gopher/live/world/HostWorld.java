@@ -17,6 +17,7 @@ import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
 import gopher.live.terrain.Terrain;
+import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
@@ -100,6 +101,7 @@ public abstract class HostWorld implements World {
     private static final int DAY = 24000;
     private static final double SCATTER = 0.0075;
     private static final int ON_SERVER_CLOCK = -1;
+    private static final int OPEN_SKY = 0xF0;
     private static final Environment[] ENVIRONMENTS =
             {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
 
@@ -224,7 +226,7 @@ public abstract class HostWorld implements World {
         }, null);
     }
 
-    final Object field(String name) {
+    public final Object field(String name) {
         return ask(() -> NbtReader.network(Live.core().worldGet(id(), name)), Compound.EMPTY);
     }
 
@@ -232,7 +234,7 @@ public abstract class HostWorld implements World {
         return field(name) instanceof Number number ? number.longValue() : 0;
     }
 
-    final void field(String name, Object value) {
+    public final void field(String name, Object value) {
         tell(() -> Live.core().worldSet(id(), name, NbtWriter.network(value)));
     }
 
@@ -248,7 +250,22 @@ public abstract class HostWorld implements World {
 
     public void setState(int x, int y, int z, int state, boolean physics) {
         if (y >= info.minY() && y < info.maxY()) {
-            SectionCache.current().set(info.w(), x, y, z, state, physics);
+            try {
+                SectionCache.current().set(info.w(), x, y, z, state, physics);
+            } catch (OpException e) {
+                Live.requireGone(e);
+            }
+        }
+    }
+
+    /** Like {@link #setState} without physics, but what a container holds goes with it. */
+    public void setSealed(int x, int y, int z, int state) {
+        if (y >= info.minY() && y < info.maxY()) {
+            if (Live.onServerThread() && BlockStates.hasEntity(stateAt(x, y, z))) {
+                SectionCache.current().setSealed(info.w(), x, y, z, state);
+            } else {
+                setState(x, y, z, state, false);
+            }
         }
     }
 
@@ -280,7 +297,12 @@ public abstract class HostWorld implements World {
     @Override
     public Biome getBiome(int x, int y, int z) {
         int inside = Math.clamp(y, info.minY(), info.maxY() - 1);
-        return Registries.BIOMES.get(Live.core().blockView(id(), x, inside, z).biome());
+        return ask(() -> Registries.BIOMES.get(Live.core().blockView(id(), x, inside, z).biome()), Terrain.usualBiome(getEnvironment()));
+    }
+
+    /** That of the sky is in the upper half. In a closed world nothing is left that could throw a shadow. */
+    int lightAt(int x, int y, int z) {
+        return ask(() -> Live.core().blockView(id(), x, y, z).light(), hasSkyLight() ? OPEN_SKY : 0);
     }
 
     @Override
@@ -317,7 +339,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getHighestBlockYAt(int x, int z, HeightMap map) {
-        return Live.core().worldHighest(id(), x, z, map.ordinal());
+        return ask(() -> Live.core().worldHighest(id(), x, z, map.ordinal()), info.minY() - 1);
     }
 
     // ---- chunks ----

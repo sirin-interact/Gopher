@@ -159,13 +159,18 @@ func (b *Blocks) shatters(tool item.Stack) bool {
 	return !empty(tool) && b.data.Tagged("minecraft:item", "minecraft:breaks_decorated_pots", tool.Item) && !b.gentle(tool, "minecraft:prevents_decorated_pot_shattering")
 }
 
-// smashes reports whether something that flies breaks pots and chorus flowers. Rods, pearls and potions do not.
-func (l *level) smashes(by being) bool {
-	return by != nil && l.flag("minecraft:projectiles_can_break_blocks") && l.b.data.Tagged("minecraft:entity_type", "minecraft:impact_projectiles", by.Type) && l.b.env.Beings.Smashes(by)
+// smashes reports whether something that flies breaks a pot or a chorus flower. Rods, pearls and potions do not.
+func (l *level) smashes(p pos, by being) bool {
+	return by != nil && l.b.data.Tagged("minecraft:entity_type", "minecraft:impact_projectiles", by.Type) && l.fragile(p, by)
+}
+
+// fragile reports whether something that flies may break the block at a place.
+func (l *level) fragile(p pos, by being) bool {
+	return l.flag("minecraft:projectiles_can_break_blocks") && l.b.env.Beings.Smashes(by, func(s item.Stack) bool { return l.b.env.Items.Breaks(l.Level, s, p) })
 }
 
 func struckPot(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if !l.smashes(by) || !l.b.env.Listener.Touching(by, l.place(p, s), l.remains(s)) || l.get(p) != s {
+	if !l.smashes(p, by) || !l.b.env.Listener.Touching(by, l.place(p, s), l.remains(s)) || l.get(p) != s {
 		return
 	}
 	l.set(p, l.b.table.Put(s, block.Cracked, true), rigid)
@@ -174,7 +179,7 @@ func struckPot(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 // struckFlower breaks a chorus flower.
 func struckFlower(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if l.smashes(by) && l.b.env.Listener.Touching(by, l.place(p, s), block.Air) && l.get(p) == s {
+	if l.smashes(p, by) && l.b.env.Listener.Touching(by, l.place(p, s), block.Air) && l.get(p) == s {
 		l.destroy(p, true)
 	}
 }

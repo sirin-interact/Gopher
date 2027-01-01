@@ -19,8 +19,13 @@ const (
 	longestKey    = "max_duration_ticks"
 )
 
-// touched are the victims of a spear since it was raised, with the tick of its use until which it leaves them in peace.
-type touched map[entity.ID]int32
+// touched are those whom a spear has reached since it was raised.
+type touched map[entity.ID]contact
+
+type contact struct {
+	until int32 // tick of its use until which it leaves them in peace
+	hit   bool
+}
 
 // alongSpear returns everybody whom a weapon reaches in the direction in which its player looks, and more blocks beyond.
 func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*entity.Entity) {
@@ -123,7 +128,7 @@ func (s *Entities) spears(p *Player, o *entity.Entity, st item.Stack, damage, fo
 func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 	about := s.compoundPart(st, kineticPart)
 	ticks -= number(about, "delay_ticks", 0)
-	if about == nil || ticks < 0 {
+	if about == nil || ticks <= 0 {
 		return
 	}
 	r, way := s.roomOf(p.Entity), p.Body.Rot.Direction()
@@ -136,7 +141,7 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 	}
 	own, hit := pace(p.Entity), false
 	for _, o := range s.alongSpear(p, st, max(own, 0)/perSecond) { // as far as it will be in a tick
-		if !s.in(r, p.Entity) || !s.in(r, o) || p.touched[o.ID] > ticks { // it was hit a moment ago
+		if !s.in(r, p.Entity) || !s.in(r, o) || p.touched[o.ID].until > ticks {
 			continue
 		}
 		gap := max(own-pace(o), 0)
@@ -145,10 +150,10 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 			return ok && ticks <= number(c, longestKey, math.MaxInt32) && own >= decimal(c, leastSpeedKey, 0) && gap >= decimal(c, leastGapKey, 0)
 		}
 		hurts, pushes, unseats := meets("damage_conditions"), meets("knockback_conditions"), meets("dismount_conditions")
-		if !hurts && !pushes && !unseats {
+		hits := hurts || pushes || unseats
+		if p.touched[o.ID] = (contact{ticks + number(about, "contact_cooldown_ticks", 10), hits || p.touched[o.ID].hit}); !hits { // too slow a touch counts, too
 			continue
 		}
-		p.touched[o.ID] = ticks + number(about, "contact_cooldown_ticks", 10)
 		damage := float32(0)
 		if hurts { // effects and what the spear adds to a thrust do not count
 			damage = float32(p.Base(s.known.attackDamage)) + float32(math.Floor(gap*decimal(about, "damage_multiplier", 1)))
@@ -157,7 +162,13 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 	}
 	if hit {
 		s.show(p.Entity, &out.EntityStatus{ID: int32(p.ID), Code: s.known.speared}) // clients play the sound
-		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:spear_mobs", Number: feat.Num(float64(len(p.touched)))})
+		n := 0
+		for _, c := range p.touched {
+			if c.hit {
+				n++
+			}
+		}
+		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:spear_mobs", Number: feat.Num(float64(n))})
 	}
 	if hit && alive(p.Entity) {
 		if points := s.attackWear(st); points > 0 {

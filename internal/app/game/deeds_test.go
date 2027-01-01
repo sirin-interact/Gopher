@@ -399,6 +399,7 @@ func TestDeedsOfEveryVersion(t *testing.T) {
 			r.do(func() {
 				p := d.a.personHere()
 				r.entities.SetHealth(p.body.Entity, 20)
+				p.body.Fallen = 0 // or the last deed might end with it
 			})
 			x.do(d)
 			ok := false

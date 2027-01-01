@@ -284,6 +284,9 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	before := len(x.deeds)
 	stops := x.fly(w, e, b, speed)
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
+	if f.noticed { // such as a plate, or a cauldron that puts it out
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
+	}
 	if x.flight.arrow {
 		if stops {
 			b.Vel = geom.Vec3{}
@@ -606,7 +609,11 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 	if h.Entity == nil {
 		s.thud(r, e, x, true)
 		if s.feeling != nil {
-			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
+			rest := e.Body.Vel
+			e.Body.Vel = d.speed // some blocks break only when it is fast
+			if s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e); e.Body.Vel == d.speed {
+				e.Body.Vel = rest
+			}
 		}
 		s.grounded(r, e, x, &h)
 		return

@@ -53,6 +53,11 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 			return nil, false
 		}
 		tickDropper(x, at, s)
+	case "page":
+		if class != "LecternBlock" {
+			return nil, false
+		}
+		x.turned(at)
 	case "wobble":
 		if class != "DecoratedPotBlock" {
 			return nil, false

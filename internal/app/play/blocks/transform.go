@@ -16,7 +16,9 @@ import (
 const (
 	honeycombs  = "honeycomb" // the Transformer of honeycombs
 	insideFace  = "clicked_face"
-	shearsFirst = 779 // since this protocol shears cut the tips of vines before they do anything else to them
+	newTools    = 777  // the protocol of 26.3, since which files tell what tools do to blocks
+	lastOf263   = 5023 // the version of its data
+	shearsFirst = 779  // since this protocol shears cut the tips of vines before they do anything else to them
 )
 
 // others are the items that do something of their own to blocks. They change none by their Transformer, even where they do nothing.
@@ -86,6 +88,13 @@ func (l *level) tooled(at pos, s item.Stack) []Transform {
 		return nil
 	}
 	return l.b.changes(name)
+}
+
+// shielded reports whether what blocks attacks in the off hand goes before a change by the item in the other one. Up to 26.2 only axes let it.
+func (l *level) shielded(c *Click) bool {
+	b := l.b
+	return !c.Off && !c.By.Sneaking() && c.Stack.Item != b.known.honeycomb && (b.data.Version.Protocol >= newTools || b.isTool(c.Stack.Item, "axes")) &&
+		b.env.Items.Parries(c.By.Held(true))
 }
 
 // isTool reports whether an item is in one of the tags of tools.

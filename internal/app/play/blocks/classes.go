@@ -48,7 +48,7 @@ var (
 	diodeLike  = behavior{place: placeDiode, stands: onRigid, needs: below, update: updateDiode, placed: placedDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
 	pistonLike = behavior{place: placeTowardAny, placed: placedPiston, update: updatePiston, event: eventPiston, traits: pistonBase}
 	copper     = behavior{random: randomCopper, idle: idleCopper}
-	infested   = behavior{dug: dugInfested, blown: blownInfested}
+	infested   = behavior{dug: dugInfested, blown: blownInfested, wrecked: blownInfested}
 
 	chestLike = behavior{place: placeChest, shape: shapeChest, event: silentEvent, tick: tickChest, traits: chest}
 	oven      = behavior{place: placeToward, run: runMachine}
@@ -337,7 +337,7 @@ var classes = map[string]behavior{
 		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, stores: true, measure: gauge, emptied: spillJukebox, stored: storedRecord,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
-		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, run: runLectern, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
+		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
 		power: whenPowered, strong: plateStrong, measure: lecternMeasure,
 	}),
 

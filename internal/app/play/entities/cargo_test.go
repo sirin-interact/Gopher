@@ -66,6 +66,8 @@ func (v *testHold) Retire() (list []item.Stack) {
 	return list
 }
 
+func (v *testHold) Abandon() { v.Retire() }
+
 func (v *testHold) Read(l *nbt.List) {
 	clear(v.slots)
 	for c := range compounds(l) {

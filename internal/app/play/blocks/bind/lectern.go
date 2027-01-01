@@ -29,7 +29,7 @@ func (l *lectern) Inventory() blocks.Inventory { return l.Slots }
 func (*lectern) Reach(geom.Face) []blocks.Port { return nil }
 func (*lectern) Experience() int32             { return 0 }
 
-func (l *lectern) Tick() blocks.Work { return blocks.Work{Power: l.Lectern.Tick()} }
+func (*lectern) Tick() blocks.Work { return blocks.Work{} }
 
 func (l *lectern) Working() int {
 	if l.HasBook() {

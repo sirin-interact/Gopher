@@ -145,7 +145,7 @@ func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	e := b.Ents.Types.New(b.Ents.NewID(), id, kind)
 	e.Logic, e.Body.Pos, e.Body.Vel = logic, at, speed
 	e.Next = e.Body
-	if b.Ents.Enter(e, l) != nil {
+	if !b.Ents.Become(e, l) {
 		return nil
 	}
 	return e
@@ -358,6 +358,8 @@ func (b *Beings) CreakingHolds(e *entity.Entity, night bool) bool {
 func (b *Beings) CreakingFalls(e *entity.Entity)      { b.Ents.CreakingFalls(e) }
 func (b *Beings) CreakingBreaks(e, by *entity.Entity) { b.Ents.CreakingBreaks(e, by) }
 
-func (b *Beings) Smashes(e *entity.Entity) bool { return b.Ents.Smashes(e) }
+func (b *Beings) Smashes(e *entity.Entity, may func(item.Stack) bool) bool {
+	return b.Ents.Smashes(e, may)
+}
 
 func (b *Beings) Darken(l *tick.Level, at geom.BlockPos, level int32) { b.Ents.Darken(l, at, level) }

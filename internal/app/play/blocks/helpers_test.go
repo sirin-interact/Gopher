@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 // scene is a small world whose ticks a test runs by hand.
@@ -95,7 +96,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	}
 	l := &tick.Level{Dim: dim, Blocks: w, Ents: s.crowd.store}
 	s.b.AddLevel(l, w)
-	s.b.picks = make([]picks, 1)
+	s.b.picks = make([]picks, 4)
 	s.l = s.b.of(l)
 	return s
 }
@@ -225,7 +226,7 @@ func (s *scene) search(t *tick.Tick) {
 				chunks = append(chunks, c.Pos)
 			}
 		}
-		r.Compute(t, 0, key, chunks, nil)
+		race.Apart(len(chunks), len(s.b.picks), func(w, i int) { r.Compute(t, w, key, chunks[i:i+1], nil) })
 	}
 }
 
@@ -280,6 +281,8 @@ type news struct {
 	cracks  []int8
 	shown   []out.BlockChange
 	except  []entity.ID // of every message
+	sources []uint8     // of each of the sounds
+	deaf    []entity.ID // who does not get each of them
 }
 
 func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
@@ -290,7 +293,7 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m
 	case *out.BlockChange:
 		n.shown = append(n.shown, *m)
 	case *out.Sound:
-		n.sounds = append(n.sounds, m.ID)
+		n.sounds, n.sources, n.deaf = append(n.sounds, m.ID), append(n.sources, m.Source), append(n.deaf, except)
 	case *out.WorldEvent:
 		n.happens = append(n.happens, *m)
 	case *out.BreakProgress:
@@ -319,6 +322,7 @@ type crowd struct {
 	hangs    map[being]item.Stack
 	popped   int // stacks
 	burning  bool
+	shot     item.Stack // what an adventurer shoots, nothing for all others
 	hurt     map[key.Key]float32
 	points   int32
 	blast    out.Explosion
@@ -393,7 +397,9 @@ func (c *crowd) Describe(e *entity.Entity) Being {
 }
 
 func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
-func (*crowd) Smashes(*entity.Entity) bool      { return true }
+func (c *crowd) Smashes(_ *entity.Entity, may func(item.Stack) bool) bool {
+	return c.shot.Count == 0 || may(c.shot)
+}
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
@@ -492,7 +498,11 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *ent
 func (c *crowd) Shatter(*entity.Entity, bool)   { c.shattered++ }
 func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
-func (*crowd) Douse(*entity.Entity) bool        { return false }
+func (c *crowd) Douse(*entity.Entity) bool {
+	was := c.burning
+	c.burning = false
+	return was
+}
 
 func (*crowd) Dislodge(*entity.Entity) bool                  { return false }
 func (c *crowd) Pour(*tick.Level, geom.BlockPos, item.Stack) { c.poured++ }
@@ -603,6 +613,8 @@ func (s *shelf) Retire() (list []item.Stack) {
 	return list
 }
 
+func (s *shelf) Abandon() { s.Retire() }
+
 func (s *shelf) Get(i int) item.Stack { return s.slots[i] }
 func (s *shelf) Watch(f func(int))    { s.watcher = f }
 
@@ -621,12 +633,13 @@ func (s *shelf) Read(l *nbt.List) {
 	if l == nil {
 		return
 	}
-	for _, x := range l.Items {
-		c := x.(*nbt.Compound)
+	for _, c := range nbt.Compounds(l) {
 		slot, _ := c.Int64("Slot")
 		id, _ := c.Int32("id")
 		count, _ := c.Int32("count")
-		s.slots[slot] = item.Stack{Item: registry.ID(id), Count: count}
+		if slot >= 0 && slot < int64(len(s.slots)) {
+			s.slots[slot] = item.Stack{Item: registry.ID(id), Count: count}
+		}
 	}
 }
 
@@ -738,7 +751,10 @@ func (t tools) Bottled() item.Stack {
 	return item.Stack{Item: t.d.ID("minecraft:item", "minecraft:potion"), Count: 1}
 }
 func (t tools) IsWater(s item.Stack) bool {
-	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
+	return strings.HasSuffix(string(t.d.Items[s.Item].Key), "potion")
+}
+func (t tools) Parries(s item.Stack) bool {
+	return s.Count > 0 && s.Item == t.d.ID("minecraft:item", "minecraft:shield")
 }
 func (t tools) Compost(s item.Stack) (registry.Compost, bool)             { return t.d.Compost(s.Item) }
 func (t tools) Transformer(s item.Stack) string                           { return t.d.Items[s.Item].Transformer }
@@ -787,6 +803,10 @@ type builder struct {
 func (s *scene) player() *builder {
 	b := &builder{scene: s, level: s.l.Level, body: s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), digging: Digging{Speed: 1, Submerged: 0.2, OnGround: true}}
 	return b
+}
+
+func (t tools) Breaks(_ *tick.Level, s item.Stack, at geom.BlockPos) bool {
+	return s.Item == t.d.ID("minecraft:item", "minecraft:apple") && at == p3(0, 1, 0)
 }
 
 func (b *builder) Level() *tick.Level       { return b.level }

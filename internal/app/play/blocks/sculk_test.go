@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -268,6 +269,39 @@ func TestCalibratedSensorsChoose(t *testing.T) {
 			t.Errorf("its front gives the power %d", n)
 		}
 		s.until(11, "it cools down", func() bool { return s.power(at) == 0 })
+	})
+}
+
+// Measured: a sensor under the feet hears those who sneak as well, but a calibrated one only when it is set to steps.
+func TestSensorsFeelFeet(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		steps := func(at pos) int {
+			cow := s.crowd.add("cow", geom.Vec3{X: float64(at.X) + 0.5, Y: 1.5, Z: float64(at.Z) + 0.5})
+			steppedSensor(s.l, at, s.l.get(at), cow)
+			return s.power(at)
+		}
+		s.crowd.sneaks = true
+		at := p3(0, 1, 0)
+		s.put(at, "sculk_sensor")
+		if n := steps(at); n != 15 || sensorMeasure(s.l, at, s.l.get(at)) != 1 {
+			t.Errorf("under somebody who sneaks the power is %d", n)
+		}
+		for wire, want := range []int{15, 15, 0, 0} {
+			at := p3(int32(3*wire), 1, 8)
+			s.put(at, "calibrated_sculk_sensor[facing=north]")
+			if wire > 0 {
+				s.raw(p3(at.X, 1, 9), fmt.Sprintf("redstone_wire[power=%d,north=side,south=side]", wire))
+			}
+			if n := steps(at); n != want {
+				t.Errorf("set to %d the power is %d, want %d", wire, n, want)
+			}
+		}
+		s.crowd.hushed = true
+		s.put(p3(0, 1, 4), "sculk_sensor")
+		if n := steps(p3(0, 1, 4)); n != 0 {
+			t.Errorf("under a spectator the power is %d", n)
+		}
 	})
 }
 

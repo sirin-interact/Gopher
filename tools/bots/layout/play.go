@@ -42,7 +42,7 @@ func method(cases ...field) field {
 
 var (
 	bossStyle = seq(below(7), below(5))
-	bossEvent = choice(seq(text, float, bossStyle, byteBelow(8)), none, float, text, bossStyle, byteBelow(8))
+	bossEvent = choice(seq(text, health, bossStyle, byteBelow(8)), none, health, text, bossStyle, byteBelow(8))
 )
 
 func packedSignature(r *Reader) {

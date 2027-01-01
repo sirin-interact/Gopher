@@ -173,7 +173,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	w.space.Stick(b, &x.ground, entity.Stance{})
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
 	b.Vel.Y = f.carry(b.Vel.Y)
-	x.grip = f.clutch(false)
+	x.grip = s.clutch(&x.Living, &f, false)
 	switch {
 	case x.fluids.Water > 0:
 		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)

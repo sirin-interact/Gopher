@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 func envDir(t testing.TB, name string) string {
@@ -783,7 +784,7 @@ func TestLoadWithinBudget(t *testing.T) {
 		}
 		best = min(best, time.Since(start))
 	}
-	if best > 150*time.Millisecond {
+	if best > 150*time.Millisecond && !race.Enabled {
 		t.Errorf("loading takes %v", best)
 	}
 }

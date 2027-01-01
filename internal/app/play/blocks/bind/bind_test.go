@@ -87,6 +87,7 @@ func (stacks) Wear(item.Stack, int32) int32                { return 0 }
 func (stacks) Worn(s item.Stack, _ int32) item.Stack       { return s }
 func (stacks) Bottled() item.Stack                         { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                     { return false }
+func (stacks) Parries(item.Stack) bool                     { return false }
 func (stacks) Compost(item.Stack) (registry.Compost, bool) { return registry.Compost{}, false }
 func (stacks) Dispense(item.Stack) *registry.Dispense      { return nil }
 func (stacks) Transformer(item.Stack) string               { return "" }
@@ -236,7 +237,8 @@ type game struct {
 	bus     *fake.Plugins
 	hall    *hall
 	windows *windows
-	born    func(item.Stack) // hears of every item that is about to lie in the world, nil for nobody
+	born    func(item.Stack)          // hears of every item that is about to lie in the world, nil for nobody
+	barred  func(*entity.Entity) bool // is asked about new beings, nil for nobody
 	raise   func(name key.Key, index int16) (*tick.Level, *world.World)
 }
 
@@ -251,6 +253,10 @@ func (x births) Appearing(_ *entity.Entity, s item.Stack) bool {
 		x.g.born(s)
 	}
 	return true
+}
+
+func (x births) Spawning(e *entity.Entity, _ *tick.Level, _ entities.Reason) bool {
+	return x.g.barred == nil || !x.g.barred(e)
 }
 
 func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game {
@@ -697,6 +703,8 @@ func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 }
 
 func (stacks) Unpack(s item.Stack) (left, out item.Stack, ok bool) { return s, item.Stack{}, false }
+
+func (stacks) Breaks(*tick.Level, item.Stack, geom.BlockPos) bool { return false }
 
 // A dispenser with bone meal has no player, and still plugins hear that it was bone meal.
 func TestBoneMealOfNobody(t *testing.T) {

@@ -84,9 +84,11 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -1038,6 +1040,21 @@ final class PlayerChecks {
         holds(one.getPlayer() == one && two.getPlayer() == two, "each handle returns itself");
     }
 
+    public static void theEnderChestOfThoseWhoHaveLeftAnswers() {
+        Player olga = player("Olga");
+        Inventory before = olga.getEnderChest();
+        before.setItem(3, new ItemStack(Material.STONE, 5));
+        core.quit(olga.getEntityId());
+        Inventory chest = olga.getEnderChest();
+        same(27, chest.getSize());
+        same(5, chest.getItem(3).getAmount());
+        same(null, chest.getItem(4));
+        same(Material.STONE, chest.getContents()[3].getType());
+        holds(chest.contains(Material.STONE) && before.contains(Material.STONE), "the stones are still there");
+        chest.clear();
+        chest.addItem(new ItemStack(Material.STONE));
+    }
+
     public static void barsEndWithTheirPlayer() {
         Player erin = player("Erin");
         BossBar bar = BossBar.bossBar(Component.text("Arena"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
@@ -1046,6 +1063,30 @@ final class PlayerChecks {
         core.quit(erin.getEntityId());
         erin.showBossBar(bar);
         holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
+    }
+
+    /** Plugins still find them online, but not connected. */
+    public static void thoseWhoQuitAreNotConnected() {
+        core.quit(player("Nora").getEntityId());
+        OfflinePlayer known = Bukkit.getOfflinePlayer("Nora");
+        Player nora = player("Nora");
+        List<String> seen = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerQuitEvent event) {
+                Player player = event.getPlayer();
+                seen.add("online " + player.isOnline() + " connected " + player.isConnected() + ' ' + known.isConnected());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        try {
+            holds(nora.isConnected() && known.isConnected(), "connected");
+            core.quit(nora.getEntityId());
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("online true connected false false"), seen);
+        holds(!nora.isOnline() && !nora.isConnected(), "away");
     }
 
     public static void strangersAndTheAbsent() {
@@ -1065,6 +1106,20 @@ final class PlayerChecks {
         OfflinePlayer stranger = Bukkit.getOfflinePlayer(new UUID(1, 2));
         holds(!stranger.hasPlayedBefore() && stranger.getName() == null && stranger.getLocation() == null, "unknown");
         holds(List.of(Bukkit.getOfflinePlayers()).contains(absent), "listed");
+    }
+
+    /** A bed is only named. Without one, Paper names the place where the player will stand. */
+    public static void whereSomebodyComesBack() {
+        Player alice = player("Alice");
+        Location bed = new Location(world(), 10, 180, 58, 45, 0);
+        alice.setRespawnLocation(bed, true);
+        Location stands = new Location(world(), 10.5, 180.1, 58.5, 45, 0);
+        same(stands, alice.getRespawnLocation());
+        same(stands, alice.getBedSpawnLocation());
+        alice.setRespawnLocation(bed, false);
+        same(bed, alice.getRespawnLocation());
+        alice.setRespawnLocation(null, true);
+        same(null, alice.getRespawnLocation());
     }
 
     public static void operatorsAndTheWhitelist() {

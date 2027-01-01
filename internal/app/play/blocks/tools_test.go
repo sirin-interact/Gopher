@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -62,15 +63,140 @@ func TestTrampledFarmlandLiftsWhoStandsThere(t *testing.T) {
 	}
 }
 
+// raw are goods of which nothing can be roasted.
+type raw struct{ goods }
+
+func (raw) Roast(item.Stack) (cooked item.Stack, ticks int32, recipe key.Key, ok bool) { return }
+
+// uses counts what players have used in a scene.
+func uses(t *testing.T, d *registry.Data) (*scene, map[key.Key]int) {
+	n := map[key.Key]int{}
+	return sceneOf(t, d, "minecraft:overworld", func(e *Env) {
+		e.Goods = raw{}
+		e.Count = func(_ being, kind, name key.Key, _ int64) {
+			if kind == feat.Used {
+				n[name]++
+			}
+		}
+	}).floor(), n
+}
+
+// Measured: up to 26.2 a shovel puts a campfire out like it makes a path, from 26.3 on like a hand opens a door, which adventurers may.
 func TestShovelsPutOutCampfires(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		s := sceneOf(t, d, "minecraft:overworld").floor()
-		at := p3(0, 1, 2)
+		s, used := uses(t, d)
+		at, p, later := p3(0, 1, 2), s.player(), d.Version.Protocol >= newTools
+		for _, c := range []struct {
+			side   face
+			sneaks bool
+			lit    bool
+			counts int
+		}{{geom.Up, false, false, 1}, {geom.North, false, false, 1}, {geom.Down, false, !later, 0}, {geom.Up, true, later, 1}} {
+			s.put(at, "campfire[lit=true]")
+			p.hold("iron_shovel", 1)
+			p.sneaking = c.sneaks
+			clear(used)
+			p.click(at, c.side)
+			if s.is(at, block.Lit) != c.lit {
+				t.Errorf("clicked at the side %d, sneaking %v: burning is %v", c.side, c.sneaks, !c.lit)
+			}
+			if later {
+				c.counts = 0
+			}
+			if n := used["minecraft:iron_shovel"]; n != c.counts {
+				t.Errorf("clicked at the side %d, sneaking %v: %d uses count, want %d", c.side, c.sneaks, n, c.counts)
+			}
+		}
 		s.put(at, "campfire[lit=true]")
-		p := s.player()
-		p.hold("iron_shovel", 1)
-		if s.l.apply(at, &Click{By: p, Side: geom.Up, Stack: p.Held(false)}); s.is(at, block.Lit) {
-			t.Error("the campfire burns on")
+		p.sneaking, p.fits = false, func(pos) bool { return false }
+		if p.click(at, geom.Up); s.is(at, block.Lit) == later {
+			t.Errorf("an adventurer puts it out: %v", later)
+		}
+	})
+}
+
+// Measured: a click that lets a golem out is none of the uses of the axe, and does nothing while its owner sneaks.
+func TestAxesFreeGolemsLikeHandsDo(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:copper_golem_statue") == registry.None {
+			t.Skip("no statues")
+		}
+		s, used := uses(t, d)
+		at, p := p3(0, 1, 2), s.player()
+		s.put(at, "copper_golem_statue")
+		p.hold("iron_axe", 1)
+		p.sneaking = true
+		p.click(at, geom.North)
+		s.expect(at, "copper_golem_statue")
+		p.sneaking, p.fits = false, func(pos) bool { return false } // an adventurer may, too
+		p.click(at, geom.North)
+		if s.expect(at, "air"); len(s.crowd.hatched) != 1 || used["minecraft:iron_axe"] != 0 || s.worn != 1 {
+			t.Errorf("%v came to life, %d uses count and the axe wore by %d", s.crowd.hatched, used["minecraft:iron_axe"], s.worn)
+		}
+	})
+}
+
+// Measured: plants that float go where a player looks, never to the block that it clicks. This counts as a use only since 26.4.
+func TestLilyPadsNeedALook(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"lily_pad", "frogspawn"} {
+			if d.ID("minecraft:item", key.MC(name)) == registry.None {
+				continue
+			}
+			s, used := uses(t, d)
+			s.raw(p3(0, 0, 2), "water")
+			p := s.player()
+			p.stand(0.5, 1, 0.5, south, 45)
+			p.hold(name, 2)
+			p.click(p3(1, 0, 2), geom.West)
+			p.click(p3(0, 0, 2), geom.Up)
+			p.click(p3(0, -1, 2), geom.Up)
+			s.expect(p3(0, 1, 2), "air")
+			want := 0
+			if d.Version.Data > lastOf263 {
+				want = 1
+			}
+			if s.b.Use(p, false); used[key.MC(name)] != want {
+				t.Errorf("%d uses of %s count, want %d", used[key.MC(name)], name, want)
+			}
+			s.expect(p3(0, 1, 2), name)
+		}
+	})
+}
+
+// Measured: every bottle of water makes mud, but since 26.4 those that one can throw are gone with it.
+func TestThrownBottlesMakeMudToo(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, used := uses(t, d)
+		if s.b.known.mud == block.Air {
+			t.Skip("no mud")
+		}
+		at, p := p3(0, 1, 2), s.player()
+		for _, name := range []string{"potion", "splash_potion", "lingering_potion"} {
+			if d.ID("minecraft:item", key.MC(name)) == registry.None {
+				continue
+			}
+			s.put(at, "dirt")
+			p.hold(name, 1)
+			p.click(at, geom.Down)
+			s.expect(at, "dirt")
+			p.click(at, geom.Up)
+			s.expect(at, "mud")
+			left := "1 glass_bottle"
+			if name != "potion" && d.Version.Data > lastOf263 {
+				left = ""
+			}
+			if p.holds() != left || used[key.MC(name)] != 1 {
+				t.Errorf("after %s the hand holds %q, and %d uses count", name, p.holds(), used[key.MC(name)])
+			}
+			s.put(at, "dirt")
+			p.hold(name, 1)
+			p.creative, p.given = true, nil
+			p.click(at, geom.Up)
+			if s.expect(at, "mud"); p.holds() != "1 "+name || (len(p.given) == 0) != (d.Version.Data > lastOf263) {
+				t.Errorf("in creative mode %s leaves %q and %v", name, p.holds(), p.given)
+			}
+			p.creative = false
 		}
 	})
 }
@@ -109,6 +235,41 @@ func TestStatuesChangeTheirPose(t *testing.T) {
 			}
 			if revived := len(s.crowd.hatched) > 0; revived != (c.after == "air") {
 				t.Errorf("%s on a %s: %v come to life", c.item, c.statue, s.crowd.hatched)
+			}
+		}
+	})
+}
+
+// Measured with a shield in the off hand: axes leave blocks alone unless their owner sneaks, hoes and shovels only since 26.3.
+func TestShieldsGoBeforeTools(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at, p := p3(0, 1, 2), s.player()
+		later := d.Version.Protocol >= newTools
+		for _, c := range []struct {
+			item, block, after string
+			blocked            bool
+		}{
+			{"iron_axe", "exposed_copper", "copper_block", true}, {"iron_axe", "oak_log", "stripped_oak_log", true},
+			{"iron_axe", "waxed_copper_block", "copper_block", true}, {"iron_hoe", "dirt", "farmland", later},
+			{"iron_shovel", "grass_block", "dirt_path", later}, {"honeycomb", "copper_block", "waxed_copper_block", false},
+			{"shears", "kelp[age=1]", "kelp[age=25]", false},
+		} {
+			if d.Version.Name == "test" && c.block != "exposed_copper" {
+				continue
+			}
+			s.put(at, "stone")
+			for _, sneaks := range []bool{false, true} {
+				s.raw(at, c.block)
+				p.hold(c.item, 1)
+				p.hands[1] = item.Stack{Item: d.ID("minecraft:item", "minecraft:shield"), Count: 1}
+				p.sneaking = sneaks
+				p.click(at, geom.Up)
+				if want := c.after; !c.blocked || sneaks {
+					s.expect(at, want)
+				} else {
+					s.expect(at, c.block)
+				}
 			}
 		}
 	})
@@ -225,4 +386,43 @@ func TestNewPistonIsShownBeforeItMoves(t *testing.T) {
 	if len(s.news.events) != 2 || len(s.news.shown) != 1 || s.news.shown[0].Pos != p3(0, 1, 5) || s.b.table.Is(s.news.shown[0].State, block.Extended) {
 		t.Errorf("%d events, blocks %v", len(s.news.events), s.news.shown)
 	}
+}
+
+// Measured with clicks on the top: since 26.4 those who use flint and steel are told its sound, and TNT makes one.
+func TestWhoLightsAFireHearsIt(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		if s.b.sounds.FlintUse == registry.None {
+			t.Skip("no sounds")
+		}
+		p, at, new := s.player(), p3(3, 1, 3), d.Version.Protocol >= hearsFlint
+		for _, c := range []struct {
+			tool, block string
+			sound       registry.ID
+			made, own   bool // whether there is a sound, and whether the player gets it
+		}{
+			{"flint_and_steel", "netherrack", s.b.sounds.FlintUse, true, new}, {"flint_and_steel", "candle[lit=false,waterlogged=false]", s.b.sounds.FlintUse, true, new},
+			{"flint_and_steel", "tnt", s.b.sounds.FlintUse, new, new}, {"fire_charge", "netherrack", s.b.sounds.ChargeUse, true, true},
+			{"fire_charge", "candle[lit=false,waterlogged=false]", s.b.sounds.ChargeUse, true, true}, {"fire_charge", "tnt", s.b.sounds.ChargeUse, new, new},
+		} {
+			s.put(at, c.block)
+			p.hold(c.tool, 1)
+			*s.news = news{}
+			p.click(at, geom.Up)
+			made, own := false, false
+			for i, id := range s.news.sounds {
+				if id == c.sound {
+					made, own = true, s.news.deaf[i] != p.body.ID
+					if want := map[bool]uint8{true: playerSounds, false: blockSounds}[new && id == s.b.sounds.FlintUse]; s.news.sources[i] != want {
+						t.Errorf("%s at %s sounds in the category %d", c.tool, c.block, s.news.sources[i])
+					}
+				}
+			}
+			if made != c.made || own != c.own {
+				t.Errorf("%s at %s: sound %v, for the player %v", c.tool, c.block, made, own)
+			}
+			s.put(block.Next(at, geom.Up), "air")
+			s.put(at, "air")
+		}
+	})
 }
