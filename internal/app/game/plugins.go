@@ -65,9 +65,11 @@ func (g *Game) addPlugins() listeners {
 
 // PluginsLost gives the players back what they have put into inventories that nobody knows any more.
 func (g *Game) PluginsLost() {
-	for _, p := range g.people {
-		p.screen.Reclaim()
+	screens := make([]*container.Screen, len(g.people))
+	for i, p := range g.people {
+		screens[i] = p.screen
 	}
+	container.Reclaim(screens...)
 }
 
 // API is what the plugin host talks to, nil without one.
