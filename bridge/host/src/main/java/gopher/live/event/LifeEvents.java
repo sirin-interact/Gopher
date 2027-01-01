@@ -190,15 +190,7 @@ final class LifeEvents {
 
     private static void met(Events.VehicleEntityCollision e) {
         Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
-        VehicleEntityCollisionEvent event = new VehicleEntityCollisionEvent(vehicle, Wire.entity(e.other(), Entity.class));
-        event.setPickupCancelled(!e.takes());
-        EventBridge.call(e, event);
-        if (event.isPickupCancelled() == e.takes()) {
-            e.takes(!event.isPickupCancelled());
-        }
-        if (event.isCollisionCancelled() && e.pushes()) {
-            e.pushes(false);
-        }
+        EventBridge.call(e, new VehicleEntityCollisionEvent(vehicle, Wire.entity(e.other(), Entity.class)));
     }
 
     private static void ticked(Events.VehicleTick e) {
