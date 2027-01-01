@@ -1133,27 +1133,51 @@ func TestDolphinUnderARoof(t *testing.T) {
 	}
 }
 
-func TestDolphinFollowsABoat(t *testing.T) {
+// TestDolphinsFollowWhoMoves has what the official servers show: dolphins leave boats alone that rest. They come to one that moves, and swim ahead
+// of it to where the player looks. Since 26.1 they do the same with nautiluses.
+func TestDolphinsFollowWhoMoves(t *testing.T) {
 	for _, v := range versions {
-		b, p := seaLab(t, v)
-		e, m := b.dolphinIn(0.5, 60, 0.5)
-		o := b.launch("oak_boat", 7.5, 63.6, 0.5)
-		b.seaGo(p.Entity, 7.5, 63.6, 0.5)
-		equal(t, v+": sits in a boat", b.Mount(p.Entity, o), true)
-		b.until("the dolphin follows", 100, func() bool { return m.Nature.(*Dolphin).friend == p.ID })
-		for range 4 {
-			b.pass(1)
-			equal(t, "goes on", m.Nature.(*Dolphin).friend, p.ID)
+		for _, name := range []string{"oak_boat", "nautilus", "zombie_nautilus"} {
+			b, p := seaLab(t, v)
+			e, m := b.dolphinIn(-4.5, 61, 0.5)
+			b.kinds[e.Type].goals = []goal{dolphinEscorts(6)}
+			follows := true
+			var o *entity.Entity
+			if name == "oak_boat" {
+				o = b.launch(name, 0.5, 63.6, 0.5)
+			} else {
+				o, _ = b.nautilusOf(p, name, 0.5, 61, 0.5)
+				follows = b.modernMounts(o)
+			}
+			b.seaGo(p.Entity, 0.5, 63.6, 0.5)
+			what := v + ": " + name
+			equal(t, what+" has a rider", b.Mount(p.Entity, o), true)
+			b.pass(40)
+			equal(t, what+" that rests is followed", m.mind.goals != 0, false)
+			p.Body.Rot.Yaw = 180
+			came, ahead := false, 0.0
+			for i := range 300 {
+				way := 0.1
+				if i/40%2 == 1 {
+					way = -way
+				}
+				equal(t, what+" moves", b.ride(p, way, 0, 0), true)
+				b.pass(1)
+				came = came || between(e.Body.Pos, o.Body.Pos) < (dolphinPasses+1)*(dolphinPasses+1)
+				if came {
+					ahead = max(ahead, o.Body.Pos.Z-e.Body.Pos.Z)
+				}
+			}
+			equal(t, what+" that moves is followed", m.mind.goals != 0, follows)
+			if !follows {
+				continue
+			}
+			equal(t, what+": it comes close", came, true)
+			equal(t, what+": and swims ahead", ahead > 6, true)
+			_, ok := p.effect(b.effect("dolphins_grace"))
+			equal(t, what+": grace", ok, false)
+			b.until("it lets go of what rests", dolphinWaits+5, func() bool { return m.mind.goals == 0 })
 		}
-		b.until("it is with the boat", 200, func() bool { return between(e.Body.Pos, o.Body.Pos) < 16 })
-		_, ok := p.effect(b.effect("dolphins_grace"))
-		equal(t, "grace", ok, false)
-		b.kinds[e.Type].goals = []goal{dolphinFollowsBoats(6)}
-		m.mind.goals = 1
-		at := e.Body.Pos
-		b.seaGo(o, at.X+dolphinLeaves+1, 63, at.Z)
-		b.pass(2)
-		equal(t, v+": follows one far away", m.mind.goals, uint32(0))
 	}
 }
 
