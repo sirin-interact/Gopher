@@ -5,8 +5,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/places"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -225,6 +229,65 @@ func TestDeedsOfProjectiles(t *testing.T) {
 		r.wantErr("a player is thrown at a cow", err, ErrUnsupported)
 		_, err = core.EntityOrder(trident, "hit", int32(999999))
 		r.wantErr("nobody is hit", err, ErrGone)
+	})
+}
+
+// TestWorkplacesThatAreTaken: plugins also look for those that a villager has, or for those that still have room.
+func TestWorkplacesThatAreTaken(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core, l := r.api.Core(), r.levels[0]
+		r.entities.LandArrives(l, l.Blocks.Column(geom.ChunkPos{}))
+		composter := r.data.Blocks[r.data.ID("minecraft:block", "minecraft:composter")].Default
+		near, distant := geom.BlockPos{X: 2, Y: 7, Z: 2}, geom.BlockPos{X: 6, Y: 7, Z: 2}
+		for _, at := range []geom.BlockPos{near, distant} {
+			if _, ok := l.Blocks.Set(at, composter); !ok {
+				t.Fatal("there is no land")
+			}
+		}
+		for _, taken := range []bool{false, true} {
+			free, busy := []geom.BlockPos{near, distant}, []geom.BlockPos(nil)
+			if taken {
+				if !r.entities.Places(l).Take(near, ^places.Kinds(0)) {
+					t.Error("nobody can take the composter")
+				}
+				free, busy = free[1:], free[:1]
+			}
+			for occupancy, want := range map[string][]geom.BlockPos{"": {near, distant}, "free": free, "taken": busy} {
+				v, err := core.WorldFind(r.here(0, 5, 0), "interests", nbt.NewCompound().Put("names", nbt.NewList(nbt.String, "minecraft:farmer")).Put("occupancy", occupancy))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var found []geom.BlockPos
+				for _, x := range v.(*nbt.List).Items {
+					at, _ := x.(*nbt.Compound).Get("pos")
+					p := at.([]int32)
+					found = append(found, geom.BlockPos{X: p[0], Y: p[1], Z: p[2]})
+				}
+				if !slices.Equal(found, want) {
+					t.Errorf("with one taken %t, %q: found %v, not %v", taken, occupancy, found, want)
+				}
+			}
+		}
+	})
+}
+
+// rack has datapacks that nobody reads.
+type rack struct {
+	DataFiles
+	packs []cmds.Pack
+}
+
+func (r rack) Packs(bool) []cmds.Pack { return r.packs }
+
+func TestDatapacksNameTheirExperiments(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		r.api.game.Data = rack{packs: []cmds.Pack{{Name: "vanilla"}, {Name: "file/carts", Features: []key.Key{"minecraft:minecart_improvements", "my:own"}}}}
+		list, err := r.api.Core().DataPacks(false)
+		if err != nil || len(list) != 2 || len(list[0].Features) != 0 || !slices.Equal(list[1].Features, []string{"minecraft:minecart_improvements", "my:own"}) {
+			t.Errorf("the plugins see %+v, %v", list, err)
+		}
 	})
 }
 

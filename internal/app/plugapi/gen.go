@@ -355,12 +355,13 @@ type Renewal struct {
 }
 
 type PackInfo struct {
-	Name    string
-	About   text.Text
-	Own     bool
-	Enabled bool
-	Problem string
-	Source  uint8
+	Name     string
+	About    text.Text
+	Own      bool
+	Enabled  bool
+	Problem  string
+	Source   uint8
+	Features []string
 }
 
 type Drawing struct {

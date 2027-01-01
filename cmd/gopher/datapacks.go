@@ -207,6 +207,7 @@ func (d *datapacks) list() ([]port.Datapack, error) {
 		if err == nil {
 			var meta []byte
 			if meta, err = filesys.ReadPacked(files, packFile); err == nil {
+				p.Features = versionpack.FeaturesOf(meta)
 				p.Description, err = describePack(meta)
 			}
 			err = errors.Join(err, closer.Close())

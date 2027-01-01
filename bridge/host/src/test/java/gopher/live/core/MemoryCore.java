@@ -519,6 +519,11 @@ public final class MemoryCore implements Link {
         inventories.values().removeIf(inventory -> inventory.info.holder() == id);
     }
 
+    /** It goes into land that is just being made. */
+    void forget(int id) {
+        entities.remove(id);
+    }
+
     private void remove(int id, Why why) {
         moment++;
         CoreEntity gone = entities.remove(id);

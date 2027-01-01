@@ -1,7 +1,7 @@
 package gopher.boot;
 
 import io.papermc.paper.world.flag.FeatureDependant;
-import java.util.List;
+import java.util.Collection;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.bukkit.FeatureFlag;
@@ -13,9 +13,14 @@ public class FeatureFlags {
     static final String SERVICE = "io.papermc.paper.world.flag.FeatureFlagProvider";
 
     /** The flags with these names, without those that the API does not know. */
-    public static Set<FeatureFlag> named(List<Object> names) {
-        Set<FeatureFlag> flags = FeatureFlag.ALL_FLAGS.values().stream()
+    public static Set<FeatureFlag> named(Collection<?> names) {
+        return FeatureFlag.ALL_FLAGS.values().stream()
                 .filter(flag -> names.contains(flag.getKey().toString())).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** Those of a world, which has the usual ones at least. */
+    public static Set<FeatureFlag> ofWorld(Collection<?> names) {
+        Set<FeatureFlag> flags = named(names);
         return flags.isEmpty() ? USUAL : flags;
     }
 
