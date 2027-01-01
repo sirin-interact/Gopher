@@ -13,9 +13,9 @@ import (
 const (
 	savedPearls = "ender_pearls" // in the file of a player
 
-	// Chunks around a pearl that are loaded, and those that also run.
+	// Chunks around a pearl that are loaded, and those in which everything runs. In those next to them only blocks do.
 	pearlReach = 2
-	pearlRuns  = 1
+	pearlRuns  = 0
 )
 
 // pearl is an ender pearl in the air. It keeps the land around it loaded as long as its player is here, and goes and comes with that one.
