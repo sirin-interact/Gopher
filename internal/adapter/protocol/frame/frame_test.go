@@ -97,6 +97,72 @@ func TestStream(t *testing.T) {
 	}
 }
 
+func TestBufferedReadsCanReturnToTheSocket(t *testing.T) {
+	key := bytes.Repeat([]byte{4}, 16)
+	e := encoder(t)
+	for _, threshold := range []int{-1, 256} {
+		enc, _ := crypt.NewEncrypter(key, key)
+		packets := [][]byte{{1}, bytes.Repeat([]byte("second"), 30), bytes.Repeat([]byte("third"), 5000), {4}}
+		var stream []byte
+		for _, b := range packets {
+			var err error
+			if stream, err = e.Append(stream, b, threshold); err != nil {
+				t.Fatal(err)
+			}
+		}
+		enc.XORKeyStream(stream, stream)
+		for _, split := range []int{1, 2, 3, 4, 17, 101, len(stream) - 1, len(stream)} {
+			r := NewReader(bytes.NewReader(stream[split:]), MaxPacket)
+			dec, _ := crypt.NewDecrypter(key, key)
+			r.SetCompression(threshold)
+			r.SetDecrypter(dec)
+			got := 0
+			for rest := stream[:split]; len(rest) != 0; {
+				n := min(len(rest), 37)
+				b := bytes.Clone(rest[:n])
+				rest = rest[n:]
+				if err := r.Feed(b); err != nil {
+					t.Fatal(err)
+				}
+				clear(b) // the kernel reuses this buffer at once
+				for {
+					packet, err := r.Buffered()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if packet == nil {
+						break
+					}
+					if got >= len(packets) || !bytes.Equal(packet, packets[got]) {
+						t.Fatalf("buffered packet %d at split %d", got, split)
+					}
+					got++
+				}
+			}
+			for i, want := range packets[got:] {
+				if packet, err := r.Next(); err != nil || !bytes.Equal(packet, want) {
+					t.Fatalf("socket packet %d at split %d: %v", i+got, split, err)
+				}
+			}
+		}
+	}
+}
+
+func TestBufferedLimits(t *testing.T) {
+	for _, b := range [][]byte{{0}, {128, 128, 128}, {5}} {
+		r := NewReader(nil, 4)
+		if err := r.Feed(b); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Buffered(); err != ErrLength {
+			t.Fatalf("%x gave %v", b, err)
+		}
+	}
+	if err := NewReader(nil, MaxPacket).Feed(make([]byte, MaxFrame+baseBuffer+4)); err != ErrLength {
+		t.Fatalf("bounded read-ahead gave %v", err)
+	}
+}
+
 func TestHostileInput(t *testing.T) {
 	bomb, _ := encoder(t).Append(nil, make([]byte, 1<<20), 256)
 	for name, c := range map[string]struct {

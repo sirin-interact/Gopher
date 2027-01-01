@@ -141,7 +141,7 @@ func options(t testing.TB, online bool) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Options{Login: server, Codec: testCodec{version}, Workers: 1, Writers: 2, Log: overheard(t)}
+	return Options{Login: server, Codec: testCodec{version}, Workers: 1, Writers: 2, Uring: os.Getenv("GOPHER_IO_URING") == "1", Log: overheard(t)}
 }
 
 // overheard shows what a server has said once its test has failed.

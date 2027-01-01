@@ -255,6 +255,7 @@ func (s *site) openLinks() (l *links, err error) {
 	}
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Writers: writers, Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
+		Uring:      os.Getenv("GOPHER_IO_URING") == "1",
 		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, Rules: s.packetRules(), ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})

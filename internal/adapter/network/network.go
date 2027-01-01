@@ -48,9 +48,10 @@ const (
 type Options struct {
 	Login   *login.Server
 	Codec   port.Codec
-	Workers int // Flush gets a worker index below this
-	Writers int // goroutines that send what Flush has collected, 0 to send it within Flush
-	Level   int // of compression, the same as the Framer has; 0 for the fastest
+	Workers int  // Flush gets a worker index below this
+	Writers int  // goroutines that send what Flush has collected, 0 to send it within Flush
+	Uring   bool // try sharded multishot receives for TCP play sessions on Linux
+	Level   int  // of compression, the same as the Framer has; 0 for the fastest
 
 	Throttle       time.Duration // between two logins from one address, 0 for off; Login.Proxy turns it off as well
 	LoginsPerAddr  int           // connections that are not in the game yet, 0 for 64, negative for no limit; Login.Proxy turns it off as well
@@ -115,6 +116,7 @@ type Network struct {
 	reconfigure []byte // the frame that sends a client back to the configuration state
 	senders     []inlineSender
 	mail        mail
+	readers     receivers
 	throttle    throttle
 	quota       quota
 	logins      places
@@ -131,6 +133,11 @@ type Network struct {
 }
 
 var _ port.Network = (*Network)(nil)
+
+type receivers interface {
+	take(*playState) bool
+	stop()
+}
 
 func New(o Options) (*Network, error) {
 	if o.Login == nil || o.Codec == nil || o.Workers < 1 {
@@ -210,6 +217,12 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 		return errors.New("network: Serve needs Listen first")
 	}
 	n.mail.start(n.Writers) // a previous Serve may have stopped the writers
+	if n.Uring {
+		n.readers = openReceivers(n)
+		if n.readers != nil {
+			defer n.readers.stop()
+		}
+	}
 	defer n.mail.stop()
 	defer n.running.Wait()
 	ctx, cancel := context.WithCancel(ctx)
@@ -248,10 +261,8 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 			continue
 		}
 		n.open.Add(1)
-		n.running.Go(func() {
-			defer n.open.Add(-1)
-			n.serve(ctx, attempt, conn, door, who)
-		})
+		n.running.Add(1)
+		go n.serve(ctx, attempt, conn, door, who)
 	}
 }
 
@@ -263,15 +274,26 @@ func (n *Network) acceptNext() (Socket, error) {
 	return patient(conn.(Socket)), nil
 }
 
-// serve is the goroutine of one connection. Nobody else closes the socket. attempt ends before ctx when somebody else needs the place.
+func (n *Network) done(conn socket) {
+	conn.Close()
+	n.open.Add(-1)
+	n.running.Done()
+}
+
+// serve owns the socket until play takes over. attempt ends before ctx
+// when somebody else needs the place.
 func (n *Network) serve(ctx, attempt context.Context, tcp Socket, door port.Door, who *place) {
 	var session *login.Session
 	var tunnel Tunnel
+	var playing bool
 	defer func() {
+		if playing {
+			return
+		}
 		if tunnel != nil {
-			tunnel.Close()
+			n.done(tunnel)
 		} else {
-			tcp.Close()
+			n.done(tcp)
 		}
 	}()
 	err := n.protected(func() (err error) {
@@ -307,10 +329,9 @@ func (n *Network) serve(ctx, attempt context.Context, tcp Socket, door port.Door
 		n.Log.Errorf("Cannot serve %s: %v", session.Player.Profile.Name, err)
 		return
 	}
-	defer l.finish()
-	if n.protected(func() error { l.play(session, door); return nil }) == nil {
-		l.linger()
-	}
+	playing = true
+	p := playState{link: l, session: session, door: door}
+	p.play(nil)
 }
 
 // enter refuses an address with too many logins.

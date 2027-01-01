@@ -77,6 +77,10 @@ Two commands do not start the server: `gopher provision` prepares the data of a 
 
 `GOPHER_MINECRAFT` in the environment chooses the Minecraft version when the start line does not. `PAPER_VELOCITY_SECRET` replaces `proxies.velocity.secret`, as on Paper.
 
+On Linux amd64 and arm64, `GOPHER_IO_URING=1` enables experimental multishot receives for direct TCP connections during play. It shares up to four readers among players and uses about 2 MiB of receive buffers per reader. On busy servers this can lower CPU use at the cost of longer waits for some packets. Compare with the variable unset on your own workload. The default is ordinary socket reads.
+
+Login, configuration, Unix sockets and connections intercepted by packet plugins keep their usual readers. If the kernel or container blocks setup, Gopher falls back to ordinary reads. If a reader fails after taking data from a socket, the affected players must reconnect. Leave the variable unset to disable the feature on the next start.
+
 If your players have their accounts somewhere else than at Mojang, name the service in the start line as for Paper: `-Dminecraft.api.session.host=https://...` with `-Dminecraft.api.services.host`, `-Dminecraft.api.discovery.host`, or `-javaagent:authlib-injector.jar=https://...`.
 
 ## Commands and permissions

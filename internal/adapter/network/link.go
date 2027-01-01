@@ -40,14 +40,15 @@ const (
 // link is one connection in the play state. Its methods may be called from any goroutine.
 type link struct {
 	*Network
-	id     uint32
-	remote netip.AddrPort
-	conn   socket
-	raw    syscall.RawConn // nil with a tunnel
-	tunnel Tunnel          // nil for most
-	ctx    context.Context
-	cancel context.CancelFunc
-	forget func() bool // ends the wait for the server to stop
+	id        uint32
+	remote    netip.AddrPort
+	conn      socket
+	raw       syscall.RawConn // nil with a tunnel
+	tunnel    Tunnel          // nil for most
+	ctx       context.Context
+	cancel    context.CancelFunc
+	forget    func() bool // ends the wait for the server to stop
+	interrupt func()      // wakes a receive outside the Go netpoller, under mu
 
 	mu        sync.Mutex
 	phase     phase
@@ -482,6 +483,9 @@ func (l *link) shut(cause error, withTick bool) {
 	l.ready.B = append(l.ready.B, last...)
 	f := l.claim()
 	l.conn.SetReadDeadline(past)
+	if l.interrupt != nil {
+		l.interrupt()
+	}
 	l.mu.Unlock()
 	l.write(f)
 	l.Dispatch()
@@ -515,4 +519,7 @@ func (l *link) drop(cause error) {
 	discard(&l.tick, &l.side, &l.ready)
 	l.cancel()
 	l.conn.SetDeadline(past)
+	if l.interrupt != nil {
+		l.interrupt()
+	}
 }

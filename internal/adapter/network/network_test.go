@@ -318,7 +318,11 @@ func TestShutdownWhileJoining(t *testing.T) {
 }
 
 func TestReconfiguration(t *testing.T) {
-	n, d := newNetwork(t, options(t, true)), newDoor()
+	reconfigureClient(t, options(t, true))
+}
+
+func reconfigureClient(t *testing.T, o Options) {
+	n, d := newNetwork(t, o), newDoor()
 	n.beatInterval = time.Second
 	start(t, n, d)
 	c, player := connect(t, n, d, true)

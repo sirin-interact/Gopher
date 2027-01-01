@@ -56,15 +56,57 @@ func (r *Reader) SetDecrypter(dec *crypt.CFB8) {
 
 // Next returns a packet that stays valid until the following call.
 func (r *Reader) Next() ([]byte, error) {
-	if len(r.plain) > baseBuffer {
-		r.plain = nil
-	}
-	n, err := r.length()
+	n, err := r.length(true)
 	if err != nil {
 		return nil, err
 	}
 	if err := r.fill(n); err != nil {
 		return nil, err
+	}
+	return r.take(n)
+}
+
+// Feed copies a piece of the play stream from a borrowed receive buffer.
+// It may follow Next or precede it, including in the middle of a frame.
+func (r *Reader) Feed(b []byte) error {
+	have := r.end - r.pos
+	if len(b) > MaxFrame+3+baseBuffer-have {
+		return ErrLength
+	}
+	if have == 0 && len(r.buf) > baseBuffer && len(b) <= baseBuffer {
+		r.buf = make([]byte, baseBuffer)
+		r.pos, r.end = 0, 0
+	}
+	if len(r.buf)-r.end < len(b) {
+		copy(r.buf, r.buf[r.pos:r.end])
+		r.pos, r.end = 0, have
+	}
+	data := append(r.buf[:r.end], b...)
+	if r.dec != nil {
+		r.dec.XORKeyStream(data[r.end:], data[r.end:])
+	}
+	r.buf, r.end = data[:cap(data)], len(data)
+	return nil
+}
+
+// Buffered is Next without reading the socket. An incomplete packet returns
+// nil, nil and leaves the cursor at the start of the length prefix.
+func (r *Reader) Buffered() ([]byte, error) {
+	start := r.pos
+	n, err := r.length(false)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 || r.end-r.pos < n {
+		r.pos = start
+		return nil, nil
+	}
+	return r.take(n)
+}
+
+func (r *Reader) take(n int) ([]byte, error) {
+	if len(r.plain) > baseBuffer {
+		r.plain = nil
 	}
 	b := r.buf[r.pos : r.pos+n : r.pos+n]
 	r.pos += n
@@ -74,10 +116,13 @@ func (r *Reader) Next() ([]byte, error) {
 	return r.inflate(b, nil)
 }
 
-func (r *Reader) length() (int, error) {
+func (r *Reader) length(read bool) (int, error) {
 	n := 0
 	for shift := 0; shift < 21; shift += 7 {
 		if r.pos == r.end {
+			if !read {
+				return 0, nil
+			}
 			if err := r.fill(1); err != nil {
 				if shift > 0 && err == io.EOF {
 					err = io.ErrUnexpectedEOF
