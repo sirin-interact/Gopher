@@ -348,10 +348,14 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 // ground is generator with the bedrock and the snow that the owner wants.
 func (s *levels) ground(d *world.Dimension) (port.Generator, error) {
 	made, err := s.generator(d)
-	if f := s.finish(d); err == nil && (f.bedrock != f.other || f.snow != nil) {
-		return finished{made, f}, nil
+	f := s.finish(d)
+	if err != nil || f.bedrock == f.other && f.snow == nil {
+		return made, err
 	}
-	return made, err
+	if far, ok := made.(farGenerator); ok {
+		return distant{finished{made, f}, far}, nil
+	}
+	return finished{made, f}, nil
 }
 
 // finish changes new land as the owner wants it: the rough bedrock turns into a single layer, and snow lies on trees that a chunk
@@ -402,6 +406,17 @@ func (f finish) work(c *world.Column, err error) (*world.Column, error) {
 type finished struct {
 	port.Generator
 	finish
+}
+
+// farGenerator is what the chunk service asks the code of the game for besides land.
+type farGenerator interface {
+	chunks.Remote
+	chunks.Seeker
+}
+
+type distant struct {
+	finished
+	farGenerator
 }
 
 func (g finished) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
