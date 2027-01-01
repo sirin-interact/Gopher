@@ -913,15 +913,17 @@ event 387 PortalExit main cancel E2 { id entity; from Loc; mut to Loc; before ve
 event 388 PortalReady main cancel E2 { id entity; kind u8; mut to world; }
 // A being might appear. With a cage it comes out of the spawner there. stop keeps others of its group from appearing, too.
 event 389 SpawnPlan main cancel E2 { at Loc; kind i32; reason str; cage pos; mut stop bool; }
-// A block or another entity is in the way of a vehicle.
-event 390 VehicleBump main cancel E2 { id entity; block pos; other entity; v vec; mut takes bool; mut pushes bool; }
+// A vehicle meets another entity. Block collisions have their own listeners.
+event 390 VehicleEntityCollision main cancel E2 { id entity; other entity; mut takes bool; mut pushes bool; }
 event 391 VehicleTick main E2 { id entity; }
-// what: 0 the air that a being has left, 1 the arrows in its body. anew says that a new life begins.
-event 392 BodyCount main cancel E2 { id entity; what u8; was i32; mut now i32; anew bool; }
+event 392 EntityAirChange main cancel E2 { id entity; mut now i32; }
 event 393 EntityMove main cancel E2 { id entity; mut from Loc; mut to Loc; }
 event 394 InsideBlock main cancel E2 { id entity; w world; block pos; }
 event 395 OrbMerge main cancel E2 { id entity; into entity; }
 event 396 PoseChange main E2 { id entity; pose u8; }
+// The arrows in a body. anew says that a new life begins.
+event 397 ArrowBodyCount main cancel E2 { id entity; was i32; mut now i32; anew bool; }
+event 398 VehicleBlockCollision main E2 { id entity; block pos; v vec; }
 
 // ---- what worlds and the server do ------------------------------------------------------------------------------------------
 enum Skip : u8 { command, nightSkip, custom }

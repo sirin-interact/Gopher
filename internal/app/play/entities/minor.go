@@ -37,9 +37,10 @@ type Minor interface {
 	Breathing(e *entity.Entity, air *int32) bool
 	// Lodging is asked before another number of arrows sticks in a body. anew says that a new life begins.
 	Lodging(e *entity.Entity, was int32, now *int32, anew bool) bool
-	// Bumping tells of a block that stops a vehicle, and Meeting asks about an entity that it touches, when Wants has Bumps.
-	// takes says whether it takes that along, pushes whether that pushes it.
+	// Bumping tells of a block that stops a vehicle when Wants has BlockBumps.
 	Bumping(e *entity.Entity, at geom.BlockPos, speed geom.Vec3)
+	// Meeting asks about an entity that a vehicle touches when Wants has EntityBumps.
+	// takes says whether it takes that along, pushes whether that pushes it.
 	Meeting(e, other *entity.Entity, takes, pushes *bool)
 	// Offering is asked before a villager gets an offer, or fills up one that has been used. It may change the offer.
 	Offering(e *entity.Entity, o *item.Offer, fills bool) bool
@@ -55,7 +56,8 @@ type Frequent uint16
 const (
 	Moves Frequent = 1 << iota
 	Breaths
-	Bumps
+	BlockBumps
+	EntityBumps
 	Drives
 	Hops
 	Ways
@@ -64,6 +66,8 @@ const (
 	Clashes
 	Landings
 	Pangs
+
+	Bumps = BlockBumps | EntityBumps
 )
 
 // Exit says why an entity leaves a level, in the words of the plugin API. It is empty when it only goes to another one.
@@ -147,19 +151,19 @@ func (s *Entities) shedAfter(e *entity.Entity, l *tick.Level, at, speed geom.Vec
 
 // askMove asks whether a being may go where it is about to go.
 func (s *Entities) askMove(l *tick.Level, e *entity.Entity) {
-	if e.Next.Pos == e.Body.Pos && e.Next.Rot == e.Body.Rot || LivingOf(e) == nil || isPlayer(e) {
-		return
-	}
 	was := e.Body
-	from, to := Place{Level: l, Pos: was.Pos, Rot: was.Rot}, Place{Level: l, Pos: e.Next.Pos, Rot: e.Next.Rot}
-	goal := to
-	ok := s.env.Listener.Moving(e, &from, &to)
-	switch {
-	case !alive(e):
+	x := s.moves.Take()
+	defer s.moves.Give(x)
+	x.from = Place{Level: l, Pos: was.Pos, Rot: was.Rot}
+	x.to = Place{Level: l, Pos: e.Next.Pos, Rot: e.Next.Rot}
+	goal := x.to
+	ok := s.env.Listener.Moving(e, &x.from, &x.to)
+	switch to := x.to; {
+	case !alive(e) || s.Level(e) != l:
 	case e.Body.Pos != was.Pos: // it was sent elsewhere meanwhile
 		e.Next = e.Body
 	case !ok:
-		e.Next.Pos, e.Next.Rot = from.Pos, from.Rot
+		e.Next.Pos, e.Next.Rot = x.from.Pos, x.from.Rot
 	case to.Level != l:
 		e.Next = e.Body
 		s.Move(e, to)
@@ -171,11 +175,13 @@ func (s *Entities) askMove(l *tick.Level, e *entity.Entity) {
 // setAir changes how much air a being has left.
 func (s *Entities) setAir(e *entity.Entity, l *Living, air int32) {
 	if air != l.Air && s.hears&Breaths != 0 {
-		to := air
-		if !s.env.Listener.Breathing(e, &to) {
+		to := s.breaths.Take()
+		defer s.breaths.Give(to)
+		*to = air
+		if !s.env.Listener.Breathing(e, to) {
 			return
 		}
-		air = to
+		air = *to
 	}
 	l.Air = air
 }
@@ -216,7 +222,8 @@ func (s *Entities) lodge(e *entity.Entity, to int32, anew bool) {
 
 // bumps remembers what a vehicle runs into during a move, for those who want to know.
 type bumps struct {
-	wall  *geom.BlockPos
+	wall  geom.BlockPos
+	hit   bool
 	speed geom.Vec3
 }
 
@@ -225,7 +232,7 @@ func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, c *entity.Contac
 	if !c.X && !c.Z || c.Being {
 		return false
 	}
-	if w.s.hears&Bumps == 0 {
+	if w.s.hears&BlockBumps == 0 {
 		return true
 	}
 	at := blockAt(b.Pos)
@@ -239,24 +246,27 @@ func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, c *entity.Contac
 	default:
 		at.Z--
 	}
-	h.bumps.wall, h.bumps.speed = &at, speed
+	h.bumps = bumps{wall: at, hit: true, speed: speed}
+	w.bumped = true
 	return true
 }
 
-// tellBumps reports the block that has stopped a vehicle in its last move.
+// tellBumps reports what stopped a vehicle in its last move.
 func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 	x := h.bumps
-	h.bumps.wall = nil
-	if x.wall != nil {
-		if state, ok := l.Blocks.Get(*x.wall); ok && s.data.States[state].Flags&registry.Air == 0 {
-			s.env.Listener.Bumping(e, *x.wall, x.speed)
+	h.bumps.hit = false
+	if x.hit && s.hears&BlockBumps != 0 {
+		if state, ok := l.Blocks.Get(x.wall); ok && s.data.States[state].Flags&registry.Air == 0 {
+			s.env.Listener.Bumping(e, x.wall, x.speed)
 		}
 	}
 	c, ok := e.Logic.(*Cart)
-	if !ok || c.glide == nil {
+	if !ok || c.glide == nil || s.hears&EntityBumps == 0 {
 		return
 	}
-	for _, id := range slices.Clone(c.met) {
+	met := slices.Clone(c.met)
+	c.met = c.met[:0]
+	for _, id := range met {
 		o := l.Ents.ByID(id)
 		if !alive(e) || !alive(o) {
 			continue

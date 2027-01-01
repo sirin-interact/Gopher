@@ -13,7 +13,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -205,7 +207,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"mistake":     func() { crowd.Failing(s, geom.Vec3{}, &mistake) },
 			"handshake":   func() { crowd.Greeter() },
 			"words":       func() { crowd.Suggesting(s, "", &hints) },
-			"client tick": func() { r.api.Ticked(p.Entity) },
+			"client tick": func() { crowd.ClientTick(s) },
 			"sign":        func() { r.api.Lettering(p, &in.SignText{}) },
 			"revoking":    func() { feats.Revoking(p, name, "") },
 			"undone":      func() { feats.Undone(p, name) },
@@ -270,6 +272,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"pose":        func() { beings.Posed(p.Entity, 0) },
 			"step":        func() { beings.Moving(it, &to, &to) },
 			"breath":      func() { beings.Breathing(p.Entity, &number) },
+			"hop":         func() { beings.Hopping(it) },
 			"arrows":      func() { beings.Lodging(p.Entity, 0, &number, false) },
 			"bump":        func() { beings.Bumping(it, geom.BlockPos{}, geom.Vec3{}) },
 			"touch":       func() { beings.Meeting(it, it, &yes, &yes) },
@@ -302,6 +305,56 @@ func TestNothingWithoutListeners(t *testing.T) {
 	})
 }
 
+func TestFrequentSubscriptionsAreIndependent(t *testing.T) {
+	bus := &fake.Plugins{}
+	b := New(Options{Bus: bus}).Beings()
+	e := &entity.Entity{ID: 42}
+	bus.On(event.KindArrowBodyCount, func(ev event.Event) {
+		x := ev.(*event.ArrowBodyCount)
+		if x.ID != 42 || x.Was != 2 || x.Now != 0 || !x.Anew {
+			t.Errorf("arrows: %+v", x)
+		}
+		x.Cancelled = true
+	})
+	var n int32
+	if b.Wants() != 0 || !b.Breathing(e, &n) || b.Lodging(e, 2, &n, true) {
+		t.Fatal("only the arrow count should be cancelled")
+	}
+	bus.On(event.KindVehicleBlockCollision, func(event.Event) {})
+	if got := b.Wants(); got != entities.BlockBumps {
+		t.Fatalf("block collision subscriptions: %b", got)
+	}
+	bus.On(event.KindVehicleEntityCollision, func(event.Event) {})
+	bus.On(event.KindEntityAirChange, func(ev event.Event) {
+		x := ev.(*event.EntityAirChange)
+		if x.Cancelled {
+			t.Error("reused a cancelled answer")
+		}
+		if x.Now == 1 {
+			x.Cancelled = true
+			return
+		}
+		inner := int32(1)
+		if b.Breathing(e, &inner) || x.Now != 2 {
+			t.Fatal("the nested breath disturbed the outer one")
+		}
+		x.Now = 3
+	})
+	if got := b.Wants(); got != entities.Bumps|entities.Breaths {
+		t.Fatalf("subscriptions after registration: %b", got)
+	}
+	joining := &entity.Entity{ID: 43, Logic: &entities.Player{}}
+	if !b.Breathing(joining, &n) || !b.Lodging(joining, 2, &n, true) || joining.Seen {
+		t.Fatal("a player became known to plugins before joining")
+	}
+	for range 2 {
+		n = 2
+		if !b.Breathing(e, &n) || n != 3 {
+			t.Fatalf("breath: %d", n)
+		}
+	}
+}
+
 // emptyHandlers is a plugin that listens to everything and does nothing.
 type emptyHandlers struct{}
 
@@ -329,6 +382,8 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 		turn := 0
 		place := session.Place{Level: r.levels[0], Pos: geom.Vec3{X: 9}}
 		here := entities.Place{Level: r.levels[0]}
+		var count int32
+		var takes, pushes bool
 		crowd, beings, hit := r.api.Sessions(), r.api.Beings(), entities.Hit{Source: r.entities.Damage("minecraft:cactus"), Amount: 1}
 		for name, x := range map[string]struct {
 			most float64
@@ -363,6 +418,14 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			"a move":                  {0, func() { crowd.Moving(s, &place) }},
 			"a hit":                   {0, func() { beings.Hurting(s.Body(), &hit) }},
 			"a step":                  {0, func() { beings.Moving(s.Body(), &here, &here) }},
+			"a client tick":           {0, func() { crowd.ClientTick(s) }},
+			"a breath":                {0, func() { beings.Breathing(s.Body(), &count) }},
+			"an arrow":                {0, func() { beings.Lodging(s.Body(), 0, &count, false) }},
+			"a hop":                   {0, func() { beings.Hopping(s.Body()) }},
+			"a vehicle move":          {0, func() { beings.Rolled(s.Body(), s.Body().Body) }},
+			"a vehicle tick":          {0, func() { beings.Ticked(s.Body()) }},
+			"a block collision":       {0, func() { beings.Bumping(s.Body(), geom.BlockPos{}, geom.Vec3{}) }},
+			"an entity collision":     {0, func() { beings.Meeting(s.Body(), s.Body(), &takes, &pushes) }},
 		} {
 			if n := testing.AllocsPerRun(200, x.op); n > x.most {
 				t.Errorf("%s allocates %v times, at most %v", name, n, x.most)

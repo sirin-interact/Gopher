@@ -99,7 +99,7 @@ public final class TestRegion {
     /** The events that somebody listens to. */
     public static BitSet wanted(Region region) {
         BitSet wanted = new BitSet();
-        for (int event = 0; event < 2048; event++) {
+        for (int event = 0; event < Layout.WANTED_BITS; event++) {
             int word = region.memory.get(Region.INT, Layout.OFF_WANTED + (event >> 5) * 4L);
             wanted.set(event, (word & 1 << (event & 31)) != 0);
         }

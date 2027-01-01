@@ -611,7 +611,7 @@ func (s *Entities) runCart(l *tick.Level, e *entity.Entity, x *Cart) bool {
 			return false
 		}
 	}
-	if x.glide != nil && s.hears&Bumps == 0 {
+	if x.glide != nil && s.hears&EntityBumps == 0 {
 		s.nudgeOthers(l, e, x)
 	}
 	switch {

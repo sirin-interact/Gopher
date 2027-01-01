@@ -54,6 +54,9 @@ type Events interface {
 	Failing(p *Player, to geom.Vec3, x *Mistake) bool
 	// Adjusting tells of new settings of a client before anything else knows them.
 	Adjusting(p *Player, next in.Settings)
+	// ClientTicks reports whether anybody wants to hear when a client's tick ends.
+	ClientTicks() bool
+	ClientTick(p *Player)
 
 	// False stops what is about to happen.
 	Kicking(p *Player, reason *text.Text) bool
@@ -132,6 +135,8 @@ func (NoEvents) Shown(*Player, bool)                       {}
 func (NoEvents) Jumping(*Player, *Place) (Place, bool)     { return Place{}, true }
 func (NoEvents) Failing(*Player, geom.Vec3, *Mistake) bool { return false }
 func (NoEvents) Adjusting(*Player, in.Settings)            {}
+func (NoEvents) ClientTicks() bool                         { return false }
+func (NoEvents) ClientTick(*Player)                        {}
 func (NoEvents) Kicking(*Player, *text.Text) bool          { return true }
 func (NoEvents) Moving(*Player, *Place) bool               { return true }
 func (NoEvents) Follows() bool                             { return false }

@@ -12,14 +12,17 @@ import org.bukkit.plugin.RegisteredListener;
 public final class HostListener extends RegisteredListener {
     final int plugin;
     final Class<? extends Event> event;
+    /** Its executor leaves out other events of the same list. That of a plugin may want them all. */
+    final boolean isPicky;
     private long calls;
     private long nanos;
 
     HostListener(Listener listener, EventExecutor executor, EventPriority priority, Plugin plugin,
-            boolean ignoreCancelled, int index, Class<? extends Event> event) {
+            boolean ignoreCancelled, int index, Class<? extends Event> event, boolean isPicky) {
         super(listener, executor, priority, plugin, ignoreCancelled);
         this.plugin = index;
         this.event = event;
+        this.isPicky = isPicky;
     }
 
     /** Async events may lose a count here. The numbers are for people, not for accounting. */

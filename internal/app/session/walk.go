@@ -268,14 +268,10 @@ func (p *Player) jump(to *entity.Body) bool {
 	return ok
 }
 
-// far notices that a player is so far from the last place that plugins should hear of it.
+// far reports whether plugins should hear of a move. Only an accepted step or announce advances the reference point.
 func (w *walk) far(to geom.Vec3, rot geom.Rot) bool {
 	turned := math.Abs(float64(w.toldAngle.Yaw-rot.Yaw)) + math.Abs(float64(w.toldAngle.Pitch-rot.Pitch))
-	if to.Minus(w.told).Squared() <= eventMove && turned <= eventTurn {
-		return false
-	}
-	w.told, w.toldAngle = to, rot
-	return true
+	return to.Minus(w.told).Squared() > eventMove || turned > eventTurn
 }
 
 // announce asks plugins about a move that is long enough. They may stop it or send the player elsewhere.
@@ -284,6 +280,7 @@ func (p *Player) announce(to *entity.Body) bool {
 	if !w.far(to.Pos, to.Rot) {
 		return true
 	}
+	w.told, w.toldAngle = to.Pos, to.Rot
 	wanted, before := Place{Level: p.level, Pos: to.Pos, Rot: to.Rot}, w.last
 	w.asked = wanted
 	accepted := p.s.events.Moving(p, &w.asked)
