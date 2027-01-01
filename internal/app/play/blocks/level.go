@@ -56,6 +56,7 @@ type level struct {
 	lids      map[pos]enderLid // of the ender chests that are open
 	rung      map[pos]int64    // when bells rang
 	resting   map[pos]int64    // until when gateways lead nobody away
+	portals   world.BlockIndex
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
