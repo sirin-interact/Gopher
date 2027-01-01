@@ -388,6 +388,27 @@ func TestWorkersGoAheadOfASystem(t *testing.T) {
 	}
 }
 
+// TestBatchesSettleBeforePluginsCall, or a plugin could change something in between that nobody would notice.
+func TestBatchesSettleBeforePluginsCall(t *testing.T) {
+	for _, items := range []int{0, 1, 100} {
+		e := newEngine(t, 4)
+		var got []string
+		var done atomic.Int32
+		e.AddPublish(settledFunc{batchFunc{"work", func(*Tick) int {
+			e.Reenter(func() { got = append(got, "call") })
+			return items
+		}, func(*Tick, int, int) { done.Add(1) }}, func() {
+			if e.InParallel() || int(done.Load()) != items {
+				t.Errorf("settles after %d of %d items, parallel %v", done.Load(), items, e.InParallel())
+			}
+			got = append(got, "settled")
+		}})
+		if e.step(); !slices.Equal(got, []string{"settled", "call"}) {
+			t.Errorf("%d items: %q", items, got)
+		}
+	}
+}
+
 func TestWorkerPanicEndsTheLoop(t *testing.T) {
 	e := newEngine(t, 4)
 	e.AddPublish(batchFunc{"broken", func(*Tick) int { return 100 }, func(_ *Tick, _, item int) {

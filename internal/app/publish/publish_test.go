@@ -1566,6 +1566,7 @@ func TestEventInAChunkThatIsDropped(t *testing.T) {
 		if n := s.items(&r.tick); n > 0 {
 			r.pool.Do(n, r.pool.Workers(), s.run)
 		}
+		s.Settle(&r.tick)
 		if i == 0 {
 			for z := int32(-3); z <= 3; z++ {
 				for x := int32(-3); x <= 3; x++ {

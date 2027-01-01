@@ -94,7 +94,7 @@ func BenchmarkRouteOne(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		r.Nearby(l, cows[i].Body.Pos, 16, 0, m)
-		level.route(&level.nearby)
+		level.index()
 		level.finish(r.Publisher)
 		i = (i + 1) % len(cows)
 	}
