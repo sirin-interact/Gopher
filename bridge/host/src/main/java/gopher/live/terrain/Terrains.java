@@ -1,15 +1,20 @@
 package gopher.live.terrain;
 
+import gopher.gen.Loc;
 import gopher.gen.NewWorld;
 import gopher.gen.WorldInfo;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
+import io.papermc.paper.math.Position;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -24,6 +29,11 @@ public final class Terrains {
 
     /** By the key of a world that the core has not announced yet. */
     private static final Map<String, Terrain> COMING = new HashMap<>();
+    /** The keys of those for which the creator has chosen the spawn. Their generator is not asked for one. */
+    private static final Set<String> CHOSEN = new HashSet<>();
+    /** Only newer versions let it choose. */
+    private static final boolean CHOOSES = Stream.of(WorldCreator.class.getMethods())
+            .anyMatch(method -> method.getName().equals("forcedSpawnPosition"));
 
     private Terrains() {}
 
@@ -44,6 +54,12 @@ public final class Terrains {
         return generator == null || generator.shouldGenerateNoise() ? usual : "";
     }
 
+    private static Loc chosen(WorldCreator creator) {
+        Position at = CHOOSES ? creator.forcedSpawnPosition() : null;
+        return at == null ? null
+                : new Loc(0, at.blockX(), at.blockY(), at.blockZ(), creator.forcedSpawnYaw(), creator.forcedSpawnPitch());
+    }
+
     /** The core announces the new world before it answers. */
     public static World create(WorldCreator creator) {
         String kind = creator.type() == null ? "normal" : creator.type().name().toLowerCase(Locale.ROOT);
@@ -58,11 +74,17 @@ public final class Terrains {
             kind = under.isEmpty() ? BY_PLUGIN : BY_PLUGIN + ';' + under;
             COMING.put(key, terrain);
         }
+        Loc spawn = chosen(creator);
+        if (spawn != null) {
+            CHOSEN.add(key);
+        }
         try {
             WorldInfo info = Live.core().worldCreate(new NewWorld(key, creator.name(),
-                    creator.environment().ordinal(), creator.seed(), kind, creator.generateStructures(), creator.bonusChest()));
+                    creator.environment().ordinal(), creator.seed(), kind, creator.generateStructures(), creator.bonusChest(),
+                    creator.hardcore(), spawn));
             return info == null ? null : Live.worlds().byId(info.w());
         } finally {
+            CHOSEN.remove(key);
             COMING.remove(key);
         }
     }
@@ -96,7 +118,7 @@ public final class Terrains {
             begin(world, terrain);
         }
         Bukkit.getPluginManager().callEvent(new WorldInitEvent(world));
-        if (terrain != null && terrain.generator() != null) {
+        if (terrain != null && terrain.generator() != null && !CHOSEN.contains(world.getKey().toString())) {
             Location spawn = terrain.generator().getFixedSpawnLocation(world, new Random(world.getSeed()));
             if (spawn != null) {
                 world.setSpawnLocation(spawn);

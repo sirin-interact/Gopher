@@ -122,6 +122,61 @@ func TestWhoeverAsksForTheSpawnWaits(t *testing.T) {
 	r.stop(server.ExitOK)
 }
 
+// TestPluginsSayWhereANewWorldBegins, and then nobody looks for a place or puts a chest there.
+func TestPluginsSayWhereANewWorldBegins(t *testing.T) {
+	r, a, h, s := startWithLatecomer(t)
+	w, want := arena("normal"), geom.BlockPos{X: -4, Y: 7, Z: 8}
+	w.BonusChest, w.Spawn = true, &event.Loc{X: -3.5, Y: 7, Z: 8.25, Yaw: 90, Pitch: 10}
+	heard := 0
+	h.added = func(string) {
+		if at, err := h.core.WorldSpawnPoint(int32(len(r.lands) - 1)); err != nil || placeOf(at) != want {
+			t.Errorf("the plugins hear of a world that begins at %+v, %v", at, err)
+		}
+		heard++
+	}
+	begins := func(what string) (l *tick.Level) {
+		t.Helper()
+		r.do(func() {
+			info, err := h.core.WorldCreate(w)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			l = r.lands[info.W].level
+			if n, err := h.core.WorldCounts(info.W); r.land(l).search != nil || n.Chunks != 0 || err != nil {
+				t.Errorf("%s: somebody looks for the spawn, with %d chunks, %v", what, n.Chunks, err)
+			}
+			if at, look := (realm{r.Game}).Spawn(l); at != want || look != (geom.Rot{Yaw: 90, Pitch: 10}) {
+				t.Errorf("%s the world begins at %v, %v", what, at, look)
+			}
+			if _, err := r.chunks.Load(t.Context(), l, want.Chunk(), true); err != nil {
+				t.Error(err)
+			}
+		})
+		return l
+	}
+	l := begins("new")
+	if n, _ := r.around(l, "minecraft:chest"); n != 0 {
+		t.Errorf("%d chests", n)
+	}
+	r.do(func() {
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Error(err)
+		}
+	})
+	a.mu.Lock()
+	state := a.worlds["minecraft:arena"].State
+	a.mu.Unlock()
+	if !state.Begun || state.Spawn != want || state.SpawnRot.Yaw != 90 {
+		t.Errorf("the state is %+v", state)
+	}
+	w.Spawn = &event.Loc{X: 1, Y: 2, Z: 3} // which only counts for a new one
+	if begins("opened again"); heard != 2 {
+		t.Errorf("the plugins heard of %d worlds", heard)
+	}
+	close(s.gate)
+}
+
 // TestThreadsOfPluginsAskForTheSpawn: they are served while the tick waits for something else, so it may not wait for them as well.
 func TestThreadsOfPluginsAskForTheSpawn(t *testing.T) {
 	r, _, h, s := startWithLatecomer(t)
