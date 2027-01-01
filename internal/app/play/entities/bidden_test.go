@@ -251,7 +251,7 @@ func TestPluginsKeepSlimesWhereTheyAre(t *testing.T) {
 
 func TestPluginsFeedSulfurCubes(t *testing.T) {
 	b := newMeadow(t, nil)
-	b.teach("slime", newSulfurCube(&sulfurTraits{bounces: registry.None, slides: registry.None, drags: registry.None}))
+	b.teach("slime", newSulfurCube(&sulfurTraits{}))
 	e, m := b.put("slime", 0.5, 64, 0.5)
 	pig, _ := b.put("pig", 0.5, 64, 12.5)
 	x, stone := m.Nature.(*SulfurCube), b.stack("stone", 5)
