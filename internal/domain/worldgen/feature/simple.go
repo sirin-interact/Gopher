@@ -54,7 +54,7 @@ func (b *Book) uppers() []State {
 	l := make([]State, len(b.Data.States))
 	for s := range l {
 		switch b.Data.Blocks[b.Block(State(s))].Class {
-		case "DoublePlantBlock", "TallFlowerBlock":
+		case "DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock":
 			if b.Table.Get(registry.State(s), block.Half) == block.Lower {
 				l[s] = b.With(State(s), "half", "upper")
 			}

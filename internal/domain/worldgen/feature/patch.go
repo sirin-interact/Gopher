@@ -8,7 +8,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
-func init() { kinds["vegetation_patch"] = (*Book).patch }
+func init() {
+	kinds["vegetation_patch"] = (*Book).patch
+	kinds["waterlogged_vegetation_patch"] = (*Book).patch
+}
 
 // patch is other ground around a place, on the floor or at the ceiling, with plants on it.
 type patch struct {
@@ -21,6 +24,8 @@ type patch struct {
 	edge          float32 // chance of each place at the rim
 	plants        float32
 	vertical      int32
+	pool          State   // water in the ground where nothing flows out, or 0
+	watered       []State // what stands in it, by state, or 0 for the same
 }
 
 func (b *Book) patch(o *object) (Feature, error) {
@@ -38,6 +43,13 @@ func (b *Book) patch(o *object) (Feature, error) {
 	o.fail(err)
 	p.plant, err = b.Placed(o.raw("vegetation_feature"))
 	o.fail(err)
+	if o.kind == "waterlogged_vegetation_patch" {
+		p.pool, err = b.Parse("minecraft:water[level=0]")
+		o.fail(err)
+		if o.err == nil {
+			p.watered = b.waterlogged()[1]
+		}
+	}
 	return p, o.end()
 }
 
@@ -78,9 +90,17 @@ func (p *patch) Place(a *Area, r random.Source, x, y, z int32) bool {
 		return false
 	}
 	places := slices.Clone(a.asInJava(g.patch))
+	if p.pool != 0 {
+		places = p.flood(a, places)
+		up = 0
+	}
 	for _, q := range places {
 		if p.plants > 0 && r.Float() < p.plants {
-			p.plant.Place(a, r, q[0], q[1]+up, q[2])
+			if p.plant.Place(a, r, q[0], q[1]+up, q[2]) && p.pool != 0 {
+				if s := a.Get(q[0], q[1], q[2]); p.watered[s] != 0 {
+					a.Set(q[0], q[1], q[2], p.watered[s])
+				}
+			}
 		}
 	}
 	return true
@@ -99,4 +119,24 @@ func (p *patch) dig(a *Area, r random.Source, x, y, z, ahead, thick int32) bool 
 		}
 	}
 	return true
+}
+
+// flood fills those places with water from which none can run out, and returns them.
+func (p *patch) flood(a *Area, places [][3]int32) [][3]int32 {
+	g := &a.grown
+	g.patch = g.patch[:0]
+	for _, q := range places {
+		closed := a.holds(q[0], q[1], q[2], geom.Down, block.Full)
+		for _, side := range block.Sides {
+			closed = closed && a.holds(q[0], q[1], q[2], side, block.Full)
+		}
+		if closed {
+			g.patch = append(g.patch, q)
+		}
+	}
+	wet := slices.Clone(a.asInJava(g.patch))
+	for _, q := range wet {
+		a.Set(q[0], q[1], q[2], p.pool)
+	}
+	return wet
 }
