@@ -270,7 +270,7 @@ func registerClass(m *vm.VM) {
 		"jdk/internal/loader/NativeLibraries.load(Ljdk/internal/loader/NativeLibraries$NativeLibraryImpl;Ljava/lang/String;ZZ)Z": func(t *vm.Thread, a vm.Args) uint64 {
 			n := t.VM.Text(a.Ref(1))
 			n = n[strings.LastIndexByte(n, '/')+1:]
-			if !builtin[strings.TrimSuffix(strings.TrimPrefix(n, "lib"), ".so")] {
+			if !builtin[strings.TrimSuffix(strings.TrimPrefix(n, "lib"), ".so")] && !useLibrary(t.VM, n) {
 				if a.Bool(3) {
 					t.Throw("java/lang/UnsatisfiedLinkError", t.VM.Text(a.Ref(1))+": this virtual machine cannot load native libraries")
 				}

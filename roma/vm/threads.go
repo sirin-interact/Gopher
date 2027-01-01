@@ -110,6 +110,64 @@ func (t *Thread) Block(f func()) {
 	t.back()
 }
 
+// Inside runs f, which may use objects, in something that runs in Block.
+func (t *Thread) Inside(f func()) {
+	if t.state.Load() == running {
+		f()
+		return
+	}
+	t.back()
+	defer t.leaveWorld()
+	f()
+}
+
+// Failed reports whether an exception is pending.
+func (t *Thread) Failed() bool { return *t.exc != 0 }
+
+// Pin keeps an object until Unpin, for natives that have it longer than a call. Pinned returns it.
+func (vm *VM) Pin(r Ref) uint32 {
+	p := &vm.pins
+	p.Lock()
+	defer p.Unlock()
+	if n := len(p.free); n > 0 {
+		i := p.free[n-1]
+		p.free = p.free[:n-1]
+		p.all[i] = r
+		return i
+	}
+	p.all = append(p.all, r)
+	return uint32(len(p.all) - 1)
+}
+
+func (vm *VM) Pinned(i uint32) Ref {
+	vm.pins.Lock()
+	defer vm.pins.Unlock()
+	return vm.pins.all[i]
+}
+
+func (vm *VM) Unpin(i uint32) {
+	p := &vm.pins
+	p.Lock()
+	defer p.Unlock()
+	if r := p.all[i]; r != 0 && vm.Heap.Marking() {
+		vm.Heap.Pre(r)
+	}
+	p.all[i] = 0
+	p.free = append(p.free, i)
+}
+
+type pins struct {
+	sync.Mutex
+	all  []Ref
+	free []uint32
+}
+
+func (p *pins) list() []Ref {
+	p.Lock()
+	defer p.Unlock()
+	return append([]Ref(nil), p.all...)
+}
+
 // leaveWorld says that the thread does not touch objects any more. Whoever stops the world first sets stop and then looks at the state; here
 // it is the other way round, so at least one of the two sees the other.
 func (t *Thread) leaveWorld() {
