@@ -22,6 +22,7 @@ type job struct {
 	middle geom.BlockPos // of the structure, at its lowest block
 	at     geom.BlockPos // of the template that is laid
 	scratch
+	ink ink // of the sheets that are pressed
 }
 
 // scratch is what laying a template needs and uses again, so that nothing is made for each piece. A scratch belongs to one chunk: two
@@ -195,7 +196,9 @@ func (j *job) putDown(t *template) {
 		if b.data != nil && a.Tall[state] {
 			data := b.data.Copy()
 			if p.containers.Has(state) {
-				data.Put("LootTableSeed", j.r.Long())
+				if seed := j.r.Long(); data.Has("LootTable") { // others take their number too, but nobody keeps it
+					data.Put("LootTableSeed", seed)
+				}
 			}
 			a.PutTile(at.X, at.Y, at.Z, data)
 		}
