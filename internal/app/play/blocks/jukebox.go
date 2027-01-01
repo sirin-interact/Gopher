@@ -118,15 +118,17 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 
 // storedRecord lets a song begin or end as soon as somebody puts a record in or takes it out.
 // The next one of a playlist comes with the tick, because whoever took this one may still be at work.
-func storedRecord(l *level, p pos, s state, _ int) {
+func storedRecord(l *level, p pos, s state, _ int) { l.changesSong(p, s) }
+
+func (l *level) changesSong(p pos, s state) bool {
 	d := l.peek(p)
 	m := d.jukebox()
 	if m == nil {
-		return
+		return false
 	}
 	work, ok := m.Changed()
 	if !ok {
-		return
+		return false
 	}
 	defer l.b.acting(nil, p)() // sculk does not feel who it was
 	d.fired = true
@@ -134,6 +136,7 @@ func storedRecord(l *level, p pos, s state, _ int) {
 	if l.play(p, s, d, work); turns { // whoever hears of it may take the record out again, which ends a song that has begun
 		l.noiseAt(noise.BlockChange, p, nil, s)
 	}
+	return true
 }
 
 // advances asks the listener whether a jukebox may trade its record for the one in a slot of the container above.
@@ -164,11 +167,11 @@ func jukeboxPower(l *level, p pos, _ state, _ face) int {
 func (l *level) songChanged(p pos, before registry.ID) {
 	d := l.peek(p)
 	now := d.song()
-	if now == before {
-		return
-	}
-	if before != registry.None {
+	if now != before && before != registry.None {
 		l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
+	}
+	if l.changesSong(p, l.get(p)) || now == before { // a song that has not begun yet does so at once
+		return
 	}
 	if now == registry.None || before == registry.None {
 		l.around(p, l.b.table.Block(l.get(p)), noFace)
