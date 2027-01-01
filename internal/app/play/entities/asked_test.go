@@ -88,6 +88,9 @@ func TestWhatAnimalsTell(t *testing.T) {
 		equal(t, "dances", ok, on)
 		equal(t, "where", at == jukebox, on)
 	}
+	allay := &Allay{}
+	allay.takesOver(b.Entities, m.Nature)
+	equal(t, "dances on with something else changed", allay.dances && allay.music == jukebox, true)
 
 	bee := &Bee{Stung: true, stung: 7}
 	m.Nature = bee
@@ -95,6 +98,14 @@ func TestWhatAnimalsTell(t *testing.T) {
 	equal(t, "ticks since it has stung", ticks, 7)
 	equal(t, "takes others", SetSinceSting(cow, 40), true)
 	equal(t, "ticks then", bee.stung, 40)
+	again := &Bee{}
+	again.takesOver(b.Entities, bee)
+	equal(t, "ticks with something else changed", again.stung, 40)
+
+	witch := &Witch{}
+	witch.takesOver(b.Entities, &Witch{Raider: Raider{Dull: 12}, care: 5})
+	equal(t, "looks of its raid with something else changed", witch.Dull, 12)
+	equal(t, "pause of a witch with something else changed", witch.care, 5)
 
 	x := &Guardian{aims: guardianCharge + guardianAims + 1}
 	m.Nature = x
@@ -109,6 +120,10 @@ func TestWhatAnimalsTell(t *testing.T) {
 		b.SetBeam(cow, ticks)
 		beam("one that a plugin sets", want)
 	}
+	x.aims = 30
+	aiming := &Guardian{}
+	aiming.takesOver(b.Entities, x)
+	equal(t, "ticks of a beam with something else changed", aiming.aims, 30)
 	x.aims = 0
 	beam("one that has hurt", guardianCharge)
 }
