@@ -302,6 +302,23 @@ func TestAnvilWithNewDataHurtsAsMuch(t *testing.T) {
 	}
 }
 
+// TestAnvilsHurtFromEveryHeight rests on the answers of Paper 1.21.11 and 26.1.2, where the errors of rounding are the same at every place. In newer
+// versions they depend on the height of the ground.
+func TestAnvilsHurtFromEveryHeight(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for i, want := range []float32{2, 4, 6, 8, 10, 12, 16, 16, 18, 22, 24, 26, 28} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+			s.put(p3(0, int32(i)+3, 0), "anvil")
+			s.run(60)
+			got, whole := s.crowd.hurt["minecraft:falling_anvil"], float32(2*i+2)
+			if d.Version.Protocol < fallsExactly && got != want || got != whole && got != whole+2 {
+				t.Errorf("an anvil from %d blocks hurts with %v, want %v", i+2, got, want)
+			}
+		}
+	})
+}
+
 // Clients are told what falls even where nothing moves.
 func TestNewDataWhereNothingMoves(t *testing.T) {
 	moves := true
@@ -656,7 +673,7 @@ func TestExplosionsLeaveFireInTheAir(t *testing.T) {
 		{"on barriers", "barrier", Explosion{Fire: true}, 0, 0},
 		{"gust", "bedrock", Explosion{Fire: true, Works: true}, 250, 350},
 		{"without fire", "bedrock", Explosion{}, 0, 0},
-		{"of a mob that may not grief", "bedrock", Explosion{Fire: true, Spares: true}, 0, 0},
+		{"that breaks nothing", "bedrock", Explosion{Fire: true, Spares: true}, 250, 350},
 	} {
 		s := newScene(t)
 		s.fill(p3(-8, 0, -8), p3(8, 0, 8), c.ground)
@@ -924,10 +941,11 @@ func (e *endless) Updating(at Place, _ geom.BlockPos) bool {
 // shield saves the blocks from every explosion.
 type shield struct {
 	Quiet
-	blocks int
+	blocks, asked int
 }
 
 func (h *shield) Exploding(b *Blast) bool {
+	h.asked++
 	h.blocks = len(b.Blocks)
 	for _, p := range b.Blocks {
 		if s, _ := b.Level.Blocks.Get(p); s == block.Air {
@@ -949,6 +967,17 @@ func TestForbiddenExplosionStillHurts(t *testing.T) {
 	if h.blocks <= 0 {
 		t.Errorf("the listener heard of %d blocks", h.blocks)
 	}
+}
+
+// TestNobodyIsAskedAboutExplosionsThatBreakNothing, as on Paper, where mobs may not grief.
+func TestNobodyIsAskedAboutExplosionsThatBreakNothing(t *testing.T) {
+	h := &shield{}
+	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
+	s.crowd.add("cow", geom.Vec3{X: 2.5, Y: 1, Z: 0.5})
+	if !s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, Power: 4, Spares: true}) || h.asked != 0 || s.crowd.hurt["minecraft:explosion"] == 0 {
+		t.Errorf("the listener is asked %d times, the cow is hurt with %v", h.asked, s.crowd.hurt)
+	}
+	s.expect(p3(0, 0, 0), "stone")
 }
 
 func TestDropsOfExplosionsLieInHeaps(t *testing.T) {
