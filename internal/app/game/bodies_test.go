@@ -9,6 +9,22 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
+// Lit TNT that a command takes to another dimension goes off there.
+func TestTntGoesOffWhereCommandsTakeIt(t *testing.T) {
+	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
+		r.must("execute in minecraft:the_nether run forceload add 0 0")
+		r.until("the Nether", func() bool {
+			return strings.Contains(r.run("execute in minecraft:the_nether if loaded 8 100 8"), "passed")
+		})
+		r.must("summon minecraft:tnt 8 100 8 {fuse:40,NoGravity:1b}")
+		r.must("execute in minecraft:the_nether run tp @e[type=tnt] 8 100 8")
+		if n := len(r.those("minecraft:the_nether", "minecraft:tnt")); n != 1 {
+			t.Fatalf("%d pieces of TNT arrived", n)
+		}
+		r.until("the explosion", func() bool { return len(r.those("minecraft:the_nether", "minecraft:tnt")) == 0 })
+	})
+}
+
 func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
 		a := r.join("Alice")
