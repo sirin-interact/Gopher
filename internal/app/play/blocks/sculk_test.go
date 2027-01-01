@@ -381,6 +381,18 @@ func TestSensorsHearWhatNeverStops(t *testing.T) {
 			if len(active) != 3 || active[1]-active[0] != every || active[2]-active[1] != every {
 				t.Errorf("%s is active from the ticks %v, want it every %d", name, active, every)
 			}
+
+			s = sculkScene(t, d)
+			s.put(at, name)
+			for range 5 {
+				s.l.world.Time++ // what happens in a tick comes after its clock and before its vibrations
+				s.l.noise(noise.BlockDestroy, geom.Vec3{X: 3.5, Y: 1.5, Z: 0.5}, nil, 0)
+				s.l.world.Time--
+				s.run(1)
+			}
+			if s.power(at) == 0 {
+				t.Errorf("%s does not hear blocks that break in every tick", name)
+			}
 		}
 	})
 }
