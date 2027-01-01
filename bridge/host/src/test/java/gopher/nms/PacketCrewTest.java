@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.gen.Layout;
 import gopher.link.TestRegion;
+import io.netty.buffer.ByteBuf;
 import io.netty.util.concurrent.EventExecutor;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -63,6 +64,12 @@ class PacketCrewTest {
         @Override
         public boolean settle() {
             return Thread.currentThread() == server;
+        }
+
+        void close() throws Exception {
+            crew.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            reader.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            wire.close();
         }
 
         void until(BooleanSupplier reached) throws InterruptedException {
@@ -147,6 +154,48 @@ class PacketCrewTest {
                 readers[i].shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
                 wires[i].close();
             }
+        }
+    }
+
+    private static PlayerChannel player(PacketWorker thread) throws Exception {
+        PlayerChannel channel = new PlayerChannel(null, null, null, new PlayerChannel.Wire() {
+            @Override
+            public void packet(ByteBuf packet) {}
+
+            @Override
+            public void closed() {}
+
+            @Override
+            public void gone() {}
+        });
+        thread.register(channel).sync();
+        return channel;
+    }
+
+    /** The packet of the place has to leave before the mark that came behind it. */
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aPlaceTakesOnlyWorkForItsOwnThread() throws Exception {
+        Desk desk = new Desk(2);
+        CountDownLatch busy = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        try {
+            PacketWorker own = desk.threads.getFirst();
+            PacketLine line = new PacketLine(player(own));
+            PacketLine.Place place = own.submit(line::reserve).get();
+            place.take(() -> desk.threads.getLast().execute(() -> {
+                busy.countDown();
+                await(resume);
+            }));
+            await(busy);
+            own.submit(() -> line.add(() -> desk.done.add("mark"))).get();
+            place.take(() -> own.execute(() -> line.add(() -> desk.done.add("packet"))));
+            place.pass();
+            own.submit(() -> {}).get();
+            assertEquals(List.of("packet", "mark"), desk.done);
+        } finally {
+            resume.countDown();
+            desk.close();
         }
     }
 

@@ -1,6 +1,7 @@
 package gopher.nms;
 
 import gopher.live.schedule.Turn;
+import io.netty.channel.EventLoop;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -50,6 +51,10 @@ final class PacketLine {
             });
         }
 
+        private EventLoop thread() {
+            return channel.eventLoop();
+        }
+
         private void fill(Runnable task) {
             channel.flush();
             Place outer = filled;
@@ -63,10 +68,10 @@ final class PacketLine {
         }
     }
 
-    /** What work on the server thread gives to the network thread belongs to its place. On any thread. */
-    static Runnable placed(Runnable task) {
+    /** What work on the server thread gives to the network thread of its place belongs there. On any thread. */
+    static Runnable placed(Runnable task, EventLoop thread) {
         Place place = CURRENT.get();
-        return place == null ? task : () -> place.fill(task);
+        return place == null || place.thread() != thread ? task : () -> place.fill(task);
     }
 
     Place reserve() {

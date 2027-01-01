@@ -64,12 +64,12 @@ final class PacketWorker extends DefaultEventLoop {
 
     @Override
     public void execute(Runnable task) {
-        enqueue(PacketLine.placed(task), false);
+        enqueue(PacketLine.placed(task, this), false);
     }
 
     @Override
     public void lazyExecute(Runnable task) {
-        enqueue(PacketLine.placed(task), true);
+        enqueue(PacketLine.placed(task, this), true);
     }
 
     private void enqueue(Runnable task, boolean lazy) {
