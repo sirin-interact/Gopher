@@ -421,8 +421,8 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 	for _, workers := range []int{1, 4} {
 		r := newRig(t, workers, func(o *Options) { o.Height = height })
 		levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
-		for _, l := range levels {
-			if r.loadAround(l, 14); workers == 1 {
+		for i, l := range levels {
+			if r.loadAround(l, 14); workers == 1 || i == 0 {
 				r.index(l)
 			}
 		}
@@ -520,7 +520,10 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 				event()
 			}
 			if r.rand.IntN(8) == 0 { // as plugins do from threads of their own
-				r.between = func(int) {
+				r.between = func(step int) {
+					if step == 1 {
+						r.checkLists()
+					}
 					act(28 + r.rand.IntN(22))
 					event()
 				}
@@ -548,6 +551,22 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 		}
 		r.step()
 		r.checkEmpty()
+	}
+}
+
+// checkLists looks for entities that two workers would encode at the same time.
+func (r *rig) checkLists() {
+	r.Helper()
+	in := map[*entity.Entity]geom.ChunkPos{}
+	for _, l := range r.levels {
+		for _, c := range l.list {
+			for _, t := range c.list {
+				if at, twice := in[t.entity]; twice {
+					r.Fatalf("entity %d is in %v and in %v", t.id, at, c.pos)
+				}
+				in[t.entity] = c.pos
+			}
+		}
 	}
 }
 
