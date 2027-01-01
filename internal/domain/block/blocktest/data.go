@@ -614,7 +614,7 @@ func addBlocks(d *registry.Data) {
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
 		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "iron_shovel", "apple", "book", "trial_key",
-		"written_book", "music_disc_13", "emerald_block", "emerald", "hay_block", "wheat", "map", "filled_map")
+		"written_book", "music_disc_13", "emerald_block", "emerald", "hay_block", "wheat", "map", "filled_map", "shield", "splash_potion")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)
@@ -757,6 +757,7 @@ func addTags(d *registry.Data) {
 		"minecraft:bookshelf_books": {d.ID("minecraft:item", "minecraft:book")}, "minecraft:breaks_decorated_pots": {d.ID("minecraft:item", "minecraft:iron_axe")},
 		"minecraft:noteblock_top_instruments": {d.ID("minecraft:item", "minecraft:dragon_head")},
 		"minecraft:axes":                      {d.ID("minecraft:item", "minecraft:iron_axe")}, "minecraft:shovels": {d.ID("minecraft:item", "minecraft:iron_shovel")},
+		"minecraft:douses_campfires": {d.ID("minecraft:item", "minecraft:iron_shovel")},
 	}
 	d.Tags["minecraft:fluid"] = map[key.Key][]registry.ID{"minecraft:water": {1}, "minecraft:lava": {2}}
 }

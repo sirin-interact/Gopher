@@ -740,7 +740,10 @@ func (t tools) Bottled() item.Stack {
 	return item.Stack{Item: t.d.ID("minecraft:item", "minecraft:potion"), Count: 1}
 }
 func (t tools) IsWater(s item.Stack) bool {
-	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
+	return strings.HasSuffix(string(t.d.Items[s.Item].Key), "potion")
+}
+func (t tools) Parries(s item.Stack) bool {
+	return s.Count > 0 && s.Item == t.d.ID("minecraft:item", "minecraft:shield")
 }
 func (t tools) Compost(s item.Stack) (registry.Compost, bool)             { return t.d.Compost(s.Item) }
 func (t tools) Transformer(s item.Stack) string                           { return t.d.Items[s.Item].Transformer }

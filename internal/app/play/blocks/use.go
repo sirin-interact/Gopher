@@ -166,21 +166,23 @@ func (l *level) apply(at pos, c *Click) result {
 		return passed
 	}
 	id := c.Stack.Item
-	if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) && b.isTool(id, "shovels") {
+	if s := l.get(at); l.kind(s).is(campfire) && b.data.Version.Protocol < newTools && b.table.Is(s, block.Lit) && b.isTool(id, "shovels") && c.Side != geom.Down {
 		return l.smother(at, s, c)
-	}
-	if b.isTool(id, "axes") {
-		if r := l.reviveStatue(at, c); r != passed {
-			return r
-		}
 	}
 	if id == k.shears && b.data.Version.Protocol >= shearsFirst {
 		if r := l.trim(at, c); r != passed {
 			return r
 		}
 	}
+	places := b.data.Items[id].Block
+	if places > 0 && b.kinds[places].is(floating) {
+		return passed // it goes where its owner looks, see useInAir
+	}
 	list := l.tooled(at, c.Stack)
-	if id == k.snowBucket || b.data.Items[id].Block > 0 {
+	if list != nil && l.shielded(c) {
+		list = nil
+	}
+	if id == k.snowBucket || places > 0 {
 		r := l.build(at, c)
 		if r == passed {
 			r = l.transform(at, c, list)
@@ -196,8 +198,12 @@ func (l *level) apply(at pos, c *Click) result {
 	switch id {
 	case k.shears:
 		return l.trim(at, c)
-	case k.potion:
-		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), func() bool { return l.swapFor(c, one(k.bottle)) }) {
+	case k.potion, k.splash, k.lingering:
+		pay := func() bool { return l.swapFor(c, one(k.bottle)) }
+		if b.data.Version.Data > lastOf263 && (id != k.potion || c.By.Creative()) {
+			pay = func() bool { return l.spend(c) }
+		}
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), pay) {
 			return passed
 		}
 		return done
@@ -583,7 +589,9 @@ func (b *Blocks) Use(p Player, off bool) bool {
 	if empty(c.Stack) || p.Spectator() || !l.useInAir(c) {
 		return false
 	}
-	b.countUse(c)
+	if b.data.Items[c.Stack.Item].Block == registry.None || b.data.Version.Data > lastOf263 { // before, plants that float do not count
+		b.countUse(c)
+	}
 	return true
 }
 

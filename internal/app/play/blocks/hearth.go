@@ -69,7 +69,10 @@ const savedStopped = "Gopher.CookingDisabled"
 
 func (g *grill) ClientData() *nbt.Compound { return nbt.NewCompound().Put("Items", g.food.Write()) }
 
-func useCampfireWith(l *level, p pos, _ state, c *Click) result {
+func useCampfireWith(l *level, p pos, s state, c *Click) result {
+	if l.b.data.Version.Protocol >= newTools && l.b.table.Is(s, block.Lit) && l.b.isTool(c.Stack.Item, "douses_campfires") {
+		return l.smother(p, s, c)
+	}
 	e := l.entity(p)
 	if e == nil {
 		return passed
