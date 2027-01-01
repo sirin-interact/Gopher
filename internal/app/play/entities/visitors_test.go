@@ -36,6 +36,7 @@ func (x *visitorTrader) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 func (x *visitorTrader) save(_ *Entities, c *nbt.Compound) { c.Put("DespawnDelay", x.leaves) }
 func (*visitorTrader) show(*Entities, *entity.Entity)      {}
+func (*visitorTrader) rereads(*Entities, nature)           {}
 
 // visitorWorld puts a new world in the place of the one before.
 func (b *lab) visitorWorld() *Player {
@@ -476,6 +477,7 @@ type visitorLlama struct{ owner entity.UUID }
 func (*visitorLlama) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*visitorLlama) save(*Entities, *nbt.Compound)                 {}
 func (*visitorLlama) show(*Entities, *entity.Entity)                {}
+func (*visitorLlama) rereads(*Entities, nature)                     {}
 func (x *visitorLlama) belongsTo(trader entity.UUID)                { x.owner = trader }
 
 func TestTraderArrives(t *testing.T) {

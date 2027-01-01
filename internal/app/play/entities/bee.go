@@ -155,6 +155,15 @@ func (x *Bee) save(_ *Entities, c *nbt.Compound) {
 	skyNote(c, "hive_pos", x.Hive, x.Lives)
 }
 
+func (x *Bee) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Bee)
+	if x.Fury != f.Fury {
+		x.Fury, x.foe, x.any, x.recalls = f.Fury, f.foe, f.any, f.recalls
+	}
+	x.Nectar, x.Stung, x.Fed, x.Barred, x.Grown = f.Nectar, f.Stung, f.Fed, f.Barred, f.Grown
+	x.Flower, x.Hive, x.Likes, x.Lives = f.Flower, f.Hive, f.Likes, f.Lives
+}
+
 func (x *Bee) usual(put func(string, any)) {
 	put("HasNectar", int8(0))
 	put("HasStung", int8(0))

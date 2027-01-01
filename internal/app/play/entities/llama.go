@@ -102,6 +102,11 @@ func (x *TraderLlama) save(s *Entities, c *nbt.Compound) {
 	c.Put("DespawnDelay", x.Leaves)
 }
 
+func (x *TraderLlama) rereads(s *Entities, fresh nature) {
+	x.Llama.rereads(s, fresh)
+	x.Leaves = fresh.(*TraderLlama).Leaves
+}
+
 // belongsTo tells a llama which trader it has come with.
 func (x *TraderLlama) belongsTo(trader entity.UUID) { x.Trader = trader }
 

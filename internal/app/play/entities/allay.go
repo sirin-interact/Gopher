@@ -119,6 +119,11 @@ func (x *Allay) save(s *Entities, c *nbt.Compound) {
 	allayRecalls(c, allayCounts, ticks)
 }
 
+func (x *Allay) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Allay)
+	x.Wait, x.Player, x.Block, x.Heeds = f.Wait, f.Player, f.Block, f.Heeds
+}
+
 func (x *Allay) usual(put func(string, any)) { put("DuplicationCooldown", int64(0)) }
 
 // allayRecalls writes one memory, or takes it away when v is nil.

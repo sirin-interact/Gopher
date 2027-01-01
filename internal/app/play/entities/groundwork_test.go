@@ -35,6 +35,7 @@ type testPony struct {
 func (*testPony) load(*Entities, *entity.Entity, *nbt.Compound)     {}
 func (*testPony) save(*Entities, *nbt.Compound)                     {}
 func (*testPony) show(*Entities, *entity.Entity)                    {}
+func (*testPony) rereads(*Entities, nature)                         {}
 func (x *testPony) contents(*Entities, *entity.Entity) []item.Stack { return x.held }
 func (x *testPony) empty()                                          { x.held = nil }
 

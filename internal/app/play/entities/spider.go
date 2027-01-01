@@ -29,6 +29,7 @@ type Spider struct {
 func (*Spider) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Spider) save(*Entities, *nbt.Compound)                 {}
 func (*Spider) show(*Entities, *entity.Entity)                {}
+func (*Spider) rereads(*Entities, nature)                     {}
 
 func altersSpider(k *species) {
 	k.nature, k.born, k.lands = func() nature { return &Spider{} }, spiderBorn, spiderLands

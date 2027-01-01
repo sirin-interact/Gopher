@@ -56,6 +56,8 @@ func (x *Tame) save(c *nbt.Compound) {
 	c.Put("Sitting", switched(x.Sits))
 }
 
+func (x *Tame) rereads(_ *Entities, fresh nature) { x.takes(fresh.(pet).pet()) }
+
 func (x *Tame) show(s *Entities, e *entity.Entity) {
 	x.shown = 0
 	if x.Sits || x.alone {

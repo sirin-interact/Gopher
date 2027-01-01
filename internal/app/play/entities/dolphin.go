@@ -103,6 +103,11 @@ func (x *Dolphin) save(_ *Entities, c *nbt.Compound) {
 	note(c, "GotFish", switched(x.GotFish), !x.GotFish)
 }
 
+func (x *Dolphin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Dolphin)
+	x.Moistness, x.GotFish = f.Moistness, f.GotFish
+}
+
 func (x *Dolphin) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Dolphin", "GOT_FISH", x.GotFish)
 	s.mark(e, "Dolphin", "MOISTNESS_LEVEL", x.Moistness)

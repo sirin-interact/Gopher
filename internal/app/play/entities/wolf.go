@@ -85,6 +85,13 @@ func (x *Wolf) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Wolf) rereads(s *Entities, fresh nature) {
+	x.Pet.rereads(s, fresh)
+	if f := fresh.(*Wolf); x.Fury != f.Fury {
+		x.Fury, x.enemy, x.grudge, x.anyone = f.Fury, f.enemy, f.grudge, f.anyone
+	}
+}
+
 func (x *Wolf) show(s *Entities, e *entity.Entity) {
 	x.voice = petVoiceOf(e, x.finds.wolfVoices)
 	x.Pet.show(s, e, false)
