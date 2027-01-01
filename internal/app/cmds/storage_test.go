@@ -77,6 +77,17 @@ func TestHalfAChangeIsSaved(t *testing.T) {
 	equal(t, "after a restart", stored(t, c, "a:b"), `{m:[[1,2,0],[3],[4,5]]}`)
 }
 
+// A storage that has lost all it had is like one that never was: a line that fails leaves nothing there.
+func TestEmptiedStorage(t *testing.T) {
+	c := New(newGame().env())
+	run := func(line string) { c.Run(c.ConsoleSource(true), "data "+line) }
+	for _, x := range [][2]string{{"modify storage a:b z set value 1", `{z:1,a:{b:[]}}`}, {"remove storage a:b z", `{a:{b:[]}}`}, {"remove storage a:b a", `{}`}, {"modify storage a:b k set value 1", `{k:1,a:{b:[]}}`}} {
+		run(x[0])
+		run("modify storage a:b a.b[0] set value 5")
+		equal(t, x[0]+" and half a change", stored(t, c, "a:b"), nbt.Format(compound(x[1])))
+	}
+}
+
 func TestBrokenStorageIsReadOnce(t *testing.T) {
 	g, reads := newGame(), 0
 	env := g.env()
