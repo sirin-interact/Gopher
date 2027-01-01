@@ -195,7 +195,7 @@ var handfuls = []handful{
 	{holds: "water_bucket", being: "axolotl{}", counts: "lead", uses: 1, first: leads}, {holds: "shears", being: "mooshroom{}", counts: "lead", first: leads, act: clicks(Touch{Sneaks: true})},
 	{holds: "amethyst_shard", being: `allay{Inventory:[{id:"minecraft:cookie",count:12}],` + dressedIn("mainhand", "cookie") + "}", counts: "cookie", first: dances},
 	// names and leads
-	{holds: "name_tag[named]", being: "cow{}", uses: 1}, {holds: "lead", being: "cow{}"}, {holds: "lead", being: "oak_boat{}"}, {being: "cow{}", counts: "lead", first: leads},
+	{holds: "name_tag[named]", being: "cow{}", uses: 1}, {holds: "name_tag[named]", being: "armor_stand{}", uses: 1}, {holds: "lead", being: "cow{}"}, {holds: "lead", being: "oak_boat{}"}, {being: "cow{}", counts: "lead", first: leads},
 	{holds: "lead", being: "cow{}", first: leads}, {holds: "shears", being: "cow{}", counts: "lead", first: leads}, {being: "pig{}", counts: "lead", first: leadsAnother, act: clicks(Touch{Sneaks: true})},
 	{being: "leash_knot{}", counts: "lead", first: leadsAnother}, {holds: "shears", being: "leash_knot{}", counts: "lead", first: func(b *lab, p *Player, knot *entity.Entity) { leadsAnother(b, p, nil); b.Lead(b.must("Cow"), knot) }},
 	{being: "leash_knot{}", counts: "lead", first: func(b *lab, p *Player, knot *entity.Entity) { leadsAnother(b, p, nil); b.Lead(b.must("Cow"), knot) }},
