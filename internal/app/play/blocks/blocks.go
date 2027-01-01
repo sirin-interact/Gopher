@@ -226,6 +226,7 @@ type Being struct {
 	Weighs   bool    // presses plates and strings
 	BlastOff bool    // explosions do nothing to it
 	Creative bool    // plays in creative mode
+	Flies    bool    // does so in the air, where no explosion pushes it
 	Noisy    bool    // sculk hears it
 	Firm     float64 // share of the push of an explosion it resists
 }
