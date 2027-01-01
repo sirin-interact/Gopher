@@ -3,6 +3,8 @@ package gopher.peer;
 import gopher.link.SharedSection;
 import gopher.link.SharedWorlds;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -38,8 +40,23 @@ final class Worlds {
             case "visit" -> visit(number(a, 2), number(a, 3));
             case "time" -> time(a[2], number(a, 3), number(a, 4), number(a, 5), number(a, 6), number(a, 7));
             case "write" -> write();
+            case "dumped" -> dumped();
             default -> throw new IllegalArgumentException(a[1]);
         };
+    }
+
+    /** Whether the system would write the memory of the worlds into a core dump of this process. Only Linux says so. */
+    private static String dumped() throws IOException {
+        worlds();
+        boolean inside = false;
+        for (String line : Files.readAllLines(Path.of("/proc/self/smaps"))) {
+            if (line.contains("gopher-worlds")) {
+                inside = true;
+            } else if (inside && line.startsWith("VmFlags:")) {
+                return List.of(line.split(" ")).contains("dd") ? "no" : "yes";
+            }
+        }
+        return "not mapped";
     }
 
     private static int number(String[] a, int i) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"sync/atomic"
 	"unsafe"
 
@@ -19,6 +20,10 @@ type shared struct {
 	start    unsafe.Pointer
 	size     uintptr
 	pause    atomic.Int32 // how many slabs do without a huge page
+
+	mu     sync.Mutex // guards what follows
+	small  []unsafe.Pointer
+	asking bool // a goroutine goes through the small slabs
 }
 
 // refusedFor is for how many slabs the system is not asked again when it had no huge page, because looking for one takes time.
@@ -53,14 +58,39 @@ func (m *shared) commit(p unsafe.Pointer, size uintptr) error {
 	return nil
 }
 
+// used has a huge page made for the slab beside the work, because that may take longer than a tick can wait.
 func (m *shared) used(slab, slot unsafe.Pointer) {
 	if m.pause.Load() > 0 {
 		m.pause.Add(-1)
 		return
 	}
-	if !enlarge(unsafe.Slice((*byte)(slab), SlabSize), (*byte)(slot)) {
-		m.pause.Store(refusedFor)
+	if !wantsHuge() {
+		return
 	}
+	*(*byte)(slot) = 0 // a slab that nobody has touched yet is refused, and of this one only the slot is ours
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.small = append(m.small, slab); !m.asking {
+		m.asking = true
+		go m.enlarge()
+	}
+}
+
+func (m *shared) enlarge() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for len(m.small) > 0 {
+		slab := m.small[0]
+		m.small = m.small[1:]
+		m.mu.Unlock()
+		got := enlarge(unsafe.Slice((*byte)(slab), SlabSize))
+		m.mu.Lock()
+		if !got {
+			m.small = nil
+			m.pause.Store(refusedFor)
+		}
+	}
+	m.small, m.asking = nil, false
 }
 
 func (m *shared) decommit(p unsafe.Pointer, size uintptr) error {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -364,6 +365,16 @@ func TestHostVisitsChunksThatComeAndGo(t *testing.T) {
 			l.jvm.create(l.rest)
 			l.load()
 		}
+	}
+}
+
+// For a core dump of the host the system would fill every hole in the memory of the worlds, and the server would keep that.
+func TestWorldsStayOutOfCoreDumps(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux tells what it dumps")
+	}
+	if got := startLands(t, 64).ask("worlds dumped"); got != "no" {
+		t.Errorf("the worlds are in a core dump of the host: %s", got)
 	}
 }
 

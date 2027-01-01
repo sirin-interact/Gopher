@@ -23,6 +23,7 @@ public final class SharedWorlds {
 
     private static final int PROT_READ = 1;
     private static final int MAP_SHARED = 1;
+    private static final int MADV_DONTDUMP = 16;
     private static final long REF = 0xFFFFFFFFL;
     private static final int IN_GROUP = (1 << WorldLayout.GROUP_SHIFT) - 1;
 
@@ -72,6 +73,9 @@ public final class SharedWorlds {
         try {
             start = (MemorySegment) mmap.invokeExact(MemorySegment.NULL, size, PROT_READ, MAP_SHARED, descriptor, 0L);
             int ignored = (int) close.invokeExact(descriptor);
+            if (start.address() != -1 && System.getProperty("os.name").equals("Linux")) {
+                keepOutOfDumps(linker, start, size);
+            }
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable e) {
@@ -81,6 +85,14 @@ public final class SharedWorlds {
             throw new IOException("the system does not map " + size + " bytes");
         }
         return of(start.reinterpret(size, Arena.global(), null).asReadOnly());
+    }
+
+    /** Linux would fill all holes with memory to write them into a core dump of this process, and the core would keep that. */
+    @SuppressWarnings("restricted")
+    private static void keepOutOfDumps(Linker linker, MemorySegment start, long size) throws Throwable {
+        MethodHandle madvise = linker.downcallHandle(linker.defaultLookup().findOrThrow("madvise"),
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT));
+        int ignored = (int) madvise.invokeExact(start, size, MADV_DONTDUMP);
     }
 
     /** A section to look at, whether it exists or not. Only one thread may use it. */

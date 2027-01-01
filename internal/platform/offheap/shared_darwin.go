@@ -43,8 +43,10 @@ func create(size int64) (writable, readable *os.File, err error) {
 
 func taken(slab []byte) { _ = unix.Madvise(slab, unix.MADV_FREE_REUSE) }
 
-// enlarge has nothing to do, because macOS has no huge pages for this.
-func enlarge([]byte, *byte) bool { return true }
+// wantsHuge says no, because macOS has no huge pages for this.
+func wantsHuge() bool { return false }
+
+func enlarge([]byte) bool { return true }
 
 // giveBack lets the system take the pages when it needs them. Until then they keep what was in them and still seem to belong to
 // this process in some statistics, but macOS offers nothing better for shared memory.

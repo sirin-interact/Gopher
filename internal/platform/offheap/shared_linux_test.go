@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -44,6 +45,7 @@ func TestTheSystemGetsSharedMemoryBack(t *testing.T) {
 					clear(words(a, world.Slot16, s))
 					slots = append(slots, s)
 				}
+				enlarged(a.memory)
 				if n := held(t, a); n != slabs*SlabSize {
 					t.Fatalf("a full arena holds %d bytes", n)
 				}
@@ -67,24 +69,43 @@ func TestTheSystemGetsSharedMemoryBack(t *testing.T) {
 	}
 }
 
+// enlarged waits until the system has been asked for all huge pages.
+func enlarged(memory any) {
+	m := memory.(*shared)
+	for {
+		m.mu.Lock()
+		asking := m.asking
+		m.mu.Unlock()
+		if !asking {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // Where the system counts all memory in advance, private memory gives an error when none is left, and shared memory a crash.
 func TestNoSharingWithoutOvercommit(t *testing.T) {
-	defer func(old string) { overcommit = old }(overcommit)
+	defer func(old string, kernel func() string) { overcommit, release = old, kernel }(overcommit, release)
 	overcommit = filepath.Join(t.TempDir(), "overcommit_memory")
-	for mode, shares := range map[string]bool{"0\n": true, "1\n": true, "2\n": false} {
+	for _, x := range []struct{ kernel, mode, why string }{
+		{"6.12.9", "0\n", ""}, {"6.12.9", "1\n", ""}, {"6.12.9", "2\n", "overcommit_memory=2"}, {"5.2.0", "0\n", ""}, {"", "0\n", ""},
+		{"5.1.21", "0\n", "before Linux 5.2"}, {"4.18.0-553.el8_10.x86_64", "0\n", "before Linux 5.2"}, {"4.18.0", "1\n", ""}, {"4.18.0", "2\n", "overcommit_memory=2"},
+	} {
+		mode, shares := x.mode, x.why == ""
+		release = func() string { return x.kernel }
 		if err := os.WriteFile(overcommit, []byte(mode), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		a, err := NewShared[world.Class, world.Ref](SlabSize, 1, nil)
 		switch {
 		case shares && err != nil:
-			t.Errorf("mode %q: %v", mode, err)
+			t.Errorf("Linux %s, mode %q: %v", x.kernel, mode, err)
 		case shares:
 			if err = a.Close(); err != nil {
 				t.Error(err)
 			}
-		case err == nil || !strings.Contains(err.Error(), "overcommit_memory=2"):
-			t.Errorf("mode %q: the error is %v", mode, err)
+		case err == nil || !strings.Contains(err.Error(), x.why):
+			t.Errorf("Linux %s, mode %q: the error is %v", x.kernel, mode, err)
 		}
 	}
 }
@@ -95,7 +116,7 @@ func TestHugePagesCome(t *testing.T) {
 	hugeAlways = func() bool { return true }
 	a := newShared(t, 2, 0)
 	s := a.Alloc(world.Slot2)
-	if held(t, a) == SlabSize {
+	if enlarged(a.memory); held(t, a) == SlabSize {
 		return
 	}
 	slab := unsafe.Slice((*byte)(a.address(int(s)*unitSize/SlabSize)), SlabSize)
@@ -120,7 +141,7 @@ func TestHugePagesArePaused(t *testing.T) {
 	}
 	// One byte further the kernel refuses, whatever it has.
 	m.used(unsafe.Add(m.start, 1), m.start)
-	if m.pause.Load() != refusedFor {
+	if enlarged(m); m.pause.Load() != refusedFor {
 		t.Fatalf("a pause of %d slabs after a refusal", m.pause.Load())
 	}
 	for range refusedFor {
@@ -133,6 +154,7 @@ func TestHugePagesArePaused(t *testing.T) {
 	if asked != 2 {
 		t.Error("the system is never asked again")
 	}
+	enlarged(m)
 	if err := m.close(); err != nil {
 		t.Error(err)
 	}
