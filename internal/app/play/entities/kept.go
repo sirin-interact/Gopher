@@ -198,8 +198,8 @@ func (m *Mob) resumes(s *Entities, was *Mob) {
 	}
 }
 
-// stays lets whoever is busy with e go on with its new state.
-func stays[T any](e, fresh *entity.Entity) {
+// becomes lets whoever is busy with e go on with its new state.
+func becomes[T any](e, fresh *entity.Entity) {
 	if was, ok := e.Logic.(*T); ok {
 		*was = *fresh.Logic.(*T)
 		fresh.Logic = was
@@ -292,9 +292,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		fresh.Logic.(*Stand).shaken = was.shaken // or no second hit would break it
 	}
 	led, _ := e.Extra.Get(savedLead)
-	stays[Mob](e, fresh)
-	stays[Stand](e, fresh)
-	stays[Mannequin](e, fresh)
+	becomes[Mob](e, fresh)
+	becomes[Stand](e, fresh)
+	becomes[Mannequin](e, fresh)
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	edit(e, func(b *entity.Body) {
 		if _, ok := e.Logic.(*Mannequin); ok {
