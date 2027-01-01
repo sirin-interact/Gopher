@@ -382,3 +382,33 @@ func TestMobsWithMaces(t *testing.T) {
 		})
 	}
 }
+
+// TestHelmetsInTheSun has enchanted helmets wear off as fast as others before 26.3.
+func TestHelmetsInTheSun(t *testing.T) {
+	for _, version := range versions {
+		b, _ := newSpellLab(t, version)
+		for _, kind := range []string{"zombie", "skeleton"} {
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			for _, c := range []struct {
+				helmet item.Stack
+				helps  bool
+			}{{b.stack("diamond_helmet", 1), false}, {b.spelled("diamond_helmet", "unbreaking", 3), true}} {
+				worn := int32(0)
+				for range 40 {
+					m.Gear[Head] = c.helmet
+					for range 100 {
+						feelsTheSun(b.Entities, e, m, nil)
+					}
+					worn += b.env.Items.Damage(m.Gear[Head])
+				}
+				least, most := int32(1850), int32(2150)
+				if c.helps && b.data.Version.Protocol >= 777 {
+					least, most = 1250, 1550
+				}
+				if worn < least || worn > most {
+					t.Errorf("%s, %s: %d points in 4000 ticks, want %d to %d", version, kind, worn, least, most)
+				}
+			}
+		}
+	}
+}

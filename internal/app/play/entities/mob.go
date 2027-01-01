@@ -509,7 +509,10 @@ func (t *thought) douses(wet bool) bool {
 
 const sole = 0.2 // how far below the feet the block is that carries somebody
 
-const sunFire = 8 * 20
+const (
+	sunFire     = 8 * 20
+	helmetsLast = 777 // protocol from which on enchantments make a helmet last longer in the sun
+)
 
 // feelsTheSun burns those who cannot stand it. A helmet protects them until it breaks.
 func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -522,7 +525,13 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		s.Ignite(e, sunFire)
 		return
 	}
-	left, broke, ok := s.scuffs(e, m, place, helmet, s.rand.Int32N(2))
+	points := s.rand.Int32N(2)
+	if s.data.Version.Protocol >= helmetsLast {
+		points = s.wearOf(helmet, points)
+	} else if !s.env.Items.Damageable(helmet) {
+		return
+	}
+	left, broke, ok := s.scratches(e, m, place, helmet, points)
 	if !ok || left == helmet {
 		return
 	}
