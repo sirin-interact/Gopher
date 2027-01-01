@@ -197,7 +197,6 @@ func TestBodiesSlideDownHoney(t *testing.T) {
 	})
 }
 
-// Whoever gives them new data takes their logic away.
 func TestBodiesGoOnWithNewData(t *testing.T) {
 	s := newScene(t).floor()
 	s.put(p3(0, 12, 0), "sand")
@@ -208,9 +207,8 @@ func TestBodiesGoOnWithNewData(t *testing.T) {
 		t.Fatalf("%d bodies", len(s.l.bodies))
 	}
 	for _, e := range s.l.bodies {
-		renew(e)
-		if e.Type == s.b.known.primed {
-			e.Extra.Put("fuse", int16(10))
+		if renew(e); e.Type == s.b.known.primed {
+			renew(e, "fuse", int16(10))
 		}
 	}
 	s.run(9)
@@ -229,10 +227,54 @@ func TestBodiesGoOnWithNewData(t *testing.T) {
 }
 
 // renew gives an entity its own data again, like a command does.
-func renew(e being) {
-	e.Extra = nbt.NewCompound()
-	e.Logic.(interface{ Save(*nbt.Compound) }).Save(e.Extra)
-	e.Logic = nil
+func renew(e being, more ...any) {
+	saved := nbt.NewCompound()
+	e.Logic.(interface{ Save(*nbt.Compound) }).Save(saved)
+	for i := 0; i < len(more); i += 2 {
+		saved.Put(more[i].(string), more[i+1])
+	}
+	e.Logic.(interface{ Reread(*nbt.Compound) }).Reread(saved)
+}
+
+// TestWrittenBodiesGoOn has a plugin that writes the data of what falls in every tick. It hangs in a cobweb all the same, TNT knows that it came through
+// a portal, and an ominous item falls in time.
+func TestWrittenBodiesGoOn(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:cobweb") == registry.None {
+			t.Skip("no cobwebs")
+		}
+		for _, written := range []bool{false, true} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			for x := range int32(2) {
+				s.fill(p3(x, 3, 0), p3(x, 4, 0), "cobweb")
+			}
+			at := func(x float64) geom.Vec3 { return geom.Vec3{X: x + 0.5, Y: 4.5, Z: 0.5} }
+			sand := s.crowd.Spawn(nil, s.b.known.falling, at(0), geom.Vec3{}, &Falling{State: s.state("sand"), Ticks: 1})
+			tnt := s.crowd.Spawn(nil, s.b.known.primed, at(1), geom.Vec3{}, &Primed{Fuse: 60, State: s.b.known.tnt})
+			omen := s.crowd.Spawn(nil, s.b.known.omen, at(2), geom.Vec3{}, &Omen{After: 20, trial: true})
+			for _, e := range []being{sand, tnt, omen} {
+				s.b.Track(s.l.Level, e)
+			}
+			tnt.Logic.(*Primed).Travels()
+			for range 30 {
+				for _, e := range []being{sand, tnt, omen} {
+					if written && e.Removed == entity.Alive {
+						renew(e)
+					}
+				}
+				s.run(1)
+			}
+			if sand.Body.Pos.Y < 4 || tnt.Body.Pos.Y < 4 {
+				t.Errorf("written %v: sand falls through cobwebs to %.3f and TNT to %.3f", written, sand.Body.Pos.Y, tnt.Body.Pos.Y)
+			}
+			if p := tnt.Logic.(*Primed); !p.passed || p.Fuse != 30 {
+				t.Errorf("written %v: TNT has a fuse of %d ticks and came through a portal: %v", written, p.Fuse, p.passed)
+			}
+			if omen.Removed == entity.Alive || !omen.Logic.(*Omen).trial {
+				t.Errorf("written %v: an item of a trial still hangs in the air", written)
+			}
+		}
+	})
 }
 
 // A plugin gives it a yield, and a command another power later.
@@ -246,8 +288,7 @@ func TestLastPowerOfTntCounts(t *testing.T) {
 		power float32
 	}{{"yield", 6}, {"explosion_power", 1}, {"yield", 2}} {
 		e.Logic.(*Primed).Save(e.Extra)
-		e.Extra.Put(x.name, x.power)
-		e.Logic = nil
+		e.Logic.(*Primed).Reread(e.Extra.Put(x.name, x.power))
 		s.run(1)
 		if got := e.Logic.(*Primed).Power; got != x.power {
 			t.Errorf("power %v with the %s %v", got, x.name, x.power)

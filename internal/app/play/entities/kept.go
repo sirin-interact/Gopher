@@ -198,14 +198,6 @@ func (m *Mob) resumes(s *Entities, was *Mob) {
 	}
 }
 
-// becomes lets whoever is busy with e go on with its new state.
-func becomes[T any](e, fresh *entity.Entity) {
-	if was, ok := e.Logic.(*T); ok {
-		*was = *fresh.Logic.(*T)
-		fresh.Logic = was
-	}
-}
-
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
 func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	last := s.last
@@ -242,7 +234,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	for i, v := range fresh.Meta {
-		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
+		if v == nil && (e.Meta[i] == nil || (mob || isVessel(e)) && s.unsaid[e.Type][i]) {
 			continue
 		}
 		if was, ok := e.Meta[i].(int8); ok && mob && entity.Slot(i) == s.known.flags {
@@ -250,12 +242,6 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			v = int8(uint8(now) | uint8(was)&movingFlags)
 		}
 		e.Replace(entity.Slot(i), v)
-	}
-	switch x := fresh.Logic.(type) {
-	case *Item: // a move may be on the way
-		x.next = itemMotion{drift: x.drift, delay: x.Delay}
-	case *Orb:
-		x.next.drift = x.drift
 	}
 	if h, ok := e.Logic.(*Bobber); ok {
 		fresh.Logic = h // it has no saved form
@@ -272,14 +258,12 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		fresh.Logic.(*Cart).order = orderOf(c, was.order.Command)
 	}
 	if was, now := missileOf(e), missileOf(fresh); was != nil && now != nil {
-		if was.Owner == now.Owner {
-			now.shooter = was.shooter
+		aim, _ := e.Extra.Get(savedAim)
+		if to, _ := fresh.Extra.Get(savedAim); nbt.Equal(aim, to) {
+			now.prey = was.prey
 		}
-		now.returning, now.rested = was.returning, was.rested
-		if was.rocket != nil && now.rocket != nil {
-			if now.rocket.pulls = was.rocket.pulls; now.rocket.pulls != 0 {
-				e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(now.rocket.pulls))
-			}
+		if was.rocket != nil && was.rocket.pulls != 0 {
+			e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(was.rocket.pulls))
 		}
 	}
 	grown := false
@@ -292,9 +276,29 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		fresh.Logic.(*Stand).shaken = was.shaken // or no second hit would break it
 	}
 	led, _ := e.Extra.Get(savedLead)
-	becomes[Mob](e, fresh)
-	becomes[Stand](e, fresh)
-	becomes[Mannequin](e, fresh)
+	goesOn[Mob](e, fresh, nil)
+	goesOn[Stand](e, fresh, nil)
+	goesOn[Mannequin](e, fresh, nil)
+	goesOn(e, fresh, (*Item).resumes)
+	goesOn(e, fresh, (*Orb).resumes)
+	goesOn(e, fresh, (*Projectile).resumes)
+	goesOn(e, fresh, (*Cart).resumes)
+	goesOn(e, fresh, (*Boat).resumes)
+	goesOn(e, fresh, (*Hanging).resumes)
+	goesOn(e, fresh, (*Cushion).resumes)
+	goesOn(e, fresh, (*Knot).resumes)
+	goesOn(e, fresh, (*Crystal).resumes)
+	goesOn(e, fresh, (*Eye).resumes)
+	goesOn(e, fresh, (*Cloud).resumes)
+	goesOn(e, fresh, (*Fangs).resumes)
+	goesOn(e, fresh, (*Bolt).resumes)
+	if _, ok := e.Logic.(*Cloud); ok {
+		e.Age = fresh.Age // which decides when it is over
+	}
+	if x, ok := e.Logic.(interface{ Reread(*nbt.Compound) }); ok { // it belongs to the blocks
+		x.Reread(fresh.Extra)
+		fresh.Logic = x
+	}
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	edit(e, func(b *entity.Body) {
 		if _, ok := e.Logic.(*Mannequin); ok {
@@ -321,6 +325,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		if x, ok := e.Logic.(bound); ok {
 			x.bind(s, l, e.ID)
+		}
+		if x := missileOf(e); x != nil {
+			x.settle(s, e)
 		}
 		if x := villagerOf(e); x != nil {
 			s.swaps(claims, x)

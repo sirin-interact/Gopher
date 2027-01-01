@@ -31,6 +31,10 @@ var passing = []string{
 	"Living.scaled", "Living.fitted", "Mob.eyes", "Mob.powers", "Mob.rest", "Mob.awake", "Mob.work",
 	// It has planned them as what it was.
 	"Mob.deeds",
+	// Of things: the item and the kind say it, and only files have the command, the spawner and the cargo of a cart.
+	"Item.Stack", "Item.life", ".calm", "Item.speed", "itemMotion.speed", "Item.next.speed", "Projectile.Item", "Projectile.Weapon", "Projectile.loyalty", "Projectile.Drag", "Hull.Item", "Hull.cargo",
+	"Cart.Seat", "Cart.burner", "Cart.lamp", "Cart.sucks", "Cart.drag", "Cart.order", "Cart.cage", "Cart.tuning", "Boat.Chest", "Boat.Raft", "Hanging.frame", "Knot.At",
+	"Cloud.list", "Cloud.tint",
 }
 
 // eachField calls visit with everything in a value that is no struct.
@@ -43,7 +47,7 @@ func eachField(v reflect.Value, path string, visit func(path string, v reflect.V
 		for i := range v.NumField() {
 			about, f := v.Type().Field(i), v.Field(i)
 			f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem() // the one that is not exported cannot be changed
-			if about.Anonymous && f.Kind() == reflect.Pointer {
+			if about.Anonymous && f.Kind() == reflect.Pointer && !f.IsNil() {
 				f = f.Elem()
 			}
 			eachField(f, path+"."+about.Name, visit)
@@ -119,17 +123,27 @@ func fieldsOf(x any) map[string]any {
 	return all
 }
 
-// unsettled gives a mob, or its nature, a state in which everything differs from that of a new one, and writes its data.
-func (b *lab) unsettled(e *entity.Entity, of func(*Mob) any) {
+// unsettled gives somebody, or a part of him, a state in which everything but some fields differs from that of a new one, and writes his data.
+func (b *lab) unsettled(e *entity.Entity, of func() any, but ...string) {
 	b.t.Helper()
-	v := reflect.ValueOf(of(e.Logic.(*Mob))).Elem()
-	eachField(v, v.Type().Name(), unsettles)
-	before := fieldsOf(of(e.Logic.(*Mob)))
-	after := fieldsOf(of(b.rewrites(e)))
+	v, was := reflect.ValueOf(of()).Elem(), e.Logic
+	eachField(v, v.Type().Name(), func(path string, v reflect.Value) {
+		if !slices.ContainsFunc(but, func(name string) bool { return strings.Contains(path+".", "."+name+".") }) {
+			unsettles(path, v)
+		}
+	})
+	before := fieldsOf(of())
+	if err := b.Rewrite(e, b.Save(e)); err != nil {
+		b.t.Fatal(err)
+	}
+	after := fieldsOf(of())
 	for _, path := range slices.Sorted(maps.Keys(before)) {
 		if !reflect.DeepEqual(after[path], before[path]) {
 			b.t.Errorf("%s is %v after its data were written, not %v", path, after[path], before[path])
 		}
+	}
+	if e.Logic != was {
+		b.t.Error("whoever is busy with it has the old one")
 	}
 }
 
@@ -174,7 +188,7 @@ func TestNaturesGoOnWithNewData(t *testing.T) {
 		b.kinds[kind] = all[class]
 		name := strings.TrimPrefix(string(b.data.Entities[kind].Key), "minecraft:")
 		e, _ := b.put(name, 0.5, 64, 0.5)
-		b.unsettled(e, func(m *Mob) any { return m.Nature })
+		b.unsettled(e, func() any { return e.Logic.(*Mob).Nature })
 
 		o, _ := b.put(name, 4.5, 64, 0.5)
 		c := b.Save(o)
@@ -196,5 +210,71 @@ func TestNaturesGoOnWithNewData(t *testing.T) {
 func TestMobsGoOnWithNewData(t *testing.T) {
 	b := newMeadow(t, nil)
 	e, _ := b.put("cow", 0.5, 64, 0.5)
-	b.unsettled(e, func(m *Mob) any { return m })
+	b.unsettled(e, func() any { return e.Logic })
+}
+
+// TestThingsGoOnWithNewData is the same for what is no being. Whoever finds a field here adds it to save, if files have it, and to resumes.
+func TestThingsGoOnWithNewData(t *testing.T) {
+	arrows := []string{"Damage", "Crit", "Pickup", "Pierce", "life", "shake", "stuck", "in", "held"}
+	bullets, balls := []string{"turns", "wish", "side", "sided"}, []string{"Power", "Kindle", "Push"}
+	but := func(lists ...[]string) []string { return slices.Concat(append(lists, []string{"rocket"})...) }
+	logic := func(e *entity.Entity) any { return e.Logic }
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		b.t = t
+		for _, c := range []struct {
+			name string
+			of   func(e *entity.Entity) any
+			but  []string
+		}{
+			{"item", logic, nil},
+			{"experience_orb", logic, nil},
+			{"arrow", logic, but(bullets, balls)},
+			{"trident", logic, but(bullets, balls)},
+			{"snowball", logic, but(arrows, bullets, balls)},
+			{"fireball", logic, but(arrows, bullets, []string{"Kindle"})}, // which only plugins say
+			{"shulker_bullet", logic, but(arrows, balls)},
+			{"firework_rocket", logic, but(arrows, bullets, balls)},
+			{"firework_rocket", func(e *entity.Entity) any { return e.Logic.(*Projectile).rocket }, nil},
+			{"minecart", logic, []string{"Fuel", "Push", "halted", "bomb"}},
+			{"hopper_minecart", logic, []string{"Fuel", "Push", "bomb"}},
+			{"furnace_minecart", logic, []string{"halted", "bomb", "Push.Y"}},
+			{"tnt_minecart", func(e *entity.Entity) any { return e.Logic.(*Cart).bomb }, nil},
+			{"oak_boat", logic, nil},
+			{"item_frame", logic, nil},
+			{"painting", logic, []string{"Fixed", "Odds"}},
+			{"leash_knot", logic, nil},
+			{"cushion", logic, nil},
+			{"area_effect_cloud", logic, nil},
+			{"evoker_fangs", logic, nil},
+			{"end_crystal", logic, nil},
+			{"eye_of_ender", logic, nil},
+			{"lightning_bolt", logic, nil},
+		} {
+			e := b.lay(t, c.name, 0.5, 64, 0.5)
+			if e == nil || c.name == "hopper_minecart" && !e.Logic.(*Cart).sucks {
+				continue
+			}
+			t.Run(c.name, func(t *testing.T) {
+				b.t = t
+				b.unsettled(e, func() any { return c.of(e) }, c.but...)
+				o := b.lay(t, c.name, 4.5, 64, 0.5)
+				fresh := b.Save(o)
+				read, err := b.revive(fresh.Clone())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := b.Rewrite(e, fresh); err != nil {
+					t.Fatal(err)
+				}
+				got, want := bare(b.Save(e)), bare(b.Save(read))
+				got.Delete("block_pos")
+				want.Delete("block_pos")
+				if !nbt.Equal(got, want) {
+					t.Errorf("it has %s with the data of a new one, which are %s", nbt.Sorted(got), nbt.Sorted(want))
+				}
+				b.exit(o, entity.Discarded)
+			})
+			b.exit(e, entity.Discarded)
+		}
+	})
 }

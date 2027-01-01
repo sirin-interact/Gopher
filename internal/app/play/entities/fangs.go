@@ -72,6 +72,13 @@ func (s *Entities) loadFangs(e *entity.Entity, c *nbt.Compound) {
 	e.Logic = x
 }
 
+func (x *Fangs) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
+	c.Put("Warmup", x.Warmup)
+	if x.Owner != (entity.UUID{}) {
+		c.Put("Owner", uuidInts(x.Owner))
+	}
+}
+
 func (x *Fangs) bind(s *Entities, l *tick.Level, id entity.ID) {
 	x.work = func(*tick.Tick) { s.snap(l, id) }
 }
