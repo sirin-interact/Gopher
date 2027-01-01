@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -444,6 +445,20 @@ func TestIdleMachinesNoticeInventoryChanges(t *testing.T) {
 			}
 			g.put(at, "air")
 		}
+	})
+}
+
+// A plugin lights a furnace through its window.
+func TestIdleFurnacesNoticeNewTimes(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "furnace")
+		s.ticks(20)
+		f := s.world.Column(at.Chunk()).Entity(at).Data.(*blocks.Storage).Machine.(*oven).Furnace
+		if !s.screen.Furnace(container.Station{}, f).Tune(0, 400) {
+			t.Fatal("the window takes no time")
+		}
+		s.tick()
+		s.shows(at, "lit", "true")
 	})
 }
 

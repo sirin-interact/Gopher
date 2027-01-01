@@ -32,6 +32,35 @@ func TestFurnacesAskAgainForTheTimeOfAFuel(t *testing.T) {
 	}
 }
 
+// Plugins change the numbers of a window while its machine has nothing to do.
+func TestNumbersWakeMachines(t *testing.T) {
+	p := newTest(t)
+	if err := p.book.AddMix(recipe.Mix{
+		Name: "my:mix", Input: recipe.Choice{Items: recipe.Ingredient{p.of("stick", 1).Item}}, Reagent: recipe.Choice{Items: recipe.Ingredient{p.of("bucket", 1).Item}}, Result: p.of("coal", 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b, f, stirs := NewBrewing(p.book), NewFurnace(p.book, recipe.Furnace), 0
+	b.Slots.Set(0, p.of("stick", 1))
+	b.Slots.Set(brewReagent, p.of("bucket", 1))
+	f.Slots.Set(furnaceInput, p.of("raw_iron", 1))
+	for range 3 {
+		b.Tick()
+		f.Tick()
+	}
+	b.Slots.Watch(func(int) { stirs++ })
+	f.Slots.Watch(func(int) { stirs++ })
+	if !p.BrewingStand(Station{}, b).Tune(1, 20) || !p.Furnace(Station{}, f).Tune(0, 400) || stirs != 2 {
+		t.Fatalf("%d of two machines hear of their numbers", stirs)
+	}
+	if b.Tick(); b.left == 0 || b.fuel != 19 {
+		t.Errorf("a stand with fuel has %d ticks left and %d uses", b.left, b.fuel)
+	}
+	if f.Tick(); f.lit != 399 || f.done != 1 {
+		t.Errorf("a furnace with a fire burns for %d ticks and has cooked for %d", f.lit, f.done)
+	}
+}
+
 func TestBrewingStandsUseUpFuelWithoutUses(t *testing.T) {
 	p := newTest(t)
 	b, uses := NewBrewing(p.book), int32(0)
