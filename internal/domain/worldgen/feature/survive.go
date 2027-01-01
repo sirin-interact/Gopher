@@ -168,7 +168,7 @@ func (f *Facts) learnNeeds() {
 		case "DoublePlantBlock", "TallFlowerBlock":
 			n = tall(below(soil(b)))
 		case "MangrovePropaguleBlock":
-			leaves, ground := f.Tag("minecraft:leaves"), below(soil(b))
+			leaves, ground := f.group("supports_hanging_mangrove_propagule", "mangrove_leaves"), below(soil(b)) // no other of 808 kinds of blocks holds one (pale_hold.py)
 			n = func(a *Area, s State, x, y, z int32) bool {
 				if a.Table.Is(registry.State(s), block.Hanging) {
 					return leaves.Has(a.Get(x, y+1, z))
