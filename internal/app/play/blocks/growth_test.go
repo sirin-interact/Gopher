@@ -133,6 +133,42 @@ func TestKelpAndSeagrass(t *testing.T) {
 	s.expect(p3(0, 4, 0), "water")
 }
 
+// TestAgingPlantsTellTheirNeighbours: what has lost its place falls when the block above gets older, and observers see it.
+func TestAgingPlantsTellTheirNeighbours(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for plant, random := range map[string]func(*level, pos, state){"sugar_cane": randomCane, "cactus": randomCactus} {
+			for high := int32(1); high <= 3; high++ {
+				s := sceneOf(t, d, "minecraft:overworld")
+				foot := p3(0, 1, 0)
+				s.raw(p3(0, -1, 0), "stone")
+				s.raw(p3(0, 0, 0), "sand")
+				for y := range high {
+					s.raw(block.Far(foot, geom.Up, y), plant)
+				}
+				s.raw(p3(1, 1, 0), "stone") // nobody has told the plant, and cane has no water at all
+				top := block.Far(foot, geom.Up, high-1)
+				random(s.l, top, s.l.get(top))
+				s.run(5)
+				if got, want := s.name(foot) == "air", high == 2; got != want {
+					t.Errorf("the foot of %d %s falls: %v", high, plant, got)
+				}
+			}
+		}
+		for plant, grow := range map[string]func(*level, pos, state){"sugar_cane": randomCane, "oak_sapling": func(l *level, p pos, s state) { l.growSapling(p, s, nil) }} {
+			s, at := sceneOf(t, d, "minecraft:overworld"), p3(0, 1, 0)
+			s.fill(p3(0, 0, 0), p3(0, 0, 1), "dirt")
+			s.raw(p3(1, 0, 0), "water")
+			s.raw(at, plant)
+			s.raw(p3(0, 1, 1), "observer[facing=north]")
+			grow(s.l, at, s.l.get(at))
+			s.run(3)
+			if got := s.text(p3(0, 1, 1)); s.name(at) != plant || !strings.Contains(got, "powered=true") {
+				t.Errorf("an observer beside an older %s: %s", plant, got)
+			}
+		}
+	})
+}
+
 func TestGrassSpreadsAndDies(t *testing.T) {
 	s := farm(t)
 	s.put(p3(0, 0, 0), "grass_block")
@@ -142,6 +178,34 @@ func TestGrassSpreadsAndDies(t *testing.T) {
 	s.expect(p3(3, 0, 0), "dirt")
 	s.put(p3(0, 1, 0), "stone")
 	s.until(60000, "dead grass", func() bool { return s.name(p3(0, 0, 0)) == "dirt" })
+}
+
+// TestGrassNeedsLightFromAbove: below each of these blocks grass stays and comes to dirt, or does neither. Seen on the official servers.
+func TestGrassNeedsLightFromAbove(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for above, lives := range map[string]bool{
+			"air": true, "glass": true, "oak_slab[type=top]": true, "oak_fence": true, "snow[layers=1]": true, "oak_slab[type=bottom]": false, "oak_stairs[half=bottom]": false,
+			"oak_stairs[half=top]": true, "snow[layers=2]": false, "farmland": false, "stone": false, "water": false, "lava": false,
+		} {
+			s, at, beside := sceneOf(t, d, "minecraft:overworld"), p3(0, 5, 0), p3(1, 5, 0)
+			for _, grass := range []string{"grass_block", "mycelium"} {
+				s.raw(at, grass)
+				s.raw(block.Next(at, geom.Up), above)
+				randomGrass(s.l, at, s.l.get(at))
+				if got := s.name(at) == grass; got != lives {
+					t.Errorf("%s lives below %s: %v", grass, above, got)
+				}
+				s.raw(at, "dirt")
+				s.raw(beside, grass)
+				for range 400 {
+					randomGrass(s.l, beside, s.l.get(beside))
+				}
+				if got := s.name(at) == grass; got != lives {
+					t.Errorf("%s comes to dirt below %s: %v", grass, above, got)
+				}
+			}
+		}
+	})
 }
 
 func TestNyliumNeedsLightFromAbove(t *testing.T) {
