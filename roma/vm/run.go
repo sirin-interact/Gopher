@@ -60,6 +60,7 @@ type jit struct {
 	workers sync.WaitGroup
 	next    uint32 // free slot
 	entries map[string]*entry
+	making  sync.Mutex // for entries
 	modules atomic.Uint64
 	sigs    []hostFunc
 	counts  map[string]int
@@ -538,6 +539,14 @@ func (j *jit) entry(shape string) (*entry, error) {
 	if e != nil {
 		return e, nil
 	}
+	j.making.Lock() // one after the other, so that nobody makes the same
+	defer j.making.Unlock()
+	j.mu.Lock()
+	e = j.entries[shape]
+	j.mu.Unlock()
+	if e != nil {
+		return e, nil
+	}
 	mod := &w.Module{}
 	mod.ImportMemory("roma", "memory", memPages, memPages)
 	mod.ImportTable("roma", "table", tableSize, tableSize)
@@ -576,11 +585,7 @@ func (j *jit) entry(shape string) (*entry, error) {
 	mod.Export("enter", mod.Func(typ, c))
 	x, err := j.runtime.InstantiateWithConfig(j.ctx, mod.Bytes(), wazero.NewModuleConfig().WithName("enter"+shape).WithStartFunctions())
 	if err != nil {
-		if o := j.runtime.Module("enter" + shape); o != nil { // another worker was faster
-			x = o
-		} else {
-			return nil, err
-		}
+		return nil, err
 	}
 	e = &entry{mod: x}
 	j.mu.Lock()
