@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -32,8 +31,6 @@ func (p *filePiece) place(j *job) {
 	switch p.kind {
 	case "minecraft:nefos":
 		p.placeFossil(j)
-	case "minecraft:ecp":
-		p.placeCity(j)
 	case "minecraft:wmp":
 		p.placeMansion(j)
 	}
@@ -90,15 +87,6 @@ func (j *job) being(name string, at geom.BlockPos, stays bool) *nbt.Compound {
 	return c
 }
 
-func (p *filePiece) saved(name string) any {
-	for _, f := range p.more {
-		if f.name == name {
-			return f.value
-		}
-	}
-	return nil
-}
-
 // driedGhast lies beside every other fossil.
 func (p *filePiece) driedGhast(j *job) {
 	ghast := j.p.known.driedGhast
@@ -115,33 +103,6 @@ func (p *filePiece) driedGhast(j *job) {
 	if j.a.IsAir(j.a.Get(x, b.Y0, z)) && j.box.has(x, b.Y0, z) {
 		j.a.Set(x, b.Y0, z, uint16(turned(structure.Turn(r.IntN(4))).State(&j.p.Data.Turns, registry.State(ghast))))
 	}
-}
-
-func (p *filePiece) placeCity(j *job) {
-	procs := j.p.airOnly
-	if p.saved("OW") == int8(1) {
-		procs = j.p.marked
-	}
-	j.lay(p.t, p.posture, p.at, procs, false, true)
-	j.markers(p.t, p.posture, p.at, func(name string, at geom.BlockPos) {
-		switch {
-		case strings.HasPrefix(name, "Chest"):
-			at.Y--
-			if j.box.has(at.X, at.Y, at.Z) {
-				j.loot(at, "minecraft:chests/end_city_treasure")
-			}
-		case strings.HasPrefix(name, "Sentry"):
-			j.being("shulker", at, false)
-		case strings.HasPrefix(name, "Elytra"):
-			way := p.Face(geom.South)
-			d := block.Toward(way)
-			x, y, z := float64(at.X)+0.5-d.X*0.46875, float64(at.Y)+0.5, float64(at.Z)+0.5-d.Z*0.46875
-			c := nbt.NewCompound().Put("id", "minecraft:item_frame").Put("Pos", nbt.NewList(nbt.Double, x, y, z)).Put("Facing", int8(way)).
-				Put("Rotation", nbt.NewList(nbt.Float, float32(block.Quarter(way)*90), float32(0))).
-				Put("Item", nbt.NewCompound().Put("id", "minecraft:elytra").Put("count", int32(1))).Put("block_pos", []int32{at.X, at.Y, at.Z})
-			j.a.PutBody(x, z, c)
-		}
-	})
 }
 
 func (p *filePiece) placeMansion(j *job) {
