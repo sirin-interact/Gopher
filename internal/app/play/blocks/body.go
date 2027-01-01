@@ -182,7 +182,7 @@ func (l *level) drag(e being) {
 	e.Body.Vel.Y -= gravity
 }
 
-var stiff = entity.Traits{Drag: airDrag}
+var stiff = entity.Traits{Gravity: gravity, Drag: airDrag}
 
 // move moves a body by its speed, or by a part of it where something like a cobweb holds it. It fails while not everything around is loaded.
 func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
@@ -190,8 +190,12 @@ func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
 	if held {
 		e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * grip.X, Y: e.Body.Vel.Y * grip.Y, Z: e.Body.Vel.Z * grip.Z}
 	}
-	if _, ok = l.space.Move(&e.Body, &stiff); !ok {
+	c, ok := l.space.Move(&e.Body, &stiff)
+	if !ok {
 		return false, false
+	}
+	if c.Sprung && e.Type == l.b.known.falling && l.b.data.BlockOf(l.get(c.Spring)).Class == "ShelfMushroomBlock" { // lit TNT is silent
+		l.sound(c.Spring, l.b.sounds.MushroomBounces, 1, 1, 0)
 	}
 	if held {
 		e.Body.Vel, *grip = geom.Vec3{}, geom.Vec3{}

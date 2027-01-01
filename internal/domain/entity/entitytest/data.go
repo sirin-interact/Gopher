@@ -333,6 +333,7 @@ func addBlocks(d *registry.Data) {
 	tag(d, "fluid", "lava", "lava")
 	tag(d, "block", "fences", "oak_fence")
 	tag(d, "block", "walls", "cobblestone_wall")
+	tag(d, "block", "suppresses_bounce") // what is known since 26.2
 	tag(d, "block", "climbable", "ladder", "scaffolding")
 	tag(d, "block", "leaves", "oak_leaves")
 	tag(d, "block", "animals_spawnable_on", "grass_block")
