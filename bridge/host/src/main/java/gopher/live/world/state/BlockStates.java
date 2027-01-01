@@ -186,7 +186,7 @@ public final class BlockStates {
     private static BlockState create(Block block, BlockData data, String entity, Compound tile, boolean snapshot) {
         HostBlockState state = FACTORIES.computeIfAbsent(entity == null ? "" : entity, BlockStates::factory).get();
         state.fill(block, data, entity, tile == null && entity != null ? Compound.EMPTY : tile, snapshot);
-        if (state.getClass().getName().equals(OFFICIAL_HEAD)) {
+        if (state.getClass().getName().equals(OFFICIAL_HEAD) && Metas.hasInternals()) { // otherwise the class lacks the field
             state.twin(inside -> TileTraits.OfSkull.withField(state, inside));
         }
         return state;

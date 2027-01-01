@@ -27,10 +27,14 @@ func (s *Server) crash(v any, stack []byte) int {
 	s.log.Errorf("The server has crashed in %s: %v", s.engine.Where(), v)
 	s.dump(fmt.Sprintf("%v\nin %s\n\n%s", v, s.engine.Where(), stack))
 
-	s.attempt("disable the plugins", func() { s.disablePlugins(s.limits.disableOnCrash) })
+	saved := false
+	s.attempt("disable the plugins", func() { saved = s.disablePlugins(s.limits.disableOnCrash) })
 	s.attempt("stop the plugin host", s.closeHost)
 	if g := s.game; g != nil {
 		s.attempt("refuse logins", func() { g.Players.Accept(false) })
+		if !saved {
+			s.pluginsLost()
+		}
 		if s.worldsOpen {
 			s.saveAfterCrash("save the players", g.Players.Save)
 			s.saveAfterCrash("save the worlds", g.Worlds.Save)
