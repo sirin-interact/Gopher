@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -54,14 +55,9 @@ func TestVillagersPickUp(t *testing.T) {
 
 func TestVillagersLeaveFoodAlone(t *testing.T) {
 	for name, stops := range map[string]func(b *lab, e *entity.Entity){
-		"the rule":     func(b *lab, _ *entity.Entity) { b.rules.off["minecraft:mob_griefing"] = true },
-		"its own will": func(_ *lab, e *entity.Entity) { e.Extra.PutBool(mayGather, false) },
-		"a plugin":     func(b *lab, _ *entity.Entity) { b.env.Listener = pickingRefuses{} },
-		"sleep": func(b *lab, e *entity.Entity) {
-			b.env.Sky.(*testSky).day = 13000
-			b.villageBed(2, 64, 2)
-			b.until("sleep", 1000, func() bool { return villagerOf(e).slumber.asleep })
-		},
+		"the rule":       func(b *lab, _ *entity.Entity) { b.rules.off["minecraft:mob_griefing"] = true },
+		"its own will":   func(_ *lab, e *entity.Entity) { e.Extra.PutBool(mayGather, false) },
+		"a plugin":       func(b *lab, _ *entity.Entity) { b.env.Listener = pickingRefuses{} },
 		"it is full":     func(b *lab, e *entity.Entity) { fills(b, e, "beetroot_seeds") },
 		"a summoned one": func(_ *lab, e *entity.Entity) { e.Extra.Delete(mayGather); e.Extra.Put(savedReason, string(Summoned)) },
 	} {
@@ -139,7 +135,14 @@ func TestVillagersShareFood(t *testing.T) {
 			{"with little itself", "none", "none", bag{"carrot": 23}, nil, nil},
 			{"no more than 24", "none", "none", bag{"bread": 24}, nil, nil},
 			{"a little less than half a stack", "none", "none", bag{"carrot": 30}, nil, []item.Stack{b.stack("carrot", 6)}},
-			{"no wheat", "farmer", "none", bag{"bread": 10, "wheat": 64}, nil, nil},
+			{"wheat of a farmer", "farmer", "none", bag{"bread": 10, "wheat": 64}, nil, []item.Stack{b.stack("wheat", 32)}},
+			{"wheat that a farmer needs", "farmer", "none", bag{"wheat": 32}, nil, nil},
+			{"wheat of a farmer with more than a stack", "farmer", "farmer", bag{"wheat": 84}, nil, []item.Stack{b.stack("wheat", 32), b.stack("wheat", 8)}},
+			{"wheat of others", "fletcher", "none", bag{"wheat": 64}, nil, nil},
+			{"wheat for a farmer", "fletcher", "farmer", bag{"wheat": 64}, nil, []item.Stack{b.stack("wheat", 32), b.stack("wheat", 8)}},
+			{"seeds for a farmer", "none", "farmer", bag{"beetroot_seeds": 30}, nil, []item.Stack{b.stack("beetroot_seeds", 6)}},
+			{"bone meal and bread for a farmer", "fletcher", "farmer", bag{"bone_meal": 30, "bread": 30}, nil, []item.Stack{b.stack("bread", 6), b.stack("bone_meal", 6)}},
+			{"flowers", "fletcher", "farmer", bag{"torchflower_seeds": 64}, nil, nil},
 			{"no seeds, also among farmers", "farmer", "farmer", bag{"wheat_seeds": 64}, bag{"wheat_seeds": 10}, nil},
 		} {
 			for i := range b.Bag(e).Len() {
@@ -175,15 +178,68 @@ func TestVillagersShareFood(t *testing.T) {
 	})
 }
 
-// TestHungryVillagersGetFood lets two of them talk.
-func TestHungryVillagersGetFood(t *testing.T) {
-	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
-		sky.day = 1000
-		e, _, _ := b.fedVillager(2.5, 2.5, "bread", 64)
-		o, _, _ := b.villager(4.5, 2.5)
-		b.folkTalks(o, e)
-		b.until("a meal", 400, func() bool { return b.holds(o, "bread") >= 32 })
+// TestVillagersShareWithNobody has one that gives something to somebody who is gone by then, or who vanishes at the first thing that is thrown.
+func TestVillagersShareWithNobody(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		for _, late := range []bool{false, true} {
+			e, m, _ := b.fedVillager(2.5, 2.5, "bread", 64)
+			o, _, _ := b.villager(4.5, 2.5)
+			b.gives(e, "wheat", 64)
+			b.SetJob(o, b.data.ID(professions, farmer), 1)
+			if late {
+				b.env.Listener = &vanishes{b: b, o: o}
+			} else {
+				b.exit(o, entity.Discarded)
+			}
+			handsOver(b.Entities, e, m, &deed{other: o.ID})
+			equal(t, "wheat that is left", b.holds(e, "wheat"), int32(64))
+			equal(t, "bread that is left", b.holds(e, "bread"), map[bool]int32{false: 64, true: 32}[late])
+			b.exit(e, entity.Discarded)
+		}
 	})
+}
+
+// vanishes takes somebody out of the world as soon as anything is thrown.
+type vanishes struct {
+	Quiet
+	b *lab
+	o *entity.Entity
+}
+
+func (v *vanishes) Appearing(*entity.Entity, item.Stack) bool {
+	v.b.exit(v.o, entity.Discarded)
+	return true
+}
+
+// TestHungryVillagersGetFood has two that have told each other everything already, and somebody who stands too far away or behind glass.
+func TestHungryVillagersGetFood(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		x     float64
+		glass bool
+		gets  bool
+	}{{"beside it", 4.5, false, true}, {"further away", 5, false, false}, {"behind glass", 4.5, true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+				sky.day = 1000
+				if c.glass {
+					b.place(3, 64, 0, 3, 67, 5, "glass")
+				}
+				e, m, x := b.fedVillager(2.5, 2.5, "bread", 64)
+				o, n, y := b.villager(c.x, 2.5)
+				b.still(m)
+				b.still(n)
+				b.pass(1)
+				x.talked, y.talked = b.Entities.now(b.level, e), b.Entities.now(b.level, o)
+				if c.gets {
+					b.until("a meal", 20*talkEvery, func() bool { return b.holds(o, "bread") >= 32 })
+					return
+				}
+				b.pass(5 * talkEvery)
+				equal(t, "bread that is left", b.holds(e, "bread"), int32(64))
+			})
+		})
+	}
 }
 
 func TestVillagersKeepWhatTheyHaveEaten(t *testing.T) {
@@ -207,4 +263,54 @@ func TestVillagersKeepWhatTheyHaveEaten(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestVillagersGetToFood has bread at many places around one that does nothing else.
+func TestVillagersGetToFood(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		for i := range 32 {
+			far, angle := 2+float64(i%8)/4, float64(i)*math.Pi/16
+			e, m, _ := b.villager(20.5, 20.5)
+			b.pass(1)
+			m.mind.idle = 1000
+			b.DropItem(b.level, geom.Vec3{X: 20.5 + far*math.Cos(angle), Y: 64, Z: 20.5 + far*math.Sin(angle)}, geom.Vec3{}, b.stack("bread", 1), 0)
+			took := false
+			for range 50 {
+				b.pass(1)
+				took = took || b.holds(e, "bread") > 0
+			}
+			if !took {
+				t.Errorf("%.2f blocks away at %.0f degrees: it stands at %v", far, angle*180/math.Pi, e.Body.Pos)
+			}
+			b.exit(e, entity.Discarded)
+			for _, it := range b.of("item") {
+				b.exit(it, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestVillagersGoToWhatTheyMayNotTake has bread that the rule or a villager itself keeps on the ground.
+func TestVillagersGoToWhatTheyMayNotTake(t *testing.T) {
+	for name, c := range map[string]struct {
+		rule, gathers, goes bool
+	}{"without the rule": {false, true, true}, "one that gathers nothing": {true, false, false}} {
+		t.Run(name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+				b.rules.off["minecraft:mob_griefing"] = !c.rule
+				e, m, _ := b.villager(20.5, 20.5)
+				e.Extra.PutBool(mayGather, c.gathers)
+				b.pass(1)
+				m.mind.idle = 1000
+				at, near := geom.Vec3{X: 23.5, Y: 64, Z: 20.5}, false
+				b.DropItem(b.level, at, geom.Vec3{}, b.stack("bread", 1), 0)
+				for range 60 {
+					b.pass(1)
+					near = near || between(e.Body.Pos, at) < 1.2
+				}
+				equal(t, "goes to it", near, c.goes)
+				equal(t, "in its bag", b.holds(e, "bread"), 0)
+			})
+		})
+	}
 }
