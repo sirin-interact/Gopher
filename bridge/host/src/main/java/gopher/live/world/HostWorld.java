@@ -12,6 +12,7 @@ import gopher.gen.OpException;
 import gopher.gen.Vec;
 import gopher.gen.WorldCounts;
 import gopher.gen.WorldInfo;
+import gopher.link.SharedSection;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
@@ -312,11 +313,19 @@ public abstract class HostWorld implements World {
     @Override
     public Biome getBiome(int x, int y, int z) {
         int inside = Math.clamp(y, info.minY(), info.maxY() - 1);
+        int known = SectionCache.current().biome(info.w(), x, inside, z);
+        if (known != SharedSection.UNKNOWN) {
+            return Registries.BIOMES.get(known);
+        }
         return ask(() -> Registries.BIOMES.get(Live.core().blockView(id(), x, inside, z).biome()), Terrain.usualBiome(getEnvironment()));
     }
 
     /** That of the sky is in the upper half. In a closed world nothing is left that could throw a shadow. */
     int lightAt(int x, int y, int z) {
+        int known = SectionCache.current().light(info.w(), x, y, z);
+        if (known != SharedSection.UNKNOWN) {
+            return known;
+        }
         return ask(() -> Live.core().blockView(id(), x, y, z).light(), hasSkyLight() ? OPEN_SKY : 0);
     }
 

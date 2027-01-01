@@ -120,8 +120,11 @@ func (c *Column) SetLevels(l Light, i int, from *Levels) error {
 		}
 		*(*Levels)(m.at(r)) = *from
 	}
+	row := c.lightRow(i)
+	row.beginLight()
 	s.freeLight(m, l)
 	s.putLight(l, kind, r)
+	row.lit(s, l)
 	return nil
 }
 
@@ -220,6 +223,8 @@ func (c *Column) EndLight(e LightEdit) bool {
 		}
 		return false
 	}
+	r := c.lightRow(e.Section)
+	r.beginLight()
 	s.freeLight(m, e.Light)
 	if kind := now.kind(); kind == LightArray {
 		s.putLight(e.Light, LightArray, ref)
@@ -227,6 +232,7 @@ func (c *Column) EndLight(e LightEdit) bool {
 		m.slots.Free(ref)
 		s.putLight(e.Light, kind, 0)
 	}
+	r.lit(s, e.Light)
 	c.changes.light[e.Light].Add(int(e.Section))
 	c.touch()
 	return true

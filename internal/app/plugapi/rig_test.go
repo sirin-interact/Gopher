@@ -704,14 +704,19 @@ func ok[T any](v T, err error) T {
 
 func newRig(t testing.TB) *rig {
 	t.Helper()
+	return newRigOn(t, ok(offheap.New[world.Class, world.Ref](64<<20, nil)), nil)
+}
+
+// newRigOn lists the chunks for another process unless listed is nil.
+func newRigOn(t testing.TB, arena *offheap.Arena[world.Class, world.Ref], listed *world.Directory) *rig {
+	t.Helper()
 	r := &rig{TB: t, properties: Properties{AllowNether: true, Port: 25565, MOTD: "Hello", SpawnProtection: 16}, data: testData(), host: &host{done: map[int64]bool{}, ops: map[[16]byte]bool{}}, people: map[entity.ID]*person{}, disk: &fake.Players{},
 		tape: &publishtest.Tape{Protocol: 779}, log: &testLog{}, touched: map[sectionKey]uint32{},
 		lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
-	arena := ok(offheap.New[world.Class, world.Ref](64<<20, nil))
 	pool, background := work.NewPool(2), work.NewBackground(2, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
 	r.engine = tick.New(tick.Options{Clock: tick.Clock{Now: clock.Now, Pause: runtime.Gosched}, Pool: pool, Plugins: &r.host.Plugins, Slots: arena,
 		Online: func() int { return 1 }, Log: r.log})
-	r.api = New(Options{Data: r.data, Loop: r.engine, Now: clock.Now, Bus: r.host, Host: func() Host { return r.host }, Log: r.log,
+	r.api = New(Options{Data: r.data, Loop: r.engine, Now: clock.Now, Bus: r.host, Host: func() Host { return r.host }, Log: r.log, Worlds: listed,
 		Touch: func(w, x, y, z int32) uint32 { k := sectionKey{w, x, y, z}; r.touched[k]++; return r.touched[k] }})
 	r.blocks = &masonry{r: r, saved: map[geom.BlockPos]*nbt.Compound{}, chests: map[geom.BlockPos][]*inventory.Inventory{}}
 	r.ether = &ether{rig: r, rules: map[key.Key]int32{"minecraft:show_death_messages": 1}, clocks: map[registry.ID]cmds.Clock{0: {Ticks: 500}},

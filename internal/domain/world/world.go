@@ -32,6 +32,9 @@ type World struct {
 	watch   func(x, y, z int32)
 	coming  func(geom.ChunkPos)
 	mindful Mindful
+
+	directory *Directory // nil when no other process reads this world
+	number    int32      // in the directory
 }
 
 // Edits returns a number that is another one after every change of a block, and after a chunk has come or gone. Whoever
@@ -180,6 +183,9 @@ func (w *World) Add(c *Column) error {
 	c.changes.joined = true
 	w.edits.Add(1)
 	c.list()
+	if w.directory != nil {
+		w.directory.add(w.number, c)
+	}
 	w.BlockTicks.attach(c)
 	w.FluidTicks.attach(c)
 	if w.coming != nil {
@@ -221,6 +227,9 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 	w.touched.remove(c)
 	w.edits.Add(1)
 	minded := c.changes.minded.Any()
+	if w.directory != nil {
+		w.directory.remove(c)
+	}
 	c.Release()
 	if minded {
 		w.mindful.Lost(p)
