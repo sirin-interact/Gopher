@@ -205,7 +205,7 @@ var classes = map[string]behavior{
 	"BigDripleafStemBlock": {stands: dripleafStemStands, needs: below | above, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
 	"ChorusPlantBlock":     {place: placeSettled, stands: chorusPlantStands, slow: true, shape: shapeChorus, traits: chorus},
 	"ChorusFlowerBlock":    {struck: struckFlower, stands: chorusFlowerStands, needs: everyDoor &^ above, slow: true, random: randomChorus},
-	"FlowerPotBlock":       {use: usePot, useWith: usePotWith, random: randomBlossom, tick: tickBlossom, idle: idleBlossom},
+	"FlowerPotBlock":       {use: usePot, useWith: usePotWith, random: randomBlossom, idle: idleBlossom},
 	"MossyCarpetBlock":     {place: placeMossCarpet, followed: followMossCarpet, stands: mossCarpetLies, shape: shapeMossCarpet, fertilize: feedMossCarpet},
 	"CarpetBlock":          {stands: onAnything}, "WoolCarpetBlock": {stands: onAnything},
 	"LeavesBlock": leafy, "TintedParticleLeavesBlock": leafy, "UntintedParticleLeavesBlock": leafy, "MangroveLeavesBlock": with(leafy, func(b *behavior) { b.fertilize = feedMangrove }),

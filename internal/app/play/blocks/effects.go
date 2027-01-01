@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -187,6 +188,12 @@ func (l *level) show(e blockEvent, s state, unseen bool) {
 
 func (l *level) smoke(at geom.Vec3, name string, count int32, spread float32, speed float32) {
 	l.particles(at, name, count, [3]float32{spread, spread, spread}, speed)
+}
+
+// flies shows a particle that reaches a place in some ticks.
+func (l *level) flies(at, to geom.Vec3, color, ticks int32, seen float64, always bool) {
+	way := nbt.NewCompound().Put("target", nbt.NewList(nbt.Double, to.X, to.Y, to.Z)).Put("color", color).Put("duration", ticks)
+	l.b.env.Audience.Nearby(l.Level, at, seen, 0, &out.Particles{Type: l.b.data.ID("minecraft:particle_type", "minecraft:trail"), Options: way, Force: always, Always: always, At: at, Count: 1})
 }
 
 func (l *level) particles(at geom.Vec3, name string, count int32, spread [3]float32, speed float32) {
