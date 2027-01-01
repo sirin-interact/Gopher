@@ -328,7 +328,7 @@ var classes = map[string]behavior{
 	}),
 	"DecoratedPotBlock": storing("DecoratedPotBlock", behavior{place: placeAhead, use: usePotted, useWith: usePotted, struck: struckPot, event: silentEvent, cabinet: pottery}),
 	"ShelfBlock": storing("ShelfBlock", behavior{
-		place: placeToward, use: useShelf, useWith: useShelf, update: updateShelf, removed: removedShelf, stored: storedShown, measure: shelfMeasure, cabinet: ledge,
+		place: placeToward, use: useShelf, useWith: useShelf, update: updateShelf, removed: removedShelf, stored: storedShown, measure: shelfMeasure, backed: true, cabinet: ledge,
 	}),
 	"CrafterBlock": storing("CrafterBlock", behavior{
 		place: placeCrafter, followed: followCrafter, update: updateCrafter, tick: tickCrafter, run: runCrafter, measure: gauge,

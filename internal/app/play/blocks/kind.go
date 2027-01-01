@@ -50,6 +50,7 @@ type behavior struct {
 	strong  func(l *level, p pos, s state, side face) int
 	stores  bool // power and strong look into its block entity
 	measure func(l *level, p pos, s state) int
+	backed  bool // only a comparator at its back can measure it
 	event   func(l *level, p pos, s state, a, b uint8) bool
 
 	inside  func(l *level, p pos, s state, e *entity.Entity)
