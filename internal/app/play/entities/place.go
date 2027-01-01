@@ -302,16 +302,11 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if e = s.Move(e, to); !alive(e) || s.Level(e) != to.Level {
 		return nil
 	}
-	if cause == byCommand && e.Body.Vel.Y != 0 {
-		edit(e, func(b *entity.Body) { b.Vel.Y = 0 })
-	}
 	if x, ok := e.Logic.(interface{ Travels() }); ok && !to.Nudge {
 		x.Travels()
 	}
 	return e
 }
-
-const byCommand = "COMMAND" // why something is teleported
 
 const quickest = 50 // blocks per tick in one direction
 
@@ -345,6 +340,28 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 	if v, ok := limited(v); ok {
 		p.velocityDue, p.coasting, p.restY, p.sway.vel = true, true, 0, v
 		edit(e, func(b *entity.Body) { b.Vel = v })
+	}
+}
+
+// Brake is what a teleport by plugins does besides changing the place: it takes the speed of an entity away, except for the directions that it
+// keeps, but not the fall that it has behind it. Nobody is asked or told.
+func (s *Entities) Brake(e *entity.Entity, fallen float64, x, y, z bool) {
+	SetFallen(e, fallen)
+	v := e.Body.Vel
+	if !x {
+		v.X = 0
+	}
+	if !y {
+		v.Y = 0
+	}
+	if !z {
+		v.Z = 0
+	}
+	edit(e, func(b *entity.Body) { b.Vel = v })
+	if p, ok := e.Logic.(*Player); ok {
+		if p.sway.vel = v; !y {
+			p.restY = 0
+		}
 	}
 }
 

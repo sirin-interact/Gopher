@@ -111,11 +111,12 @@ func (b *Blocks) Finish(l *tick.Level, places []geom.BlockPos) {
 // Break destroys a block for a command, with drops.
 func (b *Blocks) Break(l *tick.Level, at geom.BlockPos) bool { return b.of(l).destroy(at, true) }
 
-// Notify lets the neighbours react to a block that was put down by Place.
+// Notify lets the neighbours react to a block that was put down by Place. Unlike after other changes they hear of the new block, not of the old one.
 func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 	lvl := b.of(l)
-	lvl.around(at, b.table.Block(old), noFace)
-	if s := lvl.get(at); b.table.Any(old, registry.AnalogOutput) || b.table.Any(s, registry.AnalogOutput) {
+	s := lvl.get(at)
+	lvl.around(at, b.table.Block(s), noFace)
+	if b.table.Any(old, registry.AnalogOutput) || b.table.Any(s, registry.AnalogOutput) {
 		lvl.measured(at, b.table.Block(s))
 	}
 }

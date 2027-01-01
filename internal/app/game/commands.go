@@ -334,21 +334,29 @@ const byCommand = "COMMAND"
 type mover struct{ *Game }
 
 func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
+	came := e
 	if p := m.personOf(e); p != nil {
 		if !p.session.Teleport(session.Place(to), byCommand) {
 			return nil
 		}
-		return e
-	}
-	if m.open(to.Level, to.Pos) != nil {
+	} else if m.open(to.Level, to.Pos) != nil {
+		return nil
+	} else if came = m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand); came == nil {
 		return nil
 	}
-	now := m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand)
-	if now != nil && now != e {
-		m.blocks.Track(to.Level, now)
+	if came != e {
+		m.blocks.Track(to.Level, came)
 	}
-	return now
+	// It goes on along the axes that were given as offsets, but it neither rises nor falls. Plugins may name the same cause for theirs.
+	m.entities.Brake(came, entities.Fallen(came), to.Relative&keepsSpeedX != 0, false, to.Relative&keepsSpeedZ != 0)
+	return came
 }
+
+// Bits of cmds.Place.Relative.
+const (
+	keepsSpeedX = 32
+	keepsSpeedZ = 128
+)
 
 type pockets struct{ *Game }
 
