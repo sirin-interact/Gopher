@@ -287,7 +287,11 @@ func (b *bands) at(p *painter) (uint16, bool) {
 	p.only(p.y)
 	if !p.hasBand {
 		p.hasBand = true
-		p.band = int32(math.Floor(float64(float64(b.offset.Get(float64(p.x), 0, float64(p.z)))*4) + 0.5))
+		v := float64(float64(b.offset.Get(float64(p.x), 0, float64(p.z)))*4) + 0.5
+		if p.w.near > 0 && math.Abs(v-math.Round(v)) < 1e-4 {
+			v = b.offset.Precise(float64(p.x), 0, float64(p.z))*4 + 0.5
+		}
+		p.band = int32(math.Floor(v))
 	}
 	const n = int32(len(b.layers))
 	return b.layers[((p.y+p.band)%n+n)%n], true
@@ -323,17 +327,29 @@ func (r *Rules) newBadlands() (*badlands, error) {
 	return &badlands{r.biome("minecraft:eroded_badlands"), n}, err
 }
 
-// tower returns how strong the noise of a pillar is and how high its roof may be.
-func tower(n *[3]*noise.Normal, x, z int32, scale, roof float64) (strength, height float64) {
+// tower returns how strong the noise of a pillar is, if that is more than the least that counts, and how high its roof may be. Versions that compute with doubles get them here too, as
+// the heights are cut to whole blocks: an iceberg of 26.2 was one block too high and had all its random numbers shifted.
+func (w *World) tower(n *[3]*noise.Normal, x, z int32, scale, roof, least float64) (strength, height float64, ok bool) {
 	fx, fz := float64(x), float64(z)
-	strength = min(math.Abs(float64(float64(n[0].Get(fx, 0, fz))*8.25)), float64(float64(n[1].Get(fx*scale, 0, fz*scale))*15))
-	return strength, math.Abs(float64(float64(n[2].Get(fx*roof, 0, fz*roof)) * 1.5))
+	strong := func(a, b float64) float64 { return min(math.Abs(float64(a*8.25)), float64(b*15)) }
+	strength = strong(float64(n[0].Get(fx, 0, fz)), float64(n[1].Get(fx*scale, 0, fz*scale)))
+	if w.near == 0 {
+		if strength <= least {
+			return 0, 0, false
+		}
+		return strength, math.Abs(float64(float64(n[2].Get(fx*roof, 0, fz*roof)) * 1.5)), true
+	}
+	if strength <= least-0.01 {
+		return 0, 0, false
+	}
+	strength = strong(n[0].Precise(fx, 0, fz), n[1].Precise(fx*scale, 0, fz*scale))
+	return strength, math.Abs(n[2].Precise(fx*roof, 0, fz*roof) * 1.5), strength > least
 }
 
 func (b *badlands) raise(p *painter, x, z, column int32, blocks []uint16, height *[256]int32) {
 	w := p.w
-	strength, roof := tower(&b.n, x, z, 0.2, 0.75)
-	if strength <= 0 {
+	strength, roof, ok := w.tower(&b.n, x, z, 0.2, 0.75, 0)
+	if !ok {
 		return
 	}
 	top := int32(math.Floor(64 + min(float64(strength*strength*2.5), math.Ceil(roof*50)+24)))
@@ -374,8 +390,8 @@ func (r *Rules) newIcebergs() (*icebergs, error) {
 
 func (b *icebergs) put(p *painter, column int32, warmth float32, blocks []uint16, height int32) {
 	w := p.w
-	strength, roof := tower(&b.n, p.x, p.z, 1.28, 1.17)
-	if strength <= 1.8 {
+	strength, roof, ok := w.tower(&b.n, p.x, p.z, 1.28, 1.17, 1.8)
+	if !ok {
 		return
 	}
 	sea := float64(w.SeaLevel)
