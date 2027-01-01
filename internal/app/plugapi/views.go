@@ -76,6 +76,7 @@ var views = map[string]view{
 		}
 		return truth(a.game.Entities.LeavesPeace(e))
 	}},
+	"tridentDamage": {tridentView, setTrident},
 	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
 		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
 			return nil
@@ -380,6 +381,18 @@ func verdictOf(v *nbt.Compound) (entity.Verdict, bool) {
 	return entity.Verdict(n), ok && n >= 0 && n <= int32(entity.Always)
 }
 
+func tridentView(_ *API, e *entity.Entity) any {
+	if points, ok := entities.TridentDamage(e); ok {
+		return points
+	}
+	return nil
+}
+
+func setTrident(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	points, ok := v.Float64(theValue)
+	return ok && entities.SetTridentDamage(e, points)
+}
+
 // luckView is what the offers of enchanting tables depend on.
 func luckView(_ *API, e *entity.Entity) any {
 	if p := playerIn(e); p != nil {
@@ -631,6 +644,20 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		power, _ := asked(v).Float64(theValue)
 		return did(finite(power) && a.game.Entities.Detonate(e, power))
 	},
+	// The number of an entity that a projectile hits from where it is.
+	"hit": func(a *API, e *entity.Entity, v any) (any, error) {
+		switch e.Logic.(type) {
+		case *entities.Projectile, *entities.Bobber:
+		default:
+			return nil, ErrUnsupported
+		}
+		o, err := a.entity(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.Collide(e, o))
+	},
+	"goOff": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.GoOff(e)) },
 	"save": func(a *API, e *entity.Entity, _ any) (any, error) {
 		s := a.sessionOf(e)
 		if s != nil {

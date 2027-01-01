@@ -330,6 +330,7 @@ org/bukkit/entity/AbstractHorse.setDomestication(I)V
 org/bukkit/entity/AbstractHorse.setJumpStrength(D)V
 org/bukkit/entity/AbstractHorse.setMaxDomestication(I)V
 org/bukkit/entity/AbstractSkeleton.getSkeletonType()Lorg/bukkit/entity/Skeleton$SkeletonType;
+org/bukkit/entity/AbstractWindCharge.explode()V
 org/bukkit/entity/Ageable.isAdult()Z
 org/bukkit/entity/Ageable.setAdult()V
 org/bukkit/entity/Ageable.setAge(I)V
@@ -559,10 +560,16 @@ org/bukkit/entity/Player.stopSound(Ljava/lang/String;Lorg/bukkit/SoundCategory;)
 org/bukkit/entity/Player.updateCommands()V
 org/bukkit/entity/Player.updateInventory()V
 org/bukkit/entity/Projectile.getShooter()Lorg/bukkit/projectiles/ProjectileSource;
+org/bukkit/entity/Projectile.hitEntity(Lorg/bukkit/entity/Entity;)V
+org/bukkit/entity/Projectile.hitEntity(Lorg/bukkit/entity/Entity;Lorg/bukkit/util/Vector;)V
 org/bukkit/entity/Projectile.setShooter(Lorg/bukkit/projectiles/ProjectileSource;)V
 org/bukkit/entity/Rabbit.setRabbitType(Lorg/bukkit/entity/Rabbit$Type;)V
 org/bukkit/entity/Raider.getCelebrationSound()Lorg/bukkit/Sound;
 org/bukkit/entity/Sheep.setSheared(Z)V
+org/bukkit/entity/ShulkerBullet.getCurrentMovementDirection()Lorg/bukkit/block/BlockFace;
+org/bukkit/entity/ShulkerBullet.getTargetDelta()Lorg/bukkit/util/Vector;
+org/bukkit/entity/ShulkerBullet.setCurrentMovementDirection(Lorg/bukkit/block/BlockFace;)V
+org/bukkit/entity/ShulkerBullet.setTargetDelta(Lorg/bukkit/util/Vector;)V
 org/bukkit/entity/Sittable.setSitting(Z)V
 org/bukkit/entity/Spellcaster.setSpell(Lorg/bukkit/entity/Spellcaster$Spell;)V
 org/bukkit/entity/Steerable.getSteerMaterial()Lorg/bukkit/Material;
@@ -578,6 +585,9 @@ org/bukkit/entity/TextDisplay.setShadowed(Z)V
 org/bukkit/entity/TextDisplay.text(Lnet/kyori/adventure/text/Component;)V
 org/bukkit/entity/ThrownPotion.getEffects()Ljava/util/Collection;
 org/bukkit/entity/ThrownPotion.setItem(Lorg/bukkit/inventory/ItemStack;)V
+org/bukkit/entity/ThrownPotion.splash()V
+org/bukkit/entity/Trident.getDamage()D
+org/bukkit/entity/Trident.setDamage(D)V
 org/bukkit/entity/TropicalFish.setBodyColor(Lorg/bukkit/DyeColor;)V
 org/bukkit/entity/TropicalFish.setPattern(Lorg/bukkit/entity/TropicalFish$Pattern;)V
 org/bukkit/entity/TropicalFish.setPatternColor(Lorg/bukkit/DyeColor;)V

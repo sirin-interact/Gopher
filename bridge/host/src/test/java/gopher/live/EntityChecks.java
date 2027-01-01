@@ -41,6 +41,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.entity.Armadillo;
 import org.bukkit.entity.ArmorStand;
@@ -65,13 +66,17 @@ import org.bukkit.entity.Pig;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
+import org.bukkit.entity.ShulkerBullet;
 import org.bukkit.entity.Skeleton;
 import org.bukkit.entity.Spellcaster;
+import org.bukkit.entity.SplashPotion;
 import org.bukkit.entity.Stray;
 import org.bukkit.entity.Strider;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Trident;
 import org.bukkit.entity.Vindicator;
+import org.bukkit.entity.WindCharge;
 import org.bukkit.entity.Witch;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
@@ -101,6 +106,7 @@ import org.joml.Vector3f;
 @SuppressWarnings("deprecation")
 final class EntityChecks {
     private static final int DEAD = 100_000;
+    private static final int ENTITY_ORDER = 841;
 
     private EntityChecks() {}
 
@@ -942,6 +948,32 @@ final class EntityChecks {
         same(Material.POTION, witch.getDrinkingPotion().getType());
         same(Armadillo.State.IDLE, world().spawn(place(), Armadillo.class).getState());
         same(org.bukkit.Sound.ENTITY_VINDICATOR_CELEBRATE, world().spawn(place(), Vindicator.class).getCelebrationSound());
+    }
+
+    /** The fake core carries nothing out, but has to hear of it. */
+    public static void projectilesDoAsTheyAreTold() {
+        Trident trident = world().spawn(place(), Trident.class);
+        trident.setDamage(3.5);
+        same(3.5, trident.getDamage());
+        ShulkerBullet bullet = world().spawn(place(), ShulkerBullet.class);
+        same(null, bullet.getCurrentMovementDirection());
+        bullet.setCurrentMovementDirection(BlockFace.WEST);
+        same(BlockFace.WEST, bullet.getCurrentMovementDirection());
+        fails(IllegalArgumentException.class, () -> bullet.setCurrentMovementDirection(BlockFace.NORTH_EAST));
+        bullet.setCurrentMovementDirection(null);
+        same(null, bullet.getCurrentMovementDirection());
+        same(new Vector(), bullet.getTargetDelta());
+        bullet.setTargetDelta(new Vector(0.5, -1, 2));
+        same(new Vector(0.5, -1, 2), bullet.getTargetDelta());
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        SplashPotion potion = world().spawn(place(), SplashPotion.class);
+        WindCharge charge = world().spawn(place(), WindCharge.class);
+        for (Runnable order : List.<Runnable>of(() -> bullet.hitEntity(zombie), () -> bullet.hitEntity(zombie, new Vector(1, 0, 0)),
+                potion::splash, charge::explode)) {
+            List<Integer> calls = core.record();
+            order.run();
+            holds(calls.contains(ENTITY_ORDER), "the core hears of it");
+        }
     }
 
     /** Plugins look for these classes before there is any such entity. */

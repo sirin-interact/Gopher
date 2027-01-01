@@ -16,6 +16,7 @@ const (
 	savedLegacy      = "Gopher.Legacy"
 	savedFriction    = "Gopher.Friction"
 	savedInPeace     = "Gopher.VanishesInPeace"
+	savedTrident     = "Gopher.TridentDamage"
 )
 
 // SetFriction decides whether the air and the ground slow an entity down. Players stay as they are.

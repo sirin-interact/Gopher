@@ -134,6 +134,46 @@ func TestDeeds(t *testing.T) {
 	}
 }
 
+// TestDeedsOfProjectiles lets plugins hit somebody and set something off.
+func TestDeedsOfProjectiles(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		shoot := func(name string) int32 {
+			t.Helper()
+			id, err := core.WorldSpawn(r.here(3, 9, 3), r.typeOf(name), nil, "CUSTOM")
+			if err != nil || id == nobody {
+				t.Fatalf("no %s: %d, %v", name, id, err)
+			}
+			return id
+		}
+		cow, trident := r.spawnCow(r.here(9, 1, 9)), shoot("trident")
+		if v, err := core.EntityMeta(trident, "tridentDamage"); err != nil || v != 8.0 {
+			t.Errorf("a trident does %v, %v", v, err)
+		}
+		if err := core.EntitySetMeta(trident, "tridentDamage", 3.0); err != nil {
+			t.Error(err)
+		}
+		if v, err := core.EntityOrder(trident, "hit", cow); err != nil || v != int8(1) {
+			t.Errorf("a trident hits: %v, %v", v, err)
+		}
+		if v, err := core.EntityGetNumber(cow, uint16(NumHealth)); err != nil || v != 7 {
+			t.Errorf("a cow has %v left, %v", v, err)
+		}
+		if v, err := core.EntityOrder(shoot("splash_potion"), "goOff", nil); err != nil || v != int8(1) {
+			t.Errorf("a potion goes off: %v, %v", v, err)
+		}
+		if v, err := core.EntityOrder(trident, "goOff", nil); err != nil || v != int8(0) {
+			t.Errorf("a trident goes off: %v, %v", v, err)
+		}
+		_, err := core.EntityOrder(c.id, "hit", cow)
+		r.wantErr("a player is thrown at a cow", err, ErrUnsupported)
+		_, err = core.EntityOrder(trident, "hit", int32(999999))
+		r.wantErr("nobody is hit", err, ErrGone)
+	})
+}
+
 // TestSearches looks for blocks around a place.
 func TestSearches(t *testing.T) {
 	r := newRig(t)
