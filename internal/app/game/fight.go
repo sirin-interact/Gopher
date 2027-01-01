@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	heard "github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -145,14 +146,25 @@ func (w stores) Show(p *entities.Player, vehicle *entity.Entity, v entities.Hold
 	if content.Len() == hopperSlots {
 		return who.screen.Open(who.screen.Hopper(st, content), title)
 	}
+	if p.Mode != entities.Spectator {
+		st.Closed = func() { w.rattles(p, vehicle, heard.ContainerClose) }
+	}
 	window, err := who.screen.Chest(st, content)
 	if err != nil || !who.screen.Open(window, title) {
 		return false
 	}
-	if p.Mode != entities.Spectator {
+	if st.Closed != nil {
+		w.rattles(p, vehicle, heard.ContainerOpen)
 		w.entities.AngerPiglins(p, block.At(vehicle.Body.Pos), true)
 	}
 	return true
+}
+
+// rattles lets sculk hear the chest of a vehicle. Of one that is gone nobody hears anything.
+func (w stores) rattles(p *entities.Player, vehicle *entity.Entity, what heard.Event) {
+	if l := w.entities.Level(vehicle); l != nil && vehicle.Removed == entity.Alive {
+		w.blocks.Noise(l, what, vehicle.Body.Pos, p.Entity, 0)
+	}
 }
 
 const hopperSlots = 5
