@@ -27,6 +27,11 @@ type (
 	acaciaLeaves struct{ crownSize }
 	// darkOakLeaves are a wide roof over the trunk and a small one over each post.
 	darkOakLeaves struct{ crownSize }
+	// fancyLeaves are a ball at the end of each branch.
+	fancyLeaves struct {
+		crownSize
+		tall int32
+	}
 )
 
 func (b *Book) foliage(o, of *object) leafShape {
@@ -43,6 +48,12 @@ func (b *Book) foliage(o, of *object) leafShape {
 		l = &acaciaLeaves{c}
 	case "dark_oak_foliage_placer":
 		l = &darkOakLeaves{c}
+	case "fancy_foliage_placer":
+		f := &fancyLeaves{c, o.integer("height")}
+		if f.wide != (constInt{2}) || f.offset != (constInt{4}) || f.tall != 4 {
+			of.fail(o.unknown("size of fancy leaves"))
+		}
+		l = f
 	default:
 		of.fail(o.unknown("shape of leaves"))
 	}
@@ -156,5 +167,18 @@ func (l *darkOakLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeE
 	})
 	if r.Bool() {
 		t.layer(a, r, &e, y+2, 0, all)
+	}
+}
+
+func (l *fancyLeaves) height(random.Source, int32) int32 { return l.tall }
+
+func (l *fancyLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, height, radius int32) {
+	top := l.offset.draw(r)
+	for dy := top; dy >= top-height; dy-- {
+		wide := radius
+		if dy == top || dy == top-height {
+			wide--
+		}
+		t.disk(a, r, &e, e.y+dy, wide, func(random.Source) bool { return false })
 	}
 }

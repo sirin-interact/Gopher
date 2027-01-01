@@ -164,16 +164,16 @@ func (d *nest) dress(_ *tree, a *Area, r random.Source) {
 	for _, p := range g.leaves {
 		lowest = min(lowest, p[1])
 	}
-	var sides [12][3]int32
-	l := sides[:0]
+	l := g.sides[:0]
 	for _, p := range a.inOrder(g.logs) {
-		if p[1] == lowest-1 && len(l) <= 9 {
+		if p[1] == lowest-1 {
 			l = append(l, [3]int32{p[0] + 1, p[1], p[2]}, [3]int32{p[0], p[1], p[2] + 1}, [3]int32{p[0] - 1, p[1], p[2]})
 		}
 	}
+	g.sides = l
 	random.Shuffle(r, l)
 	for _, p := range l {
-		if !a.IsAir(a.Get(p[0], p[1], p[2])) {
+		if !a.IsAir(a.Get(p[0], p[1], p[2])) || !a.IsAir(a.Get(p[0], p[1], p[2]+1)) { // bees need a way out
 			continue
 		}
 		a.Set(p[0], p[1], p[2], d.state)

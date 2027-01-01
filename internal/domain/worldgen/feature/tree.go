@@ -17,7 +17,7 @@ type tree struct {
 	vinesStop  bool // vines are in the way
 	logs, free *Set // what a trunk goes through, and what gives way to it
 	vine, wet  *Set
-	turned     []State
+	lying      [3][]State // wood by the axis along which it lies and by state, or 0 for what has no axis
 	watered    [2][]State // leaves by state, dry and in water, or 0 for the same
 	dressing   []decorator
 }
@@ -50,6 +50,7 @@ type decorator interface {
 type treeSize struct {
 	limit, upperLimit    int32
 	lower, middle, upper int32
+	least                int32 // the lowest that a tree may become when something is above it, or -1 when it does not grow then
 }
 
 func (s *treeSize) at(tall, h int32) int32 {
@@ -72,6 +73,7 @@ type grown struct {
 	sorting      []sortedPlace
 	ordered      [][3]int32
 	trunk        [][3]int32 // the logs without the ground below them
+	sides        [][3]int32 // where a nest could hang
 }
 
 func (b *Book) tree(o *object) (Feature, error) {
@@ -81,7 +83,10 @@ func (b *Book) tree(o *object) (Feature, error) {
 	}
 	t.trunk, t.leaves = b.trunk(open(o.raw("trunk_placer"), "type"), o), b.foliage(open(o.raw("foliage_placer"), "type"), o)
 	s := open(o.raw("minimum_size"), "type")
-	t.size = treeSize{limit: s.integer("limit", 1), lower: s.integer("lower_size", 0), upper: s.integer("upper_size", 1)} // trees that may be cut off are not known yet
+	t.size = treeSize{limit: s.integer("limit", 1), lower: s.integer("lower_size", 0), upper: s.integer("upper_size", 1), least: -1}
+	if s.has("min_clipped_height") {
+		t.size.least = s.integer("min_clipped_height")
+	}
 	if s.kind == "three_layers_feature_size" {
 		t.size.middle, t.size.upperLimit = s.integer("middle_size", 1), s.integer("upper_limit", 1)
 	} else if s.kind != "two_layers_feature_size" {
@@ -103,6 +108,9 @@ func (b *Book) tree(o *object) (Feature, error) {
 	o.fail(err)
 	if o.err == nil {
 		t.watered = b.waterlogged()
+		for i, axis := range [3]string{"x", "y", "z"} {
+			t.lying[i] = b.along(axis)
+		}
 	}
 	return t, o.end()
 }
@@ -120,6 +128,17 @@ func (b *Book) waterlogged() (l [2][]State) {
 	return l
 }
 
+// along says for each state what it is when it lies along an axis.
+func (b *Book) along(axis string) []State {
+	l := make([]State, len(b.Data.States))
+	for s := range l {
+		if b.Value(State(s), "axis") != "" {
+			l[s] = b.With(State(s), "axis", axis)
+		}
+	}
+	return l
+}
+
 func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	tall := t.trunk.height(r)
 	crown := t.leaves.height(r, tall)
@@ -127,8 +146,11 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	if y < a.Bottom+1 || y+tall+1 > a.Top {
 		return false
 	}
-	if !t.fits(a, tall, x, y, z) {
-		return false
+	if room := t.room(a, tall, x, y, z); room < tall {
+		if t.size.least < 0 || room < t.size.least {
+			return false
+		}
+		tall = room
 	}
 	g := &a.grown
 	g.ends, g.logs, g.leaves = g.ends[:0], g.logs[:0], g.leaves[:0]
@@ -147,20 +169,21 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	return true
 }
 
-// fits reports whether there is room for the tree: a square around the trunk at each height, as wide as its size says.
-func (t *tree) fits(a *Area, tall, x, y, z int32) bool {
+// room says how high the tree can get. At each height a square around the trunk, as wide as its size says, has to be free, and something in the
+// way takes the block below it too.
+func (t *tree) room(a *Area, tall, x, y, z int32) int32 {
 	for h := int32(0); h <= tall+1; h++ {
 		s := t.size.at(tall, h)
 		for dx := -s; dx <= s; dx++ {
 			for dz := -s; dz <= s; dz++ {
 				b := a.Get(x+dx, y+h, z+dz)
 				if !t.free.Has(b) && !t.logs.Has(b) || t.vinesStop && t.vine.Has(b) {
-					return false
+					return h - 2
 				}
 			}
 		}
 	}
-	return true
+	return tall
 }
 
 // log puts a piece of the trunk where something gives way.
@@ -174,6 +197,21 @@ func (t *tree) log(a *Area, r random.Source, x, y, z int32) bool {
 		a.grown.trunk = append(a.grown.trunk, [3]int32{x, y, z})
 	}
 	return true
+}
+
+// logAlong is log for a piece that lies along x, stands along y or lies along z.
+func (t *tree) logAlong(a *Area, r random.Source, axis uint8, x, y, z int32) {
+	if !t.free.Has(a.Get(x, y, z)) {
+		return
+	}
+	if s, ok := t.wood.at(a, r, x, y, z); ok {
+		if w := t.lying[axis][s]; w != 0 {
+			s = w
+		}
+		a.Set(x, y, z, s)
+		a.grown.logs = append(a.grown.logs, [3]int32{x, y, z})
+		a.grown.trunk = append(a.grown.trunk, [3]int32{x, y, z})
+	}
 }
 
 // dirt makes the ground below the trunk fit for it.

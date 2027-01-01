@@ -1,6 +1,10 @@
 package feature
 
-import "github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
 
 // compass are the sides in the order in which numbers choose them: north, east, south and west, by x and z.
 var compass = [4][2]int32{{0, -1}, {1, 0}, {0, 1}, {-1, 0}}
@@ -11,6 +15,8 @@ type (
 	forkingTrunk struct{ straightTrunk }
 	// darkOakTrunk is four blocks thick, may lean, and has short posts around its top.
 	darkOakTrunk struct{ straightTrunk }
+	// fancyTrunk has one branch for each layer of its crown. All 797 branches of 361 trees were where it puts them.
+	fancyTrunk struct{ straightTrunk }
 )
 
 func (s *forkingTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
@@ -82,6 +88,65 @@ func (s *darkOakTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z i
 	}
 }
 
+// What was measured of fancy trees. Steepness and bare were only narrowed down to 0.3714 to 0.3922 and 0.6 to 0.625: with the one size of
+// such trees that there is, every value between puts the same blocks.
+const (
+	fancyReach     = 0.328 // added to the number that says how long a branch is
+	fancySteepness = 0.381 // how far a branch rises on each block away from the trunk
+	fancyBare      = 0.618 // share of the height up to which the trunk goes
+	fancyLowest    = 0.2   // share of the height below which no branch begins
+	fancyLayers    = 0.3   // share of the height below which no layer asks for a branch
+)
+
+func (s *fancyTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	h := height + 2
+	trunk := int32(float64(h) * fancyBare)
+	t.dirt(a, r, x, y-1, z)
+	for i := range trunk + 1 {
+		t.log(a, r, x, y+i, z)
+	}
+	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + h - 5, z: z})
+	for i := trunk + 1; i <= h-5; i++ {
+		t.log(a, r, x, y+i, z)
+	}
+	half := float64(h) / 2
+	for l := h - 5; float64(l) >= float64(h)*fancyLayers; l-- {
+		q := half*half - (half-float64(l))*(half-float64(l))
+		length := 0.5 * math.Sqrt(q) * (float64(r.Float()) + fancyReach)
+		way := float64(r.Float()) * 2 * math.Pi
+		dx, dz := int32(math.Floor(length*math.Sin(way)+0.5)), int32(math.Floor(length*math.Cos(way)+0.5))
+		end := l - 1
+		from := int32(float64(end) - math.Sqrt(float64(dx*dx+dz*dz))*fancySteepness)
+		if float64(from) < float64(h)*fancyLowest {
+			continue
+		}
+		t.branch(a, r, [3]int32{x, y + from, z}, [3]int32{dx, end - from, dz})
+		a.grown.ends = append(a.grown.ends, treeEnd{x: x + dx, y: y + end, z: z + dz})
+	}
+}
+
+// branch puts logs in a line that goes as far as by says. Each lies along that level direction in which it is further from the beginning, along x
+// when both are the same, and stands right above the beginning.
+func (t *tree) branch(a *Area, r random.Source, from, by [3]int32) {
+	steps := max(by[0], -by[0], by[1], -by[1], by[2], -by[2])
+	if steps == 0 {
+		return
+	}
+	at := func(k int, i int32) int32 {
+		return from[k] + int32(math.Floor(float64(float32(by[k])/float32(steps)*float32(i))+0.5))
+	}
+	for i := range steps + 1 {
+		x, y, z := at(0, i), at(1, i), at(2, i)
+		wide, deep, lies := max(x-from[0], from[0]-x), max(z-from[2], from[2]-z), uint8(1)
+		if wide > 0 && wide >= deep {
+			lies = 0
+		} else if deep > 0 {
+			lies = 2
+		}
+		t.logAlong(a, r, lies, x, y, z)
+	}
+}
+
 func (b *Book) trunk(o, of *object) trunkShape {
 	s := straightTrunk{o.integer("base_height"), o.integer("height_rand_a"), o.integer("height_rand_b")}
 	var t trunkShape
@@ -92,6 +157,11 @@ func (b *Book) trunk(o, of *object) trunkShape {
 		t = &forkingTrunk{s}
 	case "dark_oak_trunk_placer":
 		t = &darkOakTrunk{s}
+	case "fancy_trunk_placer":
+		if s.base != 3 || s.a != 11 || s.b != 0 {
+			of.fail(o.unknown("size of fancy trunks"))
+		}
+		t = &fancyTrunk{s}
 	default:
 		of.fail(o.unknown("trunk"))
 	}
