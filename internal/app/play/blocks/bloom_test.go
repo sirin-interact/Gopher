@@ -142,7 +142,7 @@ func TestDriedGhastsCanBeHeard(t *testing.T) {
 		hear("one in water", enjoys)
 		s.put(p3(-3, 1, 2), "dried_ghast[waterlogged=true]")
 		hear("one of a command")
-		s.l.pourInto(p3(3, 1, 2), s.state("water"), 0, nil)
+		s.l.pourInto(p3(3, 1, 2), s.state("water"), 0, nil, nil)
 		s.expect(p3(3, 1, 2), "dried_ghast[waterlogged=true]")
 		hear("a bucket", enjoys)
 		s.fill(p3(-7, 1, -3), p3(-3, 1, -1), "stone")
