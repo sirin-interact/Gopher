@@ -472,9 +472,10 @@ func (d *dispensing) growPlant() bool {
 }
 
 func (d *dispensing) spawnTnt() bool {
-	if d.l.prime(d.front(), nil, primeFuse) == nil {
+	if !d.l.flag("minecraft:tnt_explodes") {
 		return false
 	}
+	d.l.prime(d.front(), nil, primeFuse) // somebody may refuse it
 	d.spend(item.Stack{})
 	d.sound(true)
 	return true
