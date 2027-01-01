@@ -181,12 +181,7 @@ func (p *Publisher) scan(t *tick.Tick) int {
 	}
 	p.groups = p.groups[:0]
 	for _, l := range p.open {
-		n := l.items()
-		if n > cap(l.hits) {
-			l.hits = make([]uint64, n, 2*n)
-		}
-		l.hits = l.hits[:n]
-		for i := range n {
+		for i := range l.search() {
 			p.groups = append(p.groups, group{l, i})
 		}
 	}
@@ -477,11 +472,15 @@ func (p *Publisher) Push(e *entity.Entity) {
 
 // Chunk sends m with the next publish to everyone who has the chunk already.
 func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
-	if c := p.levelOf(l).cells[at]; c != nil {
+	lv := p.levelOf(l)
+	if c := lv.cells[at]; c != nil {
 		if b, ok := m.(*out.BlockEntityData); ok {
 			if col := l.Blocks.Column(at); c.mask != nil && c.mask.has(b.Pos) || col != nil && col.Changed(b.Pos) {
 				return // it comes with the block
 			}
+		}
+		if len(c.events) == 0 {
+			lv.loud = append(lv.loud, c)
 		}
 		c.events = p.workers[0].append(c.events, m)
 	}

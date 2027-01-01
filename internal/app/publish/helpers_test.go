@@ -3,6 +3,8 @@ package publish
 import (
 	"context"
 	"fmt"
+	"iter"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -185,6 +187,12 @@ func (r *rig) step() {
 	for _, c := range r.clients {
 		c.read()
 	}
+}
+
+// index gives a level the store of the game, which tells in which chunks somebody has come or left.
+func (r *rig) index(l *tick.Level) *tick.Level {
+	l.Ents = entity.NewIndex(l.Dim.Key)
+	return l
 }
 
 func (r *rig) spawn(l *tick.Level, kind registry.ID, x, z float64) *entity.Entity {
@@ -421,6 +429,13 @@ func (c *client) set(p geom.BlockPos, s registry.State) {
 	}
 }
 
+func beingsOf(l *tick.Level) iter.Seq[*entity.Entity] {
+	if x, ok := l.Ents.(*entity.Index); ok {
+		return x.All()
+	}
+	return maps.Values(l.Ents.(*publishtest.Store).Entities)
+}
+
 // check compares the client with the server.
 func (c *client) check() {
 	c.Helper()
@@ -435,7 +450,7 @@ func (c *client) check() {
 		}
 	}
 	want := map[int32]bool{}
-	for _, e := range c.level.Ents.(*publishtest.Store).Entities {
+	for e := range beingsOf(c.level) {
 		p := e.Body.Pos.Chunk()
 		if e == c.body || e.Type == markerType || c.chunks[p] == nil || distance(p, center) > testData().Entities[e.Type].TrackRange || c.Hides(e.UUID) || c.isHiddenSpectator(e) || c.isTooHigh(e) {
 			continue

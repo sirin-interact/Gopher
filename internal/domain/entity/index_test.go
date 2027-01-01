@@ -552,6 +552,55 @@ func TestWithinVisitsTheSame(t *testing.T) {
 }
 
 // A look into one corner of a full chunk does not take longer with everybody else in it, also after a few have gone.
+// Whoever asks for the turnover can keep a copy of all chunks without looking at the others.
+func TestTurnoverKeepsACopyUpToDate(t *testing.T) {
+	x := NewIndex("minecraft:overworld")
+	r := rand.New(rand.NewPCG(11, 12))
+	copied := map[geom.ChunkPos][]*Entity{}
+	var all []*Entity
+	place := func() geom.Vec3 { return geom.Vec3{X: r.Float64() * 64, Y: 64, Z: r.Float64() * 64} }
+	x.Add(&Entity{ID: 1, UUID: UUID{1}, Body: Body{Pos: place()}})
+	if x.Turnover(func(geom.ChunkPos) { t.Error("nobody can know what has changed") }) {
+		t.Error("the first call knows what has changed")
+	}
+	for p := range x.Chunks() {
+		copied[p] = slices.Clone(x.InChunk(p))
+	}
+	all = append(all, x.ByID(1))
+	for round := range 3000 {
+		for range r.IntN(4) {
+			i := r.IntN(len(all))
+			switch action := r.IntN(10); {
+			case action < 3 || len(all) < 20:
+				e := &Entity{ID: ID(round*4 + len(all) + 2), UUID: UUID{byte(round), byte(round >> 8), byte(len(all))}, Body: Body{Pos: place()}}
+				if x.ByID(e.ID) == nil {
+					x.Add(e)
+					all = append(all, e)
+				}
+			case action < 5:
+				x.Remove(all[i].ID, Killed)
+				all = slices.Delete(all, i, i+1)
+			default:
+				all[i].Body.Pos = place()
+				x.Moved(all[i])
+			}
+		}
+		if !x.Turnover(func(p geom.ChunkPos) { copied[p] = slices.Clone(x.InChunk(p)) }) {
+			t.Fatal("a later call does not know what has changed")
+		}
+		for cx := range int32(4) {
+			for cz := range int32(4) {
+				if p := (geom.ChunkPos{X: cx, Z: cz}); !slices.Equal(copied[p], x.InChunk(p)) {
+					t.Fatalf("round %d: the copy of chunk %v is old", round, p)
+				}
+			}
+		}
+	}
+	if x.Turnover(func(p geom.ChunkPos) { t.Errorf("nothing has changed in %v", p) }); len(all) < 20 {
+		t.Errorf("only %d entities were there", len(all))
+	}
+}
+
 func BenchmarkWithin(b *testing.B) {
 	for name, search := range map[string]func(*Index, geom.AABB, func(*Entity) bool){"within": (*Index).Within, "in box": (*Index).InBox} {
 		b.Run(name, func(b *testing.B) {
