@@ -584,6 +584,8 @@ public final class PluginHost implements DependencyContext {
         step(entry, "cancelling the tasks of", () -> Bukkit.getScheduler().cancelTasks(plugin));
         step(entry, "cancelling the global tasks of", () -> Bukkit.getGlobalRegionScheduler().cancelTasks(plugin));
         step(entry, "cancelling the async tasks of", () -> Bukkit.getAsyncScheduler().cancelTasks(plugin));
+        step(entry, "releasing the chunks of", () -> Bukkit.getWorlds().forEach(world -> world.removePluginChunkTickets(plugin)));
+        step(entry, "letting the server pause without", () -> Bukkit.getServer().allowPausing(plugin, true));
         step(entry, "removing the services of", () -> Bukkit.getServicesManager().unregisterAll(plugin));
         step(entry, "removing the listeners of", () -> HandlerList.unregisterAll(plugin));
         step(entry, "removing the channels of", () -> {
