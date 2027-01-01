@@ -596,9 +596,75 @@ func TestLogHidesAddresses(t *testing.T) {
 		eventually(t, "end of the login", func() bool { return n.logins.count() == 0 })
 		stop()
 		output.Close()
-		if line := b.String(); !strings.Contains(line, "Disconnecting Steve (") || strings.Contains(line, addr) == hide {
+		if line := b.String(); !strings.Contains(line, "Disconnecting Steve ("+map[bool]string{false: "/" + addr, true: "IP hidden"}[hide]+")") || strings.Contains(line, addr) == hide {
 			t.Errorf("hide %v: %s", hide, line)
 		}
+	}
+}
+
+// TestWhoLeavesBeforeTheGame: the owner reads why somebody with a name never came, and nothing about strangers.
+func TestWhoLeavesBeforeTheGame(t *testing.T) {
+	hello := func(t *testing.T, c *client) {
+		c.handshake(2)
+		c.send(0, func(w *wire.Writer) { w.String("Steve"); w.UUID([16]byte{}) })
+		c.want(t, 3)
+	}
+	configuring := func(t *testing.T, c *client) {
+		hello(t, c)
+		c.compress(threshold)
+		c.want(t, 2)
+		c.send(3, nil)
+		c.read()
+	}
+	leave := func(c *client) { c.conn.Close() }
+	for name, x := range map[string]struct {
+		reach func(*testing.T, *Network, *door, *client)
+		end   func(*client) // nil when the server stops
+		want  string
+	}{
+		"stranger":            {func(_ *testing.T, _ *Network, _ *door, c *client) { c.handshake(2); c.flush() }, leave, ""},
+		"login":               {func(t *testing.T, _ *Network, _ *door, c *client) { hello(t, c) }, leave, "Disconnected"},
+		"configuration":       {func(t *testing.T, _ *Network, _ *door, c *client) { configuring(t, c) }, leave, "Disconnected"},
+		"login, stop":         {func(t *testing.T, _ *Network, _ *door, c *client) { hello(t, c) }, nil, "Server closed"},
+		"configuration, stop": {func(t *testing.T, _ *Network, _ *door, c *client) { configuring(t, c) }, nil, "Server closed"},
+		"again": {func(t *testing.T, n *Network, d *door, c *client) {
+			player := leavePlay(t, n, d, c)
+			c.send(sentSwitched, nil)
+			receive(t, player.messages, "confirmation")
+			c.read()
+		}, leave, "Disconnected"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var said bytes.Buffer
+			output, err := log.Open("", &said, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := options(t, false)
+			o.Log = output.Logger()
+			n, d := newNetwork(t, o), newDoor()
+			stop := start(t, n, d)
+			c, err := dial(n.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.conn.Close()
+			addr := c.conn.LocalAddr().String()
+			x.reach(t, n, d, c)
+			if x.end != nil {
+				x.end(c)
+				eventually(t, "end of the connection", func() bool { return n.open.Load() == 0 })
+			}
+			stop()
+			output.Close()
+			want := ""
+			if x.want != "" {
+				want = "Steve (/" + addr + ") lost connection: " + x.want
+			}
+			if line := said.String(); strings.Contains(line, "lost connection") != (want != "") || !strings.Contains(line, want) {
+				t.Errorf("the log says %q, want %q", line, want)
+			}
+		})
 	}
 }
 

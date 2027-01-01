@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -11,9 +12,13 @@ import (
 
 const (
 	refused    = windows.WSAECONNREFUSED
+	reset      = windows.WSAECONNRESET
+	cutOff     = windows.WSAECONNABORTED
 	fionbio    = 0x8004667E
 	mostAtOnce = 128 << 10
-	mostTries  = 5
+	mostTries  = 100
+	quickTries = 5
+	tryPause   = 10 * time.Millisecond
 )
 
 func maxConnections() int64 { return math.MaxInt64 }
@@ -25,7 +30,10 @@ func patient(s Socket) Socket { return &rereader{s} }
 type rereader struct{ Socket }
 
 func (r *rereader) Read(b []byte) (n int, err error) {
-	for range mostTries {
+	for i := range mostTries {
+		if i >= quickTries {
+			time.Sleep(tryPause)
+		}
 		if n, err = r.Socket.Read(b); n > 0 || !errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
 			break
 		}
