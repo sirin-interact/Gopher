@@ -396,9 +396,19 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
 		use := in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}}
 		tries := hear[event.PlayerBedEnter](h, nil)
+		homes := hear(h, func(x *event.PlayerHome) {
+			if x.At != nil && *x.At != (plugapi.Loc{X: float64(foot.X + 1), Y: float64(foot.Y), Z: float64(foot.Z), Yaw: x.At.Yaw, Pitch: x.At.Pitch}) || x.Tells != (x.Note != nil) {
+				t.Errorf("the plugins hear of the home %+v", x)
+			}
+		})
 		r.must("time set noon")
 		a.push(use)
 		a.settle()
+		r.do(func() {
+			if len(*homes) != 1 || !(*homes)[0].Tells || who.body.Home == nil || who.body.Home.Pos.X != foot.X+1 {
+				t.Errorf("by day the bed becomes the home %+v, the plugins heard %+v", who.body.Home, *homes)
+			}
+		})
 		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) {
 			t.Fatalf("Alice sleeps %v at noon, the plugins heard of %+v", asleep, *tries)
 		}

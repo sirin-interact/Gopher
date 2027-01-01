@@ -35,7 +35,7 @@ func (s *Entities) GoToBed(p *Player, bed Bed, how BedResult) BedResult {
 		return NoReason
 	}
 	switch {
-	case !p.closeTo(bed.Head) && !p.closeTo(bed.Foot):
+	case !p.Reaches(bed):
 		how = TooFar
 	case how == Sleeps && p.Mode != Creative && s.lurking(s.roomOf(p.Entity), p, bed.Head):
 		how = NotSafe
@@ -48,9 +48,9 @@ func (s *Entities) PutToBed(p *Player, bed Bed) BedResult {
 	if !alive(p.Entity) || p.Dead() || p.sleeps {
 		return NoReason
 	}
-	far := !p.closeTo(bed.Head) && !p.closeTo(bed.Foot)
+	near := p.Reaches(bed)
 	how := s.tucksIn(p, bed, Sleeps)
-	if far && how == Sleeps {
+	if !near && how == Sleeps {
 		p.put = true
 	}
 	return how
@@ -74,6 +74,9 @@ func (s *Entities) tucksIn(p *Player, bed Bed, how BedResult) BedResult {
 	p.Entity.Set(s.known.sleepsAt, &bed.Head)
 	return Sleeps
 }
+
+// Reaches reports whether a bed is near enough to get into it.
+func (p *Player) Reaches(bed Bed) bool { return p.closeTo(bed.Head) || p.closeTo(bed.Foot) }
 
 func (p *Player) closeTo(b geom.BlockPos) bool {
 	at, d := p.Body.Pos, middle(b)

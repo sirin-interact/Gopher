@@ -51,8 +51,8 @@ func spoken(doc string) (text.Text, bool) {
 	return text.Text{Value: n.NBT()}, true
 }
 
-// sleep sends a player to bed. A plugin may force it, whatever speaks against that. Then the bed does not become its home. It reports
-// whether the player sleeps.
+// sleep sends a player to bed. A plugin may force it, whatever speaks against that. Who can get into the bed comes back there from now on, also when
+// it does not sleep after all. It reports whether the player sleeps.
 func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	l, find := g.entities.Level(p.Entity), g.blocks.BedAt
 	if forced {
@@ -71,8 +71,10 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	how := entities.Sleeps
 	place := g.land(l)
 	dark := place.dark()
+	spot := entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}
 	switch {
-	case forced:
+	case !p.Reaches(spot):
+		how = entities.TooFar
 	case bed.Rule.Sleep == blocks.Never, bed.Rule.Sleep == blocks.InTheDark && !place.sky.open:
 		how = entities.NotHere
 	case bed.Covered:
@@ -80,7 +82,13 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	case !bed.Rule.Sleep.Now(dark):
 		how = entities.NotNow
 	}
-	if spot := (entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}); forced {
+	if bed.Rule.Home.Now(dark) && how != entities.TooFar && how != entities.Obstructed {
+		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
+		if g.personOf(p.Entity) == nil {
+			return false
+		}
+	}
+	if forced {
 		how = g.entities.PutToBed(p, spot)
 	} else {
 		how = g.entities.GoToBed(p, spot, how)
@@ -91,9 +99,6 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	}
 	if forced && how != entities.Sleeps {
 		return false
-	}
-	if !forced && bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
-		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
 	}
 	if how != entities.Sleeps {
 		var note *text.Text

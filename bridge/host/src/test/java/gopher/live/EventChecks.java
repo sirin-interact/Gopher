@@ -18,6 +18,7 @@ import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
+import gopher.gen.BedResult;
 import gopher.gen.Events;
 import gopher.gen.Fuse;
 import gopher.gen.Ignition;
@@ -94,6 +95,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
@@ -776,6 +778,31 @@ final class EventChecks {
         listening(look, () -> holds(!core.place(alice, 30, 64, 30, Material.STONE), "refused"));
         same(List.of(Material.STONE, Material.STONE, Material.AIR), seen);
         same(Material.AIR, block.getType());
+    }
+
+    /** By day the event about a bed begins as a cancelled one. That is not the word of a plugin. */
+    public static void bedsByDayAreNotRefused() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean refuses : new boolean[] {false, true}) {
+            List<Boolean> before = new ArrayList<>();
+            Consumer<Event> look = event -> {
+                if (event instanceof PlayerBedEnterEvent bed) {
+                    before.add(bed.isCancelled());
+                    if (refuses) {
+                        bed.setCancelled(true);
+                    }
+                }
+            };
+            MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+            listening(look, () -> answer[0] = core.fire(Events.PlayerBedEnter.NUMBER, out -> {
+                out.i32(alice);
+                out.pos(new Pos(30, 64, 30));
+                out.u8(BedResult.NOTPOSSIBLENOW.ordinal());
+                out.u8(org.bukkit.event.Event.Result.DEFAULT.ordinal());
+            }));
+            same(List.of(true), before);
+            same(refuses, answer[0].cancelled());
+        }
     }
 
     /** A plugin that refuses a move may say where the player goes back to. */

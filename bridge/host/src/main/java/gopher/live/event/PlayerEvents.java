@@ -509,7 +509,7 @@ final class PlayerEvents {
         PlayerBedEnterEvent event = new PlayerBedEnterEvent(player, Wire.block(player, e.bed()), BEDS[e.result()], action);
         event.setUseBed(Wire.result(e.use()));
         Bukkit.getPluginManager().callEvent(event);
-        if (event.isCancelled()) {
+        if (event.useBed() == org.bukkit.event.Event.Result.DENY) { // by day the event says that it is cancelled before anybody has touched it
             e.cancelled(true);
         }
         int use = Wire.number(event.useBed());
