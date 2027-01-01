@@ -207,6 +207,12 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 	}
 	if c.bus.Wants(event.KindPlayerQuit) {
 		reason := QuitReasonDisconnected
+		switch translationOf(p.Fate()) {
+		case "disconnect.timeout":
+			reason = QuitReasonTimedOut
+		case "disconnect.packetError":
+			reason = QuitReasonErroneousState
+		}
 		if x.kicked {
 			reason = QuitReasonKicked
 		}
