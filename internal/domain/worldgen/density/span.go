@@ -5,14 +5,9 @@ import "github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 // Open returns the first layer of cells of a box from which on no block has a density above zero, whatever the noise is. It computes no noise that depends on the height: it only knows
 // how large each can get. High above the land that is enough, and the corners there need not be computed (see BeginBelow).
 func (b *Blocks) Open(c *Context, v noise.Volume) int32 {
-	c.begin(b.f)
-	box := noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: v.SX/b.X + 1, SY: v.SY/b.Y + 1, SZ: v.SZ/b.Z + 1, DX: b.X, DY: b.Y, DZ: b.Z} // the corners
 	known, unknown := v.SY/b.Y, int32(-1)
 	for known-unknown > 1 {
-		from := (known + unknown) / 2
-		part := box
-		part.Y, part.SY = v.Y+from*b.Y, box.SY-from
-		if _, high := c.span(b.f.node, &part, false); high < -surely {
+		if from := (known + unknown) / 2; b.Clear(c, v, from) {
 			known = from
 		} else {
 			unknown = from
@@ -21,8 +16,16 @@ func (b *Blocks) Open(c *Context, v noise.Volume) int32 {
 	return known
 }
 
-// surely is how far from zero a bound has to be. Rounding, and the doubles of old versions, are far below that.
-const surely = 1.0 / 1024
+// Clear reports whether Open would return this layer of cells or one below it.
+func (b *Blocks) Clear(c *Context, v noise.Volume, from int32) bool {
+	c.begin(b.f)
+	part := noise.Volume{X: v.X, Y: v.Y + from*b.Y, Z: v.Z, SX: v.SX/b.X + 1, SY: v.SY/b.Y + 1 - from, SZ: v.SZ/b.Z + 1, DX: b.X, DY: b.Y, DZ: b.Z} // the corners
+	_, high := c.span(b.f.node, &part, false)
+	return high < -Surely
+}
+
+// Surely is how far from zero a bound has to be. Rounding, and the doubles of old versions, are far below that.
+const Surely = 1.0 / 1024
 
 // byLayers looks for heights at which the bounds of an input say already what a node takes, so that the input need not be computed there. take returns the function that gives the values
 // between two bounds, or nil if that is not sure. Deep below the land and high above it the density hangs on a few values, and the noise that belongs to the others costs the most.
