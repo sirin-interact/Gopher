@@ -152,9 +152,19 @@ func TestOverworldWithoutJava(t *testing.T) {
 	r.asks("minecraft:overworld", "locate structure #minecraft:on_ocean_monument_maps", "is at [208, ~, 208]")
 	r.asks("minecraft:overworld", "locate biome minecraft:warm_ocean", "is at [-5280, 64, 5024]")
 
-	r.forces("minecraft:overworld", -155, 401, 4) // here the game has a desert pyramid with something to dig up
-	r.command("forceload add -2446 6443")
-	r.becomes("execute if block -2446 63 6443 minecraft:suspicious_sand")
+	// Here the game has a desert pyramid with something to dig up. How high it stands, and with that where this lies, depends on which of its chunks is made first.
+	r.forces("minecraft:overworld", -155, 401, 4)
+	r.command("forceload add -2460 6430 -2435 6460")
+	filled := regexp.MustCompile(`Successfully filled \d+ block|No blocks were filled|not loaded`)
+	for end := time.Now().Add(landLimit); ; time.Sleep(50 * time.Millisecond) {
+		r.command("fill -2460 55 6430 -2435 75 6460 minecraft:sand replace minecraft:suspicious_sand")
+		if strings.HasPrefix(r.expect(filled, patience), "Successfully") {
+			break
+		}
+		if time.Now().After(end) {
+			r.Fatal("there is nothing to dig up in the pyramid")
+		}
+	}
 
 	alice := r.join(client.Options{Name: "Alice", View: 6})
 	alice.settles()
