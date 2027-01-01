@@ -1048,20 +1048,6 @@ final class PlayerChecks {
         holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
     }
 
-    /** A bed is only named. Without one, Paper names the place where the player will stand. */
-    public static void whereSomebodyComesBack() {
-        Player alice = player("Alice");
-        Location bed = new Location(world(), 10, 180, 58, 45, 0);
-        alice.setRespawnLocation(bed, true);
-        Location stands = new Location(world(), 10.5, 180.1, 58.5, 45, 0);
-        same(stands, alice.getRespawnLocation());
-        same(stands, alice.getBedSpawnLocation());
-        alice.setRespawnLocation(bed, false);
-        same(bed, alice.getRespawnLocation());
-        alice.setRespawnLocation(null, true);
-        same(null, alice.getRespawnLocation());
-    }
-
     public static void strangersAndTheAbsent() {
         Player carol = player("Carol");
         UUID id = carol.getUniqueId();
@@ -1079,6 +1065,20 @@ final class PlayerChecks {
         OfflinePlayer stranger = Bukkit.getOfflinePlayer(new UUID(1, 2));
         holds(!stranger.hasPlayedBefore() && stranger.getName() == null && stranger.getLocation() == null, "unknown");
         holds(List.of(Bukkit.getOfflinePlayers()).contains(absent), "listed");
+    }
+
+    /** A bed is only named. Without one, Paper names the place where the player will stand. */
+    public static void whereSomebodyComesBack() {
+        Player alice = player("Alice");
+        Location bed = new Location(world(), 10, 180, 58, 45, 0);
+        alice.setRespawnLocation(bed, true);
+        Location stands = new Location(world(), 10.5, 180.1, 58.5, 45, 0);
+        same(stands, alice.getRespawnLocation());
+        same(stands, alice.getBedSpawnLocation());
+        alice.setRespawnLocation(bed, false);
+        same(bed, alice.getRespawnLocation());
+        alice.setRespawnLocation(null, true);
+        same(null, alice.getRespawnLocation());
     }
 
     public static void operatorsAndTheWhitelist() {
