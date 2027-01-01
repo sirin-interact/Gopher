@@ -317,6 +317,29 @@ func TestShearsStayQuietOnOtherSilentMobs(t *testing.T) {
 	}
 }
 
+// TestHowOftenSheepEat counts how often sheep that stand on fresh grass begin to eat.
+func TestHowOftenSheepEat(t *testing.T) {
+	b := newMeadow(t, nil)
+	eats := grazesOn(5)
+	e, m := b.put("sheep", 0.5, 64, 0.5)
+	for _, c := range []struct {
+		growth      int32
+		least, most int // in 200000 ticks, half of which ask
+	}{{0, 150, 250}, {-childhood, 3700, 4300}} {
+		m.Growth = c.growth
+		n := 0
+		x := &thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Next}
+		for range 100000 {
+			if eats.begin(x) {
+				n++
+			}
+		}
+		if n < c.least || n > c.most {
+			t.Errorf("growth %d: it eats %d times", c.growth, n)
+		}
+	}
+}
+
 // TestSheepStopToEat: they do so on their way, and others see how the grass breaks.
 func TestSheepStopToEat(t *testing.T) {
 	b := newPackLab(t, versions[len(versions)-1], &testSky{})

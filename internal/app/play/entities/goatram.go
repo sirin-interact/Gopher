@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	goatFar     = 16.0 // blocks to a victim
-	goatRunUp   = 7    // blocks from its victim where it lowers its head
-	goatHurries = 1.25 // pace on its way there
-	goatHurt    = 2
-	goatButt    = "minecraft:mob_attack_no_aggro"
-	goatAims    = 21 // ticks with its head down
-	goatPace    = 3
+	goatFar      = 16.0 // blocks to a victim
+	goatRunUp    = 7    // blocks from its victim where it lowers its head
+	goatRunLeast = 4    // the least of them, where there is no room for more
+	goatHurries  = 1.25 // pace on its way there
+	goatHurt     = 2
+	goatButt     = "minecraft:mob_attack_no_aggro"
+	goatAims     = 21 // ticks with its head down
+	goatPace     = 3
 
 	goatCalm = 600 // ticks between two runs, and at most ten times as many
 	goatRash = 100 // the same for those that scream, and at most three times as many
@@ -129,15 +130,16 @@ func (t *thought) goatVictim() *entity.Entity {
 
 // goatSetsOut sends a goat to the closest of the places from which it can run straight at somebody.
 func (t *thought) goatSetsOut(x *Goat, o *entity.Entity) bool {
-	at := blockAt(o.Body.Pos)
-	places := [...]geom.BlockPos{{X: at.X - goatRunUp, Y: at.Y, Z: at.Z}, {X: at.X + goatRunUp, Y: at.Y, Z: at.Z}, {X: at.X, Y: at.Y, Z: at.Z - goatRunUp}, {X: at.X, Y: at.Y, Z: at.Z + goatRunUp}}
-	slices.SortFunc(places[:], func(a, b geom.BlockPos) int {
+	var places []geom.BlockPos
+	for _, way := range [...]geom.Face{geom.West, geom.East, geom.North, geom.South} {
+		if p, ok := t.goatPlace(o, way); ok {
+			places = append(places, p)
+		}
+	}
+	slices.SortStableFunc(places, func(a, b geom.BlockPos) int {
 		return cmp.Compare(between(middle(a), t.b.Pos), between(middle(b), t.b.Pos))
 	})
 	for _, p := range places {
-		if !t.w.paths.Stands(p) || t.m.kind.costs[t.w.paths.Kind(p)] != 0 || !t.goatClear(middle(p), o.Body.Pos) {
-			continue
-		}
 		if p != blockAt(t.b.Pos) && !(t.mayLook() && t.detours(middle(p), goatHurries, 0)) {
 			continue
 		}
@@ -145,6 +147,19 @@ func (t *thought) goatSetsOut(x *Goat, o *entity.Entity) bool {
 		return true
 	}
 	return false
+}
+
+// goatPlace returns where a run at somebody begins on one side of it: as far away as there is room.
+func (t *thought) goatPlace(o *entity.Entity, way geom.Face) (p geom.BlockPos, ok bool) {
+	d := beside(geom.BlockPos{}, way)
+	for far := int32(goatRunUp); far >= goatRunLeast; far-- {
+		p = blockAt(o.Body.Pos)
+		p.X, p.Z = p.X+far*d.X, p.Z+far*d.Z
+		if t.w.paths.Stands(p) && t.m.kind.costs[t.w.paths.Kind(p)] == 0 && t.goatClear(middle(p), o.Body.Pos) {
+			return p, true
+		}
+	}
+	return p, false
 }
 
 // goatNears lets a goat lower its head once it is where it runs from.
