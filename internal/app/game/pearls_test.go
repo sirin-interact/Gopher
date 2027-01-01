@@ -64,6 +64,18 @@ func TestPearlsBelongToTheirPlayer(t *testing.T) {
 			}
 		}
 		stays("the pearl far away")
+		r.until("the land around it to be as far as it runs", func() (right bool) {
+			r.do(func() {
+				l, x := r.main().level, far.X
+				right = true
+				for d := range int32(4) {
+					at := geom.ChunkPos{X: x + d}
+					loaded := l.Blocks.Column(at) != nil
+					right = right && r.chunks.Active(l, at) == (d == 0) && r.chunks.Works(l, at) == (d <= 1) && loaded == (d <= 2)
+				}
+			})
+			return right
+		})
 		r.do(func() {
 			if saved := r.entities.SaveChunk(r.main().level, far); len(saved) != 0 {
 				t.Error("its chunk has it as well")
