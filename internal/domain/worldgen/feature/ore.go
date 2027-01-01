@@ -197,12 +197,16 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	for k := range n {
 		t := float32(k) / float32(n)
 		thick := float64(f.angles.Sin(float64(float32(math.Pi)*t))+1) * r.Double() * float64(f.size) / 16
-		c := ball{float64(x) + dx - 2*dx*float64(t), y0 + (y1-y0)*float64(t), float64(z) + dz - 2*dz*float64(t), (thick + 1) / 2}
+		b.balls[k] = ball{float64(x) + dx - 2*dx*float64(t), y0 + (y1-y0)*float64(t), float64(z) + dz - 2*dz*float64(t), (thick + 1) / 2}
+	}
+	if byBall {
+		return f.byBall(a, r, b, x0, low, z0)
+	}
+	in := hidden(b.balls[:n], math.Sqrt(4*dx*dx+4*dz*dz+(y1-y0)*(y1-y0))/float64(n))
+	for left := ^in & (1<<n - 1); left != 0; left &= left - 1 {
+		c := &b.balls[bits.TrailingZeros64(left)]
 		pa, pb := int32(math.Floor(c.x-c.r))-x0, int32(math.Floor(c.x+c.r))-x0
 		qa, qb := int32(math.Floor(c.z-c.r))-z0, int32(math.Floor(c.z+c.r))-z0
-		if b.balls[k] = c; byBall {
-			continue
-		}
 		xa, xb, za, zb = min(xa, pa), max(xb, pb), min(za, qa), max(zb, qb)
 		ya, yb := int32(math.Floor(c.y-c.r)), int32(math.Floor(c.y+c.r))
 		// A block lies in the ball when the squares of how far it is along each axis, in parts of the radius, add up to less than 1. They are worked out once for all columns.
@@ -242,9 +246,6 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	}
 	// the game looks at the blocks by x, z and y. That matters where a number decides about blocks beside air
 	some := false
-	if byBall {
-		return f.byBall(a, r, b, x0, low, z0)
-	}
 	if xa > xb {
 		return false // no ball reached over a column
 	}
@@ -264,6 +265,29 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 		}
 	}
 	return some
+}
+
+// hidden returns the balls of a row, one bit for each, that lie inside of another one and add nothing to the blob. The balls are a quarter of a block apart and as thick as chance has it,
+// so these are most of a large blob. What rounding does to the places of balls and to blocks at the edge is far less than the gap.
+func hidden(balls []ball, apart float64) (in uint64) {
+	const gap = 1e-4
+	reach := -apart // how thick a ball here could be and still be inside of one before it
+	for k := range balls {
+		if reach -= apart; reach > balls[k].r+gap {
+			in |= 1 << k
+		} else {
+			reach = max(reach, balls[k].r)
+		}
+	}
+	reach = -apart
+	for k := len(balls) - 1; k >= 0; k-- {
+		if reach -= apart; reach > balls[k].r+gap {
+			in |= 1 << k
+		} else {
+			reach = max(reach, balls[k].r)
+		}
+	}
+	return in
 }
 
 // byBall puts the blocks of one ball after the other, each by x, y and z, as the versions before 26.4 do. A ball that lies inside of a later one is left out, so that its

@@ -2,6 +2,7 @@ package feature
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"strconv"
 	"testing"
@@ -114,6 +115,55 @@ func TestOreAgainstSlow(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestHiddenBalls looks at every block of rows of balls and wants none that lies in a ball which is left out, but in none of the others. It also counts how many are left out.
+func TestHiddenBalls(t *testing.T) {
+	r := random.NewXoroshiro(3)
+	gone, all := 0, 0
+	for _, size := range []int{1, 2, 3, 9, 17, 33, 63, 64} {
+		for round := range 300 {
+			far := float64(round%3) * 15_000_000 // where doubles are coarse
+			turn, reach := r.Double()*math.Pi, float64(size)/8
+			dx, dz, dy := math.Sin(turn)*reach, math.Cos(turn)*reach, float64(r.IntN(3)-r.IntN(3))
+			balls := make([]ball, size)
+			for k := range balls {
+				at := float64(float32(k) / float32(size))
+				balls[k] = ball{far + dx - 2*dx*at, 20 + dy*at, -far + dz - 2*dz*at, ((math.Sin(math.Pi*at)+1)*r.Double()*float64(size)/16 + 1) / 2}
+			}
+			in := hidden(balls, math.Sqrt(4*dx*dx+4*dz*dz+dy*dy)/float64(size))
+			all += size
+			for k, c := range balls {
+				if in>>k&1 == 0 {
+					continue
+				}
+				gone++
+				for x := math.Floor(c.x - c.r); x <= c.x+c.r; x++ {
+					for y := math.Floor(c.y - c.r); y <= c.y+c.r; y++ {
+						for z := math.Floor(c.z - c.r); z <= c.z+c.r; z++ {
+							holds := func(o ball) bool {
+								u, v, w := (x+0.5-o.x)/o.r, (y+0.5-o.y)/o.r, (z+0.5-o.z)/o.r
+								return u*u+v*v+w*w < 1
+							}
+							if !holds(c) {
+								continue
+							}
+							found := false
+							for i, o := range balls {
+								found = found || in>>i&1 == 0 && holds(o)
+							}
+							if !found {
+								t.Fatalf("size %d: a block of ball %d is in no other", size, k)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if gone < all/2 {
+		t.Errorf("only %d of %d balls are left out", gone, all)
 	}
 }
 

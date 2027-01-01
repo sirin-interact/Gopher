@@ -201,7 +201,7 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 								var ground bool
 								if even {
 									s = open[j]
-								} else if s, ground = water.at(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v); ground {
+								} else if s, ground = water.look(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v, water.box.number); ground {
 									s = stone
 								}
 							}

@@ -16,7 +16,8 @@ type Context struct {
 
 	traits map[node]trait
 	known  map[place][]float32
-	free   [33][][]float32 // the buffers that are not in use, by how often two has to be taken by itself to get their size
+	free   [32][][]float32 // the buffers that are not in use: in each list those with room for 2^i values and less than twice as many
+	flats  []flatSpan      // since the last Reset
 	curves [][]curve
 	room   noise.Room
 	grids  map[node]*grid
@@ -52,6 +53,7 @@ func (c *Context) Reset() {
 		c.give(b)
 		delete(c.known, k)
 	}
+	c.flats = c.flats[:0]
 }
 
 // Fill computes the function for every place of a volume, as the game does it for whole chunks. Below an upscale this may differ from At
@@ -79,12 +81,13 @@ func (c *Context) Take(size int) []float32 {
 // Give returns what Take has lent.
 func (c *Context) Give(b []float32) { c.give(b) }
 
-// take lends a buffer for so many values, and makes one when none is free. Buffers have sizes that are powers of two, and there is a list for each.
+// take lends a buffer that holds so many values, and makes one when none is free.
 func (c *Context) take(size int) []float32 {
 	k := bits.Len(uint(max(size, 1) - 1))
-	if l := c.free[k]; len(l) > 0 {
-		b := l[len(l)-1]
-		c.free[k] = l[:len(l)-1]
+	l := &c.free[k]
+	if n := len(*l); n > 0 {
+		b := (*l)[n-1]
+		*l = (*l)[:n-1]
 		return b[:size]
 	}
 	return make([]float32, size, 1<<k)
@@ -92,8 +95,10 @@ func (c *Context) take(size int) []float32 {
 
 // give takes a buffer back, with all the room it has.
 func (c *Context) give(b []float32) {
-	k := bits.Len(uint(cap(b))) - 1
-	c.free[k] = append(c.free[k], b[:cap(b)])
+	if n := cap(b); n > 0 {
+		k := bits.Len(uint(n)) - 1
+		c.free[k] = append(c.free[k], b[:n])
+	}
 }
 
 // values returns the values of a node, not to be changed, and whether they have to be given back.

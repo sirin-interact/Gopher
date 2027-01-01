@@ -88,7 +88,8 @@ type fluids struct {
 	w          *World
 	r          *aquiferRules
 	turn       uint32 // counts the chunks
-	varies     bool   // the spot that is looked at now has another fluid for another chunk
+	box        box
+	varies     bool // the spot that is looked at now has another fluid for another chunk
 	context    *density.Context
 	cx, cz     int32
 	low, tall  int32 // cells in height
@@ -134,6 +135,7 @@ func (f *fluids) begin(cx, cz int32) {
 	if f.turn++; f.turn == 0 {
 		f.turn++
 	}
+	f.box.number = anywhere
 	clear(f.calm)
 	clear(f.quick)
 	clear(f.hasSurface[:])
@@ -150,6 +152,11 @@ func floorDiv(a, b int32) int32 {
 // at returns what is at a block of the chunk, or that it is ground. Density above 0 is ground anyway. y is one of the heights of the
 // world.
 func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) {
+	return f.look(x, y, z, density, anywhere)
+}
+
+// look is at for a block of the box with a number, which is the last one that even was asked about, or for one that is anywhere.
+func (f *fluids) look(x, y, z int32, density float32, box uint32) (state uint16, ground bool) {
 	if density > 0 {
 		return 0, true
 	}
@@ -169,18 +176,23 @@ func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) 
 	if c.same { // no walls between fluids that are the same
 		return c.fluid.at(y, w.Air), false
 	}
+	if c.box != box {
+		f.choose(c, box)
+	}
+	some := c.some[:c.n]
 	if c.x != x || c.z != z {
 		c.x, c.z = x, z
-		for i, s := range &c.spots {
+		for _, i := range some {
+			s := c.spots[i]
 			dx, dz := s.x-x, s.z-z
 			c.flat[i] = dx*dx + dz*dz
 		}
 	}
 	// The three nearest spots, as their squared distance times 16 and their number from behind: of equally near ones the last one counts.
 	k0, k1, k2 := int32(math.MaxInt32), int32(math.MaxInt32), int32(math.MaxInt32)
-	for i, flat := range &c.flat {
+	for _, i := range some {
 		dy := c.high[i] - y
-		k := (flat+dy*dy)<<4 | int32(15-i)
+		k := (c.flat[i]+dy*dy)<<4 | int32(15-i)
 		k0, k = min(k0, k), max(k0, k)
 		k1, k = min(k1, k), max(k1, k)
 		k2 = min(k2, k)
@@ -217,12 +229,56 @@ type corner struct {
 	fluid fluid
 	spots [12]*spot
 	high  [12]int32 // the height of each spot
-	x, z  int32     // the column that flat is for
-	flat  [12]int32 // the squared distance of each spot from the column
+
+	box  uint32        // the box that the spots in some are for, or anywhere
+	n    int           // how many
+	some [12]spotIndex // those that can count for a block there, in order
+	x, z int32         // the column that flat is for
+	flat [12]int32     // the squared distance of each of them from the column
+}
+
+// spotIndex is a number below 12.
+type spotIndex uint8
+
+// Numbers of boxes that are none.
+const (
+	anywhere = 0
+	nowhere  = math.MaxUint32
+)
+
+// box is a cell of blocks. Only a few of the spots around it can count for one of its blocks.
+type box struct {
+	number           uint32
+	x, y, z          int32
+	wide, tall, deep int32
+}
+
+// choose finds the spots that can count for a block of the box that even was asked about last, or takes all of them.
+func (f *fluids) choose(c *corner, number uint32) {
+	c.box, c.n, c.x, c.z = number, 0, math.MinInt32, math.MinInt32
+	var least [12]int32
+	limit := int32(math.MaxInt32 - 2*similar)
+	if b := &f.box; number != anywhere {
+		for i, s := range &c.spots {
+			xl, xm := apart(s.x, b.x, b.wide)
+			yl, ym := apart(s.y, b.y, b.tall)
+			zl, zm := apart(s.z, b.z, b.deep)
+			least[i] = xl*xl + yl*yl + zl*zl
+			limit = min(limit, xm*xm+ym*ym+zm*zm)
+		}
+	}
+	// The second spot counts for a block when it is less than similar farther than the nearest, and the third when it is less than that farther than the second. And for no block is
+	// the nearest farther than the least of the most.
+	for i, d := range &least {
+		if d < limit+2*similar {
+			c.some[c.n] = spotIndex(i)
+			c.n++
+		}
+	}
 }
 
 func (f *fluids) gather(c *corner, gx, gy, gz int32) {
-	c.turn, c.same, c.x, c.z = f.turn, true, math.MinInt32, math.MinInt32
+	c.turn, c.same, c.box = f.turn, true, nowhere
 	n := 0
 	for i := gx; i <= gx+1; i++ {
 		for j := gy - 1; j <= gy+1; j++ {
@@ -244,6 +300,7 @@ func (f *fluids) gather(c *corner, gx, gy, gz int32) {
 // even writes what a box of blocks that is not calm has at each height where there is no ground, if that is the same everywhere and there are no walls, whatever the density is.
 func (f *fluids) even(out []uint16, x, y, z, wide, deep int32) bool {
 	tall := int32(len(out))
+	f.box = box{f.box.number + 1, x, y, z, wide, tall, deep}
 	var all fluid
 	some := false
 	for gx := (x - 5) >> 4; gx <= (x+wide-6)>>4; gx++ {
@@ -260,21 +317,8 @@ func (f *fluids) even(out []uint16, x, y, z, wide, deep int32) bool {
 					all, some = c.fluid, true
 					continue
 				}
-				// The second spot counts for a block when it is less than similar farther than the nearest, and the third when it is less than that farther than the second. And for no
-				// block is the nearest farther than the least of the most.
-				var least [12]int32
-				limit := int32(math.MaxInt32)
-				for i, s := range &c.spots {
-					xl, xm := apart(s.x, x, wide)
-					yl, ym := apart(s.y, y, tall)
-					zl, zm := apart(s.z, z, deep)
-					least[i] = xl*xl + yl*yl + zl*zl
-					limit = min(limit, xm*xm+ym*ym+zm*zm)
-				}
-				for i, d := range &least {
-					if d >= limit+2*similar {
-						continue
-					}
+				f.choose(c, f.box.number)
+				for _, i := range c.some[:c.n] {
 					if s := f.fluid(c.spots[i]); !some {
 						all, some = s, true
 					} else if s != all {
