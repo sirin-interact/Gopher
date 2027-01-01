@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -195,8 +196,9 @@ func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
 	at := e.Body.Pos
 	middle := blockAt(at)
 	middle = geom.BlockPos{X: middle.X + g.Offset.X, Y: middle.Y + g.Offset.Y, Z: middle.Z + g.Offset.Z}
+	var yard loot.World = yard{r, s}
 	put := func(p geom.BlockPos) {
-		if state, ok := g.At(s.rand, r, p); ok {
+		if state, ok := g.At(s.rand, yard, p); ok {
 			s.env.Ground.Form(r.Level, p, state, e, g.Event)
 		}
 	}
@@ -242,6 +244,32 @@ func (s *Entities) spellbound(e *entity.Entity, l *Living, src *Source) bool {
 		}
 	}
 	return false
+}
+
+// yard is a level in which enchantments look for a place for blocks.
+type yard struct {
+	*room
+	s *Entities
+}
+
+func (y yard) Stands(at geom.BlockPos, state registry.State) bool {
+	b, ok := y.s.feeling.(interface {
+		Stands(*tick.Level, geom.BlockPos, registry.State) bool
+	})
+	return ok && b.Stands(y.Level, at, state)
+}
+
+const (
+	flatSea    = -63 // blocks, where clients draw the horizon of a flat world
+	flatLayers = 384
+)
+
+func (y yard) Ends() (bottom, top, sea int32) {
+	bottom, top, _ = y.Site.Ends()
+	if sea = y.s.sea(y.Level); sea == flatSea {
+		return 0, flatLayers, sea
+	}
+	return bottom, top, sea
 }
 
 // Unobstructed reports whether nobody stands in the way of a block.

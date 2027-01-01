@@ -433,7 +433,7 @@ func TestTransformersAndTablesAgree(t *testing.T) {
 					var got registry.State
 					var with *registry.Transform
 					for _, one := range files {
-						if next, ok := one.Becomes(s.level, at); ok {
+						if next, ok := one.Becomes(s.blocks, s.level, at); ok {
 							got, with = next, one.Transform
 							break
 						}
@@ -680,6 +680,29 @@ func TestTransformersOfDatapacks(t *testing.T) {
 		}
 		s.put(at, "air")
 		s.put(top, "air")
+	})
+}
+
+func TestTransformersAskForTheirPlace(t *testing.T) {
+	asks := func(predicate string) string {
+		return `[{"block_state_provider":{"type":"minecraft:rule_based","rules":[{"if_true":` + predicate + `,"then":{"id":"minecraft:gold_block"}}],"fallback":{"id":"minecraft:iron_block"}}}]`
+	}
+	eachPacked(t, []string{"26.4.1"}, map[string]string{
+		"my/block_transformer/flower": asks(`{"type":"minecraft:would_survive","offset":[0,1,0],"state":{"id":"minecraft:poppy"}}`),
+		"my/block_transformer/roof":   asks(`{"type":"minecraft:below_heightmap","offset":[0,1,0],"heightmap":"MOTION_BLOCKING"}`),
+	}, func(t *testing.T, s *shop) {
+		for _, c := range []struct{ name, block, above, want string }{
+			{"flower", "grass_block", "air", "gold_block"}, {"flower", "stone", "air", "iron_block"}, {"flower", "grass_block", "stone", "gold_block"},
+			{"roof", "stone", "air", "iron_block"}, {"roof", "stone", "stone", "gold_block"}, {"roof", "stone", "torch", "iron_block"},
+		} {
+			s.put(block.Next(at, geom.Up), "air")
+			s.put(at, c.block)
+			s.put(block.Next(at, geom.Up), c.above)
+			s.me.SetHeld(false, s.some(`stick[block_transformer:"my:`+c.name+`"]`, 3))
+			if s.click(at); s.look(at) != c.want {
+				t.Errorf("%s: %s below %s becomes %s, want %s", c.name, c.block, c.above, s.look(at), c.want)
+			}
+		}
 	})
 }
 
