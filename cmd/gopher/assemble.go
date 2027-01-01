@@ -395,6 +395,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	if os.Getenv("GOPHER_NATIVE_WORLDGEN") == "1" {
 		if s.land == nil {
 			s.land = landmaker.New(s.data, terrain, func(format string, args ...any) { s.log.Infof(format, args...) })
+			s.land.Keep(f.chunks)
 		}
 		terrain = s.land
 	}
