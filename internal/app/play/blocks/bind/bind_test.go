@@ -24,6 +24,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -162,6 +163,46 @@ func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ 
 	return s, false
 }
 
+// kits has a stone in the table "minecraft:kit".
+type kits struct{}
+
+func (kits) Offers(key.Key, *loot.Context) ([]item.Offer, error) { return nil, nil }
+func (kits) Roll(dst []item.Stack, table key.Key, _ *loot.Context) ([]item.Stack, error) {
+	if table == "minecraft:kit" {
+		dst = append(dst, item.Stack{Item: 1, Count: 1})
+	}
+	return dst, nil
+}
+
+// cages lets out what spawners want.
+type cages struct {
+	nothing
+	ents *entities.Entities
+}
+
+func (c *cages) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
+	b.Born, _ = c.ents.Uncage(at.Level, at.Pos, &entities.Caged{Being: b.Being, Reach: b.Reach, Crowd: b.Crowd, Why: entities.FromCage})
+	return blocks.Born
+}
+
+func TestSpawnersDressWhatTheyLetOut(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		g.hands.Beings.Others = &cages{ents: g.ents}
+		brood := blocks.Brood{Being: nbt.NewCompound().Put("id", "minecraft:villager"), Gear: nbt.NewCompound().Put("loot_table", "minecraft:kit"), Reach: 1, Crowd: 1000}
+		for range 100 {
+			g.hands.Beings.Release(blocks.Place{Level: g.level, Pos: geom.BlockPos{X: 4, Y: 3, Z: 4}}, &brood)
+			if brood.Born != nil {
+				if st := entities.LivingOf(brood.Born).Gear[entities.MainHand]; st.Item != 1 {
+					t.Errorf("a villager of a spawner holds %v", st)
+				}
+				return
+			}
+		}
+		t.Error("nobody comes out")
+	})
+}
+
 // trunks are the chests and hoppers on vehicles.
 type trunks struct{ blocks.Goods }
 
@@ -218,7 +259,7 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 	g.rules = r
 	var err error
 	cargo := &trunks{}
-	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Stores: cargo, Listener: births{g: g}}); err != nil {
+	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Loot: kits{}, Audience: g.hall, Stores: cargo, Listener: births{g: g}}); err != nil {
 		t.Fatal(err)
 	}
 	beings := NewBeings(d, g.ents, &nothing{}, 1)
