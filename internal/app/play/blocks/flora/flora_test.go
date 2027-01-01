@@ -95,7 +95,7 @@ func check(t *testing.T, f *Flora, feature key.Key, soil registry.State) {
 			t.Fatalf("%s has %d logs and %d leaves", feature, logs, leaves)
 		}
 	}
-	if grown < 45 {
+	if grown < 40 { // one of ten tall mangroves finds its roots too long
 		t.Errorf("%s grew %d of 50 times", feature, grown)
 	}
 	if _, ok := f.Grow(level(soil, 66), feature, at, r); ok {
