@@ -351,10 +351,10 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 		})
 		spent += area.spent
 		if file := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
-			compareThings(t, file, kept)
+			compareThings(t, data(t), file, kept)
 		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
 			if _, err := os.Stat(lab); err == nil {
-				compareThings(t, lab, kept)
+				compareThings(t, data(t), lab, kept)
 			}
 		}
 	}
@@ -462,16 +462,16 @@ type things struct {
 }
 
 // woke returns the name of the block or fluid that a chunk wants to be looked at again.
-func woke(t testing.TB, k feature.Tick) string {
-	of := data(t).Reg["minecraft:block"]
+func woke(d *registry.Data, k feature.Tick) string {
+	of := d.Reg["minecraft:block"]
 	if k.Fluid {
-		of = data(t).Reg["minecraft:fluid"]
+		of = d.Reg["minecraft:fluid"]
 	}
 	return string(of.Key(k.Kind))
 }
 
 // compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place.
-func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
+func compareThings(t *testing.T, d *registry.Data, name string, kept map[[2]int32]things) {
 	t.Helper()
 	wrong := 0
 	bad := func(format string, args ...any) {
@@ -506,7 +506,7 @@ func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
 				bodies[body(b)]--
 			}
 			for _, k := range c.ticks {
-				from, kind := woke(t, k), "block"
+				from, kind := woke(d, k), "block"
 				if k.Fluid {
 					kind = "fluid"
 				}

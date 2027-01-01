@@ -91,9 +91,9 @@ func (m *Maker) Register(d *world.Dimension, generator *nbt.Compound, seed int64
 // compared are the noise settings of older versions whose land, without structures, is the same as in the game block by block.
 var compared = map[string][]string{
 	"26.3":    {"minecraft:end", "minecraft:nether"},
-	"26.2":    {"minecraft:end"},
-	"26.1.2":  {"minecraft:end"},
-	"1.21.11": {"minecraft:end"},
+	"26.2":    {"minecraft:end", "minecraft:nether"},
+	"26.1.2":  {"minecraft:end", "minecraft:nether"},
+	"1.21.11": {"minecraft:end", "minecraft:nether"},
 }
 
 // uncompared says why the land of a version cannot be trusted yet, or nothing when it was compared with the game.

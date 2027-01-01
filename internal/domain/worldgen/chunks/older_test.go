@@ -27,7 +27,8 @@ var (
 	olderGround = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true,
 		"26.3/overworld": true, "26.2/overworld": true, "26.1.2/overworld": true, "1.21.11/overworld": true,
 		"26.3/nether": true, "26.2/nether": true, "26.1.2/nether": true, "1.21.11/nether": true}
-	olderLand = map[string]bool{"26.3/nether": true, "26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
+	olderLand = map[string]bool{"26.3/nether": true, "26.2/nether": true, "26.1.2/nether": true, "1.21.11/nether": true,
+		"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
 )
 
 // optionsOf returns the settings of a dimension of any version, with the files of the game.
@@ -91,6 +92,9 @@ func olderSamples(t *testing.T, done map[string]bool, folder, word string, do fu
 			}
 			seeds := map[int64][]string{} // empty where nobody has asked this version yet
 			for _, f := range files {
+				if strings.Contains(f, "-lab_") {
+					continue // it has settings of its own, see TestOlderLabs
+				}
 				seed := int64(1234)
 				if n := seedOf.FindStringSubmatch(f); n != nil {
 					seed, _ = strconv.ParseInt(n[1], 10, 64)
@@ -184,35 +188,75 @@ func TestWetCaves(t *testing.T) {
 // TestOlderFeatures compares areas of older versions with everything that grows in them but no structure, and what blocks and the land hold.
 func TestOlderFeatures(t *testing.T) {
 	olderSamples(t, olderLand, "f", "all", func(t *testing.T, s olderSample) {
-		d, m := sealedPack(t, s.version), olderMaker(t, s, false)
-		var all differences
-		n, changed := 0, 0
-		for _, f := range s.files {
-			kept := map[[2]int32]things{}
-			area := newArea(m, places(t, f))
-			oracle.Each(t, f, func(w *oracle.Chunk) {
-				at := [2]int32{w.X, w.Z}
-				area.hold(held{at: at, want: w.Clone()})
-				area.use(at,
-					func(k [2]int32, c *feature.Chunk) { kept[k] = things{tiles: c.Tiles, beings: c.Beings, ticks: c.Ticks} },
-					func(h held, c *feature.Chunk) {
-						all.look(d, h.want, c.States)
-						n += len(h.want.States)
-						for i, s := range h.want.States {
-							if s != area.bare[h.at][i] {
-								changed++
-							}
-						}
-					})
-			})
-			file := filepath.Join(where, "out", s.version, "mf", strings.TrimSuffix(filepath.Base(f), ".bin")+"-things.txt.gz")
-			if _, err := os.Stat(file); err == nil {
-				compareThings(t, file, kept)
-			}
-		}
-		all.report(t, n)
-		t.Logf("%d blocks compared, the game changed %d", n, changed)
+		compareOlder(t, s, olderMaker(t, s, false))
 	})
+}
+
+// TestOlderLabs compares worlds for experiments in which older versions were allowed a few features only, as TestFeatures does for the version of the other tests.
+func TestOlderLabs(t *testing.T) {
+	where = oracle.Dir(t)
+	for _, v := range olderVersions {
+		files, _ := filepath.Glob(filepath.Join(where, "out", v, "f", "*-lab_*-0.bin"))
+		for _, f := range files {
+			name := strings.TrimSuffix(filepath.Base(f), "-0.bin")
+			dimension, _, _ := strings.Cut(name, "-")
+			if !olderLand[v+"/"+dimension] && !*strict {
+				continue
+			}
+			t.Run(v+"/"+name, func(t *testing.T) {
+				o := optionsOf(t, v, dimension)
+				o.Files = append(layers{density.Dir(filepath.Join(where, "packs", v, "f-"+name))}, o.Files.(layers)...)
+				if n := seedOf.FindStringSubmatch(f); n != nil {
+					o.Seed, _ = strconv.ParseInt(n[1], 10, 64)
+				}
+				g, err := chunks.New(o)
+				if errors.Is(err, feature.ErrUnsupported) && !*strict {
+					t.Skip(err)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				m, err := g.NewMaker()
+				if err != nil {
+					t.Fatal(err)
+				}
+				compareOlder(t, olderSample{v, dimension, o.Seed, []string{"out/" + v + "/f/" + filepath.Base(f)}}, m)
+			})
+		}
+	}
+}
+
+// compareOlder makes the areas of a sample and looks at every block and at what blocks and the land hold.
+func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
+	t.Helper()
+	d := sealedPack(t, s.version)
+	var all differences
+	n, changed := 0, 0
+	for _, f := range s.files {
+		kept := map[[2]int32]things{}
+		area := newArea(m, places(t, f))
+		oracle.Each(t, f, func(w *oracle.Chunk) {
+			at := [2]int32{w.X, w.Z}
+			area.hold(held{at: at, want: w.Clone()})
+			area.use(at,
+				func(k [2]int32, c *feature.Chunk) { kept[k] = things{tiles: c.Tiles, beings: c.Beings, ticks: c.Ticks} },
+				func(h held, c *feature.Chunk) {
+					all.look(d, h.want, c.States)
+					n += len(h.want.States)
+					for i, s := range h.want.States {
+						if s != area.bare[h.at][i] {
+							changed++
+						}
+					}
+				})
+		})
+		file := filepath.Join(where, "out", s.version, "mf", strings.TrimSuffix(filepath.Base(f), ".bin")+"-things.txt.gz")
+		if _, err := os.Stat(file); err == nil {
+			compareThings(t, d, file, kept)
+		}
+	}
+	all.report(t, n)
+	t.Logf("%d blocks compared, the game changed %d", n, changed)
 }
 
 // TestWriteOlderSeals writes the hashes of the chunks that older versions made with everything that grows, for TestSealed. Like TestWriteSeals it runs only with the

@@ -72,5 +72,8 @@ func feature(v any) (any, error) {
 			o[name] = v
 		}
 	}
+	if kind == "minecraft:random_patch" {
+		return patch(o)
+	}
 	return m, nil
 }

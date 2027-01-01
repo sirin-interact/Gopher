@@ -25,7 +25,7 @@ func worldgenOf(tb testing.TB, v string) string {
 // both have to come out the same. What is different or cannot be read is counted, and may not become more.
 func TestOlderFormsReadTheSame(t *testing.T) {
 	f := realFacts(t)
-	for v, least := range map[string][2]int{"26.3": {197, 221}, "26.2": {172, 189}, "26.1.2": {163, 178}, "1.21.11": {56, 56}} { // how many features and how many placed ones are the same
+	for v, least := range map[string][2]int{"26.3": {199, 221}, "26.2": {174, 189}, "26.1.2": {165, 178}, "1.21.11": {58, 56}} { // how many features and how many placed ones are the same
 		t.Run(v, func(t *testing.T) {
 			files, err := older.Open(olderFiles{worldgenOf(t, v)}, "minecraft:overworld")
 			if err != nil {

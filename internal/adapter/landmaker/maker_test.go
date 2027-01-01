@@ -279,8 +279,9 @@ func TestUncompared(t *testing.T) {
 		structures, ok    bool
 	}{
 		{"26.4.1", "minecraft:overworld", true, true}, {"26.3", "minecraft:end", false, true}, {"1.21.11", "minecraft:end", false, true},
-		{"26.2", "minecraft:end", true, false}, {"26.1.2", "minecraft:nether", false, false}, {"26.3", "minecraft:overworld", false, false},
+		{"26.2", "minecraft:end", true, false}, {"26.1.2", "minecraft:overworld", false, false}, {"26.3", "minecraft:overworld", false, false},
 		{"26.3", "minecraft:nether", false, true}, {"26.3", "minecraft:nether", true, false},
+		{"26.2", "minecraft:nether", false, true}, {"26.1.2", "minecraft:nether", false, true}, {"1.21.11", "minecraft:nether", false, true}, {"1.21.11", "minecraft:nether", true, false},
 	} {
 		if why := uncompared(c.version, c.settings, c.structures); (why == "") != c.ok {
 			t.Errorf("%+v: %q", c, why)

@@ -61,6 +61,10 @@ func TestForms(t *testing.T) {
 			`{"type":"minecraft:simple_block","to_place":{"id":"a:b","properties":{"age":"1"}}}`},
 		{"a disk of 1.21.11", oldest, "configured_feature", "feature", `{"type":"minecraft:disk","config":{"state_provider":{"fallback":{"type":"minecraft:simple_state_provider","state":{"Name":"a:b"}},"rules":[]}}}`,
 			`{"type":"minecraft:disk","state_provider":{"type":"minecraft:rule_based","fallback":{"id":"a:b"},"rules":[]}}`},
+		{"a patch of 1.21.11", oldest, "configured_feature", "feature", `{"type":"minecraft:random_patch","config":{"tries":96,"xz_spread":7,"y_spread":3,"feature":{"feature":"a:b","placement":[{"type":"minecraft:in_square"}]}}}`,
+			`{"type":"minecraft:overlay","features":[{"feature":"a:b","placement":[{"type":"minecraft:count","count":96},{"type":"minecraft:offset","x":{"type":"minecraft:trapezoid","min":-7,"max":7,"plateau":0},
+			"y":{"type":"minecraft:trapezoid","min":-3,"max":3,"plateau":0},"z":{"type":"minecraft:trapezoid","min":-7,"max":7,"plateau":0}},{"type":"minecraft:in_square"}]}]}`},
+		{"a feature that was code", oldest, "configured_feature", "feature", `{"type":"minecraft:basalt_columns","config":{"height":4,"reach":1}}`, `{"type":"minecraft:basalt_columns","height":4,"reach":1}`},
 		{"a place", oldest, "placed_feature", "placed_feature", `{"feature":"a:b","placement":[{"type":"minecraft:random_offset","xz_spread":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"y_spread":3}]}`,
 			`{"feature":"a:b","placement":[{"type":"minecraft:offset","x":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"z":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"y":3}]}`},
 		{"a carver of the nether", oldest, "configured_carver", "carver", `{"type":"minecraft:nether_cave","config":{"probability":0.2,"yScale":0.5,"lava_level":{"above_bottom":10},"replaceable":"#a:b"}}`,
@@ -177,15 +181,17 @@ func TestNoise(t *testing.T) {
 // TestUnknownForms says no to what nobody has measured.
 func TestUnknownForms(t *testing.T) {
 	f, err := Open(pack{"noise_settings a:s": oldest,
-		"density_function a:f":  `{"type":"minecraft:weird_scaled_sampler","input":0.0,"noise":"a:n","rarity_value_mapper":"type_3"}`,
-		"density_function a:g":  `{"type":"minecraft:shifted_noise","noise":"a:n","shift_x":0.0,"shift_y":1.0,"shift_z":0.0}`,
-		"configured_carver a:c": `{"type":"minecraft:hole","config":{"yScale":1.0}}`,
-		"noise a:n":             `{"firstOctave":-7,"amplitudes":[0.0]}`,
+		"density_function a:f":   `{"type":"minecraft:weird_scaled_sampler","input":0.0,"noise":"a:n","rarity_value_mapper":"type_3"}`,
+		"density_function a:g":   `{"type":"minecraft:shifted_noise","noise":"a:n","shift_x":0.0,"shift_y":1.0,"shift_z":0.0}`,
+		"configured_carver a:c":  `{"type":"minecraft:hole","config":{"yScale":1.0}}`,
+		"noise a:n":              `{"firstOctave":-7,"amplitudes":[0.0]}`,
+		"configured_feature a:p": `{"type":"minecraft:random_patch","config":{"tries":96,"xz_spread":7,"y_spread":3,"feature":"a:b"}}`,
+		"configured_feature a:q": `{"type":"minecraft:random_patch","config":{"tries":96,"xz_spread":7,"feature":{"feature":"a:b","placement":[]}}}`,
 	}, "a:s")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range [][2]string{{"density_function", "a:f"}, {"density_function", "a:g"}, {"carver", "a:c"}, {"noise", "a:n"}} {
+	for _, file := range [][2]string{{"density_function", "a:f"}, {"density_function", "a:g"}, {"carver", "a:c"}, {"noise", "a:n"}, {"feature", "a:p"}, {"feature", "a:q"}} {
 		if _, err := f.JSON(file[0], file[1]); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%v: %v", file, err)
 		}
