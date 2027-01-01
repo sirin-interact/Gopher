@@ -203,3 +203,23 @@ func TestPluginsMeddleWhileAKnotGoes(t *testing.T) {
 		}
 	}
 }
+
+// TestKnotsWithoutALeadStay as long as their fence, and those that had one go with it.
+func TestKnotsWithoutALeadStay(t *testing.T) {
+	b, _, cow, _ := ledLab(t)
+	b.blocks.Put(2, 64, 2, "oak_fence")
+	knot := b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64, Z: 2})
+	b.pass(4 * looksEvery)
+	equal(t, "one that nobody has used is there", alive(knot), true)
+	b.Lead(cow, knot)
+	b.pass(2)
+	b.Lead(cow, nil)
+	b.pass(2)
+	equal(t, "one that has lost its lead is there", alive(knot), false)
+	knot = b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64, Z: 2})
+	b.blocks.Put(2, 64, 2, "air")
+	b.pass(looksEvery)
+	equal(t, "one without its fence is there at first", alive(knot), true)
+	b.pass(1)
+	equal(t, "one without its fence is there", alive(knot), false)
+}
