@@ -524,8 +524,12 @@ func allayGives(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			Pitch: allayTunes[s.rand.IntN(len(allayTunes))], Seed: s.rand.Int64(),
 		})
 	}
-	if p, ok := s.playerOf(r.ents.ByUUID(x.Player)); ok && d.n > 0 {
-		at := x.Block.Pos
+	if p, ok := s.playerOf(r.ents.ByUUID(x.Player)); ok {
+		under := d.at
+		if d.n == 0 && s.data.Version.Data < version263 { // later what is below the eyes counts, not what the player stands on
+			under = p.Body.Pos
+		}
+		at := beside(blockAt(under), geom.Down)
 		state, _ := r.Blocks.Get(at)
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:allay_drop_item_on_block", At: &at, State: &state, Item: st})
 	}
