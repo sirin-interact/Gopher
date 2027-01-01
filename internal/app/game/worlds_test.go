@@ -318,20 +318,46 @@ func TestDimensionsWithoutASpawnGetOne(t *testing.T) {
 	r.do(func() {
 		first, _ = realm{r.Game}.Spawn(r.main().level)
 		nether := r.lands[1].level
-		if now, _ := (realm{r.Game}).Spawn(nether); now != first {
-			t.Errorf("before a plugin chooses the spawn is at %v", now)
-		}
+		before, _ := realm{r.Game}.Spawn(nether)
 		for range 2 {
 			spawns{r.Game}.SetWorldSpawn(nether, at, look)
 			check(r, "after that")
 		}
-		if len(*moves) != 1 || placeOf((*moves)[0].Was) != first {
+		if len(*moves) != 1 || placeOf((*moves)[0].Was) != before {
 			t.Errorf("the plugins have heard %+v", *moves)
 		}
 	})
 	r.stop(server.ExitOK)
 	r = start(t, d, nil)
 	r.do(func() { check(r, "after a restart") })
+}
+
+// On Paper 1.21.11 and 26.4.1 the Nether and the End have spawns of their own and not that of the first world.
+func TestNetherHasASpawnOfItsOwn(t *testing.T) {
+	d := newDisk(testData())
+	land := func(o *Options) { o.Terrain = &settler{guide{bedrock: stateOf(d.data, "minecraft:stone")}} }
+	r := start(t, d, land)
+	where := func() (at geom.BlockPos) {
+		r.do(func() {
+			nether := r.lands[1].level
+			at, _ = realm{r.Game}.Spawn(nether)
+			if at.Chunk() != (geom.ChunkPos{X: 40, Z: -3}) || !(realm{r.Game}).About(nether).Begun {
+				t.Errorf("the spawn is at %v", at)
+			}
+		})
+		return at
+	}
+	found := where()
+	r.stop(server.ExitOK)
+	r = start(t, d, land)
+	r.do(func() {
+		if r.lands[1].begins == nil {
+			t.Error("nobody has kept the spawn")
+		}
+	})
+	if at := where(); at != found {
+		t.Errorf("after a restart the spawn is at %v, before at %v", at, found)
+	}
 }
 
 // slowAtlas notes every file and takes its time for each.
