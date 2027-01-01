@@ -654,7 +654,7 @@ func (b *Blocks) gentle(tool item.Stack, tag key.Key) bool {
 }
 
 func (l *level) releaseSilverfish(p pos, broken *Broken) {
-	if l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
+	if !l.flag("minecraft:block_drops") || l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
 		return
 	}
 	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", p.Foot(), "SILVERFISH_BLOCK")

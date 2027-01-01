@@ -328,6 +328,35 @@ func TestExperienceFromOre(t *testing.T) {
 	}
 }
 
+// Measured: what lives in a block comes out where its drops would, and the rule for these counts for it.
+func TestSilverfishFollowTheRuleForDrops(t *testing.T) {
+	whereKnown(t, "minecraft:infested_stone", func(t *testing.T, s *scene) {
+		at, p := p3(0, 1, 2), s.player()
+		ways := map[string]func(){
+			"a player digs it": func() {
+				s.b.Dig(p, &in.Dig{Action: in.StartDig, Pos: at, Face: geom.North})
+				s.run(200)
+				s.b.Dig(p, &in.Dig{Action: in.FinishDig, Pos: at, Face: geom.North})
+			},
+			"a command breaks it": func() { s.b.Break(s.l.Level, at) },
+			"an explosion does it": func() {
+				s.b.Explode(s.l.Level, Explosion{At: block.Middle(block.Next(at, geom.Up)), Power: 4})
+			},
+		}
+		for name, way := range ways {
+			for _, drops := range []int32{0, 1} {
+				s.rules["minecraft:block_drops"] = drops
+				s.put(at, "infested_stone")
+				s.crowd.hatched = nil
+				way()
+				if n := int32(len(s.crowd.hatched)); n != drops || !s.l.air(at) {
+					t.Errorf("%s with the rule at %d: %d come out", name, drops, n)
+				}
+			}
+		}
+	})
+}
+
 // refusing forbids what a test names.
 type refusing struct {
 	Quiet
