@@ -84,3 +84,12 @@ func BenchmarkEndGateway(b *testing.B) {
 		f.Place(a, nil, 8, 100, 8)
 	}
 }
+
+func BenchmarkEndPlatform(b *testing.B) {
+	f := endOf(b, `{"type":"end_platform"}`)
+	a := flatArea(realFacts(b), 20)
+	b.ReportAllocs()
+	for b.Loop() {
+		f.Place(a, nil, 8, 100, 8)
+	}
+}

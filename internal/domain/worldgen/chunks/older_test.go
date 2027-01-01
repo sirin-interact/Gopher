@@ -80,6 +80,9 @@ func olderSamples(t *testing.T, folder, word string, do func(t *testing.T, s old
 				continue
 			}
 			files, _ := filepath.Glob(filepath.Join(where, "out", v, folder, dimension+"-"+word+"*.bin"))
+			if dimension == "overworld" && word == "" {
+				files, _ = filepath.Glob(filepath.Join(where, "out", v, "t", "w-*.bin")) // whose ground has names of its own
+			}
 			seeds := map[int64][]string{} // empty where nobody has asked this version yet
 			for _, f := range files {
 				seed := int64(1234)

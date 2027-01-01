@@ -44,8 +44,7 @@ func (f *endPlatform) Place(a *Area, _ random.Source, x, y, z int32) bool {
 // endGateway is the block that takes one far away, in a cage of bedrock and air.
 type endGateway struct {
 	cells [gateTall * gateWide * gateWide]State // by y, z and x
-	exit  []int32                               // or nil when that is found out later
-	exact bool
+	holds *nbt.Compound                         // of the gateway, the same for all, so nobody may change it
 }
 
 const (
@@ -57,10 +56,14 @@ const (
 const gateShape = "...|.B.|..." + "/.B.|BBB|.B." + "/...|.G.|..." + "/.B.|BBB|.B." + "/...|.B.|..."
 
 func (b *Book) endGateway(o *object) (Feature, error) {
-	f := &endGateway{exact: o.flag("exact")}
-	if o.has("exit") {
+	f := &endGateway{holds: nbt.NewCompound().Put("id", "minecraft:end_gateway")}
+	exact := o.flag("exact")
+	if o.has("exit") { // without one it holds nothing yet
 		p := o.place("exit")
-		f.exit = p[:]
+		f.holds.Put("Age", int64(0)).Put("exit_portal", p[:])
+		if exact {
+			f.holds.PutBool("ExactTeleport", true)
+		}
 	}
 	of := map[rune]State{'.': b.Air, 'B': o.parse(b, "minecraft:bedrock"), 'G': o.parse(b, "minecraft:end_gateway")}
 	i := 0
@@ -78,16 +81,8 @@ func (f *endGateway) Place(a *Area, _ random.Source, x, y, z int32) bool {
 		i := int32(i)
 		a.Set(x+i%gateWide-gateWide/2, y+i/(gateWide*gateWide)-gateTall/2, z+i/gateWide%gateWide-gateWide/2, s)
 	}
-	if !a.Inside(x, y, z) {
-		return true
+	if a.Inside(x, y, z) {
+		a.PutTile(x, y, z, f.holds)
 	}
-	holds := nbt.NewCompound().Put("id", "minecraft:end_gateway")
-	if f.exit != nil { // without an exit it holds nothing yet
-		holds.Put("Age", int64(0)).Put("exit_portal", f.exit)
-		if f.exact {
-			holds.PutBool("ExactTeleport", true)
-		}
-	}
-	a.PutTile(x, y, z, holds)
 	return true
 }
