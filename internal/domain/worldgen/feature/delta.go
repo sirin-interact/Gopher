@@ -3,7 +3,7 @@ package feature
 // Measured with src/measure/n_del3.py to n_del8.py of the oracle: 3090 deltas on flat ground, in a world of holes, in ground of six kinds with lava and
 // water, with pits of one block, in ground made of every block of the game, and of contents that lie there already. One of 24 readings of what has to
 // be around a cell fits (the next one misses 11 of 1583), and one of 60 orders of the cells that are equally far (the next one misses 47 of 529). The
-// seven blocks that stay are all there are: each of the 1308 blocks was seen about 90 times. Sizes and shifts up to 16 were measured too; where such a
+// seven blocks that stay are all there are: each of the 1308 blocks was seen 11 to 43 times where a delta came. Sizes and shifts up to 16 were measured too; where such a
 // delta reaches the last row of the nine chunks, the game reads whatever the next chunk holds by then, and here it is nothing.
 // The first two numbers are read as one Double, as the second of them alone changes nothing that could be seen.
 
