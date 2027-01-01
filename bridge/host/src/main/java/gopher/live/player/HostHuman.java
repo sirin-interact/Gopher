@@ -528,7 +528,9 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public void wakeup(boolean setSpawn) {
-        flag(Flag.SLEEPING, false);
+        if (!did("wake", Compound.EMPTY)) {
+            throw new IllegalStateException(getName() + " does not sleep");
+        }
     }
 
     @Override

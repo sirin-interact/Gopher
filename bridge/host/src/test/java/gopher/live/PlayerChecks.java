@@ -269,6 +269,9 @@ final class PlayerChecks {
         core.extras().answers.put("mend", 3);
         holds(alice.sleep(bed, true), "she sleeps");
         holds(!alice.sleep(new Location(null, 8, 64, 8), true), "a bed elsewhere");
+        fails(IllegalStateException.class, () -> alice.wakeup(false));
+        core.extras().answers.put("wake", 1);
+        alice.wakeup(false);
         same(3, alice.applyMending(10));
         int before = alice.getTotalExperience();
         alice.giveExp(10, true);
