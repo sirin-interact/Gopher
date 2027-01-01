@@ -149,7 +149,15 @@ func (j *jit) start(vm *VM) error {
 				key := f.name
 				switch i {
 				case hostCall, hostResume:
-					key += " " + vm.Method(uint32(s[1])).String()
+					m := vm.Method(uint32(s[1]))
+					key += " " + m.String()
+					if k := m.Intrinsic; i == hostCall && k >= linkToStatic && k <= linkToInterface {
+						name := Ref(*vm.slot(uint32(s[2]) + uint32(m.Args-1)*8))
+						key += fmt.Sprintf(" to %s %d", vm.Method(uint32(vm.Int(name, vm.Well.MemberTarget))), vm.Int(name, vm.Well.MemberVIndex))
+						if k != linkToStatic {
+							key += " on " + vm.ClassOf(Ref(*vm.slot(uint32(s[2])))).Name
+						}
+					}
 				case hostVirtual:
 					key += " " + vm.Class(uint32(s[1])).VTable[uint32(s[2])].String()
 				case hostInterface, hostSlot:

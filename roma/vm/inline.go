@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ const (
 	inlineBudget = 2000 // for everything in one function
 	inlineForms  = 3000 // the same for the code of method handles
 	inlineDepth  = 9    // without that code
+	inlineAgain  = 12   // times that the same code of method handles may be inside of itself
 	inlineFrame  = 8192 // bytes of frames in one function. Less than reserve, as only the outermost method looks at the limit
 )
 
@@ -128,7 +130,15 @@ func (e *emitter) close() {
 }
 
 // plan looks at a method that could become a part of this one. Nil means that it is called.
-func (e *emitter) plan(m *Method, k *call) *emitter {
+func (e *emitter) plan(m *Method, k *call) (p *emitter) {
+	why := "it has no code yet"
+	if t := e.vm.Trace; t != nil {
+		defer func() {
+			if p == nil {
+				t(fmt.Sprintf("call %s in %s in %s: %s", m, e.m, e.root.m, why))
+			}
+		}()
+	}
 	c := m.code.Load()
 	if c == nil || !compilable(m) {
 		return nil
@@ -147,12 +157,20 @@ func (e *emitter) plan(m *Method, k *call) *emitter {
 	if m.Info.ForceInline {
 		most = inlineForm
 	}
+	why = fmt.Sprintf("size %d of %d, budget %d, depth %d", n, most, budget, e.depthOf())
 	if n > most || budget < n || e.depthOf() >= inlineDepth {
 		return nil
 	}
+	why = "recursion, frames or shape"
+	again := 0
+	if m.form() && most == inlineForm { // with another handle it is other code
+		again = inlineAgain
+	}
 	for p := e; p != nil; p = p.parent {
 		if p.m == m {
-			return nil
+			if again--; again < 0 {
+				return nil
+			}
 		}
 	}
 	size := frameSize(m)
@@ -169,7 +187,7 @@ func (e *emitter) plan(m *Method, k *call) *emitter {
 	}
 	m.contexts.Store(&f.contexts)
 	_, ret := splitShape(m.shape())
-	p := &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
+	p = &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
 	p.room(e.fs)
 	return p
 }
@@ -462,8 +480,9 @@ func (e *emitter) call(b *block, i int32, k *call) {
 		if k.m.Class.Loader.Object == 0 && k.appendix == 0 {
 			name := k.m.Class.Name + "." + k.m.Name + k.m.Desc
 			if f := intrinsics[name]; f != nil {
-				e.expand(f, b, i, k)
-				return
+				if e.expand(f, b, i, k) {
+					return
+				}
 			}
 		}
 		if p := e.plan(k.m, k); p != nil {
@@ -519,11 +538,14 @@ func (e *emitter) call(b *block, i int32, k *call) {
 	e.real(b, i, k, false)
 }
 
-func (e *emitter) expand(f func(*emitter, *block, int32, int) bool, b *block, i int32, k *call) {
-	f(e, b, i, k.base)
+func (e *emitter) expand(f func(*emitter, *block, int32, int) bool, b *block, i int32, k *call) bool {
+	if !f(e, b, i, k.base) {
+		return false
+	}
 	if k.ret != kindNone {
 		e.c.Set(e.operand(k.base, k.ret))
 	}
+	return true
 }
 
 // vslot pushes the slot of the method at a place in the vtable of the receiver.

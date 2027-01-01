@@ -81,6 +81,43 @@ func init() {
 		c.Get(e.t[1])
 		return true
 	}
+	i["java/lang/Class.isAssignableFrom(Ljava/lang/Class;)Z"] = func(e *emitter, b *block, n int32, base int) bool {
+		c := e.c
+		to, from := e.operand(base, kindRef), e.operand(base+1, kindRef)
+		for _, v := range []uint32{to, from} {
+			c.Get(v)
+			c.Op(w.I32Eqz)
+			e.fail(b, n, throwNull, nil, nil)
+		}
+		e.subclass(func() { c.Get(from); c.Mem(w.I32Load, e.vm.Well.ClassIndex) }, func() { c.Get(to); c.Mem(w.I32Load, e.vm.Well.ClassIndex) })
+		return true
+	}
+	for _, r := range []string{"Reference", "PhantomReference"} {
+		i["java/lang/ref/"+r+".refersTo0(Ljava/lang/Object;)Z"] = func(e *emitter, _ *block, _ int32, base int) bool {
+			e.c.Get(e.operand(base, kindRef))
+			e.c.Mem(w.I32Load, e.vm.Well.ReferenceReferent)
+			e.c.Get(e.operand(base+1, kindRef))
+			e.c.Op(w.I32Eq)
+			return true
+		}
+	}
+	i["jdk/internal/misc/Unsafe.allocateInstance(Ljava/lang/Class;)Ljava/lang/Object;"] = func(e *emitter, b *block, n int32, base int) bool {
+		f := e.about(base + 1)
+		if !f.known || f.bits == 0 {
+			return false
+		}
+		k := e.vm.OfMirror(Ref(f.bits))
+		if k == nil || k.state.Load() != Initialised || k.Access&(AccAbstract|AccInterface) != 0 || k.Elem != nil || k.Prim != 0 || k.Name == "java/lang/Class" {
+			return false
+		}
+		e.allocate(k, n, base)
+		e.c.Set(e.operand(base, kindRef))
+		e.c.Get(e.operand(base, kindRef))
+		e.c.Op(w.I32Eqz)
+		e.branchIf(func() { e.caught(b) })
+		e.c.Get(e.operand(base, kindRef))
+		return true
+	}
 	i["java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V"] = func(e *emitter, b *block, n int32, base int) bool {
 		e.before(n, base)
 		e.c.Get(tpArg)
