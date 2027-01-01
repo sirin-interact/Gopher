@@ -1,12 +1,15 @@
 package entities
 
 import (
+	"cmp"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -17,6 +20,7 @@ import (
 // appear, and how many of its kind are enough.
 type Caged struct {
 	Being, Rules *nbt.Compound
+	Gear         *nbt.Compound // the loot table it wears something of
 	Reach, Crowd int32
 	Why          Reason
 	Refused      bool // set when a plugin did not want it
@@ -85,6 +89,9 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 	}
 	c.Refused = true
 	e.Dim = l.Dim.Key
+	if m, ok := e.Logic.(*Mob); ok {
+		s.outfit(e, m, cmp.Or(c.Gear, s.kit))
+	}
 	if !s.env.Listener.Releasing(e, l, at) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return nil, false
 	}
@@ -191,8 +198,8 @@ func (s *Entities) runCage(l *tick.Level, e *entity.Entity, x *Cart) {
 	if !s.watched(l, e.Body.Pos, float64(c.Players)) || !s.rule(l, "minecraft:spawner_blocks_work") {
 		return
 	}
-	c.Run(1, s.rand, func(being, rules *nbt.Compound) cage.Birth {
-		what := Caged{Being: being, Rules: rules, Reach: c.Reach, Crowd: c.Crowd, Why: FromCage}
+	c.Run(1, s.rand, func(in cage.Inmate) cage.Birth {
+		what := Caged{Being: in.Being, Rules: in.Rules, Gear: in.Gear, Reach: c.Reach, Crowd: c.Crowd, Why: FromCage}
 		born, crowded := s.Uncage(l, at, &what)
 		switch {
 		case !alive(e) || s.Level(e) != l || x.cage != c:
@@ -217,4 +224,31 @@ func (s *Entities) watched(l *tick.Level, at geom.Vec3, blocks float64) bool {
 		}
 	}
 	return false
+}
+
+// Outfitted lets a spawner that do begins put something of a loot table on.
+func (s *Entities) Outfitted(gear *nbt.Compound, do func()) {
+	s.kit = gear
+	do()
+	s.kit = nil
+}
+
+// outfit puts on what a loot table gives, over what a mob has already. How likely it is to leave that is written next to the table.
+func (s *Entities) outfit(e *entity.Entity, m *Mob, gear *nbt.Compound) {
+	table, _ := gear.String("loot_table")
+	if table == "" {
+		return
+	}
+	each, all := gear.Float64("slot_drop_chances")
+	some, _ := gear.Compound("slot_drop_chances")
+	wears := m.Gear
+	for _, st := range s.roll(e, key.Full(table), Occasion{}) {
+		slot := s.slotFor(e, st, 0)
+		wears[slot] = st
+		if own, ok := some.Float64(gearNames[slot]); ok || all {
+			SetDropChance(e, slot, float32(max(own, each)))
+		}
+	}
+	m.dressed = false // it wears that from the start, so nobody hears it
+	s.dress(e, &m.Living, func(slot uint8) item.Stack { return wears[slot] })
 }

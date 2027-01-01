@@ -148,6 +148,40 @@ func TestAWorldKeepsItsDifficulty(t *testing.T) {
 	}
 }
 
+func TestDimensionsHaveTheirOwnDifficulty(t *testing.T) {
+	d, spawn := newDisk(testData()), geom.BlockPos{X: 3, Y: 9, Z: 5}
+	d.levels.Info.Difficulty, d.levels.Info.Apart = 1, map[key.Key]port.WorldState{theNether: {Difficulty: 3, Spawn: spawn}}
+	r := start(t, d, nil)
+	r.do(func() {
+		all, main, nether := rules{r.Game}, r.main().level, r.lands[1].level
+		want := func(what string, first, second uint8) {
+			t.Helper()
+			if a, b := all.Difficulty(main), all.Difficulty(nether); a != first || b != second {
+				t.Errorf("%s the worlds have the difficulties %d and %d", what, a, b)
+			}
+		}
+		want("at the start", 1, 3)
+		all.SetDifficulty(main, 0)
+		want("after a change of the first", 0, 3)
+		all.SetDifficulty(nether, 2)
+		want("after a change of the second", 0, 2)
+		if at := (realm{r.Game}).About(nether).Spawn; at != spawn {
+			t.Errorf("the spawn of the second is %v", at)
+		}
+		r.lands[1].apart.Spawn = geom.BlockPos{}
+		if first, second := (realm{r.Game}).About(main).Spawn, (realm{r.Game}).About(nether).Spawn; second != first {
+			t.Errorf("without one the spawn of the second is %v and not %v", second, first)
+		}
+		(Office{r.Game}).SetDifficulty(1)
+		want("after a change of all", 1, 1)
+		(spawns{r.Game}).SetWorldSpawn(nether, geom.BlockPos{X: 1}, geom.Rot{})
+		if at := (realm{r.Game}).About(main).Spawn; at.X == 1 {
+			t.Error("the spawn of the first has moved with that of the second")
+		}
+	})
+	r.stop(server.ExitOK)
+}
+
 func TestRestart(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)

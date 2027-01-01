@@ -301,10 +301,23 @@ func (v *Visitor) enters() {
 	}
 }
 
-// evictFrom ends the session of somebody who is in the game and comes in again.
+const evictPause = 10 * time.Millisecond
+
+// evictFrom ends the session of somebody who is in the game and comes in again, and waits for that. It refuses him when a plugin objects.
 func (s *Service) evictFrom(ctx context.Context, id [16]byte) error {
-	if slices.ContainsFunc(s.Players(), func(p *Player) bool { return p.profile.ID == id }) {
-		return s.opt.Loop.Ask(ctx, func() { s.evict(id) })
+	for slices.ContainsFunc(s.Players(), func(p *Player) bool { return p.profile.ID == id }) {
+		gone := false
+		if err := s.opt.Loop.Ask(ctx, func() { gone = s.evict(id) }); err != nil {
+			return err
+		}
+		if !gone {
+			return refusal("a plugin keeps the session that this player has", sameName)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(evictPause):
+		}
 	}
 	return nil
 }

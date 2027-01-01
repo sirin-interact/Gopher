@@ -16,6 +16,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -167,6 +168,7 @@ func (l *Level) start() (*port.LevelInfo, error) {
 	}
 	l.layout = findLayout(l.o.Dir, l.version)
 	dropUnfinished(l.o.Dir, l.layout.players("data"), l.layout.players("stats"), l.layout.players("advancements"))
+	dropUnfinishedBelow(filepath.Join(l.o.Dir, "data"))
 	l.levels = map[string]*nbt.Compound{}
 	l.ids.clear()
 	if !created {
@@ -205,13 +207,15 @@ func (l *Level) start() (*port.LevelInfo, error) {
 		}
 	}
 	for _, d := range dims {
-		data := filepath.Join(l.layout.folder(d.Key), "data")
-		dropUnfinished(l.layout.root(d.Key), data, filepath.Join(data, "minecraft"), filepath.Join(data, "paper"))
+		dropUnfinishedWorld(l.layout.root(d.Key), l.layout.folder(d.Key))
 		if _, err := l.worldID(d.Key); err != nil {
 			return nil, err
 		}
 	}
-	return l.info(main, dims, seed)
+	if err := l.settleValues(dims); err != nil {
+		return nil, err
+	}
+	return l.info(l.levels[l.o.Dir], dims, seed)
 }
 
 // noteDimensions writes those of the datapacks into level.dat, as Paper does up to 1.21.11. A conversion looks there for their folders.
@@ -267,6 +271,9 @@ func (l *Level) readLevel(dir string) (*nbt.Compound, error) {
 }
 
 func (l *Level) writeLevel(dir string, data *nbt.Compound) error {
+	if fight := movedData["minecraft:ender_dragon_fight"].inside; l.layout.old && !data.Has(fight) {
+		data.Put(fight, noFight.Clone())
+	}
 	name := levelFile(dir)
 	if err := l.putNBT(name, name+"_old", nbt.NewCompound().Put("Data", data)); err != nil {
 		return err
@@ -368,7 +375,33 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 		l.o.Log.Infof("The difficulty of the world is now %s, as the settings say, and no longer %s", difficulties[*now], difficulties[i.Difficulty])
 		i.Difficulty = *now
 	}
-	return i, nil
+	return i, l.readApart(i)
+}
+
+// readApart reads what Paper keeps for each dimension of the level, too.
+func (l *Level) readApart(i *port.LevelInfo) error {
+	if !l.layout.paper {
+		return nil
+	}
+	i.Apart = map[key.Key]port.WorldState{}
+	for _, d := range i.Dimensions[1:] {
+		data, err := l.own(d.Key)
+		if err != nil {
+			return err
+		}
+		s := port.WorldState{Difficulty: i.Difficulty, Locked: i.Locked}
+		s.Begun, _ = data.Bool("initialized")
+		if s.Spawn, s.SpawnRot = spawnIn(data); s.Spawn == (geom.BlockPos{}) {
+			s.Begun = false // the first versions of Gopher said so, and Paper then chooses none
+		}
+		if data.Has("Difficulty") || data.Has("difficulty_settings") {
+			if s.Difficulty, _, s.Locked = l.difficultyIn(data); l.o.Difficulty != nil {
+				s.Difficulty = i.Difficulty
+			}
+		}
+		i.Apart[d.Key] = s
+	}
+	return nil
 }
 
 // Save writes level.dat. The caller sets "initialized" in info.Raw once the spawn of a new world is chosen. Others get their turn between two
@@ -474,6 +507,16 @@ func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
 	putDifficulty(data, info)
 }
 
+// under returns the compound with a name, which it makes if need be.
+func under(c *nbt.Compound, name string) *nbt.Compound {
+	inner, ok := c.Compound(name)
+	if !ok {
+		inner = nbt.NewCompound()
+		c.Put(name, inner)
+	}
+	return inner
+}
+
 func putSpawn(spawn *nbt.Compound, info *port.LevelInfo) {
 	spawn.Put("pos", []int32{info.Spawn.X, info.Spawn.Y, info.Spawn.Z})
 	spawn.Put("yaw", info.SpawnRot.Yaw).Put("pitch", info.SpawnRot.Pitch)
@@ -511,8 +554,8 @@ func (l *Level) saveOverrides(dim key.Key, info *port.LevelInfo) error {
 	}
 	initialized, _ := info.Raw.Bool("initialized")
 	data.Put("game_time", info.GameTime)
-	if _, added := l.layout.added.of(dim); !added { // the others know it themselves
-		data.PutBool("initialized", initialized)
+	if dim == overworld || fresh { // the others know it themselves
+		data.PutBool("initialized", initialized && dim == overworld)
 	}
 	if fresh || dim == overworld {
 		spawn, _ := data.Compound("spawn")
@@ -573,7 +616,7 @@ func (l *Level) settings() (*nbt.Compound, error) {
 func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
 	if l.layout.old {
 		if _, ok := movedData[name]; ok {
-			return fromLevel(l.levels[l.layout.level(dim, name)], name), nil
+			return fromLevel(l.levelOf(dim, name), name), nil
 		}
 	}
 	path, other := l.layout.file(dim, name)
@@ -615,7 +658,11 @@ func (l *Level) putSaved(dim, name key.Key, data *nbt.Compound) error {
 		if level == nil {
 			return fmt.Errorf("saved data %s: dimension %s has no world", name, dim)
 		}
-		intoLevel(level, name, data)
+		if l.sharesValues(dim, name) {
+			intoLevel(under(under(level, valuesOfOthers), string(dim)), name, data)
+		} else {
+			intoLevel(level, name, data)
+		}
 		err = l.writeLevel(dir, level)
 	} else {
 		path, _ := l.layout.file(dim, name)

@@ -100,6 +100,31 @@ func TestVisit(t *testing.T) {
 	}
 }
 
+// TestVisitorKickedAsHeJoins: plugins hear once that he leaves, from the game and not from the configuration.
+func TestVisitorKickedAsHeJoins(t *testing.T) {
+	r := newRig(t, nil)
+	var ends []bool
+	left := 0
+	r.plugin.departed = func(_ *Visitor, joined bool) { ends = append(ends, joined) }
+	r.plugin.joined = func(p *Player, _ *text.Text) { p.Kick(text.Plain("not today")) }
+	r.plugin.left = func(*Player, *text.Text) { left++ }
+	a := r.attempt("Steve")
+	r.admit(a)
+	v, prepare := r.visit(a, false)
+	if err := prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v.Over(nil)
+	if _, err := r.connect(context.Background(), a, in.Settings{}); !errors.Is(err, errGone) {
+		t.Errorf("the connection hears %v", err)
+	}
+	r.step()
+	if left != 1 || !slices.Equal(ends, []bool{true}) {
+		t.Errorf("left %d times, the visit ends %v", left, ends)
+	}
+	r.checkEmpty()
+}
+
 // TestNewerDataOfVisitors: what somebody has played on another connection meanwhile must not get lost.
 func TestNewerDataOfVisitors(t *testing.T) {
 	r := newRig(t, nil)
@@ -317,13 +342,24 @@ func TestVisitorsWaitForTheirLand(t *testing.T) {
 	b := r.attempt("Steve")
 	r.admit(b)
 	v, prepare := r.visit(b, false)
+	asked := func(times int, then func()) { // once somebody has asked for land so often
+		var look func()
+		look = func() {
+			if len(r.game.land) >= times {
+				then()
+				return
+			}
+			time.AfterFunc(time.Millisecond, func() { r.loop.Post(look) })
+		}
+		r.loop.Post(look)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	time.AfterFunc(50*time.Millisecond, cancel)
+	asked(1, cancel)
 	if err := prepare(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("without land the player goes on: %v", err)
 	}
-	time.AfterFunc(50*time.Millisecond, func() { r.loop.Post(func() { r.game.land[1]() }) })
+	asked(2, func() { r.game.land[1]() })
 	if err := prepare(context.Background()); err != nil {
 		t.Error(err)
 	}

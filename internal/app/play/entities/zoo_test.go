@@ -225,6 +225,9 @@ func (z *zoo) chases(t *testing.T, kind registry.ID) {
 	if alive(e) && TargetOf(e) != p.ID {
 		t.Errorf("%s forgets whom it was told to hunt", name)
 	}
+	if name == "phantom" {
+		z.live(6) // it only gives up when it dives
+	}
 	z.SetMode(p, Creative)
 	z.live(6)
 	if alive(e) && TargetOf(e) != 0 {

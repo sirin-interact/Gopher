@@ -3,12 +3,15 @@ package gopher.conformance;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
@@ -25,6 +28,7 @@ final class Values {
     private final Class<?> resourceKey = Reflect.game("resources.ResourceKey");
     private final Class<?> identifier = Reflect.game("resources.Identifier");
     private final Class<?> tag = Reflect.game("nbt.Tag");
+    private final Class<?> pair = Reflect.external("com.mojang.datafixers.util.Pair");
 
     Values() {
         Object root = Reflect.constant(Reflect.game("core.registries.BuiltInRegistries"), "REGISTRY");
@@ -53,6 +57,9 @@ final class Values {
             case Enum<?> constant -> constant.name();
             case UUID id -> id.toString();
             case Optional<?> optional -> plain(optional.orElse(null), depth);
+            case OptionalInt optional -> optional.isPresent() ? optional.getAsInt() : null;
+            case BitSet bits -> bits.toString();
+            case Instant time -> time.toEpochMilli();
             case Map<?, ?> map -> entries(map, depth);
             case Iterable<?> list -> elements(list, depth);
             default -> special(value, depth);
@@ -78,6 +85,9 @@ final class Values {
         }
         if (value.getClass().isArray()) {
             return array(value, depth);
+        }
+        if (pair.isInstance(value)) {
+            return List.of(plain(Reflect.call(value, "getFirst"), depth + 1), plain(Reflect.call(value, "getSecond"), depth + 1));
         }
         if (value.getClass().isHidden() || !value.getClass().getName().startsWith("net.minecraft.")) {
             return value.getClass().getSimpleName();
