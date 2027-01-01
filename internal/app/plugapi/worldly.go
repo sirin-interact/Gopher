@@ -26,9 +26,12 @@ func (a *API) Skipping(l *tick.Level, clock key.Key, own bool, why Skip, ticks *
 	return !x.Cancelled
 }
 
+// HearsSpawns reports whether a plugin wants to know where the spawn of a world was.
+func (a *API) HearsSpawns() bool { return a.bus.Wants(event.KindSpawnMoved) }
+
 // SpawnMoved tells where the spawn of a world was.
 func (a *API) SpawnMoved(l *tick.Level, was geom.BlockPos, look geom.Rot) {
-	if a.bus.Wants(event.KindSpawnMoved) {
+	if a.HearsSpawns() {
 		a.bus.Fire(&event.SpawnMoved{W: int32(l.Index), Was: at(int32(l.Index), was.Corner(), look)})
 	}
 }

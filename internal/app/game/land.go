@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/encounters"
@@ -45,6 +46,7 @@ type land struct {
 	refusal                  error
 
 	own     *port.WorldState // nil for one that shares the spawn and the difficulty of the level
+	search  *chunks.Search   // for the spawn, nil once that has been chosen
 	values  *nbt.Compound    // of plugins
 	closed  bool
 	closing bool   // the threads of plugins go on until its files are written

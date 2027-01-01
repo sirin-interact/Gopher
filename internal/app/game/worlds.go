@@ -54,8 +54,7 @@ type realm struct{ *Game }
 
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
-	at, look := r.spawnIn(place)
-	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
+	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator)}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -63,6 +62,14 @@ func (r realm) About(l *tick.Level) plugapi.About {
 		a.Type = "normal"
 	}
 	return a
+}
+
+func (r realm) Spawn(l *tick.Level) (geom.BlockPos, geom.Rot) {
+	place := r.land(l)
+	if place.search != nil {
+		place.search.Finish()
+	}
+	return r.spawnIn(place)
 }
 
 func (r realm) Reach(l *tick.Level) (view, simulation int32) {
@@ -118,7 +125,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
-	if r.settle(ctx, place); place.closed {
+	if r.settle(place); place.closed {
 		return nil, errors.New("a plugin has closed the world again")
 	}
 	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
@@ -142,20 +149,39 @@ func (r realm) enroll(ctx context.Context, place *land, made *port.StoredWorld) 
 	return l, err
 }
 
-// settle chooses the spawn of a new world.
-func (r realm) settle(ctx context.Context, place *land) {
+// settle chooses the spawn of a new world. Where the game's own code makes the land, its process may have to start first. Then the server goes
+// on, and only those who ask for the spawn wait.
+func (r realm) settle(place *land) {
 	if place.own.Begun {
 		return
 	}
-	at, err := r.chunks.ChooseSpawn(ctx, place.level, place.own.Spawn)
-	if err != nil {
+	place.search = r.chunks.SearchSpawn(place.level, place.own.Spawn, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
+	if !r.slow(place) {
+		place.search.Finish()
+	}
+}
+
+// slow reports whether the game's own code makes the land.
+func (r realm) slow(place *land) bool {
+	if place.byPlugin && !place.layered {
+		return false
+	}
+	made, err := r.levels.generator(place.dim)
+	_, layers := made.(*chunks.Flat)
+	return err == nil && !layers
+}
+
+func (r realm) settled(place *land, at geom.BlockPos, err error) {
+	switch place.search = nil; {
+	case errors.Is(err, chunks.ErrClosed):
+	case err != nil:
 		place.own.Spawn.Y = place.dim.MinY + place.dim.Height()/2
 		r.log.Warnf("The spawn of %s is in the air until its chunks can be made: %v", place.name, err)
-		return
+	default:
+		place.own.Spawn, place.own.Begun = at, true
+		r.publisher.Everywhere(place.level, r.spawnMessage(place))
+		r.levels.saveLater(r.levels.complain)
 	}
-	place.own.Spawn = at
-	place.own.Begun = true
-	r.levels.saveLater(r.levels.complain)
 }
 
 // Unload takes a world without players out of the game. The first one stays, and so does one that cannot be saved.

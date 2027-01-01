@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -91,12 +92,7 @@ func (s *Service) progress() {
 	s.log.Infof("Preparing spawn area: %d%%", there*100/all)
 }
 
-// ChooseSpawn finds the place in a new world where the game would put its spawn, or only the height of at when the terrain is not that of the game.
-func (s *Service) ChooseSpawn(ctx context.Context, l *tick.Level, at geom.BlockPos) (geom.BlockPos, error) {
-	defer func() { s.arrival = nil }()
-	return s.chooseSpawn(ctx, s.of(l), at)
-}
-
+// chooseSpawn holds everything up until the spawn of the level is found.
 func (s *Service) chooseSpawn(ctx context.Context, lv *level, at geom.BlockPos) (geom.BlockPos, error) {
 	origin := at.Chunk()
 	seeker, seeks := lv.generator.(Seeker)
@@ -109,30 +105,173 @@ func (s *Service) chooseSpawn(ctx context.Context, lv *level, at geom.BlockPos) 
 		}
 	}
 	defer s.expect(lv, origin).Release()
-	c, err := s.Load(ctx, lv.Level, origin, true)
-	if err != nil {
-		return at, err
-	}
-	if c.Status != world.Full {
-		return at, fmt.Errorf("the generator has not finished chunk %d %d", origin.X, origin.Z)
-	}
-	if seeks {
-		at = geom.BlockPos{X: origin.X<<4 + 8, Z: origin.Z<<4 + 8}
-	}
-	at.Y = s.topOf(c, at.X, at.Z)
-	for p := range spiral(origin, searchRadius) {
-		if !seeks {
-			break
-		}
-		if c, err = s.Load(ctx, lv.Level, p, true); err != nil {
+	q := s.quest(at, origin, seeks)
+	for {
+		c, err := s.Load(ctx, lv.Level, q.left[0], true)
+		if err != nil {
 			return at, err
 		}
-		if place, ok := s.dryPlace(c); ok {
-			at = place
-			break
+		if over, err := q.see(c); over || err != nil {
+			return q.at, err
 		}
 	}
-	return at, nil
+}
+
+// quest is how far the look for the spawn of a new world has come.
+type quest struct {
+	s     *Service
+	at    geom.BlockPos   // the best place so far
+	left  []geom.ChunkPos // to look at, in the order of the game
+	seeks bool            // for dry land, and not only for the height
+	begun bool
+}
+
+func (s *Service) quest(at geom.BlockPos, origin geom.ChunkPos, seeks bool) quest {
+	if !seeks {
+		return quest{s: s, at: at, left: []geom.ChunkPos{origin}}
+	}
+	middle := geom.BlockPos{X: origin.X<<4 + 8, Z: origin.Z<<4 + 8}
+	return quest{s: s, at: middle, left: slices.Collect(spiral(origin, searchRadius)), seeks: true}
+}
+
+// see looks at the next chunk and reports whether no other one is needed.
+func (q *quest) see(c *world.Column) (over bool, err error) {
+	if !q.begun {
+		if c.Status != world.Full {
+			return false, fmt.Errorf("the generator has not finished chunk %d %d", c.Pos.X, c.Pos.Z)
+		}
+		q.begun, q.at.Y = true, q.s.topOf(c, q.at.X, q.at.Z)
+	}
+	q.left = q.left[1:]
+	if !q.seeks {
+		return true, nil
+	}
+	place, dry := q.s.dryPlace(c)
+	if dry {
+		q.at = place
+	}
+	return dry || len(q.left) == 0, nil
+}
+
+// Search looks for the spawn of a new world while the ticks go on. Its methods belong to the tick goroutine.
+type Search struct {
+	quest
+	level *level
+	done  func(geom.BlockPos, error) // nil once it is over
+	ctx   context.Context
+	stop  context.CancelFunc
+
+	found  chan struct{}  // closed when the quest may begin or err says why not
+	origin *geom.ChunkPos // what the generator has said, to be read afterwards like err
+	err    error
+	near   *Ticket // for the chunks around the origin, nil before the first look
+	wanted int     // chunks that were left when one of them was asked for
+}
+
+// SearchSpawn finds the place in a new world where the game would put its spawn, or only the height of at when the terrain is not that of the
+// game. done hears of it between two ticks or during Finish, but never before SearchSpawn returns. The error is ErrClosed when the level goes first.
+func (s *Service) SearchSpawn(l *tick.Level, at geom.BlockPos, done func(geom.BlockPos, error)) *Search {
+	lv := s.of(l)
+	x := &Search{quest: s.quest(at, at.Chunk(), false), level: lv, done: done, found: make(chan struct{})}
+	x.ctx, x.stop = context.WithCancel(s.loads.ctx)
+	context.AfterFunc(lv.ctx, x.stop)
+	seeker, seeks := lv.generator.(Seeker)
+	if !seeks {
+		close(x.found)
+		s.post(x.advance)
+		return x
+	}
+	go func() { // and not in a job, because another process may have to start first
+		var origin geom.ChunkPos
+		fault, err := safely(x.ctx, func(ctx context.Context) (err error) {
+			origin, err = seeker.Origin(ctx, lv.Dim)
+			return err
+		})
+		if fault != nil {
+			s.opt.Background.Go(x.ctx, usual, func(context.Context, func()) { panic(fault) })
+		}
+		if x.origin = &origin; err != nil {
+			x.err = fmt.Errorf("choose the spawn: %w", err)
+		}
+		close(x.found)
+		s.post(x.advance)
+	}()
+	return x
+}
+
+// Finish waits for the result. Plugin threads are served meanwhile.
+func (x *Search) Finish() {
+	if x.done == nil {
+		return
+	}
+	if err := x.s.engine.WaitFor(x.ctx, x.found, func() string { return "the spawn of " + string(x.level.Dim.Key) }); err != nil {
+		x.end(err)
+		return
+	}
+	for x.advance(); x.done != nil; x.advance() {
+		if _, err := x.s.Load(x.ctx, x.level.Level, x.left[0], true); err != nil {
+			x.end(err)
+		}
+	}
+}
+
+// Stop ends the search, and done hears nothing.
+func (x *Search) Stop() {
+	if x.done != nil {
+		x.done = func(geom.BlockPos, error) {}
+		x.end(nil)
+	}
+}
+
+// advance looks at all chunks that are there, and comes back when the next one is.
+func (x *Search) advance() {
+	switch {
+	case x.done == nil:
+	case x.err != nil:
+		x.end(x.err)
+	case x.near == nil:
+		if x.origin != nil {
+			x.quest = x.s.quest(x.at, *x.origin, true)
+		}
+		x.near = x.s.Ticket(x.level.Level, x.left[0], spawnRadius, -1)
+	}
+	for x.done != nil {
+		c := x.level.chunks[x.left[0]]
+		if c == nil || c.state != loaded {
+			if x.wanted != len(x.left) {
+				x.wanted = len(x.left)
+				x.s.Request(x.level.Level, x.left[0], true, x.arrived)
+			}
+			return
+		}
+		if over, err := x.see(c.column); over || err != nil {
+			x.end(err)
+		}
+	}
+}
+
+func (x *Search) arrived(err error) {
+	if err != nil {
+		x.end(err)
+		return
+	}
+	x.advance()
+}
+
+func (x *Search) end(err error) {
+	done := x.done
+	if done == nil {
+		return
+	}
+	x.done = nil
+	x.stop()
+	if x.near != nil {
+		x.near.Release()
+	}
+	if x.level.closed.Load() {
+		err = ErrClosed
+	}
+	done(x.at, err)
 }
 
 // spiral yields a chunk and those up to radius away in the order in which the game looks at them.
