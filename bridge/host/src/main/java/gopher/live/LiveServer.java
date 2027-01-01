@@ -213,7 +213,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean isPaused() {
-        return ServerState.flag("paused");
+        return ServerState.settings().paused();
     }
 
     /** The server only pauses while no plugin objects. */
@@ -347,7 +347,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean hasWhitelist() {
-        return ServerState.flag("whitelist");
+        return ServerState.settings().whitelist();
     }
 
     @Override
@@ -362,7 +362,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean isWhitelistEnforced() {
-        return ServerState.flag("enforceWhitelist");
+        return ServerState.settings().enforceWhitelist();
     }
 
     @Override
@@ -543,7 +543,7 @@ public abstract class LiveServer extends ValueServer {
     }
 
     public Path getLevelDirectory() {
-        return getWorldContainer().toPath().resolve(ServerState.text("level"));
+        return getWorldContainer().toPath().resolve(ServerState.settings().level());
     }
 
     // ---- inventories and bars ----
@@ -658,12 +658,12 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean getOnlineMode() {
-        return ServerState.flag("onlineMode");
+        return ServerState.settings().onlineMode();
     }
 
     @Override
     public boolean isEnforcingSecureProfiles() {
-        return ServerState.flag("secureChat");
+        return ServerState.settings().secureChat();
     }
 
     @Override
@@ -671,19 +671,19 @@ public abstract class LiveServer extends ValueServer {
         return new ServerConfiguration() {
             @Override
             public boolean isProxyOnlineMode() {
-                return ServerState.flag("proxyOnlineMode");
+                return ServerState.settings().proxyOnlineMode();
             }
 
             @Override
             public boolean isProxyEnabled() {
-                return ServerState.flag("velocity") || ServerState.flag("bungee");
+                return ServerState.settings().velocity() || ServerState.settings().bungee();
             }
         };
     }
 
     @Override
     public int getMaxPlayers() {
-        return ServerState.number("maxPlayers");
+        return ServerState.settings().maxPlayers();
     }
 
     @Override
@@ -693,32 +693,32 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public int getPort() {
-        return ServerState.number("port");
+        return ServerState.settings().listenPort();
     }
 
     @Override
     public String getIp() {
-        return ServerState.text("ip");
+        return ServerState.settings().ip();
     }
 
     @Override
     public int getViewDistance() {
-        return ServerState.number("viewDistance");
+        return ServerState.settings().viewDistance();
     }
 
     @Override
     public int getSimulationDistance() {
-        return ServerState.number("simulationDistance");
+        return ServerState.settings().simulationDistance();
     }
 
     @Override
     public boolean isHardcore() {
-        return ServerState.flag("hardcore");
+        return ServerState.settings().hardcore();
     }
 
     @Override
     public boolean getAllowFlight() {
-        return ServerState.flag("allowFlight");
+        return ServerState.settings().allowFlight();
     }
 
     @Override
@@ -782,23 +782,23 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean getAllowNether() {
-        return ServerState.flag("allowNether");
+        return ServerState.settings().allowNether();
     }
 
     @Override
     public boolean getAllowEnd() {
-        return ServerState.flag("allowEnd");
+        return ServerState.settings().allowEnd();
     }
 
     @Override
     public int getIdleTimeout() {
-        return ServerState.number("idleTimeout");
+        return ServerState.settings().idleTimeout();
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public GameMode getDefaultGameMode() {
-        return GameMode.getByValue(ServerState.number("gameMode"));
+        return GameMode.getByValue(ServerState.settings().gameMode());
     }
 
     @Override
@@ -814,7 +814,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Component motd() {
-        return Texts.fromPlainLegacy(ServerState.text("motd"));
+        return Texts.fromPlainLegacy(ServerState.settings().motd());
     }
 
     @Override
@@ -836,13 +836,13 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public int getPauseWhenEmptyTime() {
-        return ServerState.number("pauseWhenEmpty");
+        return ServerState.settings().pauseWhenEmpty();
     }
 
     /** How far the protection of the spawn reaches, not the game rule about where players appear. */
     @Override
     public int getSpawnRadius() {
-        return ServerState.number("spawnProtection");
+        return ServerState.settings().spawnProtection();
     }
 
     @Override

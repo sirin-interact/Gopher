@@ -149,11 +149,18 @@ struct PlayerInfo { base EntityInfo; name str; profile Profile; locale str; mode
 struct Profile { id uuid; name str; props list<Prop>; }
 struct Prop { name str; value str; sig opt<str>; }
 struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY i32; seed i64; sea i32; }
+struct ServerSettings {
+    level str; ip str; motd str; listenPort i32; maxPlayers i32; idleTimeout i32; pauseWhenEmpty i32; spawnProtection i32;
+    viewDistance i32; simulationDistance i32; gameMode u8;
+    whitelist bool; enforceWhitelist bool; onlineMode bool; secureChat bool; proxyOnlineMode bool; velocity bool; bungee bool;
+    paused bool; hardcore bool; allowFlight bool; allowNether bool; allowEnd bool;
+}
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; held inv; }
 struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; bonusChest bool; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
+struct ObjectiveScore { objective str; score opt<Score>; }
 struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; }
 // A passing modifier is not saved.
 struct AttrMod { key str; amount f64; op u8; passing bool; }
@@ -204,6 +211,7 @@ op 104 server.worlds() -> list<WorldInfo> sync pure T0;
 op 105 server.get(field str) -> nbt sync pure T0;
 op 106 server.commands() -> list<CoreCommand> sync pure T0;
 op 107 server.set(field str, v nbt) main T2;
+op 108 server.settings() -> ServerSettings sync pure T0;
 op 110 block.get(w world, p pos) -> state sync loads T0;
 op 111 block.view(w world, p pos) -> BlockView sync loads T0;
 op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
@@ -234,6 +242,8 @@ op 129 server.playerPlaces(ids list<player>) -> list<Loc> sync pure T0;
 // Rows that need an individual read have id -1.
 struct PlayerAttribute { id player; state AttrState; }
 op 130 server.playerAttributes(ids list<player>, attr i32) -> list<PlayerAttribute> sync pure T1;
+// One network NBT compound per player in request order. Empty bytes mean to ask about that player alone.
+op 135 server.playerData(ids list<player>) -> list<bytes> sync pure T1;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
@@ -326,6 +336,8 @@ op 303 world.rule(w world, rule str) -> str sync pure T2;
 op 304 world.setRule(w world, rule str, v str) -> bool main T2;
 op 305 world.explode(at Loc, power f32, fire bool, breaks bool, source entity) -> bool main T2;
 op 306 world.highest(w world, x i32, z i32, map u8) -> i32 sync loads T2;
+// Chunk coordinates. 256 first free heights relative to the bottom of the world, x varies fastest.
+op 115 world.heightMap(w world, x i32, z i32, map u8) -> list<i32> sync loads T2;
 op 307 world.rayTrace(from Loc, dir vec, dist f64, fluid u8, passable bool, ents bool) -> opt<Hit> sync pure T2;
 struct Hit { p pos; face u8; at vec; id entity; }
 op 308 world.save(w world, flush bool) main T2;
@@ -346,6 +358,8 @@ op 321 entity.effectRemove(id entity, type i32) main T2;
 op 322 entity.ride(id entity, rider entity, on bool) -> bool main T2;
 op 323 entity.equip(id entity) -> list<item> sync pure T2;
 op 324 entity.setEquip(id entity, slot u8, it item, chance f32) sync T2;
+// Consecutive slots starting at first. Drop chances stay unchanged.
+op 284 entity.setGear(id entity, first u8, items list<item>) sync T2;
 op 325 entity.meta(id entity, field str) -> nbt sync pure T2;
 op 326 entity.setMeta(id entity, field str, v nbt) sync T2;
 op 327 entity.launch(id entity, type i32, vel vec) -> entity main T2;
@@ -396,6 +410,8 @@ op 407 board.display(b i32, slot u8, name str) sync T3;
 // The objective in each slot, with an empty name for none.
 op 408 board.displayed(b i32) -> list<str> sync pure T3;
 op 409 board.owners(b i32) -> list<str> sync pure T3;
+// One row per objective, including objectives with no score for this entry.
+op 423 board.scores(b i32, owner str) -> list<ObjectiveScore> sync pure T3;
 op 411 board.score(b i32, objective str, owner str) -> opt<Score> sync pure T3;
 op 412 board.setScore(b i32, s Score, what u8) sync T3;
 // Without an objective all scores of the owner go.

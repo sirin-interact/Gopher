@@ -22,6 +22,8 @@ const (
 	longestWalk = 8
 	copperTries = 10
 
+	boltsReach = 128 // blocks from a player to the middle of a chunk that lightning strikes in
+
 	oldestCopper = 4 // ages
 )
 
@@ -34,6 +36,9 @@ func (l *level) stormy() bool {
 // thunder looks for what lightning hits that comes down at a column: the closest lightning rod, somebody under the sky,
 // or the ground.
 func (l *level) thunder(top pos) {
+	if at := top.Chunk(); !l.b.env.Beings.PlayerAround(l.Level, float64(at.X<<4+8), float64(at.Z<<4+8), boltsReach) {
+		return
+	}
 	at, rod := l.nearestRod(top)
 	if rod {
 		at = block.Next(at, geom.Up)

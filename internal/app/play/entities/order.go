@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -12,6 +13,15 @@ const (
 	orderClass = "MinecartCommandBlock"
 	orderPause = 4 // ticks between two runs over activator rails
 )
+
+// orderOf reads the command of a minecart. One that is not the same as before has not worked yet.
+func orderOf(c *nbt.Compound, before string) *machine.Machine {
+	m := machine.Read(c)
+	if m.Command != before {
+		m.Successes = 0
+	}
+	return &m
+}
 
 func (s *Entities) orderSlots(e *entity.Entity) (command, output entity.Slot) {
 	return s.Types.Of(e.Type, orderClass, "DATA_ID_COMMAND_NAME"), s.Types.Of(e.Type, orderClass, "DATA_ID_LAST_OUTPUT")
@@ -36,6 +46,21 @@ func (s *Entities) readOrder(e *entity.Entity, x *Cart) {
 	if said, ok := e.Meta[output].(text.Text); ok && said.Value != "" && x.order.Tracks {
 		x.order.Output = &said
 	}
+}
+
+// OrderIn returns how often the command of the first minecart inside of a box has worked the last time.
+func (s *Entities) OrderIn(l *tick.Level, in geom.AABB) (successes int32, ok bool) {
+	r := s.rooms[l.Index]
+	if !r.has(s.classes[orderClass]) {
+		return 0, false
+	}
+	r.ents.InBox(in, func(e *entity.Entity) bool {
+		if x, is := e.Logic.(*Cart); is && x.order != nil && alive(e) {
+			successes, ok = x.order.Successes, true
+		}
+		return !ok
+	})
+	return successes, ok
 }
 
 func (s *Entities) runOrder(l *tick.Level, e *entity.Entity, x *Cart) {

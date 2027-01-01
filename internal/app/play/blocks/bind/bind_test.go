@@ -544,6 +544,23 @@ func TestCreakingsWithAHeartPassNoPortal(t *testing.T) {
 	})
 }
 
+func TestPlayersAroundAtAnyHeight(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		beings := g.hands.Beings
+		p := g.join(geom.Vec3{X: 0.5, Y: 250, Z: 0.5})
+		for x, near := range map[float64]bool{100: true, 128.4: true, 128.6: false} {
+			if got := beings.PlayerAround(g.level, x, 0.5, 128); got != near {
+				t.Errorf("a player high above is around %v: %v", x, got)
+			}
+		}
+		p.Mode = entities.Spectator
+		if beings.PlayerAround(g.level, 0, 0, 128) {
+			t.Error("a spectator counts")
+		}
+	})
+}
+
 func TestShotsOfMobsSpareBlocks(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		trident := d.ID("minecraft:entity_type", "minecraft:trident")
@@ -573,6 +590,23 @@ func TestShotsOfMobsSpareBlocks(t *testing.T) {
 					t.Errorf("%s breaks: %t, want %+v", name, gone, c)
 				}
 			}
+		}
+	})
+}
+
+func TestFeetMayTouchWhatHandsMay(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		beings, p, at := g.hands.Beings, g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), geom.BlockPos{X: 3}
+		if !beings.MayTouch(p.Entity, at) {
+			t.Error("without a rule a player may not touch a block")
+		}
+		g.hands.Allows = func(_ *entities.Player, at geom.BlockPos) bool { return at.X != 3 }
+		if beings.MayTouch(p.Entity, at) || !beings.MayTouch(p.Entity, geom.BlockPos{}) {
+			t.Error("the rule for hands is not the one for feet")
+		}
+		if cow := g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), geom.Vec3{Y: 1}, "COMMAND"); cow == nil || !beings.MayTouch(cow, at) {
+			t.Error("the rule holds a cow back")
 		}
 	})
 }

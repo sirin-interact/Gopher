@@ -306,8 +306,8 @@ final class StateChecks {
     public static void lecternsHaveOnlySoManyPages() {
         needsPack();
         Block block = fresh(25, Material.LECTERN);
-        inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
         for (boolean snapshot : new boolean[] {true, false}) {
+            inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
             Lectern lectern = (Lectern) block.getState(snapshot);
             lectern.setPage(2);
             same(2, lectern.getPage());

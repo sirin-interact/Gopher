@@ -172,8 +172,8 @@ func villagerFetches(rank int8) goal {
 
 // keepsHouse picks up what a villager touches, and gives something to whom it talks to.
 func keepsHouse(t *thought, x *Villager) {
-	if t.w.room.griefs && t.gathersFood(x) {
-		t.takesUp(stocksUp, func(t *thought, st item.Stack) bool { return t.w.s.stores(x, t.m.bag, st) > 0 })
+	if t.w.room.griefs {
+		t.takesUp(stocksUp, func(t *thought, st item.Stack) bool { return t.gathersFood(x) && t.w.s.stores(x, t.m.bag, st) > 0 })
 	}
 	if o := t.company(x); o != nil {
 		t.plan(deed{do: handsOver, other: o.ID})

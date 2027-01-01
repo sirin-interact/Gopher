@@ -476,6 +476,26 @@ func TestTripwire(t *testing.T) {
 	s.expect(p3(0, 1, 0), "tripwire_hook[attached=false,powered=false]")
 }
 
+// Measured: what touches a string has to touch its outline, which reaches over the whole block and lies lower once hooks hold it.
+func TestStringsFeelWhatTouchesThem(t *testing.T) {
+	d := readyVersion(t)
+	for _, x := range []struct {
+		tied   bool
+		off, y float64
+		want   bool
+	}{{false, 0, 0.45, true}, {false, 0, 0.51, false}, {false, 0, -0.2, true}, {false, 0, -0.26, false}, {true, 0, 0.15, true}, {true, 0, 0.16, false}, {true, 0, -0.18, true}, {true, 0, -0.19, false},
+		{false, 0.62, 0.07, true}, {false, 0.63, 0.07, false}, {true, 0.62, 0.07, true}, {true, -0.62, 0.07, true}, {true, -0.63, 0.07, false}} {
+		s := sceneOf(t, d, "minecraft:overworld")
+		at := p3(4, 4, 4)
+		s.put(at, fmt.Sprintf("tripwire[attached=%t]", x.tied))
+		e := s.crowd.add("item", geom.Vec3{X: 4.5 + x.off, Y: 4 + x.y, Z: 4.5})
+		s.b.Inside(s.l.Level, e)
+		if got := s.is(at, block.Powered); got != x.want {
+			t.Errorf("a string, tied %v, feels an item %v aside and %v above: %v", x.tied, x.off, x.y, got)
+		}
+	}
+}
+
 func TestCopperBulbToggles(t *testing.T) {
 	s := newScene(t).floor()
 	at := p3(0, 1, 0)

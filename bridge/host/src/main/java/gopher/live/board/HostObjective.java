@@ -25,12 +25,20 @@ public abstract class HostObjective implements Objective {
     private HostScoreboard board;
     private String name;
     private boolean unregistered;
+    private long moment;
+    private gopher.gen.Objective known;
 
     static HostObjective of(HostScoreboard board, String name) {
         HostObjective objective = HostContext.current().synthesizer().create(CLASS);
         objective.board = board;
         objective.name = name;
         return objective;
+    }
+
+    final HostObjective read(long now, gopher.gen.Objective value) {
+        moment = now;
+        known = value;
+        return this;
     }
 
     final HostScoreboard board() {
@@ -41,11 +49,19 @@ public abstract class HostObjective implements Objective {
     }
 
     private gopher.gen.Objective now() {
-        gopher.gen.Objective now = Live.core().boardObjective(board().id(), name);
-        if (now == null) {
+        int id = board().id();
+        long when = Live.onServerThread() ? Live.core().moment() : 0;
+        if (when != 0 && when == moment) {
+            return known;
+        }
+        gopher.gen.Objective answer = Live.core().boardObjective(id, name);
+        if (answer == null) {
             throw new IllegalStateException(GONE);
         }
-        return now;
+        if (when != 0 && when == Live.core().lastMoment()) {
+            read(when, answer);
+        }
+        return answer;
     }
 
     /** Sends one part. What the others say does not matter. */

@@ -361,6 +361,20 @@ func TestSpawnersHoldExperienceForEveryTool(t *testing.T) {
 	}
 }
 
+func TestNaturalHeartsGiveExperienceToSilkTouch(t *testing.T) {
+	whereKnown(t, "minecraft:creaking_heart", func(t *testing.T, s *scene) {
+		s.b.env.Spoils = barren{s.b.env.Spoils}
+		for range 50 {
+			if points := s.l.experience(s.state("creaking_heart[natural=true]"), item.Stack{}); points < 20 || points > 24 {
+				t.Errorf("%d points from a natural heart", points)
+			}
+		}
+		if points := s.l.experience(s.state("creaking_heart[natural=false]"), item.Stack{}); points != 0 {
+			t.Errorf("%d points from a heart that somebody has placed", points)
+		}
+	})
+}
+
 // barren is a tool with silk touch.
 type barren struct{ Spoils }
 

@@ -54,6 +54,7 @@ type Beings struct {
 	hush  []bool      // entity types that sculk does not hear
 	soft  []bool      // items that it does not hear either
 	rand  *rand.Rand
+	hands *Hands
 }
 
 var _ blocks.Beings = (*Beings)(nil)
@@ -286,8 +287,22 @@ func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool 
 	return false
 }
 
+func (b *Beings) PlayerAround(l *tick.Level, x, z, distance float64) bool {
+	for _, p := range b.Ents.Players() {
+		if at := p.Entity.Body.Pos; b.Ents.Level(p.Entity) == l && p.Mode != entities.Spectator && between(geom.Vec3{X: at.X, Z: at.Z}, geom.Vec3{X: x, Z: z}) < distance*distance {
+			return true
+		}
+	}
+	return false
+}
+
 func between(a, b geom.Vec3) float64 {
 	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
+}
+
+func (b *Beings) MayTouch(e *entity.Entity, at geom.BlockPos) bool {
+	p, ok := e.Logic.(*entities.Player)
+	return !ok || b.hands == nil || b.hands.Allows == nil || b.hands.Allows(p, at)
 }
 
 func (b *Beings) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
@@ -305,6 +320,8 @@ func (b *Beings) CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, blocks.In
 	e := b.Ents.CargoIn(l, in)
 	return e, b.Cargo(e)
 }
+
+func (b *Beings) OrderIn(l *tick.Level, in geom.AABB) (int32, bool) { return b.Ents.OrderIn(l, in) }
 
 func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 	if v := b.Ents.Cargo(e); v != nil {

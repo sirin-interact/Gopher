@@ -255,11 +255,7 @@ public class EditorChunk {
 
     public int[] getHeightMap(Object kind) {
         org.bukkit.HeightMap map = org.bukkit.HeightMap.valueOf(((Enum<?>) kind).name());
-        int[] heights = new int[256];
-        for (int i = 0; i < heights.length; i++) {
-            heights[i] = world.getHighestBlockYAt(chunkX << 4 | i & 15, chunkZ << 4 | i >> 4, map) + 1 - world.getMinHeight();
-        }
-        return heights;
+        return world.heights(chunkX, chunkZ, map);
     }
 
     public Object tile(int x, int y, int z) {

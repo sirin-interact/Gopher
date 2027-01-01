@@ -66,6 +66,13 @@ func (t pluginThread) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
 	return t.ops.WorldHighest(w, x, z, kind)
 }
 
+func (t pluginThread) WorldHeightMap(w, x, z int32, kind uint8) ([]int32, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.WorldHeightMap(w, x, z, kind)
+}
+
 func (t pluginThread) WorldGet(w int32, field string) (any, error) {
 	if at, ok := generatedAt(field); ok && !t.ops.api.loaded(w, at) {
 		return nil, t.retry
@@ -224,6 +231,15 @@ func (d detached) WorldHighest(w, x, z int32, kind uint8) (y int32, err error) {
 	}
 	err = d.read(w, geom.ChunkPos{X: x >> 4, Z: z >> 4}, true, func(c *world.Column) { y = c.Height(at, x, z) - 1 })
 	return y, err
+}
+
+func (d detached) WorldHeightMap(w, x, z int32, kind uint8) (heights []int32, err error) {
+	at, err := heightmap(kind)
+	if err != nil {
+		return nil, err
+	}
+	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { heights = columnHeights(c, at) })
+	return heights, err
 }
 
 func (d detached) WorldGet(w int32, field string) (any, error) {

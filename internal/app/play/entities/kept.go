@@ -245,6 +245,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)
 	}
+	if was, ok := e.Logic.(*Cart); ok && was.order != nil {
+		fresh.Logic.(*Cart).order = orderOf(c, was.order.Command)
+	}
 	if was, now := missileOf(e), missileOf(fresh); was != nil && now != nil {
 		if was.Owner == now.Owner {
 			now.shooter = was.shooter

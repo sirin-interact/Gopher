@@ -24,6 +24,76 @@ func (s serverThread) ReportPlayers(reports port.PlayerReports) {
 
 const playerReadLimit = 128
 
+// ServerPlayerData keeps small compounds together. A missing player or a
+// large compound leaves a hole for an individual lookup, preserving order.
+func (o ops) ServerPlayerData(ids []int32) ([][]byte, error) {
+	if len(ids) > playerReadLimit {
+		return nil, ErrArgument
+	}
+	const perPlayer = 1024
+	rows := make([][]byte, len(ids))
+	data := make([]byte, 0, 2*len(ids))
+	empty := nbt.NewCompound()
+	for i, id := range ids {
+		p, _, err := o.api.player(id)
+		if err != nil {
+			continue
+		}
+		c, ok := saved(p.Entity).Compound(savedValues)
+		if !ok {
+			c = empty
+		} else if dataBudget(c, perPlayer) < 0 {
+			continue
+		}
+		start := len(data)
+		encoded := nbt.EncodeNetwork(data, c)
+		if len(encoded)-start <= perPlayer {
+			data = encoded
+			rows[i] = data[start:len(data):len(data)]
+		}
+	}
+	return rows, nil
+}
+
+// Cheap lower bound before encoding. Do not copy a large byte array or walk
+// a long list for each player just to discard the result. The encoder checks
+// the exact length, including tag headers and modified UTF-8 expansion.
+func dataBudget(v any, left int) int {
+	if left < 0 {
+		return left
+	}
+	switch value := v.(type) {
+	case *nbt.Compound:
+		for k, x := range value.All() {
+			left = dataBudget(x, left-len(k)-3)
+			if left < 0 {
+				return left
+			}
+		}
+		return left - 1
+	case *nbt.List:
+		left -= 5
+		for _, x := range value.Items {
+			left = dataBudget(x, left)
+			if left < 0 {
+				break
+			}
+		}
+		return left
+	case []byte:
+		return left - len(value) - 4
+	case []int32:
+		return left - 4*len(value) - 4
+	case []int64:
+		return left - 8*len(value) - 4
+	case string:
+		return left - len(value) - 2
+	case nbt.Raw:
+		return left - len(value.Data)
+	}
+	return left - 1
+}
+
 // ServerPlayerNumbers answers a run of reads without looking up every
 // player on the server. Keep positions even when someone has just left.
 func (o ops) ServerPlayerNumbers(ids []int32) ([]PlayerNumbers, error) {

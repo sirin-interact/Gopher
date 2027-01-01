@@ -470,21 +470,13 @@ func (l *level) growSapling(p pos, s state, by Player) result {
 
 // growAnyTree looks for four saplings in a square first. They wait for room together: none of them becomes a small tree.
 func (l *level) growAnyTree(p pos, s state, by Player) result {
-	kinds := saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:"))]
-	waits := false
-	for x := int32(0); x >= -1 && len(kinds.square) > 0; x-- {
-		for z := int32(0); z >= -1; z-- {
-			square := l.square(block.Add(p, x, 0, z), s)
-			if square == nil {
-				continue
-			}
-			if r := l.growTree(p, square, s, kinds.square, by); r != passed {
-				return r
-			}
-			waits = true
+	kinds, squares := l.treesOf(s), l.squares(p, s)
+	for _, square := range squares {
+		if r := l.growTree(p, square, s, kinds.square, by); r != passed {
+			return r
 		}
 	}
-	if waits {
+	if len(squares) > 0 {
 		return passed
 	}
 	kind := kinds.alone
@@ -508,6 +500,20 @@ func (l *level) flowerNear(p pos) bool {
 	return false
 }
 
+func (l *level) treesOf(sapling state) trees {
+	return saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(sapling)].Key), "minecraft:"))]
+}
+
+// squares are the four saplings around p that a large tree can take, in up to four ways.
+func (l *level) squares(p pos, s state) (found [][]pos) {
+	for i := int32(0); i < 4 && len(l.treesOf(s).square) > 0; i++ {
+		if square := l.square(block.Add(p, -(i>>1), 0, -(i&1)), s); square != nil {
+			found = append(found, square)
+		}
+	}
+	return found
+}
+
 func (l *level) square(corner pos, s state) []pos {
 	places := make([]pos, 0, 4)
 	for x := range int32(2) {
@@ -526,8 +532,13 @@ func feedSapling(l *level, p pos, s state, by Player) bool {
 	if l.b.table.Is(s, block.Hanging) {
 		return feedOne(l, p, s, by)
 	}
+	if kinds := l.treesOf(s); l.b.data.Version.Protocol >= lonelyRefuse && len(kinds.alone) == 0 && len(kinds.square) > 0 && len(l.squares(p, s)) == 0 {
+		return false
+	}
 	return !l.chance(0.45) || l.growSapling(p, s, by) != refused
 }
+
+const lonelyRefuse = 777 // first protocol in which saplings that grow in squares only take no bone meal without their square
 
 func randomMushroom(l *level, p pos, s state) {
 	if !l.oneIn(25) {
@@ -742,9 +753,16 @@ func shapeSoil(l *level, p pos, s state, side face, _ state) state {
 	return s
 }
 
+const feetObey = 777 // first protocol in which those who may not touch the blocks at the spawn do not trample them either
+
+// sparesFeet reports whether the protection of the spawn keeps a player's feet off a block. Beyond the border it does not.
+func (l *level) sparesFeet(p pos, e being) bool {
+	return l.b.data.Version.Protocol >= feetObey && l.ends.Holds(p) && !l.b.env.Beings.MayTouch(e, p)
+}
+
 func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	size := e.Body.Size
-	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) {
+	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) || l.sparesFeet(p, e) {
 		return
 	}
 	to := l.kind(s).into
@@ -1114,7 +1132,7 @@ func randomEggs(l *level, p pos, s state) {
 
 // crackEggs breaks one of the eggs somebody walks or falls on.
 func (l *level) crackEggs(p pos, s state, e being, oneIn int) {
-	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) || l.b.data.Entities[e.Type].Is("Turtle") || l.b.data.Entities[e.Type].Is("Bat") || !l.griefs(e) {
+	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) || l.b.data.Entities[e.Type].Is("Turtle") || l.b.data.Entities[e.Type].Is("Bat") || !l.griefs(e) || l.sparesFeet(p, e) {
 		return
 	}
 	if !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
@@ -1161,7 +1179,10 @@ func randomSpike(l *level, p pos, s state) {
 	if roll := l.b.rand.Float32(); roll < 0.17578125 && length <= dripReach {
 		l.drip(tip, source, roll)
 	}
-	if !l.chance(spikeGrows) || t.Liquid(l.get(source)) != block.Water || !t.Fluid(l.get(source)).Source || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
+	if !l.chance(spikeGrows) || l.dripping(source) != block.Water || t.Fluid(l.get(tip)).Amount > 0 || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
+		return
+	}
+	if l.b.data.Version.Protocol < wetBlocksFeed && !l.b.is(l.get(source), l.b.known.water) {
 		return
 	}
 	if length+1 <= 7 {
@@ -1198,24 +1219,24 @@ func (l *level) growSpike(tip pos, s state, most int32) {
 	}
 }
 
-// lengthen adds a new tip after the old one.
+// lengthen adds a new tip after the old one. None grows into water.
 func (l *level) lengthen(tip pos, way face, s state) {
 	t := l.b.table
 	at := block.Next(tip, way)
 	there := l.get(at)
-	if !t.Any(there, registry.Air) && !(l.kind(there).is(liquid) && t.Liquid(there) == block.Water) {
+	if !t.Any(there, registry.Air) {
 		return
 	}
 	next := t.With(t.With(t.Default(t.Block(s)), block.Vertical, int(way)), block.Thickness, block.SpikeTip)
-	next = t.Put(next, block.Waterlogged, t.Liquid(there) == block.Water)
 	if l.grow(at, there, next) && l.kind(l.get(at)) == l.kind(next) {
 		l.set(at, t.With(next, block.Thickness, l.spikeForm(at, next)), notify)
 	}
 }
 
 const (
-	dripReach = 10 // blocks: how far drops fall, and how far up they come from
-	dripFalls = 50 // ticks, and one for each block
+	dripReach     = 10  // blocks: how far drops fall, and how far up they come from
+	dripFalls     = 50  // ticks, and one for each block
+	wetBlocksFeed = 775 // first protocol in which dripstone grows below blocks with water in them, and below kelp
 )
 
 // drip dries mud above the ceiling, or lets a drop of the fluid there fall into a cauldron below the tip.
@@ -1227,8 +1248,8 @@ func (l *level) drip(tip, source pos, roll float32) {
 		}
 		return
 	}
-	fluid := t.Liquid(l.get(source))
-	if fluid != block.Water && (fluid != block.Lava || roll >= 0.05859375) {
+	fluid := l.dripping(source)
+	if fluid != block.Water && (fluid != block.Lava || roll >= 0.05859375) || t.Fluid(l.get(tip)).Amount > 0 {
 		return
 	}
 	if at, far, ok := l.dropMeets(tip, geom.Down); ok {
@@ -1237,6 +1258,14 @@ func (l *level) drip(tip, source pos, roll float32) {
 			l.schedule(at, pot, dripFalls+far)
 		}
 	}
+}
+
+// dripping is the fluid that comes through a ceiling. What flows does not.
+func (l *level) dripping(source pos) block.Liquid {
+	if s := l.get(source); l.b.table.Fluid(s).Source {
+		return l.b.table.Liquid(s)
+	}
+	return block.Dry
 }
 
 // dropMeets returns the first block in the way of a drop, and how far it is.
@@ -1264,18 +1293,19 @@ func tickCauldron(l *level, p pos, s state) {
 	t, k := l.b.table, &l.b.known
 	tip, _, ok := l.dropMeets(p, geom.Up)
 	hung := l.get(tip)
-	if !ok || !l.kind(hung).is(spike) || l.kind(hung).root != k.dripstone || face(t.Get(hung, block.Vertical)) != geom.Down {
+	if !ok || !l.kind(hung).is(spike) || l.kind(hung).root != k.dripstone || face(t.Get(hung, block.Vertical)) != geom.Down || t.Fluid(hung).Amount > 0 {
 		return
 	}
 	more := l.column(tip, hung, geom.Up, dripReach)
 	if more >= dripReach {
 		return
 	}
-	source := l.get(block.Far(tip, geom.Up, more+2))
-	wet := t.Liquid(source) == block.Water || source == k.mud && source != block.Air
+	above := block.Far(tip, geom.Up, more+2)
+	source, fluid := l.get(above), l.dripping(above)
+	wet := fluid == block.Water || source == k.mud && source != block.Air
 	next, name := s, "SOUND_DRIP_WATER_INTO_CAULDRON"
 	switch {
-	case t.Liquid(source) == block.Lava && l.b.is(s, k.cauldron):
+	case fluid == block.Lava && l.b.is(s, k.cauldron):
 		next, name = k.lavaCauldron, "SOUND_DRIP_LAVA_INTO_CAULDRON"
 	case !wet:
 	case l.b.is(s, k.cauldron):
