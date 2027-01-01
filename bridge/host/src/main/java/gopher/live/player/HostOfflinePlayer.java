@@ -86,7 +86,8 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
 
     @Override
     public boolean isConnected() {
-        return isOnline();
+        Player player = getPlayer();
+        return player != null && player.isConnected();
     }
 
     @Override

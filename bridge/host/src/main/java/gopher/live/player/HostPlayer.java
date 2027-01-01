@@ -157,6 +157,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private final Map<UUID, ResourcePackCallback> packs = new ConcurrentHashMap<>();
     private volatile int packStatus = NO_PACK;
     private volatile boolean isStandIn;
+    /** Nobody is at the other end any more, although the core still has the player. */
+    private volatile boolean isLeaving;
     volatile Players listedBy;
     int readIndex;
     private PlayerInfo info;
@@ -311,7 +313,12 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public boolean isConnected() {
-        return !isGone();
+        return !isLeaving && !isGone();
+    }
+
+    /** Comes before plugins hear of it. */
+    public void leaves() {
+        isLeaving = true;
     }
 
     @Override
