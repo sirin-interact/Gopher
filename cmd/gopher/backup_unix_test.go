@@ -42,6 +42,10 @@ func (e *estate) explorers() (all []*explorer) {
 		e.command(fmt.Sprintf("minecraft:execute in minecraft:%s run tp %s 200 200 %.0f", x.dim, x.Name(), x.z))
 		all = append(all, x)
 	}
+	for _, x := range all {
+		x.until("the place to begin", func() bool { return distance(x.Position(), geom.Vec3{X: 200.5, Y: 200, Z: x.z + 0.5}) < 3 })
+		x.must("arrive", x.Ready(soon(e.T)))
+	}
 	return all
 }
 
@@ -55,19 +59,20 @@ func (x *explorer) depart(back bool) {
 	}
 	go func() {
 		defer close(done)
-		_ = x.FlyTo(ctx, to, flySpeed)
+		if err := x.FlyTo(ctx, to, flySpeed); err != nil && ctx.Err() == nil {
+			x.t.Errorf("%s cannot fly: %v", x.Name(), err)
+		}
 	}()
 	x.stop = func() { cancel(); <-done }
 }
 
-// stock puts something into the land below.
-func (e *estate) stock(x *explorer, shift int) {
+// stock puts something into the land below, and notes where.
+func (e *estate) stock(x *explorer, shift int, places map[int][]string) {
 	e.Helper()
-	at := x.Position()
-	e.command(fmt.Sprintf(`minecraft:execute in minecraft:%s run setblock %.0f %d %.0f barrel{Items:[{Slot:0b,id:"minecraft:paper",count:1,components:{"minecraft:custom_data":{n:%d}}}]}`,
-		x.dim, math.Floor(at.X), x.y, x.z+float64(shift), e.next+1))
+	at := fmt.Sprintf("%.0f %d %.0f", math.Floor(x.Position().X), x.y, x.z+float64(shift))
+	e.command(fmt.Sprintf(`minecraft:execute in minecraft:%s run setblock %s barrel{Items:[{Slot:0b,id:"minecraft:paper",count:1,components:{"minecraft:custom_data":{n:%d}}}]}`, x.dim, at, e.next+1))
 	if strings.HasPrefix(e.expect(setblockAnswer, patience), "Changed") {
-		e.next++
+		places[e.number()] = []string{x.dim + " " + at}
 	}
 }
 
@@ -197,6 +202,7 @@ func testBackupWhilePlaying(t *testing.T, k *kit) {
 		if backups = append(backups, b); len(b.has) != e.next {
 			t.Fatalf("there are %d of %d things", len(b.has), e.next)
 		}
+		e.counted, all = true, maps.Clone(b.has)
 		before := landIn(t, dir)
 		backUp(t, dir, b.dir, func(name string) bool { return !isLand(name) && !isOwn(name) }) // what belongs to players changes when they go
 		e.goOn()
@@ -208,7 +214,7 @@ func testBackupWhilePlaying(t *testing.T, k *kit) {
 		explore := func(d time.Duration) {
 			for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
 				for _, x := range explorers {
-					e.stock(x, 2*round)
+					e.stock(x, 2*round, all)
 				}
 			}
 		}
@@ -227,10 +233,6 @@ func testBackupWhilePlaying(t *testing.T, k *kit) {
 		sameLand(t, "in the copy", before, landIn(t, b.dir))
 		if len(aside(t, dir)) == 0 || len(aside(t, b.dir)) == 0 {
 			t.Errorf("there are %d and %d files aside, so this test proves nothing", len(aside(t, dir)), len(aside(t, b.dir)))
-		}
-		all = maps.Clone(b.has)
-		for n := len(all) + 1; n <= e.next; n++ {
-			all[n] = []string{"the land of an explorer"}
 		}
 		t.Logf("round %d: %d things, %d of them new, %d files aside", round, e.next, e.next-len(b.has), len(aside(t, dir)))
 		if !killed {
