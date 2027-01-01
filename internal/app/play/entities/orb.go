@@ -60,7 +60,8 @@ type orbOrigin struct {
 // Only newly created orbs take the origin of an award. Growing an existing
 // orb increases its count without changing how it came into the world.
 func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrigin) {
-	drop := func(value int32) {
+	r := s.rooms[l.Index]
+	drop := func(value int32) bool { // false when somebody who hears of it has closed the world
 		e := s.newOrb(at, value)
 		if from.reason != "" {
 			data := nbt.NewCompound().Put("reason", from.reason)
@@ -72,20 +73,21 @@ func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrig
 			}
 			e.Extra = nbt.NewCompound().Put("Paper.ExpData", data)
 		}
-		s.enter(e, l)
+		if s.welcome(e, l, ByDefault) {
+			s.enter(e, l)
+		}
+		return s.rooms[l.Index] == r
 	}
-	r := s.rooms[l.Index]
 	if points > 0 && r.set.MergeOrbs > 0 {
-		for points += s.absorb(r, at); points > 0; points -= r.mostInOrb() {
-			drop(min(points, r.mostInOrb()))
+		for points += s.absorb(r, at); points > 0 && drop(min(points, r.mostInOrb())); points -= r.mostInOrb() {
 		}
 		return
 	}
 	for points > 0 {
 		size := orbSize(points)
 		points -= size
-		if !s.growOrb(l, at, size) {
-			drop(size)
+		if !s.growOrb(l, at, size) && !drop(size) {
+			return
 		}
 	}
 }
@@ -95,7 +97,9 @@ func (s *Entities) awardWhole(l *tick.Level, at geom.Vec3, points int32) {
 	if s.rooms[l.Index].set.MergeOrbs > 0 {
 		s.Award(l, at, points)
 	} else if points > 0 {
-		s.enter(s.newOrb(at, points), l)
+		if e := s.newOrb(at, points); s.welcome(e, l, ByDefault) {
+			s.enter(e, l)
+		}
 	}
 }
 
