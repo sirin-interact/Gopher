@@ -363,8 +363,8 @@ func TestCrafterReplacesAWire(t *testing.T) {
 	eachWorkshop(t, func(t *testing.T, s *shop) {
 		east := block.Next(at, geom.East)
 		s.put(block.Next(at, geom.West), "redstone_block")
-		s.put(at, "redstone_wire")
 		s.put(east, "comparator[facing=west]")
+		s.put(at, "redstone_wire")
 		if s.ticks(5); s.signal(east) != 15 {
 			t.Fatalf("a wire gives a signal of %d", s.signal(east))
 		}
