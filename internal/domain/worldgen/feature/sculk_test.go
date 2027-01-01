@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -249,6 +250,50 @@ func BenchmarkSculk(b *testing.B) {
 		for i, ch := range a.Chunks { // the land goes back as it was, which takes a hundredth of the time
 			from, to := (40-a.Bottom)<<8, (70-a.Bottom)<<8
 			copy(ch.States[from:to], before.states[i][from:to])
+		}
+	}
+}
+
+// A patch begins beside a block that fills its place, and not on stairs that only have a whole upper side (world lab_jigsculk3 of the oracle).
+func TestSculkBeginsBesideWholeBlocks(t *testing.T) {
+	f := realFacts(t)
+	one := sculkOf(t)
+	for name, want := range map[string]bool{
+		"deepslate": true, "glass": true, "deepslate_brick_stairs[half=top]": false, "deepslate_brick_slab[type=top]": false, "chest": false, "sculk": true,
+	} {
+		a := flatArea(f, 50)
+		a.Set(8, 59, 8, parse(t, f, "minecraft:"+name))
+		if got := one.Place(a, random.NewXoroshiro(1), 8, 60, 8); got != want {
+			t.Errorf("a patch on %s alone: %v", name, got)
+		}
+	}
+}
+
+// A charge turns bricks, but it does not go to a vein that has nothing else to turn.
+func TestSculkIsLuredByLessThanItTurns(t *testing.T) {
+	f := realFacts(t)
+	s := sculkOf(t).(*sculkPatch)
+	for name, want := range map[string][2]bool{"deepslate": {true, true}, "deepslate_bricks": {true, false}, "cobbled_deepslate": {true, false}, "glass": {false, false}} {
+		a := flatArea(f, 50)
+		a.Set(8, 59, 8, parse(t, f, "minecraft:"+name))
+		if got := [2]bool{s.turns(a, 8, 60, 8, 1<<geom.Down), s.lured(a, 8, 60, 8, 1<<geom.Down)}; got != want {
+			t.Errorf("%s can be turned and lures a charge: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A block that has turned has stairs at its east side. The vein above the stairs comes only when they do not have their whole side to the block.
+func TestSculkVeinsPassStairs(t *testing.T) {
+	f := realFacts(t)
+	s := sculkOf(t).(*sculkPatch)
+	for name, want := range map[string]bool{"deepslate_brick_stairs[facing=east]": true, "deepslate_brick_stairs[facing=west]": false, "deepslate": false, "chest": true, "air": true} {
+		a := flatArea(f, 50)
+		a.Set(8, 60, 8, s.sculk)
+		a.Set(8, 61, 8, parse(t, f, "minecraft:deepslate"))
+		a.Set(9, 60, 8, parse(t, f, "minecraft:"+name))
+		s.edge(a, 8, 60, 8, [3]int32{8, 59, 8})
+		if got := s.clings[a.Get(9, 61, 8)]&allSculkSides == 1<<geom.West; got != want {
+			t.Errorf("past %s comes a vein: %v, want %v", name, got, want)
 		}
 	}
 }
