@@ -31,6 +31,7 @@ type lead struct {
 type Knot struct {
 	At   geom.BlockPos
 	wait int32
+	fall func(*tick.Tick)
 }
 
 // Untying says why a lead comes off, in the words of the plugin API.
@@ -523,12 +524,21 @@ func (s *Entities) fasten(e *entity.Entity, p geom.BlockPos) {
 	SetFleeting(e, true)
 }
 
+func (k *Knot) bind(s *Entities, l *tick.Level, id entity.ID) {
+	k.fall = func(*tick.Tick) {
+		e := l.Ents.ByID(id)
+		if alive(e) && !s.isFence(s.rooms[l.Index], k.At) && s.env.Listener.Unhanging(e, nil, ByLoss) && alive(e) {
+			s.exitAs(e, entity.Discarded, Dropped)
+		}
+	}
+}
+
 func (k *Knot) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	if k.wait--; k.wait > 0 {
 		return dst
 	}
 	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) {
-		dst = append(dst, removeLater(e.ID, Dropped))
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: k.fall})
 	}
 	return dst
 }
