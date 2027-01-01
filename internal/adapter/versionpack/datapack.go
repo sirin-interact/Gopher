@@ -32,11 +32,7 @@ type Datapack struct {
 const (
 	experiments = "data/minecraft/datapacks/"
 	metaFile    = "pack.mcmeta"
-	vanilla     = "minecraft:vanilla"
 )
-
-// carriedOut are the features that the server has.
-var carriedOut = []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements", "minecraft:redstone_experiments"}
 
 // Experiment is a datapack that comes with the game but is off as long as nobody asks for it.
 func Experiment(name string) Datapack { return Datapack{Name: name, experiment: true} }
@@ -197,11 +193,37 @@ func (o *overlay) applies(v formatVersion) bool {
 	return o.Formats != nil && o.Formats.min <= v.major && v.major <= o.Formats.max
 }
 
+// turnOn gives the world features, and returns those that nobody knows.
+func (s *static) turnOn(features []key.Key) (unknown []key.Key) {
+	for _, feature := range features {
+		switch {
+		case feature == registry.Vanilla || slices.Contains(s.data.Features, feature):
+		case slices.Contains(registry.Experiments, feature):
+			s.data.Features = append(s.data.Features, feature)
+		default:
+			unknown = append(unknown, feature)
+		}
+	}
+	return unknown
+}
+
+// missing returns the features without which a datapack stays out. A new world gets what its datapacks need.
+func (s *static) missing(needs []key.Key, newWorld bool) []key.Key {
+	if s.live != nil {
+		return s.live.Lacks(needs)
+	}
+	missing := s.data.Lacks(needs)
+	if !newWorld || slices.ContainsFunc(missing, func(name key.Key) bool { return !slices.Contains(registry.Experiments, name) }) {
+		return missing
+	}
+	return s.turnOn(missing)
+}
+
 // addDatapacks lays the datapacks over the vanilla files. Entries they add to registries get ids after the vanilla ones,
 // because the component data of the pack refers to vanilla ids.
-func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)) error {
+func (s *static) addDatapacks(files *fileSet, o Options, warn func(error)) error {
 	added, vanilla, own := map[string]string{}, map[string][]byte{}, map[string]bool{}
-	for _, p := range packs {
+	for _, p := range o.Datapacks {
 		report := func(err error) { warn(fmt.Errorf("datapack %s: %w", p.Name, err)) }
 		docs := p.files
 		if p.experiment {
@@ -217,12 +239,8 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 					docs[rest] = file
 				}
 			}
-			for _, feature := range FeaturesOf(doc) {
-				if slices.Contains(carriedOut, feature) {
-					s.features = append(s.features, feature)
-				} else {
-					report(fmt.Errorf("Gopher does not have the feature %s yet, so it changes nothing", feature))
-				}
+			for _, feature := range s.turnOn(FeaturesOf(doc)) {
+				report(fmt.Errorf("Gopher does not have the feature %s yet, so it changes nothing", feature))
 			}
 		}
 		if docs == nil {
@@ -236,6 +254,10 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 					return fmt.Errorf("datapack %s: pack.mcmeta: %w", p.Name, err)
 				}
 				report(fmt.Errorf("skipped, pack.mcmeta: %w", err))
+				continue
+			}
+			if missing := s.missing(meta.features(), o.Features == nil); len(missing) > 0 {
+				report(fmt.Errorf("skipped, it needs features that this world does not have: %v", missing))
 				continue
 			}
 			if docs, err = readDatapack(p.FS, &meta, s.packFormat, report); err != nil {

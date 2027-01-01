@@ -410,6 +410,56 @@ func TestExperimentsBringTheirRules(t *testing.T) {
 	equal(t, "rule", d.GameRules[1], registry.GameRule{Default: 8, Min: 1, Max: 1000})
 }
 
+// A datapack turns on what it needs in a new world, and stays out of one that was made without it.
+func TestFeaturesOfDatapacks(t *testing.T) {
+	needing := func(features string) Datapack {
+		return datapack(map[string]string{"pack.mcmeta": `{"features":{"enabled":[` + features + `]}}`, "data/mine/recipe/a.json": "{}"})
+	}
+	const usual, trades, carts = key.Key("minecraft:vanilla"), key.Key("minecraft:trade_rebalance"), key.Key("minecraft:minecart_improvements")
+	for _, c := range []struct {
+		name     string
+		needs    string
+		world    []key.Key // nil for a new one
+		old      bool      // version
+		there    bool
+		features []key.Key
+		warnings string
+	}{
+		{name: "new world", needs: `"minecraft:vanilla","minecart_improvements","trade_rebalance"`, there: true, features: []key.Key{usual, carts, trades}},
+		{name: "world without it", needs: `"minecart_improvements","trade_rebalance"`, world: []key.Key{usual, trades}, features: []key.Key{usual, trades},
+			warnings: "datapack test: skipped, it needs features that this world does not have: [minecraft:minecart_improvements]\n"},
+		{name: "world that has it", needs: `"minecart_improvements"`, world: []key.Key{usual, carts}, there: true, features: []key.Key{usual, carts}},
+		{name: "needs nothing", needs: `"vanilla"`, world: []key.Key{usual}, there: true, features: []key.Key{usual}},
+		{name: "unknown", needs: `"trade_rebalance","foo:bar"`, features: []key.Key{usual},
+			warnings: "datapack test: skipped, it needs features that this world does not have: [minecraft:trade_rebalance foo:bar]\n"},
+		{name: "unknown before 26.1", needs: `"trade_rebalance","foo:bar"`, old: true, there: true, features: []key.Key{usual}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			small := smallPack()
+			if c.old {
+				small["meta"]["value"] = []string{"1.21.11", "774", "4671", "94.1"}
+			}
+			o := writeOptions(t, small.encode(), encodeBundle(smallBundle()))
+			var warnings strings.Builder
+			o.Datapacks, o.Features, o.Warn = []Datapack{needing(c.needs)}, c.world, func(err error) { warnings.WriteString(err.Error() + "\n") }
+			d, err := Load(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, there := d.File("data/mine/recipe/a.json")
+			equal(t, "the datapack counts", there, c.there)
+			equal(t, "features", d.Features, c.features)
+			equal(t, "warnings", warnings.String(), c.warnings)
+			fresh, err := Reload(o, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, there = fresh.File("data/mine/recipe/a.json")
+			equal(t, "it counts after a reload", there, c.there)
+		})
+	}
+}
+
 // FuzzDatapack loads a datapack with an overlay and any file in it. One that cannot be used is left out or named, and what is used can be sent.
 func FuzzDatapack(f *testing.F) {
 	const meta = `{"pack":{"min_format":129,"max_format":129},"features":{"enabled":["minecraft:trade_rebalance"]},"filter":{"block":[{"namespace":"mine.*","path":"recipe/.*"}]},
