@@ -17,6 +17,7 @@ import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
 import gopher.testing.PackWriter;
 import gopher.value.nbt.Compound;
+import io.papermc.paper.math.Position;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
@@ -47,6 +49,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -546,7 +549,34 @@ final class WorldChecks {
         same("world bare is normal without structures", core.sent().getLast());
         World rich = new WorldCreator("rich").bonusChest(true).createWorld();
         same("world rich is normal with a chest", core.sent().getLast());
-        holds(Bukkit.unloadWorld(bare, false) && Bukkit.unloadWorld(rich, false), "unloaded");
+        World deadly = new WorldCreator("deadly").hardcore(true).createWorld();
+        same("world deadly is normal and hardcore", core.sent().getLast());
+        for (World made : List.of(bare, rich, deadly)) {
+            holds(Bukkit.unloadWorld(made, false), "unloaded");
+        }
+    }
+
+    /** The first of the versions has no such wish. */
+    public static void creatorsChooseTheSpawnBeforeGenerators() {
+        if (Stream.of(WorldCreator.class.getMethods()).noneMatch(method -> method.getName().equals("forcedSpawnPosition"))) {
+            return;
+        }
+        List<World> asked = new ArrayList<>();
+        ChunkGenerator generator = new ChunkGenerator() {
+            @Override
+            public Location getFixedSpawnLocation(World world, Random random) {
+                asked.add(world);
+                return new Location(world, 1, 2, 3);
+            }
+        };
+        World made = new WorldCreator("chosen").generator(generator).forcedSpawnPosition(Position.fine(-3.5, 70, 8.25), 90, 10)
+                .createWorld();
+        holds(core.sent().contains("world chosen is plugin at -4.0 70.0 8.0 90.0 10.0"), core.sent().getLast());
+        same(List.of(), asked);
+        World usual = new WorldCreator("usual").generator(generator).forcedSpawnPosition(Position.BLOCK_ZERO, 0, 0)
+                .clearForcedSpawnPosition().createWorld();
+        same(List.of(usual), asked);
+        holds(Bukkit.unloadWorld(made, false) && Bukkit.unloadWorld(usual, false), "unloaded");
     }
 
     /** Plugins often keep a world or its blocks. On Paper, too, they go on answering. */
