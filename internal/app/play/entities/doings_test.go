@@ -284,6 +284,8 @@ func TestAskedAboutHomes(t *testing.T) {
 	b.SetHome(p, nil, HomeIsGone)
 	equal(t, "no home", p.Home, nil)
 	c.hears(t, "home by COMMAND false", "home by PLAYER_RESPAWN false")
+	b.SetHome(p, nil, HomeByPlugin)
+	c.hears(t, "home by PLUGIN false") // which others hear also when it changes nothing
 }
 
 func TestAskedBeforeDreams(t *testing.T) {

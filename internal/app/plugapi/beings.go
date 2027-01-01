@@ -250,7 +250,9 @@ func (b beings) Respawning(p *entities.Player, to *entities.Place, lost bool) {
 		return
 	}
 	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Missing: lost, Reason: "DEATH"}
-	x.Bed, x.Anchor = b.homeOf(p, to)
+	if !lost {
+		x.Bed, x.Anchor = b.homeOf(p, to)
+	}
 	b.bus.Fire(&x)
 	if l, pos, rot, err := b.place(x.At); err == nil {
 		to.Level, to.Pos, to.Rot = l, pos, rot

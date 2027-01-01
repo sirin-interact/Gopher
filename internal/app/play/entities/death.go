@@ -170,7 +170,8 @@ func (s *Entities) SetHome(p *Player, h *Home, why Homecoming) bool {
 		note := translate("block.minecraft.set_spawn")
 		x.Tells, x.Note = h != nil && (p.Home == nil || p.Home.Spot != h.Spot), &note
 	}
-	if (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home) && !s.env.Listener.Homing(p, &x) {
+	news := why == HomeByPlugin || (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home)
+	if news && !s.env.Listener.Homing(p, &x) {
 		return false
 	}
 	if p.Home = x.To; x.Tells && x.Note != nil {
