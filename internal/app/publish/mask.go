@@ -1,8 +1,6 @@
 package publish
 
 import (
-	"math/rand/v2"
-
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -30,7 +28,6 @@ type hiding struct {
 	planes   [3]plane // of the section at hand and those next to it
 	shadow   world.Column
 	entities map[uint32]*world.BlockEntity
-	picks    rand.ChaCha8
 	shown    [32]world.Cells // by section, empty between uses. A world has at most 31.
 }
 
