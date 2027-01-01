@@ -155,7 +155,31 @@ func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living,
 	if player {
 		s.thump(e, points)
 	}
-	s.Hurt(e, s.Damage(damage), points)
+	if s.jolts(r, e, body, l.Fallen); s.in(r, e) {
+		s.Hurt(e, s.Damage(damage), points)
+	}
+}
+
+// jolts lets those who sit on somebody whom a fall hurts feel it as well, each as if it had fallen itself.
+func (s *Entities) jolts(r *room, e *entity.Entity, body *entity.Body, deep float64) {
+	for _, id := range slices.Clone(e.Riders) {
+		o := r.ents.ByID(id)
+		l := LivingOf(o)
+		if l == nil || !s.in(r, o) || o.Vehicle != e.ID {
+			continue
+		}
+		if p, ok := o.Logic.(*Player); ok && p.floats() {
+			continue
+		}
+		l.Fallen = deep
+		damage, points := s.impact(r.space, o, body, l, geom.Vec3{Y: -deep})
+		if l.Fallen = 0; points <= 0 {
+			continue
+		}
+		if s.jolts(r, o, body, deep); s.in(r, o) {
+			s.Hurt(o, s.Damage(damage), points)
+		}
+	}
 }
 
 // impact returns the damage that a being takes when it comes to the ground on the way d. Workers use it too.
