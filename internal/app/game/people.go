@@ -596,18 +596,22 @@ func (g *Game) revive(p *person, had bool) {
 	if p.screen.Close(container.Died); !p.here {
 		return // a plugin that has heard of the window has sent the player away
 	}
-	to, ok := g.home(p.body)
+	to, ok, lost := g.home(p.body)
+	back := g.entities.Respawn
 	if ok {
 		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {
 			g.blocks.SpendAnchor(to.Level, p.body.Home.Pos)
 		}
 	} else {
-		if to = g.comeback(); had && p.body.Home == nil {
+		if lost {
+			back = g.entities.RespawnWithoutHome
+		}
+		if to = g.comeback(); lost || had && p.body.Home == nil {
 			p.Send(&out.Event{Code: eventNoReturn})
 			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
 		}
 	}
-	if at, ok := g.entities.Respawn(p.body, to); ok {
+	if at, ok := back(p.body, to); ok {
 		if d := p.body.LastDeath; d != nil {
 			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
 		}

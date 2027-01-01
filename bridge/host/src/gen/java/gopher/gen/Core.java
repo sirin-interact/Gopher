@@ -1580,11 +1580,12 @@ public final class Core {
     }
 
     /** Op 335, sync, pure. */
-    public Loc playerRespawnAt(int p) {
+    public Loc playerRespawnAt(int p, boolean stands) {
         Stack.check(335);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
+        req.bool(stands);
         In ans = port.ask(335);
         return ans.opt(Loc::read);
     }

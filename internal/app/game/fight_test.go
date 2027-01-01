@@ -449,24 +449,50 @@ func TestBedsOfEveryVersion(t *testing.T) {
 			t.Errorf("the bed is still taken: %q", bed)
 		}
 
-		// Alice comes back at her bed, until somebody takes it away.
+		// Alice comes back at her bed, until somebody walls it in or takes it away.
 		back := func() (alive bool) {
 			r.do(func() { alive = !who.body.Dead() && who.body.Removed == entity.Alive })
 			return alive
+		}
+		lives := hear[event.PlayerRespawn](h, nil)
+		heard := func(bed bool) {
+			t.Helper()
+			r.do(func() {
+				if len(*lives) != 1 || (*lives)[0].Bed != bed || (*lives)[0].Missing == bed {
+					t.Errorf("with a bed: %v, the plugins heard of %+v", bed, *lives)
+				}
+				*lives = nil
+			})
 		}
 		r.must("tp Alice 40 20 40")
 		r.must("kill Alice")
 		a.push(in.Respawn{})
 		r.until("her return", back)
+		heard(true)
 		if got := a.at(); got.X > p.X+5 || got.X < p.X-5 {
 			t.Errorf("Alice comes back at %+v, her bed is at %+v", got, foot)
 		}
-		r.must(fmt.Sprintf("setblock %d %d %d minecraft:air", foot.X, foot.Y, foot.Z))
-		r.must("kill Alice")
-		a.push(in.Respawn{})
-		r.until("her second return", back)
-		if !has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "spawn.not_valid") }) {
-			t.Error("nobody tells Alice that her bed is gone")
+		home := who.body.Home
+		for i, spoils := range []string{
+			fmt.Sprintf("fill %d %d %d %d %d %d minecraft:stone keep", foot.X-3, foot.Y, foot.Z-3, foot.X+4, foot.Y+3, foot.Z+3),
+			fmt.Sprintf("setblock %d %d %d minecraft:air", foot.X, foot.Y, foot.Z),
+		} {
+			r.do(func() { r.entities.SetHome(who.body, home, entities.HomeByCommand) })
+			r.must(spoils)
+			r.must("tp Alice 40 20 40")
+			r.must("kill Alice")
+			a.push(in.Respawn{})
+			r.until("her return after "+spoils, back)
+			heard(false)
+			told := 0
+			for _, m := range a.read() {
+				if m, ok := m.(*out.SystemChat); ok && strings.Contains(plain(m.Text), "spawn.not_valid") {
+					told++
+				}
+			}
+			if told != i+1 {
+				t.Errorf("after %s Alice has heard %d times that her bed is gone", spoils, told)
+			}
 		}
 	})
 }

@@ -541,7 +541,12 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public Location getPotentialRespawnLocation() {
-        Loc place = ask(Live.core()::playerRespawnAt);
+        return respawnPlace(false);
+    }
+
+    /** The block of the bed or anchor, or where the player would stand beside it. */
+    final Location respawnPlace(boolean stands) {
+        Loc place = ask(id -> Live.core().playerRespawnAt(id, stands));
         return place == null ? null : Places.toJava(place);
     }
 

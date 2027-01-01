@@ -101,30 +101,29 @@ func TestHomeOfPlayer(t *testing.T) {
 		if err := core.EntitySetMeta(c.id, "respawn", home); err != nil {
 			t.Fatal(err)
 		}
-		if at, err := core.PlayerRespawnAt(c.id); err != nil || at == nil || *at != (Loc{W: 1, X: 1, Y: 2, Z: 3, Yaw: 90}) {
+		if at, err := core.PlayerRespawnAt(c.id, false); err != nil || at == nil || *at != (Loc{W: 1, X: 1, Y: 2, Z: 3, Yaw: 90}) {
 			t.Errorf("home %+v, %v", at, err)
 		}
-		forced := func() bool {
-			v, err := core.EntityMeta(c.id, "forcedHome")
-			if err != nil {
-				t.Error(err)
+		free := true
+		r.api.game.Home = func(p *entities.Player) (entities.Place, bool) {
+			return entities.Place{Level: r.levels[1], Pos: p.Home.Pos.Foot(), Rot: geom.Rot{Yaw: 90}}, free
+		}
+		if at, err := core.PlayerRespawnAt(c.id, true); err != nil || at == nil || *at != (Loc{W: 1, X: 1.5, Y: 2, Z: 3.5, Yaw: 90}) {
+			t.Errorf("the player would stand at %+v, %v", at, err)
+		}
+		if free = false; true {
+			if at, err := core.PlayerRespawnAt(c.id, true); err != nil || at != nil {
+				t.Errorf("without room the player would stand at %+v, %v", at, err)
 			}
-			return v.(*nbt.Compound).Len() != 0
-		}
-		if !forced() {
-			t.Error("the home needs a bed")
-		}
-		if err := core.EntitySetMeta(c.id, "respawn", home.Clone().PutBool("forced", false)); err != nil || forced() {
-			t.Errorf("the home needs no bed, %v", err)
 		}
 		r.wantErr("a home in no world", core.EntitySetMeta(c.id, "respawn", home.Clone().Put("dimension", "a:b")), ErrArgument)
 		if err := core.EntitySetMeta(c.id, "respawn", nbt.NewCompound()); err != nil {
 			t.Error(err)
 		}
-		if at, _ := core.PlayerRespawnAt(c.id); at != nil {
+		if at, _ := core.PlayerRespawnAt(c.id, false); at != nil {
 			t.Errorf("home %+v", at)
 		}
-		if forced() {
+		if at, _ := core.PlayerRespawnAt(c.id, true); at != nil {
 			t.Error("there is a home")
 		}
 	})

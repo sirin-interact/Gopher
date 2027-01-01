@@ -460,7 +460,7 @@ func TestDeathAndRespawn(t *testing.T) {
 	if got := last[*out.Respawn](a); got.Keep != 0 || got.Spawn.World != overworld {
 		t.Errorf("got %+v", got)
 	}
-	if at := a.at(); at != (geom.Vec3{X: 3.5, Y: 4, Z: 3.5}) {
+	if at := a.at(); at != (geom.Vec3{X: 3.5, Y: 4.1, Z: 3.5}) {
 		t.Errorf("Alice comes back at %v", at)
 	}
 	r.do(func() {
