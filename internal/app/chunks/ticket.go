@@ -25,6 +25,7 @@ type chunk struct {
 	pos      geom.ChunkPos
 	state    state
 	active   bool
+	works    bool  // its blocks run, those of an active one do as well
 	near     uint8 // finished chunks in the 3x3 around it, valid while it is loaded
 	mobs     bool  // its file holds entities
 	stale    bool  // it is in Service.stale, unless it was saved since then
@@ -33,6 +34,7 @@ type chunk struct {
 	loads    int32 // holders
 	creators int32 // holders that want it generated if need be
 	ticks    int32
+	ring     int32  // holders of its blocks
 	index    int    // in level.loaded
 	leaves   uint64 // tick at which it goes if nobody has come back
 	column   *world.Column
@@ -66,6 +68,14 @@ type Ticket struct {
 type area struct {
 	at             geom.ChunkPos
 	radius, active int32
+}
+
+// works is how far away blocks run: one chunk farther than everything else.
+func (a area) works() int32 {
+	if a.active < 0 {
+		return -1
+	}
+	return a.active + 1
 }
 
 func within(p, at geom.ChunkPos, radius int32) bool {
@@ -107,8 +117,8 @@ func outside(at geom.ChunkPos, radius int32, old geom.ChunkPos, except int32, f 
 	}
 }
 
-// Ticket loads the chunks up to radius away. Those up to active away run; -1 means none. Running chunks need their neighbours,
-// so radius is at least active+1.
+// Ticket loads the chunks up to radius away. Those up to active away run, and the blocks of those around them; -1 means none. What
+// runs needs its neighbours, so radius is at least active+2 then.
 func (s *Service) Ticket(l *tick.Level, at geom.ChunkPos, radius, active int) *Ticket {
 	t := &Ticket{s: s, level: s.of(l), area: area{at: at, radius: -1, active: -1}}
 	t.Resize(radius, active)
@@ -123,7 +133,7 @@ func (t *Ticket) Move(at geom.ChunkPos) {
 }
 
 func (t *Ticket) Resize(radius, active int) {
-	t.set(area{t.at, int32(max(radius, active+1)), int32(active)})
+	t.set(area{t.at, int32(radius), int32(active)})
 }
 
 // Release lets go of all chunks. The ticket may be used again.
@@ -131,6 +141,9 @@ func (t *Ticket) Release() { t.set(area{t.at, -1, -1}) }
 
 func (t *Ticket) set(now area) {
 	was, s, lv, create := t.area, t.s, t.level, !t.modest
+	if now.active >= 0 {
+		now.radius = max(now.radius, now.works()+1)
+	}
 	if t.area = now; lv.closed.Load() {
 		return
 	}
@@ -142,16 +155,20 @@ func (t *Ticket) set(now area) {
 			t.waits = append(t.waits, c)
 		}
 	})
-	outside(now.at, now.active, was.at, was.active, func(p geom.ChunkPos) {
-		c := lv.chunks[p]
-		c.ticks++
-		lv.refresh(c)
-	})
-	outside(was.at, was.active, now.at, now.active, func(p geom.ChunkPos) {
-		c := lv.chunks[p]
-		c.ticks--
-		lv.refresh(c)
-	})
+	count := func(at, old area, by int32) {
+		outside(at.at, at.works(), old.at, old.works(), func(p geom.ChunkPos) {
+			c := lv.chunks[p]
+			c.ring += by
+			lv.refresh(c)
+		})
+		outside(at.at, at.active, old.at, old.active, func(p geom.ChunkPos) {
+			c := lv.chunks[p]
+			c.ticks += by
+			lv.refresh(c)
+		})
+	}
+	count(now, was, 1)
+	count(was, now, -1)
 	var idle []*request
 	outside(was.at, was.radius, now.at, now.radius, func(p geom.ChunkPos) {
 		if c := lv.chunks[p]; s.leave(lv, c, create) {
@@ -178,9 +195,9 @@ func (s *Service) Viewers(simulation func(*tick.Level) int) *Viewers {
 }
 
 // View replaces what a player asked for before. It never adds or removes chunks at once. With makes unset only those come that
-// have been made before.
+// have been made before. Who sees only a few still keeps as many running.
 func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool) {
-	old, active := v.tickets[viewer], min(cmp.Or(int(alive), v.simulation(l)), int(radius)-1)
+	old, active := v.tickets[viewer], cmp.Or(int(alive), v.simulation(l))
 	if old != nil && old.level.Level == l && old.modest != makes {
 		old.set(area{center, radius, int32(active)})
 		return
@@ -260,7 +277,8 @@ func (s *Service) forget(r *request) {
 
 // refresh starts or stops a chunk whose tickets or neighbours have changed.
 func (lv *level) refresh(c *chunk) {
-	active := c.ticks > 0 && c.near == 9 && c.state == loaded
+	c.works = c.ring > 0 && c.near == 9 && c.state == loaded
+	active := c.works && c.ticks > 0
 	if active == c.active {
 		return
 	}
@@ -314,6 +332,13 @@ func (s *Service) Active(l *tick.Level, p geom.ChunkPos) bool {
 	lv := s.of(l)
 	c := lv.chunks[p]
 	return c != nil && c.active && !lv.resting
+}
+
+// Works is Active for the blocks alone: for their scheduled ticks and events and for block entities.
+func (s *Service) Works(l *tick.Level, p geom.ChunkPos) bool {
+	lv := s.of(l)
+	c := lv.chunks[p]
+	return c != nil && c.works && !lv.resting
 }
 
 // Rest lets the blocks and entities of a whole level stand still, or go on.

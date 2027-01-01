@@ -395,10 +395,13 @@ func (e *events) Completing(ctx context.Context, _ *Player, line string, c *Comp
 	return e.completing(ctx, line, c)
 }
 
-type tickets struct{ open map[uint32]bool }
+type tickets struct {
+	open  map[uint32]bool
+	alive int32 // what was asked for last
+}
 
-func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _, _ int32, _ bool) {
-	t.open[id] = true
+func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _, alive int32, _ bool) {
+	t.open[id], t.alive = true, alive
 }
 func (t *tickets) Forget(id uint32) { delete(t.open, id) }
 
@@ -536,7 +539,7 @@ func plainText(t text.Text) string {
 func newRig(tb testing.TB, change func(*Options)) *rig {
 	tb.Helper()
 	r := &rig{TB: tb, loop: &loop{}, game: &game{}, commands: &commands{}, plugin: &events{}, tape: &publishtest.Tape{Protocol: 779},
-		tickets: &tickets{map[uint32]bool{}}, store: &players{}, log: &testLog{}}
+		tickets: &tickets{open: map[uint32]bool{}}, store: &players{}, log: &testLog{}}
 	r.access = Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}
 	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
 	if err != nil {

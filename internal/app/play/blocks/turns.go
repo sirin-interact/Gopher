@@ -284,7 +284,7 @@ func (t *ticker) column(l *level) *world.Column {
 
 func (l *level) runTicker(t *ticker) {
 	c := t.column(l)
-	if t.gone = c == nil; t.gone || !l.ends.Holds(t.at) || !l.active(c) {
+	if t.gone = c == nil; t.gone || !l.ends.Holds(t.at) || !l.works(c) {
 		return
 	}
 	s := t.block

@@ -272,7 +272,7 @@ func (b *Blocks) runVibrations(*tick.Tick) {
 			if !l.listens(e) {
 				continue
 			}
-			if d, ok := e.entity.Data.(*sculk); ok && (!b.active(l.Level, e.at.Chunk()) || !l.ends.Holds(e.at) || l.approach(e, d)) {
+			if d, ok := e.entity.Data.(*sculk); ok && (!b.works(l.Level, e.at.Chunk()) || !l.ends.Holds(e.at) || l.approach(e, d)) {
 				l.stirred = append(l.stirred, e)
 			} else {
 				e.listed = false
