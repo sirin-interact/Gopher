@@ -283,6 +283,7 @@ func TestTreasureMaps(t *testing.T) { oneByOne(t, testTreasureMaps) }
 
 func testTreasureMaps(t *testing.T, k *kit) {
 	r := k.startLand(t, k.landFolder(t, "difficulty=peaceful\n"))
+	r.command("gamerule fall_damage false") // she falls until there is a floor
 	alice := r.join(client.Options{Name: "Alice"})
 	at := geom.BlockPos{X: 8, Y: 280, Z: 8}
 	r.command("minecraft:tp Alice 6.5 280 8.5")

@@ -334,6 +334,7 @@ const byCommand = "COMMAND"
 type mover struct{ *Game }
 
 func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
+	defer entities.KeepFall(e)()
 	came := e
 	if p := m.personOf(e); p != nil {
 		if !p.session.Teleport(session.Place(to), byCommand) {
@@ -348,7 +349,7 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 		m.blocks.Track(to.Level, came)
 	}
 	// It goes on along the axes that were given as offsets, but it neither rises nor falls. Plugins may name the same cause for theirs.
-	m.entities.Brake(came, entities.Fallen(came), to.Relative&keepsSpeedX != 0, false, to.Relative&keepsSpeedZ != 0)
+	m.entities.Brake(came, to.Relative&keepsSpeedX != 0, false, to.Relative&keepsSpeedZ != 0)
 	return came
 }
 
