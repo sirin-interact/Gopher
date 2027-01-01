@@ -152,6 +152,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
+	r.recallHaven(place)
 	if r.settle(place); place.closed {
 		return nil, errors.New("a plugin has closed the world again")
 	}
