@@ -22,8 +22,9 @@ type behavior struct {
 	followed func(l *level, p pos, s state, c *placing)
 
 	stands func(l *level, p pos, s state) bool
-	needs  sides // where stands looks, all sides when it is zero
-	slow   bool  // it falls a tick after it lost its hold
+	needs  sides                        // where stands looks, all sides when it is zero
+	leans  func(l *level, s state) face // instead of needs where the state tells the side
+	slow   bool                         // it falls a tick after it lost its hold
 
 	placed   func(l *level, p pos, s, old state, moved bool)
 	removed  func(l *level, p pos, s state, moved bool)
@@ -146,6 +147,14 @@ func (b *behavior) is(t traits) bool { return b.traits&t != 0 }
 type sides uint8
 
 func (s sides) has(f face) bool { return s == 0 || s>>f&1 != 0 }
+
+// watches reports whether a change at a side can take the hold of a block away.
+func (k *kind) watches(l *level, s state, side face) bool {
+	if k.stands == nil || k.leans != nil && k.leans(l, s) != side {
+		return false
+	}
+	return k.leans != nil || k.needs.has(side)
+}
 
 const everyDoor = sides(1<<(geom.East+1) - 1)
 

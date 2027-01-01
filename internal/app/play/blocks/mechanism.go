@@ -312,7 +312,7 @@ func (l *level) bears(p pos) bool {
 	if m := l.movingAt(p); m != nil && m.progress >= 1 {
 		return l.b.table.Hides(l.b.table.Info(m.state).Collision, geom.Up, &block.Side)
 	}
-	return l.b.table.Sturdy(l.get(p), geom.Up, block.Rigid)
+	return l.firm(p, geom.Up, block.Rigid)
 }
 
 func (l *level) railHeld(p pos, s state) bool {

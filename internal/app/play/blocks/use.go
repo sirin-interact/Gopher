@@ -781,7 +781,9 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, by Player, costs 
 		l.wake(at, now)
 	default:
 		if !t.Any(s, registry.Air|registry.Liquid) {
-			l.destroy(at, true)
+			if l.destroy(at, true); l.get(at) != s && !t.Any(l.get(at), registry.Air|registry.Liquid) { // somebody has put something else there
+				return false
+			}
 		}
 		if !l.set(at, fluid, notify) && l.get(at) != fluid {
 			return false
