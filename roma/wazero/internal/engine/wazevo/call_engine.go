@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/wazero/api"
 	"github.com/sirin-interact/gopher/roma/wazero/experimental"
 	"github.com/sirin-interact/gopher/roma/wazero/internal/engine/wazevo/wazevoapi"
-	"github.com/sirin-interact/gopher/roma/wazero/internal/expctxkeys"
 	"github.com/sirin-interact/gopher/roma/wazero/internal/internalapi"
 	"github.com/sirin-interact/gopher/roma/wazero/internal/wasm"
 	"github.com/sirin-interact/gopher/roma/wazero/internal/wasmdebug"
@@ -30,6 +28,8 @@ type (
 		// executable is the pointer to the executable code for this function.
 		executable         *byte
 		preambleExecutable *byte
+		// host runs when code calls a function of the host: with its number among those of its module, and its arguments, which its results replace.
+		host func(index int, stack []uint64)
 		// parent is the *moduleEngine from which this callEngine is created.
 		parent *moduleEngine
 		// indexInModule is the index of the function in the module.
@@ -229,6 +229,9 @@ func (c *callEngine) addFrame(builder wasmdebug.ErrorBuilder, addr uintptr) (def
 	return
 }
 
+// SetHost says what runs in place of all functions of the host. Those that were given to their module only tell the types.
+func (c *callEngine) SetHost(f func(index int, stack []uint64)) { c.host = f }
+
 // CallWithStack implements api.Function.
 func (c *callEngine) CallWithStack(ctx context.Context, paramResultStack []uint64) (err error) {
 	if c.sizeOfParamResultSlice > len(paramResultStack) {
@@ -238,114 +241,26 @@ func (c *callEngine) CallWithStack(ctx context.Context, paramResultStack []uint6
 }
 
 // CallWithStack implements api.Function.
-func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint64) (err error) {
-	snapshotEnabled := ctx.Value(expctxkeys.EnableSnapshotterKey{}) != nil
-	if snapshotEnabled {
-		ctx = context.WithValue(ctx, expctxkeys.SnapshotterKey{}, c)
-	}
-
-	if wazevoapi.StackGuardCheckEnabled {
-		defer func() {
-			wazevoapi.CheckStackGuardPage(c.stack)
-		}()
-	}
-
-	p := c.parent
-	ensureTermination := p.parent.ensureTermination
-	m := p.module
-	if ensureTermination {
-		select {
-		case <-ctx.Done():
-			// If the provided context is already done, close the module and return the error.
-			m.CloseWithCtxErr(ctx)
-			return m.FailIfClosed()
-		default:
-		}
-	}
-
-	// Clear any stale try_table handlers from a previous call.
-	c.tryHandlers = c.tryHandlers[:0]
-
+func (c *callEngine) callWithStack(_ context.Context, paramResultStack []uint64) (err error) {
 	var paramResultPtr *uint64
 	if len(paramResultStack) > 0 {
 		paramResultPtr = &paramResultStack[0]
-	}
-	defer func() {
-		r := recover()
-		if s, ok := r.(*snapshot); ok {
-			// A snapshot that wasn't handled was created by a different call engine possibly from a nested wasm invocation,
-			// let it propagate up to be handled by the caller.
-			panic(s)
-		}
-		if r != nil {
-			type listenerForAbort struct {
-				def api.FunctionDefinition
-				lsn experimental.FunctionListener
-			}
-
-			var listeners []listenerForAbort
-			builder := wasmdebug.NewErrorBuilder()
-			if c.execCtx.stackPointerBeforeGoCall != nil {
-				def, lsn := c.addFrame(builder, uintptr(unsafe.Pointer(c.execCtx.goCallReturnAddress)))
-				if lsn != nil {
-					listeners = append(listeners, listenerForAbort{def, lsn})
-				}
-				returnAddrs := unwindStack(
-					uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)),
-					c.execCtx.framePointerBeforeGoCall,
-					c.stackTop,
-					nil,
-				)
-				if len(returnAddrs) > 1 {
-					for _, retAddr := range returnAddrs[:len(returnAddrs)-1] { // the last return addr is the trampoline, so we skip it.
-						def, lsn = c.addFrame(builder, retAddr)
-						if lsn != nil {
-							listeners = append(listeners, listenerForAbort{def, lsn})
-						}
-					}
-				}
-			}
-			err = builder.FromRecovered(r)
-
-			for _, lsn := range listeners {
-				lsn.lsn.Abort(ctx, m, lsn.def, err)
-			}
-		} else {
-			if err != wasmruntime.ErrRuntimeStackOverflow { // Stackoverflow case shouldn't be panic (to avoid extreme stack unwinding).
-				err = c.parent.module.FailIfClosed()
-			}
-		}
-
-		if err != nil {
-			// Ensures that we can reuse this callEngine even after an error.
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			c.tryHandlers = c.tryHandlers[:0]
-		}
-	}()
-
-	if ensureTermination {
-		done := m.CloseModuleOnCanceledOrTimeout(ctx)
-		defer done()
-	}
-
-	if c.stackTop&(16-1) != 0 {
-		panic("BUG: stack must be aligned to 16 bytes")
 	}
 	entrypoint(c.preambleExecutable, c.executable, c.execCtxPtr, c.parent.opaquePtr, paramResultPtr, c.stackTop)
 	for {
 		switch ec := c.execCtx.exitCode; ec & wazevoapi.ExitCodeMask {
 		case wazevoapi.ExitCodeOK:
 			return nil
+		case wazevoapi.ExitCodeCallGoModuleFunction:
+			c.host(wazevoapi.GoFunctionIndexFromExitCode(ec), goCallStackView(c.execCtx.stackPointerBeforeGoCall))
+			c.execCtx.exitCode = wazevoapi.ExitCodeOK
+			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
+				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
 		case wazevoapi.ExitCodeGrowStack:
 			oldsp := uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall))
 			oldTop := c.stackTop
 			oldStack := c.stack
-			var newsp, newfp uintptr
-			if wazevoapi.StackGuardCheckEnabled {
-				newsp, newfp, err = c.growStackWithGuarded()
-			} else {
-				newsp, newfp, err = c.growStack()
-			}
+			newsp, newfp, err := c.growStack()
 			if err != nil {
 				return err
 			}
@@ -354,289 +269,12 @@ func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint6
 			runtime.KeepAlive(oldStack)
 			c.execCtx.exitCode = wazevoapi.ExitCodeOK
 			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr, newsp, newfp)
-		case wazevoapi.ExitCodeGrowMemory:
-			mod := c.callerModuleInstance()
-			mem := mod.MemoryInstance
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			argRes := &s[0]
-			if res, ok := mem.Grow(uint32(*argRes)); !ok {
-				*argRes = uint64(0xffffffff) // = -1 in signed 32-bit integer.
-			} else {
-				*argRes = uint64(res)
-			}
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr, uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeTableGrow:
-			mod := c.callerModuleInstance()
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			tableIndex, num, ref := uint32(s[0]), uint32(s[1]), uintptr(s[2])
-			table := mod.Tables[tableIndex]
-			s[0] = uint64(uint32(int32(table.Grow(num, ref))))
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCallGoFunction:
-			index := wazevoapi.GoFunctionIndexFromExitCode(ec)
-			f := hostModuleGoFuncFromOpaque[api.GoFunction](index, c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			func() {
-				if snapshotEnabled {
-					defer snapshotRecoverFn(c)
-				}
-				f.Call(ctx, goCallStackView(c.execCtx.stackPointerBeforeGoCall))
-			}()
-			// Back to the native code.
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCallGoFunctionWithListener:
-			index := wazevoapi.GoFunctionIndexFromExitCode(ec)
-			f := hostModuleGoFuncFromOpaque[api.GoFunction](index, c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			listeners := hostModuleListenersSliceFromOpaque(c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			// Call Listener.Before.
-			callerModule := c.callerModuleInstance()
-			listener := listeners[index]
-			hostModule := hostModuleFromOpaque(c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			def := hostModule.FunctionDefinition(wasm.Index(index))
-			listener.Before(ctx, callerModule, def, s, c.stackIterator(true))
-			// Call into the Go function.
-			func() {
-				if snapshotEnabled {
-					defer snapshotRecoverFn(c)
-				}
-				f.Call(ctx, s)
-			}()
-			// Call Listener.After.
-			listener.After(ctx, callerModule, def, s)
-			// Back to the native code.
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCallGoModuleFunction:
-			index := wazevoapi.GoFunctionIndexFromExitCode(ec)
-			f := hostModuleGoFuncFromOpaque[api.GoModuleFunction](index, c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			mod := c.callerModuleInstance()
-			func() {
-				if snapshotEnabled {
-					defer snapshotRecoverFn(c)
-				}
-				f.Call(ctx, mod, goCallStackView(c.execCtx.stackPointerBeforeGoCall))
-			}()
-			// Back to the native code.
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCallGoModuleFunctionWithListener:
-			index := wazevoapi.GoFunctionIndexFromExitCode(ec)
-			f := hostModuleGoFuncFromOpaque[api.GoModuleFunction](index, c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			listeners := hostModuleListenersSliceFromOpaque(c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			// Call Listener.Before.
-			callerModule := c.callerModuleInstance()
-			listener := listeners[index]
-			hostModule := hostModuleFromOpaque(c.execCtx.goFunctionCallCalleeModuleContextOpaque)
-			def := hostModule.FunctionDefinition(wasm.Index(index))
-			listener.Before(ctx, callerModule, def, s, c.stackIterator(true))
-			// Call into the Go function.
-			func() {
-				if snapshotEnabled {
-					defer snapshotRecoverFn(c)
-				}
-				f.Call(ctx, callerModule, s)
-			}()
-			// Call Listener.After.
-			listener.After(ctx, callerModule, def, s)
-			// Back to the native code.
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCallListenerBefore:
-			stack := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			index := wasm.Index(stack[0])
-			mod := c.callerModuleInstance()
-			listener := mod.Engine.(*moduleEngine).listeners[index]
-			def := mod.Source.FunctionDefinition(index + mod.Source.ImportFunctionCount)
-			listener.Before(ctx, mod, def, stack[1:], c.stackIterator(false))
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCallListenerAfter:
-			stack := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			index := wasm.Index(stack[0])
-			mod := c.callerModuleInstance()
-			listener := mod.Engine.(*moduleEngine).listeners[index]
-			def := mod.Source.FunctionDefinition(index + mod.Source.ImportFunctionCount)
-			listener.After(ctx, mod, def, stack[1:])
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeCheckModuleExitCode:
-			// Note: this operation must be done in Go, not native code. The reason is that
-			// native code cannot be preempted and that means it can block forever if there are not
-			// enough OS threads (which we don't have control over).
-			if err := m.FailIfClosed(); err != nil {
-				panic(err)
-			}
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeRefFunc:
-			mod := c.callerModuleInstance()
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			funcIndex := wasm.Index(s[0])
-			ref := mod.Engine.FunctionInstanceReference(funcIndex)
-			s[0] = uint64(ref)
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeMemoryWait32:
-			mod := c.callerModuleInstance()
-			mem := mod.MemoryInstance
-			if !mem.Shared {
-				panic(wasmruntime.ErrRuntimeExpectedSharedMemory)
-			}
-
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			timeout, exp, addr := int64(s[0]), uint32(s[1]), uintptr(s[2])
-			base := uintptr(unsafe.Pointer(&mem.Buffer[0]))
-
-			offset := uint32(addr - base)
-			res := mem.Wait32(offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint32 {
-				addr := unsafe.Add(unsafe.Pointer(&mem.Buffer[0]), offset)
-				return atomic.LoadUint32((*uint32)(addr))
-			})
-			s[0] = res
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeMemoryWait64:
-			mod := c.callerModuleInstance()
-			mem := mod.MemoryInstance
-			if !mem.Shared {
-				panic(wasmruntime.ErrRuntimeExpectedSharedMemory)
-			}
-
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			timeout, exp, addr := int64(s[0]), uint64(s[1]), uintptr(s[2])
-			base := uintptr(unsafe.Pointer(&mem.Buffer[0]))
-
-			offset := uint32(addr - base)
-			res := mem.Wait64(offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint64 {
-				addr := unsafe.Add(unsafe.Pointer(&mem.Buffer[0]), offset)
-				return atomic.LoadUint64((*uint64)(addr))
-			})
-			s[0] = uint64(res)
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeMemoryNotify:
-			mod := c.callerModuleInstance()
-			mem := mod.MemoryInstance
-
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			count, addr := uint32(s[0]), s[1]
-			offset := uint32(uintptr(addr) - uintptr(unsafe.Pointer(&mem.Buffer[0])))
-			res := mem.Notify(offset, count)
-			s[0] = uint64(res)
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
 		case wazevoapi.ExitCodeUnreachable:
-			panic(wasmruntime.ErrRuntimeUnreachable)
-		case wazevoapi.ExitCodeMemoryOutOfBounds:
-			panic(wasmruntime.ErrRuntimeOutOfBoundsMemoryAccess)
-		case wazevoapi.ExitCodeTableOutOfBounds:
-			panic(wasmruntime.ErrRuntimeInvalidTableAccess)
-		case wazevoapi.ExitCodeIndirectCallNullPointer:
-			panic(wasmruntime.ErrRuntimeInvalidTableAccess)
-		case wazevoapi.ExitCodeIndirectCallTypeMismatch:
-			panic(wasmruntime.ErrRuntimeIndirectCallTypeMismatch)
-		case wazevoapi.ExitCodeIntegerOverflow:
-			panic(wasmruntime.ErrRuntimeIntegerOverflow)
-		case wazevoapi.ExitCodeIntegerDivisionByZero:
-			panic(wasmruntime.ErrRuntimeIntegerDivideByZero)
-		case wazevoapi.ExitCodeInvalidConversionToInteger:
-			panic(wasmruntime.ErrRuntimeInvalidConversionToInteger)
-		case wazevoapi.ExitCodeUnalignedAtomic:
-			panic(wasmruntime.ErrRuntimeUnalignedAtomic)
-		case wazevoapi.ExitCodeThrowAlloc:
-			// Allocate the Exception heap object sized exactly to the tag's
-			// param count. Sets exceptionParamsPtr so compiled code can
-			// store params, and returns the exnref via the stack slot.
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			tagIndex := int(s[0])
-			mod := c.callerModuleInstance()
-			tag := mod.Tags[tagIndex]
-			nParams := len(tag.Type.Params)
-			exn := &wasm.Exception{Tag: tag, Params: make([]uint64, nParams)}
-			c.pendingException = exn // GC root: keeps exn alive while compiled code writes params
-			if nParams > 0 {
-				c.execCtx.exceptionParamsPtr = uintptr(unsafe.Pointer(&exn.Params[0]))
-			}
-			// Return the exnref to compiled code via the stack slot.
-			s[0] = uint64(uintptr(unsafe.Pointer(exn)))
 			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeThrow:
-			// Throw trampoline: (execCtx, exnref) → ().
-			// Reads the exnref from the stack, searches for a matching handler.
-			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			// Read the Exception pointer directly from the uint64 value to avoid
-			// conversion from uintptr into unsafe.Pointer, which triggers checkptr.
-			exn := *(**wasm.Exception)(unsafe.Pointer(&s[0]))
-			if !c.doHandleException(exn) {
-				panic(wasmruntime.ErrRuntimeUncaughtException)
-			}
-			if len(exn.Params) > 0 {
-				c.execCtx.exceptionParamsPtr = uintptr(unsafe.Pointer(&exn.Params[0]))
-			}
-			c.execCtx.exceptionPtr = uintptr(unsafe.Pointer(exn))
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeNullReference:
-			panic(wasmruntime.ErrRuntimeNullReference)
-		case wazevoapi.ExitCodeTryTableEnter:
-			// Save current state as a try handler checkpoint using stack cloning
-			// (same approach as experimental.Snapshot).
-			// The encoded exit code (with tryTableID in upper bits) is on the
-			// Go call stack as the second trampoline argument, not in execCtx.exitCode.
-			tryTableEnterStack := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
-			catchClauseTableIdx := wazevoapi.TryTableIDFromExitCode(wazevoapi.ExitCode(tryTableEnterStack[0]))
-			mod := c.callerModuleInstance()
-			me := mod.Engine.(*moduleEngine)
-			clauses := me.parent.catchClauseTable[catchClauseTableIdx]
-			returnAddress := c.execCtx.goCallReturnAddress
-			oldTop, oldSp := c.stackTop, uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall))
-			newSP, newFP, newTop, newStack := c.cloneStack(uintptr(len(c.stack)) + 16)
-			adjustClonedStack(oldSp, oldTop, newSP, newFP, newTop)
-			c.tryHandlers = append(c.tryHandlers, tryHandler{
-				sp:             newSP,
-				fp:             newFP,
-				top:            newTop,
-				returnAddress:  returnAddress,
-				savedRegisters: c.execCtx.savedRegisters,
-				stack:          newStack,
-				catchClauses:   clauses,
-				moduleInstance: mod,
-			})
-			// Set clauseIdx = -1 (no exception) in execCtx for the compiled code
-			// to read after the trampoline returns.
-			c.execCtx.caughtExceptionClauseIdx = -1
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
-		case wazevoapi.ExitCodeTryTableLeave:
-			// Pop the most recent try handler.
-			if len(c.tryHandlers) > 0 {
-				c.tryHandlers = c.tryHandlers[:len(c.tryHandlers)-1]
-			}
-			c.execCtx.exitCode = wazevoapi.ExitCodeOK
-			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
-				uintptr(unsafe.Pointer(c.execCtx.stackPointerBeforeGoCall)), c.execCtx.framePointerBeforeGoCall)
+			return wasmruntime.ErrRuntimeUnreachable
 		default:
-			panic("BUG")
+			c.execCtx.exitCode = wazevoapi.ExitCodeOK
+			return fmt.Errorf("compiled code has ended with %d", ec)
 		}
 	}
 }

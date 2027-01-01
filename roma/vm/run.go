@@ -28,6 +28,7 @@ const (
 	vtablesAt  = blocksAt + 128<<10 // for each class the address of the slots of its vtable
 	mirrorsAt  = blocksAt + 384<<10 // for each class its java.lang.Class
 	sizesAt    = blocksAt + 48<<10  // heap.Sizes
+	arraysAt   = blocksAt + 640<<10 // for each class a byte: the shift of an array, with 16 for primitive elements and 32 for references, 0 for others
 	fenceAt    = blocksAt + 8       // written where only the order matters
 	slotsAt    = blocksAt + 768<<10 // for each method its slot in the function table, 0 while it is not compiled
 
@@ -57,9 +58,12 @@ type jit struct {
 	closed  bool
 	stop    chan struct{} // closed at the end
 	workers sync.WaitGroup
-	next    uint32 // free slot
-	entries map[string]*entry
-	making  sync.Mutex // for entries
+	next    uint32            // free slot
+	stubs   map[string]uint32 // slots of the code that calls methods of a shape from Go, guarded by making
+	making  sync.Mutex
+	door    api.Module
+	calls   []api.GoModuleFunc // what Go does for code, by the constants in emit.go
+	onloop  uint32             // the stub for code that begins at a loop
 	modules atomic.Uint64
 	sigs    []hostFunc
 	counts  map[string]int
@@ -71,11 +75,6 @@ type jit struct {
 type job struct {
 	m   *Method
 	osr int32
-}
-
-// entry makes calls from Go for one shape of methods.
-type entry struct {
-	mod api.Module
 }
 
 // threads give compiled code only their address
@@ -127,7 +126,7 @@ func (s space) Reallocate(n uint64) []byte { return unsafe.Slice((*byte)(s.vm.Ba
 func (s space) Free()                      {}
 
 func (j *jit) start(vm *VM) error {
-	j.vm, j.changed, j.entries, j.next, j.counts = vm, sync.NewCond(&j.mu), map[string]*entry{}, 1, map[string]int{}
+	j.vm, j.changed, j.stubs, j.next, j.counts = vm, sync.NewCond(&j.mu), map[string]uint32{}, 1, map[string]int{}
 	j.warm, j.hot, j.loops = warmCalls, hotCalls, hotLoops
 	if vm.Options.Eager {
 		j.warm, j.hot, j.loops = 1, 3, 1
@@ -171,6 +170,7 @@ func (j *jit) start(vm *VM) error {
 				g(ctx, m, s)
 			}
 		}
+		j.calls = append(j.calls, f.f)
 		h.NewFunctionBuilder().WithGoModuleFunction(f.f, types(f.params), types(f.results)).Export(f.name)
 	}
 	if _, err := h.Instantiate(j.ctx); err != nil {
@@ -184,6 +184,13 @@ func (j *jit) start(vm *VM) error {
 	}
 	for i, x := range heap.Sizes() {
 		*(*uint32)(vm.at(sizesAt + uint32(i)*4)) = x
+	}
+	if err := j.gate(); err != nil {
+		return fmt.Errorf("start the compiler: %w", err)
+	}
+	var err error
+	if j.onloop, err = j.stub(osrShape); err != nil {
+		return fmt.Errorf("start the compiler: %w", err)
 	}
 	j.on = true
 	j.stop = make(chan struct{})
@@ -516,20 +523,17 @@ func (j *jit) compile(k job) (err error) {
 	}
 	if k.osr >= 0 {
 		j.mu.Lock()
-		o := make(map[int32]uint32, len(m.osr))
-		for a, b := range m.osr {
-			o[a] = b
-		}
-		o[k.osr] = slot
-		m.osr = o
+		m.osr[k.osr] = slot
+		o := maps.Clone(m.osr) // others read it without a lock
 		j.mu.Unlock()
 		m.loops.Store(&o)
 		return nil
 	}
-	m.jshape = m.shape()
-	if _, err := j.entry(m.jshape); err != nil {
+	n, err := j.stub(m.shape())
+	if err != nil {
 		return err
 	}
+	m.stub = n // before the slot, which says that it can be used
 	j.install(m, slot)
 	return nil
 }
@@ -593,21 +597,12 @@ func (vm *VM) mirrorVTable(c *Class) bool {
 	return true
 }
 
-// entry returns the module that calls methods of a shape from Go: enter(tp, address of the arguments, slot).
-func (j *jit) entry(shape string) (*entry, error) {
-	j.mu.Lock()
-	e := j.entries[shape]
-	j.mu.Unlock()
-	if e != nil {
-		return e, nil
-	}
+// stub returns a slot with the code that calls methods of a shape from Go: (tp, address of the arguments, slot).
+func (j *jit) stub(shape string) (uint32, error) {
 	j.making.Lock() // one after the other, so that nobody makes the same
 	defer j.making.Unlock()
-	j.mu.Lock()
-	e = j.entries[shape]
-	j.mu.Unlock()
-	if e != nil {
-		return e, nil
+	if n := j.stubs[shape]; n != 0 {
+		return n, nil
 	}
 	mod := &w.Module{}
 	mod.ImportMemory("roma", "memory", memPages, memPages)
@@ -644,35 +639,47 @@ func (j *jit) entry(shape string) (*entry, error) {
 			c.Mem(stores[ret], 0)
 		}
 	}
-	mod.Export("enter", mod.Func(typ, c))
-	x, err := j.runtime.InstantiateWithConfig(j.ctx, mod.Bytes(), wazero.NewModuleConfig().WithName("enter"+shape).WithStartFunctions())
-	if err != nil {
-		return nil, err
-	}
-	e = &entry{mod: x}
 	j.mu.Lock()
-	j.entries[shape] = e
+	n := j.next
+	j.next++
 	j.mu.Unlock()
-	return e, nil
+	mod.Elem(n, mod.Func(typ, c))
+	if err := j.load(j.ctx, mod); err != nil {
+		return 0, err
+	}
+	j.stubs[shape] = n
+	return n, nil
 }
 
 const osrShape = "osr"
 
+// gate is the only way from Go into code: (tp, address of the arguments, slot, slot of the stub).
+func (j *jit) gate() error {
+	mod := &w.Module{}
+	mod.ImportMemory("roma", "memory", memPages, memPages)
+	mod.ImportTable("roma", "table", tableSize, tableSize)
+	c := w.NewCode(4)
+	for i := range uint32(4) {
+		c.Get(i)
+	}
+	c.Indirect(mod.Type([]byte{w.I32, w.I32, w.I32}))
+	mod.Export("enter", mod.Func(mod.Type([]byte{w.I32, w.I32, w.I32, w.I32}), c))
+	m, err := j.runtime.InstantiateWithConfig(j.ctx, mod.Bytes(), wazero.NewModuleConfig().WithName("gate").WithStartFunctions())
+	j.door = m
+	return err
+}
+
 // compiled runs the code in a slot of the function table. Arguments are at locals and end at sp; the result takes the place of the first.
 // locked is an object that has to live as long.
-func (t *Thread) compiled(shape string, slot, locals, sp uint32, locked Ref) {
-	pool := t.enterers[shape]
-	var f api.Function
-	if n := len(pool); n > 0 {
-		f = pool[n-1]
-		t.enterers[shape] = pool[:n-1]
-	} else {
-		e, err := t.VM.jit.entry(shape)
-		if err != nil {
-			panic(err)
-		}
-		f = e.mod.ExportedFunction("enter")
+func (t *Thread) compiled(stub, slot, locals, sp uint32, locked Ref) {
+	if t.nest == len(t.gates) { // one that runs cannot be used again
+		f := t.VM.jit.door.ExportedFunction("enter")
+		f.(interface {
+			SetHost(f func(index int, stack []uint64))
+		}).SetHost(t.VM.jit.host)
+		t.gates = append(t.gates, f)
 	}
+	f := t.gates[t.nest]
 	start := (sp + 7) &^ 7
 	top := t.top32()
 	old := *top
@@ -683,17 +690,14 @@ func (t *Thread) compiled(shape string, slot, locals, sp uint32, locked Ref) {
 	n := len(t.frames)
 	t.frames = append(t.frames, Frame{Locals: start, SP: start, Locked: locked})
 	t.nest++
-	s := [3]uint64{uint64(t.tp), uint64(locals), uint64(slot)}
+	s := &t.passed[t.nest&7]
+	*s = [4]uint64{uint64(t.tp), uint64(locals), uint64(slot), uint64(stub)}
 	if err := f.CallWithStack(t.VM.jit.ctx, s[:]); err != nil {
 		panic(fmt.Sprintf("roma: compiled code has failed: %v\n%s", err, t.where()))
 	}
 	t.nest--
 	t.frames = t.frames[:n]
 	*top, *first = old, before
-	if t.enterers == nil {
-		t.enterers = map[string][]api.Function{}
-	}
-	t.enterers[shape] = append(t.enterers[shape], f)
 }
 
 // each calls f for the frames of compiled code in a part of the stack, the last one first.
@@ -734,7 +738,7 @@ func (t *Thread) loop(f *Frame, word int32) bool {
 		if slot := (*o)[word]; slot != 0 {
 			k := *f
 			t.frames = t.frames[:len(t.frames)-1]
-			t.compiled(osrShape, slot, k.Locals, k.Locals+(uint32(m.Locals)+uint32(m.Stack))*8, k.Locked)
+			t.compiled(t.VM.jit.onloop, slot, k.Locals, k.Locals+(uint32(m.Locals)+uint32(m.Stack))*8, k.Locked)
 			if k.Locked != 0 {
 				t.Unlock(k.Locked)
 			}
@@ -773,6 +777,8 @@ func (vm *VM) Sample(f func(m *Method, compiled bool)) {
 		})
 	}
 }
+
+func (j *jit) host(i int, s []uint64) { j.calls[i](j.ctx, nil, s) }
 
 // keep holds an object that code names for ever.
 func (j *jit) keep(r Ref) {

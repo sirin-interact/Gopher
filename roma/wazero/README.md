@@ -8,6 +8,7 @@ This is a part of [wazero](https://github.com/tetratelabs/wazero) v1.12.0, which
 - An address of 64 bits is one of the process itself, not of the memory.
 - On amd64, addresses that are constants of 2 GiB or more are right.
 - The context of CompileModule can have a function that gets the machine code.
+- Code calls one Go function for everything, which SetHost of a function gives. Listeners, snapshots and the like do not work, and panics stay panics.
 - Calls through the function table do not check the index and the type.
 
 So only run WebAssembly that Roma has made.

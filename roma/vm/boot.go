@@ -63,6 +63,9 @@ func (vm *VM) boot() error {
 	size = min((size+unit-1)&^(unit-1), heapEnd-heapAt)
 	vm.Heap = heap.New(vm.Space, heap.Options{From: heapAt, To: heapAt + uint32(size), Flag: markingAt})
 	vm.statics = staticsAt
+	if err := vm.Space.Commit(0, unit); err != nil { // code may look for the class of null, which is 0
+		return err
+	}
 	if err := vm.Space.Commit(blocksAt, 2<<20); err != nil {
 		return err
 	}

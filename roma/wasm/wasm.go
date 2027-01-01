@@ -206,6 +206,9 @@ func (c *Code) Double(bits uint64) {
 // Mem writes an access to memory. The alignment is a hint, so the smallest is always right.
 func (c *Code) Mem(op byte, offset uint32) { c.Op(op, 0); c.u(offset) }
 
+// Copy moves bytes: to, from, count.
+func (c *Code) Copy() { c.B = append(c.B, 0xfc, 10, 0, 0) }
+
 // Atomic accesses need their natural alignment.
 const (
 	AtomicI32Load   byte = 0x10

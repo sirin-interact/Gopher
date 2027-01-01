@@ -50,10 +50,11 @@ type Thread struct {
 	interrupt   chan struct{} // has an element when somebody has called Interrupt
 	interrupted atomic.Bool   // only for threads without an object in Java
 	timer       *time.Timer
-	spins       int32                     // until the next look at hot loops
-	nest        int                       // calls into compiled code that have not returned
-	enterers    map[string][]api.Function // for such calls, by shape. One that runs cannot be used again
-	fence       uint32                    // written with a locked instruction where the order of memory matters
+	spins       int32          // until the next look at hot loops
+	nest        int            // calls into compiled code that have not returned
+	gates       []api.Function // the ways into it, by nest
+	passed      [8][4]uint64   // their arguments
+	fence       uint32         // written with a locked instruction where the order of memory matters
 }
 
 // reserve is what a thread has left to throw and handle a StackOverflowError.
@@ -137,7 +138,7 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 	}
 	if slot := m.slot.Load(); slot != 0 && t.nest < maxNest {
 		t.sp = sp
-		t.compiled(m.jshape, slot, locals, sp, 0)
+		t.compiled(m.stub, slot, locals, sp, 0)
 		return *t.exc == 0
 	}
 	m.calls++

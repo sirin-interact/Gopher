@@ -119,14 +119,74 @@ func init() {
 		return true
 	}
 	i["java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V"] = func(e *emitter, b *block, n int32, base int) bool {
-		e.before(n, base)
-		e.c.Get(tpArg)
-		for k, x := range []byte{kindRef, kindInt, kindRef, kindInt, kindInt} {
-			e.c.Get(e.operand(base+k, x))
+		c := e.c
+		from, i, to, j, count := e.operand(base, kindRef), e.operand(base+1, kindInt), e.operand(base+2, kindRef), e.operand(base+3, kindInt), e.operand(base+4, kindInt)
+		shift := e.t[2]
+		// Two arrays of the same class with everything inside of them, and references only while the collector does not mark.
+		c.Get(from)
+		c.Mem(w.I32Load, 0) // which is 0 for null
+		c.Tee(e.t[0])
+		c.Get(to)
+		c.Mem(w.I32Load, 0)
+		c.Op(w.I32Eq)
+		c.Get(e.t[0])
+		c.Mem(w.I32Load8U, arraysAt)
+		c.Tee(shift)
+		c.Int(48)
+		c.Int(16)
+		c.Int(0)
+		c.Mem(w.I32Load, markingAt)
+		c.Op(w.I32Eqz, w.Select, w.I32And)
+		c.Int(0)
+		c.Op(w.I32Ne, w.I32And)
+		for _, x := range [][2]uint32{{from, i}, {to, j}} { // place and count are below 2^31, so that the sum does not overflow
+			c.Get(x[1])
+			c.Get(count)
+			c.Op(w.I32Or)
+			c.Int(-1)
+			c.Op(w.I32GtS, w.I32And)
+			c.Get(x[1])
+			c.Get(count)
+			c.Op(w.I32Add)
+			c.Get(x[0])
+			c.Mem(w.I32Load, 8)
+			c.Op(w.I32LeU, w.I32And)
 		}
-		e.c.With(w.Call, hostCopy)
+		c.Begin(w.If, w.Void)
+		e.labels = append(e.labels, label{nil, 0, false})
+		c.Get(shift)
+		c.Int(15)
+		c.Op(w.I32And)
+		c.Set(shift)
+		c.Int(16) // the first element
+		c.Int(12)
+		c.Get(shift)
+		c.Int(3)
+		c.Op(w.I32Eq, w.Select)
+		c.Set(e.t[0])
+		for _, x := range [][2]uint32{{to, j}, {from, i}} {
+			c.Get(x[0])
+			c.Get(e.t[0])
+			c.Op(w.I32Add)
+			c.Get(x[1])
+			c.Get(shift)
+			c.Op(w.I32Shl, w.I32Add)
+		}
+		c.Get(count)
+		c.Get(shift)
+		c.Op(w.I32Shl)
+		c.Copy()
+		c.Op(w.Else)
+		e.aside(n, base)
+		c.Get(tpArg)
+		for k, x := range []byte{kindRef, kindInt, kindRef, kindInt, kindInt} {
+			c.Get(e.operand(base+k, x))
+		}
+		c.With(w.Call, hostCopy)
 		e.close()
 		e.check(b)
+		e.labels = e.labels[:len(e.labels)-1]
+		c.Op(w.End)
 		return true
 	}
 

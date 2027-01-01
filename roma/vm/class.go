@@ -137,8 +137,8 @@ type Method struct {
 
 	// For the compiler. The counter may lose some when several threads call at once.
 	calls    int32
-	slot     atomic.Uint32 // in the function table, 0 while there is no code
-	jshape   string
+	slot     atomic.Uint32             // in the function table, 0 while there is no code
+	stub     uint32                    // the slot of the code that calls it from Go
 	contexts atomic.Pointer[[][]int32] // handlers by context, as the code knows them
 	refused  atomic.Bool
 	resumed  atomic.Int32                     // how often the code had to go back to the interpreter

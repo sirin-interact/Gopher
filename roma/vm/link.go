@@ -186,6 +186,11 @@ func (t *Thread) arrayOf(e *Class) *Class {
 	layout.First, layout.Shift = uint8(a.First), a.Shift
 	vm.addClass(a)
 	vm.Heap.SetLayout(a.Index, layout)
+	kind := uint8(32)
+	if e.Prim != 0 {
+		kind = 16
+	}
+	*(*uint8)(vm.at(arraysAt + a.Index)) = kind | a.Shift
 	if !vm.mirrorVTable(a) {
 		return nil
 	}
