@@ -247,29 +247,29 @@ type Entities struct {
 // room is one level with what it takes to move things in it.
 type room struct {
 	sites.Site
-	ents     *entity.Index
-	space    *entity.Space
-	ends     entity.Border
-	players  []*Player
-	beacons  beacons
-	humans   []human     // those of them whom beings notice, in this tick
-	unseen   []geom.Vec3 // where the others are
+	ents       *entity.Index
+	space      *entity.Space
+	ends       entity.Border
+	players    []*Player
+	beacons    beacons
+	humans     []human     // those of them whom beings notice, in this tick
+	unseen     []geom.Vec3 // where the others are
 	set        Settings
-	seed       int64                // of the terrain
-	seedShield *worldgen.SeedShield // cached cryptographic shield for slime chunks
-	doze       float64              // blocks from a player to where everything dozes, 0 when nothing does
-	tired    [Herds]int32          // that wanted to wake up in the last tick
-	groups   []registry.Category   // with the limits of the settings
-	every    []int32               // ticks between the attempts of each group
-	lives    map[registry.ID]int32 // of items that do not last as long as others
-	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
-	heights  [][2]int32            // Stay and Vanish of each group upwards and downwards
-	round    bool                  // they are the same as sideways
-	ages     []int32               // that an entity of a type reaches, nil when none has a limit
-	banned   []*command.Path       // what items say nothing about
-	fastLava bool
-	feasts   bool  // players get healthy and fed without doing anything
-	around   int32 // as mostAround says in this tick
+	seed       int64                 // of the terrain
+	seedShield *worldgen.SeedShield  // cached cryptographic shield for slime chunks
+	doze       float64               // blocks from a player to where everything dozes, 0 when nothing does
+	tired      [Herds]int32          // that wanted to wake up in the last tick
+	groups     []registry.Category   // with the limits of the settings
+	every      []int32               // ticks between the attempts of each group
+	lives      map[registry.ID]int32 // of items that do not last as long as others
+	saved      map[registry.ID]int32 // the most of a type that a chunk may have on the disk
+	heights    [][2]int32            // Stay and Vanish of each group upwards and downwards
+	round      bool                  // they are the same as sideways
+	ages       []int32               // that an entity of a type reaches, nil when none has a limit
+	banned     []*command.Path       // what items say nothing about
+	fastLava   bool
+	feasts     bool  // players get healthy and fed without doing anything
+	around     int32 // as mostAround says in this tick
 
 	// What holds in the present tick, for the workers.
 	difficulty     uint8
