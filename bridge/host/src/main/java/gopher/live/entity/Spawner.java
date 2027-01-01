@@ -120,7 +120,7 @@ public final class Spawner {
     private static Entity nowhere(Location at, EntityType type, Compound data, Consumer<Entity> change) {
         Location open = at.clone();
         open.setWorld(Live.worlds().all().getFirst());
-        Entity entity = make(open, type, data);
+        Entity entity = make(open, type, data.without("varied")); // or the core loads the land there for its looks
         if (change != null) {
             change.accept(entity);
         }

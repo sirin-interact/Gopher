@@ -11,8 +11,10 @@ import static gopher.value.Check.same;
 
 import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
+import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
+import gopher.value.nbt.Compound;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -473,7 +475,10 @@ final class WorldChecks {
         same(null, closed.getEnderDragonBattle());
         int others = world().getEntities().size();
         List<Cow> changed = new ArrayList<>();
-        Cow cow = closed.spawn(place, Cow.class, changed::add);
+        Cow cow = closed.spawn(place, Cow.class, made -> {
+            changed.add(made);
+            same(Compound.EMPTY, ((HostEntity) made).field("varied")); // for that the core would load land of an open world
+        });
         same(List.of(cow), changed);
         holds(!cow.isValid() && !closed.spawn(place, Cow.class).isValid(), "a cow is nowhere");
         holds(!closed.dropItem(place, new ItemStack(Material.STONE)).isValid(), "a stone is nowhere");
