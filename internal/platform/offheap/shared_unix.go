@@ -40,6 +40,9 @@ func (m *shared) reserve(front, size uintptr) (_ unsafe.Pointer, err error) {
 	if err == nil {
 		_, err = unix.MmapPtr(int(writable.Fd()), 0, p, size, unix.PROT_NONE, unix.MAP_SHARED|unix.MAP_NORESERVE|unix.MAP_FIXED)
 	}
+	if err == nil {
+		keepOutOfDumps(unsafe.Slice((*byte)(p), size))
+	}
 	if err == nil && front > 0 {
 		err = m.private.commit(p, front)
 	}

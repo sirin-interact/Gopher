@@ -34,13 +34,30 @@ func (s *Entities) GoToBed(p *Player, bed Bed, how BedResult) BedResult {
 	if !alive(p.Entity) || p.Dead() || p.sleeps {
 		return NoReason
 	}
-	r := s.roomOf(p.Entity)
 	switch {
 	case !p.closeTo(bed.Head) && !p.closeTo(bed.Foot):
 		how = TooFar
-	case how == Sleeps && p.Mode != Creative && s.lurking(r, p, bed.Head):
+	case how == Sleeps && p.Mode != Creative && s.lurking(s.roomOf(p.Entity), p, bed.Head):
 		how = NotSafe
 	}
+	return s.tucksIn(p, bed, how)
+}
+
+// PutToBed is GoToBed for a plugin, however far away the bed is and whoever lurks there.
+func (s *Entities) PutToBed(p *Player, bed Bed) BedResult {
+	if !alive(p.Entity) || p.Dead() || p.sleeps {
+		return NoReason
+	}
+	far := !p.closeTo(bed.Head) && !p.closeTo(bed.Foot)
+	how := s.tucksIn(p, bed, Sleeps)
+	if far && how == Sleeps {
+		p.put = true
+	}
+	return how
+}
+
+func (s *Entities) tucksIn(p *Player, bed Bed, how BedResult) BedResult {
+	r := s.roomOf(p.Entity)
 	if how = s.env.Listener.Resting(p, bed.Head, how); how != Sleeps || !s.in(r, p.Entity) || p.Dead() {
 		return how
 	}

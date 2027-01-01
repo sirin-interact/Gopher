@@ -421,14 +421,17 @@ const (
 	gearPoints = 3     // most experience for one
 )
 
-// battered returns a piece of equipment as it is after the fights of its owner.
+// battered returns a piece of equipment as it is after the fights of its owner. One that they have used up is gone since 26.4.
 func (s *Entities) battered(st item.Stack) item.Stack {
 	if !s.env.Items.Damageable(st) {
 		return st
 	}
 	most := s.env.Items.MaxDamage(st)
 	left := s.rand.Int32N(1 + s.rand.Int32N(max(most-3, 1)))
-	return s.env.Items.WithDamage(st, most-max(left, 1))
+	if left == 0 && s.has("minecraft:frostbite") {
+		return item.Stack{}
+	}
+	return s.env.Items.WithDamage(st, most-left)
 }
 
 // leave fills in what a dead being that is no player leaves behind.
@@ -470,7 +473,9 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 		case !vanishes && chance > 1:
 			d.Drops, d.shed[slot] = append(d.Drops, st), true
 		case !vanishes && byPlayer && !young && s.rand.Float64() < chance:
-			d.Drops, d.shed[slot] = append(d.Drops, s.battered(st)), true
+			if st, d.shed[slot] = s.battered(st), true; st.Count > 0 {
+				d.Drops = append(d.Drops, st)
+			}
 		case slot < int(BodyArmor): // only what does not fall gives points, and nothing of what is for animals
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}

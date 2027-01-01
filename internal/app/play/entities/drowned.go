@@ -51,7 +51,7 @@ type drownedLife struct {
 
 func (x *drownedLife) takesOver(_ *Entities, was nature) {
 	if old, ok := was.(*drownedLife); ok {
-		x.swims = old.swims
+		x.swims, x.rides = old.swims, old.rides
 	}
 }
 

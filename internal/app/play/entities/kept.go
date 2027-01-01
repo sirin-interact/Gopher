@@ -235,7 +235,10 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
-		now.mind, now.clings, now.seated, now.dash = was.mind, was.clings, was.seated, was.dash
+		now.mind, now.clings, now.seated = was.mind, was.clings, was.seated
+		if !s.has("minecraft:frostbite") {
+			now.dash = was.dash
+		}
 		switch x := now.Nature.(type) { // what no file has
 		case busy:
 			now.Nature = x.renewed(s, was.Nature)
@@ -270,7 +273,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	if m, ok := e.Logic.(*Mob); ok {
 		switch m.Nature.(type) {
-		case busy, sitter, *Caster:
+		case busy, sitter, *Caster, *Creeper, *Strider:
 			m.Nature.show(s, e)
 		}
 	}

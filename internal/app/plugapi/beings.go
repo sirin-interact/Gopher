@@ -225,11 +225,10 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 }
 
 func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
-		return true
+	if _, ok := e.Logic.(*entities.Player); ok || cause == entities.ThroughNether || cause == entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
+		return true // plugins have heard of it in Sending
 	}
-	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot),
-		Through: cause == entities.ThroughNether || cause == entities.ThroughEnd, Gateway: cause == entities.ThroughGateway}
+	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Gateway: cause == entities.ThroughGateway}
 	before := x.To
 	b.bus.Fire(&x)
 	if x.Cancelled || x.To == before {

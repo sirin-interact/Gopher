@@ -809,6 +809,12 @@ func TestBedsExplodeInTheNether(t *testing.T) {
 	p := s.player()
 	s.raw(p3(2, 1, 0), "white_bed[part=foot,facing=south]")
 	s.raw(p3(2, 1, 1), "white_bed[part=head,facing=south]")
+	if _, ok := s.b.BedAt(s.l.Level, p3(2, 1, 0)); ok {
+		t.Error("there is a bed to sleep in")
+	}
+	if bed, ok := s.b.AnyBedAt(s.l.Level, p3(2, 1, 0)); !ok || bed.Head != p3(2, 1, 1) { // for a plugin that insists
+		t.Errorf("there is no bed at all: %+v", bed)
+	}
 	p.click(p3(2, 1, 0), geom.Up)
 	if s.crowd.blasts != 1 || len(p.slept) != 0 {
 		t.Errorf("%d explosions", s.crowd.blasts)

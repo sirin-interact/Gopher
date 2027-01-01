@@ -241,11 +241,12 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	near := geom.Vec3{
 		X: min(max(e.Body.Pos.X*scale, west+inside), east-inside), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, north+inside), south-inside),
 	}
-	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: !clicksPortals(e), Search: int32(to.settings.PortalSearch)}
+	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: !clicksPortals(e), Search: int32(to.settings.PortalSearch),
+		Reach: g.blocks.PortalReach(to.level)}
 	if to.dim.Key == theNether && !to.settings.PortalFar {
 		way.Search /= netherScale
 	}
-	if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && !g.api.Porting(p, &way, entities.ThroughNether) {
+	if !g.admits(e, &way, entities.ThroughNether) || e.Removed != entity.Alive {
 		stay()
 		return
 	}
@@ -272,7 +273,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			if alongX {
 				axis = block.AxisX
 			}
-			made, ok := g.blocks.MakePortal(way.To.Level, block.At(way.To.Pos), axis)
+			made, ok := g.blocks.MakePortal(way.To.Level, block.At(way.To.Pos), axis, way.Reach)
 			if !ok {
 				stay()
 				return
@@ -283,6 +284,20 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		}
 		g.comeOut(e, at.Pos, way.To.Level, *found, x)
 	})
+}
+
+// admits asks plugins before a portal takes somebody, or something, away.
+func (g *Game) admits(e *entity.Entity, way *plugapi.Passage, cause string) bool {
+	if g.encounters.Stays(e) {
+		return false
+	}
+	if g.api == nil {
+		return true
+	}
+	if p, ok := e.Logic.(*entities.Player); ok {
+		return g.api.Porting(p, way, cause)
+	}
+	return g.api.Sending(e, way, cause)
 }
 
 // isNews reports whether nobody has told the operator yet why chunks are missing.
@@ -526,7 +541,13 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 			continue
 		}
 		delete(g.portals.by, r.Entity.ID)
-		came := g.entities.Teleport(r.Entity, entities.Place{Level: to.Level, Pos: on.Body.Pos, Rot: r.Entity.Body.Rot}, cause)
+		seat := entities.Place{Level: to.Level, Pos: on.Body.Pos, Rot: r.Entity.Body.Rot}
+		// A plugin may keep a rider back, but not send it elsewhere than its mount.
+		way := plugapi.Passage{To: seat}
+		if cause != entities.ThroughGateway && !isPlayer(r.Entity) && !g.admits(r.Entity, &way, cause) {
+			continue
+		}
+		came := g.entities.Teleport(r.Entity, seat, cause)
 		if came == nil {
 			continue
 		}
@@ -688,19 +709,20 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			return
 		}
 		way := plugapi.Passage{To: place(e)}
-		if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && cause == entities.ThroughEnd {
-			if !g.api.Porting(p, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X) {
-				stay()
-				return
-			}
+		usual := way.To
+		if cause == entities.ThroughEnd && (!g.admits(e, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X)) {
+			stay()
+			return
 		}
 		there := entity.ChunkAt(way.To.Pos)
-		if !played || way.To.Level.Blocks.Column(there) != nil {
+		if !played && way.To == usual || way.To.Level.Blocks.Column(there) != nil {
 			g.chunks.Passed(way.To.Level, there)
 			g.arrive(e, way.To, cause, x)
 			return
 		}
-		x.away = true // a plugin sends the player to land that is not there yet
+		if x.away = true; paused { // a plugin sends somebody to land that is not there yet
+			e.Still = true
+		}
 		g.within(g.limits.passage, func(done func(error)) { g.withChunks(way.To.Level, there, 1, done) }, func(err error) { goes(err, &way.To) })
 	}
 	g.within(g.limits.passage, func(done func(error)) {

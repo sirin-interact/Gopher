@@ -108,7 +108,7 @@ func schoolAppears(anywhere bool) func(*worker, dice, geom.BlockPos) bool {
 }
 
 func (t *thought) schoolFlops() {
-	if t.seaFlops(schoolFlop, schoolHop) {
+	if t.m.ground.Y && t.seaFlops(schoolFlop, schoolHop) {
 		t.plan(deed{do: callsOut, name: "flop"})
 	}
 }

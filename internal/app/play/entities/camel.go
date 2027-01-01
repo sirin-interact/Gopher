@@ -289,7 +289,7 @@ func camelGetsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.camelRises(
 // camelRises lets a camel get up where it has room. One that was hurt does so at once.
 func (s *Entities) camelRises(e *entity.Entity, m *Mob, hurries bool) {
 	x := m.Nature.(*Camel)
-	size, _ := s.Types.Size(e.Type, s.Types.Pose("standing"), m.Baby())
+	size, _ := s.built(e, s.Types.Pose("standing"), m.Baby())
 	if x.Since >= 0 || !s.roomOf(e).space.Free(entity.Grow(size.At(e.Body.Pos), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
 		return
 	}

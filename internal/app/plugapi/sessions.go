@@ -312,10 +312,7 @@ func (c crowd) Moving(p *session.Player, to *session.Place) bool {
 	e.To = at(int32(to.Level.Index), to.Pos, to.Rot)
 	before := e.To
 	c.bus.Fire(e)
-	if e.Cancelled {
-		return false
-	}
-	return e.To == before || c.replace(to, e.To)
+	return (e.To == before || c.replace(to, e.To)) && !e.Cancelled // then it says where the player goes back to
 }
 
 // replace takes over where a plugin wants somebody to go. It reports false when there is no such place.

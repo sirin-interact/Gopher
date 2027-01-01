@@ -62,12 +62,18 @@ func testData() *registry.Data {
 	serializers := slices.Sorted(maps.Values(serializerOf))
 	serializers = slices.Compact(serializers)
 	d.Enums["EntityDataSerializer"] = serializers
-	health := d.ID("minecraft:attribute", "minecraft:max_health")
+	var measures []string
+	for _, k := range d.Reg["minecraft:attribute"].Keys {
+		measures = append(measures, string(k[vanillaPrefix:]))
+	}
+	itemtest.Registry(d, "minecraft:attribute", append(measures, "scale"))
+	d.Attributes = append(slices.Clone(d.Attributes), registry.Attribute{Default: 1, Min: 0.0625, Max: 16, Synced: true})
+	health, scale := d.ID("minecraft:attribute", "minecraft:max_health"), d.ID("minecraft:attribute", "minecraft:scale")
 	for i := range d.Entities {
 		about := &d.Entities[i]
 		about.TrackRange, about.Interval = 5, 1
 		if about.Key == "minecraft:cow" {
-			about.Attributes = map[registry.ID]float64{health: 10}
+			about.Attributes = map[registry.ID]float64{health: 10, scale: 1}
 			for i := range about.Fields {
 				if f := &about.Fields[i]; f.Class == "Mob" || f.Class == "AgeableMob" {
 					f.Default = []byte{0}
@@ -79,7 +85,7 @@ func testData() *registry.Data {
 			}
 		}
 		if about.Key == "minecraft:player" {
-			about.Attributes[health] = 20
+			about.Attributes[health], about.Attributes[scale] = 20, 1
 		}
 		for k := range about.Fields {
 			about.Fields[k].Serializer = registry.ID(slices.Index(serializers, serializerOf[about.Fields[k].Name]))

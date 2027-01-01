@@ -166,6 +166,7 @@ func (x *eavesdropper) gardens() {
 	alice.must("pick berries", alice.Press(soon(x.T), at, geom.Up))
 	x.hears("Saw PlayerHarvestBlockEvent SWEET_BERRY_BUSH with HAND")
 	x.proves(`if entity @e[type=item,nbt={Item:{id:"minecraft:diamond"}}]`, "a diamond falls out of the bush")
+	x.order("kill @e[type=item]") // or Alice picks it up in the middle of something else
 	x.sets(at, "minecraft:flower_pot")
 	alice.seesBlock(at, "minecraft:flower_pot")
 	x.holds("minecraft:poppy", "")

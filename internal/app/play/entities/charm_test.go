@@ -368,6 +368,40 @@ func TestFallsAfterSmashes(t *testing.T) {
 	}
 }
 
+// Measured with a stand, 0.5 blocks wide and 1.975 high, and 480 particles of each kind.
+func TestWhereParticlesOfEnchantmentsAppear(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	wide, high := float64(p.Body.Size.Width), float64(p.Body.Size.Height)
+	for _, x := range []struct {
+		spray        loot.Spray
+		low, highest [2]float64
+	}{
+		{loot.Spray{Inside: [2]bool{true, true}, Scale: [2]float64{1, 1}}, [2]float64{-wide / 2, 0}, [2]float64{wide / 2, high}},
+		{loot.Spray{Inside: [2]bool{true, true}, Scale: [2]float64{3, 0.5}}, [2]float64{-1.5 * wide, high / 4}, [2]float64{1.5 * wide, high * 3 / 4}},
+		{loot.Spray{Inside: [2]bool{true, true}, Scale: [2]float64{2, 2}, Offset: [2]float64{0.5, 0.25}}, [2]float64{0.5 - wide, 0.25 - high/2}, [2]float64{0.5 + wide, 0.25 + high*3/2}},
+		{loot.Spray{Scale: [2]float64{3, 3}, Offset: [2]float64{0.5, 0.25}}, [2]float64{0.5, 0.25}, [2]float64{0.5, 0.25}},
+	} {
+		b.quiet()
+		low, highest := [2]float64{9, 9}, [2]float64{-9, -9}
+		for range 2000 {
+			b.shower(b.roomOf(p.Entity), p.Entity, 0, &x.spray)
+		}
+		for _, m := range b.audience.near {
+			if m, ok := m.(*out.Particles); ok {
+				for i, v := range [...]float64{m.At.X - p.Body.Pos.X, m.At.Y - p.Body.Pos.Y} {
+					low[i], highest[i] = min(low[i], v), max(highest[i], v)
+				}
+			}
+		}
+		for i := range low {
+			if off := max(math.Abs(low[i]-x.low[i]), math.Abs(highest[i]-x.highest[i])); off > 0.03*max(1, x.spray.Scale[i]) || low[i] < x.low[i]-1e-6 || highest[i] > x.highest[i]+1e-6 {
+				t.Errorf("%+v: from %v to %v, want %v to %v", x.spray, low, highest, x.low, x.highest)
+			}
+		}
+	}
+}
+
 // The numbers are those of the official 1.21.11 and 26.4.1 on normal difficulty.
 func TestMobsWithMaces(t *testing.T) {
 	for _, version := range versions {

@@ -91,12 +91,12 @@ func TestMountsWithoutWill(t *testing.T) {
 		b.hold(p, "carrot_on_a_stick", 1)
 		equal(t, "a pig without a will runs", b.urge(p, p.Held, p.Inventory.Get(p.Held)), true)
 		b.hold(p, "carrot_on_a_stick", 1)
-		left := x.dash.left
+		over := x.dash.over
 		for range 5 {
 			b.ride(p, 0.05, 0, 0)
 			b.pass(1)
 		}
-		equal(t, "ticks of its dash that are over", left-x.dash.left, 5)
+		equal(t, "ticks of its dash that are over", x.dash.over-over, 5)
 	})
 }
 
@@ -202,7 +202,7 @@ func TestTimesOfDashes(t *testing.T) {
 			if b.hold(p, "carrot_on_a_stick", 1); !b.urge(p, p.Held, p.Inventory.Get(p.Held)) {
 				t.Fatal("the pig does not run")
 			}
-			least, most = min(least, m.dash.left), max(most, m.dash.left)
+			least, most = min(least, m.dash.lasts), max(most, m.dash.lasts)
 		}
 		want := int32(980)
 		if b.has("minecraft:frostbite") {

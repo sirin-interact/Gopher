@@ -66,7 +66,8 @@ func FuzzUnpack(f *testing.F) {
 	f.Fuzz(func(t *testing.T, kind byte, payload []byte) {
 		var buf, raw []byte
 		var err error
-		if taken := memtest.Taken(func() { raw, err = unpackChunk(kind, payload, &buf) }); taken > 1<<20+20*uint64(max(len(raw), len(buf), len(payload))) {
+		// Deflate makes up to 1032 bytes out of one, and a buffer that doubles takes four times of what it holds.
+		if taken := memtest.Taken(func() { raw, err = unpackChunk(kind, payload, &buf) }); taken > 1<<20+20*uint64(max(len(raw), len(buf)))+5000*uint64(len(payload)) {
 			t.Errorf("%d bytes for %d out of %d", taken, len(raw), len(payload))
 		}
 		if err != nil {

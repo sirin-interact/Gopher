@@ -1,6 +1,7 @@
 package container
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -47,24 +48,86 @@ func TestReclaim(t *testing.T) {
 			v.Set(1, p.of("bread", 64))
 			p.open(p.Plain("minecraft:generic_9x1", Station{Lent: x.lent}, v))
 			x.clicks(p, v)
-			p.Reclaim()
-			p.Reclaim()
-			p.Leave()
-			got := map[string]int32{}
-			for _, s := range append(p.Inv.All(), p.dropped...) {
-				if !s.Empty() {
-					got[string(p.book.Items.Name(itemRegistry, s.Item))[len("minecraft:"):]] += s.Count
-				}
-			}
-			if len(got) != len(x.own) {
+			Reclaim(p.Screen)
+			Reclaim(p.Screen)
+			if got := p.leaves(); !maps.Equal(got, x.own) {
 				t.Errorf("the player has %v, want %v", got, x.own)
 			}
-			for name, n := range x.own {
-				if got[name] != n {
-					t.Errorf("the player has %v, want %v", got, x.own)
-				}
-			}
 		})
+	}
+}
+
+// leaves closes the window of a player who leaves, and counts what it has then.
+func (p *tester) leaves() map[string]int32 {
+	p.Leave()
+	got := map[string]int32{}
+	for _, s := range append(p.Inv.All(), p.dropped...) {
+		if !s.Empty() {
+			got[string(p.book.Items.Name(itemRegistry, s.Item))[len("minecraft:"):]] += s.Count
+		}
+	}
+	return got
+}
+
+// TestReclaimFromOthers: several players look into the same inventory of a plugin, and one takes out what another has put in.
+func TestReclaimFromOthers(t *testing.T) {
+	const move, pick = in.ClickMode(inventory.QuickMove), in.ClickMode(inventory.Pickup)
+	type counts = map[string]int32
+	for _, x := range []struct {
+		name   string
+		shared bool
+		clicks func(a, b *tester, v *inventory.Inventory)
+		a, b   counts // they had 10 coal and 8 bread, the plugin 5 stone
+	}{
+		{"taken by the other", true, func(_, b *tester, _ *inventory.Inventory) { b.click(1, 0, move) }, counts{"coal": 10}, counts{"bread": 8}},
+		{"half of it at the pointer", true, func(_, b *tester, _ *inventory.Inventory) { b.click(1, 1, pick) }, counts{"coal": 10}, counts{"bread": 8}},
+		{"exchanged", true, func(a, b *tester, _ *inventory.Inventory) {
+			b.click(1, 0, move)
+			b.click(9+27, 0, move)
+			a.click(1, 0, move)
+			a.click(0, 0, move)
+		}, counts{"coal": 10}, counts{"bread": 8}},
+		{"no place left in the window", true, func(a, b *tester, v *inventory.Inventory) {
+			b.click(1, 0, move)
+			for i := range v.Len() {
+				v.Set(i, a.of("stone", 64))
+			}
+		}, counts{"coal": 10}, counts{"bread": 8}},
+		{"the other has lost it", true, func(_, b *tester, _ *inventory.Inventory) {
+			b.click(1, 0, move)
+			b.Inv.Clear()
+		}, counts{}, counts{}},
+		{"taken out of another inventory", false, func(_, b *tester, v *inventory.Inventory) {
+			b.click(0, 0, move)
+			v.Set(1, item.Stack{})
+		}, counts{}, counts{"bread": 8}},
+	} {
+		for _, turned := range []bool{false, true} {
+			a := newTest(t)
+			b := newTester(t, a.book, nil)
+			a.Inv.Set(0, a.of("coal", 10))
+			b.Inv.Set(0, b.of("bread", 8))
+			v := inventory.New(a.book.Items, 9)
+			v.Set(0, a.of("stone", 5))
+			seen := v
+			if !x.shared {
+				seen = inventory.New(a.book.Items, 9)
+				seen.Set(0, a.of("coal", 3))
+			}
+			a.open(a.Plain("minecraft:generic_9x1", Station{Lent: true}, v))
+			b.open(b.Plain("minecraft:generic_9x1", Station{Lent: true}, seen))
+			a.click(9+27, 0, move)
+			b.Sync()
+			x.clicks(a, b, v)
+			if turned {
+				Reclaim(b.Screen, a.Screen)
+			} else {
+				Reclaim(a.Screen, b.Screen)
+			}
+			if one, other := a.leaves(), b.leaves(); !maps.Equal(one, x.a) || !maps.Equal(other, x.b) {
+				t.Errorf("%s: the players have %v and %v, want %v and %v", x.name, one, other, x.a, x.b)
+			}
+		}
 	}
 }
 
@@ -76,7 +139,7 @@ func TestReclaimWhileAWindowCloses(t *testing.T) {
 		v := inventory.New(p.book.Items, 9)
 		p.open(p.Plain("minecraft:generic_9x1", Station{Lent: true}, v))
 		p.click(9+27, 0, in.ClickMode(inventory.QuickMove))
-		j.closed = func(*Window, Reason) { p.Reclaim() }
+		j.closed = func(*Window, Reason) { Reclaim(p.Screen) }
 		if p.Close(why); !v.Get(0).Empty() || !item.Equal(p.Inv.Get(0), p.of("coal", 10)) {
 			t.Errorf("%s: the plugin has %+v, the player %+v", why, v.Get(0), p.Inv.Get(0))
 		}

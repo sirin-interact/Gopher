@@ -93,7 +93,7 @@ func tadpoleLives(t *thought, known *shoreline) {
 	if x.waits > 0 {
 		x.waits--
 	}
-	if t.m.fluids.Water <= 0 && t.b.OnGround {
+	if t.m.fluids.Water <= 0 && t.b.OnGround && t.m.ground.Y {
 		dice := &t.m.mind.dice
 		t.b.Vel = plus(t.b.Vel, geom.Vec3{X: (dice.share()*2 - 1) * tadpoleSlides, Y: tadpoleFlop, Z: (dice.share()*2 - 1) * tadpoleSlides})
 		t.b.OnGround = false

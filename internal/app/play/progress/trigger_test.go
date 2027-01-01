@@ -230,7 +230,7 @@ func TestSteppingOn(t *testing.T) {
 	}{{71, true, true}, {70.5, true, true}, {71, false, false}, {72, true, false}, {70, true, false}} {
 		p.Body.Pos, p.Body.OnGround = geom.Vec3{X: 0.5, Y: x.y, Z: 0.5}, x.ground
 		o := &occasion{what: &Happening{}}
-		o.This = s.being(p.Entity, p.Body.Pos)
+		o.This = s.being(p.Entity, s.env.Entities().Level(p.Entity), p.Body.Pos)
 		if got := c.meets(o); got != x.want {
 			t.Errorf("at %v, on ground %v: %v", x.y, x.ground, got)
 		}

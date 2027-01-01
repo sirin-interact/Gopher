@@ -45,8 +45,10 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		s.info.Spawn = at
-		s.info.Raw.PutBool("initialized", true)
+		if chosen, _ = s.info.Raw.Bool("initialized"); !chosen { // by a plugin meanwhile
+			s.info.Spawn = at
+			s.info.Raw.PutBool("initialized", true)
+		}
 	}
 	at := s.info.Spawn
 	defer s.expect(s.main, at.Chunk()).Release()

@@ -643,6 +643,33 @@ func TestSleepersStayInBed(t *testing.T) {
 	}
 }
 
+// TestRefusedMovesLeadBack: a plugin that refuses a move may say where the player goes back to. That is no teleport of its own.
+func TestRefusedMovesLeadBack(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	r.plugin.teleporting = func(_ *Player, to *Place, why string) bool {
+		t.Errorf("plugins hear of a teleport by %s to %+v", why, to)
+		return true
+	}
+	start, aside := c.pos(), geom.Vec3{X: 6, Y: 64, Z: 7}
+	for _, back := range []geom.Vec3{start, aside} {
+		r.plugin.moving = func(_ *Player, to *Place) bool {
+			if back != start {
+				to.Pos = back
+			}
+			return false
+		}
+		c.moveTo(9, 64, 8)
+		r.step()
+		sent := pick[*out.Position](c.read())
+		if len(sent) != 1 || sent[0].Pos != back || c.pos() != back || c.walk.told != back {
+			t.Fatalf("the player goes back to %v and hears %+v, want %v", c.pos(), sent, back)
+		}
+		c.push(in.TeleportDone{ID: sent[0].ID, Pos: back, Rot: sent[0].Rot})
+		r.step()
+	}
+}
+
 func TestPluginsHearOfMoves(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.ready("Steve")

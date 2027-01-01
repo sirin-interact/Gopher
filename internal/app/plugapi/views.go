@@ -124,6 +124,9 @@ var views = map[string]view{
 		}
 		return nil
 	}},
+	// The saved form of what sits on a shoulder of a player.
+	"leftShoulder":  shoulderView(0),
+	"rightShoulder": shoulderView(1),
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
 		if r == [4]int8{entities.Unruled, entities.Unruled, entities.Unruled, entities.Unruled} {
@@ -131,6 +134,21 @@ var views = map[string]view{
 		}
 		return nbt.NewCompound().Put("ranks", []int32{int32(r[0]), int32(r[1]), int32(r[2]), int32(r[3])})
 	}},
+}
+
+func shoulderView(side int) view {
+	return view{func(_ *API, e *entity.Entity) any {
+		if p := playerIn(e); p != nil && p.Perched(side).Len() > 0 {
+			return p.Perched(side).Clone()
+		}
+		return nil
+	}, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		p := playerIn(e)
+		if p != nil {
+			p.Perch(side, v.Clone())
+		}
+		return p != nil
+	}}
 }
 
 func playerIn(e *entity.Entity) *entities.Player {
@@ -758,6 +776,24 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	},
 	"zombify": (*API).zombify,
 	"lie":     (*API).lie,
+	// Lets what sits on the left (0) or right (1) shoulder fly off. The answer is its number.
+	"freeShoulder": func(a *API, e *entity.Entity, v any) (any, error) {
+		p := playerIn(e)
+		if p == nil {
+			return nil, nil
+		}
+		if o := a.game.Entities.FreeShoulder(p, int(number(v, theValue)&1)); o != nil {
+			return idOf(o), nil
+		}
+		return nil, nil
+	},
+	// Repairs gear with points of experience. The answer is what is left of them.
+	"mend": func(a *API, e *entity.Entity, v any) (any, error) {
+		if p := playerIn(e); p != nil {
+			return a.game.Entities.Mend(p, number(v, theValue)), nil
+		}
+		return nil, nil
+	},
 	"wake": func(a *API, e *entity.Entity, _ any) (any, error) {
 		if p := playerIn(e); p != nil {
 			_, asleep := p.Asleep()
@@ -1024,7 +1060,7 @@ func (a *API) isBall(e *entity.Entity) bool {
 	return a.game.Encounters != nil && a.game.Encounters.IsBall(e)
 }
 
-// lie lets a being sleep at a place. A player needs a bed there unless force is set.
+// lie lets a being sleep at a place. A player needs a bed there, and the game has nothing to say against it when forced is set.
 func (a *API) lie(e *entity.Entity, v any) (any, error) {
 	at, _ := asked(v).Get("pos")
 	pos, _ := at.([]int32)
@@ -1032,10 +1068,24 @@ func (a *API) lie(e *entity.Entity, v any) (any, error) {
 		return nil, ErrArgument
 	}
 	p := geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}
-	if playerIn(e) == nil {
+	who := playerIn(e)
+	if who == nil {
 		return did(a.game.Entities.LieDown(e, p))
 	}
-	return nil, ErrUnsupported
+	if a.game.Sleep == nil {
+		return nil, ErrUnsupported
+	}
+	l := a.game.Entities.Level(e)
+	if l == nil {
+		return did(false)
+	}
+	for _, way := range [...]geom.BlockPos{{}, {X: 1}, {X: -1}, {Z: 1}, {Z: -1}} { // the other half may be in the next chunk
+		if _, _, err := a.chunk(int32(l.Index), geom.BlockPos{X: p.X + way.X, Y: p.Y, Z: p.Z + way.Z}.Chunk()); err != nil {
+			return nil, err
+		}
+	}
+	forced, _ := asked(v).Bool("forced")
+	return did(a.game.Sleep(who, p, forced))
 }
 
 // zombify turns a villager into a zombie that keeps its trade.

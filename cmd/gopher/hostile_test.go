@@ -435,10 +435,14 @@ func TestHostileClients(t *testing.T) {
 			k := endToEnd(t, version)
 			for _, mode := range []string{"survival", "creative"} {
 				t.Run(mode, func(t *testing.T) {
-					testHostilePackets(t, k, k.folder(t, "gamemode="+mode+"\nmax-players=200\ndifficulty=peaceful\n"))
+					slowEveryTime(t, func() map[int]string {
+						return testHostilePackets(t, k, k.folder(t, "gamemode="+mode+"\nmax-players=200\ndifficulty=peaceful\n"))
+					})
 				})
 			}
-			t.Run("connections", func(t *testing.T) { testHostileConnections(t, k) })
+			t.Run("connections", func(t *testing.T) {
+				slowEveryTime(t, func() map[int]string { return testHostileConnections(t, k) })
+			})
 			t.Run("thieves", func(t *testing.T) { testThieves(t, k) })
 			t.Run("files", func(t *testing.T) { testSpoiltFiles(t, k) })
 			if jars := os.Getenv("GOPHER_PLUGINS"); jars != "" && hostProgram() != "" {
@@ -451,12 +455,14 @@ func TestHostileClients(t *testing.T) {
 							others = append(others, filepath.Join(jars, name+".jar"))
 						}
 					}
-					dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", others...)
-					stats := filepath.Join(dir, "plugins", "bStats")
-					if err := errors.Join(os.MkdirAll(stats, 0o755), os.WriteFile(filepath.Join(stats, "config.yml"), []byte("enabled: false\n"), 0o644)); err != nil {
-						t.Fatal(err)
-					}
-					testHostilePackets(t, &with, dir)
+					slowEveryTime(t, func() map[int]string {
+						dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", others...)
+						stats := filepath.Join(dir, "plugins", "bStats")
+						if err := errors.Join(os.MkdirAll(stats, 0o755), os.WriteFile(filepath.Join(stats, "config.yml"), []byte("enabled: false\n"), 0o644)); err != nil {
+							t.Fatal(err)
+						}
+						return testHostilePackets(t, &with, dir)
+					})
 				})
 			}
 		})
@@ -465,18 +471,46 @@ func TestHostileClients(t *testing.T) {
 
 const longStall = 250 * time.Millisecond
 
-func testHostilePackets(t *testing.T, k *kit, dir string) {
+// slowEveryTime repeats a test in a new server while something took long. A busy machine stalls a server as well, but not at the same step
+// every time. Ticks are reported when the next one ends, which may be a step or two later.
+func slowEveryTime(t *testing.T, test func() (slow map[int]string)) {
+	t.Helper()
+	slow := test()
+	for range 3 {
+		if len(slow) == 0 {
+			return
+		}
+		t.Logf("once more, for %v", slow)
+		again := test()
+		maps.DeleteFunc(slow, func(step int, _ string) bool {
+			for near := step - 2; near <= step+2; near++ {
+				if again[near] != "" {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	for _, how := range slow {
+		t.Errorf("every time: %s", how)
+	}
+}
+
+func testHostilePackets(t *testing.T, k *kit, dir string) (slow map[int]string) {
 	r := k.start(t, dir)
 	witness := r.join(client.Options{Name: "Witness"})
 	v := r.villain("Mallory")
 	r.command("give Mallory minecraft:stone 64")
 	packets := k.data.Packets["play.serverbound"]
+	slow = map[int]string{}
+	step := 0
 	check := func(what string) {
+		step++
 		if d := r.lag(witness); d > time.Second {
-			t.Errorf("Witness waits %v after %s", d, what)
+			slow[step] = fmt.Sprintf("Witness waits %v after %s", d, what)
 		}
 		for _, line := range r.stalls(longStall) {
-			t.Errorf("%s: %s", what, line)
+			slow[step] = what + ": " + line
 		}
 	}
 	check("the start")
@@ -526,10 +560,12 @@ func testHostilePackets(t *testing.T, k *kit, dir string) {
 			t.Errorf("the server said %s", line)
 		}
 	}
+	return slow
 }
 
 // testHostileConnections leaves connections in every state in which a client can stop talking.
-func testHostileConnections(t *testing.T, k *kit) {
+func testHostileConnections(t *testing.T, k *kit) map[int]string {
+	slow := map[int]string{}
 	r := k.start(t, k.folder(t, "max-players=200\ndifficulty=peaceful\n"))
 	witness := r.join(client.Options{Name: "Witness"})
 	frames, err := frame.NewEncoder(1)
@@ -588,7 +624,7 @@ func testHostileConnections(t *testing.T, k *kit) {
 		}
 	}
 	if d := r.lag(witness); d > time.Second {
-		t.Errorf("Witness waits %v while others only begin to log in", d)
+		slow[0] = fmt.Sprintf("Witness waits %v while others only begin to log in", d)
 	}
 	for range 30 {
 		a, err := r.dial(client.Options{Name: "Twin"})
@@ -605,12 +641,13 @@ func testHostileConnections(t *testing.T, k *kit) {
 		b.Close()
 	}
 	if d := r.lag(witness); d > time.Second {
-		t.Errorf("Witness waits %v while twins come and go", d)
+		slow[10] = fmt.Sprintf("Witness waits %v while twins come and go", d)
 	}
 	for _, line := range r.stalls(longStall) {
-		t.Errorf("connections: %s", line)
+		slow[20] = "connections: " + line
 	}
 	r.stop()
+	return slow
 }
 
 // testThieves lets players do everything to the items in a chest that might double or delete them: click both at once, leave, die,

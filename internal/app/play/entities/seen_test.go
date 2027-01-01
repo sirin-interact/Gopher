@@ -53,6 +53,9 @@ func (w *watcher) pass(n int) {
 			for i := range s.Items(&w.tick) {
 				s.Run(&w.tick, 0, i)
 			}
+			if s, ok := s.(tick.Settled); ok {
+				s.Settle(&w.tick)
+			}
 		}
 		for _, m := range w.tape.Read(w.link.Take()...) {
 			w.take(m)

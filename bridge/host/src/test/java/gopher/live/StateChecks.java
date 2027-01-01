@@ -14,6 +14,7 @@ import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.HostBlockState;
 import gopher.value.Values;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import io.papermc.paper.block.TileStateInventoryHolder;
@@ -301,6 +302,29 @@ final class StateChecks {
         copy.getInventory().setItem(0, null);
         same(null, live.getInventory().getItem(0));
         same(null, copy.getInventory().getItem(0)); // whatever the copy itself has saved
+    }
+
+    /** The core has forgotten the number of a container that nobody used for a while, and then somebody breaks it and takes what was inside. */
+    public static void forgottenItemsStayAway() {
+        Block block = fresh(27, Material.BARREL);
+        inside(block, "{CustomName:'shop',Items:[{Slot:0b,id:'minecraft:diamond',count:5}]}");
+        Barrel written = (Barrel) block.getState(false);
+        Barrel read = (Barrel) block.getState(false);
+        Barrel filled = (Barrel) block.getState(false);
+        holds(inside(block).get("Items") != null, "there are items");
+        core.renumberInventories();
+        block.setType(Material.AIR);
+        same(null, BlockStates.tileOf(read).get("Items"));
+        holds(read.getInventory().isEmpty(), "what others have");
+        holds(written.update(true), "put down again");
+        same(null, inside(block).get("Items"));
+        same("shop", inside(block).get("CustomName"));
+        block.setType(Material.AIR);
+        filled.getSnapshotInventory().setItem(1, new ItemStack(Material.STONE));
+        holds(filled.update(true), "put down with something else");
+        List<Object> items = Nbt.list(inside(block).get("Items"));
+        same(1, items.size());
+        same("minecraft:stone", ((Compound) items.getFirst()).string("id"));
     }
 
     public static void lecternsHaveOnlySoManyPages() {

@@ -302,8 +302,50 @@ func TestChangesOfOneTick(t *testing.T) {
 	}
 	a.Relit()
 	w.ClearChanges()
-	if len(w.Changed()) != 0 || a.changes.marks[5] != nil || len(w.touched.spare) != 2 {
+	if len(w.Changed()) != 0 || a.changes.marks != nil || b.changes.marks != nil || len(w.touched.spare) != 2 || len(w.touched.lists) != 2 {
 		t.Fatal("marks were not returned")
+	}
+	for _, list := range w.touched.lists {
+		if slices.ContainsFunc(list, func(m *marks) bool { return m != nil }) {
+			t.Fatal("the next column would get marks of another one")
+		}
+	}
+}
+
+// TestUnfinishedKeepsMarks changes a chunk that nobody lights, so that what light would have to know stays.
+func TestUnfinishedKeepsMarks(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	c.Status = Partial
+	c.Set(1, 20, 1, stone)
+	w.ClearChanges()
+	if s := c.RelightSections(); !s.Any() || !c.RelightCells(s.Pop()).Has(cell(1, 20, 1)) {
+		t.Fatal("the marks are gone")
+	}
+	w.Remove(c.Pos)
+	if len(w.touched.lists) != 1 || w.touched.lists[0] == nil {
+		t.Fatal("the list was not returned")
+	}
+}
+
+func TestImageHasTheHeights(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	r := seeded(8, 8)
+	for i := range c.Heights {
+		for k := range c.Heights[i] {
+			c.Heights[i][k] = r.Uint64()
+		}
+	}
+	im, seen := NewImage(c, nil), map[uint64]bool{}
+	for _, kind := range kept {
+		if !slices.Equal(im.HeightWords(kind), c.HeightWords(kind)) {
+			t.Errorf("the image has another map %d", kind)
+		}
+		seen[c.HeightWords(kind)[0]] = true
+	}
+	if len(seen) != len(kept) {
+		t.Error("two types share a map")
 	}
 }
 

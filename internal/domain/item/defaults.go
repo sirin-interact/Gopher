@@ -22,6 +22,7 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:damage":                   number,
 	"minecraft:repair_cost":              number,
 	"minecraft:unbreakable":              unit,
+	"minecraft:rarity":                   rarity,
 	"minecraft:enchantments":             emptyMap,
 	"minecraft:stored_enchantments":      emptyMap,
 	"minecraft:bundle_contents":          emptyList,
@@ -115,6 +116,14 @@ func number(_ *Catalog, wire []byte) (any, bool) {
 }
 
 func unit(_ *Catalog, wire []byte) (any, bool) { return Unit{}, len(wire) == 0 }
+
+func rarity(_ *Catalog, wire []byte) (any, bool) {
+	names := [...]string{"common", "uncommon", "rare", "epic"}
+	if v, rest, ok := varInt(wire); ok && len(rest) == 0 && v >= 0 && int(v) < len(names) {
+		return names[v], true
+	}
+	return nil, false
+}
 
 func isZero(wire []byte) bool { return len(wire) == 1 && wire[0] == 0 }
 
@@ -334,8 +343,25 @@ func (c *Catalog) PotSides(items [4]string) any {
 		return nbt.NewList(nbt.String, items[0], items[1], items[2], items[3])
 	}
 	sides := nbt.NewCompound()
-	for i, name := range [...]string{"back", "left", "right", "front"} {
+	for i, name := range potSides {
 		sides.Put(name, nbt.NewCompound().Put("id", items[i]))
 	}
 	return sides
+}
+
+var potSides = [...]string{"back", "left", "right", "front"}
+
+// PotOf is PotSides for items whose components count. Up to 26.2 a pot does not know them.
+func (c *Catalog) PotOf(items [4]Stack) any {
+	var names [4]string
+	for i, s := range items {
+		names[i] = string(c.Name(itemRegistry, s.Item))
+	}
+	pot := c.PotSides(names)
+	if sides, ok := pot.(*nbt.Compound); ok {
+		for i, name := range potSides {
+			sides.Put(name, c.EncodeNested(items[i].WithCount(1)))
+		}
+	}
+	return pot
 }

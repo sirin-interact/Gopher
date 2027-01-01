@@ -54,7 +54,7 @@ func (s *Entities) warn(err error) {
 func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	c := &s.rolling
 	*c = loot.Context{
-		Rand: s.rand, Luck: x.Luck, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s, e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
+		Rand: s.rand, Luck: x.Luck, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s: s, e: e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
 		Hoarding: s.roomOf(e).set.Hoarding,
 	}
 	if s.env.Sky != nil {
@@ -63,27 +63,29 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 		}
 	}
 	if by := x.Source.By; by != nil {
-		c.Attacker, c.Direct = subject{s, by}, subject{s, by}
+		c.Attacker = subject{s, by, e}
+		c.Direct = c.Attacker
 	}
 	if x.ByPlayer {
 		if p := s.slayer(e, x.Source.By); p != nil {
-			c.Player, c.Luck = subject{s, p}, c.Luck+s.Luck(p)
+			c.Player, c.Luck = subject{s, p, e}, c.Luck+s.Luck(p)
 		}
 	}
 	if d := x.Source.Direct; d != nil {
-		c.Direct = subject{s, d}
+		c.Direct = subject{s, d, e}
 	}
 	return c
 }
 
 // subject answers what loot tables ask about an entity.
 type subject struct {
-	s *Entities
-	e *entity.Entity
+	s  *Entities
+	e  *entity.Entity
+	to *entity.Entity // whom it did something to, whose place is the one that counts, nil for others
 }
 
 // About returns an entity in the form that loot tables and predicates understand.
-func (s *Entities) About(e *entity.Entity) loot.Entity { return subject{s, e} }
+func (s *Entities) About(e *entity.Entity) loot.Entity { return subject{s: s, e: e} }
 
 func (x subject) Type() registry.ID     { return x.e.Type }
 func (x subject) Being() *entity.Entity { return x.e }
@@ -91,24 +93,28 @@ func (x subject) Being() *entity.Entity { return x.e }
 func (x subject) Vehicle() loot.Entity {
 	if r := x.s.roomOf(x.e); r != nil && x.e.Vehicle != 0 {
 		if v := r.ents.ByID(x.e.Vehicle); v != nil {
-			return subject{x.s, v}
+			return subject{x.s, v, x.to}
 		}
 	}
 	return nil
 }
 
 func (x subject) Place() (w loot.World, at, origin geom.Vec3) {
-	if r := x.s.roomOf(x.e); r != nil {
+	from := x.e
+	if x.to != nil {
+		from = x.to
+	}
+	if r := x.s.roomOf(from); r != nil {
 		w = r
 	}
-	return w, x.e.Body.Pos, x.e.Body.Pos
+	return w, x.e.Body.Pos, from.Body.Pos
 }
 
 func (x subject) Passengers() (list []loot.Entity) {
 	if r := x.s.roomOf(x.e); r != nil {
 		for _, id := range x.e.Riders {
 			if e := r.ents.ByID(id); e != nil {
-				list = append(list, subject{x.s, e})
+				list = append(list, subject{x.s, e, x.to})
 			}
 		}
 	}
@@ -236,7 +242,7 @@ func (x subject) Detail(kind, name string) any {
 		}
 		list := make([]loot.Entity, len(b.struck))
 		for i, e := range b.struck {
-			list[i] = subject{x.s, e}
+			list[i] = subject{s: x.s, e: e}
 		}
 		return list
 	}
@@ -303,7 +309,7 @@ func (x subject) player(p *Player, name string) any {
 		return p.Food.Saturation
 	case "looking_at":
 		if seen := x.s.lookedAt(p); seen != nil {
-			return loot.Entity(subject{x.s, seen})
+			return loot.Entity(subject{s: x.s, e: seen})
 		}
 	}
 	if pressed, ok := strings.CutPrefix(name, "input_"); ok {

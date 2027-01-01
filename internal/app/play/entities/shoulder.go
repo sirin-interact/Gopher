@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // FromShoulder is the reason of a parrot that leaves a shoulder.
@@ -41,7 +42,7 @@ func (s *Entities) tickShoulders(*tick.Tick) {
 		for i, x := range shoulders {
 			c, _ := p.data.Compound(x.saved)
 			if c.Len() > 0 && (p.Dead() || p.Cooldown(shoulderPause) == 0) && s.shoulderShakes(s.roomOf(p.Entity), p) {
-				if s.shoulderFrees(p, x.saved) {
+				if s.shoulderFrees(p, x.saved) != nil {
 					c = nil
 				} else {
 					p.shoulderWaits()
@@ -120,16 +121,40 @@ func (p *Player) shoulderWaits() {
 	p.pauses = append(p.pauses, pause{shoulderPause, p.Age + shoulderRests})
 }
 
-// shoulderFrees lets what sits on a shoulder into the world. It is false when somebody objects, or sends the player away.
-func (s *Entities) shoulderFrees(p *Player, shoulder string) bool {
+// Perched returns the saved form of what sits on the left (0) or right (1) shoulder, nil for nothing.
+func (p *Player) Perched(side int) *nbt.Compound {
+	c, _ := p.Kept().Compound(shoulders[side].saved)
+	return c
+}
+
+// Perch puts something on a shoulder, or takes away what is there when its saved form is empty.
+func (p *Player) Perch(side int, c *nbt.Compound) {
+	if c.Len() == 0 {
+		p.Kept().Delete(shoulders[side].saved)
+		return
+	}
+	p.Kept().Put(shoulders[side].saved, c)
+	p.shoulderWaits()
+}
+
+// FreeShoulder lets what sits on a shoulder into the world. It returns nil when nothing is there or somebody objects.
+func (s *Entities) FreeShoulder(p *Player, side int) *entity.Entity {
+	if !alive(p.Entity) || p.Perched(side).Len() == 0 {
+		return nil
+	}
+	return s.shoulderFrees(p, shoulders[side].saved)
+}
+
+// shoulderFrees lets what sits on a shoulder into the world. It returns nil when somebody objects, or sends the player away.
+func (s *Entities) shoulderFrees(p *Player, shoulder string) *entity.Entity {
 	c, _ := p.data.Compound(shoulder)
 	r, at := s.roomOf(p.Entity), p.Body.Pos
 	at.Y += shoulderHeight
 	e := s.skyReturns(r.Level, at, c)
 	if e == nil || !s.welcome(e, r.Level, FromShoulder) || !s.in(r, p.Entity) {
-		return false
+		return nil
 	}
 	p.data.Delete(shoulder) // before anybody hears of it, who may send the player away
 	s.enter(e, r.Level)
-	return true
+	return e
 }

@@ -108,6 +108,7 @@ func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
 		e.Serve()
 		select {
 		case <-done:
+			e.progress.Add(1) // many short waits in one command are no standstill
 			return nil
 		case <-ctx.Done():
 			select {

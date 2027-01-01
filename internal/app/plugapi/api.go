@@ -69,6 +69,7 @@ type Game struct {
 	Recipes     *recipe.Book
 	Screen      func(*entities.Player) *container.Screen
 	Mount       func(p *entities.Player, mount *entity.Entity, title text.Text) bool // opens the window of an animal; may be nil
+	Sleep       func(p *entities.Player, bed geom.BlockPos, forced bool) bool        // may be nil
 	Entered     func(*tick.Level, *entity.Entity)                                    // hears of entities that plugins have put into a level; may be nil
 	Statistic   func(p *entities.Player, kind, name key.Key) int32
 	// SetStatistic reports false for a statistic that the version does not have.
@@ -169,6 +170,7 @@ type About struct {
 	Type   string // of the land: normal, flat, large_biomes or amplified
 
 	Structures, BonusChest bool // whether new land gets them
+	Begun                  bool // the spawn has been chosen
 }
 
 // Properties are settings of the server that nothing else in the game knows.

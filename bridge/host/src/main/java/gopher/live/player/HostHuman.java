@@ -11,6 +11,7 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.HostLiving;
+import gopher.live.entity.Snapshots;
 import gopher.live.entity.Spawner;
 import gopher.live.inventory.HostInventory;
 import gopher.live.inventory.HostPlayerInventory;
@@ -22,6 +23,8 @@ import gopher.live.world.Places;
 import gopher.nms.Internals;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import java.lang.ref.Reference;
 import java.util.Collection;
 import java.util.Collections;
@@ -35,7 +38,9 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -514,6 +519,13 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         return isSleeping() && getSleepTicks() >= LONG_SLEEP;
     }
 
+    /** Forced, a bed is all that it takes. Else the game decides as if the player had clicked on it. */
+    @Override
+    public boolean sleep(Location at, boolean force) {
+        return getWorld().equals(at.getWorld()) && did("lie", Compound.builder()
+                .put("pos", new int[] {at.getBlockX(), at.getBlockY(), at.getBlockZ()}).put("forced", Nbt.flag(force)).build());
+    }
+
     @Override
     public void wakeup(boolean setSpawn) {
         flag(Flag.SLEEPING, false);
@@ -553,15 +565,55 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         field("hurtDirection", direction);
     }
 
-    /** Shoulders are only kept in the saved form of a player. */
     @Override
     public Entity getShoulderEntityLeft() {
-        return null;
+        return onShoulder("leftShoulder");
     }
 
     @Override
     public Entity getShoulderEntityRight() {
-        return null;
+        return onShoulder("rightShoulder");
+    }
+
+    @Override
+    public void setShoulderEntityLeft(Entity entity) {
+        perch("leftShoulder", entity);
+    }
+
+    @Override
+    public void setShoulderEntityRight(Entity entity) {
+        perch("rightShoulder", entity);
+    }
+
+    @Override
+    public Entity releaseLeftShoulderEntity() {
+        return freeShoulder(0);
+    }
+
+    @Override
+    public Entity releaseRightShoulderEntity() {
+        return freeShoulder(1);
+    }
+
+    /** What sits there is in no world, so each call makes another one that looks the same. */
+    private Entity onShoulder(String shoulder) {
+        if (!(field(shoulder) instanceof Compound saved) || !(saved.get("id") instanceof String name)) {
+            return null;
+        }
+        NamespacedKey key = NamespacedKey.fromString(name);
+        EntityType type = key == null ? null : Registry.ENTITY_TYPE.get(key);
+        return type == null ? null : Spawner.make(getLocation(), type, saved.without("UUID"));
+    }
+
+    private void perch(String shoulder, Entity entity) {
+        field(shoulder, entity == null ? Compound.EMPTY : Snapshots.saved(entity));
+        if (entity != null) {
+            entity.remove();
+        }
+    }
+
+    private Entity freeShoulder(int side) {
+        return order("freeShoulder", side) instanceof Number id ? Live.entities().byId(id.intValue()) : null;
     }
 
     boolean isHimself(Entity entity) {

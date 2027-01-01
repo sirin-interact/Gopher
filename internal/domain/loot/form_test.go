@@ -2,6 +2,8 @@ package loot
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -268,5 +270,105 @@ func TestTagsThatNameThingsTwice(t *testing.T) {
 		if n != want {
 			t.Errorf("%s: %d slots, want %d", text, n, want)
 		}
+	}
+}
+
+// The answers are those of the official servers: 1.21.11, 26.1.2 and 26.2 agree, 26.3 and 26.4.1 differ in one thing.
+func TestEntriesAroundOthers(t *testing.T) {
+	const (
+		stone, dirt, never = `{"type":"item","name":"stone"}`, `{"type":"item","name":"dirt"}`, `{"type":"item","name":"sand",WHEN}`
+		two                = `{"type":"item","name":"stone","FUNCTIONS":[{"KIND":"set_count","count":2}]}`
+	)
+	around := func(kind, children string) string {
+		return `{"type":"` + kind + `","FUNCTIONS":[{"KIND":"set_count","count":3,"add":true}],"children":[` + children + `]}`
+	}
+	group := func(children string) string { return `{"type":"group","children":[` + children + `]}` }
+	before := func(x string) string { return `{"type":"sequence","children":[` + x + "," + dirt + `]}` }
+	for _, c := range []struct{ entry, upTo26_2, in26_3, since26_4 string }{
+		{around("alternatives", never+","+two), "2 stone", "5 stone", "5 stone"}, {around("sequence", two), "2 stone", "5 stone", "5 stone"}, {around("group", two), "2 stone", "5 stone", "5 stone"},
+		{around("group", around("group", two)), "2 stone", "8 stone", "8 stone"}, {around("group", `{"type":"loot_table","value":"t:two"}`), "2 stone", "5 stone", "5 stone"},
+		{before(group(never)), "", "", "1 dirt"}, {before(group(group(never))), "", "", "1 dirt"}, {before(group(never + "," + never)), "1 dirt", "1 dirt", "1 dirt"}, {before(group("")), "1 dirt", "1 dirt", "1 dirt"},
+		{before(group(stone)), "1 dirt 1 stone", "1 dirt 1 stone", "1 dirt 1 stone"}, {before(`{"type":"sequence","children":[` + never + `]}`), "", "", ""},
+		{`{"type":"tag","name":"one","expand":true,"FUNCTIONS":[{"KIND":"set_count","count":4}]}`, "1 dirt", "4 dirt", "4 dirt"}, {`{"type":"tag","name":"one","expand":false,"FUNCTIONS":[{"KIND":"set_count","count":4}]}`, "4 dirt", "4 dirt", "4 dirt"},
+	} {
+		for version, want := range map[string]string{"26.2": c.upTo26_2, "26.3": c.in26_3, "26.4": c.since26_4} {
+			words := strings.NewReplacer("FUNCTIONS", "functions", "KIND", "function", "WHEN", `"conditions":[{"condition":"random_chance","chance":0}]`)
+			if version != "26.2" {
+				words = strings.NewReplacer("FUNCTIONS", "modifier", "KIND", "type", "WHEN", `"condition":{"type":"random_chance","chance":0}`)
+			}
+			l := formed(t, version != "26.2")
+			l.lonely = version != "26.4"
+			itemtest.Tag(l.items.Data, "item", "one", "dirt")
+			itemtest.Files(l.items.Data, map[string]string{"data/t/loot_table/two.json": words.Replace(`{"pools":[{"rolls":1,"entries":[` + two + `]}]}`), "data/t/loot_table/it.json": words.Replace(`{"pools":[{"rolls":1,"entries":[` + c.entry + `]}]}`)})
+			if got := l.given(t, "t:it"); got != want {
+				t.Errorf("%s in %s can give %q, want %q", c.entry, version, got, want)
+			}
+		}
+	}
+}
+
+// given lists everything that a table can give.
+func (t *Tables) given(tt *testing.T, name key.Key) string {
+	tt.Helper()
+	seen, x := map[string]bool{}, &Context{Rand: newRand()}
+	for range 200 {
+		stacks, err := t.Roll(nil, name, x)
+		if err != nil {
+			tt.Fatalf("%s: %v", name, err)
+		}
+		var list []string
+		for _, s := range stacks {
+			list = append(list, fmt.Sprint(s.Count, " ", strings.TrimPrefix(string(t.items.Name("minecraft:item", s.Item)), "minecraft:")))
+		}
+		if len(list) > 0 {
+			seen[strings.Join(list, "+")] = true
+		}
+	}
+	return strings.Join(slices.Sorted(maps.Keys(seen)), " ")
+}
+
+// Since 26.3 an entry may name several tables. The answers are those of the official servers of 26.3 and 26.4.1.
+func TestSeveralTablesInAnEntry(t *testing.T) {
+	l := formed(t, true)
+	l.Warn = func(err error) { t.Error(err) }
+	files := map[string]string{
+		"data/t/loot_table/stone.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"stone"}]}]}`, "data/t/loot_table/sand.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"sand"}]}]}`,
+		"data/t/tags/loot_table/both.json": `{"values":["t:stone","t:sand"]}`, "data/t/tags/loot_table/turned.json": `{"values":["t:sand","#t:both",{"id":"t:nothing","required":false}]}`,
+	}
+	itemtest.Files(l.items.Data, files)
+	const inline = `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"sand"}]}]}`
+	for value, want := range map[string][2]string{
+		`"t:stone"`: {"2 stone", "2 stone"}, `["t:stone","t:sand"]`: {"2 stone+2 sand", "2 sand 2 stone"}, `"#t:both"`: {"2 stone+2 sand", "2 sand 2 stone"}, `"#t:turned"`: {"2 sand+2 stone", "2 sand 2 stone"},
+		`["t:stone","t:stone"]`: {"2 stone+2 stone", "2 stone"}, `[` + inline + `,"t:stone"]`: {"2 sand+2 stone", "2 sand 2 stone"}, `[]`: {"", ""}, inline: {"2 sand", "2 sand"},
+	} {
+		for i, expand := range []string{"", `,"expand":true`} {
+			files["data/t/loot_table/it.json"] = `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":` + value + expand + `,"modifier":{"type":"set_count","count":2}}]}]}`
+			if l.Renew(); l.given(t, "t:it") != want[i] {
+				t.Errorf("%s%s can give %q, want %q", value, expand, l.given(t, "t:it"), want[i])
+			}
+		}
+	}
+	// each part has the weight of the entry, and an entry around it goes on
+	table, err := l.Read(snbt(t, `{pools:[{rolls:3500,entries:[{type:"sequence",children:[{type:"loot_table",value:["t:stone","t:sand"],expand:true,weight:3},{type:"item",name:"dirt"}]}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stacks, err := l.RollTable(nil, table, &Context{Rand: newRand()})
+	n := map[string]int{}
+	for _, s := range stacks {
+		n[string(l.items.Name("minecraft:item", s.Item))]++
+	}
+	for name, want := range map[string]int{"minecraft:stone": 1500, "minecraft:sand": 1500, "minecraft:dirt": 500} {
+		if err != nil || n[name] < want-150 || n[name] > want+150 {
+			t.Errorf("%d of 3500 are %s, want about %d: %v", n[name], name, want, err)
+		}
+	}
+	for _, value := range []string{`"#t:nothing"`, `["#t:both"]`, `["t:stone",["t:sand"]]`, `["t:stone","t:nothing"]`, `5`} {
+		if _, err := l.Read(snbt(t, `{pools:[{rolls:1,entries:[{type:"loot_table",value:`+value+`}]}]}`)); err == nil {
+			t.Errorf("a command may ask for the tables %s", value)
+		}
+	}
+	if _, err := formed(t, false).Read(snbt(t, `{pools:[{rolls:1,entries:[{type:"loot_table",value:["three"]}]}]}`)); err == nil {
+		t.Error("several tables in an entry before 26.3")
 	}
 }

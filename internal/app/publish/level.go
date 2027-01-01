@@ -56,9 +56,11 @@ type level struct {
 	review, rising bool
 
 	audiences map[geom.ChunkPos]*viewGroup
+	soundTick uint64
 	nearby    messages
 	sounds    []byte
 	ahead     messages // before the blocks that changed, also in sounds
+	queued    queue    // what nearby, sounds and ahead are next
 	hushed    []hush   // in this tick
 
 	viewers int
@@ -71,6 +73,12 @@ type nearby struct {
 	radius   float64 // squared
 	except   entity.ID
 	from, to int
+}
+
+// queue collects messages until the workers hand them out.
+type queue struct {
+	nearby, ahead []nearby
+	sounds        []byte
 }
 
 // hush is what has become of a block without clients being told.
@@ -358,6 +366,13 @@ func (l *level) collect(p *Publisher) {
 		}
 	}
 	l.again = l.again[:0]
+	for _, t := range l.early {
+		if t.cell == nil && l.entities[t.id] == t {
+			l.forget(t)
+		}
+	}
+	clear(l.early)
+	l.early = l.early[:0]
 }
 
 func (l *level) enter(p *Publisher, c *cell) {
@@ -438,11 +453,15 @@ func (l *level) index() {
 	l.occupied.build()
 	l.limited.build()
 	l.vertical.build()
+	q := &l.queued
+	l.nearby.list, q.nearby = q.nearby, l.nearby.list
+	l.ahead.list, q.ahead = q.ahead, l.ahead.list
+	l.sounds, q.sounds = q.sounds, l.sounds
 	l.route(&l.ahead)
 	l.route(&l.nearby)
 }
 
-// finish forgets everything about the tick that was just sent.
+// finish forgets everything about the tick that was just sent, but nothing that plugins have added since.
 func (l *level) finish(p *Publisher) {
 	for _, c := range l.work {
 		if c.limits != nil {
@@ -452,7 +471,7 @@ func (l *level) finish(p *Publisher) {
 		clear(c.arrived)
 		clear(c.left)
 		c.arrived, c.left, c.column, c.again = c.arrived[:0], c.left[:0], nil, false
-		c.events, c.frame, c.tail, c.light = trimmed(c.events), trimmed(c.frame), trimmed(c.tail), trimmed(c.light)
+		c.frame, c.tail, c.light = trimmed(c.frame), trimmed(c.tail), trimmed(c.light)
 		c.tiers, c.hushed = c.tiers[:0], c.hushed[:0]
 	}
 	if l.veil != nil {
@@ -465,21 +484,12 @@ func (l *level) finish(p *Publisher) {
 	l.limited.reset()
 	l.vertical.reset()
 	l.review, l.rising = false, false
-	if len(l.ahead.list)+len(l.nearby.list) > 0 {
-		for _, g := range l.audiences {
-			g.ahead, g.nearby = g.ahead[:0], g.nearby[:0]
-		}
-	}
+	// Reset each tile on its next event. One sound shouldn't have to
+	// clear the lists of every occupied tile in the level.
+	l.soundTick++
 	l.ahead.reset()
 	l.nearby.reset()
 	l.sounds = trimmed(l.sounds)
-	for _, t := range l.early {
-		if t.cell == nil && l.entities[t.id] == t {
-			l.forget(t)
-		}
-	}
-	clear(l.early)
-	l.early = l.early[:0]
 	for _, c := range l.unwatched {
 		if c.watchers == 0 && l.cells[c.pos] == c {
 			l.drop(p, c)
@@ -493,9 +503,6 @@ func (l *level) finish(p *Publisher) {
 	}
 	clear(l.gone)
 	l.gone = l.gone[:0]
-	if l.changes != nil {
-		l.changes.ClearChanges()
-	}
 }
 
 func (l *level) drop(p *Publisher, c *cell) {

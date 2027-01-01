@@ -65,6 +65,11 @@ public abstract class HostBlockState implements BlockState, Fields {
         return held;
     }
 
+    /** The core has forgotten the inventory. What a plugin puts into this state from now on stays. */
+    final void forget() {
+        held = 0;
+    }
+
     /** Where a block is inside of something that is in no world. */
     public final void at(int x, int y, int z) {
         offset = new int[] {x, y, z};
@@ -87,7 +92,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         return tile;
     }
 
-    /** This is no copy, so it shows what others have changed since. What has left the world stays as it was last. */
+    /** This is no copy, so it shows what others have changed since. What has left the world stays as it was last, but for its items. */
     private void catchUp() {
         if (kind == null || replaced || !hasPlace() || !Live.onServerThread()) {
             return;
@@ -98,9 +103,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         }
         Compound inside = BlockStates.insideOf(block, kind);
         moment = Live.core().lastMoment();
-        if (inside != null) {
-            tile = inside;
-        }
+        tile = inside != null ? inside : ContainerTraits.left(this, tile);
     }
 
     /** Somebody has the content in another form, too, and may change it there. The function adds what is new. */

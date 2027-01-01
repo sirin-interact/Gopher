@@ -87,7 +87,7 @@ func (s *Entities) like(e *entity.Entity, bit uint8) bool { return e.Flag(s.stan
 
 // shape brings the size of a stand in line with its flags.
 func (s *Entities) shape(e *entity.Entity, x *Stand) {
-	size, eyes := s.Types.Size(e.Type, 0, false)
+	size, eyes := s.built(e, 0, false)
 	switch {
 	case s.like(e, standMarker):
 		size, eyes = entity.Size{}, 0
@@ -143,6 +143,9 @@ func (x *Stand) weightless(s *Entities, e *entity.Entity) bool {
 }
 
 func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	if w.s.misfits(e, &x.Living) {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.refits(e, x) }})
+	}
 	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && !x.charms.due(e.Body.Pos) && x.rests(w, e) {
 		return dst
 	}

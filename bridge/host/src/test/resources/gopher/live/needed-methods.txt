@@ -482,11 +482,16 @@ org/bukkit/entity/HumanEntity.getPotentialRespawnLocation()Lorg/bukkit/Location;
 org/bukkit/entity/HumanEntity.getSaturation()F
 org/bukkit/entity/HumanEntity.isHandRaised()Z
 org/bukkit/entity/HumanEntity.openInventory(Lorg/bukkit/inventory/Inventory;)Lorg/bukkit/inventory/InventoryView;
+org/bukkit/entity/HumanEntity.releaseLeftShoulderEntity()Lorg/bukkit/entity/Entity;
+org/bukkit/entity/HumanEntity.releaseRightShoulderEntity()Lorg/bukkit/entity/Entity;
 org/bukkit/entity/HumanEntity.setExhaustion(F)V
 org/bukkit/entity/HumanEntity.setFoodLevel(I)V
 org/bukkit/entity/HumanEntity.setGameMode(Lorg/bukkit/GameMode;)V
 org/bukkit/entity/HumanEntity.setSaturation(F)V
+org/bukkit/entity/HumanEntity.setShoulderEntityLeft(Lorg/bukkit/entity/Entity;)V
+org/bukkit/entity/HumanEntity.setShoulderEntityRight(Lorg/bukkit/entity/Entity;)V
 org/bukkit/entity/HumanEntity.setWindowProperty(Lorg/bukkit/inventory/InventoryView$Property;I)Z
+org/bukkit/entity/HumanEntity.sleep(Lorg/bukkit/Location;Z)Z
 org/bukkit/entity/Item.getItemStack()Lorg/bukkit/inventory/ItemStack;
 org/bukkit/entity/Item.setItemStack(Lorg/bukkit/inventory/ItemStack;)V
 org/bukkit/entity/ItemDisplay.setItemStack(Lorg/bukkit/inventory/ItemStack;)V
@@ -544,6 +549,7 @@ org/bukkit/entity/Panda.setHiddenGene(Lorg/bukkit/entity/Panda$Gene;)V
 org/bukkit/entity/Panda.setMainGene(Lorg/bukkit/entity/Panda$Gene;)V
 org/bukkit/entity/Parrot.setVariant(Lorg/bukkit/entity/Parrot$Variant;)V
 org/bukkit/entity/Phantom.setSize(I)V
+org/bukkit/entity/Player.applyMending(I)I
 org/bukkit/entity/Player.canSee(Lorg/bukkit/entity/Player;)Z
 org/bukkit/entity/Player.chat(Ljava/lang/String;)V
 org/bukkit/entity/Player.displayName()Lnet/kyori/adventure/text/Component;

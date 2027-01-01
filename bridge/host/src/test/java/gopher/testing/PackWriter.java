@@ -9,13 +9,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
 
-/** Writes small version packs. The one table holds the registries. */
+/** Writes small version packs. Their tables hold the registries and the blocks of the block entities. */
 public final class PackWriter {
     private static final int HEADER = 32;
+    private static final int NUMBER = 3;
     private static final int STRING_INDEX = 8;
     private static final int LIST = 0x80;
 
     private PackWriter() {}
+
+    /** A table with a name and a list in each row. */
+    private record Table(String name, String column, int type, List<Integer> names, List<Integer> offsets, List<Integer> values) {
+        Table(String name, String column, int type) {
+            this(name, column, type, new ArrayList<>(), new ArrayList<>(List.of(0)), new ArrayList<>());
+        }
+
+        void add(int row, List<Integer> list) {
+            names.add(row);
+            values.addAll(list);
+            offsets.add(values.size());
+        }
+    }
 
     public static byte[] join(byte[]... archives) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -26,29 +40,37 @@ public final class PackWriter {
     }
 
     public static byte[] tables(Map<String, List<String>> registries) {
+        return tables(registries, Map.of());
+    }
+
+    /** With the numbers of the blocks that have each block entity. */
+    public static byte[] tables(Map<String, List<String>> registries, Map<String, List<Integer>> blockEntities) {
         List<String> strings = new ArrayList<>();
-        List<Integer> names = new ArrayList<>();
-        List<Integer> offsets = new ArrayList<>(List.of(0));
-        List<Integer> entries = new ArrayList<>();
-        registries.forEach((registry, keys) -> {
-            names.add(index(strings, registry));
-            keys.forEach(key -> entries.add(index(strings, key)));
-            offsets.add(entries.size());
-        });
+        Table keys = new Table("registry", "entries", STRING_INDEX);
+        registries.forEach((registry, names) ->
+                keys.add(index(strings, registry), names.stream().map(name -> index(strings, name)).toList()));
+        Table entities = new Table("block_entity_type", "blocks", NUMBER);
+        blockEntities.forEach((name, blocks) -> entities.add(index(strings, name), blocks));
+        List<Table> tables = List.of(keys, entities);
         ByteBuffer out = ByteBuffer.allocate(1 << 22).order(ByteOrder.LITTLE_ENDIAN).position(HEADER);
-        int nameColumn = put(out, names);
-        int offsetColumn = put(out, offsets);
-        int entryColumn = put(out, entries);
+        List<int[]> columns = new ArrayList<>();
+        for (Table table : tables) {
+            columns.add(new int[] {put(out, table.names), put(out, table.offsets), put(out, table.values)});
+        }
         int stringTable = out.position();
         putStrings(out, strings);
         int directory = out.position();
-        out.putInt(1);
-        putName(out, "registry");
-        out.putInt(names.size()).putInt(2);
-        putName(out, "name");
-        out.put((byte) STRING_INDEX).putLong(0).putLong(nameColumn).putInt(names.size());
-        putName(out, "entries");
-        out.put((byte) (STRING_INDEX | LIST)).putLong(offsetColumn).putLong(entryColumn).putInt(entries.size());
+        out.putInt(tables.size());
+        for (int i = 0; i < tables.size(); i++) {
+            Table table = tables.get(i);
+            int[] places = columns.get(i);
+            putName(out, table.name);
+            out.putInt(table.names.size()).putInt(2);
+            putName(out, "name");
+            out.put((byte) STRING_INDEX).putLong(0).putLong(places[0]).putInt(table.names.size());
+            putName(out, table.column);
+            out.put((byte) (table.type | LIST)).putLong(places[1]).putLong(places[2]).putInt(table.values.size());
+        }
         int length = out.position();
         out.put(0, "GVPK".getBytes(StandardCharsets.US_ASCII));
         out.putInt(4, 1).putInt(8, stringTable).putInt(12, directory).putInt(16, length);

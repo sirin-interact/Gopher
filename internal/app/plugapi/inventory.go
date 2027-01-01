@@ -135,6 +135,18 @@ func (s *shelf) get(slot int) item.Stack {
 	return item.Stack{}
 }
 
+// leftover reports whether a container has vanished with something in it.
+func (s *shelf) leftover() bool {
+	return slices.ContainsFunc(s.parts, func(p *inventory.Inventory) bool {
+		for i := range p.Len() {
+			if p.Retired() && !p.Seen(i).Empty() {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 func (s *shelf) set(slot int, it item.Stack) {
 	if s.window != nil {
 		if to := &s.window.Slots[slot]; to.Inv != nil {
@@ -170,7 +182,8 @@ type shelves struct {
 }
 
 const (
-	shelfLife  = 10 * 60 * 20 // ticks that the number of an inventory of the game stays valid without use
+	shelfLife  = 10 * 60 * 20      // ticks that the number of an inventory of the game stays valid without use
+	leftLife   = 24 * 60 * 60 * 20 // the same while only plugins still see what is in it, which they may put back
 	sweepEvery = 60 * 20
 
 	manyShelves = 100_000 // more than that looks like a leak in a plugin
@@ -230,7 +243,7 @@ func (s *shelves) sweep(now uint64) {
 		return
 	}
 	for _, x := range s.byID {
-		if !x.made && x.holder == nobody && now-x.used > shelfLife {
+		if unused := now - x.used; !x.made && x.holder == nobody && unused > shelfLife && (unused > leftLife || !x.leftover()) {
 			s.drop(x)
 		}
 	}

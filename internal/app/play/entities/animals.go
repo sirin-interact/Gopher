@@ -31,13 +31,14 @@ func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
 	if !ok {
 		return
 	}
-	was := m.Baby()
+	was, size := m.Baby(), e.Body.Size
 	if m.Growth = ticks; was == m.Baby() {
 		return
 	}
 	if s.resize(e, m); !was {
 		return
 	}
+	s.spreads(e, m, size)
 	s.outgrows(e)
 	if m.kind != nil && m.kind.grows != nil {
 		m.kind.grows(s, e, m)
@@ -59,7 +60,7 @@ func (s *Entities) outgrows(e *entity.Entity) {
 
 // girth returns how wide a being is that stands, also when it lies dead.
 func (s *Entities) girth(e *entity.Entity, m *Mob) float64 {
-	size, eyes := s.Types.Size(e.Type, s.known.standing, m.Baby())
+	size, eyes := s.built(e, s.known.standing, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size.Width *= float32(x.Size)
 	}
@@ -69,7 +70,7 @@ func (s *Entities) girth(e *entity.Entity, m *Mob) float64 {
 
 // resize follows a change of the age or size of a being.
 func (s *Entities) resize(e *entity.Entity, m *Mob) {
-	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
+	size, eyes := s.built(e, e.Body.Pose, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
 	}
@@ -438,6 +439,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	}
 	if p.Mode == Spectator {
 		s.peep(p, e, t)
+		return false
+	}
+	if s.cools(p, p.Inventory.Get(p.slot(t.Off))) && s.has("minecraft:frostbite") {
 		return false
 	}
 	s.noteClick(p, e, "interaction")

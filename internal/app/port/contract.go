@@ -317,6 +317,9 @@ type Plugins interface {
 // receiver takes the entity id and its current values. Withdrawal sets all
 // values to -1. The held slot alone is -1 until the inventory arrives.
 // Receivers must not call back into the service.
+//
+// A host may keep only the last of two players whose ids differ by a multiple of
+// PlayerRows, so no two players in the game should have such ids.
 type PlayerReports struct {
 	Latency    func(id, millis int32)
 	World      func(id, level int32)
@@ -324,6 +327,9 @@ type PlayerReports struct {
 	Attributes func(id, revision int32)
 	Input      func(id, keys, held int32)
 }
+
+// PlayerRows is how many players a host can tell apart by what PlayerReports sends.
+const PlayerRows = 4096
 
 type Boot struct {
 	Data    *registry.Data

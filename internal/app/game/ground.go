@@ -91,7 +91,7 @@ func (w windows) Sleep(p *entities.Player, at geom.BlockPos) { w.Game.windows.Sl
 type furniture struct{ *Game }
 
 func (furniture) Open(*entities.Player, blocks.Place, blocks.Window) {}
-func (f furniture) Sleep(p *entities.Player, at geom.BlockPos)       { f.sleep(p, at) }
+func (f furniture) Sleep(p *entities.Player, at geom.BlockPos)       { f.sleep(p, at, false) }
 
 // others is what blocks do to entities beyond the entity package.
 type others struct{ *Game }

@@ -1301,6 +1301,30 @@ func TestCatalystTakesMoreMeanwhile(t *testing.T) {
 	})
 }
 
+// TestWrittenBeaconsGoOnShining: a listener sets a beacon up as soon as it shines, as plugins do for another range.
+func TestWrittenBeaconsGoOnShining(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, x := rudely(t, d)
+		at := p3(0, 2, 0)
+		s.fill(p3(-1, 1, -1), p3(1, 1, 1), "iron_block")
+		s.put(at, "beacon")
+		s.player()
+		begins := 0
+		x.do = func(what string, _ Place, _ *entity.Entity) {
+			if what == "Shining" {
+				begins++
+				s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).Put("primary_effect", "minecraft:speed"))
+			}
+		}
+		if s.run(beaconEvery); !slices.Equal(s.crowd.ailing, []key.Key{"minecraft:speed"}) {
+			t.Errorf("at first the beacon gives %v", s.crowd.ailing)
+		}
+		if s.run(3 * beaconEvery); begins != 1 || s.l.beaconAt(at).levels != 1 {
+			t.Errorf("the beacon has begun to shine %d times and has %d layers", begins, s.l.beaconAt(at).levels)
+		}
+	})
+}
+
 // TestBeaconThatWentOut: a listener that hears a beacon shine breaks it.
 func TestBeaconThatWentOut(t *testing.T) {
 	s, x := rudely(t, usualVersion(t))
