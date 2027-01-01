@@ -108,6 +108,9 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
 // (1 keeps the server from pausing), until the server stops.
+// world.get also has fluid:x,y,z with the id, type, level, source, falling, height and flow of the fluid there, and fluid:x,y,z,id for what another one
+// would be like in that block. Entities can be asked for pushed (IGNORE or BREAK when a piston does not move them), afloat (where a boat is) and
+// caravan (the llamas ahead and behind).
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), both have forced:x,z (0 or 1), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when

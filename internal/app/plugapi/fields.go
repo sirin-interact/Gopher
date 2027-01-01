@@ -190,9 +190,31 @@ func quota(name string) *worldField {
 	}
 }
 
+// fluidAt tells about the fluid in a block, as in 3,64,-4, or about the one whose number comes fourth, as if that was there.
+func (a *API) fluidAt(l *tick.Level, where string) any {
+	var (
+		p geom.BlockPos
+		n int
+	)
+	switch read, _ := fmt.Sscanf(where, "%d,%d,%d,%d", &p.X, &p.Y, &p.Z, &n); {
+	case read == 3:
+		state, _ := l.Blocks.Get(p)
+		n = int(a.data.States[state].Fluid)
+	case read < 3 || n < 0 || n >= len(a.data.Fluids):
+		return nbt.NewCompound()
+	}
+	f := &a.data.Fluids[n]
+	height, flow := a.game.Entities.Stream(l, uint16(n), p)
+	return nbt.NewCompound().Put("id", int32(n)).Put("type", string(a.data.Reg["minecraft:fluid"].Key(f.Fluid))).Put("level", int32(f.Amount)).
+		PutBool("source", f.Source).PutBool("falling", f.Falling).Put("height", height).Put("flow", nbt.NewList(nbt.Double, flow.X, flow.Y, flow.Z))
+}
+
 func (a *API) worldField(name string) worldField {
 	if at, ok := chunkIn(name, "forced:"); ok {
 		return forcedField(at)
+	}
+	if at, ok := strings.CutPrefix(name, "fluid:"); ok {
+		return worldField{get: func(a *API, l *tick.Level) any { return a.fluidAt(l, at) }}
 	}
 	if f := quota(name); f != nil {
 		return *f

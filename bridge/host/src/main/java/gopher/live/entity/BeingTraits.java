@@ -17,6 +17,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
@@ -99,6 +100,15 @@ public final class BeingTraits {
         public static SoundCategory getSoundCategory(HostEntity self) {
             return self instanceof Player ? SoundCategory.PLAYERS : self instanceof Enemy ? SoundCategory.HOSTILE
                     : SoundCategory.NEUTRAL;
+        }
+
+        public static net.kyori.adventure.sound.Sound.Source soundSource(HostEntity self) {
+            return self.getSoundCategory().soundSource();
+        }
+
+        /** What a piston does to it here. Without a word of the core it moves. */
+        public static PistonMoveReaction getPistonMoveReaction(HostEntity self) {
+            return self.field("pushed") instanceof String how ? PistonMoveReaction.valueOf(how) : PistonMoveReaction.MOVE;
         }
 
         /** The game works out the pose of players itself. */
