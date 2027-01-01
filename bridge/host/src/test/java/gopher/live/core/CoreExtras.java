@@ -29,6 +29,7 @@ import org.bukkit.entity.EntityType;
 /** The part of the fake core for trades, loot, plants and what only clients see. */
 public final class CoreExtras {
     private static final int NONE = -1;
+    private static final int UP = 1;
     private static final int FIRST_SHOP = -10;
     /** The number of a command block that runs its command. */
     public static final int COMMAND_BLOCK = -9;
@@ -59,7 +60,7 @@ public final class CoreExtras {
         this.core = core;
     }
 
-    /** The power that all blocks get from now on. */
+    /** The power that all blocks get from now on. Only from above it is strong. */
     public void power(int power) {
         this.power = power;
     }
@@ -165,7 +166,7 @@ public final class CoreExtras {
                 in.i32();
                 in.pos();
                 int face = in.u8();
-                out.i32(in.bool() && face == 255 ? 0 : power);
+                out.i32(in.bool() && face != UP ? 0 : power);
             }
             case 581 -> {
                 in.i32();
