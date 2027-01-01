@@ -70,9 +70,6 @@ func (p *Planner) learn() error {
 	if p.known, err = newPalette(b); err != nil {
 		return err
 	}
-	if p.blackOf, err = p.blacken(); err != nil {
-		return err
-	}
 	if p.chests, err = b.Named("chest"); err != nil {
 		return err
 	}

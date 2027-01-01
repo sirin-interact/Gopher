@@ -110,7 +110,6 @@ type Planner struct {
 
 	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
 	known                       palette      // the blocks that the structures place by name
-	blackOf                     []int32      // by block: the black block of a portal, or -1
 	jigsaws, containers, chests *feature.Set
 	mayWet                      []bool       // by state: the block may hold water
 	wettable                    []uint16     // by state: what it becomes when water is put on it
