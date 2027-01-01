@@ -807,7 +807,7 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 		a.push(in.Interact{Entity: int32(one.ID)}, in.Interact{Entity: int32(two.ID)})
 		r.until("a calf", func() bool { return len(r.of("minecraft:cow")) == 3 })
 		r.do(func() {
-			if st := who.screen.Inv.Get(0); st.Count != 3 || len(*births) != 1 || (*births)[0].Reason != "BREEDING" {
+			if st := who.screen.Inv.Get(0); st.Count != 3 || len(*births) != 2 || (*births)[0].Reason != "BREEDING" { // the calf, then its experience
 				t.Errorf("Alice has %d wheat left, the plugins heard of %+v", st.Count, *births)
 			}
 		})
