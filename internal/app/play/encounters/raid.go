@@ -380,11 +380,9 @@ func (s *Service) winRaid(l *land, r *raid) {
 	var heroes []*entities.Player
 	ents := s.env.Entities()
 	for _, id := range r.heroes {
-		players := ents.Players()
-		i := slices.IndexFunc(players, func(p *entities.Player) bool { return p.UUID == id })
-		if i >= 0 && players[i].Mode != entities.Spectator && ents.Level(players[i].Entity) == l.Level {
-			heroes = append(heroes, players[i])
-			s.honor(players[i], r.level)
+		if p := ents.PlayerByUUID(id); p != nil && p.Mode != entities.Spectator && ents.Level(p.Entity) == l.Level {
+			heroes = append(heroes, p)
+			s.honor(p, r.level)
 		}
 	}
 	heroes = slices.DeleteFunc(heroes, func(p *entities.Player) bool { return ents.PlayerByID(p.ID) != p }) // some may leave when they hear of it

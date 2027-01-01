@@ -214,7 +214,7 @@ func (s *Entities) Join(p *Player, at Place) {
 	_, p.mounted = p.data.Compound(rootVehicle)
 	s.enter(p.Entity, at.Level)
 	s.players = append(s.players, p)
-	s.byBody[p.ID], p.left = p, false
+	s.byBody[p.ID], s.byProfile[p.UUID], p.left = p, p, false
 	p.wear(s)
 }
 
@@ -231,6 +231,9 @@ func (s *Entities) Leave(p *Player) {
 	}
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
 	delete(s.byBody, p.ID)
+	if s.byProfile[p.UUID] == p {
+		delete(s.byProfile, p.UUID)
+	}
 }
 
 // Players returns everybody who joined, in that order. The result is valid until somebody joins or leaves.
@@ -238,6 +241,9 @@ func (s *Entities) Players() []*Player { return s.players }
 
 // PlayerByID returns who has an entity id, or nil. It also finds the dead.
 func (s *Entities) PlayerByID(id entity.ID) *Player { return s.byBody[id] }
+
+// PlayerByUUID finds a joined player even after the body has left the level on death.
+func (s *Entities) PlayerByUUID(id entity.UUID) *Player { return s.byProfile[id] }
 
 func (s *Entities) playerOf(e *entity.Entity) (*Player, bool) {
 	if e == nil {
