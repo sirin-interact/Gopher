@@ -70,7 +70,7 @@ func next(left *int32, on *bool, while, until [2]int32, random *rand.Rand) {
 func (s *sky) turn(random *rand.Rand) {
 	if s.clear > 0 {
 		s.clear--
-		s.raining, s.thundering, s.rain, s.thunder = false, false, 0, 0
+		s.raining, s.thundering, s.rain, s.thunder = false, false, 1, 1 // so a thunderstorm follows
 		return
 	}
 	next(&s.thunder, &s.thundering, stormy, calm, random)
