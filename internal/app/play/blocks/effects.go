@@ -20,7 +20,7 @@ type messages struct {
 	event    out.BlockEvent
 	cracks   out.BreakProgress
 	data     out.BlockEntityData
-	blast    out.Explosion
+	blast    out.Burst
 	smoke    out.Particles
 }
 

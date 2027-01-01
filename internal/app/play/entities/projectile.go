@@ -766,7 +766,7 @@ func (s *Entities) grounded(r *room, e *entity.Entity, x *Projectile, h *Impact)
 	c := s.context(e, Occasion{})
 	c.At = h.Block
 	for _, d := range s.env.Spells.Grounded(nil, x.Weapon, c) {
-		s.conjure(r.Level, at, &d, s.shooterOf(e, x))
+		s.conjure(r.Level, at, &d, e, s.shooterOf(e, x))
 	}
 }
 

@@ -525,6 +525,24 @@ func TestGustsWorkBlocks(t *testing.T) {
 	})
 }
 
+// One of an enchantment that names no blocks is held up by all of them, as much as a real explosion.
+func TestGustsBehindWalls(t *testing.T) {
+	s := newScene(t).floor()
+	glass := []registry.ID{s.data.ID("minecraft:block", "minecraft:glass")}
+	for _, c := range []struct {
+		wall    string
+		walls   []registry.ID
+		reaches bool
+	}{{"obsidian", nil, false}, {"air", nil, true}, {"obsidian", glass, true}, {"glass", glass, false}} {
+		s.put(p3(2, 1, 0), "lever[face=floor]")
+		s.fill(p3(1, 0, -3), p3(1, 7, 3), c.wall)
+		s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: -0.5, Y: 1.5, Z: 0.5}, Power: 3, Spares: true, Gust: 1, Works: true, Walls: c.walls})
+		if got := s.is(p3(2, 1, 0), block.Powered); got != c.reaches {
+			t.Errorf("behind %s, held up by %v: reaches the lever %t", c.wall, c.walls, got)
+		}
+	}
+}
+
 // An enchantment can let something explode that breaks blocks and pushes, but hurts nobody.
 func TestGustsBreakBlocks(t *testing.T) {
 	s := newScene(t).floor()

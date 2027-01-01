@@ -27,7 +27,7 @@ type Spells interface {
 	Moved(dst []loot.Deed, slot string, st item.Stack, x *loot.Context, active []loot.Active) ([]loot.Deed, []loot.Active)
 	Lives(slot string, st item.Stack) (moves, ticks bool)
 	Immune(slot string, st item.Stack, x *loot.Context) bool
-	Voice(v loot.Voice, st item.Stack) (registry.ID, bool)
+	Voice(v loot.Voice, st item.Stack) (loot.Tone, bool)
 }
 
 // noSpells is a world without enchantments.
@@ -53,9 +53,9 @@ func (noSpells) Ticked(dst []loot.Deed, _ string, _ item.Stack, _ *loot.Context)
 func (noSpells) Moved(dst []loot.Deed, _ string, _ item.Stack, _ *loot.Context, _ []loot.Active) ([]loot.Deed, []loot.Active) {
 	return dst, nil
 }
-func (noSpells) Lives(string, item.Stack) (moves, ticks bool)     { return false, false }
-func (noSpells) Immune(string, item.Stack, *loot.Context) bool    { return false }
-func (noSpells) Voice(loot.Voice, item.Stack) (registry.ID, bool) { return registry.None, false }
+func (noSpells) Lives(string, item.Stack) (moves, ticks bool)   { return false, false }
+func (noSpells) Immune(string, item.Stack, *loot.Context) bool  { return false }
+func (noSpells) Voice(loot.Voice, item.Stack) (loot.Tone, bool) { return loot.Tone{}, false }
 
 // part is a component of items that the package reads.
 type part uint8

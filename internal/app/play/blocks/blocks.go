@@ -206,7 +206,7 @@ type Beings interface {
 	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
-	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
+	Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 	Keen
 	Wildlife
 }

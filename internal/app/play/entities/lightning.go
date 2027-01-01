@@ -449,8 +449,8 @@ func (s *Entities) skulls(e *entity.Entity, src Source, d *Death) {
 	}
 }
 
-// conjure carries out what an enchantment lets appear or sound at a place.
-func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, by *entity.Entity) {
+// conjure carries out what an enchantment of somebody lets appear or sound at a place, where it works on something.
+func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, on, by *entity.Entity) {
 	switch d.Kind {
 	case loot.Summons:
 		if s.isBolt(d.Entity) {
@@ -465,6 +465,8 @@ func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, by *entity
 			_, _ = s.Introduce(e, l, ByDefault)
 		}
 	case loot.Sounds:
-		s.sound(l, at, s.data.Reg[sounds].Key(d.Sound), sourceNeutral, d.Amount, d.Pitch)
+		if !s.isSilent(on) {
+			s.tone(l, at, d.Sound, s.sourceOf(on), d.Amount, d.Pitch, nil)
+		}
 	}
 }
