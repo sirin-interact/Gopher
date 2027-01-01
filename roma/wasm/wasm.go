@@ -316,7 +316,7 @@ func limits(shared bool, from, to uint32) []byte {
 
 // ImportMemory imports a shared memory.
 func (m *Module) ImportMemory(module, field string, from, to uint32) {
-	m.imports = append(m.imports, imported(module, field, 2, limits(true, from, to)...))
+	m.imports = append(m.imports, imported(module, field, 2, limits(false, from, to)...))
 }
 
 func (m *Module) ImportTable(module, field string, from, to uint32) {
@@ -325,7 +325,7 @@ func (m *Module) ImportTable(module, field string, from, to uint32) {
 
 // Memory and Table define and export what other modules import.
 func (m *Module) Memory(export string, from, to uint32) {
-	m.memory = limits(true, from, to)
+	m.memory = limits(false, from, to)
 	m.exports = append(m.exports, append(name(export), 2, 0))
 }
 
