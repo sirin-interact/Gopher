@@ -286,6 +286,7 @@ type AccessList interface { // ops.json, whitelist.json, banned-*.json
 	Get(id string) (Access, bool)
 	Put(Access) error
 	Remove(id string) error
+	Empty() bool // whether All would return no entries
 	All() []Access
 }
 
