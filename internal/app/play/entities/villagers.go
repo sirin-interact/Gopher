@@ -38,7 +38,7 @@ type villagerPart struct {
 func villagerParts() []villagerPart {
 	return []villagerPart{
 		claiming(), hiring(), working(), daily(), sleeping(), gathering(), fearing(), alarming(),
-		carrying(), farming(), courting(), playing(), gossiping(), pricing(), calling(), thanking(),
+		carrying(), farming(), courting(), playing(), gossiping(), pricing(), calling(), thanking(), presenting(),
 	}
 }
 
@@ -68,7 +68,8 @@ type Villager struct {
 	court   romance
 	games   games
 	gossip
-	thanks thanks
+	thanks  thanks
+	showing showing
 }
 
 func villagerKind() *species {
