@@ -328,6 +328,30 @@ func TestClosedWorldWaitsAside(t *testing.T) {
 	f.checkNumbers(t, "another world", numbersBefore)
 }
 
+// TestOrdersEnd: somebody asks for a save while players walk on, so that more and more goes aside.
+func TestOrdersEnd(t *testing.T) {
+	f := newFixture(t, 5141, keepAside)
+	f.saveNumbers(t, numbersBefore)
+	f.Hold(f.dim, true)
+	f.saveNumbers(t, numbersAside)
+	for order := uint64(1); order < 3; order++ {
+		for calls := 0; ; calls++ {
+			more, err := f.Return(background, f.dim, order)
+			must(t, err)
+			if f.saveNumbers(t, numbersLater); !more {
+				break
+			}
+			if calls > 2 {
+				t.Fatal("the order never ends")
+			}
+		}
+	}
+	want := slices.Clone(numbersLater)
+	f.checkNumbers(t, "held", want)
+	again := fixtureOn(t, &logDisk{files: f.disk.inWorld()}, 5141, nil)
+	again.checkNumbers(t, "in the files of the world", numbersAside, numbersLater)
+}
+
 // TestOnlyTheLastOrderCounts: two saves are under way, and after the last one somebody copies the files.
 func TestOnlyTheLastOrderCounts(t *testing.T) {
 	f := newFixture(t, 5141, keepAside)
@@ -405,24 +429,38 @@ func TestPlacesOfHeldChunks(t *testing.T) {
 	}
 }
 
-func TestFilesAsideGoFromTheDisk(t *testing.T) {
-	dir := t.TempDir()
-	f := fixtureOn(t, osDisk{}, 5141, func(o *Options) {
-		o.Folder = func(key.Key) string { return filepath.Join(dir, "world") }
-		o.Aside = filepath.Join(dir, "aside")
-	})
-	f.saveNumbers(t, numbersBefore)
-	f.Hold(f.dim, true)
-	f.saveNumbers(t, numbersAside)
-	names, err := filepath.Glob(filepath.Join(dir, "aside", "minecraft+overworld", "*", "r.*.mca"))
-	if err != nil || len(names) < 4 {
-		t.Errorf("aside is %v, %v", names, err)
+// TestFilesAsideOnADisk has a server that was killed, and a copy of its folder, on a real disk.
+func TestFilesAsideOnADisk(t *testing.T) {
+	for _, copied := range []bool{false, true} {
+		dir, want := t.TempDir(), numbersAside
+		open := func() *fixture {
+			return fixtureOn(t, osDisk{}, 5141, func(o *Options) {
+				keepAside(o)
+				o.Folder = func(key.Key) string { return filepath.Join(dir, "world") }
+				o.Aside = filepath.Join(dir, "aside")
+			})
+		}
+		f := open()
+		f.saveNumbers(t, numbersBefore)
+		f.Hold(f.dim, true)
+		f.saveNumbers(t, numbersAside)
+		names, err := filepath.Glob(filepath.Join(dir, "aside", "minecraft+overworld", "*", "r.*.mca"))
+		if err != nil || len(names) < 4 {
+			t.Errorf("aside is %v, %v", names, err)
+		}
+		must(t, f.Close())
+		if copied {
+			to := t.TempDir()
+			must(t, os.CopyFS(to, os.DirFS(dir)))
+			dir, want = to, numbersBefore
+		}
+		next := open()
+		next.checkNumbers(t, fmt.Sprintf("copied %v", copied), want)
+		must(t, next.comeBack(0))
+		next.checkNumbers(t, fmt.Sprintf("copied %v, and back", copied), want)
+		if _, err := os.Stat(filepath.Join(dir, "aside", "minecraft+overworld")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("copied %v: the folder is still there, %v", copied, err)
+		}
+		must(t, next.Close())
 	}
-	f.Hold(f.dim, false)
-	must(t, f.comeBack(0))
-	f.checkNumbers(t, "back", numbersAside)
-	if _, err := os.Stat(filepath.Join(dir, "aside", "minecraft+overworld")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the folder is still there, %v", err)
-	}
-	must(t, f.Close())
 }

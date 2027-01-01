@@ -93,7 +93,7 @@ func newStore(o Options, d disk) (*Store, error) {
 		log:      o.Log,
 		files:    files{disk: d, durable: o.Durable, limit: mostOpen, open: map[regionKey]*openFile{}},
 		pending:  pending{chunks: map[chunkKey]*waiting{}},
-		aside:    aside{dir: o.Aside, worldID: o.WorldID, done: map[key.Key]uint64{}, full: map[area]hoard{}},
+		aside:    aside{dir: o.Aside, worldID: o.WorldID, orders: map[key.Key]*orders{}, full: map[area]hoard{}},
 		copied:   map[string]bool{},
 	}, nil
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,18 +30,26 @@ type aside struct {
 	on      sync.Map // the dimensions whose files stay as they are
 	looked  sync.Map // those for which find was there
 
-	saving sync.RWMutex       // held for reading by who saves, and for writing by who takes something back
-	done   map[key.Key]uint64 // the last order that Return has carried out, guarded by saving
-	begins sync.Mutex         // held by who puts the first chunk of an area aside
+	saving sync.RWMutex        // held for reading by who saves, and for writing by who takes something back
+	orders map[key.Key]*orders // guarded by saving
+	begins sync.Mutex          // held by who puts the first chunk of an area aside
+	begun  uint64              // how many areas were begun, guarded by begins, and by saving for who has all of it
 
 	mu   sync.RWMutex // comes after the others, and is held while a chunk is read
 	full map[area]hoard
 }
 
-// hoard says what is special about the files aside of an area.
+// orders are those of a dimension that Return has heard of.
+type orders struct {
+	done uint64            // the last one that it has carried out
+	upTo map[uint64]uint64 // what begun was when each of the others came
+}
+
+// hoard is about the files aside of an area.
 type hoard struct {
-	foreign bool // another process has left them
-	moved   bool // the files of the world may have a part of it, so the note about them is out of date
+	begun   uint64 // the number of the area, 0 for one that another process has left
+	foreign bool   // another process has left them
+	moved   bool   // the files of the world may have a part of it, so the note about them is out of date
 }
 
 // area is a region of a dimension.
@@ -99,12 +108,12 @@ func (a *aside) drop(at area) {
 	delete(a.full, at)
 }
 
-// next returns any area of a dimension that has something.
-func (a *aside) next(d key.Key) (at area, some bool) {
+// next returns any area of a dimension that has something and is not newer.
+func (a *aside) next(d key.Key, upTo uint64) (at area, some bool) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	for at := range a.full {
-		if at.dim == d {
+	for at, h := range a.full {
+		if at.dim == d && h.begun <= upTo {
 			return at, true
 		}
 	}
@@ -115,7 +124,7 @@ func (a *aside) next(d key.Key) (at area, some bool) {
 func (a *aside) leave(d key.Key) {
 	a.saving.Lock()
 	defer a.saving.Unlock()
-	if _, some := a.next(d); !some {
+	if _, some := a.next(d, a.begun); !some {
 		return
 	}
 	a.mu.Lock()
@@ -133,6 +142,34 @@ func (s *Store) Hold(d *world.Dimension, on bool) {
 	}
 }
 
+// accept says which areas are for an order. While players go on, the last ones would never come back otherwise.
+func (a *aside) accept(d key.Key, order uint64) (upTo uint64, accepted bool) {
+	if order == 0 {
+		return a.begun, !a.holds(d)
+	}
+	o := a.orders[d]
+	if o == nil {
+		o = &orders{upTo: map[uint64]uint64{}}
+		a.orders[d] = o
+	}
+	if order <= o.done {
+		return 0, false
+	}
+	upTo, known := o.upTo[order]
+	if !known {
+		upTo = a.begun
+		o.upTo[order] = upTo
+	}
+	return upTo, true
+}
+
+func (a *aside) carriedOut(d key.Key, order uint64) {
+	if o := a.orders[d]; order > 0 {
+		o.done = order
+		maps.DeleteFunc(o.upTo, func(other, _ uint64) bool { return other <= order })
+	}
+}
+
 // Return puts the chunks of one region that were kept aside into the files, also those of a server that was killed, and reports whether to
 // call it again. While Hold is on it does so only for an order.
 func (s *Store) Return(ctx context.Context, d *world.Dimension, order uint64) (more bool, err error) {
@@ -146,14 +183,13 @@ func (s *Store) Return(ctx context.Context, d *world.Dimension, order uint64) (m
 	}
 	s.aside.saving.Lock() // which also waits for those who began to save before the end of Hold
 	defer s.aside.saving.Unlock()
-	if order == 0 && s.aside.holds(d.Key) || order > 0 && order <= s.aside.done[d.Key] {
+	upTo, some := s.aside.accept(d.Key, order)
+	if !some {
 		return false, nil
 	}
-	at, some := s.aside.next(d.Key)
+	at, some := s.aside.next(d.Key, upTo)
 	if !some {
-		if order > 0 {
-			s.aside.done[d.Key] = order
-		}
+		s.aside.carriedOut(d.Key, order)
 		return false, nil
 	}
 	if s.settle != nil {
@@ -255,6 +291,8 @@ func (s *Store) begin(at area) error {
 		if err := s.forget(at); err != nil { // what does not belong here must not come back
 			return err
 		}
+		s.aside.begun++
+		h.begun = s.aside.begun
 	}
 	if err := s.files.disk.mkdir(filepath.Dir(s.aside.note(at))); err != nil {
 		return err
@@ -270,7 +308,8 @@ func (s *Store) begin(at area) error {
 	if err := s.files.disk.replace(s.aside.note(at), content, s.files.durable); err != nil {
 		return err
 	}
-	s.aside.put(at, hoard{foreign: h.foreign})
+	h.moved = false
+	s.aside.put(at, h)
 	return nil
 }
 
@@ -517,7 +556,7 @@ func (s *Store) forget(at area) error {
 		_ = s.files.disk.remove(k.name())
 	}
 	_ = s.files.disk.remove(s.aside.note(at))
-	if _, others := s.aside.next(at.dim); !others {
+	if _, others := s.aside.next(at.dim, math.MaxUint64); !others {
 		for _, kind := range kinds {
 			_ = s.files.disk.remove(s.aside.file(at, kind).dir)
 		}
