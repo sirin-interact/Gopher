@@ -34,6 +34,7 @@ type Brewing struct {
 	idle         uint64      // revision of the slots with which nothing can happen
 	checked      uint64      // revision for which can holds
 	can          bool
+	recipes      uint64              // revision of the book for which idle and can hold
 	reach        [3][]inventory.Slot // up, down, sides
 }
 
@@ -53,6 +54,9 @@ func NewBrewing(r *recipe.Book) *Brewing {
 }
 
 func (b *Brewing) Tick() Brewed {
+	if rev := b.book.Rev(); b.recipes != rev {
+		b.recipes, b.idle, b.checked = rev, 0, 0
+	}
 	if b.left == 0 && b.idle == b.Slots.Rev() {
 		return Brewed{}
 	}

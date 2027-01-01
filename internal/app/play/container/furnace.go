@@ -65,6 +65,7 @@ type Furnace struct {
 	owed         map[key.Key]int32   // results without experience so far, by recipe
 	idle         uint64              // revision of the slots with which nothing can happen
 	retry        bool                // the fuel does not burn, but it may do so later
+	recipes      uint64              // revision of the book for which idle holds
 	reach        [3][]inventory.Slot // up, down, sides
 }
 
@@ -88,6 +89,9 @@ func (f *Furnace) Burning() bool { return f.lit > 0 }
 
 // Tick cooks for one tick and reports whether there was anything to do.
 func (f *Furnace) Tick() bool {
+	if rev := f.book.Rev(); f.recipes != rev {
+		f.recipes, f.idle = rev, 0
+	}
 	if f.lit == 0 && f.done == 0 && f.idle == f.Slots.Rev() {
 		return false
 	}
@@ -170,6 +174,7 @@ func (f *Furnace) ignite(r *recipe.Cooking) {
 		have := f.Slots.Get(furnaceFuel)
 		var ok bool
 		if ticks, uses, ok = f.Listener.Burning(have, ticks); !ok || ticks <= 0 || !item.Equal(f.Slots.Get(furnaceFuel), have) {
+			f.retry = true
 			return
 		}
 	}

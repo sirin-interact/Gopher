@@ -1,6 +1,7 @@
 package container
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -82,5 +83,33 @@ func TestBrewingStandsUseUpFuelWithoutUses(t *testing.T) {
 	b.Meter = func(item.Stack) (int32, float32, bool) { return 1, 1, true }
 	if b.Tick(); b.Slots.Get(brewFuel).Item != p.of("bucket", 1).Item {
 		t.Error("the bucket of a fuel is gone")
+	}
+}
+
+func TestStationsMindRecipesThatComeLate(t *testing.T) {
+	p := newTest(t)
+	f, b := NewFurnace(p.book, recipe.Furnace), NewBrewing(p.book)
+	f.Slots.Set(furnaceInput, p.of("stick", 1))
+	f.Slots.Set(furnaceFuel, p.of("coal", 1))
+	b.Slots.Set(0, p.of("stick", 1))
+	b.Slots.Set(brewReagent, p.of("bucket", 1))
+	b.Slots.Set(brewFuel, p.of("blaze_powder", 1))
+	for range 3 {
+		f.Tick()
+		b.Tick()
+	}
+	if f.Burning() || b.left != 0 {
+		t.Fatal("something is made of a stick without a recipe")
+	}
+	stick, bucket := p.of("stick", 1).Item, p.of("bucket", 1).Item
+	if err := errors.Join(p.book.AddCooking(recipe.Furnace, recipe.Cooking{Name: "my:torch", Input: recipe.Ingredient{stick}, Result: p.of("coal", 1), Ticks: 5}),
+		p.book.AddMix(recipe.Mix{Name: "my:mix", Input: recipe.Choice{Items: recipe.Ingredient{stick}}, Reagent: recipe.Choice{Items: recipe.Ingredient{bucket}}, Result: p.of("coal", 1)})); err != nil {
+		t.Fatal(err)
+	}
+	if f.Tick(); !f.Burning() {
+		t.Error("the furnace does not notice the new recipe")
+	}
+	if b.Tick(); b.left == 0 {
+		t.Error("the brewing stand does not notice the new mix")
 	}
 }

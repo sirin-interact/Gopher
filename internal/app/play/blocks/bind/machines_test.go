@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -444,6 +445,51 @@ func TestIdleMachinesNoticeInventoryChanges(t *testing.T) {
 				t.Errorf("%s did not wake when its inventory changed: %d to %d", kind, before, got)
 			}
 			g.put(at, "air")
+		}
+	})
+}
+
+// A plugin may refuse the fuel only for a while, such as until the owner of the furnace is back.
+func TestRefusedFurnacesAskAgain(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		refuses, asked := true, 0
+		s.bus.On(event.KindCook, func(e event.Event) {
+			if c := e.(*event.Cook); c.What == cookingBurn {
+				asked++
+				c.Cancelled = refuses
+			}
+		})
+		s.put(at, "furnace")
+		s.fill(at, 0, "sand", 1)
+		s.fill(at, 1, "oak_log", 2)
+		if s.ticks(30); asked != 30 || s.held(at, 1) != 2 {
+			t.Errorf("asked %d times in 30 ticks, %d of 2 logs are left", asked, s.held(at, 1))
+		}
+		refuses = false
+		s.tick()
+		s.shows(at, "lit", "true")
+		if s.ticks(10); asked != 31 || s.held(at, 1) != 1 {
+			t.Errorf("asked %d times, %d of 2 logs are left", asked, s.held(at, 1))
+		}
+	})
+}
+
+// Plugins bring some of their recipes long after the start, and the items may be in the furnace by then.
+func TestFurnacesWakeForNewRecipes(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "furnace")
+		s.fill(at, 0, "wheat", 1)
+		s.fill(at, 1, "oak_log", 1)
+		s.ticks(10)
+		s.shows(at, "lit", "false")
+		thing := func(name string) registry.ID { return s.d.ID("minecraft:item", key.MC(name)) }
+		if err := s.goods.Book.AddCooking(recipe.Furnace, recipe.Cooking{
+			Name: "my:gem", Input: recipe.Ingredient{thing("wheat")}, Result: item.Stack{Item: thing("emerald"), Count: 1}, Ticks: 5,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if s.ticks(6); s.held(at, 2) != 1 {
+			t.Errorf("made %d emeralds", s.held(at, 2))
 		}
 	})
 }
