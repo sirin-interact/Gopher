@@ -1039,16 +1039,6 @@ final class PlayerChecks {
         holds(one.getPlayer() == one && two.getPlayer() == two, "each handle returns itself");
     }
 
-    public static void barsEndWithTheirPlayer() {
-        Player erin = player("Erin");
-        BossBar bar = BossBar.bossBar(Component.text("Arena"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
-        erin.showBossBar(bar);
-        holds(erin.activeBossBars().iterator().hasNext(), "shown");
-        core.quit(erin.getEntityId());
-        erin.showBossBar(bar);
-        holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
-    }
-
     public static void theEnderChestOfThoseWhoHaveLeftAnswers() {
         Player olga = player("Olga");
         Inventory before = olga.getEnderChest();
@@ -1062,6 +1052,16 @@ final class PlayerChecks {
         holds(chest.contains(Material.STONE) && before.contains(Material.STONE), "the stones are still there");
         chest.clear();
         chest.addItem(new ItemStack(Material.STONE));
+    }
+
+    public static void barsEndWithTheirPlayer() {
+        Player erin = player("Erin");
+        BossBar bar = BossBar.bossBar(Component.text("Arena"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        erin.showBossBar(bar);
+        holds(erin.activeBossBars().iterator().hasNext(), "shown");
+        core.quit(erin.getEntityId());
+        erin.showBossBar(bar);
+        holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
     }
 
     public static void strangersAndTheAbsent() {
