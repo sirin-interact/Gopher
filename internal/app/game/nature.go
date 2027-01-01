@@ -29,6 +29,20 @@ func (n nature) Painter(l *tick.Level) func(context.Context, port.Painting) (*po
 	return func(ctx context.Context, what port.Painting) (*port.Painted, error) { return p.Paint(ctx, dim, what) }
 }
 
+func (n nature) Sketcher(l *tick.Level) plugapi.Sketch {
+	s, ok := n.opt.Terrain.(port.Sketcher)
+	if !ok {
+		return nil
+	}
+	dim := l.Dim
+	return func(ctx context.Context, what port.Painting, aside bool) (*port.Painted, error) {
+		if aside {
+			return s.Sketch(ctx, dim, what, n.copies(l))
+		}
+		return s.Sketch(ctx, dim, what, scenes(l))
+	}
+}
+
 func (n nature) Remaker(l *tick.Level) func(context.Context, *int64, geom.ChunkPos) (*world.Column, error) {
 	dim := l.Dim
 	if n.land(l).byPlugin {
