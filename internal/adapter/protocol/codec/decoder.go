@@ -102,6 +102,11 @@ func (d *Decoder) Vec() geom.Vec3 { return geom.Vec3{X: d.Finite(), Y: d.Finite(
 
 func (d *Decoder) Rot() geom.Rot { return geom.Rot{Yaw: d.Finite32(), Pitch: d.Finite32()} }
 
+// anyVec and anyRot leave it to the receiver to refuse what is not finite.
+func (d *Decoder) anyVec() geom.Vec3 { return geom.Vec3{X: d.F64(), Y: d.F64(), Z: d.F64()} }
+
+func (d *Decoder) anyRot() geom.Rot { return geom.Rot{Yaw: d.F32(), Pitch: d.F32()} }
+
 func (d *Decoder) Pos() geom.BlockPos {
 	x, y, z := d.BlockPos()
 	return geom.BlockPos{X: x, Y: y, Z: z}
