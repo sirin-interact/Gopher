@@ -9,7 +9,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func TestCellIndexMatchesView(t *testing.T) {
@@ -451,6 +453,67 @@ func TestCallsBetweenTheSteps(t *testing.T) {
 		r.settled()
 		a.check()
 		b.check()
+	}
+}
+
+// What a plugin changes after the news of a tick were put together has to come with the next tick.
+func TestNewsBetweenTheStepsAreNotLost(t *testing.T) {
+	for after := range 3 {
+		r := newRig(t, 2, nil)
+		l := r.addLevel(1)
+		r.loadAround(l, 4)
+		c := r.join(l, 0, 0, 2)
+		r.settled()
+		old, beside, far := geom.BlockPos{X: 1, Y: 2, Z: 3}, geom.BlockPos{X: 2, Y: 2, Z: 3}, geom.BlockPos{X: 20, Y: 2, Z: 3}
+		write := func(line string) *nbt.Compound {
+			l.Blocks.Column(old.Chunk()).PutEntity(&world.BlockEntity{Pos: old, Type: 7, Data: sign{line}})
+			return sign{line}.ClientData()
+		}
+		l.Blocks.Set(old, 5) // the chunk has news in this tick anyway
+		write("early")
+		c.other = nil
+		r.between = func(step int) {
+			if step != after {
+				return
+			}
+			l.Blocks.Set(beside, 6)
+			l.Blocks.Set(far, 7)
+			r.Chunk(l, old.Chunk(), &out.BlockEntityData{Pos: old, Type: 7, Data: write("late")})
+			r.Chunk(l, old.Chunk(), &out.BlockEvent{A: 1})
+			r.Nearby(l, c.body.Body.Pos, 16, 0, &out.BlockEvent{A: 2})
+			r.Nearby(l, c.body.Body.Pos, 16, 0, &out.Sound{Seed: 3})
+			cow := r.spawn(l, cowType, 5, 5)
+			r.Entity(cow, &out.EntityStatus{ID: int32(cow.ID), Code: registry.EntityEvent{Number: 2}}, false)
+		}
+		r.step()
+		r.between = nil
+		r.step()
+		for p, want := range map[geom.BlockPos]registry.State{old: 5, beside: 6, far: 7} {
+			if got := c.chunks[p.Chunk()][p]; got != want {
+				t.Errorf("step %d: the client has %d at %v, want %d", after, got, p, want)
+			}
+		}
+		line := ""
+		for _, m := range c.other {
+			if data, ok := m.(*out.BlockEntityData); ok {
+				line, _ = data.Data.(*nbt.Compound).String("text")
+			}
+		}
+		if line != "late" {
+			t.Errorf("step %d: the client reads %q", after, line)
+		}
+		if n := count[*out.EntityStatus](c.other); n != 1 {
+			t.Errorf("step %d: %d messages about somebody who has just come", after, n)
+		}
+		heard := heardEvents(c)
+		if slices.Sort(heard); !slices.Equal(heard, []int{-2, -1, 3}) {
+			t.Errorf("step %d: heard %v", after, heard)
+		}
+		c.check()
+		c.other = nil
+		if r.step(); len(c.other) != 0 || len(l.Blocks.(*world.World).Changed()) != 0 {
+			t.Errorf("step %d: something comes twice", after)
+		}
 	}
 }
 

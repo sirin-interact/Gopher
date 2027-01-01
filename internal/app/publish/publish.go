@@ -151,23 +151,29 @@ func (p *Publisher) Attach(e interface{ AddPublish(tick.Batch) }) {
 
 func (p *Publisher) steps() []step {
 	return []step{
-		{"publish: scan", p.scan, func(_, i int) { p.groups[i].level.scan(p.groups[i].item) }},
-		{"publish: encode", p.collect, func(w, i int) { p.workers[w].encode(p.jobs[i]) }},
-		{"publish: send", p.prepare, p.send},
-		{"publish: finish", p.finish, nil},
+		{"publish: scan", p.scan, func(_, i int) { p.groups[i].level.scan(p.groups[i].item) }, nil},
+		{"publish: encode", p.collect, func(w, i int) { p.workers[w].encode(p.jobs[i]) }, p.forgetChanges},
+		{"publish: send", p.prepare, p.send, nil},
+		{"publish: finish", p.finish, nil, nil},
 	}
 }
 
-// step is one stage of the phase. The next one starts when all items are done.
+// step is one stage of the phase. The next one starts when all items are done and plugins had a chance to change something.
 type step struct {
 	name  string
 	items func(*tick.Tick) int
 	run   func(worker, item int)
+	done  func() // before plugins have that chance, or nil
 }
 
 func (s step) Name() string                       { return s.name }
 func (s step) Items(t *tick.Tick) int             { return s.items(t) }
 func (s step) Run(_ *tick.Tick, worker, item int) { s.run(worker, item) }
+func (s step) Settle(*tick.Tick) {
+	if s.done != nil {
+		s.done()
+	}
+}
 
 func (p *Publisher) scan(t *tick.Tick) int {
 	p.now = t.Number
@@ -195,6 +201,15 @@ func (p *Publisher) collect(*tick.Tick) int {
 		p.jobs = append(p.jobs, l.work...)
 	}
 	return len(p.jobs)
+}
+
+// forgetChanges is for changed blocks that are in frames by now. Those that plugins change from here on belong to the next tick.
+func (p *Publisher) forgetChanges() {
+	for _, l := range p.open {
+		if l.changes != nil {
+			l.changes.ClearChanges()
+		}
+	}
 }
 
 const viewersPerItem = 8
@@ -502,14 +517,15 @@ func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except e
 	if lv.viewers == 0 {
 		return
 	}
-	from := len(lv.sounds)
-	lv.sounds = p.workers[0].append(lv.sounds, m)
-	n := nearby{at, radius * radius, except, from, len(lv.sounds)}
+	q := &lv.queued
+	from := len(q.sounds)
+	q.sounds = p.workers[0].append(q.sounds, m)
+	n := nearby{at, radius * radius, except, from, len(q.sounds)}
 	switch m.(type) {
 	case *out.BlockEvent, *out.BlockChange:
-		lv.ahead.list = append(lv.ahead.list, n)
+		q.ahead = append(q.ahead, n)
 	default:
-		lv.nearby.list = append(lv.nearby.list, n)
+		q.nearby = append(q.nearby, n)
 	}
 }
 

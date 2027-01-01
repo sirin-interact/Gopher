@@ -52,6 +52,13 @@ type Batch interface {
 	Run(t *Tick, worker, item int)
 }
 
+// Settled is a Batch that has to do something when all items are done and plugins have not changed anything yet.
+type Settled interface {
+	Batch
+	// Settle runs on the tick goroutine, also after no items at all. It must not fire events.
+	Settle(*Tick)
+}
+
 // Ahead is a Serial system that lets the workers take items off it right before it runs. They may change only what belongs to
 // their item and nobody else reads meanwhile, and must not fire events.
 type Ahead interface {
@@ -94,12 +101,17 @@ type batch struct {
 	sys     Batch
 	name    string
 	run     func(worker, item int)
+	settle  func(*Tick)   // nil for most
 	perItem time.Duration // in the last run
 	shared  shared
 }
 
 func newBatch(e *Engine, b Batch) *batch {
-	return &batch{sys: b, name: b.Name(), run: func(w, item int) { b.Run(&e.tick, w, item) }}
+	x := &batch{sys: b, name: b.Name(), run: func(w, item int) { b.Run(&e.tick, w, item) }}
+	if s, ok := b.(Settled); ok {
+		x.settle = s.Settle
+	}
+	return x
 }
 
 type parallel struct {

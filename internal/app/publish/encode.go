@@ -124,6 +124,7 @@ func (w *worker) encode(c *cell) {
 		c.frame = w.uncover(c.frame, c) // first, so that nobody sees them wrong through a new hole
 	}
 	c.frame = append(c.frame, c.events...) // before the changes, which bring the latest data of block entities
+	c.events = trimmed(c.events)
 	switch {
 	case c.column == nil:
 	case manyChanged(c.column):

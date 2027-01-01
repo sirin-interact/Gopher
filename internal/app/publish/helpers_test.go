@@ -171,6 +171,7 @@ func (r *rig) publish() {
 		if n := s.items(&r.tick); n > 0 {
 			r.pool.Do(n, r.pool.Workers(), s.run)
 		}
+		s.Settle(&r.tick)
 		if r.between != nil && i < len(r.steps)-1 {
 			r.between(i)
 		}

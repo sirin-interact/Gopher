@@ -329,4 +329,7 @@ func (e *Engine) runBatch(b *batch, t *Tick) {
 	if n := b.sys.Items(t); n > 0 {
 		b.perItem = max(e.fan(n, b.perItem*time.Duration(n), &b.shared, b.run)/time.Duration(n), 1)
 	}
+	if b.settle != nil {
+		b.settle(t)
+	}
 }

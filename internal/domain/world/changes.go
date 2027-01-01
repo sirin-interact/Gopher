@@ -244,7 +244,8 @@ func (w *World) Changed() []*Column {
 	return w.touched.cols
 }
 
-// ClearChanges starts a new record. Call it right after publishing. Work that light has not done yet stays.
+// ClearChanges starts a new record. Call it as soon as the old one was read, before anybody changes more. Work that light has not done
+// yet stays.
 func (w *World) ClearChanges() {
 	keep := w.touched.cols[:0]
 	for _, c := range w.touched.cols {
