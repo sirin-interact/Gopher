@@ -174,6 +174,68 @@ func TestWhenBootsOfMobsAsk(t *testing.T) {
 	}
 }
 
+// rewritingSpells let what is in the hand of a mob call a function where the mob goes, and its boots remember that they work.
+type rewritingSpells struct {
+	noSpells
+	had *[]int // how much of the boots worked already, each time that they were asked
+}
+
+func (rewritingSpells) Lives(slot string, st item.Stack) (moves, ticks bool) {
+	return st.Count > 0 && (slot == "mainhand" || slot == "feet"), false
+}
+
+func (x rewritingSpells) Moved(dst []loot.Deed, slot string, _ item.Stack, _ *loot.Context, active []loot.Active) ([]loot.Deed, []loot.Active) {
+	if slot == "mainhand" {
+		return append(dst, loot.Deed{Kind: loot.Calls, Name: "test:rewrites"}), nil
+	}
+	*x.had = append(*x.had, len(active))
+	return dst, []loot.Active{{}}
+}
+
+// TestFunctionsThatRewriteWhoCallsThem has boots that go on working while a function of another thing gives their owner new data.
+func TestFunctionsThatRewriteWhoCallsThem(t *testing.T) {
+	var b *lab
+	var had []int
+	calls := func(e *entity.Entity) {
+		if err := b.Rewrite(e, b.Save(e).PutBool("Silent", true)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b = newMeadow(t, func(e *Env) {
+		e.Spells, e.Call = rewritingSpells{had: &had}, func(e *entity.Entity, _ key.Key) { calls(e) }
+	})
+	e, m := b.put("zombie", 8.5, 64, 0.5)
+	m.SetBase(b.known.speed, 0)
+	sword, boots := b.enchanted("iron_sword"), b.enchanted("iron_boots")
+	b.equip(e, m, MainHand, sword)
+	b.equip(e, m, Feet, boots)
+	b.pass(3)
+	equal(t, "asked as they come into the world", fmt.Sprint(had), "[0 1]")
+	b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: 1})})
+	b.pass(3)
+	equal(t, "asked in the next block", fmt.Sprint(had), "[0 1 1]")
+
+	calls = func(e *entity.Entity) {
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{Y: 3})})
+		e.Body.OnGround = true
+	}
+	e.Body.OnGround = false
+	enchants(b.Entities, e, m, &deed{at: plus(e.Body.Pos, geom.Vec3{X: 1})})
+	equal(t, "on the ground that a function says", e.Body.OnGround, true)
+
+	calls = func(*entity.Entity) {}
+	b.equip(e, m, MainHand, item.Stack{})
+	b.equip(e, m, Feet, item.Stack{})
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}})
+	b.pass(2)
+	had = nil
+	if err := b.Rewrite(e, b.Save(e).Put("equipment", nbt.NewCompound().Put("feet", b.env.Items.Encode(boots)))); err != nil {
+		t.Fatal(err)
+	}
+	b.pass(3)
+	equal(t, "asked when data bring the first boots", fmt.Sprint(had), "[0]")
+}
+
 // TestFrostWalkersWithoutGriefing has what zombies did on the official servers of all five versions.
 func TestFrostWalkersWithoutGriefing(t *testing.T) {
 	for _, version := range versions {

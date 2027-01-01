@@ -50,18 +50,19 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 	}
 }
 
-// goOn lets what a being still wears work as before, when its data have been read anew.
+// goOn lets what a being still wears work as before, when its data have been read anew. A function of an enchantment may have
+// done that, so whoever is busy with the charms keeps hold of them.
 func (l *Living) goOn(was *Living) {
-	old := was.charms
+	old, c := was.charms, l.charms
 	if old == nil {
 		return
 	}
-	c := l.charms
 	if c == nil {
 		c = &charms{}
-		l.charms = c
 	}
-	c.at, c.known, c.landed = old.at, old.known, old.landed
+	if old.walks() || old.ticks != 0 { // otherwise nobody has looked where it is since
+		c.at, c.known, c.landed = old.at, old.known, old.landed
+	}
 	for slot := range uint8(gearSlots) {
 		if !item.Same(l.Gear[slot], was.Gear[slot]) {
 			continue
@@ -76,6 +77,8 @@ func (l *Living) goOn(was *Living) {
 			}
 		}
 	}
+	*old = *c
+	l.charms = old
 }
 
 // due reports whether the enchantments of a being have something to do at a place.
@@ -95,10 +98,12 @@ func (c *charms) walks() bool { return c != nil && c.moves != 0 }
 
 // enchants does so as a tick of a mob begins. Its body has moved since, but the block and the ground from before count.
 func enchants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	now := e.Body.OnGround
+	at, now := e.Body.Pos, e.Body.OnGround
 	e.Body.OnGround = d.n > 0
 	s.enchantAt(s.roomOf(e), e, &m.Living, blockAt(d.at))
-	e.Body.OnGround = now
+	if e.Body.Pos == at { // or a function has put it on other ground
+		e.Body.OnGround = now
+	}
 }
 
 // enchantsLanding does so once more for a mob that comes to the ground.
