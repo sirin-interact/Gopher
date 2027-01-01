@@ -202,7 +202,7 @@ func (c crowd) Joined(p *session.Player, message *text.Text) {
 // closes behind the quit.
 func (c crowd) Left(p *session.Player, message *text.Text) {
 	x, screen := c.meet(p), c.game.Screen(bodyOf(p))
-	screen.Close(container.Disconnected)
+	screen.Leave()
 	noteVisit(bodyOf(p), x.login, time.Now())
 	if x.leave != nil {
 		*message = *x.leave

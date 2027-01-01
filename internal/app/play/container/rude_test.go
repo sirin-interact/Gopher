@@ -22,7 +22,7 @@ func TestNothingIsLostWithAPlayerWhoLeaves(t *testing.T) {
 			var saved []item.Stack
 			leave := func() {
 				if saved == nil {
-					p.Close(Disconnected)
+					p.Leave()
 					saved = p.Inv.All()
 				}
 			}
@@ -58,7 +58,7 @@ func TestNoWindowForWhoHasLeft(t *testing.T) {
 	}
 	j.closed = func(w *Window, _ Reason) {
 		if w == second {
-			p.Close(Disconnected)
+			p.Leave()
 		}
 	}
 	if p.Open(first, text.Plain("x")) || p.Window().ID() != 0 {
