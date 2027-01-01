@@ -709,12 +709,15 @@ func TestMoving(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
 	var moves []event.PlayerMove
+	aside := false
 	r.host.On(event.KindPlayerMove, func(e event.Event) {
 		x := e.(*event.PlayerMove)
 		moves = append(moves, *x)
 		switch {
 		case x.To.X > 12:
-			x.Cancelled = true
+			if x.Cancelled = true; aside {
+				x.To.X, x.To.Z = 9.5, 3.5
+			}
 		case x.To.X > 10:
 			x.To.Z = 2.5
 		}
@@ -741,6 +744,15 @@ func TestMoving(t *testing.T) {
 	r.do(func() {
 		if at, _ := r.api.Core().EntityLoc(c.id); at.X != 10.5 {
 			t.Errorf("a cancelled step leads to %+v", at)
+		}
+		aside = true
+	})
+	m = last[*out.Position](c)
+	c.push(in.TeleportDone{ID: m.ID, Pos: m.Pos, Rot: m.Rot})
+	step(12.5)
+	r.do(func() {
+		if at, _ := r.api.Core().EntityLoc(c.id); at.X != 9.5 || at.Z != 3.5 {
+			t.Errorf("a plugin wants the player back at 9.5 and 3.5, not at %+v", at)
 		}
 	})
 }

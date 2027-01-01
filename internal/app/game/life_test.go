@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // lying counts the items of a kind on the ground.
@@ -379,6 +380,35 @@ func TestSleepersWhoLeave(t *testing.T) {
 		r.until("her end", func() bool { return len(r.sessions.Players()) == 1 })
 		if n := sleepers(); n != 0 {
 			t.Errorf("%d people sleep", n)
+		}
+	})
+}
+
+// TestPluginsPutPlayersToBed: a bed that is too far away for a player, or bursts in the nether, is still good for a plugin that insists.
+// It does not become a home.
+func TestPluginsPutPlayersToBed(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		r.must("time set midnight")
+		for _, dim := range []key.Key{overworld, theNether} {
+			there := fmt.Sprintf("execute in %s run ", dim)
+			r.must(there + "tp Alice 4.5 4 4.5")
+			a.confirm()
+			r.must(there + "setblock 12 4 4 minecraft:red_bed[part=foot,facing=east] strict")
+			r.must(there + "setblock 13 4 4 minecraft:red_bed[part=head,facing=east] strict")
+			for _, forced := range []bool{false, true} {
+				r.do(func() {
+					answer, err := h.core.EntityOrder(int32(who.body.ID), "lie", nbt.NewCompound().Put("pos", []int32{12, 4, 4}).PutBool("forced", forced))
+					if n, _ := nbt.AsInt64(answer); err != nil || (n != 0) != forced {
+						t.Errorf("Alice sleeps in %s: %v, %v, forced %v", dim, answer, err, forced)
+					}
+					bed, asleep := who.body.Asleep()
+					if asleep != forced || asleep && (bed.Head != geom.BlockPos{X: 13, Y: 4, Z: 4}) || asleep != (who.bed != nil) || who.body.Home != nil {
+						t.Errorf("%s, forced %v: asleep %v in %v, home %v", dim, forced, asleep, bed, who.body.Home)
+					}
+				})
+			}
 		}
 	})
 }

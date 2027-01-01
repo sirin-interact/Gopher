@@ -337,7 +337,11 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 	}
 }
 
+// Mend is mend for experience that no orb has brought.
+func (s *Entities) Mend(p *Player, points int32) int32 { return s.mend(p, nil, points) }
+
 // mend repairs what a player wears and holds, as far as enchantments turn experience into that. It returns the points that are left.
+// Listeners hear only of what an orb repairs.
 func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 	for points > 0 {
 		var some [gearSlots]struct {
@@ -369,7 +373,7 @@ func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 		worn := s.env.Items.Damage(x.st)
 		healed := min(x.most, worn)
 		uses := int32(int64(points) * int64(healed) / int64(x.most))
-		if !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) || p.Inventory.Get(x.slot) != x.st {
+		if orb != nil && !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) || p.Inventory.Get(x.slot) != x.st {
 			break
 		}
 		healed = min(max(healed, 0), worn)

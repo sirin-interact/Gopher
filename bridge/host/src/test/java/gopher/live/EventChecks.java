@@ -775,6 +775,34 @@ final class EventChecks {
         same(Material.AIR, block.getType());
     }
 
+    /** A plugin that refuses a move may say where the player goes back to. */
+    public static void refusedMovesLeadBack() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean aside : new boolean[] {false, true}) {
+            Consumer<Event> refuse = event -> {
+                if (event instanceof PlayerMoveEvent move) {
+                    move.setCancelled(true);
+                    if (aside) {
+                        move.setFrom(new Location(world(), 1, 65, 2));
+                    }
+                }
+            };
+            MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+            listening(refuse, () -> answer[0] = core.fire(Events.PlayerMove.NUMBER, out -> {
+                out.i32(alice);
+                MemoryCore.writeLoc(out, new Loc(0, 5, 64, 5, 0, 0));
+                MemoryCore.writeLoc(out, new Loc(0, 6, 64, 5, 0, 0));
+                out.bool(true);
+            }));
+            holds(answer[0].cancelled(), "refused");
+            same(aside, answer[0].has(0));
+            if (aside) {
+                In back = answer[0].changed();
+                same(List.of(0, 1.0, 65.0, 2.0), List.of(back.i32(), back.f64(), back.f64(), back.f64()));
+            }
+        }
+    }
+
     /** Handlers decide over every part of a hit. When they only make it harder the core counts the rest again. */
     public static void aHitHasParts() {
         Player alice = LiveChecks.player("Alice");
