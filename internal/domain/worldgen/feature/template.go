@@ -49,12 +49,7 @@ func (b *Book) template(o *object) (Feature, error) {
 		return nil, fmt.Errorf("template: no files with blocks are at hand")
 	}
 	t := &template{falls: b.Classes("SandBlock", "ColoredFallingBlock", "BrushableBlock"), pointed: b.pointed()}
-	water, err := b.Parse("minecraft:water")
-	o.fail(err)
-	t.springs = b.Where(func(s *registry.StateInfo) bool {
-		f := &b.Data.Fluids[s.Fluid]
-		return f.Source && f.Fluid == b.Fluid(water).Fluid
-	})
+	t.springs = b.springs()
 	var holders *Set
 	if o.has("processors") {
 		holders = b.lootOnly(o, t)
@@ -222,4 +217,16 @@ func (a *Area) wakeUp(x, y, z int32, s State) {
 		return
 	}
 	a.Later(x, y, z, false, a.Block(s), 0)
+}
+
+// springs are the states with water that does not run, also those of blocks that stand in it.
+func (b *Book) springs() *Set {
+	water, err := b.Parse("minecraft:water")
+	if err != nil {
+		return b.Blocks(nil)
+	}
+	return b.Where(func(s *registry.StateInfo) bool {
+		f := &b.Data.Fluids[s.Fluid]
+		return f.Source && f.Fluid == b.Fluid(water).Fluid
+	})
 }

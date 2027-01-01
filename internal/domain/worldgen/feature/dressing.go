@@ -215,9 +215,10 @@ func (d *nest) dress(_ *tree, a *Area, r random.Source) {
 	for _, p := range g.leaves {
 		lowest = min(lowest, p[1])
 	}
-	l := g.sides[:0]
-	for _, p := range a.inOrder(g.logs) {
-		if p[1] == lowest-1 {
+	l, logs := g.sides[:0], a.inOrder(g.logs)
+	level := max(lowest-1, logs[0][1]+1) // two mangroves whose leaves hang lower than the trunk begins show the second
+	for _, p := range logs {
+		if p[1] == level {
 			l = append(l, [3]int32{p[0] + 1, p[1], p[2]}, [3]int32{p[0], p[1], p[2] + 1}, [3]int32{p[0] - 1, p[1], p[2]})
 		}
 	}

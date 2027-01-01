@@ -119,8 +119,7 @@ func (b *Book) tree(o *object) (Feature, error) {
 	var err error
 	t.vine, err = b.Named("vine")
 	o.fail(err)
-	t.wet, err = b.Named("water")
-	o.fail(err)
+	t.wet = b.springs()
 	if o.err == nil {
 		t.watered = b.waterlogged()
 		if o.has("root_placer") {
@@ -210,7 +209,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	return true
 }
 
-// room says how high the tree can get. At each height a square around the trunk, as wide as its size says, has to be free, and something in the
+// room says how high the tree can get. What the trunk grows through is no obstacle either: mangroves stand where others hang. At each height a square around the trunk, as wide as its size says, has to be free, and something in the
 // way takes the block below it too.
 func (t *tree) room(a *Area, tall, x, y, z int32) int32 {
 	for h := int32(0); h <= tall+1; h++ {
@@ -218,7 +217,7 @@ func (t *tree) room(a *Area, tall, x, y, z int32) int32 {
 		for dx := -s; dx <= s; dx++ {
 			for dz := -s; dz <= s; dz++ {
 				b := a.Get(x+dx, y+h, z+dz)
-				if !t.free.Has(b) && !t.logs.Has(b) || t.vinesStop && t.vine.Has(b) {
+				if !t.passes.Has(b) && !t.logs.Has(b) || t.vinesStop && t.vine.Has(b) {
 					return h - 2
 				}
 			}
@@ -273,7 +272,7 @@ func (t *tree) leave(a *Area, r random.Source, x, y, z int32) bool {
 	}
 	if s, ok := t.leaf.at(a, r, x, y, z); ok {
 		wet := 0
-		if t.wet.Has(b) && a.Fluid(b).Source {
+		if t.wet.Has(b) { // water, or other leaves in it
 			wet = 1
 		}
 		if w := t.watered[wet][s]; w != 0 {
