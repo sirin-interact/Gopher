@@ -223,8 +223,8 @@ func (b beings) Breeding(child, mother, father, by *entity.Entity, meal item.Sta
 }
 
 // Respawning is no way from one dimension to another.
-func (b beings) Respawning(p *entities.Player, to *entities.Place) {
-	b.Listener.Respawning(p, to)
+func (b beings) Respawning(p *entities.Player, to *entities.Place, lost bool) {
+	b.Listener.Respawning(p, to, lost)
 	if st := b.s.of(p.Entity); st != nil {
 		st.watch.forget()
 	}

@@ -2621,10 +2621,12 @@ func TestWhatAllaysFetch(t *testing.T) {
 		delay  int32
 		change func(b *lab)
 		want   bool
+		rests  bool
 	}{
 		"close": {at: 24.5, want: true}, "far from its player": {at: 38.5, want: true}, "not to be taken": {at: 24.5, delay: NeverPicked},
-		"behind glass": {at: 24.5, change: func(b *lab) { b.blocks.Fill(23, 63, -1, 25, 66, 1, "glass"); b.blocks.Put(24, 64, 0, "air") }},
-		"refused":      {at: 24.5, change: func(b *lab) { b.env.Listener = skyGreedless{b.env.Listener, &asked} }},
+		"too slow":     {at: 31.5, rests: true, change: func(b *lab) { b.blocks.Fill(15, 64, -5, 35, 70, 8, "cobweb") }},
+		"out of sight": {at: 24.5, change: func(b *lab) { b.blocks.Fill(23, 63, -1, 25, 66, 1, "glass"); b.blocks.Put(24, 64, 0, "air") }},
+		"refused":      {at: 24.5, rests: true, change: func(b *lab) { b.env.Listener = skyGreedless{b.env.Listener, &asked} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newPackLab(t, "26.4.1", &testSky{})
@@ -2644,11 +2646,40 @@ func TestWhatAllaysFetch(t *testing.T) {
 				}
 			}
 			equal(t, "has it", [2]any{b.Bag(e).Get(0).Count > 0, alive(o)}, [2]any{x.want, !x.want})
-			equal(t, "takes a rest from it", rested, x.change != nil)
+			equal(t, "takes a rest from it", rested, x.rests)
 			if asked > most || name == "refused" && asked < 2 {
 				t.Errorf("asked %d times", asked)
 			}
 		})
+	}
+}
+
+// An allay that likes nobody takes what is like the item in its hand all the same.
+func TestAllaysFetchForNobody(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, _, x := b.skyHelper(p, "cobblestone")
+	x.Player = entity.UUID{}
+	b.DropItem(b.level, plus(e.Body.Pos, geom.Vec3{X: 7}), geom.Vec3{}, b.stack("cobblestone", 5), 0)
+	b.until("it has them", 120, func() bool { return b.Bag(e).Get(0).Count == 5 })
+}
+
+// An allay takes what is up to a block away from its body, also from above and askew.
+func TestHowFarAllaysReach(t *testing.T) {
+	for _, c := range []struct {
+		to   geom.Vec3
+		want bool
+	}{
+		{geom.Vec3{X: 1.29}, true}, {geom.Vec3{X: 1.29, Y: -1.24, Z: 1.29}, true}, {geom.Vec3{X: 1.31}, false}, {geom.Vec3{Y: -1.26}, false},
+	} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m, x := b.skyHelper(p, "cobblestone")
+		b.setPlace(e, geom.Vec3{X: 6.5, Y: 70, Z: 0.5}, geom.Rot{})
+		x.wants = b.DropItem(b.level, plus(e.Body.Pos, c.to), geom.Vec3{}, b.stack("cobblestone", 5), 0).ID
+		m.mind.retry = 5 // it looks for no way yet
+		allayFetches(2, 1.75).run(b.skyThought(e))
+		equal(t, fmt.Sprintf("takes an item at %v", c.to), len(m.deeds) > 0, c.want)
 	}
 }
 
@@ -4084,4 +4115,49 @@ func TestWhatIsUsualInTheSky(t *testing.T) {
 			}
 		}
 	}
+}
+
+// tunnel is one block high up to where a player stands.
+func (b *lab) tunnel() *Player {
+	b.blocks.Fill(-12, 60, -12, 12, 63, 12, "stone")
+	b.blocks.Fill(-9, 64, -3, 9, 68, 3, "stone")
+	b.blocks.Fill(-8, 64, -1, 8, 64, 1, "air")
+	b.blocks.Fill(3, 64, -1, 8, 66, 1, "air")
+	p, _ := b.join("Anna", 4.5, 64, 0.5)
+	return p
+}
+
+// TestBeesFlyOverLowRails has what the official servers show: a bee glides into the block of the rails and flies on at once.
+func TestBeesFlyOverLowRails(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		p := b.tunnel()
+		b.blocks.Fill(0, 64, -1, 0, 64, 1, "rail")
+		b.hold(p, "dandelion", 1)
+		for range 20 {
+			e, _ := b.put("bee", -3.5, 64, 0.5)
+			if n := b.until("it is over the rails", 60, func() bool { return e.Body.Pos.X > 1.5 }); n > 32 {
+				t.Errorf("it is over the rails after %d ticks", n)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestFliersHoverOverSnow has a parrot that follows its owner over powder snow. It is slowed down only in ticks that it begins inside of the snow.
+func TestFliersHoverOverSnow(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		p := b.tunnel()
+		b.blocks.Fill(-1, 62, -1, 1, 63, 1, "powder_snow")
+		e, m := b.put("parrot", -3.5, 64, 0.5)
+		m.Nature.(pet).pet().Owner = p.UUID
+		b.until("it is over the snow", 80, func() bool { return e.Body.Pos.X > -0.5 })
+		from, low := e.Body.Pos.X, 64.0
+		for range 90 {
+			b.pass(1)
+			low = min(low, e.Body.Pos.Y)
+		}
+		if far := e.Body.Pos.X - from; far < 0.9 || far > 1.1 || low < 63.9 {
+			t.Errorf("it gets %.2f blocks far in 90 ticks and sinks to %.2f", far, low)
+		}
+	})
 }

@@ -42,7 +42,7 @@ func (x *plugin) Touching(*entities.Player, *entity.Entity, entities.Touch) bool
 	return x.answer()
 }
 func (x *plugin) Attacking(*entities.Player, *entity.Entity, bool) bool { return x.answer() }
-func (x *plugin) Respawning(*entities.Player, *entities.Place)          { x.answer() }
+func (x *plugin) Respawning(*entities.Player, *entities.Place, bool)    { x.answer() }
 
 func (x *plugin) Bending(_, _ *entity.Entity, _ *entities.BowShot) bool           { return x.answer() }
 func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool { return x.answer() }
@@ -175,7 +175,7 @@ func TestListenersPassOn(t *testing.T) {
 		t.Error("the listener of a plugin was left out")
 	}
 	asked := false
-	s.Beings(&plugin{do: func() { asked = true }}).Respawning(s.enter("Alice").Player, &entities.Place{})
+	s.Beings(&plugin{do: func() { asked = true }}).Respawning(s.enter("Alice").Player, &entities.Place{}, false)
 	if !asked {
 		t.Error("the listener of a plugin was not told of a respawn")
 	}

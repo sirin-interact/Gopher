@@ -44,7 +44,7 @@ func (w *whim) Toggling(*Player, Stance, bool) bool             { return w.answe
 func (w *whim) Dropping(*Player, *entity.Entity) bool           { return w.answer() }
 func (w *whim) Picking(_, _ *entity.Entity, _ int32) bool       { return w.answer() }
 func (w *whim) Teleporting(*entity.Entity, *Place, string) bool { return w.answer() }
-func (w *whim) Respawning(*Player, *Place)                      { w.answer() }
+func (w *whim) Respawning(*Player, *Place, bool)                { w.answer() }
 func (w *whim) Appearing(*entity.Entity, item.Stack) bool       { return w.answer() }
 
 func (w *whim) Releasing(*entity.Entity, *tick.Level, geom.BlockPos) bool   { return w.answer() }

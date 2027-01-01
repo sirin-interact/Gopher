@@ -367,6 +367,10 @@ func TestTeleport(t *testing.T) {
 	equal(t, "turned", bob.body.Body.Rot, geom.Rot{Yaw: 100, Pitch: -5})
 	g.did(t, "teleport 2 relative 239")
 
+	c.Run(c.ConsoleSource(false), "execute as Alice at @s in the_nether run tp @s ~ ~ ~")
+	c.Run(c.ConsoleSource(false), "execute as Alice at @s in overworld run tp @s ~ 20 ~ 90 10")
+	g.did(t, "teleport 1 relative 248", "teleport 1 relative 160")
+
 	g.says(t, c, "tp Bob 0 0 0 facing 0.5 0 10", "commands.teleport.success.location.single(Bob, 0.500000, 0.000000, 0.500000)")
 	equal(t, "facing south", bob.body.Body.Rot, geom.Rot{})
 	g.says(t, c, "tp Bob 0 0 0 facing entity Alice eyes", "commands.teleport.success.location.single(Bob, 0.500000, 0.000000, 0.500000)")

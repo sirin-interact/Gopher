@@ -266,13 +266,21 @@ func (o ops) PlayerClientWeather(id int32, rain int8) error {
 	return nil
 }
 
-// PlayerRespawnAt returns where a bed or an anchor of the player is, or nil.
-func (o ops) PlayerRespawnAt(id int32) (*Loc, error) {
+// PlayerRespawnAt returns where a bed or an anchor of the player is, or where the player would stand beside it. It is nil without one.
+func (o ops) PlayerRespawnAt(id int32, stands bool) (*Loc, error) {
 	p, _, err := o.api.player(id)
 	if err != nil || p.Home == nil {
 		return nil, err
 	}
-	return o.api.homeAt(p.Home), nil
+	if !stands {
+		return o.api.homeAt(p.Home), nil
+	}
+	to, ok := o.api.game.Home(p)
+	if !ok {
+		return nil, nil
+	}
+	place := at(int32(to.Level.Index), to.Pos, to.Rot)
+	return &place, nil
 }
 
 // PlayerStat returns 0 for what was never counted.

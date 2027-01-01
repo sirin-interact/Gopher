@@ -314,7 +314,7 @@ func TestDeath(t *testing.T) {
 			s.turns(2, p)
 			s.expect(p, "dead")
 		}
-		s.Beings(nil).Respawning(p.Player, &home)
+		s.Beings(nil).Respawning(p.Player, &home, false)
 		if _, ok := s.beings.Respawn(p.Player, home); !ok {
 			t.Fatal("no respawn")
 		}

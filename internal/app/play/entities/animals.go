@@ -311,7 +311,7 @@ func (s *Entities) change(e *entity.Entity, at geom.BlockPos, to registry.State)
 // Shear takes the wool of a sheep. It returns false when there is none.
 func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	m, ok := e.Logic.(*Mob)
-	if !ok || !alive(e) {
+	if !ok || !alive(e) || s.leaves(e) {
 		return false
 	}
 	if m.kind != nil && m.kind.shears != nil {
@@ -438,7 +438,7 @@ type Touch struct {
 // Interact lets a player use what it holds on an entity. It returns whether the hand moves.
 func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	r := s.roomOf(p.Entity)
-	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.quits(p) || s.roomOf(e) != r || !s.Reaches(p, e) {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.quits(p) || s.leaves(e) || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
 	if p.Mode == Spectator {

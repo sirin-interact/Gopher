@@ -130,7 +130,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"item":       func() { beings.Appearing(it, stack) },
 			"gateway":    func() { beings.Teleporting(it, &to, "END_GATEWAY") },
 			"portal":     func() { r.api.Sending(it, &way, entities.ThroughNether) },
-			"respawn":    func() { beings.Respawning(p, &to) },
+			"respawn":    func() { beings.Respawning(p, &to, false) },
 			"target":     func() { beings.Targeting(it, &victim, entities.AtPlayer) },
 			"bow":        func() { beings.Bending(p.Entity, it, &shot) },
 			"splash":     func() { beings.Splashing(it, nil) },

@@ -182,6 +182,7 @@ func FuzzKeep(f *testing.F) {
 	f.Add("c \r0", "c", "")
 	f.Add("\\\n#a\\\nc=d\nc\\", "c", "e")
 	f.Add("motd=\xe9\n", "level-name", "\u00e9")
+	f.Add("motd=\u00e9\nlevel-name=\xe9\n", "level-name", "world")
 	f.Fuzz(func(t *testing.T, file, name, value string) {
 		if name == "" || strings.ContainsAny(name, " \t\r\n\f\\:=#!\ufeff") || !utf8.ValidString(name) || !utf8.ValidString(value) || strings.Trim(value, " \t\f") != value {
 			return

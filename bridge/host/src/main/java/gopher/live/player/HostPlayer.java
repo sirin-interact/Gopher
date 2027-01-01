@@ -1867,8 +1867,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public Location getRespawnLocation(boolean load) {
         Location at = getPotentialRespawnLocation();
-        boolean stands = at != null && load && field("forcedHome") instanceof Compound forced && !forced.isEmpty();
-        return stands ? at.add(0.5, 0.1, 0.5) : at;
+        if (at == null || !load) {
+            return at;
+        }
+        at.getChunk();
+        return respawnPlace(true);
     }
 
     @Override

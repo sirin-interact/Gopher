@@ -473,6 +473,9 @@ func TestViews(t *testing.T) {
 		if err != nil || v.View != x.View || info.Size != 27 {
 			t.Errorf("while a window opens: %+v, %+v, %v", v, info, err)
 		}
+		if list, _ := r.api.Core().InvViewers(v.Top); !slices.Equal(list, []int32{x.P}) {
+			t.Errorf("while a window opens it is seen by %v", list)
+		}
 		opened = append(opened, info.Kind)
 		renamed := text.Plain("Sale")
 		x.Title, x.Cancelled = &renamed, refuse
@@ -551,7 +554,7 @@ func TestInventoryOfWhoQuits(t *testing.T) {
 	for _, x := range []struct {
 		window bool
 		want   []string
-	}{{false, []string{"quit", "DISCONNECT CRAFTING"}}, {true, []string{"DISCONNECT CHEST", "quit", "DISCONNECT CRAFTING"}}} {
+	}{{false, []string{"quit", "UNLOADED CRAFTING"}}, {true, []string{"DISCONNECT CHEST", "quit", "UNLOADED CRAFTING"}}} {
 		heard = nil
 		c := r.join("Steve")
 		if x.window {
