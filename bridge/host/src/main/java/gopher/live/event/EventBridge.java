@@ -1,7 +1,9 @@
 package gopher.live.event;
 
 import gopher.boot.HostContext;
+import gopher.gen.Err;
 import gopher.gen.Event;
+import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
@@ -91,6 +93,11 @@ public final class EventBridge {
             handler.accept(event);
         } catch (Wire.Gone nobody) {
             Live.logger().fine(() -> "Event " + event.number + " comes too late: " + nobody.getMessage());
+        } catch (OpException e) {
+            if (e.code != Err.GONE || !Live.onServerThread() || Live.leavers().isEmpty()) {
+                throw e;
+            }
+            Live.logger().fine(() -> "Event " + event.number + " is about a window of somebody who has left: " + e.getMessage());
         }
     }
 
