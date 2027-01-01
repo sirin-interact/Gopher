@@ -175,8 +175,16 @@ func (p *parser) mergeData(more *nbt.Compound) modifier {
 	return func(_ *Context, s item.Stack) item.Stack {
 		data := p.compoundOf(s, t)
 		command.Merge(data, more)
-		return p.items.With(s, t, data)
+		return p.withData(s, t, data)
 	}
+}
+
+// withData gives s its custom data. Without any it has no such component.
+func (p *parser) withData(s item.Stack, t registry.ID, data *nbt.Compound) item.Stack {
+	if data.Len() == 0 {
+		return p.items.Without(s, t)
+	}
+	return p.items.With(s, t, data)
 }
 
 func (p *parser) copyData(n datafile.Node) modifier {
@@ -205,36 +213,50 @@ func (p *parser) copyData(n datafile.Node) modifier {
 				continue
 			}
 			changed = true
-			_, _, _ = o.to.Change(data, func(int) error { return nil }, func(old any) (any, error) { return joined(old, found, o.how), nil })
+			room := func(int) error { return nil }
+			switch {
+			case o.how != "replace":
+				_, _, _ = o.to.Change(data, room, func(old any) (any, error) { return joined(old, found, o.how), nil })
+			case !o.to.Root(): // nothing takes the place of all data
+				_, _, _ = o.to.Set(data, room, func() (any, error) { return nbt.Clone(found[len(found)-1]), nil })
+			}
 		}
 		if !changed {
 			return s
 		}
-		return p.items.With(s, t, data)
+		return p.withData(s, t, data)
 	}
 }
 
+// joined appends what was found to a list, or merges it into a compound. Either is new where nothing was, anything else stays.
 func joined(old any, found []any, how string) any {
-	switch how {
-	case "append":
+	if how == "append" {
+		if old == nil {
+			old = &nbt.List{}
+		}
+		if _, ok := old.(*nbt.List); !ok {
+			return old
+		}
 		list := elements(old)
 		for _, v := range found {
 			list = append(list, nbt.Clone(v))
 		}
 		return listOf(list)
-	case "merge":
-		into, ok := old.(*nbt.Compound)
-		if into = into.Clone(); !ok {
-			into = nbt.NewCompound()
-		}
-		for _, v := range found {
-			if more, ok := v.(*nbt.Compound); ok {
-				command.Merge(into, more)
-			}
-		}
-		return into
 	}
-	return nbt.Clone(found[len(found)-1])
+	if old == nil {
+		old = nbt.NewCompound()
+	}
+	into, ok := old.(*nbt.Compound)
+	if !ok {
+		return old
+	}
+	into = into.Clone()
+	for _, v := range found {
+		if more, ok := v.(*nbt.Compound); ok {
+			command.Merge(into, more)
+		}
+	}
+	return into
 }
 
 func (p *parser) dataSource(n datafile.Node) func(*Context) *nbt.Compound {
