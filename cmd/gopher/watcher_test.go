@@ -191,8 +191,7 @@ func (x *eavesdropper) gardens() {
 func (x *eavesdropper) station(block string, items ...string) {
 	x.Helper()
 	at := x.at(2, 0, 0)
-	x.order("clear Alice")
-	x.alice.until("empty hands", func() bool { return x.alice.Slots()[firstHotbar].Count == 0 })
+	x.emptiesHands()
 	x.sets(at, "minecraft:air")
 	x.sets(at, "minecraft:"+block)
 	name, _, _ := strings.Cut(block, "[")
