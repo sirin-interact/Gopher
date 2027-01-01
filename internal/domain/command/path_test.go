@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,7 +44,8 @@ func TestPath(t *testing.T) {
 		{`{a:[1,2]}`, `a[1]`, `"z"`, 1, 1, `{a:[{"":1},{"":"z"}]}`, `{a:[1]}`},
 		{`{a:[1,2]}`, `a[-3]`, `3`, 0, 0, `{a:[1,2]}`, `{a:[1,2]}`},
 		{`{a:[I;1,2]}`, `a[1]`, `"z"`, 1, 0, `{a:[I;1,2]}`, `{a:[I;1]}`},
-		{`{a:[I;1,2]}`, `a[]`, `"z"`, 2, 0, `{a:[I;1,2]}`, `{a:[I;]}`},
+		{`{a:[I;1,2]}`, `a[]`, `"z"`, 2, 0, `{a:[I;]}`, `{a:[I;]}`},
+		{`{a:[I;1]}`, `a[{x:1}]`, `3`, 0, 0, `{a:[I;1]}`, `{a:[I;1]}`},
 		{`{a:[I;1,2]}`, `a[-1]`, `7`, 1, 1, `{a:[I;1,7]}`, `{a:[I;1]}`},
 		{`{a:{b:1}}`, `a{b:1}.c`, `7`, 0, 1, `{a:{b:1,c:7}}`, `{a:{b:1}}`},
 		{`{a:{b:1}}`, `a{b:2}.c`, `7`, 0, 0, `{a:{b:1}}`, `{a:{b:1}}`},
@@ -122,9 +124,13 @@ func within(condition, v any) bool {
 	return nbt.Equal(condition, v)
 }
 
-// grown reports whether now is what was there, and what a path makes on its way.
+// grown reports whether now is what was there, and what a path makes on its way. Without a path nothing may be new. An array may have
+// lost elements, in whose place it could not hold the value.
 func grown(p *Path, was, now any) bool {
 	was, now = nbt.Unwrap(was), nbt.Unwrap(now)
+	if p == nil && was == nil {
+		return false
+	}
 	switch now := now.(type) {
 	case *nbt.Compound:
 		before, _ := was.(*nbt.Compound)
@@ -133,6 +139,11 @@ func grown(p *Path, was, now any) bool {
 		}
 		for name, v := range now.All() {
 			if old, _ := before.Get(name); !grown(p, old, v) {
+				return false
+			}
+		}
+		for name := range before.All() {
+			if !now.Has(name) {
 				return false
 			}
 		}
@@ -151,23 +162,36 @@ func grown(p *Path, was, now any) bool {
 				return false
 			}
 		}
-		return true
+		return len(now.Items) >= len(before.Items)
+	case []byte, []int32, []int64:
+		if kept, _ := Elements(now); reflect.TypeOf(now) == reflect.TypeOf(was) {
+			all, _ := Elements(was)
+			for _, x := range all {
+				if len(kept) > 0 && x == kept[0] {
+					kept = kept[1:]
+				}
+			}
+			return len(kept) == 0
+		}
 	}
 	return nbt.Equal(was, now) || was == nil && slices.ContainsFunc(p.parts, func(q part) bool { return q.match != nil && within(q.match, now) })
 }
 
 // changeAndRemove checks that a change that fails, at the call stop, leaves no trace, and that a path removes what it finds. A change
-// that finds no place for its value only leaves its way.
-func changeAndRemove(t *testing.T, d *nbt.Compound, p *Path, room func(int) error, stop int, value func() any) (n int, err error) {
+// that finds no place for its value only leaves its way. With sets it is Path.Set.
+func changeAndRemove(t *testing.T, d *nbt.Compound, p *Path, sets bool, room func(int) error, stop int, value func() any) (n int, err error) {
 	t.Helper()
-	was, before, calls := nbt.Format(d), d.Clone(), 0
-	n, _, err = p.Change(d, room, func(any) (any, error) {
+	was, before, calls, way := nbt.Format(d), d.Clone(), 0, p
+	if room == nil {
+		way = nil
+	}
+	n, _, err = p.change(d, sets, room, func(any) (any, error) {
 		if calls++; calls == stop {
 			return nil, errors.New("no")
 		}
 		return value(), nil
 	})
-	if (err != nil || n == 0) && nbt.Format(d) != was && (room == nil || calls > 0 && calls == stop || !grown(p, before, d)) {
+	if (err != nil || n == 0) && nbt.Format(d) != was && (calls > 0 && calls == stop || !grown(way, before, d)) {
 		t.Fatalf("%s %s: %d %v changed to %s", was, p, n, err, nbt.Format(d))
 	}
 	if found := len(p.Find(d)); !p.Root() {
@@ -186,7 +210,7 @@ func TestRandomPaths(t *testing.T) {
 	changed, failed := 0, 0
 	for range 50_000 {
 		d := nbt.NewCompound().Put("a", randomTag(r, 3)).Put("b", randomTag(r, 3))
-		n, err := changeAndRemove(t, d, path(t, randomPath(r)), []func(int) error{nil, free}[r.IntN(2)], r.IntN(6), func() any { return randomTag(r, 2) })
+		n, err := changeAndRemove(t, d, path(t, randomPath(r)), r.IntN(2) == 0, []func(int) error{nil, free}[r.IntN(2)], r.IntN(6), func() any { return randomTag(r, 2) })
 		if changed += n; err != nil {
 			failed++
 		}
@@ -217,7 +241,9 @@ func FuzzPath(f *testing.F) {
 		if _, failure := readPath(again); failure != nil {
 			t.Errorf("%q is no path any more: %v", again.line, failure)
 		}
-		_, _ = changeAndRemove(t, root, p.(*Path), free, stop, func() any { return nbt.Clone(v) })
+		for _, sets := range []bool{false, true} {
+			_, _ = changeAndRemove(t, root.Clone(), p.(*Path), sets, free, stop, func() any { return nbt.Clone(v) })
+		}
 	})
 }
 
@@ -392,7 +418,7 @@ func TestAskedTypes(t *testing.T) {
 func TestMissingParents(t *testing.T) {
 	data := tag(t, `{a:{b:[{c:1}],d:5,l:[1]}}`).(*nbt.Compound)
 	for full, want := range map[string]string{
-		`a.d.e`: "", `a.l[5]`: "", `a.d{x:5}`: "", `{q:1}`: "", `a.d.e.f`: `a.d.e`, `a.b[4].c`: `a.b[4]`, `a.d[].c`: `a.d[]`, `a{q:1}.b`: `a{q:1}`, `{q:1}.a.b`: `{q:1}`,
+		`a.d.e`: "", `a.l[5]`: "", `a.d{x:5}`: "", `{q:1}`: "", `a.d.e.f`: `a.d.e`, `a.b[4].c`: `a.b[4]`, `a.d[].c`: `a.d[]`, `a{q:1}.b`: `a{q:1}`, `{q:1}.a.b`: `{q:1}`, `a.d[][]`: `a.d[][]`, `a.d[].x[].y`: `a.d[].x[]`, `a.d[0].x[0]`: `a.d[0]`,
 	} {
 		_, _, err := path(t, full).Change(data, free, func(any) (any, error) { return int32(7), nil })
 		if err == nil && want != "" || err != nil && fmt.Sprint(err.(*Error).Args...) != want {
@@ -407,6 +433,7 @@ func TestUntil(t *testing.T) {
 	for full, want := range map[string]string{
 		`a.b.c.d`: `a.b.c`, `a.x.y`: `a.x`, `a.b[0].c.e.f`: `a.b[0].c.e`, `a.b[3].c`: `a.b[3]`, `a.b[].x.y`: `a.b[].x.y`, `a.b[{c:2}].c`: `a.b[{c:2}]`, `a{d:4}.b`: `a{d:4}`,
 		`"y z".q.r`: `"y z".q`, `{n:1}.a`: `{n:1}`, `a.none`: `a.none`,
+		`a[].b[]`: `a[].b[]`, `a[].b.c[].d`: `a[].b.c[]`, `a[][][0]`: `a[][]`, `a[].b.c`: `a[]`, `a.b[].c[].d[]`: `a.b[].c[].d[]`, `a.x[][]`: `a.x`, `a.b[9][][]`: `a.b[9]`, `a.b[0][0]`: `a.b[0][0]`, `a[{}][{}]`: `a[{}]`,
 	} {
 		equal(t, full, path(t, full).Until(data), want)
 	}

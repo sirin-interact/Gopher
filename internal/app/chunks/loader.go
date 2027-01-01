@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,7 +50,7 @@ type request struct {
 	rank   int     // lower goes first
 	by     *Ticket // whose distance the rank is, nil for a rank that does not follow a ticket
 	seq    uint64
-	home   *queue // it waits in, for a worker or for another process
+	home   *queue // it waits in, for a worker or for another process, nil until the loader knows it
 	index  int    // in there, -1 once a job has it
 	errand errand
 	create bool // may be generated
@@ -86,6 +87,15 @@ func (q *queue) Pop() any {
 	*q = (*q)[:last]
 	r.index = -1
 	return r
+}
+
+// order makes a heap of the requests again, after many of them have got another rank or an index of -1, which takes them out.
+func (q *queue) order() {
+	*q = slices.DeleteFunc(*q, func(r *request) bool { return r.index < 0 })
+	for i, r := range *q {
+		r.index = i
+	}
+	heap.Init(q)
 }
 
 // errand is what another process does for a chunk.
@@ -143,15 +153,6 @@ func newLoader(ctx context.Context, o Options, rules *light.Rules, deliver func(
 	l.readers = make(chan struct{}, l.limit)
 	l.run = l.work
 	return l
-}
-
-func (l *loader) add(r *request) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	r.seq = l.seq
-	l.seq++
-	l.wait(r, &l.queue)
-	l.launch()
 }
 
 func (l *loader) wait(r *request, in *queue) {
@@ -222,37 +223,70 @@ func (l *loader) start(prio int) {
 	l.jobs.Go(l.ctx, prio, l.run)
 }
 
-// want updates a request after another holder came.
-func (l *loader) want(r *request, create bool, rank int, by *Ticket) {
+// want takes a new request, or updates one after another holder came who is at no place.
+func (l *loader) want(r *request, create bool, rank int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r.create = r.create || create
-	l.approach(r, rank, by)
-}
-
-// rerank updates a request after a ticket has moved.
-func (l *loader) rerank(r *request, rank int, by *Ticket) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if r.by == by {
-		l.move(r, rank)
-	} else {
-		l.approach(r, rank, by)
-	}
-}
-
-func (l *loader) approach(r *request, rank int, by *Ticket) {
-	if rank < r.rank {
-		r.by = by
-		l.move(r, rank)
-	}
-}
-
-func (l *loader) move(r *request, rank int) {
-	if r.index >= 0 && r.rank != now && r.rank != rank {
-		r.rank = rank
+	if l.place(r, rank, nil) {
 		heap.Fix(r.home, r.index)
 	}
+	l.launch()
+}
+
+// follow updates everything for a ticket that has moved: it takes the new requests of what the ticket waits for, ranks the others again and
+// drops those that are idle, because nobody holds their chunks any more. It returns the ones that no job has yet, the others will be
+// delivered.
+func (l *loader) follow(t *Ticket, idle []*request) (dropped []*request) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	queues := [...]*queue{&l.queue, &l.making.queue, &l.renewal.queue}
+	queued := 0
+	for _, q := range queues {
+		queued += len(*q)
+	}
+	few := (len(idle)+len(t.waits))*8 < queued // or it is faster to order the heaps anew
+	dropped = idle[:0]
+	for _, r := range idle {
+		if r.index < 0 {
+			continue
+		}
+		if dropped = append(dropped, r); few {
+			heap.Remove(r.home, r.index)
+		}
+		r.index = -1
+	}
+	for _, c := range t.waits {
+		if r := c.request; r != nil {
+			r.create = r.create || !t.modest
+			x, z := int(c.pos.X-t.at.X), int(c.pos.Z-t.at.Z)
+			if l.place(r, x*x+z*z, t) && few {
+				heap.Fix(r.home, r.index)
+			}
+		}
+	}
+	if !few {
+		for _, q := range queues {
+			q.order()
+		}
+	}
+	l.launch()
+	return dropped
+}
+
+// place ranks a request by the distance from a ticket, or for somebody without one. Of several the closest counts, until it goes further
+// away itself. It reports whether the heap is out of order now.
+func (l *loader) place(r *request, rank int, by *Ticket) bool {
+	switch {
+	case r.home == nil:
+		r.seq, r.home = l.seq, &l.queue
+		l.seq++
+		l.queue.Push(r)
+	case r.rank == now, r.rank == rank, r.rank < rank && r.by != by:
+		return false
+	}
+	r.rank, r.by = rank, by
+	return r.index >= 0
 }
 
 // drop reports whether the request was still in the queue. Otherwise it will be delivered.
@@ -271,7 +305,8 @@ func (l *loader) hurry(r *request) <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if r.index >= 0 && r.rank != now {
-		l.move(r, now)
+		r.rank = now
+		heap.Fix(r.home, r.index)
 		if r.home == &l.queue {
 			l.start(urgent)
 		} else {

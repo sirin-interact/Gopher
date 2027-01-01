@@ -2,6 +2,7 @@ package chunks
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -56,6 +57,7 @@ type Ticket struct {
 	s     *Service
 	level *level
 	area
+	waits   []*chunk      // those of its chunks that were not loaded when it moved last
 	modest  bool          // it only loads what is there already
 	metered bool          // it is for a player, who gets only so many new chunks in a second
 	paid    time.Duration // when the next one may be made, belongs to the loader
@@ -67,7 +69,8 @@ type area struct {
 }
 
 func within(p, at geom.ChunkPos, radius int32) bool {
-	return max(p.X-at.X, at.X-p.X, p.Z-at.Z, at.Z-p.Z) <= radius
+	x, z := int(p.X-at.X), int(p.Z-at.Z)
+	return max(x, -x, z, -z) <= int(radius)
 }
 
 // around calls f for the chunks at most radius away, the closest first, with their squared distance.
@@ -82,6 +85,24 @@ func around(at geom.ChunkPos, radius int32, f func(p geom.ChunkPos, rank int)) {
 			f(geom.ChunkPos{X: at.X + d, Z: at.Z + i}, rank)
 			f(geom.ChunkPos{X: at.X - i, Z: at.Z + d}, rank)
 			f(geom.ChunkPos{X: at.X - d, Z: at.Z - i}, rank)
+		}
+	}
+}
+
+// outside calls f for the chunks at most radius away from at, but not for those at most except away from old. It looks at no others, so
+// a step costs as much as the chunks that come and go.
+func outside(at geom.ChunkPos, radius int32, old geom.ChunkPos, except int32, f func(p geom.ChunkPos)) {
+	r, e, middleX, middleZ := int(radius), int(except), int(old.X-at.X), int(old.Z-at.Z)
+	for z := -r; z <= r; z++ {
+		left, right := -r, -r // what lies between is left out
+		if middleZ-e <= z && z <= middleZ+e {
+			left, right = min(max(middleX-e, -r), r+1), min(max(middleX+e+1, -r), r+1)
+		}
+		for x := -r; x < left; x++ {
+			f(geom.ChunkPos{X: at.X + int32(x), Z: at.Z + int32(z)})
+		}
+		for x := right; x <= r; x++ {
+			f(geom.ChunkPos{X: at.X + int32(x), Z: at.Z + int32(z)})
 		}
 	}
 }
@@ -109,38 +130,39 @@ func (t *Ticket) Resize(radius, active int) {
 func (t *Ticket) Release() { t.set(area{t.at, -1, -1}) }
 
 func (t *Ticket) set(now area) {
-	was, s, lv := t.area, t.s, t.level
+	was, s, lv, create := t.area, t.s, t.level, !t.modest
 	if t.area = now; lv.closed.Load() {
 		return
 	}
-	around(now.at, now.radius, func(p geom.ChunkPos, rank int) {
-		if !within(p, was.at, was.radius) {
-			s.hold(lv, lv.get(p), !t.modest, rank, t)
-		} else if s.loading > 0 {
-			if c := lv.chunks[p]; c.state == loading {
-				s.loads.rerank(c.request, rank, t)
-			}
+	t.waits = slices.DeleteFunc(t.waits, func(c *chunk) bool { return c.state == loaded || !within(c.pos, now.at, now.radius) })
+	outside(now.at, now.radius, was.at, was.radius, func(p geom.ChunkPos) {
+		c := lv.get(p)
+		s.hold(lv, c, create)
+		if c.state != loaded {
+			t.waits = append(t.waits, c)
 		}
 	})
-	around(now.at, now.active, func(p geom.ChunkPos, _ int) {
-		if !within(p, was.at, was.active) {
-			c := lv.chunks[p]
-			c.ticks++
-			lv.refresh(c)
+	outside(now.at, now.active, was.at, was.active, func(p geom.ChunkPos) {
+		c := lv.chunks[p]
+		c.ticks++
+		lv.refresh(c)
+	})
+	outside(was.at, was.active, now.at, now.active, func(p geom.ChunkPos) {
+		c := lv.chunks[p]
+		c.ticks--
+		lv.refresh(c)
+	})
+	var idle []*request
+	outside(was.at, was.radius, now.at, now.radius, func(p geom.ChunkPos) {
+		if c := lv.chunks[p]; s.leave(lv, c, create) {
+			idle = append(idle, c.request)
 		}
 	})
-	around(was.at, was.active, func(p geom.ChunkPos, _ int) {
-		if !within(p, now.at, now.active) {
-			c := lv.chunks[p]
-			c.ticks--
-			lv.refresh(c)
+	if len(t.waits)+len(idle) > 0 {
+		for _, r := range s.loads.follow(t, idle) {
+			s.forget(r)
 		}
-	})
-	around(was.at, was.radius, func(p geom.ChunkPos, _ int) {
-		if !within(p, now.at, now.radius) {
-			s.release(lv, lv.chunks[p], !t.modest)
-		}
-	})
+	}
 }
 
 // Viewers holds a ticket for every player.
@@ -187,44 +209,53 @@ func (lv *level) get(p geom.ChunkPos) *chunk {
 	return c
 }
 
-func (s *Service) hold(lv *level, c *chunk, create bool, rank int, by *Ticket) {
+// hold counts another holder. It reports whether the chunk has a request, which the loader has to hear about.
+func (s *Service) hold(lv *level, c *chunk, create bool) bool {
 	c.loads++
 	if create {
 		c.creators++
 	}
 	switch c.state {
 	case vacant:
-		s.start(lv, c, rank, by)
-	case loading:
-		s.loads.want(c.request, create, rank, by)
+		s.ask(lv, c)
 	case leaving:
 		s.writes.hasten(c.last, usual)
 	case failed:
 		if create && c.creators == 1 { // it may have failed only because nobody wanted it made
-			s.start(lv, c, rank, by)
+			s.ask(lv, c)
 		}
 	}
+	return c.state == loading
 }
 
 func (s *Service) release(lv *level, c *chunk, create bool) {
+	if s.leave(lv, c, create) && s.loads.drop(c.request) {
+		s.forget(c.request)
+	}
+}
+
+// leave counts a holder out. It reports whether the chunk has a request that nobody needs any more.
+func (s *Service) leave(lv *level, c *chunk, create bool) bool {
 	c.loads--
 	if create {
 		c.creators--
 	}
 	if c.loads > 0 {
-		return
+		return false
 	}
 	switch c.state {
 	case vacant, failed:
 		delete(lv.chunks, c.pos)
-	case loading:
-		if s.loads.drop(c.request) {
-			s.loading--
-			delete(lv.chunks, c.pos)
-		}
 	case loaded:
 		s.linger(lv, c)
 	}
+	return c.state == loading
+}
+
+// forget follows the loader, which has dropped a request.
+func (s *Service) forget(r *request) {
+	s.loading--
+	delete(r.level.chunks, r.chunk.pos)
 }
 
 // refresh starts or stops a chunk whose tickets or neighbours have changed.

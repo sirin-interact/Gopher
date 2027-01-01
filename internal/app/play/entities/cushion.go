@@ -159,9 +159,12 @@ func (s *Entities) heightOf(p *Player, on geom.BlockPos, side geom.Face, cursor 
 			return hit.At.Y - float64(on.Y), hit.Block == on && hit.Face == geom.Up
 		}
 	}
-	return at.Y, side == geom.Up && !slices.ContainsFunc(s.data.Shapes[s.data.States[state].Collision], func(b geom.AABB) bool {
-		return b.Min.X <= 0 && b.Min.Z <= 0 && b.Max.X >= 1 && b.Max.Z >= 1 && b.Min.Y < at.Y && b.Max.Y > at.Y+cushionSlack
-	})
+	for _, b := range s.data.Shapes[s.data.States[state].Collision] {
+		if b.Min.X <= 0 && b.Min.Z <= 0 && b.Max.X >= 1 && b.Max.Z >= 1 && b.Min.Y < at.Y && b.Max.Y > at.Y+cushionSlack {
+			return 0, false
+		}
+	}
+	return at.Y, side == geom.Up
 }
 
 // putCushion lets a player put a cushion on top of a block, as high as it clicks there.

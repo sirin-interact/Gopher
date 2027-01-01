@@ -49,16 +49,50 @@ func (hills) Generate(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*
 	return c, nil, nil
 }
 
-// BenchmarkMove is what a player costs who enters the next chunk with a view distance of 10, when everything is loaded.
+// BenchmarkMove is what a player costs who enters the next chunk when everything around is loaded, with the usual and the highest view
+// distance, while nobody else needs chunks and while somebody does.
 func BenchmarkMove(b *testing.B) {
-	f := open(b)
-	f.Ticket(f.level(0), at(0, 0), 13, -1)
-	p := f.Ticket(f.level(0), at(0, 0), 11, 9)
-	f.until("loaded", func() bool { return f.allIn(at(0, 0), 13) })
-	x := int32(0)
-	for b.Loop() {
-		x ^= 1
-		p.Move(at(x, 0))
+	for _, radius := range []int{11, 33} {
+		for _, busy := range []bool{false, true} {
+			b.Run(fmt.Sprintf("radius%d/busy=%v", radius, busy), func(b *testing.B) {
+				f := open(b)
+				f.Ticket(f.level(0), at(0, 0), radius+1, -1)
+				p := f.Ticket(f.level(0), at(0, 0), radius, 9)
+				f.until("loaded", func() bool { return f.allIn(at(0, 0), int32(radius+1)) })
+				if busy {
+					gate := make(chan struct{})
+					f.disk.set(func() { f.disk.gate = gate })
+					defer close(gate)
+					f.Ticket(f.level(0), at(200, 0), 3, -1)
+				}
+				x := int32(0)
+				for b.Loop() {
+					x ^= 1
+					p.Move(at(x, 0))
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkMoveWaiting is a step at the highest view distance while none of the chunks has come yet, alone and among others who wait.
+func BenchmarkMoveWaiting(b *testing.B) {
+	for _, others := range []int{0, 20} {
+		b.Run(fmt.Sprint("others", others), func(b *testing.B) {
+			f := open(b)
+			gate := make(chan struct{})
+			f.disk.set(func() { f.disk.gate = gate })
+			defer close(gate)
+			for i := range int32(others) {
+				f.Ticket(f.level(0), at(0, 100*(i+1)), 33, 9)
+			}
+			p := f.Ticket(f.level(0), at(0, 0), 33, 9)
+			x := int32(0)
+			for b.Loop() {
+				x ^= 1
+				p.Move(at(x, 0))
+			}
+		})
 	}
 }
 

@@ -135,6 +135,49 @@ func (m *model) invariants(tickets []*Ticket) {
 	}
 }
 
+// waiting checks that the tickets know all chunks that they wait for, and that the loader has these in the right order.
+func (m *model) waiting(tickets []*Ticket) {
+	lv := m.levels[0]
+	for _, t := range tickets {
+		known := map[*chunk]int{}
+		for _, c := range t.waits {
+			known[c]++
+		}
+		around(t.at, t.radius, func(p geom.ChunkPos, _ int) {
+			c := lv.chunks[p]
+			if n := known[c]; n > 1 || n == 0 && c.state != loaded {
+				m.t.Fatalf("chunk %v in state %d is %d times in what a ticket waits for", p, c.state, n)
+			}
+			delete(known, c)
+		})
+		if len(known) > 0 {
+			m.t.Fatalf("a ticket waits for %d chunks that it does not hold", len(known))
+		}
+	}
+	l := m.loads
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, q := range []*queue{&l.queue, &l.making.queue, &l.renewal.queue} {
+		for i, r := range *q {
+			p := r.chunk.pos
+			if r.index != i || r.home != q || i > 0 && q.Less(i, (i-1)/2) {
+				m.t.Fatalf("the request for %v is at the wrong place", p)
+			}
+			if r.level == lv && (lv.chunks[p] != r.chunk || r.chunk.request != r) {
+				m.t.Fatalf("the request for %v is forgotten", p)
+			}
+			if q == &l.queue && r.chunk.loads == 0 { // a job sends to the others even what nobody wants since it began
+				m.t.Fatalf("nobody wants the chunk %v that is in the queue", p)
+			}
+			if t := r.by; r.rank != now && t != nil && within(p, t.at, t.radius) {
+				if x, z := int(p.X-t.at.X), int(p.Z-t.at.Z); r.rank != x*x+z*z {
+					m.t.Fatalf("chunk %v has rank %d for a ticket at %v", p, r.rank, t.at)
+				}
+			}
+		}
+	}
+}
+
 func TestNothingIsLostInAnyOrder(t *testing.T) {
 	for seed := range uint64(4) {
 		m := &model{r: seeded(7, seed), blocks: map[geom.ChunkPos]map[geom.BlockPos]registry.State{}, mobs: map[geom.ChunkPos]int{}, edits: map[geom.ChunkPos]int{}}
@@ -224,6 +267,7 @@ func TestNothingIsLostInAnyOrder(t *testing.T) {
 			m.tick(m.edit, m.edit, m.engine.Serve)
 			if step%50 == 0 {
 				m.invariants(tickets)
+				m.waiting(tickets)
 			}
 			if step%10 == 0 {
 				time.Sleep(100 * time.Microsecond) // or the ticks run away from the background
