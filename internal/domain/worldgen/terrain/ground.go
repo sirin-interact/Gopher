@@ -68,6 +68,7 @@ type Maker struct {
 	digger  *digger
 	caves   caves
 	deep    [deepBiomes * deepBiomes]deepBiome
+	cell    noise.Volume // that settle looks at
 }
 
 // NewMaker returns a maker with memory of its own.
@@ -180,7 +181,7 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 				}
 				values := g.Values()
 				if d.near > 0 {
-					d.settle(values, g, cx<<4+x*g.X, d.Bottom+y*g.Y, cz<<4+z*g.Z)
+					m.settle(values, g, cx<<4+x*g.X, d.Bottom+y*g.Y, cz<<4+z*g.Z)
 				}
 				for i := range g.X {
 					for k := range g.Z {
@@ -202,13 +203,30 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 	}
 }
 
-// settle computes those values of the cell at a place again with doubles that are too close to 0 to tell ground from air.
-func (w *World) settle(values []float32, g *density.Blocks, x, y, z int32) {
-	for i, v := range values {
-		if v < w.near && v > -w.near {
-			i := int32(i)
-			values[i] = float32(w.precise(x+i/(g.Y*g.Z), y+i%g.Y, z+i/g.Y%g.Z))
+// settle computes those values of the cell at a place again with doubles that are too close to 0 to tell ground from air. What structures add is the same number as before.
+func (m *Maker) settle(values []float32, g *density.Blocks, x, y, z int32) {
+	d := m.d
+	var added []float32
+	for i, v := range values[:g.X*g.Y*g.Z] {
+		if v >= d.near || v <= -d.near {
+			continue
 		}
+		if added == nil && m.context.Beard != nil {
+			m.cell = noise.Volume{X: x, Y: y, Z: z, SX: g.X, SY: g.Y, SZ: g.Z, DX: 1, DY: 1, DZ: 1}
+			if m.context.Beard.Near(&m.cell) {
+				added = m.context.Take(m.cell.Len())
+				m.context.Beard.Fill(&m.cell, added)
+			}
+		}
+		i := int32(i)
+		exact := d.precise(x+i/(g.Y*g.Z), y+i%g.Y, z+i/g.Y%g.Z)
+		if added != nil {
+			exact += float64(added[i])
+		}
+		values[i] = float32(exact)
+	}
+	if added != nil {
+		m.context.Give(added)
 	}
 }
 
