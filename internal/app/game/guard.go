@@ -28,7 +28,7 @@ func (g *Game) protects(l *tick.Level, p *entities.Player, at geom.BlockPos) boo
 		return false
 	}
 	ops := g.opt.Lists.Ops
-	if ops == nil || len(ops.All()) == 0 {
+	if ops == nil || ops.Empty() {
 		return false
 	}
 	s := g.sessions.Of(p.ID)

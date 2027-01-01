@@ -60,6 +60,7 @@ type levels struct {
 
 	mu      sync.Mutex           // held while a file is written that belongs to one world
 	stored  map[storedKey][]byte // what the files hold
+	compare []byte               // scratch under mu, never shared with stored or a pending write
 	states  map[*world.Dimension]port.WorldState
 	dropped map[*world.Dimension]uint64 // by the last snapshot that may still know them
 	closed  bool
@@ -203,15 +204,16 @@ type snapshot struct {
 }
 
 type savedData struct {
-	dim  *world.Dimension
-	name key.Key
-	body *nbt.Compound
+	dim     *world.Dimension
+	name    key.Key
+	body    *nbt.Compound
+	encoded []byte // from changed, kept only after PutSaved succeeds
 }
 
 func (d savedData) key() storedKey { return storedKey{d.dim.Key, d.name} }
 
 func (t *snapshot) add(d *world.Dimension, name key.Key, body *nbt.Compound) {
-	t.data = append(t.data, savedData{d, name, body})
+	t.data = append(t.data, savedData{dim: d, name: name, body: body})
 }
 
 func (s *levels) take() *snapshot {
@@ -259,16 +261,29 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 
 // changed leaves out what the files hold already. Dimensions may share a file, so all of them are written when one has changed.
 func (s *levels) changed(data []savedData) (list []savedData) {
+	const keep = 64 << 10 // do not keep an unusually large file as scratch
 	fresh := map[key.Key]bool{}
-	for _, d := range data {
-		if !bytes.Equal(s.stored[d.key()], nbt.Encode(nil, "", d.body)) {
-			fresh[d.name] = true
+	for i, d := range data {
+		old := s.stored[d.key()]
+		raw := nbt.Encode(s.compare[:0], "", d.body)
+		if cap(raw) <= keep {
+			s.compare = raw[:0]
 		}
+		if bytes.Equal(old, raw) {
+			data[i].encoded = old // another dimension may make this one write too
+			continue
+		}
+		fresh[d.name] = true
+		if cap(raw) <= keep {
+			raw = bytes.Clone(raw) // the next comparison reuses the buffer
+		}
+		data[i].encoded = raw
 	}
-	for _, d := range data {
+	for i, d := range data {
 		if fresh[d.name] {
 			list = append(list, d)
 		}
+		data[i].encoded = nil
 	}
 	return list
 }
@@ -342,7 +357,7 @@ func (s *levels) putData(d savedData) error {
 	if s.stored == nil {
 		s.stored = map[storedKey][]byte{}
 	}
-	s.stored[d.key()] = nbt.Encode(nil, "", d.body)
+	s.stored[d.key()] = d.encoded
 	return nil
 }
 

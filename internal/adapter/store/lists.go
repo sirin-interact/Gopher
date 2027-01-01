@@ -228,6 +228,18 @@ func (l *List) Get(id string) (port.Access, bool) {
 	return port.Access{}, false
 }
 
+// Empty stops at the first entry that All would include.
+func (l *List) Empty() bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for i := range l.entries {
+		if !l.expired(&l.entries[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (l *List) All() []port.Access {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
