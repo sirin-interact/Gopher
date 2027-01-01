@@ -35,7 +35,6 @@ func init() {
 	layouts["nether_fossil"] = readFossil
 	layouts["ocean_ruin"] = readRuin
 	layouts["ruined_portal"] = readPortal
-	layouts["ocean_monument"] = readMonument
 }
 
 // center returns the place on top of the middle of the chunk, where most structures ask for their biome.
@@ -489,41 +488,4 @@ func (p *portal) height(s *site, where string, pocket bool, top int32, box Box, 
 		}
 	}
 	return y
-}
-
-// monument is the temple of the guardians.
-type monument struct{ around []bool }
-
-type monumentPiece struct {
-	box    Box
-	facing geom.Face
-}
-
-func (p *monumentPiece) Box() Box { return p.box }
-
-func (p *monumentPiece) Save() *nbt.Compound {
-	return nbt.NewCompound().Put("id", "minecraft:omb").Put("BB", p.box.save()).Put("O", quarter(p.facing)).Put("GD", int32(0))
-}
-
-func readMonument(p *Planner, _ json.RawMessage) (layout, error) {
-	of, err := p.biomes(json.RawMessage(`"#minecraft:required_ocean_monument_surrounding"`))
-	return &monument{of}, err
-}
-
-func (m *monument) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	const reach = 29
-	x, z := s.x<<4+9, s.z<<4+9
-	for i := (x - reach) >> 2; i <= (x+reach)>>2; i++ {
-		for k := (z - reach) >> 2; k <= (z+reach)>>2; k++ {
-			for y := (s.SeaLevel - reach) >> 2; y <= (s.SeaLevel+reach)>>2; y++ {
-				if !m.around[s.land.Biome(i, y, k)] {
-					return geom.BlockPos{}, nil, false
-				}
-			}
-		}
-	}
-	return s.center(true), func() []Piece {
-		x, z := s.x<<4-reach, s.z<<4-reach
-		return []Piece{&monumentPiece{Box{x, 39, z, x + 57, 61, z + 57}, side(s.r)}}
-	}, true
 }
