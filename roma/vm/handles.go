@@ -315,7 +315,7 @@ func (t *Thread) dynamic(c *Class, e *classfile.Entry) uint64 {
 	}
 	r := Ref(t.natives("linkDynamicConstant", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
 		uint64(c.Mirror), uint64(method), uint64(name), uint64(k.Mirror), uint64(args)))
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		t.bootstrapFailed()
 		return 0
 	}
@@ -332,7 +332,7 @@ func (t *Thread) bootstrapFailed() {
 	n := len(t.held)
 	t.held = append(t.held, e)
 	if c := t.LoadClass(t.VM.Boot, "java/lang/Error"); c != nil && t.VM.ClassOf(e).Is(c) {
-		t.exc = e
+		*t.exc = e
 	} else {
 		t.ThrowCause("java/lang/BootstrapMethodError", "bootstrap method initialization exception", e)
 	}
@@ -341,7 +341,7 @@ func (t *Thread) bootstrapFailed() {
 
 // adapter is what linkMethod and linkCallSite return: the method to run, and the object that it gets behind the arguments.
 func (t *Thread) adapter(member, box Ref) (*Method, Ref) {
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		return nil, 0
 	}
 	m := (*Method)(nil)
@@ -390,7 +390,7 @@ func (t *Thread) linkSite(f *Frame, c *Class, i uint16, again func(uint16, uint1
 	e := code.failed[pc]
 	t.VM.linking.Unlock()
 	if e != 0 {
-		t.exc = e
+		*t.exc = e
 		return false
 	}
 	n := len(t.held)
@@ -401,8 +401,8 @@ func (t *Thread) linkSite(f *Frame, c *Class, i uint16, again func(uint16, uint1
 		if code.failed == nil {
 			code.failed = map[int32]Ref{}
 		}
-		code.failed[pc] = t.exc
-		t.VM.roots = append(t.VM.roots, t.exc)
+		code.failed[pc] = *t.exc
+		t.VM.roots = append(t.VM.roots, *t.exc)
 		t.VM.linking.Unlock()
 		return false
 	}
@@ -427,7 +427,7 @@ func (t *Thread) callSite(c *Class, e *classfile.Entry) (*Method, Ref) {
 	t.held = append(t.held, box)
 	r := Ref(t.natives("linkCallSite", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/invoke/MemberName;",
 		uint64(c.Mirror), uint64(method), uint64(name), uint64(typ), uint64(args), uint64(box)))
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		t.bootstrapFailed()
 		return nil, 0
 	}

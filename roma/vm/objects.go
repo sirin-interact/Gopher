@@ -7,7 +7,7 @@ func (t *Thread) New(c *Class) Ref {
 	if c.Size == 0 && !t.Link(c) { // native code may be the first that wants one
 		return 0
 	}
-	r := t.VM.Heap.Alloc(&t.Cache, c.Index, c.Size)
+	r := t.VM.Heap.Alloc(t.Cache, c.Index, c.Size)
 	if r == 0 {
 		r = t.allocSlow(c, c.Size)
 	}
@@ -28,7 +28,7 @@ func (t *Thread) NewArray(c *Class, n int) Ref {
 		t.Throw("java/lang/OutOfMemoryError", "Requested array size exceeds VM limit")
 		return 0
 	}
-	r := t.VM.Heap.Alloc(&t.Cache, c.Index, uint32(size))
+	r := t.VM.Heap.Alloc(t.Cache, c.Index, uint32(size))
 	if r == 0 {
 		if r = t.allocSlow(c, uint32(size)); r == 0 {
 			return 0
@@ -45,7 +45,7 @@ func (t *Thread) NewArray(c *Class, n int) Ref {
 func (t *Thread) allocSlow(c *Class, size uint32) Ref {
 	for try := range 3 {
 		t.VM.Collect(t, try > 0)
-		if r := t.VM.Heap.Alloc(&t.Cache, c.Index, size); r != 0 {
+		if r := t.VM.Heap.Alloc(t.Cache, c.Index, size); r != 0 {
 			return r
 		}
 	}

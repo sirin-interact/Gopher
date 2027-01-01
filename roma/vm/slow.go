@@ -274,7 +274,7 @@ func (t *Thread) once(w uint64) bool {
 		if t.call(vm.Method(a)) { // the loop goes on in the new frame
 			return true
 		}
-		return t.exc == 0
+		return *t.exc == 0
 	case qNew:
 		r := t.New(vm.Class(a))
 		if r == 0 {

@@ -1399,7 +1399,7 @@ load: // the last frame goes on, or begins
 		goto throw
 
 	called: // a native method has run, or the call has failed
-		if t.exc != 0 {
+		if *t.exc != 0 {
 			goto throw
 		}
 		goto load // the frames may have moved

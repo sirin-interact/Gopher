@@ -8,7 +8,7 @@ import (
 
 // fail keeps the exception that a resolution has ended with, because the next one has to end in the same way, 5.4.3.
 func (t *Thread) fail(c *Class, i uint16) {
-	e := t.exc
+	e := *t.exc
 	if e == 0 || e == t.VM.lastResort || t.VM.ClassOf(e).Name == "java/lang/StackOverflowError" {
 		return
 	}
@@ -26,7 +26,7 @@ func (t *Thread) failed(k *Constant) bool {
 	t.VM.linking.Lock()
 	defer t.VM.linking.Unlock()
 	if k.Failed != 0 {
-		t.exc = k.Failed
+		*t.exc = k.Failed
 		return true
 	}
 	return false
@@ -49,7 +49,7 @@ func (t *Thread) ResolveClass(c *Class, i uint16) *Class {
 	}
 	d := t.LoadClass(c.Loader, n)
 	if d == nil {
-		if x := t.VM.ClassOf(t.exc); x.Name == "java/lang/ClassNotFoundException" {
+		if x := t.VM.ClassOf(*t.exc); x.Name == "java/lang/ClassNotFoundException" {
 			e := t.Catch()
 			n := len(t.held)
 			t.held = append(t.held, e)
@@ -77,7 +77,7 @@ func (c *Class) Nest(t *Thread) *Class {
 	h := c
 	if c.File != nil && c.File.NestHost != "" {
 		if d := t.LoadClass(c.Loader, c.File.NestHost); d == nil {
-			t.exc = 0
+			*t.exc = 0
 		} else if d.File != nil && d.SamePackage(c) {
 			for _, n := range d.File.NestMembers {
 				if n == c.File.Name {
@@ -229,7 +229,7 @@ func (t *Thread) ResolveConstant(c *Class, i uint16) (v uint64, ref, ok bool) {
 	default:
 		t.Throw("java/lang/ClassFormatError", "constant that cannot be loaded in "+c.External())
 	}
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		t.fail(c, i)
 		return 0, false, false
 	}
@@ -319,7 +319,7 @@ func (t *Thread) Init(c *Class) bool {
 	if m := c.Declared("<clinit>", "()V"); m != nil {
 		t.Invoke(m)
 	}
-	if t.exc == 0 {
+	if *t.exc == 0 {
 		end(Initialised, 0)
 		return true
 	}
@@ -349,7 +349,7 @@ func (t *Thread) Init(c *Class) bool {
 	t.VM.linking.Unlock()
 	end(Failed, later)
 	t.held = t.held[:n]
-	t.exc = e
+	*t.exc = e
 	return false
 }
 

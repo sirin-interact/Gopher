@@ -61,7 +61,7 @@ func (l *Loader) record(name string, c *Class) *Class {
 // when an exception is pending.
 func (t *Thread) LoadClass(l *Loader, name string) *Class {
 	c := t.TryLoad(l, name)
-	if c == nil && t.exc == 0 {
+	if c == nil && *t.exc == 0 {
 		t.Throw("java/lang/NoClassDefFoundError", name)
 	}
 	return c
@@ -123,7 +123,7 @@ func (t *Thread) askLoader(l *Loader, name string) *Class {
 		return nil
 	}
 	r := Ref(t.CallVirtual(l.Object, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", uint64(s)))
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		return nil
 	}
 	if r == 0 {

@@ -244,7 +244,7 @@ func (t *Thread) Construct(c *Class, desc string, args ...uint64) Ref {
 	var a [8]uint64
 	t.Invoke(m, append(append(a[:0], uint64(r)), args...)...)
 	t.held = t.held[:n]
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		return 0
 	}
 	if len(t.frames) > 0 && t.frames[len(t.frames)-1].Code == nil {

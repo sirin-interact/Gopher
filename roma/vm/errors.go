@@ -13,12 +13,12 @@ func (t *Thread) Throw(class, message string) { t.throw(class, message, 0) }
 func (t *Thread) ThrowCause(class, message string, cause Ref) { t.throw(class, message, cause) }
 
 func (t *Thread) throw(class, message string, cause Ref) {
-	t.exc = 0
+	*t.exc = 0
 	if t.VM.Trace != nil {
 		t.VM.Trace("throw " + class + ": " + message + " at " + t.where())
 	}
 	if t.throwing >= 4 { // the library cannot even make errors
-		if t.exc = t.VM.lastResort; t.exc == 0 {
+		if *t.exc = t.VM.lastResort; *t.exc == 0 {
 			panic(class + ": " + message + " at " + t.where())
 		}
 		return
@@ -51,7 +51,7 @@ func (t *Thread) throw(class, message string, cause Ref) {
 	if cause != 0 {
 		t.VM.SetRef(r, t.VM.Well.ThrowableCause, cause)
 	}
-	t.exc = r
+	*t.exc = r
 }
 
 // where names the method that runs, for traces.
@@ -67,7 +67,7 @@ func (t *Thread) where() string {
 
 func (t *Thread) overflow() {
 	if t.overflowing { // there is no room to make another one
-		t.exc = t.VM.lastResort
+		*t.exc = t.VM.lastResort
 		return
 	}
 	t.overflowing = true
@@ -79,7 +79,7 @@ func (t *Thread) overflow() {
 
 func (t *Thread) outOfMemory() {
 	if t.VM.lastResort != 0 {
-		t.exc = t.VM.lastResort
+		*t.exc = t.VM.lastResort
 		return
 	}
 	t.Throw("java/lang/OutOfMemoryError", "Java heap space")

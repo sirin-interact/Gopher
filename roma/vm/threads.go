@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"sync"
 	"time"
+	"unsafe"
+
+	"github.com/sirin-interact/gopher/roma/heap"
 )
 
 // States of a thread. The collector only waits for those that run.
@@ -48,7 +51,9 @@ func (vm *VM) NewThread(stack uint32) (*Thread, error) {
 		base = h.next
 		h.next += stack
 	}
-	t := &Thread{VM: vm, base: base, sp: base, limit: base + stack - reserve, stack: stack, frames: make([]Frame, 0, 64),
+	clear(unsafe.Slice((*byte)(vm.at(base)), tpSize))
+	t := &Thread{VM: vm, tp: base, base: base + tpSize, sp: base + tpSize, limit: base + stack - reserve, stack: stack, frames: make([]Frame, 0, 64),
+		exc: (*Ref)(vm.at(base + tpExc)), Cache: (*heap.Cache)(vm.at(base + tpCache)),
 		gate: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	t.state.Store(away)
 	for i := 1; i < len(h.all); i++ {
@@ -70,12 +75,12 @@ func (t *Thread) Enter() { t.back() }
 
 // End gives back what the thread has. It must not run any more.
 func (t *Thread) End() {
-	t.VM.Heap.Flush(&t.Cache)
+	t.VM.Heap.Flush(t.Cache)
 	t.leaveWorld()
 	h := &t.VM.threads
 	h.Lock()
 	h.all[t.Number] = nil
-	h.stacks[t.stack] = append(h.stacks[t.stack], t.base)
+	h.stacks[t.stack] = append(h.stacks[t.stack], t.tp)
 	h.Unlock()
 }
 

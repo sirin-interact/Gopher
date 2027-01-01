@@ -100,7 +100,7 @@ func (vm *VM) cycle(soft bool) {
 
 	begin := time.Now()
 	vm.StopWorld(nil)
-	vm.Threads(func(t *Thread) { h.Flush(&t.Cache) })
+	vm.Threads(func(t *Thread) { h.Flush(t.Cache) })
 	h.StartMark(soft)
 	vm.Threads(vm.stackRoots)
 	vm.linking.Lock()
@@ -125,7 +125,7 @@ func (vm *VM) cycle(soft bool) {
 
 	begin = time.Now()
 	vm.StopWorld(nil)
-	vm.Threads(func(t *Thread) { h.Flush(&t.Cache) }) // while marking is on, so that what nobody has used does not stay marked
+	vm.Threads(func(t *Thread) { h.Flush(t.Cache) }) // while marking is on, so that what nobody has used does not stay marked
 	pending := h.FinishMark(workers)
 	vm.deflate(func(r Ref) bool { return !h.Marked(r) })
 	h.StartSweep()
@@ -148,7 +148,7 @@ func (vm *VM) cycle(soft bool) {
 func (vm *VM) stackRoots(t *Thread) {
 	h := vm.Heap
 	h.Root(t.Object)
-	h.Root(t.exc)
+	h.Root(*t.exc)
 	h.Root(t.ScopedCache)
 	h.Roots(t.held)
 	end := t.sp

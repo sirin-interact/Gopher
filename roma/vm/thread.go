@@ -21,14 +21,15 @@ type Frame struct {
 // Thread runs Java code on one goroutine.
 type Thread struct {
 	VM     *VM
-	Number uint32 // from 1, in lock words
-	Object Ref    // the java.lang.Thread
-	Cache  heap.Cache
+	Number uint32      // from 1, in lock words
+	Object Ref         // the java.lang.Thread
+	Cache  *heap.Cache // also there
 	Daemon bool
 
 	ScopedCache Ref // what the library keeps about scoped values
 
-	exc    Ref
+	tp     uint32 // where the part of the state is that compiled code uses, see jit.go
+	exc    *Ref   // the pending exception, in that part
 	frames []Frame
 	sp     uint32 // where the arguments of a call from Go begin
 	base   uint32
@@ -53,12 +54,12 @@ type Thread struct {
 const reserve = 32 << 10
 
 // Exception returns the pending exception, or 0.
-func (t *Thread) Exception() Ref { return t.exc }
+func (t *Thread) Exception() Ref { return *t.exc }
 
 // Catch returns the pending exception and clears it.
 func (t *Thread) Catch() Ref {
-	e := t.exc
-	t.exc = 0
+	e := *t.exc
+	*t.exc = 0
 	return e
 }
 
@@ -68,7 +69,7 @@ func (t *Thread) ThrowRef(e Ref) {
 		t.Throw("java/lang/NullPointerException", "")
 		return
 	}
-	t.exc = e
+	*t.exc = e
 }
 
 // Args are the arguments of a native method. Slots count as in the specification: the receiver is 0, long and double take two.
@@ -103,7 +104,7 @@ func (t *Thread) Invoke(m *Method, args ...uint64) uint64 {
 		t.run(n)
 	}
 	t.sp = top
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		return 0
 	}
 	return *t.VM.slot(top)
@@ -183,7 +184,7 @@ func (t *Thread) native(m *Method, locals, sp uint32) bool {
 	}
 	t.held = t.held[:held]
 	t.frames = t.frames[:len(t.frames)-1]
-	if t.exc != 0 {
+	if *t.exc != 0 {
 		return false
 	}
 	*t.VM.slot(locals) = r
@@ -195,28 +196,28 @@ func (t *Thread) native(m *Method, locals, sp uint32) bool {
 func (t *Thread) unwind(n int) bool {
 	for len(t.frames) > n {
 		f := &t.frames[len(t.frames)-1]
-		e := t.exc
+		e := *t.exc
 		for i := range f.Code.Handlers {
 			h := &f.Code.Handlers[i]
 			if f.PC < h.Start || f.PC >= h.End {
 				continue
 			}
 			if h.Type != 0 {
-				t.exc = 0
+				*t.exc = 0
 				t.held = append(t.held, e)
 				t.sp = f.Locals + (uint32(f.M.Locals)+uint32(f.M.Stack))*8
 				c := t.ResolveClass(f.M.Class, h.Type)
 				t.held = t.held[:len(t.held)-1]
 				if c == nil { // the exception about the missing class takes its place, as in the specification
-					e = t.exc
+					e = *t.exc
 					continue
 				}
-				t.exc = e
+				*t.exc = e
 				if !t.VM.ClassOf(e).Is(c) {
 					continue
 				}
 			}
-			t.exc = 0
+			*t.exc = 0
 			f.SP = f.Locals + uint32(f.M.Locals)*8
 			*t.VM.slot(f.SP) = uint64(e)
 			f.SP += 8
@@ -224,11 +225,11 @@ func (t *Thread) unwind(n int) bool {
 			return true
 		}
 		if f.Locked != 0 {
-			t.exc = 0
+			*t.exc = 0
 			t.held = append(t.held, e)
 			t.Unlock(f.Locked)
 			t.held = t.held[:len(t.held)-1]
-			t.exc = e
+			*t.exc = e
 		}
 		t.frames = t.frames[:len(t.frames)-1]
 	}
