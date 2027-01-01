@@ -232,8 +232,14 @@ func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 			}
 		}
 	}
-	for i := range 256 {
-		m.cover(cx, cz, i, blocks, biomes, height, caves)
+	var open [4]uint64 // the columns that have some of a cave
+	for w, word := range caves.bits {
+		open[w&3] |= word
+	}
+	for w, word := range open {
+		for ; word != 0; word &= word - 1 {
+			m.cover(cx, cz, w<<6+bits.TrailingZeros64(word), blocks, biomes, height, caves)
+		}
 	}
 }
 
@@ -242,7 +248,7 @@ func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height *[256]int32, caves *mask) {
 	d := m.d
 	above, water, fresh := 0, int32(none), false
-	for i := len(blocks) - 256 + column; i >= 0; i -= 256 {
+	for i := int(height[column]-1-d.Bottom)<<8 | column; i >= 0; i -= 256 { // there is only air above
 		switch b := m.before[i]; {
 		case b == d.Air:
 			above, water, fresh = 0, none, false

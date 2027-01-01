@@ -227,21 +227,14 @@ func (m *mask) clear() {
 
 // hole is where the carvers of all chunks around leave nothing in one chunk.
 type hole struct {
-	cx, cz    int32
-	bottom    int32
-	top       int32
-	mask      *mask
-	width     []float32 // the widths of a canyon by y-bottom
-	skipKind  uint8     // 0 cave, 1 canyon
-	skipFloor float64
-}
-
-// skip says whether a point of an ellipse is ground the carver keeps.
-func (h *hole) skip(dx, dy, dz float64, y int32) bool {
-	if h.skipKind == 1 {
-		return (dx*dx+dz*dz)*float64(h.width[y-h.bottom-1])+dy*dy/6 >= 1
-	}
-	return dy <= h.skipFloor || dx*dx+dy*dy+dz*dz >= 1
+	cx, cz int32
+	bottom int32
+	top    int32
+	mask   *mask
+	width  []float32 // the widths of a canyon by y-bottom
+	tall   []float64 // how far the heights of an ellipse are from its middle
+	canyon bool      // or a cave
+	floor  float64   // of a cave, below which it is not dug
 }
 
 // ellipse digs one ellipse around a point into the mask.
@@ -253,20 +246,35 @@ func (h *hole) ellipse(x, y, z, hr, vr float64) {
 	}
 	fl := func(v float64) int { return int(math.Floor(v)) }
 	x0, x1 := max(fl(x-hr)-int(h.cx*16)-1, 0), min(fl(x+hr)-int(h.cx*16), 15)
-	y0, y1 := max(int(fl(y-vr))-1, int(h.bottom)+1), min(int(fl(y+vr))+1, int(h.top)-1-7)
+	y0, y1 := max(fl(y-vr)-1, int(h.bottom)+1), min(fl(y+vr)+1, int(h.top)-1-7)
 	z0, z1 := max(fl(z-hr)-int(h.cz*16)-1, 0), min(fl(z+hr)-int(h.cz*16), 15)
-	for i := x0; i <= x1; i++ {
-		dx := (float64(int(h.cx)*16+i) + 0.5 - x) / hr
-		for k := z0; k <= z1; k++ {
-			dz := (float64(int(h.cz)*16+k) + 0.5 - z) / hr
-			if dx*dx+dz*dz >= 1 {
+	if y1 <= y0 {
+		return
+	}
+	// how far each height is from the middle, from the lowest that is dug
+	tall, width := h.tall[:y1-y0], h.width[y0-int(h.bottom):][:y1-y0]
+	for j := range tall {
+		tall[j] = (float64(y0+1+j) - 0.5 - y) / vr
+	}
+	lowest := (y0 + 1 - int(h.bottom)) << 2 // of the words of the mask, which has 4 for a height
+	for k := z0; k <= z1; k++ {
+		dz := (float64(int(h.cz)*16+k) + 0.5 - z) / hr
+		for i := x0; i <= x1; i++ {
+			dx := (float64(int(h.cx)*16+i) + 0.5 - x) / hr
+			flat := float64(dx*dx) + float64(dz*dz)
+			if flat >= 1 {
 				continue
 			}
-			for j := y1; j > y0; j-- {
-				dy := (float64(j) - 0.5 - y) / vr
-				if at := (j-int(h.bottom))<<8 | k<<4 | i; !h.skip(dx, dy, dz, int32(j)) && !h.mask.has(at) {
-					h.mask.set(at)
+			word, bit := lowest|k>>2, uint64(1)<<(k&3<<4|i)
+			for j, dy := range tall {
+				if h.canyon {
+					if float64(flat*float64(width[j]))+float64(dy*dy)/6 >= 1 {
+						continue
+					}
+				} else if dy <= h.floor || float64(dx*dx)+float64(dy*dy)+float64(dz*dz) >= 1 {
+					continue
 				}
+				h.mask.bits[word+j<<2] |= bit
 			}
 		}
 	}
@@ -298,7 +306,7 @@ func (w *World) newDigger() *digger {
 	return &digger{
 		w:    w,
 		mask: m,
-		hole: hole{bottom: w.Bottom, top: w.Top, mask: m, width: make([]float32, w.Top-w.Bottom)},
+		hole: hole{bottom: w.Bottom, top: w.Top, mask: m, width: make([]float32, w.Top-w.Bottom), tall: make([]float64, w.Top-w.Bottom)},
 	}
 }
 
@@ -340,11 +348,11 @@ func (c *Carver) start(h *hole, r *random.Legacy, cx, cz int32) {
 		ys := float64(c.yscale)
 		thick := c.canyonThickN.draw(r)
 		count := int(float32(long * c.distN.draw(r)))
-		h.skipKind, h.skipFloor = 1, 0
+		h.canyon = true
 		c.canyon(h, r.Long(), x, y, z, thick, yaw, pitch, count, ys)
 		return
 	}
-	h.skipKind = 0
+	h.canyon = false
 	n := int(c.count(r))
 	for range n {
 		x := float64(cx*16 + int32(carverIntn(r, 16)))
@@ -352,7 +360,7 @@ func (c *Carver) start(h *hole, r *random.Legacy, cx, cz int32) {
 		z := float64(cz*16 + int32(carverIntn(r, 16)))
 		hm := float64(c.hm.draw(r))
 		vm := float64(c.vm.draw(r))
-		h.skipFloor = float64(c.floorN.draw(r))
+		h.floor = float64(c.floorN.draw(r))
 		tunnels := 1
 		if carverIntn(r, 4) == 0 {
 			ys := float64(c.roomVM.draw(r))
