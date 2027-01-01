@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -189,6 +190,26 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 	if x.rocket != nil {
 		e.Switch(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
 	}
+}
+
+const dipLasts = 600 // ticks that a stuck arrow keeps the effects it was dipped into
+
+// wipes makes a dipped arrow an ordinary one.
+func (s *Entities) wipes(e *entity.Entity, x *Projectile) {
+	if !alive(e) || s.Types.Info(e.Type).Class != "Arrow" {
+		return
+	}
+	switch had := s.part(x.Item, potionPart).(type) {
+	case nil:
+		return
+	case *nbt.Compound:
+		if had.Len() == 0 {
+			return
+		}
+	}
+	x.Item = s.one("minecraft:arrow")
+	s.wrap(e, x)
+	s.show(e, &out.EntityStatus{ID: int32(e.ID)}) // the event with the number 0
 }
 
 // wrapOf returns the field that shows the item of a thing that flies.
