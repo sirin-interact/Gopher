@@ -431,7 +431,9 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	p.Score, p.Held = number(c, "Score", 0), min(max(int(number(c, "SelectedItemSlot", 0)), 0), hotbarSlots-1)
 	p.SetInt(s.known.score, p.Score)
 	p.Food.load(c)
-	p.XP.load(c)
+	if p.XP.load(c); p.XP.Seed == 0 {
+		p.XP.Seed = s.rand.Int32()
+	}
 	if m := Mode(number(c, "playerGameType", int32(p.Mode))); m.Valid() {
 		p.Mode = m
 	}
