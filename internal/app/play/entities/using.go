@@ -970,10 +970,7 @@ func (s *Entities) pondAhead(p *Player) (at geom.BlockPos, ok bool) {
 	return at, false
 }
 
-const (
-	boatReach = 5.0
-	boatStep  = 0.1 // blocks between two looks for water
-)
+const boatStep = 0.1 // blocks between two looks for water
 
 // launchBoat puts the boat in a hand where its player looks, on the ground or on water.
 func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
@@ -981,13 +978,12 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
 		return false
 	}
-	r, from, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
+	r, from, way, far := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction(), p.Value(s.known.blockReach)
 	from.Y += float64(s.eye(p.Entity))
 	along := func(far float64) geom.Vec3 {
 		return plus(from, geom.Vec3{X: way.X * far, Y: way.Y * far, Z: way.Z * far})
 	}
-	hit, found := r.space.Trace(from, along(boatReach))
-	far := boatReach
+	hit, found := r.space.Trace(from, along(far))
 	if found {
 		far = math.Sqrt(between(from, hit.At))
 	}
