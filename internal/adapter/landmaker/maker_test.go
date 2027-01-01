@@ -289,6 +289,38 @@ func TestUncompared(t *testing.T) {
 	}
 }
 
+// TestChunksNameTheirStructures makes a chunk in which a bastion begins and one that has only a part of it. Without what they say about it nobody
+// would know later that a place belongs to the bastion, neither its piglins nor the advancement for finding it.
+func TestChunksNameTheirStructures(t *testing.T) {
+	data := pack(t)
+	other := &fakeOther{}
+	m := New(data, other, func(format string, args ...any) { t.Log(fmt.Sprintf(format, args...)) })
+	d := netherDim(t, data)
+	if err := m.Register(d, usualGenerator(t, "minecraft:nether", "nether"), 1234, true); err != nil {
+		t.Fatal(err)
+	}
+	const name = "minecraft:bastion_remnant"
+	from := geom.ChunkPos{X: 17, Z: -10}
+	for _, p := range []geom.ChunkPos{from, {X: 15, Z: -11}} {
+		c, _, err := m.Generate(context.Background(), d, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		begins := slices.ContainsFunc(c.Ruins(), func(r world.Ruin) bool { return r.Name == name && len(r.Pieces) > 10 })
+		if begins != (p == from) {
+			t.Errorf("chunk %v: a bastion begins there: %v", p, begins)
+		}
+		near := false
+		for n, at := range c.RuinsAround(nil) {
+			near = near || n == name && at == from
+		}
+		if !near {
+			t.Errorf("chunk %v does not say that it has a part of the bastion", p)
+		}
+		c.Release()
+	}
+}
+
 // TestRegisterOfWhatGoDoesNotMake leaves the flat land, the other settings and the other biome sources to the other generator, and
 // says of each of them one line that says why.
 func TestRegisterOfWhatGoDoesNotMake(t *testing.T) {

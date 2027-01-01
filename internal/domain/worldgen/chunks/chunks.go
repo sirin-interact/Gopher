@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
@@ -353,6 +354,21 @@ func (m *Maker) Structures(x, z int32) []*building.Start {
 		}
 	}
 	return m.near
+}
+
+// Ruins returns what a chunk is saved with about structures: those that begin in it, and for those that it has something of the chunks where
+// they begin, each as x in the lower and z in the upper half of a number.
+func (m *Maker) Ruins(x, z int32) *nbt.Compound {
+	starts, references := nbt.NewCompound(), nbt.NewCompound()
+	for _, s := range m.Structures(x, z) {
+		if s.X == x && s.Z == z {
+			starts.Put(s.ID, s.Save())
+		}
+		old, _ := references.Get(s.ID)
+		all, _ := old.([]int64)
+		references.Put(s.ID, append(all, int64(s.Z)<<32|int64(uint32(s.X))))
+	}
+	return nbt.NewCompound().Put("starts", starts).Put("References", references)
 }
 
 // Ground returns a chunk with nothing on its ground.

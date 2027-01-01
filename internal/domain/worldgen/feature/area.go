@@ -41,6 +41,7 @@ type Chunk struct {
 	Ticks   []Tick
 	Beings  []*nbt.Compound
 	Loose   []geom.BlockPos // blocks that have to look at their neighbours once the chunk is done
+	Ruins   *nbt.Compound   // what the chunk is saved with about structures, for whoever gets it in the end
 
 	alive    bool // the maps that follow changes are made
 	biomesIn *Set // of the biomes of the chunk, made on first use

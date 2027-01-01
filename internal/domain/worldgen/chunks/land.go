@@ -95,6 +95,7 @@ func (l *Land) finish(ctx context.Context, m *Maker, x, z int32, use func(c *fea
 		}
 	}
 	defer c.Unlock()
+	c.chunk.Ruins = m.Ruins(x, z) // new ones each time, because whoever gets them may change them
 	return use(c.chunk)
 }
 

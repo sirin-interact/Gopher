@@ -73,6 +73,15 @@ func (s *Start) Touches(cx, cz int32) bool {
 	return s.Box.X1 >= cx<<4 && s.Box.X0 <= cx<<4+15 && s.Box.Z1 >= cz<<4 && s.Box.Z0 <= cz<<4+15
 }
 
+// Save returns the structure as the chunk in which it begins has it.
+func (s *Start) Save() *nbt.Compound {
+	pieces := nbt.NewList(nbt.CompoundKind)
+	for _, p := range s.Pieces {
+		pieces.Append(p.Save())
+	}
+	return nbt.NewCompound().Put("ChunkX", s.X).Put("ChunkZ", s.Z).Put("references", int32(0)).Put("Children", pieces)
+}
+
 // Options describes a dimension.
 type Options struct {
 	Seed           int64
