@@ -100,11 +100,11 @@ func (a *API) forPlugin(f func()) {
 }
 
 func (o ops) PlayerKick(id int32, why text.Text) error {
-	p, s, err := o.api.player(id)
+	_, s, err := o.api.player(id)
 	if err != nil {
 		return err
 	}
-	p.Settled(func() { o.api.forPlugin(func() { s.Kick(why) }) })
+	o.api.forPlugin(func() { s.Dismiss(why) })
 	return nil
 }
 

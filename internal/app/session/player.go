@@ -61,7 +61,7 @@ type Player struct {
 	kept     bool   // the connection, while plugins hear that the player leaves
 	returns  bool   // when its client has been configured again
 	entering bool   // not all of it is in the world yet
-	parting  func() // how it leaves as soon as that is over, or nil
+	parting  func() // how it leaves as soon as that, or what it does, is over, or nil
 
 	tab  tab
 	walk walk
@@ -138,6 +138,30 @@ func (p *Player) Kick(reason text.Text) {
 	if !p.gone && p.s.events.Kicking(p, &reason) { // a thread of a plugin may have sent the player away meanwhile
 		p.end(reason)
 	}
+}
+
+// Dismiss is Kick for plugins and commands, which may send somebody away in the middle of something that they do. That goes on to its end,
+// as in the game, and only then the player leaves.
+func (p *Player) Dismiss(reason text.Text) {
+	if p.gone || p.leaving || p.parting != nil {
+		return
+	}
+	defer p.keep()()
+	if p.gone || !p.s.events.Kicking(p, &reason) || p.gone || p.leaving || p.parting != nil {
+		return
+	}
+	p.parting = func() { p.end(reason) }
+	p.s.dismissed = append(p.s.dismissed, p)
+}
+
+// parts ends the session of somebody who was dismissed, and reports whether the player has left. Nothing that the player does may be
+// under way.
+func (p *Player) parts() bool {
+	if part := p.parting; part != nil && !p.entering {
+		p.parting = nil
+		part()
+	}
+	return p.gone
 }
 
 // keep holds back the end of the connection until the result is called, because plugins often take their handlers out of it in

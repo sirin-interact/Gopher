@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -47,6 +48,40 @@ func TestTheDeadLeaveWhatTheirWindowsHold(t *testing.T) {
 	})
 }
 
+// TestWhoIsSentAwayFinishesFirst kicks a player who breaks a block. As in the game the block still breaks, plugins hear of all that belongs to
+// it, and the player leaves afterwards.
+func TestWhoIsSentAwayFinishesFirst(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	who := r.join("Alice").person()
+	id := int32(who.body.ID)
+	var heard []string
+	note := func(what string, p int32) {
+		info, err := h.core.EntityInfo(p)
+		if heard = append(heard, what); p != id || err != nil || info.UUID != idOf("Alice") || who.session.Gone() {
+			t.Errorf("%s is about %d, %+v, %v, gone %v", what, p, info, err, who.session.Gone())
+		}
+	}
+	hear(h, func(e *event.BlockBreak) {
+		_ = h.core.PlayerKick(id, text.Plain("away"))
+		note("break", e.P)
+	})
+	hear(h, func(e *event.BlockDrops) { note("drops", e.P) })
+	hear(h, func(e *event.PlayerKick) { note("kick", e.P) })
+	hear(h, func(e *event.PlayerQuit) { note("quit", e.P) })
+	at := geom.BlockPos{X: 8, Y: 3, Z: 8}
+	r.do(func() {
+		if ok, err := h.core.PlayerMine(id, at); !ok || err != nil {
+			t.Errorf("the block stays: %v, %v", ok, err)
+		}
+	})
+	r.until("Alice to leave", func() (gone bool) { r.do(func() { gone = who.session.Gone() }); return gone })
+	r.do(func() {
+		if want := []string{"kick", "break", "drops", "quit"}; !slices.Equal(heard, want) {
+			t.Errorf("plugins heard %q, want %q", heard, want)
+		}
+	})
+}
+
 // TestKickedByTheirDeath is about plugins that put out whoever dies.
 func TestKickedByTheirDeath(t *testing.T) {
 	for _, way := range []struct {
@@ -66,11 +101,9 @@ func TestKickedByTheirDeath(t *testing.T) {
 			var saved *nbt.Compound
 			r.do(func() {
 				r.entities.Kill(who.body.Entity)
-				if !who.session.Gone() {
-					t.Error("Alice is still there")
-				}
-				saved = r.entities.SavePlayer(who.body)
 			})
+			r.until("Alice to leave", func() (gone bool) { r.do(func() { gone = who.session.Gone() }); return gone })
+			r.do(func() { saved = r.entities.SavePlayer(who.body) })
 			if n := r.lying("minecraft:stone"); n != 5 {
 				t.Errorf("%d stones lie around", n)
 			}

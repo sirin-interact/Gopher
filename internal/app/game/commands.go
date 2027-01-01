@@ -508,7 +508,7 @@ type keeper struct{ *Game }
 
 func (keeper) Kick(p cmds.Player, why text.Text) {
 	who := personIn(p)
-	who.body.Settled(func() { who.session.Kick(why) })
+	who.session.Dismiss(why)
 }
 
 func (k keeper) Whitelisted() (on, enforced bool) {

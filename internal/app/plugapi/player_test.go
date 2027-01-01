@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -332,8 +333,9 @@ func TestKick(t *testing.T) {
 			t.Errorf("a player who quits is gone already: %v", err)
 		}
 	})
+	var body *entities.Player
 	r.do(func() {
-		body := bodyOf(r.sessions.ByName("Steve"))
+		body = bodyOf(r.sessions.ByName("Steve"))
 		body.Kept().Put("Paper", nbt.NewCompound().Put("LastSeen", int64(1)).Put("LastLogin", int64(1)).Put("other", int32(1)))
 		core := r.api.Core()
 		if err := core.PlayerKick(c.id, text.Plain("no")); err != nil {
@@ -345,6 +347,16 @@ func TestKick(t *testing.T) {
 		if err := core.PlayerKick(c.id, text.Plain("yes")); err != nil {
 			t.Error(err)
 		}
+		if info, err := core.EntityInfo(c.id); err != nil || info.UUID != idFor("Steve") || r.sessions.Online() != 1 || quit.P != 0 {
+			t.Errorf("he leaves before the plugin has finished: %v, %+v", err, quit)
+		}
+		if _ = core.PlayerKick(c.id, text.Plain("twice")); len(causes) != 2 {
+			t.Errorf("plugins are asked %d times", len(causes))
+		}
+	})
+	r.leaves(c)
+	r.do(func() {
+		core := r.api.Core()
 		if reason, closed := c.link.Closed(); !closed || reason != text.Plain("Out!") {
 			t.Errorf("the client reads %v", reason)
 		}
