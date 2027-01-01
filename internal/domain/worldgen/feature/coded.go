@@ -29,11 +29,13 @@ func init() {
 type less struct{ plus, minus int32 }
 
 func (l less) draw(r random.Source) int32 { n := r.IntN(l.plus); return n - r.IntN(l.minus) }
+func (l less) span() (low, high int32)    { return 1 - l.minus, l.plus - 1 }
 
 // below is a number from 0 down, of as many as it says.
 type below int32
 
 func (n below) draw(r random.Source) int32 { return -r.IntN(int32(n)) }
+func (n below) span() (low, high int32)    { return 1 - int32(n), 0 }
 
 // airs are all kinds of air.
 func (b *Book) airs() *Set {
@@ -86,7 +88,7 @@ func (b *Book) codedColumns(o *object) (Feature, error) {
 	air, lava := b.airs(), b.namedFor(o, "lava")
 	basalt := b.namedFor(o, "basalt")
 	free := heightSets{within: b.merge(air, lava, func(p, q uint64) uint64 { return p | q }), beyond: air, heights: &heightRange{low: anchor{bottom: 1}, high: anchor{sea: 1}}}
-	c := &columns{block: b.parsed(o, "basalt[axis=y]"), free: free, through: heightSets{within: basalt, beyond: basalt}, air: air, wide: o.ints("reach"), tall: o.ints("height"),
+	c := &columns{block: b.parsed(o, "basalt[axis=y]"), free: free, through: heightSets{within: basalt, beyond: basalt}, air: air, wide: o.sizes("reach"), tall: o.sizes("height"),
 		shaky: b.namedFor(o, "lava", "bedrock", "magma_block", "soul_sand", "nether_bricks", "nether_brick_fence", "nether_brick_stairs", "nether_wart", "chest", "spawner")}
 	return codedColumns{c}, o.end()
 }

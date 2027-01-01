@@ -13,6 +13,7 @@ type forms struct {
 	post                                                            *Set // what a wall has a post below
 	some                                                            *Set // all blocks that have a form
 	vines                                                           *Set
+	tall                                                            *Set // the lower halves of plants of two blocks
 }
 
 func (f *Facts) learnForms() {
@@ -23,6 +24,12 @@ func (f *Facts) learnForms() {
 	k.snowy = f.Classes("GrassBlock", "MyceliumBlock", "SnowyBlock", "SnowyDirtBlock")
 	k.doors = f.Classes("DoorBlock", "WeatheringCopperDoorBlock")
 	k.vines = f.Classes("VineBlock")
+	k.tall = f.Classes("DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock", "TallSeagrassBlock")
+	for b := range f.Data.States {
+		if f.Table.Get(registry.State(b), block.Half) != block.Lower {
+			k.tall.words[b>>6] &^= 1 << (b & 63)
+		}
+	}
 	k.wooden, k.snow, k.post = f.Tag("minecraft:wooden_fences"), f.Tag("minecraft:snow"), f.Tag("minecraft:wall_post_override")
 	or := func(a, b uint64) uint64 { return a | b }
 	k.aloof = f.merge(f.Tag("minecraft:leaves"), f.Classes("ShulkerBoxBlock", "CarvedPumpkinBlock", "EquipableCarvedPumpkinBlock", "PumpkinBlock", "BarrierBlock"), or)
@@ -33,7 +40,7 @@ func (f *Facts) learnForms() {
 		k.aloof = f.merge(k.aloof, f.Blocks([]registry.ID{lantern}), or)
 	}
 	k.some = f.Blocks(nil)
-	for _, s := range []*Set{k.fences, k.walls, k.panes, k.stairs, k.snowy, k.doors} {
+	for _, s := range []*Set{k.fences, k.walls, k.panes, k.stairs, k.snowy, k.doors, k.tall} {
 		k.some = f.merge(k.some, s, or)
 	}
 }
@@ -55,13 +62,18 @@ func (f *Facts) reaches(s, beside State, side geom.Face) bool {
 	return k.walls.Has(beside) || k.panes.Has(beside) || f.joins(beside, side)
 }
 
+// without returns what is left when a block goes: the water that it stood in, or air.
+func (a *Area) without(s State) State {
+	if f := a.Fluid(s); f.Amount > 0 {
+		return State(f.Block)
+	}
+	return a.Air
+}
+
 // FitSide returns the form of a block after something at one of its sides has changed.
 func (a *Area) FitSide(s State, x, y, z int32, side geom.Face) State {
 	if n := a.needs[a.Block(s)]; n != nil && !n(a, s, x, y, z) {
-		if a.Fluid(s).Amount > 0 {
-			return State(a.Fluid(s).Block)
-		}
-		return a.Air
+		return a.without(s)
 	}
 	k := &a.forms
 	if !k.some.Has(s) {
@@ -84,6 +96,12 @@ func (a *Area) FitSide(s State, x, y, z int32, side geom.Face) State {
 				return a.Air
 			}
 			r = t.With(registry.State(o), block.Half, half)
+		}
+	case k.tall.Has(s): // a tree that takes the upper half takes the lower one too (7 of 7 kinds, pale_hold.py)
+		if side == geom.Up {
+			if o := a.Get(x, y+1, z); a.Block(o) != a.Block(s) || k.tall.Has(o) {
+				return a.without(s)
+			}
 		}
 	case k.stairs.Has(s):
 		if block.Horizontal(side) {

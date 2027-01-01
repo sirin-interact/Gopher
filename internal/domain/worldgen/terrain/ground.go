@@ -54,6 +54,7 @@ type Maker struct {
 	d       *Dimension
 	context density.Context
 	ground  *density.Blocks
+	top     int32   // heights, from the lowest block on, that may have something else than air
 	calm    []uint8 // of each height: 1 when only the density can tell what is there, 2 when that is known, with the state in open
 	open    []uint16
 	level   [256]int32 // the preliminary surface, by z and x
@@ -110,7 +111,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	m.stone(cx, cz, blocks)
 	m.levels(cx, cz)
 	var height [256]int32
-	d.measure(blocks, &height)
+	d.measure(blocks[:m.top<<8], &height)
 	copy(m.before, blocks)
 	if !d.turfOnly { // icebergs of older versions do not see the caves: TestOlderIcebergs has chunks where that counts
 		m.caves.cx, m.caves.cz, m.caves.mask = cx, cz, m.digger.dig(cx, cz, m.carvers)
@@ -135,14 +136,33 @@ func (m *Maker) Cubes() []uint16 {
 // stone fills the chunk with stone, fluids and air.
 func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 	d, g := m.d, m.ground
-	g.Begin(&m.context, noise.Volume{X: cx << 4, Y: d.Bottom, Z: cz << 4, SX: 16, SY: d.Top - d.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1})
 	water := m.fluids // the same for every block
 	m.fluids.begin(cx, cz)
 	clear(m.calm)
+	v := noise.Volume{X: cx << 4, Y: d.Bottom, Z: cz << 4, SX: 16, SY: d.Top - d.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1}
+	ground, all := g.Open(&m.context, v), v.SY/g.Y // the layers of cells that may have some
+	for y := all - 1; y >= ground; y-- {           // above them each height is the same everywhere, but where aquifers ask for the density
+		if !m.isOpen(y*g.Y, g.Y) {
+			ground = y + 1
+		}
+	}
+	m.top = ground * g.Y
+	for y := ground * g.Y; y < v.SY; y++ {
+		if s := m.open[y]; s != d.Air {
+			m.top = y + 1
+		}
+		if s := m.open[y]; s != 0 { // which is what new blocks are
+			layer := blocks[y<<8:][:256]
+			for i := range layer {
+				layer[i] = s
+			}
+		}
+	}
+	g.BeginBelow(&m.context, v, ground)
 	stone := d.rules.stone
 	for x := range g.SX {
 		for z := range g.SZ {
-			for y := range g.SY {
+			for y := range ground {
 				g.Go(x, y, z)
 				at := (y*g.Y)<<8 | (z*g.Z)<<4 | x*g.X
 				low, high := g.Bounds()

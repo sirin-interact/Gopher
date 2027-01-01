@@ -8,7 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
-// room is a piece of a maze: mineshafts, strongholds and fortresses grow from one room to the next.
+// hall is a piece of a maze: strongholds and fortresses grow from one room to the next.
 type hall struct {
 	id     string
 	kind   int // of the piece, as its maze numbers them
@@ -34,7 +34,17 @@ func (h *hall) Save() *nbt.Compound {
 	return c
 }
 
-// maze is what mineshafts, strongholds and fortresses have in common while they grow.
+// value returns what a piece saves under a name, or nil.
+func (h *hall) value(name string) any {
+	for _, f := range h.more {
+		if f.name == name {
+			return f.value
+		}
+	}
+	return nil
+}
+
+// maze is what strongholds and fortresses have in common while they grow.
 type maze struct {
 	r    *random.WorldGen
 	made []*hall
