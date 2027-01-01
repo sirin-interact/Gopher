@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -23,6 +24,7 @@ const (
 	ByTrap        Thunder = "TRAP"
 	BoltByCommand Thunder = "COMMAND"
 	BoltByPlugin  Thunder = "CUSTOM"
+	BoltBySpell   Thunder = "ENCHANTMENT" // of anything but a trident
 )
 
 // StruckByLightning is the reason for beings that lightning brings.
@@ -449,20 +451,27 @@ func (s *Entities) skulls(e *entity.Entity, src Source, d *Death) {
 	}
 }
 
-// conjure carries out what an enchantment of somebody lets appear or sound at a place, where it works on something.
-func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, on, by *entity.Entity) {
+// conjure carries out what an enchantment of an item lets appear or sound at a place, where it works on something.
+func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, of item.Stack, on, by *entity.Entity) {
 	switch d.Kind {
 	case loot.Summons:
 		if s.isBolt(d.Entity) {
 			if _, ok := s.playerOf(by); !ok {
 				by = nil
 			}
-			s.Flash(l, at, ByTrident, false, by)
+			why := BoltBySpell
+			if s.isItem(of, trident) {
+				why = ByTrident
+			}
+			s.Flash(l, at, why, false, by)
 			return
 		}
 		e, err := s.Load(nbt.NewCompound().Put("id", string(s.Types.Info(d.Entity).Key)).Put("Pos", doubles(at)))
-		if err == nil {
-			_, _ = s.Introduce(e, l, ByDefault)
+		if err != nil {
+			return
+		}
+		if came, err := s.Introduce(e, l, ByEnchantment); came && err == nil && d.Joins && s.env.Join != nil {
+			s.env.Join(e, on)
 		}
 	case loot.Sounds:
 		if !s.isSilent(on) {

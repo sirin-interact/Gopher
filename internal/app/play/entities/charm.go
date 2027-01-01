@@ -103,7 +103,7 @@ func (s *Entities) enact(r *room, to *entity.Entity, d *deedOf) {
 	case loot.Afflicts:
 		s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon}, ByHit, d.owner)
 	case loot.Summons, loot.Sounds:
-		s.conjure(r.Level, to.Body.Pos, &d.Deed, to, d.owner)
+		s.conjure(r.Level, to.Body.Pos, &d.Deed, d.st, to, d.owner)
 	case loot.WearsOff:
 		if p, ok := d.owner.Logic.(*Player); ok {
 			slot := inventorySlots[d.gear]

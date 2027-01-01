@@ -128,6 +128,7 @@ type Deed struct {
 	Amount         float32
 	Damage, Effect registry.ID
 	Entity         registry.ID
+	Joins          bool // what is summoned gets into the team of whom this works on
 	Sound          Tone
 	Level          int32
 	Pitch          float32
@@ -436,7 +437,10 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 			n.Failf("no entity type")
 			return
 		}
-		add(func(x *Context) Deed { return Deed{Kind: Summons, To: to, Entity: kinds[x.Rand.IntN(len(kinds))]} })
+		joins := n.Field("join_team").BoolOr(false)
+		add(func(x *Context) Deed {
+			return Deed{Kind: Summons, To: to, Entity: kinds[x.Rand.IntN(len(kinds))], Joins: joins}
+		})
 	case "minecraft:play_sound":
 		var byLevel []Tone
 		for _, one := range n.Field("sound").List() {

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -422,6 +422,50 @@ func TestLooksAndSoundsOfEnchantments(t *testing.T) {
 			t.Errorf("%q, works %t, rule %t: fire %t, spares %t, alone %t", c.breaks, c.works, c.rule, x.Fire, x.Spares, x.Small.Alone)
 		}
 	}
+}
+
+// spellWitness remembers who appears and why, and lets nobody in while it is shut.
+type spellWitness struct {
+	Quiet
+	came []string
+	shut bool
+}
+
+func (x *spellWitness) Spawning(_ *entity.Entity, _ *tick.Level, why Reason) bool {
+	x.came = append(x.came, string(why))
+	return !x.shut
+}
+
+func (x *spellWitness) Flashing(_ *entity.Entity, why Thunder) bool {
+	x.came = append(x.came, "bolt "+string(why))
+	return !x.shut
+}
+
+// On official servers they join the team of whom the enchantment works on, here a cow, and not of who has the item.
+func TestBeingsSummonedByEnchantments(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, _ := b.put("cow", 2.5, 64, 0.5)
+	x := &spellWitness{}
+	b.env.Listener = x
+	joined := 0
+	b.env.Join = func(e, of *entity.Entity) {
+		if e == nil || of != cow {
+			t.Errorf("%v joins %v", e, of)
+		}
+		joined++
+	}
+	summons := func(name string, item string, joins bool) string {
+		x.came = nil
+		b.enact(b.roomOf(cow), cow, &deedOf{Deed: loot.Deed{Kind: loot.Summons, Entity: b.Types.ID(key.MC(name)), Joins: joins}, owner: p.Entity, st: b.stack(item, 1)})
+		return fmt.Sprint(x.came, joined)
+	}
+	equal(t, "a pig", summons("pig", "stick", false), "[ENCHANTMENT] 0")
+	equal(t, "a pig for the team", summons("pig", "stick", true), "[ENCHANTMENT] 1")
+	equal(t, "lightning", summons("lightning_bolt", "stick", false), "[bolt ENCHANTMENT] 1")
+	equal(t, "lightning of a trident", summons("lightning_bolt", "trident", false), "[bolt TRIDENT] 1")
+	x.shut = true
+	equal(t, "one that may not appear", summons("pig", "stick", true), "[ENCHANTMENT] 1")
 }
 
 // Measured with a stand, 0.5 blocks wide and 1.975 high, and 480 particles of each kind.
