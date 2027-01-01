@@ -49,6 +49,12 @@ func Uniform(full bool) *Levels {
 
 // kind returns LightZero or LightFull when every cell has that level.
 func (l *Levels) kind() uint8 {
+	switch l {
+	case &dark:
+		return LightZero
+	case &bright:
+		return LightFull
+	}
 	first := l[0]
 	if first != 0 && first != 0xFF {
 		return LightArray

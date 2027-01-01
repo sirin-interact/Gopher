@@ -43,8 +43,11 @@ type spot struct {
 	levels  *world.Levels // nil when the section is not loaded
 	column  *world.Column
 	section int32
+	uniform rule   // 0 for a mixed section
+	board   uint16 // index plus one
 	own     bool
 	glows   bool // block light only: some block here emits light
+	cut     bool // another strip of this island owns the section
 }
 
 const spots = 1 << 12
@@ -54,8 +57,9 @@ type Worker struct {
 	rules *Rules
 	kind  world.Light
 
-	world   *world.World // nil while alone is lit
+	world   *world.World
 	island  []*world.Column
+	part    *strip
 	alone   *world.Column // not in a world yet
 	originX int32
 	originZ int32
@@ -63,12 +67,14 @@ type Worker struct {
 	cache   [spots]spot
 	fade    [16][]place
 	spread  [16][]place
+	boards  []board
 	edits   []world.LightEdit
 	failed  bool
 
-	cells [world.Volume]uint16
-	above [256]rule
-	floor [256]int32
+	cells   [world.Volume]uint16
+	initial world.Levels // copied by SetLevels
+	above   [256]rule
+	floor   [256]int32
 }
 
 func NewWorker(r *Rules) *Worker { return &Worker{rules: r} }
@@ -105,15 +111,27 @@ func (k *Worker) load(s *spot, tag place) {
 		return
 	}
 	if k.alone == nil && !k.mayTouch(pos) {
-		if !k.failed {
+		if k.part != nil {
+			k.part.suspect = append(k.part.suspect, pos)
+		} else if !k.failed {
 			k.distrust(pos)
 		}
+		return
+	}
+	if k.part != nil && !k.part.owns(pos) {
+		s.cut = true
 		return
 	}
 	s.column, s.section = c, int32(section)
 	s.levels = c.Levels(k.kind, section)
 	s.own = c.Editing(k.kind, section)
-	s.glows = k.kind == world.Glow && k.emitsLight(c, section)
+	b := c.Blocks(section)
+	if b.Bits == 0 {
+		s.uniform = k.rules.states[b.Single]
+		s.glows = k.kind == world.Glow && s.uniform.emission() != 0
+	} else {
+		s.glows = k.kind == world.Glow && k.emitsLight(b)
+	}
 }
 
 func (k *Worker) inIsland(pos geom.ChunkPos) bool {
@@ -123,6 +141,10 @@ func (k *Worker) inIsland(pos geom.ChunkPos) bool {
 
 // mayTouch reports whether pos lies next to a column of the island. Anything further out may belong to another island.
 func (k *Worker) mayTouch(pos geom.ChunkPos) bool {
+	if len(k.island) == 1 {
+		p := k.island[0].Pos
+		return uint32(pos.X-p.X+1) <= 2 && uint32(pos.Z-p.Z+1) <= 2
+	}
 	for z := pos.Z - 1; z <= pos.Z+1; z++ {
 		i, _ := slices.BinarySearchFunc(k.island, geom.ChunkPos{X: pos.X - 1, Z: z}, func(c *world.Column, p geom.ChunkPos) int { return order(c.Pos, p) })
 		if i < len(k.island) && k.island[i].Pos.Z == z && k.island[i].Pos.X <= pos.X+1 {
@@ -145,12 +167,9 @@ func (k *Worker) distrust(pos geom.ChunkPos) {
 	}
 }
 
-func (k *Worker) emitsLight(c *world.Column, section int) bool {
-	b := c.Blocks(section)
-	switch b.Bits {
-	case 0:
-		return k.rules.states[b.Single].emission() != 0
-	case 16:
+// emitsLight reports whether a mixed section may contain a source.
+func (k *Worker) emitsLight(b world.Packed) bool {
+	if b.Bits == 16 {
 		return true
 	}
 	for _, v := range b.Palette {
@@ -162,6 +181,9 @@ func (k *Worker) emitsLight(c *world.Column, section int) bool {
 }
 
 func (k *Worker) rule(s *spot, i int) rule {
+	if s.uniform != 0 {
+		return s.uniform
+	}
 	return k.rules.states[s.column.StateAt(int(s.section), i)&(1<<16-1)]
 }
 
@@ -182,7 +204,11 @@ func (k *Worker) own(s *spot) {
 		s.levels = &copied
 		return
 	}
-	k.edits = append(k.edits, e)
+	if k.part != nil && k.alone == nil {
+		k.part.edits = append(k.part.edits, e)
+	} else {
+		k.edits = append(k.edits, e)
+	}
 	s.levels = s.column.Levels(k.kind, int(s.section))
 }
 
@@ -193,13 +219,25 @@ func (k *Worker) origin(c *world.Column) place {
 // runFade darkens everything that may have got its light from the queued places and collects the light around it.
 func (k *Worker) runFade() {
 	for level := uint8(15); level > 0; level-- {
+		if len(k.boards) != 0 {
+			k.advance(level, true)
+		}
+		dense := len(k.fade[level]) >= waveThreshold
 		for _, e := range k.fade[level] {
 			p := e & positionMask
+			from := k.at(p)
 			for faces := uint8(e >> facesShift & 63); faces != 0; faces &= faces - 1 {
 				f := geom.Face(bits.TrailingZeros8(faces))
 				n := p + steps[f]
-				s := k.at(n)
+				s := from
+				if (p^n)&^inSection != 0 {
+					s = k.at(n)
+				}
 				if s.levels == nil {
+					if s.cut {
+						b := &k.part.edges[k.kind]
+						b.fade[level] = append(b.fade[level], p|toward(f))
+					}
 					continue
 				}
 				i := n.index()
@@ -212,21 +250,34 @@ func (k *Worker) runFade() {
 					continue
 				}
 				k.set(s, i, 0)
-				k.fade[have] = append(k.fade[have], n|allFaces)
+				if have != level-1 || !k.enqueue(s, i, dense) {
+					k.fade[have] = append(k.fade[have], n|allFaces)
+				}
 				if s.glows {
-					if own := k.rule(s, i).emission(); own > 0 {
-						k.spread[own] = append(k.spread[own], n|allFaces|emits|shaped)
-					}
+					k.restoreSource(s, i, n)
 				}
 			}
 		}
 		k.fade[level] = k.fade[level][:0]
+	}
+	for i := range k.boards {
+		k.boards[i].seen = world.Cells{}
+	}
+}
+
+func (k *Worker) restoreSource(s *spot, i int, p place) {
+	if own := k.rule(s, i).emission(); own > 0 {
+		k.spread[own] = append(k.spread[own], p|allFaces|emits|shaped)
 	}
 }
 
 // runSpread carries light outwards. Brighter places come first, so every place is written once.
 func (k *Worker) runSpread() {
 	for level := uint8(15); level > 0; level-- {
+		if len(k.boards) != 0 {
+			k.advance(level, false)
+		}
+		dense := len(k.spread[level]) >= waveThreshold
 		for _, e := range k.spread[level] {
 			p := e & positionMask
 			from := k.at(p)
@@ -246,8 +297,15 @@ func (k *Worker) runSpread() {
 			for faces := uint8(e >> facesShift & 63); faces != 0; faces &= faces - 1 {
 				f := geom.Face(bits.TrailingZeros8(faces))
 				n := p + steps[f]
-				s := k.at(n)
+				s := from
+				if (p^n)&^inSection != 0 {
+					s = k.at(n)
+				}
 				if s.levels == nil {
+					if s.cut {
+						b := &k.part.edges[k.kind]
+						b.spread = append(b.spread, p|toward(f))
+					}
 					continue
 				}
 				i := n.index()
@@ -267,6 +325,9 @@ func (k *Worker) runSpread() {
 				if got == 1 {
 					continue
 				}
+				if r.carriesWave() && k.enqueue(s, i, dense) {
+					continue
+				}
 				next := n | allFaces&^toward(f^1)
 				if r.shape() != 0 {
 					next |= shaped
@@ -276,16 +337,21 @@ func (k *Worker) runSpread() {
 		}
 		k.spread[level] = k.spread[level][:0]
 	}
+	k.boards = k.boards[:0]
 }
 
 func (k *Worker) finish() {
-	for i, e := range k.edits {
-		if k.failed {
+	finishEdits(k.edits, k.failed)
+	k.edits = k.edits[:0]
+}
+
+func finishEdits(edits []world.LightEdit, failed bool) {
+	for i, e := range edits {
+		if failed {
 			e.Column.CancelLight(e)
 		} else {
 			e.Column.EndLight(e)
 		}
-		k.edits[i] = world.LightEdit{}
+		edits[i] = world.LightEdit{}
 	}
-	k.edits = k.edits[:0]
 }
