@@ -2,6 +2,7 @@ package native
 
 import (
 	"errors"
+	"os"
 	"runtime"
 	"time"
 
@@ -117,6 +118,24 @@ func AttachMain(t *vm.Thread) error {
 		return err
 	}
 	m.SetInt(m.Ref(o, w.ThreadHolder), w.HolderStatus, vm.StatusRunnable)
+	return nil
+}
+
+// SetConstants tells the library about the machine, in fields that look constant to it.
+func SetConstants(t *vm.Thread) error {
+	c := t.LoadClass(t.VM.Boot, "jdk/internal/misc/UnsafeConstants")
+	if c == nil || !t.Init(c) {
+		t.Catch()
+		return errors.New("cannot tell the library about the machine")
+	}
+	for n, v := range map[string]int32{"ADDRESS_SIZE0": 8, "PAGE_SIZE": int32(os.Getpagesize()), "DATA_CACHE_LINE_FLUSH_SIZE": 0} {
+		if f := c.FindField(n, "I"); f != nil {
+			t.VM.SetInt(vm.Ref(c.Statics), f.Offset, v)
+		}
+	}
+	if f := c.FindField("UNALIGNED_ACCESS", "Z"); f != nil {
+		t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 1)
+	}
 	return nil
 }
 

@@ -23,7 +23,7 @@ func step(n uint64) (int, uint64) {
 	k := bits.Len64(n-1) - 1 // n is above 1<<k and at most 2<<k
 	q := uint64(1) << k / 4
 	i := (n - 1<<k + q - 1) / q // 1 to 4
-	return k*4 + int(i) - 1, 1<<k + i*q
+	return k*4 + int(i) - 1, (1<<k + i*q + 15) &^ 15
 }
 
 // Malloc returns the address of n bytes, aligned to 16, or 0 when there is no room.

@@ -375,6 +375,9 @@ func Boot(m *vm.VM) error {
 	if err := native.AttachMain(t); err != nil {
 		return err
 	}
+	if err := native.SetConstants(t); err != nil {
+		return err
+	}
 	// The library expects that the VM has initialised this one before.
 	if f := t.LoadClass(m.Boot, "java/lang/ref/Finalizer"); f == nil || !t.Init(f) {
 		return step("Finalizer")
