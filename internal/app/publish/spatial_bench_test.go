@@ -84,12 +84,33 @@ func BenchmarkWatchersRow(b *testing.B) {
 	}
 }
 
-func BenchmarkNearbyCrowd(b *testing.B) {
+// Isolate routing and cleanup when only one of many settlements hears
+// a sound. Rotate the sender so that the same tile is not always hot.
+func BenchmarkRouteOne(b *testing.B) {
+	r, l, cows := settlements(b, 4096, false)
+	level := r.levelOf(l)
+	m := &out.EntityStatus{}
+	i := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		r.Nearby(l, cows[i].Body.Pos, 16, 0, m)
+		level.route(&level.nearby)
+		level.finish(r.Publisher)
+		i = (i + 1) % len(cows)
+	}
+}
+
+func BenchmarkNearbyCrowd(b *testing.B) { benchmarkCrowdEvents(b, 16) }
+
+// Almost everybody hears each sound. The sender still has to be left out.
+func BenchmarkWideCrowd(b *testing.B) { benchmarkCrowdEvents(b, 128) }
+
+func benchmarkCrowdEvents(b *testing.B, radius float64) {
 	c := newCrowd(b, 1000, 4)
 	m := &out.EntityStatus{}
 	tick := func() {
 		for _, e := range c.bodies {
-			c.Nearby(c.level, e.Body.Pos, 16, e.ID, m)
+			c.Nearby(c.level, e.Body.Pos, radius, e.ID, m)
 		}
 		c.publish()
 	}

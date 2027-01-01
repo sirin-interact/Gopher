@@ -232,11 +232,29 @@ func TestHeightCrossingWithoutMovementPacket(t *testing.T) {
 	}
 }
 
+func heardEvents(c *client) (ids []int) {
+	for _, m := range c.other {
+		switch m := m.(type) {
+		case *out.BlockEvent:
+			ids = append(ids, -int(m.A))
+		case *out.Sound:
+			ids = append(ids, int(m.Seed))
+		}
+	}
+	c.other = c.other[:0]
+	return ids
+}
+
 func TestNearbyMatchesDistanceInOrder(t *testing.T) {
 	r := newRig(t, 4, nil)
 	l := r.addLevel(1)
 	for _, x := range []float64{-256, -128.5, -128, -1, -1e-15, 0, 127.5, 128, 256, 65536} {
 		r.join(l, x, -x, 2)
+	}
+	// Spread the listeners across every chunk of one crowded tile as well.
+	sources := slices.Clone(r.clients)
+	for i := range splitAt {
+		r.join(l, float64(i%8)*8, float64(i/8%8)*8, 2)
 	}
 	r.step()
 	for turn := range 12 {
@@ -247,7 +265,7 @@ func TestNearbyMatchesDistanceInOrder(t *testing.T) {
 			r.Nearby(l, at, radius, except, &out.Sound{Seed: int64(id)})
 			r.Nearby(l, at, radius, except, &out.BlockEvent{A: uint8(id)})
 		}
-		for _, c := range r.clients {
+		for _, c := range sources {
 			at := c.body.Body.Pos
 			queue(at, 0, 0)
 			queue(at, math.Inf(1), c.body.ID)
@@ -257,21 +275,23 @@ func TestNearbyMatchesDistanceInOrder(t *testing.T) {
 			queue(at, 513, 0)
 			queue(at, 127.5, c.body.ID)
 		}
+		for i := range 16 {
+			at := geom.Vec3{X: float64(i%4) * 16, Y: 64, Z: float64(i/4) * 16}
+			queue(at, 16, 0)
+		}
+		// Fill several batches at one chunk edge. The last one is short,
+		// and both height and exclusions leave gaps in what is heard.
+		for i := range 137 {
+			at := geom.Vec3{X: 16, Y: 64 + float64(i%19), Z: 16}
+			queue(at, 16, r.clients[i%len(r.clients)].body.ID)
+		}
 		// Cross a tile after the events were queued.
 		c := r.clients[turn%len(r.clients)]
 		r.moveTo(l, c.body, c.body.Body.Pos.X+128, c.body.Body.Pos.Z-128)
 		r.step()
 		for _, c := range r.clients {
-			var got, want []int
-			for _, m := range c.other {
-				switch m := m.(type) {
-				case *out.BlockEvent:
-					got = append(got, -int(m.A))
-				case *out.Sound:
-					got = append(got, int(m.Seed))
-				}
-			}
-			c.other = c.other[:0]
+			got := heardEvents(c)
+			var want []int
 			for _, sign := range []int{-1, 1} {
 				for i := range events {
 					if events[i].concerns(c.body) {
@@ -284,6 +304,117 @@ func TestNearbyMatchesDistanceInOrder(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A sound that misses most of a tile should not be tested by every
+// listener. A player can change chunks after follow and still hear it.
+func TestCrowdedSounds(t *testing.T) {
+	r := newRig(t, 4, nil)
+	l := r.addLevel(1)
+	a := r.join(l, -63, -63, 2)
+	b := r.join(l, -63, -63, 2)
+	for i := 2; i < splitAt; i++ {
+		r.join(l, -float64(i%8*8+1), -float64(i/8%8*8+1), 2)
+	}
+	r.step()
+	at := geom.Vec3{X: -1, Y: 64, Z: -1}
+	play := func(seed int64, radius float64, except entity.ID) {
+		r.Nearby(l, at, radius, except, &out.Sound{Seed: seed})
+	}
+	check := func(c *client, want ...int) {
+		t.Helper()
+		got := heardEvents(c)
+		if !slices.Equal(got, want) {
+			t.Fatalf("at %v heard %v, want %v", c.body.Body.Pos, got, want)
+		}
+	}
+	// A sound covering the whole tile needs no per-chunk lists. A
+	// later local sound must keep the shared prefix in both phases.
+	for _, split := range []bool{false, true} {
+		r.Nearby(l, at, 128, 0, &out.BlockEvent{A: 13})
+		play(14, 128, 0)
+		if split {
+			play(15, 0, 0)
+		}
+		r.step()
+		check(a, -13, 14)
+		check(b, -13, 14)
+		if !split && a.group.chunks != nil {
+			t.Error("a sound covering the whole tile split it")
+		}
+	}
+
+	play(1, 600, 0)
+	play(2, 0, 0)
+	r.Nearby(l, at, 1, 0, &out.BlockEvent{A: 3})
+	play(4, 600, 0)
+	play(5, 1, a.body.ID)
+	r.between = func(step int) {
+		switch step {
+		case 1:
+			r.moveTo(l, a.body, at.X, at.Z)
+		case 2:
+			for _, ahead := range []bool{true, false} {
+				if local, ok := b.soundIndices(ahead); !ok || len(local) != 0 {
+					t.Error("the far corner checks events local to the opposite chunk")
+				}
+			}
+		}
+	}
+	r.step()
+	r.between = nil
+	check(a, -3, 1, 2, 4)
+	check(b, 1, 4)
+
+	// The middle two indices are consecutive, but they must not
+	// bring the rest of the level's events with them.
+	play(16, 0, 0)
+	r.Nearby(l, b.body.Body.Pos, 0, 0, &out.Sound{Seed: 17})
+	r.Nearby(l, b.body.Body.Pos, 0, 0, &out.Sound{Seed: 18})
+	play(19, 0, 0)
+	r.step()
+	check(a, 16, 19)
+	check(b, 17, 18)
+
+	// Nobody routes a local event to this tile in the next tick. Its
+	// old indices must not be merged with a new far-reaching event.
+	r.Nearby(l, geom.Vec3{X: 512, Y: 64}, 1, 0, &out.Sound{Seed: 20})
+	play(21, 600, b.body.ID)
+	r.step()
+	check(a, 21)
+	check(b)
+
+	// Drop the extra lists when the crowd leaves, even without another event.
+	g := a.group
+	if g.chunks == nil {
+		t.Fatal("the crowded tile was not split")
+	}
+	r.leave(r.clients[len(r.clients)-1])
+	if g.chunks == nil {
+		t.Fatal("one departure discarded the lists")
+	}
+	for len(r.clients) > 2 {
+		r.leave(r.clients[len(r.clients)-1])
+	}
+	if g.chunks != nil {
+		t.Fatal("the tile kept its per-chunk lists after the crowd left")
+	}
+
+	// Two runs are separated by a block event and exclusions. No bytes
+	// from those gaps can come with either run.
+	play(6, 600, 0)
+	play(7, 600, 0)
+	r.Nearby(l, at, 600, 0, &out.BlockEvent{A: 8})
+	play(9, 600, a.body.ID)
+	play(10, 600, 0)
+	r.Nearby(l, at.Plus(geom.Vec3{Y: 601}), 600, 0, &out.Sound{Seed: 11})
+	play(12, 600, b.body.ID)
+	r.step()
+	check(a, -8, 6, 7, 10, 12)
+	check(b, -8, 6, 7, 9, 10)
+	r.step()
+	check(a)
+	check(b)
 }
 
 // Plugins call from threads of their own, and the engine lets them between all steps.

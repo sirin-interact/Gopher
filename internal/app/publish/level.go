@@ -56,6 +56,7 @@ type level struct {
 	review, rising bool
 
 	audiences map[geom.ChunkPos]*viewGroup
+	soundTick uint64
 	nearby    messages
 	sounds    []byte
 	ahead     messages // before the blocks that changed, also in sounds
@@ -465,11 +466,9 @@ func (l *level) finish(p *Publisher) {
 	l.limited.reset()
 	l.vertical.reset()
 	l.review, l.rising = false, false
-	if len(l.ahead.list)+len(l.nearby.list) > 0 {
-		for _, g := range l.audiences {
-			g.ahead, g.nearby = g.ahead[:0], g.nearby[:0]
-		}
-	}
+	// Reset each tile on its next event. One sound shouldn't have to
+	// clear the lists of every occupied tile in the level.
+	l.soundTick++
 	l.ahead.reset()
 	l.nearby.reset()
 	l.sounds = trimmed(l.sounds)
