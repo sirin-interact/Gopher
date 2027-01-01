@@ -210,10 +210,13 @@ func (t *template) Place(a *Area, r random.Source, x, y, z int32) bool {
 	return true
 }
 
-// wakeUp has a block that falls or runs looked at as soon as the chunk is part of the world.
+// wakeUp has a block that falls or runs looked at as soon as the chunk is part of the world. Water and lava that is no source waits only beside one: in 55 mansions of 26.4.1 all 110 blocks
+// with a source beside them and none of 605 others (ost_water.py), and the lava that falls in giant portals 2 of 2 times with one and not without (tem_port38.py).
 func (a *Area) wakeUp(x, y, z int32, s State) {
 	if f := a.Fluid(s); f.Amount > 0 {
-		a.Later(x, y, z, true, f.Fluid, 0)
+		if f.Source || a.fed(x, y, z, s) {
+			a.Later(x, y, z, true, f.Fluid, 0)
+		}
 		return
 	}
 	a.Later(x, y, z, false, a.Block(s), 0)
