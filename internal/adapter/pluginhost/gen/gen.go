@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x872c67c3edc7bf8f
+const Schema uint64 = 0xa4e2872158103b70
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -299,6 +299,7 @@ func writeNewWorld(res *msg.Writer, v plugapi.NewWorld) {
 	res.I64(v.Seed)
 	res.Str(v.Gen)
 	res.Bool(v.Structures)
+	res.Bool(v.BonusChest)
 }
 
 func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
@@ -308,6 +309,7 @@ func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
 	v.Seed = args.I64()
 	v.Gen = args.Str()
 	v.Structures = args.Bool()
+	v.BonusChest = args.Bool()
 	return v
 }
 

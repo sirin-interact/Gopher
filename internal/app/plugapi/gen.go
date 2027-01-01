@@ -54,6 +54,7 @@ type NewWorld struct {
 	Seed       int64
 	Gen        string
 	Structures bool
+	BonusChest bool
 }
 
 type Objective struct {

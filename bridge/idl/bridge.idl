@@ -151,7 +151,7 @@ struct Prop { name str; value str; sig opt<str>; }
 struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY i32; seed i64; sea i32; }
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; held inv; }
-struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; }
+struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; bonusChest bool; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
 struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; }

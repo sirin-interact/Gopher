@@ -33,6 +33,7 @@ type NewWorld struct {
 	Seed       int64
 	Generator  *nbt.Compound // as in world_gen_settings
 	Structures bool
+	BonusChest bool
 	Difficulty uint8
 }
 

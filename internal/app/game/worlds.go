@@ -112,7 +112,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, Difficulty: easy}
+	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, BonusChest: w.BonusChest, Difficulty: easy}
 	ctx := context.Background()
 	var made *port.StoredWorld
 	if err := r.asideWith(waitUrgency, r.opt.Engine.WaitLong, func() (err error) { // an old world may have to be copied first
@@ -191,6 +191,9 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 	default:
 		place.own.Spawn, place.own.Begun = at, true
 		r.publisher.Everywhere(place.level, r.spawnMessage(place))
+		if place.bonusChest && !slices.Contains(kinds[:], place.dim.Key) { // those may have the settings of the level, whose chest is in the first world
+			r.putBonusChest(place.level, at)
+		}
 		r.levels.saveLater(r.levels.complain)
 	}
 }

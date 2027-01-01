@@ -57,16 +57,17 @@ func (s *latecomer) openSoon() { time.AfterFunc(20*time.Millisecond, func() { cl
 // createQuickly makes a world with land of the game, for which nobody may have to wait.
 func (r *rig) createQuickly(h *host, s *latecomer) (l *tick.Level) {
 	r.Helper()
-	made := make(chan struct{})
+	w, made := arena("normal"), make(chan struct{})
+	w.Structures = true
 	go func() {
 		defer close(made)
 		_ = r.server.Engine().Ask(context.Background(), func() {
-			w, err := h.core.WorldCreate(arena("normal"))
+			info, err := h.core.WorldCreate(w)
 			if err != nil {
 				r.Error(err)
 				return
 			}
-			l = r.lands[w.W].level
+			l = r.lands[info.W].level
 		})
 	}()
 	select {
