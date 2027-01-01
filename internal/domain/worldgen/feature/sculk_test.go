@@ -117,19 +117,22 @@ func TestSculkStaysNearItsStart(t *testing.T) {
 func TestSculkHasVeinsAtItsEdge(t *testing.T) {
 	f := realFacts(t)
 	one := sculkOf(t).(*sculkPatch)
-	stone, n := parse(t, f, "minecraft:stone"), 0
+	stone, vein, n := parse(t, f, "minecraft:stone"), parse(t, f, "minecraft:sculk_vein"), 0
 	for seed := range int64(40) {
 		a, _ := sculkGround(t, f, "minecraft:stone", one, seed)
-		for _, s := range blockStates(t, f, "minecraft:sculk_vein") {
-			for _, p := range a.ofBlock(s) {
-				if a.Get(p[0], p[1], p[2]) != s {
-					continue
-				}
-				n++
-				for side, name := range [6]string{"down", "up", "north", "south", "west", "east"} {
-					d := sideSteps[side]
-					if f.Value(s, name) == "true" && a.Get(p[0]+d[0], p[1]+d[1], p[2]+d[2]) != stone {
-						t.Errorf("seed %d: the vein at %v has nothing to cling to at %s", seed, p, name)
+		for x := int32(-8); x < 24; x++ {
+			for z := int32(-8); z < 24; z++ {
+				for y := int32(30); y < 62; y++ {
+					s := a.Get(x, y, z)
+					if f.Block(s) != f.Block(vein) {
+						continue
+					}
+					n++
+					for side, name := range [6]string{"down", "up", "north", "south", "west", "east"} {
+						d := sideSteps[side]
+						if f.Value(s, name) == "true" && a.Get(x+d[0], y+d[1], z+d[2]) != stone {
+							t.Errorf("seed %d: the vein at %d %d %d has nothing to cling to at %s", seed, x, y, z, name)
+						}
 					}
 				}
 			}
