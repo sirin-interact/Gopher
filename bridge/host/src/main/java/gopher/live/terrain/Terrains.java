@@ -7,7 +7,6 @@ import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
-import io.papermc.paper.math.Position;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -54,12 +53,6 @@ public final class Terrains {
         return generator == null || generator.shouldGenerateNoise() ? usual : "";
     }
 
-    private static Loc chosen(WorldCreator creator) {
-        Position at = CHOOSES ? creator.forcedSpawnPosition() : null;
-        return at == null ? null
-                : new Loc(0, at.blockX(), at.blockY(), at.blockZ(), creator.forcedSpawnYaw(), creator.forcedSpawnPitch());
-    }
-
     /** The core announces the new world before it answers. */
     public static World create(WorldCreator creator) {
         String kind = creator.type() == null ? "normal" : creator.type().name().toLowerCase(Locale.ROOT);
@@ -74,7 +67,7 @@ public final class Terrains {
             kind = under.isEmpty() ? BY_PLUGIN : BY_PLUGIN + ';' + under;
             COMING.put(key, terrain);
         }
-        Loc spawn = chosen(creator);
+        Loc spawn = CHOOSES ? NewerCreators.spawn(creator) : null;
         if (spawn != null) {
             CHOSEN.add(key);
         }
