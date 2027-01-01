@@ -307,7 +307,7 @@ final class Terrain {
         boolean waits = next == 0 || System.nanoTime() - asked.getFirst().since > TURN;
         for (int i = 0; i < (waits ? 1 : asked.size()); i++) {
             Asked one = asked.get(i);
-            long needs = one.dimension.needs(one.x, one.z);
+            long needs = one.dimension.needs(one.x, one.z, least);
             if (needs <= least) {
                 least = needs - 1;
                 next = i;

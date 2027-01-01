@@ -495,6 +495,47 @@ func TestLandForAScatteredCrowd(t *testing.T) {
 	})
 }
 
+// TestLandInHolesOfFinishedLand asks for chunks in places that are far from each other and have finished land all around, which the game reads
+// with all its blocks.
+func TestLandInHolesOfFinishedLand(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		const side, hole, holes = 24, 12, 24
+		dir, d := t.TempDir(), dimension(t, e.data, "minecraft:overworld")
+		saved := e.store(t, dir, nil)
+		h := e.helper(t, func(o *Options) { o.Heap = func() int64 { return 1 << 30 } })
+		e.open(t, h, dir)
+		around := slices.DeleteFunc(square(side), func(p geom.ChunkPos) bool { return p == geom.ChunkPos{X: hole, Z: hole} })
+		var images []*world.Image
+		e.generate(t, h, d, around, h.Parallel(), func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+		must(t, h.Close())
+		must(t, saved.Save(t.Context(), images))
+		must(t, saved.Close())
+		region := filepath.Join(e.folder(dir, d.Key), "region")
+		land, err := os.ReadFile(filepath.Join(region, "r.0.0.mca"))
+		must(t, err)
+		places := []geom.ChunkPos{{X: hole, Z: hole}}
+		for i := int32(2); len(places) < holes; i += 2 {
+			must(t, os.WriteFile(filepath.Join(region, fmt.Sprintf("r.%d.0.mca", i)), land, 0o644))
+			places = append(places, geom.ChunkPos{X: 32*i + hole, Z: hole})
+		}
+
+		var starts atomic.Int32
+		h = e.helper(t, func(o *Options) {
+			o.Threads, o.Heap, o.Log = 2, func() int64 { return 512 << 20 }, slog.New(slog.NewTextHandler(logTo{t}, nil))
+			o.Running = func(on bool) {
+				if on {
+					starts.Add(1)
+				}
+			}
+		})
+		e.open(t, h, dir)
+		e.generate(t, h, d, places, holes, func(c *world.Column, _ []*nbt.Compound) { c.Release() })
+		if starts.Load() != 1 {
+			t.Errorf("the helper ran %d times", starts.Load())
+		}
+	})
+}
+
 // keptIn lists the chunks of all region files below a folder.
 func keptIn(tb testing.TB, root string) map[geom.ChunkPos]bool {
 	tb.Helper()
