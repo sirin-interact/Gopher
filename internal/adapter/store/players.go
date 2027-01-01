@@ -27,6 +27,7 @@ type Players struct {
 	names    *NameCache
 	upgrader port.Upgrader
 	log      log.Logger
+	frozen   bool           // only statistics and advancements are written
 	locks    [64]sync.Mutex // by player
 }
 
@@ -37,6 +38,12 @@ func (l *Level) Players(names *NameCache) *Players {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return &Players{level: l, dir: l.layout.players("data"), stats: l.layout.players("stats"), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
+}
+
+// WithData returns the same players. Without write their inventories, places and the like are only read.
+func (p *Players) WithData(write bool) *Players {
+	p.frozen = !write
+	return p
 }
 
 func (p *Players) file(id [16]byte) string {
@@ -183,8 +190,10 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 		return err
 	}
 	defer unlock()
-	if err := writeNBT(p.file(id), p.file(id)+"_old", out); err != nil {
-		return fmt.Errorf("save player %s: %w", entity.UUID(id).String(), err)
+	if !p.frozen {
+		if err := writeNBT(p.file(id), p.file(id)+"_old", out); err != nil {
+			return fmt.Errorf("save player %s: %w", entity.UUID(id).String(), err)
+		}
 	}
 	if counted {
 		return p.writeStats(id, stats)
