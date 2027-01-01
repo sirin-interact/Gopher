@@ -40,6 +40,7 @@ func carver(v any) (any, error) {
 		more = `{"count":{"type":"minecraft:very_biased_to_bottom","min_inclusive":0,"max_inclusive":14},"thickness":{"type":"minecraft:trapezoid","min":0.0,"max":3.0,"plateau":1.0},"weird_thickness_bias":true}`
 	case "minecraft:nether_cave":
 		o["type"] = "minecraft:cave"
+		o["leaves"] = "minecraft:cave_air" // all 63362 blocks of the samples, where 26.3 has air (src/measure/n_dug.py of the oracle). 12 of gravel stay, which is not replaceable
 		more = `{"count":{"type":"minecraft:very_biased_to_bottom","min_inclusive":0,"max_inclusive":9},"thickness":{"type":"minecraft:trapezoid","min":0.0,"max":6.0,"plateau":2.0},"start_vertical_radius_multiplier":5.0}`
 	default:
 		return nil, fmt.Errorf("%w: the carver %s", ErrUnsupported, kind)

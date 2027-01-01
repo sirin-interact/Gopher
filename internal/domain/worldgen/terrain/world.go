@@ -51,6 +51,8 @@ type World struct {
 
 	angles   angle.Way // of carvers
 	turfOnly bool      // caves that open the ground get a new surface only below grass
+	endless  bool      // what is below the world counts as ground without an end, otherwise as an open place
+	hollow   uint16    // the air in caves of versions before 26.3
 	files    Files
 	palette  Palette
 	legacy   bool
@@ -109,8 +111,9 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 			return nil, fmt.Errorf("%s: %s: %w", id, name, err)
 		}
 	}
+	w.endless, w.hollow = true, w.Air
 	if a, ok := files.(interface{ Angles() angle.Way }); ok {
-		w.angles, w.turfOnly = a.Angles(), true
+		w.angles, w.turfOnly, w.endless = a.Angles(), true, false
 	}
 	if d, ok := files.(interface{ Doubles() bool }); ok && d.Doubles() {
 		if w.precise, err = w.Builder.Precise(s.Router["final_density"]); err != nil {

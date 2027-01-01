@@ -65,7 +65,7 @@ func TestForms(t *testing.T) {
 			`{"feature":"a:b","placement":[{"type":"minecraft:offset","x":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"z":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"y":3}]}`},
 		{"a carver of the nether", oldest, "configured_carver", "carver", `{"type":"minecraft:nether_cave","config":{"probability":0.2,"yScale":0.5,"lava_level":{"above_bottom":10},"replaceable":"#a:b"}}`,
 			`{"type":"minecraft:cave","probability":0.2,"room_vertical_radius_multiplier":0.5,"start_vertical_radius_multiplier":5.0,"count":{"type":"minecraft:very_biased_to_bottom","min_inclusive":0,"max_inclusive":9},
-			"thickness":{"type":"minecraft:trapezoid","min":0.0,"max":6.0,"plateau":2.0},"replaceable":"#a:b"}`},
+			"thickness":{"type":"minecraft:trapezoid","min":0.0,"max":6.0,"plateau":2.0},"replaceable":"#a:b","leaves":"minecraft:cave_air"}`},
 		{"a feature of 26.3", middle, "feature", "feature", `{"type":"minecraft:lake","config":{}}`, `{"type":"minecraft:lake","config":{}}`},
 	} {
 		p := pack{"noise_settings a:s": c.settings}

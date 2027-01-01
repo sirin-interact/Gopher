@@ -25,7 +25,8 @@ var olderVersions = [...]string{"26.3", "26.2", "26.1.2", "1.21.11"}
 // with the flag strict, until they are.
 var (
 	olderGround = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true,
-		"26.3/overworld": true, "26.2/overworld": true, "26.1.2/overworld": true, "1.21.11/overworld": true}
+		"26.3/overworld": true, "26.2/overworld": true, "26.1.2/overworld": true, "1.21.11/overworld": true,
+		"26.3/nether": true, "26.2/nether": true, "26.1.2/nether": true, "1.21.11/nether": true}
 	olderLand = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
 )
 

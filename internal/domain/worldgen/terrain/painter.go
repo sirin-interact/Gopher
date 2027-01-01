@@ -199,7 +199,7 @@ func (p *painter) paint(cx, cz int32, blocks, biomes []uint16, height, level *[2
 					last--
 				}
 				end := last
-				if last == w.Bottom { // what is below the world counts as ground without an end
+				if last == w.Bottom && w.endless {
 					end = math.MinInt32 / 2
 				}
 				for y >= last {

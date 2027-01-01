@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
@@ -144,6 +145,7 @@ type rawCarver struct {
 	StartVerticalRadius        *float64      `json:"start_vertical_radius_multiplier"`
 	VerticalRotation           *carverNumber `json:"vertical_rotation"`
 	Shape                      *rawShape     `json:"shape"`
+	Leaves                     string        `json:"leaves"` // of older versions only, the air in the caves of the nether
 }
 
 // carverHeight reads a height, which may be a plain number or a height that
@@ -175,6 +177,11 @@ func (w *World) Carver(id string) (*Carver, error) {
 		c.kind = canyonKind
 	default:
 		return nil, fmt.Errorf("%s: a carver of the unknown type %q", id, raw.Type)
+	}
+	if raw.Leaves != "" {
+		if w.hollow, err = w.state(json.RawMessage(strconv.Quote(raw.Leaves))); err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
 	}
 	missing := func(name string) error { return fmt.Errorf("%s: the carver has no %s", id, name) }
 	if raw.Probability == nil {

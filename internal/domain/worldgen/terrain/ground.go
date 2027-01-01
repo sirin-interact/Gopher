@@ -287,8 +287,8 @@ func (s *spade) dig(layer, column int) {
 		s.blocks[i] = d.Lava
 	} else if to, ground := m.fluids.at(s.cx<<4+int32(column&15), y, s.cz<<4+int32(column>>4), 0); ground {
 		return
-	} else {
-		s.blocks[i] = to
+	} else if s.blocks[i] = to; to == d.Air {
+		s.blocks[i] = d.hollow
 	}
 	if !s.grass || layer == 0 || s.blocks[i-256] != d.rules.dirt {
 		return
@@ -297,7 +297,7 @@ func (s *spade) dig(layer, column int) {
 	for k := i - 512; k >= 0 && d.solid(m.before[k]); k -= 256 {
 		below++
 	}
-	if s.blocks[i] != d.Air { // what the cave leaves here counts as water, but one block lower than the water of the land does
+	if s.blocks[i] != d.hollow { // what the cave leaves here counts as water, but one block lower than the water of the land does
 		water = y
 	}
 	if to, ok := m.painter.top(s.cx, s.cz, int32(column&15), y-1, int32(column>>4), below, water, s.biomes, s.height, &m.level); ok {
