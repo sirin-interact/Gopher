@@ -27,7 +27,7 @@ var (
 	olderGround = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true,
 		"26.3/overworld": true, "26.2/overworld": true, "26.1.2/overworld": true, "1.21.11/overworld": true,
 		"26.3/nether": true, "26.2/nether": true, "26.1.2/nether": true, "1.21.11/nether": true}
-	olderLand = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
+	olderLand = map[string]bool{"26.3/nether": true, "26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
 )
 
 // optionsOf returns the settings of a dimension of any version, with the files of the game.

@@ -24,6 +24,7 @@ type ore struct {
 	targets []oreTarget
 	picky   bool  // a target tells kinds of air apart
 	table   table // by state, the state that a target leaves for it; nil when a target is not a plain set of states
+	angles  angle.Way
 }
 
 // table gives the state that a target leaves for every state of the blocks that it holds, or none. It is made when the JSON is read.
@@ -81,7 +82,7 @@ func (a *Area) besideAir(x, y, z int32) bool {
 }
 
 func (b *Book) ore(o *object) (Feature, error) {
-	f := &ore{size: o.integer("size"), discard: float32(o.number("discard_chance_on_air_exposure"))}
+	f := &ore{angles: b.angles, size: o.integer("size"), discard: float32(o.number("discard_chance_on_air_exposure"))}
 	for _, raw := range o.list("targets") {
 		t := open(raw, "")
 		f.targets = append(f.targets, oreTarget{b.ruleOf(t, "target"), b.stateOf(t, "state")})
@@ -181,7 +182,7 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	xa, xb, za, zb := int32(oreWide), int32(-1), int32(oreWide), int32(-1) // the columns that have something
 	for k := range n {
 		t := float32(k) / float32(n)
-		thick := float64(angle.Sin(float64(float32(math.Pi)*t))+1) * r.Double() * float64(f.size) / 16
+		thick := float64(f.angles.Sin(float64(float32(math.Pi)*t))+1) * r.Double() * float64(f.size) / 16
 		c := ball{float64(x) + dx - 2*dx*float64(t), y0 + (y1-y0)*float64(t), float64(z) + dz - 2*dz*float64(t), (thick + 1) / 2}
 		pa, pb := int32(math.Floor(c.x-c.r))-x0, int32(math.Floor(c.x+c.r))-x0
 		qa, qb := int32(math.Floor(c.z-c.r))-z0, int32(math.Floor(c.z+c.r))-z0

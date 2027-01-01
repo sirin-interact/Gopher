@@ -88,17 +88,24 @@ func (m *Maker) Register(d *world.Dimension, generator *nbt.Compound, seed int64
 	return m.register(d.Key, dimensionOptions(m.data, seed, settings, biomes, d.MinY, d.Height(), structures))
 }
 
-// uncompared says why the land of a version cannot be trusted yet, or nothing when it was compared with the game block by block. Of the older versions that is the
-// end without its cities.
+// compared are the noise settings of older versions whose land, without structures, is the same as in the game block by block.
+var compared = map[string][]string{
+	"26.3":    {"minecraft:end", "minecraft:nether"},
+	"26.2":    {"minecraft:end"},
+	"26.1.2":  {"minecraft:end"},
+	"1.21.11": {"minecraft:end"},
+}
+
+// uncompared says why the land of a version cannot be trusted yet, or nothing when it was compared with the game.
 func uncompared(version, settings string, structures bool) string {
-	switch version {
-	case "26.3", "26.2", "26.1.2", "1.21.11":
-		if settings != "minecraft:end" {
-			return "nobody has compared the noise settings " + settings + " of " + version + " with the game yet"
-		}
-		if structures {
-			return "nobody has compared the structures of " + version + " with the game yet"
-		}
+	done, old := compared[version]
+	switch {
+	case !old:
+		return ""
+	case !slices.Contains(done, settings):
+		return "nobody has compared the noise settings " + settings + " of " + version + " with the game yet"
+	case structures:
+		return "nobody has compared the structures of " + version + " with the game yet"
 	}
 	return ""
 }

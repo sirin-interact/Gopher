@@ -33,6 +33,7 @@ func TestOlderFormsReadTheSame(t *testing.T) {
 			}
 			for i, kind := range [2]string{"feature", "placed_feature"} {
 				now, then := realBook(t), NewBook(f, files)
+				now.angles = then.angles // how a sine is found is no part of the files
 				same, unread := 0, map[string][]string{}
 				var changed []string
 				names, _ := filepath.Glob(filepath.Join(worldgenOf(t, version), kind, "*.json"))
