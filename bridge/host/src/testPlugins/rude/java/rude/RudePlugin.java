@@ -29,13 +29,18 @@ public final class RudePlugin extends JavaPlugin implements Listener {
     private static final List<byte[]> HOARD = new ArrayList<>();
     private static final int PIECE = 1 << 20;
 
+    private static volatile boolean leaving;
     private volatile String way = "";
     private volatile String moment = "";
 
     @Override
     public void onEnable() {
         new Thread(RudePlugin::sleepForever, "rude worker").start();
-        Runtime.getRuntime().addShutdownHook(new Thread(RudePlugin::sleepForever, "rude hook"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            if (!leaving) {
+                sleepForever();
+            }
+        }, "rude hook"));
         getServer().getPluginManager().registerEvents(this, this);
         Path early = getDataFolder().toPath().resolve("enable");
         if (Files.exists(early)) {
@@ -136,7 +141,10 @@ public final class RudePlugin extends JavaPlugin implements Listener {
     private void ruin(String how) {
         switch (how) {
             case "halt" -> Runtime.getRuntime().halt(3);
-            case "exit" -> System.exit(4);
+            case "exit" -> {
+                leaving = true;
+                System.exit(4);
+            }
             case "memory" -> {
                 while (true) {
                     HOARD.add(new byte[PIECE]);
