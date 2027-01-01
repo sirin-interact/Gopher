@@ -48,6 +48,8 @@ type Minor interface {
 	// Displaying is asked before a vault shows an item, Turning before it changes its state.
 	Displaying(at Place, s *item.Stack) bool
 	Turning(at Place, p Player, to int) bool
+	// Bursting is asked before a bed breaks because nobody can sleep there, with a bang or, if it is made of straw, without one.
+	Bursting(p Player, bed Place, bang bool) bool
 
 	// Entering is asked in every tick in which something touches a portal.
 	Entering(e *entity.Entity, at Place) bool
@@ -102,4 +104,5 @@ func (Quiet) Ejecting(Place, Player, key.Key, *[]item.Stack) bool          { ret
 func (Quiet) Displaying(Place, *item.Stack) bool                           { return true }
 func (Quiet) Entering(*entity.Entity, Place) bool                          { return true }
 func (Quiet) Crossing(*entity.Entity, Place) bool                          { return true }
+func (Quiet) Bursting(Player, Place, bool) bool                            { return true }
 func (Quiet) Turning(Place, Player, int) bool                              { return true }

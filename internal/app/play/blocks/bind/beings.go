@@ -213,9 +213,9 @@ func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	}
 }
 
-func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	src := b.Ents.Damage(damage)
-	src.By, src.Direct = by, direct
+	src.By, src.Direct, src.At = by, direct, from
 	return src.Type == registry.None || b.Ents.Blow(e, src, amount)
 }
 

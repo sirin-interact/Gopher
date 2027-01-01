@@ -336,6 +336,7 @@ type crowd struct {
 	points   int32
 	blast    out.Burst
 	blasts   int
+	burst    *geom.Vec3 // where the last hit of a blast came from, nil without a place
 	hatched  []key.Key
 	built    []geom.BlockPos // what the last one is made of
 	cradle   geom.Vec3       // of the last one
@@ -497,8 +498,9 @@ func (c *crowd) Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
 }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32) { c.points += points }
 
-func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	c.Hurt(e, damage, amount, by, direct)
+	c.burst = from
 	return true
 }
 

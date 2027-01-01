@@ -459,7 +459,7 @@ func TestNobodyHearsOfHitsOnBodies(t *testing.T) {
 			e := ents.Types.New(ents.NewID(), entity.UUID{1}, d.ID("minecraft:entity_type", key.MC(name)))
 			e.Logic = logic
 			was := *e
-			if !b.Blow(e, "minecraft:explosion", 20, nil, nil) || x.hits != 0 || e.Removed != was.Removed || e.Body != was.Body {
+			if !b.Blow(e, "minecraft:explosion", 20, nil, nil, nil) || x.hits != 0 || e.Removed != was.Removed || e.Body != was.Body {
 				t.Errorf("%s feels a hit, and %d are asked", name, x.hits)
 			}
 		}

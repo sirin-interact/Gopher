@@ -346,15 +346,16 @@ func unfeeling(e being) bool {
 // blow hurts a being with the force that reaches it. It reports whether that may push it, too.
 func (l *level) blow(x *explosion, e being, force float64) bool {
 	source, reach := key.Key("minecraft:explosion"), float64(x.power)*2
+	var from *geom.Vec3
 	if x.by != nil {
 		source = "minecraft:player_explosion"
 	} else if x.block != block.Air {
-		source = "minecraft:bad_respawn_point"
+		source, from = "minecraft:bad_respawn_point", &x.at
 	}
 	if x.harm != "" {
 		source = x.harm
 	}
-	return l.b.env.Beings.Blow(e, source, float32((force*force+force)/2*7*reach+1), x.by, x.source)
+	return l.b.env.Beings.Blow(e, source, float32((force*force+force)/2*7*reach+1), x.by, x.source, from)
 }
 
 // limbed is the logic of a being that is hurt in its parts, which are nil for the usual.

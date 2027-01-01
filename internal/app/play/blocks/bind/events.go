@@ -180,6 +180,33 @@ func (l Events) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block,
 	return e.UseBlock != resultDeny, e.UseItem != resultDeny
 }
 
+func (l Events) Bursting(p blocks.Player, bed blocks.Place, bang bool) bool {
+	why := entities.NotHere
+	if bang {
+		why = entities.BedExplodes
+	}
+	if l.Bus.Wants(event.KindPlayerBedEnter) {
+		e := event.PlayerBedEnter{P: idOf(p.Body()), Bed: bed.Pos, Result: uint8(why), Use: resultPlay}
+		if !l.asks(&e, p.Body()) {
+			return false
+		}
+		if e.Cancelled || e.Use != resultPlay {
+			return false
+		}
+	}
+	if !l.Bus.Wants(event.KindBedFail) {
+		return true
+	}
+	e := event.BedFail{P: idOf(p.Body()), Bed: bed.Pos, Result: uint8(why), Explodes: bang}
+	if !l.asks(&e, p.Body()) || e.Cancelled {
+		return false
+	}
+	if who, ok := p.Body().Logic.(*entities.Player); ok && e.Note != nil {
+		who.Tell(*e.Note, true)
+	}
+	return e.Explodes || !bang
+}
+
 func (l Events) Filling(p blocks.Player, at blocks.Place, clicked geom.BlockPos, side geom.Face, take, off bool, left *item.Stack) bool {
 	if !l.Bus.Wants(event.KindPlayerBucket) {
 		return true
