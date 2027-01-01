@@ -709,7 +709,7 @@ func (p *Player) Placed() bool {
 func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 	v, size := &vehicle.Body, rider.Body.Size
 	top := geom.Vec3{X: v.Pos.X, Y: v.Pos.Y + float64(v.Size.Height), Z: v.Pos.Z}
-	if m, ok := vehicle.Logic.(*Mob); ok && m.kind != nil && m.kind.rides != nil && m.kind.rides.flies && r.space.Free(size.At(top), entity.Stance{}) {
+	if m, ok := vehicle.Logic.(*Mob); ok && m.kind != nil && m.kind.rides != nil && m.kind.rides.flies {
 		return top
 	}
 	if m, ok := vehicle.Logic.(*Mob); ok && isSteed(m) {
@@ -721,46 +721,76 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 		}
 		return top
 	}
+	info := s.Types.Info(vehicle.Type)
 	if x, ok := vehicle.Logic.(*Cart); ok {
-		if at, ok := s.beside(r, size, v, x.glide != nil); ok {
-			return at
+		yaw := float64(v.Rot.Yaw)
+		if x.glide == nil { // those of the experiment look along the track
+			yaw += 90
 		}
-		return top
-	}
-	gap := float64(v.Size.Width+size.Width)/2 + 0.1
-	for _, turn := range [...]float64{90, -90, 180, 0, 135, -135, 45, -45} {
-		sin, cos := math.Sincos((float64(v.Rot.Yaw) + turn) * math.Pi / 180)
-		for _, up := range [...]float64{0, exitUp, -exitUp} {
-			at := geom.Vec3{X: v.Pos.X - sin*gap, Y: math.Floor(v.Pos.Y+0.5) + up, Z: v.Pos.Z + cos*gap}
-			at.Y = r.floorBelow(s, at)
-			box := size.At(at)
-			if math.Abs(at.Y-v.Pos.Y) <= exitUp+0.6 && r.space.Free(box, entity.Stance{}) && !s.flooded(r.space, box) {
+		for _, up := range [...]float64{0, exitUp, -exitUp} { // a step up or down is only for when no block is level with it
+			if at, ok := s.beside(r, size, v, yaw, up, true); ok {
 				return at
 			}
+		}
+	} else if info.Is("Strider") {
+		if at, ok := s.ahead(r, rider, v); ok {
+			return at
+		}
+	} else if info.Is("Animal") {
+		if at, ok := s.beside(r, size, v, float64(v.Rot.Yaw), 0, false); ok {
+			return at
 		}
 	}
 	return top
 }
 
-// beside finds the block next to a minecart into which somebody gets off: first to the left and to the right of the track, then at the
-// corners, and at last behind it and in front of it. A step up or down is only for when no block is level with it.
-func (s *Entities) beside(r *room, size entity.Size, cart *entity.Body, glides bool) (geom.Vec3, bool) {
-	yaw := math.Ceil(float64(cart.Rot.Yaw)/90-0.5) * 90
-	if !glides { // those of the experiment look along the track
-		yaw += 90
+// beside finds the block next to a vehicle into which somebody gets off, also one under water or in lava: first to its left and to its right,
+// then at the corners, and at last behind it and in front of it. Lids says that one gets in between those of open trapdoors.
+func (s *Entities) beside(r *room, size entity.Size, v *entity.Body, yaw, up float64, lids bool) (geom.Vec3, bool) {
+	yaw = math.Ceil(yaw/90-0.5) * 90
+	for _, turn := range [...]float64{90, -90, 135, -135, 45, -45, 180, 0} {
+		sin, cos := math.Sincos((yaw + turn) * math.Pi / 180)
+		at := geom.Vec3{X: v.Pos.X - math.Round(sin), Y: math.Floor(v.Pos.Y+0.5) + up, Z: v.Pos.Z + math.Round(cos)}
+		if at, ok := s.spotIn(r, size, at, lids); ok {
+			return at, true
+		}
 	}
-	for _, up := range [...]float64{0, exitUp, -exitUp} {
-		floor := math.Floor(cart.Pos.Y+0.5) + up
-		for _, turn := range [...]float64{90, -90, 135, -135, 45, -45, 180, 0} {
-			sin, cos := math.Sincos((yaw + turn) * math.Pi / 180)
-			at := geom.Vec3{X: math.Floor(cart.Pos.X) + 0.5 - math.Round(sin), Y: floor, Z: math.Floor(cart.Pos.Z) + 0.5 + math.Round(cos)}
-			at.Y = r.floorBelow(s, at)
-			if box := size.At(at); at.Y >= floor && at.Y < floor+1 && r.space.Free(box, entity.Stance{}) && !s.flooded(r.space, box) {
+	return geom.Vec3{}, false
+}
+
+// ahead finds the block in front of somebody who gets off a strider, or else one to the left or to the right of that, but none with lava.
+func (s *Entities) ahead(r *room, rider *entity.Entity, v *entity.Body) (geom.Vec3, bool) {
+	for _, turn := range [...]float64{0, -45, 45} {
+		sin, cos := math.Sincos((float64(rider.Body.Rot.Yaw) + turn) * math.Pi / 180)
+		reach := float64(v.Size.Width+rider.Body.Size.Width) / 2 / max(math.Abs(sin), math.Abs(cos))
+		for _, up := range [...]float64{exitUp, 0, -exitUp} {
+			at, ok := s.spotIn(r, rider.Body.Size, geom.Vec3{X: v.Pos.X - sin*reach, Y: math.Floor(v.Pos.Y+0.5) + up, Z: v.Pos.Z + cos*reach}, false)
+			if !ok {
+				continue
+			}
+			state, _ := r.Blocks.Get(blockAt(at))
+			if _, lava := r.space.Fluids(state, blockAt(at)); lava <= 0 {
 				return at, true
 			}
 		}
 	}
 	return geom.Vec3{}, false
+}
+
+// spotIn returns where somebody of a size stands in the block at a place, and whether there is room for it.
+func (s *Entities) spotIn(r *room, size entity.Size, at geom.Vec3, lids bool) (geom.Vec3, bool) {
+	floor, up := at.Y, func(p geom.BlockPos) bool {
+		state, _ := r.Blocks.Get(p)
+		return lids && s.touches[s.data.States[state].Block].lid && s.property(state, "open") == "true"
+	}
+	at.X, at.Z = math.Floor(at.X)+0.5, math.Floor(at.Z)+0.5
+	if in := blockAt(at); up(in) {
+		at.Y--
+	} else if up(beside(in, geom.Down)) {
+		return at, false
+	}
+	at.Y = r.floorBelow(s, at)
+	return at, at.Y >= floor && at.Y < floor+1 && r.space.Free(size.At(at), entity.Stance{})
 }
 
 // ashore finds the place in front of who gets off a boat. It may be under water, but nobody jumps down into some.
