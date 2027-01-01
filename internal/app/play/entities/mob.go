@@ -57,6 +57,8 @@ type Mob struct {
 	dry      bool           // it was out of the water in the last tick
 	dives    float32        // how loud its last move is if it has ended in water
 	clings   bool           // to a wall
+	grasped  int32          // age at which it began to use what it holds
+	loosens  int32          // age at which that ends by itself, 0 for never
 	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
 	work     func(*tick.Tick) // carries out the deeds
@@ -247,6 +249,10 @@ func (t *thought) live() {
 	}
 	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
+	}
+	if m.loosens > 0 && e.Age >= m.loosens {
+		m.loosens = 0
+		t.plan(deed{do: draws})
 	}
 	t.thrives()
 	if w.room.set.VoidDamage > 0 && w.room.void(b.Pos.Y) {

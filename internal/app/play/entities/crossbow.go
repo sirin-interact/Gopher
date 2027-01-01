@@ -113,7 +113,9 @@ func strains(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 }
 
 func (s *Entities) cranking(e *entity.Entity, on bool) {
-	e.SetFlag(s.known.living, usesItem, on)
+	if m, ok := e.Logic.(*Mob); ok {
+		s.grasp(e, m, on)
+	}
 	s.mark(e, "Pillager", "IS_CHARGING_CROSSBOW", on)
 	s.mark(e, "Piglin", "DATA_IS_CHARGING_CROSSBOW", on)
 }

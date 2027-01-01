@@ -170,12 +170,14 @@ func (t *thought) spares(o *entity.Entity) bool {
 }
 
 // reload returns the ticks between two shots with a bow.
-func (t *thought) reload() int32 {
-	usual, top := t.m.kind.reload[0], t.m.kind.reload[1]
+func (t *thought) reload() int32 { return t.m.kind.reloads(t.w.room.difficulty) }
+
+func (k *species) reloads(difficulty uint8) int32 {
+	usual, top := k.reload[0], k.reload[1]
 	if usual == 0 {
 		usual, top = bowPause, bowPauseTop
 	}
-	if t.w.room.difficulty == hard {
+	if difficulty == hard {
 		return top
 	}
 	return usual

@@ -294,12 +294,16 @@ func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
 			return false
 		}
 	}
-	u := using{what: consumes, off: off, st: st, lasts: int32(decimal(s.compoundPart(st, consumablePart), "consume_seconds", usualMeal) * perSecond)}
+	u := using{what: consumes, off: off, st: st, lasts: s.mealtime(st)}
 	s.begin(p, u)
 	if u.lasts <= 0 {
 		s.finishMeal(p)
 	}
 	return true
+}
+
+func (s *Entities) mealtime(st item.Stack) int32 {
+	return int32(decimal(s.compoundPart(st, consumablePart), "consume_seconds", usualMeal) * perSecond)
 }
 
 // chew lets others hear a bite or a sip.

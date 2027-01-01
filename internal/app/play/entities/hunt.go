@@ -423,9 +423,7 @@ func threatens(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 }
 
 // draws shows others whether a being draws its bow.
-func draws(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	e.SetFlag(s.known.living, usesItem, d.n > 0)
-}
+func draws(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.grasp(e, m, d.n > 0) }
 
 // leapsAt makes a being jump at its target.
 func leapsAt(rank int8, up float64) goal {

@@ -285,14 +285,16 @@ func (r *room) owner(id *entity.ID, u entity.UUID) *entity.Entity {
 
 // shootsArrow is the shot of a skeleton.
 func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	o := s.roomOf(e).ents.ByID(d.other)
-	if !alive(o) {
-		return
-	}
-	at := e.Body.Pos
+	at, way := e.Body.Pos, geom.Rot{Yaw: e.Body.HeadYaw, Pitch: e.Body.Rot.Pitch}.Direction()
 	at.Y += float64(m.eyes) - mouthGap
-	way := geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y + float64(o.Body.Size.Height)/3 - at.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
-	way.Y += math.Hypot(way.X, way.Z) * 0.2
+	if d.other != 0 { // without a target it shoots where it looks
+		o := s.roomOf(e).ents.ByID(d.other)
+		if !alive(o) {
+			return
+		}
+		way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y + float64(o.Body.Size.Height)/3 - at.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
+		way.Y += math.Hypot(way.X, way.Z) * 0.2
+	}
 	level := float64(s.env.Rules.Difficulty(s.Level(e)))
 	shot := Shot{
 		Kind: s.known.arrow, By: e, Weapon: m.Gear[MainHand], At: at, Way: way, Force: 1.6, Spread: float32(14 - 4*level),

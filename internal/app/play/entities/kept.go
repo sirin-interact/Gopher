@@ -217,7 +217,7 @@ func (l *Living) succeeds(was *Living) {
 
 // resumes is succeeds for what only mobs have. Their nature stays, as windows, goals and others hold on to it.
 func (m *Mob) resumes(s *Entities, was *Mob) {
-	m.mind, m.clings, m.seated, m.reins, m.swung = was.mind, was.clings, was.seated, was.reins, was.swung
+	m.mind, m.clings, m.seated, m.reins, m.swung, m.grasped, m.loosens = was.mind, was.clings, was.seated, was.reins, was.swung, was.grasped, was.loosens
 	m.fed, m.meal, m.thriving, m.dusted = was.fed, was.meal, was.thriving, was.dusted
 	m.ground, m.grip, m.inhaled, m.jumpNext, m.hopped = was.ground, was.grip, was.inhaled, was.jumpNext, was.hopped
 	m.went, m.dry, m.dives, m.Calm, m.Parts = was.went, was.dry, was.dives, was.Calm, was.Parts
