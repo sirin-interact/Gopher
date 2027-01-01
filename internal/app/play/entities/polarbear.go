@@ -95,6 +95,11 @@ func bearRemembers(rank int8) goal {
 			x.calmsDown()
 			return false
 		}
+		if isPlayer(o) && t.blamesAll() {
+			if o = t.anyone(); o == nil {
+				return false
+			}
+		}
 		if reach := t.sight(); t.chooses(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
 			return false
 		}

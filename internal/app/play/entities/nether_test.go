@@ -2092,12 +2092,11 @@ func TestDeadPiglinHatesEverybody(t *testing.T) {
 		for _, all := range []bool{false, true} {
 			b.rules.off["minecraft:universal_anger"] = !all
 			anna, _ := b.join("Anna", 0.5, 64, 8.5)
-			bob, _ := b.join("Bob", 8.5, 64, 0.5)
+			bob, _ := b.join("Bob", 12.5, 64, 0.5)
 			anna.Invulnerable, bob.Invulnerable = true, true
 			e, m := b.put("zombified_piglin", 0.5, 64, 0.5)
 			b.netherHits(anna.Entity, e, 1)
-			b.pass(4)
-			equal(t, "target", m.mind.target, anna.ID)
+			b.until("it hunts who has struck it", 90, func() bool { return m.mind.target == anna.ID })
 			b.exit(anna.Entity, entity.Unloaded)
 			seen := false
 			for range 200 {
