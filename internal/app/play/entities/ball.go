@@ -170,6 +170,9 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 		blast.Power, blast.Push = breezePower, 1
 		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), s.data.ID(sounds, "minecraft:entity.breeze.wind_burst")
 	}
+	if !s.env.Listener.Priming(e, &blast.Power, &blast.Fire) || !alive(e) {
+		return
+	}
 	s.env.Blasts.Explode(s.Level(e), blast)
 }
 

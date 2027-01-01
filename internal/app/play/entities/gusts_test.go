@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -90,6 +91,44 @@ func TestBulletsVanishInLava(t *testing.T) {
 			b.pass(4)
 			equal(t, "it is there in "+block, alive(e), block != "lava")
 			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// primer is a plugin that makes explosions twice as strong, or refuses them.
+type primer struct {
+	Quiet
+	heard []float32
+	no    bool
+}
+
+func (p *primer) Priming(_ *entity.Entity, power *float32, _ *bool) bool {
+	p.heard = append(p.heard, *power)
+	*power *= 2
+	return !p.no
+}
+
+// Paper 1.21.11 and 26.4.1 call ExplosionPrimeEvent for both kinds.
+func TestPluginsPrimeWindCharges(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 40.5, 64, 40.5)
+		b.blocks.Fill(-2, 64, 6, 2, 68, 6, "stone")
+		log, p := b.bursts(), &primer{}
+		b.env.Listener = p
+		for name, power := range map[string]float32{"wind_charge": 1.2, "breeze_wind_charge": 3} {
+			for _, p.no = range []bool{false, true} {
+				log.list, p.heard = nil, nil
+				e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), At: geom.Vec3{X: 0.5, Y: 66, Z: 3.5}, Way: geom.Vec3{Z: 1}, Force: 0.5})
+				b.pass(10)
+				equal(t, name+" primed with", fmt.Sprint(p.heard), fmt.Sprint([]float32{power}))
+				equal(t, name+" is gone", e.Removed != entity.Alive, true)
+				switch {
+				case p.no:
+					equal(t, name+" that is refused bursts", len(log.list), 0)
+				case len(log.list) != 1 || log.list[0].Power != 2*power:
+					t.Errorf("%s bursts as %+v", name, log.list)
+				}
+			}
 		}
 	})
 }
