@@ -489,7 +489,7 @@ func TestSpinsDoNotAskTheMainHand(t *testing.T) {
 				b.wield(p, c.st)
 				edit(cow, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 1.1} })
 				m.pause, m.Health, p.swung = 0, 10, 2
-				p.spin = twirl{spinLasts, b.stack("trident", 1)}
+				p.spin = twirl{spinLasts, b.stack("trident", 1), spinHurts}
 				b.pass(1)
 				if m.Health >= 10 {
 					t.Errorf("a spin with %s in the main hand does not hurt", c.name)
@@ -498,4 +498,32 @@ func TestSpinsDoNotAskTheMainHand(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSpinsOfPlugins has a spin with a time and a strength of its own, with and without an item to hit with.
+func TestSpinsOfPlugins(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, m := b.put("cow", 0.5, 64, 4.5)
+	m.Still = true
+	b.wield(p, b.spelled("stick", "sharpness", 5))
+	b.Spin(p, 4, 3, item.Stack{})
+	b.pass(3)
+	equal(t, "spins", [2]any{p.spin.left, p.Flag(b.known.living, spinsFlag)}, [2]any{int32(1), true})
+	b.pass(1)
+	equal(t, "is over", p.Flag(b.known.living, spinsFlag), false)
+	for _, c := range []struct {
+		with item.Stack
+		want float32
+	}{{b.stack("stick", 1), 7}, {item.Stack{}, 4}} {
+		edit(cow, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 1.1} })
+		m.pause, m.Health, p.swung = 0, 10, 2
+		b.pass(20)
+		b.Spin(p, 4, 3, c.with)
+		b.pass(1)
+		equal(t, "health of the cow", m.Health, c.want)
+	}
+	b.Spin(p, 4, 3, item.Stack{})
+	b.Spin(p, 0, 0, item.Stack{})
+	equal(t, "a spin without time", p.Flag(b.known.living, spinsFlag), false)
 }

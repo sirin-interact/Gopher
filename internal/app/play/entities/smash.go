@@ -31,8 +31,9 @@ const (
 
 // twirl is what somebody hits with while a trident pulls it along.
 type twirl struct {
-	left int32 // ticks
-	with item.Stack
+	left  int32 // ticks
+	with  item.Stack
+	hurts float32
 }
 
 // smashes ends the fall of a player who hits a being with a mace.
@@ -139,12 +140,18 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 		p.restY, p.sway.vel = 0, v
 		edit(p.Entity, func(b *entity.Body) { b.Vel = v })
 	}
-	p.spin = twirl{spinLasts, st}
-	p.SetFlag(s.known.living, spinsFlag, true)
+	s.Spin(p, spinLasts, spinHurts, st)
 	if sound := s.ownVoice(loot.SpinSound, st, "minecraft:item.trident.throw"); sound.Name != "" && !s.isSilent(p.Entity) {
 		s.soundAlong(p.Entity, sound, sourcePlayers, 1, 1, nil)
 	}
 	s.blunt(p, slot, st, 1)
+}
+
+// Spin lets a player spin for some ticks, by which it hits the first being in its way with an item and a strength of its own. Without an item
+// it is what the player holds.
+func (s *Entities) Spin(p *Player, ticks int32, hurts float32, with item.Stack) {
+	p.spin = twirl{max(ticks, 0), with, hurts}
+	p.SetFlag(s.known.living, spinsFlag, ticks > 0)
 }
 
 // spins hits whom a player runs into while it spins.

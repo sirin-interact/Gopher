@@ -206,7 +206,9 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
 	if p.spin.left > 0 {
-		x.weapon, usual = p.spin.with, spinHurts
+		if usual = p.spin.hurts; p.spin.with.Count > 0 {
+			x.weapon = p.spin.with
+		}
 	}
 	usualType := playerAttack
 	if x.smash = s.smashing(p.Entity, e, x.weapon, p.Fallen); x.smash {

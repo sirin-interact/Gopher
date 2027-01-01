@@ -185,6 +185,27 @@ func TestOthersLeadMobsByHand(t *testing.T) {
 	}
 }
 
+// TestHeadsTurnAsPluginsSay lets a head go to a place behind and above it at a speed and within a limit.
+func TestHeadsTurnAsPluginsSay(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	b.join("Anna", 0.5, 64, 8.5)
+	e, _ := b.put("cow", 0.5, 64, 0.5)
+	b.Mute(e, 0, true)
+	b.pass(2)
+	e.Body.Rot, e.Body.HeadYaw = geom.Rot{}, 0
+	for i := range 4 {
+		b.GazeWithin(e, geom.Vec3{X: -2.5, Y: 90, Z: 0.5}, 7, 15)
+		b.pass(1)
+		equal(t, "yaw and pitch", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{7 * float32(i+1), -15})
+	}
+	b.GazeWithin(e, geom.Vec3{X: -2.5, Y: 90, Z: 0.5}, 0, 0)
+	b.pass(1)
+	equal(t, "neither turns nor lifts it", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{28, 0})
+	b.Gaze(e, geom.Vec3{X: -2.5, Y: 90, Z: 0.5}, 180)
+	b.pass(1)
+	equal(t, "without a limit", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{90, -headLift})
+}
+
 // TestOthersLeadMobsForLong: each way that others give a being has its own time, however long it has been led before.
 func TestOthersLeadMobsForLong(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
