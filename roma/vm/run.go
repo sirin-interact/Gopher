@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/wazero"
@@ -38,7 +39,6 @@ const (
 	tableSize = 1 << 19
 	memPages  = 1<<16 - 1
 
-	quantum = 4000
 	maxNest = 1500 // calls from Go into compiled code inside each other; beyond that everything is interpreted
 )
 
@@ -57,6 +57,7 @@ type jit struct {
 	changed *sync.Cond
 	queue   []job
 	closed  bool
+	stop    chan struct{} // closed at the end
 	workers sync.WaitGroup
 	next    uint32 // free slot
 	entries map[string]*entry
@@ -82,6 +83,41 @@ type entry struct {
 // threads give compiled code only their address
 func (vm *VM) threadAt(tp uint64) *Thread {
 	return (*vm.running.Load())[*(*uint32)(vm.at(uint32(tp) + tpNumber))]
+}
+
+// nudge makes compiled code of a thread come to a safepoint: loops look at the flag, and methods at the limit of the stack.
+func (t *Thread) nudge() {
+	atomic.StoreUint32((*uint32)(t.VM.at(t.tp+tpFlag)), 1)
+	atomic.StoreUint32((*uint32)(t.VM.at(t.tp+tpLimit)), 0)
+}
+
+// tick nudges the threads that run from time to time. Go cannot interrupt compiled code, so others would wait for their turn, and the
+// collector of Go as well.
+func (j *jit) tick() {
+	const often, rarely = 2 * time.Millisecond, 32 * time.Millisecond
+	d := often
+	w := time.NewTimer(d)
+	defer w.Stop()
+	for {
+		select {
+		case <-j.stop:
+			return
+		case <-w.C:
+		}
+		busy := false
+		if l := j.vm.running.Load(); l != nil {
+			for _, t := range *l {
+				if t != nil && t.state.Load() == running {
+					t.nudge()
+					busy = true
+				}
+			}
+		}
+		if d = min(2*d, rarely); busy {
+			d = often
+		}
+		w.Reset(d)
+	}
 }
 
 type space struct{ vm *VM }
@@ -141,6 +177,8 @@ func (j *jit) start(vm *VM) error {
 		*(*uint32)(vm.at(sizesAt + uint32(i)*4)) = x
 	}
 	j.on = true
+	j.stop = make(chan struct{})
+	j.workers.Go(j.tick)
 	for range max(1, min(3, runtime.GOMAXPROCS(0)/4)) {
 		j.workers.Go(j.work)
 	}
@@ -163,6 +201,7 @@ func (j *jit) end() {
 	j.closed = true
 	j.changed.Broadcast()
 	j.mu.Unlock()
+	close(j.stop)
 	j.workers.Wait()
 	j.runtime.Close(j.ctx)
 	if j.cache != nil {
@@ -226,9 +265,13 @@ func (j *jit) hostFuncs() []hostFunc {
 	}}
 	l[hostSafepoint] = hostFunc{"safepoint", "i", "", func(_ context.Context, _ api.Module, s []uint64) {
 		t := enter(s[0])
-		*(*int32)(vm.at(t.tp + tpQuantum)) = quantum
+		atomic.StoreUint32((*uint32)(vm.at(t.tp+tpFlag)), 0)
+		atomic.StoreUint32((*uint32)(vm.at(t.tp+tpLimit)), t.limit)
 		runtime.Gosched()
 		t.Poll()
+		if t.sp > t.limit {
+			t.overflow()
+		}
 	}}
 	l[hostNew] = hostFunc{"new", "ii", "i", func(_ context.Context, _ api.Module, s []uint64) {
 		s[0] = uint64(enter(s[0]).New(vm.Class(uint32(s[1]))))
@@ -260,8 +303,6 @@ func (j *jit) hostFuncs() []hostFunc {
 			t.castFailed(Ref(a), vm.Class(b))
 		case throwStore:
 			t.Throw("java/lang/ArrayStoreException", vm.ClassOf(Ref(a)).External())
-		case throwOverflow:
-			t.overflow()
 		}
 	}}
 	l[hostAthrow] = hostFunc{"athrow", "ii", "", func(_ context.Context, _ api.Module, s []uint64) { enter(s[0]).ThrowRef(Ref(s[1])) }}

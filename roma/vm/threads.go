@@ -169,6 +169,9 @@ func (vm *VM) StopWorld(by *Thread) {
 		if t == nil || t == by {
 			continue
 		}
+		if t.state.Load() == running {
+			t.nudge()
+		}
 		for i := 0; t.state.Load() == running; i++ {
 			if i < 50 {
 				continue // most are at the next safepoint within a microsecond

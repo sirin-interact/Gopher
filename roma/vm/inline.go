@@ -340,7 +340,17 @@ func (e *emitter) invoke(b *block, i int32, word uint64) {
 func (e *emitter) resolve(k *call) {
 	vm := e.vm
 	w := &vm.Well
-	known := func(slot int) Ref { return e.known[int(e.m.Locals)+k.base+slot] }
+	known := func(slot int, class string) Ref {
+		r := e.known[int(e.m.Locals)+k.base+slot]
+		if r != 0 { // on a way that is never taken it may be something else
+			for c := vm.ClassOf(r); c != nil; c = c.Super {
+				if c.Name == class && c.Loader.Object == 0 {
+					return r
+				}
+			}
+		}
+		return 0
+	}
 	target := func(name Ref) *Method {
 		id := uint32(vm.Int(name, w.MemberTarget))
 		if id == 0 {
@@ -356,7 +366,7 @@ func (e *emitter) resolve(k *call) {
 		switch k.m.Intrinsic {
 		case invokeBasic:
 			k.null = true
-			h := known(0)
+			h := known(0, "java/lang/invoke/MethodHandle")
 			if h == 0 {
 				k.how = callForm
 				return
@@ -378,7 +388,7 @@ func (e *emitter) resolve(k *call) {
 			k.m, k.null = m, false
 		case linkToStatic, linkToSpecial, linkToVirtual, linkToInterface:
 			k.null = k.m.Intrinsic != linkToStatic
-			name := known(k.slots - 1)
+			name := known(k.slots-1, "java/lang/invoke/MemberName")
 			if name == 0 {
 				if k.how = callMember; k.m.Intrinsic == linkToInterface {
 					k.how = callSlow

@@ -2,7 +2,6 @@ package launch
 
 import (
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"runtime/pprof"
@@ -12,8 +11,9 @@ import (
 	"github.com/sirin-interact/gopher/roma/vm"
 )
 
-// profile writes where Go spends its time to a file, and at the end prints which methods were seen running most often.
-func profile(m *vm.VM, file string, out io.Writer) (stop func(), err error) {
+// profile writes where Go spends its time to a file, and to a second one which methods were seen running
+// most often.
+func profile(m *vm.VM, file string) (stop func(), err error) {
 	f, err := os.Create(file)
 	if err != nil {
 		return nil, err
@@ -40,8 +40,13 @@ func profile(m *vm.VM, file string, out io.Writer) (stop func(), err error) {
 		<-done
 		pprof.StopCPUProfile()
 		f.Close()
+		out, err := os.Create(file + ".txt")
+		if err != nil {
+			return
+		}
+		defer out.Close()
 		for i, k := range slices.SortedFunc(maps.Keys(seen), func(a, b string) int { return seen[b] - seen[a] }) {
-			if i == 40 {
+			if i == 80 {
 				break
 			}
 			fmt.Fprintf(out, "%5.1f%% %s\n", float64(seen[k])*100/float64(all), k)

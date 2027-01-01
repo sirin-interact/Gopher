@@ -47,7 +47,6 @@ const (
 	throwDivide
 	throwCast
 	throwStore
-	throwOverflow
 )
 
 var wasmTypes = map[byte]byte{kindInt: w.I32, kindLong: w.I64, kindFloat: w.F32, kindDouble: w.F64, kindRef: w.I32}
@@ -208,10 +207,23 @@ func (e *emitter) prologue(params []byte) {
 	c.Get(tpArg)
 	c.Mem(w.I32Load, tpLimit)
 	c.Op(w.I32GtU)
+	c.Begin(w.If, w.Void) // the stack is full, or somebody wants the thread to stop
+	i := 0
+	for _, k := range params {
+		if k == kindRef && !e.osr {
+			e.spill(i, k)
+		}
+		if i++; wide(k) {
+			i++
+		}
+	}
+	c.Get(tpArg)
+	c.With(w.Call, hostSafepoint)
+	c.Get(tpArg)
+	c.Mem(w.I32Load, tpExc)
 	c.Begin(w.If, w.Void)
-	e.throw(throwOverflow, nil, nil)
 	e.leave()
-	c.Op(w.End)
+	c.Op(w.End, w.End)
 }
 
 // leave ends the frame and returns zero or nothing, when an exception is pending.
@@ -325,15 +337,7 @@ func (e *emitter) branchIf(f func()) { // the condition is on the stack
 func (e *emitter) safepoint(to int32) {
 	c := e.c
 	c.Get(tpArg)
-	c.Get(tpArg)
-	c.Mem(w.I32Load, tpQuantum)
-	c.Int(1)
-	c.Op(w.I32Sub)
-	c.Tee(e.t[0])
-	c.Mem(w.I32Store, tpQuantum)
-	c.Get(e.t[0])
-	c.Int(0)
-	c.Op(w.I32LeS)
+	c.Mem(w.I32Load, tpFlag)
 	c.Begin(w.If, w.Void)
 	live := e.nodes[to].live
 	for i, k := range e.s.locals {
@@ -970,7 +974,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		e.low = d - 1
 		if o := e.known[int(e.m.Locals)+d-1]; o != 0 {
-			if x := e.m.Class.Pool[in.A].Field; x != nil && trusted(x.Class) {
+			if x := e.m.Class.Pool[in.A].Field; x != nil && trusted(x.Class) && e.vm.ClassOf(o).Is(x.Class) { // on a way that is never taken it may be something else
 				if v, ok := e.constant(x, uint32(o)+uint32(arg)); ok {
 					e.push(k, v)
 					if set(d-1, k); k == kindRef {
@@ -1088,7 +1092,8 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			return
 		}
 		if o := e.known[int(e.m.Locals)+d-1]; o != 0 {
-			if e.give(d-1, o); e.vm.ClassOf(o).Is(e.vm.Class(uint32(arg))) {
+			if e.vm.ClassOf(o).Is(e.vm.Class(uint32(arg))) {
+				e.give(d-1, o)
 				return
 			}
 		}

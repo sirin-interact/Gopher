@@ -20,7 +20,8 @@ import (
 
 // Command is what a command line asks for.
 type Command struct {
-	Profile string // a file for a profile of the VM itself
+	Profile string // a file for a profile of the VM itself, whose summary goes to the same name with .txt
+	Report  string
 	vm.Options
 	Main    string
 	Jar     bool
@@ -113,8 +114,8 @@ func Parse(args []string) (*Command, error) {
 				c.Eager = true
 			case "profile": // where Go spends time, for pprof
 				c.Profile = v
-			case "count":
-				c.Count = true
+			case "count": // to a file, or to the end of the output
+				c.Count, c.Report = true, v
 			case "cache":
 				c.CodeCache = v
 			case "gc":
@@ -238,7 +239,9 @@ func size(s string) (int64, error) {
 
 // Run does what the program java does with these arguments, and returns its exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	c, err := Parse(args)
+	// For a VM that another program starts. Files with a * in their names get the number of the process.
+	extra := strings.Fields(strings.ReplaceAll(os.Getenv("ROMA_OPTIONS"), "*", strconv.Itoa(os.Getpid())))
+	c, err := Parse(append(extra, args...))
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
@@ -290,7 +293,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	native.Register(m)
 	stop := func() {}
 	if c.Profile != "" {
-		if stop, err = profile(m, c.Profile, stderr); err != nil {
+		if stop, err = profile(m, c.Profile); err != nil {
 			fmt.Fprintln(stderr, "Error:", err)
 			return 1
 		}
@@ -302,13 +305,20 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	code := <-exit
 	stop()
 	if c.Count {
-		fmt.Fprintln(stderr, "collections:", m.Cycles())
+		out := stderr
+		if c.Report != "" {
+			if f, err := os.Create(c.Report); err == nil {
+				defer f.Close()
+				out = f
+			}
+		}
+		fmt.Fprintln(out, "collections:", m.Cycles())
 		n := m.Counts()
 		for i, k := range slices.SortedFunc(maps.Keys(n), func(a, b string) int { return n[b] - n[a] }) {
-			if i == 60 {
+			if i == 100 {
 				break
 			}
-			fmt.Fprintf(stderr, "%9d %s\n", n[k], k)
+			fmt.Fprintf(out, "%9d %s\n", n[k], k)
 		}
 	}
 	return code
