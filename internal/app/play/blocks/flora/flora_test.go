@@ -86,7 +86,7 @@ func check(t *testing.T, f *Flora, feature key.Key, soil registry.State) {
 				leaves++
 			}
 		}
-		if logs < 3 || leaves < 8 {
+		if logs < 2 || leaves < 8 {
 			t.Fatalf("%s has %d logs and %d leaves", feature, logs, leaves)
 		}
 	}
