@@ -9,6 +9,8 @@ import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import gopher.gen.Events;
 import gopher.gen.Out;
+import gopher.live.entity.HostEntity;
+import gopher.value.Check;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
@@ -17,20 +19,25 @@ import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialCo
 import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import io.papermc.paper.mods.ClientMod;
+import io.papermc.paper.mods.ModList;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.identity.Identity;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.ServerLinks;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -191,6 +198,51 @@ final class GuestChecks {
         } finally {
             HandlerList.unregisterAll(ear);
             core.sendEverything(false);
+        }
+    }
+
+    /** Older versions of the API do not have these types, so only this class may name them. */
+    private static final class Modded {
+        private static void same(ModList mods, String version) {
+            ClientMod mod = mods.mod(Key.key("loader:api"));
+            Check.same(version, mod == null ? null : mod.property(Key.key("loader:version")).value());
+            Check.same(version == null ? 0 : 1, mods.mods().size());
+            holds(mod == null || mod.key().equals(Key.key("loader:api")) && mod.properties().size() == 1 && mod.property(Key.key("a:b")) == null, "a mod");
+        }
+
+        private static void same(PlayerConfigurationConnection guest, String version) {
+            same(guest.getModList(), version);
+        }
+
+        private static void same(Player player, String version) {
+            same(player.getModList(), version);
+            same(player.getConnection().getModList(), version);
+        }
+    }
+
+    public static void clientsNameTheirMods() throws InterruptedException {
+        if (Arrays.stream(Player.class.getMethods()).noneMatch(method -> method.getName().equals("getModList"))) {
+            return;
+        }
+        final int id = -19;
+        Compound mods = Compound.of("loader:api", Compound.of("loader:version", "1.2"));
+        Player alice = LiveChecks.player("Alice");
+        Modded.same(alice, null);
+        ((HostEntity) alice).field("mods", mods);
+        Modded.same(alice, "1.2");
+        ((HostEntity) alice).field("mods", Compound.EMPTY);
+        Ear ear = listening();
+        try {
+            arrives(id, false);
+            PlayerConfigurationConnection gwen = ear.connections.getFirst();
+            core.guests.put("mods", mods);
+            Modded.same(gwen, "1.2");
+            core.guests.clear();
+            leaves(id);
+            Modded.same(gwen, null);
+        } finally {
+            core.guests.clear();
+            HandlerList.unregisterAll(ear);
         }
     }
 

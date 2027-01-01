@@ -2,12 +2,15 @@ package plugapi
 
 import (
 	"math"
+	"net/netip"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -167,6 +170,47 @@ func TestToldFields(t *testing.T) {
 				t.Errorf("%s is saved", name)
 			}
 		}
+	})
+}
+
+// walker is the connection of somebody whose client is still being configured.
+type walker struct{ at netip.AddrPort }
+
+func (w walker) Remote() netip.AddrPort { return w.at }
+func (walker) Send(out.Message) error   { return nil }
+func (walker) Close(text.Text)          {}
+
+// TestModsAreTold asks for the mods of somebody before and after he comes into the world.
+func TestModsAreTold(t *testing.T) {
+	r := newRig(t)
+	who, link, _ := r.admit("Steve")
+	who.Mods = []port.Mod{{Name: "loader:api", Properties: []port.ModProperty{{Name: "loader:version", Value: "1.2"}}}, {Name: "a:b"}}
+	visitor := r.sessions.Receive(walker{link.Addr}, false).(*session.Visitor)
+	visitor.Rules(r.Context(), who, "")
+	guest := r.api.visitors.meet(visitor)
+	if _, err := r.sessions.Join(r.Context(), link, who); err != nil {
+		t.Fatal(err)
+	}
+	other := r.join("Alex")
+	r.do(func() {
+		core := r.api.Core()
+		for what, id := range map[string]int32{"guest": guest, "player": int32(r.sessions.ByName("Steve").Body().ID)} {
+			v, err := core.EntityMeta(id, "mods")
+			if err != nil {
+				t.Errorf("%s: %v", what, err)
+				continue
+			}
+			all := v.(*nbt.Compound)
+			about, _ := all.Compound("loader:api")
+			if version, _ := about.String("loader:version"); version != "1.2" || all.Len() != 2 {
+				t.Errorf("the mods of a %s are %s", what, nbt.Format(all))
+			}
+		}
+		if v, err := core.EntityMeta(other.id, "mods"); err != nil || v.(*nbt.Compound).Len() != 0 {
+			t.Errorf("a client without mods has %v, %v", v, err)
+		}
+		_, err := core.EntityMeta(guest-1, "mods")
+		r.wantErr("the mods of nobody", err, ErrGone)
 	})
 }
 

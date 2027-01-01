@@ -191,7 +191,19 @@ type Player struct {
 	Profile  Profile
 	Settings in.Settings
 	Brand    string
+	Mods     []Mod
 	Cookies  map[key.Key][]byte
+}
+
+// Mod is what a client says about a change of the game that it has.
+type Mod struct {
+	Name       key.Key
+	Properties []ModProperty
+}
+
+type ModProperty struct {
+	Name  key.Key
+	Value string
 }
 
 // Auth verifies a login: Mojang session service, Velocity or BungeeCord forwarding, or offline.

@@ -13,6 +13,14 @@ func TestNames(t *testing.T) {
 	}
 }
 
+func TestValid(t *testing.T) {
+	for name, want := range map[Key]bool{"minecraft:stone": true, "a-1.b_c:d/e": true, ":stone": true, "stone": false, "": false, "a/b:c": false, "a:b c": false, "a:B": false, "a:b:c": false} {
+		if name.Valid() != want {
+			t.Errorf("%q is valid: %v", name, !want)
+		}
+	}
+}
+
 func TestLookupsDoNotAllocate(t *testing.T) {
 	ids, found := map[Key]int{"minecraft:stone": 1}, 0
 	names := []string{"stone", "minecraft:stone"}
