@@ -2,12 +2,14 @@ package login
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 const (
@@ -22,6 +24,20 @@ const (
 	packAccepted   = 3
 	packDownloaded = 4
 )
+
+// What the game takes of a list of mods.
+const (
+	modsChannel   = "minecraft:mod_list"
+	firstWithMods = 779
+
+	maxMods          = 8192
+	maxModName       = 256
+	maxModProperties = 32
+	maxPropertyName  = 64
+	maxPropertyValue = 128
+)
+
+var errName = errors.New("not a name")
 
 // defaultSettings hold until the client sends its own.
 var defaultSettings = in.Settings{Locale: "en_us", ViewDistance: 2, ChatColors: true}
@@ -160,9 +176,12 @@ func (g *configuration) handle(id int32, r *wire.Reader) (done bool, err error) 
 	case in.settings:
 		g.player.Settings = readSettings(r)
 	case in.payload:
-		if r.Identifier() == brandChannel {
+		switch channel := r.Identifier(); {
+		case channel == brandChannel:
 			g.player.Brand = r.String(maxBrand)
-		} else {
+		case channel == modsChannel && g.Data.Version.Protocol >= firstWithMods:
+			g.player.Mods = readMods(r)
+		default:
 			r.Rest()
 		}
 	case in.alive:
@@ -210,6 +229,26 @@ func (g *configuration) handle(id int32, r *wire.Reader) (done bool, err error) 
 		return true, nil
 	}
 	return false, nil
+}
+
+func readMods(r *wire.Reader) []port.Mod {
+	mods := make([]port.Mod, r.Count(maxMods, 2))
+	for i := range mods {
+		mods[i].Name = readName(r, maxModName)
+		mods[i].Properties = make([]port.ModProperty, r.Count(maxModProperties, 2))
+		for j := range mods[i].Properties {
+			mods[i].Properties[j] = port.ModProperty{Name: readName(r, maxPropertyName), Value: r.String(maxPropertyValue)}
+		}
+	}
+	return mods
+}
+
+func readName(r *wire.Reader, limit int) key.Key {
+	name := key.Named(r.String(limit))
+	if !name.Valid() {
+		r.Fail(errName)
+	}
+	return name
 }
 
 func (g *configuration) sendRegistries(hasVanilla bool) {

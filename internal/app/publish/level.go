@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -43,6 +44,7 @@ type level struct {
 	nearby []nearby
 	sounds []byte
 	ahead  []nearby // before the blocks that changed, also in sounds
+	hushed []hush   // in this tick
 
 	viewers int
 	limited bool // the height counts for some of the entities that were here
@@ -57,6 +59,12 @@ type nearby struct {
 	from, to int
 }
 
+// hush is what has become of a block without clients being told.
+type hush struct {
+	at    geom.BlockPos
+	state registry.State
+}
+
 // cell is one chunk that somebody watches.
 type cell struct {
 	pos      geom.ChunkPos
@@ -69,6 +77,7 @@ type cell struct {
 	arrived  []*tracked // in this tick
 	left     []*tracked // in this tick
 	column   *world.Column
+	hushed   []hush // of column
 
 	events []byte // since the last publish, for everyone who has the chunk
 	frame  []byte
@@ -233,6 +242,12 @@ func (l *level) collect(p *Publisher) {
 			}
 		}
 	}
+	for _, h := range l.hushed {
+		if c := l.cells[h.at.Chunk()]; c != nil && c.column != nil {
+			c.hushed = append(c.hushed, h)
+		}
+	}
+	l.hushed = l.hushed[:0]
 	if l.veil != nil {
 		l.wakeTouched()
 	}
@@ -316,7 +331,7 @@ func (l *level) finish(p *Publisher) {
 		clear(c.left)
 		c.arrived, c.left, c.column, c.again = c.arrived[:0], c.left[:0], nil, false
 		c.events, c.frame, c.tail, c.light = trimmed(c.events), trimmed(c.frame), trimmed(c.tail), trimmed(c.light)
-		c.tiers = c.tiers[:0]
+		c.tiers, c.hushed = c.tiers[:0], c.hushed[:0]
 	}
 	if l.veil != nil {
 		l.veil.touched = l.veil.touched[:0]

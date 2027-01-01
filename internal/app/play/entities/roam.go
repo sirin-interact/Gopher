@@ -168,7 +168,11 @@ func (t *thought) hurries(speed float64) float64 {
 func (t *thought) float(g gait) bool {
 	m, b, k := t.m, t.b, t.m.kind
 	m.Fallen, m.mind.want.hopping = 0, false
-	b.Vel = overlay(b.Vel, glideKeeps, glideKeeps, glideKeeps)
+	keeps := glideKeeps
+	if k.roams >= flies && m.fluids.Water <= 0 && m.fluids.Lava <= 0 {
+		keeps = t.e.Keeps(keeps)
+	}
+	b.Vel = overlay(b.Vel, keeps, keeps, keeps)
 	if k.drifts && k.moves == nil || k.roams == flies { // live has pushed the others
 		m.fluids.Push(&b.Vel, t.w.room.fastLava, false)
 	}

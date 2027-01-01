@@ -168,7 +168,7 @@ public abstract class HostPluginManager implements PluginManager {
         requireEnabled(plugin, event);
         plugins.silence().listens(plugin, event);
         handlersOf(event).register(new HostListener(
-                listener, executor, priority, plugin, ignoreCancelled, plugins.indexOf(plugin), event));
+                listener, executor, priority, plugin, ignoreCancelled, plugins.indexOf(plugin), event, false));
         plugins.subscriptionsChanged();
     }
 

@@ -209,10 +209,10 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 	}
 	if c.bus.Wants(event.KindPlayerQuit) {
 		reason := QuitReasonDisconnected
-		switch translationOf(p.Fate()) {
-		case "disconnect.timeout":
+		switch fate := translationOf(p.Fate()); {
+		case fate == "disconnect.timeout":
 			reason = QuitReasonTimedOut
-		case "disconnect.packetError":
+		case fate == "disconnect.packetError", p.Cut():
 			reason = QuitReasonErroneousState
 		}
 		if x.kicked {
@@ -290,13 +290,24 @@ func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
 
 func (c crowd) Follows() bool { return c.bus.Wants(event.KindPlayerMove) }
 
+func (c crowd) ClientTicks() bool { return c.bus.Wants(event.KindClientTick) }
+
+func (c crowd) ClientTick(p *session.Player) {
+	if c.ClientTicks() {
+		x := c.clientTicks.Take()
+		defer c.clientTicks.Give(x)
+		x.P = idOf(p.Body())
+		c.bus.Fire(x)
+	}
+}
+
 func (c crowd) Moving(p *session.Player, to *session.Place) bool {
 	if !c.bus.Wants(event.KindPlayerMove) {
 		return true
 	}
 	body := p.Body()
-	e := c.moves.take()
-	defer c.moves.give(e)
+	e := c.moves.Take()
+	defer c.moves.Give(e)
 	e.P, e.From, e.Ground = idOf(body), at(int32(p.Level().Index), body.Body.Pos, body.Body.Rot), body.Body.OnGround
 	e.To = at(int32(to.Level.Index), to.Pos, to.Rot)
 	before := e.To

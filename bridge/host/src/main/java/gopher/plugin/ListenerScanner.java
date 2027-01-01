@@ -41,7 +41,7 @@ final class ListenerScanner {
             Class<? extends Event> event = method.getParameterTypes()[0].asSubclass(Event.class);
             listeners.computeIfAbsent(event, ignored -> new LinkedHashSet<>()).add(new HostListener(listener,
                     EventExecutor.create(method, event), handler.priority(), plugin, handler.ignoreCancelled(),
-                    index, event));
+                    index, event, true));
         }
         return listeners;
     }

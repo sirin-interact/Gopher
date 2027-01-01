@@ -179,6 +179,10 @@ func (b *Beings) Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
 	b.Ents.Spill(l, at, speed, s, throwPause)
 }
 
+func (b *Beings) Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
+	b.Ents.Spill(l, at, speed, s, 0)
+}
+
 func (b *Beings) Award(l *tick.Level, at geom.Vec3, points int32) { b.Ents.Award(l, at, points) }
 
 func (b *Beings) Stack(e *entity.Entity) item.Stack {

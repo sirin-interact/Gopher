@@ -121,6 +121,15 @@ func (s *Space) Fluids(state registry.State, p geom.BlockPos) (inWater, inLava f
 	return inWater, inLava
 }
 
+// Stream returns how high a fluid stands that is in the block at p, and where it runs. f is an index into Data.Fluids.
+func (s *Space) Stream(f uint16, p geom.BlockPos) (height float32, flow geom.Vec3) {
+	l := &s.shapes.fluids[f]
+	if l.kind == noFluid {
+		return 0, flow
+	}
+	return s.surface(l, p), s.flow(p, f, l)
+}
+
 // fluidAt returns an index into Data.Fluids.
 func (s *Space) fluidAt(p geom.BlockPos) uint16 {
 	state, _ := s.Blocks.Get(p)

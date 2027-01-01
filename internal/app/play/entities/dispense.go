@@ -226,13 +226,37 @@ func (s *Entities) wearer(d Dispenser, front geom.BlockPos) (*entity.Entity, int
 		case *Mannequin:
 			room = x.Gear[gear].Count <= 0 && gear != int(BodyArmor) && gear != int(Saddle)
 		case *Mob:
-			room = x.Gear[gear].Count <= 0 && (limited || x.kind != nil && s.Types.Info(e.Type).Is("Monster")) && x.wears(uint8(gear))
+			room = x.Gear[gear].Count <= 0 && robed(e, x, uint8(gear), limited)
 		}
 		if room {
 			return e, gear
 		}
 	}
 	return nil, 0
+}
+
+// robes tell whom dispensers dress.
+type robes uint8
+
+const (
+	robedGathering robes = iota // mounts in what is theirs, and everybody who picks things up
+	robedByHand                 // only who picks things up, also in what is theirs
+	robedAlways
+	robedNever // but in what is theirs
+)
+
+// robed reports whether a dispenser puts something on a mob. Limited is what names the kinds that wear it.
+func robed(e *entity.Entity, m *Mob, slot uint8, limited bool) bool {
+	if k := m.kind; k != nil {
+		switch {
+		case limited && k.wears != nil && k.robed != robedByHand && (slot == Saddle || slot == BodyArmor):
+			return k.wears(m, slot)
+		case k.robed == robedAlways || k.robed == robedNever:
+			return k.robed == robedAlways
+		}
+	}
+	may, _ := e.Extra.Bool(mayGather)
+	return may
 }
 
 func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {

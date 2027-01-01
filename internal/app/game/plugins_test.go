@@ -959,6 +959,16 @@ func TestPluginsHearOfClients(t *testing.T) {
 	swings := hear(h, func(e *event.PlayerSwing) { e.Cancelled = true })
 	a := r.join("Alice")
 	a.settle()
+	ticks := hear(h, func(e *event.ClientTick) {
+		if !r.server.Engine().OnTick() || r.server.Engine().InParallel() {
+			t.Error("client tick on a worker")
+		}
+	})
+	a.push(in.TickEnd{}, in.TickEnd{})
+	a.settle()
+	if id := int32(a.person().body.ID); len(*ticks) != 2 || (*ticks)[0].P != id || (*ticks)[1].P != id {
+		t.Errorf("client ticks for %d: %v", id, *ticks)
+	}
 	a.push(in.Settings{Locale: "de_de", ViewDistance: 3, SkinParts: 127}, in.Settings{Locale: "de_de", ViewDistance: 3, LeftHanded: true}, in.Settings{Locale: "de_de", ViewDistance: 4, LeftHanded: true},
 		in.ResourcePack{ID: [16]byte{7}, Status: 3})
 	a.settle()

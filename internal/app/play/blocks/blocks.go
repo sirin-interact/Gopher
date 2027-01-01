@@ -104,6 +104,8 @@ type Sky interface {
 type Audience interface {
 	Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message)
 	Chunk(l *tick.Level, at geom.ChunkPos, m out.Message)
+	// Hush keeps what a block is now from those who have its chunk. They hear of its next change.
+	Hush(l *tick.Level, at geom.BlockPos)
 }
 
 // Beings does to entities what blocks cause.
@@ -130,11 +132,12 @@ type Beings interface {
 	LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense) bool
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
-	// Withhold collects what Pop and Throw make in a level during a call instead of dropping it. Let drops such items.
+	// Withhold collects what Pop, Throw and Serve make in a level during a call instead of dropping it. Let drops such items.
 	Withhold(l *tick.Level, do func()) []*entity.Entity
 	Let(l *tick.Level, items []*entity.Entity)
-	// Throw makes an item that flies.
+	// Throw makes an item that flies. Serve is the same for one that can be picked up at once.
 	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
+	Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack)
 	// Award leaves experience.
 	Award(l *tick.Level, at geom.Vec3, points int32)
 	// Stack returns what a dropped item is, and the empty stack for all other entities.

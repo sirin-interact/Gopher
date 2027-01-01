@@ -726,7 +726,7 @@ func (m *manor) join(name string, l *tick.Level, at geom.Vec3) *resident {
 
 // quit lets a player leave the way the server does, and returns its file.
 func (r *resident) quit() *nbt.Compound {
-	r.screen.Close(container.Disconnected)
+	r.screen.Leave()
 	rides := nbt.NewCompound()
 	r.m.ents.TakeVehicle(r.Player, rides)
 	c := r.m.ents.SavePlayer(r.Player)
