@@ -347,3 +347,38 @@ func TestExperimentsBringTheirRules(t *testing.T) {
 	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:minecart_improvements", "minecraft:redstone_experiments"})
 	equal(t, "rule", d.GameRules[1], registry.GameRule{Default: 8, Min: 1, Max: 1000})
 }
+
+// FuzzDatapack loads a datapack with an overlay and any file in it. One that cannot be used is left out or named, and what is used can be sent.
+func FuzzDatapack(f *testing.F) {
+	const meta = `{"pack":{"min_format":129,"max_format":129},"features":{"enabled":["minecraft:trade_rebalance"]},"filter":{"block":[{"namespace":"mine.*","path":"recipe/.*"}]},
+		"overlays":{"entries":[{"directory":"over","formats":[100,200],"min_format":[129,1],"max_format":130}]}}`
+	for name, doc := range map[string]string{
+		"data/minecraft/worldgen/biome/plains.json": `{"temperature":1.5}`, "over/data/a/worldgen/biome/b/c.json": `{"temperature":-1}`, "data/a/damage_type/b.json": `[1,"a"]`,
+		"data/minecraft/tags/worldgen/biome/is_warm.json": `{"replace":true,"values":["#minecraft:is_warm",{"id":"a:b","required":false}]}`, "data/a/recipe/b.json": "null",
+		"data/minecraft/block_sound_set/a.json": `{"break":"a:b","volume":1}`,
+	} {
+		f.Add(meta, name, doc)
+	}
+	f.Add(`{"overlays":{"entries":[{"directory":"../x","formats":{"min_inclusive":-1,"max_inclusive":1e99}}]}}`, "data/a/b.json", "")
+	f.Fuzz(func(t *testing.T, meta, name, doc string) {
+		if !fs.ValidPath(name) || name == "." || name == metaFile || strings.ContainsRune(name, 0) {
+			return
+		}
+		d, _, err := loadWith(t, Datapack{Name: "test", FS: fstest.MapFS{metaFile: {Data: []byte(meta)}, name: {Data: []byte(doc)}}})
+		if err != nil {
+			return
+		}
+		for _, r := range d.Reg {
+			if r.Synced && len(r.Wire) != len(r.Keys) || r.Values != nil && len(r.Values) != len(r.Keys) {
+				t.Errorf("%s has %d keys, %d values and %d to send", r.Name, len(r.Keys), len(r.Values), len(r.Wire))
+			}
+		}
+		again, err := Unbundle("test", Bundle(d))
+		if err != nil {
+			t.Fatalf("the files cannot be handed on: %v", err)
+		}
+		if _, _, err := loadWith(t, again); err != nil {
+			t.Errorf("not loaded from there: %v", err)
+		}
+	})
+}
