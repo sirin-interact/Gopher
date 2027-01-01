@@ -74,21 +74,25 @@ public final class RareStates {
                     .put("face", side == null ? -1 : Places.number(side)).build());
         }
 
+        /** Below 0 when it does not do that now. */
+        private static int ticks(HostBlockState self, String what) {
+            return order(self, what, Compound.EMPTY) instanceof Number since ? since.intValue() : -1;
+        }
+
         public static int getShakingTicks(HostBlockState self) {
-            return order(self, "swings", Compound.EMPTY) instanceof Number ticks ? ticks.intValue() : 0;
+            return Math.max(ticks(self, "swings"), 0);
         }
 
         public static boolean isShaking(HostBlockState self) {
-            return getShakingTicks(self) > 0;
+            return ticks(self, "swings") >= 0;
         }
 
-        /** Raiders make a bell resound, and there are none. */
         public static boolean isResonating(HostBlockState self) {
-            return false;
+            return ticks(self, "hums") >= 0;
         }
 
         public static int getResonatingTicks(HostBlockState self) {
-            return 0;
+            return Math.max(ticks(self, "hums"), 0);
         }
     }
 

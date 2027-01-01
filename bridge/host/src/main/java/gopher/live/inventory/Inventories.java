@@ -129,6 +129,8 @@ public final class Inventories {
     private static String[] traits(String api) {
         return switch (api) {
             case "CraftingInventory" -> new String[] {SlotNames.Crafting.class.getName()};
+            case "FurnaceInventory" -> new String[] {SlotNames.Furnaces.class.getName()};
+            case "SmithingInventory" -> new String[] {SlotNames.Smithing.class.getName()};
             case "DoubleChestInventory" -> new String[] {SlotNames.DoubleChests.class.getName()};
             case "AnvilInventory" -> new String[] {AnvilTraits.OfInventory.class.getName(), AnvilTraits.class.getName()};
             case "MerchantInventory" -> new String[] {Merchants.Window.class.getName()};
