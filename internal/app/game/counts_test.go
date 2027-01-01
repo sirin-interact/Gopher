@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
@@ -40,6 +41,46 @@ func TestPluginsHearOfStatistics(t *testing.T) {
 		}
 		if heard != 2 {
 			t.Errorf("plugins heard of damage %d times", heard)
+		}
+	})
+}
+
+// TestOnlyTheRightToolMines breaks blocks as on the official server: what the tool is wrong for does not count as mined, what drops nothing may.
+func TestOnlyTheRightToolMines(t *testing.T) {
+	inHaste(t, 20, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		at, who := block.At(a.at()), a.person()
+		at.Z += 2
+		takes := false
+		h.On(event.KindBlockBreak, func(event.Event) {
+			if takes {
+				who.screen.Inv.Set(who.body.Held, item.Stack{})
+			}
+		})
+		for _, c := range []struct {
+			block, tool key.Key
+			mined       int32
+		}{
+			{"stone", "", 0}, {"stone", "wooden_shovel", 0}, {"stone", "wooden_pickaxe", 1}, {"iron_ore", "wooden_pickaxe", 0}, {"iron_ore", "stone_pickaxe", 1}, {"snow_block", "", 0},
+			{"snow_block", "wooden_shovel", 1}, {"glass", "", 1}, {"ice", "", 1}, {"gold_block", "stone_pickaxe", 0}, {"gold_block", "iron_pickaxe", 1},
+		} {
+			for _, takes = range []bool{false, true} { // a plugin takes the tool away
+				r.must(fmt.Sprintf("setblock %d %d %d minecraft:%s", at.X, at.Y, at.Z, c.block))
+				r.do(func() {
+					held := item.Stack{}
+					if c.tool != "" {
+						held = item.Stack{Item: itemOf(r.data, "minecraft:"+c.tool), Count: 1}
+					}
+					who.screen.Inv.Set(who.body.Held, held)
+					was := r.statistic(who.body, "minecraft:mined", "minecraft:"+c.block)
+					if !(works{r.Game}).Mine(who.body, at) {
+						t.Errorf("%s stays", c.block)
+					}
+					if n := r.statistic(who.body, "minecraft:mined", "minecraft:"+c.block) - was; n != c.mined {
+						t.Errorf("%s with %q, taken away %t: counted %d times, want %d", c.block, c.tool, takes, n, c.mined)
+					}
+				})
+			}
 		}
 	})
 }

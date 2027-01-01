@@ -299,6 +299,30 @@ func TestRefusedSnowball(t *testing.T) {
 	}
 }
 
+// On Paper 1.21.11 and 26.4.1 arrows that a plugin sets on fire light whom they hit.
+func TestPluginsLightArrows(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 65.2, Z: 3.5}, Way: geom.Vec3{Z: -1}, Force: 1})
+	equal(t, "it is lit", [2]any{SetFire(arrow, 100), Fire(arrow)}, [2]any{true, int32(100)})
+	b.pass(1)
+	equal(t, "it looks so", arrow.Flag(b.known.flags, flagBurning), true)
+	b.pass(4)
+	equal(t, "Anna burns", p.Fire > 80, true)
+}
+
+// On Paper 1.21.11 and 26.4.1 zombies that attack for a plugin do what their swords do.
+func TestPluginsLetMobsHit(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	zombie, z := b.put("zombie", 1.5, 64, 0.5)
+	cow, m := b.put("cow", 0.5, 64, 0.5)
+	z.Gear[MainHand] = b.spelledWith("diamond_sword", map[string]int32{"fire_aspect": 2})
+	m.SetBase(b.known.maxHealth, 100)
+	m.Health = 100
+	b.LetHit(zombie, cow)
+	equal(t, "the cow burns and is hurt", [2]any{m.Fire, m.Health < 100}, [2]any{int32(160), true})
+}
+
 // In the official 1.21.11 and 26.4.1 a burning arrow sets on fire whom it hurts, also by 0, and nobody else.
 func TestWhomBurningArrowsKindle(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})

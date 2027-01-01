@@ -99,6 +99,7 @@ public final class MemoryCore implements Link {
     private static final int WORDS = 910;
     private static final String FORCED = "forced:";
     private static final int SERVER_LINKS = 813;
+    private static final int HIT = 836;
 
     /** What everybody whose client is still being configured says about it. */
     public final Map<String, Object> guests = new ConcurrentHashMap<>();
@@ -1064,6 +1065,8 @@ public final class MemoryCore implements Link {
             case 8 -> {
                 if (op == SERVER_LINKS) {
                     out.list(List.<String>of(), Out::str);
+                } else if (op == HIT) {
+                    tell(in.i32() + " hits " + in.i32());
                 } else {
                     extras.run(op, in, out);
                 }

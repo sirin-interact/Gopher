@@ -13,7 +13,7 @@ func TestTallWorlds(t *testing.T) {
 		limit  int64
 		height int32
 		helper int64 // MiB
-	}{{64 * gib, 384, 768}, {64 * gib, 2032, 1472}, {64 * gib, 4064, 2304}, {8 * gib, 4064, 2048}, {gib, 4064, 384}} {
+	}{{64 * gib, 384, 3072}, {64 * gib, 4064, 3072}, {8 * gib, 384, 1600}, {8 * gib, 2032, 1600}, {8 * gib, 4064, 2048}, {4 * gib, 384, 768}, {gib, 4064, 384}} {
 		s := WithoutPlugins(c.limit).Share(c.limit)
 		s.Tall(c.height)
 		s.Tall(256)
@@ -37,8 +37,10 @@ func TestShares(t *testing.T) {
 		{2 * gib, false, 512, 735, false},
 		{2 * gib, true, 384, 68, true},
 		{4 * gib, true, 768, 1004, false},
-		{8 * gib, true, 768, 3185, false},
-		{64 * gib, false, 768, 46725, false},
+		{8 * gib, true, 1024, 2985, false},
+		{14 * gib, true, 2048, 5458, false},
+		{14 * gib, false, 3008, 7730, false},
+		{64 * gib, false, 3072, 44928, false},
 	} {
 		p := WithoutPlugins(c.limit)
 		if c.plugins {

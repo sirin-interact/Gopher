@@ -432,6 +432,14 @@ final class EntityChecks {
         same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
     }
 
+    /** What it holds counts as in a hit of its own. */
+    public static void mobsHitForPlugins() {
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        Cow cow = world().spawn(place(), Cow.class);
+        zombie.attack(cow);
+        holds(core.sent().contains(zombie.getEntityId() + " hits " + cow.getEntityId()), "a hit");
+    }
+
     public static void arrowsAndStingersHaveSeparateCooldowns() {
         Cow cow = world().spawn(place(), Cow.class);
         for (LivingEntity who : List.<LivingEntity>of(player("Alice"), cow)) {

@@ -205,12 +205,15 @@ type mining struct {
 }
 
 func (m mining) Breaking(p blocks.Player, b *blocks.Break) bool {
+	suits := m.game.blocks.Harvests(p.Held(false), b.State) // before a plugin gives the player something else
 	if !m.Listener.Breaking(p, b) {
 		return false
 	}
 	if who := m.game.personOf(p.Body()); who != nil && !who.Creative() {
 		id := m.game.data.States[b.State].Block
-		who.count(mined, m.game.data.Blocks[id].Key, 1)
+		if suits {
+			who.count(mined, m.game.data.Blocks[id].Key, 1)
+		}
 		if m.game.data.Tagged("minecraft:block", "minecraft:guarded_by_piglins", id) {
 			m.game.entities.AngerPiglins(who.body, b.Pos, false)
 		}

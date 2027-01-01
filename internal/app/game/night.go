@@ -138,6 +138,9 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	}
 	g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	g.countSleepers(place)
+	if _, possible := g.enoughSleepers(place, 0); !possible && place.sky.open {
+		p.Tell(translated("sleep.not_possible"), true)
+	}
 	return true
 }
 
@@ -216,7 +219,7 @@ func (g *Game) countSleepers(l *land) {
 	}
 	l.sleepers = asleep
 	needed, possible := g.enoughSleepers(l, all)
-	if all <= 1 || !possible || !l.sky.open {
+	if all == 0 || !possible || !l.sky.open {
 		return
 	}
 	m := translated("sleep.players_sleeping", asleep, needed)
@@ -237,6 +240,7 @@ func (g *Game) endNight(l *land) {
 	for _, p := range g.people {
 		if p.bed != nil && p.bed.level == l.level {
 			g.entities.WakeUp(p.body)
+			_, l.sleepers, _ = g.awake(l) // nobody is told of it in the morning
 			g.leaveBed(p)
 		}
 	}
