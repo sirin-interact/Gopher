@@ -367,7 +367,8 @@ func (s *Store) copyOf(k regionKey, i int, foreign bool, b *buffers) (record, er
 	return rec, nil
 }
 
-// forget empties the files aside of a region and then deletes them. Where that does not work, their empty tables do no harm.
+// forget empties the files aside of a region and then deletes them. Where that does not work, their empty tables do no harm, and the next
+// server tries it again.
 func (s *Store) forget(at area) error {
 	for _, kind := range kinds { // the blocks first, because without them nobody looks for the rest
 		all, err := s.indicesIn(s.aside.file(at, kind))
@@ -388,12 +389,12 @@ func (s *Store) forget(at area) error {
 	s.aside.mu.Lock()
 	delete(s.aside.full, at)
 	s.aside.mu.Unlock()
-	_ = s.files.disk.remove(s.aside.before(at))
-	for _, kind := range kinds {
+	for _, kind := range slices.Backward(kinds[:]) { // find looks for the blocks
 		k := s.aside.file(at, kind)
 		s.files.drop(k)
 		_ = s.files.disk.remove(k.name())
 	}
+	_ = s.files.disk.remove(s.aside.before(at))
 	if len(s.aside.areas(at.dim)) == 0 {
 		for _, kind := range kinds {
 			_ = s.files.disk.remove(s.aside.file(at, kind).dir)

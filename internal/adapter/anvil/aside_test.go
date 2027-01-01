@@ -192,7 +192,10 @@ func TestDiskFailsWhileChunksComeBack(t *testing.T) {
 		}
 		must(t, f.Return(background, f.dim, false))
 		f.checkNumbers(t, "after "+when, numbersAside)
-		f.disk.checkNothingAside(t, "after "+when)
+		next := fixtureOn(t, f.disk, 5141, keepAside) // which deletes what could not be deleted
+		must(t, next.Return(background, next.dim, false))
+		next.checkNumbers(t, "a server after "+when, numbersAside)
+		f.disk.checkNothingAside(t, "a server after "+when)
 	}
 }
 
