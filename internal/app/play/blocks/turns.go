@@ -199,6 +199,9 @@ func (l *level) runTickers() {
 					}
 					continue
 				}
+				if t.store != nil && t.period == 0 && !t.missed {
+					t.passed, t.missed = a.last, true
+				}
 				a.wake(i)
 			}
 			l.runTicker(t)
@@ -249,7 +252,7 @@ func (l *level) compactTickers(base int) {
 		t := l.tickers[i]
 		t.slot = i
 		a.track(t)
-		if t.asleep {
+		if t.asleep && !t.missed {
 			a.wait(t, a.last)
 		}
 	}

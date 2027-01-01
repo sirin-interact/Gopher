@@ -405,6 +405,32 @@ func TestVisitorsDuringBlockEntityTurns(t *testing.T) {
 	}
 }
 
+// TestHopperThatHadNoTurn wakes a hopper whose chunk was at rest when its turn came. It waits like one that has not had a turn.
+func TestHopperThatHadNoTurn(t *testing.T) {
+	resting := false
+	s := newScene(t, func(e *Env) {
+		e.Active = func(_ *tick.Level, p geom.ChunkPos) bool { return !resting || p.X != 1 }
+	}).floor()
+	sleeper, clock, giver := p3(16, 1, 0), p3(0, 1, 4), p3(15, 1, 0)
+	s.put(sleeper, "hopper")
+	s.put(clock, "furnace")
+	s.put(giver, "hopper[facing=east]")
+	s.run(2)
+	resting = true
+	for (s.l.world.Time+1)%sureEvery != 0 {
+		s.run(1)
+	}
+	s.l.kind(s.l.get(clock)).run = func(*level, pos, state, blockEntity) {
+		resting = false // as when a plugin brings a player here
+		s.stock(giver, 0, "stone", 1)
+	}
+	s.l.wakeAt(clock)
+	s.run(1)
+	if d := s.l.peek(sleeper); s.count(sleeper) != 1 || d.cooldown != s.l.settings.HopperPause {
+		t.Fatalf("holds %d, waits for %d ticks", s.count(sleeper), d.cooldown)
+	}
+}
+
 // TestSleepersSeeChunksThatComeBack has a hopper at the border of a chunk that is not loaded.
 func TestSleepersSeeChunksThatComeBack(t *testing.T) {
 	s := newScene(t).floor()
