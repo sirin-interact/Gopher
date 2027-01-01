@@ -409,7 +409,7 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 		list = append(list, x)
 	}
 	if level, ok := nbt.AsInt64(s.part(st, omenPart)); ok {
-		list = append(list, Effect{ID: s.data.ID(effectTypes, "minecraft:bad_omen"), Level: int32(level), Ticks: omenLasts, Flags: Visible | Icon})
+		list = append(list, Effect{ID: s.data.ID(effectTypes, "minecraft:bad_omen"), Level: int32(level), Ticks: omenLasts, Flags: Icon})
 	}
 	why := ByFood
 	switch s.data.Items[st.Item].Key {
@@ -759,10 +759,13 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 		shot.Pickup = CreativeOnly
 	}
 	shot.Thrown, shot.costs = &Throw{Item: st, Uses: true}, &price{p, slot, st}
-	if s.ShootFrom(p.Entity, shot, 0) == nil {
+	thrown := s.ShootFrom(p.Entity, shot, 0)
+	if thrown == nil {
 		return false
 	}
-	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
+	if quiet, _ := p.Meta[s.known.silent].(bool); !quiet && alive(thrown) {
+		s.farmTellsAs(thrown, sourcePlayers, "minecraft:item.trident.throw", 1, 1)
+	}
 	s.tally(p, st)
 	return true
 }
