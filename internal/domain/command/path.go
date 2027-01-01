@@ -226,7 +226,12 @@ func (p *Path) change(root *nbt.Compound, sets bool, room func(size int) error, 
 	put := editor{create: create, sets: sets, builds: create}
 	put.leaf = func(old any) (any, bool) {
 		now := answers[0]
-		if answers = answers[1:]; old == nil || put.made && sets || !nbt.Equal(old, now) {
+		answers = answers[1:]
+		made, whole := now.(*nbt.Compound)
+		switch {
+		case old == nil && !sets && whole && made.Len() == 0: // merging nothing makes the compound, but does not count
+			put.built++
+		case old == nil || put.made && sets || !nbt.Equal(old, now):
 			put.changed++
 		}
 		return now, true
@@ -344,6 +349,10 @@ func (e *editor) elements(v any, parts []part) any {
 	if q.index != nil {
 		return e.element(v, *q.index, parts[1:])
 	}
+	_, free := v.(*nbt.List)
+	if !free && q.match != nil { // arrays have no compounds and get none
+		return v
+	}
 	old, ok := Elements(v)
 	if !ok {
 		return v
@@ -352,21 +361,29 @@ func (e *editor) elements(v any, parts []part) any {
 	var items []any
 	met, changed, built := false, e.changed, e.built
 	for _, x := range old {
-		keep := true
-		if q.match == nil || e.covers(x, q) {
-			met = true
-			x, keep = e.inside(v, x, parts[1:])
+		if q.match != nil && !e.covers(x, q) {
+			items = append(items, x)
+			continue
 		}
-		if keep {
+		met = true
+		x, keep, fits := e.inside(v, x, parts[1:])
+		switch {
+		case !fits: // it is lost, but does not count
+			e.built++
+		case keep:
 			items = append(items, x)
 		}
 	}
-	if !met && !(e.sets && q.match != nil && len(parts) == 1 && len(old) > 0) && e.may(q) {
+	if !met && (free || len(parts) == 1) && !(e.sets && q.match != nil && len(parts) == 1 && len(old) > 0) && e.may(q) {
 		e.made = true
 		if e.builds && (len(parts) > 1 || q.match != nil) {
 			e.built++
 		}
-		if x, keep := e.inside(v, q.begin(parts[1:]), parts[1:]); keep && x != nil {
+		x, keep, fits := e.inside(v, q.begin(parts[1:]), parts[1:])
+		switch {
+		case !fits && e.sets: // this counts, though the array stays empty
+			e.changed++
+		case fits && keep && x != nil:
 			items = append(items, x)
 		}
 		e.made = false
@@ -374,26 +391,21 @@ func (e *editor) elements(v any, parts []part) any {
 	if e.changed == changed && e.built == built {
 		return v
 	}
-	now, ok := WithElements(v, items)
-	if !ok {
-		e.changed, e.built = changed, built
-		return v
-	}
+	now, _ := WithElements(v, items)
 	return now
 }
 
-// inside is edit for an element of a list or an array. Arrays turn a number into their own kind.
-func (e *editor) inside(list, old any, rest []part) (any, bool) {
-	before := e.changed
-	now, keep := e.edit(old, rest)
-	if _, free := list.(*nbt.List); free || !keep || e.changed == before {
-		return now, keep
+// inside is edit for an element of a list or an array. Arrays turn a number into their own kind, nothing else fits there.
+func (e *editor) inside(list, old any, rest []part) (now any, keep, fits bool) {
+	changed, built := e.changed, e.built
+	now, keep = e.edit(old, rest)
+	if _, free := list.(*nbt.List); free || !keep || e.changed == changed && e.built == built {
+		return now, keep, true
 	}
-	held, ok := Held(list, now)
-	if !ok {
-		return now, true
+	if now, fits = Held(list, now); !fits {
+		e.changed, e.built = changed, built
 	}
-	return held, true
+	return now, true, fits
 }
 
 // element is elements for a single one. Long lists are not copied for it.
@@ -403,9 +415,9 @@ func (e *editor) element(v any, index int, rest []part) any {
 		return v
 	}
 	changed, built := e.changed, e.built
-	now, keep := e.inside(v, old, rest)
+	now, keep, fits := e.inside(v, old, rest)
 	switch {
-	case e.changed == changed && e.built == built || keep && setElement(v, i, now):
+	case !fits || e.changed == changed && e.built == built || keep && setElement(v, i, now):
 		return v
 	case !keep:
 		return e.without(v, i)
@@ -413,11 +425,8 @@ func (e *editor) element(v any, index int, rest []part) any {
 	items, _ := Elements(v)
 	e.moved += len(items)
 	items[i] = now
-	if list, ok := WithElements(v, items); ok {
-		return list
-	}
-	e.changed, e.built = changed, built
-	return v
+	list, _ := WithElements(v, items)
+	return list
 }
 
 // elementAt returns one element of a list or an array. A negative index counts from the end.
