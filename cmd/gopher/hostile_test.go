@@ -736,7 +736,9 @@ func testThieves(t *testing.T, k *kit) {
 		who.send("container_close", func(w *wire.Writer) { w.VarInt(0) })
 		r.command("tp " + who.name + " " + here)
 		r.command("tp @e[type=item] " + who.name)
-		if r.expect(regexp.MustCompile(`Teleported (\d+ entities|\[?\w[^\n]*) to (Mallory|Trudy)\n|No entity was found`), patience) == "No entity was found" {
+		r.command("execute unless entity @e[type=item] run say The ground is empty")
+		r.command("execute if entity @e[type=item] run say The ground is full")
+		if r.expect(regexp.MustCompile(`The ground is (empty|full)`), patience) == "The ground is empty" {
 			break
 		}
 		if i > 100 {
