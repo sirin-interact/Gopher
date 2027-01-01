@@ -11,7 +11,8 @@ func init() { kinds["huge_fungus"] = (*Book).fungus }
 // fungus is a tree of the nether, with a hat that frays out below. From that of the crimson forest vines hang.
 type fungus struct {
 	ground, stem, hat, decor State
-	gives                    predicate
+	gives                    predicate // what the stem takes the place of, besides soft
+	soft                     *Set      // what all of it takes the place of
 	vine                     State
 	ends                     [26]State // the lowest block of a vine by its age
 	vines, planted           bool
@@ -32,6 +33,7 @@ func (b *Book) fungus(o *object) (Feature, error) {
 	if f.planted {
 		o.fail(o.unknown("one that a player has planted")) // no biome has it
 	}
+	f.soft = b.Tag("minecraft:replaceable")
 	f.vines = b.Block(f.hat) == b.Block(wart)
 	for i := range f.ends {
 		f.ends[i] = b.With(vine, "age", strconv.Itoa(i))
@@ -59,7 +61,7 @@ func (f *fungus) Place(a *Area, r random.Source, x, y, z int32) bool {
 		for dz := -thick; dz <= thick; dz++ {
 			corner := thick > 0 && dx != 0 && dz != 0
 			for h := range height {
-				if p := a.Get(x+dx, y+h, z+dz); a.IsAir(p) || f.gives.test(a, x+dx, y+h, z+dz) {
+				if f.soft.Has(a.Get(x+dx, y+h, z+dz)) || f.gives.test(a, x+dx, y+h, z+dz) {
 					if !corner || r.Float() < 0.1 {
 						a.Set(x+dx, y+h, z+dz, f.stem)
 					}
@@ -83,7 +85,7 @@ func (f *fungus) Place(a *Area, r random.Source, x, y, z int32) bool {
 				rimX, rimZ := dx == -wide || dx == wide, dz == -wide || dz == wide
 				inside := !rimX && !rimZ && h != height
 				px, py, pz := x+dx, y+h, z+dz
-				if !a.IsAir(a.Get(px, py, pz)) {
+				if !f.soft.Has(a.Get(px, py, pz)) {
 					continue
 				}
 				switch {
