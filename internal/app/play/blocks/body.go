@@ -212,14 +212,13 @@ func (l *level) fall(p pos, s state) *Falling {
 		return nil
 	}
 	e := b.env.Beings.Spawn(l.Level, b.known.falling, at, geom.Vec3{}, f)
-	if e == nil {
-		return nil
-	}
 	if l.get(p) != was { // or there would be two of it
-		b.env.Beings.Erase(e, "DESPAWN")
+		l.takeBack(e)
 		return nil
 	}
-	l.remove(p, notify)
+	if l.remove(p, notify); e == nil { // somebody has refused what the block was to become
+		return nil
+	}
 	l.bodies = append(l.bodies, e)
 	return f
 }
@@ -433,14 +432,22 @@ func (l *level) lights(p pos, s state, why Fuse, by being, from pos) bool {
 	return !l.flag("minecraft:tnt_explodes") || l.b.env.Listener.Lighting(l.place(p, s), why, by, from) && l.get(p) == s
 }
 
-// detonate replaces the TNT at p by a lit one. It is false when nothing comes of that, or when a listener has put something else there.
+// takeBack erases what a block was about to become, if that has come at all.
+func (l *level) takeBack(e being) {
+	if e != nil {
+		l.b.env.Beings.Erase(e, "DESPAWN")
+	}
+}
+
+// detonate replaces the TNT at p by a lit one. When somebody refuses that one, the block is gone all the same. It is false when a listener has put
+// something else there.
 func (l *level) detonate(p pos, s state, by being) bool {
-	e := l.prime(p, by, primeFuse)
-	if e == nil {
+	if !l.flag("minecraft:tnt_explodes") {
 		return false
 	}
+	e := l.prime(p, by, primeFuse)
 	if l.get(p) != s { // or there would be two of it
-		l.b.env.Beings.Erase(e, "DESPAWN")
+		l.takeBack(e)
 		return false
 	}
 	l.remove(p, notify)
@@ -535,11 +542,18 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !l.spend(c) || !l.detonate(p, s, c.By.Body()) {
+	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !c.pays() || !l.detonate(p, s, c.By.Body()) {
 		return refused
 	}
+	spark := ByFireball
 	if id == k.flint {
+		spark = ByFlint
 		l.wearOut(c, 1)
+	} else {
+		l.spend(c)
+	}
+	if l.b.data.Version.Protocol >= hearsFlint {
+		l.strikes(p, spark, c.By)
 	}
 	return done
 }

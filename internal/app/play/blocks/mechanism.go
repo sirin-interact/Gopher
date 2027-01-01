@@ -273,8 +273,8 @@ func (l *level) bendTo(p pos, s state, to pos) {
 		shape = block.RailNorthWest
 	case bends && goes[geom.North] && goes[geom.East] && !goes[geom.South] && !goes[geom.West]:
 		shape = block.RailNorthEast
-	case (goes[geom.West] || goes[geom.East]) && !goes[geom.North] && !goes[geom.South]:
-		shape = block.RailEastWest
+	case (goes[geom.West] || goes[geom.East]) && !(bends && (goes[geom.North] || goes[geom.South])):
+		shape = block.RailEastWest // rails that cannot bend prefer it
 	}
 	l.set(p, l.b.table.With(s, block.Shape, l.climb(p, shape)), notify)
 }
@@ -593,10 +593,8 @@ func (l *level) bellHit(s state, side face, y float64) bool {
 
 func targetPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
 
+// struckTarget counts every hit, but one that comes while the block still gives power changes nothing of it.
 func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
-	if l.b.table.Is(s, block.Power) || l.waits(p, s) {
-		return
-	}
 	// The closer to the middle, the stronger.
 	x, y, z := frac(at.X)-0.5, frac(at.Y)-0.5, frac(at.Z)-0.5
 	off := 0.0
@@ -617,8 +615,10 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	if l.isArrow(by) {
 		delay = 20
 	}
-	l.set(p, l.b.table.With(s, block.Power, power), notify)
-	l.schedule(p, s, delay)
+	if !l.b.table.Is(s, block.Power) && !l.waits(p, s) {
+		l.set(p, l.b.table.With(s, block.Power, power), notify)
+		l.schedule(p, s, delay)
+	}
 	l.countBehind(by, "minecraft:target_hit")
 	l.feat(p, s, TargetHit, "", power, nil)
 }

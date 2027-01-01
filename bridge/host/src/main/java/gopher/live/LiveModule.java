@@ -32,6 +32,7 @@ import gopher.live.inventory.Inventories;
 import gopher.live.inventory.MenuBuilder;
 import gopher.live.map.Maps;
 import gopher.live.player.HostBanList;
+import gopher.live.player.HostPlayer;
 import gopher.live.player.Players;
 import gopher.live.progress.Advancements;
 import gopher.live.recipe.Choices;
@@ -191,9 +192,11 @@ public final class LiveModule implements LiveObjects {
             return;
         }
         enter();
+        Live.leavers().eventBegins();
         try {
             events.dispatch(event);
         } finally {
+            Live.leavers().eventEnds();
             leave();
         }
     }
@@ -241,8 +244,12 @@ public final class LiveModule implements LiveObjects {
             Live.entities().moved(entity, last);
             return;
         }
+        HostEntity known = Live.entities().known(entity);
         Live.players().gone(entity);
         Live.entities().gone(entity, why, last, health, maxHealth);
+        if (known instanceof HostPlayer player) {
+            Live.leavers().left(player);
+        }
     }
 
     @Override
@@ -273,6 +280,7 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void heartbeat(long tick) {
         live.tick((int) tick);
+        Live.leavers().tickBegins();
         server.clock().tick();
         events.tickBegins((int) tick);
         server.getMobGoals().tick();

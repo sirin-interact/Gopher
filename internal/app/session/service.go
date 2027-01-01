@@ -217,19 +217,22 @@ type Service struct {
 	visiting sync.Mutex
 	visitors map[*Visitor]struct{} // whose clients are being configured
 
-	now      uint64
-	began    time.Duration             // the tick, on the clock of opt.Now
-	elapsed  int                       // ticks of the clients since the one before
-	players  []*Player                 // in the order they joined
-	byLevel  map[*tick.Level][]*Player // in the order they entered each level
-	online   atomic.Pointer[[]*Player]
-	byBody   map[entity.ID]*Player
-	byID     map[[16]byte]*Player
-	handlers map[reflect.Type]func(*Player, in.Message)
-	turns    []*Player
-	strolls  []stroll // by turn
-	static   []*buf.Frame
-	said     said
+	now       uint64
+	began     time.Duration             // the tick, on the clock of opt.Now
+	elapsed   int                       // ticks of the clients since the one before
+	players   []*Player                 // in the order they joined
+	dismissed []*Player                 // who leave as soon as what goes on is over
+	byLevel   map[*tick.Level][]*Player // in the order they entered each level
+	online    atomic.Pointer[[]*Player]
+	byBody    map[entity.ID]*Player
+	byID      map[[16]byte]*Player
+	handlers  map[reflect.Type]func(*Player, in.Message)
+	turns     []*Player
+	strolls   []stroll // by turn
+	follows   bool     // the workers leave moves that reach the event threshold to Run
+	tickEnds  bool     // likewise for the end of a client's tick
+	static    []*buf.Frame
+	said      said
 }
 
 var (
@@ -276,9 +279,31 @@ func New(o Options) *Service {
 }
 
 // Attach registers the input phase with the engine.
-func (s *Service) Attach(e interface{ AddInput(tick.Serial) }) { e.AddInput(s) }
+func (s *Service) Attach(e interface {
+	AddInput(tick.Serial)
+	AddEnd(tick.Serial)
+}) {
+	e.AddInput(s)
+	e.AddEnd(farewells{s})
+}
 
 func (s *Service) Name() string { return "players" }
+
+// farewells is the system that ends the sessions of those who were sent away while something was going on.
+type farewells struct{ s *Service }
+
+func (farewells) Name() string     { return "farewells" }
+func (f farewells) Run(*tick.Tick) { f.s.partAll() }
+
+func (s *Service) partAll() {
+	for len(s.dismissed) > 0 { // those who hear of one may send away others
+		list := s.dismissed
+		s.dismissed = nil
+		for _, p := range list {
+			p.parts()
+		}
+	}
+}
 
 // Handle registers who deals with a message that sessions leave to the game. Confirming block changes is not part of that.
 func Handle[M in.Message](s *Service, f func(*Player, M)) {
@@ -432,15 +457,18 @@ const (
 // Items prepares a tick, in which Run handles what the players sent since the last one.
 func (s *Service) Items(t *tick.Tick) int {
 	s.now = t.Number
+	s.partAll()
 	s.elapsed = int((s.opt.Now() - s.began) / clientTick)
 	s.began += time.Duration(s.elapsed) * clientTick
 	s.passage.tick()
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	s.strolls = append(s.strolls[:0], make([]stroll, len(s.turns))...)
-	if s.events.Follows() || !s.opt.Game.Strolls() {
+	if !s.opt.Game.Strolls() {
 		return 0
 	}
+	s.follows = s.events.Follows()
+	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	return (len(s.turns) + playersPerItem - 1) / playersPerItem
 }
 

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -102,6 +101,11 @@ func (d *Decoder) Vec() geom.Vec3 { return geom.Vec3{X: d.Finite(), Y: d.Finite(
 
 func (d *Decoder) Rot() geom.Rot { return geom.Rot{Yaw: d.Finite32(), Pitch: d.Finite32()} }
 
+// anyVec and anyRot leave it to the receiver to refuse what is not finite.
+func (d *Decoder) anyVec() geom.Vec3 { return geom.Vec3{X: d.F64(), Y: d.F64(), Z: d.F64()} }
+
+func (d *Decoder) anyRot() geom.Rot { return geom.Rot{Yaw: d.F32(), Pitch: d.F32()} }
+
 func (d *Decoder) Pos() geom.BlockPos {
 	x, y, z := d.BlockPos()
 	return geom.BlockPos{X: x, Y: y, Z: z}
@@ -119,27 +123,7 @@ func (d *Decoder) Identifier() string {
 
 func (d *Decoder) Key() key.Key { return key.Key(d.Identifier()) }
 
-func validKey(s string) bool {
-	namespace, path, ok := strings.Cut(s, ":")
-	if !ok {
-		return false
-	}
-	for i := range len(namespace) {
-		if !keyChar(namespace[i]) {
-			return false
-		}
-	}
-	for i := range len(path) {
-		if !keyChar(path[i]) && path[i] != '/' {
-			return false
-		}
-	}
-	return true
-}
-
-func keyChar(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
-}
+func validKey(s string) bool { return key.Key(s).Valid() }
 
 // ID reads an entry that must exist in the registry.
 func (d *Decoder) ID(reg key.Key) registry.ID {

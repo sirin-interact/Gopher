@@ -1,6 +1,9 @@
+io/papermc/paper/entity/Frictional.getFrictionState()Lnet/kyori/adventure/util/TriState;
+io/papermc/paper/entity/Frictional.setFrictionState(Lnet/kyori/adventure/util/TriState;)V
 net/kyori/adventure/audience/Audience.sendMessage(Lnet/kyori/adventure/chat/SignedMessage;Lnet/kyori/adventure/chat/ChatType$Bound;)V
 net/kyori/adventure/audience/Audience.sendMessage(Lnet/kyori/adventure/text/Component;)V
 net/kyori/adventure/audience/Audience.sendMessage(Lnet/kyori/adventure/text/ComponentLike;)V
+net/kyori/adventure/sound/Sound$Source$Provider.soundSource()Lnet/kyori/adventure/sound/Sound$Source;
 org/bukkit/BanList.addBan(Ljava/lang/String;Ljava/lang/String;Ljava/util/Date;Ljava/lang/String;)Lorg/bukkit/BanEntry;
 org/bukkit/BanList.pardon(Ljava/lang/String;)V
 org/bukkit/Chunk.getBlock(III)Lorg/bukkit/block/Block;
@@ -43,6 +46,7 @@ org/bukkit/OfflinePlayer.setStatistic(Lorg/bukkit/Statistic;I)V
 org/bukkit/OfflinePlayer.setStatistic(Lorg/bukkit/Statistic;Lorg/bukkit/Material;I)V
 org/bukkit/OfflinePlayer.setStatistic(Lorg/bukkit/Statistic;Lorg/bukkit/entity/EntityType;I)V
 org/bukkit/RegionAccessor.generateTree(Lorg/bukkit/Location;Ljava/util/Random;Lorg/bukkit/TreeType;Ljava/util/function/Predicate;)Z
+org/bukkit/RegionAccessor.getFluidData(III)Lio/papermc/paper/block/fluid/FluidData;
 org/bukkit/RegionAccessor.getHighestBlockYAt(II)I
 org/bukkit/RegionAccessor.getKey()Lorg/bukkit/NamespacedKey;
 org/bukkit/RegionAccessor.getMoonPhase()Lio/papermc/paper/world/MoonPhase;
@@ -321,9 +325,11 @@ org/bukkit/boss/BossBar.setStyle(Lorg/bukkit/boss/BarStyle;)V
 org/bukkit/boss/BossBar.setTitle(Ljava/lang/String;)V
 org/bukkit/boss/BossBar.setVisible(Z)V
 org/bukkit/entity/AbstractHorse.getInventory()Lorg/bukkit/inventory/AbstractHorseInventory;
+org/bukkit/entity/AbstractHorse.getVariant()Lorg/bukkit/entity/Horse$Variant;
 org/bukkit/entity/AbstractHorse.setDomestication(I)V
 org/bukkit/entity/AbstractHorse.setJumpStrength(D)V
 org/bukkit/entity/AbstractHorse.setMaxDomestication(I)V
+org/bukkit/entity/AbstractSkeleton.getSkeletonType()Lorg/bukkit/entity/Skeleton$SkeletonType;
 org/bukkit/entity/Ageable.isAdult()Z
 org/bukkit/entity/Ageable.setAdult()V
 org/bukkit/entity/Ageable.setAge(I)V
@@ -333,6 +339,7 @@ org/bukkit/entity/Ageable.setBreed(Z)V
 org/bukkit/entity/Animals.setLoveModeTicks(I)V
 org/bukkit/entity/AreaEffectCloud.getBasePotionData()Lorg/bukkit/potion/PotionData;
 org/bukkit/entity/AreaEffectCloud.hasCustomEffects()Z
+org/bukkit/entity/Armadillo.getState()Lorg/bukkit/entity/Armadillo$State;
 org/bukkit/entity/Arrow.getBasePotionData()Lorg/bukkit/potion/PotionData;
 org/bukkit/entity/Arrow.getBasePotionType()Lorg/bukkit/potion/PotionType;
 org/bukkit/entity/Axolotl.setPlayingDead(Z)V
@@ -343,6 +350,7 @@ org/bukkit/entity/Bee.setCannotEnterHiveTicks(I)V
 org/bukkit/entity/Bee.setHasNectar(Z)V
 org/bukkit/entity/Bee.setHasStung(Z)V
 org/bukkit/entity/BlockDisplay.setBlock(Lorg/bukkit/block/data/BlockData;)V
+org/bukkit/entity/Boat.getStatus()Lorg/bukkit/entity/Boat$Status;
 org/bukkit/entity/Boat.setBoatType(Lorg/bukkit/entity/Boat$Type;)V
 org/bukkit/entity/Boat.setWoodType(Lorg/bukkit/TreeSpecies;)V
 org/bukkit/entity/Boss.getBossBar()Lorg/bukkit/boss/BossBar;
@@ -374,6 +382,7 @@ org/bukkit/entity/Entity.getLocation()Lorg/bukkit/Location;
 org/bukkit/entity/Entity.getNearbyEntities(DDD)Ljava/util/List;
 org/bukkit/entity/Entity.getPassenger()Lorg/bukkit/entity/Entity;
 org/bukkit/entity/Entity.getPassengers()Ljava/util/List;
+org/bukkit/entity/Entity.getPistonMoveReaction()Lorg/bukkit/block/PistonMoveReaction;
 org/bukkit/entity/Entity.getScheduler()Lio/papermc/paper/threadedregions/scheduler/EntityScheduler;
 org/bukkit/entity/Entity.getServer()Lorg/bukkit/Server;
 org/bukkit/entity/Entity.getType()Lorg/bukkit/entity/EntityType;
@@ -403,6 +412,8 @@ org/bukkit/entity/Entity.setVelocity(Lorg/bukkit/util/Vector;)V
 org/bukkit/entity/Entity.teleport(Lorg/bukkit/Location;)Z
 org/bukkit/entity/Entity.teleport(Lorg/bukkit/Location;Lorg/bukkit/event/player/PlayerTeleportEvent$TeleportCause;)Z
 org/bukkit/entity/Entity.teleportAsync(Lorg/bukkit/Location;Lorg/bukkit/event/player/PlayerTeleportEvent$TeleportCause;[Lio/papermc/paper/entity/TeleportFlag;)Ljava/util/concurrent/CompletableFuture;
+org/bukkit/entity/Evoker.getCurrentSpell()Lorg/bukkit/entity/Evoker$Spell;
+org/bukkit/entity/Evoker.setCurrentSpell(Lorg/bukkit/entity/Evoker$Spell;)V
 org/bukkit/entity/EvokerFangs.getOwner()Lorg/bukkit/entity/LivingEntity;
 org/bukkit/entity/ExperienceOrb.setExperience(I)V
 org/bukkit/entity/Explosive.setIsIncendiary(Z)V
@@ -463,13 +474,22 @@ org/bukkit/entity/LivingEntity.setGliding(Z)V
 org/bukkit/entity/LivingEntity.setNoDamageTicks(I)V
 org/bukkit/entity/LivingEntity.setRemainingAir(I)V
 org/bukkit/entity/LivingEntity.setSwimming(Z)V
+org/bukkit/entity/Llama.getCaravanHead()Lorg/bukkit/entity/Llama;
+org/bukkit/entity/Llama.getCaravanTail()Lorg/bukkit/entity/Llama;
+org/bukkit/entity/Llama.hasCaravanTail()Z
+org/bukkit/entity/Llama.inCaravan()Z
 org/bukkit/entity/Llama.setColor(Lorg/bukkit/entity/Llama$Color;)V
+org/bukkit/entity/Minecart.getDisplayBlock()Lorg/bukkit/material/MaterialData;
+org/bukkit/entity/Minecart.setDisplayBlock(Lorg/bukkit/material/MaterialData;)V
 org/bukkit/entity/Mob.getAmbientSound()Lorg/bukkit/Sound;
+org/bukkit/entity/Mob.getDespawnInPeacefulOverride()Lnet/kyori/adventure/util/TriState;
 org/bukkit/entity/Mob.getTarget()Lorg/bukkit/entity/LivingEntity;
 org/bukkit/entity/Mob.lookAt(Lorg/bukkit/Location;FF)V
 org/bukkit/entity/Mob.lookAt(Lorg/bukkit/entity/Entity;FF)V
+org/bukkit/entity/Mob.setDespawnInPeacefulOverride(Lnet/kyori/adventure/util/TriState;)V
 org/bukkit/entity/Mob.setPersistenceRequired(Z)V
 org/bukkit/entity/Mob.setTarget(Lorg/bukkit/entity/LivingEntity;)V
+org/bukkit/entity/Mob.shouldDespawnInPeaceful()Z
 org/bukkit/entity/MushroomCow.setVariant(Lorg/bukkit/entity/MushroomCow$Variant;)V
 org/bukkit/entity/Ocelot.setCatType(Lorg/bukkit/entity/Ocelot$Type;)V
 org/bukkit/entity/Panda.setHiddenGene(Lorg/bukkit/entity/Panda$Gene;)V
@@ -486,6 +506,7 @@ org/bukkit/entity/Player.getDisplayName()Ljava/lang/String;
 org/bukkit/entity/Player.getExp()F
 org/bukkit/entity/Player.getLevel()I
 org/bukkit/entity/Player.getLocale()Ljava/lang/String;
+org/bukkit/entity/Player.getModList()Lio/papermc/paper/mods/ModList;
 org/bukkit/entity/Player.getName()Ljava/lang/String;
 org/bukkit/entity/Player.getPing()I
 org/bukkit/entity/Player.getPlayerListName()Ljava/lang/String;
@@ -540,9 +561,11 @@ org/bukkit/entity/Player.updateInventory()V
 org/bukkit/entity/Projectile.getShooter()Lorg/bukkit/projectiles/ProjectileSource;
 org/bukkit/entity/Projectile.setShooter(Lorg/bukkit/projectiles/ProjectileSource;)V
 org/bukkit/entity/Rabbit.setRabbitType(Lorg/bukkit/entity/Rabbit$Type;)V
+org/bukkit/entity/Raider.getCelebrationSound()Lorg/bukkit/Sound;
 org/bukkit/entity/Sheep.setSheared(Z)V
 org/bukkit/entity/Sittable.setSitting(Z)V
 org/bukkit/entity/Spellcaster.setSpell(Lorg/bukkit/entity/Spellcaster$Spell;)V
+org/bukkit/entity/Steerable.getSteerMaterial()Lorg/bukkit/Material;
 org/bukkit/entity/Strider.setShivering(Z)V
 org/bukkit/entity/Tameable.getOwner()Lorg/bukkit/entity/AnimalTamer;
 org/bukkit/entity/Tameable.isTamed()Z
@@ -562,6 +585,7 @@ org/bukkit/entity/Villager.setProfession(Lorg/bukkit/entity/Villager$Profession;
 org/bukkit/entity/Villager.setVillagerExperience(I)V
 org/bukkit/entity/Villager.setVillagerLevel(I)V
 org/bukkit/entity/Villager.setVillagerType(Lorg/bukkit/entity/Villager$Type;)V
+org/bukkit/entity/Witch.getDrinkingPotion()Lorg/bukkit/inventory/ItemStack;
 org/bukkit/entity/Wolf.setAngry(Z)V
 org/bukkit/entity/Wolf.setCollarColor(Lorg/bukkit/DyeColor;)V
 org/bukkit/entity/Zombie.setVillager(Z)V

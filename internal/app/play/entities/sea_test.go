@@ -1717,6 +1717,22 @@ func TestGuardianMagic(t *testing.T) {
 	}
 }
 
+// The strength of a beam is no fall: a mace in the hands of a guardian smashes nobody.
+func TestGuardiansDoNotSmash(t *testing.T) {
+	b, p := seaLab(t, "26.4.1")
+	e, m := b.put("guardian", 0.5, 56, 0.5)
+	b.equip(e, m, MainHand, b.stack("mace", 1))
+	m.SetBase(b.known.attackDamage, 3)
+	b.quiet()
+	guardianHurts(b.Entities, e, m, &deed{other: p.ID, n: guardianMagic})
+	near(t, "a beam and a hit cost", float64(20-p.Health), 3+5)
+	for _, x := range b.audience.near {
+		if x, ok := x.(*out.WorldEvent); ok {
+			t.Errorf("the beam shakes the ground: %+v", x)
+		}
+	}
+}
+
 func TestGuardianUpClose(t *testing.T) {
 	for _, v := range versions {
 		for name, stays := range map[string]bool{"guardian": false, "elder_guardian": true} {

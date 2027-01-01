@@ -429,9 +429,8 @@ func foxEats(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 func (s *Entities) foxVanishes(e *entity.Entity, diameter float64) {
 	r, from := s.roomOf(e), e.Body.Pos
 	for range scatterTries {
-		at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
-		spot, ok := s.landing(r, r.space, e.Body.Size, at)
-		if spot.Y += at.Y - math.Floor(at.Y); !ok || !r.space.Free(e.Body.Size.At(spot), entity.Stance{}) {
+		spot, ok := s.landing(r, r.space, e.Body.Size, s.somewhere(r, from, diameter))
+		if !ok {
 			continue
 		}
 		if s.Dismount(e); !s.in(r, e) {

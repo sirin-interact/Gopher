@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
@@ -16,22 +17,32 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import io.papermc.paper.block.TileStateInventoryHolder;
+import io.papermc.paper.block.fluid.FluidData;
+import io.papermc.paper.block.fluid.type.FallingFluidData;
+import io.papermc.paper.block.fluid.type.FlowingFluidData;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
+import org.bukkit.Fluid;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Banner;
+import org.bukkit.block.Barrel;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
+import org.bukkit.block.Lectern;
 import org.bukkit.block.Sign;
+import org.bukkit.block.Skull;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.Lightable;
 import org.bukkit.block.sign.Side;
@@ -44,7 +55,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 
 /** Copies of blocks, and what blocks have inside. */
 final class StateChecks {
@@ -73,6 +86,23 @@ final class StateChecks {
         same(Component.text("16"), again.lines().get(1));
         same(Component.text("16"), again.getSide(Side.FRONT).line(1));
         holds(again.isGlowingText() && again.isWaxed() && !again.isEditable(), "the rest");
+    }
+
+    /** Plugins for graves do this to everybody who dies. */
+    public static void headsKnowTheirOwner() {
+        needsPack();
+        Block block = fresh(11, Material.PLAYER_HEAD);
+        UUID id = new UUID(7, 11);
+        Skull head = (Skull) block.getState();
+        holds(!head.hasOwner(), "a new head belongs to nobody");
+        head.setPlayerProfile(Bukkit.createProfile(id, "Alice"));
+        holds(head.update(), "written");
+        Skull again = (Skull) block.getState();
+        same(id, again.getPlayerProfile().getId());
+        same("Alice", again.getPlayerProfile().getName());
+        again.setOwningPlayer(Bukkit.getOfflinePlayer(new UUID(7, 12)));
+        holds(again.update(), "written again");
+        same(new UUID(7, 12), ((Skull) block.getState()).getOwningPlayer().getUniqueId());
     }
 
     private static final int SIGN_COMPONENTS = 777;
@@ -225,6 +255,72 @@ final class StateChecks {
         same(Material.STONE, block.getType());
     }
 
+    /** Plugins keep the state of a block, and read it again after others have changed the block. */
+    public static void liveStatesFollowTheirBlock() {
+        needsPack();
+        Block block = fresh(23, Material.BARREL);
+        inside(block, "{CustomName:'first'}");
+        Barrel kept = (Barrel) block.getState(false);
+        Barrel copy = (Barrel) block.getState();
+        same(Component.text("first"), kept.customName());
+        inside(block, "{CustomName:'second'}");
+        same(Component.text("second"), kept.customName());
+        same(Component.text("first"), copy.customName());
+        NamespacedKey mine = new NamespacedKey("rules", "mine");
+        NamespacedKey others = new NamespacedKey("rules", "others");
+        PersistentDataContainer data = kept.getPersistentDataContainer();
+        ((TileState) block.getState(false)).getPersistentDataContainer().set(others, PersistentDataType.INTEGER, 1);
+        same(1, data.get(others, PersistentDataType.INTEGER));
+        data.set(mine, PersistentDataType.INTEGER, 2);
+        same(Set.of(mine, others), ((TileState) block.getState()).getPersistentDataContainer().getKeys());
+        data.remove(others);
+        same(Set.of(mine), ((TileState) block.getState()).getPersistentDataContainer().getKeys());
+        block.setType(Material.AIR);
+        same(Component.text("second"), kept.customName());
+        same(Set.of(mine), data.getKeys());
+        holds(!kept.update() && kept.update(true), "only when forced");
+        same("second", inside(block).get("CustomName"));
+        same(Set.of(mine), ((TileState) block.getState()).getPersistentDataContainer().getKeys());
+    }
+
+    /** What was in a block that has gone is not in a new one there, and not in the copy of the block either. */
+    public static void inventoriesGoWithTheirBlock() {
+        needsPack();
+        Block block = fresh(24, Material.BARREL);
+        ((Barrel) block.getState()).getInventory().setItem(0, new ItemStack(Material.DIAMOND, 5));
+        Barrel copy = (Barrel) block.getState();
+        Barrel live = (Barrel) block.getState(false);
+        copy.getSnapshotInventory().setItem(0, new ItemStack(Material.EMERALD));
+        for (Material next : List.of(Material.AIR, Material.BARREL, Material.CHEST)) {
+            block.setType(next);
+            for (Barrel old : List.of(copy, live)) {
+                same(Material.DIAMOND, old.getInventory().getItem(0).getType());
+            }
+        }
+        copy.getInventory().setItem(0, null);
+        same(null, live.getInventory().getItem(0));
+        same(null, copy.getInventory().getItem(0)); // whatever the copy itself has saved
+    }
+
+    public static void lecternsHaveOnlySoManyPages() {
+        needsPack();
+        Block block = fresh(25, Material.LECTERN);
+        inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
+        for (boolean snapshot : new boolean[] {true, false}) {
+            Lectern lectern = (Lectern) block.getState(snapshot);
+            lectern.setPage(2);
+            same(2, lectern.getPage());
+            lectern.setPage(99);
+            same(2, lectern.getPage());
+            lectern.setPage(-4);
+            same(0, lectern.getPage());
+            inside(block, "{}");
+            Lectern empty = (Lectern) block.getState(snapshot);
+            empty.setPage(3);
+            same(0, empty.getPage());
+        }
+    }
+
     /** Plugins stop the music some time after they have looked at the jukebox. By then somebody has the disc. */
     public static void jukeboxesDoNotRememberDiscs() {
         needsPack();
@@ -368,5 +464,28 @@ final class StateChecks {
         Banner banner = (Banner) fresh(5, Material.WHITE_BANNER).getState();
         same(DyeColor.WHITE, banner.getBaseColor());
         same(List.of(), banner.getPatterns());
+    }
+
+    /** A fluid is the same everywhere, but where it stands and runs depends on the blocks around. */
+    public static void fluidsAreNamed() throws InterruptedException {
+        fluid("fluid:1,64,1", Compound.builder().put("id", 3).put("type", "minecraft:water").put("level", 6).put("source", (byte) 0).put("falling", (byte) 1).build());
+        fluid("fluid:2,64,1,3", Compound.builder().put("height", 1f).put("flow", List.of(0.0, -1.0, 0.0)).build());
+        fluid("fluid:3,64,1", Compound.builder().put("id", 1).put("type", "minecraft:water").put("level", 8).put("source", (byte) 1).build());
+        Location beside = new Location(world(), 2, 64, 1);
+        FluidData water = world().getFluidData(1, 64, 1);
+        same(List.of(Fluid.WATER, 6, false, 1f, new Vector(0, -1, 0)),
+                List.of(water.getFluidType(), water.getLevel(), water.isSource(), water.computeHeight(beside), water.computeFlowDirection(beside)));
+        holds(water instanceof FlowingFluidData flowing && flowing.isFalling() && water.equals(water.clone()), water + " falls");
+        FluidData spring = world().getFluidData(new Location(world(), 3, 64, 1));
+        holds(spring.isSource() && spring instanceof FallingFluidData still && !still.isFalling() && !(spring instanceof FlowingFluidData), spring + " is a spring");
+        FluidData none = world().getFluidData(4, 64, 1);
+        same(List.of(Fluid.EMPTY, 0, false), List.of(none.getFluidType(), none.getLevel(), none.isSource()));
+        fluid("fluid:4000,64,1", Compound.of("type", "minecraft:lava"));
+        holds(!world().isChunkLoaded(250, 0), "nobody has been there");
+        elsewhere(() -> same(Fluid.LAVA, world().getFluidData(4000, 64, 1).getFluidType()));
+    }
+
+    private static void fluid(String field, Compound about) {
+        Live.core().worldSet(0, field, NbtWriter.network(about));
     }
 }

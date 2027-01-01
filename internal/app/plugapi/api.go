@@ -213,6 +213,8 @@ type Blocks interface {
 	// Inventory returns what the container at a place holds, or nil. A large chest has two parts, of which only one
 	// belongs to the place unless whole is set.
 	Inventory(l *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory
+	// Held is Inventory without a look inside, which leaves loot hidden. It returns only the part at the place, or nil.
+	Held(l *tick.Level, at geom.BlockPos) *inventory.Inventory
 }
 
 // Effect is a status effect. Ticks is -1 for one that does not end.
@@ -290,14 +292,22 @@ type API struct {
 	lastReading  int64
 	motd         *string // that a plugin has set
 
-	counts    countReports
-	revisions revisions
-	section   section
-	wanted    [world.Volume]uint16 // buffer for edits
-	moves     spare[event.PlayerMove]
-	hits      spare[event.EntityDamage]
-	steps     spare[event.EntityMove]
-	byPlugin  int // ops that run now and cause events which name their cause
+	counts       countReports
+	revisions    revisions
+	section      section
+	wanted       [world.Volume]uint16 // buffer for edits
+	moves        tick.Spare[event.PlayerMove]
+	hits         tick.Spare[event.EntityDamage]
+	steps        tick.Spare[event.EntityMove]
+	clientTicks  tick.Spare[event.ClientTick]
+	airChanges   tick.Spare[event.EntityAirChange]
+	arrowCounts  tick.Spare[event.ArrowBodyCount]
+	hops         tick.Spare[event.MobHops]
+	rolls        tick.Spare[event.VehicleMove]
+	bumps        tick.Spare[event.VehicleBlockCollision]
+	meetings     tick.Spare[event.VehicleEntityCollision]
+	vehicleTicks tick.Spare[event.VehicleTick]
+	byPlugin     int // ops that run now and cause events which name their cause
 }
 
 // New returns an API without a game. Its listeners can be handed out before Attach.
@@ -389,23 +399,4 @@ type ops struct {
 type serverThread struct {
 	ops
 	voice
-}
-
-// spare keeps events for the next time, so that frequent ones do not allocate. A handler may cause the same event again, so
-// one is not enough.
-type spare[T any] struct{ free []*T }
-
-func (s *spare[T]) take() *T {
-	if n := len(s.free); n > 0 {
-		e := s.free[n-1]
-		s.free = s.free[:n-1]
-		return e
-	}
-	return new(T)
-}
-
-func (s *spare[T]) give(e *T) {
-	var empty T
-	*e = empty
-	s.free = append(s.free, e)
 }

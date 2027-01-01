@@ -2,12 +2,17 @@ package game
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
@@ -134,6 +139,78 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 		a.wait(40)
 		if !is(place(3, -1, -3), "farmland") {
 			t.Error("cows trample a field although they may not")
+		}
+	})
+}
+
+// TestCommandsTakeNobodyOutOfAFall: whoever has fallen before /tp is hurt on the ground all the same, unless a plugin that hears of it forgives the
+// fall.
+func TestCommandsTakeNobodyOutOfAFall(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	hits, forgives := hear[event.EntityDamage](h, nil), false
+	hear(h, func(e *event.PlayerTeleport) {
+		if forgives {
+			if err := h.core.EntitySetNumber(e.P, uint16(plugapi.NumFallen), 0); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	a := r.join("Alice")
+	alice, cow := a.person().body, r.put("minecraft:cow", geom.Vec3{X: 5, Y: 4, Z: 5})
+	const deep = 10.8
+	falls := func(line string, player, other float64) {
+		alice.Fallen = deep
+		entities.SetFallen(cow, deep)
+		r.commands.Run(r.commands.ConsoleSource(false), line)
+		if x, y := alice.Fallen, entities.Fallen(cow); x != player || y != other || alice.Body.Pos.X != 8.5 {
+			t.Errorf("after %q Alice at %v has fallen %v blocks, not %v, and a cow %v, not %v", line, alice.Body.Pos, x, player, y, other)
+		}
+	}
+	r.do(func() {
+		forgives = true
+		falls("tp @e 8 4 8", 0, deep)
+		forgives = false
+		falls("tp @e 8 4 8", deep, deep)
+	})
+	a.confirm()
+	a.push(in.Move{Pos: a.at(), HasPos: true, OnGround: true}, in.TickEnd{})
+	r.until("the end of the fall", func() (hurt bool) {
+		r.do(func() {
+			hurt = slices.ContainsFunc(*hits, func(e event.EntityDamage) bool { return e.ID == int32(alice.ID) && e.Damage == 7 })
+		})
+		return hurt
+	})
+}
+
+// TestTeleportsOfAFlyingCow teleports a cow that flies up, by commands and by a plugin that says it were one. It only goes on along the axes that
+// a command names as offsets.
+func TestTeleportsOfAFlyingCow(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 9, Z: 8})
+	r.do(func() {
+		for _, way := range []struct {
+			name string
+			goes func() error
+			want geom.Vec3
+		}{
+			{"a plugin", func() error {
+				_, err := h.core.EntityTeleport(int32(cow.ID), plugapi.Loc{X: 8, Y: 11, Z: 8}, "COMMAND", 0)
+				return err
+			}, geom.Vec3{}},
+			{"a command", func() error {
+				r.commands.Run(r.commands.ConsoleSource(false), "tp @e[type=minecraft:cow] 8 11 8")
+				return nil
+			}, geom.Vec3{}},
+			{"a command with offsets", func() error {
+				r.commands.Run(r.commands.ConsoleSource(false), "execute as @e[type=minecraft:cow] at @s run tp @s ~ ~2 8")
+				return nil
+			}, geom.Vec3{X: 0.1}},
+		} {
+			r.entities.Move(cow, entities.Place{Level: r.main().level, Pos: geom.Vec3{X: 8, Y: 9, Z: 8}})
+			r.entities.SetVelocity(cow, geom.Vec3{X: 0.1, Y: 0.4, Z: 0.2})
+			if err := way.goes(); err != nil || cow.Body.Pos.Y != 11 || cow.Body.Vel != way.want {
+				t.Errorf("%s: %v, it is at height %v with the speed %+v, want %+v", way.name, err, cow.Body.Pos.Y, cow.Body.Vel, way.want)
+			}
 		}
 	})
 }

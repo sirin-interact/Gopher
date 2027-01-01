@@ -327,10 +327,10 @@ func sulfurRolls(t *thought, g gait) bool {
 	if weightless, _ := t.e.Meta[t.w.s.known.noGravity].(bool); weightless {
 		gravity = 0
 	}
-	drag := sulfurKeeps(legDrag, m.Value(x.all.drags))
+	drag := t.e.Keeps(sulfurKeeps(legDrag, m.Value(x.all.drags)))
 	aside := drag
 	if b.OnGround {
-		aside *= sulfurKeeps(t.w.space.Slip(b, &m.ground), m.Value(x.all.slides))
+		aside *= t.e.Keeps(sulfurKeeps(t.w.space.Slip(b, &m.ground), m.Value(x.all.slides)))
 	}
 	if t.climbs(b) {
 		m.Fallen = 0

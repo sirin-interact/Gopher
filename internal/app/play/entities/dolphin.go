@@ -107,7 +107,7 @@ func dolphin() *species {
 		hooks: hooks{
 			roams: swims, cruise: dolphinCruise, strict: true, nods: headLift, airy: true, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
 			spawns: seaUsual, strokes: func(*Mob) key.Key { return "minecraft:entity.dolphin.swim" },
-			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true,
+			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true, robed: robedNever,
 			born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 				m.Lungs, m.Air = dolphinLungs, dolphinLungs
 				if b.why != Summoned && !e.Extra.Has(mayGather) {
@@ -157,12 +157,16 @@ func dolphinActs(t *thought) {
 // dolphinAirs is how dolphins breathe: they need air from above the water, and a wet skin. It is an airs hook.
 func dolphinAirs(t *thought) bool {
 	m, x, w := t.m, t.m.Nature.(*Dolphin), t.w
-	if !m.fluids.EyesWet || m.breathesWater(&w.s.known) || t.dolphinInBubbles() {
+	switch {
+	case !m.fluids.EyesWet || m.breathesWater(&w.s.known) || t.dolphinInBubbles():
 		m.Air = m.MostAir()
-	} else if m.Air--; m.Air <= drownsAt {
-		m.Air = 0
-		t.plan(deed{do: gasps})
-		t.hurt(drowning, drownDamage)
+	case m.holdsBreath(&w.s.known):
+	default:
+		if m.Air--; m.Air <= drownsAt {
+			m.Air = 0
+			t.plan(deed{do: gasps})
+			t.hurt(drowning, drownDamage)
+		}
 	}
 	was := x.Moistness
 	if m.fluids.Water > 0 || w.s.rained(w.room, blockAt(t.b.Pos)) {

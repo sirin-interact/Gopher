@@ -57,6 +57,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     private static final AtomicReferenceFieldUpdater<HostHuman, HostPlayerInventory> INVENTORY =
             AtomicReferenceFieldUpdater.newUpdater(HostHuman.class, HostPlayerInventory.class, "inventory");
     private volatile HostPlayerInventory inventory;
+    /** Kept at the end, because the core forgets it with the player. */
+    private volatile HostInventory enderChest;
     private HostView view;
     /** A window of a plugin that is being opened. */
     private HostView planned;
@@ -81,7 +83,16 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public Inventory getEnderChest() {
-        return Live.inventories().of(this, ENDER_CHEST);
+        HostInventory kept = enderChest;
+        return kept != null ? kept : Live.inventories().of(this, ENDER_CHEST);
+    }
+
+    final void keepEnderChest() {
+        HostInventory chest = ask(id -> Live.inventories().of(this, ENDER_CHEST));
+        if (chest != null) {
+            chest.remember();
+            enderChest = chest;
+        }
     }
 
     @Override

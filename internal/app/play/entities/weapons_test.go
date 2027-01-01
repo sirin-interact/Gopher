@@ -69,7 +69,7 @@ func TestEnchantedWeapons(t *testing.T) {
 	p.wear(b.Entities)
 	p.swung = 100
 	b.Attack(p, e)
-	equal(t, "health of the victim and its neighbour", [2]float32{m.Health, n.Health}, [2]float32{53 - 1 - 3, 53 - 1})
+	equal(t, "health of the victim and its neighbour", [2]float32{m.Health, n.Health}, [2]float32{53 - 1 - 3, 53 - 1 - 3})
 	equal(t, "burns", m.Fire > 0, true)
 	if v := e.Body.Vel; v.Z > -0.6 {
 		t.Errorf("pushed with %v", v)

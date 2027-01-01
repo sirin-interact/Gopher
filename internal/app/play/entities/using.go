@@ -259,7 +259,7 @@ func (s *Entities) tickUsing(p *Player) {
 	u.st = now
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:using_item", Item: u.st})
 	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
-		s.chew(p, u.st, 0.5)
+		s.chew(p, u.st)
 	}
 	if u.what == holdsSpear {
 		s.charge(p, u.st, u.ticks)
@@ -302,15 +302,46 @@ func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
 	return true
 }
 
-func (s *Entities) chew(p *Player, st item.Stack, volume float32) {
-	about := s.compoundPart(st, consumablePart)
-	name, own := soundOf(first(about.Get("sound")))
-	if way, _ := about.String("animation"); !own {
-		if name = "minecraft:entity.generic.eat"; way == "drink" {
-			name = "minecraft:entity.generic.drink"
-		}
+// chew lets others hear a bite or a sip.
+func (s *Entities) chew(p *Player, st item.Stack) {
+	name, drinks := s.soundOfMeal(st)
+	volume, pitch := float32(0.5), s.voice()
+	if drinks {
+		pitch = s.gulp()
+	} else if s.rand.IntN(2) == 0 {
+		volume = 1
 	}
-	s.play(p.Entity, name, volume, s.voice(), false)
+	s.play(p.Entity, name, volume, pitch, false)
+}
+
+// swallow is heard at the end of food only. From 26.4 on those who eat are not told.
+func (s *Entities) swallow(p *Player, st item.Stack) {
+	if quiet, _ := p.Meta[s.known.silent].(bool); quiet {
+		return
+	}
+	var except *entity.Entity
+	name, _ := s.soundOfMeal(st)
+	source := sourceNeutral
+	if s.data.Version.Data > version263 {
+		source, except = sourcePlayers, p.Entity
+	}
+	s.soundExcept(s.Level(p.Entity), p.Body.Pos, name, source, 1, 1+(s.rand.Float32()-s.rand.Float32())*0.4, except)
+	s.soundExcept(s.Level(p.Entity), p.Body.Pos, "minecraft:entity.player.burp", sourcePlayers, 0.5, s.gulp(), except)
+}
+
+func (s *Entities) gulp() float32 { return s.rand.Float32()*0.1 + 0.9 }
+
+func (s *Entities) soundOfMeal(st item.Stack) (name key.Key, drinks bool) {
+	about := s.compoundPart(st, consumablePart)
+	way, _ := about.String("animation")
+	name, own := soundOf(first(about.Get("sound")))
+	if drinks = way == "drink"; own {
+		return name, drinks
+	}
+	if drinks {
+		return "minecraft:entity.generic.drink", drinks
+	}
+	return "minecraft:entity.generic.eat", drinks
 }
 
 // soundOf reads a sound in its saved form: a name, or a compound with one.
@@ -337,7 +368,6 @@ func (s *Entities) finishMeal(p *Player) {
 	}
 	p.send(&out.EntityStatus{ID: int32(p.ID), Code: s.known.eaten})
 	s.tally(p, eaten)
-	s.chew(p, eaten, 1)
 	if st = p.Inventory.Get(slot); p.gone() || st.Count <= 0 || st.Item != u.st.Item { // plugins hear of the statistics
 		return
 	}
@@ -370,7 +400,7 @@ func (s *Entities) finishMeal(p *Player) {
 func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	if food := s.compoundPart(st, foodPart); food != nil {
 		s.Feed(p, number(food, "nutrition", 0), float32(decimal(food, "saturation", 0)))
-		s.play(p.Entity, "minecraft:entity.player.burp", 0.5, s.rand.Float32()*0.1+0.9, true)
+		s.swallow(p, st)
 	}
 	list, _ := s.potionIn(st, 1)
 	stew, _ := s.part(st, stewPart).(*nbt.List)
@@ -448,8 +478,7 @@ const scatterTries = 16
 func (s *Entities) scatter(e *entity.Entity, diameter float64) {
 	r, from := s.roomOf(e), e.Body.Pos
 	for range scatterTries {
-		at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
-		spot, ok := s.landing(r, r.space, e.Body.Size, at)
+		spot, ok := s.landing(r, r.space, e.Body.Size, s.somewhere(r, from, diameter))
 		if !ok {
 			continue
 		}
@@ -457,11 +486,22 @@ func (s *Entities) scatter(e *entity.Entity, diameter float64) {
 			return
 		}
 		if e = s.Teleport(e, Place{Level: r.Level, Pos: spot, Rot: e.Body.Rot}, "CONSUMABLE_EFFECT"); e != nil {
-			s.sound(r.Level, from, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
-			s.sound(r.Level, spot, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
+			s.jumped(e, r.Level, blockAt(from), "PARTICLES_CONSUME_EFFECT_TELEPORT")
+			s.sound(s.Level(e), e.Body.Pos, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
 		}
 		return
 	}
+}
+
+// somewhere draws a place around another one, below the upper end of the world and the roof of the nether also for those who are above.
+func (s *Entities) somewhere(r *room, from geom.Vec3, diameter float64) geom.Vec3 {
+	high := r.Dim.Height()
+	if r.Dim.Logical > 0 {
+		high = min(high, r.Dim.Logical)
+	}
+	at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
+	at.Y = min(at.Y, float64(r.Dim.MinY+high-1))
+	return at
 }
 
 // --- pauses between two uses --------------------------------------------------------------------------------------------
@@ -912,7 +952,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		return s.bindCompass(p, slot, st, at)
 	}
 	if s.part(st, cushionPart) != nil {
-		return s.putCushion(p, slot, off, st, at, side)
+		return s.putCushion(p, slot, off, st, at, side, cursor)
 	}
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None {
@@ -960,10 +1000,7 @@ func (s *Entities) pondAhead(p *Player) (at geom.BlockPos, ok bool) {
 	return at, false
 }
 
-const (
-	boatReach = 5.0
-	boatStep  = 0.1 // blocks between two looks for water
-)
+const boatStep = 0.1 // blocks between two looks for water
 
 // launchBoat puts the boat in a hand where its player looks, on the ground or on water.
 func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
@@ -971,13 +1008,12 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
 		return false
 	}
-	r, from, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
+	r, from, way, far := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction(), p.Value(s.known.blockReach)
 	from.Y += float64(s.eye(p.Entity))
 	along := func(far float64) geom.Vec3 {
 		return plus(from, geom.Vec3{X: way.X * far, Y: way.Y * far, Z: way.Z * far})
 	}
-	hit, found := r.space.Trace(from, along(boatReach))
-	far := boatReach
+	hit, found := r.space.Trace(from, along(far))
 	if found {
 		far = math.Sqrt(between(from, hit.At))
 	}

@@ -141,6 +141,7 @@ func (h hot) examples() []example {
 			{First: blade, Result: stones, Uses: 7, MaxUses: 7}}, Level: 2, XP: 10, Progress: true, Restock: true}, "merchant_offers",
 			`{"containerId":1,"villagerLevel":2,"villagerXp":10,"showProgress":true,"canRestock":true,"offers":[{"maxUses":16,"uses":0,"xp":2,"priceMultiplier":0.5,"specialPriceDiff":-2,"demand":3},{"maxUses":7}]}`},
 		{&out.SystemChat{Text: text.Plain("hi"), ActionBar: true}, "system_chat", `{"content":"hi","overlay":true}`},
+		{&out.ActionBar{Text: text.Plain("hi")}, "set_action_bar_text", ""},
 		{&out.PlayerInfo{Mask: 0xff, Entries: []out.InfoEntry{{ID: somebody, Name: "Steve", Properties: []out.Property{{Name: "textures", Value: "dmFsdWU=", Signature: "c2ln"}, {Name: "a", Value: "b"}},
 			Mode: 1, Listed: true, Latency: 42, Shown: shown("S"), Order: 5, Hat: true}}}, "player_info_update",
 			`{"actions":["ADD_PLAYER","INITIALIZE_CHAT","UPDATE_GAME_MODE","UPDATE_LISTED","UPDATE_LATENCY","UPDATE_DISPLAY_NAME","UPDATE_LIST_ORDER","UPDATE_HAT"],"entries":[{"chatSession":null,"displayName":"S","gameMode":"CREATIVE","latency":42,"listOrder":5,"listed":true,"profileId":"00112233-4455-6677-8899-aabbccddeeff","showHat":true}]}`},
@@ -323,7 +324,7 @@ func (h hot) recipes(t *testing.T) (list []example) {
 
 // unsent are the packets that this server never sends. Plugins may send them through the server as they are.
 var unsent = strings.Fields(`add_transient_block chunks_biomes debug/block_value debug/chunk_value debug/entity_value debug/event debug_sample game_test_highlight_pos
-	low_disk_space_warning ping player_rotation projectile_power set_action_bar_text set_border_center set_border_lerp_size set_border_size set_border_warning_delay
+	low_disk_space_warning ping player_rotation projectile_power set_border_center set_border_lerp_size set_border_size set_border_warning_delay
 	set_border_warning_distance set_player_inventory teleport_entity test_instance_block_status`)
 
 // TestEveryMessage shows the game each message that the server can send, so that no packet is left that only our own tests have read.

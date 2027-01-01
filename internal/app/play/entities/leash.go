@@ -19,7 +19,9 @@ import (
 
 // lead ties a being or a boat to somebody or to a fence.
 type lead struct {
-	e, holder *entity.Entity // holder is nil until the one from the saved form shows up
+	e, holder *entity.Entity // holder is nil until the one from the saved form shows up, and while it is away
+	away      *entity.Entity // a player who holds it from another level
+	left      geom.BlockPos  // where its holder was last
 	waits     int32          // ticks that it has been looked for
 	spin      float64        // degrees that it turns the being in this tick
 	taut      bool           // whether it pulls
@@ -81,11 +83,22 @@ func (s *Entities) canLead(kind registry.ID) bool {
 
 func (r *room) leadOf(e *entity.Entity) *lead { return r.leads[e.ID] }
 
+// by returns who holds a lead, in whatever level, or nil.
+func (t *lead) by() *entity.Entity { return cmp.Or(t.holder, t.away) }
+
+// end is the block where whoever holds a lead is, or was last in this level.
+func (t *lead) end() geom.BlockPos {
+	if t.holder != nil {
+		return blockAt(t.holder.Body.Pos)
+	}
+	return t.left
+}
+
 // HolderOf returns who holds the lead of an entity, or nil.
 func (s *Entities) HolderOf(e *entity.Entity) *entity.Entity {
 	if r := s.roomOf(e); r != nil {
 		if t := r.leadOf(e); t != nil {
-			return t.holder
+			return t.by()
 		}
 	}
 	return nil
@@ -132,12 +145,13 @@ func (s *Entities) Lead(e, holder *entity.Entity) bool {
 	}
 	if old := r.leadOf(e); old != nil {
 		was := old.holder
-		if old.holder = holder; was != nil && was != holder {
+		if old.holder, old.away = holder, nil; was != nil && was != holder {
 			s.freeKnot(r, was)
 		}
 	} else {
 		r.addLead(&lead{e: e, holder: holder})
 	}
+	r.leads[e.ID].left = blockAt(holder.Body.Pos)
 	if e.Extra == nil {
 		e.Extra = nbt.NewCompound()
 	}
@@ -181,7 +195,7 @@ func (s *Entities) loosen(r *room, e *entity.Entity, p *Player, why Untying, off
 // slips takes the lead off a being that gets on something.
 func (s *Entities) slips(e *entity.Entity) {
 	r := s.roomOf(e)
-	if t := r.leadOf(e); t != nil && t.holder != nil {
+	if t := r.leadOf(e); t != nil && t.by() != nil {
 		s.loosen(r, e, nil, ByRiding, false, true)
 	}
 }
@@ -244,33 +258,39 @@ func (s *Entities) tug(r *room, t *lead) {
 		}
 		return
 	}
-	if t.holder != nil && t.holder.Removed == entity.Unloaded {
+	if t.holder != nil && t.holder.Removed == entity.Unloaded && !isPlayer(t.holder) {
 		t.holder, t.waits = nil, 0 // it comes back with its chunk
 	}
-	if t.holder == nil {
-		if s.findHolder(r, t); t.holder == nil {
+	if t.by() == nil {
+		if s.findHolder(r, t); r.leads[e.ID] != t {
+			return
+		}
+		if t.holder == nil {
 			if !r.surrounded(blockAt(e.Body.Pos)) {
 				return
 			}
 			if t.waits++; t.waits > leadWaits {
-				s.untie(r, e, drops)
+				to, _ := e.Extra.Get(savedLead)
+				_, fence := to.([]int32)
+				s.untie(r, e, drops || !fence)
 			}
 			return
 		}
 	}
-	if l := LivingOf(t.holder); !s.in(r, t.holder) || l != nil && l.Dead() {
+	if s.misses(r, t); t.away != nil {
+		return
+	}
+	if !s.in(r, t.holder) || !holds(t.holder) {
 		if s.env.Listener.Untying(e, nil, HolderGone, false, &drops); r.leads[e.ID] == t {
 			s.untie(r, e, drops)
 		}
 		return
 	}
+	t.left = t.end()
 	d := geom.Vec3{X: t.holder.Body.Pos.X - e.Body.Pos.X, Y: t.holder.Body.Pos.Y - e.Body.Pos.Y, Z: t.holder.Body.Pos.Z - e.Body.Pos.Z}
 	far := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
-	free, most := min(leadPulls, r.set.Lead/2), r.set.Lead
-	if happyOf(e) != nil {
-		free, most = free+happyLead, most+happyLead
-	}
-	if up := d.Y + float64(t.holder.Body.Size.Height-e.Body.Size.Height)/2; d.X*d.X+up*up+d.Z*d.Z > most*most {
+	free, most := leadOn(r, e)
+	if leadTo(e, t.holder.Body.Pos, t.holder.Body.Size.Height) > most*most {
 		s.snapLead(r, e, TooLong)
 		return
 	}
@@ -284,6 +304,45 @@ func (s *Entities) tug(r *room, t *lead) {
 		return
 	}
 	s.haul(t, free)
+}
+
+// leadOn returns how long the lead of an entity is before it pulls, and before it breaks.
+func leadOn(r *room, e *entity.Entity) (free, most float64) {
+	if free, most = min(leadPulls, r.set.Lead/2), r.set.Lead; happyOf(e) != nil {
+		free, most = free+happyLead, most+happyLead
+	}
+	return free, most
+}
+
+// leadTo returns the square of how long the lead of an entity is, from its middle to that of something so high.
+func leadTo(e *entity.Entity, to geom.Vec3, high float32) float64 {
+	to.Y += float64(high-e.Body.Size.Height) / 2
+	return between(to, e.Body.Pos)
+}
+
+// holds reports whether an entity is able to hold a lead.
+func holds(e *entity.Entity) bool {
+	if p, ok := e.Logic.(*Player); ok && p.Mode == Spectator {
+		return false
+	}
+	l := LivingOf(e)
+	return alive(e) && (l == nil || !l.Dead())
+}
+
+// misses notices that a player who holds a lead goes to another level or comes back. The lead stays, but it does nothing meanwhile.
+func (s *Entities) misses(r *room, t *lead) {
+	by := t.by()
+	if !isPlayer(by) || !holds(by) {
+		t.holder, t.away = by, nil
+		return
+	}
+	switch here := s.in(r, by); {
+	case !here:
+		t.holder, t.away = nil, by
+	case t.holder == nil:
+		t.holder, t.away = by, nil
+		s.env.Audience.Watchers(t.e, &out.Leash{ID: int32(t.e.ID), Holder: int32(by.ID)})
+	}
 }
 
 // haul lets the spring that a lead is pull at the front of a being, which turns it.
@@ -382,7 +441,7 @@ func (t *thought) heldFrom(p geom.BlockPos) bool {
 	if happyOf(t.e) != nil {
 		home += happyLead
 	}
-	return l != nil && l.holder != nil && between(middle(blockAt(l.holder.Body.Pos)), middle(p)) >= home*home
+	return l != nil && l.by() != nil && between(middle(l.end()), middle(p)) >= home*home
 }
 
 // nearHolder keeps a being on a lead from fighting far away from whoever holds it.
@@ -390,11 +449,15 @@ func nearHolder(when func(*thought) bool) func(*thought) bool {
 	return func(t *thought) bool { return !t.heldFrom(blockAt(t.prey().Body.Pos)) && (when == nil || when(t)) }
 }
 
-// findHolder looks for the one that the saved form names.
+// findHolder looks for the one that the saved form names. A fence that is too far away, such as one in another level, breaks the lead.
 func (s *Entities) findHolder(r *room, t *lead) {
 	v, _ := t.e.Extra.Get(savedLead)
 	if at, ok := v.([]int32); ok && len(at) == 3 {
 		p := geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
+		if _, most := leadOn(r, t.e); leadTo(t.e, plus(middle(p), geom.Vec3{Y: knotHeight}), knotLow+knotHigh) > most*most {
+			s.snapLead(r, t.e, TooLong)
+			return
+		}
 		if _, loaded := r.Blocks.Get(p); loaded {
 			if knot := s.knotAt(r, p); knot != nil {
 				s.Lead(t.e, knot)

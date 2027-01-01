@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -197,20 +198,21 @@ func (c crowd) Joined(p *session.Player, message *text.Text) {
 	}
 }
 
-// Left closes the window first, because afterwards the player is nobody any more to the plugins.
+// Left closes the window first, because afterwards the player is nobody any more to the plugins. As on Paper, the own inventory
+// closes behind the quit.
 func (c crowd) Left(p *session.Player, message *text.Text) {
-	x := c.meet(p)
-	c.game.Screen(bodyOf(p)).Close("DISCONNECT")
+	x, screen := c.meet(p), c.game.Screen(bodyOf(p))
+	screen.Leave()
 	noteVisit(bodyOf(p), x.login, time.Now())
 	if x.leave != nil {
 		*message = *x.leave
 	}
 	if c.bus.Wants(event.KindPlayerQuit) {
 		reason := QuitReasonDisconnected
-		switch translationOf(p.Fate()) {
-		case "disconnect.timeout":
+		switch fate := translationOf(p.Fate()); {
+		case fate == "disconnect.timeout":
 			reason = QuitReasonTimedOut
-		case "disconnect.packetError":
+		case fate == "disconnect.packetError", p.Cut():
 			reason = QuitReasonErroneousState
 		}
 		if x.kicked {
@@ -219,6 +221,9 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 		e := event.PlayerQuit{P: x.id, Message: shown(message), Reason: uint8(reason)}
 		c.bus.Fire(&e)
 		put(message, e.Message)
+	}
+	if w := screen.Window(); w.ID() == 0 && x.opening == nil { // or plugins are just hearing about another one
+		windows{c.API, bodyOf(p)}.Closed(w, container.Disconnected)
 	}
 	x.leavesWorld = true
 	if body := p.Body(); body.Removed == entity.Alive {
@@ -285,13 +290,24 @@ func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
 
 func (c crowd) Follows() bool { return c.bus.Wants(event.KindPlayerMove) }
 
+func (c crowd) ClientTicks() bool { return c.bus.Wants(event.KindClientTick) }
+
+func (c crowd) ClientTick(p *session.Player) {
+	if c.ClientTicks() {
+		x := c.clientTicks.Take()
+		defer c.clientTicks.Give(x)
+		x.P = idOf(p.Body())
+		c.bus.Fire(x)
+	}
+}
+
 func (c crowd) Moving(p *session.Player, to *session.Place) bool {
 	if !c.bus.Wants(event.KindPlayerMove) {
 		return true
 	}
 	body := p.Body()
-	e := c.moves.take()
-	defer c.moves.give(e)
+	e := c.moves.Take()
+	defer c.moves.Give(e)
 	e.P, e.From, e.Ground = idOf(body), at(int32(p.Level().Index), body.Body.Pos, body.Body.Rot), body.Body.OnGround
 	e.To = at(int32(to.Level.Index), to.Pos, to.Rot)
 	before := e.To

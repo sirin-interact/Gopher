@@ -35,8 +35,25 @@ func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
 	if m.Growth = ticks; was == m.Baby() {
 		return
 	}
-	if s.resize(e, m); was && m.kind != nil && m.kind.grows != nil {
+	if s.resize(e, m); !was {
+		return
+	}
+	s.outgrows(e)
+	if m.kind != nil && m.kind.grows != nil {
 		m.kind.grows(s, e, m)
+	}
+}
+
+// outgrows lets a being that has grown up get off a boat that is too small for it. Hoglins stay.
+func (s *Entities) outgrows(e *entity.Entity) {
+	r := s.roomOf(e)
+	if r == nil || e.Vehicle == 0 || s.Types.Info(e.Type).Is("Hoglin") {
+		return
+	}
+	if on := r.ents.ByID(e.Vehicle); on != nil && e.Body.Size.Width > on.Body.Size.Width {
+		if _, floats := on.Logic.(*Boat); floats {
+			s.Dismount(e)
+		}
 	}
 }
 
@@ -309,7 +326,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	if x = m.Nature.(*Sheep); x.Sheared || m.Dead() {
 		return false
 	}
-	s.clipped(e, by, "minecraft:entity.sheep.shear")
+	s.clipped(e, by, woolShorn)
 	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
@@ -322,8 +339,10 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	return true
 }
 
+const woolShorn = key.Key("minecraft:entity.sheep.shear")
+
 // clipped is the sound of shears. That of a player follows the being, and that of a dispenser belongs to the blocks, and is heard
-// for silent mobs, too.
+// for silent mobs, too. With the shears of a player that is known of sheep only.
 func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
 	quiet, _ := e.Meta[s.known.silent].(bool)
 	switch {
@@ -331,7 +350,7 @@ func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
 		s.sound(s.Level(e), e.Body.Pos, name, sourceBlocks, 1, 1)
 	case by.By == nil:
 		s.play(e, name, 1, 1, true)
-	case !quiet:
+	case !quiet || name == woolShorn:
 		s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach, nil, &out.Sound{
 			ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: sourcePlayers, Entity: int32(e.ID), Volume: 1, Pitch: 1, Seed: s.rand.Int64(),
 		})

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/gen"
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -53,7 +54,8 @@ var everyEvent = []event.Event{
 	&event.SpongeSoaks{}, &event.NotePlays{}, &event.TntLit{}, &event.WorkBegins{}, &event.TargetHit{}, &event.Compost{}, &event.BeaconShines{},
 	&event.DispenserPicks{}, &event.LootEjected{}, &event.VaultShows{}, &event.VaultTurns{},
 	&event.EntityEnters{}, &event.EntityLeaves{}, &event.EntitySheds{}, &event.PortalTouch{}, &event.PortalExit{}, &event.PortalReady{}, &event.SpawnPlan{},
-	&event.VehicleBump{}, &event.VehicleTick{}, &event.BodyCount{}, &event.EntityMove{}, &event.InsideBlock{}, &event.OrbMerge{}, &event.PoseChange{},
+	&event.VehicleEntityCollision{}, &event.VehicleTick{}, &event.EntityAirChange{}, &event.EntityMove{}, &event.InsideBlock{}, &event.OrbMerge{}, &event.PoseChange{},
+	&event.ArrowBodyCount{}, &event.VehicleBlockCollision{},
 	&event.TimeSkips{}, &event.SpawnMoved{}, &event.LootMade{}, &event.WhitelistSwitch{}, &event.WhitelistEntry{},
 	&event.DifficultyChange{}, &event.RuleChange{}, &event.BorderMove{}, &event.BorderRest{}, &event.BorderCenter{},
 	&event.SlotChange{}, &event.TradeDone{}, &event.TradeSelect{}, &event.VillagerOffer{}, &event.VillagerJob{}, &event.Tame{}, &event.Barter{}, &event.MountJump{},
@@ -171,7 +173,7 @@ func TestEveryEventComesBackUnchanged(t *testing.T) {
 	}
 	t.Cleanup(j.stop)
 	r := rand.New(rand.NewPCG(1, 2))
-	for k := range event.Kind(2048) {
+	for k := range event.Kind(ring.WantedBits) {
 		listed := slices.ContainsFunc(everyEvent, func(e event.Event) bool { return e.Kind() == k })
 		if (gen.FindEvent(k) != nil) != listed {
 			t.Errorf("event %d is missing in this test", k)

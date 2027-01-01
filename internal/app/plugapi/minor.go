@@ -12,55 +12,40 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// What a BodyCount counts.
-const (
-	countsAir = iota
-	countsArrows
-)
-
+// Wants takes the subscription snapshot that workers use for this tick. Each bit covers just the work its event needs.
 func (b beings) Wants() (f entities.Frequent) {
-	if b.bus.Wants(event.KindEntityMove) {
-		f |= entities.Moves
-	}
-	if b.bus.Wants(event.KindBodyCount) {
-		f |= entities.Breaths
-	}
-	if b.bus.Wants(event.KindVehicleBump) {
-		f |= entities.Bumps
-	}
-	if b.bus.Wants(event.KindVehicleTick) {
-		f |= entities.Drives
-	}
-	if b.bus.Wants(event.KindMobHops) {
-		f |= entities.Hops
-	}
-	if b.bus.Wants(event.KindMobPath) {
-		f |= entities.Ways
-	}
-	if b.bus.Wants(event.KindSlimeHops) {
-		f |= entities.Bounces
-	}
-	if b.bus.Wants(event.KindEndermanDares) {
-		f |= entities.Stares
-	}
-	if b.bus.Wants(event.KindClash) {
-		f |= entities.Clashes
-	}
-	if b.bus.Wants(event.KindLands) {
-		f |= entities.Landings
-	}
-	if b.bus.Wants(event.KindEffectWorks) {
-		f |= entities.Pangs
+	for _, x := range [...]struct {
+		kind event.Kind
+		bit  entities.Frequent
+	}{
+		{event.KindEntityMove, entities.Moves},
+		{event.KindEntityAirChange, entities.Breaths},
+		{event.KindVehicleBlockCollision, entities.BlockBumps},
+		{event.KindVehicleEntityCollision, entities.EntityBumps},
+		{event.KindVehicleTick, entities.Drives},
+		{event.KindMobHops, entities.Hops},
+		{event.KindMobPath, entities.Ways},
+		{event.KindSlimeHops, entities.Bounces},
+		{event.KindEndermanDares, entities.Stares},
+		{event.KindClash, entities.Clashes},
+		{event.KindLands, entities.Landings},
+		{event.KindEffectWorks, entities.Pangs},
+	} {
+		if b.bus.Wants(x.kind) {
+			f |= x.bit
+		}
 	}
 	return f
 }
 
+func (b beings) joining(e *entity.Entity) bool {
+	_, player := e.Logic.(*entities.Player)
+	return player && b.peers.find(int32(e.ID)) == nil
+}
+
 // Entered leaves out players who join, because plugins do not know them yet. Joined tells of them.
 func (b beings) Entered(e *entity.Entity, l *tick.Level) {
-	if !b.bus.Wants(event.KindEntityEnters) || !b.open(l) {
-		return
-	}
-	if _, ok := e.Logic.(*entities.Player); ok && b.peers.find(int32(e.ID)) == nil {
+	if !b.bus.Wants(event.KindEntityEnters) || !b.open(l) || b.joining(e) {
 		return
 	}
 	b.entering(e, l)
@@ -74,10 +59,7 @@ func (a *API) entering(e *entity.Entity, l *tick.Level) {
 }
 
 func (b beings) Going(e *entity.Entity, l *tick.Level, why entities.Exit) {
-	if !b.bus.Wants(event.KindEntityLeaves) {
-		return
-	}
-	if _, ok := e.Logic.(*entities.Player); ok && b.peers.find(int32(e.ID)) == nil {
+	if !b.bus.Wants(event.KindEntityLeaves) || b.joining(e) {
 		return
 	}
 	b.bus.Fire(&event.EntityLeaves{ID: idOf(e), W: int32(l.Index), Why: string(why)})
@@ -126,10 +108,7 @@ func (b beings) Fusing(orb, into *entity.Entity) bool {
 }
 
 func (b beings) Posed(e *entity.Entity, pose uint8) {
-	if !b.bus.Wants(event.KindPoseChange) {
-		return
-	}
-	if _, ok := e.Logic.(*entities.Player); ok && b.peers.find(int32(e.ID)) == nil {
+	if !b.bus.Wants(event.KindPoseChange) || b.joining(e) {
 		return
 	}
 	b.bus.Fire(&event.PoseChange{ID: idOf(e), Pose: pose})
@@ -139,8 +118,8 @@ func (b beings) Moving(e *entity.Entity, from, to *entities.Place) bool {
 	if !b.bus.Wants(event.KindEntityMove) {
 		return true
 	}
-	x := b.steps.take()
-	defer b.steps.give(x)
+	x := b.steps.Take()
+	defer b.steps.Give(x)
 	x.ID, x.From, x.To = idOf(e), at(int32(from.Level.Index), from.Pos, from.Rot), at(int32(to.Level.Index), to.Pos, to.Rot)
 	was := *x
 	b.bus.Fire(x)
@@ -163,42 +142,56 @@ func (b beings) Moving(e *entity.Entity, from, to *entities.Place) bool {
 	return !x.Cancelled
 }
 
-func (b beings) counting(e *entity.Entity, what uint8, was int32, now *int32, anew bool) bool {
-	if _, ok := e.Logic.(*entities.Player); !b.bus.Wants(event.KindBodyCount) || ok && b.peers.find(int32(e.ID)) == nil {
+func (b beings) Breathing(e *entity.Entity, air *int32) bool {
+	if !b.bus.Wants(event.KindEntityAirChange) || b.joining(e) {
 		return true
 	}
-	x := event.BodyCount{ID: idOf(e), What: what, Was: was, Now: *now, Anew: anew}
-	b.bus.Fire(&x)
+	x := b.airChanges.Take()
+	defer b.airChanges.Give(x)
+	x.ID, x.Now = idOf(e), *air
+	b.bus.Fire(x)
+	*air = x.Now
+	return !x.Cancelled
+}
+
+func (b beings) Lodging(e *entity.Entity, was int32, now *int32, anew bool) bool {
+	if !b.bus.Wants(event.KindArrowBodyCount) || b.joining(e) {
+		return true
+	}
+	x := b.arrowCounts.Take()
+	defer b.arrowCounts.Give(x)
+	x.ID, x.Was, x.Now, x.Anew = idOf(e), was, *now, anew
+	b.bus.Fire(x)
 	*now = x.Now
 	return !x.Cancelled
 }
 
-func (b beings) Breathing(e *entity.Entity, air *int32) bool {
-	return b.counting(e, countsAir, entities.LivingOf(e).Air, air, false)
-}
-
-func (b beings) Lodging(e *entity.Entity, was int32, now *int32, anew bool) bool {
-	return b.counting(e, countsArrows, was, now, anew)
-}
-
 func (b beings) Bumping(e *entity.Entity, at geom.BlockPos, speed geom.Vec3) {
-	if b.bus.Wants(event.KindVehicleBump) {
-		b.bus.Fire(&event.VehicleBump{ID: idOf(e), Block: at, Other: nobody, V: speed})
+	if b.bus.Wants(event.KindVehicleBlockCollision) {
+		x := b.bumps.Take()
+		defer b.bumps.Give(x)
+		x.ID, x.Block, x.V = idOf(e), at, speed
+		b.bus.Fire(x)
 	}
 }
 
 func (b beings) Meeting(e, other *entity.Entity, takes, pushes *bool) {
-	if !b.bus.Wants(event.KindVehicleBump) {
+	if !b.bus.Wants(event.KindVehicleEntityCollision) {
 		return
 	}
-	x := event.VehicleBump{ID: idOf(e), Block: noBlock, Other: idOf(other), Takes: *takes, Pushes: *pushes}
-	b.bus.Fire(&x)
+	x := b.meetings.Take()
+	defer b.meetings.Give(x)
+	x.ID, x.Other, x.Takes, x.Pushes = idOf(e), idOf(other), *takes, *pushes
+	b.bus.Fire(x)
 	*takes, *pushes = *takes && x.Takes && !x.Cancelled, *pushes && x.Pushes && !x.Cancelled
 }
 
 func (b beings) Ticked(e *entity.Entity) {
 	if b.bus.Wants(event.KindVehicleTick) {
-		b.bus.Fire(&event.VehicleTick{ID: idOf(e)})
+		x := b.vehicleTicks.Take()
+		defer b.vehicleTicks.Give(x)
+		x.ID = idOf(e)
+		b.bus.Fire(x)
 	}
 }
 

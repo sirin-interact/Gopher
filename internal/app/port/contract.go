@@ -44,6 +44,7 @@ type Framer interface {
 type Link interface {
 	ID() uint32
 	Remote() netip.AddrPort
+	// Queue copies the bytes before it returns.
 	Queue(*buf.Frame)
 	// QueueChat copies the frame and puts in what is different for every connection. proof is that of the message.
 	QueueChat(f *buf.Frame, proof *signed.Message)
@@ -53,10 +54,27 @@ type Link interface {
 	Close(reason text.Text)
 }
 
+// QueueShared offers an immutable frame to a link that can retain a reference.
+// The caller still releases its own reference. Other links take a copy.
+func QueueShared(l Link, f *buf.Frame) {
+	if s, ok := l.(interface{ QueueShared(*buf.Frame) }); ok {
+		s.QueueShared(f)
+	} else {
+		l.Queue(f)
+	}
+}
+
 // Steady is a Link that may lead through the handlers of plugins. While nobody calls release, they stay as they are, even when the
 // client goes. If they are on their way out already, there is a channel in its place, which closes once they are gone.
 type Steady interface {
 	Keep() (release func(), gone <-chan struct{})
+}
+
+// Detour is a Link that may lead through plugins, which hold some packets back for a moment while others overtake them.
+type Detour interface {
+	// Trail returns nil while no plugin is in the way. Otherwise passed reports whether everything that was queued before the call
+	// has had the time to get through. Any goroutine may call it.
+	Trail() (passed func() bool)
 }
 
 // ChunkLink can also take one shared PLAY chunk with the exact unframed
@@ -66,7 +84,7 @@ type ChunkLink interface {
 }
 
 type Network interface {
-	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
+	// Flush collects the queued bytes for one write per link. Encryption can batch links from several workers.
 	Flush(worker int, links []Link)
 	// Dispatch follows the last Flush of a tick. Until then the frames may stay where they are.
 	Dispatch()
@@ -112,8 +130,11 @@ type Visit interface {
 
 type Inbox interface {
 	Push(in.Message) error // error: session over, stop reading
-	Closed(err error)
+	Closed(err error)      // why the connection is over
 }
+
+// ErrReset means that the client has broken its connection off instead of ending it.
+var ErrReset = errors.New("the client has broken the connection off")
 
 // Notary asks the service that knows the accounts of players which keys belong to them. Any goroutine may call it.
 type Notary interface {
@@ -181,7 +202,19 @@ type Player struct {
 	Profile  Profile
 	Settings in.Settings
 	Brand    string
+	Mods     []Mod
 	Cookies  map[key.Key][]byte
+}
+
+// Mod is what a client says about a change of the game that it has.
+type Mod struct {
+	Name       key.Key
+	Properties []ModProperty
+}
+
+type ModProperty struct {
+	Name  key.Key
+	Value string
 }
 
 // Auth verifies a login: Mojang session service, Velocity or BungeeCord forwarding, or offline.

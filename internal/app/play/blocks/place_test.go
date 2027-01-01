@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -222,6 +223,94 @@ func TestBuckets(t *testing.T) {
 	hot.expect(p3(0, 1, 2), "air")
 }
 
+// Measured: the game of a player plays the sounds of its buckets and bottles itself.
+func TestWhoUsesABucketHearsItOnce(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		if s.b.sounds.BucketEmpty == registry.None {
+			t.Skip("no sounds")
+		}
+		p := s.player()
+		p.stand(0.5, 1, 0.5, south, 45)
+		use := func(what string, sound registry.ID) {
+			p.hold(what, 1)
+			*s.news = news{}
+			if s.b.Use(p, false); !slices.Equal(s.news.sounds, []registry.ID{sound}) || !slices.Equal(s.news.except, []entity.ID{p.body.ID}) {
+				t.Errorf("%s sounds like %v to all but %v", what, s.news.sounds, s.news.except)
+			}
+		}
+		use("water_bucket", s.b.sounds.BucketEmpty)
+		use("glass_bottle", s.b.sounds.BottleFill)
+		use("bucket", s.b.sounds.BucketFill)
+		use("lava_bucket", s.b.sounds.BucketEmptyLava)
+		use("bucket", s.b.sounds.BucketFillLava)
+		*s.news = news{}
+		if s.l.pourInto(p3(0, 1, 1), s.b.known.water, 0, nil, nil); !slices.Equal(s.news.except, []entity.ID{0}) {
+			t.Errorf("all but %v hear a dispenser", s.news.except)
+		}
+	})
+}
+
+// Measured with dispensers in front of every block, and by hand: a bucket washes away what is not solid, unless water can stand in it. What one
+// clicks at stays there, and the fluid goes in front of it.
+func TestBucketsWashAway(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		s.fill(p3(-1, 1, 1), p3(1, 1, 3), "stone")
+		at := p3(0, 1, 2)
+		for _, c := range []struct {
+			fluid, before, after string
+			pours                bool
+		}{
+			{"water", "poppy", "water[level=0]", true}, {"water", "lever", "water[level=0]", true}, {"water", "nether_portal", "water[level=0]", true},
+			{"water", "short_grass", "water[level=0]", true}, {"lava", "redstone_wire", "lava[level=0]", true}, {"lava", "short_grass", "lava[level=0]", true},
+			{"lava", "ladder[waterlogged=true]", "lava[level=0]", true}, {"lava", "rail", "lava[level=0]", true}, {"lava", "kelp", "lava[level=0]", true},
+			{"water", "rail", "rail[waterlogged=true]", true}, {"water", "oak_slab[type=bottom,waterlogged=true]", "oak_slab[waterlogged=true]", true},
+			{"water", "kelp", "kelp", true}, {"water", "seagrass", "seagrass", true},
+			{"lava", "oak_slab[type=bottom,waterlogged=true]", "oak_slab[waterlogged=true]", false}, {"water", "oak_slab[type=double]", "oak_slab[waterlogged=false]", false},
+			{"water", "barrier", "barrier[waterlogged=false]", false}, {"lava", "barrier", "barrier[waterlogged=false]", false}, {"lava", "end_portal", "end_portal", false},
+			{"water", "end_portal", "end_portal", false}, {"water", "cobweb", "cobweb", false}, {"lava", "stone_pressure_plate", "stone_pressure_plate", false},
+		} {
+			if name, _, _ := strings.Cut(c.before, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			s.raw(at, c.before)
+			if !s.b.table.Any(s.l.get(at), registry.Solid) && strings.Contains(" cobweb stone_pressure_plate ", " "+c.before+" ") {
+				continue // the made up version knows it otherwise
+			}
+			if got := s.l.pourInto(at, s.state(c.fluid), 0, nil, nil); got != c.pours {
+				t.Errorf("%s pours into %s: %v", c.fluid, c.before, got)
+			}
+			s.expect(at, c.after)
+			s.raw(at, "air")
+		}
+		s.fill(p3(-1, 1, 1), p3(1, 1, 3), "air")
+		p := s.player()
+		for _, c := range []struct {
+			before, in, after string
+			creative          bool
+		}{
+			{"barrier", "barrier[waterlogged=false]", "water[level=0]", false}, {"barrier", "barrier[waterlogged=true]", "air", true},
+			{"seagrass", "seagrass", "water[level=0]", false}, {"snow[layers=3]", "snow[layers=3]", "water[level=0]", false}, {"stone", "stone", "water[level=0]", false},
+		} {
+			if name, _, _ := strings.Cut(c.before, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			s.fill(p3(-1, 1, 1), p3(1, 1, 3), "air")
+			s.raw(p3(0, 1, 2), c.before)
+			p.stand(0.5, 1, 0.5, south, 40)
+			p.hold("water_bucket", 1)
+			p.creative = c.creative
+			hit, side, _ := s.l.aim(p, false)
+			if s.b.Use(p, false); hit != p3(0, 1, 2) {
+				t.Errorf("the player looks at %v", hit)
+			}
+			s.expect(hit, c.in)
+			s.expect(block.Next(hit, side), c.after)
+		}
+	})
+}
+
 func TestCauldron(t *testing.T) {
 	s := newScene(t).floor()
 	p := s.player()
@@ -242,6 +331,28 @@ func TestCauldron(t *testing.T) {
 	if p.holds() != "1 bucket" || len(p.given) != 1 {
 		t.Errorf("the hand holds %q, %d stacks were given", p.holds(), len(p.given))
 	}
+}
+
+// Measured: one who burns loses the flames in a cauldron, which loses a level. Powder snow melts.
+func TestCauldronsPutOutFires(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 2)
+		cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1.25, Z: 2.5})
+		for before, after := range map[string]string{
+			"powder_snow_cauldron[level=3]": "water_cauldron[level=2]", "powder_snow_cauldron[level=2]": "water_cauldron[level=1]", "powder_snow_cauldron[level=1]": "cauldron",
+			"water_cauldron[level=3]": "water_cauldron[level=2]", "water_cauldron[level=1]": "cauldron",
+		} {
+			s.put(at, before)
+			s.b.Inside(s.l.Level, cow)
+			s.expect(at, before) // it does not burn
+			s.crowd.burning = true
+			s.b.Inside(s.l.Level, cow)
+			if s.expect(at, after); s.crowd.burning {
+				t.Errorf("it burns on in %s", before)
+			}
+		}
+	})
 }
 
 func TestDiggingSpeed(t *testing.T) {
@@ -326,6 +437,35 @@ func TestExperienceFromOre(t *testing.T) {
 			t.Fatalf("%d points", got)
 		}
 	}
+}
+
+// Measured: what lives in a block comes out where its drops would, and the rule for these counts for it.
+func TestSilverfishFollowTheRuleForDrops(t *testing.T) {
+	whereKnown(t, "minecraft:infested_stone", func(t *testing.T, s *scene) {
+		at, p := p3(0, 1, 2), s.player()
+		ways := map[string]func(){
+			"a player digs it": func() {
+				s.b.Dig(p, &in.Dig{Action: in.StartDig, Pos: at, Face: geom.North})
+				s.run(200)
+				s.b.Dig(p, &in.Dig{Action: in.FinishDig, Pos: at, Face: geom.North})
+			},
+			"a command breaks it": func() { s.b.Break(s.l.Level, at) },
+			"an explosion does it": func() {
+				s.b.Explode(s.l.Level, Explosion{At: block.Middle(block.Next(at, geom.Up)), Power: 4})
+			},
+		}
+		for name, way := range ways {
+			for _, drops := range []int32{0, 1} {
+				s.rules["minecraft:block_drops"] = drops
+				s.put(at, "infested_stone")
+				s.crowd.hatched = nil
+				way()
+				if n := int32(len(s.crowd.hatched)); n != drops || !s.l.air(at) {
+					t.Errorf("%s with the rule at %d: %d come out", name, drops, n)
+				}
+			}
+		}
+	})
 }
 
 // refusing forbids what a test names.

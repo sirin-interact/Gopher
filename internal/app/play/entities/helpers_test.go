@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 // testItems wear off when they are tools, weapons or armor. used counts the points.
@@ -216,7 +217,7 @@ func (v *testInventory) Read(l *nbt.List) {
 	v.rev++
 	for c := range compounds(l) {
 		slot, _ := c.Int32("Slot")
-		if st, err := v.s.env.Items.Decode(c); err == nil {
+		if st, err := v.s.env.Items.Decode(c); err == nil && slot >= 0 && int(slot) < len(v.slots) {
 			v.slots[slot] = st
 		}
 	}
@@ -276,7 +277,7 @@ func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 	}
 	b.Entities = s
 	b.level = b.addLevel("minecraft:overworld", 0)
-	s.workers = make([]worker, 1)
+	s.workers = make([]worker, 4)
 	return b
 }
 
@@ -297,11 +298,32 @@ func (b *lab) stack(name string, n int32) item.Stack {
 // join adds a player with a client of its own.
 func (b *lab) join(name string, x, y, z float64) (*Player, *testClient) {
 	p := b.NewPlayer(b.newUUID(), name, &testInventory{s: b.Entities}, Survival)
+	b.rand.Int32() // the limits of many tests fit the chances that follow this draw
 	c := &testClient{}
 	p.Client = c
 	b.Join(p, Place{Level: b.level, Pos: geom.Vec3{X: x, Y: y, Z: z}})
 	p.Body.OnGround, p.Next.OnGround = true, true
 	return p, c
+}
+
+// computeApart lets every being of a region live on another goroutine than the one before, because workers share crowded chunks
+// and each of them may look at the beings of another one.
+func (b *lab) computeApart(k tick.RegionKey, chunks []geom.ChunkPos) []tick.Intent {
+	r := b.rooms[k.Dim]
+	var beings []*entity.Entity
+	for _, p := range chunks {
+		if b.active(r, p) {
+			beings = append(beings, r.ents.InChunk(p)...)
+		}
+	}
+	parts := make([][]tick.Intent, len(beings))
+	race.Apart(len(beings), len(b.workers), func(n, i int) {
+		w := &b.workers[n]
+		w.enter(b.Entities, r)
+		w.gather(k)
+		parts[i] = motion{b.Entities}.part(w, r, beings[i:i+1], 0, nil)
+	})
+	return slices.Concat(parts...)
 }
 
 // pass runs what one tick does with entities, the way the engine orders it.
@@ -326,15 +348,20 @@ func (b *lab) pass(n int) {
 			for j := range int32(16) {
 				chunks = append(chunks, geom.ChunkPos{X: k.X<<2 + j&3, Z: k.Z<<2 + j>>2})
 			}
+			if race.Enabled {
+				jobs = append(jobs, job{b.rooms[k.Dim].Level, b.computeApart(k, chunks)})
+				continue
+			}
 			jobs = append(jobs, job{b.rooms[k.Dim].Level, m.Compute(tk, 0, k, chunks, nil)})
 		}
-		for _, j := range jobs {
+		race.Apart(len(jobs), len(b.workers), func(_, n int) {
+			j := jobs[n]
 			for i := range j.intents {
 				if in := &j.intents[i]; in.Kind == tick.MoveEntity && b.applyMove(tk, j.level, in) {
 					in.Entity = 0
 				}
 			}
-		}
+		})
 		for _, j := range jobs {
 			for i := range j.intents {
 				b.commit(tk, j.level, &j.intents[i])

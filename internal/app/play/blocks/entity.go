@@ -107,7 +107,8 @@ func (l *level) discard(e blockEntity, goes bool) {
 		if d.song() != registry.None || goes && d.jukebox() != nil {
 			l.happen(e.Pos, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
 		}
-		d.retire()
+		d.Inventory.Watch(nil)
+		d.Inventory.Abandon()
 	}
 }
 
@@ -319,11 +320,11 @@ func SavedEntity(e *world.BlockEntity) *nbt.Compound {
 	return c
 }
 
-// SetEntityData replaces what the block entity at a place knows. A book or record that is gone from it goes from the block, too.
+// SetEntityData replaces what the block entity at a place knows. A record that is gone from it goes from the block, too.
 func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	lvl := b.of(l)
 	d := lvl.peek(at)
-	held := d != nil && !b.table.Has(lvl.get(at), block.Lit) && (d.fired || d.Machine != nil && d.Machine.Working() != 0)
+	held := d != nil && b.table.Has(lvl.get(at), block.HasRecord) && (d.fired || d.Machine != nil && d.Machine.Working() != 0)
 	if !lvl.describe(at, data) {
 		return false
 	}

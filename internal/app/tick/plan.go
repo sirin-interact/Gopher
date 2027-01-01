@@ -74,7 +74,7 @@ type plan struct {
 	active  []int32     // jobs with intents, in commit order
 	busy    []*region   // with intents for the apply phase
 	cursor  int         // into active
-	direct  [kinds]bool // kinds that no plugin listens to
+	direct  [kinds]bool // kinds whose local intents the workers may try to apply
 
 	computed, applied        shared
 	computeTask, applyRegion func(worker, item int)
@@ -320,6 +320,7 @@ func (p *plan) runRegion(_, item int) {
 				in := &list[i]
 				if in.Local && !l.outdated(in) && !p.e.rules[in.Kind].Apply(t, l, in) {
 					in.Local = false
+					tk.local--
 					j.open++
 				}
 			}
@@ -341,7 +342,11 @@ func (p *plan) commit(t *Tick, stage Stage) {
 		p.e.enter(&s.name)
 		l := p.level(j.region.key.Dim)
 		for n := j.first; n < j.end; n++ {
-			list := p.intents(&p.tasks[n])
+			tk := &p.tasks[n]
+			if tk.local == tk.to-tk.from { // another part of the region needed commit
+				continue
+			}
+			list := p.intents(tk)
 			for i := range list {
 				if in := &list[i]; !in.Local {
 					p.e.commitOne(t, l, in)

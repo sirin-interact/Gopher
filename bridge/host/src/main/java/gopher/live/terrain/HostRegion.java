@@ -13,6 +13,7 @@ import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
+import io.papermc.paper.world.MoonPhase;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -51,6 +52,11 @@ public abstract class HostRegion implements LimitedRegion {
     private Decoration[] changes;
     private Object official;
     private Runnable atEnd;
+
+    @Override
+    public MoonPhase getMoonPhase() {
+        return world.getMoonPhase();
+    }
 
     static HostRegion around(HostWorld world, int centerX, int centerZ, Draft[] land) {
         HostRegion region = HostContext.current().synthesizer().create(CLASS);

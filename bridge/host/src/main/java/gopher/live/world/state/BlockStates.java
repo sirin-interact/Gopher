@@ -51,6 +51,7 @@ public final class BlockStates {
     private static final Map<String, Supplier<HostBlockState>> FACTORIES = new ConcurrentHashMap<>();
 
     static {
+        TRAITS.put("org.bukkit.block.Lectern", StationTraits.OfLectern.class);
         TRAITS.put("org.bukkit.loot.Lootable", LootTraits.Hidden.class);
         TRAITS.put("com.destroystokyo.paper.loottable.LootableInventory", LootTraits.Refilled.class);
         TRAITS.put("org.bukkit.block.Beacon", StationTraits.OfBeacon.class);
@@ -108,6 +109,20 @@ public final class BlockStates {
 
     private BlockStates() {}
 
+    /** What {@link #hasEntity} knows of each state: 0 for nothing yet, 1 and 2 for no and yes. */
+    private static byte[] kept = {};
+
+    /** Whether a block in a state has more inside than the state tells. Server thread only. */
+    public static boolean hasEntity(int state) {
+        if (state >= kept.length) {
+            kept = new byte[Values.current().blocks().states().count()];
+        }
+        if (kept[state] == 0) {
+            kept[state] = (byte) (entityOf(BlockForms.of(state)) == null ? 1 : 2);
+        }
+        return kept[state] == 2;
+    }
+
     /** The interface of the API for a type of block entity. */
     private static String interfaceFor(String entity) {
         if (entity == null) {
@@ -141,11 +156,11 @@ public final class BlockStates {
         HostWorld world = (HostWorld) block.getWorld();
         BlockData seen = BlockForms.of(world.stateAt(block.getX(), block.getY(), block.getZ()));
         if (entityOf(seen) == null) {
-            return create(block, seen, null, null, snapshot);
+            return create(block, seen, null, null, snapshot, 0);
         }
         BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
-        return create(block, BlockForms.of(view.s()),
-                view.data() == null ? null : (Compound) NbtReader.network(view.data()), snapshot);
+        BlockData now = BlockForms.of(view.s());
+        return create(block, now, entityOf(now), view.data() == null ? null : (Compound) NbtReader.network(view.data()), snapshot, view.held());
     }
 
     /** What is inside of a block in the world by now, or null when the block has no such entity any more. */
@@ -180,13 +195,13 @@ public final class BlockStates {
     }
 
     static BlockState create(Block block, BlockData data, Compound tile, boolean snapshot) {
-        return create(block, data, entityOf(data), tile, snapshot);
+        return create(block, data, entityOf(data), tile, snapshot, 0);
     }
 
-    private static BlockState create(Block block, BlockData data, String entity, Compound tile, boolean snapshot) {
+    private static BlockState create(Block block, BlockData data, String entity, Compound tile, boolean snapshot, int held) {
         HostBlockState state = FACTORIES.computeIfAbsent(entity == null ? "" : entity, BlockStates::factory).get();
-        state.fill(block, data, entity, tile == null && entity != null ? Compound.EMPTY : tile, snapshot);
-        if (state.getClass().getName().equals(OFFICIAL_HEAD)) {
+        state.fill(block, data, entity, tile == null && entity != null ? Compound.EMPTY : tile, snapshot, held);
+        if (state.getClass().getName().equals(OFFICIAL_HEAD) && Metas.hasInternals()) { // otherwise the class lacks the field
             state.twin(inside -> TileTraits.OfSkull.withField(state, inside));
         }
         return state;

@@ -151,7 +151,11 @@ func insideCauldron(l *level, p pos, s state, e being) {
 		return
 	}
 	if l.b.env.Beings.Douse(e) {
-		l.stir(p, s, l.lowered(s), Extinguish, e, nil)
+		next := l.lowered(s)
+		if l.b.is(s, l.b.known.snowyPot) && l.b.is(next, l.b.known.snowyPot) { // what is left of the snow melts
+			next = l.b.table.With(l.b.known.waterCauldron, block.Level, l.b.table.Get(next, block.Level))
+		}
+		l.stir(p, s, next, Extinguish, e, nil)
 	}
 }
 
@@ -572,7 +576,7 @@ func usePumpkinWith(l *level, p pos, s state, c *Click) result {
 	}
 	l.sound(p, l.b.sounds.PumpkinCarve, 1, 1, 0)
 	l.set(p, l.b.table.Turn(l.b.known.carved, side), notify)
-	l.scatter(p, drops)
+	l.popOut(p, side, drops, l.b.env.Beings.Serve)
 	l.wearOut(c, 1)
 	return done
 }
@@ -654,7 +658,7 @@ func (b *Blocks) gentle(tool item.Stack, tag key.Key) bool {
 }
 
 func (l *level) releaseSilverfish(p pos, broken *Broken) {
-	if l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
+	if !l.flag("minecraft:block_drops") || l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
 		return
 	}
 	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", p.Foot(), "SILVERFISH_BLOCK")

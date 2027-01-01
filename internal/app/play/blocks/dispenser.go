@@ -15,7 +15,7 @@ const (
 	equips         = "equip"
 	brushes        = "brush_armadillo"
 	shoots         = "shoot_projectile"
-	quietBottles   = 5023 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
+	quietBottles   = lastOf263 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
 	inserts        = "insert_into_container"
 	droppers       = "minecraft:dropper" // what droppers do with every item
 )
@@ -361,7 +361,7 @@ func (d *dispensing) emptyBucket() bool {
 		}
 		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, &d.stack, nil)) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, &d.stack, nil, nil)) {
 		return false
 	}
 	d.spend(one(k.bucket))
@@ -472,9 +472,10 @@ func (d *dispensing) growPlant() bool {
 }
 
 func (d *dispensing) spawnTnt() bool {
-	if d.l.prime(d.front(), nil, primeFuse) == nil {
+	if !d.l.flag("minecraft:tnt_explodes") {
 		return false
 	}
+	d.l.prime(d.front(), nil, primeFuse) // somebody may refuse it
 	d.spend(item.Stack{})
 	d.sound(true)
 	return true

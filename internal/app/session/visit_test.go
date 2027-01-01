@@ -137,11 +137,101 @@ func TestNewerDataOfVisitors(t *testing.T) {
 	}
 	other := r.enter(b)
 	other.Body().Body.Pos.X = 77
+	other.Kick(text.Plain("bye"))
 	first.Over(nil)
-	c := r.enter(a)
-	if !other.Gone() || c.Gone() || c.Body().Body.Pos.X != 77 {
+	if c := r.enter(a); c.Gone() || c.Body().Body.Pos.X != 77 {
 		t.Errorf("Steve begins at %v", c.Body().Body.Pos)
 	}
+}
+
+// TestWhoIsReadyFirstStays: of two connections with one name that are being configured at the same time, the slower one is refused.
+func TestWhoIsReadyFirstStays(t *testing.T) {
+	for _, prepared := range []bool{false, true} { // the slower one, before the other is in the game
+		r := newRig(t, nil)
+		asked := 0
+		r.plugin.kicking = func(*Player, *text.Text) bool { asked++; return true }
+		var ends []bool
+		r.plugin.departed = func(_ *Visitor, joined bool) { ends = append(ends, joined) }
+		a, b := r.attempt("Steve"), r.attempt("Steve")
+		r.admit(a)
+		r.admit(b)
+		slow, prepare := r.visit(b, false)
+		if prepared {
+			if err := prepare(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			slow.Over(nil)
+		}
+		quick := r.enter(a)
+		var err error
+		if prepared {
+			_, err = r.connect(context.Background(), b, in.Settings{})
+		} else {
+			err = prepare(context.Background())
+			slow.Over(err)
+		}
+		r.step()
+		if reasonOf(err) != sameName || quick.Gone() || r.Online() != 1 || asked != 0 || !slices.Equal(ends, []bool{false}) {
+			t.Errorf("prepared %v: the slower one hears %v, the other is gone: %v, %d online, %d questions, ends %v", prepared, err, quick.Gone(), r.Online(), asked, ends)
+		}
+		quick.Closed(nil)
+		r.step()
+		if len(r.saves.loans) != 0 {
+			t.Error("data is still lent")
+		}
+		r.checkEmpty()
+	}
+}
+
+// TestWaitsForWhoIsKept: a plugin keeps somebody whose name comes in again. Then the next one has to wait until he goes.
+func TestWaitsForWhoIsKept(t *testing.T) {
+	r := newRig(t, nil)
+	first := r.ready("Steve")
+	var asked []string
+	r.plugin.kicking = func(_ *Player, why *text.Text) bool { asked = append(asked, plainText(*why)); return false }
+	type answer struct {
+		ok  bool
+		err error
+	}
+	knock := func(ctx context.Context) (port.LoginAttempt, chan answer) {
+		a, came, before := r.attempt("Steve"), make(chan answer, 1), len(asked)
+		go func() {
+			v, err := r.Admit(ctx, a)
+			came <- answer{v.OK, err}
+		}()
+		r.until("the question", func() bool { return len(asked) > before })
+		return a, came
+	}
+	ctx, giveUp := context.WithCancel(context.Background())
+	lost, gaveUp := knock(ctx)
+	a, came := knock(context.Background())
+	for range 5 {
+		time.Sleep(time.Millisecond)
+		r.step()
+	}
+	if len(gaveUp)+len(came) != 0 || first.Gone() {
+		t.Fatalf("somebody does not wait, or the first one is gone: %v", first.Gone())
+	}
+	giveUp()
+	if x := <-gaveUp; x.ok || !errors.Is(x.err, context.Canceled) {
+		t.Errorf("who gives up hears %+v", x)
+	}
+	if _, err := r.connect(context.Background(), lost, in.Settings{}); err == nil {
+		t.Error("who has given up comes in")
+	}
+	first.Body().Body.Pos.X = 77
+	first.Closed(nil)
+	r.until("the next one", func() bool { return len(came) > 0 })
+	if x := <-came; !x.ok || x.err != nil {
+		t.Fatalf("the next one hears %+v", x)
+	}
+	next := r.enter(a)
+	if !first.Gone() || next.pos().X != 77 || r.Online() != 1 || !slices.Equal(asked, []string{sameName, sameName}) {
+		t.Errorf("the next one is at %v, %d online, plugins were asked about %q", next.pos(), r.Online(), asked)
+	}
+	next.Closed(nil)
+	r.step()
+	r.checkEmpty()
 }
 
 func TestVisitorsSentAway(t *testing.T) {

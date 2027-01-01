@@ -27,6 +27,7 @@ type Player struct {
 	link    port.Link
 	profile port.Profile
 	brand   string
+	mods    []port.Mod
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
@@ -61,8 +62,9 @@ type Player struct {
 	kept     bool   // the connection, while plugins hear that the player leaves
 	returns  bool   // when its client has been configured again
 	entering bool   // not all of it is in the world yet
-	parting  func() // how it leaves as soon as that is over, or nil
+	parting  func() // how it leaves as soon as that, or what it does, is over, or nil
 	fate     text.Text
+	cut      bool // the connection, by the client
 
 	tab  tab
 	walk walk
@@ -84,6 +86,7 @@ func (p *Player) Level() *tick.Level      { return p.level }
 func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
+func (p *Player) Mods() []port.Mod        { return p.mods }
 
 // Channels are those of plugins that the client listens to. Nobody may change the result.
 func (p *Player) Channels() []string { return p.channels }
@@ -139,6 +142,37 @@ func (p *Player) Kick(reason text.Text) {
 	if !p.gone && p.s.events.Kicking(p, &reason) { // a thread of a plugin may have sent the player away meanwhile
 		p.end(reason)
 	}
+}
+
+// finishesFirst is the protocol of the first version in which nobody leaves in the middle of something.
+const finishesFirst = 775
+
+// Dismiss is Kick for plugins and commands, which may send somebody away in the middle of something that they do. That goes on to its end,
+// as in the game, and only then the player leaves. In older versions the player is gone at once, and plugins for them count on it.
+func (p *Player) Dismiss(reason text.Text) {
+	if p.s.opt.Data.Version.Protocol < finishesFirst {
+		p.Kick(reason)
+		return
+	}
+	if p.gone || p.leaving || p.parting != nil {
+		return
+	}
+	defer p.keep()()
+	if p.gone || !p.s.events.Kicking(p, &reason) || p.gone || p.leaving || p.parting != nil {
+		return
+	}
+	p.parting = func() { p.end(reason) }
+	p.s.dismissed = append(p.s.dismissed, p)
+}
+
+// parts ends the session of somebody who was dismissed, and reports whether the player has left. Nothing that the player does may be
+// under way.
+func (p *Player) parts() bool {
+	if part := p.parting; part != nil && !p.entering {
+		p.parting = nil
+		part()
+	}
+	return p.gone
 }
 
 // keep holds back the end of the connection until the result is called, because plugins often take their handlers out of it in
@@ -497,11 +531,15 @@ func (p *Player) Closed(err error) {
 		reason = known.Reason()
 		why = p.s.opt.Plain(reason)
 	}
-	p.s.opt.Loop.Post(func() { p.fate = reason; p.s.depart(p, why) })
+	cut := errors.Is(err, port.ErrReset)
+	p.s.opt.Loop.Post(func() { p.fate, p.cut = reason, cut; p.s.depart(p, why) })
 }
 
 // Fate is why the connection has ended, without a value when the client has just left.
 func (p *Player) Fate() text.Text { return p.fate }
+
+// Cut reports whether the client has broken its connection off.
+func (p *Player) Cut() bool { return p.cut }
 
 // errands runs slow work of one player in order, on a goroutine that ends when there is nothing left.
 type errands struct {

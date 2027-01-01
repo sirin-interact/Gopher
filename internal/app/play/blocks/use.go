@@ -166,21 +166,23 @@ func (l *level) apply(at pos, c *Click) result {
 		return passed
 	}
 	id := c.Stack.Item
-	if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) && b.isTool(id, "shovels") {
+	if s := l.get(at); l.kind(s).is(campfire) && b.data.Version.Protocol < newTools && b.table.Is(s, block.Lit) && b.isTool(id, "shovels") && c.Side != geom.Down {
 		return l.smother(at, s, c)
-	}
-	if b.isTool(id, "axes") {
-		if r := l.reviveStatue(at, c); r != passed {
-			return r
-		}
 	}
 	if id == k.shears && b.data.Version.Protocol >= shearsFirst {
 		if r := l.trim(at, c); r != passed {
 			return r
 		}
 	}
+	places := b.data.Items[id].Block
+	if places > 0 && b.kinds[places].is(floating) {
+		return passed // it goes where its owner looks, see useInAir
+	}
 	list := l.tooled(at, c.Stack)
-	if id == k.snowBucket || b.data.Items[id].Block > 0 {
+	if list != nil && l.shielded(c) {
+		list = nil
+	}
+	if id == k.snowBucket || places > 0 {
 		r := l.build(at, c)
 		if r == passed {
 			r = l.transform(at, c, list)
@@ -196,8 +198,12 @@ func (l *level) apply(at pos, c *Click) result {
 	switch id {
 	case k.shears:
 		return l.trim(at, c)
-	case k.potion:
-		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), func() bool { return l.swapFor(c, one(k.bottle)) }) {
+	case k.potion, k.splash, k.lingering:
+		pay := func() bool { return l.swapFor(c, one(k.bottle)) }
+		if b.data.Version.Data > lastOf263 && (id != k.potion || c.By.Creative()) {
+			pay = func() bool { return l.spend(c) }
+		}
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), pay) {
 			return passed
 		}
 		return done
@@ -583,7 +589,9 @@ func (b *Blocks) Use(p Player, off bool) bool {
 	if empty(c.Stack) || p.Spectator() || !l.useInAir(c) {
 		return false
 	}
-	b.countUse(c)
+	if b.data.Items[c.Stack.Item].Block == registry.None || b.data.Version.Data > lastOf263 { // before, plants that float do not count
+		b.countUse(c)
+	}
 	return true
 }
 
@@ -645,6 +653,14 @@ func (l *level) scooped(s state) bool {
 	return t.Fluid(s).Source && (t.Has(s, block.Waterlogged) || l.kind(s).is(liquid|bubbles))
 }
 
+// hearsItself returns whom not to tell a sound, because its game plays it when it uses a bucket or a bottle: 0 for a dispenser.
+func hearsItself(by Player) entity.ID {
+	if by == nil {
+		return 0
+	}
+	return by.Body().ID
+}
+
 // bucketful returns the bucket with what can be taken out of a block, its sound and what is left of the block.
 func (l *level) bucketful(s state) (full, sound registry.ID, rest state, ok bool) {
 	t, k, x := l.b.table, &l.b.known, &l.b.sounds
@@ -679,7 +695,7 @@ func (l *level) scoop(c *Click) bool {
 	if l.kind(s).is(powderSnow) {
 		l.b.showBreak(l, at, s, 0)
 	}
-	l.sound(at, sound, 1, 1, 0)
+	l.sound(at, sound, 1, 1, hearsItself(c.By))
 	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	l.b.env.Feats.Tell(c.By.Body(), feat.Feat{Kind: "minecraft:filled_bucket", Item: one(full)})
 	return true
@@ -690,8 +706,7 @@ func (l *level) pour(c *Click, fluid state) bool {
 	if !ok || !c.By.Fits(c.Off, at) {
 		return false
 	}
-	t := l.b.table
-	if s := l.get(at); !(t.Has(s, block.Waterlogged) && t.Liquid(fluid) == block.Water && !c.By.Sneaking()) && !t.Any(s, registry.Replaceable) {
+	if l.b.table.Liquid(fluid) != block.Water || c.By.Sneaking() || !l.wettable(l.get(at), c.By) {
 		at = block.Next(at, side)
 	}
 	s, ok := l.world.Get(at)
@@ -699,15 +714,22 @@ func (l *level) pour(c *Click, fluid state) bool {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.empty(at, fluid, &c.Stack, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
+	if !l.empty(at, fluid, &c.Stack, c.By, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
 		l.b.correct(c.By, at)
 		return false
 	}
 	return true
 }
 
+// wettable reports whether water from a bucket gets into a block and leaves it there. Only creative players do that to barriers. by is nil for a
+// dispenser.
+func (l *level) wettable(s state, by Player) bool {
+	t := l.b.table
+	return t.Has(s, block.Waterlogged) && !(l.kind(s).is(slab) && t.Get(s, block.Type) == block.SlabDouble) && (by != nil && by.Creative() || l.b.data.BlockOf(s).Class != "BarrierBlock")
+}
+
 // empty lets everything out of a bucket: a fluid, and the being that swims in it. Some beings need no water. The bucket is the one that was paid.
-func (l *level) empty(at pos, fluid state, bucket *item.Stack, costs price) bool {
+func (l *level) empty(at pos, fluid state, bucket *item.Stack, by Player, costs price) bool {
 	b, sound := l.b, registry.ID(0)
 	kind := b.data.InBucket(bucket.Item)
 	if kind != registry.None {
@@ -726,7 +748,7 @@ func (l *level) empty(at pos, fluid state, bucket *item.Stack, costs price) bool
 			return true
 		}
 	}
-	if !l.pourInto(at, fluid, sound, costs) {
+	if !l.pourInto(at, fluid, sound, by, costs) {
 		return false
 	}
 	if kind != registry.None {
@@ -736,28 +758,27 @@ func (l *level) empty(at pos, fluid state, bucket *item.Stack, costs price) bool
 }
 
 // pourInto empties a bucket at a place. Water vanishes where it is too hot. sound is that of the bucket, 0 for the usual one.
-func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool {
+// The fluid washes away all that is not solid, but no gate to or from the End.
+func (l *level) pourInto(at pos, fluid state, own registry.ID, by Player, costs price) bool {
 	t := l.b.table
 	s := l.get(at)
-	wet := t.Liquid(fluid) == block.Water
-	holds := wet && t.Has(s, block.Waterlogged)
-	if !holds && !t.Any(s, registry.Replaceable|registry.Air) {
+	k, wet := l.kind(s), t.Liquid(fluid) == block.Water
+	holds := wet && (k.is(waterPlant) || l.wettable(s, by))
+	if !holds && (t.Any(s, registry.Solid) || k.is(portal) && !l.b.is(s, l.b.known.portal)) || !costs.paid() {
 		return false
 	}
-	hot := wet && l.hot(at)
-	if holds && !hot && t.Is(s, block.Waterlogged) || !costs.paid() {
-		return false
-	}
-	if hot {
+	if wet && l.hot(at) {
 		l.sound(at, l.b.sounds.FireExtinguish, 0.5, 2.6, 0)
 		l.happen(at, "PARTICLES_WATER_EVAPORATING", 0, 0)
 		return true
 	}
-	if holds {
+	switch {
+	case holds && t.Liquid(s) == block.Water: // and has it already
+	case holds:
 		now := l.flooded(at, s)
 		l.set(at, now, notify)
 		l.wake(at, now)
-	} else {
+	default:
 		if !t.Any(s, registry.Air|registry.Liquid) {
 			l.destroy(at, true)
 		}
@@ -771,7 +792,7 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool
 	} else if wet {
 		sound = l.b.sounds.BucketEmpty
 	}
-	l.soundFrom(source, block.Middle(at), sound, 1, 1, 0)
+	l.soundFrom(source, block.Middle(at), sound, 1, 1, hearsItself(by))
 	l.noiseAt(noise.FluidPlace, at, l.b.deed.by, 0)
 	return true
 }
@@ -784,7 +805,7 @@ func (l *level) fillBottle(c *Click) bool {
 	if !l.swapFor(c, l.b.env.Items.Bottled()) {
 		return false
 	}
-	l.sound(at, l.b.sounds.BottleFill, 1, 1, 0)
+	l.sound(at, l.b.sounds.BottleFill, 1, 1, hearsItself(c.By))
 	return true
 }
 
@@ -816,16 +837,28 @@ func (l *level) kindle(at pos, c *Click) result {
 	if spark == ByFireball && !l.spend(c) {
 		return refused
 	}
-	sound, pitch := b.sounds.FlintUse, b.rand.Float32()*0.4+0.8
-	if spark == ByFireball {
-		sound, pitch = b.sounds.ChargeUse, (b.rand.Float32()-b.rand.Float32())*0.2+1
-	}
-	l.sound(target, sound, 1, pitch, c.By.Body().ID)
+	l.strikes(target, spark, c.By)
 	l.set(target, now, notify)
 	if spark == ByFlint {
 		l.wearOut(c, 1)
 	}
 	return done
+}
+
+const hearsFlint = 779 // since this protocol the game of a player does not play the sound of its own flint and steel
+
+// strikes plays the sound of a lighter.
+func (l *level) strikes(at pos, spark Spark, by Player) {
+	b := l.b
+	if spark == ByFireball {
+		l.sound(at, b.sounds.ChargeUse, 1, (b.rand.Float32()-b.rand.Float32())*0.2+1, 0)
+		return
+	}
+	source, except := uint8(playerSounds), entity.ID(0)
+	if b.data.Version.Protocol < hearsFlint {
+		source, except = blockSounds, by.Body().ID
+	}
+	l.soundFrom(source, block.Middle(at), b.sounds.FlintUse, 1, b.rand.Float32()*0.4+0.8, except)
 }
 
 func (l *level) useBoneMeal(at pos, c *Click) result {

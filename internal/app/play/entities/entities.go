@@ -72,6 +72,8 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Edges returns where the border of a level is. Nil stands for levels without one.
 	Edges func(*tick.Level) (west, north, east, south float64)
+	// NewMode returns the game mode in which new players start. Nil stands for survival.
+	NewMode func() Mode
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
 	Count feat.Count
@@ -219,11 +221,13 @@ type Entities struct {
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64
-	adrift    []*filed                  // in no file, although they have been in one
-	wanted    map[lot]struct{}          // files that somebody adrift belongs to
-	late      []*Player                 // whose files are to be written
-	stale     []lot                     // chunks whose files are older than those that others have been saved to
-	hears     Frequent                  // events somebody waits for
+	adrift    []*filed         // in no file, although they have been in one
+	wanted    map[lot]struct{} // files that somebody adrift belongs to
+	late      []*Player        // whose files are to be written
+	stale     []lot            // chunks whose files are older than those that others have been saved to
+	hears     Frequent         // events somebody waits for
+	moves     tick.Spare[struct{ from, to Place }]
+	breaths   tick.Spare[int32]
 	protected *entity.Entity            // the last one that the listener let nobody hurt
 	raided    func(*entity.Entity) bool // or nil
 	byBody    map[entity.ID]*Player
@@ -245,6 +249,7 @@ type Entities struct {
 	withheld withheld
 	turn     []*Player        // buffer
 	quiet    []bool           // by turn, the players that a worker has dealt with
+	vehicles []*entity.Entity // in the order in which plugins hear of them
 	near     []*entity.Entity // buffer
 	asked    []*Player        // buffer
 }

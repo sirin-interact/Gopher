@@ -74,7 +74,7 @@ func (x *rude) present(name string) *person {
 }
 
 func (x *rude) listens() {
-	every := []event.Kind{event.KindClientTick, event.KindTracking, event.KindGameNoise, event.KindTickEnd, event.KindBodyCount}
+	every := []event.Kind{event.KindClientTick, event.KindTracking, event.KindGameNoise, event.KindTickEnd, event.KindEntityAirChange, event.KindArrowBodyCount}
 	for kind := event.Kind(1); kind < 512; kind++ {
 		if !slices.Contains(every, kind) {
 			x.h.On(kind, func(e event.Event) { x.hears(reflect.TypeOf(e).Elem().Name()) })
@@ -315,12 +315,12 @@ func (x *rude) sends(p *person, name key.Key) {
 }
 
 var rudeDeeds = map[string]func(*rude){
-	"kicks Alice": func(x *rude) { _ = x.h.core.PlayerKick(int32(x.alice.body.ID), text.Plain("away")) },
+	"kicks Alice": func(x *rude) { x.alice.session.Kick(text.Plain("away")) },
 	"kicks both": func(x *rude) {
-		_ = x.h.core.PlayerKick(int32(x.alice.body.ID), text.Plain("away"))
-		_ = x.h.core.PlayerKick(int32(x.bob.body.ID), text.Plain("away"))
+		x.alice.session.Kick(text.Plain("away"))
+		x.bob.session.Kick(text.Plain("away"))
 	},
-	"kicks Bob":        func(x *rude) { _ = x.h.core.PlayerKick(int32(x.bob.body.ID), text.Plain("away")) },
+	"kicks Bob":        func(x *rude) { x.bob.session.Kick(text.Plain("away")) },
 	"configures Alice": func(x *rude) { x.alice.session.Reconfigure() },
 	"kills Alice":      func(x *rude) { x.r.entities.Kill(x.alice.body.Entity) },
 	"kills and revives": func(x *rude) {
@@ -879,7 +879,7 @@ func TestNobodyPaysAnAnchorForNothing(t *testing.T) {
 		}
 		a := r.join("Alice")
 		who, nether, at := a.person(), r.landNamed(theNether).level, geom.BlockPos{X: 8, Y: 4, Z: 8}
-		closed := hear(h, func(*event.InventoryClose) { _ = h.core.PlayerKick(int32(who.body.ID), text.Plain("away")) })
+		closed := hear(h, func(*event.InventoryClose) { who.session.Kick(text.Plain("away")) })
 		r.do(func() {
 			if _, err := r.chunks.Load(t.Context(), nether, at.Chunk(), true); err != nil {
 				t.Error(err)

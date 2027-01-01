@@ -381,6 +381,44 @@ func TestRails(t *testing.T) {
 	s.expect(p3(11, 1, 0), "rail[shape=ascending_east]")
 }
 
+// Measured: a rail that cannot bend turns to the east or west as soon as one lies there, whatever else it is tied to.
+func TestStraightRailsPreferEastWest(t *testing.T) {
+	ways := map[string]pos{"north": p3(0, 1, -1), "south": p3(0, 1, 1), "east": p3(1, 1, 0), "west": p3(-1, 1, 0)}
+	for _, kind := range []string{"powered_rail", "detector_rail", "activator_rail"} {
+		if usualVersion(t).ID("minecraft:block", key.MC(kind)) == registry.None {
+			continue
+		}
+		for _, first := range []string{"north", "south", "east", "west"} {
+			for _, second := range []string{"north", "south", "east", "west"} {
+				if first == second {
+					continue
+				}
+				s := newScene(t).floor()
+				s.put(p3(0, 1, 0), kind)
+				s.put(ways[first], "rail")
+				s.put(ways[second], "rail")
+				want := "east_west"
+				if ways[first].X == 0 && ways[second].X == 0 {
+					want = "north_south"
+				}
+				if got := s.text(p3(0, 1, 0)); !strings.Contains(got, "shape="+want) {
+					t.Errorf("rail to the %s, then to the %s: %s, want %s", first, second, got, want)
+				}
+			}
+		}
+	}
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "powered_rail")
+	s.put(p3(0, 1, -1), "rail")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(1, 2, 0), "rail")
+	s.expect(p3(0, 1, 0), "powered_rail[shape=ascending_east]")
+	s.put(p3(0, 1, 5), "rail")
+	s.put(p3(0, 1, 4), "rail")
+	s.put(p3(1, 1, 5), "rail")
+	s.expect(p3(0, 1, 5), "rail[shape=north_east]")
+}
+
 // A hook that is gone by the time it has looked at its string must not come back.
 func TestTripwireHooksDoNotComeBack(t *testing.T) {
 	for _, wanted := range []bool{false, true} {
@@ -388,6 +426,24 @@ func TestTripwireHooksDoNotComeBack(t *testing.T) {
 		s.l.settings.LooseHooks = wanted
 		s.l.tighten(p3(0, 1, 0), s.state("tripwire_hook[facing=south]"), false, true, -1, 0)
 		s.expect(p3(0, 1, 0), map[bool]string{false: "air", true: "tripwire_hook"}[wanted])
+	}
+}
+
+func TestStringsStayAwayWhenAListenerTakesThem(t *testing.T) {
+	s, x := rudely(t, usualVersion(t))
+	at := p3(1, 1, 1)
+	s.put(at, "tripwire[powered=false]")
+	cow := s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 1.5})
+	asked := false
+	x.do = func(what string, p Place, _ *entity.Entity) {
+		if what == "Triggering" && p.Pos == at {
+			asked = true
+			s.put(at, rock)
+		}
+	}
+	s.b.Inside(s.l.Level, cow)
+	if s.expect(at, rock); !asked {
+		t.Fatal("nobody was asked")
 	}
 }
 
@@ -528,9 +584,14 @@ func TestTargetsTellHowWellTheyWereHit(t *testing.T) {
 	at, arrow := p3(0, 1, 0), s.crowd.add("arrow", geom.Vec3{})
 	s.put(at, "target")
 	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.5, Y: 1.5}, arrow)
-	s.run(30)
+	s.run(12)
+	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.2, Y: 1.5}, arrow) // measured: this one counts as well, but the power and its end stay
+	s.expect(at, "target[power=15]")
+	s.run(9)
+	s.expect(at, "target[power=0]")
+	s.run(9)
 	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.01, Y: 1.5}, arrow)
-	if want := []string{fmt.Sprint(true, arrow.ID, 15), fmt.Sprint(true, arrow.ID, 1)}; !slices.Equal(told, want) {
+	if want := []string{fmt.Sprint(true, arrow.ID, 15), fmt.Sprint(true, arrow.ID, 6), fmt.Sprint(true, arrow.ID, 1)}; !slices.Equal(told, want) {
 		t.Errorf("told %q, want %q", told, want)
 	}
 }

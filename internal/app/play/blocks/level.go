@@ -287,6 +287,9 @@ func (l *level) wreckWith(p pos, drops bool, tool item.Stack, by *entity.Entity,
 		l.b.env.Beings.Award(l.Level, block.Middle(p), w.Experience)
 	}
 	l.answer(p, broken.State, broken.Entity)
+	if k := l.kind(broken.State); w.Drops && k.wrecked != nil {
+		k.wrecked(l, p, broken.State, &broken)
+	}
 	return true
 }
 

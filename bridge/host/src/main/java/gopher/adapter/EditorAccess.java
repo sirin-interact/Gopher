@@ -55,7 +55,7 @@ public class EditorAccess {
         if (old == wanted || spot.y < world.getMinHeight() || spot.y >= world.getMaxHeight()) {
             return null;
         }
-        world.setState(spot.x, spot.y, spot.z, wanted, false);
+        world.setSealed(spot.x, spot.y, spot.z, wanted);
         if (updates) {
             Reactions.settle(world, spot.x, spot.y, spot.z, old);
         }

@@ -14,7 +14,48 @@ const (
 	savedFleeting    = "Gopher.Fleeting"
 	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
 	savedLegacy      = "Gopher.Legacy"
+	savedFriction    = "Gopher.Friction"
+	savedInPeace     = "Gopher.VanishesInPeace"
 )
+
+// SetFriction decides whether the air and the ground slow an entity down. Players stay as they are.
+func SetFriction(e *entity.Entity, v entity.Verdict) {
+	e.Friction = v
+	if _, ok := e.Logic.(*Player); !ok {
+		keepVerdict(e, savedFriction, v)
+	}
+}
+
+// SetInPeace decides whether a being vanishes in peaceful worlds. It reports false for what is no being.
+func SetInPeace(e *entity.Entity, v entity.Verdict) bool {
+	m, ok := e.Logic.(*Mob)
+	if ok {
+		m.InPeace = v
+		keepVerdict(e, savedInPeace, v)
+	}
+	return ok
+}
+
+func keepVerdict(e *entity.Entity, name string, v entity.Verdict) {
+	if v == entity.Unsaid {
+		e.Extra.Delete(name)
+		return
+	}
+	if e.Extra == nil {
+		e.Extra = nbt.NewCompound()
+	}
+	e.Extra.PutBool(name, v == entity.Always)
+}
+
+func verdictIn(c *nbt.Compound, name string) entity.Verdict {
+	switch on, said := c.Bool(name); {
+	case !said:
+		return entity.Unsaid
+	case on:
+		return entity.Always
+	}
+	return entity.Never
+}
 
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
 // entities of a chunk leaves it out.
@@ -212,11 +253,14 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			}
 		}
 	}
+	grown := false
 	if was, ok := e.Logic.(*Mob); ok {
-		fresh.Logic.(*Mob).keepBag(s, fresh, was)
+		now := fresh.Logic.(*Mob)
+		now.keepBag(s, fresh, was)
+		grown = was.Baby() && !now.Baby()
 	}
 	led, _ := e.Extra.Get(savedLead)
-	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
+	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	if m, ok := e.Logic.(*Mob); ok {
 		switch m.Nature.(type) {
 		case busy, sitter:
@@ -249,6 +293,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 				e.Extra.Put(savedLead, now)
 				s.remindLead(r, e)
 			}
+		}
+		if grown {
+			s.outgrows(e)
 		}
 	}
 	return nil

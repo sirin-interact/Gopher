@@ -350,6 +350,13 @@ func (m *masonry) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, 
 
 func (m *masonry) EnchantingPower(*tick.Level, geom.BlockPos) int32 { return 15 }
 
+func (m *masonry) Held(l *tick.Level, at geom.BlockPos) *inventory.Inventory {
+	if half := m.Inventory(l, at, false); len(half) > 0 {
+		return half[0]
+	}
+	return nil
+}
+
 func (m *masonry) Inventory(_ *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory {
 	parts := m.chests[at]
 	if len(parts) > 1 && !whole {
@@ -821,6 +828,12 @@ func (r *rig) until(what string, ok func() bool) {
 			r.Fatalf("still waiting for %s", what)
 		}
 	}
+}
+
+// leaves waits until a player has gone whom a plugin has sent away.
+func (r *rig) leaves(c *client) {
+	r.Helper()
+	r.heard("a player to leave", func() bool { return r.sessions.Of(entity.ID(c.id)) == nil })
 }
 
 // heard waits until the plugins were told something. The test may look at the host afterwards on the tick goroutine only.

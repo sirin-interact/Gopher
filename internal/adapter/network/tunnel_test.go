@@ -32,6 +32,7 @@ type plugins struct {
 	hub     *rawpipe.Hub
 	watches bool   // from the first packet
 	vouches []byte // for everybody who says his name
+	holds   []byte // how packets begin that another thread sends a moment later
 	paused  sync.Mutex
 	parting sync.Mutex  // held while the handlers take their time to go
 	left    atomic.Bool // somebody, so the handlers are gone
@@ -89,6 +90,10 @@ func (p *plugins) run() {
 		case ring.PacketIn, ring.PacketOut, ring.PacketMark:
 			if r.method == ring.PacketIn && p.vouches != nil && bytes.Contains(r.body, []byte("Steve")) {
 				p.send(ring.PacketAdmit, r.connection, p.vouches)
+			}
+			if r.method == ring.PacketOut && p.holds != nil && bytes.HasPrefix(r.body, p.holds) {
+				time.AfterFunc(5*time.Millisecond, func() { p.send(r.method, r.connection, r.body) })
+				break
 			}
 			p.send(r.method, r.connection, r.body)
 		case ring.PacketClose:
@@ -245,6 +250,28 @@ func TestPluginJoinsIn(t *testing.T) {
 	}
 	if len(p.seen) != 1 {
 		t.Errorf("the plugins saw %d packets", len(p.seen))
+	}
+}
+
+// TestHeldPackets: nothing that waits for the end of a trail overtakes what plugins hold back.
+func TestHeldPackets(t *testing.T) {
+	n, d, p := withPlugins(t, options(t, false), true)
+	p.holds = []byte{gotPayload, 0, 0, 0, 1}
+	c, i := connect(t, n, d, false)
+	i.link.QueueOwn(payload(n, 1, 100))
+	passed := i.link.(port.Detour).Trail()
+	if passed == nil {
+		t.Fatal("no trail through the plugins")
+	}
+	eventually(t, "end of the trail", passed)
+	i.link.QueueOwn(payload(n, 2, 100))
+	c.wantPayload(t, 1, 100)
+	c.wantPayload(t, 2, 100)
+
+	n, d, _ = withPlugins(t, options(t, false), false)
+	_, i = connect(t, n, d, false)
+	if i.link.(port.Detour).Trail() != nil {
+		t.Error("a trail past plugins that do not look on")
 	}
 }
 

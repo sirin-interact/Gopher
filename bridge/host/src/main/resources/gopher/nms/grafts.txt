@@ -191,6 +191,7 @@ net.minecraft.world.level.WorldGenLevel getHandle() = LandAccess.of
 in ChunkAccess
 java.lang.Object lentLand
 void setBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
+void setNoiseBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
 java.lang.Object lentWorld
 int locX
 int locZ
@@ -425,6 +426,7 @@ java.util.List players() = Handles.playersIn
 org.bukkit.entity.Entity[] getChunkEntities(int, int) = LevelEntities.inChunk
 LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
 LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
+ChunkAccess getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
 void gameEvent(net.minecraft.core.Holder, net.minecraft.world.phys.Vec3, net.minecraft.world.level.gameevent.GameEvent$Context) = Newcomers.nothing
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
@@ -571,6 +573,9 @@ DedicatedPlayerList playerList
 DedicatedServer getServer() = Handles.server
 DedicatedPlayerList getHandle() = Handles.playerList
 org.bukkit.command.SimpleCommandMap getCommandMap() = Handles.commandMap
+
+in org.bukkit.craftbukkit.CraftOfflinePlayer
+void <init>(CraftServer, net.minecraft.server.players.NameAndId) = Additions.describe
 
 abstract CraftEntity extends gopher.boot.HostSender implements org.bukkit.entity.Entity
 CraftServer server

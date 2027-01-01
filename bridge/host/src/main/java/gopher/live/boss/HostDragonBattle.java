@@ -4,8 +4,6 @@ import gopher.boot.HostContext;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
-import gopher.value.nbt.NbtReader;
-import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.math.Position;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -48,7 +46,7 @@ public abstract class HostDragonBattle implements DragonBattle {
     }
 
     private static Compound read(HostWorld world) {
-        return NbtReader.network(Live.core().worldGet(world.id(), FIELD)) instanceof Compound fight ? fight : Compound.EMPTY;
+        return world.field(FIELD) instanceof Compound fight ? fight : Compound.EMPTY;
     }
 
     private Compound now() {
@@ -56,7 +54,7 @@ public abstract class HostDragonBattle implements DragonBattle {
     }
 
     private void tell(String name, Object value) {
-        Live.core().worldSet(world.id(), FIELD, NbtWriter.network(Compound.of(name, value)));
+        world.field(FIELD, Compound.of(name, value));
     }
 
     private <T> List<T> all(String name, Class<T> type) {

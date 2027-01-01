@@ -25,7 +25,6 @@ type Lectern struct {
 	book        item.Stack // that the numbers hold for
 	rev         uint64     // of the slots when that was found out
 	page, pages int32      // the page counts from 0
-	turned      bool       // since the last tick
 	paged       bool       // since Paged was asked
 }
 
@@ -43,7 +42,7 @@ func (l *Lectern) settle() {
 	if rev := l.Slots.Rev(); rev != l.rev {
 		l.rev = rev
 		if now := l.Slots.Get(0); !item.Equal(now, l.book) {
-			l.book, l.page, l.pages, l.turned = now, 0, l.count(now), false
+			l.book, l.page, l.pages = now, 0, l.count(now)
 		}
 	}
 }
@@ -88,7 +87,7 @@ func (l *Lectern) Turn(to int32) {
 	if to = l.nearest(to); to == l.page {
 		return
 	}
-	l.page, l.turned, l.paged = to, true, true
+	l.page, l.paged = to, true
 	l.Slots.Set(0, l.book) // so that whoever watches the slots hears of the page
 }
 
@@ -96,13 +95,6 @@ func (l *Lectern) Turn(to int32) {
 func (l *Lectern) Paged() (paged bool) {
 	paged, l.paged = l.paged, false
 	return paged
-}
-
-// Tick reports whether a page was turned since the last one.
-func (l *Lectern) Tick() (turned bool) {
-	l.settle()
-	turned, l.turned = l.turned, false
-	return turned
 }
 
 // Signal is what a comparator reads: how far the book is read.

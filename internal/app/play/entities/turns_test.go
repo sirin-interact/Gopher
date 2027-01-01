@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -100,7 +101,8 @@ func TestNearestOfManyPlayers(t *testing.T) {
 	at := func() geom.Vec3 {
 		return geom.Vec3{X: r.Float64()*(herdRegionsX*64-2) + 1, Y: 57 + r.Float64()*60, Z: r.Float64()*(herdRegionsZ*64-2) + 1}
 	}
-	k, asked, close := animal("cow", 1, 1, 1, ""), 0, 0
+	var asked, close atomic.Int32
+	k := animal("cow", 1, 1, 1, "")
 	k.goals = nil
 	k.act = func(t *thought) {
 		for _, reach := range []float64{10, nearSight, 100} {
@@ -118,7 +120,7 @@ func TestNearestOfManyPlayers(t *testing.T) {
 			if !slices.Equal(got, want) {
 				b.t.Fatalf("%d players within %v blocks, want %d", len(got), reach, len(want))
 			}
-			close += len(want)
+			close.Add(int32(len(want)))
 		}
 		var want *Player
 		most := math.Inf(1)
@@ -130,7 +132,7 @@ func TestNearestOfManyPlayers(t *testing.T) {
 		if p, far := t.nearest(); p != want || math.Abs(far-most) > 1e-9 {
 			b.t.Fatalf("the nearest player is %v away, want %v", math.Sqrt(far), math.Sqrt(most))
 		}
-		asked++
+		asked.Add(1)
 	}
 	b.teach("cow", k)
 	for range 300 {
@@ -149,8 +151,8 @@ func TestNearestOfManyPlayers(t *testing.T) {
 			b.pass(1)
 		}
 	}
-	if asked < 500 || close == 0 {
-		t.Errorf("only %d beings were asked, %d players were close", asked, close)
+	if asked.Load() < 500 || close.Load() == 0 {
+		t.Errorf("only %d beings were asked, %d players were close", asked.Load(), close.Load())
 	}
 }
 
@@ -165,7 +167,8 @@ func TestSearchesFindTheSame(t *testing.T) {
 		}
 		return geom.Vec3{X: x, Y: 57 + r.Float64()*3, Z: z}
 	}
-	k, items, orbs, witnesses, pulls, victims := animal("cow", 1, 1, 1, ""), 0, 0, 0, 0, 0
+	var items, orbs, witnesses, pulls, victims atomic.Int32
+	k := animal("cow", 1, 1, 1, "")
 	k.goals = nil
 	k.act = func(t *thought) {
 		around := func(box geom.AABB, fits func(o *entity.Entity) bool) (list []*entity.Entity) {
@@ -188,7 +191,7 @@ func TestSearchesFindTheSame(t *testing.T) {
 				got = append(got, o)
 				return true
 			})
-			if items += len(want); !slices.Equal(got, want) {
+			if items.Add(int32(len(want))); !slices.Equal(got, want) {
 				b.t.Fatalf("%d items within %v blocks, want %d", len(got), reach, len(want))
 			}
 			most := len(want) / 2
@@ -200,7 +203,7 @@ func TestSearchesFindTheSame(t *testing.T) {
 		for _, e := range around(entity.Grow(t.b.Box(), 3, 3, 3), func(o *entity.Entity) bool { return o.Type == t.w.s.known.orb }) {
 			o := e.Logic.(*Orb)
 			near := around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool { _, ok := t.w.room.twins(e, o, x); return ok })
-			if orbs++; t.w.twin(e, o) != (len(near) > 0) {
+			if orbs.Add(1); t.w.twin(e, o) != (len(near) > 0) {
 				b.t.Fatalf("an orb with %d others like it finds %v", len(near), len(near) == 0)
 			}
 		}
@@ -222,7 +225,8 @@ func TestSearchesFindTheSame(t *testing.T) {
 		if t.w.follow(t.e, &body, &n); n.target != puller {
 			b.t.Fatalf("player %d pulls an orb, want %d", n.target, puller)
 		}
-		witnesses, pulls = witnesses+int(switched(witness != 0)), pulls+int(switched(puller != 0))
+		witnesses.Add(int32(switched(witness != 0)))
+		pulls.Add(int32(switched(puller != 0)))
 
 		var victim *entity.Entity
 		most := goatFar * goatFar
@@ -243,7 +247,7 @@ func TestSearchesFindTheSame(t *testing.T) {
 		if o := t.goatVictim(); o != victim {
 			b.t.Fatal("a goat rams somebody else")
 		} else if o != nil && isPlayer(o) {
-			victims++
+			victims.Add(1)
 		}
 	}
 	b.teach("cow", k)
@@ -267,7 +271,7 @@ func TestSearchesFindTheSame(t *testing.T) {
 		b.enter(b.newOrb(at(), orbSizes[7+i%2]), b.level)
 	}
 	b.pass(30)
-	if items == 0 || orbs == 0 || witnesses == 0 || pulls == 0 || victims == 0 {
-		t.Errorf("saw %d items, %d orbs, %d witnesses, %d who pull orbs and %d to ram", items, orbs, witnesses, pulls, victims)
+	if items.Load() == 0 || orbs.Load() == 0 || witnesses.Load() == 0 || pulls.Load() == 0 || victims.Load() == 0 {
+		t.Errorf("saw %d items, %d orbs, %d witnesses, %d who pull orbs and %d to ram", items.Load(), orbs.Load(), witnesses.Load(), pulls.Load(), victims.Load())
 	}
 }

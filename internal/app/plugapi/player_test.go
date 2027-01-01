@@ -1,6 +1,8 @@
 package plugapi
 
 import (
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -319,17 +322,17 @@ type parted string
 func (p parted) Error() string     { return string(p) }
 func (p parted) Reason() text.Text { return command.Translate(string(p)) }
 
-// TestReasonsOfQuits: plugins hear whether somebody has left, was too slow or sent what no client sends.
+// TestReasonsOfQuits: plugins hear whether somebody has left, was too slow, sent what no client sends or broke the connection off.
 func TestReasonsOfQuits(t *testing.T) {
 	r := newRig(t)
 	var heard []QuitReason
 	r.host.On(event.KindPlayerQuit, func(e event.Event) { heard = append(heard, QuitReason(e.(*event.PlayerQuit).Reason)) })
-	for _, end := range []error{nil, parted("disconnect.timeout"), parted("disconnect.packetError")} {
+	for _, end := range []error{nil, parted("disconnect.timeout"), parted("disconnect.packetError"), io.EOF, fmt.Errorf("%w: read", port.ErrReset)} {
 		n := len(r.host.gone)
 		r.join("Steve").inbox.Closed(end)
 		r.heard("the end", func() bool { return len(r.host.gone) == n+1 })
 	}
-	if want := []QuitReason{QuitReasonDisconnected, QuitReasonTimedOut, QuitReasonErroneousState}; !slices.Equal(heard, want) {
+	if want := []QuitReason{QuitReasonDisconnected, QuitReasonTimedOut, QuitReasonErroneousState, QuitReasonDisconnected, QuitReasonErroneousState}; !slices.Equal(heard, want) {
 		t.Errorf("the reasons are %v, want %v", heard, want)
 	}
 }
@@ -356,6 +359,7 @@ func TestKickCauses(t *testing.T) {
 
 func TestKick(t *testing.T) {
 	r := newRig(t)
+	r.data.Version.Protocol = 779 // in older versions the player would be gone at once
 	c := r.join("Steve")
 	var causes []KickCause
 	r.host.On(event.KindPlayerKick, func(e event.Event) {
@@ -374,8 +378,9 @@ func TestKick(t *testing.T) {
 			t.Errorf("a player who quits is gone already: %v", err)
 		}
 	})
+	var body *entities.Player
 	r.do(func() {
-		body := bodyOf(r.sessions.ByName("Steve"))
+		body = bodyOf(r.sessions.ByName("Steve"))
 		body.Kept().Put("Paper", nbt.NewCompound().Put("LastSeen", int64(1)).Put("LastLogin", int64(1)).Put("other", int32(1)))
 		core := r.api.Core()
 		if err := core.PlayerKick(c.id, text.Plain("no")); err != nil {
@@ -387,6 +392,16 @@ func TestKick(t *testing.T) {
 		if err := core.PlayerKick(c.id, text.Plain("yes")); err != nil {
 			t.Error(err)
 		}
+		if info, err := core.EntityInfo(c.id); err != nil || info.UUID != idFor("Steve") || r.sessions.Online() != 1 || quit.P != 0 {
+			t.Errorf("he leaves before the plugin has finished: %v, %+v", err, quit)
+		}
+		if _ = core.PlayerKick(c.id, text.Plain("twice")); len(causes) != 2 {
+			t.Errorf("plugins are asked %d times", len(causes))
+		}
+	})
+	r.leaves(c)
+	r.do(func() {
+		core := r.api.Core()
 		if reason, closed := c.link.Closed(); !closed || reason != text.Plain("Out!") {
 			t.Errorf("the client reads %v", reason)
 		}

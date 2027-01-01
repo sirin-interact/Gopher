@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -84,6 +85,50 @@ func TestJoin(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// TestModsOfClients: clients say which mods they have since 26.4. Before, the same channel belonged to plugins.
+func TestModsOfClients(t *testing.T) {
+	for _, v := range versions {
+		client, done := dial(t, newServer(t, options(v)), &door{})
+		client.join("Steve", false)
+		client.send("custom_payload", func(w *wire.Writer) {
+			w.String("minecraft:mod_list")
+			w.VarInt(2)
+			w.String("loader:api")
+			w.VarInt(1)
+			w.String("loader:version")
+			w.String("1.2")
+			w.String("other")
+			w.VarInt(0)
+		})
+		client.send("finish_configuration", nil)
+		s, err := receive(t, done)
+		if err != nil {
+			t.Fatal(v.Name, err)
+		}
+		var want []port.Mod
+		if v.Protocol >= firstWithMods {
+			want = []port.Mod{{Name: "loader:api", Properties: []port.ModProperty{{Name: "loader:version", Value: "1.2"}}}, {Name: "minecraft:other", Properties: []port.ModProperty{}}}
+		}
+		if !reflect.DeepEqual(s.Player.Mods, want) {
+			t.Errorf("%s: mods %+v, want %+v", v.Name, s.Player.Mods, want)
+		}
+		if v.Protocol < firstWithMods {
+			continue
+		}
+		client, done = dial(t, newServer(t, options(v)), &door{})
+		client.join("Steve", false)
+		client.send("custom_payload", func(w *wire.Writer) {
+			w.String("minecraft:mod_list")
+			w.VarInt(1)
+			w.String("No Name")
+			w.VarInt(0)
+		})
+		if _, err := receive(t, done); err == nil || !strings.Contains(err.Error(), errName.Error()) {
+			t.Errorf("%s: a mod without a proper name: %v", v.Name, err)
 		}
 	}
 }

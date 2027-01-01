@@ -87,6 +87,7 @@ func (stacks) Wear(item.Stack, int32) int32                { return 0 }
 func (stacks) Worn(s item.Stack, _ int32) item.Stack       { return s }
 func (stacks) Bottled() item.Stack                         { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                     { return false }
+func (stacks) Parries(item.Stack) bool                     { return false }
 func (stacks) Compost(item.Stack) (registry.Compost, bool) { return registry.Compost{}, false }
 func (stacks) Dispense(item.Stack) *registry.Dispense      { return nil }
 func (stacks) Transformer(item.Stack) string               { return "" }
@@ -119,6 +120,7 @@ func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.
 	}
 }
 func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
+func (h *hall) Hush(*tick.Level, geom.BlockPos)               {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
 type pockets struct {
@@ -236,7 +238,8 @@ type game struct {
 	bus     *fake.Plugins
 	hall    *hall
 	windows *windows
-	born    func(item.Stack) // hears of every item that is about to lie in the world, nil for nobody
+	born    func(item.Stack)          // hears of every item that is about to lie in the world, nil for nobody
+	barred  func(*entity.Entity) bool // is asked about new beings, nil for nobody
 	raise   func(name key.Key, index int16) (*tick.Level, *world.World)
 }
 
@@ -251,6 +254,10 @@ func (x births) Appearing(_ *entity.Entity, s item.Stack) bool {
 		x.g.born(s)
 	}
 	return true
+}
+
+func (x births) Spawning(e *entity.Entity, _ *tick.Level, _ entities.Reason) bool {
+	return x.g.barred == nil || !x.g.barred(e)
 }
 
 func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game {
@@ -394,13 +401,15 @@ func (g *game) join(at geom.Vec3) *entities.Player {
 	return p
 }
 
+var realVersions = []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
+
 func eachVersion(t *testing.T, f func(*testing.T, *registry.Data)) {
 	t.Run("test", func(t *testing.T) { f(t, version()) })
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
 		return
 	}
-	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+	for _, v := range realVersions {
 		t.Run(v, func(t *testing.T) {
 			path := filepath.Join(dir, v)
 			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
@@ -568,6 +577,55 @@ func TestShotsOfMobsSpareBlocks(t *testing.T) {
 	})
 }
 
+// carvings has the same for every table.
+type carvings struct {
+	blocks.Spoils
+	seeds item.Stack
+}
+
+func (x carvings) Roll(_ *tick.Level, dst []item.Stack, _ key.Key, _ *blocks.Broken) []item.Stack {
+	return append(dst, x.seeds)
+}
+
+// Somebody who stands before a pumpkin has its seeds within 4 ticks on the official server. Inside of the block they would be out of reach.
+func TestSeedsComeOutOfTheCarvedSide(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		pumpkin := "pumpkin"
+		if d.ID("minecraft:block", "minecraft:pumpkin") == registry.None {
+			pumpkin = "glass"
+			d.Blocks[d.ID("minecraft:block", "minecraft:glass")].Class = "PumpkinBlock"
+		}
+		seeds := item.Stack{Item: d.ID("minecraft:item", "minecraft:apple"), Count: 4}
+		g := newGame(t, d, func(e *blocks.Env) { e.Spoils = carvings{seeds: seeds} })
+		p := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+		me, at := g.hands.Of(p), geom.BlockPos{Y: 1, Z: 2}
+		for _, c := range []struct{ click, carved geom.Face }{{geom.Up, geom.North}, {geom.North, geom.North}, {geom.East, geom.East}} {
+			g.put(at, "air")
+			g.put(at, pumpkin)
+			me.SetHeld(false, item.Stack{Item: d.ID("minecraft:item", "minecraft:shears"), Count: 1})
+			g.blocks.UseOn(me, &in.UseOn{Pos: at, Face: c.click, Cursor: [3]float32{0.5, 0.5, 0.5}})
+			if g.name(at) != "minecraft:carved_pumpkin" {
+				t.Fatalf("shears make %s", g.name(at))
+			}
+			n, way := 0, block.Toward(c.carved)
+			for e := range g.items() {
+				n++
+				off := geom.Vec3{X: e.Body.Pos.X - 0.5, Z: e.Body.Pos.Z - 2.5}
+				if pause := e.Logic.(*entities.Item).Delay; pause != 0 || off.X*way.X+off.Z*way.Z < 0.6 || e.Body.Vel.X*way.X+e.Body.Vel.Z*way.Z <= 0 {
+					t.Errorf("click on side %d: seeds are %v away from the middle, fly with %v and wait %d ticks", c.click, off, e.Body.Vel, pause)
+				}
+				if near := entity.Grow(p.Body.Box(), 1, 0.5, 1); c.carved == geom.North && e.Body.Box().Min.Z >= near.Max.Z {
+					t.Errorf("click on side %d: seeds begin at %v, and the player reaches to %v", c.click, e.Body.Box().Min.Z, near.Max.Z)
+				}
+				g.ents.Erase(e, entities.Taken)
+			}
+			if n != 1 {
+				t.Errorf("click on side %d: %d stacks of seeds", c.click, n)
+			}
+		}
+	})
+}
+
 func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		g := newGame(t, d)
@@ -697,6 +755,8 @@ func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 }
 
 func (stacks) Unpack(s item.Stack) (left, out item.Stack, ok bool) { return s, item.Stack{}, false }
+
+func (stacks) Breaks(*tick.Level, item.Stack, geom.BlockPos) bool { return false }
 
 // A dispenser with bone meal has no player, and still plugins hear that it was bone meal.
 func TestBoneMealOfNobody(t *testing.T) {

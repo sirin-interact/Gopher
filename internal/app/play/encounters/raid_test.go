@@ -411,6 +411,25 @@ func TestRaidStops(t *testing.T) {
 	})
 }
 
+// TestRaidersThatPluginsKeep ends a raid in a peaceful world, which takes all of them away but the one that a plugin keeps.
+func TestRaidersThatPluginsKeep(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		raidHere(b, 1)
+		list := slices.Clone(raidWaits(b, 1).alive)
+		entities.SetInPeace(list[0], entity.Never)
+		b.difficulty = peaceful
+		b.pass(2)
+		for i, e := range list {
+			if b.s.here(b.land, e) != (i == 0) {
+				b.t.Errorf("raider %d of %d is there: %t", i, len(list), i != 0)
+			}
+		}
+		if n := len(raidMembers(b.land)); n != 0 {
+			b.t.Errorf("%d are still in a raid", n)
+		}
+	})
+}
+
 // TestRaidWavesAreCounted changes the difficulty of a raid that has begun, which has as many waves as before.
 func TestRaidWavesAreCounted(t *testing.T) {
 	eachVersion(t, func(b *lab) {
