@@ -2,6 +2,7 @@ package gopher.live.world;
 
 import gopher.gen.Cells;
 import gopher.live.Live;
+import gopher.live.world.state.BlockStates;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -141,14 +142,17 @@ final class SectionCache {
         return Sections.chars(Live.core().blockSection(world, x, y, z));
     }
 
-    /** Reports false when the change has to go to the core at once, which is where the first one of a tick fails if it has to. */
-    private boolean waits(int world, int x, int y, int z, int state) {
+    /**
+     * Reports false when the change has to go to the core at once, which is where the first one of a tick fails if it has to. So
+     * does a block with something inside, which the core may drop, unless it is sealed. Then it is what waits in any case.
+     */
+    private boolean waits(int world, int x, int y, int z, int state, boolean sealed) {
         if (this != writing) {
             return false;
         }
         Section section = section(world, x >> 4, y >> 4, z >> 4);
         int tick = Live.tick();
-        if (section.lastChanged != tick) {
+        if (section.lastChanged != tick && !sealed) {
             section.lastChanged = tick;
             return false;
         }
@@ -158,6 +162,10 @@ final class SectionCache {
         int index = Sections.index(x, y, z);
         if (section.get(index) == state) {
             return true;
+        }
+        if (!sealed && BlockStates.hasEntity(section.get(index))) {
+            flush();
+            return false;
         }
         if (section.waiting == null) {
             section.waiting = new long[Sections.VOLUME / Long.SIZE];
@@ -231,9 +239,16 @@ final class SectionCache {
         }
     }
 
+    /** Takes away or replaces a block without anything falling out of it. */
+    void setSealed(int world, int x, int y, int z, int state) {
+        if (!waits(world, x, y, z, state, true)) {
+            throw new IllegalStateException("only the server thread changes blocks");
+        }
+    }
+
     /** Only when nothing else has changed since the last look, the old copy with the new block is right. */
     void set(int world, int x, int y, int z, int state, boolean physics) {
-        if (!physics && waits(world, x, y, z, state)) {
+        if (!physics && waits(world, x, y, z, state, false)) {
             return;
         }
         Section section = section(world, x >> 4, y >> 4, z >> 4);

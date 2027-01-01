@@ -318,7 +318,7 @@ func (t *thought) live() {
 	}
 	w.space.Stick(b, &m.ground, w.s.feet(e, &m.Living))
 	f := w.feel(e, &d, speed)
-	m.grip = f.clutch(m.kind.slips)
+	m.grip = w.s.clutch(&m.Living, &f, m.kind.slips)
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
@@ -350,7 +350,7 @@ func (t *thought) live() {
 func (t *thought) hold() {
 	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
-	if t.m.grip = f.clutch(t.m.kind.slips); f.noticed {
+	if t.m.grip = t.w.s.clutch(&t.m.Living, &f, t.m.kind.slips); f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
@@ -428,6 +428,7 @@ func (t *thought) suffer(rests bool) {
 	case m.kind.airs != nil && m.kind.airs(t):
 	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):
 		m.Air = min(m.Air+breath, m.MostAir())
+	case m.holdsBreath(&w.s.known):
 	default:
 		if m.Air--; m.Air <= drownsAt {
 			m.Air = 0
@@ -435,7 +436,7 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && t.grants(w.s.says.burns) {
+	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && !inWeb(m.grip) && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && t.grants(w.s.says.burns) {
 		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) && !w.s.soaked(w.room, b) {
 			t.plan(deed{do: feelsTheSun})
 		}

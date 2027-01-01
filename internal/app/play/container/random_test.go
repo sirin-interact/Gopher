@@ -314,7 +314,6 @@ func (g *room) machines(p *tester, n int) string {
 	}
 	p.Button(in.ContainerButton{Container: p.Window().ID(), Button: int32(g.r.IntN(306)) - 5})
 	for range g.r.IntN(5) {
-		g.lectern.Tick()
 		if g.jukebox.Playlist = nil; g.r.IntN(2) == 0 {
 			g.jukebox.Playlist = chest[0].Inv
 		}

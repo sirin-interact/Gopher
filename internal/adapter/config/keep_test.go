@@ -27,6 +27,7 @@ func TestKeptSettingsLeaveTheRestAlone(t *testing.T) {
 		"the last counts": {"white-list=false\nwhite-list=false", "white-list=false\nwhite-list=true"},
 		"a comment":       {"#white-list=false\\\n!white-list=false\nmotd=x", "#white-list=false\\\n!white-list=false\nmotd=x\nwhite-list=true\n"},
 		"an open end":     {"motd=x\\", "motd=x\\\n\nwhite-list=true\n"},
+		"old line ends":   {"motd=x\rwhite-list=false\rzz=1", "motd=x\rwhite-list=true\nzz=1"},
 		"nothing":         {"", "white-list=true\n"},
 	} {
 		dir := folder(t, files{"server.properties": x.before})
@@ -175,6 +176,9 @@ func FuzzKeep(f *testing.F) {
 	f.Add("#Mine\nmotd = Hi \\\n  there\nwhite-list=false\n\nzz=\\u00e9\n", "white-list", "true")
 	f.Add("motd=x\\", "white-list", "a\\\nb=c")
 	f.Add("a=b\r\nc\\\r\n=d", "c", "")
+	f.Add("c \r0", "c", "")
+	f.Add("\\\n#a\\\nc=d\nc\\", "c", "e")
+	f.Add("motd=\xe9\n", "level-name", "\u00e9")
 	f.Fuzz(func(t *testing.T, file, name, value string) {
 		if name == "" || strings.ContainsAny(name, " \t\r\n\f\\:=#!\ufeff") || !utf8.ValidString(name) || !utf8.ValidString(value) || strings.Trim(value, " \t\f") != value {
 			return

@@ -18,6 +18,7 @@ import gopher.value.meta.Metas;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
+import gopher.value.storage.StackStorage;
 import gopher.value.text.Texts;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -189,6 +190,11 @@ public final class Bridges {
             StackTwin.of(stack, official);
         }
         return stack;
+    }
+
+    /** An item as it is saved, which may come from an older version. */
+    public static HostStack saved(Object numbers, Object tag) {
+        return StackStorage.fromTag(fromTag(tag));
     }
 
     public static HostStack fromOfficial(Object stack) {

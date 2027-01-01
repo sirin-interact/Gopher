@@ -213,6 +213,8 @@ type Blocks interface {
 	// Inventory returns what the container at a place holds, or nil. A large chest has two parts, of which only one
 	// belongs to the place unless whole is set.
 	Inventory(l *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory
+	// Held is Inventory without a look inside, which leaves loot hidden. It returns only the part at the place, or nil.
+	Held(l *tick.Level, at geom.BlockPos) *inventory.Inventory
 }
 
 // Effect is a status effect. Ticks is -1 for one that does not end.

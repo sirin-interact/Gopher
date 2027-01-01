@@ -31,8 +31,8 @@ func TestLectern(t *testing.T) {
 			t.Errorf("press %d: page %d, signal %d, the client shows %v", i, l.Page(), l.Signal(), p.props)
 		}
 	}
-	if !l.Tick() || l.Tick() {
-		t.Error("the page was not turned once")
+	if !l.Paged() || l.Paged() {
+		t.Error("the page was not turned")
 	}
 	saved := compound("Other", "x")
 	l.Write(saved)

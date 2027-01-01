@@ -11,12 +11,15 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
 import org.bukkit.block.Container;
+import org.bukkit.block.Lectern;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.EnderSignal;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -33,6 +36,7 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketEntityEvent;
 import org.bukkit.event.player.PlayerRiptideEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -134,6 +138,42 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
         getLogger().info("The crystal shows " + crystal.isShowingBottom() + ' ' + at.getBlock().getLocation().equals(crystal.getBeamTarget()));
         crystal.remove();
         block.setType(Material.AIR);
+        turn(block);
+        vanish(block);
         return true;
+    }
+
+    /** Opens the last page of a book on a lectern, which gives a signal at once. */
+    private void turn(Block block) {
+        block.setType(Material.LECTERN);
+        Lectern lectern = (Lectern) block.getState(false);
+        ItemStack book = new ItemStack(Material.WRITABLE_BOOK);
+        book.editMeta(BookMeta.class, meta -> meta.setPages("one", "two", "three"));
+        lectern.getInventory().setItem(0, book);
+        lectern.setPage(9);
+        getLogger().info("The lectern shows page " + lectern.getPage() + " of " + block.getBlockData().getAsString());
+        lectern.getInventory().clear();
+        getLogger().info("Without its book it is " + block.getBlockData().getAsString());
+    }
+
+    /** Takes a full chest away and looks for what was in it. */
+    private void vanish(Block block) {
+        block.setType(Material.CHEST);
+        Chest copy = (Chest) block.getState();
+        copy.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 5));
+        Chest live = (Chest) block.getState(false);
+        block.setType(Material.AIR, false);
+        block.setType(Material.CHEST, false);
+        getLogger().info("The chest that went has " + copy.getInventory().getItem(0) + " and " + live.getInventory().getItem(0)
+                + ", the new one " + ((Chest) block.getState()).getInventory().getItem(0));
+        block.setType(Material.AIR);
+        getServer().getScheduler().runTaskLater(this, () -> {
+            int fallen = 0;
+            for (Item item : block.getWorld().getNearbyEntitiesByType(Item.class, block.getLocation(), 3)) {
+                fallen += item.getItemStack().getAmount();
+                item.remove();
+            }
+            getLogger().info("Items on the ground: " + fallen);
+        }, 2);
     }
 }

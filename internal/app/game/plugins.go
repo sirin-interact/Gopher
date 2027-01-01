@@ -136,7 +136,7 @@ func (g *Game) blockEvents() bind.Events {
 type yard struct{ *Game }
 
 func (y yard) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
-	return y.blocks.Set(l, at, s, physics)
+	return y.blocks.SetByPlugin(l, at, s, physics)
 }
 
 func (y yard) SetAll(l *tick.Level, list []plugapi.BlockSet, physics bool) int {
@@ -194,6 +194,11 @@ func (y yard) Inventory(l *tick.Level, at geom.BlockPos, whole bool) (parts []*i
 		parts = append(parts, part)
 	}
 	return parts
+}
+
+func (y yard) Held(l *tick.Level, at geom.BlockPos) *inventory.Inventory {
+	held, _ := y.blocks.Held(l, at).(*inventory.Inventory)
+	return held
 }
 
 func (y yard) Stow(l *tick.Level, at geom.BlockPos, s item.Stack) item.Stack {
