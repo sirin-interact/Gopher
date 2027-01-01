@@ -101,6 +101,9 @@ func (l *Level) settleValues(dims []*world.Dimension) error {
 	return l.writeLevel(l.o.Dir, main)
 }
 
+// noFight is what level.dat has while nobody has met the dragon. Paper reports an error for each world without it.
+var noFight = nbt.NewCompound().PutBool("NeedsStateScanning", true).PutBool("DragonKilled", false).PutBool("PreviouslyKilled", false)
+
 // fromLevel returns saved data in the new form, nil when level.dat has none.
 func fromLevel(level *nbt.Compound, name key.Key) *nbt.Compound {
 	switch name {
@@ -120,7 +123,7 @@ func fromLevel(level *nbt.Compound, name key.Key) *nbt.Compound {
 	m := movedData[name]
 	if m.inside != "" {
 		inner, ok := level.Compound(m.inside)
-		if !ok {
+		if !ok || nbt.Equal(inner, noFight) {
 			return nil
 		}
 		return renamed(inner, m.keys, false)

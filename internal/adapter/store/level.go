@@ -270,8 +270,8 @@ func (l *Level) readLevel(dir string) (*nbt.Compound, error) {
 }
 
 func (l *Level) writeLevel(dir string, data *nbt.Compound) error {
-	if l.layout.old && !data.Has("DragonFight") { // Paper reports an error for each world without it
-		data.Put("DragonFight", nbt.NewCompound().PutBool("NeedsStateScanning", true).PutBool("DragonKilled", false).PutBool("PreviouslyKilled", false))
+	if fight := movedData["minecraft:ender_dragon_fight"].inside; l.layout.old && !data.Has(fight) {
+		data.Put(fight, noFight.Clone())
 	}
 	name := levelFile(dir)
 	if err := l.putNBT(name, name+"_old", nbt.NewCompound().Put("Data", data)); err != nil {
