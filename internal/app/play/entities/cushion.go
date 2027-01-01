@@ -161,7 +161,7 @@ func (s *Entities) heightOf(p *Player, on geom.BlockPos, side geom.Face, cursor 
 	}
 	for _, b := range s.data.Shapes[s.data.States[state].Collision] {
 		if b.Min.X <= 0 && b.Min.Z <= 0 && b.Max.X >= 1 && b.Max.Z >= 1 && b.Min.Y < at.Y && b.Max.Y > at.Y+cushionSlack {
-			return 1, side == geom.Up && b.Max.Y == 1 // the game refuses this, which only clients that are not its own say
+			return 0, false
 		}
 	}
 	return at.Y, side == geom.Up

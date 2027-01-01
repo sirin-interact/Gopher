@@ -83,7 +83,7 @@ func TestWhereCushionsGo(t *testing.T) {
 				want    float64 // 0 for no cushion
 			}{
 				{"oak_stairs[facing=east]", 0.25, 0.5, 0.5}, {"oak_stairs[facing=east]", 0.75, 1, 1}, {"oak_stairs[facing=east]", 0.25, 0.75, 0.75}, {"oak_stairs[facing=east]", 0.25, 0.3, 0},
-				{"oak_slab", 0.5, 0.5, 0.5}, {"oak_slab", 0.5, 0.49, 0.49}, {"oak_slab", 0.5, 0.48, 0}, {"oak_slab", 0.5, 0.6, 0}, {"stone", 0.5, 1, 1}, {"stone", 0.5, 0.5, 1}, {"chest", 0.5, 0.875, 0.875},
+				{"oak_slab", 0.5, 0.5, 0.5}, {"oak_slab", 0.5, 0.49, 0.49}, {"oak_slab", 0.5, 0.48, 0}, {"oak_slab", 0.5, 0.6, 0}, {"stone", 0.5, 1, 1}, {"stone", 0.5, 0.97, 0}, {"chest", 0.5, 0.875, 0.875},
 				{"white_carpet", 0.5, 0.0625, 0.0625}, {"snow[layers=4]", 0.5, 0.5, 0.5}, {"snow[layers=4]", 0.5, 0.4, 0.4}, {"snow[layers=4]", 0.5, 0.3, 0}, {"soul_sand", 0.5, 1, 1}, {"soul_sand", 0.5, 0.875, 0.875},
 				{"oak_fence", 0.5, 1, 1}, {"oak_fence", 0.5, 0.9, 0.9}, {"short_grass", 0.5, 0.3, 0.3}, {"short_grass", 0.5, 0.82, 0.82}, {"short_grass", 0.5, 0.9, 0},
 				{"hopper", 0.5, 0.6875, 0.6875}, {"hopper", 0.06, 1, 1}, {"composter[level=5]", 0.5, 0.6875, 0.6875},
