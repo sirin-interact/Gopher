@@ -87,6 +87,7 @@ import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -1046,6 +1047,21 @@ final class PlayerChecks {
         core.quit(erin.getEntityId());
         erin.showBossBar(bar);
         holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
+    }
+
+    public static void theEnderChestOfThoseWhoHaveLeftAnswers() {
+        Player olga = player("Olga");
+        Inventory before = olga.getEnderChest();
+        before.setItem(3, new ItemStack(Material.STONE, 5));
+        core.quit(olga.getEntityId());
+        Inventory chest = olga.getEnderChest();
+        same(27, chest.getSize());
+        same(5, chest.getItem(3).getAmount());
+        same(null, chest.getItem(4));
+        same(Material.STONE, chest.getContents()[3].getType());
+        holds(chest.contains(Material.STONE) && before.contains(Material.STONE), "the stones are still there");
+        chest.clear();
+        chest.addItem(new ItemStack(Material.STONE));
     }
 
     public static void strangersAndTheAbsent() {

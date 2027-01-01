@@ -505,6 +505,7 @@ public final class MemoryCore implements Link {
                 .put("bukkit", Compound.builder().put("lastKnownName", player.login).put("firstPlayed", 1L)
                         .put("lastPlayed", 2L).build()).build());
         remove(id, Why.QUIT);
+        inventories.values().removeIf(inventory -> inventory.info.holder() == id);
     }
 
     private void remove(int id, Why why) {

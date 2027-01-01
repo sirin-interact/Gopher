@@ -234,6 +234,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
         }
         lastNumbers = numbers;
         getInventory().remember();
+        keepEnderChest();
     }
 
     @Override
