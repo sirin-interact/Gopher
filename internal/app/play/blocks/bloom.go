@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -173,6 +174,7 @@ func tickGhast(l *level, p pos, s state) {
 	}
 	l.sound(p, l.b.sounds.GhastChanges, 1, 1, 0)
 	l.set(p, t.With(s, block.Hydration, n), notify)
+	l.noiseAt(noise.BlockChange, p, nil, s)
 }
 
 // --- statues --------------------------------------------------------------------------------------------------------
@@ -328,9 +330,11 @@ func (l *level) fillFromSky(p pos, snows bool) {
 	if pot == block.Air || !l.b.is(s, k.cauldron) && !l.b.is(s, pot) || !l.chance(chance) {
 		return
 	}
-	if l.b.is(s, k.cauldron) {
-		l.set(p, t.With(pot, block.Level, 1), notify)
-	} else if n := t.Get(s, block.Level); n < t.Most(s, block.Level) {
-		l.set(p, t.With(s, block.Level, n+1), notify)
+	next := t.With(pot, block.Level, 1)
+	if !l.b.is(s, k.cauldron) {
+		next = t.With(s, block.Level, min(t.Get(s, block.Level)+1, t.Most(s, block.Level)))
+	}
+	if l.set(p, next, notify) {
+		l.noiseAt(noise.BlockChange, p, nil, next)
 	}
 }
