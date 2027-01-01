@@ -306,7 +306,8 @@ func (l *level) runFalling(e being, f *Falling) {
 		l.loseBody(e, f)
 		return
 	}
-	f.fallen += max(was-e.Body.Pos.Y, 0)
+	// Each step is rounded as in the game, which decides about a whole block.
+	f.fallen += float64(float32(max(was-e.Body.Pos.Y, 0)))
 	if grounded && was > e.Body.Pos.Y { // only once, for it may lie there for some ticks
 		l.noise(noise.HitGround, e.Body.Pos, e, l.get(block.Next(block.At(e.Body.Pos), geom.Down)))
 		if e.Removed != entity.Alive {
