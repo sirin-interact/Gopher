@@ -91,6 +91,7 @@ const (
 	sealed                      // a block entity vanishes with its content
 	offWire                     // redstone wire keeps its shape
 	byWire                      // a flow of power caused it, which has reached all wires already
+	carried                     // putMoving supplies the block entity after a rigid move
 )
 
 // deepest is how far a change of shapes travels.
@@ -203,6 +204,12 @@ func (l *level) put(p pos, s state, how change, depth int, bring func()) bool {
 		after.placed(l, p, s, old, how&moved != 0)
 	}
 	if after.entity != nil && l.kind(l.get(p)) == after {
+		// On a rigid stroke nobody can see the placeholder between
+		// here and putMoving, unless the change can make a noise.
+		// Keep the usual order if an earlier callback changed the state.
+		if how&carried != 0 && l.get(p) == s && !l.noises() {
+			return true
+		}
 		if l.ensureEntity(p, s); bring != nil {
 			bring()
 		}

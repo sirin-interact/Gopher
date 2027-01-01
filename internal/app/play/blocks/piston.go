@@ -463,6 +463,9 @@ func (l *level) movingAt(p pos) *movingData {
 func (l *level) putMoving(p pos, s state, m *movingData, how change) {
 	m.table = l.b.table
 	l.dropEntity(p)
+	if how&(rigid|notify) == rigid {
+		how |= carried
+	}
 	l.set(p, s, how)
 	if l.get(p) == s {
 		l.dropEntity(p)

@@ -11,6 +11,7 @@ import (
 // a hopper watching for a passing cart). The rest are on the wheel.
 type turns struct {
 	order     []*ticker
+	retired   []*ticker
 	active    []uint64
 	plannable []uint64 // block types with a calculation for workers
 	wheel     [sureEvery][]*ticker
@@ -38,6 +39,19 @@ type ticker struct {
 	nap
 }
 
+// Short-lived block entities such as moving pistons can reuse a ticker.
+// A callback may replace the very ticker that is still on the stack, or
+// one that workers have listed for a visitor check. Wait for both to end.
+func (a *turns) take() *ticker {
+	if n := len(a.retired); n != 0 && !a.running && !a.visits.watching {
+		t := a.retired[n-1]
+		a.retired[n-1] = nil
+		a.retired = a.retired[:n-1]
+		return t
+	}
+	return new(ticker)
+}
+
 func (l *level) startTicker(e blockEntity) {
 	if l.tickers[e] != nil || !l.inside(e.Pos) {
 		return
@@ -47,11 +61,10 @@ func (l *level) startTicker(e blockEntity) {
 	}
 	a := &l.turns
 	p, y := e.Pos, e.Pos.Y-l.Dim.MinY
-	t := &ticker{
-		at: p, entity: e, column: l.world.Column(p.Chunk()),
-		section: uint16(y>>4 + 1), cell: uint16(y&15<<8 | p.Z&15<<4 | p.X&15),
-		slot: len(a.order), phase: a.phase,
-	}
+	t := a.take()
+	t.at, t.entity, t.column = p, e, l.world.Column(p.Chunk())
+	t.section, t.cell = uint16(y>>4+1), uint16(y&15<<8|p.Z&15<<4|p.X&15)
+	t.slot, t.phase, t.gone = len(a.order), a.phase, false
 	a.phase = (a.phase + 1) % sureEvery
 	l.tickers[e] = t
 	a.order = append(a.order, t)
@@ -77,7 +90,11 @@ func (l *level) stopTicker(e blockEntity) {
 			a.plannable[i] &^= 1 << (t.slot % 64)
 		}
 		a.order[t.slot] = nil
-		t.gone, t.column = true, nil
+		*t = ticker{gone: true}
+		// Keep at most a layer of one chunk after a large unload.
+		if len(a.retired) < 16*16 {
+			a.retired = append(a.retired, t)
+		}
 	}
 }
 

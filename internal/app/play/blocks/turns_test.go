@@ -206,3 +206,64 @@ func TestTickerCacheDetachedImmediately(t *testing.T) {
 		t.Fatal("removed tickers accumulated")
 	}
 }
+
+func TestTickerReplacementWaitsForTheOldTurn(t *testing.T) {
+	s := newScene(t)
+	p := p3(2, 1, 2)
+	s.put(p, "furnace")
+	first := s.l.tickers[s.l.entity(p)]
+	calls := 0
+	s.l.kind(s.l.get(p)).run = func(l *level, p pos, _ state, e blockEntity) {
+		calls++
+		if calls == 1 {
+			s.put(p, "air")
+			s.put(p, "furnace")
+			if !first.gone || first.entity != nil || first.column != nil || l.tickers[l.entity(p)] == first {
+				t.Fatal("a replacement acquired its predecessor's turn during a callback")
+			}
+		}
+		l.waitForChange()
+	}
+	s.run(1)
+	second := s.l.tickers[s.l.entity(p)]
+	if calls != 2 || second == nil || !second.asleep {
+		t.Fatal("the replacement did not get its own turn")
+	}
+	q := p3(4, 1, 2)
+	s.put(q, "hopper")
+	if k := s.l.tickers[s.l.entity(q)]; k != first || k.gone || k.asleep || k.at != q || k.column == nil {
+		t.Fatal("the old ticker was not available for a fresh registration after the turn")
+	}
+}
+
+func TestMovingPistonPlaceholders(t *testing.T) {
+	for _, x := range []struct {
+		how  change
+		hot  Frequent
+		want int
+	}{
+		{rigid | moved | sealed, 0, 0},
+		{rigid | unplaced, 0, 0},
+		{rigid | moved | sealed, Noises, 1},
+		{moved | sealed, 0, 1},
+		{rigid | notify, 0, 1},
+	} {
+		s := newScene(t)
+		p := p3(1, 1, 1)
+		st := s.state("moving_piston[facing=east]")
+		k := s.l.kind(st)
+		makeData, calls := k.entity, 0
+		k.entity = func(l *level, p pos, st state) entityData {
+			calls++
+			return makeData(l, p, st)
+		}
+		s.b.hot = x.hot
+		m := &movingData{state: s.state("stone"), facing: geom.East, extending: true}
+		s.l.putMoving(p, st, m, x.how)
+		if calls != x.want || s.l.movingAt(p) != m || len(s.l.tickers) != 1 {
+			t.Fatalf("how %d, listeners %d: got %d placeholders and %d tickers", x.how, x.hot, calls, len(s.l.tickers))
+		}
+		s.run(3)
+		s.expect(p, "stone")
+	}
+}
