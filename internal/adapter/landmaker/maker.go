@@ -61,6 +61,10 @@ type maker struct {
 	rough bool // it may have structures that are not the same as in the game yet
 
 	asked atomic.Int64 // when somebody asked for a chunk last, in nanoseconds
+
+	options chunks.Options
+	seeding sync.Mutex
+	twin    *maker // the same world with the seed that somebody asked for last, until nobody does any more
 }
 
 var (
@@ -204,7 +208,7 @@ func (m *Maker) register(k key.Key, o chunks.Options) error {
 		return nil
 	}
 	m.mu.Lock()
-	m.worlds[k] = &maker{seed: o.Seed, gen: g, land: g.NewLand(most), rough: what != ""}
+	m.worlds[k] = &maker{seed: o.Seed, gen: g, land: g.NewLand(most), rough: what != "", options: o}
 	m.mu.Unlock()
 	if what != "" && !m.rough {
 		m.log("%s: the land is made in Go, and the other generator makes the chunks around structures that are not the same as in the game yet: %s", k, what)
@@ -214,8 +218,9 @@ func (m *Maker) register(k key.Key, o chunks.Options) error {
 
 // Elsewhere reports whether the other generator makes a chunk: all of a world that Go does not make, and those so near to a structure that is not the
 // same as in the game yet that they may differ, too.
-func (m *Maker) Elsewhere(d *world.Dimension, p geom.ChunkPos) (is bool) {
-	w := m.of(d)
+func (m *Maker) Elsewhere(d *world.Dimension, p geom.ChunkPos) bool { return m.elsewhere(m.of(d), p) }
+
+func (m *Maker) elsewhere(w *maker, p geom.ChunkPos) (is bool) {
 	if w == nil || m.rough || !w.rough {
 		return w == nil
 	}
@@ -255,12 +260,17 @@ func (m *Maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		return nil, nil, err
 	}
 	w := m.of(d)
-	if m.Elsewhere(d, p) {
+	if m.elsewhere(w, p) {
 		if m.other == nil {
 			return nil, nil, fmt.Errorf("worldgen: no generator for the dimension %s", d.Key)
 		}
 		return m.other.Generate(ctx, d, p)
 	}
+	return m.make(ctx, w, d, p)
+}
+
+// make makes a chunk of a world.
+func (m *Maker) make(ctx context.Context, w *maker, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	w.asked.Store(time.Now().UnixNano())
 	m.arm()
 	var col *world.Column
@@ -297,6 +307,7 @@ func (m *Maker) trim() {
 	m.mu.RUnlock()
 	left := 0
 	for _, w := range worlds {
+		left += w.forgetTwin(m.idle)
 		if time.Now().UnixNano()-w.asked.Load() < int64(m.idle) {
 			left++
 		} else {
@@ -356,14 +367,51 @@ func (m *Maker) Fix(ctx context.Context, kind port.OldKind, from int32, thing []
 	return handOver(m.other, func(f port.Fixer) ([]byte, error) { return f.Fix(ctx, kind, from, thing) }, nil, errors.ErrUnsupported)
 }
 
-// Remake makes a chunk as if nobody had ever been there. A seed other than that of the world is a question for the other generator: a
-// world of Go knows only its own.
+// Remake makes a chunk as if nobody had ever been there, maybe with another seed than that of the world.
 func (m *Maker) Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error) {
-	if w := m.of(d); w != nil && (seed == nil || *seed == w.seed) && !m.Elsewhere(d, p) {
-		col, _, err := m.Generate(ctx, d, p)
-		return col, err
+	if w := m.of(d); w != nil {
+		if seed != nil && *seed != w.seed {
+			var err error
+			if w, err = w.seeded(*seed); err != nil {
+				return nil, err
+			}
+		}
+		if !m.elsewhere(w, p) {
+			col, _, err := m.make(ctx, w, d, p)
+			return col, err
+		}
 	}
 	return handOver(m.other, func(r port.Remaker) (*world.Column, error) { return r.Remake(ctx, d, seed, p) }, nil, errors.ErrUnsupported)
+}
+
+// seeded returns the same world with another seed. Only the last one is kept, as an editor makes all of a region with one.
+func (w *maker) seeded(seed int64) (*maker, error) {
+	w.seeding.Lock()
+	defer w.seeding.Unlock()
+	if w.twin == nil || w.twin.seed != seed {
+		o := w.options
+		o.Seed = seed
+		g, err := chunks.New(o)
+		if err != nil {
+			return nil, err
+		}
+		w.twin = &maker{seed: seed, gen: g, land: g.NewLand(0), rough: w.rough, options: o}
+	}
+	w.twin.asked.Store(time.Now().UnixNano())
+	return w.twin, nil
+}
+
+// forgetTwin lets go of the world with the other seed when nobody asked for it that long, and counts it otherwise.
+func (w *maker) forgetTwin(idle time.Duration) int {
+	w.seeding.Lock()
+	defer w.seeding.Unlock()
+	if w.twin != nil && time.Now().UnixNano()-w.twin.asked.Load() >= int64(idle) {
+		w.twin = nil
+	}
+	if w.twin == nil {
+		return 0
+	}
+	return 1
 }
 
 // renewer brings the blocks of a structure of an older version up to date. Not every generator has one.
