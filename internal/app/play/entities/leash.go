@@ -143,15 +143,13 @@ func (s *Entities) Lead(e, holder *entity.Entity) bool {
 	if e.Vehicle != 0 && (!s.Dismount(e) || !s.in(r, e) || !s.in(r, holder)) {
 		return false
 	}
-	if old := r.leadOf(e); old != nil {
-		was := old.holder
-		if old.holder, old.away = holder, nil; was != nil && was != holder {
-			s.freeKnot(r, was)
-		}
-	} else {
-		r.addLead(&lead{e: e, holder: holder})
+	t := r.leadOf(e)
+	if t == nil {
+		t = &lead{e: e}
+		r.addLead(t)
 	}
-	r.leads[e.ID].left = blockAt(holder.Body.Pos)
+	was := t.holder
+	t.holder, t.away, t.left = holder, nil, blockAt(holder.Body.Pos)
 	if e.Extra == nil {
 		e.Extra = nbt.NewCompound()
 	}
@@ -161,6 +159,9 @@ func (s *Entities) Lead(e, holder *entity.Entity) bool {
 		e.Extra.Put(savedLead, nbt.NewCompound().Put("UUID", uuidInts(holder.UUID)))
 	}
 	s.env.Audience.Watchers(e, &out.Leash{ID: int32(e.ID), Holder: int32(holder.ID)})
+	if was != nil && was != holder {
+		s.freeKnot(r, was) // last, because plugins hear of it and may untie or remove anybody
+	}
 	return true
 }
 
