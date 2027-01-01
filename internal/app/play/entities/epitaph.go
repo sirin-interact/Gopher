@@ -42,11 +42,18 @@ func (s *Entities) clutches(b world.Blocks, l *Living, at geom.Vec3, wet bool) {
 	if wet {
 		return
 	}
-	p := blockAt(at)
-	state, _ := b.Get(p)
-	if s.touches[s.data.States[state].Block].kind == hold || s.goesOn(b, p, state) {
+	if p := blockAt(at); s.climbable(b, p) != nil {
 		l.clung = cling{p, true}
 	}
+}
+
+// climbable returns what is known of a block that somebody with the feet in it can climb, or nil.
+func (s *Entities) climbable(b world.Blocks, p geom.BlockPos) *touch {
+	state, _ := b.Get(p)
+	if t := &s.touches[s.data.States[state].Block]; t.kind == hold || s.goesOn(b, p, state) {
+		return t
+	}
+	return nil
 }
 
 func (s *Entities) property(state registry.State, name string) string {

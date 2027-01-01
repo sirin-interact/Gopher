@@ -189,7 +189,7 @@ func (s *Entities) glide(p *Player) {
 	if p.went.Y > -glideDrop {
 		p.Fallen = min(p.Fallen, glideCount)
 	}
-	if !s.canGlide(p) {
+	if at := s.climbable(s.roomOf(p.Entity).Blocks, blockAt(p.Body.Pos)); at != nil && !at.airy || !s.canGlide(p) {
 		s.SetGliding(p, false)
 	}
 }

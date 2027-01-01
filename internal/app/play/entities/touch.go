@@ -22,6 +22,7 @@ type touch struct {
 	gate bool // it leads somewhere else
 	flat bool // it is an end portal, which does not fill its block
 	lid  bool // a trapdoor, which goes on where a ladder ends
+	airy bool // one can climb it, but also glide through it
 
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
@@ -86,7 +87,7 @@ func (s *Entities) readTouches() {
 			t.kind = wilts
 		default:
 			if s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)) {
-				t.kind = hold
+				t.kind, t.airy = hold, s.data.Tagged(blocks, "minecraft:can_glide_through", registry.ID(i))
 			}
 		}
 		t.lid = b.Class == "TrapDoorBlock" || b.Class == "WeatheringCopperTrapDoorBlock"
@@ -106,7 +107,7 @@ type felt struct {
 	snowed                        bool // is in powder snow
 	snow                          geom.BlockPos
 	caught                        bool // does not fall any longer
-	held                          bool // the same for vessels, which fall through bushes
+	held                          bool // the same for vessels, which fall through bushes, but also stop with their upper end at a ladder
 	bushed                        bool // is in a bush, which holds only the living
 	slides                        bool // along the side of a honey block
 	up, down                      lift
@@ -291,7 +292,8 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	case hold:
 		x, z := float64(p.X), float64(p.Z)
 		if math.Floor(w.to.X) == x && math.Floor(w.to.Z) == z || math.Floor(w.from.X) == x && math.Floor(w.from.Z) == z {
-			f.caught, f.held = true, true
+			f.held = true
+			f.caught = f.caught || blockAt(w.to) == p || blockAt(w.from) == p
 		}
 	case honey:
 		reach := honeySide + float64(w.size.Width/2)
