@@ -1,6 +1,8 @@
 package plugapi
 
 import (
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -320,17 +322,17 @@ type parted string
 func (p parted) Error() string     { return string(p) }
 func (p parted) Reason() text.Text { return command.Translate(string(p)) }
 
-// TestReasonsOfQuits: plugins hear whether somebody has left, was too slow or sent what no client sends.
+// TestReasonsOfQuits: plugins hear whether somebody has left, was too slow, sent what no client sends or broke the connection off.
 func TestReasonsOfQuits(t *testing.T) {
 	r := newRig(t)
 	var heard []QuitReason
 	r.host.On(event.KindPlayerQuit, func(e event.Event) { heard = append(heard, QuitReason(e.(*event.PlayerQuit).Reason)) })
-	for _, end := range []error{nil, parted("disconnect.timeout"), parted("disconnect.packetError")} {
+	for _, end := range []error{nil, parted("disconnect.timeout"), parted("disconnect.packetError"), io.EOF, fmt.Errorf("%w: read", port.ErrReset)} {
 		n := len(r.host.gone)
 		r.join("Steve").inbox.Closed(end)
 		r.heard("the end", func() bool { return len(r.host.gone) == n+1 })
 	}
-	if want := []QuitReason{QuitReasonDisconnected, QuitReasonTimedOut, QuitReasonErroneousState}; !slices.Equal(heard, want) {
+	if want := []QuitReason{QuitReasonDisconnected, QuitReasonTimedOut, QuitReasonErroneousState, QuitReasonDisconnected, QuitReasonErroneousState}; !slices.Equal(heard, want) {
 		t.Errorf("the reasons are %v, want %v", heard, want)
 	}
 }
