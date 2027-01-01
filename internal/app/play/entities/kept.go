@@ -212,8 +212,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			}
 		}
 	}
+	grown := false
 	if was, ok := e.Logic.(*Mob); ok {
-		fresh.Logic.(*Mob).keepBag(s, fresh, was)
+		now := fresh.Logic.(*Mob)
+		now.keepBag(s, fresh, was)
+		grown = was.Baby() && !now.Baby()
 	}
 	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
@@ -249,6 +252,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 				e.Extra.Put(savedLead, now)
 				s.remindLead(r, e)
 			}
+		}
+		if grown {
+			s.outgrows(e)
 		}
 	}
 	return nil

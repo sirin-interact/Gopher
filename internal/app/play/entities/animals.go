@@ -35,8 +35,25 @@ func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
 	if m.Growth = ticks; was == m.Baby() {
 		return
 	}
-	if s.resize(e, m); was && m.kind != nil && m.kind.grows != nil {
+	if s.resize(e, m); !was {
+		return
+	}
+	s.outgrows(e)
+	if m.kind != nil && m.kind.grows != nil {
 		m.kind.grows(s, e, m)
+	}
+}
+
+// outgrows lets a being that has grown up get off a boat that is too small for it. Hoglins stay.
+func (s *Entities) outgrows(e *entity.Entity) {
+	r := s.roomOf(e)
+	if r == nil || e.Vehicle == 0 || s.Types.Info(e.Type).Is("Hoglin") {
+		return
+	}
+	if on := r.ents.ByID(e.Vehicle); on != nil && e.Body.Size.Width > on.Body.Size.Width {
+		if _, floats := on.Logic.(*Boat); floats {
+			s.Dismount(e)
+		}
 	}
 }
 

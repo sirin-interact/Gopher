@@ -43,6 +43,7 @@ func TestCushions(t *testing.T) {
 			q, _ := b.join("Bela", 0.5, 64, -1.5)
 			equal(t, "a second one sits", b.Interact(q, low, Touch{}), false)
 			equal(t, "gets up", b.Dismount(p.Entity), true)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 2.5}}) // away from the fire that comes
 			c := &curator{forbids: true}
 			b.env.Listener = c
 			equal(t, "hits one that a plugin protects from harm", b.Attack(q, low) && !alive(low), false)

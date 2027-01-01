@@ -3310,7 +3310,7 @@ func TestRidingHappyGhasts(t *testing.T) {
 		b.setPlace(p.Entity, geom.Vec3{X: 3.5, Y: 65}, geom.Rot{})
 		b.Mount(p.Entity, e)
 		b.Dismount(p.Entity)
-		equal(t, "has room below a ceiling", b.rooms[0].space.Free(p.Body.Box(), entity.Stance{}), true)
+		equal(t, "gets off on top, also into a ceiling", p.Body.Pos, geom.Vec3{X: 0.5, Y: 65 + float64(e.Body.Size.Height), Z: 0.5})
 	})
 }
 
