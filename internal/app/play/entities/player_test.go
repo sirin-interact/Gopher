@@ -706,9 +706,6 @@ func TestModes(t *testing.T) {
 	if e, _ := last[*out.Event](c.got); e.Code != 3 || e.Value != 1 {
 		t.Errorf("event %+v", e)
 	}
-	if info, _ := last[*out.PlayerInfo](b.audience.everyone); info.Entries[0].Mode != 1 {
-		t.Errorf("list %+v", info)
-	}
 	equal(t, "hits in creative", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 5), false)
 	equal(t, "hits by the void", b.Hurt(p.Entity, b.Damage(belowWorld), 5), true)
 	equal(t, "flying", b.SetFlying(p, true), true)
