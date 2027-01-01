@@ -44,6 +44,7 @@ type Framer interface {
 type Link interface {
 	ID() uint32
 	Remote() netip.AddrPort
+	// Queue copies the bytes before it returns.
 	Queue(*buf.Frame)
 	// QueueChat copies the frame and puts in what is different for every connection. proof is that of the message.
 	QueueChat(f *buf.Frame, proof *signed.Message)
@@ -51,6 +52,16 @@ type Link interface {
 	Inject(frame []byte) // any goroutine; merged in front of the next flush
 	Pending() int        // bytes in the slow-client backlog
 	Close(reason text.Text)
+}
+
+// QueueShared offers an immutable frame to a link that can retain a reference.
+// The caller still releases its own reference. Other links take a copy.
+func QueueShared(l Link, f *buf.Frame) {
+	if s, ok := l.(interface{ QueueShared(*buf.Frame) }); ok {
+		s.QueueShared(f)
+	} else {
+		l.Queue(f)
+	}
 }
 
 // Steady is a Link that may lead through the handlers of plugins. While nobody calls release, they stay as they are, even when the
@@ -73,7 +84,7 @@ type ChunkLink interface {
 }
 
 type Network interface {
-	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
+	// Flush collects the queued bytes for one write per link. Encryption can batch links from several workers.
 	Flush(worker int, links []Link)
 	// Dispatch follows the last Flush of a tick. Until then the frames may stay where they are.
 	Dispatch()

@@ -86,7 +86,7 @@ func (v *Viewer) catchUp() {
 		case s.to == chatting:
 			v.hear(s)
 		default:
-			v.link.Queue(s.frame)
+			port.QueueShared(v.link, s.frame)
 		}
 	}
 	v.heard = end
@@ -98,7 +98,7 @@ func (v *Viewer) hear(s *shared) {
 	case s.about != entity.UUID{} && v.knows(s.about) && (v.accepts == nil || v.accepts(s.said)):
 		v.link.QueueChat(s.frame, s.said.Proof)
 	case s.words != nil:
-		v.link.Queue(s.words)
+		port.QueueShared(v.link, s.words)
 	}
 }
 
@@ -110,7 +110,7 @@ func (v *Viewer) queueOwn(b []byte) {
 // Queue sends a frame that the caller releases afterwards.
 func (v *Viewer) Queue(f *buf.Frame) {
 	v.catchUp()
-	v.link.Queue(f)
+	port.QueueShared(v.link, f)
 }
 
 func (v *Viewer) queueChunk(f *buf.Frame, raw []byte) {
@@ -118,7 +118,7 @@ func (v *Viewer) queueChunk(f *buf.Frame, raw []byte) {
 	if l, ok := v.link.(port.ChunkLink); ok {
 		l.QueueChunk(f, raw)
 	} else {
-		v.link.Queue(f)
+		port.QueueShared(v.link, f)
 	}
 }
 
