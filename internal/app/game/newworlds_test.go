@@ -160,8 +160,8 @@ func TestPluginsSayWhereANewWorldBegins(t *testing.T) {
 		t.Errorf("%d chests", n)
 	}
 	r.do(func() {
-		if err := (realm{r.Game}).Unload(l, true); err != nil {
-			t.Error(err)
+		if gone, err := h.core.WorldUnload(int32(l.Index), true); !gone || err != nil {
+			t.Errorf("the world is gone: %t, %v", gone, err)
 		}
 	})
 	a.mu.Lock()
