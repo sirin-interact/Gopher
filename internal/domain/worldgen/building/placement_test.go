@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 func TestFloorDiv(t *testing.T) {
@@ -128,8 +130,42 @@ func TestOften(t *testing.T) {
 	}
 }
 
+// ringsAt returns rings whose places are known, in a land where no biome moves one.
+func ringsAt(at ...[2]int32) *rings {
+	r := &rings{preferred: make([]bool, 1), all: make([]ringPlace, len(at)), near: map[[2]int32][]int32{}}
+	r.squares = func() func(x, z, wide int32, out []uint16) { return func(int32, int32, int32, []uint16) {} }
+	for i, a := range at {
+		r.put(int32(i), a[0], a[1], nil)
+	}
+	return r
+}
+
+// TestRingsMove puts biomes that are preferred into every corner of what is looked at, and wants a place to be found in all chunks that it can be moved to, and nowhere before.
+func TestRingsMove(t *testing.T) {
+	for _, from := range [][2]int32{{0, 0}, {15, -16}, {-9, 7}, {1000, -2000}} {
+		for _, cell := range []int{0, ringWide - 1, ringWide*ringWide - ringWide, ringWide*ringWide - 1, ringWide * ringReach} {
+			r := &rings{preferred: []bool{false, true}, all: make([]ringPlace, 1), near: map[[2]int32][]int32{}}
+			r.squares = func() func(x, z, wide int32, out []uint16) {
+				return func(_, _, _ int32, out []uint16) { clear(out); out[cell] = 1 }
+			}
+			r.put(0, from[0], from[1], random.NewLegacy(1))
+			x, z := (from[0]*4+2-ringReach+int32(cell%ringWide))>>2, (from[1]*4+2-ringReach+int32(cell/ringWide))>>2
+			if !r.begins(x, z) {
+				t.Errorf("nothing begins at %d %d, where the one from %v has gone", x, z, from)
+			}
+			h := &r.all[0]
+			for _, q := range [][2]int32{{x << 4, z << 4}, {from[0]<<4 + 500, from[1]<<4 - 900}, {0, 0}} {
+				dx, dz := int64(x)<<4+8-int64(q[0]), int64(z)<<4+8-int64(q[1])
+				if least := h.least(q[0], q[1]); least > dx*dx+dz*dz {
+					t.Errorf("it is at least %d from %v, but %d", least, q, dx*dx+dz*dz)
+				}
+			}
+		}
+	}
+}
+
 func TestRings(t *testing.T) {
-	r := &rings{at: map[[2]int32]bool{{3, -2}: true, {0, 0}: true, {-7, 5}: true}}
+	r := ringsAt([2]int32{3, -2}, [2]int32{0, 0}, [2]int32{-7, 5})
 	for x := int32(-8); x <= 8; x++ {
 		for z := int32(-8); z <= 8; z++ {
 			want := (x == 3 && z == -2) || (x == 0 && z == 0) || (x == -7 && z == 5)
@@ -142,7 +178,7 @@ func TestRings(t *testing.T) {
 
 // TestPlacementMemory wants no allocation for begins.
 func TestPlacementMemory(t *testing.T) {
-	r := &rings{at: map[[2]int32]bool{{3, -2}: true}}
+	r := ringsAt([2]int32{3, -2})
 	if n := testing.AllocsPerRun(100, func() { _ = r.begins(3, -2) }); n != 0 {
 		t.Errorf("rings begins takes %.0f allocations a run, want 0", n)
 	}
@@ -167,7 +203,7 @@ func BenchmarkSpreadBegins(b *testing.B) {
 }
 
 func BenchmarkRingsBegins(b *testing.B) {
-	r := &rings{at: map[[2]int32]bool{{3, -2}: true, {0, 0}: true}}
+	r := ringsAt([2]int32{3, -2}, [2]int32{0, 0})
 	b.ReportAllocs()
 	for range b.N {
 		_ = r.begins(int32(b.N), int32(b.N))

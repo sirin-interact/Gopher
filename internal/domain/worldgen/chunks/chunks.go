@@ -223,7 +223,13 @@ type land struct {
 
 func (l land) Biome(x, y, z int32) uint16 { return l.g.ground.Source.At(x, y, z) }
 
-func (l land) Walk() func(x, y, z int32) uint16 { return climate.Walk(l.g.ground.Source) }
+func (l land) Squares() func(x, z, wide int32, out []uint16) {
+	c := &density.Context{}
+	return func(x, z, wide int32, out []uint16) {
+		c.Reset()
+		climate.Square(l.g.ground.Source, c, x, z, wide, out)
+	}
+}
 
 func (l land) At(x, y, z int32) building.Matter {
 	switch l.State(x, y, z) {

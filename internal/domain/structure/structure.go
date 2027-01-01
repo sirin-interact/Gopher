@@ -59,6 +59,100 @@ func (s *Structure) HasData() bool {
 
 // Unpack reads the file of a structure, packed or not.
 func Unpack(file []byte) (*nbt.Compound, error) {
+	file, err := gunzip(file)
+	if err != nil {
+		return nil, err
+	}
+	_, c, err := nbt.Decode(file)
+	return c, err
+}
+
+// Load is Unpack and Read in one. It does not make a value of its own for each of the thousands of blocks, as long as they are written as the game does.
+func Load(d *registry.Data, file []byte) (*Structure, error) {
+	file, err := gunzip(file)
+	if err != nil {
+		return nil, err
+	}
+	if rest, cells, ok := plainCells(file); ok {
+		return read(d, rest, cells)
+	}
+	_, c, err := nbt.Decode(file)
+	if err != nil {
+		return nil, err
+	}
+	return Read(d, c)
+}
+
+// plainCells reads the blocks of a file, and everything else as it is. It gives up when one is written in another way than the game does, and for a damaged file.
+func plainCells(file []byte) (rest *nbt.Compound, cells []Cell, ok bool) {
+	r := nbt.NewReader(file)
+	if k, _ := r.Next(); k != nbt.CompoundKind {
+		return nil, nil, false
+	}
+	rest = nbt.NewCompound()
+	for k, name := r.Next(); k != nbt.End; k, name = r.Next() {
+		if name != "blocks" {
+			v := r.Value(k)
+			if r.Err() != nil {
+				return nil, nil, false
+			}
+			rest.Put(name, v)
+			continue
+		}
+		if k != nbt.ListKind || cells != nil {
+			return nil, nil, false
+		}
+		of, n := r.ListHeader()
+		if of != nbt.CompoundKind && n > 0 || n > mostCells {
+			return nil, nil, false
+		}
+		cells = make([]Cell, 0, min(n, r.Remaining()/8))
+		for range n {
+			c, fine := plainCell(r)
+			if !fine {
+				return nil, nil, false
+			}
+			cells = append(cells, c)
+		}
+	}
+	return rest, cells, r.Err() == nil && cells != nil
+}
+
+func plainCell(r *nbt.Reader) (c Cell, ok bool) {
+	const at, kind, data = 1, 2, 4
+	had := 0
+	for k, name := r.NextKey(); k != nbt.End; k, name = r.NextKey() {
+		part := 0
+		switch string(name) {
+		case "pos":
+			if k != nbt.ListKind {
+				return c, false
+			}
+			if of, n := r.ListHeader(); of != nbt.Int || n != 3 {
+				return c, false
+			}
+			part, c.At = at, geom.BlockPos{X: r.Int(), Y: r.Int(), Z: r.Int()}
+		case "state":
+			if k != nbt.Int {
+				return c, false
+			}
+			part, c.Kind = kind, r.Int()
+		case "nbt":
+			if k != nbt.CompoundKind {
+				return c, false
+			}
+			c.Data, _ = r.Value(k).(*nbt.Compound)
+			part = data
+		}
+		if part == 0 || had&part != 0 {
+			return c, false
+		}
+		had |= part
+	}
+	return c, had&(at|kind) == at|kind && r.Err() == nil
+}
+
+func gunzip(file []byte) ([]byte, error) {
 	if bytes.HasPrefix(file, []byte{0x1F, 0x8B}) {
 		z, err := gzip.NewReader(bytes.NewReader(file))
 		if err != nil {
@@ -71,8 +165,7 @@ func Unpack(file []byte) (*nbt.Compound, error) {
 			return nil, errors.New("the file is too large")
 		}
 	}
-	_, c, err := nbt.Decode(file)
-	return c, err
+	return file, nil
 }
 
 // Version returns the data version a structure was saved with. Very old files have none.
@@ -100,7 +193,10 @@ func ints(c *nbt.Compound, name string) (p geom.BlockPos, ok bool) {
 }
 
 // Read understands every spelling of states. Blocks it does not know become air.
-func Read(d *registry.Data, c *nbt.Compound) (*Structure, error) {
+func Read(d *registry.Data, c *nbt.Compound) (*Structure, error) { return read(d, c, nil) }
+
+// read takes the blocks from cells, if they have been read already.
+func read(d *registry.Data, c *nbt.Compound, known []Cell) (*Structure, error) {
 	s := &Structure{}
 	size, ok := ints(c, "size")
 	if !ok || size.X < 0 || size.Y < 0 || size.Z < 0 {
@@ -131,6 +227,14 @@ func Read(d *registry.Data, c *nbt.Compound) (*Structure, error) {
 		s.Palettes = append(s.Palettes, states)
 		kinds = min(kinds, len(states))
 	}
+	if len(known) > 0 && len(s.Palettes) == 0 {
+		return nil, errors.New("it has blocks but no palette")
+	}
+	for i := range known {
+		if k := known[i].Kind; k < 0 || int(k) >= kinds {
+			return nil, fmt.Errorf("block %d is damaged", i)
+		}
+	}
 	cells, _ := c.List("blocks")
 	if cells.Len() > 0 && len(s.Palettes) == 0 {
 		return nil, errors.New("it has blocks but no palette")
@@ -138,7 +242,9 @@ func Read(d *registry.Data, c *nbt.Compound) (*Structure, error) {
 	if cells.Len() > mostCells {
 		return nil, fmt.Errorf("it has %d blocks, more than %d", cells.Len(), mostCells)
 	}
-	s.Cells = make([]Cell, 0, cells.Len())
+	if s.Cells = known; known == nil {
+		s.Cells = make([]Cell, 0, cells.Len())
+	}
 	for i := range cells.Len() {
 		v, _ := nbt.Unwrap(cells.Items[i]).(*nbt.Compound)
 		at, ok := ints(v, "pos")

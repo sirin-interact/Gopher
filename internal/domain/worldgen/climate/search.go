@@ -146,6 +146,15 @@ func (s *search) cells(t *Tree, values *[6][]float32, v *noise.Volume) {
 	}
 }
 
+// after returns the nearest point of a cell for a search that has found last before: it stays when it is as near as any other.
+func (s *search) after(t *Tree, values *[6][]float32, cell int, last int32) int32 {
+	f := &s.found[cell]
+	if f.point != last && (last < 0 || s.far(t, values, cell, int(last)) != f.far) {
+		return f.point
+	}
+	return last
+}
+
 // far returns the squared distance of a point from the climate of a cell.
 func (s *search) far(t *Tree, values *[6][]float32, cell int, point int) int64 {
 	b := &t.nodes[point]

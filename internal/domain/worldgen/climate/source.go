@@ -16,12 +16,16 @@ type Source interface {
 	At(x, y, z int32) uint16
 }
 
-// Walk returns the At of a source for a search that looks at one cell after the other, which may decide between equally near biomes by the last one.
-func Walk(s Source) func(x, y, z int32) uint16 {
+// Square writes the biomes of a square of cells at the height 0, by z and then x, as a search finds them that looks at one after the other in this order and begins with what it found
+// last. That decides between equally near biomes.
+func Square(s Source, c *density.Context, x, z, wide int32, out []uint16) {
 	if p, ok := s.(*Points); ok {
-		return p.Walk()
+		p.square(c, x, z, wide, out)
+		return
 	}
-	return s.At
+	for i := range out[:wide*wide] {
+		out[i] = s.At(x+int32(i)%wide, 0, z+int32(i)/wide)
+	}
 }
 
 // Places writes the biomes of cells that are some blocks apart, by the index of the volume. All of them are what At returns.
@@ -90,14 +94,16 @@ func (p *Points) At(x, y, z int32) uint16 {
 	return p.Biomes[p.Tree.Find(&t, -1)]
 }
 
-// Walk returns At for a search that looks at one cell after the other. It begins with what it found last, which decides between equally near biomes.
-func (p *Points) Walk() func(x, y, z int32) uint16 {
-	last := -1
-	return func(x, y, z int32) uint16 {
-		t := p.climate(x, y, z)
-		last = p.Tree.Find(&t, last)
-		return p.Biomes[last]
+func (p *Points) square(c *density.Context, x, z, wide int32, out []uint16) {
+	v := noise.Volume{X: x << 2, Z: z << 2, SX: wide, SY: 1, SZ: wide, DX: 4, DY: 4, DZ: 4}
+	s, values := p.find(c, v)
+	last := int32(-1)
+	for i := range out[:wide*wide] {
+		at := v.Index(int32(i)%wide, 0, int32(i)/wide)
+		last = s.after(p.Tree, &values, at, last)
+		out[i] = p.Biomes[last]
 	}
+	p.giveBack(c, s, &values)
 }
 
 // climate returns the numbers of a cell.
@@ -237,9 +243,7 @@ func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
 			for y := from; y < min(from+4, v.SY); y++ {
 				for z := range v.SZ {
 					at := v.Index(x, y, z)
-					if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
-						last = f.point
-					}
+					last = s.after(p.Tree, &values, at, last)
 					out[at] = p.Biomes[last]
 				}
 			}

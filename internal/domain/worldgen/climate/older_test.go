@@ -290,3 +290,32 @@ func TestPartingBlocks(t *testing.T) {
 		t.Errorf("%d blocks differ", wrong)
 	}
 }
+
+// TestSquare compares squares of cells with a search that looks up one cell after the other and begins with the find before.
+func TestSquare(t *testing.T) {
+	for _, version := range []string{"26.4.1", "26.3", "26.2"} {
+		for _, dimension := range []string{"overworld", "nether"} {
+			p := olderPoints(t, version, dimension, 1234)
+			const wide = 57
+			var c density.Context
+			out := make([]uint16, wide*wide)
+			alone := 0
+			for _, at := range [][2]int32{{0, 0}, {-3724, 3316}, {14896, -13280}, {100001, 7}, {-4096, -6108}, {500, -999}} {
+				c.Reset()
+				Square(p, &c, at[0], at[1], wide, out)
+				last := -1
+				for i, got := range out {
+					x, z := at[0]+int32(i%wide), at[1]+int32(i/wide)
+					target := p.climate(x, 0, z)
+					if last = p.Tree.Find(&target, last); got != p.Biomes[last] {
+						t.Fatalf("%s %s: the biome %d at %d %d, want %d", version, dimension, got, x, z, p.Biomes[last])
+					}
+					if p.At(x, 0, z) != got {
+						alone++
+					}
+				}
+			}
+			t.Logf("%s %s: %d cells have another biome when each is looked up alone", version, dimension, alone)
+		}
+	}
+}
