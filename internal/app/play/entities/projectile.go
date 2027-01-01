@@ -677,11 +677,12 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if src.Critical = x.Crit; x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
-	if x.Fire > 0 && !immune {
-		s.Ignite(o, fireOnHit)
-	}
-	if !s.in(r, o) || !s.in(r, e) {
-		return
+	if x.Fire > 0 && LivingOf(o) != nil {
+		src.kindles = fireOnHit
+	} else if x.Fire > 0 && !immune {
+		if s.Ignite(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
+			return
+		}
 	}
 	hit := !immune && s.Hurt(o, src, float32(damage))
 	if ball, ok := o.Logic.(*Projectile); ok && ball.flight.steers == nil {
