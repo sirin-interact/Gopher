@@ -45,15 +45,51 @@ func data(tb testing.TB) *registry.Data {
 	if err != nil {
 		tb.Fatal(err)
 	}
+	packs.LoadOrStore(version, d)
 	return d
 }
 
 // layers looks into a datapack before the game.
 type layers []density.Dir
 
+// opened holds the files that were read, by folder, kind and id. Opening a world reads thousands of small ones, which takes seconds on Windows, and many tests open several.
+var opened sync.Map // [3]string -> openedFile
+
+type openedFile struct {
+	raw []byte
+	err error
+}
+
+// once reads a file of a folder, or takes it from the version pack when that is the folder of a version whose pack is there: both hold the same (TestPacksLikeFolders).
+func once(d density.Dir, kind, id string) ([]byte, error) {
+	key := [3]string{string(d), kind, id}
+	if f, ok := opened.Load(key); ok {
+		return f.(openedFile).raw, f.(openedFile).err
+	}
+	var f openedFile
+	ns, path, _ := strings.Cut(id, ":")
+	folder, end := "/worldgen/"+kind+"/", ".json"
+	if kind == "" {
+		folder, end = "/structure/", ".nbt"
+	}
+	p, packed := packs.Load(filepath.Base(string(d)))
+	if packed && filepath.Dir(string(d)) == filepath.Clean(where) {
+		f.raw, packed = p.(*registry.Data).Files("data/" + ns + folder + path + end)
+	}
+	switch {
+	case packed:
+	case kind == "":
+		f.raw, f.err = d.Structure(id)
+	default:
+		f.raw, f.err = d.JSON(kind, id)
+	}
+	opened.Store(key, f)
+	return f.raw, f.err
+}
+
 func (l layers) JSON(kind, id string) ([]byte, error) {
 	for _, d := range l {
-		raw, err := d.JSON(kind, id)
+		raw, err := once(d, kind, id)
 		if !errors.Is(err, fs.ErrNotExist) {
 			return raw, err
 		}
@@ -63,7 +99,7 @@ func (l layers) JSON(kind, id string) ([]byte, error) {
 
 func (l layers) Structure(id string) ([]byte, error) {
 	for _, d := range l {
-		raw, err := d.Structure(id)
+		raw, err := once(d, "", id)
 		if !errors.Is(err, fs.ErrNotExist) {
 			return raw, err
 		}
