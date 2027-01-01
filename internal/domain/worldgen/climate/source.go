@@ -291,11 +291,19 @@ func (e *End) At(x, y, z int32) uint16 {
 }
 
 func (e *End) Cells(_ *density.Context, cx, cz, bottom, height int32, out []uint16) {
-	for x := range int32(wide) {
-		for z := range int32(wide) {
-			px, pz := cx*4-Around+x, cz*4-Around+z
-			for y := range height >> 2 {
-				out[Index(x, y, z, height)] = e.At(px, bottom>>2+y, pz)
+	flat, tall := e.Erosion.IsFlat(), height>>2
+	for i := int32(-1); i <= 1; i++ {
+		for k := int32(-1); k <= 1; k++ {
+			first := out[Index(max(i*4, -Around)+Around, 0, max(k*4, -Around)+Around, height):][:tall] // all columns of a chunk are the same
+			for y := range first {
+				if first[y] = first[0]; y == 0 || !flat {
+					first[y] = e.At((cx+i)*4, bottom>>2+int32(y), (cz+k)*4)
+				}
+			}
+			for x := max(i*4, -Around); x < min(i*4+4, 4+Around); x++ {
+				for z := max(k*4, -Around); z < min(k*4+4, 4+Around); z++ {
+					copy(out[Index(x+Around, 0, z+Around, height):][:tall], first)
+				}
 			}
 		}
 	}
