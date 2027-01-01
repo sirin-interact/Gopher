@@ -218,7 +218,7 @@ func TestShotsHiss(t *testing.T) {
 			want        int
 		}{
 			{"arrow", "water", 1}, {"arrow", "powder_snow", 1}, {"arrow", "", 0}, {"trident", "powder_snow", 1}, {"trident", "", 0}, {"spectral_arrow", "", 0},
-			{"snowball", "water", 1}, {"snowball", "", 1}, {"wind_charge", "", 1}, {"wither_skull", "", 0}, {"small_fireball", "", 0}, {"fireball", "powder_snow", 0},
+			{"snowball", "water", 1}, {"snowball", "", 1}, {"wind_charge", "", 1}, {"firework_rocket", "", 1}, {"wither_skull", "", 0}, {"small_fireball", "", 0}, {"fireball", "powder_snow", 0},
 		} {
 			x, z := int32(-14), int32(i*4-24)
 			if c.block != "" {
