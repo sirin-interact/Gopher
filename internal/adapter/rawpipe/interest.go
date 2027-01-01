@@ -15,6 +15,15 @@ func (s *packetSet) has(id int32) bool {
 	return uint32(id) >= ring.PacketIDs || s[id/64]>>(id%64)&1 != 0
 }
 
+func (s *packetSet) lacks(below int32) bool {
+	for i := range min(below, ring.PacketIDs) {
+		if !s.has(i) {
+			return true
+		}
+	}
+	return false
+}
+
 type playIDs struct {
 	in, out                 int32
 	delimiter, leave, chunk int32
@@ -46,6 +55,7 @@ func (h *Hub) ConfigurePlay(in, out []string) {
 type interest struct {
 	epoch, pipeline uint64
 	in, out         packetSet
+	skipIn, skipOut bool // whether anything may skip the host
 }
 
 func (c *Conn) subscribe(body []byte) error {
@@ -65,22 +75,38 @@ func (c *Conn) subscribe(body []byte) error {
 	if c.way != diverted || c.inject == nil || c.left || c.plain || c.switching || c.hub.send.Load() == nil {
 		return nil
 	}
+	w.skipIn, w.skipOut = w.in.lacks(c.hub.play.in), w.out.lacks(c.hub.play.out)
 	c.interest = w
-	for i := int32(0); i < c.hub.play.out && i < ring.PacketIDs; i++ {
-		if !w.out.has(i) {
-			c.hub.index.Enable()
-			break
-		}
+	if w.skipOut {
+		c.hub.index.Enable()
 	}
+	c.pursue()
 	return nil
 }
 
 // The slot and global epoch are invalidated before a handler or listener
 // changes, even if the packet worker has not reached its refresh task yet.
+// A task that still waits for the worker may be such a change. Look at the
+// tasks first, because one that has just ended has raised the versions.
 // Detach clears the route and takes c.mu before the mapping can go away.
 func (c *Conn) current() bool {
 	w, r := c.interest, c.hub.send.Load()
-	return w != nil && r != nil && r.region != nil && r.region.Subscribed(c.id, w.epoch, w.pipeline)
+	return w != nil && r != nil && r.region != nil && !r.region.PacketTasks(ring.PacketLane(c.id, len(r.lanes))) &&
+		r.region.Subscribed(c.id, w.epoch, w.pipeline)
+}
+
+// heard reports whether plugins are through with all packets up to a mark.
+func (c *Conn) heard(serial uint32) bool {
+	return int32(serial-c.serial)+int32(len(c.marks)) <= 0
+}
+
+// A listener may begin to look at the packets right behind the one that it
+// gets, so those have to follow it. pursue finds out when it is done.
+func (c *Conn) pursue() {
+	w := c.interest
+	if w != nil && c.unmarked != 0 && len(c.marks) == 0 && (w.skipIn && !c.heard(c.shownIn) || w.skipOut && !c.heard(c.shownOut)) && c.current() {
+		c.fence()
+	}
 }
 
 func (c *Conn) bypassIn(packet []byte) bool {
@@ -88,7 +114,7 @@ func (c *Conn) bypassIn(packet []byte) bool {
 		return false
 	}
 	id := frame.PacketID(packet)
-	return id < c.hub.play.in && !c.hub.play.required.has(id) && !c.interest.in.has(id) && c.current()
+	return id < c.hub.play.in && !c.hub.play.required.has(id) && !c.interest.in.has(id) && c.heard(c.shownIn) && c.current()
 }
 
 // Even when the subscription changes in the middle of a batch, every
@@ -110,7 +136,7 @@ func (c *Conn) bypassOut(id int32) bool {
 		c.interest = nil
 		return false
 	}
-	return !c.bundle && c.interest != nil && !c.interest.out.has(id) && c.current()
+	return !c.bundle && c.interest != nil && !c.interest.out.has(id) && c.heard(c.shownOut) && c.current()
 }
 
 // A packet the worker never sees must still wait for earlier output. Reuse

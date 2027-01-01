@@ -21,12 +21,13 @@ func (s *orderSink) Write(b []byte) (int, error) {
 
 // Compare a stream of actual writes against a simple synchronous host. Vary
 // packet size, grouping, delayed replies, edits, cancellations, injections
-// and repeats independently. Use the production encrypted socket writer.
+// and repeats independently. A listener may also begin to look at the other
+// packets while it has one. Use the production encrypted socket writer.
 func FuzzSelectiveOrder(f *testing.F) {
 	f.Add([]byte{3, 1, 2, 67, 128, 35, 11, 7, 4, 0, 20})
 	f.Add([]byte{255, 254, 253, 252, 27, 3, 0, 25, 65, 19})
 	f.Add([]byte{3, 3, 3, 3, 1, 1, 0, 2, 2, 2, 131})
-	// The test host never changes this mapping.
+	f.Add([]byte{0, 33, 0, 2, 65, 0, 128, 2, 0})
 	mem := make([]byte, ring.Size)
 	region, err := ring.Format(mem, 1, 1, 0)
 	if err != nil {
@@ -38,6 +39,8 @@ func FuzzSelectiveOrder(f *testing.F) {
 		}
 		d := newPacketDesk(t, ring.AnswerFrames)
 		h := d.hub
+		slot := mem[ring.OffPipelines+int(d.id%ring.PlayerSlots)*8:]
+		slot[0] = 0
 		h.AttachPackets(region, h.send.Load().lanes...)
 		h.ConfigurePlay(nil, []string{"bundle_delimiter", "direct", "observed", "start_configuration"})
 		d.reply(ring.PacketInterest, filterBody(nil, []byte{2}, 0, 0))
@@ -51,6 +54,7 @@ func FuzzSelectiveOrder(f *testing.F) {
 			}
 		}
 		var offered uint64
+		both := false
 		drain := func() {
 			for len(d.sent) > 0 {
 				method := d.sent[0].method
@@ -59,17 +63,28 @@ func FuzzSelectiveOrder(f *testing.F) {
 					d.reply(method, body)
 					continue
 				}
-				if (method != ring.PacketOut && method != ring.PacketFrame) || len(body) < 3 || body[0] != 2 {
+				if (method != ring.PacketOut && method != ring.PacketFrame) || len(body) < 3 {
 					t.Fatalf("unexpected detour %d", method)
 				}
 				if method == ring.PacketFrame {
 					offered++
 				}
 				step := body[1]
-				if step&16 != 0 {
-					d.reply(ring.PacketInject, []byte{1, body[2]})
-				}
 				action := (step >> 2) & 3
+				if body[0] == 1 {
+					action = 0
+					if both {
+						action = 2
+					}
+				} else {
+					if step&16 != 0 {
+						d.reply(ring.PacketInject, []byte{1, body[2]})
+					}
+					if step&32 != 0 && !both {
+						both, slot[0] = true, 1
+						d.reply(ring.PacketInterest, filterBody(nil, []byte{1, 2}, 0, 1))
+					}
+				}
 				if action == 1 {
 					continue
 				}
@@ -87,6 +102,7 @@ func FuzzSelectiveOrder(f *testing.F) {
 				}
 			}
 		}
+		changes := false
 		for i, step := range steps {
 			p := []byte{1 + step%2, step, byte(i)}
 			if step&2 != 0 {
@@ -94,8 +110,12 @@ func FuzzSelectiveOrder(f *testing.F) {
 			}
 			batch = append(batch, d.framed(p...)...)
 			if p[0] == 1 {
+				if changes {
+					p[2] ^= 1
+				}
 				emit(p)
 			} else {
+				changes = changes || step&32 != 0
 				if step&16 != 0 {
 					emit([]byte{1, byte(i)})
 				}
@@ -119,8 +139,8 @@ func FuzzSelectiveOrder(f *testing.F) {
 				drain()
 			}
 		}
-		emit([]byte{1})
-		d.queue(batch, d.framed(1))
+		emit([]byte{2, 0, 0})
+		d.queue(batch, d.framed(2, 0, 0))
 		drain()
 		s := new(orderSink)
 		d.tcp = s

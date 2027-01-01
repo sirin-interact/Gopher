@@ -211,11 +211,16 @@ func (r *Region) Subscribed(connection uint32, epoch, pipeline uint64) bool {
 		at[atomic.Uint64](r, OffPipelines+uintptr(connection%PlayerSlots)*8).Load() == pipeline
 }
 
+// PacketTasks reports whether external tasks wait for their turn on the worker.
+func (r *Region) PacketTasks(lane int) bool {
+	return at[atomic.Uint32](r, OffThreads+uintptr(lane)*ThreadStride+ThreadTasks).Load() != 0
+}
+
 // PacketBusy covers both an external task waiting for its turn on the
 // worker and its replies that have not reached the core yet.
 func (r *Region) PacketBusy(lane int) bool {
 	off := uintptr(OffControls + (2*(PacketChannel+lane)+1)*ControlStride)
-	return at[atomic.Uint32](r, OffThreads+uintptr(lane)*ThreadStride+ThreadTasks).Load() != 0 ||
+	return r.PacketTasks(lane) ||
 		at[atomic.Uint64](r, off+CtlHead).Load() != at[atomic.Uint64](r, off+CtlTail).Load()
 }
 

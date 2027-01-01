@@ -84,6 +84,7 @@ type Conn struct {
 	unmarked          int    // bytes for the plugins since the last mark
 	note              [markSize]byte
 	serial            uint32 // most recently issued mark; only the head may be acknowledged
+	shownIn, shownOut uint32 // the marks behind what plugins got last
 	ended             error  // why nothing comes from the client any more
 	admitted          []byte
 	begun             bool
@@ -287,6 +288,7 @@ func (c *Conn) arrive(packet []byte, last bool) error {
 			c.in.expect(1)
 			c.mark(mark{kind: packetPassed})
 		}
+		c.pursue()
 		c.mu.Unlock()
 		return nil
 	}
@@ -306,6 +308,11 @@ func (c *Conn) show(method uint16, packet []byte, counted int) bool {
 	if !c.hub.tell(method, c.id, packet) {
 		c.straight()
 		return false
+	}
+	if method == ring.PacketIn {
+		c.shownIn = c.serial + 1
+	} else {
+		c.shownOut = c.serial + 1
 	}
 	if c.unmarked += len(packet) + packetCost; c.unmarked >= markEvery {
 		c.hub.flow.add(c, c.unmarked-counted)
@@ -403,6 +410,7 @@ func (c *Conn) queuePackets(frames []byte) error {
 	if len(run) > 0 {
 		c.bypassFrames(run)
 	}
+	c.pursue()
 	return nil
 }
 
@@ -569,6 +577,9 @@ func (c *Conn) mark(m mark) {
 	c.marks = append(c.marks, m)
 	c.note[0] = byte(m.kind)
 	c.serial++
+	if m.frame != nil {
+		c.shownOut = c.serial
+	}
 	binary.LittleEndian.PutUint32(c.note[1:], c.serial)
 	if !c.hub.tell(ring.PacketMark, c.id, c.note[:]) {
 		c.straight()
@@ -592,6 +603,7 @@ func (c *Conn) passed(body []byte) error {
 	} else {
 		c.marks = c.marks[1:]
 	}
+	c.pursue()
 	return nil
 }
 

@@ -101,24 +101,44 @@ func TestDirectPrefixSurvivesMalformedFrame(t *testing.T) {
 
 func TestDirectDoesNotPassOutputOrInjections(t *testing.T) {
 	d, _ := selectiveDesk(t)
-	a, b, c, e := d.framed(1), d.framed(2, 7), d.framed(3), d.framed(2, 8)
-	d.queue(a, b, c, e, b, a)
+	a, c := d.framed(1), d.framed(3)
+	d.queue(a, d.framed(2, 7), c, a)
 	d.output(wholeFrames, a)
-	if len(d.out.queue) != 0 || !bytes.Equal(d.next(ring.PacketOut), []byte{2, 7}) {
-		t.Fatal("overtook first handler")
+	// The first listener could ask for the packets behind its own.
+	for _, want := range [][]byte{{2, 7}, {3}, {1}} {
+		if len(d.out.queue) != 0 || !bytes.Equal(d.next(ring.PacketOut), want) {
+			t.Fatal("overtook first handler")
+		}
 	}
 	first := d.next(ring.PacketMark)
+	d.queue(c)
+	if !bytes.Equal(d.next(ring.PacketOut), []byte{3}) {
+		t.Fatal("overtook a waiting handler")
+	}
 	d.reply(ring.PacketInject, []byte("plugin"))
 	d.reply(ring.PacketOut, []byte("changed"))
 	d.reply(ring.PacketMark, first)
 	d.output(plainPacket, []byte("plugin"))
 	d.output(plainPacket, []byte("changed"))
-	d.output(wholeFrames, c)
-	if !bytes.Equal(d.next(ring.PacketOut), []byte{2, 8}) || !bytes.Equal(d.next(ring.PacketOut), []byte{2, 7}) {
-		t.Fatal("wrong listener order")
-	}
-	// Both cancelled, so a mark is the only reply.
+	// The others were cancelled, so a mark is the only reply.
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
+	d.queue(a)
+	d.output(wholeFrames, a)
+	d.empty()
+}
+
+func TestDirectWaitsForTheOtherDirection(t *testing.T) {
+	d, _ := selectiveDesk(t)
+	a := d.framed(1)
+	if err := d.arrive([]byte{2, 7}, true); err != nil {
+		t.Fatal(err)
+	}
+	d.queue(a)
+	d.next(ring.PacketIn)
+	m := d.next(ring.PacketMark)
+	d.reply(ring.PacketInject, []byte("answer"))
+	d.reply(ring.PacketMark, m)
+	d.output(plainPacket, []byte("answer"))
 	d.output(wholeFrames, a)
 	d.empty()
 }
@@ -126,9 +146,16 @@ func TestDirectDoesNotPassOutputOrInjections(t *testing.T) {
 func TestDirectWaitsForAnExternalTask(t *testing.T) {
 	d, mem := selectiveDesk(t)
 	a, b := d.framed(1), d.framed(3)
+	// The task may add a handler, so what follows has to pass the host.
 	binary.LittleEndian.PutUint32(mem[ring.OffThreads+ring.ThreadTasks:], 1)
 	d.queue(a)
+	if !bytes.Equal(d.next(ring.PacketOut), []byte{1}) {
+		t.Fatal("overtook a task")
+	}
 	binary.LittleEndian.PutUint32(mem[ring.OffThreads+ring.ThreadTasks:], 0)
+	d.queue(a)
+	d.next(ring.PacketOut)
+	d.reply(ring.PacketMark, d.next(ring.PacketMark))
 	// The task has finished writing a reply. Its final fragment still
 	// belongs to the host until Receive actually consumes the injection.
 	up := ring.OffControls + (2*ring.PacketChannel+1)*ring.ControlStride
@@ -137,10 +164,6 @@ func TestDirectWaitsForAnExternalTask(t *testing.T) {
 	if len(d.out.queue) != 0 {
 		t.Fatal("bypassed outstanding injection")
 	}
-	d.reply(ring.PacketInject, []byte("X"))
-	d.reply(ring.PacketMark, d.next(ring.PacketMark))
-	d.output(plainPacket, []byte("X"))
-	d.output(wholeFrames, a)
 	d.reply(ring.PacketInject, []byte("Y"))
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
 	d.output(plainPacket, []byte("Y"))
@@ -153,19 +176,36 @@ func TestDirectWaitsForAnExternalTask(t *testing.T) {
 
 func TestDirectInputWaitsForMark(t *testing.T) {
 	d, _ := selectiveDesk(t)
-	a := bytes.Repeat([]byte{1}, markEvery+1)
-	for _, packet := range [][]byte{{2}, a, {3}} {
+	arrive := func(packet []byte) {
 		if err := d.arrive(packet, true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(d.in.b) != 0 || !bytes.Equal(d.next(ring.PacketIn), []byte{2}) {
+	a := bytes.Repeat([]byte{1}, markEvery+1)
+	d.queue(d.framed(2))
+	arrive(a)
+	arrive([]byte{3})
+	if len(d.in.b) != 0 || !bytes.Equal(d.next(ring.PacketOut), []byte{2}) {
 		t.Fatal("input overtook handler")
 	}
 	d.reply(ring.PacketIn, []byte{2, 7})
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
 	want := appendInput(d.framed(2, 7), a, 256)
 	want = append(want, d.framed(3)...)
+	if !bytes.Equal(d.in.b, want) {
+		t.Fatal("input framing or order")
+	}
+	arrive([]byte{2})
+	arrive([]byte{3})
+	if !bytes.Equal(d.next(ring.PacketIn), []byte{2}) {
+		t.Fatal("input skipped its handler")
+	}
+	m := d.next(ring.PacketMark)
+	if !bytes.Equal(d.next(ring.PacketIn), []byte{3}) {
+		t.Fatal("input overtook a handler that could ask for it")
+	}
+	d.reply(ring.PacketMark, m)
+	d.reply(ring.PacketMark, d.next(ring.PacketMark))
 	if !bytes.Equal(d.in.b, want) {
 		t.Fatal("input framing or order")
 	}
@@ -192,8 +232,8 @@ func TestSparseBoundsAndInvalidation(t *testing.T) {
 	if err := d.hub.Receive(ring.PacketInterest, d.id, make([]byte, 79)); err == nil {
 		t.Fatal("short interest accepted")
 	}
-	d.queue(n)
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
+	d.queue(n)
 	d.output(wholeFrames, n)
 	for id := byte(4); id < 13; id++ {
 		if d.bypassIn([]byte{id}) {
@@ -212,13 +252,16 @@ func TestSubscribeMidBundleAndLeavePlay(t *testing.T) {
 	delimiter, a, leave := d.framed(0), d.framed(1), d.framed(5)
 	d.queue(delimiter)
 	d.reply(ring.PacketInterest, filterBody(nil, nil, 0, 0))
-	d.queue(a, delimiter, a, leave, a)
-	for _, id := range []byte{0, 1, 0} {
+	d.next(ring.PacketOut)
+	d.reply(ring.PacketMark, d.next(ring.PacketMark))
+	d.queue(a, delimiter)
+	for _, id := range []byte{1, 0} {
 		if !bytes.Equal(d.next(ring.PacketOut), []byte{id}) {
 			t.Fatal("split bundle")
 		}
 	}
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
+	d.queue(a, leave, a)
 	d.output(wholeFrames, a)
 	for _, id := range []byte{5, 1} {
 		if !bytes.Equal(d.next(ring.PacketOut), []byte{id}) {
@@ -235,11 +278,17 @@ func TestSubscribeMidBundleAndLeavePlay(t *testing.T) {
 func TestDuplicateOrReorderedMarksCannotReleaseLaterFrames(t *testing.T) {
 	d, _ := selectiveDesk(t)
 	d.serial = ^uint32(0) - 1
-	a, b := d.framed(1), d.framed(2)
-	d.queue(b, a, b, a)
-	d.next(ring.PacketOut)
+	d.shownIn, d.shownOut = d.serial, d.serial
+	a := d.framed(1)
+	for range 2 {
+		if err := d.arrive([]byte{2}, true); err != nil {
+			t.Fatal(err)
+		}
+		d.queue(a)
+	}
+	d.next(ring.PacketIn)
 	first := d.next(ring.PacketMark)
-	d.next(ring.PacketOut)
+	d.next(ring.PacketIn)
 	second := d.next(ring.PacketMark)
 	reject := func(m []byte) {
 		if d.hub.Receive(ring.PacketMark, d.id, m) == nil || len(d.out.queue) != 0 {
@@ -257,7 +306,8 @@ func TestDuplicateOrReorderedMarksCannotReleaseLaterFrames(t *testing.T) {
 
 func TestDirectBacklogLimit(t *testing.T) {
 	d, mem := selectiveDesk(t)
-	binary.LittleEndian.PutUint32(mem[ring.OffThreads+ring.ThreadTasks:], 1)
+	up := ring.OffControls + (2*ring.PacketChannel+1)*ring.ControlStride
+	binary.LittleEndian.PutUint64(mem[up+ring.CtlTail:], 48)
 	d.held = maxQueued - packetCost
 	d.queue(d.framed(1))
 	if d.out.err() != errSlow || d.held != maxQueued-packetCost {
@@ -272,14 +322,19 @@ func TestDirectAfterTicketAndDetach(t *testing.T) {
 	d, _ := selectiveDesk(t)
 	a := d.framed(bytes.Repeat([]byte{2}, 400)...)
 	b := d.framed(3)
-	d.queue(a, b, a, b)
+	d.queue(a)
 	d.next(ring.PacketFrame)
 	m := d.next(ring.PacketMark)
 	d.reply(ring.PacketEcho, binary.LittleEndian.AppendUint64(nil, 1<<63|uint64(d.id)<<31|1))
 	d.reply(ring.PacketMark, m)
 	d.output(wholeFrames, a)
+	d.queue(b)
 	d.output(wholeFrames, b)
-	d.next(ring.PacketFrame)
+	if err := d.arrive([]byte{2}, true); err != nil {
+		t.Fatal(err)
+	}
+	d.queue(b)
+	d.next(ring.PacketIn)
 	d.next(ring.PacketMark)
 	d.hub.Detach()
 	d.output(wholeFrames, b)
