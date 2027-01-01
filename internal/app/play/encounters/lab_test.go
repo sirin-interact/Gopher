@@ -77,6 +77,7 @@ type lab struct {
 	happened   func(f feat.Feat) // hears of every deed, too
 	warnings   []string
 	people     map[string]*entities.Player
+	teams      map[entity.ID]string
 
 	yield  func(struct{}) bool
 	from   *disk // what the server has started with
@@ -266,7 +267,7 @@ func (b *lab) start(from *disk) {
 	spells, _ := b.goods.Loot.Spells()
 	b.ents = must(entities.New(entities.Env{
 		Data: b.data, Items: b.goods.Items, Rules: b, Audience: crowd{b}, Listener: b.s.Beings(b.ears), Spells: spells, Loot: b.goods.Loot, Sky: sky{}, Blasts: blasts{b}, Ground: blasts{b},
-		Component: b.codec.Component, Active: b.active, Warn: func(err error) { b.t.Error(err) }, Seed: 5 + b.starts, Wild: entities.Wild{Village: b.s.Village},
+		Component: b.codec.Component, Active: b.active, Warn: func(err error) { b.t.Error(err) }, Seed: 5 + b.starts, Wild: entities.Wild{Village: b.s.Village, Team: func(e *entity.Entity) string { return b.teams[e.ID] }},
 		Edges: func(*tick.Level) (west, north, east, south float64) {
 			return b.ends.West, b.ends.North, b.ends.East, b.ends.South
 		},

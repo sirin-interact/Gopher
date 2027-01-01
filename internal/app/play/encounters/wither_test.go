@@ -344,6 +344,25 @@ func TestWhomWithersNotice(t *testing.T) {
 	})
 }
 
+func TestWithersSpareTheirTeam(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e := b.summon("wither", at(0.5, 64, 0.5), "{NoAI:1b}")
+		mate, other := b.witherLure(at(0.5, 64, 4.5)), b.witherLure(at(0.5, 64, 12.5))
+		b.teams = map[entity.ID]string{e.ID: "red", mate.ID: "red", other.ID: "blue"}
+		m := &witherMind{age: 1}
+		b.pass(1)
+		b.s.witherSeeks(b.land, e, m)
+		b.s.sideHeadShoots(b.land, e, m, 1)
+		if m.heads[0].target != other.ID || m.heads[1].target != other.ID {
+			b.t.Errorf("the heads aim at %d and %d, not at %d of another team", m.heads[0].target, m.heads[1].target, other.ID)
+		}
+		m.foe = mate.ID
+		if b.s.witherSeeks(b.land, e, m); m.heads[0].target != other.ID {
+			b.t.Error("it strikes back at a mate")
+		}
+	})
+}
+
 // TestWithersForget builds a wall between a wither and its target.
 func TestWithersForget(t *testing.T) {
 	eachVersion(t, func(b *lab) {

@@ -565,7 +565,7 @@ func notices(rank int8) goal {
 				continue
 			}
 			p := t.w.room.players[g.who]
-			if t.fair(p.Entity) == nil {
+			if t.chooses(p.Entity) == nil {
 				continue
 			}
 			if reach := stareReach * t.visible(p); t.dares(p, d < reach*reach && minds(t, p)) {

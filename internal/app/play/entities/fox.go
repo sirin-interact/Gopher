@@ -319,7 +319,7 @@ func foxDefends(rank int8) goal {
 				continue
 			}
 			x.heard[i] = l.blamedAt
-			by := t.fair(t.w.room.ents.ByID(l.attacker))
+			by := t.chooses(t.w.room.ents.ByID(l.attacker))
 			if by == nil || contains(x.finds.foxSpares, by.Type) || x.trusts(by.UUID) {
 				continue
 			}

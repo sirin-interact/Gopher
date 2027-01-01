@@ -179,7 +179,7 @@ func (t *thought) goatFair(o *entity.Entity) *entity.Entity {
 			return o
 		}
 	}
-	return t.fair(o)
+	return t.chooses(o)
 }
 
 // goatClear reports whether the ground goes on without a jump from one place to another.

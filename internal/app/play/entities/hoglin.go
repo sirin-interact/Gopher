@@ -266,7 +266,7 @@ func hoglinWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	}
 	if r := s.roomOf(e); m.Baby() {
 		x.scatters(s, by)
-	} else if x.runs == 0 && r.mayBeHunted(by, false) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
+	} else if x.runs == 0 && r.mayBeHunted(by, false) && !s.Allied(e, by) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
 		s.calledUpon(e, by, AtAttacker)
 		s.hoglinsJoin(r, e, by)
 	}

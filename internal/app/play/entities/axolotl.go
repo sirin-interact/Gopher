@@ -156,7 +156,7 @@ func axolotlSees(t *thought, o *entity.Entity, _ *Mob) bool {
 // axolotlFinds returns the closest one that an axolotl sees and hunts.
 func (x *shoreline) axolotlFinds(t *thought) *entity.Entity {
 	near := func(kinds []registry.ID, fits func(*thought, *entity.Entity, *Mob) bool) *entity.Entity {
-		return t.closestOf(kinds, axolotlSight, axolotlSight, func(o *entity.Entity, m *Mob) bool { return fits(t, o, m) && t.fair(o) != nil && t.sees(o) })
+		return t.closestOf(kinds, axolotlSight, axolotlSight, func(o *entity.Entity, m *Mob) bool { return fits(t, o, m) && t.chooses(o) != nil && t.sees(o) })
 	}
 	foe, fish := near(x.hostile, axolotlSees), near(x.prey, axolotlHungers)
 	if foe == nil || fish != nil && between(fish.Body.Pos, t.b.Pos) < between(foe.Body.Pos, t.b.Pos) {
