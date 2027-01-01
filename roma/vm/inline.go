@@ -1,0 +1,682 @@
+package vm
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/roma/classfile"
+	op "github.com/sirin-interact/gopher/roma/opcode"
+	w "github.com/sirin-interact/gopher/roma/wasm"
+)
+
+// A method that is called can become part of its caller. Its emitter has a parent then, and writes into the same function. Its frame lies
+// behind that of the parent, at a fixed distance from fp, but only gets its header when somebody may look: before calls, and when something
+// throws. Everywhere else tpSP is the end of the frame of the outermost method.
+
+const (
+	inlineBytes  = 60   // of bytecode, for a method that is put into others
+	inlineForm   = 400  // for the code of method handles, most of which goes away
+	inlineBudget = 2000 // for everything in one function
+	inlineDepth  = 9
+	inlineFrame  = 4096 // bytes of frames in one function. Less than reserve, as only the outermost method looks at the limit
+)
+
+// function is what the emitters of one function of WebAssembly share.
+type function struct {
+	vm     *VM
+	mod    *w.Module
+	c      *w.Code
+	osr    bool
+	root   *emitter
+	fp     uint32
+	labels []label
+	t      [5]uint32 // for passing values around
+	tl     uint32
+	budget int
+}
+
+// site is the call that an emitter stands for.
+type site struct {
+	b    *block
+	i    int32
+	base int // the first argument in the operands of the parent
+}
+
+// given is an operand that is known when the code is made.
+type given struct {
+	place int
+	r     Ref
+}
+
+func (e *emitter) depthOf() int {
+	n := 0
+	for p := e.parent; p != nil; p = p.parent {
+		n++
+	}
+	return n
+}
+
+// end is the distance from fp to the end of the frame.
+func (e *emitter) end() uint32 { return e.base + e.size }
+
+// setSP writes the end of the frames.
+func (e *emitter) setSP(off uint32) {
+	e.c.Get(tpArg)
+	e.c.Get(e.fp)
+	if off != 0 {
+		e.c.Int(int32(off))
+		e.c.Op(w.I32Add)
+	}
+	e.c.Mem(w.I32Store, tpSP)
+}
+
+// record writes what the frame has to say about the word i, and the frames of the parents. keep is the number of operands that are needed later.
+func (e *emitter) record(i int32, keep int) {
+	if e.parent != nil {
+		old := slices.Clone(e.parent.dirty)
+		e.parent.record(e.site.i, e.site.base)
+		e.parent.dirty = old // it is only written on this way
+	}
+	c := e.c
+	c.Get(e.fp)
+	c.Int(i)
+	c.Mem(w.I32Store, e.base+framePC)
+	if e.parent != nil {
+		c.Get(e.fp)
+		c.Long(int64(e.m.ID) | int64(e.size)<<32)
+		c.Mem(w.I64Store, e.base+frameID)
+	}
+	live := e.live[i-e.f.blocks[e.f.at[i]].start]
+	for k, x := range e.s.locals {
+		if x == kindRef && live[k/64]>>(k%64)&1 != 0 && e.dirty[k] {
+			e.spill(k, x)
+			e.dirty[k] = false
+		}
+	}
+	for d, x := range e.s.stack[:min(keep, len(e.s.stack))] {
+		if p := int(e.m.Locals) + d; x == kindRef && e.dirty[p] {
+			e.spill(p, x)
+			e.dirty[p] = false
+		}
+	}
+}
+
+// before prepares for something that may collect garbage, throw, or look at the frames. close has to follow.
+func (e *emitter) before(i int32, keep int) {
+	e.record(i, keep)
+	if e.parent != nil {
+		e.setSP(e.end())
+	}
+}
+
+// aside is before for code that is not always reached.
+func (e *emitter) aside(i int32, keep int) {
+	old := slices.Clone(e.dirty)
+	e.before(i, keep)
+	e.dirty = old
+}
+
+// close takes the frames of methods inside of this function away again.
+func (e *emitter) close() {
+	if e.parent != nil {
+		e.setSP(e.root.size)
+	}
+}
+
+// plan looks at a method that could become a part of this one. Nil means that it is called.
+func (e *emitter) plan(m *Method, i int32) *emitter {
+	c := m.code.Load()
+	if c == nil || !compilable(m) {
+		return nil
+	}
+	n, most := len(m.Info.Code.Bytes), inlineBytes
+	if strings.HasPrefix(m.Class.Name, "java/lang/invoke/") || m.Class.Hidden {
+		most = inlineForm
+	}
+	if n > most || e.budget < n || e.depthOf() >= inlineDepth {
+		return nil
+	}
+	for p := e; p != nil; p = p.parent {
+		if p.m == m {
+			return nil
+		}
+	}
+	size := frameSize(m)
+	if e.end()+size > inlineFrame {
+		return nil
+	}
+	f, err := analyse(m, c, -1)
+	if err != nil {
+		return nil
+	}
+	nodes, err := f.structure()
+	if err != nil {
+		return nil
+	}
+	m.contexts.Store(&f.contexts)
+	_, ret := splitShape(m.shape())
+	k := &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
+	k.room()
+	return k
+}
+
+// embed writes the code of a method in place of a call, with its result.
+func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
+	c := e.c
+	e.budget -= len(k.m.Info.Code.Bytes)
+	k.site = site{b, i, base}
+	params, _ := splitShape(k.m.shape())
+	at, to := base, 0
+	for j, p := range params {
+		if j == len(params)-1 && appendix != 0 {
+			c.Int(int32(appendix))
+			k.known[to] = appendix
+		} else {
+			c.Get(e.operand(at, p))
+			k.known[to] = e.known[int(e.m.Locals)+at]
+		}
+		c.Set(k.local(to, p))
+		n := 1
+		if wide(p) {
+			n = 2
+		}
+		at, to = at+n, to+n
+	}
+	k.fixedLocals()
+	if k.ret != kindNone {
+		e.operand(base, k.ret)
+	}
+	c.Begin(w.Block, w.Void)
+	e.labels = append(e.labels, label{k, leaveNode, false})
+	k.tree(k.f.entry)
+	e.labels = e.labels[:len(e.labels)-1]
+	c.Op(w.Unreachable, w.End)
+	if k.results == 1 && k.result != 0 {
+		e.give(base, k.result)
+	}
+}
+
+// give says that an operand that the instruction pushes is known.
+func (e *emitter) give(d int, r Ref) { e.gives = append(e.gives, given{int(e.m.Locals) + d, r}) }
+
+// fixedLocals keeps what is known about the arguments when nobody writes to them.
+func (e *emitter) fixedLocals() {
+	e.always = make([]Ref, len(e.known))
+	copy(e.always, e.known[:e.m.Locals])
+	for i := range e.f.insts {
+		e.f.touches(int32(i), func(k int, store bool) {
+			if store {
+				e.always[k] = 0
+			}
+		})
+	}
+}
+
+// constant returns the value of a field when it cannot change any more, and remembers it for the collector.
+func (e *emitter) constant(f *Field, at uint32) (uint64, bool) {
+	vm := e.vm
+	if f.Access&AccFinal == 0 {
+		return 0, false
+	}
+	var v uint64
+	switch kindOf(f.Desc) {
+	case kindRef:
+		if v = uint64(*(*uint32)(vm.at(at))); v == 0 { // it may just not be written yet
+			return 0, false
+		}
+		vm.jit.keep(Ref(v))
+	case kindLong, kindDouble:
+		v = *(*uint64)(vm.at(at))
+	case kindFloat:
+		v = uint64(*(*uint32)(vm.at(at)))
+	default:
+		switch f.Desc {
+		case "Z", "B":
+			v = uint64(uint32(int32(*(*int8)(vm.at(at)))))
+		case "S":
+			v = uint64(uint32(int32(*(*int16)(vm.at(at)))))
+		case "C":
+			v = uint64(*(*uint16)(vm.at(at)))
+		default:
+			v = uint64(*(*uint32)(vm.at(at)))
+		}
+		if v == 0 {
+			return 0, false
+		}
+	}
+	return v, true
+}
+
+// trusted says whether nobody writes the final fields of the objects of a class, not even by reflection.
+func trusted(c *Class) bool {
+	return strings.HasPrefix(c.Name, "java/lang/invoke/") || c.Hidden || c.Super != nil && c.Super.Name == "java/lang/Record"
+}
+
+// push writes a constant of a kind.
+func (e *emitter) push(k byte, v uint64) {
+	switch k {
+	case kindLong:
+		e.c.Long(int64(v))
+	case kindFloat:
+		e.c.Float(uint32(v))
+	case kindDouble:
+		e.c.Double(v)
+	default:
+		e.c.Int(int32(v))
+	}
+}
+
+// How a call finds the method.
+const (
+	callMethod  = iota // call.m
+	callVirtual        // the place call.index in the vtable of the receiver
+	callIface          // the interface method with the ID call.index
+	callForm           // the code of the method handle that is the receiver
+	callMember         // what the last argument, a MemberName, says
+	callSlow           // Go decides
+)
+
+type call struct {
+	how      int
+	m        *Method // for callMethod the target, for callSlow what Go is asked for
+	index    uint32
+	guess    *Method // what it probably is
+	class    *Class  // for this class of the receiver
+	kinds    []byte
+	ret      byte
+	base     int
+	slots    int
+	appendix Ref
+	null     bool // whether the receiver has to be looked at
+}
+
+func (e *emitter) invoke(b *block, i int32, word uint64) {
+	in := &e.f.insts[i]
+	arg := uint32(word >> 32)
+	_, _, desc := e.m.Class.File.Pool.Ref(uint16(in.A))
+	params, r := classfile.Params(desc)
+	k := &call{ret: kindOf(r), slots: classfile.ArgSlots(desc)}
+	if in.Op != op.Invokestatic && in.Op != op.Invokedynamic {
+		k.slots++
+		k.kinds = append(k.kinds, kindRef)
+	}
+	for _, p := range params {
+		k.kinds = append(k.kinds, kindOf(p))
+	}
+	k.base = len(e.s.stack) - k.slots
+	e.low = k.base
+	seen := func() *Class {
+		if p := e.f.code.Seen.Load(); p != nil && (*p)[i] != 0 {
+			return e.vm.Class((*p)[i])
+		}
+		return nil
+	}
+	switch uint16(word) {
+	case qInvokeDirect:
+		k.m = e.vm.Method(arg)
+	case qInvokeSpecial:
+		k.m, k.null = e.vm.Method(arg), true
+	case qInvokeHandle:
+		s := (*e.vm.sites.Load())[arg]
+		k.m, k.appendix = s.M, s.Appendix
+	case qInvokeVirtual:
+		k.how, k.index, k.null = callVirtual, arg, true
+		if c := seen(); c != nil && int(arg) < len(c.VTable) {
+			k.class, k.guess = c, c.VTable[arg]
+		}
+	case qInvokeIface:
+		k.how, k.index, k.null = callIface, arg, true
+		if c := seen(); c != nil {
+			k.class, k.guess = c, c.Interface(arg)
+		}
+	default:
+		e.resume(i)
+		return
+	}
+	e.call(b, i, k)
+}
+
+// resolve turns calls through method handles that are known into calls of what they stand for.
+func (e *emitter) resolve(k *call) {
+	vm := e.vm
+	w := &vm.Well
+	known := func(slot int) Ref { return e.known[int(e.m.Locals)+k.base+slot] }
+	target := func(name Ref) *Method {
+		id := uint32(vm.Int(name, w.MemberTarget))
+		if id == 0 {
+			return nil
+		}
+		m := vm.Method(id)
+		if m.Static() && m.Class.state.Load() != Initialised {
+			return nil
+		}
+		return m
+	}
+	for k.how == callMethod && k.m.Intrinsic != 0 {
+		switch k.m.Intrinsic {
+		case invokeBasic:
+			k.null = true
+			h := known(0)
+			if h == 0 {
+				k.how = callForm
+				return
+			}
+			form := vm.Ref(h, w.HandleForm)
+			if form == 0 {
+				k.how = callForm
+				return
+			}
+			entry := vm.Ref(form, w.FormEntry)
+			var m *Method
+			if entry != 0 {
+				m = target(entry)
+			}
+			if m == nil {
+				k.how = callForm
+				return
+			}
+			k.m, k.null = m, false
+		case linkToStatic, linkToSpecial, linkToVirtual, linkToInterface:
+			k.null = k.m.Intrinsic != linkToStatic
+			name := known(k.slots - 1)
+			if name == 0 {
+				if k.how = callMember; k.m.Intrinsic == linkToInterface {
+					k.how = callSlow
+				}
+				return
+			}
+			m := target(name)
+			if m == nil {
+				k.how = callSlow
+				return
+			}
+			virtual := k.m.Intrinsic == linkToVirtual && vm.Int(name, w.MemberVIndex) >= 0
+			iface := k.m.Intrinsic == linkToInterface && m.Class.IsInterface() && m.Access&AccPrivate == 0
+			if k.m.Intrinsic == linkToInterface && !iface {
+				k.how = callSlow
+				return
+			}
+			k.kinds, k.slots = k.kinds[:len(k.kinds)-1], k.slots-1
+			k.m = m
+			if virtual {
+				k.how, k.index = callVirtual, uint32(vm.Int(name, w.MemberVIndex))
+				if !m.Abstract() {
+					k.guess = m
+				}
+			} else if iface {
+				k.how, k.index = callIface, m.ID
+			}
+		default:
+			k.how = callSlow
+			return
+		}
+	}
+}
+
+// call writes a call with everything behind it.
+func (e *emitter) call(b *block, i int32, k *call) {
+	c := e.c
+	e.resolve(k)
+	if k.null && e.known[int(e.m.Locals)+k.base] == 0 {
+		e.null(b, i, k.base)
+	}
+	if k.how == callMethod {
+		if k.m.Class.Loader.Object == 0 && k.appendix == 0 {
+			name := k.m.Class.Name + "." + k.m.Name + k.m.Desc
+			if f := intrinsics[name]; f != nil {
+				if needsSpace(name) {
+					e.foreign(k.base + 1)
+					c.Begin(w.If, w.Void)
+					e.labels = append(e.labels, label{nil, 0, false})
+					e.real(b, i, k, true)
+					c.Op(w.Else)
+					e.expand(f, b, i, k)
+					e.labels = e.labels[:len(e.labels)-1]
+					c.Op(w.End)
+				} else {
+					e.expand(f, b, i, k)
+				}
+				return
+			}
+		}
+		if p := e.plan(k.m, i); p != nil {
+			e.embed(p, b, i, k.base, k.appendix)
+			return
+		}
+		e.real(b, i, k, false)
+		return
+	}
+	if k.guess != nil && k.guess.Access&(AccAbstract|AccNative) == 0 {
+		if p := e.plan(k.guess, i); p != nil {
+			// Who inherits the method runs it as well: then its code is compared, otherwise the class.
+			slot := k.guess.slot.Load()
+			if k.how == callVirtual && slot != 0 && (k.class == nil || k.class != k.guess.Class) {
+				e.vslot(k)
+				c.Int(int32(slot))
+				c.Op(w.I32Eq)
+			} else if k.class != nil {
+				c.Get(e.operand(k.base, kindRef))
+				c.Mem(w.I32Load, 0)
+				c.Int(int32(k.class.Index))
+				c.Op(w.I32Eq)
+			} else {
+				e.real(b, i, k, false)
+				return
+			}
+			c.Begin(w.If, w.Void)
+			e.labels = append(e.labels, label{nil, 0, false})
+			e.embed(p, b, i, k.base, k.appendix)
+			e.gives = nil
+			c.Op(w.Else)
+			e.real(b, i, k, true)
+			e.labels = e.labels[:len(e.labels)-1]
+			c.Op(w.End)
+			return
+		}
+	}
+	e.real(b, i, k, false)
+}
+
+func (e *emitter) expand(f func(*emitter, *block, int32, int) bool, b *block, i int32, k *call) {
+	f(e, b, i, k.base)
+	if k.ret != kindNone {
+		e.c.Set(e.operand(k.base, k.ret))
+	}
+}
+
+// vslot pushes the slot of the method at a place in the vtable of the receiver.
+func (e *emitter) vslot(k *call) {
+	c := e.c
+	c.Get(e.operand(k.base, kindRef))
+	c.Mem(w.I32Load, 0)
+	c.Int(2)
+	c.Op(w.I32Shl)
+	c.Mem(w.I32Load, vtablesAt)
+	c.Mem(w.I32Load, k.index*4)
+}
+
+// real calls a function of WebAssembly, or Go when there is none. aside says that this code is not always reached.
+func (e *emitter) real(b *block, i int32, k *call, aside bool) {
+	c := e.c
+	old := slices.Clone(e.dirty)
+	e.before(i, k.base)
+	if aside {
+		defer func() { e.dirty = old }()
+	}
+	if k.ret != kindNone {
+		e.operand(k.base, k.ret)
+	}
+	set := func() {
+		if k.ret != kindNone {
+			c.Set(e.operand(k.base, k.ret))
+		}
+	}
+	args := func(kinds []byte) {
+		c.Get(tpArg)
+		at := k.base
+		for _, x := range kinds {
+			c.Get(e.operand(at, x))
+			if at++; wide(x) {
+				at++
+			}
+		}
+		if k.appendix != 0 {
+			c.Int(int32(k.appendix))
+		}
+	}
+	addr := func() {
+		c.Get(e.fp)
+		c.Int(int32(e.end()))
+		c.Op(w.I32Add)
+	}
+	slow := func() {
+		at := k.base
+		for _, x := range k.kinds { // into the slots of the interpreter, behind our frame
+			e.put(e.fp, e.end()+uint32(at-k.base)*8, e.operand(at, x), x)
+			if at++; wide(x) {
+				at++
+			}
+		}
+		if k.appendix != 0 {
+			c.Get(e.fp)
+			c.Long(int64(k.appendix))
+			c.Mem(w.I64Store, e.end()+uint32(k.slots)*8)
+		}
+		c.Get(tpArg)
+		switch k.how {
+		case callVirtual, callIface:
+			c.Get(e.operand(k.base, kindRef))
+			c.Mem(w.I32Load, 0)
+			c.Int(int32(k.index))
+			addr()
+			c.With(w.Call, map[bool]uint32{true: hostVirtual, false: hostInterface}[k.how == callVirtual])
+		default:
+			c.Int(int32(k.m.ID))
+			addr()
+			c.With(w.Call, hostCall)
+		}
+		if k.ret != kindNone {
+			c.Get(e.fp)
+			c.Mem(loads[k.ret], e.end())
+		}
+		set()
+	}
+	all := k.kinds
+	if k.appendix != 0 {
+		all = append(slices.Clone(all), kindRef)
+	}
+	typed := func(kinds []byte) uint32 { return shapeType(e.mod, string(append(slices.Clone(kinds), '>', k.ret))) }
+	indirect := func(typ uint32, kinds []byte) { // the slot is on the stack
+		slot := e.t[4]
+		c.Tee(slot)
+		c.Begin(w.If, w.Void)
+		args(kinds)
+		c.Get(slot)
+		c.Indirect(typ)
+		set()
+		c.Op(w.Else)
+		slow()
+		c.Op(w.End)
+	}
+	slotOf := func(name func()) { // of the method that a MemberName stands for
+		name()
+		c.Mem(w.I32Load, e.vm.Well.MemberTarget)
+		c.Int(2)
+		c.Op(w.I32Shl)
+		c.Mem(w.I32Load, slotsAt)
+	}
+	switch k.how {
+	case callSlow:
+		slow()
+	case callMethod:
+		switch {
+		case k.m.Access&(AccNative|AccAbstract) != 0:
+			slow()
+		case k.m == e.root.m && !e.osr: // itself
+			args(k.kinds)
+			c.With(w.Call, hostCount)
+			set()
+		case k.m.slot.Load() != 0:
+			args(k.kinds)
+			c.Int(int32(k.m.slot.Load()))
+			c.Indirect(typed(all))
+			set()
+		default:
+			c.Int(0)
+			c.Mem(w.I32Load, slotsAt+k.m.ID*4)
+			indirect(typed(all), k.kinds)
+		}
+	case callForm: // through the code of the form of the handle
+		slotOf(func() {
+			c.Get(e.operand(k.base, kindRef))
+			c.Mem(w.I32Load, e.vm.Well.HandleForm)
+			c.Mem(w.I32Load, e.vm.Well.FormEntry)
+		})
+		indirect(typed(all), k.kinds)
+	case callMember: // the last argument names the method
+		member := e.operand(k.base+k.slots-1, kindRef)
+		if k.m.Intrinsic == linkToVirtual { // the place in the vtable, or below 0 when the method itself is meant
+			c.Get(member)
+			c.Mem(w.I32Load, e.vm.Well.MemberVIndex)
+			c.Tee(e.t[0])
+			c.Int(0)
+			c.Op(w.I32GeS)
+			c.Begin(w.If, w.I32)
+			c.Get(e.operand(k.base, kindRef))
+			c.Mem(w.I32Load, 0)
+			c.Int(2)
+			c.Op(w.I32Shl)
+			c.Mem(w.I32Load, vtablesAt)
+			c.Get(e.t[0])
+			c.Int(2)
+			c.Op(w.I32Shl, w.I32Add)
+			c.Mem(w.I32Load, 0)
+			c.Op(w.Else)
+			slotOf(func() { c.Get(member) })
+			c.Op(w.End)
+		} else {
+			slotOf(func() { c.Get(member) })
+		}
+		n := len(k.kinds) - 1
+		indirect(typed(k.kinds[:n]), k.kinds[:n])
+	case callVirtual:
+		e.vslot(k)
+		indirect(typed(all), k.kinds)
+	case callIface: // a table of what was called on which class
+		c.Get(e.operand(k.base, kindRef))
+		c.Mem(w.I32Load, 0)
+		c.Tee(e.t[2])
+		c.Int(31)
+		c.Op(w.I32Mul)
+		c.Int(int32(k.index))
+		c.Op(w.I32Xor)
+		c.Int(ifaceEntries - 1)
+		c.Op(w.I32And)
+		c.Int(3)
+		c.Op(w.I32Shl)
+		c.Mem(w.I64Load, ifaceAt)
+		c.Tee(e.tl)
+		c.Long(24)
+		c.Op(w.I64ShrU)
+		// class<<24 | method
+		c.Get(e.t[2])
+		c.Op(w.I64ExtendI32U)
+		c.Long(24)
+		c.Op(w.I64Shl)
+		c.Long(int64(k.index))
+		c.Op(w.I64Or, w.I64Eq)
+		c.Begin(w.If, w.I32)
+		c.Get(e.tl)
+		c.Op(w.I32WrapI64)
+		c.Int(0xffffff)
+		c.Op(w.I32And, w.Else)
+		c.Get(tpArg)
+		c.Get(e.t[2])
+		c.Int(int32(k.index))
+		c.With(w.Call, hostSlot)
+		c.Op(w.End)
+		indirect(typed(all), k.kinds)
+	}
+	e.close()
+	e.check(b)
+}

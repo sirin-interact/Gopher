@@ -111,6 +111,7 @@ func (vm *VM) cycle(soft bool) {
 
 	// What is overwritten from now on is recorded, so these may be read while the program runs.
 	h.Roots(roots)
+	h.Roots(vm.jit.constants())
 	l := make([]Ref, 0, len(statics))
 	for _, a := range statics {
 		l = append(l, vm.Ref(Ref(a), 0))

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -14,6 +15,7 @@ import (
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
 
+	"github.com/sirin-interact/gopher/roma/heap"
 	w "github.com/sirin-interact/gopher/roma/wasm"
 )
 
@@ -24,6 +26,7 @@ const (
 	ifaceAt    = blocksAt + 64<<10  // class<<48 | method<<24 | slot
 	vtablesAt  = blocksAt + 128<<10 // for each class the address of the slots of its vtable
 	mirrorsAt  = blocksAt + 384<<10 // for each class its java.lang.Class
+	sizesAt    = blocksAt + 48<<10  // heap.Sizes
 	fenceAt    = blocksAt + 8       // written where only the order matters
 	slotsAt    = blocksAt + 768<<10 // for each method its slot in the function table, 0 while it is not compiled
 
@@ -55,6 +58,7 @@ type jit struct {
 	modules atomic.Uint64
 	sigs    []hostFunc
 	counts  map[string]int
+	kept    []Ref // objects that code names, for the collector
 
 	Compiled, Refused atomic.Int64
 }
@@ -122,6 +126,9 @@ func (j *jit) start(vm *VM) error {
 	m.Table("table", tableSize)
 	if _, err := j.runtime.InstantiateWithConfig(j.ctx, m.Bytes(), wazero.NewModuleConfig().WithName("roma")); err != nil {
 		return fmt.Errorf("start the compiler: %w", err)
+	}
+	for i, x := range heap.Sizes() {
+		*(*uint32)(vm.at(sizesAt + uint32(i)*4)) = x
 	}
 	j.on = true
 	for range max(1, min(3, runtime.GOMAXPROCS(0)/4)) {
@@ -251,9 +258,9 @@ func (j *jit) hostFuncs() []hostFunc {
 	l[hostMatch] = hostFunc{"match", "iii", "i", func(_ context.Context, _ api.Module, s []uint64) {
 		s[0] = uint64(uint32(enter(s[0]).match(vm.Method(uint32(s[1])), int32(s[2]))))
 	}}
-	l[hostResume] = hostFunc{"resume", "iiiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+	l[hostResume] = hostFunc{"resume", "iiiiii", "", func(_ context.Context, _ api.Module, s []uint64) {
 		t, m, word, depth, at := enter(s[0]), vm.Method(uint32(s[1])), int32(s[2]), uint32(s[3]), uint32(s[4])
-		m.resumed.Add(1)
+		vm.jit.back(vm.Method(uint32(s[5])))
 		n := len(t.frames)
 		end := at + uint32(m.Locals)*8
 		t.frames = append(t.frames, Frame{M: m, Code: m.code.Load(), PC: word - 1, Locals: at, SP: end + depth*8})
@@ -300,7 +307,7 @@ func (vm *VM) slotOf(m *Method) *uint32 { return (*uint32)(vm.at(slotsAt + m.ID*
 func (t *Thread) match(m *Method, context int32) int32 {
 	e := *t.exc
 	c := m.code.Load()
-	j := m.contexts[context]
+	j := (*m.contexts.Load())[context]
 	for i, h := range j {
 		k := c.Handlers[h].Type
 		if k != 0 {
@@ -618,8 +625,9 @@ func (vm *VM) each(from, to uint32, f func(m *Method, pc int32) bool) bool {
 
 // Counters of the interpreter: how often a method is called, and how often a loop goes round, before it is compiled.
 const (
-	hotCalls = 500
-	hotLoops = 3000
+	warmCalls = 200 // from here on it is noted who receives calls
+	hotCalls  = 500
+	hotLoops  = 3000
 )
 
 // loop looks for compiled code that goes on at the loop that begins at a word. It reports whether the method has ended there.
@@ -665,5 +673,48 @@ func (vm *VM) Sample(f func(name string)) {
 			}
 		}
 		f(name)
+	}
+}
+
+// keep holds an object that code names for ever.
+func (j *jit) keep(r Ref) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if !slices.Contains(j.kept[max(0, len(j.kept)-8):], r) {
+		j.kept = append(j.kept, r)
+	}
+}
+
+func (j *jit) constants() []Ref {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return slices.Clone(j.kept)
+}
+
+// back counts how often the code of a method could not go on. When that was often, parts of the method are resolved by now and the code is
+// made again.
+func (j *jit) back(m *Method) {
+	n := m.resumed.Add(1)
+	if n != 50 && n != 2000 && n != 50000 {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if m.slot.Load() != 0 {
+		j.queue = append(j.queue, job{m, -1})
+	}
+	for k, slot := range m.osr {
+		if slot != 0 {
+			j.queue = append(j.queue, job{m, k})
+		}
+	}
+	j.changed.Broadcast()
+}
+
+// watch makes room for the receivers of calls.
+func (c *Code) watch() {
+	if c.Seen.Load() == nil {
+		l := make([]uint32, len(c.Words))
+		c.Seen.CompareAndSwap(nil, &l)
 	}
 }

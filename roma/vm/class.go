@@ -139,7 +139,7 @@ type Method struct {
 	calls    int32
 	slot     atomic.Uint32 // in the function table, 0 while there is no code
 	jshape   string
-	contexts [][]int32 // handlers by context, as the code knows them
+	contexts atomic.Pointer[[][]int32] // handlers by context, as the code knows them
 	refused  atomic.Bool
 	resumed  atomic.Int32                     // how often the code had to go back to the interpreter
 	asked    bool                             // guarded by jit.mu
@@ -161,8 +161,9 @@ type Code struct {
 	Longs    []uint64 // constants that do not fit into B
 	Switches []Switch
 
-	turns  int32         // how often loops were looked at, in units of spins
-	failed map[int32]Ref // exceptions of call sites that cannot be linked, by word, guarded by VM.linking
+	Seen   atomic.Pointer[[]uint32] // for each word that is a call the class of the last receiver, when the method is used often
+	turns  int32                    // how often loops were looked at, in units of spins
+	failed map[int32]Ref            // exceptions of call sites that cannot be linked, by word, guarded by VM.linking
 }
 
 // Handler of exceptions. Start, End and Target are indices of words.

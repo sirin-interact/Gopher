@@ -522,3 +522,18 @@ func CacheOffsets(size uint32) (cell, next, end uint32, ok bool) {
 	k := uint32(classOf[(size+7)/8])
 	return cellSizes[k], k * 4, (classes + k) * 4, true
 }
+
+// CacheEnds is the distance from the next free cell of a run to its end in a Cache.
+const CacheEnds = classes * 4
+
+// MaxSmall is the size of the largest objects that come from a run.
+const MaxSmall = maxSmall
+
+// Sizes has for each size, divided by 8, the size of the cell and the offset of the next free cell in a Cache: cell<<16 | offset.
+func Sizes() []uint32 {
+	l := make([]uint32, len(classOf))
+	for i, k := range classOf {
+		l[i] = cellSizes[k]<<16 | uint32(k)*4
+	}
+	return l
+}

@@ -1300,7 +1300,11 @@ load: // the last frame goes on, or begins
 				goto null
 			}
 			f.PC, f.SP = int32(pc-1), addr(sp)
-			if !t.call(vm.ClassOf(Ref(o)).VTable[w>>32]) {
+			c := vm.ClassOf(Ref(o))
+			if l := f.Code.Seen.Load(); l != nil {
+				(*l)[pc-1] = c.Index
+			}
+			if !t.call(c.VTable[w>>32]) {
 				goto called
 			}
 			goto load
@@ -1311,6 +1315,9 @@ load: // the last frame goes on, or begins
 			}
 			f.PC, f.SP = int32(pc-1), addr(sp)
 			c := vm.ClassOf(Ref(o))
+			if l := f.Code.Seen.Load(); l != nil {
+				(*l)[pc-1] = c.Index
+			}
 			m := c.Interface(uint32(w >> 32))
 			if m == nil {
 				t.sp = f.SP
@@ -1384,8 +1391,10 @@ load: // the last frame goes on, or begins
 		}
 		if t.spins < 0 { // this loop may be a hot one
 			t.spins = spins
-			if c := f.Code; f.SP == f.Locals+uint32(f.M.Locals)*8 && vm.jit.on {
-				if c.turns++; c.turns*spins >= hotLoops {
+			c := f.Code
+			c.turns++
+			if f.SP == f.Locals+uint32(f.M.Locals)*8 && vm.jit.on {
+				if c.watch(); c.turns*spins >= hotLoops {
 					ret := f.M.Ret
 					if t.loop(f, int32(pc)) {
 						if *t.exc != 0 {

@@ -139,8 +139,12 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 		t.compiled(m.jshape, slot, locals, sp)
 		return *t.exc == 0
 	}
-	if m.calls++; m.calls == hotCalls {
-		t.VM.jit.want(m, -1)
+	if m.calls++; m.calls >= warmCalls && (m.calls == warmCalls || m.calls == hotCalls) {
+		if m.calls == hotCalls {
+			t.VM.jit.want(m, -1)
+		} else if t.VM.jit.on {
+			c.watch()
+		}
 	}
 	if locals+(uint32(m.Locals)+uint32(m.Stack))*8 > t.limit || len(t.frames) >= maxFrames {
 		t.sp = sp

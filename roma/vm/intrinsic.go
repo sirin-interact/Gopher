@@ -65,6 +65,7 @@ func init() {
 			e.c.Get(e.operand(base+k, x))
 		}
 		e.c.With(w.Call, hostCopy)
+		e.close()
 		e.check(b)
 		return true
 	}
