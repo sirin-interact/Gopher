@@ -44,7 +44,7 @@ func (b *Beard) Set(cx, cz int32, starts []*Start) bool {
 				continue
 			}
 			if j.element.rigid {
-				b.pieces = append(b.pieces, bearded{box, s.kind.adapts, box.Y0 + j.delta})
+				b.pieces = append(b.pieces, bearded{box, s.kind.adapts, box.Y0 + j.ground})
 			}
 			for _, k := range j.meets {
 				if k.x > own.X0 && k.z > own.Z0 && k.x < own.X1 && k.z < own.Z1 {

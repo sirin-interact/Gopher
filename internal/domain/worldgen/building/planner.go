@@ -94,6 +94,8 @@ type Planner struct {
 	pools     map[string]*pool
 	templates map[string]*template
 	lists     map[string][]processor
+	words     map[string]int32 // the numbers of the names of joints
+	fresh     []*element       // of pools, until all pools behind them are read
 
 	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
 	known                       palette      // the blocks that the structures place by name
@@ -153,7 +155,7 @@ var layouts = map[string]func(p *Planner, raw json.RawMessage) (layout, error){}
 
 // NewPlanner reads the sets of structures with these names, in the order in which the game has them.
 func NewPlanner(o Options, sets []string) (*Planner, error) {
-	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}, lists: map[string][]processor{}, book: o.Book}
+	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}, words: map[string]int32{}, lists: map[string][]processor{}, book: o.Book}
 	if err := p.learn(); err != nil {
 		return nil, err
 	}
@@ -365,11 +367,18 @@ func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
 	return made
 }
 
+// stream returns the random numbers of the structures that begin in the chunk, from the first one on.
+func (s *site) stream() *random.Legacy {
+	r := random.NewLegacy(s.seed)
+	a, b := r.Long(), r.Long()
+	r.SetSeed(int64(s.x)*a ^ int64(s.z)*b ^ s.seed)
+	return r
+}
+
 // template is a file with blocks, which many pieces share. It does not change once it is read.
 type template struct {
 	*structure.Structure
 	id      string
-	joints  [4][]joint   // by turn, as the game goes through them
 	jigsaws []jigsawCell // the jigsaw blocks with the states that they put in their place
 	marks   []marked     // the cells that stand for something else, with what they are called
 }
@@ -405,9 +414,6 @@ func (p *Planner) template(id string) (*template, error) {
 	t := &template{Structure: s, id: id}
 	if len(s.Palettes) > 0 {
 		t.arrange(p.Data)
-	}
-	if err := t.findJoints(p.Data); err != nil {
-		return nil, fmt.Errorf("%s: %w", id, err)
 	}
 	t.jigsaws = p.jigsawsOf(s)
 	t.marks = marksOf(s)
