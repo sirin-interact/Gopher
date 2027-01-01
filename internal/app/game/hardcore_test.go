@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -238,9 +239,7 @@ func TestThrownOutInHardcore(t *testing.T) {
 		a := r.join("Alice")
 		heard := hear[event.PlayerGameModeChange](h, nil)
 		hear(h, func(x *event.PlayerRespawn) {
-			if err := h.core.PlayerKick(x.P, text.Plain("enough")); err != nil {
-				t.Error(err)
-			}
+			r.sessions.Of(entity.ID(x.P)).Kick(text.Plain("enough"))
 		})
 		r.do(func() {
 			if err := h.core.WorldSet(0, "hardcore", int8(1)); err != nil {

@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -188,6 +189,7 @@ func TestSpawnWhereNothingIsLoaded(t *testing.T) {
 func TestWindowOverSomebodyWhoLeaves(t *testing.T) {
 	r := newRig(t)
 	a, b := r.join("Steve"), r.join("Alex")
+	var w *container.Window
 	r.do(func() {
 		core := r.api.Core()
 		_ = core.PlayerSetInvItem(b.id, 0, r.stones(9))
@@ -195,8 +197,12 @@ func TestWindowOverSomebodyWhoLeaves(t *testing.T) {
 		if v, err := core.ViewOpen(a.id, theirs, text.Plain("")); v <= 0 || err != nil {
 			t.Fatalf("open: %d, %v", v, err)
 		}
-		w := r.screen(a).Window()
+		w = r.screen(a).Window()
 		_ = core.PlayerKick(b.id, text.Plain("bye"))
+	})
+	r.leaves(b)
+	r.do(func() {
+		core := r.api.Core()
 		r.screen(a).Click(in.Click{Container: w.ID(), Slot: 0, Mode: in.ClickMode(inventory.QuickMove)})
 		if all, _ := core.PlayerInvAll(a.id); slices.ContainsFunc(all, func(s item.Stack) bool { return !s.Empty() }) {
 			t.Errorf("Steve has %v, which Alex still has as well", all)
@@ -269,6 +275,9 @@ func TestNothingIsLeftOfAPlayer(t *testing.T) {
 		_, _ = core.EntityInventory(c.id, carried)
 		_, _ = core.EntityInventory(c.id, enderChest)
 		_ = core.PlayerKick(c.id, text.Plain("bye"))
+	})
+	r.leaves(c)
+	r.do(func() {
 		if n, k := len(r.api.shelves.byID), len(r.api.shelves.byContent); n != 0 || k != 0 {
 			t.Errorf("%d inventories and %d windows are left", n, k)
 		}
@@ -430,6 +439,40 @@ func TestSprintingWithoutAnEvent(t *testing.T) {
 		}
 		if fast, _ := core.EntityAttribute(c.id, speed); depth != 0 || fast.Value <= slow.Value {
 			t.Errorf("%d events, speed %v after %v", depth, fast.Value, slow.Value)
+		}
+	})
+}
+
+// TestTeleportsStopWhoeverMoves unless the plugin wants it to go on.
+func TestTeleportsStopWhoeverMoves(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		speed := geom.Vec3{X: 0.1, Y: 0.4, Z: 0.2}
+		for _, x := range []struct {
+			flags uint32
+			want  geom.Vec3
+		}{
+			{0, geom.Vec3{}}, {1 << KeepVelocityY, geom.Vec3{Y: 0.4}}, {1<<KeepVelocityX | 1<<KeepVelocityY | 1<<KeepVelocityZ, speed},
+		} {
+			for w := range int32(2) {
+				cow := r.spawnCow(r.here(3, 9, 3))
+				for what, id := range map[string]int32{"cow": cow, "player": c.id} {
+					if err := errors.Join(core.EntityVelocity(id, speed), core.EntitySetNumber(id, uint16(NumFallen), 7)); err != nil {
+						t.Fatal(err)
+					}
+					ok, err := core.EntityTeleport(id, Loc{W: w, X: 5, Y: 9, Z: 5}, "PLUGIN", x.flags)
+					if id == cow && w > 0 {
+						id = r.host.gone[len(r.host.gone)-1].last.ID
+					}
+					info, err2 := core.EntityInfo(id)
+					if fallen, err3 := core.EntityGetNumber(id, uint16(NumFallen)); !ok || errors.Join(err, err2, err3) != nil || info.Vel != x.want || fallen != 7 {
+						t.Errorf("a %s goes to world %d with the flags %#x: %v, %v, its speed is %+v, want %+v, and it has fallen %v", what, w, x.flags, ok, errors.Join(err, err2, err3), info.Vel, x.want, fallen)
+					}
+				}
+				_, _ = core.EntityTeleport(c.id, r.here(8, 1, 8), "PLUGIN", 0)
+			}
 		}
 	})
 }

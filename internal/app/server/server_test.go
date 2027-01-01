@@ -125,7 +125,7 @@ func TestFailedStart(t *testing.T) {
 					return nil
 				}
 			},
-			[]string{"assemble", "open level", "load", "enable start-up", "host killed", "host closed", "disconnect: closed", "release lock"},
+			[]string{"assemble", "open level", "load", "enable start-up", "host killed", "plugins lost", "host closed", "disconnect: closed", "release lock"},
 		},
 		"worlds": {
 			func(r *rig) { r.worlds.openErr = broken },
@@ -203,7 +203,7 @@ func TestPluginsGetLimitedTimeToShutDown(t *testing.T) {
 			r.runUntilDone()
 			r.Stop(cause)
 			r.wantCode(ExitOK)
-			if r.count("save worlds") != 2 || r.count("host killed") != 1 {
+			if r.count("save worlds") != 2 || r.count("host killed") != 1 || r.count("plugins lost") != 1 {
 				t.Errorf("journal: %q", r.list())
 			}
 		})
@@ -346,7 +346,7 @@ func TestHostLostDuringFire(t *testing.T) {
 		t.Errorf("events were let through: current %v, next %v, login %v", !current.Cancelled, !next.Cancelled, !player.denied)
 	}
 	want := []string{
-		"host killed", "tick goes on",
+		"host killed", "tick goes on", "plugins lost",
 		"save players", "save worlds", "save level.dat",
 		"refuse logins", "disconnect: " + restartMessage.Value.(string),
 		"load", "enable start-up", "announce worlds", "enable",

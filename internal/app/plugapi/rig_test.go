@@ -830,6 +830,12 @@ func (r *rig) until(what string, ok func() bool) {
 	}
 }
 
+// leaves waits until a player has gone whom a plugin has sent away.
+func (r *rig) leaves(c *client) {
+	r.Helper()
+	r.heard("a player to leave", func() bool { return r.sessions.Of(entity.ID(c.id)) == nil })
+}
+
 // heard waits until the plugins were told something. The test may look at the host afterwards on the tick goroutine only.
 func (r *rig) heard(what string, ok func() bool) {
 	r.Helper()

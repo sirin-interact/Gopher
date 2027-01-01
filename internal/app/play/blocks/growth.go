@@ -209,21 +209,20 @@ func randomCactus(l *level, p pos, s state) {
 		}
 		if l.chance(chance) {
 			l.grow(up, l.get(up), l.b.known.flower)
-			return
 		}
 	}
-	if age == t.Most(s, block.Age) {
-		if height < l.settings.Cactus {
-			young := t.Default(t.Block(s))
-			if l.grow(up, l.get(up), young) {
-				l.swap(p, s, t.With(s, block.Age, 0), rigid)
-				l.tell(up, t.Block(young), p)
-			}
-			return
-		}
-		age = -1
+	if age < t.Most(s, block.Age) {
+		l.swap(p, s, t.With(s, block.Age, age+1), rigid)
+		return
 	}
-	l.set(p, t.With(s, block.Age, age+1), rigid)
+	if height >= l.settings.Cactus {
+		return
+	}
+	young := t.Default(t.Block(s))
+	if l.grow(up, l.get(up), young) {
+		l.swap(p, s, t.With(s, block.Age, 0), rigid)
+		l.tell(up, t.Block(young), p)
+	}
 }
 
 const doneGrowing = 1
@@ -346,7 +345,7 @@ func feedBambooSapling(l *level, p pos, s state, by Player) bool {
 func (l *level) opens(p pos, s state) bool {
 	there := l.get(p)
 	if l.kind(s).is(submerged) {
-		return l.kind(there).is(liquid) && l.b.table.Liquid(there) == block.Water && l.b.table.Fluid(there).Amount == 8
+		return l.kind(there).is(liquid) && l.b.table.Liquid(there) == block.Water
 	}
 	return l.b.table.Any(there, registry.Air)
 }
@@ -467,9 +466,10 @@ func (l *level) growSapling(p pos, s state, by Player) result {
 	return done
 }
 
-// growAnyTree looks for four saplings in a square first.
+// growAnyTree looks for four saplings in a square first. They wait for room together: none of them becomes a small tree.
 func (l *level) growAnyTree(p pos, s state, by Player) result {
 	kinds := saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:"))]
+	waits := false
 	for x := int32(0); x >= -1 && len(kinds.square) > 0; x-- {
 		for z := int32(0); z >= -1; z-- {
 			square := l.square(block.Add(p, x, 0, z), s)
@@ -479,7 +479,11 @@ func (l *level) growAnyTree(p pos, s state, by Player) result {
 			if r := l.growTree(p, square, s, kinds.square, by); r != passed {
 				return r
 			}
+			waits = true
 		}
+	}
+	if waits {
+		return passed
 	}
 	kind := kinds.alone
 	if len(kinds.buzzing) > 0 && l.flowerNear(p) {
@@ -864,9 +868,17 @@ func randomClimber(l *level, p pos, s state) {
 			}
 			return
 		}
-		for _, turn := range [2]face{block.Right(side), block.Left(side)} {
+		turns := [2]face{block.Right(side), block.Left(side)}
+		for _, turn := range turns {
 			if t.Is(s, block.SideProperty(turn)) && l.clings(at, turn) {
 				l.turn(at, there, t.Put(t.Default(t.Block(s)), block.SideProperty(turn), true), Spreads, p)
+				return
+			}
+		}
+		for _, turn := range turns { // around the corner of the block that holds the vine
+			corner, back := block.Next(at, turn), block.Opposite(side)
+			if t.Is(s, block.SideProperty(turn)) && l.air(corner) && l.loaded(corner) && l.clings(corner, back) {
+				l.turn(corner, l.get(corner), t.Put(t.Default(t.Block(s)), block.SideProperty(back), true), Spreads, p)
 				return
 			}
 		}
@@ -1097,7 +1109,7 @@ func randomSpike(l *level, p pos, s state) {
 	length := l.column(p, s, geom.Down, 11)
 	tip := block.Far(p, geom.Down, length)
 	source := block.Far(p, geom.Up, 2)
-	if roll := l.b.rand.Float32(); roll < 0.17578125 {
+	if roll := l.b.rand.Float32(); roll < 0.17578125 && length <= dripReach {
 		l.drip(tip, source, roll)
 	}
 	if !l.chance(spikeGrows) || t.Liquid(l.get(source)) != block.Water || !t.Fluid(l.get(source)).Source || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
@@ -1152,52 +1164,78 @@ func (l *level) lengthen(tip pos, way face, s state) {
 	}
 }
 
-// drip fills a cauldron below the tip from the fluid above the ceiling.
+const (
+	dripReach = 10 // blocks: how far drops fall, and how far up they come from
+	dripFalls = 50 // ticks, and one for each block
+)
+
+// drip dries mud above the ceiling, or lets a drop of the fluid there fall into a cauldron below the tip.
 func (l *level) drip(tip, source pos, roll float32) {
 	t, k := l.b.table, &l.b.known
-	fluid := t.Liquid(l.get(source))
 	if s := l.get(source); s == k.mud && s != block.Air && !l.hot(source) {
 		if clay, ok := t.Find("minecraft:clay"); ok && l.turn(source, s, clay, Dries, source) {
 			l.happen(tip, "DRIPSTONE_DRIP", 0, 0)
 		}
 		return
 	}
-	chance, empty := float32(0.17578125), k.waterCauldron
-	switch fluid {
-	case block.Water:
-	case block.Lava:
-		chance, empty = 0.05859375, k.lavaCauldron
-	default:
+	fluid := t.Liquid(l.get(source))
+	if fluid != block.Water && (fluid != block.Lava || roll >= 0.05859375) {
 		return
 	}
-	if roll >= chance {
+	if at, far, ok := l.dropMeets(tip, geom.Down); ok {
+		if pot := l.get(at); l.b.is(pot, k.cauldron) || l.b.is(pot, k.waterCauldron) && fluid == block.Water {
+			l.happen(tip, "DRIPSTONE_DRIP", 0, 0)
+			l.schedule(at, pot, dripFalls+far)
+		}
+	}
+}
+
+// dropMeets returns the first block in the way of a drop, and how far it is.
+func (l *level) dropMeets(from pos, way face) (at pos, far int32, ok bool) {
+	for far = 1; far <= dripReach; far++ {
+		if at = block.Far(from, way, far); !l.dripsThrough(l.get(at)) {
+			return at, far, true
+		}
+	}
+	return at, far, false
+}
+
+// dripsThrough reports whether a block leaves room for drops in its middle.
+func (l *level) dripsThrough(s state) bool {
+	for _, b := range l.b.table.Walls(s) {
+		if b.Min.X < 10./16 && b.Max.X > 6./16 && b.Min.Z < 10./16 && b.Max.Z > 6./16 {
+			return false
+		}
+	}
+	return l.b.table.Fluid(s).Amount == 0
+}
+
+// tickCauldron is when a drop arrives. What it is, and whether it comes at all, shows what is above by now.
+func tickCauldron(l *level, p pos, s state) {
+	t, k := l.b.table, &l.b.known
+	tip, _, ok := l.dropMeets(p, geom.Up)
+	hung := l.get(tip)
+	if !ok || !l.kind(hung).is(spike) || l.kind(hung).root != k.dripstone || face(t.Get(hung, block.Vertical)) != geom.Down {
 		return
 	}
-	for i := int32(1); i <= 11; i++ {
-		at := block.Far(tip, geom.Down, i)
-		there := l.get(at)
-		switch {
-		case l.b.is(there, k.cauldron):
-			if !l.stir(at, there, empty, NaturalFill, nil, nil) {
-				return
-			}
-		case fluid == block.Water && l.b.is(there, k.waterCauldron):
-			if n := t.Get(there, block.Level); n < 3 {
-				if !l.stir(at, there, t.With(there, block.Level, n+1), NaturalFill, nil, nil) {
-					return
-				}
-			}
-		case t.Any(there, registry.Air):
-			continue
-		default:
-			return
-		}
-		name := "SOUND_DRIP_WATER_INTO_CAULDRON"
-		if fluid == block.Lava {
-			name = "SOUND_DRIP_LAVA_INTO_CAULDRON"
-		}
-		l.happen(at, name, 0, 0)
+	more := l.column(tip, hung, geom.Up, dripReach)
+	if more >= dripReach {
 		return
+	}
+	source := l.get(block.Far(tip, geom.Up, more+2))
+	wet := t.Liquid(source) == block.Water || source == k.mud && source != block.Air
+	next, name := s, "SOUND_DRIP_WATER_INTO_CAULDRON"
+	switch {
+	case t.Liquid(source) == block.Lava && l.b.is(s, k.cauldron):
+		next, name = k.lavaCauldron, "SOUND_DRIP_LAVA_INTO_CAULDRON"
+	case !wet:
+	case l.b.is(s, k.cauldron):
+		next = k.waterCauldron
+	case l.b.is(s, k.waterCauldron):
+		next = t.With(s, block.Level, min(t.Get(s, block.Level)+1, 3))
+	}
+	if next != s && l.stir(p, s, next, NaturalFill, nil, nil) {
+		l.happen(p, name, 0, 0)
 	}
 }
 

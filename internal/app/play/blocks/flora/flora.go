@@ -23,14 +23,14 @@ type Flora struct {
 	mu     sync.Mutex         // new land grows its trees on any goroutine
 	plants map[key.Key]*plant // nil entries cannot grow
 	open   block.Set          // what trees grow through
-	soil   block.Set
-	stays  block.Set // soil that trunks do not turn into dirt
-	litter block.Set // soil that becomes podzol around large spruces
+	wooden block.Set          // logs, which do not stop trees
+	stays  block.Set          // soil that trunks do not turn into dirt
+	litter block.Set          // soil that becomes podzol around large spruces
 	dirt   registry.State
 	warped block.Set // where twisting vines begin
 
 	seeds   map[key.Key]seed // nil entries cannot grow
-	flowers map[registry.ID][][]registry.State
+	flowers map[registry.ID][]bed
 	sprouts map[string]bool
 }
 
@@ -46,42 +46,43 @@ type plant struct {
 	square       bool
 	trim         []trimming
 	stilts       *stilts // nil when the trunk stands on the ground
+	room         space
+	through      block.Set // what else the trunk may replace
 }
 
 type placer struct {
-	Type   string          `json:"type"`
-	Base   int32           `json:"base_height"`
-	RandA  int32           `json:"height_rand_a"`
-	RandB  int32           `json:"height_rand_b"`
-	Radius json.RawMessage `json:"radius"`
-	Offset json.RawMessage `json:"offset"`
-	Height json.RawMessage `json:"height"`
-	Trunk  json.RawMessage `json:"trunk_height"`
-	Crown  json.RawMessage `json:"crown_height"`
+	Type  string `json:"type"`
+	Base  int32  `json:"base_height"`
+	RandA int32  `json:"height_rand_a"`
+	RandB int32  `json:"height_rand_b"`
+	more  node
 }
 
+// pick draws a number that the placer names.
+func (p *placer) pick(name string, fallback int32, r *rand.Rand) int32 {
+	return sane(numberOf(p.more[name], fallback)(r))
+}
+
+// sane limits the numbers of data packs, so that no tree fills the world.
+func sane(n int32) int32 { return min(max(n, -tallest), tallest) }
+
 func New(table *block.Table) *Flora {
-	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][][]registry.State{}}
+	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][]bed{}}
 	f.warped = f.setOf([]any{"netherrack", "warped_nylium", "warped_wart_block"})
 	f.dirt, _ = table.Find("minecraft:dirt")
 	var ok bool
 	if f.open, ok = table.Tag("minecraft:replaceable_by_trees"); !ok {
 		f.open = table.NewSet()
 	}
-	for _, tag := range []key.Key{"minecraft:leaves", "minecraft:air", "minecraft:saplings"} {
+	for _, tag := range []key.Key{"minecraft:leaves", "minecraft:air"} {
 		more, _ := table.Tag(tag)
 		for i := range f.open {
 			f.open[i] |= more[i]
 		}
 	}
 	earth, _ := table.Tag("minecraft:dirt")
-	tilled, green := f.setOf("farmland"), f.setOf([]any{"grass_block", "mycelium"})
-	if f.soil, ok = table.Tag("minecraft:supports_vegetation"); !ok {
-		f.soil = table.NewSet()
-		for i := range f.soil {
-			f.soil[i] = earth[i] | tilled[i]
-		}
-	}
+	green := f.setOf([]any{"grass_block", "mycelium"})
+	f.wooden, _ = table.Tag("minecraft:logs")
 	if f.stays, ok = table.Tag("minecraft:cannot_replace_below_tree_trunk"); !ok {
 		f.stays = table.NewSet()
 		for i := range f.stays {
@@ -196,11 +197,20 @@ func (f *Flora) read(feature key.Key) *plant {
 	var whole node
 	if json.Unmarshal(doc, &whole) == nil {
 		p.trim, p.stilts = f.trimmings(whole), f.stiltsOf(whole["root_placer"])
+		p.room = spaceOf(whole)
+		_, trunk := about(whole["trunk_placer"])
+		p.through = f.setOf(trunk["can_grow_through"])
+	}
+	if p.through == nil {
+		p.through = f.table.NewSet()
 	}
 	if len(p.log) == 0 || len(p.leaf) == 0 {
 		return nil
 	}
 	p.square = slices.Contains([]string{"giant_trunk_placer", "mega_jungle_trunk_placer", "dark_oak_trunk_placer"}, plain(p.trunk.Type))
+	p.trunk.RandA, p.trunk.RandB = sane(p.trunk.RandA), sane(p.trunk.RandB)
+	p.trunk.more, _ = whole["trunk_placer"].(node)
+	p.crown.more, _ = whole["foliage_placer"].(node)
 	return p
 }
 
@@ -263,46 +273,4 @@ func (f *Flora) collect(v any, weight int, list *[]registry.State) {
 			f.collect(x, weight, list)
 		}
 	}
-}
-
-// roll reads a number, or a provider with a lowest and a highest value.
-func roll(doc json.RawMessage, r *rand.Rand, fallback int32) int32 {
-	if len(doc) == 0 {
-		return fallback
-	}
-	var n float64
-	if json.Unmarshal(doc, &n) == nil {
-		return int32(n)
-	}
-	var span struct {
-		Low  int32 `json:"min_inclusive"`
-		High int32 `json:"max_inclusive"`
-		List []struct {
-			Data   int32 `json:"data"`
-			Weight int32 `json:"weight"`
-		} `json:"distribution"`
-		Value *struct {
-			Low  int32 `json:"min_inclusive"`
-			High int32 `json:"max_inclusive"`
-		} `json:"value"`
-	}
-	if json.Unmarshal(doc, &span) != nil {
-		return fallback
-	}
-	if span.Value != nil {
-		span.Low, span.High = span.Value.Low, span.Value.High
-	}
-	total := int32(0)
-	for _, e := range span.List {
-		total += max(e.Weight, 0)
-	}
-	if total > 0 {
-		at := r.Int32N(total)
-		for _, e := range span.List {
-			if at -= max(e.Weight, 0); at < 0 {
-				return e.Data
-			}
-		}
-	}
-	return span.Low + r.Int32N(max(span.High-span.Low, 0)+1)
 }

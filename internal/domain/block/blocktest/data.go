@@ -314,7 +314,11 @@ func form(name string, v words) ([]geom.AABB, registry.StateFlag) {
 	case "chest":
 		return []geom.AABB{box(1, 0, 1, 15, 14, 15)}, solid
 	case "hopper", "pot":
-		return []geom.AABB{box(0, 10, 0, 16, 16, 2), box(0, 10, 14, 16, 16, 16), box(0, 10, 0, 2, 16, 16), box(14, 10, 0, 16, 16, 16)}, solid
+		rim := []geom.AABB{box(0, 10, 0, 16, 16, 2), box(0, 10, 14, 16, 16, 16), box(0, 10, 0, 2, 16, 16), box(14, 10, 0, 16, 16, 16)}
+		if name == "pot" {
+			rim = append(rim, box(0, 3, 0, 16, 4, 16))
+		}
+		return rim, solid
 	case "piston":
 		if v["extended"] == "true" {
 			return []geom.AABB{toward(v["facing"], 4)}, solid
