@@ -4,11 +4,13 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 //go:embed support/*.java
@@ -140,6 +142,7 @@ func (s *schema) javaFiles() (map[string][]byte, error) {
 		files[st.name+".java"] = javaRecord(st)
 	}
 	files["Layout.java"] = s.javaLayout()
+	files["WorldLayout.java"] = javaWorldLayout()
 	files["Stack.java"] = javaStack()
 	files["Core.java"] = s.javaCore()
 	files["Calls.java"] = s.javaCalls()
@@ -231,6 +234,24 @@ func (s *schema) javaLayout() []byte {
 	g.p("        int slot = (x & 15 | (z & 15) << 4 | (y & 15) << 8) ^ (world * %#x >>> %d);", ring.SectionMix, ring.SectionShift)
 	g.p("        return OFF_SECTIONS + slot * 4L;")
 	g.p("    }")
+	g.p("}")
+	return g.java()
+}
+
+// javaWorldLayout is for the memory of worlds, which has nothing to do with the schema.
+func javaWorldLayout() []byte {
+	g := &source{}
+	g.p("/** The memory in which the core has the blocks of all worlds, see Directory in internal/domain/world. */")
+	g.p("public final class WorldLayout {")
+	for _, c := range world.DirectoryConstants() {
+		if c.Value > math.MaxUint32 {
+			g.p("    public static final long %s = %#xL;", c.Name, c.Value)
+		} else {
+			g.p("    public static final int %s = %#x;", c.Name, c.Value)
+		}
+	}
+	g.p("")
+	g.p("    private WorldLayout() {}")
 	g.p("}")
 	return g.java()
 }

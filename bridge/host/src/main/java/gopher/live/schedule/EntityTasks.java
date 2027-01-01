@@ -33,7 +33,7 @@ public final class EntityTasks implements EntityScheduler {
             if (pending == null || entity.isGone()) {
                 return null;
             }
-            return queue.add(plugin, new Task.Code(action, action::accept), true, delay, period, task -> {
+            return queue.add(EntityScheduler.class, plugin, new Task.Code(action, action::accept), true, delay, period, task -> {
                 pending.put(task, retired == null ? NOTHING : retired);
                 task.onEnd(() -> ended(queue, task));
             });
@@ -60,7 +60,9 @@ public final class EntityTasks implements EntityScheduler {
             pending = null;
         }
         for (Map.Entry<Task, Runnable> entry : left) {
-            entry.getKey().cancel();
+            if (entry.getKey().cancel() == ScheduledTask.CancelledState.RUNNING) {
+                continue; // the entity goes because of what it does
+            }
             try {
                 entry.getValue().run();
             } catch (Throwable e) {

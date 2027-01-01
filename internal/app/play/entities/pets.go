@@ -226,10 +226,12 @@ func (x *Pet) rises() { x.down = false }
 // stays makes a pet that may not get up sit as if it was told to, so that its owner can call it.
 func (x *Pet) stays() { x.Sits, x.down = x.Sits || !x.alone, true }
 
-func (x *Pet) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(petOwn); ok && x.resumes(&old.own().Tame) {
-		x.down = old.own().down
+func (x *Pet) rereads(_ *Entities, fresh nature) {
+	f := fresh.(petOwn).own()
+	if !x.takes(&f.Tame) {
+		x.down = f.down
 	}
+	x.Collar = f.Collar
 }
 
 // petCalm reports whether nothing keeps a pet from sitting where it is.
@@ -321,7 +323,7 @@ func (f *petFinds) petBabies(t *thought, o *entity.Entity, m *Mob) bool {
 // petEats takes one meal from the hand of a player and gives back what is left of it, such as a bowl.
 func (s *Entities) petEats(c *click) bool {
 	left := s.petScraps(c.st)
-	if left.Count <= 0 {
+	if left.Count <= 0 || c.p.Abilities.Instabuild {
 		return s.takeOne(c)
 	}
 	return c.p.Inventory.Get(c.slot) == c.st && s.swap(c.p, c.slot, left)
@@ -355,7 +357,9 @@ func (s *Entities) petFeeds(c *click) bool {
 	if !c.m.kind.eats(c.st) || !s.feed(c.e, c.m, c.price()) {
 		return false
 	}
-	s.givesBack(c, s.petScraps(c.st))
+	if !c.p.Abilities.Instabuild {
+		s.givesBack(c, s.petScraps(c.st))
+	}
 	return true
 }
 

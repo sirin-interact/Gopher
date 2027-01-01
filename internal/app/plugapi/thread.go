@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -66,11 +67,31 @@ func (t pluginThread) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
 	return t.ops.WorldHighest(w, x, z, kind)
 }
 
+func (t pluginThread) WorldHeightMap(w, x, z int32, kind uint8) ([]int32, error) {
+	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
+		return nil, t.retry
+	}
+	return t.ops.WorldHeightMap(w, x, z, kind)
+}
+
 func (t pluginThread) WorldGet(w int32, field string) (any, error) {
 	if at, ok := generatedAt(field); ok && !t.ops.api.loaded(w, at) {
 		return nil, t.retry
 	}
 	return t.ops.WorldGet(w, field)
+}
+
+// WorldSpawnPoint does not hold up the ticks for the spawn of a new world.
+func (t pluginThread) WorldSpawnPoint(w int32) (Loc, error) {
+	l, err := t.ops.api.level(w)
+	if err != nil {
+		return Loc{}, err
+	}
+	known := t.ops.api.game.Worlds.Seeking(l)
+	if known == nil {
+		return t.ops.WorldSpawnPoint(w)
+	}
+	return Loc{}, &Retry{With: prepared{spawn: func() (Loc, error) { return t.ops.spawnOnce(known, w) }}}
 }
 
 func (t pluginThread) WorldChunkData(w, x, z int32) (any, error) {
@@ -88,6 +109,21 @@ func (t pluginThread) BlockInventory(w int32, p geom.BlockPos, whole bool) (int3
 	return t.ops.BlockInventory(w, p, whole)
 }
 
+// InvSet and InvSetAll fail for a container whose chunk has left the world, because nobody would save what they put in.
+func (t pluginThread) InvSet(id, slot int32, it item.Stack) error {
+	if x := t.ops.api.shelves.byID[id]; x != nil && x.away() {
+		return ErrUnloaded
+	}
+	return t.ops.InvSet(id, slot, it)
+}
+
+func (t pluginThread) InvSetAll(id int32, items []item.Stack) error {
+	if x := t.ops.api.shelves.byID[id]; x != nil && x.away() {
+		return ErrUnloaded
+	}
+	return t.ops.InvSetAll(id, items)
+}
+
 func (t pluginThread) ServerOffline(id [16]byte) (any, error) {
 	if c, ok := t.ops.api.savedPlayer(id); ok {
 		return c, nil
@@ -96,6 +132,34 @@ func (t pluginThread) ServerOffline(id [16]byte) (any, error) {
 }
 
 func (t pluginThread) ServerKnown() ([]Profile, error) { return nil, t.retry }
+
+// spawnOnce waits until the spawn of a world is known, but not on the tick goroutine.
+func (o ops) spawnOnce(known <-chan struct{}, w int32) (Loc, error) {
+	type answer struct {
+		at  Loc
+		err error
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), landLimit)
+	defer cancel()
+	asked := make(chan answer, 1)
+	select {
+	case <-known:
+	case <-ctx.Done():
+		return Loc{}, missing(ctx.Err())
+	}
+	if !o.api.opt.Loop.TryReenter(func() {
+		at, err := o.WorldSpawnPoint(w)
+		asked <- answer{at, err}
+	}) {
+		return Loc{}, fmt.Errorf("%w: too many calls are waiting", ErrInternal)
+	}
+	select {
+	case a := <-asked:
+		return a.at, a.err
+	case <-ctx.Done():
+		return Loc{}, missing(ctx.Err())
+	}
+}
 
 // detached answers ops on a goroutine that may block.
 type detached struct{ ops }
@@ -183,6 +247,15 @@ func (d detached) WorldHighest(w, x, z int32, kind uint8) (y int32, err error) {
 	}
 	err = d.read(w, geom.ChunkPos{X: x >> 4, Z: z >> 4}, true, func(c *world.Column) { y = c.Height(at, x, z) - 1 })
 	return y, err
+}
+
+func (d detached) WorldHeightMap(w, x, z int32, kind uint8) (heights []int32, err error) {
+	at, err := heightmap(kind)
+	if err != nil {
+		return nil, err
+	}
+	err = d.read(w, geom.ChunkPos{X: x, Z: z}, true, func(c *world.Column) { heights = columnHeights(c, at) })
+	return heights, err
 }
 
 func (d detached) WorldGet(w int32, field string) (any, error) {

@@ -145,7 +145,7 @@ type tags struct {
 }
 
 // tagSources names the tag of every group, and what stands for it in versions without the tag: other tags with #, classes
-// with @ and blocks.
+// with @ and blocks, those with - not.
 var tagSources = map[string][]string{
 	"Leaves":        {"leaves"},
 	"Flowers":       {"flowers"},
@@ -157,7 +157,7 @@ var tagSources = map[string][]string{
 	"StopsLeafDecay": {"prevents_nearby_leaf_decay", "#logs"},
 	"SoulBase":       {"soul_fire_base_blocks"},
 	"WallPost":       {"wall_post_override"},
-	"FluidDams":      {"blocks_fluid_flow", "!solid", "@DoorBlock", "@WeatheringCopperDoorBlock", "#all_signs", "@LadderBlock", "@SugarCaneBlock", "@BubbleColumnBlock", "#portals"},
+	"FluidDams":      {"blocks_fluid_flow", "!solid", "-cobweb", "@DoorBlock", "@WeatheringCopperDoorBlock", "#all_signs", "@LadderBlock", "@SugarCaneBlock", "@BubbleColumnBlock", "#portals"},
 	"ShadyMushrooms": {"overrides_mushroom_light_requirement", "#mushroom_grow_block"},
 	"NoSnow":         {"cannot_support_snow_layer", "#snow_layer_cannot_survive_on"},
 	"SnowAnyway":     {"support_override_snow_layer", "#snow_layer_can_survive_on"},
@@ -205,6 +205,10 @@ func (b *Blocks) group(tag string, substitutes ...string) block.Set {
 				if b.table.Any(b.data.Blocks[i].Default, registry.Solid) {
 					set.Add(registry.ID(i))
 				}
+			}
+		case '-':
+			if s, ok := b.table.Find(key.MC(rest)); ok {
+				set.Drop(b.table.Block(s))
 			}
 		default:
 			if s, ok := b.table.Find(key.MC(name)); ok {

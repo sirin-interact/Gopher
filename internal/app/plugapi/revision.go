@@ -76,20 +76,26 @@ func (a *API) touch(at sectionKey) uint32 { return a.opt.Touch(at.w, at.x, at.y,
 // answer of world.loaded. Few blocks change that high up.
 const presenceSection = 15
 
-// countWrites makes every write to a level change the counter of its section. Workers write too, but never while an op runs.
+// countWrites makes every write to a level change the counter of its section, and lets the plugin host find its chunks. Workers write
+// too, but never while an op runs.
 func (a *API) countWrites(l *tick.Level) {
 	w, ok := l.Blocks.(*world.World)
 	if !ok {
 		return
 	}
 	index := int32(l.Index)
+	w.Publish(a.opt.Worlds, index)
 	if entities, ok := l.Ents.(*entity.Index); ok {
 		entities.WatchSize(func() { a.reportCounts(l) })
 	}
 	w.WatchChunks(func(p geom.ChunkPos) {
 		a.reportCounts(l)
 		a.opt.Touch(index, p.X, presenceSection, p.Z)
-		if i := slices.Index(a.discarded, sectionKey{index, p.X, 0, p.Z}); i >= 0 {
+		i := slices.Index(a.discarded, chunkOf(index, p))
+		if w.Column(p) == nil {
+			a.shelves.leave(chunkOf(index, p), i < 0)
+		}
+		if i >= 0 {
 			a.discarded = slices.Delete(a.discarded, i, i+1)
 			for y := range l.Dim.Sections { // it may come back as it was before
 				a.opt.Touch(index, p.X, l.Dim.MinY>>4+y, p.Z)

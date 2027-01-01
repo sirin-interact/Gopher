@@ -449,7 +449,19 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public void setArmorContents(ItemStack[] items) {
-        replace(items, FEET, OFF_HAND);
+        int count = OFF_HAND - FEET;
+        if (items != null && items.length > count) {
+            throw new IllegalArgumentException(items.length + " items do not fit into " + count + " slots");
+        }
+        List<Item> stored = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            stored.add(Stacks.toWire(items != null && i < items.length ? items[i] : null));
+        }
+        if (Live.onServerThread() && views != null) {
+            java.util.Arrays.fill(views, FEET, OFF_HAND, null);
+        }
+        entity.change(core -> core.entitySetGear(owner.getEntityId(), EquipmentSlot.FEET.ordinal(), stored));
+        Lent.changed();
     }
 
     @Override
@@ -468,10 +480,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public void setExtraContents(ItemStack[] items) {
-        replace(items, OFF_HAND, SIZE);
-    }
-
-    private void replace(ItemStack[] items, int from, int to) {
+        int from = OFF_HAND, to = SIZE;
         int given = items == null ? 0 : items.length;
         if (given > to - from) {
             throw new IllegalArgumentException(given + " items do not fit into " + (to - from) + " slots");

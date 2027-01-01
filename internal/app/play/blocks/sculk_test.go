@@ -7,8 +7,10 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -246,6 +248,79 @@ func TestCatalystsWakeUpWhileOthersSpread(t *testing.T) {
 	}
 }
 
+// Plugins and commands write the data of a catalyst while its charges wander. From then on only those count that they have written.
+func TestWrittenCatalysts(t *testing.T) {
+	d := blocktest.New()
+	d.Blocks[d.ID("minecraft:block", "minecraft:beacon")].Class = "SculkCatalystBlock" // it has no block of this class
+	s, x := rudely(t, d)
+	at := p3(0, 1, 0)
+	s.put(at, "beacon")
+	write := func(charges ...any) {
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("cursors", nbt.NewList(nbt.CompoundKind, charges...)))
+	}
+	written := nbt.NewCompound().Put("pos", []int32{3, 1, 0}).Put("charge", int32(20)).Put("decay_delay", int32(50))
+	dies := func(points int32) { s.b.Dies(s.l.Level, geom.Vec3{X: 2.5, Y: 1, Z: 0.5}, points) }
+	charges := func() []charge { return s.l.dataAt(at).(*catalyst).charges }
+	dies(900)
+	write(written)
+	s.run(10)
+	if c := charges(); len(c) != 1 || c[0].fades != 40 || len(s.l.seething) != 1 {
+		t.Errorf("ten ticks later it has %+v, and %d work", c, len(s.l.seething))
+	}
+	x.once("Blooming", func() { write(written) })
+	dies(7)
+	if c := charges(); len(c) != 2 || c[1].points != 7 {
+		t.Errorf("after a listener has written it has %+v", c)
+	}
+	write()
+	if s.run(1); len(s.l.seething) != 0 {
+		t.Errorf("%d work without a charge", len(s.l.seething))
+	}
+}
+
+// Plugins and commands write the data of a sensor or a shrieker while it is about to hear something.
+func TestWrittenSculkHearsOn(t *testing.T) {
+	for class, name := range map[string]string{"SculkSensorBlock": "last_vibration_frequency", "SculkShriekerBlock": "warning_level"} {
+		d := blocktest.New()
+		d.Blocks[d.ID("minecraft:block", "minecraft:beacon")].Class = class // it has no block of these classes
+		s, _ := rudely(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "beacon")
+		was := s.l.dataAt(at).(*sculk)
+		was.heard, was.comes, was.left = &vibration{frequency: 4}, &vibration{frequency: 7}, 5
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put(name, int32(3)))
+		now := s.l.dataAt(at).(*sculk)
+		if now.heard == nil || now.heard.frequency != 4 || now.comes == nil || now.comes.frequency != 7 || now.left != 5 {
+			t.Errorf("%s: %+v is on its way in %d ticks, and then %+v", class, now.comes, now.left, now.heard)
+		}
+		if n, _ := s.b.EntityData(s.l.Level, at).Int32(name); n != 3 {
+			t.Errorf("%s: %s is %d, not 3", class, name, n)
+		}
+		if now != was {
+			t.Errorf("%s: whoever asks a listener about it holds another one", class)
+		}
+	}
+}
+
+// Measured: the nearest of several catalysts blooms, in whatever order and chunk they stand.
+func TestTheNearestCatalystBlooms(t *testing.T) {
+	d := readyVersion(t)
+	for _, x := range [][2]int32{{2, 5}, {5, 2}, {-2, 5}, {5, -2}, {2, -5}, {-5, 2}, {1, 8}, {8, 1}} {
+		for _, border := range []int32{0, 14} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			near, far := p3(border+x[0], 1, 0), p3(border+x[1], 1, 0)
+			s.put(near, "sculk_catalyst")
+			s.put(far, "sculk_catalyst")
+			if x[0]*x[0] > x[1]*x[1] {
+				near, far = far, near
+			}
+			if !s.b.Dies(s.l.Level, geom.Vec3{X: float64(border) + 0.5, Y: 1, Z: 0.5}, 5) || !s.is(near, block.Bloom) || s.is(far, block.Bloom) {
+				t.Errorf("at %v from a death at %d the one at %v does not bloom alone", x, border, near.X)
+			}
+		}
+	}
+}
+
 func TestCalibratedSensorsChoose(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s := sculkScene(t, d)
@@ -279,6 +354,10 @@ func TestSensorsFeelFeet(t *testing.T) {
 		steps := func(at pos) int {
 			cow := s.crowd.add("cow", geom.Vec3{X: float64(at.X) + 0.5, Y: 1.5, Z: float64(at.Z) + 0.5})
 			steppedSensor(s.l, at, s.l.get(at), cow)
+			if n := s.power(at); n != 0 {
+				t.Errorf("the power is %d at once", n)
+			}
+			s.run(2)
 			return s.power(at)
 		}
 		s.crowd.sneaks = true
@@ -301,6 +380,43 @@ func TestSensorsFeelFeet(t *testing.T) {
 		s.put(p3(0, 1, 4), "sculk_sensor")
 		if n := steps(p3(0, 1, 4)); n != 0 {
 			t.Errorf("under a spectator the power is %d", n)
+		}
+	})
+}
+
+// Measured with somebody who stands on a sensor: what sounds in every tick does not keep it from hearing.
+func TestSensorsHearWhatNeverStops(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for name, every := range map[string]int{"sculk_sensor": 41, "calibrated_sculk_sensor": 21} {
+			s := sculkScene(t, d)
+			at := p3(0, 1, 0)
+			s.put(at, name)
+			cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5})
+			var active []int
+			for n, was := 0, false; n < every*2+8; n++ {
+				s.b.Step(s.l.Level, at, cow)
+				s.run(1)
+				is := s.b.table.Get(s.l.get(at), block.Phase) == block.PhaseActive
+				if is && !was {
+					active = append(active, n)
+				}
+				was = is
+			}
+			if len(active) != 3 || active[1]-active[0] != every || active[2]-active[1] != every {
+				t.Errorf("%s is active from the ticks %v, want it every %d", name, active, every)
+			}
+
+			s = sculkScene(t, d)
+			s.put(at, name)
+			for range 5 {
+				s.l.world.Time++ // what happens in a tick comes after its clock and before its vibrations
+				s.l.noise(noise.BlockDestroy, geom.Vec3{X: 3.5, Y: 1.5, Z: 0.5}, nil, 0)
+				s.l.world.Time--
+				s.run(1)
+			}
+			if s.power(at) == 0 {
+				t.Errorf("%s does not hear blocks that break in every tick", name)
+			}
 		}
 	})
 }
@@ -466,5 +582,88 @@ func TestHooksAreHeard(t *testing.T) {
 		hears("no cow any more", noise.BlockDeactivate)
 		s.put(p3(0, 1, 5), "air")
 		hears("a lost hook", noise.BlockDetach)
+	})
+}
+
+func TestPluginsMakeNoise(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		at, from := p3(0, 1, 0), p3(4, 1, 0)
+		s.put(at, "sculk_sensor")
+		if _, ok := s.b.Order(s.l.Level, from, "noise", nbt.NewCompound().Put("x", 4.5)); ok {
+			t.Error("there is a noise without a name")
+		}
+		step := nbt.NewCompound().Put("event", int32(d.ID(gameEvents, "minecraft:step"))).Put("by", int32(-1)).Put("x", 4.5).Put("y", 1.0).Put("z", 0.5)
+		if _, ok := s.b.Order(s.l.Level, from, "noise", step); !ok {
+			t.Fatal("nobody makes the noise")
+		}
+		s.until(10, "the sensor hears it", func() bool { return s.power(at) > 0 })
+	})
+}
+
+// Measured: most of what hands change is felt, but not the parts of redstone that only get another setting.
+func TestSomeHandsAreNotFelt(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, x := range []struct {
+			block, item string
+			want        []noise.Event
+		}{
+			{"repeater", "", nil}, {"comparator", "", nil}, {"redstone_wire", "", nil}, {"redstone_ore", "", nil}, {"end_portal_frame", "ender_eye", nil},
+			{"note_block", "", []noise.Event{noise.NoteBlock}}, {"daylight_detector", "", []noise.Event{noise.BlockChange}}, {"lever[face=floor]", "", []noise.Event{noise.BlockActivate}},
+		} {
+			if _, err := d.ParseState(x.block); err != nil {
+				continue
+			}
+			s := sculkScene(t, d)
+			s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+			at, b := p3(0, 1, 0), s.player()
+			s.put(at, x.block)
+			if x.item != "" {
+				if d.ID("minecraft:item", key.MC(x.item)) == registry.None {
+					continue
+				}
+				b.hold(x.item, 1)
+			}
+			s.run(20)
+			s.crowd.heard = nil
+			before := s.l.get(at)
+			b.click(at, geom.Up)
+			s.run(30)
+			if s.l.get(at) == before && x.block != "redstone_ore" {
+				t.Errorf("a click does nothing to %s", x.block)
+			}
+			want := []registry.ID(nil)
+			for _, e := range x.want {
+				want = append(want, s.b.noises[e])
+			}
+			if !slices.Equal(slices.Compact(s.crowd.heard), want) {
+				t.Errorf("hands at %s: %v is heard, want %v", x.block, s.crowd.heard, want)
+			}
+		}
+	})
+}
+
+// Measured: since 26.4 sculk feels what water and lava carry off.
+func TestBlocksAreFeltCarriedOff(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, fluid := range []string{"water", "lava"} {
+			s := sculkScene(t, d)
+			s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+			at := p3(0, 1, 0)
+			for _, side := range block.Sides {
+				s.put(block.Next(at, side), "stone")
+			}
+			s.put(at, "torch")
+			s.run(20)
+			s.crowd.heard = nil
+			s.put(p3(0, 2, 0), fluid)
+			s.run(60)
+			if s.name(at) != fluid {
+				t.Fatalf("there is %s", s.name(at))
+			}
+			if heard := slices.Contains(s.crowd.heard, s.b.noises[noise.BlockDestroy]); heard != (d.Version.Protocol >= showsAll) {
+				t.Errorf("a torch in %s is heard: %v", fluid, heard)
+			}
+		}
 	})
 }

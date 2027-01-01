@@ -401,6 +401,7 @@ func (d *dispensing) fillBottle() bool {
 	default:
 		return false
 	}
+	l.noiseAt(noise.FluidPickup, d.at, nil, 0)
 	if l.b.data.Version.Data <= quietBottles {
 		d.sound(true)
 		return true

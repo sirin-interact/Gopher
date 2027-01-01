@@ -24,7 +24,9 @@ type Table struct {
 
 	entries []entry // by block
 	owner   []uint16
-	kinds   []Liquid // by index into Data.Fluids
+	kinds   []Liquid  // by index into Data.Fluids
+	faces   []uint16  // by index into Data.Shapes and face, see cover
+	covers  []squares // that faces refers to
 }
 
 type entry struct {
@@ -52,6 +54,9 @@ func New(d *registry.Data) (*Table, error) {
 	known := map[string]*layout{}
 	for i := range d.Blocks {
 		b := &d.Blocks[i]
+		if b.Count() > 1<<16 {
+			return nil, fmt.Errorf("block: %s has more states than supported", b.Key)
+		}
 		var spec strings.Builder
 		for _, p := range b.Props {
 			fmt.Fprintf(&spec, "%s=%s/%d;", p.Name, strings.Join(p.Values, ","), p.Stride)
@@ -78,28 +83,28 @@ func New(d *registry.Data) (*Table, error) {
 			t.kinds[i] = Lava
 		}
 	}
+	t.cover()
 	return t, nil
 }
 
 // Get returns what a state says about p, and 0 when its block has no such property.
 func (t *Table) Get(s registry.State, p Property) int {
 	e := &t.entries[t.owner[s]]
-	f := &e.layout[p]
+	f := &e.layout.fields[p]
 	if f.size == 0 {
 		return 0
 	}
-	return int(f.code.value[uint32(s-e.first)/f.stride%f.size])
+	return int(f.code.value[f.digit(uint32(s-e.first))])
 }
 
 // With returns s with p set to v. A block without the property or the value keeps its state.
 func (t *Table) With(s registry.State, p Property, v int) registry.State {
 	e := &t.entries[t.owner[s]]
-	f := &e.layout[p]
+	f := &e.layout.fields[p]
 	if f.size == 0 || uint(v) >= mostValues || f.code.place[v] == unused {
 		return s
 	}
-	now := uint32(s-e.first) / f.stride % f.size
-	return registry.State(uint32(s) + (uint32(f.code.place[v])-now)*f.stride)
+	return registry.State(uint32(s) + (uint32(f.code.place[v])-f.digit(uint32(s-e.first)))*f.stride)
 }
 
 // Is reports whether a property is set.
@@ -115,12 +120,12 @@ func (t *Table) Put(s registry.State, p Property, on bool) registry.State {
 
 // Has reports whether the block of s has the property.
 func (t *Table) Has(s registry.State, p Property) bool {
-	return t.entries[t.owner[s]].layout[p].size != 0
+	return t.entries[t.owner[s]].layout.fields[p].size != 0
 }
 
 // Most returns the highest value of a property.
 func (t *Table) Most(s registry.State, p Property) int {
-	f := &t.entries[t.owner[s]].layout[p]
+	f := &t.entries[t.owner[s]].layout.fields[p]
 	most := 0
 	for i := range f.size {
 		most = max(most, int(f.code.value[i]))
@@ -137,8 +142,11 @@ func (t *Table) Turn(s registry.State, f geom.Face) registry.State { return t.Wi
 // Copy gives to all properties of from that both blocks have.
 func (t *Table) Copy(from, to registry.State) registry.State {
 	a, b := &t.entries[t.owner[from]], &t.entries[t.owner[to]]
-	for p := range properties {
-		if a.layout[p].size != 0 && b.layout[p].size != 0 {
+	if a.layout == b.layout && a.layout.complete {
+		return b.first + (from - a.first)
+	}
+	for _, p := range a.layout.has {
+		if b.layout.fields[p].size != 0 {
 			to = t.With(to, p, t.Get(from, p))
 		}
 	}
@@ -193,6 +201,8 @@ type Set []uint64
 func (t *Table) NewSet() Set { return make(Set, (len(t.Data.Blocks)+63)/64) }
 
 func (s Set) Add(b registry.ID) { s[b>>6] |= 1 << (b & 63) }
+
+func (s Set) Drop(b registry.ID) { s[b>>6] &^= 1 << (b & 63) }
 
 // In reports whether the block of a state belongs to a set.
 func (t *Table) In(s registry.State, set Set) bool {

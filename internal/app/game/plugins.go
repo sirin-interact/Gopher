@@ -35,6 +35,8 @@ type Plugins struct {
 	Bus   event.Bus                         // of the server, which refuses events while no plugin can see them
 	Host  func() plugapi.Host               // as it is now
 	Touch func(world, x, y, z int32) uint32 // counts a change of a section
+	// Worlds is where plugins find the blocks of loaded chunks by themselves. It may be nil.
+	Worlds *world.Directory
 
 	Properties plugapi.Properties
 }
@@ -55,7 +57,7 @@ func (g *Game) addPlugins() listeners {
 	p := *g.opt.Plugins
 	p.Bus = bind.Aside{Bus: p.Bus, Blocks: func() *blocks.Blocks { return g.blocks }}
 	g.opt.Plugins = &p
-	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Log: g.log})
+	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Worlds: p.Worlds, Log: g.log})
 	g.goods.Found = g.api.Looting
 	g.opt.Lists.Ops, g.opt.Lists.Whitelist = g.api.Operators(g.opt.Lists.Ops), g.api.Whitelist(g.opt.Lists.Whitelist)
 	return listeners{g.api.Lands(), g.api.Beings(), g.api.Sessions(), g.api.Commands(typed{g})}
@@ -63,9 +65,11 @@ func (g *Game) addPlugins() listeners {
 
 // PluginsLost gives the players back what they have put into inventories that nobody knows any more.
 func (g *Game) PluginsLost() {
-	for _, p := range g.people {
-		p.screen.Reclaim()
+	screens := make([]*container.Screen, len(g.people))
+	for i, p := range g.people {
+		screens[i] = p.screen
 	}
+	container.Reclaim(screens...)
 }
 
 // API is what the plugin host talks to, nil without one.
@@ -77,6 +81,7 @@ func (g *Game) attachPlugins() {
 		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, PostEffects: g.showPostEffects, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged, Progress: g.progress, Encounters: g.encounters,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Mount:   g.letOpenMount,
+		Sleep:   g.sleep,
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},

@@ -97,6 +97,24 @@ func TestStream(t *testing.T) {
 	}
 }
 
+func TestReadsCountWhatComesAtOnce(t *testing.T) {
+	var stream []byte
+	for i := range 3 {
+		stream = append(stream, 1, byte(i))
+	}
+	for name, c := range map[string]struct {
+		src  io.Reader
+		want [3]uint64
+	}{"at once": {bytes.NewReader(stream), [3]uint64{1, 1, 1}}, "apart": {iotest.OneByteReader(bytes.NewReader(stream)), [3]uint64{2, 4, 6}}} {
+		r := NewReader(c.src, MaxPacket)
+		for i, want := range c.want {
+			if _, err := r.Next(); err != nil || r.Reads() != want {
+				t.Errorf("%s: %d reads for packet %d, want %d, %v", name, r.Reads(), i, want, err)
+			}
+		}
+	}
+}
+
 func TestHostileInput(t *testing.T) {
 	bomb, _ := encoder(t).Append(nil, make([]byte, 1<<20), 256)
 	for name, c := range map[string]struct {

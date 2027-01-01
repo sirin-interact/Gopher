@@ -2,6 +2,7 @@ package block_test
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -144,10 +145,89 @@ func TestCovers(t *testing.T) {
 	}
 }
 
+func TestCopyGivesEveryPropertyThatBothHave(t *testing.T) {
+	table := newTable(t)
+	d := table.Data
+	r := rand.New(rand.NewPCG(1, 2))
+	for from := range registry.State(len(d.States)) {
+		for _, to := range []registry.State{d.BlockOf(from).Default, registry.State(r.IntN(len(d.States))), registry.State(r.IntN(len(d.States)))} {
+			want := to
+			for p := block.Age; p <= block.West; p++ {
+				if table.Has(from, p) && table.Has(to, p) {
+					want = table.With(want, p, table.Get(from, p))
+				}
+			}
+			if got := table.Copy(from, to); got != want {
+				t.Fatalf("%s copied to %s is %s, want %s", d.AppendState(nil, from), d.AppendState(nil, to), d.AppendState(nil, got), d.AppendState(nil, want))
+			}
+		}
+	}
+}
+
+// The prepared faces give the same answers as comparing the boxes, also for boxes that are not at sixteenths or stick out.
+func TestFacesAgreeWithTheirBoxes(t *testing.T) {
+	d := blocktest.New()
+	r := rand.New(rand.NewPCG(3, 4))
+	edge := func() float64 {
+		switch r.IntN(8) {
+		case 0:
+			return r.Float64()
+		case 1:
+			return float64(r.IntN(5)-1) / 2
+		case 2, 3:
+			return 0
+		case 4, 5:
+			return 1
+		}
+		return float64(r.IntN(17)) / 16
+	}
+	for i := range 400 {
+		boxes := make([]geom.AABB, r.IntN(4))
+		for n := range boxes {
+			a, b := geom.Vec3{X: edge(), Y: edge(), Z: edge()}, geom.Vec3{X: edge(), Y: edge(), Z: edge()}
+			boxes[n] = geom.AABB{Min: geom.Vec3{X: min(a.X, b.X), Y: min(a.Y, b.Y), Z: min(a.Z, b.Z)}, Max: geom.Vec3{X: max(a.X, b.X), Y: max(a.Y, b.Y), Z: max(a.Z, b.Z)}}
+		}
+		d.States[i].Collision = uint16(len(d.Shapes))
+		d.Shapes = append(d.Shapes, boxes)
+	}
+	table, err := block.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocktest.CheckFaces(t, table, r, 200000)
+}
+
 func BenchmarkGet(b *testing.B) {
 	table := newTable(b)
 	s, _ := table.Find("minecraft:redstone_wire")
 	for b.Loop() {
 		s = table.With(s, block.Power, 15-table.Get(s, block.Power))
+	}
+}
+
+func BenchmarkCopy(b *testing.B) {
+	table := newTable(b)
+	stairs, _ := table.Find("minecraft:oak_stairs")
+	slab, _ := table.Find("minecraft:oak_slab")
+	for name, to := range map[string]registry.State{"alike": stairs, "other": slab} {
+		b.Run(name, func(b *testing.B) {
+			from := table.Turn(stairs, geom.East)
+			for b.Loop() {
+				table.Copy(from, to)
+			}
+		})
+	}
+}
+
+func BenchmarkSealed(b *testing.B) {
+	table := newTable(b)
+	stone, _ := table.Find("minecraft:stone")
+	stairs, _ := table.Find("minecraft:oak_stairs")
+	for name, pair := range map[string][2]registry.State{"air": {}, "stone": {0, stone}, "stairs": {stairs, table.Turn(stairs, geom.South)}} {
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				table.Sealed(pair[0], pair[1], geom.North)
+			}
+		})
 	}
 }

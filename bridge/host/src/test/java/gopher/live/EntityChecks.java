@@ -20,8 +20,10 @@ import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
 import io.papermc.paper.entity.Frictional;
+import io.papermc.paper.math.Angle;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -41,10 +43,13 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.PistonMoveReaction;
+import org.bukkit.entity.Allay;
 import org.bukkit.entity.Armadillo;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.Bee;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Cow;
@@ -55,6 +60,8 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Evoker;
 import org.bukkit.entity.EvokerFangs;
 import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Guardian;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
@@ -65,13 +72,17 @@ import org.bukkit.entity.Pig;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
+import org.bukkit.entity.ShulkerBullet;
 import org.bukkit.entity.Skeleton;
 import org.bukkit.entity.Spellcaster;
+import org.bukkit.entity.SplashPotion;
 import org.bukkit.entity.Stray;
 import org.bukkit.entity.Strider;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Trident;
 import org.bukkit.entity.Vindicator;
+import org.bukkit.entity.WindCharge;
 import org.bukkit.entity.Witch;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
@@ -81,6 +92,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
@@ -101,6 +113,7 @@ import org.joml.Vector3f;
 @SuppressWarnings("deprecation")
 final class EntityChecks {
     private static final int DEAD = 100_000;
+    private static final int ENTITY_ORDER = 841;
 
     private EntityChecks() {}
 
@@ -298,6 +311,34 @@ final class EntityChecks {
         ticks(1);
     }
 
+    /** As on Paper, vehicles and shots have an event of their own and no other one. */
+    public static void whateverAppearsHasOneEvent() {
+        List<String> seen = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(EntitySpawnEvent event) {
+                seen.add(event.getEntityType() + " " + event.getEventName());
+            }
+
+            @EventHandler
+            void on(VehicleCreateEvent event) {
+                seen.add(event.getVehicle().getType() + " " + event.getEventName());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        try {
+            for (Class<? extends Entity> type : List.of(Cow.class, Minecart.class, Arrow.class, ExperienceOrb.class)) {
+                world().spawn(place(), type).remove();
+            }
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("COW CreatureSpawnEvent", "MINECART VehicleCreateEvent", "ARROW ProjectileLaunchEvent",
+                "EXPERIENCE_ORB EntitySpawnEvent"), seen);
+        ticks(1);
+    }
+
     /** With a function or without, things fall in the same way. */
     public static void dropsAreScattered() {
         ItemStack stone = new ItemStack(Material.STONE);
@@ -411,6 +452,26 @@ final class EntityChecks {
             who.setBeeStingerCooldown(0);
         }
         cow.remove();
+    }
+
+    /** The set is never a copy, so that changes reach the core. */
+    public static void beingsExemptOthersFromCollisions() {
+        UUID alice = player("Alice").getUniqueId();
+        Pig pig = world().spawn(place(), Pig.class);
+        Set<UUID> exempt = pig.getCollidableExemptions();
+        holds(exempt.isEmpty() && !exempt.contains(alice), "nobody");
+        for (Runnable order : List.<Runnable>of(() -> exempt.add(alice), () -> exempt.remove(alice))) {
+            List<Integer> calls = core.record();
+            order.run();
+            holds(calls.contains(ENTITY_ORDER), "the core hears of it");
+        }
+        ((HostEntity) pig).field("exempt", new int[] {1, 2, 3, 4, 0, 0, 0, 5});
+        same(Set.of(new UUID(0x1_0000_0002L, 0x3_0000_0004L), new UUID(0, 5)), exempt);
+        holds(exempt.contains(new UUID(0, 5)), "the second one");
+        List<Integer> calls = core.record();
+        exempt.clear();
+        same(2L, calls.stream().filter(op -> op == ENTITY_ORDER).count());
+        holds(player("Alice").getCollidableExemptions().isEmpty(), "players have them, too");
     }
 
     public static void jumpingIsIndependentOfInput() {
@@ -914,6 +975,57 @@ final class EntityChecks {
         same(Material.LEGACY_STONE, cart.getDisplayBlock().getItemType());
     }
 
+    /** What the core knows of its beings. */
+    public static void beingsTellWhatTheyDo() {
+        Wolf wolf = world().spawn(place(), Wolf.class);
+        if (Arrays.stream(Entity.class.getMethods()).anyMatch(method -> method.getName().equals("getGravity"))) { // only newer versions have it
+            ((HostEntity) wolf).field("weight", 0.08);
+            same(List.of(0.08, 0.08), List.of(wolf.getGravity(), wolf.getDefaultGravity()));
+            wolf.setGravity(false);
+            same(List.of(0.0, 0.08), List.of(wolf.getGravity(), wolf.getDefaultGravity()));
+        }
+        holds(!wolf.canBreatheUnderwater() && !wolf.isWet(), "a dry wolf");
+        ((HostEntity) wolf).field("gills", (byte) 1);
+        ((HostEntity) wolf).field("wet", (byte) 1);
+        holds(wolf.canBreatheUnderwater() && wolf.isWet(), "a wet one");
+        wolf.setNoActionTicks(40);
+        same(40, wolf.getNoActionTicks());
+
+        Bee bee = world().spawn(place(), Bee.class);
+        bee.setTimeSinceSting(30);
+        same(30, bee.getTimeSinceSting());
+        fails(IllegalArgumentException.class, () -> bee.setTimeSinceSting(-1));
+        Allay allay = world().spawn(place(), Allay.class);
+        same(null, allay.getJukebox());
+        ((HostEntity) allay).field("jukebox", new int[] {1, 65, 2});
+        same(new Location(world(), 1, 65, 2), allay.getJukebox());
+        Vindicator raider = world().spawn(place(), Vindicator.class);
+        raider.setTicksOutsideRaid(12);
+        same(12, raider.getTicksOutsideRaid());
+
+        Guardian guardian = world().spawn(place(), Guardian.class);
+        ((HostEntity) guardian).field("beam", Compound.builder().put("ticks", -10).put("lasts", 80).build());
+        same(List.of(false, -10, 80), List.of(guardian.hasLaser(), guardian.getLaserTicks(), guardian.getLaserDuration()));
+        guardian.setLaserTicks(40);
+        same(-10, guardian.getLaserTicks());
+        fails(IllegalArgumentException.class, () -> guardian.setLaserTicks(-11));
+        ((HostEntity) guardian).field("DATA_ID_ATTACK_TARGET", wolf.getEntityId());
+        guardian.setLaserTicks(40);
+        same(List.of(true, 40), List.of(guardian.hasLaser(), guardian.getLaserTicks()));
+
+        var turtle = world().spawn(place(), org.bukkit.entity.Turtle.class);
+        holds(!turtle.isGoingHome(), "it stays");
+        ((HostEntity) turtle).field("wishes", Compound.of("list",
+                List.of(Compound.builder().put("name", "turtle_go_home").put("runs", (byte) 1).build())));
+        holds(turtle.isGoingHome(), "it goes");
+        var vex = world().spawn(place(), org.bukkit.entity.Vex.class);
+        holds(!vex.hasLimitedLife() && vex.getSummoner() == null, "it is on its own");
+        vex.setLimitedLifetime(true);
+        vex.setLimitedLifetimeTicks(50);
+        vex.setSummoner(raider);
+        same(List.of(true, 50, raider), List.of(vex.hasLimitedLife(), vex.getLifeTicks(), vex.getSummoner()));
+    }
+
     /** What the core says about some kinds only. */
     public static void rareQuestionsAreAnswered() {
         Pig pig = world().spawn(place(), Pig.class);
@@ -942,6 +1054,82 @@ final class EntityChecks {
         same(Material.POTION, witch.getDrinkingPotion().getType());
         same(Armadillo.State.IDLE, world().spawn(place(), Armadillo.class).getState());
         same(org.bukkit.Sound.ENTITY_VINDICATOR_CELEBRATE, world().spawn(place(), Vindicator.class).getCelebrationSound());
+    }
+
+    /** The fake core carries nothing out, but has to hear of it. */
+    public static void projectilesDoAsTheyAreTold() {
+        Trident trident = world().spawn(place(), Trident.class);
+        trident.setDamage(3.5);
+        same(3.5, trident.getDamage());
+        ShulkerBullet bullet = world().spawn(place(), ShulkerBullet.class);
+        same(null, bullet.getCurrentMovementDirection());
+        bullet.setCurrentMovementDirection(BlockFace.WEST);
+        same(BlockFace.WEST, bullet.getCurrentMovementDirection());
+        fails(IllegalArgumentException.class, () -> bullet.setCurrentMovementDirection(BlockFace.NORTH_EAST));
+        bullet.setCurrentMovementDirection(null);
+        same(null, bullet.getCurrentMovementDirection());
+        same(new Vector(), bullet.getTargetDelta());
+        bullet.setTargetDelta(new Vector(0.5, -1, 2));
+        same(new Vector(0.5, -1, 2), bullet.getTargetDelta());
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        SplashPotion potion = world().spawn(place(), SplashPotion.class);
+        WindCharge charge = world().spawn(place(), WindCharge.class);
+        for (Runnable order : List.<Runnable>of(() -> bullet.hitEntity(zombie), () -> bullet.hitEntity(zombie, new Vector(1, 0, 0)),
+                potion::splash, charge::explode)) {
+            List<Integer> calls = core.record();
+            order.run();
+            holds(calls.contains(ENTITY_ORDER), "the core hears of it");
+        }
+    }
+
+    public static void projectilesTellWhomTheyHit() {
+        Player alice = player("Alice");
+        Trident trident = world().spawn(place(), Trident.class);
+        trident.setShooter(alice);
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        holds(!trident.canHitEntity(zombie), "the core says no");
+        core.extras().answers.put("canHit", (byte) 1);
+        try {
+            holds(trident.canHitEntity(zombie), "the core says yes");
+            alice.hideEntity(Anybody.PLUGIN, zombie);
+            holds(!trident.canHitEntity(zombie), "a hidden one");
+            alice.showEntity(Anybody.PLUGIN, zombie);
+            holds(trident.canHitEntity(zombie), "one that is shown again");
+        } finally {
+            core.extras().answers.remove("canHit");
+        }
+    }
+
+    public static void fallingBlocksLast() {
+        FallingBlock sand = world().spawn(place(), FallingBlock.class);
+        holds(sand.doesAutoExpire(), "as usual");
+        sand.shouldAutoExpire(false);
+        holds(!sand.doesAutoExpire(), "it lasts");
+        sand.shouldAutoExpire(true);
+        holds(sand.doesAutoExpire(), "as usual again");
+    }
+
+    public static void entitiesTurnByAngles() {
+        if (Arrays.stream(Entity.class.getMethods()).filter(method -> method.getName().equals("setRotation")).count() > 1) { // only newer versions have it
+            Player alice = player("Alice");
+            Location before = alice.getLocation();
+            turns(world().spawn(place(), Cow.class));
+            turns(alice);
+            alice.setRotation(before.getYaw(), before.getPitch());
+        }
+    }
+
+    private static void turns(Entity who) {
+        who.setRotation(Angle.absolute(90), Angle.absolute(10));
+        looks(who, 90, 10);
+        who.setRotation(Angle.relative(20), Angle.relative(-30));
+        looks(who, 110, -20);
+        who.setRotation(Angle.absolute(5), Angle.relative(-100));
+        looks(who, 5, -90);
+    }
+
+    private static void looks(Entity who, float yaw, float pitch) {
+        same(List.of(yaw, pitch), List.of(who.getLocation().getYaw(), who.getLocation().getPitch()));
     }
 
     /** Plugins look for these classes before there is any such entity. */

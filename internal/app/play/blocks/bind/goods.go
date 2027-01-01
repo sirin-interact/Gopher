@@ -433,6 +433,8 @@ func (g *Goods) Properties(s item.Stack) *nbt.Compound {
 
 func (g *Goods) Inventory(slots int) blocks.Inventory { return inventory.New(g.Items, slots) }
 
+func (g *Goods) Recipes() uint64 { return g.Book.Rev() }
+
 var ovens = map[string]recipe.Station{"FurnaceBlock": recipe.Furnace, "BlastFurnaceBlock": recipe.BlastFurnace, "SmokerBlock": recipe.Smoker}
 
 func (g *Goods) Machine(class string) blocks.Machine {
@@ -491,6 +493,7 @@ func (o *oven) Experience() int32                  { return o.Furnace.Experience
 func (o *oven) Listen(w blocks.Worker)             { o.Furnace.Listener = w }
 func (o *oven) Tick() (w blocks.Work) {
 	w.Changed = o.Furnace.Tick()
+	w.Idle = !w.Changed
 	w.Spill, o.spilled = o.spilled, item.Stack{}
 	return w
 }
@@ -516,7 +519,7 @@ func (b *stand) Listen(w blocks.Worker) { b.Brewing.Listener = w }
 
 func (b *stand) Tick() blocks.Work {
 	done := b.Brewing.Tick()
-	w := blocks.Work{Changed: done.Active, Spill: done.Spill, Empty: done.Empty}
+	w := blocks.Work{Idle: !done.Active, Changed: done.Active, Spill: done.Spill, Empty: done.Empty}
 	if done.Done {
 		w.Event = "SOUND_BREWING_STAND_BREW"
 	}
@@ -630,18 +633,19 @@ func (g *Goods) sherds(name key.Key, e *world.BlockEntity) (list []item.Stack) {
 	return list
 }
 
-// sides returns what a pot is made of, in the form of the version. All sides are bricks when nobody has said anything else.
+// sides returns what a pot is made of, in the form of the version. Nobody has said anything about a pot of a command.
 func (g *Goods) sides(e *world.BlockEntity) any {
 	saved, _ := e.Extra.Get("sherds")
-	bricks := g.Items.PotSides([4]string{plainSide, plainSide, plainSide, plainSide})
-	if _, named := bricks.(*nbt.Compound); named {
-		if c, ok := saved.(*nbt.Compound); ok {
-			return g.Items.Exact(g.Items.Types.PotDecorations, c)
-		}
-	}
+	c, named := saved.(*nbt.Compound)
 	list, ok := saved.(*nbt.List)
-	if !ok {
-		return bricks
+	switch {
+	case ok:
+	case !g.bare():
+		return g.bricks()
+	case named:
+		return g.Items.Exact(g.Items.Types.PotDecorations, c)
+	default:
+		return nbt.NewCompound()
 	}
 	names := [4]string{plainSide, plainSide, plainSide, plainSide}
 	for i, v := range list.Items[:min(list.Len(), len(names))] {
@@ -653,6 +657,13 @@ func (g *Goods) sides(e *world.BlockEntity) any {
 }
 
 const plainSide = "minecraft:brick"
+
+func (g *Goods) bricks() any {
+	return g.Items.PotSides([4]string{plainSide, plainSide, plainSide, plainSide})
+}
+
+// bare reports whether a pot can lack sides, as it can since 26.3.
+func (g *Goods) bare() bool { return g.table.Data.Version.Protocol >= 777 }
 
 // self is what loot tables may ask about whoever broke a block.
 type self struct {

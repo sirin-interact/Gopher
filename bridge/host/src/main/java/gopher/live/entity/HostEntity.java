@@ -568,9 +568,13 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void setRotation(float yaw, float pitch) {
+        turn(yaw, pitch, Teleports.TURN);
+    }
+
+    final void turn(float yaw, float pitch, int flags) {
         Loc at = place();
         changeShown(core -> core.entityTeleport(id, new Loc(at.w(), at.x(), at.y(), at.z(), yaw, pitch),
-                TeleportCause.PLUGIN.name(), Teleports.TURN));
+                TeleportCause.PLUGIN.name(), flags));
     }
 
     @Override
@@ -1176,8 +1180,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     private Compound storedData() {
-        byte[] stored = ask(Live.core()::entityPdc);
+        byte[] stored = persistentBytes();
         return stored == null ? Compound.EMPTY : (Compound) NbtReader.network(stored);
+    }
+
+    protected byte[] persistentBytes() {
+        return ask(Live.core()::entityPdc);
     }
 
     @Override

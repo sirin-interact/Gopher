@@ -23,6 +23,7 @@ type Falling struct {
 	Most   int32
 	NoItem bool // it vanishes instead of dropping
 	Never  bool // it does not turn into a block again
+	Lasts  bool // it does not give up after some time
 
 	fallen float64 // blocks since it started
 	grip   geom.Vec3
@@ -54,6 +55,9 @@ const (
 	blastPower  = 4
 	mostFallen  = 600 // ticks until a falling block gives up
 	longestFall = 100
+	endOfFall   = 64 // blocks below the level, for those that do not give up
+
+	savedLasts = "Gopher.Lasts"
 )
 
 // Track takes over a falling block, lit TNT or an item that hangs in the air, which was loaded or made by a plugin, which may have set its logic already.
@@ -106,6 +110,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	}
 	f.Data, _ = saved.Compound("TileEntityData")
 	f.Never, _ = saved.Bool("CancelDrop")
+	f.Lasts, _ = saved.Bool(savedLasts)
 	if drops, ok := saved.Bool("DropItem"); ok {
 		f.NoItem = !drops
 	}
@@ -168,7 +173,7 @@ func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
 
 // shove moves an entity against its will, as far as blocks let it. It keeps its own speed.
 func (l *level) shove(e being, way geom.Vec3) {
-	if e.Body.Size == (entity.Size{}) || e.Body.Hold != nil && l.b.env.Beings.Dislodge(e) {
+	if e.Body.Size == (entity.Size{}) || l.b.env.Beings.Dislodge(e) {
 		return
 	}
 	was, traits := e.Body, stiff
@@ -284,12 +289,18 @@ func (l *level) runFalling(e being, f *Falling) {
 	t := l.b.table
 	f.Ticks++
 	l.drag(e)
-	was := e.Body.Pos.Y
+	from := e.Body.Pos
+	was := from.Y
+	if f.Lasts && was < float64(l.Dim.MinY-endOfFall) {
+		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
+		return
+	}
 	grounded, ok := l.move(e, &f.grip)
 	if !ok {
 		return
 	}
 	at := e.Body.Pos
+	l.b.Through(l.Level, e, from, at)
 	if f.grip = l.feel(e); e.Removed != entity.Alive || e.Body.Pos != at {
 		return
 	}
@@ -308,7 +319,7 @@ func (l *level) runFalling(e being, f *Falling) {
 	here := l.get(p)
 	soaks := l.kind(f.State).is(concretePowder) && t.Liquid(here) == block.Water
 	if !grounded && !soaks {
-		if f.Ticks > longestFall && !l.inside(p) || f.Ticks > mostFallen {
+		if !f.Lasts && (f.Ticks > longestFall && !l.inside(p) || f.Ticks > mostFallen) {
 			l.loseBody(e, f)
 			return
 		}

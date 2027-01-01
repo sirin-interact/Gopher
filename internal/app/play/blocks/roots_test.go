@@ -65,10 +65,9 @@ func TestHangingRootsNeedAWholeCeiling(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s, at := sceneOf(t, d, "minecraft:overworld"), p3(0, 5, 0)
 		for ceiling, stays := range map[string]bool{"stone": true, "glass": true, "oak_slab[type=bottom]": true, "oak_slab[type=top]": false, "oak_fence": false, "cobblestone_wall": false} {
-			s.raw(block.Next(at, geom.Up), ceiling)
+			s.raw(block.Next(at, geom.Up), "air")
 			s.raw(at, "hanging_roots")
-			s.put(p3(1, 5, 0), "stone")
-			s.put(p3(1, 5, 0), "air")
+			s.put(block.Next(at, geom.Up), ceiling)
 			if got := s.name(at) == "hanging_roots"; got != stays {
 				t.Errorf("roots below %s stay: %v", ceiling, got)
 			}

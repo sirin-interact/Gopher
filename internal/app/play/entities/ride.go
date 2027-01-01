@@ -72,8 +72,14 @@ func (t *thought) driven() bool {
 
 // obeys is think for a being that somebody steers.
 func (t *thought) obeys() {
-	if t.m.dash.left > 0 {
-		t.m.dash.left--
+	if d := &t.m.dash; d.lasts > 0 {
+		over := d.over > d.lasts
+		if d.over++; over {
+			d.lasts = 0
+			if t.w.s.has("minecraft:frostbite") {
+				t.plan(deed{do: tellsDash})
+			}
+		}
 	}
 	if t.m.kind.act != nil {
 		t.m.kind.act(t)
@@ -262,7 +268,7 @@ func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
 	b, sizes := &mount.Body, []entity.Size{rider.Body.Size}
 	if isPlayer(rider) {
 		for _, pose := range [...]string{"crouching", "swimming"} {
-			low, _ := s.Types.Size(rider.Type, s.Types.Pose(pose), false)
+			low, _ := s.built(rider, s.Types.Pose(pose), false)
 			sizes = append(sizes, low)
 		}
 	}

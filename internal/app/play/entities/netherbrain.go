@@ -145,7 +145,7 @@ func (x *netherBrain) strikesBack(t *thought) bool {
 	if !m.netherMay(netherAnswering) {
 		return false
 	}
-	o := t.fair(t.w.room.ents.ByID(m.attacker))
+	o := t.chooses(t.w.room.ents.ByID(m.attacker))
 	if o == nil || o.Type == t.e.Type || !t.mayAnswer(o) || !t.notices(o) || !t.sees(o) {
 		return false
 	}
@@ -322,21 +322,22 @@ func (t *thought) netherPlayer(fits func(*thought, *Player) bool) (best *entity.
 	most := math.Inf(1)
 	for _, g := range t.w.humans(t.sight()) {
 		p := t.w.room.players[g.who]
-		if d := between(g.at, t.b.Pos); d < most && t.fair(p.Entity) != nil && t.notices(p.Entity) && (fits == nil || fits(t, p)) && t.sees(p.Entity) {
+		if d := between(g.at, t.b.Pos); d < most && t.chooses(p.Entity) != nil && t.notices(p.Entity) && (fits == nil || fits(t, p)) && t.sees(p.Entity) {
 			best, most = p.Entity, d
 		}
 	}
 	return best
 }
 
-// netherBeing returns the closest one of some types that a being sees. kinds is filled at the start.
-func (t *thought) netherBeing(kinds *[]registry.ID, reach float64) (best *entity.Entity) {
+// netherBeing returns the closest one of some types that a being sees and that fits. kinds is filled at the start. Piglins hunt withers
+// of their own team, too.
+func (t *thought) netherBeing(kinds *[]registry.ID, reach float64, fits func(*entity.Entity) *entity.Entity) (best *entity.Entity) {
 	if !t.w.room.has(*kinds) {
 		return nil
 	}
 	set, most := entity.KindsOf(*kinds), reach*reach
 	t.w.room.ents.AroundOf(&set, entity.Grow(t.b.Box(), reach, reach, reach), func(o *entity.Entity) bool {
-		if d := between(o.Body.Pos, t.b.Pos); d < most && t.fair(o) != nil && d < t.netherShown(o, reach) && t.sees(o) {
+		if d := between(o.Body.Pos, t.b.Pos); d < most && fits(o) != nil && d < t.netherShown(o, reach) && t.sees(o) {
 			best, most = o, d
 		}
 		return true

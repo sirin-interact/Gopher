@@ -182,7 +182,7 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	case blocks.Anvil:
 		st.Used = func() {
 			s.Blocks.AnvilUsed(at.Level, at.Pos, func(now registry.State, to *registry.State) bool {
-				return s.Worn == nil || s.Worn(p, window, now, to)
+				return p.Mode != entities.Creative && (s.Worn == nil || s.Worn(p, window, now, to))
 			})
 		}
 		window = screen.Anvil(st)

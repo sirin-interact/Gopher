@@ -17,7 +17,10 @@ import (
 const LinksFile = "allowed_symlinks.txt"
 
 // Links are the allowed ones. The zero value allows none.
-type Links struct{ allowed []func(target string) bool }
+type Links struct {
+	allowed []func(target string) bool
+	all     bool // whatever they lead to
+}
 
 const namedLinks = 3 // in an error
 
@@ -43,11 +46,15 @@ func ReadLinks(l log.Logger, folders ...string) Links {
 				l.Warnf("%s: the line %q allows nothing: %v", name, line, err)
 			} else {
 				links.allowed = append(links.allowed, allows)
+				links.all = links.all || allowsAll[line]
 			}
 		}
 	}
 	return links
 }
+
+// allowsAll are the lines with which owners turn the check off.
+var allowsAll = map[string]bool{"[regex].*": true, "[glob]**": true, "[prefix]": true}
 
 func parseLink(line string) (func(target string) bool, error) {
 	kind, pattern := "prefix", line
@@ -139,6 +146,9 @@ func (l Links) allow(target string) bool {
 
 // check looks for links that are not allowed below a folder, which may be a link itself. What is behind those that are allowed is not looked at.
 func (l Links) check(dir string) error {
+	if l.all {
+		return nil // or a large world would be searched for nothing
+	}
 	var refused []string
 	err := l.find(dir, func(name, target string) { refused = append(refused, fmt.Sprintf("%q to %q", name, target)) })
 	if err != nil || len(refused) == 0 {

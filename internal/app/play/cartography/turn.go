@@ -360,7 +360,7 @@ func (a *Atlas) marksOf(s *sheet) (marks []chart.Mark, owners []entity.UUID) {
 		marks = append(marks, s.cover.marks...)
 	}
 	if s.cover == nil || s.cover.land {
-		marks = s.Fixed(a.signs, marks)
+		marks = s.Fixed(a.signs, marks, a.now)
 		for _, v := range s.brought.All() {
 			marks = a.placed(s, marks, v)
 		}
@@ -369,12 +369,17 @@ func (a *Atlas) marksOf(s *sheet) (marks []chart.Mark, owners []entity.UUID) {
 	if s.cover == nil || s.cover.land {
 		for _, at := range s.order {
 			b := at.r.body
-			if at.carried != a.now || !s.Tracking || b.Dim != s.Dim || b.Removed != entity.Alive || len(s.order) > 1 && a.masked(at.r) {
+			if at.carried != a.now {
+				at.marked = false
 				continue
 			}
-			if x, ok := s.Walker(a.signs, b.Body.Pos, b.Body.Rot.Yaw); ok && len(marks) < mostMarks {
-				marks, owners = append(marks, x), append(owners, b.UUID)
+			if b.Dim == s.Dim { // elsewhere the mark stays where it was
+				at.mark, at.marked = s.Walker(a.signs, b.Body.Pos, b.Body.Rot.Yaw, a.now)
 			}
+			if !at.marked || !s.Tracking || b.Removed != entity.Alive || len(s.order) > 1 && a.masked(at.r) || len(marks) >= mostMarks {
+				continue
+			}
+			marks, owners = append(marks, at.mark), append(owners, b.UUID)
 		}
 	}
 	return marks, owners

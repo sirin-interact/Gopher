@@ -208,13 +208,16 @@ func (l *level) layRail(p pos, s state, fresh bool) state {
 			}
 		}
 	}
-	if shape < 0 {
+	alone := shape < 0
+	if alone {
 		shape = old
 		if shape > block.RailUpSouth && !bends {
 			shape = block.RailNorthSouth
 		}
 	}
-	shape = l.climb(p, shape)
+	if up := l.climb(p, shape); !alone || slopes(up) || !slopes(shape) {
+		shape = up
+	}
 	next := t.With(s, block.Shape, shape)
 	if next != s || fresh {
 		l.set(p, next, notify)
@@ -227,6 +230,8 @@ func (l *level) layRail(p pos, s state, fresh bool) state {
 	}
 	return l.get(p)
 }
+
+func slopes(shape int) bool { return shape >= block.RailUpEast && shape <= block.RailUpSouth }
 
 // climb lets a straight rail go up to a rail one step higher.
 func (l *level) climb(p pos, shape int) int {
@@ -287,6 +292,9 @@ func placedRail(l *level, p pos, s, old state, _ bool) {
 	if l.kind(s).is(straightRail) && l.kind(s).is(rail) {
 		l.tell(p, l.b.table.Block(s), p)
 	}
+	if now := l.get(p); l.kind(now) == l.kind(s) && l.kind(s).inside != nil { // a detector rail, which may bring power along, looks for a cart
+		l.detect(p, now)
+	}
 }
 
 func removedRail(l *level, p pos, s state, moved bool) {
@@ -294,7 +302,7 @@ func removedRail(l *level, p pos, s state, moved bool) {
 		return
 	}
 	id := l.b.table.Block(s)
-	if shape := l.b.table.Get(s, block.Shape); shape >= block.RailUpEast && shape <= block.RailUpSouth {
+	if slopes(l.b.table.Get(s, block.Shape)) {
 		l.around(block.Next(p, geom.Up), id, noFace)
 	}
 	if l.kind(s).is(straightRail) {
@@ -303,8 +311,17 @@ func removedRail(l *level, p pos, s state, moved bool) {
 	}
 }
 
+// bears reports whether a rail can lie on the block at p, or on the one that lands there in this tick, as slime does with its rail. That one
+// has to fill the face.
+func (l *level) bears(p pos) bool {
+	if m := l.movingAt(p); m != nil && m.progress >= 1 {
+		return l.b.table.Hides(l.b.table.Info(m.state).Collision, geom.Up, &block.Side)
+	}
+	return l.firm(p, geom.Up, block.Rigid)
+}
+
 func (l *level) railHeld(p pos, s state) bool {
-	if !l.holds(p, geom.Down, block.Rigid) {
+	if !l.bears(block.Next(p, geom.Down)) {
 		return false
 	}
 	var side face
@@ -321,7 +338,7 @@ func (l *level) railHeld(p pos, s state) bool {
 		return true
 	}
 	at := block.Next(p, side)
-	return !l.loaded(at) || l.b.table.Sturdy(l.get(at), geom.Up, block.Rigid)
+	return !l.loaded(at) || l.bears(at)
 }
 
 func updateRail(l *level, p pos, s state, source registry.ID, _ bool) {
@@ -360,7 +377,7 @@ func runPoweredRail(l *level, p pos, s state) {
 	}
 	l.set(p, t.Put(s, block.Powered, on), notify)
 	l.around(block.Next(p, geom.Down), t.Block(s), noFace)
-	if shape := t.Get(s, block.Shape); shape >= block.RailUpEast && shape <= block.RailUpSouth {
+	if slopes(t.Get(s, block.Shape)) {
 		l.around(block.Next(p, geom.Up), t.Block(s), noFace)
 	}
 }
@@ -418,10 +435,13 @@ func insideDetector(l *level, p pos, s state, _ being) {
 	}
 }
 
-// cartMeasure tells a comparator how full the minecart on a rail is.
+// cartMeasure tells a comparator how full the minecart on a rail is, or how often its command has worked, which comes first.
 func cartMeasure(l *level, p pos, s state) int {
 	if !l.b.table.Is(s, block.Powered) {
 		return 0
+	}
+	if n, ok := l.b.env.Beings.OrderIn(l.Level, block.Placed(onRail, p)); ok {
+		return int(min(max(n, 0), fullPower))
 	}
 	_, v := l.b.env.Beings.CargoIn(l.Level, block.Placed(onRail, p))
 	if v == nil {
@@ -623,17 +643,32 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	l.feat(p, s, TargetHit, "", power, nil)
 }
 
+// placedTarget takes the power off a target that has come from elsewhere, where the tick stays that would have done it. Nobody is told.
+func placedTarget(l *level, p pos, s, old state, _ bool) {
+	if l.kind(s) != l.kind(old) && l.b.table.Is(s, block.Power) {
+		l.set(p, l.b.table.With(s, block.Power, 0), rigid)
+	}
+}
+
 func tickTarget(l *level, p pos, s state) {
 	if l.b.table.Is(s, block.Power) {
 		l.set(p, l.b.table.With(s, block.Power, 0), notify)
 	}
 }
 
+const rodPulse = 8 // ticks
+
 func tickRod(l *level, p pos, s state) {
 	if l.b.table.Is(s, block.Powered) {
 		s = l.b.table.Put(s, block.Powered, false)
 		l.set(p, s, notify)
 		l.around(block.Next(p, block.Opposite(l.b.table.Facing(s))), l.b.table.Block(s), noFace)
+	}
+}
+
+func placedRod(l *level, p pos, s, old state, _ bool) {
+	if l.kind(old) != l.kind(s) && l.b.table.Is(s, block.Powered) {
+		l.schedule(p, s, rodPulse)
 	}
 }
 
@@ -651,7 +686,7 @@ func (b *Blocks) StrikeRod(at Place) {
 		s = b.table.Put(s, block.Powered, true)
 		l.set(at.Pos, s, notify)
 		l.around(block.Next(at.Pos, block.Opposite(b.table.Facing(s))), b.table.Block(s), noFace)
-		l.schedule(at.Pos, s, 8)
+		l.schedule(at.Pos, s, rodPulse)
 		l.happen(at.Pos, "PARTICLES_ELECTRIC_SPARK", int32(block.AxisOf(b.table.Facing(s))), 0)
 	}
 }
@@ -669,6 +704,7 @@ func useDaylight(l *level, p pos, s state, c *Click) result {
 func daylightPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
 
 func runDaylight(l *level, p pos, s state, _ blockEntity) {
+	l.waitForCheck(20, 0)
 	if l.world.Time%20 == 0 && l.Dim.SkyLight {
 		l.measureDay(p, s)
 	}

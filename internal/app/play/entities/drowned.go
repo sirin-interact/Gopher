@@ -49,19 +49,13 @@ type drownedLife struct {
 	shoreStroke
 }
 
-func (x *drownedLife) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*drownedLife); ok {
-		x.swims = old.swims
-	}
-}
-
 func newDrowned(x *shoreline) *species {
 	k := monster("drowned", []goal{
 		strikesBack(1, true), drownedHuntsPlayers(2), onlyWhen(fierce, remembers(huntsAny(3, 5, &x.folk, nil))),
 		huntsAny(3, 5, &x.golems, nil), hunts(3, "Axolotl", nil),
 		huntsAny(5, 10, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool { return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) }),
 	}, []goal{drownedThrows(1), swipes(2, drownedCloses, strikePause), drownedSeeksWater(3), drownedSurfaces(6), strolls(7, 1, drownedRests), battersAtOnce(1)})
-	k.gills, k.burns, k.act = true, true, drownedLives
+	k.gills, k.burns, k.hit, k.act = true, true, kindles, drownedLives
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
 	k.nature = func() nature { return &drownedLife{Turning: newTurning(false, "FrostbiteConversionTime")} }
 	k.hooks = hooks{
@@ -119,9 +113,9 @@ func drownedMounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	mount := s.newMob(kind, e.Body.Pos)
-	s.finish(mount, r.Level, Jockey)
+	s.finish(mount, r.Level, Mounted)
 	s.SetGrowth(mount, 0)
-	if s.appear(mount, r.Level, Jockey) && s.still(r, e, m) && s.in(r, mount) {
+	if s.appear(mount, r.Level, Mounted) && s.still(r, e, m) && s.in(r, mount) {
 		s.Seat(e, mount)
 	}
 }

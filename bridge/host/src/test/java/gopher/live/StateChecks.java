@@ -14,6 +14,7 @@ import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.HostBlockState;
 import gopher.value.Values;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import io.papermc.paper.block.TileStateInventoryHolder;
@@ -34,6 +35,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Banner;
 import org.bukkit.block.Barrel;
+import org.bukkit.block.Bell;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
@@ -302,11 +304,51 @@ final class StateChecks {
         same(null, copy.getInventory().getItem(0)); // whatever the copy itself has saved
     }
 
+    /** The core has forgotten the number of a container that nobody used for a while, and then somebody breaks it and takes what was inside. */
+    public static void forgottenItemsStayAway() {
+        Block block = fresh(27, Material.BARREL);
+        inside(block, "{CustomName:'shop',Items:[{Slot:0b,id:'minecraft:diamond',count:5}]}");
+        Barrel written = (Barrel) block.getState(false);
+        Barrel read = (Barrel) block.getState(false);
+        Barrel filled = (Barrel) block.getState(false);
+        holds(inside(block).get("Items") != null, "there are items");
+        core.renumberInventories();
+        block.setType(Material.AIR);
+        same(null, BlockStates.tileOf(read).get("Items"));
+        holds(read.getInventory().isEmpty(), "what others have");
+        holds(written.update(true), "put down again");
+        same(null, inside(block).get("Items"));
+        same("shop", inside(block).get("CustomName"));
+        block.setType(Material.AIR);
+        filled.getSnapshotInventory().setItem(1, new ItemStack(Material.STONE));
+        holds(filled.update(true), "put down with something else");
+        List<Object> items = Nbt.list(inside(block).get("Items"));
+        same(1, items.size());
+        same("minecraft:stone", ((Compound) items.getFirst()).string("id"));
+    }
+
+    /** Another thread copies a state that nobody has looked at since its block was broken. */
+    public static void otherThreadsCopyNoOldItems() throws InterruptedException {
+        Block block = fresh(28, Material.BARREL);
+        inside(block, "{CustomName:'shop',Items:[{Slot:0b,id:'minecraft:diamond',count:5}]}");
+        Barrel kept = (Barrel) block.getState(false);
+        holds(inside(block).get("Items") != null, "there are items");
+        core.renumberInventories();
+        block.setType(Material.AIR);
+        elsewhere(() -> {
+            for (BlockState copy : List.of(kept.copy(), kept.copy(block.getLocation()))) {
+                same(null, BlockStates.tileOf(copy).get("Items"));
+                same("shop", BlockStates.tileOf(copy).get("CustomName"));
+            }
+        });
+        same(null, BlockStates.tileOf(kept).get("Items"));
+    }
+
     public static void lecternsHaveOnlySoManyPages() {
         needsPack();
         Block block = fresh(25, Material.LECTERN);
-        inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
         for (boolean snapshot : new boolean[] {true, false}) {
+            inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
             Lectern lectern = (Lectern) block.getState(snapshot);
             lectern.setPage(2);
             same(2, lectern.getPage());
@@ -464,6 +506,21 @@ final class StateChecks {
         Banner banner = (Banner) fresh(5, Material.WHITE_BANNER).getState();
         same(DyeColor.WHITE, banner.getBaseColor());
         same(List.of(), banner.getPatterns());
+    }
+
+    /** The core counts from the moment it began. */
+    public static void bellsSwingAndHum() {
+        needsPack();
+        Block block = world().getBlockAt(70, 64, 70);
+        block.setType(Material.BELL);
+        Bell bell = (Bell) block.getState();
+        holds(!bell.isShaking() && !bell.isResonating() && bell.getShakingTicks() + bell.getResonatingTicks() == 0, "silent");
+        core.extras().answers.putAll(Map.of("swings", 0L, "hums", -1L));
+        holds(bell.isShaking() && bell.getShakingTicks() == 0 && !bell.isResonating(), "just rung");
+        core.extras().answers.putAll(Map.of("swings", 12L, "hums", 6L));
+        same(List.of(true, 12, true, 6), List.of(bell.isShaking(), bell.getShakingTicks(), bell.isResonating(), bell.getResonatingTicks()));
+        core.extras().answers.clear();
+        block.setType(Material.AIR);
     }
 
     /** A fluid is the same everywhere, but where it stands and runs depends on the blocks around. */

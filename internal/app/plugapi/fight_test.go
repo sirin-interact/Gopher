@@ -84,11 +84,36 @@ func TestPluginsChangeFights(t *testing.T) {
 
 		on(&event.PlayerPortal{}, func(e event.Event) {
 			x := e.(*event.PlayerPortal)
-			x.To.X, x.Search, x.Create = 77, 5, false
+			x.To.X, x.Search, x.Create, x.Reach = 77, 5, false, x.Reach+1
 		})
-		way := Passage{To: entities.Place{Level: r.levels[0]}, Create: true, Search: 128}
-		if !r.api.Porting(p, &way, entities.ThroughNether) || way.To.Pos.X != 77 || way.Search != 5 || way.Create {
+		passage := Passage{To: entities.Place{Level: r.levels[0]}, Create: true, Search: 128, Reach: 16}
+		way, want := passage, Passage{To: entities.Place{Level: r.levels[0], Pos: geom.Vec3{X: 77}}, Search: 5, Reach: 17}
+		if !r.api.Porting(p, &way, entities.ThroughNether) || way != want {
 			t.Errorf("the passage leads to %+v", way)
+		}
+
+		refuse := false
+		var portals []event.EntityPortal
+		on(&event.EntityPortal{}, func(e event.Event) {
+			x := e.(*event.EntityPortal)
+			portals = append(portals, *x)
+			x.To.X, x.Search, x.Create, x.Reach, x.Cancelled = 77, 5, false, x.Reach+1, refuse
+		})
+		for _, cause := range []string{entities.ThroughNether, entities.ThroughEnd} {
+			portals, way, refuse = nil, passage, false
+			if !r.api.Sending(cow, &way, cause) || way != want {
+				t.Errorf("the passage of a cow with %s leads to %+v", cause, way)
+			}
+			if x := portals[0]; x.ID != int32(cow.ID) || !x.Through || x.Gateway || x.End != (cause == entities.ThroughEnd) || !x.Create || x.Search != 128 || x.Reach != 16 {
+				t.Errorf("a cow with %s: %+v", cause, x)
+			}
+			if refuse = true; r.api.Sending(cow, &way, cause) {
+				t.Errorf("a cow goes with %s although a plugin forbids it", cause)
+			}
+			portals = nil
+			if to := passage.To; !beings.Teleporting(cow, &to, cause) || len(portals) != 0 {
+				t.Errorf("plugins are asked twice about %s", cause)
+			}
 		}
 
 		var way2 []event.VehicleMove

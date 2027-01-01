@@ -317,6 +317,29 @@ func TestShearsStayQuietOnOtherSilentMobs(t *testing.T) {
 	}
 }
 
+// TestHowOftenSheepEat counts how often sheep that stand on fresh grass begin to eat.
+func TestHowOftenSheepEat(t *testing.T) {
+	b := newMeadow(t, nil)
+	eats := grazesOn(5)
+	e, m := b.put("sheep", 0.5, 64, 0.5)
+	for _, c := range []struct {
+		growth      int32
+		least, most int // in 200000 ticks, half of which ask
+	}{{0, 150, 250}, {-childhood, 3700, 4300}} {
+		m.Growth = c.growth
+		n := 0
+		x := &thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Next}
+		for range 100000 {
+			if eats.begin(x) {
+				n++
+			}
+		}
+		if n < c.least || n > c.most {
+			t.Errorf("growth %d: it eats %d times", c.growth, n)
+		}
+	}
+}
+
 // TestSheepStopToEat: they do so on their way, and others see how the grass breaks.
 func TestSheepStopToEat(t *testing.T) {
 	b := newPackLab(t, versions[len(versions)-1], &testSky{})
@@ -379,6 +402,47 @@ func TestMilkNamesAndEggs(t *testing.T) {
 	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 20, Y: 64, Z: 0.5}})
 	b.hold(p, "bucket", 1)
 	equal(t, "milks from far away", b.Interact(p, e, Touch{}), false)
+}
+
+// TestCreativePlayersGetWhatTheyMilk: one bucket of a kind, but a stew each time, and bowls from no pet.
+func TestCreativePlayersGetWhatTheyMilk(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			kind, with, gets string
+			baby             bool
+			times            int // that it is there after two clicks
+		}{
+			{"cow", "bucket", "milk_bucket", false, 1}, {"goat", "bucket", "milk_bucket", false, 1}, {"mooshroom", "bucket", "milk_bucket", false, 1},
+			{"mooshroom", "bowl", "mushroom_stew", false, 2}, {"axolotl", "tropical_fish_bucket", "water_bucket", false, 1},
+			{"axolotl", "tropical_fish_bucket", "water_bucket", true, 1}, {"wolf", "rabbit_stew", "bowl", false, 0},
+		} {
+			p, _ := b.join("Anna", 0.5, 64, 1.5)
+			b.SetMode(p, Creative)
+			e, m := b.put(c.kind, 0.5, 64, 0.5)
+			if c.baby {
+				b.SetGrowth(e, -childhood)
+			}
+			if x, ok := m.Nature.(*Wolf); ok {
+				x.Owner = p.UUID
+				b.SetHealth(e, 4)
+			}
+			b.hold(p, c.with, 3)
+			for range 2 {
+				b.Interact(p, e, Touch{})
+				b.pass(1)
+			}
+			equal(t, c.kind+": what stays in the hand", p.Inventory.Get(p.Held), b.stack(c.with, 3))
+			got := 0
+			for i := range allSlots {
+				if p.Inventory.Get(i) == b.stack(c.gets, 1) {
+					got++
+				}
+			}
+			equal(t, fmt.Sprintf("%s: %s", c.kind, c.gets), got, c.times)
+			b.exit(e, entity.Discarded)
+			b.Leave(p)
+		}
+	})
 }
 
 func TestDrowningAndSwimming(t *testing.T) {

@@ -137,3 +137,70 @@ func TestRewrittenTradersKeepTheirPrices(t *testing.T) {
 		}
 	})
 }
+
+func TestRewrittenCreepersBurnOn(t *testing.T) {
+	x := &pestMeddler{}
+	b := newMeadow(t, func(e *Env) { e.Blasts, e.Listener = &testBlasts{}, x })
+	b.join("Anna", 0.5, 64, 0.5)
+	hissing := func() (*entity.Entity, *Creeper) {
+		e, m := b.put("creeper", 2.5, 64, 0.5)
+		m.SetBase(b.known.speed, 0)
+		b.until("it hisses", 300, func() bool { return m.Nature.(*Creeper).Swell > 0 })
+		return e, m.Nature.(*Creeper)
+	}
+	fuse := func(change bool) int {
+		e, _ := hissing()
+		return b.until("it explodes", 2*creeperFuse, func() bool {
+			if alive(e) && change {
+				b.rewrites(e)
+				equal(t, "shown to swell", e.Meta[b.known.swelling], any(int32(1)))
+			}
+			return !alive(e)
+		})
+	}
+	equal(t, "ticks of a fuse while plugins change something in each of them", fuse(true), fuse(false))
+
+	e, was := hissing()
+	was.skulled = true
+	equal(t, "has made somebody leave a head", b.rewrites(e).Nature.(*Creeper).skulled, true)
+	x.asked, x.does = 0, func(e *entity.Entity) bool { b.rewrites(e); return false }
+	b.until("it wants to explode", 2*creeperFuse, func() bool { return x.asked > 0 })
+	b.pass(creeperFuse / 2)
+	equal(t, "explosions of one that a plugin has refused and changed", x.asked, 1)
+	now := e.Logic.(*Mob).Nature.(*Creeper).Swell
+	equal(t, "its fuse begins anew", now > 0 && now <= creeperFuse/2, true)
+}
+
+func TestRewrittenMobsStillBringOthers(t *testing.T) {
+	b := newMeadow(t, nil)
+	zombie := *b.kinds[b.Types.ID("minecraft:zombie")]
+	turning := func() *Turning { return newTurning(false, "FrostbiteConversionTime") }
+	for what, c := range map[string]struct {
+		was, fresh nature
+		brings     func(nature) bool
+	}{
+		"husk":         {&Husk{Turning: turning(), brings: true}, &Husk{Turning: turning()}, func(x nature) bool { return x.(*Husk).brings }},
+		"drowned":      {&drownedLife{Turning: turning(), rides: true}, &drownedLife{Turning: turning()}, func(x nature) bool { return x.(*drownedLife).rides }},
+		"strider":      {&Strider{brings: striderBringsBaby}, &Strider{}, func(x nature) bool { return x.(*Strider).brings != nil }},
+		"cold strider": {&Strider{cold: true}, &Strider{}, func(x nature) bool { return x.(*Strider).cold }},
+	} {
+		k := zombie
+		k.nature = func() nature { return c.fresh }
+		b.teach("zombie", &k)
+		e, m := b.put("zombie", 0.5, 64, 0.5)
+		m.Nature = c.was
+		equal(t, what+" goes on", c.brings(b.rewrites(e).Nature), true)
+		b.exit(e, entity.Discarded)
+	}
+	b.teach("zombie", &zombie)
+
+	// A plugin that changes whoever is about to appear.
+	b.env.Listener = &jockeyJudge{meets: func(e *entity.Entity) { b.rewrites(e) }}
+	b.teach("horse", zombieHorseKind())
+	b.join("Anna", 0.5, 64, 20.5)
+	horse := b.Spawn(b.level, b.Types.ID("minecraft:horse"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally)
+	b.pass(3)
+	riders := b.of("zombie")
+	equal(t, "zombies that came with a zombie horse", len(riders), 1)
+	equal(t, "ride on it", len(riders) == 1 && riders[0].Vehicle == horse.ID, true)
+}

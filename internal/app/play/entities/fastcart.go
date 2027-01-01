@@ -495,7 +495,7 @@ func (x *Cart) scout(w *worker, e *entity.Entity, b *entity.Body, d geom.Vec3) {
 		around = entity.Grow(way, comesNear, comesNear, comesNear)
 	}
 	w.room.ents.Around(around, func(o *entity.Entity) bool {
-		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || o.ID == x.taking || !isVessel(o) && !pushes(o) {
+		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || o.ID == x.taking || !isVessel(o) && !pushes(o) || parted(e, o) {
 			return true
 		}
 		if there := expected(&e.Body, &o.Body); entity.Overlap(deep, there) {
@@ -545,7 +545,7 @@ func (x *Cart) pick(w *worker, e *entity.Entity, b *entity.Body, d geom.Vec3) {
 		return
 	}
 	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
-		if o == e || !pushes(o) {
+		if o == e || !pushes(o) || parted(e, o) {
 			return true
 		}
 		if m := bodyOf(o); m != nil && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && w.s.seats(e, o, m) {
@@ -563,7 +563,7 @@ func (x *Cart) pick(w *worker, e *entity.Entity, b *entity.Body, d geom.Vec3) {
 func (x *Cart) crowd(w *worker, e *entity.Entity, b *entity.Body) {
 	others := 0
 	w.room.ents.AroundOf(&w.s.living, entity.Grow(b.Box(), -pressed, 0, -pressed), func(o *entity.Entity) bool {
-		if stand, ok := o.Logic.(*Stand); o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || o.ID == x.taking || !pushes(o) && (!ok || stand.fixed) {
+		if stand, ok := o.Logic.(*Stand); o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || o.ID == x.taking || !pushes(o) && (!ok || stand.fixed) || parted(e, o) {
 			return true
 		}
 		if others++; x.tells(w, o.ID) {

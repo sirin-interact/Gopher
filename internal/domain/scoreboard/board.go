@@ -43,7 +43,9 @@ type Objective struct {
 	Format    *nbt.Compound // of the numbers as in files, nil for the usual one
 
 	scores map[string]*Score
-	shown  int // number of slots with it
+	index  int           // in Board.objectives
+	alone  [1]*Objective // shared by owners who have only this objective
+	shown  int           // number of slots with it
 	rest   *nbt.Compound
 }
 
@@ -98,6 +100,16 @@ func (t *Team) Alike(x *Team) bool {
 		sameText(&t.Title, &x.Title) && sameText(&t.Prefix, &x.Prefix) && sameText(&t.Suffix, &x.Suffix)
 }
 
+// Collide reports whether members of two teams, nil for none, push each other. The word pushOtherTeams keeps a push inside of the team.
+func Collide(a, b *Team) bool {
+	for _, t := range [...]*Team{a, b} {
+		if t != nil && (t.Collision == Never || t.Collision == Others && a != b || t.Collision == Own && a == b) {
+			return false
+		}
+	}
+	return true
+}
+
 // Members must not be changed.
 func (t *Team) Members() []string { return t.members }
 
@@ -150,6 +162,8 @@ type Board struct {
 	watcher    Watcher
 	objectives []*Objective // in the order they were added
 	byName     map[string]*Objective
+	byOwner    map[string][]*Objective // in the same order as objectives
+	owners     []string                // sorted, nil until asked for
 	slots      [Slots]*Objective
 	teams      []*Team
 	teamByName map[string]*Team
@@ -158,11 +172,16 @@ type Board struct {
 }
 
 func New(w Watcher) *Board {
-	return &Board{watcher: w, byName: map[string]*Objective{}, teamByName: map[string]*Team{}, membership: map[string]*Team{}}
+	return &Board{watcher: w, byName: map[string]*Objective{}, byOwner: map[string][]*Objective{},
+		teamByName: map[string]*Team{}, membership: map[string]*Team{}}
 }
 
 // Objectives must not be changed.
 func (b *Board) Objectives() []*Objective { return b.objectives }
+
+// ObjectivesOf returns the objectives with a score for owner, in board order.
+// Like Objectives, the result must not be changed.
+func (b *Board) ObjectivesOf(owner string) []*Objective { return b.byOwner[owner] }
 
 // Objective returns nil when there is none of this name.
 func (b *Board) Objective(name string) *Objective { return b.byName[name] }
@@ -172,7 +191,8 @@ func (b *Board) Add(o Objective) *Objective {
 	if b.Objective(o.Name) != nil {
 		return nil
 	}
-	o.scores, o.shown = map[string]*Score{}, 0
+	o.scores, o.shown, o.index = map[string]*Score{}, 0, len(b.objectives)
+	o.alone[0] = &o
 	b.objectives, b.byName[o.Name] = append(b.objectives, &o), &o
 	return &o
 }
@@ -185,14 +205,21 @@ func (b *Board) Changed(o *Objective) {
 }
 
 func (b *Board) Remove(o *Objective) {
+	if b.byName[o.Name] != o {
+		return
+	}
 	for s := range b.slots {
 		if b.slots[s] == o {
 			b.slots[s] = nil
 		}
 	}
-	b.objectives = slices.DeleteFunc(b.objectives, func(x *Objective) bool { return x == o })
-	if b.byName[o.Name] == o {
-		delete(b.byName, o.Name)
+	for owner := range o.scores {
+		b.forget(o, owner)
+	}
+	delete(b.byName, o.Name)
+	b.objectives = slices.Delete(b.objectives, o.index, o.index+1)
+	for _, x := range b.objectives[o.index:] {
+		x.index--
 	}
 	if o.Shown() {
 		o.shown = 0
@@ -234,7 +261,12 @@ func (b *Board) Show(s Slot, o *Objective) {
 // SetScore replaces the score of an owner.
 func (b *Board) SetScore(o *Objective, owner string, s Score) {
 	old := o.scores[owner]
-	if old != nil && old.equal(&s) {
+	if old == nil {
+		if b.byName[o.Name] != o {
+			return
+		}
+		b.remember(o, owner)
+	} else if old.equal(&s) {
 		return
 	}
 	fresh := s
@@ -244,28 +276,61 @@ func (b *Board) SetScore(o *Objective, owner string, s Score) {
 	}
 }
 
+func (b *Board) remember(o *Objective, owner string) {
+	list := b.byOwner[owner]
+	if len(list) == 0 {
+		// With capacity one, inserting a second objective always makes a
+		// private slice. The shared single entry is never overwritten.
+		b.byOwner[owner] = o.alone[:]
+		b.owners = nil
+		return
+	}
+	i := len(list)
+	for i > 0 && list[i-1].index > o.index {
+		i--
+	}
+	b.byOwner[owner] = slices.Insert(list, i, o)
+}
+
+func (b *Board) forget(o *Objective, owner string) {
+	list := b.byOwner[owner]
+	if len(list) == 1 {
+		delete(b.byOwner, owner)
+		b.owners = nil
+		return
+	}
+	i := slices.Index(list, o)
+	b.byOwner[owner] = slices.Delete(list, i, i+1)
+}
+
 // Reset takes the score of an owner away, or all of them when o is nil.
 func (b *Board) Reset(o *Objective, owner string) {
 	if o != nil {
-		if _, ok := o.scores[owner]; ok {
-			delete(o.scores, owner)
-			if !o.Shown() {
-				return
-			}
-			if !slices.ContainsFunc(b.objectives, func(x *Objective) bool { return x.scores[owner] != nil }) {
-				o = nil
-			}
-			b.watcher.ScoreRemoved(o, owner)
+		if o.scores[owner] == nil || b.byName[o.Name] != o {
+			return
 		}
+		delete(o.scores, owner)
+		b.forget(o, owner)
+		if !o.Shown() {
+			return
+		}
+		if len(b.byOwner[owner]) == 0 {
+			o = nil
+		}
+		b.watcher.ScoreRemoved(o, owner)
+		return
+	}
+	list := b.byOwner[owner]
+	if len(list) == 0 {
 		return
 	}
 	shown := false
-	for _, x := range b.objectives {
-		if _, ok := x.scores[owner]; ok {
-			delete(x.scores, owner)
-			shown = shown || x.Shown()
-		}
+	for _, x := range list {
+		delete(x.scores, owner)
+		shown = shown || x.Shown()
 	}
+	delete(b.byOwner, owner)
+	b.owners = nil
 	if shown {
 		b.watcher.ScoreRemoved(nil, owner)
 	}
@@ -273,13 +338,10 @@ func (b *Board) Reset(o *Objective, owner string) {
 
 // Owners returns the names of everybody with a score, sorted.
 func (b *Board) Owners() []string {
-	all := map[string]bool{}
-	for _, o := range b.objectives {
-		for owner := range o.scores {
-			all[owner] = true
-		}
+	if b.owners == nil {
+		b.owners = slices.Sorted(maps.Keys(b.byOwner))
 	}
-	return slices.Sorted(maps.Keys(all))
+	return slices.Clone(b.owners)
 }
 
 // Teams must not be changed.
@@ -315,6 +377,9 @@ func newTeam(name string) *Team {
 func (b *Board) ChangedTeam(t *Team) { b.watcher.TeamChanged(t, Altered) }
 
 func (b *Board) RemoveTeam(t *Team) {
+	if b.teamByName[t.Name] != t {
+		return
+	}
 	b.teams = slices.DeleteFunc(b.teams, func(x *Team) bool { return x == t })
 	delete(b.teamByName, t.Name)
 	for _, name := range t.members {

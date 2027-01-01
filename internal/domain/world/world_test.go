@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -301,8 +302,68 @@ func TestChangesOfOneTick(t *testing.T) {
 	}
 	a.Relit()
 	w.ClearChanges()
-	if len(w.Changed()) != 0 || a.changes.marks[5] != nil || len(w.touched.spare) != 2 {
+	if len(w.Changed()) != 0 || a.changes.marks != nil || b.changes.marks != nil || len(w.touched.spare) != 2 || len(w.touched.lists) != 2 {
 		t.Fatal("marks were not returned")
+	}
+	for _, list := range w.touched.lists {
+		if slices.ContainsFunc(list, func(m *marks) bool { return m != nil }) {
+			t.Fatal("the next column would get marks of another one")
+		}
+	}
+}
+
+func TestBeforeClear(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	p := geom.BlockPos{X: 1, Y: 20, Z: 1}
+	var seen []bool
+	w.BeforeClear(func() { seen = append(seen, c.Changed(p)) })
+	w.Set(p, stone)
+	w.ClearChanges()
+	w.ClearChanges()
+	if !slices.Equal(seen, []bool{true, false}) {
+		t.Fatalf("the change was there: %v", seen)
+	}
+	w.BeforeClear(nil)
+	if w.ClearChanges(); len(seen) != 2 {
+		t.Fatal("called after the end")
+	}
+}
+
+// TestUnfinishedKeepsMarks changes a chunk that nobody lights, so that what light would have to know stays.
+func TestUnfinishedKeepsMarks(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	c.Status = Partial
+	c.Set(1, 20, 1, stone)
+	w.ClearChanges()
+	if s := c.RelightSections(); !s.Any() || !c.RelightCells(s.Pop()).Has(cell(1, 20, 1)) {
+		t.Fatal("the marks are gone")
+	}
+	w.Remove(c.Pos)
+	if len(w.touched.lists) != 1 || w.touched.lists[0] == nil {
+		t.Fatal("the list was not returned")
+	}
+}
+
+func TestImageHasTheHeights(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	r := seeded(8, 8)
+	for i := range c.Heights {
+		for k := range c.Heights[i] {
+			c.Heights[i][k] = r.Uint64()
+		}
+	}
+	im, seen := NewImage(c, nil), map[uint64]bool{}
+	for _, kind := range kept {
+		if !slices.Equal(im.HeightWords(kind), c.HeightWords(kind)) {
+			t.Errorf("the image has another map %d", kind)
+		}
+		seen[c.HeightWords(kind)[0]] = true
+	}
+	if len(seen) != len(kept) {
+		t.Error("two types share a map")
 	}
 }
 
@@ -633,6 +694,12 @@ func TestHotPathsDoNotAllocate(t *testing.T) {
 	if a := testing.AllocsPerRun(20, round); a != 0 {
 		t.Fatalf("%v allocations for %d reads and %d writes", a, n, 2*n)
 	}
+	listed, err := NewDirectory(testFront(), slots)
+	must(t, err)
+	w.Publish(listed, 0)
+	if a := testing.AllocsPerRun(20, round); a != 0 {
+		t.Fatalf("%v allocations for %d writes that another process may see", a, 2*n)
+	}
 	if raceEnabled {
 		return // sync.Pool drops entries at random then
 	}
@@ -785,6 +852,28 @@ func BenchmarkSet(b *testing.B) {
 		}
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(pos)), "ns/set")
+}
+
+// BenchmarkSetListed is BenchmarkSet while another process may read the world.
+func BenchmarkSetListed(b *testing.B) {
+	w, pos := benchWorld(b)
+	d, err := NewDirectory(testFront(), w.Dim.mem.slots)
+	must(b, err)
+	w.Publish(d, 0)
+	b.ReportAllocs()
+	n := 0
+	for b.Loop() {
+		for _, p := range pos {
+			n++
+			w.Set(p, registry.State(n%9))
+		}
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(pos)), "ns/set")
+}
+
+func testFront() []byte {
+	n := DirectorySize(1 << 20)
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(make([]uint64, n/8)))), n)
 }
 
 func BenchmarkSectionGet(b *testing.B) {

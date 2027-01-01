@@ -22,8 +22,9 @@ type behavior struct {
 	followed func(l *level, p pos, s state, c *placing)
 
 	stands func(l *level, p pos, s state) bool
-	needs  sides // where stands looks, all sides when it is zero
-	slow   bool  // it falls a tick after it lost its hold
+	needs  sides                        // where stands looks, all sides when it is zero
+	leans  func(l *level, s state) face // instead of needs where the state tells the side
+	slow   bool                         // it falls a tick after it lost its hold
 
 	placed   func(l *level, p pos, s, old state, moved bool)
 	removed  func(l *level, p pos, s state, moved bool)
@@ -147,12 +148,21 @@ type sides uint8
 
 func (s sides) has(f face) bool { return s == 0 || s>>f&1 != 0 }
 
+// watches reports whether a change at a side can take the hold of a block away.
+func (k *kind) watches(l *level, s state, side face) bool {
+	if k.stands == nil || k.leans != nil && k.leans(l, s) != side {
+		return false
+	}
+	return k.leans != nil || k.needs.has(side)
+}
+
 const everyDoor = sides(1<<(geom.East+1) - 1)
 
 const (
-	below = sides(1 << geom.Down)
-	above = sides(1 << geom.Up)
-	flat  = sides(1<<geom.North | 1<<geom.South | 1<<geom.West | 1<<geom.East)
+	below   = sides(1 << geom.Down)
+	above   = sides(1 << geom.Up)
+	flat    = sides(1<<geom.North | 1<<geom.South | 1<<geom.West | 1<<geom.East)
+	nowhere = sides(1 << 7) // no side: only who places the block asks whether it stands
 )
 
 // kind is one block of the version.
@@ -176,7 +186,9 @@ type kind struct {
 	delay            int32
 	feature          key.Key
 	switches         bool // it gives power when something works it
+	unheard          bool // sculk does not feel it when hands change it
 	shown            bool // clients draw it with the data of its block entity
+	bare             bool // and hear of a new one that has none
 	lidOpen, lidShut registry.ID
 }
 
@@ -197,7 +209,8 @@ func (b *Blocks) learnKinds() {
 		if k.entity == nil && info.Entity != registry.None {
 			k.entity = plainEntity
 		}
-		k.shown, k.switches = slices.Contains(shownClasses, info.Class), switches[info.Class]
+		k.shown, k.switches, k.unheard = slices.Contains(shownClasses, info.Class), switches[info.Class], unheard[info.Class]
+		k.bare = k.shown && info.Class != "JigsawBlock" && info.Class != "StructureBlock" // these two are never without data
 		b.learnExtra(info, k)
 	}
 	b.learnSupport()

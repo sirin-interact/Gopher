@@ -46,12 +46,6 @@ type Witch struct {
 	care   int32 // ticks until it heals the next raider
 }
 
-func (x *Witch) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Witch); ok {
-		x.drinks, x.singed, x.care = old.drinks, old.singed, old.care
-	}
-}
-
 func witchSpecies() *species {
 	k := monster("witch", []goal{
 		raiderStrikesBack(1, false), huntsPlayers(3, func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 }),
@@ -125,6 +119,11 @@ func witchDrinks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.env.Listener.Potioning(e, nil, Uncorks, &potion) || !alive(e) || m.Dead() {
 		return
 	}
+	s.witchUncorks(e, m, potion)
+}
+
+// witchUncorks makes a witch drink something from now on.
+func (s *Entities) witchUncorks(e *entity.Entity, m *Mob, potion item.Stack) {
 	m.Nature.(*Witch).drinks = witchGulp
 	s.rearm(e, m, MainHand, potion)
 	s.mark(e, "Witch", "DATA_USING_ITEM", true)
@@ -133,10 +132,15 @@ func witchDrinks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.noise(e, noise.Action)
 }
 
-func witchSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+// witchSobers ends that.
+func (s *Entities) witchSobers(e *entity.Entity, m *Mob) {
 	m.Nature.(*Witch).drinks = 0
 	s.mark(e, "Witch", "DATA_USING_ITEM", false)
 	m.Unmodify(s.known.speed, witchDrinking)
+}
+
+func witchSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	s.witchSobers(e, m)
 	if st := m.Gear[MainHand]; s.isItem(st, "minecraft:potion") {
 		s.rearm(e, m, MainHand, item.Stack{})
 		if s.env.Listener.Potioning(e, nil, Drinks, &st) && s.isItem(st, "minecraft:potion") {

@@ -65,6 +65,7 @@ func bearKind(f *farmFinds) *species {
 
 func (x *PolarBear) load(s *Entities, _ *entity.Entity, c *nbt.Compound) { x.Fury.load(s, c) }
 func (x *PolarBear) save(_ *Entities, c *nbt.Compound)                   { x.Fury.save(c) }
+func (x *PolarBear) rereads(_ *Entities, fresh nature)                   { x.Fury = fresh.(*PolarBear).Fury }
 func (x *PolarBear) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "PolarBear", "DATA_STANDING_ID", x.rears)
 }
@@ -91,11 +92,16 @@ func bearRemembers(rank int8) goal {
 		if o == nil {
 			return false
 		}
-		if l := LivingOf(o); l == nil || l.Dead() {
+		if l := LivingOf(o); l == nil || l.Dead() && t.w.s.rule(t.w.room.Level, "minecraft:forgive_dead_players") {
 			x.calmsDown()
 			return false
 		}
-		if reach := t.sight(); t.fair(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
+		if isPlayer(o) && t.blamesAll() {
+			if o = t.anyone(); o == nil {
+				return false
+			}
+		}
+		if reach := t.sight(); t.chooses(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
 			return false
 		}
 		t.aim(o, AtAttacker)

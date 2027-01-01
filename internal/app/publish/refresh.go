@@ -37,17 +37,20 @@ func (p *Publisher) refresh() {
 			continue
 		}
 		var real *buf.Frame // for those who see everything
-		if slices.ContainsFunc(p.viewers, func(v *Viewer) bool { return v.level == s.level && v.Has(s.pos) && p.trusts(v) }) {
+		trusted := false
+		if s.level.veil != nil {
+			s.level.clients(s.pos, func(v *Viewer) {
+				trusted = trusted || p.trusts(v)
+			})
+		}
+		if trusted {
 			raw = nil // real may use the worker to encode a different view
 			if real = w.real(s.level, c); real == nil {
 				later = append(later, s)
 				continue
 			}
 		}
-		for _, v := range p.viewers {
-			if v.level != s.level || !v.Has(s.pos) {
-				continue
-			}
+		s.level.clients(s.pos, func(v *Viewer) {
 			if v.awake {
 				v.Send(&out.BatchStart{})
 			}
@@ -60,7 +63,7 @@ func (p *Publisher) refresh() {
 				v.Send(&out.BatchEnd{Chunks: 1})
 				v.open++
 			}
-		}
+		})
 		if real != nil {
 			real.Release()
 		}

@@ -51,6 +51,7 @@ func (p *dataPrinter) print(v any) text.Text {
 type dataPrinter struct {
 	gap   string // behind commas and colons
 	loud  bool   // bytes in arrays have a capital letter
+	plain bool   // without colours
 	parts []any
 	piece strings.Builder
 	color string
@@ -61,6 +62,9 @@ type dataPrinter struct {
 func (p *dataPrinter) write(color, s string) {
 	if p.full {
 		return
+	}
+	if p.plain {
+		color = ""
 	}
 	if color != p.color {
 		p.flush()

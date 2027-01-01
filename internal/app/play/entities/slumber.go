@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	bedPace  = 0.5
-	bedReach = 2.0  // blocks to the middle of its pillow from which a villager lies down
-	bedLost  = 1.14 // blocks from it at which one that was pushed or carried away wakes up
-	bedLow   = 0.4  // height above the floor of its bed below which one that fell out wakes up
-	upAgain  = 100  // ticks until one that was woken lies down again
-	bedAbove = 1.1  // height above a bed without any place around it at which one gets up
+	bedPace    = 0.5
+	bedReach   = 2.0  // blocks to the middle of its pillow from which a villager lies down
+	bedLost    = 1.14 // blocks from it at which one that was pushed or carried away wakes up
+	bedLow     = 0.4  // height above the floor of its bed below which one that fell out wakes up
+	upAgain    = 100  // ticks until one that was woken lies down again
+	smellEvery = 20   // ticks between two looks of a sleeper for food
+	bedAbove   = 1.1  // height above a bed without any place around it at which one gets up
 
 	visitOdds = 150 // a villager without a bed walks to one in one of so many thoughts
 	leaveOdds = 3   // one of so many strolls that begin under a roof is a long one
@@ -114,7 +115,12 @@ func villagerSleeps(rank int8) goal {
 		_, ok := t.w.s.bedding(t.w.room, x.slumber.bed)
 		return ok && near(t, x.slumber.bed, bedLost) && t.b.Pos.Y > float64(x.slumber.bed.Y)+bedLow
 	}, run: func(t *thought) {
-		if x := t.villager(); !x.slumber.asleep && near(t, x.Mind.Home.Pos, bedReach) {
+		x := t.villager()
+		if x.slumber.asleep { // food draws it out of its bed
+			if (t.e.Age+int32(t.e.ID))%smellEvery == 0 && t.gathersFood(x) {
+				x.larder.lured = t.fetches(x)
+			}
+		} else if near(t, x.Mind.Home.Pos, bedReach) {
 			t.halt()
 			t.plan(deed{do: liesDown, at: middle(x.Mind.Home.Pos)})
 		}
@@ -156,9 +162,12 @@ func villagerVisits(rank int8) goal {
 			return false
 		}
 		w := t.w
-		w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), visitNear, w.s.claimed[homeClaim], false)
-		i := slices.IndexFunc(w.places, func(p places.Place) bool { _, ok := w.s.bedding(w.room, p.At); return ok })
-		x.slumber.visits = i >= 0 && between(middle(w.places[i].At), t.b.Pos) > bedReach*bedReach && t.nears(w.places[i].At, roamPace, visitEnd)
+		var bed [1]places.Place
+		list := w.room.places.Closest(bed[:], blockAt(t.b.Pos), visitNear, w.s.claimed[homeClaim], false, func(p places.Place) bool {
+			_, ok := w.s.bedding(w.room, p.At)
+			return ok
+		})
+		x.slumber.visits = len(list) != 0 && between(middle(list[0].At), t.b.Pos) > bedReach*bedReach && t.nears(list[0].At, roamPace, visitEnd)
 		return x.slumber.visits
 	}, stay: func(t *thought) bool { return t.walking() && t.homeless(t.villager()) }, end: halts}
 }

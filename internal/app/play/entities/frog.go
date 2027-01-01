@@ -79,6 +79,8 @@ func (x *Frog) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Frog) rereads(_ *Entities, fresh nature) { x.Pregnant = fresh.(*Frog).Pregnant }
+
 func (*Frog) show(*Entities, *entity.Entity) {}
 
 func frogSound(_ *Mob, sound string) (key.Key, float32, float32) {
@@ -136,7 +138,7 @@ func (s *Entities) frogFits(o *entity.Entity) bool {
 func (about *shoreline) frogFinds(t *thought) *entity.Entity {
 	x := t.m.Nature.(*Frog)
 	return t.closestOf(about.snacks, frogSight, frogSight, func(o *entity.Entity, _ *Mob) bool {
-		return (x.leaves <= 0 || o.ID != x.missed) && t.w.s.frogFits(o) && between(o.Body.Pos, t.b.Pos) <= frogSight*frogSight && t.fair(o) != nil && t.sees(o)
+		return (x.leaves <= 0 || o.ID != x.missed) && t.w.s.frogFits(o) && between(o.Body.Pos, t.b.Pos) <= frogSight*frogSight && t.chooses(o) != nil && t.sees(o)
 	})
 }
 

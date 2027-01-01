@@ -79,6 +79,7 @@ func testClerk(t *testing.T, version string) {
 	r.says("the refill is due now")
 	look("true", "Alice refills, cancelled: true, minecraft:chests/simple_dungeon")
 	r.command("clerk generous")
+	r.says("the next refill may come") // or the click overtakes the console
 	look("false", "Alice refills, cancelled: true")
 	for start := time.Now(); !strings.Contains(r.output(), "players were here: true"); time.Sleep(time.Second) {
 		if r.command("clerk here"); time.Since(start) > time.Minute {

@@ -2,6 +2,9 @@ package session
 
 import (
 	"cmp"
+	"encoding/binary"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -25,33 +28,114 @@ const (
 
 const hatLayer = 1 << 6 // of in.Settings.SkinParts
 
-func (p *Player) entry() out.InfoEntry {
+func (p *Player) entry(now int64) out.InfoEntry {
 	e := out.InfoEntry{ID: p.profile.ID, Name: cmp.Or(p.tab.name, p.profile.Name), Properties: p.profile.Properties, Mode: int32(p.mode), Listed: true,
 		Latency: p.latency.Load(), Shown: p.tab.shown, Order: p.tab.order, Hat: p.tab.hat}
-	if !p.proof.expired {
-		e.Session = p.proof.session
+	if s := p.proof.session; s != nil && !p.proof.expired {
+		if s.Expired(now) {
+			p.proof.expired = true
+			p.dropBatch()
+		} else {
+			e.Session = s
+		}
 	}
 	return e
 }
 
 func (p *Player) hat() bool { return p.settings.SkinParts&hatLayer != 0 }
 
-// card returns the frame that adds p to the list of a client. It is made once, since everybody who joins needs all of them.
-func (p *Player) card() *buf.Frame {
-	if s := p.proof.session; s != nil && !p.proof.expired && s.Expired(time.Now().UnixMilli()) {
-		p.proof.expired = true
-		p.dropCard()
-	}
-	if p.tab.card == nil {
-		p.tab.card = p.s.opt.Publisher.Frame(&out.PlayerInfo{Mask: tabAll, Entries: []out.InfoEntry{p.entry()}})
-	}
-	return p.tab.card
+const tabBatchSize = 32
+
+// A full batch holds one reference, released when any member changes or leaves.
+// The last, growing part of the list and filtered batches are never cached.
+type tabBatch struct {
+	frame   *buf.Frame
+	expires int64 // earliest expiry of a chat session in the batch
 }
 
-func (p *Player) dropCard() {
-	if p.tab.card != nil {
-		p.tab.card.Release()
-		p.tab.card = nil
+func (p *Player) dropBatch() {
+	if b := p.tab.batch; b != nil && b.frame != nil {
+		b.frame.Release()
+		b.frame = nil
+	}
+	p.tab.batch = nil
+}
+
+func (b *tabBatch) fits(group []*Player, to *Player, now int64) bool {
+	if b == nil || b.frame == nil || now > b.expires || len(group) != tabBatchSize {
+		return false
+	}
+	for _, p := range group {
+		if p.tab.batch != b || !p.listedFor(to) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Player) joinList() {
+	now := time.Now().UnixMilli()
+	// Only the clients already listed get this announcement. The new one
+	// learns of itself exactly once, in the initial list below.
+	p.tell(&out.PlayerInfo{Mask: tabAll, Entries: []out.InfoEntry{p.entry(now)}})
+	p.viewer.SetListed()
+	p.sendList(now)
+	// Latency changes independently of the cached frames.
+	p.viewer.Send(p.s.latencies(p))
+}
+
+// The publisher encodes the message synchronously. Only the encoded bytes
+// survive the next call, even for viewers that take a shared frame later.
+func (s *Service) listMessage(mask uint8, size int) *out.PlayerInfo {
+	m := &s.tabList
+	m.Mask = mask
+	m.Entries = slices.Grow(m.Entries[:0], size)
+	return m
+}
+
+func (p *Player) sendList(now int64) {
+	n := min(tabBatchSize, len(p.s.players))
+	m := p.s.listMessage(tabAll, n)
+	defer clear(m.Entries[:n]) // skins and keys belong to their players
+	for group := range slices.Chunk(p.s.players, tabBatchSize) {
+		if b := group[0].tab.batch; b.fits(group, p, now) {
+			p.viewer.Queue(b.frame)
+			continue
+		}
+		m.Entries = m.Entries[:0]
+		expires := int64(math.MaxInt64)
+		for _, other := range group {
+			if other.listedFor(p) {
+				e := other.entry(now)
+				m.Entries = append(m.Entries, e)
+				if e.Session != nil {
+					expires = min(expires, e.Session.Expires)
+				}
+			}
+		}
+		if len(m.Entries) == 0 {
+			continue
+		}
+		f := p.s.opt.Publisher.Frame(m)
+		if f == nil {
+			// An oversized batch or one bad profile must not hide the rest.
+			if len(m.Entries) > 1 {
+				for i := range m.Entries {
+					p.viewer.Send(&out.PlayerInfo{Mask: tabAll, Entries: m.Entries[i : i+1]})
+				}
+			}
+			continue
+		}
+		p.viewer.Queue(f)
+		if len(m.Entries) < tabBatchSize {
+			f.Release()
+			continue
+		}
+		b := &tabBatch{frame: f, expires: expires}
+		for _, other := range group {
+			other.dropBatch() // a departure may have shifted the groups
+			other.tab.batch = b
+		}
 	}
 }
 
@@ -60,23 +144,13 @@ func (p *Player) listedFor(to *Player) bool {
 	return p.tab.ready && to.tab.ready && !to.viewer.Hides(p.profile.ID)
 }
 
-// introduce puts p on the list of another client.
-func (p *Player) introduce(to *Player) {
-	if !p.listedFor(to) {
-		return
-	}
-	if card := p.card(); card != nil {
-		to.viewer.Queue(card)
-	}
-}
-
 // tabChanged sends some parts of the line of p to everybody who has it.
 func (p *Player) tabChanged(parts uint8) {
 	if p.gone {
 		return
 	}
-	p.dropCard()
-	p.tell(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry()}})
+	p.dropBatch()
+	p.tell(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry(time.Now().UnixMilli())}})
 }
 
 // tell sends m to everybody who has p on the list.
@@ -104,15 +178,13 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 		return
 	}
 	p.tab.name, p.profile.Properties = name, properties
-	p.dropCard()
+	p.dropBatch()
 	if !p.tab.ready { // nobody has seen the player yet
 		return
 	}
 	// Clients read the skin when they first show somebody, so all of them have to begin again, also the one of the player.
 	p.tell(&out.PlayerInfoRemove{IDs: [][16]byte{p.profile.ID}})
-	for _, other := range p.s.players {
-		p.introduce(other)
-	}
+	p.tell(&out.PlayerInfo{Mask: tabAll, Entries: []out.InfoEntry{p.entry(time.Now().UnixMilli())}})
 	p.s.opt.Publisher.Renew(p.level, p.body)
 	if !p.spawn(KeepAttributes | KeepMetadata) {
 		return
@@ -129,31 +201,56 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 	}
 }
 
-// latencies returns the message that brings the latencies of a list up to date, without the players that to does not see.
+// latencies leaves out the players that to does not see.
 func (s *Service) latencies(to *Player) *out.PlayerInfo {
-	m := &out.PlayerInfo{Mask: tabLatency}
+	m := s.listMessage(tabLatency, len(s.players))
 	for _, p := range s.players {
-		if to == nil || !to.viewer.Hides(p.profile.ID) {
+		if p.tab.ready && !to.viewer.Hides(p.profile.ID) {
 			m.Entries = append(m.Entries, out.InfoEntry{ID: p.profile.ID, Latency: p.latency.Load()})
 		}
 	}
 	return m
 }
 
+// mostLists is how many different lists are kept at once to be shared.
+const mostLists = 32
+
+// sendLatencies brings the lists of everybody up to date. Those who have the same players hidden share a frame, because a plugin usually
+// hides somebody from nearly everybody.
 func (s *Service) sendLatencies() {
-	if len(s.players) == 0 {
-		return
-	}
-	all := s.opt.Publisher.Frame(s.latencies(nil))
-	if all == nil {
-		return
-	}
-	defer all.Release()
+	lists := map[string]*buf.Frame{} // by the ids of who is hidden
+	var hidden []entity.ID
+	var name []byte
 	for _, p := range s.players {
+		name = name[:0]
 		if p.viewer.HidesAnybody() {
-			p.viewer.Send(s.latencies(p))
-		} else {
-			p.viewer.Queue(all)
+			hidden = hidden[:0]
+			for id := range p.viewer.Hidden() {
+				if other := s.byID[id]; other != nil {
+					hidden = append(hidden, other.body.ID)
+				}
+			}
+			slices.Sort(hidden)
+			for _, id := range hidden {
+				name = binary.LittleEndian.AppendUint32(name, uint32(id))
+			}
+		}
+		list, known := lists[string(name)]
+		if !known {
+			if len(lists) == mostLists {
+				p.viewer.Send(s.latencies(p))
+				continue
+			}
+			list = s.opt.Publisher.Frame(s.latencies(p))
+			lists[string(name)] = list
+		}
+		if list != nil {
+			p.viewer.Queue(list)
+		}
+	}
+	for _, list := range lists {
+		if list != nil {
+			list.Release()
 		}
 	}
 }
@@ -174,7 +271,7 @@ func (p *Player) Show(e *entity.Entity) {
 		return
 	}
 	p.viewer.Show(e.UUID)
-	if other := p.s.byBody[e.ID]; other != nil {
-		other.introduce(p)
+	if other := p.s.byBody[e.ID]; other != nil && other.listedFor(p) {
+		p.viewer.Send(&out.PlayerInfo{Mask: tabAll, Entries: []out.InfoEntry{other.entry(time.Now().UnixMilli())}})
 	}
 }

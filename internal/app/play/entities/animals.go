@@ -31,13 +31,14 @@ func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
 	if !ok {
 		return
 	}
-	was := m.Baby()
+	was, size := m.Baby(), e.Body.Size
 	if m.Growth = ticks; was == m.Baby() {
 		return
 	}
 	if s.resize(e, m); !was {
 		return
 	}
+	s.spreads(e, m, size)
 	s.outgrows(e)
 	if m.kind != nil && m.kind.grows != nil {
 		m.kind.grows(s, e, m)
@@ -59,7 +60,7 @@ func (s *Entities) outgrows(e *entity.Entity) {
 
 // girth returns how wide a being is that stands, also when it lies dead.
 func (s *Entities) girth(e *entity.Entity, m *Mob) float64 {
-	size, eyes := s.Types.Size(e.Type, s.known.standing, m.Baby())
+	size, eyes := s.built(e, s.known.standing, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size.Width *= float32(x.Size)
 	}
@@ -69,7 +70,7 @@ func (s *Entities) girth(e *entity.Entity, m *Mob) float64 {
 
 // resize follows a change of the age or size of a being.
 func (s *Entities) resize(e *entity.Entity, m *Mob) {
-	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
+	size, eyes := s.built(e, e.Body.Pose, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
 	}
@@ -252,6 +253,8 @@ func (x *Sheep) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Color", int8(x.Color)).PutBool("Sheared", x.Sheared)
 }
 
+func (x *Sheep) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Sheep) }
+
 func (x *Sheep) look() int8 {
 	wool := x.Color
 	if x.Sheared {
@@ -400,6 +403,8 @@ func (x *Chicken) save(_ *Entities, c *nbt.Compound) {
 	c.Put("EggLayTime", x.Egg).PutBool("IsChickenJockey", x.Ridden)
 }
 
+func (x *Chicken) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Chicken) }
+
 func (*Chicken) show(*Entities, *entity.Entity) {}
 
 func broods(t *thought) {
@@ -438,6 +443,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	}
 	if p.Mode == Spectator {
 		s.peep(p, e, t)
+		return false
+	}
+	if s.cools(p, p.Inventory.Get(p.slot(t.Off))) && s.has("minecraft:frostbite") {
 		return false
 	}
 	s.noteClick(p, e, "interaction")
@@ -497,7 +505,9 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
 		return true
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
-		s.waves(p, slot)
+		if s.Types.Info(e.Type).Is("Sheep") {
+			s.waves(p, slot)
+		}
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
@@ -532,7 +542,11 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.data.Hatches(st.Item) == e.Type && s.youngAge(e) != 0:
-		return s.hatchBeside(e, costs)
+		if !s.hatchBeside(e, costs) {
+			return false
+		}
+		s.waves(p, slot)
+		return true
 	}
 	return s.interactWith(p, e, m, t)
 }
@@ -600,6 +614,10 @@ func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, 
 		return false
 	}
 	s.play(e, sound, 1, 1, true)
+	if p.Abilities.Instabuild {
+		p.Inventory.Give(full, p.Held) // each time, unlike buckets
+		return true
+	}
 	return s.swap(p, slot, full)
 }
 
@@ -624,6 +642,7 @@ const savedStew = "stew_effects"
 func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 	st := p.Inventory.Get(slot)
 	if p.Abilities.Instabuild {
+		p.lacks(made)
 		return true
 	}
 	if st.Count--; st.Count <= 0 {
@@ -635,6 +654,16 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 		s.Throw(p, left)
 	}
 	return true
+}
+
+// lacks gives a player in creative something that is not in the inventory yet. What finds no room is gone.
+func (p *Player) lacks(made item.Stack) {
+	for i := range allSlots {
+		if item.Same(p.Inventory.Get(i), made) {
+			return
+		}
+	}
+	p.Inventory.Give(made, p.Held)
 }
 
 // interactWith is what a click on a being does when the item in the hand does nothing.
@@ -681,7 +710,7 @@ func (s *Entities) youngAge(e *entity.Entity) int32 {
 	switch {
 	case info.Is("Zombie"), info.Is("Piglin"), info.Is("Zoglin"):
 		return forever
-	case !info.Is("AgeableMob"), info.Class == "Parrot", info.Class == "Frog", info.Class == "CamelHusk", info.Class == "ZombieHorse" && !s.modernMounts(e):
+	case !info.Is("AgeableMob"), info.Class == "Parrot", info.Class == "Frog", info.Class == "CamelHusk", info.Class == "WanderingTrader", info.Class == "ZombieHorse" && !s.modernMounts(e):
 		return 0
 	}
 	return -childhood

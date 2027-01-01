@@ -6,7 +6,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-const zoglinBabies = 0.2
+const (
+	zoglinBabies    = 0.2
+	zoglinBabyWorth = 5 // no more than a grown one
+)
 
 // Zoglin is what only zoglins have.
 type Zoglin struct {
@@ -31,17 +34,23 @@ func zoglins(lore *netherLore) *species {
 			}
 		},
 		spares: func(t *thought, o *entity.Entity) bool { return t.hoglinLedBy(o) },
-		sound:  netherVoice("zoglin", netherMood, "ambient", "angry", "attack", "hurt", "death"),
+		pays: func(_ *Entities, m *Mob) int32 {
+			if m.Baby() {
+				return zoglinBabyWorth
+			}
+			return usually
+		},
+		sound: netherVoice("zoglin", netherMood, "ambient", "angry", "attack", "hurt", "death"),
 	}
 	return k
 }
 
-// zoglinPicks chooses whom a zoglin hunts: who has struck it, or the closest one of nearly everybody that it saw in its last look. One
-// that carries somebody hunts nobody.
+// zoglinPicks chooses whom a zoglin hunts: who has struck it, or the closest one of nearly everybody that it saw in its last look,
+// which may be whoever it carries.
 func zoglinPicks(t *thought, lore *netherLore) {
 	x := t.m.Nature.(*Zoglin)
 	if around, _ := x.wakes(t); around {
-		o := t.netherBeing(&lore.everyone, t.sight())
+		o := t.netherBeing(&lore.everyone, t.sight(), t.chooses)
 		if p := t.netherPlayer(nil); o == nil || p != nil && between(p.Body.Pos, t.b.Pos) < between(o.Body.Pos, t.b.Pos) {
 			o = p
 		}
@@ -51,7 +60,7 @@ func zoglinPicks(t *thought, lore *netherLore) {
 	x.hunts(t, func(t *thought) (*entity.Entity, Aim) {
 		o := t.known(t.m.Nature.(*Zoglin).near)
 		switch {
-		case o == nil || len(t.e.Riders) > 0:
+		case o == nil:
 			return nil, ""
 		case isPlayer(o):
 			return o, AtPlayer
@@ -65,3 +74,4 @@ func (x *Zoglin) does(m *Mob) key.Key { return netherFights(m) }
 func (*Zoglin) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Zoglin) save(*Entities, *nbt.Compound)                 {}
 func (*Zoglin) show(*Entities, *entity.Entity)                {}
+func (*Zoglin) rereads(*Entities, nature)                     {}

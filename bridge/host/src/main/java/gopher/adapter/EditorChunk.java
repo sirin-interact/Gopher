@@ -181,7 +181,7 @@ public class EditorChunk {
         int revision = Live.region().sectionRevision(world.id(), chunkX, lowest + index, chunkZ);
         Copy known = copies.get(index);
         if (known == null || known.revision != revision) {
-            known = new Copy(revision, numbers(Sections.chars(Live.core().blockSection(world.id(), chunkX, lowest + index, chunkZ))));
+            known = new Copy(revision, numbers(Sections.states(world.id(), chunkX, lowest + index, chunkZ)));
             copies.set(index, known);
         }
         return known.numbers;
@@ -232,7 +232,7 @@ public class EditorChunk {
 
     /** Nobody counts the changes of biomes, so a copy of them is good for one tick. */
     private Copy land(int index) {
-        Copy fresh = new Copy(Live.tick(), Sections.chars(Live.core().blockBiomes(world.id(), chunkX, lowest + index, chunkZ)));
+        Copy fresh = new Copy(Live.tick(), Sections.biomes(world.id(), chunkX, lowest + index, chunkZ));
         biomes.set(index, fresh);
         return fresh;
     }
@@ -255,11 +255,7 @@ public class EditorChunk {
 
     public int[] getHeightMap(Object kind) {
         org.bukkit.HeightMap map = org.bukkit.HeightMap.valueOf(((Enum<?>) kind).name());
-        int[] heights = new int[256];
-        for (int i = 0; i < heights.length; i++) {
-            heights[i] = world.getHighestBlockYAt(chunkX << 4 | i & 15, chunkZ << 4 | i >> 4, map) + 1 - world.getMinHeight();
-        }
-        return heights;
+        return world.heights(chunkX, chunkZ, map);
     }
 
     public Object tile(int x, int y, int z) {

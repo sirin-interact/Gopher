@@ -64,6 +64,11 @@ func (x *IronGolem) save(_ *Entities, c *nbt.Compound) {
 	c.PutBool("PlayerCreated", x.Built)
 }
 
+func (x *IronGolem) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*IronGolem)
+	x.Fury, x.Built = f.Fury, f.Built
+}
+
 func (x *IronGolem) show(s *Entities, e *entity.Entity) {
 	x.cracks = ironGolemCracks(s, e.Logic.(*Mob))
 	bits := int8(0)
@@ -147,7 +152,7 @@ func ironGolemAvenges(rank int8) goal {
 		box, near := entity.Grow(t.b.Box(), ironGolemSide, ironGolemUp, ironGolemSide), []*Player(nil)
 		for _, g := range t.w.humans(nearSight) {
 			p, at := t.w.room.players[g.who], g.at
-			if !entity.Overlap(box, geom.AABB{Min: at, Max: at}) || t.fair(p.Entity) == nil {
+			if !entity.Overlap(box, geom.AABB{Min: at, Max: at}) || t.chooses(p.Entity) == nil {
 				continue
 			}
 			if reach := max(ironGolemNotices*t.visible(p), leastSight); between(at, t.b.Pos) <= reach*reach {
@@ -199,10 +204,10 @@ func ironGolemRages(rank int8) goal {
 			x.calmsDown()
 			return false
 		}
-		if p, _ := t.nearest(); p != nil && t.w.s.rule(l, "minecraft:universal_anger") {
-			o = p.Entity
+		if t.blamesAll() {
+			o = t.closestPlayer()
 		}
-		if reach := t.sight(); t.fair(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
+		if reach := t.sight(); t.chooses(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
 			return false
 		}
 		t.aim(o, AtAttacker)

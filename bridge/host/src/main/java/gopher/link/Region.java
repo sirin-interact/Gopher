@@ -25,6 +25,7 @@ public final class Region {
 
     final MemorySegment memory;
     private Doors doors;
+    private SharedWorlds worlds;
     /** Whether the core has got ops of the server thread since the last one that it has answered. Only for that thread. */
     private boolean unanswered;
 
@@ -56,6 +57,15 @@ public final class Region {
     /** Asks the core for the packets of players. Only once per process. */
     public PacketPort openPackets() throws IOException {
         return new PacketPort(this, doors.open(Layout.PACKET_CHANNEL));
+    }
+
+    void worlds(SharedWorlds worlds) {
+        this.worlds = worlds;
+    }
+
+    /** The blocks of all worlds as the core has them, or null where this process cannot see them and has to ask for copies. */
+    public SharedWorlds worlds() {
+        return worlds;
     }
 
     void unanswered(boolean unanswered) {

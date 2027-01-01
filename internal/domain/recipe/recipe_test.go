@@ -334,6 +334,13 @@ func TestPackSpecials(t *testing.T) {
 			pot = `{"minecraft:pot_decorations":["minecraft:brick","minecraft:angler_pottery_sherd","minecraft:brick","minecraft:brick"]}`
 		}
 		check("pot", b.cells("", "brick", "", "angler_pottery_sherd", "", "brick", "", "brick"), 1, "decorated_pot", pot)
+		cells = b.cells("", "brick", "", "angler_pottery_sherd", "", "brick", "", "brick")
+		cells[3] = with(b.stack("angler_pottery_sherd", 7), `{custom_name:"A",max_stack_size:5,"!rarity":{}}`)
+		cells[7] = with(b.stack("brick", 1), `{rarity:"common"}`) // as all of them
+		if d.Version.Protocol >= 777 {                            // the official 26.3 and 26.4.1 keep all but the count
+			pot = `{"minecraft:pot_decorations":{back:{id:"minecraft:brick"},left:{id:"minecraft:angler_pottery_sherd",components:{"minecraft:custom_name":"A","minecraft:max_stack_size":5,"!minecraft:rarity":{}}},right:{id:"minecraft:brick"},front:{id:"minecraft:brick"}}}`
+		}
+		check("pot with a name on a side", cells, 1, "decorated_pot", pot)
 		cells = b.cells("", "white_dye")
 		cells[0] = with(b.stack("red_shulker_box", 1), `{custom_name:"Box"}`)
 		check("shulker box", cells, 1, "white_shulker_box", `{"minecraft:custom_name":"Box"}`)

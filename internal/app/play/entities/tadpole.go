@@ -46,6 +46,8 @@ func (x *Tadpole) save(_ *Entities, c *nbt.Compound) {
 	note(c, "Age", x.Age, x.Age == 0)
 }
 
+func (x *Tadpole) rereads(_ *Entities, fresh nature) { x.Age = fresh.(*Tadpole).Age }
+
 func (x *Tadpole) show(s *Entities, e *entity.Entity) {
 	locked, _ := e.Extra.Bool("AgeLocked")
 	e.Switch(s.Types.Of(e.Type, "Tadpole", "AGE_LOCKED"), locked)
@@ -93,7 +95,7 @@ func tadpoleLives(t *thought, known *shoreline) {
 	if x.waits > 0 {
 		x.waits--
 	}
-	if t.m.fluids.Water <= 0 && t.b.OnGround {
+	if t.m.fluids.Water <= 0 && t.b.OnGround && t.m.ground.Y {
 		dice := &t.m.mind.dice
 		t.b.Vel = plus(t.b.Vel, geom.Vec3{X: (dice.share()*2 - 1) * tadpoleSlides, Y: tadpoleFlop, Z: (dice.share()*2 - 1) * tadpoleSlides})
 		t.b.OnGround = false

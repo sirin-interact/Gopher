@@ -36,10 +36,13 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	excepted           map[entity.UUID]bool  // for whom the opposite is true
 	Shrugs             func(*Hit)            // hears of hits that come too soon after another one to hurt, may be nil
 	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
+	scaled             float32 // what its scale was when it got its box, 0 for a usual one
+	fitted             uint32  // state of the attributes for which somebody has looked at that
 
 	ailments []ailment       // by id
 	listed   *entity.Entity  // its place in the list of those with effects
@@ -165,23 +168,45 @@ func (s *Entities) Kill(e *entity.Entity) {
 		return
 	}
 	if LivingOf(e) == nil {
-		s.exit(e, entity.Killed)
+		if _, orb := e.Logic.(*Orb); orb {
+			s.exit(e, entity.Killed)
+		} else {
+			s.breaks(e, nil)
+		}
 		return
 	}
 	s.Hurt(e, s.Damage(Killed), 3.4e38)
 }
 
+// breaks ends something without a life, which is heard.
+func (s *Entities) breaks(e, by *entity.Entity) {
+	if s.exit(e, entity.Killed); !alive(e) {
+		s.broken(e, by)
+	}
+}
+
+// broken makes the noise of something that is no more, which 26.3 alone puts down to who has broken it.
+func (s *Entities) broken(e, by *entity.Entity) {
+	if by == nil || s.data.Version.Data != version263 {
+		by = e
+	}
+	s.noiseBy(e, noise.Die, by)
+}
+
 // Ignite sets e on fire for at least the given time.
 func (s *Entities) Ignite(e *entity.Entity, ticks int32) {
-	l := LivingOf(e)
-	if l == nil || s.Types.Info(e.Type).FireImmune {
-		return
+	if LivingOf(e) != nil && !s.Types.Info(e.Type).FireImmune {
+		s.inflame(e, ticks)
 	}
-	if ticks = s.burnsFor(l, ticks); l.Fire >= ticks {
-		return
+}
+
+// inflame is Ignite for a burning arrow, which also lights vehicles and, for a moment, those that fire does not hurt.
+func (s *Entities) inflame(e *entity.Entity, ticks int32) {
+	if l := LivingOf(e); l != nil {
+		ticks = s.burnsFor(l, ticks)
 	}
-	if s.env.Listener.Burning(e, &ticks) && alive(e) {
-		l.Fire = max(l.Fire, ticks)
+	if Fire(e) < ticks && s.env.Listener.Burning(e, &ticks) && alive(e) {
+		SetFire(e, max(Fire(e), ticks))
 	}
 }
 
@@ -221,7 +246,7 @@ func (s *Entities) eye(e *entity.Entity) float32 {
 	if m := bodyOf(e); m != nil {
 		return m.eyes
 	}
-	_, eye := s.Types.Size(e.Type, e.Body.Pose, false)
+	_, eye := s.built(e, e.Body.Pose, false)
 	return eye
 }
 
@@ -391,10 +416,10 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	worn := l.Gear
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
-	l.leaving = false
 	if now := bodyOf(e); now != nil {
 		m, l = now, &now.Living // a plugin may have rewritten it
 	}
+	l.leaving = false
 	if !dies {
 		if alive(e) && l.Dead() {
 			s.SetHealth(e, float32(min(d.Health, l.Value(s.known.maxHealth))))

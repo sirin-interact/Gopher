@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -102,6 +103,8 @@ func (x *Rabbit) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *Rabbit) save(_ *Entities, c *nbt.Compound) { note(c, "MoreCarrotTicks", x.Fed, x.Fed == 0) }
+
+func (x *Rabbit) rereads(_ *Entities, fresh nature) { x.Fed = fresh.(*Rabbit).Fed }
 
 func (x *Rabbit) show(s *Entities, e *entity.Entity) {
 	coat, _ := e.Extra.Int32(rabbitCoat)
@@ -262,6 +265,7 @@ func rabbitNibbles(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	was, _ := r.Blocks.Get(at)
 	if left, ok := s.data.BlockOf(was).With(was, "age", "6"); ok && s.change(e, at, left) {
 		s.happen(r.Level, at, "PARTICLES_AND_SOUND_DESTROY_BLOCK", int32(was))
+		s.noiseAt(e, noise.BlockChange, middle(at))
 	}
 }
 

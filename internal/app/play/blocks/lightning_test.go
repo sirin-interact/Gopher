@@ -56,6 +56,17 @@ func TestLightningLooksForATarget(t *testing.T) {
 	})
 }
 
+func TestLightningStrikesNearPlayersOnly(t *testing.T) {
+	s := newScene(t).floor()
+	s.sky.rain, s.sky.thunder = true, true
+	for x, strikes := range map[float64]bool{8: true, 8 + 127.9: true, 8 - 127.9: true, 8 + 128.1: false, 8 - 128.1: false} {
+		s.crowd.far, s.crowd.flashes = &geom.Vec3{X: x, Y: 300, Z: 8}, nil
+		if s.l.thunder(p3(15, 1, 15)); len(s.crowd.flashes) > 0 != strikes {
+			t.Errorf("lightning in the chunk of 8 8 with a player at %v 8: %v", x, !strikes)
+		}
+	}
+}
+
 func TestThunderstormsStrikeByChance(t *testing.T) {
 	s := newScene(t).floor()
 	s.sky.rain, s.sky.thunder = true, true

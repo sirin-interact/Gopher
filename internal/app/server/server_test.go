@@ -748,6 +748,26 @@ func TestWatchdogEndsAStuckServer(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+// TestWatchdogSeesWhatArrives: a command forces many chunks of new land, which come one after the other.
+func TestWatchdogSeesWhatArrives(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Watchdog = Watchdog{Warn: time.Second, Timeout: 2 * time.Second} })
+	r.runUntilDone()
+	r.onTick(func() {
+		for range 12 {
+			came := make(chan struct{})
+			time.AfterFunc(200*time.Millisecond, func() { close(came) })
+			if err := r.Engine().Wait(t.Context(), came); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+	if log := r.log.String(); strings.Contains(log, "stuck") || len(r.exits) > 0 || len(r.crashReports()) > 0 {
+		t.Errorf("log: %s", log)
+	}
+}
+
 func TestWatchdogLeavesAQuietServerAlone(t *testing.T) {
 	r := newRig(t, func(o *Options) {
 		o.Watchdog = Watchdog{Warn: 500 * time.Millisecond, Every: time.Second, Timeout: 700 * time.Millisecond}

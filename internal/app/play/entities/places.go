@@ -24,18 +24,6 @@ func (s *Entities) Places(l *tick.Level) *places.Map { return s.rooms[l.Index].p
 // LandArrives finds the places of a chunk that was just loaded. It has to be called before its entities enter.
 func (s *Entities) LandArrives(l *tick.Level, c *world.Column) { s.rooms[l.Index].places.Arrive(c) }
 
-// placeKeeper takes over what the tick has done to places before the marks of changed blocks are gone.
-type placeKeeper struct{ s *Entities }
-
-func (placeKeeper) Name() string { return "places" }
-
-func (k placeKeeper) Items(*tick.Tick) int {
-	k.s.followPlaces()
-	return 0
-}
-
-func (placeKeeper) Run(*tick.Tick, int, int) {}
-
 func (s *Entities) followPlaces() {
 	for _, r := range s.rooms {
 		if r != nil {

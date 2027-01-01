@@ -22,6 +22,9 @@ var (
 // usage counts this process and the one that makes terrain.
 func (s *site) usage() plugapi.Usage {
 	own, _ := proc.UsageOf(os.Getpid()) // a system that does not tell takes nothing
+	if shared, _ := s.arena.File(); shared != nil {
+		own.Memory += s.arena.Stats().Committed // which the system does not count as that of one process
+	}
 	helper := s.helper.Usage()
 	return plugapi.Usage{Busy: int64(own.CPU + helper.CPU), Memory: own.Memory + helper.Memory, Most: s.shares.Core()}
 }

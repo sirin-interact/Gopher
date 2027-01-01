@@ -338,6 +338,11 @@ func (g *game) SetHeld(e *entity.Entity, s item.Stack)   { g.SetSlot(e, command.
 
 type editor struct{ *game }
 
+func (g editor) Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool {
+	g.note("clone")
+	return g.Place(l, at, command.Block{State: s}, false)
+}
+
 func (g editor) Place(l *tick.Level, at geom.BlockPos, b command.Block, strict bool) bool {
 	old, ok := l.Blocks.Set(at, b.State)
 	if strict {
@@ -457,6 +462,7 @@ func (l *list) Remove(id string) error {
 	l.entries = slices.Delete(l.entries, l.index(id), l.index(id)+1)
 	return nil
 }
+func (l *list) Empty() bool        { return len(l.entries) == 0 }
 func (l *list) All() []port.Access { return l.entries }
 
 func (g *game) Kick(p Player, reason text.Text) {

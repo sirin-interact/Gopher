@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -67,6 +68,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Server;
 import org.bukkit.Statistic;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
@@ -149,6 +151,36 @@ final class PlayerChecks {
                 && heard(since, "Alice <- everybody"), "all of it");
     }
 
+    /** Plugins may still hold the object of the last visit, which equals the new one. */
+    public static void whoComesBackHearsBroadcasts() throws InterruptedException {
+        Player before = player("Returner");
+        core.quit(before.getEntityId());
+        Player now = player("Returner");
+        Listener nobodyElse = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                event.disallow(PlayerLoginEvent.Result.KICK_OTHER, "here already");
+            }
+        };
+        try {
+            holds(before != now, "another object");
+            int since = core.sent().size();
+            Bukkit.broadcast(Component.text("welcome"));
+            holds(heard(since, "Returner <- welcome"), "after coming back");
+            Bukkit.getPluginManager().registerEvents(nobodyElse, Anybody.PLUGIN);
+            LiveChecks.runtime.plugins().subscriptions().refresh();
+            same(-1, core.join("Returner"));
+            since = core.sent().size();
+            Bukkit.broadcast(Component.text("still"));
+            holds(heard(since, "Returner <- still"), "after a second login was refused");
+            same(List.of(true), Bukkit.getPluginManager().getPermissionSubscriptions(Server.BROADCAST_CHANNEL_USERS).stream()
+                    .filter(before::equals).map(each -> each == now).toList());
+        } finally {
+            HandlerList.unregisterAll(nobodyElse);
+            core.quit(now.getEntityId());
+        }
+    }
+
     /** What an argument finds from the point of view of the console, or null when it complains. */
     private static Object found(ArgumentType<? extends ArgumentResolver<?>> type, String text) {
         try {
@@ -198,6 +230,42 @@ final class PlayerChecks {
         holds(alice.performCommand(command), "a command");
         holds(heard(since, "core command of Alice: gamemode creative"), "allowed");
         alice.setOp(false);
+    }
+
+    /** What sits on a shoulder is in no world, so a plugin gets a copy of it. The fake core lets nothing fly off by itself. */
+    public static void playersCarryAnimals() {
+        Player alice = player("Alice");
+        same(null, alice.getShoulderEntityLeft());
+        Cow cow = world().spawn(new Location(world(), 8, 64, 8), Cow.class);
+        alice.setShoulderEntityLeft(cow);
+        holds(cow.isDead(), "the cow has left the world");
+        holds(alice.getShoulderEntityLeft() instanceof Cow copy && !copy.isValid(), "it sits there");
+        same(null, alice.getShoulderEntityRight());
+        Cow other = world().spawn(new Location(world(), 8, 64, 8), Cow.class);
+        core.extras().answers.put("freeShoulder", other.getEntityId());
+        same(other, alice.releaseLeftShoulderEntity());
+        core.extras().answers.remove("freeShoulder");
+        same(null, alice.releaseRightShoulderEntity());
+        alice.setShoulderEntityLeft(null);
+        same(null, alice.getShoulderEntityLeft());
+    }
+
+    public static void playersSleepAndMendForPlugins() {
+        Player alice = player("Alice");
+        Location bed = new Location(world(), 8, 64, 8);
+        holds(!alice.sleep(bed, false), "the game has refused");
+        same(10, alice.applyMending(10));
+        core.extras().answers.put("lie", 1);
+        core.extras().answers.put("mend", 3);
+        holds(alice.sleep(bed, true), "she sleeps");
+        holds(!alice.sleep(new Location(null, 8, 64, 8), true), "a bed elsewhere");
+        same(3, alice.applyMending(10));
+        int before = alice.getTotalExperience();
+        alice.giveExp(10, true);
+        same(before + 3, alice.getTotalExperience());
+        alice.giveExp(10);
+        same(before + 13, alice.getTotalExperience());
+        core.extras().answers.clear();
     }
 
     /** The core knows whoever sends a command from outside by a number below that of the console. */
@@ -663,6 +731,18 @@ final class PlayerChecks {
             TestRegion.playerInput(Live.region(), id, -1);
             core.keys(id, 0);
         }
+    }
+
+    public static void playersWalkWhereTheirKeysSay() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        for (var held : Map.of(0, List.of(0F, 0F), 1, List.of(1F, 0F), 2, List.of(-1F, 0F), 4, List.of(0F, 1F), 8, List.of(0F, -1F), 1 | 2 | 8, List.of(0F, -1F), 1 | 4, List.of(1F, 1F)).entrySet()) {
+            core.keys(id, held.getKey());
+            same(held.getValue(), List.of(alice.getForwardsMovement(), alice.getSidewaysMovement()));
+        }
+        core.keys(id, 16);
+        same(0F, alice.getUpwardsMovement());
+        core.keys(id, 0);
     }
 
     public static void playerInputIsAValue() {

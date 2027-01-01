@@ -201,7 +201,9 @@ func child(tree *out.Commands, name string) int32 {
 func TestTreeLikeVanilla(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
 		vanilla := vanillaTree(t, g.data)
-		ours := c.Tree(anyone(command.Owner), true)
+		// Normalising parsers for comparison must leave the shared tree intact.
+		tree := c.Tree(anyone(command.Owner), true)
+		ours := &out.Commands{Root: tree.Root, Nodes: slices.Clone(tree.Nodes)}
 		if g.data.Version.Protocol < 779 { // could not say whether whole numbers are centred
 			for i := range ours.Nodes {
 				if p := &ours.Nodes[i].Parser; p.Type == "minecraft:vec2" || p.Type == "minecraft:vec3" {

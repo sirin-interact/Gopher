@@ -24,6 +24,7 @@ const (
 	axolotlRests     = 21   // ticks between two bites
 	axolotlLosesFoes = 16.0 // blocks
 	axolotlHelp      = 100  // ticks of Regeneration for one kill
+	axolotlThanks    = 20.0 // blocks on each side of it in which the killer has to be
 	axolotlMostHelp  = 2400
 	axolotlBlue      = 4
 	axolotlBlueOdds  = 1200
@@ -123,6 +124,11 @@ func (x *Axolotl) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Axolotl) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Axolotl)
+	x.Color, x.Sated = f.Color, f.Sated
+}
+
 func (x *Axolotl) show(s *Entities, e *entity.Entity) {
 	if at := s.Types.Of(e.Type, "Axolotl", "DATA_VARIANT"); x.color() != 0 || int(at) < len(e.Meta) && e.Meta[at] != nil {
 		e.Set(at, x.color())
@@ -156,7 +162,7 @@ func axolotlSees(t *thought, o *entity.Entity, _ *Mob) bool {
 // axolotlFinds returns the closest one that an axolotl sees and hunts.
 func (x *shoreline) axolotlFinds(t *thought) *entity.Entity {
 	near := func(kinds []registry.ID, fits func(*thought, *entity.Entity, *Mob) bool) *entity.Entity {
-		return t.closestOf(kinds, axolotlSight, axolotlSight, func(o *entity.Entity, m *Mob) bool { return fits(t, o, m) && t.fair(o) != nil && t.sees(o) })
+		return t.closestOf(kinds, axolotlSight, axolotlSight, func(o *entity.Entity, m *Mob) bool { return fits(t, o, m) && t.chooses(o) != nil && t.sees(o) })
 	}
 	foe, fish := near(x.hostile, axolotlSees), near(x.prey, axolotlHungers)
 	if foe == nil || fish != nil && between(fish.Body.Pos, t.b.Pos) < between(foe.Body.Pos, t.b.Pos) {
@@ -316,12 +322,12 @@ func axolotlLies(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, begin: lies, stay: lies}
 }
 
-// axolotlHelps thanks the player who has killed what an axolotl fought.
+// axolotlHelps thanks the player nearby who has killed what an axolotl fought.
 func axolotlHelps(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if l := LivingOf(o); l != nil && l.Dead() {
 		by := s.culprit(o, l)
-		if _, ok := s.playerOf(by); ok {
+		if _, ok := s.playerOf(by); ok && entity.Overlap(entity.Grow(e.Body.Box(), axolotlThanks, axolotlThanks, axolotlThanks), by.Body.Box()) {
 			was, _ := LivingOf(by).effect(s.known.regeneration)
 			s.AddEffect(by, Effect{ID: s.known.regeneration, Ticks: min(was.Ticks+axolotlHelp, axolotlMostHelp), Flags: Visible | Icon}, byAxolotl, e)
 			s.RemoveEffect(by, s.known.fatigue, byAxolotl)

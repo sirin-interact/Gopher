@@ -150,6 +150,68 @@ func TestMountsKeepTheirFile(t *testing.T) {
 	})
 }
 
+// TestSavedRuns loads animals that run faster. Files tell of it since 26.4, and it goes on as soon as somebody steers them.
+func TestSavedRuns(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for name, stick := range map[string]string{"pig": "carrot_on_a_stick", "strider": "warped_fungus_on_a_stick"} {
+			run := func(on bool, over, lasts int32) string {
+				return nbt.Format(nbt.NewCompound().PutBool("boosting", on).Put("boost_time", over).Put("boost_time_total", lasts))
+			}
+			saved := func(e *entity.Entity) string {
+				v, _ := b.Save(e).Get("item_based_steering")
+				return nbt.Format(v)
+			}
+			plain, _ := b.tamely(name, 9.5, 0.5)
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			e := b.load(t, name, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, "item_based_steering", nbt.NewCompound().PutBool("boosting", true).Put("boost_time", int32(20)).Put("boost_time_total", int32(60)))
+			m := e.Logic.(*Mob)
+			m.Gear[Saddle] = b.stack("saddle", 1)
+			b.hold(p, stick, 1)
+			b.Mount(p.Entity, e)
+			told := b.Types.Of(e.Type, b.data.Entities[e.Type].Class, "DATA_BOOST_TIME")
+			if !b.has("minecraft:frostbite") {
+				equal(t, name+": runs at once", b.UseItem(p, false), true)
+				m.dash = dash{over: 59, lasts: 60}
+				b.pass(2)
+				equal(t, name+": runs on", m.dash.lasts, int32(60))
+				b.pass(1)
+				equal(t, name+": ends", m.dash.lasts, int32(0))
+				b.pass(1)
+				equal(t, name+": its rider hears of the end", e.Meta[told] == any(int32(0)), false)
+				b.SetDash(e, math.MaxInt32)
+				b.pass(1)
+				equal(t, name+": runs for ever", m.dash, dash{over: 1, lasts: math.MaxInt32})
+				b.exit(e, entity.Discarded)
+				b.exit(p.Entity, entity.Discarded)
+				continue
+			}
+			equal(t, name+": without a run", saved(plain), run(false, 0, 0))
+			equal(t, name+": what its rider hears", e.Meta[told], any(int32(60)))
+			equal(t, name+": runs twice", b.UseItem(p, false), false)
+			rides := func(ticks int) string {
+				for range ticks {
+					b.ride(p, 0, 0, 0)
+					b.pass(1)
+				}
+				return saved(e)
+			}
+			equal(t, name+": later", rides(10), run(true, 30, 60))
+			b.hold(p, "stone", 1)
+			equal(t, name+": without the stick", rides(10), run(true, 30, 60))
+			b.hold(p, stick, 1)
+			equal(t, name+": in the end", rides(31), run(true, 61, 60))
+			equal(t, name+": after the end", rides(3), run(false, 62, 0))
+			equal(t, name+": what its rider hears then", e.Meta[told], any(int32(0)))
+			equal(t, name+": runs again", b.UseItem(p, false), true)
+			b.SetDash(e, math.MaxInt32)
+			equal(t, name+": for ever", rides(1), run(true, 1, math.MaxInt32))
+			for _, e := range []*entity.Entity{e, plain, p.Entity} {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
 // newPlains is a lab with the data of a version and a real world with grass and biomes, where it can rain.
 func newPlains(t *testing.T, version string, sky *testSky) *lab {
 	const side = 48
@@ -1212,13 +1274,13 @@ func TestRiddenPigsLive(t *testing.T) {
 			equal(t, name+": rides", b.Interact(p, e, Touch{}) && p.Vehicle == e.ID, true)
 			equal(t, name+": keeps the stick", p.Inventory.Get(p.Held).Count, int32(1))
 			equal(t, name+": runs", b.UseItem(p, false), true)
-			left, at := m.dash.left, e.Body.Pos
+			over, at := m.dash.over, e.Body.Pos
 			for range 40 {
 				equal(t, name+": moves", b.ride(p, 0.05, 0, 0), true)
 				b.pass(1)
 			}
 			near(t, name+": way", e.Body.Pos.X-at.X, 2)
-			equal(t, name+": ticks of the run", left-m.dash.left, int32(40))
+			equal(t, name+": ticks of the run", m.dash.over-over, int32(40))
 			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 1.5, Y: -200, Z: 0.5}})
 			b.ride(p, 0, 0, 0)
 			b.pass(20)
@@ -1447,7 +1509,7 @@ func TestTwoOnACamel(t *testing.T) {
 			b.pass(2)
 			health := e.Logic.(*Mob).Health
 			b.Attack(q, e)
-			equal(t, "the one behind hits it", e.Logic.(*Mob).Health, health)
+			equal(t, "the one behind hurts it", e.Logic.(*Mob).Health < health, true)
 			b.Dismount(p.Entity)
 			equal(t, "the other takes over", b.ride(q, 0.1, 0, 0), true)
 			for _, x := range []*entity.Entity{e, p.Entity, q.Entity, r.Entity} {
@@ -1555,6 +1617,82 @@ func TestRidersFeelTheFall(t *testing.T) {
 	})
 }
 
+// TestWhoMayFlyFeelsNoFall has players fall on the back of a pig. Those who may fly are not hurt, as when they fall by themselves.
+func TestWhoMayFlyFeelsNoFall(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, flies := range []bool{false, true} {
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			p.Abilities.MayFly = flies
+			e, m := b.put("pig", 0.5, 64, 0.5)
+			m.Dull = true
+			b.Ride(p.Entity, e)
+			m.Fallen = 8
+			b.land(b.rooms[0], e, &e.Body, &m.Living, geom.Vec3{Y: -8}, false)
+			equal(t, "points that a rider loses", 20-p.Health, map[bool]float32{false: 5}[flies])
+			b.exit(e, entity.Discarded)
+			b.exit(p.Entity, entity.Discarded)
+		}
+	})
+}
+
+// TestWhoeverIsCarriedFeelsTheFall has beings fall with others on top, from 5 and from 13 blocks.
+func TestWhoeverIsCarriedFeelsTheFall(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			kinds []string // from the lowest to the highest
+			lost  [2][]float32
+		}{
+			{[]string{"spider", "skeleton"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"ravager", "pillager"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"cow", "pig", "sheep"}, [2][]float32{{2, 2, 2}, {10, 10, 10}}},
+			{[]string{"strider", "zombified_piglin"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"zombie", "zombie"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"horse", "skeleton"}, [2][]float32{{0, 0}, {3, 10}}},
+			{[]string{"camel_husk", "husk"}, [2][]float32{{0, 0}, {3, 10}}},
+			{[]string{"goat", "cow"}, [2][]float32{{0, 2}, {0, 10}}},
+			{[]string{"cow", "goat"}, [2][]float32{{2, 0}, {10, 0}}},
+			{[]string{"cow", "horse"}, [2][]float32{{2, 0}, {10, 3}}},
+			{[]string{"cow", "fox"}, [2][]float32{{2, 0}, {10, 8}}},
+			{[]string{"cow", "chicken"}, [2][]float32{{2, 0}, {10, 0}}},
+			{[]string{"cow", "armor_stand"}, [2][]float32{{2, 0}, {10, 0}}},
+			{[]string{"chicken", "zombie"}, [2][]float32{{0, 0}, {0, 0}}},
+			{[]string{"cat", "cow"}, [2][]float32{{0, 0}, {0, 0}}},
+			{[]string{"iron_golem", "cow"}, [2][]float32{{0, 0}, {0, 0}}},
+		} {
+			for i, high := range []float64{5, 13} {
+				var pile []*entity.Entity
+				for k, kind := range c.kinds {
+					var e *entity.Entity
+					if kind == "armor_stand" {
+						e, _ = b.stand(t, geom.Vec3{X: 0.5, Y: 64 + high, Z: 0.5})
+					} else {
+						var m *Mob
+						e, m = b.put(kind, 0.5, 64+high, 0.5)
+						m.Dull, m.Gear[Head] = true, b.stack("iron_helmet", 1) // nobody burns
+						m.SetBase(b.known.maxHealth, 200)
+						m.Health = 200
+					}
+					if k > 0 {
+						b.Ride(e, pile[k-1])
+					}
+					pile = append(pile, e)
+				}
+				before := make([]float32, len(pile))
+				for k, e := range pile {
+					before[k] = LivingOf(e).Health
+				}
+				b.pass(70)
+				lost := make([]float32, len(pile))
+				for k, e := range pile {
+					lost[k] = before[k] - LivingOf(e).Health
+					b.exit(e, entity.Discarded)
+				}
+				equal(t, fmt.Sprintf("points that %v lose from %v blocks", c.kinds, high), fmt.Sprint(lost), fmt.Sprint(c.lost[i]))
+			}
+		}
+	})
+}
+
 // carrier takes a mount to another level as soon as a player is hurt.
 type carrier struct {
 	Quiet
@@ -1579,7 +1717,7 @@ func TestCamelLeavesInItsFall(t *testing.T) {
 	x := &carrier{b: b, e: e}
 	b.env.Listener = x
 	m.Fallen = 12
-	b.Hurt(e, b.Damage(Fall), 5)
+	b.land(b.rooms[0], e, &e.Body, &m.Living, geom.Vec3{Y: -12}, false)
 	equal(t, "looks as if it sat, and sits", [2]bool{x.to.Body.Pose == b.Types.Pose("sitting"), m.Nature.(*Camel).Since < 0}, [2]bool{true, true})
 }
 
@@ -2138,6 +2276,26 @@ func TestStridersFreeze(t *testing.T) {
 			t.Errorf("%v points in 5 seconds in water", lost)
 		}
 		b.exit(p.Entity, entity.Discarded)
+	})
+}
+
+func TestStridersFreezeOnOtherMounts(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(8, 64, -4, 16, 64, 4, "lava")
+		for _, name := range []string{"oak_boat", "minecart", "armor_stand", "pig", "horse"} {
+			for _, lava := range []bool{false, true} {
+				if lava && (name == "oak_boat" || name == "minecart") { // they burn
+					continue
+				}
+				v := b.load(t, name, geom.Vec3{X: map[bool]float64{false: 2.5, true: 12.5}[lava], Y: 64, Z: 0.5}, "NoAI", int8(1), "NoGravity", int8(1), "Invulnerable", int8(1))
+				e, m := b.put("strider", v.Body.Pos.X, 64, 0.5)
+				b.Mount(e, v)
+				b.pass(4)
+				equal(t, fmt.Sprintf("cold on a %s, in lava %v", name, lava), m.Nature.(*Strider).cold, !lava || name != "pig")
+				b.exit(e, entity.Discarded)
+				b.exit(v, entity.Discarded)
+			}
+		}
 	})
 }
 

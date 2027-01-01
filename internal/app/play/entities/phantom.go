@@ -94,6 +94,11 @@ func (x *Phantom) save(_ *Entities, c *nbt.Compound) {
 	skyNote(c, "anchor_pos", x.Anchor, x.anchored)
 }
 
+func (x *Phantom) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Phantom)
+	x.Size, x.Anchor, x.anchored = f.Size, f.Anchor, f.anchored
+}
+
 func (x *Phantom) show(s *Entities, e *entity.Entity) {
 	s.hint(e, "Phantom", "ID_SIZE", x.Size, int32(0))
 }
@@ -131,7 +136,7 @@ func phantomHunts(rank int8) goal {
 				continue
 			}
 			reach := phantomSight * t.visible(p)
-			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && d.Squared() <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && d.Squared() <= reach*reach && t.chooses(p.Entity) != nil && t.sees(p.Entity) {
 				best = p.Entity
 			}
 		}

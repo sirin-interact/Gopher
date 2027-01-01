@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -23,6 +24,37 @@ func TestPausesEndWithALife(t *testing.T) {
 	equal(t, "throws in the next life", b.UseItem(p, false), true)
 }
 
+func TestClientsHearThatPausesAreOver(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	told := func() (list []out.Cooldown) {
+		for _, m := range c.got {
+			if x, ok := m.(*out.Cooldown); ok {
+				list = append(list, *x)
+			}
+		}
+		c.got = nil
+		return list
+	}
+	same := func(about string, want ...out.Cooldown) {
+		t.Helper()
+		if got := told(); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", about, got, want)
+		}
+	}
+	b.SetCooldown(p, "minecraft:ender_pearl", 20)
+	b.SetCooldown(p, "minecraft:wind_charge", 10)
+	same("at first", out.Cooldown{Group: "minecraft:ender_pearl", Ticks: 20}, out.Cooldown{Group: "minecraft:wind_charge", Ticks: 10})
+	b.pass(9)
+	same("after 9 ticks")
+	b.pass(1)
+	same("after 10 ticks", out.Cooldown{Group: "minecraft:wind_charge"})
+	b.pass(10)
+	same("after 20 ticks", out.Cooldown{Group: "minecraft:ender_pearl"})
+	b.pass(20)
+	same("later")
+}
+
 func TestEndlessPauses(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -30,6 +62,31 @@ func TestEndlessPauses(t *testing.T) {
 	p.Age = 100
 	b.SetCooldown(p, "minecraft:snowball", math.MaxInt32)
 	equal(t, "throws during a pause", b.UseItem(p, false), false)
+}
+
+// TestPausesBetweenClicks feeds and rides with what cools down. Since 26.4 the hand that holds it does nothing.
+func TestPausesBetweenClicks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		works := !b.has("minecraft:frostbite")
+		cow, m := b.put("cow", 1.5, 64, 0.5)
+		pig, _ := b.tamely("pig", 0.5, 1.5)
+		b.hold(p, "ender_pearl", 5)
+		p.Inventory.Set(inventorySlots[OffHand], b.stack("wheat", 5))
+		b.SetCooldown(p, "minecraft:ender_pearl", 20)
+		b.Interact(p, cow, Touch{Off: true})
+		equal(t, "eats out of the other hand", m.Love > 0, true)
+		b.Interact(p, pig, Touch{})
+		equal(t, "rides with a pearl in the hand", p.Vehicle == pig.ID, works)
+		b.Dismount(p.Entity)
+		m.Love = 0
+		b.SetCooldown(p, "minecraft:wheat", 20)
+		b.Interact(p, cow, Touch{Off: true})
+		equal(t, "eats what cools down", m.Love > 0, works)
+		b.pass(20)
+		b.Interact(p, pig, Touch{})
+		equal(t, "rides later", p.Vehicle == pig.ID, true)
+	})
 }
 
 func TestTheDeadLetGoOfTheirItem(t *testing.T) {

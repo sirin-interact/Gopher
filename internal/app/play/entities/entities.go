@@ -28,6 +28,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Env is what the package needs from the rest of the server. Workers call Items, Rules, Sky and Active at the same time.
@@ -120,6 +121,8 @@ type Feeling interface {
 	// Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
 	Reacts(block registry.ID) (inside, under, hit bool)
 	Inside(l *tick.Level, e *entity.Entity)
+	// Through tells the strings on a straight way that an entity has gone along it within one tick.
+	Through(l *tick.Level, e *entity.Entity, from, to geom.Vec3)
 	Step(l *tick.Level, at geom.BlockPos, e *entity.Entity)
 	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
 	// Strike tells a block that a projectile has hit it.
@@ -188,18 +191,20 @@ type Entities struct {
 	feigns    []entity.Slot // of who can play dead
 	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
-	classes   map[string][]registry.ID    // entity types that extend a class
-	warmed    []bool                      // never freeze, by entity type
-	lawn      []bool                      // grass, by block
-	pasture   []bool                      // and mycelium
-	fodder    []bool                      // what sheep eat, by block
-	tracks    []*track                    // by state
-	glides    bool                        // the experiment for minecarts is on
-	living    entity.Kinds                // types of all that can push a minecart then
+	classes   map[string][]registry.ID // entity types that extend a class
+	warmed    []bool                   // never freeze, by entity type
+	lawn      []bool                   // grass, by block
+	pasture   []bool                   // and mycelium
+	fodder    []bool                   // what sheep eat, by block
+	tracks    []*track                 // by state
+	glides    bool                     // the experiment for minecarts is on
+	living    entity.Kinds             // types of all that can push a minecart then
+	villagers entity.Kinds
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
 	customs   customs                     // of villagers
 	book      *places.Book
+	bells     *world.BlockSet
 	claimed   [claimKinds]places.Kinds // what villagers claim, by claim
 	folk      []villagerPart
 	village   folkBlocks        // what villagers look for
@@ -231,6 +236,7 @@ type Entities struct {
 	protected *entity.Entity            // the last one that the listener let nobody hurt
 	raided    func(*entity.Entity) bool // or nil
 	byBody    map[entity.ID]*Player
+	byProfile map[entity.UUID]*Player
 	traps     []trap
 	hangings  hangings
 	stands    stands
@@ -239,6 +245,7 @@ type Entities struct {
 	scout    worker // of the tick goroutine
 	turns    int32  // of the beings that look for a way
 	clock    uint64 // ticks since the start
+	frozen   bool   // only players move in this tick
 	listened uint64 // the same without those in which time stood still
 	rand     *rand.Rand
 	striking bool             // a player hits somebody right now
@@ -294,15 +301,15 @@ type room struct {
 
 	moon float64
 
-	ridden []entity.ID      // everything with riders
-	still  []*entity.Entity // happy ghasts that carry everything
-	leads  map[entity.ID]*lead
-	tied   []*lead // the same in the order they came
-	gloom  gloom
-	zone   zone
-	census census
-	comers []tick.Intent // who wants to appear in this tick
-	keen   keen
+	ridden        []entity.ID      // everything with riders
+	still         []*entity.Entity // happy ghasts that carry everything
+	leads         map[entity.ID]*lead
+	tied          []*lead // the same in the order they came
+	gloom         gloom
+	zone          zone
+	census        census
+	comers        []tick.Intent // who wants to appear in this tick
+	keen, raiders *entity.Group
 
 	places *places.Map
 	number uint32                   // of this level among all that there have been, from 1
@@ -323,7 +330,8 @@ func New(env Env) (*Entities, error) {
 	}
 	s := &Entities{
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
-		byName: map[key.Key]*room{}, met: map[entity.UUID]visit{}, byBody: map[entity.ID]*Player{}, files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		byName: map[key.Key]*room{}, met: map[entity.UUID]visit{}, byBody: map[entity.ID]*Player{}, byProfile: map[entity.UUID]*Player{},
+		files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
@@ -335,6 +343,7 @@ func New(env Env) (*Entities, error) {
 		s.env.Spells = noSpells{}
 	}
 	s.book = places.NewBook(env.Data)
+	s.bells = world.NewBlockSet(s.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:bell" })
 	s.findAttributes()
 	s.readDamageTypes()
 	s.readGear()
@@ -350,6 +359,7 @@ func New(env Env) (*Entities, error) {
 	s.readMannequins()
 	s.readTracks()
 	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
+	s.villagers = entity.KindsOf(s.classes["Villager"])
 	s.readBuckets()
 	s.readSiegeHour()
 	if err := s.readBreeds(); err != nil {
@@ -426,7 +436,11 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	r.number = s.opened
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
 	r.ents.Firm, r.ents.Blunt, r.ents.Stops = s.known.firm, s.known.vessels, r.stops
+	r.keen, r.raiders = r.ents.Track(s.classes["Warden"]), r.ents.Track(s.classes["Raider"])
 	r.places = places.NewMap(s.book, l.Blocks)
+	if w, ok := l.Blocks.(*world.World); ok {
+		w.BeforeClear(r.places.Follow)
+	}
 	r.now.Clock = func(clock key.Key) int64 { return s.DayTime(l, clock) }
 	r.learnNow(s)
 	r.settle(s, s.settingsOf(l))
@@ -493,7 +507,6 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"visitors", s.tickVisitors}))
 	e.AddCommit(tick.Entities, system{"owed places", s.tickOwed})
-	e.AddLight(placeKeeper{s})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

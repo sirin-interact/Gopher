@@ -13,6 +13,7 @@ import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -24,6 +25,8 @@ import org.bukkit.util.Vector;
 
 /** What flies, and who sent it. */
 public final class ProjectileTraits {
+    private static final String GOES_OFF = "goOff";
+
     private ProjectileTraits() {}
 
     public static ProjectileSource getShooter(HostEntity self) {
@@ -37,6 +40,20 @@ public final class ProjectileTraits {
 
     public static UUID getOwnerUniqueId(HostEntity self) {
         return FieldTable.uuid(self.field("Owner"));
+    }
+
+    public static void hitEntity(HostEntity self, Entity entity) {
+        self.order("hit", entity.getEntityId());
+    }
+
+    /** The core does not care where on its body something is hit. */
+    public static void hitEntity(HostEntity self, Entity entity, Vector from) {
+        hitEntity(self, entity);
+    }
+
+    /** For the API nobody hits what a plugin hides from him. */
+    public static boolean canHitEntity(HostEntity self, Entity entity) {
+        return !(getShooter(self) instanceof Player shooter && !shooter.canSee(entity)) && self.did("canHit", entity.getEntityId());
     }
 
     private static HostStack item(HostEntity self, String field, Material usual) {
@@ -151,6 +168,18 @@ public final class ProjectileTraits {
 
         public static Collection<PotionEffect> getEffects(HostEntity self) {
             return getPotionMeta(self).getAllEffects();
+        }
+
+        public static void splash(HostEntity self) {
+            self.order(GOES_OFF, Compound.EMPTY);
+        }
+    }
+
+    public static final class OfWindCharge {
+        private OfWindCharge() {}
+
+        public static void explode(HostEntity self) {
+            self.order(GOES_OFF, Compound.EMPTY);
         }
     }
 

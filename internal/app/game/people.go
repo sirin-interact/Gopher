@@ -149,12 +149,6 @@ func (g bodies) Place(saved *nbt.Compound) session.Place {
 	return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
 }
 
-// start is a place at the spawn of the world.
-func (g *Game) start() entities.Place {
-	l, info := g.main().level, g.levels.info
-	return entities.Place{Level: l, Pos: g.entities.FindSpawn(l, info.Spawn), Rot: info.SpawnRot}
-}
-
 // Save returns the data of a player. Of somebody who leaves it also has what was on the cursor and in the crafting grid.
 func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
@@ -581,7 +575,11 @@ func (g *Game) respawn(p *person) {
 	}
 	g.returning[id] = g.thisTick()
 	had := p.body.Home != nil
-	g.reachHome(p.body, func(err error) {
+	reach := func(done func(error)) { g.reachHome(p.body, done) }
+	if !had {
+		reach = g.reachHaven
+	}
+	reach(func(err error) {
 		if delete(g.returning, id); p.session.Gone() || !p.body.Dead() {
 			return
 		}
@@ -593,7 +591,7 @@ func (g *Game) respawn(p *person) {
 	})
 }
 
-// revive brings somebody back at its bed or anchor, or at the spawn when it has none any more.
+// revive brings somebody back at its bed or anchor, or at a spawn when it has none any more.
 func (g *Game) revive(p *person, had bool) {
 	if p.screen.Close(container.Died); !p.here {
 		return // a plugin that has heard of the window has sent the player away
@@ -604,7 +602,7 @@ func (g *Game) revive(p *person, had bool) {
 			g.blocks.SpendAnchor(to.Level, p.body.Home.Pos)
 		}
 	} else {
-		if to = g.start(); had && p.body.Home == nil {
+		if to = g.comeback(); had && p.body.Home == nil {
 			p.Send(&out.Event{Code: eventNoReturn})
 			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
 		}
@@ -614,6 +612,7 @@ func (g *Game) revive(p *person, had bool) {
 			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
 		}
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
+		// Only the level decides, as on Paper: who dies in a hardcore world of a plugin lives on.
 		if g.levels.info.Hardcore && !p.session.Gone() && g.setMode(p, entities.Spectator, entities.ModeByDeath) && g.data.Version.Protocol < protocol26_2 {
 			Office{g}.SetRule("minecraft:spectators_generate_chunks", 0)
 		}

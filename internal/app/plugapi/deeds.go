@@ -33,6 +33,9 @@ func (o ops) BlockOrder(w int32, p geom.BlockPos, what string, v any) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	if what == "hums" && o.api.game.Encounters != nil {
+		return o.api.game.Encounters.Hums(l, p), nil
+	}
 	answer, ok := o.api.game.Works.Order(l, p, what, asked(v))
 	if !ok {
 		return none(), nil

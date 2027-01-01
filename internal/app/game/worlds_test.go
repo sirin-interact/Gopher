@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -55,7 +56,8 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	}
 	s := a.worlds[w.Key]
 	if s == nil {
-		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty}}
+		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty, Hardcore: w.Hardcore},
+			Structures: w.Structures, BonusChest: w.BonusChest}
 		a.worlds[w.Key] = s
 	}
 	made := *s
@@ -158,14 +160,70 @@ func TestWorldsShareTheTimeWhenTheOwnerWantsIt(t *testing.T) {
 	})
 }
 
+func TestWorldsKnowWhetherTheyGetStructures(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	bare, built := arena(stoneFloor), arena(stoneFloor)
+	built.Key, built.Name, built.Structures = "minecraft:built", "Built", true
+	for w, want := range map[*tick.Level]bool{r.create(bare): false, r.create(built): true} {
+		r.do(func() {
+			if about := (realm{r.Game}).About(w); about.Structures != want || about.BonusChest {
+				t.Errorf("the world is %+v", about)
+			}
+		})
+	}
+	r.do(func() {
+		if !(realm{r.Game}).About(r.main().level).Structures {
+			t.Error("the first world gets none, though its settings do not say so")
+		}
+	})
+}
+
+// TestPluginsChooseWhichWorldsGetStructures, whatever the first world has.
+func TestPluginsChooseWhichWorldsGetStructures(t *testing.T) {
+	const villages = `flat;{"layers":[{"block":"stone","height":10}],"biome":"plains","structure_overrides":["villages"]}`
+	for _, first := range []bool{true, false} {
+		d := newDisk(testData())
+		if _, err := d.levels.Open(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		d.put(genSettings, d.saved(genSettings).PutBool("generate_structures", first))
+		if err := d.levels.Close(); err != nil {
+			t.Fatal(err)
+		}
+		a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+		r := start(t, d, func(o *Options) { o.Levels, o.Terrain = a, &guide{bedrock: stateOf(d.data, "minecraft:stone")} })
+		for i, gen := range []string{villages, stoneFloor, "normal"} {
+			for _, wanted := range []bool{true, false} {
+				name := fmt.Sprintf("arena_%d_%t", i, wanted)
+				l := r.create(plugapi.NewWorld{Key: "minecraft:" + name, Name: name, Gen: gen, Structures: wanted})
+				found := make(chan bool, 1)
+				r.do(func() {
+					maker, err := r.levels.generator(l.Dim)
+					if _, layers := maker.(*chunks.Flat); err != nil || layers != (gen != "normal" && !wanted) {
+						t.Errorf("first %t, wanted %t: %s is made by %T, %v", first, wanted, gen, maker, err)
+					}
+					r.locator().Locate(l, geom.BlockPos{}, false, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { found <- at != nil })
+				})
+				if <-found != wanted {
+					t.Errorf("first %t, wanted %t: somebody looks for a village in %s and is told otherwise", first, wanted, gen)
+				}
+			}
+		}
+		r.stop(server.ExitOK)
+	}
+}
+
 func TestAWorldComesAndGoes(t *testing.T) {
 	r, a := startWithAtlas(t)
 	c := r.join("Steve")
 	l := r.create(arena(stoneFloor))
 	r.do(func() {
 		about := realm{r.Game}.About(l)
-		if about.Name != "Arena" || about.Type != "flat" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" || about.Spawn != (geom.BlockPos{Y: 10}) {
+		if about.Name != "Arena" || about.Type != "flat" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" {
 			t.Errorf("the world is %+v", about)
+		}
+		if at, _ := (realm{r.Game}).Spawn(l); at != (geom.BlockPos{Y: 10}) {
+			t.Errorf("its spawn is at %v", at)
 		}
 		if d := (rules{r.Game}); d.Difficulty(l) != easy || d.Difficulty(r.main().level) == easy {
 			t.Error("the difficulty belongs to all worlds")
@@ -229,13 +287,49 @@ func TestAWorldComesAndGoes(t *testing.T) {
 	}
 	again := r.create(plugapi.NewWorld{Key: "minecraft:arena", Name: "Arena", Seed: 9, Gen: "normal"})
 	r.do(func() {
-		if about := (realm{r.Game}).About(again); about.Seed != 5 || about.Spawn.X != 3 || again.Index == l.Index {
+		if about, at := (realm{r.Game}).About(again), r.land(again).own.Spawn; about.Seed != 5 || at.X != 3 || again.Index == l.Index {
 			t.Errorf("the world came back as %+v", about)
 		}
 		if _, err := r.chunks.Load(context.Background(), again, geom.ChunkPos{X: 5}, true); err != nil {
 			t.Error(err)
 		}
 	})
+}
+
+// TestDimensionsWithoutASpawnGetOne is about the folders of the vanilla server, whose level.dat has only the spawn of the first world.
+func TestDimensionsWithoutASpawnGetOne(t *testing.T) {
+	d, h := newDisk(testData()), &host{own: "greet"}
+	r := startWithHost(t, d, h, nil)
+	moves := hear[event.SpawnMoved](h, nil)
+	at, look := geom.BlockPos{X: 3, Y: 40, Z: -5}, geom.Rot{Yaw: 90}
+	var first geom.BlockPos
+	check := func(r *rig, when string) {
+		t.Helper()
+		nether := r.lands[1].level
+		if now, turned := (realm{r.Game}).Spawn(nether); now != at || turned != look || !(realm{r.Game}).About(nether).Begun {
+			t.Errorf("%s the spawn is at %v, %v", when, now, turned)
+		}
+		if now, _ := (realm{r.Game}).Spawn(r.main().level); now != first {
+			t.Errorf("%s the spawn of the first world is at %v, not at %v", when, now, first)
+		}
+	}
+	r.do(func() {
+		first, _ = realm{r.Game}.Spawn(r.main().level)
+		nether := r.lands[1].level
+		if now, _ := (realm{r.Game}).Spawn(nether); now != first {
+			t.Errorf("before a plugin chooses the spawn is at %v", now)
+		}
+		for range 2 {
+			spawns{r.Game}.SetWorldSpawn(nether, at, look)
+			check(r, "after that")
+		}
+		if len(*moves) != 1 || placeOf((*moves)[0].Was) != first {
+			t.Errorf("the plugins have heard %+v", *moves)
+		}
+	})
+	r.stop(server.ExitOK)
+	r = start(t, d, nil)
+	r.do(func() { check(r, "after a restart") })
 }
 
 // slowAtlas notes every file and takes its time for each.
@@ -475,6 +569,64 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 			t.Errorf("new plugins were asked for %q", h.lines)
 		}
 	})
+}
+
+// TestGeneratorsChooseTheSpawnOnce: a plugin that makes the chunks says where players begin, but only in a new world.
+func TestGeneratorsChooseTheSpawnOnce(t *testing.T) {
+	d, under, asked := newDisk(testData()), "", 0
+	stone := stateOf(d.data, "minecraft:stone")
+	h := &host{under: &under}
+	h.On(event.KindChunkGenerate, func(e event.Event) {
+		e.(*event.ChunkGenerate).Sections = [][]byte{{byte(stone), byte(stone >> 8)}}
+	})
+	h.added = func(name string) { // does what the plugin host does
+		if strings.HasSuffix(name, "_nether") {
+			return
+		}
+		begun, err := h.core.WorldGet(0, "begun")
+		if err != nil {
+			t.Error(err)
+		}
+		if begun == int8(0) {
+			asked++
+			if err := h.core.WorldSet(0, "spawn", nbt.NewCompound().Put("pos", []int32{20, 40, 20})); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	begin := func() *rig {
+		return startWithHost(t, d, h, func(o *Options) {
+			world := o.World
+			o.World = func(k key.Key, name string) World {
+				w := world(k, name)
+				if k == overworld {
+					w.Generator = "Plots:big"
+				}
+				return w
+			}
+		})
+	}
+	spawn := func(r *rig, when string, want geom.BlockPos) {
+		t.Helper()
+		r.do(func() {
+			if at := r.levels.info.Spawn; at != want {
+				t.Errorf("%s the spawn is at %v, want %v", when, at, want)
+			}
+		})
+	}
+	r, chosen := begin(), geom.BlockPos{X: 5, Y: 30, Z: 6}
+	spawn(r, "in the beginning", geom.BlockPos{X: 20, Y: 40, Z: 20})
+	r.must("setworldspawn 5 30 6")
+	r.do(func() {
+		_, open, _ := r.Parts()
+		open.Announce()
+	})
+	spawn(r, "with new plugins", chosen)
+	r.stop(server.ExitOK)
+	spawn(begin(), "after a restart", chosen)
+	if asked != 1 {
+		t.Errorf("the generator has chosen the spawn %d times", asked)
+	}
 }
 
 // TestWorldsLeaveNothingBehind makes and unloads the same worlds again and again, with chunks, bodies and tickets in them.

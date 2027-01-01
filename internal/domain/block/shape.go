@@ -1,6 +1,7 @@
 package block
 
 import (
+	"iter"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -181,7 +182,8 @@ func touching(b geom.AABB, side geom.Face) (Rect, bool) {
 	return Rect{b.Min.Z, b.Min.Y, b.Max.Z, b.Max.Y}, b.Max.X >= 1
 }
 
-// Covers reports whether the boxes hide a part of a face. The boxes of more belong to the block on the other side.
+// Covers reports whether the boxes hide a part of a face. The boxes of more belong to the block on the other side. Table.Hides and
+// Table.Sealed know the answers for the shapes of a version.
 func Covers(r Rect, side geom.Face, boxes, more []geom.AABB) bool {
 	if r.A0 >= r.A1 || r.B0 >= r.B1 {
 		return true
@@ -202,16 +204,46 @@ func Covers(r Rect, side geom.Face, boxes, more []geom.AABB) bool {
 	return false
 }
 
-// Sealed reports whether nothing flows between a block and its neighbour at a side.
-func (t *Table) Sealed(s, beside registry.State, side geom.Face) bool {
-	a, b := t.Walls(s), t.Walls(beside)
-	return (len(a) > 0 || len(b) > 0) && Covers(Whole, side, a, b)
-}
-
 // Stretch makes a box longer in a direction, so that it holds its whole way.
 func Stretch(b geom.AABB, x, y, z float64) geom.AABB {
 	b.Min.X, b.Max.X = b.Min.X+min(x, 0), b.Max.X+max(x, 0)
 	b.Min.Y, b.Max.Y = b.Min.Y+min(y, 0), b.Max.Y+max(y, 0)
 	b.Min.Z, b.Max.Z = b.Min.Z+min(z, 0), b.Max.Z+max(z, 0)
 	return b
+}
+
+const (
+	farthest = 64 // blocks, more than anything gets in a tick
+	skin     = 1e-5
+)
+
+// Reached returns the corners of the blocks that a box is in. To touch one is not enough.
+func Reached(b geom.AABB) (from, to geom.BlockPos) {
+	return At(geom.Vec3{X: b.Min.X + skin, Y: b.Min.Y + skin, Z: b.Min.Z + skin}), At(geom.Vec3{X: b.Max.X - skin, Y: b.Max.Y - skin, Z: b.Max.Z - skin})
+}
+
+// Along yields each block near the straight way of a box once, or none when it is too long for one tick.
+func Along(b geom.AABB, way geom.Vec3) iter.Seq[geom.BlockPos] {
+	return func(yield func(geom.BlockPos) bool) {
+		long := max(abs(way.X), abs(way.Y), abs(way.Z))
+		if !(long <= farthest) {
+			return
+		}
+		n := max(math.Ceil(long), 1)
+		x, y, z := way.X/n, way.Y/n, way.Z/n
+		was, last := geom.BlockPos{}, geom.BlockPos{X: -1} // nothing is in there
+		for i := range int(n) {
+			from, to := Reached(Stretch(Shift(b, x*float64(i), y*float64(i), z*float64(i)), x, y, z))
+			for p := from; p.Y <= to.Y; p.Y++ {
+				for p.Z = from.Z; p.Z <= to.Z; p.Z++ {
+					for p.X = from.X; p.X <= to.X; p.X++ {
+						if seen := p.X >= was.X && p.X <= last.X && p.Y >= was.Y && p.Y <= last.Y && p.Z >= was.Z && p.Z <= last.Z; !seen && !yield(p) {
+							return
+						}
+					}
+				}
+			}
+			was, last = from, to
+		}
+	}
 }

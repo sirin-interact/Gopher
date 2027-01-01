@@ -33,6 +33,8 @@ type Wild struct {
 	Visit func(l *tick.Level, at geom.ChunkPos, done func(error))
 	// Team names the team of an entity, "" for none. It is asked while beings think, on several goroutines at once.
 	Team func(*entity.Entity) string
+	// Shove reports whether the teams of two entities let them push each other. Nil lets everybody. It is asked like Team.
+	Shove func(a, b *entity.Entity) bool
 	// Join puts a new being into the team of another one, if that has any. It is asked on the tick goroutine.
 	Join func(e, of *entity.Entity)
 }
@@ -47,6 +49,7 @@ const (
 	Sheared   Reason = "SHEARED"
 	Grown     Reason = "METAMORPHOSIS"
 	Jockey    Reason = "JOCKEY"
+	Mounted   Reason = "MOUNT"
 	Called    Reason = "REINFORCEMENTS"
 	Conjured  Reason = "SPELL"
 	Emerged   Reason = "SILVERFISH_BLOCK"
@@ -59,6 +62,44 @@ func (s *Entities) team(e *entity.Entity) string {
 		return ""
 	}
 	return s.env.Team(e)
+}
+
+// shoves reports whether two entities may push each other.
+func (s *Entities) shoves(a, b *entity.Entity) bool {
+	return !parted(a, b) && (s.env.Shove == nil || s.env.Shove(a, b))
+}
+
+// parted reports whether plugins let two entities go through each other.
+func parted(a, b *entity.Entity) bool {
+	x, y := LivingOf(a), LivingOf(b)
+	return x != nil && x.Aloof != x.excepted[b.UUID] || y != nil && y.Aloof != y.excepted[a.UUID]
+}
+
+// Exempts returns those for whom the opposite is true of what Aloof says about a being.
+func Exempts(e *entity.Entity) (all []entity.UUID) {
+	if l := LivingOf(e); l != nil {
+		for id := range l.excepted {
+			all = append(all, id)
+		}
+	}
+	return all
+}
+
+// Exempt adds somebody to them, or takes them away. It reports whether that changes anything. Files know nothing of it.
+func Exempt(e *entity.Entity, who entity.UUID, on bool) bool {
+	l := LivingOf(e)
+	if l == nil || l.excepted[who] == on {
+		return false
+	}
+	if !on {
+		delete(l.excepted, who)
+		return true
+	}
+	if l.excepted == nil {
+		l.excepted = map[entity.UUID]bool{}
+	}
+	l.excepted[who] = true
+	return true
 }
 
 // now returns the age of the world, or that of a being where nobody counts it.

@@ -92,6 +92,7 @@ type hooks struct {
 	sleek  bool      // water hardly slows it down
 	shade  uint8     // slot of the gear that keeps the sun off, 0 for the head
 	flock  int32     // most of them that appear at once, 0 for the usual
+	school int32     // most of them that swim together
 	gentle bool      // appears in peaceful worlds, too
 	roves  bool      // strolls however far away all players are
 	wilful bool      // goes its own way under mobs
@@ -340,7 +341,9 @@ func (s *Entities) emit(e *entity.Entity, name string) {
 }
 
 // apart reports whether a being and others go through each other.
-func (m *Mob) apart() bool { return m.Aloof || m.kind != nil && m.kind.eludes }
+func (m *Mob) apart() bool {
+	return m.Aloof && len(m.excepted) == 0 || m.kind != nil && m.kind.eludes
+}
 
 // keeper is the Nature of a being that holds something besides its gear and its bag.
 type keeper interface {

@@ -33,7 +33,9 @@ type NewWorld struct {
 	Seed       int64
 	Generator  *nbt.Compound // as in world_gen_settings
 	Structures bool
+	BonusChest bool
 	Difficulty uint8
+	Hardcore   bool
 }
 
 type StoredWorld struct {
@@ -42,12 +44,15 @@ type StoredWorld struct {
 	Generator *nbt.Compound
 	ID        [16]byte
 	State     WorldState
+
+	Structures, BonusChest bool // as its settings say
 }
 
 type WorldState struct {
 	Spawn      geom.BlockPos
 	SpawnRot   geom.Rot
 	Difficulty uint8
+	Hardcore   bool // the difficulty is hard, too
 	Locked     bool
 	Begun      bool // the spawn has been chosen
 }
@@ -77,7 +82,7 @@ type Datapack struct {
 	Description text.Text
 	Source      PackSource
 	Problem     string    // why it cannot be used, empty when it can
-	Features    []key.Key // of an experiment
+	Features    []key.Key // experiments that it needs
 
 	// What a plugin wants for its own: Always counts at every start, whatever somebody has chosen before. Bottom comes before the
 	// others of the world instead of after them, and with Fixed it goes back to its place at every start.

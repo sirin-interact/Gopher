@@ -60,7 +60,8 @@ type orbOrigin struct {
 // Only newly created orbs take the origin of an award. Growing an existing
 // orb increases its count without changing how it came into the world.
 func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrigin) {
-	drop := func(value int32) {
+	r := s.rooms[l.Index]
+	drop := func(value int32) bool { // false when somebody who hears of it has closed the world
 		e := s.newOrb(at, value)
 		if from.reason != "" {
 			data := nbt.NewCompound().Put("reason", from.reason)
@@ -72,20 +73,21 @@ func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrig
 			}
 			e.Extra = nbt.NewCompound().Put("Paper.ExpData", data)
 		}
-		s.enter(e, l)
+		if s.welcome(e, l, ByDefault) {
+			s.enter(e, l)
+		}
+		return s.rooms[l.Index] == r
 	}
-	r := s.rooms[l.Index]
 	if points > 0 && r.set.MergeOrbs > 0 {
-		for points += s.absorb(r, at); points > 0; points -= r.mostInOrb() {
-			drop(min(points, r.mostInOrb()))
+		for points += s.absorb(r, at); points > 0 && drop(min(points, r.mostInOrb())); points -= r.mostInOrb() {
 		}
 		return
 	}
 	for points > 0 {
 		size := orbSize(points)
 		points -= size
-		if !s.growOrb(l, at, size) {
-			drop(size)
+		if !s.growOrb(l, at, size) && !drop(size) {
+			return
 		}
 	}
 }
@@ -95,7 +97,9 @@ func (s *Entities) awardWhole(l *tick.Level, at geom.Vec3, points int32) {
 	if s.rooms[l.Index].set.MergeOrbs > 0 {
 		s.Award(l, at, points)
 	} else if points > 0 {
-		s.enter(s.newOrb(at, points), l)
+		if e := s.newOrb(at, points); s.welcome(e, l, ByDefault) {
+			s.enter(e, l)
+		}
 	}
 }
 
@@ -122,7 +126,7 @@ func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 func (s *Entities) growOrb(l *tick.Level, at geom.Vec3, value int32) bool {
 	groups, grown := max(s.rooms[l.Index].set.OrbGroups, 1), false
 	group := s.rand.Int32N(groups)
-	l.Ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
+	s.rooms[l.Index].ents.Others(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
 		if o, ok := e.Logic.(*Orb); ok && o.Value == value && o.Count > 0 && o.Count < math.MaxInt32 && int32(e.ID)%groups == group {
 			o.Count++
 			o.age, o.next.age, grown = 0, 0, true
@@ -143,13 +147,17 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID, LostInVoid))
 	}
+	weight := orbGravity
+	if w.weightless(e) {
+		weight = 0
+	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &n.drift, &im, dst)
 	stuck := w.space.Blocked(b.Box()) || w.space.Caught(entity.Grow(b.Box(), orbTouch, orbTouch, orbTouch), e) // also at one that it lies on
 	if im.EyesWet {
 		b.Vel = geom.Vec3{X: b.Vel.X * waterDrag, Y: min(b.Vel.Y+buoyancy, floatSpeed), Z: b.Vel.Z * waterDrag}
 	} else if !stuck {
-		b.Vel.Y -= orbGravity
+		b.Vel.Y -= weight
 	}
 	if w.inLava(b.Pos) {
 		spread := func(i uint64) float64 { return float64((roll(e, i) - roll(e, i+1)) * 0.2) }
@@ -167,7 +175,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		}
 	}
 	speed := b.Vel
-	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: orbGravity, Drag: thingDrag})
+	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: weight, Drag: thingDrag})
 	if !ok {
 		e.Next = e.Body
 		return n.grow(e, dst)
@@ -199,11 +207,14 @@ func (w *worker) inLava(p geom.Vec3) bool {
 
 // follow pulls an orb to the player it flies to, or to the nearest one.
 func (w *worker) follow(e *entity.Entity, b *entity.Body, n *orbMotion) {
-	to := w.room.ents.ByID(n.target)
-	if !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
+	var to *entity.Entity
+	if n.target != 0 {
+		to = w.room.ents.ByID(n.target)
+	}
+	if to == nil || !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
 		to, n.target = nil, 0
 		nearest := orbReach * orbReach
-		for _, g := range w.humans(orbReach) {
+		for _, g := range w.pullers(b.Pos) {
 			if d := between(g.at, b.Pos); d < nearest {
 				to, nearest = w.room.players[g.who].Entity, d
 				n.target = to.ID
@@ -226,7 +237,28 @@ func (w *worker) attracts(e *entity.Entity) bool {
 		return false
 	}
 	p, ok := e.Logic.(*Player)
-	return ok && p.Mode != Spectator
+	return ok && p.Mode != Spectator && !p.Dead()
+}
+
+// pullers narrows a crowded region to the players who could reach any orb
+// in this chunk. Keep player order for ties and test exact distances in follow.
+func (w *worker) pullers(at geom.Vec3) []human {
+	players := w.humans(orbReach)
+	if w.every || len(players) <= 8 {
+		return players
+	}
+	p := entity.ChunkAt(at)
+	if !w.orbs.ready || w.orbs.chunk != p {
+		w.orbs.chunk, w.orbs.ready = p, true
+		x, z := float64(p.X)*16+8, float64(p.Z)*16+8
+		w.orbs.near = w.orbs.near[:0]
+		for _, g := range players {
+			if math.Abs(g.at.X-x) <= 8+orbReach && math.Abs(g.at.Z-z) <= 8+orbReach {
+				w.orbs.near = append(w.orbs.near, g)
+			}
+		}
+	}
+	return w.orbs.near
 }
 
 func (o *Orb) settle(s *Entities, e *entity.Entity) {
@@ -261,19 +293,26 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 		return
 	}
 	o, r := e.Logic.(*Orb), s.rooms[l.Index]
-	var near []*entity.Entity
-	l.Ents.InBox(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
-		if _, ok := r.twins(e, o, x); ok {
+	if o.Count <= 0 || o.Count == math.MaxInt32 {
+		return
+	}
+	var candidates [mostCompared]*entity.Entity
+	near := candidates[:0]
+	r.ents.Others(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+		if other, ok := r.twins(e, o, x); ok && other.Count > 0 && other.Count <= math.MaxInt32-o.Count {
 			near = append(near, x)
 		}
-		return true
+		return len(near) < cap(near)
 	})
 	for _, x := range near {
-		if !alive(e) || !alive(x) || !s.env.Listener.Fusing(x, e) || !alive(e) || !alive(x) {
+		if !alive(e) || o.Count <= 0 || o.Count == math.MaxInt32 {
+			return
+		}
+		if !alive(x) || !s.env.Listener.Fusing(x, e) || !alive(e) || !alive(x) {
 			continue
 		}
-		other := x.Logic.(*Orb)
-		if o.Count <= 0 || other.Count <= 0 || other.Count > math.MaxInt32-o.Count {
+		other, ok := r.twins(e, o, x)
+		if !ok || o.Count <= 0 || other.Count <= 0 || other.Count > math.MaxInt32-o.Count {
 			continue
 		}
 		o.Count += other.Count
@@ -306,7 +345,11 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 	}
 }
 
+// Mend is mend for experience that no orb has brought.
+func (s *Entities) Mend(p *Player, points int32) int32 { return s.mend(p, nil, points) }
+
 // mend repairs what a player wears and holds, as far as enchantments turn experience into that. It returns the points that are left.
+// Listeners hear only of what an orb repairs.
 func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 	for points > 0 {
 		var some [gearSlots]struct {
@@ -338,7 +381,7 @@ func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 		worn := s.env.Items.Damage(x.st)
 		healed := min(x.most, worn)
 		uses := int32(int64(points) * int64(healed) / int64(x.most))
-		if !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) || p.Inventory.Get(x.slot) != x.st {
+		if orb != nil && !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) || p.Inventory.Get(x.slot) != x.st {
 			break
 		}
 		healed = min(max(healed, 0), worn)

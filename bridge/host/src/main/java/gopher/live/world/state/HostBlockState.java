@@ -1,5 +1,6 @@
 package gopher.live.world.state;
 
+import gopher.gen.OpException;
 import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.inventory.LocalInventory;
@@ -65,6 +66,11 @@ public abstract class HostBlockState implements BlockState, Fields {
         return held;
     }
 
+    /** The core has forgotten the inventory. What a plugin puts into this state from now on stays. */
+    final void forget() {
+        held = 0;
+    }
+
     /** Where a block is inside of something that is in no world. */
     public final void at(int x, int y, int z) {
         offset = new int[] {x, y, z};
@@ -75,13 +81,37 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (!snapshot) {
             catchUp();
         }
+        return localTile();
+    }
+
+    /** The same for a copy. A thread that only looks at this state gets what it has seen last, but that may have gone since. */
+    public final Compound tileToCopy() {
+        if (snapshot || replaced || kind == null || !hasPlace() || Live.onServerThread()) {
+            return tile();
+        }
+        Compound now;
+        try {
+            now = BlockStates.insideOf(block, kind);
+        } catch (OpException e) {
+            Live.requireGone(e); // together with its world
+            return tile();
+        }
+        if (now == null) {
+            now = ContainerTraits.left(this, tile);
+        }
+        return twin == null ? now : twin.apply(now);
+    }
+
+    /** Saving a change must not fetch the old contents again. In particular a
+     * forced update may have just placed a new, empty block. */
+    private Compound localTile() {
         if (twin != null) {
             tile = twin.apply(tile);
         }
         return tile;
     }
 
-    /** This is no copy, so it shows what others have changed since. What has left the world stays as it was last. */
+    /** This is no copy, so it shows what others have changed since. What has left the world stays as it was last, but for its items. */
     private void catchUp() {
         if (kind == null || replaced || !hasPlace() || !Live.onServerThread()) {
             return;
@@ -92,9 +122,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         }
         Compound inside = BlockStates.insideOf(block, kind);
         moment = Live.core().lastMoment();
-        if (inside != null) {
-            tile = inside;
-        }
+        tile = inside != null ? inside : ContainerTraits.left(this, tile);
     }
 
     /** Somebody has the content in another form, too, and may change it there. The function adds what is new. */
@@ -147,7 +175,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (now != null) {
             tile = now;
         }
-        tile = change.apply(tile() == null ? Compound.EMPTY : tile);
+        tile = change.apply(localTile() == null ? Compound.EMPTY : tile);
         if (now != null && !tile.equals(now)) {
             saveTile();
         }
@@ -155,7 +183,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     /** A plugin may have made another block of this copy, which cannot take what the old one had inside. */
     private void saveTile() {
-        if (tile() == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
+        if (localTile() == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
             return;
         }
         Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
@@ -338,12 +366,12 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public BlockState copy() {
-        return BlockStates.create(block, data.clone(), tile(), true);
+        return BlockStates.create(block, data.clone(), tileToCopy(), true);
     }
 
     @Override
     public BlockState copy(Location to) {
-        return BlockStates.create(to.getBlock(), data.clone(), tile(), true);
+        return BlockStates.create(to.getBlock(), data.clone(), tileToCopy(), true);
     }
 
     @Override

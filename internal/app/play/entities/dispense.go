@@ -113,7 +113,8 @@ func (s *Entities) dispenseShot(d Dispenser) bool {
 	x.At = plus(middle(d.At), geom.Vec3{
 		X: x.Way.X*scale + float64(how.OffsetX), Y: 0.5 + x.Way.Y*scale + float64(how.OffsetY), Z: x.Way.Z*scale + float64(how.OffsetZ),
 	})
-	return s.Shoot(d.Level, x) != nil
+	s.Shoot(d.Level, x)
+	return true // on Paper the item is gone as well when a plugin refuses the shot
 }
 
 const (
@@ -222,7 +223,8 @@ func (s *Entities) wearer(d Dispenser, front geom.BlockPos) (*entity.Entity, int
 			room = slot >= 0 && x.Inventory.Get(slot).Count <= 0
 		case *Stand:
 			disabled, _ := e.Extra.Int32("DisabledSlots")
-			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0
+			held := gear == int(MainHand) || gear == int(OffHand)
+			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0 && (!held || s.like(e, standArms))
 		case *Mannequin:
 			room = x.Gear[gear].Count <= 0 && gear != int(BodyArmor) && gear != int(Saddle)
 		case *Mob:

@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 import org.bukkit.packs.ResourcePack;
@@ -30,6 +32,12 @@ final class ServerFile {
 
     static String text(String key) {
         return LINES.getProperty(key, "").trim();
+    }
+
+    /** Names with commas between them. */
+    static List<String> list(String key, String usual) {
+        String text = text(key);
+        return Arrays.stream((text.isEmpty() ? usual : text).split(",")).map(String::trim).filter(name -> !name.isEmpty()).toList();
     }
 
     static boolean flag(String key, boolean usual) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -42,6 +43,7 @@ const (
 	honey   // slows down what falls along it
 	bubbles // carry up or down
 	wilts   // whoever appears there would wither
+	twine   // is pressed by what flies through it
 )
 
 // How much of its way a thing gets on inside of a block. It stops afterwards.
@@ -86,6 +88,8 @@ func (s *Entities) readTouches() {
 			t.kind, t.damage = hot, 1
 		case "WitherRoseBlock":
 			t.kind = wilts
+		case "TripWireBlock":
+			t.kind, t.only = twine, b.Property("powered")
 		default:
 			if s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)) {
 				t.kind, t.airy = hold, s.data.Tagged(blocks, "minecraft:can_glide_through", registry.ID(i))
@@ -99,11 +103,13 @@ func (s *Entities) readTouches() {
 // felt sums up the touches of all blocks that an entity was in.
 type felt struct {
 	noticed                       bool      // a block wants to hear of it
+	strung                        bool      // it went along a string that nobody presses
 	sinks                         bool      // it has met an end portal
 	portal                        int32     // y of that
 	grip                          geom.Vec3 // zero when nothing holds it
 	flame, embers, spines, thorns float32
-	flames, prickles, lavas       int  // blocks that hurt
+	flames, prickles, lavas       int // blocks that hurt
+	ember, spine, thorn           geom.BlockPos
 	wet                           bool // was in water
 	snowed                        bool // is in powder snow
 	snow                          geom.BlockPos
@@ -196,15 +202,20 @@ type leg struct {
 	far          bool
 }
 
-func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
-	w.size, w.from, w.to = size, from, to
+// bends returns where each leg of a way ends.
+func bends(from, to, speed geom.Vec3) [3]geom.Vec3 {
 	first, second := geom.Vec3{X: from.X, Y: to.Y, Z: from.Z}, geom.Vec3{X: to.X, Y: to.Y, Z: from.Z}
 	if math.Abs(speed.X) < math.Abs(speed.Z) {
 		second.X, second.Z = from.X, to.Z
 	}
+	return [...]geom.Vec3{first, second, to}
+}
+
+func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
+	w.size, w.from, w.to = size, from, to
 	box := entity.Grow(size.At(from), -touchMargin, -touchMargin, -touchMargin)
 	at, blocks, low, high := from, cellsIn(box), box.Min.Y, box.Max.Y
-	for _, next := range [...]geom.Vec3{first, second, to} {
+	for _, next := range bends(from, to, speed) {
 		if next == at {
 			continue
 		}
@@ -277,7 +288,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	case bush:
 		f.caught, f.bushed = true, true
 		if s.value(state, t.only) != "0" {
-			f.thorns = t.damage
+			f.thorns, f.thorn = t.damage, p
 		}
 	case snow:
 		f.snowed, f.snow = true, p
@@ -290,10 +301,10 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.flames++
 	case embers:
 		if s.value(state, t.only) != "false" {
-			f.embers = t.damage
+			f.embers, f.ember = t.damage, p
 		}
 	case spines:
-		f.spines = t.damage
+		f.spines, f.spine = t.damage, p
 		f.prickles++
 	case hold:
 		x, z := float64(p.X), float64(p.Z)
@@ -301,6 +312,8 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 			f.held = true
 			f.caught = f.caught || blockAt(w.to) == p || blockAt(w.from) == p
 		}
+	case twine:
+		f.strung = f.strung || w.from != w.to && s.value(state, t.only) == "false"
 	case honey:
 		reach := honeySide + float64(w.size.Width/2)
 		f.slides = f.slides || w.to.Y <= float64(p.Y)+honeyTop &&
@@ -388,12 +401,21 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 	if p, ok := e.Logic.(*Player); ok && max(math.Abs(p.went.X), math.Abs(p.went.Z)) < scratches {
 		f.thorns = 0
 	}
+	ground := soleAt(e.Body.Pos)
 	for _, x := range [...]struct {
 		name   key.Key
 		amount float32
-	}{{inFire, f.flame}, {campfire, f.embers}, {cactus, f.spines}, {berryBush, f.thorns}, {hotFloor, floor}, {inLava, lava}} {
-		if x.amount > 0 && s.in(r, e) && s.Hurt(e, s.Damage(x.name), x.amount) && alive(e) {
-			s.hiss(e, s.Damage(x.name).Type)
+		block  *geom.BlockPos
+	}{{inFire, f.flame, nil}, {campfire, f.embers, &f.ember}, {cactus, f.spines, &f.spine}, {berryBush, f.thorns, &f.thorn}, {hotFloor, floor, &ground}, {inLava, lava, nil}} {
+		if x.amount <= 0 || !s.in(r, e) {
+			continue
+		}
+		src := s.Damage(x.name)
+		if x.block != nil {
+			src = src.touching(*x.block)
+		}
+		if s.Hurt(e, src, x.amount) && alive(e) {
+			s.hiss(e, src.Type)
 		}
 	}
 	if !s.in(r, e) {
@@ -453,8 +475,7 @@ const (
 
 // heat returns the damage of the block below somebody's feet.
 func (s *Entities) heat(sp *entity.Space, feet geom.Vec3) float32 {
-	feet.Y -= sole
-	state, _ := sp.Blocks.Get(blockAt(feet))
+	state, _ := sp.Blocks.Get(soleAt(feet))
 	if t := &s.touches[s.data.States[state].Block]; t.kind == hot {
 		return t.damage
 	}
@@ -506,6 +527,44 @@ func (s *Entities) isInside(l *tick.Level, id entity.ID) {
 	if e := l.Ents.ByID(id); alive(e) && s.feeling != nil {
 		s.feeling.Inside(l, e)
 	}
+}
+
+// flewBy tells the strings between two places that an entity went through them in this tick. A listener may have sent it elsewhere since.
+func (s *Entities) flewBy(l *tick.Level, id entity.ID, from, to, speed geom.Vec3) {
+	e := l.Ents.ByID(id)
+	if !alive(e) || s.feeling == nil || e.Body.Pos != to {
+		return
+	}
+	legs := bends(from, to, speed)
+	if x, flies := e.Logic.(*Projectile); flies && x.rocket == nil {
+		legs[0], legs[1] = from, from
+	}
+	for _, next := range legs {
+		if next != from && alive(e) && e.Body.Pos == to {
+			s.feeling.Through(l, e, from, next)
+		}
+		from = next
+	}
+}
+
+// slants reports whether an unpressed string lies near a way that leads north or south and east or west at once. Projectiles take no legs.
+func (w *worker) slants(size entity.Size, from, to geom.Vec3) bool {
+	if from.X == to.X || from.Z == to.Z {
+		return false
+	}
+	for p := range block.Along(size.At(from), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}) {
+		state, _ := w.space.Blocks.Get(p)
+		if t := &w.s.touches[w.s.data.States[state].Block]; t.kind == twine && w.s.value(state, t.only) == "false" {
+			return true
+		}
+	}
+	return false
+}
+
+// flies returns what flewBy has to do after a move of this tick.
+func (w *worker) flies(e *entity.Entity, speed geom.Vec3) tick.Intent {
+	s, l, id, from, to := w.s, w.room.Level, e.ID, e.Body.Pos, e.Next.Pos
+	return tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.flewBy(l, id, from, to, speed) }}
 }
 
 const skidOdds = 5 // one of so many ticks that something slides

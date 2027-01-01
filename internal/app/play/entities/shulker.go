@@ -38,9 +38,10 @@ const (
 	shulkerBars  key.Key = "minecraft:shulker_does_not_teleport_to"
 )
 
-func shulkerKind() *species {
+// shulkerKind has shulkers that hunt monsters only for a team.
+func shulkerKind(monsters *[]registry.ID) *species {
 	return &species{
-		hunts: []goal{strikesBack(1, true), huntsPlayers(2, nil)}, act: shulkerHolds,
+		hunts: []goal{strikesBack(1, true), huntsPlayers(2, nil), huntsAny(3, huntOdds, monsters, func(t *thought, _ *entity.Entity, _ *Mob) bool { return t.w.s.team(t.e) != "" })}, act: shulkerHolds,
 		goals: []goal{watches(1, shulkerSees), shulkerShoots(4), shulkerPeeks(7), glances(8)},
 		voice: "shulker", loud: 1, calls: 120, worth: 5, prowls: true, nature: func() nature { return &Shulker{Color: shulkerPlain} },
 		hooks: hooks{moves: shulkerSits, stays: func(*Mob) bool { return true }, wards: shulkerWards, recoils: shulkerWounded, sound: shulkerVoice, eludes: true},
@@ -69,11 +70,9 @@ func (x *Shulker) save(_ *Entities, c *nbt.Compound) {
 	note(c, "Color", x.Color, x.Color == shulkerPlain)
 }
 
-// takesOver keeps what no file has while plugins and commands change its data.
-func (x *Shulker) takesOver(_ *Entities, was nature) {
-	if o, ok := was.(*Shulker); ok {
-		x.opened, x.ticks, x.wait = o.opened, o.ticks, o.wait
-	}
+func (x *Shulker) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Shulker)
+	x.Face, x.Peek, x.Color = f.Face, f.Peek, f.Color
 }
 
 func (x *Shulker) show(s *Entities, e *entity.Entity) {

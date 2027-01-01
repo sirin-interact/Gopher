@@ -72,12 +72,14 @@ type changes struct {
 	world   *World
 	index   int
 	due     [2]int32 // position in the list of a TickQueue plus one
-	marks   []*marks
+	marks   []*marks // by index, nil as long as no block has changed
 	blocks  Sections
 	relight Sections
 	light   [2]Sections
 	editing [2]Sections
+	hidden  bool     // see HideLight
 	minded  Sections // where somebody minds every single block, see Mind
+	worn    Sections // what was written to since Compact
 	joined  bool
 	listed  bool
 }
@@ -87,6 +89,31 @@ type touched struct {
 	mu    sync.Mutex
 	cols  []*Column
 	spare []*marks
+	lists [][]*marks // for the next columns that change, without any marks
+}
+
+// maxLists is how many columns may change at once without new lists for the next ones.
+const maxLists = 1 << 10
+
+// of returns what has changed in a section, or nil.
+func (ch *changes) of(section int) *marks {
+	if section < len(ch.marks) {
+		return ch.marks[section]
+	}
+	return nil
+}
+
+// newMarks is for a section of a column in the world that has none.
+func (c *Column) newMarks(section int) *marks {
+	ch := &c.changes
+	m, list := ch.world.touched.take(ch.marks == nil)
+	if ch.marks == nil {
+		if ch.marks = list; list == nil {
+			ch.marks = make([]*marks, len(c.Sec))
+		}
+	}
+	ch.marks[section] = m
+	return m
 }
 
 func (c *Column) list() {
@@ -100,16 +127,20 @@ func (c *Column) list() {
 	w.touched.mu.Unlock()
 }
 
-func (t *touched) take() *marks {
+// take returns empty marks, and a list for them if it is asked for one and has any.
+func (t *touched) take(wantList bool) (m *marks, list []*marks) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if n := len(t.lists); wantList && n > 0 {
+		list, t.lists = t.lists[n-1], t.lists[:n-1]
+	}
 	n := len(t.spare)
 	if n == 0 {
-		return new(marks)
+		return new(marks), list
 	}
-	m := t.spare[n-1]
+	m = t.spare[n-1]
 	t.spare = t.spare[:n-1]
-	return m
+	return m, list
 }
 
 func (t *touched) give(m *marks) {
@@ -121,6 +152,14 @@ func (t *touched) give(m *marks) {
 	}
 }
 
+// giveList takes the list of a column without marks.
+func (t *touched) giveList(c *Column) {
+	if c.changes.marks != nil && len(t.lists) < maxLists {
+		t.lists = append(t.lists, c.changes.marks)
+	}
+	c.changes.marks = nil
+}
+
 func (t *touched) remove(c *Column) {
 	for i, m := range c.changes.marks {
 		if m != nil {
@@ -128,6 +167,7 @@ func (t *touched) remove(c *Column) {
 			c.changes.marks[i] = nil
 		}
 	}
+	t.giveList(c)
 	if c.changes.listed {
 		i := slices.Index(t.cols, c)
 		t.cols = slices.Delete(t.cols, i, i+1)
@@ -152,10 +192,9 @@ func (c *Column) changed(section, i int, relight bool) {
 		return
 	}
 	w.edits.Add(1)
-	m := ch.marks[section]
+	m := ch.of(section)
 	if m == nil {
-		m = w.touched.take()
-		ch.marks[section] = m
+		m = c.newMarks(section)
 	}
 	m.blocks.add(i)
 	ch.blocks.Add(section)
@@ -163,12 +202,17 @@ func (c *Column) changed(section, i int, relight bool) {
 		m.relight.add(i)
 		ch.relight.Add(section)
 	}
-	if w.watch != nil {
+	c.seen(section)
+}
+
+// seen tells who watches the world that a section no longer is what it was a moment ago.
+func (c *Column) seen(section int) {
+	if w := c.changes.world; w != nil && w.watch != nil {
 		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
 	}
 }
 
-// changedMany is changed for a set of cells.
+// changedMany is changed for a set of cells, but leaves it to the caller to call seen.
 func (c *Column) changedMany(section int, cells, relight *Cells) {
 	c.touch()
 	ch := &c.changes
@@ -178,10 +222,9 @@ func (c *Column) changedMany(section int, cells, relight *Cells) {
 		return
 	}
 	w.edits.Add(1)
-	m := ch.marks[section]
+	m := ch.of(section)
 	if m == nil {
-		m = w.touched.take()
-		ch.marks[section] = m
+		m = c.newMarks(section)
 	}
 	for i := range cells {
 		m.blocks[i] |= cells[i]
@@ -190,9 +233,6 @@ func (c *Column) changedMany(section int, cells, relight *Cells) {
 	ch.blocks.Add(section)
 	if *relight != (Cells{}) {
 		ch.relight.Add(section)
-	}
-	if w.watch != nil {
-		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
 	}
 }
 
@@ -204,8 +244,12 @@ func (w *World) Changed() []*Column {
 	return w.touched.cols
 }
 
-// ClearChanges starts a new record. Call it right after publishing. Work that light has not done yet stays.
+// ClearChanges starts a new record. Call it as soon as the old one was read, before anybody changes more. Work that light has not done
+// yet stays.
 func (w *World) ClearChanges() {
+	if w.clearing != nil {
+		w.clearing()
+	}
 	keep := w.touched.cols[:0]
 	for _, c := range w.touched.cols {
 		ch := &c.changes
@@ -222,6 +266,9 @@ func (w *World) ClearChanges() {
 		ch.listed = c.NeedsLight()
 		if ch.listed {
 			keep = append(keep, c)
+		}
+		if !ch.relight.Any() {
+			w.touched.giveList(c)
 		}
 	}
 	clear(w.touched.cols[len(keep):])
@@ -295,6 +342,9 @@ func (w *World) Watch(f func(x, y, z int32)) { w.watch = f }
 
 // WatchChunks calls f with the position of a chunk after it has come into the world or has left it. Nil turns it off.
 func (w *World) WatchChunks(f func(geom.ChunkPos)) { w.coming = f }
+
+// BeforeClear calls f whenever ClearChanges is about to end a record, for those who need all of it besides the caller. Nil turns it off.
+func (w *World) BeforeClear(f func()) { w.clearing = f }
 
 // Mindful is told about blocks that somebody has asked for with Mind.
 type Mindful struct {

@@ -27,7 +27,8 @@ const (
 type Ref uint32
 
 // Slots is the memory behind sections. internal/platform/offheap implements it.
-// Free only queues the slot: it is reused after Reclaim, which the tick engine calls when no reader can exist.
+// Free only queues the slot: it is reused after Reclaim, which the tick engine calls when nobody here can read it any more.
+// The other process of a Directory may still do that, and finds out by the versions there.
 type Slots interface {
 	Base() unsafe.Pointer
 	Alloc(Class) Ref // 0 when no memory is left
@@ -91,7 +92,7 @@ type Column struct {
 	LightValid bool
 	Rev        uint32
 	Sec        []Section
-	Heights    [6][wordsPerMap]uint64  // indexed by heightmap type id
+	Heights    [4][wordsPerMap]uint64  // see HeightMap
 	Entities   map[uint32]*BlockEntity // y<<8 | z<<4 | x, y relative to MinY
 	BlockTicks []ScheduledTick
 	FluidTicks []ScheduledTick
@@ -100,6 +101,8 @@ type Column struct {
 
 	changes changes
 	queued  [2]map[tickKey]struct{}
+	place   *place // in the directory of the world
+	rows    []row  // behind it, one for each section, nil when no other process reads this column
 }
 
 // Image is a frozen copy of a column, made on the tick goroutine and handed to the store.

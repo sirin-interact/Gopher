@@ -57,10 +57,15 @@ func (c *Column) Set(x, y, z int32, v registry.State) (old registry.State, ok bo
 
 // put changes a cell with the counters and height maps, but without a record of it.
 func (c *Column) put(i, at int, v uint16) (before uint16, ok bool) {
-	m, s := &c.Dim.mem, &c.Sec[i]
-	before, ok = s.set(m, at, v)
-	if before == v || !ok {
-		return before, ok
+	m, s, r := &c.Dim.mem, &c.Sec[i], c.row(i)
+	before, ok = s.set(m, r, at, v)
+	if before == v && ok {
+		return before, true
+	}
+	c.changes.worn.Add(i)
+	r.changed(s)
+	if !ok {
+		return before, false
 	}
 	was, now := m.states.traits[before], m.states.traits[v]
 	if was != now {
@@ -116,12 +121,17 @@ func (c *Column) Replace(i int, cells *[Volume]uint16) (n int, ok bool) {
 		})
 		if !ok {
 			differ.Each(func(at int) { c.put(i, at, old[at]) })
+			c.seen(i) // another process may have seen some of them
 			return 0, false
 		}
+		c.seen(i)
 	} else {
-		if c.Sec[i].fill(m, cells) != nil {
+		r := c.row(i)
+		if c.Sec[i].fill(m, r, cells) != nil {
 			return 0, false
 		}
+		c.seen(i) // before the blocks are, so that nobody takes an older copy for right after having seen them
+		r.changed(&c.Sec[i])
 		differ.Each(func(at int) { c.followHeights(i, at, m.states.traits[old[at]], m.states.traits[cells[at]]) })
 	}
 	c.Sec[i].Rev++
@@ -141,7 +151,7 @@ func (c *Column) Fill(i int, cells *[Volume]uint16) error {
 	if err := c.fillable(i); err != nil {
 		return err
 	}
-	return c.Sec[i].fill(&c.Dim.mem, cells)
+	return c.Sec[i].fill(&c.Dim.mem, nil, cells)
 }
 
 func (c *Column) fillable(i int) error {
@@ -171,11 +181,17 @@ func (c *Column) Blocks(i int) Packed { return c.Sec[i].blocks(&c.Dim.mem) }
 // Biomes returns the storage of section i.
 func (c *Column) Biomes(i int) Packed { return c.Sec[i].biomes(&c.Dim.mem) }
 
-// Compact drops unused palette entries. It costs some microseconds and is meant for loading and saving.
+// Compact drops the palette entries that no block needs any more and moves sections to smaller slots. Only those that were written to
+// since the last time cost anything, some microseconds each. Call it now and then, but not after every write: what comes and goes
+// all the time would need the larger slot again at once.
 func (c *Column) Compact() {
-	for i := range c.Sec {
+	for c.changes.worn.Any() {
+		i := c.changes.worn.Pop()
+		r := c.row(i)
+		r.begin()
 		c.Sec[i].compact(&c.Dim.mem)
 		c.Sec[i].compactBiomes(&c.Dim.mem)
+		r.changed(&c.Sec[i])
 	}
 }
 

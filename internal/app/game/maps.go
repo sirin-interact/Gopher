@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -106,8 +107,8 @@ func (g *Game) seeker(t port.Treasurer) func(key.Key, uint8, chart.Quest, func(*
 
 // treasure makes a map lead somewhere, in worlds that have structures. With old that may be where somebody has been.
 func (g *Game) treasure(l *tick.Level, at geom.BlockPos, st item.Stack, want loot.Treasure, old bool) item.Stack {
-	name := g.data.Items[st.Item].Key
-	if maker, _ := g.levels.generator(l.Dim); !g.levels.structures || g.land(l).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
+	name, place := g.data.Items[st.Item].Key, g.land(l)
+	if maker, _ := g.levels.generator(l.Dim); !place.structures || place.settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
 	q := chart.Quest{From: at, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !old}
@@ -238,7 +239,25 @@ func (g *Game) locator() cmds.Locator {
 // has reports whether the generator of the game makes a world, with structures if they are wanted.
 func (s seekers) has(l *tick.Level, biome bool) bool {
 	maker, _ := s.levels.generator(l.Dim)
-	return maker == s.opt.Terrain && (biome || s.levels.structures)
+	return maker == s.opt.Terrain && (biome || s.land(l).structures)
+}
+
+// inLayers answers a search for a biome in a world made of layers, which has the same one everywhere. known is false for all other searches.
+func (s seekers) inLayers(l *tick.Level, biome bool, from geom.BlockPos, names []string) (at *port.Spot, known bool) {
+	maker, _ := s.levels.generator(l.Dim)
+	flat, ok := maker.(*chunks.Flat)
+	if !biome || !ok {
+		return nil, false
+	}
+	const biomes = "minecraft:worldgen/biome"
+	here := s.data.Reg[biomes].Key(flat.Biome())
+	for _, name := range names {
+		tag, tagged := strings.CutPrefix(name, "#")
+		if tagged && s.data.Tagged(biomes, key.Named(tag), flat.Biome()) || !tagged && key.Named(name) == here {
+			return &port.Spot{At: from, Name: here}, true
+		}
+	}
+	return nil, true
 }
 
 // allows reports whether somebody may learn about a structure at a place. Those outside of the world border do not count, and none
@@ -256,6 +275,9 @@ func (g *Game) askTerrain() func(context.Context, *tick.Level, port.Search) (*po
 	}
 	s := seekers{g, l}
 	return func(ctx context.Context, l *tick.Level, x port.Search) (*port.Spot, error) {
+		if at, known := s.inLayers(l, x.Biome, x.From, []string{x.Name}); known {
+			return at, nil
+		}
 		if !s.has(l, x.Biome) {
 			return nil, nil
 		}
@@ -319,6 +341,14 @@ func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name stri
 
 // searchFor finds nothing in worlds that the game does not make, except the biome of those made of layers.
 func (s seekers) searchFor(l *tick.Level, from geom.BlockPos, biome bool, names []string, done func(*geom.BlockPos, key.Key)) {
+	if at, known := s.inLayers(l, biome, from, names); known {
+		if at == nil {
+			done(nil, "")
+		} else {
+			done(&at.At, at.Name)
+		}
+		return
+	}
 	if !s.has(l, biome) {
 		done(nil, "")
 		return

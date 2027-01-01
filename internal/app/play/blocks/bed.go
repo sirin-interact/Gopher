@@ -60,8 +60,16 @@ func (b *Blocks) Collapse(l *tick.Level, x Bed) {
 	lvl.sound(x.Head, b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
 }
 
-// BedAt returns the bed that a block belongs to.
+// BedAt returns the bed that a block belongs to, but none that bursts when somebody wants to use it.
 func (b *Blocks) BedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
+	if x, ok := b.AnyBedAt(l, at); ok && !x.Rule.bursts {
+		return x, true
+	}
+	return Bed{}, false
+}
+
+// AnyBedAt also returns a bed that bursts when somebody wants to use it.
+func (b *Blocks) AnyBedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
 	lvl := b.of(l)
 	s := lvl.get(at)
 	if !lvl.kind(s).is(bed) {
@@ -76,9 +84,7 @@ func (b *Blocks) BedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
 	if b.table.Get(s, block.Part) == block.Foot {
 		x.Head, x.Foot = other, at
 	}
-	if x.Rule = lvl.bedRule(s, x.Head); x.Rule.bursts {
-		return Bed{}, false
-	}
+	x.Rule = lvl.bedRule(s, x.Head)
 	for _, half := range [...]pos{x.Head, x.Foot} {
 		x.Covered = x.Covered || b.table.Any(lvl.get(block.Next(half, geom.Up)), registry.Suffocates)
 	}

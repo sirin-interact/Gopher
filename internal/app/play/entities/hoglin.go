@@ -197,6 +197,11 @@ func (x *Hoglin) save(_ *Entities, c *nbt.Compound) {
 	note(c, "CannotBeHunted", switched(x.CannotBeHunted), !x.CannotBeHunted)
 }
 
+func (x *Hoglin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Hoglin)
+	x.netherExile, x.CannotBeHunted = f.netherExile, f.CannotBeHunted
+}
+
 func (x *Hoglin) show(s *Entities, e *entity.Entity) { x.showOf(s, e, "Hoglin") }
 
 // hoglinLedBy reports whether somebody out of reach holds the lead of a being. It does not go after them.
@@ -266,7 +271,7 @@ func hoglinWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	}
 	if r := s.roomOf(e); m.Baby() {
 		x.scatters(s, by)
-	} else if x.runs == 0 && r.mayBeHunted(by, false) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
+	} else if x.runs == 0 && r.mayBeHunted(by, false) && !s.Allied(e, by) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
 		s.calledUpon(e, by, AtAttacker)
 		s.hoglinsJoin(r, e, by)
 	}
@@ -356,12 +361,12 @@ func (s *Entities) netherAlive(r *room, e *entity.Entity, fits func(*entity.Enti
 	return list
 }
 
-// hoglinUses feeds one, which then never vanishes.
+// hoglinUses feeds one, which then never vanishes. A grown one that has seen what it cannot stand does not eat.
 func hoglinUses(s *Entities, c *click) (done, swings bool) {
 	if !c.m.kind.eats(c.st) {
 		return false, false
 	}
-	if !s.feed(c.e, c.m, c.price()) {
+	if !c.m.Baby() && c.m.Nature.(*Hoglin).calm > 0 || !s.feed(c.e, c.m, c.price()) {
 		return true, false
 	}
 	c.m.Stays = true

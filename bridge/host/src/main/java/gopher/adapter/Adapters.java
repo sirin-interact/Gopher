@@ -16,18 +16,25 @@ public final class Adapters {
     private static final String EDITOR = "com.sk89q.worldedit.";
     private static final String EDITOR_SHAPE = "bukkit.adapter.BukkitImplAdapter";
     private static final String EDITOR_CHOICE = "worldedit.bukkit.adapter";
+    private static final String EDITOR_ADAPTER = "GopherAdapter";
 
     private Adapters() {}
 
     /** Has to run after the loader of a plugin was made and before the plugin looks for its adapter. */
     public static void install(ClassLoader plugin, Logger logger) {
         String file = (EDITOR + EDITOR_SHAPE).replace('.', '/') + ".class";
-        if (plugin instanceof URLClassLoader files && files.findResource(file) != null && System.getProperty(EDITOR_CHOICE) == null) {
+        if (!(plugin instanceof URLClassLoader files) || files.findResource(file) == null) {
+            return;
+        }
+        String chosen = System.getProperty(EDITOR_CHOICE);
+        if (chosen == null) {
             try {
                 installEditor(new Finder(plugin, EDITOR));
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 logger.log(Level.WARNING, "This release of a world editor differs from those the server knows. It cannot change blocks", e);
             }
+        } else if (chosen.endsWith('.' + EDITOR_ADAPTER)) { // the handles in Editor are constants, so it serves only one
+            logger.warning("A world editor was loaded before this one, perhaps the same. This one cannot change blocks as it should until the server is restarted");
         }
     }
 
@@ -38,7 +45,7 @@ public final class Adapters {
                 maker(Shapes.implement(finder.type("internal.wna.WorldNativeAccess"), EditorAccess.class, "GopherAccess")),
                 maker(Shapes.implement(finder.type("world.registry.BlockMaterial"), EditorMaterial.class, "GopherMaterial")),
                 maker(Shapes.implement(finder.type("world.DataFixer"), EditorFixer.class, "GopherFixer")).get());
-        System.setProperty(EDITOR_CHOICE, Shapes.implement(shape, EditorAdapter.class, "GopherAdapter").getName());
+        System.setProperty(EDITOR_CHOICE, Shapes.implement(shape, EditorAdapter.class, EDITOR_ADAPTER).getName());
     }
 
     private static <T> Supplier<T> maker(Class<T> type) throws ReflectiveOperationException {

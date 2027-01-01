@@ -89,6 +89,7 @@ type Breeze struct {
 func (*Breeze) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Breeze) save(*Entities, *nbt.Compound)                 {}
 func (*Breeze) show(*Entities, *entity.Entity)                {}
+func (*Breeze) rereads(*Entities, nature)                     {}
 
 // breezeCools counts for a breeze. A slide begins one tick after it is heard, and pushes it once more in the tick in which it ends.
 func breezeCools(t *thought) {

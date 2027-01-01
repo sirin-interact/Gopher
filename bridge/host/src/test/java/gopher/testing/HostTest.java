@@ -133,7 +133,8 @@ class HostTest {
                 () -> assertTrue(run.logged("Nobody sees the command fragile")),
                 () -> assertEquals("false", run.results("as").get(1), "whether a player finds a command that is not for him"),
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
-                () -> assertTrue(run.logged("[missing] org.bukkit.Server#getInitialEnabledPacks()Ljava/util/List; [PlainPlugin at")));
+                () -> assertEquals(List.of("refused"), run.checks("map")),
+                () -> assertTrue(run.logged("Lorg/bukkit/inventory/ItemStack; [PlainPlugin at plain.PlainPlugin] -> throws")));
         checkTree(run.results("node"));
     }
 

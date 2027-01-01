@@ -18,14 +18,15 @@ import (
 // Encoder writes one message. The first error sticks and makes the whole message fail.
 type Encoder struct {
 	wire.Writer
-	codec  *Codec
-	ids    []int32
-	err    error
-	batch  bool
-	bundle bool
-	parts  int // packets in the batch so far
-	part   int
-	strict bool // refuse persistent values that a client might fail to parse
+	codec    *Codec
+	ids      []int32
+	err      error
+	batch    bool
+	bundle   bool
+	parts    int // packets in the batch so far
+	part     int
+	strict   bool // refuse persistent values that a client might fail to parse
+	checking bool // validate a shape inside a value that is sent whole
 }
 
 // Packet starts the packet with the given position among the names the message was registered with.
@@ -94,7 +95,24 @@ func (e *Encoder) StringMax(s string, limit int) {
 		e.Fail(fmt.Errorf("text %.32q... is longer than %d characters", s, limit))
 		return
 	}
-	e.Writer.String(s)
+	if !e.checking {
+		e.Writer.String(s)
+	}
+}
+
+// check runs the same field checks as a write. Discard the small fixed fields
+// and skip copying strings and encoding nested NBT altogether.
+func (e *Encoder) check(s Shape, v any) {
+	outer, at := e.checking, len(e.B)
+	e.checking = true
+	s.Write(e, v)
+	e.checking, e.B = outer, e.B[:at]
+}
+
+func (e *Encoder) NBT(v any) {
+	if !e.checking {
+		e.Writer.NBT(v)
+	}
 }
 
 // Key fails for keys that would disconnect the client.

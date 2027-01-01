@@ -23,7 +23,11 @@ func (c *click) price() *price { return &price{c.p, c.slot, c.st} }
 
 // givesBack puts what is left of a meal in the place of what a player has just used up.
 func (s *Entities) givesBack(c *click, left item.Stack) {
-	if left.Count <= 0 || c.p.Abilities.Instabuild || c.p.gone() {
+	if left.Count <= 0 || c.p.gone() {
+		return
+	}
+	if c.p.Abilities.Instabuild {
+		c.p.lacks(left)
 		return
 	}
 	if c.p.Inventory.Get(c.slot).Count <= 0 {
@@ -81,11 +85,19 @@ func gathersOne(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// grab takes up to count items off the ground. It returns none when somebody objects or was faster. They fall down again when somebody takes the being
-// away as soon as they are off the ground.
+// grab takes up to count items off the ground where mobs may do that.
 func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, count int32) item.Stack {
+	if !s.rule(s.Level(e), "minecraft:mob_griefing") {
+		return item.Stack{}
+	}
+	return s.snatch(e, m, o, it, count)
+}
+
+// snatch is grab whatever mobs may do. It returns none when somebody objects or was faster. The items fall down again when somebody takes the being
+// away as soon as they are off the ground.
+func (s *Entities) snatch(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, count int32) item.Stack {
 	r, st := s.roomOf(e), it.Stack
-	if !s.rule(r.Level, "minecraft:mob_griefing") || !it.forMobs(o) || m.Still {
+	if !it.forMobs(o) || m.Still {
 		return item.Stack{}
 	}
 	count = min(count, st.Count)
@@ -114,7 +126,7 @@ func (s *Entities) equip(e *entity.Entity, m *Mob, slot uint8, st item.Stack) {
 	m.Stays = true
 	s.rearm(e, m, slot, st)
 	if was.Count > 0 && falls {
-		s.shed(e, l, s.mouth(e), s.scattered(), was)
+		s.shed(e, l, e.Body.Pos, s.hopping(), was)
 	}
 }
 

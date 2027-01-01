@@ -40,7 +40,7 @@ func (b *Bot) onBatchStart(*layout.Reader) error {
 
 func (b *Bot) onBatchEnd(r *layout.Reader) error {
 	n := r.VarInt()
-	if !b.awake { // a real client loses the connection when it has to answer now
+	if !b.awake && !b.options.Lenient { // a real client loses the connection when it has to answer now
 		return fmt.Errorf("%w: a batch ends before the client has said anything", errOrder)
 	}
 	if b.batch < 0 {

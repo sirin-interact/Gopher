@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"fmt"
+	"net/netip"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -61,11 +62,20 @@ func entryOf(x port.Access) ListEntry {
 	return e
 }
 
+// listedAs returns how a list calls a target. Addresses have many spellings.
+func listedAs(list, target string) string {
+	if a, err := netip.ParseAddr(target); err == nil && list == listAddresses {
+		return port.AddressID(a)
+	}
+	return target
+}
+
 func (o ops) ServerListed(name, target string) (*ListEntry, error) {
 	l, err := o.api.list(name)
 	if err != nil {
 		return nil, err
 	}
+	target = listedAs(name, target)
 	id, byID := command.ParseUUID(target)
 	byID = byID && entity.UUID(id).String() == target // ids are written in one way only
 	for _, x := range l.All() {
@@ -98,7 +108,7 @@ func (o ops) ServerBan(name, target, why string, until int64, source string) err
 	if err != nil {
 		return err
 	}
-	x := port.Access{ID: target, Reason: why, Source: source, Created: time.Now()}
+	x := port.Access{ID: listedAs(name, target), Reason: why, Source: source, Created: time.Now()}
 	if until > 0 {
 		x.Expires = time.UnixMilli(until)
 	}
@@ -130,7 +140,7 @@ func (o ops) ServerPardon(name, target string) error {
 		}
 		target = entity.UUID(p.ID).String()
 	}
-	return l.Remove(target)
+	return l.Remove(listedAs(name, target))
 }
 
 func (a *API) findProfile(nameOrID string) (port.Profile, bool) {
@@ -154,7 +164,8 @@ func (o ops) ServerOp(id [16]byte, on bool) error {
 		err = list.Remove(who)
 	} else if old, ok := list.Get(who); !ok || old.Level != o.api.game.OpLevel {
 		p, _ := o.api.findProfile(who)
-		err = list.Put(port.Access{ID: who, Name: p.Name, Level: o.api.game.OpLevel})
+		old.ID, old.Name, old.Level = who, p.Name, o.api.game.OpLevel
+		err = list.Put(old)
 	}
 	if p := o.api.game.Sessions.ByID(id); err == nil && p != nil {
 		p.Promoted()

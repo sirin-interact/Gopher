@@ -135,7 +135,7 @@ func (t *takeover) prepare(ctx context.Context, files tree, dir string) error {
 	if err := needSpace(filepath.Dir(dir), copied, "the conversion of the world"); err != nil {
 		return err
 	}
-	if err := files.copyTo(ctx, dir, isRegion, func(int64) {}); err != nil || len(linear) == 0 {
+	if err := files.copyTo(ctx, dir, forConversion, func(int64) {}); err != nil || len(linear) == 0 {
 		return err
 	}
 	progress := t.progress("Files of the Linear format", linear.size())

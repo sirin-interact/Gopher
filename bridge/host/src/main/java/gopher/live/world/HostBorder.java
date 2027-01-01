@@ -6,6 +6,7 @@ import gopher.live.Live;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
+import org.bukkit.util.BoundingBox;
 
 /** The border of a world, or one that only some players see. */
 public abstract class HostBorder implements WorldBorder {
@@ -169,6 +170,14 @@ public abstract class HostBorder implements WorldBorder {
         double half = b.size() / 2;
         return (world == null || at.getWorld() == world) && Math.abs(at.getX() - b.x()) < half
                 && Math.abs(at.getZ() - b.z()) < half;
+    }
+
+    /** Whether a part of a box is inside of a border and another one is not. */
+    public static boolean crosses(Border b, BoundingBox box) {
+        double half = b.size() / 2;
+        BoundingBox inside = new BoundingBox(
+                b.x() - half, box.getMinY() - 1, b.z() - half, b.x() + half, box.getMaxY() + 1, b.z() + half);
+        return inside.overlaps(box) && !inside.contains(box);
     }
 
     @Override

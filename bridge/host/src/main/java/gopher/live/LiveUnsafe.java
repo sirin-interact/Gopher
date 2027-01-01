@@ -23,7 +23,7 @@ public final class LiveUnsafe {
     private LiveUnsafe() {}
 
     public static String getMainLevelName(Object self) {
-        return ServerState.text("level");
+        return ServerState.settings().level();
     }
 
     public static Advancement loadAdvancement(Object self, NamespacedKey key, String json) {

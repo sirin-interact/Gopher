@@ -14,6 +14,9 @@ const (
 	unloadBudget = time.Millisecond
 	saveBudget   = time.Millisecond
 	settleBudget = time.Millisecond
+	tidyBudget   = time.Millisecond / 2
+
+	tidyEvery = 1200 // ticks in which every chunk has one turn
 )
 
 type system struct {
@@ -50,7 +53,23 @@ func (s *Service) endTick(*tick.Tick) {
 	s.probe()
 	s.unloadSome(s.opt.Clock() + unloadBudget)
 	s.saveSome(s.opt.Clock() + saveBudget)
+	s.tidySome(s.opt.Clock() + tidyBudget)
 	s.retryFailed()
+}
+
+// tidySome takes back the memory for blocks that are not there any more, also where nothing is ever saved. Otherwise a place where much was
+// built and removed would need more of it for as long as it is loaded, and light and searches would look there for what has gone. A
+// chunk for which there is no time has to wait for its next turn.
+func (s *Service) tidySome(until time.Duration) {
+	turn := int(s.now % tidyEvery)
+	for _, lv := range s.open {
+		for _, c := range lv.loaded[len(lv.loaded)*turn/tidyEvery : len(lv.loaded)*(turn+1)/tidyEvery] {
+			if s.opt.Clock() >= until {
+				return
+			}
+			c.column.Compact()
+		}
+	}
 }
 
 // nextJoins decides how many chunks may join before the next light phase, by what the last ones have cost.
@@ -102,13 +121,13 @@ func (s *Service) warnMemory() {
 		used>>20, limit>>20, n)
 }
 
-// lighting updates the light of each level in groups of chunks that do not touch.
+// lighting shares islands and strips of large islands among the workers.
 type lighting struct{ s *Service }
 
 type lightJob struct {
-	world  *world.World
-	island []*world.Column
-	end    time.Duration // 0 until it is done
+	world *world.World
+	task  light.Task
+	end   time.Duration // 0 until it is done
 }
 
 func (lighting) Name() string { return "light" }
@@ -120,23 +139,26 @@ func (l lighting) group(levels []*level) int {
 	if s.interrupted() {
 		panic("the light cannot be trusted any more")
 	}
+	clear(s.jobs)
 	s.jobs = s.jobs[:0]
 	s.litFrom = s.opt.Clock()
 	for _, lv := range levels {
-		for _, island := range lv.islands.Group(lv.world.Changed()) {
-			s.jobs = append(s.jobs, lightJob{world: lv.world, island: island})
+		for _, task := range lv.islands.Tasks(lv.world.Changed(), len(s.lights)) {
+			s.jobs = append(s.jobs, lightJob{world: lv.world, task: task})
 		}
 	}
 	return len(s.jobs)
 }
 
 func (l lighting) Run(_ *tick.Tick, worker, item int) {
-	s := l.s
-	if s.lights[worker] == nil {
-		s.lights[worker] = light.NewWorker(s.rules)
+	s, k := l.s, l.s.lights[worker]
+	if k == nil {
+		k = light.NewWorker(s.rules)
 	}
+	s.lights[worker] = nil // one that panics is half finished, and more jobs follow
 	job := &s.jobs[item]
-	s.lights[worker].Update(job.world, job.island)
+	k.Run(job.world, job.task)
+	s.lights[worker] = k
 	job.end = s.opt.Clock()
 }
 
@@ -166,7 +188,7 @@ func (s *Service) distrustLight() {
 		if job.end != 0 {
 			continue
 		}
-		for _, c := range job.island {
+		for _, c := range job.task.Island {
 			around(c.Pos, 1, func(p geom.ChunkPos, _ int) {
 				if n := job.world.Column(p); n != nil {
 					n.Unlit()

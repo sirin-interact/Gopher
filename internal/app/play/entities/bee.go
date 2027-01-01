@@ -155,6 +155,15 @@ func (x *Bee) save(_ *Entities, c *nbt.Compound) {
 	skyNote(c, "hive_pos", x.Hive, x.Lives)
 }
 
+func (x *Bee) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Bee)
+	if x.Fury != f.Fury {
+		x.Fury, x.foe, x.any, x.recalls = f.Fury, f.foe, f.any, f.recalls
+	}
+	x.Nectar, x.Stung, x.Fed, x.Barred, x.Grown = f.Nectar, f.Stung, f.Fed, f.Barred, f.Grown
+	x.Flower, x.Hive, x.Likes, x.Lives = f.Flower, f.Hive, f.Likes, f.Lives
+}
+
 func (x *Bee) usual(put func(string, any)) {
 	put("HasNectar", int8(0))
 	put("HasStung", int8(0))
@@ -272,18 +281,12 @@ func beeRages(rank int8) goal {
 		}
 		x.recalls = false
 		reach := t.sight()
-		best := t.fair(t.w.room.owner(&x.foe, x.At))
-		if best != nil && (between(best.Body.Pos, t.b.Pos) > reach*reach || !t.sees(best)) {
+		best := t.chooses(t.w.room.owner(&x.foe, x.At))
+		if best != nil && (x.any && isPlayer(best) || between(best.Body.Pos, t.b.Pos) > reach*reach || !t.sees(best)) {
 			best = nil
 		}
 		if best == nil && x.any {
-			most := reach * reach
-			for _, g := range t.w.humans(reach) {
-				p := t.w.room.players[g.who]
-				if far := between(g.at, t.b.Pos); far < most && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-					best, most = p.Entity, far
-				}
-			}
+			best = t.closestPlayer()
 		}
 		if best == nil {
 			return false

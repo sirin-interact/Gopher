@@ -73,6 +73,8 @@ public final class RareTraits {
     }
 
     public static final class OfLlama {
+        private static final String JOIN = "joinCaravan";
+
         private OfLlama() {}
 
         private static Llama neighbor(HostEntity self, String side) {
@@ -88,6 +90,14 @@ public final class RareTraits {
             return neighbor(self, "behind");
         }
 
+        public static void joinCaravan(HostEntity self, Llama head) {
+            self.order(JOIN, head.getEntityId());
+        }
+
+        public static void leaveCaravan(HostEntity self) {
+            self.order(JOIN, Entities.NOBODY);
+        }
+
         public static boolean inCaravan(HostEntity self) {
             return getCaravanHead(self) != null;
         }
@@ -98,12 +108,27 @@ public final class RareTraits {
     }
 
     public static final class OfWitch {
+        private static final String SIPS = "sips";
+
         private OfWitch() {}
 
         /** She has it in her hand meanwhile. */
         public static ItemStack getDrinkingPotion(HostEntity self) {
             Witch witch = (Witch) self;
             return witch.isDrinkingPotion() ? witch.getEquipment().getItemInMainHand() : ItemStack.empty();
+        }
+
+        /** Without one she stops. */
+        public static void setDrinkingPotion(HostEntity self, ItemStack potion) {
+            self.order("drink", FieldTable.stored(potion));
+        }
+
+        public static int getPotionUseTimeLeft(HostEntity self) {
+            return self.integer(SIPS, 0);
+        }
+
+        public static void setPotionUseTimeLeft(HostEntity self, int ticks) {
+            self.field(SIPS, ticks);
         }
     }
 
@@ -124,6 +149,10 @@ public final class RareTraits {
 
         public static void stopDancing(HostEntity self) {
             self.field(DANCES, Nbt.flag(false));
+        }
+
+        public static Location getJukebox(HostEntity self) {
+            return self.field("jukebox") instanceof int[] at ? BeingTraits.block(self, at) : null;
         }
 
         public static void resetDuplicationCooldown(HostEntity self) {
@@ -354,8 +383,17 @@ public final class RareTraits {
     public static final class OfFallingBlock {
         private static final String BLOCK = "BlockState";
         private static final String INSIDE = "TileEntityData";
+        private static final String LASTS = "Gopher.Lasts";
 
         private OfFallingBlock() {}
+
+        public static boolean doesAutoExpire(HostEntity self) {
+            return !self.flag(LASTS, false);
+        }
+
+        public static void shouldAutoExpire(HostEntity self, boolean expires) {
+            self.field(LASTS, expires ? Compound.EMPTY : Nbt.flag(true));
+        }
 
         public static BlockState getBlockState(HostEntity self) {
             BlockData block = ((FallingBlock) self).getBlockData();
@@ -607,6 +645,10 @@ public final class RareTraits {
             Map<UUID, Integer> angers = angers(self);
             angers.remove(towards.getUniqueId());
             angers(self, angers);
+        }
+
+        public static void setDisturbanceLocation(HostEntity self, Location at) {
+            self.order("disturb", Compound.of("to", List.of(at.getX(), at.getY(), at.getZ())));
         }
 
         public static LivingEntity getEntityAngryAt(HostEntity self) {

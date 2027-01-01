@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -63,6 +64,7 @@ const (
 	looksEvery           = 100 // ticks
 	frameTurns           = 8
 	leavesAt             = 0.15 // blocks in front of the middle where the drops appear
+	leavesUnder          = 0.25 // and under a ceiling, after 26.3
 	farFromSaved         = 16
 )
 
@@ -210,7 +212,7 @@ func (s *Entities) holds(r *room, space *entity.Space, e *entity.Entity, h *Hang
 	}
 	at, box := s.spaceOf(e, h, h.Side, true)
 	box.Min, box.Max = plus(box.Min, at), plus(box.Max, at)
-	if space.Stuck(box, entity.Stance{}) {
+	if space.Stuck(box, entity.Stance{}) || !h.frame && s.data.Version.Data <= version263 && r.ends.Reaches(box) {
 		return false
 	}
 	wall := box
@@ -440,6 +442,9 @@ func (s *Entities) unhang(e *entity.Entity, h *Hanging, why Unhanging, by *entit
 	if s.env.Ground != nil && h.frame {
 		s.env.Ground.Measured(l, h.At)
 	}
+	if h.frame {
+		s.noiseBy(e, noise.BlockChange, by)
+	}
 	drops := s.rule(l, "minecraft:entity_drops")
 	name := s.Types.Info(e.Type).Key
 	if h.frame || drops {
@@ -459,13 +464,15 @@ func (s *Entities) unhang(e *entity.Entity, h *Hanging, why Unhanging, by *entit
 func (s *Entities) Dislodge(e *entity.Entity) bool {
 	switch x := e.Logic.(type) {
 	case *Hanging:
-		if !x.Fixed {
-			s.unhang(e, x, ByLoss, nil)
+		if !x.Fixed && s.unhang(e, x, ByLoss, nil) {
+			s.noise(e, noise.Die)
 		}
 	case *Knot:
 		s.exit(e, entity.Killed)
 	case *Cushion:
-		s.breakCushion(e, ByLoss, nil, nil)
+		if s.breakCushion(e, ByLoss, nil, nil) {
+			s.noise(e, noise.Die)
+		}
 	default:
 		return false
 	}
@@ -485,6 +492,9 @@ func (s *Entities) leaveBefore(l *tick.Level, e *entity.Entity, h *Hanging, st i
 	}
 	out := facing(h.Side)
 	at := plus(e.Body.Pos, geom.Vec3{X: out.X * leavesAt, Z: out.Z * leavesAt})
+	if h.Side == geom.Down && s.data.Version.Data > version263 {
+		at.Y -= leavesUnder
+	}
 	s.shed(e, l, at, s.hopping(), st)
 }
 
@@ -519,7 +529,11 @@ func (s *Entities) hurtHanging(e *entity.Entity, h *Hanging, src Source, amount 
 		} else if by != nil {
 			why = ByBeing
 		}
-		return s.unhang(e, h, why, by)
+		if !s.unhang(e, h, why, by) {
+			return false
+		}
+		s.broken(e, by)
+		return true
 	}
 	hit, was := Hit{Source: src, Amount: amount}, st
 	if !s.env.Listener.Hurting(e, &hit) || !alive(e) || p != nil && !s.env.Listener.Framing(p, e, &st, FrameRemove) || !alive(e) || !item.Equal(s.framed(e), was) {
@@ -527,6 +541,7 @@ func (s *Entities) hurtHanging(e *entity.Entity, h *Hanging, src Source, amount 
 	}
 	s.setFramed(e, h, item.Stack{})
 	s.play(e, s.frameSound(e, "remove_item"), 1, 1, true)
+	s.noiseBy(e, noise.BlockChange, src.By)
 	if l := s.Level(e); s.rule(l, "minecraft:entity_drops") && (p == nil || !p.Abilities.Instabuild) {
 		s.leaveFramed(l, e, h, st)
 	}
@@ -554,6 +569,7 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 		s.play(e, s.frameSound(e, "rotate_item"), 1, 1, true)
 		e.Set(s.hangings.turns, (s.frameTurned(e)+1)%frameTurns)
 		s.measured(e, h)
+		s.noiseBy(e, noise.BlockChange, p.Entity)
 		return true
 	}
 	st := p.Inventory.Get(slot)
@@ -568,6 +584,7 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 	s.setFramed(e, h, one)
 	if one.Count > 0 {
 		s.play(e, s.frameSound(e, "add_item"), 1, 1, true)
+		s.noiseBy(e, noise.BlockChange, p.Entity)
 	}
 	return true
 }
@@ -606,6 +623,7 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 	}
 	name := s.Types.Info(kind).Key
 	s.sound(r.Level, e.Body.Pos, "minecraft:entity."+name[len("minecraft:"):]+".place", sourceNeutral, 1, 1)
+	s.noiseBy(e, noise.Place, p.Entity)
 	return true
 }
 

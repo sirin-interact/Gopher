@@ -91,12 +91,12 @@ func TestMountsWithoutWill(t *testing.T) {
 		b.hold(p, "carrot_on_a_stick", 1)
 		equal(t, "a pig without a will runs", b.urge(p, p.Held, p.Inventory.Get(p.Held)), true)
 		b.hold(p, "carrot_on_a_stick", 1)
-		left := x.dash.left
+		over := x.dash.over
 		for range 5 {
 			b.ride(p, 0.05, 0, 0)
 			b.pass(1)
 		}
-		equal(t, "ticks of its dash that are over", left-x.dash.left, 5)
+		equal(t, "ticks of its dash that are over", x.dash.over-over, 5)
 	})
 }
 
@@ -170,6 +170,7 @@ func TestLeadsOfRidersThatStay(t *testing.T) {
 	})
 }
 
+// Measured one tick after the other: spit ends where nothing that it touches is air.
 func TestEndsOfSpit(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		for _, c := range []struct {
@@ -177,8 +178,8 @@ func TestEndsOfSpit(t *testing.T) {
 			high  float64
 			flies bool
 		}{
-			{"air", 0.4, true}, {"short_grass", 0.4, true}, {"torch", 0.4, true}, {"sugar_cane", 0.4, true}, {"oak_sign", 0.4, true}, {"lava", 0.4, false}, {"water", 0.4, false},
-			{"lava", 0.9, true},
+			{"air", 0.4, true}, {"cave_air", 0.4, true}, {"lava", 0.4, false}, {"water", 0.4, false}, {"short_grass", 0.4, false}, {"torch", 0.4, false},
+			{"sugar_cane", 0.4, false}, {"oak_sign", 0.4, false}, {"cobweb", 0.4, false}, {"light", 0.4, false}, {"lava", 0.9, true}, {"cobweb", 0.9, true},
 		} {
 			b.blocks.Fill(-1, 64, -1, 1, 64, 1, c.block)
 			e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:llama_spit"), At: geom.Vec3{X: 0.5, Y: 64 + c.high, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 0.001})
@@ -202,7 +203,7 @@ func TestTimesOfDashes(t *testing.T) {
 			if b.hold(p, "carrot_on_a_stick", 1); !b.urge(p, p.Held, p.Inventory.Get(p.Held)) {
 				t.Fatal("the pig does not run")
 			}
-			least, most = min(least, m.dash.left), max(most, m.dash.left)
+			least, most = min(least, m.dash.lasts), max(most, m.dash.lasts)
 		}
 		want := int32(980)
 		if b.has("minecraft:frostbite") {

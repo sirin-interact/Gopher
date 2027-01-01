@@ -396,3 +396,59 @@ func TestNewcomersHear(t *testing.T) {
 		t.Errorf("the lamps at %v are on, want %v", got, want)
 	}
 }
+
+// entangle makes knots at random places of some chunks.
+func (l *level) entangle(n int, chunks int32, seed uint64) {
+	r := rand.New(rand.NewPCG(seed, 1))
+	for range n {
+		l.tie(pos{X: r.Int32N(16*chunks) - 8*chunks, Y: r.Int32N(300) - 60, Z: r.Int32N(16*chunks) - 8*chunks}, 0)
+	}
+}
+
+// TestUntieFindsAllKnotsNear wants a chunk to untie all knots that reach into it and no others.
+func TestUntieFindsAllKnotsNear(t *testing.T) {
+	s := newScene(t)
+	for round := range uint64(3) { // the later ones use what clear has left
+		s.l.entangle(3000, 6, round)
+		touched, all := 0, 0
+		for x := int32(-5); x <= 5; x++ {
+			for z := int32(-5); z <= 5; z++ {
+				c := geom.ChunkPos{X: x, Z: z}
+				for i := range s.l.knots.list {
+					s.l.knots.list[i].knows = minded
+				}
+				s.l.untie(c)
+				for i := range s.l.knots.list {
+					k := &s.l.knots.list[i]
+					near := k.at.X+knotReach >= x*16 && k.at.X-knotReach <= x*16+15 && k.at.Z+knotReach >= z*16 && k.at.Z-knotReach <= z*16+15
+					if all++; near {
+						touched++
+					}
+					if (k.knows == 0) != near {
+						t.Fatalf("round %d: the knot at %v knows %b after chunk %v has gone", round, k.at, k.knows, c)
+					}
+				}
+			}
+		}
+		if touched == 0 || touched == all {
+			t.Fatalf("%d of %d knots were untied", touched, all)
+		}
+		s.l.knots.clear()
+		if s.l.untie(geom.ChunkPos{}); s.l.knots.find(pos{}) >= 0 {
+			t.Fatal("there are still knots")
+		}
+	}
+}
+
+// BenchmarkUntie is what a level with many machines pays for a chunk that goes away.
+func BenchmarkUntie(b *testing.B) {
+	for _, n := range []int{300, 30000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			s := newScene(b)
+			s.l.entangle(n, 12, 1)
+			for b.Loop() {
+				s.l.untie(geom.ChunkPos{})
+			}
+		})
+	}
+}

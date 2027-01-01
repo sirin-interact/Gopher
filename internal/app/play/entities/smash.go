@@ -23,8 +23,7 @@ const (
 	spinLasts  = 20 // ticks
 	spinHurts  = 8
 	spinBounce = -0.2
-	spinsFlag  = 4                  // bit of the flags of all beings, next to usesItem
-	spinLift   = float64(1.1999999) // blocks that a spin from the ground begins with
+	spinsFlag  = 4 // bit of the flags of all beings, next to usesItem
 
 	// ShovedAside is why a shock wave pushes somebody.
 	ShovedAside Shove = "PUSH"
@@ -121,10 +120,13 @@ func (s *Entities) tamedBy(e *entity.Entity, owner entity.UUID) bool {
 	return of == owner
 }
 
+// spinsSeated is the last version of data in which Riptide does something for a rider.
+const spinsSeated = 4671
+
 // whirl pulls a player along with its trident, in water and rain.
 func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	r := s.roomOf(p.Entity)
-	if p.fluids.Water <= 0 && !s.soaked(r, &p.Body) {
+	if p.fluids.Water <= 0 && !s.soaked(r, &p.Body) || p.Entity.Vehicle != 0 && s.data.Version.Data > spinsSeated {
 		return
 	}
 	way := p.Body.Rot.Direction()
@@ -132,19 +134,18 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	if !s.env.Listener.Whirling(p, st, push) || !s.in(r, p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
 		return
 	}
-	v := plus(s.flow(p.Entity), push)
-	if p.Body.OnGround {
-		v.Y += spinLift
-	}
 	s.tally(p, st)
-	s.SetVelocity(p.Entity, v)
+	if v, ok := limited(plus(s.flow(p.Entity), push)); ok { // the client launches itself and is told nothing
+		p.restY, p.sway.vel = 0, v
+		edit(p.Entity, func(b *entity.Body) { b.Vel = v })
+	}
 	p.spin = twirl{spinLasts, st}
 	p.SetFlag(s.known.living, spinsFlag, true)
 	sound := key.Key("minecraft:item.trident.throw")
 	if own, ok := s.env.Spells.Voice(loot.SpinSound, st); ok {
 		sound = s.data.Reg[sounds].Key(own)
 	}
-	s.play(p.Entity, sound, 1, 1, true)
+	s.farmTells(p.Entity, sound, 1, 1)
 	s.blunt(p, slot, st, 1)
 }
 

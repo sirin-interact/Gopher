@@ -55,6 +55,10 @@ type Options struct {
 	Log       *slog.Logger
 	Packets   Packets // for plugins that look at packets, may be nil
 
+	// Worlds has the blocks of all worlds, see world.Directory. The host maps so many bytes of it for reading. It may be nil.
+	Worlds     *os.File
+	WorldsSize int64
+
 	StartTimeout time.Duration // until the host connects, 60 s
 }
 
@@ -143,6 +147,9 @@ func eventName(k event.Kind) string {
 	}
 	return fmt.Sprint(uint16(k))
 }
+
+// The ids of players are chosen so that each has a row of its own, which only works while both sides agree on how many there are.
+const _ = uint(ring.PlayerSlots-port.PlayerRows) + uint(port.PlayerRows-ring.PlayerSlots)
 
 func (h *Host) reportChanges(r *ring.Region) {
 	if src, ok := h.game.Core.(interface{ ReportPlayers(port.PlayerReports) }); ok {

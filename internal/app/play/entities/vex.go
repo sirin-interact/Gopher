@@ -58,10 +58,9 @@ func (x *Vex) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
-func (x *Vex) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Vex); ok {
-		x.charges, x.glows, x.to, x.pace = old.charges, old.glows, old.to, old.pace
-	}
+func (x *Vex) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Vex)
+	x.Owner, x.Home, x.Life = f.Owner, f.Home, f.Life
 }
 
 func (x *Vex) show(s *Entities, e *entity.Entity) {
@@ -145,8 +144,9 @@ func vexMoves(t *thought, g gait) bool {
 	if t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 {
 		b.Vel = overlay(b.Vel, glideKeeps, glideKeeps, glideKeeps)
 	} else {
-		keeps := t.e.Keeps(float64(legDrag))
-		b.Vel = overlay(b.Vel, keeps, t.e.Keeps(airDrag), keeps)
+		keeps, up := t.m.power(&t.w.s.known).losses.keeps(1)
+		keeps = t.e.Keeps(keeps)
+		b.Vel = overlay(b.Vel, keeps, t.e.Keeps(up), keeps)
 	}
 	return true
 }

@@ -25,7 +25,10 @@ func newCrafter(b *recipe.Book) *crafter {
 func (c *crafter) Inventory() blocks.Inventory        { return c.Slots }
 func (c *crafter) Reach(side geom.Face) []blocks.Port { return c.reach[side] }
 func (*crafter) Experience() int32                    { return 0 }
-func (c *crafter) Tick() blocks.Work                  { return blocks.Work{Changed: c.Crafter.Tick()} }
+func (c *crafter) Tick() blocks.Work {
+	changed := c.Crafter.Tick()
+	return blocks.Work{Idle: !changed, Changed: changed}
+}
 
 func (c *crafter) Working() int {
 	if c.Crafting() {

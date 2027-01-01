@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"os"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -16,9 +17,15 @@ const (
 	// MaxLimit is what 32-bit references can address.
 	MaxLimit = 1<<32*unitSize - SlabSize
 
+	// MaxFront is what an arena holds beside its slots at most.
+	MaxFront = 8 << 30
+
 	unitSize       = 64
 	trimPerReclaim = 4 // the system needs about 0.1 ms to take a slab back
 )
+
+// behind the last slab nothing is ever written, so that somebody with a wrong reference in the file still reads inside of it.
+const behind = SlabSize
 
 // slotSizes is indexed by class and matches the classes of domain/world.
 var slotSizes = [...]uintptr{1088, 2112, 5120, 8192, 2048, 128}
@@ -29,7 +36,21 @@ type Arena[C ~uint8, R ~uint32] struct{ arena }
 // New reserves addresses for limit bytes. resized may be nil; it is told every change of committed memory and must not call the arena.
 func New[C ~uint8, R ~uint32](limit int64, resized func(committed int64)) (*Arena[C, R], error) {
 	a := &Arena[C, R]{}
-	if err := a.open(limit, resized); err != nil {
+	if err := a.open(limit, private{}, resized); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// NewShared is New with memory that another process can read, see File. It begins with front bytes for the caller, which are
+// zero and do not count. The error is errors.ErrUnsupported where the system has no such memory.
+func NewShared[C ~uint8, R ~uint32](limit, front int64, resized func(committed int64)) (*Arena[C, R], error) {
+	if front < 0 || front > MaxFront {
+		return nil, fmt.Errorf("offheap: %d bytes in front are not between 0 and %d", front, int64(MaxFront))
+	}
+	a := &Arena[C, R]{}
+	a.front = (uintptr(front) + SlabSize - 1) &^ (SlabSize - 1)
+	if err := a.open(limit, &shared{}, resized); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -41,8 +62,24 @@ func (a *Arena[C, R]) Alloc(class C) R { return R(a.alloc(uint8(class))) }
 // Free queues a slot. Its contents stay readable until Reclaim.
 func (a *Arena[C, R]) Free(slot R) { a.free(uint32(slot)) }
 
+// memory is how an arena gets its memory from the system. Addresses and sizes are multiples of SlabSize.
+type memory interface {
+	// reserve takes addresses. The first front bytes are zero, and behind them every access faults.
+	reserve(front, size uintptr) (unsafe.Pointer, error)
+	commit(p unsafe.Pointer, size uintptr) error
+	// used comes after commit from whoever got the first slot of a slab, which nobody else knows yet. It may take its time.
+	used(slab, slot unsafe.Pointer)
+	// decommit gives the memory back and makes every access fault again.
+	decommit(p unsafe.Pointer, size uintptr) error
+	// file is what another process maps, nil when none can.
+	file() *os.File
+	close() error
+}
+
 type arena struct {
+	memory  memory
 	base    unsafe.Pointer
+	front   uintptr // bytes before base
 	limit   int64
 	slabs   []slab
 	classes [len(slotSizes)]class
@@ -76,16 +113,17 @@ type class struct {
 // heldWord names a word of slab.held that is not zero.
 type heldWord struct{ slab, word uint32 }
 
-func (a *arena) open(limit int64, resized func(int64)) error {
+func (a *arena) open(limit int64, m memory, resized func(int64)) error {
 	if limit < SlabSize || limit > MaxLimit {
 		return fmt.Errorf("offheap: limit of %d bytes is not between %d and %d", limit, SlabSize, int64(MaxLimit))
 	}
 	count := int(limit/SlabSize) + 1 // slab 0 never gets memory, so using reference 0 faults
-	base, err := reserve(uintptr(count) * SlabSize)
+	start, err := m.reserve(a.front, a.front+uintptr(count)*SlabSize+behind)
 	if err != nil {
 		return fmt.Errorf("offheap: reserve %d bytes: %w", limit, err)
 	}
-	a.base = base
+	a.memory = m
+	a.base = unsafe.Add(start, a.front)
 	a.limit = int64(count-1) * SlabSize
 	a.resized = resized
 	a.slabs = make([]slab, count)
@@ -105,15 +143,36 @@ func (a *arena) open(limit int64, resized func(int64)) error {
 // Base is the address that references count from.
 func (a *arena) Base() unsafe.Pointer { return a.base }
 
+// Front is the memory before Base. It is a multiple of SlabSize long.
+func (a *arena) Front() []byte {
+	return unsafe.Slice((*byte)(unsafe.Add(a.base, -int(a.front))), a.front)
+}
+
+// File is what another process maps to read the front and, behind it, every slot. Nobody can write through it. It is nil for an
+// arena that is not shared. Memory that the arena has given back can still be read there, and may hold anything.
+func (a *arena) File() (f *os.File, size int64) {
+	return a.memory.file(), int64(a.front) + int64(len(a.slabs))*SlabSize + behind
+}
+
 func (a *arena) alloc(k uint8) uint32 {
+	ref, grown := a.take(k)
+	if grown {
+		slot := uintptr(ref) * unitSize
+		a.memory.used(a.address(int(slot/SlabSize)), unsafe.Add(a.base, slot)) // without a lock that others wait for
+	}
+	return ref
+}
+
+func (a *arena) take(k uint8) (ref uint32, grown bool) {
 	c := &a.classes[k]
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.slabs.first()
 	if s < 0 {
 		if s = a.grow(k); s < 0 {
-			return 0
+			return 0, false
 		}
+		grown = true
 	}
 	sl := &a.slabs[s]
 	slot := sl.open.first()
@@ -126,7 +185,7 @@ func (a *arena) alloc(k uint8) uint32 {
 		c.slabs.unset(s)
 	}
 	c.used++
-	return uint32((uintptr(s)*SlabSize + uintptr(slot)*c.size) / unitSize)
+	return uint32((uintptr(s)*SlabSize + uintptr(slot)*c.size) / unitSize), grown
 }
 
 // grow gives class k another slab and returns its number, or -1.
@@ -134,7 +193,7 @@ func (a *arena) grow(k uint8) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.spare.first()
-	if s < 0 || commit(a.address(s), SlabSize) != nil {
+	if s < 0 || a.memory.commit(a.address(s), SlabSize) != nil {
 		a.starved.Store(true)
 		return -1
 	}
@@ -187,7 +246,7 @@ func (a *arena) free(ref uint32) {
 	sl.held[word] |= bit
 }
 
-// Reclaim makes all freed slots available again. The caller guarantees that nobody reads them any more.
+// Reclaim makes all freed slots available again. The caller guarantees that nobody in this process reads them any more.
 func (a *arena) Reclaim() {
 	trim, keep := trimPerReclaim, 1
 	if a.starved.Swap(false) {
@@ -227,7 +286,7 @@ func (a *arena) trim(c *class, most, keep int) int {
 			if a.slabs[s].count != c.perSlab {
 				continue
 			}
-			if decommit(a.address(s), SlabSize) != nil {
+			if a.memory.decommit(a.address(s), SlabSize) != nil {
 				return done
 			}
 			c.slabs.unset(s)
@@ -261,7 +320,7 @@ func (a *arena) Stats() Stats {
 	return s
 }
 
-// Close gives all memory back. The address range stays reserved, so a stale pointer faults instead of hitting foreign data.
+// Close gives all memory back, the front as well. The address range stays reserved, so a stale pointer faults instead of hitting foreign data.
 func (a *arena) Close() error {
 	for i := range a.classes {
 		c := &a.classes[i]
@@ -278,12 +337,12 @@ func (a *arena) Close() error {
 		if a.slabs[s].size == 0 {
 			continue
 		}
-		if err := decommit(a.address(s), SlabSize); err != nil {
+		if err := a.memory.decommit(a.address(s), SlabSize); err != nil {
 			errs = append(errs, fmt.Errorf("offheap: close slab %d: %w", s, err))
 			continue
 		}
 		a.slabs[s] = slab{}
 		a.resize(-SlabSize)
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, a.memory.close())...)
 }

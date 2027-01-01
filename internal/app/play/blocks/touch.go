@@ -14,7 +14,7 @@ import (
 func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	lvl, at := b.of(l), e.Body.Pos
 	there := func() bool { return lvl.has(e) && e.Body.Pos == at }
-	from, to := reached(e.Body.Box())
+	from, to := block.Reached(e.Body.Box())
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
@@ -25,7 +25,7 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 						continue
 					}
 					was := b.deed
-					b.deed = deed{e, p}
+					b.deed = deed{by: e, at: p}
 					k.inside(lvl, p, s, e)
 					b.deed = was
 				}
@@ -34,17 +34,24 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	}
 }
 
-// reached returns the corners of the blocks that a box is in.
-func reached(box geom.AABB) (from, to pos) {
-	const skin = 1e-5
-	return block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin}),
-		block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+// Through tells the strings on a straight way that an entity has gone along it within one tick, so that it may be somewhere else now.
+func (b *Blocks) Through(l *tick.Level, e *entity.Entity, from, to geom.Vec3) {
+	lvl, at := b.of(l), e.Body.Pos
+	for p := range block.Along(e.Body.Size.At(from), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}) {
+		if !lvl.has(e) || e.Body.Pos != at {
+			return
+		}
+		was := b.deed
+		b.deed = deed{by: e, at: p}
+		lvl.pluck(p, e, from, to)
+		b.deed = was
+	}
 }
 
 // Stirs reports whether Inside tells any block of an entity with a box. Several goroutines may ask at once.
 func (b *Blocks) Stirs(l *tick.Level, box geom.AABB) bool {
 	lvl := b.of(l)
-	from, to := reached(box)
+	from, to := block.Reached(box)
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
@@ -207,11 +214,11 @@ func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}
 
-// loadOn counts what presses a plate or a string. Not everything is heavy enough for every plate.
-func (l *level) loadOn(p pos, s state, everything bool) int {
+// loadOn counts what presses a plate or a string in an area of its block. Not everything is heavy enough for every plate.
+func (l *level) loadOn(p pos, s state, area geom.AABB, everything bool) int {
 	n := 0
 	var asked []being
-	l.within(block.Placed(plateArea, p), func(e being) bool {
+	l.within(block.Placed(area, p), func(e being) bool {
 		if who := l.b.env.Beings.Describe(e); who.Weighs && (everything || who.Living) {
 			asked = append(asked, e)
 		}

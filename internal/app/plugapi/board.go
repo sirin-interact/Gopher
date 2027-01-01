@@ -246,6 +246,18 @@ func (o ops) BoardScore(id int32, objective, owner string) (*Score, error) {
 	return scoreOf(x, owner), nil
 }
 
+func (o ops) BoardScores(id int32, owner string) ([]ObjectiveScore, error) {
+	b, err := o.api.board(id)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]ObjectiveScore, len(b.Objectives()))
+	for i, x := range b.Objectives() {
+		rows[i] = ObjectiveScore{Objective: x.Name, Score: scoreOf(x, owner)}
+	}
+	return rows, nil
+}
+
 func (o ops) BoardSetScore(id int32, s Score, what uint8) error {
 	b, x, err := o.api.objective(id, s.Objective)
 	if err != nil {

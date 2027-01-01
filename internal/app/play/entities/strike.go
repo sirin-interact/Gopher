@@ -328,7 +328,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case x.crit:
 		s.play(p.Entity, "minecraft:entity.player.attack.crit", 1, 1, true)
 		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.CriticalHit})
-	case x.smash:
 	case x.strong:
 		s.play(p.Entity, "minecraft:entity.player.attack.strong", 1, 1, true)
 	default:
@@ -397,7 +396,7 @@ func (s *Entities) sweepAside(p *Player, e *entity.Entity, x *blow) {
 		hit += float32(p.Value(s.known.sweeping)) * x.bare
 	}
 	r, src := s.roomOf(p.Entity), x.src
-	src.aside = true
+	src.Manner = Swept
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(e.Body.Box(), sweepSide, sweepUp, sweepSide), func(o *entity.Entity) bool {
 		if o != e && o != p.Entity && LivingOf(o) != nil && hittable(o) && between(o.Body.Pos, p.Body.Pos) < sweepReach {

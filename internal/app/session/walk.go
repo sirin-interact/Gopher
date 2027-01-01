@@ -168,11 +168,16 @@ func (p *Player) stands() bool {
 		return true
 	}
 	at, found := p.body.Body.Pos, false
-	below := geom.AABB{Min: geom.Vec3{X: at.X - 0.3, Y: at.Y - reachDown, Z: at.Z - 0.3}, Max: geom.Vec3{X: at.X + 0.3, Y: at.Y, Z: at.Z + 0.3}}
-	p.level.Ents.InBox(below, func(e *entity.Entity) bool {
+	other := func(e *entity.Entity) bool {
 		found = e != p.body
 		return !found
-	})
+	}
+	below := geom.AABB{Min: geom.Vec3{X: at.X - 0.3, Y: at.Y - reachDown, Z: at.Z - 0.3}, Max: geom.Vec3{X: at.X + 0.3, Y: at.Y, Z: at.Z + 0.3}}
+	if x, ok := p.level.Ents.(*entity.Index); ok {
+		x.Within(below, other) // no worker reads the store during a turn
+	} else {
+		p.level.Ents.InBox(below, other)
+	}
 	return found
 }
 
@@ -288,8 +293,12 @@ func (p *Player) announce(to *entity.Body) bool {
 	case p.gone || w.last != before:
 		return false // a plugin has teleported the player meanwhile
 	case !accepted:
-		w.told, w.toldAngle = from.Pos, from.Rot
-		p.place(from.Pos, from.Rot, 0)
+		back := Place{Level: p.level, Pos: from.Pos, Rot: from.Rot}
+		if at != wanted && at.Level == p.level {
+			back = at
+		}
+		w.told, w.toldAngle = back.Pos, back.Rot
+		p.place(back.Pos, back.Rot, 0)
 		return false
 	case at != wanted:
 		p.Teleport(at, "PLUGIN")
@@ -306,10 +315,8 @@ func (p *Player) Teleport(to Place, cause string) bool {
 	if p.gone || !p.s.events.Teleporting(p, &to, cause) || p.gone {
 		return false
 	}
-	if from := p.level; to.Level != from {
-		if p.Respawn(to, KeepAttributes|KeepMetadata); !p.gone {
-			p.s.events.Changed(p, from)
-		}
+	if to.Level != p.level {
+		p.Respawn(to, KeepAttributes|KeepMetadata)
 		return true
 	}
 	p.s.opt.Game.Free(p.body)
@@ -402,7 +409,7 @@ func (w *walk) end(p *Player) {
 		p.viewer.Send(&out.Position{ID: w.pending, Pos: p.body.Body.Pos, Rot: p.body.Body.Rot})
 	}
 	riding := p.body.Vehicle != 0
-	if !riding && (!w.floating || p.stands()) || p.mode == spectator || p.s.Settings().AllowFlight || p.s.opt.Game.Floats(p.level, p.body) {
+	if p.mode == spectator || p.s.Settings().AllowFlight || !riding && (!w.floating || p.stands()) || p.s.opt.Game.Floats(p.level, p.body) {
 		w.airborne = 0
 		return
 	}

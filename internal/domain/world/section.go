@@ -40,8 +40,9 @@ func (s *Section) get(m *memory, i int) uint16 {
 	return *(*uint16)(unsafe.Add(p, 1024<<(kind&3)+2*int(k)))
 }
 
-// set fails only when a wider slot is needed and there is no memory for it.
-func (s *Section) set(m *memory, i int, v uint16) (old uint16, ok bool) {
+// set fails only when a wider slot is needed and there is no memory for it. r may be nil and hears of it before more than one
+// write is needed.
+func (s *Section) set(m *memory, r *row, i int, v uint16) (old uint16, ok bool) {
 	i &= Volume - 1
 	for {
 		switch s.Kind {
@@ -49,6 +50,7 @@ func (s *Section) set(m *memory, i int, v uint16) (old uint16, ok bool) {
 			if s.Single == v {
 				return v, true
 			}
+			// Nobody sees the new slot before v gets into its palette.
 			if !s.splitUniform(m) {
 				return s.Single, false
 			}
@@ -66,6 +68,7 @@ func (s *Section) set(m *memory, i int, v uint16) (old uint16, ok bool) {
 				k++
 			}
 			if k == n {
+				r.begin()
 				if n == 16 {
 					if !s.makeRoomFour(m) {
 						return old, false
@@ -86,6 +89,7 @@ func (s *Section) set(m *memory, i int, v uint16) (old uint16, ok bool) {
 			}
 			k, h := p.find(v)
 			if h >= 0 {
+				r.begin()
 				if s.Single == 256 {
 					if !s.makeRoomEight(m) {
 						return old, false
@@ -305,8 +309,8 @@ func widthFor(n int) (kind uint8, class Class) {
 	return direct, Slot16
 }
 
-// fill replaces all blocks and counters.
-func (s *Section) fill(m *memory, cells *[Volume]uint16) error {
+// fill replaces all blocks and counters. row may be nil and hears of it before it can be seen, and not at all when it fails.
+func (s *Section) fill(m *memory, row *row, cells *[Volume]uint16) error {
 	sc := scratches.Get().(*scratch)
 	defer scratches.Put(sc)
 	n := sc.palette(cells[:])
@@ -321,11 +325,10 @@ func (s *Section) fill(m *memory, cells *[Volume]uint16) error {
 			return ErrFull
 		}
 	}
-	s.freeBlocks(m)
-	s.Blocks, s.Kind, s.Single = r, kind, uint16(n)
+	single := uint16(n)
 	switch kind {
 	case uniform:
-		s.Single = cells[0]
+		single = cells[0]
 	case fourBit:
 		p := (*slot4)(m.at(r))
 		copy(p.pal[:], sc.pal[:n])
@@ -336,9 +339,12 @@ func (s *Section) fill(m *memory, cells *[Volume]uint16) error {
 		pack8(&p.data, cells, &sc.index)
 		p.rehash(n)
 	case direct:
-		s.Single = 0
+		single = 0
 		*(*slot16)(m.at(r)) = *cells
 	}
+	row.begin() // not earlier, because whoever reads meanwhile would have to wait for all that
+	s.freeBlocks(m)
+	s.Blocks, s.Kind, s.Single = r, kind, single
 	s.NonAir, s.WithFluid, s.Ticking = 0, 0, 0
 	for k, v := range sc.pal[:n] {
 		s.count(m.states.traits[v], sc.count[k])
@@ -396,6 +402,6 @@ func (s *Section) compact(m *memory) {
 func (s *Section) refill(m *memory) {
 	sc := scratches.Get().(*scratch)
 	s.blocks(m).Unpack(sc.cells[:])
-	_ = s.fill(m, &sc.cells)
+	_ = s.fill(m, nil, &sc.cells)
 	scratches.Put(sc)
 }

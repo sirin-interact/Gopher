@@ -153,6 +153,38 @@ func TestWhatWakesVillagers(t *testing.T) {
 	}
 }
 
+// TestSleepersSmellFood has things next to the bed of one who picks them up. It rolls over to what it can nearly reach, and sleeps on.
+func TestSleepersSmellFood(t *testing.T) {
+	for _, c := range []struct {
+		name, what  string
+		at          geom.Vec3
+		wakes, gets bool
+	}{
+		{"bread", "bread", geom.Vec3{X: 9, Y: 64, Z: 4.5}, true, true},
+		{"bread at the other wall", "bread", geom.Vec3{X: 2.7, Y: 64, Z: 4.5}, true, true},
+		{"bread further away", "bread", geom.Vec3{X: 12, Y: 64, Z: 4.5}, false, false},
+		{"bread in the bed", "bread", geom.Vec3{X: 6.5, Y: 64.5625, Z: 4.5}, false, true},
+		{"a stick", "stick", geom.Vec3{X: 9, Y: 64, Z: 4.5}, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
+				b.pass(20)
+				b.DropItem(b.level, c.at, geom.Vec3{}, b.stack(c.what, 3), 0)
+				if !c.wakes {
+					b.pass(100)
+					equal(t, "asleep all the time", x.slumber.asleep && x.Mind.Woke == 0, true)
+				} else {
+					b.until("awake", 60, func() bool { return !x.slumber.asleep })
+					b.until("has it", 60, func() bool { return b.holds(e, c.what) > 0 })
+					equal(t, "asleep again at once", x.slumber.asleep, false)
+					b.until("asleep again", upAgain+100, func() bool { return x.slumber.asleep })
+				}
+				equal(t, "in its bag", b.holds(e, c.what), map[bool]int32{true: 3}[c.gets])
+			})
+		})
+	}
+}
+
 // TestChildrenSleepAtNight lets a grown villager stay where a child would follow it by day.
 func TestChildrenSleepAtNight(t *testing.T) {
 	inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
@@ -572,4 +604,26 @@ func TestPluginsPutVillagersToBed(t *testing.T) {
 		cow, _ := b.put("cow", 2.5, 64, 2.5)
 		equal(t, "a cow lies down anywhere", b.LieDown(cow, blockAt(cow.Body.Pos)) && b.GetUp(cow), true)
 	})
+}
+
+// TestSleepersGoToWhatTheyMayNotTake has bread near the bed while the rule keeps it on the ground.
+func TestSleepersGoToWhatTheyMayNotTake(t *testing.T) {
+	for what, goes := range map[string]bool{"bread": true, "stick": false} {
+		t.Run(what, func(t *testing.T) {
+			inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
+				b.rules.off["minecraft:mob_griefing"] = true
+				b.pass(20)
+				at := geom.Vec3{X: 9, Y: 64, Z: 4.5}
+				b.DropItem(b.level, at, geom.Vec3{}, b.stack(what, 3), 0)
+				near := false
+				for range 2 * upAgain {
+					b.pass(1)
+					near = near || !x.slumber.asleep && between(e.Body.Pos, at) < 1.2
+				}
+				equal(t, "goes to it", near, goes)
+				equal(t, "in its bag", b.holds(e, what), 0)
+				b.until("asleep again", upAgain+100, func() bool { return x.slumber.asleep })
+			})
+		})
+	}
 }

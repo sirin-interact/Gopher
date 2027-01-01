@@ -491,6 +491,35 @@ func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32)
 	if int(slot) >= gearSlots {
 		return ErrArgument
 	}
+	return o.setEquip(e, slot, it, chance)
+}
+
+// EntitySetGear replaces consecutive slots in equipment order. Check the
+// entire range before the first change, including slots a player lacks.
+func (o ops) EntitySetGear(id int32, first uint8, items []item.Stack) error {
+	e, _, err := o.api.living(id)
+	if err != nil {
+		return err
+	}
+	if int(first) >= gearSlots || len(items) > gearSlots-int(first) {
+		return ErrArgument
+	}
+	if p, ok := e.Logic.(*entities.Player); ok {
+		for i := range items {
+			if p.EquipmentSlot(first+uint8(i)) < 0 {
+				return ErrArgument
+			}
+		}
+	}
+	for i, it := range items {
+		if err := o.setEquip(e, first+uint8(i), it, -1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o ops) setEquip(e *entity.Entity, slot uint8, it item.Stack, chance float32) error {
 	if p, ok := e.Logic.(*entities.Player); ok {
 		at := p.EquipmentSlot(slot)
 		if at < 0 {

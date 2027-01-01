@@ -130,7 +130,7 @@ func (l Lands) ChunkUnloading(w *tick.Level, p geom.ChunkPos, save bool) bool {
 	}
 	e := event.ChunkUnload{W: int32(w.Index), X: p.X, Z: p.Z, Save: save}
 	if l.api.bus.Fire(&e); save && !e.Save {
-		l.api.discarded = append(l.api.discarded, sectionKey{int32(w.Index), p.X, 0, p.Z})
+		l.api.discarded = append(l.api.discarded, chunkOf(int32(w.Index), p))
 	}
 	return e.Save
 }
