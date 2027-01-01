@@ -178,6 +178,36 @@ func TestHangingKeepsApart(t *testing.T) {
 	}
 }
 
+// TestLitterHeight lays litter around a trunk with soil of its own below it, and around one on moss, which has none: there it lies a block higher.
+func TestLitterHeight(t *testing.T) {
+	f := realFacts(t)
+	log, stone, gold := parse(t, f, "minecraft:oak_log"), parse(t, f, "minecraft:stone"), parse(t, f, "minecraft:gold_block")
+	d := &litter{single(gold), 2, 0, 200}
+	for from, want := range map[int32]int32{59: 60, 60: 61} {
+		a := flatArea(f, 60)
+		for dx := int32(1); dx <= 2; dx++ { // a step of one block on one side
+			for dz := int32(-2); dz <= 2; dz++ {
+				a.Set(8+dx, 60, 8+dz, stone)
+			}
+		}
+		var logs [][3]int32
+		for y := from; y < 64; y++ {
+			logs = append(logs, [3]int32{8, y, 8})
+		}
+		paleTree(a, log, f.Air, logs, nil)
+		d.dress(&tree{vine: f.Blocks(nil)}, a, random.NewXoroshiro(4))
+		l := a.ofBlock(gold)
+		if len(l) < 8 {
+			t.Errorf("only %d pieces of litter", len(l))
+		}
+		for _, p := range l {
+			if p[1] != want {
+				t.Errorf("the lowest log at %d: litter at %v", from, p)
+			}
+		}
+	}
+}
+
 func BenchmarkPaleOak(b *testing.B) {
 	t, err := realBook(b).Feature(json.RawMessage(`"minecraft:pale_oak_creaking"`))
 	if err != nil {

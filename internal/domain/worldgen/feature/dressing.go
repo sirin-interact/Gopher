@@ -211,17 +211,23 @@ func (d *nest) dress(_ *tree, a *Area, r random.Source) {
 	}
 }
 
+// dress looks for places around the lowest of the logs, one block above them: the soil below a trunk is one of them, but a tree on moss has none, and
+// its litter lies a block higher (pale_litter4.py).
 func (d *litter) dress(t *tree, a *Area, r random.Source) {
 	g := &a.grown
-	if len(g.trunk) == 0 {
+	if len(g.logs) == 0 {
 		return
 	}
-	low, high := g.trunk[0], g.trunk[0]
-	for _, p := range g.trunk {
-		if p[1] == low[1] {
+	low, high := g.logs[0], g.logs[0]
+	for _, p := range g.logs[1:] {
+		switch {
+		case p[1] < low[1]:
+			low, high = p, p
+		case p[1] == low[1]:
 			low[0], low[2], high[0], high[2] = min(low[0], p[0]), min(low[2], p[2]), max(high[0], p[0]), max(high[2], p[2])
 		}
 	}
+	low[1]++
 	for range d.tries {
 		x := low[0] - d.radius + r.IntN(high[0]-low[0]+2*d.radius+1)
 		y := low[1] - d.tall + r.IntN(2*d.tall+1)
