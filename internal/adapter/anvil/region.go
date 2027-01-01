@@ -264,6 +264,19 @@ func (r *region) writeTable(at int64, entries []uint32, first int) error {
 	return err
 }
 
+// head returns both tables as they are in the file.
+func (r *region) head() []byte {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	b := make([]byte, 0, tables*sector)
+	for _, table := range [...]*[perRegion]uint32{&r.places, &r.times} {
+		for _, v := range table {
+			b = binary.BigEndian.AppendUint32(b, v)
+		}
+	}
+	return b
+}
+
 func (r *region) isExternal(i int) bool {
 	at, n := split(r.places[i])
 	if n != 1 || !r.claimed[i] {

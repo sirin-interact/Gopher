@@ -2,6 +2,7 @@ package chunks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"slices"
@@ -19,9 +20,10 @@ const repeatWarning = 1200 // ticks between two warnings about the same trouble
 // made, and waits for the disk when there are too many of them.
 func (s *Service) Save(done func(error)) {
 	s.writes.hurry(true)
+	open := slices.Clone(s.open)
 	f := newFlush(func(err error) {
 		s.writes.hurry(false)
-		done(err)
+		s.opt.Background.Go(context.Background(), hasty, func(ctx context.Context, _ func()) { done(errors.Join(err, s.returnAll(ctx, open))) })
 	})
 	s.settleLight(s.open...)
 	s.follow(f, nil)
@@ -204,29 +206,51 @@ func (s *Service) requeue(lv *level, flushes ...*flush) {
 
 // SaveAll copies all chunks for the disk within the next ticks and calls done on the tick goroutine when they are written.
 // sync also makes the operating system write its caches.
-func (s *Service) SaveAll(sync bool, done func(error)) {
+func (s *Service) SaveAll(sync bool, done func(error)) { s.saveAll(sync, true, done) }
+
+// SaveOwn is SaveAll for the levels that are saved by themselves.
+func (s *Service) SaveOwn(done func(error)) { s.saveAll(false, false, done) }
+
+func (s *Service) saveAll(sync, manual bool, done func(error)) {
 	open := slices.Clone(s.open)
 	f := newFlush(func(err error) {
-		if !sync || err != nil {
+		if !manual {
 			s.post(func() { done(err) })
 			return
 		}
 		s.opt.Background.Go(context.Background(), usual, func(ctx context.Context, _ func()) {
-			var err error
-			for _, lv := range open {
-				if e := s.opt.Store.Sync(ctx, lv.Dim); e != nil && err == nil {
-					err = e
+			err := errors.Join(err, s.returnAll(ctx, open))
+			if sync && err == nil {
+				for _, lv := range open {
+					err = errors.Join(err, s.opt.Store.Sync(ctx, lv.Dim))
 				}
 			}
 			s.post(func() { done(err) })
 		})
 	})
 	s.follow(f, nil)
+	first := len(s.flushes) == 0
 	s.flushes = append(s.flushes, f)
 	s.requeue(nil)
 	for _, lv := range s.open {
-		s.newRound(lv)
+		switch {
+		case manual || !lv.manual:
+			s.newRound(lv)
+		case first:
+			lv.unsaved = lv.unsaved[:0]
+		}
 	}
+}
+
+// returnAll puts what was kept aside while levels were not saved by themselves into their files. Background goroutines only.
+func (s *Service) returnAll(ctx context.Context, levels []*level) error {
+	var errs []error
+	for _, lv := range levels {
+		if err := s.opt.Store.Return(ctx, lv.Dim, true); err != nil {
+			errs = append(errs, fmt.Errorf("put what was kept aside of %s into its files: %w", lv.Dim.Key, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // SaveLevel returns when the device has everything in a level. Plugin threads are served meanwhile.
@@ -251,17 +275,54 @@ func (s *Service) WriteLevel(ctx context.Context, l *tick.Level) error {
 
 func (s *Service) AutoSave() bool { return !s.manual }
 
-// SetAutoSave says whether levels are saved by themselves, those that are open and all that come.
+// SetAutoSave says whether levels are saved by themselves, those that are open and all that come. The files of those that are not stay as
+// they are, also when chunks leave the memory, until somebody asks for a save.
 func (s *Service) SetAutoSave(on bool) {
 	s.manual = !on
 	for _, lv := range s.open {
-		lv.manual = !on
+		s.setSaves(lv, on)
 	}
 }
 
 // Saves reports whether a level is saved by itself, and SetSaves changes that for it alone.
 func (s *Service) Saves(l *tick.Level) bool        { return !s.of(l).manual }
-func (s *Service) SetSaves(l *tick.Level, on bool) { s.of(l).manual = !on }
+func (s *Service) SetSaves(l *tick.Level, on bool) { s.setSaves(s.of(l), on) }
+
+func (s *Service) setSaves(lv *level, on bool) {
+	if lv.closed.Load() || lv.manual != on {
+		return
+	}
+	lv.manual = !on
+	if s.opt.Store.Hold(lv.Dim, !on); on {
+		s.giveBack(lv)
+	}
+}
+
+// giveBack puts what was kept aside of a level into its files again, and comes back later when that fails.
+func (s *Service) giveBack(lv *level) {
+	lv.owes = 0
+	s.opt.Background.Go(context.Background(), usual, func(ctx context.Context, _ func()) {
+		err := s.opt.Store.Return(ctx, lv.Dim, false)
+		if err == nil {
+			return
+		}
+		s.post(func() {
+			if lv.closed.Load() {
+				return
+			}
+			s.log.Errorf("The files of %s do not have yet what was kept aside since save-off: %v", lv.Dim.Key, err)
+			lv.owes = s.now + repeatWarning
+		})
+	})
+}
+
+func (s *Service) giveBackLate() {
+	for _, lv := range s.open {
+		if lv.owes > 0 && s.now >= lv.owes {
+			s.giveBack(lv)
+		}
+	}
+}
 
 // newRound lists the chunks to look at. Those that come later were just read or made and can wait for the next round.
 func (s *Service) newRound(lv *level) {

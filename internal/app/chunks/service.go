@@ -152,6 +152,7 @@ type level struct {
 	islands   light.Islands
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
 	manual    bool            // it is not saved by itself
+	owes      uint64          // tick in which its files are to get once more what was kept aside, 0 for never
 	roundEnds uint64
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 
@@ -255,6 +256,8 @@ func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 	}
 	s.opt.Entities.AddLevel(lv.Level)
 	s.levels, s.open = append(s.levels, lv), append(s.open, lv)
+	s.opt.Store.Hold(d, lv.manual)
+	s.giveBack(lv) // what a server has left that was killed
 	if s.main == nil || d.Key == key.MC("overworld") {
 		s.main = lv
 	}

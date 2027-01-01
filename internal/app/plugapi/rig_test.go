@@ -237,10 +237,12 @@ func (c *archive) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
 	c.mobs[col.Pos] = mobs
 	return &world.Image{Pos: col.Pos, Dim: col.Dim, Rev: col.Rev}
 }
-func (*archive) Save(context.Context, []*world.Image) error   { return nil }
-func (*archive) Sync(context.Context, *world.Dimension) error { return nil }
-func (*archive) Abandon(*world.Dimension)                     {}
-func (*archive) Close() error                                 { return nil }
+func (*archive) Save(context.Context, []*world.Image) error           { return nil }
+func (*archive) Sync(context.Context, *world.Dimension) error         { return nil }
+func (*archive) Hold(*world.Dimension, bool)                          {}
+func (*archive) Return(context.Context, *world.Dimension, bool) error { return nil }
+func (*archive) Abandon(*world.Dimension)                             {}
+func (*archive) Close() error                                         { return nil }
 
 // herds moves the entities of chunks between the levels and their saved form.
 type herds struct{ *rig }

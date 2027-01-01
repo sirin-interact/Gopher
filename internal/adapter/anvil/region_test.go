@@ -97,6 +97,15 @@ func (d *logDisk) replace(name string, data []byte, _ bool) error {
 
 func (d *logDisk) remove(name string) error { return d.add(change{name: name, remove: true}) }
 
+func (d *logDisk) list(dir string) (names []string, err error) {
+	for name := range d.files {
+		if filepath.Dir(name) == filepath.Clean(dir) {
+			names = append(names, filepath.Base(name))
+		}
+	}
+	return names, nil
+}
+
 type logFile struct {
 	disk *logDisk
 	name string

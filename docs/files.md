@@ -18,6 +18,7 @@ Everything that Gopher needs for itself is in `.gopher` in the folder of the ser
 | `report.txt` | What the change from another server did | yes |
 | `worlds.json` | Which worlds Gopher has taken over | no |
 | `helper` | Land that is only half made, as it cannot be saved in a world | no |
+| `aside` | Chunks that were saved between `save-off` and `save-on`. They are in the worlds afterwards | no |
 | `account-keys.json` | Public keys of Mojang that check signed chat when there is no network | yes |
 | `crash` | Reports about crashes of the server | yes |
 | `profiles` | What `/gopher profile` has written | yes |
@@ -35,6 +36,8 @@ So the daily backup is your task, as with Paper. Stop the server and copy its fo
 2. `save-all flush` writes everything, and says `Saved the game` when it is done.
 3. Copy the worlds, `plugins`, and the settings.
 4. `save-on` turns the saving on again.
+
+Until `save-on` the files in `region`, `entities` and `poi` stay as they are, unless somebody uses `save-all` or a plugin saves a world. Chunks that leave the memory meanwhile, because players walk on, go to `.gopher/aside` and come back from there. They move into the worlds with `save-on`, `save-all` or when the server stops. If the server is killed before that, the next start does it. The same counts for a world in which a plugin has turned the saving off.
 
 `.gopher/cache` does not have to be in a backup, but `.gopher/helper` and `.gopher/worlds.json` should be.
 

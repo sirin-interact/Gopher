@@ -51,6 +51,7 @@ func (s *Service) startTick(t *tick.Tick) {
 func (s *Service) endTick(*tick.Tick) {
 	s.nextJoins()
 	s.probe()
+	s.giveBackLate()
 	s.unloadSome(s.opt.Clock() + unloadBudget)
 	s.saveSome(s.opt.Clock() + saveBudget)
 	s.tidySome(s.opt.Clock() + tidyBudget)

@@ -34,6 +34,10 @@ type Options struct {
 	Data *registry.Data
 	// Folder returns the directory in which region, entities and poi of a dimension are.
 	Folder func(key.Key) string
+	// Aside is where chunks go while Hold protects the files of their dimension. Without it Hold does nothing.
+	Aside string
+	// WorldID tells the world of a dimension from another one that gets its name and its folder. May be nil.
+	WorldID func(key.Key) ([16]byte, error)
 	// Settle runs before chunks of a dimension are written, which fails when it does. May be nil.
 	Settle      func(key.Key) error
 	Compression Compression // Deflate when it is 0
@@ -59,6 +63,7 @@ type Store struct {
 	log      log.Logger
 	files    files
 	pending  pending
+	aside    aside
 	tellOld  sync.Once
 	saving   sync.RWMutex // held for reading by Save, so that Close waits for it
 
@@ -88,6 +93,7 @@ func newStore(o Options, d disk) (*Store, error) {
 		log:      o.Log,
 		files:    files{disk: d, durable: o.Durable, limit: mostOpen, open: map[regionKey]*openFile{}},
 		pending:  pending{chunks: map[chunkKey]*waiting{}},
+		aside:    aside{dir: o.Aside, worldID: o.WorldID, full: map[area]bool{}},
 		copied:   map[string]bool{},
 	}, nil
 }
@@ -104,8 +110,12 @@ func (b *buffers) free() {
 	}
 }
 
-func (s *Store) region(d key.Key, folder string, p geom.ChunkPos) regionKey {
-	return regionKey{filepath.Join(s.folder(d), folder), p.X >> 5, p.Z >> 5}
+func (s *Store) region(d key.Key, kind string, p geom.ChunkPos) regionKey {
+	return s.home(areaOf(d, p), kind)
+}
+
+func (s *Store) home(at area, kind string) regionKey {
+	return at.in(filepath.Join(s.folder(at.dim), kind))
 }
 
 // read returns the NBT of a chunk from one of the three kinds of files, nil when there is none.
@@ -143,6 +153,7 @@ func (s *Store) Begin(ctx context.Context, d *world.Dimension, p geom.ChunkPos) 
 		c, entities, err := s.thaw(im, d)
 		return c, entities, nil, err
 	}
+	s.find(d.Key)
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
 	c, entities, old, err := s.load(d, p, b)
@@ -190,7 +201,7 @@ func (s *Store) conclude(d *world.Dimension, p geom.ChunkPos, c *world.Column, e
 }
 
 func (s *Store) load(d *world.Dimension, p geom.ChunkPos, b *buffers) (*world.Column, []*nbt.Compound, *oldChunk, error) {
-	raw, err := s.read(s.region(d.Key, regionDir, p), p, b)
+	raw, err := s.readNewest(d.Key, regionDir, p, b)
 	if err != nil || raw == nil {
 		return nil, nil, nil, err
 	}
@@ -218,7 +229,7 @@ func (s *Store) load(d *world.Dimension, p geom.ChunkPos, b *buffers) (*world.Co
 	}
 	if err == nil && old {
 		var o *oldChunk
-		if raw, err = s.read(s.region(d.Key, regionDir, p), p, b); err == nil {
+		if raw, err = s.readNewest(d.Key, regionDir, p, b); err == nil {
 			o, err = s.setAside(d, p, raw, b)
 		}
 		return nil, nil, o, err
@@ -245,7 +256,7 @@ func (s *Store) inspect(raw []byte) (t *tree, old bool, err error) {
 
 // readEntities returns the NBT with the entities of a chunk and its tree, nil when there are none that anybody can read.
 func (s *Store) readEntities(d *world.Dimension, p geom.ChunkPos, b *buffers) (raw []byte, t *tree, old bool, err error) {
-	if raw, err = s.read(s.region(d.Key, entityDir, p), p, b); err == nil && raw != nil {
+	if raw, err = s.readNewest(d.Key, entityDir, p, b); err == nil && raw != nil {
 		t, old, err = s.inspect(raw)
 	}
 	if _, able := s.upgrader.(EntityUpgrader); old && !able {
@@ -284,7 +295,7 @@ func (s *Store) loseEntities(d *world.Dimension, p geom.ChunkPos, err error) err
 func (s *Store) loadInterest(d *world.Dimension, c *world.Column) error {
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
-	raw, err := s.read(s.region(d.Key, poiDir, c.Pos), c.Pos, b)
+	raw, err := s.readNewest(d.Key, poiDir, c.Pos, b)
 	if err == nil && raw == nil || err != nil && !errors.Is(err, errDamaged) {
 		return err
 	}
@@ -410,7 +421,7 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 			if err := ctx.Err(); err != nil {
 				return errors.Join(append(errs, err)...)
 			}
-			if err := s.saveRegion(k, part); err != nil {
+			if err := s.put(k, part); err != nil {
 				errs = append(errs, fmt.Errorf("save %d chunks of %s: %w", len(part), part[0].Dim.Key, err))
 			}
 		}
@@ -490,19 +501,11 @@ func (s *Store) saveRegion(k regionKey, images []*world.Image) error {
 }
 
 func (s *Store) saveEntities(k regionKey, chunks []packed) error {
-	some := slices.ContainsFunc(chunks, func(c packed) bool { return c.entities != nil })
-	r, done, err := s.files.use(k, some)
-	if r == nil {
-		return err
+	records := make([]record, len(chunks))
+	for i, c := range chunks {
+		records[i] = record{index: indexOf(c.image.Pos), kind: byte(s.compress), data: c.entities}
 	}
-	defer done()
-	var records []record
-	for _, c := range chunks {
-		if i := indexOf(c.image.Pos); c.entities != nil || r.has(i) {
-			records = append(records, record{index: i, kind: byte(s.compress), data: c.entities})
-		}
-	}
-	return r.put(records)
+	return s.store(k, records)
 }
 
 func (s *Store) saveInterest(k regionKey, chunks []packed, b *buffers) error {
@@ -554,7 +557,20 @@ func (s *Store) Sync(ctx context.Context, d *world.Dimension) error {
 }
 
 // Abandon must come after the last Save of the dimension.
-func (s *Store) Abandon(d *world.Dimension) { s.pending.drop(d.Key) }
+func (s *Store) Abandon(d *world.Dimension) {
+	s.pending.drop(d.Key)
+	all := s.aside.areas(d.Key)
+	if len(all) == 0 {
+		return
+	}
+	s.aside.saving.Lock()
+	defer s.aside.saving.Unlock()
+	for _, at := range all {
+		if err := s.forget(at); err != nil {
+			s.log.Errorf("%s keeps what was saved of %s: %v", s.aside.folder(d.Key), d.Key, err)
+		}
+	}
+}
 
 // Close waits for Save, writes everything to the device and fails when an image from Freeze was never saved.
 func (s *Store) Close() error {

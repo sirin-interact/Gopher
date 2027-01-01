@@ -81,6 +81,10 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 		}
 	}
 	s.loads.frozen.Store(len(s.failing) > 0)
+	s.opt.Store.Hold(lv.Dim, false)
+	if err := s.offTick(ctx, func() error { return s.opt.Store.Return(ctx, lv.Dim, true) }); err != nil {
+		s.log.Errorf("%s is closed without what was kept aside of it since save-off: %v", lv.Dim.Key, err)
+	}
 	s.opt.Store.Abandon(lv.Dim)
 	if err := s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) }); err != nil { // the level is gone all the same
 		s.log.Errorf("%s is closed, but a power loss may take the last changes away: %v", lv.Dim.Key, err)
@@ -95,7 +99,8 @@ func (s *Service) Forget(l *tick.Level) {
 	}
 }
 
-// settleLevel waits until the disk has all images of a level, and with save makes new ones of what has changed since then.
+// settleLevel waits until the disk has all images of a level. With save it makes new ones of what has changed since then, and its files get
+// everything.
 func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
 	var failure error
 	done := make(chan struct{})
@@ -115,10 +120,13 @@ func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
 		return err
 	}
 	s.collect()
-	if !save {
+	switch {
+	case !save:
 		return nil
+	case failure != nil:
+		return failure
 	}
-	return failure
+	return s.offTick(ctx, func() error { return s.opt.Store.Return(ctx, lv.Dim, true) })
 }
 
 // stopLoads waits for the jobs that work on chunks of a closed level, whose results are dropped.
