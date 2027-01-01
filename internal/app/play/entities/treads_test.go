@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -180,6 +181,78 @@ func TestLandingsOnSlimeBounce(t *testing.T) {
 				equal(t, fmt.Sprintf("a player lands on %s, sneaks: %t", c.block, sneaks), slices.Equal(ground.heard, []noise.Event{want}), true)
 			}
 		}
+	})
+}
+
+// The numbers of bounces were counted on the official server, 3.3125 blocks above the mushroom. Items bounce in silence.
+func TestBouncesOnShelfMushroomsAreHeard(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		if b.data.ID(blocks, "minecraft:shelf_mushroom") == registry.None {
+			t.Skip("no shelf mushrooms")
+		}
+		at, high := geom.BlockPos{Y: 63}, 63.6875+3.3125
+		heard := func() int {
+			list := b.soundsOf("block.shelf_mushroom.bounce")
+			for _, m := range list {
+				equal(t, "the sound", [...]any{m.At, m.Source, m.Volume, m.Pitch}, [...]any{block.Middle(at), sourceBlocks, float32(1), float32(1)})
+			}
+			b.audience.near = nil
+			return len(list)
+		}
+		falls := func(ground, kind string, want int) {
+			t.Helper()
+			b.blocks.Fill(-2, 63, -2, 2, 63, 2, ground)
+			var e *entity.Entity
+			switch kind {
+			case "item":
+				e = b.drop("stone", 1, 0.5, high, 0.5)
+			case "armor_stand":
+				e, _ = b.stand(t, geom.Vec3{X: 0.5, Y: high, Z: 0.5})
+			case "minecart", "oak_boat":
+				e = b.launch(kind, 0.5, high, 0.5)
+			default:
+				e, _ = b.put(kind, 0.5, high, 0.5)
+			}
+			b.audience.near = nil
+			b.pass(110)
+			equal(t, "bounces of "+kind+" heard on "+ground, heard(), want)
+			b.exit(e, entity.Discarded)
+		}
+		for kind, want := range map[string]int{"cow": 6, "armor_stand": 6, "minecart": 2, "oak_boat": 5, "item": 0} {
+			falls("shelf_mushroom", kind, want)
+		}
+		falls("slime_block", "cow", 0)
+		b.blocks.Fill(-2, 63, -2, 2, 63, 2, "shelf_mushroom")
+		p, _ := b.join("Anna", 0.5, 66, 0.5)
+		for _, c := range []struct {
+			way    []float64 // the heights above the mushroom that its client tells
+			sneaks bool
+			want   int
+		}{
+			{[]float64{1, 0.9216, 0.7664, 0, 0}, false, 1},
+			{[]float64{1, 0.9216, 0.7664, 0, 0}, true, 0},
+			{[]float64{0.0784, 0}, false, 0},
+			{[]float64{0.15, 0.0716, 0}, false, 0},
+			{[]float64{0.165, 0.0866, 0}, false, 1},
+		} {
+			b.SetSneaking(p, c.sneaks)
+			for _, up := range c.way {
+				b.Walk(p, geom.Vec3{X: 0.5, Y: 63.6875 + up, Z: 0.5}, up == 0)
+				b.pass(1)
+			}
+			equal(t, fmt.Sprintf("bounces of a player heard, by %v, sneaks: %t", c.way, c.sneaks), heard(), c.want)
+		}
+		p.Abilities.Flying = true
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 64.6875, Z: 0.5}, false)
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 63.6875, Z: 0.5}, true)
+		equal(t, "bounces of a player that flies heard", heard(), 0)
+
+		p.Abilities.Flying = false
+		b.hold(p, "fishing_rod", 1)
+		b.Look(p.Entity, geom.Rot{Pitch: 90})
+		b.UseItem(p, false)
+		b.pass(40)
+		equal(t, "bounces of a bobber heard", heard(), 1)
 	})
 }
 

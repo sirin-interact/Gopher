@@ -35,7 +35,7 @@ type sounds struct {
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                            registry.ID
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts, WindBurst, AmethystHit, AmethystChime                                                                                registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits  registry.ID
-	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastPlaced, GhastSoaks, GhastChanges, GhastRises, GolemRises                           registry.ID
+	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastPlaced, GhastSoaks, GhastChanges, GhastRises, GolemRises, MushroomBounces          registry.ID
 	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                        registry.ID
 	SensorClicks, SensorStops, Resonate, CatalystBlooms                                                                                                                                          registry.ID
 	EnderOpen, EnderClose, HangingWaxFail, StatuePoses, AnchorSet, Enchants, ConduitOn, ConduitOff, ConduitHums, ConduitMurmurs, VineCrop, Splash                                                registry.ID
@@ -64,7 +64,7 @@ var soundNames = map[string]string{
 	"BloomOpens":  "block.eyeblossom.open", "BloomOpensAll": "block.eyeblossom.open_long",
 	"BloomCloses": "block.eyeblossom.close", "BloomClosesAll": "block.eyeblossom.close_long",
 	"SnifferCracks": "block.sniffer_egg.crack", "SnifferHatches": "block.sniffer_egg.hatch", "SpawnHatches": "block.frogspawn.hatch",
-	"GhastPlaced": "block.dried_ghast.place", "GhastSoaks": "block.dried_ghast.place_in_water", "GhastChanges": "block.dried_ghast.transition", "GhastRises": "entity.ghastling.spawn", "GolemRises": "entity.copper_golem.spawn",
+	"GhastPlaced": "block.dried_ghast.place", "GhastSoaks": "block.dried_ghast.place_in_water", "GhastChanges": "block.dried_ghast.transition", "GhastRises": "entity.ghastling.spawn", "GolemRises": "entity.copper_golem.spawn", "MushroomBounces": "block.shelf_mushroom.bounce",
 	"VaultWakes": "block.vault.activate", "VaultSleeps": "block.vault.deactivate", "VaultOpens": "block.vault.open_shutter", "VaultShuts": "block.vault.close_shutter",
 	"VaultEjects": "block.vault.eject_item", "VaultTakesKey": "block.vault.insert_item", "VaultRefuses": "block.vault.insert_item_fail",
 	"VaultKnows": "block.vault.reject_rewarded_player",
