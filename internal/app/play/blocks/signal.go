@@ -596,7 +596,7 @@ func (l *level) measuredInput(p pos, s state) (n int, steady bool) {
 	there := l.get(at)
 	if k := l.kind(there); k.measure != nil {
 		steady = l.steady(at, there)
-		return k.measure(l, at, there), steady
+		return l.measureFrom(at, there, side), steady
 	}
 	if n < fullPower && t.Any(there, registry.Conducts) {
 		at = block.Next(at, side)
@@ -604,13 +604,22 @@ func (l *level) measuredInput(p pos, s state) (n int, steady bool) {
 		framed := l.b.env.Beings.Signal(l.Level, at, side)
 		if k := l.kind(there); k.measure != nil {
 			steady = l.steady(at, there)
-			framed = max(framed, k.measure(l, at, there))
+			framed = max(framed, l.measureFrom(at, there, side))
 		}
 		if framed >= 0 {
 			n = framed
 		}
 	}
 	return n, steady
+}
+
+// measureFrom measures a block for a comparator that looks at it in a direction.
+func (l *level) measureFrom(p pos, s state, way face) int {
+	k := l.kind(s)
+	if k.backed && way != l.b.table.Facing(s) {
+		return 0
+	}
+	return k.measure(l, p, s)
 }
 
 // steady reports whether a block can be measured twice with the same result: not a rail, which draws lots among the minecarts on it, and
