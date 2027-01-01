@@ -440,6 +440,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 		s.peep(p, e, t)
 		return false
 	}
+	if s.cools(p, p.Inventory.Get(p.slot(t.Off))) && s.has("minecraft:frostbite") {
+		return false
+	}
 	s.noteClick(p, e, "interaction")
 	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) || !s.interact(p, e, t) {
 		return false

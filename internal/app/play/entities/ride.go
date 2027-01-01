@@ -72,8 +72,14 @@ func (t *thought) driven() bool {
 
 // obeys is think for a being that somebody steers.
 func (t *thought) obeys() {
-	if t.m.dash.left > 0 {
-		t.m.dash.left--
+	if d := &t.m.dash; d.lasts > 0 {
+		over := d.over > d.lasts
+		if d.over++; over {
+			d.lasts = 0
+			if t.w.s.has("minecraft:frostbite") {
+				t.plan(deed{do: tellsDash})
+			}
+		}
 	}
 	if t.m.kind.act != nil {
 		t.m.kind.act(t)

@@ -40,6 +40,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	}
 	m.Air, m.Fire, m.DeadFor = brief(c, "Air", fullAir), brief(c, "Fire", 0), brief(c, "DeathTime", 0)
 	m.Fallen = decimal(c, "fall_distance", 0)
+	s.loadDash(e, m, c)
 	if m.Nature != nil {
 		m.Nature.load(s, e, c)
 	}
@@ -205,6 +206,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	m.saveGear(s, c)
 	m.saveBag(s, e, c)
 	s.saveEffects(&m.Living, c)
+	s.saveDash(e, m, c)
 	if m.Nature != nil {
 		m.Nature.save(s, c)
 	}
