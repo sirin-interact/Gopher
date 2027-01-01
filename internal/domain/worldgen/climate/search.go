@@ -17,6 +17,7 @@ type search struct {
 	current uint32
 	target  [6]int64
 	found   []nearest // of each cell
+	biomes  []uint16  // the same of a chunk
 }
 
 // nearest is the first of the nearest points, in the order of the tree.

@@ -35,6 +35,17 @@ type Points struct {
 	Biomes    []uint16 // of the points of the tree
 
 	searches sync.Pool
+	kept     [keptWide * keptWide]kept
+}
+
+// Neighbours need some cells of a chunk too, so those of so many chunks in each direction are kept.
+const keptWide = 32
+
+// kept are the biomes of the cells of a chunk alone, by x, z and y.
+type kept struct {
+	sync.Mutex
+	x, z, bottom int32
+	cells        []uint16
 }
 
 // NewPoints prepares the search.
@@ -75,10 +86,47 @@ func (p *Points) settle(part int, v *noise.Volume, values []float32) {
 	}
 }
 
-// Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
-// near biomes, so the order counts: x, then y, then z.
+// Cells takes the cells around a chunk from the chunks that they belong to, as they decide on their own between equally near biomes.
 func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
-	v := noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}
+	s := p.searches.Get().(*search)
+	tall := int(height >> 2)
+	for i := range int32(9) {
+		dx, dz := i/3-1, i%3-1
+		x, z := cx+dx, cz+dz
+		k := &p.kept[x&(keptWide-1)*keptWide+z&(keptWide-1)]
+		k.Lock()
+		known := k.x == x && k.z == z && k.bottom == bottom && len(k.cells) == tall<<4
+		if known {
+			lend(out, k.cells, dx, dz, tall)
+		}
+		k.Unlock()
+		if known {
+			continue
+		}
+		p.chunk(s, c, x, z, bottom, height)
+		lend(out, s.biomes, dx, dz, tall)
+		k.Lock()
+		k.x, k.z, k.bottom, k.cells = x, z, bottom, append(k.cells[:0], s.biomes...)
+		k.Unlock()
+	}
+	p.searches.Put(s)
+}
+
+// lend copies those cells of a chunk that Cells wants. The chunk lies so many chunks beside the one that they are for.
+func lend(out, cells []uint16, dx, dz int32, tall int) {
+	for i := range int32(16) {
+		if x, z := dx*4+Around+i>>2, dz*4+Around+i&3; x >= 0 && x < wide && z >= 0 && z < wide {
+			copy(out[int(x*wide+z)*tall:][:tall], cells[int(i)*tall:])
+		}
+	}
+}
+
+// chunk looks up the cells of one chunk. A search of the game begins with the find of the one before, which stays when another biome is only as near, so the order
+// counts: through each section of 16 blocks from the lowest up, and in it by x, then y, then z. Of 240 orders this is the only one that gives all of 412 biomes where two
+// were equally near; the next best is wrong for 16 (src/measure/wat_order.py, wat_order2.py).
+// not measured: whether the first cell of a chunk remembers the chunk that was made before.
+func (p *Points) chunk(s *search, c *density.Context, cx, cz, bottom, height int32) {
+	v := noise.Volume{X: cx << 4, Y: bottom, Z: cz << 4, SX: 4, SY: height >> 2, SZ: 4, DX: 4, DY: 4, DZ: 4}
 	flat := v
 	flat.SY = 1
 	columns := true // only the depth depends on the height
@@ -93,7 +141,6 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 		f.Fill(c, *w, values[i])
 		p.settle(i, w, values[i])
 	}
-	s := p.searches.Get().(*search)
 	if columns {
 		s.columns(p.Tree, &values, &v)
 	} else {
@@ -107,19 +154,17 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 		}
 		s.cells(p.Tree, &values, &v)
 	}
-	last := int32(-1)
-	for x := range v.SX {
-		for y := range v.SY {
-			for z := range v.SZ {
-				at := v.Index(x, y, z)
-				if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
-					last = f.point
-				}
-				out[at] = p.Biomes[last]
-			}
-		}
+	if len(s.biomes) != v.Len() {
+		s.biomes = make([]uint16, v.Len())
 	}
-	p.searches.Put(s)
+	last := int32(-1)
+	for i := range int32(v.Len()) {
+		at := v.Index(i>>4&3, i>>6<<2|i>>2&3, i&3)
+		if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
+			last = f.point
+		}
+		s.biomes[at] = p.Biomes[last]
+	}
 	for _, b := range values {
 		c.Give(b)
 	}
