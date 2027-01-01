@@ -34,6 +34,7 @@ const (
 	borderData   = key.Key("minecraft:world_border")
 	ticketData   = key.Key("minecraft:chunk_tickets")
 	valuesData   = key.Key("paper:persistent_data_container")
+	spawnData    = key.Key("gopher:world_spawn")
 	spawnView    = 1 // chunks around the spawn that stay loaded, so that nobody has to wait for them
 	flatSeaLevel = -63
 
@@ -253,6 +254,9 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 	}
 	if l.values != nil {
 		t.add(l.dim, valuesData, l.values.Clone())
+	}
+	if b := l.begins; b != nil {
+		t.add(l.dim, spawnData, b.save())
 	}
 	for _, f := range s.game.encounters.Files(l.level) {
 		t.add(l.dim, f.Name, f.Body)
