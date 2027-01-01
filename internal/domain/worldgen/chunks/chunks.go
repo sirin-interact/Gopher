@@ -287,7 +287,7 @@ func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
 			points[i].Min[6], points[i].Max[6] = int64(c.Offset), int64(c.Offset)
 		}
 		if older.Is(o.Files) {
-			return &climate.Apart{Points: climate.NewOlderPoints(w.Climate, w.Precise, points, all)}, used, nil
+			return climate.NewOlderPoints(w.Climate, w.Precise, points, all), used, nil
 		}
 		return climate.NewPoints(w.Climate, points, all), used, nil
 	case "the_end":

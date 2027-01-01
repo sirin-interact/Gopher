@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -67,6 +68,9 @@ func olderPoints(tb testing.TB, v, dimension string, seed int64) *Points {
 		if precise[i], err = b.Precise(s.Router[name]); err != nil {
 			tb.Fatal(err)
 		}
+	}
+	if !older.Is(files) {
+		return NewPoints(functions, points, biomes)
 	}
 	return NewOlderPoints(functions, precise, points, biomes)
 }
@@ -224,14 +228,14 @@ func TestParting(t *testing.T) {
 			if len(files) == 0 {
 				t.Skip("no samples")
 			}
-			source := &Apart{Points: olderPoints(t, version, "overworld", 1234)}
+			source := olderPoints(t, version, "overworld", 1234)
 			var c density.Context
 			wrong, n := 0, 0
 			for _, f := range files {
 				oracle.Each(t, filepath.ToSlash(filepath.Join(folder, filepath.Base(f))), func(w *oracle.Chunk) {
 					c.Reset()
 					tall := int32(len(w.Biomes) / 16)
-					got := source.chunk(&c, w.X, w.Z, w.Bottom, tall)
+					got := source.chunk(&c, new(chunkCells), w.X, w.Z, w.Bottom, tall)
 					for i, b := range w.Biomes {
 						if n++; got[int32(i&3<<2|i>>2&3)*tall+int32(i>>4)] != b {
 							wrong++
@@ -244,5 +248,45 @@ func TestParting(t *testing.T) {
 				t.Errorf("%d of %d cells differ", wrong, n)
 			}
 		})
+	}
+}
+
+// TestPartingBlocks does the same for 26.4.1, whose chunks keep the biome of each block. Some of them have it from a cell of a neighbour, which has looked it up in its own order.
+func TestPartingBlocks(t *testing.T) {
+	files, _ := filepath.Glob(filepath.Join(oracle.Dir(t), "out", "26.4.1", "e", "part", "*.bin"))
+	if len(files) == 0 {
+		t.Skip("no samples")
+	}
+	p, zoom := olderPoints(t, "26.4.1", "overworld", 1234), NewZoomer(1234)
+	var c density.Context
+	cells := make([]uint16, Size(384))
+	got, want := make([]uint16, 384<<8), make([]uint16, 384<<8)
+	wrong := 0
+	for _, name := range files {
+		f, err := os.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var at [4]int32 // x, z, the lowest block and the height
+		z, err := gzip.NewReader(f)
+		if err == nil {
+			err = errors.Join(binary.Read(z, binary.BigEndian, &at), binary.Read(z, binary.BigEndian, want))
+		}
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Reset()
+		p.Cells(&c, at[0], at[1], -64, 384, cells)
+		zoom.Spread(at[0], at[1], -64, 384, cells, got)
+		for i := range got {
+			if got[i] != want[i] {
+				wrong++
+			}
+		}
+	}
+	t.Logf("%d of %d blocks in %d chunks differ", wrong, len(files)*len(want), len(files))
+	if wrong > 0 {
+		t.Errorf("%d blocks differ", wrong)
 	}
 }
