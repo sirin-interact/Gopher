@@ -20,6 +20,8 @@ type Facts struct {
 	CaveAir State  // that of caves
 	Tall    []bool // by state, that the block may hold something
 
+	commons commons
+
 	maps  []uint8 // by state, the maps that count it
 	tags  map[key.Key]*Set
 	needs []need // by block, or nil for one that stands everywhere
@@ -110,24 +112,31 @@ func (f *Facts) Value(s State, property string) string {
 // first chunk, as it may fill a map.
 func (f *Facts) Tag(name key.Key) *Set {
 	name = key.Key(strings.TrimPrefix(string(name), "#"))
-	if s, ok := f.tags[name]; ok {
-		return s
+	f.commons.mu.Lock()
+	s := f.tags[name]
+	f.commons.mu.Unlock()
+	if s == nil {
+		s = f.Blocks(f.Data.TagsOf(blocks)[name])
+		f.commons.mu.Lock()
+		f.tags[name] = s
+		f.commons.mu.Unlock()
 	}
-	s := f.Blocks(f.Data.TagsOf(blocks)[name])
-	f.tags[name] = s
 	return s
 }
 
+// empty returns a set that nobody else has, to be filled and then given to one.
+func (f *Facts) empty() *Set { return &Set{make([]uint64, len(f.Data.States)/64+1)} }
+
 // Blocks returns the states of some blocks.
 func (f *Facts) Blocks(ids []registry.ID) *Set {
-	s := &Set{make([]uint64, len(f.Data.States)/64+1)}
+	s := f.empty()
 	for _, id := range ids {
 		b := &f.Data.Blocks[id]
 		for i := b.First; i < b.First+b.Count(); i++ {
 			s.words[i>>6] |= 1 << (i & 63)
 		}
 	}
-	return s
+	return f.one(s)
 }
 
 // idsOf returns the blocks of a name, which may be that of a tag with # in front.

@@ -57,9 +57,7 @@ func oldGate(tb testing.TB) (*gatePiece, *job) {
 	}
 	of := g.(*gates)
 	k := &gatePiece{of: of, setup: &of.setups[0], file: of.small[2], at: geom.BlockPos{X: 4, Y: 120, Z: 4}}
-	for i := range k.file.bare.cells {
-		k.file.bare.cells[i].data = nil
-	}
+	clear(k.file.bare.cells.data)
 	size := k.file.bare.t.Size
 	k.how.pivot = geom.BlockPos{X: size.X / 2, Z: size.Z / 2}
 	k.box = k.how.box(size, k.at)

@@ -93,8 +93,8 @@ const (
 	dataBlocks
 )
 
-// arrange sorts the blocks of a template as the game does: full blocks, others, and those with data, each by height, x and z.
-func (t *template) arrange(d *registry.Data) {
+// arrange sorts the blocks of a file as the game does: full blocks, others, and those with data, each by height, x and z.
+func arrange(t *structure.Structure, d *registry.Data) {
 	kind := func(c *structure.Cell) int {
 		switch s := &d.States[t.Palettes[0][c.Kind]]; {
 		case c.Data != nil:
@@ -120,7 +120,7 @@ func (t *template) arrange(d *registry.Data) {
 
 // lay puts a template down as far as it is in the chunk. how says how the template is put: which way it is turned and where it begins.
 func (j *job) lay(t *template, how posture, at geom.BlockPos, procs []processor, dry, loose bool) {
-	if len(t.Cells) == 0 {
+	if t.cells.len() == 0 {
 		return
 	}
 	j.at = at
@@ -148,20 +148,27 @@ func (j *job) lay(t *template, how posture, at geom.BlockPos, procs []processor,
 func (j *job) take(t *template) {
 	s, at := &j.scratch, j.at
 	palette := s.palette
-	for i := range t.Cells {
-		c := &t.Cells[i]
+	kinds, data := t.cells.kinds, t.cells.data
+	first := len(kinds) - len(data) // that holds something
+	// Where a block comes to lie: the corner of the file, and what one step along its x and its z adds to that.
+	corner, alongX, alongZ := s.how.block(geom.BlockPos{}), s.how.block(geom.BlockPos{X: 1}), s.how.block(geom.BlockPos{Z: 1})
+	xx, xz, zx, zz := alongX.X-corner.X, alongX.Z-corner.Z, alongZ.X-corner.X, alongZ.Z-corner.Z
+	corner = geom.BlockPos{X: corner.X + at.X, Y: corner.Y + at.Y, Z: corner.Z + at.Z}
+	for i, place := range t.cells.places[:len(kinds)] {
+		in := unpacked(place)
 		// The block that the processors see is in the scratch and filled again for each cell, since a processor may keep it.
-		from := s.how.block(c.At)
 		b := &s.block
-		b.at = geom.BlockPos{X: from.X + at.X, Y: from.Y + at.Y, Z: from.Z + at.Z}
-		b.state, b.data = uint16(palette[c.Kind]), c.Data
+		b.at = geom.BlockPos{X: corner.X + in.X*xx + in.Z*zx, Y: corner.Y + in.Y, Z: corner.Z + in.X*xz + in.Z*zz}
+		if b.state, b.data = uint16(palette[kinds[i]]), nil; i >= first {
+			b.data = data[i-first]
+		}
 		// Blocks outside of the chunk go away at once where no processor looks at them.
 		if !s.whole && !j.box.side(b.at.X, b.at.Z) {
 			continue
 		}
 		came := true
 		for _, p := range s.procs {
-			if !p.process(j, c.At, b) {
+			if !p.process(j, in, b) {
 				came = false
 				break
 			}
@@ -174,7 +181,7 @@ func (j *job) take(t *template) {
 		}
 		s.pieces = append(s.pieces, placed{b.at, b.state, b.data})
 		if s.whole {
-			s.from = append(s.from, c.At)
+			s.from = append(s.from, in)
 		}
 	}
 }
@@ -292,16 +299,23 @@ func (j *job) body(b *structure.Body, how posture, at geom.BlockPos) {
 // bits say where a block of the template came and is in the chunk, so the neighbours of those are the only ones that see an edge.
 func (j *job) fit() {
 	s := &j.scratch
+	b := s.laid
+	wide := b.X1 - b.X0 + 1
+	floor := wide * (b.Z1 - b.Z0 + 1)
+	// By side, how far the place there is from a place in the bits of the template.
+	step := [6]int32{geom.Down: -floor, geom.Up: floor, geom.North: -wide, geom.South: wide, geom.West: -1, geom.East: 1}
 	for i := range s.pieces {
 		at := s.pieces[i].at
-		if !s.in(at) {
+		bit := b.index(at.X, at.Y, at.Z)
+		if bit < 0 || s.bits[bit>>6]>>(bit&63)&1 == 0 {
 			continue
 		}
+		edge := [6]bool{geom.Down: at.Y == b.Y0, geom.Up: at.Y == b.Y1, geom.North: at.Z == b.Z0, geom.South: at.Z == b.Z1, geom.West: at.X == b.X0, geom.East: at.X == b.X1}
 		for side := geom.Down; side <= geom.East; side++ {
-			n := block.Next(at, side)
-			if s.in(n) {
+			if n := bit + step[side]; !edge[side] && s.bits[n>>6]>>(n&63)&1 != 0 {
 				continue
 			}
+			n := block.Next(at, side)
 			k := j.a.Get(at.X, at.Y, at.Z)
 			if f := j.a.FitSide(k, at.X, at.Y, at.Z, side); f != k {
 				j.a.Set(at.X, at.Y, at.Z, f)
@@ -335,7 +349,7 @@ type jigsawCell struct {
 func (j *job) settleJigsaws(t *template, how posture, at geom.BlockPos) {
 	for i := range t.jigsaws {
 		k := &t.jigsaws[i]
-		place := how.block(t.Cells[k.cell].At)
+		place := how.block(t.cells.place(int(k.cell)))
 		place.X, place.Y, place.Z = place.X+at.X, place.Y+at.Y, place.Z+at.Z
 		if !j.box.has(place.X, place.Y, place.Z) {
 			continue

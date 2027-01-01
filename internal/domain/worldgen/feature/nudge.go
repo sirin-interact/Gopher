@@ -24,13 +24,14 @@ func (f *Facts) Restless() *Restless {
 		leaves:  f.Tag("minecraft:leaves"),
 		bubbles: f.merge(f.group("enables_bubble_column_drag_down", "magma_block"), f.group("enables_bubble_column_push_up", "soul_sand"), func(a, b uint64) uint64 { return a | b }),
 	}
-	r.stirs = f.Blocks(nil)
+	stirs := f.empty()
 	for i := range f.Data.States {
 		s := State(i)
 		if f.needs[f.Block(s)] != nil || f.forms.some.Has(s) || f.steps.of[s] > 0 || f.Fluid(s).Amount > 0 || r.falls.Has(s) || r.leaves.Has(s) {
-			r.stirs.words[i>>6] |= 1 << (i & 63)
+			stirs.words[i>>6] |= 1 << (i & 63)
 		}
 	}
+	r.stirs = f.one(stirs)
 	return r
 }
 

@@ -26,8 +26,13 @@ func init() { layouts["ruined_portal"] = readGates }
 
 // gates are portals that fell apart.
 type gates struct {
-	setups       []gateSetup
-	total        float32 // of the weights
+	*gateKind
+	setups []gateSetup
+	total  float32 // of the weights
+}
+
+// gateKind is what all portals have in common.
+type gateKind struct {
 	small, giant []*gateFile
 	blocks       gateBlocks
 }
@@ -99,19 +104,25 @@ func readGates(p *Planner, raw json.RawMessage) (layout, error) {
 			return nil, fmt.Errorf("%w: a portal that is %q", ErrUnsupported, s.Placement)
 		}
 	}
-	if g.blocks, err = p.gateBlocks(); err != nil {
-		return nil, err
-	}
-	for n := 1; n <= 10; n++ {
-		if err := p.gateFile(&g.small, "portal_"+strconv.Itoa(n)); err != nil {
+	// The seven kinds of portals have the same files and the same blocks.
+	if p.gates == nil {
+		k := &gateKind{}
+		if k.blocks, err = p.gateBlocks(); err != nil {
 			return nil, err
 		}
-	}
-	for n := 1; n <= 3; n++ {
-		if err := p.gateFile(&g.giant, "giant_portal_"+strconv.Itoa(n)); err != nil {
-			return nil, err
+		for n := 1; n <= 10; n++ {
+			if err := p.gateFile(&k.small, "portal_"+strconv.Itoa(n)); err != nil {
+				return nil, err
+			}
 		}
+		for n := 1; n <= 3; n++ {
+			if err := p.gateFile(&k.giant, "giant_portal_"+strconv.Itoa(n)); err != nil {
+				return nil, err
+			}
+		}
+		p.gates = k
 	}
+	g.gateKind = p.gates
 	return g, nil
 }
 

@@ -33,15 +33,15 @@ func layTemplates(tb testing.TB) (p *Planner, l []*template) {
 			tb.Fatal(err)
 		}
 		data := 0
-		for i := range t.Cells {
-			if t.Cells[i].Data != nil {
+		for _, one := range t.cells.data {
+			if one != nil {
 				data++
 			}
 		}
-		if len(t.Cells) == 0 {
+		if t.cells.len() == 0 {
 			tb.Fatalf("%s has no blocks", id)
 		}
-		tb.Logf("%s: %d cells of %d palettes, %d entities, %d with data, %d marks, %d jigsaws", id, len(t.Cells), len(t.Palettes), len(t.Bodies), data, len(t.marks), len(t.jigsaws))
+		tb.Logf("%s: %d cells of %d palettes, %d entities, %d with data, %d marks, %d jigsaws", id, t.cells.len(), len(t.Palettes), len(t.Bodies), data, len(t.marks), len(t.jigsaws))
 		l = append(l, t)
 	}
 	return p, l
@@ -63,7 +63,7 @@ func plainTemplates(tb testing.TB, names ...string) (p *Planner, l []*template) 
 		if err != nil {
 			tb.Fatal(err)
 		}
-		if t2.HasData() {
+		if len(t2.cells.data) > 0 || len(t2.Bodies) > 0 {
 			tb.Fatalf("%s holds something", name)
 		}
 		l = append(l, t2)

@@ -28,12 +28,16 @@ func (f *Facts) learnForms() {
 	k.vines = f.Classes("VineBlock")
 	k.pods = f.Classes("CocoaBlock")
 	k.sunken = f.Classes("TallSeagrassBlock")
-	k.tall = f.Classes("DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock", "TallSeagrassBlock")
-	for b := range f.Data.States {
-		if f.Table.Get(registry.State(b), block.Half) != block.Lower {
-			k.tall.words[b>>6] &^= 1 << (b & 63)
+	k.tall = f.empty()
+	for b, double := range f.Data.States {
+		switch f.Data.Blocks[double.Block].Class {
+		case "DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock", "TallSeagrassBlock":
+			if f.Table.Get(registry.State(b), block.Half) == block.Lower {
+				k.tall.words[b>>6] |= 1 << (b & 63)
+			}
 		}
 	}
+	k.tall = f.one(k.tall)
 	k.wooden, k.snow, k.post = f.Tag("minecraft:wooden_fences"), f.Tag("minecraft:snow"), f.Tag("minecraft:wall_post_override")
 	or := func(a, b uint64) uint64 { return a | b }
 	k.aloof = f.merge(f.Tag("minecraft:leaves"), f.Classes("ShulkerBoxBlock", "CarvedPumpkinBlock", "EquipableCarvedPumpkinBlock", "PumpkinBlock", "BarrierBlock"), or)

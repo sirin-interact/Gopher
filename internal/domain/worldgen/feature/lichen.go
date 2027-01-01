@@ -82,13 +82,13 @@ func (b *Book) lichen(o *object) (Feature, error) {
 // holdsGrowth returns the blocks that hold a growth on one of its sides: with a full face, or with walls that cover the face.
 func (b *Book) holdsGrowth(side geom.Face) *Set {
 	face := block.Opposite(side)
-	s := b.Blocks(nil)
+	s := b.empty()
 	for i := range b.Data.States {
 		if at := registry.State(i); b.Table.Sturdy(at, face, block.Full) || block.Covers(block.Whole, face, b.Table.Walls(at), nil) {
 			s.words[i>>6] |= 1 << (i & 63)
 		}
 	}
-	return s
+	return b.one(s)
 }
 
 // lichenRoom finds where the growth may be. It begins in air and in water of every level. It spreads into air and still water, and a vein also

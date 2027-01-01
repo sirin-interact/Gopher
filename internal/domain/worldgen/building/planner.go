@@ -112,6 +112,11 @@ type Planner struct {
 	words     map[string]int32 // the numbers of the names of joints
 	fresh     []*element       // of pools, until all pools behind them are read
 
+	gates *gateKind // once a portal was read
+
+	data map[string]*nbt.Compound // of the blocks of files, until all are read
+	room []byte                   // for what they say
+
 	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
 	known                       palette      // the blocks that the structures place by name
 	jigsaws, containers, chests *feature.Set
@@ -231,6 +236,7 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 			at.exclusion.other = other.placement
 		}
 	}
+	p.data, p.room, p.templates = nil, nil, map[string]*template{} // what is left belongs to the structures
 	return p, nil
 }
 
@@ -436,7 +442,11 @@ func (s *site) stream() *random.Legacy {
 
 // template is a file with blocks, which many pieces share. It does not change once it is read.
 type template struct {
-	*structure.Structure
+	Size     geom.BlockPos
+	Palettes [][]registry.State // one is chosen by chance
+	Bodies   []structure.Body
+	cells    blockList
+
 	id      string
 	jigsaws []jigsawCell // the jigsaw blocks with the states that they put in their place
 	marks   []marked     // the cells that stand for something else, with what they are called
@@ -455,7 +465,7 @@ func (p *Planner) template(id string) (*template, error) {
 	}
 	raw, err := p.Files.Structure(id)
 	if errors.Is(err, fs.ErrNotExist) { // the game has pools with files that are not there, and goes on with nothing
-		t := &template{Structure: &structure.Structure{}, id: id}
+		t := &template{id: id}
 		p.templates[id] = t
 		return t, nil
 	}
@@ -466,12 +476,13 @@ func (p *Planner) template(id string) (*template, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
-	t := &template{Structure: s, id: id}
 	if len(s.Palettes) > 0 {
-		t.arrange(p.Data)
+		arrange(s, p.Data)
 	}
-	t.jigsaws = p.jigsawsOf(s)
-	t.marks = marksOf(s)
+	t := &template{Size: s.Size, Palettes: s.Palettes, Bodies: s.Bodies, id: id, jigsaws: p.jigsawsOf(s), marks: marksOf(s)}
+	if t.cells, err = p.cellsOf(s); err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
 	p.templates[id] = t
 	return t, nil
 }

@@ -60,16 +60,15 @@ func (f *simpleBlock) Place(a *Area, r random.Source, x, y, z int32) bool {
 }
 
 func (b *Book) uppers() []State {
-	l := make([]State, len(b.Data.States))
-	for s := range l {
-		switch b.Data.Blocks[b.Block(State(s))].Class {
+	return b.tableOf("upper", func(s State) State {
+		switch b.Data.Blocks[b.Block(s)].Class {
 		case "DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock", "TallSeagrassBlock":
 			if b.Table.Get(registry.State(s), block.Half) == block.Lower {
-				l[s] = b.With(State(s), "half", "upper")
+				return b.With(s, "half", "upper")
 			}
 		}
-	}
-	return l
+		return 0
+	})
 }
 
 // givesWay are the blocks that others take the place of, without liquids.

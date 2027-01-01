@@ -147,32 +147,13 @@ func (b *Book) trunkRoom(t *tree, o *object) {
 	t.free = b.merge(t.free, b.Tag("minecraft:replaceable_by_trees"), func(p, q uint64) uint64 { return p | q })
 	t.passes = t.free
 	for i, axis := range [3]string{"x", "y", "z"} {
-		t.lying[i] = b.along(axis)
+		t.lying[i] = b.turnedTo("axis", axis)
 	}
 }
 
 // waterlogged says for each state what it is without water and with it.
-func (b *Book) waterlogged() (l [2][]State) {
-	for i, v := range [2]string{"false", "true"} {
-		l[i] = make([]State, len(b.Data.States))
-		for s := range l[i] {
-			if b.Value(State(s), "waterlogged") != "" {
-				l[i][s] = b.With(State(s), "waterlogged", v)
-			}
-		}
-	}
-	return l
-}
-
-// along says for each state what it is when it lies along an axis.
-func (b *Book) along(axis string) []State {
-	l := make([]State, len(b.Data.States))
-	for s := range l {
-		if b.Value(State(s), "axis") != "" {
-			l[s] = b.With(State(s), "axis", axis)
-		}
-	}
-	return l
+func (b *Book) waterlogged() [2][]State {
+	return [2][]State{b.turnedTo("waterlogged", "false"), b.turnedTo("waterlogged", "true")}
 }
 
 func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {

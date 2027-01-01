@@ -235,7 +235,7 @@ func (p *Planner) readSingle(e *element, f *elementFile) error {
 // of the file is.
 func (p *Planner) readSides(e *element) error {
 	t := e.template
-	if len(t.Cells) == 0 {
+	if t.cells.len() == 0 {
 		// A file that is not there. Nothing can be put to it, but it counts as two blocks for the tallest card of a pool.
 		for i := range e.sides {
 			e.sides[i].box = Box{-1, -1, -1, 0, 0, 0}
@@ -245,22 +245,22 @@ func (p *Planner) readSides(e *element) error {
 	whole := t.box(structure.Unturned, geom.BlockPos{})
 	var l []joint
 	for i := range t.jigsaws {
-		c := &t.Cells[t.jigsaws[i].cell]
-		s := t.Palettes[0][c.Kind]
+		cell := int(t.jigsaws[i].cell)
+		s, data := t.Palettes[0][t.cells.kinds[cell]], t.cells.holds(cell)
 		way, _ := p.Data.BlockOf(s).Value(s, "orientation")
 		front, top, _ := strings.Cut(way, "_")
 		words := [3]string{nothing, nothing, nothing}
 		for k, key := range [3]string{"name", "target", "pool"} {
-			if w, ok := c.Data.String(key); ok && w != "" {
+			if w, ok := data.String(key); ok && w != "" {
 				words[k] = w
 			}
 		}
-		j := joint{at: c.At, front: faces[front], top: faces[top], name: p.word(words[0]), target: p.word(words[1])}
+		j := joint{at: t.cells.place(cell), front: faces[front], top: faces[top], name: p.word(words[0]), target: p.word(words[1])}
 		// Only joints that look up or down may have another top, and they roll when nothing is said.
-		how, _ := c.Data.String("joint")
+		how, _ := data.String("joint")
 		j.rolls = how != "aligned"
-		j.first, _ = c.Data.Int32("selection_priority")
-		j.soon, _ = c.Data.Int32("placement_priority")
+		j.first, _ = data.Int32("selection_priority")
+		j.soon, _ = data.Int32("placement_priority")
 		n := block.Next(j.at, j.front)
 		j.inner = whole.has(n.X, n.Y, n.Z)
 		var err error
