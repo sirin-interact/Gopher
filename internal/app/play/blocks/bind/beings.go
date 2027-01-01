@@ -116,6 +116,7 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 			return blocks.Being{Eyes: eyes, BlastOff: true}
 		}
 		d.Creative = p.Mode == entities.Creative
+		d.Flies = d.Creative && p.Abilities.Flying
 	}
 	return d
 }
@@ -309,6 +310,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pus
 		m.Knock = nil
 		if v, ok := pushed[p.Entity.ID]; ok {
 			m.Knock = &v
+			p.Client.Send(&out.EntityImpulse{ID: int32(p.Entity.ID), Vel: v}) // since 26.4, where the explosion says nothing about it
 			b.Ents.BlownBy(p, by)
 		}
 		p.Client.Send(m)
