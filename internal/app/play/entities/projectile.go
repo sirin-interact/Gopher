@@ -575,7 +575,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	}
 	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
-	w.room.ents.Around(area, func(o *entity.Entity) bool {
+	try := func(o *entity.Entity) bool {
 		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !x.stopsAt(w.s, o) {
 			return true
 		}
@@ -583,7 +583,22 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 			victim, share = o, t
 		}
 		return true
-	})
+	}
+	if w.room.ents.Around(area, try); victim == nil || len(victim.Riders) == 0 {
+		return victim, share
+	}
+	if _, ok := victim.Logic.(vessel); ok { // whoever sits in it is hit instead if he is in the way as well
+		at, far := victim, share
+		share = math.Inf(1)
+		for _, id := range at.Riders {
+			if o := w.room.ents.ByID(id); o != nil {
+				try(o)
+			}
+		}
+		if victim == at {
+			share = far
+		}
+	}
 	return victim, share
 }
 
