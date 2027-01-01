@@ -3,8 +3,6 @@ package entities
 import (
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -39,7 +37,7 @@ const mountCalls = 400
 
 // mountable gives a species what all mounts have in common.
 func mountable(k *species, r *riding) *species {
-	if k.rides, k.wards, k.wounded = r, mountSpared, mountWounded; r != nil {
+	if k.rides = r; r != nil {
 		k.calls, k.cries = mountCalls, steedFrets
 	}
 	k.wears = func(m *Mob, slot uint8) bool {
@@ -62,31 +60,6 @@ func mountFears(g goal) goal {
 		return (len(t.e.Riders) == 0 || t.player(t.e.Riders[0]) != nil) && runs(t)
 	}
 	return g
-}
-
-// mountSpared keeps riders from hitting what they ride.
-func mountSpared(_ *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
-	return h.By != nil && h.By.Vehicle == e.ID && (h.Direct == nil || h.Direct == h.By)
-}
-
-// mountWounded lets the riders feel a fall as well, each as if it had fallen itself.
-func mountWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-	fall := s.Damage(Fall)
-	if h.Type != fall.Type {
-		return
-	}
-	deep := m.Fallen
-	for _, id := range slices.Clone(e.Riders) {
-		r := s.roomOf(e)
-		if o := r.ents.ByID(id); alive(o) && LivingOf(o) != nil {
-			l := LivingOf(o)
-			l.Fallen = deep
-			damage, points := s.impact(r.space, o, &e.Body, l, geom.Vec3{Y: -deep})
-			if l.Fallen = 0; points > 0 {
-				s.Hurt(o, s.Damage(damage), points)
-			}
-		}
-	}
 }
 
 // mountSound names the sounds of a mount. young is the voice of its foals, "" where they have none of their own.

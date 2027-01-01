@@ -62,6 +62,8 @@ func (x *SnowGolem) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *SnowGolem) save(_ *Entities, c *nbt.Compound) { c.PutBool("Pumpkin", x.Pumpkin) }
 
+func (x *SnowGolem) rereads(_ *Entities, fresh nature) { x.Pumpkin = fresh.(*SnowGolem).Pumpkin }
+
 func (x *SnowGolem) show(s *Entities, e *entity.Entity) {
 	bits := int8(0)
 	if x.Pumpkin {
@@ -97,6 +99,7 @@ func snowGolemActs(t *thought) {
 	g, at := t.m.Nature.(*SnowGolem).land, blockAt(t.b.Pos)
 	if t.grants(t.w.s.says.melts) {
 		t.hurt(onFire, snowGolemHeat)
+		t.dst[len(t.dst)-1].Expect = registry.State(Melted)
 	}
 	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, at) {
 		t.hurt(drowning, snowGolemWet)

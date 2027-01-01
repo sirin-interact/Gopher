@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -33,7 +34,9 @@ func TestWorldsOfPlugins(t *testing.T) {
 			_, err := core.WorldCreate(NewWorld{Key: key, Name: "arena"})
 			r.wantErr("a world with the key "+key, err, ErrArgument)
 		}
-		_, err := core.WorldCreate(NewWorld{Key: "minecraft:overworld", Name: "world"})
+		_, err := core.WorldCreate(NewWorld{Key: "minecraft:arena", Name: "Arena", Spawn: &Loc{Y: math.NaN()}})
+		r.wantErr("a world that begins nowhere", err, ErrArgument)
+		_, err = core.WorldCreate(NewWorld{Key: "minecraft:overworld", Name: "world"})
 		r.wantErr("a second overworld", err, ErrState)
 		info, err := core.WorldCreate(NewWorld{Key: "minecraft:arena", Name: "Arena"})
 		if err != nil || info.W != 2 || info.Key != "minecraft:arena" || !slices.Equal(loaded, []int32{2}) {

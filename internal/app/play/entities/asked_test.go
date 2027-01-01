@@ -1,0 +1,149 @@
+package entities
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// TestWeights compares what things say they lose in a tick with how fast they fall.
+func TestWeights(t *testing.T) {
+	b := newMeadow(t, nil)
+	at := geom.Vec3{X: -40, Y: 90, Z: 0.5}
+	things := map[string]*entity.Entity{"item": b.DropItem(b.level, at, geom.Vec3{}, b.stack("stone", 1), 10)}
+	for _, name := range []string{"cow", "armor_stand", "experience_orb", "oak_boat", "minecart", "arrow", "snowball", "splash_potion", "wind_charge", "area_effect_cloud"} {
+		at.X += 8 // out of the way of the others
+		things[name] = b.load(t, name, at, "Value", int32(5))
+	}
+	things["cow"].Logic.(*Mob).Dull = true
+	for name, want := range map[string]float64{
+		"item": 0.04, "cow": 0.08, "armor_stand": 0.08, "experience_orb": 0.03, "oak_boat": 0.04, "minecart": 0.04, "arrow": 0.05, "snowball": 0.03,
+		"splash_potion": 0.05, "wind_charge": 0, "area_effect_cloud": 0,
+	} {
+		e := things[name]
+		near(t, name, b.Weight(e), want)
+		e.Set(b.known.noGravity, true)
+		near(t, name+" that hovers", b.Weight(e), want)
+		e.Set(b.known.noGravity, false)
+	}
+	b.pass(1)
+	for name, e := range things {
+		if v, weight := -e.Body.Vel.Y, b.Weight(e); v > weight+1e-9 || v < 0.9*weight {
+			t.Errorf("%s with a weight of %v falls with %v", name, weight, v)
+		}
+	}
+	LivingOf(things["cow"]).SetBase(b.known.gravity, 0.02)
+	near(t, "a light cow", b.Weight(things["cow"]), 0.02)
+}
+
+func TestWhoIsAlone(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, _ := b.put("cow", 0.5, 64, 0.5)
+	is := func(what string, want int32) {
+		t.Helper()
+		if n, ok := LeftAlone(cow); !ok || n != want {
+			t.Errorf("%s: %d, %v, want %d", what, n, ok, want)
+		}
+	}
+	is("a new cow", 0)
+	equal(t, "takes it", SetLeftAlone(cow, 700), true)
+	is("as a plugin says", 700)
+	b.Hurt(cow, b.Damage("minecraft:generic"), 1)
+	is("after a hit", 0)
+	SetLeftAlone(cow, 700)
+	p, _ := b.join("Anna", 2.5, 64, 0.5)
+	b.pass(watchEvery)
+	is("with a player", 0)
+	equal(t, "a player takes it", SetLeftAlone(p.Entity, 5), false)
+	_, ok := LeftAlone(p.Entity)
+	equal(t, "a player has it", ok, false)
+}
+
+// TestWhatAnimalsTell gives a cow the nature of others, which the test data lack.
+func TestWhatAnimalsTell(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, m := b.put("cow", 0.5, 64, 0.5)
+	if _, ok := Soaked(cow); ok || SetSinceSting(cow, 3) || b.SetBeam(cow, 3) {
+		t.Error("a cow is a wolf, a bee or a guardian")
+	}
+	_, dances := DancesTo(cow)
+	equal(t, "a cow dances", dances, false)
+
+	for _, x := range []struct {
+		wolf Wolf
+		want bool
+	}{{Wolf{}, false}, {Wolf{wet: true}, true}, {Wolf{shakes: 3}, true}} {
+		m.Nature = &x.wolf
+		wet, ok := Soaked(cow)
+		equal(t, "wet fur", [2]bool{wet, ok}, [2]bool{x.want, true})
+	}
+
+	jukebox := geom.BlockPos{X: 3, Y: 64, Z: 1}
+	for _, on := range []bool{false, true} {
+		m.Nature = &Allay{music: jukebox, dances: on}
+		at, ok := DancesTo(cow)
+		equal(t, "dances", ok, on)
+		equal(t, "where", at == jukebox, on)
+	}
+	allay := m.Nature.(*Allay)
+	allay.rereads(b.Entities, &Allay{})
+	equal(t, "dances on with something else changed", allay.dances && allay.music == jukebox, true)
+
+	bee := &Bee{Stung: true, stung: 7}
+	m.Nature = bee
+	ticks, _ := SinceSting(cow)
+	equal(t, "ticks since it has stung", ticks, 7)
+	equal(t, "takes others", SetSinceSting(cow, 40), true)
+	equal(t, "ticks then", bee.stung, 40)
+	bee.rereads(b.Entities, &Bee{Stung: true})
+	equal(t, "ticks with something else changed", bee.stung, 40)
+
+	witch := &Witch{Raider: Raider{Dull: 12}, care: 5}
+	witch.rereads(b.Entities, &Witch{})
+	equal(t, "looks of its raid with something else changed", witch.Dull, 12)
+	equal(t, "pause of a witch with something else changed", witch.care, 5)
+
+	x := &Guardian{aims: guardianCharge + guardianAims + 1}
+	m.Nature = x
+	beam := func(what string, want int32) {
+		t.Helper()
+		if ticks, lasts, ok := b.Beam(cow); !ok || ticks != want || lasts != guardianCharge {
+			t.Errorf("%s: %d of %d, %v, want %d", what, ticks, lasts, ok, want)
+		}
+	}
+	beam("one that begins", -10)
+	for ticks, want := range map[int32]int32{30: 30, -10: -10, -99: -10, guardianCharge: guardianCharge - 1, 1000: guardianCharge - 1} {
+		b.SetBeam(cow, ticks)
+		beam("one that a plugin sets", want)
+	}
+	x.aims = 30
+	x.rereads(b.Entities, &Guardian{})
+	equal(t, "ticks of a beam with something else changed", x.aims, 30)
+	x.aims = 0
+	beam("one that has hurt", guardianCharge)
+}
+
+func TestWhoNeverDrowns(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, _ := b.put("cow", 0.5, 64, 0.5)
+	zombie, _ := b.put("zombie", 5.5, 64, 0.5)
+	b.data.Tags[entityTypes] = map[key.Key][]registry.ID{"minecraft:can_breathe_under_water": {zombie.Type}}
+	equal(t, "a cow", b.BreathesWater(cow), false)
+	equal(t, "a zombie", b.BreathesWater(zombie), true)
+	b.AddEffect(cow, Effect{ID: b.effect("water_breathing"), Ticks: 100}, ByOrder, nil)
+	equal(t, "a cow with a potion", b.BreathesWater(cow), false)
+}
+
+func TestWhoBreathesWater(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 9.5)
+		equal(t, "a player", b.BreathesWater(p.Entity), false)
+		for name, want := range map[string]bool{"cow": false, "dolphin": false, "zombie": true, "cod": true, "turtle": true, "squid": true, "axolotl": true, "guardian": true} {
+			e, _ := b.put(name, 0.5, 64, 0.5)
+			equal(t, name, b.BreathesWater(e), want)
+		}
+	})
+}

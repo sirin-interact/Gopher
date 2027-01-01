@@ -18,8 +18,7 @@ import (
 
 // sulfurTraits are what the blocks make of a sulfur cube that has swallowed them.
 type sulfurTraits struct {
-	list                   []*sulfurTrait
-	bounces, slides, drags registry.ID // attributes
+	list []*sulfurTrait
 }
 
 type sulfurTrait struct {
@@ -97,9 +96,7 @@ const sulfurFolder = "data/minecraft/sulfur_cube_archetype/"
 
 func (s *Entities) readSulfurTraits() (*sulfurTraits, error) {
 	d := s.data
-	all := &sulfurTraits{
-		bounces: d.ID(attributes, "minecraft:bounciness"), slides: d.ID(attributes, "minecraft:friction_modifier"), drags: d.ID(attributes, "minecraft:air_drag_modifier"),
-	}
+	all := &sulfurTraits{}
 	if d.Dir == nil || d.Files == nil {
 		return all, nil
 	}
@@ -327,10 +324,10 @@ func sulfurRolls(t *thought, g gait) bool {
 	if weightless, _ := t.e.Meta[t.w.s.known.noGravity].(bool); weightless {
 		gravity = 0
 	}
-	drag := t.e.Keeps(sulfurKeeps(legDrag, m.Value(x.all.drags)))
+	drag := t.e.Keeps(lost(legDrag, able.losses.air))
 	aside := drag
 	if b.OnGround {
-		aside *= t.e.Keeps(sulfurKeeps(t.w.space.Slip(b, &m.ground), m.Value(x.all.slides)))
+		aside *= t.e.Keeps(lost(t.w.space.Slip(b, &m.ground), able.losses.ground))
 	}
 	if t.climbs(b) {
 		m.Fallen = 0
@@ -338,7 +335,7 @@ func sulfurRolls(t *thought, g gait) bool {
 		b.Vel.Y = max(b.Vel.Y, -climbRate)
 	}
 	traits := entity.Traits{
-		Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(drag), Bounce: m.Value(x.all.bounces), Living: true,
+		Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(drag), Living: true,
 	}
 	if !t.step(&t.drift, &traits, false) {
 		return false
@@ -346,11 +343,6 @@ func sulfurRolls(t *thought, g gait) bool {
 	b.Vel.Y -= gravity
 	b.Vel = overlay(b.Vel, aside, drag, aside)
 	return true
-}
-
-// sulfurKeeps returns the share of its speed that something keeps when an attribute changes how much it loses.
-func sulfurKeeps(share float32, factor float64) float64 {
-	return min(max(1-(1-float64(share))*factor, 0), 1)
 }
 
 // sulfurActs is what a cube does with its block in each tick.

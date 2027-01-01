@@ -94,7 +94,9 @@ var nearby = func() (list [25]pos) {
 type knots struct {
 	list    []knot
 	places  register
-	writing bool // a wire of them changes
+	latest  map[geom.ChunkPos]int32 // one more than the number of the newest in each chunk
+	before  []int32                 // for each one the same of the one before it in its chunk
+	writing bool                    // a wire of them changes
 }
 
 // find returns the knot at a place, or -1.
@@ -103,6 +105,7 @@ func (z *knots) find(p pos) int32 { return z.places.find(p) }
 // clear forgets all knots. None of them may be busy.
 func (z *knots) clear() {
 	z.places.clear()
+	clear(z.latest)
 	z.list = z.list[:0]
 }
 
@@ -121,6 +124,11 @@ func (l *level) tie(p pos, s state) int32 {
 	if i < 0 {
 		i = int32(n)
 		z.places.add(p, i)
+		if z.latest == nil {
+			z.latest = map[geom.ChunkPos]int32{}
+		}
+		before := z.latest[p.Chunk()]
+		z.latest[p.Chunk()], z.before = i+1, append(z.before[:n], before)
 		if n < cap(z.list) {
 			z.list = z.list[:n+1] // with the slices of an earlier one
 			old := &z.list[n]
@@ -137,13 +145,21 @@ func (l *level) tie(p pos, s state) int32 {
 // mindful returns what the world has to tell the knots.
 func (l *level) mindful() world.Mindful { return world.Mindful{Changed: l.retie, Lost: l.untie} }
 
-// untie lets the knots in and near a chunk ask anew about everything.
+// untie lets the knots in and near a chunk ask anew about everything. It only looks at those of the chunk and the ones next to it, because
+// this happens for every chunk of a large machine that is unloaded, and for every section that an editor fills.
 func (l *level) untie(c geom.ChunkPos) {
-	for i := range l.knots.list {
-		k := &l.knots.list[i]
-		low, high := block.Add(k.at, -knotReach, 0, -knotReach).Chunk(), block.Add(k.at, knotReach, 0, knotReach).Chunk()
-		if low.X <= c.X && c.X <= high.X && low.Z <= c.Z && c.Z <= high.Z {
-			k.knows = 0
+	z := &l.knots
+	if len(z.list) == 0 {
+		return
+	}
+	for side := range int32(9) {
+		near := geom.ChunkPos{X: c.X + side%3 - 1, Z: c.Z + side/3 - 1}
+		for i := z.latest[near]; i > 0; i = z.before[i-1] {
+			k := &z.list[i-1]
+			low, high := block.Add(k.at, -knotReach, 0, -knotReach).Chunk(), block.Add(k.at, knotReach, 0, knotReach).Chunk()
+			if low.X <= c.X && c.X <= high.X && low.Z <= c.Z && c.Z <= high.Z {
+				k.knows = 0
+			}
 		}
 	}
 }
@@ -327,7 +343,7 @@ func (l *level) arrives(p pos, doors sides) int {
 func (l *level) heeds(s state, side face) bool {
 	k := l.kind(s)
 	switch {
-	case l.b.table.Liquid(s) != block.Dry, k.stands != nil && k.needs.has(side):
+	case l.b.table.Liquid(s) != block.Dry, k.watches(l, s, side):
 		return true
 	case k.is(observer):
 		return side == l.b.table.Facing(s)

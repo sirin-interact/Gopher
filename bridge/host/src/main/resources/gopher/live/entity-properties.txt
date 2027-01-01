@@ -216,6 +216,7 @@ TextDisplay Text Display$TextDisplay.DATA_TEXT_ID text
 TextDisplay TextOpacity Display$TextDisplay.DATA_TEXT_OPACITY_ID number
 ThrowableProjectile Item DATA_ITEM_STACK item
 ThrownPotion Item DATA_ITEM_STACK item
+Trident Damage tridentDamage number
 Trident DealtDamage DealtDamage flag
 Trident Glint ID_FOIL flag
 Trident LoyaltyLevel ID_LOYALTY number

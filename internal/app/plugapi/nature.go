@@ -33,12 +33,14 @@ type prepared struct {
 	Unsupported
 	draw   func() (*Drawing, error)
 	remake func() ([]NewChunk, error)
+	spawn  func() (Loc, error)
 }
 
 func (p prepared) WorldDraw(int32, geom.BlockPos, bool, string, int64) (*Drawing, error) {
 	return p.draw()
 }
 func (p prepared) WorldRemake(int32, *int64, []int32, []int32) ([]NewChunk, error) { return p.remake() }
+func (p prepared) WorldSpawnPoint(int32) (Loc, error)                              { return p.spawn() }
 
 func (a *API) fix(ctx context.Context, kind uint8, from int32, thing []byte) ([]byte, error) {
 	b, err := a.game.Nature.Fix(ctx, port.OldKind(kind), from, thing)

@@ -175,6 +175,14 @@ final class CoreBoards {
                 out.list(List.copyOf(owners), Out::str);
             }
             case 411 -> out.opt(known(b.scores, in.str()).get(in.str()), CoreBoards::write);
+            case 423 -> {
+                String owner = in.str();
+                out.i32(b.objectives.size());
+                for (String objective : b.objectives.keySet()) {
+                    out.str(objective);
+                    out.opt(b.scores.get(objective).get(owner), CoreBoards::write);
+                }
+            }
             case 412 -> {
                 Score wish = readScore(in);
                 int what = in.u8();

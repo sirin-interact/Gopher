@@ -164,6 +164,13 @@ func (b batchFunc) Name() string             { return b.name }
 func (b batchFunc) Items(t *Tick) int        { return b.items(t) }
 func (b batchFunc) Run(t *Tick, w, item int) { b.run(t, w, item) }
 
+type settledFunc struct {
+	batchFunc
+	settle func()
+}
+
+func (s settledFunc) Settle(*Tick) { s.settle() }
+
 const gridHeight = 16
 
 // grid is a square world of side x side chunks, one section high. Chunks do not share memory.

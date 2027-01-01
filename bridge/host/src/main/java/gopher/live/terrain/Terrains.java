@@ -1,5 +1,6 @@
 package gopher.live.terrain;
 
+import gopher.gen.Loc;
 import gopher.gen.NewWorld;
 import gopher.gen.WorldInfo;
 import gopher.live.Live;
@@ -10,6 +11,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -24,6 +26,9 @@ public final class Terrains {
 
     /** By the key of a world that the core has not announced yet. */
     private static final Map<String, Terrain> COMING = new HashMap<>();
+    /** Only newer versions let it choose. */
+    private static final boolean CHOOSES = Stream.of(WorldCreator.class.getMethods())
+            .anyMatch(method -> method.getName().equals("forcedSpawnPosition"));
 
     private Terrains() {}
 
@@ -58,9 +63,11 @@ public final class Terrains {
             kind = under.isEmpty() ? BY_PLUGIN : BY_PLUGIN + ';' + under;
             COMING.put(key, terrain);
         }
+        Loc spawn = CHOOSES ? NewerCreators.spawn(creator) : null;
         try {
             WorldInfo info = Live.core().worldCreate(new NewWorld(key, creator.name(),
-                    creator.environment().ordinal(), creator.seed(), kind, creator.generateStructures()));
+                    creator.environment().ordinal(), creator.seed(), kind, creator.generateStructures(), creator.bonusChest(),
+                    creator.hardcore(), spawn));
             return info == null ? null : Live.worlds().byId(info.w());
         } finally {
             COMING.remove(key);
@@ -92,11 +99,13 @@ public final class Terrains {
 
     public static void added(HostWorld world) {
         Terrain terrain = COMING.remove(world.getKey().toString());
+        boolean begins = terrain != null && terrain.generator() != null
+                && world.field("begun") instanceof Number begun && begun.intValue() == 0;
         if (terrain != null) {
             begin(world, terrain);
         }
         Bukkit.getPluginManager().callEvent(new WorldInitEvent(world));
-        if (terrain != null && terrain.generator() != null) {
+        if (begins) {
             Location spawn = terrain.generator().getFixedSpawnLocation(world, new Random(world.getSeed()));
             if (spawn != null) {
                 world.setSpawnLocation(spawn);

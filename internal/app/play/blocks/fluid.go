@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -22,7 +23,7 @@ type spot struct {
 	loaded bool
 	open   bool  // whether a fluid runs there, as far as the walls let it
 	hole   bool  // known when something came
-	came   uint8 // the ways that have led here, one bit for each entry of block.Sides
+	came   uint8 // the ways that have led here, one bit for each entry of flowSides
 	step   uint8 // in which the first of them came
 }
 
@@ -31,6 +32,9 @@ type arrival struct {
 	at   pos
 	ways uint8
 }
+
+// flowSides is the order in which a fluid flows to the sides. It decides which of two places is the first to change, and so how water dries up.
+var flowSides = [4]face{geom.North, geom.South, geom.West, geom.East}
 
 const (
 	farthestHole = 4
@@ -167,7 +171,7 @@ func (l *level) spreadFluid(p pos, s state) {
 func (l *level) levelAt(p pos, here state, n *nature) state {
 	t := l.b.table
 	highest, sources := 0, 0
-	for _, side := range block.Sides {
+	for _, side := range flowSides {
 		beside := l.get(block.Next(p, side))
 		if t.Liquid(beside) != n.liquid || !l.passes(here, beside, side) {
 			continue
@@ -214,7 +218,7 @@ func (l *level) flowFrom(p pos, s state, n *nature) {
 }
 
 func (l *level) sourcesBeside(p pos, kind block.Liquid) (n int) {
-	for _, side := range block.Sides {
+	for _, side := range flowSides {
 		if s := l.get(block.Next(p, side)); l.b.table.Liquid(s) == kind && l.b.table.Fluid(s).Source {
 			n++
 		}
@@ -237,7 +241,7 @@ func (l *level) flowSideways(p pos, s state, n *nature) {
 		return
 	}
 	ways := l.ways(p, s, n)
-	for i, side := range block.Sides {
+	for i, side := range flowSides {
 		if ways>>i&1 == 0 {
 			continue
 		}
@@ -249,14 +253,14 @@ func (l *level) flowSideways(p pos, s state, n *nature) {
 	}
 }
 
-// ways returns the sides to which a fluid flows, one bit for each entry of block.Sides: those with the shortest way to
+// ways returns the sides to which a fluid flows, one bit for each entry of flowSides: those with the shortest way to
 // a hole, or all of them. The search goes on in all directions at once, step by step, until it finds one.
 func (l *level) ways(p pos, s state, n *nature) uint8 {
 	f := &l.flow
 	f.search++
 	f.next = f.next[:0]
 	var all, best uint8
-	for i, side := range block.Sides {
+	for i, side := range flowSides {
 		at := block.Next(p, side)
 		x := l.spotAt(p, at, n.liquid)
 		if x.open && l.passes(s, x.state, side) || x.loaded && l.soaks(s, at, x.state, side, n) {
@@ -268,7 +272,7 @@ func (l *level) ways(p pos, s state, n *nature) uint8 {
 		f.now, f.next = f.next, f.now[:0]
 		for _, a := range f.now {
 			here := l.spotAt(p, a.at, n.liquid).state
-			for _, side := range block.Sides {
+			for _, side := range flowSides {
 				to := block.Next(a.at, side)
 				if step == 1 && to == p { // where it came from
 					continue
@@ -348,7 +352,7 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		} else {
 			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from, next, notify)
 			if shows && l.get(to) == next {
-				l.b.showBreak(l, to, there, 0)
+				l.carriedOff(to, there)
 			}
 			return
 		}
@@ -357,8 +361,14 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		return
 	}
 	if l.set(to, next, notify) && shows {
-		l.b.showBreak(l, to, there, 0)
+		l.carriedOff(to, there)
 	}
+}
+
+// carriedOff lets everybody see and hear that a fluid has broken a block.
+func (l *level) carriedOff(p pos, s state) {
+	l.b.showBreak(l, p, s, 0)
+	l.noiseAt(noise.BlockDestroy, p, nil, s)
 }
 
 func (l *level) fizz(p pos) { l.happen(p, "LAVA_FIZZ", 0, 0) }
@@ -538,12 +548,12 @@ func (l *level) absorb(p pos) {
 	}
 	t := l.b.table
 	queue, seen := []step{{p, 0}}, map[pos]bool{p: true}
-	for i := 0; i < len(queue) && len(queue) <= spongeHolds+1; i++ {
+	for i := 0; i < len(queue) && len(queue) <= spongeHolds; i++ {
 		from := queue[i]
 		if from.far >= spongeReach {
 			continue
 		}
-		for side := geom.Down; side <= geom.East && len(queue) <= spongeHolds+1; side++ {
+		for side := geom.Down; side <= geom.East && len(queue) <= spongeHolds; side++ {
 			at := block.Next(from.at, side)
 			if seen[at] {
 				continue
@@ -573,8 +583,6 @@ func (l *level) absorb(p pos) {
 	for i, c := range changes {
 		was[i] = l.get(c.Pos)
 	}
-	// The sponge is wet before the water goes, or the missing water would let it soak again.
-	l.set(p, l.b.known.wetSponge, 0)
 	for i, c := range changes {
 		s := l.get(c.Pos)
 		if s != was[i] && t.Liquid(s) != block.Water { // somebody has put something else there
@@ -584,9 +592,12 @@ func (l *level) absorb(p pos) {
 			l.spoil(&Broken{Pos: c.Pos, State: s}, c.State, notify)
 			continue
 		}
-		l.swap(c.Pos, s, c.State, notify)
+		l.swap(c.Pos, s, c.State, notify) // a sponge that was just placed hears of the first one while it is dry, and soaks once more, as on Paper
 	}
-	l.sound(p, l.b.sounds.SpongeAbsorb, 1, 1, 0)
+	if l.get(p) == here {
+		l.set(p, l.b.known.wetSponge, 0)
+		l.sound(p, l.b.sounds.SpongeAbsorb, 1, 1, 0)
+	}
 }
 
 func placedWetSponge(l *level, p pos, _, _ state, _ bool) {

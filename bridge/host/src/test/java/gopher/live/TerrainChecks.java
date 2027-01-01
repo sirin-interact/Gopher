@@ -23,16 +23,20 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Biome;
+import org.bukkit.entity.EntityType;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
+import org.bukkit.util.BoundingBox;
 
 /** Worlds whose chunks come from plugins. */
 @SuppressWarnings("deprecation")
 final class TerrainChecks {
     private static final int BOTTOM = -64;
+    /** The op that asks for the border of a world. */
+    private static final int BORDER = 220;
 
     private TerrainChecks() {}
 
@@ -120,6 +124,14 @@ final class TerrainChecks {
         same(List.of(), make(made, 0, 0).sections()); // comes too late
     }
 
+    /** Somebody may have chosen another spawn since. */
+    public static void generatorsChooseTheSpawnOfNewWorldsAlone() {
+        core.begun.add("begun");
+        World made = create("begun", new Floor());
+        same(0, made.getSpawnLocation().getBlockX());
+        Bukkit.unloadWorld(made, false);
+    }
+
     /** Generators from before 1.17. */
     public static void oldGeneratorsMakeChunks() {
         World made = create("old", new ChunkGenerator() {
@@ -172,6 +184,39 @@ final class TerrainChecks {
         same(MemoryCore.state(Material.AIR), at(chunk, 0, 11, 0));
         Bukkit.unloadWorld(first, false);
         Bukkit.unloadWorld(second, false);
+    }
+
+    /** Populators look for room before they put something there. */
+    public static void populatorsSeeWhatIsInTheWay() {
+        List<Boolean> seen = new ArrayList<>();
+        World made = create("crowded", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                if (x != 3 || z != 0) {
+                    return;
+                }
+                BoundingBox room = new BoundingBox(45, 30, 5, 47, 32, 7);
+                seen.add(region.hasCollisionsIn(room));
+                seen.add(region.hasCollisionsIn(room.clone().shift(4, 0, 0)));
+                seen.add(region.hasCollisionsIn(room.clone().shift(9, 0, 0)));
+                seen.add(region.hasCollisionsIn(room.clone().shift(400, 0, 0)));
+                seen.add(region.hasCollisionsIn(room.clone().shift(0, -21, 0)));
+                region.spawnEntity(new Location(null, 46, 31, 6), EntityType.SHULKER, false);
+                seen.add(region.hasCollisionsIn(room));
+            }
+        }));
+        made.getWorldBorder().setSize(100);
+        List<Integer> ops = core.record();
+        make(made, 3, 0);
+        same(1L, ops.stream().filter(op -> op == BORDER).count());
+        Bukkit.unloadWorld(made, false);
+        same(6, seen.size());
+        same(false, seen.get(0));
+        holds(seen.get(1), "the border is at 50");
+        same(List.of(false, false), seen.subList(2, 4));
+        holds(seen.get(5), "a shulker");
+        needsPack();
+        holds(seen.get(4), "the floor");
     }
 
     private static String summary(Events.ChunkGenerate chunk) {

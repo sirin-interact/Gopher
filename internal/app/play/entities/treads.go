@@ -8,6 +8,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
+func treadOf(e *entity.Entity) *tread {
+	if l := LivingOf(e); l != nil {
+		return &l.tread
+	}
+	if v, ok := e.Logic.(vessel); ok {
+		return &v.hull().tread
+	}
+	return nil
+}
+
 // goes remembers where somebody is by now, and returns where it was and how far it went, or false when that is unknown.
 func (t *tread) goes(to geom.Vec3, now uint64) (was geom.Vec3, flat float64, known bool) {
 	was, known = t.last, t.seen+1 == now
@@ -70,11 +80,11 @@ func drops(e *entity.Entity) bool {
 	return false
 }
 
-// comesDown is the noise of a landing: since 26.4 one bounces on slime and beds, unless one sneaks.
+// comesDown is the noise of a landing: since 26.4 one bounces on slime, beds and shelf mushrooms, unless one sneaks.
 func (s *Entities) comesDown(r *room, e *entity.Entity) noise.Event {
 	on, _ := r.Blocks.Get(trodden(e.Body.Pos))
 	switch s.data.BlockOf(on).Class {
-	case "SlimeBlock", "BedBlock":
+	case "SlimeBlock", "BedBlock", "ShelfMushroomBlock":
 		if !e.Flag(s.known.flags, flagSneaking) && s.data.Version.Data > version263 {
 			return noise.Bounce
 		}

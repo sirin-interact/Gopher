@@ -93,6 +93,8 @@ func useCampfireWith(l *level, p pos, s state, c *Click) result {
 				return refused
 			}
 			g.food.Set(i, c.Stack.WithCount(1))
+			l.waves(c)
+			l.wakeAt(p)
 			g.done[i], g.needed[i] = 0, ticks
 			l.b.env.Count.Once(c.By.Body(), "minecraft:interact_with_campfire")
 			l.refresh(p)
@@ -137,8 +139,10 @@ func runCampfire(l *level, p pos, s state, e *world.BlockEntity) {
 		l.shed(p, meal)
 		l.refresh(p)
 	}
-	if c := l.world.Column(p.Chunk()); changed && c != nil {
-		c.Dirty = true
+	if changed {
+		l.changed(p)
+	} else {
+		l.waitForChange()
 	}
 }
 
@@ -244,6 +248,7 @@ func (b *Blocks) TuneBeacon(at Place, primary, secondary registry.ID) {
 }
 
 func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
+	l.waitForCheck(beaconEvery, 0)
 	d, ok := e.Data.(*beacon)
 	if !ok || l.world.Time%beaconEvery != 0 {
 		return
@@ -263,8 +268,8 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	case d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconHums, 1, 1, 0)
 	}
-	if d.levels > 0 && l.entity(p) == e {
-		l.shine(p, d)
+	if now, ok := e.Data.(*beacon); ok && now.levels > 0 && l.entity(p) == e { // a listener may have given it other effects
+		l.shine(p, now)
 	}
 }
 
@@ -385,6 +390,9 @@ func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
 		}
 	}
 	if (now+int64(p.X)+int64(p.Z))%conduitEvery != 0 {
+		if !d.awake {
+			l.waitForCheck(conduitEvery, int64(p.X)+int64(p.Z))
+		}
 		return
 	}
 	frame := l.conduitFrame(p)
@@ -401,6 +409,7 @@ func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
 		l.refresh(p)
 	}
 	if !d.awake {
+		l.waitForCheck(conduitEvery, int64(p.X)+int64(p.Z))
 		return
 	}
 	r := float64(frame / 7 * 16)

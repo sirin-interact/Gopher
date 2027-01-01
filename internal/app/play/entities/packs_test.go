@@ -149,6 +149,10 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			if items, _ := b.things(); items["minecraft:egg"]+items["minecraft:brown_egg"]+items["minecraft:blue_egg"] != 1 {
 				t.Errorf("laid %v by %s", items, nbt.Format(hen.Extra))
 			}
+			plain := b.load(t, "chicken", geom.Vec3{X: -3.5, Y: 64, Z: 0.5})
+			if laid := b.roll(plain, eggsTable, Occasion{}); len(laid) != 1 || laid[0].Item != b.stack("egg", 1).Item {
+				t.Errorf("a chicken of no kind laid %v", laid)
+			}
 			for biome, want := range map[key.Key]string{"minecraft:plains": "minecraft:temperate", "minecraft:snowy_plains": "minecraft:cold", "minecraft:desert": "minecraft:warm"} {
 				c := nbt.NewCompound()
 				b.pickBreed(b.Types.ID("minecraft:cow"), b.data.ID(biomes, biome), b.level, geom.BlockPos{}, c)
@@ -163,7 +167,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			equal(t, "trades", b.Interact(p, v, Touch{}), true)
 			for level := int32(2); level <= mostLevels; level++ {
 				villager := x.Nature.(*Villager)
-				villager.customer, villager.wait, villager.Trader.XP = 0, 1, levelXP[level-2]
+				villager.customer, villager.wait, villager.learns, villager.Trader.XP = 0, 1, true, levelXP[level-2]
 				b.pass(2)
 				if villager.Trader.Level != level || len(villager.Trader.Offers) < int(level)*2-1 {
 					t.Errorf("level %d with %d offers, want %d", villager.Trader.Level, len(villager.Trader.Offers), level)

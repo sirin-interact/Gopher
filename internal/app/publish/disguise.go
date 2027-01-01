@@ -2,8 +2,8 @@ package publish
 
 import (
 	"encoding/binary"
+	"hash/maphash"
 	"math/bits"
-	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -88,7 +88,7 @@ func (w *worker) disguise(v *veil, c *cell, col *world.Column) (shown, spare *wo
 		if spare == nil {
 			spare, shown = col.Dim.NewColumn(col.Pos), h.copyOf(col)
 		}
-		v.replace(&h.picks, &here.cells, &wrong, c.pos, i)
+		v.replace(&here.cells, &wrong, c.pos, i)
 		if err = spare.Fill(i, &here.cells); err != nil {
 			spare.Release()
 			return nil, nil, err
@@ -166,7 +166,7 @@ func (v *veil) atBorder(cells *world.Cells, beside *[4]*world.Column, section in
 }
 
 // replace puts other blocks into the given cells. The same place gets the same block every time, so that chunks can be sent again.
-func (v *veil) replace(r *rand.ChaCha8, cells *[world.Volume]uint16, wrong *world.Cells, p geom.ChunkPos, section int) {
+func (v *veil) replace(cells *[world.Volume]uint16, wrong *world.Cells, p geom.ChunkPos, section int) {
 	if v.mixed == nil {
 		fill := v.fill[1]
 		if v.lowest+int32(section-1)<<4 < 0 {
@@ -175,29 +175,65 @@ func (v *veil) replace(r *rand.ChaCha8, cells *[world.Volume]uint16, wrong *worl
 		wrong.Each(func(i int) { cells[i] = fill })
 		return
 	}
-	seed := v.seed
-	binary.LittleEndian.PutUint32(seed[20:], uint32(p.X))
-	binary.LittleEndian.PutUint32(seed[24:], uint32(p.Z))
-	binary.LittleEndian.PutUint32(seed[28:], uint32(section))
-	r.Seed(seed)
+	var pos [12]byte
+	binary.LittleEndian.PutUint32(pos[:], uint32(p.X))
+	binary.LittleEndian.PutUint32(pos[4:], uint32(p.Z))
+	binary.LittleEndian.PutUint32(pos[8:], uint32(section))
+	seed := maphash.Bytes(v.seed, pos[:])
 	n := uint64(len(v.mixed))
+	pick := func(x uint64) uint16 { return v.mixed[x&0xFFFF*n>>16] }
+	var layer [16]uint16
 	if v.layers {
-		var layer [16]uint16
 		for y := range layer {
-			layer[y] = v.mixed[r.Uint64()>>32*n>>32]
+			layer[y] = v.mixed[mixPosition(seed+uint64(y))>>32*n>>32]
 		}
-		wrong.Each(func(i int) { cells[i] = layer[i>>8] })
+	}
+	for w, word := range wrong {
+		if word == 0 {
+			continue
+		}
+		dst := cells[w*64 : w*64+64]
+		if v.layers {
+			fillWord(dst, word, layer[w>>2])
+			continue
+		}
+		// Four neighbours share a hash. A partial word uses the same 16 bits
+		// for each cell as a full word, even when earlier cells were skipped.
+		base := seed + uint64(w*64)
+		if word == ^uint64(0) {
+			for i := 0; i < 64; i += 4 {
+				four := mixPosition(base + uint64(i))
+				dst[i] = pick(four)
+				dst[i+1] = pick(four >> 16)
+				dst[i+2] = pick(four >> 32)
+				dst[i+3] = pick(four >> 48)
+			}
+			continue
+		}
+		for ; word != 0; word &= word - 1 {
+			i := bits.TrailingZeros64(word)
+			four := mixPosition(base + uint64(i&^3))
+			dst[i] = pick(four >> (16 * (i & 3)))
+		}
+	}
+}
+
+// mixPosition applies the SplitMix64 finalizer to a position in a seeded section.
+func mixPosition(x uint64) uint64 {
+	x = (x ^ x>>30) * 0xBF58476D1CE4E5B9
+	x = (x ^ x>>27) * 0x94D049BB133111EB
+	return x ^ x>>31
+}
+
+// fillWord gives the marked cells of a layer the same block.
+func fillWord(dst []uint16, word uint64, fill uint16) {
+	if word == ^uint64(0) {
+		for i := 0; i < 64; i += 4 {
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = fill, fill, fill, fill
+		}
 		return
 	}
-	for w := range wrong {
-		for part := 0; part < 64; part += 4 {
-			four := r.Uint64()
-			for j := part; j < part+4; j++ {
-				if wrong[w]>>j&1 != 0 {
-					cells[w<<6|j] = v.mixed[four&0xFFFF*n>>16]
-				}
-				four >>= 16
-			}
-		}
+	for ; word != 0; word &= word - 1 {
+		dst[bits.TrailingZeros64(word)] = fill
 	}
 }

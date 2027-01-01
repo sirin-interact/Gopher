@@ -203,7 +203,8 @@ func (l *level) apply(at pos, c *Click) result {
 		if b.data.Version.Data > lastOf263 && (id != k.potion || c.By.Creative()) {
 			pay = func() bool { return l.spend(c) }
 		}
-		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), pay) {
+		paid := func() bool { return l.shows(at, k.mud, c, at) && pay() }
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), paid) {
 			return passed
 		}
 		return done
@@ -224,7 +225,7 @@ func (l *level) trim(at pos, c *Click) result {
 		return passed
 	}
 	next := l.b.table.With(s, block.Age, maxVineAge)
-	if !c.By.Allowed(at, next) {
+	if !c.By.Allowed(at, next) || !l.shows(at, next, c, at) {
 		return refused
 	}
 	l.sound(at, l.b.sounds.VineCrop, 1, 1, c.By.Body().ID)
@@ -245,8 +246,9 @@ func (l *level) muddy(at pos, by being, costs price) bool {
 		l.smoke(top, "splash", 5, 0.25, 1)
 		l.sound(at, l.b.sounds.Splash, 1, 1, 0)
 		l.sound(at, l.b.sounds.BottleEmpty, 1, 1, 0)
+		l.noiseAt(noise.FluidPlace, at, nil, 0) // put down to nobody
 	}
-	l.noiseAt(noise.FluidPlace, at, by, 0)
+	defer l.b.hush()()
 	l.set(at, l.b.known.mud, notify)
 	return true
 }
@@ -254,7 +256,7 @@ func (l *level) muddy(at pos, by being, costs price) bool {
 // smother puts out a campfire with a shovel.
 func (l *level) smother(at pos, s state, c *Click) result {
 	next := l.b.table.Put(s, block.Lit, false)
-	if !c.By.Allowed(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+	if !c.By.Allowed(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s || !l.shows(at, next, c, at) {
 		return refused
 	}
 	l.happen(at, "SOUND_EXTINGUISH_FIRE", 0, 0)
@@ -342,14 +344,15 @@ func (l *level) swapFor(c *Click, to item.Stack) bool {
 	}
 	switch {
 	case c.By.Creative():
-		if to.Item != l.b.known.bucket && !c.By.Has(to) {
+		if !empty(to) && to.Item != l.b.known.bucket && !c.By.Has(to) {
 			c.By.Give(to)
 		}
 	case c.Stack.Count <= 1:
 		c.By.SetHeld(c.Off, to)
 	default:
-		l.spend(c)
-		c.By.Give(to)
+		if l.spend(c); !empty(to) {
+			c.By.Give(to)
+		}
 	}
 	return true
 }
@@ -533,6 +536,24 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	return now, allowed, true
 }
 
+// shows lets plugins see what an item makes of a block as if the player had placed it, because that is how they hear of tilled soil and stripped logs.
+// It is false when one of them refuses, or when something else is there afterwards.
+func (l *level) shows(at pos, next state, c *Click, against pos) bool {
+	if !l.hosts(c.By) { // others have heard of it before
+		return false
+	}
+	old, ok := l.world.Set(at, next)
+	if !ok {
+		return false
+	}
+	allowed := l.b.env.Listener.Placing(c.By, l.place(at, next), old, nil, against, c.Off)
+	if l.get(at) != next {
+		return false
+	}
+	l.world.Set(at, old)
+	return allowed && l.hosts(c.By)
+}
+
 // withdraw forgets a block that is not going to be there after all.
 func (l *level) withdraw(w *placing, s, now state, ours bool) result {
 	l.discard(w.inside, false)
@@ -687,7 +708,8 @@ func (l *level) scoop(c *Click) bool {
 	if !ok {
 		return false
 	}
-	if !l.b.env.Listener.Filling(c.By, l.place(at, s), side, true, c.Off) || l.get(at) != s || !l.swapFor(c, one(full)) {
+	left := one(full)
+	if !l.b.env.Listener.Filling(c.By, l.place(at, s), at, side, true, c.Off, &left) || l.get(at) != s || !l.swapFor(c, left) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -706,15 +728,16 @@ func (l *level) pour(c *Click, fluid state) bool {
 	if !ok || !c.By.Fits(c.Off, at) {
 		return false
 	}
+	clicked, left := at, one(l.b.known.bucket)
 	if l.b.table.Liquid(fluid) != block.Water || c.By.Sneaking() || !l.wettable(l.get(at), c.By) {
 		at = block.Next(at, side)
 	}
 	s, ok := l.world.Get(at)
-	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
+	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), clicked, side, false, c.Off, &left) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.empty(at, fluid, &c.Stack, c.By, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
+	if !l.empty(at, fluid, &c.Stack, c.By, func() bool { return l.swapFor(c, left) }) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -780,7 +803,9 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, by Player, costs 
 		l.wake(at, now)
 	default:
 		if !t.Any(s, registry.Air|registry.Liquid) {
-			l.destroy(at, true)
+			if l.destroy(at, true); l.get(at) != s && !t.Any(l.get(at), registry.Air|registry.Liquid) { // somebody has put something else there
+				return false
+			}
 		}
 		if !l.set(at, fluid, notify) && l.get(at) != fluid {
 			return false
@@ -806,6 +831,7 @@ func (l *level) fillBottle(c *Click) bool {
 		return false
 	}
 	l.sound(at, l.b.sounds.BottleFill, 1, 1, hearsItself(c.By))
+	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	return true
 }
 
@@ -831,7 +857,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		}
 	}
 	old := l.get(target)
-	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
+	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
 		return refused
 	}
 	if spark == ByFireball && !l.spend(c) {
@@ -839,6 +865,12 @@ func (l *level) kindle(at pos, c *Click) result {
 	}
 	l.strikes(target, spark, c.By)
 	l.set(target, now, notify)
+	if target != at {
+		if spark == ByFlint { // is heard where it strikes, a fire charge where the fire is
+			target = at
+		}
+		l.noiseAt(noise.BlockPlace, target, c.By.Body(), now)
+	}
 	if spark == ByFlint {
 		l.wearOut(c, 1)
 	}
@@ -861,13 +893,38 @@ func (l *level) strikes(at pos, spark Spark, by Player) {
 	l.soundFrom(source, block.Middle(at), b.sounds.FlintUse, 1, b.rand.Float32()*0.4+0.8, except)
 }
 
+const mealSwings = 775 // first protocol whose clients do not foresee that bone meal works
+
+// waves shows the arm of a player who does something that clients do not foresee. They tell no swing of their own then.
+func (l *level) waves(c *Click) {
+	who := c.By.Body()
+	m := &out.Animation{ID: int32(who.ID), Code: out.SwingMain}
+	if c.Off {
+		m.Code = out.SwingOff
+	}
+	if c.By.Send(m); l.b.armsTold() {
+		l.b.env.Audience.Nearby(l.Level, who.Body.Pos, farther, who.ID, m)
+	}
+}
+
+// armsTold reports whether clients tell each swing of their arms.
+func (b *Blocks) armsTold() bool { return slices.Contains(b.data.Packets["play.serverbound"], "swing") }
+
 func (l *level) useBoneMeal(at pos, c *Click) result {
-	by := feeder{c.By, c}
+	by, several := feeder{c.By, c}, c.Stack.Count > 1
+	defer l.b.hush()()
 	if !l.fertilize(at, by) && !l.fertilizeWater(at, c.Side, by) {
 		return passed
 	}
 	if !c.spent { // nothing grew this time
 		l.spend(c)
+	}
+	if l.b.data.Version.Protocol >= mealSwings {
+		l.waves(c)
+	}
+	if several && !c.By.Gone() { // the last one makes no noise
+		who := c.By.Body()
+		l.noise(noise.UseFinish, who.Body.Pos, who, 0)
 	}
 	return done
 }

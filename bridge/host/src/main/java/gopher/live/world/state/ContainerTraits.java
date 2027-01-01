@@ -11,6 +11,7 @@ import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,20 +61,25 @@ public final class ContainerTraits {
         }
     }
 
-    /** What a state without a copy has inside when its block has gone. Some of the items may have dropped. */
+    /** What a state without a copy has inside when its block has gone. Some of the items may have dropped, or all when nobody knows. */
     static Compound left(HostBlockState self, Compound inside) {
-        HostInventory held = self.held() == 0 ? null : gone(self, null, false);
-        if (held == null) {
+        if (self.held() == 0) {
             return inside;
         }
+        HostInventory held = gone(self, null, false);
+        if (held == null && Live.onServerThread()) { // others only copy the state, which goes on showing the old items
+            self.forget();
+        }
+        ItemStack[] there = held == null ? new ItemStack[0] : held.getContents();
         List<Object> items = new ArrayList<>();
-        for (int i = 0; i < held.getSize(); i++) {
-            ItemStack item = held.getItem(i);
-            if (item != null && !item.isEmpty()) {
-                items.add(((Compound) FieldTable.stored(item)).with(SLOT, (byte) i));
+        for (int i = 0; i < there.length; i++) {
+            if (there[i] != null && !there[i].isEmpty()) {
+                items.add(((Compound) FieldTable.stored(there[i])).with(SLOT, (byte) i));
             }
         }
-        return withItems(inside == null ? Compound.EMPTY : inside, typeOf(self.getType()), items);
+        String kind = self.kindOfTile(); // the state may be one of another block by now
+        InventoryType type = typeOf(kind.substring(kind.indexOf(':') + 1).toUpperCase(Locale.ROOT));
+        return withItems(inside == null ? Compound.EMPTY : inside, type, items);
     }
 
     public static Inventory getSnapshotInventory(HostBlockState self) {
@@ -116,7 +122,10 @@ public final class ContainerTraits {
     }
 
     private static InventoryType typeOf(Material material) {
-        String name = material.name();
+        return typeOf(material.name());
+    }
+
+    private static InventoryType typeOf(String name) {
         if (name.endsWith("SHULKER_BOX")) {
             return InventoryType.SHULKER_BOX;
         }
@@ -126,10 +135,7 @@ public final class ContainerTraits {
         if (name.endsWith("_SHELF")) {
             return InventoryType.valueOf("SHELF");
         }
-        return switch (material) {
-            case BREWING_STAND -> InventoryType.BREWING;
-            default -> InventoryType.valueOf(name);
-        };
+        return name.equals("BREWING_STAND") ? InventoryType.BREWING : InventoryType.valueOf(name);
     }
 
     public static final class OfChest {

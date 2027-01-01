@@ -1,6 +1,7 @@
 package progress
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -246,6 +247,41 @@ func TestDying(t *testing.T) {
 	s.Service.Leave(a.Player)
 	s.Beings(nil).Dying(cow, &entities.Death{Source: fall})
 	s.expect(b, "the killer has left")
+}
+
+// Measured with a ghast and with a pig on a horse: a being counts as if it was in the world of the player.
+func TestBeingsInAnotherWorld(t *testing.T) {
+	in := func(part, dim string) [2]string {
+		return [2]string{"player_killed_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{` + part + `"location":{"dimension":"` + dim + `"}}}` + strings.Repeat("}", strings.Count(part, "{")) + `}`}
+	}
+	s := noticing(t, map[string][2]string{"above": in("", "overworld"), "below": in("", "the_nether"), "mount_above": in(`"vehicle":{`, "overworld"), "mount_below": in(`"vehicle":{`, "the_nether"),
+		"rider_above": in(`"vehicle":{"passenger":{`, "overworld"), "rider_below": in(`"vehicle":{"passenger":{`, "the_nether")}, nil)
+	below := s.addLevel(1, nether, 1)
+	p, cow, horse := s.enter("Alice"), s.spawn("cow", 1, 64, 1), s.spawn("cow", 1, 64, 1)
+	cow.Vehicle, horse.Riders = horse.ID, append(horse.Riders, cow.ID)
+	for _, x := range []struct {
+		to   *tick.Level
+		want []string
+	}{{s.level, []string{"above", "mount_above", "rider_above"}}, {below, []string{"below", "mount_below", "rider_below"}}} {
+		s.move(p, x.to, 1, 64, 1)
+		s.noticed(p)
+		s.Beings(nil).Dying(cow, &entities.Death{Source: s.source("player_attack", p.Entity)})
+		s.expect(p, "a player in "+string(x.to.Dim.Key), x.want...)
+	}
+}
+
+// Measured with kills by a sword, by an arrow and by lava after a hit, which are all alike.
+func TestBlowsNearCatalysts(t *testing.T) {
+	blow := func(what string) [2]string {
+		return [2]string{"kill_mob_near_sculk_catalyst", what}
+	}
+	s := noticing(t, map[string][2]string{
+		"any": blow(""), "blow": blow(`{"killing_blow":{}}`), "by_cow": blow(`{"killing_blow":{"source_entity":{"type":"cow"}}}`), "by_player": blow(`{"killing_blow":{"source_entity":{"type":"player"}}}`),
+		"fell": blow(`{"killing_blow":{"tags":[{"id":"is_fall","expected":true}]}}`), "other": blow(`{"killing_blow":{"tags":[{"id":"is_fall","expected":false}]}}`),
+	}, nil)
+	p := s.enter("Alice")
+	s.Happened(p.Player, "minecraft:kill_mob_near_sculk_catalyst", Happening{Entity: s.spawn("cow", 1, 64, 1)})
+	s.expect(p, "a kill", "any", "blow", "by_player", "other")
 }
 
 // Nobody is remembered for ever.

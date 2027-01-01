@@ -40,6 +40,7 @@ type criterion struct {
 	name    string
 	of      *advancement
 	trigger *trigger
+	order   uint64  // registration order, even when a plugin reuses a criterion number
 	kind    key.Key // of the trigger
 	test    test
 }
@@ -53,10 +54,11 @@ type reward struct {
 
 // trigger lists the criteria that one kind of event can meet.
 type trigger struct {
-	index  int     // in state.open
-	any    []int32 // those that no list below has
-	byItem map[registry.ID][]int32
-	byName map[key.Key][]int32
+	index   int     // in state.open
+	any     []int32 // those that no list below has
+	byBlock map[registry.ID][]int32
+	byItem  map[registry.ID][]int32
+	byName  map[key.Key][]int32
 }
 
 // steady are the triggers that every look at a player asks about, nil when nothing wants to hear of them.
@@ -83,6 +85,7 @@ type tree struct {
 	steady   steady
 	open     []int // by trigger, the criteria of somebody who has met none
 	slots    int
+	indexed  uint64
 
 	removed []*advancement // in the order in which plugins removed them
 	gone    []*advancement // forgotten ones, whose slot and numbers somebody may still use
@@ -349,7 +352,8 @@ func (t *tree) index(c *criterion, at int32) {
 		t.steady.learn(c.kind, g)
 		t.open = append(t.open, 0)
 	}
-	c.trigger = g
+	t.indexed++
+	c.trigger, c.order = g, t.indexed
 	t.open[g.index]++
 	switch {
 	case c.test.items != nil:
@@ -359,6 +363,13 @@ func (t *tree) index(c *criterion, at int32) {
 	case c.test.names != nil:
 		for _, name := range c.test.names {
 			g.byName[name] = append(g.byName[name], at)
+		}
+	case c.test.blocks != nil:
+		if g.byBlock == nil {
+			g.byBlock = map[registry.ID][]int32{}
+		}
+		for _, id := range c.test.blocks {
+			g.byBlock[id] = append(g.byBlock[id], at)
 		}
 	default:
 		g.any = append(g.any, at)

@@ -47,6 +47,7 @@ type Caster struct {
 	about   entity.ID    // whom it is about
 	from    [evokerCodes]int32
 	blinded entity.ID // whom an illusioner has blinded last
+	wool    entity.ID // the sheep that an evoker dyes, or dyes next
 }
 
 func (t *thought) caster() *Caster { return t.m.Nature.(*Caster) }
@@ -59,6 +60,11 @@ func (x *Caster) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 func (x *Caster) save(s *Entities, c *nbt.Compound) {
 	x.Raider.save(s, c)
 	c.Put("SpellTicks", x.Ticks)
+}
+
+func (x *Caster) rereads(s *Entities, fresh nature) {
+	x.Raider.rereads(s, fresh)
+	x.Ticks = fresh.(*Caster).Ticks
 }
 
 func (x *Caster) show(s *Entities, e *entity.Entity) {
@@ -155,6 +161,11 @@ func evokerRaisesArms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if r := s.roomOf(e); !s.env.Listener.Casting(e, uint8(p.code)) || !s.still(r, e, m) {
 		return
 	}
+	if p == &evokerDyes {
+		x.wool = d.other
+	} else if x.spell == &evokerDyes { // it has just ended
+		x.wool = 0
+	}
 	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts-1 // this tick is one of them
 	x.show(s, e)
 	s.play(e, p.sound, 1, 1, true)
@@ -162,7 +173,10 @@ func evokerRaisesArms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 func evokerRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if x := m.Nature.(*Caster); x.Ticks <= 0 { // or the next spell has begun
-		x.spell = nil
+		if x.spell == &evokerDyes {
+			x.wool = 0
+		}
+		x.spell, x.warm = nil, 0 // or warm would run out without a spell once data raises its arms again
 		x.show(s, e)
 	}
 }
@@ -259,9 +273,12 @@ func evokerPlantsFangs(s *Entities, e *entity.Entity, _ *Caster, o *entity.Entit
 	}
 }
 
-func evokerSheep(t *thought, _ *Caster) entity.ID {
+func evokerSheep(t *thought, x *Caster) entity.ID {
 	if t.prey() != nil || !t.w.room.has(t.w.s.classes["Sheep"]) {
 		return 0
+	}
+	if o, _ := t.mob(x.wool); o != nil && between(o.Body.Pos, t.b.Pos) < evokerScope*evokerScope { // a plugin wants that one
+		return o.ID
 	}
 	blue := uint8(slices.Index(t.w.s.data.Enums["DyeColor"], "BLUE"))
 	o := t.closest(evokerScope, evokerFlock, func(o *entity.Entity, m *Mob) bool {

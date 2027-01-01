@@ -3,21 +3,30 @@
 package offheap
 
 import (
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-func reserve(size uintptr) (unsafe.Pointer, error) {
+// private is memory of this process alone.
+type private struct{}
+
+func (private) reserve(_, size uintptr) (unsafe.Pointer, error) {
 	address, err := windows.VirtualAlloc(0, size, windows.MEM_RESERVE, windows.PAGE_NOACCESS)
 	return *(*unsafe.Pointer)(unsafe.Pointer(&address)), err
 }
 
-func commit(p unsafe.Pointer, size uintptr) error {
+func (private) commit(p unsafe.Pointer, size uintptr) error {
 	_, err := windows.VirtualAlloc(uintptr(p), size, windows.MEM_COMMIT, windows.PAGE_READWRITE)
 	return err
 }
 
-func decommit(p unsafe.Pointer, size uintptr) error {
+func (private) decommit(p unsafe.Pointer, size uintptr) error {
 	return windows.VirtualFree(uintptr(p), size, windows.MEM_DECOMMIT)
 }
+
+func (private) used(_, _ unsafe.Pointer) {}
+
+func (private) file() *os.File { return nil }
+func (private) close() error   { return nil }

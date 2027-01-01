@@ -364,6 +364,18 @@ func TestOrbs(t *testing.T) {
 	equal(t, "points after a while", points, 1+2+10+99+1234+5000)
 }
 
+// Measured one tick after the other, in all versions alike.
+func TestOrbsWithoutWeight(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		at := geom.Vec3{X: 0.5, Y: 67, Z: 0.5}
+		hangs := b.load(t, "experience_orb", at, "NoGravity", int8(1))
+		flies := b.load(t, "experience_orb", geom.Vec3{X: 0.5, Y: 67, Z: 6.5}, "NoGravity", int8(1), "Motion", doubles(geom.Vec3{X: 0.3, Y: 0.1}))
+		b.pass(5)
+		equal(t, "where it hangs", hangs.Body.Pos, at)
+		near(t, "how high it flies", flies.Body.Pos.Y, 67+0.1*(1+0.98+0.98*0.98+math.Pow(0.98, 3)+math.Pow(0.98, 4)))
+	})
+}
+
 func TestOrbCountLimits(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)

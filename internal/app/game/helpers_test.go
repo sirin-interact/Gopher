@@ -93,6 +93,7 @@ type chunkStore struct {
 	images map[geom.ChunkPos]*world.Image
 	mobs   map[geom.ChunkPos][]*nbt.Compound
 	extra  map[geom.ChunkPos]*nbt.Compound
+	tiles  map[geom.ChunkPos][]world.BlockEntity
 	delay  func(key.Key, geom.ChunkPos)
 	saves  func() // before chunks are written
 }
@@ -101,7 +102,10 @@ func (c *chunkStore) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Imag
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if col.Dim.Key == c.home {
-		c.mobs[col.Pos], c.extra[col.Pos] = mobs, col.Extra.Clone()
+		c.mobs[col.Pos], c.extra[col.Pos], c.tiles[col.Pos] = mobs, col.Extra.Clone(), nil
+		for _, e := range col.Entities {
+			c.tiles[col.Pos] = append(c.tiles[col.Pos], world.BlockEntity{Type: e.Type, Pos: e.Pos, Extra: blocks.SavedEntity(e)})
+		}
 	}
 	return world.NewImage(col, nil)
 }
@@ -147,12 +151,16 @@ func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos
 	}
 	col.BuildHeights()
 	col.Extra = c.extra[p].Clone()
+	for _, e := range c.tiles[p] {
+		col.PutEntity(&world.BlockEntity{Type: e.Type, Pos: e.Pos, Extra: e.Extra.Clone()})
+	}
 	return col, c.mobs[p], nil
 }
 
 func newDisk(data *registry.Data) *disk {
 	d := &disk{data: data, lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
 	d.chunks.home, d.chunks.images, d.chunks.mobs, d.chunks.extra = overworld, map[geom.ChunkPos]*world.Image{}, map[geom.ChunkPos][]*nbt.Compound{}, map[geom.ChunkPos]*nbt.Compound{}
+	d.chunks.tiles = map[geom.ChunkPos][]world.BlockEntity{}
 	d.levels.Info = port.LevelInfo{Raw: nbt.NewCompound().PutBool("initialized", false), Spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}, Dimensions: []*world.Dimension{d.dimension(overworld), d.dimension("minecraft:the_nether")}}
 	d.home = d.levels.Info.Dimensions[0]
 	if _, err := d.levels.Open(context.Background()); err != nil {
@@ -205,6 +213,12 @@ type rig struct {
 
 func start(t *testing.T, d *disk, change func(*Options)) *rig {
 	t.Helper()
+	return startWith(t, d, change, func(*Game) {})
+}
+
+// startWith calls made before the worlds are opened.
+func startWith(t *testing.T, d *disk, change func(*Options), made func(*Game)) *rig {
+	t.Helper()
 	r := &rig{T: t, disk: d, tape: &publishtest.Tape{Protocol: 779}, log: &testLog{}, ended: make(chan int, 1)}
 	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
 	if err != nil {
@@ -238,6 +252,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				return nil, err
 			}
 			r.Game = g
+			made(g)
 			levels, worlds, players := g.Parts()
 			return &server.Game{Levels: levels, Worlds: worlds, Players: players, Listen: func(context.Context) error { return nil },
 				Serve: func(ctx context.Context) error { return network{}.Serve(ctx, nil) }}, nil

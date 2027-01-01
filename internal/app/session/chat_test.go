@@ -500,6 +500,44 @@ func TestDeafReader(t *testing.T) {
 	}
 }
 
+// TestDeafReaderMayStay when a plugin wants that, and can go on with everything else.
+func TestDeafReaderMayStay(t *testing.T) {
+	_, options := secured(true)
+	r := newRig(t, options)
+	a, b := r.ready("A").introduce("good"), r.ready("B")
+	a.known()
+	asked, next := 0, int32(0)
+	r.plugin.kicking = func(*Player, *text.Text) bool { asked++; return false }
+	hears := func(n, proven, plain int) {
+		t.Helper()
+		for range n {
+			m := &signed.Message{Session: a.session.ID, Index: next, Content: "x", Signature: &signed.Signature{byte(next), byte(next >> 8)}}
+			r.Chat(&out.PlayerChat{Sender: a.Player.profile.ID, Proof: m}, []*Player{b.Player})
+			next++
+		}
+		list := b.read()
+		if x, y := len(pick[*out.PlayerChat](list)), len(pick[*out.DisguisedChat](list)); x != proven || y != plain {
+			t.Errorf("B gets %d signed messages and %d others, want %d and %d", x, y, proven, plain)
+		}
+	}
+	hears(mostWaiting+2, mostWaiting+1, 1)
+	b.push(in.RunCommand{Line: "home"})
+	r.steps(3)
+	b.push(in.RunCommand{Line: "spawn"})
+	r.step()
+	hears(1, 0, 1)
+	r.steps(3)
+	if asked != 1 || b.Gone() || !slices.Equal(r.commands.lines, []string{"B: home", "B: spawn"}) {
+		t.Errorf("asked %d times, gone %v, commands %q", asked, b.Gone(), r.commands.lines)
+	}
+	b.push(in.ChatSeen{Passed: mostWaiting + 1})
+	r.step()
+	hears(1, 1, 0)
+	if asked != 1 {
+		t.Errorf("asked %d times after the answer", asked)
+	}
+}
+
 // TestOrderOfSignedMessages sends messages to somebody out of order, whose client would trust nothing any more.
 func TestOrderOfSignedMessages(t *testing.T) {
 	_, options := secured(false)

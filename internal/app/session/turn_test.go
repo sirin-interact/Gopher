@@ -806,6 +806,84 @@ func TestLatencyAndPing(t *testing.T) {
 	}
 }
 
+// Everybody hears of exactly those on the own list, and who has the same players hidden shares what is encoded.
+func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
+	for _, players := range []int{6, mostLists + 8} {
+		encoded := 0
+		r := newRig(t, func(o *Options) { o.Settings.Max = 1000 })
+		var all []*client
+		for i := range players {
+			all = append(all, r.ready(fmt.Sprint("P", i)))
+		}
+		cow := &entity.Entity{ID: 9000, Type: cowType, UUID: entity.UUID{9}}
+		all[0].Hide(cow) // is on no list
+		all[1].Hide(all[0].Body())
+		all[2].Hide(all[0].Body())
+		all[3].Hide(all[0].Body())
+		all[3].Hide(all[4].Body())
+		want := 3
+		if players > 6 {
+			for i := 5; i < players; i++ {
+				all[i].Hide(all[i-1].Body())
+			}
+			want = players - 2 // nobody else shares
+		}
+		for _, c := range all {
+			c.read()
+		}
+		r.tape.Refuse = func(m out.Message) error {
+			if info, ok := m.(*out.PlayerInfo); ok && info.Mask == tabLatency {
+				encoded++
+			}
+			return nil
+		}
+		r.tick.Number = latencyEvery - 1
+		r.step()
+		for i, c := range all {
+			list := pick[*out.PlayerInfo](c.read())
+			if len(list) != 1 {
+				t.Fatalf("player %d of %d gets %d lists", i, players, len(list))
+			}
+			got := map[[16]byte]bool{}
+			for _, e := range list[0].Entries {
+				got[e.ID] = true
+			}
+			for n, other := range all {
+				if got[other.profile.ID] == c.viewer.Hides(other.profile.ID) {
+					t.Errorf("player %d of %d: %d is on the list: %t", i, players, n, got[other.profile.ID])
+				}
+			}
+		}
+		if encoded != want {
+			t.Errorf("%d lists were made for %d players, want %d", encoded, players, want)
+		}
+	}
+}
+
+// BenchmarkLatencies is the tick in which everybody hears of everybody, while a plugin hides one of 300 players from the others.
+func BenchmarkLatencies(b *testing.B) {
+	for _, hidden := range []bool{false, true} {
+		b.Run(fmt.Sprintf("hidden=%v", hidden), func(b *testing.B) {
+			r := newRig(b, func(o *Options) { o.Settings.Max = 1000 })
+			var all []*client
+			for i := range 300 {
+				all = append(all, r.ready(fmt.Sprint("P", i)))
+				if hidden && i > 0 {
+					all[i].Hide(all[0].Body())
+				}
+			}
+			for b.Loop() {
+				r.sendLatencies()
+				b.StopTimer()
+				for _, c := range all {
+					c.link.Take()
+				}
+				b.StartTimer()
+			}
+		})
+	}
+}
+
 func TestHide(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")

@@ -77,36 +77,44 @@ func tickCatalyst(l *level, p pos, s state) {
 	}
 }
 
-// Dies lets a catalyst near take the experience of somebody who has died. It reports whether one did.
+// Dies lets the nearest catalyst take the experience of somebody who has died. It reports whether one did.
 func (b *Blocks) Dies(l *tick.Level, at geom.Vec3, points int32) bool {
 	lvl := b.of(l)
 	if len(lvl.ears) == 0 {
 		return false
 	}
 	here := block.At(at)
+	var nearest *ear
+	best := math.Inf(1)
 	for z := here.Z>>4 - 1; z <= here.Z>>4+1; z++ {
 		for x := here.X>>4 - 1; x <= here.X>>4+1; x++ {
 			for _, e := range lvl.ears[geom.ChunkPos{X: x, Z: z}] {
-				d, ok := e.entity.Data.(*catalyst)
-				if !ok || lvl.entity(e.at) != e.entity || gap(e.at, here) > sensorReach*sensorReach {
+				if _, ok := e.entity.Data.(*catalyst); !ok || lvl.entity(e.at) != e.entity || gap(e.at, here) > sensorReach*sensorReach {
 					continue
 				}
-				lvl.bloom(e, d, block.At(geom.Vec3{X: at.X, Y: at.Y + 0.5, Z: at.Z}), points)
-				return true
+				if far := block.Middle(e.at).Minus(at).Squared(); far < best {
+					nearest, best = e, far
+				}
 			}
 		}
 	}
-	return false
+	if nearest == nil {
+		return false
+	}
+	lvl.bloom(nearest, block.At(geom.Vec3{X: at.X, Y: at.Y + 0.5, Z: at.Z}), points)
+	return true
 }
 
-func (l *level) bloom(e *ear, d *catalyst, from pos, points int32) {
+func (l *level) bloom(e *ear, from pos, points int32) {
 	s := l.get(e.at)
 	if points > 0 && l.b.env.Listener.Blooming(l.place(e.at, s), &points) && l.entity(e.at) == e.entity {
-		for ; points > 0 && len(d.charges) < mostCharges; points -= mostCharge {
-			d.charges = append(d.charges, charge{at: from, points: min(points, mostCharge), fades: 1})
+		if d, ok := e.entity.Data.(*catalyst); ok { // as the listener has left it
+			for ; points > 0 && len(d.charges) < mostCharges; points -= mostCharge {
+				d.charges = append(d.charges, charge{at: from, points: min(points, mostCharge), fades: 1})
+			}
+			l.seethe(e.at, e.entity, d)
+			l.touched(e.at)
 		}
-		l.seethe(e.at, e.entity, d)
-		l.touched(e.at)
 	}
 	if l.get(e.at) != s || l.entity(e.at) != e.entity {
 		return
@@ -126,6 +134,11 @@ func (l *level) seethe(p pos, e *world.BlockEntity, d *catalyst) {
 	}
 }
 
+// atWork is false when the block has gone or somebody has written other charges.
+func (l *level) atWork(d *catalyst) bool {
+	return l.entity(d.at) == d.entity && d.entity.Data == entityData(d)
+}
+
 // runCatalysts lets the charges wander.
 func (l *level) runCatalysts() {
 	if len(l.seething) == 0 {
@@ -134,7 +147,7 @@ func (l *level) runCatalysts() {
 	list := l.seething
 	l.seething = nil // plugins may wake up more of them meanwhile
 	for _, d := range list {
-		if l.entity(d.at) != d.entity {
+		if !l.atWork(d) {
 			d.listed = false
 			continue
 		}
@@ -152,7 +165,9 @@ func (l *level) runCatalysts() {
 func (l *level) wander(d *catalyst) {
 	n, left := len(d.charges), d.charges[:0]
 	for _, c := range d.charges {
-		l.moveCharge(d, &c)
+		if l.moveCharge(d, &c); !l.atWork(d) {
+			return
+		}
 		if c.points <= 0 {
 			l.happen(c.at, "PARTICLES_SCULK_CHARGE", 0, 0)
 			continue

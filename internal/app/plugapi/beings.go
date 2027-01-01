@@ -34,13 +34,19 @@ var damageCauses = map[key.Key]string{
 	"mob_attack_no_aggro": "ENTITY_ATTACK", "mob_projectile": "PROJECTILE", "on_fire": "FIRE_TICK", "out_of_world": "VOID",
 	"outside_border": "WORLD_BORDER", "player_attack": "ENTITY_ATTACK", "player_explosion": "ENTITY_EXPLOSION", "sonic_boom": "SONIC_BOOM",
 	"spear": "ENTITY_ATTACK", "spit": "PROJECTILE", "stalagmite": "CONTACT", "starve": "STARVATION", "sting": "ENTITY_ATTACK",
-	"sweet_berry_bush": "CONTACT", "thorns": "THORNS", "thrown": "PROJECTILE", "trident": "PROJECTILE", "unattributed_fireball": "PROJECTILE",
+	"sulfur_cube_hot": "CONTACT", "sweet_berry_bush": "CONTACT", "thorns": "THORNS", "thrown": "PROJECTILE", "trident": "PROJECTILE", "unattributed_fireball": "PROJECTILE",
 	"wind_charge": "PROJECTILE", "wither": "WITHER", "wither_skull": "PROJECTILE",
 }
 
 const vanillaPrefix = len("minecraft:")
 
+// mannerCauses has those that the type of damage does not tell.
+var mannerCauses = map[entities.Manner]string{entities.Swept: "ENTITY_SWEEP_ATTACK", entities.Poisoned: "POISON", entities.Melted: "MELTING"}
+
 func (a *API) causeOf(s *entities.Source) string {
+	if cause := mannerCauses[s.Manner]; cause != "" {
+		return cause
+	}
 	name := a.data.Reg["minecraft:damage_type"].Key(s.Type)
 	if len(name) > vanillaPrefix {
 		cause := damageCauses[name[vanillaPrefix:]]
@@ -72,6 +78,8 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	}
 	if h.At != nil {
 		x.Block = blockAt(*h.At)
+	} else if h.Manner == entities.Touched {
+		x.Block = h.Block
 	}
 	b.bus.Fire(x)
 	if x.Cancelled {
@@ -217,11 +225,10 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 }
 
 func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
-		return true
+	if _, ok := e.Logic.(*entities.Player); ok || cause == entities.ThroughNether || cause == entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
+		return true // plugins have heard of it in Sending
 	}
-	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot),
-		Through: cause == entities.ThroughNether || cause == entities.ThroughEnd, Gateway: cause == entities.ThroughGateway}
+	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Gateway: cause == entities.ThroughGateway}
 	before := x.To
 	b.bus.Fire(&x)
 	if x.Cancelled || x.To == before {

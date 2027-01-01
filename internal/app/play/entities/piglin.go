@@ -114,6 +114,13 @@ func (x *Piglin) save(_ *Entities, c *nbt.Compound) {
 	note(c, "CannotHunt", switched(x.CannotHunt), !x.CannotHunt)
 }
 
+func (x *Piglin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Piglin)
+	x.piglinGrudge.takes(&f.piglinGrudge)
+	x.netherExile, x.CannotHunt = f.netherExile, f.CannotHunt
+	x.admires, x.refuses, x.weary = f.admires, f.refuses, f.weary
+}
+
 func (x *Piglin) show(s *Entities, e *entity.Entity) {
 	x.showOf(s, e, "AbstractPiglin")
 	e.Switch(s.Types.Of(e.Type, "Piglin", "DATA_IS_DANCING"), x.dances && x.feasts > 0)
@@ -324,24 +331,33 @@ func piglinPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		piglinAdmiring(s, e, m, x, got)
 	default:
 		m.Stays = true
-		x.stows(s, e, m, got)
+		x.stows(s, e, m, got, 0)
 	}
 }
 
-// stows puts something on when it is better than what a piglin has, and otherwise into its bag. Babies hold whatever they
-// love and put away what they held before. What finds no room falls down. It reports whether it has put something away.
-func (x *Piglin) stows(s *Entities, e *entity.Entity, m *Mob, st item.Stack) (away bool) {
+// stows puts something on when it is better than what a piglin has, and otherwise into its bag. Armor that it has no use for
+// goes into an empty hand. Babies hold whatever they love and do not wear: what they loved before goes into the bag, anything
+// else they throw to who watches. What finds no room falls down. It reports whether it has put something away.
+func (x *Piglin) stows(s *Entities, e *entity.Entity, m *Mob, st item.Stack, who entity.ID) (away bool) {
 	if s.still(s.roomOf(e), e, m) {
-		slot, _ := s.netherGearPlace(st)
+		slot, wears := s.netherGearPlace(st)
 		if s.netherOutdoes(m, st, piglinTasteOf(m)) {
 			s.equip(e, m, slot, st)
 			return false
 		}
-		if m.Baby() && slot == MainHand && s.piglinLoves(st) {
-			was := m.Gear[MainHand]
+		switch was := m.Gear[MainHand]; {
+		case !s.piglinLoves(st):
+		case m.Baby():
 			s.rearm(e, m, MainHand, item.Stack{})
 			s.equip(e, m, MainHand, st)
+			if !s.piglinLoves(was) {
+				s.shed(e, s.Level(e), s.mouth(e), s.barterThrow(e, who), was)
+				return false
+			}
 			st = was
+		case wears && slot != MainHand && was.Count <= 0:
+			s.equip(e, m, MainHand, st)
+			return false
 		}
 		away = st.Count > 0
 		st = stowed(s.Bag(e), st)
@@ -414,13 +430,19 @@ func (s *Entities) netherOutdoes(m *Mob, st item.Stack, taste func(s *Entities, 
 		return false
 	}
 	was := m.Gear[slot]
-	if was.Count <= 0 {
+	switch {
+	case was.Count <= 0:
 		return true
+	case s.env.Spells.Binds(was): // also in the hand
+		return false
 	}
 	if a, b := taste(s, st), taste(s, was); a != b {
 		return a > b
 	}
-	return s.netherGearWorth(st, slot) > s.netherGearWorth(was, slot)
+	if a, b := s.netherGearWorth(st, slot), s.netherGearWorth(was, slot); a != b {
+		return a > b
+	}
+	return s.finer(st, was)
 }
 
 // piglinTaste puts weapons that piglins like best first, then gold.

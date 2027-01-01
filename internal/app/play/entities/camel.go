@@ -54,7 +54,6 @@ func camelKind() *species {
 	k.costs[path.NearThorns], k.wilful, k.born = 0, true, camelBorn
 	k.nature, k.act = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives
 	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-		mountWounded(s, e, m, h)
 		if alive(e) && !m.Dead() {
 			s.camelRises(e, m, true)
 		}
@@ -87,6 +86,11 @@ func (x *Camel) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 func (x *Camel) save(s *Entities, c *nbt.Compound) {
 	x.Steed.save(s, c)
 	c.Put("LastPoseTick", x.Since)
+}
+
+func (x *Camel) rereads(s *Entities, fresh nature) {
+	x.Steed.rereads(s, fresh)
+	x.Since = fresh.(*Camel).Since
 }
 
 func (x *Camel) show(s *Entities, e *entity.Entity) {
@@ -290,7 +294,7 @@ func camelGetsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.camelRises(
 // camelRises lets a camel get up where it has room. One that was hurt does so at once.
 func (s *Entities) camelRises(e *entity.Entity, m *Mob, hurries bool) {
 	x := m.Nature.(*Camel)
-	size, _ := s.Types.Size(e.Type, s.Types.Pose("standing"), m.Baby())
+	size, _ := s.built(e, s.Types.Pose("standing"), m.Baby())
 	if x.Since >= 0 || !s.roomOf(e).space.Free(entity.Grow(size.At(e.Body.Pos), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
 		return
 	}

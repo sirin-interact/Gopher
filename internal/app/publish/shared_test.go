@@ -237,6 +237,7 @@ func TestSharedMessagesBetweenTheStepsAreNotLost(t *testing.T) {
 		if n := s.items(&r.tick); n > 0 {
 			r.pool.Do(n, r.pool.Workers(), s.run)
 		}
+		s.Settle(&r.tick)
 		want = append(want, s.name)
 		r.Everyone(&out.SystemChat{Text: text.Plain(s.name)})
 	}

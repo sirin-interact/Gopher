@@ -96,7 +96,8 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 	if m == nil {
 		return
 	}
-	if l.b.table.Is(s, block.PlaylistMode) && m.Waiting() {
+	playlist := l.b.table.Is(s, block.PlaylistMode)
+	if playlist && m.Waiting() {
 		if above := l.storageAt(block.Next(p, geom.Up)); above != nil && l.advances(p, s, d, above, m.Next(above.Inventory)) {
 			if m.Song() != registry.None {
 				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
@@ -109,6 +110,9 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 		color := float32(l.b.rand.IntN(noteColors)) / 24
 		l.particles(l.aboveJukebox(p, s), "note", 0, [3]float32{color}, 1) // with a count of 0 the first spread is the color
 		l.b.env.Beings.HearMusic(l.Level, p)
+	}
+	if !playlist && m.Song() == registry.None {
+		l.waitForChange()
 	}
 }
 

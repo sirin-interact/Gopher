@@ -201,6 +201,15 @@ func (x *piglinGrudge) save(c *nbt.Compound) {
 	farmRemembers(c, piglinHates, memory)
 }
 
+// takes changes whom it is angry at. It still knows why when that is the same one.
+func (x *piglinGrudge) takes(fresh *piglinGrudge) {
+	if x.who == fresh.who {
+		x.ticks = fresh.ticks
+	} else {
+		*x = *fresh
+	}
+}
+
 // foe returns whom it is angry at, when that one is around and may be attacked.
 func (x *piglinGrudge) foe(t *thought) *entity.Entity {
 	if x.ticks <= 0 {
@@ -316,14 +325,17 @@ func (s *Entities) piglinProvoked(e *entity.Entity, m *Mob, by *entity.Entity) {
 	if !s.netherNotices(e, m, by) || r.netherClings(e, m, by) {
 		return
 	}
-	if !m.Dead() && !m.Baby() {
+	if isPlayer(by) && s.rule(r.Level, "minecraft:universal_anger") {
+		by = s.piglinBlames(r, e, m, by)
+	}
+	if !m.Dead() && !m.Baby() && !s.Allied(e, by) {
 		m.Nature.(piglinKin).grudge().bears(by, AtAttacker)
 	}
 	if !m.Nature.(netherMinded).mind().knows {
 		return
 	}
 	for _, o := range s.netherWithin(e, m.Value(s.known.followRange), func(o *entity.Entity, l *Mob, _ string) bool {
-		if !s.isPiglin(o) || !s.netherNotices(o, l, by) {
+		if !s.isPiglin(o) || s.Allied(o, by) || !s.netherNotices(o, l, by) {
 			return false
 		}
 		x := l.Nature.(piglinKin).grudge()
@@ -331,6 +343,17 @@ func (s *Entities) piglinProvoked(e *entity.Entity, m *Mob, by *entity.Entity) {
 	}) {
 		piglinTakesSides(o.Logic.(*Mob), by)
 	}
+}
+
+// piglinBlames returns the closest player that a piglin sees and may attack, in place of the one who has struck it.
+func (s *Entities) piglinBlames(r *room, e *entity.Entity, m *Mob, by *entity.Entity) *entity.Entity {
+	best, most := by, between(by.Body.Pos, e.Body.Pos)
+	for _, p := range r.players {
+		if far := between(p.Body.Pos, e.Body.Pos); far < most && r.mayBeHunted(p.Entity, false) && !s.Allied(e, p.Entity) && s.netherNotices(e, m, p.Entity) && s.netherSees(r, e, p.Entity) {
+			best, most = p.Entity, far
+		}
+	}
+	return best
 }
 
 // isPiglin reports whether an entity is a living piglin or brute.

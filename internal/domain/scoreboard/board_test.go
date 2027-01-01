@@ -182,6 +182,51 @@ func TestClientsKnowOnlyWhatIsShown(t *testing.T) {
 	c.agrees(b)
 }
 
+func TestScoresByOwner(t *testing.T) {
+	c := newClient(t)
+	b := New(c)
+	a := b.Add(Objective{Name: "a"})
+	z := b.Add(Objective{Name: "z"})
+	b.Show(List, a)
+	b.SetScore(z, "Steve", Score{Value: 1})
+	b.SetScore(a, "Steve", Score{Value: 2})
+	b.SetScore(a, "Steve", Score{Value: 3})
+	c.told("objective a 0", "slot list a", "score a Steve 2", "score a Steve 3")
+	if !slices.Equal(b.ObjectivesOf("Steve"), []*Objective{a, z}) {
+		t.Fatal("scores are not in objective order")
+	}
+	b.Owners()[0] = "changed"
+	b.Reset(a, "Steve")
+	c.told("reset a Steve") // the hidden score still exists
+	if !slices.Equal(b.Owners(), []string{"Steve"}) {
+		t.Fatal(b.Owners())
+	}
+	b.SetScore(a, "Steve", Score{})
+	b.Reset(nil, "Steve")
+	c.told("score a Steve 0", "reset Steve")
+	if len(b.Owners()) != 0 || len(b.ObjectivesOf("Steve")) != 0 || z.Score("Steve") != nil {
+		t.Fatal("scores survived reset")
+	}
+}
+
+func TestLoadScoresByOwner(t *testing.T) {
+	b, broken := Load(newClient(t), parse(t, `{Objectives:[{Name:"a"},{Name:"b"}],
+		PlayerScores:[{Name:"P",Objective:"b"},{Name:"P",Objective:"a"},{Name:"P",Objective:"b",Score:2}]}`))
+	a, z := b.Objective("a"), b.Objective("b")
+	if len(broken) != 0 || !slices.Equal(b.ObjectivesOf("P"), []*Objective{a, z}) || z.Score("P").Value != 2 {
+		t.Fatalf("loaded scores %v, %v", b.ObjectivesOf("P"), broken)
+	}
+	b.Remove(a)
+	next := b.Add(Objective{Name: "a"})
+	b.SetScore(next, "P", Score{})
+	b.Reset(a, "P")
+	b.Remove(a)
+	b.SetScore(a, "Q", Score{})
+	if !slices.Equal(b.ObjectivesOf("P"), []*Objective{z, next}) || !slices.Equal(b.Owners(), []string{"P"}) {
+		t.Fatal("a detached objective affected its replacement")
+	}
+}
+
 func TestNobodyIsInTwoTeams(t *testing.T) {
 	c := newClient(t)
 	b := New(c)
@@ -205,6 +250,24 @@ func TestNobodyIsInTwoTeams(t *testing.T) {
 	c.told("team red 0", "team blue 0", "members red [Steve Alex] true", "members red [Steve] false", "members blue [Steve] true",
 		"members red [Alex] false", "team blue 1")
 	c.agrees(b)
+}
+
+func TestWhomTeamsPush(t *testing.T) {
+	team := func(r Relation) *Team { return &Team{Collision: r} }
+	never, others, own, always := team(Never), team(Others), team(Own), team(Always)
+	for _, c := range []struct {
+		a, b *Team
+		want bool
+	}{
+		{nil, nil, true}, {always, nil, true}, {always, always, true}, {always, team(Always), true},
+		{never, nil, false}, {never, never, false}, {never, always, false},
+		{others, others, true}, {others, nil, false}, {others, always, false}, {others, team(Others), false},
+		{own, own, false}, {own, nil, true}, {own, always, true}, {own, others, false}, {own, never, false},
+	} {
+		if Collide(c.a, c.b) != c.want || Collide(c.b, c.a) != c.want {
+			t.Errorf("%+v and %+v push each other: %v", c.a, c.b, !c.want)
+		}
+	}
 }
 
 func TestDecorate(t *testing.T) {
@@ -361,11 +424,27 @@ func TestRandomBoards(t *testing.T) {
 				b.RemoveTeam(team)
 			}
 		}
+		var owners []string
 		for _, name := range append(names, "e") {
 			i := slices.IndexFunc(b.objectives, func(o *Objective) bool { return o.Name == name })
 			if o := b.Objective(name); (o != nil) != (i >= 0) || o != nil && o != b.objectives[i] {
 				t.Fatalf("%s is %v, want number %d", name, o, i)
 			}
+			var want []*Objective
+			for _, o := range b.Objectives() {
+				if o.Score(name) != nil {
+					want = append(want, o)
+				}
+			}
+			if !slices.Equal(b.ObjectivesOf(name), want) {
+				t.Fatalf("objectives of %s differ from a scan", name)
+			}
+			if len(want) != 0 {
+				owners = append(owners, name)
+			}
+		}
+		if got := b.Owners(); !slices.Equal(got, owners) {
+			t.Fatalf("owners %v, want %v", got, owners)
 		}
 		if c.agrees(b); t.Failed() {
 			t.Fatal(c.log[max(len(c.log)-20, 0):])
@@ -385,6 +464,14 @@ func TestRemovedTwice(t *testing.T) {
 	o := b.Add(Objective{Name: "a"})
 	if b.Remove(old); o == nil || b.Objective("a") != o || b.Add(Objective{Name: "a"}) != nil {
 		t.Error("the wrong objective went")
+	}
+	first := b.AddTeam("a")
+	b.Join(first, []string{"Steve"})
+	b.RemoveTeam(first)
+	next := b.AddTeam("a")
+	b.Join(next, []string{"Steve"})
+	if b.RemoveTeam(first); b.Team("a") != next || b.TeamOf("Steve") != next {
+		t.Error("the wrong team went")
 	}
 }
 

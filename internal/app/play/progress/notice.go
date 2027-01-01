@@ -25,17 +25,25 @@ func (s *Service) asks(st *state, trigger key.Key) bool {
 
 func (st *state) awaits(t *trigger) bool { return t != nil && st.joined && st.open[t.index] > 0 }
 
+const nearCatalyst key.Key = "minecraft:kill_mob_near_sculk_catalyst"
+
 // Happened tests the criteria of a trigger. What is met is granted in the next Turn, so nothing changes in the middle of an action.
 func (s *Service) Happened(p *entities.Player, trigger key.Key, h Happening) {
-	if st := s.players[p.ID]; st != nil {
-		s.happened(st, trigger, h)
+	st := s.players[p.ID]
+	if st == nil {
+		return
 	}
+	if trigger == nearCatalyst && h.Source == nil { // its blow is one of the player, whatever has killed the mob
+		src := s.env.Entities().Damage("minecraft:player_attack")
+		src.By, h.Source = p.Entity, &src
+	}
+	s.happened(st, trigger, h)
 }
 
 func (s *Service) happened(st *state, trigger key.Key, h Happening) {
 	if s.asks(st, trigger) {
 		what := h
-		s.try(st, trigger, s.occasion(st, &what))
+		s.try(st, trigger, s.occasion(st, &what), nil)
 	}
 }
 
@@ -74,29 +82,29 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 			what.State, after.what, after.State, after.World = &now, &what, &now, s.site(l)
 			s.try(st, trigger, x, &after)
 		} else {
-			s.try(st, trigger, x)
+			s.try(st, trigger, x, nil)
 		}
 	}
 }
 
 // occasion describes a happening to conditions.
 func (s *Service) occasion(st *state, h *Happening) *occasion {
-	p, at := st.p, st.p.Body.Pos
-	x := &occasion{what: h, entity: s.being(h.Entity, at), partner: s.being(h.Partner, at), child: s.being(h.Child, at)}
-	x.Rand, x.Tool, x.State, x.This, x.At = s.env.Rand, h.Item, h.State, s.being(p.Entity, at), command.BlockAt(at)
-	if l := s.env.Entities().Level(p.Entity); l != nil {
+	p, l, at := st.p, s.env.Entities().Level(st.p.Entity), st.p.Body.Pos
+	x := &occasion{what: h, entity: s.being(h.Entity, l, at), partner: s.being(h.Partner, l, at), child: s.being(h.Child, l, at)}
+	x.Rand, x.Tool, x.State, x.This, x.At = s.env.Rand, h.Item, h.State, s.being(p.Entity, l, at), command.BlockAt(at)
+	if l != nil {
 		s.locate(&x.Context, l)
 	}
 	if h.At != nil {
 		x.At = *h.At
 	}
 	for _, e := range h.Victims {
-		x.victims = append(x.victims, s.being(e, at))
+		x.victims = append(x.victims, s.being(e, l, at))
 	}
 	if d := h.Source; d != nil {
-		x.Damage, x.DamageType, x.Attacker = true, d.Type, s.being(d.By, at)
+		x.Damage, x.DamageType, x.Attacker = true, d.Type, s.being(d.By, l, at)
 		if x.Direct = x.Attacker; d.Direct != nil {
-			x.Direct = s.being(d.Direct, at)
+			x.Direct = s.being(d.Direct, l, at)
 		}
 	}
 	if s.env.Effect != nil {
@@ -105,17 +113,55 @@ func (s *Service) occasion(st *state, h *Happening) *occasion {
 	return x
 }
 
-// try meets the criteria of a trigger that fit an occasion, or one of several views of it.
-func (s *Service) try(st *state, trigger key.Key, views ...*occasion) {
-	t, x := s.tree.triggers[trigger], views[0]
-	lists := [...][]int32{t.any, t.byName[x.what.Name], nil}
-	if !x.Tool.Empty() {
-		lists[2] = t.byItem[x.Tool.Item]
+// try meets each criterion at most once, even if a block fits both before and after a click.
+func (s *Service) try(st *state, trigger key.Key, x, after *occasion) {
+	g := s.tree.triggers[trigger]
+	try := func(at int32) {
+		c := s.tree.criteria[at]
+		if st.wants(c, at) && (c.test.meets(x) || after != nil && c.test.meets(after)) {
+			st.meet(at)
+		}
 	}
-	for _, list := range lists {
-		for _, at := range list {
-			if c := s.tree.criteria[at]; st.wants(c, at) && slices.ContainsFunc(views, c.test.meets) {
-				st.meet(at)
+	if len(g.byBlock) == 0 {
+		for _, at := range g.any {
+			try(at)
+		}
+	} else {
+		list := func(v *occasion) []int32 {
+			if v == nil || v.State == nil || int(*v.State) >= len(s.env.Items.Data.States) {
+				return nil
+			}
+			return g.byBlock[s.env.Items.Data.States[*v.State].Block]
+		}
+		s.tree.blocks(g.any, list(x), list(after), try)
+	}
+	for _, at := range g.byName[x.what.Name] {
+		try(at)
+	}
+	if !x.Tool.Empty() {
+		for _, at := range g.byItem[x.Tool.Item] {
+			try(at)
+		}
+	}
+}
+
+// blocks merges the three lists in registration order. A tag can include both blocks.
+func (t *tree) blocks(any, before, after []int32, visit func(int32)) {
+	lists := [3][]int32{any, before, after}
+	for {
+		var next int32 = -1
+		for _, list := range lists {
+			if len(list) > 0 && (next < 0 || t.criteria[list[0]].order < t.criteria[next].order) {
+				next = list[0]
+			}
+		}
+		if next < 0 {
+			return
+		}
+		visit(next)
+		for i, list := range lists {
+			if len(list) > 0 && list[0] == next {
+				lists[i] = list[1:]
 			}
 		}
 	}

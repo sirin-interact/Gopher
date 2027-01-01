@@ -57,7 +57,7 @@ func TestSectionAgainstModel(t *testing.T) {
 				if n%5000 < 200 {
 					v = uint16(n / 5000)
 				}
-				if old, ok := s.set(m, i, v); old != model[i] || !ok {
+				if old, ok := s.set(m, nil, i, v); old != model[i] || !ok {
 					t.Fatalf("write %d returned %d %v, want %d", n, old, ok, model[i])
 				}
 				model[i] = v
@@ -70,7 +70,7 @@ func TestSectionAgainstModel(t *testing.T) {
 					s.compact(m)
 					checkSection(t, m, &s, &model)
 				case n%25_000 == 24_999:
-					must(t, s.fill(m, &model))
+					must(t, s.fill(m, nil, &model))
 					checkSection(t, m, &s, &model)
 				}
 			}
@@ -106,7 +106,7 @@ func TestFullPaletteWithoutDeadEntriesIsPromoted(t *testing.T) {
 	m := &w.Dim.mem
 	var s Section
 	for i := range 300 {
-		s.set(m, i, uint16(i))
+		s.set(m, nil, i, uint16(i))
 		want := uint8(fourBit)
 		switch {
 		case i == 0:
@@ -218,6 +218,49 @@ func TestBiomeWritesAgainstModel(t *testing.T) {
 	}
 }
 
+// TestCompactAfterWrites builds something of many blocks and takes it away again.
+func TestCompactAfterWrites(t *testing.T) {
+	w, slots := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	before := slots.inUse()
+	for i := range int32(40) {
+		c.Set(i&15, 32+i>>4, 3, registry.State(i+1))
+	}
+	if c.Sec[7].Kind != eightBit {
+		t.Fatalf("the section has kind %d", c.Sec[7].Kind)
+	}
+	for i := range int32(40) {
+		c.Set(i&15, 32+i>>4, 3, air)
+	}
+	if c.Compact(); c.Sec[7].Kind != uniform || slots.inUse() != before {
+		t.Fatalf("kind %d, %d slots more than before", c.Sec[7].Kind, slots.inUse()-before)
+	}
+	c.Set(1, 33, 3, stone)
+	at := c.Sec[7].Blocks
+	c.Compact()
+	if c.Set(1, 33, 3, stone); c.changes.worn.Any() || c.Sec[7].Blocks != at {
+		t.Fatal("a section that is as small as it can be has to stay where it is")
+	}
+	checkColumn(t, c)
+}
+
+// BenchmarkCompact is for a chunk in which nothing was written, one with an edited section, and one that was edited everywhere.
+func BenchmarkCompact(b *testing.B) {
+	for _, edited := range []int{0, 1, 10} {
+		b.Run(fmt.Sprint(edited), func(b *testing.B) {
+			w, _ := benchWorld(b)
+			c := w.Column(geom.ChunkPos{})
+			b.ReportAllocs()
+			for b.Loop() {
+				for i := range edited {
+					c.changes.worn.Add(i + 1)
+				}
+				c.Compact()
+			}
+		})
+	}
+}
+
 func BenchmarkSectionSet(b *testing.B) {
 	for _, span := range []int{10, 30, 200, 2000} {
 		b.Run(fmt.Sprint(span), func(b *testing.B) {
@@ -232,7 +275,7 @@ func BenchmarkSectionSet(b *testing.B) {
 			b.ReportAllocs()
 			for n := 0; b.Loop(); n++ {
 				e := &in[n&(len(in)-1)]
-				s.set(m, int(e.i), e.v)
+				s.set(m, nil, int(e.i), e.v)
 			}
 			slots.Reclaim()
 		})
@@ -249,7 +292,7 @@ func BenchmarkFill(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		must(b, s.fill(&w.Dim.mem, &cells))
+		must(b, s.fill(&w.Dim.mem, nil, &cells))
 		slots.Reclaim()
 	}
 }

@@ -59,6 +59,7 @@ func (a *API) seek(l *tick.Level, at geom.BlockPos, v *nbt.Compound, biome bool)
 	if !ok || math.IsNaN(reach) {
 		reach = math.MaxInt32
 	}
+	a.awaitLand(l)
 	spot, err := aside(a, "a search in the land", func(ctx context.Context) (best *port.Spot, err error) {
 		ctx, cancel := context.WithTimeout(ctx, longestSearch)
 		defer cancel()
@@ -136,7 +137,7 @@ const (
 	mostFound      = 4096
 )
 
-// interests lists the points of interest in loaded chunks, the nearest first.
+// interests lists the points of interest in loaded chunks, the nearest first. occupancy may say that they have to be free or taken.
 func (a *API) interests(l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, error) {
 	kinds := map[registry.State]registry.ID{}
 	for _, name := range namesIn(v) {
@@ -159,8 +160,13 @@ func (a *API) interests(l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, 
 	}
 	var list []spot
 	square := func(v int32) int64 { return int64(v) * int64(v) }
+	occupancy, _ := v.String("occupancy")
+	suits := func(p geom.BlockPos) bool {
+		taken, most := a.game.Entities.Places(l).Tickets(p)
+		return occupancy == "" || occupancy == "free" && taken < most || occupancy == "taken" && taken > 0
+	}
 	a.eachBlock(l, at, reach, func(s registry.State) bool { _, ok := kinds[s]; return ok }, func(p geom.BlockPos, s registry.State) bool {
-		if far := square(p.X-at.X) + square(p.Y-at.Y) + square(p.Z-at.Z); far <= square(reach) {
+		if far := square(p.X-at.X) + square(p.Y-at.Y) + square(p.Z-at.Z); far <= square(reach) && suits(p) {
 			list = append(list, spot{p, kinds[s], far})
 		}
 		return len(list) < mostFound

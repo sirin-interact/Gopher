@@ -340,7 +340,7 @@ func (p *Player) accepts(m *out.PlayerChat) bool {
 	if m.Proof == nil {
 		return !p.proof.asked
 	}
-	if p.proof.lost {
+	if p.proof.lost || p.proof.window.Waiting() > mostWaiting { // a plugin lets the client stay, which may answer yet
 		return false
 	}
 	last, known := p.proof.read[m.Sender]

@@ -237,6 +237,7 @@ func TestComparator(t *testing.T) {
 	p.click(p3(2, 1, 0), geom.Up)
 	s.expect(p3(2, 1, 0), "comparator[mode=subtract]")
 	s.put(p3(2, 1, 1), "redstone_wire[power=0]")
+	s.put(p3(2, 1, 2), "target")
 	s.put(p3(2, 1, 2), "target[power=4]")
 	s.run(2)
 	s.expect(out, "redstone_wire[power=6]")
@@ -476,6 +477,26 @@ func TestTripwire(t *testing.T) {
 	s.expect(p3(0, 1, 0), "tripwire_hook[attached=false,powered=false]")
 }
 
+// Measured: what touches a string has to touch its outline, which reaches over the whole block and lies lower once hooks hold it.
+func TestStringsFeelWhatTouchesThem(t *testing.T) {
+	d := readyVersion(t)
+	for _, x := range []struct {
+		tied   bool
+		off, y float64
+		want   bool
+	}{{false, 0, 0.45, true}, {false, 0, 0.51, false}, {false, 0, -0.2, true}, {false, 0, -0.26, false}, {true, 0, 0.15, true}, {true, 0, 0.16, false}, {true, 0, -0.18, true}, {true, 0, -0.19, false},
+		{false, 0.62, 0.07, true}, {false, 0.63, 0.07, false}, {true, 0.62, 0.07, true}, {true, -0.62, 0.07, true}, {true, -0.63, 0.07, false}} {
+		s := sceneOf(t, d, "minecraft:overworld")
+		at := p3(4, 4, 4)
+		s.put(at, fmt.Sprintf("tripwire[attached=%t]", x.tied))
+		e := s.crowd.add("item", geom.Vec3{X: 4.5 + x.off, Y: 4 + x.y, Z: 4.5})
+		s.b.Inside(s.l.Level, e)
+		if got := s.is(at, block.Powered); got != x.want {
+			t.Errorf("a string, tied %v, feels an item %v aside and %v above: %v", x.tied, x.off, x.y, got)
+		}
+	}
+}
+
 func TestCopperBulbToggles(t *testing.T) {
 	s := newScene(t).floor()
 	at := p3(0, 1, 0)
@@ -593,5 +614,51 @@ func TestTargetsTellHowWellTheyWereHit(t *testing.T) {
 	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.01, Y: 1.5}, arrow)
 	if want := []string{fmt.Sprint(true, arrow.ID, 15), fmt.Sprint(true, arrow.ID, 6), fmt.Sprint(true, arrow.ID, 1)}; !slices.Equal(told, want) {
 		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
+// Measured: a target that comes from elsewhere with power gives none and can be hit again.
+func TestTargetsLoseTheirPowerOnTheWay(t *testing.T) {
+	s := newScene(t).floor()
+	at, arrow := p3(1, 1, 0), s.crowd.add("arrow", geom.Vec3{})
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(at, "target")
+	s.put(p3(2, 1, 1), "redstone_lamp[lit=true]") // which goes out as soon as somebody tells it
+	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 1.5, Y: 1.5}, arrow)
+	s.expect(at, "target[power=15]")
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(5)
+	s.expect(p3(2, 1, 0), "target[power=0]")
+	s.run(8)
+	s.expect(p3(2, 1, 1), "redstone_lamp[lit=true]")
+	s.b.Strike(s.l.Level, p3(2, 1, 0), geom.North, geom.Vec3{X: 2.5, Y: 1.5}, arrow)
+	s.expect(p3(2, 1, 0), "target[power=15]")
+	s.put(p3(5, 1, 0), "target")
+	s.put(p3(5, 1, 0), "target[power=9]")
+	s.run(40)
+	s.expect(p3(5, 1, 0), "target[power=9]")
+}
+
+// Measured: a detector rail looks for a cart as soon as it lies, whatever power it brings along.
+func TestDetectorRailsLookForCartsWhereTheyLand(t *testing.T) {
+	for _, stays := range []bool{false, true} {
+		s := newScene(t).floor()
+		at, to := p3(1, 1, 0), p3(2, 1, 0)
+		s.put(p3(0, 1, 0), "piston[facing=east]")
+		s.put(at, "detector_rail")
+		cart := s.crowd.add("minecart", geom.Vec3{X: 1.5, Y: 1, Z: 0.5})
+		s.b.Inside(s.l.Level, cart)
+		s.expect(at, "detector_rail[powered=true]")
+		if cart.Body.Pos.X = 2.5; !stays {
+			s.crowd.Remove(s.l.Level, cart)
+		}
+		s.put(p3(-1, 1, 0), "redstone_block")
+		s.run(5)
+		s.expect(to, fmt.Sprintf("detector_rail[powered=%t]", stays))
+		if stays {
+			s.crowd.Remove(s.l.Level, cart)
+			s.run(25)
+			s.expect(to, "detector_rail[powered=false]")
+		}
 	}
 }

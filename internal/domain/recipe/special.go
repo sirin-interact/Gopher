@@ -342,9 +342,7 @@ func (r *decoratedPot) craft(b *Book, g *Grid) item.Stack {
 	if g.Filled != 4 || g.Width != 3 || g.Height != 3 || !r.back.Has(back) || !r.left.Has(left) || !r.right.Has(right) || !r.front.Has(front) {
 		return item.Stack{}
 	}
-	name := func(s item.Stack) string { return string(b.Items.Name("minecraft:item", s.Item)) }
-	sides := b.Items.PotSides([4]string{name(back), name(left), name(right), name(front)})
-	return b.Items.With(r.result, b.Items.Types.PotDecorations, sides)
+	return b.Items.With(r.result, b.Items.Types.PotDecorations, b.Items.PotOf([4]item.Stack{back, left, right, front}))
 }
 
 // repair joins two worn items of the same kind. Only curses survive.

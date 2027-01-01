@@ -23,14 +23,16 @@ type rod struct {
 
 var rods = map[string]rod{"Pig": {"minecraft:carrot_on_a_stick", 7, "DATA_BOOST_TIME"}, "Strider": {"minecraft:warped_fungus_on_a_stick", 1, "DATA_BOOST_TIME"}}
 
-// dash is the time that an animal still runs faster.
-type dash struct{ left int32 }
+// dash is a faster run of an animal: the ticks that are over, and those that it has in all, 0 when it does not run.
+type dash struct{ over, lasts int32 }
 
 const (
 	shortestDash  = 140 // ticks
 	longestDash   = 980
 	newerDash     = 700 // since 26.4
 	alwaysDropped = float32(2)
+
+	savedDash = "item_based_steering" // since 26.4
 )
 
 func (s *Entities) rodFor(e *entity.Entity) key.Key { return rods[s.data.Entities[e.Type].Class].item }
@@ -102,7 +104,7 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 		return false
 	}
 	m := v.Logic.(*Mob)
-	if m.dash.left > 0 {
+	if m.dash.lasts > 0 {
 		return false
 	}
 	about := rods[s.data.Entities[v.Type].Class]
@@ -110,10 +112,8 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 	if s.has("minecraft:frostbite") {
 		longest = newerDash
 	}
-	m.dash.left = shortestDash + s.rand.Int32N(longest-shortestDash+1)
-	if data := s.Types.Of(v.Type, s.data.Entities[v.Type].Class, about.data); data != entity.NoSlot {
-		v.Replace(data, m.dash.left)
-	}
+	s.dashes(v, m, shortestDash+s.rand.Int32N(longest-shortestDash+1))
+	s.waves(p, slot)
 	if s.blunt(p, slot, st, about.wear) && p.Inventory.Get(slot).Count == 0 {
 		if plain := s.data.ID(itemTypes, fishingRod); plain != registry.None {
 			p.Inventory.Set(slot, item.Stack{Item: plain, Count: 1, Patch: st.Patch}.WithCount(1))
@@ -121,6 +121,40 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 		}
 	}
 	return true
+}
+
+// dashes lets an animal run faster for some ticks.
+func (s *Entities) dashes(e *entity.Entity, m *Mob, ticks int32) {
+	m.dash = dash{lasts: ticks}
+	s.tellDash(e, m)
+}
+
+func tellsDash(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.tellDash(e, m) }
+
+// tellDash tells the client of a rider, which moves the animal, how long the run is.
+func (s *Entities) tellDash(e *entity.Entity, m *Mob) {
+	class := s.data.Entities[e.Type].Class
+	if data := s.Types.Of(e.Type, class, rods[class].data); data != entity.NoSlot {
+		e.Replace(data, m.dash.lasts)
+	}
+}
+
+func (s *Entities) loadDash(e *entity.Entity, m *Mob, c *nbt.Compound) {
+	about, ok := c.Compound(savedDash)
+	if !ok || s.rodFor(e) == "" || !s.has("minecraft:frostbite") {
+		return
+	}
+	m.dash.over = max(number(about, "boost_time", 0), 0)
+	if runs, _ := about.Bool("boosting"); runs {
+		m.dash.lasts = max(number(about, "boost_time_total", 0), 0)
+	}
+	s.tellDash(e, m)
+}
+
+func (s *Entities) saveDash(e *entity.Entity, m *Mob, c *nbt.Compound) {
+	if s.rodFor(e) != "" && s.has("minecraft:frostbite") {
+		c.Put(savedDash, nbt.NewCompound().PutBool("boosting", m.dash.lasts > 0).Put("boost_time", m.dash.over).Put("boost_time_total", m.dash.lasts))
+	}
 }
 
 func (s *Entities) vehicleOf(p *Player) *entity.Entity {

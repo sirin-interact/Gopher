@@ -1,11 +1,14 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -33,11 +36,56 @@ func useEnderChest(l *level, p pos, s state, c *Click) result {
 
 // openShulker opens the box when its lid has room.
 func openShulker(l *level, p pos, s state, c *Click) result {
-	at := block.Next(p, l.b.table.Facing(s))
-	if l.b.table.Any(l.get(at), registry.FullCollision) {
+	if l.lidStuck(p, l.b.table.Facing(s)) {
 		return done
 	}
 	return openStorage(l, p, s, c)
+}
+
+// lidStuck reports whether a block, a boat or a shulker is in the half of a block that the lid of a shulker box needs.
+func (l *level) lidStuck(p pos, way face) bool {
+	at := block.Next(p, way)
+	room := lidRoom(at, way)
+	for _, there := range [2]pos{at, block.Next(at, geom.Down)} { // the lower one may be a fence, which is higher than a block
+		if slices.ContainsFunc(l.b.table.Walls(l.get(there)), func(w geom.AABB) bool { return entity.Overlap(block.Placed(w, there), room) }) {
+			return true
+		}
+	}
+	stuck := false
+	l.within(room, func(e being) bool {
+		kind := &l.b.data.Entities[e.Type]
+		stuck = kind.Is("AbstractBoat") || kind.Is("Shulker") && !l.b.env.Beings.Describe(e).Dead
+		return !stuck
+	})
+	return stuck
+}
+
+// gape lets go of all that an opening shulker box held, and of what hangs or lies in the way of its lid.
+func (l *level) gape(p pos, s state) {
+	l.around(p, l.kind(s).id, noFace)
+	l.reshapeAround(p, s, 0, deepest-1)
+	way := l.b.table.Facing(s)
+	l.visit(lidRoom(block.Next(p, way), way), func(being) bool { return true }, func(e being) { l.b.env.Beings.Dislodge(e) })
+}
+
+// lidRoom is the half of the block at a place that a lid opening that way needs.
+func lidRoom(at pos, way face) geom.AABB {
+	room := block.Cube
+	switch way {
+	case geom.Down:
+		room.Min.Y = 0.5
+	case geom.Up:
+		room.Max.Y = 0.5
+	case geom.North:
+		room.Min.Z = 0.5
+	case geom.South:
+		room.Max.Z = 0.5
+	case geom.West:
+		room.Min.X = 0.5
+	case geom.East:
+		room.Max.X = 0.5
+	}
+	return block.Placed(room, at)
 }
 
 // keepContent leaves everything in a shulker box, because the item that drops carries it.
@@ -64,6 +112,9 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	empty, water, lava, snow := l.b.is(s, k.cauldron), l.b.is(s, k.waterCauldron), l.b.is(s, k.lavaCauldron), l.b.is(s, k.snowyPot)
 	full := t.Get(s, block.Level) == 3
 	swap := func(to item.Stack, next state, sound registry.ID, why Pour) result {
+		if take := why == BucketFill; (take || why == BucketEmpty) && (!l.b.env.Listener.Filling(c.By, l.place(p, s), p, c.Side, take, c.Off, &to) || l.get(p) != s) {
+			return refused
+		}
 		if !l.stir(p, s, next, why, c.By.Body(), func() bool { return l.swapFor(c, to) }) {
 			return refused
 		}
@@ -159,13 +210,24 @@ func insideCauldron(l *level, p pos, s state, e being) {
 	}
 }
 
+// heardPours are the noises of a cauldron. All other changes of one are heard as those of a block.
+var heardPours = map[Pour]noise.Event{BucketEmpty: noise.FluidPlace, BottleEmpty: noise.FluidPlace, BucketFill: noise.FluidPickup, BottleFill: noise.FluidPickup}
+
 // stir changes a cauldron unless somebody objects.
 func (l *level) stir(p pos, s, next state, why Pour, by being, costs price) bool {
 	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s || !costs.paid() {
 		return false
 	}
+	defer l.b.hush()()
 	if l.get(p) == s { // others have heard of what the hands had no room for
 		l.set(p, next, notify)
+	}
+	what, pours := heardPours[why]
+	if pours {
+		l.noiseAt(what, p, nil, 0) // put down to nobody
+	}
+	if !pours || why == BottleFill { // which is heard as both
+		l.noiseAt(noise.BlockChange, p, nil, next)
 	}
 	return true
 }
@@ -239,7 +301,13 @@ func useCakeWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	topped := l.b.candleCakes[l.b.blockOf(c.Stack)]
-	if topped == block.Air || !l.spend(c) {
+	if topped == block.Air {
+		return passed
+	}
+	if !l.b.env.Listener.Touching(c.By.Body(), l.place(p, s), topped) || l.get(p) != s {
+		return refused
+	}
+	if !l.spend(c) {
 		return passed
 	}
 	l.sound(p, l.b.sounds.CakeCandle, 1, 1, 0)
@@ -281,7 +349,7 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if l.b.table.Get(s, block.Level) < compostFull {
-		if !l.compost(p, s, c.Stack.WithCount(1), c.By.Body(), func() bool { return l.spend(c) }) {
+		if !l.compost(p, s, c.Stack, c.By.Body(), func() bool { return l.spend(c) }) {
 			return refused
 		}
 	}
@@ -291,7 +359,10 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 // compost puts one item into a composter.
 func (l *level) compost(p pos, s state, waste item.Stack, by being, costs price) bool {
 	layers, ok := l.rots(p, s, waste, by)
-	if !ok || l.get(p) != s || !costs.paid() {
+	if !ok || l.get(p) != s {
+		return false
+	}
+	if now := l.heaped(s, layers); by != nil && now != s && (!l.b.env.Listener.Touching(by, l.place(p, s), now) || l.get(p) != s) || !costs.paid() {
 		return false
 	}
 	l.heap(p, s, layers)
@@ -313,15 +384,19 @@ func (l *level) rots(p pos, s state, waste item.Stack, by being) (layers int32, 
 	return max(layers, 0), ok
 }
 
+// heaped returns a composter with more layers in it.
+func (l *level) heaped(s state, layers int32) state {
+	return l.b.table.With(s, block.Level, min(l.b.table.Get(s, block.Level)+int(layers), compostFull))
+}
+
 // heap raises a composter and shows it, also when nothing has become of what went in.
 func (l *level) heap(p pos, s state, layers int32) {
 	up := int32(0)
 	if layers > 0 {
 		up = 1
-		n := min(l.b.table.Get(s, block.Level)+int(layers), compostFull)
-		s = l.b.table.With(s, block.Level, n)
+		s = l.heaped(s, layers)
 		l.set(p, s, notify)
-		if n == compostFull {
+		if l.b.table.Get(s, block.Level) == compostFull {
 			l.schedule(p, s, 20)
 		}
 	}
@@ -363,6 +438,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Part) == block.Foot {
 		head, foot = other, p
 	}
+	l.waves(c)
 	if !l.bedRule(s, head).bursts {
 		c.By.Sleep(head)
 		return done
@@ -420,10 +496,12 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if !l.grants(l.b.says.anchors, p) {
+		l.waves(c)
 		l.burst(p)
 		return done
 	}
 	if c.By.SetHome(l.Level, p) {
+		l.waves(c)
 		l.sound(p, l.b.sounds.AnchorSet, 1, 1, 0)
 	}
 	return done
@@ -435,10 +513,17 @@ func frameMeasure(l *level, _ pos, s state) int { return fullPower * l.b.table.G
 func (l *level) fillFrame(at pos, c *Click) result {
 	t := l.b.table
 	s := l.get(at)
-	if !l.kind(s).is(portalFrameBlock) || t.Is(s, block.Eye) || !l.spend(c) {
+	if !l.kind(s).is(portalFrameBlock) || t.Is(s, block.Eye) {
 		return passed
 	}
-	l.set(at, t.Put(s, block.Eye, true), 0)
+	filled := t.Put(s, block.Eye, true)
+	if !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), filled) || l.get(at) != s || !l.shows(at, filled, c, at) {
+		return refused
+	}
+	if !l.spend(c) {
+		return passed
+	}
+	l.set(at, filled, 0)
 	l.measured(at, t.Block(s))
 	l.happen(at, "END_PORTAL_FRAME_FILL", 0, 0)
 	if corner, ok := l.endRing(at); ok {
@@ -591,6 +676,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	empty := l.b.table.With(s, block.Honey, 0)
+	defer l.b.hush()()
 	switch c.Stack.Item {
 	case k.shears:
 		drops := l.rolled(p, "minecraft:harvest/beehive", c.Stack, s)
@@ -601,6 +687,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		l.set(p, empty, notify)
 		l.scatter(p, drops)
 		l.wearOut(c, 1)
+		l.noiseAt(noise.Shear, p, c.By.Body(), 0)
 	case k.bottle:
 		if !l.swapFor(c, one(k.honeyBottle)) {
 			return refused
@@ -609,6 +696,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		if !l.swap(p, s, empty, notify) { // others have heard of a bottle that found no room
 			return done
 		}
+		l.noiseAt(noise.FluidPickup, p, c.By.Body(), 0)
 	default:
 		return passed
 	}
@@ -629,6 +717,7 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 	drops := l.rolled(p, "minecraft:harvest/beehive", tool, s)
 	l.tapHive(p, s)
 	l.scatter(p, drops)
+	l.noiseAt(noise.Shear, p, nil, 0)
 	return true
 }
 

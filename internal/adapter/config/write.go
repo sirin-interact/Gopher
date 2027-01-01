@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const javaDate = "Mon Jan 02 15:04:05 MST 2006"
@@ -145,6 +147,7 @@ func replaceFile(path, content string) error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
+	filesys.Resemble(temporary, path, 0)
 	_, err = f.WriteString(content)
 	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
 		err = os.Rename(temporary, path)

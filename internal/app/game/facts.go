@@ -73,12 +73,8 @@ func (f facts) Effect(e *entity.Entity, id registry.ID) (level, ticks int32, amb
 	if l == nil {
 		return 0, 0, false, false, false
 	}
-	for _, x := range l.Effects() {
-		if x.ID == id {
-			return x.Level, x.Ticks, x.Flags&entities.Ambient != 0, x.Flags&entities.Visible != 0, true
-		}
-	}
-	return 0, 0, false, false, false
+	x, ok := l.Affected(id)
+	return x.Level, x.Ticks, x.Flags&entities.Ambient != 0, x.Flags&entities.Visible != 0, ok
 }
 
 func (f facts) Speed(e *entity.Entity) (geom.Vec3, float64) {

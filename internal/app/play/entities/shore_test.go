@@ -1121,6 +1121,34 @@ func TestAxolotlThanks(t *testing.T) {
 	})
 }
 
+func TestAxolotlThanksOnlyWhoIsNear(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.mindless("drowned")
+		b.shorePond(-10, -10, 10, 10, 4)
+		e, m := b.put("axolotl", 0.5, 61, 0.5)
+		p, _ := b.join("Anna", 5.5, 64, 0.5)
+		for _, at := range []struct {
+			x, y, z float64
+			thanks  bool
+		}{{20.3, 0, 0, true}, {21, 0, 0, false}, {0, 0, -20.3, true}, {0, 0, -21, false}, {0, 20.3, 0, true}, {0, 21, 0, false}, {19, 19, 19, true}, {60, 0, 0, false}} {
+			b.RemoveEffect(p.Entity, b.known.regeneration, ByUnknown)
+			b.AddEffect(p.Entity, Effect{ID: b.known.fatigue, Ticks: 1000}, ByUnknown, nil)
+			foe, _ := b.put("drowned", 3.5, 61, 0.5)
+			foe.Logic.(*Mob).Still = true
+			b.until("it hunts", 400, func() bool { return m.mind.target == foe.ID })
+			b.pass(2)
+			b.Hurt(foe, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 100)
+			for range 4 {
+				p.Body.Pos = plus(e.Body.Pos, geom.Vec3{X: at.x, Y: at.y, Z: at.z})
+				b.pass(1)
+			}
+			equal(t, fmt.Sprintf("thanks at %v", at), [2]bool{p.Effect(b.known.regeneration) > 0, p.Effect(b.known.fatigue) == 0}, [2]bool{at.thanks, at.thanks})
+			p.Body.Pos = geom.Vec3{X: 5.5, Y: 64, Z: 0.5}
+			b.pass(30)
+		}
+	})
+}
+
 func TestAxolotlThanksOnlyForTheDead(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	b.mindless("drowned")

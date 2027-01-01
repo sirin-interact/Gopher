@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -51,6 +52,27 @@ func TestJoinTellsTheClient(t *testing.T) {
 	b.Leave(p)
 	equal(t, "players", len(b.Players())+len(b.rooms[0].players), 0)
 	equal(t, "reason", p.Removed, entity.Quit)
+}
+
+func TestPlayerByUUID(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	id := p.UUID
+	equal(t, "after joining", b.PlayerByUUID(id), p)
+	b.Kill(p.Entity)
+	b.pass(deathLasts + 1)
+	equal(t, "body in the level", b.level.Ents.ByUUID(id), nil)
+	equal(t, "on the death screen", b.PlayerByUUID(id), p)
+	b.Leave(p)
+	equal(t, "after leaving", b.PlayerByUUID(id), nil)
+
+	q := b.NewPlayer(id, p.Name, &testInventory{s: b.Entities}, Survival)
+	equal(t, "before joining again", b.PlayerByUUID(id), nil)
+	b.Join(q, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	b.Leave(p)
+	equal(t, "after joining again", b.PlayerByUUID(id), q)
+	b.Leave(q)
+	equal(t, "after leaving alive", b.PlayerByUUID(id), nil)
 }
 
 func TestHitsInARow(t *testing.T) {
@@ -1257,7 +1279,7 @@ func TestLevelChangesDuringATick(t *testing.T) {
 	b.blocks.Put(0, 64, 0, "cactus")
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e := b.drop("stone", 3, 20, 64, 20)
-	b.tickPlayers(nil)
+	b.tickPlayers(&tick.Tick{})
 	equal(t, "level", b.Level(p.Entity), nether)
 	equal(t, "item of the old level", alive(e), true)
 	equal(t, "stones", p.Inventory.Get(0), item.Stack{})
@@ -1632,4 +1654,35 @@ func TestFallsFromTheEndOfLadders(t *testing.T) {
 		equal(t, name, 100-m.Health, lost)
 		b.exit(e, entity.Discarded)
 	}
+}
+
+// TestPlayersShareNoRow lets so many entities appear between two players that the second one would get the row of the first.
+func TestPlayersShareNoRow(t *testing.T) {
+	b := newLab(t, nil)
+	row := func(p *Player) entity.ID { return p.ID % port.PlayerRows }
+	first, _ := b.join("First", 0, 64, 0)
+	second, _ := b.join("Second", 0, 64, 0)
+	equal(t, "the id of the second", second.ID, first.ID+1)
+	b.last = first.ID + port.PlayerRows - 1
+	third, _ := b.join("Third", 0, 64, 0)
+	equal(t, "the id of the third", third.ID, first.ID+port.PlayerRows+2)
+	b.Leave(first)
+	b.last = first.ID + 2*port.PlayerRows - 1
+	again, _ := b.join("First", 0, 64, 0)
+	equal(t, "the row of who came back", row(again), row(first))
+}
+
+// TestMorePlayersThanRows wants everybody in, also when somebody has to share.
+func TestMorePlayersThanRows(t *testing.T) {
+	b := newLab(t, nil)
+	rows := map[entity.ID]bool{}
+	for range port.PlayerRows {
+		b.last += 7 // other entities
+		p := b.NewPlayer(b.newUUID(), "Guest", nil, Survival)
+		b.players = append(b.players, p)
+		rows[p.ID%port.PlayerRows] = true
+	}
+	equal(t, "rows in use", len(rows), port.PlayerRows)
+	last := b.last
+	equal(t, "the id of one more", b.NewPlayer(b.newUUID(), "Guest", nil, Survival).ID, last+1)
 }

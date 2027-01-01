@@ -62,15 +62,6 @@ func newCat(f *petFinds) *species {
 	}
 }
 
-func (x *Cat) takesOver(s *Entities, was nature) {
-	x.Pet.takesOver(s, was)
-	x.stalker.takesOver(s, was)
-	if old, ok := was.(*Cat); ok {
-		x.perch, x.there, x.beds, x.comes = old.perch, old.there, old.beds, old.comes
-		x.pose, x.seat, x.abed, x.slept = old.pose, old.seat, old.abed, old.slept
-	}
-}
-
 func (x *Cat) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.Pet.load(c) }
 
 func (x *Cat) save(_ *Entities, c *nbt.Compound) { x.Pet.save(c) }

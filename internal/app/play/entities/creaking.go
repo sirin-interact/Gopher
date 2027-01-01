@@ -98,6 +98,8 @@ func (x *Creaking) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Creaking) rereads(_ *Entities, fresh nature) { x.Home = fresh.(*Creaking).Home }
+
 func (x *Creaking) show(s *Entities, e *entity.Entity) {
 	if slot := s.Types.Of(e.Type, "Creaking", "CAN_MOVE"); x.stiff || int(slot) < len(e.Meta) && e.Meta[slot] != nil { // clients let it move at first
 		e.Set(slot, !x.stiff)

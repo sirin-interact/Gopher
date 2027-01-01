@@ -151,23 +151,29 @@ func (p *Publisher) Attach(e interface{ AddPublish(tick.Batch) }) {
 
 func (p *Publisher) steps() []step {
 	return []step{
-		{"publish: scan", p.scan, func(_, i int) { p.groups[i].level.scan(p.groups[i].item) }},
-		{"publish: encode", p.collect, func(w, i int) { p.workers[w].encode(p.jobs[i]) }},
-		{"publish: send", p.prepare, p.send},
-		{"publish: finish", p.finish, nil},
+		{"publish: scan", p.scan, func(_, i int) { p.groups[i].level.scan(p.groups[i].item) }, nil},
+		{"publish: encode", p.collect, func(w, i int) { p.workers[w].encode(p.jobs[i]) }, p.forgetChanges},
+		{"publish: send", p.prepare, p.send, nil},
+		{"publish: finish", p.finish, nil, nil},
 	}
 }
 
-// step is one stage of the phase. The next one starts when all items are done.
+// step is one stage of the phase. The next one starts when all items are done and plugins had a chance to change something.
 type step struct {
 	name  string
 	items func(*tick.Tick) int
 	run   func(worker, item int)
+	done  func() // before plugins have that chance, or nil
 }
 
 func (s step) Name() string                       { return s.name }
 func (s step) Items(t *tick.Tick) int             { return s.items(t) }
 func (s step) Run(_ *tick.Tick, worker, item int) { s.run(worker, item) }
+func (s step) Settle(*tick.Tick) {
+	if s.done != nil {
+		s.done()
+	}
+}
 
 func (p *Publisher) scan(t *tick.Tick) int {
 	p.now = t.Number
@@ -181,12 +187,7 @@ func (p *Publisher) scan(t *tick.Tick) int {
 	}
 	p.groups = p.groups[:0]
 	for _, l := range p.open {
-		n := l.items()
-		if n > cap(l.hits) {
-			l.hits = make([]uint64, n, 2*n)
-		}
-		l.hits = l.hits[:n]
-		for i := range n {
+		for i := range l.search() {
 			p.groups = append(p.groups, group{l, i})
 		}
 	}
@@ -202,11 +203,26 @@ func (p *Publisher) collect(*tick.Tick) int {
 	return len(p.jobs)
 }
 
+// forgetChanges is for changed blocks that are in frames by now. Those that plugins change from here on belong to the next tick.
+func (p *Publisher) forgetChanges() {
+	for _, l := range p.open {
+		if l.changes != nil {
+			l.changes.ClearChanges()
+		}
+	}
+}
+
 const viewersPerItem = 8
 
 func (p *Publisher) prepare(*tick.Tick) int {
+	for _, v := range p.viewers { // not before, because calls of plugins come between the steps, too
+		if l := v.level; l != nil {
+			l.review = l.review || v.turned || v.before != v.area
+			l.rising = l.rising || v.y != v.body.Body.Pos.Y
+		}
+	}
 	for _, l := range p.open {
-		l.sortActive()
+		l.index()
 	}
 	for _, v := range p.viewers {
 		if v.level != nil {
@@ -374,7 +390,7 @@ func (p *Publisher) Remove(v *Viewer) {
 	p.chunks.Forget(v.link.ID())
 	last := len(p.viewers) - 1
 	p.viewers[v.index] = p.viewers[last]
-	p.viewers[v.index].index = v.index
+	p.viewers[v.index].reindex(v.index)
 	p.viewers[last] = nil
 	p.viewers = p.viewers[:last]
 	v.index = -1
@@ -421,11 +437,7 @@ func (p *Publisher) Watchers(e *entity.Entity, f func(entity.ID)) {
 	if t == nil || t.cell == nil || t.cell.watchers == 0 {
 		return
 	}
-	for _, v := range p.viewers {
-		if v.level == l && int(t.slot) < len(v.seen)*64 && v.seen.has(t.slot) {
-			f(v.body.ID)
-		}
-	}
+	t.watchers.each(p, func(v *Viewer) { f(v.body.ID) })
 }
 
 // Entity sends m with the next publish to everyone who sees e, and to the player whose body e is if self is set.
@@ -452,13 +464,16 @@ func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
 // Renew makes all clients that show e take it away. With the next publish they get it again.
 func (p *Publisher) Renew(l *tick.Level, e *entity.Entity) {
 	at, gone := p.levelOf(l), out.RemoveEntities{IDs: []int32{int32(e.ID)}}
-	for _, v := range p.viewers {
-		if v.level == at && v.Sees(e) {
-			v.seen.remove(at.entities[e.ID].slot)
-			v.turned = true
-			v.Send(&gone)
-		}
+	t := at.entities[e.ID]
+	if t == nil || t.cell == nil {
+		return
 	}
+	t.watchers.each(p, func(v *Viewer) {
+		v.seen.remove(t.slot)
+		v.turned = true
+		v.Send(&gone)
+	})
+	t.watchers.words = t.watchers.words[:0]
 }
 
 // Push sends the position and speed of e with the next publish, instead of at the usual interval of its type.
@@ -472,11 +487,15 @@ func (p *Publisher) Push(e *entity.Entity) {
 
 // Chunk sends m with the next publish to everyone who has the chunk already.
 func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
-	if c := p.levelOf(l).cells[at]; c != nil {
+	lv := p.levelOf(l)
+	if c := lv.cells[at]; c != nil {
 		if b, ok := m.(*out.BlockEntityData); ok {
 			if col := l.Blocks.Column(at); c.mask != nil && c.mask.has(b.Pos) || col != nil && col.Changed(b.Pos) {
 				return // it comes with the block
 			}
+		}
+		if len(c.events) == 0 {
+			lv.loud = append(lv.loud, c)
 		}
 		c.events = p.workers[0].append(c.events, m)
 	}
@@ -498,14 +517,15 @@ func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except e
 	if lv.viewers == 0 {
 		return
 	}
-	from := len(lv.sounds)
-	lv.sounds = p.workers[0].append(lv.sounds, m)
-	n := nearby{at, radius * radius, except, from, len(lv.sounds)}
+	q := &lv.queued
+	from := len(q.sounds)
+	q.sounds = p.workers[0].append(q.sounds, m)
+	n := nearby{at, radius * radius, except, from, len(q.sounds)}
 	switch m.(type) {
 	case *out.BlockEvent, *out.BlockChange:
-		lv.ahead = append(lv.ahead, n)
+		q.ahead = append(q.ahead, n)
 	default:
-		lv.nearby = append(lv.nearby, n)
+		q.nearby = append(q.nearby, n)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 // Renew takes over the recipes of a book that was loaded from newer files. What was added or taken away since the start stays so.
 func (b *Book) Renew(fresh *Book) {
+	b.rev++
 	was, now := b.first, lists{b.crafting, b.ovens, b.cooked, b.cutting, b.smithing, b.brews}
 	b.crafting, b.ovens, b.cooked, b.cutting, b.smithing = fresh.crafting, fresh.ovens, fresh.cooked, fresh.cutting, fresh.smithing
 	b.brews, b.bottles, b.brewsFiled, b.first = fresh.brews, fresh.bottles, fresh.brewsFiled, nil

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -286,6 +287,7 @@ type AccessList interface { // ops.json, whitelist.json, banned-*.json
 	Get(id string) (Access, bool)
 	Put(Access) error
 	Remove(id string) error
+	Empty() bool // whether All would return no entries
 	All() []Access
 }
 
@@ -294,6 +296,23 @@ type Access struct {
 	Level                    int
 	Bypasses                 bool // an operator gets in although the server is full
 	Created, Expires         time.Time
+}
+
+// AddressID names an address in the list of those that are banned. Java servers and plugins write all groups of IPv6.
+func AddressID(a netip.Addr) string {
+	a = a.Unmap().WithZone("")
+	if !a.Is6() {
+		return a.String()
+	}
+	b := a.As16()
+	id := make([]byte, 0, len("2001:db8:1234:1234:1234:1234:1234:1234"))
+	for i := 0; i < len(b); i += 2 {
+		if i > 0 {
+			id = append(id, ':')
+		}
+		id = strconv.AppendUint(id, uint64(b[i])<<8|uint64(b[i+1]), 16)
+	}
+	return string(id)
 }
 
 // --- plugins: adapter/pluginhost ------------------------------------------------------------------------------------
@@ -316,6 +335,9 @@ type Plugins interface {
 // receiver takes the entity id and its current values. Withdrawal sets all
 // values to -1. The held slot alone is -1 until the inventory arrives.
 // Receivers must not call back into the service.
+//
+// A host may keep only the last of two players whose ids differ by a multiple of
+// PlayerRows, so no two players in the game should have such ids.
 type PlayerReports struct {
 	Latency    func(id, millis int32)
 	World      func(id, level int32)
@@ -323,6 +345,9 @@ type PlayerReports struct {
 	Attributes func(id, revision int32)
 	Input      func(id, keys, held int32)
 }
+
+// PlayerRows is how many players a host can tell apart by what PlayerReports sends.
+const PlayerRows = 4096
 
 type Boot struct {
 	Data    *registry.Data

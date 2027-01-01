@@ -16,8 +16,10 @@ import (
 // charms are the enchantments that do something by themselves on what a being wears, such as Frost Walker and Soul Speed.
 type charms struct {
 	moves, ticks uint8         // slots with some that work where the being is, or in every tick
-	at           geom.BlockPos // where it was last, when asked is set
-	asked        bool
+	fresh        uint8         // slots with something that has not been asked yet
+	at           geom.BlockPos // where it was last, when known is set
+	known        bool
+	landed       bool
 	works        [gearSlots][]loot.Active
 }
 
@@ -34,9 +36,13 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 		l.charms = &charms{}
 	}
 	c, bit := l.charms, uint8(1)<<slot
-	c.moves, c.ticks, c.works[slot], c.asked = c.moves&^bit, c.ticks&^bit, nil, false
+	if c.moves|c.ticks == 0 { // nobody has looked where the being is since it wore such a thing last
+		c.known, c.landed = false, false
+	}
+	c.moves, c.ticks, c.fresh, c.works[slot] = c.moves&^bit, c.ticks&^bit, c.fresh&^bit, nil
 	if moves {
 		c.moves |= bit
+		c.fresh |= bit
 	}
 	if ticks {
 		c.ticks |= bit
@@ -45,7 +51,14 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 
 // due reports whether the enchantments of a being have something to do at a place.
 func (c *charms) due(at geom.Vec3) bool {
-	return c != nil && (c.ticks != 0 || c.moves != 0 && (!c.asked || c.at != blockAt(at)))
+	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.moves != 0 && (c.landed || !c.known || c.at != blockAt(at)))
+}
+
+// again lets them ask anew where the being is, which has just come to the ground.
+func (c *charms) again() {
+	if c != nil {
+		c.landed = true
+	}
 }
 
 // enchant lets the enchantments of a being do what they do by themselves.
@@ -55,12 +68,16 @@ func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
 		return
 	}
 	at := blockAt(e.Body.Pos)
-	came := !c.asked || c.at != at
-	c.asked, c.at = true, at
+	came := c.landed || c.known && c.at != at || !c.known && e.Age <= 1 // who puts on its first such thing later has not moved
+	fresh := c.fresh
+	c.known, c.landed, c.at, c.fresh = true, false, at, 0
 	var few [4]loot.Deed
 	for slot := range gearSlots {
 		st, deeds := l.Gear[slot], few[:0]
-		if came && c.moves>>slot&1 != 0 {
+		if came && fresh>>slot&1 != 0 { // once for the thing and once for the place
+			deeds, c.works[slot] = s.env.Spells.Moved(deeds, gearNames[slot], st, s.context(e, Occasion{}), c.works[slot])
+		}
+		if (came || fresh>>slot&1 != 0) && c.moves>>slot&1 != 0 {
 			deeds, c.works[slot] = s.env.Spells.Moved(deeds, gearNames[slot], st, s.context(e, Occasion{}), c.works[slot])
 		}
 		if c.ticks>>slot&1 != 0 {
@@ -207,10 +224,11 @@ func (s *Entities) shower(r *room, e *entity.Entity, kind registry.ID, x *loot.S
 	b, v := &e.Body, s.flow(e)
 	at := geom.Vec3{X: b.Pos.X + x.Offset[0], Y: b.Pos.Y + x.Offset[1], Z: b.Pos.Z + x.Offset[0]}
 	if x.Inside[0] {
-		at.X, at.Z = at.X+(s.rand.Float64()-0.5)*float64(b.Size.Width), at.Z+(s.rand.Float64()-0.5)*float64(b.Size.Width)
+		wide := float64(b.Size.Width) * x.Scale[0]
+		at.X, at.Z = at.X+(s.rand.Float64()-0.5)*wide, at.Z+(s.rand.Float64()-0.5)*wide
 	}
 	if x.Inside[1] {
-		at.Y += s.rand.Float64() * float64(b.Size.Height)
+		at.Y += (0.5 + (s.rand.Float64()-0.5)*x.Scale[1]) * float64(b.Size.Height)
 	}
 	flies := [3]float32{float32(x.Base[0] + v.X*x.Movement[0]), float32(x.Base[1] + v.Y*x.Movement[1]), float32(x.Base[0] + v.Z*x.Movement[0])}
 	s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: kind, At: at, Spread: flies, Speed: x.Speed})

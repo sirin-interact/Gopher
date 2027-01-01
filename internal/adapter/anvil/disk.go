@@ -60,6 +60,7 @@ func (osDisk) replace(name string, data []byte, durable bool) error {
 		_ = os.Remove(temp)
 		return err
 	}
+	filesys.Resemble(temp, name, 0)
 	if err := filesys.Rename(temp, name); err != nil {
 		_ = os.Remove(temp)
 		return err

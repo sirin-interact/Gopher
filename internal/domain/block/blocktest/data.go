@@ -49,7 +49,7 @@ magma_block MagmaBlock cube hard=0.5
 gold_ore DropExperienceBlock cube hard=3 tool xp=2/4
 redstone_ore RedStoneOreBlock cube hard=3 random lit xp=1/5
 oak_log RotatedPillarBlock cube hard=2 burns=5/5 axis:x/y/z default=axis:y
-oak_leaves TintedParticleLeavesBlock leaves hard=0.2 random push=2 burns=30/60 distance:1-7 persistent waterlogged default=distance:7
+oak_leaves TintedParticleLeavesBlock leaves hard=0.2 random damp=1 push=2 burns=30/60 distance:1-7 persistent waterlogged default=distance:7
 ice IceBlock clear hard=0.5 random damp=1
 frosted_ice FrostedIceBlock clear hard=0.5 damp=1 age:0-3
 snow_block Block cube hard=0.2
@@ -57,8 +57,8 @@ snow SnowLayerBlock snow hard=0.1 random push=2 replaceable layers:1-8
 powder_snow PowderSnowBlock none hard=0.25
 sponge SpongeBlock cube hard=0.6
 wet_sponge WetSpongeBlock cube hard=0.6
-water LiquidBlock none hard=100 blast=100 push=2 replaceable fluid level:0-15
-lava LiquidBlock none hard=100 blast=100 push=2 replaceable fluid light=15 level:0-15
+water LiquidBlock none hard=100 blast=100 damp=1 push=2 replaceable fluid level:0-15
+lava LiquidBlock none hard=100 blast=100 damp=1 push=2 replaceable fluid light=15 level:0-15
 bubble_column BubbleColumnBlock none push=2 replaceable water drag default=drag:true
 fire FireBlock none push=2 replaceable light=15 age:0-15 east north south up west
 soul_fire SoulFireBlock none push=2 replaceable light=10
@@ -73,6 +73,7 @@ dead_bush DryVegetationBlock none push=2 replaceable
 brown_mushroom MushroomBlock none push=2 random
 oak_sapling SaplingBlock none push=2 random stage:0-1
 spruce_sapling SaplingBlock none push=2 random stage:0-1
+dark_oak_sapling SaplingBlock none push=2 random stage:0-1
 wheat CropBlock none push=2 random item=wheat_seeds age:0-7
 beetroots BeetrootBlock none push=2 random item=beetroot_seeds age:0-3
 nether_wart NetherWartBlock none push=2 random age:0-3
@@ -556,7 +557,7 @@ func addBlocks(d *registry.Data) {
 			if flags&registry.SolidRender != 0 {
 				info.View = info.Collision
 			}
-			if s.form == "slab" || s.form == "stairs" {
+			if slices.Contains([]string{"slab", "stairs", "low15", "snow"}, s.form) {
 				info.Flags |= registry.ShapesLight
 				info.Occlusion = info.Collision
 			}

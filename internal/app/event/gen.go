@@ -1220,6 +1220,7 @@ type PlayerPortal struct { // event 100
 	Cause  string
 	Create bool  // mut
 	Search int32 // mut
+	Reach  int32 // mut
 }
 
 func (*PlayerPortal) Kind() Kind { return KindPlayerPortal }
@@ -1282,6 +1283,9 @@ type EntityPortal struct { // event 106
 	Search  int32 // mut
 	Through bool
 	Gateway bool
+	End     bool
+	Create  bool  // mut
+	Reach   int32 // mut
 }
 
 func (*EntityPortal) Kind() Kind { return KindEntityPortal }

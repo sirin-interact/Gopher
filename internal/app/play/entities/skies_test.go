@@ -823,7 +823,7 @@ func TestParrotsLeaveShoulders(t *testing.T) {
 			b.perch(p, 4)
 			b.pass(shoulderRests)
 			x.does(b, p)
-			b.tickPlayers(nil)
+			b.tickPlayers(&tick.Tick{})
 			b.tickShoulders(nil)
 			_, taken := b.shoulders(p)
 			equal(t, "stay", taken == 2, x.stays)
@@ -2868,6 +2868,40 @@ func TestAllaysHearNotes(t *testing.T) {
 		b.HearNote(b.level, other)
 		b.pass(5)
 		equal(t, "another one later", x.Block.Pos, other)
+	})
+}
+
+// TestAllaysThrowOnNoteBlocks has a player on a note block to whom an allay throws.
+func TestAllaysThrowOnNoteBlocks(t *testing.T) {
+	inEverySky(t, "allay", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.blocks.Put(0, 63, 0, "note_block")
+		e, _, _ := b.skyHelper(p, "cake")
+		for _, c := range []struct {
+			high  float64
+			above string // has to crawl below it
+			later int32  // the height of the block since 26.3
+		}{{64, "air", 64}, {64.375, "air", 64}, {64.4375, "air", 65}, {64, "stone", 63}} {
+			told := []int32{}
+			b.env.Feats = func(_ *entity.Entity, h feat.Feat) {
+				if h.Kind == "minecraft:allay_drop_item_on_block" {
+					told = append(told, h.At.Y)
+					state, _ := b.level.Blocks.Get(*h.At)
+					equal(t, "the block", *h.State, state)
+				}
+			}
+			b.blocks.Put(0, 65, 0, c.above)
+			b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: c.high, Z: 0.5}, geom.Rot{})
+			b.pass(1)
+			b.setPlace(e, geom.Vec3{X: 1.5, Y: c.high, Z: 0.5}, geom.Rot{})
+			b.Bag(e).Set(0, b.stack("cake", 1))
+			b.until("it throws", 300, func() bool { return b.Bag(e).Get(0).Count == 0 })
+			want := int32(63)
+			if b.data.Version.Data >= version263 {
+				want = c.later
+			}
+			equal(t, fmt.Sprintf("below a player at %v with %s above", c.high, c.above), fmt.Sprint(told), fmt.Sprint([]int32{want}))
+		}
 	})
 }
 

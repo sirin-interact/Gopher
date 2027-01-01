@@ -301,6 +301,20 @@ func TestAskedBeforeDreams(t *testing.T) {
 	}
 }
 
+// Neither the way nor a monster keeps players from a bed where a plugin puts them. Their client does not know that they are there.
+func TestPluginsPutPlayersToBed(t *testing.T) {
+	b, _, p, _ := newCritic(t)
+	bed := Bed{Head: geom.BlockPos{X: 30, Y: 64}, Foot: geom.BlockPos{X: 30, Y: 64, Z: 1}, Way: geom.North}
+	b.put("zombie", 31.5, 64, 2.5)
+	equal(t, "goes to bed", b.GoToBed(p, bed, Sleeps), TooFar)
+	p.Placed()
+	equal(t, "is put to bed", b.PutToBed(p, bed), Sleeps)
+	now, asleep := p.Asleep()
+	equal(t, "sleeps", asleep && now == bed, true)
+	equal(t, "is told where it is", p.Placed(), true)
+	equal(t, "is put to bed again", b.PutToBed(p, bed), NoReason)
+}
+
 // A client that has not heard of the bed yet is sent back into it.
 func TestSleepersStayInBed(t *testing.T) {
 	b, _, p, _ := newCritic(t)

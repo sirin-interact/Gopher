@@ -39,9 +39,9 @@ type level struct {
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
-	audience  map[geom.ChunkPos]bool   // buffer
-	stirred   []*ear                   // that something is on its way to
-	calm      []*ear                   // buffer
+	audience  audience
+	stirred   []*ear // that something is on its way to
+	calm      []*ear // buffer
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
@@ -52,10 +52,12 @@ type level struct {
 	lying     []being
 	tried     bool             // the hopper at work had something to move
 	idle      bool             // it had not, and nothing will change that by itself
+	nextTurn  int64            // earliest tick at which another kind of block needs to run again
 	visitor   bool             // somebody is where a sleeping hopper looks
 	lids      map[pos]enderLid // of the ender chests that are open
 	rung      map[pos]int64    // when bells rang
 	resting   map[pos]int64    // until when gateways lead nobody away
+	portals   world.BlockIndex
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
@@ -258,7 +260,8 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	return l.wreckWith(p, drops, item.Stack{}, by, depth)
 }
 
-// showsAll is the first protocol, that of 26.4, in which clients are told of fire that breaks and of blocks that a fluid carries off.
+// showsAll is the first protocol, that of 26.4, in which clients are told of fire that breaks and of blocks that a fluid carries off,
+// which sculk feels as well.
 const showsAll = 779
 
 func (l *level) wreckWith(p pos, drops bool, tool item.Stack, by *entity.Entity, depth int) bool {

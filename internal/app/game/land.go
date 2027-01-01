@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"math"
+	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/encounters"
@@ -28,34 +30,40 @@ const (
 
 // land is what a dimension has besides its chunks and entities.
 type land struct {
-	dim       *world.Dimension
-	level     *tick.Level // nil until the chunk service has opened it
-	space     *entity.Space
-	name      string  // for plugins
-	kind      key.Key // the dimension of the game that it is like
-	settings  World
-	seed      int64
-	generator *nbt.Compound
-	clock     registry.ID  // that day and night follow here
-	timed     bool         // false where time stands still
-	clocks    []worldClock // by registry id, or the time of day alone
+	dim        *world.Dimension
+	level      *tick.Level // nil until the chunk service has opened it
+	space      *entity.Space
+	name       string  // for plugins
+	kind       key.Key // the dimension of the game that it is like
+	settings   World
+	seed       int64
+	clientSeed int64 // the seed as clients see it
+	generator  *nbt.Compound
+	clock      registry.ID  // that day and night follow here
+	timed      bool         // false where time stands still
+	clocks     []worldClock // by registry id, or the time of day alone
 
 	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
 	asked                    bool // whether a plugin does, with refusal as the answer when it cannot
 	refusal                  error
 
+	structures, bonusChest bool // as its settings say
+
 	own     *port.WorldState // nil for one that shares the spawn and the difficulty of the level
+	search  *chunks.Search   // for the spawn, nil once that has been chosen
 	values  *nbt.Compound    // of plugins
 	closed  bool
 	closing bool   // the threads of plugins go on until its files are written
 	gone    uint64 // the tick at which it is forgotten
 
+	ruleIDs  *registry.Registry
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
 	border   cmds.Border
 	began    float64 // size of the border when it began to change
 	takes    int64   // ticks
 	wallData *nbt.Compound
+	saved    landSnapshot
 	sky      sky
 	rests    bool // nobody is there and nothing runs
 	sleepers int  // players in bed, as everybody was told
@@ -63,6 +71,36 @@ type land struct {
 	encounters encounters.Files // as they were read
 	trader     *nbt.Compound    // when the next one comes, as it was read
 	apart      *port.WorldState // of a dimension of the level that has a spawn and a difficulty of its own
+	begins     *beginning       // what a plugin has chosen for one without them, or nil
+}
+
+// beginning is the spawn of a world. Folders of the vanilla server have room for only one, which belongs to the first world.
+type beginning struct {
+	at   geom.BlockPos
+	look geom.Rot
+}
+
+func (b *beginning) save() *nbt.Compound {
+	return nbt.NewCompound().Put("pos", []int32{b.at.X, b.at.Y, b.at.Z}).Put("yaw", b.look.Yaw).Put("pitch", b.look.Pitch)
+}
+
+func readBeginning(saved *nbt.Compound) *beginning {
+	v, _ := saved.Get("pos")
+	pos, _ := v.([]int32)
+	yaw, _ := saved.Float64("yaw")
+	pitch, _ := saved.Float64("pitch")
+	if len(pos) != 3 || math.IsNaN(yaw+pitch) || math.IsInf(yaw+pitch, 0) {
+		return nil
+	}
+	return &beginning{geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}}
+}
+
+// Once a snapshot has a compound, a background save may still be reading it.
+// Replace the compound when its inputs change and leave the previous one alone.
+type landSnapshot struct {
+	rules              []int32
+	border             cmds.Border
+	ruleData, wallData *nbt.Compound
 }
 
 func (g *Game) landOf(d *world.Dimension) *land {
@@ -80,6 +118,9 @@ func (g *Game) land(l *tick.Level) *land { return g.lands[l.Index] }
 func (g *Game) main() *land { return g.lands[0] }
 
 func (l *land) load(s *levels, g *Game) (err error) {
+	l.clientSeed = veiled(l.seed)
+	l.ruleIDs = g.data.Reg[ruleRegistry]
+	l.saved = landSnapshot{}
 	if l.ruleData, err = s.Saved(l.dim, rulesData); err != nil {
 		return err
 	}
@@ -109,6 +150,13 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 		return err
 	}
+	if l.state() == nil && len(g.lands) > 0 {
+		saved, err := s.Saved(l.dim, spawnData)
+		if err != nil {
+			return err
+		}
+		l.begins = readBeginning(saved)
+	}
 	if l.sky.open = l.dim.SkyLight && l.dim.Key != theEnd; !l.sky.open {
 		return nil
 	}
@@ -120,12 +168,15 @@ func (l *land) load(s *levels, g *Game) (err error) {
 func (g *Game) ruleName(id registry.ID) key.Key { return g.data.Reg[ruleRegistry].Key(id) }
 
 func (l *land) saveRules(d *registry.Data) *nbt.Compound {
+	if l.saved.ruleData != nil && slices.Equal(l.saved.rules, l.rules) {
+		return l.saved.ruleData
+	}
 	c := l.ruleData.Clone()
 	if c == nil {
 		c = nbt.NewCompound()
 	}
 	for id, v := range l.rules {
-		r, name := &d.GameRules[id], string(d.Reg[ruleRegistry].Key(registry.ID(id)))
+		r, name := &d.GameRules[id], string(l.ruleIDs.Key(registry.ID(id)))
 		switch {
 		case r.Hidden:
 		case r.Switch:
@@ -134,6 +185,8 @@ func (l *land) saveRules(d *registry.Data) *nbt.Compound {
 			c.Put(name, v)
 		}
 	}
+	l.saved.rules = append(l.saved.rules[:0], l.rules...)
+	l.saved.ruleData = c
 	return c
 }
 
@@ -141,11 +194,12 @@ func (l *land) saveRules(d *registry.Data) *nbt.Compound {
 type rules struct{ *Game }
 
 func (r rules) Rule(l *tick.Level, name key.Key) int32 {
-	id := r.data.ID(ruleRegistry, name)
-	if id == registry.None || int(id) >= len(r.data.GameRules) {
+	place := r.land(l)
+	id := place.ruleIDs.ID(name)
+	if id == registry.None || int(id) >= len(place.rules) {
 		return 0
 	}
-	return r.land(l).rules[id]
+	return place.rules[id]
 }
 
 const hard = 3
@@ -153,11 +207,19 @@ const hard = 3
 // state returns what a world has of its own, nil when it follows the level.
 func (l *land) state() *port.WorldState { return cmp.Or(l.own, l.apart) }
 
-// Difficulty is always hard in a hardcore level, except for worlds that plugins have made.
+// hardcore is one setting for all worlds of the level, while each world that a plugin has made has its own.
+func (g *Game) hardcore(l *land) bool {
+	if l.own != nil {
+		return l.own.Hardcore
+	}
+	return g.levels.info.Hardcore
+}
+
+// Difficulty is always hard in a hardcore world.
 func (r rules) Difficulty(l *tick.Level) uint8 {
 	place := r.land(l)
 	switch {
-	case place.own == nil && r.levels.info.Hardcore:
+	case r.hardcore(place):
 		return hard
 	case place.state() != nil:
 		return place.state().Difficulty
@@ -175,10 +237,14 @@ func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
 
 // SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
-	if state := r.land(l).state(); state != nil {
+	place := r.land(l)
+	if r.hardcore(place) {
+		d = hard
+	}
+	if state := place.state(); state != nil {
 		state.Difficulty = d
-	} else if r.levels.info.Difficulty = d; r.levels.info.Hardcore {
-		r.levels.info.Difficulty = hard
+	} else {
+		r.levels.info.Difficulty = d
 	}
 	r.tellDifficulty(l)
 }
@@ -285,12 +351,16 @@ func (l *land) loadBorder() {
 }
 
 func (l *land) saveBorder() *nbt.Compound {
+	if l.saved.wallData != nil && l.saved.border == l.border {
+		return l.saved.wallData
+	}
 	c, b := l.wallData.Clone(), &l.border
 	if c == nil {
 		c = nbt.NewCompound()
 	}
 	c.Put("center_x", b.X).Put("center_z", b.Z).Put("size", b.Size).Put("lerp_target", b.Target).Put("lerp_time", b.Ticks)
 	c.Put("damage_per_block", b.Damage).Put("safe_zone", b.Buffer).Put("warning_blocks", b.Warn).Put("warning_time", b.WarnTicks)
+	l.saved.border, l.saved.wallData = *b, c
 	return c
 }
 
@@ -529,11 +599,11 @@ type scenery struct{ *Game }
 
 func (s scenery) Login(l *tick.Level) out.Login {
 	r, place := rules{s.Game}, s.land(l)
-	kind, _ := generatorOf(place.generator)
+	kind, _ := place.generator.String("type")
 	m := out.Login{
 		Hardcore: s.levels.info.Hardcore, ReducedDebug: r.on(l, "minecraft:reduced_debug_info"),
 		DeathScreen: !r.on(l, "minecraft:immediate_respawn"), Crafting: r.on(l, "minecraft:limited_crafting"),
-		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place), Seed: veiled(place.seed)},
+		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place), Seed: place.clientSeed},
 	}
 	for other := range s.all() {
 		m.Worlds = append(m.Worlds, other.dim.Key)

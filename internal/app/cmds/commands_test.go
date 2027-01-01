@@ -267,6 +267,9 @@ func TestAccess(t *testing.T) {
 	g.says(t, c, "pardon-ip x", "commands.pardonip.invalid")
 	g.says(t, c, "pardon-ip 10.1.1.1", "commands.pardonip.success(10.1.1.1)")
 	g.says(t, c, "pardon-ip 10.1.1.1", "commands.pardonip.failed")
+	g.join("Finn", 0, 0, 0, 0).addr = "2001:db8::1"
+	g.says(t, c, "ban-ip finn", "commands.banip.success(2001:db8:0:0:0:0:0:1, multiplayer.disconnect.banned.reason.default)", "commands.banip.info(1, Finn)")
+	g.did(t, "kick Finn: multiplayer.disconnect.ip_banned")
 
 	eve := g.join("Eve", 0, 0, 0, 0)
 	g.says(t, c, "op Eve", "commands.op.success(Eve)")
@@ -378,7 +381,13 @@ func TestTeleport(t *testing.T) {
 		g.says(t, c, line, "commands.teleport.invalidPosition")
 	}
 	g.says(t, c, "tp 1 2 3", "permissions.requires.entity")
-	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.player")
+	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.entity")
+
+	cow := g.spawn(0, 0, 0, 0, 0)
+	c.Run(c.ConsoleSource(false), "tp @e[type=cow] 1 2 3")
+	if !cow.Body.OnGround || bob.body.Body.OnGround {
+		t.Errorf("after the command a cow is on the ground %v, a player %v", cow.Body.OnGround, bob.body.Body.OnGround)
+	}
 }
 
 // Stacks that are given count as work, because those that do not fit end up on the ground.

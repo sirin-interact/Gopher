@@ -603,6 +603,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(max(limit, leastLimit)), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
+	found = t.endsAtTheSun(b) && found
 	if m.low && len(m.way) > 0 {
 		m.way = slices.Insert(m.way, 0, from)
 		for i := range m.way {
@@ -617,6 +618,20 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	}
 	m.pursuit.climbs, m.pursuit.up = true, blockAt(to)
 	return found
+}
+
+// endsAtTheSun makes the way of one that stays in the shade end there. It reports whether all of the way is left.
+func (t *thought) endsAtTheSun(b *entity.Body) bool {
+	m := &t.m.mind
+	if !t.m.kind.shelters || t.mount != nil || !t.w.room.sunny || t.m.Gear[Head].Count > 0 || t.w.room.Open(blockAt(b.Pos)) {
+		return true
+	}
+	i := slices.IndexFunc(m.way, t.w.room.Open)
+	if i < 0 {
+		return true
+	}
+	m.way = m.way[:i]
+	return false
 }
 
 // leave is walk for a goal that begins with it. It returns whether there is a way at least part of the distance.

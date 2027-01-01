@@ -1,6 +1,8 @@
 package encounters
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -93,11 +95,14 @@ func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
 	if s.known.dives {
 		spares = l.ents.ByUUID(owner)
 	}
-	h, met := s.fly(l, e, f, spares, s.meetsBall)
-	if !met {
-		return
+	if h, met := s.fly(l, e, f, spares, s.meetsBall); met {
+		s.burstBall(l, e, f, &h)
 	}
-	if !s.ears.Striking(e, &h) {
+}
+
+// burstBall lets a fireball leave a cloud where it has hit something.
+func (s *Service) burstBall(l *land, e *entity.Entity, f *flight, h *entities.Impact) {
+	if !s.ears.Striking(e, h) {
 		if h.Entity != nil {
 			f.struck = append(f.struck, h.Entity.ID)
 		} else if s.here(l, e) { // there is no way through a block
@@ -108,7 +113,7 @@ func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
 	if !s.here(l, e) {
 		return
 	}
-	at := h.At
+	at, owner := h.At, dragonUUID(e, dragonOwner)
 	near := s.near(l, at, dragonBallNear, func(o *entity.Entity) bool { return entities.LivingOf(o) != nil && s.meetsBall(o) })
 	if len(near) > 0 {
 		at = near[0].Body.Pos
@@ -124,6 +129,32 @@ func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
 	if c != nil {
 		s.happen(l, at, s.known.fireballSplashes, heard)
 	}
+}
+
+// IsBall reports whether an entity is the fireball of a dragon that flies around.
+func (s *Service) IsBall(e *entity.Entity) bool {
+	l := s.landWith(e)
+	return l != nil && e.Type == s.known.fireball && e.Logic == nil && s.here(l, e)
+}
+
+// HitBall lets such a fireball hit somebody from where it is.
+func (s *Service) HitBall(e, o *entity.Entity) bool {
+	l := s.landWith(e)
+	if !s.IsBall(e) || e == o || !s.here(l, o) {
+		return false
+	}
+	s.burstBall(l, e, l.balls.mind(e), &entities.Impact{Entity: o, At: e.Body.Pos})
+	return true
+}
+
+// CanHitBall reports whether such a fireball hits somebody who is in its way. It hits nobody before it has left its dragon.
+func (s *Service) CanHitBall(e, o *entity.Entity) bool {
+	l := s.landWith(e)
+	if !s.IsBall(e) || e == o || !s.here(l, o) {
+		return false
+	}
+	f := l.balls.mind(e)
+	return (f.away || l.ents.ByUUID(dragonUUID(e, dragonOwner)) == nil) && s.meetsBall(o) && !slices.Contains(f.struck, o.ID)
 }
 
 // meetsBall reports whether a fireball does not fly through an entity.
@@ -150,7 +181,10 @@ func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMi
 		s.env.Warn("A dragon leaves no cloud: %v", err)
 		return nil
 	}
-	if e.Dim = l.Dim.Key; !ask(e) || e.Removed != entity.Alive || ents.Enter(e, l.Level) != nil {
+	if e.Dim = l.Dim.Key; !ask(e) || e.Removed != entity.Alive {
+		return nil
+	}
+	if ok, err := ents.Introduce(e, l.Level, entities.ByDefault); !ok || err != nil {
 		return nil
 	}
 	return e

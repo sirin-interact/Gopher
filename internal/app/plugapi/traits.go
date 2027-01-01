@@ -268,8 +268,7 @@ func (a *API) bodyNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumHeight:
 		return float64(e.Body.Size.Height), true
 	case NumEyeHeight:
-		_, eye := a.game.Entities.Types.Size(e.Type, e.Body.Pose, meta[bool](e, a.known.kinds[e.Type].baby))
-		return float64(eye), true
+		return float64(a.game.Entities.Eyes(e)), true
 	case NumHeadYaw:
 		return float64(e.Body.HeadYaw), true
 	case NumBodyYaw:

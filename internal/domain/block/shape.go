@@ -181,7 +181,8 @@ func touching(b geom.AABB, side geom.Face) (Rect, bool) {
 	return Rect{b.Min.Z, b.Min.Y, b.Max.Z, b.Max.Y}, b.Max.X >= 1
 }
 
-// Covers reports whether the boxes hide a part of a face. The boxes of more belong to the block on the other side.
+// Covers reports whether the boxes hide a part of a face. The boxes of more belong to the block on the other side. Table.Hides and
+// Table.Sealed know the answers for the shapes of a version.
 func Covers(r Rect, side geom.Face, boxes, more []geom.AABB) bool {
 	if r.A0 >= r.A1 || r.B0 >= r.B1 {
 		return true
@@ -200,12 +201,6 @@ func Covers(r Rect, side geom.Face, boxes, more []geom.AABB) bool {
 			Covers(Rect{a0, r.B0, a1, c.B0}, side, boxes, more) && Covers(Rect{a0, c.B1, a1, r.B1}, side, boxes, more)
 	}
 	return false
-}
-
-// Sealed reports whether nothing flows between a block and its neighbour at a side.
-func (t *Table) Sealed(s, beside registry.State, side geom.Face) bool {
-	a, b := t.Walls(s), t.Walls(beside)
-	return (len(a) > 0 || len(b) > 0) && Covers(Whole, side, a, b)
 }
 
 // Stretch makes a box longer in a direction, so that it holds its whole way.

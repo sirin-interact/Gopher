@@ -182,6 +182,9 @@ func paceOf(e *entity.Entity) geom.Vec3 {
 	if p, ok := e.Logic.(*Player); ok {
 		return p.pace
 	}
+	if m, ok := e.Logic.(*Mob); ok && m.Still { // pushes stay in its speed, but it does not move
+		return geom.Vec3{}
+	}
 	v := e.Body.Vel
 	if e.Body.OnGround {
 		v.Y = max(v.Y, 0)

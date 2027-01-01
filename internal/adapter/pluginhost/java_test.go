@@ -63,8 +63,8 @@ var (
 			return "", nil
 		}
 		var sources []string
-		for _, dir := range []string{"testdata/java/gopher/peer", "../../../bridge/host/src/gen/java/gopher/gen"} {
-			found, _ := filepath.Glob(filepath.Join(dir, "*.java"))
+		for _, files := range []string{"testdata/java/gopher/peer/*", "../../../bridge/host/src/gen/java/gopher/gen/*", "../../../bridge/host/src/main/java/gopher/link/Shared*"} {
+			found, _ := filepath.Glob(files + ".java")
 			sources = append(sources, found...)
 		}
 		out, err := os.MkdirTemp("", "bridge-peer-")

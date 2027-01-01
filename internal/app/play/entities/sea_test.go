@@ -1133,27 +1133,51 @@ func TestDolphinUnderARoof(t *testing.T) {
 	}
 }
 
-func TestDolphinFollowsABoat(t *testing.T) {
+// TestDolphinsFollowWhoMoves has what the official servers show: dolphins leave boats alone that rest. They come to one that moves, and swim ahead
+// of it to where the player looks. Since 26.1 they do the same with nautiluses.
+func TestDolphinsFollowWhoMoves(t *testing.T) {
 	for _, v := range versions {
-		b, p := seaLab(t, v)
-		e, m := b.dolphinIn(0.5, 60, 0.5)
-		o := b.launch("oak_boat", 7.5, 63.6, 0.5)
-		b.seaGo(p.Entity, 7.5, 63.6, 0.5)
-		equal(t, v+": sits in a boat", b.Mount(p.Entity, o), true)
-		b.until("the dolphin follows", 100, func() bool { return m.Nature.(*Dolphin).friend == p.ID })
-		for range 4 {
-			b.pass(1)
-			equal(t, "goes on", m.Nature.(*Dolphin).friend, p.ID)
+		for _, name := range []string{"oak_boat", "nautilus", "zombie_nautilus"} {
+			b, p := seaLab(t, v)
+			e, m := b.dolphinIn(-4.5, 61, 0.5)
+			b.kinds[e.Type].goals = []goal{dolphinEscorts(6)}
+			follows := true
+			var o *entity.Entity
+			if name == "oak_boat" {
+				o = b.launch(name, 0.5, 63.6, 0.5)
+			} else {
+				o, _ = b.nautilusOf(p, name, 0.5, 61, 0.5)
+				follows = b.modernMounts(o)
+			}
+			b.seaGo(p.Entity, 0.5, 63.6, 0.5)
+			what := v + ": " + name
+			equal(t, what+" has a rider", b.Mount(p.Entity, o), true)
+			b.pass(40)
+			equal(t, what+" that rests is followed", m.mind.goals != 0, false)
+			p.Body.Rot.Yaw = 180
+			came, ahead := false, 0.0
+			for i := range 300 {
+				way := 0.1
+				if i/40%2 == 1 {
+					way = -way
+				}
+				equal(t, what+" moves", b.ride(p, way, 0, 0), true)
+				b.pass(1)
+				came = came || between(e.Body.Pos, o.Body.Pos) < (dolphinPasses+1)*(dolphinPasses+1)
+				if came {
+					ahead = max(ahead, o.Body.Pos.Z-e.Body.Pos.Z)
+				}
+			}
+			equal(t, what+" that moves is followed", m.mind.goals != 0, follows)
+			if !follows {
+				continue
+			}
+			equal(t, what+": it comes close", came, true)
+			equal(t, what+": and swims ahead", ahead > 6, true)
+			_, ok := p.effect(b.effect("dolphins_grace"))
+			equal(t, what+": grace", ok, false)
+			b.until("it lets go of what rests", dolphinWaits+5, func() bool { return m.mind.goals == 0 })
 		}
-		b.until("it is with the boat", 200, func() bool { return between(e.Body.Pos, o.Body.Pos) < 16 })
-		_, ok := p.effect(b.effect("dolphins_grace"))
-		equal(t, "grace", ok, false)
-		b.kinds[e.Type].goals = []goal{dolphinFollowsBoats(6)}
-		m.mind.goals = 1
-		at := e.Body.Pos
-		b.seaGo(o, at.X+dolphinLeaves+1, 63, at.Z)
-		b.pass(2)
-		equal(t, v+": follows one far away", m.mind.goals, uint32(0))
 	}
 }
 
@@ -1300,7 +1324,7 @@ func TestDolphinEats(t *testing.T) {
 	for _, v := range versions {
 		b, p := seaLab(t, v)
 		e, m := b.put("dolphin", 0.5, 60, 0.5)
-		for _, food := range []string{"cod", "salmon", "tropical_fish", "pufferfish", "cooked_cod"} {
+		for _, food := range []string{"cod", "salmon", "tropical_fish", "pufferfish", "cooked_cod", "cooked_salmon"} {
 			m.Nature.(*Dolphin).GotFish = false
 			b.hold(p, food, 2)
 			b.seaGo(p.Entity, 0.5, 60, 2)
@@ -1309,9 +1333,9 @@ func TestDolphinEats(t *testing.T) {
 			equal(t, "left", p.Inventory.Get(p.Held).Count, int32(1))
 			equal(t, "shows it", e.Meta[b.Types.Of(e.Type, "Dolphin", "GOT_FISH")], any(true))
 		}
-		b.hold(p, "cooked_salmon", 2)
+		b.hold(p, "kelp", 2)
 		b.Interact(p, e, Touch{})
-		equal(t, v+": left of cooked fish", p.Inventory.Get(p.Held).Count, int32(2))
+		equal(t, v+": left of kelp", p.Inventory.Get(p.Held).Count, int32(2))
 		b.SetGrowth(e, -childhood)
 		m.Nature.(*Dolphin).GotFish = false
 		b.hold(p, "cod", 2)
@@ -2850,6 +2874,20 @@ func TestSeaHopsFar(t *testing.T) {
 			near(t, name+": share of its speed after the first tick of a hop", math.Round(math.Hypot(e.Body.Vel.X, e.Body.Vel.Z)/went*100)/100, 0.91)
 		}
 		equal(t, name+" hops", seen > 3, true)
+	}
+}
+
+// The command tp says that everybody is on the ground. Measured with the official 26.4.1: only guardians hop in the air because of that.
+func TestFishInTheAirDoNotHop(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for name, hops := range map[string]bool{"cod": false, "salmon": false, "tadpole": false, "dolphin": false, "guardian": true} {
+		e, _ := b.put(name, 0.5, 80, 0.5)
+		b.pass(1)
+		e = b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 90, Z: 0.5}})
+		edit(e, func(b *entity.Body) { b.Vel, b.OnGround = geom.Vec3{}, true })
+		b.pass(2)
+		equal(t, name+" hops", e.Body.Pos.Y > 90, hops)
+		b.exit(e, entity.Discarded)
 	}
 }
 

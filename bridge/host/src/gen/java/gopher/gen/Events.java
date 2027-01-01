@@ -3870,6 +3870,7 @@ public final class Events {
         private final String cause;
         private boolean create;
         private int search;
+        private int reach;
 
         PlayerPortal(In in) {
             super(NUMBER, true);
@@ -3879,6 +3880,7 @@ public final class Events {
             this.cause = in.str();
             this.create = in.bool();
             this.search = in.i32();
+            this.reach = in.i32();
         }
 
         public int p() {
@@ -3920,6 +3922,15 @@ public final class Events {
             changed |= 0x4;
         }
 
+        public int reach() {
+            return this.reach;
+        }
+
+        public void reach(int v) {
+            this.reach = v;
+            changed |= 0x8;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
@@ -3930,6 +3941,9 @@ public final class Events {
             }
             if ((changed & 0x4) != 0) {
                 out.i32(this.search);
+            }
+            if ((changed & 0x8) != 0) {
+                out.i32(this.reach);
             }
         }
     }
@@ -4226,6 +4240,9 @@ public final class Events {
         private int search;
         private final boolean through;
         private final boolean gateway;
+        private final boolean end;
+        private boolean create;
+        private int reach;
 
         EntityPortal(In in) {
             super(NUMBER, true);
@@ -4235,6 +4252,9 @@ public final class Events {
             this.search = in.i32();
             this.through = in.bool();
             this.gateway = in.bool();
+            this.end = in.bool();
+            this.create = in.bool();
+            this.reach = in.i32();
         }
 
         public int id() {
@@ -4271,6 +4291,28 @@ public final class Events {
             return this.gateway;
         }
 
+        public boolean end() {
+            return this.end;
+        }
+
+        public boolean create() {
+            return this.create;
+        }
+
+        public void create(boolean v) {
+            this.create = v;
+            changed |= 0x4;
+        }
+
+        public int reach() {
+            return this.reach;
+        }
+
+        public void reach(int v) {
+            this.reach = v;
+            changed |= 0x8;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
@@ -4278,6 +4320,12 @@ public final class Events {
             }
             if ((changed & 0x2) != 0) {
                 out.i32(this.search);
+            }
+            if ((changed & 0x4) != 0) {
+                out.bool(this.create);
+            }
+            if ((changed & 0x8) != 0) {
+                out.i32(this.reach);
             }
         }
     }

@@ -25,9 +25,11 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.PortalType;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
@@ -102,6 +104,7 @@ import org.bukkit.inventory.ItemStack;
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
     private static final double SAME = 1e-6;
+    private static final Set<String> TOUCHES = Set.of("CONTACT", "HOT_FLOOR", "CAMPFIRE");
     static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
     private static final LightningStrikeEvent.Cause[] BOLTS =
@@ -155,7 +158,7 @@ final class EntityEvents {
         Entity direct = e.direct() == Entities.NOBODY ? by : Wire.entity(e.direct());
         Block block = Wire.block(entity, e.block());
         DamageSource source = DamageSources.of(Registries.DAMAGE.get(e.type()), by, direct,
-                block == null ? null : block.getLocation());
+                block == null || TOUCHES.contains(e.cause()) ? null : block.getLocation());
         DamageCause cause = Enums.named(DamageCause.class, e.cause(), DamageCause.CUSTOM);
         Map<DamageModifier, Double> parts = new EnumMap<>(DamageModifier.class);
         Map<DamageModifier, Function<? super Double, Double>> shares =
@@ -315,15 +318,13 @@ final class EntityEvents {
 
     private static void spawned(Events.CreatureSpawn e) {
         Entity entity = Live.entities().of(e.info());
-        if (entity instanceof Vehicle vehicle && !(entity instanceof LivingEntity)
-                && EventBridge.hasListener(VehicleCreateEvent.getHandlerList())
-                && !EventBridge.call(e, new VehicleCreateEvent(vehicle))) {
-            return;
-        }
-        EventBridge.call(e, entity instanceof LivingEntity living
-                ? new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class, e.reason(),
-                        CreatureSpawnEvent.SpawnReason.DEFAULT))
-                : new EntitySpawnEvent(entity));
+        EventBridge.call(e, switch (entity) {
+            case LivingEntity living -> new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class,
+                    e.reason(), CreatureSpawnEvent.SpawnReason.DEFAULT));
+            case Vehicle vehicle -> new VehicleCreateEvent(vehicle); // and no other one, as on Paper
+            case Projectile shot -> new ProjectileLaunchEvent(shot);
+            default -> new EntitySpawnEvent(entity);
+        });
     }
 
     private static void released(Events.SpawnerSpawn e) {
@@ -461,7 +462,8 @@ final class EntityEvents {
         }
         Location from = Wire.location(e.from());
         EndGateway gateway = e.gateway() ? PlayerEvents.gatewayAt(from) : null;
-        EntityTeleportEvent event = e.through() ? new EntityPortalEvent(entity, from, to.clone(), e.search())
+        EntityTeleportEvent event = e.through() ? new EntityPortalEvent(entity, from, to.clone(),
+                        e.search(), e.create(), e.reach(), e.end() ? PortalType.ENDER : PortalType.NETHER)
                 : gateway != null ? new EntityTeleportEndGatewayEvent(entity, from, to.clone(), gateway)
                 : new EntityTeleportEvent(entity, from, to.clone());
         if (!EventBridge.call(e, event)) {
@@ -474,8 +476,20 @@ final class EntityEvents {
         if (!event.getTo().equals(to)) {
             e.to(Places.toWire(event.getTo()));
         }
-        if (event instanceof EntityPortalEvent portal && portal.getSearchRadius() != e.search()) {
-            e.search(portal.getSearchRadius());
+        if (event instanceof EntityPortalEvent portal) {
+            searched(e, portal);
+        }
+    }
+
+    private static void searched(Events.EntityPortal e, EntityPortalEvent event) {
+        if (event.getSearchRadius() != e.search()) {
+            e.search(event.getSearchRadius());
+        }
+        if (event.getCanCreatePortal() != e.create()) {
+            e.create(event.getCanCreatePortal());
+        }
+        if (event.getCreationRadius() != e.reach()) {
+            e.reach(event.getCreationRadius());
         }
     }
 

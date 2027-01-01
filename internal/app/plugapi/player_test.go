@@ -499,7 +499,7 @@ func TestServer(t *testing.T) {
 	r.do(func() {
 		core := r.api.Core()
 		for field, want := range map[string]string{"maxPlayers": "20", "port": "25565", "motd": `"Hello"`, "allowNether": "1b", "velocity": "0b", "allowEnd": "0b", "viewDistance": "3",
-			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b"} {
+			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b", "respawnWorld": "0", "ticking": "0b"} {
 			if v, err := core.ServerGet(field); err != nil || nbt.Format(v) != want {
 				t.Errorf("%s is %s, want %s: %v", field, nbt.Format(v), want, err)
 			}
@@ -533,7 +533,7 @@ func TestServer(t *testing.T) {
 		}
 
 		until := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
-		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", entity.UUID(idFor("Steve")).String()}, {"ops", "Alex"}} {
+		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"addresses", "2001:db8::9"}, {"addresses", "2001:db8:0:0:0:0:0:9"}, {"whitelist", entity.UUID(idFor("Steve")).String()}, {"ops", "Alex"}} {
 			if err := core.ServerBan(x.list, x.target, "why", until.UnixMilli(), "me"); err != nil {
 				t.Errorf("%s: %v", x.list, err)
 			}
@@ -544,7 +544,7 @@ func TestServer(t *testing.T) {
 			if x.list != "ops" && (list[0].Why != "why" || list[0].Until != until.UnixMilli() || list[0].Source != "me") {
 				t.Errorf("%s: %+v", x.list, list[0])
 			}
-			for target, listed := range map[string]bool{list[0].Target: true, strings.ToUpper(list[0].Target): true, entity.UUID(list[0].ID).String(): true, "Nobody": false} {
+			for target, listed := range map[string]bool{x.target: true, list[0].Target: true, strings.ToUpper(list[0].Target): true, entity.UUID(list[0].ID).String(): true, "Nobody": false} {
 				if e, err := core.ServerListed(x.list, target); err != nil || (e != nil) != listed || listed && *e != list[0] {
 					t.Errorf("%s: %q is %+v, %v", x.list, target, e, err)
 				}
@@ -570,8 +570,15 @@ func TestServer(t *testing.T) {
 		r.wantErr("an unknown list", err, ErrArgument)
 		r.wantErr("a ban of somebody unknown", core.ServerBan("players", "Nobody", "", 0, ""), ErrArgument)
 
+		steve := entity.UUID(idFor("Steve")).String()
+		if err := r.lists.Ops.Put(port.Access{ID: steve, Level: 1, Bypasses: true}); err != nil {
+			t.Error(err)
+		}
 		if err := core.ServerOp(idFor("Steve"), true); err != nil {
 			t.Error(err)
+		}
+		if op, _ := r.lists.Ops.Get(steve); op.Level != 4 || !op.Bypasses {
+			t.Errorf("an operator with a higher level: %+v", op)
 		}
 		if r.sessions.ByName("Steve").Op() != 4 || !r.host.ops[idFor("Steve")] {
 			t.Error("Steve is no operator")
@@ -709,12 +716,15 @@ func TestMoving(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
 	var moves []event.PlayerMove
+	aside := false
 	r.host.On(event.KindPlayerMove, func(e event.Event) {
 		x := e.(*event.PlayerMove)
 		moves = append(moves, *x)
 		switch {
 		case x.To.X > 12:
-			x.Cancelled = true
+			if x.Cancelled = true; aside {
+				x.To.X, x.To.Z = 9.5, 3.5
+			}
 		case x.To.X > 10:
 			x.To.Z = 2.5
 		}
@@ -741,6 +751,15 @@ func TestMoving(t *testing.T) {
 	r.do(func() {
 		if at, _ := r.api.Core().EntityLoc(c.id); at.X != 10.5 {
 			t.Errorf("a cancelled step leads to %+v", at)
+		}
+		aside = true
+	})
+	m = last[*out.Position](c)
+	c.push(in.TeleportDone{ID: m.ID, Pos: m.Pos, Rot: m.Rot})
+	step(12.5)
+	r.do(func() {
+		if at, _ := r.api.Core().EntityLoc(c.id); at.X != 9.5 || at.Z != 3.5 {
+			t.Errorf("a plugin wants the player back at 9.5 and 3.5, not at %+v", at)
 		}
 	})
 }

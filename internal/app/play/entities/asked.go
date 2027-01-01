@@ -150,3 +150,120 @@ func (s *Entities) TakeUp(e, by *entity.Entity, count int32) { s.taken(e, by, co
 func (s *Entities) Tilt(e *entity.Entity, yaw float32) {
 	s.show(e, &out.HurtTilt{ID: int32(e.ID), Yaw: yaw})
 }
+
+const blockWeight = 0.04 // of falling blocks and lit TNT
+
+// Weight is the speed that an entity loses in every tick when nothing holds it, also while it hovers.
+func (s *Entities) Weight(e *entity.Entity) float64 {
+	switch x := e.Logic.(type) {
+	case *Item:
+		return itemGravity
+	case *Orb:
+		return orbGravity
+	case *Boat:
+		return boatWeight
+	case *Bobber:
+		return bobberGravity
+	case *Cart:
+		if x.wet {
+			return wetWeight
+		}
+		return cartWeight
+	case *Projectile:
+		if x.flight.steers != nil {
+			return shulkerBulletFalls
+		}
+		return x.flight.gravity
+	}
+	if l := LivingOf(e); l != nil {
+		return l.Value(s.known.gravity)
+	}
+	switch s.Types.Info(e.Type).Class {
+	case "FallingBlockEntity", "PrimedTnt":
+		return blockWeight
+	}
+	return 0
+}
+
+// BreathesWater reports whether beings of a kind never drown. An effect that lets one hold its breath does not count.
+func (s *Entities) BreathesWater(e *entity.Entity) bool {
+	return LivingOf(e) != nil && s.data.Tagged(entityTypes, "minecraft:can_breathe_under_water", e.Type)
+}
+
+// LeftAlone returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. ok is false for what is no mob.
+func LeftAlone(e *entity.Entity) (ticks int32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return 0, false
+	}
+	return m.mind.idle, true
+}
+
+func SetLeftAlone(e *entity.Entity, ticks int32) bool {
+	m, ok := e.Logic.(*Mob)
+	if ok {
+		m.mind.idle = max(ticks, 0)
+	}
+	return ok
+}
+
+// natureIn returns what a mob knows of its own kind.
+func natureIn[T any](e *entity.Entity) (x T, ok bool) {
+	if m, is := e.Logic.(*Mob); is {
+		x, ok = any(m.Nature).(T)
+	}
+	return x, ok
+}
+
+// Beam returns for how many ticks a guardian has aimed at somebody, which begins below 0, and after how many its beam hurts.
+func (s *Entities) Beam(e *entity.Entity) (ticks, lasts int32, ok bool) {
+	x, ok := natureIn[*Guardian](e)
+	if !ok {
+		return 0, 0, false
+	}
+	if lasts = guardianCharge; s.Types.Info(e.Type).Class == "ElderGuardian" {
+		lasts = elderCharge
+	}
+	return lasts - x.aims, lasts, true
+}
+
+// SetBeam changes for how long a guardian has aimed. Its beam hurts in the next tick when that is long enough.
+func (s *Entities) SetBeam(e *entity.Entity, ticks int32) bool {
+	_, lasts, ok := s.Beam(e)
+	if ok {
+		x, _ := natureIn[*Guardian](e)
+		x.aims = max(lasts-max(ticks, -guardianAims-1), 1)
+	}
+	return ok
+}
+
+// Soaked reports whether the fur of a wolf is wet, which it is until the wolf has shaken itself.
+func Soaked(e *entity.Entity) (wet, ok bool) {
+	x, ok := natureIn[*Wolf](e)
+	return ok && (x.wet || x.shakes > 0), ok
+}
+
+// DancesTo returns the jukebox that lets an allay dance.
+func DancesTo(e *entity.Entity) (at geom.BlockPos, ok bool) {
+	if x, is := natureIn[*Allay](e); is && x.dances {
+		return x.music, true
+	}
+	return at, false
+}
+
+// SinceSting returns the ticks since a bee has stung. The more there are, the sooner it dies.
+func SinceSting(e *entity.Entity) (ticks int32, ok bool) {
+	x, ok := natureIn[*Bee](e)
+	if !ok {
+		return 0, false
+	}
+	return x.stung, true
+}
+
+func SetSinceSting(e *entity.Entity, ticks int32) bool {
+	x, ok := natureIn[*Bee](e)
+	if ok {
+		x.stung = max(ticks, 0)
+	}
+	return ok
+}

@@ -229,6 +229,14 @@ func (t *tree) unindex(c *criterion, at int32) {
 		for _, name := range c.test.names {
 			g.byName[name] = slices.DeleteFunc(g.byName[name], is)
 		}
+	case c.test.blocks != nil:
+		for _, id := range c.test.blocks {
+			if list := slices.DeleteFunc(g.byBlock[id], is); len(list) == 0 {
+				delete(g.byBlock, id)
+			} else {
+				g.byBlock[id] = list
+			}
+		}
 	default:
 		g.any = slices.DeleteFunc(g.any, is)
 	}

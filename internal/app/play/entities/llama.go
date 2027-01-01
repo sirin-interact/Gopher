@@ -13,6 +13,7 @@ import (
 type Llama struct {
 	Steed
 	ahead, behind entity.ID // in a caravan
+	bidden        bool      // a plugin has it follow ahead, also without a lead
 	spits         int32     // age from which on it can spit again
 	wronged       entity.ID // who has hurt it or its trader, until it spits
 	hated         entity.ID // whom it spits at or walks to
@@ -101,6 +102,11 @@ func (x *TraderLlama) save(s *Entities, c *nbt.Compound) {
 	c.Put("DespawnDelay", x.Leaves)
 }
 
+func (x *TraderLlama) rereads(s *Entities, fresh nature) {
+	x.Llama.rereads(s, fresh)
+	x.Leaves = fresh.(*TraderLlama).Leaves
+}
+
 // belongsTo tells a llama which trader it has come with.
 func (x *TraderLlama) belongsTo(trader entity.UUID) { x.Trader = trader }
 
@@ -156,13 +162,13 @@ func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Enti
 	}
 }
 
-// llamaSpitDries ends spit in fluids. It flies on through whatever else holds nobody up.
+// llamaSpitDries ends spit in fluids, and where it touches no air: in cobwebs, plants or torches.
 func llamaSpitDries(w *worker, e *entity.Entity, x *Projectile) bool {
 	if x.wet {
 		return true
 	}
 	for p := range cellsIn(e.Body.Box()).all() {
-		if state, _ := w.room.Blocks.Get(p); w.s.data.Fluids[w.s.data.States[state].Fluid].Amount == 0 {
+		if state, _ := w.room.Blocks.Get(p); w.s.data.States[state].Flags&registry.Air != 0 {
 			return false
 		}
 	}
@@ -275,7 +281,7 @@ func llamaGuards(rank int8) goal {
 		if l.attacker == 0 || l.blamedAt == x.noticed || trader.Age-l.blamedAt > blameTicks {
 			return false
 		}
-		o := t.fair(t.w.room.ents.ByID(l.attacker))
+		o := t.chooses(t.w.room.ents.ByID(l.attacker))
 		if o == nil || !t.mayAnswer(o) {
 			return false
 		}
@@ -411,8 +417,8 @@ func llamaFollows(rank int8) goal {
 		if x.ahead == 0 {
 			return false
 		}
-		o := t.w.room.ents.ByID(x.ahead)
-		if o != nil && t.w.room.leads[t.e.ID] == nil && len(t.e.Riders) == 0 && between(o.Body.Pos, t.b.Pos) < caravanFar*caravanFar && t.w.room.caravan(t.e) > 0 {
+		o, _ := t.mob(x.ahead)
+		if o != nil && t.w.room.leads[t.e.ID] == nil && len(t.e.Riders) == 0 && between(o.Body.Pos, t.b.Pos) < caravanFar*caravanFar && (x.bidden || t.w.room.caravan(t.e) > 0) {
 			return true
 		}
 		t.plan(deed{do: llamaParts})
@@ -451,5 +457,6 @@ func llamaJoins(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 }
 
 func llamaParts(_ *Entities, _ *entity.Entity, m *Mob, _ *deed) {
-	m.Nature.(caravaner).llama().ahead = 0
+	x := m.Nature.(caravaner).llama()
+	x.ahead, x.bidden = 0, false
 }

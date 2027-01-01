@@ -826,10 +826,15 @@ func TestWolvesSpareTheirTeam(t *testing.T) {
 			}
 		}
 
-		// Prey is prey.
+		// The same goes for its prey.
 		bones, _ := b.put("skeleton", 5.5, 64, 0.5)
 		e, m, _ := b.own(p, "wolf", 1.5, 0.5)
 		teams[p.ID], teams[e.ID], teams[bones.ID] = "red", "red", "red"
+		for range 200 {
+			b.pass(1)
+			equal(t, "it hunts a skeleton of its team", m.mind.target, 0)
+		}
+		teams[bones.ID] = "blue"
 		b.until("it hunts a skeleton", 400, func() bool { return m.mind.target == bones.ID })
 	})
 }
@@ -857,6 +862,32 @@ func TestWolvesFearLlamas(t *testing.T) {
 			}
 			b.exit(o, entity.Discarded)
 			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestStrongLlamasFrightenWolvesMore asks a wolf often what it thinks of a llama: each strength adds a fifth, up to 4.
+func TestStrongLlamasFrightenWolvesMore(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		o, _ := b.put("llama", 5.5, 64, 0.5)
+		e, m := b.put("wolf", 0.5, 64, 0.5)
+		x := thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}
+		m.mind.dice = 1
+		for strength, share := range []float64{1: 0.4, 2: 0.6, 3: 0.8, 4: 1, 5: 1} {
+			if strength == 0 {
+				continue
+			}
+			o.Set(b.Types.Of(o.Type, "Llama", "DATA_STRENGTH_ID"), int32(strength))
+			const looks = 5000
+			fears := 0
+			for range looks {
+				if petOf(m).finds.wolfFears(&x, o) {
+					fears++
+				}
+			}
+			if got := float64(fears) / looks; math.Abs(got-share) > 0.03 || share == 1 && fears != looks {
+				t.Errorf("strength %d frightens it in %.3f of its looks, want %.1f", strength, got, share)
+			}
 		}
 	})
 }

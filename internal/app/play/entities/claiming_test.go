@@ -533,3 +533,24 @@ func TestVillagersCountTheirSearches(t *testing.T) {
 		equal(t, "places it has looked at", w.w.toll, int32(w.w.paths.Looked-before))
 	})
 }
+
+// TestClaimsShowParticles gives a villager everything that it looks for. What could become its work shows nothing yet.
+func TestClaimsShowParticles(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.villageBed(4, 64, 2)
+		b.place(0, 64, 3, 0, 64, 3, "loom")
+		e, m, x := b.villager(2.5, 2.5)
+		late, n, y := b.villager(3.5, 3.5)
+		shows := func(what string, e *entity.Entity, m *Mob, c claim, at geom.BlockPos, want int) {
+			t.Helper()
+			b.quiet()
+			takesClaim(b.Entities, e, m, &deed{n: float32(c), at: middle(at)})
+			equal(t, what, b.pleased(e), want)
+		}
+		shows("for a bed", e, m, homeClaim, geom.BlockPos{X: 4, Y: 64, Z: 2}, 1)
+		shows("for a bell", e, m, bellClaim, geom.BlockPos{Y: 64}, 1)
+		shows("for a loom", e, m, hopeClaim, geom.BlockPos{Y: 64, Z: 3}, 0)
+		shows("for the bed of somebody else", late, n, homeClaim, geom.BlockPos{X: 4, Y: 64, Z: 2}, 0)
+		equal(t, "what they have", [3]Spot{x.Mind.Home, x.Mind.Bell, y.Mind.Home}, [3]Spot{b.here(4, 64, 2), b.here(0, 64, 0), {}})
+	})
+}

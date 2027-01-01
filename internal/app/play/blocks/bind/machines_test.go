@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -18,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -414,6 +416,96 @@ type asked struct {
 func (a asked) Working(at blocks.Place) blocks.Worker {
 	a.about[at.State]++
 	return a.Events.Working(at)
+}
+
+// A machine that is between batches of work should not even need to look
+// up plugin listeners. Changing a slot must make it ask on its very next turn.
+func TestIdleMachinesNoticeInventoryChanges(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		about := map[registry.State]int{}
+		g := newShop(t, s.goods, func(e *blocks.Env) {
+			e.Listener = asked{e.Listener.(Events), about}
+		})
+		g.bus.On(event.KindCook, func(event.Event) {})
+		for _, kind := range []string{"furnace", "blast_furnace", "smoker", "brewing_stand"} {
+			if g.d.ID("minecraft:block", key.MC(kind)) == registry.None {
+				continue
+			}
+			g.put(at, kind)
+			clear(about)
+			g.ticks(20)
+			state := g.state(kind)
+			before := about[state]
+			if before < 1 || before > 3 {
+				t.Errorf("%s asked %d times in 20 idle ticks", kind, before)
+			}
+			g.fill(at, 0, "stone", 1)
+			g.tick()
+			if got := about[state]; got != before+1 {
+				t.Errorf("%s did not wake when its inventory changed: %d to %d", kind, before, got)
+			}
+			g.put(at, "air")
+		}
+	})
+}
+
+// A plugin may refuse the fuel only for a while, such as until the owner of the furnace is back.
+func TestRefusedFurnacesAskAgain(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		refuses, asked := true, 0
+		s.bus.On(event.KindCook, func(e event.Event) {
+			if c := e.(*event.Cook); c.What == cookingBurn {
+				asked++
+				c.Cancelled = refuses
+			}
+		})
+		s.put(at, "furnace")
+		s.fill(at, 0, "sand", 1)
+		s.fill(at, 1, "oak_log", 2)
+		if s.ticks(30); asked != 30 || s.held(at, 1) != 2 {
+			t.Errorf("asked %d times in 30 ticks, %d of 2 logs are left", asked, s.held(at, 1))
+		}
+		refuses = false
+		s.tick()
+		s.shows(at, "lit", "true")
+		if s.ticks(10); asked != 31 || s.held(at, 1) != 1 {
+			t.Errorf("asked %d times, %d of 2 logs are left", asked, s.held(at, 1))
+		}
+	})
+}
+
+// Plugins bring some of their recipes long after the start, and the items may be in the furnace by then.
+func TestFurnacesWakeForNewRecipes(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "furnace")
+		s.fill(at, 0, "wheat", 1)
+		s.fill(at, 1, "oak_log", 1)
+		s.ticks(10)
+		s.shows(at, "lit", "false")
+		thing := func(name string) registry.ID { return s.d.ID("minecraft:item", key.MC(name)) }
+		if err := s.goods.Book.AddCooking(recipe.Furnace, recipe.Cooking{
+			Name: "my:gem", Input: recipe.Ingredient{thing("wheat")}, Result: item.Stack{Item: thing("emerald"), Count: 1}, Ticks: 5,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if s.ticks(6); s.held(at, 2) != 1 {
+			t.Errorf("made %d emeralds", s.held(at, 2))
+		}
+	})
+}
+
+// A plugin lights a furnace through its window.
+func TestIdleFurnacesNoticeNewTimes(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "furnace")
+		s.ticks(20)
+		f := s.world.Column(at.Chunk()).Entity(at).Data.(*blocks.Storage).Machine.(*oven).Furnace
+		if !s.screen.Furnace(container.Station{}, f).Tune(0, 400) {
+			t.Fatal("the window takes no time")
+		}
+		s.tick()
+		s.shows(at, "lit", "true")
+	})
 }
 
 func TestOnlyFurnacesAsk(t *testing.T) {

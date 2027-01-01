@@ -53,6 +53,7 @@ func (*School) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*School) save(*Entities, *nbt.Compound) {}
 
 func (*School) show(*Entities, *entity.Entity) {}
+func (*School) rereads(*Entities, nature)      {}
 
 func schoolIn(m *Mob) *School {
 	if x, ok := m.Nature.(schooling); ok {
@@ -88,7 +89,7 @@ func schoolMoves(t *thought, g gait) bool {
 }
 
 func schoolsOf(most, flock int32, k *species) *species {
-	k.goals, k.flock = slices.Insert(k.goals, 2, schoolSwims(3, most)), flock
+	k.goals, k.flock, k.school = slices.Insert(k.goals, 2, schoolSwims(3, most)), flock, most
 	return k
 }
 
@@ -108,7 +109,7 @@ func schoolAppears(anywhere bool) func(*worker, dice, geom.BlockPos) bool {
 }
 
 func (t *thought) schoolFlops() {
-	if t.seaFlops(schoolFlop, schoolHop) {
+	if t.m.ground.Y && t.seaFlops(schoolFlop, schoolHop) {
 		t.plan(deed{do: callsOut, name: "flop"})
 	}
 }
@@ -169,7 +170,7 @@ func schoolCounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := schoolIn(m)
 	x.Mates = 0
 	s.roomOf(e).ents.InBox(entity.Grow(e.Body.Box(), schoolLoses, schoolLoses, schoolLoses), func(o *entity.Entity) bool {
-		if y, ok := o.Logic.(*Mob); ok && o.Type == e.Type && !y.Dead() && schoolIn(y).Leader == e.ID {
+		if y := fishIn(o); y != nil && !LivingOf(o).Dead() && y.Leader == e.ID {
 			x.Mates++
 		}
 		return true
@@ -236,6 +237,8 @@ func (x *Salmon) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Salmon) save(_ *Entities, c *nbt.Compound) { c.Put("type", salmonSizes[x.Size].name) }
 
+func (x *Salmon) rereads(_ *Entities, fresh nature) { x.Size = fresh.(*Salmon).Size }
+
 func (x *Salmon) show(s *Entities, e *entity.Entity) { s.mark(e, "Salmon", "DATA_TYPE", x.Size) }
 
 func salmons() *species {
@@ -283,6 +286,8 @@ func (x *TropicalFish) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *TropicalFish) save(_ *Entities, c *nbt.Compound) { c.Put("Variant", x.Variant) }
+
+func (x *TropicalFish) rereads(_ *Entities, fresh nature) { x.Variant = fresh.(*TropicalFish).Variant }
 
 func (x *TropicalFish) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "TropicalFish", "DATA_ID_TYPE_VARIANT", x.Variant)

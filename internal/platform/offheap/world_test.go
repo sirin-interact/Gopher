@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/light"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/domain/world/worldtest"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/race"
 )
@@ -39,8 +40,11 @@ func blockData() *registry.Data {
 
 type realm struct {
 	arena  *offheap.Arena[world.Class, world.Ref]
+	listed *world.Directory  // nil when nobody else reads
+	seen   *worldtest.Reader // of what is listed there
 	states *world.States
 	rules  *light.Rules
+	worlds int32
 }
 
 func newRealm(t *testing.T, limit int64) *realm {
@@ -51,18 +55,83 @@ func newRealm(t *testing.T, limit int64) *realm {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { must(t, r.arena.Close()) })
+	r.fill(t)
+	return r
+}
+
+// newListedRealm has worlds that another process can read, which r.seen does.
+func newListedRealm(t *testing.T, limit int64) *realm {
+	t.Helper()
+	r := &realm{}
+	r.arena, r.listed, r.seen = listedArena(t, limit)
+	t.Cleanup(func() { must(t, r.arena.Close()) })
+	r.fill(t)
+	return r
+}
+
+func (r *realm) fill(t *testing.T) {
+	t.Helper()
+	var err error
 	r.states, err = world.NewStates(blockData())
 	must(t, err)
 	r.rules, err = light.NewRules(blockData())
 	must(t, err)
-	return r
 }
 
 func (r *realm) world(t *testing.T) *world.World {
 	t.Helper()
 	d := &world.Dimension{Key: "minecraft:test", MinY: -32, Sections: sections, SkyLight: true}
 	must(t, d.Bind(r.arena, r.states))
-	return world.New(d)
+	w := world.New(d)
+	if r.listed != nil {
+		r.worlds++
+		w.Publish(r.listed, r.worlds)
+	}
+	return w
+}
+
+// look compares what another process sees with what is there. Memory for the list itself may be missing.
+func (r *realm) look(t *testing.T, w *world.World, number int32, unlisted int) {
+	t.Helper()
+	if r.seen == nil {
+		return
+	}
+	every := 1
+	if race.Enabled {
+		every = 7 // it takes long, and every other build looks at everything
+	}
+	var s worldtest.Section
+	var blocks, biomes [world.Volume]uint16
+	n := -1
+	for c := range w.All() {
+		if n++; n%every != 0 {
+			continue
+		}
+		lowest, rows, ok := r.seen.Listed(number, c.Pos)
+		if !ok {
+			unlisted--
+			continue
+		}
+		if lowest != w.Dim.MinY>>4-1 || rows != len(c.Sec) {
+			t.Fatalf("%v has %d rows from %d", c.Pos, rows, lowest)
+		}
+		for i := range c.Sec {
+			if !r.seen.Read(&s, number, c.Pos, lowest+int32(i)) || s.Retries != 0 {
+				t.Fatalf("section %d of %v cannot be read, after %d tries", i, c.Pos, s.Retries)
+			}
+			c.Blocks(i).Unpack(blocks[:])
+			c.Biomes(i).Unpack(biomes[:])
+			if s.Blocks != blocks || s.Biomes != biomes {
+				t.Fatalf("another process sees other blocks in section %d of %v", i, c.Pos)
+			}
+			if s.Sky != *c.Levels(world.Sky, i) || s.Glow != *c.Levels(world.Glow, i) {
+				t.Fatalf("another process sees other light in section %d of %v", i, c.Pos)
+			}
+		}
+	}
+	if unlisted < 0 {
+		t.Fatalf("%d chunks more than expected are not listed", -unlisted)
+	}
 }
 
 func (r *realm) isEmpty(t *testing.T) {
@@ -215,7 +284,11 @@ func memoryOfAChunk(t *testing.T) (outside uint64, inside int64) {
 
 // TestWorldInArena runs ticks of parallel edits, light, unloading and loading, and compares the world with a model after each.
 func TestWorldInArena(t *testing.T) {
-	r := newRealm(t, 64<<20)
+	t.Run("alone", func(t *testing.T) { testWorldInArena(t, newRealm(t, 64<<20)) })
+	t.Run("listed", func(t *testing.T) { testWorldInArena(t, newListedRealm(t, 64<<20)) })
+}
+
+func testWorldInArena(t *testing.T, r *realm) {
 	w := r.world(t)
 	model := map[geom.ChunkPos]*chunk{}
 	var workers []*light.Worker
@@ -251,16 +324,24 @@ func TestWorldInArena(t *testing.T) {
 		if t.Failed() {
 			return
 		}
+		r.look(t, w, 1, 0)
 		relight(w, workers, g)
+		r.look(t, w, 1, 0)
 		for range 3 {
 			p := geom.ChunkPos{X: random.Int32N(side), Z: random.Int32N(side)}
 			c := w.Column(p)
 			model[p].check(t, c)
 			c.Compact()
+			r.look(t, w, 1, 0)
 			heights := slices.Clone(c.HeightWords(world.MotionBlocking))
 			im := world.NewImage(c, nil)
 			w.Remove(p)
 			r.arena.Reclaim()
+			if r.seen != nil {
+				if _, _, ok := r.seen.Listed(1, p); ok {
+					t.Fatalf("%v is still listed", p)
+				}
+			}
 			model[p].check(t, im)
 			back := restored(t, w.Dim, im)
 			if !slices.Equal(back.HeightWords(world.MotionBlocking), heights) {
@@ -280,6 +361,8 @@ func TestWorldInArena(t *testing.T) {
 		must(t, again.Add(n))
 	}
 	relight(again, workers, g)
+	r.look(t, w, 1, 0)
+	r.look(t, again, 2, 0)
 	for p := range model {
 		a, b := w.Column(p), again.Column(p)
 		for i := range sections + 2 {
@@ -295,7 +378,11 @@ func TestWorldInArena(t *testing.T) {
 
 // TestWorldInFullArena fills all memory, frees a part of it and goes on.
 func TestWorldInFullArena(t *testing.T) {
-	r := newRealm(t, 16<<20)
+	t.Run("alone", func(t *testing.T) { testWorldInFullArena(t, newRealm(t, 16<<20)) })
+	t.Run("listed", func(t *testing.T) { testWorldInFullArena(t, newListedRealm(t, 16<<20)) })
+}
+
+func testWorldInFullArena(t *testing.T, r *realm) {
 	w := r.world(t)
 	k, g := light.NewWorker(r.rules), new(light.Islands)
 	random := rand.New(rand.NewPCG(2, 2))
@@ -328,7 +415,11 @@ func TestWorldInFullArena(t *testing.T) {
 		model[c.Pos] = want
 		k.Update(w, g.Group(w.Changed())[0])
 		w.ClearChanges()
+		if n%20 == 0 {
+			r.look(t, w, 1, w.Len()/4)
+		}
 	}
+	r.look(t, w, 1, w.Len()/4)
 	if full == 0 {
 		t.Fatal("the arena never was full")
 	}

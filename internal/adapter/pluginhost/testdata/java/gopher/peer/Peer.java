@@ -278,6 +278,9 @@ public final class Peer implements Calls {
                 get(100);
                 return Thread.interrupted();
             }
+            case "worlds" -> {
+                return Worlds.run(a);
+            }
             case "reads" -> {
                 return time(Peer::readSections, arg(a, 1));
             }

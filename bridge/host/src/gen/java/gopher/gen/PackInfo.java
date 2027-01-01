@@ -2,7 +2,9 @@
 
 package gopher.gen;
 
-public record PackInfo(String name, byte[] about, boolean own, boolean enabled, String problem, int source) {
+import java.util.List;
+
+public record PackInfo(String name, byte[] about, boolean own, boolean enabled, String problem, int source, List<String> features) {
     static void write(Out out, PackInfo v) {
         out.str(v.name());
         out.bytes(v.about());
@@ -10,9 +12,10 @@ public record PackInfo(String name, byte[] about, boolean own, boolean enabled, 
         out.bool(v.enabled());
         out.str(v.problem());
         out.u8(v.source());
+        out.list(v.features(), Out::str);
     }
 
     static PackInfo read(In in) {
-        return new PackInfo(in.str(), in.bytes(), in.bool(), in.bool(), in.str(), in.u8());
+        return new PackInfo(in.str(), in.bytes(), in.bool(), in.bool(), in.str(), in.u8(), in.list(In::str));
     }
 }

@@ -427,7 +427,19 @@ func TestRecipes(t *testing.T) {
 		if err := core.RecipeMix("", nil); err != nil {
 			t.Error(err)
 		}
-		r.wantErr("a grid of three", func() error { _, err := core.RecipeCraft(make([]item.Stack, 3)); return err }(), ErrArgument)
+		r.wantErr("a grid of five", func() error { _, err := core.RecipeCraft(make([]item.Stack, 5)); return err }(), ErrArgument)
+		if err := core.RecipeAdd("my:forged", form("smithing_transform", "base", stone, "addition", stone)); err != nil {
+			t.Error(err)
+		}
+		one := r.stones(1)
+		if made, err := core.RecipeCraft([]item.Stack{{}, one, one}); err != nil || made.Recipe != "my:forged" || made.Result.Item != r.item("minecraft:leather_boots") {
+			t.Errorf("a smithing table makes %+v (%v)", made, err)
+		}
+		for _, table := range [][]item.Stack{{one, one, one}, {{}, one, {}}, make([]item.Stack, 3)} {
+			if made, err := core.RecipeCraft(table); err != nil || made.Recipe != "" {
+				t.Errorf("a smithing table makes %+v of %v (%v)", made, table, err)
+			}
+		}
 		if made, err := core.RecipeCraft(make([]item.Stack, 9)); err != nil || made.Recipe != "" {
 			t.Errorf("nothing becomes %+v (%v)", made, err)
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
@@ -124,6 +125,7 @@ func (w *worker) encode(c *cell) {
 		c.frame = w.uncover(c.frame, c) // first, so that nobody sees them wrong through a new hole
 	}
 	c.frame = append(c.frame, c.events...) // before the changes, which bring the latest data of block entities
+	c.events = trimmed(c.events)
 	switch {
 	case c.column == nil:
 	case manyChanged(c.column):
@@ -131,11 +133,15 @@ func (w *worker) encode(c *cell) {
 	default:
 		c.frame = w.changed(c.frame, c)
 	}
-	c.holes = 0
+	c.spectators = false
 	c.tiers = append(c.tiers[:0], tier{math.MaxInt32, len(c.frame)})
 	for _, t := range c.list {
+		if t.height > 0 && t.y != t.entity.Body.Pos.Y {
+			c.limits.moved = append(c.limits.moved, t)
+			t.y = t.entity.Body.Pos.Y
+		}
 		if t.owner != nil && t.owner.spectator {
-			c.holes++
+			c.spectators = true
 		}
 		t.off = len(c.frame)
 		c.frame = append(w.move(c.frame, t), t.others...)
@@ -329,6 +335,8 @@ func (c *cell) told(section int) *world.Cells {
 	return &left
 }
 
+var noData = nbt.NewCompound()
+
 // blocks appends w.cells, which belong to the section y of col, with the data of their block entities.
 func (w *worker) blocks(dst []byte, col *world.Column, y int32) []byte {
 	if len(w.cells) == 1 {
@@ -347,7 +355,11 @@ func (w *worker) blocks(dst []byte, col *world.Column, y int32) []byte {
 			continue
 		}
 		w.special = out.BlockEntityData{Pos: b.Pos, Type: b.Type}
-		if d := clientData(b); d != nil {
+		d := clientData(b)
+		if x, ok := b.Data.(interface{ Shown() bool }); d == nil && ok && x.Shown() {
+			d = noData
+		}
+		if d != nil {
 			w.special.Data = d
 			dst = w.append(dst, &w.special)
 		}

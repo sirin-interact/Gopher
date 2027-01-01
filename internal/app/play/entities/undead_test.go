@@ -1364,6 +1364,39 @@ func TestZombieVillagerIsCured(t *testing.T) {
 	})
 }
 
+// TestCureThanksWhoIsThere cures in a desert. Only the villagers of 26.1 look like those around them then.
+func TestCureThanksWhoIsThere(t *testing.T) {
+	inUndeadLabs(t, "zombie_villager", func(t *testing.T, b *lab) {
+		c := b.blocks.Column(geom.ChunkPos{})
+		b.undeadBiomes(c.Dim)
+		equal(t, "a desert", c.SetBiome(0, 64, 0, b.data.ID(biomes, "minecraft:desert")), true)
+		nether := b.addLevel("minecraft:the_nether", 1)
+		for name, c := range map[string]struct {
+			leaves func(p *Player)
+			want   int32
+		}{
+			"who stays":                 {func(*Player) {}, 125},
+			"who has left":              {b.Leave, 0},
+			"who is in another country": {func(p *Player) { b.Move(p.Entity, Place{Level: nether, Pos: geom.Vec3{Y: 70}}) }, 0},
+		} {
+			p, _ := b.join("Anna", 2.5, 64, 0.5)
+			e, m := b.put("zombie_villager", 0.5, 64, 0.5)
+			x := m.Nature.(*deadVillager)
+			x.Type, x.By, x.Left = b.data.ID(villagerTypes, "minecraft:snow"), p.UUID, 2
+			c.leaves(p)
+			b.until("the cure is over", 5, func() bool { return !alive(e) })
+			to := b.of("villager")[0]
+			equal(t, "thanks for somebody "+name, villagerOf(to).reputation(p.UUID), c.want)
+			look := map[bool]key.Key{true: "minecraft:desert", false: "minecraft:snow"}[b.data.Version.Name == "26.1.2"]
+			equal(t, "look", b.data.Reg[villagerTypes].Key(villagerOf(to).Type), look)
+			b.exit(to, entity.Discarded)
+			if alive(p.Entity) {
+				b.Leave(p)
+			}
+		}
+	})
+}
+
 func TestCureTakesTime(t *testing.T) {
 	inUndeadLabs(t, "zombie_villager", func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 1.5, 64, 0.5)

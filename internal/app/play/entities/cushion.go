@@ -202,7 +202,7 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 		return false
 	}
 	s.play(e, "minecraft:entity.cushion.place", 1, 1, true)
-	s.noise(e, noise.Place)
+	s.noiseBy(e, noise.Place, p.Entity)
 	return true
 }
 
@@ -226,7 +226,11 @@ func (s *Entities) hurtCushion(e *entity.Entity, src Source, amount float32) boo
 	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
 		return false
 	}
-	return s.breakCushion(e, s.wrecker(src), src.By, p)
+	if !s.breakCushion(e, s.wrecker(src), src.By, p) {
+		return false
+	}
+	s.broken(e, src.By)
+	return true
 }
 
 // breakCushion breaks a cushion, which leaves itself, unless somebody objects. p is the player who does it, or nil.

@@ -90,11 +90,16 @@ func TestCloseWithWaitingReaders(t *testing.T) {
 	time.AfterFunc(5*time.Millisecond, func() { close(gate) })
 	must(t, f.Close())
 	canceled := 0
-	for range readers {
-		if err := <-errs; errors.Is(err, context.Canceled) {
-			canceled++
-		} else if err != nil {
-			t.Errorf("got %v", err)
+	for left := readers; left > 0; {
+		select {
+		case err := <-errs:
+			if left--; errors.Is(err, context.Canceled) {
+				canceled++
+			} else if err != nil {
+				t.Errorf("got %v", err)
+			}
+		case <-time.After(time.Millisecond):
+			f.engine.Serve() // one of them may ask only now
 		}
 	}
 	if canceled < readers-6 {

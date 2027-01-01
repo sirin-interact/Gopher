@@ -31,24 +31,24 @@ func TestBellsSwingForAWhile(t *testing.T) {
 	at := p3(0, 0, 0)
 	s.put(at, "bell")
 	swings := func() int64 {
-		left, ok := s.b.Order(s.l.Level, at, "swings", nil)
+		since, ok := s.b.Order(s.l.Level, at, "swings", nil)
 		if !ok {
 			t.Fatal("there is no bell")
 		}
-		return left.(int64)
+		return since.(int64)
 	}
-	if swings() != 0 {
+	if swings() != -1 {
 		t.Error("the bell swings from the start")
 	}
-	if rings, _ := s.b.Order(s.l.Level, at, "ring", nil); rings != true || swings() != bellSwings {
+	if rings, _ := s.b.Order(s.l.Level, at, "ring", nil); rings != true || swings() != 0 {
 		t.Errorf("rings %v, for %d ticks", rings, swings())
 	}
-	s.l.world.Time += 20
-	if swings() != bellSwings-20 {
-		t.Errorf("it swings for %d more ticks", swings())
+	s.l.world.Time += bellSwings - 1
+	if swings() != bellSwings-1 {
+		t.Errorf("it has been swinging for %d ticks", swings())
 	}
-	s.l.world.Time += 100
-	if swings() != 0 {
+	s.l.world.Time++
+	if swings() != -1 {
 		t.Error("the bell never stops")
 	}
 }

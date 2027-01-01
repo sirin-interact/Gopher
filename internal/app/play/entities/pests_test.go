@@ -1182,16 +1182,16 @@ func TestSulfurTraits(t *testing.T) {
 			e, m, x := b.sulfur(block, 0.5, 64, 0.5)
 			near(t, block+" steadiness", m.Value(b.known.steadiness), want.steady)
 			near(t, block+" steadiness in blasts", m.Value(b.data.ID(attributes, "minecraft:explosion_knockback_resistance")), max(want.steady, 0))
-			near(t, block+" bounciness", m.Value(all.bounces), want.bounce)
-			near(t, block+" friction", m.Value(all.slides), want.friction)
-			near(t, block+" drag", m.Value(all.drags), want.drag)
+			near(t, block+" bounciness", m.Value(b.known.bounces), want.bounce)
+			near(t, block+" friction", m.Value(b.known.slides), want.friction)
+			near(t, block+" drag", m.Value(b.known.drags), want.drag)
 			near(t, block+" ahead", x.trait.ahead, want.ahead)
 			near(t, block+" up", x.trait.up, want.up)
 			equal(t, block+" floats", x.trait.floats, want.floats)
 			b.sulfurSpits(e, m)
 			b.pass(2)
 			near(t, "steadiness without "+block, m.Value(b.known.steadiness), 0)
-			near(t, "friction without "+block, m.Value(all.slides), 1)
+			near(t, "friction without "+block, m.Value(b.known.slides), 1)
 			b.Vanish(e)
 		}
 		equal(t, "blue ice freezes", all.of(b.data, b.stack("blue_ice", 1)).freezes, map[bool]float64{false: 0, true: 3}[cold])
@@ -1804,6 +1804,40 @@ type griefs struct {
 }
 
 func (g *griefs) Explode(_ *tick.Level, x Blast) { g.keeps = x.Spares }
+
+// TestSlimesHurtGolemsThatTheyTouch: also when they are after a player, or in the team of the golem. Others they leave alone.
+func TestSlimesHurtGolemsThatTheyTouch(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		side := ""
+		b.env.Team = func(*entity.Entity) string { return side }
+		p, _ := b.join("Anna", 0.5, 70, 0.5)
+		for _, c := range []struct {
+			cube, other string
+			size        int32
+			hunts       bool
+			team        string
+			points      float32
+		}{
+			{"slime", "iron_golem", 2, true, "", 2}, {"slime", "iron_golem", 2, false, "red", 2}, {"slime", "iron_golem", 4, true, "", 4},
+			{"slime", "iron_golem", 1, true, "", 0}, {"magma_cube", "iron_golem", 1, true, "", 3}, {"magma_cube", "iron_golem", 2, true, "", 4},
+			{"slime", "cow", 2, true, "", 0}, {"slime", "villager", 2, true, "", 0}, {"slime", "zombie", 2, true, "", 0}, {"slime", "copper_golem", 2, true, "", 0},
+		} {
+			side = c.team
+			o, was := b.put(c.other, 0.5, 64, 0.5)
+			was.Still = true
+			health := was.Health
+			e, m := b.put(c.cube, 0.5, 64, 0.5)
+			m.Nature.(*Slime).become(b.Entities, e, c.size)
+			if c.hunts {
+				b.aimAt(m, p.Entity)
+			}
+			b.pass(3)
+			equal(t, fmt.Sprintf("points that a %s takes from a %+v", c.other, c), health-was.Health, c.points)
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+		}
+	})
+}
 
 func TestSlimesNeedRoomForALargeOne(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {

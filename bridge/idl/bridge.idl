@@ -89,16 +89,30 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // logic from doing anything. friction and inPeace (whether a mob vanishes in peaceful worlds, as leavesPeace then says) take 0 for what the game does, 1 for
 // never and 2 for always. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
+// exempt has four numbers for the UUID of each of those for whom the opposite is true of what the flag collides says, and the order exempt takes {who, on}.
+// All entities have weight (the speed that they lose in a tick, also those that hover) and gills (1 for those who never drown), wolves wet and allays jukebox
+// (to which they dance). Mobs have alone (ticks without a player, which count three times for some), raiders outside (how often their raid has looked for
+// them in vain), bees stungFor (ticks) and guardians beam ({ticks, lasts}, of which ticks can be changed).
 // Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
 // chunk is not there yet, so its biome does not matter.
+// Animals that a rod steers have boost ({lasts, over} in ticks, of which one can be set), bats flight (the block that they fly to), wandering traders wanders (the
+// one that they walk to) and drinks ({potion, milk}), and fish school ({leader, mates, most}). The orders joinCaravan and joinSchool of entity.order take the
+// number of the animal to follow, -1 for none, and roll 1 to roll an armadillo up and 0 to open it.
+// Dolphins that lead somebody have treasure (the block that they swim to), sniffers explored (a list of {dimension, pos}), witches sips (ticks until what they
+// drink is empty), evokers wool (the number of the sheep that they dye) and cubes roams (0 or 1, whether they hop around with nothing to do). Of the orders
+// provoke takes the number of the player whom a creaking hunts, -1 to let it sleep, disturb {to} of what a warden hears, explore {dimension, pos, on}, drink
+// and swallow an item or nothing for witches and sulfur cubes. canDig and findDig say where a sniffer could dig.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
-// clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
+// clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), begun (0 or 1, whether the spawn has been chosen, of world.get alone), data (the PublicBukkitValues), folder (a path),
 // type (normal, flat, large_biomes or amplified), blockEntities (how many are loaded), and loadedChunks and forcedChunks (long arrays with z in the upper half).
-// viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
+// viewDistance, simulationDistance and autoSave are those of one world, and so is hardcore in worlds of plugins, while those of the level share it. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
 // last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
 // category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
+// dimension of world.get stays the same: scale, logical (the height that portals keep to), infiniburn (a tag of blocks), features (names), and sky, ceiling,
+// still (its time), anchors, raids, zombifies (piglins), hot, structures and bonusChest (0 or 1). defaultClock is the name of a clock, or nothing. clock:NAME has
+// ticks, rate and paused, and world.set takes any of them. noise of world.set is a game event (a number) at x, y and z, by an entity or -1.
 // raids of world.get are compounds with id, omen, center, status, started, spawned, groups, waves, ticks, health, heroes (ids), raiders (numbers of entities)
 // and data. world.set takes omen, groups and data as raid:ID. dragonFight has dragon and the crystals calling and healing (numbers), portal, before, stage and
 // gateways, or nothing where there is no such fight. It takes one of before, stage, call (crystals, none for those around the podium), podium (whether it is
@@ -110,9 +124,13 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // (1 keeps the server from pausing), until the server stops.
 // world.get also has fluid:x,y,z with the id, type, level, source, falling, height and flow of the fluid there, and fluid:x,y,z,id for what another one
 // would be like in that block. Entities can be asked for pushed (IGNORE or BREAK when a piston does not move them), afloat (where a boat is) and
-// caravan (the llamas ahead and behind).
+// caravan (the llamas ahead and behind). tridentDamage is what a trident does, because files of the game have no place for it. Of the orders in entity.order
+// hit lets a projectile hit the entity with a number from where it is, canHit asks whether it hits that one on its way, and goOff lets a thrown potion or a wind charge go off there.
+// Players have leftShoulder and rightShoulder (the saved form of what sits there) and the orders freeShoulder (0 or 1, it answers with the number of what flies
+// off) and mend (points of experience, it answers with those that are left). lie takes forced for a bed that the game would refuse.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), both have forced:x,z (0 or 1), world.set also has refresh (a chunk to send again, as above).
-// tickTimes begin with the newest tick.
+// tickTimes begin with the newest tick. ticking of server.get is 1 while the worlds are at work. respawnWorld is the number of the world where those
+// come back who have no bed, and server.set takes one until the server stops or the world is closed.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
 // another plugin refused. InvInfo.kind is the name of the type of inventory in the API, menu is -1 for one without a window of its own.
 // held of BlockView is the inventory of the block alone, or 0. A copy of the block goes on knowing it when the block has gone.
@@ -139,11 +157,19 @@ struct PlayerInfo { base EntityInfo; name str; profile Profile; locale str; mode
 struct Profile { id uuid; name str; props list<Prop>; }
 struct Prop { name str; value str; sig opt<str>; }
 struct WorldInfo { w world; key str; name str; uuid uuid; env u8; minY i32; maxY i32; seed i64; sea i32; }
+struct ServerSettings {
+    level str; ip str; motd str; listenPort i32; maxPlayers i32; idleTimeout i32; pauseWhenEmpty i32; spawnProtection i32;
+    viewDistance i32; simulationDistance i32; gameMode u8;
+    whitelist bool; enforceWhitelist bool; onlineMode bool; secureChat bool; proxyOnlineMode bool; velocity bool; bungee bool;
+    paused bool; hardcore bool; allowFlight bool; allowNether bool; allowEnd bool;
+}
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; held inv; }
-struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; }
+// spawn is where a new world begins, or nothing for the place that the game would choose. Its number of a world does not matter. With it there is no bonus chest.
+struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; bonusChest bool; hardcore bool; spawn opt<Loc>; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
+struct ObjectiveScore { objective str; score opt<Score>; }
 struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; }
 // A passing modifier is not saved.
 struct AttrMod { key str; amount f64; op u8; passing bool; }
@@ -194,6 +220,7 @@ op 104 server.worlds() -> list<WorldInfo> sync pure T0;
 op 105 server.get(field str) -> nbt sync pure T0;
 op 106 server.commands() -> list<CoreCommand> sync pure T0;
 op 107 server.set(field str, v nbt) main T2;
+op 108 server.settings() -> ServerSettings sync pure T0;
 op 110 block.get(w world, p pos) -> state sync loads T0;
 op 111 block.view(w world, p pos) -> BlockView sync loads T0;
 op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
@@ -224,6 +251,8 @@ op 129 server.playerPlaces(ids list<player>) -> list<Loc> sync pure T0;
 // Rows that need an individual read have id -1.
 struct PlayerAttribute { id player; state AttrState; }
 op 130 server.playerAttributes(ids list<player>, attr i32) -> list<PlayerAttribute> sync pure T1;
+// One network NBT compound per player in request order. Empty bytes mean to ask about that player alone.
+op 135 server.playerData(ids list<player>) -> list<bytes> sync pure T1;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
@@ -316,6 +345,8 @@ op 303 world.rule(w world, rule str) -> str sync pure T2;
 op 304 world.setRule(w world, rule str, v str) -> bool main T2;
 op 305 world.explode(at Loc, power f32, fire bool, breaks bool, source entity) -> bool main T2;
 op 306 world.highest(w world, x i32, z i32, map u8) -> i32 sync loads T2;
+// Chunk coordinates. 256 first free heights relative to the bottom of the world, x varies fastest.
+op 115 world.heightMap(w world, x i32, z i32, map u8) -> list<i32> sync loads T2;
 op 307 world.rayTrace(from Loc, dir vec, dist f64, fluid u8, passable bool, ents bool) -> opt<Hit> sync pure T2;
 struct Hit { p pos; face u8; at vec; id entity; }
 op 308 world.save(w world, flush bool) main T2;
@@ -336,6 +367,8 @@ op 321 entity.effectRemove(id entity, type i32) main T2;
 op 322 entity.ride(id entity, rider entity, on bool) -> bool main T2;
 op 323 entity.equip(id entity) -> list<item> sync pure T2;
 op 324 entity.setEquip(id entity, slot u8, it item, chance f32) sync T2;
+// Consecutive slots starting at first. Drop chances stay unchanged.
+op 284 entity.setGear(id entity, first u8, items list<item>) sync T2;
 op 325 entity.meta(id entity, field str) -> nbt sync pure T2;
 op 326 entity.setMeta(id entity, field str, v nbt) sync T2;
 op 327 entity.launch(id entity, type i32, vel vec) -> entity main T2;
@@ -367,7 +400,7 @@ op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
 // Adds a brewing recipe with input, ingredient and result, or removes it when there is nothing. An empty key removes those of all plugins.
 op 783 recipe.mix(key str, mix opt<nbt>) main T2;
-// What a grid of 4 or 9 places makes, row by row. The recipe is empty when it is nothing.
+// What a grid of 4 or 9 places makes, row by row, or a smithing table of a template, a base and an addition. The recipe is empty when it is nothing.
 struct Crafted { recipe str; result item; }
 op 784 recipe.craft(grid list<item>) -> Crafted sync T2;
 op 348 player.setStat(p player, kind str, key str, v i32) sync T2;
@@ -386,6 +419,8 @@ op 407 board.display(b i32, slot u8, name str) sync T3;
 // The objective in each slot, with an empty name for none.
 op 408 board.displayed(b i32) -> list<str> sync pure T3;
 op 409 board.owners(b i32) -> list<str> sync pure T3;
+// One row per objective, including objectives with no score for this entry.
+op 423 board.scores(b i32, owner str) -> list<ObjectiveScore> sync pure T3;
 op 411 board.score(b i32, objective str, owner str) -> opt<Score> sync pure T3;
 op 412 board.setScore(b i32, s Score, what u8) sync T3;
 // Without an objective all scores of the owner go.
@@ -553,7 +588,8 @@ op 840 world.blast(at Loc, power f32, fire bool, breaks bool, source entity, hur
 // Rare things that an entity or a block does at once. what is a name that the core knows, v and the answer depend on it. Nothing stands for no.
 op 841 entity.order(id entity, what str, v nbt) -> nbt main T3;
 op 842 block.order(w world, p pos, what str, v nbt) -> nbt main loads T3;
-// Looks for something around a place, such as a biome or a structure.
+// Looks for something around a place, such as a biome or a structure. With the occupancy free or taken, interests leaves out the places that no villager
+// can take any more, or that none has.
 op 843 world.find(at Loc, what str, v nbt) -> nbt main T3;
 // Runs a line with the rights of the console and answers what whoever asked was told.
 struct Heard { ok bool; texts list<text>; }
@@ -580,8 +616,8 @@ op 702 structure.renew(ticket i64, file bytes) -> Renewal sync T3;
 // ---- datapacks -------------------------------------------------------------------------------------------------------
 // Reads the datapacks again, in the same way. The file is empty when that worked, and says why it did not otherwise.
 op 703 data.renew(ticket i64) -> Renewal sync T3;
-// source: 0 comes with the game, 1 an experiment of the game, 2 of the world, 3 of a plugin.
-struct PackInfo { name str; about text; own bool; enabled bool; problem str; source u8; }
+// source: 0 comes with the game, 1 an experiment of the game, 2 of the world, 3 of a plugin. features are the names of the experiments that it needs.
+struct PackInfo { name str; about text; own bool; enabled bool; problem str; source u8; features list<str>; }
 // With look, the server looks at the disk again before it answers.
 op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
@@ -690,6 +726,7 @@ op 961 entity.setFight(id entity, pains list<Pain>) main T3;
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
 event 3 PlayerInteract main cancel E0 { p player; action u8; hand u8; held item; block pos; face u8; at vec; mut useBlock u8; mut useItem u8; }
+// A refused move leads back to from. When to was changed as well, it leads there.
 event 4 PlayerMove main cancel E0 { p player; from Loc; mut to Loc; ground bool; }
 event 5 InventoryClick main cancel E0 { p player; view i32; raw i16; click u8; action u8; hotbar i8; current item; cursor item; mut result u8; }
 event 6 BlockBreak main cancel E0 { p player; w world; block pos; s state; mut xp i32; mut drops bool; }
@@ -773,14 +810,16 @@ event 96 ItemSpawn main cancel E2 { id entity; at Loc; it item; }
 event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; action u8; hotbar i8; }
 event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; mut use u8; }
 event 99 PlayerItemConsume main cancel E2 { p player; mut it item; hand u8; mut left opt<item>; }
-event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; }
+// A portal is looked for within search blocks, and the ground for a new one within reach blocks.
+event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; mut reach i32; }
 event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
 event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
 event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
 // client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
 event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
-event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; gateway bool; }
+// Something goes through a portal, which may be one of the End, or is sent elsewhere. Only the portals of the nether have the last two and search.
+event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; gateway bool; end bool; mut create bool; mut reach i32; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
 // The last two count for the next offers of the same window: from how many levels on it refuses, and whether enchantments may get any level.
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; mut materials i32; mut most i32; mut beyond bool; }

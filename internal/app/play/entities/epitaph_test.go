@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -223,6 +224,22 @@ func TestFallsGoOnInOtherWorlds(t *testing.T) {
 		p.Fallen, p.pause = 20, 0
 		b.Hurt(p.Entity, b.Damage(Fall), 1000)
 		equal(t, "message", c.tells(t), "death.fell."+x.want)
+	}
+}
+
+// Measured with a pig that died in the Nether by a player in the Overworld.
+func TestPlacesOfThoseInAnotherLevel(t *testing.T) {
+	b := newLab(t, nil)
+	other := &tick.Level{Index: 1, Dim: &world.Dimension{Key: "minecraft:the_nether", MinY: -64, Sections: 24}, Blocks: entitytest.NewBlocks(b.data, 8)}
+	b.AddLevel(other)
+	p, _ := b.join("Anna", 20.5, 64, 0.5)
+	q, _ := b.join("Bert", 0.5, 64, 0.5)
+	victim := b.Move(q.Entity, Place{Level: other, Pos: q.Body.Pos})
+	c := b.context(victim, Occasion{Source: Source{By: p.Entity, Direct: p.Entity}, ByPlayer: true})
+	for name, who := range map[string]loot.Entity{"this": c.This, "attacker": c.Attacker, "direct": c.Direct, "player": c.Player} {
+		w, _, origin := who.(loot.Placed).Place()
+		equal(t, name+" is looked up where the victim is", w == loot.World(b.roomOf(victim)), true)
+		equal(t, name+" is measured from the victim", origin, victim.Body.Pos)
 	}
 }
 

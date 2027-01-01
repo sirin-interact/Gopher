@@ -64,12 +64,12 @@ func shapeWall(l *level, p pos, s state, side face, _ state) state {
 	}
 	t := l.b.table
 	up := l.get(block.Next(p, geom.Up))
-	lid := t.Walls(up)
+	lid := t.Info(up).Collision
 	for _, d := range block.Sides {
 		height := block.WallNone
 		if l.wallJoins(s, l.get(block.Next(p, d)), d) {
 			height = block.WallLow
-			if block.Covers(wallArms[d], geom.Down, lid, nil) {
+			if t.Hides(lid, geom.Down, &wallArms[d]) {
 				height = block.WallTall
 			}
 		}
@@ -79,15 +79,17 @@ func shapeWall(l *level, p pos, s state, side face, _ state) state {
 }
 
 var (
-	wallArms = [6]block.Rect{
-		geom.North: {A0: 7. / 16, B0: 0, A1: 9. / 16, B1: 9. / 16}, geom.South: {A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 1},
-		geom.West: {A0: 0, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16}, geom.East: {A0: 7. / 16, B0: 7. / 16, A1: 1, B1: 9. / 16},
+	wallArms = [6]block.Patch{
+		geom.North: block.PatchOf(block.Rect{A0: 7. / 16, B0: 0, A1: 9. / 16, B1: 9. / 16}),
+		geom.South: block.PatchOf(block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 1}),
+		geom.West:  block.PatchOf(block.Rect{A0: 0, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16}),
+		geom.East:  block.PatchOf(block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 1, B1: 9. / 16}),
 	}
-	wallMid = block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16}
+	wallMid = block.PatchOf(block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16})
 )
 
 // wallPost tells whether a wall has a post: at corners, ends and crossings, and below things that need one.
-func (l *level) wallPost(s, up state, lid []geom.AABB) bool {
+func (l *level) wallPost(s, up state, lid uint16) bool {
 	t := l.b.table
 	if l.kind(up).is(wall) && t.Is(up, block.Up) {
 		return true
@@ -99,7 +101,7 @@ func (l *level) wallPost(s, up state, lid []geom.AABB) bool {
 	if north == block.WallTall && south == block.WallTall || west == block.WallTall && east == block.WallTall {
 		return false
 	}
-	return t.In(up, l.b.tags.WallPost) || block.Covers(wallMid, geom.Down, lid, nil)
+	return t.In(up, l.b.tags.WallPost) || t.Hides(lid, geom.Down, &wallMid)
 }
 
 func shapeStairs(l *level, p pos, s state, side face, _ state) state {
@@ -302,21 +304,14 @@ func vineHangs(l *level, p pos, s state) bool {
 
 func shapeBell(l *level, p pos, s state, side face, _ state) state {
 	t := l.b.table
-	on := t.Get(s, block.Attachment)
-	if on != block.BellWall && on != block.BellBetween || block.AxisOf(side) != block.AxisOf(t.Facing(s)) {
-		return s
-	}
-	way := t.Facing(s)
-	front, back := l.holds(p, way, block.Full), l.holds(p, block.Opposite(way), block.Full)
-	switch {
-	case front && back:
+	holds := block.Horizontal(side) && l.holds(p, side, block.Full)
+	switch on := t.Get(s, block.Attachment); {
+	case on == block.BellWall && side == block.Opposite(t.Facing(s)) && holds:
 		return t.With(s, block.Attachment, block.BellBetween)
-	case back:
-		return t.Turn(t.With(s, block.Attachment, block.BellWall), block.Opposite(way))
-	case front:
-		return t.With(s, block.Attachment, block.BellWall)
+	case on == block.BellBetween && block.AxisOf(side) == block.AxisOf(t.Facing(s)) && !holds:
+		return t.Turn(t.With(s, block.Attachment, block.BellWall), block.Opposite(side))
 	}
-	return block.Air
+	return s
 }
 
 // shapeAttachedStem lets the tip of a stem without its fruit grow again.
@@ -410,7 +405,7 @@ func shapeSpike(l *level, p pos, s state, side face, _ state) state {
 		return s
 	}
 	t := l.b.table
-	if way := face(t.Get(s, block.Vertical)); !spikeStands(l, p, s) {
+	if way := face(t.Get(s, block.Vertical)); side != way && !spikeStands(l, p, s) {
 		if way == geom.Down && !l.waits(p, s) {
 			l.schedule(p, s, 2)
 		} else if way == geom.Up {

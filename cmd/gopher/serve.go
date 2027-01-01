@@ -61,6 +61,7 @@ type site struct {
 	background *work.JobPool
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
+	listed     *world.Directory // of the chunks in it, nil when the plugins have to ask for every block
 	shares     *mem.Shares
 	files      *provision.Provisioner
 	pack       provision.Pack
@@ -82,10 +83,27 @@ type site struct {
 	again      atomic.Bool      // this program starts once more in its place
 	left       atomic.Bool      // the script for a restart runs already
 	returning  atomic.Pointer[comeback]
-	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
+	keeper     *config.Keeper
+	adopt      func(c *config.Config, noted bool) error // takes over other settings, on the tick goroutine
 	unsettled  atomic.Pointer[[]func() error]
 
 	news atomic.Pointer[string] // about a newer release of Gopher
+}
+
+// openArena makes the memory for the worlds. Where the system can do that, plugins see it, too, and need not ask for every block.
+func (s *site) openArena(limit int64, plugins bool) (err error) {
+	if plugins {
+		s.arena, err = offheap.NewShared[world.Class, world.Ref](limit, world.DirectorySize(limit), s.shares.ArenaResized)
+		if err == nil {
+			s.listed, err = world.NewDirectory(s.arena.Front(), s.arena)
+			return err
+		}
+		if !errors.Is(err, errors.ErrUnsupported) {
+			s.log.Warnf("The plugins cannot see the memory of the worlds and have to ask for every block, which is slower: %v", err)
+		}
+	}
+	s.arena, err = offheap.New[world.Class, world.Ref](limit, s.shares.ArenaResized)
+	return err
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
@@ -100,7 +118,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		return 0, err
 	}
 	s.shares = shares
-	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
+	if err := s.openArena(plan.ArenaLimit(), plugins); err != nil {
 		return 0, err
 	}
 	defer func() {
@@ -135,8 +153,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
-			t.output.Flush(flushTimeout)
-			s.comeBack(code)
+			s.giveUp(code)
 			os.Exit(code)
 		},
 		Watchdog: watchdog(settings.Timeout),
@@ -180,6 +197,15 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	s.comeBack(code)
 	t.again = s.again.Load()
 	return code, nil
+}
+
+// giveUp does what is left to do for a server that does not get to its end any more.
+func (s *site) giveUp(code int) {
+	t := s.terminal
+	t.output.Flush(flushTimeout)
+	_ = t.screen.Close() // before a script gets it
+	s.comeBack(code)
+	t.output.Flush(flushTimeout)
 }
 
 func (s *site) readData() (err error) {

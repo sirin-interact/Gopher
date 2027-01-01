@@ -86,6 +86,13 @@ func (x *Armadillo) save(_ *Entities, c *nbt.Compound) {
 	note(c, "scute_time", x.Scute, x.Scute == 0)
 }
 
+func (x *Armadillo) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Armadillo)
+	if x.Scute = f.Scute; x.State != f.State {
+		x.State, x.Shut, x.left, x.alarm = f.State, f.Shut, f.left, f.alarm
+	}
+}
+
 func (x *Armadillo) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Armadillo", "ARMADILLO_STATE", uint8(x.State))
 }
@@ -225,6 +232,9 @@ func armadilloTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func armadilloLooksOut(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "ARMADILLO_PEEK") }
 
 func armadilloDrops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	if !s.rule(s.Level(e), "minecraft:mob_drops") {
+		return
+	}
 	s.call(e, "scute_drop")
 	for _, st := range s.roll(e, "minecraft:gameplay/armadillo_shed", Occasion{}) {
 		s.shed(e, s.Level(e), e.Body.Pos, s.hopping(), st)
@@ -241,27 +251,38 @@ func armadilloWards(s *Entities, _ *entity.Entity, m *Mob, h *Hit) bool {
 // armadilloWounded opens one that something has burned or the like, and rolls up one that somebody has hit.
 func armadilloWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	x := m.Nature.(*Armadillo)
-	turns := func(to armadilloState) {
-		was := x.State
-		x.State, x.left = to, armadilloTime(to)
-		armadilloTurns(s, e, m, &deed{n: float32(to), at: geom.Vec3{X: float64(was)}})
-	}
 	switch {
 	case m.Dead():
 	case s.data.Tagged(damageTypes, farmDread, h.Type):
 		if x.rolled() {
-			turns(armadilloIdle)
+			s.armadilloBecomes(e, m, x, armadilloIdle)
 		}
 	case LivingOf(h.By) == nil || h.By == e || m.Still || m.Dull: // which could not open again
-	case x.rolled() || m.mind.brain.fears > 0 || m.fluids.Water > 0 || m.fluids.Lava > 0 || e.Vehicle != 0 || s.roomOf(e).leads[e.ID] != nil:
+	case x.rolled() || s.armadilloBalks(e, m):
 		x.alarm = armadilloSafe + 1 // it thinks in this tick, too
 	default:
-		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
-		x.peek = armadilloPeeks + s.rand.Int32N(armadilloPeeksMore)
-		x.alarm = armadilloSafe + 1
-		turns(armadilloRolling)
-		x.left++
+		s.armadilloShuts(e, m, x)
 	}
+}
+
+// armadilloBecomes begins a state on the tick goroutine.
+func (s *Entities) armadilloBecomes(e *entity.Entity, m *Mob, x *Armadillo, to armadilloState) {
+	was := x.State
+	x.State, x.left = to, armadilloTime(to)
+	armadilloTurns(s, e, m, &deed{n: float32(to), at: geom.Vec3{X: float64(was)}})
+}
+
+// armadilloBalks reports whether something keeps an armadillo from rolling up.
+func (s *Entities) armadilloBalks(e *entity.Entity, m *Mob) bool {
+	return m.mind.brain.fears > 0 || m.fluids.Water > 0 || m.fluids.Lava > 0 || e.Vehicle != 0 || s.roomOf(e).leads[e.ID] != nil
+}
+
+func (s *Entities) armadilloShuts(e *entity.Entity, m *Mob, x *Armadillo) {
+	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+	x.peek = armadilloPeeks + s.rand.Int32N(armadilloPeeksMore)
+	x.alarm = armadilloSafe + 1 // it thinks in this tick, too
+	s.armadilloBecomes(e, m, x, armadilloRolling)
+	x.left++
 }
 
 // armadilloBrushed lets a player brush a scute off.

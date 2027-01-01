@@ -153,6 +153,23 @@ func (b *lab) opens(x float64, by *entity.Entity) {
 	b.feeling.Noise(b.level, noise.BlockOpen, geom.Vec3{X: x, Y: 64, Z: 0.5}, by, 0)
 }
 
+func TestKeenFollowsWardensWithinATick(t *testing.T) {
+	inTheLoud(t, func(t *testing.T, b *lab) {
+		first, _, _ := b.warden(0.5, 0.5)
+		if !slices.Equal(b.Keen(b.level), []*entity.Entity{first}) {
+			t.Fatal("the first warden is missing")
+		}
+		b.Dismiss(first)
+		second, _, x := b.warden(1.5, 0.5)
+		b.opens(2.5, nil)
+		if !x.heard.on || !slices.Equal(b.Keen(b.level), []*entity.Entity{second}) {
+			t.Fatal("the new warden missed a noise after the other left")
+		}
+		b.Dismiss(second)
+		equal(t, "after the last warden left", len(b.Keen(b.level)), 0)
+	})
+}
+
 func TestWardenHearsSteps(t *testing.T) {
 	inTheLoud(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 3.5, 64, 0.5)

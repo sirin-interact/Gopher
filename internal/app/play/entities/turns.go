@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -22,6 +24,11 @@ func (x turns) Items(*tick.Tick) int {
 		}
 	}
 	s.turn = append(s.turn[:0], s.players...)
+	for _, p := range s.turn {
+		if r := s.roomOf(p.Entity); r != nil {
+			r.ents.Ready(p.ID)
+		}
+	}
 	s.quiet = append(s.quiet[:0], make([]bool, len(s.turn))...)
 	return (len(s.turn) + playersPerItem - 1) / playersPerItem
 }
@@ -37,8 +44,9 @@ func (x turns) Ahead(_ *tick.Tick, n, item int) {
 	}
 }
 
-func (x turns) Run(*tick.Tick) {
+func (x turns) Run(t *tick.Tick) {
 	s := x.s
+	s.frozen = t.Still
 	for i, p := range s.turn {
 		if !s.quiet[i] && alive(p.Entity) {
 			s.tickPlayer(s.roomOf(p.Entity), p)
@@ -52,7 +60,7 @@ func (x turns) Run(*tick.Tick) {
 func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	e, l, k, now := p.Entity, &p.Living, &s.known, p.Age+1
 	if p.Mode == Spectator || l.Dead() || l.Jumping || l.jumpWait > 0 || p.coasting || p.velocityDue || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 ||
-		l.Fire > 0 || l.Air != l.MostAir() || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
+		l.fitted != l.rev || l.Fire > 0 || l.Air != l.MostAir() || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
 		return false
 	}
 	if n, _ := e.Meta[k.arrows].(int32); n > 0 {
@@ -60,6 +68,9 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	}
 	if !p.dressed || p.worn != (outfit{p.Inventory.Rev(), p.Held}) || l.charms.due(e.Body.Pos) || (now+int32(p.ID))%compassEvery == 0 && s.hasLead(p) ||
 		s.isItem(l.Gear[Head], turtleHelmet) {
+		return false
+	}
+	if slices.ContainsFunc(p.pauses, func(x pause) bool { return x.until <= now }) {
 		return false
 	}
 	food := &p.Food
@@ -109,7 +120,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 
 // finds reports whether there is something that a player may pick up.
 func (s *Entities) finds(r *room, p *Player) (found bool) {
-	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
+	r.ents.OthersNear(r.grasp(p), func(e *entity.Entity) bool {
 		found = gathers(e)
 		return !found
 	})

@@ -383,6 +383,30 @@ func TestLoadingDoesNotChangeChunks(t *testing.T) {
 	}
 }
 
+// TestLoadingOneByOneDoesNotChangeChunks has light that goes around the corner of a chunk which is not there yet.
+func TestLoadingOneByOneDoesNotChangeChunks(t *testing.T) {
+	const side = 3
+	f := newFixture(t, testData(), 0, 4, true)
+	k, r := NewWorker(f.rules), seeded(15, 15)
+	for i := range int32(side * side) {
+		addLandscape(t, f, k, r, i%side, i/side)
+	}
+	settle(k, new(Islands), f.world)
+	for round := range often(20) {
+		again := f.newWorld(t, 0, 4, true)
+		for _, i := range r.Perm(side * side) {
+			p := geom.ChunkPos{X: int32(i % side), Z: int32(i / side)}
+			must(t, again.Add(copyColumn(t, again.Dim, f.world.Column(p), true)))
+			settle(k, new(Islands), again)
+			for c := range again.All() {
+				if c.Dirty || c.Rev != 0 {
+					t.Fatalf("round %d: the light of %v changes when %v comes", round, c.Pos, p)
+				}
+			}
+		}
+	}
+}
+
 func TestLightWithoutLightInTheFile(t *testing.T) {
 	f := newFixture(t, testData(), 0, 4, true)
 	k, r := NewWorker(f.rules), seeded(5, 5)

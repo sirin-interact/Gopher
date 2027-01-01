@@ -86,6 +86,15 @@ func (x *Steed) save(s *Entities, c *nbt.Compound) {
 	c.PutBool("Tame", x.tame()).PutBool("Bred", x.Bred).Put("Temper", x.Temper).PutBool("EatingHaystack", x.poses&steedGrazes != 0)
 }
 
+func (x *Steed) rereads(_ *Entities, fresh nature) {
+	f := fresh.(interface{ self() *Steed }).self()
+	x.Tame.takes(&f.Tame)
+	x.Tamed, x.Bred, x.Temper = f.Tamed, f.Bred, f.Temper
+	if on := f.poses & steedGrazes; on != x.poses&steedGrazes {
+		x.grazes, x.poses = f.grazes, x.poses&^steedGrazes|on
+	}
+}
+
 func (x *Steed) show(s *Entities, e *entity.Entity) {
 	bits := x.poses
 	if x.Tamed || x.owned() {

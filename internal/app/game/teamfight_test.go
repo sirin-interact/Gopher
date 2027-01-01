@@ -13,7 +13,7 @@ func TestIllagersOfTwoTeamsFight(t *testing.T) {
 		r.must("gamemode creative Alice") // or he goes after her
 		r.must("team add red")
 		r.must("team add blue")
-		r.must(`summon vindicator ~ ~ ~ {Johnny:1b}`)
+		r.must(`summon vindicator ~ ~ ~ {Johnny:1b,PersistenceRequired:1b}`)
 		r.must(`summon pillager ~3 ~ ~ {NoAI:1b}`)
 		johnny, pillager := r.being("vindicator"), r.being("pillager")
 		hunts := func() (yes bool) {
@@ -31,7 +31,31 @@ func TestIllagersOfTwoTeamsFight(t *testing.T) {
 		})
 		r.must("team join red @e[type=vindicator]")
 		r.must("team join blue @e[type=pillager]")
+		r.must("tp @e[type=vindicator] ~ ~ ~") // he may have strolled out of sight meanwhile
 		r.until("Johnny hunts an illager of the other team", hunts)
+	})
+}
+
+func TestTeamsDecideWhomTheyPush(t *testing.T) {
+	inHaste(t, 20, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		r.must("summon cow ~ ~ ~ {NoAI:1b}")
+		r.must("summon pig ~ ~ ~ {NoAI:1b}")
+		cow, pig := r.being("cow"), r.being("pig")
+		for _, step := range []struct {
+			line string
+			want bool
+		}{
+			{"team add red", true}, {"team join red @e[type=cow]", true}, {"team modify red collisionRule pushOtherTeams", false}, {"team join red @e[type=pig]", true},
+			{"team modify red collisionRule pushOwnTeam", false}, {"team leave @e[type=pig]", true}, {"team modify red collisionRule never", false}, {"team modify red collisionRule always", true},
+		} {
+			r.must(step.line)
+			r.do(func() {
+				if r.wild().Shove(cow, pig) != step.want || r.wild().Shove(pig, cow) != step.want {
+					t.Errorf("after %q they push each other: %v", step.line, !step.want)
+				}
+			})
+		}
 	})
 }
 

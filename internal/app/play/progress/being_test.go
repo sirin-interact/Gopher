@@ -16,7 +16,7 @@ func TestBeing(t *testing.T) {
 			}
 		})
 		p := s.enter("Alice")
-		b := s.being(p.Entity, p.Body.Pos)
+		b := s.being(p.Entity, s.env.Entities().Level(p.Entity), p.Body.Pos)
 		if b.Flag("is_baby") != wise {
 			t.Errorf("asked %v: a baby %v", wise, !wise)
 		}

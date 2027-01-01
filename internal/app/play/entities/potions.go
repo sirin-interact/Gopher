@@ -300,6 +300,9 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	r, by := s.roomOf(e), s.shooterOf(e, x)
 	at := e.Body.Pos
 	s.happen(r.Level, blockAt(at), "PARTICLES_SPELL_POTION_SPLASH", c.tint)
+	if victim != nil && s.data.Version.Data >= version263 {
+		at = victim.Body.Pos
+	}
 	kind := s.Types.ID("minecraft:area_effect_cloud")
 	if len(c.list) == 0 || kind == registry.None {
 		s.dampen(r, e, x)
@@ -314,7 +317,7 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	cloud.Logic = c
 	c.show(s, cloud)
 	cloud.Dim = r.Level.Dim.Key
-	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) {
+	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) && s.welcome(cloud, r.Level, ByDefault) {
 		s.enter(cloud, r.Level)
 	}
 }

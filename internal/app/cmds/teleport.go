@@ -191,7 +191,8 @@ func (c *Commands) moveAll(targets []*entity.Entity, place func(*entity.Entity) 
 		if to.Level == nil || !inBounds(to.Pos) {
 			return nil, command.Fail("commands.teleport.invalidPosition")
 		}
-		if _, player := c.env.Players.Of(e); !player && e.Removed != entity.Alive { // it goes nowhere, but the answer is the same
+		_, player := c.env.Players.Of(e)
+		if !player && e.Removed != entity.Alive { // it goes nowhere, but the answer is the same
 			moved = append(moved, e)
 			continue
 		} else if !player && !c.reach(to.Level, to.Pos) {
@@ -199,6 +200,9 @@ func (c *Commands) moveAll(targets []*entity.Entity, place func(*entity.Entity) 
 		}
 		to.Rot = geom.Rot{Yaw: float32(wrapDegrees(float64(to.Rot.Yaw))), Pitch: float32(wrapDegrees(float64(to.Rot.Pitch)))}
 		if arrived := c.env.Mover.Teleport(e, to); arrived != nil {
+			if !player {
+				arrived.Body.OnGround, arrived.Next.OnGround = true, true // wherever that is
+			}
 			moved = append(moved, arrived)
 		}
 	}

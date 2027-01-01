@@ -176,9 +176,9 @@
 <text x="690" y="179" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">the real jar, with our</text>
 <text x="690" y="194" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">own code behind it</text>
 <rect x="678" y="226" width="180" height="74" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
-<text x="690" y="246" font-size="13" fill="#1f2328" font-weight="600" text-anchor="start">Copies of sections</text>
-<text x="690" y="263" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">repeated block reads</text>
-<text x="690" y="278" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">without a call</text>
+<text x="690" y="246" font-size="13" fill="#1f2328" font-weight="600" text-anchor="start">The worlds</text>
+<text x="690" y="263" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">blocks, light and biomes</text>
+<text x="690" y="278" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">read in place, no call</text>
 <rect x="678" y="310" width="180" height="82" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
 <text x="690" y="330" font-size="13" fill="#1f2328" font-weight="600" text-anchor="start">Server internals</text>
 <text x="690" y="347" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">official classes, only if</text>

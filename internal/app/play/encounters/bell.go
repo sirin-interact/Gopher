@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -77,6 +78,18 @@ func (s *Service) runBells(l *land) {
 	for _, b := range shown { // somebody who hears of it may ring others
 		s.showRaiders(l, &b)
 	}
+}
+
+// Hums returns for how many ticks a bell has been resonating, or -1 when it does not.
+func (s *Service) Hums(level *tick.Level, at geom.BlockPos) int64 {
+	if l := s.landOf(level); l != nil {
+		for _, b := range l.bells {
+			if b.at == at && b.hums {
+				return max(int64(s.now+bellHums)-int64(b.due), 0)
+			}
+		}
+	}
+	return -1
 }
 
 func (s *Service) showRaiders(l *land, b *bell) {

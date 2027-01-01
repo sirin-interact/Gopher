@@ -34,6 +34,7 @@ type Brewing struct {
 	idle         uint64      // revision of the slots with which nothing can happen
 	checked      uint64      // revision for which can holds
 	can          bool
+	recipes      uint64              // revision of the book for which idle and can hold
 	reach        [3][]inventory.Slot // up, down, sides
 }
 
@@ -53,6 +54,9 @@ func NewBrewing(r *recipe.Book) *Brewing {
 }
 
 func (b *Brewing) Tick() Brewed {
+	if rev := b.book.Rev(); b.recipes != rev {
+		b.recipes, b.idle, b.checked = rev, 0, 0
+	}
 	if b.left == 0 && b.idle == b.Slots.Rev() {
 		return Brewed{}
 	}
@@ -122,6 +126,9 @@ func (b *Brewing) brewable() bool {
 	return b.can
 }
 
+// lastLeaves is the first protocol, that of 26.3, in which the last dragon's breath of a stack leaves its bottle behind.
+const lastLeaves = 777
+
 func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
 	var made [bottles]item.Stack
 	for i := range made {
@@ -139,7 +146,10 @@ func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
 	}
 	used := reagent.Split(1)
 	if spill = remainder(b.book.Items, used); reagent.Empty() {
-		reagent, spill = spill, item.Stack{}
+		if b.book.Items.Data.Version.Protocol >= lastLeaves {
+			reagent = spill
+		}
+		spill = item.Stack{}
 	}
 	b.Slots.Replace(made[0], made[1], made[2], reagent) // at once, or a listener could take a bottle that is about to be brewed
 	return spill, true
@@ -231,6 +241,6 @@ func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 		}
 	}
 	w.numbers = func() []int32 { return []int32{b.left, b.fuel, b.needed, b.full} }
-	w.tune = func(what int, v int32) bool { return tuned(what, v, &b.left, &b.fuel, &b.needed, &b.full) }
+	w.tune = func(what int, v int32) bool { return tuned(b.Slots, what, v, &b.left, &b.fuel, &b.needed, &b.full) }
 	return w
 }

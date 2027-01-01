@@ -33,7 +33,9 @@ func testData() *registry.Data {
 	for _, name := range []key.Key{"minecraft:item", "minecraft:data_component_type"} {
 		d.Reg[name] = things.Reg[name]
 	}
-	itemtest.Files(d, map[string]string{"assets/minecraft/lang/en_us.json": testRules})
+	itemtest.Files(d, map[string]string{"assets/minecraft/lang/en_us.json": testRules, "data/minecraft/dimension_type/the_nether.json": `{"attributes": {
+		"minecraft:gameplay/fast_lava": true, "minecraft:gameplay/water_evaporates": true, "minecraft:gameplay/respawn_anchor_works": true,
+		"minecraft:gameplay/piglins_zombify": false, "minecraft:gameplay/can_start_raid": false}}`})
 	var menu []string
 	for name := range menus {
 		menu = append(menu, string(name[vanillaPrefix:]))
@@ -54,16 +56,24 @@ func testData() *registry.Data {
 	}
 	types := d.Reg["minecraft:dimension_type"]
 	types.Values[0] = nbt.NewCompound().Put("default_clock", "minecraft:overworld")
+	types.Values[1] = nbt.NewCompound().PutBool("has_fixed_time", true).PutBool("has_ceiling", true).Put("infiniburn", "#minecraft:infiniburn_nether")
+	d.Features = []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"}
 
 	serializers := slices.Sorted(maps.Values(serializerOf))
 	serializers = slices.Compact(serializers)
 	d.Enums["EntityDataSerializer"] = serializers
-	health := d.ID("minecraft:attribute", "minecraft:max_health")
+	var measures []string
+	for _, k := range d.Reg["minecraft:attribute"].Keys {
+		measures = append(measures, string(k[vanillaPrefix:]))
+	}
+	itemtest.Registry(d, "minecraft:attribute", append(measures, "scale"))
+	d.Attributes = append(slices.Clone(d.Attributes), registry.Attribute{Default: 1, Min: 0.0625, Max: 16, Synced: true})
+	health, scale := d.ID("minecraft:attribute", "minecraft:max_health"), d.ID("minecraft:attribute", "minecraft:scale")
 	for i := range d.Entities {
 		about := &d.Entities[i]
 		about.TrackRange, about.Interval = 5, 1
 		if about.Key == "minecraft:cow" {
-			about.Attributes = map[registry.ID]float64{health: 10}
+			about.Attributes = map[registry.ID]float64{health: 10, scale: 1}
 			for i := range about.Fields {
 				if f := &about.Fields[i]; f.Class == "Mob" || f.Class == "AgeableMob" {
 					f.Default = []byte{0}
@@ -75,7 +85,7 @@ func testData() *registry.Data {
 			}
 		}
 		if about.Key == "minecraft:player" {
-			about.Attributes[health] = 20
+			about.Attributes[health], about.Attributes[scale] = 20, 1
 		}
 		for k := range about.Fields {
 			about.Fields[k].Serializer = registry.ID(slices.Index(serializers, serializerOf[about.Fields[k].Name]))

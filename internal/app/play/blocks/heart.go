@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -298,8 +299,10 @@ func (l *level) clump(p pos, side face) bool {
 	default:
 		return false
 	}
-	l.set(p, t.Put(s, block.SideProperty(side), true), notify)
+	s = t.Put(s, block.SideProperty(side), true)
+	l.set(p, s, notify)
 	l.sound(p, l.b.data.ID("minecraft:sound_event", "minecraft:block.resin.place"), 1, 1, 0)
+	l.noiseAt(noise.BlockPlace, p, nil, s)
 	return true
 }
 

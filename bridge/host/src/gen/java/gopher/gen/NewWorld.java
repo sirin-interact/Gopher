@@ -2,7 +2,7 @@
 
 package gopher.gen;
 
-public record NewWorld(String key, String name, int env, long seed, String gen, boolean structures) {
+public record NewWorld(String key, String name, int env, long seed, String gen, boolean structures, boolean bonusChest, boolean hardcore, Loc spawn) {
     static void write(Out out, NewWorld v) {
         out.str(v.key());
         out.str(v.name());
@@ -10,9 +10,12 @@ public record NewWorld(String key, String name, int env, long seed, String gen, 
         out.i64(v.seed());
         out.str(v.gen());
         out.bool(v.structures());
+        out.bool(v.bonusChest());
+        out.bool(v.hardcore());
+        out.opt(v.spawn(), Loc::write);
     }
 
     static NewWorld read(In in) {
-        return new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool());
+        return new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool(), in.bool(), in.bool(), in.opt(Loc::read));
     }
 }

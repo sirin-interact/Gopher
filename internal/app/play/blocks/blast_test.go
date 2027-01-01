@@ -141,6 +141,26 @@ func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 	}
 }
 
+// TestFallingBlocksThatLast lets one hover for longer than others stay, and fall out of the world after that.
+func TestFallingBlocksThatLast(t *testing.T) {
+	for _, lasts := range []bool{false, true} {
+		s := newScene(t).floor()
+		s.put(p3(0, 5, 0), "sand")
+		s.run(3)
+		e := s.l.bodies[len(s.l.bodies)-1]
+		s.b.readBody(e, nbt.NewCompound().PutBool(savedLasts, lasts).Put("BlockState", s.b.table.Data.SaveState(e.Logic.(*Falling).State)))
+		s.b.known.hovers, e.Meta = 0, []any{true}
+		e.Body.Vel = geom.Vec3{}
+		if s.run(mostFallen + 5); (e.Removed == entity.Alive) != lasts {
+			t.Errorf("one that lasts: %v is removed: %v", lasts, e.Removed)
+		}
+		e.Body.Pos.Y = float64(s.l.Dim.MinY) - endOfFall - 1
+		if s.run(1); e.Removed == entity.Alive {
+			t.Errorf("one that lasts: %v is there below the world", lasts)
+		}
+	}
+}
+
 func TestBodiesSlideDownHoney(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s := sceneOf(t, d, "minecraft:overworld").floor()
@@ -789,6 +809,12 @@ func TestBedsExplodeInTheNether(t *testing.T) {
 	p := s.player()
 	s.raw(p3(2, 1, 0), "white_bed[part=foot,facing=south]")
 	s.raw(p3(2, 1, 1), "white_bed[part=head,facing=south]")
+	if _, ok := s.b.BedAt(s.l.Level, p3(2, 1, 0)); ok {
+		t.Error("there is a bed to sleep in")
+	}
+	if bed, ok := s.b.AnyBedAt(s.l.Level, p3(2, 1, 0)); !ok || bed.Head != p3(2, 1, 1) { // for a plugin that insists
+		t.Errorf("there is no bed at all: %+v", bed)
+	}
 	p.click(p3(2, 1, 0), geom.Up)
 	if s.crowd.blasts != 1 || len(p.slept) != 0 {
 		t.Errorf("%d explosions", s.crowd.blasts)

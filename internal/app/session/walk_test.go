@@ -382,6 +382,32 @@ func TestFloatingEndsTheSession(t *testing.T) {
 	}
 }
 
+func TestOnlyOthersHoldAPlayerInACrowd(t *testing.T) {
+	r := newRig(t, nil)
+	x := entity.NewIndex("minecraft:overworld")
+	r.game.level.Ents = x
+	c := r.ready("Steve")
+	c.body.Body.Pos = geom.Vec3{X: 8, Y: 80, Z: 8}
+	x.Moved(c.body)
+	for i := range 200 { // enough for the store to cut the chunk into tiles
+		x.Add(&entity.Entity{ID: entity.ID(1000 + i), Type: cowType, Body: entity.Body{Pos: geom.Vec3{X: 1 + float64(i%5), Y: 60, Z: 1}, Size: entity.Size{Width: 0.9, Height: 1.4}}})
+	}
+	if c.stands() {
+		t.Error("nothing is below, but the player stands")
+	}
+	boat := x.ByID(1003)
+	boat.Body.Pos = geom.Vec3{X: 8.5, Y: 78.3, Z: 8}
+	x.Moved(boat)
+	if !c.stands() {
+		t.Error("the player does not stand on what has just come")
+	}
+	boat.Body.Pos.Y = 77
+	x.Stir()
+	if c.stands() {
+		t.Error("the player stands on what has just sunk")
+	}
+}
+
 func TestMovementInboxStillWalksAhead(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.ready("Steve")
@@ -614,6 +640,33 @@ func TestSleepersStayInBed(t *testing.T) {
 	r.step()
 	if c.pos().X != 8 || len(pick[*out.Position](c.read())) != 1 {
 		t.Error("a sleeper walked away")
+	}
+}
+
+// TestRefusedMovesLeadBack: a plugin that refuses a move may say where the player goes back to. That is no teleport of its own.
+func TestRefusedMovesLeadBack(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	r.plugin.teleporting = func(_ *Player, to *Place, why string) bool {
+		t.Errorf("plugins hear of a teleport by %s to %+v", why, to)
+		return true
+	}
+	start, aside := c.pos(), geom.Vec3{X: 6, Y: 64, Z: 7}
+	for _, back := range []geom.Vec3{start, aside} {
+		r.plugin.moving = func(_ *Player, to *Place) bool {
+			if back != start {
+				to.Pos = back
+			}
+			return false
+		}
+		c.moveTo(9, 64, 8)
+		r.step()
+		sent := pick[*out.Position](c.read())
+		if len(sent) != 1 || sent[0].Pos != back || c.pos() != back || c.walk.told != back {
+			t.Fatalf("the player goes back to %v and hears %+v, want %v", c.pos(), sent, back)
+		}
+		c.push(in.TeleportDone{ID: sent[0].ID, Pos: back, Rot: sent[0].Rot})
+		r.step()
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -24,6 +25,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/domain/world/worldtest"
 )
 
 // host has functions of a test in the place of plugins. The tick goroutine calls everything here.
@@ -116,14 +119,12 @@ func startWithPlugins(t *testing.T, d *disk) (*rig, *host) {
 
 func startWithHost(t *testing.T, d *disk, h *host, change func(*Options)) *rig {
 	t.Helper()
-	r := start(t, d, func(o *Options) {
+	return startWith(t, d, func(o *Options) {
 		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
 		if change != nil {
 			change(o)
 		}
-	})
-	h.core = r.API().Core()
-	return r
+	}, func(g *Game) { h.core = g.API().Core() })
 }
 
 // hear keeps the events of a kind. change may be nil and runs before the event is kept.
@@ -594,6 +595,34 @@ func TestPluginsHearOfHands(t *testing.T) {
 	}
 }
 
+// The plugin host has to ask for every block in chunks that it does not find.
+func TestPluginsSeeTheWorlds(t *testing.T) {
+	front := make([]uint64, world.DirectorySize(1<<20)/8)
+	b := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(front))), 8*len(front))
+	h := &host{own: "greet"}
+	r := startWithHost(t, newDisk(testData()), h, func(o *Options) {
+		listed, err := world.NewDirectory(b, o.Slots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Plugins.Worlds = listed
+	})
+	a := r.join("Alice")
+	at := a.at().Chunk()
+	seen, err := worldtest.NewReader(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.do(func() {
+		if _, _, listed := seen.Listed(0, at); !listed {
+			t.Errorf("chunk %v is not listed", at)
+		}
+		if _, _, listed := seen.Listed(1, at); listed {
+			t.Errorf("chunk %v is also listed in the nether", at)
+		}
+	})
+}
+
 func TestPluginsChangeBlocks(t *testing.T) {
 	d := newDisk(testData())
 	r, h := startWithPlugins(t, d)
@@ -650,6 +679,61 @@ func TestPluginsChangeBlocks(t *testing.T) {
 			t.Errorf("the plugins see the window over %+v, %v", info, err)
 		}
 		r.people[0].screen.Close(container.ByPlugin)
+	})
+}
+
+// TestPluginsKeepChestsOfChunksThatLeave has a plugin that holds the inventory of a chest all the time.
+func TestPluginsKeepChestsOfChunksThatLeave(t *testing.T) {
+	d := newDisk(testData())
+	r, _ := startWithPlugins(t, d)
+	at, glass := geom.BlockPos{X: 404, Y: 4, Z: 4}, itemOf(d.data, "minecraft:glass")
+	inside := func(what string, id int32, want ...int32) {
+		t.Helper()
+		all, err := r.API().Core().InvAll(id)
+		var got []int32
+		for _, s := range all {
+			if !s.Empty() {
+				got = append(got, s.Count)
+			}
+		}
+		if !slices.Equal(got, want) || err != nil {
+			t.Errorf("%s the plugin sees %v, %v", what, got, err)
+		}
+	}
+	var id int32
+	r.do(func() {
+		core := r.API().Core()
+		if _, err := core.BlockSet(0, at, stateOf(d.data, "minecraft:chest"), true); err != nil {
+			t.Fatal(err)
+		}
+		id, _ = core.BlockInventory(0, at, true)
+		if err := core.InvSet(id, 3, item.Stack{Item: glass, Count: 7}); err != nil {
+			t.Error(err)
+		}
+		if gone, err := core.WorldChunk(0, at.X>>4, at.Z>>4, false); !gone || err != nil {
+			t.Fatalf("the chunk goes: %t, %v", gone, err)
+		}
+	})
+	r.until("the end of the chunk", func() bool { return !r.hasChunk(at.Chunk()) })
+	r.do(func() {
+		core := r.API().Core()
+		inside("without the chunk", id, 7)
+		if err := core.InvSet(id, 5, item.Stack{Item: glass, Count: 2}); err != nil {
+			t.Error(err)
+		}
+		inside("with the chunk", id, 7, 2)
+		if saved := r.blocks.Saved(r.main().level, at); saved == nil {
+			t.Error("the chest has not come back")
+		} else if list, _ := saved.List("Items"); list.Len() != 2 {
+			t.Errorf("the chest is saved as %v", nbt.Format(saved))
+		}
+		if now, err := core.BlockInventory(0, at, true); now != id || err != nil {
+			t.Errorf("the inventory %d has become %d, %v", id, now, err)
+		}
+		if ok, err := core.BlockBreakNaturally(0, at, item.Stack{}, true); !ok || err != nil {
+			t.Errorf("the chest breaks: %t, %v", ok, err)
+		}
+		inside("once it is broken", id)
 	})
 }
 
@@ -1055,5 +1139,30 @@ func TestPluginsHearOfKeysAndCounts(t *testing.T) {
 	a.settle()
 	for _, c := range (*counts)[2:] {
 		t.Errorf("a step counts as %s", c.Name)
+	}
+}
+
+// TestPluginsLostWhileTwoShareAWindow: Bob has taken what Alice has put into an inventory of a plugin.
+func TestPluginsLostWhileTwoShareAWindow(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a, b := r.join("Alice"), r.join("Bob")
+	alice, bob := a.person(), b.person()
+	r.hold(alice, 0, "minecraft:stone", 10)
+	r.do(func() {
+		shared, _ := h.core.InvCreate(27, -1, text.Plain("Trade"))
+		for _, p := range []*person{alice, bob} {
+			if view, err := h.core.ViewOpen(int32(p.body.ID), shared, text.Plain("Trade")); view <= 0 || err != nil {
+				t.Errorf("a plugin opens window %d: %v", view, err)
+			}
+		}
+	})
+	a.click(-9, in.QuickMove)
+	b.click(0, in.QuickMove)
+	if n := r.carried(bob, "minecraft:stone"); n != 10 {
+		t.Fatalf("Bob has taken %d stones", n)
+	}
+	r.do(r.PluginsLost)
+	if mine, other := r.carried(alice, "minecraft:stone"), r.carried(bob, "minecraft:stone"); mine != 10 || other != 0 {
+		t.Errorf("without the plugins Alice has %d stones and Bob %d, want 10 and 0", mine, other)
 	}
 }

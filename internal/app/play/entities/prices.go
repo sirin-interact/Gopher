@@ -42,6 +42,13 @@ func (s *Entities) reprices(x *Villager) {
 	}
 }
 
+// retells shows a customer offers that have changed.
+func (s *Entities) retells(x *Villager) {
+	if s.byBody[x.customer] != nil && x.Trader.Changed != nil {
+		x.Trader.Changed()
+	}
+}
+
 // haggled ends the special prices of a customer.
 func (s *Entities) haggled(x *Villager) {
 	if !x.Trader.Villager || s.data.Version.Protocol >= pricesStay {
