@@ -12,7 +12,7 @@ import (
 const (
 	phantomBase  = 6 // damage of larger ones besides their size
 	phantomMost  = 64
-	phantomGrows = 0.2 // of the smallest for each point of its size
+	phantomGrows = 0.15 // of the smallest for each point of its size
 
 	phantomSight = 64.0
 	phantomCats  = 16.0 // blocks that it keeps away from them

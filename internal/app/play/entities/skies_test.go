@@ -386,16 +386,15 @@ func TestWhereBatsAppear(t *testing.T) {
 func TestPhantomSizes(t *testing.T) {
 	inEverySky(t, "phantom", func(t *testing.T, b *lab, _ *testSky) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
-		for _, size := range []int32{0, 1, 5, 64} {
+		for _, size := range []int32{0, 1, 5, 20, 64} {
 			for _, name := range []string{"size", "Size"} {
 				e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:phantom").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 80, Z: 0.5})).Put(name, size).Put("AX", int32(3)).Put("AY", int32(90)).Put("AZ", int32(-4)))
 				if err != nil {
 					t.Fatal(err)
 				}
 				m := e.Logic.(*Mob)
-				if d := float64(e.Body.Size.Height) - (0.5 + 0.1*float64(size)); math.Abs(d) > 1e-4 {
-					t.Errorf("size %d is %v high", size, e.Body.Size.Height)
-				}
+				near(t, "width", float64(e.Body.Size.Width), 0.9+0.135*float64(size))
+				near(t, "height", float64(e.Body.Size.Height), 0.5+0.075*float64(size))
 				damage := float32(6 + size)
 				if size == 0 {
 					damage = 2
