@@ -47,6 +47,9 @@ func TestExperienceOrbNumbers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if e.Body.Vel == (geom.Vec3{}) {
+			t.Error("the orb does not hop")
+		}
 		orb := e.Logic.(*entities.Orb)
 		for _, n := range []int32{70000, 0, -1, math.MaxInt32, math.MinInt32, 4} {
 			if err := core.EntitySetMeta(id, "DATA_VALUE", n); err != nil {
