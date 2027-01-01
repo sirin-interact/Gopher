@@ -91,7 +91,7 @@ func bearRemembers(rank int8) goal {
 		if o == nil {
 			return false
 		}
-		if l := LivingOf(o); l == nil || l.Dead() {
+		if l := LivingOf(o); l == nil || l.Dead() && t.w.s.rule(t.w.room.Level, "minecraft:forgive_dead_players") {
 			x.calmsDown()
 			return false
 		}
