@@ -124,6 +124,23 @@ type Painter interface {
 
 var ErrUnsaved = errors.New("a chunk is missing")
 
+// Sketcher does what a Painter does in chunks that are in memory, without the disk and within microseconds for a single tree. Only some
+// generators can. An error that wraps errors.ErrUnsupported means that this painting is for a Painter, and ErrUnsaved that it would reach into a
+// chunk that is not loaded, which a Painter may find on the disk.
+type Sketcher interface {
+	Sketch(ctx context.Context, d *world.Dimension, o Painting, look Look) (*Painted, error)
+}
+
+// Look shows chunks, nil for each one that is not loaded. What it returns may not change until the painting is done.
+type Look func(ctx context.Context, at []geom.ChunkPos) ([]Scene, error)
+
+// Scene is a chunk that is only looked at: a column, for somebody on the tick goroutine, or an image of one. Section 0 has no blocks.
+type Scene interface {
+	Blocks(section int) world.Packed
+	Biomes(section int) world.Packed
+	HeightWords(kind uint8) []uint64
+}
+
 // ErrWritten is what the game has against the definition of a Painting.
 type ErrWritten string
 
