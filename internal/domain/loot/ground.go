@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -15,24 +16,24 @@ type Roomy interface{ Unobstructed(geom.BlockPos) bool }
 // Ground is what an enchantment puts in the place of blocks.
 type Ground struct {
 	Offset geom.BlockPos
-	Disk   bool  // all blocks within Radius, else a single one
-	Radius int32 // blocks
-	Height int32
+	Disk   bool    // all blocks within Radius, else a single one
+	Radius int32   // blocks
+	Height int32   // 1 or more for a single layer, and each step below 1 adds one underneath
 	Event  key.Key // that sculk hears, may be empty
 
-	becomes func(d *registry.Data, old registry.State) (registry.State, bool)
+	becomes stateSource
 	fits    groundTest // nil for everywhere
 }
 
 type groundTest func(w World, at geom.BlockPos) bool
 
 // At returns what becomes of a block at a place. It is false when that stays as it is.
-func (g *Ground) At(d *registry.Data, w World, at geom.BlockPos) (registry.State, bool) {
+func (g *Ground) At(r enchant.Rand, w World, at geom.BlockPos) (registry.State, bool) {
 	old, ok := w.Block(at)
 	if !ok || g.fits != nil && !g.fits(w, at) {
 		return 0, false
 	}
-	now, ok := g.becomes(d, old)
+	now, ok := g.becomes(r, w, at)
 	return now, ok && now != old
 }
 
@@ -43,22 +44,6 @@ func readSpot(n datafile.Node) (p geom.BlockPos) {
 		n.Failf("want three numbers")
 	}
 	return p
-}
-
-// newState reads a block that is always the same, in the grammar of any version.
-func (p *parser) newState(n datafile.Node) registry.State {
-	if inner := n.Field("state"); inner.Present() {
-		if kind := n.Field("type").Name(); kind != "minecraft:simple_state_provider" {
-			n.Failf("unknown choice of a block %q", kind)
-			return 0
-		}
-		return p.oneState(inner)
-	}
-	if n.IsText() {
-		n.Failf("want a block, not the name of a file")
-		return 0
-	}
-	return p.oneState(n)
 }
 
 // oneState reads the state of a block, which may be just the name of that block.
@@ -106,15 +91,16 @@ func (p *parser) ground(n datafile.Node, kind string) (func(level int32) *Ground
 		for i, name := range names {
 			set = append(set, property{name, values[i].Text()})
 		}
-		g.becomes = func(d *registry.Data, old registry.State) (registry.State, bool) {
+		d := p.items.Data
+		g.becomes = func(_ enchant.Rand, w World, at geom.BlockPos) (registry.State, bool) {
+			s, ok := w.Block(at)
 			for _, x := range set {
-				old, _ = d.BlockOf(old).With(old, x.name, x.value)
+				s, _ = d.BlockOf(s).With(s, x.name, x.value)
 			}
-			return old, true
+			return s, ok
 		}
 	} else {
-		s := p.newState(n.Field("block_state"))
-		g.becomes = func(*registry.Data, registry.State) (registry.State, bool) { return s, true }
+		g.becomes = p.states(n.Field("block_state"))
 	}
 	radius, height := func(int32) float32 { return 0 }, func(int32) float32 { return 0 }
 	if g.Disk = kind == "minecraft:replace_disk"; g.Disk {
@@ -122,7 +108,7 @@ func (p *parser) ground(n datafile.Node, kind string) (func(level int32) *Ground
 	}
 	return func(level int32) *Ground {
 		x := g
-		x.Radius, x.Height = min(int32(radius(level)), widestDisk), min(int32(height(level)), widestDisk)
+		x.Radius, x.Height = min(int32(radius(level)), widestDisk), max(int32(height(level)), -widestDisk)
 		return &x
 	}, n.Err() == nil
 }
