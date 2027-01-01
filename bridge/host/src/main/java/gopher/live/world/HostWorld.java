@@ -205,7 +205,7 @@ public abstract class HostWorld implements World {
     }
 
     /** Plugins often keep a world that is closed. Like on a real server it answers, but nothing that they do to it matters. */
-    private <T> T ask(Supplier<T> question, T gone) {
+    final <T> T ask(Supplier<T> question, T gone) {
         HostWorld now = Live.worlds().byId(id());
         if (now != null && now != this) {
             return gone; // its number belongs to another one

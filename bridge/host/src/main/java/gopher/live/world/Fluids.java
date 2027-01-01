@@ -23,7 +23,7 @@ public final class Fluids {
 
     private static Compound look(HostWorld world, int x, int y, int z, String instead) {
         if (!world.isChunkLoaded(x >> 4, z >> 4)) {
-            world.loadChunk(x >> 4, z >> 4, true);
+            world.ask(() -> world.stateAt(x, y, z), 0); // brings the chunk, also for other threads than that of the server
         }
         return world.field("fluid:" + x + ',' + y + ',' + z + instead) instanceof Compound known ? known : Compound.EMPTY;
     }

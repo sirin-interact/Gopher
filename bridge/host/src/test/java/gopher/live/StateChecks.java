@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
@@ -466,7 +467,7 @@ final class StateChecks {
     }
 
     /** A fluid is the same everywhere, but where it stands and runs depends on the blocks around. */
-    public static void fluidsAreNamed() {
+    public static void fluidsAreNamed() throws InterruptedException {
         fluid("fluid:1,64,1", Compound.builder().put("id", 3).put("type", "minecraft:water").put("level", 6).put("source", (byte) 0).put("falling", (byte) 1).build());
         fluid("fluid:2,64,1,3", Compound.builder().put("height", 1f).put("flow", List.of(0.0, -1.0, 0.0)).build());
         fluid("fluid:3,64,1", Compound.builder().put("id", 1).put("type", "minecraft:water").put("level", 8).put("source", (byte) 1).build());
@@ -479,6 +480,9 @@ final class StateChecks {
         holds(spring.isSource() && spring instanceof FallingFluidData still && !still.isFalling() && !(spring instanceof FlowingFluidData), spring + " is a spring");
         FluidData none = world().getFluidData(4, 64, 1);
         same(List.of(Fluid.EMPTY, 0, false), List.of(none.getFluidType(), none.getLevel(), none.isSource()));
+        fluid("fluid:4000,64,1", Compound.of("type", "minecraft:lava"));
+        holds(!world().isChunkLoaded(250, 0), "nobody has been there");
+        elsewhere(() -> same(Fluid.LAVA, world().getFluidData(4000, 64, 1).getFluidType()));
     }
 
     private static void fluid(String field, Compound about) {

@@ -164,7 +164,7 @@ func pushedView(_ *API, e *entity.Entity) any {
 	switch {
 	case e.Body.Size == (entity.Size{}), hangs && h.Fixed:
 		return "IGNORE"
-	case e.Body.Hold != nil:
+	case e.Body.Hold != nil && entities.LivingOf(e) == nil: // a shulker holds on as well, but it is moved
 		return "BREAK"
 	}
 	return nil

@@ -1043,6 +1043,7 @@ func TestWhatPistonsDo(t *testing.T) {
 	}{
 		"a usual one": {&entity.Entity{Body: body}, nil}, "one without a body": {&entity.Entity{}, "IGNORE"},
 		"a painting": {&entity.Entity{Body: hung, Logic: &entities.Hanging{}}, "BREAK"}, "a fixed frame": {&entity.Entity{Body: hung, Logic: &entities.Hanging{Fixed: true}}, "IGNORE"},
+		"a knot": {&entity.Entity{Body: hung, Logic: &entities.Knot{}}, "BREAK"}, "a shulker": {&entity.Entity{Body: hung, Logic: &entities.Mob{}}, nil},
 	} {
 		if got := pushedView(nil, x.e); got != x.want {
 			t.Errorf("a piston and %s: %v, want %v", what, got, x.want)
