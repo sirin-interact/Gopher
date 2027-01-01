@@ -148,14 +148,18 @@ func (j *job) lay(t *template, how posture, at geom.BlockPos, procs []processor,
 // take asks the processors about each block of the template and keeps those that come, in the order of the cells.
 func (j *job) take(t *template) {
 	s, at := &j.scratch, j.at
-	palette := s.palette
+	palette, jigsaws := s.palette, t.jigsaws
 	for i := range t.Cells {
 		c := &t.Cells[i]
+		var says *jigsawCell
+		if len(jigsaws) > 0 && int(jigsaws[0].cell) == i {
+			says, jigsaws = &jigsaws[0], jigsaws[1:]
+		}
 		// The block that the processors see is in the scratch and filled again for each cell, since a processor may keep it.
 		from := s.how.block(c.At)
 		b := &s.block
 		b.at = geom.BlockPos{X: from.X + at.X, Y: from.Y + at.Y, Z: from.Z + at.Z}
-		b.state, b.data = uint16(palette[c.Kind]), c.Data
+		b.state, b.data, b.says = uint16(palette[c.Kind]), c.Data, says
 		// Blocks outside of the chunk go away at once where no processor looks at them.
 		if !s.whole && !j.box.side(b.at.X, b.at.Z) {
 			continue
@@ -195,7 +199,8 @@ func (j *job) putDown(t *template) {
 			continue
 		}
 		if b.data != nil && a.Tall[state] {
-			data := b.data.Copy()
+			// What a block holds goes by the block that came, and not by the one of the template: a barrel that a rule made of a chest is one (jig64.py).
+			data := b.data.Copy().Put("id", string(p.Data.Reg["minecraft:block_entity_type"].Key(p.Data.Blocks[a.Block(state)].Entity)))
 			if p.containers.Has(state) {
 				if seed := j.r.Long(); data.Has("LootTable") { // others take their number too, but nobody keeps it
 					data.Put("LootTableSeed", seed)
@@ -210,7 +215,7 @@ func (j *job) putDown(t *template) {
 			s.wet = append(s.wet, at)
 		} else if p.mayWet[state] {
 			if before.Source && j.isWater(before) {
-				a.Set(at.X, at.Y, at.Z, p.wettable[state])
+				j.drench(at, state, before)
 			} else if !before.Source {
 				s.thirst = append(s.thirst, at)
 			}
@@ -238,6 +243,13 @@ func (j *job) isWater(f *registry.FluidState) bool {
 	return j.a.Table.Liquid(f.Block) == block.Water
 }
 
+// drench puts water into a block. The water is looked at once the chunk is part of the world, which it is not in blocks that came with water of their own:
+// so it was with all 939 blocks that took water and none of 4,556 that had it (jig68.py).
+func (j *job) drench(at geom.BlockPos, state uint16, f *registry.FluidState) {
+	j.a.Set(at.X, at.Y, at.Z, j.p.wettable[state])
+	j.a.Later(at.X, at.Y, at.Z, true, f.Fluid, 0)
+}
+
 // soak lets water run from its sources into blocks of the template beside them. The blocks that are still thirsty stay in the scratch and
 // are looked at again, so that nothing is made for each of them.
 func (j *job) soak() {
@@ -257,8 +269,7 @@ func (j *job) soak() {
 				}
 			}
 			if f.Source && j.isWater(f) {
-				st := registry.State(j.a.Get(at.X, at.Y, at.Z))
-				j.a.Set(at.X, at.Y, at.Z, uint16(j.a.Table.Put(st, block.Waterlogged, true)))
+				j.drench(at, j.a.Get(at.X, at.Y, at.Z), f)
 				again = true
 			} else {
 				left = append(left, at)

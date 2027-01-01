@@ -218,10 +218,12 @@ func (p *Planner) readSingle(e *element, f *elementFile) error {
 	if err != nil {
 		return err
 	}
+	// Markers of a single piece go away before jigsaw blocks give what they say, and those of an older one at the end, with the air and with what
+	// the rules have made of other blocks. The ground counts for a piece that follows it after the rules, which see the old place.
 	if e.kind == "single" {
 		e.procs = append(e.procs, p.noMarkers)
 	}
-	e.procs = append(append(e.procs, replaceJigsaws{p.book}), own...)
+	e.procs = append(append(e.procs, unveil{}), own...)
 	if !e.rigid {
 		e.procs = append(e.procs, gravity{feature.SurfaceOfGround, -1})
 	}

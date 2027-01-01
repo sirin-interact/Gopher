@@ -170,3 +170,34 @@ func Anything(f *Facts) Rule {
 	s := f.Blocks(nil)
 	return Rule{stateRule{f.merge(s, s, func(uint64, uint64) uint64 { return ^uint64(0) })}}
 }
+
+// Within returns the states that a rule may hold for. It takes no random number for others.
+func (b *Book) Within(r Rule) *Set {
+	switch of := r.of.(type) {
+	case stateRule:
+		return of.in
+	case *chanceRule:
+		return of.in
+	}
+	return b.Blocks(nil).not()
+}
+
+// Always reports whether a rule holds for every state, without a random number.
+func (b *Book) Always(r Rule) bool {
+	of, ok := r.of.(stateRule)
+	return ok && !slices.ContainsFunc(of.in.words, func(w uint64) bool { return ^w != 0 })
+}
+
+// Either returns the states of both sets.
+func (b *Book) Either(p, q *Set) *Set {
+	return b.merge(p, q, func(a, c uint64) uint64 { return a | c })
+}
+
+// not returns all states that are not in a set.
+func (s *Set) not() *Set {
+	n := &Set{make([]uint64, len(s.words))}
+	for i, w := range s.words {
+		n.words[i] = ^w
+	}
+	return n
+}
