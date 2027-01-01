@@ -54,7 +54,7 @@ Plugins go into the folder `plugins`. Restart the server after a change.
 3. Start it instead of the jar. The old start line can stay: `./gopher java -Xmx4G -jar paper.jar nogui` works, and `-Xmx4G` is the memory of the plugins.
 
 `eula.txt`, settings, operators, whitelist, bans, worlds and plugins are used as they are.
-Before Gopher changes anything in the main world, it copies it to `.gopher/backups`. If the world is from an older version, it is converted. Then Gopher writes `.gopher/report.txt`: what has changed, which plugins may have trouble, which of your settings have no effect and how to go back.
+Before Gopher changes anything in the main world, it copies it to `.gopher/backups`. If the world is from an older version, it is converted, and files in the Linear format of some forks become `.mca` files. Then Gopher writes `.gopher/report.txt`: what has changed, which plugins may have trouble, which of your settings have no effect and how to go back.
 
 The folder `plugins` is in no backup of Gopher. Plugins write to their own files there, so keep your copy from step 1.
 

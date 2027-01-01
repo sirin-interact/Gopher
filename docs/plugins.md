@@ -2,7 +2,7 @@
 
 - [What a plugin runs on](#what-a-plugin-runs-on)
 - [Recognising Gopher](#recognising-gopher)
-- [What is missing](#what-is-missing)
+- [What the log says](#what-the-log-says)
 - [Server internals](#server-internals)
 - [Testing](#testing)
 
@@ -12,8 +12,8 @@ Plugins run in a JVM of their own, on Java 25 or newer and with the `paper-api` 
 
 - `plugin.yml` and `paper-plugin.yml` work, with bootstrappers, loaders and libraries.
 - Events, scheduler, commands, services, permissions and configuration behave as on Paper. As there, use the world only on the server thread.
-- A call into the server costs more than a method call, usually less than a microsecond. Repeated reads of blocks in a chunk section are answered inside of the JVM.
-- `/reload` does not exist. If the JVM ends, for example from a lack of memory, Gopher saves, disconnects the players, starts it again and enables all plugins anew.
+- Blocks, biomes and light of loaded chunks are read from the memory of the server, on every thread and without a call. On Windows the first reads of a chunk section are calls. Other calls into the server cost more than a method call, usually less than a microsecond.
+- `/reload` does not load plugins again. If the JVM ends, for example from a lack of memory, Gopher saves, disconnects the players, starts it again and enables all plugins anew.
 
 | Minecraft | `paper-api` |
 |---|---|
@@ -35,7 +35,7 @@ boolean gopher = ServerBuildInfo.buildInfo().brandId().asString().equals("gopher
 
 `ServerBuildInfo.isBrandCompatible(ServerBuildInfo.BRAND_PAPER_ID)` is true, so a plugin that asks for Paper this way gets what it wants. `Bukkit.getName()` returns `Gopher`. `Bukkit.getVersion()` and `getBukkitVersion()` have the form of Paper, with the build of `paper-api` in them.
 
-## What is missing
+## What the log says
 
 When your plugin loads, the log says how it fits:
 

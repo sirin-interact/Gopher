@@ -12,7 +12,7 @@ Gopher reads the files of a Paper server where they are: `server.properties`, `b
 
 It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays, except that `/whitelist on`, `/setidletimeout` and the like are noted in `server.properties`. Restart the server after a change of a file. `/paper reload` and `/spigot reload` read the settings again too, as far as they can change while the server runs.
 
-`difficulty` and `hardcore` only count for new worlds. A hardcore world is always hard, and who dies comes back as a spectator. A single world that a plugin has made hardcore only says so to plugins, as on Paper.
+`difficulty` and `hardcore` only count for new worlds. The Nether, the End and the worlds of datapacks have a difficulty of their own, as on Paper, so `/difficulty` counts for the world in which it is used. A hardcore world is always hard, and who dies comes back as a spectator. A single world that a plugin has made hardcore only says so to plugins, as on Paper.
 
 Since Minecraft 26.4 Paper has everything of `bukkit.yml` and `spigot.yml` in its own two files. Once `paper-global.yml` is that new, Gopher ignores the old files, as Paper does.
 
