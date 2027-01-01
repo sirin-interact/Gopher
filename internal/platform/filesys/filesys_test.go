@@ -68,12 +68,24 @@ func TestReadWaits(t *testing.T) {
 	if err := os.Mkdir(name, 0o755); err != nil { // which cannot be read as a file
 		t.Fatal(err)
 	}
+	// Publish a complete file. Read could otherwise open it between creation and the first write.
+	if err := os.WriteFile(name+".ready", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	replaced := make(chan error, 1)
 	time.AfterFunc(20*time.Millisecond, func() {
-		_ = os.Remove(name)
-		_ = os.WriteFile(name, []byte("x"), 0o644)
+		err := Rename(name, name+".old")
+		if err == nil {
+			err = Rename(name+".ready", name)
+		}
+		replaced <- err
 	})
-	// Between the two there is no file, which ends the wait.
-	if content, err := Read(name); err != nil && !errors.Is(err, fs.ErrNotExist) || err == nil && string(content) != "x" {
+	// Between the two renames there is no file, which ends the wait.
+	content, err := Read(name)
+	if change := <-replaced; change != nil {
+		t.Fatal(change)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) || err == nil && string(content) != "x" {
 		t.Errorf("read %q, %v", content, err)
 	}
 }
