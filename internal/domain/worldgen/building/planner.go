@@ -407,7 +407,11 @@ func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
 	if !ok {
 		return nil
 	}
-	pieces := build()
+	return start(k, build(), x, z)
+}
+
+// start makes a structure of its pieces, or nil when there are none.
+func start(k *kind, pieces []Piece, x, z int32) *Start {
 	if len(pieces) == 0 {
 		return nil
 	}

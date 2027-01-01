@@ -109,7 +109,7 @@ func (p *templePiece) Box() Box { return p.box }
 func (p *templePiece) place(j *job) { p.stand(j) }
 
 // stand finds the height once, from the ground where the building is met first, and puts down what is drawn of it. It returns the box where the
-// building stands.
+// building stands. Leaves do not count as ground, which only living land tells (measured with src/measure/dra_sink.py of the oracle).
 func (p *templePiece) stand(j *job) (Box, bool) {
 	s := p.of.shape
 	if s == nil {
@@ -120,7 +120,7 @@ func (p *templePiece) stand(j *job) (Box, bool) {
 		sum, n, lowest := int32(0), int32(0), j.a.Top
 		for z := b.Z0; z <= b.Z1; z++ {
 			for x := b.X0; x <= b.X1; x++ {
-				h := j.a.Height(feature.Blocking, x, z)
+				h := j.a.Height(feature.BlockingNoLeaves, x, z)
 				sum, n, lowest = sum+h, n+1, min(lowest, h)
 			}
 		}

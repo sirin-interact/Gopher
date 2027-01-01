@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -52,6 +53,7 @@ type Generator struct {
 	mixed  int64 // the seed as it spreads those to the blocks
 
 	planner *building.Planner // nil without structures
+	drawer  *Drawer
 	starts  [startsWide * startsWide]atomic.Pointer[begun]
 }
 
@@ -188,21 +190,23 @@ func open(o Options) (*Generator, error) {
 		}
 		lists = append(lists, list)
 	}
+	g.otherBiomes(all)
 	if g.plan, err = book.Plan(lists); err != nil {
 		return nil, err
 	}
 	if g.ground, err = w.NewDimension(o.Height, source, all, func(b uint16) []*terrain.Carver { return g.biomes[b].carvers }); err != nil {
 		return nil, err
 	}
+	has := make([]bool, len(reg.Keys))
+	for _, id := range used {
+		has[id] = true
+	}
+	structures := building.Options{
+		Seed: o.Seed, Data: o.Data, Files: o.Files, Book: book, Bottom: o.Bottom, Height: o.Height, Deep: min(o.Height, w.Top-w.Bottom), SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] }, Unfinished: o.Unfinished,
+	}
+	g.drawer = &Drawer{o: structures, area: g.area}
 	if len(o.Structures) > 0 {
-		has := make([]bool, len(reg.Keys))
-		for _, id := range used {
-			has[id] = true
-		}
-		g.planner, err = building.NewPlanner(building.Options{
-			Seed: o.Seed, Data: o.Data, Files: o.Files, Book: book, Bottom: o.Bottom, Height: o.Height, Deep: min(o.Height, w.Top-w.Bottom), SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
-			Unfinished: o.Unfinished,
-		}, o.Structures)
+		g.planner, err = building.NewPlanner(structures, o.Structures)
 		if err != nil {
 			return nil, err
 		}
@@ -213,6 +217,20 @@ func open(o Options) (*Generator, error) {
 		g.planner.Prepare(land{h, g})
 	}
 	return g, nil
+}
+
+// otherBiomes learns how warm those are that the dimension is not made with. Somebody may put them into its land later, and draw there then. One
+// that cannot be read stays as if it were cold.
+func (g *Generator) otherBiomes(names []string) {
+	for i, name := range names {
+		if slices.Contains(g.used, uint16(i)) {
+			continue
+		}
+		var f biomeFile
+		if raw, err := g.o.Files.JSON("biome", name); err == nil && json.Unmarshal(raw, &f) == nil {
+			g.biomes[i].warmth, g.biomes[i].freezes = f.Temperature, f.Modifier == "frozen"
+		}
+	}
 }
 
 // land answers what structures ask.
@@ -330,6 +348,9 @@ func (g *Generator) NewMaker() (*Maker, error) {
 	return &Maker{g: g, ground: m, land: land{h, g}}, err
 }
 
+// Land answers what structures ask, for the same goroutine.
+func (m *Maker) Land() building.Land { return m.land }
+
 // Starts returns the structures that begin in a chunk.
 func (m *Maker) Starts(x, z int32) []*building.Start {
 	if m.g.planner == nil {
@@ -426,8 +447,7 @@ func (m *Maker) Ground(x, z int32) *feature.Chunk {
 	return c
 }
 
-func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
-	g := m.g
+func (g *Generator) area(chunks [9]*feature.Chunk) *feature.Area {
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
 	a.Warm = g.warmth
 	a.Roof = min(a.Top, g.ground.Top)
@@ -444,7 +464,7 @@ func (m *Maker) Fit(chunks [9]*feature.Chunk) {
 	if len(c.Loose) == 0 {
 		return
 	}
-	a := m.area(chunks)
+	a := m.g.area(chunks)
 	for _, p := range c.Loose {
 		a.Fit(p.X, p.Y, p.Z)
 	}
@@ -454,7 +474,7 @@ func (m *Maker) Fit(chunks [9]*feature.Chunk) {
 // Decorate puts the features of the middle chunk into it and those around. chunks has them by z and x from the lowest.
 func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
 	g := m.g
-	a := m.area(chunks)
+	a := g.area(chunks)
 	var before func(step int, w *random.WorldGen, seed int64)
 	if g.planner != nil {
 		starts := m.Structures(a.X, a.Z)

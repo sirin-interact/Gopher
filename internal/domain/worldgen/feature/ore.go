@@ -150,6 +150,9 @@ func (f *ore) reachesGround(a *Area, x, y, z int32) bool {
 				px++
 				continue
 			}
+			if c.late != 0 {
+				a.Height(FloorOfGround, px, pz)
+			}
 			at, left, right := (pz&15)<<4, max(px, c.X<<4), min((c.X+1)<<4, x+end)
 			if slices.Max(c.Heights[FloorOfGround][at|int32(left&15):at|int32((right-1)&15)+1]) >= limit {
 				return true

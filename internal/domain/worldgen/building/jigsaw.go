@@ -289,6 +289,12 @@ func (j *jigsaw) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 	g := &growth{of: j, r: s.stream(), land: s.land}
 	r := g.r
 	at := geom.BlockPos{X: s.x << 4, Y: j.height.draw(r, s.Bottom, s.Bottom+s.Deep), Z: s.z << 4}
+	return j.from(g, s, at)
+}
+
+// from grows the structure from a place. The random numbers go on where those of the height ended.
+func (j *jigsaw) from(g *growth, s *site, at geom.BlockPos) (geom.BlockPos, func() []Piece, bool) {
+	r := g.r
 	if len(j.aliases) > 0 {
 		of := random.NewLegacy(s.seed).ForkPositional().At(at.X, at.Y, at.Z)
 		for i := range j.aliases {

@@ -36,12 +36,7 @@ func (p *Planner) Place(a *feature.Area, starts []*Start, step int, w *random.Wo
 }
 
 func (p *Planner) put(a *feature.Area, s *Start, r random.Source) {
-	first := s.Pieces[0].Box()
-	// The scratch of the pieces is in the job, so that a chunk of it has one and each of its pieces uses it again.
-	j := &job{
-		p: p, a: a, r: r, box: Box{a.X << 4, a.Bottom + 1, a.Z << 4, a.X<<4 + 15, a.Top - 1, a.Z<<4 + 15},
-		middle: geom.BlockPos{X: first.X0 + (first.X1-first.X0+1)/2, Y: first.Y0, Z: first.Z0 + (first.Z1-first.Z0+1)/2},
-	}
+	j := p.job(a, s, r)
 	for _, piece := range s.Pieces {
 		if b := piece.Box(); b.X1 >= j.box.X0 && b.X0 <= j.box.X1 && b.Z1 >= j.box.Z0 && b.Z0 <= j.box.Z1 {
 			if q, ok := piece.(placer); ok {
@@ -51,6 +46,16 @@ func (p *Planner) put(a *feature.Area, s *Start, r random.Source) {
 	}
 	if q, ok := s.kind.layout.(finishing); ok {
 		q.finish(j, s)
+	}
+}
+
+// job is the work at a structure in the middle chunk of an area.
+func (p *Planner) job(a *feature.Area, s *Start, r random.Source) *job {
+	first := s.Pieces[0].Box()
+	// The scratch of the pieces is in the job, so that a chunk of it has one and each of its pieces uses it again.
+	return &job{
+		p: p, a: a, r: r, box: Box{a.X << 4, a.Bottom + 1, a.Z << 4, a.X<<4 + 15, a.Top - 1, a.Z<<4 + 15},
+		middle: geom.BlockPos{X: first.X0 + (first.X1-first.X0+1)/2, Y: first.Y0, Z: first.Z0 + (first.Z1-first.Z0+1)/2},
 	}
 }
 
