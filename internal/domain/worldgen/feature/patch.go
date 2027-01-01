@@ -1,13 +1,14 @@
 package feature
 
-// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the whole procedure.
-// It has to be derived from measurements anew, see README of the oracle.
+// Measured with src/measure/lichp1.py to lichp18.py on 38,000 patches (labs lichp to lichx); lichp7 to lichp12 asked every block of the game.
+// not measured: patches of depth 0, pools under a ceiling, and what Place reports.
 
 import (
-	"slices"
+	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -16,130 +17,180 @@ func init() {
 	kinds["waterlogged_vegetation_patch"] = (*Book).patch
 }
 
-// patch is other ground around a place, on the floor or at the ceiling, with plants on it.
+// patch turns the floor or the ceiling of a rectangle into other ground with plants on it, or into a pool with plants in it.
 type patch struct {
-	replace       *Set
-	ground        provider
-	plant         Feature
-	ceiling       bool
-	depth, radius ints
-	deeper        float32 // chance of one more block below
-	edge          float32 // chance of each place at the rim
-	plants        float32
-	vertical      int32
-	pool          State   // water in the ground where nothing flows out, or 0
-	watered       []State // what stands in it, by state, or 0 for the same
+	wide, depth         ints
+	edge, extra, chance float32 // of a column at the edge, of one block more, and of a plant
+	reach               int32   // how far up or down the ground may be
+	up                  int32   // from the ground to the air: 1 for a floor, -1 for a ceiling
+	ground              provider
+	over                *Set // what may become ground
+	faces               *Set // blocks that are whole on the side of the air
+	plants              *Placed
+	pool                *pool // or nil
+}
+
+// pool is what a patch needs to fill itself with water.
+type pool struct {
+	water State
+	walls [6]*Set // by side, blocks that are whole towards the water, or nil for the side above
+	wet   []State // by state, the one that holds water, or 0
 }
 
 func (b *Book) patch(o *object) (Feature, error) {
-	p := &patch{ground: b.providerOf(o, "ground_state"), depth: o.ints("depth"), radius: o.ints("xz_radius"), deeper: float32(o.number("extra_bottom_block_chance")),
-		edge: float32(o.number("extra_edge_column_chance")), plants: float32(o.number("vegetation_chance")), vertical: o.integer("vertical_range")}
+	p := &patch{
+		wide: o.ints("xz_radius"), depth: o.ints("depth"), reach: o.integer("vertical_range"),
+		edge: float32(o.number("extra_edge_column_chance")), extra: float32(o.number("extra_bottom_block_chance")), chance: float32(o.number("vegetation_chance")),
+		ground: b.providerOf(o, "ground_state"), over: b.named(o, "replaceable"),
+	}
 	switch s := o.text("surface"); s {
 	case "floor":
+		p.up, p.faces = 1, b.wholeTo(geom.Up)
 	case "ceiling":
-		p.ceiling = true
+		p.up, p.faces = -1, b.wholeTo(geom.Down)
 	default:
-		o.fail(o.unknown("surface " + s))
+		o.fail(fmt.Errorf("unknown surface %q", s))
 	}
-	var err error
-	p.replace, err = b.NamedIn(o.raw("replaceable"))
+	plants, err := b.Placed(o.raw("vegetation_feature"))
 	o.fail(err)
-	p.plant, err = b.Placed(o.raw("vegetation_feature"))
-	o.fail(err)
+	p.plants = plants
 	if o.kind == "waterlogged_vegetation_patch" {
-		p.pool, err = b.Parse("minecraft:water[level=0]")
+		if p.up < 0 {
+			return nil, fmt.Errorf("%w: a pool under a ceiling", ErrUnsupported)
+		}
+		p.pool = &pool{wet: b.waterlogged()[1]}
+		p.pool.water, err = b.Parse("minecraft:water[level=0]")
 		o.fail(err)
-		if o.err == nil {
-			p.watered = b.waterlogged()[1]
+		for side := range p.pool.walls {
+			if geom.Face(side) != geom.Up {
+				p.pool.walls[side] = b.wholeTo(block.Opposite(geom.Face(side)))
+			}
 		}
 	}
 	return p, o.end()
 }
 
+// wholeTo returns the blocks with a whole face on a side.
+func (b *Book) wholeTo(side geom.Face) *Set {
+	return b.Where(func(s *registry.StateInfo) bool { return s.Sturdy>>(3*uint(side)+uint(block.Full))&1 != 0 })
+}
+
 func (p *patch) Place(a *Area, r random.Source, x, y, z int32) bool {
-	g := &a.grown
-	g.patch = g.patch[:0]
-	wide, deep := p.radius.draw(r)+1, p.radius.draw(r)+1
-	up, ahead, side := int32(1), int32(-1), geom.Down // the way out of the ground and into it
-	if p.ceiling {
-		up, ahead, side = -1, 1, geom.Up
+	// The columns go on the end of a list that the area keeps, since the plants may be a patch again.
+	from := len(a.grown.patch)
+	p.dig(a, r, x, y, z)
+	if p.pool != nil {
+		p.pool.fill(a, from)
 	}
-	for dx := -wide; dx <= wide; dx++ {
-		for dz := -deep; dz <= deep; dz++ {
-			rimX, rimZ := dx == -wide || dx == wide, dz == -deep || dz == deep
-			if rimX && rimZ || (rimX || rimZ) && r.Float() > p.edge {
+	copy(a.grown.patch[from:], a.onceInJava(a.grown.patch[from:]))
+	n := len(a.grown.patch)
+	for i := from; i < n && p.chance > 0; i++ {
+		if at := a.grown.patch[i]; r.Float() < p.chance {
+			p.plant(a, r, at[0], at[1], at[2])
+		}
+	}
+	a.grown.patch = a.grown.patch[:from]
+	return n > from
+}
+
+// dig looks for the ground in every column of the rectangle, by x and z, and notes those that have the new ground on top. The outermost ones are
+// taken by chance and the corners never.
+func (p *patch) dig(a *Area, r random.Source, x, y, z int32) {
+	wx := p.wide.draw(r) + 1
+	wz := p.wide.draw(r) + 1
+	for dx := -wx; dx <= wx; dx++ {
+		for dz := -wz; dz <= wz; dz++ {
+			if side, end := dx == wx || dx == -wx, dz == wz || dz == -wz; side && end || (side || end) && (p.edge == 0 || r.Float() >= p.edge) {
 				continue
 			}
-			h := y
-			for k := int32(0); k < p.vertical && a.IsAir(a.Get(x+dx, h, z+dz)); k++ {
-				h += ahead
-			}
-			for k := int32(0); k < p.vertical && !a.IsAir(a.Get(x+dx, h, z+dz)); k++ {
-				h += up
-			}
-			if !a.IsAir(a.Get(x+dx, h, z+dz)) || !a.holds(x+dx, h, z+dz, side, block.Full) {
+			h, ok := p.surface(a, x+dx, y, z+dz)
+			if !ok {
 				continue
 			}
-			thick := p.depth.draw(r)
-			if p.deeper > 0 && r.Float() < p.deeper {
-				thick++
+			depth := p.depth.draw(r)
+			if p.extra > 0 && r.Float() < p.extra {
+				depth++
 			}
-			if p.dig(a, r, x+dx, h+ahead, z+dz, ahead, thick) {
-				g.patch = append(g.patch, [3]int32{x + dx, h + ahead, z + dz})
+			if p.replace(a, r, x+dx, h, z+dz, depth) {
+				a.grown.patch = append(a.grown.patch, [3]int32{x + dx, h, z + dz})
 			}
 		}
 	}
-	if len(g.patch) == 0 {
-		return false
+}
+
+// surface returns the ground that a column has nearby: through air towards it, or out of the rock to the first air.
+func (p *patch) surface(a *Area, x, y, z int32) (int32, bool) {
+	air := a.IsAir(a.Get(x, y, z))
+	for range p.reach {
+		if !air {
+			break
+		}
+		y -= p.up
+		air = a.IsAir(a.Get(x, y, z))
 	}
-	places := slices.Clone(a.asInJava(g.patch))
-	if p.pool != 0 {
-		places = p.flood(a, places)
-		up = 0
+	for range p.reach {
+		if air {
+			break
+		}
+		y += p.up
+		air = a.IsAir(a.Get(x, y, z))
 	}
-	for _, q := range places {
-		if p.plants > 0 && r.Float() < p.plants {
-			if p.plant.Place(a, r, q[0], q[1]+up, q[2]) && p.pool != 0 {
-				if s := a.Get(q[0], q[1], q[2]); p.watered[s] != 0 {
-					a.Set(q[0], q[1], q[2], p.watered[s])
-				}
-			}
+	return y - p.up, air && p.faces.Has(a.Get(x, y-p.up, z))
+}
+
+// replace makes ground of the blocks of a column, and reports whether the top one is ground now. It ends at the first that may not be replaced.
+// At one that is the same block as the new ground it stays for the rest of the depth, which matters when the ground is drawn each time.
+func (p *patch) replace(a *Area, r random.Source, x, y, z, depth int32) (done bool) {
+	for range depth {
+		s, ok := p.ground.at(a, r, x, y, z)
+		was := a.Get(x, y, z)
+		if ok && a.Block(was) == a.Block(s) {
+			done = true
+			continue
+		}
+		if !ok || !p.over.Has(was) {
+			return done
+		}
+		a.Set(x, y, z, s)
+		y -= p.up
+		done = true
+	}
+	return done
+}
+
+// fill keeps the columns from a place in the list on that are closed on all sides but above, and puts water there once all are known.
+func (p *pool) fill(a *Area, from int) {
+	n := from
+	for _, at := range a.onceInJava(a.grown.patch[from:]) {
+		if p.closed(a, at[0], at[1], at[2]) {
+			a.grown.patch[n] = at
+			n++
+		}
+	}
+	a.grown.patch = a.grown.patch[:n]
+	for _, at := range a.grown.patch[from:] {
+		a.Set(at[0], at[1], at[2], p.water)
+	}
+}
+
+func (p *pool) closed(a *Area, x, y, z int32) bool {
+	for side, walls := range p.walls {
+		if d := allSides[side]; walls != nil && !walls.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
+			return false
 		}
 	}
 	return true
 }
 
-// dig puts the ground and says whether there is any.
-func (p *patch) dig(a *Area, r random.Source, x, y, z, ahead, thick int32) bool {
-	for k := range thick {
-		s, _ := p.ground.at(a, r, x, y, z)
-		if b := a.Get(x, y, z); a.Block(b) != a.Block(s) {
-			if !p.replace.Has(b) {
-				return k > 0
-			}
-			a.Set(x, y, z, s)
-			y += ahead // where the ground is there already, it goes no deeper
+// plant puts one plant on the ground, or into the water, which stays in it if it can.
+func (p *patch) plant(a *Area, r random.Source, x, y, z int32) {
+	if p.pool == nil {
+		p.plants.Place(a, r, x, y+p.up, z)
+		return
+	}
+	if p.plants.Place(a, r, x, y, z) {
+		if wet := p.pool.wet[a.Get(x, y, z)]; wet != 0 {
+			a.Set(x, y, z, wet)
 		}
 	}
-	return true
-}
-
-// flood fills those places with water from which none can run out, and returns them.
-func (p *patch) flood(a *Area, places [][3]int32) [][3]int32 {
-	g := &a.grown
-	g.patch = g.patch[:0]
-	for _, q := range places {
-		closed := a.holds(q[0], q[1], q[2], geom.Down, block.Full)
-		for _, side := range block.Sides {
-			closed = closed && a.holds(q[0], q[1], q[2], side, block.Full)
-		}
-		if closed {
-			g.patch = append(g.patch, q)
-		}
-	}
-	wet := slices.Clone(a.asInJava(g.patch))
-	for _, q := range wet {
-		a.Set(q[0], q[1], q[2], p.pool)
-	}
-	return wet
 }

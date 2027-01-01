@@ -18,8 +18,7 @@ func (a *Area) ordered(l [][3]int32, byHeight bool) [][3]int32 {
 	g := &a.grown
 	g.sorting = g.sorting[:0]
 	for i, p := range l {
-		h := uint32((p[1]+p[2]*31)*31 + p[0])
-		g.sorting = append(g.sorting, sortedPlace{p, h ^ h>>16, int32(i)})
+		g.sorting = append(g.sorting, sortedPlace{p, hashInJava(p), int32(i)})
 	}
 	slices.SortFunc(g.sorting, func(p, q sortedPlace) int {
 		return cmp.Or(cmp.Compare(p.hash, q.hash), cmp.Compare(p.at[0], q.at[0]), cmp.Compare(p.at[1], q.at[1]), cmp.Compare(p.at[2], q.at[2]), cmp.Compare(p.came, q.came))
@@ -43,6 +42,39 @@ func (a *Area) ordered(l [][3]int32, byHeight bool) [][3]int32 {
 		g.ordered = append(g.ordered, p.at)
 	}
 	return g.ordered
+}
+
+// onceInJava does what asInJava does for places that all differ, much faster, as nothing has to be sorted.
+func (a *Area) onceInJava(l [][3]int32) [][3]int32 {
+	g := &a.grown
+	g.sorting = g.sorting[:0]
+	for i, p := range l {
+		g.sorting = append(g.sorting, sortedPlace{p, hashInJava(p), int32(i)})
+	}
+	room, trees := tableSize(g.sorting)
+	var ends [1024]uint16 // where the places of each chain of the table begin, and then where the next one goes
+	if trees || int(room) > len(ends) {
+		return a.asInJava(l)
+	}
+	for i := range g.sorting {
+		ends[g.sorting[i].hash&(room-1)]++
+	}
+	n := uint16(0)
+	for i := range ends[:room] {
+		n, ends[i] = n+ends[i], n
+	}
+	g.ordered = slices.Grow(g.ordered[:0], len(l))[:len(l)]
+	for i := range g.sorting {
+		c := &ends[g.sorting[i].hash&(room-1)]
+		g.ordered[*c] = g.sorting[i].at
+		*c++
+	}
+	return g.ordered
+}
+
+func hashInJava(p [3]int32) uint32 {
+	h := uint32((p[1]+p[2]*31)*31 + p[0])
+	return h ^ h>>16
 }
 
 // How the hash sets of Java keep their entries, which their documentation tells: the table doubles when it is three quarters full. A chain of more
