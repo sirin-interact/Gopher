@@ -208,7 +208,7 @@ func (f *Facts) learnNeeds() {
 			}
 		case "HangingMossBlock":
 			n = func(a *Area, _ State, x, y, z int32) bool {
-				return a.Block(a.Get(x, y+1, z)) == id || a.holds(x, y, z, geom.Up, block.Full)
+				return a.Block(a.Get(x, y+1, z)) == id || a.clings(x, y, z, geom.Up) // below leaves too, as in all pale oaks of the game
 			}
 		case "CactusBlock":
 			bad := or(solid, f.Where(func(s *registry.StateInfo) bool {

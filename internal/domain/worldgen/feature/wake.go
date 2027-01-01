@@ -2,7 +2,11 @@ package feature
 
 // Measured with src/measure/leafticks.py of the oracle: 750 000 leaves of 21 kinds of trees.
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
 
 // adorn sets a block that belongs to a tree without being wood or leaves.
 func (a *Area) adorn(x, y, z int32, s State) {
@@ -10,58 +14,101 @@ func (a *Area) adorn(x, y, z int32, s State) {
 	a.grown.dressed = append(a.grown.dressed, [3]int32{x, y, z})
 }
 
-// wakeLeaves has the leaves at the outside of the tree looked at again, which are those with a side that is no part of the tree, and the
-// water that touches the tree.
-func (a *Area) wakeLeaves() {
-	g := &a.grown
-	parts := [3][][3]int32{g.logs, g.leaves, g.dressed}
+// mark notes which places belong to the tree, in a box that is one block larger on each side than the tree.
+func (g *grown) mark() {
 	low, high := [3]int32{1 << 30, 1 << 30, 1 << 30}, [3]int32{-1 << 30, -1 << 30, -1 << 30}
-	for _, l := range parts {
+	for _, l := range g.parts() {
 		for _, p := range l {
 			for i, v := range p {
 				low[i], high[i] = min(low[i], v), max(high[i], v)
 			}
 		}
 	}
-	// One more on each side, so that a place beside the box needs no look at its edges.
-	var size [3]int32
-	for i := range size {
-		low[i]--
-		size[i] = high[i] - low[i] + 2
+	for i := range low {
+		g.corner[i] = low[i] - 1
+		g.size[i] = high[i] - low[i] + 3
 	}
-	at := func(p [3]int32) int { return int(((p[1]-low[1])*size[2]+p[2]-low[2])*size[0] + p[0] - low[0]) }
-	words := (int(size[0])*int(size[1])*int(size[2]) + 63) >> 6
+	words := (int(g.size[0])*int(g.size[1])*int(g.size[2]) + 63) >> 6
 	g.own = slices.Grow(g.own[:0], words)[:words]
 	clear(g.own)
-	for _, l := range parts {
+	for _, l := range g.parts() {
 		for _, p := range l {
-			i := at(p)
+			i := g.at(p[0], p[1], p[2])
 			g.own[i>>6] |= 1 << (i & 63)
 		}
 	}
-	ways := [6]int{1, -1, int(size[0]), -int(size[0]), int(size[0] * size[2]), -int(size[0] * size[2])}
-	steps := [6][3]int32{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}}
-	for _, l := range parts {
-		for _, p := range l {
-			i, open := at(p), false
-			for k, w := range ways {
-				if j := i + w; g.own[j>>6]>>(j&63)&1 == 0 {
-					open = true
-					a.wakeIfLeavesOrWater(p[0]+steps[k][0], p[1]+steps[k][1], p[2]+steps[k][2])
+}
+
+func (g *grown) parts() [3][][3]int32 { return [3][][3]int32{g.logs, g.leaves, g.dressed} }
+
+func (g *grown) at(x, y, z int32) int {
+	return int(((y-g.corner[1])*g.size[2]+z-g.corner[2])*g.size[0] + x - g.corner[0])
+}
+
+// owns says whether a place belongs to the tree. It has to be one of the tree or beside it.
+func (g *grown) owns(x, y, z int32) bool {
+	i := g.at(x, y, z)
+	return g.own[i>>6]>>(i&63)&1 != 0
+}
+
+// boxed says whether a place lies in the box that the tree fills.
+func (g *grown) boxed(x, y, z int32) bool {
+	return uint32(x-g.corner[0]-1) < uint32(g.size[0]-2) && uint32(y-g.corner[1]-1) < uint32(g.size[1]-2) && uint32(z-g.corner[2]-1) < uint32(g.size[2]-2)
+}
+
+// settle lets the tree and what lies beside it look at each other. Leaves of other trees that the count went through belong to the tree here.
+// The sides are visited along z, then along y and then along x, and each time both blocks see what is there by then: a vine that hung
+// from one that has just fallen off falls as well when its turn comes later, and stays when it was before.
+func (a *Area) settle() {
+	g := &a.grown
+	for i, w := range g.seen {
+		g.own[i] |= w
+	}
+	for _, axis := range [3]int{2, 1, 0} {
+		u, v := (axis+1)%3, (axis+2)%3
+		var p [3]int32
+		low, high := geom.Face([3]int{4, 0, 2}[axis]), geom.Face([3]int{5, 1, 3}[axis])
+		for p[u] = g.corner[u] + 1; p[u] < g.corner[u]+g.size[u]-1; p[u]++ {
+			for p[v] = g.corner[v] + 1; p[v] < g.corner[v]+g.size[v]-1; p[v]++ {
+				inside := false
+				for p[axis] = g.corner[axis] + 1; p[axis] < g.corner[axis]+g.size[axis]; p[axis]++ {
+					now := g.owns(p[0], p[1], p[2])
+					if now == inside {
+						continue
+					}
+					inside = now
+					q := p
+					q[axis]--
+					if now {
+						a.refit(p[0], p[1], p[2], low)
+						a.refit(q[0], q[1], q[2], high)
+					} else {
+						a.refit(q[0], q[1], q[2], high)
+						a.refit(p[0], p[1], p[2], low)
+					}
 				}
 			}
-			if open {
-				a.wakeIfLeavesOrWater(p[0], p[1], p[2])
-			} else if s := a.Get(p[0], p[1], p[2]); a.Fluid(s).Amount > 0 {
+		}
+	}
+	for _, l := range g.parts() {
+		for _, p := range l {
+			if s := a.Get(p[0], p[1], p[2]); a.Fluid(s).Amount > 0 {
 				a.wakeUp(p[0], p[1], p[2], s)
 			}
 		}
 	}
 }
 
-func (a *Area) wakeIfLeavesOrWater(x, y, z int32) {
+// refit gives a block the form that one of its sides asks for, and wakes it when it is of a kind that looks around by itself.
+func (a *Area) refit(x, y, z int32, side geom.Face) {
 	s := a.Get(x, y, z)
-	if a.steps.of[s] > 0 {
+	if a.needs[a.Block(s)] != nil || a.forms.some.Has(s) {
+		if to := a.FitSide(s, x, y, z, side); to != s {
+			a.Set(x, y, z, to)
+			s = to
+		}
+	}
+	if own := a.steps.of[s]; own > 1 || own == 1 && !a.steps.logs.Has(a.near(x, y, z, side)) { // leaves at a log know already
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.Fluid(s).Amount > 0 {

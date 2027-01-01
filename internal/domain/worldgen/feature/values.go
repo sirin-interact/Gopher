@@ -77,10 +77,10 @@ type intTrapezoid struct{ min, max, plateau int32 }
 func (v intTrapezoid) draw(r random.Source) int32 {
 	all := v.max - v.min
 	switch {
+	case v.plateau == 0 && v.min == -v.max: // also from 0 to 0, which takes two numbers as the seagrass and the grass of the game show
+		return r.IntN(v.max+1) - r.IntN(v.max+1)
 	case v.plateau >= all:
 		return v.min + r.IntN(all+1)
-	case v.plateau == 0 && v.min == -v.max:
-		return r.IntN(v.max+1) - r.IntN(v.max+1)
 	default:
 		side := (all - v.plateau) / 2
 		long := all - side

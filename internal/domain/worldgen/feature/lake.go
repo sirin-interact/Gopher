@@ -95,6 +95,7 @@ func (l *lake) Place(a *Area, r random.Source, x, y, z int32) bool {
 				}
 				if dy >= lakeHalf {
 					a.Set(x+dx, y+dy, z+dz, a.CaveAir)
+					a.Later(x+dx, y+dy, z+dz, false, a.Block(a.CaveAir), 0) // as all 447 933 blocks of air in lakes of the game
 				} else {
 					a.Set(x+dx, y+dy, z+dz, fluid)
 				}

@@ -1,6 +1,8 @@
 package feature
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -82,6 +84,8 @@ type grown struct {
 	patch        [][3]int32
 	dressed      [][3]int32 // what came besides wood and leaves
 	own          []uint64   // a bit for each place in the box around the tree, for those that are part of it
+	seen         []uint64   // the same for the leaves that were counted
+	corner, size [3]int32   // of that box
 }
 
 func (g *grown) clear() {
@@ -200,8 +204,9 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	for _, d := range t.dressing {
 		d.dress(t, a, r)
 	}
+	g.mark()
 	a.countLeaves()
-	a.wakeLeaves()
+	a.settle()
 	return true
 }
 
@@ -295,12 +300,13 @@ func (s *straightTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z 
 
 // leafSteps is what the property distance of leaves is, by state, and the states with each other distance.
 type leafSteps struct {
-	of []uint8 // 0 for a block that has none
-	to [8][]State
+	of   []uint8 // 0 for a block that has none
+	to   [8][]State
+	logs *Set // what the steps are counted from
 }
 
 func (f *Facts) learnLeaves() *leafSteps {
-	l := &leafSteps{of: make([]uint8, len(f.Data.States))}
+	l := &leafSteps{of: make([]uint8, len(f.Data.States)), logs: f.Tag("minecraft:logs")}
 	leaves := f.Tag("minecraft:leaves")
 	for d := 1; d < len(l.to); d++ {
 		l.to[d] = make([]State, len(f.Data.States))
@@ -316,19 +322,35 @@ func (f *Facts) learnLeaves() *leafSteps {
 	return l
 }
 
-// countLeaves writes into the leaves how many steps the next log is away. Those further away than 6 stay as they are.
+// countLeaves writes into the leaves how many steps the next log is away. Those further away than 6 stay as they are. The count also goes
+// through leaves of other trees in the box that the tree fills, unless another log is nearer to them: the crowns that grow into each other
+// in the sample overworld-tree of the oracle show both.
 func (a *Area) countLeaves() {
 	g := &a.grown
+	g.seen = slices.Grow(g.seen[:0], len(g.own))[:len(g.own)]
+	clear(g.seen)
 	next := append(g.step[:0], g.logs...)
 	for d := uint8(1); d < 7 && len(next) > 0; d++ {
 		from := len(next)
 		for _, p := range next[:from] {
-			for _, q := range [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}} {
+			for _, q := range allSides {
 				x, y, z := p[0]+q[0], p[1]+q[1], p[2]+q[2]
-				if s := a.Get(x, y, z); a.steps.of[s] > d {
-					a.Set(x, y, z, a.steps.to[d][s])
-					next = append(next, [3]int32{x, y, z})
+				if !g.boxed(x, y, z) {
+					continue
 				}
+				i := g.at(x, y, z)
+				if g.seen[i>>6]>>(i&63)&1 != 0 {
+					continue
+				}
+				s := a.Get(x, y, z)
+				if a.steps.of[s] < d { // no leaves, or some that are nearer to another log
+					continue
+				}
+				g.seen[i>>6] |= 1 << (i & 63)
+				if a.steps.of[s] > d {
+					a.Set(x, y, z, a.steps.to[d][s])
+				}
+				next = append(next, [3]int32{x, y, z})
 			}
 		}
 		next = next[:copy(next, next[from:])]

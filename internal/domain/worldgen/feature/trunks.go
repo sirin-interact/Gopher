@@ -96,7 +96,7 @@ func (s *darkOakTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z i
 		if h >= from && steps > 0 {
 			px, pz, steps = px+compass[way][0], pz+compass[way][1], steps-1
 		}
-		if t.free.Has(a.Get(px, y+h, pz)) {
+		if b := a.Get(px, y+h, pz); t.free.Has(b) && !t.vine.Has(b) { // a vine in the corner keeps the whole layer away
 			t.log(a, r, px, y+h, pz)
 			t.log(a, r, px+1, y+h, pz)
 			t.log(a, r, px, y+h, pz+1)

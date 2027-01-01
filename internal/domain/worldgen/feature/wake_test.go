@@ -1,0 +1,74 @@
+package feature
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
+
+// grove puts two crowns of leaves beside each other, each with one log, and returns the area with the second as the tree that grows.
+func grove(t *testing.T) (*Facts, *Area, func(name string) State) {
+	t.Helper()
+	f := realFacts(t)
+	parse := func(name string) State {
+		s, err := f.Parse("minecraft:" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	a := flatArea(f, 60)
+	for x := int32(1); x <= 4; x++ { // the older tree: a log at 0 and leaves as far as 4
+		a.Set(x, 70, 8, parse("oak_leaves[distance="+string(rune('0'+x))+"]"))
+	}
+	a.Set(0, 70, 8, parse("oak_log"))
+	a.grown.clear()
+	a.Set(10, 70, 8, parse("oak_log"))
+	a.grown.logs = append(a.grown.logs, [3]int32{10, 70, 8})
+	for x := int32(5); x < 10; x++ {
+		a.Set(x, 70, 8, parse("oak_leaves[distance=7]"))
+		a.grown.leaves = append(a.grown.leaves, [3]int32{x, 70, 8})
+	}
+	return f, a, parse
+}
+
+func TestLeavesCountInTheirBox(t *testing.T) {
+	f, a, _ := grove(t)
+	a.grown.mark()
+	a.countLeaves()
+	got := ""
+	for x := int32(1); x < 10; x++ {
+		got += f.Value(a.Get(x, 70, 8), "distance")
+	}
+	if got != "123454321" { // the count stops at the box of the tree, which begins at 5
+		t.Errorf("the leaves are %s steps away", got)
+	}
+}
+
+// TestVineFallsOff replaces the upper one of three vines with leaves. The one below it has nothing to hang on, and the one below that
+// is not asked.
+func TestVineFallsOff(t *testing.T) {
+	_, a, parse := grove(t)
+	vine := parse("vine[south=true]")
+	for y := int32(67); y < 70; y++ {
+		a.Set(8, y, 8, vine)
+	}
+	a.grown.mark()
+	a.countLeaves()
+	a.settle()
+	if !a.IsAir(a.Get(8, 69, 8)) || a.Get(8, 68, 8) != vine || a.Get(8, 67, 8) != vine {
+		t.Errorf("below the leaves are %v %v %v", a.Get(8, 69, 8), a.Get(8, 68, 8), a.Get(8, 67, 8))
+	}
+}
+
+// TestEmptyTrapezoid holds that a trapezoid from 0 to 0 takes two numbers.
+func TestEmptyTrapezoid(t *testing.T) {
+	r, same := random.NewLegacy(3), random.NewLegacy(3)
+	if v := (intTrapezoid{}).draw(r); v != 0 {
+		t.Errorf("drew %d", v)
+	}
+	same.Consume(2)
+	if got, want := r.Int(), same.Int(); got != want {
+		t.Errorf("the next number is %d, want %d", got, want)
+	}
+}

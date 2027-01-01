@@ -17,12 +17,17 @@ type simpleBlock struct {
 	upper []State // of plants of two blocks by their lower half, 0 for everything else
 	moss  *mossCarpet
 	gives *Set // what the upper half takes the place of
+	wet   *Set // the same for seagrass, of which 1473 in the samples all had water above
+	sea   *Set // the lower halves of seagrass
 }
 
 func (b *Book) simpleBlock(o *object) (Feature, error) {
 	f := &simpleBlock{of: b.providerOf(o, "to_place"), tick: o.flag("schedule_tick", false)}
 	if o.err == nil {
-		f.upper, f.moss, f.gives = b.uppers(), b.mossCarpet(), b.givesWay()
+		f.upper, f.moss, f.gives, f.sea = b.uppers(), b.mossCarpet(), b.givesWay(), b.Classes("TallSeagrassBlock")
+		var err error
+		f.wet, err = b.Named("water")
+		o.fail(err)
 	}
 	return f, o.end()
 }
@@ -34,7 +39,11 @@ func (f *simpleBlock) Place(a *Area, r random.Source, x, y, z int32) bool {
 	}
 	switch {
 	case f.upper[s] != 0:
-		if !f.gives.Has(a.Get(x, y+1, z)) {
+		gives := f.gives
+		if f.sea.Has(s) {
+			gives = f.wet
+		}
+		if !gives.Has(a.Get(x, y+1, z)) {
 			return false
 		}
 		a.Set(x, y, z, s)
@@ -54,7 +63,7 @@ func (b *Book) uppers() []State {
 	l := make([]State, len(b.Data.States))
 	for s := range l {
 		switch b.Data.Blocks[b.Block(State(s))].Class {
-		case "DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock":
+		case "DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock", "TallSeagrassBlock":
 			if b.Table.Get(registry.State(s), block.Half) == block.Lower {
 				l[s] = b.With(State(s), "half", "upper")
 			}
