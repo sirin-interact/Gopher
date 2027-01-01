@@ -30,6 +30,9 @@ type collector struct {
 func (c *collector) start(vm *VM) {
 	c.wake = vm.Heap.Ask
 	c.changed, c.poke = sync.NewCond(&c.mu), sync.NewCond(&c.mu)
+	if vm.Options.Stress { // the first of many
+		defer vm.Heap.Ask()
+	}
 	c.running.Go(func() {
 		for range vm.Heap.Wanted {
 			c.mu.Lock()
@@ -44,7 +47,7 @@ func (c *collector) start(vm *VM) {
 			vm.cycle(soft)
 			c.mu.Lock()
 			c.ended++
-			again := c.wanted
+			again := c.wanted || vm.Options.Stress && !c.closed
 			c.changed.Broadcast()
 			c.mu.Unlock()
 			if again {
@@ -219,4 +222,11 @@ func (h *interned) each(f func(Ref)) {
 			f(r)
 		}
 	}
+}
+
+// Cycles is how often garbage was collected.
+func (vm *VM) Cycles() int {
+	vm.collecting.mu.Lock()
+	defer vm.collecting.mu.Unlock()
+	return int(vm.collecting.ended)
 }

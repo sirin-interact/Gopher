@@ -22,7 +22,7 @@ type Options struct {
 	MaxHeap    int64
 	Stdout     io.Writer
 	Stderr     io.Writer
-	Stress     bool           // collect at every slow allocation
+	Stress     bool           // collect all the time
 	Exit       func(code int) // what System.exit does at the end
 	Interpret  bool           // never compile
 	Eager      bool           // compile nearly everything, for tests

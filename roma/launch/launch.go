@@ -302,6 +302,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	code := <-exit
 	stop()
 	if c.Count {
+		fmt.Fprintln(stderr, "collections:", m.Cycles())
 		n := m.Counts()
 		for i, k := range slices.SortedFunc(maps.Keys(n), func(a, b string) int { return n[b] - n[a] }) {
 			if i == 60 {
