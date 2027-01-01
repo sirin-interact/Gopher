@@ -1,9 +1,6 @@
 package feature
 
 import (
-	"cmp"
-	"slices"
-
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -128,33 +125,6 @@ func (b *Book) beside(o *object) *sideways {
 		p.sides = append(p.sides, sideOf[side])
 	}
 	return p
-}
-
-// inOrder returns the places that were put, each once, in the order in which the game goes through them: from below, and at one height as a
-// hash set of Java has them.
-func (a *Area) inOrder(l [][3]int32) [][3]int32 {
-	g := &a.grown
-	g.sorting = g.sorting[:0]
-	for i, p := range l {
-		h := uint32((p[1]+p[2]*31)*31 + p[0])
-		g.sorting = append(g.sorting, sortedPlace{p, h ^ h>>16, int32(i)})
-	}
-	slices.SortFunc(g.sorting, func(p, q sortedPlace) int {
-		return cmp.Or(cmp.Compare(p.at[1], q.at[1]), cmp.Compare(p.at[0], q.at[0]), cmp.Compare(p.at[2], q.at[2]), cmp.Compare(p.came, q.came))
-	})
-	g.sorting = slices.CompactFunc(g.sorting, func(p, q sortedPlace) bool { return p.at == q.at })
-	room := uint32(16)
-	for uint32(len(g.sorting)) > room*3/4 {
-		room *= 2
-	}
-	slices.SortFunc(g.sorting, func(p, q sortedPlace) int {
-		return cmp.Or(cmp.Compare(p.at[1], q.at[1]), cmp.Compare(p.hash&(room-1), q.hash&(room-1)), cmp.Compare(p.came, q.came))
-	})
-	g.ordered = g.ordered[:0]
-	for _, p := range g.sorting {
-		g.ordered = append(g.ordered, p.at)
-	}
-	return g.ordered
 }
 
 type sortedPlace struct {

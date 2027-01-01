@@ -73,6 +73,7 @@ type grown struct {
 	logs, leaves [][3]int32
 	step         [][3]int32 // the edge of what was counted
 	sorting      []sortedPlace
+	table        hashTable
 	ordered      [][3]int32
 	trunk        [][3]int32 // the logs without the ground below them
 	sides        [][3]int32 // where a nest could hang

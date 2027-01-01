@@ -1,7 +1,6 @@
 package feature
 
 import (
-	"cmp"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -96,30 +95,8 @@ func (p *patch) dig(a *Area, r random.Source, x, y, z, ahead, thick int32) bool 
 				return k > 0
 			}
 			a.Set(x, y, z, s)
+			y += ahead // where the ground is there already, it goes no deeper
 		}
-		y += ahead
 	}
 	return true
-}
-
-// asInJava returns places, each once, in the order in which a hash set of Java goes through them.
-func (a *Area) asInJava(l [][3]int32) [][3]int32 {
-	g := &a.grown
-	g.sorting = g.sorting[:0]
-	for i, p := range l {
-		h := uint32((p[1]+p[2]*31)*31 + p[0])
-		g.sorting = append(g.sorting, sortedPlace{p, h ^ h>>16, int32(i)})
-	}
-	room := uint32(16)
-	for uint32(len(g.sorting)) > room*3/4 {
-		room *= 2
-	}
-	slices.SortFunc(g.sorting, func(p, q sortedPlace) int {
-		return cmp.Or(cmp.Compare(p.hash&(room-1), q.hash&(room-1)), cmp.Compare(p.came, q.came))
-	})
-	g.ordered = g.ordered[:0]
-	for _, p := range g.sorting {
-		g.ordered = append(g.ordered, p.at)
-	}
-	return g.ordered
 }
