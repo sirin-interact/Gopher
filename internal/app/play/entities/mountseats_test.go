@@ -157,6 +157,17 @@ func TestDataOfRiders(t *testing.T) {
 	equal(t, "told", at, geom.Vec3{X: 0.5, Y: z.Body.Pos.Y, Z: 0.5})
 	at, _ = vector(b.Save(z), "Pos")
 	equal(t, "saved", at, z.Body.Pos)
+
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.Dismount(z)
+	b.Mount(p.Entity, camel)
+	at, _ = vector(b.ShowVehicle(p, b.SavePlayer(p)), "Pos")
+	equal(t, "told of a player", at, geom.Vec3{X: 0.5, Y: p.Body.Pos.Y, Z: 0.5})
+	at, _ = vector(b.SavePlayer(p), "Pos")
+	equal(t, "saved for a player", at, p.Body.Pos)
+	if p.Body.Pos.Z == camel.Body.Pos.Z {
+		t.Errorf("Anna sits in the middle, at %v", p.Body.Pos)
+	}
 }
 
 // TestFallsOfStandsHurtRiders: each rider falls for itself, and a hen does not feel it.

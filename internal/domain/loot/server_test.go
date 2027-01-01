@@ -202,6 +202,8 @@ func TestItemsOfDatapacks(t *testing.T) {
 			{"stick", `[{"function":"set_lore","lore":["a","b","c"]},{"function":"set_lore","lore":["d"],"mode":"replace_section","offset":0,"size":2}]`, "lore", `["d","c"]`},
 			{"stick", `{"function":"set_lore","lore":["a"],"mode":"append","entity":"this"}`, "lore", `["said"]`},
 			{"stick", `{"function":"set_name","name":{"score":{"name":"@s","objective":"deaths"}},"entity":"this"}`, "custom_name", `"said"`},
+			{"stick", `{"function":"set_name","name":{"nbt":"Health","entity":"@s"},"entity":"attacker"}`, "custom_name", `{nbt:"Health",entity:"@s"}`}, // nobody attacks
+			{"stick", `{"function":"set_lore","lore":[{"selector":"@s"}],"mode":"append","entity":"attacker"}`, "lore", `[{selector:"@s"}]`},
 			{"stick", `{"function":"set_custom_data","tag":"{a:1,b:{c:2}}"}`, "custom_data", `{a:1,b:{c:2}}`},
 			{"stick", `[{"function":"set_custom_data","tag":{"b":{"d":3}}},{"function":"set_custom_data","tag":"{b:{c:2}}"}]`, "custom_data", `{b:{d:3b,c:2}}`},
 			{"stick", `{"function":"copy_custom_data","source":"this","ops":[{"source":"Air","target":"air","op":"replace"},{"source":"Tags[]","target":"tags","op":"append"}]}`, "custom_data", `{air:300s,tags:["a","b"]}`},

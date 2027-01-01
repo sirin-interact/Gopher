@@ -143,7 +143,7 @@ func TestOddData(t *testing.T) {
 	equal(t, "fire", fire, 100)
 	equal(t, "tags", strings.Join(e.Tags, " "), "cow more")
 	equal(t, "a name that is no text", saved.Has("CustomName"), false)
-	for name, want := range map[string]string{`{text:"Bob"}`: `"Bob"`, `{text:"Bob",color:"red"}`: `{text:"Bob",color:"red"}`, `{selector:"@s"}`: `{selector:"@s"}`} {
+	for name, want := range map[string]string{`{text:"Bob"}`: `"Bob"`, `{text:"Bob",color:"red"}`: `{text:"Bob",color:"red"}`, `{selector:"@s"}`: `{selector:"@s"}`, `["",{selector:"@s"}]`: `{text:"",extra:[{selector:"@s"}]}`} {
 		v, _ := nbt.Parse(name)
 		if err := b.Rewrite(e, b.Save(e).Put("CustomName", v).PutBool("Silent", false)); err != nil {
 			t.Fatal(err)

@@ -30,6 +30,8 @@ func TestSavedTexts(t *testing.T) {
 		`{text:"x",hover_event:{action:"show_text",value:["a","b"]}}`: `{text:"x",hover_event:{action:"show_text",value:{text:"a",extra:["b"]}}}`,
 		`{text:"x",insertion:"a",obfuscated:1,font:"a"}`:              `{text:"x",insertion:"a",obfuscated:1b,font:"minecraft:a"}`,
 		`{selector:"@a",foo:1}`:                                       `{selector:"@a",foo:1}`, // kept as it is
+		`["",{selector:"@s"}]`:                                        `{text:"",extra:[{selector:"@s"}]}`, `["x",["y",{nbt:"a",storage:"b"}]]`: `{text:"x",extra:[{text:"y",extra:[{nbt:"a",storage:"b"}]}]}`,
+		`{translate:"%s",with:[{selector:"@s"},{text:"7"},5]}`: `{translate:"%s",with:[{selector:"@s"},{"":"7"},{"":5}]}`,
 	} {
 		p, err := c.DecodePatch(nbt.NewCompound().Put("custom_name", value(t, in)))
 		if err != nil {
@@ -38,6 +40,10 @@ func TestSavedTexts(t *testing.T) {
 		if got := p.Set[0].Data; !nbt.Equal(got, value(t, want)) {
 			t.Errorf("%s is saved as %s, want %s", in, nbt.Format(got), want)
 		}
+	}
+	p, err := c.DecodePatch(nbt.NewCompound().Put("lore", value(t, `[["",{selector:"@s"}],{text:"b"}]`)))
+	if want := `[{text:"",extra:[{selector:"@s"}]},{"":"b"}]`; err != nil || !nbt.Equal(p.Set[0].Data, value(t, want)) {
+		t.Errorf("lines are saved as %s, want %s", nbt.Format(p.Set[0].Data), want)
 	}
 	for _, bad := range []string{
 		`5`, `[]`, `[5,"x"]`, `["x",5]`, `[I;1]`, `{foo:1}`, `{color:"red"}`, `{type:"nothing",text:"x"}`, `{text:5}`, `{text:"x",extra:[]}`, `{text:"x",extra:"y"}`, `{text:"x",extra:[1]}`,
@@ -51,6 +57,24 @@ func TestSavedTexts(t *testing.T) {
 		if _, ok := item.Text(value(t, foreign)); ok || !item.Foreign(value(t, foreign)) {
 			t.Errorf("%s has a shape", foreign)
 		}
+	}
+}
+
+// Texts inside of texts cost as much each, however deep they are.
+func TestDeepTexts(t *testing.T) {
+	cost := func(depth int) float64 {
+		var v any = nbt.NewCompound().Put("selector", "@s")
+		for range depth {
+			v = nbt.Pack([]any{nbt.NewCompound().Put("text", "a").Put("extra", nbt.Pack([]any{v, "b"})), "c"})
+		}
+		return testing.AllocsPerRun(1, func() {
+			if _, ok := item.Tidied(v); !ok {
+				t.Fatal("no text")
+			}
+		})
+	}
+	if few, many := cost(20), cost(200); many > 20*few {
+		t.Errorf("%v allocations for 20 texts, %v for 200", few, many)
 	}
 }
 
