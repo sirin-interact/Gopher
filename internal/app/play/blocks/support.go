@@ -398,7 +398,7 @@ func chorusPlantStands(l *level, p pos, s state) bool {
 
 func mossHangs(l *level, p pos, s state) bool {
 	up := l.get(block.Next(p, geom.Up))
-	return l.kind(up) == l.kind(s) || l.b.table.Sturdy(up, geom.Down, block.Full)
+	return l.kind(up) == l.kind(s) || l.b.table.In(up, l.b.tags.Leaves) || l.b.table.Sturdy(up, geom.Down, block.Full)
 }
 
 func propaguleStands(l *level, p pos, s state) bool {

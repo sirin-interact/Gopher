@@ -202,6 +202,8 @@ func (t *Table) NewSet() Set { return make(Set, (len(t.Data.Blocks)+63)/64) }
 
 func (s Set) Add(b registry.ID) { s[b>>6] |= 1 << (b & 63) }
 
+func (s Set) Drop(b registry.ID) { s[b>>6] &^= 1 << (b & 63) }
+
 // In reports whether the block of a state belongs to a set.
 func (t *Table) In(s registry.State, set Set) bool {
 	b := t.owner[s]
