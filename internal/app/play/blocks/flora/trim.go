@@ -266,12 +266,17 @@ func (f *Flora) stiltsOf(v any) *stilts {
 }
 
 // stand lets roots grow from the foot of the raised trunk to the ground on all sides.
-func (g *growth) stand(x *stilts) bool {
+func (g *growth) stand(x *stilts, lift int32) bool {
 	passes := func(p geom.BlockPos) bool {
 		s, ok := g.get(p)
 		return ok && (g.fits(p) || g.table.In(s, x.through) || g.table.Liquid(s) == block.Water)
 	}
 	places := []geom.BlockPos{block.Next(g.at, geom.Down)}
+	for i := range lift {
+		if !passes(block.Far(g.at, geom.Down, i+1)) {
+			return false
+		}
+	}
 	for _, side := range block.Sides {
 		p := block.Next(places[0], side)
 		if !passes(p) {
