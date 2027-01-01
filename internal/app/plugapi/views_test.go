@@ -55,6 +55,36 @@ func TestFieldsOfTheGame(t *testing.T) {
 	})
 }
 
+// TestPluginsHurryPigs takes the ticks that a pig runs faster, and sends cows where only others go.
+func TestPluginsHurryPigs(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		pig, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("pig"), nil, "CUSTOM")
+		if err != nil || pig == nobody {
+			t.Fatalf("no pig: %d, %v", pig, err)
+		}
+		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("lasts", int32(200))); err != nil {
+			t.Error(err)
+		}
+		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(50))); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("too many ticks", core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(201))), ErrArgument)
+		if v, err := core.EntityMeta(pig, "boost"); err != nil || nbt.Format(v) != "{lasts:200,over:50}" {
+			t.Errorf("a pig runs faster for %s, %v", nbt.Format(v), err)
+		}
+		for what, v := range map[string]int32{"joinCaravan": pig, "joinSchool": nobody, "roll": 1} {
+			if did, err := core.EntityOrder(cow, what, v); err != nil || did != int8(0) {
+				t.Errorf("a cow does %s: %v, %v", what, did, err)
+			}
+		}
+		_, err = core.EntityOrder(cow, "joinSchool", int32(999999))
+		r.wantErr("a fish that is gone", err, ErrGone)
+	})
+}
+
 // TestPluginsOverruleTheGame asks for what plugins have said about friction and peaceful worlds.
 func TestPluginsOverruleTheGame(t *testing.T) {
 	r := newRig(t)
@@ -132,36 +162,6 @@ func TestDeeds(t *testing.T) {
 	if m := last[*out.HurtTilt](c); m == nil || m.ID != c.id || m.Yaw != 90 {
 		t.Errorf("the client hears nothing of the tilt: %v", m)
 	}
-}
-
-// TestPluginsHurryPigs takes the ticks that a pig runs faster, and sends cows where only others go.
-func TestPluginsHurryPigs(t *testing.T) {
-	r := newRig(t)
-	r.do(func() {
-		core := r.api.Core()
-		cow := r.spawnCow(r.here(3, 1, 3))
-		pig, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("pig"), nil, "CUSTOM")
-		if err != nil || pig == nobody {
-			t.Fatalf("no pig: %d, %v", pig, err)
-		}
-		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("lasts", int32(200))); err != nil {
-			t.Error(err)
-		}
-		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(50))); err != nil {
-			t.Error(err)
-		}
-		r.wantErr("too many ticks", core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(201))), ErrArgument)
-		if v, err := core.EntityMeta(pig, "boost"); err != nil || nbt.Format(v) != "{lasts:200,over:50}" {
-			t.Errorf("a pig runs faster for %s, %v", nbt.Format(v), err)
-		}
-		for what, v := range map[string]int32{"joinCaravan": pig, "joinSchool": nobody, "roll": 1} {
-			if did, err := core.EntityOrder(cow, what, v); err != nil || did != int8(0) {
-				t.Errorf("a cow does %s: %v, %v", what, did, err)
-			}
-		}
-		_, err = core.EntityOrder(cow, "joinSchool", int32(999999))
-		r.wantErr("a fish that is gone", err, ErrGone)
-	})
 }
 
 // TestSearches looks for blocks around a place.

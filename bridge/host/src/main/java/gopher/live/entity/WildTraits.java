@@ -11,7 +11,6 @@ import io.papermc.paper.entity.SchoolableFish;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.EntityEffect;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Raid;
@@ -263,6 +262,36 @@ public final class WildTraits {
         }
     }
 
+    public static final class OfDeadVillager {
+        private static final String HEALER = "ConversionPlayer";
+
+        private OfDeadVillager() {}
+
+        public static void setConversionTime(HostEntity self, int ticks, boolean heard) {
+            ((ZombieVillager) self).setConversionTime(ticks);
+            if (heard) {
+                self.playEffect(org.bukkit.EntityEffect.ZOMBIE_TRANSFORM);
+            }
+        }
+
+        public static OfflinePlayer getConversionPlayer(HostEntity self) {
+            return player(self.field(HEALER));
+        }
+
+        public static void setConversionPlayer(HostEntity self, OfflinePlayer player) {
+            self.field(HEALER, FieldTable.stored(player == null ? null : player.getUniqueId()));
+        }
+    }
+
+    /** They turn into something else in the overworld, whatever is left of the time. */
+    public static final class OfPiglin {
+        private OfPiglin() {}
+
+        public static boolean isConverting(HostEntity self) {
+            return self.integer("TimeInOverworld", 0) > 0;
+        }
+    }
+
     public static final class OfArmadillo {
         private static final String ROLL = "roll";
 
@@ -356,36 +385,6 @@ public final class WildTraits {
 
         public static void setCanDrinkMilk(HostEntity self, boolean drinks) {
             self.field(DRINKS, Compound.of(MILK, Nbt.flag(drinks)));
-        }
-    }
-
-    public static final class OfDeadVillager {
-        private static final String HEALER = "ConversionPlayer";
-
-        private OfDeadVillager() {}
-
-        public static void setConversionTime(HostEntity self, int ticks, boolean heard) {
-            ((ZombieVillager) self).setConversionTime(ticks);
-            if (heard) {
-                self.playEffect(EntityEffect.ZOMBIE_TRANSFORM);
-            }
-        }
-
-        public static OfflinePlayer getConversionPlayer(HostEntity self) {
-            return player(self.field(HEALER));
-        }
-
-        public static void setConversionPlayer(HostEntity self, OfflinePlayer player) {
-            self.field(HEALER, FieldTable.stored(player == null ? null : player.getUniqueId()));
-        }
-    }
-
-    /** They turn into something else in the overworld, whatever is left of the time. */
-    public static final class OfPiglin {
-        private OfPiglin() {}
-
-        public static boolean isConverting(HostEntity self) {
-            return self.integer("TimeInOverworld", 0) > 0;
         }
     }
 
