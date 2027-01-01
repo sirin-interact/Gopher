@@ -26,6 +26,13 @@ type (
 	single State
 	// mixed draws one of several.
 	mixed struct{ weighted[provider] }
+	// even draws one of some states, all as likely (measured with 400 corals: a tag is counted in the order of its file).
+	even []State
+	// turned is a provider whose states all look to one side.
+	turned struct {
+		source provider
+		to     []State // by state
+	}
 	// ruled takes the first state whose rule holds.
 	ruled struct {
 		rules    []ruledEntry
@@ -43,6 +50,15 @@ func (s *mixed) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 	return s.entries[s.pick(r)].data.at(a, r, x, y, z)
 }
 
+func (s even) at(_ *Area, r random.Source, _, _, _ int32) (State, bool) {
+	return s[r.IntN(int32(len(s)))], true
+}
+
+func (t *turned) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
+	s, ok := t.source.at(a, r, x, y, z)
+	return t.to[s], ok
+}
+
 func (n *numbered) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 	s, ok := n.source.at(a, r, x, y, z)
 	if !ok {
@@ -56,6 +72,8 @@ func statesOf(p provider) ([]State, bool) {
 	switch p := p.(type) {
 	case single:
 		return []State{State(p)}, true
+	case even:
+		return p, true
 	case *mixed:
 		var all []State
 		for i := range p.entries {
@@ -121,6 +139,32 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 			o.fail(e.end())
 		}
 		return s, o.end()
+	case "random_block":
+		var l even
+		for _, n := range o.names("blocks") {
+			ids, err := b.idsOf(n)
+			o.fail(err)
+			for _, id := range ids {
+				l = append(l, State(b.Data.Blocks[id].Default))
+			}
+		}
+		if len(l) == 0 {
+			o.fail(fmt.Errorf("random_block: no blocks to choose from"))
+		}
+		return l, o.end()
+	case "rotated":
+		t := &turned{source: b.providerOf(o, "state"), to: make([]State, len(b.Data.States))}
+		side := o.text("direction")
+		all, ok := statesOf(t.source)
+		if !ok {
+			return nil, o.unknown("source of rotated")
+		}
+		for _, s := range all {
+			if t.to[s] = b.With(s, "facing", side); b.Value(t.to[s], "facing") != side {
+				return nil, fmt.Errorf("rotated: a block that does not look %s: %w", side, ErrUnsupported)
+			}
+		}
+		return t, o.end()
 	case "noise", "dual_noise", "noise_threshold":
 		return b.flowers(o)
 	case "randomized_int":

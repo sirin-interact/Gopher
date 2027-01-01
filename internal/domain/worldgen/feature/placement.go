@@ -61,6 +61,8 @@ func (b *Book) step(raw json.RawMessage) (step, error) {
 		s = envScan{target: b.predicateOf(o, "target_condition", nil), allowed: allowed, max: o.integer("max_steps", 0), dy: dy}
 	case "offset":
 		s = offsetStep{x: o.ints("x", 0), y: o.ints("y", 0), z: o.ints("z", 0)}
+	case "cuboid":
+		s = cuboidStep{wide: o.ints("xz_size"), tall: o.ints("y_size"), edges: o.flag("include_edges"), inside: o.flag("include_interior")}
 	case "randomly_selected":
 		var l oneStep
 		for _, raw := range o.list("placements") {
@@ -135,6 +137,12 @@ type (
 	offsetStep struct{ x, y, z ints }
 	// oneStep does one of its steps, which a number of its own chooses (measured with 512 blocks of sand in desert wells).
 	oneStep []step
+	// cuboidStep goes through the places of a box that begins at the place: its sides, and also its edges and what is inside when it is
+	// told so (measured with 538 boxes of blocks whose colours tell their order).
+	cuboidStep struct {
+		wide, tall    ints
+		edges, inside bool
+	}
 	// noiseCount counts places from a noise.
 	noiseCount struct {
 		ratio          int32
@@ -237,6 +245,26 @@ func (s offsetStep) each(v *visit, i int, r random.Source, x, y, z int32) {
 
 func (s oneStep) each(v *visit, i int, r random.Source, x, y, z int32) {
 	s[r.IntN(int32(len(s)))].each(v, i, r, x, y, z)
+}
+
+func (s cuboidStep) each(v *visit, i int, r random.Source, x, y, z int32) {
+	tall := s.tall.draw(r)
+	wide, deep := s.wide.draw(r), s.wide.draw(r)
+	for dx := range wide {
+		for dy := range tall {
+			for dz := range deep {
+				outer := 0 // of how many pairs of sides it is part
+				for _, end := range [3]bool{dx == 0 || dx == wide-1, dy == 0 || dy == tall-1, dz == 0 || dz == deep-1} {
+					if end {
+						outer++
+					}
+				}
+				if outer == 1 || outer == 0 && s.inside || outer > 1 && s.edges {
+					v.next(i, r, x+dx, y+dy, z+dz)
+				}
+			}
+		}
+	}
 }
 
 func (s noiseCount) each(v *visit, i int, r random.Source, x, y, z int32) {

@@ -117,7 +117,7 @@ var placementSteps = []string{
 	`{"type":"noise_threshold_count","noise_level":0.0,"below_noise":1,"above_noise":2}`,
 	`{"type":"count_on_every_layer","count":1}`,
 	`{"type":"fixed_placement","positions":[[0,10,0],[16,10,0],[8,20,8]]}`,
-	`{"type":"cuboid"}`, // one that stays unsupported
+	`{"type":"cuboid","xz_size":4,"y_size":4,"include_edges":false,"include_interior":false}`, // one that stays unsupported
 }
 
 var chooseFeatures = []string{

@@ -2,7 +2,6 @@ package feature
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -122,23 +121,30 @@ func (f *Facts) Blocks(ids []registry.ID) *Set {
 	return s
 }
 
+// idsOf returns the blocks of a name, which may be that of a tag with # in front.
+func (f *Facts) idsOf(name string) ([]registry.ID, error) {
+	if strings.HasPrefix(name, "#") {
+		return f.Data.TagsOf(blocks)[key.Key(name[1:])], nil
+	}
+	if !strings.Contains(name, ":") {
+		name = "minecraft:" + name
+	}
+	id := f.Data.ID(blocks, key.Key(name))
+	if id == registry.None {
+		return nil, fmt.Errorf("unknown block %q", name)
+	}
+	return []registry.ID{id}, nil
+}
+
 // Named returns the states of blocks by their names. A name with # is a tag.
 func (f *Facts) Named(names ...string) (*Set, error) {
 	var ids []registry.ID
 	for _, n := range names {
-		if strings.HasPrefix(n, "#") {
-			ids = append(ids, f.Data.TagsOf(blocks)[key.Key(n[1:])]...)
-			continue
+		l, err := f.idsOf(n)
+		if err != nil {
+			return nil, err
 		}
-		if !strings.Contains(n, ":") {
-			n = "minecraft:" + n
-		}
-		id := f.Data.ID(blocks, key.Key(n))
-		if id == registry.None {
-			return nil, fmt.Errorf("unknown block %q", n)
-		}
-		ids = append(ids, id)
+		ids = append(ids, l...)
 	}
-	slices.Sort(ids)
 	return f.Blocks(ids), nil
 }
