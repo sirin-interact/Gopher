@@ -51,6 +51,9 @@ func (g *Game) holdHaven() {
 	if l == nil || l.own != nil && !l.own.Begun {
 		return
 	}
+	if g.seekSpawn(l); l.search != nil {
+		return
+	}
 	at, _ := g.spawnIn(l)
 	if g.haven.near == nil {
 		g.haven.near = g.chunks.Ticket(l.level, at.Chunk(), spawnView, -1)

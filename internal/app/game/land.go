@@ -71,7 +71,8 @@ type land struct {
 	encounters encounters.Files // as they were read
 	trader     *nbt.Compound    // when the next one comes, as it was read
 	apart      *port.WorldState // of a dimension of the level that has a spawn and a difficulty of its own
-	begins     *beginning       // what a plugin has chosen for one without them, or nil
+	begins     *beginning       // the spawn of one without them, or nil while nobody has chosen or asked
+	nowhere    bool             // nobody can find a spawn
 }
 
 // beginning is the spawn of a world. Folders of the vanilla server have room for only one, which belongs to the first world.

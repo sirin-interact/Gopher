@@ -67,15 +67,16 @@ func (r realm) About(l *tick.Level) plugapi.About {
 
 func (r realm) Spawn(l *tick.Level) (geom.BlockPos, geom.Rot) {
 	place := r.land(l)
-	if place.search != nil {
+	if r.seekSpawn(place); place.search != nil {
 		place.search.Finish()
 	}
 	return r.spawnIn(place)
 }
 
 func (r realm) Seeking(l *tick.Level) <-chan struct{} {
-	if x := r.land(l).search; x != nil {
-		return x.Over()
+	place := r.land(l)
+	if r.seekSpawn(place); place.search != nil {
+		return place.search.Over()
 	}
 	return nil
 }
@@ -186,7 +187,7 @@ func (r realm) settle(place *land) {
 	if place.own.Begun {
 		return
 	}
-	x := r.chunks.SearchSpawn(place.level, place.own.Spawn, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
+	x := r.chunks.SearchSpawn(place.level, place.own.Spawn, true, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
 	if r.slow(place) {
 		place.search = x
 		return
@@ -219,6 +220,30 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 		r.levels.saveLater(r.levels.complain)
 		r.holdHaven()
 	}
+}
+
+// seekSpawn looks for the spawn of the Nether or the End when somebody asks for it. As on Paper, it is not that of the first world.
+func (g *Game) seekSpawn(l *land) {
+	chosen := func() bool { return l.begins != nil || l.apart != nil && l.apart.Begun }
+	if l.own != nil || l == g.main() || l.level == nil || l.search != nil || l.closed || l.nowhere || chosen() || !g.chunks.Ready() {
+		return
+	}
+	l.search = g.chunks.SearchSpawn(l.level, geom.BlockPos{}, false, func(at geom.BlockPos, err error) {
+		switch l.search = nil; {
+		case errors.Is(err, chunks.ErrClosed), chosen():
+			return
+		case err != nil:
+			l.nowhere = true
+			g.log.Warnf("%s has the spawn of %s until its chunks can be made: %v", l.name, g.main().name, err)
+		case l.apart != nil:
+			l.apart.Spawn, l.apart.SpawnRot, l.apart.Begun = at, geom.Rot{}, true
+			g.levels.saveLater(g.levels.complain)
+		default:
+			l.begins = &beginning{at: at}
+			g.levels.saveLater(g.levels.complain)
+		}
+		g.holdHaven()
+	})
 }
 
 // Unload takes a world without players out of the game. The first one stays, and so does one that cannot be saved.

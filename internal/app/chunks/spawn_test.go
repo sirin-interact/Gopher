@@ -202,7 +202,7 @@ func TestTicksGoOnWhileASpawnIsLookedFor(t *testing.T) {
 	f := open(t, func(f *fixture) { f.workers = 1 })
 	h, got := newHarbour(f), &results{}
 	f.generator = h
-	f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	f.SearchSpawn(f.add(t), geom.BlockPos{}, true, got.add)
 	f.Ticket(f.level(0), at(0, 0), 1, -1)
 	f.until("other chunks come meanwhile", func() bool { return f.allIn(at(0, 0), 1) })
 	if got.any() {
@@ -218,7 +218,7 @@ func TestWhoeverNeedsASpawnWaits(t *testing.T) {
 	f := open(t)
 	h, got := newHarbour(f), &results{}
 	f.generator = h
-	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, true, got.add)
 	time.AfterFunc(20*time.Millisecond, func() { close(h.gate) })
 	x.Finish()
 	got.check(t)
@@ -235,7 +235,7 @@ func TestSpawnsAreNotGivenUp(t *testing.T) {
 	close(h.gate)
 	f.generator = h
 	f.disk.set(func() { f.disk.gate = slow })
-	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, true, got.add)
 	f.overdue = [2]bool{true, true}
 	time.AfterFunc(briefly+briefly/4, func() { close(slow) })
 	x.Finish()
@@ -252,7 +252,7 @@ func TestSpawnIsAskedForWithinItsSearch(t *testing.T) {
 	f := open(t)
 	h, got := newHarbour(f), &results{}
 	f.generator = h
-	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, true, got.add)
 	f.heard.onLoad = func(*tick.Level, geom.ChunkPos) { x.Finish() }
 	close(h.gate)
 	f.until("the spawn is found", got.any)
@@ -265,7 +265,7 @@ func TestSearchesEndWithTheirWorld(t *testing.T) {
 	h, got := newHarbour(f), &results{}
 	f.generator = h
 	l := f.add(t)
-	x := f.SearchSpawn(l, geom.BlockPos{}, got.add)
+	x := f.SearchSpawn(l, geom.BlockPos{}, true, got.add)
 	must(t, f.CloseLevel(t.Context(), l, true))
 	f.until("the end of the search", got.any)
 	x.Finish()
@@ -280,9 +280,9 @@ func TestSearchesWithoutAResult(t *testing.T) {
 	h.err = errors.New("no Java")
 	f.generator = h
 	l := f.add(t)
-	stopped := f.SearchSpawn(l, geom.BlockPos{}, func(geom.BlockPos, error) { t.Error("somebody hears of a search that was stopped") })
+	stopped := f.SearchSpawn(l, geom.BlockPos{}, true, func(geom.BlockPos, error) { t.Error("somebody hears of a search that was stopped") })
 	stopped.Stop()
-	f.SearchSpawn(l, geom.BlockPos{}, got.add)
+	f.SearchSpawn(l, geom.BlockPos{}, true, got.add)
 	close(h.gate)
 	f.until("the end of the search", got.any)
 	stopped.Finish()

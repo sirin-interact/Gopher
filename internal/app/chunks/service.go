@@ -114,6 +114,7 @@ type Service struct {
 	worked    uint64     // when the last answer came that proves the opposite
 	refused   uint64     // and when the last one that says so
 	arrival   *arrival   // of the spawn area, nil when it is there
+	ready     bool       // the first world has its spawn
 	pressed   bool       // memory is nearly full
 	overdue   [2]bool    // the last one who waited for a chunk of the disk, or of another process, has given up
 	warned    uint64
