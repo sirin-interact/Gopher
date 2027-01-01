@@ -168,6 +168,13 @@ func (s *Entities) Rule(e *entity.Entity, ranks [parts]int8) {
 	}
 }
 
+// Unrule takes back everything that plugins have ever done to the goals of a being.
+func (s *Entities) Unrule(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.rule = nil
+	}
+}
+
 // Mute takes goals away from a being: those that need one of these limbs, or all of them.
 func (s *Entities) Mute(e *entity.Entity, which Limbs, all bool) {
 	if m, ok := e.Logic.(*Mob); ok {
