@@ -1,6 +1,7 @@
 package chunks_test
 
 import (
+	"archive/zip"
 	"bufio"
 	"cmp"
 	"compress/gzip"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -48,27 +50,86 @@ func data(tb testing.TB) *registry.Data {
 	return d
 }
 
-// layers looks into a datapack before the game.
+// layers looks into a datapack before the game. A folder with a file data.zip, and one that is called like a zip, is read at once, as it takes long to open
+// thousands of small files.
 type layers []density.Dir
 
 func (l layers) JSON(kind, id string) ([]byte, error) {
+	return l.first(func(d density.Dir) ([]byte, error) { return d.JSON(kind, id) }, "worldgen/"+kind, id, ".json")
+}
+
+func (l layers) Structure(id string) ([]byte, error) {
+	return l.first(func(d density.Dir) ([]byte, error) { return d.Structure(id) }, "structure", id, ".nbt")
+}
+
+// readFiles are the files that were read once, as every dimension that is opened asks for hundreds of them: of folders by folder and name, of zips by the zip.
+var readFiles, readZips sync.Map
+
+type readFile struct {
+	raw []byte
+	err error
+}
+
+func (l layers) first(read func(density.Dir) ([]byte, error), folder, id, end string) ([]byte, error) {
+	space, name, ok := strings.Cut(id, ":")
+	if !ok {
+		space, name = "minecraft", id
+	}
+	name = "data/" + space + "/" + folder + "/" + name + end
 	for _, d := range l {
-		raw, err := d.JSON(kind, id)
-		if !errors.Is(err, fs.ErrNotExist) {
+		z, err := zipOf(string(d))
+		if err != nil {
+			return nil, err
+		}
+		if z != nil {
+			if raw, ok := z[name]; ok {
+				return slices.Clone(raw), nil
+			}
+			continue
+		}
+		k := [2]string{string(d), name}
+		f, ok := readFiles.Load(k)
+		if !ok {
+			raw, err := read(d)
+			f, _ = readFiles.LoadOrStore(k, readFile{raw, err})
+		}
+		if raw, err := slices.Clone(f.(readFile).raw), f.(readFile).err; !errors.Is(err, fs.ErrNotExist) {
 			return raw, err
 		}
 	}
 	return nil, fs.ErrNotExist
 }
 
-func (l layers) Structure(id string) ([]byte, error) {
-	for _, d := range l {
-		raw, err := d.Structure(id)
-		if !errors.Is(err, fs.ErrNotExist) {
-			return raw, err
+// zipOf returns what is in the zip of a folder by its name, or nil when there is none.
+func zipOf(folder string) (map[string][]byte, error) {
+	once, _ := readZips.LoadOrStore(folder, sync.OnceValues(func() (map[string][]byte, error) {
+		name := folder
+		if !strings.HasSuffix(name, ".zip") {
+			name = filepath.Join(folder, "data.zip")
 		}
-	}
-	return nil, fs.ErrNotExist
+		z, err := zip.OpenReader(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		defer z.Close()
+		all := make(map[string][]byte, len(z.File))
+		for _, f := range z.File {
+			r, err := f.Open()
+			if err != nil {
+				return nil, err
+			}
+			raw, err := io.ReadAll(r)
+			if err := errors.Join(err, r.Close()); err != nil {
+				return nil, err
+			}
+			all[f.Name] = raw
+		}
+		return all, nil
+	}))
+	return once.(func() (map[string][]byte, error))()
 }
 
 func options(tb testing.TB, dimension, datapack string) chunks.Options {
@@ -89,9 +150,10 @@ func options(tb testing.TB, dimension, datapack string) chunks.Options {
 
 // differences says what is wrong with chunks, the most common first.
 type differences struct {
-	kinds map[string]int
-	first map[string]string
-	n     int
+	kinds       map[string]int
+	first       map[string]string
+	n           int
+	chunks, bad int // that were looked at, and in which something differs
 
 	known func(x, y, z int32) bool // takes what is wrong in structures that are not finished, or nil
 	rough *differences             // all that known has taken
@@ -102,6 +164,13 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 		d.kinds, d.first = map[string]int{}, map[string]string{}
 		d.rough = &differences{kinds: map[string]int{}, first: map[string]string{}}
 	}
+	before := d.n
+	d.chunks++
+	defer func() {
+		if d.n > before {
+			d.bad++
+		}
+	}()
 	for i, w := range want.States {
 		if g := got[i]; g != w {
 			x, y, z := want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15)
@@ -127,6 +196,16 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 
 func (d *differences) report(t *testing.T, blocks int) {
 	t.Helper()
+	worst := ""
+	if l := d.common(); len(l) > 0 {
+		worst = fmt.Sprintf("%d %s at %s", d.kinds[l[0]], l[0], d.first[l[0]])
+	}
+	if d.rough != nil && d.rough.n > 0 {
+		count(t, func(r *row) {
+			r.Note = append(r.Note, fmt.Sprintf("%d blocks in structures that are not finished", d.rough.n))
+		})
+	}
+	tableRow(t, d, blocks, worst)
 	d.tell(t.Errorf, blocks)
 	if d.rough != nil && d.rough.n > 0 {
 		t.Log("in structures that are not finished")
@@ -134,16 +213,22 @@ func (d *differences) report(t *testing.T, blocks int) {
 	}
 }
 
-// tell writes what is wrong, if there is something.
-func (d *differences) tell(write func(format string, args ...any), blocks int) {
-	if d.n == 0 {
-		return
-	}
+// common returns the kinds of differences, the most common first.
+func (d *differences) common() []string {
 	var l []string
 	for k := range d.kinds {
 		l = append(l, k)
 	}
 	slices.SortFunc(l, func(a, b string) int { return cmp.Or(cmp.Compare(d.kinds[b], d.kinds[a]), cmp.Compare(a, b)) })
+	return l
+}
+
+// tell writes what is wrong, if there is something.
+func (d *differences) tell(write func(format string, args ...any), blocks int) {
+	if d.n == 0 {
+		return
+	}
+	l := d.common()
 	write("%d of %d blocks differ", d.n, blocks)
 	for _, k := range l[:min(len(l), 12)] {
 		write("  %6d %s, first at %s", d.kinds[k], k, d.first[k])
@@ -630,6 +715,7 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 	if wrong > 0 {
 		t.Errorf("%d things are wrong", wrong)
 	}
+	count(t, func(r *row) { r.Things += wrong; r.Ticks += missing + surplus })
 	return missing + surplus
 }
 

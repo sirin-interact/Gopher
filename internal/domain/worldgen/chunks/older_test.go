@@ -121,6 +121,7 @@ func TestOlderGround(t *testing.T) {
 				n += len(w.States)
 				if !slices.Equal(c.Cubes, w.Biomes) {
 					t.Errorf("the biomes of the chunk %d %d differ", w.X, w.Z)
+					count(t, func(r *row) { r.Biomes++ })
 				}
 			})
 		}
