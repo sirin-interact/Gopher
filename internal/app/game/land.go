@@ -178,11 +178,19 @@ const hard = 3
 // state returns what a world has of its own, nil when it follows the level.
 func (l *land) state() *port.WorldState { return cmp.Or(l.own, l.apart) }
 
-// Difficulty is always hard in a hardcore level, except for worlds that plugins have made.
+// hardcore is one setting for all worlds of the level, while each world that a plugin has made has its own.
+func (g *Game) hardcore(l *land) bool {
+	if l.own != nil {
+		return l.own.Hardcore
+	}
+	return g.levels.info.Hardcore
+}
+
+// Difficulty is always hard in a hardcore world.
 func (r rules) Difficulty(l *tick.Level) uint8 {
 	place := r.land(l)
 	switch {
-	case place.own == nil && r.levels.info.Hardcore:
+	case r.hardcore(place):
 		return hard
 	case place.state() != nil:
 		return place.state().Difficulty
@@ -200,10 +208,14 @@ func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
 
 // SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
-	if state := r.land(l).state(); state != nil {
+	place := r.land(l)
+	if r.hardcore(place) {
+		d = hard
+	}
+	if state := place.state(); state != nil {
 		state.Difficulty = d
-	} else if r.levels.info.Difficulty = d; r.levels.info.Hardcore {
-		r.levels.info.Difficulty = hard
+	} else {
+		r.levels.info.Difficulty = d
 	}
 	r.tellDifficulty(l)
 }

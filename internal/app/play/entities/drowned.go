@@ -119,9 +119,9 @@ func drownedMounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	mount := s.newMob(kind, e.Body.Pos)
-	s.finish(mount, r.Level, Jockey)
+	s.finish(mount, r.Level, Mounted)
 	s.SetGrowth(mount, 0)
-	if s.appear(mount, r.Level, Jockey) && s.still(r, e, m) && s.in(r, mount) {
+	if s.appear(mount, r.Level, Mounted) && s.still(r, e, m) && s.in(r, mount) {
 		s.Seat(e, mount)
 	}
 }

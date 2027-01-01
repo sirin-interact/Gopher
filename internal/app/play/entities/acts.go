@@ -170,7 +170,7 @@ func comesToGround(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.still(r, e, m) {
 		return
 	}
-	damage, points := s.impact(r.space, e, &e.Body, &m.Living, geom.Vec3{Y: -deep})
+	damage, points, on := s.impact(r.space, e, &e.Body, &m.Living, geom.Vec3{Y: -deep})
 	m.Fallen = was
 	if points <= 0 {
 		s.raiseDust(e, fell.dust)
@@ -179,6 +179,9 @@ func comesToGround(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	fell.fallen = deep
 	m.dropped = fell
 	hit := hurtLater(e.ID, s.Damage(damage).Type, points)
+	if damage == stalagmite {
+		hit = touchedLater(e.ID, s.Damage(damage).Type, points, on)
+	}
 	s.commitDamage(nil, r.Level, &hit)
 }
 

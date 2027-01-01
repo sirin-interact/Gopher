@@ -523,6 +523,41 @@ func TestEntityDamage(t *testing.T) {
 	})
 }
 
+// TestCausesOfDamage: plugins know more causes than the game has types of damage, and hear which block somebody has touched.
+func TestCausesOfDamage(t *testing.T) {
+	r := newRig(t)
+	var cause string
+	var block geom.BlockPos
+	r.host.On(event.KindEntityDamage, func(e event.Event) {
+		x := e.(*event.EntityDamage)
+		cause, block, x.Cancelled = x.Cause, x.Block, true
+	})
+	r.do(func() {
+		cow, err := r.api.entity(r.spawnCow(r.here(3, 1, 3)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		here := geom.BlockPos{X: 3, Y: 1, Z: 4}
+		for _, c := range []struct {
+			damage key.Key
+			manner entities.Manner
+			cause  string
+			block  geom.BlockPos
+		}{
+			{"player_attack", entities.Plain, "ENTITY_ATTACK", noBlock}, {"player_attack", entities.Swept, "ENTITY_SWEEP_ATTACK", noBlock},
+			{"magic", entities.Plain, "MAGIC", noBlock}, {"magic", entities.Poisoned, "POISON", noBlock},
+			{"on_fire", entities.Plain, "FIRE_TICK", noBlock}, {"on_fire", entities.Melted, "MELTING", noBlock},
+			{"cactus", entities.Plain, "CONTACT", noBlock}, {"cactus", entities.Touched, "CONTACT", here}, {"hot_floor", entities.Touched, "HOT_FLOOR", here},
+		} {
+			cause, block = "", geom.BlockPos{}
+			r.entities.Hurt(cow, entities.Source{Type: r.data.ID("minecraft:damage_type", "minecraft:"+c.damage), Manner: c.manner, Block: here}, 1)
+			if cause != c.cause || block != c.block {
+				t.Errorf("%s in the manner %d is told as %s at %v", c.damage, c.manner, cause, block)
+			}
+		}
+	})
+}
+
 func TestEquipment(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

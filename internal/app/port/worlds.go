@@ -36,6 +36,7 @@ type NewWorld struct {
 	Structures bool
 	BonusChest bool
 	Difficulty uint8
+	Hardcore   bool
 }
 
 type StoredWorld struct {
@@ -52,6 +53,7 @@ type WorldState struct {
 	Spawn      geom.BlockPos
 	SpawnRot   geom.Rot
 	Difficulty uint8
+	Hardcore   bool // the difficulty is hard, too
 	Locked     bool
 	Begun      bool // the spawn has been chosen
 }

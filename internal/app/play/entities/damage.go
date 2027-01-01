@@ -43,6 +43,17 @@ const (
 	withering     key.Key = "minecraft:wither"
 )
 
+// Manner tells damage apart that is of one type for the game and has several names for plugins.
+type Manner uint8
+
+const (
+	Plain    Manner = iota
+	Swept           // by a sword that has hit somebody next to them
+	Poisoned        // by the effect
+	Melted          // like a snow golem where it is too warm
+	Touched         // by the block of the source
+)
+
 // Source says what hurts somebody.
 type Source struct {
 	Type   registry.ID
@@ -53,10 +64,18 @@ type Source struct {
 
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
 	alone    bool // nobody has shot what hit, so it is to blame itself
-	aside    bool // from a sweep, which shows no hearts
 	late     bool // while an earlier hit still protected from it, so that no mob cries out, unless a command kills it
 
 	kindles int32 // ticks that somebody burns for whom it hurts
+
+	Manner Manner
+	Block  geom.BlockPos
+}
+
+// touching names the block that hurts whoever touches it.
+func (x Source) touching(block geom.BlockPos) Source {
+	x.Manner, x.Block = Touched, block
+	return x
 }
 
 // Damage returns a source without anybody to blame.
@@ -490,7 +509,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		return true
 	}
 	m, _ := e.Logic.(*Mob)
-	if p, ok := s.playerOf(src.By); ok && s.striking && !src.aside && min(left, l.Health) > 2 && (m == nil || m.Limb() < 0) {
+	if p, ok := s.playerOf(src.By); ok && s.striking && src.Manner != Swept && min(left, l.Health) > 2 && (m == nil || m.Limb() < 0) {
 		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(min(left, l.Health)/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {
@@ -664,7 +683,7 @@ const tiny = float64(float32(1e-5))
 
 // commitDamage hurts an entity as an intent of hurtLater asks for.
 func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
-	src := Source{Type: registry.ID(in.State)}
+	src := Source{Type: registry.ID(in.State), Manner: Manner(in.Expect), Block: in.Pos}
 	if by := l.Ents.ByID(in.Other); alive(by) {
 		src.By = by
 	}
@@ -691,4 +710,11 @@ func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 // hurtLater is an intent to damage an entity. The damage type travels in the field for block states.
 func hurtLater(victim entity.ID, damage registry.ID, amount float32) tick.Intent {
 	return tick.Intent{Kind: tick.Damage, Entity: victim, State: registry.State(damage), Amount: float64(amount)}
+}
+
+// touchedLater is hurtLater for the touch of a block. Its manner travels in the field for the block that is expected.
+func touchedLater(victim entity.ID, damage registry.ID, amount float32, block geom.BlockPos) tick.Intent {
+	in := hurtLater(victim, damage, amount)
+	in.Expect, in.Pos = registry.State(Touched), block
+	return in
 }
