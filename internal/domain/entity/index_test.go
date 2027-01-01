@@ -35,6 +35,38 @@ func inBox(x Store, box geom.AABB) []ID {
 	return out
 }
 
+func TestPositionVersion(t *testing.T) {
+	x := NewIndex("minecraft:overworld")
+	e := at(1, 0, 1, 0, 1)
+	last := x.PositionVersion()
+	check := func() {
+		t.Helper()
+		if v := x.PositionVersion(); v == last || v != x.PositionVersion() {
+			t.Fatal("missing or unstable position change")
+		} else {
+			last = v
+		}
+	}
+	x.Add(e)
+	check()
+	e.Body.Pos.X++
+	x.Moved(e)
+	check()
+	e.Body.Pos.X++
+	if !x.Shifted(e) {
+		t.Fatal("did not shift within the chunk")
+	}
+	check()
+	e.Body.Pos.X++
+	x.Stir()
+	check()
+	e.Body.Pos.X += 16
+	x.Moved(e)
+	check()
+	x.Remove(e.ID, Killed)
+	check()
+}
+
 // TestIndexModel compares the index with a plain list after random changes.
 func TestIndexModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))

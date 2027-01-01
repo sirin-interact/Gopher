@@ -36,6 +36,7 @@ type level struct {
 	balked    []pos // pistons that a listener has stopped in this tick
 	bodies    []*entity.Entity
 	tickers   []*ticker
+	turns     turns
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk

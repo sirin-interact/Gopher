@@ -40,10 +40,12 @@ type Index struct {
 	firmReach float64 // reach for these alone
 
 	// Within has an order of its own for the entities of a full chunk, so that Around finds what it has always found.
-	stamp    uint64      // what cell.stamp is while that order holds; another one after every notice of Stir
-	stirred  atomic.Bool // somebody has moved inside of a chunk without a call of Moved
-	found    []*Entity   // buffer
-	checking bool        // Within is comparing itself with InBox
+	stamp     uint64      // what cell.stamp is while that order holds; another one after every notice of Stir
+	stirred   atomic.Bool // somebody has moved inside of a chunk without a call of Moved
+	moved     atomic.Bool
+	positions uint64
+	found     []*Entity // buffer
+	checking  bool      // Within is comparing itself with InBox
 
 	// Chunks that somebody has entered or left since the last call of Turnover, and whether anybody has called it yet.
 	turned  []geom.ChunkPos
@@ -289,8 +291,26 @@ func (x *Index) search(box geom.AABB, rest bool, visit func(*Entity) bool) {
 // Stir tells that entities have got another place inside of their chunks without a call of Moved for each of them, as the
 // workers give it to those of their regions. Any goroutine may call it. Within needs to know, Around misses them as ever.
 func (x *Index) Stir() {
+	x.noteMove()
 	if !x.stirred.Load() {
 		x.stirred.Store(true)
+	}
+}
+
+// PositionVersion changes after an addition, removal or movement. Read it
+// on the tick goroutine between worker phases, like Within. A single bit
+// suffices for all the moves in a worker phase.
+func (x *Index) PositionVersion() uint64 {
+	if x.moved.Load() {
+		x.moved.Store(false)
+		x.positions++
+	}
+	return x.positions
+}
+
+func (x *Index) noteMove() {
+	if !x.moved.Load() {
+		x.moved.Store(true)
 	}
 }
 
@@ -738,6 +758,7 @@ func (x *Index) Shifted(e *Entity) bool {
 	if !ok || p.ent != e || p.cell.pos != ChunkAt(e.Body.Pos) || e.Body.half() > x.reach || x.Firm.has(e.Type) && e.Body.half() > x.firmReach {
 		return false
 	}
+	x.noteMove()
 	if atomic.LoadUint64(&p.cell.order) != 0 {
 		atomic.StoreUint64(&p.cell.order, 0)
 	}
@@ -757,6 +778,7 @@ func (x *Index) Sweep() {
 }
 
 func (x *Index) widen(e *Entity) {
+	x.noteMove()
 	x.reach = max(x.reach, e.Body.half())
 	if x.Firm.has(e.Type) {
 		x.firmReach = max(x.firmReach, e.Body.half())
@@ -813,6 +835,7 @@ func (x *Index) newCell(pos geom.ChunkPos) *cell {
 const mostSpareCells = 256
 
 func (x *Index) take(p place) {
+	x.noteMove()
 	c := p.cell
 	x.turn(c)
 	c.ents, c.order = without(c.ents, p.ent), 0

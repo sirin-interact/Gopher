@@ -94,6 +94,15 @@ func (l *level) rouse(t *ticker) {
 	if !t.asleep {
 		return
 	}
+	// A hopper woken by an earlier ticker has not yet had this turn.
+	// A later ticker must see the skipped turn, just as in a full walk.
+	if t.store != nil && t.period == 0 {
+		t.passed = l.turns.last
+		if t.slot < l.turns.cursor {
+			t.passed = l.world.Time
+		}
+	}
+	l.turns.wake(t.slot)
 	t.asleep = false
 	if d := t.store; d != nil && t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
 		d.ticked = t.passed // as if it had been awake

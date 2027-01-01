@@ -276,64 +276,12 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 	})
 }
 
-// ticker is a block entity that does something every tick.
-type ticker struct {
-	at     pos
-	gone   bool
-	entity *world.BlockEntity
-	nap
-}
-
 func (b *Blocks) runBlockEntities(*tick.Tick) {
 	if g := b.env.Goods; g != nil && g.Recipes() != b.recipes {
 		b.recipes = g.Recipes()
 		b.each((*level).wakeAll)
 	}
-	b.each(func(l *level) {
-		if l.settings.StillEntities {
-			return
-		}
-		gone := false
-		for i := 0; i < len(l.tickers); i++ {
-			t := l.tickers[i]
-			if t.asleep {
-				if t.store != nil && b.hot&Searches != 0 {
-					l.rouse(t) // a listener may find something for the hopper
-				} else if l.sleeps(t, i) {
-					continue
-				}
-			}
-			c := l.world.Column(t.at.Chunk())
-			if t.gone = c == nil || c.Entity(t.at) != t.entity; t.gone || !l.ends.Holds(t.at) || !l.active(c) {
-				gone = gone || t.gone
-				continue
-			}
-			s := c.Get(t.at.X, t.at.Y, t.at.Z)
-			if k := l.kind(s); k.run != nil && k.entityType == t.entity.Type {
-				t.asleep, l.idle, l.nextTurn = false, false, l.world.Time
-				// Adding or removing a block entity touches its column. A listener
-				// can also unload the entire column while the block is working.
-				rev, edits := c.Rev, l.world.Edits()
-				k.run(l, t.at, s, t.entity)
-				changed := edits != l.world.Edits() || rev != c.Rev
-				if changed && l.entity(t.at) != t.entity {
-					t.gone, gone = true, true
-				} else if l.idle {
-					l.lie(t)
-				} else if !changed && l.nextTurn > l.world.Time {
-					l.rest(t)
-				}
-			}
-		}
-		if gone {
-			l.tickers = slices.DeleteFunc(l.tickers, func(t *ticker) bool {
-				if t.gone {
-					l.sleepers.remove(t)
-				}
-				return t.gone
-			})
-		}
-	})
+	b.each((*level).runTickers)
 }
 
 func sortIDs(ids []entity.ID) { slices.Sort(ids) }

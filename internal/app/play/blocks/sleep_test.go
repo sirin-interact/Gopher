@@ -368,6 +368,43 @@ func TestSleepersWakeAtOnce(t *testing.T) {
 	}
 }
 
+func TestVisitorsDuringBlockEntityTurns(t *testing.T) {
+	s := newScene(t).floor()
+	first := p3(-32, 1, -32)
+	s.put(first, "furnace")
+	for i := range int32(160) {
+		s.put(p3(i%16*2-16, 1, i/16*2-10), "hopper")
+	}
+	s.run(2)
+	if s.l.turns.looking != 160 || !s.l.visitors(s.crowd.store) {
+		t.Fatal("expected sparse hopper checks")
+	}
+	drop := func(p pos) *entity.Entity {
+		at := geom.Vec3{X: float64(p.X) + 0.5, Y: 2, Z: float64(p.Z) + 0.5}
+		return s.crowd.Spawn(nil, s.data.ID("minecraft:entity_type", "minecraft:item"), at, geom.Vec3{}, &lying{s.item("stone", 1)})
+	}
+	a, b, c := p3(-8, 1, -10), p3(2, 1, -8), p3(8, 1, 8)
+	drop(a)
+	s.run(1)
+	if s.count(a) != 1 {
+		t.Fatal("missed a drop over a sleeping hopper")
+	}
+	// Moving across a block in the same chunk is enough to matter.
+	e := drop(p3(3, 1, -8))
+	s.l.kind(s.l.get(first)).run = func(*level, pos, state, blockEntity) {
+		e.Body.Pos.X--
+		if !s.crowd.store.Shifted(e) {
+			t.Fatal("item changed chunk")
+		}
+		drop(c)
+	}
+	s.l.wakeAt(first)
+	s.run(1)
+	if s.count(b) != 1 || s.count(c) != 1 {
+		t.Fatal("did not see a visitor from an earlier turn")
+	}
+}
+
 // TestSleepersSeeChunksThatComeBack has a hopper at the border of a chunk that is not loaded.
 func TestSleepersSeeChunksThatComeBack(t *testing.T) {
 	s := newScene(t).floor()

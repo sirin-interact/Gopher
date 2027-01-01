@@ -3,6 +3,7 @@ package blocks
 import (
 	"maps"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -143,6 +144,44 @@ func TestBlockEntityReplacedDuringItsTurn(t *testing.T) {
 			t.Fatalf("unload %v: the old ticker or its watchers survived", unload)
 		}
 		(&yard{scene: s}).checkBeds()
+	}
+}
+
+func TestTickerOrderOnWakeAndAppend(t *testing.T) {
+	s := newScene(t).floor()
+	spot := func(i int) pos { return p3(int32(i%16)*2-16, 1, int32(i/16)*2-16) }
+	for i := range 128 {
+		s.put(spot(i), "furnace")
+	}
+	s.run(1)
+	var ran []pos
+	s.l.kind(s.l.get(spot(0))).run = func(l *level, p pos, _ state, _ blockEntity) {
+		ran = append(ran, p)
+		switch p {
+		case spot(5):
+			if len(l.tickers) != 128 {
+				break
+			}
+			l.wakeAt(spot(19))
+			l.wakeAt(spot(91))
+			s.put(spot(128), "furnace")
+		case spot(91):
+			l.wakeAt(spot(4))
+			l.wakeAt(spot(19))
+		}
+		l.waitForChange()
+	}
+	s.l.wakeAt(spot(5))
+	s.run(1)
+	// The compulsory checks are slots 62 and 126 at game time 2.
+	if want := []pos{spot(5), spot(19), spot(62), spot(91), spot(126), spot(128)}; !slices.Equal(ran, want) {
+		t.Fatalf("ran %v, want %v", ran, want)
+	}
+	ran = nil
+	s.run(1)
+	// 5 changed the world, so it did not go back to sleep.
+	if want := []pos{spot(4), spot(5), spot(19), spot(61), spot(125)}; !slices.Equal(ran, want) {
+		t.Fatalf("next tick ran %v, want %v", ran, want)
 	}
 }
 
