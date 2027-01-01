@@ -61,7 +61,8 @@ func (l *level) crack(p pos, s state, by being) {
 	if next == s {
 		next = block.Air
 	}
-	if l.b.env.Listener.Touching(by, l.place(p, s), next) && l.get(p) == s {
+	hears := l.b.env.Listener
+	if hears.Touching(by, l.place(p, s), next) && l.get(p) == s && hears.Becoming(l.place(p, s), next, Fades, p) && l.get(p) == s {
 		l.sound(p, l.b.sounds.IceCrack, 1, 1, 0)
 		if next == block.Air {
 			l.shatter(p)

@@ -333,6 +333,9 @@ func (l *level) sense(e *ear, s state, d *sculk, v *vibration, by being) {
 
 func (l *level) activate(p pos, s state, power int, frequency uint8, by being) {
 	t := l.b.table
+	if power = l.current(p, s, t.Get(s, block.Power), power); power == 0 || l.get(p) != s {
+		return
+	}
 	s = t.With(t.With(s, block.Phase, block.PhaseActive), block.Power, power)
 	l.set(p, s, notify)
 	lasts := int32(sensorActive)
@@ -364,6 +367,15 @@ func tickSensor(l *level, p pos, s state) {
 	t := l.b.table
 	switch t.Get(s, block.Phase) {
 	case block.PhaseActive:
+		now := l.current(p, s, t.Get(s, block.Power), 0)
+		if l.get(p) != s {
+			return
+		}
+		if now > 0 { // it stays active for good
+			l.set(p, t.With(s, block.Power, now), notify)
+			aroundWithBelow(l, p, s)
+			return
+		}
 		s = t.With(t.With(s, block.Phase, block.PhaseCooldown), block.Power, 0)
 		l.set(p, s, notify)
 		l.schedule(p, s, sensorCooling)

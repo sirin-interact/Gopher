@@ -454,12 +454,23 @@ func (l *level) tighten(p pos, s state, gone, again bool, at int32, cut state) {
 	}
 	attached = attached && length > 1
 	on = on && attached
+	other, onThere := block.Far(p, way, length), on
+	if on != wasOn && l.b.hot&Currents != 0 {
+		if length > 0 {
+			onThere = l.hookOn(other, l.get(other), on)
+		}
+		if !gone {
+			on = l.hookOn(p, s, on)
+		}
+		if length > 0 && !l.kind(l.get(other)).is(tripwireHook) || !gone && l.get(p) != s {
+			return
+		}
+	}
 	next := t.Put(t.Put(t.With(t.Default(t.Block(s)), block.Facing, int(way)), block.Attached, attached), block.Powered, on)
 	if length > 0 {
-		other := block.Far(p, way, length)
-		l.set(other, t.Turn(next, block.Opposite(way)), notify)
+		l.set(other, t.Put(t.Turn(next, block.Opposite(way)), block.Powered, onThere), notify)
 		l.aroundHook(other, next, block.Opposite(way))
-		l.hookSound(other, attached, on, was, wasOn)
+		l.hookSound(other, attached, onThere, was, wasOn)
 	}
 	l.hookSound(p, attached, on, was, wasOn)
 	if !gone && (l.settings.LooseHooks || l.kind(l.get(p)).is(tripwireHook)) {
@@ -478,6 +489,15 @@ func (l *level) tighten(p pos, s state, gone, again bool, at int32, cut state) {
 			}
 		}
 	}
+}
+
+// hookOn asks what a hook gives. With anything but full power it is off.
+func (l *level) hookOn(p pos, s state, on bool) bool {
+	old, now := fullPower, 0
+	if on {
+		old, now = now, old
+	}
+	return l.current(p, s, old, now) == fullPower
 }
 
 func (l *level) hookSound(p pos, attached, on, was, wasOn bool) {
