@@ -17,6 +17,7 @@ import gopher.gen.Pos;
 import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
 import gopher.live.inventory.HostInventory;
+import gopher.live.world.HostWorld;
 import gopher.scenario.Scenario;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
@@ -34,6 +35,7 @@ import java.util.function.Consumer;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -55,9 +57,11 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scoreboard.Score;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 
@@ -79,6 +83,132 @@ final class TripChecks {
     private static void most(int trips, String name, Runnable action) {
         List<Integer> ops = ops(name, action);
         holds(ops.size() <= trips, name + " took " + ops);
+    }
+
+    public static void settingsAreFreshAfterChanges() {
+        int max = Bukkit.getMaxPlayers();
+        try {
+            Bukkit.getServer().setMaxPlayers(53);
+            same(List.of(108), ops("settings.snapshot", () -> {
+                for (int i = 0; i < 20; i++) {
+                    same(53, Bukkit.getMaxPlayers());
+                    same(25565, Bukkit.getPort());
+                    Bukkit.getViewDistance();
+                    Bukkit.getOnlineMode();
+                }
+            }));
+            Bukkit.getServer().setMaxPlayers(54);
+            same(54, Bukkit.getMaxPlayers());
+        } finally {
+            Bukkit.getServer().setMaxPlayers(max);
+        }
+    }
+
+    public static void oneChunkOfHeights() {
+        HostWorld world = (HostWorld) world();
+        int x = -4, z = 7;
+        world.getBlockAt(x * 16 + 3, 82, z * 16 + 11).setType(Material.STONE);
+        ticks(1);
+        HeightMap map = HeightMap.MOTION_BLOCKING;
+        same(List.of(115), ops("editor.heightMap", () -> {
+            int[] heights = world.heights(x, z, map);
+            same(256, heights.length);
+            same(83 - world.getMinHeight(), heights[11 * 16 + 3]);
+        }));
+    }
+
+    public static void scoresOfAnEntryComeTogether() {
+        Scoreboard board = Bukkit.getScoreboardManager().getNewScoreboard();
+        for (int i = 0; i < 20; i++) {
+            var objective = board.registerNewObjective("counter" + i, "dummy", "shown");
+            if (i % 2 == 0) {
+                objective.getScore("Steve").setScore(i);
+            }
+        }
+        List<Score> scores = new ArrayList<>();
+        same(List.of(423), ops("board.scores", () -> {
+            scores.addAll(board.getScores("Steve"));
+            same(20, scores.size());
+            for (int i = 0; i < scores.size(); i++) {
+                Score score = scores.get(i);
+                same("counter" + i, score.getObjective().getName());
+                same(i % 2 == 0, score.isScoreSet());
+                same(i % 2 == 0 ? i : 0, score.getScore());
+            }
+        }));
+        Score other = board.getObjective("counter1").getScore("Steve");
+        other.setScore(42);
+        same(42, scores.get(1).getScore());
+        other.resetScore();
+        holds(!scores.get(1).isScoreSet(), "the old handle sees the reset");
+    }
+
+    public static void gearChangesInOrder() {
+        Cow cow = world().spawn(world().getSpawnLocation(), Cow.class);
+        var equipment = cow.getEquipment();
+        try {
+            ItemStack boots = new ItemStack(Material.LEATHER_BOOTS);
+            same(List.of(284), ops("gear.armor", () -> equipment.setArmorContents(new ItemStack[] {boots})));
+            same(List.of(323), ops("gear.read", () -> {
+                same(boots, equipment.getBoots());
+                holds(equipment.getHelmet().isEmpty(), "the missing slots are clear");
+                same(boots, equipment.getArmorContents()[0]);
+            }));
+            equipment.setHelmet(new ItemStack(Material.IRON_HELMET));
+            same(Material.IRON_HELMET, equipment.getHelmet().getType());
+            same(List.of(284), ops("gear.clear", equipment::clear));
+            holds(equipment.getBoots().isEmpty(), "boots removed");
+        } finally {
+            cow.remove();
+        }
+    }
+
+    public static void playerArmorMovesTogether() {
+        Player player = player("Dresser");
+        try {
+            var gear = player.getInventory();
+            ItemStack boots = new ItemStack(Material.LEATHER_BOOTS);
+            gear.setHelmet(new ItemStack(Material.IRON_HELMET));
+            gear.setBoots(boots);
+            var old = gear.getBoots();
+            same(List.of(284), ops("gear.player", () -> gear.setArmorContents(new ItemStack[] {boots})));
+            old.setAmount(0);
+            same(boots, gear.getBoots());
+            holds(gear.getHelmet().isEmpty(), "short input clears the other slots");
+            gear.setArmorContents(null);
+            holds(gear.getBoots().isEmpty(), "null clears all armor");
+        } finally {
+            core.quit(player.getEntityId());
+        }
+    }
+
+    public static void playerDataComesInBatches() {
+        List<Player> players = new ArrayList<>();
+        try {
+            var key = new NamespacedKey("checks", "row");
+            for (int i = 0; i < 13; i++) {
+                Player reader = player("Reader" + i);
+                players.add(reader);
+                core.keep(reader.getEntityId(), key.toString(), i);
+            }
+            Player last = players.getLast();
+            core.keep(last.getEntityId(), "checks:large", new byte[2048]);
+            ticks(1);
+            Runnable small = () -> {
+                for (int i = 0; i < 12; i++) {
+                    same(i, players.get(i).getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+                }
+            };
+            same(List.of(245, 245, 135), ops("players.data", small));
+            most(0, "players.dataAgain", small);
+            same(List.of(245), ops("players.largeData", () -> {
+                var data = last.getPersistentDataContainer();
+                same(12, data.get(key, PersistentDataType.INTEGER));
+                same(2048, data.get(new NamespacedKey("checks", "large"), PersistentDataType.BYTE_ARRAY).length);
+            }));
+        } finally {
+            players.forEach(p -> core.quit(p.getEntityId()));
+        }
     }
 
     public static void theEntitiesOfAChunkComeAtOnce() {

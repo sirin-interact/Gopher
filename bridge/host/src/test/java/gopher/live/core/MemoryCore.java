@@ -1137,6 +1137,18 @@ public final class MemoryCore implements Link {
                         o.str(command.permission());
                     });
             case 107 -> settings.put(in.str(), nbt(in.bytes()));
+            case 108 -> TestRegion.settings(out, settings);
+            case 115 -> {
+                CoreWorld world = world(in.i32());
+                int x = in.i32(), z = in.i32();
+                in.u8();
+                load(world, x, z);
+                int[] heights = new int[256];
+                for (int i = 0; i < heights.length; i++) {
+                    heights[i] = world.highest(x * 16 + i % 16, z * 16 + i / 16) + 1 - world.info.minY();
+                }
+                out.ints(heights);
+            }
             case 110 -> {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
@@ -1207,6 +1219,14 @@ public final class MemoryCore implements Link {
             }
             case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
             case 126 -> writeItems(out, inventory(in.i32()).items);
+            case 135 -> {
+                int[] ids = in.ints();
+                out.i32(ids.length);
+                for (int id : ids) {
+                    byte[] data = nbt(entity(id).data);
+                    out.bytes(data.length <= 1024 ? data : new byte[0]);
+                }
+            }
             case 130 -> {
                 int[] ids = in.ints();
                 int attribute = in.i32();
@@ -1720,6 +1740,21 @@ public final class MemoryCore implements Link {
             case 283 -> {
                 in.uuid();
                 tell("bar gone");
+            }
+            case 284 -> {
+                CoreEntity entity = entity(in.i32());
+                int first = in.u8();
+                Item[] items = readItems(in);
+                if (entity.carried == null) {
+                    System.arraycopy(items, 0, entity.gear, first, items.length);
+                } else {
+                    int[] slots = {(int) entity.get(Num.HELDSLOT), 40, 36, 37, 38, 39, 41, 42};
+                    for (int i = 0; i < items.length; i++) {
+                        int slot = slots[first + i];
+                        entity.carried[slot] = items[i];
+                        entity.inventoryWrites[slot] = ++entity.inventoryRevision;
+                    }
+                }
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }

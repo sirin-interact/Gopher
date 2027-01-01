@@ -427,6 +427,27 @@ func (o ops) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
 	return c.Height(at, x, z) - 1, nil
 }
 
+func (o ops) WorldHeightMap(w, x, z int32, kind uint8) ([]int32, error) {
+	at, err := heightmap(kind)
+	if err != nil {
+		return nil, err
+	}
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return nil, err
+	}
+	return columnHeights(c, at), nil
+}
+
+// The editor counts blocks from the bottom, with X varying fastest.
+func columnHeights(c *world.Column, at uint8) []int32 {
+	values := make([]int32, 16*16)
+	for i := range values {
+		values[i] = c.Height(at, int32(i&15), int32(i>>4)) - c.Dim.MinY
+	}
+	return values
+}
+
 // WorldSave returns when the files besides those of the chunks are written, and with flush also those.
 func (o ops) WorldSave(w int32, flush bool) error {
 	l, err := o.api.level(w)

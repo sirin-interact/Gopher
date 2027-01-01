@@ -17,6 +17,8 @@ public abstract class HostScore implements Score {
 
     private HostObjective objective;
     private String entry;
+    private long moment;
+    private gopher.gen.Score known;
 
     static HostScore of(HostObjective objective, String entry) {
         HostScore score = HostContext.current().synthesizer().create(CLASS);
@@ -25,9 +27,24 @@ public abstract class HostScore implements Score {
         return score;
     }
 
+    final HostScore read(long now, gopher.gen.Score score) {
+        moment = now;
+        known = score;
+        return this;
+    }
+
     /** Null as long as nothing is set. */
     private gopher.gen.Score now() {
-        return Live.core().boardScore(objective.board().id(), objective.key(), entry);
+        int board = objective.board().id();
+        long when = Live.onServerThread() ? Live.core().moment() : 0;
+        if (when != 0 && when == moment) {
+            return known;
+        }
+        gopher.gen.Score answer = Live.core().boardScore(board, objective.key(), entry);
+        if (when != 0 && when == Live.core().lastMoment()) {
+            read(when, answer);
+        }
+        return answer;
     }
 
     private void change(ScorePart part, int value, boolean open, Component shown, NumberFormat format) {

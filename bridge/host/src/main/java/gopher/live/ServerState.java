@@ -1,27 +1,30 @@
 package gopher.live;
 
 import gopher.gen.OpException;
+import gopher.gen.ServerSettings;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 
-/** Settings and counters of the core, as they are when somebody asks. */
+/** The server thread can reuse a reply until the core may have changed. */
 final class ServerState {
-    private ServerState() {}
+    private long moment;
+    private ServerSettings settings;
 
-    private static Object now(String name) {
-        return NbtReader.network(Live.core().serverGet(name));
-    }
-
-    static boolean flag(String name) {
-        return number(name) != 0;
-    }
-
-    static int number(String name) {
-        return now(name) instanceof Number number ? number.intValue() : 0;
-    }
-
-    static String text(String name) {
-        return now(name) instanceof String text ? text : "";
+    static ServerSettings settings() {
+        if (!Live.onServerThread()) {
+            return Live.core().serverSettings();
+        }
+        ServerState state = Live.current().serverState;
+        long now = Live.core().moment();
+        if (now != 0 && now == state.moment) {
+            return state.settings;
+        }
+        ServerSettings answer = Live.core().serverSettings();
+        if (now != 0 && now == Live.core().lastMoment()) {
+            state.moment = now;
+            state.settings = answer;
+        }
+        return answer;
     }
 
     static void set(String name, Object value) {
@@ -34,6 +37,6 @@ final class ServerState {
 
     /** How long the last ticks took, in nanoseconds. */
     static long[] tickTimes() {
-        return now("tickTimes") instanceof long[] times ? times : new long[0];
+        return NbtReader.network(Live.core().serverGet("tickTimes")) instanceof long[] times ? times : new long[0];
     }
 }

@@ -342,6 +342,12 @@ public abstract class HostWorld implements World {
         return ask(() -> Live.core().worldHighest(id(), x, z, map.ordinal()), info.minY() - 1);
     }
 
+    /** All editor heights of one chunk, relative to the bottom of this world. */
+    public final int[] heights(int chunkX, int chunkZ, HeightMap map) {
+        int[] answer = ask(() -> Live.core().worldHeightMap(id(), chunkX, chunkZ, map.ordinal()), null);
+        return answer != null ? answer : new int[256];
+    }
+
     // ---- chunks ----
 
     static long pack(int x, int z) {
