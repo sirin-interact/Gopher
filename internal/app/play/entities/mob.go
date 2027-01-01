@@ -378,6 +378,9 @@ func (t *thought) land(f *felt) {
 	if !b.OnGround {
 		return
 	}
+	if m.cushion != nil {
+		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil
+	}
 	below := b.Pos
 	below.Y -= sole
 	state, _ := t.w.room.Blocks.Get(blockAt(below))

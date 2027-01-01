@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -167,6 +169,9 @@ func TestSmashes(t *testing.T) {
 			b, _ := newSpellLab(t, version)
 			p, _ := b.join("Anna", 0.5, 64, 0.5)
 			q, _ := b.join("Bela", 3.5, 64, 0.5)
+			flying, _ := b.join("Cleo", 2.0, 64, 2.5)
+			b.SetMode(flying, Creative)
+			flying.Abilities.Flying = true
 			far, _ := b.put("cow", 8.5, 64, 0.5)
 			e, _ := b.put("cow", 2.0, 64, 0.5)
 			b.hold(p, "mace", 1)
@@ -178,12 +183,14 @@ func TestSmashes(t *testing.T) {
 				t.Errorf("Bela flies with %v", v)
 			}
 			equal(t, "a cow far away", far.Body.Vel.X, 0.0)
+			equal(t, "the push of Cleo, who flies", flying.Body.Vel, geom.Vec3{})
 			heavy := false
 			for _, m := range b.audience.near {
 				x, ok := m.(*out.Sound)
 				heavy = heavy || ok && x.Name == "minecraft:item.mace.smash_ground_heavy"
 			}
 			equal(t, "a heavy sound", heavy, true)
+			equal(t, "the sound of a critical hit", b.heard("minecraft:entity.player.attack.crit"), 1)
 			equal(t, "the way up stops", p.Body.Vel.Y, smashStops)
 		})
 	}
@@ -215,6 +222,154 @@ func TestRiptideHurts(t *testing.T) {
 				t.Errorf("the zombie has %v of %v", m.Health, before)
 			}
 			equal(t, "spins after the hit", p.Flag(b.known.living, spinsFlag), false)
+		})
+	}
+}
+
+// After a smash the official servers spare a player falls to the height of the blow: for 40 ticks and on until it lands. In 1.21.11 any explosion
+// takes that away at once, in later versions a wind burst does so with the next landing, and creepers do not.
+func TestFallsAfterSmashes(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			old := version == "1.21.11"
+			for _, x := range []struct {
+				name        string
+				by          key.Key // what explodes, or "" for nothing
+				lands       bool    // before the jump
+				wait, below int     // ticks until the jump, blocks that the ground is lower
+				again       float64 // height of a second smash 30 ticks after the first, or 0
+				want        float32
+			}{
+				{"at once", "", false, 0, 0, 0, 0}, {"later", "", true, 38, 0, 0, 0}, {"too late", "", true, 50, 0, 0, 4}, {"lower", "", false, 0, 5, 0, 3},
+				{"after a burst", "burst", false, 0, 0, 0, map[bool]float32{true: 4}[old]}, {"lower after a burst", "burst", false, 0, 5, 0, map[bool]float32{true: 9, false: 3}[old]},
+				{"after a burst and a landing", "burst", true, 10, 0, 0, 4}, {"after a creeper and a landing", "creeper", true, 10, 0, 0, map[bool]float32{true: 4}[old]},
+				{"after a second smash", "", true, 25, 0, 66.2, 0}, {"too late after a second smash", "", true, 50, 0, 66.2, 4},
+			} {
+				b, _ := newSpellLab(t, version)
+				b.rules.off["minecraft:natural_health_regeneration"] = true
+				p, _ := b.join("Anna", 0.5, 70, 0.5)
+				e, m := b.put("cow", 2.5, 64, 0.5)
+				m.Still = true
+				m.SetBase(b.known.maxHealth, 1000)
+				m.Health = 1000
+				b.hold(p, "mace", 1)
+				b.pass(1)
+				fly := func(from, to float64) {
+					for y := from; y > to; y -= 0.5 {
+						b.Walk(p, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, false)
+						b.pass(1)
+					}
+					b.Walk(p, geom.Vec3{X: 0.5, Y: to, Z: 0.5}, to == math.Floor(to))
+				}
+				fly(70, 65.2)
+				p.swung = 100
+				equal(t, x.name+": attacks", b.Attack(p, e), true)
+				switch x.by {
+				case "burst":
+					b.BlownBy(p, nil)
+				case "creeper":
+					b.BlownBy(p, b.Types.New(1<<20, entity.UUID{1}, b.Types.ID("minecraft:creeper")))
+				}
+				if x.lands {
+					fly(64.5, 64)
+				}
+				if x.again > 0 {
+					b.pass(28)
+					fly(70, x.again)
+					p.swung = 100
+					equal(t, x.name+": attacks again", b.Strike(p, e), true)
+					fly(65.5, 64)
+				}
+				if b.pass(x.wait); x.lands { // clients tell where they are once a second, also when they stand
+					b.Walk(p, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, true)
+				}
+				b.Walk(p, geom.Vec3{X: 0.5, Y: 71.6, Z: 0.5}, false)
+				b.quiet()
+				b.blocks.Put(0, int32(63-x.below), 0, "stone")
+				fly(71.5, float64(64-x.below))
+				dust := 0
+				for _, m := range b.audience.near {
+					if x, ok := m.(*out.Particles); ok && x.Type == b.data.ID(particleTypes, "minecraft:block") {
+						dust++
+					}
+				}
+				equal(t, x.name+": clouds of dust", dust, 1)
+				equal(t, x.name+": lost", 20-p.Health, x.want)
+			}
+		})
+	}
+}
+
+// The numbers are those of the official 1.21.11 and 26.4.1 on normal difficulty.
+func TestMobsWithMaces(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			for _, x := range []struct {
+				name   string
+				weapon item.Stack
+				fallen float64
+				want   float32
+				smash  bool
+				silent bool
+			}{
+				{"mace", b.stack("mace", 1), 0, 8, false, false}, {"mace", b.stack("mace", 1), 1.4, 8, false, false}, {"mace", b.stack("mace", 1), 4, 22, true, false}, {"mace", b.stack("mace", 1), 10, 32, true, false},
+				{"mace", b.stack("mace", 1), 13.25, 35.25, true, false}, {"mace of a silent one", b.stack("mace", 1), 10, 32, true, true}, {"mace with Density", b.spelled("mace", "density", 5), 10, 57, true, false},
+				{"sword", b.stack("iron_sword", 1), 10, 8, false, false}, {"mace that a shield stops", b.stack("mace", 1), 10, 0, false, false},
+			} {
+				p, _ := b.join("Anna", 0.5, 64, 0.5)
+				if x.want == 0 {
+					b.Look(p.Entity, geom.Rot{Yaw: -90})
+					b.hold(p, "shield", 1)
+					b.UseItem(p, false)
+					b.pass(6)
+				}
+				p.SetBase(b.known.maxHealth, 100)
+				p.Health = 100
+				e, m := b.put("husk", 1.5, 65, 0.5)
+				cow, by := b.put("cow", 0.5, 64, 2)
+				m.Still, by.Still = true, true
+				b.equip(e, m, MainHand, x.weapon)
+				e.Meta[b.known.silent] = x.silent
+				b.pass(1)
+				b.quiet()
+				m.Fallen, e.Body.Vel.Y = x.fallen, -0.5
+				d := (&thought{w: &worker{s: b.Entities}, e: e, m: m, b: &e.Body}).swoops(deed{other: p.ID})
+				hits(b.Entities, e, m, &d)
+				about := fmt.Sprintf("%s after a fall of %v", x.name, x.fallen)
+				near(t, about+": lost", float64(100-p.Health), float64(x.want))
+				equal(t, about+": its speed", e.Body.Vel.Y, map[bool]float64{true: smashStops, false: -0.5}[x.smash])
+				equal(t, about+": breaks its fall", m.cushion != nil, x.smash && version != "1.21.11")
+				equal(t, about+": pushes others", cow.Body.Vel.Y > 0.5, x.smash)
+				sound := key.Key("minecraft:item.mace.smash_ground")
+				if x.fallen > deepSmash {
+					sound += "_heavy"
+				}
+				equal(t, about+": "+string(sound), b.heard(sound) == 1, x.smash && (!x.silent || version != "26.4.1"))
+				b.Leave(p)
+				b.exit(e, entity.Discarded)
+				b.exit(cow, entity.Discarded)
+			}
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			p.SetBase(b.known.maxHealth, 100)
+			p.Health = 100
+			e, m := b.put("husk", 1.5, 78, 0.5)
+			e.Age = int32(e.ID) & 1 // those that think in the other ticks are on the ground before they can hit
+			b.equip(e, m, MainHand, b.stack("mace", 1))
+			m.SetBase(b.known.maxHealth, 100)
+			m.Health = 100
+			b.until("it hits while it falls", 30, func() bool {
+				if p.Health < 100 {
+					return true
+				}
+				m.mind.target, m.mind.rest, m.mind.pursuit.looked = p.ID, 0, 0
+				return false
+			})
+			near(t, "a fall of 13.25 costs", float64(100-p.Health), 35.2512)
+			near(t, "it stands still in the air at", e.Body.Pos.Y, 64.7588)
+			b.until("it lands", 20, func() bool { return e.Body.OnGround })
+			b.pass(1)
+			equal(t, "it is hurt when it lands", m.Health < 100, version == "1.21.11")
 		})
 	}
 }
