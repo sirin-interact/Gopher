@@ -169,3 +169,37 @@ func TestSavedLeadsBreakWhereOthersDo(t *testing.T) {
 	equal(t, "tied", b.HolderOf(e) != nil, true)
 	equal(t, "leads on the ground", b.leadsIn(0), 0)
 }
+
+// TestPluginsMeddleWhileAKnotGoes has plugins that do something to a cow, or to who gets its lead, while they hear that its old knot goes.
+func TestPluginsMeddleWhileAKnotGoes(t *testing.T) {
+	for what, c := range map[string]struct {
+		does  func(b *lab, cow *entity.Entity, p *Player)
+		holds bool
+	}{
+		"do nothing": {func(*lab, *entity.Entity, *Player) {}, true},
+		"untie it":   {func(b *lab, cow *entity.Entity, _ *Player) { b.Lead(cow, nil) }, false},
+		"remove it":  {func(b *lab, cow *entity.Entity, _ *Player) { b.Vanish(cow) }, false},
+		"send it away": {func(b *lab, cow *entity.Entity, _ *Player) {
+			b.Move(cow, Place{Level: b.rooms[1].Level, Pos: cow.Body.Pos})
+		}, false},
+		"kick the player": {func(b *lab, _ *entity.Entity, p *Player) { b.Leave(p) }, false},
+	} {
+		for how, takes := range map[string]func(b *lab, cow, knot *entity.Entity, p *Player){
+			"a click":  func(b *lab, _, knot *entity.Entity, p *Player) { b.Interact(p, knot, Touch{}) },
+			"a plugin": func(b *lab, cow, _ *entity.Entity, p *Player) { b.Lead(cow, p.Entity) },
+		} {
+			b, p, cow, _ := ledLab(t)
+			b.blocks.Put(2, 64, 2, "oak_fence")
+			knot := b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64, Z: 2})
+			equal(t, "tied", b.Lead(cow, knot), true)
+			heard := false
+			b.env.Listener = &usher{going: func(e *entity.Entity) { heard = e == knot; c.does(b, cow, p) }}
+			takes(b, cow, knot, p)
+			b.pass(2)
+			when := " after " + how + " while plugins " + what
+			equal(t, "the knot is gone"+when, heard && !alive(knot), true)
+			equal(t, "she holds the lead"+when, b.HolderOf(cow) == p.Entity, c.holds)
+			equal(t, "leads in the world"+when, len(b.rooms[0].tied), map[bool]int{true: 1}[c.holds])
+		}
+	}
+}

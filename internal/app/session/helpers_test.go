@@ -606,6 +606,9 @@ func (r *rig) step() {
 		for i := range b.Items(&r.tick) {
 			b.Run(&r.tick, 0, i)
 		}
+		if s, ok := b.(tick.Settled); ok {
+			s.Settle(&r.tick)
+		}
 	}
 	for _, s := range r.ends {
 		r.run(s)

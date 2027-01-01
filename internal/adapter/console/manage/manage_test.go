@@ -361,6 +361,8 @@ func TestMethods(t *testing.T) {
 		{"ip_bans/add", `[[{"ip":"10.0.0.9","source":"me"}]]`, `"result":[{"ip":"10.0.0.9","source":"me"}]`},
 		{"ip_bans/add", `[[{"player":{"name":"Zoe"}}]]`, `"error":{"code":-32602,"message":"Invalid params","data":"a ban has neither an address nor a player who is online"}`},
 		{"ip_bans/remove", `[["::ffff:10.0.0.9"]]`, `"result":[]`},
+		{"ip_bans/add", `[[{"ip":"2001:db8::9","source":"me"}]]`, `"result":[{"ip":"2001:db8:0:0:0:0:0:9","source":"me"}]`},
+		{"ip_bans/remove", `[["2001:DB8::9"]]`, `"result":[]`},
 		{"server/status", "", `"result":{"players":[],"started":true,"version":{"name":"26.4.1","protocol":779}}`},
 		{"server/save", `[true]`, `"result":true`},
 		{"server/save", ``, `"error":{"code":-32602,"message":"Invalid params","data":"minecraft:server/save needs the parameter flush"}`},

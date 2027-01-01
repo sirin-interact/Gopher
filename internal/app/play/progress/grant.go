@@ -223,8 +223,9 @@ func (s *Service) goods(st *state, a *advancement) (list []item.Stack) {
 		return nil
 	}
 	e := st.p.Entity
-	x := loot.Context{Rand: s.env.Rand, This: s.being(e, e.Body.Pos), At: command.BlockAt(e.Body.Pos), Exact: e.Body.Pos, IsExact: true}
-	if l := s.env.Entities().Level(e); l != nil {
+	l := s.env.Entities().Level(e)
+	x := loot.Context{Rand: s.env.Rand, This: s.being(e, l, e.Body.Pos), At: command.BlockAt(e.Body.Pos), Exact: e.Body.Pos, IsExact: true}
+	if l != nil {
 		s.locate(&x, l)
 	}
 	for _, what := range a.reward.loot {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -189,7 +190,7 @@ type status struct {
 // NewPlayer returns a player who is in no level yet, as somebody who joins for the first time.
 func (s *Entities) NewPlayer(id entity.UUID, name string, inventory Inventory, mode Mode) *Player {
 	p := &Player{
-		Entity: s.Types.New(s.NewID(), id, s.known.player), Living: newLiving(s.data, s.known.player),
+		Entity: s.Types.New(s.newPlayerID(), id, s.known.player), Living: newLiving(s.data, s.known.player),
 		Name: name, Inventory: inventory, Previous: NoMode, Food: fed,
 		Abilities: Abilities{FlySpeed: flySpeed, WalkSpeed: walkSpeed},
 	}
@@ -199,6 +200,24 @@ func (s *Entities) NewPlayer(id entity.UUID, name string, inventory Inventory, m
 	s.SetHealth(p.Entity, float32(p.Value(s.known.maxHealth)))
 	p.reach(s)
 	return p
+}
+
+// newPlayerID leaves out the ids whose row in the reports for plugins belongs to somebody who plays already. The one who came first would
+// lose it, and plugins would have to ask for everything about that player until something changes.
+func (s *Entities) newPlayerID() entity.ID {
+	row := func(id entity.ID) uint32 { return uint32(id) % port.PlayerRows }
+	id := s.NewID()
+	if len(s.players) >= port.PlayerRows {
+		return id
+	}
+	var taken [port.PlayerRows]bool
+	for _, p := range s.players {
+		taken[row(p.ID)] = true
+	}
+	for taken[row(id)] {
+		id = s.NewID()
+	}
+	return id
 }
 
 func (p *Player) send(m out.Message) {
@@ -440,6 +459,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	e.Age++
 	if p.orbPause > 0 {
 		p.orbPause--
+	}
+	if s.misfits(e, &p.Living) {
+		s.refit(e)
 	}
 	ghost := p.Mode == Spectator
 	if p.mounted {

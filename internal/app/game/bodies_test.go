@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -180,6 +181,46 @@ func TestCommandsTakeNobodyOutOfAFall(t *testing.T) {
 		})
 		return hurt
 	})
+}
+
+// TestTheDeadStayWhereTheyAre sends somebody away who has been on the screen of the dead for a while. Its client would take a journey to another
+// world for a new life.
+func TestTheDeadStayWhereTheyAre(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a := r.join("Alice")
+	alice := a.person().body
+	for _, world := range []key.Key{overworld, theNether} {
+		at := a.at()
+		r.run("kill Alice")
+		r.until("the body to go", func() (gone bool) {
+			r.do(func() { gone = alice.Removed != entity.Alive })
+			return gone
+		})
+		a.settle()
+		a.read()
+		a.got = nil
+		r.run(fmt.Sprintf("execute in %s run tp Alice 3 4 3", world))
+		a.settle()
+		hears := has(a, func(*out.Respawn) bool { return true }) || has(a, func(*out.Position) bool { return true })
+		if got := a.at(); got != at || hears {
+			t.Errorf("sent to %s: Alice died at %v and is at %v, her client hears of it: %v", world, at, got, hears)
+		}
+		a.push(in.Respawn{})
+		r.until("a new life", func() (alive bool) {
+			r.do(func() { alive = !alice.Dead() && alice.Removed == entity.Alive })
+			return alive
+		})
+		a.settle()
+		r.run(fmt.Sprintf("execute in %s run tp Alice 3 4 3", world))
+		a.settle()
+		r.do(func() {
+			if got := r.entities.Level(alice.Entity).Dim.Key; got != world {
+				t.Errorf("the living Alice goes to %s, not to %s", got, world)
+			}
+		})
+		r.run("execute in minecraft:overworld run tp Alice 8 4 8")
+		a.settle()
+	}
 }
 
 // TestTeleportsOfAFlyingCow teleports a cow that flies up, by commands and by a plugin that says it were one. It only goes on along the axes that

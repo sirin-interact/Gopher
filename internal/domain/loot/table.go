@@ -69,10 +69,13 @@ type parser struct {
 	given        []string // what a document may ask for, nil for anything
 	lacks        *error   // the first thing that it asks for all the same
 	modern       bool     // the version is 26.3 or later
+	lonely       bool     // up to 26.3: a group of one fails when that one fails
 	form         form
 	picky        bool // whether a condition that never holds is such a thing, too
 	early        bool // reads files as they were when the server started
 }
+
+const protocol26_4 = 779
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
 const noLoot key.Key = "minecraft:empty"
@@ -80,7 +83,7 @@ const noLoot key.Key = "minecraft:empty"
 func New(b *recipe.Book) *Tables {
 	t := &Tables{loaded: map[key.Key]loaded{noLoot: {table: &Table{}}}}
 	t.parser = parser{items: b.Items, enchantments: b.Enchantments, recipes: b, book: b.Items.Item("minecraft:book"), tables: t,
-		modern: command.HasType(b.Items.Data, "slot_source")}
+		modern: command.HasType(b.Items.Data, "slot_source"), lonely: b.Items.Data.Version.Protocol < protocol26_4}
 	if t.lines = oldForm; t.modern {
 		t.lines = newForm
 	}
@@ -276,32 +279,30 @@ func (p *parser) unconditional(n datafile.Node) entry {
 	switch kind := n.Field("type").Name(); kind {
 	case "minecraft:alternatives":
 		children := p.entries(n.Field("children"))
-		return func(x *Context) bool {
+		return p.around(n, func(x *Context) bool {
 			for _, e := range children {
 				if e(x) {
 					return true
 				}
 			}
 			return false
-		}
+		})
 	case "minecraft:sequence":
 		children := p.entries(n.Field("children"))
-		return func(x *Context) bool {
+		return p.around(n, func(x *Context) bool {
 			for _, e := range children {
 				if !e(x) {
 					return false
 				}
 			}
 			return true
-		}
+		})
 	case "minecraft:group":
 		children := p.entries(n.Field("children"))
-		return func(x *Context) bool {
-			for _, e := range children {
-				e(x)
-			}
-			return true
+		if len(children) == 1 && p.lonely {
+			return p.around(n, children[0])
 		}
+		return p.around(n, func(x *Context) bool { return offer(children, x) })
 	case "minecraft:empty":
 		return p.single(n, func(*Context) {})
 	case "minecraft:item":
@@ -324,7 +325,7 @@ func (p *parser) unconditional(n datafile.Node) entry {
 			}
 		})
 	case "minecraft:loot_table":
-		return p.single(n, p.tableEntry(n.Field("value")))
+		return p.tablesEntry(n)
 	case "minecraft:slots":
 		from := p.slotSource(n.Field("slot_source"))
 		return p.single(n, func(x *Context) {
@@ -340,20 +341,54 @@ func (p *parser) unconditional(n datafile.Node) entry {
 	}
 }
 
-// single is an entry with a weight of its own.
-func (p *parser) single(n datafile.Node, roll func(*Context)) entry { return p.weighted(n)(roll) }
+// offer adds what all of some entries have.
+func offer(list []entry, x *Context) bool {
+	for _, e := range list {
+		e(x)
+	}
+	return true
+}
 
-// weighted makes entries that have the weight and the functions of n.
-func (p *parser) weighted(n datafile.Node) func(roll func(*Context)) entry {
-	weight, quality, apply := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0), p.changes(n)
+// around lets the modifier of an entry that holds others change what they give. Up to 26.2 it has none.
+func (p *parser) around(n datafile.Node, e entry) entry {
+	if !p.modern {
+		return e
+	}
+	apply := p.nest(n.Field("modifier"), false)
+	if apply == nil {
+		return e
+	}
+	return func(x *Context) bool {
+		from := len(x.options)
+		ok := e(x)
+		x.effort += len(x.options) - from
+		for i := from; i < len(x.options); i++ {
+			x.options[i].roll = changed(apply, x.options[i].roll)
+		}
+		return ok
+	}
+}
+
+// changed is a roll whose items a modifier changes.
+func changed(apply modifier, roll func(*Context)) func(*Context) {
+	return func(x *Context) {
+		x.modifiers = append(x.modifiers, apply)
+		roll(x)
+		x.modifiers = x.modifiers[:len(x.modifiers)-1]
+	}
+}
+
+// single is an entry with a weight of its own.
+func (p *parser) single(n datafile.Node, roll func(*Context)) entry {
+	return p.weighted(n, p.changes(n))(roll)
+}
+
+// weighted makes entries that have the weight of n.
+func (p *parser) weighted(n datafile.Node, apply modifier) func(roll func(*Context)) entry {
+	weight, quality := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0)
 	return func(roll func(*Context)) entry {
 		if apply != nil {
-			plain := roll
-			roll = func(x *Context) {
-				x.modifiers = append(x.modifiers, apply)
-				plain(x)
-				x.modifiers = x.modifiers[:len(x.modifiers)-1]
-			}
+			roll = changed(apply, roll)
 		}
 		return func(x *Context) bool {
 			w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0)
@@ -401,18 +436,46 @@ func (p *parser) tagEntry(n datafile.Node) entry {
 		})
 	}
 	p.tables.read.Add(int64(len(ids) * bytesPerItem))
-	parts, like := make([]entry, len(ids)), p.weighted(n)
+	apply := p.changes(n)
+	if !p.modern {
+		apply = nil // the game forgets it, MC-212671
+	}
+	parts, like := make([]entry, len(ids)), p.weighted(n, apply)
 	for i, id := range ids {
 		s := item.Stack{Item: id, Count: 1}
 		parts[i] = like(func(x *Context) { x.emit(s) })
 	}
+	return apart(parts)
+}
+
+// apart offers each part of an entry by itself.
+func apart(parts []entry) entry {
 	return func(x *Context) bool {
 		x.effort += len(parts)
-		for _, e := range parts {
-			e(x)
-		}
-		return true
+		return offer(parts, x)
 	}
+}
+
+// tablesEntry rolls another table. Since 26.3 there may be several, all at once or each as an entry of its own.
+func (p *parser) tablesEntry(n datafile.Node) entry {
+	value := n.Field("value")
+	if !p.modern || !value.IsList() && !isTag(value) {
+		return p.single(n, p.tableEntry(value))
+	}
+	list, like := p.several(value, "loot_table"), p.weighted(n, p.changes(n))
+	rolls, parts := make([]func(*Context), len(list)), make([]entry, len(list))
+	for i, one := range list {
+		rolls[i] = p.tableEntry(one)
+		parts[i] = like(rolls[i])
+	}
+	if n.Field("expand").BoolOr(false) {
+		return apart(parts)
+	}
+	return like(func(x *Context) {
+		for _, roll := range rolls {
+			roll(x)
+		}
+	})
 }
 
 func (p *parser) tableEntry(n datafile.Node) func(*Context) {
@@ -436,6 +499,9 @@ func (p *parser) tableEntry(n datafile.Node) func(*Context) {
 				told.Do(func() { tables.Warn(err) })
 			}
 		}
+	}
+	if !n.IsObject() {
+		n.Failf("want a loot table")
 	}
 	return p.table(n).roll
 }

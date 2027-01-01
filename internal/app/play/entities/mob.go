@@ -67,11 +67,12 @@ type powers struct {
 	known                                 bool
 	rev                                   uint32
 	gravity, step, speed, sight, airspeed float64
+	losses                                losses
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0, m.losses(k)}
 		if k.airspeed != registry.None {
 			p.airspeed = m.Value(k.airspeed)
 		}
@@ -197,6 +198,10 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	if w.room.difficulty == peaceful && w.s.LeavesPeace(e) {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
+	}
+	if w.s.misfits(e, &m.Living) {
+		logic := e.Logic
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.refits(e, logic) }})
 	}
 	if m.kind == nil {
 		m.Calm = e.Body.Vel
@@ -390,6 +395,9 @@ func (t *thought) land(f *felt) {
 	t.w.s.clutches(t.w.room.Blocks, &m.Living, b.Pos, f.wet || m.fluids.Water > 0)
 	if !b.OnGround {
 		return
+	}
+	if m.Fallen > 0 {
+		m.charms.again()
 	}
 	if m.cushion != nil {
 		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil

@@ -102,6 +102,8 @@ public final class MemoryCore implements Link {
 
     /** What everybody whose client is still being configured says about it. */
     public final Map<String, Object> guests = new ConcurrentHashMap<>();
+    /** The names of worlds whose spawn has been chosen before they come. */
+    public final Set<String> begun = new HashSet<>();
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -161,7 +163,7 @@ public final class MemoryCore implements Link {
         settings.putAll(Map.of("onlineMode", (byte) 0, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));
-        settings.put("spawnProtection", 16);
+        settings.putAll(Map.of("spawnProtection", 16, "respawnWorld", 0, "ticking", (byte) 0));
         settings.putAll(Map.of("idleTimeout", 0, "pauseWhenEmpty", 0));
         for (String off : List.of("paused", "proxyOnlineMode", "velocity", "bungee", "hardcore", "whitelist", "enforceWhitelist",
                 "allowFlight", "allowNether", "allowEnd", "secureChat")) {
@@ -425,6 +427,7 @@ public final class MemoryCore implements Link {
     public WorldInfo addWorld(String key, String name, int env) {
         CoreWorld world = new CoreWorld(++lastWorld, key, name, env, new CoreWorld.States(state(Material.AIR),
                 state(Material.BEDROCK), state(Material.DIRT), state(Material.GRASS_BLOCK)));
+        world.fields.put("begun", (byte) (begun.contains(name) ? 1 : 0));
         worlds.put(world.info.w(), world);
         live.worldAdded(world.info);
         fire(Events.WorldLoad.NUMBER, out -> out.i32(world.info.w()));
@@ -517,6 +520,11 @@ public final class MemoryCore implements Link {
                         .put("lastPlayed", 2L).build()).build());
         remove(id, Why.QUIT);
         inventories.values().removeIf(inventory -> inventory.info.holder() == id);
+    }
+
+    /** It goes into land that is just being made. */
+    void forget(int id) {
+        entities.remove(id);
     }
 
     private void remove(int id, Why why) {
@@ -1859,6 +1867,9 @@ public final class MemoryCore implements Link {
                 tell("world " + world.name() + " is " + world.gen() + (world.structures() ? "" : " without structures")
                         + (world.bonusChest() ? " with a chest" : "") + (world.hardcore() ? " and hardcore" : "")
                         + (spawn == null ? "" : " at " + spawn.x() + ' ' + spawn.y() + ' ' + spawn.z() + ' ' + spawn.yaw() + ' ' + spawn.pitch()));
+                if (spawn != null) {
+                    begun.add(world.name());
+                }
                 out.opt(addWorld(world.key(), world.name(), world.env()), MemoryCore::writeWorld);
             }
             case 310 -> {

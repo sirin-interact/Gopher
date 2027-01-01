@@ -68,6 +68,8 @@ const (
 	mostShoving  = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
 
+const dolphinsPause = 776 // protocol of the first version in which dolphins, too, wait before a vessel takes them along again
+
 func (h *Hull) bind(s *Entities, l *tick.Level, id entity.ID) {
 	h.work = func(*tick.Tick) { s.labour(l, id) }
 }
@@ -412,7 +414,7 @@ func (r *room) stops(by, o *entity.Entity) (geom.AABB, bool) {
 		return box, (by == nil || !r.together(by, o)) && isFirm(o)
 	}
 	ship := isVessel(o)
-	if r.together(by, o) || !ship && !pushes(o) && !isFirm(o) {
+	if r.together(by, o) || !ship && !isFirm(o) && (!pushes(o) || parted(by, o)) {
 		return box, false
 	}
 	// All move at once here, but older vessels first in the game: they are where they will be. Others may make room.
@@ -664,7 +666,7 @@ func (s *Entities) mayLeave(rider, vehicle *entity.Entity) bool {
 func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
-		if l := LivingOf(rider); l != nil {
+		if l := LivingOf(rider); l != nil && (s.data.Version.Protocol >= dolphinsPause || s.Types.Info(rider.Type).Class != "Dolphin") {
 			l.afoot = s.clock + afootFor
 		}
 	}
@@ -728,6 +730,9 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 		yaw := float64(v.Rot.Yaw)
 		if x.glide == nil { // those of the experiment look along the track
 			yaw += 90
+			if x.turned {
+				yaw += 180 // the side does not depend on how it came to its yaw
+			}
 		}
 		for _, up := range [...]float64{0, exitUp, -exitUp} { // a step up or down is only for when no block is level with it
 			if at, ok := s.beside(r, size, v, yaw, up, true); ok {

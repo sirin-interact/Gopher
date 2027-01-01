@@ -144,7 +144,8 @@ type Blast struct {
 
 // Spray is how particles fly.
 type Spray struct {
-	Inside         [2]bool // anywhere in the body, along the ground and upwards, and not at the feet
+	Inside         [2]bool    // anywhere in the body, along the ground and upwards, and not at the feet
+	Scale          [2]float64 // how much of the body, around its middle
 	Offset         [2]float64
 	Base, Movement [2]float64 // speed, and the share of that of the being
 	Speed          float32
@@ -519,13 +520,14 @@ func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)
 }
 
 func (p *parser) spray(n datafile.Node, to Side, add func(func(*Context) Deed)) {
-	x, kind, speed := Spray{}, p.particle(n.Field("particle")), number(constant(1))
+	x, kind, speed := Spray{}, p.particle(n.Field("particle")), number(constant(0))
 	if fast := n.Field("speed"); fast.Present() {
 		speed = p.number(fast)
 	}
 	for i, way := range [...]string{"horizontal", "vertical"} {
 		at, flies := n.Field(way+"_position"), n.Field(way+"_velocity")
 		x.Inside[i], x.Offset[i] = at.Field("type").Text() == "in_bounding_box", at.Field("offset").FloatOr(0)
+		x.Scale[i] = at.Field("scale").FloatOr(1)
 		if base := flies.Field("base"); base.IsNumber() {
 			x.Base[i] = base.Float()
 		}

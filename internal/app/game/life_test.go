@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // lying counts the items of a kind on the ground.
@@ -91,20 +93,108 @@ func TestMobsAreSentToTheDisk(t *testing.T) {
 	}
 }
 
-// TestPluginsSendTravellersFar has a plugin that changes where a portal leads.
+// TestPluginsSendTravellersFar has a plugin that changes where the way out of the End leads. The land there has to come first.
 func TestPluginsSendTravellersFar(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	r.join("Alice")
-	hear(h, func(e *event.EntityPortal) { e.To.X, e.To.Z = 3000, 3000 })
+	asked := hear(h, func(e *event.EntityPortal) { e.To.X, e.To.Z = 3000, 3000 })
 	cow := r.put("minecraft:cow", geom.Vec3{X: 5.5, Y: 4, Z: 5.5})
+	l := r.main().level
 	r.do(func() {
-		l := r.main().level
-		now := r.entities.Teleport(cow, entities.Place{Level: l, Pos: geom.Vec3{X: 8.5, Y: 4, Z: 8.5}}, entities.ThroughNether)
-		if now == nil || now.Body.Pos.X != 3000 {
-			t.Errorf("the cow comes out as %+v", now)
-		} else if l.Blocks.Column(entity.ChunkAt(now.Body.Pos)) == nil {
-			t.Error("the cow is outside of the loaded chunks")
+		r.portals.by = map[entity.ID]*passage{cow.ID: {away: true}}
+		r.throughEnd(cow, r.main(), func() { t.Error("the cow stays") })
+	})
+	r.until("the cow far away", func() (far bool) {
+		r.do(func() {
+			now := l.Ents.ByUUID(cow.UUID)
+			if far = now != nil && now.Body.Pos.X > 2900; far && l.Blocks.Column(entity.ChunkAt(now.Body.Pos)) == nil {
+				t.Error("the cow is outside of the loaded chunks")
+			}
+		})
+		return far
+	})
+	if len(*asked) != 1 || !(*asked)[0].Through || !(*asked)[0].End {
+		t.Errorf("the plugins heard of %+v", *asked)
+	}
+}
+
+// TestPluginsDecideAboutThingsInPortals: they are asked before anybody looks for the other side, and may keep something back.
+func TestPluginsDecideAboutThingsInPortals(t *testing.T) {
+	h := &host{own: "greet"}
+	r := startWithHost(t, newDisk(testData()), h, func(o *Options) {
+		o.World = func(key.Key, string) World {
+			w := usualWorld()
+			w.PortalSearch = 100
+			return w
 		}
+	})
+	asked := hear(h, func(e *event.EntityPortal) { e.Cancelled = true })
+	nether := r.landNamed(theNether).level
+	r.do(func() {
+		at := geom.Vec3{X: 5.5, Y: 4, Z: 5.5}
+		cow := r.entities.Spawn(nether, r.entities.Types.ID("minecraft:cow"), at, entities.ByPlugin)
+		if cow == nil {
+			t.Error("no cow")
+			return
+		}
+		x := &passage{away: true}
+		r.portals.by = map[entity.ID]*passage{cow.ID: x}
+		r.enterPortal(cow.ID, blocks.Place{Level: nether, Pos: block.At(at)}, true)
+		if x.away || x.rests <= r.thisTick() {
+			t.Errorf("the cow is on its way: %+v", x)
+		}
+		home := r.main().level
+		if len(*asked) != 1 {
+			t.Errorf("the plugins heard of %+v", *asked)
+		} else if e := (*asked)[0]; e.ID != int32(cow.ID) || e.From.W != int32(nether.Index) || e.To.W != int32(home.Index) || e.To.X != 5.5 || !e.Through || e.End || !e.Create ||
+			e.Search != 100 || e.Reach != r.blocks.PortalReach(home) {
+			t.Errorf("the plugins heard of %+v", e)
+		}
+	})
+}
+
+// TestPluginsSendThingsToOtherPortals has a plugin that changes where the other side of a portal is looked for, and then wants no new one.
+func TestPluginsSendThingsToOtherPortals(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		r.join("Alice")
+		r.must("tp Alice 10 4 10") // who may have come where the portal will be, and would go through
+		create := true
+		hear(h, func(e *event.EntityPortal) { e.To.X, e.To.Z, e.Create = 40.5, 40.5, create })
+		r.gate(4, 5, 4)
+		nether := r.landNamed(theNether).level
+		enters := func(mayBuild bool) *entity.Entity {
+			r.do(func() { create = mayBuild }) // before the pig is there, which may enter by itself
+			pig := r.put("minecraft:pig", geom.Vec3{X: 5, Y: 5, Z: 4.5})
+			r.do(func() {
+				at := blocks.Place{Level: r.main().level, Pos: geom.BlockPos{X: 4, Y: 5, Z: 4}}
+				at.State, _ = at.Level.Blocks.Get(at.Pos)
+				(others{r.Game}).InPortal(pig, at)
+			})
+			return pig
+		}
+		stays := enters(false)
+		r.until("the end of the search", func() (over bool) {
+			r.do(func() { over = r.portals.by[stays.ID] != nil && !r.portals.by[stays.ID].away })
+			return over
+		})
+		r.do(func() {
+			if r.main().level.Ents.ByUUID(stays.UUID) == nil {
+				t.Error("something goes where no portal is and none may be made")
+			}
+			r.entities.Dismiss(stays)
+		})
+		goes := enters(true)
+		r.until("the pig in the nether", func() (there bool) {
+			r.do(func() {
+				if now := nether.Ents.ByUUID(goes.UUID); now != nil {
+					there = true
+					if at := now.Body.Pos; math.Abs(at.X-40.5) > 20 || math.Abs(at.Z-40.5) > 20 {
+						t.Errorf("it comes out at %v", at)
+					}
+				}
+			})
+			return there
+		})
 	})
 }
 
@@ -247,7 +337,7 @@ func TestForgottenPortals(t *testing.T) {
 			way := wayTo(nether, geom.Vec3{X: 4.5, Y: 5, Z: 4.5}, 128)
 			r.seekPortal(way, func(at *geom.BlockPos, err error) {
 				found, failure, done = at, err, true
-				if _, ok := r.blocks.MakePortal(nether, block.At(way.To.Pos), block.AxisX); !ok {
+				if _, ok := r.blocks.MakePortal(nether, block.At(way.To.Pos), block.AxisX, 16); !ok {
 					t.Error("there is no land for a new portal")
 				}
 			})
@@ -290,6 +380,35 @@ func TestSleepersWhoLeave(t *testing.T) {
 		r.until("her end", func() bool { return len(r.sessions.Players()) == 1 })
 		if n := sleepers(); n != 0 {
 			t.Errorf("%d people sleep", n)
+		}
+	})
+}
+
+// TestPluginsPutPlayersToBed: a bed that is too far away for a player, or bursts in the nether, is still good for a plugin that insists.
+// It does not become a home.
+func TestPluginsPutPlayersToBed(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		r.must("time set midnight")
+		for _, dim := range []key.Key{overworld, theNether} {
+			there := fmt.Sprintf("execute in %s run ", dim)
+			r.must(there + "tp Alice 4.5 4 4.5")
+			a.confirm()
+			r.must(there + "setblock 12 4 4 minecraft:red_bed[part=foot,facing=east] strict")
+			r.must(there + "setblock 13 4 4 minecraft:red_bed[part=head,facing=east] strict")
+			for _, forced := range []bool{false, true} {
+				r.do(func() {
+					answer, err := h.core.EntityOrder(int32(who.body.ID), "lie", nbt.NewCompound().Put("pos", []int32{12, 4, 4}).PutBool("forced", forced))
+					if n, _ := nbt.AsInt64(answer); err != nil || (n != 0) != forced {
+						t.Errorf("Alice sleeps in %s: %v, %v, forced %v", dim, answer, err, forced)
+					}
+					bed, asleep := who.body.Asleep()
+					if asleep != forced || asleep && (bed.Head != geom.BlockPos{X: 13, Y: 4, Z: 4}) || asleep != (who.bed != nil) || who.body.Home != nil {
+						t.Errorf("%s, forced %v: asleep %v in %v, home %v", dim, forced, asleep, bed, who.body.Home)
+					}
+				})
+			}
 		}
 	})
 }

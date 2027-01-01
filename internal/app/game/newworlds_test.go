@@ -132,6 +132,9 @@ func TestPluginsSayWhereANewWorldBegins(t *testing.T) {
 		if at, err := h.core.WorldSpawnPoint(int32(len(r.lands) - 1)); err != nil || placeOf(at) != want {
 			t.Errorf("the plugins hear of a world that begins at %+v, %v", at, err)
 		}
+		if begun, err := h.core.WorldGet(int32(len(r.lands)-1), "begun"); begun != int8(1) || err != nil {
+			t.Errorf("the spawn has been chosen: %v, %v", begun, err)
+		}
 		heard++
 	}
 	begins := func(what string) (l *tick.Level) {
@@ -226,6 +229,11 @@ func TestGeneratorsAskForTheSpawn(t *testing.T) {
 				t.Errorf("%s: the generator waits for its own chunk", gen)
 			}
 		})
+		h.added = func(string) {
+			if begun, err := h.core.WorldGet(int32(len(r.lands)-1), "begun"); begun != int8(0) || err != nil {
+				t.Errorf("%s: the spawn of a new world has been chosen: %v, %v", gen, begun, err)
+			}
+		}
 		r.create(arena(gen))
 		r.stop(server.ExitOK)
 		if n := r.log.count("is in the air"); n > 0 || !a.worlds["minecraft:arena"].State.Begun {

@@ -1,14 +1,18 @@
 package blocks
 
 import (
+	"maps"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func TestKeenBeingsHear(t *testing.T) {
@@ -144,4 +148,82 @@ func TestListenersMayTakeLandingBlocks(t *testing.T) {
 			}
 		}
 	})
+}
+
+// listener puts a block entity into the world that hears noises, whether or not the version has such a block.
+func (s *scene) listener(p pos) *world.BlockEntity {
+	e := &world.BlockEntity{Pos: p}
+	s.l.world.Column(p.Chunk()).PutEntity(e)
+	k := &kind{}
+	k.hears = 8
+	s.l.hearsAt(e, k)
+	return e
+}
+
+// TestAudienceFollows adds and removes what listens and lets beings walk, and wants the right chunks to be heard each time.
+func TestAudienceFollows(t *testing.T) {
+	s := newScene(t)
+	r := rand.New(rand.NewPCG(4, 4))
+	place := func() pos { return p3(r.Int32N(5*16)-32, 1, r.Int32N(5*16)-32) }
+	var beings []*entity.Entity
+	for range 4 {
+		beings = append(beings, s.crowd.add("cow", geom.Vec3{Y: 1}))
+	}
+	var blocks []pos
+	heard := 0
+	for i := range 2000 {
+		switch n := r.IntN(5); {
+		case n == 0:
+			if at := place(); !slices.Contains(blocks, at) {
+				s.listener(at)
+				blocks = append(blocks, at)
+			}
+		case n == 1 && len(blocks) > 0:
+			k := r.IntN(len(blocks))
+			s.l.world.Column(blocks[k].Chunk()).RemoveEntity(blocks[k])
+			s.l.forgetEars(blocks[k].Chunk())
+			blocks = slices.Delete(blocks, k, k+1)
+		case n == 2:
+			beings[r.IntN(len(beings))].Body.Pos = block.Middle(place())
+		case n == 3:
+			s.crowd.keen = beings[:r.IntN(len(beings)+1)]
+		}
+		want := map[geom.ChunkPos]int{}
+		around := func(at geom.ChunkPos) {
+			for side := range int32(9) {
+				want[geom.ChunkPos{X: at.X + side%3 - 1, Z: at.Z + side/3 - 1}] = 1
+			}
+		}
+		for _, at := range blocks {
+			around(at.Chunk())
+		}
+		for _, e := range s.crowd.keen {
+			around(block.At(e.Body.Pos).Chunk())
+		}
+		got := map[geom.ChunkPos]int{}
+		if s.b.Within(s.l.Level, func(p geom.ChunkPos) { got[p]++ }); !maps.Equal(got, want) {
+			t.Fatalf("step %d: heard in %v, want %v", i, got, want)
+		}
+		heard = max(heard, len(got))
+	}
+	if heard < 20 {
+		t.Fatalf("heard in %d chunks at most", heard)
+	}
+}
+
+// BenchmarkAudience is a level where something listens in 25 chunks and nothing of it has moved.
+func BenchmarkAudience(b *testing.B) {
+	s := newScene(b)
+	for x := int32(-2); x <= 2; x++ {
+		for z := int32(-2); z <= 2; z++ {
+			s.listener(p3(x*16, 1, z*16))
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		n := 0
+		if s.b.Within(s.l.Level, func(geom.ChunkPos) { n++ }); n != 49 {
+			b.Fatalf("heard in %d chunks", n)
+		}
+	}
 }

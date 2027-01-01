@@ -55,7 +55,9 @@ type seat struct {
 	last    uint64
 	carried uint64 // tick in which he had it with him
 	hand    chart.Hand
-	knows   bool // his client has the picture
+	knows   bool       // his client has the picture
+	mark    chart.Mark // in the world of the map, the last one
+	marked  bool
 }
 
 // cover is the picture that plugins draw in place of the land or on top of it.

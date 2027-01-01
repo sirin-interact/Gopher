@@ -84,6 +84,33 @@ func TestItemNames(t *testing.T) {
 	})
 }
 
+// catalog also knows what items have without a patch.
+type catalog struct {
+	testComponents
+	items *item.Catalog
+}
+
+func (c catalog) Get(s item.Stack, id registry.ID) (any, bool) { return c.items.Get(s, id) }
+
+// The colours are those in the messages of the official 1.21.11 and 26.4.1.
+func TestColoursOfItemNames(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		items, err := item.NewCatalog(g.data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.env.Components = catalog{testComponents{g.data}, items}
+		for name, want := range map[string]string{
+			"stone": "white", "golden_apple": "white", "creeper_head": "yellow", "experience_bottle": "yellow", "nether_star": "aqua", "enchanted_golden_apple": "aqua", "dragon_egg": "light_purple", "mace": "light_purple",
+		} {
+			stack := item.Stack{Item: g.data.ID("minecraft:item", key.MC(name)), Count: 1}
+			if color, _ := c.itemLabel(stack).Value.(*nbt.Compound).String("color"); color != want {
+				t.Errorf("%s has the colour %q, want %q", name, color, want)
+			}
+		}
+	})
+}
+
 // Some items are called after what is in them.
 func TestNamesOfFilledItems(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {

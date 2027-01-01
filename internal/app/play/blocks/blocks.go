@@ -397,6 +397,7 @@ type Blocks struct {
 	reactions []reaction // by state
 	signals   []signal   // by state
 	kept      uint32     // how often the power in a comparator has changed
+	recipes   uint64     // what Goods said of them when the machines last looked
 }
 
 func New(env Env) (*Blocks, error) {
@@ -477,7 +478,7 @@ func (b *Blocks) Renew() {
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
-	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
+	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}}
 	lvl.space.Beings, _ = l.Ents.(*entity.Index)
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet

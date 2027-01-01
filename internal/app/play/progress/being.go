@@ -18,14 +18,14 @@ type being struct {
 	s      *Service
 	e      *entity.Entity
 	level  *tick.Level
-	world  loot.World // the level again, nil without one
+	world  loot.World // where its places are looked up, which need not be its own level, nil without one
 	origin geom.Vec3  // distances are measured from here
 }
 
 var _ loot.Placed = being{}
 
-// being returns nil for nobody.
-func (s *Service) being(e *entity.Entity, origin geom.Vec3) loot.Entity {
+// being returns an entity as seen from a place of a level, or nil for nobody.
+func (s *Service) being(e *entity.Entity, from *tick.Level, origin geom.Vec3) loot.Entity {
 	if e == nil {
 		return nil
 	}
@@ -33,8 +33,8 @@ func (s *Service) being(e *entity.Entity, origin geom.Vec3) loot.Entity {
 	if s.env.About != nil {
 		b.Entity = s.env.About(e)
 	}
-	if b.level != nil {
-		b.world = s.site(b.level)
+	if from != nil {
+		b.world = s.site(from)
 	}
 	return b
 }
@@ -43,11 +43,21 @@ func (b being) Place() (w loot.World, at, origin geom.Vec3) { return b.world, b.
 
 func (b being) Being() *entity.Entity { return b.e }
 
+// like returns another entity of its level as seen from the same place.
+func (b being) like(e *entity.Entity) loot.Entity {
+	if e == nil {
+		return nil
+	}
+	o := b.s.being(e, nil, b.origin).(being)
+	o.world = b.world
+	return o
+}
+
 func (b being) Vehicle() loot.Entity {
 	if b.level == nil || b.e.Vehicle == 0 {
 		return nil
 	}
-	return b.s.being(b.level.Ents.ByID(b.e.Vehicle), b.origin)
+	return b.like(b.level.Ents.ByID(b.e.Vehicle))
 }
 
 func (b being) Passengers() (list []loot.Entity) {
@@ -56,7 +66,7 @@ func (b being) Passengers() (list []loot.Entity) {
 	}
 	for _, id := range b.e.Riders {
 		if e := b.level.Ents.ByID(id); e != nil {
-			list = append(list, b.s.being(e, b.origin))
+			list = append(list, b.like(e))
 		}
 	}
 	return list

@@ -181,7 +181,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public Set<FeatureFlag> getFeatureFlags() {
-        return FeatureFlags.named(dimension().list("features"));
+        return FeatureFlags.ofWorld(dimension().list("features"));
     }
 
     @Override
@@ -810,22 +810,9 @@ public abstract class HostWorld implements World {
         return wanted == null ? generateTree(at, random, species) : Trees.grow(this, at, random, species, wanted);
     }
 
-    /** Fences and walls are higher than their block. */
     @Override
     public boolean hasCollisionsIn(BoundingBox box) {
-        BoundingBox wanted = box.clone();
-        for (int x = (int) Math.floor(box.getMinX()); x <= Math.floor(box.getMaxX()); x++) {
-            for (int z = (int) Math.floor(box.getMinZ()); z <= Math.floor(box.getMaxZ()); z++) {
-                for (int y = (int) Math.floor(box.getMinY()) - 1; y <= Math.floor(box.getMaxY()); y++) {
-                    for (BoundingBox part : getBlockAt(x, y, z).getCollisionShape().getBoundingBoxes()) {
-                        if (part.clone().shift(x, y, z).overlaps(wanted)) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-        return false;
+        return Collisions.withBlocks(box, (x, y, z) -> getBlockAt(x, y, z).getCollisionShape().getBoundingBoxes());
     }
 
     // ---- climate and creatures ----

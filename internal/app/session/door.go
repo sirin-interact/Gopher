@@ -269,7 +269,7 @@ func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
 		deny(v, or(set.NotWhitelisted, "multiplayer.disconnect.not_whitelisted"))
 		return
 	}
-	if ban, ok := active(lists.AddressBans, a.Remote.Addr().Unmap().String()); ok {
+	if ban, ok := active(lists.AddressBans, port.AddressID(a.Remote.Addr())); ok {
 		deny(v, banned(ban, "multiplayer.disconnect.banned_ip"))
 		return
 	}

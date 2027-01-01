@@ -25,6 +25,7 @@ type Stand struct {
 	ground entity.Contact
 	grip   geom.Vec3
 	rest   rest
+	boots  item.Stack
 	at     geom.Vec3 // where it rests
 	nap    int32     // ticks until it looks at the blocks again
 	floats bool      // while it rests
@@ -38,6 +39,8 @@ type stands struct {
 	flags entity.Slot
 	poses [6]entity.Slot
 }
+
+const standsVanish = 775 // protocol of the first version in which stands keep to the curse of vanishing
 
 // Bits of the flags of armor stands.
 const (
@@ -84,7 +87,7 @@ func (s *Entities) like(e *entity.Entity, bit uint8) bool { return e.Flag(s.stan
 
 // shape brings the size of a stand in line with its flags.
 func (s *Entities) shape(e *entity.Entity, x *Stand) {
-	size, eyes := s.Types.Size(e.Type, 0, false)
+	size, eyes := s.built(e, 0, false)
 	switch {
 	case s.like(e, standMarker):
 		size, eyes = entity.Size{}, 0
@@ -140,7 +143,10 @@ func (x *Stand) weightless(s *Entities, e *entity.Entity) bool {
 }
 
 func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && x.rests(w, e) {
+	if w.s.misfits(e, &x.Living) {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.refits(e, x) }})
+	}
+	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && !x.charms.due(e.Body.Pos) && x.rests(w, e) {
 		return dst
 	}
 	b := &e.Next
@@ -156,6 +162,10 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		}
 		x.Fire--
 	}
+	if x.charms.due(b.Pos) {
+		l, id := w.room.Level, e.ID
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.charmsStand(l, id) }})
+	}
 	x.floats = x.weightless(s, e)
 	if x.floats || e.Vehicle != 0 {
 		x.settleDown(w, e)
@@ -165,7 +175,11 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	b.Vel = halted(b.Vel)
 	x.leap(s, w.space, b, &x.ground, wadesAt(x.eyes), 0)
 	speed, d := b.Vel, drift{grip: x.grip, fallen: x.Fallen}
-	contact, ok := w.travel(b, &d, &entity.Traits{Gravity: standWeight, Drag: float32(e.Keeps(airDrag)), Living: true})
+	stood, loses := b.OnGround, x.losses(&s.known)
+	_, up := loses.keeps(1)
+	up = e.Keeps(up)
+	traits := entity.Traits{Stance: entity.Stance{Snow: s.lightFooted(x.Gear[Feet])}, Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
+	contact, ok := w.travel(b, &d, &traits)
 	if !ok {
 		e.Next = e.Body
 		return dst
@@ -175,21 +189,24 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
 	b.Vel.Y = f.carry(b.Vel.Y)
 	x.grip = s.clutch(&x.Living, &f, false)
+	x.falls(b, b.Pos.Y-e.Body.Pos.Y, f.caught, f.wet)
 	switch {
 	case x.fluids.Water > 0:
-		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
+		_, side := loses.wades(0, swimDrag, stood)
+		b.Vel = overlay(b.Vel, side, swimDrag, side)
 		b.Vel.Y = sinking(b.Vel.Y, standWeight, speed.Y <= 0)
 	case x.fluids.Lava > 0:
 		b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
 		b.Vel.Y -= standWeight / 4
 	default:
 		slip := float32(1)
-		if e.Body.OnGround {
+		if stood {
 			slip = w.space.Slip(b, &x.ground)
 		}
+		side, _ := loses.keeps(slip)
+		side = e.Keeps(side)
 		b.Vel.Y -= standWeight
-		drag := e.Keeps(float64(slip * legDrag))
-		b.Vel = overlay(b.Vel, drag, e.Keeps(airDrag), drag)
+		b.Vel = overlay(b.Vel, side, up, side)
 	}
 	f.brake(b)
 	switch {
@@ -210,10 +227,32 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	return dst
 }
 
+// falls follows how deep a stand falls. Its boots hear of the end of a fall.
+func (x *Stand) falls(b *entity.Body, rise float64, caught, wet bool) {
+	switch x.Fallen = max(x.Fallen, x.Fallen-rise); {
+	case caught, wet, x.fluids.Water > 0:
+		x.Fallen = 0
+	case x.fluids.Lava > 0:
+		x.Fallen *= lavaCushion
+	}
+	if b.OnGround && x.Fallen > 0 {
+		x.charms.again()
+		x.Fallen = 0
+	}
+}
+
+func (s *Entities) charmsStand(l *tick.Level, id entity.ID) {
+	if e := l.Ents.ByID(id); e != nil {
+		if x, ok := e.Logic.(*Stand); ok {
+			s.enchant(s.rooms[l.Index], e, &x.Living)
+		}
+	}
+}
+
 // rests reports whether nothing has changed for a stand that stood still. Nearly all of them do, and there may be thousands.
 func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 	r := &x.rest
-	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.floats != x.weightless(w.s, e) {
+	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.boots != x.Gear[Feet] || x.floats != x.weightless(w.s, e) {
 		return false
 	}
 	if x.nap--; x.floats || x.nap > 0 {
@@ -228,7 +267,7 @@ func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 // settleDown remembers how a stand rests. What it may be next to, such as fire or pressure plates, keeps it awake.
 func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 	b, r := &e.Next, &x.rest
-	if x.at, r.speed = b.Pos, b.Vel; x.floats {
+	if x.at, x.boots, r.speed = b.Pos, x.Gear[Feet], b.Vel; x.floats {
 		r.now = true
 		return
 	}
@@ -292,7 +331,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	if creative {
 		s.play(e, "minecraft:entity.armor_stand.break", 1, 1, true)
 		s.splinter(e)
-		s.breaks(e, src.By)
+		s.breakStand(e, src.By)
 		return true
 	}
 	if s.clock >= x.shaken && !kills {
@@ -325,13 +364,21 @@ func (s *Entities) shatterStand(e *entity.Entity, x *Stand, src Source) {
 	s.fell(e, x, src, []item.Stack{})
 }
 
+// breakStand takes a stand away. Catalysts feel the death of a being that is worth nothing.
+func (s *Entities) breakStand(e, by *entity.Entity) {
+	l, at := s.Level(e), e.Body.Pos
+	if s.breaks(e, by); !alive(e) && s.feeling != nil {
+		s.feeling.Dies(l, at, 0)
+	}
+}
+
 // fell ends a stand. It leaves drops and what it wears, or nothing at all when drops is nil.
 func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Stack) {
 	l, at := s.Level(e), blockAt(e.Body.Pos)
 	d := Death{Source: src, Drops: drops}
 	if drops != nil {
 		for _, st := range x.Gear {
-			if st.Count > 0 {
+			if st.Count > 0 && (s.data.Version.Protocol < standsVanish || !s.env.Spells.Vanishes(st)) {
 				d.Drops = append(d.Drops, st)
 			}
 		}
@@ -344,7 +391,7 @@ func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Sta
 		s.splinter(e)
 	}
 	if alive(e) {
-		s.breaks(e, src.By)
+		s.breakStand(e, src.By)
 	}
 	for _, st := range d.Drops {
 		if st.Count > 0 {
@@ -430,10 +477,10 @@ func (s *Entities) useStand(p *Player, e *entity.Entity, x *Stand, t Touch) bool
 		if gear = s.touched(e, x, t.At.Y); disabled>>disabledBits[gear]&1 != 0 {
 			gear = MainHand
 		}
-		if x.Gear[gear].Count <= 0 {
+		if x.Gear[gear].Count <= 0 || gear == OffHand && !s.like(e, standArms) {
 			return false
 		}
-	} else if disabled>>disabledBits[gear]&1 != 0 || gear == MainHand && !s.like(e, standArms) {
+	} else if disabled>>disabledBits[gear]&1 != 0 || (gear == MainHand || gear == OffHand) && !s.like(e, standArms) {
 		return false
 	}
 	old := x.Gear[gear]

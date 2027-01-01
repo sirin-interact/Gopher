@@ -65,6 +65,7 @@ type Furnace struct {
 	owed         map[key.Key]int32   // results without experience so far, by recipe
 	idle         uint64              // revision of the slots with which nothing can happen
 	retry        bool                // the fuel does not burn, but it may do so later
+	recipes      uint64              // revision of the book for which idle holds
 	reach        [3][]inventory.Slot // up, down, sides
 }
 
@@ -88,6 +89,9 @@ func (f *Furnace) Burning() bool { return f.lit > 0 }
 
 // Tick cooks for one tick and reports whether there was anything to do.
 func (f *Furnace) Tick() bool {
+	if rev := f.book.Rev(); f.recipes != rev {
+		f.recipes, f.idle = rev, 0
+	}
 	if f.lit == 0 && f.done == 0 && f.idle == f.Slots.Rev() {
 		return false
 	}
@@ -170,6 +174,7 @@ func (f *Furnace) ignite(r *recipe.Cooking) {
 		have := f.Slots.Get(furnaceFuel)
 		var ok bool
 		if ticks, uses, ok = f.Listener.Burning(have, ticks); !ok || ticks <= 0 || !item.Equal(f.Slots.Get(furnaceFuel), have) {
+			f.retry = true
 			return
 		}
 	}
@@ -230,15 +235,22 @@ func (f *Furnace) takesFuel(s item.Stack) bool {
 }
 
 // Experience returns what everything cooked since the last call is worth. It is paid once.
-func (f *Furnace) Experience(r enchant.Rand) int32 {
-	total := int32(0)
+func (f *Furnace) Experience(r enchant.Rand) (total int32) {
+	for _, points := range f.pay(r) {
+		total += points
+	}
+	return total
+}
+
+// pay returns the experience for each recipe since the last time.
+func (f *Furnace) pay(r enchant.Rand) (points []int32) {
 	for _, name := range slices.Sorted(maps.Keys(f.owed)) {
 		if c := f.book.Cooking(name); c != nil {
-			total += roundByChance(r, float32(f.owed[name])*c.Experience)
+			points = append(points, roundByChance(r, float32(f.owed[name])*c.Experience))
 		}
 	}
 	clear(f.owed)
-	return total
+	return points
 }
 
 // roundByChance rounds up as often as the fraction says.
@@ -332,12 +344,13 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 		if s.hooks.Cooked != nil && len(f.owed) > 0 {
 			s.hooks.Cooked(slices.Sorted(maps.Keys(f.owed)))
 		}
-		points := f.Experience(s.player.Rand())
-		if s.listener != nil {
-			s.listener.Emptying(w, x, &points)
-		}
-		if points > 0 {
-			s.player.Reward(points)
+		for _, points := range f.pay(s.player.Rand()) {
+			if s.listener != nil {
+				s.listener.Emptying(w, x, &points)
+			}
+			if points > 0 {
+				s.player.Reward(points)
+			}
 		}
 	}
 	w.add(slots...)
@@ -355,7 +368,7 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 	}
 	w.props = func(p *properties) { p.add(int16(f.lit), int16(f.burn), int16(f.done), int16(f.needed)) }
 	w.numbers = func() []int32 { return []int32{f.lit, f.burn, f.done, f.needed} }
-	w.tune = func(what int, v int32) bool { return tuned(what, v, &f.lit, &f.burn, &f.done, &f.needed) }
+	w.tune = func(what int, v int32) bool { return tuned(f.Slots, what, v, &f.lit, &f.burn, &f.done, &f.needed) }
 	return w
 }
 

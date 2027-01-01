@@ -56,6 +56,32 @@ func TestPhasesRunInOrder(t *testing.T) {
 	}
 }
 
+// TestWorldsAreAtWorkInTheMiddleOfATick, when plugins had better not take one away.
+func TestWorldsAreAtWorkInTheMiddleOfATick(t *testing.T) {
+	e := newEngine(t, 1)
+	var busy []string
+	look := func(name string) serialFunc {
+		return serialFunc{name, func(*Tick) {
+			if e.Ticking() {
+				busy = append(busy, name)
+			}
+		}}
+	}
+	e.AddInput(look("input"))
+	e.AddSerial(look("serial"))
+	for s := range Stages {
+		e.AddCommit(s, look(fmt.Sprint("commit ", s)))
+	}
+	e.AddEnd(look("end"))
+	e.Post(func() { look("post").run(nil) })
+	look("before").run(nil)
+	e.step()
+	look("after").run(nil)
+	if want := []string{"serial", "commit 0", "commit 1", "commit 2", "commit 3"}; !slices.Equal(busy, want) {
+		t.Errorf("the worlds are at work in %q, not in %q", busy, want)
+	}
+}
+
 // blockingPlugins waits inside Fire the way the plugin host adapter does: for its own answer and for the engine.
 type blockingPlugins struct {
 	fake.Plugins
@@ -359,6 +385,27 @@ func TestWorkersGoAheadOfASystem(t *testing.T) {
 	e.AddCommit(Entities, serialFunc{"after", func(*Tick) { after = true }})
 	if e.step(); !after {
 		t.Error("the stage has not ended")
+	}
+}
+
+// TestBatchesSettleBeforePluginsCall, or a plugin could change something in between that nobody would notice.
+func TestBatchesSettleBeforePluginsCall(t *testing.T) {
+	for _, items := range []int{0, 1, 100} {
+		e := newEngine(t, 4)
+		var got []string
+		var done atomic.Int32
+		e.AddPublish(settledFunc{batchFunc{"work", func(*Tick) int {
+			e.Reenter(func() { got = append(got, "call") })
+			return items
+		}, func(*Tick, int, int) { done.Add(1) }}, func() {
+			if e.InParallel() || int(done.Load()) != items {
+				t.Errorf("settles after %d of %d items, parallel %v", done.Load(), items, e.InParallel())
+			}
+			got = append(got, "settled")
+		}})
+		if e.step(); !slices.Equal(got, []string{"settled", "call"}) {
+			t.Errorf("%d items: %q", items, got)
+		}
 	}
 }
 

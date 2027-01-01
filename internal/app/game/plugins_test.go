@@ -119,14 +119,12 @@ func startWithPlugins(t *testing.T, d *disk) (*rig, *host) {
 
 func startWithHost(t *testing.T, d *disk, h *host, change func(*Options)) *rig {
 	t.Helper()
-	r := start(t, d, func(o *Options) {
+	return startWith(t, d, func(o *Options) {
 		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
 		if change != nil {
 			change(o)
 		}
-	})
-	h.core = r.API().Core()
-	return r
+	}, func(g *Game) { h.core = g.API().Core() })
 }
 
 // hear keeps the events of a kind. change may be nil and runs before the event is kept.
@@ -1086,5 +1084,30 @@ func TestPluginsHearOfKeysAndCounts(t *testing.T) {
 	a.settle()
 	for _, c := range (*counts)[2:] {
 		t.Errorf("a step counts as %s", c.Name)
+	}
+}
+
+// TestPluginsLostWhileTwoShareAWindow: Bob has taken what Alice has put into an inventory of a plugin.
+func TestPluginsLostWhileTwoShareAWindow(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a, b := r.join("Alice"), r.join("Bob")
+	alice, bob := a.person(), b.person()
+	r.hold(alice, 0, "minecraft:stone", 10)
+	r.do(func() {
+		shared, _ := h.core.InvCreate(27, -1, text.Plain("Trade"))
+		for _, p := range []*person{alice, bob} {
+			if view, err := h.core.ViewOpen(int32(p.body.ID), shared, text.Plain("Trade")); view <= 0 || err != nil {
+				t.Errorf("a plugin opens window %d: %v", view, err)
+			}
+		}
+	})
+	a.click(-9, in.QuickMove)
+	b.click(0, in.QuickMove)
+	if n := r.carried(bob, "minecraft:stone"); n != 10 {
+		t.Fatalf("Bob has taken %d stones", n)
+	}
+	r.do(r.PluginsLost)
+	if mine, other := r.carried(alice, "minecraft:stone"), r.carried(bob, "minecraft:stone"); mine != 10 || other != 0 {
+		t.Errorf("without the plugins Alice has %d stones and Bob %d, want 10 and 0", mine, other)
 	}
 }

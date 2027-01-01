@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x48bc4293b186ec23
+const Schema uint64 = 0x106fbaa25c6852e9
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -980,6 +980,7 @@ func writePackInfo(res *msg.Writer, v plugapi.PackInfo) {
 	res.Bool(v.Enabled)
 	res.Str(v.Problem)
 	res.U8(v.Source)
+	writeList(res, v.Features, (*msg.Writer).Str)
 }
 
 func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
@@ -989,6 +990,7 @@ func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
 	v.Enabled = args.Bool()
 	v.Problem = args.Str()
 	v.Source = args.U8()
+	v.Features = readList(args, 4, (*msg.Reader).Str)
 	return v
 }
 
@@ -7503,11 +7505,12 @@ func eventPlayerPortal(res *msg.Writer, ev event.Event) bool {
 	res.Str(e.Cause)
 	res.Bool(e.Create)
 	res.I32(e.Search)
+	res.I32(e.Reach)
 	return true
 }
 
 func answerPlayerPortal(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000007)
+	changed := args.Mask(0x8000000f)
 	e := ev.(*event.PlayerPortal)
 	next := *e
 	if changed&0x1 != 0 {
@@ -7518,6 +7521,9 @@ func answerPlayerPortal(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x4 != 0 {
 		next.Search = args.I32()
+	}
+	if changed&0x8 != 0 {
+		next.Reach = args.I32()
 	}
 	err := args.End()
 	if err == nil {
@@ -7675,11 +7681,14 @@ func eventEntityPortal(res *msg.Writer, ev event.Event) bool {
 	res.I32(e.Search)
 	res.Bool(e.Through)
 	res.Bool(e.Gateway)
+	res.Bool(e.End)
+	res.Bool(e.Create)
+	res.I32(e.Reach)
 	return true
 }
 
 func answerEntityPortal(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000003)
+	changed := args.Mask(0x8000000f)
 	e := ev.(*event.EntityPortal)
 	next := *e
 	if changed&0x1 != 0 {
@@ -7687,6 +7696,12 @@ func answerEntityPortal(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x2 != 0 {
 		next.Search = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.Create = args.Bool()
+	}
+	if changed&0x8 != 0 {
+		next.Reach = args.I32()
 	}
 	err := args.End()
 	if err == nil {

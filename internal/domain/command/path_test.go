@@ -127,7 +127,6 @@ func within(condition, v any) bool {
 // grown reports whether now is what was there, and what a path makes on its way. Without a path nothing may be new. An array may have
 // lost elements, in whose place it could not hold the value.
 func grown(p *Path, was, now any) bool {
-	was, now = nbt.Unwrap(was), nbt.Unwrap(now)
 	if p == nil && was == nil {
 		return false
 	}
@@ -156,9 +155,9 @@ func grown(p *Path, was, now any) bool {
 		for i, v := range now.Items {
 			var old any
 			if i < len(before.Items) {
-				old = before.Items[i]
+				old = nbt.Unwrap(before.Items[i])
 			}
-			if !grown(p, old, v) {
+			if !grown(p, old, nbt.Unwrap(v)) {
 				return false
 			}
 		}

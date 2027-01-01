@@ -91,10 +91,10 @@ func TestPluginsHurryPigs(t *testing.T) {
 	is("at first", 0, 0)
 	equal(t, "hurries", b.SetDash(e, 200), true)
 	is("from now on", 200, 0)
-	m.dash.left -= 50
+	m.dash.over += 50
 	is("after a while", 200, 50)
 	equal(t, "jumps ahead", b.SetDashed(e, 120), true)
-	equal(t, "ticks that are left", m.dash.left, 80)
+	equal(t, "ticks that are over", m.dash.over, 120)
 	equal(t, "too far", b.SetDashed(e, 201) || b.SetDashed(e, -1), false)
 	if err := b.Rewrite(e, b.Save(e)); err != nil {
 		t.Fatal(err)
@@ -102,6 +102,8 @@ func TestPluginsHurryPigs(t *testing.T) {
 	is("with something else changed", 200, 120)
 	b.SetDashed(e, 200)
 	is("in the end", 0, 0)
+	b.SetDashed(e, 0)
+	equal(t, "ticks that are over after the end", e.Logic.(*Mob).dash.over, 200)
 	equal(t, "a cow", b.SetDash(cow, 200), false)
 }
 

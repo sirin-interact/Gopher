@@ -97,10 +97,10 @@ func (s *Entities) Dash(e *entity.Entity) (lasts, over int32, ok bool) {
 	if !ok || s.rodFor(e) == "" {
 		return 0, 0, false
 	}
-	if m.dash.left <= 0 {
+	if m.dash.over >= m.dash.lasts {
 		return 0, 0, true
 	}
-	return m.dash.lasts, m.dash.lasts - m.dash.left, true
+	return m.dash.lasts, m.dash.over, true
 }
 
 // SetDash lets such an animal run faster for some ticks from now on.
@@ -115,8 +115,8 @@ func (s *Entities) SetDash(e *entity.Entity, lasts int32) bool {
 // SetDashed changes how many of these ticks are over. Clients count by themselves and do not hear of it.
 func (s *Entities) SetDashed(e *entity.Entity, over int32) bool {
 	lasts, _, ok := s.Dash(e)
-	if ok = ok && over >= 0 && over <= lasts; ok {
-		e.Logic.(*Mob).dash.left = lasts - over
+	if ok = ok && over >= 0 && over <= lasts; ok && lasts > 0 {
+		e.Logic.(*Mob).dash.over = over
 	}
 	return ok
 }

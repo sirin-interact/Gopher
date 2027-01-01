@@ -48,6 +48,13 @@ func (c *charms) due(at geom.Vec3) bool {
 	return c != nil && (c.ticks != 0 || c.moves != 0 && (!c.asked || c.at != blockAt(at)))
 }
 
+// again lets them ask anew where the being is, which has just come to the ground.
+func (c *charms) again() {
+	if c != nil {
+		c.asked = false
+	}
+}
+
 // enchant lets the enchantments of a being do what they do by themselves.
 func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
 	c := l.charms
@@ -207,10 +214,11 @@ func (s *Entities) shower(r *room, e *entity.Entity, kind registry.ID, x *loot.S
 	b, v := &e.Body, s.flow(e)
 	at := geom.Vec3{X: b.Pos.X + x.Offset[0], Y: b.Pos.Y + x.Offset[1], Z: b.Pos.Z + x.Offset[0]}
 	if x.Inside[0] {
-		at.X, at.Z = at.X+(s.rand.Float64()-0.5)*float64(b.Size.Width), at.Z+(s.rand.Float64()-0.5)*float64(b.Size.Width)
+		wide := float64(b.Size.Width) * x.Scale[0]
+		at.X, at.Z = at.X+(s.rand.Float64()-0.5)*wide, at.Z+(s.rand.Float64()-0.5)*wide
 	}
 	if x.Inside[1] {
-		at.Y += s.rand.Float64() * float64(b.Size.Height)
+		at.Y += (0.5 + (s.rand.Float64()-0.5)*x.Scale[1]) * float64(b.Size.Height)
 	}
 	flies := [3]float32{float32(x.Base[0] + v.X*x.Movement[0]), float32(x.Base[1] + v.Y*x.Movement[1]), float32(x.Base[0] + v.Z*x.Movement[0])}
 	s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: kind, At: at, Spread: flies, Speed: x.Speed})

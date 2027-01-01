@@ -88,6 +88,7 @@ import org.bukkit.event.entity.EntityDamageByBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -725,6 +726,37 @@ final class EventChecks {
         holds(left[0] <= -3 && left[0] > -60_000_000_000L, "time runs on during the event: " + left[0]);
     }
 
+    /** A plugin hears through which kind of portal something goes, and decides how the other side is looked for. */
+    public static void portalsHaveAKind() {
+        int cow = world().spawn(new Location(world(), 40, 64, 40), Cow.class).getEntityId();
+        List<String> heard = new ArrayList<>();
+        Consumer<Event> look = event -> {
+            if (event instanceof EntityPortalEvent portal) {
+                heard.add(portal.getPortalType() + " " + portal.getSearchRadius() + ' ' + portal.getCanCreatePortal() + ' ' + portal.getCreationRadius());
+                portal.setSearchRadius(5);
+                portal.setCanCreatePortal(false);
+                portal.setCreationRadius(3);
+            }
+        };
+        listening(look, () -> {
+            for (boolean end : new boolean[] {false, true}) {
+                In changed = core.fire(Events.EntityPortal.NUMBER, out -> {
+                    out.i32(cow);
+                    MemoryCore.writeLoc(out, new Loc(0, 40, 64, 40, 0, 0));
+                    MemoryCore.writeLoc(out, new Loc(0, 50, 64, 50, 0, 0));
+                    out.i32(128);
+                    out.bool(true);
+                    out.bool(false);
+                    out.bool(end);
+                    out.bool(true);
+                    out.i32(16);
+                }).changed();
+                heard.add(changed.i32() + " " + changed.bool() + ' ' + changed.i32());
+            }
+        });
+        same(List.of("NETHER 128 true 16", "5 false 3", "ENDER 128 true 16", "5 false 3"), heard);
+    }
+
     /** During the event the new block seems to be there already. The core places it afterwards, or not at all. */
     public static void aPlacedBlockIsSeenBeforeItIsThere() {
         int alice = LiveChecks.player("Alice").getEntityId();
@@ -741,6 +773,34 @@ final class EventChecks {
         listening(look, () -> holds(!core.place(alice, 30, 64, 30, Material.STONE), "refused"));
         same(List.of(Material.STONE, Material.STONE, Material.AIR), seen);
         same(Material.AIR, block.getType());
+    }
+
+    /** A plugin that refuses a move may say where the player goes back to. */
+    public static void refusedMovesLeadBack() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean aside : new boolean[] {false, true}) {
+            Consumer<Event> refuse = event -> {
+                if (event instanceof PlayerMoveEvent move) {
+                    move.setCancelled(true);
+                    if (aside) {
+                        move.setFrom(new Location(world(), 1, 65, 2));
+                    }
+                }
+            };
+            MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+            listening(refuse, () -> answer[0] = core.fire(Events.PlayerMove.NUMBER, out -> {
+                out.i32(alice);
+                MemoryCore.writeLoc(out, new Loc(0, 5, 64, 5, 0, 0));
+                MemoryCore.writeLoc(out, new Loc(0, 6, 64, 5, 0, 0));
+                out.bool(true);
+            }));
+            holds(answer[0].cancelled(), "refused");
+            same(aside, answer[0].has(0));
+            if (aside) {
+                In back = answer[0].changed();
+                same(List.of(0, 1.0, 65.0, 2.0), List.of(back.i32(), back.f64(), back.f64(), back.f64()));
+            }
+        }
     }
 
     /** Handlers decide over every part of a hit. When they only make it harder the core counts the rest again. */

@@ -76,7 +76,7 @@ func (e *Encoder) chunk(c *world.Column) {
 func (e *Encoder) heightmaps(c *world.Column) {
 	perLong := 64 / bits.Len32(uint32(c.Dim.Sections)*16)
 	longs := (256 + perLong - 1) / perLong
-	if longs > len(c.Heights[0]) {
+	if longs > len(c.HeightMap(sentHeightmaps[0])) {
 		e.want("a world of at most 254 sections", c.Dim.Sections)
 		return
 	}
@@ -84,7 +84,7 @@ func (e *Encoder) heightmaps(c *world.Column) {
 	for _, kind := range sentHeightmaps {
 		e.VarInt(int32(kind))
 		e.VarInt(int32(longs))
-		e.Words(c.Heights[kind][:longs])
+		e.Words(c.HeightMap(kind)[:longs])
 	}
 }
 

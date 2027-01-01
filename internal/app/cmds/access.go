@@ -271,13 +271,12 @@ func (c *Commands) banIP(src *Source, line *command.Context) (int, error) {
 			return 0, command.Fail("commands.banip.invalid")
 		}
 	}
-	addr = addr.Unmap()
-	list := c.env.Access.AddressBans
-	if banned(list, addr.String()) {
+	id, list := port.AddressID(addr), c.env.Access.AddressBans
+	if banned(list, id) {
 		return 0, command.Fail("commands.banip.failed")
 	}
 	a := c.newBan(src, line)
-	a.ID = addr.String()
+	a.ID = id
 	if err := list.Put(a); err != nil {
 		return 0, err
 	}
@@ -285,7 +284,7 @@ func (c *Commands) banIP(src *Source, line *command.Context) (int, error) {
 	var hit []Player
 	var affected []text.Text
 	for _, p := range c.env.Players.Online() {
-		if p.Addr().Unmap() == addr {
+		if port.AddressID(p.Addr()) == id {
 			hit, affected = append(hit, p), append(affected, c.nameOf(p.Body()))
 		}
 	}
@@ -338,7 +337,7 @@ func (c *Commands) pardonIP(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, command.Fail("commands.pardonip.invalid")
 	}
-	id := addr.Unmap().String()
+	id := port.AddressID(addr)
 	if _, listed := c.env.Access.AddressBans.Get(id); !listed {
 		return 0, command.Fail("commands.pardonip.failed")
 	}

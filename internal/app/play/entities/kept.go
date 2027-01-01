@@ -16,6 +16,7 @@ const (
 	savedLegacy      = "Gopher.Legacy"
 	savedNoPotion    = "Gopher.NoPotion" // of wandering traders
 	savedNoMilk      = "Gopher.NoMilk"
+	savedHomely      = "Gopher.StaysPut" // of cubes
 	savedFriction    = "Gopher.Friction"
 	savedInPeace     = "Gopher.VanishesInPeace"
 	savedTrident     = "Gopher.TridentDamage"
@@ -229,12 +230,15 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
 		now.hurtBy, now.hurtAt = was.hurtBy, was.hurtAt
 		now.fight, now.clung, now.fluids = was.fight, was.clung, was.fluids
-		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
+		now.Aloof, now.excepted, now.Lungs, now.Shock = was.Aloof, was.excepted, was.Lungs, was.Shock
 		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
-		now.mind, now.clings, now.seated, now.dash = was.mind, was.clings, was.seated, was.dash
+		now.mind, now.clings, now.seated = was.mind, was.clings, was.seated
+		if !s.has("minecraft:frostbite") {
+			now.dash = was.dash
+		}
 		switch x := now.Nature.(type) { // what no file has
 		case busy:
 			now.Nature = x.renewed(s, was.Nature)
@@ -269,7 +273,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	if m, ok := e.Logic.(*Mob); ok {
 		switch m.Nature.(type) {
-		case busy, sitter:
+		case busy, sitter, *Caster, *Creeper, *Strider:
 			m.Nature.show(s, e)
 		}
 	}

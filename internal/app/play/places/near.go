@@ -18,6 +18,17 @@ func (m *Map) At(at geom.BlockPos) (Place, bool) {
 	return Place{Kind: registry.None}, false
 }
 
+// Tickets returns how many have taken the place at a block, and how many can. Both are 0 where there is none.
+func (m *Map) Tickets(at geom.BlockPos) (taken, most uint8) {
+	s, _ := m.land.Get(at)
+	kind := m.book.Kind(s)
+	most = m.book.Seats(kind)
+	if p, ok := m.At(at); ok && p.Kind == kind {
+		taken = min(p.Taken+p.Doubt, most)
+	}
+	return taken, most
+}
+
 func square(v int32) int64 { return int64(v) * int64(v) }
 
 func apart(a, b geom.BlockPos) int64 { return square(a.X-b.X) + square(a.Y-b.Y) + square(a.Z-b.Z) }

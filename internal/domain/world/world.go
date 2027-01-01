@@ -27,11 +27,12 @@ type World struct {
 	shift  uint
 	list   []*Column
 
-	touched touched
-	edits   atomic.Uint64
-	watch   func(x, y, z int32)
-	coming  func(geom.ChunkPos)
-	mindful Mindful
+	touched  touched
+	edits    atomic.Uint64
+	watch    func(x, y, z int32)
+	coming   func(geom.ChunkPos)
+	clearing func()
+	mindful  Mindful
 
 	directory *Directory // nil when no other process reads this world
 	number    int32      // in the directory
@@ -175,7 +176,6 @@ func (w *World) Add(c *Column) error {
 	*e = entry{key, c, &c.Sec[0]}
 	c.changes.world = w
 	c.changes.index = len(w.list)
-	c.changes.marks = make([]*marks, len(c.Sec))
 	w.list = append(w.list, c)
 	if c.LightValid && w.Dim.SkyLight && c.completeSky() != nil {
 		c.LightValid = false

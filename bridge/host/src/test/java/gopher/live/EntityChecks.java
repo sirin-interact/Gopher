@@ -20,6 +20,7 @@ import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
 import io.papermc.paper.entity.Frictional;
+import io.papermc.paper.math.Angle;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -59,6 +60,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Evoker;
 import org.bukkit.entity.EvokerFangs;
 import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Guardian;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
@@ -421,6 +423,26 @@ final class EntityChecks {
             who.setBeeStingerCooldown(0);
         }
         cow.remove();
+    }
+
+    /** The set is never a copy, so that changes reach the core. */
+    public static void beingsExemptOthersFromCollisions() {
+        UUID alice = player("Alice").getUniqueId();
+        Pig pig = world().spawn(place(), Pig.class);
+        Set<UUID> exempt = pig.getCollidableExemptions();
+        holds(exempt.isEmpty() && !exempt.contains(alice), "nobody");
+        for (Runnable order : List.<Runnable>of(() -> exempt.add(alice), () -> exempt.remove(alice))) {
+            List<Integer> calls = core.record();
+            order.run();
+            holds(calls.contains(ENTITY_ORDER), "the core hears of it");
+        }
+        ((HostEntity) pig).field("exempt", new int[] {1, 2, 3, 4, 0, 0, 0, 5});
+        same(Set.of(new UUID(0x1_0000_0002L, 0x3_0000_0004L), new UUID(0, 5)), exempt);
+        holds(exempt.contains(new UUID(0, 5)), "the second one");
+        List<Integer> calls = core.record();
+        exempt.clear();
+        same(2L, calls.stream().filter(op -> op == ENTITY_ORDER).count());
+        holds(player("Alice").getCollidableExemptions().isEmpty(), "players have them, too");
     }
 
     public static void jumpingIsIndependentOfInput() {
@@ -1029,6 +1051,56 @@ final class EntityChecks {
             order.run();
             holds(calls.contains(ENTITY_ORDER), "the core hears of it");
         }
+    }
+
+    public static void projectilesTellWhomTheyHit() {
+        Player alice = player("Alice");
+        Trident trident = world().spawn(place(), Trident.class);
+        trident.setShooter(alice);
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        holds(!trident.canHitEntity(zombie), "the core says no");
+        core.extras().answers.put("canHit", (byte) 1);
+        try {
+            holds(trident.canHitEntity(zombie), "the core says yes");
+            alice.hideEntity(Anybody.PLUGIN, zombie);
+            holds(!trident.canHitEntity(zombie), "a hidden one");
+            alice.showEntity(Anybody.PLUGIN, zombie);
+            holds(trident.canHitEntity(zombie), "one that is shown again");
+        } finally {
+            core.extras().answers.remove("canHit");
+        }
+    }
+
+    public static void fallingBlocksLast() {
+        FallingBlock sand = world().spawn(place(), FallingBlock.class);
+        holds(sand.doesAutoExpire(), "as usual");
+        sand.shouldAutoExpire(false);
+        holds(!sand.doesAutoExpire(), "it lasts");
+        sand.shouldAutoExpire(true);
+        holds(sand.doesAutoExpire(), "as usual again");
+    }
+
+    public static void entitiesTurnByAngles() {
+        if (Arrays.stream(Entity.class.getMethods()).filter(method -> method.getName().equals("setRotation")).count() > 1) { // only newer versions have it
+            Player alice = player("Alice");
+            Location before = alice.getLocation();
+            turns(world().spawn(place(), Cow.class));
+            turns(alice);
+            alice.setRotation(before.getYaw(), before.getPitch());
+        }
+    }
+
+    private static void turns(Entity who) {
+        who.setRotation(Angle.absolute(90), Angle.absolute(10));
+        looks(who, 90, 10);
+        who.setRotation(Angle.relative(20), Angle.relative(-30));
+        looks(who, 110, -20);
+        who.setRotation(Angle.absolute(5), Angle.relative(-100));
+        looks(who, 5, -90);
+    }
+
+    private static void looks(Entity who, float yaw, float pitch) {
+        same(List.of(yaw, pitch), List.of(who.getLocation().getYaw(), who.getLocation().getPitch()));
     }
 
     /** Plugins look for these classes before there is any such entity. */

@@ -257,6 +257,7 @@ type Game struct {
 	levels *levels
 	lands  []*land // by level index
 	spawn  *chunks.Ticket
+	haven  haven
 	people []*person // in the order they joined. Whoever leaves makes a new list, because others may be going through this one
 	keyed  bool      // an operator changes its mode with its keys
 	turn   []*person // buffer

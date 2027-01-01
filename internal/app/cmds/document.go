@@ -88,7 +88,7 @@ func (c *Commands) occasion(src *Source, at geom.Vec3) *loot.Context {
 		x.Thunder = c.env.Thundering != nil && c.env.Thundering(src.Level)
 	}
 	if src.Body != nil && c.env.Subject != nil {
-		x.This = seenFrom(at, c.env.Subject(src.Body))
+		x.This = seenFrom(x.World, at, c.env.Subject(src.Body))
 	}
 	return x
 }
@@ -100,22 +100,23 @@ func (c *Commands) showBlock(x *loot.Context, at geom.BlockPos, state registry.S
 	}
 }
 
-// seen is an entity whose distance is measured from a place, and not from itself.
+// seen is an entity whose distance is measured from a place, and whose own place is looked up in the world that asks.
 type seen struct {
 	loot.Placed
-	from geom.Vec3
+	world loot.World
+	from  geom.Vec3
 }
 
-func seenFrom(from geom.Vec3, e loot.Entity) loot.Entity {
+func seenFrom(world loot.World, from geom.Vec3, e loot.Entity) loot.Entity {
 	if p, ok := e.(loot.Placed); ok {
-		return seen{p, from}
+		return seen{p, world, from}
 	}
 	return e
 }
 
 func (s seen) Place() (w loot.World, at, origin geom.Vec3) {
-	w, at, _ = s.Placed.Place()
-	return w, at, s.from
+	_, at, _ = s.Placed.Place()
+	return s.world, at, s.from
 }
 
 // Being returns nil when nobody knows which entity it is.
@@ -126,11 +127,11 @@ func (s seen) Being() *entity.Entity {
 	return nil
 }
 
-func (s seen) Vehicle() loot.Entity { return seenFrom(s.from, s.Placed.Vehicle()) }
+func (s seen) Vehicle() loot.Entity { return seenFrom(s.world, s.from, s.Placed.Vehicle()) }
 
 func (s seen) Passengers() (list []loot.Entity) {
 	for _, e := range s.Placed.Passengers() {
-		list = append(list, seenFrom(s.from, e))
+		list = append(list, seenFrom(s.world, s.from, e))
 	}
 	return list
 }

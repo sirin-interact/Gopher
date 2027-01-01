@@ -12,6 +12,113 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+type treeRights map[string]bool
+
+func (r treeRights) May(level int, permission string) bool {
+	return level == command.Everyone || r[permission]
+}
+
+func TestTreeByPermission(t *testing.T) {
+	c := New(newGame().env())
+	c.add(command.Word("shop").Need(1, "enter").Then(command.Word("sell").Need(2, "sell")))
+	rights := treeRights{"enter": true}
+	limited := c.Tree(rights, false)
+	shop := child(limited, "shop")
+	if shop < 0 || len(limited.Nodes[shop].Children) != 0 {
+		t.Fatal("a restricted child was visible")
+	}
+	if c.Tree(treeRights{"enter": true}, false) != limited {
+		t.Error("two players with the same rights rebuilt the tree")
+	}
+	rights["sell"] = true
+	full := c.Tree(rights, false)
+	if full == limited || len(full.Nodes[child(full, "shop")].Children) != 1 {
+		t.Fatal("a grant below the root did not change the tree")
+	}
+	if spaced := c.Tree(rights, true); spaced == full || child(spaced, "minecraft:shop") < 0 || child(full, "minecraft:shop") >= 0 {
+		t.Error("the namespace option was ignored")
+	}
+	delete(rights, "enter")
+	if child(c.Tree(rights, false), "shop") >= 0 || len(limited.Nodes[shop].Children) != 0 {
+		t.Fatal("a revoked permission leaked, or an earlier tree changed")
+	}
+}
+
+func TestTreeWithManyPermissions(t *testing.T) {
+	c := New(newGame().env())
+	names := []string{"one", "two", "three", "four", "five"}
+	for _, name := range names {
+		c.add(command.Word(name).Need(1, name))
+	}
+	rights := treeRights{}
+	for i := range 1000 {
+		mask := (i * 13) % (1 << len(names))
+		for j, name := range names {
+			rights[name] = mask&(1<<j) != 0
+		}
+		spaced := i%3 == 0
+		tree := c.Tree(rights, spaced)
+		for _, name := range names {
+			if (child(tree, name) >= 0) != rights[name] || (child(tree, "minecraft:"+name) >= 0) != (spaced && rights[name]) {
+				t.Fatalf("wrong view of %s for permissions %05b, namespaces %t", name, mask, spaced)
+			}
+		}
+	}
+}
+
+func TestRepeatedTreeDoesNotAllocate(t *testing.T) {
+	c := New(newGame().env())
+	player, op := anyone(command.Everyone), anyone(command.Owner)
+	if n := testing.AllocsPerRun(100, func() {
+		c.Tree(player, true)
+		c.Tree(op, true)
+	}); n != 0 {
+		t.Errorf("%v allocations for two cached views", n)
+	}
+}
+
+func TestTreeAfterReload(t *testing.T) {
+	c := New(newGame().env())
+	src := anyone(command.Owner)
+	first := c.Tree(src, true)
+	c.add(command.Word("fresh"))
+	if next := c.Tree(src, true); next == first || child(next, "fresh") < 0 {
+		t.Fatal("new command missing")
+	}
+	if err := c.AddAliases(Aliases{"greeting": {"say hi"}}); err != nil {
+		t.Fatal(err)
+	}
+	alias := c.Tree(src, true)
+	if child(alias, "greeting") < 0 {
+		t.Fatal("alias missing")
+	}
+	c.Reconfigure(false, nil, Ways{AskDimensions: true})
+	changed := c.Tree(src, true)
+	for _, n := range changed.Nodes {
+		if n.Parser.Type == "minecraft:dimension" && !n.AskServer {
+			t.Fatal("the old dimension setting survived")
+		}
+	}
+	c.Renew()
+	if after := c.Tree(src, true); after == changed || after != c.Tree(src, true) {
+		t.Fatal("renewal did not replace the cached tree")
+	}
+}
+
+func BenchmarkPlayerTree(b *testing.B) {
+	for name, rank := range map[string]int{"player": command.Everyone, "operator": command.Owner} {
+		b.Run(name, func(b *testing.B) {
+			c := New(newGame().env())
+			src := anyone(rank)
+			c.Tree(src, true)
+			b.ReportAllocs()
+			for b.Loop() {
+				c.Tree(src, true)
+			}
+		})
+	}
+}
+
 // Every version can send the whole tree, which fails for an argument whose type it does not know.
 func TestTreeEncodes(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {

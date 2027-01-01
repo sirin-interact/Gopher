@@ -55,7 +55,7 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator),
-		Structures: place.structures, BonusChest: place.bonusChest}
+		Structures: place.structures, BonusChest: place.bonusChest, Begun: r.begun(place)}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -216,6 +216,7 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 			r.putBonusChest(place.level, at)
 		}
 		r.levels.saveLater(r.levels.complain)
+		r.holdHaven()
 	}
 }
 
@@ -245,7 +246,9 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 		own = &snapshot{states: map[*world.Dimension]port.WorldState{}}
 		r.levels.takeWorld(own, place, r.clockNames())
 	}
-	place.closed, place.gone = true, r.now+restBefore
+	if place.closed, place.gone = true, r.now+restBefore; place == r.haven.land {
+		r.leaveHaven()
+	}
 	r.entities.Empty(l) // or those outside of its chunks would go on
 	r.sessions.SetReach(l, 0, 0)
 	r.levels.unlist(l.Dim)
@@ -541,6 +544,15 @@ func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
 		return state.Spawn, state.SpawnRot
 	}
 	return g.levels.info.Spawn, g.levels.info.SpawnRot
+}
+
+// begun reports whether the spawn of a world has been chosen.
+func (g *Game) begun(l *land) bool {
+	if state := l.state(); state != nil {
+		return state.Begun
+	}
+	begun, known := g.levels.info.Raw.Bool("initialized")
+	return begun || !known
 }
 
 // WorldName is what the Bukkit API calls the world of a dimension that belongs to the level.

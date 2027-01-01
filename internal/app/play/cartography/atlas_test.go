@@ -511,6 +511,39 @@ func TestBanners(t *testing.T) {
 	}
 }
 
+// TestMarksOfThoseInAnotherWorld has somebody with a map of a world that he leaves.
+func TestMarksOfThoseInAnotherWorld(t *testing.T) {
+	d := newDesk(t)
+	alice, bob := d.join(geom.Vec3{X: 10}), d.join(geom.Vec3{X: -10})
+	m := d.atlas.Create(overworld, 0, 0, 0, true, false)
+	alice.goods.Set(0, d.atlas.Item(m))
+	bob.goods.Set(0, d.atlas.Item(m))
+	marks := func() []chart.Mark {
+		d.steps(6)
+		return d.atlas.sheets[m.ID].marks
+	}
+	here := marks()
+	if len(here) != 2 || here[0].X != 20 {
+		t.Fatalf("the marks are %+v", here)
+	}
+	alice.body.Dim, alice.body.Body.Pos.X, alice.body.Body.Rot.Yaw = "minecraft:the_nether", 50, 90
+	if got := marks(); !slices.Equal(got, here) {
+		t.Errorf("somebody in another world is shown as %+v, before %+v", got, here)
+	}
+	alice.goods.Set(0, item.Stack{})
+	if got := marks(); len(got) != 1 {
+		t.Errorf("the mark stays without the map: %+v", got)
+	}
+	alice.goods.Set(0, d.atlas.Item(m))
+	if got := marks(); len(got) != 1 {
+		t.Errorf("somebody gets a mark in a world where he is not: %+v", got)
+	}
+	alice.body.Dim = overworld
+	if got := marks(); len(got) != 2 {
+		t.Errorf("nobody sees who comes back: %+v", got)
+	}
+}
+
 // TestQuests gives somebody a map before anybody knows where it leads.
 // TestMapsToNamedPlaces has a map to a place that nobody has to look for.
 func TestMapsToNamedPlaces(t *testing.T) {

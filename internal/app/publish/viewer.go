@@ -366,11 +366,7 @@ func (w *worker) serve(v *Viewer) {
 		}
 	}
 	v.before, v.y = v.area, v.body.Body.Pos.Y
-	g := v.group
-	if g != nil && g.pos != tile(v.body.Body.Pos.Chunk()) {
-		g = nil // it was moved after follow
-	}
-	w.sounds(v, &l.ahead, g)
+	w.sounds(v, &l.ahead)
 	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
 	l.active.each(v.area, func(c *cell) {
 		if v.sent.has(c.pos) {
@@ -381,7 +377,7 @@ func (w *worker) serve(v *Viewer) {
 			w.cell(v, c, 0)
 		}
 	})
-	w.sounds(v, &l.nearby, g)
+	w.sounds(v, &l.nearby)
 	if own := v.own; own != nil && own.cell != nil {
 		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
 	}
@@ -684,7 +680,8 @@ func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 	return true
 }
 
+func (n *nearby) inRange(p geom.Vec3) bool { return p.Minus(n.at).Squared() <= n.radius }
+
 func (n *nearby) concerns(b *entity.Entity) bool {
-	x, y, z := b.Body.Pos.X-n.at.X, b.Body.Pos.Y-n.at.Y, b.Body.Pos.Z-n.at.Z
-	return x*x+y*y+z*z <= n.radius && b.ID != n.except
+	return b.ID != n.except && n.inRange(b.Body.Pos)
 }

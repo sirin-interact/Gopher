@@ -254,6 +254,16 @@ func (k *Worker) comparesBorder(c *world.Column) bool {
 	return (c.Joined() || !c.LightValid) && k.inIsland(c.Pos)
 }
 
+// lacksNeighbour reports whether a chunk beside p is not loaded, which can only be so at the corner of two borders.
+func (k *Worker) lacksNeighbour(p place) bool {
+	for f := geom.North; f <= geom.East; f++ {
+		if s := k.at(p + steps[f]); s.levels == nil && !s.cut {
+			return true
+		}
+	}
+	return false
+}
+
 // verify queues work when the level at p is not what its surroundings give. Only the light at face f may be new to p.
 func (k *Worker) verify(p place, f geom.Face) {
 	s, i := k.at(p), p.index()
@@ -281,6 +291,9 @@ func (k *Worker) verify(p place, f geom.Face) {
 	if want > have {
 		k.set(s, i, want)
 		k.spread[want] = append(k.spread[want], p|allFaces|shaped)
+		return
+	}
+	if k.lacksNeighbour(p) { // its light may come from there, and that chunk looks at this border again
 		return
 	}
 	k.set(s, i, 0)

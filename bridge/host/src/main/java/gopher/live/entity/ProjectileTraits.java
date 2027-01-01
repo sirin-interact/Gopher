@@ -13,6 +13,7 @@ import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -48,6 +49,11 @@ public final class ProjectileTraits {
     /** The core does not care where on its body something is hit. */
     public static void hitEntity(HostEntity self, Entity entity, Vector from) {
         hitEntity(self, entity);
+    }
+
+    /** For the API nobody hits what a plugin hides from him. */
+    public static boolean canHitEntity(HostEntity self, Entity entity) {
+        return !(getShooter(self) instanceof Player shooter && !shooter.canSee(entity)) && self.did("canHit", entity.getEntityId());
     }
 
     private static HostStack item(HostEntity self, String field, Material usual) {

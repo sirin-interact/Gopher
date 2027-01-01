@@ -56,6 +56,25 @@ public final class RarePlayer {
         return HostInput.of((int) self.number(Num.INPUTKEYS));
     }
 
+    private static float way(boolean there, boolean back) {
+        return there == back ? 0 : there ? 1 : -1;
+    }
+
+    public static float getForwardsMovement(HostEntity self) {
+        Input keys = getCurrentInput(self);
+        return way(keys.isForward(), keys.isBackward());
+    }
+
+    public static float getSidewaysMovement(HostEntity self) {
+        Input keys = getCurrentInput(self);
+        return way(keys.isLeft(), keys.isRight());
+    }
+
+    /** The API says that players never have any. */
+    public static float getUpwardsMovement(HostEntity self) {
+        return 0;
+    }
+
     public static FishHook getFishHook(HostEntity self) {
         return Live.entities().byId(self.integer("cast", 0)) instanceof FishHook hook ? hook : null;
     }

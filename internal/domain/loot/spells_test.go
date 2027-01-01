@@ -209,6 +209,31 @@ func enchantedSword(t testing.TB) (*Spells, item.Stack) {
 	return s, l.enchantments.With(item.Stack{Item: 1, Count: 1}, []enchant.Level{{ID: 2, Level: 3}, {ID: 0, Level: 5}, {ID: 1, Level: 1}})
 }
 
+// The official 1.21.11 and 26.4.1 show what is left out like this.
+func TestUsualParticlesOfEnchantments(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "sword", Durability: 100})
+	itemtest.Registry(d, "particle_type", []string{"flame"}, nil)
+	entry := nbt.NewCompound().Put("max_level", int32(1)).Put("supported_items", "sword")
+	itemtest.Registry(d, "enchantment", []string{"plain", "written"}, entry, entry)
+	file := func(more string) string {
+		return `{"slots":["any"],"effects":{"minecraft:tick":[{"effect":{"type":"spawn_particles","particle":{"type":"flame"},"horizontal_position":{"type":"in_bounding_box"` + more + `},"vertical_position":{"type":"entity_position"}`
+	}
+	const end = `}}]}}`
+	itemtest.Files(d, map[string]string{"data/minecraft/enchantment/plain.json": file("") + `,"horizontal_velocity":{},"vertical_velocity":{}` + end,
+		"data/minecraft/enchantment/written.json": file(`,"scale":3,"offset":0.5`) + `,"horizontal_velocity":{"movement_scale":2},"vertical_velocity":{"base":4},"speed":5` + end})
+	l := tables(t, d)
+	s, err := l.Spells()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range []Spray{{Inside: [2]bool{true, false}, Scale: [2]float64{1, 1}}, {Inside: [2]bool{true, false}, Scale: [2]float64{3, 1}, Offset: [2]float64{0.5, 0}, Movement: [2]float64{2, 0}, Base: [2]float64{0, 4}, Speed: 5}} {
+		sword := l.enchantments.With(item.Stack{Item: 1, Count: 1}, []enchant.Level{{ID: registry.ID(id), Level: 1}})
+		if got := s.Ticked(nil, "mainhand", sword, &Context{Rand: newRand()}); len(got) != 1 || *got[0].Spray != want {
+			t.Errorf("enchantment %d shows %+v, want %+v", id, got, want)
+		}
+	}
+}
+
 func TestHitsWithEnchantmentsDoNotAllocate(t *testing.T) {
 	s, sword := enchantedSword(t)
 	var x Context

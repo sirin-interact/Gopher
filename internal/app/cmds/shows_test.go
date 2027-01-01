@@ -200,9 +200,9 @@ func TestTextsAboutData(t *testing.T) {
 		`{"score":{"name":"@s","objective":"kills"}}`:                                 "3",
 		`{"score":{"name":"*","objective":"kills"}}`:                                  "9",
 		`{"nbt":"n","storage":"a:b"}`:                                                 "5",
-		`{"nbt":"name","storage":"a:b"}`:                                              "Zoe",
-		`{"nbt":"list[]","storage":"a:b"}`:                                            "x, y",
-		`{"nbt":"list[]","storage":"a:b","separator":" and "}`:                        "x and y",
+		`{"nbt":"name","storage":"a:b"}`:                                              `"Zoe"`,
+		`{"nbt":"list[]","storage":"a:b"}`:                                            `"x", "y"`,
+		`{"nbt":"list[]","storage":"a:b","separator":" and "}`:                        `"x" and "y"`,
 		`{"nbt":"said","storage":"a:b","interpret":true}`:                             "deep 42",
 		`{"nbt":"none","storage":"a:b"}`:                                              "",
 		`{"nbt":"Pos[0]","entity":"Bob"}`:                                             "20.0d",
@@ -217,6 +217,40 @@ func TestTextsAboutData(t *testing.T) {
 	}
 	c.Run(src, `tellraw @a {"score":{"name":"*","objective":"kills"}}`)
 	same(t, "everybody reads his own", append(alice.said(), bob.said()...), "3", "9")
+}
+
+// TestDataInTexts compares whole texts with those of the official servers.
+func TestDataInTexts(t *testing.T) {
+	const gold, red = `color:"gold"`, `color:"red"`
+	for _, x := range []struct{ part, old, now string }{
+		{`nbt:"s"`, `{text:"Zoe"}`, `{text:"",extra:[{text:'"'},{text:"Zoe",color:"green"},{text:'"'}]}`},
+		{`nbt:"s",plain:true`, `{text:"Zoe"}`, `{text:"",extra:[{text:'"Zoe"'}]}`},
+		{`nbt:"s",interpret:true`, `{text:"Zoe"}`, `{text:"Zoe"}`},
+		{`nbt:"b"`, `{text:"3b"}`, `{text:"",extra:[{text:"3",` + gold + `},{text:"b",` + red + `}]}`},
+		{`nbt:"c"`, `{text:'{a:"z",b:1b}'}`, `{text:"",extra:[{text:"{"},{text:"a",color:"aqua"},{text:': "'},{text:"z",color:"green"},{text:'", '},{text:"b",color:"aqua"},{text:": "},{text:"1",` + gold + `},{text:"b",` + red + `},{text:"}"}]}`},
+		{`nbt:"c",plain:true`, `{text:'{a:"z",b:1b}'}`, `{text:"",extra:[{text:'{a: "z", b: 1b}'}]}`},
+		{`nbt:"bytes"`, `{text:"[B;1B]"}`, `{text:"",extra:[{text:"["},{text:"B",` + red + `},{text:"; "},{text:"1",` + gold + `},{text:"b",` + red + `},{text:"]"}]}`},
+		{`nbt:"b",color:"blue"`, `{color:"blue",text:"3b"}`, `{color:"blue",text:"",extra:[{text:"3",` + gold + `},{text:"b",` + red + `}]}`},
+		{`nbt:"list[]",plain:true`, `{text:"",extra:[{text:"1"},{text:", "},{text:"2"}]}`, `{text:"",extra:[{text:"",extra:[{text:"1"}]},{text:", "},{text:"",extra:[{text:"2"}]}]}`},
+		{`nbt:"many[]",interpret:true`, `{text:"",extra:[{text:"a"},{text:", "},{text:"b",bold:1b}]}`, `{text:"",extra:[{text:"a"},{text:", "},{text:"b",bold:1b}]}`},
+		{`nbt:"said",interpret:true`, `{text:'{"text":"deep"}'}`, `{text:'{"text":"deep"}'}`}, // it is no JSON any more
+		{`nbt:"b",interpret:true`, `{text:""}`, `{text:""}`},                                  // no text, which clients would not take
+		{`nbt:"c",interpret:true`, `{text:""}`, `{text:""}`},
+	} {
+		for protocol, want := range map[int32]string{protocol26_1 - 1: x.old, protocol26_1: x.now} {
+			g, c := stageGame()
+			g.data.Version.Protocol = protocol
+			alice := g.join("Alice", 0, 0, 0, 4)
+			c.Run(PlayerSource(alice, g.levels[0]), `data merge storage a:b {s:"Zoe",b:3b,c:{b:1b,a:"z"},bytes:[B;1b],list:[1,2],many:[{text:"a"},{text:"b",bold:true}],said:'{"text":"deep"}'}`)
+			part, err := nbt.Parse(`{storage:"a:b",` + x.part + `}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := nbt.Format(c.Resolve(part, alice.body, g.levels[0])); got != want {
+				t.Errorf("%s in protocol %d: %s, want %s", x.part, protocol, got, want)
+			}
+		}
+	}
 }
 
 func TestTextsThatNameThemselves(t *testing.T) {

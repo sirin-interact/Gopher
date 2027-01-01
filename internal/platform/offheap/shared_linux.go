@@ -61,6 +61,10 @@ var hugeAlways = sync.OnceValue(func() bool {
 	return bytes.Contains(setting, []byte("[always]"))
 })
 
+// keepOutOfDumps is for core dumps of this process. Linux would fill every hole in shared memory to write it into them, up to the limit
+// of the arena, also where nobody may read.
+func keepOutOfDumps(b []byte) { _ = unix.Madvise(b, unix.MADV_DONTDUMP) }
+
 func taken([]byte) {}
 
 func wantsHuge() bool { return hugeAlways() }

@@ -673,6 +673,8 @@ type kiln struct {
 	ticks int
 }
 
+func (goods) Recipes() uint64 { return 0 }
+
 func (goods) Machine(class string) Machine {
 	if class != "FurnaceBlock" {
 		return nil

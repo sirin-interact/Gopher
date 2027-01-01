@@ -432,6 +432,37 @@ func TestNewGearReplacesOld(t *testing.T) {
 	equal(t, "swords that it found", falls(false), int32(1))
 }
 
+// TestUsedUpGear kills zombies in boots that bear only a few points. Since 26.4 those that are used up do not fall.
+func TestUsedUpGear(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 2.5, 64, 0.5)
+		boots, late := b.stack("iron_boots", 1), b.has("minecraft:frostbite")
+		for _, most := range []int32{4, 5} {
+			b.env.Items = testItems{data: b.data, used: new(int32), most: most}
+			fell := map[int32]int{}
+			for range 60 {
+				e, m := b.put("zombie", 0.5, 64, 0.5)
+				m.Gear[Feet] = boots
+				e.Extra.Put("drop_chances", nbt.NewCompound().Put(gearNames[Feet], float32(1)))
+				b.hits(p, e, 100)
+				equal(t, "boots that it still wears", m.Gear[Feet].Count, int32(0))
+			}
+			for e := range b.rooms[0].ents.All() {
+				if it, ok := e.Logic.(*Item); ok && it.Stack.Item == boots.Item {
+					fell[b.env.Items.Damage(it.Stack)] += int(it.Stack.Count)
+				}
+			}
+			for _, e := range b.of("item") {
+				b.exit(e, entity.Discarded)
+			}
+			some := fell[most-1]
+			if most == 4 && some > 0 || most == 5 && (some == 0 || some > 40) || late && fell[most] > 0 || !late && some+fell[most] != 60 {
+				t.Errorf("of 60 boots that bear %d points fell, by their damage: %v", most, fell)
+			}
+		}
+	})
+}
+
 func TestSpawnEggOnAMindlessAnimal(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	b.mindless("horse")

@@ -193,6 +193,7 @@ func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 		}
 	}
 	r.changed(s)
+	c.changes.worn.Add(int(rel>>4 + 1))
 	c.touch()
 	return true
 }

@@ -99,9 +99,6 @@ func (x *Sniffer) save(_ *Entities, c *nbt.Compound) {
 	} else {
 		farmRemembers(c, snifferCooldown, nil)
 	}
-	if len(x.dug) == 0 {
-		return
-	}
 	list := nbt.NewList(nbt.CompoundKind)
 	before, _ := farmMemory(c, snifferExplored).List("value")
 	for old := range compounds(before) {
@@ -111,6 +108,10 @@ func (x *Sniffer) save(_ *Entities, c *nbt.Compound) {
 	}
 	for _, at := range x.dug {
 		list.Append(at.save())
+	}
+	if list.Len() == 0 {
+		farmRemembers(c, snifferExplored, nil)
+		return
 	}
 	farmRemembers(c, snifferExplored, nbt.NewCompound().Put("value", list))
 }
@@ -278,11 +279,16 @@ func (t *thought) snifferArrives(x *Sniffer) {
 		x.turns(t, snifferIdles, 0)
 		return
 	}
+	x.remembers(at)
+	x.turns(t, snifferDigs, snifferSeed)
+}
+
+// remembers notes a place where it has dug, and forgets the oldest one when there are too many.
+func (x *Sniffer) remembers(at Spot) {
 	if len(x.dug) >= snifferKnows {
 		x.dug = slices.Delete(x.dug, 0, 1)
 	}
 	x.dug = append(x.dug, at)
-	x.turns(t, snifferDigs, snifferSeed)
 }
 
 // snifferPlace picks a place around where it has not dug yet.

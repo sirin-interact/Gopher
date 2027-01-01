@@ -89,7 +89,7 @@ type parsedChunk struct {
 func (m *memory) column(p *parsedChunk) *world.Column {
 	c := &world.Column{Pos: geom.ChunkPos{X: p.x, Z: p.z}, Dim: &world.Dimension{MinY: -64, Sections: int32(len(p.sections))}, Sec: make([]world.Section, len(p.sections)+2)}
 	for kind, words := range p.heights {
-		copy(c.Heights[kind][:], words)
+		copy(c.HeightMap(uint8(kind))[:], words)
 	}
 	for i, s := range p.sections {
 		into := &c.Sec[i+1]

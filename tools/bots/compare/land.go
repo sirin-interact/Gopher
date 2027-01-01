@@ -62,6 +62,8 @@ var wiring = []scene{
 var flowing = []scene{
 	machine("water flows", 60, nil, "setblock $8,0,10 water", [3]int32{9, 0, 10}, [3]int32{10, 0, 10}, [3]int32{12, 0, 10}, [3]int32{14, 0, 10}, [3]int32{15, 0, 10}, [3]int32{16, 0, 10}, [3]int32{9, 0, 11}),
 	machine("water dries up", 90, []string{"setblock $8,0,10 water", "say x"}, "setblock $8,0,10 air", [3]int32{9, 0, 10}, [3]int32{10, 0, 10}),
+	machine("water dries up between stones", 60, []string{"setblock $9,0,10 stone", "setblock $8,0,12 stone", "setblock $8,0,10 water", "say x"}, "setblock $8,0,10 air",
+		[3]int32{7, 0, 10}, [3]int32{8, 0, 9}, [3]int32{8, 0, 11}, [3]int32{7, 0, 9}, [3]int32{7, 0, 11}, [3]int32{9, 0, 9}, [3]int32{9, 0, 11}, [3]int32{6, 0, 10}, [3]int32{8, 0, 8}),
 	machine("lava flows", 130, nil, "setblock $8,0,10 lava", [3]int32{9, 0, 10}, [3]int32{10, 0, 10}, [3]int32{11, 0, 10}, [3]int32{12, 0, 10}),
 	machine("water falls", 40, []string{"setblock $8,5,10 stone"}, "setblock $8,6,10 water", [3]int32{9, 6, 10}, [3]int32{9, 3, 10}, [3]int32{9, 0, 10}, [3]int32{10, 0, 10}),
 	machine("water finds a hole", 60, []string{"setblock $12,-1,10 air"}, "setblock $8,0,10 water", [3]int32{9, 0, 10}, [3]int32{11, 0, 10}, [3]int32{8, 0, 11}, [3]int32{7, 0, 10}, [3]int32{12, -1, 10}),
@@ -69,6 +71,23 @@ var flowing = []scene{
 	machine("obsidian and stone", 60, []string{"setblock $10,0,10 lava", "setblock $8,-1,12 lava"}, "setblock $8,0,10 water", [3]int32{10, 0, 10}, [3]int32{9, 0, 10}, [3]int32{8, -1, 12}),
 	machine("endless water", 30, []string{"fill $7,-1,10 $9,-1,10 air", "setblock $7,-1,10 water"}, "setblock $9,-1,10 water", [3]int32{8, -1, 10}),
 	machine("sponge", 10, []string{"fill $6,0,8 $10,2,12 water"}, "setblock $8,1,10 sponge", [3]int32{8, 1, 10}, [3]int32{8, 0, 10}, [3]int32{6, 0, 8}),
+	{"sponge in the deep", func(s *stage) {
+		s.do("gamemode creative", "tp @s $8.5,0,1.5", "fill $2,0,3 $14,6,15 water")
+		s.wait(4)
+		s.must(s.Command(s.places("setblock $8,3,9 sponge")))
+		s.within(func() bool { return s.block(s.at(8, 2, 9)) == "air" }, "the sponge stays dry")
+		var dry []string
+		for y := range int32(7) {
+			for x := int32(2); x <= 14; x++ {
+				for z := int32(3); z <= 15; z++ {
+					if s.block(s.at(x, y, z)) == "air" {
+						dry = append(dry, fmt.Sprint(x-8, y-3, z-9))
+					}
+				}
+			}
+		}
+		s.text("dry", strings.Join(dry, ", "))
+	}},
 	machine("concrete", 10, []string{"setblock $8,0,10 white_concrete_powder"}, "setblock $9,0,10 water", [3]int32{8, 0, 10}),
 	machine("fire goes out", 5, []string{"setblock $8,0,10 fire"}, "setblock $8,-1,10 air", [3]int32{8, 0, 10}),
 	{"farmland next to water", func(s *stage) {
