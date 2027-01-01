@@ -286,7 +286,8 @@ func TestIronGolemUniversalAnger(t *testing.T) {
 		b.rules.off["minecraft:universal_anger"] = !on
 		e, _ := b.put("iron_golem", 0.5, 64, 0.5)
 		b.Hurt(e, Source{Type: b.Damage(thrown).Type, By: p.Entity}, 0)
-		b.pass(3)
+		b.until("it hunts somebody", 90, func() bool { return TargetOf(e) != 0 })
+		b.pass(1)
 		saved := b.again(e)
 		b.exit(e, entity.Unloaded)
 		e, err := b.Load(saved)
@@ -637,6 +638,10 @@ func TestSnowGolemMelts(t *testing.T) {
 				t.Errorf("%+v: hurt without a will %v", x, hurt)
 			}
 		}
+		warm := newGolemField(t, v, &testSky{}, "minecraft:desert")
+		heard := listens(warm)
+		melting, _ := warm.put("snow_golem", 0.5, 64, 0.5)
+		equal(t, "the heat", heard.first(warm, "the heat", melting), hitNote{manner: Melted})
 		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
 		e, m := b.put("snow_golem", 0.5, 64, 0.5)
 		b.douse(b.rooms[0], e, &Projectile{flight: &flight{}}, []Splash{{Entity: e}}, b.Damage(magic))

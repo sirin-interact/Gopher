@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -348,7 +349,7 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		} else {
 			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from, next, notify)
 			if shows && l.get(to) == next {
-				l.b.showBreak(l, to, there, 0)
+				l.carriedOff(to, there)
 			}
 			return
 		}
@@ -357,8 +358,14 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		return
 	}
 	if l.set(to, next, notify) && shows {
-		l.b.showBreak(l, to, there, 0)
+		l.carriedOff(to, there)
 	}
+}
+
+// carriedOff lets everybody see and hear that a fluid has broken a block.
+func (l *level) carriedOff(p pos, s state) {
+	l.b.showBreak(l, p, s, 0)
+	l.noiseAt(noise.BlockDestroy, p, nil, s)
 }
 
 func (l *level) fizz(p pos) { l.happen(p, "LAVA_FIZZ", 0, 0) }

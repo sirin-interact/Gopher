@@ -518,10 +518,10 @@ func TestPiglinBag(t *testing.T) {
 		e, m, x := b.netherPiglin(0.5, 0.5)
 		b.rearm(e, m, MainHand, b.stack("golden_sword", 1))
 		for _, name := range []string{"clock", "bell", "gold_block", "raw_gold", "golden_apple", "golden_carrot", "gold_ore"} {
-			x.stows(b.Entities, e, m, b.stack(name, 1))
+			x.stows(b.Entities, e, m, b.stack(name, 1), 0)
 		}
-		x.stows(b.Entities, e, m, b.stack("golden_boots", 1)) // which it puts on
-		x.stows(b.Entities, e, m, b.stack("golden_horse_armor", 1))
+		x.stows(b.Entities, e, m, b.stack("golden_boots", 1), 0) // which it puts on
+		x.stows(b.Entities, e, m, b.stack("golden_horse_armor", 1), 0)
 		equal(t, "takes more kinds", x.takes(b.Entities, e, m, b.stack("gilded_blackstone", 1), normal), false)
 		equal(t, "takes more of the same", x.takes(b.Entities, e, m, b.stack("clock", 1), normal), true)
 		equal(t, "takes ingots", x.takes(b.Entities, e, m, b.stack("gold_ingot", 1), normal), true)
@@ -529,9 +529,9 @@ func TestPiglinBag(t *testing.T) {
 		list, _ := saved.List("Inventory")
 		equal(t, "stacks in the file", list.Len(), bags["Piglin"])
 
-		x.stows(b.Entities, e, m, b.stack("clock", 3))
+		x.stows(b.Entities, e, m, b.stack("clock", 3), 0)
 		equal(t, "clocks", b.bagged(e)[0].Count, 4)
-		x.stows(b.Entities, e, m, b.stack("light_weighted_pressure_plate", 2))
+		x.stows(b.Entities, e, m, b.stack("light_weighted_pressure_plate", 2), 0)
 		equal(t, "what finds no room", b.dropped()["minecraft:light_weighted_pressure_plate"], 2)
 		b.netherHits(p.Entity, e, 1000)
 		b.pass(1)
@@ -895,12 +895,11 @@ func TestNetherWithRiders(t *testing.T) {
 		o, r := b.put("chicken", 0.5, 66, 0.5)
 		r.Invulnerable = true
 		equal(t, "the chicken rides", b.Seat(o, e), true)
-		for range 60 {
-			b.pass(1)
-			equal(t, "target of a zoglin that carries a chicken", m.mind.target, entity.ID(0))
-		}
-		b.exit(o, entity.Discarded)
-		b.until("it hunts without the chicken", 60, func() bool { return m.mind.target == cow.ID })
+		b.until("it hunts others than a chicken that nobody may hunt", 60, func() bool { return m.mind.target == cow.ID })
+		r.Invulnerable = false
+		b.until("it hunts the chicken that it carries", 60, func() bool { return m.mind.target == o.ID })
+		b.pass(60)
+		equal(t, "health of the chicken", r.Health, float32(4))
 		b.clearNether()
 
 		calf, _ := b.netherBaby("hoglin", 0.5, 0.5)
@@ -2092,12 +2091,11 @@ func TestDeadPiglinHatesEverybody(t *testing.T) {
 		for _, all := range []bool{false, true} {
 			b.rules.off["minecraft:universal_anger"] = !all
 			anna, _ := b.join("Anna", 0.5, 64, 8.5)
-			bob, _ := b.join("Bob", 8.5, 64, 0.5)
+			bob, _ := b.join("Bob", 12.5, 64, 0.5)
 			anna.Invulnerable, bob.Invulnerable = true, true
 			e, m := b.put("zombified_piglin", 0.5, 64, 0.5)
 			b.netherHits(anna.Entity, e, 1)
-			b.pass(4)
-			equal(t, "target", m.mind.target, anna.ID)
+			b.until("it hunts who has struck it", 90, func() bool { return m.mind.target == anna.ID })
 			b.exit(anna.Entity, entity.Unloaded)
 			seen := false
 			for range 200 {
@@ -2522,7 +2520,7 @@ func TestHoglinPays(t *testing.T) {
 			name  string
 			baby  bool
 			worth int32
-		}{{"hoglin", true, 3}, {"piglin", true, 5}, {"hoglin", false, 5}, {"piglin", false, 5}} {
+		}{{"hoglin", true, 3}, {"piglin", true, 5}, {"zoglin", true, 5}, {"hoglin", false, 5}, {"piglin", false, 5}} {
 			_, before := b.things()
 			e, m := b.put(c.name, 0.5, 64, 0.5)
 			if c.baby {

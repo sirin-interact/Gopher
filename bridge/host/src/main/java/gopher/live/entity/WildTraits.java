@@ -1,5 +1,6 @@
 package gopher.live.entity;
 
+import com.destroystokyo.paper.entity.ai.VanillaGoal;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.boss.HostRaid;
@@ -7,9 +8,11 @@ import gopher.live.boss.WorldFights;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import io.papermc.paper.entity.SchoolableFish;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Raid;
@@ -20,7 +23,9 @@ import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.CopperGolem;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
+import org.bukkit.entity.ZombieVillager;
 
 /** What only few kinds of animals and monsters have, as the game saves it. */
 public final class WildTraits {
@@ -157,6 +162,10 @@ public final class WildTraits {
             place(self, HOME, at);
         }
 
+        public static boolean isGoingHome(HostMob self) {
+            return Bukkit.getMobGoals().getRunningGoals(self).stream().anyMatch(goal -> goal.getKey().equals(VanillaGoal.TURTLE_GO_HOME));
+        }
+
         public static boolean isLayingEgg(HostEntity self) {
             return self.flag("LAYING_EGG", false);
         }
@@ -189,6 +198,23 @@ public final class WildTraits {
 
         public static void setLifeTicks(HostEntity self, int ticks) {
             self.field(LIFE, ticks);
+        }
+
+        /** Older names. */
+        public static int getLifeTicks(HostEntity self) {
+            return self.integer(LIFE, 0);
+        }
+
+        public static boolean hasLimitedLife(HostEntity self) {
+            return hasLimitedLifetime(self);
+        }
+
+        public static Mob getSummoner(HostEntity self) {
+            return getOwner(self) instanceof Mob mob ? mob : null;
+        }
+
+        public static void setSummoner(HostEntity self, Mob summoner) {
+            setOwner(self, summoner);
         }
 
         public static LivingEntity getOwner(HostEntity self) {
@@ -227,8 +253,17 @@ public final class WildTraits {
         private static final String TARGET = "patrol_target";
         private static final String PATROLS = "Patrolling";
         private static final String RAID = "RaidId";
+        private static final String OUTSIDE = "outside";
 
         private OfRaider() {}
+
+        public static int getTicksOutsideRaid(HostEntity self) {
+            return self.integer(OUTSIDE, 0);
+        }
+
+        public static void setTicksOutsideRaid(HostEntity self, int ticks) {
+            self.field(OUTSIDE, ticks);
+        }
 
         public static Block getPatrolTarget(HostEntity self) {
             Location at = place(self, TARGET);
@@ -260,10 +295,50 @@ public final class WildTraits {
         }
     }
 
+    /** The beam of guardians. */
+    public static final class OfGuardian {
+        private static final String BEAM = "beam";
+        private static final int FIRST = -10;
+
+        private OfGuardian() {}
+
+        private static int beam(HostEntity self, String what) {
+            return self.field(BEAM) instanceof Compound beam ? beam.integer(what, 0) : 0;
+        }
+
+        public static boolean hasLaser(HostEntity self) {
+            return self.integer("DATA_ID_ATTACK_TARGET", 0) != 0;
+        }
+
+        public static int getLaserDuration(HostEntity self) {
+            return beam(self, "lasts");
+        }
+
+        public static int getLaserTicks(HostEntity self) {
+            return beam(self, "ticks");
+        }
+
+        public static void setLaserTicks(HostEntity self, int ticks) {
+            if (ticks < FIRST) {
+                throw new IllegalArgumentException("a beam begins at " + FIRST + " and not at " + ticks);
+            }
+            if (hasLaser(self)) {
+                self.field(BEAM, Compound.of("ticks", ticks));
+            }
+        }
+    }
+
     public static final class OfDeadVillager {
         private static final String HEALER = "ConversionPlayer";
 
         private OfDeadVillager() {}
+
+        public static void setConversionTime(HostEntity self, int ticks, boolean heard) {
+            ((ZombieVillager) self).setConversionTime(ticks);
+            if (heard) {
+                self.playEffect(org.bukkit.EntityEffect.ZOMBIE_TRANSFORM);
+            }
+        }
 
         public static OfflinePlayer getConversionPlayer(HostEntity self) {
             return player(self.field(HEALER));
@@ -280,6 +355,102 @@ public final class WildTraits {
 
         public static boolean isConverting(HostEntity self) {
             return self.integer("TimeInOverworld", 0) > 0;
+        }
+    }
+
+    public static final class OfArmadillo {
+        private static final String ROLL = "roll";
+
+        private OfArmadillo() {}
+
+        public static void rollUp(HostEntity self) {
+            self.order(ROLL, 1);
+        }
+
+        public static void rollOut(HostEntity self) {
+            self.order(ROLL, 0);
+        }
+    }
+
+    /** Fish that swim together. */
+    public static final class OfSchool {
+        private static final String JOIN = "joinSchool";
+
+        private OfSchool() {}
+
+        private static int school(HostEntity self, String what, int nothing) {
+            return self.field("school") instanceof Compound school ? school.integer(what, nothing) : nothing;
+        }
+
+        public static void startFollowing(HostEntity self, SchoolableFish leader) {
+            self.order(JOIN, leader.getEntityId());
+        }
+
+        public static void stopFollowing(HostEntity self) {
+            self.order(JOIN, Entities.NOBODY);
+        }
+
+        public static int getSchoolSize(HostEntity self) {
+            return school(self, "mates", 0);
+        }
+
+        public static int getMaxSchoolSize(HostEntity self) {
+            return school(self, "most", 0);
+        }
+
+        public static SchoolableFish getSchoolLeader(HostEntity self) {
+            return Live.entities().byId(school(self, "leader", Entities.NOBODY)) instanceof SchoolableFish fish ? fish : null;
+        }
+    }
+
+    public static final class OfBat {
+        private static final String FLIGHT = "flight";
+
+        private OfBat() {}
+
+        public static Location getTargetLocation(HostEntity self) {
+            return place(self, FLIGHT);
+        }
+
+        public static void setTargetLocation(HostEntity self, Location at) {
+            place(self, FLIGHT, at);
+        }
+    }
+
+    public static final class OfWanderer {
+        private static final String WANDERS = "wanders";
+        private static final String DRINKS = "drinks";
+        private static final String POTION = "potion";
+        private static final String MILK = "milk";
+
+        private OfWanderer() {}
+
+        public static Location getWanderingTowards(HostEntity self) {
+            return place(self, WANDERS);
+        }
+
+        public static void setWanderingTowards(HostEntity self, Location at) {
+            place(self, WANDERS, at);
+        }
+
+        private static boolean drinks(HostEntity self, String what) {
+            return !(self.field(DRINKS) instanceof Compound drinks) || drinks.flag(what, true);
+        }
+
+        public static boolean canDrinkPotion(HostEntity self) {
+            return drinks(self, POTION);
+        }
+
+        public static void setCanDrinkPotion(HostEntity self, boolean drinks) {
+            self.field(DRINKS, Compound.of(POTION, Nbt.flag(drinks)));
+        }
+
+        public static boolean canDrinkMilk(HostEntity self) {
+            return drinks(self, MILK);
+        }
+
+        public static void setCanDrinkMilk(HostEntity self, boolean drinks) {
+            self.field(DRINKS, Compound.of(MILK, Nbt.flag(drinks)));
         }
     }
 

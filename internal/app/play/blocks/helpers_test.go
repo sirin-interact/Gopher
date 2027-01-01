@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -309,10 +310,12 @@ func (n *news) Hush(_ *tick.Level, at geom.BlockPos)        { n.hushed = append(
 type crowd struct {
 	arrived  int // chunks
 	creaks   creaks
+	far      *geom.Vec3 // where the only player is, nil for everywhere
 	omen     bool
 	broods   []Brood
 	frames   map[pos]int                  // that look east
 	cargo    map[*entity.Entity]Inventory // of vehicles
+	orders   map[*entity.Entity]int32     // how often the command of a minecart has worked
 	scene    *scene
 	store    *entity.Index
 	types    *entity.Types
@@ -320,6 +323,7 @@ type crowd struct {
 	seed     int64 // of the world
 	dropped  map[string]int32
 	poured   int
+	guests   []*entity.Entity // who may not touch any block
 	hung     int
 	hangs    map[being]item.Stack
 	popped   int // stacks
@@ -536,7 +540,14 @@ func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
 func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
 	c.heard = append(c.heard, what)
 }
+
+func (c *crowd) MayTouch(e *entity.Entity, _ geom.BlockPos) bool {
+	return !slices.Contains(c.guests, e)
+}
 func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
+func (c *crowd) PlayerAround(_ *tick.Level, x, z, distance float64) bool {
+	return c.far == nil || math.Hypot(c.far.X-x, c.far.Z-z) < distance
+}
 func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
 	c.blasts++
 	c.blast = *m
@@ -678,7 +689,7 @@ func (k *kiln) Write(*nbt.Compound)  {}
 func (k *kiln) Listen(Worker) {}
 func (k *kiln) Tick() Work {
 	if k.slots[0].Count == 0 {
-		return Work{}
+		return Work{Idle: true}
 	}
 	if k.ticks++; k.ticks%10 != 0 {
 		return Work{}
@@ -926,6 +937,15 @@ func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (first *entity.Entity, _ In
 		}
 	}
 	return first, c.cargo[first]
+}
+
+func (c *crowd) OrderIn(_ *tick.Level, in geom.AABB) (n int32, ok bool) {
+	for e := range c.orders {
+		if entity.Overlap(e.Body.Box(), in) && e.Removed == entity.Alive {
+			return c.orders[e], true
+		}
+	}
+	return 0, false
 }
 
 func (c *crowd) Cargo(e *entity.Entity) Inventory { return c.cargo[e] }

@@ -126,7 +126,9 @@ public final class MemoryCore implements Link {
     private final Map<Integer, CoreWorld> worlds = new LinkedHashMap<>();
     private final Map<Integer, CoreEntity> entities = new LinkedHashMap<>();
     private final Map<Integer, CoreInventory> inventories = new LinkedHashMap<>();
-    private final Map<Integer, Map<Pos, Integer>> blockInventories = new LinkedHashMap<>();
+    private record BlockInventory(Pos at, boolean paired) {}
+
+    private final Map<Integer, Map<BlockInventory, Integer>> blockInventories = new LinkedHashMap<>();
     private final Map<UUID, Compound> offline = new LinkedHashMap<>();
     private final Map<UUID, String> names = new LinkedHashMap<>();
     private final Map<String, Compound> recipes = new LinkedHashMap<>();
@@ -159,7 +161,7 @@ public final class MemoryCore implements Link {
         settings.putAll(Map.of("onlineMode", (byte) 0, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));
-        settings.put("spawnProtection", 16);
+        settings.putAll(Map.of("spawnProtection", 16, "respawnWorld", 0, "ticking", (byte) 0));
         settings.putAll(Map.of("idleTimeout", 0, "pauseWhenEmpty", 0));
         for (String off : List.of("paused", "proxyOnlineMode", "velocity", "bungee", "hardcore", "whitelist", "enforceWhitelist",
                 "allowFlight", "allowNether", "allowEnd", "secureChat")) {
@@ -515,6 +517,11 @@ public final class MemoryCore implements Link {
                         .put("lastPlayed", 2L).build()).build());
         remove(id, Why.QUIT);
         inventories.values().removeIf(inventory -> inventory.info.holder() == id);
+    }
+
+    /** It goes into land that is just being made. */
+    void forget(int id) {
+        entities.remove(id);
     }
 
     private void remove(int id, Why why) {
@@ -958,12 +965,17 @@ public final class MemoryCore implements Link {
         String name = Values.current().blocks().ofState(state).name();
         boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream().anyMatch(kind -> name.equals("minecraft:" + kind));
         return !container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
-                .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at));
+                .computeIfAbsent(new BlockInventory(at, isDouble), place -> containerFor(name, isDouble, world.info.w(), at));
     }
 
     private int set(CoreWorld world, int x, int y, int z, int state) {
         if (Values.current().blocks().ofState(state) != Values.current().blocks().ofState(world.get(x, y, z))) {
-            blockInventories.getOrDefault(world.info.w(), new LinkedHashMap<>()).remove(new Pos(x, y, z));
+            var known = blockInventories.get(world.info.w());
+            if (known != null) {
+                Pos at = new Pos(x, y, z);
+                known.remove(new BlockInventory(at, false));
+                known.remove(new BlockInventory(at, true));
+            }
         }
         world.set(x, y, z, state);
         return TestRegion.touch(region, world.info.w(), x >> 4, y >> 4, z >> 4);
@@ -1137,6 +1149,18 @@ public final class MemoryCore implements Link {
                         o.str(command.permission());
                     });
             case 107 -> settings.put(in.str(), nbt(in.bytes()));
+            case 108 -> TestRegion.settings(out, settings);
+            case 115 -> {
+                CoreWorld world = world(in.i32());
+                int x = in.i32(), z = in.i32();
+                in.u8();
+                load(world, x, z);
+                int[] heights = new int[256];
+                for (int i = 0; i < heights.length; i++) {
+                    heights[i] = world.highest(x * 16 + i % 16, z * 16 + i / 16) + 1 - world.info.minY();
+                }
+                out.ints(heights);
+            }
             case 110 -> {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
@@ -1207,6 +1231,14 @@ public final class MemoryCore implements Link {
             }
             case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
             case 126 -> writeItems(out, inventory(in.i32()).items);
+            case 135 -> {
+                int[] ids = in.ints();
+                out.i32(ids.length);
+                for (int id : ids) {
+                    byte[] data = nbt(entity(id).data);
+                    out.bytes(data.length <= 1024 ? data : new byte[0]);
+                }
+            }
             case 130 -> {
                 int[] ids = in.ints();
                 int attribute = in.i32();
@@ -1721,6 +1753,21 @@ public final class MemoryCore implements Link {
                 in.uuid();
                 tell("bar gone");
             }
+            case 284 -> {
+                CoreEntity entity = entity(in.i32());
+                int first = in.u8();
+                Item[] items = readItems(in);
+                if (entity.carried == null) {
+                    System.arraycopy(items, 0, entity.gear, first, items.length);
+                } else {
+                    int[] slots = {(int) entity.get(Num.HELDSLOT), 40, 36, 37, 38, 39, 41, 42};
+                    for (int i = 0; i < items.length; i++) {
+                        int slot = slots[first + i];
+                        entity.carried[slot] = items[i];
+                        entity.inventoryWrites[slot] = ++entity.inventoryRevision;
+                    }
+                }
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }
@@ -1812,8 +1859,11 @@ public final class MemoryCore implements Link {
                 in.bool();
             }
             case 309 -> {
-                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool());
-                tell("world " + world.name() + " is " + world.gen());
+                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool(), in.bool(), in.bool(), in.opt(MemoryCore::readLoc));
+                Loc spawn = world.spawn();
+                tell("world " + world.name() + " is " + world.gen() + (world.structures() ? "" : " without structures")
+                        + (world.bonusChest() ? " with a chest" : "") + (world.hardcore() ? " and hardcore" : "")
+                        + (spawn == null ? "" : " at " + spawn.x() + ' ' + spawn.y() + ' ' + spawn.z() + ' ' + spawn.yaw() + ' ' + spawn.pitch()));
                 out.opt(addWorld(world.key(), world.name(), world.env()), MemoryCore::writeWorld);
             }
             case 310 -> {

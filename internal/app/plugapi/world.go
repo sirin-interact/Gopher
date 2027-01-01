@@ -71,6 +71,9 @@ func (o ops) WorldCreate(w NewWorld) (*WorldInfo, error) {
 	if namespace, path, ok := strings.Cut(w.Key, ":"); !ok || namespace == "" || path == "" || w.Name == "" {
 		return nil, fmt.Errorf("%w: a world cannot have the key %q", ErrArgument, w.Key)
 	}
+	if at := w.Spawn; at != nil && !finite(at.X, at.Y, at.Z, float64(at.Yaw), float64(at.Pitch)) {
+		return nil, fmt.Errorf("%w: a world cannot begin at %v", ErrArgument, *at)
+	}
 	if a.levelNamed(key.Key(w.Key)) != nil {
 		return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
 	}
@@ -250,7 +253,7 @@ func (o ops) WorldSpawnPoint(w int32) (Loc, error) {
 	if err != nil {
 		return Loc{}, err
 	}
-	pos, look := o.api.spawnOf(l)
+	pos, look := o.api.game.Worlds.Spawn(l)
 	return at(w, pos.Corner(), look), nil
 }
 
@@ -425,6 +428,27 @@ func (o ops) WorldHighest(w, x, z int32, kind uint8) (int32, error) {
 		return 0, err
 	}
 	return c.Height(at, x, z) - 1, nil
+}
+
+func (o ops) WorldHeightMap(w, x, z int32, kind uint8) ([]int32, error) {
+	at, err := heightmap(kind)
+	if err != nil {
+		return nil, err
+	}
+	_, c, err := o.api.chunk(w, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		return nil, err
+	}
+	return columnHeights(c, at), nil
+}
+
+// The editor counts blocks from the bottom, with X varying fastest.
+func columnHeights(c *world.Column, at uint8) []int32 {
+	values := make([]int32, 16*16)
+	for i := range values {
+		values[i] = c.Height(at, int32(i&15), int32(i>>4)) - c.Dim.MinY
+	}
+	return values
 }
 
 // WorldSave returns when the files besides those of the chunks are written, and with flush also those.

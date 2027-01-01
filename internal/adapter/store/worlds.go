@@ -196,6 +196,9 @@ func (l *Level) openWorld(w *port.NewWorld, at place) (*port.StoredWorld, error)
 		return nil, errors.New("the seed or the terrain of the world is missing")
 	}
 	s := &port.StoredWorld{Seed: seed}
+	structures, known := settings.Bool("generate_structures")
+	s.Structures = structures || !known
+	s.BonusChest, _ = settings.Bool("bonus_chest")
 	s.Generator, _ = entry.Compound("generator")
 	if s.Dimension, err = l.dimension(w.Key, entry); err != nil {
 		return nil, err
@@ -237,7 +240,7 @@ func (l *Level) settingsOf(w *port.NewWorld) (*nbt.Compound, error) {
 	}
 	dims, _ := level.Compound("dimensions")
 	dims = dims.Clone().Put(string(w.Kind), nbt.NewCompound().Put("type", string(w.Kind)).Put("generator", w.Generator))
-	return nbt.NewCompound().Put("seed", w.Seed).PutBool("generate_structures", w.Structures).PutBool("bonus_chest", false).Put("dimensions", dims), nil
+	return nbt.NewCompound().Put("seed", w.Seed).PutBool("generate_structures", w.Structures).PutBool("bonus_chest", w.BonusChest).Put("dimensions", dims), nil
 }
 
 // own returns the settings that a world does not share with the level, nil when it has none yet.
@@ -256,11 +259,13 @@ func (l *Level) stateOf(w *port.NewWorld, at place) (s port.WorldState, err erro
 	begun, known := data.Bool("initialized")
 	s.Begun = begun || !known && filesys.Exists(filepath.Join(at.folder, "region"))
 	s.Spawn, s.SpawnRot = spawnIn(data)
-	s.Difficulty = w.Difficulty
 	if !known {
+		if s.Difficulty, s.Hardcore = w.Difficulty, w.Hardcore; s.Hardcore {
+			s.Difficulty = hard
+		}
 		return s, l.putState(w.Key, s)
 	}
-	s.Difficulty, _, s.Locked = l.difficultyIn(data)
+	s.Difficulty, s.Hardcore, s.Locked = l.difficultyIn(data)
 	return s, nil
 }
 
@@ -332,13 +337,12 @@ func (l *Level) putState(dim key.Key, s port.WorldState) error {
 		spawn = nbt.NewCompound()
 		data.Put("spawn", spawn)
 	}
-	info := &port.LevelInfo{Spawn: s.Spawn, SpawnRot: s.SpawnRot, Difficulty: s.Difficulty, Locked: s.Locked}
-	_, info.Hardcore, _ = l.difficultyIn(data)
+	info := &port.LevelInfo{Spawn: s.Spawn, SpawnRot: s.SpawnRot, Difficulty: s.Difficulty, Hardcore: s.Hardcore, Locked: s.Locked}
 	putSpawn(spawn, info)
 	data.PutBool("initialized", s.Begun)
 	if l.layout.old {
 		spawn.Put("dimension", string(dim))
-		return l.writeLevel(l.layout.root(dim), data.Put("Difficulty", int8(s.Difficulty)).PutBool("DifficultyLocked", s.Locked))
+		return l.writeLevel(l.layout.root(dim), data.Put("Difficulty", int8(s.Difficulty)).PutBool("hardcore", s.Hardcore).PutBool("DifficultyLocked", s.Locked))
 	}
 	putDifficulty(data, info)
 	return l.putSaved(dim, overrides, data)

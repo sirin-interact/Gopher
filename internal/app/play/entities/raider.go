@@ -25,6 +25,11 @@ type Raider struct {
 
 func (x *Raider) raider() *Raider { return x }
 
+// Raiders appends the possible raiders of a level in entity index order.
+func (s *Entities) Raiders(l *tick.Level, dst []*entity.Entity) []*entity.Entity {
+	return s.rooms[l.Index].raiders.InOrder(dst)
+}
+
 // RaiderOf returns nil for a being that takes no part in patrols and raids.
 func RaiderOf(e *entity.Entity) *Raider {
 	if m, ok := e.Logic.(*Mob); ok {

@@ -51,8 +51,7 @@ type levels struct {
 	seq  uint64
 	off  bool // no saves between ticks
 
-	structures bool // new chunks get villages and the like
-	first      *world.Dimension
+	first *world.Dimension
 
 	saving  sync.Mutex // held while a snapshot is written, which may take long. It comes before mu
 	written uint64
@@ -60,6 +59,7 @@ type levels struct {
 
 	mu      sync.Mutex           // held while a file is written that belongs to one world
 	stored  map[storedKey][]byte // what the files hold
+	compare []byte               // scratch under mu, never shared with stored or a pending write
 	states  map[*world.Dimension]port.WorldState
 	dropped map[*world.Dimension]uint64 // by the last snapshot that may still know them
 	closed  bool
@@ -94,12 +94,13 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	}
 	generators, _ := settings.Compound("dimensions")
 	wanted, known := settings.Bool("generate_structures")
-	s.structures = wanted || !known
+	structures := wanted || !known
+	bonus, _ := settings.Bool("bonus_chest")
 	for _, d := range info.Dimensions {
 		entry, _ := generators.Compound(string(d.Key))
 		generator, _ := entry.Compound("generator")
 		name := WorldName(info.Name, d.Key)
-		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator}
+		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator, structures: structures, bonusChest: bonus}
 		if state, ok := info.Apart[d.Key]; ok {
 			l.apart = &state
 		}
@@ -133,9 +134,10 @@ func generatorOf(settings *nbt.Compound) (kind string, own any) {
 
 // generator returns what makes new chunks of a dimension. Only layers are made here, everything else needs the code of the game.
 func (s *levels) generator(d *world.Dimension) (port.Generator, error) {
-	kind, settings := generatorOf(s.game.landOf(d).generator)
+	l := s.game.landOf(d)
+	kind, settings := generatorOf(l.generator)
 	if layers, ok := settings.(*nbt.Compound); ok && kind == "minecraft:flat" {
-		if f, err := chunks.ReadFlat(s.game.data, layers); err == nil && !(s.structures && f.Structures()) {
+		if f, err := chunks.ReadFlat(s.game.data, layers); err == nil && !(l.structures && f.Structures()) {
 			return f, nil
 		}
 	}
@@ -202,15 +204,16 @@ type snapshot struct {
 }
 
 type savedData struct {
-	dim  *world.Dimension
-	name key.Key
-	body *nbt.Compound
+	dim     *world.Dimension
+	name    key.Key
+	body    *nbt.Compound
+	encoded []byte // from changed, kept only after PutSaved succeeds
 }
 
 func (d savedData) key() storedKey { return storedKey{d.dim.Key, d.name} }
 
 func (t *snapshot) add(d *world.Dimension, name key.Key, body *nbt.Compound) {
-	t.data = append(t.data, savedData{d, name, body})
+	t.data = append(t.data, savedData{dim: d, name: name, body: body})
 }
 
 func (s *levels) take() *snapshot {
@@ -258,16 +261,29 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 
 // changed leaves out what the files hold already. Dimensions may share a file, so all of them are written when one has changed.
 func (s *levels) changed(data []savedData) (list []savedData) {
+	const keep = 64 << 10 // do not keep an unusually large file as scratch
 	fresh := map[key.Key]bool{}
-	for _, d := range data {
-		if !bytes.Equal(s.stored[d.key()], nbt.Encode(nil, "", d.body)) {
-			fresh[d.name] = true
+	for i, d := range data {
+		old := s.stored[d.key()]
+		raw := nbt.Encode(s.compare[:0], "", d.body)
+		if cap(raw) <= keep {
+			s.compare = raw[:0]
 		}
+		if bytes.Equal(old, raw) {
+			data[i].encoded = old // another dimension may make this one write too
+			continue
+		}
+		fresh[d.name] = true
+		if cap(raw) <= keep {
+			raw = bytes.Clone(raw) // the next comparison reuses the buffer
+		}
+		data[i].encoded = raw
 	}
-	for _, d := range data {
+	for i, d := range data {
 		if fresh[d.name] {
 			list = append(list, d)
 		}
+		data[i].encoded = nil
 	}
 	return list
 }
@@ -341,7 +357,7 @@ func (s *levels) putData(d savedData) error {
 	if s.stored == nil {
 		s.stored = map[storedKey][]byte{}
 	}
-	s.stored[d.key()] = nbt.Encode(nil, "", d.body)
+	s.stored[d.key()] = d.encoded
 	return nil
 }
 
@@ -449,7 +465,7 @@ func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 	g.spawn = g.chunks.Ticket(g.main().level, info.Spawn.Chunk(), spawnView, -1)
 	if known && !begun {
 		if g.opt.BonusChest {
-			g.putBonusChest(info.Spawn)
+			g.putBonusChest(g.main().level, info.Spawn)
 		}
 		g.levels.saveLater(g.levels.complain)
 	}

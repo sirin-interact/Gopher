@@ -122,7 +122,7 @@ func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 func (s *Entities) growOrb(l *tick.Level, at geom.Vec3, value int32) bool {
 	groups, grown := max(s.rooms[l.Index].set.OrbGroups, 1), false
 	group := s.rand.Int32N(groups)
-	l.Ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
+	s.rooms[l.Index].ents.Others(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
 		if o, ok := e.Logic.(*Orb); ok && o.Value == value && o.Count > 0 && o.Count < math.MaxInt32 && int32(e.ID)%groups == group {
 			o.Count++
 			o.age, o.next.age, grown = 0, 0, true
@@ -199,11 +199,14 @@ func (w *worker) inLava(p geom.Vec3) bool {
 
 // follow pulls an orb to the player it flies to, or to the nearest one.
 func (w *worker) follow(e *entity.Entity, b *entity.Body, n *orbMotion) {
-	to := w.room.ents.ByID(n.target)
-	if !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
+	var to *entity.Entity
+	if n.target != 0 {
+		to = w.room.ents.ByID(n.target)
+	}
+	if to == nil || !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
 		to, n.target = nil, 0
 		nearest := orbReach * orbReach
-		for _, g := range w.humans(orbReach) {
+		for _, g := range w.pullers(b.Pos) {
 			if d := between(g.at, b.Pos); d < nearest {
 				to, nearest = w.room.players[g.who].Entity, d
 				n.target = to.ID
@@ -226,7 +229,28 @@ func (w *worker) attracts(e *entity.Entity) bool {
 		return false
 	}
 	p, ok := e.Logic.(*Player)
-	return ok && p.Mode != Spectator
+	return ok && p.Mode != Spectator && !p.Dead()
+}
+
+// pullers narrows a crowded region to the players who could reach any orb
+// in this chunk. Keep player order for ties and test exact distances in follow.
+func (w *worker) pullers(at geom.Vec3) []human {
+	players := w.humans(orbReach)
+	if w.every || len(players) <= 8 {
+		return players
+	}
+	p := entity.ChunkAt(at)
+	if !w.orbs.ready || w.orbs.chunk != p {
+		w.orbs.chunk, w.orbs.ready = p, true
+		x, z := float64(p.X)*16+8, float64(p.Z)*16+8
+		w.orbs.near = w.orbs.near[:0]
+		for _, g := range players {
+			if math.Abs(g.at.X-x) <= 8+orbReach && math.Abs(g.at.Z-z) <= 8+orbReach {
+				w.orbs.near = append(w.orbs.near, g)
+			}
+		}
+	}
+	return w.orbs.near
 }
 
 func (o *Orb) settle(s *Entities, e *entity.Entity) {
@@ -261,19 +285,26 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 		return
 	}
 	o, r := e.Logic.(*Orb), s.rooms[l.Index]
-	var near []*entity.Entity
-	l.Ents.InBox(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
-		if _, ok := r.twins(e, o, x); ok {
+	if o.Count <= 0 || o.Count == math.MaxInt32 {
+		return
+	}
+	var candidates [mostCompared]*entity.Entity
+	near := candidates[:0]
+	r.ents.Others(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+		if other, ok := r.twins(e, o, x); ok && other.Count > 0 && other.Count <= math.MaxInt32-o.Count {
 			near = append(near, x)
 		}
-		return true
+		return len(near) < cap(near)
 	})
 	for _, x := range near {
-		if !alive(e) || !alive(x) || !s.env.Listener.Fusing(x, e) || !alive(e) || !alive(x) {
+		if !alive(e) || o.Count <= 0 || o.Count == math.MaxInt32 {
+			return
+		}
+		if !alive(x) || !s.env.Listener.Fusing(x, e) || !alive(e) || !alive(x) {
 			continue
 		}
-		other := x.Logic.(*Orb)
-		if o.Count <= 0 || other.Count <= 0 || other.Count > math.MaxInt32-o.Count {
+		other, ok := r.twins(e, o, x)
+		if !ok || o.Count <= 0 || other.Count <= 0 || other.Count > math.MaxInt32-o.Count {
 			continue
 		}
 		o.Count += other.Count

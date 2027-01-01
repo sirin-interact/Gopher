@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ const (
 	envRegion = "GOPHER_REGION" // file to map
 	envDoor   = "GOPHER_DOOR"   // unix:<path> or tcp:<port>
 	envToken  = "GOPHER_TOKEN"  // hex, sent first on every connection, followed by the channel number
+	envWorlds = "GOPHER_WORLDS" // <descriptor>:<size>, empty when the host cannot read worlds by itself
+
+	firstFile = 3 // what the first of Command.Files is in the child
 
 	tokenSize = 16
 	// maxSocketPath stays below sun_path, which has 104 to 108 bytes depending on the system.
@@ -86,14 +90,19 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err != nil {
 		return nil, err
 	}
+	files, worlds := mem.Files(), ""
+	if h.o.Worlds != nil {
+		worlds = fmt.Sprintf("%d:%d", firstFile+len(files), h.o.WorldsSize)
+		files = append(slices.Clip(files), h.o.Worlds)
+	}
 	child, err := proc.Start(proc.Command{
 		Path:     h.o.Java,
 		Args:     append(flags, h.arguments(b)...),
-		Env:      append(environment, envRegion+"="+mem.Name(), envDoor+"="+address, envToken+"="+hex.EncodeToString(token[:])),
+		Env:      append(environment, envRegion+"="+mem.Name(), envDoor+"="+address, envToken+"="+hex.EncodeToString(token[:]), envWorlds+"="+worlds),
 		Dir:      b.Dir,
 		Stdout:   h.o.Output,
 		Stderr:   h.o.Output,
-		Files:    mem.Files(),
+		Files:    files,
 		OOMScore: hostOOMScore,
 	})
 	if err != nil {

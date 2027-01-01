@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -154,6 +155,33 @@ func TestSulfurSpikesGrowBelowSulfur(t *testing.T) {
 	})
 }
 
+func TestSpikesDoNotGrowIntoWater(t *testing.T) {
+	for kind, c := range map[string]struct {
+		root   string
+		random func(*level, pos, state)
+	}{"icicle": {"packed_ice", randomIcicle}, "sulfur_spike": {"sulfur", randomSulfurSpike}} {
+		whereKnown(t, key.MC(kind), func(t *testing.T, s *scene) {
+			for deep, grows := range map[int32]bool{0: false, 1: true} { // blocks of air between the tip and the water
+				tip := p3(4*deep, 8, 0)
+				s.raw(block.Next(tip, geom.Up), c.root)
+				s.raw(tip, kind+"[vertical_direction=down]")
+				s.fill(block.Far(tip, geom.Down, 4), block.Far(tip, geom.Down, 1+deep), "water")
+				for range 10000 {
+					for _, at := range []pos{tip, block.Next(tip, geom.Down)} {
+						if s.name(at) == kind {
+							c.random(s.l, at, s.l.get(at))
+						}
+					}
+				}
+				if got := s.name(block.Next(tip, geom.Down)) == kind; got != grows {
+					t.Errorf("%s with %d blocks above water grows: %v", kind, deep, got)
+				}
+				s.expect(block.Far(tip, geom.Down, 1+deep), "water")
+			}
+		})
+	}
+}
+
 func TestIceCrystalsAndShelfMushroomsHangOnBlocks(t *testing.T) {
 	whereKnown(t, "minecraft:shelf_mushroom", func(t *testing.T, s *scene) {
 		p := s.player()
@@ -190,6 +218,22 @@ func (*lifter) Wants() Frequent { return Geysers }
 
 func (x *lifter) Lifted(at Place, _ *entity.Entity, from geom.Vec3, gain float64) {
 	x.lifts = append(x.lifts, fmt.Sprint(gain, " from ", from.X, " ", from.Y-float64(at.Pos.Y), " ", from.Z))
+}
+
+// Measured at 20 places for each depth: both times are whole seconds.
+func TestGeysersCountInSeconds(t *testing.T) {
+	for depth, want := range map[int32][2]int32{1: {300, 600}, 2: {500, 800}} {
+		works := map[int32]bool{}
+		for x := range int32(200) {
+			rest, work := geyserTimes(p3(x, 0, 0), depth)
+			if works[work] = true; rest < want[0] || rest > want[1] || rest%ticksPerSecond != 0 {
+				t.Errorf("a geyser below %d blocks of water rests for %d ticks", depth, rest)
+			}
+		}
+		if len(works) != 2 || !works[depth*ticksPerSecond] || !works[(depth+1)*ticksPerSecond] {
+			t.Errorf("geysers below %d blocks of water work for %v ticks", depth, works)
+		}
+	}
 }
 
 func TestPotentSulfur(t *testing.T) {

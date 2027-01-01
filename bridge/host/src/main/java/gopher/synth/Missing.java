@@ -23,6 +23,8 @@ public final class Missing {
     private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
     private static final Set<String> NEVER_NEUTRAL =
             Set.of("canSee", "hasPermission", "isPermissionSet", "isBanned", "isOp", "isWhitelisted");
+    /** Nothing would mean that the server has tried in vain. */
+    private static final String MAKES = "create";
     private static final List<String> QUESTIONS = List.of("is", "has", "can", "should", "was", "are", "does", "get",
             "contains", "allows", "matches", "equals", "supports", "will", "use", "show");
     private static final Map<Class<?>, Object> NEUTRAL = Map.ofEntries(
@@ -70,7 +72,8 @@ public final class Missing {
         Method(MethodRef ref, boolean nullable) {
             description = ref.toString();
             value = neutral(ref.returnType());
-            boolean noHonestValue = value == null && !nullable && !ref.returnType().isPrimitive();
+            boolean noHonestValue = value == null && !ref.returnType().isPrimitive()
+                    && (!nullable || ref.name().startsWith(MAKES));
             fails = noHonestValue || misleads(ref);
             outcome = value == null && !ref.returnType().isPrimitive() ? "null" : "neutral";
         }

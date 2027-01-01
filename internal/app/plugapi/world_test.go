@@ -27,6 +27,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 func TestBlocks(t *testing.T) {
@@ -212,7 +213,8 @@ func TestServerSettings(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {
 		core := r.api.Core()
-		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew", "enforceWhitelist": int8(1), "gameMode": int32(2), "pauseWhenEmpty": int32(60)} {
+		for field, v := range map[string]any{"maxPlayers": int32(7), "idleTimeout": int32(3), "whitelist": int8(1), "motd": "§aNew", "enforceWhitelist": int8(1), "gameMode": int32(2), "pauseWhenEmpty": int32(60),
+			"respawnWorld": int32(1)} {
 			if err := core.ServerSet(field, v); err != nil {
 				t.Errorf("%s: %v", field, err)
 			}
@@ -223,7 +225,8 @@ func TestServerSettings(t *testing.T) {
 		if s := r.sessions.Settings(); s.Max != 7 || s.IdleTimeout != 3*time.Minute || !s.Whitelist || s.MOTD != text.Plain("§aNew") {
 			t.Errorf("settings %+v", s)
 		}
-		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1), "enforceWhitelist": "no", "gameMode": int32(4), "pauseWhenEmpty": "soon", "awake": "yes"} {
+		for field, v := range map[string]any{"maxPlayers": int32(-1), "idleTimeout": int64(math.MaxInt64), "whitelist": "yes", "motd": int8(1), "enforceWhitelist": "no", "gameMode": int32(4), "pauseWhenEmpty": "soon", "awake": "yes",
+			"respawnWorld": int32(9)} {
 			r.wantErr(field, core.ServerSet(field, v), ErrArgument)
 		}
 		r.wantErr("the port", core.ServerSet("port", int32(1)), ErrUnsupported)
@@ -260,6 +263,41 @@ func TestSectionCopies(t *testing.T) {
 		before = r.touched[at]
 		if got, _ := core.BlockSet(0, p, 0, true); got == before+1 && got == r.touched[at] {
 			t.Error("a copy is patched although a handler changed the section as well")
+		}
+	})
+}
+
+// A plugin already has the blocks in its copy when the core refuses them.
+func TestNoCopiesOfRefusedBlocks(t *testing.T) {
+	arena := ok(offheap.New[world.Class, world.Ref](64<<20, nil))
+	r := newRigOn(t, arena, nil)
+	r.do(func() {
+		core := r.api.Core()
+		for i := range int32(16) { // as many as the smallest palette holds
+			_ = ok(core.BlockSet(0, geom.BlockPos{X: i}, registry.State(i), false))
+		}
+		for class := range world.Classes {
+			for arena.Alloc(class) != 0 {
+			}
+		}
+		at := sectionKey{0, 0, 0, 0}
+		for _, test := range []struct {
+			blocks int
+			state  uint16
+			fits   bool
+		}{{2, 3, true}, {2, 16, false}, {64, 16, false}, {65, 16, false}} {
+			var mask [world.Volume / 8]byte
+			var states []byte
+			for i := range test.blocks {
+				mask[(256+i)/8] |= 1 << (i % 8)
+				states = binary.LittleEndian.AppendUint16(states, test.state)
+			}
+			before := r.touched[at]
+			got := uint32(ok(core.BlockEdit(0, []Cells{{Mask: mask[:], States: states}}))[0])
+			now := ok(core.BlockGet(0, geom.BlockPos{Y: 1}))
+			if fits := uint16(now) == test.state; fits != test.fits || (got == before+1) != test.fits || got != r.touched[at] {
+				t.Errorf("%d blocks of state %d: there is %d, and the counter went from %d to %d, not %d", test.blocks, test.state, now, before, r.touched[at], got)
+			}
 		}
 	})
 }
@@ -845,6 +883,14 @@ func TestPluginThreads(t *testing.T) {
 		{"far biomes", func(c Core) error { b, err := c.BlockBiomes(0, 25, 0, 0); return same(err, len(b), 2) }, true},
 		{"far chests", func(c Core) error { l, err := c.WorldTiles(0, 25, 0); return same(err, len(l), 0) }, true},
 		{"a far height", func(c Core) error { y, err := c.WorldHighest(0, far.X, 0, 0); return same(err, y, -1) }, true},
+		{"a loaded height map", func(c Core) error { h, err := c.WorldHeightMap(0, 0, 0, 0); return same(err, len(h), 256) }, false},
+		{"a far height map", func(c Core) error {
+			h, err := c.WorldHeightMap(0, 25, 0, 0)
+			if err != nil || len(h) != 256 {
+				return same(err, len(h), 256)
+			}
+			return same(err, h[0], 16)
+		}, true},
 		{"a chunk that exists", func(c Core) error { v, err := c.WorldGet(0, "generated:25,0"); return same(err, v, any(int8(1))) }, true},
 		{"a chunk that does not", func(c Core) error { v, err := c.WorldGet(0, "generated:75,0"); return same(err, v, any(int8(0))) }, true},
 		{"a player who is away", func(c Core) error {

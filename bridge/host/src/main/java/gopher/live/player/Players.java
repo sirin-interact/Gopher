@@ -55,6 +55,7 @@ public final class Players {
     private final Collection<Player> view = Collections.unmodifiableCollection(order);
     private final PlayerReads<PlayerNumbers> numbers = new PlayerReads<>(ids -> Live.core().serverPlayerNumbers(ids));
     private final PlayerReads<Loc> places = new PlayerReads<>(ids -> Live.core().serverPlayerPlaces(ids));
+    private final PlayerReads<byte[]> data = new PlayerReads<>(ids -> Live.core().serverPlayerData(ids));
     private final Map<Integer, PlayerReads<PlayerAttribute>> attributes = new HashMap<>();
 
     /** Permission plugins look for the field perm in the class of humans. */
@@ -168,6 +169,7 @@ public final class Players {
     private void membersChanged() {
         numbers.changed();
         places.changed();
+        data.changed();
         attributes.clear();
     }
 
@@ -185,6 +187,10 @@ public final class Players {
 
     Loc place(HostPlayer player) {
         return places.of(player, order);
+    }
+
+    byte[] persistentBytes(HostPlayer player) {
+        return data.of(player, order);
     }
 
     public Collection<Player> online() {

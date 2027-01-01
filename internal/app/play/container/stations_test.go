@@ -822,7 +822,11 @@ func TestPackStations(t *testing.T) {
 				t.Errorf("%s made %+v after %d ticks", v.reagent, b.Slots.Get(2), ticks)
 			}
 		}
-		if b.fuel != 14 || b.Slots.Get(brewReagent) != p.of("glass_bottle", 1) {
+		rest := item.Stack{}
+		if p.c.Data.Version.Protocol >= lastLeaves {
+			rest = p.of("glass_bottle", 1)
+		}
+		if b.fuel != 14 || b.Slots.Get(brewReagent) != rest {
 			t.Errorf("%d brews left, reagent %+v", b.fuel, b.Slots.Get(brewReagent))
 		}
 
@@ -900,5 +904,29 @@ func TestAnvilsUseUpWhatPluginsCombine(t *testing.T) {
 	p.click(2, 0, in.Pickup)
 	if p.Window().Carried.Empty() || p.at(1).Count != 1 {
 		t.Errorf("a new name takes the second item: carrying %+v, left %+v", p.Window().Carried, p.at(1))
+	}
+}
+
+// Measured: before 26.3 nothing stays of the last dragon's breath, while all others leave their bottles.
+func TestTheLastBreathLeavesABottle(t *testing.T) {
+	for protocol, left := range map[int32]int32{774: 0, 776: 0, 777: 1, 779: 1} {
+		d := testData()
+		d.Version.Protocol = protocol
+		p := newTester(t, newBook(t, d), nil)
+		b := NewBrewing(p.book)
+		b.Slots.Set(brewFuel, p.of("blaze_powder", 1))
+		b.Slots.Set(brewReagent, p.of("dragon_breath", 2))
+		for _, want := range [...]struct{ spill, slot item.Stack }{{p.of("glass_bottle", 1), p.of("dragon_breath", 1)}, {item.Stack{}, p.of("glass_bottle", left)}} {
+			b.Slots.Set(0, p.potion("splash_potion", "awkward"))
+			var spill item.Stack
+			for range brewTicks + 2 {
+				if out := b.Tick(); !out.Spill.Empty() {
+					spill = out.Spill
+				}
+			}
+			if got := b.Slots.Get(brewReagent); spill != want.spill || got.Count != want.slot.Count || !got.Empty() && got != want.slot {
+				t.Errorf("protocol %d: %+v falls out, %+v stays", protocol, spill, got)
+			}
+		}
 	}
 }

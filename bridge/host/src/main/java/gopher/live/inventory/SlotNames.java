@@ -1,6 +1,10 @@
 package gopher.live.inventory;
 
+import gopher.live.LiveServer;
 import gopher.synth.MethodRef;
+import gopher.value.component.ComponentShapes;
+import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -102,6 +106,35 @@ public final class SlotNames {
             for (int i = 0; i < self.getSize() - 1; i++) {
                 self.setItem(i + 1, i < matrix.length ? matrix[i] : null);
             }
+        }
+    }
+
+    /** What goes into a furnace, a blast furnace or a smoker. */
+    public static final class Furnaces {
+        private static final String FUEL = "minecraft:cooking_fuel";
+
+        private Furnaces() {}
+
+        /** Since 26.4 a single stack may be fuel, or may not be any more. */
+        public static boolean isFuel(Inventory self, ItemStack item) {
+            if (item == null || item.isEmpty()) {
+                return false;
+            }
+            Compound own = Stacks.unwrap(item).patch();
+            return own.has(FUEL) || !own.has(ComponentShapes.REMOVED + FUEL) && item.getType().isFuel();
+        }
+
+        public static boolean canSmelt(Inventory self, ItemStack item) {
+            return item != null && !item.isEmpty() && ((LiveServer) Bukkit.getServer()).cooks(self.getType(), item);
+        }
+    }
+
+    public static final class Smithing {
+        private Smithing() {}
+
+        /** Null when nothing comes of what lies there. */
+        public static Recipe getRecipe(Inventory self) {
+            return ((LiveServer) Bukkit.getServer()).forged(self.getItem(0), self.getItem(1), self.getItem(2));
         }
     }
 

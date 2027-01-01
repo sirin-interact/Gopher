@@ -135,7 +135,7 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 
 // goesOn takes over from its former state who trades with it.
 func (x *Villager) goesOn(was *Villager) {
-	x.customer, x.wait = was.customer, was.wait
+	x.customer, x.wait, x.learns = was.customer, was.wait, was.learns
 	x.Trader.ID, x.Trader.Traded = was.Trader.ID, was.Trader.Traded
 }
 
@@ -183,10 +183,10 @@ func (s *Entities) SetOffers(e *entity.Entity, offers []item.Offer) bool {
 	return true
 }
 
-// Trade opens the offers of an entity for a player. It is false when it has none, or somebody else trades with it.
+// Trade opens the offers of an entity for a player. It is false when it has none or is a child, or somebody else trades with it.
 func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
 	x := villagerIn(e)
-	return x != nil && len(s.Trader(e).Offers) > 0 && s.trade(p, e, e.Logic.(*Mob), x)
+	return x != nil && !e.Logic.(*Mob).Baby() && len(s.Trader(e).Offers) > 0 && s.trade(p, e, e.Logic.(*Mob), x)
 }
 
 func (x *Villager) show(s *Entities, e *entity.Entity) {
@@ -259,8 +259,12 @@ func (s *Entities) offer(e *entity.Entity, x *Villager, set key.Key) {
 
 // trade opens the offers of a villager for a player.
 func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool {
-	if o := s.byBody[x.customer]; m.Baby() || o != nil && s.Serves(o, e) {
+	if o := s.byBody[x.customer]; o != nil && s.Serves(o, e) {
 		return false
+	}
+	if m.Baby() {
+		s.refuses(e, m)
+		return true
 	}
 	r := s.roomOf(e)
 	s.env.Count.Once(p.Entity, "minecraft:talked_to_villager")
@@ -273,9 +277,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if _, wanders := m.Nature.(*Trader); wanders && len(x.Trader.Offers) == 0 {
 		return true
 	} else if len(x.Trader.Offers) == 0 {
-		e.SetInt(s.known.unhappy, refusal)
-		m.mind.pout = refusal
-		s.call(e, "no")
+		s.refuses(e, m)
 		return true
 	}
 	x.Trader.ID = int32(e.ID)
@@ -292,6 +294,13 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 		return false
 	}
 	return true
+}
+
+// refuses lets a villager shake its head.
+func (s *Entities) refuses(e *entity.Entity, m *Mob) {
+	e.SetInt(s.known.unhappy, refusal)
+	m.mind.pout = refusal
+	s.call(e, "no")
 }
 
 // EndTrade lets a villager go on with its life after a player has closed its window.
@@ -321,18 +330,22 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bo
 	if p := s.byBody[x.customer]; p != nil {
 		x.buyer = p.UUID
 	}
-	before := x.Trader.XP
 	x.Trader.XP += o.XP
 	points := 3 + s.rand.Int32N(4)
-	if need := levelXP[x.Trader.Level-1]; x.Trader.Villager && before < need && x.Trader.XP >= need {
+	learns := x.Trader.Villager && x.Trader.XP >= levelXP[x.Trader.Level-1]
+	if learns {
 		points += 5
 	}
 	if gives {
 		at := e.Body.Pos
 		at.Y += 0.5
-		s.Award(s.Level(e), at, points)
+		s.awardWhole(s.Level(e), at, points)
 	}
 	s.call(e, "yes")
+	if x.learns = learns; learns && s.data.Version.Protocol >= learnsAtOnce {
+		s.rises(e, x)
+		s.retells(x)
+	}
 }
 
 // trades makes a villager stand still while somebody looks at its offers.

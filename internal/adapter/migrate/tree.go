@@ -112,8 +112,15 @@ func (w *walk) folder(dir, prefix string, within []fs.FileInfo) error {
 	return nil
 }
 
-// copyTo puts the files below dir, as links where possible for those that link picks. done gets the bytes of every file.
-func (t tree) copyTo(ctx context.Context, dir string, link func(name string) bool, done func(bytes int64)) error {
+type copyMode uint8
+
+const (
+	forBackup     copyMode = iota // all files are final and have to be independent
+	forConversion                 // only region files are final and may be linked
+)
+
+// copyTo puts the files below dir. done gets the bytes of every file.
+func (t tree) copyTo(ctx context.Context, dir string, mode copyMode, done func(bytes int64)) error {
 	folders := map[string]bool{}
 	for _, f := range t {
 		if folder := filepath.Dir(filepath.Join(dir, filepath.FromSlash(f.name))); !folders[folder] {
@@ -125,8 +132,8 @@ func (t tree) copyTo(ctx context.Context, dir string, link func(name string) boo
 	}
 	copyOne := func(f file) error {
 		to := filepath.Join(dir, filepath.FromSlash(f.name))
-		if link == nil || !link(f.name) || os.Link(f.path, to) != nil {
-			if err := f.copy(to); err != nil {
+		if mode != forConversion || !isRegion(f.name) || os.Link(f.path, to) != nil {
+			if err := f.copy(to, mode); err != nil {
 				return fmt.Errorf("copy %s: %w", f.path, err)
 			}
 		}
@@ -142,7 +149,7 @@ func (t tree) each(ctx context.Context, workers int, do func(file) error) error 
 	return work.Each(ctx, workers, len(t), func(i int) error { return do(t[i]) })
 }
 
-func (f file) copy(to string) (err error) {
+func (f file) copy(to string, mode copyMode) (err error) {
 	in, err := os.Open(f.path)
 	if err != nil {
 		return err
@@ -156,13 +163,14 @@ func (f file) copy(to string) (err error) {
 	if err == nil && n != f.size {
 		err = fmt.Errorf("it has %d bytes instead of %d, so somebody writes to it", n, f.size)
 	}
-	if err == nil && syncEach {
+	if err == nil {
+		err = os.Chtimes(to, f.modified, f.modified)
+	}
+	// Files that may still be rewritten are flushed by syncFolder after conversion.
+	if err == nil && syncEach && (mode == forBackup || isRegion(f.name)) {
 		err = out.Sync()
 	}
-	if err = errors.Join(err, out.Close()); err != nil {
-		return err
-	}
-	return os.Chtimes(to, f.modified, f.modified)
+	return errors.Join(err, out.Close())
 }
 
 // isRegion reports whether a file holds chunks. No conversion of folders changes these, and nearly all of a world is in them.

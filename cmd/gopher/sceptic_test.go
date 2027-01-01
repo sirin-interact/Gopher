@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,7 +61,8 @@ func (r *running) dismiss() {
 		case strings.Contains(line, "The world minecraft:passing stays: "): // it was closed in the middle of something
 		case strings.Contains(line, "The plugin host is gone"), strings.Contains(line, "plugin host lost"): // by the test itself
 		case strings.Contains(line, "that have gone") && !strings.Contains(line, " 0 are left"), strings.Contains(line, " ERROR]"), strings.Contains(line, "panic"),
-			strings.Contains(line, "Could not pass event"), strings.HasPrefix(line, "\tat "):
+			strings.Contains(line, "Could not pass event"), strings.HasPrefix(line, "\tat "),
+			strings.Contains(line, "cannot see the memory of the worlds"):
 			r.Errorf("the server said %.900s", line)
 		case strings.Contains(line, "The sceptic did"), strings.Contains(line, "that have gone"), strings.Contains(line, "The plugin host needs"):
 			r.Logf("%s", line)
@@ -146,6 +148,9 @@ func testSceptic(t *testing.T, version string) {
 	}
 	verdict := func() {
 		r.expect(regexp.MustCompile(`(?m)^.*The sceptic did.*$`), time.Duration(rounds)*50*time.Millisecond+startLimit)
+		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+			r.says("The sceptic reads blocks where they are") // or it has asked for each of them, which nobody would notice
+		}
 	}
 	doubt := fmt.Sprintf("sceptic %d 4 %s", rounds, os.Getenv("GOPHER_DEED"))
 	r.command(doubt)

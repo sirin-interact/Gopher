@@ -5,12 +5,15 @@ import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.boss.FightBar;
 import gopher.live.world.HostWorld;
+import gopher.live.world.Places;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import java.util.UUID;
+import org.bukkit.block.BlockFace;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.util.Vector;
 
 /** Creatures that attack. */
 public final class MonsterTraits {
@@ -113,7 +116,31 @@ public final class MonsterTraits {
     }
 
     public static final class OfBullet {
+        private static final String SIDE = "Dir";
+
         private OfBullet() {}
+
+        /** Null while it flies straight to its target. */
+        public static BlockFace getCurrentMovementDirection(HostEntity self) {
+            return self.field(SIDE) instanceof Number side ? Places.face(side.intValue()) : null;
+        }
+
+        public static void setCurrentMovementDirection(HostEntity self, BlockFace side) {
+            if (side != null && !side.isCartesian()) {
+                throw new IllegalArgumentException("a bullet does not fly " + side);
+            }
+            self.field(SIDE, side == null ? Compound.EMPTY : Places.number(side));
+        }
+
+        public static Vector getTargetDelta(HostEntity self) {
+            return new Vector(self.decimal("TXD", 0), self.decimal("TYD", 0), self.decimal("TZD", 0));
+        }
+
+        public static void setTargetDelta(HostEntity self, Vector way) {
+            self.field("TXD", way.getX());
+            self.field("TYD", way.getY());
+            self.field("TZD", way.getZ());
+        }
 
         public static Entity getTarget(HostEntity self) {
             return self.field("prey") instanceof Compound prey && !prey.isEmpty() ? Live.entities().byId(prey.integer("target", -1)) : null;

@@ -9,23 +9,37 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.gen.Events;
+import gopher.gen.PackInfo;
 import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
 import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
+import gopher.testing.PackWriter;
 import gopher.value.nbt.Compound;
+import gopher.value.text.Texts;
+import io.papermc.paper.entity.poi.PoiType;
+import io.papermc.paper.entity.poi.PoiTypes;
+import io.papermc.paper.math.Position;
+import io.papermc.paper.world.WorldClock;
+import io.papermc.paper.world.WorldClocks;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Difficulty;
 import org.bukkit.FeatureFlag;
 import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameEvent;
 import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -38,7 +52,9 @@ import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -105,6 +121,7 @@ final class WorldChecks {
     }
 
     public static void worldCountsFollowTheCurrentRow() throws Exception {
+        ticks(1); // Send the initial command tree before recording calls from the other thread.
         HostWorld home = (HostWorld) world();
         int entities = home.getEntities().size();
         try {
@@ -166,6 +183,115 @@ final class WorldChecks {
     public static void theUsualGameIsSwitchedOn() {
         same(Set.of(FeatureFlag.VANILLA), world().getFeatureFlags());
         holds(world().isEnabled(Material.STONE.asItemType()), "stone is part of the game");
+    }
+
+    /** The land of a datapack can be like none of the three that the game has. */
+    public static void worldsTellWhatTheirLandIsLike() {
+        HostWorld land = (HostWorld) Bukkit.getWorld(core.addWorld("my:land", "land", 3).uuid());
+        land.field("dimension", Compound.builder().put("scale", 4.0).put("logical", 200).put("sky", true).put("ceiling", true)
+                .put("still", false).put("anchors", true).put("raids", false).put("zombifies", false).put("hot", false)
+                .put("structures", false).put("bonusChest", true).put("infiniburn", "my:eternal")
+                .put("features", List.of("minecraft:vanilla", "minecraft:minecart_improvements", "my:own")).build());
+        same(World.Environment.CUSTOM, land.getEnvironment());
+        same(4.0, land.getCoordinateScale());
+        same(200, land.getLogicalHeight());
+        holds(land.hasSkyLight() && land.hasCeiling() && land.isRespawnAnchorWorks() && land.isPiglinSafe(), "what it has");
+        holds(!land.isFixedTime() && !land.hasRaids() && !land.isUltraWarm(), "what it has not");
+        holds(!land.canGenerateStructures() && land.hasBonusChest(), "its settings");
+        same(Set.of(FeatureFlag.VANILLA, FeatureFlag.MINECART_IMPROVEMENTS), land.getFeatureFlags());
+        land.setTime(1000);
+        holds(land.isDayTime(), "its days pass");
+        same(Set.of(), land.getInfiniburn());
+        renew(Map.of("data/my/tags/block/eternal.json", "{\"values\":[\"minecraft:dirt\"]}"));
+        same(Set.of(Material.DIRT), land.getInfiniburn());
+        renew(Map.of());
+        holds(Bukkit.unloadWorld(land, false), "unloaded");
+        same(200, land.getLogicalHeight());
+    }
+
+    private static void renew(Map<String, String> files) {
+        core.fire(Events.DataRenewed.NUMBER, out -> {
+            out.bytes(PackWriter.datapack(files));
+            out.bool(false);
+        });
+    }
+
+    public static void gameEventsArePosted() {
+        Cow cow = world().spawn(new Location(world(), 1, GROUND + 1, 1), Cow.class);
+        for (Entity source : new Entity[] {cow, null}) {
+            world().sendGameEvent(source, GameEvent.STEP, new Vector(1.5, 64, -2));
+            Compound posted = (Compound) ((HostWorld) world()).field("noise");
+            same(source == null ? -1 : cow.getEntityId(), posted.integer("by", -9));
+            same(List.of(1.5, 64.0, -2.0), List.of(posted.get("x"), posted.get("y"), posted.get("z")));
+            same(GameEvent.STEP, Registries.GAME_EVENTS.get(posted.integer("event", -1)));
+        }
+        cow.remove();
+    }
+
+    public static void workplacesAreFreeOrTaken() {
+        if (Arrays.stream(World.class.getMethods()).anyMatch(method -> method.getName().equals("locateNearestPoi"))) {
+            Workplaces.check(world());
+        }
+    }
+
+    /** Only for versions that have names for them. */
+    private static final class Workplaces {
+        private static String askedFor(World world, PoiType.Occupancy occupancy) {
+            same(new Location(world, 3, 64, 3), world.locateNearestPoi(new Location(world, 1, 64, 1), PoiTypes.FARMER, 8, occupancy));
+            return ((Compound) core.extras().orders.get("interests")).string("occupancy");
+        }
+
+        static void check(World world) {
+            core.extras().answers.put("interests",
+                    List.of(Compound.builder().put("name", "minecraft:farmer").put("pos", new int[] {3, 64, 3}).build()));
+            try {
+                same("", askedFor(world, PoiType.Occupancy.ANY));
+                same("free", askedFor(world, PoiType.Occupancy.HAS_SPACE));
+                same("taken", askedFor(world, PoiType.Occupancy.IS_OCCUPIED));
+            } finally {
+                core.extras().answers.remove("interests");
+            }
+        }
+    }
+
+    public static void datapacksNameTheirExperiments() {
+        byte[] about = Texts.toBytes(Component.text("fast"));
+        core.extras().packs = List.of(new PackInfo("vanilla", about, true, true, "", 0, List.of()),
+                new PackInfo("file/carts", about, false, false, "", 2, List.of("minecraft:minecart_improvements", "my:own")));
+        same(Set.of(), Bukkit.getDatapackManager().getPack("vanilla").getRequiredFeatures());
+        same(Set.of(FeatureFlag.MINECART_IMPROVEMENTS), Bukkit.getDatapackManager().getPack("file/carts").getRequiredFeatures());
+        core.extras().packs = List.of();
+    }
+
+    public static void clocksAreReadAndSet() {
+        if (Arrays.stream(World.class.getMethods()).anyMatch(method -> method.getName().equals("getDefaultClock"))) {
+            Clocks.check((HostWorld) world());
+        }
+    }
+
+    /** Only for versions whose worlds have several clocks. */
+    private static final class Clocks {
+        private static final String FIELD = "clock:minecraft:overworld";
+
+        static void check(HostWorld world) {
+            WorldClock clock = WorldClocks.OVERWORLD;
+            same(null, Bukkit.getWorld("world_nether").getDefaultClock());
+            world.field("defaultClock", "minecraft:overworld");
+            same(clock, world.getDefaultClock());
+            world.field(FIELD, Compound.builder().put("ticks", 30000L).put("rate", 2.5F).put("paused", true).build());
+            same(30000L, world.getFullTime(clock));
+            same(2.5F, world.getClockRate(clock));
+            holds(world.isClockPaused(clock), "it is paused");
+            world.setFullTime(clock, 5);
+            same(Compound.of("ticks", 5L), world.field(FIELD));
+            world.setClockPaused(clock, false);
+            same(Compound.of("paused", (byte) 0), world.field(FIELD));
+            world.setClockRate(clock, 0.5F);
+            same(Compound.of("rate", 0.5F), world.field(FIELD));
+            fails(IllegalArgumentException.class, () -> world.setFullTime(clock, -1));
+            fails(IllegalArgumentException.class, () -> world.setClockRate(clock, 0));
+            fails(IllegalArgumentException.class, () -> world.setClockRate(clock, Float.NaN));
+        }
     }
 
     public static void ticketsMayBeGivenBackWithoutHavingAny() {
@@ -458,6 +584,58 @@ final class WorldChecks {
         fails(IllegalStateException.class, held::getType);
     }
 
+    public static void worldsGetWhatTheirCreatorWants() {
+        World bare = new WorldCreator("bare").generateStructures(false).createWorld();
+        same("world bare is normal without structures", core.sent().getLast());
+        World rich = new WorldCreator("rich").bonusChest(true).createWorld();
+        same("world rich is normal with a chest", core.sent().getLast());
+        World deadly = new WorldCreator("deadly").hardcore(true).createWorld();
+        same("world deadly is normal and hardcore", core.sent().getLast());
+        for (World made : List.of(bare, rich, deadly)) {
+            holds(Bukkit.unloadWorld(made, false), "unloaded");
+        }
+    }
+
+    /** The first of the versions has no such wish. */
+    public static void creatorsChooseTheSpawnBeforeGenerators() {
+        if (Stream.of(WorldCreator.class.getMethods()).noneMatch(method -> method.getName().equals("forcedSpawnPosition"))) {
+            return;
+        }
+        List<World> asked = new ArrayList<>();
+        ChunkGenerator generator = new ChunkGenerator() {
+            @Override
+            public Location getFixedSpawnLocation(World world, Random random) {
+                asked.add(world);
+                return new Location(world, 1, 2, 3);
+            }
+        };
+        World made = new WorldCreator("chosen").generator(generator).forcedSpawnPosition(Position.fine(-3.5, 70, 8.25), 90, 10)
+                .createWorld();
+        holds(core.sent().contains("world chosen is plugin at -4.0 70.0 8.0 90.0 10.0"), core.sent().getLast());
+        same(List.of(), asked);
+        World usual = new WorldCreator("usual").generator(generator).forcedSpawnPosition(Position.BLOCK_ZERO, 0, 0)
+                .clearForcedSpawnPosition().createWorld();
+        same(List.of(usual), asked);
+        holds(Bukkit.unloadWorld(made, false) && Bukkit.unloadWorld(usual, false), "unloaded");
+    }
+
+    public static void theDeadComeBackWhereAPluginWants() {
+        same(world(), Bukkit.getServer().getRespawnWorld());
+        World nether = Bukkit.getWorld("world_nether");
+        Bukkit.getServer().setRespawnWorld(nether);
+        same(nether, Bukkit.getServer().getRespawnWorld());
+        Bukkit.getServer().setRespawnWorld(world());
+        same(world(), Bukkit.getServer().getRespawnWorld());
+        fails(IllegalArgumentException.class, () -> Bukkit.getServer().setRespawnWorld(null));
+    }
+
+    public static void theServerSaysWhenWorldsAreAtWork() {
+        holds(!Bukkit.isTickingWorlds(), "nothing happens in the worlds");
+        Live.core().serverSet("ticking", gopher.value.nbt.NbtWriter.network((byte) 1));
+        holds(Bukkit.isTickingWorlds(), "something does now");
+        Live.core().serverSet("ticking", gopher.value.nbt.NbtWriter.network((byte) 0));
+    }
+
     /** Plugins often keep a world or its blocks. On Paper, too, they go on answering. */
     public static void aClosedWorldAnswersLikeAnEmptyOne() {
         World closed = new WorldCreator("closed").type(org.bukkit.WorldType.FLAT).createWorld();
@@ -506,5 +684,14 @@ final class WorldChecks {
         same(0, world().getNearbyEntities(BoundingBox.of(place, 2, 2, 2), entity -> entity.isDead()).size());
         same(1, world().getNearbyEntities(place, 3, 3, 3).size());
         same(0, world().getNearbyEntities(place.clone().add(50, 0, 0), 3, 3, 3).size());
+    }
+
+    /** LiveTest has written the file. */
+    public static void theServerRepeatsItsSettings() {
+        LiveServer server = (LiveServer) Bukkit.getServer();
+        same(5000, server.getMaxWorldSize());
+        same(List.of("vanilla", "my pack"), server.getInitialEnabledPacks());
+        same(List.of("other"), server.getInitialDisabledPacks());
+        same("admin@example.org", server.getContact());
     }
 }

@@ -31,12 +31,16 @@ func (a *API) chunk(w int32, p geom.ChunkPos) (*tick.Level, *world.Column, error
 	if err := checkChunk(p); err != nil {
 		return nil, nil, err
 	}
+	a.awaitLand(l)
 	c, err := a.game.Chunks.Load(context.Background(), l, p, true)
 	if err != nil {
 		return nil, nil, missing(err)
 	}
 	return l, c, nil
 }
+
+// awaitLand gives the process that makes the land of a new world all the time that it takes to start.
+func (a *API) awaitLand(l *tick.Level) { a.game.Worlds.Spawn(l) }
 
 const farthestChunk = 30_000_000 >> 4
 
@@ -358,8 +362,9 @@ func (a *API) editSection(l *tick.Level, c *world.Column, at sectionKey, e *Cell
 	c.Blocks(i).Unpack(a.section.cells[:])
 	_ = e.spread(&mask, &a.section.cells)
 	a.wanted = a.section.cells
-	revision, writes := a.during(at, func() { a.game.Blocks.Edit(l, c, i, &a.wanted) })
-	if writes != 1 {
+	done := false
+	revision, writes := a.during(at, func() { done = a.game.Blocks.Edit(l, c, i, &a.wanted) })
+	if !done || writes != 1 { // blocks that were taken back for lack of memory have been written as well
 		return a.unlike(at)
 	}
 	return revision

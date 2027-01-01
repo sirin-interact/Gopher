@@ -53,6 +53,27 @@ func TestJoinTellsTheClient(t *testing.T) {
 	equal(t, "reason", p.Removed, entity.Quit)
 }
 
+func TestPlayerByUUID(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	id := p.UUID
+	equal(t, "after joining", b.PlayerByUUID(id), p)
+	b.Kill(p.Entity)
+	b.pass(deathLasts + 1)
+	equal(t, "body in the level", b.level.Ents.ByUUID(id), nil)
+	equal(t, "on the death screen", b.PlayerByUUID(id), p)
+	b.Leave(p)
+	equal(t, "after leaving", b.PlayerByUUID(id), nil)
+
+	q := b.NewPlayer(id, p.Name, &testInventory{s: b.Entities}, Survival)
+	equal(t, "before joining again", b.PlayerByUUID(id), nil)
+	b.Join(q, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	b.Leave(p)
+	equal(t, "after joining again", b.PlayerByUUID(id), q)
+	b.Leave(q)
+	equal(t, "after leaving alive", b.PlayerByUUID(id), nil)
+}
+
 func TestHitsInARow(t *testing.T) {
 	b := newLab(t, nil)
 	p, c := b.join("Anna", 0.5, 64, 0.5)
@@ -1257,7 +1278,7 @@ func TestLevelChangesDuringATick(t *testing.T) {
 	b.blocks.Put(0, 64, 0, "cactus")
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e := b.drop("stone", 3, 20, 64, 20)
-	b.tickPlayers(nil)
+	b.tickPlayers(&tick.Tick{})
 	equal(t, "level", b.Level(p.Entity), nether)
 	equal(t, "item of the old level", alive(e), true)
 	equal(t, "stones", p.Inventory.Get(0), item.Stack{})

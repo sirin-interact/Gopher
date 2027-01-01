@@ -2,6 +2,7 @@ package publish
 
 import (
 	"fmt"
+	"hash/maphash"
 	"math"
 	"os"
 	"path/filepath"
@@ -14,6 +15,28 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
+
+func BenchmarkReplace(b *testing.B) {
+	for _, mode := range []int{2, 3} {
+		for _, count := range []int{32, 256, 2048, world.Volume} {
+			b.Run(fmt.Sprintf("mode_%d/%d_blocks", mode, count), func(b *testing.B) {
+				var wrong world.Cells
+				for i := range count {
+					wrong.Add(i * 7919 % world.Volume)
+				}
+				v := veil{mixed: make([]uint16, 21), layers: mode == 3, seed: maphash.MakeSeed()}
+				for i := range v.mixed {
+					v.mixed[i] = uint16(i + 1)
+				}
+				var cells [world.Volume]uint16
+				b.ReportAllocs()
+				for b.Loop() {
+					v.replace(&cells, &wrong, geom.ChunkPos{X: -7, Z: 11}, 3)
+				}
+			})
+		}
+	}
+}
 
 func BenchmarkDisguise(b *testing.B) {
 	dir := os.Getenv("GOPHER_PACK_DIR")

@@ -1,11 +1,14 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -33,11 +36,42 @@ func useEnderChest(l *level, p pos, s state, c *Click) result {
 
 // openShulker opens the box when its lid has room.
 func openShulker(l *level, p pos, s state, c *Click) result {
-	at := block.Next(p, l.b.table.Facing(s))
-	if l.b.table.Any(l.get(at), registry.FullCollision) {
+	if l.lidStuck(p, l.b.table.Facing(s)) {
 		return done
 	}
 	return openStorage(l, p, s, c)
+}
+
+// lidStuck reports whether a block, a boat or a shulker is in the half of a block that the lid of a shulker box needs.
+func (l *level) lidStuck(p pos, way face) bool {
+	at, room := block.Next(p, way), block.Cube
+	switch way {
+	case geom.Down:
+		room.Min.Y = 0.5
+	case geom.Up:
+		room.Max.Y = 0.5
+	case geom.North:
+		room.Min.Z = 0.5
+	case geom.South:
+		room.Max.Z = 0.5
+	case geom.West:
+		room.Min.X = 0.5
+	case geom.East:
+		room.Max.X = 0.5
+	}
+	room = block.Placed(room, at)
+	for _, there := range [2]pos{at, block.Next(at, geom.Down)} { // the lower one may be a fence, which is higher than a block
+		if slices.ContainsFunc(l.b.table.Walls(l.get(there)), func(w geom.AABB) bool { return entity.Overlap(block.Placed(w, there), room) }) {
+			return true
+		}
+	}
+	stuck := false
+	l.within(room, func(e being) bool {
+		kind := &l.b.data.Entities[e.Type]
+		stuck = kind.Is("AbstractBoat") || kind.Is("Shulker") && !l.b.env.Beings.Describe(e).Dead
+		return !stuck
+	})
+	return stuck
 }
 
 // keepContent leaves everything in a shulker box, because the item that drops carries it.
@@ -159,13 +193,24 @@ func insideCauldron(l *level, p pos, s state, e being) {
 	}
 }
 
+// heardPours are the noises of a cauldron. All other changes of one are heard as those of a block.
+var heardPours = map[Pour]noise.Event{BucketEmpty: noise.FluidPlace, BottleEmpty: noise.FluidPlace, BucketFill: noise.FluidPickup, BottleFill: noise.FluidPickup}
+
 // stir changes a cauldron unless somebody objects.
 func (l *level) stir(p pos, s, next state, why Pour, by being, costs price) bool {
 	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s || !costs.paid() {
 		return false
 	}
+	defer l.b.hush()()
 	if l.get(p) == s { // others have heard of what the hands had no room for
 		l.set(p, next, notify)
+	}
+	what, pours := heardPours[why]
+	if pours {
+		l.noiseAt(what, p, nil, 0) // put down to nobody
+	}
+	if !pours || why == BottleFill { // which is heard as both
+		l.noiseAt(noise.BlockChange, p, nil, next)
 	}
 	return true
 }
@@ -591,6 +636,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	empty := l.b.table.With(s, block.Honey, 0)
+	defer l.b.hush()()
 	switch c.Stack.Item {
 	case k.shears:
 		drops := l.rolled(p, "minecraft:harvest/beehive", c.Stack, s)
@@ -601,6 +647,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		l.set(p, empty, notify)
 		l.scatter(p, drops)
 		l.wearOut(c, 1)
+		l.noiseAt(noise.Shear, p, c.By.Body(), 0)
 	case k.bottle:
 		if !l.swapFor(c, one(k.honeyBottle)) {
 			return refused
@@ -609,6 +656,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		if !l.swap(p, s, empty, notify) { // others have heard of a bottle that found no room
 			return done
 		}
+		l.noiseAt(noise.FluidPickup, p, c.By.Body(), 0)
 	default:
 		return passed
 	}
@@ -629,6 +677,7 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 	drops := l.rolled(p, "minecraft:harvest/beehive", tool, s)
 	l.tapHive(p, s)
 	l.scatter(p, drops)
+	l.noiseAt(noise.Shear, p, nil, 0)
 	return true
 }
 

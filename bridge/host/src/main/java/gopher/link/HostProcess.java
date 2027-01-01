@@ -31,6 +31,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.bukkit.entity.Player;
 
 /** The process of the plugin host: connects to the core and runs its calls until the core lets go. */
@@ -39,6 +41,7 @@ public final class HostProcess implements Calls {
     private static final String REGION = "GOPHER_REGION";
     private static final String DOOR = "GOPHER_DOOR";
     private static final String TOKEN = "GOPHER_TOKEN";
+    private static final String WORLDS = "GOPHER_WORLDS";
     private static final long SERVER_STACK = 16L << 20;
     /** All ticks wait for this thread, so it goes before the others where there is room for them beside it. */
     private static final int SERVER_PRIORITY = 8;
@@ -90,6 +93,7 @@ public final class HostProcess implements Calls {
             String door = environment(DOOR);
             byte[] token = HexFormat.of().parseHex(environment(TOKEN));
             region.doors(channel -> Doorbell.connect(door, token, channel));
+            region.worlds(worlds());
             Path folder = Path.of("").toAbsolutePath();
             Internals.startIfNeeded(loader, folder, PluginJars.all(folder), region);
             host = new HostProcess(new HostRuntime(loader), region,
@@ -103,6 +107,21 @@ public final class HostProcess implements Calls {
             host.main.serve();
         } catch (IOException | RuntimeException | Error e) {
             lost(Exit.CORE_LOST, "The connection to the core ended", e);
+        }
+    }
+
+    /** Everything also works without, only slower. */
+    private static SharedWorlds worlds() {
+        String file = System.getenv(WORLDS);
+        if (file == null || file.isEmpty()) {
+            return null;
+        }
+        try {
+            return SharedWorlds.map(file);
+        } catch (IOException | RuntimeException | LinkageError e) {
+            Logger.getLogger("Gopher").log(Level.WARNING,
+                    "The plugins cannot see the memory of the worlds and have to ask for every block, which is slower", e);
+            return null;
         }
     }
 

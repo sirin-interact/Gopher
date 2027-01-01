@@ -69,7 +69,7 @@ func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r := s.roomOf(e)
 	s.rearm(e, m, OffHand, item.Stack{})
 	if !s.isItem(st, piglinIngot) || m.Baby() {
-		if x.stows(s, e, m, st) {
+		if x.stows(s, e, m, st, d.other) {
 			s.swingsOff(e)
 		}
 		return
@@ -77,16 +77,7 @@ func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.still(r, e, m) {
 		return
 	}
-	to := blockAt(e.Body.Pos)
-	to.X, to.Z = to.X+s.rand.Int32N(2*barterAside+1)-barterAside, to.Z+s.rand.Int32N(2*barterAside+1)-barterAside
-	at := middle(to)
-	way := geom.Vec3{X: at.X - e.Body.Pos.X, Z: at.Z - e.Body.Pos.Z}
-	if o := r.ents.ByID(d.other); alive(o) {
-		way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y - e.Body.Pos.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
-	}
-	way.Y++
-	n := barterThrows / max(math.Sqrt(way.Squared()), boxMargin)
-	speed := overlay(way, n, n, n)
+	speed := s.barterThrow(e, d.other)
 	list := s.roll(e, barterTable, Occasion{})
 	if !s.env.Listener.Bartering(e, st, &list) || !s.still(r, e, m) {
 		return
@@ -95,6 +86,20 @@ func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		s.shed(e, r.Level, s.mouth(e), speed, got)
 	}
 	s.swingsOff(e)
+}
+
+// barterThrow returns the speed with which a piglin throws something to somebody, or anywhere.
+func (s *Entities) barterThrow(e *entity.Entity, who entity.ID) geom.Vec3 {
+	to := blockAt(e.Body.Pos)
+	to.X, to.Z = to.X+s.rand.Int32N(2*barterAside+1)-barterAside, to.Z+s.rand.Int32N(2*barterAside+1)-barterAside
+	at := middle(to)
+	way := geom.Vec3{X: at.X - e.Body.Pos.X, Z: at.Z - e.Body.Pos.Z}
+	if o := s.roomOf(e).ents.ByID(who); alive(o) {
+		way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y - e.Body.Pos.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
+	}
+	way.Y++
+	n := barterThrows / max(math.Sqrt(way.Squared()), boxMargin)
+	return overlay(way, n, n, n)
 }
 
 func (s *Entities) swingsOff(e *entity.Entity) {
@@ -115,6 +120,6 @@ func (x *Piglin) loses(s *Entities, e *entity.Entity, m *Mob, byPlayer bool) {
 	st := m.Gear[OffHand]
 	s.rearm(e, m, OffHand, item.Stack{})
 	if st.Count > 0 && !s.isItem(st, piglinIngot) {
-		x.stows(s, e, m, st)
+		x.stows(s, e, m, st, 0)
 	}
 }

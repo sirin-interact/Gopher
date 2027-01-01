@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
@@ -67,7 +68,7 @@ func TestStructuresOutsideOfTheBorder(t *testing.T) {
 			r.do(func() {
 				l := r.lands[1]
 				l.border.X, l.border.Z, l.border.Size, l.settings.Radius = 0, 0, c.size, c.most
-				r.levels.structures = true
+				l.structures = true
 				r.locator().Locate(l.level, geom.BlockPos{}, c.biome, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { answer <- at })
 			})
 			if at := <-answer; (at != nil) != c.found {
@@ -86,7 +87,7 @@ func TestStructuresOfAWorldThatIsClosedMeanwhile(t *testing.T) {
 	l := r.create(arena("normal"))
 	answer := make(chan *geom.BlockPos, 1)
 	r.do(func() {
-		r.levels.structures = true
+		r.land(l).structures = true
 		r.locator().Locate(l, geom.BlockPos{}, false, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { answer <- at })
 		if err := (realm{r.Game}).Unload(l, true); err != nil {
 			t.Error(err)
@@ -123,7 +124,7 @@ func TestFlatBedrock(t *testing.T) {
 		})
 		r.do(func() {
 			l := r.lands[1].level
-			if r.levels.structures = true; c.layers {
+			if r.lands[1].structures = true; c.layers {
 				r.lands[1].generator = villages
 			}
 			maker, err := r.levels.maker(l.Dim)
@@ -153,6 +154,48 @@ func TestFlatBedrock(t *testing.T) {
 		})
 		r.stop(server.ExitOK)
 	}
+}
+
+// settler is a guide in another process, which knows where players begin.
+type settler struct{ guide }
+
+func (*settler) Parallel() int { return 3 }
+
+func (*settler) Origin(context.Context, *world.Dimension) (geom.ChunkPos, error) {
+	return geom.ChunkPos{X: 40, Z: -3}, nil
+}
+
+func TestFlatBedrockMovesNoSpawn(t *testing.T) {
+	d := newDisk(testData())
+	blocks := d.data.Reg["minecraft:block"].ByKey
+	blocks["minecraft:bedrock"], blocks["minecraft:netherrack"], blocks["minecraft:deepslate"] = blocks["minecraft:stone"], blocks["minecraft:glass"], blocks["minecraft:glass"]
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	r := start(t, d, func(o *Options) {
+		o.Levels, o.Terrain = a, &settler{guide{bedrock: stateOf(d.data, "minecraft:bedrock")}}
+		o.World = func(key.Key, string) World {
+			w := usualWorld()
+			w.FlatBedrock = true
+			return w
+		}
+	})
+	l := r.create(arena("normal"))
+	r.until("the spawn", func() (chosen bool) {
+		r.do(func() { chosen = r.land(l).own.Begun })
+		return chosen
+	})
+	r.do(func() {
+		if at := r.land(l).own.Spawn; at.Chunk() != (geom.ChunkPos{X: 40, Z: -3}) {
+			t.Errorf("the spawn is at %v", at)
+		}
+		maker, err := r.levels.maker(l.Dim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if far, ok := maker.(chunks.Remote); !ok || far.Parallel() != 3 {
+			t.Error("the workers of the server wait for another process")
+		}
+	})
+	r.stop(server.ExitOK)
 }
 
 func TestSnowOfNewLand(t *testing.T) {

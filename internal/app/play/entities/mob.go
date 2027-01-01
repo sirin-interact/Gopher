@@ -67,11 +67,12 @@ type powers struct {
 	known                                 bool
 	rev                                   uint32
 	gravity, step, speed, sight, airspeed float64
+	losses                                losses
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0, m.losses(k)}
 		if k.airspeed != registry.None {
 			p.airspeed = m.Value(k.airspeed)
 		}
@@ -163,6 +164,12 @@ func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }
 func (t *thought) hurt(name key.Key, amount float32) {
 	t.m.rest.hurts = true
 	t.dst = append(t.dst, hurtLater(t.e.ID, t.w.s.Damage(name).Type, amount))
+}
+
+// touched is hurt for a block.
+func (t *thought) touched(block geom.BlockPos, name key.Key, amount float32) {
+	t.m.rest.hurts = true
+	t.dst = append(t.dst, touchedLater(t.e.ID, t.w.s.Damage(name).Type, amount, block))
 }
 
 func (m *Mob) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -407,9 +414,12 @@ func (t *thought) land(f *felt) {
 		if t.w.s.hears&Landings != 0 {
 			m.dropped = fell
 			t.plan(deed{do: comesToGround, at: below})
-		} else if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
-			m.dropped = fell
-			t.hurt(damage, points)
+		} else if damage, points, on := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
+			if m.dropped = fell; damage == stalagmite {
+				t.touched(on, damage, points)
+			} else {
+				t.hurt(damage, points)
+			}
 		} else if fell.dust > 0 {
 			t.plan(deed{do: raisesDust, n: float32(fell.dust)})
 		}
@@ -480,17 +490,17 @@ func (t *thought) bear(f *felt) {
 			t.hurt(inFire, f.flame)
 		}
 		if f.embers > 0 {
-			t.hurt(campfire, f.embers)
+			t.touched(f.ember, campfire, f.embers)
 		}
 		if t.heat > 0 {
-			t.hurt(hotFloor, t.heat)
+			t.touched(soleAt(b.Pos), hotFloor, t.heat)
 		}
 	}
 	if f.spines > 0 {
-		t.hurt(cactus, f.spines)
+		t.touched(f.spine, cactus, f.spines)
 	}
 	if f.thorns > 0 && max(math.Abs(b.Pos.X-t.e.Body.Pos.X), math.Abs(b.Pos.Z-t.e.Body.Pos.Z)) >= scratches {
-		t.hurt(berryBush, f.thorns)
+		t.touched(f.thorn, berryBush, f.thorns)
 	}
 	if t.douses(f.wet || f.snowed) && f.snowed {
 		t.plan(deed{do: meltsSnow, at: middle(f.snow)})
@@ -508,6 +518,10 @@ func (t *thought) douses(wet bool) bool {
 }
 
 const sole = 0.2 // how far below the feet the block is that carries somebody
+
+func soleAt(feet geom.Vec3) geom.BlockPos {
+	return blockAt(geom.Vec3{X: feet.X, Y: feet.Y - sole, Z: feet.Z})
+}
 
 const (
 	sunFire     = 8 * 20
@@ -736,25 +750,36 @@ func (t *thought) crowd() {
 	if t.sleeps || t.m.Dead() || t.m.apart() || t.m.transfixed() {
 		return
 	}
-	budges := t.w.s.budges(t.w.room, t.e, t.m, t.b)
+	budges, known := false, false // known is set as soon as it matters
 	others, vessels, most, pushed := int32(0), int32(0), t.w.room.cramming, t.w.room.set.Pushes
 	ghost := t.m.kind.ghosts
 	if ghost {
 		most = 0
 	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
-		if isVessel(o) && most > 0 { // they push by themselves
+		if o == t.e {
+			return true
+		}
+		stands := pushes(o)
+		ship := !stands && isVessel(o)
+		if !ship && !stands || !t.w.s.shoves(t.e, o) {
+			return true
+		}
+		if ship && most > 0 { // they push by themselves
 			vessels++
 			return others < pushed || others+vessels < most
 		}
-		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
+		if !stands || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
 		m, _ := o.Logic.(*Mob)
 		if ghost && (m == nil || m.kind == nil || m.kind.ghosts) {
 			return true
 		}
-		if others++; others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+		if others++; others <= pushed && !known {
+			budges, known = t.w.s.budges(t.w.room, t.e, t.m, t.b), true
+		}
+		if others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			strength := pushOf(o)
 			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
 				strength = shove // only one of them pushes
@@ -798,7 +823,7 @@ func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
 	}
 	var touched []*entity.Entity
 	r.ents.Around(b.Box(), func(o *entity.Entity) bool {
-		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) {
+		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) && s.shoves(e, o) {
 			touched = append(touched, o)
 		}
 		return int32(len(touched)) < r.set.Pushes
@@ -831,16 +856,18 @@ func (s *Entities) cramped(r *room, e *entity.Entity, box geom.AABB, most int32)
 	if most <= 0 {
 		return false
 	}
-	others, search := int32(0), r.ents.Around
-	if isPlayer(e) { // between whose turns others move
-		search = r.ents.InBox
-	}
-	search(box, func(o *entity.Entity) bool {
-		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) {
+	others := int32(0)
+	count := func(o *entity.Entity) bool {
+		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) && s.shoves(e, o) {
 			others++
 		}
 		return others < most
-	})
+	}
+	if isPlayer(e) { // between whose turns others move
+		r.ents.Near(box, count)
+	} else {
+		r.ents.Around(box, count)
+	}
 	return others >= most
 }
 

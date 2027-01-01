@@ -33,28 +33,13 @@ type vibration struct {
 	owner entity.UUID // of the projectile that did
 }
 
-// keen are the wardens of a level, as they were in a tick.
-type keen struct {
-	list []*entity.Entity
-	seen uint64
-}
-
 // Keen returns the beings of a level that hear noises as sculk does.
 func (s *Entities) Keen(l *tick.Level) []*entity.Entity {
 	r := s.rooms[l.Index]
-	kinds := s.classes["Warden"]
-	if r == nil || !r.has(kinds) {
+	if r == nil {
 		return nil
 	}
-	if k := &r.keen; k.seen != s.clock+1 {
-		k.list, k.seen = k.list[:0], s.clock+1
-		for e := range r.ents.All() {
-			if contains(kinds, e.Type) {
-				k.list = append(k.list, e)
-			}
-		}
-	}
-	return r.keen.list
+	return r.keen.Members()
 }
 
 // Hear tells one of them of a noise. It feels the closest one of a tick. by is who made it, their projectile or nil.

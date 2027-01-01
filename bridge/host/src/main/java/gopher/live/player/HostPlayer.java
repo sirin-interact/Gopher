@@ -470,6 +470,18 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
+    protected final byte[] persistentBytes() {
+        Players current = listedBy;
+        if (current != null && Live.onServerThread() && isInWorld()) {
+            byte[] answer = current.persistentBytes(this);
+            if (answer != null && answer.length > 0) {
+                return answer;
+            }
+        }
+        return super.persistentBytes();
+    }
+
+    @Override
     public World getWorld() {
         if (isInWorld() && Live.players().isCurrent(this)) {
             int id = getEntityId();

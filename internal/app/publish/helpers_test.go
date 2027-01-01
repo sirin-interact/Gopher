@@ -3,6 +3,8 @@ package publish
 import (
 	"context"
 	"fmt"
+	"iter"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -107,7 +109,8 @@ type rig struct {
 	slots   world.Slots
 	lastID  entity.ID
 	rand    *rand.Rand
-	mute    bool // clients that join say nothing yet
+	mute    bool           // clients that join say nothing yet
+	between func(step int) // runs after each step but the last
 }
 
 func newRig(tb testing.TB, workers int, change func(*Options)) *rig {
@@ -164,9 +167,12 @@ func (r *rig) loadAround(l *tick.Level, radius int32) {
 
 func (r *rig) publish() {
 	r.tick.Number++
-	for _, s := range r.steps {
+	for i, s := range r.steps {
 		if n := s.items(&r.tick); n > 0 {
 			r.pool.Do(n, r.pool.Workers(), s.run)
+		}
+		if r.between != nil && i < len(r.steps)-1 {
+			r.between(i)
 		}
 	}
 	if r.net.left.Load() {
@@ -181,6 +187,12 @@ func (r *rig) step() {
 	for _, c := range r.clients {
 		c.read()
 	}
+}
+
+// index gives a level the store of the game, which tells in which chunks somebody has come or left.
+func (r *rig) index(l *tick.Level) *tick.Level {
+	l.Ents = entity.NewIndex(l.Dim.Key)
+	return l
 }
 
 func (r *rig) spawn(l *tick.Level, kind registry.ID, x, z float64) *entity.Entity {
@@ -214,6 +226,21 @@ func (r *rig) leave(c *client) {
 	r.Publisher.Remove(c.Viewer)
 	c.level.Ents.Remove(c.body.ID, entity.Quit)
 	r.clients = slices.DeleteFunc(r.clients, func(o *client) bool { return o == c })
+}
+
+// travel takes a client to another level, or into the same again.
+func (c *client) travel(to *tick.Level) {
+	c.Helper()
+	c.Leave()
+	c.read()
+	if len(c.entities) != 0 {
+		c.Fatalf("%d entities are left after leaving", len(c.entities))
+	}
+	c.reset()
+	c.level.Ents.Remove(c.body.ID, entity.ChangedWorld)
+	c.level, c.body.Dim = to, to.Dim.Key
+	to.Ents.Add(c.body)
+	c.Enter(to)
 }
 
 // settled publishes until nobody waits for chunks.
@@ -287,6 +314,9 @@ func (c *client) known(id int32, m out.Message) *shown {
 			c.own = append(c.own, m)
 			return &shown{meta: map[uint8]any{}}
 		}
+		if c.between != nil { // who was hidden after the frame was made may still be in it, which the game does not mind
+			return &shown{meta: map[uint8]any{}}
+		}
 		c.Fatalf("client %d got %T for the unknown entity %d", c.link.Num, m, id)
 	}
 	return e
@@ -307,7 +337,7 @@ func (c *client) take(m out.Message) {
 		}
 		c.batch = 0
 	case *publishtest.Chunk:
-		if c.batch < 0 && c.awake || c.center == nil || distance(*c.center, m.Pos) > c.view+3 {
+		if c.batch < 0 && c.awake || c.center == nil || c.between == nil && distance(*c.center, m.Pos) > c.view+3 {
 			c.Errorf("chunk %v outside of a batch or too far from %v", m.Pos, c.center)
 		}
 		if c.batch >= 0 {
@@ -402,6 +432,13 @@ func (c *client) set(p geom.BlockPos, s registry.State) {
 	}
 }
 
+func beingsOf(l *tick.Level) iter.Seq[*entity.Entity] {
+	if x, ok := l.Ents.(*entity.Index); ok {
+		return x.All()
+	}
+	return maps.Values(l.Ents.(*publishtest.Store).Entities)
+}
+
 // check compares the client with the server.
 func (c *client) check() {
 	c.Helper()
@@ -416,7 +453,7 @@ func (c *client) check() {
 		}
 	}
 	want := map[int32]bool{}
-	for _, e := range c.level.Ents.(*publishtest.Store).Entities {
+	for e := range beingsOf(c.level) {
 		p := e.Body.Pos.Chunk()
 		if e == c.body || e.Type == markerType || c.chunks[p] == nil || distance(p, center) > testData().Entities[e.Type].TrackRange || c.Hides(e.UUID) || c.isHiddenSpectator(e) || c.isTooHigh(e) {
 			continue

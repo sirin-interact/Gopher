@@ -5,8 +5,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/places"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -18,7 +22,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace"}, name) { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -55,6 +59,36 @@ func TestFieldsOfTheGame(t *testing.T) {
 	})
 }
 
+// TestPluginsHurryPigs takes the ticks that a pig runs faster, and sends cows where only others go.
+func TestPluginsHurryPigs(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		pig, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("pig"), nil, "CUSTOM")
+		if err != nil || pig == nobody {
+			t.Fatalf("no pig: %d, %v", pig, err)
+		}
+		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("lasts", int32(200))); err != nil {
+			t.Error(err)
+		}
+		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(50))); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("too many ticks", core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(201))), ErrArgument)
+		if v, err := core.EntityMeta(pig, "boost"); err != nil || nbt.Format(v) != "{lasts:200,over:50}" {
+			t.Errorf("a pig runs faster for %s, %v", nbt.Format(v), err)
+		}
+		for what, v := range map[string]int32{"joinCaravan": pig, "joinSchool": nobody, "roll": 1} {
+			if did, err := core.EntityOrder(cow, what, v); err != nil || did != int8(0) {
+				t.Errorf("a cow does %s: %v, %v", what, did, err)
+			}
+		}
+		_, err = core.EntityOrder(cow, "joinSchool", int32(999999))
+		r.wantErr("a fish that is gone", err, ErrGone)
+	})
+}
+
 // TestPluginsOverruleTheGame asks for what plugins have said about friction and peaceful worlds.
 func TestPluginsOverruleTheGame(t *testing.T) {
 	r := newRig(t)
@@ -85,6 +119,30 @@ func TestPluginsOverruleTheGame(t *testing.T) {
 			r.wantErr(x.field, core.EntitySetMeta(x.id, x.field, int32(3)), ErrArgument)
 		}
 		r.wantErr("leavesPeace", core.EntitySetMeta(cow, "leavesPeace", int8(1)), ErrUnsupported)
+	})
+}
+
+// TestWhatBeingsTell asks a cow and a player for what the game keeps to itself.
+func TestWhatBeingsTell(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		if err := core.EntitySetMeta(cow, "alone", int32(30)); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("a player alone", core.EntitySetMeta(c.id, "alone", int32(30)), ErrArgument)
+		r.wantErr("a light cow", core.EntitySetMeta(cow, "weight", 0.5), ErrUnsupported)
+		for _, x := range []struct {
+			id    int32
+			field string
+			want  any
+		}{{cow, "alone", int32(30)}, {cow, "weight", 0.08}, {cow, "gills", int8(0)}, {c.id, "weight", 0.08}, {c.id, "gills", int8(0)}} {
+			if v, err := core.EntityMeta(x.id, x.field); err != nil || v != x.want {
+				t.Errorf("%s of %d is %v, %v, want %v", x.field, x.id, v, err, x.want)
+			}
+		}
 	})
 }
 
@@ -132,6 +190,105 @@ func TestDeeds(t *testing.T) {
 	if m := last[*out.HurtTilt](c); m == nil || m.ID != c.id || m.Yaw != 90 {
 		t.Errorf("the client hears nothing of the tilt: %v", m)
 	}
+}
+
+// TestDeedsOfProjectiles lets plugins hit somebody and set something off.
+func TestDeedsOfProjectiles(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		shoot := func(name string) int32 {
+			t.Helper()
+			id, err := core.WorldSpawn(r.here(3, 9, 3), r.typeOf(name), nil, "CUSTOM")
+			if err != nil || id == nobody {
+				t.Fatalf("no %s: %d, %v", name, id, err)
+			}
+			return id
+		}
+		cow, trident := r.spawnCow(r.here(9, 1, 9)), shoot("trident")
+		if v, err := core.EntityMeta(trident, "tridentDamage"); err != nil || v != 8.0 {
+			t.Errorf("a trident does %v, %v", v, err)
+		}
+		if err := core.EntitySetMeta(trident, "tridentDamage", 3.0); err != nil {
+			t.Error(err)
+		}
+		if v, err := core.EntityOrder(trident, "hit", cow); err != nil || v != int8(1) {
+			t.Errorf("a trident hits: %v, %v", v, err)
+		}
+		if v, err := core.EntityGetNumber(cow, uint16(NumHealth)); err != nil || v != 7 {
+			t.Errorf("a cow has %v left, %v", v, err)
+		}
+		if v, err := core.EntityOrder(shoot("splash_potion"), "goOff", nil); err != nil || v != int8(1) {
+			t.Errorf("a potion goes off: %v, %v", v, err)
+		}
+		if v, err := core.EntityOrder(trident, "goOff", nil); err != nil || v != int8(0) {
+			t.Errorf("a trident goes off: %v, %v", v, err)
+		}
+		_, err := core.EntityOrder(c.id, "hit", cow)
+		r.wantErr("a player is thrown at a cow", err, ErrUnsupported)
+		_, err = core.EntityOrder(trident, "hit", int32(999999))
+		r.wantErr("nobody is hit", err, ErrGone)
+	})
+}
+
+// TestWorkplacesThatAreTaken: plugins also look for those that a villager has, or for those that still have room.
+func TestWorkplacesThatAreTaken(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core, l := r.api.Core(), r.levels[0]
+		r.entities.LandArrives(l, l.Blocks.Column(geom.ChunkPos{}))
+		composter := r.data.Blocks[r.data.ID("minecraft:block", "minecraft:composter")].Default
+		near, distant := geom.BlockPos{X: 2, Y: 7, Z: 2}, geom.BlockPos{X: 6, Y: 7, Z: 2}
+		for _, at := range []geom.BlockPos{near, distant} {
+			if _, ok := l.Blocks.Set(at, composter); !ok {
+				t.Fatal("there is no land")
+			}
+		}
+		for _, taken := range []bool{false, true} {
+			free, busy := []geom.BlockPos{near, distant}, []geom.BlockPos(nil)
+			if taken {
+				if !r.entities.Places(l).Take(near, ^places.Kinds(0)) {
+					t.Error("nobody can take the composter")
+				}
+				free, busy = free[1:], free[:1]
+			}
+			for occupancy, want := range map[string][]geom.BlockPos{"": {near, distant}, "free": free, "taken": busy} {
+				v, err := core.WorldFind(r.here(0, 5, 0), "interests", nbt.NewCompound().Put("names", nbt.NewList(nbt.String, "minecraft:farmer")).Put("occupancy", occupancy))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var found []geom.BlockPos
+				for _, x := range v.(*nbt.List).Items {
+					at, _ := x.(*nbt.Compound).Get("pos")
+					p := at.([]int32)
+					found = append(found, geom.BlockPos{X: p[0], Y: p[1], Z: p[2]})
+				}
+				if !slices.Equal(found, want) {
+					t.Errorf("with one taken %t, %q: found %v, not %v", taken, occupancy, found, want)
+				}
+			}
+		}
+	})
+}
+
+// rack has datapacks that nobody reads.
+type rack struct {
+	DataFiles
+	packs []cmds.Pack
+}
+
+func (r rack) Packs(bool) []cmds.Pack { return r.packs }
+
+func TestDatapacksNameTheirExperiments(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		r.api.game.Data = rack{packs: []cmds.Pack{{Name: "vanilla"}, {Name: "file/carts", Features: []key.Key{"minecraft:minecart_improvements", "my:own"}}}}
+		list, err := r.api.Core().DataPacks(false)
+		if err != nil || len(list) != 2 || len(list[0].Features) != 0 || !slices.Equal(list[1].Features, []string{"minecraft:minecart_improvements", "my:own"}) {
+			t.Errorf("the plugins see %+v, %v", list, err)
+		}
+	})
 }
 
 // TestSearches looks for blocks around a place.

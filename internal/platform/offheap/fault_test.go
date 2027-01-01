@@ -51,7 +51,7 @@ func TestMissingMemoryFaults(t *testing.T) {
 }
 
 func TestLargestArena(t *testing.T) {
-	a, err := New[world.Class, world.Ref](MaxLimit, nil)
+	a, err := open(MaxLimit, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

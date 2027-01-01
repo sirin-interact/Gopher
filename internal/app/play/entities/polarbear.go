@@ -91,9 +91,14 @@ func bearRemembers(rank int8) goal {
 		if o == nil {
 			return false
 		}
-		if l := LivingOf(o); l == nil || l.Dead() {
+		if l := LivingOf(o); l == nil || l.Dead() && t.w.s.rule(t.w.room.Level, "minecraft:forgive_dead_players") {
 			x.calmsDown()
 			return false
+		}
+		if isPlayer(o) && t.blamesAll() {
+			if o = t.anyone(); o == nil {
+				return false
+			}
 		}
 		if reach := t.sight(); t.chooses(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
 			return false

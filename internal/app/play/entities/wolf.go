@@ -135,13 +135,13 @@ func wolfStrikes(t *thought) bool {
 	return by != nil && !t.w.s.Types.Info(by.Type).Is("Llama") && !t.w.s.sided(t.w.room, t.e, t.m, by)
 }
 
-// wolfFears reports whether a wolf runs from a llama. The strongest ones always win.
+// wolfFears reports whether a wolf runs from a llama. The two strongest kinds always win.
 func (f *petFinds) wolfFears(t *thought, o *entity.Entity) bool {
 	strength := int32(0)
 	if int(f.strength) < len(o.Meta) {
 		strength, _ = o.Meta[f.strength].(int32)
 	}
-	return o.ID != t.m.mind.target && strength > t.m.mind.dice.below(llamaStrongest)
+	return o.ID != t.m.mind.target && strength >= t.m.mind.dice.below(llamaStrongest)
 }
 
 // wolfGuards is guards, but where the game says so wolves do not mind that a hot cube has burned their owner.
@@ -296,7 +296,7 @@ func wolfHatesAll(t *thought) bool {
 func wolfRages(rank int8) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Wolf)
-		if x.Until == calm || !x.grudge || t.m.mind.dice.below(huntOdds) != 0 || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
+		if x.Until == calm || !x.grudge || x.anyone || t.m.mind.dice.below(huntOdds) != 0 || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 			return false
 		}
 		o := t.chooses(t.w.room.owner(&x.enemy, x.At))

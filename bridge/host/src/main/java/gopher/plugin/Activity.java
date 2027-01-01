@@ -97,11 +97,18 @@ public final class Activity {
     }
 
     public void leave() {
+        leave(null);
+    }
+
+    void leave(HostListener listener) {
         if (Thread.currentThread() != serverThread) {
             return;
         }
         depth--;
         long now = clock.getAsLong();
+        if (listener != null) {
+            listener.took(now - since[depth]);
+        }
         if (ledger != null) {
             ledger.leave(now);
         }

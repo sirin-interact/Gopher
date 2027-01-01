@@ -77,26 +77,32 @@ func tickCatalyst(l *level, p pos, s state) {
 	}
 }
 
-// Dies lets a catalyst near take the experience of somebody who has died. It reports whether one did.
+// Dies lets the nearest catalyst take the experience of somebody who has died. It reports whether one did.
 func (b *Blocks) Dies(l *tick.Level, at geom.Vec3, points int32) bool {
 	lvl := b.of(l)
 	if len(lvl.ears) == 0 {
 		return false
 	}
 	here := block.At(at)
+	var nearest *ear
+	best := math.Inf(1)
 	for z := here.Z>>4 - 1; z <= here.Z>>4+1; z++ {
 		for x := here.X>>4 - 1; x <= here.X>>4+1; x++ {
 			for _, e := range lvl.ears[geom.ChunkPos{X: x, Z: z}] {
-				d, ok := e.entity.Data.(*catalyst)
-				if !ok || lvl.entity(e.at) != e.entity || gap(e.at, here) > sensorReach*sensorReach {
+				if _, ok := e.entity.Data.(*catalyst); !ok || lvl.entity(e.at) != e.entity || gap(e.at, here) > sensorReach*sensorReach {
 					continue
 				}
-				lvl.bloom(e, d, block.At(geom.Vec3{X: at.X, Y: at.Y + 0.5, Z: at.Z}), points)
-				return true
+				if far := block.Middle(e.at).Minus(at).Squared(); far < best {
+					nearest, best = e, far
+				}
 			}
 		}
 	}
-	return false
+	if nearest == nil {
+		return false
+	}
+	lvl.bloom(nearest, nearest.entity.Data.(*catalyst), block.At(geom.Vec3{X: at.X, Y: at.Y + 0.5, Z: at.Z}), points)
+	return true
 }
 
 func (l *level) bloom(e *ear, d *catalyst, from pos, points int32) {

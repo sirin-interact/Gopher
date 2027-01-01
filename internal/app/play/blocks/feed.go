@@ -212,9 +212,9 @@ func (l *level) oneOf(tag key.Key, fallback state) state {
 	return l.b.table.Default(ids[l.b.rand.IntN(len(ids))])
 }
 
-// feedNetherrack lets the nylium beside it take over.
+// feedNetherrack lets the nylium beside it take over, where nothing above takes away any light.
 func feedNetherrack(l *level, p pos, s state, by Player) bool {
-	if l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.SolidRender) {
+	if l.b.table.Info(l.get(block.Next(p, geom.Up))).Dampening > 0 {
 		return false
 	}
 	var near []state
@@ -372,9 +372,11 @@ func feedPickle(l *level, p pos, s state, by Player) bool {
 			if max(x, -x)+max(z, -z) > 2 || x == 0 && z == 0 {
 				continue
 			}
-			at := block.Add(p, x, r.Int32N(3)-1, z)
-			if there := l.get(at); r.IntN(6) == 0 && l.b.is(there, l.b.known.water) && t.Fluid(there).Source && onReef(at) {
-				changes = append(changes, Change{at, t.Put(t.With(s, block.Pickles, 1+r.IntN(4)), block.Waterlogged, true)})
+			for y := int32(-1); y <= 0; y++ {
+				at := block.Add(p, x, y, z)
+				if there := l.get(at); l.b.is(there, l.b.known.water) && t.Fluid(there).Source && onReef(at) && r.IntN(6) == 0 {
+					changes = append(changes, Change{at, t.Put(t.With(s, block.Pickles, 1+r.IntN(4)), block.Waterlogged, true)})
+				}
 			}
 		}
 	}

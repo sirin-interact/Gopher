@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -246,6 +247,25 @@ func TestCatalystsWakeUpWhileOthersSpread(t *testing.T) {
 	}
 }
 
+// Measured: the nearest of several catalysts blooms, in whatever order and chunk they stand.
+func TestTheNearestCatalystBlooms(t *testing.T) {
+	d := readyVersion(t)
+	for _, x := range [][2]int32{{2, 5}, {5, 2}, {-2, 5}, {5, -2}, {2, -5}, {-5, 2}, {1, 8}, {8, 1}} {
+		for _, border := range []int32{0, 14} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			near, far := p3(border+x[0], 1, 0), p3(border+x[1], 1, 0)
+			s.put(near, "sculk_catalyst")
+			s.put(far, "sculk_catalyst")
+			if x[0]*x[0] > x[1]*x[1] {
+				near, far = far, near
+			}
+			if !s.b.Dies(s.l.Level, geom.Vec3{X: float64(border) + 0.5, Y: 1, Z: 0.5}, 5) || !s.is(near, block.Bloom) || s.is(far, block.Bloom) {
+				t.Errorf("at %v from a death at %d the one at %v does not bloom alone", x, border, near.X)
+			}
+		}
+	}
+}
+
 func TestCalibratedSensorsChoose(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s := sculkScene(t, d)
@@ -466,5 +486,88 @@ func TestHooksAreHeard(t *testing.T) {
 		hears("no cow any more", noise.BlockDeactivate)
 		s.put(p3(0, 1, 5), "air")
 		hears("a lost hook", noise.BlockDetach)
+	})
+}
+
+func TestPluginsMakeNoise(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		at, from := p3(0, 1, 0), p3(4, 1, 0)
+		s.put(at, "sculk_sensor")
+		if _, ok := s.b.Order(s.l.Level, from, "noise", nbt.NewCompound().Put("x", 4.5)); ok {
+			t.Error("there is a noise without a name")
+		}
+		step := nbt.NewCompound().Put("event", int32(d.ID(gameEvents, "minecraft:step"))).Put("by", int32(-1)).Put("x", 4.5).Put("y", 1.0).Put("z", 0.5)
+		if _, ok := s.b.Order(s.l.Level, from, "noise", step); !ok {
+			t.Fatal("nobody makes the noise")
+		}
+		s.until(10, "the sensor hears it", func() bool { return s.power(at) > 0 })
+	})
+}
+
+// Measured: most of what hands change is felt, but not the parts of redstone that only get another setting.
+func TestSomeHandsAreNotFelt(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, x := range []struct {
+			block, item string
+			want        []noise.Event
+		}{
+			{"repeater", "", nil}, {"comparator", "", nil}, {"redstone_wire", "", nil}, {"redstone_ore", "", nil}, {"end_portal_frame", "ender_eye", nil},
+			{"note_block", "", []noise.Event{noise.NoteBlock}}, {"daylight_detector", "", []noise.Event{noise.BlockChange}}, {"lever[face=floor]", "", []noise.Event{noise.BlockActivate}},
+		} {
+			if _, err := d.ParseState(x.block); err != nil {
+				continue
+			}
+			s := sculkScene(t, d)
+			s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+			at, b := p3(0, 1, 0), s.player()
+			s.put(at, x.block)
+			if x.item != "" {
+				if d.ID("minecraft:item", key.MC(x.item)) == registry.None {
+					continue
+				}
+				b.hold(x.item, 1)
+			}
+			s.run(20)
+			s.crowd.heard = nil
+			before := s.l.get(at)
+			b.click(at, geom.Up)
+			s.run(30)
+			if s.l.get(at) == before && x.block != "redstone_ore" {
+				t.Errorf("a click does nothing to %s", x.block)
+			}
+			want := []registry.ID(nil)
+			for _, e := range x.want {
+				want = append(want, s.b.noises[e])
+			}
+			if !slices.Equal(slices.Compact(s.crowd.heard), want) {
+				t.Errorf("hands at %s: %v is heard, want %v", x.block, s.crowd.heard, want)
+			}
+		}
+	})
+}
+
+// Measured: since 26.4 sculk feels what water and lava carry off.
+func TestBlocksAreFeltCarriedOff(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, fluid := range []string{"water", "lava"} {
+			s := sculkScene(t, d)
+			s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+			at := p3(0, 1, 0)
+			for _, side := range block.Sides {
+				s.put(block.Next(at, side), "stone")
+			}
+			s.put(at, "torch")
+			s.run(20)
+			s.crowd.heard = nil
+			s.put(p3(0, 2, 0), fluid)
+			s.run(60)
+			if s.name(at) != fluid {
+				t.Fatalf("there is %s", s.name(at))
+			}
+			if heard := slices.Contains(s.crowd.heard, s.b.noises[noise.BlockDestroy]); heard != (d.Version.Protocol >= showsAll) {
+				t.Errorf("a torch in %s is heard: %v", fluid, heard)
+			}
+		}
 	})
 }

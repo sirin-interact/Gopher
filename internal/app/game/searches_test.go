@@ -62,7 +62,7 @@ func TestPluginsDecideAboutSearches(t *testing.T) {
 			r.do(func() {
 				change = c.change
 				l := r.lands[1].level
-				r.levels.structures = true
+				r.lands[1].structures = true
 				if eye {
 					r.seek(l, geom.BlockPos{Y: 5}, "minecraft:rare", func(at *geom.BlockPos) { answer <- at })
 				} else {

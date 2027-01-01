@@ -235,6 +235,9 @@ func (a *API) worldField(name string) worldField {
 			return nbt.NewCompound()
 		}}
 	}
+	if clock, ok := strings.CutPrefix(name, clockField); ok {
+		return a.clockOf(key.Key(clock))
+	}
 	if a.game.Encounters == nil {
 		return worldFields[name]
 	}
@@ -290,13 +293,8 @@ var worldFields = map[string]worldField{
 			a.game.Difficulty.SetDifficulty(l, uint8(v))
 		}),
 	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
-	"hardcore": flagField(func(a *API, _ *tick.Level) bool { return a.levelInfo().Hardcore },
-		func(a *API, _ *tick.Level, on bool) {
-			a.levelInfo().Hardcore = on
-			if l, err := a.level(0); err == nil { // it may be hard from now on, which clients have to know
-				a.game.Difficulty.SetDifficulty(l, a.game.Difficulty.Difficulty(l))
-			}
-		}),
+	"hardcore": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.Hardcore(l) },
+		func(a *API, l *tick.Level, on bool) { a.game.Worlds.SetHardcore(l, on) }),
 	"pvp": flagField(func(a *API, l *tick.Level) bool { return a.game.Rules.Rule(l, rulePVP) != 0 },
 		func(a *API, l *tick.Level, on bool) { a.game.Rules.SetRule(l, rulePVP, int32(truth(on))) }),
 	"autoSave": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.AutoSave(l) },
@@ -330,6 +328,9 @@ var worldFields = map[string]worldField{
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 	"bossBars":           {get: (*API).barNames},
+	"dimension":          {get: (*API).dimension},
+	"defaultClock":       {get: (*API).defaultClock},
+	"noise":              {set: makeNoise},
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {
@@ -382,13 +383,8 @@ func (a *API) generated(l *tick.Level, at geom.ChunkPos) (any, error) {
 }
 
 func (a *API) spawnField(l *tick.Level) any {
-	at, look := a.spawnOf(l)
+	at, look := a.game.Worlds.Spawn(l)
 	return nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).Put("yaw", look.Yaw).Put("pitch", look.Pitch)
-}
-
-func (a *API) spawnOf(l *tick.Level) (geom.BlockPos, geom.Rot) {
-	about := a.game.Worlds.About(l)
-	return about.Spawn, about.Look
 }
 
 func (a *API) setSpawnField(l *tick.Level, v any) bool {
@@ -531,6 +527,19 @@ var serverFields = map[string]serverField{
 		}
 		return ok
 	}},
+	"respawnWorld": {func(a *API) any {
+		if l := a.game.Worlds.Haven(); l != nil {
+			return int32(l.Index)
+		}
+		return int32(0)
+	}, func(a *API, v any) bool {
+		n, ok := nbt.AsInt32(v)
+		l, err := a.level(n)
+		if ok = ok && err == nil; ok {
+			a.game.Worlds.SetHaven(l)
+		}
+		return ok
+	}},
 	"motd": {func(a *API) any {
 		if a.motd != nil {
 			return *a.motd
@@ -550,6 +559,7 @@ var serverFields = map[string]serverField{
 	"allowFlight":        {get: settingFlag(func(s *session.Settings) bool { return s.AllowFlight })},
 	"secureChat":         {get: func(a *API) any { return truth(a.game.Sessions.Enforced()) }},
 	"tickTimes":          {get: func(a *API) any { return a.opt.Loop.TickTimes() }},
+	"ticking":            {get: func(a *API) any { return truth(a.opt.Loop.Ticking()) }},
 	"level":              {get: func(a *API) any { return a.levelInfo().Name }},
 	"hardcore":           {get: func(a *API) any { return truth(a.levelInfo().Hardcore) }},
 	"port":               {get: ownSetting(func(p Properties) any { return p.Port })},
@@ -582,6 +592,24 @@ func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
 		}
 		return ok
 	}
+}
+
+// ServerSettings takes a snapshot for the typed Bukkit getters in one call.
+// ServerGet remains available to callers that ask for a field by name.
+func (o ops) ServerSettings() (ServerSettings, error) {
+	a := o.api
+	p, s, level := a.game.Properties(), a.game.Sessions.Settings(), a.levelInfo()
+	if a.motd != nil {
+		p.MOTD = *a.motd
+	}
+	return ServerSettings{
+		Level: level.Name, Ip: p.IP, Motd: p.MOTD, ListenPort: p.Port,
+		MaxPlayers: int32(s.Max), IdleTimeout: int32(s.IdleTimeout.Minutes()), PauseWhenEmpty: p.PauseAfter,
+		SpawnProtection: p.SpawnProtection, ViewDistance: s.View, SimulationDistance: s.Simulation, GameMode: p.Mode,
+		Whitelist: s.Whitelist, EnforceWhitelist: p.EnforceWhitelist, OnlineMode: s.Online,
+		SecureChat: a.game.Sessions.Enforced(), ProxyOnlineMode: p.ProxyOnline, Velocity: p.Velocity, Bungee: p.Bungee,
+		Paused: p.Paused, Hardcore: level.Hardcore, AllowFlight: s.AllowFlight, AllowNether: p.AllowNether, AllowEnd: p.AllowEnd,
+	}, nil
 }
 
 func (o ops) ServerGet(field string) (any, error) {

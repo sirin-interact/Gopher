@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -35,6 +36,7 @@ import (
 // Loop is what the API needs from the tick engine.
 type Loop interface {
 	TickTimes() []int64
+	Ticking() bool // the worlds are at work
 	Post(f func())
 	TryReenter(f func()) bool
 	// WaitFor says in the log what everybody waits for when it takes long.
@@ -50,7 +52,9 @@ type Options struct {
 	// Host returns the plugin host as it is now. Touch counts a change of a section, see pluginhost.Host.
 	Host  func() Host
 	Touch func(world, x, y, z int32) uint32
-	Log   tick.Logger
+	// Worlds lists the loaded chunks of all worlds for the plugin host, which then reads blocks without an op. It may be nil.
+	Worlds *world.Directory
+	Log    tick.Logger
 }
 
 // Game is what the plugins act on. Blocks, Effects, Private, Recipes and Statistic may be nil, then their ops answer ErrUnsupported.
@@ -135,7 +139,14 @@ type Worlds interface {
 	Unload(l *tick.Level, save bool) error
 	// Save writes everything in a world. Without flush it does not wait for the chunks.
 	Save(l *tick.Level, flush bool) error
+	// Haven is where players come back who have no bed, nil while no world is open. SetHaven does not wait for the spawn of a new world.
+	Haven() *tick.Level
+	SetHaven(*tick.Level)
 	About(*tick.Level) About
+	// Spawn waits for that of a new world, which may still be looked for.
+	Spawn(*tick.Level) (geom.BlockPos, geom.Rot)
+	// Seeking returns what is closed when that is known, nil when nobody looks for it.
+	Seeking(*tick.Level) <-chan struct{}
 	// Values returns what plugins keep with a world, nil when there is nothing.
 	Values(*tick.Level) *nbt.Compound
 	SetValues(*tick.Level, *nbt.Compound)
@@ -144,6 +155,9 @@ type Worlds interface {
 	SetReach(l *tick.Level, view, simulation int32)
 	AutoSave(*tick.Level) bool
 	SetAutoSave(l *tick.Level, on bool)
+	// Hardcore is a setting of each world that a plugin has made, and one for all worlds of the level.
+	Hardcore(*tick.Level) bool
+	SetHardcore(l *tick.Level, on bool)
 }
 
 type About struct {
@@ -153,8 +167,8 @@ type About struct {
 	Seed   int64
 	Folder string
 	Type   string // of the land: normal, flat, large_biomes or amplified
-	Spawn  geom.BlockPos
-	Look   geom.Rot
+
+	Structures, BonusChest bool // whether new land gets them
 }
 
 // Properties are settings of the server that nothing else in the game knows.
@@ -290,7 +304,8 @@ type API struct {
 	chores       chores
 	readings     map[int64]rereading
 	lastReading  int64
-	motd         *string // that a plugin has set
+	motd         *string          // that a plugin has set
+	ambience     *ambience.Reader // nil until a plugin asks what a world is like
 
 	counts       countReports
 	revisions    revisions

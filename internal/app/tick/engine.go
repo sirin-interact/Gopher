@@ -63,6 +63,7 @@ type Engine struct {
 	ended             chan struct{}
 
 	tick     Tick
+	at       Phase // of the tick under way, PhaseIdle between two
 	due      time.Duration
 	free     time.Duration // until when posted functions may run, 0 during a tick
 	exact    bool          // somebody would notice a late tick
@@ -172,6 +173,10 @@ func (e *Engine) Detour(f func()) { e.detour = f }
 // InParallel reports whether workers are running, which is when nothing may fire events.
 func (e *Engine) InParallel() bool { return e.fanned.Load() }
 
+// Ticking reports whether the worlds are at work. Messages of clients and the tasks of plugins have their turn before that, and what has
+// changed is sent afterwards. Tick goroutine only.
+func (e *Engine) Ticking() bool { return e.at >= PhaseSerial && e.at <= PhaseCommit }
+
 // Progress changes whenever the tick goroutine gets on, at least once per tick.
 func (e *Engine) Progress() uint64 { return e.progress.Load() }
 
@@ -220,6 +225,7 @@ func (e *Engine) step() {
 	e.pace.begin(t)
 	e.lap = t.Start
 	for p := PhaseInput; p <= PhaseEnd && e.detour == nil; p++ {
+		e.at = p
 		e.enter(&phaseNames[p])
 		e.phase(p, t)
 		e.Serve()
@@ -227,6 +233,7 @@ func (e *Engine) step() {
 		e.meter.phase[p] = now - e.lap
 		e.lap = now
 	}
+	e.at = PhaseIdle
 	e.worked = e.lap - t.Start
 	e.meter.record(e.worked + e.meter.phase[PhaseIdle])
 	e.dismiss()

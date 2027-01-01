@@ -6,7 +6,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-const zoglinBabies = 0.2
+const (
+	zoglinBabies    = 0.2
+	zoglinBabyWorth = 5 // no more than a grown one
+)
 
 // Zoglin is what only zoglins have.
 type Zoglin struct {
@@ -31,13 +34,19 @@ func zoglins(lore *netherLore) *species {
 			}
 		},
 		spares: func(t *thought, o *entity.Entity) bool { return t.hoglinLedBy(o) },
-		sound:  netherVoice("zoglin", netherMood, "ambient", "angry", "attack", "hurt", "death"),
+		pays: func(_ *Entities, m *Mob) int32 {
+			if m.Baby() {
+				return zoglinBabyWorth
+			}
+			return usually
+		},
+		sound: netherVoice("zoglin", netherMood, "ambient", "angry", "attack", "hurt", "death"),
 	}
 	return k
 }
 
-// zoglinPicks chooses whom a zoglin hunts: who has struck it, or the closest one of nearly everybody that it saw in its last look. One
-// that carries somebody hunts nobody.
+// zoglinPicks chooses whom a zoglin hunts: who has struck it, or the closest one of nearly everybody that it saw in its last look,
+// which may be whoever it carries.
 func zoglinPicks(t *thought, lore *netherLore) {
 	x := t.m.Nature.(*Zoglin)
 	if around, _ := x.wakes(t); around {
@@ -51,7 +60,7 @@ func zoglinPicks(t *thought, lore *netherLore) {
 	x.hunts(t, func(t *thought) (*entity.Entity, Aim) {
 		o := t.known(t.m.Nature.(*Zoglin).near)
 		switch {
-		case o == nil || len(t.e.Riders) > 0:
+		case o == nil:
 			return nil, ""
 		case isPlayer(o):
 			return o, AtPlayer

@@ -52,7 +52,7 @@ func TestMapsOfVillagers(t *testing.T) {
 		r.do(func() {
 			l := r.lands[1]
 			l.border.X, l.border.Z, l.border.Size = 0, 0, c.size
-			r.levels.structures = true
+			l.structures = true
 			empty := item.Stack{Item: r.items.Item("minecraft:map"), Count: 1}
 			st = r.wild().Chart(l.level, geom.BlockPos{X: 5}, empty, loot.Treasure{Destination: "a", Radius: 5, Fresh: true})
 			if leads := r.atlas.Of(st) != nil; leads != c.leads {

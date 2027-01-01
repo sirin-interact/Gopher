@@ -168,11 +168,16 @@ func (p *Player) stands() bool {
 		return true
 	}
 	at, found := p.body.Body.Pos, false
-	below := geom.AABB{Min: geom.Vec3{X: at.X - 0.3, Y: at.Y - reachDown, Z: at.Z - 0.3}, Max: geom.Vec3{X: at.X + 0.3, Y: at.Y, Z: at.Z + 0.3}}
-	p.level.Ents.InBox(below, func(e *entity.Entity) bool {
+	other := func(e *entity.Entity) bool {
 		found = e != p.body
 		return !found
-	})
+	}
+	below := geom.AABB{Min: geom.Vec3{X: at.X - 0.3, Y: at.Y - reachDown, Z: at.Z - 0.3}, Max: geom.Vec3{X: at.X + 0.3, Y: at.Y, Z: at.Z + 0.3}}
+	if x, ok := p.level.Ents.(*entity.Index); ok {
+		x.Within(below, other) // no worker reads the store during a turn
+	} else {
+		p.level.Ents.InBox(below, other)
+	}
 	return found
 }
 
@@ -402,7 +407,7 @@ func (w *walk) end(p *Player) {
 		p.viewer.Send(&out.Position{ID: w.pending, Pos: p.body.Body.Pos, Rot: p.body.Body.Rot})
 	}
 	riding := p.body.Vehicle != 0
-	if !riding && (!w.floating || p.stands()) || p.mode == spectator || p.s.Settings().AllowFlight || p.s.opt.Game.Floats(p.level, p.body) {
+	if p.mode == spectator || p.s.Settings().AllowFlight || !riding && (!w.floating || p.stands()) || p.s.opt.Game.Floats(p.level, p.body) {
 		w.airborne = 0
 		return
 	}

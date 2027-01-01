@@ -274,11 +274,9 @@ func NBT(check Shape) Shape {
 				e.want("nbt", v)
 				return
 			}
-			at := len(e.B)
-			if check.Write(e, v); e.strict || e.err != nil {
+			if e.check(check, v); e.strict || e.err != nil {
 				return
 			}
-			e.B = e.B[:at]
 			e.NBT(v)
 		},
 		func(d *Decoder) any {

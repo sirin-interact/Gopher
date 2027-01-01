@@ -354,6 +354,18 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		arrives(front)
 		l.putMoving(front, t.With(t.Turn(l.b.known.mover, facing), block.Type, t.Get(head, block.Type)), &movingData{state: head, facing: facing, extending: true, source: true}, rigid|moved|sealed)
 	}
+	// Those beside see that something comes as soon as it is on its way, as observers do.
+	seen := func(at pos) {
+		if now := l.get(at); l.kind(now).is(movingPiston) {
+			l.reshapeAround(at, now, 0, deepest-1)
+		}
+	}
+	for i := len(push) - 1; i >= 0 && !l.settings.DoublingPistons; i-- {
+		seen(block.Next(push[i], way))
+	}
+	if extend {
+		seen(front)
+	}
 	was := func(at pos) state { return states[slices.Index(push, at)] }
 	for _, at := range left {
 		old := was(at)

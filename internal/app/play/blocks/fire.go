@@ -5,18 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
-func (b *Blocks) odds(s state) (ignite, burn int) {
-	if b.table.Is(s, block.Waterlogged) {
-		return 0, 0
-	}
-	info := &b.data.Blocks[b.table.Block(s)]
-	return int(info.IgniteOdds), int(info.BurnOdds)
-}
-
-func (b *Blocks) burns(s state) bool {
-	ignite, _ := b.odds(s)
-	return ignite > 0
-}
+func (b *Blocks) burns(s state) bool { return b.rates[s].ignite > 0 }
 
 // fireAt returns the fire that would burn at a place.
 func (l *level) fireAt(p pos) state {
@@ -77,9 +66,7 @@ func tickFire(l *level, p pos, s state) {
 	t, r := l.b.table, l.b.rand
 	if !l.kind(s).stands(l, p, s) {
 		l.remove(p, notify)
-		if l.get(p) == s {
-			return
-		}
+		return // the old fire must not age or spread after its removal
 	}
 	under := l.get(block.Next(p, geom.Down))
 	eternal := t.In(under, l.infiniburn)
@@ -132,13 +119,14 @@ func (l *level) spreadFire(p pos, s state, age int, humid bool) {
 					continue
 				}
 				at := block.Add(p, x, y, z)
-				if !l.air(at) || !l.loaded(at) {
+				old, loaded := l.world.Get(at)
+				if !loaded || !l.b.rates[old].air {
 					continue
 				}
 				fuel := 0
 				for side := geom.Down; side <= geom.East; side++ {
-					ignite, _ := l.b.odds(l.get(block.Next(at, side)))
-					fuel = max(fuel, ignite)
+					ignite := l.b.rates[l.get(block.Next(at, side))].ignite
+					fuel = max(fuel, int(ignite))
 				}
 				if fuel == 0 {
 					continue
@@ -155,7 +143,6 @@ func (l *level) spreadFire(p pos, s state, age int, humid bool) {
 					continue
 				}
 				next := t.With(l.fireAt(at), block.Age, min(15, age+r.IntN(5)/4))
-				old := l.get(at)
 				if l.b.env.Listener.Igniting(l.place(at, old), BySpread, nil, p) && l.get(at) == old {
 					l.turn(at, old, next, Spreads, p)
 				}
@@ -168,7 +155,7 @@ func (l *level) spreadFire(p pos, s state, age int, humid bool) {
 func (l *level) burn(p, from pos, odds, age int) {
 	t, r := l.b.table, l.b.rand
 	s := l.get(p)
-	_, burn := l.b.odds(s)
+	burn := int(l.b.rates[s].burn)
 	if burn == 0 || r.IntN(odds) >= burn {
 		return
 	}
@@ -189,6 +176,9 @@ func (l *level) burn(p, from pos, odds, age int) {
 }
 
 func (l *level) rainsNear(p pos) bool {
+	if !l.b.env.Sky.Raining(l.Level) {
+		return false
+	}
 	if l.rainsOn(p) {
 		return true
 	}

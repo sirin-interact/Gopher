@@ -34,6 +34,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Banner;
 import org.bukkit.block.Barrel;
+import org.bukkit.block.Bell;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
@@ -305,8 +306,8 @@ final class StateChecks {
     public static void lecternsHaveOnlySoManyPages() {
         needsPack();
         Block block = fresh(25, Material.LECTERN);
-        inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
         for (boolean snapshot : new boolean[] {true, false}) {
+            inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
             Lectern lectern = (Lectern) block.getState(snapshot);
             lectern.setPage(2);
             same(2, lectern.getPage());
@@ -464,6 +465,21 @@ final class StateChecks {
         Banner banner = (Banner) fresh(5, Material.WHITE_BANNER).getState();
         same(DyeColor.WHITE, banner.getBaseColor());
         same(List.of(), banner.getPatterns());
+    }
+
+    /** The core counts from the moment it began. */
+    public static void bellsSwingAndHum() {
+        needsPack();
+        Block block = world().getBlockAt(70, 64, 70);
+        block.setType(Material.BELL);
+        Bell bell = (Bell) block.getState();
+        holds(!bell.isShaking() && !bell.isResonating() && bell.getShakingTicks() + bell.getResonatingTicks() == 0, "silent");
+        core.extras().answers.putAll(Map.of("swings", 0L, "hums", -1L));
+        holds(bell.isShaking() && bell.getShakingTicks() == 0 && !bell.isResonating(), "just rung");
+        core.extras().answers.putAll(Map.of("swings", 12L, "hums", 6L));
+        same(List.of(true, 12, true, 6), List.of(bell.isShaking(), bell.getShakingTicks(), bell.isResonating(), bell.getResonatingTicks()));
+        core.extras().answers.clear();
+        block.setType(Material.AIR);
     }
 
     /** A fluid is the same everywhere, but where it stands and runs depends on the blocks around. */

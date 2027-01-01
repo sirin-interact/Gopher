@@ -5,7 +5,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const eggsKnowBiomes = 775 // protocol from which on villagers out of eggs look like others
+const (
+	eggsKnowBiomes = 775 // protocol from which on villagers out of eggs look like others
+	cureSwapsLooks = 775 // the only protocol in which those who are cured look like others, too
+)
 
 // clothes are the biomes whose villagers do not look like those of the plains.
 var clothes = map[key.Key]string{
@@ -27,12 +30,20 @@ var clothes = map[key.Key]string{
 
 // settleIn makes a new villager look like those of its biome.
 func (x *Villager) settleIn(s *Entities, biome registry.ID, why Reason) {
+	if (why == Hatched || why == Dispensed) && s.data.Version.Protocol < eggsKnowBiomes {
+		biome = registry.None
+	}
+	x.Type, x.Job = s.clothesOf(biome), max(s.data.ID(professions, noJob), 0)
+	x.Trader.Level = 1
+}
+
+// clothesOf returns how villagers of a biome look.
+func (s *Entities) clothesOf(biome registry.ID) registry.ID {
 	style := "plains"
-	if r := s.data.Reg[biomes]; r != nil && biome != registry.None && (why != Hatched && why != Dispensed || s.data.Version.Protocol >= eggsKnowBiomes) {
+	if r := s.data.Reg[biomes]; r != nil && biome != registry.None {
 		if known, ok := clothes[r.Key(biome)]; ok {
 			style = known
 		}
 	}
-	x.Type, x.Job = max(s.data.ID(villagerTypes, key.MC(style)), 0), max(s.data.ID(professions, noJob), 0)
-	x.Trader.Level = 1
+	return max(s.data.ID(villagerTypes, key.MC(style)), 0)
 }

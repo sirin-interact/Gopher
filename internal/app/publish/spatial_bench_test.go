@@ -1,0 +1,115 @@
+package publish
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Put one client and one cow in each of a row of settlements. The clients
+// never see each other. Double the population and the output only doubles.
+func settlements(b *testing.B, players int, heights bool) (*rig, *tick.Level, []*entity.Entity) {
+	b.Helper()
+	r := newRig(b, 4, func(o *Options) {
+		o.Codec, o.Network = &thin{}, wires{}
+		if heights {
+			o.Height = func(_ *tick.Level, kind registry.ID) int32 {
+				if kind == cowType {
+					return 8
+				}
+				return 0
+			}
+		}
+	})
+	l := r.addLevel(1)
+	cows := make([]*entity.Entity, players)
+	for i := range players {
+		x := float64(i-players/2) * 256
+		e := r.spawn(l, playerType, x, -1)
+		cows[i] = r.spawn(l, cowType, x+1, -1)
+		v := r.Add(&wire{id: uint32(i)}, e, 2)
+		v.Enter(l)
+		v.follow()
+		// Simulate a settled view without generating thousands of columns.
+		v.area.each(v.sent.add)
+		v.missing = 0
+	}
+	r.publish()
+	return r, l, cows
+}
+
+func BenchmarkPublishRow(b *testing.B) {
+	for _, players := range []int{512, 2048, 4096} {
+		b.Run(fmt.Sprint(players), func(b *testing.B) {
+			r, l, cows := settlements(b, players, true)
+			m := &out.EntityStatus{}
+			tick := func() {
+				for _, e := range cows {
+					e.Body.Rot.Yaw++
+					r.Nearby(l, e.Body.Pos, 16, 0, m)
+				}
+				r.publish()
+			}
+			for range 4 {
+				tick()
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				tick()
+			}
+		})
+	}
+}
+
+func BenchmarkWatchersRow(b *testing.B) {
+	for _, players := range []int{512, 2048, 4096} {
+		b.Run(fmt.Sprint(players), func(b *testing.B) {
+			r, _, cows := settlements(b, players, false)
+			heard := 0
+			count := func(entity.ID) { heard++ }
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, e := range cows {
+					r.Watchers(e, count)
+				}
+			}
+			if heard != b.N*players {
+				b.Fatalf("%d notifications, want %d", heard, b.N*players)
+			}
+		})
+	}
+}
+
+func BenchmarkNearbyCrowd(b *testing.B) {
+	c := newCrowd(b, 1000, 4)
+	m := &out.EntityStatus{}
+	tick := func() {
+		for _, e := range c.bodies {
+			c.Nearby(c.level, e.Body.Pos, 16, e.ID, m)
+		}
+		c.publish()
+	}
+	for range 4 {
+		tick()
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		tick()
+	}
+}
+
+func BenchmarkHeightLimit(b *testing.B) {
+	c := newCrowd(b, 1000, 4)
+	c.height = func(*tick.Level, registry.ID) int32 { return 8 }
+	e := c.spawn(c.level, cowType, 25, 25)
+	c.publish()
+	b.ReportAllocs()
+	for b.Loop() {
+		e.Body.Pos.Y = 64 + float64(c.tick.Number%20)
+		c.publish()
+	}
+}

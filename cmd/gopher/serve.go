@@ -61,6 +61,7 @@ type site struct {
 	background *work.JobPool
 	helpers    int // workers of background
 	arena      *offheap.Arena[world.Class, world.Ref]
+	listed     *world.Directory // of the chunks in it, nil when the plugins have to ask for every block
 	shares     *mem.Shares
 	files      *provision.Provisioner
 	pack       provision.Pack
@@ -88,6 +89,22 @@ type site struct {
 	news atomic.Pointer[string] // about a newer release of Gopher
 }
 
+// openArena makes the memory for the worlds. Where the system can do that, plugins see it, too, and need not ask for every block.
+func (s *site) openArena(limit int64, plugins bool) (err error) {
+	if plugins {
+		s.arena, err = offheap.NewShared[world.Class, world.Ref](limit, world.DirectorySize(limit), s.shares.ArenaResized)
+		if err == nil {
+			s.listed, err = world.NewDirectory(s.arena.Front(), s.arena)
+			return err
+		}
+		if !errors.Is(err, errors.ErrUnsupported) {
+			s.log.Warnf("The plugins cannot see the memory of the worlds and have to ask for every block, which is slower: %v", err)
+		}
+	}
+	s.arena, err = offheap.New[world.Class, world.Ref](limit, s.shares.ArenaResized)
+	return err
+}
+
 // serve runs the server until it is told to stop and returns the exit code.
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger,
@@ -100,7 +117,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		return 0, err
 	}
 	s.shares = shares
-	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
+	if err := s.openArena(plan.ArenaLimit(), plugins); err != nil {
 		return 0, err
 	}
 	defer func() {

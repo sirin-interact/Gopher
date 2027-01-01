@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
-	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -68,6 +67,8 @@ const (
 	pickUpSpeed  = 0.01
 	mostShoving  = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
+
+const dolphinsPause = 776 // protocol of the first version in which dolphins, too, wait before a vessel takes them along again
 
 func (h *Hull) bind(s *Entities, l *tick.Level, id entity.ID) {
 	h.work = func(*tick.Tick) { s.labour(l, id) }
@@ -250,6 +251,9 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 		}
 		mine.Vel = e.Body.Vel
 		does := s.dealOf(r, e, &mine, o, &at)
+		if does != shares && !s.shoves(e, o) {
+			continue // but minecarts push each other
+		}
 		if s.hears&EntityBumps != 0 {
 			takes, moves := does == boards, does != boards
 			s.env.Listener.Meeting(e, o, &takes, &moves)
@@ -662,7 +666,7 @@ func (s *Entities) mayLeave(rider, vehicle *entity.Entity) bool {
 func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
-		if l := LivingOf(rider); l != nil {
+		if l := LivingOf(rider); l != nil && (s.data.Version.Protocol >= dolphinsPause || s.Types.Info(rider.Type).Class != "Dolphin") {
 			l.afoot = s.clock + afootFor
 		}
 	}
@@ -726,6 +730,9 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 		yaw := float64(v.Rot.Yaw)
 		if x.glide == nil { // those of the experiment look along the track
 			yaw += 90
+			if x.turned {
+				yaw += 180 // the side does not depend on how it came to its yaw
+			}
 		}
 		for _, up := range [...]float64{0, exitUp, -exitUp} { // a step up or down is only for when no block is level with it
 			if at, ok := s.beside(r, size, v, yaw, up, true); ok {
@@ -1140,6 +1147,10 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	h.Damage += countable(amount) * hullHit
 	h.show(s, e)
 	s.hiss(e, src.Type)
+	s.noiseBy(e, noise.Hurt, src.By)
+	if !alive(e) {
+		return true
+	}
 	p, _ := s.playerOf(src.By)
 	creative := p != nil && p.Abilities.Instabuild
 	lights := x != nil && x.bomb != nil && (about.fire || about.blast || burningMissile(src.Direct))
@@ -1162,7 +1173,11 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil && left.Count > 0 {
 		left = s.withPart(left, namePart, name.Value)
 	}
-	s.exit(e, entity.Killed)
+	if creative { // is heard as a hit only
+		s.exit(e, entity.Killed)
+	} else {
+		s.breaks(e, nil)
+	}
 	if info := s.Types.Info(e.Type); p != nil && (info.Is("MinecartChest") || info.Is("AbstractChestBoat")) {
 		s.AngerPiglins(p, blockAt(at), false)
 	}
@@ -1233,7 +1248,13 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		return nil
 	}
 	s.enter(e, l)
-	s.noise(e, noise.Place)
+	if costs != nil {
+		at := e.Body.Pos
+		if _, ok := e.Logic.(*Cart); ok {
+			at.Y = math.Floor(at.Y) + 0.5
+		}
+		s.noiseAt(costs.by.Entity, noise.Place, at)
+	}
 	return e
 }
 
@@ -1262,8 +1283,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 			enabled, known := c.Bool("Enabled")
 			x.sucks, x.halted = x.cargo != nil, known && !enabled
 		case "MinecartCommandBlock":
-			m := machine.Read(c)
-			x.order = &m
+			x.order = orderOf(c, "")
 			s.showOrder(e, x)
 		case "MinecartSpawner":
 			x.cage = cage.Read(c)

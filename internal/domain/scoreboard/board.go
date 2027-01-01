@@ -100,6 +100,16 @@ func (t *Team) Alike(x *Team) bool {
 		sameText(&t.Title, &x.Title) && sameText(&t.Prefix, &x.Prefix) && sameText(&t.Suffix, &x.Suffix)
 }
 
+// Collide reports whether members of two teams, nil for none, push each other. The word pushOtherTeams keeps a push inside of the team.
+func Collide(a, b *Team) bool {
+	for _, t := range [...]*Team{a, b} {
+		if t != nil && (t.Collision == Never || t.Collision == Others && a != b || t.Collision == Own && a == b) {
+			return false
+		}
+	}
+	return true
+}
+
 // Members must not be changed.
 func (t *Team) Members() []string { return t.members }
 

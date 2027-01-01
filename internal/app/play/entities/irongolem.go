@@ -199,8 +199,8 @@ func ironGolemRages(rank int8) goal {
 			x.calmsDown()
 			return false
 		}
-		if p, _ := t.nearest(); p != nil && t.w.s.rule(l, "minecraft:universal_anger") {
-			o = p.Entity
+		if t.blamesAll() {
+			o = t.closestPlayer()
 		}
 		if reach := t.sight(); t.chooses(o) == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.sees(o) {
 			return false

@@ -30,6 +30,7 @@ public final class Live {
     private final Core core;
     private final Region region;
     private final Thread serverThread = Thread.currentThread();
+    final ServerState serverState = new ServerState();
     private final Worlds worlds = new Worlds();
     private final Entities entities = new Entities();
     private final Players players = new Players();
