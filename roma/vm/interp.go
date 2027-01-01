@@ -1394,7 +1394,7 @@ load: // the last frame goes on, or begins
 			c := f.Code
 			c.turns++
 			if f.SP == f.Locals+uint32(f.M.Locals)*8 && vm.jit.on {
-				if c.watch(); c.turns*spins >= hotLoops {
+				if c.watch(); c.turns*spins >= vm.jit.loops {
 					ret := f.M.Ret
 					if t.loop(f, int32(pc)) {
 						if *t.exc != 0 {

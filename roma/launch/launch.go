@@ -108,6 +108,8 @@ func Parse(args []string) (*Command, error) {
 				c.Trace = true
 			case "int":
 				c.Interpret = true
+			case "eager":
+				c.Eager = true
 			case "profile": // where Go spends time, for pprof
 				c.Profile = v
 			case "count":

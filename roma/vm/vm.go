@@ -25,6 +25,7 @@ type Options struct {
 	Stress     bool           // collect at every slow allocation
 	Exit       func(code int) // what System.exit does at the end
 	Interpret  bool           // never compile
+	Eager      bool           // compile nearly everything, for tests
 	Count      bool           // what compiled code asks Go for, see Counts
 	CodeCache  string         // a folder for machine code, "" for none
 }

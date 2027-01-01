@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -44,6 +46,9 @@ const (
 type jit struct {
 	vm      *VM
 	on      bool
+	warm    int32 // calls, see warmCalls
+	hot     int32
+	loops   int32
 	ctx     context.Context
 	runtime wazero.Runtime
 	cache   wazero.CompilationCache
@@ -85,6 +90,10 @@ func (s space) Free()                      {}
 
 func (j *jit) start(vm *VM) error {
 	j.vm, j.changed, j.entries, j.next, j.counts = vm, sync.NewCond(&j.mu), map[string]*entry{}, 1, map[string]int{}
+	j.warm, j.hot, j.loops = warmCalls, hotCalls, hotLoops
+	if vm.Options.Eager {
+		j.warm, j.hot, j.loops = 1, 3, 1
+	}
 	j.ctx = experimental.WithMemoryAllocator(context.Background(), experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory { return space{vm} }))
 	c := wazero.NewRuntimeConfigCompiler().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads).WithMemoryLimitPages(1 << 16)
 	if d := vm.Options.CodeCache; d != "" {
@@ -239,7 +248,7 @@ func (j *jit) hostFuncs() []hostFunc {
 	}}
 	l[hostThrow] = hostFunc{"throw", "iiii", "", func(_ context.Context, _ api.Module, s []uint64) {
 		t := enter(s[0])
-		switch a, b := uint32(s[2]), uint32(s[3]); s[1] {
+		switch a, b := uint32(s[2]), uint32(s[3]); uint32(s[1]) { // the upper half of an int may be anything
 		case throwNull:
 			t.nullPointer(nil)
 		case throwBounds:
@@ -337,6 +346,12 @@ func (j *jit) want(m *Method, osr int32) {
 	if !j.on || m.refused.Load() {
 		return
 	}
+	now := false
+	defer func() {
+		if now { // so that the next call runs it
+			j.try(job{m, osr})
+		}
+	}()
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if osr < 0 {
@@ -353,8 +368,10 @@ func (j *jit) want(m *Method, osr int32) {
 		}
 		m.osr[osr] = 0
 	}
-	j.queue = append(j.queue, job{m, osr})
-	j.changed.Signal()
+	if now = j.vm.Options.Eager; !now {
+		j.queue = append(j.queue, job{m, osr})
+		j.changed.Signal()
+	}
 }
 
 func (j *jit) work() {
@@ -370,12 +387,16 @@ func (j *jit) work() {
 		k := j.queue[0]
 		j.queue = j.queue[1:]
 		j.mu.Unlock()
-		if err := j.compile(k); err != nil {
-			k.m.refused.Store(true)
-			j.Refused.Add(1)
-			if j.vm.Trace != nil {
-				j.vm.Trace(fmt.Sprintf("refuse %s: %v", k.m, err))
-			}
+		j.try(k)
+	}
+}
+
+func (j *jit) try(k job) {
+	if err := j.compile(k); err != nil {
+		k.m.refused.Store(true)
+		j.Refused.Add(1)
+		if j.vm.Trace != nil {
+			j.vm.Trace(fmt.Sprintf("refuse %s: %v", k.m, err))
 		}
 	}
 }
@@ -420,6 +441,9 @@ func (j *jit) compile(k job) (err error) {
 		return fmt.Errorf("too many compiled methods")
 	}
 	mod.Elem(slot, fn)
+	if d := os.Getenv("ROMA_DUMP"); d != "" && strings.Contains(m.String(), d) {
+		os.WriteFile(os.Getenv("HOME")+"/roma/dump.wasm", mod.Bytes(), 0o644)
+	}
 	if err := j.load(mod); err != nil {
 		return err
 	}

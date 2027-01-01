@@ -139,10 +139,11 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 		t.compiled(m.jshape, slot, locals, sp)
 		return *t.exc == 0
 	}
-	if m.calls++; m.calls >= warmCalls && (m.calls == warmCalls || m.calls == hotCalls) {
-		if m.calls == hotCalls {
-			t.VM.jit.want(m, -1)
-		} else if t.VM.jit.on {
+	m.calls++
+	if j := &t.VM.jit; m.calls >= j.warm && (m.calls == j.warm || m.calls == j.hot) {
+		if m.calls == j.hot {
+			j.want(m, -1)
+		} else if j.on {
 			c.watch()
 		}
 	}
