@@ -119,6 +119,10 @@ func (s *search) first(t *Tree, n int, best int64, point int) (int, int64) {
 		return point, best
 	}
 	for _, id := range t.kids[nd.first : nd.first+nd.count] {
+		// When the column knows that a kid is too far away whatever the depth is, its box needs no look.
+		if s.column[id] == s.current && s.part[id] >= best {
+			continue
+		}
 		if s.whole(t, id) < best {
 			point, best = s.first(t, id, best, point)
 		}

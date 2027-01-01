@@ -47,20 +47,30 @@ func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint
 					}
 					continue
 				}
-				var s [8]shift
-				for i := range s {
-					s[i] = *o.shift(cx*4, bottom>>2, cz*4, gx+int32(i>>2), gy+int32(i>>1&1), gz+int32(i&1), tall)
+				// A block lies at one of four places of a cell on each axis, so the squares are worked out once for all 64 blocks. How
+				// they are rounded and added up decides between cells that are nearly as far away.
+				var xx, yy, zz [4][8]float64
+				for i := range near {
+					s := o.shift(cx*4, bottom>>2, cz*4, gx+int32(i>>2), gy+int32(i>>1&1), gz+int32(i&1), tall)
+					for k := range xx {
+						at := float64(k) / 4
+						dx, dy, dz := at-float64(i>>2)+s.x, at-float64(i>>1&1)+s.y, at-float64(i&1)+s.z
+						xx[k][i], yy[k][i], zz[k][i] = dx*dx, dy*dy, dz*dz
+					}
 				}
 				for y := y0; y < y1; y++ {
-					fy := float64((y-2)&3) / 4
+					dy := &yy[(y-2)&3]
 					for z := z0; z < z1; z++ {
-						fz := float64((z-2)&3) / 4
+						dz := &zz[(z-2)&3]
+						var flat [8]float64
+						for i := range flat {
+							flat[i] = dz[i] + dy[i]
+						}
 						for x := x0; x < x1; x++ {
-							fx := float64((x-2)&3) / 4
-							best, at := 0.0, -1
-							for i := range s {
-								dx, dy, dz := fx-way[i][0]+s[i].x, fy-way[i][1]+s[i].y, fz-way[i][2]+s[i].z
-								if d := float64(dz*dz) + float64(dy*dy) + float64(dx*dx); at < 0 || best > d {
+							dx := &xx[(x-2)&3]
+							best, at := flat[0]+dx[0], 0
+							for i := 1; i < len(flat); i++ {
+								if d := flat[i] + dx[i]; best > d {
 									best, at = d, i
 								}
 							}
@@ -72,9 +82,6 @@ func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint
 		}
 	}
 }
-
-// way is what each of the eight cells that a block may take its biome from lies beside it, by x, y and z.
-var way = [8][3]float64{{0, 0, 0}, {0, 0, 1}, {0, 1, 0}, {0, 1, 1}, {1, 0, 0}, {1, 0, 1}, {1, 1, 0}, {1, 1, 1}}
 
 // shift returns the shift of a cell, which counts from the corner of the chunk.
 func (o *Zoomer) shift(x0, y0, z0, x, y, z, tall int32) *shift {
