@@ -25,7 +25,7 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 						continue
 					}
 					was := b.deed
-					b.deed = deed{e, p}
+					b.deed = deed{by: e, at: p}
 					k.inside(lvl, p, s, e)
 					b.deed = was
 				}
