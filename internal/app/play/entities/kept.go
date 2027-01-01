@@ -178,6 +178,7 @@ func (l *Living) succeeds(was *Living) {
 	l.Aloof, l.excepted, l.Lungs, l.Shock, l.Shrugs = was.Aloof, was.excepted, was.Lungs, was.Shock, was.Shrugs
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
+	l.keepsFall, l.felt = was.keepsFall, was.felt
 	l.passOn(&was.Attributes)
 }
 
@@ -187,12 +188,21 @@ func (m *Mob) resumes(s *Entities, was *Mob) {
 	m.fed, m.meal, m.thriving, m.dusted = was.fed, was.meal, was.thriving, was.dusted
 	m.ground, m.grip, m.inhaled, m.jumpNext, m.hopped = was.ground, was.grip, was.inhaled, was.jumpNext, was.hopped
 	m.went, m.dry, m.dives, m.Calm, m.Parts = was.went, was.dry, was.dives, was.Calm, was.Parts
+	m.limb = was.limb
 	if !s.has("minecraft:frostbite") {
 		m.dash = was.dash
 	}
 	if m.Nature != nil && was.Nature != nil {
 		was.Nature.rereads(s, m.Nature)
 		m.Nature = was.Nature
+	}
+}
+
+// stays lets whoever is busy with e go on with its new state.
+func stays[T any](e, fresh *entity.Entity) {
+	if was, ok := e.Logic.(*T); ok {
+		*was = *fresh.Logic.(*T)
+		fresh.Logic = was
 	}
 }
 
@@ -278,7 +288,13 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.keepBag(s, fresh, was)
 		grown = was.Baby() && !now.Baby()
 	}
+	if was, ok := e.Logic.(*Stand); ok {
+		fresh.Logic.(*Stand).shaken = was.shaken // or no second hit would break it
+	}
 	led, _ := e.Extra.Get(savedLead)
+	stays[Mob](e, fresh)
+	stays[Stand](e, fresh)
+	stays[Mannequin](e, fresh)
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	edit(e, func(b *entity.Body) {
 		if _, ok := e.Logic.(*Mannequin); ok {

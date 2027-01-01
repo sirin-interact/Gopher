@@ -29,8 +29,8 @@ var passing = []string{
 	"Living.Attributes", "Living.Absorption", "Living.Gear", "Living.ailments", "Living.listed", "Living.charms", "Living.dressed", "Living.immune",
 	// It is reckoned anew.
 	"Living.scaled", "Living.fitted", "Mob.eyes", "Mob.powers", "Mob.rest", "Mob.awake", "Mob.work",
-	// It lasts only as long as something that goes on right now, and ends with that.
-	"Living.keepsFall", "Living.felt", "Mob.limb", "Mob.deeds",
+	// It has planned them as what it was.
+	"Mob.deeds",
 }
 
 // eachField calls visit with everything in a value that is no struct.
