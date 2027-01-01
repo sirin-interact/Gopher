@@ -48,6 +48,9 @@ type Creeper struct {
 	Lit    bool  // cannot stop any more
 
 	rising, skulled bool
+	at              entity.ID // whom the fuse burns for, who was its prey when it began
+	died            bool      // that one has
+	grave           geom.Vec3
 }
 
 const (
@@ -55,6 +58,7 @@ const (
 	creeperRadius = 3
 	swellNear     = 9.0
 	swellFar      = 49.0
+	creeperBlind  = 4671 // the last version of data in which the fuse burns on for who has died
 )
 
 func (x *Creeper) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
@@ -89,10 +93,30 @@ func swells(rank int8) goal {
 		o := t.prey()
 		return t.m.Nature.(*Creeper).Swell > 0 || o != nil && between(o.Body.Pos, t.b.Pos) < swellNear
 	}, run: func(t *thought) {
-		x, o := t.m.Nature.(*Creeper), t.prey()
+		x := t.m.Nature.(*Creeper)
+		if x.at == 0 {
+			x.at = idOf(t.prey())
+		}
 		t.halt()
-		x.rising = o != nil && between(o.Body.Pos, t.b.Pos) <= swellFar && t.sees(o)
-	}, end: func(t *thought) { t.m.Nature.(*Creeper).rising = false }}
+		x.rising = x.minds(t)
+	}, end: func(t *thought) { x := t.m.Nature.(*Creeper); x.rising, x.at, x.died = false, 0, false }}
+}
+
+// minds reports whether the fuse goes on burning. Only who has lit it counts, even in creative, and not whom the creeper hunts by now. Who
+// has died does not count any more, not even when back. Only creepers that are blind for that go on next to the grave.
+func (x *Creeper) minds(t *thought) bool {
+	o := t.w.room.ents.ByID(x.at)
+	l, blind := LivingOf(o), t.w.s.data.Version.Data <= creeperBlind
+	if l != nil && l.Dead() {
+		x.died, x.grave = true, o.Body.Pos
+	}
+	switch {
+	case x.died && (l == nil || l.Dead()):
+		return blind && between(x.grave, t.b.Pos) <= swellFar
+	case x.died && !blind, l == nil:
+		return false
+	}
+	return between(o.Body.Pos, t.b.Pos) <= swellFar && t.sees(o)
 }
 
 func fuses(t *thought) {
