@@ -848,7 +848,7 @@ event 164 Animal main cancel E2 { what u8; id entity; by entity; mother entity; 
 event 165 EntityTransform main cancel E2 { id entity; into list<entity>; reason str; mut n i32; }
 event 166 VehicleDestroy main cancel E2 { id entity; by entity; }
 event 167 EntityPlace main cancel E2 { p player; id entity; block pos; face u8; hand u8; }
-// With an orb it is repaired by the points instead, for which it uses up the experience.
+// With an orb it is repaired by the points instead, for which it uses up the experience. The orb is -2 when a plugin gives that.
 event 168 ItemWear main cancel E2 { p player; it item; slot u8; orb entity; usual i32; mut points i32; }
 event 169 PlayerExperience main cancel E2 { p player; what u8; orb entity; was i32; mut n i32; }
 struct EffectState { type i32; ticks i32; amp i32; flags u8; }
