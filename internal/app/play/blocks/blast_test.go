@@ -873,6 +873,60 @@ func TestStalactitesHurt(t *testing.T) {
 	}
 }
 
+// Since 26.4 clients are told of everything that breaks, but not of what a blast takes along.
+func TestWhoHearsOfBrokenFire(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			name, what string
+			change     func(s *scene, at pos)
+			before     bool // before 26.4
+			since      bool
+		}{
+			{"torch without its block", "torch", func(s *scene, at pos) { s.put(block.Next(at, geom.Down), "air") }, true, true},
+			{"fire without its block", "fire", func(s *scene, at pos) { s.put(block.Next(at, geom.Down), "air") }, false, true},
+			{"torch in water", "torch", func(s *scene, at pos) { s.put(p3(at.X-1, at.Y, at.Z), "water") }, false, true},
+			{"fire in water", "fire", func(s *scene, at pos) { s.put(p3(at.X-1, at.Y, at.Z), "water") }, false, true},
+			{"grass in lava", "short_grass", func(s *scene, at pos) { s.put(p3(at.X-1, at.Y, at.Z), "lava") }, false, true},
+			{"torch before a piston", "torch", func(s *scene, at pos) {
+				s.put(p3(at.X-1, at.Y, at.Z), "piston[facing=east]")
+				s.put(p3(at.X-2, at.Y, at.Z), "redstone_block")
+			}, false, false},
+			{"fire in a blast", "fire", func(s *scene, at pos) {
+				s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 2.5, Z: 0.5}, Power: 2})
+			}, false, false},
+		} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			at := p3(0, 2, 0)
+			ground := "netherrack"
+			if d.ID("minecraft:block", "minecraft:"+key.Key(c.what)) == registry.None {
+				continue
+			}
+			switch c.name {
+			case "grass in lava":
+				ground = "dirt"
+			case "fire in a blast":
+				ground = "bedrock"
+			}
+			s.fill(p3(-8, 1, -8), p3(8, 1, 8), "stone")
+			s.put(p3(0, 1, 0), ground)
+			s.put(at, c.what)
+			was := s.l.get(at)
+			s.news.happens = nil
+			c.change(s, at)
+			s.run(60)
+			if s.l.get(at) == was {
+				t.Fatalf("%s: it is still there", c.name)
+			}
+			told := slices.ContainsFunc(s.news.happens, func(m out.WorldEvent) bool {
+				return m.Code == d.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"] && m.Pos == at && m.Data == int32(was)
+			})
+			if want := c.before && d.Version.Protocol < 779 || c.since && d.Version.Protocol >= 779; told != want {
+				t.Errorf("%s: clients hear of it: %t", c.name, told)
+			}
+		}
+	})
+}
+
 func TestExplosionsCountTheAirToo(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s := sceneOf(t, d, "minecraft:overworld")
