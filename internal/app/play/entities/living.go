@@ -165,10 +165,29 @@ func (s *Entities) Kill(e *entity.Entity) {
 		return
 	}
 	if LivingOf(e) == nil {
-		s.exit(e, entity.Killed)
+		if _, orb := e.Logic.(*Orb); orb {
+			s.exit(e, entity.Killed)
+		} else {
+			s.breaks(e, nil)
+		}
 		return
 	}
 	s.Hurt(e, s.Damage(Killed), 3.4e38)
+}
+
+// breaks ends something without a life, which is heard.
+func (s *Entities) breaks(e, by *entity.Entity) {
+	if s.exit(e, entity.Killed); !alive(e) {
+		s.broken(e, by)
+	}
+}
+
+// broken makes the noise of something that is no more, which 26.3 alone puts down to who has broken it.
+func (s *Entities) broken(e, by *entity.Entity) {
+	if by == nil || s.data.Version.Data != version263 {
+		by = e
+	}
+	s.noiseBy(e, noise.Die, by)
 }
 
 // Ignite sets e on fire for at least the given time.
