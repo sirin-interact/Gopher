@@ -24,6 +24,8 @@ type watcher struct {
 	steps []tick.Batch
 	tick  tick.Tick
 	seen  map[int32]*entity.Body
+
+	before func(step int) // what plugins do meanwhile, or nil
 }
 
 func (w *watcher) AddPublish(s tick.Batch)                                   { w.steps = append(w.steps, s) }
@@ -49,7 +51,10 @@ func (w *watcher) pass(n int) {
 	for range n {
 		w.b.pass(1)
 		w.tick.Number++
-		for _, s := range w.steps {
+		for n, s := range w.steps {
+			if w.before != nil {
+				w.before(n)
+			}
 			for i := range s.Items(&w.tick) {
 				s.Run(&w.tick, 0, i)
 			}
@@ -154,4 +159,24 @@ func TestClientsSeeKnots(t *testing.T) {
 		}
 		equal(t, "where a client sees it", seen.Pos, geom.Vec3{X: 2, Y: 64, Z: 1})
 	})
+}
+
+// TestBedsSetWhileATickIsSentAreFound puts beds down after the beings had their turn, as event handlers and threads of plugins do.
+func TestBedsSetWhileATickIsSentAreFound(t *testing.T) {
+	b, _ := newRealLab(t, 2)
+	p, _ := b.join("Anna", 8.5, 64, 8.5)
+	w := b.watch(p)
+	w.pass(1)
+	for step, s := range w.steps {
+		bed := geom.BlockPos{X: int32(step), Y: 64, Z: 12}
+		w.before = func(n int) {
+			if n == step {
+				b.place(bed.X, bed.Y, bed.Z, bed.X, bed.Y, bed.Z, "white_bed[part=head]")
+			}
+		}
+		w.pass(2)
+		if _, ok := b.Places(b.level).At(bed); !ok {
+			t.Errorf("nobody knows of a bed from before %q", s.Name())
+		}
+	}
 }

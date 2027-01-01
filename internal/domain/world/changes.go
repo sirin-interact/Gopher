@@ -247,6 +247,9 @@ func (w *World) Changed() []*Column {
 // ClearChanges starts a new record. Call it as soon as the old one was read, before anybody changes more. Work that light has not done
 // yet stays.
 func (w *World) ClearChanges() {
+	if w.clearing != nil {
+		w.clearing()
+	}
 	keep := w.touched.cols[:0]
 	for _, c := range w.touched.cols {
 		ch := &c.changes
@@ -339,6 +342,9 @@ func (w *World) Watch(f func(x, y, z int32)) { w.watch = f }
 
 // WatchChunks calls f with the position of a chunk after it has come into the world or has left it. Nil turns it off.
 func (w *World) WatchChunks(f func(geom.ChunkPos)) { w.coming = f }
+
+// BeforeClear calls f whenever ClearChanges is about to end a record, for those who need all of it besides the caller. Nil turns it off.
+func (w *World) BeforeClear(f func()) { w.clearing = f }
 
 // Mindful is told about blocks that somebody has asked for with Mind.
 type Mindful struct {
