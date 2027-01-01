@@ -1,7 +1,6 @@
 package feature
 
-// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: chorus plants. Small islands, gateways and the
-// platform were read from samples. It has to be derived from measurements anew, see README of the oracle.
+// Small islands, gateways and the platform were read from samples of the game.
 
 import (
 	"math"
@@ -14,7 +13,6 @@ func init() {
 	kinds["end_island"] = (*Book).endIsland
 	kinds["end_platform"] = (*Book).endPlatform
 	kinds["end_gateway"] = (*Book).endGateway
-	kinds["chorus_plant"] = (*Book).chorusPlant
 }
 
 func (o *object) parse(b *Book, name string) State {
@@ -105,101 +103,4 @@ func (f *endGateway) Place(a *Area, _ random.Source, x, y, z int32) bool {
 	}
 	a.PutTile(x, y, z, data)
 	return true
-}
-
-// chorusPlant branches upwards and to the sides until its ends are flowers.
-type chorusPlant struct {
-	plant  [64]State // by bits for the sides in the order of allSides
-	flower State
-	is     *Set // the plant with its flowers
-	ground *Set // what it stands on
-}
-
-func (b *Book) chorusPlant(o *object) (Feature, error) {
-	f := &chorusPlant{flower: o.parse(b, "minecraft:chorus_flower[age=5]")}
-	s := o.parse(b, "minecraft:chorus_plant")
-	var err error
-	f.is, err = b.Named("chorus_plant", "chorus_flower")
-	o.fail(err)
-	f.ground = b.group("supports_chorus_plant", "end_stone")
-	if o.err != nil {
-		return nil, o.err
-	}
-	for i := range f.plant {
-		f.plant[i] = s
-		for k, side := range [6]string{"down", "up", "north", "south", "west", "east"} {
-			word := "false"
-			if i>>k&1 != 0 {
-				word = "true"
-			}
-			f.plant[i] = b.With(f.plant[i], side, word)
-		}
-	}
-	return f, o.end()
-}
-
-func (f *chorusPlant) Place(a *Area, r random.Source, x, y, z int32) bool {
-	if !a.IsAir(a.Get(x, y, z)) || !f.ground.Has(a.Get(x, y-1, z)) {
-		return false
-	}
-	f.join(a, x, y, z)
-	f.grow(a, r, x, y, z, x, z, 0)
-	return true
-}
-
-// join puts the plant with arms to what it holds on to.
-func (f *chorusPlant) join(a *Area, x, y, z int32) {
-	arms := 0
-	for i, s := range allSides {
-		b := a.Get(x+s[0], y+s[1], z+s[2])
-		if f.is.Has(b) || i == 0 && f.ground.Has(b) {
-			arms |= 1 << i
-		}
-	}
-	a.Set(x, y, z, f.plant[arms])
-}
-
-// alone reports whether the four places beside one are empty, without the one that the plant comes from.
-func alone(a *Area, x, y, z int32, from int32) bool {
-	for i, c := range compass {
-		if int32(i) != from && !a.IsAir(a.Get(x+c[0], y, z+c[1])) {
-			return false
-		}
-	}
-	return true
-}
-
-func (f *chorusPlant) grow(a *Area, r random.Source, x, y, z, midX, midZ int32, depth int) {
-	tall := r.IntN(4) + 1
-	if depth == 0 {
-		tall++
-	}
-	for h := int32(1); h <= tall; h++ {
-		if !alone(a, x, y+h, z, -1) {
-			return
-		}
-		f.join(a, x, y+h, z)
-		f.join(a, x, y+h-1, z)
-	}
-	y += tall
-	branched := false
-	if depth < 4 {
-		n := r.IntN(4)
-		if depth == 0 {
-			n++
-		}
-		for range n {
-			way := r.IntN(4)
-			px, pz := x+compass[way][0], z+compass[way][1]
-			if max(px-midX, midX-px) < 8 && max(pz-midZ, midZ-pz) < 8 && a.IsAir(a.Get(px, y, pz)) && a.IsAir(a.Get(px, y-1, pz)) && alone(a, px, y, pz, (way+2)%4) {
-				branched = true
-				f.join(a, px, y, pz)
-				f.join(a, x, y, z)
-				f.grow(a, r, px, y, pz, midX, midZ, depth+1)
-			}
-		}
-	}
-	if !branched {
-		a.Set(x, y, z, f.flower)
-	}
 }
