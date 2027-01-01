@@ -228,6 +228,19 @@ func textWidth(s string) (sum int) {
 	return sum
 }
 
+// ending returns as much of the end of a text as fits into some columns.
+func ending(s string, columns int) string {
+	at := len(s)
+	for at > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:at])
+		if columns -= width(r); columns < 0 {
+			break
+		}
+		at -= size
+	}
+	return s[at:]
+}
+
 // draw replaces the row of the cursor. The terminal keeps the position, because terminals disagree about the width of some characters.
 func (e *editor) draw(dst []byte, columns int) []byte {
 	head := prompt
@@ -236,10 +249,7 @@ func (e *editor) draw(dst []byte, columns int) []byte {
 		if e.missing {
 			head = "(nothing)`" + string(e.query) + "': "
 		}
-		for textWidth(head) > max(columns/2, len(prompt)) {
-			_, size := utf8.DecodeRuneInString(head)
-			head = head[size:]
-		}
+		head = ending(head, max(columns/2, len(prompt)))
 	}
 	room := max(columns-textWidth(head)-1, 2)
 	e.first = min(e.first, e.cursor)
