@@ -361,7 +361,7 @@ var classes = map[string]behavior{
 	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, update: updateHive, run: runHive, dug: dugHive, blown: blownHive, traits: hive},
-	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},
+	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, placed: placedEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},
 
 	// Signs, banners and heads.
 	"StandingSignBlock": standingSign, "BannerBlock": {place: placeRotated, stands: onSolid, needs: below},
