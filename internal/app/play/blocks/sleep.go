@@ -44,21 +44,33 @@ const (
 type sleepers struct {
 	at    map[pos][]*ticker
 	wards []uint32 // beds by section, many sections share one. It spares most changes a look into the map
+	lands []uint32 // and those in and next to a chunk
 }
 
 func ward(p pos) uint32 {
 	return (uint32(p.X>>4)*0x9E3779B1 ^ uint32(p.Y>>4)*0xC2B2AE35 ^ uint32(p.Z>>4)*0x85EBCA6B) >> 22 % wards
 }
 
+func land(x, z int32) uint32 { return (uint32(x)*0x9E3779B1 ^ uint32(z)*0x85EBCA6B) >> 22 % wards }
+
+func (z *sleepers) count(p pos, by uint32) {
+	z.wards[ward(p)] += by
+	for dx := range int32(3) {
+		for dz := range int32(3) {
+			z.lands[land(p.X>>4+dx-1, p.Z>>4+dz-1)] += by
+		}
+	}
+}
+
 func (z *sleepers) near(p pos) bool { return z.wards != nil && z.wards[ward(p)] > 0 }
 
 func (z *sleepers) add(t *ticker) {
 	if z.wards == nil {
-		z.at, z.wards = map[pos][]*ticker{}, make([]uint32, wards)
+		z.at, z.wards, z.lands = map[pos][]*ticker{}, make([]uint32, wards), make([]uint32, wards)
 	}
 	for _, p := range t.beds {
 		z.at[p] = append(z.at[p], t)
-		z.wards[ward(p)]++
+		z.count(p, 1)
 	}
 }
 
@@ -70,7 +82,7 @@ func (z *sleepers) remove(t *ticker) {
 		} else {
 			delete(z.at, p)
 		}
-		z.wards[ward(p)]--
+		z.count(p, ^uint32(0))
 	}
 	t.beds = nil
 }
