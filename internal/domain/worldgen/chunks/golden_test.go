@@ -355,7 +355,7 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 				}
 			}
 		}
-		if things := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" {
+		if things := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
 			compareThings(t, things, at)
 		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
 			if _, err := os.Stat(lab); err == nil {
@@ -514,5 +514,18 @@ func BenchmarkGround(b *testing.B) {
 	for b.Loop() {
 		m.Ground(i, 1000-i)
 		i++
+	}
+}
+
+// TestWhole compares dimensions as they are played, with every feature and structure of the game.
+func TestWhole(t *testing.T) {
+	data(t)
+	for _, dimension := range []string{"overworld", "nether", "end"} {
+		t.Run(dimension, func(t *testing.T) {
+			t.Parallel()
+			o := options(t, dimension, "")
+			o.Structures = setsOf(t, "")
+			compare(t, o, "w", dimension)
+		})
 	}
 }
