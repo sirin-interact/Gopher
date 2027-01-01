@@ -332,6 +332,43 @@ func TestBrokenOlderComponents(t *testing.T) {
 	}
 }
 
+// What official servers send for explosions of data packs, put together by hand.
+func TestExplosionsOfDataPacks(t *testing.T) {
+	for _, r := range releases {
+		c := smallOf(t, r)
+		_, packets := smallDataOf(r)
+		kind := func(name string) (registry.ID, string) {
+			id := must(c.lookup(particleTypes, name))
+			return id, hex.EncodeToString(wireVarInt(int32(id)))
+		}
+		dust, dustHex := kind("dust")
+		flame, flameHex := kind("flame")
+		red := nbt.NewCompound().Put("color", int32(-65536)).Put("scale", float32(1.5))
+		const redHex, half, one = "ffff0000" + "3fc00000", "3f000000", "3f800000"
+		const start, tone, heard = center + "40800000" + "00000000", "00" + "03613a62" + "01" + half, "04"
+		pieces := "02" + flameHex + half + one + "03" + dustHex + redHex + one + half + "01"
+		wants := []string{noKnock + dustHex + redHex + tone + pieces, noKnock + "0100" + silent + "00", noKnock + flameHex + heard + "00"}
+		switch r.protocol {
+		case 777:
+			wants = []string{wants[0] + "01", wants[1] + "00", wants[2] + "01"}
+		case 779:
+			wants = []string{"01" + dustHex + redHex + "01" + tone + pieces, "00" + "00" + "00", "01" + flameHex + "01" + heard + "00"}
+		}
+		for i, m := range []*out.Burst{
+			{Explosion: out.Explosion{Particle: dust, Sound: registry.None}, Options: red, Tone: &out.Tone{Name: "a:b", Range: 0.5},
+				Pieces: []out.Piece{{Type: flame, Scaling: 0.5, Speed: 1, Weight: 3}, {Type: dust, Options: red, Scaling: 1, Speed: 0.5, Weight: 1}}},
+			{Explosion: out.Explosion{Particle: registry.None, Sound: 3}, Tone: &out.Tone{}},
+			{Explosion: out.Explosion{Particle: flame, Sound: registry.None}, Tone: &out.Tone{Name: c.data.Reg[sounds].Keys[3]}},
+		} {
+			m.At, m.Radius = origin, 4
+			want := hex.EncodeToString(wireVarInt(int32(slices.Index(packets["play.clientbound"], "explode")))) + start + wants[i]
+			if b, err := c.Append(nil, m); err != nil || hex.EncodeToString(b) != want {
+				t.Errorf("%s: explosion %d is %x, %v, want %s", r.name, i, b, err, want)
+			}
+		}
+	}
+}
+
 func TestOlderParticles(t *testing.T) {
 	want := map[string]map[int32]string{
 		"item":             {774: "02010000", 775: "01020000", 779: "01020000"},

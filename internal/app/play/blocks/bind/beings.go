@@ -332,7 +332,11 @@ func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 
 const blastHeard = 64
 
-func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
+func (b *Beings) Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
+	told := out.Message(&m.Explosion)
+	if m.Tone != nil {
+		told = m
+	}
 	for _, p := range b.Ents.Players() {
 		if p.Client == nil || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard || p.Entity.Dim != l.Dim.Key {
 			continue
@@ -343,7 +347,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pus
 			p.Client.Send(&out.EntityImpulse{ID: int32(p.Entity.ID), Vel: v}) // since 26.4, where the explosion says nothing about it
 			b.Ents.BlownBy(p, by)
 		}
-		p.Client.Send(m)
+		p.Client.Send(told)
 	}
 	m.Knock = nil
 }

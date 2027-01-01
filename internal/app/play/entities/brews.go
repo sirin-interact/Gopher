@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -107,7 +108,7 @@ func blowsUp(s *Entities, e *entity.Entity, _ *Living) {
 	at := e.Body.Pos
 	at.Y += float64(e.Body.Size.Height) / 2
 	s.env.Blasts.Explode(s.Level(e), Blast{
-		At: at, Power: gustLeast + s.rand.Float32()*gustMore, Spares: true, Push: 1, Works: true, Source: e, Sound: max(s.data.ID(sounds, "minecraft:entity.breeze.wind_burst"), 0),
+		At: at, Power: gustLeast + s.rand.Float32()*gustMore, Spares: true, Push: 1, Works: true, Walls: s.windproof(), Source: e, Sound: &out.Tone{Name: breezeBurst},
 	})
 }
 
