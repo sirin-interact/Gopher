@@ -781,9 +781,14 @@ func tickFrost(l *level, p pos, s state) {
 			l.set(p, t.With(s, block.Age, age+1), 0)
 		} else {
 			l.melt(p, s)
-			for side := geom.Down; side <= geom.East; side++ {
+			for side := geom.Down; side <= geom.East; side++ { // in any light
 				at := block.Next(p, side)
-				if other := l.get(at); l.kind(other) == l.kind(s) && l.frostBeside(at, other) < 2 {
+				other := l.get(at)
+				switch {
+				case l.kind(other) != l.kind(s):
+				case t.Get(other, block.Age) < 3:
+					l.set(at, t.With(other, block.Age, t.Get(other, block.Age)+1), 0)
+				default:
 					l.melt(at, other)
 				}
 			}
@@ -801,6 +806,13 @@ func (l *level) frostBeside(p pos, s state) (n int) {
 		}
 	}
 	return n
+}
+
+// updateFrost melts ice that is almost alone after other ice beside it broke or melted.
+func updateFrost(l *level, p pos, s state, source registry.ID, _ bool) {
+	if source == l.b.table.Block(s) && !l.settings.LastingFrost && l.frostBeside(p, s) < 2 {
+		l.melt(p, s)
+	}
 }
 
 func placedFrost(l *level, p pos, s, _ state, _ bool) { l.schedule(p, s, 60+l.b.rand.Int32N(60)) }
