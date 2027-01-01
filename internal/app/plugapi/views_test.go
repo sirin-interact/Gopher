@@ -89,6 +89,44 @@ func TestPluginsHurryPigs(t *testing.T) {
 	})
 }
 
+// TestPluginsGuideMobs keeps a slime where it is, and tells a cow what only others do.
+func TestPluginsGuideMobs(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		slime, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("slime"), nil, "CUSTOM")
+		if err != nil || slime == nobody {
+			t.Fatalf("no slime: %d, %v", slime, err)
+		}
+		for _, want := range []int8{1, 0, 1} {
+			if v, err := core.EntityMeta(slime, "roams"); err != nil || v != want {
+				t.Errorf("a slime hops around: %v, %v, want %d", v, err, want)
+			}
+			if err := core.EntitySetMeta(slime, "roams", 1-want); err != nil {
+				t.Error(err)
+			}
+		}
+		place := nbt.NewCompound().Put("dimension", "minecraft:overworld").Put("pos", []int32{1, 2, 3}).PutBool("on", true)
+		stone := nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1))
+		for what, v := range map[string]any{
+			"provoke": c.id, "disturb": nbt.NewCompound().Put("to", nbt.NewList(nbt.Double, 1.0, 2.0, 3.0)), "explore": place, "canDig": int32(0), "drink": stone, "swallow": stone,
+		} {
+			if did, err := core.EntityOrder(cow, what, v); err != nil || did != int8(0) {
+				t.Errorf("a cow does %s: %v, %v", what, did, err)
+			}
+		}
+		if at, err := core.EntityOrder(cow, "findDig", int32(0)); err != nil || at.(*nbt.Compound).Len() != 0 {
+			t.Errorf("a cow digs at %v, %v", at, err)
+		}
+		for what, v := range map[string]any{"provoke": cow, "explore": int32(0), "drink": nbt.NewCompound().Put("id", "minecraft:nonsense").Put("count", int32(1))} {
+			_, err := core.EntityOrder(cow, what, v)
+			r.wantErr(what, err, ErrArgument)
+		}
+	})
+}
+
 // TestPluginsOverruleTheGame asks for what plugins have said about friction and peaceful worlds.
 func TestPluginsOverruleTheGame(t *testing.T) {
 	r := newRig(t)

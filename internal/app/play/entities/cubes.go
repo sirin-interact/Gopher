@@ -169,6 +169,7 @@ func (x *SulfurCube) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.Bucket, _ = c.Bool("from_bucket")
 	x.Bucket = x.Bucket || poured
 	x.grounded, _ = c.Bool("wasOnGround")
+	x.Homely, _ = c.Bool(savedHomely)
 	x.most = x.Fuse
 	x.fit(s, e, m)
 }
@@ -179,6 +180,7 @@ func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
 		size = sulfurSmall
 	}
 	c.Put("Size", size-1).PutBool("wasOnGround", x.grounded).Put("pickup_timer", x.Wait).Put("fuse", x.Fuse).PutBool("from_bucket", x.Bucket)
+	x.settles(c)
 }
 
 func (x *SulfurCube) show(s *Entities, e *entity.Entity) {
