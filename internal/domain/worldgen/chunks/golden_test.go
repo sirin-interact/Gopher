@@ -469,8 +469,15 @@ func woke(t testing.TB, k feature.Tick) string {
 	return string(of.Key(k.Kind))
 }
 
-// compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place.
-func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
+// compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place. It returns how many blocks are
+// looked at again in only one of the two, which it tells but does not count as a failure. as, when it is given, says what a mob of the game
+// counts as.
+func compareThings(t *testing.T, name string, kept map[[2]int32]things, as ...func(*nbt.Compound) *nbt.Compound) int {
+	t.Helper()
+	return compareLines(t, lines(name), kept, as...)
+}
+
+func compareLines(t *testing.T, all []string, kept map[[2]int32]things, as ...func(*nbt.Compound) *nbt.Compound) int {
 	t.Helper()
 	wrong := 0
 	bad := func(format string, args ...any) {
@@ -489,7 +496,7 @@ func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
 		return id
 	}
 	seen, woken := map[[2]int32]bool{}, map[string]int{}
-	for _, l := range lines(name) {
+	for _, l := range all {
 		f := strings.SplitN(l, " ", 4)
 		var x, z int32
 		fmt.Sscan(l, &x, &z)
@@ -547,7 +554,11 @@ func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bodies[body(v.(*nbt.Compound))]++
+			of := v.(*nbt.Compound)
+			for _, f := range as {
+				of = f(of)
+			}
+			bodies[body(of)]++
 		}
 	}
 	// Not every feature wakes what it should yet, so this is told and is no failure: see the README of the oracle.
@@ -575,6 +586,7 @@ func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
 	if wrong > 0 {
 		t.Errorf("%d things are wrong", wrong)
 	}
+	return missing + surplus
 }
 
 // lines reads a packed file.

@@ -38,8 +38,6 @@ func (p *filePiece) place(j *job) {
 		p.placeWreck(j)
 	case "minecraft:nefos":
 		p.placeFossil(j)
-	case "minecraft:orp":
-		p.placeRuin(j)
 	case "minecraft:rupo":
 		p.placePortal(j)
 	case "minecraft:ecp":
@@ -186,69 +184,6 @@ func (p *filePiece) driedGhast(j *job) {
 	if j.a.IsAir(j.a.Get(x, b.Y0, z)) && j.box.has(x, b.Y0, z) {
 		j.a.Set(x, b.Y0, z, uint16(turned(structure.Turn(r.IntN(4))).State(&j.p.Data.Turns, registry.State(ghast))))
 	}
-}
-
-func (p *filePiece) placeRuin(j *job) {
-	a := j.a
-	far := p.block(geom.BlockPos{X: p.t.Size.X - 1, Z: p.t.Size.Z - 1})
-	at := geom.BlockPos{X: p.at.X, Y: a.Height(feature.FloorOfGround, p.at.X, p.at.Z), Z: p.at.Z}
-	at.Y = ruinHeight(j, at, geom.BlockPos{X: p.at.X + far.X, Z: p.at.Z + far.Z})
-	j.lay(p.t, p.posture, at, p.ruins(j), false, true)
-	j.markers(p.t, p.posture, at, func(name string, at geom.BlockPos) {
-		wet := j.isWater(a.Fluid(a.Get(at.X, at.Y, at.Z))) && a.Fluid(a.Get(at.X, at.Y, at.Z)).Amount > 0
-		switch name {
-		case "chest":
-			a.Set(at.X, at.Y, at.Z, uint16(a.Table.Put(registry.State(j.p.known.chest), block.Waterlogged, wet)))
-			size := "small"
-			if p.saved("IsLarge") == int8(1) {
-				size = "big"
-			}
-			j.loot(at, "minecraft:chests/underwater_ruin_"+size)
-		case "drowned":
-			j.being("drowned", at, true)
-			if at.Y > j.p.SeaLevel {
-				a.Set(at.X, at.Y, at.Z, a.Air)
-			} else {
-				a.Set(at.X, at.Y, at.Z, j.p.known.water)
-			}
-		}
-	})
-}
-
-// ruins are what the blocks of a ruin go through. They are made once for a piece, which is the same in each chunk.
-func (p *filePiece) ruins(j *job) []processor {
-	p.once.Do(func() {
-		from, to, table := "gravel", "suspicious_gravel", "minecraft:archaeology/ocean_ruin_cold"
-		if p.saved("BiomeType") == "WARM" {
-			from, to, table = "sand", "suspicious_sand", "minecraft:archaeology/ocean_ruin_warm"
-		}
-		whole, _ := p.saved("Integrity").(float32)
-		p.ruin = []processor{&rot{integrity: whole}, j.p.noAir, &capped{most: 5, least: 5, of: j.p.swap(from, 1, to, table)}}
-	})
-	return p.ruin
-}
-
-// ruinHeight lets a ruin sink when much of it would float.
-func ruinHeight(j *job, at, far geom.BlockPos) int32 {
-	a, ice := j.a, j.a.Tag("minecraft:ice")
-	lowest, below, floats := int32(512), at.Y-1, int32(0)
-	for x := min(at.X, far.X); x <= max(at.X, far.X); x++ {
-		for z := min(at.Z, far.Z); z <= max(at.Z, far.Z); z++ {
-			y := below
-			for s := a.Get(x, y, z); (a.IsAir(s) || a.Fluid(s).Amount > 0 && j.isWater(a.Fluid(s)) || ice.Has(s)) && y > a.Bottom+1; s = a.Get(x, y, z) {
-				y--
-			}
-			lowest = min(lowest, y)
-			if y < below-2 {
-				floats++
-			}
-		}
-	}
-	wide := max(at.X-far.X, far.X-at.X)
-	if below-lowest > 2 && floats > wide-2 {
-		return lowest + 1
-	}
-	return at.Y
 }
 
 func (p *filePiece) placeCity(j *job) {

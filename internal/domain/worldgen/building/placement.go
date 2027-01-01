@@ -65,6 +65,9 @@ func (s *spread) often(x, z int32) bool {
 	if s.frequency >= 1 {
 		return true
 	}
+	if s.frequency <= 0 { // none of the sets that the worlds of tem_lab.py switch off this way begins anywhere
+		return false
+	}
 	r := random.NewWorldGen(random.NewLegacy(0))
 	switch s.method {
 	case "legacy_type_1":

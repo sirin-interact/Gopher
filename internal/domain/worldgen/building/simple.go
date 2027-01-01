@@ -33,7 +33,6 @@ func init() {
 	layouts["igloo"] = readIgloo
 	layouts["shipwreck"] = readShipwreck
 	layouts["nether_fossil"] = readFossil
-	layouts["ocean_ruin"] = readRuin
 	layouts["ruined_portal"] = readPortal
 	layouts["ocean_monument"] = readMonument
 }
@@ -274,102 +273,6 @@ func (f *fossil) find(s *site) (at geom.BlockPos, build func() []Piece, ok bool)
 		turn := structure.Turn(s.r.IntN(4))
 		t := f.files[s.r.IntN(int32(len(f.files)))]
 		return []Piece{&filePiece{posture: posture{Pose: structure.Pose{Turn: turn}}, kind: "minecraft:nefos", name: t.id, t: t, at: at, more: []field{{"Rot", turnNames[turn]}}}}
-	}, true
-}
-
-// ruin is one building under water, or a village of them.
-type ruin struct {
-	warm           bool
-	large, cluster float32
-	small, big     [][]*template // the layers of each
-}
-
-func readRuin(p *Planner, raw json.RawMessage) (layout, error) {
-	var f struct {
-		Climate string  `json:"biome_temp"`
-		Cluster float32 `json:"cluster_probability"`
-		Large   float32 `json:"large_probability"`
-	}
-	err := json.Unmarshal(raw, &f)
-	if err != nil {
-		return nil, err
-	}
-	r := &ruin{warm: f.Climate == "warm", large: f.Large, cluster: f.Cluster}
-	small, big := []string{"brick_", "cracked_", "mossy_"}, []int{1, 2, 3, 8}
-	if r.warm {
-		small, big = []string{"warm_"}, []int{4, 5, 6, 7}
-	}
-	for _, kind := range small {
-		l, err := p.files("minecraft:underwater_ruin/", count(kind, 8)...)
-		if err != nil {
-			return nil, err
-		}
-		r.small = append(r.small, l)
-		var names []string
-		for _, n := range big {
-			names = append(names, "big_"+kind+strconv.Itoa(n))
-		}
-		if l, err = p.files("minecraft:underwater_ruin/", names...); err != nil {
-			return nil, err
-		}
-		r.big = append(r.big, l)
-	}
-	return r, nil
-}
-
-func (u *ruin) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	return s.center(true), func() []Piece {
-		r, at, turn := s.r, s.corner(90), structure.Turn(s.r.IntN(4))
-		var l []Piece
-		put := func(at geom.BlockPos, turn structure.Turn, large bool, whole float32) {
-			layers, climate := u.small, "COLD"
-			if large {
-				layers = u.big
-			}
-			if u.warm {
-				climate = "WARM"
-			}
-			k := r.IntN(int32(len(layers[0])))
-			for i, files := range layers {
-				t := files[k]
-				l = append(l, &filePiece{
-					posture: posture{Pose: structure.Pose{Turn: turn}}, kind: "minecraft:orp", name: t.id, t: t, at: at,
-					more: []field{{"Rot", turnNames[turn]}, {"Integrity", [3]float32{whole, 0.7, 0.5}[i]}, {"BiomeType", climate}, {"IsLarge", flag(large)}},
-				})
-			}
-		}
-		large := r.Float() <= u.large
-		whole := float32(0.8)
-		if large {
-			whole = 0.9
-		}
-		put(at, turn, large, whole)
-		if !large || r.Float() > u.cluster {
-			return l
-		}
-		own := posture{Pose: structure.Pose{Turn: turn}}.box(geom.BlockPos{X: 16, Y: 1, Z: 16}, at)
-		between := func(a, b int32) int32 { return random.Between(r, a, b) }
-		var places []geom.BlockPos
-		for _, p := range [8][2][3]int32{ // a corner beside the first building, and how far from it at least and at most
-			{{-16, 1, 8}, {16, 1, 7}}, {{-16, 1, 8}, {0, 1, 7}}, {{-16, 1, 8}, {-16, 4, 8}}, {{0, 1, 7}, {16, 1, 7}},
-			{{0, 1, 7}, {-16, 4, 6}}, {{16, 1, 7}, {16, 3, 8}}, {{16, 1, 7}, {0, 1, 7}}, {{16, 1, 7}, {-16, 4, 8}},
-		} {
-			x := own.X0 + p[0][0] + between(p[0][1], p[0][2])
-			places = append(places, geom.BlockPos{X: x, Y: at.Y, Z: own.Z0 + p[1][0] + between(p[1][1], p[1][2])})
-		}
-		for n := between(4, 8); n > 0; n-- {
-			if len(places) == 0 {
-				break
-			}
-			k := r.IntN(int32(len(places)))
-			to := places[k]
-			places = append(places[:k], places[k+1:]...)
-			turn := structure.Turn(r.IntN(4))
-			if !(posture{Pose: structure.Pose{Turn: turn}}).box(geom.BlockPos{X: 6, Y: 1, Z: 7}, to).meets(own) {
-				put(to, turn, false, 0.8)
-			}
-		}
-		return l
 	}, true
 }
 
