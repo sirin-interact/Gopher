@@ -353,7 +353,6 @@ org/bukkit/entity/Axolotl.setPlayingDead(Z)V
 org/bukkit/entity/Axolotl.setVariant(Lorg/bukkit/entity/Axolotl$Variant;)V
 org/bukkit/entity/Bat.getTargetLocation()Lorg/bukkit/Location;
 org/bukkit/entity/Bat.setAwake(Z)V
-org/bukkit/entity/Bat.setTargetLocation(Lorg/bukkit/Location;)V
 org/bukkit/entity/Bee.setAnger(I)V
 org/bukkit/entity/Bee.setCannotEnterHiveTicks(I)V
 org/bukkit/entity/Bee.setHasNectar(Z)V
