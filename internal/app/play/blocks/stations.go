@@ -572,7 +572,7 @@ func lightOre(l *level, p pos, s state) {
 func attackOre(l *level, p pos, s state, _ Player) { lightOre(l, p, s) }
 
 func steppedOre(l *level, p pos, s state, e being) {
-	if !l.b.env.Beings.Describe(e).Sneaking {
+	if !l.b.table.Is(s, block.Lit) && !l.b.env.Beings.Describe(e).Sneaking && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
 		lightOre(l, p, s)
 	}
 }
@@ -817,10 +817,13 @@ func updateDripleaf(l *level, p pos, s state, _ registry.ID, _ bool) {
 	}
 }
 
-func insidePlate(l *level, p pos, s state, _ being) {
+func insidePlate(l *level, p pos, s state, e being) {
 	if plateStrength(l, p, s) == 0 {
+		delete(l.treaders, p) // of one that was here before
 		l.weigh(p, s)
+		return
 	}
+	l.treads(p, s, plateArea, l.takesAll(s), e)
 }
 
 func insideLily(l *level, p pos, s state, e being) {

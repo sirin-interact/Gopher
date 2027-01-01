@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -216,20 +218,62 @@ var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X
 
 // loadOn counts what presses a plate or a string in an area of its block. Not everything is heavy enough for every plate.
 func (l *level) loadOn(p pos, s state, area geom.AABB, everything bool) int {
-	n := 0
 	var asked []being
 	l.within(block.Placed(area, p), func(e being) bool {
-		if who := l.b.env.Beings.Describe(e); who.Weighs && (everything || who.Living) {
+		if l.burdens(e, everything) {
 			asked = append(asked, e)
 		}
 		return true
 	})
+	var on []entity.ID
 	for _, e := range asked {
-		if l.has(e) && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.has(e) {
-			n++
+		if l.has(e) && l.mayPress(p, s, e) {
+			on = append(on, e.ID)
 		}
 	}
-	return n
+	if l.get(p) == s {
+		slices.Sort(on)
+		l.carries(p, on)
+	}
+	return len(on)
+}
+
+// treadsOn reports whether the listeners have let somebody press a plate or a string that is pressed still.
+func (l *level) treadsOn(p pos, e being) bool {
+	_, on := slices.BinarySearch(l.treaders[p], e.ID)
+	return on
+}
+
+func (l *level) carries(p pos, on []entity.ID) {
+	if len(on) == 0 {
+		delete(l.treaders, p)
+		return
+	}
+	if l.treaders == nil {
+		l.treaders = map[pos][]entity.ID{}
+	}
+	l.treaders[p] = on
+}
+
+func (l *level) burdens(e being, everything bool) bool {
+	who := l.b.env.Beings.Describe(e)
+	return who.Weighs && (everything || who.Living)
+}
+
+// mayPress asks the listeners once about everybody who steps on a plate or a string, and in every tick about those whom they refuse.
+func (l *level) mayPress(p pos, s state, e being) bool {
+	return l.treadsOn(p, e) || l.b.env.Listener.Triggering(e, l.place(p, s)) && l.has(e)
+}
+
+// treads lets the listeners hear of somebody who steps on a plate or a string that others press already.
+func (l *level) treads(p pos, s state, area geom.AABB, everything bool, e being) {
+	if l.treadsOn(p, e) || !entity.Overlap(block.Placed(area, p), e.Body.Box()) || !l.burdens(e, everything) {
+		return
+	}
+	if l.mayPress(p, s, e) && l.get(p) == s {
+		i, _ := slices.BinarySearch(l.treaders[p], e.ID)
+		l.carries(p, slices.Insert(l.treaders[p], i, e.ID))
+	}
 }
 
 func (l *level) arrowIn(p pos, s state) bool {

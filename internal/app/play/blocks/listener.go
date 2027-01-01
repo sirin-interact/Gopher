@@ -68,7 +68,7 @@ type Listener interface {
 	Priming(e *entity.Entity, radius *float32, fire *bool) bool
 	// Touching is asked before an entity changes a block, such as a falling block that lands.
 	Touching(e *entity.Entity, at Place, to registry.State) bool
-	// Triggering is asked before an entity makes a block react, such as a pressure plate.
+	// Triggering is asked before an entity makes a block react with its feet, such as a pressure plate.
 	Triggering(e *entity.Entity, at Place) bool
 	// Dispensing is asked before a dispenser uses an item. onto is who is about to get dressed with it, or nil.
 	Dispensing(at Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool

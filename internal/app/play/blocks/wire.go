@@ -333,6 +333,7 @@ func placedString(l *level, p pos, s, old state, _ bool) {
 }
 
 func removedString(l *level, p pos, s state, moved bool) {
+	delete(l.treaders, p)
 	if !moved {
 		l.tug(p, l.b.table.Put(s, block.Powered, true))
 	}
@@ -364,10 +365,13 @@ func tickString(l *level, p pos, s state) {
 	}
 }
 
-func insideString(l *level, p pos, s state, _ being) {
+func insideString(l *level, p pos, s state, e being) {
 	if !l.b.table.Is(s, block.Powered) {
+		delete(l.treaders, p)
 		l.stepString(p, s)
+		return
 	}
+	l.treads(p, s, l.stringArea(p, s), true, e)
 }
 
 // stringArea is where a string feels somebody. A tied one lies lower than a loose one.
