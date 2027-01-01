@@ -31,12 +31,16 @@ func (a *API) chunk(w int32, p geom.ChunkPos) (*tick.Level, *world.Column, error
 	if err := checkChunk(p); err != nil {
 		return nil, nil, err
 	}
+	a.awaitLand(l)
 	c, err := a.game.Chunks.Load(context.Background(), l, p, true)
 	if err != nil {
 		return nil, nil, missing(err)
 	}
 	return l, c, nil
 }
+
+// awaitLand gives the process that makes the land of a new world all the time that it takes to start.
+func (a *API) awaitLand(l *tick.Level) { a.game.Worlds.Spawn(l) }
 
 const farthestChunk = 30_000_000 >> 4
 

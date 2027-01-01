@@ -250,7 +250,7 @@ func (o ops) WorldSpawnPoint(w int32) (Loc, error) {
 	if err != nil {
 		return Loc{}, err
 	}
-	pos, look := o.api.spawnOf(l)
+	pos, look := o.api.game.Worlds.Spawn(l)
 	return at(w, pos.Corner(), look), nil
 }
 

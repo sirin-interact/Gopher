@@ -59,6 +59,7 @@ func (a *API) seek(l *tick.Level, at geom.BlockPos, v *nbt.Compound, biome bool)
 	if !ok || math.IsNaN(reach) {
 		reach = math.MaxInt32
 	}
+	a.awaitLand(l)
 	spot, err := aside(a, "a search in the land", func(ctx context.Context) (best *port.Spot, err error) {
 		ctx, cancel := context.WithTimeout(ctx, longestSearch)
 		defer cancel()
