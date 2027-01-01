@@ -235,6 +235,9 @@ func (a *API) worldField(name string) worldField {
 			return nbt.NewCompound()
 		}}
 	}
+	if clock, ok := strings.CutPrefix(name, clockField); ok {
+		return a.clockOf(key.Key(clock))
+	}
 	if a.game.Encounters == nil {
 		return worldFields[name]
 	}
@@ -330,6 +333,9 @@ var worldFields = map[string]worldField{
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 	"bossBars":           {get: (*API).barNames},
+	"dimension":          {get: (*API).dimension},
+	"defaultClock":       {get: (*API).defaultClock},
+	"noise":              {set: makeNoise},
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {

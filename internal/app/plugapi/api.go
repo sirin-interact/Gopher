@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -157,6 +158,8 @@ type About struct {
 	Seed   int64
 	Folder string
 	Type   string // of the land: normal, flat, large_biomes or amplified
+
+	Structures, BonusChest bool // whether new land gets them
 }
 
 // Properties are settings of the server that nothing else in the game knows.
@@ -292,7 +295,8 @@ type API struct {
 	chores       chores
 	readings     map[int64]rereading
 	lastReading  int64
-	motd         *string // that a plugin has set
+	motd         *string          // that a plugin has set
+	ambience     *ambience.Reader // nil until a plugin asks what a world is like
 
 	counts       countReports
 	revisions    revisions

@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -64,6 +65,18 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 		}
 		style, _ := v.Int32("style")
 		x.announce(at, s, 1, uint8(style))
+	case "noise": // a game event, whatever block is there
+		what, named := v.Int32("event")
+		if !named || what < 0 {
+			return nil, false
+		}
+		var from geom.Vec3
+		from.X, _ = v.Float64("x")
+		from.Y, _ = v.Float64("y")
+		from.Z, _ = v.Float64("z")
+		if by, _ := v.Int32("by"); x.noises() {
+			x.spread(registry.ID(what), from, l.Ents.ByID(entity.ID(by)), 0)
+		}
 	case "contest":
 		// The rules of a trial spawner, written out where the block only knows their name.
 		name, _ := v.String("name")

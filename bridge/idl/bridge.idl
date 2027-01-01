@@ -102,6 +102,9 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
 // last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
 // category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
+// dimension of world.get stays the same: scale, logical (the height that portals keep to), infiniburn (a tag of blocks), features (names), and sky, ceiling,
+// still (its time), anchors, raids, zombifies (piglins), hot, structures and bonusChest (0 or 1). defaultClock is the name of a clock, or nothing. clock:NAME has
+// ticks, rate and paused, and world.set takes any of them. noise of world.set is a game event (a number) at x, y and z, by an entity or -1.
 // raids of world.get are compounds with id, omen, center, status, started, spawned, groups, waves, ticks, health, heroes (ids), raiders (numbers of entities)
 // and data. world.set takes omen, groups and data as raid:ID. dragonFight has dragon and the crystals calling and healing (numbers), portal, before, stage and
 // gateways, or nothing where there is no such fight. It takes one of before, stage, call (crystals, none for those around the podium), podium (whether it is

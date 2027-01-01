@@ -196,6 +196,9 @@ func (l *Level) openWorld(w *port.NewWorld, at place) (*port.StoredWorld, error)
 		return nil, errors.New("the seed or the terrain of the world is missing")
 	}
 	s := &port.StoredWorld{Seed: seed}
+	structures, known := settings.Bool("generate_structures")
+	s.Structures = structures || !known
+	s.BonusChest, _ = settings.Bool("bonus_chest")
 	s.Generator, _ = entry.Compound("generator")
 	if s.Dimension, err = l.dimension(w.Key, entry); err != nil {
 		return nil, err

@@ -95,11 +95,12 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	generators, _ := settings.Compound("dimensions")
 	wanted, known := settings.Bool("generate_structures")
 	s.structures = wanted || !known
+	bonus, _ := settings.Bool("bonus_chest")
 	for _, d := range info.Dimensions {
 		entry, _ := generators.Compound(string(d.Key))
 		generator, _ := entry.Compound("generator")
 		name := WorldName(info.Name, d.Key)
-		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator}
+		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator, structures: s.structures, bonusChest: bonus}
 		if state, ok := info.Apart[d.Key]; ok {
 			l.apart = &state
 		}

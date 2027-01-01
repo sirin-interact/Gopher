@@ -19,8 +19,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import org.bukkit.FeatureFlag;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -113,6 +115,11 @@ public abstract class HostRegion implements LimitedRegion {
     @Override
     public NamespacedKey getKey() {
         return world.getKey();
+    }
+
+    @Override
+    public Set<FeatureFlag> getFeatureFlags() {
+        return world.getFeatureFlags();
     }
 
     @Override
