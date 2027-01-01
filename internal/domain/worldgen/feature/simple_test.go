@@ -152,7 +152,7 @@ func TestSimpleBlockClimbsPaleMoss(t *testing.T) {
 	}
 	names := [4]string{"north", "east", "south", "west"} // by block.Sides
 	want, wantUp, anyTall := bk.With(carpet, "bottom", "true"), bk.With(carpet, "bottom", "false"), false
-	coins := sideCoins.Place(a.Seed, a.Oldest, a.X*16, 0, a.Z*16)
+	coins := shared.Place(a.Seed, a.Oldest, a.X*16, 0, a.Z*16)
 	for i := range block.Sides {
 		height, top := "low", "none"
 		if coins.Bool() {

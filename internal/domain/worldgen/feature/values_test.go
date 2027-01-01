@@ -122,6 +122,16 @@ func TestValuesMistakes(t *testing.T) {
 		}
 	}
 
+	// A range without a number leaves the land to the other generator, which only happens for ErrUnsupported.
+	for what, raw := range map[string]string{
+		"int":   `{"type":"uniform","min_inclusive":6,"max_inclusive":4}`,
+		"float": `{"type":"uniform","min_inclusive":6,"max_exclusive":4}`,
+	} {
+		if err := readers[what](json.RawMessage(raw)); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s read as %s gave %v, want %v", raw, what, err, ErrUnsupported)
+		}
+	}
+
 	// The methods on object take a field and keep its mistake.
 	fields := map[string]func(o *object){
 		"ints":    func(o *object) { o.ints("x") },

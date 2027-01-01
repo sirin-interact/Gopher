@@ -2,7 +2,6 @@ package building
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"strconv"
 
@@ -28,12 +27,8 @@ func init() {
 	}
 	layouts["buried_treasure"] = fixed(treasure{})
 	layouts["swamp_hut"] = drawn(temple{id: "minecraft:tesh", wide: 7, tall: 7, deep: 9, saves: []string{"Witch", "Cat"}})
-	layouts["desert_pyramid"] = drawn(temple{id: "minecraft:tedp", wide: 21, tall: 15, deep: 21, dry: true, saves: []string{"hasPlacedChest0", "hasPlacedChest1", "hasPlacedChest2", "hasPlacedChest3"}})
 	layouts["jungle_temple"] = drawn(temple{id: "minecraft:tejp", wide: 12, tall: 10, deep: 15, dry: true, saves: []string{"placedMainChest", "placedHiddenChest", "placedTrap1", "placedTrap2"}})
-	layouts["igloo"] = readIgloo
 	layouts["nether_fossil"] = readFossil
-	layouts["ruined_portal"] = readPortal
-	layouts["ocean_monument"] = readMonument
 }
 
 // center returns the place on top of the middle of the chunk, where most structures ask for their biome.
@@ -111,11 +106,14 @@ type templePiece struct {
 
 func (p *templePiece) Box() Box { return p.box }
 
-// place finds the height once, from the ground where the building is met first.
-func (p *templePiece) place(j *job) {
+func (p *templePiece) place(j *job) { p.stand(j) }
+
+// stand finds the height once, from the ground where the building is met first, and puts down what is drawn of it. It returns the box where the
+// building stands.
+func (p *templePiece) stand(j *job) (Box, bool) {
 	s := p.of.shape
 	if s == nil {
-		return
+		return Box{}, false
 	}
 	b := p.box
 	y := p.settled.at(func() int32 {
@@ -136,6 +134,7 @@ func (p *templePiece) place(j *job) {
 	})
 	d := drawn{hall: &hall{id: p.of.id, box: b.move(0, y-b.Y0, 0), facing: p.facing}, shape: s, way: quarter(p.facing)}
 	d.place(j)
+	return d.box, true
 }
 
 func (p *templePiece) Save() *nbt.Compound {
@@ -159,37 +158,6 @@ func (t temple) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 		}
 		p.box = Box{x, 64, z, x + wide - 1, 64 + t.tall - 1, z + deep - 1}
 		return []Piece{p}
-	}, true
-}
-
-type igloo struct{ top, middle, bottom *template }
-
-func readIgloo(p *Planner, _ json.RawMessage) (layout, error) {
-	l, err := p.files("minecraft:igloo/", "top", "middle", "bottom")
-	if err != nil {
-		return nil, err
-	}
-	return &igloo{l[0], l[1], l[2]}, nil
-}
-
-func (i *igloo) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	return s.center(false), func() []Piece {
-		at, turn := s.corner(90), structure.Turn(s.r.IntN(4))
-		piece := func(t *template, offset, pivot geom.BlockPos, down int32) Piece {
-			return &filePiece{
-				posture: posture{structure.Pose{Turn: turn}, pivot}, kind: "minecraft:iglu", name: t.id, t: t,
-				at: geom.BlockPos{X: at.X + offset.X, Y: at.Y + offset.Y - down, Z: at.Z + offset.Z}, more: []field{{"Rot", turnNames[turn]}},
-			}
-		}
-		var l []Piece
-		if s.r.Double() < 0.5 {
-			n := s.r.IntN(8) + 4
-			l = append(l, piece(i.bottom, geom.BlockPos{Y: -3, Z: -2}, geom.BlockPos{X: 3, Y: 6, Z: 7}, n*3))
-			for k := range n - 1 {
-				l = append(l, piece(i.middle, geom.BlockPos{X: 2, Y: -3, Z: 4}, geom.BlockPos{X: 1, Y: 3, Z: 1}, k*3))
-			}
-		}
-		return append(l, piece(i.top, geom.BlockPos{}, geom.BlockPos{X: 3, Y: 5, Z: 5}, 0))
 	}, true
 }
 
@@ -229,160 +197,5 @@ func (f *fossil) find(s *site) (at geom.BlockPos, build func() []Piece, ok bool)
 		turn := structure.Turn(s.r.IntN(4))
 		t := f.files[s.r.IntN(int32(len(f.files)))]
 		return []Piece{&filePiece{posture: posture{Pose: structure.Pose{Turn: turn}}, kind: "minecraft:nefos", name: t.id, t: t, at: at, more: []field{{"Rot", turnNames[turn]}}}}
-	}, true
-}
-
-// portal is a broken gate to the nether.
-type portal struct {
-	setups      []portalSetup
-	sum         float32
-	many, giant []*template
-}
-
-type portalSetup struct {
-	Pocket     float32 `json:"air_pocket_probability"`
-	Moss       float32 `json:"mossiness"`
-	Overgrown  bool    `json:"overgrown"`
-	Vines      bool    `json:"vines"`
-	Cold       bool    `json:"can_be_cold"`
-	Blackstone bool    `json:"replace_with_blackstone"`
-	Where      string  `json:"placement"`
-	Weight     float32 `json:"weight"`
-}
-
-func readPortal(p *Planner, raw json.RawMessage) (layout, error) {
-	var f struct{ Setups []portalSetup }
-	err := json.Unmarshal(raw, &f)
-	if err == nil && len(f.Setups) == 0 {
-		err = fmt.Errorf("a ruined portal without setups")
-	}
-	if err != nil {
-		return nil, err
-	}
-	l := &portal{setups: f.Setups}
-	for _, s := range f.Setups {
-		l.sum += s.Weight
-	}
-	if l.many, err = p.files("minecraft:ruined_portal/", count("portal_", 10)...); err != nil {
-		return nil, err
-	}
-	l.giant, err = p.files("minecraft:ruined_portal/", count("giant_portal_", 3)...)
-	return l, err
-}
-
-func (p *portal) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	r, of := s.r, &p.setups[0]
-	if len(p.setups) > 1 {
-		k := r.Float()
-		for i := range p.setups {
-			if k -= p.setups[i].Weight / p.sum; k < 0 {
-				of = &p.setups[i]
-				break
-			}
-		}
-	}
-	pocket := of.Pocket == 1
-	if of.Pocket > 0 && of.Pocket < 1 {
-		pocket = r.Float() < of.Pocket
-	}
-	files := p.many
-	if r.Float() < 0.05 {
-		files = p.giant
-	}
-	t := files[r.IntN(int32(len(files)))]
-	how := posture{structure.Pose{Turn: structure.Turn(r.IntN(4))}, geom.BlockPos{X: t.Size.X / 2, Z: t.Size.Z / 2}}
-	mirror := "NONE"
-	if r.Float() >= 0.5 {
-		how.Mirror, mirror = structure.FrontBack, "FRONT_BACK"
-	}
-	at := s.corner(0)
-	box := how.box(t.Size, at)
-	floor := of.Where == "on_ocean_floor"
-	top := s.land.Free(box.X0+(box.X1-box.X0+1)/2, box.Z0+(box.Z1-box.Z0+1)/2, floor) - 1
-	at.Y = p.height(s, of.Where, pocket, top, box, floor)
-	return at, func() []Piece {
-		return []Piece{&filePiece{
-			posture: how, kind: "minecraft:rupo", name: t.id, t: t, at: at,
-			more: []field{{"Rotation", turnNames[how.Turn]}, {"Mirror", mirror}, {"VerticalPlacement", of.Where}, {"Properties", nbt.NewCompound().
-				Put("cold", flag(of.Cold && s.land.Cold(at.X, at.Y, at.Z))).Put("mossiness", of.Moss).Put("air_pocket", flag(pocket)).
-				Put("overgrown", flag(of.Overgrown)).Put("vines", flag(of.Vines)).Put("replace_with_blackstone", flag(of.Blackstone))}},
-		}}
-	}, true
-}
-
-// height finds where the portal stands: at a drawn height, and from there down to where three of its corners have ground.
-func (p *portal) height(s *site, where string, pocket bool, top int32, box Box, floor bool) int32 {
-	r, y := s.r, top
-	within := func(low, high int32) int32 {
-		if low < high {
-			return random.Between(r, low, high)
-		}
-		return high
-	}
-	switch where {
-	case "in_nether":
-		switch {
-		case pocket:
-			y = random.Between(r, 32, 100)
-		case r.Float() < 0.5:
-			y = random.Between(r, 27, 29)
-		default:
-			y = random.Between(r, 29, 100)
-		}
-	case "in_mountain":
-		y = within(70, top-box.tall())
-	case "underground":
-		y = within(s.Bottom+15, top-box.tall())
-	case "partly_buried":
-		y = top - box.tall() + random.Between(r, 2, 8)
-	}
-	for ; y > s.Bottom+15; y-- {
-		n := 0
-		for _, c := range [4][2]int32{{box.X0, box.Z0}, {box.X1, box.Z0}, {box.X0, box.Z1}, {box.X1, box.Z1}} {
-			if k := s.land.At(c[0], y, c[1]); k == Ground || k == Fluid && !floor {
-				n++
-			}
-		}
-		if n >= 3 {
-			break
-		}
-	}
-	return y
-}
-
-// monument is the temple of the guardians.
-type monument struct{ around []bool }
-
-type monumentPiece struct {
-	box    Box
-	facing geom.Face
-}
-
-func (p *monumentPiece) Box() Box { return p.box }
-
-func (p *monumentPiece) Save() *nbt.Compound {
-	return nbt.NewCompound().Put("id", "minecraft:omb").Put("BB", p.box.save()).Put("O", quarter(p.facing)).Put("GD", int32(0))
-}
-
-func readMonument(p *Planner, _ json.RawMessage) (layout, error) {
-	of, err := p.biomes(json.RawMessage(`"#minecraft:required_ocean_monument_surrounding"`))
-	return &monument{of}, err
-}
-
-func (m *monument) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	const reach = 29
-	x, z := s.x<<4+9, s.z<<4+9
-	for i := (x - reach) >> 2; i <= (x+reach)>>2; i++ {
-		for k := (z - reach) >> 2; k <= (z+reach)>>2; k++ {
-			for y := (s.SeaLevel - reach) >> 2; y <= (s.SeaLevel+reach)>>2; y++ {
-				if !m.around[s.land.Biome(i, y, k)] {
-					return geom.BlockPos{}, nil, false
-				}
-			}
-		}
-	}
-	return s.center(true), func() []Piece {
-		x, z := s.x<<4-reach, s.z<<4-reach
-		return []Piece{&monumentPiece{Box{x, 39, z, x + 57, 61, z + 57}, side(s.r)}}
 	}, true
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/chunks"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/oracle"
 )
 
 // namesIn returns what a name, several with a + between them, or a tag with a # in front stands for.
@@ -101,5 +102,52 @@ func TestSearches(t *testing.T) {
 				t.Logf("%d searches for a %s took %v on average and %v at most", n[kind], kind, took[kind]/time.Duration(n[kind]), longest[kind])
 			}
 		})
+	}
+}
+
+// TestBiomeSearchesOfOlderVersions looks for the biomes that the game of older versions was asked for, in the dimensions that the server makes of them.
+func TestBiomeSearchesOfOlderVersions(t *testing.T) {
+	where = oracle.Dir(t)
+	for _, v := range olderVersions {
+		for _, dimension := range []string{"nether", "end"} {
+			t.Run(v+"-"+dimension, func(t *testing.T) {
+				o := optionsOf(t, v, dimension)
+				g, err := chunks.New(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				m, err := g.NewMaker()
+				if err != nil {
+					t.Fatal(err)
+				}
+				const biomes = "minecraft:worldgen/biome"
+				all := lines(filepath.Join(where, "out", v, "srv", "biomes-"+dimension+".txt.gz"))
+				wrong := 0
+				for _, line := range all {
+					var kind, name string
+					var from geom.BlockPos
+					var reach int32
+					if _, err := fmt.Sscan(line, &kind, &name, &from.X, &from.Y, &from.Z, &reach); err != nil {
+						t.Fatal(err)
+					}
+					wanted := make([]bool, len(o.Data.Reg[biomes].Keys))
+					for _, one := range namesIn(o.Data, biomes, name) {
+						wanted[o.Data.ID(biomes, key.Key(one))] = true
+					}
+					got := "nothing"
+					if at, b, ok := m.NearestBiome(from, reach, wanted, nil); ok {
+						got = fmt.Sprintf("%d %d %d %s", at.X, at.Y, at.Z, o.Data.Reg[biomes].Key(registry.ID(b)))
+					}
+					if want := strings.Join(strings.Fields(line)[7:], " "); got != want {
+						if wrong++; wrong < 8 {
+							t.Errorf("%s: we find %s", line, got)
+						}
+					}
+				}
+				if len(all) == 0 || wrong > 0 {
+					t.Errorf("%d of %d answers are wrong", wrong, len(all))
+				}
+			})
+		}
 	}
 }

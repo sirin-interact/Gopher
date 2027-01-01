@@ -31,7 +31,7 @@ func TestCollectedStarts(t *testing.T) {
 			switch kind {
 			case "end_city":
 				dimension = "end"
-			case "ruined_portal_nether", "nether_fossil":
+			case "ruined_portal_nether", "nether_fossil", "fortress":
 				dimension = "nether"
 			}
 			count, wrong := 0, 0

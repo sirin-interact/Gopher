@@ -95,8 +95,8 @@ func (c *crevasse) wind(a *Area, r random.Source, k *crack, first float32, depth
 		cursor := k.y
 		for i := range c.steps {
 			yaw += float32(turn * c.turn)
-			px += math.Cos(float64(yaw))
-			pz += math.Sin(float64(yaw))
+			px += random.Cosine(float64(yaw))
+			pz += random.Sine(float64(yaw))
 			turn = float32(turn*0.5) + float32(float32(float32(r.Gaussian())*r.Float())*c.twist)
 			dx, dz := int32(math.Floor(px)), int32(math.Floor(pz))
 			if h, ok := c.ground(a, c.cursor, k.x+dx, cursor, k.z+dz); ok {

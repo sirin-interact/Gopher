@@ -39,3 +39,15 @@ func (p treasurePiece) place(j *job) {
 	}
 	j.chestAt(x, y, z, "minecraft:chests/buried_treasure", 0)
 }
+
+// chestAt puts a chest that looks away from the wall behind it, and reports whether it did. A state of 0 stands for one that finds its direction.
+func (j *job) chestAt(x, y, z int32, table string, s uint16) bool {
+	if !j.box.has(x, y, z) || j.p.chests.Has(j.a.Get(x, y, z)) {
+		return false
+	}
+	if s == 0 {
+		s = j.chestFor(x, y, z)
+	}
+	j.a.Set(x, y, z, s)
+	return j.loot(geom.BlockPos{X: x, Y: y, Z: z}, table)
+}

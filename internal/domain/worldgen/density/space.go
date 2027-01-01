@@ -205,6 +205,9 @@ func (b *Builder) topSurfaceNode(f fields, s *parseState) (node, error) {
 	return &findTopSurface{density: density, upper: upper, lower: lower, cellHeight: int32(height)}, nil
 }
 
+// largestCell is far more than any file of the game has, which is 16.
+const largestCell = 1024
+
 // cell is one axis of an upscale: the size of a cell.
 type cell struct{ size int32 }
 
@@ -291,8 +294,8 @@ func (b *Builder) upscaleNode(f fields, s *parseState) (node, error) {
 		if err := known(cell); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.name, err)
 		}
-		if size == 0 {
-			return nil, fmt.Errorf("%w: a cell of size 0", ErrUnsupported)
+		if size != math.Trunc(size) || size < 1 || size > largestCell {
+			return nil, fmt.Errorf("%w: a cell of size %v", ErrUnsupported, size)
 		}
 		a.dst.size = int32(size)
 	}

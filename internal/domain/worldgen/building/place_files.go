@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
-	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -31,49 +30,13 @@ func (s *settled) at(find func() int32) int32 {
 
 func (p *filePiece) place(j *job) {
 	switch p.kind {
-	case "minecraft:iglu":
-		p.placeIgloo(j)
 	case "minecraft:nefos":
 		p.placeFossil(j)
-	case "minecraft:rupo":
-		p.placePortal(j)
 	case "minecraft:ecp":
 		p.placeCity(j)
 	case "minecraft:wmp":
 		p.placeMansion(j)
 	}
-}
-
-func (p *filePiece) placeIgloo(j *job) {
-	offset := offsetOf(p.name)
-	door := p.block(geom.BlockPos{X: 3 - offset.X, Z: -offset.Z})
-	at := geom.BlockPos{X: p.at.X, Y: p.at.Y + j.a.Height(feature.SurfaceOfGround, p.at.X+door.X, p.at.Z+door.Z) - 90 - 1, Z: p.at.Z}
-	j.lay(p.t, p.posture, at, j.p.marked, true, true)
-	j.markers(p.t, p.posture, at, func(name string, at geom.BlockPos) {
-		if name == "chest" {
-			j.a.Set(at.X, at.Y, at.Z, j.a.Air)
-			at.Y--
-			j.loot(at, "minecraft:chests/igloo_chest")
-		}
-	})
-	if p.name == "minecraft:igloo/top" {
-		above := p.block(geom.BlockPos{X: 3, Z: 5})
-		above.X, above.Y, above.Z = above.X+at.X, above.Y+at.Y, above.Z+at.Z
-		if below := j.a.Get(above.X, above.Y-1, above.Z); !j.a.IsAir(below) && j.a.Block(below) != j.a.Block(j.p.known.ladder) {
-			j.a.Set(above.X, above.Y, above.Z, j.p.known.snowBlock)
-		}
-	}
-}
-
-// offsetOf is where the parts of an igloo come together.
-func offsetOf(name string) geom.BlockPos {
-	switch name {
-	case "minecraft:igloo/middle":
-		return geom.BlockPos{X: 2, Z: 4}
-	case "minecraft:igloo/bottom":
-		return geom.BlockPos{Z: -2}
-	}
-	return geom.BlockPos{}
 }
 
 func (p *filePiece) placeFossil(j *job) {
@@ -209,54 +172,4 @@ func (p *filePiece) placeMansion(j *job) {
 		}
 		j.a.Set(at.X, at.Y, at.Z, j.a.Air)
 	})
-}
-
-func (p *filePiece) placePortal(j *job) {
-	b := p.Box()
-	if !j.box.has(b.X0+(b.X1-b.X0+1)/2, max(b.Y0+(b.Y1-b.Y0+1)/2, j.box.Y0), b.Z0+(b.Z1-b.Z0+1)/2) {
-		return
-	}
-	k := *j
-	k.box = k.box.with(b)
-	how, _ := p.saved("Properties").(*nbt.Compound)
-	is := func(name string) bool { v, _ := how.Bool(name); return v }
-	moss, _ := how.Float64("mossiness")
-	cold, floor := is("cold"), p.saved("VerticalPlacement") == "on_ocean_floor"
-	procs := j.p.airOnly
-	if is("air_pocket") {
-		procs = j.p.marked
-	}
-	swaps := j.p.swap("gold_block", 0.3, "air", "")
-	switch {
-	case floor:
-		swaps = append(swaps, j.p.swap("lava", 1, "magma_block", "")...)
-	case cold:
-		swaps = append(swaps, j.p.swap("lava", 1, "netherrack", "")...)
-	default:
-		swaps = append(swaps, j.p.swap("lava", 0.2, "magma_block", "")...)
-	}
-	if !cold {
-		swaps = append(swaps, j.p.swap("netherrack", 0.07, "magma_block", "")...)
-	}
-	procs = append(procs, swaps, newAging(j, float32(moss)), protect{j.a.Tag("minecraft:features_cannot_replace")}, sunken{j})
-	if is("replace_with_blackstone") {
-		procs = append(procs, blacken{to: j.p.blackOf})
-	}
-	k.lay(p.t, p.posture, p.at, procs, false, true)
-	k.spreadNetherrack(b, p.saved("VerticalPlacement").(string), cold, is("overgrown"))
-	k.dripNetherrack(b, cold, p.saved("VerticalPlacement") == "in_nether")
-	if vines, leaves := is("vines"), is("overgrown"); vines || leaves {
-		for z := b.Z0; z <= b.Z1; z++ {
-			for y := b.Y0; y <= b.Y1; y++ {
-				for x := b.X0; x <= b.X1; x++ {
-					if vines {
-						k.vine(x, y, z)
-					}
-					if leaves {
-						k.leaves(x, y, z)
-					}
-				}
-			}
-		}
-	}
 }
