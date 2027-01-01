@@ -1101,7 +1101,7 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 		h.show(s, e)
 		return true
 	}
-	if x != nil && x.bomb != nil && !creative && (lights || flatSquare(e.Body.Vel) >= pickUpSpeed) {
+	if x != nil && x.bomb != nil && (lights || !creative && flatSquare(e.Body.Vel) >= pickUpSpeed) {
 		if x.bomb.fuse < 0 {
 			s.light(e, x, s.rand.Int32N(shortFuse)+s.rand.Int32N(shortFuse))
 		}

@@ -31,7 +31,7 @@ type Cart struct {
 	halted bool             // an activator rail has stopped the hopper
 	turned bool             // looks backwards
 	pulse  pulse
-	bumped float64    // squared speed at which it ran into something, 0 while it did not
+	bumped float64    // squared speed that is left after it ran into something, 0 while it did not
 	landed float64    // blocks that it fell until this tick
 	jolt   float64    // the same for its riders
 	railed bool       // is on rails
@@ -303,7 +303,7 @@ func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64,
 	if b.OnGround {
 		b.Vel = overlay(b.Vel, derailed.X, derailed.Y, derailed.Z)
 	}
-	speed, way := flatSquare(b.Vel), b.Vel
+	way := b.Vel
 	if x.glide != nil {
 		x.scout(w, e, b, way)
 		w.space.Extra = x.boxes
@@ -321,7 +321,14 @@ func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64,
 		x.hits(w, b, way, &entity.Contact{X: hit.X && !byX, Z: hit.Z && !byZ, Being: hit.Being})
 		x.pick(w, e, b, way)
 	} else if x.hits(w, b, way, &hit) {
-		x.bumped = speed
+		left := way
+		if hit.X {
+			left.X = 0
+		}
+		if hit.Z {
+			left.Z = 0
+		}
+		x.bumped = flatSquare(left)
 	}
 	if b.OnGround {
 		x.landed = x.fallen + max(e.Body.Pos.Y-b.Pos.Y, 0)
@@ -371,14 +378,15 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 	if !ok {
 		return false
 	}
-	if x.hits(w, b, speed, &hit) {
-		x.bumped = flatSquare(speed)
-	}
+	bumps := x.hits(w, b, speed, &hit)
 	if b.Vel.X != 0 {
 		b.Vel.X = speed.X
 	}
 	if b.Vel.Z != 0 {
 		b.Vel.Z = speed.Z
+	}
+	if bumps {
+		x.bumped = flatSquare(b.Vel)
 	}
 	x.leaveSlope(b, at, rail)
 	x.slow(w, e, b, wet)
