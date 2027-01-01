@@ -242,7 +242,8 @@ func (t *thought) live() {
 	if m.kind == nil {
 		return
 	}
-	if m.charms.due(b.Pos) && !m.Dead() {
+	swaps := !m.Dead() && t.refills()
+	if (swaps || m.charms.due(b.Pos)) && !m.Dead() {
 		stood := float32(0)
 		if b.OnGround {
 			stood = 1

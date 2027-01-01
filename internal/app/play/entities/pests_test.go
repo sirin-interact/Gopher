@@ -2777,6 +2777,18 @@ func TestSulfurCubesOfDatapacks(t *testing.T) {
 		b.pass(2)
 		counts("calls after it got to the next block with another one", 6, 2)
 		near(t, "health there with another block", m.Value(b.known.maxHealth), 8)
+		b.equip(e, m, BodyArmor, b.stack("bookshelf", 1)) // as commands do it
+		b.pass(1)
+		counts("calls in the first tick with the block again", 7, 3)
+		near(t, "health with the block again", m.Value(b.known.maxHealth), higher)
+		b.equip(e, m, BodyArmor, b.stack("dirt", 1))
+		b.pass(1)
+		near(t, "health without it", m.Value(b.known.maxHealth), 8)
+		b.equip(e, m, BodyArmor, b.stack("bookshelf", 1))
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 1.2, Y: 64, Z: 0.5}})
+		b.pass(1)
+		counts("calls for the block and the place at once", 9, 5)
+		near(t, "health after both at once", m.Value(b.known.maxHealth), higher)
 	}, "sulfur_cube")
 }
 

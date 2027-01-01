@@ -42,7 +42,7 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 		l.charms = &charms{}
 	}
 	c, bit := l.charms, uint8(1)<<slot
-	if c.moves|c.ticks == 0 && len(c.habits) == 0 { // nobody has looked where the being is since it wore such a thing last
+	if (moves || ticks) && c.moves|c.ticks == 0 && len(c.habits) == 0 { // nobody has looked where the being is since it wore such a thing last
 		c.known, c.landed = false, false
 	}
 	c.moves, c.ticks, c.fresh, c.works[slot] = c.moves&^bit, c.ticks&^bit, c.fresh&^bit, nil
@@ -67,9 +67,6 @@ func (l *Living) dwell(block registry.ID, habits []*loot.Habits) {
 		l.charms = &charms{}
 	}
 	c := l.charms
-	if c.moves|c.ticks == 0 && len(c.habits) == 0 {
-		c.known, c.landed = false, false
-	}
 	c.habits, c.block, c.settle, c.kept = habits, block, len(habits) > 0, make([][]loot.Active, len(habits))
 }
 
@@ -107,6 +104,13 @@ func (l *Living) goOn(was *Living) {
 // due reports whether the enchantments of a being have something to do at a place.
 func (c *charms) due(at geom.Vec3) bool {
 	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.settle || c.walks() && (c.landed || !c.known || c.at != blockAt(at)))
+}
+
+// stays keeps in mind where a being without any of them is, for those that it gets next.
+func (c *charms) stays(at geom.Vec3) {
+	if !c.walks() && c.ticks == 0 {
+		c.known, c.landed, c.at = true, false, blockAt(at)
+	}
 }
 
 // again lets them ask anew where the being is, which has just come to the ground.

@@ -298,13 +298,26 @@ func sulfurVoice(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 
 // sulfurHolds is what a sulfur cube does with its block, also without a will of its own.
 func sulfurHolds(t *thought) {
-	x := t.m.Nature.(*SulfurCube)
-	if !t.m.Dead() && !x.fits(t.m) {
-		t.plan(deed{do: sulfurFits})
-	}
-	if x.trait != nil {
+	if x := t.m.Nature.(*SulfurCube); x.trait != nil {
 		t.sulfurActs(x)
 	}
+}
+
+// refills lets a sulfur cube take over a block that somebody else has put into it, before its effects are asked.
+func (t *thought) refills() bool {
+	x, ok := t.m.Nature.(*SulfurCube)
+	if !ok {
+		return false
+	}
+	if x.fits(t.m) {
+		if t.m.charms == nil {
+			t.m.charms = &charms{}
+		}
+		t.m.charms.stays(t.b.Pos)
+		return false
+	}
+	t.plan(deed{do: sulfurFits})
+	return true
 }
 
 // sulfurLives is one tick in the life of a sulfur cube: it hops around until it has swallowed a block.
