@@ -37,6 +37,8 @@ var (
 	}
 )
 
+var bridgeSpan, castleSpan = reachOf(bridgeKinds[:]), reachOf(castleKinds[:])
+
 // fort is a fortress that grows.
 type fort struct {
 	maze
@@ -101,10 +103,11 @@ func (f *fort) leave(p *hall) {
 }
 
 func (f *fort) next(d doorway, depth int32, castle bool) {
-	list := f.bridges[:]
+	list, reach := f.bridges[:], &bridgeSpan
 	if castle {
-		list = f.castles[:]
+		list, reach = f.castles[:], &castleSpan
 	}
+	f.look(d, reach)
 	far := f.far(d)
 	if !far {
 		if p := f.choose(list, d, depth); p != nil {
@@ -121,7 +124,7 @@ func (f *fort) next(d doorway, depth int32, castle bool) {
 	if castle {
 		d.y -= 3
 	}
-	if b := bore(d.x, d.y, d.z, d.way, 0, 5, 10, 8); f.free(b) {
+	if b := bore(d.x, d.y, d.z, d.way, 0, 5, 10, 8); f.clear(b) {
 		if seed := f.r.Int(); !far {
 			f.keep(&hall{id: "minecraft:nebef", box: b, facing: wayFaces[d.way], depth: depth + 1, more: []field{{"Seed", seed}}})
 		}

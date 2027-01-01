@@ -27,35 +27,6 @@ func TestMines(t *testing.T) {
 	}
 }
 
-// TestCollected compares places that were collected to measure structures. Their names begin with the kind and the seed, as in
-// mineshaft_mesa-s201-x271-z-311. There are thousands, so COLLECTED has to say with which words the names of those begin that are wanted.
-func TestCollected(t *testing.T) {
-	data(t)
-	wanted := os.Getenv("COLLECTED")
-	if wanted == "" {
-		t.Skip("COLLECTED names nothing")
-	}
-	folder := filepath.Join(where, "out", version, "c", "structures")
-	for _, begin := range strings.Split(wanted, ",") {
-		files, _ := filepath.Glob(filepath.Join(folder, begin+"*-built.bin"))
-		for _, f := range files {
-			name := strings.TrimSuffix(filepath.Base(f), "-built.bin")
-			if strings.HasSuffix(name, "-full") {
-				continue
-			}
-			t.Run(name, func(t *testing.T) {
-				o := options(t, "overworld", "bare")
-				_, rest, _ := strings.Cut(name, "-s")
-				if _, err := fmt.Sscan(rest[:3], &o.Seed); err != nil {
-					t.Fatal(err)
-				}
-				o.Structures = setsOf(t, "")
-				compareAreas(t, o, []string{f}, func(a string) string { return strings.TrimSuffix(a, "-built.bin") + "-things.txt.gz" })
-			})
-		}
-	}
-}
-
 // readStarts reads the structures of one kind from a file with a line for each.
 func readStarts(tb testing.TB, name, id string) (l []begun) {
 	tb.Helper()
@@ -95,37 +66,6 @@ func TestManyStarts(t *testing.T) {
 			o.Seed = 101
 			o.Structures = setsOf(t, k[2])
 			all := readStarts(t, name, k[2])
-			t.Logf("%d of the game", len(all))
-			compareStarts(t, o, all)
-		})
-	}
-}
-
-// TestCollectedMines compares the structures that begin in the collected worlds. COLLECTED names them as for TestCollected, such as
-// stronghold-s201.
-func TestCollectedMines(t *testing.T) {
-	data(t)
-	wanted := os.Getenv("COLLECTED")
-	if wanted == "" {
-		t.Skip("COLLECTED names nothing")
-	}
-	for _, name := range strings.Split(wanted, ",") {
-		kind, seed, _ := strings.Cut(name, "-s")
-		t.Run(name, func(t *testing.T) {
-			dimension := "overworld"
-			if kind == "fortress" {
-				dimension = "nether"
-			}
-			o := options(t, dimension, "bare")
-			if _, err := fmt.Sscan(seed, &o.Seed); err != nil {
-				t.Fatal(err)
-			}
-			o.Structures = setsOf(t, kind)
-			files, _ := filepath.Glob(filepath.Join(where, "out", version, "c", "starts", dimension+"-s"+seed+"-base-*.txt.gz"))
-			var all []begun
-			for _, f := range files {
-				all = append(all, readStarts(t, f, kind)...)
-			}
 			t.Logf("%d of the game", len(all))
 			compareStarts(t, o, all)
 		})

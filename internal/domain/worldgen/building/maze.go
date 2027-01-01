@@ -60,6 +60,32 @@ func (k *mazeKind) box(d doorway) Box {
 	return bore(d.x, d.y-k.down, d.z, d.way, k.before, k.wide, k.tall, k.long)
 }
 
+// reach is a box that holds what any kind of a list covers behind a doorway.
+type reach struct{ before, down, wide, tall, long int32 }
+
+func reachOf(list []mazeKind) (s reach) {
+	for i := range list {
+		k := &list[i]
+		s.before, s.down, s.long = max(s.before, k.before), max(s.down, k.down), max(s.long, k.long)
+	}
+	for i := range list {
+		k := &list[i]
+		s.wide, s.tall = max(s.wide, s.before+k.wide-k.before), max(s.tall, s.down+k.tall-k.down)
+	}
+	return s
+}
+
+// look finds the pieces near a doorway. A piece tries many kinds there, and nearly all others are far away from every one of them.
+func (m *maze) look(d doorway, s *reach) {
+	b := bore(d.x, d.y-s.down, d.z, d.way, s.before, s.wide, s.tall, s.long)
+	m.near = m.near[:0]
+	for i := range m.boxes {
+		if m.boxes[i].meets(b) {
+			m.near = append(m.near, m.boxes[i])
+		}
+	}
+}
+
 // doorway is a place where a piece may go on: the block with the smallest coordinates of the first five behind the last piece.
 type doorway struct {
 	x, y, z int32
@@ -71,6 +97,7 @@ type maze struct {
 	r       *random.WorldGen
 	made    []*hall
 	boxes   []Box   // of those, side by side, since each new piece is held against all of them
+	near    []Box   // of those, what may be in the way behind the doorway that is tried now, in the order in which they came
 	waiting []*hall // pieces whose ways out were not tried yet
 	last    *mazeKind
 	lowest  int32 // no piece begins below it
@@ -102,9 +129,12 @@ func (m *maze) grow(leave func(h *hall)) {
 	}
 }
 
-func (m *maze) free(b Box) bool {
-	for i := range m.boxes {
-		if m.boxes[i].meets(b) {
+// clear reports whether nothing is in a box near the doorway that look was asked for.
+func (m *maze) clear(b Box) bool { return clearOf(m.near, b) }
+
+func clearOf(l []Box, b Box) bool {
+	for i := range l {
+		if l[i].meets(b) {
 			return false
 		}
 	}
@@ -124,7 +154,7 @@ func (m *maze) far(d doorway) bool {
 
 // choose puts a piece of a list behind a doorway and returns it, or nil. A number picks the kind. One that is not allowed there lets draw
 // again, up to five times; one without room hands over to the next in the list. Kinds that are used up do not count, and when nothing is
-// left but kinds without a limit, the maze ends without drawing anything.
+// left but kinds without a limit, the maze ends without drawing anything. look comes first.
 func (m *maze) choose(list []mazeKind, d doorway, depth int32) *hall {
 	total, limited := int32(0), false
 	for i := range list {
@@ -153,11 +183,11 @@ func (m *maze) choose(list []mazeKind, d doorway, depth int32) *hall {
 			if b.Y0 < m.lowest {
 				continue
 			}
-			if !m.free(b) {
+			if !m.clear(b) {
 				if k.low == 0 {
 					continue
 				}
-				if b.Y1 = b.Y0 + k.low - 1; !m.free(b) {
+				if b.Y1 = b.Y0 + k.low - 1; !m.clear(b) {
 					continue
 				}
 			}
