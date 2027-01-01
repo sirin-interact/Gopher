@@ -130,17 +130,18 @@ public final class Handles {
      * Whoever goes to another world gets a new official object there, as on a real server. The goals and the navigation of the old one
      * were made for the former world and would keep it in memory. Nobody could make the class of a plugin again, so that one goes along.
      */
-    public static void moved(HostEntity host) {
+    public static boolean moved(HostEntity host) {
         Object handle = host.official();
         if (Newcomers.isOwn(handle)) {
             EntityAccess.set(handle, "level", level(host.getWorld()));
             outdated(host);
-            return;
+            return true;
         }
         EntityAccess.forget(host);
         MobMinds.leave(handle);
         Newcomers.farewell(handle, "CHANGED_DIMENSION");
         host.official(null);
+        return false;
     }
 
     /** Plugins can read from what is behind an entity that is no player. Where it is and how it looks they can change, too. */

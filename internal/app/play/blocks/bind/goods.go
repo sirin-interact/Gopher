@@ -542,6 +542,9 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 	}
 	state := b.State
 	x.Rand, x.Tool, x.State, x.Explosion, x.At, x.World = g.rand, b.Tool, &state, b.Blast, b.Pos, sites.Site{Level: l, Data: g.table.Data}
+	if x.Seeded = b.Seed != 0; x.Seeded {
+		x.Rand = enchant.NewSeeded(b.Seed)
+	}
 	x.This, x.ByPlayer = g.seen(b.By), false
 	x.Toucher = x.This
 	g.about(x, b.Entity)

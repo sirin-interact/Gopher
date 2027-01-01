@@ -133,15 +133,13 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         Live.entities().replace(this);
     }
 
-    /** In another world the entity goes on under another number. */
-    final void moved(EntityInfo now) {
+    /** In another world the entity goes on under another number. Answers whether it is still the one that a plugin has made in a class of its own. */
+    final boolean moved(EntityInfo now) {
         first = now;
         id = now.id();
         glance = null;
         look = null;
-        if (official != null) {
-            Handles.moved(this);
-        }
+        return official != null && Handles.moved(this);
     }
 
     /** The core does not have the entity yet. It is described the first time and again when it is there. */

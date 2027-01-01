@@ -1,5 +1,9 @@
 package sceptic;
 
+import com.destroystokyo.paper.entity.ai.Goal;
+import com.destroystokyo.paper.entity.ai.GoalKey;
+import com.destroystokyo.paper.entity.ai.GoalType;
+import com.destroystokyo.paper.entity.ai.VanillaGoal;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -7,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -226,6 +231,26 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         }, 2);
     }
 
+    /** A goal of a plugin that does nothing. */
+    private static final class Loiter implements Goal<Cow> {
+        private static final GoalKey<Cow> KEY = GoalKey.of(Cow.class, new NamespacedKey("sceptic", "loiter"));
+
+        @Override
+        public boolean shouldActivate() {
+            return true;
+        }
+
+        @Override
+        public GoalKey<Cow> getKey() {
+            return KEY;
+        }
+
+        @Override
+        public EnumSet<GoalType> getTypes() {
+            return EnumSet.of(GoalType.LOOK);
+        }
+    }
+
     /** Everybody leaves a world, which is then closed. Their official objects were made there and must not keep it in memory. */
     private void emigrate(Player player) {
         World former = new WorldCreator("former").type(WorldType.FLAT).generateStructures(false).createWorld();
@@ -240,15 +265,21 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         all.add(busy);
         int goals = Bukkit.getMobGoals().getAllGoals(busy).size();
         Insides.occupy(busy);
+        Bukkit.getMobGoals().addGoal(busy, 1, new Loiter());
+        Bukkit.getMobGoals().removeGoal(busy, VanillaGoal.PANIC);
         Object kept = Insides.handle(player);
         expect("Where the player works", Insides.workplace(kept), former);
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            expect("The goals before", Bukkit.getMobGoals().getAllGoals(busy).size(), goals + 1);
+            expect("The goals before", Bukkit.getMobGoals().getAllGoals(busy).size(), goals + 2 - 1);
+            expect("Whether it loiters before", Bukkit.getMobGoals().hasGoal(busy, Loiter.KEY), true);
+            expect("Whether it panics before", Bukkit.getMobGoals().hasGoal(busy, VanillaGoal.PANIC), false);
             Object old = Insides.handle(busy);
             all.forEach(entity -> entity.teleport(home));
             Insides.invoke(old, "setSilent", true); // nobody is behind that one any more
             expect("Why the former one has gone", String.valueOf(Insides.invoke(old, "getRemovalReason")), "CHANGED_DIMENSION");
             expect("The goals in another world", Bukkit.getMobGoals().getAllGoals(busy).size(), goals);
+            expect("Whether it loiters there", Bukkit.getMobGoals().hasGoal(busy, Loiter.KEY), false);
+            expect("Whether it panics there", Bukkit.getMobGoals().hasGoal(busy, VanillaGoal.PANIC), true);
             Bukkit.getScheduler().runTaskLater(this, () -> expect("What was done to the former one", busy.isSilent(), false), 2);
             expect("Whether the former world is closed", Bukkit.unloadWorld(former, false), true);
             expect("Whether it is closed once more", Bukkit.unloadWorld(former, false), false);
