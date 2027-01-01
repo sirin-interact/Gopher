@@ -11,90 +11,79 @@ import (
 )
 
 const (
-	flushGroup = 16       // links whose buffers are in use at the same time
-	writePiece = 64 << 10 // a slow client has to take this much within the stall limit
+	flushGroup  = crypt.MaxLanes
+	encryptStep = 4 << 10  // maximum bytes per lane before refilling
+	minStep     = 256      // avoid a new batch for every tiny difference in length
+	writePiece  = 64 << 10 // a slow client has to take this much within the stall limit
 )
 
-// sender encrypts and sends a few links at a time.
-type sender struct {
-	batch   crypt.Batch
-	links   []*link
-	frames  []*buf.Frame
-	streams []*crypt.CFB8
-	plain   [][]byte
-	next    *sender // in the list it is in
-	_       [64]byte
-}
-
-// Flush ends the tick of the given links. All of them must come from this network. With writers the frames wait for Dispatch,
-// because the workers that call this would lose their CPUs to them.
+// Flush ends the tick of the given links. With writers, all workers contribute
+// to one queue. A call need not have enough encrypted links to fill a batch.
 func (n *Network) Flush(worker int, links []port.Link) {
-	for len(links) > 0 {
-		group := links[:min(len(links), flushGroup)]
-		links = links[len(group):]
-		if n.Writers == 0 {
-			s := &n.senders[worker]
-			s.collect(group)
-			for len(s.links) != 0 {
-				s.write()
-			}
-			continue
+	var q claims
+	for _, p := range links {
+		l := p.(*link)
+		if l.collect() {
+			q.push(l)
 		}
-		s := n.mail.spare()
-		s.collect(group)
-		n.mail.post(s)
 	}
+	if q.first == nil {
+		return
+	}
+	if n.Writers == 0 {
+		s := &n.senders[worker]
+		for s.fill(&q) {
+			q.add(s.write())
+		}
+		return
+	}
+	n.mail.mu.Lock()
+	n.mail.collected.add(q)
+	n.mail.mu.Unlock()
 }
 
 // Dispatch starts sending what Flush has collected.
 func (n *Network) Dispatch() { n.mail.dispatch(n.Writers) }
 
-// mail holds groups of claimed frames. Each group gets one turn before it rejoins the tail.
-type mail struct {
-	mu          sync.Mutex
-	first, last *sender
-	waiting     int // number of senders in this list
-	empty       *sender
-	writers     int    // goroutines, which end when there is nothing left
-	deliver     func() // the method, kept because it would be allocated for every goroutine
+// Only a claimed link can be on a list, and only on one at a time.
+type claims struct {
+	first, last *link
+	waiting     int
 }
 
-func (m *mail) spare() *sender {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s := m.empty
-	if s == nil {
-		return &sender{}
-	}
-	m.empty, s.next = s.next, nil
-	return s
-}
+func (q *claims) push(l *link) { q.add(claims{l, l, 1}) }
 
-func (m *mail) post(s *sender) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.enqueue(s)
-}
-
-// enqueue takes a group for its next round or recycles it. The caller holds mu.
-func (m *mail) enqueue(s *sender) {
-	if len(s.links) == 0 {
-		s.next, m.empty = m.empty, s
+func (q *claims) add(more claims) {
+	if more.first == nil {
 		return
 	}
-	if m.last == nil {
-		m.first = s
+	if q.last == nil {
+		q.first = more.first
 	} else {
-		m.last.next = s
+		q.last.next = more.first
 	}
-	m.last = s
-	m.waiting++
+	q.last = more.last
+	q.waiting += more.waiting
+}
+
+type mail struct {
+	mu        sync.Mutex
+	collected claims // the current publish phase, even while an older one is draining
+	ready     claims
+	empty     *sender
+	writers   int    // goroutines, which end when there is nothing left
+	deliver   func() // the method, kept because it would be allocated for every goroutine
 }
 
 func (m *mail) dispatch(most int) {
+	if most == 0 {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for m.writers < min(most, m.waiting) {
+	m.ready.add(m.collected)
+	m.collected = claims{}
+	for range min(most-m.writers, (m.ready.waiting+flushGroup-1)/flushGroup) {
 		m.writers++
 		go m.deliver()
 	}
@@ -102,98 +91,195 @@ func (m *mail) dispatch(most int) {
 
 func (m *mail) work() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for m.first != nil {
-		s := m.first
-		if m.first, s.next = s.next, nil; m.first == nil {
-			m.last = nil
-		}
-		m.waiting--
+	s := m.empty
+	if s == nil {
+		s = &sender{}
+	} else {
+		m.empty, s.next = s.next, nil
+	}
+	for s.fill(&m.ready) {
 		m.mu.Unlock()
-		s.write()
+		next := s.write()
 		m.mu.Lock()
-		m.enqueue(s)
+		m.ready.add(next)
 	}
+	s.next, m.empty = m.empty, s
 	m.writers--
+	m.mu.Unlock()
 }
 
-func (s *sender) collect(links []port.Link) {
-	for _, p := range links {
-		l := p.(*link)
-		if f := l.collect(); f != nil {
-			s.add(l, f)
+// Each writer has one sender. A lane stays with its stream until the whole
+// tick is encrypted into one private output.
+type sender struct {
+	batch    crypt.Batch
+	lanes    [2 * flushGroup]lane // leave room for plain writes in arrival order
+	count    int
+	streams  [flushGroup]*crypt.CFB8
+	dst, src [flushGroup][]byte
+	next     *sender
+}
+
+type lane struct {
+	link         *link
+	out          *buf.Frame
+	part, offset int
+}
+
+// fill replaces finished lanes from the head, across workers and Flush calls.
+// On return from write only unfinished encrypted links are left.
+func (s *sender) fill(q *claims) bool {
+	encrypted := s.count
+	for q.first != nil && encrypted < flushGroup && s.count < len(s.lanes) {
+		l := q.first
+		q.first, l.next = l.next, nil
+		if q.first == nil {
+			q.last = nil
+		}
+		q.waiting--
+		s.lanes[s.count].link = l
+		s.count++
+		if l.encrypt != nil {
+			encrypted++
+		}
+	}
+	return s.count != 0
+}
+
+func (a *lane) source() []byte {
+	b := &a.link.sending
+	f := b.tail
+	if a.part < len(b.parts) {
+		f = b.parts[a.part]
+	}
+	return f.B[a.offset:]
+}
+
+// step reads one contiguous piece without flattening the plaintext.
+func (a *lane) step(limit int) (dst, src []byte) {
+	src = a.source()
+	if len(src) > limit {
+		src = src[:limit]
+		a.offset += limit
+	} else {
+		a.part++
+		a.offset = 0
+	}
+	start := len(a.out.B)
+	a.out.B = a.out.B[:start+len(src)]
+	return a.out.B[start:], src
+}
+
+// Stop near the end of the shortest piece so a lone long stream does not
+// finish in the scalar path while other connections wait for a lane.
+func (s *sender) encrypt(active []lane) {
+	step := encryptStep
+	for i := range active {
+		a := &active[i]
+		if a.link.encrypt != nil {
+			step = min(step, len(a.source()))
+		}
+	}
+	step = (step + minStep - 1) &^ (minStep - 1)
+	n := 0
+	for i := range active {
+		a := &active[i]
+		if a.link.encrypt != nil {
+			s.streams[n] = a.link.encrypt
+			s.dst[n], s.src[n] = a.step(step)
+			n++
+		}
+	}
+	s.batch.Encrypt(s.streams[:n], s.dst[:n], s.src[:n])
+	clear(s.streams[:n])
+	clear(s.dst[:n])
+	clear(s.src[:n])
+}
+
+// Give each finished link one send. Any successor rejoins the tail, behind
+// the links already waiting. Never hold the mail lock during encryption or I/O.
+func (s *sender) write() (next claims) {
+	active := s.lanes[:0]
+	for _, a := range s.lanes[:s.count] {
+		if a.out == nil {
+			a.out = a.link.startWrite()
+			if a.out == nil {
+				continue
+			}
+		}
+		active = append(active, a)
+	}
+	for {
+		s.encrypt(active)
+		kept := 0
+		for i := range active {
+			a := &active[i]
+			l := a.link
+			if l.encrypt != nil {
+				if len(a.out.B) < l.sending.size() {
+					active[kept] = *a
+					kept++
+					continue
+				}
+				l.sending.release()
+			}
+			if l.send(a.out) {
+				next.push(l)
+			}
+		}
+		// A dropped claim frees a lane too, even if no write finished.
+		if kept < s.count {
+			clear(s.lanes[kept:s.count])
+			s.count = kept
+			return next
 		}
 	}
 }
 
-func (s *sender) add(l *link, f *buf.Frame) {
-	s.links, s.frames = append(s.links, l), append(s.frames, f)
-	if l.encrypt != nil {
-		s.streams, s.plain = append(s.streams, l.encrypt), append(s.plain, f.B)
-	}
-}
-
-// Give each link one send. A link that accumulated another tick stays
-// claimed, but rejoins the tail with its peers for another batch.
-func (s *sender) write() {
-	s.batch.Encrypt(s.streams, s.plain, s.plain)
-	clear(s.streams)
-	clear(s.plain)
-	s.streams, s.plain = s.streams[:0], s.plain[:0]
-	links, frames := s.links, s.frames
-	s.links, s.frames = links[:0], frames[:0]
-	for i, l := range links {
-		// At most one successor per send, so the unread suffix is safe.
-		if next := l.send(frames[i]); next != nil {
-			s.add(l, next)
-		}
-	}
-	clear(links[len(s.links):])
-	clear(frames[len(s.frames):])
-}
-
-// collect ends the tick and returns what the caller has to encrypt and send, if anything.
-func (l *link) collect() *buf.Frame {
+// collect ends the tick and reports whether the caller has claimed the link.
+func (l *link) collect() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.backlog() > l.maxBacklog {
 		l.drop(because("disconnect.timeout", errSlow))
 	}
 	if l.phase != open {
-		return nil
+		return false
 	}
-	if l.tick != nil {
-		l.usual = len(l.tick.B)
+	if l.tick.size() != 0 {
+		l.usual = size(l.tick.tail)
 	}
 	return l.gather()
 }
 
-func (l *link) gather() *buf.Frame {
+func (l *link) gather() bool {
 	if !l.begun { // the login goes first
-		if l.tick == nil {
-			return nil
+		if l.tick.size() == 0 {
+			return false
 		}
 		l.begun = true
-		l.ready, l.tick = joined(l.ready, l.tick), nil
+		l.takeTick()
+		l.takeSide()
+	} else {
+		l.takeSide()
+		l.takeTick()
 	}
-	l.ready = joined(joined(l.ready, l.side), l.tick)
-	l.side, l.tick = nil, nil
 	return l.claim()
 }
 
-// claim makes the link busy on behalf of the caller, unless somebody else is at work or there is nothing to do.
-func (l *link) claim() *buf.Frame {
-	if l.busy || l.ready == nil {
-		return nil
+// claim transfers ready to the sole writer. Even drop must leave sending alone.
+func (l *link) claim() bool {
+	if l.busy || l.ready.size() == 0 {
+		return false
 	}
-	f := l.ready
-	l.ready = nil
 	if l.tunnel != nil {
+		f := l.ready.tail
+		l.ready.tail = nil
 		l.hand(f)
-		return nil
+		return false
 	}
-	l.busy, l.unsent = true, len(f.B)
-	return f
+	l.sending, l.ready = l.ready, l.sending
+	l.busy, l.unsent = true, l.sending.size()
+	return true
 }
 
 // hand gives a frame to the tunnel. That never waits, so the link stays locked and nobody can get in between.
@@ -218,35 +304,66 @@ func (l *link) finishWriting() {
 
 // settle releases the claim even if another goroutine already closed the link.
 // After a successful write it claims what became ready meanwhile.
-func (l *link) settle(err error) *buf.Frame {
+func (l *link) settle(err error) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.busy, l.unsent = false, 0
 	if err != nil {
 		l.drop(fmt.Errorf("network: %w", err))
-		return nil
+		return false
 	}
-	if f := l.claim(); f != nil {
-		return f
+	if l.claim() {
+		return true
 	}
 	if l.phase == closing {
 		l.finishWriting()
 	}
-	return nil
+	return false
 }
 
-// write sends a claimed frame and everything that becomes ready meanwhile.
-func (l *link) write(f *buf.Frame) {
-	for f != nil {
-		if l.encrypt != nil {
-			l.encrypt.XORKeyStream(f.B, f.B)
+// startWrite takes the output buffer only when a writer is available. A link
+// dropped between Flush and Dispatch no longer needs any work.
+func (l *link) startWrite() *buf.Frame {
+	l.mu.Lock()
+	if l.phase == closed {
+		l.sending.release()
+		l.busy, l.unsent = false, 0
+		l.mu.Unlock()
+		return nil
+	}
+	l.mu.Unlock()
+	if l.encrypt == nil {
+		f := l.sending.tail
+		l.sending.tail = nil
+		return f
+	}
+	return buf.Get(l.sending.size())
+}
+
+// prepare is the single-stream path for urgent writes and slow clients.
+func (l *link) prepare() *buf.Frame {
+	a := lane{link: l, out: l.startWrite()}
+	if a.out == nil || l.encrypt == nil {
+		return a.out
+	}
+	for len(a.out.B) < l.sending.size() {
+		l.encrypt.XORKeyStream(a.step(encryptStep))
+	}
+	l.sending.release()
+	return a.out
+}
+
+// write sends a claim and everything that becomes ready meanwhile.
+func (l *link) write() {
+	for {
+		if f := l.prepare(); f == nil || !l.send(f) {
+			return
 		}
-		f = l.send(f)
 	}
 }
 
-// send hands an encrypted frame to the system without waiting. What does not fit is left to a goroutine.
-func (l *link) send(f *buf.Frame) *buf.Frame {
+// send hands a wire buffer to the system without waiting. What does not fit is left to a goroutine.
+func (l *link) send(f *buf.Frame) bool {
 	l.output = f.B
 	err := l.raw.Write(l.attempt)
 	if err == nil {
@@ -254,8 +371,9 @@ func (l *link) send(f *buf.Frame) *buf.Frame {
 	}
 	l.output = nil
 	if err == nil && l.sent < len(f.B) {
+		l.progress(len(f.B) - l.sent)
 		go l.catchUp(f, l.sent)
-		return nil
+		return false
 	}
 	f.Release()
 	return l.settle(err)
@@ -266,7 +384,11 @@ func (l *link) catchUp(f *buf.Frame, sent int) {
 	for f != nil {
 		for sent < len(f.B) {
 			piece := f.B[sent:min(sent+writePiece, len(f.B))]
-			l.conn.SetWriteDeadline(time.Now().Add(l.stallLimit))
+			if !l.writeDeadline(time.Now().Add(l.stallLimit)) {
+				f.Release()
+				l.settle(nil)
+				return
+			}
 			// after a timeout nobody knows how much was sent, so there is no second try
 			if _, err := l.conn.Write(piece); err != nil {
 				f.Release()
@@ -277,12 +399,23 @@ func (l *link) catchUp(f *buf.Frame, sent int) {
 			l.progress(len(f.B) - sent)
 		}
 		f.Release()
-		l.conn.SetWriteDeadline(time.Time{})
-		if f = l.settle(nil); f != nil && l.encrypt != nil {
-			l.encrypt.XORKeyStream(f.B, f.B)
+		l.writeDeadline(time.Time{})
+		if !l.settle(nil) {
+			return
 		}
-		sent = 0
+		f, sent = l.prepare(), 0
 	}
+}
+
+// Do not undo the deadline that drop set to wake a blocked write.
+func (l *link) writeDeadline(until time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase == closed {
+		return false
+	}
+	l.conn.SetWriteDeadline(until)
+	return true
 }
 
 func (l *link) progress(unsent int) {

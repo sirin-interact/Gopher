@@ -151,11 +151,15 @@ func New(o Options) (*Network, error) {
 		o.Level = fastest
 	}
 	n := &Network{
-		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
+		Options: o, throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
 		mostOpen: maxConnections(), mostLogins: maxLogins,
 	}
-	n.mail.deliver = n.mail.work
+	if o.Writers == 0 {
+		n.senders = make([]sender, o.Workers)
+	} else {
+		n.mail.deliver = n.mail.work
+	}
 	var err error
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
 		return nil, fmt.Errorf("network: %w", err)

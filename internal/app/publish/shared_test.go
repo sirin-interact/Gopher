@@ -28,6 +28,38 @@ type watchedLink struct{ *fake.Link }
 
 func (watchedLink) Watched() bool { return true }
 
+type retainingLink struct {
+	*fake.Link
+	held []*buf.Frame
+}
+
+func (l *retainingLink) QueueShared(f *buf.Frame) {
+	f.Retain(1)
+	l.held = append(l.held, f)
+}
+
+func TestSharedFramesReachTheWriter(t *testing.T) {
+	r := newRig(t, 1, nil)
+	c := r.join(r.addLevel(1), 0, 0, 2)
+	l := &retainingLink{Link: c.link}
+	c.Viewer.link = l
+	first := r.Frame(&out.SystemChat{Text: text.Plain("all")})
+	second := r.Frame(&out.SystemChat{Text: text.Plain("one")})
+	r.share(shared{frame: first})
+	c.Viewer.Queue(second)
+	second.Release()
+	r.unshare()
+	if !slices.Equal(l.held, []*buf.Frame{first, second}) {
+		t.Fatal("the writer did not get the original frames in order")
+	}
+	for _, f := range l.held {
+		if f.Refs.Load() != 1 || len(f.B) == 0 {
+			t.Error("the writer should own the last reference")
+		}
+		f.Release()
+	}
+}
+
 func (l *listener) read(r *rig) {
 	for _, b := range l.link.Take() {
 		for _, m := range r.tape.Read(b) {
