@@ -59,7 +59,10 @@ public final class Clerk extends JavaPlugin implements Listener {
                 sender.sendMessage("the far chunk is old, slimes: " + chunk.isSlimeChunk());
             }
             case "here" -> sender.sendMessage("players were here: " + (world.getChunkAt(0, 0).getInhabitedTime() > 0));
-            case "generous" -> generous = true;
+            case "generous" -> {
+                generous = true;
+                sender.sendMessage("the next refill may come");
+            }
             case "count" -> sender.sendMessage("the chest is empty: " + ((Container) world.getBlockAt(Integer.parseInt(words[1]),
                     Integer.parseInt(words[2]), Integer.parseInt(words[3])).getState(false)).getInventory().isEmpty());
             case "chest" -> tell(sender, (LootableInventory) world.getBlockAt(Integer.parseInt(words[1]), Integer.parseInt(words[2]), Integer.parseInt(words[3])).getState(false));

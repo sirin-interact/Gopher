@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -141,6 +142,10 @@ func (l *ledger) check() {
 		}
 		l.written[what] = got
 	}
+	maps.DeleteFunc(l.written, func(what string, _ int) bool { // or the next save would vouch for what the crash has taken
+		_, saved := l.safe[what]
+		return !saved
+	})
 }
 
 var countAnswer = regexp.MustCompile(`Test passed[^\n]*?(?:count: (\d+))?\n|Test failed`)
