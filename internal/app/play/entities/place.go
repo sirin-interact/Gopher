@@ -229,7 +229,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if s.leaves(e) {
 		return e
 	}
-	if l := LivingOf(e); l != nil {
+	if l := LivingOf(e); l != nil && !l.keepsFall {
 		l.Fallen = 0
 	}
 	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Pos != e.Body.Pos || to.Level != s.Level(e)) { // a client may be sent back into its bed
@@ -343,10 +343,21 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 	}
 }
 
+// KeepFall lets a being go on with its fall wherever it is moved until end is called. Otherwise Move forgets how deep it was. Plugins may still
+// change that while they hear of the way.
+func KeepFall(e *entity.Entity) (end func()) {
+	l := LivingOf(e)
+	if l == nil {
+		return func() {}
+	}
+	kept := l.keepsFall
+	l.keepsFall = true
+	return func() { l.keepsFall = kept }
+}
+
 // Brake is what a teleport by plugins does besides changing the place: it takes the speed of an entity away, except for the directions that it
-// keeps, but not the fall that it has behind it. Nobody is asked or told.
-func (s *Entities) Brake(e *entity.Entity, fallen float64, x, y, z bool) {
-	SetFallen(e, fallen)
+// keeps. Nobody is asked or told.
+func (s *Entities) Brake(e *entity.Entity, x, y, z bool) {
 	v := e.Body.Vel
 	if !x {
 		v.X = 0

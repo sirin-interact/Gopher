@@ -27,6 +27,7 @@ type Living struct {
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
 	Fallen             float64 // distance since it last stood
+	keepsFall          bool    // see KeepFall
 	felt               float64 // what somebody has made of the fall that has just ended, below 0 for nothing
 	DeadFor            int32
 	ArrowCooldown      int32                 // ticks until an arrow falls off while one is stuck
