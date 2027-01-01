@@ -16,10 +16,12 @@ type tree struct {
 	size       treeSize
 	vinesStop  bool // vines are in the way
 	logs, free *Set // what a trunk goes through, and what gives way to it
+	passes     *Set // what the trunk takes the place of
 	vine, wet  *Set
 	lying      [3][]State // wood by the axis along which it lies and by state, or 0 for what has no axis
 	watered    [2][]State // leaves by state, dry and in water, or 0 for the same
 	dressing   []decorator
+	under      *mangroveRoots // or nil
 }
 
 // trunkShape grows the trunk from the ground and says where leaves belong.
@@ -75,6 +77,7 @@ type grown struct {
 	trunk        [][3]int32 // the logs without the ground below them
 	sides        [][3]int32 // where a nest could hang
 	crown, wide  int32      // height and radius of the leaves
+	roots, arm   [][3]int32
 }
 
 func (g *grown) clear() {
@@ -102,6 +105,9 @@ func (b *Book) tree(o *object) (Feature, error) {
 		t.dressing = append(t.dressing, b.decorator(raw, o))
 	}
 	b.trunkRoom(t, o)
+	if m, ok := t.trunk.(*mangroveTrunk); ok && o.err == nil {
+		t.passes = b.merge(t.free, m.through, func(p, q uint64) uint64 { return p | q })
+	}
 	var err error
 	t.vine, err = b.Named("vine")
 	o.fail(err)
@@ -109,6 +115,11 @@ func (b *Book) tree(o *object) (Feature, error) {
 	o.fail(err)
 	if o.err == nil {
 		t.watered = b.waterlogged()
+		if o.has("root_placer") {
+			p := open(o.raw("root_placer"), "type")
+			t.under = b.roots(p, t)
+			o.fail(p.err)
+		}
 	}
 	return t, o.end()
 }
@@ -122,6 +133,7 @@ func (b *Book) trunkRoom(t *tree, o *object) {
 		return
 	}
 	t.free = b.merge(t.free, b.Tag("minecraft:replaceable_by_trees"), func(p, q uint64) uint64 { return p | q })
+	t.passes = t.free
 	for i, axis := range [3]string{"x", "y", "z"} {
 		t.lying[i] = b.along(axis)
 	}
@@ -155,7 +167,11 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	tall := t.trunk.height(r)
 	crown := t.leaves.height(r, tall)
 	radius := t.leaves.radius(r, tall-crown)
-	if y < a.Bottom+1 || y+tall+1 > a.Top {
+	place := y
+	if t.under != nil {
+		y += t.under.above.draw(r)
+	}
+	if place < a.Bottom+1 || y+tall+1 > a.Top {
 		return false
 	}
 	if room := t.room(a, tall, x, y, z); room < tall {
@@ -167,6 +183,9 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	g := &a.grown
 	g.clear()
 	g.crown, g.wide = crown, radius
+	if t.under != nil && !t.under.grow(t, a, r, x, place, z, y) {
+		return false
+	}
 	t.trunk.grow(t, a, r, tall, x, y, z)
 	for _, e := range g.ends {
 		t.leaves.grow(t, a, r, tall, e, crown, radius)
@@ -200,7 +219,7 @@ func (t *tree) room(a *Area, tall, x, y, z int32) int32 {
 
 // log puts a piece of the trunk where something gives way.
 func (t *tree) log(a *Area, r random.Source, x, y, z int32) bool {
-	if !t.free.Has(a.Get(x, y, z)) {
+	if !t.passes.Has(a.Get(x, y, z)) {
 		return false
 	}
 	if s, ok := t.wood.at(a, r, x, y, z); ok {
@@ -213,7 +232,7 @@ func (t *tree) log(a *Area, r random.Source, x, y, z int32) bool {
 
 // logAlong is log for a piece that lies along x, stands along y or lies along z.
 func (t *tree) logAlong(a *Area, r random.Source, axis uint8, x, y, z int32) {
-	if !t.free.Has(a.Get(x, y, z)) {
+	if !t.passes.Has(a.Get(x, y, z)) {
 		return
 	}
 	if s, ok := t.wood.at(a, r, x, y, z); ok {

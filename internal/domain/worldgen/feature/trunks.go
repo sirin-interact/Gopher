@@ -38,6 +38,13 @@ type (
 		branches ints
 		above    int32
 	}
+	// mangroveTrunk may have a branch at each log, which goes out and up at once.
+	mangroveTrunk struct {
+		straightTrunk
+		steps, length ints
+		chance        float32
+		through       *Set // what the trunk goes through besides what gives way to every tree
+	}
 	// fancyTrunk has one branch for each layer of its crown. All 797 branches of 361 trees were where it puts them.
 	fancyTrunk struct{ straightTrunk }
 )
@@ -227,6 +234,29 @@ func (s *cherryTrunk) branch(t *tree, a *Area, r random.Source, height, x, y, z 
 	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + end + 1, z: z})
 }
 
+func (s *mangroveTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	for h := range height {
+		if t.log(a, r, x, y+h, z) && h < height-1 && r.Float() < s.chance {
+			way := compass[r.IntN(4)]
+			s.length.draw(r)
+			s.length.draw(r)
+			steps := min(s.steps.draw(r), height)
+			px, pz, top := x, z, int32(-1)
+			for k := int32(1); k < steps; k++ {
+				px, pz = px+way[0], pz+way[1]
+				if t.log(a, r, px, y+h+k, pz) {
+					top = h + k
+				}
+				a.grown.ends = append(a.grown.ends, treeEnd{x: px, y: y + h + k, z: pz})
+			}
+			if top >= 0 {
+				a.grown.ends = append(a.grown.ends, treeEnd{x: px, y: y + top + 1, z: pz}, treeEnd{x: px, y: y + top - 1, z: pz})
+			}
+		}
+	}
+	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + height, z: z})
+}
+
 // poplarSides are the six sides in the order in which they are shuffled.
 var poplarSides = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
 
@@ -354,6 +384,15 @@ func (b *Book) trunk(o, of *object) trunkShape {
 		t = c
 	case "poplar_trunk_placer":
 		t = &poplarTrunk{s, o.ints("branch_amount"), o.integer("trunk_height_above_branches")}
+	case "upwards_branching_trunk_placer":
+		m := &mangroveTrunk{straightTrunk: s, steps: o.ints("extra_branch_steps"), length: o.ints("extra_branch_length"), chance: float32(o.number("place_branch_per_log_probability"))}
+		if m.length != (intUniform{0, 1}) {
+			of.fail(o.unknown("length of branches of mangroves")) // with this one it never matters which number is drawn
+		}
+		var err error
+		m.through, err = b.NamedIn(o.raw("can_grow_through"))
+		of.fail(err)
+		t = m
 	case "fancy_trunk_placer":
 		if s.base != 3 || s.a != 11 || s.b != 0 {
 			of.fail(o.unknown("size of fancy trunks"))
