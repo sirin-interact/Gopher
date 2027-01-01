@@ -134,6 +134,10 @@ func (w *worker) encode(c *cell) {
 	c.holes = 0
 	c.tiers = append(c.tiers[:0], tier{math.MaxInt32, len(c.frame)})
 	for _, t := range c.list {
+		if t.height > 0 && t.y != t.entity.Body.Pos.Y {
+			c.vertical = append(c.vertical, t)
+			t.y = t.entity.Body.Pos.Y
+		}
 		if t.owner != nil && t.owner.spectator {
 			c.holes++
 		}
