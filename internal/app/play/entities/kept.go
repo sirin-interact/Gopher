@@ -374,6 +374,9 @@ func Fire(e *entity.Entity) int32 {
 	if l := LivingOf(e); l != nil {
 		return l.Fire
 	}
+	if x := missileOf(e); x != nil {
+		return x.Fire
+	}
 	if d, _ := loose(e); d != nil {
 		return d.fire
 	}
@@ -394,6 +397,10 @@ func Fallen(e *entity.Entity) float64 {
 func SetFire(e *entity.Entity, ticks int32) bool {
 	if l := LivingOf(e); l != nil {
 		l.Fire = ticks
+		return true
+	}
+	if x := missileOf(e); x != nil {
+		x.Fire = ticks
 		return true
 	}
 	now, next := loose(e)

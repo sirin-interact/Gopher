@@ -115,6 +115,13 @@ func (s *Entities) blows(r *room, e *entity.Entity, m *Mob, o *entity.Entity, fa
 	return smash
 }
 
+// LetHit lets a mob hit somebody at any distance with what it holds.
+func (s *Entities) LetHit(e, o *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		s.blows(s.roomOf(e), e, m, o, 0)
+	}
+}
+
 // kindles sets the victim of a burning being on fire.
 func kindles(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
 	if harm := s.adversity(s.Level(e), blockAt(e.Body.Pos)); m.Fire > 0 && m.Gear[MainHand].Count <= 0 && s.rand.Float32() < harm*0.3 {
