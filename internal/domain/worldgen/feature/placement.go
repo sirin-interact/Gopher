@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -68,15 +66,8 @@ func (b *Book) step(raw json.RawMessage) (step, error) {
 	case "noise_threshold_count":
 		s = noiseThreshold{level: o.number("noise_level"), below: o.integer("below_noise"), above: o.integer("above_noise")}
 	case "count_on_every_layer":
-		water := b.Data.ID(fluids, key.Key("water"))
-		lava := b.Data.ID(fluids, key.Key("lava"))
-		empty := b.Where(func(s *registry.StateInfo) bool {
-			if s.Flags&registry.Air != 0 {
-				return true
-			}
-			f := &b.Data.Fluids[s.Fluid]
-			return f.Fluid == water || f.Fluid == lava
-		})
+		empty, err := b.Named("air", "cave_air", "void_air", "water", "lava")
+		o.fail(err)
 		bedrock, _ := b.Named("minecraft:bedrock")
 		s = everyLayer{count: o.ints("count"), empty: empty, bedrock: bedrock}
 	case "fixed_placement":
