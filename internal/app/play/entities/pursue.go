@@ -143,7 +143,7 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 		}
 		if f.strikes(t, o) {
 			m.rest = f.pause
-			t.plan(deed{do: f.hit, other: o.ID})
+			t.plan(t.swoops(deed{do: f.hit, other: o.ID}))
 		}
 		if !f.arms {
 			return

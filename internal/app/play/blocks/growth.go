@@ -209,21 +209,20 @@ func randomCactus(l *level, p pos, s state) {
 		}
 		if l.chance(chance) {
 			l.grow(up, l.get(up), l.b.known.flower)
-			return
 		}
 	}
-	if age == t.Most(s, block.Age) {
-		if height < l.settings.Cactus {
-			young := t.Default(t.Block(s))
-			if l.grow(up, l.get(up), young) {
-				l.swap(p, s, t.With(s, block.Age, 0), rigid)
-				l.tell(up, t.Block(young), p)
-			}
-			return
-		}
-		age = -1
+	if age < t.Most(s, block.Age) {
+		l.swap(p, s, t.With(s, block.Age, age+1), rigid)
+		return
 	}
-	l.set(p, t.With(s, block.Age, age+1), rigid)
+	if height >= l.settings.Cactus {
+		return
+	}
+	young := t.Default(t.Block(s))
+	if l.grow(up, l.get(up), young) {
+		l.swap(p, s, t.With(s, block.Age, 0), rigid)
+		l.tell(up, t.Block(young), p)
+	}
 }
 
 const doneGrowing = 1
@@ -346,7 +345,7 @@ func feedBambooSapling(l *level, p pos, s state, by Player) bool {
 func (l *level) opens(p pos, s state) bool {
 	there := l.get(p)
 	if l.kind(s).is(submerged) {
-		return l.kind(there).is(liquid) && l.b.table.Liquid(there) == block.Water && l.b.table.Fluid(there).Amount == 8
+		return l.kind(there).is(liquid) && l.b.table.Liquid(there) == block.Water
 	}
 	return l.b.table.Any(there, registry.Air)
 }
@@ -467,9 +466,10 @@ func (l *level) growSapling(p pos, s state, by Player) result {
 	return done
 }
 
-// growAnyTree looks for four saplings in a square first.
+// growAnyTree looks for four saplings in a square first. They wait for room together: none of them becomes a small tree.
 func (l *level) growAnyTree(p pos, s state, by Player) result {
 	kinds := saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:"))]
+	waits := false
 	for x := int32(0); x >= -1 && len(kinds.square) > 0; x-- {
 		for z := int32(0); z >= -1; z-- {
 			square := l.square(block.Add(p, x, 0, z), s)
@@ -479,7 +479,11 @@ func (l *level) growAnyTree(p pos, s state, by Player) result {
 			if r := l.growTree(p, square, s, kinds.square, by); r != passed {
 				return r
 			}
+			waits = true
 		}
+	}
+	if waits {
+		return passed
 	}
 	kind := kinds.alone
 	if len(kinds.buzzing) > 0 && l.flowerNear(p) {
@@ -536,12 +540,12 @@ func randomMushroom(l *level, p pos, s state) {
 	}
 	at, to := p, step(p)
 	for range 4 {
-		if l.air(to) && mushroomGrows(l, to, s) {
+		if l.air(to) && mushroomSpreads(l, to, s) {
 			at = to
 		}
 		to = step(at)
 	}
-	if l.air(to) && l.loaded(to) && mushroomGrows(l, to, s) {
+	if l.air(to) && l.loaded(to) && mushroomSpreads(l, to, s) {
 		l.turn(to, l.get(to), s, Spreads, p)
 	}
 }
@@ -655,8 +659,15 @@ func idleGrass(l *level, p pos, s state) bool {
 	return true
 }
 
+// lightPasses reports whether light comes through the lower side of above. Nylium asks for no more: unlike grass it lives below fluids.
+func (l *level) lightPasses(above state) bool {
+	t := l.b.table
+	info := t.Info(above)
+	return info.Dampening < 15 && !(t.Any(above, registry.ShapesLight) && block.Covers(block.Whole, geom.Down, t.Data.Shapes[info.Occlusion], nil))
+}
+
 func randomNylium(l *level, p pos, s state) {
-	if !l.grassLives(p) && l.b.known.netherrack != block.Air {
+	if !l.lightPasses(l.get(block.Next(p, geom.Up))) && l.b.known.netherrack != block.Air {
 		l.turn(p, s, l.b.known.netherrack, Fades, p)
 	}
 }
@@ -777,9 +788,14 @@ func tickFrost(l *level, p pos, s state) {
 			l.set(p, t.With(s, block.Age, age+1), 0)
 		} else {
 			l.melt(p, s)
-			for side := geom.Down; side <= geom.East; side++ {
+			for side := geom.Down; side <= geom.East; side++ { // in any light
 				at := block.Next(p, side)
-				if other := l.get(at); l.kind(other) == l.kind(s) && l.frostBeside(at, other) < 2 {
+				other := l.get(at)
+				switch {
+				case l.kind(other) != l.kind(s):
+				case t.Get(other, block.Age) < 3:
+					l.set(at, t.With(other, block.Age, t.Get(other, block.Age)+1), 0)
+				default:
 					l.melt(at, other)
 				}
 			}
@@ -797,6 +813,13 @@ func (l *level) frostBeside(p pos, s state) (n int) {
 		}
 	}
 	return n
+}
+
+// updateFrost melts ice that is almost alone after other ice beside it broke or melted.
+func updateFrost(l *level, p pos, s state, source registry.ID, _ bool) {
+	if source == l.b.table.Block(s) && !l.settings.LastingFrost && l.frostBeside(p, s) < 2 {
+		l.melt(p, s)
+	}
 }
 
 func placedFrost(l *level, p pos, s, _ state, _ bool) { l.schedule(p, s, 60+l.b.rand.Int32N(60)) }
@@ -864,9 +887,17 @@ func randomClimber(l *level, p pos, s state) {
 			}
 			return
 		}
-		for _, turn := range [2]face{block.Right(side), block.Left(side)} {
+		turns := [2]face{block.Right(side), block.Left(side)}
+		for _, turn := range turns {
 			if t.Is(s, block.SideProperty(turn)) && l.clings(at, turn) {
 				l.turn(at, there, t.Put(t.Default(t.Block(s)), block.SideProperty(turn), true), Spreads, p)
+				return
+			}
+		}
+		for _, turn := range turns { // around the corner of the block that holds the vine
+			corner, back := block.Next(at, turn), block.Opposite(side)
+			if t.Is(s, block.SideProperty(turn)) && l.air(corner) && l.loaded(corner) && l.clings(corner, back) {
+				l.turn(corner, l.get(corner), t.Put(t.Default(t.Block(s)), block.SideProperty(back), true), Spreads, p)
 				return
 			}
 		}

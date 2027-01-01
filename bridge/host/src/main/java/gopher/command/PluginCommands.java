@@ -73,7 +73,7 @@ public abstract class PluginCommands implements Commands {
         }
         registrations.forEach((label, registration) -> {
             complete.getRoot().addChild(registration.node);
-            commands.put(label, new BrigadierCommand(
+            commands.put(label, BrigadierCommand.of(
                     complete, registration.node, registration.owner, registration.description));
         });
         return commands;

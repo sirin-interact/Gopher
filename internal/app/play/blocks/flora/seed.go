@@ -487,7 +487,7 @@ func (f *Flora) provider(v any) (list []registry.State) {
 type number func(r *rand.Rand) int32
 
 func span(low, high int32) number {
-	return func(r *rand.Rand) int32 { return low + r.Int32N(max(high-low, 0)+1) }
+	return func(r *rand.Rand) int32 { return low + r.Int32N(min(max(high-low, 0), 1<<30)+1) }
 }
 
 // triangle prefers the middle.

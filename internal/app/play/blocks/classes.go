@@ -188,7 +188,7 @@ var classes = map[string]behavior{
 	"VineBlock":              {place: placeVine, merges: mergeVine, stands: vineHangs, shape: shapeVine, random: randomClimber},
 	"GlowLichenBlock":        with(lichen, func(b *behavior) { b.fertilize = feedLichen }), "MultifaceBlock": lichen, "SculkVeinBlock": lichen,
 	"HangingMossBlock":  {stands: mossHangs, slow: true, shape: shapeHangingMoss, fertilize: feedMoss},
-	"HangingRootsBlock": {place: placeSoaked, stands: underHold},
+	"HangingRootsBlock": {place: placeSoaked, stands: underSturdy},
 	"SporeBlossomBlock": {stands: underHold},
 	"KelpBlock":         kelpHead, "KelpPlantBlock": kelpBody,
 	"TwistingVinesBlock": upward(vineHead), "TwistingVinesPlantBlock": upward(vineBody),
@@ -225,7 +225,7 @@ var classes = map[string]behavior{
 	// Ice, snow, fire and fluids.
 	"BrittleIceBlock":   {stepOn: steppedBrittle, tick: tickBrittle},
 	"IceBlock":          {random: randomIce, dug: dugIce},
-	"FrostedIceBlock":   {placed: placedFrost, tick: tickFrost, traits: frosted},
+	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost, traits: frosted},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
 	"FireBlock":         with(flame, func(b *behavior) { b.tick = tickFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),

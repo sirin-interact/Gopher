@@ -55,8 +55,9 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
-	clung    cling // what it might fall from
-	dropped  drop  // the fall of a mob whose damage is on its way
+	clung    cling    // what it might fall from
+	cushion  *cushion // after a push by a wind charge, or a hit with a mace
+	dropped  drop     // the fall of a mob whose damage is on its way
 	fight    *fight
 	leaving  bool   // while the listener hears of its death
 	life     int32  // grows whenever a player comes back to life

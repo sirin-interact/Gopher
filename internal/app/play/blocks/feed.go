@@ -343,7 +343,7 @@ func (l *level) tallSeagrass(p pos, _ state) []Change {
 	up := block.Next(p, geom.Up)
 	there := l.get(up)
 	t := l.b.table
-	if !ok || !l.kind(there).is(liquid) || t.Liquid(there) != block.Water || t.Fluid(there).Amount != 8 {
+	if !ok || !l.kind(there).is(liquid) || t.Liquid(there) != block.Water {
 		return nil
 	}
 	return l.bothHalves(p, next)

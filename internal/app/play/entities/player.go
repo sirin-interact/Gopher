@@ -82,7 +82,6 @@ type Player struct {
 	restY       float64          // downward speed between turns on the ground
 	sway        sway             // what the server alone knows of its speed
 	touched     touched          // by its spear
-	cushion     *cushion         // after a push by a wind charge, or a hit with a mace
 	Blown       *Blown           // the last explosion that a fall can follow
 	swung       int32            // ticks since its last hit
 	waving      uint64           // clock from which on its arm shows again

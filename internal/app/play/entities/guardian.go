@@ -262,7 +262,7 @@ func guardianHurts(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.Hurt(o, Source{Type: s.Damage(indirectMagic).Type, By: e}, harm)
 	if s.still(r, e, m) {
-		hits(s, e, m, d)
+		hits(s, e, m, &deed{other: d.other}) // without its magic, which is not the depth of a fall
 	}
 }
 

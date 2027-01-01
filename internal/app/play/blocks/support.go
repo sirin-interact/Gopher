@@ -130,6 +130,8 @@ func (l *level) mount(s state) face {
 
 func underHold(l *level, p pos, _ state) bool { return l.holds(p, geom.Up, block.Center) }
 
+func underSturdy(l *level, p pos, _ state) bool { return l.holds(p, geom.Up, block.Full) }
+
 func hangsLantern(l *level, p pos, s state) bool {
 	side := geom.Down
 	if l.b.table.Is(s, block.Hanging) {
@@ -171,10 +173,20 @@ func pitcherGrows(l *level, p pos, s state) bool {
 	return cropGrows(l, p, s)
 }
 
-func mushroomGrows(l *level, p pos, _ state) bool {
+const mushroomsInLight = 779 // since this protocol mushrooms stay in any light, on all that holds a torch
+
+func mushroomGrows(l *level, p pos, s state) bool {
+	if l.b.data.Version.Protocol >= mushroomsInLight {
+		return onCenter(l, p, s)
+	}
 	t := l.b.table
 	below := l.get(block.Next(p, geom.Down))
 	return t.In(below, l.b.tags.ShadyMushrooms) || l.rawLight(p) < 13 && t.Any(below, registry.SolidRender)
+}
+
+// mushroomSpreads is stricter than mushroomGrows: new mushrooms need the dark in every version.
+func mushroomSpreads(l *level, p pos, s state) bool {
+	return mushroomGrows(l, p, s) && (l.rawLight(p) < 13 || l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.ShadyMushrooms))
 }
 
 func cactusStands(l *level, p pos, s state) bool {
