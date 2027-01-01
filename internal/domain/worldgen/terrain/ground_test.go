@@ -204,3 +204,45 @@ func TestIceMeetsCaves(t *testing.T) {
 		t.Errorf("%d blocks of ice, %d of which hang on the caves", ice, told)
 	}
 }
+
+// TestEvenCells compares what aquifers say about whole cells with each of their blocks, at the density where a wall comes most easily. Some of the chunks have a spot that only counts
+// because of the wall between the second and the third one.
+func TestEvenCells(t *testing.T) {
+	d, _ := dimension(t, "overworld")
+	m, err := d.NewMaker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := m.fluids
+	even, blocks := 0, 0
+	places := [][2]int32{{4863 >> 4, -3462 >> 4}, {-8388 >> 4, 10400 >> 4}, {9460 >> 4, -7173 >> 4}}
+	for i := range int32(60) {
+		places = append(places, [2]int32{i*37 - 900, 500 - i*53})
+	}
+	var out [8]uint16
+	for _, p := range places {
+		m.context.Reset()
+		f.begin(p[0], p[1])
+		for x := p[0] << 4; x < (p[0]+1)<<4; x += 4 {
+			for z := p[1] << 4; z < (p[1]+1)<<4; z += 4 {
+				for y := d.Bottom; y < 72; y += 8 {
+					if !f.even(out[:], x, y, z, 4, 4) {
+						continue
+					}
+					even++
+					for i := range int32(128) {
+						bx, by, bz := x+i&3, y+i>>4, z+i>>2&3
+						if s, ground := f.at(bx, by, bz, 0); ground || s != out[by-y] {
+							t.Fatalf("block %d %d %d has %d (ground %v), and its cell %d", bx, by, bz, s, ground, out[by-y])
+						}
+						blocks++
+					}
+				}
+			}
+		}
+	}
+	if even < 5000 {
+		t.Errorf("only %d cells are even", even)
+	}
+	t.Logf("%d cells, %d blocks", even, blocks)
+}
