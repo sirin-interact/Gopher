@@ -199,6 +199,10 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 
 // Blow is Hurt by an explosion. It reports whether e may fly away: not when a listener protects it from the damage.
 func (s *Entities) Blow(e *entity.Entity, src Source, amount float32) bool {
+	_, cart := entityLogic[*Cart](src.Direct)
+	if (cart || LivingOf(src.Direct) != nil) && s.Mates(e, src.Direct) {
+		return true
+	}
 	s.protected = nil
 	s.Hurt(e, src, amount)
 	return s.protected != e
