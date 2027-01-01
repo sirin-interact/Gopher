@@ -457,6 +457,36 @@ func TestNobodyHearsOfHitsOnBodies(t *testing.T) {
 	})
 }
 
+func TestExplosionsInWaterSpareWhatHangs(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			source, fluid string
+			left          bool
+		}{{"tnt", "water", true}, {"tnt", "air", false}, {"tnt", "lava", false}, {"end_crystal", "water", false}} {
+			g := newGame(t, d)
+			kind := d.ID("minecraft:entity_type", key.MC(c.source))
+			if kind == registry.None || d.ID("minecraft:entity_type", "minecraft:painting") == registry.None {
+				t.Skip("no paintings or crystals")
+			}
+			g.put(geom.BlockPos{X: 4, Y: 2, Z: 0}, "stone")
+			e, err := g.ents.Load(nbt.NewCompound().Put("id", "minecraft:item_frame").Put("block_pos", []int32{3, 2, 0}).Put("Facing", int8(4)).Put("Pos", nbt.NewList(nbt.Double, 3.97, 2.5, 0.5)))
+			if err == nil {
+				err = g.ents.Enter(e, g.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.put(geom.BlockPos{X: 0, Y: 1, Z: 0}, c.fluid)
+			bomb := g.ents.Types.New(1<<20, entity.UUID{1}, kind)
+			bomb.Body.Pos = geom.Vec3{X: 0.5, Y: 1, Z: 0.5}
+			g.blocks.Explode(g.level, blocks.Explosion{At: geom.Vec3{X: 0.5, Y: 2.1, Z: 0.5}, Power: 4, Spares: true, Source: bomb})
+			if left := e.Removed == entity.Alive; left != c.left {
+				t.Errorf("%s in %s: the frame is left: %t", c.source, c.fluid, left)
+			}
+		}
+	})
+}
+
 // Explosions push from the eyes, which are higher in big slimes than in small ones.
 func TestEyesGrowWithTheBeing(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {

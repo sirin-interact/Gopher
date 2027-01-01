@@ -114,8 +114,11 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	if e.Body.Hold != nil || b.Ents.Rooted(e) {
 		d.Firm = 1
 	}
-	if _, ok := e.Logic.(*entities.Stand); ok {
+	switch e.Logic.(type) {
+	case *entities.Stand:
 		d.BlastOff = e.Body.Size == (entity.Size{}) || e.Flag(b.flags, invisibleFlag)
+	case *entities.Hanging, *entities.Knot:
+		d.Hangs = true
 	}
 	if p, ok := e.Logic.(*entities.Player); ok {
 		if p.Mode == entities.Spectator {

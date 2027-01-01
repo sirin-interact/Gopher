@@ -684,6 +684,9 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 	}
 }
 
+// SparesRails reports whether an explosion of this minecart leaves rails and what they lie on: that of lit TNT does, that of a crash does not.
+func (x *Cart) SparesRails() bool { return x.bomb != nil && x.bomb.fuse >= 0 }
+
 // stoke puts fuel into the furnace of a minecart, which then pushes away from the player.
 func (s *Entities) stoke(p *Player, e *entity.Entity, x *Cart, off bool) bool {
 	slot := p.slot(off)
