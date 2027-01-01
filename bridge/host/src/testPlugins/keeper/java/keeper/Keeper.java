@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.TreeSet;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -196,7 +195,7 @@ public final class Keeper extends JavaPlugin {
         List<String> homes = new ArrayList<>();
         for (Villager villager : Bukkit.getWorlds().getFirst().getEntitiesByClass(Villager.class)) {
             if (villager.getScoreboardTags().contains("settled")) {
-                homes.add(villager.getUniqueId() + " " + villager.getProfession().toString().toLowerCase(Locale.ROOT) + " " + villager.getVillagerLevel() + " " + villager.getVillagerExperience() + " home "
+                homes.add(villager.getUniqueId() + " " + villager.getProfession().getKey() + " " + villager.getVillagerLevel() + " " + villager.getVillagerExperience() + " home "
                         + place(villager.getMemory(MemoryKey.HOME)) + " work " + place(villager.getMemory(MemoryKey.JOB_SITE)) + " bell " + place(villager.getMemory(MemoryKey.MEETING_POINT)) + " trades " + villager.getRecipeCount()
                         + " reputations " + villager.getReputations().size());
             }

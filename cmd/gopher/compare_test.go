@@ -296,8 +296,12 @@ func cells(c *nbt.Compound, atLeast int) (names []string) {
 	return names
 }
 
-// flows reports whether a block has come or gone with water and lava, or has fallen.
+// flows reports whether a block has come or gone with water and lava, or has fallen, or is one of the leaves that count how far the log is.
 func flows(from, to string) bool {
+	was, _, _ := strings.Cut(from, "[")
+	if is, _, _ := strings.Cut(to, "["); was == is && strings.HasSuffix(is, "_leaves") {
+		return true
+	}
 	for _, state := range []string{from, to} {
 		for _, fluid := range []string{"water", "lava", "bubble_column", "sand", "scaffolding"} {
 			if strings.HasPrefix(state, "minecraft:"+fluid) {
