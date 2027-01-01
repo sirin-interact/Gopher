@@ -115,7 +115,7 @@ func (s *Entities) readEffects() {
 		to   *registry.ID
 		name key.Key
 	}{
-		{&s.known.absorbing, "absorption"}, {&s.known.resistance, "resistance"}, {&s.known.fireproof, "fire_resistance"}, {&s.known.gills, "water_breathing"}, {&s.known.nautilus, "breath_of_the_nautilus"},
+		{&s.known.absorbing, "absorption"}, {&s.known.resistance, "resistance"}, {&s.known.fireproof, "fire_resistance"}, {&s.known.gills, "water_breathing"}, {&s.known.weaving, "weaving"}, {&s.known.nautilus, "breath_of_the_nautilus"},
 		{&s.known.conduit, "conduit_power"}, {&s.known.lift, "levitation"}, {&s.known.softFall, "slow_falling"}, {&s.known.hop, "jump_boost"},
 		{&s.known.regeneration, "regeneration"}, {&s.known.poison, "poison"}, {&s.known.wilting, "wither"}, {&s.known.healthBoost, "health_boost"}, {&s.known.haste, "haste"}, {&s.known.fatigue, "mining_fatigue"},
 		{&s.known.blindness, "blindness"}, {&s.known.freezing, "freezing"},
