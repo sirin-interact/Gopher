@@ -340,10 +340,15 @@ func (l *level) experience(s state, tool item.Stack) int32 {
 		return 15 + l.b.rand.Int32N(15) + l.b.rand.Int32N(15)
 	}
 	// Some ores have nothing but what enchantments add. The heart of a creaking has nothing when somebody has placed it.
-	if made, _ := info.Value(s, "natural"); high <= 0 && info.Class != "DropExperienceBlock" || made == "false" {
+	natural, heart := info.Value(s, "natural")
+	if high <= 0 && info.Class != "DropExperienceBlock" || natural == "false" {
 		return 0
 	}
-	return l.b.env.Spoils.Experience(tool, low+l.b.rand.Int32N(high-low+1))
+	points := low + l.b.rand.Int32N(high-low+1)
+	if heart { // silk touch takes nothing away
+		return points
+	}
+	return l.b.env.Spoils.Experience(tool, points)
 }
 
 // BreakAt destroys a block for a being, or for nobody when by is nil.
