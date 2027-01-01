@@ -340,9 +340,9 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	if e == nil {
 		return false
 	}
-	d, _ := e.Data.(*Storage)
-	woken, _ := e.Data.(*conduit)
-	ran, _ := e.Data.(*commandData)
+	before := e.Data
+	d, _ := before.(*Storage)
+	ran, _ := before.(*commandData)
 	song := d.song()
 	e.Extra = data.Clone()
 	switch k := l.kind(l.get(at)); {
@@ -354,8 +354,17 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 		e.Data = &plainData{of: e, shown: k.shown}
 	}
 	l.fillIn(at, e)
-	if now, ok := e.Data.(*conduit); ok && woken != nil {
-		now.awake, now.loaded, now.murmurs = woken.awake, woken.loaded, woken.murmurs
+	switch now := e.Data.(type) { // what the block works out for itself
+	case *conduit:
+		if was, ok := before.(*conduit); ok {
+			now.awake, now.loaded, now.murmurs = was.awake, was.loaded, was.murmurs
+		}
+	case *beacon:
+		if was, ok := before.(*beacon); ok {
+			now.levels = was.levels
+		}
+	case *catalyst:
+		l.seethe(at, e, now)
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered && !(ran != nil && ran.always) {
 		l.startCommand(at, l.get(at), d)
