@@ -23,9 +23,11 @@ import gopher.gen.Events;
 import gopher.gen.Fuse;
 import gopher.gen.Ignition;
 import gopher.gen.In;
+import gopher.gen.Item;
 import gopher.gen.Loc;
 import gopher.gen.Out;
 import gopher.gen.Pos;
+import gopher.gen.Vec;
 import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
 import gopher.live.event.EventBridge;
@@ -83,6 +85,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
@@ -98,6 +101,7 @@ import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
@@ -803,6 +807,35 @@ final class EventChecks {
             }));
             same(List.of(true), before);
             same(refuses, answer[0].cancelled());
+        }
+    }
+
+    /** Steps come without a hand, an item and a clicked place. */
+    public static void stepsHaveNoHand() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean refuses : new boolean[] {false, true}) {
+            List<Object> seen = new ArrayList<>();
+            Consumer<Event> look = event -> {
+                if (event instanceof PlayerInteractEvent step) {
+                    seen.addAll(Arrays.asList(step.getAction(), step.getHand(), step.getItem(), step.getClickedPosition(),
+                            step.getClickedBlock().getX(), step.useInteractedBlock()));
+                    step.setCancelled(refuses);
+                }
+            };
+            MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+            listening(look, () -> answer[0] = core.fire(Events.PlayerInteract.NUMBER, out -> {
+                out.i32(alice);
+                out.u8(Action.PHYSICAL.ordinal());
+                out.u8(255);
+                out.item(Item.EMPTY);
+                out.pos(new Pos(30, 64, 30));
+                out.u8(255);
+                out.vec(new Vec(0, 0, 0));
+                out.u8(org.bukkit.event.Event.Result.ALLOW.ordinal());
+                out.u8(org.bukkit.event.Event.Result.DEFAULT.ordinal());
+            }));
+            same(Arrays.asList(Action.PHYSICAL, null, null, null, 30, org.bukkit.event.Event.Result.ALLOW), seen);
+            same(refuses, answer[0].cancelled() || answer[0].has(0));
         }
     }
 
