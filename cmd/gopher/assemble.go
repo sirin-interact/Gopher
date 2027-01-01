@@ -377,9 +377,6 @@ func (s *site) rules(f *archive, c *config.Config, before *cmds.Permissions) (ga
 	if c.PlayerSaveInterval >= 0 {
 		players = uint64(c.PlayerSaveInterval)
 	}
-	if !c.Save.Players {
-		players = 0
-	}
 	accounts := &accounts{names: f.names, online: online}
 	convert, err := s.converter(f)
 	if err != nil {
@@ -389,7 +386,7 @@ func (s *site) rules(f *archive, c *config.Config, before *cmds.Permissions) (ga
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory, Usage: s.usage, Machine: s.machine, Profiler: profiler{s}, Blame: s.blame,
-		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithData(c.Save.Players).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat && !proxied, Direct: !proxied, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,

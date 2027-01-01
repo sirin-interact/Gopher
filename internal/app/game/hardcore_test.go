@@ -306,31 +306,31 @@ func TestEveryAddedWorldIsHardcoreByItself(t *testing.T) {
 		same("without hardcore", hard, 0)
 		both.SetDifficulty(main, easy)
 		set(l, 1)
-		same("when the added one is hardcore", easy, hard)
-		both.SetDifficulty(l, 0)
-		same("after a change of that", easy, hard)
+		same("when the added one is hardcore", easy, 0)
+		both.SetDifficulty(l, 2)
+		same("after a change of that", easy, 2)
 		if now, _ := h.core.WorldGet(0, "hardcore"); now != int8(0) {
 			t.Error("the first world is hardcore as well")
 		}
-		if now, _ := h.core.WorldGet(int32(w.Index), "hardcore"); now != int8(1) || both.Difficulty(w) != hard {
+		if now, _ := h.core.WorldGet(int32(w.Index), "hardcore"); now != int8(1) || both.Difficulty(w) != easy {
 			t.Errorf("a world that is made for it is hardcore: %v, with difficulty %d", now, both.Difficulty(w))
 		}
 	})
 	r.stop(server.ExitOK)
-	if one, two := a.worlds["minecraft:arena"].State, a.worlds["minecraft:wild"].State; !one.Hardcore || one.Difficulty != hard || !two.Hardcore {
+	if one, two := a.worlds["minecraft:arena"].State, a.worlds["minecraft:wild"].State; !one.Hardcore || one.Difficulty != 2 || !two.Hardcore {
 		t.Errorf("the worlds are saved as %+v and %+v", one, two)
 	}
 }
 
-// TestDeathInHardcore ends the game where a world is hardcore, and everywhere on a server that is. In the versions before 26.2 spectators make
-// no new land there from then on.
+// TestDeathInHardcore ends the game everywhere on a hardcore server, but nowhere else: Paper lets those live on who die in a hardcore world of a
+// plugin. In the versions before 26.2 spectators make no new land from then on. Plugins hear that the dead come back in another world.
 func TestDeathInHardcore(t *testing.T) {
 	const explores key.Key = "minecraft:spectators_generate_chunks"
 	for _, c := range []struct {
 		server, world, there bool // hardcore, and whether the death is in the world of the plugin
 		want                 entities.Mode
 	}{
-		{false, false, true, entities.Survival}, {false, true, true, entities.Spectator}, {false, true, false, entities.Survival},
+		{false, false, true, entities.Survival}, {false, true, true, entities.Survival}, {false, true, false, entities.Survival},
 		{true, false, true, entities.Spectator}, {true, false, false, entities.Spectator},
 	} {
 		data := testData()
@@ -338,7 +338,7 @@ func TestDeathInHardcore(t *testing.T) {
 		names.ByKey[explores], names.Keys = registry.ID(len(names.Keys)), append(names.Keys, explores)
 		data.GameRules = append(data.GameRules, registry.GameRule{Switch: true, Default: 1, Max: 1})
 		data.Version.Protocol = protocol26_1
-		r, _, _ := startWithWorlds(t, data)
+		r, _, h := startWithWorlds(t, data)
 		w := arena(stoneFloor)
 		w.Hardcore = c.world
 		l, a := r.create(w), r.join("Alice")
@@ -356,14 +356,18 @@ func TestDeathInHardcore(t *testing.T) {
 				t.Error("Alice does not die")
 			}
 		})
+		changes := hear[event.PlayerChangedWorld](h, nil)
 		a.push(in.Respawn{})
 		r.until("the next life of Alice", func() bool { return r.lives(who) })
+		if c.there && (len(*changes) != 1 || (*changes)[0].From != int32(l.Index)) || !c.there && len(*changes) > 0 {
+			t.Errorf("%+v: plugins hear of the changes %+v", c, *changes)
+		}
 		if who.body.Mode != c.want {
 			t.Errorf("%+v: Alice comes back in mode %d", c, who.body.Mode)
 		}
 		r.do(func() {
 			all := rules{r.Game}
-			if first, added := all.on(r.main().level, explores), all.on(l, explores); first == c.server || added == (c.want == entities.Spectator) {
+			if first, added := all.on(r.main().level, explores), all.on(l, explores); first == c.server || added == c.server {
 				t.Errorf("%+v: spectators make new land in the first world: %t, in the added one: %t", c, first, added)
 			}
 		})

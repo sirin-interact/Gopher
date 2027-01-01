@@ -8,6 +8,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
+func treadOf(e *entity.Entity) *tread {
+	if l := LivingOf(e); l != nil {
+		return &l.tread
+	}
+	if v, ok := e.Logic.(vessel); ok {
+		return &v.hull().tread
+	}
+	return nil
+}
+
 // goes remembers where somebody is by now, and returns where it was and how far it went, or false when that is unknown.
 func (t *tread) goes(to geom.Vec3, now uint64) (was geom.Vec3, flat float64, known bool) {
 	was, known = t.last, t.seen+1 == now

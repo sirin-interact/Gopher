@@ -549,6 +549,17 @@ func (s *Entities) rest(p *Player, st item.Stack, group key.Key, ticks int32) {
 	p.send(&out.Cooldown{Group: group, Ticks: max(ticks, 0)})
 }
 
+// recovers tells a client which items its player may use again.
+func (p *Player) recovers() {
+	p.pauses = slices.DeleteFunc(p.pauses, func(x pause) bool {
+		over := x.until <= p.Age
+		if over && x.group != shoulderPause {
+			p.send(&out.Cooldown{Group: x.group})
+		}
+		return over
+	})
+}
+
 // Cooldown returns the ticks until a player may use a group of items again.
 func (p *Player) Cooldown(group key.Key) int32 {
 	for _, x := range p.pauses {

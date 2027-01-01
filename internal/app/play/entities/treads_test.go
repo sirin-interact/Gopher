@@ -64,6 +64,27 @@ func TestCarpetsMuffleSteps(t *testing.T) {
 	})
 }
 
+func TestNobodyStepsWhereItIsSent(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		cow, m := b.put("cow", 0.5, 64, 2.5)
+		m.Dull = true
+		b.blocks.Fill(0, 64, 4, 14, 64, 4, "rail[shape=east_west]")
+		cart := b.launch("minecart", 0.5, 64.0625, 4.5)
+		for _, e := range []*entity.Entity{p.Entity, cow, cart} {
+			b.pass(2)
+			ground.heard = nil
+			for i := range 6 {
+				at := e.Body.Pos
+				at.X = 6.5 - 6*float64(i%2)
+				b.Move(e, Place{Level: b.level, Pos: at, Rot: e.Body.Rot})
+				b.pass(2)
+			}
+			equal(t, fmt.Sprintf("steps of a %s", b.Types.Info(e.Type).Key), slices.Contains(ground.heard, noise.Step), false)
+		}
+	})
+}
+
 func TestVesselsAreHeard(t *testing.T) {
 	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
 		b.blocks.Fill(0, 64, 0, 14, 64, 0, "rail[shape=east_west]")

@@ -201,7 +201,11 @@ public final class RulesPlugin extends JavaPlugin implements Listener {
             }
             case "disable" -> {
                 Plugin other = Bukkit.getPluginManager().getPlugin("PlainPlugin");
+                world.addPluginChunkTicket(0, 0, other);
+                Bukkit.getServer().allowPausing(other, false);
+                int held = world.getPluginChunkTickets().size();
                 Bukkit.getPluginManager().disablePlugin(other);
+                report("tickets", held + " " + world.getPluginChunkTickets().size());
                 report("disabled", other.isEnabled() + " " + Bukkit.getScheduler().getPendingTasks().stream()
                         .filter(task -> task.getOwner() == other).count());
             }

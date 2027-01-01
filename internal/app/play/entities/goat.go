@@ -94,6 +94,11 @@ func (x *Goat) save(_ *Entities, c *nbt.Compound) {
 	goatRemembers(c, goatRammed, x.rams)
 }
 
+func (x *Goat) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Goat)
+	x.leaps, x.rams = f.leaps, f.rams
+}
+
 func goatRemembers(c *nbt.Compound, name string, left int32) {
 	if left > 0 {
 		farmRemembers(c, name, nbt.NewCompound().Put("value", left-1))

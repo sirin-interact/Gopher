@@ -104,6 +104,8 @@ func (x *Rabbit) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Rabbit) save(_ *Entities, c *nbt.Compound) { note(c, "MoreCarrotTicks", x.Fed, x.Fed == 0) }
 
+func (x *Rabbit) rereads(_ *Entities, fresh nature) { x.Fed = fresh.(*Rabbit).Fed }
+
 func (x *Rabbit) show(s *Entities, e *entity.Entity) {
 	coat, _ := e.Extra.Int32(rabbitCoat)
 	if x.killer = coat == rabbitKiller; x.killer {

@@ -147,13 +147,17 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID, LostInVoid))
 	}
+	weight := orbGravity
+	if w.weightless(e) {
+		weight = 0
+	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &n.drift, &im, dst)
 	stuck := w.space.Blocked(b.Box()) || w.space.Caught(entity.Grow(b.Box(), orbTouch, orbTouch, orbTouch), e) // also at one that it lies on
 	if im.EyesWet {
 		b.Vel = geom.Vec3{X: b.Vel.X * waterDrag, Y: min(b.Vel.Y+buoyancy, floatSpeed), Z: b.Vel.Z * waterDrag}
 	} else if !stuck {
-		b.Vel.Y -= orbGravity
+		b.Vel.Y -= weight
 	}
 	if w.inLava(b.Pos) {
 		spread := func(i uint64) float64 { return float64((roll(e, i) - roll(e, i+1)) * 0.2) }
@@ -171,7 +175,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		}
 	}
 	speed := b.Vel
-	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: orbGravity, Drag: thingDrag})
+	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: weight, Drag: thingDrag})
 	if !ok {
 		e.Next = e.Body
 		return n.grow(e, dst)

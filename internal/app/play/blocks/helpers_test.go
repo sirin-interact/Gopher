@@ -325,6 +325,8 @@ type crowd struct {
 	poured   int
 	guests   []*entity.Entity // who may not touch any block
 	hung     int
+	loose    []*entity.Entity // who falls off before a piston
+	fallen   []*entity.Entity
 	hangs    map[being]item.Stack
 	popped   int // stacks
 	burning  bool
@@ -511,7 +513,13 @@ func (c *crowd) Douse(*entity.Entity) bool {
 	return was
 }
 
-func (*crowd) Dislodge(*entity.Entity) bool                  { return false }
+func (c *crowd) Dislodge(e *entity.Entity) bool {
+	if slices.Contains(c.loose, e) {
+		c.fallen = append(c.fallen, e)
+		return true
+	}
+	return false
+}
 func (c *crowd) Pour(*tick.Level, geom.BlockPos, item.Stack) { c.poured++ }
 func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool  { return false }
 func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {

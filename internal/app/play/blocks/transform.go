@@ -121,8 +121,14 @@ func (l *level) transform(at pos, c *Click, list []Transform) result {
 	if t == nil {
 		return passed
 	}
-	if !c.By.Allowed(at, next) || next != s && !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+	if !c.By.Allowed(at, next) {
 		return refused
+	}
+	if l.b.table.Block(next) != l.b.table.Block(s) { // as on Paper, nobody hears of a campfire that a shovel puts out
+		tells := l.b.data.Version.Protocol >= newTools || !l.b.isTool(c.Stack.Item, "hoes") // and up to 26.2 a hoe only places the new soil
+		if tells && !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s || !l.shows(at, next, c, at) {
+			return refused
+		}
 	}
 	wears := l.b.env.Items.StackSize(c.Stack) == 1
 	if !wears && t.ConsumesItem && !l.spend(c) {
