@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -465,6 +466,51 @@ func TestNobodySeesFlashesAndFangs(t *testing.T) {
 			p.pause = 0
 			b.Hurt(p.Entity, Source{Type: b.Damage(key.MC(kind)).Type, Direct: b.Types.New(b.NewID(), b.newUUID(), b.Types.ID(key.MC(x[0])))}, 1000)
 			equal(t, kind, c.tells(t), "death.attack."+x[1])
+			b.Leave(p)
+		}
+	})
+}
+
+// TestTheLastInAFightIsNamed when nobody gave the last blow, and the owner instead of its wolf.
+func TestTheLastInAFightIsNamed(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		otto, _ := b.join("Otto", 8.5, 64, 8.5)
+		dog, m := b.put("wolf", 5, 64, 5)
+		m.Nature.(pet).pet().Owner = otto.UUID
+		stray, _ := b.put("wolf", 7, 64, 5)
+		own, hers := b.put("wolf", 11, 64, 5)
+		husk, _ := b.put("husk", 9, 64, 5)
+		lava, kill := b.Damage("minecraft:lava"), b.Damage("minecraft:generic_kill")
+		bite := b.Damage("minecraft:mob_attack")
+		bite.By = dog
+		for _, x := range []struct {
+			fight []*entity.Entity
+			last  Source
+			want  string
+		}{
+			{[]*entity.Entity{otto.Entity}, lava, "lava.player(Anna Otto)"},
+			{[]*entity.Entity{dog}, lava, "lava.player(Anna Otto)"},
+			{[]*entity.Entity{dog}, kill, "genericKill.player(Anna Otto)"},
+			{[]*entity.Entity{dog}, bite, "mob(Anna entity.minecraft.wolf)"},
+			{[]*entity.Entity{stray}, lava, "lava.player(Anna entity.minecraft.wolf)"},
+			{[]*entity.Entity{otto.Entity, husk}, lava, "lava.player(Anna entity.minecraft.husk)"},
+			{[]*entity.Entity{dog, husk}, kill, "genericKill.player(Anna entity.minecraft.husk)"},
+			{[]*entity.Entity{husk, otto.Entity}, lava, "lava.player(Anna Otto)"},
+			{[]*entity.Entity{husk, dog}, lava, "lava.player(Anna Otto)"},
+			{[]*entity.Entity{own}, lava, "lava.player(Anna Anna)"}, // that is what the official server says
+			{[]*entity.Entity{otto.Entity, nil}, lava, "lava.player(Anna Anna)"},
+			{[]*entity.Entity{nil, otto.Entity}, lava, "lava.player(Anna Otto)"},
+		} {
+			p, c := b.join("Anna", 0.5, 64, 0.5)
+			hers.Nature.(pet).pet().Owner = p.UUID
+			for _, by := range x.fight {
+				src := b.Damage("minecraft:mob_attack")
+				src.By = cmp.Or(by, p.Entity)
+				b.Hurt(p.Entity, src, 1)
+				p.pause = 0
+			}
+			b.Hurt(p.Entity, x.last, 1000)
+			equal(t, "the message", c.tells(t), "death.attack."+x.want)
 			b.Leave(p)
 		}
 	})

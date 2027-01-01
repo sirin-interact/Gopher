@@ -1186,7 +1186,9 @@ func TestPatrolsHoldTheirGround(t *testing.T) {
 				b.SetTarget(e, p.Entity, AimByPlugin)
 				if w.hit {
 					b.Hurt(e, Source{Type: b.Damage(w.by).Type, By: p.Entity}, 1)
-					m.byPlayer, e.Body.Vel = w.by == playerAttack, geom.Vec3{}
+					if e.Body.Vel = (geom.Vec3{}); w.by != playerAttack {
+						m.slayer = entity.UUID{}
+					}
 				}
 				at, attacks := e.Body.Pos, false
 				for range 160 {
