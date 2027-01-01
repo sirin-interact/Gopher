@@ -230,6 +230,7 @@ func TestWaitsForWhoIsKept(t *testing.T) {
 		t.Errorf("the next one is at %v, %d online, plugins were asked about %q", next.pos(), r.Online(), asked)
 	}
 	next.Closed(nil)
+	r.step()
 	r.checkEmpty()
 }
 
