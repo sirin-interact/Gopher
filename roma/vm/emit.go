@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -89,21 +90,19 @@ type emitter struct {
 	parent *emitter // whose function this is a part of
 	site   site     // where
 
-	vars    map[int]uint32 // local of the function by place and kind
-	base    uint32         // from fp to the frame
-	size    uint32         // of the frame
-	dirty   []bool         // references whose place in the frame is not up to date: locals, then operands
-	known   []Ref          // objects that are known when the code is made, in the same order
-	always  []Ref          // those that are known everywhere
-	gives   []given        // what the instruction adds to known
-	result  Ref            // what it returns, when there is one place that returns
-	results int
-	s       state
-	live    [][]uint64
-	now     int32  // the word that is being written
-	low     int    // the first operand that the instruction takes, -1 when nobody has said
-	dead    bool   // the rest of the block cannot be reached
-	locked  uint32 // a local with the object whose monitor the method has, 0 when there is none
+	vars     map[int]uint32   // local of the function by place and kind
+	base     uint32           // from fp to the frame
+	size     uint32           // of the frame
+	fs       *facts           // what is known here
+	incoming map[int32]*facts // what is known at the labels that the code goes to
+	exit     *facts           // the same for the end of a method inside of another. The only value is the result
+	gives    []given          // values that the instruction puts somewhere
+	s        state
+	live     [][]uint64
+	now      int32  // the word that is being written
+	low      int    // the first operand that the instruction takes, -1 when nobody has said
+	dead     bool   // the rest of the block cannot be reached
+	locked   uint32 // a local with the object whose monitor the method has, 0 when there is none
 }
 
 type label struct {
@@ -122,9 +121,9 @@ func frameSize(m *Method) uint32 {
 	return (frameRefs + 4*n + 7) &^ 7
 }
 
-func (e *emitter) room() {
-	n := int(e.m.Locals) + int(e.m.Stack) + 2
-	e.dirty, e.known, e.always = make([]bool, n), make([]Ref, n), make([]Ref, n)
+func (e *emitter) room(from *facts) {
+	e.incoming = map[int32]*facts{}
+	e.fs = e.newFacts(from)
 }
 
 const tpArg = 0 // the first parameter of every function
@@ -144,7 +143,10 @@ func (vm *VM) compile(mod *w.Module, m *Method, c *Code, osr int32) (uint32, err
 	params, ret := splitShape(shape)
 	e := &emitter{function: &function{vm: vm, mod: mod, osr: osr >= 0, budget: inlineBudget, forms: inlineForms}, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, size: frameSize(m)}
 	e.root = e
-	e.room()
+	e.room(nil)
+	if osr < 0 && !m.Static() {
+		e.fs.of[e.fs.vals[0]] = fact{nonnull: true}
+	}
 	typ := shapeType(mod, shape)
 	n := len(params) + 1
 	if e.osr {
@@ -308,6 +310,10 @@ func (e *emitter) within(n int32, merges []int32) {
 	e.within(n, merges[1:])
 	e.labels = e.labels[:len(e.labels)-1]
 	e.c.Op(w.End)
+	if e.incoming[merges[0]] == nil { // no way leads there
+		e.c.Op(w.Unreachable)
+		return
+	}
 	e.tree(merges[0])
 }
 
@@ -329,8 +335,10 @@ func (e *emitter) jump(from, to int32) {
 		e.safepoint(to)
 		e.c.With(w.Br, e.depth(to, true))
 	case b.merge:
+		e.reach(to)
 		e.c.With(w.Br, e.depth(to, false))
 	default:
+		e.incoming[to] = e.fs.clone()
 		e.tree(to)
 	}
 }
@@ -355,12 +363,10 @@ func (e *emitter) safepoint(to int32) {
 			e.spill(i, k)
 		}
 	}
-	old := slices.Clone(e.dirty)
-	for i := range e.dirty {
-		e.dirty[i] = false
-	}
+	old := slices.Clone(e.fs.slots)
+	copy(e.fs.slots, e.fs.vals)
 	e.before(e.nodes[to].start, 0)
-	e.dirty = old
+	e.fs.slots = old
 	c.Get(tpArg)
 	c.With(w.Call, hostSafepoint)
 	e.close()
@@ -386,6 +392,7 @@ func (e *emitter) caught(b *block) {
 		return
 	}
 	n := int32(len(e.f.blocks)) + b.context
+	e.reach(n)
 	e.c.With(w.Br, e.depth(n, e.nodes[n].number <= b.number)) // a handler may cover itself
 }
 
@@ -408,6 +415,12 @@ func (e *emitter) fail(b *block, i int32, what int32, x, y func()) {
 
 func (e *emitter) node(n int32) {
 	b := e.nodes[n]
+	if f := e.incoming[n]; f != nil {
+		e.fs = f
+	}
+	if b.loop {
+		e.forget(n)
+	}
 	if b.start < 0 { // a context: which handler takes the exception
 		c := e.c
 		if e.parent != nil { // what has thrown has written the frame
@@ -427,6 +440,11 @@ func (e *emitter) node(n int32) {
 		var l []uint32
 		for _, h := range e.f.contexts[b.context] {
 			k := e.f.at[e.f.code.Handlers[h].Target]
+			if e.nodes[k].number > b.number {
+				e.fs.vals[e.place(0)], e.fs.slots[e.place(0)] = e.fresh(), 0
+				e.learn(0, func(f *fact) { f.nonnull = true })
+				e.reach(k)
+			}
 			l = append(l, e.depth(k, e.nodes[k].number <= b.number))
 		}
 		c.Get(e.t[0])
@@ -438,11 +456,7 @@ func (e *emitter) node(n int32) {
 	}
 	e.s = b.in.clone()
 	e.live = e.f.liveAfter(b)
-	for i := range e.dirty {
-		e.dirty[i] = true
-	}
 	e.dead = false
-	copy(e.known, e.always)
 	for i := b.start; i < b.end; i++ {
 		before := len(e.s.stack)
 		e.low, e.gives = -1, nil
@@ -460,43 +474,13 @@ func (e *emitter) node(n int32) {
 	}
 }
 
-// touched notes what the instruction has written.
-func (e *emitter) touched(i int32, before int) {
-	wrote := func(k int) { e.dirty[k], e.known[k] = true, 0 }
-	e.f.touches(i, func(k int, store bool) {
-		if store {
-			wrote(k)
-		}
-	})
-	in := &e.f.insts[i]
-	low := e.low
-	if low < 0 {
-		if _, _, store, ok := loaded(in); ok {
-			if low = before; store {
-				low = len(e.s.stack)
-			}
-		} else if t := fixed[in.Op]; t != "" {
-			low = before
-			for k := 0; t[k] != '>'; k++ {
-				if low--; wide(t[k]) {
-					low--
-				}
-			}
-		} else if d, ok := dups[in.Op]; ok {
-			low = before - d.take
-		} else {
-			low = 0
-		}
-	}
-	for p := int(e.m.Locals) + max(0, low); p < len(e.dirty); p++ {
-		wrote(p)
-	}
-	for _, g := range e.gives {
-		e.known[g.place] = g.r
-	}
-}
-
 func (e *emitter) get(d int) { // the operand at a depth
+	if k := e.s.stack[d]; k == kindInt || k == kindLong || k == kindRef {
+		if f := e.about(d); f.known {
+			e.push(k, f.bits)
+			return
+		}
+	}
 	e.c.Get(e.operand(d, e.s.stack[d]))
 }
 
@@ -565,8 +549,10 @@ func (e *emitter) resume(i int32, thrown bool) {
 			c.Mem(loads[e.ret], e.base)
 			c.Set(p.operand(e.site.base, e.ret))
 		}
-		e.results += 2
 		p.check(e.site.b)
+		e.fs.of = maps.Clone(p.fs.of) // what it does now is not known, but what was known before is still right
+		e.fs.pairs = maps.Clone(p.fs.pairs)
+		e.leaves(e.fresh())
 		c.With(w.Br, e.depth(leaveNode, false))
 		return
 	}
@@ -590,9 +576,12 @@ func (e *emitter) done(d int, k byte) {
 		if k != kindNone {
 			e.get(d)
 			c.Set(p.operand(e.site.base, k))
-			e.result = e.known[int(e.m.Locals)+d]
 		}
-		e.results++
+		v := e.fresh()
+		if k != kindNone {
+			v = e.fs.vals[e.place(d)]
+		}
+		e.leaves(v)
 		c.With(w.Br, e.depth(leaveNode, false))
 		e.dead = true
 		return
@@ -643,16 +632,18 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		if store {
 			c.Get(e.operand(d-size, k))
 			c.Set(e.local(p, k))
-			if k == kindRef {
-				e.gives = append(e.gives, given{p, e.known[int(e.m.Locals)+d-1]})
-			}
+			e.pass(p, e.fs.vals[e.place(d-size)])
 		} else {
 			c.Get(e.local(p, k))
 			set(d, k)
-			if k == kindRef {
-				e.give(d, e.known[p])
-			}
+			e.pass(e.place(d), e.fs.vals[p])
 		}
+		return
+	}
+	if k, v, at, ok := e.folded(in, d); ok {
+		e.push(k, v)
+		set(at, k)
+		e.give(at, fact{known: true, bits: v})
 		return
 	}
 	if x, ok := simple[in.Op]; ok {
@@ -669,7 +660,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		from := at
 		for _, k := range []byte(t[:i]) {
-			c.Get(e.operand(at, k))
+			e.get(at)
 			if at++; wide(k) {
 				at++
 			}
@@ -699,7 +690,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			if y := l[len(l)-p]; y.k != kindRest {
 				c.Get(y.v)
 				set(d-x.take+j, y.k)
-				e.give(d-x.take+j, e.known[int(e.m.Locals)+d-p])
+				e.pass(e.place(d-x.take+j), e.fs.vals[e.place(d-p)])
 			}
 		}
 		return
@@ -709,15 +700,19 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 	case op.AconstNull:
 		c.Int(0)
 		set(d, kindRef)
+		e.give(d, fact{known: true})
 	case op.IconstM1, op.Iconst0, op.Iconst1, op.Iconst2, op.Iconst3, op.Iconst4, op.Iconst5:
 		c.Int(int32(o) - op.Iconst0)
 		set(d, kindInt)
+		e.give(d, fact{known: true, bits: uint64(uint32(int32(o) - op.Iconst0))})
 	case op.Bipush, op.Sipush:
 		c.Int(in.A)
 		set(d, kindInt)
+		e.give(d, fact{known: true, bits: uint64(uint32(in.A))})
 	case op.Lconst0, op.Lconst1:
 		c.Long(int64(o) - op.Lconst0)
 		set(d, kindLong)
+		e.give(d, fact{known: true, bits: uint64(o) - op.Lconst0})
 	case op.Fconst0, op.Fconst1, op.Fconst2:
 		c.Float(math.Float32bits(float32(o) - op.Fconst0))
 		set(d, kindFloat)
@@ -742,12 +737,17 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 				return
 			}
 			c.Int(arg)
-			e.give(d, Ref(arg))
+			e.give(d, e.objectFact(Ref(arg)))
 		}
 		if e.m.Class.File.Pool.Tag(uint16(in.A)) == classfile.TagDynamic && k != kindRef {
 			c.Op(w.Drop)
 			e.resume(i, false)
 			return
+		}
+		if k == kindInt {
+			e.give(d, fact{known: true, bits: uint64(uint32(bits))})
+		} else if k == kindLong {
+			e.give(d, fact{known: true, bits: bits})
 		}
 		set(d, k)
 	case op.Iinc:
@@ -874,6 +874,25 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.dead = true
 	case op.Ifeq, op.Ifne, op.Iflt, op.Ifge, op.Ifgt, op.Ifle, op.Ifnull, op.Ifnonnull,
 		op.IfIcmpeq, op.IfIcmpne, op.IfIcmplt, op.IfIcmpge, op.IfIcmpgt, op.IfIcmple, op.IfAcmpeq, op.IfAcmpne:
+		if taken, ok := e.decided(in, d); ok {
+			e.f.effect(i, s)
+			to := b.next[1]
+			if taken {
+				to = b.next[0]
+			}
+			e.jump(n, to)
+			e.dead = true
+			return
+		}
+		other := e.fs.clone()
+		if o == op.Ifnonnull {
+			e.learn(d-1, func(f *fact) { f.nonnull = true })
+		} else if o == op.Ifnull {
+			v := other.vals[e.place(d-1)]
+			f := other.of[v]
+			f.nonnull = true
+			other.of[v] = f
+		}
 		if fixed[o][1] == '>' {
 			e.get(d - 1)
 			c.Int(0)
@@ -889,13 +908,16 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.jump(n, b.next[0])
 		e.labels = e.labels[:len(e.labels)-1]
 		c.Op(w.End)
-		e.s = after
+		e.s, e.fs = after, other
 		e.jump(n, b.next[1])
 		e.dead = true
 	case op.Tableswitch, op.Lookupswitch:
 		t := &e.f.code.Switches[arg]
 		target := func(word int32) uint32 {
 			k := e.f.at[word]
+			if e.nodes[k].number > b.number {
+				e.reach(k)
+			}
 			if e.nodes[k].number <= b.number {
 				return e.depth(k, true) // without safepoint, which the next loop makes up for
 			}
@@ -948,6 +970,13 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.dead = true
 
 	case op.Arraylength:
+		if f := e.about(d - 1); f.known && f.bits != 0 {
+			n := uint32(e.vm.Int(Ref(f.bits), 8))
+			c.Int(int32(n))
+			set(d-1, kindInt)
+			e.give(d-1, fact{known: true, bits: uint64(n)})
+			return
+		}
 		e.null(b, i, d-1)
 		e.get(d - 1)
 		c.Mem(w.I32Load, 8)
@@ -958,6 +987,15 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			shift      int32
 		}{op.Iaload: {w.I32Load, kindInt, 2}, op.Faload: {w.F32Load, kindFloat, 2}, op.Aaload: {w.I32Load, kindRef, 2}, op.Baload: {w.I32Load8S, kindInt, 0},
 			op.Caload: {w.I32Load16U, kindInt, 1}, op.Saload: {w.I32Load16S, kindInt, 1}, op.Laload: {w.I64Load, kindLong, 3}, op.Daload: {w.F64Load, kindDouble, 3}}[o]
+		if a, n := e.about(d-2), e.about(d-1); o == op.Aaload && a.stable && a.known && a.bits != 0 && n.known && uint32(n.bits) < uint32(e.vm.Int(Ref(a.bits), 8)) {
+			if r := e.vm.Ref(Ref(a.bits), 12+uint32(n.bits)*4); r != 0 {
+				e.vm.jit.keep(r)
+				c.Int(int32(r))
+				set(d-2, kindRef)
+				e.give(d-2, e.objectFact(r))
+				return
+			}
+		}
 		e.element(b, i, d-2, x.shift)
 		c.Mem(x.load, first(x.shift))
 		set(d-2, x.kind)
@@ -1001,19 +1039,20 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			return
 		}
 		e.low = d - 1
-		if o := e.known[int(e.m.Locals)+d-1]; o != 0 {
-			if x := e.m.Class.Pool[in.A].Field; x != nil && trusted(x.Class) && e.vm.ClassOf(o).Is(x.Class) { // on a way that is never taken it may be something else
+		if o := e.object(d - 1); o != 0 {
+			// On a way that is never taken it may be something else.
+			if x := e.m.Class.Pool[in.A].Field; x != nil && (trusted(x.Class) || x.Info.Stable) && e.vm.ClassOf(o).Is(x.Class) {
 				if v, ok := e.constant(x, uint32(o)+uint32(arg)); ok {
 					e.push(k, v)
-					if set(d-1, k); k == kindRef {
-						e.give(d-1, Ref(v))
-					}
+					set(d-1, k)
+					f := e.constantFact(k, v)
+					f.stable = x.Info.Stable
+					e.give(d-1, f)
 					return
 				}
 			}
-		} else {
-			e.null(b, i, d-1)
 		}
+		e.null(b, i, d-1)
 		e.get(d - 1)
 		e.load(q, qGet8, qGetV8, uint32(arg))
 		set(d-1, k)
@@ -1045,9 +1084,10 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		if x := e.m.Class.Pool[in.A].Field; x != nil && x.Class.state.Load() == Initialised && (x.Class.Name != "java/lang/System" || k != kindRef) {
 			if v, ok := e.constant(x, uint32(arg)); ok {
 				e.push(k, v)
-				if set(d, k); k == kindRef {
-					e.give(d, Ref(v))
-				}
+				set(d, k)
+				f := e.constantFact(k, v)
+				f.stable = x.Info.Stable
+				e.give(d, f)
 				return
 			}
 		}
@@ -1078,6 +1118,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		e.allocate(e.vm.Class(uint32(arg)), i, d)
 		set(d, kindRef)
+		e.give(d, fact{nonnull: true, class: e.vm.Class(uint32(arg))})
 		e.get2(d, kindRef)
 		c.Op(w.I32Eqz)
 		e.branchIf(func() { e.caught(b) })
@@ -1088,6 +1129,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		e.array(e.vm.Class(uint32(arg)), i, d-1)
 		set(d-1, kindRef)
+		e.give(d-1, fact{nonnull: true, class: e.vm.Class(uint32(arg))})
 		e.get2(d-1, kindRef)
 		c.Op(w.I32Eqz)
 		e.branchIf(func() { e.caught(b) })
@@ -1119,11 +1161,9 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			e.dead = false
 			return
 		}
-		if o := e.known[int(e.m.Locals)+d-1]; o != 0 {
-			if e.vm.ClassOf(o).Is(e.vm.Class(uint32(arg))) {
-				e.give(d-1, o)
-				return
-			}
+		e.pass(e.place(d-1), e.fs.vals[e.place(d-1)])
+		if f := e.about(d - 1); f.known && f.bits == 0 || f.class != nil && f.class.Is(e.vm.Class(uint32(arg))) {
+			return
 		}
 		e.get(d - 1)
 		e.branchIf(func() {
@@ -1138,6 +1178,16 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			e.dead = false
 			c.Int(0)
 			set(d-1, kindInt)
+			return
+		}
+		if f := e.about(d - 1); f.known && f.bits == 0 || f.class != nil {
+			v := uint64(0)
+			if f.class != nil && f.class.Is(e.vm.Class(uint32(arg))) {
+				v = 1
+			}
+			c.Int(int32(v))
+			set(d-1, kindInt)
+			e.give(d-1, fact{known: true, bits: v})
 			return
 		}
 		e.get(d - 1)
@@ -1179,20 +1229,27 @@ func first(shift int32) uint32 {
 
 // null throws when the operand at d is null.
 func (e *emitter) null(b *block, i int32, d int) {
+	if e.about(d).nonnull {
+		return
+	}
 	e.get(d)
 	e.c.Op(w.I32Eqz)
 	e.fail(b, i, throwNull, nil, nil)
+	e.learn(d, func(f *fact) { f.nonnull = true })
 }
 
 // element checks an access to the array at d with the index behind it, and pushes the address without the offset of the first element.
 func (e *emitter) element(b *block, i int32, d int, shift int32) {
 	c := e.c
 	e.null(b, i, d)
-	e.get(d + 1)
-	e.get(d)
-	c.Mem(w.I32Load, 8)
-	c.Op(w.I32GeU)
-	e.fail(b, i, throwBounds, func() { e.get(d + 1) }, func() { e.get(d); c.Mem(w.I32Load, 8) })
+	if p := [2]int32{e.fs.vals[e.place(d)], e.fs.vals[e.place(d+1)]}; !e.fs.pairs[p] {
+		e.get(d + 1)
+		e.get(d)
+		c.Mem(w.I32Load, 8)
+		c.Op(w.I32GeU)
+		e.fail(b, i, throwBounds, func() { e.get(d + 1) }, func() { e.get(d); c.Mem(w.I32Load, 8) })
+		e.fs.pairs[p] = true
+	}
 	e.get(d)
 	e.get(d + 1)
 	if shift > 0 {

@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -33,8 +34,9 @@ type function struct {
 	labels []label
 	t      [5]uint32 // for passing values around
 	tl     uint32
-	budget int // bytecode that may still be put in
-	forms  int // the same for the code of method handles
+	values int32 // numbers of values that were given away
+	budget int   // bytecode that may still be put in
+	forms  int   // the same for the code of method handles
 }
 
 // site is the call that an emitter stands for.
@@ -42,12 +44,6 @@ type site struct {
 	b    *block
 	i    int32
 	base int // the first argument in the operands of the parent
-}
-
-// given is an operand that is known when the code is made.
-type given struct {
-	place int
-	r     Ref
 }
 
 // depthOf counts the methods around this one.
@@ -81,9 +77,9 @@ func (e *emitter) setSP(off uint32) {
 // record writes what the frame has to say about the word i, and the frames of the parents. keep is the number of operands that are needed later.
 func (e *emitter) record(i int32, keep int) {
 	if e.parent != nil {
-		old := slices.Clone(e.parent.dirty)
+		old := slices.Clone(e.parent.fs.slots)
 		e.parent.record(e.site.i, e.site.base)
-		e.parent.dirty = old // it is only written on this way
+		e.parent.fs.slots = old // it is only written on this way
 	}
 	c := e.c
 	c.Get(e.fp)
@@ -96,15 +92,15 @@ func (e *emitter) record(i int32, keep int) {
 	}
 	live := e.live[i-e.f.blocks[e.f.at[i]].start]
 	for k, x := range e.s.locals {
-		if x == kindRef && live[k/64]>>(k%64)&1 != 0 && e.dirty[k] {
+		if x == kindRef && live[k/64]>>(k%64)&1 != 0 && e.fs.slots[k] != e.fs.vals[k] {
 			e.spill(k, x)
-			e.dirty[k] = false
+			e.fs.slots[k] = e.fs.vals[k]
 		}
 	}
 	for d, x := range e.s.stack[:min(keep, len(e.s.stack))] {
-		if p := int(e.m.Locals) + d; x == kindRef && e.dirty[p] {
+		if p := int(e.m.Locals) + d; x == kindRef && e.fs.slots[p] != e.fs.vals[p] {
 			e.spill(p, x)
-			e.dirty[p] = false
+			e.fs.slots[p] = e.fs.vals[p]
 		}
 	}
 }
@@ -119,9 +115,9 @@ func (e *emitter) before(i int32, keep int) {
 
 // aside is before for code that is not always reached.
 func (e *emitter) aside(i int32, keep int) {
-	old := slices.Clone(e.dirty)
+	old := slices.Clone(e.fs.slots)
 	e.before(i, keep)
-	e.dirty = old
+	e.fs.slots = old
 }
 
 // close takes the frames of methods inside of this function away again.
@@ -140,10 +136,16 @@ func (e *emitter) plan(m *Method, k *call) *emitter {
 	n, most, budget := len(m.Info.Code.Bytes), inlineBytes, e.budget
 	if m.form() {
 		budget = e.forms
-		at := int(e.m.Locals) + k.base
-		if k.appendix != 0 || slices.ContainsFunc(e.known[at:at+k.slots], func(r Ref) bool { return r != 0 }) {
+		handle := k.appendix != 0
+		for d := k.base; d < k.base+k.slots; d++ {
+			handle = handle || e.object(d) != 0
+		}
+		if handle {
 			most = inlineForm // a handle that is known makes most of the code go away
 		}
+	}
+	if m.Info.ForceInline {
+		most = inlineForm
 	}
 	if n > most || budget < n || e.depthOf() >= inlineDepth {
 		return nil
@@ -168,12 +170,12 @@ func (e *emitter) plan(m *Method, k *call) *emitter {
 	m.contexts.Store(&f.contexts)
 	_, ret := splitShape(m.shape())
 	p := &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
-	p.room()
+	p.room(e.fs)
 	return p
 }
 
-// embed writes the code of a method in place of a call, with its result.
-func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
+// embed writes the code of a method in place of a call, with its result. It reports whether the method ever returns.
+func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) bool {
 	c := e.c
 	if n := len(k.m.Info.Code.Bytes); k.m.form() {
 		e.forms -= n
@@ -186,10 +188,10 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
 	for j, p := range params {
 		if j == len(params)-1 && appendix != 0 {
 			c.Int(int32(appendix))
-			k.known[to] = appendix
+			k.fs.of[k.fs.vals[to]] = e.objectFact(appendix)
 		} else {
-			c.Get(e.operand(at, p))
-			k.known[to] = e.known[int(e.m.Locals)+at]
+			e.get(at)
+			k.fs.vals[to] = e.fs.vals[e.place(at)]
 		}
 		c.Set(k.local(to, p))
 		n := 1
@@ -198,7 +200,6 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
 		}
 		at, to = at+n, to+n
 	}
-	k.fixedLocals()
 	k.enterMonitor()
 	if k.ret != kindNone {
 		e.operand(base, k.ret)
@@ -208,31 +209,29 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
 	k.tree(k.f.entry)
 	e.labels = e.labels[:len(e.labels)-1]
 	c.Op(w.Unreachable, w.End)
-	if k.results == 1 && k.result != 0 {
-		e.give(base, k.result)
+	if k.exit == nil { // it always throws
+		c.Op(w.Unreachable)
+		return false
 	}
+	e.fs.of, e.fs.pairs = k.exit.of, k.exit.pairs
+	e.pass(e.place(base), k.exit.vals[0])
+	return true
 }
 
-// give says that an operand that the instruction pushes is known.
-func (e *emitter) give(d int, r Ref) { e.gives = append(e.gives, given{int(e.m.Locals) + d, r}) }
-
-// fixedLocals keeps what is known about the arguments when nobody writes to them.
-func (e *emitter) fixedLocals() {
-	e.always = make([]Ref, len(e.known))
-	copy(e.always, e.known[:e.m.Locals])
-	for i := range e.f.insts {
-		e.f.touches(int32(i), func(k int, store bool) {
-			if store {
-				e.always[k] = 0
-			}
-		})
+// leaves notes what is known when a method inside of another returns a value.
+func (e *emitter) leaves(v int32) {
+	f := &facts{[]int32{v}, []int32{0}, maps.Clone(e.fs.of), maps.Clone(e.fs.pairs)}
+	if e.exit == nil {
+		e.exit = f
+	} else {
+		e.meet(e.exit, f)
 	}
 }
 
 // constant returns the value of a field when it cannot change any more, and remembers it for the collector.
 func (e *emitter) constant(f *Field, at uint32) (uint64, bool) {
 	vm := e.vm
-	if f.Access&AccFinal == 0 {
+	if f.Access&AccFinal == 0 && !f.Info.Stable {
 		return 0, false
 	}
 	var v uint64
@@ -257,9 +256,9 @@ func (e *emitter) constant(f *Field, at uint32) (uint64, bool) {
 		default:
 			v = uint64(*(*uint32)(vm.at(at)))
 		}
-		if v == 0 {
-			return 0, false
-		}
+	}
+	if v == 0 && !(f.Static() && !f.Info.Stable) && !(f.Access&AccFinal != 0 && strings.HasPrefix(f.Class.Name, "java/lang/invoke/")) {
+		return 0, false
 	}
 	return v, true
 }
@@ -358,7 +357,7 @@ func (e *emitter) resolve(k *call) {
 	vm := e.vm
 	w := &vm.Well
 	known := func(slot int, class string) Ref {
-		r := e.known[int(e.m.Locals)+k.base+slot]
+		r := e.object(k.base + slot)
 		if r != 0 { // on a way that is never taken it may be something else
 			for c := vm.ClassOf(r); c != nil; c = c.Super {
 				if c.Name == class && c.Loader.Object == 0 {
@@ -378,6 +377,18 @@ func (e *emitter) resolve(k *call) {
 			return nil
 		}
 		return m
+	}
+	if f := e.about(k.base); f.class != nil { // the class of the receiver is known
+		switch k.how {
+		case callVirtual:
+			if int(k.index) < len(f.class.VTable) {
+				k.how, k.m = callMethod, f.class.VTable[k.index]
+			}
+		case callIface:
+			if m := f.class.Interface(k.index); m != nil {
+				k.how, k.m = callMethod, m
+			}
+		}
 	}
 	for k.how == callMethod && k.m.Intrinsic != 0 {
 		switch k.m.Intrinsic {
@@ -444,7 +455,7 @@ func (e *emitter) resolve(k *call) {
 func (e *emitter) call(b *block, i int32, k *call) {
 	c := e.c
 	e.resolve(k)
-	if k.null && e.known[int(e.m.Locals)+k.base] == 0 {
+	if k.null {
 		e.null(b, i, k.base)
 	}
 	if k.how == callMethod {
@@ -456,7 +467,7 @@ func (e *emitter) call(b *block, i int32, k *call) {
 			}
 		}
 		if p := e.plan(k.m, k); p != nil {
-			e.embed(p, b, i, k.base, k.appendix)
+			e.dead = !e.embed(p, b, i, k.base, k.appendix)
 			return
 		}
 		e.real(b, i, k, false)
@@ -465,11 +476,12 @@ func (e *emitter) call(b *block, i int32, k *call) {
 	if k.guess != nil && k.guess.Access&(AccAbstract|AccNative) == 0 {
 		if p := e.plan(k.guess, k); p != nil {
 			// Who inherits the method runs it as well: then its code is compared, otherwise the class.
-			slot := k.guess.slot.Load()
+			slot, slotless := k.guess.slot.Load(), true
 			if k.how == callVirtual && slot != 0 && (k.class == nil || k.class != k.guess.Class) {
 				e.vslot(k)
 				c.Int(int32(slot))
 				c.Op(w.I32Eq)
+				slotless = false
 			} else if k.class != nil {
 				c.Get(e.operand(k.base, kindRef))
 				c.Mem(w.I32Load, 0)
@@ -481,10 +493,24 @@ func (e *emitter) call(b *block, i int32, k *call) {
 			}
 			c.Begin(w.If, w.Void)
 			e.labels = append(e.labels, label{nil, 0, false})
-			e.embed(p, b, i, k.base, k.appendix)
-			e.gives = nil
+			other := e.fs.clone()
+			at := e.place(k.base)
+			var guessed *facts
+			if k.class != nil && slotless {
+				e.learn(k.base, func(f *fact) { f.class = k.class })
+				p.fs.of = maps.Clone(e.fs.of)
+			}
+			if e.embed(p, b, i, k.base, k.appendix) {
+				guessed = e.fs
+				guessed.vals[at], guessed.slots[at] = e.gives[len(e.gives)-1].v, 0
+			}
 			c.Op(w.Else)
+			e.fs, e.gives = other, nil
 			e.real(b, i, k, true)
+			if e.fs.vals[at], e.fs.slots[at] = e.fresh(), 0; guessed != nil {
+				e.meet(e.fs, guessed)
+			}
+			e.pass(at, e.fs.vals[at])
 			e.labels = e.labels[:len(e.labels)-1]
 			c.Op(w.End)
 			return
@@ -514,10 +540,10 @@ func (e *emitter) vslot(k *call) {
 // real calls a function of WebAssembly, or Go when there is none. aside says that this code is not always reached.
 func (e *emitter) real(b *block, i int32, k *call, aside bool) {
 	c := e.c
-	old := slices.Clone(e.dirty)
+	old := slices.Clone(e.fs.slots)
 	e.before(i, k.base)
 	if aside {
-		defer func() { e.dirty = old }()
+		defer func() { e.fs.slots = old }()
 	}
 	if k.ret != kindNone {
 		e.operand(k.base, k.ret)
@@ -531,7 +557,7 @@ func (e *emitter) real(b *block, i int32, k *call, aside bool) {
 		c.Get(tpArg)
 		at := k.base
 		for _, x := range kinds {
-			c.Get(e.operand(at, x))
+			e.get(at)
 			if at++; wide(x) {
 				at++
 			}
@@ -716,9 +742,6 @@ func (e *emitter) enterMonitor() {
 	c.Mem(w.I32Store, e.base+frameRefs+4*(uint32(e.m.Locals)+uint32(e.m.Stack)))
 	e.lock(e.locked, func() {
 		e.s, e.live = e.f.blocks[e.f.entry].in, [][]uint64{e.f.blocks[e.f.entry].live}
-		for i := range e.dirty {
-			e.dirty[i] = true
-		}
 		e.aside(0, 0)
 	}, nil)
 }
