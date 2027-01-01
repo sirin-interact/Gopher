@@ -3,7 +3,6 @@ package gopher.live.entity;
 import com.destroystokyo.paper.entity.Pathfinder;
 import gopher.gen.Flag;
 import gopher.gen.Num;
-import gopher.live.Live;
 import gopher.value.nbt.Nbt;
 import org.bukkit.Location;
 import org.bukkit.Sound;
@@ -123,6 +122,6 @@ public abstract class HostMob extends HostLiving implements Mob {
     @Override
     public boolean isInDaylight() {
         Location eyes = getEyeLocation();
-        return Live.worlds().byId(place().w()).isDayTime() && eyes.getBlock().getLightFromSky() == 15;
+        return getWorld().isDayTime() && eyes.getBlock().getLightFromSky() == 15;
     }
 }

@@ -391,6 +391,9 @@ func (s *Entities) SetFeeling(f Feeling) {
 // SetWorldSeed names the seed of the terrain of a level that was just added.
 func (s *Entities) SetWorldSeed(l *tick.Level, seed int64) { s.rooms[l.Index].seed = seed }
 
+// WorldSeed is what SetWorldSeed has named.
+func (s *Entities) WorldSeed(l *tick.Level) int64 { return s.rooms[l.Index].seed }
+
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {
 	s.last++

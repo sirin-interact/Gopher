@@ -370,7 +370,7 @@ func idOf(e *entity.Entity) entity.ID {
 func (s *Entities) calledUpon(e, by *entity.Entity, why Aim) {
 	m := e.Logic.(*Mob)
 	x := m.Nature.(*Hoglin)
-	if x.calm > 0 || !m.netherMay(netherAnswering) || !s.roomOf(e).mayAnswer(e, by) {
+	if !s.roomOf(e).hoglinAnswers(e, by) {
 		return
 	}
 	if m.mind.target != by.ID && (!s.SetTarget(e, by, why) || m.mind.target != by.ID) {

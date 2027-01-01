@@ -5,6 +5,7 @@ import gopher.gen.Num;
 import gopher.gen.OpException;
 import gopher.gen.Why;
 import gopher.live.Live;
+import gopher.live.LiveServer;
 import gopher.live.player.HostPlayer;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
@@ -101,8 +103,11 @@ public final class Entities {
     public void moved(int id, EntityInfo now) {
         HostEntity entity = known.remove(id);
         if (entity != null) {
-            entity.moved(now);
+            boolean own = entity.moved(now);
             replace(entity); // another thread may have met it there already
+            if (!own && entity instanceof HostMob mob) {
+                ((LiveServer) Bukkit.getServer()).getMobGoals().moved(mob);
+            }
         }
         if (unseen.remove(id)) {
             unseen.add(now.id());

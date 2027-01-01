@@ -258,12 +258,15 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	return l.wreckWith(p, drops, item.Stack{}, by, depth)
 }
 
+// showsAll is the first protocol, that of 26.4, in which clients are told of fire that breaks and of blocks that a fluid carries off.
+const showsAll = 779
+
 func (l *level) wreckWith(p pos, drops bool, tool item.Stack, by *entity.Entity, depth int) bool {
 	broken := Broken{Pos: p, State: l.get(p), Tool: tool, By: by}
 	if l.b.table.Any(broken.State, registry.Air) {
 		return false
 	}
-	w := Wreck{To: l.remains(broken.State), Pieces: broken.State, Drops: drops, Shown: !l.kind(broken.State).is(fire)}
+	w := Wreck{To: l.remains(broken.State), Pieces: broken.State, Drops: drops, Shown: !l.kind(broken.State).is(fire) || l.b.data.Version.Protocol >= showsAll}
 	if !l.b.env.Listener.Wrecking(l.place(p, broken.State), &w) || l.get(p) != broken.State {
 		return false
 	}
