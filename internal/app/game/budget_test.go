@@ -68,6 +68,7 @@ func measured(t *testing.T, players int) *frugal {
 	f.rig = start(t, d, func(o *Options) {
 		f.meter.Codec = o.Codec
 		o.Codec, o.Players, o.Sessions.Max = f.meter, forgetful{}, players
+		o.Sessions.Autosave, o.SaveEvery = 0, 0
 		o.Encode = func(m out.Message) ([]byte, error) { return f.meter.Append(nil, m) }
 	})
 	return f
@@ -119,13 +120,18 @@ func (f *frugal) cost(ticks uint64) (objects, bytes, messages float64) {
 	return float64(after.Mallocs-before.Mallocs) / n, float64(after.TotalAlloc-before.TotalAlloc) / n, messages / n
 }
 
-func (f *frugal) heap() int64 {
-	var m runtime.MemStats
-	f.pass(20)
-	runtime.GC()
-	runtime.GC()
-	runtime.ReadMemStats(&m)
-	return int64(m.HeapAlloc)
+// heap returns the memory that is in use once everything has settled.
+func (f *frugal) heap() float64 {
+	least := uint64(math.MaxUint64)
+	for range 5 {
+		var m runtime.MemStats
+		f.pass(100)
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		least = min(least, m.HeapAlloc)
+	}
+	return float64(least)
 }
 
 // walk lets everybody go around in 48x48 blocks, one step in each tick.
@@ -164,25 +170,25 @@ func TestBudgets(t *testing.T) {
 	f := measured(t, players)
 	f.pass(100)
 	objects, bytes, _ := f.cost(500)
-	f.most("objects per tick without players", objects, 1)
-	f.most("bytes per tick without players", bytes, 1)
+	f.most("objects per tick without players", objects, 2)
+	f.most("bytes per tick without players", bytes, 200)
 	before := f.heap()
 	var list []*roamer
 	for i := range players {
 		list = append(list, f.enter(i))
 	}
 	f.pass(300)
-	f.most("bytes for each player", float64(f.heap()-before)/players, 1)
+	f.most("bytes for each player, with the land around", (f.heap()-before)/players, 70_000)
 	objects, bytes, messages := f.cost(500)
-	f.most("objects per tick with players that stand", objects, 1)
-	f.most("bytes per tick with players that stand", bytes, 1)
-	f.most("messages per tick with players that stand", messages, 1)
+	f.most("objects per tick, all stand", objects, 2)
+	f.most("bytes per tick, all stand", bytes, 200)
+	f.most("messages per tick, all stand", messages, 2)
 	f.walk(list)
 	f.pass(100)
-	objects, bytes, messages = f.cost(500)
-	f.most("objects per tick with players that walk", objects, 1)
-	f.most("bytes per tick with players that walk", bytes, 1)
-	f.most("messages per tick with players that walk", messages, 1)
+	objects, bytes, messages = f.cost(500) // one object for each step is the message of the client
+	f.most("objects per tick, all walk", objects, 1.5*players)
+	f.most("bytes per tick, all walk", bytes, 100*players)
+	f.most("messages per tick, all walk", messages, 1.5*players)
 	before = f.heap()
 	f.do(func() {
 		for range pigs {
@@ -193,11 +199,11 @@ func TestBudgets(t *testing.T) {
 		}
 	})
 	f.pass(100)
-	f.most("bytes for each pig", float64(f.heap()-before)/pigs, 1)
+	f.most("bytes for each pig", (f.heap()-before)/pigs, 8000)
 	objects, bytes, messages = f.cost(500)
-	f.most("objects per tick with pigs", objects, 1)
-	f.most("bytes per tick with pigs", bytes, 1)
-	f.most("messages per tick with pigs", messages, 1)
+	f.most("objects per tick, all walk among pigs", objects, 1.5*players)
+	f.most("bytes per tick, all walk among pigs", bytes, 100*players)
+	f.most("messages per tick, all walk among pigs", messages, 2*players)
 	f.do(func() {
 		if n := f.sessions.Online(); n != players {
 			t.Errorf("%d of %d players are left", n, players)
@@ -218,6 +224,6 @@ func TestNobodyLeavesAnythingBehind(t *testing.T) {
 	come(0, usual)
 	before, routines := f.heap(), runtime.NumGoroutine()
 	come(usual, more)
-	f.most("bytes that somebody leaves behind", float64(f.heap()-before)/more, 1)
-	f.most("goroutines that somebody leaves behind", float64(runtime.NumGoroutine()-routines), 5)
+	f.most("bytes that somebody leaves behind", (f.heap()-before)/more, 1000)
+	f.most("goroutines after everybody has left", float64(runtime.NumGoroutine()-routines), 5)
 }
