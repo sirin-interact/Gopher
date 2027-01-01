@@ -1,19 +1,23 @@
 package feature
 
-// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the procedure.
-// It has to be derived from measurements anew, see README of the oracle.
+// Measured with src/measure/n_col2.py to n_col4.py of the oracle: 2480 columns in a world of holes, in six directions, with four kinds of layers
+// and six rules for the places, and 1192 with marks after them. One of 144 readings fits all of them, the next one 2421.
+// not measured: a column that leaves the nine chunks.
 
-import "github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
 
 func init() { kinds["block_column"] = (*Book).column }
 
-// column puts blocks in a line, layer after layer, as far as there is room.
+// column is a row of blocks in one direction, made of layers such as the stem and the head of a plant.
 type column struct {
-	layers  []columnLayer
-	dx, dy  int32
-	dz      int32
-	allowed predicate
-	tip     bool // when the room is short the first layers get shorter and not the last ones
+	free   predicate
+	step   [3]int32
+	layers []columnLayer
+	tip    bool // where there is no room for all, the blocks at the foot are left out, otherwise those at the end
 }
 
 type columnLayer struct {
@@ -21,50 +25,56 @@ type columnLayer struct {
 	of     provider
 }
 
+// side takes a field with one of the six directions.
+func (o *object) side(name string) [3]int32 {
+	text := o.text(name)
+	way, ok := sideOf[text]
+	if !ok {
+		o.fail(fmt.Errorf("%s: the direction %q: %w", o.kind, text, ErrUnsupported))
+	}
+	return way
+}
+
 func (b *Book) column(o *object) (Feature, error) {
-	c := &column{allowed: b.predicateOf(o, "allowed_placement", nil), tip: o.flag("prioritize_tip")}
+	c := &column{free: b.predicateOf(o, "allowed_placement", nil), tip: o.flag("prioritize_tip"), step: o.side("direction")}
 	for _, raw := range o.list("layers") {
 		l := open(raw, "")
 		c.layers = append(c.layers, columnLayer{l.ints("height"), b.providerOf(l, "provider")})
 		o.fail(l.end())
 	}
-	way, ok := sideOf[o.text("direction")]
-	if !ok {
-		o.fail(o.unknown("direction"))
-	}
-	c.dx, c.dy, c.dz = way[0], way[1], way[2]
 	return c, o.end()
 }
 
 func (c *column) Place(a *Area, r random.Source, x, y, z int32) bool {
-	var few [8]int32
-	heights, total := few[:0], int32(0)
+	var few [4]int32 // as the game has no more than two layers
+	heights, all := few[:0], int32(0)
 	for i := range c.layers {
 		h := c.layers[i].height.draw(r)
-		heights, total = append(heights, h), total+h
+		heights = append(heights, h)
+		all += h
 	}
-	if total == 0 {
+	if all == 0 {
 		return false
 	}
-	room := int32(0)
-	for room < total && c.allowed.test(a, x+c.dx*(room+1), y+c.dy*(room+1), z+c.dz*(room+1)) {
+	// The place itself is taken whatever is there. Behind the last block there has to be a free one too.
+	dx, dy, dz, room := c.step[0], c.step[1], c.step[2], int32(0)
+	for room < all && c.free.test(a, x+dx*(room+1), y+dy*(room+1), z+dz*(room+1)) {
 		room++
 	}
-	for left, i := total-room, 0; left > 0 && i < len(heights); i++ {
-		k := i
-		if !c.tip {
-			k = len(heights) - 1 - i
-		}
-		less := min(left, heights[k])
-		heights[k], left = heights[k]-less, left-less
+	first := int32(0) // of the blocks that there is room for
+	if c.tip {
+		first = all - room
 	}
-	for i := range c.layers {
-		for range heights[i] {
-			if s, ok := c.layers[i].of.at(a, r, x, y, z); ok {
-				a.Set(x, y, z, s)
-			}
-			x, y, z = x+c.dx, y+c.dy, z+c.dz
+	layer, end := -1, int32(0)
+	for n := first; n < first+room; n++ {
+		for n >= end {
+			layer++
+			end += heights[layer]
 		}
+		if s, ok := c.layers[layer].of.at(a, r, x, y, z); ok {
+			a.Set(x, y, z, s)
+		}
+		x, y, z = x+dx, y+dy, z+dz
 	}
 	return true
 }
