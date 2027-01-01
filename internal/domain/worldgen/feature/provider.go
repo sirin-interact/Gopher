@@ -124,8 +124,14 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 			p, err := b.provider(e.raw("data"))
 			e.fail(err)
 			m.entries = append(m.entries, entry[provider]{data: p, weight: e.integer("weight", 1)})
+			if m.entries[len(m.entries)-1].weight < 0 {
+				o.fail(weights(o))
+			}
 			m.sum += m.entries[len(m.entries)-1].weight
 			o.fail(e.end())
+		}
+		if len(m.entries) == 0 || m.sum <= 0 {
+			o.fail(weights(o))
 		}
 		return m, o.end()
 	case "rule_based":
