@@ -2553,6 +2553,23 @@ func TestHoglinFeeding(t *testing.T) {
 	})
 }
 
+// TestHoglinsNearAFungusDoNotEat feeds a grown one and a baby beside what hoglins cannot stand, and when it is gone.
+func TestHoglinsNearAFungusDoNotEat(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		b.hold(p, "crimson_fungus", 9)
+		e, m := b.put("hoglin", 0.5, 64, 0.5)
+		baby, x := b.put("hoglin", 2.5, 64, 0.5)
+		m.Still, x.Still, x.Growth = true, true, -20000
+		m.Nature.(*Hoglin).calm, x.Nature.(*Hoglin).calm = 1, hoglinCalm
+		equal(t, "a grown one eats", b.Interact(p, e, Touch{}), false)
+		equal(t, "a baby eats", b.Interact(p, baby, Touch{}), true)
+		m.Nature.(*Hoglin).calm = 0
+		equal(t, "a grown one eats later", b.Interact(p, e, Touch{}), true)
+		equal(t, "fungi left", p.Inventory.Get(p.Held).Count, 7)
+	})
+}
+
 // --- zoglins ------------------------------------------------------------------------------------------------------------
 
 func TestZoglinTargets(t *testing.T) {

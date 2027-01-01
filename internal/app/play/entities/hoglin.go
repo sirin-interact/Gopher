@@ -356,12 +356,12 @@ func (s *Entities) netherAlive(r *room, e *entity.Entity, fits func(*entity.Enti
 	return list
 }
 
-// hoglinUses feeds one, which then never vanishes.
+// hoglinUses feeds one, which then never vanishes. A grown one that has seen what it cannot stand does not eat.
 func hoglinUses(s *Entities, c *click) (done, swings bool) {
 	if !c.m.kind.eats(c.st) {
 		return false, false
 	}
-	if !s.feed(c.e, c.m, c.price()) {
+	if !c.m.Baby() && c.m.Nature.(*Hoglin).calm > 0 || !s.feed(c.e, c.m, c.price()) {
 		return true, false
 	}
 	c.m.Stays = true

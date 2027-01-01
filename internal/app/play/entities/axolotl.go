@@ -24,6 +24,7 @@ const (
 	axolotlRests     = 21   // ticks between two bites
 	axolotlLosesFoes = 16.0 // blocks
 	axolotlHelp      = 100  // ticks of Regeneration for one kill
+	axolotlThanks    = 20.0 // blocks on each side of it in which the killer has to be
 	axolotlMostHelp  = 2400
 	axolotlBlue      = 4
 	axolotlBlueOdds  = 1200
@@ -316,12 +317,12 @@ func axolotlLies(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, begin: lies, stay: lies}
 }
 
-// axolotlHelps thanks the player who has killed what an axolotl fought.
+// axolotlHelps thanks the player nearby who has killed what an axolotl fought.
 func axolotlHelps(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if l := LivingOf(o); l != nil && l.Dead() {
 		by := s.culprit(o, l)
-		if _, ok := s.playerOf(by); ok {
+		if _, ok := s.playerOf(by); ok && entity.Overlap(entity.Grow(e.Body.Box(), axolotlThanks, axolotlThanks, axolotlThanks), by.Body.Box()) {
 			was, _ := LivingOf(by).effect(s.known.regeneration)
 			s.AddEffect(by, Effect{ID: s.known.regeneration, Ticks: min(was.Ticks+axolotlHelp, axolotlMostHelp), Flags: Visible | Icon}, byAxolotl, e)
 			s.RemoveEffect(by, s.known.fatigue, byAxolotl)

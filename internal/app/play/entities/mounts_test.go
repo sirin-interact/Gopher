@@ -2217,6 +2217,26 @@ func TestStridersFreeze(t *testing.T) {
 	})
 }
 
+func TestStridersFreezeOnOtherMounts(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(8, 64, -4, 16, 64, 4, "lava")
+		for _, name := range []string{"oak_boat", "minecart", "armor_stand", "pig", "horse"} {
+			for _, lava := range []bool{false, true} {
+				if lava && (name == "oak_boat" || name == "minecart") { // they burn
+					continue
+				}
+				v := b.load(t, name, geom.Vec3{X: map[bool]float64{false: 2.5, true: 12.5}[lava], Y: 64, Z: 0.5}, "NoAI", int8(1), "NoGravity", int8(1), "Invulnerable", int8(1))
+				e, m := b.put("strider", v.Body.Pos.X, 64, 0.5)
+				b.Mount(e, v)
+				b.pass(4)
+				equal(t, fmt.Sprintf("cold on a %s, in lava %v", name, lava), m.Nature.(*Strider).cold, !lava || name != "pig")
+				b.exit(e, entity.Discarded)
+				b.exit(v, entity.Discarded)
+			}
+		}
+	})
+}
+
 func TestStridersSeekLava(t *testing.T) {
 	for _, v := range versions {
 		b := newPlains(t, v, &testSky{})

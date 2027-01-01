@@ -137,16 +137,10 @@ func striderUses(s *Entities, c *click) (done, swings bool) {
 	return true, s.interactWith(c.p, c.e, c.m, c.Touch)
 }
 
-// striderFreezes reports whether a strider is cold. One that rides is as warm as what it rides.
+// striderFreezes reports whether a strider is cold. Since 26.1 one that rides on another strider is as warm as that one.
 func (t *thought) striderFreezes(warm []registry.State) bool {
-	if v := t.w.room.ents.ByID(t.e.Vehicle); v != nil {
-		m, _ := v.Logic.(*Mob)
-		if m == nil {
-			return false
-		}
-		if x, ok := m.Nature.(*Strider); !ok {
-			return false
-		} else if t.w.s.modernMounts(t.e) {
+	if m, ok := entityLogic[*Mob](t.w.room.ents.ByID(t.e.Vehicle)); ok && t.w.s.modernMounts(t.e) {
+		if x, ok := m.Nature.(*Strider); ok {
 			return x.cold
 		}
 	}
