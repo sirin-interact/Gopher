@@ -683,8 +683,11 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 		r.do(func() { refuse = false })
 		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
 		a.wait(110)
-		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, Rot: geom.Rot{Yaw: 10, Pitch: 20}, HasPos: true, HasRot: true, OnGround: true}, in.TickEnd{})
 		r.until("the End", func() bool { return level() == theEnd })
+		if got := who.body.Body.Rot; got != (geom.Rot{Yaw: 90, Pitch: 20}) {
+			t.Errorf("Alice looks to %+v", got)
+		}
 		a.confirm()
 		if at := a.at(); at != (geom.Vec3{X: 100.5, Y: 49, Z: 0.5}) {
 			t.Errorf("Alice arrives at %+v", at)
