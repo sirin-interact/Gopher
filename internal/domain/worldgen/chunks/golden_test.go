@@ -351,6 +351,10 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 		}
 		if things := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" {
 			compareThings(t, things, at)
+		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
+			if _, err := os.Stat(lab); err == nil {
+				compareThings(t, lab, at)
+			}
 		}
 	}
 	all.report(t, n)
@@ -403,16 +407,16 @@ func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk
 				if k.X != px || k.Y != py || k.Z != pz || k.Data == nil {
 					continue
 				}
-				for _, key := range []string{"LootTable", "LootTableSeed"} {
+				for _, key := range []string{"LootTable", "LootTableSeed", "SpawnData", "bees"} {
 					w, _ := want.Get(key)
 					h, _ := k.Data.Get(key)
-					if _, loot := k.Data.Get("LootTable"); (loot || w != nil) && text(w) != text(h) {
+					if (h != nil || w != nil) && text(w) != text(h) {
 						bad("%d %d %d: %s is %v, want %v", px, py, pz, key, h, w)
 					}
 				}
 				found = true
 			}
-			if !found && (want.Has("LootTable") || want.Has("SpawnData")) {
+			if !found && (want.Has("LootTable") || want.Has("SpawnData") || want.Has("bees")) {
 				bad("%d %d %d has nothing, want %.200s", px, py, pz, f[3])
 			}
 		case "body":
