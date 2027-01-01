@@ -184,8 +184,12 @@ func testFeatures(t *testing.T, k *kit) {
 	r := k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	alice.must("arrive", alice.Ready(soon(t)))
-	r.command("forceload add 1600 1600 1760 1760")
-	r.expect(regexp.MustCompile(`Marked 121 chunks`), patience)
+	for z := 1600; z < 1760; z += 32 { // in parts, each holds the server up until its land is there
+		r.command(fmt.Sprintf("forceload add 1600 %d 1760 %d", z, z+31))
+		r.expect(regexp.MustCompile(`Marked 22 chunks`), patience)
+	}
+	r.command("forceload add 1600 1760 1760 1760")
+	r.expect(regexp.MustCompile(`Marked 11 chunks`), patience)
 	test := func(block, word string) {
 		t.Helper()
 		r.command("execute if block " + block + " run say " + word)

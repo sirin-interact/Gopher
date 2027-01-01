@@ -104,7 +104,7 @@ func (c *Commands) board() *boards.Board { return c.env.Scoreboard.Main() }
 
 func nobody() []string { return nil }
 
-// everybody returns who has a score. That is work, because the board goes through all of them.
+// everybody charges for each score holder selected by a wildcard.
 func (c *Commands) everybody() []string {
 	names := c.board().Owners()
 	if !c.work(len(names)) {
@@ -386,12 +386,7 @@ func (c *Commands) listScores(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	var having []*scoreboard.Objective
-	for _, o := range c.board().Objectives() {
-		if o.Score(who[0].name) != nil {
-			having = append(having, o)
-		}
-	}
+	having := c.board().ObjectivesOf(who[0].name)
 	if len(having) == 0 {
 		c.answer(src, "commands.scoreboard.players.list.entity.empty", c.shown(src, who[0]))
 		return 0, nil

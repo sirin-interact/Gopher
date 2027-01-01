@@ -122,6 +122,9 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if dust > 0 {
 		s.raiseDust(e, dust)
 	}
+	if e.Body.OnGround && l.Fallen > 0 {
+		l.charms.again()
+	}
 	if e.Body.OnGround && l.Fallen > 0 && s.feelsFall(e, l) {
 		s.land(r, e, &e.Body, l, d, dust == 0)
 	}
