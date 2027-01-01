@@ -12,18 +12,21 @@ import static gopher.value.Check.same;
 import gopher.gen.Events;
 import gopher.gen.PackInfo;
 import gopher.link.TestRegion;
+import gopher.live.boss.HostRaid;
 import gopher.live.core.MemoryCore;
 import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
 import gopher.testing.PackWriter;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import gopher.value.text.Texts;
 import io.papermc.paper.entity.poi.PoiType;
 import io.papermc.paper.entity.poi.PoiTypes;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -45,6 +48,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
+import org.bukkit.Raid;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
@@ -56,6 +60,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.BoundingBox;
@@ -661,6 +666,47 @@ final class WorldChecks {
         holds(!cow.isValid() && !closed.spawn(place, Cow.class).isValid(), "a cow is nowhere");
         holds(!closed.dropItem(place, new ItemStack(Material.STONE)).isValid(), "a stone is nowhere");
         same(others, world().getEntities().size());
+    }
+
+    /** Arenas come and go, and plugins mark each block that somebody places there. */
+    public static void metadataOfBlocksGoesWithTheirWorld() throws InterruptedException {
+        WeakReference<World> arena = arenaWithMarks();
+        for (int i = 0; i < 200 && arena.get() != null; i++) {
+            System.gc();
+            Thread.sleep(10);
+            ticks(1);
+        }
+        holds(arena.get() == null, "a closed world stays for ever");
+    }
+
+    private static WeakReference<World> arenaWithMarks() {
+        World arena = new WorldCreator("arena").type(org.bukkit.WorldType.FLAT).createWorld();
+        Block placed = arena.getBlockAt(3, GROUND, 3);
+        placed.setMetadata("placed", new FixedMetadataValue(Anybody.PLUGIN, arena));
+        holds(arena.getBlockAt(3, GROUND, 3).hasMetadata("placed"), "another look at the same block");
+        holds(!arena.getBlockAt(3, GROUND, 4).hasMetadata("placed"), "the block beside it");
+        holds(!world().getBlockAt(3, GROUND, 3).hasMetadata("placed"), "the same place in another world");
+        holds(Bukkit.unloadWorld(arena, false), "unloaded");
+        same(arena, placed.getMetadata("placed").getFirst().value());
+        return new WeakReference<>(arena);
+    }
+
+    /** No plugin listens to the end of this one. */
+    public static void raidsAreForgottenWhenTheyEnd() {
+        Compound about = Compound.of("id", 7).with("status", "ongoing").with("center", new int[] {4, 100, 4});
+        HostWorld world = (HostWorld) world();
+        world.field("raids", List.of(about));
+        Raid raid = world.getRaids().getFirst();
+        holds(world.getRaids().getFirst() == raid, "it is another one at each look");
+        world.field("raids", List.of());
+        core.fire(Events.RaidEnds.NUMBER, out -> {
+            out.i32(world.id());
+            out.bytes(NbtWriter.network(about));
+            out.str("FINISHED");
+        });
+        HostRaid next = HostRaid.of(world, about);
+        HostRaid.forget(next);
+        holds(next != raid, "the host still has the raid that is over");
     }
 
     /** Plugins take things out of the lists they get. */

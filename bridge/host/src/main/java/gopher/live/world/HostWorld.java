@@ -14,6 +14,7 @@ import gopher.gen.WorldCounts;
 import gopher.gen.WorldInfo;
 import gopher.link.SharedSection;
 import gopher.live.Live;
+import gopher.live.Metadata;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
@@ -111,6 +112,7 @@ public abstract class HostWorld implements World {
     private static final Map<GameRule<?>, Boolean> RULES = new ConcurrentHashMap<>();
 
     private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
+    private final Metadata blockMetadata = new Metadata();
     /** Where the spawn was when somebody asked last. */
     private Location spawn;
     private ChunkData chunkData;
@@ -252,6 +254,11 @@ public abstract class HostWorld implements World {
             }
         }
         return known;
+    }
+
+    /** Unlike that of mobs, which come back with a world that is opened again, it goes with this object. */
+    final Metadata blockMetadata() {
+        return blockMetadata;
     }
 
     ChunkData chunkData() {
