@@ -2362,16 +2362,22 @@ func TestHoglinOnALead(t *testing.T) {
 func TestHoglinBirth(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		const n = 1000
-		babies := 0
-		for range n {
-			e := b.Spawn(b.level, b.Types.ID("minecraft:hoglin"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally)
-			if e.Logic.(*Mob).Growth == -childhood {
-				babies++
+		for _, c := range []struct {
+			name  key.Key
+			share float64
+			age   int32
+		}{{"minecraft:hoglin", hoglinBabies, -childhood}, {"minecraft:zoglin", zoglinBabies, forever}} {
+			babies := 0
+			for range n {
+				e := b.Spawn(b.level, b.Types.ID(c.name), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Hatched)
+				if e.Logic.(*Mob).Growth == c.age {
+					babies++
+				}
+				b.exit(e, entity.Discarded)
 			}
-			b.exit(e, entity.Discarded)
-		}
-		if want := n * hoglinBabies; math.Abs(float64(babies)-want) > 5*math.Sqrt(want) {
-			t.Errorf("%d babies of %d, want about %.0f", babies, n, want)
+			if want := n * c.share; math.Abs(float64(babies)-want) > 5*math.Sqrt(want) {
+				t.Errorf("%d babies of %d of %s, want about %.0f", babies, n, c.name, want)
+			}
 		}
 	})
 }

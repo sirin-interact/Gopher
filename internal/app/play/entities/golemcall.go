@@ -108,7 +108,7 @@ func (s *Entities) bearsGolem(state registry.State) bool {
 	x := &s.data.States[state]
 	name := s.data.Blocks[x.Block].Key
 	switch name {
-	case "minecraft:cactus", "minecraft:conduit", "minecraft:ice", "minecraft:frosted_ice", "minecraft:tnt", "minecraft:glowstone", "minecraft:beacon", "minecraft:sea_lantern":
+	case "minecraft:cactus", "minecraft:conduit", "minecraft:ice", "minecraft:frosted_ice", "minecraft:brittle_ice", "minecraft:tnt", "minecraft:glowstone", "minecraft:beacon", "minecraft:sea_lantern":
 		return false
 	}
 	return x.Flags&registry.Solid != 0 && !strings.HasSuffix(string(name), "glass") && !strings.HasSuffix(string(name), "glass_pane") && !s.data.Tagged(blocks, "minecraft:leaves", x.Block)

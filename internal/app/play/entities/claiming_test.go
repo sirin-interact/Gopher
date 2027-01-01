@@ -521,3 +521,15 @@ func TestShopkeepersStayAsTheyAre(t *testing.T) {
 		equal(t, "job", x.Job, shepherd)
 	})
 }
+
+// TestVillagersCountTheirSearches: what others who have to wait count with must not come from another chunk, which depends on the number of workers.
+func TestVillagersCountTheirSearches(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		e, _ := b.put("villager", 0.5, 64, 0.5)
+		w := b.scouts(e)
+		w.w.toll = -1
+		before := w.w.paths.Looked
+		equal(t, "it gets there", w.arrives(geom.BlockPos{X: 6, Y: 64}, 1), true)
+		equal(t, "places it has looked at", w.w.toll, int32(w.w.paths.Looked-before))
+	})
+}

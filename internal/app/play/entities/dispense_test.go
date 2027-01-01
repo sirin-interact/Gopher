@@ -101,6 +101,9 @@ func TestDispensersPlaces(t *testing.T) {
 			{"spawn_mob", "cow_spawn_egg", geom.South, "smooth_stone_slab", false, geom.Vec3{X: 0.5, Y: 80.5, Z: 1.5}},
 			{"spawn_mob", "cow_spawn_egg", geom.South, "oak_fence", false, geom.Vec3{X: 0.5, Y: 80, Z: 1.5}},
 			{"spawn_mob", "cow_spawn_egg", geom.South, "stone", false, geom.Vec3{X: 0.5, Y: 81, Z: 1.5}},
+			{"spawn_mob", "cow_spawn_egg", geom.South, "oak_fence", true, geom.Vec3{X: 0.5, Y: 80.5, Z: 1.5}},
+			{"spawn_mob", "cow_spawn_egg", geom.Down, "smooth_stone_slab", false, geom.Vec3{X: 0.5, Y: 79.5, Z: 0.5}},
+			{"spawn_mob", "cow_spawn_egg", geom.Up, "smooth_stone_slab", false, geom.Vec3{X: 0.5, Y: 81, Z: 0.5}},
 		} {
 			up := int32(i) * 10
 			d := Dispenser{Level: b.level, At: geom.BlockPos{Y: 80 + up}, Way: c.way, Item: b.stack(c.item, 1), How: &registry.Dispense{}}

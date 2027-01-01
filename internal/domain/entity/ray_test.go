@@ -8,6 +8,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 func TestTrace(t *testing.T) {
@@ -113,5 +116,118 @@ func TestTraceDoesNotAllocate(t *testing.T) {
 	space.Trace(from, to)
 	if n := testing.AllocsPerRun(100, func() { space.Clear(from, to) }); n != 0 {
 		t.Errorf("%v allocations", n)
+	}
+}
+
+// plain hides from a space that its blocks are those of a world, so that it asks for every block on a way.
+type plain struct{ world.Blocks }
+
+func newWorld(t testing.TB, d *registry.Data, sections, radius int32) *world.World {
+	t.Helper()
+	states, err := world.NewStates(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { slots.Close() })
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -16, Sections: sections}
+	if err := dim.Bind(slots, states); err != nil {
+		t.Fatal(err)
+	}
+	w := world.New(dim)
+	for x := -radius; x < radius; x++ {
+		for z := -radius; z < radius; z++ {
+			if err := w.Add(dim.NewColumn(geom.ChunkPos{X: x, Z: z})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return w
+}
+
+// A ray that knows which sections are nothing but air hits what one hits that looks at every block: through land, through the
+// air above it, beyond the height of the world and where no chunk is loaded, and after blocks have changed.
+func TestTraceThroughSections(t *testing.T) {
+	d := entitytest.New()
+	w := newWorld(t, d, 4, 2)
+	shapes := entity.NewShapes(d)
+	quick, slow := shapes.Space(w), shapes.Space(plain{w})
+	r := rand.New(rand.NewPCG(11, 12))
+	var states []registry.State
+	for _, name := range []string{"stone", "oak_slab", "chest", "oak_stairs[facing=west]", "oak_fence", "water", "short_grass"} {
+		s, err := d.ParseState(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		states = append(states, s)
+	}
+	put := func(n int, low, high int32) {
+		for range n {
+			w.Set(geom.BlockPos{X: r.Int32N(64) - 32, Y: low + r.Int32N(high-low), Z: r.Int32N(64) - 32}, states[r.IntN(len(states))])
+		}
+	}
+	put(6000, -16, 10) // land below, a few things in the air, and whole sections of nothing
+	put(40, 10, 48)
+	hits, misses := 0, 0
+	for round := range 6000 {
+		p := func() geom.Vec3 {
+			return geom.Vec3{X: r.Float64()*90 - 45, Y: r.Float64()*90 - 30, Z: r.Float64()*90 - 45}
+		}
+		from, to := p(), p()
+		if round%3 == 0 { // a short way, as most are
+			to = geom.Vec3{X: from.X + r.Float64()*12 - 6, Y: from.Y + r.Float64()*12 - 6, Z: from.Z + r.Float64()*12 - 6}
+		}
+		got, hit := quick.Trace(from, to)
+		want, there := slow.Trace(from, to)
+		if hit != there || got != want {
+			t.Fatalf("round %d: from %v to %v the ray hits %+v %v, block by block %+v %v", round, from, to, got, hit, want, there)
+		}
+		if hit {
+			hits++
+		} else {
+			misses++
+		}
+		if round%50 == 0 {
+			at := geom.BlockPos{X: r.Int32N(64) - 32, Y: r.Int32N(64) - 16, Z: r.Int32N(64) - 32}
+			if w.Set(at, states[r.IntN(len(states))]); r.IntN(2) == 0 {
+				w.Set(at, 0)
+			}
+		}
+	}
+	if hits < 1000 || misses < 1000 {
+		t.Errorf("%d rays hit something and %d nothing, that is no good test", hits, misses)
+	}
+}
+
+// BenchmarkSight is a look from one being at another over land, and one high above it.
+func BenchmarkSight(b *testing.B) {
+	d := entitytest.New()
+	w := newWorld(b, d, 24, 4)
+	stone, _ := d.ParseState("stone")
+	for x := int32(-64); x < 64; x++ {
+		for z := int32(-64); z < 64; z++ {
+			for y := int32(0); y <= 3+(x/9+z/7)%2; y++ {
+				w.Set(geom.BlockPos{X: x, Y: y, Z: z}, stone)
+			}
+		}
+	}
+	shapes := entity.NewShapes(d)
+	for _, c := range []struct {
+		name   string
+		blocks world.Blocks
+		height float64
+	}{{"over land", w, 6.6}, {"over land, block by block", plain{w}, 6.6}, {"in the air", w, 80.6}, {"in the air, block by block", plain{w}, 80.6}} {
+		b.Run(c.name, func(b *testing.B) {
+			space := shapes.Space(c.blocks)
+			from, to := geom.Vec3{X: -20.5, Y: c.height, Z: -11.5}, geom.Vec3{X: 9.5, Y: c.height + 1, Z: 14.5}
+			for b.Loop() {
+				if !space.Clear(from, to) {
+					b.Fatal("something is in the way")
+				}
+			}
+		})
 	}
 }

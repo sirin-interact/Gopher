@@ -148,6 +148,7 @@ func (s *Service) witherFinds(l *land, e *entity.Entity, m *witherMind, to geom.
 		return
 	}
 	w.spare, _ = l.paths.Find(append(w.spare[:0], from), &who, from, to, reach, float32(limit), witherSearches)
+	l.paths.Forget() // the next search is far off, and it would hold on to chunks that are gone
 	if w.end = to; slices.Equal(w.spare, w.whole) {
 		w.idle = x
 		return

@@ -215,7 +215,10 @@ func (t *thought) arrives(at geom.BlockPos, near int32) bool {
 // wayTo appends the way to within a few blocks of a place, or towards it when there is none.
 func (t *thought) wayTo(dst []geom.BlockPos, at geom.BlockPos, near int32) ([]geom.BlockPos, bool) {
 	f := t.w.paths
-	return f.Find(dst, t.walker(), f.Surface(blockAt(t.b.Pos)), at, near, claimReach, claimReach*visitsPerBlock)
+	before := f.Looked
+	dst, found := f.Find(dst, t.walker(), f.Surface(blockAt(t.b.Pos)), at, near, claimReach, claimReach*visitsPerBlock)
+	t.w.toll = int32(f.Looked - before) // others who have to wait count with that
+	return dst, found
 }
 
 // heads lets a villager walk to a place that it has claimed. As long as there is no way it counts the time that it loses.

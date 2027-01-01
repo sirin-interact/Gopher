@@ -393,8 +393,42 @@ func gustedCandle(l *level, p pos, s state) {
 
 func squared(x, y, z float64) float64 { return x*x + y*y + z*z }
 
+// vantage is a box as an explosion sees it from a place.
+type vantage struct {
+	from geom.Vec3
+	box  geom.AABB
+}
+
+// views remembers how much explosions see of boxes, until a block changes. The charges of a cannon lie at the same
+// place and go off one after the other, and each of them looks at all the others.
+type views struct {
+	edits uint64
+	seen  map[vantage]float64
+}
+
+const mostViews = 1 << 12
+
 // exposure returns how much of a being the blast can see.
 func (l *level) exposure(from geom.Vec3, b geom.AABB) float64 {
+	v := &l.views
+	if edits := l.world.Edits(); edits != v.edits || len(v.seen) >= mostViews || v.seen == nil {
+		if v.edits = edits; v.seen == nil {
+			v.seen = map[vantage]float64{}
+		} else if len(v.seen) > 0 {
+			clear(v.seen)
+		}
+	}
+	at := vantage{from, b}
+	share, ok := v.seen[at]
+	if !ok {
+		share = l.uncovered(from, b)
+		v.seen[at] = share
+	}
+	return share
+}
+
+// uncovered works out how much of a box can be seen from a place.
+func (l *level) uncovered(from geom.Vec3, b geom.AABB) float64 {
 	dx, dy, dz := 1/((b.Max.X-b.Min.X)*2+1), 1/((b.Max.Y-b.Min.Y)*2+1), 1/((b.Max.Z-b.Min.Z)*2+1)
 	if !(dx > 0 && dy > 0 && dz > 0) {
 		return 0

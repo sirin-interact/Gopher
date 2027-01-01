@@ -128,6 +128,9 @@ func (s *Entities) readKinds() {
 		s.flights[i] = flights[info.Class]
 		if k := known[info.Class]; k != nil {
 			k.food = s.data.TagsOf(itemTypes)[k.diet]
+			if info.Is("Animal") && k.costs[path.Fire] > 0 {
+				k.costs[path.Fire] = -1
+			}
 			s.kinds[i] = k
 		}
 		if slotsOn(info) > 0 {
@@ -157,6 +160,7 @@ func (s *Entities) look(r *room) {
 	r.darkness, r.raining, r.moon = 0, false, 1
 	if s.env.Sky != nil {
 		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), moon(s.env.Sky.DayTime(r.Level))
+		r.storms = r.raining && s.env.Sky.Thundering(r.Level)
 	}
 	r.learnNow(s)
 	r.humans, r.unseen = r.humans[:0], r.unseen[:0]
@@ -173,7 +177,10 @@ func (s *Entities) look(r *room) {
 	}
 }
 
-const sunset = 4 // darkness from which on it is no longer day
+const (
+	sunset    = 4  // darkness from which on it is no longer day
+	stormDark = 10 // for monsters that want to appear in a thunderstorm, at any time of the day
+)
 
 // sunburn returns how likely the sun sets on fire in a tick, by its light. Rain only makes it darker.
 func sunburn(light uint8) float64 {

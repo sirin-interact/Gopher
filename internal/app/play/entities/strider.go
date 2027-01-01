@@ -47,10 +47,19 @@ func striderKind(warm *[]registry.State) *species {
 	k.nature, k.uses, k.sound = func() nature { return &Strider{} }, striderUses, striderSound
 	k.act, k.moves = func(t *thought) { striderLives(t, *warm) }, striderMoves
 	k.born = striderBorn
-	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool {
-		return w.striderOpen(at)
-	}
+	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.airOverLava(at) }
 	return k
+}
+
+// airOverLava reports whether there is air above the lava that a place is in, however deep that is.
+func (w *worker) airOverLava(at geom.BlockPos) bool {
+	for {
+		at.Y++
+		state, ok := w.room.Blocks.Get(at)
+		if info := &w.s.data.States[state]; !ok || !w.s.shapes.Lava(state) {
+			return ok && info.Flags&registry.Air != 0
+		}
+	}
 }
 
 // striderOpen reports whether a strider could stand on what is at a place.

@@ -53,7 +53,7 @@ func newTurtle() *species {
 	k.hooks = hooks{
 		roams: wades, cruise: turtleCruise, nudges: true, lifts: true, legs: func(_ *thought, speed float64) float64 { return turtleEases(turtleCrawls, speed) }, moves: turtleMoves, sound: turtleSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
-			return at.Y <= turtleHighest && w.stands(at, "minecraft:sand") && w.room.brightness(at) > animalLight
+			return at.Y <= turtleHighest && w.stands(at, "minecraft:sand") && w.room.shine(at) > animalLight
 		},
 		born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 			m.Nature.(*Turtle).settles(blockAt(e.Body.Pos))

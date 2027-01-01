@@ -133,6 +133,18 @@ func TestKill(t *testing.T) {
 	}
 }
 
+// TestEndBeforeTheKill: why a child has ended by itself is not lost when somebody wants to end it at the same moment.
+func TestEndBeforeTheKill(t *testing.T) {
+	p, err := Start(self("echo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.killed.Store(true) // as Kill does before the system tells it that it is too late
+	if e := wait(t, p); e.Killed || e.String() != "exit code 7" {
+		t.Fatalf("%+v", e)
+	}
+}
+
 // TestKillAfterTheEnd kills a child that has ended while its own child still holds the output open.
 func TestKillAfterTheEnd(t *testing.T) {
 	r, w := io.Pipe()

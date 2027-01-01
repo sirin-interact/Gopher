@@ -758,3 +758,57 @@ func TestComparatorReadsFrames(t *testing.T) {
 	s.run(3)
 	s.expect(p3(0, 1, 0), "redstone_wire[power=8]")
 }
+
+// A hopper in a chunk full of beings, as below a farm, takes what lies on it, the oldest thing first, and wakes up for it. A plate
+// in the same chunk feels who stands on it and who has gone.
+func TestHopperBelowACrowd(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(2, 1, 2)
+	s.put(at, "hopper[facing=down]")
+	plate := p3(13, 1, 2)
+	s.put(plate, "stone_pressure_plate")
+	var cows []*entity.Entity
+	for i := range 90 {
+		cows = append(cows, s.crowd.add("cow", geom.Vec3{X: 4.5 + float64(i%9), Y: 1, Z: 5.5 + float64(i/9)}))
+	}
+	s.run(60)
+	if s.count(at) != 0 {
+		t.Fatalf("the hopper has %d things, and nothing lies on it", s.count(at))
+	}
+	lie := func(name string, n int32, x, z float64) *entity.Entity {
+		return s.crowd.Spawn(nil, s.data.ID("minecraft:entity_type", "minecraft:item"), geom.Vec3{X: x, Y: 2, Z: z}, geom.Vec3{}, &lying{s.item(name, n)})
+	}
+	beside := lie("dirt", 5, 4.5, 2.5)
+	first, second := lie("stone", 2, 2.5, 2.5), lie("cobblestone", 1, 2.25, 2.75)
+	s.run(1)
+	if d := s.l.storageAt(at); d.Inventory.Get(0) != s.item("stone", 2) || s.count(at) != 2 || first.Removed == 0 || second.Removed != 0 {
+		t.Fatalf("after a tick the hopper has %d things, the first of them %v", s.count(at), d.Inventory.Get(0))
+	}
+	// Some of the crowd go, and the hopper still knows what is left on it.
+	for _, e := range cows[:30] {
+		s.crowd.Remove(s.l.Level, e)
+	}
+	s.until(60, "all that lay on the hopper is in it", func() bool { return first.Removed != 0 && second.Removed != 0 })
+	if d := s.l.storageAt(at); d.Inventory.Get(0) != s.item("stone", 2) || d.Inventory.Get(1) != s.item("cobblestone", 1) || s.count(at) != 3 {
+		t.Errorf("the hopper has %v and %v, %d things in all", d.Inventory.Get(0), d.Inventory.Get(1), s.count(at))
+	}
+	if beside.Removed != 0 {
+		t.Error("the hopper took what lay beside it")
+	}
+	for _, e := range cows[30:] {
+		if e.Removed != 0 {
+			t.Fatal("a cow is gone")
+		}
+	}
+	cow := cows[89]
+	cow.Body.Pos = geom.Vec3{X: 13.5, Y: 1, Z: 2.5}
+	s.crowd.store.Moved(cow)
+	s.b.Inside(s.l.Level, cow)
+	s.expect(plate, "stone_pressure_plate[powered=true]")
+	s.run(40)
+	s.expect(plate, "stone_pressure_plate[powered=true]")
+	cow.Body.Pos = geom.Vec3{X: 9.5, Y: 1, Z: 9.5}
+	s.crowd.store.Moved(cow)
+	s.run(24)
+	s.expect(plate, "stone_pressure_plate[powered=false]")
+}

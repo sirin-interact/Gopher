@@ -73,7 +73,7 @@ func snifferKind() *species {
 	k.brained(0, false, snifferSated, 2)
 	k.goals = slices.DeleteFunc(k.goals, func(g goal) bool { return g.name == "follow_parent" || g.name == "water_avoiding_random_stroll" })
 	k.goals = append(k.goals, snifferSearches(4), snifferStrolls(5))
-	k.costs[path.Water] = -1
+	k.costs[path.Water], k.costs[path.OnSnow] = -1, -1
 	k.act, k.lays, k.bears, k.sound, k.smacks = snifferWaits, snifferLays, snifferBears, snifferSound, true
 	return k
 }
