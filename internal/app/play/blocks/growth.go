@@ -1160,7 +1160,10 @@ func randomSpike(l *level, p pos, s state) {
 	if roll := l.b.rand.Float32(); roll < 0.17578125 && length <= dripReach {
 		l.drip(tip, source, roll)
 	}
-	if !l.chance(spikeGrows) || t.Liquid(l.get(source)) != block.Water || !t.Fluid(l.get(source)).Source || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
+	if !l.chance(spikeGrows) || l.dripping(source) != block.Water || t.Fluid(l.get(tip)).Amount > 0 || !l.b.is(l.get(block.Next(p, geom.Up)), l.b.known.dripstone) {
+		return
+	}
+	if l.b.data.Version.Protocol < wetBlocksFeed && !l.b.is(l.get(source), l.b.known.water) {
 		return
 	}
 	if length+1 <= 7 {
@@ -1197,24 +1200,24 @@ func (l *level) growSpike(tip pos, s state, most int32) {
 	}
 }
 
-// lengthen adds a new tip after the old one.
+// lengthen adds a new tip after the old one. None grows into water.
 func (l *level) lengthen(tip pos, way face, s state) {
 	t := l.b.table
 	at := block.Next(tip, way)
 	there := l.get(at)
-	if !t.Any(there, registry.Air) && !(l.kind(there).is(liquid) && t.Liquid(there) == block.Water) {
+	if !t.Any(there, registry.Air) {
 		return
 	}
 	next := t.With(t.With(t.Default(t.Block(s)), block.Vertical, int(way)), block.Thickness, block.SpikeTip)
-	next = t.Put(next, block.Waterlogged, t.Liquid(there) == block.Water)
 	if l.grow(at, there, next) && l.kind(l.get(at)) == l.kind(next) {
 		l.set(at, t.With(next, block.Thickness, l.spikeForm(at, next)), notify)
 	}
 }
 
 const (
-	dripReach = 10 // blocks: how far drops fall, and how far up they come from
-	dripFalls = 50 // ticks, and one for each block
+	dripReach     = 10  // blocks: how far drops fall, and how far up they come from
+	dripFalls     = 50  // ticks, and one for each block
+	wetBlocksFeed = 775 // first protocol in which dripstone grows below blocks with water in them, and below kelp
 )
 
 // drip dries mud above the ceiling, or lets a drop of the fluid there fall into a cauldron below the tip.
@@ -1226,8 +1229,8 @@ func (l *level) drip(tip, source pos, roll float32) {
 		}
 		return
 	}
-	fluid := t.Liquid(l.get(source))
-	if fluid != block.Water && (fluid != block.Lava || roll >= 0.05859375) {
+	fluid := l.dripping(source)
+	if fluid != block.Water && (fluid != block.Lava || roll >= 0.05859375) || t.Fluid(l.get(tip)).Amount > 0 {
 		return
 	}
 	if at, far, ok := l.dropMeets(tip, geom.Down); ok {
@@ -1236,6 +1239,14 @@ func (l *level) drip(tip, source pos, roll float32) {
 			l.schedule(at, pot, dripFalls+far)
 		}
 	}
+}
+
+// dripping is the fluid that comes through a ceiling. What flows does not.
+func (l *level) dripping(source pos) block.Liquid {
+	if s := l.get(source); l.b.table.Fluid(s).Source {
+		return l.b.table.Liquid(s)
+	}
+	return block.Dry
 }
 
 // dropMeets returns the first block in the way of a drop, and how far it is.
@@ -1263,18 +1274,19 @@ func tickCauldron(l *level, p pos, s state) {
 	t, k := l.b.table, &l.b.known
 	tip, _, ok := l.dropMeets(p, geom.Up)
 	hung := l.get(tip)
-	if !ok || !l.kind(hung).is(spike) || l.kind(hung).root != k.dripstone || face(t.Get(hung, block.Vertical)) != geom.Down {
+	if !ok || !l.kind(hung).is(spike) || l.kind(hung).root != k.dripstone || face(t.Get(hung, block.Vertical)) != geom.Down || t.Fluid(hung).Amount > 0 {
 		return
 	}
 	more := l.column(tip, hung, geom.Up, dripReach)
 	if more >= dripReach {
 		return
 	}
-	source := l.get(block.Far(tip, geom.Up, more+2))
-	wet := t.Liquid(source) == block.Water || source == k.mud && source != block.Air
+	above := block.Far(tip, geom.Up, more+2)
+	source, fluid := l.get(above), l.dripping(above)
+	wet := fluid == block.Water || source == k.mud && source != block.Air
 	next, name := s, "SOUND_DRIP_WATER_INTO_CAULDRON"
 	switch {
-	case t.Liquid(source) == block.Lava && l.b.is(s, k.cauldron):
+	case fluid == block.Lava && l.b.is(s, k.cauldron):
 		next, name = k.lavaCauldron, "SOUND_DRIP_LAVA_INTO_CAULDRON"
 	case !wet:
 	case l.b.is(s, k.cauldron):
