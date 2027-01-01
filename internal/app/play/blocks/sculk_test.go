@@ -278,6 +278,30 @@ func TestWrittenCatalysts(t *testing.T) {
 	}
 }
 
+// Plugins and commands write the data of a sensor or a shrieker while it is about to hear something.
+func TestWrittenSculkHearsOn(t *testing.T) {
+	for class, name := range map[string]string{"SculkSensorBlock": "last_vibration_frequency", "SculkShriekerBlock": "warning_level"} {
+		d := blocktest.New()
+		d.Blocks[d.ID("minecraft:block", "minecraft:beacon")].Class = class // it has no block of these classes
+		s, _ := rudely(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "beacon")
+		was := s.l.dataAt(at).(*sculk)
+		was.heard, was.comes, was.left = &vibration{frequency: 4}, &vibration{frequency: 7}, 5
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put(name, int32(3)))
+		now := s.l.dataAt(at).(*sculk)
+		if now.heard == nil || now.heard.frequency != 4 || now.comes == nil || now.comes.frequency != 7 || now.left != 5 {
+			t.Errorf("%s: %+v is on its way in %d ticks, and then %+v", class, now.comes, now.left, now.heard)
+		}
+		if n, _ := s.b.EntityData(s.l.Level, at).Int32(name); n != 3 {
+			t.Errorf("%s: %s is %d, not 3", class, name, n)
+		}
+		if now != was {
+			t.Errorf("%s: whoever asks a listener about it holds another one", class)
+		}
+	}
+}
+
 // Measured: the nearest of several catalysts blooms, in whatever order and chunk they stand.
 func TestTheNearestCatalystBlooms(t *testing.T) {
 	d := readyVersion(t)

@@ -80,6 +80,8 @@ func (c *Commands) teleportTo(src *Source, line *command.Context) (int, error) {
 		}
 		if src.Level != nil && e.Dim == src.Level.Dim.Key {
 			to.Relative |= relativeMove(location)
+		} else if _, player := c.env.Players.Of(e); player {
+			to.Relative |= relativeMove(location) &^ (1 | 2 | 4) // the place itself is another one there
 		}
 		return to
 	})

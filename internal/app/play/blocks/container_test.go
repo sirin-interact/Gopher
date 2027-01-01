@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -718,6 +719,32 @@ func TestClientsSeeOnlyWhatTheyDraw(t *testing.T) {
 	})
 }
 
+// The official servers tell clients of these blocks as they are put down, and up to 26.1.2 beds have data.
+func TestWhichBlocksAreShownWithoutData(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		for name, want := range map[string]bool{
+			"command_block": false, "chest": false, "jukebox": false, "jigsaw": false, "player_head": true, "white_banner": true, "decorated_pot": true, "skeleton_skull": true,
+			"copper_golem_statue": true, "red_bed": d.Version.Protocol <= 775,
+		} {
+			s.put(at, "air")
+			s.put(at, name)
+			shown := false
+			if e := s.l.entity(at); e != nil {
+				x, ok := e.Data.(interface{ Shown() bool })
+				shown = ok && x.Shown()
+			}
+			if shown != want {
+				t.Errorf("%s: %v, want %v", name, shown, want)
+			}
+		}
+	})
+}
+
 // Chunks of other generators may lack the block entities of their blocks.
 func TestClickMakesAMissingBlockEntity(t *testing.T) {
 	s := newScene(t).floor()
@@ -802,6 +829,55 @@ func TestShulkerBoxesNeedRoomForTheirLids(t *testing.T) {
 			opens(way+", all gone", true)
 		}
 	})
+}
+
+// Measured: an open shulker box holds only what is at its back.
+func TestOpenShulkerBoxesLetGo(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		at := p3(4, 8, 4)
+		for _, x := range []struct {
+			facing string
+			side   face
+			falls  bool
+			what   string
+		}{
+			{"up", geom.Up, true, "torch soul_torch redstone_torch redstone_wire rail powered_rail stone_pressure_plate light_weighted_pressure_plate stone_button[face=floor] lever[face=floor]"},
+			{"up", geom.Up, false, "snow oak_sign white_banner tripwire"},
+			{"up", geom.East, true, "wall_torch[facing=east] ladder[facing=east] stone_button[face=wall,facing=east] lever[face=wall,facing=east] tripwire_hook[facing=east] glow_lichen[west=true] " +
+				"vine[west=true] sculk_vein[west=true] amethyst_cluster[facing=east] dead_tube_coral_wall_fan[facing=east,waterlogged=false]"},
+			{"up", geom.East, false, "oak_wall_sign[facing=east] white_wall_banner[facing=east] oak_fence[west=true] glass_pane[west=true]"},
+			{"up", geom.Down, false, "lantern[hanging=true] oak_hanging_sign spore_blossom hanging_roots stone_button[face=ceiling] lever[face=ceiling] glow_lichen[up=true] bell[attachment=ceiling] " +
+				"pointed_dripstone[vertical_direction=down] weeping_vines cave_vines amethyst_cluster[facing=down]"},
+			{"east", geom.Up, true, "torch redstone_wire rail stone_pressure_plate stone_button[face=floor] lever[face=floor] repeater snow lantern"},
+			{"east", geom.Up, false, "white_carpet candle flower_pot"},
+		} {
+			for _, name := range strings.Fields(x.what) {
+				if _, err := d.ParseState(name); err != nil {
+					continue
+				}
+				s := sceneOf(t, d, "minecraft:overworld")
+				s.put(at, "shulker_box[facing="+x.facing+"]")
+				beside := block.Next(at, x.side)
+				if s.put(beside, name); s.l.air(beside) {
+					t.Errorf("a shut box does not hold %s", name)
+				}
+				s.b.Opened(s.l.Level, at)
+				if s.run(2); s.l.air(beside) != x.falls {
+					t.Errorf("open %s, at its side %v: %s, want that it falls: %v", x.facing, x.side, name, x.falls)
+				}
+			}
+		}
+	})
+}
+
+func TestLidsTakeDownWhatLiesOnThem(t *testing.T) {
+	s, at := newScene(t).floor(), p3(4, 1, 4)
+	s.put(at, "shulker_box[facing=up]")
+	on, far := s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 2, Z: 4.5}), s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 2.6, Z: 4.5})
+	s.crowd.loose = []*entity.Entity{on, far}
+	if s.b.Opened(s.l.Level, at); !slices.Equal(s.crowd.fallen, []*entity.Entity{on}) {
+		t.Errorf("fell: %v", s.crowd.fallen)
+	}
 }
 
 func TestComparatorReadsFrames(t *testing.T) {

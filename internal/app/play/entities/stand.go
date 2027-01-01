@@ -223,6 +223,9 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		l, id := w.room.Level, e.ID
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
 	}
+	if f.strung {
+		dst = append(dst, w.flies(e, speed))
+	}
 	x.settleDown(w, e)
 	return dst
 }
@@ -506,6 +509,9 @@ func (s *Entities) useStand(p *Player, e *entity.Entity, x *Stand, t Touch) bool
 	default:
 		p.Inventory.Set(slot, shrunk(st))
 		s.wear(e, &x.Living, gear, st.WithCount(1))
+	}
+	if st.Count > 0 {
+		s.waves(p, slot)
 	}
 	return true
 }

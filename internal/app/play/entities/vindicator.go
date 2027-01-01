@@ -28,6 +28,12 @@ func (x *Vindicator) save(s *Entities, c *nbt.Compound) {
 	note(c, vindicatorRage, switched(x.Johnny), !x.Johnny)
 }
 
+func (x *Vindicator) rereads(s *Entities, fresh nature) {
+	x.Raider.rereads(s, fresh)
+	f := fresh.(*Vindicator)
+	x.Johnny, x.tame = f.Johnny, f.tame
+}
+
 func vindicatorSpecies(x *illagerKit) *species {
 	k := illagerSpecies("vindicator", 3, append(raiderHunts(2), vindicatorRages(4, x)), []goal{
 		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), x.fetchesBanner(1, bannerRun), opensDoors(3), batters(3, raiderFights), raiderHoldsGround(4), fights(5, 1, nil),

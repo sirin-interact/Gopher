@@ -63,10 +63,10 @@ func (g *Goods) homesOf(kind registry.ID) (list []home) {
 // Imprint moves the components that the block entity knows into their place and keeps the others as components. They count more
 // than raw data, also those that are missing.
 func (g *Goods) Imprint(s item.Stack, kind registry.ID, bare bool) *nbt.Compound {
-	if s.Patch == nil {
-		return nil
+	saved, data, rest := nbt.NewCompound(), nbt.NewCompound(), nbt.NewCompound()
+	if s.Patch != nil {
+		saved = g.Items.EncodePatch(s.Patch)
 	}
-	saved, data, rest := g.Items.EncodePatch(s.Patch), nbt.NewCompound(), nbt.NewCompound()
 	if own, ok := saved.Compound(rawData); ok && !bare {
 		if id, ok := own.String("id"); !ok || key.Key(item.Canonical(id)) == g.Items.Name(entityTypes, kind) {
 			data = own.Clone()
@@ -80,6 +80,8 @@ func (g *Goods) Imprint(s item.Stack, kind registry.ID, bare bool) *nbt.Compound
 		if v, ok := saved.Get(string(h.component)); ok {
 			saved.Delete(string(h.component))
 			h.keep(data, v)
+		} else if h.field == "sherds" && !saved.Has("!"+string(h.component)) && g.bare() {
+			h.keep(data, g.bricks())
 		}
 	}
 	for name, v := range saved.All() {
@@ -178,7 +180,7 @@ func (g *Goods) taken(h home, e *world.BlockEntity, saved *nbt.Compound) (any, b
 		side, ok := saved.Compound(h.field)
 		return side, ok && !blocks.Unwritten(side)
 	case "sherds":
-		return g.sides(e), saved.Has("sherds")
+		return g.sides(e), saved.Has("sherds") || g.bare()
 	}
 	v, ok := saved.Get(h.field)
 	return v, ok

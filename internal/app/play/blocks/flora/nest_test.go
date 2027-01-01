@@ -127,7 +127,7 @@ func TestNestsHangAsMeasured(t *testing.T) {
 	eachFlora(t, func(t *testing.T, x *nursery) {
 		most := map[string][2]int{"oak": {300, 240}} // of 300 on grass and on dirt
 		if x.known("cherry_log") {
-			most = map[string][2]int{"oak": {300, 240}, "birch": {300, 300}, "super_birch_bees": {300, 300}, "cherry": {300, 300}, "fancy_oak": {300, 300}, "mangrove": {300, 300}, "tall_mangrove": {300, 300}}
+			most = map[string][2]int{"oak": {300, 240}, "birch": {300, 300}, "super_birch_bees": {300, 300}, "cherry": {300, 300}, "fancy_oak": {300, 300}, "mangrove": {160, 160}, "tall_mangrove": {160, 160}}
 		}
 		for feature, limits := range most {
 			x.r = rand.New(rand.NewPCG(5, 6)) // the same trees in every run

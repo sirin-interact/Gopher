@@ -127,14 +127,11 @@ func (x *Trader) save(s *Entities, c *nbt.Compound) {
 	}
 }
 
-func (x *Trader) renewed(_ *Entities, was nature) nature {
-	if old, ok := was.(*Trader); ok {
-		x.goesOn(&old.Villager)
-		x.sips, x.again = old.sips, old.again
-		*old = *x
-		return old
-	}
-	return x
+func (x *Trader) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Trader)
+	f.goesOn(&x.Villager)
+	f.sips, f.again, f.astray = x.sips, x.again, x.astray
+	*x = *f
 }
 
 func (x *Trader) leavesIn() int32 { return x.Leaves }

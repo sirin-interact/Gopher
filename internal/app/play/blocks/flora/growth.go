@@ -19,7 +19,9 @@ type growth struct {
 	rand    *rand.Rand
 	planned map[geom.BlockPos]registry.State
 	changes []blocks.Change
-	rooted  bool // the soil below the trunk has changed
+	rooted  bool  // the soil below the trunk has changed
+	radius  int32 // of the crown of a poplar
+	layers  int32
 }
 
 const tallest = 48
@@ -172,21 +174,6 @@ func (g *growth) roots() {
 			}
 		}
 	}
-}
-
-// branch grows sideways and up. It returns the place above its last log.
-func (g *growth) branch(from geom.BlockPos, side geom.Face, length int32) geom.BlockPos {
-	p := from
-	for i := range length {
-		p = block.Next(p, side)
-		if i%2 == 1 {
-			p = block.Next(p, geom.Up)
-		}
-		if g.fits(p) {
-			g.put(p, g.table.With(g.log[0], block.Axis, block.AxisOf(side)))
-		}
-	}
-	return block.Next(p, geom.Up)
 }
 
 // hangVines lets vines hang from some of the leaves at the outside.

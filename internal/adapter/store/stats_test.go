@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -65,6 +66,30 @@ func TestWhatOutlivesThePlayerFile(t *testing.T) {
 	}
 	if got, err = a.Load(background, [16]byte{2}); err != nil || got != nil {
 		t.Errorf("somebody new has %s, %v", nbt.Format(got), err)
+	}
+}
+
+// TestPlayersWithoutSaving: with players.disable-saving everybody begins anew, or as the file says that was there before.
+func TestPlayersWithoutSaving(t *testing.T) {
+	a, _ := openAdvancements(t, 5141, true)
+	id := [16]byte{1}
+	before := snbt(t, `{Pos:[1.0d,2.0d,3.0d]}`)
+	played := snbt(t, `{Pos:[7.0d,8.0d,9.0d],stats:{"minecraft:custom":{"minecraft:play_time":70000}},advancements:{"minecraft:story/root":{criteria:{crafting_table:1715788781000L},done:1b}}}`)
+	for _, known := range []bool{false, true} {
+		if known {
+			must(t, a.WithData(true).WithAdvancements(true).Save(background, id, before))
+		}
+		a.WithData(false)
+		must(t, a.Save(background, id, played))
+		got, err := a.Load(background, id)
+		must(t, err)
+		if port.HasPlayed(got) != known || !got.Has(savedStats) || !got.Has(savedAdvancements) {
+			t.Errorf("known %v: got %s", known, nbt.Format(got))
+		}
+		at, _ := got.Get("Pos")
+		if want, _ := before.Get("Pos"); known && !reflect.DeepEqual(at, want) {
+			t.Errorf("the file from before now has the place %v", at)
+		}
 	}
 }
 
