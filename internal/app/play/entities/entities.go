@@ -28,6 +28,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Env is what the package needs from the rest of the server. Workers call Items, Rules, Sky and Active at the same time.
@@ -200,6 +201,7 @@ type Entities struct {
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
 	customs   customs                     // of villagers
 	book      *places.Book
+	bells     *world.BlockSet
 	claimed   [claimKinds]places.Kinds // what villagers claim, by claim
 	folk      []villagerPart
 	village   folkBlocks        // what villagers look for
@@ -294,15 +296,15 @@ type room struct {
 
 	moon float64
 
-	ridden []entity.ID      // everything with riders
-	still  []*entity.Entity // happy ghasts that carry everything
-	leads  map[entity.ID]*lead
-	tied   []*lead // the same in the order they came
-	gloom  gloom
-	zone   zone
-	census census
-	comers []tick.Intent // who wants to appear in this tick
-	keen   keen
+	ridden        []entity.ID      // everything with riders
+	still         []*entity.Entity // happy ghasts that carry everything
+	leads         map[entity.ID]*lead
+	tied          []*lead // the same in the order they came
+	gloom         gloom
+	zone          zone
+	census        census
+	comers        []tick.Intent // who wants to appear in this tick
+	keen, raiders *entity.Group
 
 	places *places.Map
 	number uint32                   // of this level among all that there have been, from 1
@@ -335,6 +337,7 @@ func New(env Env) (*Entities, error) {
 		s.env.Spells = noSpells{}
 	}
 	s.book = places.NewBook(env.Data)
+	s.bells = world.NewBlockSet(s.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:bell" })
 	s.findAttributes()
 	s.readDamageTypes()
 	s.readGear()
@@ -426,6 +429,7 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	r.number = s.opened
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
 	r.ents.Firm, r.ents.Blunt, r.ents.Stops = s.known.firm, s.known.vessels, r.stops
+	r.keen, r.raiders = r.ents.Track(s.classes["Warden"]), r.ents.Track(s.classes["Raider"])
 	r.places = places.NewMap(s.book, l.Blocks)
 	r.now.Clock = func(clock key.Key) int64 { return s.DayTime(l, clock) }
 	r.learnNow(s)

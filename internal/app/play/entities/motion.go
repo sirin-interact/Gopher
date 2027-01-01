@@ -38,9 +38,10 @@ type worker struct {
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 	bumped bool           // a vehicle has a collision to report after the workers finish
 
-	places []places.Place  // that somebody looks at
-	spare  []geom.BlockPos // the room of a way that nobody goes
-	gone   []geom.BlockPos // the way that somebody has just gone to its end
+	places []places.Place   // that somebody looks at
+	blocks world.BlockIndex // chests and bells
+	spare  []geom.BlockPos  // the room of a way that nobody goes
+	gone   []geom.BlockPos  // the way that somebody has just gone to its end
 
 	around, close []flock // players near the region and the chunk where beings appear
 

@@ -598,6 +598,30 @@ func TestRaidersWhoLeaveVanish(t *testing.T) {
 	})
 }
 
+func TestRaidersWithoutARaid(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		var list []*entity.Entity
+		for i, name := range []string{"pillager", "witch", "evoker", "illusioner", "vindicator", "ravager"} {
+			e := b.summon(name, at(float64(3*i), 64, 0), "{RaidId:99,Wave:2,NoAI:1b}")
+			if x := entities.RaiderOf(e); x == nil || x.Raid != 99 {
+				b.t.Fatalf("%s did not load its raid", name)
+			}
+			list = append(list, e)
+		}
+		b.unload(list[0])
+		b.s.musterRaiders(b.land)
+		for i, e := range list {
+			want := int32(0)
+			if i == 0 {
+				want = 99 // the unloaded raider was not part of the muster
+			}
+			if id := entities.RaiderOf(e).Raid; id != want {
+				b.t.Errorf("raider %d has raid %d, want %d", i, id, want)
+			}
+		}
+	})
+}
+
 // TestRaidersJoin has beings close by, who hold the time until the next wave up as long as they live.
 func TestRaidersJoin(t *testing.T) {
 	eachVersion(t, func(b *lab) {
@@ -1232,6 +1256,55 @@ func TestRaidNear(t *testing.T) {
 	}
 }
 
+func TestRaidIndex(t *testing.T) {
+	s, l := new(Service), new(land)
+	x := &l.raids
+	dice := rand.New(rand.NewPCG(42, 11))
+	spot := func() geom.BlockPos { return pos(dice.Int32N(1024)-512, dice.Int32N(96), dice.Int32N(1024)-512) }
+	check := func() {
+		t.Helper()
+		for _, r := range x.list {
+			if x.find(r.id) != r {
+				t.Fatalf("lost raid %d", r.id)
+			}
+		}
+		for range 64 {
+			p := spot()
+			var want *raid
+			best := int32(raidReach * raidReach)
+			for _, r := range x.list {
+				dx, dy, dz := p.X-r.center.X, p.Y-r.center.Y, p.Z-r.center.Z
+				if d := dx*dx + dy*dy + dz*dz; d < best {
+					best, want = d, r
+				}
+			}
+			if got := s.raidNear(l, p); got != want {
+				t.Fatalf("near %v with %d raids: got %p, want %p", p, len(x.list), got, want)
+			}
+		}
+	}
+	for i := range int32(80) {
+		x.add(newRaid(i+1, 1, spot()))
+		check()
+	}
+	first, second := x.list[0], x.list[1]
+	x.move(first, pos(128, 64, -1200))
+	x.move(second, pos(126, 64, -1200))
+	if s.raidNear(l, pos(127, 64, -1200)) != first {
+		t.Error("two equally distant raids should stay in file order")
+	}
+	for len(x.list) > 0 {
+		r := x.list[dice.IntN(len(x.list))]
+		x.move(r, spot())
+		check()
+		x.remove(r)
+		if x.find(r.id) != nil {
+			t.Fatalf("kept raid %d", r.id)
+		}
+		check()
+	}
+}
+
 func TestRaidFile(t *testing.T) {
 	const file = `{raids:[{id:4,started:1b,active:0b,ticks_active:812L,raid_omen_level:3,groups_spawned:2,cooldown_ticks:120,post_raid_ticks:7,total_health:96.5f,
 		group_count:5,status:"ongoing",center:[I;12,70,-9],heroes_of_the_village:[[I;1,2,3,-4],[I;5,6,7,8]],"some:more":{a:1b}}],next_id:9,tick:4711,DataVersion:1}`
@@ -1255,7 +1328,7 @@ func TestRaidFile(t *testing.T) {
 		x := read(`{raids:[{id:0,center:[I;1,2,3]},{id:3,center:[I;4,5,6],raid_omen_level:99,cooldown_ticks:-5,total_health:-1f},{id:3,center:[I;7,8,9],cooldown_ticks:9999},{id:5},{id:6,center:"here"}],next_id:-2}`)
 		ids := map[int32]bool{0: true}
 		for _, r := range x.list {
-			if ids[r.id] || r.id > x.next || r.level < 1 || r.level > 5 || r.cooldown < 0 || r.cooldown > raidPause || r.status != ongoing || !(r.total >= 0) {
+			if ids[r.id] || x.find(r.id) != r || r.id > x.next || r.level < 1 || r.level > 5 || r.cooldown < 0 || r.cooldown > raidPause || r.status != ongoing || !(r.total >= 0) {
 				b.t.Errorf("read %+v, the next one is %d", r, x.next)
 			}
 			ids[r.id] = true

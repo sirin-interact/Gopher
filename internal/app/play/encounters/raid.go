@@ -16,10 +16,68 @@ import (
 
 // raids are those of one land.
 type raids struct {
-	list []*raid
-	next int32 // the last id
-	time int32
-	raw  *nbt.Compound // the file as it was read
+	list   []*raid
+	byID   map[int32]*raid
+	nearby map[raidArea][]*raid
+	next   int32 // the last id
+	time   int32
+	raw    *nbt.Compound    // the file as it was read
+	muster []*entity.Entity // buffer
+}
+
+func (x *raids) add(r *raid) {
+	if x.byID == nil {
+		x.byID = make(map[int32]*raid)
+	}
+	x.byID[r.id] = r
+	x.list = append(x.list, r)
+	if x.nearby == nil {
+		x.indexAreas()
+	} else {
+		x.cover(r)
+	}
+}
+
+func (x *raids) remove(r *raid) {
+	x.list = slices.DeleteFunc(x.list, func(o *raid) bool { return o == r })
+	delete(x.byID, r.id)
+	x.indexAreas()
+}
+
+func (x *raids) move(r *raid, at geom.BlockPos) {
+	was := areaOf(r.center)
+	r.center = at
+	if areaOf(at) != was {
+		x.indexAreas()
+	}
+}
+
+// A raid can only reach its own area and the eight next to it.
+type raidArea struct{ x, z int32 }
+
+func areaOf(at geom.BlockPos) raidArea { return raidArea{at.X >> 7, at.Z >> 7} }
+
+// indexAreas keeps file order for ties. For up to nine raids, keep just
+// the list instead of up to nine copies of each entry.
+func (x *raids) indexAreas() {
+	x.nearby = nil
+	if len(x.list) <= 9 {
+		return
+	}
+	x.nearby = make(map[raidArea][]*raid)
+	for _, r := range x.list {
+		x.cover(r)
+	}
+}
+
+func (x *raids) cover(r *raid) {
+	c := areaOf(r.center)
+	for i := c.x - 1; i <= c.x+1; i++ {
+		for j := c.z - 1; j <= c.z+1; j++ {
+			a := raidArea{i, j}
+			x.nearby[a] = append(x.nearby[a], r)
+		}
+	}
 }
 
 type raid struct {
@@ -124,7 +182,7 @@ func (s *Service) followVillage(l *land, r *raid) {
 		return
 	}
 	if at, ok := s.villageBeside(l, r.center); ok {
-		r.center = at
+		l.raids.move(r, at)
 		r.arena.move(s, l, at.Chunk())
 		return
 	}
@@ -162,14 +220,16 @@ func (s *Service) musterRaiders(l *land) {
 	for _, r := range l.raids.list { // keepRaiders has to see who has gone to another land
 		r.alive = slices.DeleteFunc(r.alive, func(e *entity.Entity) bool { return e.Removed != entity.ChangedWorld })
 	}
-	var free []*entity.Entity
-	for e := range l.ents.All() {
+	list := s.env.Entities().Raiders(l.Level, l.raids.muster[:0])
+	villagers := make(map[*raid][]*entity.Entity)
+	free := list[:0]
+	for _, e := range list {
 		x := entities.RaiderOf(e)
 		if x == nil || entities.LivingOf(e).Dead() {
 			continue
 		}
 		if x.Raid == 0 {
-			if joins(e) {
+			if len(l.raids.list) > 0 && joins(e) {
 				free = append(free, e)
 			}
 			continue
@@ -183,7 +243,7 @@ func (s *Service) musterRaiders(l *land) {
 			r.spawned, r.started, r.cooldown = x.Wave, true, 0
 		}
 		s.enlist(e, r, x.Wave)
-		s.sendOn(l, e, r)
+		s.sendOn(l, e, r, villagers)
 		r.alive = append(r.alive, e)
 	}
 	for _, e := range free {
@@ -191,6 +251,8 @@ func (s *Service) musterRaiders(l *land) {
 			s.joinRaid(e, r)
 		}
 	}
+	clear(list)
+	l.raids.muster = list[:0]
 }
 
 // joins reports whether a raider belongs to no raid and would take part in one.
@@ -254,10 +316,7 @@ func (s *Service) keepRaiders(l *land, r *raid) {
 }
 
 func (x *raids) find(id int32) *raid {
-	if i := slices.IndexFunc(x.list, func(r *raid) bool { return r.id == id }); i >= 0 {
-		return x.list[i]
-	}
-	return nil
+	return x.byID[id]
 }
 
 func (s *Service) runRaid(l *land, r *raid) {
@@ -321,11 +380,11 @@ func (s *Service) winRaid(l *land, r *raid) {
 	var heroes []*entities.Player
 	ents := s.env.Entities()
 	for _, id := range r.heroes {
-		players := ents.Players()
-		i := slices.IndexFunc(players, func(p *entities.Player) bool { return p.UUID == id })
-		if i >= 0 && players[i].Mode != entities.Spectator && ents.Level(players[i].Entity) == l.Level {
-			heroes = append(heroes, players[i])
-			s.honor(players[i], r.level)
+		if e := l.ents.ByUUID(id); e != nil {
+			if p := ents.PlayerByID(e.ID); p != nil && p.Mode != entities.Spectator {
+				heroes = append(heroes, p)
+				s.honor(p, r.level)
+			}
 		}
 	}
 	heroes = slices.DeleteFunc(heroes, func(p *entities.Player) bool { return ents.PlayerByID(p.ID) != p }) // some may leave when they hear of it
@@ -333,7 +392,7 @@ func (s *Service) winRaid(l *land, r *raid) {
 }
 
 func (s *Service) endRaid(l *land, r *raid) {
-	l.raids.list = slices.DeleteFunc(l.raids.list, func(o *raid) bool { return o == r })
+	l.raids.remove(r)
 	ents := s.env.Entities()
 	for _, e := range r.alive {
 		if s.difficulty(l) == peaceful && ents.LeavesPeace(e) {
@@ -429,7 +488,11 @@ func raidersLeft(title text.Text, n int) text.Text {
 // raidNear returns the closest raid around a place, also one that has just been won or lost, or nil.
 func (s *Service) raidNear(l *land, at geom.BlockPos) (found *raid) {
 	closest := math.Inf(1)
-	for _, r := range l.raids.list {
+	list := l.raids.list
+	if l.raids.nearby != nil {
+		list = l.raids.nearby[areaOf(at)]
+	}
+	for _, r := range list {
 		if d := apart(block.Middle(r.center), block.Middle(at)); d < min(raidReach, closest) {
 			found, closest = r, d
 		}
@@ -452,7 +515,7 @@ func (s *Service) beginRaid(l *land, p *entities.Player, at geom.BlockPos, level
 	if !s.herald.Raiding(l.Level, r.report(), p) || s.landOf(l.Level) != l {
 		return
 	}
-	x.list = append(x.list, r)
+	x.add(r)
 	s.holdRaid(l, r)
 	s.env.Count(p, "minecraft:raid_trigger")
 }
@@ -520,13 +583,18 @@ func (s *Service) joinRaid(e *entity.Entity, r *raid) {
 }
 
 // sendOn lets a raider that has come to its goal and sees nobody look for one of the villagers that are left.
-func (s *Service) sendOn(l *land, e *entity.Entity, r *raid) {
+func (s *Service) sendOn(l *land, e *entity.Entity, r *raid, villagers map[*raid][]*entity.Entity) {
 	x := entities.RaiderOf(e)
 	way := block.Middle(*x.Goal).Minus(e.Body.Pos)
 	if r.status != ongoing || entities.TargetOf(e) != 0 || math.Hypot(way.X, way.Z) > raidThere {
 		return
 	}
-	if list := s.villagersOf(l, r); len(list) > 0 {
+	list, seen := villagers[r]
+	if !seen {
+		list = s.villagersOf(l, r)
+		villagers[r] = list
+	}
+	if len(list) > 0 {
 		at := under(list[s.rand.IntN(len(list))])
 		x.Goal = &at
 	}
