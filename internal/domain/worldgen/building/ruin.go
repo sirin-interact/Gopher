@@ -181,7 +181,7 @@ func (p *ruinPiece) Save() *nbt.Compound {
 func (p *ruinPiece) place(j *job) {
 	// Each chunk looks for the height again, so a ruin may lie deeper in a chunk that comes later.
 	at := geom.BlockPos{X: p.at.X, Y: p.rest(j), Z: p.at.Z}
-	j.press(p.sheet, posture{Pose: turned(p.turn)}, at, p.chance, &p.of.treasure)
+	j.press(p.sheet, posture{Pose: turned(p.turn)}, at, p.chance, &p.of.treasure, nil)
 	j.markers(p.sheet.t, posture{Pose: turned(p.turn)}, at, func(name string, at geom.BlockPos) {
 		a := j.a
 		switch name {

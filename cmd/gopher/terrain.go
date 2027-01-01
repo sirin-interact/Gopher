@@ -28,6 +28,9 @@ const (
 	// How long the helper waits for work before it ends.
 	usualRest   = 5 * time.Minute
 	crampedRest = time.Minute // where others need its memory
+
+	// unfinishedLand is the value of GOPHER_NATIVE_WORLDGEN with which Go also makes worlds whose structures are not the same as in the game yet.
+	unfinishedLand = "unfinished"
 )
 
 // helperDir also holds chunks that are only begun, so it stays with the world.

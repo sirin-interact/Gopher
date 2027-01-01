@@ -19,7 +19,11 @@ import (
 )
 
 // collected are the structures whose rules were measured on the collected samples and that are right in all of them.
-var collected = []string{"ocean_ruin_warm", "ocean_ruin_cold", "shipwreck", "shipwreck_beached"}
+var collected = []string{
+	"ocean_ruin_warm", "ocean_ruin_cold", "shipwreck", "shipwreck_beached", "desert_pyramid",
+	"ruined_portal", "ruined_portal_desert", "ruined_portal_jungle", "ruined_portal_swamp", "ruined_portal_mountain", "ruined_portal_ocean", "ruined_portal_nether",
+	"igloo",
+}
 
 // sample is a structure that the game made in land of its own, in a world with structures and nothing else.
 type sample struct {
@@ -101,7 +105,7 @@ func TestCollectedStructures(t *testing.T) {
 					if wrong.n > before {
 						t.Logf("%s: %d blocks", s.Prefix, wrong.n-before)
 					}
-					ticks += compareLines(t, data(t), only.lines(lines(filepath.Join(where, s.Prefix+"-things.txt.gz"))), kept, ridden)
+					ticks += compareLines(t, data(t), only.lines(lines(filepath.Join(where, s.Prefix+"-things.txt.gz"))), kept, nil, ridden)
 				}
 				wrong.report(t, n)
 				if ticks > 0 {
@@ -113,8 +117,9 @@ func TestCollectedStructures(t *testing.T) {
 	}
 }
 
-// beside are samples in which something else, that is not made yet, reaches into the structure.
+// beside are samples in which something else, that is not made yet or not right, reaches into the structure.
 var beside = map[string]string{
+	"igloo-s104-x173-z-1366":           "one block of the ground is gravel in the game and dirt in ours, with and without the igloo",
 	"ocean_ruin_warm-s102-x-276-z-295": "a monument stands against it, which is not in our world",
 }
 
@@ -123,6 +128,10 @@ type region struct{ mine, others []building.Box }
 
 // around finds the region of a kind in some chunks.
 func around(m *chunks.Maker, kind string, of [][2]int32) (r region) {
+	wide := int32(1)
+	if strings.HasPrefix(kind, "ruined_portal") {
+		wide = 14 // the ground changes that far away
+	}
 	x0, z0, x1, z1 := of[0][0], of[0][1], of[0][0], of[0][1]
 	for _, c := range of {
 		x0, z0, x1, z1 = min(x0, c[0]), min(z0, c[1]), max(x1, c[0]), max(z1, c[1])
@@ -132,15 +141,21 @@ func around(m *chunks.Maker, kind string, of [][2]int32) (r region) {
 			for _, s := range m.Starts(x, z) {
 				for _, p := range s.Pieces {
 					b := p.Box()
-					b.X0, b.Y0, b.Z0, b.X1, b.Y1, b.Z1 = b.X0-1, b.Y0-1, b.Z0-1, b.X1+1, b.Y1+1, b.Z1+1
 					if s.ID == "minecraft:"+kind {
-						r.mine = append(r.mine, b)
-					} else {
-						if strings.Contains(s.ID, "shipwreck") || strings.Contains(s.ID, "ocean_ruin") {
-							b.Y0, b.Y1 = math.MinInt32, math.MaxInt32 // they find their height later
-						}
-						r.others = append(r.others, b)
+						r.mine = append(r.mine, building.Box{X0: b.X0 - wide, Y0: b.Y0, Z0: b.Z0 - wide, X1: b.X1 + wide, Y1: b.Y1, Z1: b.Z1 + wide})
+						continue
 					}
+					b.X0, b.Y0, b.Z0, b.X1, b.Y1, b.Z1 = b.X0-1, b.Y0-1, b.Z0-1, b.X1+1, b.Y1+1, b.Z1+1
+					if strings.Contains(s.ID, "ruined_portal") {
+						b.X0, b.Z0, b.X1, b.Z1, b.Y0 = b.X0-13, b.Z0-13, b.X1+13, b.Z1+13, b.Y0-10
+					}
+					if s.ID == "minecraft:ancient_city" {
+						b.X0, b.Y0, b.Z0, b.X1, b.Y1, b.Z1 = b.X0-16, b.Y0-16, b.Z0-16, b.X1+16, b.Y1+16, b.Z1+16 // its sculk grows that far
+					}
+					if strings.Contains(s.ID, "shipwreck") || strings.Contains(s.ID, "ocean_ruin") {
+						b.Y0, b.Y1 = math.MinInt32, math.MaxInt32 // they find their height later
+					}
+					r.others = append(r.others, b)
 				}
 			}
 		}
@@ -157,8 +172,21 @@ func (r region) has(x, y, z int32) bool {
 
 // forget makes all blocks of a chunk of the game that are not in the region the same as ours, and returns how many are left.
 func (r region) forget(want *oracle.Chunk, ours []uint16) (left int) {
+	here := func(l []building.Box) (in []building.Box) {
+		for _, b := range l {
+			if b.X1 >= want.X*16 && b.X0 <= want.X*16+15 && b.Z1 >= want.Z*16 && b.Z0 <= want.Z*16+15 {
+				in = append(in, b)
+			}
+		}
+		return in
+	}
+	of := region{here(r.mine), here(r.others)}
+	if len(of.mine) == 0 {
+		copy(want.States, ours)
+		return 0
+	}
 	for i := range want.States {
-		if r.has(want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15)) {
+		if of.has(want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15)) {
 			left++
 		} else {
 			want.States[i] = ours[i]

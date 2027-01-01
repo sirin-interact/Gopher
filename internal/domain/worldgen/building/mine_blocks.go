@@ -474,3 +474,9 @@ func (d *miner) support(x, y, z int32) {
 		}
 	}
 }
+
+// spawner puts one for a kind of mob.
+func (j *job) spawner(x, y, z int32, mob string) {
+	j.a.Set(x, y, z, j.p.known.spawner)
+	j.a.PutTile(x, y, z, cage(mob))
+}

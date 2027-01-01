@@ -107,6 +107,17 @@ type lane struct {
 // chunks at once.
 type Remote interface{ Parallel() int }
 
+// Mixed is implemented by a Remote that makes only some chunks outside of this process, and the others on the worker that asks for them.
+type Mixed interface {
+	Remote
+	Elsewhere(d *world.Dimension, p geom.ChunkPos) bool
+}
+
+// remote reports whether a chunk is made outside of this process.
+func (lv *level) remote(p geom.ChunkPos) bool {
+	return lv.parallel > 0 && (lv.mixed == nil || lv.mixed.Elsewhere(lv.Dim, p))
+}
+
 // loader reads, generates and lights chunks in the background, the closest first.
 type loader struct {
 	ctx     context.Context
@@ -374,7 +385,7 @@ func (l *loader) proceed(ctx context.Context, r *request, k *light.Worker, slice
 		return settle(k, slice)
 	}
 	r.fresh = true
-	if lv.parallel > 0 {
+	if lv.remote(p) {
 		l.send(r, errand{&l.making, lv.parallel, produce, settle})
 		return false
 	}

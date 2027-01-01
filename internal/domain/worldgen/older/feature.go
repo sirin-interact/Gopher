@@ -72,8 +72,13 @@ func feature(v any) (any, error) {
 			o[name] = v
 		}
 	}
-	if kind == "minecraft:random_patch" {
+	switch kind {
+	case "minecraft:random_patch", "minecraft:flower", "minecraft:no_bonemeal_flower": // three names of the same, as far as the land goes
 		return patch(o)
+	case "minecraft:tree":
+		return m, trunk(o)
+	case "minecraft:alter_ground":
+		return m, beneath(o)
 	}
-	return m, nil
+	return m, retell(kind, o)
 }

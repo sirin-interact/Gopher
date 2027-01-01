@@ -25,7 +25,7 @@ func worldgenOf(tb testing.TB, v string) string {
 // both have to come out the same. What is different or cannot be read is counted, and may not become more.
 func TestOlderFormsReadTheSame(t *testing.T) {
 	f := realFacts(t)
-	for v, least := range map[string][2]int{"26.3": {199, 221}, "26.2": {174, 189}, "26.1.2": {165, 178}, "1.21.11": {58, 56}} { // how many features and how many placed ones are the same
+	for v, least := range map[string][2]int{"26.3": {202, 224}, "26.2": {174, 189}, "26.1.2": {169, 183}, "1.21.11": {115, 115}} { // how many features and how many placed ones are the same
 		t.Run(v, func(t *testing.T) {
 			files, err := older.Open(olderFiles{worldgenOf(t, v)}, "minecraft:overworld")
 			if err != nil {
@@ -33,7 +33,7 @@ func TestOlderFormsReadTheSame(t *testing.T) {
 			}
 			for i, kind := range [2]string{"feature", "placed_feature"} {
 				now, then := realBook(t), NewBook(f, files)
-				now.angles = then.angles // how a sine is found is no part of the files
+				now.angles, now.old = then.angles, then.old // how a version finds a sine and counts steps is no part of its files
 				same, unread := 0, map[string][]string{}
 				var changed []string
 				names, _ := filepath.Glob(filepath.Join(worldgenOf(t, version), kind, "*.json"))

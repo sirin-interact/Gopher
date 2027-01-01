@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -93,6 +94,7 @@ type fluids struct {
 	low, tall  int32 // cells in height
 	spots      []spot
 	corners    []corner     // those of the chunk, by x, z and y
+	one        [1]float32   // for a value that is asked for alone
 	dice       random.Place // the stream of the spot that is made now
 	seaOf      []uint16     // of each height, what the sea is there
 	cells      []int32      // of each height, the layer of cells that holds it
@@ -350,13 +352,15 @@ func (f *fluids) find(x, y, z int32) fluid {
 
 // excluded reports whether a place is where no aquifer may be.
 func (f *fluids) excluded(x, y, z int32) bool {
-	here := f.r.exclusion.At(x, y, z) > 0
+	here := f.r.exclusion.IsPositive(x, y, z)
 	if f.w.near == 0 || (x|z)&3 == 0 {
 		return here
 	}
 	// The versions before 26.3 know the shape of the land only at every fourth block of the chunk that they make, up to the first one behind it. Everywhere else they compute it for
 	// the block itself: of 67 million blocks none is wrong so, 211 without that first one and 66 with a second. So the same spot may have a fluid for one chunk and none for its neighbour.
-	corner := f.r.exclusion.At(x&^3, y, z&^3) > 0
+	at := &f.one // the shape of the land at the corner is known already, and Fill finds it
+	f.r.exclusion.Fill(f.context, noise.Volume{X: x &^ 3, Y: y, Z: z &^ 3, SX: 1, SY: 1, SZ: 1, DX: 4, DY: 1, DZ: 4}, at[:])
+	corner := at[0] > 0
 	if corner == here {
 		return here
 	}

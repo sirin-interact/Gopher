@@ -13,6 +13,8 @@ type forms struct {
 	post                                                            *Set // what a wall has a post below
 	some                                                            *Set // all blocks that have a form
 	vines                                                           *Set
+	pods                                                            *Set // cocoa
+	sunken                                                          *Set // tall seagrass
 	tall                                                            *Set // the lower halves of plants of two blocks
 }
 
@@ -24,6 +26,8 @@ func (f *Facts) learnForms() {
 	k.snowy = f.Classes("GrassBlock", "MyceliumBlock", "SnowyBlock", "SnowyDirtBlock")
 	k.doors = f.Classes("DoorBlock", "WeatheringCopperDoorBlock")
 	k.vines = f.Classes("VineBlock")
+	k.pods = f.Classes("CocoaBlock")
+	k.sunken = f.Classes("TallSeagrassBlock")
 	k.tall = f.Classes("DoublePlantBlock", "TallFlowerBlock", "SmallDripleafBlock", "TallSeagrassBlock")
 	for b := range f.Data.States {
 		if f.Table.Get(registry.State(b), block.Half) != block.Lower {
@@ -73,6 +77,9 @@ func (a *Area) without(s State) State {
 // FitSide returns the form of a block after something at one of its sides has changed.
 func (a *Area) FitSide(s State, x, y, z int32, side geom.Face) State {
 	if n := a.needs[a.Block(s)]; n != nil && !n(a, s, x, y, z) {
+		if a.forms.sunken.Has(s) {
+			return a.Air // four of four whose lower half a root of a mangrove took left a hole in the water (swamps of 26.3, src/measure/old_trace.py of the oracle)
+		}
 		return a.without(s)
 	}
 	k := &a.forms

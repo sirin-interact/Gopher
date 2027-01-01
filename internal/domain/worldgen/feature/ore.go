@@ -25,6 +25,7 @@ type ore struct {
 	picky   bool  // a target tells kinds of air apart
 	table   table // by state, the state that a target leaves for it; nil when a target is not a plain set of states
 	angles  angle.Way
+	old     bool // the version is one before 26.4: see byBall, and the box of reachesGround is one block wider
 }
 
 // table gives the state that a target leaves for every state of the blocks that it holds, or none. It is made when the JSON is read.
@@ -82,7 +83,7 @@ func (a *Area) besideAir(x, y, z int32) bool {
 }
 
 func (b *Book) ore(o *object) (Feature, error) {
-	f := &ore{angles: b.angles, size: o.integer("size"), discard: float32(o.number("discard_chance_on_air_exposure"))}
+	f := &ore{angles: b.angles, old: b.old, size: o.integer("size"), discard: float32(o.number("discard_chance_on_air_exposure"))}
 	for _, raw := range o.list("targets") {
 		t := open(raw, "")
 		f.targets = append(f.targets, oreTarget{b.ruleOf(t, "target"), b.stateOf(t, "state")})
@@ -131,12 +132,16 @@ func (f *ore) reachesGround(a *Area, x, y, z int32) bool {
 	thick := (f.size + 8 + 15) / 16 // half of (2*size/16 + 1), rounded up
 	reach := (f.size+7)/8 + thick
 	limit := y - 2 - thick
+	end := reach // how far the box goes to the south and the east
+	if f.old {
+		end++ // src/measure/old_most.sh of the oracle: 1,993 wrong blocks of ore in four places with it, 8,000 without
+	}
 	if limit <= a.Height(FloorOfGround, x, z) {
 		return true
 	}
 	// The rest of the box is read as the heights of the chunks lie in memory: a row of one chunk at a time.
-	for pz := z - reach; pz < z+reach; pz++ {
-		for px := x - reach; px < x+reach; {
+	for pz := z - reach; pz < z+end; pz++ {
+		for px := x - reach; px < x+end; {
 			c := a.chunk(px, pz)
 			if c == nil {
 				if limit <= a.Bottom {
@@ -145,7 +150,7 @@ func (f *ore) reachesGround(a *Area, x, y, z int32) bool {
 				px++
 				continue
 			}
-			at, left, right := (pz&15)<<4, max(px, c.X<<4), min((c.X+1)<<4, x+reach)
+			at, left, right := (pz&15)<<4, max(px, c.X<<4), min((c.X+1)<<4, x+end)
 			if slices.Max(c.Heights[FloorOfGround][at|int32(left&15):at|int32((right-1)&15)+1]) >= limit {
 				return true
 			}
@@ -162,16 +167,22 @@ const (
 
 type ball struct{ x, y, z, r float64 }
 
+// holds reports whether another ball lies inside of this one.
+func (b *ball) holds(c *ball) bool {
+	dx, dy, dz, wider := b.x-c.x, b.y-c.y, b.z-c.z, b.r-c.r
+	return wider >= 0 && float64(wider*wider) > float64(dx*dx)+float64(dy*dy)+float64(dz*dz)
+}
+
 // blob is the memory for one of them.
 type blob struct {
-	balls   [maxOre]ball
+	balls   [maxOre]ball              // of which only byBall reads all
 	columns [oreWide * oreWide]uint64 // by x and z, a bit for each y
 }
 
 func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	turn := float64(r.Float() * float32(math.Pi))
 	reach := float64(f.size) / 8
-	dx, dz := math.Sin(turn)*reach, math.Cos(turn)*reach
+	dx, dz := random.Sine(turn)*reach, random.Cosine(turn)*reach
 	y0, y1 := float64(y+r.IntN(3)-2), float64(y+r.IntN(3)-2)
 	b := &a.blob // every column of the last blob was zeroed again after it
 	if !f.reachesGround(a, x, y, z) {
@@ -186,6 +197,7 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 		c := ball{float64(x) + dx - 2*dx*float64(t), y0 + (y1-y0)*float64(t), float64(z) + dz - 2*dz*float64(t), (thick + 1) / 2}
 		pa, pb := int32(math.Floor(c.x-c.r))-x0, int32(math.Floor(c.x+c.r))-x0
 		qa, qb := int32(math.Floor(c.z-c.r))-z0, int32(math.Floor(c.z+c.r))-z0
+		b.balls[k] = c
 		xa, xb, za, zb = min(xa, pa), max(xb, pb), min(za, qa), max(zb, qb)
 		ya, yb := int32(math.Floor(c.y-c.r)), int32(math.Floor(c.y+c.r))
 		for p := pa; p <= pb; p++ {
@@ -218,6 +230,12 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	if xa > xb {
 		return false // no ball reached over a column
 	}
+	if f.old && f.discard > 0 && f.discard < 1 {
+		for p := xa; p <= xb; p++ {
+			clear(b.columns[p*oreWide+za : p*oreWide+zb+1])
+		}
+		return f.byBall(a, r, b, x0, low, z0)
+	}
 	if f.plain() {
 		f.fill(a, r, b, x0, low, z0, xa, xb, za, zb, &some)
 		return some
@@ -231,6 +249,44 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 				}
 			}
 			*at = 0
+		}
+	}
+	return some
+}
+
+// byBall puts the blocks of one ball after the other, each by x, y and z, as the versions before 26.4 do. A ball that lies inside of a later one is left out, so that its
+// blocks come with that one. Both matter for ores of which some blocks beside air are left out by luck: src/measure/old_ore2.py of the oracle has 2,304 veins in rock full
+// of holes, all right so, 200 of the first 200 against 170 and less with another order and 179 with all balls. The columns of the blob have to be empty, and are so again.
+func (f *ore) byBall(a *Area, r random.Source, b *blob, x0, low, z0 int32) bool {
+	some, balls := false, b.balls[:f.size]
+	for i, c := range balls {
+		if slices.ContainsFunc(balls[i+1:], func(d ball) bool { return d.holds(&c) }) {
+			continue
+		}
+		pa, pb := int32(math.Floor(c.x-c.r)), int32(math.Floor(c.x+c.r))
+		ya, yb := int32(math.Floor(c.y-c.r)), int32(math.Floor(c.y+c.r))
+		qa, qb := int32(math.Floor(c.z-c.r)), int32(math.Floor(c.z+c.r))
+		for px := pa; px <= pb; px++ {
+			u := (float64(px) + 0.5 - c.x) / c.r
+			if u *= u; u >= 1 {
+				continue
+			}
+			for h := max(ya, a.Bottom); h <= min(yb, a.Top-1); h++ {
+				for pz := qa; pz <= qb; pz++ {
+					w := (float64(pz) + 0.5 - c.z) / c.r
+					at, bit := &b.columns[(px-x0)*oreWide+pz-z0], uint64(1)<<(h-low)
+					if *at&bit != 0 || !inside(h, u+w*w, c.y, c.r) {
+						continue
+					}
+					*at |= bit
+					some = f.put(a, r, px, h, pz) || some
+				}
+			}
+		}
+	}
+	for _, c := range b.balls[:f.size] {
+		for px := int32(math.Floor(c.x - c.r)); px <= int32(math.Floor(c.x+c.r)); px++ {
+			clear(b.columns[(px-x0)*oreWide+int32(math.Floor(c.z-c.r))-z0 : (px-x0)*oreWide+int32(math.Floor(c.z+c.r))-z0+1])
 		}
 	}
 	return some
@@ -334,7 +390,7 @@ func worldBits(from, to int32) uint64 {
 
 // keep reports whether a block that a target holds stays: the chance of leaving it out is drawn, then the block is looked at.
 func (f *ore) keep(r random.Source, a *Area, x, y, z int32) bool {
-	return (f.discard >= 1 || r.Float() >= f.discard) || !a.besideAir(x, y, z)
+	return f.discard < 1 && r.Float() >= f.discard || !a.besideAir(x, y, z)
 }
 
 // rise finds the heights of a column again after the lowest block that may change, the ground of the blob, was looked at.

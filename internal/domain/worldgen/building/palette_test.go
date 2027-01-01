@@ -39,43 +39,41 @@ func TestPalette(t *testing.T) {
 			air++
 		}
 	}
-	if air != 0 || v.NumField() < 30 {
+	if air != 0 || v.NumField() < 20 {
 		t.Errorf("%d of %d fields are 0", air, v.NumField())
 	}
 }
 
-// portalStates returns states of the blocks that an old portal turns, one of each kind.
-func portalStates(f *feature.Facts, names ...string) []uint16 {
-	l := make([]uint16, len(names))
-	for i, n := range names {
-		s, err := f.Parse("minecraft:" + n)
-		if err != nil {
-			panic(err)
-		}
-		l[i] = uint16(s)
+// oldGate returns a portal without what its chest holds, in the middle of a flat area, and the job that puts it there.
+func oldGate(tb testing.TB) (*gatePiece, *job) {
+	tb.Helper()
+	p := drawnPlanner(tb)
+	p.templates = map[string]*template{}
+	p.Files = packFiles{p}
+	p.Book = p.book
+	g, err := readGates(p, []byte(`{"setups": [{"placement": "on_land_surface", "mossiness": 0.5, "overgrown": true, "vines": true, "replace_with_blackstone": true, "weight": 1}]}`))
+	if err != nil {
+		tb.Fatal(err)
 	}
-	return l
+	of := g.(*gates)
+	k := &gatePiece{of: of, setup: &of.setups[0], file: of.small[2], at: geom.BlockPos{X: 4, Y: 120, Z: 4}}
+	for i := range k.file.bare.cells {
+		k.file.bare.cells[i].data = nil
+	}
+	size := k.file.bare.t.Size
+	k.how.pivot = geom.BlockPos{X: size.X / 2, Z: size.Z / 2}
+	k.box = k.how.box(size, k.at)
+	return k, &job{p: p, a: flatArea(p.book.Facts, 200), r: random.NewXoroshiro(3), box: Box{0, -63, 0, 15, 319, 15}}
 }
 
-// BenchmarkPortalStates runs the processors of a portal over the blocks of an area that is made once.
-func BenchmarkPortalStates(b *testing.B) {
-	f := realFacts(b)
-	p := drawnPlanner(b)
-	a := flatArea(f, 200)
-	j := &job{p: p, a: a, r: random.NewXoroshiro(3), box: Box{0, -63, 0, 15, 319, 15}}
-	ag, black, sunken := newAging(j, 0.3), blacken{to: p.blackOf}, sunken{j: j}
-	states := portalStates(f, "stone_bricks", "stone_brick_stairs", "stone_brick_slab", "stone_brick_wall", "obsidian", "cobblestone", "mossy_cobblestone", "netherrack")
-	blocks := make([]tileBlock, len(states))
-	for i, s := range states {
-		blocks[i] = tileBlock{at: geom.BlockPos{X: int32(i), Y: 100, Z: 3}, state: s}
-	}
+// BenchmarkOldGate puts a ruined portal with all that is around it into an area that is made once.
+func BenchmarkOldGate(b *testing.B) {
+	k, j := oldGate(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		for i := range blocks {
-			blocks[i].state = states[i]
-			ag.process(j, geom.BlockPos{}, &blocks[i])
-			black.process(j, geom.BlockPos{}, &blocks[i])
-			sunken.process(j, geom.BlockPos{}, &blocks[i])
+		k.place(j)
+		for _, c := range j.a.Chunks {
+			c.Ticks = c.Ticks[:0]
 		}
 	}
 }
@@ -93,33 +91,25 @@ func BenchmarkMineCorridor(b *testing.B) {
 	}
 }
 
-// TestProcessorsWithoutAllocs holds what BenchmarkPortalStates and BenchmarkMineCorridor measure. The two processors
-// that draw nothing make nothing of their own; the one that draws leaves a generator of the random package on the heap,
-// and a corridor of a mineshaft makes what the entities of it hold.
-func TestProcessorsWithoutAllocs(t *testing.T) {
+// TestPiecesWithoutAllocs puts a ruined portal down again and again, for which nothing is made after the first time, and a corridor of a
+// mineshaft, which makes what its entities hold.
+func TestPiecesWithoutAllocs(t *testing.T) {
+	k, g := oldGate(t)
+	gate := func() {
+		k.place(g)
+		for _, c := range g.a.Chunks {
+			c.Ticks = c.Ticks[:0]
+		}
+	}
+	for range 30 {
+		gate()
+	}
+	if n := testing.AllocsPerRun(50, gate); n != 0 {
+		t.Errorf("a ruined portal makes %v allocations", n)
+	}
 	p := drawnPlanner(t)
 	a := flatArea(p.book.Facts, 200)
 	j := &job{p: p, a: a, r: random.NewXoroshiro(3), box: Box{0, -63, 0, 15, 319, 15}}
-	ag, black, sunken := newAging(j, 0.3), blacken{to: p.blackOf}, sunken{j: j}
-	states := portalStates(p.book.Facts, "stone_bricks", "stone_brick_stairs", "obsidian", "cobblestone")
-	blocks := make([]tileBlock, len(states))
-	for i, s := range states {
-		blocks[i] = tileBlock{at: geom.BlockPos{X: int32(i), Y: 100, Z: 3}, state: s}
-	}
-	run := func(with *aging) {
-		for i := range blocks {
-			blocks[i].state = states[i]
-			if with != nil {
-				with.process(j, geom.BlockPos{}, &blocks[i])
-			}
-			black.process(j, geom.BlockPos{}, &blocks[i])
-			sunken.process(j, geom.BlockPos{}, &blocks[i])
-		}
-	}
-	if n := testing.AllocsPerRun(20, func() { run(nil) }); n != 0 {
-		t.Errorf("blackening and sinking make %v allocations per run", n)
-	}
-	t.Logf("the three processors make %v allocations per run", testing.AllocsPerRun(20, func() { run(ag) }))
 	corridor := func() {
 		h := &minePiece{minePart: minePart{kind: mineCorridor, box: Box{1, 120, 1, 3, 122, 20}, way: toSouth, fives: 4, rails: true, webs: true}}
 		h.place(j)

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // adorn sets a block that belongs to a tree without being wood or leaves.
@@ -95,7 +96,8 @@ func (a *Area) settle() {
 // refit gives a block the form that one of its sides asks for, and wakes it when it is of a kind that looks around by itself.
 func (a *Area) refit(x, y, z int32, side geom.Face) {
 	s := a.Get(x, y, z)
-	if (a.needs[a.Block(s)] != nil || a.forms.some.Has(s)) && !(side == geom.Down && a.forms.vines.Has(s)) { // vines do not mind what is below them
+	// Vines do not mind what is below them, and cocoa only minds the side that it hangs on: a pod beside the soil below a trunk stays, as both belong to the tree.
+	if (a.needs[a.Block(s)] != nil || a.forms.some.Has(s)) && !(side == geom.Down && a.forms.vines.Has(s)) && !(a.forms.pods.Has(s) && side != a.facing(s)) {
 		if to := a.FitSide(s, x, y, z, side); to != s {
 			a.Set(x, y, z, to)
 			s = to
@@ -111,6 +113,11 @@ func (a *Area) refit(x, y, z int32, side geom.Face) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.heart.Has(s) { // 3247 hearts with something else at one side or more wake up, 785 with their own tree on all sides do not (pale_heart4.py)
+		a.Later(x, y, z, false, a.Block(s), 0)
+	}
+	// World jigwait, jig53.py: 8,100 blocks of five kinds that fall beside leaves, logs and the dirt under them all wake up, and so do 1,500 paths
+	// with leaves or dirt above. Not measured: other parts of trees above a path.
+	if a.falls.Has(s) || side == geom.Up && a.paths.Has(s) && a.Is(a.near(x, y, z, side), registry.FullCollision) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.Fluid(s).Amount > 0 {

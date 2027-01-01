@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -106,7 +107,7 @@ func makeBiomeSet(biomes []uint16) *Set {
 // Tile is what a block holds, such as the loot of a chest.
 type Tile struct {
 	X, Y, Z int32
-	Data    *nbt.Compound
+	Data    *nbt.Compound // nil for what a block of its kind holds when it is new
 }
 
 // Tick is a block or fluid that wants to be looked at when the chunk is part of the world.
@@ -128,12 +129,14 @@ type Area struct {
 	Chunks      [9]*Chunk
 	Oldest      bool                                      // the world draws its numbers from the oldest generator, as the nether and the end do
 	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
+	Scrambled   int64                                     // what climate.Scramble makes of the seed, for versions whose chunks keep biomes of cubes
+	Bright      bool                                      // every place counts as lit by the sky while the land is made, also in caves: in the overworld before 26.4
 
 	visits []*visit // that nobody uses now
 	blob   blob
 	grown  grown
-	coins  random.Place // of this chunk, once the first was thrown
-	thrown bool
+	shared random.Place // see Shared
+	begun  bool
 
 	charges []sculkCharge // of a patch of sculk, used again
 
@@ -252,8 +255,11 @@ func (a *Area) Set(x, y, z int32, s State) bool {
 	at := &c.States[(y-a.Bottom)<<8|column]
 	before := *at
 	*at = s
-	if a.Tall[before] && len(c.Tiles) > 0 && a.Block(before) != a.Block(s) {
+	if (a.Tall[before] || a.Tall[s]) && a.Block(before) != a.Block(s) {
 		c.dropTile(x, y, z)
+		if a.Tall[s] {
+			c.Tiles = append(c.Tiles, Tile{X: x, Y: y, Z: z}) // it holds what every new one does, until PutTile gives it more
+		}
 	}
 	was, now := a.counts(before), a.counts(s)
 	for differ := (was ^ now) & living; differ != 0; differ &= differ - 1 {
@@ -293,9 +299,14 @@ func (a *Area) Tile(x, y, z int32) *nbt.Compound {
 	return nil
 }
 
-// PutTile gives a block what it holds.
+// PutTile gives a block what it holds, which takes the name of its kind from the block when it has none. Without data it holds
+// what every new one does.
 func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
 	if c := a.chunk(x, z); c != nil {
+		// Files of structures and lists of changes may leave it out. A name that is there stays, as a block may hold what one before it did.
+		if kind := a.Data.Blocks[a.Block(a.Get(x, y, z))].Entity; data != nil && !data.Has("id") && kind != registry.None {
+			data = data.Copy().Put("id", string(a.Data.Reg["minecraft:block_entity_type"].Key(kind))) // a copy, as it may belong to many
+		}
 		c.dropTile(x, y, z)
 		c.Tiles = append(c.Tiles, Tile{x, y, z, data})
 	}
@@ -352,11 +363,20 @@ func (a *Area) Height(kind int, x, z int32) int32 {
 	return c.Heights[kind][z&15<<4|x&15]
 }
 
-// Biome returns the number of the biome of a place. Places above and below the world have that of the nearest block.
+// Biome returns the number of the biome of a place. Places above and below the world have that of the nearest block. In versions that keep biomes for cubes only, they
+// have that of the nearest cube for their own height: src/measure/old_who.py of the oracle has 32 wrong blocks of emerald, whose places go up to 480, in 15 areas of 26.3
+// with the nearest block, and none so.
 func (a *Area) Biome(x, y, z int32) uint16 {
 	c := a.chunk(x, z)
 	if c == nil {
 		return 0
+	}
+	if c.Cubes != nil && (y < a.Bottom || y >= a.Top) {
+		qx, qy, qz := climate.Zoom(a.Scrambled, x, y, z)
+		if by := a.chunk(qx<<2, qz<<2); by != nil && by.Cubes != nil {
+			qy = min(max(qy, a.Bottom>>2), a.Top>>2-1) - a.Bottom>>2
+			return by.Cubes[qy<<4|qz&3<<2|qx&3]
+		}
 	}
 	y = min(max(y, a.Bottom), a.Top-1)
 	return c.Biomes[(y-a.Bottom)<<8|z&15<<4|x&15]

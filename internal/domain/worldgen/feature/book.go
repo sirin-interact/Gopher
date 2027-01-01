@@ -31,13 +31,18 @@ type Book struct {
 	placed   map[string]*Placed
 	reading  map[string]bool // to notice a feature that contains itself
 	angles   angle.Way       // how the version of the files finds the sine of an angle
+	old      bool            // the files are of a version before 26.4
+	coded    bool            // the files are of a version before 26.3, when more was code
 }
 
 // NewBook starts with no feature.
 func NewBook(f *Facts, files Files) *Book {
 	b := &Book{Facts: f, files: files, features: map[string]Feature{}, placed: map[string]*Placed{}, reading: map[string]bool{}}
 	if a, ok := files.(interface{ Angles() angle.Way }); ok {
-		b.angles = a.Angles()
+		b.angles, b.old = a.Angles(), true
+	}
+	if d, ok := files.(interface{ Doubles() bool }); ok {
+		b.coded = d.Doubles()
 	}
 	return b
 }
