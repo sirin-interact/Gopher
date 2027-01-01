@@ -2,6 +2,7 @@ package game
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -415,4 +416,14 @@ func TestNobodyJoinsWithoutLand(t *testing.T) {
 			t.Error("the land is not there")
 		}
 	})
+}
+
+func TestForcedChunksAreThereAtOnce(t *testing.T) {
+	d := newDisk(testData())
+	d.slow(isFar, func() { time.Sleep(300 * time.Millisecond) })
+	r := start(t, d, nil)
+	r.must(fmt.Sprintf("forceload add %d %d", far.X, far.Z))
+	if said := r.run(fmt.Sprintf("setblock %d 5 %d minecraft:stone", far.X, far.Z)); strings.Contains(said, "unloaded") || strings.Contains(said, "not loaded") {
+		t.Errorf("the next command finds no chunk: %s", said)
+	}
 }
