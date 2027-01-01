@@ -2,7 +2,6 @@ package publish
 
 import (
 	"math"
-	"math/bits"
 	"sort"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -25,16 +24,20 @@ const (
 
 // Viewer is what one client sees. Its methods belong to the tick goroutine.
 type Viewer struct {
-	p     *Publisher
-	link  port.Link
-	body  *entity.Entity
-	level *level
-	own   *tracked
-	index int // in Publisher.viewers
+	p      *Publisher
+	link   port.Link
+	body   *entity.Entity
+	level  *level
+	own    *tracked
+	index  int // in Publisher.viewers
+	group  *viewGroup
+	member int // in group.members
 
 	view    int32
 	alive   int32 // chunks around the player that run, 0 for as many as the level has
 	area    area
+	before  area // at the previous publish
+	y       float64
 	order   []geom.ChunkPos
 	sent    chunkSet
 	next    int // everything before this place in order was sent
@@ -135,15 +138,12 @@ func (v *Viewer) Leave() {
 	v.catchUp()
 	w := &v.p.workers[0]
 	w.removed = w.removed[:0]
-	for i, word := range v.seen {
-		for ; word != 0; word &= word - 1 {
-			t := l.bySlot[i*64+bits.TrailingZeros64(word)]
-			w.removed = append(w.removed, int32(t.id))
-			if v.p.Asks {
-				v.sights = append(v.sights, Sight{Entity: t.entity})
-			}
+	v.eachSeen(func(t *tracked) {
+		w.removed = append(w.removed, int32(t.id))
+		if v.p.Asks {
+			v.sights = append(v.sights, Sight{Entity: t.entity})
 		}
-	}
+	})
 	if len(w.removed) > 0 {
 		w.removing = out.RemoveEntities{IDs: w.removed}
 		v.Send(&w.removing)
@@ -156,9 +156,12 @@ func (v *Viewer) Leave() {
 
 func (v *Viewer) detach() {
 	l := v.level
+	v.leaveAudience()
+	v.before = area{}
 	v.area.each(l.unwatch)
 	clear(v.sent.bits)
 	clear(v.old.bits)
+	v.eachSeen(func(t *tracked) { t.watchers.set(v.index, false) })
 	clear(v.seen)
 	if v.own != nil {
 		v.own.owner, v.own = nil, nil
@@ -295,7 +298,8 @@ func (v *Viewer) follow() {
 		})
 		v.order = v.p.orderOf(to.radius)
 	}
-	v.area, v.next, v.turned = to, 0, true
+	v.area, v.next = to, 0
+	v.joinAudience()
 	if len(w.out) > 0 {
 		v.queueOwn(w.out)
 	}
@@ -332,26 +336,40 @@ func (w *worker) serve(v *Viewer) {
 	if l == nil {
 		return
 	}
-	if v.turned || l.limited {
+	if v.turned {
 		w.review(v)
 		v.turned = false
-	}
-	w.sounds(v, l.ahead)
-	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
-	lowest := v.area.center.Z - v.area.radius
-	for _, c := range l.active[l.firstAt(lowest):] {
-		if c.pos.Z > v.area.center.Z+v.area.radius {
-			break
+	} else {
+		if v.area != v.before {
+			w.shift(v)
 		}
-		if v.Has(c.pos) {
+		if v.y != v.body.Body.Pos.Y {
+			l.limited.each(v.area, func(c *cell) {
+				if v.sent.has(c.pos) {
+					w.heights(v, c.limited)
+				}
+			})
+		} else {
+			l.vertical.each(v.area, func(c *cell) {
+				if v.sent.has(c.pos) {
+					w.heights(v, c.vertical)
+				}
+			})
+		}
+	}
+	v.before, v.y = v.area, v.body.Body.Pos.Y
+	w.sounds(v, &l.ahead, v.group.ahead)
+	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
+	l.active.each(v.area, func(c *cell) {
+		if v.sent.has(c.pos) {
 			if c.again && !v.old.has(c.pos) {
 				v.old.add(c.pos)
 				v.again++
 			}
 			w.cell(v, c, 0)
 		}
-	}
-	w.sounds(v, l.nearby)
+	})
+	w.sounds(v, &l.nearby, v.group.nearby)
 	if own := v.own; own != nil && own.cell != nil {
 		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
 	}
@@ -400,14 +418,6 @@ func (w *worker) acknowledge(seq int32) {
 	w.out = w.append(w.out, &w.ack)
 }
 
-func (w *worker) sounds(v *Viewer, list []nearby) {
-	for i := range list {
-		if n := &list[i]; n.concerns(v.body) {
-			w.out = append(w.out, v.level.sounds[n.from:n.to]...)
-		}
-	}
-}
-
 func (w *worker) flush(v *Viewer) {
 	if len(w.out) > 0 {
 		v.queueOwn(w.out)
@@ -421,21 +431,75 @@ func (w *worker) review(v *Viewer) {
 	if len(v.waits) > 0 {
 		v.lose()
 	}
-	for i, word := range v.seen {
-		for ; word != 0; word &= word - 1 {
-			t := l.bySlot[i*64+bits.TrailingZeros64(word)]
-			if !v.wants(t) && (t.cell != nil || !v.Has(t.last.pos)) {
-				w.hide(v, t)
-			}
+	v.eachSeen(func(t *tracked) {
+		if !v.wants(t) && (t.cell != nil || !v.Has(t.last.pos)) {
+			w.hide(v, t)
 		}
-	}
-	v.area.each(func(p geom.ChunkPos) {
-		if v.sent.has(p) {
-			for _, t := range l.cells[p].list {
+	})
+	l.occupied.each(v.area, func(c *cell) {
+		if v.sent.has(c.pos) {
+			for _, t := range c.list {
 				w.show(v, t)
 			}
 		}
 	})
+}
+
+// shift deals only with the old view. New chunks introduce their entities
+// when sent. A retained chunk can only gain or lose the reach tiers between
+// its old and new distances. The cell itself handles arrivals and departures.
+func (w *worker) shift(v *Viewer) {
+	if len(v.waits) > 0 {
+		v.lose()
+	}
+	v.level.occupied.each(v.before, func(c *cell) {
+		if !v.area.has(c.pos) {
+			for _, t := range c.list {
+				if v.seen.has(t.slot) {
+					w.hide(v, t)
+				}
+			}
+			for _, t := range c.left {
+				if v.seen.has(t.slot) && !v.wants(t) {
+					w.hide(v, t)
+				}
+			}
+			return
+		}
+		if !v.sent.has(c.pos) {
+			return
+		}
+		old, now := distance(v.before.center, c.pos), distance(v.area.center, c.pos)
+		if old == now {
+			return
+		}
+		first := sort.Search(len(c.list), func(i int) bool { return c.list[i].reach < max(old, now) })
+		for _, t := range c.list[first:] {
+			if t.reach < min(old, now) {
+				break
+			}
+			if now < old {
+				w.show(v, t)
+			} else if v.seen.has(t.slot) {
+				w.hide(v, t)
+			}
+		}
+	})
+}
+
+func (w *worker) heights(v *Viewer, list []*tracked) {
+	for _, t := range list {
+		if !v.near(t) {
+			if v.seen.has(t.slot) {
+				w.hide(v, t)
+			}
+			if len(v.waits) > 0 && v.waits[t.entity.UUID].t == t {
+				delete(v.waits, t.entity.UUID)
+			}
+		} else {
+			w.show(v, t)
+		}
+	}
 }
 
 func (w *worker) show(v *Viewer, t *tracked) {
@@ -443,11 +507,13 @@ func (w *worker) show(v *Viewer, t *tracked) {
 		return
 	}
 	v.seen.add(t.slot)
+	t.watchers.set(v.index, true)
 	w.out = append(w.out, w.introduction(v.level, t)...)
 }
 
 func (w *worker) hide(v *Viewer, t *tracked) {
 	v.seen.remove(t.slot)
+	t.watchers.set(v.index, false)
 	w.removed = append(w.removed, int32(t.id))
 	if v.p.Asks {
 		v.sights = append(v.sights, Sight{Entity: t.entity})
@@ -461,10 +527,14 @@ func (w *worker) cell(v *Viewer, c *cell, from int) {
 	}
 	d := distance(v.area.center, c.pos)
 	end := c.upTo(d)
-	if !v.level.limited && len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
+	check := c.list
+	if len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
+		check = c.limited
+	}
+	if len(check) == 0 {
 		w.out = append(w.out, c.frame[from:end]...)
 	} else {
-		w.part(v, c, d, from, end)
+		w.part(v, c, check, d, from, end)
 	}
 	if len(v.waits) > 0 && len(c.left) > 0 {
 		v.lose()
@@ -483,8 +553,8 @@ func (w *worker) cell(v *Viewer, c *cell, from int) {
 }
 
 // part copies the frame of a cell around the entities that are none of the viewer's business.
-func (w *worker) part(v *Viewer, c *cell, d int32, from, end int) {
-	for _, t := range c.list {
+func (w *worker) part(v *Viewer, c *cell, check []*tracked, d int32, from, end int) {
+	for _, t := range check {
 		if t.reach < d {
 			break
 		}
@@ -569,10 +639,6 @@ func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 		v.queueChunk(f, raw)
 	}
 	return true
-}
-
-func (l *level) firstAt(z int32) int {
-	return sort.Search(len(l.active), func(i int) bool { return l.active[i].pos.Z >= z })
 }
 
 func (n *nearby) concerns(b *entity.Entity) bool {
