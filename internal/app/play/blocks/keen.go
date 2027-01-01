@@ -35,15 +35,3 @@ func (l *level) overhear(what registry.ID, radius int32, at geom.Vec3, by being,
 		}
 	}
 }
-
-// keenAround adds the chunks around those beings to the audience of a level.
-func (l *level) keenAround() {
-	for _, e := range l.b.env.Beings.Keen(l.Level) {
-		at := block.At(e.Body.Pos).Chunk()
-		for x := at.X - 1; x <= at.X+1; x++ {
-			for z := at.Z - 1; z <= at.Z+1; z++ {
-				l.audience[geom.ChunkPos{X: x, Z: z}] = true
-			}
-		}
-	}
-}
