@@ -281,6 +281,15 @@ final class PlayerChecks {
         core.extras().answers.clear();
     }
 
+    /** With the official code on board, CraftPlayer asks the stand-in. */
+    public static void playersWhoAreHereAreSavedForPlugins() {
+        for (Runnable save : List.<Runnable>of(() -> gopher.nms.StandIns.saveData(player("Alice")), Bukkit::savePlayers)) {
+            core.extras().orders.remove("save");
+            save.run();
+            holds(core.extras().orders.containsKey("save"), "saved");
+        }
+    }
+
     /** The core knows whoever sends a command from outside by a number below that of the console. */
     public static void answersReachThoseOutside() {
         CommandSender sender = LiveModule.senderOf(-7);

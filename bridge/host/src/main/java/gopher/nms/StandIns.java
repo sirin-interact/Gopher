@@ -8,6 +8,7 @@ import static gopher.nms.Official.type;
 
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
+import gopher.live.player.RarePlayer;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
@@ -91,9 +92,13 @@ public final class StandIns {
         }
     }
 
-    /** Only what has changed goes into the file. An official player does not know everything that is there. */
+    /** Only what has changed goes into the file of somebody who is away. An official player does not know everything that is there. */
     public static void saveData(Object player) {
         HostPlayer host = (HostPlayer) player;
+        if (Bukkit.getPlayer(host.getUniqueId()) == host) {
+            RarePlayer.saveData(host);
+            return;
+        }
         Compound before;
         synchronized (LOADED) {
             before = LOADED.get(host.official());
