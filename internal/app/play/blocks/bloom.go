@@ -228,14 +228,24 @@ func statueMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block
 // feedSpread lets a plant put another one beside it.
 func feedSpread(l *level, p pos, s state, by Player) bool { return l.sproutBeside(p, s, s, by) }
 
+const roomAsked = 775 // the only protocol in which dry grass and berry bushes take no bone meal below other blocks
+
+func (l *level) feedsBelow(above pos) bool {
+	return l.b.data.Version.Protocol != roomAsked || l.b.table.Any(l.get(above), registry.Air)
+}
+
+func feedBerries(l *level, p pos, s state, by Player) bool {
+	return l.feedsBelow(block.Next(p, geom.Up)) && feedOne(l, p, s, by)
+}
+
 func feedDryGrass(l *level, p pos, s state, by Player) bool {
 	tall, ok := l.b.table.Find("minecraft:tall_dry_grass")
-	return ok && l.fertilized(p, s, by, Change{p, tall})
+	return ok && l.feedsBelow(block.Next(p, geom.Up)) && l.fertilized(p, s, by, Change{p, tall})
 }
 
 func feedTallDryGrass(l *level, p pos, s state, by Player) bool {
 	short, ok := l.b.table.Find("minecraft:short_dry_grass")
-	return ok && l.sproutBeside(p, s, short, by)
+	return ok && l.feedsBelow(block.Next(p, geom.Up)) && l.sproutBeside(p, s, short, by)
 }
 
 func (l *level) sproutBeside(p pos, s, sprout state, by Player) bool {

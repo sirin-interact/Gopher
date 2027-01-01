@@ -469,21 +469,13 @@ func (l *level) growSapling(p pos, s state, by Player) result {
 
 // growAnyTree looks for four saplings in a square first. They wait for room together: none of them becomes a small tree.
 func (l *level) growAnyTree(p pos, s state, by Player) result {
-	kinds := saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:"))]
-	waits := false
-	for x := int32(0); x >= -1 && len(kinds.square) > 0; x-- {
-		for z := int32(0); z >= -1; z-- {
-			square := l.square(block.Add(p, x, 0, z), s)
-			if square == nil {
-				continue
-			}
-			if r := l.growTree(p, square, s, kinds.square, by); r != passed {
-				return r
-			}
-			waits = true
+	kinds, squares := l.treesOf(s), l.squares(p, s)
+	for _, square := range squares {
+		if r := l.growTree(p, square, s, kinds.square, by); r != passed {
+			return r
 		}
 	}
-	if waits {
+	if len(squares) > 0 {
 		return passed
 	}
 	kind := kinds.alone
@@ -507,6 +499,20 @@ func (l *level) flowerNear(p pos) bool {
 	return false
 }
 
+func (l *level) treesOf(sapling state) trees {
+	return saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(sapling)].Key), "minecraft:"))]
+}
+
+// squares are the four saplings around p that a large tree can take, in up to four ways.
+func (l *level) squares(p pos, s state) (found [][]pos) {
+	for i := int32(0); i < 4 && len(l.treesOf(s).square) > 0; i++ {
+		if square := l.square(block.Add(p, -(i>>1), 0, -(i&1)), s); square != nil {
+			found = append(found, square)
+		}
+	}
+	return found
+}
+
 func (l *level) square(corner pos, s state) []pos {
 	places := make([]pos, 0, 4)
 	for x := range int32(2) {
@@ -525,8 +531,13 @@ func feedSapling(l *level, p pos, s state, by Player) bool {
 	if l.b.table.Is(s, block.Hanging) {
 		return feedOne(l, p, s, by)
 	}
+	if kinds := l.treesOf(s); l.b.data.Version.Protocol >= lonelyRefuse && len(kinds.alone) == 0 && len(kinds.square) > 0 && len(l.squares(p, s)) == 0 {
+		return false
+	}
 	return !l.chance(0.45) || l.growSapling(p, s, by) != refused
 }
+
+const lonelyRefuse = 777 // first protocol in which saplings that grow in squares only take no bone meal without their square
 
 func randomMushroom(l *level, p pos, s state) {
 	if !l.oneIn(25) {

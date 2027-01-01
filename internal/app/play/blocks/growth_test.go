@@ -416,6 +416,106 @@ func TestBoneMealOnBeetroots(t *testing.T) {
 	}
 }
 
+// feeds uses bone meal on the side of a block until it is taken, and reports whether that happened.
+func (s *scene) feeds(at pos, tries int) bool {
+	p := s.player()
+	p.stand(float64(at.X)+.5, float64(at.Y), float64(at.Z)-1.5, 0, 0)
+	p.hold("bone_meal", 64)
+	for i := 0; i < tries && p.hands[0].Count == 64; i++ {
+		p.click(at, geom.North)
+	}
+	return p.hands[0].Count < 64
+}
+
+func TestLoneSaplingsRefuseBoneMeal(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, kind := range []string{"oak_sapling", "spruce_sapling", "dark_oak_sapling", "pale_oak_sapling"} {
+			if d.ID("minecraft:block", key.MC(kind)) == registry.None {
+				continue
+			}
+			for plants := 1; plants <= 4; plants++ {
+				s := sceneOf(t, d, "minecraft:overworld")
+				s.fill(p3(-2, 0, -2), p3(3, 0, 3), "dirt")
+				s.fill(p3(-2, 2, -2), p3(3, 2, 3), "stone") // no room for a tree
+				for _, at := range []pos{p3(0, 1, 0), p3(1, 1, 0), p3(0, 1, 1), p3(1, 1, 1)}[:plants] {
+					s.raw(at, kind)
+				}
+				want := plants == 4 || d.Version.Protocol < 777 || kind == "oak_sapling" || kind == "spruce_sapling"
+				if got := s.feeds(p3(0, 1, 0), 3); got != want {
+					t.Errorf("%d of %s take bone meal: %v", plants, kind, got)
+				}
+			}
+		}
+	})
+}
+
+func TestDryGrassBelowBlocksTakesBoneMeal(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, plant := range []string{"short_dry_grass", "tall_dry_grass", "sweet_berry_bush"} {
+			for _, above := range []string{"air", "stone", "glass", "water"} {
+				s, at := sceneOf(t, d, "minecraft:overworld"), p3(0, 1, 0)
+				s.fill(p3(-2, 0, -2), p3(2, 0, 2), "dirt")
+				s.raw(at, plant)
+				s.raw(block.Next(at, geom.Up), above)
+				if got, want := s.feeds(at, 1), above == "air" || d.Version.Protocol != 775; got != want {
+					t.Errorf("%s below %s takes bone meal: %v", plant, above, got)
+				}
+			}
+		}
+	})
+}
+
+// TestSeaPicklesSpreadOnTheirReef: a sixth of the places within two blocks gets some, beside the first one or one block lower.
+func TestSeaPicklesSpreadOnTheirReef(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		const rounds, places = 400, 12
+		reef := "fire_coral_block"
+		if d.ID("minecraft:block", key.MC(reef)) == registry.None {
+			t.Skip("no reef in this version")
+		}
+		for y, most := range map[int32]float64{2: 0, 1: 0, 0: 1. / 6, -1: 1. / 6, -2: 0} {
+			s, at := sceneOf(t, d, "minecraft:overworld"), p3(0, 5, 0)
+			grown := 0
+			for range rounds {
+				s.fill(p3(-3, 2, -3), p3(3, 8, 3), "water")
+				s.fill(p3(-3, 4+y, -3), p3(3, 4+y, 3), reef)
+				s.raw(block.Next(at, geom.Down), reef)
+				s.raw(at, "sea_pickle[pickles=1,waterlogged=true]")
+				feedPickle(s.l, at, s.l.get(at), nil)
+				s.expect(at, "sea_pickle[pickles=4,waterlogged=true]")
+				for x := int32(-3); x <= 3; x++ {
+					for z := int32(-3); z <= 3; z++ {
+						if there := p3(x, 5+y, z); there != at && s.name(there) == "sea_pickle" {
+							grown++
+						}
+					}
+				}
+			}
+			if share := float64(grown) / rounds / places; share < most*.8 || share > most*1.2 {
+				t.Errorf("%.3f of the places get pickles at height %d, want %.3f", share, y, most)
+			}
+		}
+	})
+}
+
+func TestBoneMealOnNetherrack(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for above, turns := range map[string]bool{"air": true, "glass": true, "oak_slab[type=bottom]": true, "oak_stairs[half=bottom]": true, "water": false, "lava": false, "oak_leaves": false, "ice": false, "stone": false} {
+			s, at := sceneOf(t, d, "minecraft:the_nether"), p3(0, 1, 0)
+			s.raw(at, "netherrack")
+			s.raw(p3(1, 1, 0), "crimson_nylium")
+			s.raw(block.Next(at, geom.Up), above)
+			p := s.player()
+			p.stand(0.5, 1, -1.5, 0, 0)
+			p.hold("bone_meal", 2)
+			p.click(at, geom.North)
+			if got := s.name(at) == "crimson_nylium"; got != turns || p.hands[0].Count != map[bool]int32{true: 1, false: 2}[turns] {
+				t.Errorf("below %s it becomes nylium: %v, %d of 2 bone meal are left", above, got, p.hands[0].Count)
+			}
+		}
+	})
+}
+
 // Nothing breaks because a neighbour is in a chunk that is not loaded.
 func TestBlocksAtTheEdgeOfTheWorld(t *testing.T) {
 	s := newScene(t)
