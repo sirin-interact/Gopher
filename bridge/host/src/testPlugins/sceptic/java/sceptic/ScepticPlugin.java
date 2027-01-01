@@ -500,8 +500,10 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         all.add(() -> compare("player hand", inventory::getItemInMainHand, () ->
                 trueInteger(player, "HELDSLOT") instanceof Integer held ? trueItem(player, held) : Truth.GONE));
         all.add(() -> compare("player ping", player::getPing, () -> trueInteger(player, "PING")));
-        all.add(() -> compare("player by uuid", () -> Bukkit.getPlayer(player.getUniqueId()) == player, player::isConnected));
-        all.add(() -> compare("player by name", () -> Bukkit.getPlayerExact(player.getName()) == player, player::isConnected));
+        // who quits is listed for a while longer than connected
+        Supplier<?> isListed = () -> Bukkit.getOnlinePlayers().stream().anyMatch(other -> other == player);
+        all.add(() -> compare("player by uuid", () -> Bukkit.getPlayer(player.getUniqueId()) == player, isListed));
+        all.add(() -> compare("player by name", () -> Bukkit.getPlayerExact(player.getName()) == player, isListed));
         if (Bukkit.isPrimaryThread()) {
             all.add(() -> compare("official item", () -> Insides.carried(player, slot), () -> trueItem(player, slot)));
             all.add(() -> compare("official level", () -> Insides.level(player), player::getWorld));
