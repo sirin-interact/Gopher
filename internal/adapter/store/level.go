@@ -505,8 +505,6 @@ func (l *Level) saveTime(dim key.Key, info *port.LevelInfo) error {
 	return l.saveOverrides(dim, info)
 }
 
-const paperSpawn = "paperSpawnDimension"
-
 func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
 	v := l.o.Data.Version
 	data.Put("DataVersion", v.Data)
@@ -518,9 +516,6 @@ func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
 		data.Put("spawn", spawn)
 	}
 	putSpawn(spawn, info)
-	if !l.layout.old && l.layout.paper && !data.Has(paperSpawn) {
-		data.Put(paperSpawn, string(overworld))
-	}
 	if l.layout.old {
 		data.Put("Difficulty", int8(info.Difficulty)).PutBool("hardcore", info.Hardcore).PutBool("DifficultyLocked", info.Locked)
 		return

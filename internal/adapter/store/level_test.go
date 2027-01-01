@@ -551,7 +551,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 		if !slices.Equal(names, []key.Key{overworld, nether, end, "my:deep/cave", "my:sky"}) || info.Dimensions[3].Sections != 44 || info.Dimensions[4].Sections != 254 {
 			t.Errorf("version %d: the dimensions are %q", version, names)
 		}
-		if version >= NewFolders && (!filesys.Exists(l.layout.own("my:sky", genSettings)) || !l.levels[o.Dir].Has(paperSpawn)) {
+		if version >= NewFolders && !filesys.Exists(l.layout.own("my:sky", genSettings)) {
 			t.Errorf("version %d: Paper would move the world", version)
 		}
 		settings, err := l.Saved(info.Dimensions[0], genSettings)
