@@ -110,8 +110,8 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 	})
 }
 
-// TestTeleportsOfAFlyingCow teleports a cow that flies up, by a command and by a plugin that says it were one. The command stops a rise or a
-// fall, and the plugin everything.
+// TestTeleportsOfAFlyingCow teleports a cow that flies up, by commands and by a plugin that says it were one. It only goes on along the axes that
+// a command names as offsets.
 func TestTeleportsOfAFlyingCow(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 9, Z: 8})
@@ -128,7 +128,11 @@ func TestTeleportsOfAFlyingCow(t *testing.T) {
 			{"a command", func() error {
 				r.commands.Run(r.commands.ConsoleSource(false), "tp @e[type=minecraft:cow] 8 11 8")
 				return nil
-			}, geom.Vec3{X: 0.1, Z: 0.2}},
+			}, geom.Vec3{}},
+			{"a command with offsets", func() error {
+				r.commands.Run(r.commands.ConsoleSource(false), "execute as @e[type=minecraft:cow] at @s run tp @s ~ ~2 8")
+				return nil
+			}, geom.Vec3{X: 0.1}},
 		} {
 			r.entities.Move(cow, entities.Place{Level: r.main().level, Pos: geom.Vec3{X: 8, Y: 9, Z: 8}})
 			r.entities.SetVelocity(cow, geom.Vec3{X: 0.1, Y: 0.4, Z: 0.2})
