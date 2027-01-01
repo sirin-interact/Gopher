@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
@@ -351,5 +352,117 @@ func TestEatersStayWithinTheBorder(t *testing.T) {
 			}
 		}
 		equal(t, "some land outside", outside > 0, b.data.Version.Data < version263)
+	})
+}
+
+func TestChorusFruitEndsBelowTheRoof(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.rooms[0].Dim.Logical = 70 - b.rooms[0].Dim.MinY // as below the roof of the nether
+	b.blocks.Fill(-20, 69, -20, 20, 69, 20, "stone")
+	b.blocks.Fill(-20, 81, -20, 20, 81, 20, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, x := range []struct {
+		name string
+		y    float64
+	}{{"in the hall", 64}, {"on its roof", 70}, {"far above", 82}} {
+		for range 50 {
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: x.y, Z: 0.5}})
+			if b.scatter(p.Entity, 16); p.Body.Pos.Y < 64 || p.Body.Pos.Y >= 65 {
+				t.Fatalf("who eats %s ends at %g", x.name, p.Body.Pos.Y)
+			}
+		}
+	}
+	b.blocks.Fill(-20, 64, -20, 20, 68, 20, "stone")
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 70, Z: 0.5}})
+	b.scatter(p.Entity, 16)
+	equal(t, "on solid stone", p.Body.Pos, geom.Vec3{X: 0.5, Y: 70, Z: 0.5})
+}
+
+func TestChorusFruitEndsBelowTheTopOfTheWorld(t *testing.T) {
+	b := newMeadow(t, nil)
+	top := b.rooms[0].Dim.MinY + b.rooms[0].Dim.Height()
+	b.rooms[0].Dim.Logical = b.rooms[0].Dim.Height()
+	b.blocks.Fill(-20, top-9, -20, 20, top-9, 20, "stone")
+	b.blocks.Fill(-20, top-1, -20, 20, top-1, 20, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for range 50 {
+		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: float64(top), Z: 0.5}})
+		b.scatter(p.Entity, 16)
+		equal(t, "height of the place", math.Floor(p.Body.Pos.Y), float64(top-8))
+	}
+}
+
+func TestFoxesEndBelowTheRoof(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.rooms[0].Dim.Logical = 70 - b.rooms[0].Dim.MinY
+		b.blocks.Fill(-20, 69, -20, 20, 69, 20, "stone")
+		fox, _ := b.put("fox", 0.5, 64, 0.5)
+		for range 50 {
+			b.Move(fox, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			if b.foxVanishes(fox, 16); fox.Body.Pos.Y < 64 || fox.Body.Pos.Y >= 65 {
+				t.Fatalf("a fox ends at %v", fox.Body.Pos)
+			}
+		}
+	})
+}
+
+func TestChorusFruitLeavesATrail(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.hold(p, "chorus_fruit", 1)
+		b.UseItem(p, false)
+		b.pass(31)
+		b.quiet()
+		b.pass(1)
+		_, known := b.data.LevelEvents["PARTICLES_CONSUME_EFFECT_TELEPORT"]
+		equal(t, "versions with a trail", known, b.data.Version.Data >= version263)
+		equal(t, "trails", b.events("PARTICLES_CONSUME_EFFECT_TELEPORT"), map[bool]int{true: 1}[known])
+		equal(t, "sight of the jump", b.shown("TELEPORT"), 1)
+		sounds := b.soundsOf("item.chorus_fruit.teleport")
+		equal(t, "sounds of the jump", len(sounds), 1)
+		equal(t, "where it is heard", sounds[0].At, p.Body.Pos)
+		if x, ok := last[*out.WorldEvent](b.audience.near); ok {
+			way := geom.BlockPos{X: x.Data>>16&255 - 127, Y: x.Data>>8&255 - 127, Z: x.Data&255 - 127}
+			equal(t, "where the trail starts", x.Pos, geom.BlockPos{Y: 64})
+			equal(t, "where the trail ends", geom.BlockPos{X: x.Pos.X + way.X, Y: x.Pos.Y + way.Y, Z: x.Pos.Z + way.Z}, blockAt(p.Body.Pos))
+		}
+	})
+}
+
+// detour sends everybody who teleports to a place of its own.
+type detour struct {
+	Quiet
+	to Place
+}
+
+func (c *detour) Teleporting(_ *entity.Entity, to *Place, _ string) bool {
+	*to = c.to
+	return true
+}
+
+func TestPluginsSendEatersElsewhere(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		c := &detour{}
+		b.env.Listener = c
+		trail := b.data.Version.Data >= version263
+		for _, x := range []struct {
+			name  string
+			to    Place
+			trail bool
+		}{
+			{"near", Place{Level: b.level, Pos: geom.Vec3{X: 9.5, Y: 64, Z: -5.5}}, trail}, {"far", Place{Level: b.level, Pos: geom.Vec3{X: 300.5, Y: 64, Z: 0.5}}, false},
+			{"behind", Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: -300.5}}, false}, {"in another world", Place{Level: b.addLevel("minecraft:the_end", 1), Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}}, false},
+		} {
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			c.to = x.to
+			b.quiet()
+			b.scatter(p.Entity, 16)
+			equal(t, x.name, p.Body.Pos, x.to.Pos)
+			equal(t, x.name+": trails", b.events("PARTICLES_CONSUME_EFFECT_TELEPORT") > 0, x.trail)
+			sounds := b.soundsOf("item.chorus_fruit.teleport")
+			equal(t, x.name+": sounds", len(sounds), 1)
+			equal(t, x.name+": where it is heard", sounds[0].At, x.to.Pos)
+		}
 	})
 }

@@ -19,6 +19,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
 import gopher.gen.Events;
+import gopher.gen.Fuse;
 import gopher.gen.In;
 import gopher.gen.Loc;
 import gopher.gen.Out;
@@ -85,6 +86,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
@@ -180,6 +182,51 @@ final class EventChecks {
             event.run();
         });
         same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
+    }
+
+    /** Up to 1.21.11 a player is gone as soon as a handler kicks him, and the game still tells of what he was doing. */
+    public static void whoIsKickedInAnEventIsStillHeardOf() {
+        Player irene = LiveChecks.player("Irene");
+        int id = irene.getEntityId();
+        List<String> heard = new ArrayList<>();
+        Runnable event = () -> core.fire(Events.PlayerChangedWorld.NUMBER, out -> {
+            out.i32(id);
+            out.i32(0);
+        });
+        listening(happened -> {
+            if (!(happened instanceof PlayerChangedWorldEvent changed)) {
+                return;
+            }
+            boolean here = irene.isOnline();
+            heard.add((changed.getPlayer() == irene ? "Irene" : "somebody else") + (here ? " is here" : " has left"));
+            if (here) {
+                core.quit(id);
+                event.run(); // nobody hears of how he is taken out of the world
+            }
+        }, () -> {
+            event.run();
+            event.run();
+            ticks(1);
+            event.run();
+        });
+        boolean atOnce = HostContext.current().version().minecraft().equals("1.21.11");
+        same(atOnce ? List.of("Irene is here", "Irene has left") : List.of("Irene is here"), heard);
+    }
+
+    /** The newest Paper only has the event of Bukkit. */
+    public static void litTntIsNotHeardTwice() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        List<String> heard = new ArrayList<>();
+        listening(event -> heard.add(event.getClass().getName()), () -> core.fire(Events.TntLit.NUMBER, out -> {
+            out.i32(0);
+            out.pos(new Pos(4, 100, 4));
+            out.u8(Fuse.PLAYER.ordinal());
+            out.i32(alice);
+            out.pos(new Pos(4, 100, 4));
+        }));
+        String usual = "org.bukkit.event.block.TNTPrimeEvent";
+        same(Bukkit.getMinecraftVersion().equals("26.4.1") ? List.of(usual)
+                : List.of(usual, "com.destroystokyo.paper.event.block.TNTPrimeEvent"), heard);
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */

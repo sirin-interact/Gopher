@@ -45,13 +45,13 @@ func addServerbound(t *Table) {
 		return in.TeleportDone{ID: d.VarInt(), Pos: d.Vec(), Rot: d.Rot()}
 	})
 	t.In(774, "move_player_pos", func(d *Decoder) in.Message {
-		return moved(d, in.Move{Pos: d.Vec(), HasPos: true})
+		return moved(d, in.Move{Pos: d.anyVec(), HasPos: true})
 	})
 	t.In(774, "move_player_pos_rot", func(d *Decoder) in.Message {
-		return moved(d, in.Move{Pos: d.Vec(), Rot: d.Rot(), HasPos: true, HasRot: true})
+		return moved(d, in.Move{Pos: d.anyVec(), Rot: d.anyRot(), HasPos: true, HasRot: true})
 	})
 	t.In(774, "move_player_rot", func(d *Decoder) in.Message {
-		return moved(d, in.Move{Rot: d.Rot(), HasRot: true})
+		return moved(d, in.Move{Rot: d.anyRot(), HasRot: true})
 	})
 	t.In(774, "move_player_status_only", func(d *Decoder) in.Message { return moved(d, in.Move{}) })
 	t.In(774, "client_tick_end", func(*Decoder) in.Message { return in.TickEnd{} })

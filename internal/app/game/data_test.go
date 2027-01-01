@@ -30,7 +30,7 @@ var ruleDefaults = []struct {
 	{"pvp", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"mob_drops", registry.GameRule{Switch: true, Default: 1, Max: 1}},
 	{"max_minecart_speed", registry.GameRule{Hidden: true, Default: 8, Max: 100}}, {"max_block_modifications", registry.GameRule{Default: 100, Max: 100}},
 	{"pvp", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"show_death_messages", registry.GameRule{Switch: true, Default: 1, Max: 1}},
-	{"show_advancement_messages", registry.GameRule{Switch: true, Default: 1, Max: 1}},
+	{"show_advancement_messages", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"entity_drops", registry.GameRule{Switch: true, Default: 1, Max: 1}},
 }
 
 func register(d *registry.Data, name string, entries ...string) { itemtest.Registry(d, name, entries) }

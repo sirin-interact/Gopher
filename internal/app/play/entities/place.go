@@ -142,10 +142,15 @@ func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	if l := LivingOf(e); l != nil && why != entity.ChangedWorld {
 		l.fight = nil // or those who hit each other would keep all others in memory
 	}
-	if len(r.tied) > 0 && r.leadOf(e) != nil {
-		if why == entity.Unloaded {
+	if t := r.leadOf(e); t != nil {
+		switch why {
+		case entity.Unloaded:
 			r.cutLead(e)
-		} else {
+		case entity.ChangedWorld: // where it looks for its holder
+			if r.cutLead(e); t.holder != nil {
+				s.freeKnot(r, t.holder)
+			}
+		default:
 			s.untie(r, e, s.rule(r.Level, "minecraft:entity_drops"))
 		}
 	}

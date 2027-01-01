@@ -1,7 +1,6 @@
 package entities
 
 import (
-	"math"
 	"slices"
 	"strings"
 
@@ -28,7 +27,7 @@ type Cushion struct {
 const (
 	cushionClass = "Cushion"
 	cushionBurns = 40       // ticks in flames or lava after which one is gone
-	cushionSlack = 1.0 / 16 // blocks that the ground may sink without a cushion falling
+	cushionSlack = 1.0 / 64 // blocks between a cushion and its ground
 	usualColor   = "white"
 )
 
@@ -100,8 +99,7 @@ func (x *Cushion) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 	if x.wait = w.room.set.HangingCheck; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
 		return append(dst, removeLater(e.ID, LostInVoid))
 	}
-	top, ok := w.s.groundIn(w.room, blockAt(geom.Vec3{X: e.Body.Pos.X, Y: e.Body.Pos.Y + touchMargin, Z: e.Body.Pos.Z}))
-	if !ok || math.Abs(top-e.Body.Pos.Y) > cushionSlack {
+	if !w.s.lies(w.room, &e.Body) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.fall})
 	}
 	return dst
@@ -109,55 +107,82 @@ func (x *Cushion) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 
 func (*Cushion) settle(*Entities, *entity.Entity) {}
 
-// groundIn returns how high the ground inside of a block is: on what is there, or on the block below. What is not loaded counts as ground.
-func (s *Entities) groundIn(r *room, p geom.BlockPos) (y float64, ok bool) {
-	top := func(p geom.BlockPos) (float64, bool) {
-		state, loaded := r.Blocks.Get(p)
-		if !loaded {
-			return 1, true
-		}
-		info := &s.data.States[state]
-		shape := info.Outline
-		if s.data.Tagged(blocks, "minecraft:cushion_uses_collision_shape", info.Block) {
-			shape = info.Collision
-		}
-		high := 0.0
-		for _, b := range s.data.Shapes[shape] {
-			if b.Min.X <= 0.5 && b.Max.X >= 0.5 && b.Min.Z <= 0.5 && b.Max.Z >= 0.5 {
-				high = max(high, b.Max.Y)
-			}
-		}
-		return high, high > 0
+// softShape is what holds a cushion in a block, and whether that is not what one sees there.
+func (s *Entities) softShape(state registry.State) (boxes []geom.AABB, hollow bool) {
+	info := &s.data.States[state]
+	if s.data.Tagged(blocks, "minecraft:cushion_uses_collision_shape", info.Block) {
+		return s.data.Shapes[info.Collision], true
 	}
-	if high, ok := top(p); ok {
-		return float64(p.Y) + min(high, 1), high < 1
-	}
-	high, ok := top(beside(p, geom.Down))
-	return float64(p.Y) - 1 + min(high, 1), ok && high >= 1
+	return s.data.Shapes[info.Outline], false
 }
 
-// putCushion lets a player put a cushion on a block, or into one that is not full.
-func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on geom.BlockPos, side geom.Face) bool {
+// lies reports whether a cushion is at the height of something below it or beside it, and not with its whole height where one would suffocate.
+// What is not loaded counts as ground.
+func (s *Entities) lies(r *room, b *entity.Body) bool {
+	in := blockAt(b.Pos)
+	chokes := func(p geom.BlockPos) bool {
+		state, ok := r.Blocks.Get(p)
+		return ok && s.data.States[state].Flags&registry.Suffocates != 0
+	}
+	if chokes(in) && chokes(blockAt(geom.Vec3{X: b.Pos.X, Y: b.Box().Max.Y - wallMargin, Z: b.Pos.Z})) {
+		return false
+	}
+	for _, p := range [...]geom.BlockPos{in, beside(in, geom.Down)} {
+		state, loaded := r.Blocks.Get(p)
+		if !loaded {
+			return true
+		}
+		boxes, _ := s.softShape(state)
+		under := moveBox(b.Box(), overlay(p.Corner(), -1, -1, -1))
+		if slices.ContainsFunc(boxes, func(box geom.AABB) bool {
+			return box.Min.Y <= under.Min.Y && box.Max.Y >= under.Min.Y-cushionSlack && box.Min.X < under.Max.X && box.Max.X > under.Min.X && box.Min.Z < under.Max.Z && box.Max.Z > under.Min.Z
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// heightOf returns how high in a block a cushion gets by a click on top of it. Into hollow ones that is as far as its player can look.
+func (s *Entities) heightOf(p *Player, on geom.BlockPos, side geom.Face, cursor [3]float32) (high float64, ok bool) {
+	r, at := s.roomOf(p.Entity), geom.Vec3{X: float64(cursor[0]), Y: float64(cursor[1]), Z: float64(cursor[2])}
+	for _, v := range [...]float64{at.X, at.Y, at.Z} {
+		if !(v >= 0 && v <= 1) { // also for what is no number
+			return 0, false
+		}
+	}
+	state, _ := r.Blocks.Get(on)
+	if _, hollow := s.softShape(state); hollow {
+		eye := p.Body.Pos
+		eye.Y += float64(s.eye(p.Entity))
+		if hit, met := r.space.Trace(eye, plus(on.Corner(), at)); met {
+			return hit.At.Y - float64(on.Y), hit.Block == on && hit.Face == geom.Up
+		}
+	}
+	return at.Y, side == geom.Up && !slices.ContainsFunc(s.data.Shapes[s.data.States[state].Collision], func(b geom.AABB) bool {
+		return b.Min.X <= 0 && b.Min.Z <= 0 && b.Max.X >= 1 && b.Max.Z >= 1 && b.Min.Y < at.Y && b.Max.Y > at.Y+cushionSlack
+	})
+}
+
+// putCushion lets a player put a cushion on top of a block, as high as it clicks there.
+func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on geom.BlockPos, side geom.Face, cursor [3]float32) bool {
 	kind := s.Types.ID("minecraft:cushion")
 	if kind == registry.None {
 		return false
 	}
-	r, at := s.roomOf(p.Entity), on
-	y, ok := s.groundIn(r, at)
-	if !ok || y == float64(at.Y) {
-		at = beside(on, side)
-		if y, ok = s.groundIn(r, at); !ok {
-			return false
-		}
+	high, ok := s.heightOf(p, on, side, cursor)
+	if !ok {
+		return false
 	}
-	spot := middle(at)
-	spot.Y = y
+	r, spot := s.roomOf(p.Entity), middle(on)
+	spot.Y = float64(on.Y) + high
+	at := blockAt(spot)
 	color := usualColor
 	if own, ok := s.part(st, cushionPart).(string); ok {
 		color = own
 	}
-	e := s.unpack(s.roomOf(p.Entity), kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
-	if e == nil {
+	e := s.unpack(r, kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
+	if e == nil || !s.lies(r, &e.Body) {
 		return false
 	}
 	may := func() bool {

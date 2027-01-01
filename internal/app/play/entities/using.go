@@ -448,8 +448,7 @@ const scatterTries = 16
 func (s *Entities) scatter(e *entity.Entity, diameter float64) {
 	r, from := s.roomOf(e), e.Body.Pos
 	for range scatterTries {
-		at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
-		spot, ok := s.landing(r, r.space, e.Body.Size, at)
+		spot, ok := s.landing(r, r.space, e.Body.Size, s.somewhere(r, from, diameter))
 		if !ok {
 			continue
 		}
@@ -457,11 +456,22 @@ func (s *Entities) scatter(e *entity.Entity, diameter float64) {
 			return
 		}
 		if e = s.Teleport(e, Place{Level: r.Level, Pos: spot, Rot: e.Body.Rot}, "CONSUMABLE_EFFECT"); e != nil {
-			s.sound(r.Level, from, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
-			s.sound(r.Level, spot, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
+			s.jumped(e, r.Level, blockAt(from), "PARTICLES_CONSUME_EFFECT_TELEPORT")
+			s.sound(s.Level(e), e.Body.Pos, "minecraft:item.chorus_fruit.teleport", sourcePlayers, 1, 1)
 		}
 		return
 	}
+}
+
+// somewhere draws a place around another one, below the upper end of the world and the roof of the nether also for those who are above.
+func (s *Entities) somewhere(r *room, from geom.Vec3, diameter float64) geom.Vec3 {
+	high := r.Dim.Height()
+	if r.Dim.Logical > 0 {
+		high = min(high, r.Dim.Logical)
+	}
+	at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
+	at.Y = min(at.Y, float64(r.Dim.MinY+high-1))
+	return at
 }
 
 // --- pauses between two uses --------------------------------------------------------------------------------------------
@@ -912,7 +922,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		return s.bindCompass(p, slot, st, at)
 	}
 	if s.part(st, cushionPart) != nil {
-		return s.putCushion(p, slot, off, st, at, side)
+		return s.putCushion(p, slot, off, st, at, side, cursor)
 	}
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None {
@@ -960,10 +970,7 @@ func (s *Entities) pondAhead(p *Player) (at geom.BlockPos, ok bool) {
 	return at, false
 }
 
-const (
-	boatReach = 5.0
-	boatStep  = 0.1 // blocks between two looks for water
-)
+const boatStep = 0.1 // blocks between two looks for water
 
 // launchBoat puts the boat in a hand where its player looks, on the ground or on water.
 func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
@@ -971,13 +978,12 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
 		return false
 	}
-	r, from, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
+	r, from, way, far := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction(), p.Value(s.known.blockReach)
 	from.Y += float64(s.eye(p.Entity))
 	along := func(far float64) geom.Vec3 {
 		return plus(from, geom.Vec3{X: way.X * far, Y: way.Y * far, Z: way.Z * far})
 	}
-	hit, found := r.space.Trace(from, along(boatReach))
-	far := boatReach
+	hit, found := r.space.Trace(from, along(far))
 	if found {
 		far = math.Sqrt(between(from, hit.At))
 	}
