@@ -264,8 +264,11 @@ func cureEnds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if !alive(to) || m.Dead() {
 		return // what it had lies there already
 	}
-	if v, ok := m.Nature.(*Villager); ok && s.settlesJobs() {
-		v.settled = true
+	if v, ok := m.Nature.(*Villager); ok {
+		if s.data.Version.Protocol == cureSwapsLooks {
+			v.Type = s.clothesOf(s.roomOf(to).Biome(blockAt(to.Body.Pos)))
+		}
+		v.settled = v.settled || s.settlesJobs()
 		v.show(s, to)
 	}
 	if m.Growth < -childhood {
@@ -273,14 +276,11 @@ func cureEnds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.cureUndresses(to)
 	s.AddEffect(to, Effect{ID: s.data.ID(effectTypes, "minecraft:nausea"), Ticks: cureDizzy, Flags: Visible | Icon}, cureDose, nil)
-	if x.By == (entity.UUID{}) {
-		return
-	}
-	if v, ok := m.Nature.(*Villager); ok {
-		v.notes(x.By, hasCured, 20)
-		v.notes(x.By, hasHelped, 25)
-	}
-	if p, ok := s.playerOf(s.roomOf(to).ents.ByUUID(x.By)); ok {
+	if p, ok := s.playerOf(s.roomOf(to).ents.ByUUID(x.By)); ok { // nobody is thankful to who is not there
+		if v, ok := m.Nature.(*Villager); ok {
+			v.notes(x.By, hasCured, 20)
+			v.notes(x.By, hasHelped, 25)
+		}
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:cured_zombie_villager", Entity: to, Partner: e})
 	}
 }
