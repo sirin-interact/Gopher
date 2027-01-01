@@ -76,10 +76,18 @@ final class ChunkDictionary {
             if (output.readableBytes() != original.length) {
                 return false;
             }
-            if (output instanceof SharedPacket packet && packet.shares(original)) {
-                return true;
+            boolean compareArray;
+            if (output instanceof SharedPacket packet) {
+                if (packet.shares(original)) {
+                    return true;
+                }
+                // After a write we already own a copy. Compare the array
+                // directly, avoiding a virtual buffer read for each word.
+                compareArray = packet.hasPrivateArray();
+            } else {
+                compareArray = output.hasArray() && output.unwrap() == null;
             }
-            if (output.hasArray() && output.unwrap() == null && !(output instanceof SharedPacket)) {
+            if (compareArray) {
                 int from = output.arrayOffset() + output.readerIndex();
                 return Arrays.equals(original, 0, original.length, output.array(), from, from + original.length);
             }

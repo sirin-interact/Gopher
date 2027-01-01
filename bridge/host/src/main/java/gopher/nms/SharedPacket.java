@@ -35,6 +35,11 @@ final class SharedPacket extends AbstractReferenceCountedByteBuf {
         return shared == bytes;
     }
 
+    /** Comparing this array cannot force a copy or expose a dictionary slot. */
+    boolean hasPrivateArray() {
+        return shared == null && data.hasArray();
+    }
+
     private ByteBuf writable() {
         ensureAccessible();
         if (shared != null) {

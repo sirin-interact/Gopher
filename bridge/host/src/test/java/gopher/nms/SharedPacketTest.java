@@ -107,6 +107,26 @@ class SharedPacketTest {
     }
 
     @Test
+    void comparesOnlyReadableBytesAfterDetaching() {
+        byte[] other = original.clone();
+        SharedPacket packet = new SharedPacket(ByteBufAllocator.DEFAULT, other);
+        try {
+            assertTrue(offer.matches(packet));
+            assertTrue(packet.shares(other));
+            assertFalse(packet.hasPrivateArray());
+            packet.writeByte(1).skipBytes(1);
+            assertTrue(packet.hasPrivateArray());
+            assertFalse(offer.matches(packet));
+            packet.setByte(packet.writerIndex() - 1, 0);
+            packet.setByte(0, 1); // outside the readable range
+            assertTrue(offer.matches(packet));
+            assertArrayEquals(original, other);
+        } finally {
+            packet.release();
+        }
+    }
+
+    @Test
     void anOutputStreamCannotScribbleOnTheDictionary() throws Exception {
         var packet = offer.view(ByteBufAllocator.DEFAULT);
         try {
