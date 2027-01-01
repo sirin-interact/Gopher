@@ -16,6 +16,7 @@ func init() { kinds["large_speleothem"] = (*Book).largeSpikes }
 
 // largeSpikes hang one thick spike from the ceiling of a cave and stand another one on its floor. Wind can bend both.
 type largeSpikes struct {
+	angles      angle.Way // of the version. 2,700 spikes of 26.2 (src/measure/old_large.py of the oracle) come out the same with the sine of today
 	rock        State
 	solid       bool    // all maps that follow changes count the rock
 	is          []uint8 // by state, what it is for a spike
@@ -59,20 +60,20 @@ type spikeShape struct {
 	ring  [][2]int32 // the middle and the places at the edge that have to lie in rock
 }
 
-func shapeOf(radius int32) *spikeShape {
+func shapeOf(radius int32, way angle.Way) *spikeShape {
 	s := &spikeShape{curve: make([]float64, radius*radius+1), ring: [][2]int32{{0, 0}}}
 	for d := range s.curve {
 		s.curve[d] = spikeCurve(float64(float32(math.Sqrt(float64(d)))) * spikeStretch / float64(radius))
 	}
 	for a := 0.0; a < 2*math.Pi; a += 6 / float64(radius) {
-		s.ring = append(s.ring, [2]int32{int32(float64(angle.Cos(a)) * float64(radius)), int32(float64(angle.Sin(a)) * float64(radius))})
+		s.ring = append(s.ring, [2]int32{int32(float64(way.Cos(a)) * float64(radius)), int32(float64(way.Sin(a)) * float64(radius))})
 	}
 	return s
 }
 
 func (b *Book) largeSpikes(o *object) (Feature, error) {
 	l := &largeSpikes{
-		rock: b.stateOf(o, "base_block"), part: float32(o.number("max_column_radius_to_cave_height_ratio")), scale: o.floats("height_scale"),
+		angles: b.angles, rock: b.stateOf(o, "base_block"), part: float32(o.number("max_column_radius_to_cave_height_ratio")), scale: o.floats("height_scale"),
 		blunt: [2]floats{o.floats("stalactite_bluntness"), o.floats("stalagmite_bluntness")}, wind: o.floats("wind_speed"),
 		windRadius: o.integer("min_radius_for_wind"), windBlunt: float32(o.number("min_bluntness_for_wind")),
 	}
@@ -85,7 +86,7 @@ func (b *Book) largeSpikes(o *object) (Feature, error) {
 		return nil, o.unknown("radius of a large spike")
 	}
 	for r := int32(1); r <= l.most; r++ {
-		l.shapes[r] = shapeOf(r)
+		l.shapes[r] = shapeOf(r, b.angles)
 	}
 	holds := b.merge(turns, b.Blocks([]registry.ID{b.Block(l.rock)}), func(p, q uint64) uint64 { return p | q })
 	l.solid = b.counts(l.rock)&living == living
@@ -180,7 +181,7 @@ func (l *largeSpikes) Place(a *Area, r random.Source, x, y, z int32) bool {
 	wind := windOn{x: x, y: y, z: z}
 	if windy {
 		speed, way := float64(l.wind.draw(r)), float64(r.Float())*math.Pi
-		wind.dx, wind.dz, wind.most = speed*float64(angle.Cos(way)), speed*float64(angle.Sin(way)), spikeWidest-radius
+		wind.dx, wind.dz, wind.most = speed*float64(l.angles.Cos(way)), speed*float64(l.angles.Sin(way)), spikeWidest-radius
 	}
 	// Both look for their rock before the first one grows, as its blocks could pass for rock.
 	for i, kind := range [2]uint8{above, below} {

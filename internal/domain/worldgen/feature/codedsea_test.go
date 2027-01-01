@@ -94,6 +94,19 @@ func TestCodedKelp(t *testing.T) {
 			t.Errorf("in water up to %d kelp has %d blocks at most, want %d", top, longest, most)
 		}
 	}
+	for _, rock := range []int32{48, 53} { // a geode has taken two blocks from the floor or put three on it, and the place is where the floor was
+		a := seaArea(t, f, 70)
+		for y := int32(49); y < 54; y++ {
+			s := parse(t, f, "minecraft:water")
+			if y <= rock {
+				s = parse(t, f, "minecraft:smooth_basalt")
+			}
+			a.Set(8, y, 8, s)
+		}
+		if !p.Place(a, random.NewXoroshiro(1), 8, 51, 8) || a.Get(8, rock+1, 8) != body {
+			t.Errorf("on a floor at %d kelp begins with %v", rock, a.Get(8, rock+1, 8))
+		}
+	}
 }
 
 func TestCodedWell(t *testing.T) {

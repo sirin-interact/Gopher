@@ -17,7 +17,7 @@ type simpleBlock struct {
 	upper []State // of plants of two blocks by their lower half, 0 for everything else
 	moss  *mossCarpet
 	gives *Set // what the upper half takes the place of
-	wet   *Set // the same for seagrass, of which 1473 in the samples all had water above
+	wet   *Set // the same for seagrass: water and air (src/measure/old_drown.py of the oracle, 26.3 and 26.4.1). not measured: anything else, such as the air of caves
 	sea   *Set // the lower halves of seagrass
 }
 
@@ -26,7 +26,7 @@ func (b *Book) simpleBlock(o *object) (Feature, error) {
 	if o.err == nil {
 		f.upper, f.moss, f.gives, f.sea = b.uppers(), b.carpet, b.givesWay(), b.Classes("TallSeagrassBlock")
 		var err error
-		f.wet, err = b.Named("water")
+		f.wet, err = b.Named("water", "air")
 		o.fail(err)
 	}
 	return f, o.end()
