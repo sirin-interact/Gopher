@@ -269,7 +269,7 @@ func TestBrokenArrows(t *testing.T) {
 		if err := b.Enter(arrow, b.level); err != nil {
 			t.Fatal(err)
 		}
-		b.pierce(b.rooms[0], arrow, arrow.Logic.(*Projectile), e, geom.Vec3{})
+		b.pierce(b.rooms[0], arrow, arrow.Logic.(*Projectile), e, impact{ends: true})
 		b.pass(3)
 	}
 }

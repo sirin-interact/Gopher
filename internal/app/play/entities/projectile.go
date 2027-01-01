@@ -77,6 +77,8 @@ type impact struct {
 	hit   entity.Strike
 	speed geom.Vec3
 	high  bool // it met nothing, but is too far above its level
+	ends  bool // the projectile does not fly on
+	tired bool // it does no harm any more, after it has gone through as many as it can
 }
 
 // lasts is how long the settings let a stuck arrow lie around.
@@ -529,9 +531,8 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 			break
 		}
 		at := geom.Vec3{X: from.X + (to.X-from.X)*share, Y: from.Y + (to.Y-from.Y)*share, Z: from.Z + (to.Z-from.Z)*share}
-		x.struck = append(x.struck, victim.ID)
-		x.deeds = append(x.deeds, impact{other: victim.ID, hit: entity.Strike{At: at}, speed: speed})
-		if x.spent() {
+		d := x.strikes(victim.ID, at, speed)
+		if x.deeds = append(x.deeds, d); d.ends {
 			b.Pos = at
 			return false
 		}
@@ -554,8 +555,12 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 	return true
 }
 
-// spent reports whether a projectile has hit as many beings as it goes through, and one more.
-func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) && !x.flight.piercing }
+// strikes notes that a projectile hits somebody, and whether it ends there.
+func (x *Projectile) strikes(o entity.ID, at, speed geom.Vec3) impact {
+	x.struck = append(x.struck, o)
+	tired := x.Pierce > 0 && len(x.struck) > int(x.Pierce)+1
+	return impact{other: o, hit: entity.Strike{At: at}, speed: speed, ends: x.Pierce <= 0 && !x.flight.piercing || tired, tired: tired}
+}
 
 func sign(v float64) float64 {
 	switch {
@@ -583,12 +588,20 @@ func (x *Projectile) shooterIn(r *room) *entity.Entity {
 // hitMargin is how much farther than its box a projectile reaches, which grows with its age.
 func hitMargin(age int32) float64 { return min(max(float64(age-1)/20, 0), widestHit) }
 
-// first finds the being that a projectile meets first on its way.
+// first finds the being that a projectile meets first on its way. An arrow hits those that it passes only when nobody is right in front of it.
 func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
-	margin := hitMargin(e.Age)
 	if x.dealt {
 		return nil, 0
 	}
+	if x.flight.arrow && !x.flight.kept {
+		if victim, share = x.firstWithin(0, w, e, from, to, shooter); victim != nil {
+			return victim, share
+		}
+	}
+	return x.firstWithin(hitMargin(e.Age), w, e, from, to, shooter)
+}
+
+func (x *Projectile) firstWithin(margin float64, w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
 	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
 	try := func(o *entity.Entity) bool {
@@ -740,7 +753,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		return
 	}
 	s.noise(e, noise.Land)
-	s.pierce(r, e, x, h.Entity, d.speed)
+	s.pierce(r, e, x, h.Entity, d)
 }
 
 // grounded lets the enchantments of a weapon do what they do to a block.
@@ -778,7 +791,12 @@ func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
 }
 
 // pierce is an arrow that hits a being.
-func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, speed geom.Vec3) {
+func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, d impact) {
+	if d.tired {
+		s.exitAs(e, entity.Discarded, HitTarget)
+		return
+	}
+	speed := d.speed
 	immune := false // endermen that find no place to jump to
 	if m, ok := o.Logic.(*Mob); ok && o.Vehicle == 0 {
 		if _, immune = m.Nature.(*Enderman); immune && s.evades(o, m) {
@@ -859,7 +877,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		return
 	}
 	s.thud(r, e, x, false)
-	if x.spent() {
+	if d.ends {
 		s.exitAs(e, entity.Discarded, HitTarget)
 	}
 }

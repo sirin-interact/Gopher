@@ -286,7 +286,7 @@ func TestBurningArrows(t *testing.T) {
 	}
 	b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 64.8, Z: -9.5}, Way: geom.Vec3{X: 1}, Force: 2, Pierce: 1})
 	b.pass(10)
-	equal(t, "goes through one and stops at the next", [3]bool{pierced[0].Health < 10, pierced[1].Health < 10, pierced[2].Health < 10}, [3]bool{true, true, false})
+	equal(t, "goes through one and hurts the next", [3]bool{pierced[0].Health < 10, pierced[1].Health < 10, pierced[2].Health < 10}, [3]bool{true, true, false})
 }
 
 // deaf is a listener that forbids what the tests here ask about.
@@ -602,4 +602,99 @@ func TestTridentsOfPluginsHurt(t *testing.T) {
 	if _, ok := TridentDamage(cow); ok {
 		t.Error("a cow has one")
 	}
+}
+
+// TestArrowsHitWhoeverIsInFront compares with Paper in all versions. Only arrows look for somebody right in front of them first. What else flies misses
+// those whose margin has just grown over it.
+func TestArrowsHitWhoeverIsInFront(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		shoots := func(name string, pierce int8) *entity.Entity {
+			e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), At: geom.Vec3{X: 0.5, Y: 64.4, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5, Damage: 0.5, Pierce: pierce})
+			e.Set(b.known.noGravity, true)
+			return e
+		}
+		stands := func(x, z float64) (*entity.Entity, *Mob) {
+			e, m := b.put("pig", 0.5+x, 64, 0.5+z)
+			m.Still = true
+			return e, m
+		}
+		for _, name := range []string{"arrow", "spectral_arrow", "trident", "snowball"} {
+			if b.Types.ID(key.MC(name)) == registry.None {
+				continue
+			}
+			missed := 0
+			for i := range 100 {
+				log := &targets{}
+				b.env.Listener = log
+				pig, _ := stands(2.5+float64(i)*0.05, 0)
+				e := shoots(name, 0)
+				b.pass(10)
+				if len(log.hit) == 0 {
+					missed++
+				}
+				b.exit(pig, entity.Discarded)
+				if alive(e) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+			if arrow := strings.HasSuffix(name, "arrow"); arrow != (missed == 0) {
+				t.Errorf("%s misses %d of 100 pigs in front of it", name, missed)
+			}
+		}
+		for _, c := range []struct {
+			what         string
+			near, direct float64 // the first one stands aside
+			pierce       int8
+			hit          []int
+		}{
+			{"somebody aside", 13, 15, 0, []int{0}}, {"somebody behind him in front of it", 13, 13.05, 0, []int{1}}, {"both", 13, 13.05, 1, []int{1, 0}},
+		} {
+			log := &targets{}
+			b.env.Listener = log
+			near, _ := stands(c.near, 0.55)
+			direct, _ := stands(c.direct, -0.4)
+			e := shoots("arrow", c.pierce)
+			b.pass(12)
+			var hit []int
+			for _, o := range log.hit {
+				hit = append(hit, slices.Index([]*entity.Entity{near, direct}, o))
+			}
+			equal(t, c.what, fmt.Sprint(hit), fmt.Sprint(c.hit))
+			for _, e := range []*entity.Entity{near, direct, e} {
+				if alive(e) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+
+		var pigs []*Mob
+		for i := range 4 {
+			_, m := stands(3+2*float64(i), 0)
+			pigs = append(pigs, m)
+		}
+		log := &targets{}
+		b.env.Listener = log
+		e := shoots("arrow", 1)
+		b.pass(3)
+		equal(t, "flies on after the second one", alive(e), true)
+		b.pass(10)
+		equal(t, "is gone at the third one", alive(e), false)
+		equal(t, "times that plugins hear of a hit", len(log.hit), 3)
+		for i, m := range pigs {
+			equal(t, fmt.Sprintf("pig %d is hurt", i+1), m.Health < 10, i < 2)
+		}
+	})
+}
+
+// targets are those that projectiles hit.
+type targets struct {
+	Quiet
+	hit []*entity.Entity
+}
+
+func (x *targets) Striking(_ *entity.Entity, h *Impact) bool {
+	if h.Entity != nil {
+		x.hit = append(x.hit, h.Entity)
+	}
+	return true
 }
