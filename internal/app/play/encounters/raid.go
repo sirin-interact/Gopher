@@ -374,17 +374,17 @@ func (s *Service) moveRaid(l *land, r *raid) {
 	}
 }
 
-// winRaid makes heroes of all who have killed a raider and are in this world, however far away.
+// winRaid makes heroes of all who have killed a raider and are in this world, however far away. The dead count too, whose bodies may have left l.ents.
 func (s *Service) winRaid(l *land, r *raid) {
 	r.status, r.after = raidWon, 0
 	var heroes []*entities.Player
 	ents := s.env.Entities()
 	for _, id := range r.heroes {
-		if e := l.ents.ByUUID(id); e != nil {
-			if p := ents.PlayerByID(e.ID); p != nil && p.Mode != entities.Spectator {
-				heroes = append(heroes, p)
-				s.honor(p, r.level)
-			}
+		players := ents.Players()
+		i := slices.IndexFunc(players, func(p *entities.Player) bool { return p.UUID == id })
+		if i >= 0 && players[i].Mode != entities.Spectator && ents.Level(players[i].Entity) == l.Level {
+			heroes = append(heroes, players[i])
+			s.honor(players[i], r.level)
 		}
 	}
 	heroes = slices.DeleteFunc(heroes, func(p *entities.Player) bool { return ents.PlayerByID(p.ID) != p }) // some may leave when they hear of it

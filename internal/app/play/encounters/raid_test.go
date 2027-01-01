@@ -469,7 +469,7 @@ func TestRaidRefused(t *testing.T) {
 	})
 }
 
-// TestRaidHeroes makes heroes of those who strike the last blow and are in the same world at the end.
+// TestRaidHeroes makes heroes of those who strike the last blow and are in the same world at the end, also on the death screen.
 func TestRaidHeroes(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.difficulty = easy
@@ -503,15 +503,32 @@ func TestRaidHeroes(t *testing.T) {
 		b.carry(people["Fred"], b.in(nether), at(0, 64, 0))
 		people["Cora"].Mode = entities.Spectator
 		b.leave(people["Dora"])
+		gina := b.join("Gina", at(5, 64, 5))
+		people["Gina"], r.heroes = gina, append(r.heroes, gina.UUID)
+		b.ents.Kill(gina.Entity)
+		j := &judge{}
+		b.s.herald = j
 		b.ears.meddle = func(call string, _ *entity.Entity, _ any) {
 			if strings.HasPrefix(call, "Afflicting") {
 				b.leave(people["Anna"])
 			}
 		}
 		b.until("victory", raidCalm+1, func() bool { return r.status == raidWon })
-		for name, want := range map[string]int32{"Anna": 0, "Bert": 3, "Cora": 0, "Emil": 0, "Fred": 0} {
+		for name, want := range map[string]int32{"Anna": 0, "Bert": 3, "Cora": 0, "Emil": 0, "Fred": 0, "Gina": 0} {
 			if got := people[name].Effect(b.s.known.hero); got != want {
 				b.t.Errorf("%s is a hero of level %d", name, got)
+			}
+		}
+		if !gina.Dead() || b.s.here(b.land, gina.Entity) {
+			b.t.Error("the body of Gina is still there")
+		}
+		if !slices.Equal(j.heroes, []*entities.Player{people["Bert"], gina}) {
+			b.t.Errorf("plugins hear of %d heroes", len(j.heroes))
+		}
+		for name := range people {
+			won := name == "Bert" || name == "Gina"
+			if n := b.stats[name+" minecraft:raid_win"]; (n == 1) != won || slices.Contains(b.deeds, name+" minecraft:hero_of_the_village") != won {
+				b.t.Errorf("%s has won %d raids, deeds %v", name, n, b.deeds)
 			}
 		}
 	})
