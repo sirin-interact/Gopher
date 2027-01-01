@@ -46,7 +46,8 @@ type Generator struct {
 	ground *terrain.Dimension
 	plan   *feature.Plan
 	biomes []biome // by number
-	cubes  bool    // chunks keep the biomes of cubes of four blocks
+	used   []uint16
+	cubes  bool // chunks keep the biomes of cubes of four blocks
 
 	planner *building.Planner // nil without structures
 	starts  [startsWide * startsWide]atomic.Pointer[begun]
@@ -133,7 +134,7 @@ func open(o Options) (*Generator, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Generator{o: o, facts: facts, cubes: older.Is(o.Files)}
+	g := &Generator{o: o, facts: facts, used: used, cubes: older.Is(o.Files)}
 	reg := o.Data.Reg[biomes]
 	g.biomes = make([]biome, len(reg.Keys))
 	all := make([]string, len(reg.Keys))
@@ -209,6 +210,8 @@ type land struct {
 }
 
 func (l land) Biome(x, y, z int32) uint16 { return l.g.ground.Source.At(x, y, z) }
+
+func (l land) Walk() func(x, y, z int32) uint16 { return climate.Walk(l.g.ground.Source) }
 
 func (l land) At(x, y, z int32) building.Matter {
 	switch l.State(x, y, z) {
@@ -303,6 +306,9 @@ type Maker struct {
 	land   land
 	beard  building.Beard
 	near   []*building.Start
+
+	seeks  density.Context // for searches
+	around []uint16
 }
 
 // NewMaker returns a maker with memory of its own.

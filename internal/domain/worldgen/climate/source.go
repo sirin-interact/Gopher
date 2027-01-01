@@ -16,6 +16,29 @@ type Source interface {
 	At(x, y, z int32) uint16
 }
 
+// Walk returns the At of a source for a search that looks at one cell after the other, which may decide between equally near biomes by the last one.
+func Walk(s Source) func(x, y, z int32) uint16 {
+	if p, ok := s.(*Points); ok {
+		return p.Walk()
+	}
+	return s.At
+}
+
+// Places writes the biomes of cells that are some blocks apart, by the index of the volume. All of them are what At returns.
+func Places(s Source, c *density.Context, v noise.Volume, out []uint16) {
+	if p, ok := s.(*Points); ok {
+		p.Places(c, v, out)
+		return
+	}
+	for x := range v.SX {
+		for z := range v.SZ {
+			for y := range v.SY {
+				out[v.Index(x, y, z)] = s.At((v.X+x*v.DX)>>2, (v.Y+y*v.DY)>>2, (v.Z+z*v.DZ)>>2)
+			}
+		}
+	}
+}
+
 // Around is how many cells beside a chunk are looked up with it. Blocks at its border may have their biome from one of them.
 const Around = 2
 
@@ -48,18 +71,33 @@ func NewPoints(functions [6]*density.Function, points []Point, biomes []uint16) 
 
 // At finds a cell on its own. Between equally near biomes this may decide otherwise than a whole chunk does.
 func (p *Points) At(x, y, z int32) uint16 {
-	var t [6]int64
+	t := p.climate(x, y, z)
+	return p.Biomes[p.Tree.Find(&t, -1)]
+}
+
+// nearWhole is so much more than what rounding changes in a number of the climate times 10000 that the rest is sure. Only the whole part of that counts.
+const nearWhole = 0.05
+
+// Walk returns At for a search that looks at one cell after the other. It begins with what it found last, which decides between equally near biomes.
+func (p *Points) Walk() func(x, y, z int32) uint16 {
+	last := -1
+	return func(x, y, z int32) uint16 {
+		t := p.climate(x, y, z)
+		last = p.Tree.Find(&t, last)
+		return p.Biomes[last]
+	}
+}
+
+// climate returns the numbers of a cell.
+func (p *Points) climate(x, y, z int32) (t [6]int64) {
 	for i, f := range p.Functions {
 		v := noise.Volume{X: x << 2, Y: y << 2, Z: z << 2, SX: 1, SY: 1, SZ: 1}
 		one := [1]float32{f.At(v.X, v.Y, v.Z)}
 		p.settle(i, &v, one[:])
 		t[i] = int64(one[0] * 10000)
 	}
-	return p.Biomes[p.Tree.Find(&t, -1)]
+	return t
 }
-
-// nearWhole is so much more than what rounding changes in a number of the climate times 10000 that the rest is sure. Only the whole part of that counts.
-const nearWhole = 0.05
 
 // settle computes those values of a part of the climate again with doubles that are next to a whole number.
 func (p *Points) settle(part int, v *noise.Volume, values []float32) {
@@ -75,14 +113,11 @@ func (p *Points) settle(part int, v *noise.Volume, values []float32) {
 	}
 }
 
-// Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
-// near biomes, so the order counts: x, then y, then z.
-func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
-	v := noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}
+// find computes the climate of a volume of cells and finds the nearest point for each of them. Both results have to be given back.
+func (p *Points) find(c *density.Context, v noise.Volume) (s *search, values [6][]float32) {
 	flat := v
 	flat.SY = 1
 	columns := true // only the depth depends on the height
-	var values [6][]float32
 	for i, f := range p.Functions {
 		w := &v
 		if i != depth {
@@ -93,20 +128,35 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 		f.Fill(c, *w, values[i])
 		p.settle(i, w, values[i])
 	}
-	s := p.searches.Get().(*search)
+	s = p.searches.Get().(*search)
 	if columns {
 		s.columns(p.Tree, &values, &v)
-	} else {
-		for i, f := range p.Functions {
-			if i != depth {
-				c.Give(values[i])
-				values[i] = c.Take(v.Len())
-				f.Fill(c, v, values[i])
-				p.settle(i, &v, values[i])
-			}
-		}
-		s.cells(p.Tree, &values, &v)
+		return s, values
 	}
+	for i, f := range p.Functions {
+		if i != depth {
+			c.Give(values[i])
+			values[i] = c.Take(v.Len())
+			f.Fill(c, v, values[i])
+			p.settle(i, &v, values[i])
+		}
+	}
+	s.cells(p.Tree, &values, &v)
+	return s, values
+}
+
+func (p *Points) giveBack(c *density.Context, s *search, values *[6][]float32) {
+	p.searches.Put(s)
+	for _, b := range values {
+		c.Give(b)
+	}
+}
+
+// Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
+// near biomes, so the order counts: x, then y, then z.
+func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
+	v := noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}
+	s, values := p.find(c, v)
 	last := int32(-1)
 	for x := range v.SX {
 		for y := range v.SY {
@@ -119,10 +169,16 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 			}
 		}
 	}
-	p.searches.Put(s)
-	for _, b := range values {
-		c.Give(b)
+	p.giveBack(c, s, &values)
+}
+
+// Places writes the biomes of a volume of cells, each as At finds it. The volume counts in blocks.
+func (p *Points) Places(c *density.Context, v noise.Volume, out []uint16) {
+	s, values := p.find(c, v)
+	for i := range out[:v.Len()] {
+		out[i] = p.Biomes[s.found[i].point]
 	}
+	p.giveBack(c, s, &values)
 }
 
 // Fixed is a world with one biome.
