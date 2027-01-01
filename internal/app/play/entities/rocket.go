@@ -18,6 +18,8 @@ import (
 type rocket struct {
 	life, lasts int32 // ticks it has flown, and after how many it explodes
 	aimed       bool  // it flies straight on instead of up
+	blocked     bool  // something was in its way to the side in the last tick
+	grip        geom.Vec3
 	pulls       entity.ID
 }
 
@@ -79,23 +81,47 @@ func (x *Projectile) soar(w *worker, e *entity.Entity, dst []tick.Intent) []tick
 			b.Vel = p.went
 		}
 	} else {
-		if _, ok := w.room.Blocks.Get(blockAt(plus(b.Pos, b.Vel))); !ok {
+		if _, ok := w.room.Blocks.Get(blockAt(plus(b.Pos, b.Vel))); !ok || !x.glides(w, e, b) {
+			e.Next, x.deeds = e.Body, x.deeds[:before]
 			return dst // it waits for the chunk
 		}
-		if !r.aimed {
-			b.Vel.X, b.Vel.Y, b.Vel.Z = b.Vel.X*rocketSide, b.Vel.Y+rocketRise, b.Vel.Z*rocketSide
+		x.fades()
+		f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, b.Vel), 0)
+		if dst = x.heats(w, e, &f, dst); f.noticed {
+			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 		}
-		x.turn(b, b.Vel)
-		from := b.Pos
-		if x.fly(w, e, b, b.Vel) || len(x.deeds) > before {
-			b.Vel = geom.Vec3{X: b.Pos.X - from.X, Y: b.Pos.Y - from.Y, Z: b.Pos.Z - from.Z}
-		}
+		r.grip = f.grip
 		x.struck = x.struck[:0]
 	}
 	if r.life++; r.life > r.lasts || r.life == 1 || len(x.deeds) > before {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+// glides moves a rocket along what is in its way, which never takes its speed. It fails while blocks are missing.
+func (x *Projectile) glides(w *worker, e *entity.Entity, b *entity.Body) bool {
+	r, im := x.rocket, w.space.Immerse(b, 0)
+	im.Push(&b.Vel, w.room.fastLava, false)
+	if !r.aimed {
+		if !r.blocked {
+			b.Vel.X, b.Vel.Z = b.Vel.X*rocketSide, b.Vel.Z*rocketSide
+		}
+		b.Vel.Y += rocketRise
+	}
+	x.turn(b, b.Vel)
+	line, before := *b, len(x.deeds)
+	if x.fly(w, e, &line, b.Vel); len(x.deeds) > before && x.deeds[len(x.deeds)-1].other != 0 {
+		b.Pos = line.Pos // somebody stops it
+		return true
+	}
+	speed, way := b.Vel, b.Vel
+	if r.grip != (geom.Vec3{}) {
+		way = geom.Vec3{X: way.X * r.grip.X, Y: way.Y * r.grip.Y, Z: way.Z * r.grip.Z}
+	}
+	c, ok := w.space.MoveBy(b, way, &entity.Traits{Stance: entity.Stance{By: e}})
+	b.Vel, r.blocked = speed, c.X || c.Z
+	return ok
 }
 
 // ignites lets a rocket do in this tick what others notice.
