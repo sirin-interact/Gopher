@@ -260,7 +260,8 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	return l.wreckWith(p, drops, item.Stack{}, by, depth)
 }
 
-// showsAll is the first protocol, that of 26.4, in which clients are told of fire that breaks and of blocks that a fluid carries off.
+// showsAll is the first protocol, that of 26.4, in which clients are told of fire that breaks and of blocks that a fluid carries off,
+// which sculk feels as well.
 const showsAll = 779
 
 func (l *level) wreckWith(p pos, drops bool, tool item.Stack, by *entity.Entity, depth int) bool {
