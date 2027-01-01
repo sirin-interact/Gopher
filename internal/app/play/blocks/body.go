@@ -228,6 +228,8 @@ func (l *level) fall(p pos, s state) *Falling {
 	return f
 }
 
+const fallsExactly = 776 // first protocol in which the depth of a fall is not rounded in each tick
+
 const fallDelay = 2
 
 func placedFalling(l *level, p pos, s, _ state, _ bool) { l.schedule(p, s, l.kind(s).fallDelay()) }
@@ -308,7 +310,11 @@ func (l *level) runFalling(e being, f *Falling) {
 		l.loseBody(e, f)
 		return
 	}
-	f.fallen += max(was-e.Body.Pos.Y, 0)
+	step := max(was-e.Body.Pos.Y, 0)
+	if l.b.data.Version.Protocol < fallsExactly {
+		step = float64(float32(step)) // which decides about a whole block
+	}
+	f.fallen += step
 	if grounded && was > e.Body.Pos.Y { // only once, for it may lie there for some ticks
 		l.noise(noise.HitGround, e.Body.Pos, e, l.get(block.Next(block.At(e.Body.Pos), geom.Down)))
 		if e.Removed != entity.Alive {
