@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 )
 
-const maxEvent = 2047
+const maxEvent = ring.WantedBits - 1
 
 type typeRef struct {
 	list, opt *typeRef

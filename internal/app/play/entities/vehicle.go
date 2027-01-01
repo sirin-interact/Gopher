@@ -92,7 +92,7 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet notes whether a vessel has to do with something within its reach. What comes of it follows in jostle, when all have moved.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, takes bool) {
 	h.takes, h.meets, h.shoved = takes, false, 0
-	tells := w.s.hears&Bumps != 0
+	tells := w.s.hears&EntityBumps != 0
 	reach := entity.Grow(b.Box(), shipReach, -0.01, shipReach)
 	w.room.ents.Around(entity.Grow(reach, cartPace, 0, cartPace), func(o *entity.Entity) bool {
 		if !counts(o) || w.room.together(e, o) {
@@ -250,7 +250,7 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 		}
 		mine.Vel = e.Body.Vel
 		does := s.dealOf(r, e, &mine, o, &at)
-		if s.hears&Bumps != 0 {
+		if s.hears&EntityBumps != 0 {
 			takes, moves := does == boards, does != boards
 			s.env.Listener.Meeting(e, o, &takes, &moves)
 			if !alive(e) || !alive(o) || does == boards && !takes && !moves || does != boards && !moves {
@@ -1037,34 +1037,54 @@ func (s *Entities) tellWay(e *entity.Entity, from entity.Body) {
 	}
 }
 
-// tickVehicles tells of the ways of all vehicles when somebody wants to know.
+// takeBumps lets a listener for collisions alone cost one check per worker on a quiet tick.
+func (s *Entities) takeBumps() (found bool) {
+	for i := range s.workers {
+		if s.workers[i].bumped {
+			s.workers[i].bumped = false
+			found = true
+		}
+	}
+	return found
+}
+
+// tickVehicles visits vehicles in index order even when different workers noticed their collisions.
 func (s *Entities) tickVehicles(*tick.Tick) {
-	if !s.env.Listener.Rolls() && s.hears&(Bumps|Drives) == 0 {
+	all := s.env.Listener.Rolls() || s.hears&Drives != 0
+	bumps := s.hears&Bumps != 0 && s.takeBumps()
+	if !all && !bumps {
 		return
 	}
-	var list []*entity.Entity
 	for _, r := range s.rooms {
 		if r == nil || !r.has(s.classes["VehicleEntity"]) {
 			continue
 		}
-		list = list[:0]
 		for e := range r.ents.All() {
-			if isVessel(e) {
-				list = append(list, e)
+			v, ok := e.Logic.(vessel)
+			if !ok {
+				continue
 			}
+			if !all && !v.hull().bumps.hit {
+				if c, ok := e.Logic.(*Cart); !ok || len(c.met) == 0 {
+					continue
+				}
+			}
+			s.vehicles = append(s.vehicles, e)
 		}
-		for _, e := range list {
+		for _, e := range s.vehicles {
 			v, ok := e.Logic.(vessel)
 			if ok && s.hears&Drives != 0 && alive(e) {
 				s.env.Listener.Ticked(e)
 			}
-			if ok && alive(e) {
+			if ok && all && alive(e) {
 				s.tellWay(e, v.hull().was)
 			}
-			if ok && s.hears&Bumps != 0 && alive(e) {
+			if ok && bumps && alive(e) {
 				s.tellBumps(r.Level, e, v.hull())
 			}
 		}
+		clear(s.vehicles)
+		s.vehicles = s.vehicles[:0]
 	}
 }
 

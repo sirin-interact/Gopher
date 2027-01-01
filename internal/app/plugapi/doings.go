@@ -33,13 +33,6 @@ func (a *API) Lettering(p *entities.Player, m *in.SignText) bool {
 	return !x.Cancelled
 }
 
-// Ticked tells that a client has done a tick.
-func (a *API) Ticked(e *entity.Entity) {
-	if a.bus.Wants(event.KindClientTick) {
-		a.bus.Fire(&event.ClientTick{P: idOf(e)})
-	}
-}
-
 func (b beings) Resetting(p *entities.Player, e *entity.Entity, force float32) bool {
 	if !b.bus.Wants(event.KindAttackReset) {
 		return true

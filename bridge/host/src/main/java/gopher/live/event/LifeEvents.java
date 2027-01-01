@@ -11,7 +11,6 @@ import gopher.gen.Vec;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
-import gopher.live.entity.Entities;
 import gopher.live.trade.Merchants;
 import gopher.live.world.Places;
 import gopher.live.world.Worlds;
@@ -59,7 +58,6 @@ final class LifeEvents {
     private static final int NO_WORLD = -1;
     /** The place of an offer that the villager does not have. */
     private static final int NOT_YET = Integer.MAX_VALUE;
-    private static final int AIR = 0;
 
     private LifeEvents() {}
 
@@ -72,10 +70,11 @@ final class LifeEvents {
         bridge.on(Events.PortalReady.NUMBER, LifeEvents::readied, EntityPortalReadyEvent.class);
         bridge.on(Events.SpawnPlan.NUMBER, LifeEvents::planned, PreCreatureSpawnEvent.class);
         bridge.on(Events.PlayerLures.NUMBER, LifeEvents::lured, PlayerNaturallySpawnCreaturesEvent.class);
-        bridge.on(Events.VehicleBump.NUMBER, LifeEvents::bumped, VehicleBlockCollisionEvent.class,
-                VehicleEntityCollisionEvent.class);
+        bridge.on(Events.VehicleBlockCollision.NUMBER, LifeEvents::bumped, VehicleBlockCollisionEvent.class);
+        bridge.on(Events.VehicleEntityCollision.NUMBER, LifeEvents::met, VehicleEntityCollisionEvent.class);
         bridge.on(Events.VehicleTick.NUMBER, LifeEvents::ticked, VehicleUpdateEvent.class);
-        bridge.on(Events.BodyCount.NUMBER, LifeEvents::counted, EntityAirChangeEvent.class, ArrowBodyCountChangeEvent.class);
+        bridge.on(Events.EntityAirChange.NUMBER, LifeEvents::breathed, EntityAirChangeEvent.class);
+        bridge.on(Events.ArrowBodyCount.NUMBER, LifeEvents::counted, ArrowBodyCountChangeEvent.class);
         bridge.on(Events.EntityMove.NUMBER, LifeEvents::moved, EntityMoveEvent.class);
         bridge.on(Events.InsideBlock.NUMBER, LifeEvents::crossed, EntityInsideBlockEvent.class);
         bridge.on(Events.OrbMerge.NUMBER, LifeEvents::merged, ExperienceOrbMergeEvent.class);
@@ -184,17 +183,13 @@ final class LifeEvents {
         }
     }
 
-    private static void bumped(Events.VehicleBump e) {
+    private static void bumped(Events.VehicleBlockCollision e) {
         Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
-        if (e.other() == Entities.NOBODY) {
-            if (EventBridge.hasListener(VehicleBlockCollisionEvent.getHandlerList())) {
-                EventBridge.call(e, new VehicleBlockCollisionEvent(vehicle, Wire.block(vehicle, e.block()), Wire.vector(e.v())));
-            }
-            return;
-        }
-        if (!EventBridge.hasListener(VehicleEntityCollisionEvent.getHandlerList())) {
-            return;
-        }
+        EventBridge.call(e, new VehicleBlockCollisionEvent(vehicle, Wire.block(vehicle, e.block()), Wire.vector(e.v())));
+    }
+
+    private static void met(Events.VehicleEntityCollision e) {
+        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
         VehicleEntityCollisionEvent event = new VehicleEntityCollisionEvent(vehicle, Wire.entity(e.other(), Entity.class));
         event.setPickupCancelled(!e.takes());
         EventBridge.call(e, event);
@@ -210,30 +205,18 @@ final class LifeEvents {
         EventBridge.call(e, new VehicleUpdateEvent(Wire.entity(e.id(), Vehicle.class)));
     }
 
-    private static void counted(Events.BodyCount e) {
-        int now;
-        if (e.what() == AIR) {
-            if (!EventBridge.hasListener(EntityAirChangeEvent.getHandlerList())) {
-                return;
-            }
-            EntityAirChangeEvent event = new EntityAirChangeEvent(Wire.entity(e.id(), Entity.class), e.now());
-            if (!EventBridge.call(e, event)) {
-                return;
-            }
-            now = event.getAmount();
-        } else {
-            if (!EventBridge.hasListener(ArrowBodyCountChangeEvent.getHandlerList())) {
-                return;
-            }
-            ArrowBodyCountChangeEvent event = new ArrowBodyCountChangeEvent(
-                    Wire.entity(e.id(), LivingEntity.class), e.was(), e.now(), e.anew());
-            if (!EventBridge.call(e, event)) {
-                return;
-            }
-            now = event.getNewAmount();
+    private static void breathed(Events.EntityAirChange e) {
+        EntityAirChangeEvent event = new EntityAirChangeEvent(Wire.entity(e.id(), Entity.class), e.now());
+        if (EventBridge.call(e, event) && event.getAmount() != e.now()) {
+            e.now(event.getAmount());
         }
-        if (now != e.now()) {
-            e.now(now);
+    }
+
+    private static void counted(Events.ArrowBodyCount e) {
+        ArrowBodyCountChangeEvent event = new ArrowBodyCountChangeEvent(
+                Wire.entity(e.id(), LivingEntity.class), e.was(), e.now(), e.anew());
+        if (EventBridge.call(e, event) && event.getNewAmount() != e.now()) {
+            e.now(event.getNewAmount());
         }
     }
 

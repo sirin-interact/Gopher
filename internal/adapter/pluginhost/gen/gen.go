@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x8e97e9bb68fd2621
+const Schema uint64 = 0xfc3638741194348b
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -5389,13 +5389,15 @@ var events = [600]Event{
 	387: {Name: "PortalExit", Async: false, write: eventPortalExit, read: answerPortalExit},
 	388: {Name: "PortalReady", Async: false, write: eventPortalReady, read: answerPortalReady},
 	389: {Name: "SpawnPlan", Async: false, write: eventSpawnPlan, read: answerSpawnPlan},
-	390: {Name: "VehicleBump", Async: false, write: eventVehicleBump, read: answerVehicleBump},
+	390: {Name: "VehicleEntityCollision", Async: false, write: eventVehicleEntityCollision, read: answerVehicleEntityCollision},
 	391: {Name: "VehicleTick", Async: false, write: eventVehicleTick, read: answerVehicleTick},
-	392: {Name: "BodyCount", Async: false, write: eventBodyCount, read: answerBodyCount},
+	392: {Name: "EntityAirChange", Async: false, write: eventEntityAirChange, read: answerEntityAirChange},
 	393: {Name: "EntityMove", Async: false, write: eventEntityMove, read: answerEntityMove},
 	394: {Name: "InsideBlock", Async: false, write: eventInsideBlock, read: answerInsideBlock},
 	395: {Name: "OrbMerge", Async: false, write: eventOrbMerge, read: answerOrbMerge},
 	396: {Name: "PoseChange", Async: false, write: eventPoseChange, read: answerPoseChange},
+	397: {Name: "ArrowBodyCount", Async: false, write: eventArrowBodyCount, read: answerArrowBodyCount},
+	398: {Name: "VehicleBlockCollision", Async: false, write: eventVehicleBlockCollision, read: answerVehicleBlockCollision},
 	399: {Name: "TimeSkips", Async: false, write: eventTimeSkips, read: answerTimeSkips},
 	400: {Name: "SpawnMoved", Async: false, write: eventSpawnMoved, read: answerSpawnMoved},
 	401: {Name: "LootMade", Async: false, write: eventLootMade, read: answerLootMade},
@@ -9514,23 +9516,21 @@ func answerSpawnPlan(args *msg.Reader, ev event.Event) error {
 	return err
 }
 
-func eventVehicleBump(res *msg.Writer, ev event.Event) bool {
-	e, ok := ev.(*event.VehicleBump)
+func eventVehicleEntityCollision(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VehicleEntityCollision)
 	if !ok {
 		return false
 	}
 	res.I32(e.ID)
-	res.Pos(e.Block)
 	res.I32(e.Other)
-	res.Vec(e.V)
 	res.Bool(e.Takes)
 	res.Bool(e.Pushes)
 	return true
 }
 
-func answerVehicleBump(args *msg.Reader, ev event.Event) error {
+func answerVehicleEntityCollision(args *msg.Reader, ev event.Event) error {
 	changed := args.Mask(0x80000003)
-	e := ev.(*event.VehicleBump)
+	e := ev.(*event.VehicleEntityCollision)
 	next := *e
 	if changed&0x1 != 0 {
 		next.Takes = args.Bool()
@@ -9560,22 +9560,19 @@ func answerVehicleTick(args *msg.Reader, ev event.Event) error {
 	return args.End()
 }
 
-func eventBodyCount(res *msg.Writer, ev event.Event) bool {
-	e, ok := ev.(*event.BodyCount)
+func eventEntityAirChange(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EntityAirChange)
 	if !ok {
 		return false
 	}
 	res.I32(e.ID)
-	res.U8(e.What)
-	res.I32(e.Was)
 	res.I32(e.Now)
-	res.Bool(e.Anew)
 	return true
 }
 
-func answerBodyCount(args *msg.Reader, ev event.Event) error {
+func answerEntityAirChange(args *msg.Reader, ev event.Event) error {
 	changed := args.Mask(0x80000001)
-	e := ev.(*event.BodyCount)
+	e := ev.(*event.EntityAirChange)
 	next := *e
 	if changed&0x1 != 0 {
 		next.Now = args.I32()
@@ -9659,6 +9656,49 @@ func eventPoseChange(res *msg.Writer, ev event.Event) bool {
 }
 
 func answerPoseChange(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventArrowBodyCount(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ArrowBodyCount)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Was)
+	res.I32(e.Now)
+	res.Bool(e.Anew)
+	return true
+}
+
+func answerArrowBodyCount(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.ArrowBodyCount)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Now = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventVehicleBlockCollision(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VehicleBlockCollision)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Pos(e.Block)
+	res.Vec(e.V)
+	return true
+}
+
+func answerVehicleBlockCollision(args *msg.Reader, ev event.Event) error {
 	args.Mask(0)
 	return args.End()
 }

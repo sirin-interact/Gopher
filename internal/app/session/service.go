@@ -229,6 +229,8 @@ type Service struct {
 	handlers  map[reflect.Type]func(*Player, in.Message)
 	turns     []*Player
 	strolls   []stroll // by turn
+	follows   bool     // the workers leave moves that reach the event threshold to Run
+	tickEnds  bool     // likewise for the end of a client's tick
 	static    []*buf.Frame
 	said      said
 }
@@ -462,9 +464,11 @@ func (s *Service) Items(t *tick.Tick) int {
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	s.strolls = append(s.strolls[:0], make([]stroll, len(s.turns))...)
-	if s.events.Follows() || !s.opt.Game.Strolls() {
+	if !s.opt.Game.Strolls() {
 		return 0
 	}
+	s.follows = s.events.Follows()
+	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	return (len(s.turns) + playersPerItem - 1) / playersPerItem
 }
 

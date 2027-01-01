@@ -79,6 +79,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
+import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -88,6 +90,9 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
+import org.bukkit.event.vehicle.VehicleBlockCollisionEvent;
+import org.bukkit.event.vehicle.VehicleCollisionEvent;
+import org.bukkit.event.vehicle.VehicleEntityCollisionEvent;
 import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
@@ -561,6 +566,61 @@ final class EventChecks {
             throw new IOException(e);
         }
         return names;
+    }
+
+    public static void frequentEventsAreSubscribedToIndependently() {
+        Listener arrowsAndBlocks = new Listener() {
+            @EventHandler
+            void arrows(ArrowBodyCountChangeEvent event) {}
+
+            @EventHandler
+            void blocks(VehicleBlockCollisionEvent event) {}
+        };
+        Listener airAndEntities = new Listener() {
+            @EventHandler
+            void air(EntityAirChangeEvent event) {}
+
+            @EventHandler
+            void entities(VehicleEntityCollisionEvent event) {}
+        };
+        try {
+            Bukkit.getPluginManager().registerEvents(arrowsAndBlocks, Anybody.PLUGIN);
+            ticks(1);
+            same(true, core.wants(Events.ArrowBodyCount.NUMBER));
+            same(false, core.wants(Events.EntityAirChange.NUMBER));
+            same(true, core.wants(Events.VehicleBlockCollision.NUMBER));
+            same(false, core.wants(Events.VehicleEntityCollision.NUMBER));
+
+            HandlerList.unregisterAll(arrowsAndBlocks);
+            Bukkit.getPluginManager().registerEvents(airAndEntities, Anybody.PLUGIN);
+            ticks(1);
+            same(false, core.wants(Events.ArrowBodyCount.NUMBER));
+            same(true, core.wants(Events.EntityAirChange.NUMBER));
+            same(false, core.wants(Events.VehicleBlockCollision.NUMBER));
+            same(true, core.wants(Events.VehicleEntityCollision.NUMBER));
+        } finally {
+            HandlerList.unregisterAll(arrowsAndBlocks);
+            HandlerList.unregisterAll(airAndEntities);
+            ticks(1);
+        }
+        same(false, core.wants(Events.EntityAirChange.NUMBER));
+        same(false, core.wants(Events.VehicleEntityCollision.NUMBER));
+    }
+
+    public static void aListenerForAllCollisionsGetsBothKinds() {
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(VehicleCollisionEvent event) {}
+        };
+        try {
+            Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+            ticks(1);
+            same(true, core.wants(Events.VehicleBlockCollision.NUMBER));
+            same(true, core.wants(Events.VehicleEntityCollision.NUMBER));
+        } finally {
+            HandlerList.unregisterAll(listener);
+            ticks(1);
+        }
     }
 
     public static void whoeverHearsOfADeathKnowsItsCause() {

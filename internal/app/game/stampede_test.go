@@ -110,7 +110,7 @@ func (x *stampede) data() *registry.Data { return x.rig.disk.data }
 // meddles lets a plugin hear of everything and get in the way of it.
 func (x *stampede) meddles(h *host) {
 	x.h = h
-	often := []event.Kind{event.KindEntityMove, event.KindPlayerMove, event.KindVehicleMove, event.KindBlockPhysics, event.KindInsideBlock, event.KindTracking, event.KindTickEnd, event.KindGameNoise, event.KindEntityInteract, event.KindClientTick, event.KindBodyCount}
+	often := []event.Kind{event.KindEntityMove, event.KindPlayerMove, event.KindVehicleMove, event.KindBlockPhysics, event.KindInsideBlock, event.KindTracking, event.KindTickEnd, event.KindGameNoise, event.KindEntityInteract, event.KindClientTick, event.KindEntityAirChange, event.KindArrowBodyCount}
 	for kind := range event.Kind(512) {
 		switch kind {
 		case event.KindPlayerLogin, event.KindAsyncPlayerPreLogin, event.KindAsyncChat, event.KindAsyncTabComplete, event.KindServerListPing, event.KindPlayerHandshake, event.KindPlayerConfigured,

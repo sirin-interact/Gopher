@@ -1,11 +1,11 @@
 package gopher.plugin;
 
+import gopher.gen.Layout;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.RegisteredListener;
 
 /**
  * Tells the core which of its events anybody listens to. One core event may feed several Bukkit events. Plugins can
@@ -18,9 +18,23 @@ public final class Subscriptions {
         void set(int coreEvent, boolean wanted);
     }
 
+    // Siblings such as the two vehicle collisions share a HandlerList. A feed may include subclasses
+    // (e.g. damage by an entity), and a listener registered directly on the list has no known type.
+    private record Feed(Class<? extends Event> type, HandlerList handlers) {
+        boolean hasListener() {
+            for (RegisteredListener listener : handlers.getRegisteredListeners()) {
+                if (!(listener instanceof HostListener own) || own.event.isAssignableFrom(type)
+                        || type.isAssignableFrom(own.event)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private static final class Entry {
         private final int coreEvent;
-        private final List<HandlerList> handlers = new ArrayList<>();
+        private final List<Feed> feeds = new ArrayList<>();
         private boolean always;
         private boolean wanted;
 
@@ -32,8 +46,8 @@ public final class Subscriptions {
             if (always) {
                 return true;
             }
-            for (HandlerList list : handlers) {
-                if (list.getRegisteredListeners().length > 0) {
+            for (int i = 0; i < feeds.size(); i++) {
+                if (feeds.get(i).hasListener()) {
                     return true;
                 }
             }
@@ -41,9 +55,19 @@ public final class Subscriptions {
         }
     }
 
-    private final Map<Integer, Entry> byEvent = new HashMap<>();
-    private Entry[] entries = {};
+    private final Entry[] byEvent = new Entry[Layout.WANTED_BITS];
+    // Keep the tick's scan compact even when several Bukkit events feed the same core event.
+    private final List<Entry> entries = new ArrayList<>();
     private Switch target = (event, wanted) -> {};
+
+    private Entry entry(int number) {
+        Entry entry = byEvent[number];
+        if (entry == null) {
+            byEvent[number] = entry = new Entry(number);
+            entries.add(entry);
+        }
+        return entry;
+    }
 
     /** Starts reporting to the target. Every event counts as switched off there. */
     public void sendTo(Switch target) {
@@ -55,20 +79,18 @@ public final class Subscriptions {
     }
 
     public void feeds(int coreEvent, Class<? extends Event> event) {
-        Entry entry = byEvent.computeIfAbsent(coreEvent, Entry::new);
-        entry.handlers.add(HostPluginManager.handlersOf(event));
-        entries = byEvent.values().toArray(Entry[]::new);
+        entry(coreEvent).feeds.add(new Feed(event, HostPluginManager.handlersOf(event)));
     }
 
     /** Asks for a core event even while no plugin listens, because the host has work of its own then. */
     public void always(int coreEvent) {
-        byEvent.computeIfAbsent(coreEvent, Entry::new).always = true;
-        entries = byEvent.values().toArray(Entry[]::new);
+        entry(coreEvent).always = true;
     }
 
     /** Server thread only. */
     public void refresh() {
-        for (Entry entry : entries) {
+        for (int i = 0; i < entries.size(); i++) {
+            Entry entry = entries.get(i);
             boolean wanted = entry.hasListener();
             if (wanted != entry.wanted) {
                 entry.wanted = wanted;

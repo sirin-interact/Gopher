@@ -196,6 +196,8 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
 		return dst
 	}
+	// Even a dozing mob can have a move to settle without breathing or trying to jump.
+	m.inhaled, m.hopped = m.Air, false
 	t := &w.now
 	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: dst}
 	if t.sleeps = m.kind != nil && t.dozes(); !t.sleeps || !t.nap() {
@@ -420,7 +422,6 @@ func (t *thought) suffer(rests bool) {
 	if !rests && m.kind.roams != passes && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
-	m.inhaled = m.Air
 	switch {
 	case m.kind.airs != nil && m.kind.airs(t):
 	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):

@@ -4,7 +4,7 @@ package gopher.gen;
 
 /** The shared memory region. Down is core to host, up is host to core. */
 public final class Layout {
-    public static final long SCHEMA = 0x8e97e9bb68fd2621L;
+    public static final long SCHEMA = 0xfc3638741194348bL;
     public static final long MAGIC = 0x3142524548504f47L;
     public static final int VERSION = 0x8;
     public static final int OFF_MAGIC = 0x0;
@@ -34,6 +34,7 @@ public final class Layout {
     public static final int THREAD_GIVEN = 0x0;
     public static final int THREAD_DONE = 0x4;
     public static final int OFF_WANTED = 0x400;
+    public static final int WANTED_BITS = 0x800;
     public static final int CONTROL_STRIDE = 0x200;
     public static final int CTL_TAIL = 0x0;
     public static final int CTL_HEAD = 0x80;

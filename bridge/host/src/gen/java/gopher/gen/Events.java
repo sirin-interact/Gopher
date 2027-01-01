@@ -174,13 +174,15 @@ public final class Events {
             case 387 -> new PortalExit(in);
             case 388 -> new PortalReady(in);
             case 389 -> new SpawnPlan(in);
-            case 390 -> new VehicleBump(in);
+            case 390 -> new VehicleEntityCollision(in);
             case 391 -> new VehicleTick(in);
-            case 392 -> new BodyCount(in);
+            case 392 -> new EntityAirChange(in);
             case 393 -> new EntityMove(in);
             case 394 -> new InsideBlock(in);
             case 395 -> new OrbMerge(in);
             case 396 -> new PoseChange(in);
+            case 397 -> new ArrowBodyCount(in);
+            case 398 -> new VehicleBlockCollision(in);
             case 399 -> new TimeSkips(in);
             case 400 -> new SpawnMoved(in);
             case 401 -> new LootMade(in);
@@ -7898,21 +7900,17 @@ public final class Events {
         }
     }
 
-    public static final class VehicleBump extends Event {
+    public static final class VehicleEntityCollision extends Event {
         public static final int NUMBER = 390;
         private final int id;
-        private final Pos block;
         private final int other;
-        private final Vec v;
         private boolean takes;
         private boolean pushes;
 
-        VehicleBump(In in) {
+        VehicleEntityCollision(In in) {
             super(NUMBER, true);
             this.id = in.i32();
-            this.block = in.pos();
             this.other = in.i32();
-            this.v = in.vec();
             this.takes = in.bool();
             this.pushes = in.bool();
         }
@@ -7921,16 +7919,8 @@ public final class Events {
             return this.id;
         }
 
-        public Pos block() {
-            return this.block;
-        }
-
         public int other() {
             return this.other;
-        }
-
-        public Vec v() {
-            return this.v;
         }
 
         public boolean takes() {
@@ -7980,33 +7970,19 @@ public final class Events {
         }
     }
 
-    public static final class BodyCount extends Event {
+    public static final class EntityAirChange extends Event {
         public static final int NUMBER = 392;
         private final int id;
-        private final int what;
-        private final int was;
         private int now;
-        private final boolean anew;
 
-        BodyCount(In in) {
+        EntityAirChange(In in) {
             super(NUMBER, true);
             this.id = in.i32();
-            this.what = in.u8();
-            this.was = in.i32();
             this.now = in.i32();
-            this.anew = in.bool();
         }
 
         public int id() {
             return this.id;
-        }
-
-        public int what() {
-            return this.what;
-        }
-
-        public int was() {
-            return this.was;
         }
 
         public int now() {
@@ -8016,10 +7992,6 @@ public final class Events {
         public void now(int v) {
             this.now = v;
             changed |= 0x1;
-        }
-
-        public boolean anew() {
-            return this.anew;
         }
 
         @Override
@@ -8147,6 +8119,80 @@ public final class Events {
 
         public int pose() {
             return this.pose;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class ArrowBodyCount extends Event {
+        public static final int NUMBER = 397;
+        private final int id;
+        private final int was;
+        private int now;
+        private final boolean anew;
+
+        ArrowBodyCount(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.was = in.i32();
+            this.now = in.i32();
+            this.anew = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int was() {
+            return this.was;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        public void now(int v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        public boolean anew() {
+            return this.anew;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.now);
+            }
+        }
+    }
+
+    public static final class VehicleBlockCollision extends Event {
+        public static final int NUMBER = 398;
+        private final int id;
+        private final Pos block;
+        private final Vec v;
+
+        VehicleBlockCollision(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.block = in.pos();
+            this.v = in.vec();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Vec v() {
+            return this.v;
         }
 
         @Override
