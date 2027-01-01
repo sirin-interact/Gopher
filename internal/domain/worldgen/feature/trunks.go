@@ -3,6 +3,7 @@ package feature
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -17,6 +18,8 @@ type (
 	darkOakTrunk struct{ straightTrunk }
 	// giantTrunk is four blocks thick and straight. One of the four is a block higher than the others.
 	giantTrunk struct{ straightTrunk }
+	// giantJungleTrunk has branches of five logs all around its upper half.
+	giantJungleTrunk struct{ giantTrunk }
 	// fancyTrunk has one branch for each layer of its crown. All 797 branches of 361 trees were where it puts them.
 	fancyTrunk struct{ straightTrunk }
 )
@@ -107,6 +110,20 @@ func (s *giantTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int
 	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + height, z: z, wide: true})
 }
 
+func (s *giantJungleTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	s.giantTrunk.grow(t, a, r, height, x, y, z)
+	for h := height - 2 - r.IntN(4); h > height/2; h -= 2 + r.IntN(4) {
+		way := float64(r.Float() * (math.Pi * 2))
+		dx, dz := angle.Cos(way), angle.Sin(way)
+		var px, pz int32
+		for i := range int32(5) {
+			px, pz = int32(1.5+float32(dx*float32(i))), int32(1.5+float32(dz*float32(i)))
+			t.log(a, r, x+px, y+h-3+i/2, z+pz)
+		}
+		a.grown.ends = append(a.grown.ends, treeEnd{x: x + px, y: y + h, z: z + pz, more: -2})
+	}
+}
+
 // What was measured of fancy trees. Steepness and bare were only narrowed down to 0.3714 to 0.3922 and 0.6 to 0.625: with the one size of
 // such trees that there is, every value between puts the same blocks.
 const (
@@ -178,6 +195,8 @@ func (b *Book) trunk(o, of *object) trunkShape {
 		t = &darkOakTrunk{s}
 	case "giant_trunk_placer":
 		t = &giantTrunk{s}
+	case "mega_jungle_trunk_placer":
+		t = &giantJungleTrunk{giantTrunk{s}}
 	case "fancy_trunk_placer":
 		if s.base != 3 || s.a != 11 || s.b != 0 {
 			of.fail(o.unknown("size of fancy trunks"))
