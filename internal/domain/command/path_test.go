@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -104,8 +105,25 @@ func randomPath(r *rand.Rand) string {
 	return b.String()
 }
 
+// within reports whether a condition asks for a value somewhere.
+func within(condition, v any) bool {
+	switch c := nbt.Unwrap(condition).(type) {
+	case *nbt.Compound:
+		for _, x := range c.All() {
+			if within(x, v) {
+				return true
+			}
+		}
+	case *nbt.List:
+		if slices.ContainsFunc(c.Items, func(x any) bool { return within(x, v) }) {
+			return true
+		}
+	}
+	return nbt.Equal(condition, v)
+}
+
 // grown reports whether now is what was there, and what a path makes on its way.
-func grown(was, now any) bool {
+func grown(p *Path, was, now any) bool {
 	was, now = nbt.Unwrap(was), nbt.Unwrap(now)
 	switch now := now.(type) {
 	case *nbt.Compound:
@@ -114,7 +132,7 @@ func grown(was, now any) bool {
 			before = nbt.NewCompound()
 		}
 		for name, v := range now.All() {
-			if old, _ := before.Get(name); !grown(old, v) {
+			if old, _ := before.Get(name); !grown(p, old, v) {
 				return false
 			}
 		}
@@ -129,13 +147,13 @@ func grown(was, now any) bool {
 			if i < len(before.Items) {
 				old = before.Items[i]
 			}
-			if !grown(old, v) {
+			if !grown(p, old, v) {
 				return false
 			}
 		}
 		return true
 	}
-	return nbt.Equal(was, now) || was == nil && nbt.Equal(now, int32(1)) // of a condition that is asked for
+	return nbt.Equal(was, now) || was == nil && slices.ContainsFunc(p.parts, func(q part) bool { return q.match != nil && within(q.match, now) })
 }
 
 // changeAndRemove checks that a change that fails, at the call stop, leaves no trace, and that a path removes what it finds. A change
@@ -149,7 +167,7 @@ func changeAndRemove(t *testing.T, d *nbt.Compound, p *Path, room func(int) erro
 		}
 		return value(), nil
 	})
-	if (err != nil || n == 0) && nbt.Format(d) != was && (room == nil || calls > 0 && calls == stop || !grown(before, d)) {
+	if (err != nil || n == 0) && nbt.Format(d) != was && (room == nil || calls > 0 && calls == stop || !grown(p, before, d)) {
 		t.Fatalf("%s %s: %d %v changed to %s", was, p, n, err, nbt.Format(d))
 	}
 	if found := len(p.Find(d)); !p.Root() {
@@ -182,6 +200,7 @@ func FuzzPath(f *testing.F) {
 	for _, text := range []string{"a", "a.b[0]", "a[]", "a[{x:1}].y", `"q r".'x'`, "{b:1}.c", "a{b:1}[-1]", "a[{}][]"} {
 		f.Add(text, `{a:[{x:1},"b",[I;1,2]],b:1}`, "{c:1}", 0)
 	}
+	f.Add("0{0:0}[]", "{}", "{}", 0)
 	f.Fuzz(func(t *testing.T, text, data, value string, stop int) {
 		r := &Reader{line: text}
 		p, failure := readPath(r)
