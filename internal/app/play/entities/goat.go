@@ -147,8 +147,11 @@ func goatGrows(s *Entities, e *entity.Entity, _ *Mob) {
 }
 
 func goatMilk(s *Entities, c *click) (done, swings bool) {
-	made := s.one("minecraft:milk_bucket")
-	if !s.isItem(c.st, "minecraft:bucket") || c.m.Baby() || made.Count <= 0 {
+	if !s.isItem(c.st, "minecraft:bucket") || c.m.Baby() {
+		return false, false
+	}
+	made, ok := s.milks(c.p, c.e, c.slot, c.Off, c.st)
+	if !ok {
 		return false, false
 	}
 	s.play(c.e, c.m.Nature.(*Goat).voice("milk"), 1, 1, true)

@@ -212,8 +212,13 @@ func (b *Bot) dig() {
 	b.sendDig(b.game.habits.endDig, d.pos, d.face, d.sequence)
 }
 
-// use clicks on a block with the main hand, which moves it, and returns once the server has dealt with it.
+// use clicks on the middle of a side of a block with the main hand, which moves it, and returns once the server has dealt with it.
 func (b *Bot) use(ctx context.Context, p geom.BlockPos, face geom.Face) error {
+	return b.PressAt(ctx, p, face, center(p, face))
+}
+
+// PressAt is Press with the point that is clicked, which has to be on the face.
+func (b *Bot) PressAt(ctx context.Context, p geom.BlockPos, face geom.Face, at geom.Vec3) error {
 	var sequence int32
 	var spawn int64
 	err := b.act(func() error {
@@ -221,7 +226,6 @@ func (b *Bot) use(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 		if _, ok := b.block(p); !ok {
 			return fmt.Errorf("the chunk of %v is not loaded", p)
 		}
-		at := center(p, face)
 		if err := b.lookAt(at); err != nil {
 			return err
 		}

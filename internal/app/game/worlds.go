@@ -228,10 +228,7 @@ func (g *Game) asideWith(urgency int, wait func(context.Context, <-chan struct{}
 	return result
 }
 
-func (r realm) Values(l *tick.Level) (*nbt.Compound, bool) {
-	place := r.land(l)
-	return place.values, place.own != nil
-}
+func (r realm) Values(l *tick.Level) *nbt.Compound { return r.land(l).values }
 
 func (r realm) SetValues(l *tick.Level, to *nbt.Compound) { r.land(l).values = to }
 
@@ -461,8 +458,8 @@ func typeOf(generator *nbt.Compound) string {
 }
 
 func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
-	if l.own != nil {
-		return l.own.Spawn, l.own.SpawnRot
+	if state := l.state(); state != nil && (l.own != nil || state.Spawn != geom.BlockPos{}) {
+		return state.Spawn, state.SpawnRot
 	}
 	return g.levels.info.Spawn, g.levels.info.SpawnRot
 }

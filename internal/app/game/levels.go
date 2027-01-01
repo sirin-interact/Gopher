@@ -100,6 +100,9 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		generator, _ := entry.Compound("generator")
 		name := WorldName(info.Name, d.Key)
 		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator}
+		if state, ok := info.Apart[d.Key]; ok {
+			l.apart = &state
+		}
 		if err := l.load(s, g); err != nil {
 			return nil, err
 		}
@@ -242,8 +245,8 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 			t.add(l.dim, traderData, next)
 		}
 	}
-	if l.own != nil {
-		t.states[l.dim] = *l.own
+	if state := l.state(); state != nil {
+		t.states[l.dim] = *state
 	}
 	if l.values != nil {
 		t.add(l.dim, valuesData, l.values.Clone())

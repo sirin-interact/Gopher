@@ -235,8 +235,9 @@ func TestLeftoversOfAKilledProcessGo(t *testing.T) {
 	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}}
 	l, _ := openLevel(t, o)
 	must(t, l.Close())
-	left := []string{"level.dat.tmp", "players/data/x.dat.tmp", "players/data/x.dat_old.tmp", "players/stats/x.json.tmp", "dimensions/minecraft/overworld/data/minecraft/weather.dat.tmp"}
-	others := []string{"notes.tmp", "players/data/y.dat"}
+	left := []string{"level.dat.tmp", "players/data/x.dat.tmp", "players/data/x.dat_old.tmp", "players/stats/x.json.tmp", "dimensions/minecraft/overworld/data/minecraft/weather.dat.tmp",
+		"data/minecraft/scoreboard.dat.tmp", "data/minecraft/maps/7.dat.tmp", "data/shop/command_storage.dat.tmp", "dimensions/minecraft/overworld/region/c.1.2.mcc.tmp", "dimensions/minecraft/the_nether/entities/c.1.2.mcc.tmp"}
+	others := []string{"notes.tmp", "players/data/y.dat", "data/minecraft/maps/8.dat", "dimensions/minecraft/overworld/region/c.1.2.mcc", "dimensions/minecraft/overworld/region/mine.tmp"}
 	for _, name := range slices.Concat(left, others) {
 		file := filepath.Join(o.Dir, filepath.FromSlash(name))
 		must(t, errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte("half"), 0o644)))
