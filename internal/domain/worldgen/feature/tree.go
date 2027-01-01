@@ -78,6 +78,7 @@ type grown struct {
 	sides        [][3]int32 // where a nest could hang
 	crown, wide  int32      // height and radius of the leaves
 	roots, arm   [][3]int32
+	patch        [][3]int32
 }
 
 func (g *grown) clear() {
