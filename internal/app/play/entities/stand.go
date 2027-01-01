@@ -39,6 +39,8 @@ type stands struct {
 	poses [6]entity.Slot
 }
 
+const standsVanish = 775 // protocol of the first version in which stands keep to the curse of vanishing
+
 // Bits of the flags of armor stands.
 const (
 	standSmall  = 1
@@ -292,7 +294,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	if creative {
 		s.play(e, "minecraft:entity.armor_stand.break", 1, 1, true)
 		s.splinter(e)
-		s.breaks(e, src.By)
+		s.breakStand(e, src.By)
 		return true
 	}
 	if s.clock >= x.shaken && !kills {
@@ -325,13 +327,21 @@ func (s *Entities) shatterStand(e *entity.Entity, x *Stand, src Source) {
 	s.fell(e, x, src, []item.Stack{})
 }
 
+// breakStand takes a stand away. Catalysts feel the death of a being that is worth nothing.
+func (s *Entities) breakStand(e, by *entity.Entity) {
+	l, at := s.Level(e), e.Body.Pos
+	if s.breaks(e, by); !alive(e) && s.feeling != nil {
+		s.feeling.Dies(l, at, 0)
+	}
+}
+
 // fell ends a stand. It leaves drops and what it wears, or nothing at all when drops is nil.
 func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Stack) {
 	l, at := s.Level(e), blockAt(e.Body.Pos)
 	d := Death{Source: src, Drops: drops}
 	if drops != nil {
 		for _, st := range x.Gear {
-			if st.Count > 0 {
+			if st.Count > 0 && (s.data.Version.Protocol < standsVanish || !s.env.Spells.Vanishes(st)) {
 				d.Drops = append(d.Drops, st)
 			}
 		}
@@ -344,7 +354,7 @@ func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Sta
 		s.splinter(e)
 	}
 	if alive(e) {
-		s.breaks(e, src.By)
+		s.breakStand(e, src.By)
 	}
 	for _, st := range d.Drops {
 		if st.Count > 0 {
@@ -430,10 +440,10 @@ func (s *Entities) useStand(p *Player, e *entity.Entity, x *Stand, t Touch) bool
 		if gear = s.touched(e, x, t.At.Y); disabled>>disabledBits[gear]&1 != 0 {
 			gear = MainHand
 		}
-		if x.Gear[gear].Count <= 0 {
+		if x.Gear[gear].Count <= 0 || gear == OffHand && !s.like(e, standArms) {
 			return false
 		}
-	} else if disabled>>disabledBits[gear]&1 != 0 || gear == MainHand && !s.like(e, standArms) {
+	} else if disabled>>disabledBits[gear]&1 != 0 || (gear == MainHand || gear == OffHand) && !s.like(e, standArms) {
 		return false
 	}
 	old := x.Gear[gear]
