@@ -52,6 +52,19 @@ func (x *Llama) takesOver(_ *Entities, was nature) {
 	}
 }
 
+// takesOver is the same for a fish and its school.
+func (x *School) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(schooling); ok {
+		*x = *old.school() // no file has any of it
+	}
+}
+
+func (x *Bat) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Bat); ok {
+		x.flies, x.to = old.flies, old.to
+	}
+}
+
 // Roll rolls an idle armadillo up, or opens one that is not. It returns false when that does not go now.
 func (s *Entities) Roll(e *entity.Entity, up bool) bool {
 	m, ok := e.Logic.(*Mob)

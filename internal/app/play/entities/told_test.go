@@ -96,6 +96,10 @@ func TestPluginsHurryPigs(t *testing.T) {
 	equal(t, "jumps ahead", b.SetDashed(e, 120), true)
 	equal(t, "ticks that are left", m.dash.left, 80)
 	equal(t, "too far", b.SetDashed(e, 201) || b.SetDashed(e, -1), false)
+	if err := b.Rewrite(e, b.Save(e)); err != nil {
+		t.Fatal(err)
+	}
+	is("with something else changed", 200, 120)
 	b.SetDashed(e, 200)
 	is("in the end", 0, 0)
 	equal(t, "a cow", b.SetDash(cow, 200), false)
@@ -124,6 +128,13 @@ func TestPluginsLeadFish(t *testing.T) {
 	b.JoinSchool(all[2], all[1])
 	is("the second leads", all[1], 0, 2)
 	is("the last one follows", all[2], all[1].ID, 0)
+	for _, e := range all[1:] {
+		if err := b.Rewrite(e, b.Save(e)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("the second with something else changed", all[1], 0, 2)
+	is("the last one with something else changed", all[2], all[1].ID, 0)
 	b.JoinSchool(all[0], nil)
 	is("the first swims alone", all[0], 0, 0)
 	schoolCounts(b.Entities, all[1], all[1].Logic.(*Mob), nil)
@@ -141,6 +152,15 @@ func TestPluginsSendBats(t *testing.T) {
 		if got, ok := FlightOf(e); !ok || (got == nil) != (want == nil) || got != nil && *got != *want {
 			t.Errorf("flies to %v, %v, want %v", got, ok, want)
 		}
+	}
+	b.teach("cow", batKind())
+	bat, _ := b.put("cow", 4.5, 64, 0.5)
+	SetFlight(bat, &to)
+	if err := b.Rewrite(bat, b.Save(bat)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := FlightOf(bat); got == nil || *got != to {
+		t.Errorf("flies to %v with something else changed, want %v", got, to)
 	}
 }
 
