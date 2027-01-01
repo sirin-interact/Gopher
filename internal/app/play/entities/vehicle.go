@@ -129,7 +129,7 @@ const (
 // counts reports whether vessels have to do with something at all.
 func counts(o *entity.Entity) bool {
 	_, stands := o.Logic.(*Stand)
-	return stands || pushes(o) || isVessel(o) || isShulker(o)
+	return stands || pushes(o) || dying(o) || isVessel(o) || isShulker(o)
 }
 
 // dealOf decides it for the bodies that both have when it is the turn of the first one.
@@ -139,9 +139,12 @@ func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.E
 	}
 	_, stands := o.Logic.(*Stand)
 	x, rolls := e.Logic.(*Cart)
-	if !stands && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
+	if dying(o) && !rolls {
+		return leaves
+	}
+	if !stands && !dying(o) && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
 		switch l := LivingOf(o); {
-		case l == nil || s.clock >= l.afoot:
+		case l == nil || s.listened >= l.afoot:
 			return boards
 		case !entity.Overlap(b.Box(), at.Box()):
 			return leaves
@@ -746,7 +749,7 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
 		if l := LivingOf(rider); l != nil && (s.data.Version.Protocol >= dolphinsPause || s.Types.Info(rider.Type).Class != "Dolphin") {
-			l.afoot = s.clock + afootFor
+			l.afoot = s.listened + afootFor
 		}
 	}
 	rider.Vehicle = 0
