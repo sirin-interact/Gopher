@@ -279,7 +279,7 @@ func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 
 func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
 	for _, p := range b.Ents.Players() {
-		if b.Ents.Level(p.Entity) == l && p.Mode != entities.Spectator && between(p.Entity.Body.Pos, at) < distance*distance {
+		if between(p.Entity.Body.Pos, at) < distance*distance && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key {
 			return true
 		}
 	}
@@ -317,7 +317,7 @@ const blastHeard = 64
 
 func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
 	for _, p := range b.Ents.Players() {
-		if p.Client == nil || b.Ents.Level(p.Entity) != l || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard {
+		if p.Client == nil || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard || p.Entity.Dim != l.Dim.Key {
 			continue
 		}
 		m.Knock = nil
