@@ -220,7 +220,11 @@ func (s *Entities) stand(r *room, p *Player) {
 		e.SetFlag(s.known.flags, flagSwimming, swims)
 	}
 	k := &s.known
-	if e.Body.Pose == k.sleeping {
+	if p.sleeps {
+		s.setPose(e, k.sleeping)
+		return
+	}
+	if p.posed {
 		return
 	}
 	pose := k.standing
@@ -254,11 +258,51 @@ func (s *Entities) fits(sp *entity.Space, p *Player, pose uint8) bool {
 	return sp.Free(box, s.feet(p.Entity, &p.Living))
 }
 
+// Pose puts a being into a pose for a plugin. A fixed one stays until the next call or its death. Otherwise a player takes on its own again
+// in its next tick, and a mob as soon as it changes it by itself. It returns false for the dead and for what never lived.
+func (s *Entities) Pose(e *entity.Entity, pose uint8, fixed bool) bool {
+	l := LivingOf(e)
+	if l == nil || l.Dead() || !alive(e) {
+		return false
+	}
+	l.posed = false
+	switch x := e.Logic.(type) {
+	case *Mannequin:
+		x.stand(s, e, pose)
+	case *Mob:
+		s.poses(e, x, pose)
+	default:
+		s.setPose(e, pose)
+	}
+	if l = LivingOf(e); l != nil && !l.posed { // or whoever heard of it has fixed another one
+		l.posed = fixed
+	}
+	return true
+}
+
+// Unpose ends a fixed pose. A player takes on the one that suits what it does at once.
+func (s *Entities) Unpose(e *entity.Entity) {
+	if l := LivingOf(e); l != nil {
+		l.posed = false
+	}
+	if p, ok := e.Logic.(*Player); ok && alive(e) && !p.Dead() {
+		s.stand(s.roomOf(e), p)
+	}
+}
+
+// Posed reports whether a pose is fixed.
+func Posed(e *entity.Entity) bool {
+	l := LivingOf(e)
+	return l != nil && l.posed
+}
+
 func (s *Entities) setPose(e *entity.Entity, pose uint8) {
-	if e.Body.Pose == pose {
+	if e.Body.Pose == pose || Posed(e) {
 		return
 	}
-	s.env.Listener.Posed(e, pose)
+	if s.env.Listener.Posed(e, pose); Posed(e) {
+		return
+	}
 	size, _ := s.built(e, pose, false)
 	edit(e, func(b *entity.Body) { b.Pose, b.Size = pose, size })
 	e.Set(s.known.pose, pose)

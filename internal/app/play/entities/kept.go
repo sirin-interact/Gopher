@@ -211,7 +211,7 @@ func (l *Living) succeeds(was *Living) {
 	l.Aloof, l.excepted, l.Lungs, l.Shock, l.Shrugs = was.Aloof, was.excepted, was.Lungs, was.Shock, was.Shrugs
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
-	l.keepsFall, l.felt = was.keepsFall, was.felt
+	l.keepsFall, l.felt, l.posed = was.keepsFall, was.felt, was.posed
 	l.passOn(&was.Attributes)
 }
 
