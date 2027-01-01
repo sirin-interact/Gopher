@@ -48,6 +48,7 @@ type Maker struct {
 	fluids  *fluids
 	painter *painter
 	digger  *digger
+	caves   caves
 	deep    [deepBiomes * deepBiomes]deepBiome
 }
 
@@ -56,10 +57,12 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	size := int(d.Top-d.Bottom) << 8
 	m := &Maker{
 		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
-		zoomer: climate.NewZoomer(d.Seed), painter: d.rules.newPainter(), digger: d.newDigger(),
+		zoomer: climate.NewZoomer(d.Seed), digger: d.newDigger(),
 	}
 	var err error
 	m.fluids, err = d.newFluids(&m.context)
+	m.caves = caves{w: d.World, fluids: m.fluids, bedrock: d.rules.bedrock}
+	m.painter = d.rules.newPainter(&m.caves)
 	return m, err
 }
 
@@ -84,6 +87,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	var height [256]int32
 	d.measure(blocks, &height)
 	copy(m.before, blocks)
+	m.caves.cx, m.caves.cz, m.caves.mask = cx, cz, m.digger.dig(cx, cz, m.carvers)
 	m.painter.prepare(&m.context, cx, cz)
 	m.painter.paint(cx, cz, blocks, g.Biomes, &height, &m.level)
 	m.dig(cx, cz, blocks, g.Biomes, &height)
@@ -237,23 +241,38 @@ func (m *Maker) carvers(x, z int32) []*Carver {
 // lavaRises is how far above the lowest block caves are full of lava.
 const lavaRises = 8
 
+// caves are the blocks of a chunk that its caves reach.
+type caves struct {
+	*mask
+	w       *World
+	fluids  *fluids
+	bedrock uint16
+	cx, cz  int32
+}
+
+// open returns what a cave leaves of a block that it reaches, by y, z and x. Bedrock stays, and so does what keeps a fluid in.
+func (c *caves) open(i int, block uint16) uint16 {
+	if block == c.bedrock {
+		return block
+	}
+	x, y, z := c.cx<<4+int32(i&15), c.w.Bottom+int32(i>>8), c.cz<<4+int32(i>>4&15)
+	if y <= c.w.Bottom+lavaRises {
+		return c.w.Lava
+	}
+	if s, ground := c.fluids.at(x, y, z, 0); !ground {
+		return s
+	}
+	return block
+}
+
 // dig takes the caves out. Where one opens the ground, the dirt that is on top now becomes the surface.
 func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
-	d := m.d
-	caves := m.digger.dig(cx, cz, m.carvers)
+	caves := &m.caves
 	for w, word := range caves.bits { // the places of a cave only, in the order of the blocks
 		for word != 0 {
 			i := w<<6 + int(bits.TrailingZeros64(word))
 			word &= word - 1
-			if blocks[i] == d.rules.bedrock {
-				continue
-			}
-			x, y, z := cx<<4+int32(i&15), d.Bottom+int32(i>>8), cz<<4+int32(i>>4&15)
-			if y <= d.Bottom+lavaRises {
-				blocks[i] = d.Lava
-			} else if s, ground := m.fluids.at(x, y, z, 0); !ground {
-				blocks[i] = s
-			}
+			blocks[i] = caves.open(i, blocks[i])
 		}
 	}
 	var open [4]uint64 // the columns that have some of a cave
@@ -269,7 +288,7 @@ func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 
 // cover looks at one column from above for dirt that a cave has uncovered from the top of the ground. Ground and water count as they were
 // before the surface was painted: ground goes on through fluids, and the water that a swamp has instead of grass is ground.
-func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height *[256]int32, caves *mask) {
+func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height *[256]int32, caves *caves) {
 	d := m.d
 	above, water, fresh := 0, int32(none), false
 	for i := int(height[column]-1-d.Bottom)<<8 | column; i >= 0; i -= 256 { // there is only air above
