@@ -387,3 +387,42 @@ func TestNewPistonIsShownBeforeItMoves(t *testing.T) {
 		t.Errorf("%d events, blocks %v", len(s.news.events), s.news.shown)
 	}
 }
+
+// Measured with clicks on the top: since 26.4 those who use flint and steel are told its sound, and TNT makes one.
+func TestWhoLightsAFireHearsIt(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		if s.b.sounds.FlintUse == registry.None {
+			t.Skip("no sounds")
+		}
+		p, at, new := s.player(), p3(3, 1, 3), d.Version.Protocol >= hearsFlint
+		for _, c := range []struct {
+			tool, block string
+			sound       registry.ID
+			made, own   bool // whether there is a sound, and whether the player gets it
+		}{
+			{"flint_and_steel", "netherrack", s.b.sounds.FlintUse, true, new}, {"flint_and_steel", "candle[lit=false,waterlogged=false]", s.b.sounds.FlintUse, true, new},
+			{"flint_and_steel", "tnt", s.b.sounds.FlintUse, new, new}, {"fire_charge", "netherrack", s.b.sounds.ChargeUse, true, true},
+			{"fire_charge", "candle[lit=false,waterlogged=false]", s.b.sounds.ChargeUse, true, true}, {"fire_charge", "tnt", s.b.sounds.ChargeUse, new, new},
+		} {
+			s.put(at, c.block)
+			p.hold(c.tool, 1)
+			*s.news = news{}
+			p.click(at, geom.Up)
+			made, own := false, false
+			for i, id := range s.news.sounds {
+				if id == c.sound {
+					made, own = true, s.news.deaf[i] != p.body.ID
+					if want := map[bool]uint8{true: playerSounds, false: blockSounds}[new && id == s.b.sounds.FlintUse]; s.news.sources[i] != want {
+						t.Errorf("%s at %s sounds in the category %d", c.tool, c.block, s.news.sources[i])
+					}
+				}
+			}
+			if made != c.made || own != c.own {
+				t.Errorf("%s at %s: sound %v, for the player %v", c.tool, c.block, made, own)
+			}
+			s.put(block.Next(at, geom.Up), "air")
+			s.put(at, "air")
+		}
+	})
+}

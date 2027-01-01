@@ -281,6 +281,8 @@ type news struct {
 	cracks  []int8
 	shown   []out.BlockChange
 	except  []entity.ID // of every message
+	sources []uint8     // of each of the sounds
+	deaf    []entity.ID // who does not get each of them
 }
 
 func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
@@ -291,7 +293,7 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m
 	case *out.BlockChange:
 		n.shown = append(n.shown, *m)
 	case *out.Sound:
-		n.sounds = append(n.sounds, m.ID)
+		n.sounds, n.sources, n.deaf = append(n.sounds, m.ID), append(n.sources, m.Source), append(n.deaf, except)
 	case *out.WorldEvent:
 		n.happens = append(n.happens, *m)
 	case *out.BreakProgress:

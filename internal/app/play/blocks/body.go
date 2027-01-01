@@ -545,10 +545,15 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !c.pays() || !l.detonate(p, s, c.By.Body()) {
 		return refused
 	}
+	spark := ByFireball
 	if id == k.flint {
+		spark = ByFlint
 		l.wearOut(c, 1)
 	} else {
 		l.spend(c)
+	}
+	if l.b.data.Version.Protocol >= hearsFlint {
+		l.strikes(p, spark, c.By)
 	}
 	return done
 }
