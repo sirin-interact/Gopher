@@ -117,7 +117,7 @@ func (l *level) visitors(x *entity.Index) bool {
 	for i := range a.groups {
 		a.groups[i].visitors = 0
 	}
-	a.crowded = 16 // unless the budget lasts
+	a.crowded = sureEvery // unless the budget lasts
 	budget := 4 * int64(a.looking)
 	for at := range x.Chunks() {
 		if budget--; budget < 0 {

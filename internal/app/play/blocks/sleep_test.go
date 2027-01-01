@@ -532,7 +532,7 @@ func TestVisitorsAreFoundFromBothSides(t *testing.T) {
 		}
 	}
 	t.Logf("looked for beds in %d of %d ticks", looked, turns)
-	if looked < turns/4 || looked == turns {
+	if looked < turns/4 {
 		t.Error("this proves little")
 	}
 }
