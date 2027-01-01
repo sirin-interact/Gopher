@@ -872,12 +872,13 @@ func tryBigEdits(e *insider) {
 	turns("Test failed")
 }
 
-// TestBothEditions runs Floodgate, which gets server internals, with Geyser, which must not see them.
+// TestBothEditions runs Floodgate, which gets server internals, with Geyser, which must not see them, neither through the plugin with a
+// paper-plugin.yml beside it. Otherwise it puts players into the server in a way that leads nowhere.
 func TestBothEditions(t *testing.T) {
 	for _, version := range endVersions() {
 		t.Run(version, func(t *testing.T) {
 			k, jars := insiderFolder(t, version)
-			e := &outsider{dir: k.pluginFolder(t, "", jars("floodgate", "geyser")...)}
+			e := &outsider{dir: k.pluginFolder(t, "", append(jars("floodgate", "geyser"), testPlugin(t, "plain"), testPlugin(t, "paper"))...)}
 			for _, p := range outsiders {
 				if p.jar == "geyser" {
 					e.prepare(t, p.files)
@@ -888,6 +889,9 @@ func TestBothEditions(t *testing.T) {
 			tryConsoles(&e.insider)
 			e.command("stop")
 			e.wantEnd(exitOK)
+			if line := regexp.MustCompile(`.*Failed to initialize a channel.*`).FindString(e.output()); line != "" {
+				t.Errorf("Geyser has taken the shorter way: %s", line)
+			}
 		})
 	}
 }

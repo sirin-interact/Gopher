@@ -85,15 +85,16 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
         return loadClass(name, resolve, true, true);
     }
 
+    /** Other plugins ask without the global classes. They get only what is in the jar, because the server may hide something from them. */
     @Override
     public Class<?> loadClass(String name, boolean resolve, boolean checkGlobal, boolean checkLibraries)
             throws ClassNotFoundException {
         try {
-            return super.loadClass(name, resolve);
+            return own(super.loadClass(name, resolve), checkGlobal, this);
         } catch (ClassNotFoundException notHere) {
             if (checkLibraries && hasLibraries()) {
                 try {
-                    return libraryLoader.loadClass(name);
+                    return own(libraryLoader.loadClass(name), checkGlobal, libraryLoader);
                 } catch (ClassNotFoundException notThereEither) {
                     notHere.addSuppressed(notThereEither);
                 }
@@ -104,6 +105,13 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
             }
             return shared;
         }
+    }
+
+    private static Class<?> own(Class<?> found, boolean all, ClassLoader loader) throws ClassNotFoundException {
+        if (!all && found.getClassLoader() != loader) {
+            throw new ClassNotFoundException(found.getName());
+        }
+        return found;
     }
 
     @Override
