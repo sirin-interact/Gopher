@@ -116,3 +116,21 @@ func TestStopwatchesRunOn(t *testing.T) {
 		t.Errorf("the stopwatch is gone: %s", said)
 	}
 }
+
+func TestCommandsSeeTheVehicleOfAPlayer(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		if said := r.run("data get entity Alice RootVehicle"); !strings.Contains(said, "No elements") && !strings.Contains(said, "no elements") {
+			t.Errorf("a player on foot: %s", said)
+		}
+		r.must("summon minecraft:horse 8 4 8 {Tags:[\"mount\"],Tame:1b}")
+		r.must("ride Alice mount @e[tag=mount,limit=1]")
+		if said := r.run("data get entity Alice RootVehicle.Entity.id"); !strings.Contains(said, "minecraft:horse") {
+			t.Errorf("a rider: %s", said)
+		}
+		r.must("ride Alice dismount")
+		if said := r.run("data get entity Alice RootVehicle"); strings.Contains(said, "minecraft:horse") {
+			t.Errorf("after the ride: %s", said)
+		}
+	})
+}

@@ -1258,6 +1258,14 @@ func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) {
 	s.file(lot{by: p}, r.ents, []*entity.Entity{root})
 }
 
+// ShowVehicle adds what a player rides to its data, for commands.
+func (s *Entities) ShowVehicle(p *Player, data *nbt.Compound) *nbt.Compound {
+	if root, seat := s.stackOf(p); root != nil {
+		data.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
+	}
+	return data
+}
+
 // stackOf returns the lowest of the vehicles and the one that a player sits on. They are nil when the player rides on nothing of its own.
 func (s *Entities) stackOf(p *Player) (root, seat *entity.Entity) {
 	r := s.roomOf(p.Entity)
