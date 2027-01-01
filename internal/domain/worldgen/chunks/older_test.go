@@ -276,13 +276,21 @@ func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
 					}
 				})
 		})
-		file := filepath.Join(where, "out", s.version, "mf", strings.TrimSuffix(filepath.Base(f), ".bin")+"-things.txt.gz")
-		if _, err := os.Stat(file); err == nil {
-			compareThings(t, d, file, kept, nil)
+		beside := strings.TrimSuffix(f, ".bin") + "-things.txt.gz"
+		for _, file := range []string{beside, "out/" + s.version + "/mf/" + filepath.Base(beside)} {
+			if file = filepath.Join(where, file); exists(file) {
+				compareThings(t, d, file, kept, nil)
+				break
+			}
 		}
 	}
 	all.report(t, n)
 	t.Logf("%d blocks compared, the game changed %d", n, changed)
+}
+
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
 }
 
 // TestWriteOlderSeals writes the hashes of the chunks that older versions made with everything that grows, for TestSealed. Like TestWriteSeals it runs only with the

@@ -214,13 +214,17 @@ func (h *Heights) measure(x, z int32) *column {
 		g.Go(0, y, 0)
 		low, _ := g.Bounds()
 		var values []float32
-		if low <= 0 {
+		if low <= d.near {
 			values = g.Values()[inside:]
 		}
 		for j := g.Y - 1; j >= 0; j-- {
 			at, s := d.Bottom+y*g.Y+j, uint16(Solid)
-			if low <= 0 {
-				if state, ground := h.fluids.at(x, at, z, values[j]); !ground {
+			if values != nil {
+				v := values[j]
+				if v < d.near && v > -d.near {
+					v = float32(d.precise(x, at, z)) // as settle does for the blocks
+				}
+				if state, ground := h.fluids.at(x, at, z, v); !ground {
 					s = state
 				}
 			}
