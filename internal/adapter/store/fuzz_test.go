@@ -144,8 +144,12 @@ func FuzzPlayer(f *testing.F) {
 		must(t, p.Save(background, id, data))
 		again, err := p.Load(background, id)
 		must(t, err)
-		if a, b := nbt.Sorted(again), nbt.Sorted(data.Put("DataVersion", int32(5141))); len(a) != len(b) && !data.Has("WorldUUIDMost") {
-			t.Errorf("%s became %s", b, a)
+		for _, c := range []*nbt.Compound{data, again} { // the store knows the worlds better than the file
+			c.Delete("WorldUUIDMost")
+			c.Delete("WorldUUIDLeast")
+		}
+		if a, b := nbt.Sorted(data), nbt.Sorted(again); a != b {
+			t.Errorf("%s became %s", a, b)
 		}
 	})
 }

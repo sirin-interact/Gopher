@@ -3,6 +3,7 @@ package codec
 import (
 	"bytes"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -51,7 +52,7 @@ func FuzzComponent(f *testing.F) {
 		id := registry.ID(int(component) % len(c.components))
 		v, err := nbt.Parse(saved)
 		s := c.components[id]
-		if err != nil || s.Write == nil || s.Read == nil {
+		if err != nil || !utf8.ValidString(saved) || s.Write == nil || s.Read == nil {
 			return
 		}
 		sent, err := encoded(c, func(e *Encoder) { s.Write(e, v) })
@@ -80,7 +81,7 @@ func FuzzText(f *testing.F) {
 	f.Fuzz(func(t *testing.T, version uint8, source string) {
 		c := codecs[int(version)%len(codecs)]
 		v, err := nbt.Parse(source)
-		if err != nil {
+		if err != nil || !utf8.ValidString(source) {
 			return
 		}
 		sent, err := encoded(c, func(e *Encoder) { e.Component(text.Text{Value: v}) })

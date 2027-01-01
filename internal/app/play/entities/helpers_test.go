@@ -216,7 +216,7 @@ func (v *testInventory) Read(l *nbt.List) {
 	v.rev++
 	for c := range compounds(l) {
 		slot, _ := c.Int32("Slot")
-		if st, err := v.s.env.Items.Decode(c); err == nil {
+		if st, err := v.s.env.Items.Decode(c); err == nil && slot >= 0 && int(slot) < len(v.slots) {
 			v.slots[slot] = st
 		}
 	}
