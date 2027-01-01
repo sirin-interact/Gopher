@@ -260,9 +260,82 @@ func TestLearningHeals(t *testing.T) {
 		e, m, x := b.villager(2.5, 2.5)
 		b.SetJob(e, b.data.ID(professions, "minecraft:shepherd"), 1)
 		m.Health, x.Trader.XP = 10, levelXP[0]
-		rises(b.Entities, e, m, &deed{})
+		b.rises(e, x)
 		equal(t, "its level", x.Trader.Level, 2)
 		b.pass(learnHeals)
 		equal(t, "its health", m.Health, float32(14))
+	})
+}
+
+// TestLevelsComeWithTrades sells for experience that is worth two levels.
+func TestLevelsComeWithTrades(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		shop, tables, told := &testShop{}, &testLoot{b: b}, 0
+		b.env.Shops, b.env.Loot = shop, tables
+		p, _ := b.join("Anna", 2.5, 64, 4.5)
+		e, _, x := b.farmer(2.5, 2.5)
+		x.Trader.XP = levelXP[1] // as in the files of somebody else
+		b.pass(2 * learnPause)
+		opens := func() {
+			t.Helper()
+			equal(t, "trades", b.Trade(p, e), true)
+			x.Trader.Changed = func() { told++ }
+		}
+		opens()
+		b.EndTrade(p, e)
+		b.pass(2 * learnPause)
+		equal(t, "level without a trade", x.Trader.Level, int32(1))
+
+		opens()
+		b.quiet()
+		shop.trader.Traded(&x.Trader.Offers[0], true)
+		_, points := b.things()
+		if points < 8 || points > 11 {
+			t.Errorf("%d points for a level", points)
+		}
+		equal(t, "orbs", len(b.of("experience_orb")), 1)
+		trades := 1
+		if v := b.data.Version.Name; v == "26.3" || v == "26.4.1" {
+			equal(t, "level, offers and news in the tick of the trade", [3]int{int(x.Trader.Level), len(x.Trader.Offers), told}, [3]int{2, 2, 1})
+			b.pass(2)
+			b.EndTrade(p, e)
+		} else {
+			b.pass(2 * learnPause)
+			equal(t, "level while the window is open", x.Trader.Level, int32(1))
+			_, points = b.things()
+			shop.trader.Traded(&x.Trader.Offers[0], true)
+			trades++
+			if _, more := b.things(); more-points < 8 || more-points > 11 {
+				t.Errorf("%d points for the next trade", more-points)
+			}
+			b.EndTrade(p, e)
+			b.pass(learnPause - 1)
+			equal(t, "level just before it comes", x.Trader.Level, int32(1))
+			b.pass(2)
+			equal(t, "level and offers", [2]int{int(x.Trader.Level), len(x.Trader.Offers)}, [2]int{2, 2})
+		}
+		equal(t, "green particles, only for trades", b.pleased(e), trades)
+		opens()
+		b.EndTrade(p, e)
+		b.pass(2 * learnPause)
+		equal(t, "level without another trade", x.Trader.Level, int32(2))
+	})
+}
+
+// TestVillagersWorkWhileTheyTrade has a customer who waits for goods that are sold out.
+func TestVillagersWorkWhileTheyTrade(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		shop, told := &testShop{}, 0
+		b.env.Shops = shop
+		p, _ := b.join("Anna", 4.5, 64, 2.5)
+		e, m, x := b.farmer(2.5, 2.5)
+		b.still(m)
+		x.stocked, x.Trader.Offers, x.Trader.XP = true, []item.Offer{{Uses: 5, MaxUses: 5}}, 1
+		b.employ(e, "composter", geom.BlockPos{X: 1, Y: 64, Z: 2})
+		equal(t, "trades", b.Trade(p, e), true)
+		x.Trader.Changed = func() { told++ }
+		b.until("it works", 2*workEvery+10, func() bool { return x.Mind.Worked != 0 })
+		equal(t, "sold, and told to the customer", [2]int{int(x.Trader.Offers[0].Uses), told}, [2]int{0, 1})
+		equal(t, "still serves", b.Serves(p, e), true)
 	})
 }

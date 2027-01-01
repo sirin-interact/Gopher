@@ -78,9 +78,9 @@ func wanderingTrader(enemies *traderEnemies) *species {
 			keeps: func(m *Mob, at geom.Vec3) bool { return m.Nature.(*Trader).homely(at) },
 			wares: []key.Key{"minecraft:wandering_trader/buying", "minecraft:wandering_trader/uncommon", "minecraft:wandering_trader/common"},
 			stays: func(*Mob) bool { return true },
-			// A player with its egg makes no baby.
+			// Up to 26.3 nobody trades with the egg of a villager in the hand.
 			uses: func(s *Entities, c *click) (done, swings bool) {
-				return s.ownEgg(c), false
+				return s.data.Version.Protocol < protocol26_4 && c.st.Count > 0 && s.data.Hatches(c.st.Item) == s.Types.ID("minecraft:villager"), false
 			},
 		},
 	}

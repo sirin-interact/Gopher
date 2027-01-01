@@ -163,7 +163,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			equal(t, "trades", b.Interact(p, v, Touch{}), true)
 			for level := int32(2); level <= mostLevels; level++ {
 				villager := x.Nature.(*Villager)
-				villager.customer, villager.wait, villager.Trader.XP = 0, 1, levelXP[level-2]
+				villager.customer, villager.wait, villager.learns, villager.Trader.XP = 0, 1, true, levelXP[level-2]
 				b.pass(2)
 				if villager.Trader.Level != level || len(villager.Trader.Offers) < int(level)*2-1 {
 					t.Errorf("level %d with %d offers, want %d", villager.Trader.Level, len(villager.Trader.Offers), level)
