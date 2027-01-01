@@ -171,6 +171,7 @@ func (l *Level) openWorld(w *port.NewWorld, at place) (*port.StoredWorld, error)
 			return nil, err
 		}
 	}
+	dropUnfinishedWorld(at.root, at.folder)
 	settings, err := l.saved(w.Key, genSettings)
 	if err != nil {
 		return nil, err
