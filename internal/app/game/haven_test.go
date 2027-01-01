@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -76,6 +77,7 @@ func testHaven(t *testing.T, protocol int32) {
 		who.body.Home = &entities.Home{Spot: entities.Spot{Dim: overworld, Pos: geom.BlockPos{X: 3, Y: 4, Z: 3}}, Forced: true}
 	})
 	dies("with a bed", main)
+	r.do(func() { bob.session.Teleport(session.Place{Level: main, Pos: geom.Vec3{X: 3.5, Y: 4, Z: 3.5}}, "PLUGIN") }) // or the world could not go
 	r.do(func() {
 		who.body.Home = nil
 		if gone, err := h.core.WorldUnload(int32(l.Index), true); !gone || err != nil {
