@@ -719,6 +719,32 @@ func TestClientsSeeOnlyWhatTheyDraw(t *testing.T) {
 	})
 }
 
+// The official servers tell clients of these blocks as they are put down, and up to 26.1.2 beds have data.
+func TestWhichBlocksAreShownWithoutData(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		for name, want := range map[string]bool{
+			"command_block": false, "chest": false, "jukebox": false, "jigsaw": false, "player_head": true, "white_banner": true, "decorated_pot": true, "skeleton_skull": true,
+			"copper_golem_statue": true, "red_bed": d.Version.Protocol <= 775,
+		} {
+			s.put(at, "air")
+			s.put(at, name)
+			shown := false
+			if e := s.l.entity(at); e != nil {
+				x, ok := e.Data.(interface{ Shown() bool })
+				shown = ok && x.Shown()
+			}
+			if shown != want {
+				t.Errorf("%s: %v, want %v", name, shown, want)
+			}
+		}
+	})
+}
+
 // Chunks of other generators may lack the block entities of their blocks.
 func TestClickMakesAMissingBlockEntity(t *testing.T) {
 	s := newScene(t).floor()
