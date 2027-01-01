@@ -37,9 +37,13 @@ So the daily backup is your task, as with Paper. Stop the server and copy its fo
 3. Copy the worlds, `plugins`, and the settings.
 4. `save-on` turns the saving on again.
 
-Until `save-on` the files in `region`, `entities` and `poi` stay as they are, unless somebody uses `save-all` or a plugin saves a world. Chunks that leave the memory meanwhile, because players walk on, go to `.gopher/aside` and come back from there. They move into the worlds with `save-on`, `save-all` or when the server stops. If the server is killed before that, the next start does it. The same counts for a world in which a plugin has turned the saving off.
+Until `save-on` the files in `region`, `entities` and `poi` stay as they are, unless somebody uses `save-all`, a plugin saves a world, or a command or plugin has Minecraft's own code place a structure or a tree. Chunks that leave the memory meanwhile, because players walk on, go to `.gopher/aside` and come back from there. They move into the worlds with `save-on`, `save-all` or when the server stops. If the server is killed before that, the next start does it. The same counts for a world in which a plugin has turned the saving off.
 
-`.gopher/cache` does not have to be in a backup, but `.gopher/helper` and `.gopher/worlds.json` should be.
+Files of players are still written between `save-off` and `save-on`. So copy the folder with them first, which is `playerdata` in the world up to 1.21.11 and `players` since 26.1. Otherwise somebody could have things in the copy that are also in a chest there.
+
+`.gopher/cache` and `.gopher/aside` do not have to be in a backup, but `.gopher/helper` and `.gopher/worlds.json` should be. A server that starts from a copy of its folder leaves out what is in `aside`, because that is newer than the worlds next to it, and says so in the log. This also happens when you move a server that was killed between `save-off` and `save-on` to another machine, so start it once more in its old place before.
+
+Delete `.gopher/aside` when you put back only the worlds of such a server, or the chunks in it may go into them.
 
 ## Worlds of plugins
 
