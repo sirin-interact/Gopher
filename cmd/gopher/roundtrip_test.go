@@ -281,9 +281,9 @@ func moves(d gap) bool {
 	return false
 }
 
-// settling also lets Paper choose the spawns that nobody has chosen, and begin the land again that Gopher has begun around a world.
+// settling also lets Paper choose the spawns that nobody has chosen.
 func settling(d gap) bool {
-	return moves(d) || d.kind == changed && ends(`outside of the museum`, `KEEPS world_\w+: spawn`, `level\.dat\.Data\.(LevelName|initialized|spawn\.pos)`, `level_overrides\.dat\.data\.(initialized|spawn\.pos)`).MatchString(d.path)
+	return moves(d) || d.kind == changed && ends(`KEEPS world_\w+: spawn`, `level\.dat\.Data\.(LevelName|initialized|spawn\.pos)`, `level_overrides\.dat\.data\.(initialized|spawn\.pos)`).MatchString(d.path)
 }
 
 // counts also lets go of the places that villagers look for, which Gopher leaves for the next server to find.

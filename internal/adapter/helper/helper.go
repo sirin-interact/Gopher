@@ -82,6 +82,7 @@ type World struct {
 	Level    *nbt.Compound        // level.dat
 	Seeds    func(key.Key) Seeds  // of a dimension, may be nil
 	Shallow  func(key.Key) bool   // whether chunks from before 1.18 stay as high as they were, may be nil
+	Changed  func(key.Key) bool   // whether somebody changes what Generate has made for a dimension, may be nil
 
 	// Name is empty for the level itself. Any other world has one dimension, which the server calls so, and Kind is its name in Settings.
 	Name, Kind key.Key

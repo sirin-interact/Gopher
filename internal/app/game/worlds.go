@@ -124,7 +124,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, BonusChest: w.BonusChest,
+	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, ByPlugin: place.byPlugin, Structures: w.Structures, BonusChest: w.BonusChest,
 		Difficulty: easy, Hardcore: w.Hardcore}
 	ctx := context.Background()
 	var made *port.StoredWorld

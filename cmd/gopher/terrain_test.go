@@ -590,12 +590,20 @@ func TestStopInFlight(t *testing.T) {
 	if err := <-gone; !errors.As(err, new(*client.Kicked)) {
 		t.Errorf("Alice ends with %v", err)
 	}
+	inTheWorld := func() {
+		t.Helper()
+		if left, _ := filepath.Glob(filepath.Join(dir, helperDir, "terrain-*", "terrain", "dimensions", "minecraft", "overworld", "region", "*")); len(left) > 0 {
+			t.Errorf("another server would not find the begun land in %v", left)
+		}
+	}
+	inTheWorld()
 
 	r = k.startLand(t, dir)
 	alice = r.join(client.Options{Name: "Alice", View: 6})
 	alice.fly(alice.above(home.X+500, home.Z), landLimit)
 	alice.settles()
 	r.stop()
+	inTheWorld()
 	s := k.survey(t, dir)
 	defer s.close()
 	like := s.compare(s.info.Dimensions[0], 400)
@@ -826,8 +834,10 @@ func testLongFlight(t *testing.T, k *kit, length time.Duration) {
 	}
 	close(over)
 	most := <-memory
+	r.command("save-all flush")
+	r.says("Saved the game")
+	made := len(saved(t, folder)) - before // the stop adds chunks that are only begun
 	r.stop()
-	made := len(saved(t, folder)) - before
 	t.Logf("%d bots flew %v at %.1f blocks/s. %d new chunks, %.0f chunks/s. Largest memory: server %d MiB, helper %d MiB", players,
 		took.Round(time.Second), speeds, made, float64(made)/took.Seconds(), most[0], most[1])
 	r.checkTicks(50*time.Millisecond, 20)
