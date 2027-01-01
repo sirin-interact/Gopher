@@ -31,6 +31,7 @@ type (
 	litter struct {
 		of                  provider
 		radius, tall, tries int32
+		vine                *Set // which gives way to it
 	}
 	// newGround is other ground around the trunk, in round patches around each of its lowest blocks.
 	newGround struct{ of provider }
@@ -82,7 +83,9 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 	case "beehive":
 		d = &nest{float32(o.number("probability")), state("minecraft:bee_nest[facing=south,honey_level=0]")}
 	case "place_on_ground":
-		d = &litter{b.providerOf(o, "block_state_provider"), o.size("radius", 2), o.size("height", 1), o.integer("tries", 128)}
+		vine, err := b.Named("vine")
+		o.fail(err)
+		d = &litter{b.providerOf(o, "block_state_provider"), o.size("radius", 2), o.size("height", 1), o.integer("tries", 128), vine}
 	case "alter_ground":
 		d = &newGround{b.providerOf(o, "provider")}
 	case "shelf_mushroom":
@@ -219,22 +222,28 @@ func (d *nest) dress(_ *tree, a *Area, r random.Source) {
 	}
 }
 
-func (d *litter) dress(t *tree, a *Area, r random.Source) {
+// dress looks for places around the lowest of the logs, one block above them: the soil below a trunk is one of them, but a tree on moss has none, and
+// its litter lies a block higher (pale_litter4.py).
+func (d *litter) dress(_ *tree, a *Area, r random.Source) {
 	g := &a.grown
-	if len(g.trunk) == 0 {
+	if len(g.logs) == 0 {
 		return
 	}
-	low, high := g.trunk[0], g.trunk[0]
-	for _, p := range g.trunk {
-		if p[1] == low[1] {
+	low, high := g.logs[0], g.logs[0]
+	for _, p := range g.logs[1:] {
+		switch {
+		case p[1] < low[1]:
+			low, high = p, p
+		case p[1] == low[1]:
 			low[0], low[2], high[0], high[2] = min(low[0], p[0]), min(low[2], p[2]), max(high[0], p[0]), max(high[2], p[2])
 		}
 	}
+	low[1]++
 	for range d.tries {
 		x := low[0] - d.radius + r.IntN(high[0]-low[0]+2*d.radius+1)
 		y := low[1] - d.tall + r.IntN(2*d.tall+1)
 		z := low[2] - d.radius + r.IntN(high[2]-low[2]+2*d.radius+1)
-		if b := a.Get(x, y, z); !a.IsAir(b) && !t.vine.Has(b) || !a.Is(a.Get(x, y-1, z), registry.SolidRender) || a.Height(BlockingNoLeaves, x, z) > y {
+		if b := a.Get(x, y, z); !a.IsAir(b) && !d.vine.Has(b) || !a.Is(a.Get(x, y-1, z), registry.SolidRender) || a.Height(BlockingNoLeaves, x, z) > y {
 			continue
 		}
 		if s, ok := d.of.at(a, r, x, y, z); ok {
@@ -297,18 +306,25 @@ func (d *newGround) patch(a *Area, r random.Source, x, y, z int32) {
 	}
 }
 
+// dress looks at the four blocks above the lowest log, which is the soil below the trunk when the tree has put any. On moss it has not, and the lowest
+// log of the trunk stays bare (two poplars of the sample overworld-weighted_random_selector-2214 show it).
 func (d *shelves) dress(_ *tree, a *Area, r random.Source) {
-	l := a.inOrder(a.grown.trunk)
-	if len(l) == 0 || r.Float() >= d.chance {
+	g := &a.grown
+	if len(g.trunk) == 0 || r.Float() >= d.chance {
 		return
 	}
-	if lies := d.axis[a.Get(l[0][0], l[0][1], l[0][2])]; lies != 1 {
-		d.lying(a, r, l, [2]int{int(lies) / 2, int(lies)/2 + 2})
+	if p := g.trunk[0]; d.axis[a.Get(p[0], p[1], p[2])] != 1 {
+		lies := int(d.axis[a.Get(p[0], p[1], p[2])])
+		d.lying(a, r, a.inOrder(g.trunk), [2]int{lies / 2, lies/2 + 2})
 		return
 	}
 	way := r.IntN(4)
+	l := a.inOrder(g.logs)
 	for _, p := range l {
-		if p[1] > l[0][1]+3 {
+		if p[1] == l[0][1] {
+			continue
+		}
+		if p[1] > l[0][1]+4 {
 			return
 		}
 		for _, side := range [2]int32{way, (way + 1) % 4} {

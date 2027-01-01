@@ -66,8 +66,11 @@ func init() {
 	}
 }
 
-// text writes a tag with its keys in order.
+// text writes a tag with its keys in order, and nothing for a tag that is not there.
 func text(v any) string {
+	if v == nil {
+		return "nothing"
+	}
 	switch v := nbt.Unwrap(v).(type) {
 	case nil:
 		return "nothing"

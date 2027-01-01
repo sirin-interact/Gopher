@@ -109,9 +109,9 @@ func (b *Beard) Fill(v *noise.Volume, out []float32) {
 			continue
 		}
 		// the places of the volume that lie in reach
-		x0, x1 := span(v.X, v.DX, v.SX, r.X0, r.X1)
-		y0, y1 := span(v.Y, v.DY, v.SY, r.Y0, r.Y1)
-		z0, z1 := span(v.Z, v.DZ, v.SZ, r.Z0, r.Z1)
+		x0, x1 := between(v.X, v.DX, v.SX, r.X0, r.X1)
+		y0, y1 := between(v.Y, v.DY, v.SY, r.Y0, r.Y1)
+		z0, z1 := between(v.Z, v.DZ, v.SZ, r.Z0, r.Z1)
 		for x := x0; x < x1; x++ {
 			for z := z0; z < z1; z++ {
 				at := v.Index(x, 0, z)
@@ -128,8 +128,8 @@ func (b *Beard) Fill(v *noise.Volume, out []float32) {
 	}
 }
 
-// span returns which of n places that are step apart, from the first one on, lie between two blocks: from a up to but not b.
-func span(first, step, n, low, high int32) (a, b int32) {
+// between returns which of n places that are step apart, from the first one on, lie between two blocks: from a up to but not b.
+func between(first, step, n, low, high int32) (a, b int32) {
 	if low > first {
 		a = (low - first + step - 1) / step
 	}
