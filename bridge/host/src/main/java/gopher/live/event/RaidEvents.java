@@ -23,6 +23,7 @@ final class RaidEvents {
         bridge.on(Events.RaidWave.NUMBER, RaidEvents::arrived, RaidSpawnWaveEvent.class);
         bridge.on(Events.RaidDecided.NUMBER, RaidEvents::decided, RaidFinishEvent.class);
         bridge.on(Events.RaidEnds.NUMBER, RaidEvents::ended, RaidStopEvent.class);
+        bridge.always(Events.RaidEnds.NUMBER); // the host keeps each raid until then
     }
 
     private static HostRaid raid(HostWorld world, byte[] state) {
