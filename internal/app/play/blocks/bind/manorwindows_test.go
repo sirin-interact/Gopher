@@ -526,3 +526,28 @@ func TestLiesOfClients(t *testing.T) {
 		},
 	})
 }
+
+// Anvils of players in creative mode last forever.
+func TestCreativePlayersWearNoAnvils(t *testing.T) {
+	inManor(t, map[string]func(*manor){"rename": func(m *manor) {
+		l := m.lands[0]
+		m.put(l, p3(1, 1, 1), "anvil")
+		r := m.join("Anna", l, porch)
+		r.gives(0, m.thing("iron_sword", 1))
+		m.ents.SetMode(r.Player, entities.Creative)
+		for n := range 150 {
+			r.uses(p3(1, 1, 1))
+			r.shift(r.slotOf(0))
+			r.screen.Rename(in.Rename{Name: fmt.Sprint("x", n)})
+			r.left(2)
+			r.left(r.slotOf(0))
+			r.screen.Close(container.ByPlayer)
+			if got := r.inv.Get(0); got.Empty() {
+				m.t.Fatal("the sword is not back")
+			}
+		}
+		if name := m.name(l, p3(1, 1, 1)); name != "anvil" {
+			m.t.Errorf("it has become a %s", name)
+		}
+	}})
+}

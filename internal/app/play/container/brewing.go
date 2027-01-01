@@ -122,6 +122,9 @@ func (b *Brewing) brewable() bool {
 	return b.can
 }
 
+// lastLeaves is the first protocol, that of 26.3, in which the last dragon's breath of a stack leaves its bottle behind.
+const lastLeaves = 777
+
 func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
 	var made [bottles]item.Stack
 	for i := range made {
@@ -139,7 +142,10 @@ func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
 	}
 	used := reagent.Split(1)
 	if spill = remainder(b.book.Items, used); reagent.Empty() {
-		reagent, spill = spill, item.Stack{}
+		if b.book.Items.Data.Version.Protocol >= lastLeaves {
+			reagent = spill
+		}
+		spill = item.Stack{}
 	}
 	b.Slots.Replace(made[0], made[1], made[2], reagent) // at once, or a listener could take a bottle that is about to be brewed
 	return spill, true
