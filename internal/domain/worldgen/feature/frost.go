@@ -7,7 +7,9 @@ import (
 
 func init() { kinds["freeze_top_layer"] = (*Book).frost }
 
-// frost covers a chunk with snow where it is cold, and turns open water into ice.
+// frost covers a chunk with snow where it is cold, and turns open water into ice. The biome is the one of the first air above the ground for both, but water freezes by the
+// warmth of its own height and snow lies by that of the air: src/measure/wat_frost_lab.py with 104,676 blocks around the height where it begins to freeze (739 and more wrong
+// for the heights beside) and 47.6 million blocks of natural places (61 wrong for the biome of the water, 102 for the one above).
 type frost struct {
 	water, ice, snow State
 	white            []State // by state, how the ground looks below snow, or 0 for the same
@@ -38,11 +40,12 @@ func (f *frost) Place(a *Area, _ random.Source, x, _, z int32) bool {
 				continue
 			}
 			ground := a.Get(px, y-1, pz)
-			if ground == f.water && climate.Snows(a.Warm(a.Biome(px, y-1, pz), px, y-1, pz)) {
+			biome := a.Biome(px, y, pz)
+			if ground == f.water && climate.Snows(a.Warm(biome, px, y-1, pz)) {
 				a.Set(px, y-1, pz, f.ice)
 				continue // nothing lies on fresh ice
 			}
-			if !a.IsAir(a.Get(px, y, pz)) || !climate.Snows(a.Warm(a.Biome(px, y, pz), px, y, pz)) || !a.survives(f.snow, px, y, pz) {
+			if !a.IsAir(a.Get(px, y, pz)) || !climate.Snows(a.Warm(biome, px, y, pz)) || !a.survives(f.snow, px, y, pz) {
 				continue
 			}
 			a.Set(px, y, pz, f.snow)

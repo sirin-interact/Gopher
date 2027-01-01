@@ -28,6 +28,7 @@ type painter struct {
 	band         int32
 	hasBand      bool
 	biomes       []uint16     // of the blocks of the chunk by y, z and x
+	caves        *caves       // that are dug later
 	floor        int32        // no rule asks for a biome below
 	dice         random.Place // the stream of the place that a rule asks for now
 	here         uint16       // the biome from known to knownTo
@@ -36,8 +37,8 @@ type painter struct {
 	plain        bool // the whole chunk has one biome
 }
 
-func (r *Rules) newPainter() *painter {
-	p := &painter{Rules: r, slots: make([]uint8, r.slots)}
+func (r *Rules) newPainter(c *caves) *painter {
+	p := &painter{Rules: r, caves: c, slots: make([]uint8, r.slots)}
 	for _, v := range r.veins {
 		p.veins = append(p.veins, veinMap{blocks: v.density.Blocks()})
 	}
@@ -353,7 +354,8 @@ func (b *badlands) raise(p *painter, x, z, column int32, blocks []uint16, height
 	height[column] = max(height[column], top+1)
 }
 
-// icebergs puts ice into the frozen oceans.
+// icebergs puts ice into the frozen oceans. They meet the land as the caves leave it, so air and water in a cave take their numbers too, and then the caves take the
+// ice out again. 89,020 blocks of 3,671 columns agree with that, and 149 of them do not when the caves come later alone (src/measure/wat_ice8.py).
 type icebergs struct {
 	warmth    map[uint16]float32 // of the biomes that have some
 	n         [3]*noise.Normal   // surface, pillar, roof
@@ -395,7 +397,11 @@ func (b *icebergs) put(p *painter, column int32, warmth float32, blocks []uint16
 			continue
 		}
 		at := (y-w.Bottom)<<8 | column
-		switch s := blocks[at]; {
+		s := blocks[at]
+		if !w.turfOnly && p.caves.has(int(at)) {
+			s = p.caves.open(int(at), s)
+		}
+		switch {
 		case s == w.Air && y < int32(tall) && r.Double() > 0.01:
 		case s == w.Water && y > int32(low) && y < w.SeaLevel && low != 0 && r.Double() > 0.15:
 		default:

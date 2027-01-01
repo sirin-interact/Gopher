@@ -23,7 +23,7 @@ func TestPrunedRulesAnswerTheSame(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			all := d.rules.unpruned().newPainter()
+			all := d.rules.unpruned().newPainter(&m.caves)
 			r, painted := rand.New(rand.NewPCG(1, 2)), 0
 			for range 24 {
 				cx, cz := r.Int32N(4000)-2000, r.Int32N(4000)-2000
@@ -120,7 +120,7 @@ func BenchmarkPaint(b *testing.B) {
 		for _, k := range []struct {
 			name string
 			p    *painter
-		}{{"pruned", m.painter}, {"all", d.rules.unpruned().newPainter()}} {
+		}{{"pruned", m.painter}, {"all", d.rules.unpruned().newPainter(&m.caves)}} {
 			b.Run(name+"/"+k.name, func(b *testing.B) {
 				type chunk struct {
 					blocks, biomes []uint16
