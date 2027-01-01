@@ -46,6 +46,7 @@ import java.util.logging.Logger;
 public final class Connections {
     private static final long READER_PATIENCE = 5_000_000_000L;
     private static final long ARRIVAL_PATIENCE = 500_000_000L;
+    private static final long REVIEW = 50;
 
     private final Protocols protocols;
     private final Hollow hollow;
@@ -98,6 +99,7 @@ public final class Connections {
         for (PacketLoop reader : readers) {
             reader.open();
         }
+        crew.forEach(worker -> worker.scheduleWithFixedDelay(() -> review((PacketWorker) worker), REVIEW, REVIEW, TimeUnit.MILLISECONDS));
         return gate;
     }
 
@@ -114,6 +116,14 @@ public final class Connections {
         if (!open.isEmpty()) {
             for (Lane lane : lanes) {
                 lane.refresh();
+            }
+        }
+    }
+
+    private void review(PacketWorker worker) {
+        for (PlayerConnection target : open.values()) {
+            if (target.worker() == worker) {
+                target.review();
             }
         }
     }
@@ -354,13 +364,18 @@ public final class Connections {
     }
 
     private void write(PlayerConnection target, ByteBuf packet, ChunkDictionary.Offer offer) {
+        unflushed.get().add(target);
         sending.set(target);
         try {
             target.serverPacket(packet, offer);
         } finally {
             sending.set(null);
         }
-        unflushed.get().add(target);
+    }
+
+    /** Whether this thread flushes the connection when it has passed on what the core has sent. */
+    boolean flushes(PlayerConnection connection) {
+        return unflushed.get().contains(connection);
     }
 
     private void flush() {

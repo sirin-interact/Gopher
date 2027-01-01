@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.gen.Layout;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -14,11 +15,38 @@ import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class PacketInterestTest {
+    private final ChannelInboundHandlerAdapter decoder = new ChannelInboundHandlerAdapter() {
+        @Override
+        public boolean isSharable() {
+            return true;
+        }
+    };
+    private final ChannelOutboundHandlerAdapter encoder = new ChannelOutboundHandlerAdapter() {
+        @Override
+        public boolean isSharable() {
+            return true;
+        }
+    };
+    private final ChannelDuplexHandler end = new ChannelDuplexHandler() {
+        @Override
+        public boolean isSharable() {
+            return true;
+        }
+    };
+    private final Set<ChannelHandler> game = new HashSet<>(List.of(decoder, encoder, end));
+
+    private EmbeddedChannel connection() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        channel.pipeline().addLast("decoder", decoder).addLast("encoder", encoder).addLast("packet_handler", end);
+        return channel;
+    }
+
     private static void check(ByteBuffer body, boolean reads, boolean writes) {
         assertEquals(16 + Layout.PACKET_IDS / 4, body.remaining());
         assertEquals(5L, body.getLong());
@@ -32,35 +60,51 @@ class PacketInterestTest {
     }
 
     @Test
+    void nothingPassesTheHostWithoutTheHandlersOfTheGame() {
+        for (String missing : List.of("decoder", "encoder", "packet_handler")) {
+            EmbeddedChannel c = connection();
+            try {
+                ChannelHandler handler = c.pipeline().remove(missing);
+                boolean out = missing.equals("encoder");
+                check(PacketInterest.collect(5, 18, c.pipeline(), null, game), !out, out);
+                c.pipeline().addLast(missing, handler);
+                check(PacketInterest.collect(5, 18, c.pipeline(), null, game), false, false);
+            } finally {
+                c.finishAndReleaseAll();
+            }
+        }
+    }
+
+    @Test
     void unknownHandlersKeepAllPacketsInEveryDirectionTheyObserve() {
-        EmbeddedChannel c = new EmbeddedChannel();
+        EmbeddedChannel c = connection();
         try {
             var pipeline = c.pipeline();
-            check(PacketInterest.collect(5, 18, pipeline, null, Set.of()), false, false);
-            assertNull(PacketInterest.collect(5, 18, pipeline, new Object(), Set.of()));
+            check(PacketInterest.collect(5, 18, pipeline, null, game), false, false);
+            assertNull(PacketInterest.collect(5, 18, pipeline, new Object(), game));
             pipeline.addLast("writes", new ChannelDuplexHandler() {
                 @Override
                 public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
                     ctx.write(msg, promise);
                 }
             });
-            check(PacketInterest.collect(5, 18, pipeline, null, Set.of()), false, true);
+            check(PacketInterest.collect(5, 18, pipeline, null, game), false, true);
             pipeline.addLast("complete", new ChannelInboundHandlerAdapter() {
                 @Override
                 public void channelReadComplete(ChannelHandlerContext ctx) {
                     ctx.fireChannelReadComplete();
                 }
             });
-            assertNull(PacketInterest.collect(5, 18, pipeline, null, Set.of()));
+            assertNull(PacketInterest.collect(5, 18, pipeline, null, game));
             pipeline.remove("writes");
-            check(PacketInterest.collect(5, 18, pipeline, null, Set.of()), true, false);
+            check(PacketInterest.collect(5, 18, pipeline, null, game), true, false);
             pipeline.addLast("flush", new ChannelOutboundHandlerAdapter() {
                 @Override
                 public void flush(ChannelHandlerContext ctx) {
                     ctx.flush();
                 }
             });
-            assertNull(PacketInterest.collect(5, 18, pipeline, null, Set.of()));
+            assertNull(PacketInterest.collect(5, 18, pipeline, null, game));
         } finally {
             c.finishAndReleaseAll();
         }
@@ -74,12 +118,13 @@ class PacketInterestTest {
                 ctx.fireChannelRead(msg);
             }
         };
-        EmbeddedChannel c = new EmbeddedChannel(flow);
+        EmbeddedChannel c = connection();
+        c.pipeline().addFirst(flow);
         try {
-            check(PacketInterest.collect(5, 18, c.pipeline(), null, Set.of(flow)), false, false);
-            check(PacketInterest.collect(5, 18, c.pipeline(), null, Set.of()), true, false);
+            check(PacketInterest.collect(5, 18, c.pipeline(), null, Set.of(flow, decoder, encoder, end)), false, false);
+            check(PacketInterest.collect(5, 18, c.pipeline(), null, game), true, false);
             c.config().setAutoRead(false);
-            check(PacketInterest.collect(5, 18, c.pipeline(), null, Set.of(flow)), true, false);
+            check(PacketInterest.collect(5, 18, c.pipeline(), null, Set.of(flow, decoder, encoder, end)), true, false);
         } finally {
             c.finishAndReleaseAll();
         }

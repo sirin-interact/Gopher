@@ -103,6 +103,7 @@ val testPlugins = mapOf(
     "doorman" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "tickets" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "lurker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "clerk" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "herder" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "janitor" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
@@ -145,6 +146,7 @@ dependencies {
     "janitorPluginCompileOnly"("org.apache.logging.log4j:log4j-core:2.26.0")
     "snoopPluginCompileOnly"("io.netty:netty-transport:4.2.19.Final")
     "ticketsPluginCompileOnly"("io.netty:netty-transport:4.2.19.Final")
+    "lurkerPluginCompileOnly"("io.netty:netty-transport:4.2.19.Final")
 }
 
 /** Lists the class path of one server version, which is too long for a command line. */

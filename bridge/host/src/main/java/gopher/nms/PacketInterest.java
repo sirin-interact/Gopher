@@ -42,6 +42,13 @@ final class PacketInterest {
             in.or(filters.in());
             out.or(filters.out());
         }
+        // Without these of the game a packet does not reach its end.
+        if (!builtIn.contains(handlers.get("decoder")) || !builtIn.contains(handlers.get("packet_handler"))) {
+            in.set(0, Layout.PACKET_IDS);
+        }
+        if (!builtIn.contains(handlers.get("encoder"))) {
+            out.set(0, Layout.PACKET_IDS);
+        }
         for (var entry : handlers) {
             ChannelHandler handler = entry.getValue();
             if (builtIn.contains(handler) || registry != null && registry.handles(handler)) {

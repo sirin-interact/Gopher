@@ -70,6 +70,9 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private List<Object> bundle;
     private UUID player;
     private long injected = System.nanoTime() - TRIP;
+    /** The channel in the Connection and the handlers behind what the core was told, or null when it shows everything. */
+    private Object[] told;
+    private boolean flushing;
 
     PlayerConnection(Connections connections, int id, SocketAddress remote) {
         this.connections = connections;
@@ -179,9 +182,37 @@ final class PlayerConnection implements PlayerChannel.Wire {
         if (edits.get() != 0) {
             return;
         }
+        Object[] now = attached();
         ByteBuffer interest = PacketInterest.collect(epoch, pipeline, channel.direct(), proxy(), builtIn);
+        told = interest == null ? null : now;
         if (interest != null) {
             connections.send(Layout.PACKET_INTEREST, id, interest);
+        }
+    }
+
+    private Object[] attached() {
+        List<Object> all = new ArrayList<>();
+        all.add(proxy());
+        for (var entry : channel.direct()) {
+            all.add(entry.getValue());
+        }
+        return all.toArray();
+    }
+
+    /** Reflection and the classes of libraries reach the Connection and its handlers without telling anybody. */
+    void review() {
+        if (told == null || !channel.isOpen()) {
+            return;
+        }
+        Object[] now = attached();
+        boolean same = now.length == told.length;
+        for (int i = 0; same && i < now.length; i++) {
+            same = now[i] == told[i];
+        }
+        if (!same) {
+            told = null;
+            connections.subscriptions().invalidate(id);
+            pipelineChanged();
         }
     }
 
@@ -414,6 +445,19 @@ final class PlayerConnection implements PlayerChannel.Wire {
             } finally {
                 packet.release();
             }
+        });
+    }
+
+    /** When nobody needs the packets of the core, none of them comes along to flush what a plugin has written. */
+    @Override
+    public void written() {
+        if (told == null || flushing || connections.flushes(this)) {
+            return;
+        }
+        flushing = true;
+        channel.eventLoop().execute(() -> {
+            flushing = false;
+            channel.unsafe().flush();
         });
     }
 

@@ -20,6 +20,9 @@ final class PlayerChannel extends AbstractChannel {
     interface Wire {
         void packet(ByteBuf packet);
 
+        /** Something waits for the next flush. */
+        default void written() {}
+
         void closed();
 
         /** All handlers have gone after that. */
@@ -78,6 +81,12 @@ final class PlayerChannel extends AbstractChannel {
     /** The pipeline without the detour that notices changes. */
     ChannelPipeline direct() {
         return super.pipeline();
+    }
+
+    @Override
+    protected Object filterOutboundMessage(Object message) {
+        wire.written();
+        return message;
     }
 
     @Override
