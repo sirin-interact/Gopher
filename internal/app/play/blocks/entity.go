@@ -275,10 +275,10 @@ func newMoving(l *level, _ pos, _ state) entityData { return &movingData{table: 
 const shortStates = 5006
 
 // readState reads both spellings of a state that versions use.
-func (b *Blocks) readState(c *nbt.Compound, name string) state {
+func readState(t *block.Table, c *nbt.Compound, name string) state {
 	v, _ := c.Get(name)
 	if text, ok := v.(string); ok {
-		s, _ := b.table.Find(key.Key(text))
+		s, _ := t.Find(key.Key(text))
 		return s
 	}
 	saved, ok := v.(*nbt.Compound)
@@ -289,7 +289,7 @@ func (b *Blocks) readState(c *nbt.Compound, name string) state {
 	if !ok {
 		id, _ = saved.String("id")
 	}
-	s, ok := b.table.Find(key.Key(id))
+	s, ok := t.Find(key.Key(id))
 	if !ok {
 		return block.Air
 	}
@@ -298,7 +298,7 @@ func (b *Blocks) readState(c *nbt.Compound, name string) state {
 		props, _ = saved.Compound("properties")
 	}
 	if props != nil {
-		info := &b.data.Blocks[b.table.Block(s)]
+		info := &t.Data.Blocks[t.Block(s)]
 		for name, v := range props.All() {
 			if word, ok := v.(string); ok {
 				s, _ = info.With(s, name, word)

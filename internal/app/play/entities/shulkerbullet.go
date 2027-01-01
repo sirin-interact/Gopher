@@ -21,6 +21,8 @@ const (
 	shulkerBulletTurns = 0.5   // share of the way to its direction that it turns
 	shulkerBulletHurts = 4
 	shulkerBulletLifts = 200 // ticks
+
+	savedAim = "Target"
 )
 
 func shulkerBullet() *flight {
@@ -54,7 +56,7 @@ func shulkerBulletAims(e *entity.Entity, x *Projectile, id entity.ID, uuid entit
 	if e.Extra == nil {
 		e.Extra = nbt.NewCompound()
 	}
-	e.Extra.Put("Target", uuidInts(uuid))
+	e.Extra.Put(savedAim, uuidInts(uuid))
 }
 
 func (x *Projectile) saveWay(c *nbt.Compound) {
@@ -75,7 +77,7 @@ func (x *Projectile) loadWay(c *nbt.Compound) {
 func (w *worker) shulkerBulletPrey(e *entity.Entity, x *Projectile) *entity.Entity {
 	var id entity.UUID
 	if w.room.ents.ByID(x.prey) == nil {
-		saved, _ := e.Extra.Get("Target")
+		saved, _ := e.Extra.Get(savedAim)
 		id, _ = entity.ReadUUID(saved)
 	}
 	o := w.room.owner(&x.prey, id)

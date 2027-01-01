@@ -49,7 +49,7 @@ func (s *Entities) AimBullet(e, to *entity.Entity) bool {
 	if to != nil {
 		shulkerBulletAims(e, x, to.ID, to.UUID)
 	} else if x.prey = 0; e.Extra != nil {
-		e.Extra.Delete("Target")
+		e.Extra.Delete(savedAim)
 	}
 	return true
 }

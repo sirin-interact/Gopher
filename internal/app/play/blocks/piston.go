@@ -546,7 +546,7 @@ func (m *movingData) ClientData() *nbt.Compound {
 }
 
 func readMoving(b *Blocks, c *nbt.Compound) entityData {
-	m := &movingData{table: b.table, state: b.readState(c, "blockState")}
+	m := &movingData{table: b.table, state: readState(b.table, c, "blockState")}
 	facing, _ := c.Int32("facing")
 	m.facing = face(min(max(facing, 0), int32(geom.East)))
 	m.progress, _ = c.Float64("progress")

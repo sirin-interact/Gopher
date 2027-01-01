@@ -400,8 +400,8 @@ func (a *API) setSaved(e *entity.Entity, name string, v any, clear bool) error {
 	if err := a.game.Entities.Rewrite(e, a.named(c)); err != nil {
 		return fmt.Errorf("%w: %w", ErrArgument, err)
 	}
-	// Falling blocks and lit TNT belong to the blocks, which read them again.
-	if l := a.game.Entities.Level(e); e.Logic == nil && a.game.Entered != nil && l != nil && l.Ents.ByID(e.ID) == e {
+	// Falling blocks and lit TNT belong to the blocks, which show them again.
+	if l := a.game.Entities.Level(e); a.game.Entered != nil && l != nil && l.Ents.ByID(e.ID) == e {
 		a.game.Entered(l, e)
 	}
 	return nil

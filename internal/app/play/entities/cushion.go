@@ -67,7 +67,9 @@ func uncolored(s *Entities, v any) any {
 }
 
 func (x *Cushion) bind(s *Entities, l *tick.Level, id entity.ID) {
-	x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	if x.wait == 0 {
+		x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	}
 	x.fall = func(*tick.Tick) {
 		e := l.Ents.ByID(id)
 		if !alive(e) {

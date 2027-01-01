@@ -81,32 +81,45 @@ func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
 }
 
 func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
-	number := func(name string, fallback float64) float64 {
-		if n, ok := saved.Float64(name); ok && !math.IsNaN(n) {
-			return n
-		}
-		return fallback
-	}
-	if e.Type == b.known.omen {
-		after, _ := saved.Int64(savedOmen)
-		e.Logic = &Omen{After: after}
-		return
-	}
-	if e.Type == b.known.primed {
-		p := &Primed{
-			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.stateOr(saved, "block_state", "minecraft:tnt"),
-			table: b.table,
-		}
-		p.Fire, _ = saved.Bool("incendiary")
-		owner, _ := saved.Get("owner")
-		p.By, _ = entity.ReadUUID(owner)
+	switch e.Type {
+	case b.known.omen:
+		e.Logic = readOmen(saved)
+	case b.known.primed:
+		p := readPrimed(b.table, saved)
 		e.Logic = p
 		b.showFuse(e, p)
-		return
+	default:
+		e.Logic = readFalling(b.table, saved)
 	}
+}
+
+func decimal(saved *nbt.Compound, name string, fallback float64) float64 {
+	if n, ok := saved.Float64(name); ok && !math.IsNaN(n) {
+		return n
+	}
+	return fallback
+}
+
+func readOmen(saved *nbt.Compound) *Omen {
+	after, _ := saved.Int64(savedOmen)
+	return &Omen{After: after}
+}
+
+func readPrimed(t *block.Table, saved *nbt.Compound) *Primed {
+	p := &Primed{
+		Fuse: int32(decimal(saved, "fuse", primeFuse)), Power: float32(min(max(decimal(saved, "yield", decimal(saved, "explosion_power", blastPower)), 0), 128)),
+		State: stateOr(t, saved, "block_state", "minecraft:tnt"), table: t,
+	}
+	p.Fire, _ = saved.Bool("incendiary")
+	owner, _ := saved.Get("owner")
+	p.By, _ = entity.ReadUUID(owner)
+	return p
+}
+
+func readFalling(t *block.Table, saved *nbt.Compound) *Falling {
 	f := &Falling{
-		State: b.stateOr(saved, "BlockState", "minecraft:sand"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40)),
-		fallen: min(number("fall_distance", 0), math.MaxInt32), table: b.table,
+		State: stateOr(t, saved, "BlockState", "minecraft:sand"), Ticks: int32(decimal(saved, "Time", 0)), Hurts: float32(decimal(saved, "FallHurtAmount", 0)),
+		Most: int32(decimal(saved, "FallHurtMax", 40)), fallen: min(decimal(saved, "fall_distance", 0), math.MaxInt32), table: t,
 	}
 	f.Data, _ = saved.Compound("TileEntityData")
 	f.Never, _ = saved.Bool("CancelDrop")
@@ -114,16 +127,31 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	if drops, ok := saved.Bool("DropItem"); ok {
 		f.NoItem = !drops
 	}
-	e.Logic = f
+	return f
 }
 
 // stateOr is readState for something that is usual when nothing is said.
-func (b *Blocks) stateOr(saved *nbt.Compound, name string, usual key.Key) state {
-	if s, ok := b.table.Find(usual); ok && !saved.Has(name) {
+func stateOr(t *block.Table, saved *nbt.Compound, name string, usual key.Key) state {
+	if s, ok := t.Find(usual); ok && !saved.Has(name) {
 		return s
 	}
-	return b.readState(saved, name)
+	return readState(t, saved, name)
 }
+
+// Reread takes over data that somebody has written. What no file has stays.
+func (f *Falling) Reread(saved *nbt.Compound) {
+	now := readFalling(f.table, saved)
+	now.grip = f.grip
+	*f = *now
+}
+
+func (p *Primed) Reread(saved *nbt.Compound) {
+	now := readPrimed(p.table, saved)
+	now.passed, now.grip = p.passed, p.grip
+	*p = *now
+}
+
+func (o *Omen) Reread(saved *nbt.Compound) { o.After = readOmen(saved).After }
 
 // Save writes the logic of a falling block into the saved form of its entity.
 func (f *Falling) Save(into *nbt.Compound) {
@@ -265,9 +293,6 @@ func (b *Blocks) runBodies(*tick.Tick) {
 		for _, e := range l.bodies[:len(l.bodies):len(l.bodies)] {
 			if e.Removed != entity.Alive {
 				continue
-			}
-			if e.Logic == nil { // somebody gave it new data, which clients see even where nothing moves
-				b.readBody(e, e.Extra)
 			}
 			if !b.active(l.Level, block.At(e.Body.Pos).Chunk()) {
 				continue
