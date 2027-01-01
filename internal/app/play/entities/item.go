@@ -25,6 +25,7 @@ const (
 	mostPerThing  = 64
 	mostCompared  = 32 // candidates for one item or orb, even when a listener keeps the whole heap apart
 	settledBounce = -0.5
+	itemsTread    = 775 // protocol from which on items weigh on the block below in every tick, and not only when they move
 )
 
 // Item is the logic of a dropped stack.
@@ -228,6 +229,8 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		w.space.Rest(b, entity.Stance{})
 		f = w.feel(e, &n.drift, b.Vel)
 	}
+	treads := w.treads(b)
+	f.noticed = f.noticed || treads && (moves || s.data.Version.Protocol >= itemsTread)
 	every := int32(mergeResting)
 	if blockAt(b.Pos) != blockAt(e.Body.Pos) {
 		every = mergeMoving
@@ -242,6 +245,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	}
 	dst = w.harm(e, &n.drift, &im, &f, dst)
 	n.calmDown(e, &im, &f)
+	n.calm = n.calm && !treads
 	return n.growTo(it.life, e, dst)
 }
 

@@ -239,6 +239,7 @@ type Being struct {
 	Creative bool    // plays in creative mode
 	Flies    bool    // does so in the air, where no explosion pushes it
 	Noisy    bool    // sculk hears it
+	Soft     bool    // it is an item of wool, of which sculk feels only the weight
 	Firm     float64 // share of the push of an explosion it resists
 	Hangs    bool    // on a block, where an explosion in water does nothing to it
 }

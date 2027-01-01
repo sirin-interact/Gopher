@@ -104,7 +104,7 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
 	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
 	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
-		d.Noisy = false
+		d.Soft = true
 	}
 	if l := entities.LivingOf(e); l != nil {
 		d.Living, d.Dead, d.InTheWay, d.Burning, d.Eyes = true, l.Dead(), true, l.Fire > 0, b.Ents.Eyes(e)
