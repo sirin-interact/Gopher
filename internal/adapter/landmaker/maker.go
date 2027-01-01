@@ -176,17 +176,18 @@ func orMissing(name string) string {
 	return name
 }
 
-// register makes the generator of a world with these settings. An error that wraps feature.ErrUnsupported leaves the world to
-// other; every other error is returned.
+// register makes the generator of a world with these settings. What Go cannot read is left to other, also when it looks like a mistake: the
+// game knows better what a datapack may hold, and says itself what is wrong. Without another generator the error is returned.
 func (m *Maker) register(k key.Key, o chunks.Options) error {
 	g, err := chunks.New(o)
-	if errors.Is(err, feature.ErrUnsupported) || errors.Is(err, density.ErrUnsupported) || errors.Is(err, building.ErrUnsupported) {
+	if err != nil {
+		unsupported := errors.Is(err, feature.ErrUnsupported) || errors.Is(err, density.ErrUnsupported) || errors.Is(err, building.ErrUnsupported)
+		if !unsupported && m.other == nil {
+			return err
+		}
 		m.Drop(k)
 		m.log("%s: the other generator makes the land: %v", k, err)
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	m.mu.Lock()
 	m.worlds[k] = &maker{seed: o.Seed, gen: g, land: g.NewLand(most)}

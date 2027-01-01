@@ -439,13 +439,26 @@ func flatGenerator() *nbt.Compound {
 }
 
 // TestUnsupportedGoesToTheOther checks that a world that Go cannot make yet is left to the other generator, and only said of once.
-// Its packs have a feature, or a density function, of a kind that nobody knows.
+// Its packs have a feature, or a density function, of a kind that nobody knows, or files that are wrong.
 func TestUnsupportedGoesToTheOther(t *testing.T) {
-	for kind, strange := range map[string]string{
-		"placed_feature":   `{"feature":{"type":"lab:unknown"},"placement":[]}`,
-		"density_function": `{"type":"lab:unknown"}`,
+	for _, c := range [][3]string{
+		{"an unknown feature", "placed_feature", `{"feature":{"type":"lab:unknown"},"placement":[]}`},
+		{"an unknown density function", "density_function", `{"type":"lab:unknown"}`},
+		{"a feature without a type", "placed_feature", `{"feature":{},"placement":[]}`},
+		{"a file that is no JSON", "placed_feature", `{"feature"`},
 	} {
-		t.Run(kind, func(t *testing.T) { unsupported(t, kind, strange) })
+		t.Run(c[0], func(t *testing.T) { unsupported(t, c[1], c[2]) })
+	}
+}
+
+// TestMistakesAreToldWithoutAnother checks that a world with wrong files is an error when nobody else can make it.
+func TestMistakesAreToldWithoutAnother(t *testing.T) {
+	data := pack(t)
+	m := New(data, nil, t.Logf)
+	o := dimensionOptions(data, 1234, "minecraft:overworld", "overworld", -64, 384, false)
+	o.Files = strangeFiles{o.Files, "placed_feature", `{"feature"`}
+	if err := m.register("minecraft:the_end", o); err == nil {
+		t.Error("no error")
 	}
 }
 
