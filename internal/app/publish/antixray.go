@@ -1,7 +1,7 @@
 package publish
 
 import (
-	"crypto/rand"
+	"hash/maphash"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -46,7 +46,7 @@ type veil struct {
 	mixed      []uint16        // modes 2 and 3: a block that is listed twice comes twice as often
 	layers     bool            // one pick for all blocks of a height
 	permission bool
-	seed       [32]byte        // the end is overwritten with the place
+	seed       maphash.Seed    // each level gets its own pattern of false ores
 	touched    []geom.BlockPos // blocks that players began to dig since the last publish
 }
 
@@ -63,6 +63,7 @@ func (p *Publisher) veilOf(l *tick.Level) *veil {
 	v := &veil{blocks: l.Blocks, kinds: make([]uint8, len(p.data.States)), lowest: l.Dim.MinY, top: top, layers: o.Mode > 2, permission: o.Permission}
 	hidden := p.named(l, o.Hidden)
 	if o.Mode > 1 {
+		v.seed = maphash.MakeSeed()
 		hidden = slices.DeleteFunc(hidden, func(b *registry.Block) bool { return b.Entity != registry.None })
 		if len(hidden) == 0 {
 			hidden = p.named(l, []string{"diamond_ore"})
@@ -104,7 +105,6 @@ func (p *Publisher) veilOf(l *tick.Level) *veil {
 			}
 		}
 	}
-	rand.Read(v.seed[:])
 	return v
 }
 

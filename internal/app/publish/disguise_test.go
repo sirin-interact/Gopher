@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"testing"
 
@@ -124,6 +125,44 @@ func TestMixedBlocks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReplacementDoesNotDependOnOtherHiddenBlocks(t *testing.T) {
+	var all, even, odd world.Cells
+	for w := range all {
+		all[w] = ^uint64(0)
+		even[w] = 0x5555555555555555
+		odd[w] = ^even[w]
+	}
+	p := geom.ChunkPos{X: -27, Z: 15}
+	for _, mode := range []int{2, 3} {
+		v := veil{mixed: []uint16{1, 2, 3, 4, 5, 6, 7}, layers: mode == 3, seed: maphash.MakeSeed()}
+		var full [world.Volume]uint16
+		v.replace(&full, &all, p, 3)
+		for _, mask := range []world.Cells{
+			{}, even, odd,
+			{3: 1 << 63, 4: 1, 17: ^uint64(0), 63: 1 << 63},
+		} {
+			var cells [world.Volume]uint16
+			for i := range cells {
+				cells[i] = uint16(i + 10)
+			}
+			wrong := mask
+			v.replace(&cells, &wrong, p, 3)
+			if wrong != mask {
+				t.Fatalf("mode %d changed the mask", mode)
+			}
+			for i, got := range cells {
+				want := uint16(i + 10)
+				if mask.Has(i) {
+					want = full[i]
+				}
+				if got != want {
+					t.Fatalf("mode %d replaced cell %d with %d, want %d", mode, i, got, want)
+				}
+			}
+		}
 	}
 }
 
