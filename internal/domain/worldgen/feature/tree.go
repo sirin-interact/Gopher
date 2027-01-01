@@ -69,6 +69,8 @@ type grown struct {
 	ends         []treeEnd
 	logs, leaves [][3]int32
 	step         [][3]int32 // the edge of what was counted
+	sorting      []sortedPlace
+	ordered      [][3]int32
 }
 
 func (b *Book) tree(o *object) (Feature, error) {
@@ -86,7 +88,7 @@ func (b *Book) tree(o *object) (Feature, error) {
 	}
 	o.fail(s.end())
 	for _, raw := range o.list("decorators") {
-		o.fail(open(raw, "type").unknown("decorator of trees"))
+		t.dressing = append(t.dressing, b.decorator(raw, o))
 	}
 	var err error
 	t.logs = b.Tag("minecraft:logs")
@@ -176,6 +178,7 @@ func (t *tree) dirt(a *Area, r random.Source, x, y, z int32) {
 	if t.soil != nil {
 		if s, ok := t.soil.at(a, r, x, y, z); ok {
 			a.Set(x, y, z, s)
+			a.grown.logs = append(a.grown.logs, [3]int32{x, y, z}) // what goes through the trunk later begins with it
 		}
 	}
 }
