@@ -290,6 +290,115 @@ func TestFramesWaitForDispatch(t *testing.T) {
 	waiting.wantPayload(t, 1, 100)
 }
 
+func TestWritersAfterAnotherListen(t *testing.T) {
+	n := newNetwork(t, options(t, false))
+	for round := range uint32(2) {
+		d := newDoor()
+		stop := start(t, n, d)
+		c, player := connect(t, n, d, false)
+		player.link.QueueOwn(payload(n, round, 100))
+		n.flushNow([]port.Link{player.link})
+		c.wantPayload(t, round, 100)
+		c.conn.Close()
+		stop()
+	}
+}
+
+func TestWritersParkBetweenTicks(t *testing.T) {
+	o := options(t, false)
+	o.Writers = 1
+	n := newNetwork(t, o)
+	l, c := linked(t, n, true)
+	// Leave the encrypted suffix to the slow path on every tick.
+	l.attempt = func(fd uintptr) bool {
+		l.sent, l.fault = sendNow(fd, l.output[:1])
+		return true
+	}
+	var pool chan delivery
+	for tick := range uint32(10) {
+		l.QueueOwn(payload(n, tick, 500))
+		n.Flush(0, []port.Link{l})
+		n.mail.mu.Lock()
+		waiting := n.mail.waiting
+		n.mail.mu.Unlock()
+		if waiting != 1 {
+			t.Fatalf("tick %d was sent before Dispatch", tick)
+		}
+		n.Dispatch()
+		c.wantPayload(t, tick, 500)
+		eventually(t, "both writers parked", func() bool {
+			n.mail.mu.Lock()
+			defer n.mail.mu.Unlock()
+			if n.mail.writers != 0 || n.mail.slow != 0 {
+				return false
+			}
+			if tick == 0 {
+				pool = n.mail.jobs
+			}
+			if pool == nil || n.mail.jobs != pool {
+				t.Fatalf("tick %d did not reuse the pool", tick)
+			}
+			return true
+		})
+	}
+	n.mail.stop()
+	if _, ok := <-pool; ok {
+		t.Fatal("writer survived shutdown")
+	}
+}
+
+type delayedWrite struct {
+	socket
+	entered chan<- struct{}
+	wait    <-chan struct{}
+}
+
+func (s delayedWrite) Write(b []byte) (int, error) {
+	s.entered <- struct{}{}
+	<-s.wait
+	return s.socket.Write(b)
+}
+
+func TestSlowWritesLeaveRoomForDispatch(t *testing.T) {
+	o := options(t, false)
+	o.Writers = 1
+	n := newNetwork(t, o)
+	entered, gate := make(chan struct{}, 2), make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	var slow []*client
+	for i := range uint32(2) {
+		l, c := linked(t, n, false)
+		l.conn = delayedWrite{l.conn, entered, gate}
+		l.attempt = func(uintptr) bool { return true } // nothing fit
+		l.QueueOwn(payload(n, i, 100))
+		n.flushNow([]port.Link{l})
+		receive(t, entered, "a slow write")
+		slow = append(slow, c)
+	}
+	// Both slow clients are blocked, including one beyond the pool's limit.
+	l, c := linked(t, n, false)
+	l.QueueOwn(payload(n, 2, 100))
+	n.flushNow([]port.Link{l})
+	c.wantPayload(t, 2, 100)
+	release()
+	for i, c := range slow {
+		c.wantPayload(t, uint32(i), 100)
+	}
+}
+
+func TestStopReleasesUndispatchedFrame(t *testing.T) {
+	n := newNetwork(t, options(t, false))
+	l, _ := linked(t, n, false)
+	l.QueueOwn(payload(n, 0, 100))
+	n.Flush(0, []port.Link{l})
+	l.fail(errSlow)
+	n.mail.stop()
+	if l.Pending() != 0 || l.busy {
+		t.Fatal("writer left the link claimed")
+	}
+}
+
 func TestStallEndsConnection(t *testing.T) {
 	n, d := newNetwork(t, options(t, false)), newDoor()
 	n.stallLimit = 200 * time.Millisecond

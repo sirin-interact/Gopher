@@ -166,6 +166,7 @@ func newNetwork(t testing.TB, o Options) *Network {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(n.mail.stop) // tests may make links without running Serve
 	return n
 }
 

@@ -2,6 +2,7 @@ package network
 
 import (
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
@@ -15,15 +16,20 @@ const (
 	writePiece = 64 << 10 // a slow client has to take this much within the stall limit
 )
 
-// sender encrypts and sends a few links at a time.
+// sender holds one group of claimed frames. The encryption workspace stays
+// with the writer so a long queue does not need one for every group.
 type sender struct {
-	batch   crypt.Batch
 	links   []*link
 	frames  []*buf.Frame
 	streams []*crypt.CFB8
 	plain   [][]byte
 	next    *sender // in the list it is in
 	_       [64]byte
+}
+
+type inlineSender struct {
+	sender
+	batch crypt.Batch
 }
 
 // Flush ends the tick of the given links. All of them must come from this network. With writers the frames wait for Dispatch,
@@ -36,7 +42,7 @@ func (n *Network) Flush(worker int, links []port.Link) {
 			s := &n.senders[worker]
 			s.collect(group)
 			for len(s.links) != 0 {
-				s.write()
+				s.write(&s.batch)
 			}
 			continue
 		}
@@ -47,7 +53,7 @@ func (n *Network) Flush(worker int, links []port.Link) {
 }
 
 // Dispatch starts sending what Flush has collected.
-func (n *Network) Dispatch() { n.mail.dispatch(n.Writers) }
+func (n *Network) Dispatch() { n.mail.dispatch() }
 
 // mail holds groups of claimed frames. Each group gets one turn before it rejoins the tail.
 type mail struct {
@@ -55,8 +61,80 @@ type mail struct {
 	first, last *sender
 	waiting     int // number of senders in this list
 	empty       *sender
-	writers     int    // goroutines, which end when there is nothing left
-	deliver     func() // the method, kept because it would be allocated for every goroutine
+	writers     int // number draining the queue, including those woken by Dispatch
+	limit       int // places for each kind of job, zero after stop
+	slow        int // slow writes using the pool
+	jobs        chan delivery
+	running     sync.WaitGroup
+}
+
+// A delivery drains the queue, or finishes one link whose socket filled up.
+// A slow link always gets its own goroutine so it cannot hold a queue worker.
+type delivery struct {
+	link  *link
+	frame *buf.Frame
+	sent  int
+}
+
+func (m *mail) start(writers int) {
+	m.mu.Lock()
+	m.limit = max(1, writers)
+	m.mu.Unlock()
+}
+
+// launch starts a fixed pool on the first write. Reserve half its capacity
+// for draining the tick queue even if all the other jobs are stalled. Counts
+// include queued jobs, so sending to jobs never waits. The caller holds mu.
+func (m *mail) launch(d delivery) {
+	if m.jobs == nil {
+		jobs := make(chan delivery, 2*m.limit)
+		m.jobs = jobs
+		for range cap(jobs) {
+			m.running.Go(func() { m.run(jobs) })
+		}
+	}
+	if d.link != nil {
+		if m.slow == m.limit {
+			// A slow socket must never wait behind another slow socket.
+			m.running.Go(func() { d.link.catchUp(d.frame, d.sent) })
+			return
+		}
+		m.slow++
+	}
+	m.jobs <- d
+}
+
+func (m *mail) run(jobs <-chan delivery) {
+	var batch *crypt.Batch
+	for d := range jobs {
+		if d.link == nil {
+			if batch == nil {
+				batch = new(crypt.Batch)
+			}
+			m.work(batch)
+			continue
+		}
+		d.link.catchUp(d.frame, d.sent)
+		m.mu.Lock()
+		m.slow--
+		m.mu.Unlock()
+	}
+}
+
+func (m *mail) stop() {
+	m.mu.Lock()
+	// The last tick may have ended between Flush and Dispatch.
+	if m.first != nil && m.writers == 0 {
+		m.writers++
+		m.launch(delivery{})
+	}
+	m.limit = 0
+	if m.jobs != nil {
+		close(m.jobs)
+		m.jobs = nil
+	}
+	m.mu.Unlock()
+	m.running.Wait()
 }
 
 func (m *mail) spare() *sender {
@@ -72,8 +150,16 @@ func (m *mail) spare() *sender {
 
 func (m *mail) post(s *sender) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	if m.limit == 0 { // Serve ended while Flush was collecting
+		m.mu.Unlock()
+		for i, l := range s.links {
+			s.frames[i].Release()
+			l.settle(net.ErrClosed)
+		}
+		return
+	}
 	m.enqueue(s)
+	m.mu.Unlock()
 }
 
 // enqueue takes a group for its next round or recycles it. The caller holds mu.
@@ -91,16 +177,16 @@ func (m *mail) enqueue(s *sender) {
 	m.waiting++
 }
 
-func (m *mail) dispatch(most int) {
+func (m *mail) dispatch() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for m.writers < min(most, m.waiting) {
+	for m.writers < min(m.limit, m.waiting) {
 		m.writers++
-		go m.deliver()
+		m.launch(delivery{})
 	}
 }
 
-func (m *mail) work() {
+func (m *mail) work(batch *crypt.Batch) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for m.first != nil {
@@ -110,7 +196,7 @@ func (m *mail) work() {
 		}
 		m.waiting--
 		m.mu.Unlock()
-		s.write()
+		s.write(batch)
 		m.mu.Lock()
 		m.enqueue(s)
 	}
@@ -135,8 +221,8 @@ func (s *sender) add(l *link, f *buf.Frame) {
 
 // Give each link one send. A link that accumulated another tick stays
 // claimed, but rejoins the tail with its peers for another batch.
-func (s *sender) write() {
-	s.batch.Encrypt(s.streams, s.plain, s.plain)
+func (s *sender) write(batch *crypt.Batch) {
+	batch.Encrypt(s.streams, s.plain, s.plain)
 	clear(s.streams)
 	clear(s.plain)
 	s.streams, s.plain = s.streams[:0], s.plain[:0]
@@ -254,8 +340,14 @@ func (l *link) send(f *buf.Frame) *buf.Frame {
 	}
 	l.output = nil
 	if err == nil && l.sent < len(f.B) {
-		go l.catchUp(f, l.sent)
-		return nil
+		l.mail.mu.Lock()
+		if l.mail.limit != 0 {
+			l.mail.launch(delivery{l, f, l.sent})
+			l.mail.mu.Unlock()
+			return nil
+		}
+		l.mail.mu.Unlock()
+		err = net.ErrClosed
 	}
 	f.Release()
 	return l.settle(err)

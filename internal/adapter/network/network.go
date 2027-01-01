@@ -113,7 +113,7 @@ type Network struct {
 	listener    net.Listener
 	frames      *frame.Encoder
 	reconfigure []byte // the frame that sends a client back to the configuration state
-	senders     []sender
+	senders     []inlineSender
 	mail        mail
 	throttle    throttle
 	quota       quota
@@ -152,11 +152,14 @@ func New(o Options) (*Network, error) {
 		o.Level = fastest
 	}
 	n := &Network{
-		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
+		Options: o, throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
 		mostOpen: maxConnections(), mostLogins: maxLogins,
 	}
-	n.mail.deliver = n.mail.work
+	if o.Writers == 0 {
+		n.senders = make([]inlineSender, o.Workers)
+	}
+	n.mail.start(o.Writers)
 	var err error
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
 		return nil, fmt.Errorf("network: %w", err)
@@ -206,6 +209,8 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 	if n.listener == nil {
 		return errors.New("network: Serve needs Listen first")
 	}
+	n.mail.start(n.Writers) // a previous Serve may have stopped the writers
+	defer n.mail.stop()
 	defer n.running.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
