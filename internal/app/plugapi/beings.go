@@ -40,6 +40,9 @@ var damageCauses = map[key.Key]string{
 
 const vanillaPrefix = len("minecraft:")
 
+// namesFires is the protocol from which on Paper names the fire that hurts somebody.
+const namesFires = 779
+
 // mannerCauses has those that the type of damage does not tell.
 var mannerCauses = map[entities.Manner]string{entities.Swept: "ENTITY_SWEEP_ATTACK", entities.Poisoned: "POISON", entities.Melted: "MELTING"}
 
@@ -78,7 +81,7 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	}
 	if h.At != nil {
 		x.Block = blockAt(*h.At)
-	} else if h.Manner == entities.Touched {
+	} else if h.Manner == entities.Touched && (x.Cause != "FIRE" || b.data.Version.Protocol >= namesFires) {
 		x.Block = h.Block
 	}
 	b.bus.Fire(x)

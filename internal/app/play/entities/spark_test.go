@@ -25,14 +25,13 @@ func (x *arson) Hurting(_ *entity.Entity, h *Hit) bool {
 	return true
 }
 
-// TestBlocksThatBurnAreNamed, for players as for mobs. The harm of a fire is that of no block, as on Paper.
+// TestBlocksThatBurnAreNamed, for players as for mobs.
 func TestBlocksThatBurnAreNamed(t *testing.T) {
 	for _, c := range []struct {
 		block  string
 		at     geom.BlockPos
 		damage key.Key
-		named  bool
-	}{{"fire", geom.BlockPos{Y: 64}, inFire, false}, {"lava", geom.BlockPos{Y: 63}, inLava, true}} {
+	}{{"fire", geom.BlockPos{Y: 64}, inFire}, {"lava", geom.BlockPos{Y: 63}, inLava}} {
 		for _, who := range []string{"player", "cow"} {
 			b, x := newLab(t, nil), &arson{}
 			b.place(0, 63, 0, 0, 63, 0, "netherrack")
@@ -48,7 +47,7 @@ func TestBlocksThatBurnAreNamed(t *testing.T) {
 			if len(x.sparks) == 0 || x.sparks[0].By != nil || x.sparks[0].Block == nil || *x.sparks[0].Block != c.at {
 				t.Errorf("%s in %s is set on fire by %+v", who, c.block, x.sparks)
 			}
-			if len(x.hits) == 0 || x.hits[0].Type != b.Damage(c.damage).Type || (x.hits[0].Manner == Touched) != c.named || c.named && x.hits[0].Block != c.at {
+			if len(x.hits) == 0 || x.hits[0].Type != b.Damage(c.damage).Type || x.hits[0].Manner != Touched || x.hits[0].Block != c.at {
 				t.Errorf("%s in %s is hurt by %+v", who, c.block, x.hits)
 			}
 		}

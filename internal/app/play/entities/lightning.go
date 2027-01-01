@@ -388,8 +388,8 @@ func (s *Entities) singed(e *entity.Entity) {
 				return
 			}
 		}
-		if l.Fire <= 0 {
-			s.Ignite(e, boltBurns)
+		if l.Fire <= 0 && !s.Types.Info(e.Type).FireImmune {
+			l.Fire = s.burnsFor(l, boltBurns) // plugins hear only of the harm, as on Paper
 		}
 		return
 	}

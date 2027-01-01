@@ -208,6 +208,12 @@ func (s *Entities) IgniteBy(e *entity.Entity, ticks int32, by Spark) {
 	}
 }
 
+// Scald is what lava in a block does to whoever gets into it.
+func (s *Entities) Scald(e *entity.Entity, block geom.BlockPos) {
+	s.IgniteBy(e, lavaFire, Spark{Block: &block})
+	s.Hurt(e, s.Damage(inLava).touching(block), lavaDamage)
+}
+
 // inflame is Ignite for a burning arrow, which also lights vehicles and, for a moment, those that fire does not hurt.
 func (s *Entities) inflame(e *entity.Entity, ticks int32, by Spark) {
 	if l := LivingOf(e); l != nil {

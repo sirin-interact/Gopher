@@ -104,7 +104,7 @@ import org.bukkit.inventory.ItemStack;
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
     private static final double SAME = 1e-6;
-    private static final Set<String> TOUCHES = Set.of("CONTACT", "HOT_FLOOR", "CAMPFIRE", "LAVA");
+    private static final Set<String> TOUCHES = Set.of("CONTACT", "HOT_FLOOR", "CAMPFIRE", "FIRE", "LAVA");
     /** What counts as the harm of a block that nobody can name. */
     private static final Set<String> NAMELESS = Set.of("VOID", "BLOCK_EXPLOSION");
     static final ExplosionResult[] BLASTS =

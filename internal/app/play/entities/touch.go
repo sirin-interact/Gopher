@@ -416,7 +416,7 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		name   key.Key
 		amount float32
 		block  *geom.BlockPos
-	}{{inFire, f.flame, nil}, {campfire, f.embers, &f.ember}, {cactus, f.spines, &f.spine}, {berryBush, f.thorns, &f.thorn}, {hotFloor, floor, &ground}, {inLava, lava, &f.lava}} {
+	}{{inFire, f.flame, &f.fire}, {campfire, f.embers, &f.ember}, {cactus, f.spines, &f.spine}, {berryBush, f.thorns, &f.thorn}, {hotFloor, floor, &ground}, {inLava, lava, &f.lava}} {
 		if x.amount <= 0 || !s.in(r, e) {
 			continue
 		}

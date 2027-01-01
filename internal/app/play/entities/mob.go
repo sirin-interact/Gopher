@@ -499,7 +499,7 @@ func (t *thought) bear(f *felt) {
 			t.touched(f.lava, inLava, lavaDamage)
 		case f.flame > 0:
 			t.kindle(flameFire, f.fire)
-			t.hurt(inFire, f.flame)
+			t.touched(f.fire, inFire, f.flame)
 		}
 		if f.embers > 0 {
 			t.touched(f.ember, campfire, f.embers)

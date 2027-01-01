@@ -414,6 +414,8 @@ func (w *worker) sear(e *entity.Entity, d *drift, f *felt, dst []tick.Intent) []
 		switch by.damage {
 		case cactus:
 			hit = touchedLater(e.ID, w.s.Damage(by.damage).Type, by.amount, f.spine)
+		case inFire:
+			hit = touchedLater(e.ID, w.s.Damage(by.damage).Type, by.amount, f.fire)
 		case inLava:
 			hit = touchedLater(e.ID, w.s.Damage(by.damage).Type, by.amount, f.lava)
 		}

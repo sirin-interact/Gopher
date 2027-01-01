@@ -504,8 +504,10 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *ent
 	}
 	c.hurt[damage] += amount
 }
-func (c *crowd) Shatter(*entity.Entity, bool)   { c.shattered++ }
-func (*crowd) Ignite(*entity.Entity, int32)     {}
+func (c *crowd) Shatter(*entity.Entity, bool) { c.shattered++ }
+func (c *crowd) Scald(e *entity.Entity, _ geom.BlockPos) {
+	c.Hurt(e, "minecraft:lava", 4, nil, nil)
+}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (c *crowd) Douse(*entity.Entity) bool {
 	was := c.burning
