@@ -370,7 +370,8 @@ func (e *emitter) caught(b *block) {
 		e.leave()
 		return
 	}
-	e.c.With(w.Br, e.depth(int32(len(e.f.blocks))+b.context, false))
+	n := int32(len(e.f.blocks)) + b.context
+	e.c.With(w.Br, e.depth(n, e.nodes[n].number <= b.number)) // a handler may cover itself
 }
 
 // check looks for an exception after a call.
