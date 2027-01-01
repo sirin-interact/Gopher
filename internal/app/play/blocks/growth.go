@@ -741,9 +741,16 @@ func shapeSoil(l *level, p pos, s state, side face, _ state) state {
 	return s
 }
 
+const feetObey = 777 // first protocol in which those who may not touch the blocks at the spawn do not trample them either
+
+// sparesFeet reports whether the protection of the spawn keeps a player's feet off a block. Beyond the border it does not.
+func (l *level) sparesFeet(p pos, e being) bool {
+	return l.b.data.Version.Protocol >= feetObey && l.ends.Holds(p) && !l.b.env.Beings.MayTouch(e, p)
+}
+
 func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	size := e.Body.Size
-	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) {
+	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) || l.sparesFeet(p, e) {
 		return
 	}
 	to := l.kind(s).into
@@ -1113,7 +1120,7 @@ func randomEggs(l *level, p pos, s state) {
 
 // crackEggs breaks one of the eggs somebody walks or falls on.
 func (l *level) crackEggs(p pos, s state, e being, oneIn int) {
-	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) || l.b.data.Entities[e.Type].Is("Turtle") || l.b.data.Entities[e.Type].Is("Bat") || !l.griefs(e) {
+	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) || l.b.data.Entities[e.Type].Is("Turtle") || l.b.data.Entities[e.Type].Is("Bat") || !l.griefs(e) || l.sparesFeet(p, e) {
 		return
 	}
 	if !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {

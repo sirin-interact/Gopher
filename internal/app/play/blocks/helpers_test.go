@@ -320,6 +320,7 @@ type crowd struct {
 	seed     int64 // of the world
 	dropped  map[string]int32
 	poured   int
+	guests   []*entity.Entity // who may not touch any block
 	hung     int
 	hangs    map[being]item.Stack
 	popped   int // stacks
@@ -535,6 +536,10 @@ func (c *crowd) Darken(_ *tick.Level, _ geom.BlockPos, level int32) {
 func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
 func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
 	c.heard = append(c.heard, what)
+}
+
+func (c *crowd) MayTouch(e *entity.Entity, _ geom.BlockPos) bool {
+	return !slices.Contains(c.guests, e)
 }
 func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
 func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {

@@ -183,6 +183,8 @@ type Beings interface {
 	Smashes(e *entity.Entity, may func(item.Stack) bool) bool
 	// PlayerBehind returns the player who is to blame for what an entity does, or 0.
 	PlayerBehind(*entity.Entity) entity.ID
+	// MayTouch reports whether a player may change a block with his hands. It is true for all others.
+	MayTouch(e *entity.Entity, at geom.BlockPos) bool
 	// Warn makes a shrieker warn a player and those around, and returns how often they have been. It fails when it is too soon.
 	Warn(l *tick.Level, at geom.BlockPos, who *entity.Entity) (level int32, ok bool)
 	// Darken is the answer to that: darkness, a sound from the deep, and a warden in the end.

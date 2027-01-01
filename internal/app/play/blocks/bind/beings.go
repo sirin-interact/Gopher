@@ -54,6 +54,7 @@ type Beings struct {
 	hush  []bool      // entity types that sculk does not hear
 	soft  []bool      // items that it does not hear either
 	rand  *rand.Rand
+	hands *Hands
 }
 
 var _ blocks.Beings = (*Beings)(nil)
@@ -288,6 +289,11 @@ func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool 
 
 func between(a, b geom.Vec3) float64 {
 	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
+}
+
+func (b *Beings) MayTouch(e *entity.Entity, at geom.BlockPos) bool {
+	p, ok := e.Logic.(*entities.Player)
+	return !ok || b.hands == nil || b.hands.Allows == nil || b.hands.Allows(p, at)
 }
 
 func (b *Beings) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
