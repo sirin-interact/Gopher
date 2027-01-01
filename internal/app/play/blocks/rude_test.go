@@ -776,9 +776,9 @@ func TestPlayerIsInAnotherLevelByNow(t *testing.T) {
 			p.digging.Efficiency, p.digging.Speed = 0, 1000
 			s.b.Dig(p, &in.Dig{Pos: at, Face: geom.Up})
 		}
-		after := func(done float32, what in.DigAction) func(*scene, *builder, *rude) {
+		after := func(ticks int32, what in.DigAction) func(*scene, *builder, *rude) {
 			return func(s *scene, p *builder, _ *rude) {
-				s.b.diggers[p.body.ID] = &digger{player: p, level: s.l, at: at, state: s.l.get(at), done: done, stage: 3}
+				s.b.diggers[p.body.ID] = &digger{player: p, level: s.l, at: at, state: s.l.get(at), ticks: ticks, stage: 3}
 				s.b.Dig(p, &in.Dig{Action: what, Pos: at, Face: geom.Up})
 			}
 		}
@@ -791,7 +791,7 @@ func TestPlayerIsInAnotherLevelByNow(t *testing.T) {
 			"makes a sound":     {"note_block", "Noising", atOnce},
 			"begins again":      {"grass_block", "Cracking", after(0, in.StartDig)},
 			"gives up":          {"grass_block", "Cracking", after(0, in.AbortDig)},
-			"is ready":          {"grass_block", "Cracking", after(10, in.FinishDig)},
+			"is ready":          {"grass_block", "Cracking", after(1000, in.FinishDig)},
 			"goes to bed":       {"white_bed[part=head,facing=north]", "Using", func(_ *scene, p *builder, _ *rude) { p.click(at, geom.Up) }},
 			"is not hungry": {"cake", "Feed", func(s *scene, p *builder, x *rude) {
 				p.hold("stone", 1)
