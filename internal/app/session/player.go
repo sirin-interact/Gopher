@@ -140,9 +140,16 @@ func (p *Player) Kick(reason text.Text) {
 	}
 }
 
+// finishesFirst is the protocol of the first version in which nobody leaves in the middle of something.
+const finishesFirst = 775
+
 // Dismiss is Kick for plugins and commands, which may send somebody away in the middle of something that they do. That goes on to its end,
-// as in the game, and only then the player leaves.
+// as in the game, and only then the player leaves. In older versions the player is gone at once, and plugins for them count on it.
 func (p *Player) Dismiss(reason text.Text) {
+	if p.s.opt.Data.Version.Protocol < finishesFirst {
+		p.Kick(reason)
+		return
+	}
 	if p.gone || p.leaving || p.parting != nil {
 		return
 	}

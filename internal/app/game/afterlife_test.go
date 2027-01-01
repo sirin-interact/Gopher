@@ -51,7 +51,9 @@ func TestTheDeadLeaveWhatTheirWindowsHold(t *testing.T) {
 // TestWhoIsSentAwayFinishesFirst kicks a player who breaks a block. As in the game the block still breaks, plugins hear of all that belongs to
 // it, and the player leaves afterwards.
 func TestWhoIsSentAwayFinishesFirst(t *testing.T) {
-	r, h := startWithPlugins(t, newDisk(testData()))
+	d := newDisk(testData())
+	d.data.Version.Protocol = protocol26_4
+	r, h := startWithPlugins(t, d)
 	a := r.join("Alice")
 	who := a.person()
 	id := int32(who.body.ID)

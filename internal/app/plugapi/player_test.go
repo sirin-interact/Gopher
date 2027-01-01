@@ -315,6 +315,7 @@ func TestSpeakAndOrder(t *testing.T) {
 
 func TestKick(t *testing.T) {
 	r := newRig(t)
+	r.data.Version.Protocol = 779 // in older versions the player would be gone at once
 	c := r.join("Steve")
 	var causes []KickCause
 	r.host.On(event.KindPlayerKick, func(e event.Event) {
