@@ -126,6 +126,78 @@ func TestLoadedTicksComeFirst(t *testing.T) {
 	}
 }
 
+func TestTickDeadlines(t *testing.T) {
+	w, _ := testWorld(t, 2)
+	q := &w.FluidTicks
+	for i := range int32(129) {
+		c := w.Dim.NewColumn(geom.ChunkPos{X: i})
+		// Ties across columns occur on load. They must enter the merge in
+		// the same order even after changing the size of the directory.
+		c.FluidTicks = []ScheduledTick{{Pos: geom.BlockPos{X: i * 16}, Target: 1, At: int64(i % 5)}}
+		must(t, w.Add(c))
+	}
+	for _, x := range []int32{1, 26, 65, 90, 77} {
+		w.Remove(geom.ChunkPos{X: x})
+	}
+	r := seeded(57, 30)
+	for round := 0; len(q.due) != 0; round++ {
+		w.Time = int64(r.IntN(8) - 2)
+		var want, got []*Column
+		for _, d := range q.due {
+			if d.col.FluidTicks[0].At <= w.Time {
+				want = append(want, d.col)
+			}
+		}
+		q.Run(7, func(c *Column) bool {
+			got = append(got, c)
+			return (int(c.Pos.X)+round)%3 != 0
+		}, func(s ScheduledTick) {
+			if s.At > w.Time || (int(s.Pos.X/16)+round)%3 == 0 {
+				t.Fatalf("unexpected tick %v on turn %d", s, round)
+			}
+		})
+		if !slices.Equal(got, want) || round > 200 {
+			t.Fatalf("turn %d examined %d columns, want %d in packed order", round, len(got), len(want))
+		}
+	}
+}
+
+func TestTickHeapAfterOrderedPrefix(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	q := &w.BlockTicks
+	var want []ScheduledTick
+	for i := range int32(600) {
+		s := ScheduledTick{Pos: geom.BlockPos{Y: i % 200, Z: i / 200}, Target: 7, At: int64(i), Seq: uint32(i)}
+		if i >= 500 {
+			s.At = int64(550 - i)
+		}
+		if !q.Schedule(s.Pos, s.Target, int32(s.At-w.Time), 0) {
+			t.Fatal("could not schedule tick", i)
+		}
+		want = append(want, s)
+		if i >= 100 && i < 500 {
+			w.Time = int64(i)
+			if ran := collect(q, 1); len(ran) != 1 || ran[0] != want[0] {
+				t.Fatalf("tick %d ran %v, want %v", i, ran, want[0])
+			}
+			want = want[1:]
+		}
+	}
+	before := slices.Clone(c.BlockTicks)
+	slices.SortFunc(want, byTime)
+	if !slices.Equal(c.TicksForSave(c.BlockTicks), want) || !slices.Equal(c.BlockTicks, before) {
+		t.Fatal("saving lost tick order or mutated the live heap")
+	}
+	w.Time = 1000
+	if got := collect(q, 1000); !slices.Equal(got, want) {
+		t.Fatal("heap did not drain in deadline order")
+	}
+	if !q.Schedule(want[0].Pos, 7, 0, 0) || len(collect(q, 1)) != 1 {
+		t.Fatal("could not reuse an empty queue")
+	}
+}
+
 func TestTicksAgainstModel(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	for x := range int32(3) {

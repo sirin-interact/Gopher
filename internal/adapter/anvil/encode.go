@@ -122,7 +122,7 @@ func appendKept(b []byte, name string, col *world.Column, n int) []byte {
 func (c *dialect) appendTicks(b []byte, name string, r *registry.Registry, col *world.Column, ticks []world.ScheduledTick) []byte {
 	b = appendKept(b, name, col, len(ticks))
 	now := col.Time()
-	for _, t := range ticks {
+	for _, t := range col.TicksForSave(ticks) {
 		b = nbt.AppendString(nbt.AppendHeader(b, nbt.String, "i"), string(r.Key(t.Target)))
 		b = appendInt(b, "x", t.Pos.X)
 		b = appendInt(b, "y", t.Pos.Y)
