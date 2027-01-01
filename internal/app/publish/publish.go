@@ -200,8 +200,14 @@ func (p *Publisher) collect(*tick.Tick) int {
 const viewersPerItem = 8
 
 func (p *Publisher) prepare(*tick.Tick) int {
+	for _, v := range p.viewers { // not before, because calls of plugins come between the steps, too
+		if l := v.level; l != nil {
+			l.review = l.review || v.turned || v.before != v.area
+			l.rising = l.rising || v.y != v.body.Body.Pos.Y
+		}
+	}
 	for _, l := range p.open {
-		l.sortActive()
+		l.index()
 	}
 	for _, v := range p.viewers {
 		if v.level != nil {
@@ -369,7 +375,7 @@ func (p *Publisher) Remove(v *Viewer) {
 	p.chunks.Forget(v.link.ID())
 	last := len(p.viewers) - 1
 	p.viewers[v.index] = p.viewers[last]
-	p.viewers[v.index].index = v.index
+	p.viewers[v.index].reindex(v.index)
 	p.viewers[last] = nil
 	p.viewers = p.viewers[:last]
 	v.index = -1
@@ -416,11 +422,7 @@ func (p *Publisher) Watchers(e *entity.Entity, f func(entity.ID)) {
 	if t == nil || t.cell == nil || t.cell.watchers == 0 {
 		return
 	}
-	for _, v := range p.viewers {
-		if v.level == l && int(t.slot) < len(v.seen)*64 && v.seen.has(t.slot) {
-			f(v.body.ID)
-		}
-	}
+	t.watchers.each(p, func(v *Viewer) { f(v.body.ID) })
 }
 
 // Entity sends m with the next publish to everyone who sees e, and to the player whose body e is if self is set.
@@ -447,13 +449,16 @@ func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
 // Renew makes all clients that show e take it away. With the next publish they get it again.
 func (p *Publisher) Renew(l *tick.Level, e *entity.Entity) {
 	at, gone := p.levelOf(l), out.RemoveEntities{IDs: []int32{int32(e.ID)}}
-	for _, v := range p.viewers {
-		if v.level == at && v.Sees(e) {
-			v.seen.remove(at.entities[e.ID].slot)
-			v.turned = true
-			v.Send(&gone)
-		}
+	t := at.entities[e.ID]
+	if t == nil || t.cell == nil {
+		return
 	}
+	t.watchers.each(p, func(v *Viewer) {
+		v.seen.remove(t.slot)
+		v.turned = true
+		v.Send(&gone)
+	})
+	t.watchers.words = t.watchers.words[:0]
 }
 
 // Push sends the position and speed of e with the next publish, instead of at the usual interval of its type.
@@ -502,9 +507,9 @@ func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except e
 	n := nearby{at, radius * radius, except, from, len(lv.sounds)}
 	switch m.(type) {
 	case *out.BlockEvent, *out.BlockChange:
-		lv.ahead = append(lv.ahead, n)
+		lv.ahead.list = append(lv.ahead.list, n)
 	default:
-		lv.nearby = append(lv.nearby, n)
+		lv.nearby.list = append(lv.nearby.list, n)
 	}
 }
 
