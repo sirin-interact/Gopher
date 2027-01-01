@@ -70,9 +70,11 @@ func (e *estate) build() {
 		"scoreboard objectives add moves dummy", "execute in minecraft:the_nether run forceload add -16 -16 15 15"} {
 		e.command("minecraft:" + line)
 	}
-	for in := ""; !strings.HasPrefix(in, "Test passed"); time.Sleep(100 * time.Millisecond) {
-		e.command("minecraft:execute in minecraft:the_nether if loaded 0 100 0 if loaded -8 100 -8 if loaded -8 100 0 if loaded 0 100 -8")
-		in = e.expect(countAnswer, landLimit)
+	for _, at := range []string{"0 100 0", "-8 100 -8", "-8 100 0", "0 100 -8"} {
+		for in := ""; !strings.HasPrefix(in, "Test passed"); time.Sleep(100 * time.Millisecond) {
+			e.command("minecraft:execute in minecraft:the_nether if loaded " + at)
+			in = e.expect(countAnswer, patience)
+		}
 	}
 	e.command("minecraft:execute in minecraft:the_nether run fill -6 99 -6 6 106 6 glass hollow")
 	for i := range estateStalls {
