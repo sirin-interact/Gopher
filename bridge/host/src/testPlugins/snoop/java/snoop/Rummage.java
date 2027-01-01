@@ -277,6 +277,12 @@ final class Rummage {
         expect("The tick", Bukkit.getCurrentTick(), server.getField("currentTick").get(null));
         Object numbers = Class.forName(CRAFT + "util.CraftMagicNumbers").getField("INSTANCE").get(null);
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
+        if (List.of("1.21.11", "26.1.2").contains(Bukkit.getMinecraftVersion())) { // later ones read items in another way
+            Object saved = invoke("net.minecraft.nbt.TagParser", "parseCompoundFully", "{id:\"minecraft:apple\",count:3,DataVersion:"
+                    + Bukkit.getUnsafe().getDataVersion() + "}");
+            expect("The item that was saved", new ItemStack(Material.APPLE, 3),
+                    numbers.getClass().getDeclaredMethod("deserializeItem", saved.getClass()).invoke(numbers, saved));
+        }
 
         recipe(level);
         display(chest.getLocation());
