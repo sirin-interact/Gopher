@@ -44,7 +44,7 @@ type atlas struct {
 	worlds map[key.Key]*port.StoredWorld
 	open   map[key.Key]bool
 	order  port.NewWorld // the last one
-	late   []string // what came for a world after it was dropped
+	late   []string      // what came for a world after it was dropped
 	fail   error
 }
 
