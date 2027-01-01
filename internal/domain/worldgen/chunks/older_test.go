@@ -252,8 +252,8 @@ func TestOlderLabs(t *testing.T) {
 	}
 }
 
-// compareOlder makes the areas of a sample and looks at every block and at what blocks and the land hold.
-func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
+// compareOlder makes the areas of a sample and looks at every block and at what blocks and the land hold. It returns how many blocks are looked at again in only one of the two.
+func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) (ticks int) {
 	t.Helper()
 	d := sealedPack(t, s.version)
 	var all differences
@@ -279,13 +279,14 @@ func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
 		beside := strings.TrimSuffix(f, ".bin") + "-things.txt.gz"
 		for _, file := range []string{beside, "out/" + s.version + "/mf/" + filepath.Base(beside)} {
 			if file = filepath.Join(where, file); exists(file) {
-				compareThings(t, d, file, kept, nil)
+				ticks += compareThings(t, d, file, kept, nil)
 				break
 			}
 		}
 	}
 	all.report(t, n)
 	t.Logf("%d blocks compared, the game changed %d", n, changed)
+	return ticks
 }
 
 func exists(name string) bool {

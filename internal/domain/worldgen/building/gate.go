@@ -76,6 +76,7 @@ type gateBlocks struct {
 	black                                   []uint16        // by state, what it is in blackstone
 	spared                                  [2]*feature.Set // that netherrack does not cover, and the same in the nether
 	lasts                                   *feature.Set    // that a portal does not replace
+	deep                                    bool            // netherrack that drips takes the place of everything
 }
 
 // ring is the chance that the ground turns to netherrack, by how far it is from the middle.
@@ -174,6 +175,7 @@ var blackstone = [][2]string{
 
 func (p *Planner) gateBlocks() (g gateBlocks, err error) {
 	b := p.Book
+	g.deep = b.Coded()
 	name := func(dst *uint16, n string) {
 		if err == nil {
 			*dst, err = b.Parse("minecraft:" + n)
@@ -328,9 +330,12 @@ func (p *gatePiece) rest(s *site) int32 {
 	case "in_mountain":
 		y = between(70, l.Free(mx, mz, false)-1-tall)
 	case "in_nether":
-		if s.r.Float() < 0.5 {
+		switch {
+		case p.pocket: // the files of the game have it before 26.3 only; 26.4.1 does the same with such a file (ost_port.py)
+			y = between(32, 100)
+		case s.r.Float() < 0.5:
 			y = 27 + s.r.IntN(3)
-		} else {
+		default:
 			y = between(29, 100)
 		}
 	}
@@ -525,11 +530,8 @@ func (p *gatePiece) spares(s uint16) bool {
 	return p.of.blocks.spared[0].Has(s)
 }
 
-// rack puts netherrack down, or sometimes magma. Where something is spared no number is drawn.
+// rack puts netherrack down, or sometimes magma.
 func (p *gatePiece) rack(j *job, x, y, z int32) {
-	if p.spares(j.a.Get(x, y, z)) {
-		return
-	}
 	s := p.of.blocks.netherrack
 	if !p.cold && j.r.Float() < 0.07 {
 		s = p.of.blocks.magma
@@ -537,12 +539,17 @@ func (p *gatePiece) rack(j *job, x, y, z int32) {
 	j.a.Set(x, y, z, s)
 }
 
-// drip puts netherrack down and goes on below it, each time by one half, for eight blocks at most.
+// drip puts netherrack down and goes on below it, each time by one half, for eight blocks at most. Where something is spared no number is drawn for what would come there. Before 26.3
+// nothing was spared, not even air: so all of 18 portals of the nether are right, and 13 otherwise (ost_gate.py).
 func (p *gatePiece) drip(j *job, x, y, z int32) {
-	p.rack(j, x, y, z)
-	for n := 8; n > 0 && j.r.Float() < 0.5; n-- {
+	for n := 8; ; n-- {
+		if p.of.blocks.deep || !p.spares(j.a.Get(x, y, z)) {
+			p.rack(j, x, y, z)
+		}
+		if n == 0 || j.r.Float() >= 0.5 {
+			return
+		}
 		y--
-		p.rack(j, x, y, z)
 	}
 }
 

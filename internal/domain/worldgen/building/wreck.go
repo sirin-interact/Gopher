@@ -5,6 +5,7 @@ package building
 //     40 000 chunks otherwise (tem_oce22.py).
 //   - The height: 249 of 249 ships and 248 of 248 beached ones in worlds of hills, the next best reading 158 and 242 (tem_ship2.py, tem_ship5.py).
 //   - The palette: 497 of 497 (tem_ship3.py). Loot: 554 chests (tem_ship4.py).
+//   - 1.21.11: every chunk takes a number of its own for a beached ship, so that its parts do not meet: 125 of 125 ships, and no ship of 26.1.2 (ost_ship.py).
 
 import (
 	"encoding/json"
@@ -22,6 +23,7 @@ func init() { layouts["shipwreck"] = readWrecks }
 // wrecks are ships, or parts of them, on the floor of the sea or on a beach.
 type wrecks struct {
 	beached bool
+	torn    bool // each chunk puts its part of a beached ship at a height of its own
 	files   []*sheet
 }
 
@@ -48,7 +50,7 @@ func readWrecks(p *Planner, raw json.RawMessage) (layout, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &wrecks{beached: f.Beached}
+	w := &wrecks{beached: f.Beached, torn: p.Data.Version.Name == "1.21.11"}
 	for _, n := range names {
 		t, err := p.template("minecraft:shipwreck/" + n)
 		if err != nil {
@@ -87,14 +89,23 @@ func (p *wreckPiece) how() posture { return posture{Pose: turned(p.turn), pivot:
 func (p *wreckPiece) Box() Box { return p.box }
 
 func (p *wreckPiece) Save() *nbt.Compound {
-	return nbt.NewCompound().Put("id", "minecraft:shipwreck").Put("BB", p.box.save()).Put("O", int32(2)).Put("GD", int32(0)).
+	c := nbt.NewCompound().Put("id", "minecraft:shipwreck").Put("BB", p.box.save()).Put("O", int32(2)).Put("GD", int32(0)).
 		Put("TPX", p.at.X).Put("TPY", p.at.Y).Put("TPZ", p.at.Z).Put("Template", p.sheet.t.id).
-		Put("Rot", turnNames[p.turn]).Put("isBeached", flag(p.of.beached)).Put("height_adjusted", int8(0))
+		Put("Rot", turnNames[p.turn]).Put("isBeached", flag(p.of.beached))
+	if p.of.torn {
+		return c
+	}
+	return c.Put("height_adjusted", int8(0))
 }
 
 func (p *wreckPiece) place(j *job) {
 	// The first chunk that is decorated finds the height, with a number of its own stream for a beached one, and the others follow.
-	at := geom.BlockPos{X: p.at.X, Y: p.settled.at(func() int32 { return p.rest(j) }), Z: p.at.Z}
+	at := p.at
+	if p.of.torn && p.of.beached {
+		at.Y = p.rest(j)
+	} else {
+		at.Y = p.settled.at(func() int32 { return p.rest(j) })
+	}
 	j.press(p.sheet, p.how(), at, 1, nil, nil)
 	j.markers(p.sheet.t, p.how(), at, func(name string, at geom.BlockPos) {
 		if of, ok := strings.CutSuffix(name, "_chest"); ok {

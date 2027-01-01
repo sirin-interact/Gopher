@@ -82,7 +82,7 @@ func (p replaceJigsaws) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
 			name = n
 		}
 	}
-	s, err := p.book.Parse(name)
+	s, err := j.p.finalState(name)
 	if err != nil {
 		return true
 	}
