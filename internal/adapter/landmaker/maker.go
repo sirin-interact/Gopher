@@ -42,6 +42,7 @@ type Maker struct {
 	other   port.Generator
 	log     func(format string, args ...any)
 	archive Archive // nil when nothing is there yet
+	rough   bool
 
 	mu     sync.RWMutex
 	worlds map[key.Key]*maker
@@ -80,6 +81,10 @@ func New(data *registry.Data, other port.Generator, log func(format string, args
 
 // Keep tells where the chunks are that have been made already. It has to come before the first search.
 func (m *Maker) Keep(a Archive) { m.archive = a }
+
+// AllowUnfinished also makes worlds with structures that are not the same as in the game yet, for tests and experiments. It has to come before the
+// first Register.
+func (m *Maker) AllowUnfinished() { m.rough = true }
 
 // Register prepares a world. What the land is made of comes from the settings of the generator of its dimension, which the server
 // writes, and not from the key of the dimension, so that a second world with the terrain of the nether is made as the nether is.
@@ -179,6 +184,7 @@ func orMissing(name string) string {
 // register makes the generator of a world with these settings. An error that wraps feature.ErrUnsupported leaves the world to
 // other; every other error is returned.
 func (m *Maker) register(k key.Key, o chunks.Options) error {
+	o.Unfinished = m.rough
 	g, err := chunks.New(o)
 	if errors.Is(err, feature.ErrUnsupported) || errors.Is(err, density.ErrUnsupported) || errors.Is(err, building.ErrUnsupported) {
 		m.Drop(k)

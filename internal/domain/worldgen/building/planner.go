@@ -94,6 +94,7 @@ type Options struct {
 	Deep           int32 // how high the ground can be at most, from the bottom
 	SeaLevel       int32
 	Biomes         func(uint16) bool // whether the dimension has a biome
+	Unfinished     bool              // also takes structures that are not the same as in the game yet, for tests and experiments
 }
 
 // Planner finds the structures of a dimension. It does not change, so many goroutines may use it.
@@ -172,6 +173,7 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 	}
 	kinds := map[string]*kind{}
 	byID := map[string]*set{}
+	var ids []string // of those that the dimension can have
 	for _, id := range sets {
 		raw, err := o.Files.JSON("structure_set", id)
 		if err != nil {
@@ -203,13 +205,20 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 			}
 			s.entries = append(s.entries, setEntry{k, e.Weight})
 			s.total += e.Weight
+			here := false
 			for b, in := range k.biomes {
-				somewhere = somewhere || in && o.Biomes(uint16(b))
+				here = here || in && o.Biomes(uint16(b))
+			}
+			if here {
+				ids, somewhere = append(ids, k.id), true
 			}
 		}
 		if somewhere {
 			p.sets = append(p.sets, s)
 		}
+	}
+	if err := refuse(ids); err != nil && !o.Unfinished {
+		return nil, err
 	}
 	for _, s := range byID {
 		if at, ok := s.placement.(*spread); ok && at.exclusion != nil {

@@ -37,6 +37,7 @@ type Options struct {
 	Biomes         string // overworld and nether for the presets of those names, the_end, or the id of the only biome
 	Bottom, Height int32
 	Structures     []string // ids of the sets of structures, in the order of the game; none for land without
+	Unfinished     bool     // also makes structures that are not the same as in the game yet, which New refuses otherwise. For tests and experiments
 }
 
 // Generator makes the chunks of one dimension. Many goroutines may use it, each with a Maker of its own.
@@ -199,6 +200,7 @@ func open(o Options) (*Generator, error) {
 		}
 		g.planner, err = building.NewPlanner(building.Options{
 			Seed: o.Seed, Data: o.Data, Files: o.Files, Book: book, Bottom: o.Bottom, Height: o.Height, Deep: min(o.Height, w.Top-w.Bottom), SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
+			Unfinished: o.Unfinished,
 		}, o.Structures)
 		if err != nil {
 			return nil, err
