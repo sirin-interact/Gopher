@@ -194,6 +194,38 @@ func TestStrippedWhileItTurns(t *testing.T) {
 	equal(t, "helmets", helmets(), int32(1))
 }
 
+// TestChangedWhileItTurns rewrites a mooshroom, as plugins do with the next stew and much else, and gives it something to wear.
+func TestChangedWhileItTurns(t *testing.T) {
+	x := &intruder{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = x
+	for what, does := range map[string]func(*entity.Entity){
+		"rewritten": func(e *entity.Entity) {
+			if err := b.Rewrite(e, b.Save(e).Put("Type", mooshroomBrown)); err != nil {
+				t.Error(err)
+			}
+		},
+		"dressed": func(e *entity.Entity) { b.Wear(e, Head, b.stack("iron_helmet", 1)) },
+		"killed":  func(e *entity.Entity) { b.Hurt(e, b.Damage(Killed), 1000) },
+	} {
+		e, _ := b.put("mooshroom", 0.5, 64, 0.5)
+		x.transforming = does
+		shorn := b.Shear(e, &Shears{Tool: b.stack("shears", 1)})
+		items, _ := b.things()
+		if want := what != "killed"; shorn != want || (len(b.of("cow")) == 1) != want || alive(e) == want || (items["minecraft:red_mushroom"] == 5) != want {
+			t.Errorf("%s: shorn %v, %d cows, %v", what, shorn, len(b.of("cow")), items)
+		}
+		for _, cow := range b.of("cow") {
+			if helmets := LivingOf(cow).Gear[Head].Count; (helmets == 1) != (what == "dressed") {
+				t.Errorf("%s: the cow wears %d helmets", what, helmets)
+			}
+		}
+		for _, o := range slices.Collect(b.rooms[0].ents.All()) {
+			b.exit(o, entity.Discarded)
+		}
+	}
+}
+
 func TestWhatIsPickedUpChanges(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	for _, c := range []struct {
