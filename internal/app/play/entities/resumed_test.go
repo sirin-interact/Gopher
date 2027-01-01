@@ -20,7 +20,7 @@ import (
 var passing = []string{
 	// The rest of the data says it, or what others see.
 	".Tame.tamed", ".Tame.shown", "Fox.Trusted", "Fox.shown", "Pet.voice", "Pig.voice", "Goat.screams", "Rabbit.killer", "IronGolem.cracks", "DeadPiglin.older",
-	"SulfurCube.size", "SulfurCube.block", "SulfurCube.trait", "Mob.wild", "Mob.shaded", "Mob.InPeace",
+	"SulfurCube.size", "SulfurCube.young", "SulfurCube.fixed", "SulfurCube.block", "SulfurCube.trait", "Mob.wild", "Mob.shaded", "Mob.InPeace",
 	// It is the same for all of a kind, or nobody saves it in such a state.
 	"Steed.ever", "Steed.Tame.Sits", "Turning.soaks", "Turning.Wet", "Turning.Sinks", "Vindicator.tame", "Sniffer.found",
 	// The test data do not know the game events.

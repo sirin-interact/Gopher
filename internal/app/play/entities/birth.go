@@ -242,6 +242,10 @@ func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot 
 		x.Color = s.wool(biome)
 	case *Slime:
 		x.become(s, e, s.cubeSize(hard))
+	case *SulfurCube:
+		x.size, x.young = sulfurLarge, false
+		x.rates(s, m)
+		s.resize(e, m)
 	case *Villager:
 		x.settleIn(s, biome, why)
 	}
