@@ -54,8 +54,11 @@ func spoken(doc string) (text.Text, bool) {
 // sleep sends a player to bed. A plugin may force it, whatever speaks against that. Then the bed does not become its home. It reports
 // whether the player sleeps.
 func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
-	l := g.entities.Level(p.Entity)
-	bed, ok := g.blocks.BedAt(l, at)
+	l, find := g.entities.Level(p.Entity), g.blocks.BedAt
+	if forced {
+		find = g.blocks.AnyBedAt
+	}
+	bed, ok := find(l, at)
 	if _, asleep := p.Asleep(); !ok || asleep || p.Dead() {
 		return false
 	}

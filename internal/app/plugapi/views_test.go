@@ -238,6 +238,15 @@ func TestShouldersAndBeds(t *testing.T) {
 				t.Errorf("sleeps %v, %v, want %v", v, err, want)
 			}
 		}
+
+		far := geom.BlockPos{X: 111, Y: 2, Z: -40} // at the edge of a chunk
+		r.api.game.Sleep = func(*entities.Player, geom.BlockPos, bool) bool {
+			world := r.levels[0].Blocks
+			return world.Column(far.Chunk()) != nil && world.Column(geom.BlockPos{X: far.X + 1, Z: far.Z}.Chunk()) != nil
+		}
+		if v, err := core.EntityOrder(c.id, "lie", nbt.NewCompound().Put("pos", []int32{far.X, far.Y, far.Z})); err != nil || v != truth(true) {
+			t.Errorf("a bed in land that is not loaded yet: %v, %v", v, err)
+		}
 	})
 }
 

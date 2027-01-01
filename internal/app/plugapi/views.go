@@ -1075,6 +1075,15 @@ func (a *API) lie(e *entity.Entity, v any) (any, error) {
 	if a.game.Sleep == nil {
 		return nil, ErrUnsupported
 	}
+	l := a.game.Entities.Level(e)
+	if l == nil {
+		return did(false)
+	}
+	for _, way := range [...]geom.BlockPos{{}, {X: 1}, {X: -1}, {Z: 1}, {Z: -1}} { // the other half may be in the next chunk
+		if _, _, err := a.chunk(int32(l.Index), geom.BlockPos{X: p.X + way.X, Y: p.Y, Z: p.Z + way.Z}.Chunk()); err != nil {
+			return nil, err
+		}
+	}
 	forced, _ := asked(v).Bool("forced")
 	return did(a.game.Sleep(who, p, forced))
 }
