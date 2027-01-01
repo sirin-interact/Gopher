@@ -148,6 +148,9 @@ func eventName(k event.Kind) string {
 	return fmt.Sprint(uint16(k))
 }
 
+// The ids of players are chosen so that each has a row of its own, which only works while both sides agree on how many there are.
+const _ = uint(ring.PlayerSlots-port.PlayerRows) + uint(port.PlayerRows-ring.PlayerSlots)
+
 func (h *Host) reportChanges(r *ring.Region) {
 	if src, ok := h.game.Core.(interface{ ReportPlayers(port.PlayerReports) }); ok {
 		var reports port.PlayerReports
