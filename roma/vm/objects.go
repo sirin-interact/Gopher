@@ -40,10 +40,8 @@ func (t *Thread) NewArray(c *Class, n int) Ref {
 
 // allocSlow lets the collector make room.
 func (t *Thread) allocSlow(c *Class, size uint32) Ref {
-	for range 3 {
-		if !t.VM.makeRoom(t, size) {
-			break
-		}
+	for try := range 3 {
+		t.VM.Collect(t, try > 0)
 		if r := t.VM.Heap.Alloc(&t.Cache, c.Index, size); r != 0 {
 			return r
 		}

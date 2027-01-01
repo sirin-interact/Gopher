@@ -1,0 +1,36 @@
+//go:build unix
+
+package mem
+
+import (
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+// Reserve takes 4 GiB of addresses. They cost nothing until Commit.
+func Reserve() (*Space, error) {
+	p, err := unix.MmapPtr(-1, 0, nil, Size, unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON|unix.MAP_NORESERVE)
+	if err != nil {
+		return nil, err
+	}
+	return &Space{p}, nil
+}
+
+// Commit makes a part usable. It is zero unless it was committed before. Arguments are multiples of 64 KiB.
+func (s *Space) Commit(from, size uint32) error {
+	return unix.Mprotect(s.bytes(from, size), unix.PROT_READ|unix.PROT_WRITE)
+}
+
+// Decommit gives the memory of a part back. It is zero after the next Commit.
+func (s *Space) Decommit(from, size uint32) error {
+	_, err := unix.MmapPtr(-1, 0, unsafe.Add(s.base, uintptr(from)), uintptr(size), unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON|unix.MAP_NORESERVE|unix.MAP_FIXED)
+	return err
+}
+
+// Close ends the use of the space.
+func (s *Space) Close() error { return unix.MunmapPtr(s.base, Size) }
+
+func (s *Space) bytes(from, size uint32) []byte {
+	return unsafe.Slice((*byte)(unsafe.Add(s.base, uintptr(from))), size)
+}

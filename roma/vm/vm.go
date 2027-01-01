@@ -46,6 +46,8 @@ type VM struct {
 
 	monitors monitors
 
+	collecting collector
+
 	strings interned
 
 	// Guarded by linking.

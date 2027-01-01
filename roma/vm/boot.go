@@ -46,6 +46,7 @@ func New(o Options) (*VM, error) {
 
 // Close gives the memory back. Nothing of the VM may run any more.
 func (vm *VM) Close() error {
+	vm.collecting.end()
 	vm.Image.Close()
 	return vm.Space.Close()
 }
@@ -59,7 +60,7 @@ func (vm *VM) boot() error {
 		size = 1 << 30
 	}
 	size = min((size+unit-1)&^(unit-1), heapEnd-heapAt)
-	vm.Heap = heap.New(vm.Space, heap.Options{From: heapAt, To: heapAt + uint32(size), Stress: vm.Options.Stress})
+	vm.Heap = heap.New(vm.Space, heap.Options{From: heapAt, To: heapAt + uint32(size)})
 	vm.statics = staticsAt
 	vm.classes.Store(&[]*Class{nil})
 	vm.methods.Store(&[]*Method{nil})
@@ -147,11 +148,13 @@ func (vm *VM) boot() error {
 			return fmt.Errorf("%s has no field %s", f.c.Name, f.name)
 		}
 	}
+	vm.Heap.Referent = w.ReferenceReferent
 	for _, l := range "ZBCSIFJD" {
 		if w.Arrays[l] = vm.ArrayOf(w.Prims[l]); w.Arrays[l] == nil {
 			return fmt.Errorf("no memory for the first classes")
 		}
 	}
+	vm.collecting.start(vm)
 	return nil
 }
 
