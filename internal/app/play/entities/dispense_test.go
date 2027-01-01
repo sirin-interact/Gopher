@@ -198,7 +198,11 @@ func TestDispensersReachEntities(t *testing.T) {
 	if _, ok := b.dispense("equip", plate); ok {
 		t.Error("a second chestplate for Anna")
 	}
-	_, z := b.put("zombie", 0.5, 64, 1.5)
+	e, z := b.put("zombie", 0.5, 64, 1.5)
+	if _, ok := b.dispense("equip", plate); ok {
+		t.Error("a zombie that picks nothing up wears a chestplate")
+	}
+	e.Extra.PutBool(mayGather, true)
 	if _, ok := b.dispense("equip", plate); !ok || z.Gear[Chest] != plate || !z.Stays {
 		t.Errorf("a zombie wears %+v", z.Gear[Chest])
 	}
@@ -218,6 +222,65 @@ func TestDispensersReachEntities(t *testing.T) {
 	if _, ok := b.dispense("unheard_of", shears); ok {
 		t.Error("something unknown happens")
 	}
+}
+
+func TestDispensersDressMobsThatPickThingsUp(t *testing.T) {
+	const always, never = "always", "never"
+	everyVersion(t, func(t *testing.T, b *lab) {
+		kinds := map[string]string{
+			"zombie": "", "skeleton": "", "creeper": "", "enderman": "", "cow": "", "villager": "", "piglin": "", "bat": "", "iron_golem": "", "horse": "", "llama": "", "wolf": "", "nautilus": "",
+			"pillager": always, "allay": never, "panda": never, "dolphin": never, "fox": never, "happy_ghast": never,
+		}
+		if b.Types.ID("minecraft:sulfur_cube") != registry.None {
+			kinds["sulfur_cube"] = never
+		}
+		for kind, when := range kinds {
+			for _, may := range []bool{false, true} {
+				for name, slot := range map[string]uint8{"iron_helmet": Head, "elytra": Chest, "shield": OffHand} {
+					e, m := b.put(kind, 0.5, 64, 1.5)
+					e.Extra.PutBool(mayGather, may)
+					m.Stays = false
+					_, ok := b.dispense("equip", b.stack(name, 1))
+					want := when == always || may && when != never
+					if ok != want || m.Gear[slot].Count > 0 != want || want && !m.Stays {
+						t.Errorf("%s on a %s that picks things up (%v): %v, it wears %+v", name, kind, may, ok, m.Gear[slot])
+					}
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+// Armor that is only for some kinds makes a difference for mounts alone. Not even tame wolves are dressed.
+func TestDispensersDressWolvesThatPickThingsUp(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		only := b.with(b.stack("iron_helmet", 1), "minecraft:equippable", nbt.NewCompound().Put("slot", "head").Put("allowed_entities", nbt.NewList(nbt.String, "minecraft:zombie", "minecraft:horse")))
+		for _, x := range []struct {
+			kind string
+			st   item.Stack
+			slot uint8
+		}{{"wolf", b.stack("wolf_armor", 1), BodyArmor}, {"zombie", only, Head}, {"horse", only, Head}} {
+			for _, tame := range []bool{false, true} {
+				for _, may := range []bool{false, true} {
+					e, m := b.put(x.kind, 0.5, 64, 1.5)
+					switch n := m.Nature.(type) {
+					case *Wolf:
+						if tame {
+							n.Owner = b.newUUID()
+						}
+					case interface{ self() *Steed }:
+						n.self().Tamed = tame
+					}
+					e.Extra.PutBool(mayGather, may)
+					if _, ok := b.dispense("equip", x.st); ok != may || m.Gear[x.slot].Count > 0 != may {
+						t.Errorf("%s, tame %v, that picks things up (%v): %v, it wears %+v", x.kind, tame, may, ok, m.Gear[x.slot])
+					}
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
 }
 
 // Shears cut everything that is tied to the first being in front, and leave its wool alone.
