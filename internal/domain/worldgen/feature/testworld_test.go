@@ -42,6 +42,11 @@ func (d dataFiles) JSON(kind, id string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(d.dir, kind, strings.TrimPrefix(id, "minecraft:")+".json"))
 }
 
+// Structure reads the blocks of a structure of the game.
+func (d dataFiles) Structure(id string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(d.dir, "..", "structure", strings.TrimPrefix(id, "minecraft:")+".nbt"))
+}
+
 // realBook returns a book of the features of the game.
 func realBook(tb testing.TB) *Book {
 	f := realFacts(tb)

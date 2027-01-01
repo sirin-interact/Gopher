@@ -328,19 +328,23 @@ func TestRegisterOfASecondNether(t *testing.T) {
 	if err := m.Register(custom, usualGenerator(t, w.settings, w.biomes), 99, false); err != nil {
 		t.Fatal(err)
 	}
-	own, kept := m.of(custom), m.of(netherDim(t, data))
-	switch {
-	case own == nil:
-		t.Skip("the other generator makes this nether in this version pack")
-	case own != kept:
-		t.Errorf("the world of the plugin and the nether of the server are one world")
-	case own.seed != 99:
-		t.Errorf("the world keeps seed %d", own.seed)
+	nether := netherDim(t, data)
+	if err := m.Register(nether, usualGenerator(t, w.settings, w.biomes), 7, false); err != nil {
+		t.Fatal(err)
 	}
-	if nether := netherDim(t, data); m.worlds[nether.Key] != nil && m.worlds[nether.Key] != own {
-		t.Error("the nether of the server is taken by the world of the plugin")
+	own, kept := m.of(custom), m.of(nether)
+	switch {
+	case own == nil || kept == nil:
+		t.Fatal("the nether is not made in Go")
+	case own == kept:
+		t.Error("the world of the plugin and the nether of the server are one world")
+	case own.seed != 99 || kept.seed != 7:
+		t.Errorf("the worlds have the seeds %d and %d, want 99 and 7", own.seed, kept.seed)
 	}
 	m.Drop(custom.Key)
+	if m.of(custom) != nil || m.of(nether) != kept {
+		t.Error("dropping the world of the plugin took the nether with it, or did not drop it")
+	}
 }
 
 // generator returns a generator of one type, with the noise settings of the overworld and the biomes of that preset.
