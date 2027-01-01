@@ -189,7 +189,7 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32, front [2]g
 		force := length(way)
 		way.Y = dragonLifts
 		ents.Fling(o, e, entities.ShovedAside, force, way)
-		if s.lives(l, e) && s.here(l, o) && !dragonRests(phase) { // the knockback of the hit halves the throw
+		if s.lives(l, e) && s.here(l, o) && !dragonRests(phase) && !ents.Mates(o, e) { // the knockback of the hit halves the throw
 			ents.Hurt(o, src, dragonWingHit)
 		}
 	}
@@ -197,7 +197,7 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32, front [2]g
 		if !s.lives(l, e) {
 			return
 		}
-		if s.here(l, o) {
+		if s.here(l, o) && !ents.Mates(o, e) {
 			ents.Hurt(o, src, dragonHeadHit)
 		}
 	}

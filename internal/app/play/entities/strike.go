@@ -76,7 +76,11 @@ func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // hits is strikes of somebody whose arm nobody sees moving, such as those that bite. A mob that has fallen by d.n blocks may smash.
 func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r := s.roomOf(e)
-	if o := r.ents.ByID(d.other); !s.blows(r, e, m, o, float64(d.n)) && d.n > 0 && s.still(r, e, m) {
+	o := r.ents.ByID(d.other)
+	if _, cube := m.Nature.(*Slime); cube && s.Mates(o, e) {
+		return
+	}
+	if !s.blows(r, e, m, o, float64(d.n)) && d.n > 0 && s.still(r, e, m) {
 		edit(e, func(b *entity.Body) { b.Vel.Y = d.at.Y }) // it falls on
 		m.cushion = nil
 	}

@@ -44,6 +44,10 @@ func (g *Game) wild() entities.Wild {
 		},
 		Team:  population{g}.Team,
 		Shove: func(a, b *entity.Entity) bool { return scoreboard.Collide(g.teamOf(a), g.teamOf(b)) },
+		Peace: func(a, b *entity.Entity) bool {
+			t := g.teamOf(a)
+			return t != nil && !t.FriendlyFire && g.teamOf(b) == t
+		},
 		Join: func(e, of *entity.Entity) {
 			if t := g.teamOf(of); t != nil {
 				g.boards.Main().Join(t, []string{ownerOf(e)})

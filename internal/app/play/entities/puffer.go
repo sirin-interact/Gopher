@@ -165,7 +165,7 @@ func (s *Entities) pufferFits(e *entity.Entity, was geom.AABB) {
 
 func pufferStings(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o, puff := s.roomOf(e).ents.ByID(d.other), m.Nature.(*Pufferfish).Puff
-	if !alive(o) || !s.Hurt(o, Source{Type: s.Damage(mobAttack).Type, By: e}, float32(pufferHarm+puff)) || !alive(o) {
+	if !alive(o) || s.Mates(o, e) || !s.Hurt(o, Source{Type: s.Damage(mobAttack).Type, By: e}, float32(pufferHarm+puff)) || !alive(o) {
 		return
 	}
 	s.AddEffect(o, Effect{ID: s.known.poison, Ticks: pufferPoison * puff, Flags: Visible | Icon}, ByHit, e)
