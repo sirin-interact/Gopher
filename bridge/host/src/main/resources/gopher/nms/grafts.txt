@@ -952,6 +952,9 @@ static void callPrepareResultEvent(net.minecraft.world.inventory.AbstractContain
 in org.bukkit.craftbukkit.scoreboard.CraftScoreboard
 net.minecraft.world.scores.Scoreboard getHandle() = Additions.board
 
+in net.minecraft.world.entity.ai.attributes.AttributeMap
+void registerAttribute(net.minecraft.core.Holder) = Additions.registerAttribute
+
 in org.bukkit.craftbukkit.attribute.CraftAttributeInstance
 static net.minecraft.world.entity.ai.attributes.AttributeModifier convert(org.bukkit.attribute.AttributeModifier) = Additions.modifier
 static org.bukkit.attribute.AttributeModifier convert(net.minecraft.world.entity.ai.attributes.AttributeModifier) = Additions.modifier

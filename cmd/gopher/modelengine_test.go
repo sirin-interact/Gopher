@@ -45,6 +45,29 @@ func testModelEngine(t *testing.T, version string) {
 	if !strings.Contains(r.output(), "Resource pack zipped.") {
 		r.says("Resource pack zipped.")
 	}
+	checkModelPack(t, cfg)
+	// ModelEngine may hide the base entity before the client has ever seen it.
+	alice := r.join(client.Options{Name: "Alice", Lenient: true})
+	r.says("CHECK block=inlay:pillar[axis=z] wand=true")
+	alice.seesBlock(geom.BlockPos{Y: 100}, "minecraft:stone")
+	alice.until("custom wand", func() bool { return alice.carries("minecraft:paper") == 2 })
+	r.command("op Alice")
+	r.says("Made Alice a server operator")
+	alice.runs("meg summon internal_fire pig")
+	checkTrackedModel(r, alice)
+	r.stop()
+
+	// Restore the saved pig without another summon. The plugin sets its
+	// movement attributes again before it starts tracking the model.
+	r = k.start(t, dir)
+	alice = r.join(client.Options{Name: "Alice", Lenient: true})
+	r.says("CHECK block=inlay:pillar[axis=z] wand=true")
+	checkTrackedModel(r, alice)
+	r.stop()
+}
+
+func checkModelPack(t *testing.T, cfg string) {
+	t.Helper()
 	pack, err := zip.OpenReader(filepath.Join(cfg, "resource pack.zip"))
 	if err != nil {
 		t.Fatal(err)
@@ -55,19 +78,14 @@ func testModelEngine(t *testing.T, version string) {
 	}) {
 		t.Fatal("ModelEngine produced no assets")
 	}
-	// ModelEngine may hide the base entity before the client has ever seen it.
-	alice := r.join(client.Options{Name: "Alice", Lenient: true})
-	r.says("CHECK block=inlay:pillar[axis=z] wand=true")
-	alice.seesBlock(geom.BlockPos{Y: 100}, "minecraft:stone")
-	alice.until("custom wand", func() bool { return alice.carries("minecraft:paper") == 2 })
-	r.command("op Alice")
-	r.says("Made Alice a server operator")
-	alice.runs("meg summon internal_fire pig")
+}
+
+func checkTrackedModel(r *running, alice bot) {
+	r.Helper()
 	alice.until("ModelEngine display", func() bool {
 		return slices.ContainsFunc(alice.Entities(), func(e client.Entity) bool { return e.Type == "minecraft:item_display" })
 	})
 	r.command("meg health")
 	r.says("Model Updaters:")
 	r.expect(regexp.MustCompile(`data_tracker_[0-9]+: [1-9]`), patience)
-	r.stop()
 }

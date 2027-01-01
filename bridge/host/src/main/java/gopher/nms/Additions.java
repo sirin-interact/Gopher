@@ -272,6 +272,19 @@ public final class Additions {
         });
     }
 
+    /** Model engines request the attribute again when restoring a saved entity. Keep any existing base and modifiers. */
+    public static void registerAttribute(Object map, Object holder) {
+        if ((boolean) call(map, "hasAttribute", holder)) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        Map<Object, Object> instances = (Map<Object, Object>) get(map, "attributes");
+        Consumer<Object> changed = instance -> call(map, "onAttributeModified", instance);
+        Object instance = create(type("world.entity.ai.attributes.AttributeInstance"), holder, changed);
+        instances.put(holder, instance);
+        changed.accept(instance);
+    }
+
     public static Object modifier(AttributeModifier modifier) {
         String operation = switch (modifier.getOperation()) {
             case ADD_NUMBER -> "ADD_VALUE";

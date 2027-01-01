@@ -82,7 +82,7 @@ Gopher checks the complete registration before opening the worlds. Names must be
 
 Use the namespaced keys with `RegistryKey.BLOCK`, `RegistryKey.ITEM`, block data and commands. The server saves those keys and properties. The Bukkit `Material` enum and a vanilla client's registries stay fixed. Gopher uses the engine's block material mapping when available, otherwise stone for a solid block or structure void for one without collision. A block item uses the corresponding vanilla item when available. Other items appear as paper. The engine supplies the resource pack, detailed visuals and custom gameplay. The core uses the display state's physical traits with the registered hardness and light level. Java block subclasses do not run in the core.
 
-The [Inlay test](../cmd/gopher/inlay_test.go) checks placement, stacks, datapack reload, saved worlds and recovery after the plugin JVM exits. To run [the ModelEngine test](../cmd/gopher/modelengine_test.go) alongside it, put your copy of ModelEngine R4.1.1 in `$GOPHER_PLUGINS/modelengine.jar`. The test turns off eager skin generation because the offline bot has no skin URL.
+The [Inlay test](../cmd/gopher/inlay_test.go) checks placement, stacks, datapack reload, saved worlds and recovery after the plugin JVM exits. To run [the ModelEngine test](../cmd/gopher/modelengine_test.go) alongside it, put your copy of ModelEngine R4.1.1 in `$GOPHER_PLUGINS/modelengine.jar`. The test checks the generated assets, summons a model and verifies its display and tracker again after a restart. It turns off eager skin generation because the offline bot has no skin URL.
 
 ## Testing
 

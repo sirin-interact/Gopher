@@ -2,6 +2,7 @@ package inlay;
 
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Material;
@@ -33,6 +34,7 @@ public final class Inlay extends JavaPlugin implements Listener {
 
     @EventHandler
     public void join(PlayerJoinEvent event) throws ReflectiveOperationException {
+        checkAttribute();
         var player = event.getPlayer();
         Object handle = player.getClass().getField("entity").get(player);
         if (handle == null || handle != player.getClass().getMethod("getHandle").invoke(player)) {
@@ -76,6 +78,29 @@ public final class Inlay extends JavaPlugin implements Listener {
                 throw new IllegalStateException(e);
             }
         }, 2);
+    }
+
+    /** A model can request the same attribute twice. Exercise a blank map so no entity supplies the attribute. */
+    private static void checkAttribute() throws ReflectiveOperationException {
+        String root = "net.minecraft.world.entity.ai.attributes.";
+        Class<?> holder = Class.forName("net.minecraft.core.Holder");
+        Class<?> supplier = Class.forName(root + "AttributeSupplier");
+        Class<?> type = Class.forName(root + "AttributeMap");
+        Object builder = supplier.getMethod("builder").invoke(null);
+        Object map = type.getConstructor(supplier).newInstance(builder.getClass().getMethod("build").invoke(builder));
+        Object step = Class.forName(root + "Attributes").getField("STEP_HEIGHT").get(null);
+        var register = type.getMethod("registerAttribute", holder);
+        var get = type.getMethod("getInstance", holder);
+        register.invoke(map, step);
+        Object instance = get.invoke(map, step);
+        Set<?> changed = (Set<?>) type.getMethod("getAttributesToUpdate").invoke(map);
+        changed.clear();
+        instance.getClass().getMethod("setBaseValue", double.class).invoke(instance, 1.25);
+        register.invoke(map, step);
+        if (instance != get.invoke(map, step) || !changed.contains(instance)
+                || (double) type.getMethod("getBaseValue", holder).invoke(map, step) != 1.25) {
+            throw new AssertionError("lost a registered attribute or its change notification");
+        }
     }
 
     private static PersistentDataContainer chunkData(Chunk chunk) throws ReflectiveOperationException {
