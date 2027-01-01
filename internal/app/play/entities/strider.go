@@ -71,11 +71,7 @@ func (w *worker) striderOpen(at geom.BlockPos) bool {
 func (*Strider) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Strider) save(*Entities, *nbt.Compound)                 {}
 
-func (x *Strider) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Strider); ok {
-		*x = *old // no file has any of it
-	}
-}
+func (*Strider) rereads(*Entities, nature) {}
 
 func (x *Strider) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Strider", "DATA_SUFFOCATING", x.cold)

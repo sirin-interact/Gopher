@@ -520,3 +520,81 @@ func TestCartsAtTheEdgeOfTheLoadedChunks(t *testing.T) {
 		}
 	}
 }
+
+// threaded notes the boxes that strings hear of.
+type threaded struct {
+	pressing
+	ways [][2]geom.Vec3
+	away bool // sends elsewhere whoever is inside of a block
+}
+
+func (x *threaded) Inside(_ *tick.Level, e *entity.Entity) {
+	if x.away {
+		e.Body.Pos.X += 1000
+		e.Next = e.Body
+	}
+}
+
+func (x *threaded) Through(_ *tick.Level, _ *entity.Entity, from, to geom.Vec3) {
+	x.ways = append(x.ways, [2]geom.Vec3{from, to})
+}
+
+// Measured: a string feels what flies through it within one tick, also askew.
+func TestStringsHearOfWhatFliesThrough(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &threaded{}
+		b.SetFeeling(feels)
+		b.blocks.Put(3, 70, 0, "tripwire[powered=false]")
+		b.blocks.Put(8, 70, 0, "tripwire[powered=true]")
+		for _, name := range []string{"arrow", "snowball", "item", "experience_orb", "pig", "firework_rocket", "trident", "armor_stand"} {
+			for _, x := range []struct {
+				from    float64
+				crosses bool
+			}{{1.5, true}, {-9.5, false}, {6.5, false}} {
+				feels.ways = nil
+				e := b.throw(name, x.from, geom.Vec3{X: 3, Z: 0.25})
+				if name == "armor_stand" { // one without weight does not move
+					e.Set(b.known.noGravity, false)
+				}
+				b.pass(1)
+				got := false
+				for _, way := range feels.ways {
+					got = got || way[0].X < 3 && way[1].X > 4
+				}
+				if got != x.crosses {
+					t.Errorf("%s from %v: strings hear of %v", name, x.from, feels.ways)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// Measured: an arrow that flies askew meets what lies on the straight line, not what lies along its two sides.
+func TestStringsHearOfArrowsThatFlyAskew(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &threaded{}
+		b.SetFeeling(feels)
+		b.blocks.Put(3, 70, 2, "tripwire[powered=false]")
+		e := b.throw("arrow", 1.5, geom.Vec3{X: 3, Z: 3})
+		from := e.Body.Pos
+		if b.pass(1); len(feels.ways) != 1 || feels.ways[0] != [2]geom.Vec3{from, e.Body.Pos} {
+			t.Errorf("strings hear of %v, not of the way from %v to %v", feels.ways, from, e.Body.Pos)
+		}
+	})
+}
+
+func TestStringsHearNothingOfWhoWasSentAway(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &threaded{away: true}
+		b.SetFeeling(feels)
+		b.blocks.Put(3, 70, 0, "tripwire[powered=false]")
+		for _, name := range []string{"arrow", "item"} {
+			e := b.throw(name, 1.5, geom.Vec3{X: 3, Z: 0.25})
+			if b.pass(1); e.Body.Pos.X < 1000 || len(feels.ways) != 0 {
+				t.Errorf("%s is at %v, strings hear of %v", name, e.Body.Pos, feels.ways)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}

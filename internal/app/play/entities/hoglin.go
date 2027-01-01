@@ -197,6 +197,11 @@ func (x *Hoglin) save(_ *Entities, c *nbt.Compound) {
 	note(c, "CannotBeHunted", switched(x.CannotBeHunted), !x.CannotBeHunted)
 }
 
+func (x *Hoglin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Hoglin)
+	x.netherExile, x.CannotBeHunted = f.netherExile, f.CannotBeHunted
+}
+
 func (x *Hoglin) show(s *Entities, e *entity.Entity) { x.showOf(s, e, "Hoglin") }
 
 // hoglinLedBy reports whether somebody out of reach holds the lead of a being. It does not go after them.

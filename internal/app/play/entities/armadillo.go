@@ -86,6 +86,13 @@ func (x *Armadillo) save(_ *Entities, c *nbt.Compound) {
 	note(c, "scute_time", x.Scute, x.Scute == 0)
 }
 
+func (x *Armadillo) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Armadillo)
+	if x.Scute = f.Scute; x.State != f.State {
+		x.State, x.Shut, x.left, x.alarm = f.State, f.Shut, f.left, f.alarm
+	}
+}
+
 func (x *Armadillo) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Armadillo", "ARMADILLO_STATE", uint8(x.State))
 }

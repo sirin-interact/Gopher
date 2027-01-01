@@ -373,15 +373,11 @@ func (q *search) order() []*entity.Entity {
 
 // entities resolves the argument name. Finding nothing is a failure.
 func (c *Commands) entities(src *Source, line *command.Context, name string) ([]*entity.Entity, error) {
-	s := command.Value[*command.Selector](line, name)
-	found := c.search(src, s).run(src)
-	switch {
-	case len(found) > 0:
-		return found, nil
-	case s.Players:
-		return nil, command.Fail("argument.entity.notfound.player")
+	found := c.search(src, command.Value[*command.Selector](line, name)).run(src)
+	if len(found) == 0 { // also for the name of a player
+		return nil, command.Fail("argument.entity.notfound.entity")
 	}
-	return nil, command.Fail("argument.entity.notfound.entity")
+	return found, nil
 }
 
 func (c *Commands) entity(src *Source, line *command.Context, name string) (*entity.Entity, error) {

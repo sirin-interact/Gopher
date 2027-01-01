@@ -253,6 +253,8 @@ func (x *Sheep) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Color", int8(x.Color)).PutBool("Sheared", x.Sheared)
 }
 
+func (x *Sheep) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Sheep) }
+
 func (x *Sheep) look() int8 {
 	wool := x.Color
 	if x.Sheared {
@@ -401,6 +403,8 @@ func (x *Chicken) save(_ *Entities, c *nbt.Compound) {
 	c.Put("EggLayTime", x.Egg).PutBool("IsChickenJockey", x.Ridden)
 }
 
+func (x *Chicken) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Chicken) }
+
 func (*Chicken) show(*Entities, *entity.Entity) {}
 
 func broods(t *thought) {
@@ -501,7 +505,9 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
 		return true
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
-		s.waves(p, slot)
+		if s.Types.Info(e.Type).Is("Sheep") {
+			s.waves(p, slot)
+		}
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
@@ -536,7 +542,11 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.data.Hatches(st.Item) == e.Type && s.youngAge(e) != 0:
-		return s.hatchBeside(e, costs)
+		if !s.hatchBeside(e, costs) {
+			return false
+		}
+		s.waves(p, slot)
+		return true
 	}
 	return s.interactWith(p, e, m, t)
 }

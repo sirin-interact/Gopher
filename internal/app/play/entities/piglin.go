@@ -114,6 +114,13 @@ func (x *Piglin) save(_ *Entities, c *nbt.Compound) {
 	note(c, "CannotHunt", switched(x.CannotHunt), !x.CannotHunt)
 }
 
+func (x *Piglin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Piglin)
+	x.piglinGrudge.takes(&f.piglinGrudge)
+	x.netherExile, x.CannotHunt = f.netherExile, f.CannotHunt
+	x.admires, x.refuses, x.weary = f.admires, f.refuses, f.weary
+}
+
 func (x *Piglin) show(s *Entities, e *entity.Entity) {
 	x.showOf(s, e, "AbstractPiglin")
 	e.Switch(s.Types.Of(e.Type, "Piglin", "DATA_IS_DANCING"), x.dances && x.feasts > 0)

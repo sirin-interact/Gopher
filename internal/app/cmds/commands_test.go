@@ -385,7 +385,7 @@ func TestTeleport(t *testing.T) {
 		g.says(t, c, line, "commands.teleport.invalidPosition")
 	}
 	g.says(t, c, "tp 1 2 3", "permissions.requires.entity")
-	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.player")
+	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.entity")
 
 	cow := g.spawn(0, 0, 0, 0, 0)
 	c.Run(c.ConsoleSource(false), "tp @e[type=cow] 1 2 3")

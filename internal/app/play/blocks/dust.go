@@ -147,7 +147,9 @@ func tickBrushable(l *level, p pos, s state) {
 			l.cover(p, s, d)
 		}
 	}
-	tickFalling(l, p, l.get(p))
+	if now := l.get(p); l.kind(now) == l.kind(s) {
+		tickFalling(l, p, now)
+	}
 }
 
 func (l *level) cover(p pos, s state, d *dusty) {

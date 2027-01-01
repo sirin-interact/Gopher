@@ -682,6 +682,61 @@ func TestPluginsChangeBlocks(t *testing.T) {
 	})
 }
 
+// TestPluginsKeepChestsOfChunksThatLeave has a plugin that holds the inventory of a chest all the time.
+func TestPluginsKeepChestsOfChunksThatLeave(t *testing.T) {
+	d := newDisk(testData())
+	r, _ := startWithPlugins(t, d)
+	at, glass := geom.BlockPos{X: 404, Y: 4, Z: 4}, itemOf(d.data, "minecraft:glass")
+	inside := func(what string, id int32, want ...int32) {
+		t.Helper()
+		all, err := r.API().Core().InvAll(id)
+		var got []int32
+		for _, s := range all {
+			if !s.Empty() {
+				got = append(got, s.Count)
+			}
+		}
+		if !slices.Equal(got, want) || err != nil {
+			t.Errorf("%s the plugin sees %v, %v", what, got, err)
+		}
+	}
+	var id int32
+	r.do(func() {
+		core := r.API().Core()
+		if _, err := core.BlockSet(0, at, stateOf(d.data, "minecraft:chest"), true); err != nil {
+			t.Fatal(err)
+		}
+		id, _ = core.BlockInventory(0, at, true)
+		if err := core.InvSet(id, 3, item.Stack{Item: glass, Count: 7}); err != nil {
+			t.Error(err)
+		}
+		if gone, err := core.WorldChunk(0, at.X>>4, at.Z>>4, false); !gone || err != nil {
+			t.Fatalf("the chunk goes: %t, %v", gone, err)
+		}
+	})
+	r.until("the end of the chunk", func() bool { return !r.hasChunk(at.Chunk()) })
+	r.do(func() {
+		core := r.API().Core()
+		inside("without the chunk", id, 7)
+		if err := core.InvSet(id, 5, item.Stack{Item: glass, Count: 2}); err != nil {
+			t.Error(err)
+		}
+		inside("with the chunk", id, 7, 2)
+		if saved := r.blocks.Saved(r.main().level, at); saved == nil {
+			t.Error("the chest has not come back")
+		} else if list, _ := saved.List("Items"); list.Len() != 2 {
+			t.Errorf("the chest is saved as %v", nbt.Format(saved))
+		}
+		if now, err := core.BlockInventory(0, at, true); now != id || err != nil {
+			t.Errorf("the inventory %d has become %d, %v", id, now, err)
+		}
+		if ok, err := core.BlockBreakNaturally(0, at, item.Stack{}, true); !ok || err != nil {
+			t.Errorf("the chest breaks: %t, %v", ok, err)
+		}
+		inside("once it is broken", id)
+	})
+}
+
 func TestPluginsUseBlocksAndLoot(t *testing.T) {
 	d := newDisk(testData())
 	r, _ := startWithPlugins(t, d)

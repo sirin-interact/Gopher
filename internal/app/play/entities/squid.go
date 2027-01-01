@@ -62,6 +62,8 @@ func (x *Squid) save(_ *Entities, c *nbt.Compound) {
 	note(c, "DarkTicksRemaining", x.Dark, x.Dark == 0)
 }
 
+func (x *Squid) rereads(_ *Entities, fresh nature) { x.Dark = fresh.(*Squid).Dark }
+
 func (x *Squid) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "GlowSquid", "DATA_DARK_TICKS_REMAINING", x.Dark)
 }

@@ -323,11 +323,9 @@ func (p *Player) Teleport(to Place, cause string) bool {
 		return false
 	}
 	to.Relative |= p.carried(cause, to.Level)
-	if from := p.level; to.Level != from {
+	if to.Level != p.level {
 		to.Relative &^= relativeX | relativeY | relativeZ // the client has no place over there yet
-		if p.Respawn(to, KeepAttributes|KeepMetadata); !p.gone {
-			p.s.events.Changed(p, from)
-		}
+		p.Respawn(to, KeepAttributes|KeepMetadata)
 		return true
 	}
 	p.s.opt.Game.Free(p.body)

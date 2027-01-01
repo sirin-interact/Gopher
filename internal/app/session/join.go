@@ -285,7 +285,7 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	}
 	p.s.opt.Game.Free(p.body)
 	p.viewer.Leave()
-	old := p.body.Body
+	old, from := p.body.Body, p.level
 	// A listener may move the player again or kick it before Move returns.
 	p.publishWorld(-1)
 	p.s.leaveLevel(p)
@@ -305,6 +305,9 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	p.publishWorld(int32(p.level.Index))
 	if p.spawn(keep) {
 		p.arrive(old, to.Relative)
+	}
+	if p.level != from && !p.gone {
+		p.s.events.Changed(p, from)
 	}
 }
 

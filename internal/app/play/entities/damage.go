@@ -456,7 +456,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		m.mind.idle = 0
 	}
 	if src.kindles > 0 { // before it dies, or its meat would be raw
-		if s.Ignite(e, src.kindles); !l.goesOn(e, life) {
+		if s.inflame(e, src.kindles); !l.goesOn(e, life) {
 			return true
 		}
 	}

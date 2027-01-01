@@ -18,6 +18,7 @@ type Silverfish struct {
 func (*Silverfish) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Silverfish) save(*Entities, *nbt.Compound)                 {}
 func (*Silverfish) show(*Entities, *entity.Entity)                {}
+func (*Silverfish) rereads(*Entities, nature)                     {}
 
 const (
 	silverfishDelay   = 10 // how often it thinks from a hit to the call, in every second tick

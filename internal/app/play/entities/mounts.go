@@ -3,7 +3,6 @@ package entities
 import (
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -38,7 +37,7 @@ const mountCalls = 400
 
 // mountable gives a species what all mounts have in common.
 func mountable(k *species, r *riding) *species {
-	if k.rides, k.wards = r, mountSpared; r != nil {
+	if k.rides = r; r != nil {
 		k.calls, k.cries = mountCalls, steedFrets
 	}
 	k.wears = func(m *Mob, slot uint8) bool {
@@ -61,11 +60,6 @@ func mountFears(g goal) goal {
 		return (len(t.e.Riders) == 0 || t.player(t.e.Riders[0]) != nil) && runs(t)
 	}
 	return g
-}
-
-// mountSpared keeps riders from hitting what they ride.
-func mountSpared(_ *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
-	return h.By != nil && h.By.Vehicle == e.ID && (h.Direct == nil || h.Direct == h.By)
 }
 
 // mountSound names the sounds of a mount. young is the voice of its foals, "" where they have none of their own.

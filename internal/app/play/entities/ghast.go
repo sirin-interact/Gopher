@@ -64,13 +64,7 @@ func (x *Ghast) save(_ *Entities, c *nbt.Compound) {
 	note(c, "ExplosionPower", x.Power, x.Power == ghastPower)
 }
 
-func (x *Ghast) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Ghast); ok {
-		power := x.Power
-		*x = *old
-		x.Power = power
-	}
-}
+func (x *Ghast) rereads(_ *Entities, fresh nature) { x.Power = fresh.(*Ghast).Power }
 
 func (*Ghast) show(*Entities, *entity.Entity) {}
 

@@ -279,6 +279,9 @@ func TestHouseholdsKeepWhatTheyHave(t *testing.T) {
 					h.act()
 					h.around()
 					m.pass(h.r.IntN(3))
+					if h.r.IntN(4) == 0 {
+						m.saves()
+					}
 				}
 				m.settle()
 				if m.check(); m.t.Failed() {
