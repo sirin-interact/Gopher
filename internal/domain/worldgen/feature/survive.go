@@ -190,8 +190,12 @@ func (f *Facts) learnNeeds() {
 			}
 		case "BannerBlock", "StandingSignBlock":
 			n = below(solid)
-		case "HangingRootsBlock", "SporeBlossomBlock":
+		case "HangingRootsBlock":
 			n = under
+		case "SporeBlossomBlock":
+			n = func(a *Area, s State, x, y, z int32) bool { return under(a, s, x, y, z) && !water.Has(a.Get(x, y, z)) }
+		case "FireBlock":
+			n = f.fireStays(top)
 		case "CarpetBlock", "WoolCarpetBlock":
 			n = anything
 		case "MossyCarpetBlock":

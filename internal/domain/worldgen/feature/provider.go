@@ -2,6 +2,7 @@ package feature
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -17,7 +18,8 @@ type (
 	numbered struct {
 		source provider
 		values ints
-		of     []State // by the number
+		of     []State // by the number, which begins with least
+		least  int32
 	}
 	// single is one state.
 	single State
@@ -41,7 +43,7 @@ func (s *mixed) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 }
 
 func (n *numbered) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
-	return n.of[min(max(n.values.draw(r), 0), int32(len(n.of)-1))], true
+	return n.of[min(max(n.values.draw(r)-n.least, 0), int32(len(n.of)-1))], true
 }
 
 func (s *ruled) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
@@ -107,10 +109,14 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 		}
 		for v := range int32(32) {
 			if s := b.With(State(one), property, strconv.Itoa(int(v))); b.Value(s, property) == strconv.Itoa(int(v)) {
+				if n.of == nil {
+					n.least = v
+				}
 				n.of = append(n.of, s)
-			} else {
-				break
 			}
+		}
+		if n.of == nil {
+			return nil, fmt.Errorf("%s: the block has no number %s", o.kind, property)
 		}
 		return n, o.end()
 	}
