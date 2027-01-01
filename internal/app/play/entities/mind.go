@@ -554,8 +554,8 @@ func (t *thought) foothold(who *path.Walker) geom.BlockPos {
 	b, f := t.legs(), t.w.paths
 	at := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z}
 	from, half := blockAt(at), float64(b.Size.Width)/2
-	if in := blockAt(b.Pos); t.treads().skims && f.Kind(in) == path.Lava {
-		from = in
+	if in := blockAt(b.Pos); t.treads().skims && f.Kind(in) == path.Lava || t.m.fluids.Water > 0 && f.Kind(in) == path.Water && f.Kind(from) != path.Water {
+		from = in // one that bobs at the surface does not step up from the air above
 	}
 	if half <= 0.5 {
 		return from
@@ -741,10 +741,12 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 
 // firmSpot is place for those that want ground at just the height that they draw, and a whole block below it that nobody sees through.
 func (t *thought) firmSpot(side, up int32) (best geom.Vec3, found bool) {
-	return t.draws(side, up, nil, func(p geom.BlockPos, y int32) bool {
-		st, ok := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
-		return p.Y == y && ok && t.w.s.data.States[st].Flags&registry.SolidRender != 0
-	})
+	return t.draws(side, up, nil, t.firm)
+}
+
+func (t *thought) firm(p geom.BlockPos, y int32) bool {
+	st, ok := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
+	return p.Y == y && ok && t.w.s.data.States[st].Flags&registry.SolidRender != 0
 }
 
 // draws picks a spot whose ground p fits to the height y that it has drawn.
