@@ -33,6 +33,8 @@ var holdKinds = [...]mazeKind{
 
 const holdFork = 7 // the crossing in holdKinds
 
+var holdSpan = spanOf(holdKinds[:])
+
 // hold is a stronghold that grows.
 type hold struct {
 	maze
@@ -69,6 +71,7 @@ func (h *hold) begin(x, z int32) {
 // settle draws the numbers of a piece itself and keeps it.
 func (h *hold) settle(p *hall) {
 	r, entry := h.r, "OPENING"
+	p.more = make([]field, 0, 5)
 	if p.id != "minecraft:shpr" {
 		entry = [5]string{"OPENING", "OPENING", "WOOD_DOOR", "GRATES", "IRON_DOOR"}[r.IntN(5)]
 		p.more = append(p.more, field{"EntryDoor", entry})
@@ -143,6 +146,7 @@ func (h *hold) next(d doorway, depth int32) {
 	if depth > h.deepest || h.far(d) {
 		return
 	}
+	h.look(d, &holdSpan)
 	if p := h.choose(h.kinds[:], d, depth); p != nil {
 		h.settle(p)
 	} else if h.kindsLeft() {
@@ -164,8 +168,8 @@ func (h *hold) kindsLeft() bool {
 // first, and not the nearest.
 func (h *hold) fill(d doorway, depth int32) {
 	probe := bore(d.x, d.y, d.z, d.way, 0, 5, 5, 4)
-	for i := range h.boxes {
-		b := &h.boxes[i]
+	for i := range h.near {
+		b := &h.near[i]
 		if !b.meets(probe) {
 			continue
 		}
