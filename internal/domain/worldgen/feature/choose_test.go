@@ -300,3 +300,18 @@ func BenchmarkChoosing(b *testing.B) {
 		})
 	}
 }
+
+// TestOneStandsForAList: where a list of features has only one, the files of the game may leave the brackets out.
+func TestOneStandsForAList(t *testing.T) {
+	g, want := testAreaOf(t), parse(t, realFacts(t), blockA)
+	for _, list := range []string{placedOf(blockA), "[" + placedOf(blockA) + "]", "\n " + placedOf(blockA)} {
+		if got := g.place(t, chooseOf(t, `{"type":"overlay","features":`+list+`}`), random.NewXoroshiro(1)); got != want {
+			t.Errorf("%.20q puts %d, want %d", list, got, want)
+		}
+	}
+	for _, list := range []string{"7", "true", "null"} {
+		if _, err := testBook(t).Feature(json.RawMessage(`{"type":"overlay","features":` + list + `}`)); err == nil && list != "null" {
+			t.Errorf("%s was read as a list", list)
+		}
+	}
+}

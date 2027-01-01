@@ -21,6 +21,9 @@ type Context struct {
 	curves [][]curve
 	room   noise.Room
 	grids  map[node]*grid
+
+	guesses []guess // of Rough
+	finer   bool
 }
 
 // Beard adds to the density around structures.

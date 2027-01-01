@@ -1,7 +1,9 @@
 package feature
 
 // Measured with src/measure/root.py, root2.py, root3.py and rootlevel.py of the oracle: 400 trees over caves, 400 below puddles, 400 below
-// roofs, 900 on hills and 324 with water in the rock. Not measured: whether something hangs from a block that is neither whole nor air.
+// roofs, 900 on hills and 324 with water in the rock. old_stack.py and old_stacl.py have 1,442 below caves on top of each other, some with water on the floor: a place
+// whose sides fit ends the search when it stands on air or a fluid. Going on from there is wrong in 29 of them, and stopping where a side does not fit in 50.
+// Not measured: whether something hangs from a block that is neither whole nor air.
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -49,6 +51,9 @@ func (s *rootSystem) Place(a *Area, r random.Source, x, y, z int32) bool {
 		if !s.may.test(a, x, y+h, z) || !s.free(a, x, y+h, z) || !s.flat(a, x, y+h, z) {
 			continue
 		}
+		if s.level > 0 && !a.stands(x, y+h, z) {
+			return false // the search ends here, though there may be good places higher up
+		}
 		if s.tree.Place(a, r, x, y+h, z) {
 			s.column(a, r, x, y, z, h)
 			s.hang(a, r, x, y, z)
@@ -68,14 +73,10 @@ func (s *rootSystem) free(a *Area, x, y, z int32) bool {
 	return true
 }
 
-// flat says whether the land is level enough, for trees that care: on all four sides it has to lie within some blocks of the foot, which
-// stands on something else than air and fluids.
+// flat says whether the land is level enough, for trees that care: on all four sides it has to lie within some blocks of the foot.
 func (s *rootSystem) flat(a *Area, x, y, z int32) bool {
 	if s.level == 0 {
 		return true
-	}
-	if b := a.Get(x, y-1, z); a.IsAir(b) || a.Fluid(b).Amount > 0 {
-		return false
 	}
 	for _, d := range compass {
 		px, pz := x+d[0]*s.level, z+d[1]*s.level
@@ -84,6 +85,12 @@ func (s *rootSystem) flat(a *Area, x, y, z int32) bool {
 		}
 	}
 	return true
+}
+
+// stands says whether there is something else than air and fluids below a place.
+func (a *Area) stands(x, y, z int32) bool {
+	b := a.Get(x, y-1, z)
+	return !a.IsAir(b) && a.Fluid(b).Amount == 0
 }
 
 // column fills the rock below the tree, layer by layer from below. The block that the tree stands on stays.

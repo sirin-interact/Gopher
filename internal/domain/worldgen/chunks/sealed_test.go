@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,14 +61,23 @@ func sealedOptions(tb testing.TB, v string, s oracle.Seal) chunks.Options {
 	return o
 }
 
+var setsOnce sync.Map // [2]string, version and structure -> []string
+
 // setsOfVersion returns the names of the structure sets of the files of one version of the game.
 func setsOfVersion(tb testing.TB, v, only string) (sets []string) {
 	tb.Helper()
+	if l, ok := setsOnce.Load([2]string{v, only}); ok {
+		return slices.Clone(l.([]string))
+	}
+	defer func() { setsOnce.Store([2]string{v, only}, slices.Clone(sets)) }()
 	files, _ := filepath.Glob(filepath.Join(oracle.Dir(tb), v, "data", "minecraft", "worldgen", "structure_set", "*.json"))
 	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			tb.Fatal(err)
+		var raw []byte
+		if only != "" {
+			var err error
+			if raw, err = os.ReadFile(f); err != nil {
+				tb.Fatal(err)
+			}
 		}
 		if only == "" || strings.Contains(string(raw), `"minecraft:`+only+`"`) {
 			sets = append(sets, "minecraft:"+strings.TrimSuffix(filepath.Base(f), ".json"))
