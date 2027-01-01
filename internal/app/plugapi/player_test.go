@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -310,6 +311,47 @@ func TestSpeakAndOrder(t *testing.T) {
 	r.until("the chat", func() bool { return count[*out.PlayerChat](b) == 1 })
 	if m := last[*out.PlayerChat](b); m.Content != "Hello there" {
 		t.Errorf("Alex reads %+v", m)
+	}
+}
+
+// parted is the end of a connection with a reason of the server.
+type parted string
+
+func (p parted) Error() string     { return string(p) }
+func (p parted) Reason() text.Text { return command.Translate(string(p)) }
+
+// TestReasonsOfQuits: plugins hear whether somebody has left, was too slow or sent what no client sends.
+func TestReasonsOfQuits(t *testing.T) {
+	r := newRig(t)
+	var heard []QuitReason
+	r.host.On(event.KindPlayerQuit, func(e event.Event) { heard = append(heard, QuitReason(e.(*event.PlayerQuit).Reason)) })
+	for _, end := range []error{nil, parted("disconnect.timeout"), parted("disconnect.packetError")} {
+		n := len(r.host.gone)
+		r.join("Steve").inbox.Closed(end)
+		r.heard("the end", func() bool { return len(r.host.gone) == n+1 })
+	}
+	if want := []QuitReason{QuitReasonDisconnected, QuitReasonTimedOut, QuitReasonErroneousState}; !slices.Equal(heard, want) {
+		t.Errorf("the reasons are %v, want %v", heard, want)
+	}
+}
+
+// TestKickCauses: an operator has words of his own, and the server uses those of the game.
+func TestKickCauses(t *testing.T) {
+	r := newRig(t)
+	for key, want := range map[string]KickCause{"": KickCauseKickCommand, "multiplayer.disconnect.kicked": KickCauseKickCommand,
+		"multiplayer.disconnect.duplicate_login": KickCauseDuplicateLogin, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
+		"multiplayer.disconnect.invalid_player_movement": KickCauseInvalidPlayerMovement} {
+		r.join("Steve")
+		var got KickCause
+		r.host.On(event.KindPlayerKick, func(e event.Event) { got = KickCause(e.(*event.PlayerKick).Cause) })
+		reason := text.Plain("bye")
+		if key != "" {
+			reason = command.Translate(key)
+		}
+		r.do(func() { r.sessions.ByName("Steve").Kick(reason) })
+		if got != want {
+			t.Errorf("%q has the cause %v, want %v", key, got, want)
+		}
 	}
 }
 
