@@ -58,8 +58,8 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	if !b.bus.Wants(event.KindEntityDamage) {
 		return true
 	}
-	x := b.hits.take()
-	defer b.hits.give(x)
+	x := b.hits.Take()
+	defer b.hits.Give(x)
 	layers, living := h.Layers() // in the order of DamageModifier
 	x.ID, x.Cause, x.Type, x.Block, x.Damage = idOf(e), b.causeOf(&h.Source), int32(h.Type), noBlock, layers[entities.LayerBase]
 	if living {
@@ -457,7 +457,10 @@ func (b beings) Rolls() bool { return b.bus.Wants(event.KindVehicleMove) }
 
 func (b beings) Rolled(e *entity.Entity, from entity.Body) {
 	to := b.locOf(e)
-	b.bus.Fire(&event.VehicleMove{ID: idOf(e), From: at(to.W, from.Pos, from.Rot), To: to})
+	x := b.rolls.Take()
+	defer b.rolls.Give(x)
+	x.ID, x.From, x.To = idOf(e), at(to.W, from.Pos, from.Rot), to
+	b.bus.Fire(x)
 }
 
 func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult) entities.BedResult {

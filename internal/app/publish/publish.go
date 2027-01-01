@@ -482,6 +482,15 @@ func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
 	}
 }
 
+// Hush leaves a block out of the changes of this tick, for clients that find out by themselves what it is now. They hear of its next change,
+// and whoever gets the chunk now gets the block as it is.
+func (p *Publisher) Hush(l *tick.Level, at geom.BlockPos) {
+	lv := p.levelOf(l)
+	if s, ok := l.Blocks.Get(at); ok && lv.viewers > 0 {
+		lv.hushed = append(lv.hushed, hush{at, s})
+	}
+}
+
 // Nearby sends m with the next publish to all players within radius blocks, except the one whose body is given. An event of a
 // block arrives before the blocks that it changes, because clients play it with what they still have.
 func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message) {

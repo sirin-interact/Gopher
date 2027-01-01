@@ -94,6 +94,7 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"idle":               func(_ *entities.Player, s *session.Player, _ *API) any { return int64(s.Idle()) },
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
+	"mods":               func(_ *entities.Player, s *session.Player, _ *API) any { return modsForm(s.Mods()) },
 	"host":               func(_ *entities.Player, s *session.Player, _ *API) any { return s.Host() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {

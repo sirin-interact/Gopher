@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -22,6 +23,11 @@ func (s *Entities) Spares(e *entity.Entity, src Source) bool {
 	by, _ := s.playerOf(src.By)
 	lasts, _ := e.Extra.Bool("Invulnerable")
 	return lasts && !about.ignoresInvulnerable && (by == nil || by.Mode != Creative)
+}
+
+// Stream returns how high a fluid stands that is in a block, and where it runs. f is an index into the fluids of the version.
+func (s *Entities) Stream(l *tick.Level, f uint16, p geom.BlockPos) (height float32, flow geom.Vec3) {
+	return s.rooms[l.Index].space.Stream(f, p)
 }
 
 // Finish ends the use of an item as if its time was over.

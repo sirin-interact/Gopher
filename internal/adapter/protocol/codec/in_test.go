@@ -3,6 +3,8 @@ package codec
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math"
 	"reflect"
 	"runtime"
 	"slices"
@@ -240,8 +242,8 @@ func TestInvalidPackets(t *testing.T) {
 		"negative id":         {"ffffffff0f", nil},
 		"truncated":           {"1c 00", wire.ErrTruncated},
 		"trailing":            {"0d 00", wire.ErrTrailing},
-		"nan position":        {"1e 7ff8000000000000 4000000000000000 4008000000000000 01", ErrNotFinite},
-		"infinite rotation":   {"20 7f800000 00000000 00", ErrNotFinite},
+		"nan position":        {"22 7ff8000000000000 4000000000000000 4008000000000000 42340000 c1f00000 01", ErrNotFinite},
+		"infinite rotation":   {"22 3ff0000000000000 4000000000000000 4008000000000000 7f800000 00000000 01", ErrNotFinite},
 		"dig action":          {"29 0a 0000000000000000 00 00", ErrOrdinal},
 		"player command":      {"2a 01 07 00", ErrOrdinal},
 		"unknown item":        {"39 0024 01 9e0d 00 00", ErrID},
@@ -260,6 +262,20 @@ func TestInvalidPackets(t *testing.T) {
 		m, err := c.Decode(unhex(t, v.hex))
 		if err == nil || v.want != nil && !errors.Is(err, v.want) {
 			t.Errorf("%s: got %+v, %v, want %v", name, m, err, v.want)
+		}
+	}
+}
+
+// TestMovesToNoNumber: the session refuses them, so that plugins hear why the player has to leave.
+func TestMovesToNoNumber(t *testing.T) {
+	c := small(t)
+	for packet, want := range map[string]in.Move{
+		"1e 7ff8000000000000 4000000000000000 4008000000000000 01":                   {Pos: geom.Vec3{X: math.NaN(), Y: 2, Z: 3}, HasPos: true, OnGround: true},
+		"1f 3ff0000000000000 7ff0000000000000 fff0000000000000 42340000 ff800000 00": {Pos: geom.Vec3{X: 1, Y: math.Inf(1), Z: math.Inf(-1)}, Rot: geom.Rot{Yaw: 45, Pitch: float32(math.Inf(-1))}, HasPos: true, HasRot: true},
+		"20 7f800000 7fc00000 00": {Rot: geom.Rot{Yaw: float32(math.Inf(1)), Pitch: float32(math.NaN())}, HasRot: true},
+	} {
+		if m, err := c.Decode(unhex(t, packet)); err != nil || fmt.Sprint(m) != fmt.Sprint(want) { // no number equals itself
+			t.Errorf("%s: got %+v, %v, want %+v", packet, m, err, want)
 		}
 	}
 }

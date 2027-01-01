@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -420,4 +421,17 @@ func (v voice) PlayerHurt(id int32, yaw float32) error {
 
 func (v voice) PlayerLook(id int32, from uint8, at geom.Vec3, entity int32, to uint8) error {
 	return v.one(id, &out.LookAt{FromEyes: from != 0, At: at, Entity: entity, ToEyes: to != 0})
+}
+
+// modsForm has the properties of each mod under its name.
+func modsForm(mods []port.Mod) *nbt.Compound {
+	all := nbt.NewCompound()
+	for _, m := range mods {
+		about := nbt.NewCompound()
+		for _, p := range m.Properties {
+			about.Put(string(p.Name), p.Value)
+		}
+		all.Put(string(m.Name), about)
+	}
+	return all
 }

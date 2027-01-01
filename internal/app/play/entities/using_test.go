@@ -53,6 +53,49 @@ func TestEating(t *testing.T) {
 	equal(t, "regeneration", p.Effect(b.effect("regeneration")), 2)
 }
 
+func TestSoundsOfMealsOfPlayers(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		alone := b.data.Version.Data > version263 // only others are told of the end of a meal
+		for _, x := range []struct {
+			item, sound string
+			food, drink bool
+		}{{"golden_apple", "entity.generic.eat", true, false}, {"honey_bottle", "item.honey_bottle.drink", true, true}, {"milk_bucket", "entity.generic.drink", false, true}} {
+			loud, bites := 0, 0
+			for range 10 {
+				b.hold(p, x.item, 1)
+				b.UseItem(p, false)
+				b.quiet()
+				for p.using.what == consumes && p.using.ticks < p.using.lasts-1 {
+					b.pass(1)
+				}
+				for _, m := range b.soundsOf(x.sound) {
+					if bites++; m.Volume == 1 {
+						loud++
+					}
+					if m.Volume != 1 && m.Volume != 0.5 || m.Source != sourcePlayers || x.drink && (m.Pitch < 0.9 || m.Pitch > 1) {
+						t.Errorf("a bite of %s: %+v", x.item, m)
+					}
+				}
+				b.quiet()
+				b.pass(1)
+				ends, burps := b.soundsOf(x.sound)[1:], b.soundsOf("entity.player.burp") // after the last bite
+				if !x.food {
+					equal(t, "sounds after "+x.item, len(ends)+len(burps), 0)
+					continue
+				}
+				if len(ends) != 1 || len(burps) != 1 {
+					t.Fatalf("%d sounds at the end of %s, and %d burps", len(ends), x.item, len(burps))
+				}
+				equal(t, "volume at the end", ends[0].Volume, 1)
+				equal(t, "source at the end", ends[0].Source, map[bool]uint8{true: sourcePlayers, false: sourceNeutral}[alone])
+				equal(t, "who eats hears nothing", b.audience.except == p.Entity, alone)
+			}
+			equal(t, "loud bites of "+x.item, loud > 0 && loud < bites, !x.drink)
+		}
+	})
+}
+
 func TestDrinking(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)

@@ -109,7 +109,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 
 // finds reports whether there is something that a player may pick up.
 func (s *Entities) finds(r *room, p *Player) (found bool) {
-	r.ents.Others(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
+	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
 		found = gathers(e)
 		return !found
 	})

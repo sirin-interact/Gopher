@@ -41,6 +41,9 @@ func (p *Player) stroll(worker int) (x stroll) {
 func (p *Player) quietly(worker int, m in.Message) (ok, crosses bool) {
 	switch m := m.(type) {
 	case in.TickEnd:
+		if p.s.tickEnds {
+			return false, false
+		}
 		p.walk.steps = 0
 		return true, false
 	case in.BatchDone:
@@ -71,6 +74,11 @@ func (p *Player) walks(worker int, m in.Move) (ok, crosses bool) {
 			return false, false
 		}
 	}
+	// The listener must see the previous position. Leave this message and all that follow it untouched.
+	far := w.far(to, rot)
+	if far && p.s.follows {
+		return false, false
+	}
 	active := m.HasRot && m.Rot != from.Rot || m.HasPos && m.Pos != from.Pos
 	if ok, crosses = p.s.opt.Game.Stroll(worker, p.level, p.body, to, rot); !ok {
 		return false, false
@@ -83,7 +91,9 @@ func (p *Player) walks(worker int, m in.Move) (ok, crosses bool) {
 		w.steps++
 		w.floating = true // as far as this message says
 	}
-	w.far(to, rot)
+	if far {
+		w.told, w.toldAngle = to, rot
+	}
 	return true, crosses
 }
 

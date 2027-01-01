@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
@@ -16,6 +17,9 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import io.papermc.paper.block.TileStateInventoryHolder;
+import io.papermc.paper.block.fluid.FluidData;
+import io.papermc.paper.block.fluid.type.FallingFluidData;
+import io.papermc.paper.block.fluid.type.FlowingFluidData;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +28,8 @@ import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
+import org.bukkit.Fluid;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Banner;
@@ -51,6 +57,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 
 /** Copies of blocks, and what blocks have inside. */
 final class StateChecks {
@@ -457,5 +464,28 @@ final class StateChecks {
         Banner banner = (Banner) fresh(5, Material.WHITE_BANNER).getState();
         same(DyeColor.WHITE, banner.getBaseColor());
         same(List.of(), banner.getPatterns());
+    }
+
+    /** A fluid is the same everywhere, but where it stands and runs depends on the blocks around. */
+    public static void fluidsAreNamed() throws InterruptedException {
+        fluid("fluid:1,64,1", Compound.builder().put("id", 3).put("type", "minecraft:water").put("level", 6).put("source", (byte) 0).put("falling", (byte) 1).build());
+        fluid("fluid:2,64,1,3", Compound.builder().put("height", 1f).put("flow", List.of(0.0, -1.0, 0.0)).build());
+        fluid("fluid:3,64,1", Compound.builder().put("id", 1).put("type", "minecraft:water").put("level", 8).put("source", (byte) 1).build());
+        Location beside = new Location(world(), 2, 64, 1);
+        FluidData water = world().getFluidData(1, 64, 1);
+        same(List.of(Fluid.WATER, 6, false, 1f, new Vector(0, -1, 0)),
+                List.of(water.getFluidType(), water.getLevel(), water.isSource(), water.computeHeight(beside), water.computeFlowDirection(beside)));
+        holds(water instanceof FlowingFluidData flowing && flowing.isFalling() && water.equals(water.clone()), water + " falls");
+        FluidData spring = world().getFluidData(new Location(world(), 3, 64, 1));
+        holds(spring.isSource() && spring instanceof FallingFluidData still && !still.isFalling() && !(spring instanceof FlowingFluidData), spring + " is a spring");
+        FluidData none = world().getFluidData(4, 64, 1);
+        same(List.of(Fluid.EMPTY, 0, false), List.of(none.getFluidType(), none.getLevel(), none.isSource()));
+        fluid("fluid:4000,64,1", Compound.of("type", "minecraft:lava"));
+        holds(!world().isChunkLoaded(250, 0), "nobody has been there");
+        elsewhere(() -> same(Fluid.LAVA, world().getFluidData(4000, 64, 1).getFluidType()));
+    }
+
+    private static void fluid(String field, Compound about) {
+        Live.core().worldSet(0, field, NbtWriter.network(about));
     }
 }

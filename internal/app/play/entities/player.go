@@ -194,7 +194,6 @@ func (s *Entities) NewPlayer(id entity.UUID, name string, inventory Inventory, m
 		Abilities: Abilities{FlySpeed: flySpeed, WalkSpeed: walkSpeed},
 	}
 	p.Logic = p
-	p.XP.Seed = s.rand.Int32()
 	p.Mode = mode
 	p.Abilities.follow(mode)
 	s.SetHealth(p.Entity, float32(p.Value(s.known.maxHealth)))
@@ -595,6 +594,20 @@ const (
 	gatherUp   = 0.5
 )
 
+// grasp is where a player takes what lies around. In a saddle or a boat that reaches as far as its mount and itself, but not above or below.
+func (r *room) grasp(p *Player) geom.AABB {
+	box := p.Body.Box()
+	if p.Vehicle != 0 {
+		if on := r.ents.ByID(p.Vehicle); on != nil {
+			b := on.Body.Box()
+			box.Min = geom.Vec3{X: min(box.Min.X, b.Min.X), Y: min(box.Min.Y, b.Min.Y), Z: min(box.Min.Z, b.Min.Z)}
+			box.Max = geom.Vec3{X: max(box.Max.X, b.Max.X), Y: max(box.Max.Y, b.Max.Y), Z: max(box.Max.Z, b.Max.Z)}
+			return entity.Grow(box, gatherSide, 0, gatherSide)
+		}
+	}
+	return entity.Grow(box, gatherSide, gatherUp, gatherSide)
+}
+
 func gathers(e *entity.Entity) bool {
 	switch e.Logic.(type) {
 	case *Item, *Orb, *Projectile:
@@ -606,7 +619,7 @@ func gathers(e *entity.Entity) bool {
 // gather lets a player take the items and one of the orbs it touches.
 func (s *Entities) gather(r *room, p *Player) {
 	s.near = s.near[:0]
-	r.ents.Others(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
+	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
 		if gathers(e) {
 			s.near = append(s.near, e)
 		}

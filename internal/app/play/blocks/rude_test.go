@@ -261,6 +261,10 @@ func (c company) Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
 	c.crowd.Throw(l, at, speed, s)
 	c.on(l, "Throw", block.At(at), nil)
 }
+func (c company) Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
+	c.crowd.Serve(l, at, speed, s)
+	c.on(l, "Serve", block.At(at), nil)
+}
 func (c company) Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) {
 	c.meant("Hurt", e)
 	c.crowd.Hurt(e, damage, amount, by, direct)

@@ -39,14 +39,17 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Allay;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Llama;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Warden;
+import org.bukkit.entity.Witch;
 import org.bukkit.entity.Wither;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
@@ -60,6 +63,49 @@ import org.bukkit.util.Vector;
 /** Methods that only one kind of entity has. */
 public final class RareTraits {
     private RareTraits() {}
+
+    public static final class OfBoat {
+        private OfBoat() {}
+
+        public static Boat.Status getStatus(HostEntity self) {
+            return self.field("afloat") instanceof String status ? Boat.Status.valueOf(status) : Boat.Status.NOT_IN_WORLD;
+        }
+    }
+
+    public static final class OfLlama {
+        private OfLlama() {}
+
+        private static Llama neighbor(HostEntity self, String side) {
+            return self.field("caravan") instanceof Compound caravan
+                    && Live.entities().byId(caravan.integer(side, Entities.NOBODY)) instanceof Llama llama ? llama : null;
+        }
+
+        public static Llama getCaravanHead(HostEntity self) {
+            return neighbor(self, "ahead");
+        }
+
+        public static Llama getCaravanTail(HostEntity self) {
+            return neighbor(self, "behind");
+        }
+
+        public static boolean inCaravan(HostEntity self) {
+            return getCaravanHead(self) != null;
+        }
+
+        public static boolean hasCaravanTail(HostEntity self) {
+            return getCaravanTail(self) != null;
+        }
+    }
+
+    public static final class OfWitch {
+        private OfWitch() {}
+
+        /** She has it in her hand meanwhile. */
+        public static ItemStack getDrinkingPotion(HostEntity self) {
+            Witch witch = (Witch) self;
+            return witch.isDrinkingPotion() ? witch.getEquipment().getItemInMainHand() : ItemStack.empty();
+        }
+    }
 
     public static final class OfAllay {
         private static final String DANCES = "DATA_DANCING";

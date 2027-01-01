@@ -170,7 +170,7 @@ func ghastDrifts(t *thought, _ gait) bool {
 	if !t.step(&t.drift, &traits, false) {
 		return false
 	}
-	keeps := ghastAirKeeps
+	keeps := t.e.Keeps(ghastAirKeeps)
 	if t.m.fluids.Water > 0 {
 		keeps = ghastWaterKeeps
 	} else if t.m.fluids.Lava > 0 {

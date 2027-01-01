@@ -124,6 +124,13 @@ public final class EntityKinds {
         TRAITS.put("Ocelot", FormerTraits.OfOcelot.class);
         TRAITS.put("entity.Boat", FormerTraits.OfBoat.class);
         TRAITS.put("EvokerFangs", FormerTraits.OfFangs.class);
+        TRAITS.put("entity.AbstractHorse", FormerTraits.OfHorse.class);
+        TRAITS.put("entity.AbstractSkeleton", FormerTraits.OfSkeleton.class);
+        TRAITS.put("entity.Evoker", FormerTraits.OfEvoker.class);
+        TRAITS.put("entity.Minecart", FormerTraits.OfMinecart.class);
+        TRAITS.put("bukkit.entity.Boat", RareTraits.OfBoat.class);
+        TRAITS.put("bukkit.entity.Llama", RareTraits.OfLlama.class);
+        TRAITS.put("bukkit.entity.Witch", RareTraits.OfWitch.class);
         TRAITS.put("bukkit.entity.AreaEffectCloud", CloudTraits.class);
         TRAITS.put("bukkit.entity.Mob", BeingTraits.OfMobs.class);
         TRAITS.put("bukkit.entity.LivingEntity", BeingTraits.OfLiving.class);

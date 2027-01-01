@@ -139,9 +139,9 @@ func batMoves(t *thought, _ gait) bool {
 		return true
 	}
 	b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
-	keeps := float64(legDrag)
+	keeps, up := t.e.Keeps(float64(legDrag)), t.e.Keeps(airDrag)
 	if b.OnGround {
-		keeps = float64(t.w.space.Slip(b, &t.m.ground) * legDrag)
+		keeps = t.e.Keeps(float64(t.w.space.Slip(b, &t.m.ground) * legDrag))
 	}
 	traits := entity.Traits{Stance: t.w.s.feet(t.e, &t.m.Living), Drag: float32(airDrag), Living: true}
 	if !t.step(&t.drift, &traits, false) {
@@ -150,9 +150,9 @@ func batMoves(t *thought, _ gait) bool {
 	if t.m.fluids.Water > 0 {
 		keeps = swimDrag
 	}
-	b.Vel = overlay(b.Vel, keeps, airDrag*batHover, keeps)
+	b.Vel = overlay(b.Vel, keeps, up*batHover, keeps)
 	if !t.sleeps { // one that rests flaps no wings, and hangs in the air
-		b.Vel.Y -= t.m.power(&t.w.s.known).gravity * airDrag * batHover
+		b.Vel.Y -= t.m.power(&t.w.s.known).gravity * up * batHover
 	}
 	return true
 }

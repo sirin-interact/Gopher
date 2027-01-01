@@ -652,5 +652,11 @@ class PortTest {
         core.region.wanted(34, true);
         core.region.wanted(33, false);
         assertEquals(4, core.region.memory.get(Region.INT, Layout.OFF_WANTED + 4));
+        core.region.wanted(Layout.WANTED_BITS - 1, true);
+        assertTrue(TestRegion.wanted(core.region).get(Layout.WANTED_BITS - 1));
+        int after = Layout.OFF_WANTED + Layout.WANTED_BITS / Byte.SIZE;
+        int before = core.region.memory.get(Region.INT, after);
+        core.region.wanted(Layout.WANTED_BITS, (before & 1) == 0);
+        assertEquals(before, core.region.memory.get(Region.INT, after));
     }
 }

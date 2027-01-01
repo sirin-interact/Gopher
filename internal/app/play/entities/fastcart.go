@@ -352,14 +352,14 @@ func (x *Cart) friction(w *worker, e *entity.Entity, v geom.Vec3, wet bool) geom
 		}
 		if n := x.Push.X*x.Push.X + x.Push.Z*x.Push.Z; n > boxMargin {
 			x.Push = onward(x.Push, v)
-			if v = plus(times(v, furnaceDrag), x.Push); wet {
+			if v = plus(times(v, e.Keeps(furnaceDrag)), x.Push); wet {
 				v = times(v, wetPush)
 			}
 		} else {
 			drag *= coldDrag
 		}
 	}
-	if wet {
+	if drag = e.Keeps(drag); wet {
 		drag *= wetCartDrag
 	}
 	return times(v, drag)
@@ -439,10 +439,7 @@ func (x *Cart) leave(w *worker, e *entity.Entity, b *entity.Body) bool {
 		b.Vel.Y, b.Rot.Pitch = 0, 0
 		return true
 	}
-	flying := geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag}
-	if x.tuning != nil {
-		flying = x.tuning.flying
-	}
+	_, flying := x.offRails(e)
 	b.Vel = overlay(b.Vel, flying.X, flying.Y, flying.Z)
 	return true
 }
@@ -484,7 +481,7 @@ func (x *Cart) begin(w *worker, wet bool) {
 // halt is for a cart that stays where it was after all, because chunks are missing.
 func (x *Cart) halt() {
 	x.path, x.nudge, x.felt, x.met = x.path[:0], x.nudge[:0], x.felt[:0], x.met[:0]
-	x.bumps.wall = nil
+	x.bumps.hit = false
 }
 
 // scout finds what stands in the way of a cart that moves by d. What it is deep inside of does not stop it.
@@ -532,11 +529,12 @@ func (x *Cart) touch(w *worker, b *entity.Body, d geom.Vec3, hit entity.Contact)
 
 // tells notes somebody that a cart has met for those who listen, once in a tick. It reports whether there are any.
 func (x *Cart) tells(w *worker, id entity.ID) bool {
-	if w.s.hears&Bumps == 0 {
+	if w.s.hears&EntityBumps == 0 {
 		return false
 	}
 	if !slices.Contains(x.met, id) {
 		x.met = append(x.met, id)
+		w.bumped = true
 	}
 	return true
 }

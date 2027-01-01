@@ -857,6 +857,7 @@ func TestSavedPlayer(t *testing.T) {
 	p.Inventory.Set(inventorySlots[OffHand], b.stack("egg", 7))
 	p.Held = 4
 	b.SetExperience(p, 7, 5)
+	p.XP.Seed = -5
 	p.Food = Food{Level: 13, Saturation: 2.5, Exhaustion: 1.5, timer: 4}
 	b.SetMode(p, Creative)
 	b.SetMode(p, Adventure)
@@ -897,6 +898,23 @@ func TestSavedPlayer(t *testing.T) {
 	if main, _ := saved.List("Inventory"); main.Len() != 1 || worn.Len() != 2 {
 		t.Errorf("%d items and %d worn ones", main.Len(), worn.Len())
 	}
+}
+
+func TestNewPlayersGetTheSameOffers(t *testing.T) {
+	b := newLab(t, nil)
+	visit := func(saved *nbt.Compound) (seed int32, left *nbt.Compound) {
+		p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+		if saved != nil {
+			b.LoadPlayer(p, saved)
+		}
+		return p.XP.Seed, b.SavePlayer(p)
+	}
+	first, saved := visit(nil)
+	second, saved := visit(saved)
+	third, _ := visit(saved)
+	equal(t, "seed of the first visit", first, int32(0))
+	equal(t, "a seed of its own in the second visit", second != 0, true)
+	equal(t, "seed of the third visit", third, second)
 }
 
 func TestBrokenPlayerFiles(t *testing.T) {

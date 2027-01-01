@@ -19,6 +19,7 @@ import gopher.live.entity.EntityKinds;
 import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
+import io.papermc.paper.entity.Frictional;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +28,9 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
@@ -38,6 +41,8 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.PistonMoveReaction;
+import org.bukkit.entity.Armadillo;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.BlockDisplay;
@@ -47,18 +52,30 @@ import org.bukkit.entity.Display;
 import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Evoker;
 import org.bukkit.entity.EvokerFangs;
 import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Llama;
+import org.bukkit.entity.Minecart;
+import org.bukkit.entity.Mule;
+import org.bukkit.entity.Pig;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Skeleton;
+import org.bukkit.entity.Spellcaster;
+import org.bukkit.entity.Stray;
+import org.bukkit.entity.Strider;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Vindicator;
+import org.bukkit.entity.Witch;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
+import org.bukkit.entity.minecart.RideableMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -738,6 +755,22 @@ final class EntityChecks {
         holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
     }
 
+    public static void pluginsOverruleTheGame() {
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        same(List.of(TriState.NOT_SET, TriState.NOT_SET), List.of(zombie.getFrictionState(), zombie.getDespawnInPeacefulOverride()));
+        for (TriState state : TriState.values()) {
+            zombie.setDespawnInPeacefulOverride(state);
+            same(state, zombie.getDespawnInPeacefulOverride());
+            for (Frictional slides : List.of(zombie, world().dropItem(place(), new ItemStack(Material.STONE)), player("Alice"),
+                    world().spawn(place(), RideableMinecart.class))) {
+                slides.setFrictionState(state);
+                same(state, slides.getFrictionState());
+            }
+        }
+        ((HostEntity) zombie).field("leavesPeace", (byte) 1);
+        holds(zombie.shouldDespawnInPeaceful(), "the core decides");
+    }
+
     public static void animalsHaveOwners() {
         for (Class<? extends Tameable> kind : List.of(Wolf.class, Horse.class)) {
             Tameable animal = world().spawn(place(), kind);
@@ -864,6 +897,51 @@ final class EntityChecks {
         fangs.setOwner(player("Alice"));
         same(player("Alice"), fangs.getOwner());
         fangs.remove();
+        same(Horse.Variant.HORSE, world().spawn(at, Horse.class).getVariant());
+        same(Horse.Variant.MULE, world().spawn(at, Mule.class).getVariant());
+        same(Skeleton.SkeletonType.NORMAL, world().spawn(at, Skeleton.class).getSkeletonType());
+        same(Skeleton.SkeletonType.STRAY, world().spawn(at, Stray.class).getSkeletonType());
+        Evoker evoker = world().spawn(at, Evoker.class);
+        evoker.setCurrentSpell(Evoker.Spell.FANGS);
+        same(Spellcaster.Spell.FANGS, evoker.getSpell());
+        same(Evoker.Spell.FANGS, evoker.getCurrentSpell());
+        evoker.setCurrentSpell(null);
+        same(Evoker.Spell.NONE, evoker.getCurrentSpell());
+        Minecart cart = world().spawn(at, RideableMinecart.class);
+        same(Material.LEGACY_AIR, cart.getDisplayBlock().getItemType());
+        cart.setDisplayBlock(new MaterialData(Material.LEGACY_STONE));
+        same(Material.STONE, cart.getDisplayBlockData().getMaterial());
+        same(Material.LEGACY_STONE, cart.getDisplayBlock().getItemType());
+    }
+
+    /** What the core says about some kinds only. */
+    public static void rareQuestionsAreAnswered() {
+        Pig pig = world().spawn(place(), Pig.class);
+        same(Material.CARROT_ON_A_STICK, pig.getSteerMaterial());
+        same(Material.WARPED_FUNGUS_ON_A_STICK, world().spawn(place(), Strider.class).getSteerMaterial());
+        same(PistonMoveReaction.MOVE, pig.getPistonMoveReaction());
+        ((HostEntity) pig).field("pushed", "IGNORE");
+        same(PistonMoveReaction.IGNORE, pig.getPistonMoveReaction());
+        Object monster = world().spawn(place(), Zombie.class);
+        if (monster instanceof Sound.Source.Provider audible) { // only newer ones are
+            same(Sound.Source.HOSTILE, audible.soundSource());
+        }
+        Boat boat = (Boat) world().spawnEntity(place(), EntityType.OAK_BOAT);
+        same(Boat.Status.NOT_IN_WORLD, boat.getStatus());
+        ((HostEntity) boat).field("afloat", "UNDER_FLOWING_WATER");
+        same(Boat.Status.UNDER_FLOWING_WATER, boat.getStatus());
+        Llama first = world().spawn(place(), Llama.class);
+        Llama second = world().spawn(place(), Llama.class);
+        holds(!second.inCaravan() && !second.hasCaravanTail(), "alone");
+        ((HostEntity) second).field("caravan", Compound.builder().put("ahead", first.getEntityId()).put("behind", -1).build());
+        holds(second.inCaravan() && second.getCaravanHead() == first && second.getCaravanTail() == null, "the last one");
+        Witch witch = world().spawn(place(), Witch.class);
+        holds(witch.getDrinkingPotion().isEmpty(), "she drinks nothing");
+        witch.getEquipment().setItemInMainHand(new ItemStack(Material.POTION));
+        ((HostEntity) witch).field("DATA_USING_ITEM", (byte) 1);
+        same(Material.POTION, witch.getDrinkingPotion().getType());
+        same(Armadillo.State.IDLE, world().spawn(place(), Armadillo.class).getState());
+        same(org.bukkit.Sound.ENTITY_VINDICATOR_CELEBRATE, world().spawn(place(), Vindicator.class).getCelebrationSound());
     }
 
     /** Plugins look for these classes before there is any such entity. */

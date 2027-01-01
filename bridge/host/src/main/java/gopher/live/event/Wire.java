@@ -45,7 +45,7 @@ final class Wire {
 
     private Wire() {}
 
-    /** The event is about somebody whom a handler of an earlier one has sent away, so that there is nothing to tell. */
+    /** The event is about somebody or something that is not there any more, so that there is nothing to tell. */
     static final class Gone extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
@@ -54,8 +54,13 @@ final class Wire {
         }
     }
 
+    private static Entity find(int id) {
+        HostPlayer leaver = Live.onServerThread() ? Live.leavers().byId(id) : null;
+        return leaver == null ? Live.entities().byId(id) : leaver;
+    }
+
     private static Entity present(int id) {
-        Entity entity = Live.entities().byId(id);
+        Entity entity = find(id);
         if (entity == null && id >= 0) {
             throw new Gone(id);
         }
@@ -93,7 +98,7 @@ final class Wire {
 
     /** An entity that may be missing. */
     static Entity entity(int id) {
-        return id == Entities.NOBODY ? null : Live.entities().byId(id);
+        return id == Entities.NOBODY ? null : find(id);
     }
 
     static HostWorld world(int id) {

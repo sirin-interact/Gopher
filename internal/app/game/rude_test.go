@@ -74,7 +74,7 @@ func (x *rude) present(name string) *person {
 }
 
 func (x *rude) listens() {
-	every := []event.Kind{event.KindClientTick, event.KindTracking, event.KindGameNoise, event.KindTickEnd, event.KindBodyCount}
+	every := []event.Kind{event.KindClientTick, event.KindTracking, event.KindGameNoise, event.KindTickEnd, event.KindEntityAirChange, event.KindArrowBodyCount}
 	for kind := event.Kind(1); kind < 512; kind++ {
 		if !slices.Contains(every, kind) {
 			x.h.On(kind, func(e event.Event) { x.hears(reflect.TypeOf(e).Elem().Name()) })

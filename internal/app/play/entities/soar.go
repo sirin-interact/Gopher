@@ -49,7 +49,8 @@ func (t *thought) soar(g gait) bool {
 	if !hovers && !w.light {
 		gravity = m.power(known).gravity
 	}
-	strength, side, up := airPace, float64(legDrag), float64(legDrag)
+	keeps := t.e.Keeps(float64(legDrag))
+	strength, side, up := airPace, keeps, keeps
 	switch {
 	case m.fluids.Water > 0:
 		side, up, gravity = swimDrag, swimDrag, gravity/wingDeep
@@ -59,7 +60,7 @@ func (t *thought) soar(g gait) bool {
 		strength = float64(g.pace)
 	case b.OnGround && w.feet:
 		slip := t.w.space.Slip(b, &m.ground)
-		strength, side = float64(g.pace*(pushOff/(slip*slip*slip))), float64(slip*legDrag)
+		strength, side = float64(g.pace*(pushOff/(slip*slip*slip))), t.e.Keeps(float64(slip*legDrag))
 	default:
 		strength = w.push
 	}

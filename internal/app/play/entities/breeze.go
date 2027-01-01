@@ -121,7 +121,7 @@ func breezeFlies(t *thought, g gait) bool {
 	if !t.stride(gait{}, &t.drift) {
 		return false
 	}
-	if im := &t.m.fluids; im.Water <= 0 && im.Lava <= 0 {
+	if im := &t.m.fluids; im.Water <= 0 && im.Lava <= 0 && t.e.Friction == entity.Unsaid {
 		t.b.Vel = overlay(t.b.Vel, 1/float64(legDrag), 1/airDrag, 1/float64(legDrag))
 	}
 	return true

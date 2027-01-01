@@ -3,6 +3,9 @@ package crypt
 import "crypto/aes"
 
 const (
+	// MaxLanes is the number of independent streams in the widest kernel.
+	MaxLanes = pairLanes
+
 	lanes     = 8  // without VAES
 	pairLanes = 16 // with it, two in each register
 	halfLanes = 8  // of the smaller kernel with it, where no AES operation waits for another lane
@@ -31,8 +34,9 @@ type lane struct {
 	dst, src []byte // what is left
 }
 
-// Encrypt encrypts src[i] into dst[i] with streams[i]. dst[i] is src[i] itself or does not overlap it. Apart from that,
-// neither streams nor buffers may repeat or overlap.
+// Encrypt encrypts src[i] into dst[i] with streams[i]. Each stream and destination must be distinct.
+// A destination may be its own source but must not overlap any other input or output.
+// Read-only sources may be shared by any number of streams.
 func (b *Batch) Encrypt(streams []*CFB8, dst, src [][]byte) {
 	switch {
 	case vaes && len(streams) >= minPairs:
