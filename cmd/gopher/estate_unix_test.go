@@ -55,6 +55,7 @@ type tenant struct {
 	*client.Bot
 	stall geom.BlockPos
 	dice  *rand.Rand
+	waits bool // with an open inventory of a plugin
 }
 
 // stallAt is at the edge of a chunk, so that the barrel on one side belongs to another chunk than that on the other side.
@@ -131,7 +132,7 @@ func (e *estate) live() {
 				case <-time.After(time.Duration(b.dice.IntN(80)) * time.Millisecond):
 				}
 				e.turn.RLock()
-				if b.Err() == nil {
+				if b.Err() == nil && !b.waits {
 					e.act(b)
 				}
 				e.turn.RUnlock()
@@ -238,18 +239,48 @@ func (e *estate) act(b *tenant) {
 		if !e.vaults {
 			return
 		}
-		_ = b.CloseWindow()
-		if b.Command("vault") != nil {
-			return
-		}
-		for end := time.Now().Add(time.Second); len(b.Slots()) != 27+36 && time.Now().Before(end); {
-			time.Sleep(10 * time.Millisecond)
-		}
+		b.openVault(time.Second)
 		b.shuffle(0)
 		if b.dice.IntN(3) == 0 {
 			_ = b.CloseWindow()
 		}
 	}
+}
+
+const vaultSize = 27
+
+func (b *tenant) openVault(limit time.Duration) (open bool) {
+	_ = b.CloseWindow()
+	_ = b.Command("vault")
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if len(b.Slots()) == vaultSize+36 {
+			return true
+		}
+	}
+	return false
+}
+
+// entrust has half of the players put what they have into inventories of a plugin and keep these open. It returns how much is in there.
+func (e *estate) entrust() (things int) {
+	e.Helper()
+	e.turn.Lock()
+	defer e.turn.Unlock()
+	for _, b := range e.bots[:estateBots/2] {
+		if b.Err() != nil || !b.openVault(patience) {
+			continue // somebody is dead, or has just come back
+		}
+		b.waits = true
+		for slot := vaultSize; slot < vaultSize+36; slot++ {
+			_ = b.Click(slot, 0, client.QuickMove)
+		}
+		if _, err := b.Ping(soon(e.T)); err != nil {
+			e.Errorf("%s: %v", b.Name(), err)
+		}
+		for _, s := range b.Slots()[:vaultSize] {
+			things += int(min(s.Count, 1))
+		}
+	}
+	return things
 }
 
 // rest makes everybody stop, with nothing left at a mouse pointer and nothing in the air. The caller unlocks turn, unless the server ends.
@@ -614,6 +645,10 @@ func testPluginsFall(t *testing.T, version string, ruins []ruin) {
 		e.goOn()
 		e.live()
 		time.Sleep(time.Duration(500+dice.IntN(2500)) * time.Millisecond)
+		entrusted := e.entrust()
+		if entrusted == 0 {
+			t.Errorf("nobody has put anything into the inventories of the plugin")
+		}
 		if x.way == "" { // at any moment
 			if err := e.javaWith(pluginJava).Kill(); err != nil {
 				t.Fatal(err)
@@ -628,7 +663,7 @@ func testPluginsFall(t *testing.T, version string, ruins []ruin) {
 		e.enter(false)
 		e.rest()
 		sameHoldings(t, fmt.Sprintf("%s in %q", x.way, x.moment), now, e.count(dir))
-		t.Logf("%s in %q: back after %v", x.way, x.moment, time.Since(begun).Round(time.Millisecond))
+		t.Logf("%s in %q with %d things in inventories of the plugin: back after %v", x.way, x.moment, entrusted, time.Since(begun).Round(time.Millisecond))
 		e.turn.Unlock()
 		e.leave()
 		if i%2 == 1 || i == len(ruins)-1 {
@@ -669,6 +704,9 @@ func testPluginsFallAtTheEdges(t *testing.T, version string) {
 		e.goOn()
 		e.live()
 		time.Sleep(2 * time.Second)
+		if e.entrust() == 0 {
+			t.Errorf("nobody has put anything into the inventories of the plugin")
+		}
 		e.command("ruin " + way + " disable")
 		e.command("minecraft:stop")
 		e.says("Not all plugins were disabled")
