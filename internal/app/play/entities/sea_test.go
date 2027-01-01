@@ -2853,6 +2853,20 @@ func TestSeaHopsFar(t *testing.T) {
 	}
 }
 
+// The command tp says that everybody is on the ground. Measured with the official 26.4.1: only guardians hop in the air because of that.
+func TestFishInTheAirDoNotHop(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for name, hops := range map[string]bool{"cod": false, "salmon": false, "tadpole": false, "dolphin": false, "guardian": true} {
+		e, _ := b.put(name, 0.5, 80, 0.5)
+		b.pass(1)
+		e = b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 90, Z: 0.5}})
+		edit(e, func(b *entity.Body) { b.Vel, b.OnGround = geom.Vec3{}, true })
+		b.pass(2)
+		equal(t, name+" hops", e.Body.Pos.Y > 90, hops)
+		b.exit(e, entity.Discarded)
+	}
+}
+
 func TestSchoolFlopsWhileItDies(t *testing.T) {
 	for _, name := range []string{"cod", "pufferfish"} {
 		b := newPackLab(t, "26.4.1", &testSky{})

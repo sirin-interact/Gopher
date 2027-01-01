@@ -268,7 +268,7 @@ func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
 	b, sizes := &mount.Body, []entity.Size{rider.Body.Size}
 	if isPlayer(rider) {
 		for _, pose := range [...]string{"crouching", "swimming"} {
-			low, _ := s.Types.Size(rider.Type, s.Types.Pose(pose), false)
+			low, _ := s.built(rider, s.Types.Pose(pose), false)
 			sizes = append(sizes, low)
 		}
 	}

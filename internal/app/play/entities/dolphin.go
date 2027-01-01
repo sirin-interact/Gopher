@@ -131,7 +131,7 @@ func dolphinSound(m *Mob, sound string) (key.Key, float32, float32) {
 func dolphinActs(t *thought) {
 	x := t.m.Nature.(*Dolphin)
 	x.dips(t, "minecraft:entity.dolphin.splash")
-	if t.seaFlops(dolphinFlop, dolphinHop) {
+	if t.m.ground.Y && t.seaFlops(dolphinFlop, dolphinHop) {
 		d := &t.m.mind.dice
 		t.b.Rot = turned(geom.Rot{Yaw: float32(360 * d.share())})
 		x.spin = seaTurn * float32(2*d.below(2)-1)

@@ -199,6 +199,10 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.difficulty == peaceful && w.s.LeavesPeace(e) {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
 	}
+	if w.s.misfits(e, &m.Living) {
+		logic := e.Logic
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.refits(e, logic) }})
+	}
 	if m.kind == nil {
 		m.Calm = e.Body.Vel
 	}

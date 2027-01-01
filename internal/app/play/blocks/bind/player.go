@@ -141,7 +141,7 @@ func (x player) Has(s item.Stack) bool {
 
 func (x player) Digging() blocks.Digging {
 	e := x.p.Entity
-	_, eyes := x.h.Beings.Ents.Types.Size(e.Type, e.Body.Pose, false)
+	eyes := x.h.Beings.Ents.Eyes(e)
 	l := x.Level()
 	space := x.h.spaces[l]
 	if space == nil {

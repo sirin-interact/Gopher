@@ -460,6 +460,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if p.orbPause > 0 {
 		p.orbPause--
 	}
+	if s.misfits(e, &p.Living) {
+		s.refit(e)
+	}
 	ghost := p.Mode == Spectator
 	if p.mounted {
 		s.remount(r, p)

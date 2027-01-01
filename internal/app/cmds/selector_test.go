@@ -46,6 +46,24 @@ func find(t *testing.T, c *Commands, src *Source, selector string) []*entity.Ent
 	return c.search(src, command.Value[*command.Selector](line, "targets")).run(src)
 }
 
+// TestVolumesOfSelectors has a cow that is larger than others.
+func TestVolumesOfSelectors(t *testing.T) {
+	g, alice := zoo()
+	c := New(g.env())
+	cow := g.spawn(0, 0, 40, 0, 0)
+	src := PlayerSource(alice, g.levels[0])
+	for _, size := range []struct {
+		width, height float32
+		want          [2]int
+	}{{1, 1, [2]int{0, 0}}, {4, 1, [2]int{1, 0}}, {1, 4, [2]int{0, 1}}, {0, 0, [2]int{0, 0}}} {
+		cow.Body.Size = entity.Size{Width: size.width, Height: size.height}
+		g.levels[0].Ents.Moved(cow)
+		if got := [2]int{len(find(t, c, src, "@e[x=37.5,y=0,z=0,dx=0]")), len(find(t, c, src, "@e[x=39.5,y=3,z=0,dx=0]"))}; got != size.want {
+			t.Errorf("a cow of %v by %v is found %v times, want %v", size.width, size.height, got, size.want)
+		}
+	}
+}
+
 func TestSelectors(t *testing.T) {
 	g, alice := zoo()
 	c := New(g.env())
