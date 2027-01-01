@@ -45,7 +45,7 @@ import (
 
 const (
 	patience   = 90 * time.Second // a process for new land takes half a minute to start on a busy machine
-	startLimit = 3 * time.Minute // some have to convert a world or download libraries
+	startLimit = 3 * time.Minute  // some have to convert a world or download libraries
 	testRules  = "server-ip=127.0.0.1\nserver-port=0\nwhite-list=false\nonline-mode=false\nview-distance=6\nsimulation-distance=5\nspawn-protection=0\n"
 	flatRules  = "level-type=flat\ngenerate-structures=false\n" // unless a test wants other land
 )
