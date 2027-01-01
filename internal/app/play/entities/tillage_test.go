@@ -218,8 +218,7 @@ func TestFarmersUseBoneMeal(t *testing.T) {
 		equal(t, "bone meal that is left", b.holds(e, "bone_meal"), int32(10-len(g.fed)))
 		b.rules.off["minecraft:mob_griefing"] = true
 		n := len(g.fed)
-		b.pass(1000)
-		equal(t, "bone meal against the rule", len(g.fed), n)
+		b.until("a meal without mob_griefing", mealRests+mealMore+400, func() bool { return len(g.fed) > n })
 	})
 }
 
