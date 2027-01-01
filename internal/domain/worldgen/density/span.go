@@ -86,6 +86,13 @@ func (c *Context) byLayers(input node, v noise.Volume, out []float32, take func(
 	return true
 }
 
+// flatSpan is what span has found for a node that does not depend on the height. The bounds of a chunk are asked for again and again for other heights.
+type flatSpan struct {
+	n         node
+	v         noise.Volume
+	low, high float32
+}
+
 // span returns two numbers that no value of a node in a box is outside of. below says that the node is asked for only at the places of the volume. Otherwise these are the corners of cells,
 // and the node is asked for everywhere between them.
 func (c *Context) span(n node, v *noise.Volume, below bool) (low, high float32) {
@@ -94,13 +101,21 @@ func (c *Context) span(n node, v *noise.Volume, below bool) (low, high float32) 
 	}
 	if t := c.traits[n]; below && t.shared && !t.tall { // somebody needs these values anyway
 		layer := *v
-		layer.SY = 1
+		layer.Y, layer.SY, layer.DY = 0, 1, 0 // which do not matter
+		for i := range c.flats {
+			if f := &c.flats[i]; f.n == n && f.v == layer {
+				return f.low, f.high
+			}
+		}
+		layer.Y, layer.DY = v.Y, v.DY
 		b, lent := c.values(n, layer)
 		low, high = b[0], b[0]
 		for _, k := range b {
 			low, high = min(low, k), max(high, k)
 		}
 		c.done(b, lent)
+		layer.Y, layer.DY = 0, 0
+		c.flats = append(c.flats, flatSpan{n, layer, low, high})
 		return low, high
 	}
 	two := func(n *binary) (al, ah, bl, bh float32) {

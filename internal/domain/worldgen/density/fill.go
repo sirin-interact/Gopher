@@ -3,6 +3,7 @@ package density
 import (
 	"fmt"
 	"math"
+	"math/bits"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -15,7 +16,8 @@ type Context struct {
 
 	traits map[node]trait
 	known  map[place][]float32
-	free   [][]float32 // every buffer that is not in use, with the room it has
+	free   [32][][]float32 // the buffers that are not in use: in each list those with room for 2^i values and less than twice as many
+	flats  []flatSpan      // since the last Reset
 	curves [][]curve
 	room   noise.Room
 	grids  map[node]*grid
@@ -48,6 +50,7 @@ func (c *Context) Reset() {
 		c.give(b)
 		delete(c.known, k)
 	}
+	c.flats = c.flats[:0]
 }
 
 // Fill computes the function for every place of a volume, as the game does it for whole chunks. Below an upscale this may differ from At
@@ -75,25 +78,25 @@ func (c *Context) Take(size int) []float32 {
 // Give returns what Take has lent.
 func (c *Context) Give(b []float32) { c.give(b) }
 
-// take lends the smallest buffer that holds so many values, and makes one when none is free.
+// take lends a buffer that holds so many values, and makes one when none is free.
 func (c *Context) take(size int) []float32 {
-	at, room := -1, 0
-	for i, b := range c.free {
-		if n := cap(b); n >= size && (at < 0 || n < room) {
-			at, room = i, n
-		}
+	k := bits.Len(uint(max(size, 1) - 1))
+	l := &c.free[k]
+	if n := len(*l); n > 0 {
+		b := (*l)[n-1]
+		*l = (*l)[:n-1]
+		return b[:size]
 	}
-	if at < 0 {
-		return make([]float32, size)
-	}
-	b := c.free[at]
-	c.free[at] = c.free[len(c.free)-1]
-	c.free = c.free[:len(c.free)-1]
-	return b[:size]
+	return make([]float32, size, 1<<k)
 }
 
 // give takes a buffer back, with all the room it has.
-func (c *Context) give(b []float32) { c.free = append(c.free, b[:cap(b)]) }
+func (c *Context) give(b []float32) {
+	if n := cap(b); n > 0 {
+		k := bits.Len(uint(n)) - 1
+		c.free[k] = append(c.free[k], b[:n])
+	}
+}
 
 // values returns the values of a node, not to be changed, and whether they have to be given back.
 func (c *Context) values(n node, v noise.Volume) (b []float32, lent bool) {
