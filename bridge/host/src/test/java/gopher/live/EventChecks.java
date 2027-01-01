@@ -20,6 +20,7 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
 import gopher.gen.Events;
 import gopher.gen.Fuse;
+import gopher.gen.Ignition;
 import gopher.gen.In;
 import gopher.gen.Loc;
 import gopher.gen.Out;
@@ -72,6 +73,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -79,6 +81,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
@@ -839,6 +842,33 @@ final class EventChecks {
         });
         world().getBlockAt(41, 64, 40).setType(Material.AIR);
         same(List.of("CONTACT 41 64 40 STONE false", "CAMPFIRE 41 64 40 STONE false", "BLOCK_EXPLOSION 41 64 40 STONE true"), heard);
+    }
+
+    /** What lights something is a block only when nobody has done it and nothing has blown up. */
+    public static void onlyBlocksThatLightAreNamed() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        List<String> heard = new ArrayList<>();
+        Consumer<Event> look = event -> {
+            if (event instanceof BlockIgniteEvent fire) {
+                Entity by = fire.getIgnitingEntity();
+                heard.add(fire.getCause() + " " + (by == null ? null : by.getName()) + ' ' + (fire.getIgnitingBlock() != null));
+            }
+        };
+        listening(look, () -> {
+            for (Ignition cause : List.of(Ignition.FLINTANDSTEEL, Ignition.LAVA, Ignition.EXPLOSION)) {
+                for (int by : new int[] {-1, alice}) {
+                    core.fire(Events.BlockIgnite.NUMBER, out -> {
+                        out.i32(0);
+                        out.pos(new Pos(30, 64, 30));
+                        out.u8(cause.ordinal());
+                        out.i32(by);
+                        out.pos(new Pos(31, 64, 30));
+                    });
+                }
+            }
+        });
+        same(List.of("FLINT_AND_STEEL null true", "FLINT_AND_STEEL Alice false", "LAVA null true", "LAVA Alice false",
+                "EXPLOSION null false", "EXPLOSION Alice false"), heard);
     }
 
     private static MemoryCore.Answer hurt(int victim, String cause, Pos block, double[] parts) {

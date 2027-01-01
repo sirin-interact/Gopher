@@ -79,7 +79,7 @@ func (x *rude) Using(p Player, at Place, _ *Click) (bool, bool) {
 	ok := x.player("Using", at, p)
 	return ok, ok
 }
-func (x *rude) Filling(p Player, at Place, _ geom.Face, _, _ bool) bool {
+func (x *rude) Filling(p Player, at Place, _ geom.BlockPos, _ geom.Face, _, _ bool, _ *item.Stack) bool {
 	return x.player("Filling", at, p)
 }
 func (x *rude) Writing(p Player, at Place, _ bool, _ *[4]text.Text) bool {
