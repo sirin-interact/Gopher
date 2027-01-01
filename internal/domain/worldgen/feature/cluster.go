@@ -1,7 +1,8 @@
 package feature
 
 // Measured with src/measure/clu2.py to clu6.py, clumean.py, clulow.py and clusim3.py of the oracle: plain clusters on floors, in halls with
-// ceilings of many heights and in low ones, and worlds in which one value at a time was another.
+// ceilings of many heights and in low ones, and worlds in which one value at a time was another. Clusters that only hang: lich_i1.py to
+// lich_i8.py with 18,600 in ice full of holes, among lumps of water and lava, with and without water allowed.
 
 import (
 	"fmt"
@@ -21,8 +22,9 @@ type spikeCluster struct {
 	bed                       *Set // what may lie beside a pool and below it
 	pool                      State
 	lava                      *Set
-	dry                       bool    // without pools
-	hanging                   bool    // without anything on the floor
+	dry                       bool    // water is no open place but ends the room, and nothing hangs from it
+	free                      *Set    // what a column is free of blocks in: open places, without water if it is dry
+	hanging                   bool    // without anything on the floor, and nothing at all where there is no ceiling
 	first                     []State // what the block at the foot of a spike is instead, by state, or nil
 }
 
@@ -43,6 +45,10 @@ func (b *Book) spikeCluster(o *object) (Feature, error) {
 		return nil, o.end()
 	}
 	c.speleothem = *s
+	c.free = c.open
+	if c.dry {
+		c.free = b.merge(c.open, c.water, func(p, q uint64) uint64 { return p &^ q })
+	}
 	c.bed = b.merge(b.Tag("minecraft:base_stone_overworld"), b.springs(), func(p, q uint64) uint64 { return p | q })
 	c.pool, err = b.Parse("minecraft:water")
 	o.fail(err)
@@ -92,27 +98,32 @@ func (c *spikeCluster) Place(a *Area, r random.Source, x, y, z int32) bool {
 
 // column fills one column of a cluster, whose distance from the middle is away.
 func (c *spikeCluster) column(a *Area, r random.Source, x, y, z, away, height int32, wetness, density, chance float32) {
-	if !c.open.Has(a.Get(x, y, z)) {
+	if !c.free.Has(a.Get(x, y, z)) {
 		return
 	}
 	floor, below := c.end(a, x, y, z, -1)
 	ceiling, above := c.end(a, x, y, z, 1)
-	if !below && !above {
+	if !above && (!below || c.hanging) {
+		return
+	}
+	under, over := a.Get(x, floor, z), a.Get(x, ceiling, z)
+	if c.dry && above && c.water.Has(over) {
 		return
 	}
 	// Lava ends the room as rock does, but nothing grows on it.
-	firmBelow, firmAbove := below && !c.lava.Has(a.Get(x, floor, z)), above && !c.lava.Has(a.Get(x, ceiling, z))
-	// A pool takes the place of the floor, and what stands there stands in it.
-	if r.Float() < wetness && below && c.holdsWater(a, x, floor, z) {
+	firmBelow, firmAbove := below && !c.lava.Has(under), above && !c.lava.Has(over)
+	// A pool takes the place of the floor, and what stands there stands in it. The number is drawn even where there can be none.
+	if r.Float() < wetness && below && !c.hanging && c.holdsWater(a, x, floor, z) {
 		a.Set(x, floor, z, c.pool)
 		floor--
 	}
 	room, tallest := ceiling-floor-1, height
-	if below && above {
+	switch {
+	case !below || !above:
+	case !c.hanging:
 		tallest = min(height, room+1)
-		if c.hanging {
-			tallest = min(height, room)
-		}
+	case !c.water.Has(under): // water below cuts an icicle, but does not make it grow less
+		tallest = min(height, room)
 	}
 	hangs, stands := int32(0), int32(0)
 	if r.Double() < float64(chance) && firmAbove {
@@ -128,7 +139,9 @@ func (c *spikeCluster) column(a *Area, r random.Source, x, y, z, away, height in
 		}
 	}
 	if c.hanging {
-		hangs = min(hangs, room) // nothing below takes part, and no number is drawn for it
+		if below { // nothing there takes part, and no number is drawn for it
+			hangs = min(hangs, room)
+		}
 	} else if below && above && hangs+stands > room {
 		stands = random.Between(r, max(room-hangs, 0), min(stands, room))
 		hangs = room - stands
@@ -138,10 +151,10 @@ func (c *spikeCluster) column(a *Area, r random.Source, x, y, z, away, height in
 	c.row(a, x, floor+1, z, 1, stands, meet)
 }
 
-// end goes up or down through what is open and returns where it ends, if that is near enough.
+// end goes up or down through what is free and returns where it ends, if that is near enough.
 func (c *spikeCluster) end(a *Area, x, y, z, step int32) (int32, bool) {
 	for n := int32(1); n < c.search; n++ {
-		if y += step; !c.open.Has(a.Get(x, y, z)) {
+		if y += step; !c.free.Has(a.Get(x, y, z)) {
 			return y, true
 		}
 	}
