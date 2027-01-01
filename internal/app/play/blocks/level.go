@@ -58,6 +58,7 @@ type level struct {
 	nextTurn  int64            // earliest tick at which another kind of block needs to run again
 	visitor   bool             // somebody is where a sleeping hopper looks
 	lids      map[pos]enderLid // of the ender chests that are open
+	boxes     []lid            // of the shulker boxes that are not shut
 	rung      map[pos]int64    // when bells rang
 	resting   map[pos]int64    // until when gateways lead nobody away
 	portals   world.BlockIndex

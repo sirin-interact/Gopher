@@ -59,6 +59,7 @@ type Projectile struct {
 	rested    int32          // ticks in a row that it has been stuck
 	in        geom.BlockPos  // that it is stuck in
 	held      registry.State // of that block
+	spot      geom.Vec3      // where it got stuck
 	shake     int32
 	life      int32 // ticks since it got stuck
 	struck    []entity.ID
@@ -238,7 +239,10 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		return dst
 	}
 	if x.flight.arrow {
-		if x.stuck && !x.loose(w, b) {
+		if x.stuck {
+			if x.loose(w, b) {
+				return dst // it begins to fall in the next tick
+			}
 			f := w.s.feel(w.space, newWay(b.Size, b.Pos, b.Pos, geom.Vec3{}), 0)
 			dst = x.heats(w, e, &f, dst)
 			if x.rested++; x.waits() {
@@ -252,14 +256,13 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			return dst
 		}
 		x.rested = 0
-		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit && !x.waits() {
+		if limit := r.set.FlyingArrows; limit >= 0 && e.Age > limit && !x.waits() {
 			if x.life++; x.life >= x.lasts(&r.set) {
 				return append(dst, removeLater(e.ID, Despawned))
 			}
 		}
-		if !x.stuck && x.buried(w, b.Pos) {
-			b.Vel, x.stuck, x.in = geom.Vec3{}, true, blockAt(b.Pos)
-			x.held, _ = r.Blocks.Get(x.in)
+		if x.buried(w, b.Pos) {
+			b.Vel, x.stuck, x.in, x.held, x.spot = geom.Vec3{}, true, blockAt(b.Pos), unknownState, b.Pos
 			return dst
 		}
 	}
@@ -464,13 +467,13 @@ func (s *Entities) plops(e *entity.Entity, loud float32) {
 	}
 }
 
-// loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
+// loose reports whether an arrow falls out of its block, because that has changed or the arrow was moved, and nothing else holds it.
 func (x *Projectile) loose(w *worker, b *entity.Body) bool {
-	if state, _ := w.room.Blocks.Get(x.in); state == x.held {
+	if state, _ := w.room.Blocks.Get(x.in); state == x.held && b.Pos == x.spot {
 		return false
 	}
 	box := entity.Grow(geom.AABB{Min: b.Pos, Max: b.Pos}, arrowSlack, arrowSlack, arrowSlack)
-	if !w.space.Free(box, entity.Stance{}) {
+	if !w.space.Free(box, entity.Stance{}) || lidded(w.room, box) {
 		return false
 	}
 	x.stuck, x.life = false, 0
@@ -478,8 +481,16 @@ func (x *Projectile) loose(w *worker, b *entity.Body) bool {
 	return true
 }
 
+// lidded reports whether the lid of an open shulker box is in a box.
+func lidded(r *room, box geom.AABB) bool {
+	return slices.ContainsFunc(r.ents.Lids, func(lid geom.AABB) bool { return entity.Overlap(lid, box) })
+}
+
 // buried reports whether a point is inside of something solid.
 func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
+	if lidded(w.room, geom.AABB{Min: p, Max: p}) {
+		return true
+	}
 	hit, ok := w.space.Trace(p, plus(p, geom.Vec3{Y: 1e-6}))
 	return ok && hit.Block == blockAt(p)
 }
@@ -551,6 +562,7 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 		x.in = block.Block
 		x.held, _ = w.room.Blocks.Get(x.in)
 		b.Pos = geom.Vec3{X: b.Pos.X - sign(speed.X)*arrowHook, Y: b.Pos.Y - sign(speed.Y)*arrowHook, Z: b.Pos.Z - sign(speed.Z)*arrowHook}
+		x.spot = b.Pos
 	}
 	return true
 }
