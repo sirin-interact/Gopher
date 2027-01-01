@@ -138,6 +138,8 @@ The calls and events of the bridge, more than 500 together, are declared in [`br
 
 Worlds stay in the format of Minecraft and Paper, and data that Gopher does not know is written back as it was. Chunks have no save tick: autosave looks at an even share of them in every tick and stops after about 1 ms. The tick only copies a chunk; compression and disk are left to the background.
 
+When the server stops, up to 128 chunks go into a region file at once, compressed on all processors, so it waits for the disk a few hundred times instead of thousands. Chunks that the disk has as they are, with the same entities, are not written again.
+
 ### Minecraft versions
 
 Blocks, items, recipes, loot tables and collision shapes are not in this repository. On the first start Gopher downloads the official server, or takes it from Paper's `cache`, loads its registries in a JVM and writes them, with the data files of the game, into a *version pack* of 11 to 13 MB. Later starts read it in a fraction of a second.

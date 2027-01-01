@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -16,6 +17,10 @@ import (
 const (
 	fileShift    = 5 // chunks of a region file
 	imagesPerJob = 8
+	// imagesInRush go to a file together when everything is saved. The disk is waited for only once then, but the file needs as much free
+	// space as they take, because what they replace stays until they are there.
+	imagesInRush = 128
+	filesInRush  = 16 // at once, whatever the number of processors, because they mostly wait for the disk
 	// maxImages limits the memory of images that wait for the disk.
 	maxImages = 64 << 20
 	// imageExtra is a guess for the part of an image that is not in Data.
@@ -95,6 +100,7 @@ func (f *flush) finish(err error) {
 // writer saves images in the background.
 type writer struct {
 	store   port.ChunkStore
+	log     tick.Logger
 	jobs    work.Background
 	workers int
 	deliver func(*write)
@@ -105,8 +111,9 @@ type writer struct {
 	mu      sync.Mutex
 	files   map[fileKey]*file
 	order   []*file // files with queued images and without a job
+	rush    bool    // everything is saved, and the jobs are goroutines of their own
+	batch   int     // images that a job takes
 	limit   int
-	prio    int
 	waiting int // jobs that have not started
 	running int // jobs, waiting ones included
 	drains  []drain
@@ -118,30 +125,42 @@ type drain struct {
 }
 
 func newWriter(o Options, deliver func(*write)) *writer {
-	w := &writer{store: o.Store, jobs: o.Background, workers: max(o.Workers, 1), deliver: deliver, most: maxImages, files: map[fileKey]*file{}}
+	w := &writer{store: o.Store, log: o.Log, jobs: o.Background, workers: max(o.Workers, 1), deliver: deliver, most: maxImages, files: map[fileKey]*file{}}
 	w.run = w.work
 	w.hurry(false)
 	return w
 }
 
-// hurry lets the writer have all workers instead of half of them, and before anything is loaded.
+// hurry lets the writer take many files and images at once, without the workers that load, instead of half of these.
 func (w *writer) hurry(on bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.limit, w.prio = w.workers, hasty
+	w.rush, w.limit, w.batch = on, filesInRush, imagesInRush
 	if !on {
-		w.limit, w.prio = max(w.workers/2, 1), usual
+		w.limit, w.batch = max(w.workers/2, 1), imagesPerJob
 	}
 	w.launch()
+	if on {
+		for range min(w.waiting, w.limit) { // in place of those that wait for their turn among the jobs that load
+			w.start(usual)
+		}
+	}
 }
 
 // full reports whether too many images wait already.
 func (w *writer) full() bool { return w.bytes.Load() >= w.most }
 
-// add queues an image. It replaces one of the same chunk that no job has yet.
-func (w *writer) add(n *write) {
+// add queues images. They replace those of the same chunks that no job has yet.
+func (w *writer) add(images ...*write) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	for _, n := range images {
+		w.queue(n)
+	}
+	w.launch()
+}
+
+func (w *writer) queue(n *write) {
 	w.bytes.Add(n.size())
 	key := fileOf(n.level, n.chunk.pos)
 	f := w.files[key]
@@ -161,19 +180,26 @@ func (w *writer) add(n *write) {
 	if len(f.queued) == 1 && f.writing == nil {
 		w.order = append(w.order, f)
 	}
-	w.launch()
 }
 
 func (w *writer) launch() {
 	for w.running < w.limit && w.waiting < len(w.order) {
-		w.start(w.prio)
+		w.start(usual)
 	}
 }
 
 func (w *writer) start(prio int) {
 	w.running++
 	w.waiting++
-	w.jobs.Go(context.Background(), prio, w.run)
+	if !w.rush {
+		w.jobs.Go(context.Background(), prio, w.run)
+		return
+	}
+	go work.Roomy(func() {
+		if err := work.Protected(func() error { w.work(context.Background(), nil); return nil }); err != nil {
+			w.log.Errorf("Chunks could not be saved: %v", err)
+		}
+	})
 }
 
 // hasten writes n before the others. An urgent one does not wait for a free job either.
@@ -289,7 +315,7 @@ func (w *writer) take() *file {
 	f := w.order[0]
 	w.order = slices.Delete(w.order, 0, 1)
 	n := 0
-	for n < min(len(f.queued), imagesPerJob) && (f.queued[0].rush == 0 || f.queued[n].rush > 0) {
+	for n < min(len(f.queued), w.batch) && (f.queued[0].rush == 0 || f.queued[n].rush > 0) {
 		n++
 	}
 	f.writing = f.queued[:n:n]

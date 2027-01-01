@@ -166,6 +166,7 @@ func (s *Service) join(lv *level, c *chunk, r *request) error {
 		return err
 	}
 	c.state, c.column, c.mobs, c.near = loaded, r.column, len(r.mobs) > 0, 0
+	c.herd = [len(c.herd)]byte{}
 	c.index = len(lv.loaded)
 	lv.loaded = append(lv.loaded, c)
 	s.quota--

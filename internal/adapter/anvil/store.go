@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const (
@@ -27,8 +29,12 @@ const (
 	poiDir    = "poi"
 )
 
-// batch is how many chunks of a region file are written together.
-const batch = 64
+const (
+	// batch is how many chunks of a region file are written together.
+	batch = 128
+	// fewChunks are compressed one after the other. More only come together when nothing matters but the disk, and then on all processors.
+	fewChunks = 8
+)
 
 type Options struct {
 	Data *registry.Data
@@ -469,15 +475,34 @@ func (s *Store) record(raw []byte, b *buffers) []byte {
 	return append(make([]byte, 0, partsOf(b.more)*sector), b.more...)
 }
 
+// packAll packs the images that are not on the disk. One of many that is broken does not stop the others.
+func (s *Store) packAll(images []*world.Image) ([]packed, error) {
+	chunks, errs := make([]packed, len(images)), make([]error, len(images))
+	pack := func(i int) error {
+		if s.pending.wants(images[i]) {
+			b := bufferPool.Get().(*buffers)
+			defer b.free()
+			chunks[i] = s.pack(images[i], b)
+		}
+		return nil
+	}
+	if len(images) <= fewChunks {
+		for i := range images {
+			_ = pack(i)
+		}
+	} else {
+		_ = work.Each(context.Background(), runtime.GOMAXPROCS(0), len(images), func(i int) error {
+			errs[i] = work.Protected(func() error { return pack(i) })
+			return nil
+		})
+	}
+	return slices.DeleteFunc(chunks, func(c packed) bool { return c.image == nil }), errors.Join(errs...)
+}
+
 func (s *Store) saveRegion(k regionKey, images []*world.Image) error {
+	chunks, broken := s.packAll(images)
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
-	var chunks []packed
-	for _, im := range images {
-		if s.pending.wants(im) {
-			chunks = append(chunks, s.pack(im, b))
-		}
-	}
 	r, done, err := s.files.use(k, true)
 	if err != nil {
 		return err
@@ -487,7 +512,7 @@ func (s *Store) saveRegion(k regionKey, images []*world.Image) error {
 	defer r.saving.Unlock()
 	chunks = slices.DeleteFunc(chunks, func(c packed) bool { return !s.pending.wants(c.image) })
 	if len(chunks) == 0 {
-		return nil
+		return broken
 	}
 	first := chunks[0].image
 	if err := s.putChunks(r, first.Dim.Key, chunks, b); err != nil {
@@ -499,7 +524,7 @@ func (s *Store) saveRegion(k regionKey, images []*world.Image) error {
 	for _, c := range chunks {
 		s.pending.done(c.image)
 	}
-	return nil
+	return broken
 }
 
 // putChunks begins with the points of interest, so that a crash cannot leave new blocks with some that still count as good.

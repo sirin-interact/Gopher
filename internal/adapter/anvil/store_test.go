@@ -915,6 +915,25 @@ func TestFailedSaveCanBeRepeated(t *testing.T) {
 	}
 }
 
+func TestBrokenImageAmongMany(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	var images []*world.Image
+	for x := range int32(20) {
+		c := f.dim.NewColumn(geom.ChunkPos{X: x})
+		c.Set(0, 0, 0, 5)
+		images = append(images, f.Freeze(c, nil))
+	}
+	images[7].Data = images[7].Data[:8]
+	if err := f.Save(background, images); err == nil || !strings.Contains(err.Error(), "panic") {
+		t.Fatalf("error %v", err)
+	}
+	for x := range int32(20) {
+		if there := f.tree(t, regionDir, geom.ChunkPos{X: x}) != nil; there != (x != 7) {
+			t.Errorf("chunk %d: on the disk %v", x, there)
+		}
+	}
+}
+
 // TestTheWorldComesBeforeItsChunks has a world whose own files cannot be written at first.
 func TestTheWorldComesBeforeItsChunks(t *testing.T) {
 	var asked []key.Key
