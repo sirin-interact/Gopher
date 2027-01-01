@@ -3,6 +3,7 @@ package world
 import (
 	"iter"
 	"slices"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -122,13 +123,30 @@ func far(b Blocks, start geom.ChunkPos, name string) *Ruin {
 	if w == nil || w.begun[start] == nil {
 		return nil
 	}
-	all := w.begun[start].ruins
-	for i := range all {
-		if all[i].Name == name {
-			return &all[i]
+	x := w.begun[start]
+	for i := range x.ruins {
+		if x.ruins[i].Name == name {
+			return &x.ruins[i]
 		}
 	}
+	if x.ruins == nil && !x.sought.Swap(true) {
+		w.seeks.Store(true)
+	}
 	return nil
+}
+
+// Sought returns, each once, the chunks in which structures begin that somebody has asked about while nobody here knew them.
+func (w *World) Sought() (list []geom.ChunkPos) {
+	if !w.seeks.Swap(false) {
+		return nil
+	}
+	for p, x := range w.begun {
+		if x.sought.Load() && !x.told {
+			x.told = true
+			list = append(list, p)
+		}
+	}
+	return list
 }
 
 // Reaches reports whether a piece of the structure of a name that begins in a chunk, loaded or not, is at a place, and whether the place is
@@ -174,8 +192,10 @@ func RuinsAt(b Blocks, at geom.BlockPos, wanted func(name string) bool) (list []
 // begun is what a world knows of a chunk in which structures begin, for as long as loaded chunks refer to it. Many structures are larger than
 // what a player with a short view has loaded.
 type begun struct {
-	users int // loaded chunks that refer to it
-	ruins []Ruin
+	users  int // loaded chunks that refer to it
+	ruins  []Ruin
+	sought atomic.Bool // somebody has asked for them in vain
+	told   bool        // by Sought
 }
 
 // Learn tells a column that is not in a world yet which structures begin in another chunk, to which it refers.
