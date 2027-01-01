@@ -111,6 +111,7 @@ public final class EntityKinds {
         TRAITS.put("Arrow", ProjectileTraits.OfArrow.class);
         TRAITS.put("AreaEffectCloud", ProjectileTraits.OfCloud.class);
         TRAITS.put("Fireball", ProjectileTraits.OfFireball.class);
+        TRAITS.put("AbstractWindCharge", ProjectileTraits.OfWindCharge.class);
         TRAITS.put("Projectile", ProjectileTraits.class);
         TRAITS.put("Boss", MonsterTraits.Boss.class);
         TRAITS.put("RangedEntity", MonsterTraits.Shooting.class);

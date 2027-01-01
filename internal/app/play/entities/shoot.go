@@ -75,7 +75,11 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	p := &Projectile{
 		Item: x.Item, Weapon: x.Weapon, Damage: x.Damage, Crit: x.Crit, Pickup: x.Pickup, Pierce: x.Pierce, Fire: x.Fire, flight: s.flights[x.Kind], dice: dice(s.rand.Uint64()),
 	}
-	if p.Damage == 0 {
+	switch {
+	case p.Damage != 0:
+	case p.flight.kept:
+		p.Damage = tridentDamage
+	default:
 		p.Damage = arrowDamage
 	}
 	if p.Item.Count <= 0 && p.flight.fallback != "" {
@@ -606,6 +610,9 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	c.Put("shake", int8(x.shake)).Put("PierceLevel", x.Pierce)
 	if x.flight.kept {
 		c.PutBool("DealtDamage", x.dealt)
+		if c.Delete(savedTrident); x.Damage != tridentDamage {
+			c.Put(savedTrident, x.Damage)
+		}
 	}
 	if x.Item.Count > 0 {
 		c.Put("item", s.env.Items.Encode(x.Item))
@@ -625,7 +632,7 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		name = "item"
 		x.Damage, x.Pickup, x.life = decimal(c, "damage", arrowDamage), Pickup(min(max(number(c, "pickup", 0), 0), int32(CreativeOnly))), number(c, "life", 0)
 		if x.flight.kept {
-			x.Damage = tridentDamage // whatever is noted
+			x.Damage = decimal(c, savedTrident, tridentDamage) // whatever the game has noted
 		}
 		x.stuck, _ = c.Bool("inGround")
 		x.dealt, _ = c.Bool("DealtDamage")

@@ -38,3 +38,61 @@ func comesBack(s *Entities, e *entity.Entity, _ *Mob, shot *entity.Entity, x *Pr
 	s.SetVelocity(shot, v)
 	return true
 }
+
+// Collide lets a projectile hit an entity at once, from where it is. It returns false when they are not in the same level.
+func (s *Entities) Collide(e, o *entity.Entity) bool {
+	r := s.roomOf(e)
+	if r == nil || e == o || r.ents.ByID(e.ID) != e || r.ents.ByID(o.ID) != o {
+		return false
+	}
+	hit := impact{other: o.ID, hit: entity.Strike{At: e.Body.Pos}, speed: e.Body.Vel}
+	switch x := e.Logic.(type) {
+	case *Projectile:
+		x.struck = append(x.struck, o.ID)
+		if x.rocket != nil {
+			s.rocketMeets(r, e, x, hit)
+		} else {
+			s.strikesAt(e, x, hit)
+		}
+	case *Bobber:
+		was := x.met
+		x.met = hit
+		s.hook(r, e, x)
+		x.met = was
+	default:
+		return false
+	}
+	return true
+}
+
+// GoOff lets a thrown potion or a wind charge do its work where it is. It returns false for everything else, and for one that does so already.
+func (s *Entities) GoOff(e *entity.Entity) bool {
+	x, ok := e.Logic.(*Projectile)
+	if r := s.roomOf(e); !ok || x.dealt || !x.flight.breaks && !x.flight.gusts || r == nil || r.ents.ByID(e.ID) != e {
+		return false
+	}
+	x.dealt, x.deeds = true, x.deeds[:0]
+	if x.flight.lands(s, e, x, nil); alive(e) {
+		s.exitAs(e, entity.Discarded, HitTarget)
+	}
+	return true
+}
+
+// TridentDamage is what a trident does to whom it hits, before armor. ok is false for everything else.
+func TridentDamage(e *entity.Entity) (points float64, ok bool) {
+	x, ok := e.Logic.(*Projectile)
+	if !ok || !x.flight.kept {
+		return 0, false
+	}
+	return x.Damage, true
+}
+
+// SetTridentDamage changes that for good. Files of the game have no place for it.
+func SetTridentDamage(e *entity.Entity, points float64) bool {
+	x, ok := e.Logic.(*Projectile)
+	if !ok || !x.flight.kept || !drawable(points) {
+		return false
+	}
+	x.Damage = points
+	return true
+}

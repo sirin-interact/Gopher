@@ -104,32 +104,36 @@ func (s *Entities) ignites(e *entity.Entity, x *Projectile) {
 	if x.rocket.life == 1 {
 		s.sound(r.Level, e.Body.Pos, "minecraft:entity.firework_rocket.launch", sourceAmbient, 3, 1)
 	}
-	for i := 0; i < len(x.deeds) && alive(e); i++ {
-		d := x.deeds[i]
-		h := Impact{Block: d.hit.Block, Face: d.hit.Face, At: d.hit.At}
-		if d.other != 0 {
-			if h.Entity = r.ents.ByID(d.other); h.Entity == nil {
-				continue
-			}
-		}
-		if !s.env.Listener.Striking(e, &h) || !s.in(r, e) {
-			continue
-		}
-		if h.Entity != nil {
-			if edit(e, func(b *entity.Body) { b.Vel = d.speed }); s.dodges(h.Entity, e, x) {
-				continue
-			}
-		}
-		if h.Entity == nil && s.feeling != nil {
-			if s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e); !s.in(r, e) {
-				break
-			}
-		}
-		if h.Entity != nil || s.stars(x.Item) > 0 {
-			s.bang(e, x)
-		}
+	for i := 0; i < len(x.deeds) && s.in(r, e); i++ {
+		s.rocketMeets(r, e, x, x.deeds[i])
 	}
 	if x.deeds = x.deeds[:0]; alive(e) && x.rocket.life > x.rocket.lasts {
+		s.bang(e, x)
+	}
+}
+
+// rocketMeets is what a rocket does to something in its way.
+func (s *Entities) rocketMeets(r *room, e *entity.Entity, x *Projectile, d impact) {
+	h := Impact{Block: d.hit.Block, Face: d.hit.Face, At: d.hit.At}
+	if d.other != 0 {
+		if h.Entity = r.ents.ByID(d.other); h.Entity == nil {
+			return
+		}
+	}
+	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) {
+		return
+	}
+	if h.Entity != nil {
+		if edit(e, func(b *entity.Body) { b.Vel = d.speed }); s.dodges(h.Entity, e, x) {
+			return
+		}
+	}
+	if h.Entity == nil && s.feeling != nil {
+		if s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e); !s.in(r, e) {
+			return
+		}
+	}
+	if h.Entity != nil || s.stars(x.Item) > 0 {
 		s.bang(e, x)
 	}
 }
