@@ -113,7 +113,8 @@ func (s *Entities) dispenseShot(d Dispenser) bool {
 	x.At = plus(middle(d.At), geom.Vec3{
 		X: x.Way.X*scale + float64(how.OffsetX), Y: 0.5 + x.Way.Y*scale + float64(how.OffsetY), Z: x.Way.Z*scale + float64(how.OffsetZ),
 	})
-	return s.Shoot(d.Level, x) != nil
+	s.Shoot(d.Level, x)
+	return true // on Paper the item is gone as well when a plugin refuses the shot
 }
 
 const (
