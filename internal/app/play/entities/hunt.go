@@ -230,6 +230,11 @@ func strikesBack(rank int8, calls bool) goal {
 		if o == nil || !t.mayAnswer(o) {
 			return false
 		}
+		if isPlayer(o) && t.blamesAll() {
+			if o = t.anyone(); o == nil {
+				return false
+			}
+		}
 		m.mind.noted, m.mind.grudge = m.blamedAt, 0
 		t.aim(o, AtAttacker)
 		if calls {
@@ -237,6 +242,32 @@ func strikesBack(rank int8, calls bool) goal {
 		}
 		return true
 	}, stay: keepsLong, end: gives}
+}
+
+// blamesAll reports whether all players pay for what one of them does to somebody.
+func (t *thought) blamesAll() bool {
+	return t.w.s.rule(t.w.room.Level, "minecraft:universal_anger")
+}
+
+// anyone returns the closest player for a being that gets angry at all of them, now and then. Nobody else strikes back at a player then.
+func (t *thought) anyone() *entity.Entity {
+	if _, angry := t.m.Nature.(interface{ fury() *Fury }); !angry || t.m.mind.dice.below(huntOdds) != 0 {
+		return nil
+	}
+	return t.closestPlayer()
+}
+
+// closestPlayer returns the closest player that a being sees and may attack, or nil.
+func (t *thought) closestPlayer() (best *entity.Entity) {
+	reach := t.sight()
+	most := reach * reach
+	for _, g := range t.w.humans(reach) {
+		p := t.w.room.players[g.who]
+		if far := between(g.at, t.b.Pos); far < most && t.chooses(p.Entity) != nil && t.sees(p.Entity) {
+			best, most = p.Entity, far
+		}
+	}
+	return best
 }
 
 // mayAnswer reports whether a being strikes back at somebody. On a lead it does so only close to who holds it.
