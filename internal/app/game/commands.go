@@ -284,7 +284,7 @@ func (c chat) Everyone(l cmds.Line) {
 	}
 	if m := c.message(&l); m != nil {
 		c.log.Infof("%s%s", session.Mark(m.Proof), c.lang.Coded(c.decorated(&l)))
-		c.sessions.Chat(m, c.sessions.Players())
+		c.sessions.Tell(m, c.sessions.Players())
 	}
 }
 
@@ -294,7 +294,7 @@ func (c chat) Only(p cmds.Player, l cmds.Line) {
 		return
 	}
 	if m := c.message(&l); m != nil {
-		c.sessions.Chat(m, []*session.Player{personIn(p).session})
+		c.sessions.Tell(m, []*session.Player{personIn(p).session})
 	}
 }
 

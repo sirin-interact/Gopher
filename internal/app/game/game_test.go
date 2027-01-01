@@ -592,7 +592,7 @@ func TestCommandsReachTheGame(t *testing.T) {
 	r.until("rain", func() bool { return has(a, func(m *out.Event) bool { return m.Code == eventRain }) })
 	a.push(in.RunCommand{Line: "tell Bob hi"})
 	a.settle()
-	if m := last[*out.PlayerChat](b); m.Content != "hi" || m.Type != d.data.ID("minecraft:chat_type", "minecraft:msg_command_incoming") || m.Sender != idOf("Alice") {
+	if m := last[*out.DisguisedChat](b); m.Text.Value != "hi" || m.Type != d.data.ID("minecraft:chat_type", "minecraft:msg_command_incoming") || !strings.Contains(plain(m.Name), "Alice") {
 		t.Errorf("Bob hears %+v", m)
 	}
 	r.Execute("say hello")
