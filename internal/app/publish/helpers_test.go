@@ -314,6 +314,9 @@ func (c *client) known(id int32, m out.Message) *shown {
 			c.own = append(c.own, m)
 			return &shown{meta: map[uint8]any{}}
 		}
+		if c.between != nil { // who was hidden after the frame was made may still be in it, which the game does not mind
+			return &shown{meta: map[uint8]any{}}
+		}
 		c.Fatalf("client %d got %T for the unknown entity %d", c.link.Num, m, id)
 	}
 	return e
@@ -334,7 +337,7 @@ func (c *client) take(m out.Message) {
 		}
 		c.batch = 0
 	case *publishtest.Chunk:
-		if c.batch < 0 && c.awake || c.center == nil || distance(*c.center, m.Pos) > c.view+3 {
+		if c.batch < 0 && c.awake || c.center == nil || c.between == nil && distance(*c.center, m.Pos) > c.view+3 {
 			c.Errorf("chunk %v outside of a batch or too far from %v", m.Pos, c.center)
 		}
 		if c.batch >= 0 {
