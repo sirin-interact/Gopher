@@ -286,7 +286,13 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		b.Pos = gate
 		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 	}
-	before := len(x.deeds)
+	before, harm := len(x.deeds), key.Key("")
+	if x.flight.melts != nil && x.Fire > 0 {
+		if x.Fire%burnEvery == 0 {
+			harm = onFire
+		}
+		x.Fire = 0
+	}
 	stops := x.fly(w, e, b, speed)
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
 	if f.noticed { // such as a plate, or a cauldron that puts it out
@@ -309,10 +315,16 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	im, dry := w.space.Immerse(b, 0), !x.wet
 	im.Push(&b.Vel, r.fastLava, false)
-	if x.wet = im.Water > 0; im.Lava > 0 && x.flight.melts != nil {
+	x.wet = im.Water > 0
+	if im.Lava > 0 {
+		harm = inLava
+	} else if f.flames > 0 {
+		harm = inFire
+	}
+	if harm != "" && x.flight.melts != nil {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
 			if alive(e) {
-				x.flight.melts(w.s, e, x)
+				x.flight.melts(w.s, e, x, harm)
 			}
 		}})
 	}
@@ -777,8 +789,8 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	if kindles := x.Fire > 0 && !x.flight.kept; kindles && LivingOf(o) != nil {
 		src.kindles = fireOnHit
-	} else if kindles && !immune {
-		if s.Ignite(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
+	} else if _, rides := o.Logic.(vessel); kindles && rides {
+		if s.inflame(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
 			return
 		}
 	}
