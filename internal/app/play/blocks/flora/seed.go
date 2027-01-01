@@ -473,7 +473,7 @@ func (f *Flora) setOf(v any) block.Set {
 	return set
 }
 
-// provider returns the states that one may give, as often as it does. We do not know its noise, so that any flower of a meadow may come.
+// provider returns the states that one may give, as often as it does.
 func (f *Flora) provider(v any) (list []registry.State) {
 	if name, ok := v.(string); ok {
 		if made := f.doc(name, "block_state_provider"); made != nil {
@@ -487,7 +487,7 @@ func (f *Flora) provider(v any) (list []registry.State) {
 type number func(r *rand.Rand) int32
 
 func span(low, high int32) number {
-	return func(r *rand.Rand) int32 { return low + r.Int32N(max(high-low, 0)+1) }
+	return func(r *rand.Rand) int32 { return low + r.Int32N(min(max(high-low, 0), 1<<30)+1) }
 }
 
 // triangle prefers the middle.
@@ -556,11 +556,10 @@ func (f *Flora) Flower(l *tick.Level, at geom.BlockPos, r *rand.Rand) (registry.
 	if len(beds) == 0 {
 		return 0, false
 	}
-	bed := beds[r.IntN(len(beds))]
-	return bed[r.IntN(len(bed))], true
+	return beds[r.IntN(len(beds))](at, r), true
 }
 
-func (f *Flora) flowersOf(biome registry.ID) (beds [][]registry.State) {
+func (f *Flora) flowersOf(biome registry.ID) (beds []bed) {
 	r := f.table.Data.Reg[biomes]
 	if r == nil || biome < 0 || int(biome) >= len(r.Keys) {
 		return nil
@@ -574,8 +573,8 @@ func (f *Flora) flowersOf(biome registry.ID) (beds [][]registry.State) {
 				c, _ = f.doc(name, "placed_feature").(node)
 			}
 			name, _ := c["feature"].(string)
-			if states := f.bed(name, c["feature"]); len(states) > 0 {
-				beds = append(beds, states)
+			if b := f.bed(name, c["feature"]); b != nil {
+				beds = append(beds, b)
 			}
 		}
 	}
@@ -583,7 +582,7 @@ func (f *Flora) flowersOf(biome registry.ID) (beds [][]registry.State) {
 }
 
 // bed returns what a feature with flowers plants, and nothing for all others. Older versions have a type for it, newer ones a tag.
-func (f *Flora) bed(name string, v any) []registry.State {
+func (f *Flora) bed(name string, v any) bed {
 	if name != "" {
 		v = f.doc(name, "feature", "configured_feature")
 	}
@@ -597,7 +596,7 @@ func (f *Flora) bed(name string, v any) []registry.State {
 	if kind != "simple_block" {
 		return nil
 	}
-	return f.provider(c["to_place"])
+	return f.bedOf(c["to_place"])
 }
 
 func (f *Flora) tagged(name string) bool {

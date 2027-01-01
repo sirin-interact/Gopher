@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
@@ -144,11 +145,14 @@ func withProperty(content, name, value string) string {
 		end = "\r\n"
 	}
 	line := string(appendProperty(nil, name, value))
+	if text := strings.TrimPrefix(content, "\ufeff"); !utf8.ValidString(text) && strings.ContainsFunc(line, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		content = fromLatin1(text) // or the new value would be read like the old ones
+	}
 	from, to := -1, 0
 	for rest := content; rest != ""; {
 		at := len(content) - len(rest)
 		var logical string
-		logical, rest = rawLine(rest)
+		logical, rest = logicalLine(rest)
 		if key, _ := splitProperty(logical); logical != "" && logical[0] != '#' && logical[0] != '!' && unescape(key) == name {
 			from, to = at, len(content)-len(rest)
 		}
@@ -166,21 +170,4 @@ func withProperty(content, name, value string) string {
 		line += end
 	}
 	return content[:from] + line + content[to:]
-}
-
-// rawLine is logicalLine for a text in which carriage returns are still there.
-func rawLine(text string) (line, rest string) {
-	for more := true; more; {
-		part, after := text, ""
-		if i := strings.IndexByte(text, '\n'); i >= 0 {
-			part, after = text[:i], text[i+1:]
-		}
-		part = strings.TrimLeft(strings.TrimSuffix(part, "\r"), " \t\f")
-		comment := line == "" && part != "" && (part[0] == '#' || part[0] == '!')
-		if more = !comment && openEnded(part) && after != ""; more {
-			part = part[:len(part)-1]
-		}
-		line, text = line+part, after
-	}
-	return line, text
 }

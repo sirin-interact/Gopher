@@ -298,3 +298,37 @@ func TestRefusedSnowball(t *testing.T) {
 		equal(t, about+", pushed", pushed, !h.refuses)
 	}
 }
+
+// In the official 1.21.11 and 26.4.1 a burning arrow sets on fire whom it hurts, also by 0, and nobody else.
+func TestWhomBurningArrowsKindle(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	shield := func(p *Player) {
+		p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
+		b.UseItem(p, true)
+		b.pass(6)
+	}
+	for name, x := range map[string]struct {
+		before func(p *Player)
+		pierce int8
+		burns  bool
+	}{
+		"bare": {func(*Player) {}, 0, true}, "behind a shield": {shield, 0, false}, "behind a shield that is pierced": {shield, 1, true},
+		"after a stronger hit": {func(p *Player) { p.pause, p.lastHurt = 20, 19 }, 0, false}, "without damage": {func(p *Player) { b.afflict(p.Entity, "resistance", 4, 100) }, 0, true},
+		"invulnerable": {func(p *Player) { p.Invulnerable = true }, 0, false},
+	} {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		x.before(p)
+		arrow := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:arrow"), At: geom.Vec3{X: 0.5, Y: 65.2, Z: 3.5}, Way: geom.Vec3{Z: -1}, Force: 1, Fire: 1000, Pierce: x.pierce})
+		for range 5 {
+			if x.pierce == 0 && arrow.Removed != entity.Alive {
+				break
+			}
+			b.pass(1)
+		}
+		equal(t, name+": burns", p.Fire > 80, x.burns)
+		b.Leave(p)
+		if arrow.Removed == entity.Alive {
+			b.exit(arrow, entity.Discarded)
+		}
+	}
+}

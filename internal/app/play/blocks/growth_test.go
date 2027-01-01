@@ -144,6 +144,23 @@ func TestGrassSpreadsAndDies(t *testing.T) {
 	s.until(60000, "dead grass", func() bool { return s.name(p3(0, 0, 0)) == "dirt" })
 }
 
+func TestNyliumNeedsLightFromAbove(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, at := sceneOf(t, d, "minecraft:the_nether"), p3(0, 5, 0)
+		for above, lives := range map[string]bool{
+			"air": true, "glass": true, "water": true, "lava": true, "oak_slab[type=top]": true, "oak_fence": true, "oak_slab[type=bottom,waterlogged=true]": false,
+			"oak_slab[type=bottom]": false, "oak_stairs[half=bottom]": false, "stone": false,
+		} {
+			s.raw(at, "crimson_nylium")
+			s.raw(block.Next(at, geom.Up), above)
+			randomNylium(s.l, at, s.l.get(at))
+			if got := s.name(at) == "crimson_nylium"; got != lives {
+				t.Errorf("nylium lives below %s: %v", above, got)
+			}
+		}
+	})
+}
+
 func TestLeavesDecay(t *testing.T) {
 	s := farm(t)
 	s.put(p3(0, 1, 0), "oak_log")
