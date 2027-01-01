@@ -354,8 +354,10 @@ func TestCrowdedSounds(t *testing.T) {
 		case 1:
 			r.moveTo(l, a.body, at.X, at.Z)
 		case 2:
-			if s := b.soundLists(); s == nil || len(s.nearby) != 0 || len(s.ahead) != 0 {
-				t.Error("the far corner checks events local to the opposite chunk")
+			for _, ahead := range []bool{true, false} {
+				if local, ok := b.soundIndices(ahead); !ok || len(local) != 0 {
+					t.Error("the far corner checks events local to the opposite chunk")
+				}
 			}
 		}
 	}
@@ -373,6 +375,14 @@ func TestCrowdedSounds(t *testing.T) {
 	r.step()
 	check(a, 16, 19)
 	check(b, 17, 18)
+
+	// Nobody routes a local event to this tile in the next tick. Its
+	// old indices must not be merged with a new far-reaching event.
+	r.Nearby(l, geom.Vec3{X: 512, Y: 64}, 1, 0, &out.Sound{Seed: 20})
+	play(21, 600, b.body.ID)
+	r.step()
+	check(a, 21)
+	check(b)
 
 	// Drop the extra lists when the crowd leaves, even without another event.
 	g := a.group

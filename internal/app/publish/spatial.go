@@ -89,11 +89,12 @@ func tile(p geom.ChunkPos) geom.ChunkPos {
 }
 
 type viewGroup struct {
-	pos     geom.ChunkPos
-	split   bool                  // using the per-chunk lists this tick
-	chunks  *[tileArea]soundLists // kept for reuse while the crowd stays
-	members []*Viewer
-	events  soundLists
+	pos       geom.ChunkPos
+	soundTick uint64
+	split     bool                  // using the per-chunk lists this tick
+	chunks    *[tileArea]soundLists // kept for reuse while the crowd stays
+	members   []*Viewer
+	events    soundLists
 }
 
 type soundLists struct {
@@ -108,30 +109,33 @@ func (s *soundLists) add(i int, ahead bool) {
 	}
 }
 
-func (g *viewGroup) reset() {
-	g.events.ahead, g.events.nearby = g.events.ahead[:0], g.events.nearby[:0]
-	g.split = false
-}
-
 func inTile(x, z int32) int32 {
 	const mask = tileSide - 1
 	return (z&mask)*tileSide + (x & mask)
 }
 
-// A plugin can move a listener after follow, even within the same tile.
-func (v *Viewer) soundLists() *soundLists {
+// A plugin can move a listener after follow. Read the current chunk
+// even within a tile, and fall back to checking every event across tiles.
+func (v *Viewer) soundIndices(ahead bool) ([]int, bool) {
 	g := v.group
 	if g == nil {
-		return nil
+		return nil, false
 	}
 	p := v.body.Body.Pos.Chunk()
 	if g.pos != tile(p) {
-		return nil
+		return nil, false
 	}
+	if g.soundTick != v.level.soundTick {
+		return nil, true // no local events reached this tile
+	}
+	s := &g.events
 	if g.split {
-		return &g.chunks[inTile(p.X, p.Z)]
+		s = &g.chunks[inTile(p.X, p.Z)]
 	}
-	return &g.events
+	if ahead {
+		return s.ahead, true
+	}
+	return s.nearby, true
 }
 
 func (v *Viewer) joinAudience() {
@@ -218,7 +222,7 @@ func (l *level) route(m *messages) {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
 				if g := l.audiences[geom.ChunkPos{X: x, Z: z}]; g != nil {
-					g.route(i, ahead, lo, hi)
+					g.route(l.soundTick, i, ahead, lo, hi)
 				}
 			}
 		}
@@ -227,7 +231,11 @@ func (l *level) route(m *messages) {
 
 // Share one list until a sound misses part of a crowded tile. At
 // that point every chunk still has the same prefix, in arrival order.
-func (g *viewGroup) route(i int, ahead bool, lo, hi geom.ChunkPos) {
+func (g *viewGroup) route(now uint64, i int, ahead bool, lo, hi geom.ChunkPos) {
+	if g.soundTick != now {
+		g.soundTick, g.split = now, false
+		g.events.ahead, g.events.nearby = g.events.ahead[:0], g.events.nearby[:0]
+	}
 	x0, z0 := g.pos.X*tileSide, g.pos.Z*tileSide
 	x1, z1 := x0+tileSide-1, z0+tileSide-1
 	if !g.split {
@@ -258,15 +266,8 @@ func (w *worker) sounds(v *Viewer, m *messages) {
 	if len(m.list) == 0 {
 		return
 	}
-	s := v.soundLists()
-	var local []int
-	if s != nil {
-		local = s.nearby
-		if m == &v.level.ahead {
-			local = s.ahead
-		}
-	}
-	if s == nil || len(local)+len(m.wide) == len(m.list) {
+	local, indexed := v.soundIndices(m == &v.level.ahead)
+	if !indexed || len(local)+len(m.wide) == len(m.list) {
 		w.soundRun(v, m.list)
 		return
 	}
