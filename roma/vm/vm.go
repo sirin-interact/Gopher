@@ -47,16 +47,16 @@ type VM struct {
 
 // WellKnown are the classes, fields and methods of the library that the VM itself uses. They are filled while it boots.
 type WellKnown struct {
-	Object, Class, String, Thread, ThreadGroup, Throwable, Cloneable, Serializable *Class
+	Object, Class, String, Thread, ThreadGroup, Throwable, Cloneable, Serializable  *Class
 	Reference, ClassLoader, MethodHandle, MethodType, MemberName, StackTraceElement *Class
 
 	Prims  [256]*Class // by the letter in descriptors
 	Arrays [256]*Class // arrays of primitive types, by the letter of the element
 
-	StringValue, StringCoder, StringHash                                         uint32
-	ThrowableBacktrace, ThrowableMessage, ThrowableDepth, ThrowableTrace         uint32
-	ClassLoaderField, ClassComponent, ClassModule, ClassData                     uint32
-	ThreadHolder, ThreadEetop, ThreadInterrupted, HolderStatus, HolderPriority   uint32
-	HolderDaemon, HolderGroup, ReferenceReferent, ReferenceQueue, ReferenceNext  uint32
-	ReferenceDiscovered                                                          uint32
+	StringValue, StringCoder, StringHash                                        uint32
+	ThrowableBacktrace, ThrowableMessage, ThrowableDepth, ThrowableTrace        uint32
+	ClassLoaderField, ClassComponent, ClassModule, ClassData                    uint32
+	ThreadHolder, ThreadEetop, ThreadInterrupted, HolderStatus, HolderPriority  uint32
+	HolderDaemon, HolderGroup, ReferenceReferent, ReferenceQueue, ReferenceNext uint32
+	ReferenceDiscovered                                                         uint32
 }

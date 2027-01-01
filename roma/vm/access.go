@@ -19,11 +19,11 @@ func (vm *VM) Class(i uint32) *Class { return (*vm.classes.Load())[i] }
 // Method returns the method with an ID.
 func (vm *VM) Method(id uint32) *Method { return (*vm.methods.Load())[id] }
 
-func (vm *VM) Int(r Ref, off uint32) int32      { return *(*int32)(vm.at(uint32(r) + off)) }
+func (vm *VM) Int(r Ref, off uint32) int32       { return *(*int32)(vm.at(uint32(r) + off)) }
 func (vm *VM) SetInt(r Ref, off uint32, v int32) { *(*int32)(vm.at(uint32(r) + off)) = v }
-func (vm *VM) Byte(r Ref, off uint32) int8      { return *(*int8)(vm.at(uint32(r) + off)) }
+func (vm *VM) Byte(r Ref, off uint32) int8       { return *(*int8)(vm.at(uint32(r) + off)) }
 func (vm *VM) SetByte(r Ref, off uint32, v int8) { *(*int8)(vm.at(uint32(r) + off)) = v }
-func (vm *VM) Short(r Ref, off uint32) int16    { return *(*int16)(vm.at(uint32(r) + off)) }
+func (vm *VM) Short(r Ref, off uint32) int16     { return *(*int16)(vm.at(uint32(r) + off)) }
 func (vm *VM) SetShort(r Ref, off uint32, v int16) {
 	*(*int16)(vm.at(uint32(r) + off)) = v
 }
@@ -31,7 +31,9 @@ func (vm *VM) Long(r Ref, off uint32) int64 { return *(*int64)(vm.at(uint32(r) +
 func (vm *VM) SetLong(r Ref, off uint32, v int64) {
 	*(*int64)(vm.at(uint32(r) + off)) = v
 }
-func (vm *VM) Ref(r Ref, off uint32) Ref { return Ref(atomic.LoadUint32((*uint32)(vm.at(uint32(r) + off)))) }
+func (vm *VM) Ref(r Ref, off uint32) Ref {
+	return Ref(atomic.LoadUint32((*uint32)(vm.at(uint32(r) + off))))
+}
 
 // SetRef writes a reference into an object, with the barrier of the collector.
 func (vm *VM) SetRef(r Ref, off uint32, v Ref) { vm.setRefAt(uint32(r)+off, v) }
