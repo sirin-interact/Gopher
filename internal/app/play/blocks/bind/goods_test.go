@@ -484,6 +484,16 @@ func TestComponentsDecideWhatStacksDo(t *testing.T) {
 
 		me := g.me.Body().Logic.(*entities.Player)
 
+		// Not the name but a component tells what blocks attacks.
+		for _, c := range []struct {
+			name, components string
+			want             bool
+		}{{"shield", "", true}, {"shield", `"!blocks_attacks":{}`, false}, {"stick", "blocks_attacks:{}", true}, {"stick", "", false}} {
+			if got := g.goods.Parries(stack(c.name, c.components)); got != c.want {
+				t.Errorf("%s with {%s} blocks attacks: %v", c.name, c.components, got)
+			}
+		}
+
 		// A lock keeps those out who do not hold its key.
 		opened := func() bool {
 			g.click(at)

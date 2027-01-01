@@ -2,15 +2,16 @@
 
 package gopher.gen;
 
-public record BlockView(int s, int biome, int light, byte[] data) {
+public record BlockView(int s, int biome, int light, byte[] data, int held) {
     static void write(Out out, BlockView v) {
         out.i32(v.s());
         out.i32(v.biome());
         out.u8(v.light());
         out.opt(v.data(), Out::bytes);
+        out.i32(v.held());
     }
 
     static BlockView read(In in) {
-        return new BlockView(in.i32(), in.i32(), in.u8(), in.opt(In::bytes));
+        return new BlockView(in.i32(), in.i32(), in.u8(), in.opt(In::bytes), in.i32());
     }
 }

@@ -36,6 +36,7 @@ type worker struct {
 	trial  bool           // it looks for a place near a trial spawner
 	said   sayings        // what holds in all of that region
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
+	bumped bool           // a vehicle has a collision to report after the workers finish
 
 	places []places.Place  // that somebody looks at
 	spare  []geom.BlockPos // the room of a way that nobody goes
@@ -190,12 +191,39 @@ func moved(e *entity.Entity) tick.Intent {
 	return tick.Intent{Kind: tick.MoveEntity, Local: true, Entity: e.ID}
 }
 
+// The workers only check whether this particular move needs a listener. Commit checks again, in order:
+// one listener can change what the next one would be asked, or take the being away altogether.
+func (s *Entities) airChange(e *entity.Entity) *Mob {
+	if s.hears&Breaths != 0 {
+		if m := bodyOf(e); m != nil && m.Air != m.inhaled {
+			return m
+		}
+	}
+	return nil
+}
+
+func (s *Entities) hop(e *entity.Entity) *Mob {
+	if s.hears&Hops != 0 {
+		if m, ok := e.Logic.(*Mob); ok && m.hopped && (e.Next.Vel.Y > 0 || e.Next.Pos.Y > e.Body.Pos.Y) {
+			return m
+		}
+	}
+	return nil
+}
+
+func (s *Entities) asksMove(e *entity.Entity) bool {
+	return s.hears&Moves != 0 && (e.Next.Pos != e.Body.Pos || e.Next.Rot != e.Body.Rot) && LivingOf(e) != nil && !isPlayer(e)
+}
+
 func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool {
 	e := l.Ents.ByID(in.Entity)
 	if x := missileOf(e); x != nil && !x.told { // whoever hears it is not for workers
 		return false
 	}
-	if s.hears&(Moves|Breaths|Hops) != 0 || s.feeling != nil && drops(e) || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
+	if s.feeling != nil && drops(e) || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
+		return false
+	}
+	if s.hears&(Moves|Breaths|Hops) != 0 && (s.airChange(e) != nil || s.hop(e) != nil || s.asksMove(e)) {
 		return false
 	}
 	s.settle(e)
@@ -205,21 +233,20 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 
 func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	e := l.Ents.ByID(in.Entity)
-	if s.hears&Breaths != 0 {
-		if m := bodyOf(e); m != nil && m.Air != m.inhaled {
-			air := m.Air
-			m.Air = m.inhaled
-			if s.setAir(e, &m.Living, air); !alive(e) {
-				return
-			}
+	if m := s.airChange(e); m != nil {
+		air := m.Air
+		m.Air = m.inhaled
+		if s.setAir(e, &m.Living, air); !alive(e) || s.Level(e) != l {
+			return
 		}
 	}
-	if s.hears&Hops != 0 {
+	if m := s.hop(e); m != nil {
+		m.hopped = false
 		if s.askHop(e); !alive(e) || s.Level(e) != l {
 			return
 		}
 	}
-	if s.hears&Moves != 0 {
+	if s.asksMove(e) {
 		if s.askMove(l, e); !alive(e) || s.Level(e) != l {
 			return
 		}
@@ -342,7 +369,7 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
 	}
 	dst = w.foams(f, dst)
-	if f.caught {
+	if f.caught || f.held {
 		d.fallen = 0
 	}
 	d.fallen += max(e.Body.Pos.Y-e.Next.Pos.Y, 0)

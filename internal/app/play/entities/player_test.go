@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -856,6 +857,7 @@ func TestSavedPlayer(t *testing.T) {
 	p.Inventory.Set(inventorySlots[OffHand], b.stack("egg", 7))
 	p.Held = 4
 	b.SetExperience(p, 7, 5)
+	p.XP.Seed = -5
 	p.Food = Food{Level: 13, Saturation: 2.5, Exhaustion: 1.5, timer: 4}
 	b.SetMode(p, Creative)
 	b.SetMode(p, Adventure)
@@ -896,6 +898,23 @@ func TestSavedPlayer(t *testing.T) {
 	if main, _ := saved.List("Inventory"); main.Len() != 1 || worn.Len() != 2 {
 		t.Errorf("%d items and %d worn ones", main.Len(), worn.Len())
 	}
+}
+
+func TestNewPlayersGetTheSameOffers(t *testing.T) {
+	b := newLab(t, nil)
+	visit := func(saved *nbt.Compound) (seed int32, left *nbt.Compound) {
+		p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+		if saved != nil {
+			b.LoadPlayer(p, saved)
+		}
+		return p.XP.Seed, b.SavePlayer(p)
+	}
+	first, saved := visit(nil)
+	second, saved := visit(saved)
+	third, _ := visit(saved)
+	equal(t, "seed of the first visit", first, int32(0))
+	equal(t, "a seed of its own in the second visit", second != 0, true)
+	equal(t, "seed of the third visit", third, second)
 }
 
 func TestBrokenPlayerFiles(t *testing.T) {
@@ -1532,19 +1551,6 @@ func TestFullAirIsNotTold(t *testing.T) {
 	})
 }
 
-// TestCommandsStopAFall but no other way of getting somewhere does.
-func TestCommandsStopAFall(t *testing.T) {
-	everyVersion(t, func(t *testing.T, b *lab) {
-		for cause, want := range map[string]float64{byCommand: 0, "PLUGIN": -1} {
-			e, _ := b.put("cow", 0.5, 80, 0.5)
-			b.SetVelocity(e, geom.Vec3{X: 0.2, Y: -1})
-			b.Teleport(e, Place{Level: b.level, Pos: geom.Vec3{X: 4.5, Y: 90, Z: 0.5}}, cause)
-			equal(t, "speed after "+cause, e.Body.Vel, geom.Vec3{X: 0.2, Y: want})
-			b.exit(e, entity.Discarded)
-		}
-	})
-}
-
 // TestWarningsAreAlwaysSaved, also of somebody whom no shrieker has warned.
 func TestWarningsAreAlwaysSaved(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
@@ -1553,4 +1559,77 @@ func TestWarningsAreAlwaysSaved(t *testing.T) {
 		equal(t, "is there", ok, true)
 		equal(t, "warnings", number(c, "warning_level", -1), 0)
 	})
+}
+
+// The official 1.21.11 and 26.4.1 end flights in these blocks and in no others.
+func TestLaddersEndFlights(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for _, x := range []struct {
+		at, below string
+		glides    bool
+	}{
+		{"air", "air", true}, {"ladder[facing=north]", "air", false}, {"air", "ladder[facing=north]", true}, {"scaffolding", "air", false}, {"vine[north=true]", "air", true}, {"twisting_vines_plant", "air", true},
+		{"cave_vines_plant", "air", true}, {"cobweb", "air", true}, {"oak_trapdoor[open=true,facing=north]", "ladder[facing=north]", false}, {"oak_trapdoor[open=true,facing=north]", "ladder[facing=south]", true},
+	} {
+		p, _ := b.join("Anna", 0.5, 74.5, 0.5)
+		p.Body.OnGround, p.Next.OnGround = false, false
+		p.Inventory.Set(inventorySlots[Chest], b.stack("elytra", 1))
+		b.pass(1)
+		equal(t, "gliding", b.SetGliding(p, true), true)
+		b.blocks.Fill(0, 74, 0, 0, 74, 0, x.at)
+		b.blocks.Fill(0, 73, 0, 0, 73, 0, x.below)
+		b.pass(1)
+		equal(t, fmt.Sprintf("glides on in %s above %s", x.at, x.below), p.Flag(b.known.flags, flagGliding), x.glides)
+		b.blocks.Fill(0, 73, 0, 0, 74, 0, "air")
+		b.Leave(p)
+	}
+}
+
+// The official 1.21.11 and 26.4.1 know no critical hits by those who climb, or fall through cobwebs and snow.
+func TestCritsWhileSinking(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	b.Look(p.Entity, geom.Rot{Yaw: 180})
+	b.hold(p, "netherite_sword", 1)
+	for name, x := range map[string]struct {
+		at, above string
+		crit      bool
+	}{
+		"air": {"air", "air", true}, "grass": {"short_grass", "short_grass", true}, "bush": {"sweet_berry_bush", "air", false}, "ladder": {"ladder", "ladder", false},
+		"feet on a ladder": {"ladder", "air", false}, "head at a ladder": {"air", "ladder", true}, "vine": {"vine[north=true]", "vine[north=true]", false}, "cobweb": {"cobweb", "cobweb", false},
+		"snow": {"powder_snow", "powder_snow", false}, "trapdoor": {"oak_trapdoor[open=true]", "oak_trapdoor[open=true]", true},
+	} {
+		b.blocks.Fill(0, 64, 2, 0, 66, 2, "air")
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 64.9, Z: 2.5}, false)
+		b.blocks.Fill(0, 64, 2, 0, 64, 2, x.at)
+		b.blocks.Fill(0, 65, 2, 0, 66, 2, x.above)
+		for _, y := range []float64{64.75, 64.6, 64.45} {
+			b.Walk(p, geom.Vec3{X: 0.5, Y: y, Z: 2.5}, false)
+			b.pass(1)
+		}
+		e, m := b.put("cow", 0.5, 64, 0.5)
+		m.Still, p.swung = true, 100
+		m.SetBase(b.known.maxHealth, 100)
+		m.Health = 100
+		b.Attack(p, e)
+		equal(t, name, 100-m.Health, map[bool]float32{true: 12, false: 8}[x.crit])
+		b.exit(e, entity.Discarded)
+		b.SetHealth(p.Entity, 20)
+	}
+}
+
+// The official 1.21.11 and 26.4.1 measure a fall from where the feet leave a ladder.
+func TestFallsFromTheEndOfLadders(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for name, lost := range map[string]float32{"ladder": 2, "vine[north=true]": 2, "air": 8} {
+		b.blocks.Fill(0, 69, 2, 0, 72, 2, name)
+		e, m := b.put("husk", 0.5, 75, 2.5)
+		m.SetBase(b.known.speed, 0)
+		m.SetBase(b.known.maxHealth, 100)
+		m.Health = 100
+		b.until("it lands", 90, func() bool { return e.Body.OnGround })
+		b.pass(1)
+		equal(t, name, 100-m.Health, lost)
+		b.exit(e, entity.Discarded)
+	}
 }

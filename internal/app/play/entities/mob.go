@@ -32,6 +32,8 @@ type Mob struct {
 	shaded   bool       // the sun does it no harm
 	Nature   nature     // what only its species has, such as *Sheep, or nil
 
+	InPeace entity.Verdict // whether it vanishes in peaceful worlds
+
 	Calm geom.Vec3 // its speed before the entities of this tick did anything, noted for those that somebody else moves
 
 	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
@@ -187,7 +189,7 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 }
 
 func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
+	if w.room.difficulty == peaceful && w.s.LeavesPeace(e) {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
 	}
 	if m.kind == nil {
@@ -196,6 +198,8 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
 		return dst
 	}
+	// Even a dozing mob can have a move to settle without breathing or trying to jump.
+	m.inhaled, m.hopped = m.Air, false
 	t := &w.now
 	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: dst}
 	if t.sleeps = m.kind != nil && t.dozes(); !t.sleeps || !t.nap() {
@@ -282,6 +286,9 @@ func (t *thought) live() {
 	if e.Vehicle != 0 {
 		t.bids()
 		t.douses(m.fluids.Water > 0)
+		if !t.sleeps && !m.Dead() && !m.apart() && !m.kind.ghosts {
+			t.cram(w.room.cramming)
+		}
 		return // it goes where its vehicle goes
 	}
 	if fixed {
@@ -318,7 +325,7 @@ func (t *thought) live() {
 	}
 	w.space.Stick(b, &m.ground, w.s.feet(e, &m.Living))
 	f := w.feel(e, &d, speed)
-	m.grip = f.clutch(m.kind.slips)
+	m.grip = w.s.clutch(&m.Living, &f, m.kind.slips)
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
@@ -350,7 +357,7 @@ func (t *thought) live() {
 func (t *thought) hold() {
 	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
-	if t.m.grip = f.clutch(t.m.kind.slips); f.noticed {
+	if t.m.grip = t.w.s.clutch(&t.m.Living, &f, t.m.kind.slips); f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
@@ -377,6 +384,9 @@ func (t *thought) land(f *felt) {
 	t.w.s.clutches(t.w.room.Blocks, &m.Living, b.Pos, f.wet || m.fluids.Water > 0)
 	if !b.OnGround {
 		return
+	}
+	if m.cushion != nil {
+		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil
 	}
 	below := b.Pos
 	below.Y -= sole
@@ -420,11 +430,11 @@ func (t *thought) suffer(rests bool) {
 	if !rests && m.kind.roams != passes && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
-	m.inhaled = m.Air
 	switch {
 	case m.kind.airs != nil && m.kind.airs(t):
 	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):
 		m.Air = min(m.Air+breath, m.MostAir())
+	case m.holdsBreath(&w.s.known):
 	default:
 		if m.Air--; m.Air <= drownsAt {
 			m.Air = 0
@@ -432,7 +442,7 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && t.grants(w.s.says.burns) {
+	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && !inWeb(m.grip) && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && t.grants(w.s.says.burns) {
 		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) && !w.s.soaked(w.room, b) {
 			t.plan(deed{do: feelsTheSun})
 		}
@@ -714,19 +724,20 @@ const (
 
 // crowd pushes a being away from those it overlaps, and hurts it where too many are in one place.
 func (t *thought) crowd() {
-	if t.sleeps || t.m.Dead() || t.m.apart() {
+	if t.sleeps || t.m.Dead() || t.m.apart() || t.m.transfixed() {
 		return
 	}
 	budges := t.w.s.budges(t.w.room, t.e, t.m, t.b)
-	if !budges && (t.m.transfixed() || !t.w.room.set.CrampedClimbers && t.climbs(t.b)) {
-		return
-	}
-	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
+	others, vessels, most, pushed := int32(0), int32(0), t.w.room.cramming, t.w.room.set.Pushes
 	ghost := t.m.kind.ghosts
 	if ghost {
 		most = 0
 	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
+		if isVessel(o) && most > 0 { // they push by themselves
+			vessels++
+			return others < pushed || others+vessels < most
+		}
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
@@ -756,9 +767,16 @@ func (t *thought) crowd() {
 				t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
 			}
 		}
-		return others < max(most, pushed)
+		return others < pushed || others+vessels < most
 	})
-	if most > 0 && others >= most && t.m.mind.dice.below(4) == 0 {
+	if others+vessels >= most {
+		t.cram(most)
+	}
+}
+
+// cram hurts a being now and then while as many others as most are in its place.
+func (t *thought) cram(most int32) {
+	if most > 0 && t.m.mind.dice.below(4) == 0 && t.w.s.cramped(t.w.room, t.e, t.b.Box(), most) {
 		t.hurt(cramming, crampedHit)
 	}
 }
@@ -786,7 +804,7 @@ func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
 
 // cramp hurts a player where too many beings are in one place. Its client moves it out of their way.
 func (s *Entities) cramp(r *room, p *Player) {
-	if s.cramped(r, p, s.mostAround(r)) && s.rand.IntN(4) == 0 {
+	if p.Mode != Spectator && s.cramped(r, p.Entity, p.Body.Box(), s.mostAround(r)) && s.rand.IntN(4) == 0 {
 		s.Hurt(p.Entity, s.Damage(cramming), crampedHit)
 	}
 }
@@ -799,18 +817,27 @@ func (s *Entities) mostAround(r *room) int32 {
 	return s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
 }
 
-func (s *Entities) cramped(r *room, p *Player, most int32) bool {
-	if most <= 0 || p.Mode == Spectator {
+// cramped reports whether so many others are where a being is, such as what it sits in. Those who ride or hold on to a ladder do not count.
+func (s *Entities) cramped(r *room, e *entity.Entity, box geom.AABB, most int32) bool {
+	if most <= 0 {
 		return false
 	}
-	others := int32(0)
-	r.ents.InBox(p.Body.Box(), func(o *entity.Entity) bool {
-		if o != p.Entity && pushes(o) && o.Vehicle != p.ID && (p.Vehicle == 0 || o.Vehicle != p.Vehicle) {
+	others, search := int32(0), r.ents.Around
+	if isPlayer(e) { // between whose turns others move
+		search = r.ents.InBox
+	}
+	search(box, func(o *entity.Entity) bool {
+		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) {
 			others++
 		}
 		return others < most
 	})
 	return others >= most
+}
+
+// hangs reports whether somebody is on a ladder or the like. Spiders do not count as such.
+func (s *Entities) hangs(r *room, e *entity.Entity) bool {
+	return !r.set.CrampedClimbers && s.climbable(r.Blocks, blockAt(e.Body.Pos)) != nil && !s.Types.Info(e.Type).Is("Spider")
 }
 
 // apart returns the push that something at a gets from something at b.

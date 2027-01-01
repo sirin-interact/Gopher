@@ -72,10 +72,18 @@ func (c *Commands) force(src *Source, line *command.Context, on bool) (int, erro
 	if !on {
 		what = "removed"
 	}
+	var fresh []geom.ChunkPos
 	for x := from.X; x <= to.X; x++ {
 		for z := from.Z; z <= to.Z; z++ {
 			if at := (geom.ChunkPos{X: x, Z: z}); c.env.Forced.Force(src.Level, at, on) {
-				n, last = n+1, at
+				n, last, fresh = n+1, at, append(fresh, at)
+			}
+		}
+	}
+	if on && c.env.Reach != nil {
+		for _, at := range fresh { // the next command of a function may already build there
+			if c.env.Reach(src.Level, geom.Vec3{X: float64(at.X)*16 + 8, Z: float64(at.Z)*16 + 8}) != nil {
+				break
 			}
 		}
 	}

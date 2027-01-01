@@ -57,6 +57,26 @@ func TestDozing(t *testing.T) {
 	}
 }
 
+func TestDozingDoesNotRepeatTheLastBreath(t *testing.T) {
+	b := newMeadow(t, drowsy(nil))
+	b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("cow", 34.5, 64, 0.5)
+	m.Stays = true
+	b.pass(20)
+	if (e.Age+int32(e.ID))%napGap == 0 {
+		b.pass(1)
+	}
+	// The breeding cooldown still runs on a tick when the cow skips everything else.
+	m.Growth, m.inhaled, m.hopped = 100, m.Air-1, true
+	listener := &motionListener{}
+	b.env.Listener, b.Entities.hears = listener, Breaths|Hops
+	b.pass(1)
+	equal(t, "cooldown", m.Growth, int32(99))
+	equal(t, "no stale events", listener.heard, "")
+	equal(t, "no jump pending", m.hopped, false)
+	equal(t, "no change of air", m.Air, fullAir)
+}
+
 func TestRaidersDoNotDoze(t *testing.T) {
 	for _, v := range versions {
 		b := newPackLab(t, v, &testSky{})

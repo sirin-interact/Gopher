@@ -84,7 +84,7 @@ func allayKind() *species {
 		costs: path.Airy, voice: "allay", loud: allayLoud, calls: 80, heels: -1,
 		nature: func() nature { return &Allay{} }, act: allayActs,
 	}
-	k.roams, k.wings = flies, &wings{light: true}
+	k.roams, k.wings, k.robed = flies, &wings{light: true}, robedNever
 	k.uses, k.wards, k.wounded, k.sound = allayUses, allayWards, allayFalls, allaySounds
 	return k
 }

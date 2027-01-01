@@ -250,8 +250,11 @@ func TestFlushDoesNotWaitForTheSystem(t *testing.T) {
 			t.Fatalf("only %d bytes are waiting", l.Pending())
 		}
 	}
-	if n.mail.writers > n.Writers {
-		t.Errorf("%d writers", n.mail.writers)
+	n.mail.mu.Lock()
+	writers := n.mail.writers
+	n.mail.mu.Unlock()
+	if writers > n.Writers {
+		t.Errorf("%d writers", writers)
 	}
 	close(gate)
 	for _, c := range clients {
@@ -262,7 +265,7 @@ func TestFlushDoesNotWaitForTheSystem(t *testing.T) {
 	eventually(t, "end of the writers", func() bool {
 		n.mail.mu.Lock()
 		defer n.mail.mu.Unlock()
-		return n.mail.writers == 0 && n.mail.first == nil && n.mail.last == nil
+		return n.mail.writers == 0 && n.mail.ready == (claims{}) && n.mail.collected == (claims{})
 	})
 }
 
@@ -275,8 +278,8 @@ func TestFramesWaitForDispatch(t *testing.T) {
 		return l, c
 	}
 	_, calm := send()
-	if n.mail.writers != 0 || n.mail.waiting != 1 {
-		t.Fatalf("%d writers for %d groups before the end of the phase", n.mail.writers, n.mail.waiting)
+	if n.mail.writers != 0 || n.mail.collected.waiting != 1 {
+		t.Fatalf("%d writers for %d links before the end of the phase", n.mail.writers, n.mail.collected.waiting)
 	}
 	n.Dispatch()
 	calm.wantPayload(t, 1, 100)
@@ -334,7 +337,7 @@ func TestQueueWithoutFlushIsLimited(t *testing.T) {
 			add(l)
 		}
 		wantReason(t, l.reason(), errFlood)
-		if l.tick != nil || l.side != nil {
+		if l.tick.size() != 0 || l.side != nil {
 			t.Errorf("%s: a closed link keeps its buffers", name)
 		}
 	}
@@ -545,13 +548,14 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 		sent := int64(0)
 		tick := func() {
 			for _, l := range links {
-				for range 10 {
-					l.Queue(small)
+				l.Queue(small)
+				for range 9 {
+					port.QueueShared(l, small)
 				}
-				l.Queue(large)
+				port.QueueShared(l, large)
 				l.QueueOwn(own)
 				l.QueueChat(chat, nil)
-				sent += int64(len(l.(*link).tick.B))
+				sent += int64(l.(*link).tick.size())
 			}
 			n.flushNow(links)
 			for arrived.Load() < sent {
@@ -583,8 +587,8 @@ func BenchmarkQueue(b *testing.B) {
 	f.B = append(f.B, payload(n, 0, 230)...)
 	b.ReportAllocs()
 	for b.Loop() {
-		if l.Queue(f); len(l.tick.B) > 12_000 {
-			l.tick.B = l.tick.B[:0]
+		if l.Queue(f); l.tick.size() > 12_000 {
+			l.tick.tail.B = l.tick.tail.B[:0]
 		}
 	}
 }
@@ -596,8 +600,8 @@ func BenchmarkQueueChat(b *testing.B) {
 	f.B = append(f.B, chatFrame(n, strings.Repeat("hello ", 100))...)
 	b.ReportAllocs()
 	for b.Loop() {
-		if l.QueueChat(f, nil); len(l.tick.B) > 12_000 {
-			l.tick.B = l.tick.B[:0]
+		if l.QueueChat(f, nil); l.tick.size() > 12_000 {
+			l.tick.tail.B = l.tick.tail.B[:0]
 		}
 	}
 }
@@ -659,19 +663,25 @@ func TestFailedSendReleasesClaim(t *testing.T) {
 		l, _ := linked(t, n, false)
 		l.raw = failedSend{l.raw}
 		l.QueueOwn(payload(n, 1, 140))
-		f := l.collect()
+		if !l.collect() {
+			t.Fatal("first write was not claimed")
+		}
 		l.QueueOwn(payload(n, 2, 100))
-		if l.collect() != nil {
+		if l.collect() {
 			t.Fatal("two writers")
+		}
+		var partial *buf.Frame
+		if tc.partial {
+			partial = l.prepare()
 		}
 		if tc.dropped {
 			l.fail(errSlow)
 		}
 		if tc.partial {
 			l.conn.Close()
-			l.catchUp(f, 1)
+			l.catchUp(partial, 1)
 		} else {
-			l.write(f)
+			l.write()
 		}
 		if tc.dropped && l.cause != errSlow {
 			t.Fatalf("original failure replaced by %v", l.cause)

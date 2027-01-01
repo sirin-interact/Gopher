@@ -16,6 +16,87 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+type motionListener struct {
+	Quiet
+	heard string
+}
+
+func (l *motionListener) Breathing(_ *entity.Entity, air *int32) bool {
+	l.heard += "air"
+	*air = 42
+	return true
+}
+
+func (l *motionListener) Hopping(*entity.Entity) bool {
+	l.heard += "hop"
+	return false
+}
+
+func (l *motionListener) Moving(_ *entity.Entity, _, to *Place) bool {
+	l.heard += "move"
+	to.Pos.Z++
+	return true
+}
+
+func TestOnlyMovesWithSomethingToTellWaitForCommit(t *testing.T) {
+	listener := &motionListener{}
+	b := newMeadow(t, func(env *Env) { env.Listener = listener })
+	const all = Moves | Breaths | Hops
+	check := func(what string, e *entity.Entity, wants Frequent, local bool, heard string) {
+		t.Helper()
+		b.Entities.hears, listener.heard = wants, ""
+		age, was := e.Age, e.Body
+		in := moved(e)
+		applied := b.applyMove(nil, b.level, &in)
+		equal(t, what+" on worker", applied, local)
+		equal(t, what+" worker callbacks", listener.heard, "")
+		if !applied {
+			equal(t, what+" before commit", e.Body, was)
+			equal(t, what+" age before commit", e.Age, age)
+			b.commitMove(nil, b.level, &in)
+		}
+		equal(t, what+" after commit", listener.heard, heard)
+		equal(t, what+" age", e.Age, age+1)
+		equal(t, what+" settled", e.Body, e.Next)
+	}
+	item := b.drop("stone", 1, 0.5, 64, 0.5)
+	item.Next.Pos.X++
+	check("item", item, all, true, "")
+	boat := b.launch("oak_boat", 5.5, 64, 5.5)
+	boat.Next.Rot.Yaw++
+	check("boat", boat, all, true, "")
+
+	e, m := b.put("cow", 2.5, 64, 2.5)
+	m.inhaled = m.Air
+	e.Next.Vel.X++
+	check("only speed", e, all, true, "")
+	e.Next.Pos.X++
+	check("walk without move listener", e, Breaths|Hops, true, "")
+	m.hopped = true
+	check("blocked jump", e, Hops, true, "")
+	e.Next.Rot.Yaw++
+	check("turn", e, Moves, false, "move")
+	equal(t, "listener changed the destination", e.Body.Pos.Z, 3.5)
+	m.Air--
+	check("breath at rest", e, Breaths, false, "air")
+	equal(t, "listener changed the air", m.Air, 42)
+	m.inhaled = m.Air
+	m.hopped, e.Next.Vel.Y = true, 1
+	check("upward speed", e, Hops, false, "hop")
+	equal(t, "no upward speed after cancellation", e.Body.Vel.Y, 0)
+	m.hopped, e.Next.Pos.Y = true, e.Body.Pos.Y+1
+	m.Air--
+	check("cancelled jump leaves no move", e, all, false, "airhop")
+	equal(t, "back on the ground", e.Body.Pos.Y, 64)
+	m.inhaled, m.hopped = m.Air, true
+	m.Air--
+	e.Next.Vel.Y, e.Next.Pos.X = 1, 4
+	check("all three", e, all, false, "airhopmove")
+	e.Next.Pos.X = 16
+	check("crossing chunks", e, 0, false, "")
+	equal(t, "moved in the index", b.rooms[0].ents.InChunk(geom.ChunkPos{X: 1})[0], e)
+}
+
 // closeEnough is how far a position may be from the recorded one.
 const closeEnough = 1e-6
 

@@ -57,7 +57,8 @@ public final class EventSamples {
             Map.entry("EntityTransform.id", "slime"), Map.entry("VehicleDestroy.id", "minecart"),
             Map.entry("LightningStrike.id", "lightning_bolt"), Map.entry("EntityZap.bolt", "lightning_bolt"),
             Map.entry("PlayerExperience.orb", "experience_orb"), Map.entry("Cloud.id", "area_effect_cloud"),
-            Map.entry("EntitySheds.it", "item"), Map.entry("VehicleBump.id", "minecart"), Map.entry("VehicleTick.id", "minecart"),
+            Map.entry("EntitySheds.it", "item"), Map.entry("VehicleEntityCollision.id", "minecart"),
+            Map.entry("VehicleBlockCollision.id", "minecart"), Map.entry("VehicleTick.id", "minecart"),
             Map.entry("OrbMerge.id", "experience_orb"), Map.entry("OrbMerge.into", "experience_orb"),
             Map.entry("BlockDrops.items", "item"), Map.entry("TargetHit.id", "arrow"),
             Map.entry("Cloud.potion", "lingering_potion"), Map.entry("ItemFate.id", "item"), Map.entry("ItemFate.into", "item"),
@@ -81,7 +82,7 @@ public final class EventSamples {
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */
     private static final Map<String, int[]> KINDS = Map.of("Animal", new int[] {0, 1, 2, 3}, "PlayerExperience", new int[] {0},
-            "Cook", new int[] {0, 2}, "BodyCount", new int[] {0, 1}, "SlimeHops", new int[] {0, 1, 2, 3}, "WitchPotion", new int[] {0, 1, 2});
+            "Cook", new int[] {0, 2}, "SlimeHops", new int[] {0, 1, 2, 3}, "WitchPotion", new int[] {0, 1, 2});
     /** Blocks that an event is about. Everywhere else it is stone. */
     private static final Map<String, Material> BLOCKS = Map.ofEntries(Map.entry("SignChange", Material.OAK_SIGN),
             Map.entry("PlayerBedEnter", Material.RED_BED), Map.entry("BlockDispense", Material.DISPENSER),

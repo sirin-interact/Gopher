@@ -37,6 +37,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/session"
@@ -112,7 +113,8 @@ func prepareKit(version string) (*kit, error) {
 	return k, k.load()
 }
 
-// buildProgram makes the server, and with the program of the plugin host one that runs plugins.
+// buildProgram makes the server, and with the program of the plugin host one that runs plugins. With go test -race it looks for
+// races as well.
 func buildProgram() (program string, err error) {
 	if prepared.dir, err = os.MkdirTemp("", "gopher-endtoend"); err != nil {
 		return "", err
@@ -121,7 +123,10 @@ func buildProgram() (program string, err error) {
 	if runtime.GOOS == "windows" {
 		program += ".exe"
 	}
-	args := []string{"build", "-tags", "endtoend"}
+	args, tags := []string{"build"}, "endtoend"
+	if race.Enabled {
+		args, tags = append(args, "-race"), tags+",arenaheap"
+	}
 	if jar := hostProgram(); jar != "" {
 		here, err := os.Getwd()
 		if err != nil {
@@ -134,9 +139,9 @@ func buildProgram() (program string, err error) {
 		if err != nil {
 			return "", err
 		}
-		args = []string{"build", "-tags", "endtoend,release", "-overlay", program + ".json"}
+		args, tags = append(args, "-overlay", program+".json"), tags+",release"
 	}
-	if out, err := exec.Command("go", append(args, "-o", program, ".")...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", append(args, "-tags", tags, "-o", program, ".")...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %w\n%s", err, out)
 	}
 	return program, nil
@@ -323,11 +328,17 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 // launch does not wait until the server is ready. The version is only given when the world does not decide for it.
 func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
-	r := &running{T: t, kit: k, cmd: exec.Command(k.program, append([]string{"nogui"}, k.args...)...), ended: make(chan struct{}), transcript: &transcript{more: make(chan struct{})}}
+	cmd := exec.Command(k.program, append([]string{"nogui"}, k.args...)...)
 	if saved, _, err := migrate.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
-		r.cmd.Args = append(r.cmd.Args, "--minecraft", k.version)
+		cmd.Args = append(cmd.Args, "--minecraft", k.version)
 	}
-	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), environment...)
+	return k.run(t, cmd)
+}
+
+func (k *kit) run(t *testing.T, cmd *exec.Cmd) *running {
+	t.Helper()
+	r := &running{T: t, kit: k, cmd: cmd, ended: make(chan struct{}), transcript: &transcript{more: make(chan struct{})}}
 	r.cmd.Stdout, r.cmd.Stderr = r, r
 	k.apart(r.cmd)
 	var err error
@@ -344,6 +355,9 @@ func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Cleanup(func() {
 		_ = r.cmd.Process.Kill()
 		<-r.ended
+		if strings.Contains(r.output(), "WARNING: DATA RACE") {
+			t.Error("the server has a data race")
+		}
 		if t.Failed() {
 			t.Logf("the server said:\n%s", r.output())
 		}

@@ -28,6 +28,8 @@ type Hold interface {
 	Take(i int, n int32) item.Stack
 	// Retire empties it for good and returns what was in it. Whoever still holds it can neither take nor put.
 	Retire() []item.Stack
+	// Abandon is Retire without anybody getting what was in it, except that plugins go on seeing it.
+	Abandon()
 	Watch(f func(slot int))
 	Read(*nbt.List)
 	Write() *nbt.List
@@ -248,7 +250,8 @@ func (s *Entities) Handles(p *Player, e *entity.Entity) bool {
 	return alive(e) && alive(p.Entity) && s.roomOf(e) == s.roomOf(p.Entity) && s.gapTo(p, e) <= p.Value(s.known.entityReach)+cargoReach
 }
 
-// empty empties a vehicle that goes. Whoever looks into it can take nothing any more. What it carried drops when it was destroyed.
+// empty empties a vehicle that goes. Whoever looks into it can take nothing any more. What it carried drops when it was destroyed, since 26.4
+// only where entities drop something.
 func (s *Entities) empty(e *entity.Entity, l *tick.Level, why entity.Removal) {
 	x := cargoOf(e)
 	if x == nil || why == entity.ChangedWorld {
@@ -260,7 +263,7 @@ func (s *Entities) empty(e *entity.Entity, l *tick.Level, why entity.Removal) {
 	}
 	x.hold.Watch(nil)
 	list := x.hold.Retire()
-	if !broken {
+	if !broken || s.data.Version.Protocol >= protocol26_4 && !s.rule(l, "minecraft:entity_drops") {
 		return
 	}
 	for _, st := range list {

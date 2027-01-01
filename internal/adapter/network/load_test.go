@@ -291,7 +291,7 @@ func testCrowd(t *testing.T, c crowd) {
 			group := links[item*perItem : min(len(links), (item+1)*perItem)]
 			for _, l := range group {
 				for _, f := range frames {
-					l.Queue(f)
+					port.QueueShared(l, f)
 				}
 			}
 			n.Flush(worker, group)

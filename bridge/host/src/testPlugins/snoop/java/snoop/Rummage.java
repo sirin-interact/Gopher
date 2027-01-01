@@ -27,6 +27,7 @@ import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
@@ -245,7 +246,7 @@ final class Rummage {
         invoke(invoke(chunk, "getBlockEntity", place), "setItem", 1,
                 invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.APPLE, 2)));
         for (int i = 0; i < 16; i++) {
-            invoke(chunk, "setBiome", i & 3, 2, i >> 2, invoke(CRAFT + "block.CraftBiome", "bukkitToMinecraftHolder", Biome.DESERT));
+            invoke(chunk, i % 2 == 0 ? "setBiome" : "setNoiseBiome", i & 3, 2, i >> 2, invoke(CRAFT + "block.CraftBiome", "bukkitToMinecraftHolder", Biome.DESERT));
         }
     }
 
@@ -276,6 +277,19 @@ final class Rummage {
         expect("The tick", Bukkit.getCurrentTick(), server.getField("currentTick").get(null));
         Object numbers = Class.forName(CRAFT + "util.CraftMagicNumbers").getField("INSTANCE").get(null);
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
+        if (List.of("1.21.11", "26.1.2", "26.2").contains(Bukkit.getMinecraftVersion())) { // later ones only have CraftItemStack
+            ItemStack apples = new ItemStack(Material.APPLE, 3);
+            Object official = invoke("net.minecraft.world.item.ItemStack", "fromBukkitCopy", apples);
+            for (String way : new String[] {"asBukkitCopy", "asBukkitMirror", "getBukkitStack"}) {
+                expect("The item by " + way, apples, invoke(official, way));
+            }
+        }
+        if (List.of("1.21.11", "26.1.2").contains(Bukkit.getMinecraftVersion())) { // later ones read items in another way
+            Object saved = invoke("net.minecraft.nbt.TagParser", "parseCompoundFully", "{id:\"minecraft:apple\",count:3,DataVersion:"
+                    + Bukkit.getUnsafe().getDataVersion() + "}");
+            expect("The item that was saved", new ItemStack(Material.APPLE, 3),
+                    numbers.getClass().getDeclaredMethod("deserializeItem", saved.getClass()).invoke(numbers, saved));
+        }
 
         recipe(level);
         display(chest.getLocation());
@@ -657,6 +671,11 @@ final class Rummage {
         expect("Whether it is itself", true, invoke(state, "is", invoke(state, "getBlock")));
         Object chunk = invoke(level, "getChunkIfLoaded", position);
         expect("The place of the chunk", block.getX() >> 4, chunk.getClass().getField("locX").get(chunk));
+        for (String kind : new String[] {"ChunkAccess", "LevelChunk"}) {
+            Class<?> type = Class.forName("net.minecraft.world.level.chunk." + kind);
+            expect("The same chunk as " + kind, true, Arrays.stream(level.getClass().getMethods())
+                    .anyMatch(method -> method.getName().equals("getChunkIfLoadedImmediately") && method.getReturnType() == type));
+        }
         Object ranges = level.getClass().getField("spigotConfig").get(level);
         expect("The view distance", block.getWorld().getViewDistance(), ranges.getClass().getField("viewDistance").get(ranges));
         expect("The range of the player", ranges.getClass().getField("playerTrackingRange").get(ranges),
@@ -683,6 +702,10 @@ final class Rummage {
         Object people = invoke(invoke(invoke(level, "getServer"), "services"), "nameToIdCache");
         expect("Somebody who was here", player.getUniqueId(), invoke(invoke(people, "getIfCached", player.getName()), "id"));
         expect("Whether nobody was here", true, invoke(people, "getIfCached", "Nobody_9") == null);
+        Object bank = make("net.minecraft.server.players.NameAndId", new UUID(1, 2), "town-rome");
+        OfflinePlayer town = (OfflinePlayer) Class.forName(CRAFT + "CraftOfflinePlayer")
+                .getDeclaredConstructor(Class.forName(CRAFT + "CraftServer"), bank.getClass()).newInstance(Bukkit.getServer(), bank);
+        expect("The account of a town", "town-rome " + new UUID(1, 2), town.getName() + ' ' + town.getUniqueId());
         Object session = invoke(invoke(invoke(level, "getServer"), "services"), "sessionService");
         expect("The textures of an account without any", true, invoke(session, "getPackedTextures", account) == null);
         boolean isThere = false;

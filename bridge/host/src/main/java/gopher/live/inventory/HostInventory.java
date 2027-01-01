@@ -48,6 +48,8 @@ public abstract class HostInventory extends SlotInventory {
     private final Mirrors.Handles handles = new Mirrors.Handles();
     /** Where the items are when the core does not have them, or null. */
     private SlotSource source;
+    /** The content at the end, once the player to whom it belongs has left. */
+    private volatile List<HostStack> last;
 
     /** Plugins look for this field in the class of all inventories. */
     public abstract void field$inventory(Object container);
@@ -75,6 +77,16 @@ public abstract class HostInventory extends SlotInventory {
             container = NamedContainer.of(title, info.size());
             field$inventory(container);
         }
+    }
+
+    /** Reads what plugins may still ask for after the core has forgotten the inventory. */
+    public final void remember() {
+        last = readAll();
+    }
+
+    private HostStack atTheEnd(int slot) {
+        List<HostStack> known = last;
+        return known == null ? Stacks.empty() : known.get(slot).clone();
     }
 
     /** The core does not say to whom the crafting grid beside the inventory of a player belongs. */
@@ -275,7 +287,10 @@ public abstract class HostInventory extends SlotInventory {
             return source.read(slot);
         }
         Item item = Live.onServerThread() ? ITEMS.read(id(), slot, () -> ask(Live.core()::invAll, List.of())) : null;
-        return Stacks.fromWire(item != null ? item : ask(number -> Live.core().invGet(number, slot), Item.EMPTY));
+        if (item == null) {
+            item = ask(number -> Live.core().invGet(number, slot), null);
+        }
+        return item != null ? Stacks.fromWire(item) : atTheEnd(slot);
     }
 
     @Override
@@ -306,8 +321,9 @@ public abstract class HostInventory extends SlotInventory {
             }
             return all;
         }
-        for (Item item : ask(Live.core()::invAll, Collections.nCopies(getSize(), Item.EMPTY))) {
-            all.add(Stacks.fromWire(item));
+        List<Item> items = ask(Live.core()::invAll, null);
+        for (int i = 0; i < (items == null ? getSize() : items.size()); i++) {
+            all.add(items == null ? atTheEnd(i) : Stacks.fromWire(items.get(i)));
         }
         return all;
     }

@@ -54,8 +54,26 @@ type Entity struct {
 	Seen     bool // its id crossed the bridge, so the JVM must be told when it goes
 	Still    bool // a plugin moves it, so its logic rests
 	Alight   bool // it looks as if it was on fire
+	Friction Verdict
 	Removed  Removal
 }
+
+// Keeps returns the share of its speed that an entity has left where the air or the ground leaves it the given one.
+func (e *Entity) Keeps(share float64) float64 {
+	if e.Friction == Never {
+		return 1
+	}
+	return share
+}
+
+// Verdict is what a plugin says instead of the game. It has the order of TriState in the plugin API.
+type Verdict uint8
+
+const (
+	Unsaid Verdict = iota
+	Never
+	Always
+)
 
 type Removal uint8
 

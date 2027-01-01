@@ -82,7 +82,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 		return false
 	}
 	f := s.feel(sp, newWay(e.Body.Size, e.Body.Pos, e.Body.Pos, geom.Vec3{}), l.Fallen)
-	if f.noticed = false; f != (felt{}) || e.Body.OnGround && !sneaks && s.heat(sp, e.Body.Pos) > 0 || s.finds(r, p) || s.jostled(r, p) || s.cramped(r, p, r.around) || !s.fits(sp, p, pose) {
+	if f.noticed = false; f != (felt{}) || e.Body.OnGround && !sneaks && s.heat(sp, e.Body.Pos) > 0 || s.finds(r, p) || s.jostled(r, p) || p.Mode != Spectator && s.cramped(r, p.Entity, e.Body.Box(), r.around) || !s.fits(sp, p, pose) {
 		return false
 	}
 
@@ -109,7 +109,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 
 // finds reports whether there is something that a player may pick up.
 func (s *Entities) finds(r *room, p *Player) (found bool) {
-	r.ents.Others(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
+	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
 		found = gathers(e)
 		return !found
 	})

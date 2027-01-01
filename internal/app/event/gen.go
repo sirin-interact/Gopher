@@ -173,13 +173,15 @@ const (
 	KindPortalExit              Kind = 387
 	KindPortalReady             Kind = 388
 	KindSpawnPlan               Kind = 389
-	KindVehicleBump             Kind = 390
+	KindVehicleEntityCollision  Kind = 390
 	KindVehicleTick             Kind = 391
-	KindBodyCount               Kind = 392
+	KindEntityAirChange         Kind = 392
 	KindEntityMove              Kind = 393
 	KindInsideBlock             Kind = 394
 	KindOrbMerge                Kind = 395
 	KindPoseChange              Kind = 396
+	KindArrowBodyCount          Kind = 397
+	KindVehicleBlockCollision   Kind = 398
 	KindTimeSkips               Kind = 399
 	KindSpawnMoved              Kind = 400
 	KindLootMade                Kind = 401
@@ -2100,17 +2102,15 @@ type SpawnPlan struct { // event 389
 
 func (*SpawnPlan) Kind() Kind { return KindSpawnPlan }
 
-type VehicleBump struct { // event 390
+type VehicleEntityCollision struct { // event 390
 	Cancel
 	ID     int32
-	Block  geom.BlockPos
 	Other  int32
-	V      geom.Vec3
 	Takes  bool // mut
 	Pushes bool // mut
 }
 
-func (*VehicleBump) Kind() Kind { return KindVehicleBump }
+func (*VehicleEntityCollision) Kind() Kind { return KindVehicleEntityCollision }
 
 type VehicleTick struct { // event 391
 	ID int32
@@ -2118,16 +2118,13 @@ type VehicleTick struct { // event 391
 
 func (*VehicleTick) Kind() Kind { return KindVehicleTick }
 
-type BodyCount struct { // event 392
+type EntityAirChange struct { // event 392
 	Cancel
-	ID   int32
-	What uint8
-	Was  int32
-	Now  int32 // mut
-	Anew bool
+	ID  int32
+	Now int32 // mut
 }
 
-func (*BodyCount) Kind() Kind { return KindBodyCount }
+func (*EntityAirChange) Kind() Kind { return KindEntityAirChange }
 
 type EntityMove struct { // event 393
 	Cancel
@@ -2161,6 +2158,24 @@ type PoseChange struct { // event 396
 }
 
 func (*PoseChange) Kind() Kind { return KindPoseChange }
+
+type ArrowBodyCount struct { // event 397
+	Cancel
+	ID   int32
+	Was  int32
+	Now  int32 // mut
+	Anew bool
+}
+
+func (*ArrowBodyCount) Kind() Kind { return KindArrowBodyCount }
+
+type VehicleBlockCollision struct { // event 398
+	ID    int32
+	Block geom.BlockPos
+	V     geom.Vec3
+}
+
+func (*VehicleBlockCollision) Kind() Kind { return KindVehicleBlockCollision }
 
 type TimeSkips struct { // event 399
 	Cancel

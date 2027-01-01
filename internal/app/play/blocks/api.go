@@ -13,12 +13,27 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Set changes a block for a plugin. Without physics neither the block nor its neighbours react. What a container held
-// vanishes, plugins that restore blocks would double it otherwise. It reports false when nothing changed.
+// Set changes a block. Without physics neither the block nor its neighbours react. What a container held vanishes. It reports false when nothing
+// changed.
 func (b *Blocks) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
-	how := notify | sealed
-	if !physics {
-		how = rigid | unplaced | sealed
+	return b.replace(l, at, s, physics, sealed)
+}
+
+// SetByPlugin is Set for a plugin. From 26.2 on a container drops what it held, also without physics.
+func (b *Blocks) SetByPlugin(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
+	if b.data.Version.Protocol >= pluginsSpill {
+		return b.replace(l, at, s, physics, 0)
+	}
+	return b.Set(l, at, s, physics)
+}
+
+const pluginsSpill = 776 // that of 26.2
+
+func (b *Blocks) replace(l *tick.Level, at geom.BlockPos, s registry.State, physics bool, how change) bool {
+	if physics {
+		how |= notify
+	} else {
+		how |= rigid | unplaced
 	}
 	return b.of(l).set(at, s, how)
 }
@@ -111,11 +126,12 @@ func (b *Blocks) Finish(l *tick.Level, places []geom.BlockPos) {
 // Break destroys a block for a command, with drops.
 func (b *Blocks) Break(l *tick.Level, at geom.BlockPos) bool { return b.of(l).destroy(at, true) }
 
-// Notify lets the neighbours react to a block that was put down by Place.
+// Notify lets the neighbours react to a block that was put down by Place. Unlike after other changes they hear of the new block, not of the old one.
 func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 	lvl := b.of(l)
-	lvl.around(at, b.table.Block(old), noFace)
-	if s := lvl.get(at); b.table.Any(old, registry.AnalogOutput) || b.table.Any(s, registry.AnalogOutput) {
+	s := lvl.get(at)
+	lvl.around(at, b.table.Block(s), noFace)
+	if b.table.Any(old, registry.AnalogOutput) || b.table.Any(s, registry.AnalogOutput) {
 		lvl.measured(at, b.table.Block(s))
 	}
 }
@@ -162,6 +178,14 @@ func (b *Blocks) Inventories(l *tick.Level, at geom.BlockPos, whole bool) (list 
 		}
 	}
 	return list
+}
+
+// Held returns what the container at a place holds, without a look at loot that still waits, or nil.
+func (b *Blocks) Held(l *tick.Level, at geom.BlockPos) Inventory {
+	if d := b.of(l).peek(at); d != nil {
+		return d.Inventory
+	}
+	return nil
 }
 
 // Machine returns what works in a block, or nil.

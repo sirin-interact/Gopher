@@ -155,7 +155,7 @@ func TestRandomPlay(t *testing.T) {
 					p.screen.Open(p.screen.CraftingTable(container.Station{}), text.Text{})
 				}
 			case 13:
-				p.screen.Close(container.Disconnected)
+				p.screen.Leave()
 				saved = s.leave(p)
 			case 14, 15:
 				more := []string{"", drawn, `,"parent":"` + string(some(s.Advancements())) + `"` + drawn}[rnd.IntN(3)]

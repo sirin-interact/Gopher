@@ -2,3 +2,9 @@
 
 was net.minecraft.world.entity.UpdateInterval int
 without net.minecraft.commands.CommandSourceStack$NamesProvider
+
+in net.minecraft.world.item.ItemStack
+static net.minecraft.world.item.ItemStack fromBukkitCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
+org.bukkit.inventory.ItemStack asBukkitCopy() = Bridges.fromOfficial
+org.bukkit.inventory.ItemStack asBukkitMirror() = Bridges.mirror
+org.bukkit.inventory.ItemStack getBukkitStack() = Bridges.mirror

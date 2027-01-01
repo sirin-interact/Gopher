@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func near(a, b geom.Vec3) bool { return a.Minus(b).Squared() < 1e-12 }
@@ -261,6 +263,43 @@ func TestBadMovesEndTheSession(t *testing.T) {
 	}
 }
 
+// TestForgivenMovesToNoNumber: a plugin may let somebody stay who sends such a move, but nobody goes there.
+func TestForgivenMovesToNoNumber(t *testing.T) {
+	for _, follows := range []bool{false, true} {
+		r := newRig(t, nil)
+		c := r.ready("Steve")
+		before, asked := c.Body().Body, 0
+		r.plugin.kicking = func(_ *Player, why *text.Text) bool { asked++; return plainText(*why) != badMove }
+		if follows {
+			r.plugin.moving = func(_ *Player, to *Place) bool {
+				if !finite(to.Pos.X, to.Pos.Y, to.Pos.Z, float64(to.Rot.Yaw), float64(to.Rot.Pitch)) {
+					t.Errorf("plugins hear of a move to %+v", to)
+				}
+				return true
+			}
+		}
+		for _, m := range []in.Move{
+			{Pos: geom.Vec3{X: math.NaN(), Y: 64, Z: 8}, HasPos: true, OnGround: true},
+			{Pos: geom.Vec3{X: 8, Y: math.Inf(1), Z: 8}, HasPos: true},
+			{Rot: geom.Rot{Yaw: float32(math.NaN())}, HasRot: true, OnGround: true},
+			{Pos: geom.Vec3{X: 8, Y: 64, Z: 8}, Rot: geom.Rot{Pitch: float32(math.Inf(-1))}, HasPos: true, HasRot: true, OnGround: true},
+		} {
+			if err := c.PushMove(m); err != nil {
+				t.Fatal(err)
+			}
+			c.push(in.TickEnd{})
+			r.step()
+		}
+		if now := c.Body().Body; c.Gone() || asked != 4 || now.Pos != before.Pos || now.Rot != before.Rot {
+			t.Errorf("gone %v after %d questions, at %v with %v", c.Gone(), asked, now.Pos, now.Rot)
+		}
+		c.moveTo(9, 64, 8)
+		if r.step(); c.pos() != (geom.Vec3{X: 9, Y: 64, Z: 8}) {
+			t.Errorf("afterwards the player stays at %v", c.pos())
+		}
+	}
+}
+
 func TestMovesCountOnceTheWorldIsShown(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.join("Steve")
@@ -364,6 +403,76 @@ func TestMovementInboxStillWalksAhead(t *testing.T) {
 	}
 }
 
+func TestWorkersStopAtTheFirstMoveThatNeedsAListener(t *testing.T) {
+	r := newRig(t, nil)
+	a, b := r.ready("Alex"), r.ready("Steve")
+	a.body.Body.OnGround, b.body.Body.OnGround = true, true
+	r.strict = true
+	start := a.pos()
+	near, far := start, start
+	near.X += 1.0 / 16 // exactly the distance below which moves accumulate
+	far.X += 1.0 / 8
+	var heard []Place
+	r.plugin.moving = func(p *Player, to *Place) bool {
+		if p != a.Player || p.body.Body.Pos != near {
+			t.Errorf("the listener sees %s at %v", p.Login(), p.body.Body.Pos)
+		}
+		heard = append(heard, *to)
+		return false
+	}
+	a.moveTo(near.X, near.Y, near.Z)
+	if err := a.PushMove(in.Move{Pos: far, HasPos: true, OnGround: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.push(in.TickEnd{}, in.Swing{})
+	b.push(in.Move{HasRot: true, Rot: geom.Rot{Yaw: 10}, OnGround: true}, in.TickEnd{})
+	for i := range r.Items(&r.tick) {
+		r.Ahead(&r.tick, 0, i)
+	}
+	if len(heard) != 0 || a.pos() != near || a.walk.told != start || len(a.rest) != 3 || a.walk.steps != 0 {
+		t.Fatalf("before the turn: heard %v, at %v, told %v, rest %v, steps %d", heard, a.pos(), a.walk.told, a.rest, a.walk.steps)
+	}
+	if b.Body().Body.Rot.Yaw != 10 || b.begun || b.walk.toldAngle.Yaw != 0 {
+		t.Fatalf("the other player did not finish on the worker: %+v", b.walk)
+	}
+	r.Run(&r.tick)
+	if len(heard) != 1 || heard[0].Pos != far || a.pos() != near || a.walk.told != near || a.walk.pending == 0 || a.Gone() {
+		t.Fatalf("after cancellation: heard %v, at %v, walk %+v", heard, a.pos(), a.walk)
+	}
+	// A further turn crosses the threshold even though it is small by itself.
+	r.plugin.moving = func(p *Player, to *Place) bool {
+		heard = append(heard, *to)
+		return true
+	}
+	b.push(in.Move{HasRot: true, Rot: geom.Rot{Yaw: 11}, OnGround: true}, in.TickEnd{})
+	r.step()
+	if len(heard) != 2 || heard[1].Rot.Yaw != 11 || b.walk.toldAngle.Yaw != 11 {
+		t.Fatalf("after turning: heard %v, walk %+v", heard, b.walk)
+	}
+}
+
+func TestWorkersLeaveTickEndHandlersInOrder(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.body.Body.OnGround = true
+	var at []float64
+	Handle(r.Service, func(p *Player, _ in.TickEnd) {
+		at = append(at, p.Body().Body.Pos.X)
+	})
+	c.moveTo(9, 64, 8)
+	c.moveTo(10, 64, 8)
+	for i := range r.Items(&r.tick) {
+		r.Ahead(&r.tick, 0, i)
+	}
+	if len(at) != 0 || c.pos().X != 9 || len(c.rest) != 3 {
+		t.Fatalf("before the turn: heard %v, at %v, rest %v", at, c.pos(), c.rest)
+	}
+	r.Run(&r.tick)
+	if !slices.Equal(at, []float64{9, 10}) || c.walk.steps != 0 {
+		t.Fatalf("after the turn: heard %v, steps %d", at, c.walk.steps)
+	}
+}
+
 func TestWalkingDoesNotAllocate(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector allocates")
@@ -383,6 +492,48 @@ func TestWalkingDoesNotAllocate(t *testing.T) {
 	if n := testing.AllocsPerRun(100, walk); n != 0 || c.Gone() || c.pos().X != 8 {
 		t.Errorf("%v allocations, gone %v, at %v", n, c.Gone(), c.pos())
 	}
+}
+
+// One in eight players moves far enough to fire an event. The rest take small steps.
+func BenchmarkPlayerMoveListener(b *testing.B) {
+	const players = 2 * playersPerItem
+	r := newRig(b, func(o *Options) { o.Settings.Max = players })
+	var clients [players]*client
+	for i := range clients {
+		clients[i] = r.ready(fmt.Sprintf("P%d", i))
+		clients[i].Body().Body.OnGround = true
+	}
+	heard, turns := 0, 0
+	r.plugin.moving = func(*Player, *Place) bool { heard++; return true }
+	move := func(x float64) in.Message {
+		return in.Move{Pos: geom.Vec3{X: x, Y: 64, Z: 8}, HasPos: true, OnGround: true}
+	}
+	back, near, far := move(8), move(8+1.0/32), move(8+1.0/8)
+	var end in.Message = in.TickEnd{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for n := range b.N {
+		for i, c := range clients {
+			m := back
+			if n%2 == 0 {
+				m = near
+				if i%8 == 0 {
+					m = far
+				}
+			}
+			if c.Push(m) != nil || c.Push(end) != nil {
+				b.Fatal("input rejected")
+			}
+		}
+		r.run(r.Service)
+		for _, s := range r.strolls {
+			if !s.done {
+				turns++
+			}
+		}
+	}
+	b.ReportMetric(float64(turns)/float64(b.N), "turns/op")
+	b.ReportMetric(float64(heard)/float64(b.N), "events/op")
 }
 
 func TestDeadlyStep(t *testing.T) {

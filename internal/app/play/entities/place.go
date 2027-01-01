@@ -142,10 +142,15 @@ func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	if l := LivingOf(e); l != nil && why != entity.ChangedWorld {
 		l.fight = nil // or those who hit each other would keep all others in memory
 	}
-	if len(r.tied) > 0 && r.leadOf(e) != nil {
-		if why == entity.Unloaded {
+	if t := r.leadOf(e); t != nil {
+		switch why {
+		case entity.Unloaded:
 			r.cutLead(e)
-		} else {
+		case entity.ChangedWorld: // where it looks for its holder
+			if r.cutLead(e); t.holder != nil {
+				s.freeKnot(r, t.holder)
+			}
+		default:
 			s.untie(r, e, s.rule(r.Level, "minecraft:entity_drops"))
 		}
 	}
@@ -229,7 +234,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if s.leaves(e) {
 		return e
 	}
-	if l := LivingOf(e); l != nil {
+	if l := LivingOf(e); l != nil && !l.keepsFall {
 		l.Fallen = 0
 	}
 	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Pos != e.Body.Pos || to.Level != s.Level(e)) { // a client may be sent back into its bed
@@ -302,16 +307,11 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if e = s.Move(e, to); !alive(e) || s.Level(e) != to.Level {
 		return nil
 	}
-	if cause == byCommand && e.Body.Vel.Y != 0 {
-		edit(e, func(b *entity.Body) { b.Vel.Y = 0 })
-	}
 	if x, ok := e.Logic.(interface{ Travels() }); ok && !to.Nudge {
 		x.Travels()
 	}
 	return e
 }
-
-const byCommand = "COMMAND" // why something is teleported
 
 const quickest = 50 // blocks per tick in one direction
 
@@ -345,6 +345,39 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 	if v, ok := limited(v); ok {
 		p.velocityDue, p.coasting, p.restY, p.sway.vel = true, true, 0, v
 		edit(e, func(b *entity.Body) { b.Vel = v })
+	}
+}
+
+// KeepFall lets a being go on with its fall wherever it is moved until end is called. Otherwise Move forgets how deep it was. Plugins may still
+// change that while they hear of the way.
+func KeepFall(e *entity.Entity) (end func()) {
+	l := LivingOf(e)
+	if l == nil {
+		return func() {}
+	}
+	kept := l.keepsFall
+	l.keepsFall = true
+	return func() { l.keepsFall = kept }
+}
+
+// Brake is what a teleport by plugins does besides changing the place: it takes the speed of an entity away, except for the directions that it
+// keeps. Nobody is asked or told.
+func (s *Entities) Brake(e *entity.Entity, x, y, z bool) {
+	v := e.Body.Vel
+	if !x {
+		v.X = 0
+	}
+	if !y {
+		v.Y = 0
+	}
+	if !z {
+		v.Z = 0
+	}
+	edit(e, func(b *entity.Body) { b.Vel = v })
+	if p, ok := e.Logic.(*Player); ok {
+		if p.sway.vel = v; !y {
+			p.restY = 0
+		}
 	}
 }
 

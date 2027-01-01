@@ -34,6 +34,34 @@ func TestPistonPushesAndPulls(t *testing.T) {
 	}
 }
 
+// As recorded on Paper: clients are told of the head that comes out, but not of the blocks that it pushes, and of nothing that is drawn in.
+func TestClientsMoveBlocksByThemselves(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "sticky_piston[facing=east]")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(2, 1, 0), "oak_planks")
+	hushed := func(what string, want ...pos) {
+		t.Helper()
+		s.run(1)
+		if got := s.news.hushed; !slices.Equal(got, want) {
+			t.Errorf("%s: clients are not told of %v, want %v", what, got, want)
+		}
+		for _, p := range want {
+			s.expect(p, "moving_piston")
+		}
+		s.run(2)
+		if got := s.news.hushed; len(got) != len(want) {
+			t.Errorf("%s: clients are not told how it ends, but of %v", what, got)
+		}
+		s.news.hushed = nil
+	}
+	s.put(p3(-1, 1, 0), "redstone_block")
+	hushed("out", p3(3, 1, 0), p3(2, 1, 0))
+	s.put(p3(-1, 1, 0), "air")
+	hushed("in", p3(0, 1, 0), p3(1, 1, 0))
+	s.expect(p3(1, 1, 0), "stone")
+}
+
 func TestPistonLimit(t *testing.T) {
 	for _, n := range []int32{12, 13} {
 		s := newScene(t).floor()

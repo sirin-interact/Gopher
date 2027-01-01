@@ -37,7 +37,7 @@ type lance struct {
 func (x *lance) spear() *lance { return x }
 
 // spares reports whether the spear has touched somebody a moment ago.
-func (x *lance) spares(id entity.ID) bool { return x.touched[id] > x.held }
+func (x *lance) spares(id entity.ID) bool { return x.touched[id].until > x.held }
 
 func (t *thought) hasLance() bool {
 	return t.w.s.compoundPart(t.m.Gear[MainHand], kineticPart) != nil
@@ -210,7 +210,7 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		if x.touched == nil {
 			x.touched = touched{}
 		}
-		x.touched[o.ID] = x.held + number(about, "contact_cooldown_ticks", 10)
+		x.touched[o.ID] = contact{x.held + number(about, "contact_cooldown_ticks", 10), true}
 		damage := float32(0)
 		if hurts { // what the spear adds to a thrust does not count
 			damage = float32(m.Value(s.known.attackDamage) - s.netherGearWorth(st, MainHand) + math.Floor(gap*decimal(about, "damage_multiplier", 1)))

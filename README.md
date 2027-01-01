@@ -99,7 +99,7 @@ On the way out, the changes of a chunk in a tick are encoded once into one buffe
 
 With `online-mode=true` every player's bytes are then encrypted. Minecraft uses AES in CFB8 mode, which needs a whole AES operation for every single byte, each depending on the one before, so a connection cannot be split up. Gopher interleaves eight connections instead, in hand-written AVX assembly on amd64, and keeps the AES unit busy that way. A CPU with VAES takes sixteen, two in each instruction. Decryption has no such chain: a byte needs only the cipher text before it, so what a client sends is decrypted eight or sixteen bytes at a time.
 
-A connection normally gets one write per tick. The tick does not wait for it: a few goroutines, shared by all connections, send as soon as publishing is done. A client that does not keep up gets no new chunks above 256 KiB of backlog and is disconnected at 2 MiB. Keep-alives are independent of the tick, so a slow tick costs nobody the connection.
+A connection normally gets one write per tick. The tick does not wait for it: a few goroutines, shared by all connections, send as soon as publishing is done. With encryption they take the next connection as soon as one of the eight or sixteen is finished, and what many players get is read from one shared copy. A client that does not keep up gets no new chunks above 256 KiB of backlog and is disconnected at 2 MiB. Keep-alives are independent of the tick, so a slow tick costs nobody the connection.
 
 ### Plugins
 
@@ -120,7 +120,8 @@ On the main channel the side that waits first spins, usually for up to 200 µs, 
 
 The calls and events of the bridge, more than 500 together, are declared in [`bridge.idl`](bridge/idl/bridge.idl), and the code that packs and unpacks them is generated from it for both sides.
 
-- **Events that nobody listens to stay in Go.** The JVM keeps one bit per event in shared memory, and the server looks at it before it builds an event.
+- **Events that nobody listens to stay in Go.** The JVM keeps one bit per event in shared memory, and the server looks at it before it builds an event. Vehicles hitting a block and vehicles hitting another entity have separate bits even though Bukkit keeps their handlers in one list. A listener for both kinds of collision sets both bits.
+- **Workers check each move.** A jump listener only holds up a mob that actually jumps. Workers can still move items, boats and other mobs within a chunk. For players they can handle small steps until the accumulated distance or turn calls for a move event. The tick goroutine asks the JVM about those moves in order and honours cancellations and changes of destination.
 - **Repeated questions stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds. The inventory of a player and the list of players in a world work the same way. The world and the ping of each player lie in shared memory themselves, and what a plugin has read about a mob counts until something can have changed.
 - **The API comes from Paper.** Plugins link against the `paper-api` jar of your Minecraft version. The classes that connect its interfaces to our code are written as bytecode when they are first used, with the class file API of the JDK. That is how one plugin host serves five versions of the API. The log names methods and events that a plugin uses and Gopher does not have.
 - **Old plugins are adapted while they load.** Every jar is compared with the API, and calls that no longer fit are rewritten. Plugins from before 1.13 can go on using the old material names. On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
@@ -169,6 +170,7 @@ Every change is tested on Linux and Windows, there also with the race detector, 
 - the most frequent packets, chunks, a join and a session of a bot, decoded and encoded again by the classes of Mojang's client and server, for all five versions
 - 228 scenes that bots play on Paper and on Gopher, comparing what the clients receive
 - light computed anew for worlds that Minecraft has saved, compared level by level
+- the end-to-end tests with bots and plugins once more, with the race detector in the server
 
 ## Plugins
 

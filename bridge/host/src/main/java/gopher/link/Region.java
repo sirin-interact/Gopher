@@ -140,6 +140,9 @@ public final class Region {
 
     /** Tells the core whether anybody listens to an event. Any thread. */
     public void wanted(int event, boolean wanted) {
+        if (event < 0 || event >= Layout.WANTED_BITS) {
+            return;
+        }
         long word = Layout.OFF_WANTED + (event >> 5) * 4L;
         int bit = 1 << (event & 31);
         if (wanted) {

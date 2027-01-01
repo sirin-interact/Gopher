@@ -417,6 +417,21 @@ func TestTypesOfWorlds(t *testing.T) {
 	}
 }
 
+// TestFlatLandOfADatapack: plugins only hear that a world is flat when its owner or a plugin has made it so.
+func TestFlatLandOfADatapack(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		if kind := (realm{r.Game}).About(l).Type; kind != "flat" {
+			t.Errorf("the arena of a plugin is %s", kind)
+		}
+		r.land(l).kind = "kept:hall"
+		if kind := (realm{r.Game}).About(l).Type; kind != "normal" {
+			t.Errorf("the hall of a datapack is %s", kind)
+		}
+	})
+}
+
 func TestGeneratorsThatTheSettingsName(t *testing.T) {
 	d, under := newDisk(testData()), ""
 	stone := stateOf(d.data, "minecraft:stone")

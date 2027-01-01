@@ -104,6 +104,8 @@ type Sky interface {
 type Audience interface {
 	Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message)
 	Chunk(l *tick.Level, at geom.ChunkPos, m out.Message)
+	// Hush keeps what a block is now from those who have its chunk. They hear of its next change.
+	Hush(l *tick.Level, at geom.BlockPos)
 }
 
 // Beings does to entities what blocks cause.
@@ -130,11 +132,12 @@ type Beings interface {
 	LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense) bool
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
-	// Withhold collects what Pop and Throw make in a level during a call instead of dropping it. Let drops such items.
+	// Withhold collects what Pop, Throw and Serve make in a level during a call instead of dropping it. Let drops such items.
 	Withhold(l *tick.Level, do func()) []*entity.Entity
 	Let(l *tick.Level, items []*entity.Entity)
-	// Throw makes an item that flies.
+	// Throw makes an item that flies. Serve is the same for one that can be picked up at once.
 	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
+	Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack)
 	// Award leaves experience.
 	Award(l *tick.Level, at geom.Vec3, points int32)
 	// Stack returns what a dropped item is, and the empty stack for all other entities.
@@ -176,8 +179,8 @@ type Beings interface {
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
 	Thunder(l *tick.Level, at geom.BlockPos, rod bool)
-	// Smashes reports whether something that flies may break pots and other fragile blocks.
-	Smashes(*entity.Entity) bool
+	// Smashes reports whether something that flies may break a pot or another fragile block. may tells whether an item lets adventurers do so.
+	Smashes(e *entity.Entity, may func(item.Stack) bool) bool
 	// PlayerBehind returns the player who is to blame for what an entity does, or 0.
 	PlayerBehind(*entity.Entity) entity.ID
 	// Warn makes a shrieker warn a player and those around, and returns how often they have been. It fails when it is too soon.
@@ -245,6 +248,8 @@ type Items interface {
 	// Bottled returns a bottle of water, and IsWater recognises its content in any item.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
+	// Parries reports whether somebody can block attacks with a stack, as with a shield.
+	Parries(item.Stack) bool
 	// Compost, Dispense and Transformer tell what a stack is good for in a composter, in a dispenser and on blocks.
 	// Dispense returns nil for what is only thrown out, Transformer "" for what changes no blocks. The name of a Transformer has a namespace
 	// when the item names a file, and none when it stands for a table of the version.
@@ -267,6 +272,8 @@ type Items interface {
 	// Washed returns a stack of dyed things without their color, or the first shulker box or banner of a stack without its color or
 	// its last pattern. It reports false for everything else.
 	Washed(item.Stack) (item.Stack, bool)
+	// Breaks reports whether an item lets adventurers break the block at a place.
+	Breaks(l *tick.Level, s item.Stack, at geom.BlockPos) bool
 }
 
 // Transform is one of the things that an item does to blocks.

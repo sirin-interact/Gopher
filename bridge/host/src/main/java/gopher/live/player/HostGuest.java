@@ -4,9 +4,11 @@ import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
 import gopher.gen.Guest;
+import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.value.data.DialogValues;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
@@ -221,6 +223,20 @@ public abstract class HostGuest implements PlayerConnection {
 
         public void brand(String brand) {
             this.brand = brand;
+        }
+
+        /** What the core knows of the mods of the client, also when it is in the game already. */
+        Object mods() {
+            HostPlayer player = joined ? Live.players().byUuid(uniqueId()) : null;
+            if (player != null) {
+                return player.field(NewerPlayer.MODS);
+            }
+            try {
+                return NbtReader.network(Live.core().entityMeta(id, NewerPlayer.MODS));
+            } catch (OpException e) {
+                Live.requireGone(e);
+                return Compound.EMPTY;
+            }
         }
 
         @Override

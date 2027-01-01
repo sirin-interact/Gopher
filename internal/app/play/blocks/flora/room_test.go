@@ -55,7 +55,6 @@ func (x *nursery) often(grows func() bool) int {
 
 // TestRoomAsMeasured puts one block near trees, as it was done on the official server.
 func TestRoomAsMeasured(t *testing.T) {
-	const grass = "grass_block"
 	tries := []try{
 		{"oak", grass, "stone", 0, 2, never}, {"oak", grass, "stone", 1, 0, always}, {"oak", grass, "stone", 1, 1, never}, {"oak", grass, "stone", 1, 5, never}, {"oak", grass, "stone", 1, 6, sometimes},
 		{"oak", grass, "stone", 2, 3, always}, {"oak", grass, "oak_log", 0, 2, always}, {"oak", grass, "oak_log", 1, 2, always}, {"oak", "stone", "stone", 9, 0, always},

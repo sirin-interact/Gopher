@@ -41,7 +41,9 @@ func (x *frogLeap) flies(t *thought) {
 	switch x.aloft++; {
 	case x.aloft == 2: // it has not moved yet
 	case x.aloft <= frogLongest && !t.b.OnGround && t.m.fluids.Water <= 0 && t.e.Vehicle == 0:
-		t.b.Vel = overlay(t.b.Vel, 1/float64(legDrag), 1, 1/float64(legDrag))
+		if t.e.Friction == entity.Unsaid {
+			t.b.Vel = overlay(t.b.Vel, 1/float64(legDrag), 1, 1/float64(legDrag))
+		}
 	default:
 		if x.aloft = 0; t.b.OnGround {
 			t.b.Vel.X, t.b.Vel.Z = 0, 0 // it does not slide off a lily pad

@@ -22,6 +22,9 @@ var views = map[string]view{
 	"client":   {get: (*API).clientView},
 	"keys":     {get: keysView},
 	"stuckIn":  {get: stuckView},
+	"pushed":   {get: pushedView},
+	"afloat":   {get: afloatView},
+	"caravan":  {get: (*API).caravanView},
 	"hunger":   {hungerView, setHunger},
 	"dread":    {dreadView, setDread},
 	"orbPause": {orbView, setOrb},
@@ -32,6 +35,8 @@ var views = map[string]view{
 	"alight":   {alightView, setAlight},
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
+	"friction": {frictionView, setFriction},
+	"inPeace":  {inPeaceView, setInPeace},
 	"synced":   {get: (*API).syncedView},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
@@ -64,6 +69,18 @@ var views = map[string]view{
 				PutBool("runs", w.Running).PutBool("taken", w.Taken))
 		}
 		return nbt.NewCompound().Put("list", list)
+	}},
+	"leavesPeace": {get: func(a *API, e *entity.Entity) any {
+		if _, ok := e.Logic.(*entities.Mob); !ok {
+			return nil
+		}
+		return truth(a.game.Entities.LeavesPeace(e))
+	}},
+	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
+		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
+			return nil
+		}
+		return nbt.NewCompound().PutBool("now", true)
 	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
@@ -153,6 +170,33 @@ func stuckView(_ *API, e *entity.Entity) any {
 		return []int32{at.X, at.Y, at.Z}
 	}
 	return nil
+}
+
+// pushedView is what a piston does to an entity if it does not move it.
+func pushedView(_ *API, e *entity.Entity) any {
+	h, hangs := e.Logic.(*entities.Hanging)
+	switch {
+	case e.Body.Size == (entity.Size{}), hangs && h.Fixed:
+		return "IGNORE"
+	case e.Body.Hold != nil && entities.LivingOf(e) == nil: // a shulker holds on as well, but it is moved
+		return "BREAK"
+	}
+	return nil
+}
+
+func afloatView(_ *API, e *entity.Entity) any {
+	if status := entities.StatusOf(e); status != "" {
+		return status
+	}
+	return nil
+}
+
+func (a *API) caravanView(e *entity.Entity) any {
+	ahead, behind := entities.CaravanOf(e)
+	if ahead == 0 && behind == 0 {
+		return nil
+	}
+	return nbt.NewCompound().Put("ahead", idOf(a.find(ahead))).Put("behind", idOf(a.find(behind)))
 }
 
 func hungerView(_ *API, e *entity.Entity) any {
@@ -307,6 +351,33 @@ func setAlight(a *API, e *entity.Entity, v *nbt.Compound) bool {
 		kept(e).PutBool("HasVisualFire", on)
 	}
 	return true
+}
+
+func frictionView(_ *API, e *entity.Entity) any { return int32(e.Friction) }
+
+func setFriction(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	x, ok := verdictOf(v)
+	if ok {
+		entities.SetFriction(e, x)
+	}
+	return ok
+}
+
+func inPeaceView(_ *API, e *entity.Entity) any {
+	if m, ok := e.Logic.(*entities.Mob); ok {
+		return int32(m.InPeace)
+	}
+	return nil
+}
+
+func setInPeace(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	x, ok := verdictOf(v)
+	return ok && entities.SetInPeace(e, x)
+}
+
+func verdictOf(v *nbt.Compound) (entity.Verdict, bool) {
+	n, ok := v.Int32(theValue)
+	return entity.Verdict(n), ok && n >= 0 && n <= int32(entity.Always)
 }
 
 // luckView is what the offers of enchanting tables depend on.

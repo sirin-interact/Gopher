@@ -180,8 +180,11 @@ func tickGhast(l *level, p pos, s state) {
 const poses = 4
 
 func useStatue(l *level, p pos, s state, c *Click) result {
-	if c.By.Spectator() || l.b.isTool(c.Stack.Item, "axes") {
+	if c.By.Spectator() {
 		return passed
+	}
+	if l.b.isTool(c.Stack.Item, "axes") {
+		return l.reviveStatue(p, c)
 	}
 	if c.Stack.Item == l.b.known.honeycomb {
 		if waxes, _ := l.chosen(l.b.transforms[honeycombs], p, c.Side); waxes != nil {
@@ -213,7 +216,7 @@ func (l *level) reviveStatue(p pos, c *Click) result {
 	}
 	l.swap(p, s, l.remains(s), notify)
 	l.wearOut(c, 1)
-	return done
+	return ByBlock // and does not count as a use of the axe
 }
 
 func statueMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block.Pose) + 1 }

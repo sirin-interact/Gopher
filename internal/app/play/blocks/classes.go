@@ -48,7 +48,7 @@ var (
 	diodeLike  = behavior{place: placeDiode, stands: onRigid, needs: below, update: updateDiode, placed: placedDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
 	pistonLike = behavior{place: placeTowardAny, placed: placedPiston, update: updatePiston, event: eventPiston, traits: pistonBase}
 	copper     = behavior{random: randomCopper, idle: idleCopper}
-	infested   = behavior{dug: dugInfested, blown: blownInfested}
+	infested   = behavior{dug: dugInfested, blown: blownInfested, wrecked: blownInfested}
 
 	chestLike = behavior{place: placeChest, shape: shapeChest, event: silentEvent, tick: tickChest, traits: chest}
 	oven      = behavior{place: placeToward, run: runMachine}
@@ -188,7 +188,7 @@ var classes = map[string]behavior{
 	"VineBlock":              {place: placeVine, merges: mergeVine, stands: vineHangs, shape: shapeVine, random: randomClimber},
 	"GlowLichenBlock":        with(lichen, func(b *behavior) { b.fertilize = feedLichen }), "MultifaceBlock": lichen, "SculkVeinBlock": lichen,
 	"HangingMossBlock":  {stands: mossHangs, slow: true, shape: shapeHangingMoss, fertilize: feedMoss},
-	"HangingRootsBlock": {place: placeSoaked, stands: underHold},
+	"HangingRootsBlock": {place: placeSoaked, stands: underSturdy},
 	"SporeBlossomBlock": {stands: underHold},
 	"KelpBlock":         kelpHead, "KelpPlantBlock": kelpBody,
 	"TwistingVinesBlock": upward(vineHead), "TwistingVinesPlantBlock": upward(vineBody),
@@ -225,7 +225,7 @@ var classes = map[string]behavior{
 	// Ice, snow, fire and fluids.
 	"BrittleIceBlock":   {stepOn: steppedBrittle, tick: tickBrittle},
 	"IceBlock":          {random: randomIce, dug: dugIce},
-	"FrostedIceBlock":   {placed: placedFrost, tick: tickFrost, traits: frosted},
+	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost, traits: frosted},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
 	"FireBlock":         with(flame, func(b *behavior) { b.tick = tickFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
@@ -306,8 +306,8 @@ var classes = map[string]behavior{
 		emptied: spillGrill, traits: burnable | campfire,
 	},
 	"ComposterBlock":       {use: useComposter, useWith: useComposterWith, tick: tickComposter, placed: placedComposter, measure: composterMeasure, traits: composter},
-	"CauldronBlock":        {useWith: useCauldronWith},
-	"LayeredCauldronBlock": {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
+	"CauldronBlock":        {useWith: useCauldronWith, tick: tickCauldron},
+	"LayeredCauldronBlock": {useWith: useCauldronWith, tick: tickCauldron, inside: insideCauldron, measure: cauldronMeasure},
 	"LavaCauldronBlock":    {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
 	// Containers.
 	"ChestBlock":                 storing("ChestBlock", chestLike),
@@ -337,7 +337,7 @@ var classes = map[string]behavior{
 		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, stores: true, measure: gauge, emptied: spillJukebox, stored: storedRecord,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
-		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, run: runLectern, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
+		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
 		power: whenPowered, strong: plateStrong, measure: lecternMeasure,
 	}),
 

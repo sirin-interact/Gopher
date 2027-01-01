@@ -223,6 +223,7 @@ bell BellBlock small hard=5 push=2 entity=bell attachment:floor/ceiling/single_w
 suspicious_sand BrushableBlock cube hard=0.25 blast=0.25 push=2 entity=brushable_block dusted:0-3
 dragon_head SkullBlock small hard=1 push=2 entity=skull powered rotation:0-15
 dragon_wall_head WallSkullBlock small hard=1 push=2 entity=skull item=dragon_head facing:n4 powered
+hanging_roots HangingRootsBlock none push=2 replaceable waterlogged
 strange_block StrangeBlock cube hard=1
 `
 
@@ -314,7 +315,11 @@ func form(name string, v words) ([]geom.AABB, registry.StateFlag) {
 	case "chest":
 		return []geom.AABB{box(1, 0, 1, 15, 14, 15)}, solid
 	case "hopper", "pot":
-		return []geom.AABB{box(0, 10, 0, 16, 16, 2), box(0, 10, 14, 16, 16, 16), box(0, 10, 0, 2, 16, 16), box(14, 10, 0, 16, 16, 16)}, solid
+		rim := []geom.AABB{box(0, 10, 0, 16, 16, 2), box(0, 10, 14, 16, 16, 16), box(0, 10, 0, 2, 16, 16), box(14, 10, 0, 16, 16, 16)}
+		if name == "pot" {
+			rim = append(rim, box(0, 3, 0, 16, 4, 16))
+		}
+		return rim, solid
 	case "piston":
 		if v["extended"] == "true" {
 			return []geom.AABB{toward(v["facing"], 4)}, solid
@@ -551,6 +556,10 @@ func addBlocks(d *registry.Data) {
 			if flags&registry.SolidRender != 0 {
 				info.View = info.Collision
 			}
+			if s.form == "slab" || s.form == "stairs" {
+				info.Flags |= registry.ShapesLight
+				info.Occlusion = info.Collision
+			}
 			info.Sturdy = sturdy(shape)
 			if s.firm {
 				info.Sturdy = 1<<18 - 1
@@ -605,7 +614,7 @@ func addBlocks(d *registry.Data) {
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
 		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "iron_shovel", "apple", "book", "trial_key",
-		"written_book", "music_disc_13", "emerald_block", "emerald", "hay_block", "wheat", "map", "filled_map")
+		"written_book", "music_disc_13", "emerald_block", "emerald", "hay_block", "wheat", "map", "filled_map", "shield", "splash_potion")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)
@@ -748,6 +757,7 @@ func addTags(d *registry.Data) {
 		"minecraft:bookshelf_books": {d.ID("minecraft:item", "minecraft:book")}, "minecraft:breaks_decorated_pots": {d.ID("minecraft:item", "minecraft:iron_axe")},
 		"minecraft:noteblock_top_instruments": {d.ID("minecraft:item", "minecraft:dragon_head")},
 		"minecraft:axes":                      {d.ID("minecraft:item", "minecraft:iron_axe")}, "minecraft:shovels": {d.ID("minecraft:item", "minecraft:iron_shovel")},
+		"minecraft:douses_campfires": {d.ID("minecraft:item", "minecraft:iron_shovel")},
 	}
 	d.Tags["minecraft:fluid"] = map[key.Key][]registry.ID{"minecraft:water": {1}, "minecraft:lava": {2}}
 }

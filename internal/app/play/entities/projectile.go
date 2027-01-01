@@ -284,6 +284,9 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	before := len(x.deeds)
 	stops := x.fly(w, e, b, speed)
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
+	if f.noticed { // such as a plate, or a cauldron that puts it out
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
+	}
 	if x.flight.arrow {
 		if stops {
 			b.Vel = geom.Vec3{}
@@ -606,7 +609,11 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 	if h.Entity == nil {
 		s.thud(r, e, x, true)
 		if s.feeling != nil {
-			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
+			rest := e.Body.Vel
+			e.Body.Vel = d.speed // some blocks break only when it is fast
+			if s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e); e.Body.Vel == d.speed {
+				e.Body.Vel = rest
+			}
 		}
 		s.grounded(r, e, x, &h)
 		return
@@ -677,11 +684,12 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if src.Critical = x.Crit; x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
-	if x.Fire > 0 && !immune {
-		s.Ignite(o, fireOnHit)
-	}
-	if !s.in(r, o) || !s.in(r, e) {
-		return
+	if x.Fire > 0 && LivingOf(o) != nil {
+		src.kindles = fireOnHit
+	} else if x.Fire > 0 && !immune {
+		if s.Ignite(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
+			return
+		}
 	}
 	hit := !immune && s.Hurt(o, src, float32(damage))
 	if ball, ok := o.Logic.(*Projectile); ok && ball.flight.steers == nil {

@@ -45,6 +45,7 @@ type Goods struct {
 	rand      *rand.Rand
 	tools     map[registry.ID]blocks.Tool // of items without a component of their own
 	tool      registry.ID                 // component
+	parries   registry.ID                 // component
 	potion    registry.ID                 // item
 	flags     entity.Slot                 // sneaking and the like
 	roll      loot.Context
@@ -84,8 +85,8 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 	g := &Goods{
 		Items: items, Enchants: enchants, Book: book, Loot: loot.New(book), Log: log, table: table, rand: rand.New(rand.NewPCG(seed, 2)),
 		tools: map[registry.ID]blocks.Tool{}, complains: map[key.Key]bool{}, tool: table.Data.ID("minecraft:data_component_type", "minecraft:tool"),
-		potion: items.Item("minecraft:potion"),
-		flags:  types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
+		parries: table.Data.ID("minecraft:data_component_type", "minecraft:blocks_attacks"), potion: items.Item("minecraft:potion"),
+		flags: types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
 		numbers: map[numberFile]number{}, behaves: map[any]*registry.Dispense{}, changes: map[key.Key][]blocks.Transform{},
 		counted: len(table.Data.List("data/minecraft/"+wholeNumbers+"/")) > 0,
 		places:  [2]registry.ID{table.Data.ID("minecraft:data_component_type", "minecraft:can_place_on"), table.Data.ID("minecraft:data_component_type", "minecraft:can_break")},
@@ -209,6 +210,10 @@ func (g *Goods) Fits(l *tick.Level, s item.Stack, breaks bool, at geom.BlockPos)
 		g.fits[v] = test
 	}
 	return ok && test(sites.Site{Level: l, Data: g.table.Data}, at)
+}
+
+func (g *Goods) Breaks(l *tick.Level, s item.Stack, at geom.BlockPos) bool {
+	return g.Fits(l, s, true, at)
 }
 
 func (g *Goods) complain(about key.Key, err error) {
@@ -378,6 +383,11 @@ func (g *Goods) Bottled() item.Stack {
 
 func (g *Goods) IsWater(s item.Stack) bool {
 	return !s.Empty() && g.Book.Potion(s) == water
+}
+
+func (g *Goods) Parries(s item.Stack) bool {
+	_, ok := g.Items.Get(s, g.parries)
+	return ok
 }
 
 func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {

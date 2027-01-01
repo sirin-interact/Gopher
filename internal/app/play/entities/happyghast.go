@@ -84,7 +84,7 @@ func happyKind() *species {
 	}
 	k.roams, k.wings, k.moves, k.airs = flies, &wings{push: ghastPush * happyUsual, light: true}, happyMoves, happyAirs
 	k.uses, k.wounded, k.sound = happyUses, happyFalls, happySounds
-	k.wears = func(m *Mob, slot uint8) bool { return slot == BodyArmor && !m.Baby() }
+	k.wears, k.robed = func(m *Mob, slot uint8) bool { return slot == BodyArmor && !m.Baby() }, robedNever
 	k.rides = &riding{seats: happySeats, flies: true, holds: happyHeeds, pace: func(s *Entities, _ *entity.Entity, m *Mob) float64 {
 		return happyRide / happyUsual * m.power(&s.known).airspeed
 	}}

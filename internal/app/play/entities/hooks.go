@@ -51,7 +51,8 @@ type hooks struct {
 	darts func(s *Entities, m *Mob, arrow item.Stack) (item.Stack, int32) // what it makes of an arrow for its bow, and how long that burns
 	pays  func(s *Entities, m *Mob) int32                                 // experience, also of babies; nil or usually: as others of its age
 
-	wears func(m *Mob, slot uint8) bool  // what a dispenser may put on it
+	wears func(m *Mob, slot uint8) bool  // what may be put on it of things that are for its kind
+	robed robes                          // when a dispenser does that
 	mild  func(m *Mob) bool              // others do not run from it now
 	pairs func(a, b *entity.Entity) bool // who can have children, nil: those of one type
 	scale func(m *Mob) float32

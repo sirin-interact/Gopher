@@ -212,6 +212,7 @@ type crowd struct{ b *lab }
 func (c crowd) Watchers(e *entity.Entity, m out.Message)      { c.Near(nil, e.Body.Pos, 0, nil, m) }
 func (c crowd) Everyone(m out.Message)                        { c.tell(news{everyone: true, message: m}) }
 func (c crowd) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
+func (c crowd) Hush(*tick.Level, geom.BlockPos)               {}
 
 func (c crowd) Near(_ *tick.Level, at geom.Vec3, distance float64, _ *entity.Entity, m out.Message) {
 	c.tell(news{at: at, distance: distance, message: m})

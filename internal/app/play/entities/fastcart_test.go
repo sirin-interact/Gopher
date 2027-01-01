@@ -477,6 +477,33 @@ func TestPluginsHearOfWalls(t *testing.T) {
 	}
 }
 
+func TestNoVehicleListWithoutCollisions(t *testing.T) {
+	b := newRailway(t, 8)
+	b.env.Listener, b.Entities.hears = &wayside{}, Bumps
+	for i := range 32 {
+		b.launch("chest_minecart", 2*float64(i)+0.5, 64, 0.5)
+	}
+	if n := testing.AllocsPerRun(100, func() { b.tickVehicles(nil) }); n != 0 {
+		t.Fatalf("the collision listener costs %v allocations with nothing in the way", n)
+	}
+}
+
+func TestVehicleListenersOnlySeeTheirOwnCollisions(t *testing.T) {
+	x := &wayside{all: true}
+	b, _, pig, pass := meets(t, "chest_minecart", 3.5, x)
+	b.Entities.hears = BlockBumps
+	pass(12)
+	if len(x.met) != 0 || pig.Body.Pos.X < 3.55 {
+		t.Errorf("a block listener affected the pig at %v: %q", pig.Body.Pos, x.met)
+	}
+
+	b, _, _, pass = meets(t, "chest_minecart", 30, x)
+	b.Entities.hears = EntityBumps
+	b.blocks.Put(3, 64, 0, "stone")
+	pass(12)
+	equal(t, "blocks heard by an entity listener", x.blocks, 0)
+}
+
 func TestCartsAtTheEdgeOfTheLoadedChunks(t *testing.T) {
 	b := newRailway(t, 100)
 	b.blocks.Fill(110, 63, 0, 127, 63, 0, "stone")

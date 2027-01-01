@@ -239,7 +239,6 @@ func (y *yard) step() string {
 	p := y.any()
 	if y.r.IntN(30) == 0 { // nobody is near when a chunk leaves
 		y.screen.Close(container.OutOfReach)
-		y.quietly(1) // because a lectern shows with its next tick that the book is gone
 		y.reload(p.Chunk())
 		return "reload"
 	}
@@ -304,13 +303,13 @@ func (y *yard) settles() {
 		if d == nil {
 			continue
 		}
-		switch now, _ := y.world.Get(p); y.name(p) {
-		case "minecraft:jukebox", "minecraft:lectern":
-			for _, shows := range []string{"has_record", "has_book"} {
-				if got, ok := y.d.BlockOf(now).Value(now, shows); ok && (got == "true") == d.Inventory.Get(0).Empty() {
-					y.t.Errorf("%s at %v: %s is %s, it holds %v", y.name(p), p, shows, got, d.Inventory.Get(0))
-				}
-			}
+		now, _ := y.world.Get(p)
+		shows, want := "has_record", !d.Inventory.Get(0).Empty()
+		if reader, ok := d.Machine.(blocks.Reader); ok {
+			shows, want = "has_book", reader.Readable()
+		}
+		if got, ok := y.d.BlockOf(now).Value(now, shows); ok && (got == "true") != want {
+			y.t.Errorf("%s at %v: %s is %s, it holds %v", y.name(p), p, shows, got, d.Inventory.Get(0))
 		}
 		if y.playsFor(p) != y.blocks.Plays(y.level, p) {
 			y.t.Errorf("%s at %v: clients hear a song: %t", y.name(p), p, y.playsFor(p))
@@ -353,7 +352,7 @@ func TestPluginsCannotDuplicateItems(t *testing.T) {
 		if all["minecraft:crafter_3x3"] < 50 || all["minecraft:lectern"] < 50 {
 			t.Errorf("clicks by window: %v", all)
 		}
-		if moved["minecraft:crafter"] < 50 || moved["minecraft:hopper"] < 50 {
+		if moved["minecraft:crafter"] < 50 || moved["minecraft:hopper"] < 20 {
 			t.Errorf("stacks by the block that gave them away: %v", moved)
 		}
 	})

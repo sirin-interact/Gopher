@@ -87,7 +87,7 @@ func (t *thought) stride(g gait, d *drift) bool {
 		}
 	}
 	height := b.Pos.Y
-	traits := entity.Traits{Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(airDrag), Step: float32(able.step), Living: true}
+	traits := entity.Traits{Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(t.e.Keeps(airDrag)), Step: float32(able.step), Living: true}
 	switch {
 	case im.Water > 0:
 		falling := b.Vel.Y <= 0
@@ -137,14 +137,17 @@ func (t *thought) stride(g gait, d *drift) bool {
 		} else {
 			b.Vel.Y -= gravity
 		}
-		drag := float64(slip * legDrag)
-		b.Vel = overlay(b.Vel, drag, airDrag, drag)
+		drag := t.e.Keeps(float64(slip * legDrag))
+		b.Vel = overlay(b.Vel, drag, t.e.Keeps(airDrag), drag)
 	}
 	return true
 }
 
 // step moves the body by its speed. A being that touches what it climbs on, or jumps there, gets up.
 func (t *thought) step(d *drift, traits *entity.Traits, jumps bool) (ok bool) {
+	if t.e.Friction == entity.Never { // what pushes itself on gets faster and faster
+		t.b.Vel, _ = limited(t.b.Vel)
+	}
 	t.m.ground, ok = t.w.travel(t.b, d, traits)
 	if ok && (t.m.ground.X || t.m.ground.Z || jumps) && t.climbs(t.b) {
 		t.b.Vel.Y = climbUp
@@ -193,11 +196,7 @@ func (s *Entities) flooded(sp *entity.Space, box geom.AABB) bool {
 func (t *thought) climbs(b *entity.Body) bool { return t.w.s.holdsOn(t.w.room, t.m, b) }
 
 func (s *Entities) holdsOn(r *room, m *Mob, b *entity.Body) bool {
-	if m.clings {
-		return true
-	}
-	state, _ := r.Blocks.Get(blockAt(b.Pos))
-	return s.touches[s.data.States[state].Block].kind == hold || s.goesOn(r.Blocks, blockAt(b.Pos), state)
+	return m.clings || s.climbable(r.Blocks, blockAt(b.Pos)) != nil
 }
 
 // goesOn reports whether a block is an open trapdoor that goes on where a ladder ends.

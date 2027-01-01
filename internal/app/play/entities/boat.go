@@ -41,6 +41,19 @@ const (
 	underStream
 )
 
+// statuses are the names that the plugin API has for these places.
+var statuses = [...]string{
+	nowhere: "NOT_IN_WORLD", inAir: "IN_AIR", onLand: "ON_LAND", onWater: "IN_WATER", underWater: "UNDER_WATER", underStream: "UNDER_FLOWING_WATER",
+}
+
+// StatusOf returns where a boat is, or "" for anything else.
+func StatusOf(e *entity.Entity) string {
+	if x, ok := e.Logic.(*Boat); ok {
+		return statuses[x.place]
+	}
+	return ""
+}
+
 const (
 	boatWeight  = 0.04
 	streamPull  = 7e-4

@@ -142,8 +142,12 @@ final class InventoryEvents {
     private static void closed(Events.InventoryClose e) {
         HostPlayer player = Wire.player(e.p());
         if (EventBridge.hasListener(InventoryCloseEvent.getHandlerList())) {
-            EventBridge.call(e, new InventoryCloseEvent(player.view(e.view()),
-                    Enums.named(InventoryCloseEvent.Reason.class, e.reason(), InventoryCloseEvent.Reason.UNKNOWN)));
+            InventoryCloseEvent.Reason reason = Enums.named(InventoryCloseEvent.Reason.class, e.reason(),
+                    InventoryCloseEvent.Reason.UNKNOWN);
+            EventBridge.call(e, new InventoryCloseEvent(player.view(e.view()), reason));
+            if (reason == InventoryCloseEvent.Reason.DISCONNECT && e.view() == HostView.OWN) { // which comes after the quit
+                PlayerEvents.left(player);
+            }
         }
         player.closed(e.view());
     }

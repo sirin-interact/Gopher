@@ -282,7 +282,8 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 	if !stuck {
 		f = w.feel(e, &n.drift, speed)
 	}
-	b.Vel = overlay(b.Vel, float64(friction), float64(itemDrag), float64(friction))
+	aside := e.Keeps(float64(friction))
+	b.Vel = overlay(b.Vel, aside, e.Keeps(float64(itemDrag)), aside)
 	if b.OnGround && b.Vel.Y < 0 {
 		b.Vel.Y *= settledBounce
 	}

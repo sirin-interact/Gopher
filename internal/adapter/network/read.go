@@ -16,7 +16,7 @@ import (
 // play serves the connection until it ends and tells the session about it.
 func (l *link) play(session *login.Session, door port.Door) {
 	var inbox port.Inbox
-	l.end(l.protected(func() error {
+	err := l.protected(func() error {
 		for {
 			next, err := door.Join(l.ctx, l, session.Player)
 			if err != nil {
@@ -37,7 +37,8 @@ func (l *link) play(session *login.Session, door port.Door) {
 			}
 			l.resume()
 		}
-	}))
+	})
+	l.end(err)
 	why := l.reason()
 	if errors.Is(why, errBroken) {
 		l.Log.Warnf("%s: %v", session.Player.Profile.Name, why)
@@ -46,8 +47,16 @@ func (l *link) play(session *login.Session, door port.Door) {
 		l.tunnel.Retire()
 	}
 	if inbox != nil {
-		inbox.Closed(why)
+		inbox.Closed(told(why, err))
 	}
+}
+
+// told marks why a connection is over when the client has reset it. The system says so only once, to the reader or to whoever writes.
+func told(why, read error) error {
+	if known := reasoned(nil); errors.As(why, &known) || !errors.Is(why, reset) && !errors.Is(read, reset) {
+		return why
+	}
+	return fmt.Errorf("%w: %w", port.ErrReset, why)
 }
 
 func broken(err error) error {

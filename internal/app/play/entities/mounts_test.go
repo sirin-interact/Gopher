@@ -459,10 +459,14 @@ func TestDispensersDressMounts(t *testing.T) {
 			{"donkey", "equip_chest", "chest", true, false, true}, {"mule", "equip_chest", "chest", true, false, true}, {"llama", "equip_chest", "chest", true, false, true},
 			{"donkey", "equip_chest", "chest", false, false, false}, {"donkey", "equip_chest", "chest", true, true, true}, {"horse", "equip_chest", "chest", true, false, false},
 			{"camel", "equip_chest", "chest", false, false, false},
+			{"nautilus", "equip", "iron_nautilus_armor", true, false, true}, {"nautilus", "equip", "iron_nautilus_armor", false, false, false},
+			{"happy_ghast", "equip", "white_harness", false, false, true}, {"happy_ghast", "equip", "white_harness", false, true, false},
 		} {
 			e, m := b.put(c.mob, 0.5, 64, 1.5)
 			if x, ok := m.Nature.(interface{ self() *Steed }); ok {
 				x.self().Tamed = c.tame
+			} else if x, ok := m.Nature.(*Nautilus); ok && c.tame {
+				x.Owner = b.newUUID()
 			}
 			if c.baby {
 				b.SetGrowth(e, -childhood)

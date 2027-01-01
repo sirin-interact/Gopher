@@ -160,7 +160,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
 	gone, rides := p.session != nil && p.session.Gone(), nbt.NewCompound()
 	if gone { // before anything is written, because plugins hear of it
-		p.screen.Close(container.Disconnected)
+		p.screen.Leave()
 		p.count(custom, leaves, 1)
 		g.entities.TakeVehicle(p.body, rides)
 		g.writePearls(p, rides, true)
@@ -506,7 +506,6 @@ func (g *Game) handle() {
 	on(g, g.editTest)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
-		session.Handle(g.sessions, func(s *session.Player, _ in.TickEnd) { g.api.Ticked(s.Body()) })
 		session.Handle(g.sessions, func(s *session.Player, m in.CookieReply) { g.api.Baked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })

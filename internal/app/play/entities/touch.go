@@ -22,6 +22,7 @@ type touch struct {
 	gate bool // it leads somewhere else
 	flat bool // it is an end portal, which does not fill its block
 	lid  bool // a trapdoor, which goes on where a ladder ends
+	airy bool // one can climb it, but also glide through it
 
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
@@ -47,6 +48,7 @@ const (
 var (
 	bushGrip = geom.Vec3{X: float64(float32(0.8)), Y: 0.75, Z: float64(float32(0.8))}
 	webGrip  = geom.Vec3{X: 0.25, Y: float64(float32(0.05)), Z: 0.25}
+	loomGrip = geom.Vec3{X: 0.5, Y: 0.25, Z: 0.5} // the same for those with Weaving
 	snowGrip = geom.Vec3{X: float64(float32(0.9)), Y: 1.5, Z: float64(float32(0.9))}
 )
 
@@ -86,7 +88,7 @@ func (s *Entities) readTouches() {
 			t.kind = wilts
 		default:
 			if s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)) {
-				t.kind = hold
+				t.kind, t.airy = hold, s.data.Tagged(blocks, "minecraft:can_glide_through", registry.ID(i))
 			}
 		}
 		t.lid = b.Class == "TrapDoorBlock" || b.Class == "WeatheringCopperTrapDoorBlock"
@@ -106,7 +108,7 @@ type felt struct {
 	snowed                        bool // is in powder snow
 	snow                          geom.BlockPos
 	caught                        bool // does not fall any longer
-	held                          bool // the same for vessels, which fall through bushes
+	held                          bool // the same for vessels, which fall through bushes, but also stop with their upper end at a ladder
 	bushed                        bool // is in a bush, which holds only the living
 	slides                        bool // along the side of a honey block
 	up, down                      lift
@@ -114,12 +116,17 @@ type felt struct {
 }
 
 // clutch is the grip of the blocks on somebody who lives. Bushes let some through.
-func (f *felt) clutch(slips bool) geom.Vec3 {
-	if f.bushed && !slips && f.grip == (geom.Vec3{}) {
+func (s *Entities) clutch(l *Living, f *felt, slips bool) geom.Vec3 {
+	switch {
+	case f.bushed && !slips && f.grip == (geom.Vec3{}):
 		return bushGrip
+	case f.grip == webGrip && len(l.ailments) > 0 && l.Effect(s.known.weaving) > 0:
+		return loomGrip
 	}
 	return f.grip
 }
+
+func inWeb(grip geom.Vec3) bool { return grip == webGrip || grip == loomGrip }
 
 // lift counts the blocks of a bubble column that a thing is in.
 type lift struct {
@@ -291,7 +298,8 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	case hold:
 		x, z := float64(p.X), float64(p.Z)
 		if math.Floor(w.to.X) == x && math.Floor(w.to.Z) == z || math.Floor(w.from.X) == x && math.Floor(w.from.Z) == z {
-			f.caught, f.held = true, true
+			f.held = true
+			f.caught = f.caught || blockAt(w.to) == p || blockAt(w.from) == p
 		}
 	case honey:
 		reach := honeySide + float64(w.size.Width/2)
@@ -423,6 +431,10 @@ func (s *Entities) fizzle(e *entity.Entity, l *Living) {
 
 // Douse puts out the flames on a being, and reports false when there were none.
 func (s *Entities) Douse(e *entity.Entity) bool {
+	if x, ok := e.Logic.(*Projectile); ok && x.Fire > 0 {
+		x.Fire = 0
+		return true
+	}
 	l := LivingOf(e)
 	if l == nil || l.Fire <= 0 {
 		return false

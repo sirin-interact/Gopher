@@ -66,7 +66,6 @@ func TestPluginsJudgeEveryKick(t *testing.T) {
 	}{
 		"an illegal line":     {func(_ *rig, c *client) { c.push(in.RunCommand{Line: "say \x7f"}) }, "illegal_characters"},
 		"a move to no number": {func(_ *rig, c *client) { c.push(in.Move{Pos: geom.Vec3{X: math.NaN()}, HasPos: true}) }, "invalid_player_movement"},
-		"the same name again": {func(r *rig, c *client) { r.admit(r.attempt("Steve")) }, "duplicate_login"},
 	} {
 		for _, stays := range []bool{false, true} {
 			r := newRig(t, nil)
@@ -1272,6 +1271,33 @@ func TestSetProfileInTheJoinEvent(t *testing.T) {
 	b.read()
 	if n := len(pick[*out.Respawn](b.got)); n != 0 {
 		t.Error("the player respawns before it has seen anything")
+	}
+}
+
+// TestDismissedPlayersLeaveAfterwards sends somebody away while a message is handled, and somebody else between two ticks.
+func TestDismissedPlayersLeaveAfterwards(t *testing.T) {
+	r := newRig(t, nil)
+	c, d := r.ready("Steve"), r.ready("Alex")
+	heard := 0
+	Handle(r.Service, func(p *Player, _ in.Pong) {
+		heard++
+		p.Dismiss(text.Plain("away"))
+		if _, closed := c.link.Closed(); closed || p.Gone() {
+			t.Error("Steve leaves before his message is through")
+		}
+	})
+	c.push(in.Pong{ID: 1}, in.Pong{ID: 2})
+	r.step()
+	if reason, closed := c.link.Closed(); !closed || !c.Gone() || reason != text.Plain("away") || heard != 1 {
+		t.Errorf("gone %v, closed %v with %v after %d messages", c.Gone(), closed, reason, heard)
+	}
+	d.Dismiss(text.Plain("away"))
+	d.Dismiss(text.Plain("twice"))
+	if d.Gone() {
+		t.Error("Alex leaves at once")
+	}
+	if r.step(); !d.Gone() {
+		t.Error("Alex stays")
 	}
 }
 

@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
 import org.bukkit.persistence.ListPersistentDataType;
@@ -30,6 +31,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
     /** Replaced by every change, so reading never copies anything. */
     private Compound content = Compound.EMPTY;
     private Consumer<Compound> onChange;
+    private Supplier<Compound> owner;
 
     public static void install(HostContext context) {
         context.synthesizer().register(ClassSpec.named(CLASS).extending(DataContainer.class.getName()));
@@ -47,6 +49,19 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
         return this;
     }
 
+    /** Others may change the same data. From now on the owner is asked for it. */
+    public DataContainer follow(Supplier<Compound> owner) {
+        this.owner = owner;
+        return this;
+    }
+
+    private Compound content() {
+        if (owner != null) {
+            content = owner.get();
+        }
+        return content;
+    }
+
     private void replace(Compound changed) {
         if (onChange != null) {
             onChange.accept(changed);
@@ -55,7 +70,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
     }
 
     public Compound toNbt() {
-        return content;
+        return content();
     }
 
     public void replaceAll(Compound entries) {
@@ -63,7 +78,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
     }
 
     public void putAll(Compound entries) {
-        replace(Compound.builder().putAll(content).putAll(entries).build());
+        replace(Compound.builder().putAll(content()).putAll(entries).build());
     }
 
     @Override
@@ -72,7 +87,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
         if (value == null) {
             throw new IllegalArgumentException("the value for " + key + " is null");
         }
-        replace(content.with(key.toString(), store(type.toPrimitive(value, this))));
+        replace(content().with(key.toString(), store(type.toPrimitive(value, this))));
     }
 
     private static void requireArguments(NamespacedKey key, PersistentDataType<?, ?> type) {
@@ -83,27 +98,27 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
 
     @Override
     public void remove(NamespacedKey key) {
-        if (content.has(key.toString())) {
-            replace(content.without(key.toString()));
+        if (content().has(key.toString())) {
+            replace(content().without(key.toString()));
         }
     }
 
     @Override
     public <P, C> boolean has(NamespacedKey key, PersistentDataType<P, C> type) {
         requireArguments(key, type);
-        Object stored = content.get(key.toString());
+        Object stored = content().get(key.toString());
         return stored != null && matches(type, stored);
     }
 
     @Override
     public boolean has(NamespacedKey key) {
-        return content.has(key.toString());
+        return content().has(key.toString());
     }
 
     @Override
     public <P, C> C get(NamespacedKey key, PersistentDataType<P, C> type) {
         requireArguments(key, type);
-        Object stored = content.get(key.toString());
+        Object stored = content().get(key.toString());
         if (stored == null) {
             return null;
         }
@@ -174,7 +189,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
 
     @Override
     public PersistentDataType<?, ?> getPrimitiveStorageType(Key key) {
-        return switch (content.get(key.asString())) {
+        return switch (content().get(key.asString())) {
             case Byte ignored -> PersistentDataType.BYTE;
             case Short ignored -> PersistentDataType.SHORT;
             case Integer ignored -> PersistentDataType.INTEGER;
@@ -193,7 +208,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
     @Override
     public Set<NamespacedKey> getKeys() {
         Set<NamespacedKey> keys = new HashSet<>();
-        for (String name : content.entries().keySet()) {
+        for (String name : content().entries().keySet()) {
             NamespacedKey key = NamespacedKey.fromString(name);
             if (key != null) {
                 keys.add(key);
@@ -204,7 +219,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
 
     @Override
     public boolean isEmpty() {
-        return content.isEmpty();
+        return content().isEmpty();
     }
 
     @Override
@@ -215,8 +230,8 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
     @Override
     public void copyTo(PersistentDataContainer target, boolean replace) {
         DataContainer other = (DataContainer) target;
-        Compound weaker = replace ? other.content : content;
-        Compound stronger = replace ? content : other.content;
+        Compound weaker = replace ? other.content() : content();
+        Compound stronger = replace ? content() : other.content();
         other.replace(Compound.builder().putAll(weaker).putAll(stronger).build());
     }
 
@@ -243,7 +258,7 @@ public abstract class DataContainer implements PersistentDataContainer, Persiste
         } catch (NbtException e) {
             throw new IOException("not the content of a data container", e);
         }
-        replace(clear ? read : Compound.builder().putAll(content).putAll(read).build());
+        replace(clear ? read : Compound.builder().putAll(content()).putAll(read).build());
     }
 
     @Override

@@ -7,8 +7,6 @@ import gopher.synth.ClassSpec;
 import gopher.value.data.Forms;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
-import gopher.value.nbt.NbtReader;
-import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,7 +66,7 @@ public abstract class HostRaid implements Raid {
 
     public static List<Raid> in(HostWorld world) {
         List<Raid> raids = new ArrayList<>();
-        for (Object each : Nbt.list(NbtReader.network(Live.core().worldGet(world.id(), "raids")))) {
+        for (Object each : Nbt.list(world.field("raids"))) {
             raids.add(of(world, (Compound) each));
         }
         return raids;
@@ -82,7 +80,7 @@ public abstract class HostRaid implements Raid {
     }
 
     private void tell(String name, Object value) {
-        Live.core().worldSet(world.id(), "raid:" + id, NbtWriter.network(Compound.of(name, value)));
+        world.field("raid:" + id, Compound.of(name, value));
     }
 
     @Override
