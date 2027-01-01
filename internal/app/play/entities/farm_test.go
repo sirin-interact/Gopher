@@ -1349,6 +1349,31 @@ func TestGoatRams(t *testing.T) {
 	})
 }
 
+// TestGoatRamsWithLittleRoom has a cow at the end of a corridor in which a goat can go back only so far.
+func TestGoatRamsWithLittleRoom(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.rules.difficulty = peaceful
+		b.join("Anna", 20.5, 64, 0.5)
+		for _, c := range []struct{ room, runUp int32 }{{3, 0}, {4, 4}, {5, 5}, {6, 6}, {7, 7}, {9, 7}} {
+			b.blocks.Fill(-1, 64, -1, 12, 66, 1, "stone")
+			b.blocks.Fill(0, 64, 0, c.room, 66, 0, "air")
+			cow, m := b.put("cow", 0.5, 64, 0.5)
+			m.Dull = true
+			goat, _, g := b.farmGoat(2.5, 64, 0.5, farmNever, 0)
+			from := int32(0)
+			for range 400 {
+				b.pass(1)
+				if g.phase == goatLowers && from == 0 {
+					from = blockAt(goat.Body.Pos).X - blockAt(cow.Body.Pos).X
+				}
+			}
+			equal(t, fmt.Sprintf("blocks of its run with %d free", c.room), from, c.runUp)
+			b.exit(cow, entity.Discarded)
+			b.exit(goat, entity.Discarded)
+		}
+	})
+}
+
 // TestGoatRamsStands has goats run into armor stands, which fly away and do not break.
 func TestGoatRamsStands(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
