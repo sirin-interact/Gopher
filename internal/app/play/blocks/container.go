@@ -243,6 +243,8 @@ func (d *Storage) ClientData() *nbt.Compound {
 	return visible(all)
 }
 
+func (d *Storage) Shown() bool { return d.shown }
+
 // storing gives a behaviour what all containers have.
 func storing(class string, b behavior) behavior {
 	b.entity, b.read = storageOf(class)

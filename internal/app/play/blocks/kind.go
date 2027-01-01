@@ -179,6 +179,7 @@ type kind struct {
 	switches         bool // it gives power when something works it
 	unheard          bool // sculk does not feel it when hands change it
 	shown            bool // clients draw it with the data of its block entity
+	bare             bool // and hear of a new one that has none
 	lidOpen, lidShut registry.ID
 }
 
@@ -200,6 +201,7 @@ func (b *Blocks) learnKinds() {
 			k.entity = plainEntity
 		}
 		k.shown, k.switches, k.unheard = slices.Contains(shownClasses, info.Class), switches[info.Class], unheard[info.Class]
+		k.bare = k.shown && info.Class != "JigsawBlock" && info.Class != "StructureBlock" // these two are never without data
 		b.learnExtra(info, k)
 	}
 	b.learnSupport()
