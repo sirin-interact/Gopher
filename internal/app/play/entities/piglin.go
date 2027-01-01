@@ -70,7 +70,7 @@ func piglins(lore *netherLore) *species {
 			return v.dread, v.dreads && !t.walking()
 		}), piglinFeasts(5), piglinRides(6), netherRoams(piglinStrolls, 0.6), netherWatches(8, true),
 	})
-	k.costs[path.WoodenDoor] = 0
+	k.costs[path.WoodenDoor], k.costs[path.Fire] = 0, -1
 	k.nature = func() nature { return &Piglin{} }
 	k.act = func(t *thought) { livesAsPiglin(t, lore) }
 	k.hooks = hooks{

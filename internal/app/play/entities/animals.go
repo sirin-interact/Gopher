@@ -512,7 +512,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			}
 			return true
 		}
-	case s.data.Hatches(st.Item) == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
+	case s.data.Hatches(st.Item) == e.Type && s.youngAge(e) != 0:
 		return s.hatchBeside(e, costs)
 	}
 	return s.interactWith(p, e, m, t)
@@ -647,6 +647,18 @@ func (s *Entities) christen(e *entity.Entity, costs *price) bool {
 	return true
 }
 
+// youngAge returns the age of a baby out of a spawn egg on one of its kind, or 0 for kinds that have none.
+func (s *Entities) youngAge(e *entity.Entity) int32 {
+	info := &s.data.Entities[e.Type]
+	switch {
+	case info.Is("Zombie"), info.Is("Piglin"), info.Is("Zoglin"):
+		return forever
+	case !info.Is("AgeableMob"), info.Class == "Parrot", info.Class == "Frog", info.Class == "CamelHusk", info.Class == "ZombieHorse" && !s.modernMounts(e):
+		return 0
+	}
+	return -childhood
+}
+
 // hatchBeside makes a baby of the same kind out of a spawn egg.
 func (s *Entities) hatchBeside(e *entity.Entity, costs *price) bool {
 	child := s.newMob(e.Type, e.Body.Pos)
@@ -657,7 +669,7 @@ func (s *Entities) hatchBeside(e *entity.Entity, costs *price) bool {
 			child.Extra.Put(name, v)
 		}
 	}
-	s.SetGrowth(child, -childhood)
+	s.SetGrowth(child, s.youngAge(e))
 	s.bears(child, e, e)
 	s.present(child, child.Logic.(*Mob))
 	return s.bring(costs, child, l, Hatched)

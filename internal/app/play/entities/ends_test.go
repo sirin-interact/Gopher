@@ -302,3 +302,54 @@ func TestPearlsFallIntoEndPortals(t *testing.T) {
 		}
 	})
 }
+
+// TestJumpsEndAtTheBorder has a border that is so close that most jumps would lead outside.
+func TestJumpsEndAtTheBorder(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		west, east := 1., 16.
+		b.env.Edges = func(*tick.Level) (float64, float64, float64, float64) { return west, west, east, east }
+		later, latest := b.data.Version.Data >= version263, b.data.Version.Data > version263
+		for _, edge := range []float64{1, 0.5} {
+			west, east = edge, edge+15
+			b.pass(1)
+			outside, onEdge, hangs := 0, 0, 0
+			for range 200 {
+				e, _ := b.put("enderman", 8.5, 64, 8.5)
+				if b.flees(e) {
+					x, z := e.Body.Pos.X, e.Body.Pos.Z
+					gap := min(x-west, east-x, z-west, east-z)
+					if gap < 0 {
+						outside++
+					} else if gap < 1e-4 {
+						onEdge++
+					} else if gap < 0.3 {
+						hangs++
+					}
+				}
+				b.exit(e, entity.Discarded)
+			}
+			equal(t, "some land outside", outside > 0, !later)
+			equal(t, "some land right on the edge", onEdge > 0, later && (!latest || edge == 0.5))
+			if latest && edge == 1 {
+				equal(t, "bodies that reach into the border", hangs, 0)
+			}
+		}
+	})
+}
+
+func TestEatersStayWithinTheBorder(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.env.Edges = func(*tick.Level) (float64, float64, float64, float64) { return 5, 5, 12, 12 }
+		b.pass(1)
+		p, _ := b.join("Anna", 8.5, 64, 8.5)
+		outside := 0
+		for range 40 {
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 8.5, Y: 64, Z: 8.5}})
+			b.scatter(p.Entity, 16)
+			if at := p.Body.Pos; at.X < 5 || at.X > 12 || at.Z < 5 || at.Z > 12 {
+				outside++
+			}
+		}
+		equal(t, "some land outside", outside > 0, b.data.Version.Data < version263)
+	})
+}

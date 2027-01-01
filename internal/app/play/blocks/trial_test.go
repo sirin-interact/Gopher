@@ -28,7 +28,7 @@ func (p *prizes) Roll(_ *tick.Level, dst []item.Stack, table key.Key, _ *Broken)
 func trialScene(t *testing.T, d *registry.Data) (*scene, *prizes) {
 	loot := &prizes{spoils: spoils{d}}
 	s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Spoils = loot }).floor()
-	s.rules["minecraft:spawner_blocks_work"] = 1
+	s.rules["minecraft:spawner_blocks_work"], s.rules["minecraft:spawn_mobs"] = 1, 1
 	return s, loot
 }
 
@@ -139,6 +139,85 @@ func TestTrialSpawners(t *testing.T) {
 		books, hung := s.crowd.dropped["book"], s.crowd.hung
 		if s.run(2 * omenEvery); s.crowd.hung == hung || s.crowd.dropped["book"] == books {
 			t.Errorf("%d items hang above the trial, %d have fallen", s.crowd.hung-hung, s.crowd.dropped["book"]-books)
+		}
+	})
+}
+
+// zombieTrial places a trial spawner for zombies.
+func (s *scene) zombieTrial(at pos, state string, more func(*nbt.Compound)) {
+	s.put(at, "trial_spawner[trial_spawner_state="+state+"]")
+	config := nbt.NewCompound().Put("ticks_between_spawn", int32(5)).
+		Put("spawn_potentials", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("weight", int32(1)).Put("data", caged("minecraft:zombie"))))
+	saved := nbt.NewCompound().Put("normal_config", config).Put("ominous_config", config).Put("required_player_range", int32(5)).Put("spawn_data", caged("minecraft:zombie"))
+	if more != nil {
+		more(saved)
+	}
+	s.b.SetEntityData(s.l.Level, at, saved)
+}
+
+func (s *scene) trial(at pos) *trial { return s.l.entity(at).Data.(*trial) }
+
+func TestTrialSpawnersSeePlayers(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, _ := trialScene(t, d)
+		at := p3(0, 1, 0)
+		s.zombieTrial(at, "waiting_for_players", nil)
+		wall := func(name string) { s.fill(p3(-3, 1, 2), p3(3, 4, 2), name) }
+		wall("stone")
+		p := s.player()
+		p.stand(0.5, 1, 4.5, 0, 0)
+		s.crowd.omen = true
+		waits := func(why string) {
+			t.Helper()
+			s.run(trialLooks)
+			if s.expect(at, "trial_spawner[trial_spawner_state=waiting_for_players,ominous=false]"); t.Failed() {
+				t.Fatal(why)
+			}
+		}
+		waits("it sees through a wall")
+		s.crowd.omen = false
+		wall("air")
+		p.stand(0.5, 1, 5.1, 0, 0)
+		waits("a player 5 blocks away is too far for a range of 5")
+		p.stand(0.5, 1, 4.9, 0, 0)
+		s.run(trialLooks)
+		s.expect(at, "trial_spawner[trial_spawner_state=active]")
+
+		wall("stone")
+		s.crowd.omen = true
+		s.player().stand(1.5, 1, 4.5, 0, 0)
+		s.run(trialLooks)
+		if s.expect(at, "trial_spawner[trial_spawner_state=active,ominous=false]"); len(s.trial(at).guests) != 2 {
+			t.Errorf("%d players take part, one of them behind a wall", len(s.trial(at).guests))
+		}
+		wall("air")
+		s.run(trialLooks)
+		s.expect(at, "trial_spawner[trial_spawner_state=active,ominous=true]")
+	})
+}
+
+func TestTrialSpawnersStopByRules(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for rule, off := range map[key.Key]int32{"minecraft:spawn_mobs": 0, "minecraft:spawner_blocks_work": 0, "peaceful": 1} {
+			s, _ := trialScene(t, d)
+			fights, rests := p3(0, 1, 0), p3(3, 1, 0)
+			s.zombieTrial(fights, "waiting_for_players", nil)
+			s.zombieTrial(rests, "cooldown", func(c *nbt.Compound) { c.Put("cooldown_ends_at", int64(1<<40)) })
+			s.player().stand(1.5, 1, 2.5, 0, 0)
+			s.run(4 * trialLooks)
+			x := s.trial(fights)
+			if s.expect(fights, "trial_spawner[trial_spawner_state=active]"); x.spawned == 0 || len(x.mobs) == 0 {
+				t.Fatal("the trial does not begin")
+			}
+			s.rules[rule], s.crowd.omen = off, true
+			s.run(1)
+			s.expect(fights, "trial_spawner[trial_spawner_state=waiting_for_players]")
+			if len(x.guests) != 0 || x.spawned != 0 || x.next != 0 || len(x.mobs) == 0 {
+				t.Errorf("%s: a trial that has to stop keeps %d players, %d and %d, or loses its %d mobs", rule, len(x.guests), x.spawned, x.next, len(x.mobs))
+			}
+			s.run(2 * trialLooks)
+			s.expect(fights, "trial_spawner[trial_spawner_state=waiting_for_players,ominous=false]")
+			s.expect(rests, "trial_spawner[trial_spawner_state=waiting_for_players,ominous=true]")
 		}
 	})
 }

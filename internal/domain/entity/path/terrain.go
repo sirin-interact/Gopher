@@ -23,7 +23,8 @@ const (
 	Leaves
 	Rail
 	Sticky
-	Snow // powder
+	Snow   // powder
+	OnSnow // on top of it
 	Water
 	Lava
 	Fire

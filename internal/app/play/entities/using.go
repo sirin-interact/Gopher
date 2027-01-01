@@ -887,10 +887,11 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		return false
 	}
 	if s.data.Hatches(st.Item) != registry.None {
-		if s.data.States[state].Collision != 0 {
+		firm := s.data.States[state].Collision != 0
+		if firm {
 			at = beside(at, side)
 		}
-		return s.Hatch(r.Level, &price{p, slot, st}, st, middle(at), Hatched) != nil
+		return s.Hatch(r.Level, &price{p, slot, st}, st, s.nestIn(r.Level, at, s.inside(st), firm && side == geom.Up), Hatched) != nil
 	}
 	if s.isItem(st, "minecraft:brush") {
 		return p.using.what == idle && s.begin(p, using{what: brushes, off: off, st: st, lasts: brushing})

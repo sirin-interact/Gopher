@@ -19,7 +19,7 @@ const (
 	witherSkeletonFlames  = 2000 // ticks that its arrows burn
 
 	witherSkeletonHits = 4 // points without a weapon
-	witherSkeletonLava = 8 // cost of a way through lava
+	lavaDared          = 8 // cost of a way through lava for those who do not burn
 )
 
 // boggedReload are the ticks between two shots of bogged and parched.
@@ -61,7 +61,7 @@ func skeletonArcher(skeleton *species, voice string, effect key.Key, ticks int32
 func witherSkeleton(skeleton *species) *species {
 	k := skeleton.like("wither_skeleton")
 	k.nature, k.burns, k.spawns = nil, false, inTheDark
-	k.costs[path.Lava] = witherSkeletonLava
+	k.costs[path.Lava] = lavaDared
 	k.likes = ""
 	k.hunts = append(k.hunts, hunts(3, "AbstractPiglin", nil))
 	k.darts = func(_ *Entities, _ *Mob, arrow item.Stack) (item.Stack, int32) { return arrow, witherSkeletonFlames }
