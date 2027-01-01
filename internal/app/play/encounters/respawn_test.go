@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -102,12 +101,11 @@ func TestRespawn(t *testing.T) {
 		b.news, b.deeds, b.ears.calls = nil, nil, nil
 		var summoned *entity.Entity
 		b.happened = func(f feat.Feat) { summoned = f.Entity }
-		b.join("Bert", at(135, 64, 135)) // too far away
-		blasts := map[geom.Vec3]bool{}
-		b.ears.meddle = func(call string, e *entity.Entity, about any) {
-			if x, ok := about.(*blocks.Blast); ok && e == nil {
-				blasts[x.At] = true
-			}
+		b.join("Bert", at(135, 64, 135))        // too far away
+		b.carry(anna, b.land, at(0.5, 85, 0.5)) // where she hears everything
+		heard := anna.Client.(*client)
+		heard.blasts = nil
+		b.ears.meddle = func(call string, e *entity.Entity, _ any) {
 			if strings.HasPrefix(call, "Igniting") && !b.s.here(b.land, e) {
 				b.t.Error("a crystal that is gone wants a fire")
 			}
@@ -132,11 +130,11 @@ func TestRespawn(t *testing.T) {
 		if ticks != 604 {
 			b.t.Errorf("a respawn of %d ticks", ticks)
 		}
-		if len(beam) != 11 || len(blasts) != 10 {
-			b.t.Errorf("beams to %v, explosions at %v", beam, blasts)
+		if len(beam) != 11 || len(heard.blasts) != 4+10 {
+			b.t.Errorf("beams to %v, explosions at %v", beam, heard.blasts)
 		}
 		for i, spike := range endSpikes { // also where the bedrock was gone
-			if y := int32(76 + 3*i); b.name(spike.X, y, spike.Z) != "bedrock" || !beam[pos(spike.X, y+1, spike.Z)] || !blasts[pos(spike.X, y, spike.Z).Foot()] {
+			if y := int32(76 + 3*i); b.name(spike.X, y, spike.Z) != "bedrock" || !beam[pos(spike.X, y+1, spike.Z)] || !slices.Contains(heard.blasts, pos(spike.X, y, spike.Z).Foot()) {
 				b.t.Errorf("spike %d does not come back with its top at %d", i, y)
 			}
 		}
@@ -150,8 +148,8 @@ func TestRespawn(t *testing.T) {
 		if stand, beams, safe := respawnOnSpikes(b); stand != 10 || beams != 0 || safe != 0 || len(b.all("end_crystal")) != 11 {
 			b.t.Errorf("%d of %d crystals on spikes, %d beams and %d safe ones", stand, len(b.all("end_crystal")), beams, safe)
 		}
-		if n := b.ears.count("Exploding"); b.ears.count("Exploding end_crystal") != 4 || n != 4+10 || endEggs(b) != 1 {
-			b.t.Errorf("%d explosions, %d of crystals, %d eggs", n, b.ears.count("Exploding end_crystal"), endEggs(b))
+		if asked := b.ears.count("Exploding"); b.ears.count("Priming end_crystal") != 4 || asked != 0 || endEggs(b) != 1 { // they break nothing
+			b.t.Errorf("%d explosions are asked about, %d of crystals, %d eggs", asked, b.ears.count("Priming end_crystal"), endEggs(b))
 		}
 		if !slices.Equal(b.deeds, []string{"Anna minecraft:summoned_entity"}) || summoned != dragon {
 			b.t.Errorf("deeds %v with %v", b.deeds, summoned)

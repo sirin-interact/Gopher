@@ -50,7 +50,10 @@ func (a *API) causeOf(s *entities.Source) string {
 	name := a.data.Reg["minecraft:damage_type"].Key(s.Type)
 	if len(name) > vanillaPrefix {
 		cause := damageCauses[name[vanillaPrefix:]]
-		if cause == "BLOCK_EXPLOSION" && s.Direct != nil {
+		if s.Direct != nil && (cause == "BLOCK_EXPLOSION" || cause == "ENTITY_EXPLOSION") {
+			if a.data.Entities[s.Direct.Type].Key == "minecraft:tnt" {
+				return "BLOCK_EXPLOSION"
+			}
 			return "ENTITY_EXPLOSION"
 		}
 		if cause != "" {

@@ -77,6 +77,13 @@ func TestNamesInEveryVersion(t *testing.T) {
 				t.Errorf("damage by %s has no cause", name)
 			}
 		}
+		for _, name := range []key.Key{"minecraft:explosion", "minecraft:player_explosion"} {
+			for direct, want := range map[key.Key]string{"minecraft:tnt": "BLOCK_EXPLOSION", "minecraft:creeper": "ENTITY_EXPLOSION"} {
+				if got := a.causeOf(&entities.Source{Type: d.ID("minecraft:damage_type", name), Direct: &entity.Entity{Type: beings.Types.ID(direct)}}); got != want {
+					t.Errorf("%s by %s has the cause %s", name, direct, got)
+				}
+			}
+		}
 	})
 }
 
