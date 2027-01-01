@@ -1,7 +1,7 @@
 package building
 
 // PROVENANCE: src/measure/mon*.py with 864 monuments of the labs mon_a to mon_f in water and again in ice, judged by 432 others (mon_g, mon_h, mon_j) and 84 natural ones, notes in
-// NOTES-mon.md; not measured: versions before 26.4.1.
+// NOTES-mon.md. 26.3, 26.2, 26.1.2 and 1.21.11 build the same house at two places each.
 
 import (
 	"encoding/json"
