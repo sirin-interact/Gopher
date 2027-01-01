@@ -202,7 +202,7 @@ func (d *litter) dress(_ *tree, a *Area, r random.Source) {
 		x := low[0] - d.radius + r.IntN(high[0]-low[0]+2*d.radius+1)
 		y := low[1] - d.tall + r.IntN(2*d.tall+1)
 		z := low[2] - d.radius + r.IntN(high[2]-low[2]+2*d.radius+1)
-		if !a.IsAir(a.Get(x, y, z)) || !a.Is(a.Get(x, y-1, z), registry.SolidRender) {
+		if !a.IsAir(a.Get(x, y, z)) || !a.Is(a.Get(x, y-1, z), registry.SolidRender) || a.Height(BlockingNoLeaves, x, z) > y {
 			continue
 		}
 		if s, ok := d.of.at(a, r, x, y, z); ok {
