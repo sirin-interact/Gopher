@@ -297,6 +297,7 @@ func (t *thought) live() {
 	}
 	m.mind.brain.passes()
 	if e.Vehicle != 0 {
+		t.facesAhead()
 		t.bids()
 		t.douses(m.fluids.Water > 0)
 		if !t.sleeps && !m.Dead() && !m.apart() && !m.kind.ghosts {

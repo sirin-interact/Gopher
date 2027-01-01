@@ -286,8 +286,7 @@ func breezeSlides(rank int8) goal {
 			return false // it does not shoot before it has slid
 		}
 		x.tires, x.stuck = breezeTires+t.m.mind.dice.below(breezeTires+1), false
-		if !rides {
-			there := t.walk(at, breezePace, 1)
+		if there := t.walk(at, breezePace, 1); !rides {
 			if !t.looked || there && !t.walking() {
 				return false
 			}

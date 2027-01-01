@@ -582,9 +582,12 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m, b, f := &t.m.mind, t.legs(), t.w.paths
 	m.low = t.m.kind.tamely && t.free() && t.after != 0 && t.after == m.target && !t.preyInWater()
 	if !m.low && t.glides(to) {
+		if t.m.kind.roams == flies && t.e.Vehicle != 0 && t.mount == nil {
+			return false // birds do not want to leave what they sit in
+		}
 		return t.glide(to, pace, reach)
 	}
-	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
+	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && (t.e.Vehicle == 0 || t.mount != nil) {
 		return false // nobody turns around in the air
 	}
 	if t.mount != nil && t.m.kind.skims && t.under.skims && f.Kind(blockAt(b.Pos)) == path.Lava {
