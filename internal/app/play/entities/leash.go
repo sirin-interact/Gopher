@@ -27,7 +27,7 @@ type lead struct {
 	taut      bool           // whether it pulls
 }
 
-// Knot is the logic of a knot on a fence. It is there as long as a lead is.
+// Knot is the logic of a knot on a fence. It goes with its last lead, but one that never had a lead stays.
 type Knot struct {
 	At   geom.BlockPos
 	wait int32
@@ -515,7 +515,7 @@ func (s *Entities) newKnot(kind registry.ID, p geom.BlockPos) *entity.Entity {
 
 // fasten gives a knot its logic and its place. It is never saved: the leads know where it is.
 func (s *Entities) fasten(e *entity.Entity, p geom.BlockPos) {
-	e.Logic = &Knot{At: p, wait: looksEvery}
+	e.Logic = &Knot{At: p, wait: looksEvery + 1}
 	at := middle(p)
 	at.Y += knotHeight
 	hold := &entity.Hold{Block: p, Space: geom.AABB{Min: geom.Vec3{X: -knotWide, Y: -knotLow, Z: -knotWide}, Max: geom.Vec3{X: knotWide, Y: knotHigh, Z: knotWide}}}
@@ -527,7 +527,7 @@ func (k *Knot) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if k.wait--; k.wait > 0 {
 		return dst
 	}
-	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) || !slices.ContainsFunc(w.room.tied, func(t *lead) bool { return t.holder == e }) {
+	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) {
 		dst = append(dst, removeLater(e.ID, Dropped))
 	}
 	return dst
