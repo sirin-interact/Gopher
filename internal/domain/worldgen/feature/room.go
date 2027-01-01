@@ -1,7 +1,7 @@
 package feature
 
 // Measured with src/measure/sto_ro2.py to sto_ro8.py of the oracle (the whole rule is in sto_rolib.py): 9,216 places in rock with doors, among every block of the game,
-// among many blocks that must not be replaced with four tags for them, over holes and at both ends of the world, 6,954 rooms. Blocks, chests, mobs and the count of
+// among many blocks that must not be replaced with three tags for them, over holes and at both ends of the world, 6,954 rooms. Blocks, chests, mobs and the count of
 // numbers are all the same. not measured: a tag features_cannot_replace with a kind of air in it.
 
 import (
