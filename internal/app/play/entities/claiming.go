@@ -70,6 +70,7 @@ func (t *thought) missesPlaces(x *Villager) {
 	x.late(t)
 	if x.Mind.Hope.Dim != "" && t.scheduledDuty() != Rest {
 		x.Mind.lost[hopeClaim] += claimEvery
+		t.plan(deed{do: yieldsHope})
 	}
 	for _, c := range [...]claim{bellClaim, siteClaim} {
 		if !x.search.astray[c] {
@@ -173,7 +174,9 @@ func (t *thought) seeks(x *Villager, c claim) {
 		i = slices.IndexFunc(list, open)
 	}
 	if i < 0 {
-		q.next[c] = t.e.Age + claimEvery
+		if q.next[c] = t.e.Age + claimEvery; c == hopeClaim { // chance decides who of several gets new work
+			q.next[c] += t.m.mind.dice.below(claimEvery)
+		}
 		return
 	}
 	for tries := 0; i < len(list) && tries < claimTries; i++ {
@@ -238,7 +241,13 @@ func claimsAgain(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 }
 
 func takesClaim(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	s.takes(e, m.Nature.(*Villager), claim(d.n), blockAt(d.at))
+	x, c, at := m.Nature.(*Villager), claim(d.n), blockAt(d.at)
+	if c == hopeClaim && s.standsBack(e, x, at) {
+		return
+	}
+	if s.takes(e, x, c, at) && c != hopeClaim {
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
+	}
 }
 
 // losesClaim lets a villager forget a place. Without its workplace one that has never traded has no job any more.
