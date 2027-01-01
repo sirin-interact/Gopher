@@ -104,6 +104,8 @@ type Sky interface {
 type Audience interface {
 	Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message)
 	Chunk(l *tick.Level, at geom.ChunkPos, m out.Message)
+	// Hush keeps what a block is now from those who have its chunk. They hear of its next change.
+	Hush(l *tick.Level, at geom.BlockPos)
 }
 
 // Beings does to entities what blocks cause.
