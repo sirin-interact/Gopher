@@ -551,6 +551,9 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	if k.power != nil && was != d.viewers {
 		aroundWithBelow(l, p, s)
 	}
+	if k.is(shulkerBox) && was == 0 && d.viewers > 0 {
+		l.gape(p, s)
+	}
 }
 
 // enderLid is what keeps an ender chest open: players who look into it, and a plugin.
