@@ -49,16 +49,20 @@ type plant struct {
 }
 
 type placer struct {
-	Type   string          `json:"type"`
-	Base   int32           `json:"base_height"`
-	RandA  int32           `json:"height_rand_a"`
-	RandB  int32           `json:"height_rand_b"`
-	Radius json.RawMessage `json:"radius"`
-	Offset json.RawMessage `json:"offset"`
-	Height json.RawMessage `json:"height"`
-	Trunk  json.RawMessage `json:"trunk_height"`
-	Crown  json.RawMessage `json:"crown_height"`
+	Type  string `json:"type"`
+	Base  int32  `json:"base_height"`
+	RandA int32  `json:"height_rand_a"`
+	RandB int32  `json:"height_rand_b"`
+	more  node
 }
+
+// pick draws a number that the placer names.
+func (p *placer) pick(name string, fallback int32, r *rand.Rand) int32 {
+	return sane(numberOf(p.more[name], fallback)(r))
+}
+
+// sane limits the numbers of data packs, so that no tree fills the world.
+func sane(n int32) int32 { return min(max(n, -tallest), tallest) }
 
 func New(table *block.Table) *Flora {
 	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][][]registry.State{}}
@@ -201,6 +205,9 @@ func (f *Flora) read(feature key.Key) *plant {
 		return nil
 	}
 	p.square = slices.Contains([]string{"giant_trunk_placer", "mega_jungle_trunk_placer", "dark_oak_trunk_placer"}, plain(p.trunk.Type))
+	p.trunk.RandA, p.trunk.RandB = sane(p.trunk.RandA), sane(p.trunk.RandB)
+	p.trunk.more, _ = whole["trunk_placer"].(node)
+	p.crown.more, _ = whole["foliage_placer"].(node)
 	return p
 }
 
@@ -263,46 +270,4 @@ func (f *Flora) collect(v any, weight int, list *[]registry.State) {
 			f.collect(x, weight, list)
 		}
 	}
-}
-
-// roll reads a number, or a provider with a lowest and a highest value.
-func roll(doc json.RawMessage, r *rand.Rand, fallback int32) int32 {
-	if len(doc) == 0 {
-		return fallback
-	}
-	var n float64
-	if json.Unmarshal(doc, &n) == nil {
-		return int32(n)
-	}
-	var span struct {
-		Low  int32 `json:"min_inclusive"`
-		High int32 `json:"max_inclusive"`
-		List []struct {
-			Data   int32 `json:"data"`
-			Weight int32 `json:"weight"`
-		} `json:"distribution"`
-		Value *struct {
-			Low  int32 `json:"min_inclusive"`
-			High int32 `json:"max_inclusive"`
-		} `json:"value"`
-	}
-	if json.Unmarshal(doc, &span) != nil {
-		return fallback
-	}
-	if span.Value != nil {
-		span.Low, span.High = span.Value.Low, span.Value.High
-	}
-	total := int32(0)
-	for _, e := range span.List {
-		total += max(e.Weight, 0)
-	}
-	if total > 0 {
-		at := r.Int32N(total)
-		for _, e := range span.List {
-			if at -= max(e.Weight, 0); at < 0 {
-				return e.Data
-			}
-		}
-	}
-	return span.Low + r.Int32N(max(span.High-span.Low, 0)+1)
 }
