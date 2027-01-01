@@ -47,7 +47,8 @@ type estate struct {
 	over chan struct{}
 	busy sync.WaitGroup
 
-	vaults bool // there is a plugin with inventories of its own
+	counted bool
+	vaults  bool // there is a plugin with inventories of its own
 }
 
 type tenant struct {
@@ -279,7 +280,10 @@ func (e *estate) count(dir string) map[int][]string {
 	e.command("minecraft:save-all flush")
 	e.says("Saved the game")
 	found := holdings(e.T, dir)
-	e.command("minecraft:save-on")
+	if e.command("minecraft:save-on"); !e.counted && len(found) != e.next {
+		e.Fatalf("there are %d of %d things", len(found), e.next)
+	}
+	e.counted = true
 	return found
 }
 
