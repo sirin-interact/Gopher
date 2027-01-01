@@ -34,7 +34,9 @@ func (s *Server) shutdown() {
 	}
 	g.Players.Accept(false)
 	first := s.saveAll()
-	s.disablePlugins(s.limits.disable)
+	if !s.disablePlugins(s.limits.disable) {
+		s.pluginsLost()
+	}
 	s.closeHost()
 	g.Players.Disconnect(s.farewell())
 	if s.stopServe != nil {
@@ -95,11 +97,15 @@ func (s *Server) closeLevel() (steps []func() error) {
 	return steps
 }
 
-// disablePlugins gives up, and kills the host, when the limit is reached or a second signal arrives.
-func (s *Server) disablePlugins(limit time.Duration) {
+// disablePlugins gives up, and kills the host, when the limit is reached or a second signal arrives. It is false when plugins had no chance to
+// save what they know.
+func (s *Server) disablePlugins(limit time.Duration) bool {
+	if !s.loaded {
+		return true
+	}
 	inHandler := s.host.Health().Baton
-	if !s.loaded || !s.host.Alive() || inHandler || s.patience.Err() != nil {
-		return
+	if !s.host.Alive() || inHandler || s.patience.Err() != nil {
+		return false
 	}
 	ctx, cancel := context.WithTimeout(s.patience, limit)
 	defer cancel()
@@ -107,9 +113,11 @@ func (s *Server) disablePlugins(limit time.Duration) {
 	defer s.reassure(s.limits.pluginWord, func() {
 		s.log.Infof("Still waiting for the plugins to finish: %s. Pressing Ctrl+C twice ends them at once", cmp.Or(s.host.Health().Where, "unknown"))
 	})()
-	if err := s.host.Disable(ctx); err != nil {
+	err := s.host.Disable(ctx)
+	if err != nil {
 		s.log.Errorf("Not all plugins were disabled: %v", err)
 	}
+	return err == nil
 }
 
 func (s *Server) closeHost() {

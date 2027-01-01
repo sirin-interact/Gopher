@@ -30,6 +30,7 @@ type Station struct {
 	Used   func()      // the player took what the station made
 	Closed func()
 	At     *geom.BlockPos // nil for a window without a block
+	Lent   bool           // a plugin has made what the window shows, and nobody else knows what is in it
 }
 
 // Reason says why a window closed, in the words of the plugin API.
@@ -119,6 +120,7 @@ type Window struct {
 	id, state    int32
 	hashes       *item.Hashes
 	loose        []*inventory.Inventory // given back to the player in the end
+	lent         []lending
 	main, hotbar inventory.Range
 	places       [inventory.PlayerSize]int // slot of each place in the player's inventory
 	sources      []*inventory.Inventory
