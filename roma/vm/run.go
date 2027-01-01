@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
+	"github.com/sirin-interact/gopher/roma/wazero"
+	"github.com/sirin-interact/gopher/roma/wazero/api"
+	"github.com/sirin-interact/gopher/roma/wazero/experimental"
 
 	"github.com/sirin-interact/gopher/roma/heap"
 	w "github.com/sirin-interact/gopher/roma/wasm"

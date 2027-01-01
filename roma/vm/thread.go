@@ -5,7 +5,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/tetratelabs/wazero/api"
+	"github.com/sirin-interact/gopher/roma/wazero/api"
 
 	"github.com/sirin-interact/gopher/roma/heap"
 )

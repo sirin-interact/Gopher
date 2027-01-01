@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -278,6 +279,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 				defer mu.Unlock()
 				fmt.Fprintln(f, s)
 			}
+		}
+	}
+	if p := os.Getenv("ROMA_CRASH"); p != "" { // where the VM writes what it did when it fails itself
+		if f, err := os.Create(fmt.Sprintf("%s.%d", p, os.Getpid())); err == nil {
+			debug.SetCrashOutput(f, debug.CrashOptions{})
+			f.Close()
 		}
 	}
 	native.Register(m)
