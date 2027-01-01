@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -450,15 +451,16 @@ func TestTeleportsStopWhoeverMoves(t *testing.T) {
 			for w := range int32(2) {
 				cow := r.spawnCow(r.here(3, 9, 3))
 				for what, id := range map[string]int32{"cow": cow, "player": c.id} {
-					if err := core.EntityVelocity(id, speed); err != nil {
+					if err := errors.Join(core.EntityVelocity(id, speed), core.EntitySetNumber(id, uint16(NumFallen), 7)); err != nil {
 						t.Fatal(err)
 					}
 					ok, err := core.EntityTeleport(id, Loc{W: w, X: 5, Y: 9, Z: 5}, "PLUGIN", x.flags)
 					if id == cow && w > 0 {
 						id = r.host.gone[len(r.host.gone)-1].last.ID
 					}
-					if info, err2 := core.EntityInfo(id); !ok || err != nil || err2 != nil || info.Vel != x.want {
-						t.Errorf("a %s goes to world %d with the flags %#x: %v, %v, %v, and its speed is %+v, want %+v", what, w, x.flags, ok, err, err2, info.Vel, x.want)
+					info, err2 := core.EntityInfo(id)
+					if fallen, err3 := core.EntityGetNumber(id, uint16(NumFallen)); !ok || errors.Join(err, err2, err3) != nil || info.Vel != x.want || fallen != 7 {
+						t.Errorf("a %s goes to world %d with the flags %#x: %v, %v, its speed is %+v, want %+v, and it has fallen %v", what, w, x.flags, ok, errors.Join(err, err2, err3), info.Vel, x.want, fallen)
 					}
 				}
 				_, _ = core.EntityTeleport(c.id, r.here(8, 1, 8), "PLUGIN", 0)

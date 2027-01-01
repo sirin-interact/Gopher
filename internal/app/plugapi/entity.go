@@ -110,7 +110,7 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	if from == nil || from.Ents.ByID(e.ID) != e {
 		return a.relocate(e, target), nil
 	}
-	vehicle := e.Vehicle
+	vehicle, fallen := e.Vehicle, entities.Fallen(e)
 	a.free(e, flags)
 	moved := a.game.Entities.Teleport(e, target, cause)
 	if moved == nil {
@@ -119,7 +119,7 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	if moved != e {
 		a.goodbye(e)
 	}
-	a.brake(moved, flags)
+	a.brake(moved, fallen, flags)
 	if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
 		a.game.Entities.Seat(moved, v)
 	}
@@ -127,8 +127,8 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 }
 
 // brake stops whoever a plugin has teleported, as far as the flags do not say that it keeps its speed.
-func (a *API) brake(e *entity.Entity, flags uint32) {
-	a.game.Entities.Brake(e, flags>>KeepVelocityX&1 != 0, flags>>KeepVelocityY&1 != 0, flags>>KeepVelocityZ&1 != 0)
+func (a *API) brake(e *entity.Entity, fallen float64, flags uint32) {
+	a.game.Entities.Brake(e, fallen, flags>>KeepVelocityX&1 != 0, flags>>KeepVelocityY&1 != 0, flags>>KeepVelocityZ&1 != 0)
 }
 
 // relativeBits are the parts of a teleport that clients can take as an offset.
@@ -137,14 +137,14 @@ const relativeBits = 1<<(KeepTurnVelocity+1) - 1
 // teleportPlayer lets the session do the work, which ends every ride.
 func (a *API) teleportPlayer(s *session.Player, to session.Place, cause string, flags uint32) bool {
 	e, l := s.Body(), s.Level()
-	vehicle, riders := e.Vehicle, e.Riders
+	vehicle, riders, fallen := e.Vehicle, e.Riders, entities.Fallen(e)
 	if !s.Teleport(to, cause) {
 		return false
 	}
 	if s.Gone() {
 		return true
 	}
-	a.brake(e, flags)
+	a.brake(e, fallen, flags)
 	if s.Level() == l {
 		if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
 			a.game.Entities.Seat(e, v)

@@ -340,8 +340,20 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 	}
 }
 
-// Brake takes the speed of an entity away, except for the directions that it keeps. Nobody is asked or told.
-func (s *Entities) Brake(e *entity.Entity, x, y, z bool) {
+// Fallen returns how far a living being has fallen since it last stood, and 0 for everything else.
+func Fallen(e *entity.Entity) float64 {
+	if l := LivingOf(e); l != nil {
+		return l.Fallen
+	}
+	return 0
+}
+
+// Brake is what a teleport by plugins does besides changing the place: it takes the speed of an entity away, except for the directions that it
+// keeps, but not the fall that it has behind it. Nobody is asked or told.
+func (s *Entities) Brake(e *entity.Entity, fallen float64, x, y, z bool) {
+	if l := LivingOf(e); l != nil {
+		l.Fallen = fallen
+	}
 	v := e.Body.Vel
 	if !x {
 		v.X = 0
