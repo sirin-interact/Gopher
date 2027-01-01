@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -152,6 +153,33 @@ func TestSulfurSpikesGrowBelowSulfur(t *testing.T) {
 		s.expect(p3(0, 1, 0), "sulfur_spike[vertical_direction=up]")
 		s.expect(p3(5, 5, 0), "air")
 	})
+}
+
+func TestSpikesDoNotGrowIntoWater(t *testing.T) {
+	for kind, c := range map[string]struct {
+		root   string
+		random func(*level, pos, state)
+	}{"icicle": {"packed_ice", randomIcicle}, "sulfur_spike": {"sulfur", randomSulfurSpike}} {
+		whereKnown(t, key.MC(kind), func(t *testing.T, s *scene) {
+			for deep, grows := range map[int32]bool{0: false, 1: true} { // blocks of air between the tip and the water
+				tip := p3(4*deep, 8, 0)
+				s.raw(block.Next(tip, geom.Up), c.root)
+				s.raw(tip, kind+"[vertical_direction=down]")
+				s.fill(block.Far(tip, geom.Down, 4), block.Far(tip, geom.Down, 1+deep), "water")
+				for range 10000 {
+					for _, at := range []pos{tip, block.Next(tip, geom.Down)} {
+						if s.name(at) == kind {
+							c.random(s.l, at, s.l.get(at))
+						}
+					}
+				}
+				if got := s.name(block.Next(tip, geom.Down)) == kind; got != grows {
+					t.Errorf("%s with %d blocks above water grows: %v", kind, deep, got)
+				}
+				s.expect(block.Far(tip, geom.Down, 1+deep), "water")
+			}
+		})
+	}
 }
 
 func TestIceCrystalsAndShelfMushroomsHangOnBlocks(t *testing.T) {
