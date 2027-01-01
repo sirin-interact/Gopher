@@ -107,7 +107,7 @@ func pretend(port string) error {
 			} else if request[4] == awaitClosed {
 				answer(id, answered, "")
 			} else {
-				begun = append(begun, begunIn(request[answerHead:]))
+				begun = append(begun, scratchOf(request[answerHead:]))
 				kinds := map[string]string{"\x00\x00\x00\x05a:one": "a:one", "\x00\x00\x00\x05a:two": "a:two", "\x00\x00\x00\x07a:three": "a:three"}
 				name := "level"
 				for sign, known := range kinds {
@@ -175,8 +175,8 @@ func pretend(port string) error {
 	}
 }
 
-// begunIn returns the folder for begun chunks that a request to open a world names, behind the settings, the level, the seeds and the datapacks.
-func begunIn(request []byte) string {
+// scratchOf returns the folder for begun chunks that a request to open a world names, behind the settings, the level, the seeds and the datapacks.
+func scratchOf(request []byte) string {
 	for range 4 {
 		request = request[4+binary.BigEndian.Uint32(request):]
 	}
