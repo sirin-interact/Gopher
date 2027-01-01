@@ -579,6 +579,23 @@ final class WorldChecks {
         holds(Bukkit.unloadWorld(made, false) && Bukkit.unloadWorld(usual, false), "unloaded");
     }
 
+    public static void theDeadComeBackWhereAPluginWants() {
+        same(world(), Bukkit.getServer().getRespawnWorld());
+        World nether = Bukkit.getWorld("world_nether");
+        Bukkit.getServer().setRespawnWorld(nether);
+        same(nether, Bukkit.getServer().getRespawnWorld());
+        Bukkit.getServer().setRespawnWorld(world());
+        same(world(), Bukkit.getServer().getRespawnWorld());
+        fails(IllegalArgumentException.class, () -> Bukkit.getServer().setRespawnWorld(null));
+    }
+
+    public static void theServerSaysWhenWorldsAreAtWork() {
+        holds(!Bukkit.isTickingWorlds(), "nothing happens in the worlds");
+        Live.core().serverSet("ticking", gopher.value.nbt.NbtWriter.network((byte) 1));
+        holds(Bukkit.isTickingWorlds(), "something does now");
+        Live.core().serverSet("ticking", gopher.value.nbt.NbtWriter.network((byte) 0));
+    }
+
     /** Plugins often keep a world or its blocks. On Paper, too, they go on answering. */
     public static void aClosedWorldAnswersLikeAnEmptyOne() {
         World closed = new WorldCreator("closed").type(org.bukkit.WorldType.FLAT).createWorld();

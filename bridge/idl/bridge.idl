@@ -122,7 +122,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // caravan (the llamas ahead and behind). tridentDamage is what a trident does, because files of the game have no place for it. Of the orders in entity.order
 // hit lets a projectile hit the entity with a number from where it is, and goOff lets a thrown potion or a wind charge go off there.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), both have forced:x,z (0 or 1), world.set also has refresh (a chunk to send again, as above).
-// tickTimes begin with the newest tick.
+// tickTimes begin with the newest tick. ticking of server.get is 1 while the worlds are at work. respawnWorld is the number of the world where those
+// come back who have no bed, and server.set takes one until the server stops or the world is closed.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
 // another plugin refused. InvInfo.kind is the name of the type of inventory in the API, menu is -1 for one without a window of its own.
 // held of BlockView is the inventory of the block alone, or 0. A copy of the block goes on knowing it when the block has gone.

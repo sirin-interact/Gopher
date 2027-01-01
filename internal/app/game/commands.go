@@ -482,6 +482,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 		}
 		s.publisher.Everyone(s.spawnMessage(place))
 	}
+	s.holdHaven()
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {

@@ -216,6 +216,7 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 			r.putBonusChest(place.level, at)
 		}
 		r.levels.saveLater(r.levels.complain)
+		r.holdHaven()
 	}
 }
 
@@ -245,7 +246,9 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 		own = &snapshot{states: map[*world.Dimension]port.WorldState{}}
 		r.levels.takeWorld(own, place, r.clockNames())
 	}
-	place.closed, place.gone = true, r.now+restBefore
+	if place.closed, place.gone = true, r.now+restBefore; place == r.haven.land {
+		r.leaveHaven()
+	}
 	r.entities.Empty(l) // or those outside of its chunks would go on
 	r.sessions.SetReach(l, 0, 0)
 	r.levels.unlist(l.Dim)

@@ -499,7 +499,7 @@ func TestServer(t *testing.T) {
 	r.do(func() {
 		core := r.api.Core()
 		for field, want := range map[string]string{"maxPlayers": "20", "port": "25565", "motd": `"Hello"`, "allowNether": "1b", "velocity": "0b", "allowEnd": "0b", "viewDistance": "3",
-			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b"} {
+			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b", "respawnWorld": "0", "ticking": "0b"} {
 			if v, err := core.ServerGet(field); err != nil || nbt.Format(v) != want {
 				t.Errorf("%s is %s, want %s: %v", field, nbt.Format(v), want, err)
 			}
