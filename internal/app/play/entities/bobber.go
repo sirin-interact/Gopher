@@ -201,7 +201,7 @@ func (h *Bobber) hits(w *worker, e *entity.Entity, way geom.Vec3) (hangs bool) {
 	}
 	share := math.Inf(1)
 	w.room.ents.Around(reachable(e.Body.Box(), way), func(o *entity.Entity) bool {
-		if o == e || o == by || o.ID == by.Vehicle || o.Vehicle != 0 && (o.Vehicle == by.Vehicle || o.Vehicle == by.ID) || !w.s.hookable(o) || slices.Contains(h.spared, o.ID) {
+		if o == e || !h.catches(w.s, by, o) {
 			return true
 		}
 		if t, ok := Meets(o, from, to, margin); ok && t < share {
@@ -222,6 +222,11 @@ func (h *Bobber) hits(w *worker, e *entity.Entity, way geom.Vec3) (hangs bool) {
 		e.Next.Vel = overlay(way, near, near, near)
 	}
 	return hangs
+}
+
+// catches reports whether the bobber of somebody can hang on an entity.
+func (h *Bobber) catches(s *Entities, by, o *entity.Entity) bool {
+	return o != by && o.ID != by.Vehicle && (o.Vehicle == 0 || o.Vehicle != by.Vehicle && o.Vehicle != by.ID) && s.hookable(o) && !slices.Contains(h.spared, o.ID)
 }
 
 // turnsBack reports whether shots bounce off a being.

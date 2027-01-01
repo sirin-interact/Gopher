@@ -827,13 +827,26 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		switch e.Logic.(type) {
 		case *entities.Projectile, *entities.Bobber:
 		default:
-			return nil, ErrUnsupported
+			if !a.isBall(e) {
+				return nil, ErrUnsupported
+			}
 		}
 		o, err := a.entity(number(v, theValue))
 		if err != nil {
 			return nil, err
 		}
+		if a.isBall(e) {
+			return did(a.game.Encounters.HitBall(e, o))
+		}
 		return did(a.game.Entities.Collide(e, o))
+	},
+	// The same for whether it would hit it on its way.
+	"canHit": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.entity(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.CanHit(e, o) || a.isBall(e) && a.game.Encounters.CanHitBall(e, o))
 	},
 	"goOff": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.GoOff(e)) },
 	"save": func(a *API, e *entity.Entity, _ any) (any, error) {
@@ -852,6 +865,11 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return list, nil
 	},
+}
+
+// isBall reports whether an entity is the fireball of a dragon.
+func (a *API) isBall(e *entity.Entity) bool {
+	return a.game.Encounters != nil && a.game.Encounters.IsBall(e)
 }
 
 func (a *API) sessionOf(e *entity.Entity) *session.Player {

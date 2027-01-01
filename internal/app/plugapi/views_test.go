@@ -209,8 +209,19 @@ func TestDeedsOfProjectiles(t *testing.T) {
 		if err := core.EntitySetMeta(trident, "tridentDamage", 3.0); err != nil {
 			t.Error(err)
 		}
+		for id, want := range map[int32]int8{cow: 1, trident: 0} {
+			if v, err := core.EntityOrder(trident, "canHit", id); err != nil || v != want {
+				t.Errorf("a trident can hit %d: %v, %v, want %d", id, v, err, want)
+			}
+		}
+		if v, err := core.EntityOrder(cow, "canHit", trident); err != nil || v != int8(0) {
+			t.Errorf("a cow can hit: %v, %v", v, err)
+		}
 		if v, err := core.EntityOrder(trident, "hit", cow); err != nil || v != int8(1) {
 			t.Errorf("a trident hits: %v, %v", v, err)
+		}
+		if v, err := core.EntityOrder(trident, "canHit", cow); err != nil || v != int8(0) {
+			t.Errorf("a trident that has hit can hit: %v, %v", v, err)
 		}
 		if v, err := core.EntityGetNumber(cow, uint16(NumHealth)); err != nil || v != 7 {
 			t.Errorf("a cow has %v left, %v", v, err)
