@@ -109,8 +109,13 @@ var capacities = func() (c [Channels][2]int) {
 	return c
 }()
 
-// Size is the number of bytes of a region. Unused lanes never touch their pages.
-const Size = OffData + 3<<20 + 1<<22 + (2*Threads)<<packetLog2
+const (
+	OffPackets = OffData + 3<<20 + 1<<22 // the rings of the packet lanes, one lane behind the other
+	LaneSize   = 2 << packetLog2
+
+	// Size is the number of bytes of a region. Unused lanes never touch their pages.
+	Size = OffPackets + Threads*LaneSize
+)
 
 // PacketLane maps the entire lifetime of a connection to one worker.
 func PacketLane(connection uint32, lanes int) int { return int(connection % uint32(lanes)) }

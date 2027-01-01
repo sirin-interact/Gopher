@@ -20,8 +20,8 @@ import java.nio.channels.ScatteringByteChannel;
  */
 final class SharedPacket extends AbstractReferenceCountedByteBuf {
     private final ByteBufAllocator allocator;
-    private byte[] shared;
-    private ByteBuf data;
+    private volatile byte[] shared;
+    private volatile ByteBuf data;
 
     SharedPacket(ByteBufAllocator allocator, byte[] bytes) {
         super(Integer.MAX_VALUE);
@@ -43,12 +43,18 @@ final class SharedPacket extends AbstractReferenceCountedByteBuf {
     private ByteBuf writable() {
         ensureAccessible();
         if (shared != null) {
-            ByteBuf owned = allocator.heapBuffer(shared.length).writeBytes(shared);
-            data.release();
-            data = owned;
-            shared = null;
+            detach();
         }
         return data;
+    }
+
+    /** Plugins may read on several threads at once, and even array() is reading. Those that still use the old view can go on. */
+    private synchronized void detach() {
+        byte[] bytes = shared;
+        if (bytes != null) {
+            data = allocator.heapBuffer(bytes.length).writeBytes(bytes);
+            shared = null;
+        }
     }
 
     @Override
