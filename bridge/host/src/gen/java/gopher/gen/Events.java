@@ -1234,6 +1234,7 @@ public final class Events {
         private Loc at;
         private final boolean bed;
         private final boolean anchor;
+        private final boolean missing;
         private final String reason;
 
         PlayerRespawn(In in) {
@@ -1242,6 +1243,7 @@ public final class Events {
             this.at = Loc.read(in);
             this.bed = in.bool();
             this.anchor = in.bool();
+            this.missing = in.bool();
             this.reason = in.str();
         }
 
@@ -1264,6 +1266,10 @@ public final class Events {
 
         public boolean anchor() {
             return this.anchor;
+        }
+
+        public boolean missing() {
+            return this.missing;
         }
 
         public String reason() {
