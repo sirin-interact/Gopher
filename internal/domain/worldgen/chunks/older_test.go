@@ -185,6 +185,31 @@ func TestWetCaves(t *testing.T) {
 	t.Logf("%d blocks compared", n)
 }
 
+// TestOlderIcebergs compares nine frozen chunks of each older version in which it counts that an iceberg does not see the caves below it: 50 blocks are wrong in each when it does, as in
+// 26.4.1. They come from a search over 2,100 chunks of frozen oceans, as the other samples have no iceberg.
+func TestOlderIcebergs(t *testing.T) {
+	where = oracle.Dir(t)
+	for _, v := range olderVersions {
+		t.Run(v, func(t *testing.T) {
+			files, _ := filepath.Glob(filepath.Join(where, "out", v, "e", "ice", "*.bin"))
+			if len(files) == 0 {
+				t.Skip("no samples")
+			}
+			d, m := sealedPack(t, v), olderMaker(t, olderSample{version: v, dimension: "overworld", seed: 1234}, true)
+			var all differences
+			n := 0
+			for _, f := range files {
+				oracle.Each(t, "out/"+v+"/e/ice/"+filepath.Base(f), func(w *oracle.Chunk) {
+					all.look(d, w, m.Ground(w.X, w.Z).States)
+					n += len(w.States)
+				})
+			}
+			all.report(t, n)
+			t.Logf("%d blocks compared", n)
+		})
+	}
+}
+
 // TestOlderFeatures compares areas of older versions with everything that grows in them but no structure, and what blocks and the land hold.
 func TestOlderFeatures(t *testing.T) {
 	olderSamples(t, olderLand, "f", "all", func(t *testing.T, s olderSample) {

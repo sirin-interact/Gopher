@@ -112,7 +112,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	var height [256]int32
 	d.measure(blocks, &height)
 	copy(m.before, blocks)
-	if !d.turfOnly { // not measured: whether icebergs of versions before 26.4 meet caves too
+	if !d.turfOnly { // icebergs of older versions do not see the caves: TestOlderIcebergs has chunks where that counts
 		m.caves.cx, m.caves.cz, m.caves.mask = cx, cz, m.digger.dig(cx, cz, m.carvers)
 	}
 	m.painter.prepare(&m.context, cx, cz, g.Plain)
