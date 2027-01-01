@@ -484,6 +484,7 @@ func (c *crowd) Erase(e *entity.Entity, _ string) { c.store.Remove(e.ID, entity.
 func (c *crowd) Wearer(Place, geom.Face, item.Stack) *entity.Entity { return nil }
 
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
+func (c *crowd) Serve(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
 
 func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {

@@ -162,10 +162,7 @@ func (l *level) turnInto(at pos, next state, t *Transform, tool item.Stack, side
 		l.scatter(at, drops)
 		return
 	}
-	for _, drop := range drops {
-		l.popOut(at, side, drop)
-	}
-	l.b.returnDrops(drops)
+	l.popOut(at, side, drops, l.b.env.Beings.Throw)
 }
 
 func (l *level) transformHalf(at pos, s, to state, how change) {
@@ -181,14 +178,22 @@ func (l *level) transformHalf(at pos, s, to state, how change) {
 
 const outOfFace = 0.125 // half of an item
 
-// popOut drops something in front of a side of a block.
-func (l *level) popOut(p pos, side face, s item.Stack) {
-	if empty(s) || !l.flag("minecraft:block_drops") {
-		return
+// popOut drops the stacks in front of a side of a block and takes the buffer back.
+func (l *level) popOut(p pos, side face, drops []item.Stack, throw func(l *tick.Level, at, speed geom.Vec3, s item.Stack)) {
+	for _, s := range drops {
+		if !empty(s) && l.flag("minecraft:block_drops") {
+			at, speed := l.leaving(p, side)
+			throw(l.Level, at, speed, s)
+		}
 	}
+	l.b.returnDrops(drops)
+}
+
+// leaving returns where something comes out of a side of a block, and how fast.
+func (l *level) leaving(p pos, side face) (at, speed geom.Vec3) {
 	r := l.b.rand
 	at, way := block.Middle(p), block.Toward(side)
-	speed := geom.Vec3{X: r.Float64()*0.2 - 0.1, Y: r.Float64() * 0.1, Z: r.Float64()*0.2 - 0.1}
+	speed = geom.Vec3{X: r.Float64()*0.2 - 0.1, Y: r.Float64() * 0.1, Z: r.Float64()*0.2 - 0.1}
 	place := func(at *float64, way float64) {
 		if way == 0 {
 			*at += r.Float64()*0.5 - 0.25
@@ -208,7 +213,7 @@ func (l *level) popOut(p pos, side face, s item.Stack) {
 	default:
 		speed.Y = 0.1 + way.Y*0.1
 	}
-	l.b.env.Beings.Throw(l.Level, at, speed, s)
+	return at, speed
 }
 
 // hear plays a sound that may be known only by its name.

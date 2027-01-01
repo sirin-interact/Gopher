@@ -576,7 +576,7 @@ func usePumpkinWith(l *level, p pos, s state, c *Click) result {
 	}
 	l.sound(p, l.b.sounds.PumpkinCarve, 1, 1, 0)
 	l.set(p, l.b.table.Turn(l.b.known.carved, side), notify)
-	l.scatter(p, drops)
+	l.popOut(p, side, drops, l.b.env.Beings.Serve)
 	l.wearOut(c, 1)
 	return done
 }
