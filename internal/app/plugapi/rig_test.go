@@ -682,10 +682,7 @@ func (x *atlas) SetReach(l *tick.Level, view, simulation int32) {
 func (x *atlas) AutoSave(l *tick.Level) bool        { return x.chunks.Saves(l) }
 func (x *atlas) SetAutoSave(l *tick.Level, on bool) { x.chunks.SetSaves(l, on) }
 
-func (x *atlas) Values(l *tick.Level) (*nbt.Compound, bool) {
-	v, own := x.values[l]
-	return v, own
-}
+func (x *atlas) Values(l *tick.Level) *nbt.Compound        { return x.values[l] }
 func (x *atlas) SetValues(l *tick.Level, to *nbt.Compound) { x.values[l] = to }
 
 func ok[T any](v T, err error) T {

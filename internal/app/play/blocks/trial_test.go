@@ -65,6 +65,20 @@ func TestVaults(t *testing.T) {
 	})
 }
 
+func TestTrialSpawnersDressTheirMobs(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, _ := trialScene(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "trial_spawner[trial_spawner_state=waiting_for_players]")
+		kit := caged("minecraft:zombie").Put("equipment", nbt.NewCompound().Put("loot_table", "minecraft:equipment/trial_chamber_melee"))
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("spawn_data", kit))
+		s.player().stand(1.5, 1, 2.5, 0, 0)
+		if s.run(4 * trialLooks); len(s.crowd.broods) == 0 || s.crowd.broods[0].Gear == nil {
+			t.Errorf("a trial forgets what its zombie wears: %v", s.crowd.broods)
+		}
+	})
+}
+
 func TestTrialSpawners(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s, loot := trialScene(t, d)

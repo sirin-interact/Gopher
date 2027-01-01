@@ -370,6 +370,10 @@ func TestKick(t *testing.T) {
 		if seen, _ := visits.Int64("LastSeen"); login <= 1 || seen < login || !visits.Has("other") {
 			t.Errorf("the visit is saved as %v", visits)
 		}
+		came, _ := body.Kept().Compound("bukkit")
+		if first, _ := came.Int64("firstPlayed"); first != login {
+			t.Errorf("the first visit began at %d and not at %d", first, login)
+		}
 		if g := r.host.gone; len(g) != 1 || g[0].why != WhyQuit || g[0].last.UUID != idFor("Steve") || g[0].last.At.X != 8.5 {
 			t.Errorf("the plugins heard %+v", g)
 		}

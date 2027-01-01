@@ -625,7 +625,7 @@ func (s *Entities) slipUnder(e *entity.Entity) float64 {
 	return 1
 }
 
-// hurl pushes a being. A player that is hit during a tick has slowed down once before its client hears of it, unlike one that
+// hurl pushes a being. Up to 26.3 a player that is hit during a tick has slowed down once before its client hears of it, unlike one that
 // another player strikes between the ticks.
 func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
 	if _, ok := e.Logic.(*Player); !ok {
@@ -639,6 +639,10 @@ func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
 				s.struck = append(s.struck, e)
 			}
 		}
+		return
+	}
+	if s.data.Version.Data > version263 {
+		s.SetVelocity(e, v)
 		return
 	}
 	drag := flatDrag

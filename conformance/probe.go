@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -253,10 +254,14 @@ func (p *probe) check(ctx context.Context, path string) (results []result, err e
 	return results, nil
 }
 
+// unread are packets with a part for others that the game throws away, unless it knows the channel.
+var unread = []string{"minecraft:custom_query", "minecraft:custom_query_answer", "minecraft:custom_payload"}
+
 func (r *result) problem() string {
 	switch {
 	case r.Error != "":
 		return r.Error
+	case slices.Contains(unread, r.Packet) && strings.HasPrefix(hex.EncodeToString(r.sent), r.Again):
 	case r.Again != "" && !sameText(r.sent, r.Again):
 		return "the game writes it differently: " + r.Again
 	}

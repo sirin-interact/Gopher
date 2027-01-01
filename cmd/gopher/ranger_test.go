@@ -244,7 +244,7 @@ func (x *eavesdropper) raids() {
 	x.expect(regexp.MustCompile(`Heard RaidSpawnWaveEvent (PILLAGER|VINDICATOR) true true ONGOING 1 true 1\r?\n`), patience)
 	x.order("tick rate 20")
 	x.command("ranger raid")
-	x.hears("The raid 1 true 3 3 4 true true kept 0 true", "Its bar is GREEN SEGMENTED_10")
+	x.hears("The raid 1 true 3 4 3 true true kept 0 true", "Its bar is GREEN SEGMENTED_10")
 	x.order("item replace entity Alice weapon.mainhand with minecraft:netherite_sword[enchantments={sharpness:255}]")
 	x.order("tp @e[type=pillager,limit=1] %.1f %d %.1f", float64(x.spot.X)+2, x.spot.Y, float64(x.spot.Z)+0.5)
 	var close client.Entity

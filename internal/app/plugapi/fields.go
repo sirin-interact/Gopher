@@ -68,9 +68,8 @@ func refreshChunk(a *API, l *tick.Level, v any) bool {
 }
 
 const (
-	rulePVP     = "minecraft:pvp"
-	savedWorlds = "GopherBukkitValues" // data of the worlds besides the main one, by dimension
-	farthest    = 32
+	rulePVP  = "minecraft:pvp"
+	farthest = 32
 )
 
 func flagField(get func(*API, *tick.Level) bool, set func(*API, *tick.Level, bool)) worldField {
@@ -383,51 +382,20 @@ func (a *API) setSpawnField(l *tick.Level, v any) bool {
 	return true
 }
 
-// worldValues returns what plugins keep with a world. The dimensions of a level share a file for it.
+// worldValues returns what plugins keep with a world.
 func (a *API) worldValues(l *tick.Level) any {
-	if own, ok := a.game.Worlds.Values(l); ok {
-		if own == nil {
-			own = nbt.NewCompound()
-		}
-		return own
-	}
-	raw := a.levelInfo().Raw
-	if l.Index != 0 {
-		raw, _ = raw.Compound(savedWorlds)
-		raw, _ = raw.Compound(string(l.Dim.Key))
-	}
-	if c, ok := raw.Compound(savedValues); ok {
-		return c
+	if values := a.game.Worlds.Values(l); values != nil {
+		return values
 	}
 	return nbt.NewCompound()
 }
 
 func (a *API) setWorldValues(l *tick.Level, v any) bool {
 	c, ok := v.(*nbt.Compound)
-	if _, own := a.game.Worlds.Values(l); own && ok {
+	if ok {
 		a.game.Worlds.SetValues(l, c)
-		return true
 	}
-	info := a.levelInfo()
-	if !ok || info.Raw == nil {
-		return false
-	}
-	raw := info.Raw
-	if l.Index != 0 {
-		raw = under(under(raw, savedWorlds), string(l.Dim.Key))
-	}
-	raw.Put(savedValues, c)
-	return true
-}
-
-// under returns the compound with a name, which it makes if need be.
-func under(c *nbt.Compound, name string) *nbt.Compound {
-	inner, ok := c.Compound(name)
-	if !ok {
-		inner = nbt.NewCompound()
-		c.Put(name, inner)
-	}
-	return inner
+	return ok
 }
 
 func loadedChunks(_ *API, l *tick.Level) any {
