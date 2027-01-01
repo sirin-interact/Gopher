@@ -567,6 +567,40 @@ func TestFire(t *testing.T) {
 	s.expect(p3(5, 1, 5), "soul_fire")
 }
 
+// Fire of an explosion does not need a block that breaks.
+func TestExplosionsLeaveFireInTheAir(t *testing.T) {
+	for _, c := range []struct {
+		name, ground string
+		x            Explosion
+		least, most  int
+	}{
+		{"fireball", "bedrock", Explosion{Fire: true}, 250, 350},
+		{"on barriers", "barrier", Explosion{Fire: true}, 0, 0},
+		{"gust", "bedrock", Explosion{Fire: true, Works: true}, 250, 350},
+		{"without fire", "bedrock", Explosion{}, 0, 0},
+		{"of a mob that may not grief", "bedrock", Explosion{Fire: true, Spares: true}, 0, 0},
+	} {
+		s := newScene(t)
+		s.fill(p3(-8, 0, -8), p3(8, 0, 8), c.ground)
+		x, fires := c.x, 0
+		x.At, x.Power = geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, 3
+		for range 100 {
+			s.b.Explode(s.l.Level, x)
+			for i := range int32(9) {
+				p := p3(i%3-1, 1, i/3-1)
+				if s.name(p) == "fire" {
+					fires++
+				}
+				s.put(p, "air")
+			}
+			s.fill(p3(-8, 1, -8), p3(8, 1, 8), "air")
+		}
+		if fires < c.least || fires > c.most {
+			t.Errorf("%s: %d fires at 900 places, want %d to %d", c.name, fires, c.least, c.most)
+		}
+	}
+}
+
 func TestFireStaysWhenTheRuleForbidsSpreading(t *testing.T) {
 	s := newScene(t).floor()
 	s.rules["minecraft:fire_spread_radius_around_player"] = 0
@@ -720,6 +754,20 @@ func TestBedsExplodeInTheNether(t *testing.T) {
 	}
 }
 
+// Whoever uses them is no killer, not even his own.
+func TestNobodyIsToBlameForBedsAndAnchors(t *testing.T) {
+	for where, what := range map[key.Key]string{"minecraft:the_nether": "white_bed[part=head,facing=south]", "minecraft:overworld": "respawn_anchor[charges=1]"} {
+		s := sceneOf(t, newScene(t).data, where).floor()
+		p := s.player()
+		s.raw(p3(2, 1, 0), "white_bed[part=foot,facing=south]")
+		s.raw(p3(2, 1, 1), what)
+		p.click(p3(2, 1, 1), geom.Up)
+		if _, ok := s.crowd.hurt["minecraft:bad_respawn_point"]; !ok || len(s.crowd.hurt) != 1 {
+			t.Errorf("%s: the player is hurt by %v", what, s.crowd.hurt)
+		}
+	}
+}
+
 func TestLongChainsAreCut(t *testing.T) {
 	r := &endless{}
 	s := newScene(t, func(e *Env) { e.Listener, e.Chained = r, 5000 }).floor()
@@ -828,6 +876,69 @@ func TestDropsOfExplosionsLieInHeaps(t *testing.T) {
 	heaps := s.l.pile(nil, pos{}, item.Stack{Item: 1, Count: 40})
 	if heaps = s.l.pile(heaps, pos{}, item.Stack{Item: 1, Count: 3}); len(heaps) != 2 {
 		t.Errorf("heaps %v", heaps)
+	}
+}
+
+func TestPlayersEarnTheExperienceOfBlownBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:diamond_ore") == registry.None {
+			t.Skip("no ores")
+		}
+		for _, c := range []struct {
+			name, source, by, ore string
+			drops, least, most    int32
+		}{
+			{"TNT of a player", "tnt", "player", "diamond_ore", 1, 27, 63},
+			{"TNT of a player, no drops", "tnt", "player", "diamond_ore", 0, 0, 0},
+			{"TNT of a cow", "tnt", "cow", "diamond_ore", 1, 0, 0},
+			{"TNT of nobody", "tnt", "", "diamond_ore", 1, 0, 0},
+			{"crystal hit by a player", "end_crystal", "player", "diamond_ore", 1, 0, 0},
+			{"explosion of no being for a player", "", "player", "diamond_ore", 1, 0, 0},
+			{"heart of a creaking", "tnt", "player", "creaking_heart[natural=true]", 1, 0, 0},
+		} {
+			s := sceneOf(t, d, "minecraft:overworld")
+			s.fill(p3(-1, 0, -1), p3(1, 0, 1), c.ore)
+			s.rules["minecraft:block_drops"] = c.drops
+			x := Explosion{At: geom.Vec3{X: 0.5, Y: 2, Z: 0.5}, Power: 6, Decay: true}
+			if c.source != "" {
+				x.Source = s.crowd.add(c.source, x.At)
+			}
+			if c.by != "" {
+				x.By = s.crowd.add(c.by, geom.Vec3{X: 40, Y: 2, Z: 0.5})
+			}
+			s.b.Explode(s.l.Level, x)
+			s.expect(p3(0, 0, 0), "air")
+			if n := s.crowd.points; n < c.least || n > c.most {
+				t.Errorf("%s: %d points, want %d to %d", c.name, n, c.least, c.most)
+			}
+		}
+	})
+}
+
+// The next blast is the deed of whoever is to blame for the first one.
+func TestChainedTntKeepsItsOwner(t *testing.T) {
+	for _, c := range []struct {
+		source, by string
+		same       bool
+	}{{"tnt", "player", true}, {"tnt", "cow", true}, {"cow", "", true}, {"tnt", "", false}} {
+		s := newScene(t).floor()
+		s.put(p3(0, 1, 0), "tnt")
+		x := Explosion{At: geom.Vec3{X: 2.5, Y: 1.5, Z: 0.5}, Power: 4, Source: s.crowd.add(c.source, geom.Vec3{X: 2.5, Y: 1, Z: 0.5})}
+		want := x.Source.UUID
+		if c.by != "" {
+			x.By = s.crowd.add(c.by, geom.Vec3{X: 40, Y: 1, Z: 0.5})
+			want = x.By.UUID
+		}
+		if !c.same {
+			want = entity.UUID{}
+		}
+		s.b.Explode(s.l.Level, x)
+		if len(s.l.bodies) != 1 {
+			t.Fatalf("%d lit blocks of TNT", len(s.l.bodies))
+		}
+		if got := s.l.bodies[0].Logic.(*Primed).By; got != want {
+			t.Errorf("%s of %q: the next one belongs to %v, want %v", c.source, c.by, got, want)
+		}
 	}
 }
 
