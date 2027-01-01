@@ -39,7 +39,7 @@ func Read(id int32, c *nbt.Compound) (*Map, error) {
 			color = "white"
 		}
 		text, _ := b.Get("name")
-		m.Banners = append(m.Banners, Banner{At: at, Color: color, Name: text})
+		m.Banners = append(m.Banners, Banner{At: at, Color: color, Name: text, turn: turned(upright), filed: true})
 	})
 	each(c, "frames", func(f *nbt.Compound, at geom.BlockPos) {
 		turn, _ := f.Int32("rotation")

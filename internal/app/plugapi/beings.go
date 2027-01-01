@@ -56,7 +56,10 @@ func (a *API) causeOf(s *entities.Source) string {
 	name := a.data.Reg["minecraft:damage_type"].Key(s.Type)
 	if len(name) > vanillaPrefix {
 		cause := damageCauses[name[vanillaPrefix:]]
-		if cause == "BLOCK_EXPLOSION" && s.Direct != nil {
+		if s.Direct != nil && (cause == "BLOCK_EXPLOSION" || cause == "ENTITY_EXPLOSION") {
+			if a.data.Entities[s.Direct.Type].Key == "minecraft:tnt" {
+				return "BLOCK_EXPLOSION"
+			}
 			return "ENTITY_EXPLOSION"
 		}
 		if (cause == "HOT_FLOOR" || cause == "CAMPFIRE") && a.data.Version.Protocol >= callsContact {
@@ -236,9 +239,10 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 	return b.sending(e, to, cause) && b.open(to.Level)
 }
 
+// sending also comes for those who go through a portal, when it is known where they come out. Plugins have heard of the portal in Sending.
 func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || cause == entities.ThroughNether || cause == entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
-		return true // plugins have heard of it in Sending
+	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
+		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Gateway: cause == entities.ThroughGateway}
 	before := x.To

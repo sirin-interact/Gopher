@@ -58,9 +58,11 @@ func (b *lab) put(name string, x, y, z float64) (*entity.Entity, *Mob) {
 	e := b.newMob(kind, geom.Vec3{X: x, Y: y, Z: z})
 	e.Body.Rot, e.Body.HeadYaw = geom.Rot{}, 0
 	e.Next = e.Body
-	b.present(e, e.Logic.(*Mob))
+	m := e.Logic.(*Mob)
+	m.mind.noted = -1 // it strikes back at once, unlike others who have just appeared
+	b.present(e, m)
 	b.enter(e, b.level)
-	return e, e.Logic.(*Mob)
+	return e, m
 }
 
 func (b *lab) hold(p *Player, name string, n int32) {
@@ -760,4 +762,23 @@ func TestFirstCalls(t *testing.T) {
 			t.Errorf("%d of %d call in their first 60 ticks", soon, n)
 		}
 	})
+}
+
+// TestTheDyingPushOthers: each tick whoever touches one gets the push of a single one of a pair, and the dying mob none by itself.
+func TestTheDyingPushOthers(t *testing.T) {
+	b := newMeadow(t, nil)
+	x, _ := b.put("cow", 0.5, 64, 0.5)
+	y, n := b.put("cow", 0.8, 64, 0.5)
+	n.Still = true
+	b.Hurt(x, b.Damage("minecraft:generic_kill"), 1000)
+	edit(x, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+	b.pass(1)
+	near(t, "the push", y.Body.Vel.X, 0.3/math.Sqrt(0.3)*shove)
+	near(t, "the dying one", x.Body.Vel.X, 0)
+	b.exit(y, entity.Discarded)
+	cart := b.launch("minecart", 0.2, 64, 0.5)
+	b.pass(2)
+	if cart.Body.Pos.X >= 0.2 || cart.Vehicle != 0 || len(cart.Riders) != 0 {
+		t.Errorf("the cart is at %v with %d riders", cart.Body.Pos, len(cart.Riders))
+	}
 }

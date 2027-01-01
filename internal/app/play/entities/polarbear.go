@@ -190,7 +190,7 @@ func bearCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 			m.scared = e.Age + fright
 		}
 		s.farmAlarm(e, h, bearCubSide, bearCallUp, func(o *Mob) bool { return !o.Baby() })
-	} else if s.farmBlames(e, h) {
+	} else if m.mind.noted != e.Age && s.farmBlames(e, h) { // one that has just appeared is not angry
 		m.Nature.(*PolarBear).rages(s.now(s.Level(e), e), bearAnger, h.By)
 	}
 }

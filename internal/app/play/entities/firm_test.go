@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -293,6 +294,63 @@ func TestPluginsKeepVesselsApart(t *testing.T) {
 	}
 }
 
+// TestPluginsHearWhomVesselsMeet compares with Paper 1.21.11 and 26.4.1 how often plugins are asked in 60 ticks and how far a vessel gets.
+// Each push is an event, and so is everybody in the way of a minecart, which goes on when a plugin refuses that.
+func TestPluginsHearWhomVesselsMeet(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-20, 64, 0, 9, 64, 1, "rail[shape=east_west]")
+		for _, c := range []struct {
+			vessel string
+			v      float64
+			other  string
+			x, z   float64
+			heard  int
+			place  float64
+		}{
+			{"minecart", 0.4, "cow", 3, 0, 1, 2.06},
+			{"hopper_minecart", 0.4, "pig", 3, 0, 1, 2.06},
+			{"minecart", 0.4, "oak_boat", 3, 0, 1, 1.82},
+			{"minecart", 0.4, "minecart", 3, 0, 4, 6.05},
+			{"minecart", 0.4, "armor_stand", 3, 0, 3, 9.7},
+			{"minecart", 0, "armor_stand", 0.3, 0, 2, -2.27},
+			{"minecart", 0, "armor_stand", 0.6, 0, 0, 0},
+			{"minecart", 0, "pig", 1.05, 0, 0, 0},
+			{"minecart", 0, "minecart", 0, 1, 240, 0},
+			{"oak_boat", 0, "armor_stand", 0.8, 0, 0, 0},
+			{"oak_boat", 0, "cow", 1.1, 0, 0, 0},
+		} {
+			for _, refuse := range []bool{false, true} {
+				x := &wayside{all: refuse}
+				b.env.Listener, b.Entities.hears = x, Bumps
+				e, other := b.lay(t, c.vessel, 0.5, 64, 0.5), b.lay(t, c.other, 0.5+c.x, 64, 0.5+c.z)
+				for _, e := range []*entity.Entity{e, other} {
+					if edit(e, func(b *entity.Body) { b.Rot = geom.Rot{} }); isVessel(e) {
+						continue
+					}
+					if m, ok := e.Logic.(*Mob); ok {
+						m.Still = true
+					}
+				}
+				b.SetVelocity(e, geom.Vec3{X: c.v})
+				for range 60 {
+					b.pass(1)
+					b.tickVehicles(nil)
+				}
+				name, got := fmt.Sprintf("%s at %g with %s at %g", c.vessel, c.v, c.other, c.x), e.Body.Pos.X-0.5
+				switch {
+				case !refuse && (math.Abs(got-c.place) > 0.1 || len(x.met) != c.heard):
+					t.Errorf("%s gets to %.3f, want %.3f, and %d events, want %d", name, got, c.place, len(x.met), c.heard)
+				case refuse && (c.v == 0 && math.Abs(got) > 0.1 || c.v != 0 && got < 9):
+					t.Errorf("%s gets to %.3f when a plugin refuses it", name, got)
+				}
+				equal(t, name+", taken along", other.Vehicle == e.ID, c.vessel == "oak_boat" && c.other == "cow")
+				b.exit(e, entity.Discarded)
+				b.exit(other, entity.Discarded)
+			}
+		}
+	})
+}
+
 // TestMinecartsBesideOthers compares with the places on the official server after 10 and 30 ticks, which are the same in 1.21.11 and
 // 26.4.1. Only the plain minecart minds armor stands, one with somebody in it is pushed like an empty one, and TNT does not explode when
 // a being stops it.
@@ -386,7 +444,7 @@ func TestBeingsAreNoWalls(t *testing.T) {
 		vessel, other string
 		z             float64
 		wall          bool
-	}{{"chest_minecart", "cow", 0.5, false}, {"chest_minecart", "oak_boat", 0.5, false}, {"oak_boat", "cow", 4.5, false}, {"oak_boat", "", 7, true}} {
+	}{{"chest_minecart", "cow", 4.5, false}, {"chest_minecart", "cow", 0.5, true}, {"chest_minecart", "oak_boat", 0.5, true}, {"oak_boat", "cow", 4.5, false}, {"oak_boat", "", 7, true}} {
 		e := b.launch(c.vessel, 0.5, 64, c.z)
 		speed := geom.Vec3{X: 0.3}
 		if c.other == "" {

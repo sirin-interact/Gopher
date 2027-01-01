@@ -43,6 +43,9 @@ type Banner struct {
 	At    geom.BlockPos
 	Color string // of its cloth
 	Name  any    // a text, or nil
+
+	turn  uint8 // of its mark
+	filed bool  // comes from a file, which moves the mark by half a block
 }
 
 // Frame is an item frame with the map in it.
@@ -114,7 +117,8 @@ func (m *Map) Paint(x, y int, color byte) bool {
 func (m *Map) Touched() { m.Edition++ }
 
 // SetBanner marks a banner, or takes the mark away when the same one is there. It returns false when there is no place left.
-func (m *Map) SetBanner(b Banner) bool {
+func (m *Map) SetBanner(b Banner, now uint64) bool {
+	b.turn = m.pointed(upright, now)
 	if x, y := m.spot(float64(b.At.X)+0.5, float64(b.At.Z)+0.5); !inside(x, y) {
 		return false
 	}

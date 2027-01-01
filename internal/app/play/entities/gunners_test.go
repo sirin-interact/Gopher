@@ -1090,6 +1090,67 @@ func TestShulkerGrowsFromItsWall(t *testing.T) {
 	})
 }
 
+// A shulker is as wide as its scale says, but never wider than three blocks, and its feet stay where they are.
+func TestShulkersFollowTheirScale(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 40.5, 64, 40.5)
+		if b.known.scale == registry.None {
+			t.Skip("this version has no scale")
+		}
+		for _, c := range []struct {
+			scale, width float64
+			side         geom.Face
+			to           geom.Vec3 // where it gets out of the way of its wall
+		}{
+			{0.5, 0.5, geom.Down, geom.Vec3{}}, {2, 2, geom.Down, geom.Vec3{}}, {16, 3, geom.Down, geom.Vec3{}}, {0.5, 0.5, geom.Up, geom.Vec3{}}, {2, 2, geom.Up, geom.Vec3{Y: -1}},
+			{2, 2, geom.North, geom.Vec3{Z: 1}}, {2, 2, geom.South, geom.Vec3{}}, {2, 2, geom.West, geom.Vec3{X: 1}}, {2, 2, geom.East, geom.Vec3{}}, {3, 3, geom.North, geom.Vec3{Y: -1, Z: 1}},
+		} {
+			name := fmt.Sprintf("scale %v at side %v: ", c.scale, c.side)
+			wall := beside(geom.BlockPos{Y: 70}, c.side)
+			b.blocks.Put(wall.X, wall.Y, wall.Z, "stone")
+			e, m := b.put("shulker", 0.5, 70, 0.5)
+			x := m.Nature.(*Shulker)
+			m.Still, x.Face = true, c.side
+			x.show(b.Entities, e)
+			m.SetBase(b.known.scale, c.scale)
+			b.pass(2)
+			half, feet := c.width/2, plus(geom.Vec3{X: 0.5, Y: 70, Z: 0.5}, c.to)
+			want := geom.AABB{Min: plus(feet, geom.Vec3{X: -half, Z: -half}), Max: plus(feet, geom.Vec3{X: half, Y: c.width, Z: half})}
+			equal(t, name+"closed", e.Body.Box(), want)
+			equal(t, name+"eyes", m.eyes, float32(half))
+			x.opened = 1
+			x.resize(b.Entities, e)
+			way := times(facing(block.Opposite(c.side)), c.width)
+			if way.X+way.Y+way.Z > 0 {
+				want.Max = plus(want.Max, way)
+			} else {
+				want.Min = plus(want.Min, way)
+			}
+			equal(t, name+"open", e.Body.Box(), want)
+			b.exit(e, entity.Discarded)
+			b.blocks.Put(wall.X, wall.Y, wall.Z, "air")
+		}
+		// Its lid needs room for all of it, and pushes as far as it goes.
+		e, m := b.put("shulker", 0.5, 64, 0.5)
+		m.SetBase(b.known.scale, 2)
+		at := blockAt(e.Body.Pos)
+		b.blocks.Put(0, 69, 0, "stone")
+		equal(t, "fits below a roof five blocks up", b.shulkerFits(b.roomOf(e), b.roomOf(e).space, e, at, geom.Down), true)
+		b.blocks.Put(0, 67, 0, "stone")
+		equal(t, "fits below a roof three blocks up", b.shulkerFits(b.roomOf(e), b.roomOf(e).space, e, at, geom.Down), false)
+		b.blocks.Put(0, 67, 0, "air")
+		m.Still = true
+		b.pass(2)
+		pig, still := b.put("pig", 1.8, 66, 0.5)
+		still.Still = true
+		shulkerStretches(b.Entities, e, m, &deed{n: 0})
+		near(t, "nobody is pushed yet", pig.Body.Pos.Y, 66)
+		m.Nature.(*Shulker).opened = 1
+		shulkerStretches(b.Entities, e, m, &deed{n: 0})
+		near(t, "pushed up", pig.Body.Pos.Y, 68)
+	})
+}
+
 func TestShulkerPeeks(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		b.join("Anna", 40.5, 64, 40.5)

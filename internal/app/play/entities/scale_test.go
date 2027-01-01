@@ -22,7 +22,7 @@ func TestScaleChangesSizes(t *testing.T) {
 				width, high, eyes float32
 			}{
 				{"cow", nil, 3.3, 2.97, 4.62, 4.29}, {"cow", nil, 0.5, 0.45, 0.7, 0.65}, {"zombie", nil, 3.3, 1.98, 6.435, 5.742}, {"zombie", nil, 0.0625, 0.0375, 0.121875, 0.10875},
-				{"cow", nil, 99, 14.4, 22.4, 20.8}, {"shulker", nil, 2, 1, 1, 0.5}, {"ender_dragon", nil, 0.5, 16, 8, 6.8},
+				{"cow", nil, 99, 14.4, 22.4, 20.8}, {"shulker", nil, 2, 2, 2, 1}, {"shulker", nil, 5, 3, 3, 1.5}, {"ender_dragon", nil, 0.5, 16, 8, 6.8},
 				{"slime", func(e *entity.Entity, m *Mob) { m.Nature.(*Slime).Size = 2; b.resize(e, m) }, 1.5, 1.56, 1.56, 0.975},
 			} {
 				e, m := b.put(x.what, float64(i*6)-20.5, 64, 0.5)

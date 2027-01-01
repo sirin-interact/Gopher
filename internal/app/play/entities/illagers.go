@@ -72,7 +72,7 @@ func forge(s *Entities, st item.Stack, harsh float32) item.Stack {
 // illagerSpecies is what those have in common who have crossed arms.
 func illagerSpecies(voice string, sight float64, hunts, goals []goal) *species {
 	k := monster(voice, hunts, nil)
-	k.goals = append(goals, raiderPatrols(4), strolls(8, 0.6, 2*strollOdds), watches(9, sight), watches(10, 8), glances(10))
+	k.goals = append(goals, raiderPatrols(4), strolls(8, 0.6, 2*strollOdds), beholds(9, sight))
 	k.nature = func() nature { return &Raider{} }
 	return k.raids(raiderActs)
 }

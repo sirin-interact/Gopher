@@ -26,7 +26,7 @@ func TestWhatVillagersFear(t *testing.T) {
 				b.threat(w.class, 0.5, 5.5)
 				e, _, x := b.villager(0.5+far, 5.5)
 				at, afraid := e.Body.Pos, false
-				for range dreadLooks {
+				for range 2 * dreadLooks {
 					b.pass(1)
 					afraid = afraid || x.fears.of != 0
 					b.Move(e, Place{Level: b.level, Pos: at}) // or it would stroll
@@ -53,7 +53,7 @@ func TestVillagersFearWhatTheySee(t *testing.T) {
 		b.exit(b.of("villager")[0], entity.Discarded)
 		b.place(-20, 64, 8, 20, 68, 8, "air")
 		e, _, x := b.villager(0.5, 10.5)
-		b.until("it is afraid", dreadLooks+1, func() bool { return x.fears.of != 0 })
+		b.until("it is afraid", 2*dreadLooks+1, func() bool { return x.fears.of != 0 })
 		b.until("it runs", 10, func() bool { return runs(e) })
 	})
 }
@@ -61,12 +61,33 @@ func TestVillagersFearWhatTheySee(t *testing.T) {
 // runs reports whether a being goes faster than one that strolls.
 func runs(e *entity.Entity) bool { return math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) > 0.12 }
 
+// Villagers look at who is around every 20 ticks, and at another time for monsters among those, so they take up to 40 ticks.
+func TestVillagersLookTwice(t *testing.T) {
+	b := newMeadow(t, nil)
+	late, all := 0, 0
+	for i := range 40 {
+		e, _, x := b.villager(0.5, 0.5)
+		b.pass(5 + i%dreadLooks)
+		z, m := b.put("zombie", 5.5, 64, 0.5)
+		m.Still = true
+		n := b.until("it is afraid", 2*dreadLooks, func() bool { return x.fears.of == z.ID })
+		if all += n; n > dreadLooks {
+			late++
+		}
+		b.exit(z, entity.Discarded)
+		b.exit(e, entity.Discarded)
+	}
+	if late < 10 || late > 30 || all < 40*15 || all > 40*25 {
+		t.Errorf("%d of 40 take more than %d ticks, all of them %d", late, dreadLooks, all)
+	}
+}
+
 // TestVillagersCalmDown takes the monster away. They walk to the end of their way and live on then.
 func TestVillagersCalmDown(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
 		b.threat("husk", 0.5, 5.5)
 		e, m, x := b.villager(4.5, 5.5)
-		b.until("it runs", dreadLooks+10, func() bool { return runs(e) })
+		b.until("it runs", 2*dreadLooks+10, func() bool { return runs(e) })
 		equal(t, "in panic", x.fears.of != 0, true)
 		b.exit(b.of("husk")[0], entity.Discarded)
 		b.until("it is not afraid any more", dreadLooks+1, func() bool { return x.fears.of == 0 })
@@ -88,7 +109,7 @@ func TestFrightenedVillagersStopForCustomers(t *testing.T) {
 		b.threat("husk", 5.5, 6.5)
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
 		e, _, x := b.villager(0.5, 6.5)
-		b.until("it runs", dreadLooks+10, func() bool { return runs(e) })
+		b.until("it runs", 2*dreadLooks+10, func() bool { return runs(e) })
 		x.customer = p.ID
 		b.pass(2 * dreadLooks) // it gets to the end of its way
 		at := e.Body.Pos
@@ -130,7 +151,7 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 			if ran < fright/3 {
 				t.Errorf("hit by a player: %v, it runs for %d ticks", hit, ran)
 			}
-			b.until("it stops", 2*fright, func() bool { return m.mind.at >= len(m.mind.way) })
+			b.until("it stops", 6*fright, func() bool { return m.mind.at >= len(m.mind.way) })
 			away := math.Sqrt(between(e.Body.Pos, from))
 			if sums[hit] += away; hit && max(math.Sqrt(far), away) < 7 {
 				t.Errorf("it only gets %.1f blocks away from the player", max(math.Sqrt(far), away))

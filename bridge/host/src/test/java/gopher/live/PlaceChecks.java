@@ -24,6 +24,7 @@ import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.SoundGroup;
 import org.bukkit.TreeType;
 import org.bukkit.UnsafeValues;
@@ -105,6 +106,18 @@ final class PlaceChecks {
             same(SoundGroup.class.getMethod(name).invoke(block.getBlockSoundGroup()), old.getReturnType().getMethod(name).invoke(sounds));
         }
         block.setType(Material.AIR);
+    }
+
+    /** 26.4.1 has no sound for silence any more. */
+    public static void everyBlockHasSounds() {
+        for (Material material : Material.values()) {
+            if (!material.isLegacy() && material.isBlock()) {
+                SoundGroup group = material.createBlockData().getSoundGroup();
+                for (Sound sound : new Sound[] {group.getBreakSound(), group.getStepSound(), group.getPlaceSound(), group.getHitSound(), group.getFallSound()}) {
+                    holds(sound != null && group.getPitch() > 0, material + " has no sound");
+                }
+            }
+        }
     }
 
     public static void boxesCollide() {

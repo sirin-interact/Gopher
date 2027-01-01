@@ -55,9 +55,10 @@ func newSilverfishHomes(d *registry.Data) *silverfishHomes {
 }
 
 func newSilverfish(homes *silverfishHomes) *species {
-	k := monster("silverfish", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{
+	k := monster("silverfish", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, nil)
+	k.goals = []goal{
 		staysAfloat(1), silverfishWakes(3), fights(4, 1, nil), silverfishHides(5),
-	})
+	}
 	k.light, k.unmoved = true, true
 	k.nature = func() nature { return &Silverfish{homes: homes} }
 	k.wounded = silverfishHurts

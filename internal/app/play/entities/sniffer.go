@@ -72,7 +72,7 @@ func snifferKind() *species {
 	k.nature = func() nature { return &Sniffer{} }
 	k.brained(0, false, snifferSated, 2)
 	k.goals = slices.DeleteFunc(k.goals, func(g goal) bool { return g.name == "follow_parent" || g.name == "water_avoiding_random_stroll" })
-	k.goals = append(k.goals, snifferSearches(4), snifferStrolls(5))
+	k.goals = append(k.goals, snifferSearches(4), snifferStrolls(5), gazes(7, gaze{player: 0.5}))
 	k.costs[path.Water], k.costs[path.OnSnow] = -1, -1
 	k.act, k.lays, k.bears, k.sound, k.smacks = snifferWaits, snifferLays, snifferBears, snifferSound, true
 	return k
@@ -169,7 +169,7 @@ func snifferStrolls(rank int8) goal {
 		x := t.m.Nature.(*Sniffer)
 		wants := x.walks
 		x.walks = false
-		return wants && t.saunters(1)
+		return wants && t.w.room.leadOf(t.e) == nil && t.saunters(1)
 	}, stay: walking, end: halts}
 }
 

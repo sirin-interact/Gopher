@@ -254,7 +254,7 @@ var (
 		`active_effects\[]\.duration`, `Motion\[]`, `Rotation\[]`, `Pos\[]`, `OnGround`, `wasOnGround`, `HasBeenShot`, `HasTicked`, `fall_distance`, `Air`, `Moistness`, `life`, `life_ticks`, `fuse`, `Age`, `Time`,
 		`DespawnDelay`, `DuplicationCooldown`, `EggLayTime`, `Fuel`, `DragonPhase`, `VillagerDataFinalized`, `ticks_in_hive`, `lit_time_remaining`, `cooking_\w+`, `ticks_since_song_started`, `state_updating_resumes_at`, `potent_sulfur\.countdown`,
 		`(rain|thunder|clear_weather|game)_time`, `total_ticks`, `raids(_end)?\.dat\.data\.tick`, `raids\[]\.ticks_active`, `LastPlayed`, `DayTime`, `(rain|thunder|clearWeather)Time`, `minecraft:custom\.minecraft:\w+`, `expiresOn`, `stopwatches\.a:watch`, `frames\[]\.entity_id`,
-		`CanPickUpLoot`, `raids\[]\.active`, `(cooldown|post_raid)_ticks`, `last_vibration_frequency`, `HurtByTimestamp`, `\.ttl`, `poi\.Sections\.-?\d+\.Valid`, `block_states minecraft:(\w+_mushroom|\w+_vines(_plant)?|\w+_nylium) outside of the museum`, `LastGossipDecay`, `WanderingTraderSpawn(Chance|Delay)`, `block_states minecraft:furnace`, `anger_end_time`, `Sitting`, `trident\.damage`, `chunk\.[sS]tatus`, `sequences\..+`, `\.dat_old`, `SuccessCount`, `data\.(tick|Tick)`,
+		`CanPickUpLoot`, `raids\[]\.active`, `(cooldown|post_raid)_ticks`, `last_vibration_frequency`, `HurtByTimestamp`, `\.ttl`, `poi\.Sections\.-?\d+\.Valid`, `block_states minecraft:(\w+_mushroom|\w+_vines(_plant)?|\w+_nylium) outside of the museum`, `LastGossipDecay`, `WanderingTraderSpawn(Chance|Delay)`, `block_states minecraft:furnace`, `block_states minecraft:(\w+_)?lightning_rod`, `anger_end_time`, `Sitting`, `trident\.damage`, `chunk\.[sS]tatus`, `sequences\..+`, `\.dat_old`, `SuccessCount`, `data\.(tick|Tick)`,
 	)
 	spare = ends(
 		`chunk\.(block|fluid)_ticks\[]`, `chunk\.PostProcessing(\[])*`, `chunk\.Heightmaps\.\w+`, `starlight(\.\w+)?`, `section\.(Y|BlockLight|SkyLight)`, `ticks_left`, `Paper\.Range`, `last_hurt_by_mob`, `ticks_since_last_hurt_by_mob`, `hive_pos`,
@@ -281,9 +281,9 @@ func moves(d gap) bool {
 	return false
 }
 
-// settling also lets Paper choose the spawns that nobody has chosen, and begin the land again that Gopher has begun around a world.
+// settling also lets Paper choose the spawns that nobody has chosen.
 func settling(d gap) bool {
-	return moves(d) || d.kind == changed && ends(`outside of the museum`, `KEEPS world_\w+: spawn`, `level\.dat\.Data\.(LevelName|initialized|spawn\.pos)`, `level_overrides\.dat\.data\.(initialized|spawn\.pos)`).MatchString(d.path)
+	return moves(d) || d.kind == changed && ends(`KEEPS world_\w+: spawn`, `level\.dat\.Data\.(LevelName|initialized|spawn\.pos)`, `level_overrides\.dat\.data\.(initialized|spawn\.pos)`).MatchString(d.path)
 }
 
 // counts also lets go of the places that villagers look for, which Gopher leaves for the next server to find.
