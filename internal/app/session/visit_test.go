@@ -317,13 +317,24 @@ func TestVisitorsWaitForTheirLand(t *testing.T) {
 	b := r.attempt("Steve")
 	r.admit(b)
 	v, prepare := r.visit(b, false)
+	asked := func(times int, then func()) { // once somebody has asked for land so often
+		var look func()
+		look = func() {
+			if len(r.game.land) >= times {
+				then()
+				return
+			}
+			time.AfterFunc(time.Millisecond, func() { r.loop.Post(look) })
+		}
+		r.loop.Post(look)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	time.AfterFunc(50*time.Millisecond, cancel)
+	asked(1, cancel)
 	if err := prepare(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("without land the player goes on: %v", err)
 	}
-	time.AfterFunc(50*time.Millisecond, func() { r.loop.Post(func() { r.game.land[1]() }) })
+	asked(2, func() { r.game.land[1]() })
 	if err := prepare(context.Background()); err != nil {
 		t.Error(err)
 	}
