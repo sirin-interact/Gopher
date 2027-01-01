@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -197,10 +198,11 @@ func (c crowd) Joined(p *session.Player, message *text.Text) {
 	}
 }
 
-// Left closes the window first, because afterwards the player is nobody any more to the plugins.
+// Left closes the window first, because afterwards the player is nobody any more to the plugins. As on Paper, the own inventory
+// closes behind the quit.
 func (c crowd) Left(p *session.Player, message *text.Text) {
-	x := c.meet(p)
-	c.game.Screen(bodyOf(p)).Close("DISCONNECT")
+	x, screen := c.meet(p), c.game.Screen(bodyOf(p))
+	screen.Close(container.Disconnected)
 	noteVisit(bodyOf(p), x.login, time.Now())
 	if x.leave != nil {
 		*message = *x.leave
@@ -219,6 +221,9 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 		e := event.PlayerQuit{P: x.id, Message: shown(message), Reason: uint8(reason)}
 		c.bus.Fire(&e)
 		put(message, e.Message)
+	}
+	if w := screen.Window(); w.ID() == 0 && x.opening == nil { // or plugins are just hearing about another one
+		windows{c.API, bodyOf(p)}.Closed(w, container.Disconnected)
 	}
 	x.leavesWorld = true
 	if body := p.Body(); body.Removed == entity.Alive {

@@ -435,6 +435,44 @@ func TestViews(t *testing.T) {
 	})
 }
 
+// TestInventoryOfWhoQuits: the own inventory closes behind every quit, also when a window has closed before it.
+func TestInventoryOfWhoQuits(t *testing.T) {
+	r := newRig(t)
+	var heard []string
+	r.host.On(event.KindPlayerQuit, func(event.Event) { heard = append(heard, "quit") })
+	r.host.On(event.KindInventoryClose, func(e event.Event) {
+		x := e.(*event.InventoryClose)
+		v, err := r.api.Core().ViewInfo(x.P)
+		top, _ := r.api.Core().InvInfo(v.Top)
+		if err != nil || v.View != x.View {
+			t.Errorf("while window %d closes: %+v, %v", x.View, v, err)
+		}
+		heard = append(heard, x.Reason+" "+top.Kind)
+	})
+	for _, x := range []struct {
+		window bool
+		want   []string
+	}{{false, []string{"quit", "DISCONNECT CRAFTING"}}, {true, []string{"DISCONNECT CHEST", "quit", "DISCONNECT CRAFTING"}}} {
+		heard = nil
+		c := r.join("Steve")
+		if x.window {
+			r.do(func() {
+				shop, _ := r.api.Core().InvCreate(27, noMenu, text.Plain("Shop"))
+				if number, err := r.api.Core().ViewOpen(c.id, shop, text.Plain("Shop")); err != nil || number <= 0 {
+					t.Errorf("open: %d, %v", number, err)
+				}
+			})
+		}
+		c.inbox.Closed(nil)
+		r.leaves(c)
+		r.do(func() {
+			if !slices.Equal(heard, x.want) {
+				t.Errorf("with a window %v plugins heard %q, want %q", x.window, heard, x.want)
+			}
+		})
+	}
+}
+
 // TestWindowOfPlayer opens the 43 slots of a player in rows of nine.
 func TestWindowOfPlayer(t *testing.T) {
 	r := newRig(t)
