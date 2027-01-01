@@ -55,7 +55,7 @@ type speleothem struct {
 	turns   *Set           // what becomes rock
 	open    *Set           // where the second block of a spike may be
 	water   *Set           // what wets a spike
-	pointed [2][2][2]State // by down and up, by frustum and tip, by dry and wet
+	pointed [2][5][2]State // by down and up, by form, by dry and wet
 }
 
 // The numbers of a spike: how likely the rock beside its foot turns, how likely that goes on from there, and how likely it is two high.
@@ -72,27 +72,45 @@ var (
 	ways   = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
 )
 
+// The forms of the blocks of a spike, from the end to the foot.
+const (
+	spikeMerged = iota // the end that touches another
+	spikeTip
+	spikeFrustum
+	spikeMiddle
+	spikeBase
+)
+
 func (b *Book) speleothem(o *object) (Feature, error) {
+	s, err := b.spikes(o)
+	o.fail(err)
+	return s, o.end()
+}
+
+// spikes reads what all kinds of spikes have.
+func (b *Book) spikes(o *object) (*speleothem, error) {
 	s := &speleothem{rock: b.stateOf(o, "base_block")}
 	spike := b.stateOf(o, "pointed_block")
 	s.turns = b.named(o, "replaceable_blocks")
 	if o.err != nil {
-		return nil, o.end()
+		return s, nil
 	}
 	s.holds = b.merge(s.turns, b.Blocks([]registry.ID{b.Block(s.rock)}), func(p, q uint64) uint64 { return p | q })
 	var err error
-	s.open, err = b.Named("air", "cave_air", "void_air", "water")
-	o.fail(err)
-	s.water, err = b.Named("water")
-	o.fail(err)
+	if s.open, err = b.Named("air", "cave_air", "void_air", "water"); err != nil {
+		return s, err
+	}
+	if s.water, err = b.Named("water"); err != nil {
+		return s, err
+	}
 	for d, way := range [2]string{"down", "up"} {
-		for k, form := range [2]string{"frustum", "tip"} {
+		for k, form := range [5]string{"tip_merge", "tip", "frustum", "middle", "base"} {
 			for w, wet := range [2]string{"false", "true"} {
 				s.pointed[d][k][w] = b.With(b.With(b.With(spike, "vertical_direction", way), "thickness", form), "waterlogged", wet)
 			}
 		}
 	}
-	return s, o.end()
+	return s, nil
 }
 
 func (s *speleothem) Place(a *Area, r random.Source, x, y, z int32) bool {
@@ -126,10 +144,10 @@ func (s *speleothem) Place(a *Area, r random.Source, x, y, z int32) bool {
 	}
 	tall := r.Float() < spikeIsTall && s.open.Has(a.Get(x, y+d, z))
 	if tall {
-		s.put(a, x, y, z, way, 0)
-		s.put(a, x, y+d, z, way, 1)
+		s.put(a, x, y, z, way, spikeFrustum)
+		s.put(a, x, y+d, z, way, spikeTip)
 	} else {
-		s.put(a, x, y, z, way, 1)
+		s.put(a, x, y, z, way, spikeTip)
 	}
 	return true
 }
