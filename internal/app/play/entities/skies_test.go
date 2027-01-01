@@ -446,6 +446,37 @@ func TestPhantomsSwoop(t *testing.T) {
 	})
 }
 
+// They find those who are at most 64 blocks away, and not more than 16 blocks and half of their own width beside them.
+func TestPhantomsFindWhoIsBelow(t *testing.T) {
+	inEverySky(t, "phantom", func(t *testing.T, b *lab, sky *testSky) {
+		sky.darkness = night
+		b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("phantom", 0.5, 92, 0.5)
+		x := m.Nature.(*Phantom)
+		b.pass(1)
+		for _, size := range []int32{0, 20} {
+			x.Size = size
+			b.resize(e, m)
+			most := 16 + float64(e.Body.Size.Width)/2
+			for _, c := range []struct {
+				x, y, z float64
+				finds   bool
+			}{
+				{most - 0.05, 20, 0.05 - most, true}, {0.05 - most, 20, 0, true}, {most + 0.05, 20, 0, false}, {0, 20, -most - 0.05, false}, {0, 20, most + 0.05, false},
+				{0, 63.9, 0, true}, {0, 64.1, 0, false}, {10, 63.5, 0, false},
+			} {
+				x.looks, e.Age = 0, 100
+				b.setPlace(e, geom.Vec3{X: 0.5 + c.x, Y: 64 + c.y, Z: 0.5 + c.z}, geom.Rot{})
+				th := b.skyThought(e)
+				th.w.space = b.rooms[0].space
+				if found := phantomHunts(1).begin(th); found != c.finds {
+					t.Errorf("a phantom of size %d that is %v, %v, %v away finds somebody: %v, want %v", size, c.x, c.y, c.z, found, c.finds)
+				}
+			}
+		}
+	})
+}
+
 // Up to 26.3 a phantom that touches somebody around a corner bites, although it sees nobody.
 func TestPhantomsBiteThroughCorners(t *testing.T) {
 	inEverySky(t, "phantom", func(t *testing.T, b *lab, sky *testSky) {
