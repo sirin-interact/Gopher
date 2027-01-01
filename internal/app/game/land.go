@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"math"
@@ -42,7 +43,7 @@ type land struct {
 	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
 
 	own     *port.WorldState // nil for one that shares the spawn and the difficulty of the level
-	values  *nbt.Compound    // of plugins, only used with own
+	values  *nbt.Compound    // of plugins
 	closed  bool
 	closing bool   // the threads of plugins go on until its files are written
 	gone    uint64 // the tick at which it is forgotten
@@ -59,6 +60,7 @@ type land struct {
 
 	encounters encounters.Files // as they were read
 	trader     *nbt.Compound    // when the next one comes, as it was read
+	apart      *port.WorldState // of a dimension of the level that has a spawn and a difficulty of its own
 }
 
 func (g *Game) landOf(d *world.Dimension) *land {
@@ -102,10 +104,8 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	if l.trader, err = s.Saved(l.dim, traderData); err != nil {
 		return err
 	}
-	if l.own != nil {
-		if l.values, err = s.Saved(l.dim, valuesData); err != nil {
-			return err
-		}
+	if l.values, err = s.Saved(l.dim, valuesData); err != nil {
+		return err
 	}
 	if l.sky.open = l.dim.SkyLight && l.dim.Key != theEnd; !l.sky.open {
 		return nil
@@ -148,28 +148,33 @@ func (r rules) Rule(l *tick.Level, name key.Key) int32 {
 
 const hard = 3
 
-// Difficulty is always hard in a hardcore level, except for worlds that have their own.
+// state returns what a world has of its own, nil when it follows the level.
+func (l *land) state() *port.WorldState { return cmp.Or(l.own, l.apart) }
+
+// Difficulty is always hard in a hardcore level, except for worlds that plugins have made.
 func (r rules) Difficulty(l *tick.Level) uint8 {
-	if own := r.land(l).own; own != nil {
-		return own.Difficulty
-	}
-	if r.levels.info.Hardcore {
+	place := r.land(l)
+	switch {
+	case place.own == nil && r.levels.info.Hardcore:
 		return hard
+	case place.state() != nil:
+		return place.state().Difficulty
 	}
 	return r.levels.info.Difficulty
 }
 
 func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
-	if own := r.land(l).own; own != nil {
-		return &out.Difficulty{Level: own.Difficulty, Locked: own.Locked}
+	m := &out.Difficulty{Level: r.Difficulty(l), Locked: r.levels.info.Locked}
+	if state := r.land(l).state(); state != nil {
+		m.Locked = state.Locked
 	}
-	return &out.Difficulty{Level: r.Difficulty(l), Locked: r.levels.info.Locked}
+	return m
 }
 
 // SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
-	if own := r.land(l).own; own != nil {
-		own.Difficulty = d
+	if state := r.land(l).state(); state != nil {
+		state.Difficulty = d
 	} else if r.levels.info.Difficulty = d; r.levels.info.Hardcore {
 		r.levels.info.Difficulty = hard
 	}
@@ -177,8 +182,8 @@ func (r rules) SetDifficulty(l *tick.Level, d uint8) {
 }
 
 func (r rules) lockDifficulty(l *tick.Level, on bool) {
-	if own := r.land(l).own; own != nil {
-		own.Locked = on
+	if state := r.land(l).state(); state != nil {
+		state.Locked = on
 	} else {
 		r.levels.info.Locked = on
 	}
@@ -186,13 +191,9 @@ func (r rules) lockDifficulty(l *tick.Level, on bool) {
 }
 
 func (r rules) tellDifficulty(l *tick.Level) {
-	m := r.difficultyOf(l)
-	if r.land(l).own == nil {
-		r.publisher.Everyone(m)
-		return
-	}
+	m, same := r.difficultyOf(l), r.land(l).state()
 	for _, p := range r.people {
-		if p.session.Level() == l {
+		if p.session != nil && (p.session.Level() == l || same == nil && r.land(p.session.Level()).state() == nil) {
 			p.Send(m)
 		}
 	}
