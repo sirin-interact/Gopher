@@ -392,6 +392,16 @@ func TestTeleport(t *testing.T) {
 	if !cow.Body.OnGround || bob.body.Body.OnGround {
 		t.Errorf("after the command a cow is on the ground %v, a player %v", cow.Body.OnGround, bob.body.Body.OnGround)
 	}
+	// Into another world a being also keeps how fast it rises, and it is in the air there.
+	for line, want := range map[string]geom.Vec3{"tp @s ~ ~3 ~": {X: .1, Y: .5, Z: .2}, "tp @s 4 ~3 4": {Y: .5}, "tp @s ~ 7 ~": {X: .1, Z: .2}, "tp @s 4 7 4": {}} {
+		pig := g.spawn(1, 0, 0, 0, 0)
+		pig.Body.Vel, pig.Body.OnGround = geom.Vec3{X: .1, Y: .5, Z: .2}, false
+		c.Run(c.ConsoleSource(false), "execute as @e[type=pig] in the_nether run "+line)
+		there := g.levels[1].Ents.(*store).all
+		if it := there[len(there)-1]; it.Type != 1 || it.Body.Vel != want || it.Body.OnGround {
+			t.Errorf("%s: %+v", line, it.Body)
+		}
+	}
 }
 
 // Stacks that are given count as work, because those that do not fit end up on the ground.

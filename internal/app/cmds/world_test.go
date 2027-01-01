@@ -290,6 +290,12 @@ func (g *game) Teleport(e *entity.Entity, to Place) *entity.Entity {
 		e = g.move(e, to.Level)
 	}
 	e.Body.Pos, e.Body.Rot = to.Pos, to.Rot
+	if e.Body.Vel.Y = 0; to.Relative&32 == 0 {
+		e.Body.Vel.X = 0
+	}
+	if to.Relative&128 == 0 {
+		e.Body.Vel.Z = 0
+	}
 	return e
 }
 

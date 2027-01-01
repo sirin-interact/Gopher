@@ -1434,8 +1434,9 @@ func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) {
 	s.file(lot{by: p}, r.ents, []*entity.Entity{root})
 }
 
-// ShowVehicle adds what a player rides to its data, for commands.
+// ShowVehicle adds what a player rides to its data, for commands, and says where it is as Describe does.
 func (s *Entities) ShowVehicle(p *Player, data *nbt.Compound) *nbt.Compound {
+	s.placeOnSeat(p.Entity, data)
 	if root, seat := s.stackOf(p); root != nil {
 		data.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
 	}
