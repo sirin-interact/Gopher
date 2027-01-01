@@ -20,18 +20,24 @@ func init() { kinds["sculk_patch"] = (*Book).sculkPatch }
 // sculkPatch lets charges wander over the ground. They turn it into sculk as they go and leave veins at its edge.
 type sculkPatch struct {
 	count, charge, acts, rounds int32
-	soil                        *Set // what can be turned
 	sculk, water                State
 	sensor, shrieker            [2]State    // dry and in water
 	vein                        [2][]State  // dry and in water, by the sides that it clings to
-	clings                      []veinSides // by state
-	isSculk                     *Set
-	bare                        *Set // what no vein clings to
-	grown                       *Set // what keeps more from growing around it
+	clings                      []veinSides // by state, with sculkItself and sculkTurns
+	bears                       []veinSides // by state, the sides of a vein that can cling to it, with sculkOpen
+	grown                       *Set        // what keeps more from growing around it
 }
 
 // veinSides are the sides of a place that a vein clings to, one bit for each geom.Face.
 type veinSides uint8
+
+// What else the tables by state say.
+const (
+	allSculkSides veinSides = 1<<6 - 1
+	sculkItself   veinSides = 1 << 6 // in clings: a block of sculk
+	sculkTurns    veinSides = 1 << 7 // in clings: what can become sculk
+	sculkOpen     veinSides = 1 << 6 // in bears: a vein can be here, which also holds where one is
+)
 
 // sideSteps are the ways to the sides by geom.Face.
 var sideSteps = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
@@ -91,8 +97,8 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 	if o.err != nil {
 		return nil, o.err
 	}
-	s.soil, s.isSculk, s.bare, s.grown = soil, sculk, bare, grown
-	s.clings = make([]veinSides, len(b.Data.States))
+	s.grown = grown
+	s.clings, s.bears = make([]veinSides, len(b.Data.States)), make([]veinSides, len(b.Data.States))
 	for wet, in := range [2]string{"false", "true"} {
 		s.vein[wet] = make([]State, 1<<6)
 		for sides := veinSides(1); sides < 1<<6; sides++ {
@@ -101,6 +107,23 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 				v = b.With(v, name, [2]string{"false", "true"}[sides>>f&1])
 			}
 			s.vein[wet][sides], s.clings[v] = v, sides
+		}
+	}
+	for i := range s.clings {
+		at := State(i)
+		if soil.Has(at) {
+			s.clings[i] |= sculkTurns
+		}
+		if sculk.Has(at) {
+			s.clings[i] |= sculkItself
+		}
+		for side := range geom.Face(6) {
+			if !bare.Has(at) && b.Table.Sturdy(registry.State(i), block.Opposite(side), block.Full) {
+				s.bears[i] |= 1 << side
+			}
+		}
+		if s.clings[i]&allSculkSides != 0 || at == s.water || b.IsAir(at) {
+			s.bears[i] |= sculkOpen
 		}
 	}
 	return s, o.end()
@@ -122,11 +145,11 @@ type sculkCharge struct {
 }
 
 func (s *sculkPatch) Place(a *Area, r random.Source, x, y, z int32) bool {
-	if here := a.Get(x, y, z); !s.isSculk.Has(here) {
+	if s.clings[a.Get(x, y, z)]&sculkItself == 0 {
 		if !s.open(a, x, y, z) {
 			return false
 		}
-		if !s.turns(a, x, y, z, 1<<6-1) && !s.besideSculk(a, x, y, z) && s.solidAround(a, x, y, z) == 0 {
+		if !s.turns(a, x, y, z, allSculkSides) && !s.besideSculk(a, x, y, z) && s.solidAround(a, x, y, z) == 0 {
 			return false
 		}
 	}
@@ -156,15 +179,15 @@ func (s *sculkPatch) Place(a *Area, r random.Source, x, y, z int32) bool {
 func (s *sculkPatch) act(a *Area, r random.Source, c *sculkCharge, x, y, z int32) {
 	came := c.came
 	c.came = false
-	here := a.Get(c.x, c.y, c.z)
-	if s.isSculk.Has(here) {
+	sides := s.clings[a.Get(c.x, c.y, c.z)]
+	if sides&sculkItself != 0 {
 		s.edge(a, c.x, c.y, c.z, [3]int32{c.x, c.y, c.z})
 		if sculkDraw(r, sculkEnds) == 0 {
 			s.grow(a, r, c, c.x == x && c.y == y && c.z == z)
 		}
 		return
 	}
-	sides := s.clings[here]
+	sides &= allSculkSides
 	fresh := false
 	if sides == 0 {
 		if c.x == x && c.y == y && c.z == z {
@@ -188,11 +211,11 @@ func (s *sculkPatch) act(a *Area, r random.Source, c *sculkCharge, x, y, z int32
 				s.spread(a, c.x, c.y, c.z, side)
 			}
 		}
-		sides = s.clings[a.Get(c.x, c.y, c.z)]
+		sides = s.clings[a.Get(c.x, c.y, c.z)] & allSculkSides
 	}
 	for _, side := range order {
 		d := sideSteps[side]
-		if sides>>side&1 != 0 && s.soil.Has(a.Get(c.x+d[0], c.y+d[1], c.z+d[2])) {
+		if sides>>side&1 != 0 && s.clings[a.Get(c.x+d[0], c.y+d[1], c.z+d[2])]&sculkTurns != 0 {
 			s.turn(a, c, side)
 			c.left--
 			return
@@ -256,15 +279,16 @@ func (s *sculkPatch) move(a *Area, r random.Source, c *sculkCharge, x, z int32) 
 	best := -1
 	for i, d := range l {
 		px, py, pz := c.x+int32(d[0]), c.y+int32(d[1]), c.z+int32(d[2])
+		here := s.clings[a.Get(px, py, pz)] &^ sculkTurns
+		if here == 0 { // most places have neither
+			continue
+		}
 		if dx, dz := px-x, pz-z; dx*dx+dz*dz > sculkReach*sculkReach || !s.passes(a, c, d) {
 			continue
 		}
-		b := a.Get(px, py, pz)
-		if s.isSculk.Has(b) || s.clings[b] != 0 {
-			best = i
-			if s.turns(a, px, py, pz, s.clings[b]) {
-				break
-			}
+		best = i
+		if s.turns(a, px, py, pz, here&allSculkSides) {
+			break
 		}
 	}
 	if best < 0 {
@@ -293,7 +317,7 @@ var sculkSides = [3][2]geom.Face{{geom.West, geom.East}, {geom.Down, geom.Up}, {
 func (s *sculkPatch) turns(a *Area, x, y, z int32, sides veinSides) bool {
 	for ; sides != 0; sides &= sides - 1 {
 		d := sideSteps[bits.TrailingZeros8(uint8(sides))]
-		if s.soil.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
+		if s.clings[a.Get(x+d[0], y+d[1], z+d[2])]&sculkTurns != 0 {
 			return true
 		}
 	}
@@ -308,8 +332,9 @@ func (s *sculkPatch) turn(a *Area, c *sculkCharge, side geom.Face) {
 	s.edge(a, x, y, z, [3]int32{c.x, c.y, c.z})
 	for e := range geom.Face(6) {
 		d := sideSteps[e]
-		if px, py, pz := x+d[0], y+d[1], z+d[2]; s.clings[a.Get(px, py, pz)] != 0 {
-			s.setVein(a, px, py, pz, s.clings[a.Get(px, py, pz)]&^(1<<block.Opposite(e)))
+		px, py, pz := x+d[0], y+d[1], z+d[2]
+		if sides := s.clings[a.Get(px, py, pz)] & allSculkSides; sides != 0 {
+			s.setVein(a, px, py, pz, sides&^(1<<block.Opposite(e)))
 		}
 	}
 }
@@ -356,15 +381,14 @@ func (s *sculkPatch) cling(a *Area, x, y, z int32, side geom.Face) bool {
 	if !s.open(a, x, y, z) || !s.carries(a, x, y, z, side) {
 		return false
 	}
-	s.setVein(a, x, y, z, s.clings[a.Get(x, y, z)]|1<<side)
+	s.setVein(a, x, y, z, s.clings[a.Get(x, y, z)]&allSculkSides|1<<side)
 	return true
 }
 
 // carries reports whether a vein can cling to the block at a side of a place. It does not to sculk and to catalysts.
 func (s *sculkPatch) carries(a *Area, x, y, z int32, side geom.Face) bool {
 	d := sideSteps[side]
-	b := a.Get(x+d[0], y+d[1], z+d[2])
-	return !s.bare.Has(b) && a.Table.Sturdy(registry.State(b), block.Opposite(side), block.Full)
+	return s.bears[a.Get(x+d[0], y+d[1], z+d[2])]>>side&1 != 0
 }
 
 // solidAround returns the sides of a place where something solid is.
@@ -379,7 +403,7 @@ func (s *sculkPatch) solidAround(a *Area, x, y, z int32) (l veinSides) {
 
 func (s *sculkPatch) besideSculk(a *Area, x, y, z int32) bool {
 	for _, d := range sideSteps {
-		if s.isSculk.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
+		if s.clings[a.Get(x+d[0], y+d[1], z+d[2])]&sculkItself != 0 {
 			return true
 		}
 	}
@@ -388,8 +412,7 @@ func (s *sculkPatch) besideSculk(a *Area, x, y, z int32) bool {
 
 // open reports whether a vein could be at a place, which also holds where one is.
 func (s *sculkPatch) open(a *Area, x, y, z int32) bool {
-	b := a.Get(x, y, z)
-	return s.clings[b] != 0 || b == s.water || a.IsAir(b)
+	return s.bears[a.Get(x, y, z)]&sculkOpen != 0
 }
 
 // setVein gives the vein at a place these sides. Without any it goes away.
