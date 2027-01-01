@@ -40,11 +40,12 @@ func (h *Hub) ConfigurePlay(in, out []string) {
 	p.leave = int32(slices.Index(out, "start_configuration"))
 	p.chunk = int32(slices.Index(out, "level_chunk_with_light"))
 	// Menus and unknown-entity clicks can become active without installing
-	// a new channel handler. The host must also follow phase transitions.
+	// a new channel handler. The host must also follow phase transitions, and
+	// only the game's own codec refuses made-up items with impossible values.
 	for i, name := range in {
 		switch name {
 		case "configuration_acknowledged", "interact", "attack", "container_click", "container_close",
-			"container_button_click", "rename_item", "container_slot_state_changed":
+			"container_button_click", "rename_item", "container_slot_state_changed", "set_creative_mode_slot":
 			if i < ring.PacketIDs {
 				p.required[i/64] |= 1 << (i % 64)
 			}

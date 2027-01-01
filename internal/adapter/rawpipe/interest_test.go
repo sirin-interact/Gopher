@@ -31,7 +31,7 @@ func selectiveDesk(t testing.TB) (*packetDesk, []byte) {
 	h.AttachPackets(r, h.send.Load().lanes...)
 	h.frames.TrackPackets(h.PacketIndex())
 	h.ConfigurePlay([]string{"zero", "one", "two", "three", "interact", "attack", "container_click", "container_close",
-		"container_button_click", "rename_item", "container_slot_state_changed", "configuration_acknowledged"},
+		"container_button_click", "rename_item", "container_slot_state_changed", "configuration_acknowledged", "set_creative_mode_slot"},
 		[]string{"bundle_delimiter", "one", "two", "three", "level_chunk_with_light", "start_configuration"})
 	d.reply(ring.PacketInterest, filterBody([]byte{2}, []byte{2}, 0, 0))
 	return d, mem
@@ -235,7 +235,7 @@ func TestSparseBoundsAndInvalidation(t *testing.T) {
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
 	d.queue(n)
 	d.output(wholeFrames, n)
-	for id := byte(4); id < 13; id++ {
+	for id := byte(4); id < 14; id++ {
 		if d.bypassIn([]byte{id}) {
 			t.Fatalf("bypassed required or unknown packet %d", id)
 		}
