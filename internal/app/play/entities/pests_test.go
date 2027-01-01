@@ -1210,6 +1210,38 @@ func TestSulfurTraits(t *testing.T) {
 	}, "sulfur_cube")
 }
 
+// TestSulfurCubesWithOtherData has new data with another block, and new data in the tick in which a cube gets its block.
+func TestSulfurCubesWithOtherData(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		rewrite := func(e *entity.Entity, c *nbt.Compound) *Mob {
+			t.Helper()
+			if err := b.Rewrite(e, c); err != nil {
+				t.Fatal(err)
+			}
+			b.pass(2)
+			return e.Logic.(*Mob)
+		}
+		of := func(m *Mob) string {
+			k := &b.known
+			return fmt.Sprint(m.Value(k.steadiness), m.Value(k.bounces), m.Value(k.slides), m.Value(k.drags), len(m.charms.habits))
+		}
+		for _, c := range [][2]string{{"packed_ice", "iron_block"}, {"blue_ice", "dirt"}, {"stone", "blue_ice"}, {"tnt", "barrier"}} {
+			_, want, _ := b.sulfur(c[1], 9.5, 64, 0.5)
+			e, _, x := b.sulfur(c[0], 0.5, 64, 0.5)
+			b.pass(2)
+			m := rewrite(e, b.Save(e).Put("equipment", nbt.NewCompound().Put("body", b.env.Items.Encode(b.stack(c[1], 1)))))
+			equal(t, fmt.Sprintf("%s in place of %s", c[1], c[0]), of(m), of(want))
+			equal(t, "fits", x.fits(m), true)
+
+			e, m, _ = b.sulfur("", 5.5, 64, 0.5)
+			b.pass(2)
+			b.equip(e, m, BodyArmor, b.stack(c[1], 1))
+			equal(t, c[1]+" and new data at once", of(rewrite(e, b.Save(e).PutBool("Silent", true))), of(want))
+			b.visitorsLeave()
+		}
+	}, "sulfur_cube")
+}
+
 func TestSulfurCubeGrows(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		look := func(name string, e *entity.Entity, m *Mob, health, speed, width float64) {

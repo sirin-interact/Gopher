@@ -178,13 +178,14 @@ func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
 	x.settles(c)
 }
 
+// rereads leaves the block as it was, so that fit takes back what it did when the new data have another one.
 func (x *SulfurCube) rereads(_ *Entities, fresh nature) {
 	f := fresh.(*SulfurCube)
 	if x.Fuse != f.Fuse {
 		x.Fuse, x.most = f.Fuse, f.most
 	}
 	x.Wait, x.Bucket, x.grounded, x.Homely = f.Wait, f.Bucket, f.grounded, f.Homely
-	x.size, x.young, x.fixed, x.block, x.trait = f.size, f.young, f.fixed, f.block, f.trait
+	x.size, x.young, x.fixed = f.size, f.young, f.fixed
 }
 
 func (x *SulfurCube) show(s *Entities, e *entity.Entity) {

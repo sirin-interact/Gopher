@@ -180,8 +180,6 @@ func (t *thought) busy() bool {
 	switch x := m.Nature.(type) {
 	case *Creeper:
 		return x.Lit || x.rising || x.Swell > 0
-	case *SulfurCube:
-		return x.Fuse >= 0
 	case *Sheep:
 		return x.Sheared
 	case *Villager:
