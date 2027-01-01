@@ -21,6 +21,12 @@ type changes interface {
 	ClearChanges()
 }
 
+// turnover is the part of a store that tells in which chunks somebody has come or left.
+type turnover interface {
+	// Turnover returns false when it does not know.
+	Turnover(visit func(geom.ChunkPos)) bool
+}
+
 type level struct {
 	*tick.Level
 	changes changes
@@ -37,6 +43,10 @@ type level struct {
 	early    []*tracked // had an event before the first publish after they came
 	again    []*tracked // who may see them has changed
 
+	filled []uint64 // cells with entities, one bit for each entry of list
+	fresh  []*cell  // since the last publish
+	loud   []*cell  // that have had events since the last publish
+	looks  func(geom.ChunkPos)
 	hits   []uint64 // cells with something to look at, one bit for each entry of list
 	work   []*cell
 	active []*cell // cells with news for viewers, by z and x
@@ -138,7 +148,9 @@ type tracked struct {
 
 func newLevel(l *tick.Level) *level {
 	c, _ := l.Blocks.(changes)
-	return &level{Level: l, changes: c, cells: map[geom.ChunkPos]*cell{}, entities: map[entity.ID]*tracked{}}
+	lv := &level{Level: l, changes: c, cells: map[geom.ChunkPos]*cell{}, entities: map[entity.ID]*tracked{}}
+	lv.looks = lv.look
+	return lv
 }
 
 func (l *level) watch(p geom.ChunkPos) {
@@ -147,6 +159,10 @@ func (l *level) watch(p geom.ChunkPos) {
 		c = &cell{pos: p, index: len(l.list), stale: true}
 		l.cells[p] = c
 		l.list = append(l.list, c)
+		if l.items() > len(l.filled) {
+			l.filled = append(l.filled, 0)
+		}
+		l.fresh = append(l.fresh, c)
 	}
 	c.watchers++
 }
@@ -208,6 +224,46 @@ func (l *level) forget(t *tracked) {
 const cellsPerItem = 64
 
 func (l *level) items() int { return (len(l.list) + cellsPerItem - 1) / cellsPerItem }
+
+// search finds the cells that need work. It returns how many items are left for scan, none when the store says what has changed.
+func (l *level) search() int {
+	n := l.items()
+	if n > cap(l.hits) {
+		l.hits = make([]uint64, n, 2*n)
+	}
+	l.hits = l.hits[:n]
+	copy(l.hits, l.filled)
+	if store, ok := l.Ents.(turnover); ok && store.Turnover(l.looks) {
+		for _, c := range l.fresh {
+			l.hit(c)
+		}
+		for _, c := range l.loud {
+			l.hit(c)
+		}
+		n = 0
+	}
+	clear(l.fresh)
+	clear(l.loud)
+	l.fresh, l.loud = l.fresh[:0], l.loud[:0]
+	return n
+}
+
+// look compares one cell with the store.
+func (l *level) look(p geom.ChunkPos) {
+	if c := l.cells[p]; c != nil && !c.stale && c.differs(l.Ents.InChunk(p)) {
+		c.stale = true
+		l.hit(c)
+	}
+}
+
+// fill keeps whether a cell has entities.
+func (l *level) fill(index int, on bool) {
+	if bit := uint64(1) << (index % cellsPerItem); on {
+		l.filled[index/cellsPerItem] |= bit
+	} else {
+		l.filled[index/cellsPerItem] &^= bit
+	}
+}
 
 // scan compares some cells with the store. Several workers do this at the same time.
 func (l *level) scan(item int) {
@@ -311,6 +367,7 @@ func (l *level) settle(p *Publisher, c *cell) {
 			c.list = append(c.list, t)
 		}
 	}
+	l.fill(c.index, len(c.list) > 0)
 	slices.SortStableFunc(c.list, func(a, b *tracked) int { return cmp.Compare(b.reach, a.reach) })
 }
 
@@ -373,9 +430,14 @@ func (l *level) drop(p *Publisher, c *cell) {
 	delete(l.cells, c.pos)
 	last := len(l.list) - 1
 	moved := l.list[last]
+	l.fill(last, false)
+	if moved != c {
+		l.fill(c.index, len(moved.list) > 0)
+	}
 	l.list[c.index], moved.index = moved, c.index
 	l.list[last] = nil
 	l.list = l.list[:last]
+	l.filled = l.filled[:l.items()]
 }
 
 const keptBuffer = 256 << 10
