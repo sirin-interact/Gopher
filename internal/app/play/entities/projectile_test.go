@@ -1,7 +1,10 @@
 package entities
 
 import (
+	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -40,6 +43,86 @@ func TestBows(t *testing.T) {
 	b.Move(p.Entity, Place{Level: b.level, Pos: arrow.Body.Pos})
 	b.pass(1)
 	equal(t, "picks it up", [2]any{alive(arrow), p.Inventory.Get(1).Count + p.Inventory.Get(0).Count}, [2]any{false, int32(2)})
+}
+
+// Measured with real bows in all versions.
+func TestBowsWithMultishot(t *testing.T) {
+	for _, v := range versions {
+		t.Run(v, func(t *testing.T) {
+			b, _ := newSpellLab(t, v)
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			// shoots returns to which side the arrows of a bow fly, in degrees, and who may pick them up.
+			shoots := func(bow item.Stack) string {
+				p.Inventory.Set(p.Held, bow)
+				p.Inventory.Set(12, b.stack("arrow", 3))
+				equal(t, "shoots", b.ShootBow(p, false, 30), true)
+				var list []string
+				for _, e := range b.of("arrow") {
+					v := e.Body.Vel
+					turn := math.Round(math.Atan2(v.X, v.Z)*18/math.Pi) * 10
+					list = append(list, fmt.Sprint(turn+0, " ", e.Logic.(*Projectile).Pickup, " ", e.Logic.(*Projectile).Crit))
+					b.exit(e, entity.Discarded)
+				}
+				return fmt.Sprint(strings.Join(list, ", "), "; arrows ", p.Inventory.Get(12).Count, ", wear ", b.env.Items.Damage(p.Inventory.Get(p.Held)))
+			}
+			equal(t, "a bow", shoots(b.stack("bow", 1)), "0 1 true; arrows 2, wear 1")
+			three := b.spelled("bow", "multishot", 1)
+			equal(t, "level 1", shoots(three), "0 1 true, 10 2 true, -10 2 true; arrows 2, wear 3")
+			equal(t, "level 2", shoots(b.spelled("bow", "multishot", 2)), "0 1 true, 10 2 true, -10 2 true, 20 2 true, -20 2 true; arrows 2, wear 5")
+			equal(t, "sounds", len(b.soundsOf("entity.arrow.shoot")), 3)
+			old := b.env.Items.With(three, b.data.ID(components, "minecraft:damage"), b.env.Items.MaxDamage(three)-2)
+			equal(t, "nearly broken", shoots(old), "0 1 true, 10 2 true; arrows 2, wear 0")
+			equal(t, "the bow", p.Inventory.Get(p.Held).Count, 0)
+			p.Abilities.Instabuild = true
+			equal(t, "in creative", shoots(three), "0 2 true, 10 2 true, -10 2 true; arrows 3, wear 0")
+		})
+	}
+}
+
+// objector refuses some of the arrows of a bow, in the order in which they fly, and counts them.
+type objector struct {
+	Quiet
+	refuses []int
+	asked   int
+	does    func()
+}
+
+func (x *objector) Bending(_, _ *entity.Entity, _ *BowShot) bool {
+	if x.asked++; x.does != nil {
+		x.does()
+	}
+	return !slices.Contains(x.refuses, x.asked)
+}
+
+func TestListenersRefuseArrowsOfAVolley(t *testing.T) {
+	b, _ := newSpellLab(t, versions[len(versions)-1])
+	x := &objector{}
+	b.env.Listener = x
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, c := range []struct {
+		name                string
+		refuses             []int
+		does                func()
+		asked, flew, arrows int32
+		wear                int32
+	}{
+		{name: "nobody objects", asked: 3, flew: 3, arrows: 2, wear: 3},
+		{name: "the one in the middle", refuses: []int{1}, asked: 1, arrows: 3},
+		{name: "one at the side", refuses: []int{2}, asked: 3, flew: 2, arrows: 2, wear: 2},
+		{name: "the bow is taken away", does: func() { p.Inventory.Set(p.Held, item.Stack{}) }, asked: 3, flew: 3, arrows: 2},
+		{name: "the player dies", does: func() { p.Health = 0 }, asked: 1, arrows: 3},
+	} {
+		p.Inventory.Set(p.Held, b.spelled("bow", "multishot", 1))
+		p.Inventory.Set(12, b.stack("arrow", 3))
+		x.refuses, x.does, x.asked = c.refuses, c.does, 0
+		equal(t, c.name+": shoots", b.ShootBow(p, false, 30), c.flew > 0)
+		flew := b.of("arrow")
+		got := [4]int32{int32(x.asked), int32(len(flew)), p.Inventory.Get(12).Count, b.env.Items.Damage(p.Inventory.Get(p.Held))}
+		equal(t, c.name+": asked, arrows that fly, arrows left, wear", got, [4]int32{c.asked, c.flew, c.arrows, c.wear})
+		for _, e := range flew {
+			b.exit(e, entity.Discarded)
+		}
+	}
 }
 
 // Blocks such as pointed dripstone break only when a trident is fast, so they have to see its speed before the block stopped it.

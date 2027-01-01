@@ -6,7 +6,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -136,7 +135,7 @@ func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if uses && off.Count > 0 {
 		off = shrunk(off)
 	}
-	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
+	count := s.volley(st)
 	list := nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))
 	for range count - 1 {
 		list.Append(s.env.Items.Encode(s.with(arrow, freeArrow, nbt.NewCompound())))

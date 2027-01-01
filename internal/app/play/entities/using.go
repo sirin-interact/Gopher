@@ -657,7 +657,7 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 		return
 	}
 	paid := uses && at >= 0 && !p.Abilities.Instabuild && p.use(at, arrow)
-	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
+	count := s.volley(st)
 	list := nbt.NewList(nbt.CompoundKind)
 	for i := range count {
 		if i == 0 && paid {
