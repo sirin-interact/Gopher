@@ -58,7 +58,8 @@ func (t *Thread) throw(class, message string, cause Ref) {
 func (t *Thread) where() string {
 	var b strings.Builder
 	for i := len(t.frames) - 1; i >= 0 && i > len(t.frames)-7; i-- {
-		b.WriteString(t.frames[i].M.String())
+		f := &t.frames[i]
+		fmt.Fprintf(&b, "%s@%d:%d", f.M, f.M.Bytecode(f.PC), f.M.Line(f.PC))
 		b.WriteString(" < ")
 	}
 	return b.String()

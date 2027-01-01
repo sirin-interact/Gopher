@@ -49,6 +49,7 @@ type VM struct {
 	threadIDs uint32
 
 	monitors monitors
+	native   nativeMemory
 
 	collecting collector
 

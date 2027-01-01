@@ -263,3 +263,125 @@ func (m *Method) MemberFlags() int32 {
 	}
 	return f
 }
+
+// Polymorphic returns the form of a signature polymorphic method for a descriptor, and other methods as they are.
+func (t *Thread) Polymorphic(m *Method, desc string) *Method {
+	if m.Intrinsic == 0 || m.Desc == desc {
+		return m
+	}
+	return t.polymorphic(m, desc)
+}
+
+// StaticOffset is what has to be added to the address of the mirror to get to a static field.
+func (vm *VM) StaticOffset(f *Field) int64 {
+	return int64(f.Class.Statics+f.Offset) - int64(f.Class.Mirror)
+}
+
+// Descriptor of a class: I, [I or Ljava/lang/String;. A hidden class has none that could be resolved.
+func (c *Class) Descriptor() string {
+	switch {
+	case c.Prim != 0:
+		return string(c.Prim)
+	case c.Elem != nil:
+		return c.Name
+	}
+	return "L" + c.Name + ";"
+}
+
+// Slot is the address of an argument.
+func (a Args) Slot(i int) unsafe.Pointer { return a.at(i) }
+
+var fence atomic.Uint32
+
+// Fence keeps the order of everything before and behind it.
+func (t *Thread) Fence() { atomic.AddUint32(&t.fence, 1) }
+
+// The processor has atomic access to small fields, but Go offers it only for whole words. A fence of the whole machine gives the order.
+
+func LoadSmall8(p unsafe.Pointer) uint8   { v := *(*uint8)(p); fence.Load(); return v }
+func LoadSmall16(p unsafe.Pointer) uint16 { v := *(*uint16)(p); fence.Load(); return v }
+func StoreSmall8(p unsafe.Pointer, v uint8) {
+	*(*uint8)(p) = v
+	fence.Or(0)
+}
+func StoreSmall16(p unsafe.Pointer, v uint16) {
+	*(*uint16)(p) = v
+	fence.Or(0)
+}
+
+// DefineModule says that packages of a loader belong to a java.lang.Module. Classes that are there already learn it, too.
+func (l *Loader) DefineModule(m Ref, packages []string) {
+	vm := l.VM
+	vm.linking.Lock()
+	if l.modules == nil {
+		l.modules = map[string]Ref{}
+	}
+	in := make(map[string]bool, len(packages))
+	for _, p := range packages {
+		l.modules[p] = m
+		in[p] = true
+	}
+	vm.roots = append(vm.roots, m)
+	var late []*Class
+	for _, c := range *vm.classes.Load() {
+		if c == nil || c.Mirror == 0 || c.Loader != l {
+			continue
+		}
+		if e := c.root(); e.Prim != 0 && in["java/lang"] && l.Object == 0 || in[e.Package()] && e.Prim == 0 {
+			late = append(late, c)
+		}
+	}
+	vm.linking.Unlock()
+	for _, c := range late {
+		vm.SetRef(c.Mirror, vm.Well.ClassModule, m)
+	}
+}
+
+// root is the element type of an array of any depth, and the class itself for others.
+func (c *Class) root() *Class {
+	for c.Elem != nil {
+		c = c.Elem
+	}
+	return c
+}
+
+// SetUnnamed names the module of the classes that belong to no other.
+func (l *Loader) SetUnnamed(m Ref) {
+	l.VM.linking.Lock()
+	defer l.VM.linking.Unlock()
+	l.Unnamed = m
+	l.VM.roots = append(l.VM.roots, m)
+}
+
+// HasPackage reports whether a module of the loader has a package.
+func (l *Loader) HasPackage(p string) bool {
+	l.VM.linking.Lock()
+	defer l.VM.linking.Unlock()
+	return l.modules[p] != 0
+}
+
+// Packages of the modules of a loader.
+func (l *Loader) Packages() (p []string) {
+	l.VM.linking.Lock()
+	defer l.VM.linking.Unlock()
+	for n := range l.modules {
+		p = append(p, n)
+	}
+	return p
+}
+
+// Select returns the method that runs when m is called on an object of class c. Nil when an exception is pending.
+func (t *Thread) Select(c *Class, m *Method) *Method {
+	switch {
+	case m.Static() || m.Access&AccPrivate != 0 || m.Name == "<init>":
+		return m
+	case m.Class.IsInterface():
+		if s := c.Interface(m.ID); s != nil {
+			return s
+		}
+		return t.SelectInterface(c, m)
+	case m.VIndex >= 0:
+		return c.VTable[m.VIndex]
+	}
+	return m
+}

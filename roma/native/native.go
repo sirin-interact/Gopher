@@ -10,4 +10,9 @@ func Register(m *vm.VM) {
 	registerThread(m)
 	registerTrace(m)
 	registerWalk(m)
+	registerHandles(m)
+	registerUnsafe(m)
+	registerClass(m)
+	registerReflect(m)
+	registerIO(m)
 }

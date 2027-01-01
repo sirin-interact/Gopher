@@ -416,7 +416,12 @@ func (t *Thread) mirror(c *Class, domain Ref) bool {
 	}
 	m := e.Loader.modules[e.Package()]
 	if m == 0 {
-		m = e.Loader.Unnamed
+		if m = e.Loader.Unnamed; m == 0 && e.Loader.Object != 0 { // the library has made one with the loader
+			if f := w.ClassLoader.FindField("unnamedModule", "Ljava/lang/Module;"); f != nil {
+				m = vm.Ref(e.Loader.Object, f.Offset)
+				e.Loader.Unnamed = m
+			}
+		}
 	}
 	if e.Prim != 0 {
 		m = vm.Boot.modules["java/lang"]
