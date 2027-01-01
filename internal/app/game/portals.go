@@ -599,7 +599,11 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			if g.data.Version.Protocol < protocol26_4 || !clicksPortals(e) {
 				middle = g.blocks.EndPlatform(to.level)
 			}
-			return entities.Place{Level: to.level, Pos: middle.Foot(), Rot: geom.Rot{Yaw: arrivalYaw}}
+			at := middle.Foot()
+			if !isPlayer(e) {
+				at.Y++ // others come a block higher and fall onto the platform
+			}
+			return entities.Place{Level: to.level, Pos: at, Rot: geom.Rot{Yaw: arrivalYaw}}
 		}
 		if p, ok := e.Logic.(*entities.Player); ok {
 			if home, ok := g.home(p); ok {
