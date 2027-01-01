@@ -5,6 +5,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/tetratelabs/wazero/api"
+
 	"github.com/sirin-interact/gopher/roma/heap"
 )
 
@@ -28,10 +30,10 @@ type Thread struct {
 
 	ScopedCache Ref // what the library keeps about scoped values
 
-	tp     uint32 // where the part of the state is that compiled code uses, see jit.go
-	exc    *Ref   // the pending exception, in that part
-	frames []Frame
-	sp     uint32 // where the arguments of a call from Go begin
+	tp     uint32  // where the part of the state is that compiled code uses, see jit.go
+	exc    *Ref    // the pending exception, in that part
+	frames []Frame // one without method stands for frames of compiled code between Locals and SP
+	sp     uint32  // where the arguments of a call from Go begin
 	base   uint32
 	limit  uint32 // frames that would end behind it overflow
 	held   []Ref  // what native methods on the stack have allocated
@@ -47,7 +49,10 @@ type Thread struct {
 	interrupt   chan struct{} // has an element when somebody has called Interrupt
 	interrupted atomic.Bool   // only for threads without an object in Java
 	timer       *time.Timer
-	fence       uint32 // written with a locked instruction where the order of memory matters
+	spins       int32                     // until the next look at hot loops
+	nest        int                       // calls into compiled code that have not returned
+	enterers    map[string][]api.Function // for such calls, by shape. One that runs cannot be used again
+	fence       uint32                    // written with a locked instruction where the order of memory matters
 }
 
 // reserve is what a thread has left to throw and handle a StackOverflowError.
@@ -128,6 +133,14 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 		if c = t.prepare(m); c == nil {
 			return false
 		}
+	}
+	if slot := m.slot.Load(); slot != 0 && t.nest < maxNest {
+		t.sp = sp
+		t.compiled(m.jshape, slot, locals, sp)
+		return *t.exc == 0
+	}
+	if m.calls++; m.calls == hotCalls {
+		t.VM.jit.want(m, -1)
 	}
 	if locals+(uint32(m.Locals)+uint32(m.Stack))*8 > t.limit || len(t.frames) >= maxFrames {
 		t.sp = sp

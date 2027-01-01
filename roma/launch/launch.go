@@ -103,6 +103,10 @@ func Parse(args []string) (*Command, error) {
 				c.Modules = v
 			case "trace":
 				c.Trace = true
+			case "int":
+				c.Interpret = true
+			case "cache":
+				c.CodeCache = v
 			case "gc":
 				c.Stress = v == "stress"
 			default:

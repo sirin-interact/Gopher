@@ -1,0 +1,603 @@
+package vm
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
+
+	w "github.com/sirin-interact/gopher/roma/wasm"
+)
+
+// What compiled code reads, in the part of the space for it.
+const (
+	markingAt  = blocksAt
+	subclassAt = blocksAt + 4<<10   // answers of subclass that were yes: class<<32 | class
+	ifaceAt    = blocksAt + 64<<10  // class<<48 | method<<24 | slot
+	vtablesAt  = blocksAt + 128<<10 // for each class the address of the slots of its vtable
+	slotsAt    = blocksAt + 512<<10 // for each method its slot in the function table, 0 while it is not compiled
+
+	subclassEntries = 4096
+	ifaceEntries    = 8192
+
+	tableSize = 1 << 19
+	memPages  = 1<<16 - 1
+
+	quantum = 4000
+	maxNest = 1500 // calls from Go into compiled code inside each other; beyond that everything is interpreted
+)
+
+// jit compiles methods that are used a lot and runs them.
+type jit struct {
+	vm      *VM
+	on      bool
+	ctx     context.Context
+	runtime wazero.Runtime
+	cache   wazero.CompilationCache
+
+	mu      sync.Mutex
+	changed *sync.Cond
+	queue   []job
+	closed  bool
+	workers sync.WaitGroup
+	next    uint32 // free slot
+	entries map[string]*entry
+	modules atomic.Uint64
+	sigs    []hostFunc
+
+	Compiled, Refused atomic.Int64
+}
+
+type job struct {
+	m   *Method
+	osr int32
+}
+
+// entry makes calls from Go for one shape of methods.
+type entry struct {
+	mod api.Module
+}
+
+// threads give compiled code only their address
+func (vm *VM) threadAt(tp uint64) *Thread {
+	return (*vm.running.Load())[*(*uint32)(vm.at(uint32(tp) + tpNumber))]
+}
+
+type space struct{ vm *VM }
+
+func (s space) Reallocate(n uint64) []byte { return unsafe.Slice((*byte)(s.vm.Base), n) }
+func (s space) Free()                      {}
+
+func (j *jit) start(vm *VM) error {
+	j.vm, j.changed, j.entries, j.next = vm, sync.NewCond(&j.mu), map[string]*entry{}, 1
+	j.ctx = experimental.WithMemoryAllocator(context.Background(), experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory { return space{vm} }))
+	c := wazero.NewRuntimeConfigCompiler().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads).WithMemoryLimitPages(1 << 16)
+	if d := vm.Options.CodeCache; d != "" {
+		if k, err := wazero.NewCompilationCacheWithDir(d); err == nil {
+			j.cache = k
+			c = c.WithCompilationCache(k)
+		}
+	}
+	j.runtime = wazero.NewRuntimeWithConfig(j.ctx, c)
+	h := j.runtime.NewHostModuleBuilder("env")
+	for _, f := range j.hostFuncs() {
+		h.NewFunctionBuilder().WithGoModuleFunction(f.f, types(f.params), types(f.results)).Export(f.name)
+	}
+	if _, err := h.Instantiate(j.ctx); err != nil {
+		return fmt.Errorf("start the compiler: %w", err)
+	}
+	m := &w.Module{}
+	m.Memory("memory", memPages, memPages)
+	m.Table("table", tableSize)
+	if _, err := j.runtime.InstantiateWithConfig(j.ctx, m.Bytes(), wazero.NewModuleConfig().WithName("roma")); err != nil {
+		return fmt.Errorf("start the compiler: %w", err)
+	}
+	j.on = true
+	for range max(1, min(3, runtime.GOMAXPROCS(0)/4)) {
+		j.workers.Go(j.work)
+	}
+	return nil
+}
+
+func types(s string) []api.ValueType {
+	t := make([]api.ValueType, len(s))
+	for i := range s {
+		t[i] = wasmTypes[s[i]]
+	}
+	return t
+}
+
+func (j *jit) end() {
+	if !j.on {
+		return
+	}
+	j.mu.Lock()
+	j.closed = true
+	j.changed.Broadcast()
+	j.mu.Unlock()
+	j.workers.Wait()
+	j.runtime.Close(j.ctx)
+	if j.cache != nil {
+		j.cache.Close(j.ctx)
+	}
+}
+
+type hostFunc struct {
+	name, params, results string
+	f                     api.GoModuleFunc
+}
+
+// hostFuncs are in the order of the constants in emit.go.
+func (j *jit) hostFuncs() []hostFunc {
+	vm := j.vm
+	// enter gives the thread back to Go: its compiled frames end at the top of the stack.
+	enter := func(tp uint64) *Thread {
+		t := vm.threadAt(tp)
+		t.sp = *t.top32()
+		t.frames[len(t.frames)-1].SP = t.sp
+		return t
+	}
+	call := func(t *Thread, m *Method, at uint32) {
+		old := *t.top32()
+		n := len(t.frames)
+		if t.enter(m, at+uint32(m.Args)*8) && len(t.frames) > n {
+			t.run(n)
+		}
+		*t.top32() = old
+	}
+	l := make([]hostFunc, hostCount)
+	l[hostCall] = hostFunc{"call", "iii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		call(enter(s[0]), vm.Method(uint32(s[1])), uint32(s[2]))
+	}}
+	l[hostVirtual] = hostFunc{"virtual", "iiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		call(enter(s[0]), vm.Class(uint32(s[1])).VTable[uint32(s[2])], uint32(s[3]))
+	}}
+	l[hostInterface] = hostFunc{"interface", "iiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t, c, id := enter(s[0]), vm.Class(uint32(s[1])), uint32(s[2])
+		m := c.Interface(id)
+		if m == nil {
+			if m = t.SelectInterface(c, vm.Method(id)); m == nil {
+				return
+			}
+		}
+		call(t, m, uint32(s[3]))
+	}}
+	l[hostSlot] = hostFunc{"slot", "iii", "i", func(_ context.Context, _ api.Module, s []uint64) {
+		c, id := vm.Class(uint32(s[1])), uint32(s[2])
+		m := c.Interface(id)
+		if m == nil {
+			s[0] = 0
+			return
+		}
+		slot := *vm.slotOf(m)
+		if slot != 0 {
+			k := (c.Index*31 ^ id) & (ifaceEntries - 1)
+			atomic.StoreUint64(vm.slot(ifaceAt+k*8), uint64(c.Index)<<48|uint64(id)<<24|uint64(slot))
+		}
+		s[0] = uint64(slot)
+	}}
+	l[hostSafepoint] = hostFunc{"safepoint", "i", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t := enter(s[0])
+		*(*int32)(vm.at(t.tp + tpQuantum)) = quantum
+		runtime.Gosched()
+		t.Poll()
+	}}
+	l[hostNew] = hostFunc{"new", "ii", "i", func(_ context.Context, _ api.Module, s []uint64) {
+		s[0] = uint64(enter(s[0]).New(vm.Class(uint32(s[1]))))
+	}}
+	l[hostNewArray] = hostFunc{"array", "iii", "i", func(_ context.Context, _ api.Module, s []uint64) {
+		s[0] = uint64(enter(s[0]).NewArray(vm.Class(uint32(s[1])), int(int32(s[2]))))
+	}}
+	l[hostMultiArray] = hostFunc{"arrays", "iiii", "i", func(_ context.Context, _ api.Module, s []uint64) {
+		t, n, at := enter(s[0]), uint32(s[2]), uint32(s[3])
+		for k := range n {
+			if x := int32(*vm.slot(at + k*8)); x < 0 {
+				t.Throw("java/lang/NegativeArraySizeException", fmt.Sprint(x))
+				s[0] = 0
+				return
+			}
+		}
+		s[0] = uint64(t.arrays(vm.Class(uint32(s[1])), at, n))
+	}}
+	l[hostThrow] = hostFunc{"throw", "iiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t := enter(s[0])
+		switch a, b := uint32(s[2]), uint32(s[3]); s[1] {
+		case throwNull:
+			t.nullPointer(nil)
+		case throwBounds:
+			t.outOfBounds(int32(a), int32(b))
+		case throwDivide:
+			t.Throw("java/lang/ArithmeticException", "/ by zero")
+		case throwCast:
+			t.castFailed(Ref(a), vm.Class(b))
+		case throwStore:
+			t.Throw("java/lang/ArrayStoreException", vm.ClassOf(Ref(a)).External())
+		case throwOverflow:
+			t.overflow()
+		}
+	}}
+	l[hostAthrow] = hostFunc{"athrow", "ii", "", func(_ context.Context, _ api.Module, s []uint64) { enter(s[0]).ThrowRef(Ref(s[1])) }}
+	l[hostMatch] = hostFunc{"match", "iii", "i", func(_ context.Context, _ api.Module, s []uint64) {
+		s[0] = uint64(uint32(enter(s[0]).match(vm.Method(uint32(s[1])), int32(s[2]))))
+	}}
+	l[hostResume] = hostFunc{"resume", "iiiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t, m, word, depth, at := enter(s[0]), vm.Method(uint32(s[1])), int32(s[2]), uint32(s[3]), uint32(s[4])
+		m.resumed.Add(1)
+		n := len(t.frames)
+		end := at + uint32(m.Locals)*8
+		t.frames = append(t.frames, Frame{M: m, Code: m.code.Load(), PC: word - 1, Locals: at, SP: end + depth*8})
+		old := *t.top32()
+		t.run(n)
+		*t.top32() = old
+	}}
+	l[hostIs] = hostFunc{"is", "ii", "i", func(_ context.Context, _ api.Module, s []uint64) {
+		a, b := uint32(s[0]), uint32(s[1])
+		d := vm.Class(b &^ (1 << 31))
+		if b>>31 != 0 {
+			d = d.Elem
+		}
+		yes := vm.Class(a).Is(d)
+		if yes {
+			k := (a*31 ^ b) & (subclassEntries - 1)
+			atomic.StoreUint64(vm.slot(subclassAt+k*8), uint64(a)<<32|uint64(b))
+		}
+		s[0] = Bool(yes)
+	}}
+	l[hostPre] = hostFunc{"pre", "i", "", func(_ context.Context, _ api.Module, s []uint64) { vm.Heap.Pre(Ref(s[0])) }}
+	l[hostLock] = hostFunc{"lock", "ii", "", func(_ context.Context, _ api.Module, s []uint64) { enter(s[0]).Lock(Ref(s[1])) }}
+	l[hostUnlock] = hostFunc{"unlock", "ii", "", func(_ context.Context, _ api.Module, s []uint64) { enter(s[0]).Unlock(Ref(s[1])) }}
+	l[hostMod] = hostFunc{"mod", "dd", "d", func(_ context.Context, _ api.Module, s []uint64) {
+		s[0] = math.Float64bits(math.Mod(math.Float64frombits(s[0]), math.Float64frombits(s[1])))
+	}}
+	return l
+}
+
+// top32 is the end of the compiled frames.
+func (t *Thread) top32() *uint32 { return (*uint32)(t.VM.at(t.tp + tpSP)) }
+
+func (vm *VM) slotOf(m *Method) *uint32 { return (*uint32)(vm.at(slotsAt + m.ID*4)) }
+
+// match finds the handler of a compiled method for the pending exception, which it then takes.
+func (t *Thread) match(m *Method, context int32) int32 {
+	e := *t.exc
+	c := m.code.Load()
+	j := m.contexts[context]
+	for i, h := range j {
+		k := c.Handlers[h].Type
+		if k != 0 {
+			*t.exc = 0
+			t.held = append(t.held, e)
+			d := t.ResolveClass(m.Class, k)
+			t.held = t.held[:len(t.held)-1]
+			if d == nil {
+				e = *t.exc
+				continue
+			}
+			*t.exc = e
+			if !t.VM.ClassOf(e).Is(d) {
+				continue
+			}
+		}
+		*t.exc = 0
+		*(*Ref)(t.VM.at(t.tp + tpCaught)) = e
+		return int32(i)
+	}
+	*t.exc = e
+	return -1
+}
+
+// want asks for a method to be compiled, from a loop or from its beginning.
+func (j *jit) want(m *Method, osr int32) {
+	if !j.on || m.refused.Load() {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if osr < 0 {
+		if m.asked {
+			return
+		}
+		m.asked = true
+	} else {
+		if m.osr == nil {
+			m.osr = map[int32]uint32{}
+		}
+		if _, ok := m.osr[osr]; ok {
+			return
+		}
+		m.osr[osr] = 0
+	}
+	j.queue = append(j.queue, job{m, osr})
+	j.changed.Signal()
+}
+
+func (j *jit) work() {
+	for {
+		j.mu.Lock()
+		for len(j.queue) == 0 && !j.closed {
+			j.changed.Wait()
+		}
+		if j.closed {
+			j.mu.Unlock()
+			return
+		}
+		k := j.queue[0]
+		j.queue = j.queue[1:]
+		j.mu.Unlock()
+		if err := j.compile(k); err != nil {
+			k.m.refused.Store(true)
+			j.Refused.Add(1)
+			if j.vm.Trace != nil {
+				j.vm.Trace(fmt.Sprintf("refuse %s: %v", k.m, err))
+			}
+		}
+	}
+}
+
+// compilable says which methods are left to the interpreter.
+func compilable(m *Method) bool {
+	switch {
+	case m.Info == nil || m.Info.Code == nil || len(m.Info.Code.Bytes) > 8000, m.Synchronized(), m.Name == "<clinit>":
+		return false
+	case m.Name == "runWith" || m.Name == "runWithBindings", m.Class.Name == "jdk/internal/misc/ScopedMemoryAccess":
+		return false // the VM looks for their locals
+	}
+	return true
+}
+
+func (j *jit) compile(k job) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+	m := k.m
+	c := m.code.Load()
+	if c == nil || !compilable(m) {
+		return errShape
+	}
+	mod := &w.Module{}
+	for _, f := range j.signatures() {
+		mod.ImportFunc("env", f.name, mod.Type(types(f.params), types(f.results)...))
+	}
+	mod.ImportMemory("roma", "memory", memPages, memPages)
+	mod.ImportTable("roma", "table", tableSize, tableSize)
+	fn, err := j.vm.compile(mod, m, c, k.osr)
+	if err != nil {
+		return err
+	}
+	j.mu.Lock()
+	slot := j.next
+	j.next++
+	j.mu.Unlock()
+	if slot >= tableSize {
+		return fmt.Errorf("too many compiled methods")
+	}
+	mod.Elem(slot, fn)
+	if err := j.load(mod); err != nil {
+		return err
+	}
+	j.Compiled.Add(1)
+	if j.vm.Trace != nil {
+		j.vm.Trace(fmt.Sprintf("compile %s %d", m, k.osr))
+	}
+	if k.osr >= 0 {
+		j.mu.Lock()
+		o := make(map[int32]uint32, len(m.osr))
+		for a, b := range m.osr {
+			o[a] = b
+		}
+		o[k.osr] = slot
+		m.osr = o
+		j.mu.Unlock()
+		m.loops.Store(&o)
+		return nil
+	}
+	m.jshape = m.shape()
+	if _, err := j.entry(m.jshape); err != nil {
+		return err
+	}
+	j.install(m, slot)
+	return nil
+}
+
+func (j *jit) signatures() []hostFunc {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.sigs == nil {
+		j.sigs = j.hostFuncs()
+	}
+	return j.sigs
+}
+
+func (j *jit) load(mod *w.Module) error {
+	_, err := j.runtime.InstantiateWithConfig(j.ctx, mod.Bytes(), wazero.NewModuleConfig().WithName(fmt.Sprintf("m%d", j.modules.Add(1))).WithStartFunctions())
+	return err
+}
+
+// install lets everybody use the code of a method.
+func (j *jit) install(m *Method, slot uint32) {
+	vm := j.vm
+	atomic.StoreUint32(vm.slotOf(m), slot)
+	m.slot.Store(slot)
+	if m.Static() || m.Name == "<init>" {
+		return
+	}
+	for _, c := range *vm.classes.Load() {
+		if c == nil {
+			continue
+		}
+		t := atomic.LoadUint32((*uint32)(vm.at(vtablesAt + c.Index*4)))
+		if t == 0 {
+			continue
+		}
+		if m.VIndex >= 0 && !m.Class.IsInterface() {
+			if int(m.VIndex) < len(c.VTable) && c.VTable[m.VIndex] == m {
+				atomic.StoreUint32((*uint32)(vm.at(t+uint32(m.VIndex)*4)), slot)
+			}
+			continue
+		}
+		for i, x := range c.VTable {
+			if x == m {
+				atomic.StoreUint32((*uint32)(vm.at(t+uint32(i)*4)), slot)
+			}
+		}
+	}
+}
+
+// mirrorVTable writes the slots of the vtable of a class to where compiled code looks. It runs when the class is linked.
+func (vm *VM) mirrorVTable(c *Class) bool {
+	t := vm.staticRoom(uint32(len(c.VTable))*4 + 4)
+	if t == 0 {
+		return false
+	}
+	atomic.StoreUint32((*uint32)(vm.at(vtablesAt+c.Index*4)), t)
+	for i, m := range c.VTable { // after the table is known, so that whoever installs a method meanwhile writes as well
+		if s := m.slot.Load(); s != 0 {
+			atomic.StoreUint32((*uint32)(vm.at(t+uint32(i)*4)), s)
+		}
+	}
+	return true
+}
+
+// entry returns the module that calls methods of a shape from Go: enter(tp, address of the arguments, slot).
+func (j *jit) entry(shape string) (*entry, error) {
+	j.mu.Lock()
+	e := j.entries[shape]
+	j.mu.Unlock()
+	if e != nil {
+		return e, nil
+	}
+	mod := &w.Module{}
+	mod.ImportMemory("roma", "memory", memPages, memPages)
+	mod.ImportTable("roma", "table", tableSize, tableSize)
+	typ := mod.Type([]byte{w.I32, w.I32, w.I32})
+	c := w.NewCode(3)
+	if shape == osrShape {
+		c.Get(0)
+		c.Get(1)
+		c.Get(2)
+		c.Indirect(mod.Type([]byte{w.I32, w.I32}))
+	} else {
+		params, ret := splitShape(shape)
+		if ret != kindNone {
+			c.Get(1)
+		}
+		c.Get(0)
+		at := uint32(0)
+		for _, k := range params {
+			c.Get(1)
+			c.Mem(loads[k], at)
+			if at += 8; wide(k) {
+				at += 8
+			}
+		}
+		c.Get(2)
+		c.Indirect(shapeType(mod, shape))
+		switch ret {
+		case kindNone:
+		case kindRef:
+			c.Op(w.I64ExtendI32U)
+			c.Mem(w.I64Store, 0)
+		default:
+			c.Mem(stores[ret], 0)
+		}
+	}
+	mod.Export("enter", mod.Func(typ, c))
+	x, err := j.runtime.InstantiateWithConfig(j.ctx, mod.Bytes(), wazero.NewModuleConfig().WithName("enter"+shape).WithStartFunctions())
+	if err != nil {
+		if o := j.runtime.Module("enter" + shape); o != nil { // another worker was faster
+			x = o
+		} else {
+			return nil, err
+		}
+	}
+	e = &entry{mod: x}
+	j.mu.Lock()
+	j.entries[shape] = e
+	j.mu.Unlock()
+	return e, nil
+}
+
+const osrShape = "osr"
+
+// compiled runs the code in a slot of the function table. Arguments are at locals and end at sp; the result takes the place of the first.
+func (t *Thread) compiled(shape string, slot, locals, sp uint32) {
+	pool := t.enterers[shape]
+	var f api.Function
+	if n := len(pool); n > 0 {
+		f = pool[n-1]
+		t.enterers[shape] = pool[:n-1]
+	} else {
+		e, err := t.VM.jit.entry(shape)
+		if err != nil {
+			panic(err)
+		}
+		f = e.mod.ExportedFunction("enter")
+	}
+	start := (sp + 7) &^ 7
+	top := t.top32()
+	old := *top
+	*top = start
+	n := len(t.frames)
+	t.frames = append(t.frames, Frame{Locals: start, SP: start})
+	t.nest++
+	s := [3]uint64{uint64(t.tp), uint64(locals), uint64(slot)}
+	if err := f.CallWithStack(t.VM.jit.ctx, s[:]); err != nil {
+		panic(fmt.Sprintf("roma: compiled code has failed: %v\n%s", err, t.where()))
+	}
+	t.nest--
+	t.frames = t.frames[:n]
+	*top = old
+	if t.enterers == nil {
+		t.enterers = map[string][]api.Function{}
+	}
+	t.enterers[shape] = append(t.enterers[shape], f)
+}
+
+// each calls f for the frames of compiled code in a part of the stack, the last one first.
+func (vm *VM) each(from, to uint32, f func(m *Method, pc int32) bool) bool {
+	var l []uint32
+	for a := from; a < to; {
+		l = append(l, a)
+		n := *(*uint32)(vm.at(a + frameID + 4))
+		if n == 0 || n > 1<<20 {
+			break // a frame that is not ready yet
+		}
+		a += n
+	}
+	for i := len(l) - 1; i >= 0; i-- {
+		if !f(vm.Method(*(*uint32)(vm.at(l[i]))), *(*int32)(vm.at(l[i] + framePC))) {
+			return false
+		}
+	}
+	return true
+}
+
+// Counters of the interpreter: how often a method is called, and how often a loop goes round, before it is compiled.
+const (
+	hotCalls = 500
+	hotLoops = 3000
+)
+
+// loop looks for compiled code that goes on at the loop that begins at a word. It reports whether the method has ended there.
+func (t *Thread) loop(f *Frame, word int32) bool {
+	m := f.M
+	if o := m.loops.Load(); o != nil && t.nest < maxNest {
+		if slot := (*o)[word]; slot != 0 {
+			k := *f
+			t.frames = t.frames[:len(t.frames)-1]
+			t.compiled(osrShape, slot, k.Locals, k.Locals+(uint32(m.Locals)+uint32(m.Stack))*8)
+			return true
+		}
+	}
+	t.VM.jit.want(m, word)
+	return false
+}

@@ -11,7 +11,12 @@ import (
 // Frames calls f for each frame of the thread, the last call first, until it returns false. pc is for Method.Line.
 func (t *Thread) Frames(f func(m *Method, pc int32) bool) {
 	for i := len(t.frames) - 1; i >= 0; i-- {
-		if k := &t.frames[i]; !f(k.M, k.PC) {
+		k := &t.frames[i]
+		if k.M == nil {
+			if !t.VM.each(k.Locals, k.SP, f) {
+				return
+			}
+		} else if !f(k.M, k.PC) {
 			return
 		}
 	}
@@ -19,10 +24,16 @@ func (t *Thread) Frames(f func(m *Method, pc int32) bool) {
 
 // Caller returns the class of the nth Java method below the native one that runs, where 0 is who called it.
 func (t *Thread) Caller(n int) *Class {
-	if i := len(t.frames) - 2 - n; i >= 0 {
-		return t.frames[i].M.Class
+	var c *Class
+	t.Frames(func(m *Method, _ int32) bool {
+		n--
+		c = m.Class
+		return n >= -1
+	})
+	if n >= -1 {
+		return nil
 	}
-	return nil
+	return c
 }
 
 // Class of a mirror, or nil with a NullPointerException for null.

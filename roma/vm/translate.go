@@ -115,7 +115,13 @@ func translate(m *Method) (*Code, error) {
 			w = Word(o, 0, int32(len(c.Switches)-1))
 		case o == op.Multianewarray:
 			w = Word(o, uint16(in.B), in.A)
-		case o == op.Ldc || o == op.LdcW || o == op.Ldc2W || o >= op.Getstatic && o <= op.Invokedynamic || o == op.New || o == op.Anewarray || o == op.Checkcast || o == op.Instanceof:
+		case o == op.Ldc2W:
+			if in.A <= 0 || int(in.A) >= len(m.Class.File.Pool) || len(c.Longs) > 1<<16-1 {
+				return nil, fmt.Errorf("constant %d", in.A)
+			}
+			w = Word(o, uint16(len(c.Longs)), in.A) // with a place for the value
+			c.Longs = append(c.Longs, 0)
+		case o == op.Ldc || o == op.LdcW || o >= op.Getstatic && o <= op.Invokedynamic || o == op.New || o == op.Anewarray || o == op.Checkcast || o == op.Instanceof:
 			if in.A <= 0 || int(in.A) >= len(m.Class.File.Pool) {
 				return nil, fmt.Errorf("constant %d", in.A)
 			}

@@ -11,7 +11,7 @@ func (t *Thread) New(c *Class) Ref {
 	if r == 0 {
 		r = t.allocSlow(c, c.Size)
 	}
-	if len(t.frames) > 0 && t.frames[len(t.frames)-1].Code == nil {
+	if t.inNative() {
 		t.held = append(t.held, r)
 	}
 	return r
@@ -35,7 +35,7 @@ func (t *Thread) NewArray(c *Class, n int) Ref {
 		}
 	}
 	t.VM.SetInt(r, 8, int32(n))
-	if len(t.frames) > 0 && t.frames[len(t.frames)-1].Code == nil {
+	if t.inNative() {
 		t.held = append(t.held, r)
 	}
 	return r

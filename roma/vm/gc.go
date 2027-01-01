@@ -160,8 +160,8 @@ func (vm *VM) stackRoots(t *Thread) {
 		}
 		end = max(end, f.SP)
 	}
-	for a := t.base; a < end; a += 8 {
-		if r := h.Find(*vm.slot(a)); r != 0 {
+	for a := t.base; a < end; a += 4 { // compiled frames keep references in half a slot
+		if r := h.Find(uint64(*(*uint32)(vm.at(a)))); r != 0 {
 			h.Root(r)
 		}
 	}

@@ -247,7 +247,7 @@ func (t *Thread) Construct(c *Class, desc string, args ...uint64) Ref {
 	if *t.exc != 0 {
 		return 0
 	}
-	if len(t.frames) > 0 && t.frames[len(t.frames)-1].Code == nil {
+	if t.inNative() {
 		t.held = append(t.held, r)
 	}
 	return r

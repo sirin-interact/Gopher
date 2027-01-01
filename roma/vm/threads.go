@@ -56,6 +56,13 @@ func (vm *VM) NewThread(stack uint32) (*Thread, error) {
 		exc: (*Ref)(vm.at(base + tpExc)), Cache: (*heap.Cache)(vm.at(base + tpCache)),
 		gate: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	t.state.Store(away)
+	*(*uint32)(vm.at(base + tpLimit)) = t.limit
+	*t.top32() = t.base
+	defer func() {
+		*(*uint32)(vm.at(base + tpNumber)) = t.Number
+		l := append([]*Thread(nil), h.all...)
+		vm.running.Store(&l)
+	}()
 	for i := 1; i < len(h.all); i++ {
 		if h.all[i] == nil {
 			t.Number, h.all[i] = uint32(i), t

@@ -46,6 +46,7 @@ func New(o Options) (*VM, error) {
 
 // Close gives the memory back. Nothing of the VM may run any more.
 func (vm *VM) Close() error {
+	vm.jit.end()
 	vm.collecting.end()
 	vm.Image.Close()
 	return vm.Space.Close()
@@ -60,8 +61,12 @@ func (vm *VM) boot() error {
 		size = 1 << 30
 	}
 	size = min((size+unit-1)&^(unit-1), heapEnd-heapAt)
-	vm.Heap = heap.New(vm.Space, heap.Options{From: heapAt, To: heapAt + uint32(size)})
+	vm.Heap = heap.New(vm.Space, heap.Options{From: heapAt, To: heapAt + uint32(size), Flag: markingAt})
 	vm.statics = staticsAt
+	if err := vm.Space.Commit(blocksAt, 1<<20); err != nil {
+		return err
+	}
+	vm.slotsReady = blocksAt + 1<<20
 	vm.classes.Store(&[]*Class{nil})
 	vm.methods.Store(&[]*Method{nil})
 	vm.sites.Store(&[]Site{})
@@ -155,6 +160,9 @@ func (vm *VM) boot() error {
 		}
 	}
 	vm.collecting.start(vm)
+	if !vm.Options.Interpret {
+		return vm.jit.start(vm)
+	}
 	return nil
 }
 
@@ -186,5 +194,10 @@ func (vm *VM) addMethods(m ...*Method) {
 		m.ID = uint32(len(l) + i)
 	}
 	l = append(l, m...)
+	for end := slotsAt + uint32(len(l))*4; vm.slotsReady < end; vm.slotsReady += unit * 4 {
+		if end > staticsAt || vm.Space.Commit(vm.slotsReady, unit*4) != nil {
+			panic("roma: too many methods")
+		}
+	}
 	vm.methods.Store(&l)
 }

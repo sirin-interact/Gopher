@@ -64,6 +64,7 @@ func (h *Heap) StartMark(soft bool) {
 	m.found = [5][]Ref{}
 	m.bytes.Store(0)
 	h.marking.Store(true)
+	atomic.StoreUint32(h.flag, 1)
 }
 
 // Root marks an object that is reachable from outside of the heap. Only one goroutine calls it, between StartMark and Mark or beside it.
@@ -231,6 +232,7 @@ func (h *Heap) FinishMark(workers int) (pending []Ref) {
 	}
 	clear(Phantom)
 	h.marking.Store(false)
+	atomic.StoreUint32(h.flag, 0)
 	return pending
 }
 

@@ -134,7 +134,17 @@ type Method struct {
 	code     atomic.Pointer[Code]
 	native   atomic.Pointer[Native]
 	prepared sync.Mutex
-	Hot      atomic.Int32
+
+	// For the compiler. The counter may lose some when several threads call at once.
+	calls    int32
+	slot     atomic.Uint32 // in the function table, 0 while there is no code
+	jshape   string
+	contexts [][]int32 // handlers by context, as the code knows them
+	refused  atomic.Bool
+	resumed  atomic.Int32                     // how often the code had to go back to the interpreter
+	asked    bool                             // guarded by jit.mu
+	osr      map[int32]uint32                 // the same: slots of code that begins at a loop, by word, 0 while it is made
+	loops    atomic.Pointer[map[int32]uint32] // the last complete copy of osr
 }
 
 func (m *Method) Static() bool       { return m.Access&AccStatic != 0 }
@@ -151,6 +161,7 @@ type Code struct {
 	Longs    []uint64 // constants that do not fit into B
 	Switches []Switch
 
+	turns  int32         // how often loops were looked at, in units of spins
 	failed map[int32]Ref // exceptions of call sites that cannot be linked, by word, guarded by VM.linking
 }
 

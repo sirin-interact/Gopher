@@ -57,11 +57,12 @@ func (t *Thread) throw(class, message string, cause Ref) {
 // where names the method that runs, for traces.
 func (t *Thread) where() string {
 	var b strings.Builder
-	for i := len(t.frames) - 1; i >= 0 && i > len(t.frames)-7; i-- {
-		f := &t.frames[i]
-		fmt.Fprintf(&b, "%s@%d:%d", f.M, f.M.Bytecode(f.PC), f.M.Line(f.PC))
-		b.WriteString(" < ")
-	}
+	n := 0
+	t.Frames(func(m *Method, pc int32) bool {
+		fmt.Fprintf(&b, "%s@%d:%d < ", m, m.Bytecode(pc), m.Line(pc))
+		n++
+		return n < 6
+	})
 	return b.String()
 }
 

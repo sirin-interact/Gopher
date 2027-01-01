@@ -16,7 +16,7 @@ func testHeap(t testing.TB, size uint32) *Heap {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	h := New(s, Options{1 << 30, 1<<30 + size})
+	h := New(s, Options{From: 1 << 30, To: 1<<30 + size})
 	h.Referent = 8
 	h.SetLayout(1, &Layout{Array: true, First: 12})                           // byte[]
 	h.SetLayout(2, &Layout{Array: true, First: 12, Shift: 2, RefElems: true}) // Object[]

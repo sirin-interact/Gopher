@@ -557,7 +557,7 @@ load: // the last frame goes on, or begins
 		case op.Ifne:
 			sp = unsafe.Add(sp, -8)
 			if *(*int32)(sp) != 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -567,7 +567,7 @@ load: // the last frame goes on, or begins
 		case op.Iflt:
 			sp = unsafe.Add(sp, -8)
 			if *(*int32)(sp) < 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -577,7 +577,7 @@ load: // the last frame goes on, or begins
 		case op.Ifge:
 			sp = unsafe.Add(sp, -8)
 			if *(*int32)(sp) >= 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -587,7 +587,7 @@ load: // the last frame goes on, or begins
 		case op.Ifgt:
 			sp = unsafe.Add(sp, -8)
 			if *(*int32)(sp) > 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -597,7 +597,7 @@ load: // the last frame goes on, or begins
 		case op.Ifle:
 			sp = unsafe.Add(sp, -8)
 			if *(*int32)(sp) <= 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -607,7 +607,7 @@ load: // the last frame goes on, or begins
 		case op.Ifnull:
 			sp = unsafe.Add(sp, -8)
 			if *(*uint32)(sp) == 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -617,7 +617,7 @@ load: // the last frame goes on, or begins
 		case op.Ifnonnull:
 			sp = unsafe.Add(sp, -8)
 			if *(*uint32)(sp) != 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -627,7 +627,7 @@ load: // the last frame goes on, or begins
 		case op.IfIcmpeq:
 			sp = unsafe.Add(sp, -16)
 			if *(*int32)(sp) == *(*int32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -637,7 +637,7 @@ load: // the last frame goes on, or begins
 		case op.IfIcmpne:
 			sp = unsafe.Add(sp, -16)
 			if *(*int32)(sp) != *(*int32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -647,7 +647,7 @@ load: // the last frame goes on, or begins
 		case op.IfIcmplt:
 			sp = unsafe.Add(sp, -16)
 			if *(*int32)(sp) < *(*int32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -657,7 +657,7 @@ load: // the last frame goes on, or begins
 		case op.IfIcmpge:
 			sp = unsafe.Add(sp, -16)
 			if *(*int32)(sp) >= *(*int32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -667,7 +667,7 @@ load: // the last frame goes on, or begins
 		case op.IfIcmpgt:
 			sp = unsafe.Add(sp, -16)
 			if *(*int32)(sp) > *(*int32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -677,7 +677,7 @@ load: // the last frame goes on, or begins
 		case op.IfIcmple:
 			sp = unsafe.Add(sp, -16)
 			if *(*int32)(sp) <= *(*int32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -687,7 +687,7 @@ load: // the last frame goes on, or begins
 		case op.IfAcmpeq:
 			sp = unsafe.Add(sp, -16)
 			if *(*uint32)(sp) == *(*uint32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -697,7 +697,7 @@ load: // the last frame goes on, or begins
 		case op.IfAcmpne:
 			sp = unsafe.Add(sp, -16)
 			if *(*uint32)(sp) != *(*uint32)(unsafe.Add(sp, 8)) {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -1200,7 +1200,7 @@ load: // the last frame goes on, or begins
 			sp = unsafe.Add(sp, -8)
 			{
 				b := f.Code.Switches[w>>32].find(*(*int32)(sp))
-				if b < pc && vm.stop.Load() {
+				if b < pc && t.again() {
 					pc = b
 					goto poll
 				}
@@ -1214,14 +1214,16 @@ load: // the last frame goes on, or begins
 			pc = int(*(*uint64)(unsafe.Add(lp, uintptr(uint16(w>>16))*8)))
 
 		case op.Goto:
-			pc = int(int32(w >> 32))
-			if vm.stop.Load() {
+			if b := int(int32(w >> 32)); b < pc && t.again() {
+				pc = b
 				goto poll
+			} else {
+				pc = b
 			}
 		case op.Ifeq:
 			sp = unsafe.Add(sp, -8)
 			if *(*int32)(sp) == 0 {
-				if b := int(int32(w >> 32)); b < pc && vm.stop.Load() {
+				if b := int(int32(w >> 32)); b < pc && t.again() {
 					pc = b
 					goto poll
 				} else {
@@ -1377,7 +1379,34 @@ load: // the last frame goes on, or begins
 	poll:
 		f.PC, f.SP = int32(pc-1), addr(sp)
 		t.sp = f.SP
-		t.safepoint()
+		if vm.stop.Load() {
+			t.safepoint()
+		}
+		if t.spins < 0 { // this loop may be a hot one
+			t.spins = spins
+			if c := f.Code; f.SP == f.Locals+uint32(f.M.Locals)*8 && vm.jit.on {
+				if c.turns++; c.turns*spins >= hotLoops {
+					ret := f.M.Ret
+					if t.loop(f, int32(pc)) {
+						if *t.exc != 0 {
+							goto throw
+						}
+						if len(t.frames) == n {
+							return
+						}
+						size := uint32(8)
+						switch ret {
+						case 'V':
+							size = 0
+						case 'J', 'D':
+							size = 16
+						}
+						t.frames[len(t.frames)-1].SP = addr(lp) + size
+						goto load
+					}
+				}
+			}
+		}
 		continue
 
 	null:
@@ -1410,6 +1439,15 @@ throw:
 		return
 	}
 	goto load
+}
+
+// spins is how often a thread jumps back before somebody looks where.
+const spins = 1000
+
+// again is called for each jump back.
+func (t *Thread) again() bool {
+	t.spins--
+	return t.spins < 0 || t.VM.stop.Load()
 }
 
 // call begins a call from the last frame, whose SP is behind the arguments. It reports whether there is a new frame. Otherwise a native

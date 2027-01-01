@@ -36,6 +36,7 @@ type Layout struct {
 // Options of a heap.
 type Options struct {
 	From, To uint32 // the part of the space, multiples of BlockSize
+	Flag     uint32 // where the heap writes 1 while it marks, for compiled code. 0 is nowhere
 }
 
 const (
@@ -106,6 +107,7 @@ type Heap struct {
 	cycle   uint8 // changes when a sweep begins
 
 	marking   atomic.Bool
+	flag      *uint32
 	sweep     atomic.Uint32 // next block to sweep
 	sweepers  atomic.Int32
 	swept     atomic.Bool
@@ -140,6 +142,9 @@ func New(space *mem.Space, o Options) *Heap {
 	h.open = make([]uint64, n/64+1)
 	for i := range n {
 		h.open[i/64] |= 1 << (i % 64)
+	}
+	if h.flag = new(uint32); o.Flag != 0 {
+		h.flag = (*uint32)(h.at(o.Flag))
 	}
 	h.swept.Store(true)
 	h.trigger.Store(min(minTrigger, int64(o.To-o.From)/4))
@@ -506,4 +511,14 @@ func (h *Heap) Stats() Stats {
 		}
 	}
 	return s
+}
+
+// CacheOffsets says where compiled code finds the run for objects of a size: the size of a cell, and the offsets of the next free cell and
+// of the end in a Cache. It reports false for sizes that do not come from a run.
+func CacheOffsets(size uint32) (cell, next, end uint32, ok bool) {
+	if size > maxSmall {
+		return 0, 0, 0, false
+	}
+	k := uint32(classOf[(size+7)/8])
+	return cellSizes[k], k * 4, (classes + k) * 4, true
 }

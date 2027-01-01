@@ -39,10 +39,8 @@ func (t *Thread) slow(f *Frame, w uint64) bool {
 			return again(qConst, 0, uint32(v))
 		}
 		f = &t.frames[len(t.frames)-1]
-		vm.linking.Lock()
-		n := len(f.Code.Longs)
-		f.Code.Longs = append(f.Code.Longs, v)
-		vm.linking.Unlock()
+		n := uint16(w >> 16)
+		atomic.StoreUint64(&f.Code.Longs[n], v)
 		return again(qConst64, 0, uint32(n))
 
 	case op.Getstatic, op.Putstatic:

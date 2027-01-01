@@ -186,6 +186,9 @@ func (t *Thread) arrayOf(e *Class) *Class {
 	layout.First, layout.Shift = uint8(a.First), a.Shift
 	vm.addClass(a)
 	vm.Heap.SetLayout(a.Index, layout)
+	if !vm.mirrorVTable(a) {
+		return nil
+	}
 	a.state.Store(Initialised)
 	if w.ClassIndex != 0 && !t.mirror(a, 0) {
 		return nil
@@ -455,6 +458,7 @@ func (c *Class) Modifiers() uint16 {
 
 // Link prepares a class: layout, static fields with constants, vtable. False when an exception is pending.
 func (t *Thread) Link(c *Class) bool {
+	vm := t.VM
 	if c.state.Load() >= Linked {
 		return true
 	}
@@ -475,6 +479,10 @@ func (t *Thread) Link(c *Class) bool {
 		return false
 	}
 	if !c.IsInterface() && !t.vtable(c) {
+		return false
+	}
+	if !vm.mirrorVTable(c) {
+		t.Throw("java/lang/OutOfMemoryError", "no room for a class")
 		return false
 	}
 	c.state.Store(Linked)

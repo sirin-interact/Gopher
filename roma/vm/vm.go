@@ -24,6 +24,8 @@ type Options struct {
 	Stderr     io.Writer
 	Stress     bool           // collect at every slow allocation
 	Exit       func(code int) // what System.exit does at the end
+	Interpret  bool           // never compile
+	CodeCache  string         // a folder for machine code, "" for none
 }
 
 // VM is one Java virtual machine.
@@ -52,6 +54,8 @@ type VM struct {
 	native   nativeMemory
 
 	collecting collector
+	jit        jit
+	running    atomic.Pointer[[]*Thread] // by Number, for compiled code
 
 	strings interned
 
@@ -60,6 +64,7 @@ type VM struct {
 	staticRefs   []uint32 // addresses of static fields with references
 	statics      uint32   // the end of what static fields use
 	staticsReady uint32
+	slotsReady   uint32
 	loaders      map[Ref]*Loader
 	polymorphic  map[polyKey]*Method
 

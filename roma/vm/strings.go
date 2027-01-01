@@ -71,17 +71,16 @@ func (t *Thread) newString(b []byte, coder int8) Ref {
 	}
 	vm.SetRef(s, w.StringValue, v)
 	vm.SetByte(s, w.StringCoder, coder)
-	if f := t.top(); f != nil && f.Code == nil {
+	if t.inNative() {
 		t.held = append(t.held, s)
 	}
 	return s
 }
 
-func (t *Thread) top() *Frame {
-	if len(t.frames) == 0 {
-		return nil
-	}
-	return &t.frames[len(t.frames)-1]
+// inNative reports whether a native method runs, which wants its objects to be held until it returns.
+func (t *Thread) inNative() bool {
+	n := len(t.frames)
+	return n > 0 && t.frames[n-1].Code == nil && t.frames[n-1].M != nil
 }
 
 // Text returns the content of a java.lang.String.
