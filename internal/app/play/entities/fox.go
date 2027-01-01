@@ -97,7 +97,7 @@ func newFox(f *petFinds) *species {
 		costs: path.Plain, act: foxLives, voice: "fox", loud: foxScreamForce, calls: 120, worth: 1, diet: "minecraft:fox_food", grazes: true, breeds: true,
 		nature: func() nature { return &Fox{finds: f} },
 		hooks: hooks{
-			spawns: onBlocks("minecraft:foxes_spawnable_on"), born: foxBorn, bears: foxBears, wards: foxWards, wounded: foxWounded, sound: foxSound, light: true, even: true, robed: robedNever,
+			spawns: onBlocks("minecraft:foxes_spawnable_on"), born: foxBorn, bears: foxBears, wards: foxWards, wounded: foxWounded, sound: foxSound, light: true, even: true, robed: robedNever, choosy: true,
 		},
 	}
 	k.costs[path.Thorns], k.costs[path.NearThorns], k.slips = 0, 0, true

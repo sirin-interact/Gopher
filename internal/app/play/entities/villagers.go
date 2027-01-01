@@ -81,7 +81,7 @@ func villagerKind() *species {
 			return &Villager{stock: stocks{day: sometime}, Trader: container.Trader{Level: 1, Villager: true}}
 		},
 	}
-	k.costs[path.WoodenDoor], k.costs[path.Fire], k.dreads = 0, -1, everyDread
+	k.costs[path.WoodenDoor], k.costs[path.Fire], k.dreads, k.choosy = 0, -1, everyDread, true
 	return k
 }
 

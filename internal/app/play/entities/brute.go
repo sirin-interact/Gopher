@@ -45,7 +45,7 @@ func brutes(lore *netherLore) *species {
 		}
 	}
 	k.hooks = hooks{
-		stays: func(*Mob) bool { return true }, wounded: bruteWounded, wilful: true,
+		stays: func(*Mob) bool { return true }, wounded: bruteWounded, wilful: true, choosy: true,
 		born: func(_ *Entities, e *entity.Entity, m *Mob, b *birth) {
 			piglinTakes(e)
 			m.Nature.(*Brute).Home = Spot{b.level.Dim.Key, blockAt(e.Body.Pos)}

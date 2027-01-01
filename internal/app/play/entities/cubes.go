@@ -141,7 +141,7 @@ func newSulfurCube(all *sulfurTraits) *species {
 	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1, size: sulfurLarge} }
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, moved: sulfurMoved, sound: sulfurVoice,
-		wears: func(*Mob, uint8) bool { return false }, robed: robedNever,
+		wears: func(*Mob, uint8) bool { return false }, robed: robedNever, choosy: true,
 		balks: func(_ *Entities, _ *entity.Entity, m *Mob) bool { return sulfurBlock(m) == registry.None },
 		stays: func(m *Mob) bool { return m.Nature.(*SulfurCube).Bucket }, exempt: true,
 		scale: func(m *Mob) float32 { return float32(m.Nature.(*SulfurCube).sized(m.Baby())) },

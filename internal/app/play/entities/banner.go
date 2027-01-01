@@ -98,7 +98,7 @@ func (x *illagerKit) takesBanners(act func(*thought)) func(*thought) {
 // takesOver makes a raider the captain of its wave.
 func takesOver(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o, x := s.roomOf(e).ents.ByID(d.other), RaiderOf(e)
-	if !alive(o) || x.Led {
+	if !alive(o) || x.Led || m.Still {
 		return
 	}
 	if it, ok := o.Logic.(*Item); ok && s.snatch(e, m, o, it, 1).Count > 0 {
