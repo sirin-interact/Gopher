@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"runtime"
 	"slices"
 	"strings"
@@ -131,6 +132,12 @@ func TestAdmission(t *testing.T) {
 	addresses.Put(port.Access{ID: "10.0.0.1"})
 	expect("Steve", "multiplayer.disconnect.banned_ip.reason multiplayer.disconnect.banned.reason.default")
 	addresses.Remove("10.0.0.1")
+	addresses.Put(port.Access{ID: "2001:db8:0:0:0:0:0:1"})
+	away := r.attempt("Steve")
+	if away.Remote = netip.MustParseAddrPort("[2001:db8::1]:5"); r.admit(away).OK {
+		t.Error("a banned address of IPv6 gets in")
+	}
+	addresses.Remove("2001:db8:0:0:0:0:0:1")
 
 	r.Change(func(s *Settings) { s.Whitelist = true; s.NotWhitelisted = text.Plain("friends only") })
 	expect("Steve", "friends only")

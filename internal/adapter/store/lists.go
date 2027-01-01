@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -190,6 +191,8 @@ func (k ListKind) parse(row map[string]json.RawMessage, now time.Time) (listEntr
 	}
 	if id, ok := ParseUUID(e.ID); ok {
 		e.ID = entity.UUID(id).String()
+	} else if a, err := netip.ParseAddr(e.ID); err == nil && k == BannedIPs {
+		e.ID = port.AddressID(a)
 	}
 	// Like in vanilla, a date that cannot be read means now for the start and never for the end.
 	var err error
@@ -384,10 +387,8 @@ func (k ListKind) append(b []byte, e *listEntry) ([]byte, error) {
 	case Ops:
 		key("level")
 		b = strconv.AppendInt(b, int64(e.Level), 10)
-		if _, ok := e.fields["bypassesPlayerLimit"]; !ok {
-			key("bypassesPlayerLimit")
-			b = append(b, "false"...)
-		}
+		key("bypassesPlayerLimit")
+		b = strconv.AppendBool(b, e.Bypasses)
 	case BannedPlayers, BannedIPs:
 		expires := forever
 		if !e.Expires.IsZero() {
