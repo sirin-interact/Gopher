@@ -1,10 +1,14 @@
 package building
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -130,7 +134,15 @@ func (p *Planner) learn() error {
 	if reg == nil {
 		return fmt.Errorf("the version has no list of its structures")
 	}
-	for _, k := range reg.Keys {
+	// Within a step the structures come by their names, and those of a data pack stand among those of the game: what comes after the namespace
+	// counts first. Chests of five structures in two packs took their numbers so (jig66.py, jig67.py).
+	keys := slices.Clone(reg.Keys)
+	slices.SortFunc(keys, func(a, b key.Key) int {
+		of, one, _ := strings.Cut(string(a), ":")
+		from, other, _ := strings.Cut(string(b), ":")
+		return cmp.Or(strings.Compare(one, other), strings.Compare(of, from))
+	})
+	for _, k := range keys {
 		step, err := p.step(string(k))
 		if err != nil {
 			return err
