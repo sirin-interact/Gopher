@@ -410,7 +410,7 @@ func (s *site) rules(f *archive, c *config.Config, before *cmds.Permissions) (ga
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, BonusChest: s.line.BonusChest, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: s.keeper.Keep,
-		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
+		Known: accounts.known, Joined: func(p port.Profile) { accounts.joined(p); s.helper.Expect() }, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare, Texts: c.Texts}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c), NoEmptyTeams: !c.EmptyTeams, VisitAll: c.VisitorsAnywhere, LuckyLoot: c.LuckyLoot,
 		Ways: cmds.Ways{RidePlayers: c.RidePlayers, AskDimensions: c.AskDimensions, BookSelectors: c.BookSelectors, QuietErrors: !c.ExplainMistakes},

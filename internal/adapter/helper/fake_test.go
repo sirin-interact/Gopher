@@ -32,6 +32,9 @@ import (
 
 // TestMain lets this program stand in for the JVM.
 func TestMain(m *testing.M) {
+	if pretendArchive() {
+		return
+	}
 	if port := os.Getenv(envDoor); port != "" {
 		if err := pretend(port); err != nil {
 			fmt.Fprintln(os.Stderr, "the stand-in failed:", err)
@@ -93,7 +96,7 @@ func pretend(port string) error {
 			}
 			writes, _ := time.ParseDuration(os.Getenv("GOPHER_TEST_FAREWELL"))
 			time.Sleep(max(writes, 50*time.Millisecond))
-			return os.Remove(lock)
+			return errors.Join(noteClasses(), os.Remove(lock))
 		} else if err != nil {
 			return err
 		}
@@ -160,6 +163,8 @@ func pretend(port string) error {
 			}()
 		case "refuse":
 			answer(id, refused, rest)
+		case "arguments":
+			answer(id, answered, strings.Join(os.Args[1:], "\n"))
 		case "worlds":
 			answer(id, answered, fmt.Sprint(len(worlds)))
 		case "hang":

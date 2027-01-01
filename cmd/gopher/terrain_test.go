@@ -573,6 +573,32 @@ func TestKilledHelper(t *testing.T) {
 	}
 }
 
+// TestHelperComesWithPlayers starts Minecraft's own code when somebody joins, but only if the last run of the server has needed it for land.
+func TestHelperComesWithPlayers(t *testing.T) {
+	k := endToEnd(t, newest())
+	dir := k.landFolder(t, "")
+	r := k.startLand(t, dir)
+	alice := r.join(client.Options{Name: "Alice", View: 6})
+	alice.settles()
+	r.stop()
+	for i, comes := range []bool{true, false} {
+		r := k.start(t, dir)
+		if all := javasBelow(r.cmd.Process.Pid); len(all) != 0 {
+			t.Errorf("there are %d helpers before anybody has joined", len(all))
+		}
+		alice := r.join(client.Options{Name: "Alice", View: 6})
+		alice.settles()
+		came := len(javasBelow(r.cmd.Process.Pid)) > 0
+		for end := time.Now().Add(5 * time.Second); !came && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			came = len(javasBelow(r.cmd.Process.Pid)) > 0
+		}
+		if came != comes {
+			t.Errorf("in start %d after new land, there is a helper: %v", i+1, came)
+		}
+		r.stop()
+	}
+}
+
 // TestStopInFlight stops the server while land is made. What was begun has to be there again, or trees would be cut at the edge.
 func TestStopInFlight(t *testing.T) {
 	k := endToEnd(t, newest())
