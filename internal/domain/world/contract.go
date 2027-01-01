@@ -100,7 +100,7 @@ type Column struct {
 	Extra      *nbt.Compound
 
 	changes changes
-	queued  [2]map[tickKey]struct{}
+	queued  [2]*tickIndex
 	place   *place // in the directory of the world
 	rows    []row  // behind it, one for each section, nil when no other process reads this column
 }

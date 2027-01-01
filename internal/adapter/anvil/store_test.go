@@ -100,6 +100,37 @@ func (f *fixture) load(tb testing.TB, p geom.ChunkPos) (*world.Column, []*nbt.Co
 	return c, entities
 }
 
+func TestScheduledTicksKeepTheirOrderAcrossSave(t *testing.T) {
+	f := newFixture(t, versions[0], nil)
+	defer f.Close()
+	w := world.New(f.dim)
+	w.Time = 100
+	c := f.dim.NewColumn(geom.ChunkPos{})
+	must(t, w.Add(c))
+	for i, delay := range []int32{8, 8, 8, 4, 3, 8, 1, 8, 1} {
+		p := geom.BlockPos{X: int32(i)}
+		w.BlockTicks.Schedule(p, 1, delay, 0)
+		w.FluidTicks.Schedule(p, 1, delay, 0)
+	}
+	blocks, fluids := slices.Clone(c.BlockTicks), slices.Clone(c.FluidTicks)
+	f.save(t, c)
+	if !slices.Equal(c.BlockTicks, blocks) || !slices.Equal(c.FluidTicks, fluids) {
+		t.Fatal("saving reordered a live queue")
+	}
+	got, _ := f.load(t, c.Pos)
+	w.Remove(c.Pos)
+	w.Time = 200
+	must(t, w.Add(got))
+	w.Time += 8
+	for _, q := range []*world.TickQueue{&w.BlockTicks, &w.FluidTicks} {
+		var xs []int32
+		q.Run(100, func(*world.Column) bool { return true }, func(s world.ScheduledTick) { xs = append(xs, s.Pos.X) })
+		if want := []int32{6, 8, 4, 3, 0, 1, 2, 5, 7}; !slices.Equal(xs, want) {
+			t.Errorf("after reload got %v, want %v", xs, want)
+		}
+	}
+}
+
 type sign struct{ line string }
 
 func (s sign) Save(into *nbt.Compound) { into.Put("line", s.line) }
