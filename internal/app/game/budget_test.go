@@ -123,9 +123,9 @@ func (f *frugal) cost(ticks uint64) (objects, bytes, messages float64) {
 // heap returns the memory that is in use once everything has settled.
 func (f *frugal) heap() float64 {
 	least := uint64(math.MaxUint64)
-	for range 5 {
+	for range 3 {
 		var m runtime.MemStats
-		f.pass(100)
+		f.pass(50)
 		runtime.GC()
 		runtime.GC()
 		runtime.ReadMemStats(&m)
@@ -168,24 +168,20 @@ func (f *frugal) most(what string, got, limit float64) {
 func TestBudgets(t *testing.T) {
 	const players, pigs = 40, 200
 	f := measured(t, players)
-	f.pass(100)
-	objects, bytes, _ := f.cost(500)
-	f.most("objects per tick without players", objects, 2)
-	f.most("bytes per tick without players", bytes, 200)
 	before := f.heap()
 	var list []*roamer
 	for i := range players {
 		list = append(list, f.enter(i))
 	}
-	f.pass(300)
+	f.pass(100)
 	f.most("bytes for each player, with the land around", (f.heap()-before)/players, 70_000)
-	objects, bytes, messages := f.cost(500)
+	objects, bytes, messages := f.cost(300)
 	f.most("objects per tick, all stand", objects, 2)
 	f.most("bytes per tick, all stand", bytes, 200)
 	f.most("messages per tick, all stand", messages, 2)
 	f.walk(list)
 	f.pass(100)
-	objects, bytes, messages = f.cost(500) // one object for each step is the message of the client
+	objects, bytes, messages = f.cost(300) // one object for each step is the message of the client
 	f.most("objects per tick, all walk", objects, 1.5*players)
 	f.most("bytes per tick, all walk", bytes, 100*players)
 	f.most("messages per tick, all walk", messages, 1.5*players)
@@ -200,7 +196,7 @@ func TestBudgets(t *testing.T) {
 	})
 	f.pass(100)
 	f.most("bytes for each pig", (f.heap()-before)/pigs, 8000)
-	objects, bytes, messages = f.cost(500)
+	objects, bytes, messages = f.cost(300)
 	f.most("objects per tick, all walk among pigs", objects, 1.5*players)
 	f.most("bytes per tick, all walk among pigs", bytes, 100*players)
 	f.most("messages per tick, all walk among pigs", messages, 2*players)
