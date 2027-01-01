@@ -2,6 +2,7 @@ package game
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -81,4 +82,39 @@ func TestPluginsChooseWhereTheDeadComeBack(t *testing.T) {
 	dies("when it is there again", l)
 	choose(main)
 	dies("once a plugin wants the first world again", main)
+}
+
+// TestPluginsChooseAWorldBeforeItsSpawnIsKnown: the process that makes its land may take many seconds to start, and only the dead wait for it.
+func TestPluginsChooseAWorldBeforeItsSpawnIsKnown(t *testing.T) {
+	r, _, h, s := startWithLatecomer(t)
+	l, alice := r.createQuickly(h, s), r.join("Alice")
+	who, chosen := alice.person(), make(chan error, 1)
+	r.server.Engine().Reenter(func() { chosen <- r.API().Async().ServerSet("respawnWorld", int32(l.Index)) })
+	select {
+	case err := <-chosen:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(patience):
+		close(s.gate)
+		t.Fatal("the server stands still until the spawn is known")
+	}
+	r.do(func() { r.entities.Kill(who.body.Entity) })
+	alice.push(in.Respawn{})
+	if alice.settle(); r.lives(who) {
+		t.Error("Alice is back before anybody knows where")
+	}
+	close(s.gate)
+	r.until("the next life of Alice", func() bool { return r.lives(who) })
+	r.do(func() {
+		if at := who.session.Level(); at != l {
+			t.Errorf("Alice comes back in %s", at.Dim.Key)
+		}
+		if at := r.haven.near; at == nil {
+			t.Error("nobody holds the land around the spawn")
+		}
+	})
+	if alice.settle(); alice.at().Block().Chunk() != surveyed {
+		t.Errorf("Alice comes back at %v", alice.at())
+	}
 }

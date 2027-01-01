@@ -195,6 +195,7 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 			r.putBonusChest(place.level, at)
 		}
 		r.levels.saveLater(r.levels.complain)
+		r.holdHaven()
 	}
 }
 

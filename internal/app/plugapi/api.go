@@ -139,7 +139,7 @@ type Worlds interface {
 	Unload(l *tick.Level, save bool) error
 	// Save writes everything in a world. Without flush it does not wait for the chunks.
 	Save(l *tick.Level, flush bool) error
-	// Haven is where players come back who have no bed, nil while no world is open. SetHaven waits for the spawn of a new world.
+	// Haven is where players come back who have no bed, nil while no world is open. SetHaven does not wait for the spawn of a new world.
 	Haven() *tick.Level
 	SetHaven(*tick.Level)
 	About(*tick.Level) About
