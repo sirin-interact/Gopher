@@ -25,11 +25,19 @@ func (s *Service) asks(st *state, trigger key.Key) bool {
 
 func (st *state) awaits(t *trigger) bool { return t != nil && st.joined && st.open[t.index] > 0 }
 
+const nearCatalyst key.Key = "minecraft:kill_mob_near_sculk_catalyst"
+
 // Happened tests the criteria of a trigger. What is met is granted in the next Turn, so nothing changes in the middle of an action.
 func (s *Service) Happened(p *entities.Player, trigger key.Key, h Happening) {
-	if st := s.players[p.ID]; st != nil {
-		s.happened(st, trigger, h)
+	st := s.players[p.ID]
+	if st == nil {
+		return
 	}
+	if trigger == nearCatalyst && h.Source == nil { // its blow is one of the player, whatever has killed the mob
+		src := s.env.Entities().Damage("minecraft:player_attack")
+		src.By, h.Source = p.Entity, &src
+	}
+	s.happened(st, trigger, h)
 }
 
 func (s *Service) happened(st *state, trigger key.Key, h Happening) {

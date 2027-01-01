@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -98,7 +99,8 @@ type flight struct {
 	breaks                 bool                                                        // spills over everybody around instead of hitting somebody
 	kept                   bool                                                        // only who threw it can take it back
 	burns, large           bool                                                        // is a fireball, and one that others can hit
-	aloof                  bool                                                        // honey does not slow it down
+	aloof                  bool                                                        // honey does not slow it down, and neither fire nor water does anything to it
+	cold                   bool                                                        // it does not keep the fire that it flew through
 	piercing               bool                                                        // flies on through everybody it hits
 	late                   bool                                                        // slows down and falls after it moved
 	push                   float64                                                     // blocks per tick that it gains in every tick
@@ -120,6 +122,7 @@ const (
 	turnShare    = 0.2 // of the way to its direction that a projectile turns
 	widestHit    = float64(float32(0.3))
 	fireOnHit    = 100
+	ballFire     = 20 // ticks that a fireball would burn on
 	shotSpread   = 0.0172275
 	leastSpeed   = 1e-7
 	bounceShare  = 0.1  // of its speed that an arrow keeps on its way back
@@ -154,7 +157,7 @@ func newFlights() map[string]*flight {
 		"ThrownLingeringPotion": flask(0.05, "minecraft:lingering_potion", lingers),
 		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
 		"LargeFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, large: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: blazes},
-		"WitherSkull":           {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, harm: "minecraft:wither_skull", lands: withers},
+		"WitherSkull":           {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, cold: true, harm: "minecraft:wither_skull", lands: withers},
 		"WindCharge":            {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows, course: course{gusts: true}},
 		"BreezeWindCharge":      {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows, course: course{gusts: true}},
 		"FireworkRocketEntity":  {drag: 1, wetDrag: 1, fallback: rocketItem},
@@ -168,7 +171,10 @@ func (x *Projectile) bind(s *Entities, l *tick.Level, id entity.ID) {
 	x.passes = func(*tick.Tick) { s.isInside(l, id) }
 }
 
-const flightStep = 0.4 // blocks between two looks for a portal
+const (
+	flightStep = 0.4   // blocks between two looks for a portal
+	snowStep   = 0.001 // blocks into the snow that puts out a shot
+)
 
 // gateAhead returns the place where a projectile gets into a portal in this tick.
 func (w *worker) gateAhead(from, speed geom.Vec3, height float64) (at geom.Vec3, ok bool) {
@@ -230,6 +236,8 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	if x.flight.arrow {
 		if x.stuck && !x.loose(w, b) {
+			f := w.s.feel(w.space, newWay(b.Size, b.Pos, b.Pos, geom.Vec3{}), 0)
+			dst = x.heats(w, e, &f, dst)
 			if x.rested++; x.waits() {
 				return dst
 			}
@@ -251,12 +259,6 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		}
 	}
 	drag, weight := x.slows(w.s, e)
-	if x.wet {
-		x.Fire = 0
-	}
-	if x.Fire > 0 {
-		x.Fire--
-	}
 	if x.flight.dries != nil && x.flight.dries(w, e, x) {
 		return append(dst, removeLater(e.ID, Dropped))
 	}
@@ -287,6 +289,8 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	if f.noticed { // such as a plate, or a cauldron that puts it out
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 	}
+	dst = x.heats(w, e, &f, dst)
+	x.fades()
 	if x.flight.arrow {
 		if stops {
 			b.Vel = geom.Vec3{}
@@ -302,15 +306,12 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	im, dry := w.space.Immerse(b, 0), !x.wet
 	im.Push(&b.Vel, r.fastLava, false)
-	if x.wet = im.Water > 0; im.Lava > 0 {
-		x.Fire = lavaFire
-		if x.flight.melts != nil {
-			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
-				if alive(e) {
-					x.flight.melts(w.s, e, x)
-				}
-			}})
-		}
+	if x.wet = im.Water > 0; im.Lava > 0 && x.flight.melts != nil {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
+			if alive(e) {
+				x.flight.melts(w.s, e, x)
+			}
+		}})
 	}
 	if !x.flight.arrow && !stops && !x.flight.aloof {
 		f.brake(b)
@@ -327,6 +328,87 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+// heats lets what a projectile was in during this tick set it on fire or put it out. Rain does that too, for arrows without a sound.
+func (x *Projectile) heats(w *worker, e *entity.Entity, f *felt, dst []tick.Intent) []tick.Intent {
+	if x.flight.aloof {
+		return dst
+	}
+	if x.flight.cold {
+		x.Fire = min(x.Fire, 0)
+	}
+	burned := x.Fire > 0
+	if f.flames > 0 {
+		x.Fire = max(x.Fire, flameFire)
+	}
+	if f.lavas > 0 {
+		x.Fire = max(x.Fire, lavaFire)
+	}
+	sinks := f.wet || f.snowed
+	if x.Fire <= 0 || !sinks && !w.s.soaked(w.room, &e.Next) {
+		return dst
+	}
+	x.Fire = 0
+	from, to, loud := x.start, e.Next.Pos, burned && !x.flight.burns && (sinks || !x.flight.arrow)
+	if !loud && !f.snowed {
+		return dst
+	}
+	return append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.goesOut(e, from, to, loud) }})
+}
+
+// goesOut ends the fire of a shot. It melts all of the powder snow that it is in when it first meets some on its way, and no more.
+func (s *Entities) goesOut(e *entity.Entity, from, to geom.Vec3, loud bool) {
+	r := s.roomOf(e)
+	if r == nil || !alive(e) {
+		return
+	}
+	if loud {
+		s.play(e, "minecraft:entity.generic.extinguish_fire", 0.7, 1.6+(s.rand.Float32()-s.rand.Float32())*0.4, true)
+	}
+	snowy := func(p geom.BlockPos) bool {
+		state, _ := r.Blocks.Get(p)
+		return s.touches[s.data.States[state].Block].kind == snow
+	}
+	first, soonest := geom.BlockPos{}, math.Inf(1)
+	size, half := e.Body.Size, float64(e.Body.Size.Width/2)
+	start := entity.Grow(size.At(from), tiny, tiny, tiny)
+	for p := range Crossed(size, from, to) {
+		if !snowy(p) {
+			continue
+		}
+		box, share := block.Placed(block.Cube, p), 0.0
+		if !entity.Overlap(start, box) {
+			box = entity.Grow(box, half, 0, half)
+			box.Min.Y -= float64(size.Height)
+			share, _, _ = entity.Clip(box, from, to)
+		}
+		if share < soonest {
+			first, soonest = p, share
+		}
+	}
+	if soonest > 1 {
+		return // somebody else was faster
+	}
+	s.melts(e, first)
+	way := geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
+	share := min(soonest+snowStep/max(math.Sqrt(way.Squared()), snowStep), 1)
+	at := plus(from, overlay(way, share, share, share))
+	for p := range Crossed(size, at, at) {
+		if p != first && s.in(r, e) && snowy(p) {
+			s.melts(e, p)
+		}
+	}
+}
+
+// fades lets the fire of a projectile burn down by a tick. That of a fireball never goes out.
+func (x *Projectile) fades() {
+	if x.Fire > 0 {
+		x.Fire--
+	}
+	if x.flight.burns {
+		x.Fire = max(x.Fire, ballFire)
+	}
 }
 
 // slows returns the share of its speed that a projectile keeps in a tick, and how much faster it falls after that.
@@ -685,9 +767,9 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if src.Critical = x.Crit; x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
-	if x.Fire > 0 && LivingOf(o) != nil {
+	if kindles := x.Fire > 0 && !x.flight.kept; kindles && LivingOf(o) != nil {
 		src.kindles = fireOnHit
-	} else if x.Fire > 0 && !immune {
+	} else if kindles && !immune {
 		if s.Ignite(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
 			return
 		}

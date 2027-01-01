@@ -40,6 +40,19 @@ class NbtTest {
     }
 
     @Test
+    void textsFitWhenTheyCanBeWritten() {
+        for (String one : List.of("a", "\0", "\u00e9", "\uac00", "\ud83d\ude00")) {
+            int each = NbtWriter.network(one).length - 3;
+            int most = 65535 / each;
+            assertAll(
+                    () -> assertEquals(true, NbtWriter.fits(one.repeat(most))),
+                    () -> assertEquals(one.repeat(most), NbtReader.network(NbtWriter.network(one.repeat(most)))),
+                    () -> assertEquals(false, NbtWriter.fits(one.repeat(most + 1))),
+                    () -> assertThrows(NbtException.class, () -> NbtWriter.network(one.repeat(most + 1))));
+        }
+    }
+
+    @Test
     void networkWritesAreIndependent() {
         byte[] before = NbtWriter.network(EVERYTHING);
         List<?> list = new AbstractList<String>() {

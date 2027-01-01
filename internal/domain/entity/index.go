@@ -44,6 +44,10 @@ type Index struct {
 	stirred  atomic.Bool // somebody has moved inside of a chunk without a call of Moved
 	found    []*Entity   // buffer
 	checking bool        // Within is comparing itself with InBox
+
+	// Chunks that somebody has entered or left since the last call of Turnover, and whether anybody has called it yet.
+	turned  []geom.ChunkPos
+	watched bool
 }
 
 // Kinds is a set of entity types.
@@ -85,6 +89,7 @@ type cell struct {
 	rest []*Entity // those that are not of the common type
 	firm []*Entity // those of the firm types
 	has  Kinds     // of these entities, and perhaps of some that have left
+	told bool      // it is in Index.turned
 
 	// The same entities by tile, as Arrange has left them.
 	order uint64                 // 0 since somebody came or left
@@ -149,6 +154,30 @@ func (x *Index) InChunk(p geom.ChunkPos) []*Entity {
 		return c.ents
 	}
 	return nil
+}
+
+// Turnover visits the chunks for which InChunk may return others than at the last call, some of them perhaps twice, and forgets them. It
+// reports false, and visits none, when it cannot know: the first time. Only one caller can use it. visit must not change the store.
+func (x *Index) Turnover(visit func(geom.ChunkPos)) bool {
+	if !x.watched {
+		x.watched = true
+		return false
+	}
+	for _, p := range x.turned {
+		if c := x.cells[p]; c != nil {
+			c.told = false
+		}
+		visit(p)
+	}
+	x.turned = x.turned[:0]
+	return true
+}
+
+func (x *Index) turn(c *cell) {
+	if x.watched && !c.told {
+		c.told = true
+		x.turned = append(x.turned, c.pos)
+	}
 }
 
 // Chunks yields the chunks that have entities. The store must not change meanwhile.
@@ -707,6 +736,7 @@ func (x *Index) put(e *Entity) {
 	if c == nil {
 		c = x.newCell(pos)
 	}
+	x.turn(c)
 	c.ents, c.order, c.stamp = with(c.ents, e), 0, 0
 	c.has.add(e.Type)
 	if e.Type != x.Common {
@@ -726,7 +756,7 @@ func (x *Index) newCell(pos geom.ChunkPos) *cell {
 	} else {
 		c = &cell{}
 	}
-	c.pos, c.at, c.has = pos, len(x.list), Kinds{}
+	c.pos, c.at, c.has, c.told = pos, len(x.list), Kinds{}, false
 	x.list = append(x.list, c)
 	x.cells[pos] = c
 	return c
@@ -736,6 +766,7 @@ const mostSpareCells = 256
 
 func (x *Index) take(p place) {
 	c := p.cell
+	x.turn(c)
 	c.ents, c.order = without(c.ents, p.ent), 0
 	if x.settle(); c.stamp == x.stamp && c.stamp != 0 {
 		c.unlay(p.ent) // the others have not moved, so Within does not have to look at all of them again

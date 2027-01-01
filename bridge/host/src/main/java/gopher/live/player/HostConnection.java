@@ -63,6 +63,11 @@ public abstract class HostConnection implements PlayerGameConnection {
     }
 
     @Override
+    public InetSocketAddress getVirtualHost() {
+        return player.getVirtualHost();
+    }
+
+    @Override
     public String getClientBrandName() {
         return player.getClientBrandName();
     }

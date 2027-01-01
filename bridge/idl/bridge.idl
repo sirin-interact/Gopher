@@ -89,8 +89,14 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // logic from doing anything. friction and inPeace (whether a mob vanishes in peaceful worlds, as leavesPeace then says) take 0 for what the game does, 1 for
 // never and 2 for always. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
+// All entities have weight (the speed that they lose in a tick, also those that hover) and gills (1 for those who never drown), wolves wet and allays jukebox
+// (to which they dance). Mobs have alone (ticks without a player, which count three times for some), raiders outside (how often their raid has looked for
+// them in vain), bees stungFor (ticks) and guardians beam ({ticks, lasts}, of which ticks can be changed).
 // Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
 // chunk is not there yet, so its biome does not matter.
+// Animals that a rod steers have boost ({lasts, over} in ticks, of which one can be set), bats flight (the block that they fly to), wandering traders wanders (the
+// one that they walk to) and drinks ({potion, milk}), and fish school ({leader, mates, most}). The orders joinCaravan and joinSchool of entity.order take the
+// number of the animal to follow, -1 for none, and roll 1 to roll an armadillo up and 0 to open it.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
@@ -99,6 +105,9 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
 // last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
 // category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
+// dimension of world.get stays the same: scale, logical (the height that portals keep to), infiniburn (a tag of blocks), features (names), and sky, ceiling,
+// still (its time), anchors, raids, zombifies (piglins), hot, structures and bonusChest (0 or 1). defaultClock is the name of a clock, or nothing. clock:NAME has
+// ticks, rate and paused, and world.set takes any of them. noise of world.set is a game event (a number) at x, y and z, by an entity or -1.
 // raids of world.get are compounds with id, omen, center, status, started, spawned, groups, waves, ticks, health, heroes (ids), raiders (numbers of entities)
 // and data. world.set takes omen, groups and data as raid:ID. dragonFight has dragon and the crystals calling and healing (numbers), portal, before, stage and
 // gateways, or nothing where there is no such fight. It takes one of before, stage, call (crystals, none for those around the podium), podium (whether it is
@@ -368,7 +377,7 @@ op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
 // Adds a brewing recipe with input, ingredient and result, or removes it when there is nothing. An empty key removes those of all plugins.
 op 783 recipe.mix(key str, mix opt<nbt>) main T2;
-// What a grid of 4 or 9 places makes, row by row. The recipe is empty when it is nothing.
+// What a grid of 4 or 9 places makes, row by row, or a smithing table of a template, a base and an addition. The recipe is empty when it is nothing.
 struct Crafted { recipe str; result item; }
 op 784 recipe.craft(grid list<item>) -> Crafted sync T2;
 op 348 player.setStat(p player, kind str, key str, v i32) sync T2;

@@ -422,7 +422,9 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 		r := newRig(t, workers, func(o *Options) { o.Height = height })
 		levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
 		for _, l := range levels {
-			r.loadAround(l, 14)
+			if r.loadAround(l, 14); workers == 1 {
+				r.index(l)
+			}
 		}
 		coordinate := func() float64 { return (r.rand.Float64() - 0.5) * 20 * 16 }
 		level := func() *tick.Level { return levels[r.rand.IntN(3)/2] }
@@ -517,9 +519,23 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 					m.MetaDirt |= 1 << i
 				}
 			}
+			if r.rand.IntN(4) == 0 {
+				at := geom.ChunkPos{X: r.rand.Int32N(20) - 10, Z: r.rand.Int32N(20) - 10}
+				r.Chunk(level(), at, &out.BlockEvent{Pos: geom.BlockPos{X: at.X * 16, Z: at.Z * 16}})
+			}
 			r.step()
 			for _, c := range r.clients {
 				c.check()
+			}
+			for _, l := range r.levels {
+				for i, c := range l.list {
+					if c.stale || c.differs(l.Ents.InChunk(c.pos)) || len(c.events) > 0 {
+						t.Fatalf("round %d: cell %v was not looked at", round, c.pos)
+					}
+					if filled := l.filled[i/cellsPerItem]>>(i%cellsPerItem)&1 != 0; filled != (len(c.list) > 0) {
+						t.Fatalf("round %d: cell %v with %d entities is filled: %t", round, c.pos, len(c.list), filled)
+					}
+				}
 			}
 		}
 		r.checkBooks()

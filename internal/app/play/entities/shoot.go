@@ -425,14 +425,33 @@ func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 	if at >= 0 {
 		shot.costs = &price{p, at, arrow}
 	}
-	shot.Bow = &BowShot{Bow: weapon, Arrow: arrow, Off: off, Force: force, Uses: !free}
-	if s.ShootFrom(p.Entity, shot, 0) == nil {
-		return false
+	look := p.Body.Rot
+	for i := range s.volley(weapon) {
+		if shot.Turn = float32((i+1)/2) * crossbowPitch; i%2 == 1 {
+			shot.Turn = -shot.Turn
+		}
+		if i > 0 { // only the one in the middle has cost something
+			shot.Pickup, shot.costs = CreativeOnly, nil
+		}
+		shot.Bow = &BowShot{Bow: weapon, Arrow: arrow, Off: off, Force: force, Uses: i == 0 && !free}
+		broke := false
+		if s.ShootFrom(p.Entity, shot, 0) != nil {
+			broke = s.blunt(p, slot, weapon, 1)
+		} else if i == 0 {
+			return false
+		}
+		if broke || p.gone() || p.Body.Rot != look {
+			break
+		}
 	}
 	s.play(p.Entity, "minecraft:entity.arrow.shoot", 1, 1/(s.rand.Float32()*0.4+1.2)+force*0.5, true)
 	s.tally(p, weapon)
-	s.blunt(p, slot, weapon, 1)
 	return true
+}
+
+// volley returns how many projectiles a weapon shoots at once.
+func (s *Entities) volley(st item.Stack) int {
+	return int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 }
 
 // collect lets a player take an arrow that is stuck.
