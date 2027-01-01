@@ -18,7 +18,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace"}, name) { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -85,6 +85,30 @@ func TestPluginsOverruleTheGame(t *testing.T) {
 			r.wantErr(x.field, core.EntitySetMeta(x.id, x.field, int32(3)), ErrArgument)
 		}
 		r.wantErr("leavesPeace", core.EntitySetMeta(cow, "leavesPeace", int8(1)), ErrUnsupported)
+	})
+}
+
+// TestWhatBeingsTell asks a cow and a player for what the game keeps to itself.
+func TestWhatBeingsTell(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		if err := core.EntitySetMeta(cow, "alone", int32(30)); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("a player alone", core.EntitySetMeta(c.id, "alone", int32(30)), ErrArgument)
+		r.wantErr("a light cow", core.EntitySetMeta(cow, "weight", 0.5), ErrUnsupported)
+		for _, x := range []struct {
+			id    int32
+			field string
+			want  any
+		}{{cow, "alone", int32(30)}, {cow, "weight", 0.08}, {cow, "gills", int8(0)}, {c.id, "weight", 0.08}, {c.id, "gills", int8(0)}} {
+			if v, err := core.EntityMeta(x.id, x.field); err != nil || v != x.want {
+				t.Errorf("%s of %d is %v, %v, want %v", x.field, x.id, v, err, x.want)
+			}
+		}
 	})
 }
 

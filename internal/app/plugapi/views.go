@@ -76,6 +76,30 @@ var views = map[string]view{
 		}
 		return truth(a.game.Entities.LeavesPeace(e))
 	}},
+	"weight": {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
+	"gills":  {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
+	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Idle(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		n, ok := v.Int32(theValue)
+		return ok && entities.SetIdle(e, n)
+	}},
+	"stungFor": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.SinceSting(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		n, ok := v.Int32(theValue)
+		return ok && entities.SetSinceSting(e, n)
+	}},
+	"outside": {outsideView, setOutside},
+	"beam":    {beamView, setBeam},
+	"wet": {get: func(_ *API, e *entity.Entity) any {
+		if wet, ok := entities.Soaked(e); ok {
+			return truth(wet)
+		}
+		return nil
+	}},
+	"jukebox": {get: func(_ *API, e *entity.Entity) any {
+		if at, ok := entities.DancesTo(e); ok {
+			return []int32{at.X, at.Y, at.Z}
+		}
+		return nil
+	}},
 	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
 		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
 			return nil
@@ -378,6 +402,43 @@ func setInPeace(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 func verdictOf(v *nbt.Compound) (entity.Verdict, bool) {
 	n, ok := v.Int32(theValue)
 	return entity.Verdict(n), ok && n >= 0 && n <= int32(entity.Always)
+}
+
+func ticksIn(n int32, ok bool) any {
+	if !ok {
+		return nil
+	}
+	return n
+}
+
+// outsideView is how often a raid has looked for one of its raiders in vain.
+func outsideView(_ *API, e *entity.Entity) any {
+	if x := entities.RaiderOf(e); x != nil {
+		return x.Dull
+	}
+	return nil
+}
+
+func setOutside(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32(theValue)
+	x := entities.RaiderOf(e)
+	if ok = ok && x != nil; ok {
+		x.Dull = max(n, 0)
+	}
+	return ok
+}
+
+func beamView(a *API, e *entity.Entity) any {
+	ticks, lasts, ok := a.game.Entities.Beam(e)
+	if !ok {
+		return nil
+	}
+	return nbt.NewCompound().Put("ticks", ticks).Put("lasts", lasts)
+}
+
+func setBeam(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32("ticks")
+	return ok && a.game.Entities.SetBeam(e, n)
 }
 
 // luckView is what the offers of enchanting tables depend on.

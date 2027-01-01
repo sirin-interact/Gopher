@@ -1,5 +1,6 @@
 package gopher.live.entity;
 
+import com.destroystokyo.paper.entity.ai.VanillaGoal;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.boss.HostRaid;
@@ -10,6 +11,7 @@ import gopher.value.nbt.Nbt;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Raid;
@@ -20,6 +22,7 @@ import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.CopperGolem;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
 
 /** What only few kinds of animals and monsters have, as the game saves it. */
@@ -157,6 +160,10 @@ public final class WildTraits {
             place(self, HOME, at);
         }
 
+        public static boolean isGoingHome(HostMob self) {
+            return Bukkit.getMobGoals().getRunningGoals(self).stream().anyMatch(goal -> goal.getKey().equals(VanillaGoal.TURTLE_GO_HOME));
+        }
+
         public static boolean isLayingEgg(HostEntity self) {
             return self.flag("LAYING_EGG", false);
         }
@@ -189,6 +196,23 @@ public final class WildTraits {
 
         public static void setLifeTicks(HostEntity self, int ticks) {
             self.field(LIFE, ticks);
+        }
+
+        /** Older names. */
+        public static int getLifeTicks(HostEntity self) {
+            return self.integer(LIFE, 0);
+        }
+
+        public static boolean hasLimitedLife(HostEntity self) {
+            return hasLimitedLifetime(self);
+        }
+
+        public static Mob getSummoner(HostEntity self) {
+            return getOwner(self) instanceof Mob mob ? mob : null;
+        }
+
+        public static void setSummoner(HostEntity self, Mob summoner) {
+            setOwner(self, summoner);
         }
 
         public static LivingEntity getOwner(HostEntity self) {
@@ -227,8 +251,17 @@ public final class WildTraits {
         private static final String TARGET = "patrol_target";
         private static final String PATROLS = "Patrolling";
         private static final String RAID = "RaidId";
+        private static final String OUTSIDE = "outside";
 
         private OfRaider() {}
+
+        public static int getTicksOutsideRaid(HostEntity self) {
+            return self.integer(OUTSIDE, 0);
+        }
+
+        public static void setTicksOutsideRaid(HostEntity self, int ticks) {
+            self.field(OUTSIDE, ticks);
+        }
 
         public static Block getPatrolTarget(HostEntity self) {
             Location at = place(self, TARGET);
@@ -257,6 +290,39 @@ public final class WildTraits {
 
         public static void setRaid(HostEntity self, Raid raid) {
             self.field(RAID, raid == null ? Compound.EMPTY : ((HostRaid) raid).getId());
+        }
+    }
+
+    /** The beam of guardians. */
+    public static final class OfGuardian {
+        private static final String BEAM = "beam";
+        private static final int FIRST = -10;
+
+        private OfGuardian() {}
+
+        private static int beam(HostEntity self, String what) {
+            return self.field(BEAM) instanceof Compound beam ? beam.integer(what, 0) : 0;
+        }
+
+        public static boolean hasLaser(HostEntity self) {
+            return self.integer("DATA_ID_ATTACK_TARGET", 0) != 0;
+        }
+
+        public static int getLaserDuration(HostEntity self) {
+            return beam(self, "lasts");
+        }
+
+        public static int getLaserTicks(HostEntity self) {
+            return beam(self, "ticks");
+        }
+
+        public static void setLaserTicks(HostEntity self, int ticks) {
+            if (ticks < FIRST) {
+                throw new IllegalArgumentException("a beam begins at " + FIRST + " and not at " + ticks);
+            }
+            if (hasLaser(self)) {
+                self.field(BEAM, Compound.of("ticks", ticks));
+            }
         }
     }
 
