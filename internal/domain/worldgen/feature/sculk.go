@@ -2,8 +2,9 @@ package feature
 
 // Measured with src/measure/sculk.py to sculk76.py of the oracle; the whole rule in Python is in sculklib.py. The same block by block: 5,000
 // patches with the values of the data changed one by one, on flat ground, in ground full of holes, in a slit and in land made of sculk, and
-// 9,216 tries of the game's own patches in real land.
-// not measured: growth_rounds, which no file of the game uses, and what blocks do that are neither whole nor air.
+// 9,216 tries of the game's own patches in real land. What bricks, stairs, slabs and chests do comes from jig50.py to jig57.py: seven worlds
+// of such blocks, and the ancient cities.
+// not measured: growth_rounds, which no file of the game uses.
 
 import (
 	"fmt"
@@ -25,7 +26,10 @@ type sculkPatch struct {
 	vein                        [2][]State  // dry and in water, by the sides that it clings to
 	clings                      []veinSides // by state, with sculkItself and sculkTurns
 	bears                       []veinSides // by state, the sides of a vein that can cling to it, with sculkOpen
+	shut                        []veinSides // by state, the directions in which nothing comes past its side
 	grown                       *Set        // what keeps more from growing around it
+	lures                       *Set        // what a charge goes to, which are not all blocks that it can turn
+	whole                       *Set        // what fills its whole place, beside which a patch can begin
 }
 
 // veinSides are the sides of a place that a vein clings to, one bit for each geom.Face.
@@ -87,6 +91,8 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 	}
 	soil, err := b.Named("#minecraft:sculk_replaceable_world_gen")
 	o.fail(err)
+	lures, err := b.Named("#minecraft:sculk_replaceable")
+	o.fail(err)
 	sculk, err := b.Named("minecraft:sculk")
 	o.fail(err)
 	bare, err := b.Named("minecraft:sculk", "minecraft:sculk_catalyst")
@@ -97,8 +103,9 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 	if o.err != nil {
 		return nil, o.err
 	}
-	s.grown = grown
-	s.clings, s.bears = make([]veinSides, len(b.Data.States)), make([]veinSides, len(b.Data.States))
+	s.grown, s.lures = grown, lures
+	s.whole = b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.FullCollision != 0 })
+	s.clings, s.bears, s.shut = make([]veinSides, len(b.Data.States)), make([]veinSides, len(b.Data.States)), make([]veinSides, len(b.Data.States))
 	for wet, in := range [2]string{"false", "true"} {
 		s.vein[wet] = make([]State, 1<<6)
 		for sides := veinSides(1); sides < 1<<6; sides++ {
@@ -118,8 +125,11 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 			s.clings[i] |= sculkItself
 		}
 		for side := range geom.Face(6) {
-			if !bare.Has(at) && b.Table.Sturdy(registry.State(i), block.Opposite(side), block.Full) {
-				s.bears[i] |= 1 << side
+			if b.Table.Sturdy(registry.State(i), block.Opposite(side), block.Full) {
+				s.shut[i] |= 1 << side
+				if !bare.Has(at) {
+					s.bears[i] |= 1 << side
+				}
 			}
 		}
 		if s.clings[i]&allSculkSides != 0 || at == s.water || b.IsAir(at) {
@@ -149,7 +159,7 @@ func (s *sculkPatch) Place(a *Area, r random.Source, x, y, z int32) bool {
 		if !s.open(a, x, y, z) {
 			return false
 		}
-		if !s.turns(a, x, y, z, allSculkSides) && !s.besideSculk(a, x, y, z) && s.solidAround(a, x, y, z) == 0 {
+		if !s.turns(a, x, y, z, allSculkSides) && !s.besideSculk(a, x, y, z) && !s.besideWhole(a, x, y, z) {
 			return false
 		}
 	}
@@ -287,7 +297,7 @@ func (s *sculkPatch) move(a *Area, r random.Source, c *sculkCharge, x, z int32) 
 			continue
 		}
 		best = i
-		if s.turns(a, px, py, pz, here&allSculkSides) {
+		if s.lured(a, px, py, pz, here&allSculkSides) {
 			break
 		}
 	}
@@ -303,8 +313,10 @@ func (s *sculkPatch) move(a *Area, r random.Source, c *sculkCharge, x, z int32) 
 func (s *sculkPatch) passes(a *Area, c *sculkCharge, d [3]int8) bool {
 	shut := 0
 	for axis, step := range d {
-		if step != 0 && a.holds(c.x, c.y, c.z, sculkSides[axis][(step+1)/2], block.Full) {
-			shut++
+		if step != 0 {
+			if side := sculkSides[axis][(step+1)/2]; s.shuts(a, c.x+sideSteps[side][0], c.y+sideSteps[side][1], c.z+sideSteps[side][2], side) {
+				shut++
+			}
 		}
 	}
 	return shut < 2
@@ -318,6 +330,17 @@ func (s *sculkPatch) turns(a *Area, x, y, z int32, sides veinSides) bool {
 	for ; sides != 0; sides &= sides - 1 {
 		d := sideSteps[bits.TrailingZeros8(uint8(sides))]
 		if s.clings[a.Get(x+d[0], y+d[1], z+d[2])]&sculkTurns != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// lured reports whether at one of these sides of a place is a block that a charge goes to.
+func (s *sculkPatch) lured(a *Area, x, y, z int32, sides veinSides) bool {
+	for ; sides != 0; sides &= sides - 1 {
+		d := sideSteps[bits.TrailingZeros8(uint8(sides))]
+		if s.lures.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
 			return true
 		}
 	}
@@ -339,20 +362,20 @@ func (s *sculkPatch) turn(a *Area, c *sculkCharge, side geom.Face) {
 	}
 }
 
-// edge puts veins around a block of sculk, as if one had faced it from each open side. At the place where the charge stands the other sides
-// stay as they are.
+// edge puts veins around a block of sculk, as if one had faced it from each open side, which is one without a whole side of another block. At
+// the place where the charge stands the other sides stay as they are.
 func (s *sculkPatch) edge(a *Area, x, y, z int32, charge [3]int32) {
 	for e := range geom.Face(6) {
 		d, back := sideSteps[e], block.Opposite(e)
 		px, py, pz := x+d[0], y+d[1], z+d[2]
-		if !s.open(a, px, py, pz) {
+		if s.shuts(a, px, py, pz, e) {
 			continue
 		}
 		for f := range geom.Face(6) {
 			if f == e || f == back {
 				continue
 			}
-			if charge == [3]int32{px, py, pz} || !s.cling(a, px, py, pz, f) {
+			if charge == [3]int32{px, py, pz} || !s.cling(a, px, py, pz, f) { // no vein clings in the place of another block
 				d := sideSteps[f]
 				s.cling(a, px+d[0], py+d[1], pz+d[2], back)
 			}
@@ -361,6 +384,7 @@ func (s *sculkPatch) edge(a *Area, x, y, z int32, charge [3]int32) {
 }
 
 // spread lets a vein grow on from one of its sides: in each direction to another side of its own place, or else straight on, or else around the edge.
+// It comes past a block that is not whole there (seen twice; that the side towards the vein decides, as in edge, is not measured).
 func (s *sculkPatch) spread(a *Area, x, y, z int32, side geom.Face) {
 	at := sideSteps[side]
 	for f := range geom.Face(6) {
@@ -369,7 +393,7 @@ func (s *sculkPatch) spread(a *Area, x, y, z int32, side geom.Face) {
 		}
 		d := sideSteps[f]
 		px, py, pz := x+d[0], y+d[1], z+d[2]
-		if !s.open(a, px, py, pz) || s.cling(a, px, py, pz, side) {
+		if s.shuts(a, px, py, pz, f) || s.cling(a, px, py, pz, side) {
 			continue
 		}
 		s.cling(a, px+at[0], py+at[1], pz+at[2], block.Opposite(f))
@@ -401,6 +425,16 @@ func (s *sculkPatch) solidAround(a *Area, x, y, z int32) (l veinSides) {
 	return l
 }
 
+// besideWhole reports whether one of the blocks around a place fills its whole place. A whole side alone is not enough for a patch to begin.
+func (s *sculkPatch) besideWhole(a *Area, x, y, z int32) bool {
+	for _, d := range sideSteps {
+		if s.whole.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *sculkPatch) besideSculk(a *Area, x, y, z int32) bool {
 	for _, d := range sideSteps {
 		if s.clings[a.Get(x+d[0], y+d[1], z+d[2])]&sculkItself != 0 {
@@ -408,6 +442,11 @@ func (s *sculkPatch) besideSculk(a *Area, x, y, z int32) bool {
 		}
 	}
 	return false
+}
+
+// shuts reports whether the block at a place has a whole side towards the one before it, for who comes in a direction.
+func (s *sculkPatch) shuts(a *Area, x, y, z int32, way geom.Face) bool {
+	return s.shut[a.Get(x, y, z)]>>way&1 != 0
 }
 
 // open reports whether a vein could be at a place, which also holds where one is.

@@ -1,6 +1,8 @@
 package feature
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -70,5 +72,29 @@ func TestEmptyTrapezoid(t *testing.T) {
 	same.Consume(2)
 	if got, want := r.Int(), same.Int(); got != want {
 		t.Errorf("the next number is %d, want %d", got, want)
+	}
+}
+
+// Sand and gravel beside a tree are looked at again, and a path only when something comes to lie on it (world lab_jigwait of the oracle).
+func TestGroundBesideTreesWakes(t *testing.T) {
+	f, a, parse := grove(t)
+	a.Set(9, 69, 8, parse("sand"))      // below a leaf
+	a.Set(10, 70, 9, parse("gravel"))   // beside the log
+	a.Set(8, 69, 8, parse("dirt_path")) // below a leaf
+	a.Set(10, 71, 8, parse("farmland")) // above the log
+	a.Set(7, 69, 8, parse("dirt"))
+	a.Set(5, 68, 8, parse("sand")) // two below a leaf
+	a.grown.mark()
+	a.countLeaves()
+	a.settle()
+	got := map[string]bool{}
+	for _, k := range a.chunk(8, 8).Ticks {
+		if name := string(f.Data.Blocks[k.Kind].Key); !k.Fluid && name != "minecraft:oak_leaves" {
+			got[fmt.Sprint(strings.TrimPrefix(name, "minecraft:"), " ", k.X, " ", k.Y, " ", k.Z, " ", k.Delay)] = true
+		}
+	}
+	want := map[string]bool{"sand 9 69 8 0": true, "gravel 10 70 9 0": true, "dirt_path 8 69 8 0": true}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("these wake up: %v, want %v", got, want)
 	}
 }
