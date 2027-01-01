@@ -106,13 +106,9 @@ func (x *CopperGolem) save(_ *Entities, c *nbt.Compound) {
 	c.Put("weather_state", copperGolemWeathers[x.Weather]).Put("next_weather_age", x.Older)
 }
 
-// renewed lets it finish what it does at a chest, which nobody else would shut.
-func (x *CopperGolem) renewed(_ *Entities, was nature) nature {
-	if old, ok := was.(*CopperGolem); ok {
-		old.Weather, old.Older = x.Weather, x.Older
-		return old
-	}
-	return x
+func (x *CopperGolem) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*CopperGolem)
+	x.Weather, x.Older = f.Weather, f.Older
 }
 
 func (x *CopperGolem) show(s *Entities, e *entity.Entity) {

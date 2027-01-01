@@ -36,7 +36,7 @@ const (
 	napGap      = 20 // ticks between two looks of one that dozes at what is around it
 	halfPlayer  = 0.3
 	widestDozer = 16 // blocks, half of the largest slime at most
-	frightened  = 20 // ticks that a villager stays awake because of a monster
+	frightened  = 40 // ticks that a villager stays awake because of a monster
 )
 
 func (s *Entities) readHerds() {

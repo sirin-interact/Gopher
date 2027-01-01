@@ -46,6 +46,8 @@ func (x *Tadpole) save(_ *Entities, c *nbt.Compound) {
 	note(c, "Age", x.Age, x.Age == 0)
 }
 
+func (x *Tadpole) rereads(_ *Entities, fresh nature) { x.Age = fresh.(*Tadpole).Age }
+
 func (x *Tadpole) show(s *Entities, e *entity.Entity) {
 	locked, _ := e.Extra.Bool("AgeLocked")
 	e.Switch(s.Types.Of(e.Type, "Tadpole", "AGE_LOCKED"), locked)

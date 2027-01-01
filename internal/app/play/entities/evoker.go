@@ -62,6 +62,11 @@ func (x *Caster) save(s *Entities, c *nbt.Compound) {
 	c.Put("SpellTicks", x.Ticks)
 }
 
+func (x *Caster) rereads(s *Entities, fresh nature) {
+	x.Raider.rereads(s, fresh)
+	x.Ticks = fresh.(*Caster).Ticks
+}
+
 func (x *Caster) show(s *Entities, e *entity.Entity) {
 	x.Raider.show(s, e)
 	code := int8(0)

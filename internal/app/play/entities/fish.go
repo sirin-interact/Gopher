@@ -53,6 +53,7 @@ func (*School) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*School) save(*Entities, *nbt.Compound) {}
 
 func (*School) show(*Entities, *entity.Entity) {}
+func (*School) rereads(*Entities, nature)      {}
 
 func schoolIn(m *Mob) *School {
 	if x, ok := m.Nature.(schooling); ok {
@@ -236,6 +237,8 @@ func (x *Salmon) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Salmon) save(_ *Entities, c *nbt.Compound) { c.Put("type", salmonSizes[x.Size].name) }
 
+func (x *Salmon) rereads(_ *Entities, fresh nature) { x.Size = fresh.(*Salmon).Size }
+
 func (x *Salmon) show(s *Entities, e *entity.Entity) { s.mark(e, "Salmon", "DATA_TYPE", x.Size) }
 
 func salmons() *species {
@@ -283,6 +286,8 @@ func (x *TropicalFish) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *TropicalFish) save(_ *Entities, c *nbt.Compound) { c.Put("Variant", x.Variant) }
+
+func (x *TropicalFish) rereads(_ *Entities, fresh nature) { x.Variant = fresh.(*TropicalFish).Variant }
 
 func (x *TropicalFish) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "TropicalFish", "DATA_ID_TYPE_VARIANT", x.Variant)

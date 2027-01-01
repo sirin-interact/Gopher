@@ -69,7 +69,7 @@ func TestRewrittenMobsForgetWhatTheyPlanned(t *testing.T) {
 	equal(t, "deeds of the old one", did, 0)
 }
 
-func TestHitsMissTheRewritten(t *testing.T) {
+func TestHitsCountForTheRewritten(t *testing.T) {
 	x := &intruder{}
 	b := newMeadow(t, func(e *Env) { e.Listener = x })
 	e, _ := b.put("zombie", 0.5, 64, 0.5)
@@ -78,9 +78,10 @@ func TestHitsMissTheRewritten(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	equal(t, "hits", b.Hurt(e, b.Damage(Killed), 1000), false)
-	equal(t, "health", LivingOf(e).Health, float32(7))
-	equal(t, "alive", alive(e), true)
+	equal(t, "hits", b.Hurt(e, b.Damage(Killed), 3), true)
+	equal(t, "health", LivingOf(e).Health, float32(4))
+	equal(t, "kills", b.Hurt(e, b.Damage(Killed), 1000), true)
+	equal(t, "is dead", LivingOf(e).Dead(), true)
 }
 
 func TestKilledByTheWayDiesOnce(t *testing.T) {
@@ -841,14 +842,15 @@ func TestWhatTheDeadCarryIsThereOnce(t *testing.T) {
 				refuses         bool
 				ground, carried int32
 			}{
-				"is left alone":              {func(*entity.Entity) {}, false, 1, 0},
-				"is taken away":              {func(e *entity.Entity) { b.Vanish(e) }, false, 1, 0},
-				"lives on":                   {func(e *entity.Entity) { b.SetHealth(e, 5) }, false, 1, 0},
-				"lives on and dies again":    {func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) }, false, 1, 0},
-				"dies twice":                 {func(e *entity.Entity) { b.Kill(e) }, false, 1, 0},
-				"is rewritten":               {func(e *entity.Entity) { _ = b.Rewrite(e, b.Save(e).Put("Silent", int8(1))) }, false, 1, 0},
-				"may not die":                {func(*entity.Entity) {}, true, 0, 1},
-				"may not die, but goes away": {func(e *entity.Entity) { b.Vanish(e) }, true, 0, 0},
+				"is left alone":                         {func(*entity.Entity) {}, false, 1, 0},
+				"is taken away":                         {func(e *entity.Entity) { b.Vanish(e) }, false, 1, 0},
+				"lives on":                              {func(e *entity.Entity) { b.SetHealth(e, 5) }, false, 1, 0},
+				"lives on and dies again":               {func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) }, false, 1, 0},
+				"dies twice":                            {func(e *entity.Entity) { b.Kill(e) }, false, 1, 0},
+				"is rewritten, lives on and dies again": {func(e *entity.Entity) { _ = b.Rewrite(e, b.Save(e)); b.SetHealth(e, 5); b.Kill(e) }, false, 1, 0},
+				"is rewritten":                          {func(e *entity.Entity) { _ = b.Rewrite(e, b.Save(e).Put("Silent", int8(1))) }, false, 1, 0},
+				"may not die":                           {func(*entity.Entity) {}, true, 0, 1},
+				"may not die, but goes away":            {func(e *entity.Entity) { b.Vanish(e) }, true, 0, 0},
 			} {
 				e, m := b.put(name, 0.5, 64, 0.5)
 				want := map[string]int32{}

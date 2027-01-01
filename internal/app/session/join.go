@@ -162,7 +162,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.sendRights()
 	former := s.lastName(p)
 	s.opt.Game.Join(p.body, a.At)
-	p.arrive()
+	p.arrive(p.body.Body, 0)
 	p.entering = false
 	if part := p.parting; part != nil {
 		p.parting = nil
@@ -235,14 +235,15 @@ func (p *Player) sendRights() {
 	}
 }
 
-// arrive tells the client what it needs in a new level before chunks can follow.
-func (p *Player) arrive() {
+// arrive tells the client what it needs in a new level before chunks can follow. The client adds the relative numbers of its place to
+// those of the old body.
+func (p *Player) arrive(old entity.Body, relative int32) {
 	p.viewer.Enter(p.level)
-	p.settle()
+	p.settle(old, relative)
 }
 
 // settle gives a new player object of the client its place and everything that belongs to it.
-func (p *Player) settle() {
+func (p *Player) settle(old entity.Body, relative int32) {
 	own := p.s.opt.Game.Own(p.body, nil)
 	if p.gone {
 		return // a plugin has heard of a window that closes
@@ -254,7 +255,7 @@ func (p *Player) settle() {
 		p.viewer.Send(&out.EntityData{ID: int32(p.body.ID), Type: p.body.Type, Fields: fields})
 	}
 	p.walk.reset(p)
-	p.place(p.body.Body.Pos, p.body.Body.Rot, 0)
+	p.placeFrom(old, p.body.Body.Pos, p.body.Body.Rot, relative)
 	for _, m := range p.s.opt.Worlds.Scene(p.level, nil) {
 		p.viewer.Send(m)
 	}
@@ -284,6 +285,7 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	}
 	p.s.opt.Game.Free(p.body)
 	p.viewer.Leave()
+	old, from := p.body.Body, p.level
 	// A listener may move the player again or kick it before Move returns.
 	p.publishWorld(-1)
 	p.s.leaveLevel(p)
@@ -293,6 +295,7 @@ func (p *Player) Respawn(to Place, keep uint8) {
 		return // whoever heard of it has kicked the player
 	}
 	if p.level != there || there != to.Level { // or has sent it elsewhere
+		to.Relative = 0
 		p.viewer.Leave()
 		if p.level != there {
 			p.s.leaveLevel(p)
@@ -301,7 +304,10 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	}
 	p.publishWorld(int32(p.level.Index))
 	if p.spawn(keep) {
-		p.arrive()
+		p.arrive(old, to.Relative)
+	}
+	if p.level != from && !p.gone {
+		p.s.events.Changed(p, from)
 	}
 }
 

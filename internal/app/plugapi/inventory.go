@@ -667,16 +667,19 @@ const (
 	chestSize  = 27
 )
 
-// InvViewers returns the players who look at an inventory now.
+// InvViewers returns the players who look at an inventory now, also those whose window is just opening: plugins count them in InventoryOpenEvent.
 func (o ops) InvViewers(id int32) ([]int32, error) {
 	x, err := o.api.shelf(id)
 	if err != nil {
 		return nil, err
 	}
+	shows := func(w *container.Window) bool {
+		return w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) || x.mount != nil && w.MountID() == idOf(x.mount.beast)
+	}
 	var list []int32
 	for _, s := range o.api.game.Sessions.Players() {
-		w := o.api.game.Screen(bodyOf(s)).Window()
-		if w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) || x.mount != nil && w.MountID() == idOf(x.mount.beast) {
+		p := o.api.peers.find(idOf(s.Body()))
+		if shows(o.api.game.Screen(bodyOf(s)).Window()) || p != nil && p.opening != nil && shows(p.opening) {
 			list = append(list, idOf(s.Body()))
 		}
 	}

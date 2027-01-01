@@ -1213,7 +1213,7 @@ func TestDolphinJumps(t *testing.T) {
 			b.seaGo(e, 0.5, 62.6, 0.5) // it is not to jump ashore
 		}
 		high = max(high, e.Body.Pos.Y)
-		return high > 64.5
+		return high > 64.5 && len(b.soundsOf("entity.dolphin.jump")) > 0 // it also leaps, without a sound
 	})
 	jumps := b.soundsOf("entity.dolphin.jump")
 	equal(t, "jumps with a sound", len(jumps) > 0, true)
@@ -1246,6 +1246,13 @@ func TestDolphinLeaps(t *testing.T) {
 				t.Fatal("it leaps while it swims somewhere")
 			}
 		}
+		e.SetFlag(b.known.mobFlags, mobAngry, true)
+		for n := 0; !leap.begin(th); n++ {
+			if n > 1000 {
+				t.Fatal("it does not leap out of a fight")
+			}
+		}
+		e.SetFlag(b.known.mobFlags, mobAngry, false)
 	}
 	for _, c := range []struct {
 		up    float64
@@ -1287,6 +1294,47 @@ func TestDolphinInBubbles(t *testing.T) {
 	equal(t, "air", m.Air, int32(dolphinLungs))
 }
 
+// An angry dolphin goes on swimming around, and only fights in between.
+func TestDolphinFightsInBetween(t *testing.T) {
+	b, p := seaLab(t, "26.4.1")
+	b.blocks.Fill(-9, 50, -9, 9, 69, 9, "stone")
+	b.blocks.Fill(-8, 54, -8, 8, 63, 8, "water")
+	e, m := b.put("dolphin", 0.5, 56, 0.5)
+	b.seaGo(p.Entity, 0.5, 59, 0.5)
+	b.Hurt(e, b.seaBlow(p.Entity), 1)
+	fights, begun, was := 0, 0, false
+	for range 3000 {
+		p.Health, m.Air = 20, dolphinLungs
+		b.pass(1)
+		on := e.Flag(b.known.mobFlags, mobAngry)
+		fights += int(switched(on))
+		begun += int(switched(on && !was))
+		was = on
+	}
+	equal(t, "is angry with", m.mind.target, p.ID)
+	if fights < 60 || fights > 750 || begun < 10 || begun > 80 {
+		t.Errorf("fights %d times, %d of 3000 ticks", begun, fights)
+	}
+}
+
+// TestDolphinsGlanceAround has a dolphin that swims about alone.
+func TestDolphinsGlanceAround(t *testing.T) {
+	b, _ := seaLab(t, "26.4.1")
+	e, m := b.put("dolphin", 0.5, 62, 0.5)
+	glances := 0
+	for range 6000 {
+		if b.pass(1); math.Hypot(e.Body.Pos.X, e.Body.Pos.Z) > 8 {
+			b.seaGo(e, 0.5, 62, 0.5)
+		}
+		if m.mind.looking > 0 && m.mind.watch == 0 {
+			glances++
+		}
+	}
+	if glances < 50 {
+		t.Errorf("it looks aside in %d ticks", glances)
+	}
+}
+
 func TestDolphinPodStrikesBack(t *testing.T) {
 	for _, v := range versions {
 		for _, kills := range []bool{false, true} {
@@ -1314,7 +1362,7 @@ func TestDolphinPodStrikesBack(t *testing.T) {
 			equal(t, v+": how many are angry", angry, map[bool]int{false: 3, true: 0}[kills])
 			equal(t, "a baby", baby.mind.target, map[bool]entity.ID{false: p.ID}[kills])
 			if !kills {
-				b.until("the player is hurt", 200, func() bool { return p.Health < 20 })
+				b.until("the player is hurt", 4000, func() bool { return p.Health < 20 })
 			}
 		}
 	}

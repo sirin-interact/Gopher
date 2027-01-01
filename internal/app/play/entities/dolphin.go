@@ -103,6 +103,11 @@ func (x *Dolphin) save(_ *Entities, c *nbt.Compound) {
 	note(c, "GotFish", switched(x.GotFish), !x.GotFish)
 }
 
+func (x *Dolphin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Dolphin)
+	x.Moistness, x.GotFish = f.Moistness, f.GotFish
+}
+
 func (x *Dolphin) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Dolphin", "GOT_FISH", x.GotFish)
 	s.mark(e, "Dolphin", "MOISTNESS_LEVEL", x.Moistness)
@@ -112,8 +117,8 @@ func dolphin() *species {
 	return &species{
 		hunts: []goal{strikesBack(1, true)},
 		goals: []goal{
-			dolphinBreathes(0), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil),
-			dolphinEscorts(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, 1, dolphinStrolls), watches(10, 6),
+			dolphinBreathes(0), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3),
+			dolphinEscorts(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, 1, dolphinStrolls), fights(9, 1.2, nil), watches(11, 6), glances(11),
 		},
 		costs: path.Wet, voice: "dolphin", loud: 1, calls: 120, worth: 1, act: dolphinActs, nature: func() nature { return &Dolphin{Moistness: dolphinMoist} },
 		hit: func(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {
@@ -443,12 +448,13 @@ func dolphinEscorts(rank int8) goal {
 	}, end: halts}
 }
 
-// dolphinLeaps lets a dolphin that swims nowhere jump out of the water where there is water again behind it. It jumps along the rows of blocks,
-// and dives until its nose is level.
+// dolphinLeaps lets a dolphin that swims nowhere, or only after somebody whom it bites, jump out of the water where there is water again
+// behind it. It jumps along the rows of blocks, and dives until its nose is level.
 func dolphinLeaps(rank int8) goal {
 	return goal{name: "dolphin_jump", rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
 		b := t.b
-		if t.m.fluids.Water <= 0 || t.walking() || t.m.mind.dice.below(dolphinJumps) != 0 {
+		goes := t.walking() && !t.e.Flag(t.w.s.known.mobFlags, mobAngry)
+		if t.m.fluids.Water <= 0 || goes || t.m.mind.dice.below(dolphinJumps) != 0 {
 			return false
 		}
 		sin, cos := math.Sincos(math.Round(float64(b.Rot.Yaw)/90) * math.Pi / 2)
@@ -492,7 +498,7 @@ func (t *thought) dolphinClear(p geom.BlockPos) bool {
 func dolphinLearnsToPlay(k *species, data int32) {
 	at, g := slices.IndexFunc(k.goals, func(g goal) bool { return g.rank > 5 }), dolphinPlays(5)
 	if data > dolphinEagerly {
-		at, g = len(k.goals)-1, dolphinPlays(9)
+		at, g = len(k.goals)-2, dolphinPlays(10)
 	}
 	k.goals = slices.Insert(k.goals, at, g)
 }

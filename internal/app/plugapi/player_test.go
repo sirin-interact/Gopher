@@ -108,7 +108,7 @@ func TestPlayers(t *testing.T) {
 		if want := []string{"time 6000 true", "own time", "rain true", "own weather"}; !slices.Equal(r.ether.private, want) {
 			t.Errorf("the sky of the player: %q", r.ether.private)
 		}
-		if at, err := core.PlayerRespawnAt(c.id); at != nil || err != nil {
+		if at, err := core.PlayerRespawnAt(c.id, false); at != nil || err != nil {
 			t.Errorf("home %+v, %v", at, err)
 		}
 		book := item.Stack{Item: r.item("minecraft:written_book"), Count: 1}

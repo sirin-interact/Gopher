@@ -116,13 +116,11 @@ func (x *Sniffer) save(_ *Entities, c *nbt.Compound) {
 	farmRemembers(c, snifferExplored, nbt.NewCompound().Put("value", list))
 }
 
-// renewed lets it go on with its search, of which no file knows.
-func (x *Sniffer) renewed(_ *Entities, was nature) nature {
-	if old, ok := was.(*Sniffer); ok {
-		old.wait, old.dug = x.wait, x.dug
-		return old
+func (x *Sniffer) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Sniffer)
+	if x.dug = f.dug; !x.found { // while it has, files say how long it waits afterwards
+		x.wait = f.wait
 	}
-	return x
 }
 
 func (x *Sniffer) show(s *Entities, e *entity.Entity) {
