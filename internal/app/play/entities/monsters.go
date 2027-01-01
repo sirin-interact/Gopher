@@ -411,13 +411,20 @@ func (t *thought) squash() {
 	}
 }
 
-// rams hurts others than players only where a jump has brought a slime into them.
+// rams hurts others than players only where a jump has brought a slime into them: its prey, and iron golems also when it is after somebody
+// else or in their team.
 func (t *thought) rams() {
-	o := t.prey()
-	if o == nil || t.m.Dead() || LivingOf(o) == nil || o.Vehicle == t.e.ID || t.player(o.ID) != nil {
+	if t.m.Dead() {
 		return
 	}
-	if entity.Overlap(t.b.Box(), o.Body.Box()) {
+	touches := func(o *entity.Entity, l *Living) bool {
+		return l != nil && o.Vehicle != t.e.ID && t.player(o.ID) == nil && entity.Overlap(t.b.Box(), o.Body.Box())
+	}
+	o := t.prey()
+	if o == nil || !touches(o, LivingOf(o)) {
+		o = t.closestOf(t.w.s.classes["IronGolem"], 1, 1, func(o *entity.Entity, m *Mob) bool { return touches(o, &m.Living) })
+	}
+	if o != nil {
 		t.plan(deed{do: hits, other: o.ID})
 	}
 }
