@@ -248,8 +248,9 @@ func TestFrostStays(t *testing.T) {
 	melts := func(change func(*Settings)) (ticks int) {
 		s := newScene(t, func(e *Env) { e.Settings = decided(change) }).floor()
 		for i := range int32(27) {
-			s.put(p3(i%3, 1+i/3%3, i/9), "frosted_ice")
+			s.raw(p3(i%3, 1+i/3%3, i/9), "frosted_ice")
 		}
+		placedFrost(s.l, p3(1, 2, 1), s.l.get(p3(1, 2, 1)), block.Air, false) // the others wait for nothing and stay
 		for ; ticks < 3000 && s.name(p3(1, 2, 1)) == "frosted_ice"; ticks++ {
 			s.run(1)
 		}

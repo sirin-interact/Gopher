@@ -100,7 +100,7 @@ func (s *Server) closeLevel() (steps []func() error) {
 // disablePlugins gives up, and kills the host, when the limit is reached or a second signal arrives. It is false when plugins had no chance to
 // save what they know.
 func (s *Server) disablePlugins(limit time.Duration) bool {
-	if !s.loaded {
+	if !s.loaded || s.guard.state.Load() == hostLost { // nothing is left that they know
 		return true
 	}
 	inHandler := s.host.Health().Baton

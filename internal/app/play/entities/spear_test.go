@@ -238,3 +238,39 @@ func TestChargesReachAsFarAsTheyGo(t *testing.T) {
 		equal(t, "a higher base", fmt.Sprint(charge(spear, 0.5, 0, false)), "[{7 18} {2 18}]")
 	}
 }
+
+// In the official 1.21.11 and 26.4.1 the ten ticks begin with the first tick in which somebody is in reach, also of a player who stands.
+func TestSlowTouchesOfSpears(t *testing.T) {
+	for _, stands := range []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.SetMode(p, Creative)
+		b.hold(p, "netherite_spear", 1)
+		b.Look(p.Entity, geom.Rot{})
+		_, m := b.put("husk", 0.5, 64, 6.5)
+		m.Still = true
+		var touches []int32
+		b.UseItem(p, false)
+		for range 20 + stands {
+			b.pass(1)
+			if c := p.touched; touches == nil && len(c) > 0 {
+				touches = append(touches, p.using.ticks)
+			}
+		}
+		if touches == nil {
+			t.Fatal("the husk is out of reach")
+		}
+		equal(t, "the first touch", touches[0], 9) // the delay is 8
+		for range 14 {
+			was := m.Health
+			b.Walk(p, geom.Vec3{X: 0.5, Y: 64, Z: p.Body.Pos.Z + 0.3}, true)
+			if b.pass(1); m.Health < was {
+				touches = append(touches, p.using.ticks)
+				break
+			}
+		}
+		if len(touches) != 2 || (touches[1]-touches[0])%10 != 0 {
+			t.Errorf("after %d more ticks: touched and hit at %v", stands, touches)
+		}
+	}
+}
