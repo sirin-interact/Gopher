@@ -513,12 +513,21 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public Location getLocation() {
-        return Places.toJava(place());
+        return here(Places.toJava(place()));
     }
 
     @Override
     public Location getLocation(Location target) {
-        return target == null ? null : Places.into(target, place());
+        return target == null ? null : here(Places.into(target, place()));
+    }
+
+    /** Whoever has gone with a world was in that one, although nobody finds it by its number any more. */
+    private Location here(Location at) {
+        World former = lastWorld;
+        if (former != null && at.getWorld() == null) {
+            at.setWorld(former);
+        }
+        return at;
     }
 
     @Override
