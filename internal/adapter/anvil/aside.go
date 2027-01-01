@@ -133,6 +133,19 @@ func (a *aside) leave(d key.Key) {
 	a.looked.Delete(d)
 }
 
+// nothingAside returns an error while a dimension has anything aside, or may have, also what this server has not looked at.
+func (s *Store) nothingAside(d key.Key) error {
+	if s.aside.dir == "" {
+		return nil
+	}
+	dir := s.aside.file(area{dim: d}, regionDir).dir
+	names, err := s.files.disk.list(dir)
+	if err == nil && len(names) > 0 {
+		err = fmt.Errorf("%s still has chunks that were saved since save-off", dir)
+	}
+	return err
+}
+
 // Hold leaves the files of a dimension as they are from now on, or no longer. What is saved meanwhile is kept aside until Return.
 func (s *Store) Hold(d *world.Dimension, on bool) {
 	if on && s.aside.dir != "" {
