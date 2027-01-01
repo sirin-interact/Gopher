@@ -89,22 +89,22 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 
 // occasion describes a happening to conditions.
 func (s *Service) occasion(st *state, h *Happening) *occasion {
-	p, at := st.p, st.p.Body.Pos
-	x := &occasion{what: h, entity: s.being(h.Entity, at), partner: s.being(h.Partner, at), child: s.being(h.Child, at)}
-	x.Rand, x.Tool, x.State, x.This, x.At = s.env.Rand, h.Item, h.State, s.being(p.Entity, at), command.BlockAt(at)
-	if l := s.env.Entities().Level(p.Entity); l != nil {
+	p, l, at := st.p, s.env.Entities().Level(st.p.Entity), st.p.Body.Pos
+	x := &occasion{what: h, entity: s.being(h.Entity, l, at), partner: s.being(h.Partner, l, at), child: s.being(h.Child, l, at)}
+	x.Rand, x.Tool, x.State, x.This, x.At = s.env.Rand, h.Item, h.State, s.being(p.Entity, l, at), command.BlockAt(at)
+	if l != nil {
 		s.locate(&x.Context, l)
 	}
 	if h.At != nil {
 		x.At = *h.At
 	}
 	for _, e := range h.Victims {
-		x.victims = append(x.victims, s.being(e, at))
+		x.victims = append(x.victims, s.being(e, l, at))
 	}
 	if d := h.Source; d != nil {
-		x.Damage, x.DamageType, x.Attacker = true, d.Type, s.being(d.By, at)
+		x.Damage, x.DamageType, x.Attacker = true, d.Type, s.being(d.By, l, at)
 		if x.Direct = x.Attacker; d.Direct != nil {
-			x.Direct = s.being(d.Direct, at)
+			x.Direct = s.being(d.Direct, l, at)
 		}
 	}
 	if s.env.Effect != nil {

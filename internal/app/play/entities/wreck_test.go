@@ -146,7 +146,7 @@ func TestVesselsBurn(t *testing.T) {
 		cart, boat := burning("minecart", -6.5), burning("oak_boat", 6.5)
 		b.pass(1)
 		equal(t, "the client sees fire", [2]bool{cart.Flag(b.known.flags, flagBurning), boat.Flag(b.known.flags, flagBurning)}, [2]bool{false, true})
-		equal(t, "burn", [2]bool{(subject{b.Entities, cart}).Flag("is_on_fire"), (subject{b.Entities, boat}).Flag("is_on_fire")}, [2]bool{true, true})
+		equal(t, "burn", [2]bool{b.About(cart).Flag("is_on_fire"), b.About(boat).Flag("is_on_fire")}, [2]bool{true, true})
 		b.pass(5)
 		equal(t, "cracks after the first damage", boat.Logic.(*Boat).Damage, float32(10))
 		saved, _ := b.Save(cart).Int32("Fire")
@@ -169,7 +169,7 @@ func TestVesselsBurn(t *testing.T) {
 				b.pass(1)
 				equal(t, kind+" burns in "+block, Fire(e), 0)
 				equal(t, kind+" is heard in "+block, b.heard("minecraft:entity.generic.extinguish_fire"), 1)
-				equal(t, kind+" in "+block+" is on fire", (subject{b.Entities, e}).Flag("is_on_fire"), false)
+				equal(t, kind+" in "+block+" is on fire", b.About(e).Flag("is_on_fire"), false)
 				b.exit(e, entity.Discarded)
 			}
 			left := 0

@@ -179,7 +179,7 @@ func (c *Commands) occasions(compute *command.Node, amounts func(at *command.Nod
 		e, err := c.entity(src, line, "computeTarget")
 		x := c.occasion(src, src.Pos)
 		if err == nil && c.env.Subject != nil {
-			x.Target = seenFrom(src.Pos, c.env.Subject(e))
+			x.Target = seenFrom(x.World, src.Pos, c.env.Subject(e))
 		}
 		return x, err
 	}
