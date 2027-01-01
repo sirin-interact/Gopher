@@ -158,6 +158,8 @@ func (f *ore) reachesGround(a *Area, x, y, z int32) bool {
 const (
 	maxOre  = 64
 	oreWide = 40 // no blob reaches over a box of so many blocks
+
+	ballWide = 16 // and no ball of it over so many: the largest is 9 blocks thick
 )
 
 type ball struct{ x, y, z, r float64 }
@@ -188,27 +190,37 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 		qa, qb := int32(math.Floor(c.z-c.r))-z0, int32(math.Floor(c.z+c.r))-z0
 		xa, xb, za, zb = min(xa, pa), max(xb, pb), min(za, qa), max(zb, qb)
 		ya, yb := int32(math.Floor(c.y-c.r)), int32(math.Floor(c.y+c.r))
+		// A block lies in the ball when the squares of how far it is along each axis, in parts of the radius, add up to less than 1. They are worked out once for all columns.
+		var deep, tall [ballWide]float64
+		for i := range deep[:min(qb-qa+1, ballWide)] {
+			w := (float64(qa+int32(i)+z0) + 0.5 - c.z) / c.r
+			deep[i] = w * w
+		}
+		for i := range tall[:min(yb-ya+1, ballWide)] {
+			v := (float64(ya+int32(i)) + 0.5 - c.y) / c.r
+			tall[i] = v * v
+		}
 		for p := pa; p <= pb; p++ {
 			u := (float64(p+x0) + 0.5 - c.x) / c.r
 			u *= u
 			if u >= 1 {
 				continue
 			}
-			for q := qa; q <= qb; q++ {
-				w := (float64(q+z0) + 0.5 - c.z) / c.r
-				w *= w
-				if u+w >= 1 {
+			columns := b.columns[p*oreWide+qa:][:qb-qa+1]
+			for q := range columns {
+				flat := u + deep[q&(ballWide-1)]
+				if flat >= 1 {
 					continue // the column lies beside the ball, at every height
 				}
-				lo, hi := ya, yb
-				for lo <= hi && !inside(lo, u+w, c.y, c.r) {
+				lo, hi := int32(0), yb-ya
+				for lo <= hi && flat+tall[lo&(ballWide-1)] >= 1 {
 					lo++
 				}
-				for hi > lo && !inside(hi, u+w, c.y, c.r) {
+				for hi > lo && flat+tall[hi&(ballWide-1)] >= 1 {
 					hi--
 				}
 				if lo <= hi {
-					b.columns[p*oreWide+q] |= (1<<(hi-lo+1) - 1) << (lo - low)
+					columns[q] |= (1<<(hi-lo+1) - 1) << (ya + lo - low)
 				}
 			}
 		}
@@ -234,12 +246,6 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 		}
 	}
 	return some
-}
-
-// inside reports whether a block of a column lies in a ball. It is the test that the columns are built with, kept as it was.
-func inside(h int32, flat, y, r float64) bool {
-	v := (float64(h) + 0.5 - y) / r
-	return flat+v*v < 1
 }
 
 // put replaces a block by the first target that fits it.
