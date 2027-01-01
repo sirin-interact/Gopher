@@ -443,7 +443,7 @@ func typeOf(generator *nbt.Compound) string {
 }
 
 func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
-	if state := l.state(); state != nil {
+	if state := l.state(); state != nil && (l.own != nil || state.Spawn != geom.BlockPos{}) {
 		return state.Spawn, state.SpawnRot
 	}
 	return g.levels.info.Spawn, g.levels.info.SpawnRot

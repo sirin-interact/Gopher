@@ -168,6 +168,10 @@ func TestDimensionsHaveTheirOwnDifficulty(t *testing.T) {
 		if at := (realm{r.Game}).About(nether).Spawn; at != spawn {
 			t.Errorf("the spawn of the second is %v", at)
 		}
+		r.lands[1].apart.Spawn = geom.BlockPos{}
+		if first, second := (realm{r.Game}).About(main).Spawn, (realm{r.Game}).About(nether).Spawn; second != first {
+			t.Errorf("without one the spawn of the second is %v and not %v", second, first)
+		}
 		(Office{r.Game}).SetDifficulty(1)
 		want("after a change of all", 1, 1)
 		(spawns{r.Game}).SetWorldSpawn(nether, geom.BlockPos{X: 1}, geom.Rot{})

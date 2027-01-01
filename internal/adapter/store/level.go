@@ -390,7 +390,9 @@ func (l *Level) readApart(i *port.LevelInfo) error {
 		}
 		s := port.WorldState{Difficulty: i.Difficulty, Locked: i.Locked}
 		s.Begun, _ = data.Bool("initialized")
-		s.Spawn, s.SpawnRot = spawnIn(data)
+		if s.Spawn, s.SpawnRot = spawnIn(data); s.Spawn == (geom.BlockPos{}) {
+			s.Begun = false // the first versions of Gopher said so, and Paper then chooses none
+		}
 		if data.Has("Difficulty") || data.Has("difficulty_settings") {
 			if s.Difficulty, _, s.Locked = l.difficultyIn(data); l.o.Difficulty != nil {
 				s.Difficulty = i.Difficulty
@@ -551,8 +553,8 @@ func (l *Level) saveOverrides(dim key.Key, info *port.LevelInfo) error {
 	}
 	initialized, _ := info.Raw.Bool("initialized")
 	data.Put("game_time", info.GameTime)
-	if _, added := l.layout.added.of(dim); !added { // the others know it themselves
-		data.PutBool("initialized", initialized)
+	if dim == overworld || fresh { // the others know it themselves
+		data.PutBool("initialized", initialized && dim == overworld)
 	}
 	if fresh || dim == overworld {
 		spawn, _ := data.Compound("spawn")

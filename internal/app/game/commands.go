@@ -454,7 +454,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
 		s.publisher.Everywhere(l, s.spawnMessage(place))
 	case place.apart != nil: // nobody but plugins asks for it, because players begin in the first world
-		place.apart.Spawn, place.apart.SpawnRot = at, look
+		place.apart.Spawn, place.apart.SpawnRot, place.apart.Begun = at, look, true
 	case place == s.main():
 		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
 		if s.spawn != nil { // plugins hear of a world before its spawn is held
