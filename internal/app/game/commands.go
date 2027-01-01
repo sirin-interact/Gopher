@@ -191,7 +191,7 @@ func (p population) Advanced(who cmds.Player, advancement key.Key, criterion str
 
 func (p population) Save(e *entity.Entity) *nbt.Compound {
 	if who, ok := e.Logic.(*entities.Player); ok {
-		return p.entities.SavePlayer(who)
+		return p.entities.ShowVehicle(who, p.entities.SavePlayer(who))
 	}
 	return p.entities.Describe(e)
 }

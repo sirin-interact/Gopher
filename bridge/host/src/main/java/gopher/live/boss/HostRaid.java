@@ -125,13 +125,13 @@ public abstract class HostRaid implements Raid {
     }
 
     @Override
-    public int getTotalGroups() {
-        return now().integer("groups", 0);
+    public int getTotalGroups() { // with the wave that a stronger omen brings
+        return now().integer("waves", 0);
     }
 
     @Override
     public int getTotalWaves() {
-        return now().integer("waves", 0);
+        return now().integer("groups", 0);
     }
 
     public void setTotalWaves(int waves) {

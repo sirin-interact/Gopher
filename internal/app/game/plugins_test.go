@@ -58,6 +58,7 @@ func (*host) Disable() error                                               { ret
 func (*host) WorldRemoved(int32) error                                     { return nil }
 func (h *host) Generator(_, name, wanted string) (*string, error) {
 	h.lines = append(h.lines, wanted+" for "+name)
+	h.asks("the generator of " + name)
 	return h.under, nil
 }
 func (h *host) SignCommand(p int32, _ geom.BlockPos, _ bool, line string) (*string, error) {

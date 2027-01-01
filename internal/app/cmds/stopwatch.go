@@ -36,7 +36,7 @@ func (c *Commands) watches() *stopwatches {
 	saved, _ := file.Compound("stopwatches")
 	for name := range saved.All() {
 		ran, _ := saved.Int64(name)
-		d.began[key.Key(name)] = time.Now().Add(-time.Duration(max(ran, 0)) * time.Millisecond)
+		d.began[key.Key(name)] = c.since.Add(-time.Duration(max(ran, 0)) * time.Millisecond)
 	}
 	return d
 }
