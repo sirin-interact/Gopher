@@ -237,6 +237,7 @@ func TestComparator(t *testing.T) {
 	p.click(p3(2, 1, 0), geom.Up)
 	s.expect(p3(2, 1, 0), "comparator[mode=subtract]")
 	s.put(p3(2, 1, 1), "redstone_wire[power=0]")
+	s.put(p3(2, 1, 2), "target")
 	s.put(p3(2, 1, 2), "target[power=4]")
 	s.run(2)
 	s.expect(out, "redstone_wire[power=6]")
@@ -593,5 +594,51 @@ func TestTargetsTellHowWellTheyWereHit(t *testing.T) {
 	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.01, Y: 1.5}, arrow)
 	if want := []string{fmt.Sprint(true, arrow.ID, 15), fmt.Sprint(true, arrow.ID, 6), fmt.Sprint(true, arrow.ID, 1)}; !slices.Equal(told, want) {
 		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
+// Measured: a target that comes from elsewhere with power gives none and can be hit again.
+func TestTargetsLoseTheirPowerOnTheWay(t *testing.T) {
+	s := newScene(t).floor()
+	at, arrow := p3(1, 1, 0), s.crowd.add("arrow", geom.Vec3{})
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(at, "target")
+	s.put(p3(2, 1, 1), "redstone_lamp[lit=true]") // which goes out as soon as somebody tells it
+	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 1.5, Y: 1.5}, arrow)
+	s.expect(at, "target[power=15]")
+	s.put(p3(-1, 1, 0), "redstone_block")
+	s.run(5)
+	s.expect(p3(2, 1, 0), "target[power=0]")
+	s.run(8)
+	s.expect(p3(2, 1, 1), "redstone_lamp[lit=true]")
+	s.b.Strike(s.l.Level, p3(2, 1, 0), geom.North, geom.Vec3{X: 2.5, Y: 1.5}, arrow)
+	s.expect(p3(2, 1, 0), "target[power=15]")
+	s.put(p3(5, 1, 0), "target")
+	s.put(p3(5, 1, 0), "target[power=9]")
+	s.run(40)
+	s.expect(p3(5, 1, 0), "target[power=9]")
+}
+
+// Measured: a detector rail looks for a cart as soon as it lies, whatever power it brings along.
+func TestDetectorRailsLookForCartsWhereTheyLand(t *testing.T) {
+	for _, stays := range []bool{false, true} {
+		s := newScene(t).floor()
+		at, to := p3(1, 1, 0), p3(2, 1, 0)
+		s.put(p3(0, 1, 0), "piston[facing=east]")
+		s.put(at, "detector_rail")
+		cart := s.crowd.add("minecart", geom.Vec3{X: 1.5, Y: 1, Z: 0.5})
+		s.b.Inside(s.l.Level, cart)
+		s.expect(at, "detector_rail[powered=true]")
+		if cart.Body.Pos.X = 2.5; !stays {
+			s.crowd.Remove(s.l.Level, cart)
+		}
+		s.put(p3(-1, 1, 0), "redstone_block")
+		s.run(5)
+		s.expect(to, fmt.Sprintf("detector_rail[powered=%t]", stays))
+		if stays {
+			s.crowd.Remove(s.l.Level, cart)
+			s.run(25)
+			s.expect(to, "detector_rail[powered=false]")
+		}
 	}
 }

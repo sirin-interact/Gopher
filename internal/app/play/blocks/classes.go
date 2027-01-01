@@ -271,7 +271,7 @@ var classes = map[string]behavior{
 		place: placeAheadAny, shape: shapeObserver, tick: tickObserver, placed: placedObserver, removed: removedObserver,
 		power: observerPower, strong: observerPower, traits: observer,
 	},
-	"TargetBlock":           {power: targetPower, struck: struckTarget, tick: tickTarget},
+	"TargetBlock":           {placed: placedTarget, power: targetPower, struck: struckTarget, tick: tickTarget},
 	"DaylightDetectorBlock": {use: useDaylight, power: daylightPower, run: runDaylight},
 	"LightningRodBlock":     rod,
 	"TripWireBlock":         {place: placeTripwire, shape: shapeString, placed: placedString, removed: removedString, tick: tickString, inside: insideString, traits: tripwire},
