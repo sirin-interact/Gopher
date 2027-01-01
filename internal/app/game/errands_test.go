@@ -27,8 +27,8 @@ func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 			}
 		}
 		heard := func(x *client, what string) bool {
-			return has(x, func(m *out.PlayerChat) bool {
-				return m.Content == what && m.Target != nil && strings.Contains(plain(*m.Target), "Red")
+			return has(x, func(m *out.DisguisedChat) bool {
+				return m.Text.Value == what && m.Target != nil && strings.Contains(plain(*m.Target), "Red")
 			})
 		}
 		r.must("team add red Red")
