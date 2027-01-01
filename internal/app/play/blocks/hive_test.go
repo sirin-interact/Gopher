@@ -27,6 +27,32 @@ func (s *scene) enter(at pos, nectar bool, stays int32) bool {
 	return s.b.EnterHive(s.l.Level, at, nbt.NewCompound().Put("id", "minecraft:bee").PutBool("HasNectar", nectar), stays)
 }
 
+func TestLockedBeesStayYoungInHives(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, at := sceneOf(t, d, "minecraft:overworld").floor(), p3(2, 3, 2)
+		s.put(at, "bee_nest[facing=north]")
+		lock := func(locked, aged int32) int32 {
+			if s.data.Version.Protocol < 775 {
+				return aged
+			}
+			return locked
+		}
+		for _, c := range []struct {
+			age, want int32
+			locked    bool
+		}{{-5000, -4400, false}, {-100, 0, false}, {5000, 4400, false}, {-5000, lock(-5000, -4400), true}, {-100, lock(-100, 0), true}, {5000, lock(5000, 4400), true}} {
+			inside := nbt.NewCompound().Put("ticks_in_hive", int32(600))
+			bee := nbt.NewCompound().Put("id", "minecraft:bee").Put("Age", c.age)
+			if c.locked {
+				bee.PutBool("AgeLocked", true)
+			}
+			if got, _ := s.l.outOf(at, s.l.entity(at), inside, bee).Int32("Age"); got != c.want {
+				t.Errorf("a bee of age %d, locked %v, leaves with %d, want %d", c.age, c.locked, got, c.want)
+			}
+		}
+	})
+}
+
 func TestBeesMakeHoney(t *testing.T) {
 	eachHive(t, func(t *testing.T, s *scene, at pos) {
 		for i, want := range []bool{true, true, true, false} {
