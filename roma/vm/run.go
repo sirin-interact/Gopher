@@ -85,10 +85,21 @@ func (vm *VM) threadAt(tp uint64) *Thread {
 	return (*vm.running.Load())[*(*uint32)(vm.at(uint32(tp) + tpNumber))]
 }
 
-// nudge makes compiled code of a thread come to a safepoint: loops look at the flag, and methods at the limit of the stack.
-func (t *Thread) nudge() {
-	atomic.StoreUint32((*uint32)(t.VM.at(t.tp+tpFlag)), 1)
-	atomic.StoreUint32((*uint32)(t.VM.at(t.tp+tpLimit)), 0)
+// nudge makes compiled code come to a safepoint: loops look at the flag, and methods at the limit of the stack.
+// It does so for all threads that run, and reports whether there is one.
+func (vm *VM) nudge() bool {
+	h := &vm.threads
+	h.Lock() // so that no stack goes away meanwhile
+	defer h.Unlock()
+	busy := false
+	for _, t := range h.all {
+		if t != nil && t.state.Load() == running {
+			atomic.StoreUint32((*uint32)(vm.at(t.tp+tpFlag)), 1)
+			atomic.StoreUint32((*uint32)(vm.at(t.tp+tpLimit)), 0)
+			busy = true
+		}
+	}
+	return busy
 }
 
 // tick nudges the threads that run from time to time. Go cannot interrupt compiled code, so others would wait for their turn, and the
@@ -104,15 +115,7 @@ func (j *jit) tick() {
 			return
 		case <-w.C:
 		}
-		busy := false
-		if l := j.vm.running.Load(); l != nil {
-			for _, t := range *l {
-				if t != nil && t.state.Load() == running {
-					t.nudge()
-					busy = true
-				}
-			}
-		}
+		busy := j.vm.nudge()
 		if d = min(2*d, rarely); busy {
 			d = often
 		}
