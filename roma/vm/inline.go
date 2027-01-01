@@ -17,8 +17,9 @@ const (
 	inlineBytes  = 60   // of bytecode, for a method that is put into others
 	inlineForm   = 400  // for the code of method handles, most of which goes away
 	inlineBudget = 2000 // for everything in one function
-	inlineDepth  = 9
-	inlineFrame  = 4096 // bytes of frames in one function. Less than reserve, as only the outermost method looks at the limit
+	inlineForms  = 3000 // the same for the code of method handles
+	inlineDepth  = 9    // without that code
+	inlineFrame  = 8192 // bytes of frames in one function. Less than reserve, as only the outermost method looks at the limit
 )
 
 // function is what the emitters of one function of WebAssembly share.
@@ -32,7 +33,8 @@ type function struct {
 	labels []label
 	t      [5]uint32 // for passing values around
 	tl     uint32
-	budget int
+	budget int // bytecode that may still be put in
+	forms  int // the same for the code of method handles
 }
 
 // site is the call that an emitter stands for.
@@ -48,13 +50,19 @@ type given struct {
 	r     Ref
 }
 
+// depthOf counts the methods around this one.
 func (e *emitter) depthOf() int {
 	n := 0
-	for p := e.parent; p != nil; p = p.parent {
-		n++
+	for p := e; p.parent != nil; p = p.parent {
+		if !p.m.form() {
+			n++
+		}
 	}
 	return n
 }
+
+// form reports whether a method is code that the library has made for method handles, or helps such code.
+func (m *Method) form() bool { return strings.HasPrefix(m.Class.Name, "java/lang/invoke/") }
 
 // end is the distance from fp to the end of the frame.
 func (e *emitter) end() uint32 { return e.base + e.size }
@@ -124,16 +132,20 @@ func (e *emitter) close() {
 }
 
 // plan looks at a method that could become a part of this one. Nil means that it is called.
-func (e *emitter) plan(m *Method, i int32) *emitter {
+func (e *emitter) plan(m *Method, k *call) *emitter {
 	c := m.code.Load()
 	if c == nil || !compilable(m) {
 		return nil
 	}
-	n, most := len(m.Info.Code.Bytes), inlineBytes
-	if strings.HasPrefix(m.Class.Name, "java/lang/invoke/") || m.Class.Hidden {
-		most = inlineForm
+	n, most, budget := len(m.Info.Code.Bytes), inlineBytes, e.budget
+	if m.form() {
+		budget = e.forms
+		at := int(e.m.Locals) + k.base
+		if k.appendix != 0 || slices.ContainsFunc(e.known[at:at+k.slots], func(r Ref) bool { return r != 0 }) {
+			most = inlineForm // a handle that is known makes most of the code go away
+		}
 	}
-	if n > most || e.budget < n || e.depthOf() >= inlineDepth {
+	if n > most || budget < n || e.depthOf() >= inlineDepth {
 		return nil
 	}
 	for p := e; p != nil; p = p.parent {
@@ -155,15 +167,19 @@ func (e *emitter) plan(m *Method, i int32) *emitter {
 	}
 	m.contexts.Store(&f.contexts)
 	_, ret := splitShape(m.shape())
-	k := &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
-	k.room()
-	return k
+	p := &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
+	p.room()
+	return p
 }
 
 // embed writes the code of a method in place of a call, with its result.
 func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
 	c := e.c
-	e.budget -= len(k.m.Info.Code.Bytes)
+	if n := len(k.m.Info.Code.Bytes); k.m.form() {
+		e.forms -= n
+	} else {
+		e.budget -= n
+	}
 	k.site = site{b, i, base}
 	params, _ := splitShape(k.m.shape())
 	at, to := base, 0
@@ -183,6 +199,7 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) {
 		at, to = at+n, to+n
 	}
 	k.fixedLocals()
+	k.enterMonitor()
 	if k.ret != kindNone {
 		e.operand(base, k.ret)
 	}
@@ -330,7 +347,7 @@ func (e *emitter) invoke(b *block, i int32, word uint64) {
 			k.class, k.guess = c, c.Interface(arg)
 		}
 	default:
-		e.resume(i)
+		e.resume(i, false)
 		return
 	}
 	e.call(b, i, k)
@@ -434,22 +451,11 @@ func (e *emitter) call(b *block, i int32, k *call) {
 		if k.m.Class.Loader.Object == 0 && k.appendix == 0 {
 			name := k.m.Class.Name + "." + k.m.Name + k.m.Desc
 			if f := intrinsics[name]; f != nil {
-				if needsSpace(name) {
-					e.foreign(k.base + 1)
-					c.Begin(w.If, w.Void)
-					e.labels = append(e.labels, label{nil, 0, false})
-					e.real(b, i, k, true)
-					c.Op(w.Else)
-					e.expand(f, b, i, k)
-					e.labels = e.labels[:len(e.labels)-1]
-					c.Op(w.End)
-				} else {
-					e.expand(f, b, i, k)
-				}
+				e.expand(f, b, i, k)
 				return
 			}
 		}
-		if p := e.plan(k.m, i); p != nil {
+		if p := e.plan(k.m, k); p != nil {
 			e.embed(p, b, i, k.base, k.appendix)
 			return
 		}
@@ -457,7 +463,7 @@ func (e *emitter) call(b *block, i int32, k *call) {
 		return
 	}
 	if k.guess != nil && k.guess.Access&(AccAbstract|AccNative) == 0 {
-		if p := e.plan(k.guess, i); p != nil {
+		if p := e.plan(k.guess, k); p != nil {
 			// Who inherits the method runs it as well: then its code is compared, otherwise the class.
 			slot := k.guess.slot.Load()
 			if k.how == callVirtual && slot != 0 && (k.class == nil || k.class != k.guess.Class) {
@@ -689,4 +695,88 @@ func (e *emitter) real(b *block, i int32, k *call, aside bool) {
 	}
 	e.close()
 	e.check(b)
+}
+
+// enterMonitor locks what a synchronized method locks. Its object stays in the frame behind the operands, so that it is not collected even
+// when the method does not need it any more.
+func (e *emitter) enterMonitor() {
+	if !e.m.Synchronized() || e.parent == nil && e.osr { // who calls the code of a loop unlocks
+		return
+	}
+	c := e.c
+	e.locked = c.Local(w.I32)
+	if e.m.Static() {
+		c.Int(int32(e.m.Class.Mirror))
+	} else {
+		c.Get(e.local(0, kindRef))
+	}
+	c.Set(e.locked)
+	c.Get(e.fp)
+	c.Get(e.locked)
+	c.Mem(w.I32Store, e.base+frameRefs+4*(uint32(e.m.Locals)+uint32(e.m.Stack)))
+	e.lock(e.locked, func() {
+		e.s, e.live = e.f.blocks[e.f.entry].in, [][]uint64{e.f.blocks[e.f.entry].live}
+		for i := range e.dirty {
+			e.dirty[i] = true
+		}
+		e.aside(0, 0)
+	}, nil)
+}
+
+// leaveMonitor is its opposite. An exception may be pending.
+func (e *emitter) leaveMonitor() {
+	if e.locked == 0 {
+		return
+	}
+	e.unlock(e.locked, func() {
+		if e.parent != nil {
+			e.setSP(e.end())
+		}
+	}, nil)
+}
+
+// lock enters the monitor of the object in a local of the function. ready and after are for the way through Go.
+func (e *emitter) lock(o uint32, ready, after func()) {
+	c := e.c
+	c.Get(o)
+	c.Int(0)
+	c.Get(tpArg)
+	c.Mem(w.I32Load, tpNumber)
+	c.Int(wordThread)
+	c.Op(w.I32Shl)
+	c.Atomic(w.AtomicI32CAS, 4)
+	e.branchIf(func() {
+		ready()
+		c.Get(tpArg)
+		c.Get(o)
+		c.With(w.Call, hostLock)
+		e.close()
+		if after != nil {
+			after()
+		}
+	})
+}
+
+func (e *emitter) unlock(o uint32, ready, after func()) {
+	c := e.c
+	c.Get(o)
+	c.Get(tpArg)
+	c.Mem(w.I32Load, tpNumber)
+	c.Int(wordThread)
+	c.Op(w.I32Shl)
+	c.Tee(e.t[0])
+	c.Int(0)
+	c.Atomic(w.AtomicI32CAS, 4)
+	c.Get(e.t[0])
+	c.Op(w.I32Ne)
+	e.branchIf(func() {
+		ready()
+		c.Get(tpArg)
+		c.Get(o)
+		c.With(w.Call, hostUnlock)
+		e.close()
+		if after != nil {
+			after()
+		}
+	})
 }

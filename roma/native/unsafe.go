@@ -378,31 +378,34 @@ func namedOffset(t *vm.Thread, a vm.Args, must bool) uint64 {
 	return vm.Long(-1)
 }
 
-// closeScope throws in every thread that is just using the memory of a scope. Ours finish such an access before they can be stopped, so
-// nobody is in one when the world stands still, unless Java code is between its check and the access.
+// closeScope throws when a thread is just using the memory of a scope. Ours finish an access before they can be stopped, so nobody is in one
+// when the world stands still, unless Java code is between its check and the access. Then it is nearly always done a moment later.
 func closeScope(t *vm.Thread, a vm.Args) uint64 {
 	m := t.VM
-	busy := false
-	m.StopWorld(t)
-	m.Threads(func(o *vm.Thread) {
-		if o == t {
-			return
-		}
-		n := 0
-		o.Locals(func(k *vm.Method, local func(int) vm.Ref) bool {
-			if n++; k.Class.Name == "jdk/internal/misc/ScopedMemoryAccess" && k.Info != nil && k.Info.Code != nil {
-				for i := range int(k.Locals) {
-					if local(i) == a.Ref(1) {
-						busy = true
+	session := a.Ref(1)
+	for try := range 20 {
+		busy := false
+		m.StopWorld(t)
+		m.Threads(func(o *vm.Thread) {
+			if o == t {
+				return
+			}
+			n := 0
+			o.Locals(func(k *vm.Method, local func(int) vm.Ref) bool {
+				if n++; k.Class.Name == "jdk/internal/misc/ScopedMemoryAccess" && k.Info != nil && k.Info.Code != nil {
+					for i := range int(k.Locals) {
+						busy = busy || local(i) == session
 					}
 				}
-			}
-			return n < 10 && !busy
+				return n < 20 && !busy
+			})
 		})
-	})
-	m.StartWorld()
-	if busy {
-		t.Throw("java/lang/IllegalStateException", "Session is acquired by 1 clients")
+		m.StartWorld()
+		if !busy {
+			return 0
+		}
+		t.Block(func() { time.Sleep(time.Duration(try*50) * time.Microsecond) })
 	}
+	t.Throw("java/lang/IllegalStateException", "Session is acquired by 1 clients")
 	return 0
 }

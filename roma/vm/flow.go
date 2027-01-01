@@ -134,6 +134,7 @@ type flow struct {
 	blocks   []*block
 	at       []int32   // block by word
 	contexts [][]int32 // handlers that are in force, by index in Code.Handlers
+	given    []bool    // contexts that are left to the interpreter: their handlers cover themselves, which makes loops with several entries
 	order    []int32   // blocks that are reached, in reverse postorder. Contexts follow the blocks in numbering
 	entry    int32
 }
@@ -174,7 +175,7 @@ func analyse(m *Method, c *Code, osr int32) (*flow, error) {
 	if osr >= 0 {
 		leader[osr] = true
 	}
-	f.contexts = [][]int32{nil}
+	f.contexts, f.given = [][]int32{nil}, []bool{false}
 	f.at = make([]int32, n)
 	for i := int32(0); i < n; {
 		j := i + 1
@@ -198,6 +199,12 @@ func analyse(m *Method, c *Code, osr int32) (*flow, error) {
 			if b.context < 0 {
 				b.context = int32(len(f.contexts))
 				f.contexts = append(f.contexts, l)
+				own := false
+				for _, k := range l {
+					h := &c.Handlers[k]
+					own = own || h.Start <= h.Target && h.Target < h.End
+				}
+				f.given = append(f.given, own)
 			}
 		}
 		for k := i; k < j; k++ {
@@ -618,7 +625,7 @@ func (f *flow) structure() ([]*block, error) {
 	}
 	next := func(i int32) []int32 {
 		b := nodes[i]
-		if int(i) < len(f.blocks) && b.context != 0 {
+		if int(i) < len(f.blocks) && b.context != 0 && !f.given[b.context] {
 			return append(slices.Clone(b.next), int32(len(f.blocks))+b.context)
 		}
 		return b.next

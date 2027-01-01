@@ -4172,6 +4172,9 @@ func (c *Compiler) lowerTailCallReturnCallRef(typeIndex uint32) {
 
 // memOpSetup inserts the bounds check and calculates the address of the memory operation (loads/stores).
 func (c *Compiler) memOpSetup(baseAddr ssa.Value, constOffset, operationSizeInBytes uint64) (address ssa.Value) {
+	if baseAddr.Type() == ssa.TypeI64 { // an address of the process
+		return baseAddr
+	}
 	// The whole range of a base and an offset is reserved, so nothing has to be checked.
 	if known := c.getKnownSafeBound(baseAddr.ID()); known.valid() && known.absoluteAddr.Valid() {
 		return known.absoluteAddr

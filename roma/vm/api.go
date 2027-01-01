@@ -181,9 +181,18 @@ func (vm *VM) ThreadIDs() uint32 {
 }
 
 // Locals calls f for each frame in Java with a function that reads a local, which has to be a reference.
+// For compiled code these are the references that it has written into its frame, which may be old ones.
 func (t *Thread) Locals(f func(m *Method, local func(i int) Ref) bool) {
 	for i := len(t.frames) - 1; i >= 0; i-- {
-		if k := &t.frames[i]; k.Code != nil && !f(k.M, func(n int) Ref { return Ref(*t.VM.slot(k.Locals + uint32(n)*8)) }) {
+		k := &t.frames[i]
+		if k.M == nil {
+			if !t.VM.eachFrame(k.Locals, k.SP, func(a uint32) bool {
+				m := t.VM.Method(*(*uint32)(t.VM.at(a)))
+				return f(m, func(n int) Ref { return *(*Ref)(t.VM.at(a + frameRefs + uint32(n)*4)) })
+			}) {
+				return
+			}
+		} else if k.Code != nil && !f(k.M, func(n int) Ref { return Ref(*t.VM.slot(k.Locals + uint32(n)*8)) }) {
 			return
 		}
 	}

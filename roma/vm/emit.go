@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -99,9 +100,10 @@ type emitter struct {
 	results int
 	s       state
 	live    [][]uint64
-	now     int32 // the word that is being written
-	low     int   // the first operand that the instruction takes, -1 when nobody has said
-	dead    bool  // the rest of the block cannot be reached
+	now     int32  // the word that is being written
+	low     int    // the first operand that the instruction takes, -1 when nobody has said
+	dead    bool   // the rest of the block cannot be reached
+	locked  uint32 // a local with the object whose monitor the method has, 0 when there is none
 }
 
 type label struct {
@@ -112,7 +114,13 @@ type label struct {
 
 const leaveNode = -1 // the end of a method that is a part of another
 
-func frameSize(m *Method) uint32 { return (frameRefs + 4*(uint32(m.Locals)+uint32(m.Stack)) + 7) &^ 7 }
+func frameSize(m *Method) uint32 {
+	n := uint32(m.Locals) + uint32(m.Stack)
+	if m.Synchronized() {
+		n++
+	}
+	return (frameRefs + 4*n + 7) &^ 7
+}
 
 func (e *emitter) room() {
 	n := int(e.m.Locals) + int(e.m.Stack) + 2
@@ -134,7 +142,7 @@ func (vm *VM) compile(mod *w.Module, m *Method, c *Code, osr int32) (uint32, err
 	}
 	shape := m.shape()
 	params, ret := splitShape(shape)
-	e := &emitter{function: &function{vm: vm, mod: mod, osr: osr >= 0, budget: inlineBudget}, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, size: frameSize(m)}
+	e := &emitter{function: &function{vm: vm, mod: mod, osr: osr >= 0, budget: inlineBudget, forms: inlineForms}, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, size: frameSize(m)}
 	e.root = e
 	e.room()
 	typ := shapeType(mod, shape)
@@ -224,11 +232,13 @@ func (e *emitter) prologue(params []byte) {
 	c.Begin(w.If, w.Void)
 	e.leave()
 	c.Op(w.End, w.End)
+	e.enterMonitor()
 }
 
 // leave ends the frame and returns zero or nothing, when an exception is pending.
 func (e *emitter) leave() {
 	c := e.c
+	e.leaveMonitor()
 	if e.parent != nil {
 		e.parent.caught(e.site.b)
 		return
@@ -370,6 +380,11 @@ func (e *emitter) caught(b *block) {
 		e.leave()
 		return
 	}
+	if e.f.given[b.context] {
+		e.resume(e.now, true)
+		e.dead = false
+		return
+	}
 	n := int32(len(e.f.blocks)) + b.context
 	e.c.With(w.Br, e.depth(n, e.nodes[n].number <= b.number)) // a handler may cover itself
 }
@@ -501,9 +516,12 @@ func (e *emitter) put(base, off uint32, v uint32, k byte) {
 	c.Mem(stores[k], off)
 }
 
-// resume gives the rest of the method to the interpreter.
-func (e *emitter) resume(i int32) {
+// resume gives the rest of the method to the interpreter, or an exception that the instruction has thrown.
+func (e *emitter) resume(i int32, thrown bool) {
 	c := e.c
+	if t := e.vm.Trace; t != nil && !thrown {
+		t(fmt.Sprintf("exit %s in %s@%d: %#x %d", e.root.m, e.m, i, e.f.insts[i].Op, uint16(e.f.code.Words[i])))
+	}
 	if p := e.parent; p != nil {
 		p.aside(e.site.i, e.site.base)
 		e.setSP(e.base)
@@ -513,7 +531,11 @@ func (e *emitter) resume(i int32) {
 			e.put(e.fp, e.base+uint32(k)*8, e.local(k, x), x)
 		}
 	}
-	for d, x := range e.s.stack {
+	depth := int32(len(e.s.stack))
+	if thrown {
+		depth = -1
+	}
+	for d, x := range e.s.stack[:max(0, depth)] {
 		if _, ok := wasmTypes[x]; ok {
 			e.put(e.fp, e.base+uint32(int(e.m.Locals)+d)*8, e.operand(d, x), x)
 		}
@@ -524,11 +546,16 @@ func (e *emitter) resume(i int32) {
 	c.Get(tpArg)
 	c.Int(int32(e.m.ID))
 	c.Int(i)
-	c.Int(int32(len(e.s.stack)))
+	c.Int(depth)
 	c.Get(e.fp)
 	c.Int(int32(e.base))
 	c.Op(w.I32Add)
 	c.Int(int32(e.root.m.ID))
+	if e.locked != 0 {
+		c.Get(e.locked)
+	} else {
+		c.Int(0)
+	}
 	c.With(w.Call, hostResume)
 	e.dead = true
 	if p := e.parent; p != nil {
@@ -558,6 +585,7 @@ func (e *emitter) resume(i int32) {
 // done returns the operand at d.
 func (e *emitter) done(d int, k byte) {
 	c := e.c
+	e.leaveMonitor()
 	if p := e.parent; p != nil {
 		if k != kindNone {
 			e.get(d)
@@ -710,7 +738,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			c.Double(bits)
 		default:
 			if uint16(word) != qConstRef {
-				e.resume(i)
+				e.resume(i, false)
 				return
 			}
 			c.Int(arg)
@@ -718,7 +746,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		if e.m.Class.File.Pool.Tag(uint16(in.A)) == classfile.TagDynamic && k != kindRef {
 			c.Op(w.Drop)
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		set(d, k)
@@ -969,7 +997,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		k := kindOf(e.desc(in))
 		q := uint16(word)
 		if q < 256 {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		e.low = d - 1
@@ -997,7 +1025,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		q := uint16(word)
 		if q < 256 {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		e.null(b, i, d-1-size)
@@ -1009,7 +1037,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.store(q, qPut8, qPutV8, uint32(arg))
 	case op.Getstatic:
 		if uint16(word) < 256 {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		e.low = d
@@ -1033,7 +1061,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			size = 2
 		}
 		if uint16(word) < 256 {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		if k == kindRef {
@@ -1045,7 +1073,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 
 	case op.New:
 		if uint16(word) != qNew {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		e.allocate(e.vm.Class(uint32(arg)), i, d)
@@ -1055,7 +1083,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.branchIf(func() { e.caught(b) })
 	case op.Newarray, op.Anewarray:
 		if uint16(word) != qNewArray {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		e.array(e.vm.Class(uint32(arg)), i, d-1)
@@ -1066,7 +1094,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 	case op.Multianewarray:
 		k := e.m.Class.Pool[in.A].Class
 		if !e.m.Class.Pool[in.A].Done.Load() {
-			e.resume(i)
+			e.resume(i, false)
 			return
 		}
 		e.before(i, d-int(in.B))
@@ -1087,7 +1115,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 	case op.Checkcast:
 		if uint16(word) != qCast {
 			e.get(d - 1)
-			e.branchIf(func() { e.resume(i) })
+			e.branchIf(func() { e.resume(i, false) })
 			e.dead = false
 			return
 		}
@@ -1106,7 +1134,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 	case op.Instanceof:
 		if uint16(word) != qInstance {
 			e.get(d - 1)
-			e.branchIf(func() { e.resume(i) })
+			e.branchIf(func() { e.resume(i, false) })
 			e.dead = false
 			c.Int(0)
 			set(d-1, kindInt)
@@ -1122,16 +1150,16 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		c.Op(w.End)
 		set(d-1, kindInt)
 	case op.Monitorenter, op.Monitorexit:
-		e.before(i, d)
-		c.Get(tpArg)
-		e.get(d - 1)
-		c.With(w.Call, map[bool]uint32{true: hostLock, false: hostUnlock}[o == op.Monitorenter])
-		e.close()
-		e.check(b)
+		e.null(b, i, d-1)
+		f := e.lock
+		if o == op.Monitorexit {
+			f = e.unlock
+		}
+		f(e.operand(d-1, kindRef), func() { e.aside(i, d) }, func() { e.check(b) })
 	case op.Invokestatic, op.Invokespecial, op.Invokevirtual, op.Invokeinterface, op.Invokedynamic:
 		e.invoke(b, i, word)
 	default:
-		e.resume(i)
+		e.resume(i, false)
 	}
 }
 
@@ -1242,7 +1270,7 @@ func (e *emitter) barrier(old func()) {
 }
 
 // subclass pushes whether the class a is the class b or below it. With the highest bit set, b is an array class and a has to fit into it.
-// Answers that were yes are in a table.
+// A table has earlier answers.
 func (e *emitter) subclass(a, b func()) {
 	c := e.c
 	a()
@@ -1272,15 +1300,24 @@ func (e *emitter) subclass(a, b func()) {
 	c.Op(w.I32And)
 	c.Int(3)
 	c.Op(w.I32Shl)
-	c.Atomic(w.AtomicI64Load, subclassAt)
+	c.Mem(w.I64Load, subclassAt)
 	c.Get(e.tl)
-	c.Op(w.I64Eq)
+	c.Op(w.I64Xor)
+	c.Tee(e.tl)
+	c.Op(w.I64Eqz)
 	c.Begin(w.If, w.I32)
 	c.Int(1)
+	c.Op(w.Else)
+	c.Get(e.tl)
+	c.Long(math.MinInt64)
+	c.Op(w.I64Eq)
+	c.Begin(w.If, w.I32)
+	c.Int(0)
 	c.Op(w.Else)
 	c.Get(e.t[2])
 	c.Get(e.t[3])
 	c.With(w.Call, hostIs)
+	c.Op(w.End)
 	c.Op(w.End, w.End)
 }
 

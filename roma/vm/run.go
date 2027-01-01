@@ -25,7 +25,7 @@ import (
 // What compiled code reads, in the part of the space for it.
 const (
 	markingAt  = blocksAt
-	subclassAt = blocksAt + 4<<10   // answers of subclass that were yes: class<<32 | class
+	subclassAt = blocksAt + 4<<10   // answers of subclass: no<<63 | class<<32 | class
 	ifaceAt    = blocksAt + 64<<10  // class<<48 | method<<24 | slot
 	vtablesAt  = blocksAt + 128<<10 // for each class the address of the slots of its vtable
 	mirrorsAt  = blocksAt + 384<<10 // for each class its java.lang.Class
@@ -312,14 +312,21 @@ func (j *jit) hostFuncs() []hostFunc {
 	l[hostMatch] = hostFunc{"match", "iii", "i", func(_ context.Context, _ api.Module, s []uint64) {
 		s[0] = uint64(uint32(enter(s[0]).match(vm.Method(uint32(s[1])), int32(s[2]))))
 	}}
-	l[hostResume] = hostFunc{"resume", "iiiiii", "", func(_ context.Context, _ api.Module, s []uint64) {
-		t, m, word, depth, at := enter(s[0]), vm.Method(uint32(s[1])), int32(s[2]), uint32(s[3]), uint32(s[4])
-		vm.jit.back(vm.Method(uint32(s[5])))
+	l[hostResume] = hostFunc{"resume", "iiiiiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t, m, word, depth, at := enter(s[0]), vm.Method(uint32(s[1])), int32(s[2]), int32(s[3]), uint32(s[4])
 		n := len(t.frames)
-		end := at + uint32(m.Locals)*8
-		t.frames = append(t.frames, Frame{M: m, Code: m.code.Load(), PC: word - 1, Locals: at, SP: end + depth*8})
+		sp := at + uint32(m.Locals)*8
+		f := Frame{M: m, Code: m.code.Load(), PC: word, Locals: at, SP: sp, Locked: Ref(s[6])}
+		thrown := depth < 0
+		if !thrown {
+			vm.jit.back(vm.Method(uint32(s[5])))
+			f.PC, f.SP = word-1, sp+uint32(depth)*8
+		}
+		t.frames = append(t.frames, f)
 		old := *t.top32()
-		t.run(n)
+		if !thrown || t.unwind(n) {
+			t.run(n)
+		}
 		*t.top32() = old
 	}}
 	l[hostIs] = hostFunc{"is", "ii", "i", func(_ context.Context, _ api.Module, s []uint64) {
@@ -329,10 +336,12 @@ func (j *jit) hostFuncs() []hostFunc {
 			d = d.Elem
 		}
 		yes := vm.Class(a).Is(d)
-		if yes {
-			k := (a*31 ^ b) & (subclassEntries - 1)
-			atomic.StoreUint64(vm.slot(subclassAt+k*8), uint64(a)<<32|uint64(b))
+		v := uint64(a)<<32 | uint64(b)
+		if !yes {
+			v |= 1 << 63
 		}
+		k := (a*31 ^ b) & (subclassEntries - 1)
+		atomic.StoreUint64(vm.slot(subclassAt+k*8), v)
 		s[0] = Bool(yes)
 	}}
 	l[hostPre] = hostFunc{"pre", "i", "", func(_ context.Context, _ api.Module, s []uint64) { vm.Heap.Pre(Ref(s[0])) }}
@@ -449,9 +458,9 @@ func (j *jit) try(k job) {
 // compilable says which methods are left to the interpreter.
 func compilable(m *Method) bool {
 	switch {
-	case m.Info == nil || m.Info.Code == nil || len(m.Info.Code.Bytes) > 8000, m.Synchronized(), m.Name == "<clinit>":
+	case m.Info == nil || m.Info.Code == nil || len(m.Info.Code.Bytes) > 8000, m.Name == "<clinit>":
 		return false
-	case m.Name == "runWith" || m.Name == "runWithBindings", m.Class.Name == "jdk/internal/misc/ScopedMemoryAccess":
+	case m.Name == "runWith" || m.Name == "runWithBindings":
 		return false // the VM looks for their locals
 	}
 	return true
@@ -641,7 +650,8 @@ func (j *jit) entry(shape string) (*entry, error) {
 const osrShape = "osr"
 
 // compiled runs the code in a slot of the function table. Arguments are at locals and end at sp; the result takes the place of the first.
-func (t *Thread) compiled(shape string, slot, locals, sp uint32) {
+// locked is an object that has to live as long.
+func (t *Thread) compiled(shape string, slot, locals, sp uint32, locked Ref) {
 	pool := t.enterers[shape]
 	var f api.Function
 	if n := len(pool); n > 0 {
@@ -662,7 +672,7 @@ func (t *Thread) compiled(shape string, slot, locals, sp uint32) {
 	before := *first
 	*first = start
 	n := len(t.frames)
-	t.frames = append(t.frames, Frame{Locals: start, SP: start})
+	t.frames = append(t.frames, Frame{Locals: start, SP: start, Locked: locked})
 	t.nest++
 	s := [3]uint64{uint64(t.tp), uint64(locals), uint64(slot)}
 	if err := f.CallWithStack(t.VM.jit.ctx, s[:]); err != nil {
@@ -679,6 +689,11 @@ func (t *Thread) compiled(shape string, slot, locals, sp uint32) {
 
 // each calls f for the frames of compiled code in a part of the stack, the last one first.
 func (vm *VM) each(from, to uint32, f func(m *Method, pc int32) bool) bool {
+	return vm.eachFrame(from, to, func(a uint32) bool { return f(vm.Method(*(*uint32)(vm.at(a))), *(*int32)(vm.at(a + framePC))) })
+}
+
+// eachFrame does the same with their addresses.
+func (vm *VM) eachFrame(from, to uint32, f func(a uint32) bool) bool {
 	var l []uint32
 	for a := from; a < to; {
 		l = append(l, a)
@@ -689,7 +704,7 @@ func (vm *VM) each(from, to uint32, f func(m *Method, pc int32) bool) bool {
 		a += n
 	}
 	for i := len(l) - 1; i >= 0; i-- {
-		if !f(vm.Method(*(*uint32)(vm.at(l[i]))), *(*int32)(vm.at(l[i] + framePC))) {
+		if !f(l[i]) {
 			return false
 		}
 	}
@@ -710,7 +725,10 @@ func (t *Thread) loop(f *Frame, word int32) bool {
 		if slot := (*o)[word]; slot != 0 {
 			k := *f
 			t.frames = t.frames[:len(t.frames)-1]
-			t.compiled(osrShape, slot, k.Locals, k.Locals+(uint32(m.Locals)+uint32(m.Stack))*8)
+			t.compiled(osrShape, slot, k.Locals, k.Locals+(uint32(m.Locals)+uint32(m.Stack))*8, k.Locked)
+			if k.Locked != 0 {
+				t.Unlock(k.Locked)
+			}
 			return true
 		}
 	}
@@ -771,14 +789,16 @@ func (j *jit) back(m *Method) {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	var l []job
 	if m.slot.Load() != 0 {
-		j.queue = append(j.queue, job{m, -1})
+		l = append(l, job{m, -1})
 	}
 	for k, slot := range m.osr {
 		if slot != 0 {
-			j.queue = append(j.queue, job{m, k})
+			l = append(l, job{m, k})
 		}
 	}
+	j.queue = append(l, j.queue...) // it costs time at each call, so the others wait
 	j.changed.Broadcast()
 }
 

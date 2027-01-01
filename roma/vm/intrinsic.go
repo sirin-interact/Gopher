@@ -58,6 +58,29 @@ func init() {
 		c.Mem(w.I32Load, mirrorsAt)
 		return true
 	}
+	i["java/lang/Class.isInstance(Ljava/lang/Object;)Z"] = func(e *emitter, b *block, n int32, base int) bool {
+		c := e.c
+		class, o := e.operand(base, kindRef), e.operand(base+1, kindRef)
+		c.Get(class)
+		c.Op(w.I32Eqz)
+		e.fail(b, n, throwNull, nil, nil)
+		c.Get(o)
+		c.Begin(w.If, w.I32)
+		e.subclass(func() { c.Get(o); c.Mem(w.I32Load, 0) }, func() { c.Get(class); c.Mem(w.I32Load, e.vm.Well.ClassIndex) })
+		c.Op(w.Else)
+		c.Int(0)
+		c.Op(w.End)
+		return true
+	}
+	i["java/lang/ref/Reference.get0()Ljava/lang/Object;"] = func(e *emitter, _ *block, _ int32, base int) bool {
+		c := e.c
+		c.Get(e.operand(base, kindRef))
+		c.Mem(w.I32Load, e.vm.Well.ReferenceReferent)
+		c.Set(e.t[1])
+		e.barrier(func() { c.Get(e.t[1]) }) // somebody has it from now on
+		c.Get(e.t[1])
+		return true
+	}
 	i["java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V"] = func(e *emitter, b *block, n int32, base int) bool {
 		e.before(n, base)
 		e.c.Get(tpArg)
@@ -89,15 +112,19 @@ func init() {
 		{"Double", "D", kindDouble, w.F64Load, w.F64Store, 0, 0, 0},
 		{"Reference", "Ljava/lang/Object;", kindRef, w.I32Load, w.I32Store, w.AtomicI32Load, w.AtomicI32Store, 0},
 	} {
+		at := (*emitter).absolute
+		if t.kind == kindRef { // they are only in objects
+			at = (*emitter).address
+		}
 		i[u+"get"+t.name+"(Ljava/lang/Object;J)"+t.desc] = func(e *emitter, _ *block, _ int32, base int) bool {
-			e.address(base + 1)
+			at(e, base+1)
 			e.c.Mem(t.load, 0)
 			return true
 		}
 		put := func(volatile bool) func(e *emitter, _ *block, _ int32, base int) bool {
 			return func(e *emitter, _ *block, _ int32, base int) bool {
 				c := e.c
-				e.address(base + 1)
+				at(e, base+1)
 				if t.kind == kindRef {
 					c.Set(e.t[1])
 					e.barrier(func() { c.Get(e.t[1]); c.Mem(w.I32Load, 0) })
@@ -113,11 +140,15 @@ func init() {
 			}
 		}
 		i[u+"put"+t.name+"(Ljava/lang/Object;J"+t.desc+")V"] = put(false)
+		if n := t.name; n == "Int" || n == "Long" || n == "Short" || n == "Char" {
+			i[u+"get"+n+"Unaligned(Ljava/lang/Object;J)"+t.desc] = i[u+"get"+n+"(Ljava/lang/Object;J)"+t.desc]
+			i[u+"put"+n+"Unaligned(Ljava/lang/Object;J"+t.desc+")V"] = put(false)
+		}
 		if t.aload == 0 {
 			continue
 		}
 		i[u+"get"+t.name+"Volatile(Ljava/lang/Object;J)"+t.desc] = func(e *emitter, _ *block, _ int32, base int) bool {
-			e.address(base + 1)
+			at(e, base+1)
 			e.c.Atomic(t.aload, 0)
 			if t.extend != 0 {
 				e.c.Op(t.extend)
@@ -128,13 +159,35 @@ func init() {
 		if t.name != "Int" && t.name != "Long" && t.name != "Reference" {
 			continue
 		}
-		size, swap := 1, w.AtomicI32CAS
+		size, swap, add, set := 1, w.AtomicI32CAS, w.AtomicI32Add, w.AtomicI32Swap
 		if t.kind == kindLong {
-			size, swap = 2, w.AtomicI64CAS
+			size, swap, add, set = 2, w.AtomicI64CAS, w.AtomicI64Add, w.AtomicI64Swap
+		}
+		for name, o := range map[string]byte{"Add": add, "Set": set} {
+			if t.kind == kindRef && name == "Add" {
+				continue
+			}
+			i[u+"getAnd"+name+t.name+"(Ljava/lang/Object;J"+t.desc+")"+t.desc] = func(e *emitter, _ *block, _ int32, base int) bool {
+				c := e.c
+				at(e, base+1)
+				if t.kind != kindRef {
+					c.Get(e.operand(base+4, t.kind))
+					c.Atomic(o, 0)
+					return true
+				}
+				c.Set(e.t[1])
+				c.Get(e.t[1])
+				c.Get(e.operand(base+4, kindRef))
+				c.Atomic(o, 0)
+				c.Set(e.t[1])
+				e.barrier(func() { c.Get(e.t[1]) })
+				c.Get(e.t[1])
+				return true
+			}
 		}
 		exchange := func(e *emitter, base int) {
 			c := e.c
-			e.address(base + 1)
+			at(e, base+1)
 			if t.kind == kindRef { // what may go away is recorded before
 				c.Set(e.t[1])
 				e.barrier(func() { c.Get(e.operand(base+4, kindRef)) })
@@ -180,18 +233,6 @@ func choose(o byte) func(*emitter, *block, int32, int) bool {
 	}
 }
 
-// foreign pushes whether an access of Unsafe is to memory outside of the space: no object, and an address beyond 4 GiB.
-func (e *emitter) foreign(d int) {
-	c := e.c
-	c.Get(e.operand(d, kindRef))
-	c.Op(w.I32Eqz)
-	c.Get(e.operand(d+1, kindLong))
-	c.Long(32)
-	c.Op(w.I64ShrU, w.I32WrapI64)
-	c.Int(0)
-	c.Op(w.I32Ne, w.I32And)
-}
-
 // address pushes the sum of an object and an offset.
 func (e *emitter) address(d int) {
 	c := e.c
@@ -200,7 +241,18 @@ func (e *emitter) address(d int) {
 	c.Op(w.I32WrapI64, w.I32Add)
 }
 
-// needsSpace says that an intrinsic cannot do what foreign says.
-func needsSpace(name string) bool {
-	return strings.HasPrefix(name, "jdk/internal/misc/Unsafe.") && strings.Contains(name, "(Ljava/lang/Object;J")
+// absolute pushes an address of the process for an object and an offset. Without an object, offsets beyond 4 GiB are such addresses already:
+// those of files that are mapped, for example. All others count from the beginning of the space.
+func (e *emitter) absolute(d int) {
+	c := e.c
+	c.Get(e.operand(d, kindRef))
+	c.Op(w.I64ExtendI32U)
+	c.Get(e.operand(d+1, kindLong))
+	c.Op(w.I64Add)
+	c.Tee(e.tl)
+	c.Long(0)
+	c.Long(int64(uintptr(e.vm.Base)))
+	c.Get(e.tl)
+	c.Long(32)
+	c.Op(w.I64ShrU, w.I32WrapI64, w.Select, w.I64Add)
 }

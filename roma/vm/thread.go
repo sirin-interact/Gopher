@@ -137,7 +137,7 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 	}
 	if slot := m.slot.Load(); slot != 0 && t.nest < maxNest {
 		t.sp = sp
-		t.compiled(m.jshape, slot, locals, sp)
+		t.compiled(m.jshape, slot, locals, sp, 0)
 		return *t.exc == 0
 	}
 	m.calls++
