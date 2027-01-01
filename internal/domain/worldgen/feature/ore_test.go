@@ -76,7 +76,7 @@ func TestOreAgainstSlow(t *testing.T) {
 		return json.RawMessage(`{"predicate_type":"` + kind + `","block":"minecraft:stone"}`)
 	}
 	raw := func(size int32, discard float64, kind, state string) json.RawMessage {
-		return json.RawMessage(`{"type":"ore","size":` + strconv.Itoa(int(size)) + `,"discard_chance_on_air_exposure":` + strconv.Itoa(int(discard*100)) +
+		return json.RawMessage(`{"type":"ore","size":` + strconv.Itoa(int(size)) + `,"discard_chance_on_air_exposure":` + strconv.FormatFloat(discard, 'f', -1, 64) +
 			`,"targets":[{"target":` + string(target(kind)) + `,"state":"` + state + `"}]}`)
 	}
 	for _, spec := range []struct {
@@ -90,7 +90,8 @@ func TestOreAgainstSlow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ore := feat.(*ore)
+		quiet := *feat.(*ore) // one of its own, or both would be the slow one
+		ore := &quiet
 		ore.table = nil // the slow way knows no table
 		base := roughArea(f)
 		for i := range 500 {
@@ -125,14 +126,16 @@ func TestOreAllocs(t *testing.T) {
 		for _, y := range []int32{64, -64, 300} {
 			for _, discard := range []float64{0, 0.2, 1} {
 				feat, err := bk.Feature(json.RawMessage(`{"type":"ore","size":` + strconv.Itoa(int(size)) +
-					`,"discard_chance_on_air_exposure":` + strconv.Itoa(int(discard*10)) +
+					`,"discard_chance_on_air_exposure":` + strconv.FormatFloat(discard, 'f', -1, 64) +
 					`,"targets":[{"target":{"predicate_type":"block_match","block":"minecraft:stone"},"state":"minecraft:coal_ore"}]}`))
 				if err != nil {
 					t.Fatal(err)
 				}
-				feat.Place(a, w, 8, y, 8) // to warm the scratch of the Area up
-				if n := testing.AllocsPerRun(200, func() { feat.Place(a, w, 8, y, 8) }); n != 0 {
-					t.Errorf("size %d at %d with %v: %v allocations per place", size, y, discard, n)
+				for _, feat.(*ore).old = range []bool{false, true} {
+					feat.Place(a, w, 8, y, 8) // to warm the scratch of the Area up
+					if n := testing.AllocsPerRun(200, func() { feat.Place(a, w, 8, y, 8) }); n != 0 {
+						t.Errorf("size %d at %d with %v, %v: %v allocations per place", size, y, discard, feat.(*ore).old, n)
+					}
 				}
 			}
 		}
@@ -162,4 +165,27 @@ func BenchmarkOre(b *testing.B) {
 			feature.Place(air, w, 8, 300, 8)
 		}
 	})
+}
+
+// TestOreByBall puts veins into solid rock, where the order of the blocks does not matter, in the way of the versions before 26.4 and in that of today.
+func TestOreByBall(t *testing.T) {
+	f, book := realFacts(t), realBook(t)
+	for _, size := range []string{"3", "8", "17", "33", "64"} {
+		feat, err := book.Feature(json.RawMessage(`{"type":"ore","size":` + size + `,"discard_chance_on_air_exposure":0.5,"targets":[{"target":{"predicate_type":"block_match","block":"minecraft:stone"},"state":"minecraft:coal_ore"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := *feat.(*ore)
+		old.old = true
+		for seed := range int64(40) {
+			a, b := flatArea(f, 200), flatArea(f, 200)
+			feat.Place(a, random.NewXoroshiro(seed), 8, 60, 8)
+			old.Place(b, random.NewXoroshiro(seed), 8, 60, 8)
+			for i := range a.Chunks {
+				if !slices.Equal(a.Chunks[i].States, b.Chunks[i].States) {
+					t.Fatalf("a vein of the size %s with the seed %d is another one in chunk %d", size, seed, i)
+				}
+			}
+		}
+	}
 }
