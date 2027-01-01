@@ -40,7 +40,8 @@ type Viewer struct {
 	y       float64
 	order   []geom.ChunkPos
 	sent    chunkSet
-	next    int // everything before this place in order was sent
+	next    int     // first position in order not tried in this view
+	retry   []*cell // earlier positions that were not ready
 	missing int
 	old     chunkSet // of those that were sent, what has to come again
 	again   int      // how many that are
@@ -157,7 +158,7 @@ func (v *Viewer) Leave() {
 func (v *Viewer) detach() {
 	l := v.level
 	v.leaveAudience()
-	v.before = area{}
+	v.before, v.retry = area{}, nil
 	v.area.each(l.unwatch)
 	clear(v.sent.bits)
 	clear(v.old.bits)
@@ -299,6 +300,8 @@ func (v *Viewer) follow() {
 		v.order = v.p.orderOf(to.radius)
 	}
 	v.area, v.next = to, 0
+	clear(v.retry)
+	v.retry = v.retry[:0]
 	v.joinAudience()
 	if len(w.out) > 0 {
 		v.queueOwn(w.out)
@@ -578,28 +581,12 @@ func (w *worker) send(v *Viewer, again bool) {
 	if v.quota < 1 || v.open >= v.openLimit || !v.awake && v.early >= mostEarly {
 		return
 	}
-	first := true
-	for i := v.next; i < len(v.order) && len(w.fresh) < int(v.quota); i++ {
-		p := geom.ChunkPos{X: v.area.center.X + v.order[i].X, Z: v.area.center.Z + v.order[i].Z}
-		if v.sent.has(p) {
-			if first {
-				v.next = i + 1
-			}
-			continue
-		}
-		c := v.level.cells[p]
-		if !w.sendChunk(v, c, len(w.fresh) == 0) {
-			first = false
-			continue
-		}
-		v.sent.add(p)
-		if v.p.Watch {
-			v.news = append(v.news, News{p, true})
-		}
-		w.fresh = append(w.fresh, c)
-	}
+	w.initial(v, int(v.quota))
 	n := len(w.fresh)
 	v.missing -= n
+	if v.missing == 0 {
+		v.retry = nil
+	}
 	for i := 0; again && v.again > 0 && i < len(v.order) && n < int(v.quota); i++ {
 		p := geom.ChunkPos{X: v.area.center.X + v.order[i].X, Z: v.area.center.Z + v.order[i].Z}
 		if v.old.has(p) && w.sendChunk(v, v.level.cells[p], n == 0) {
@@ -615,6 +602,50 @@ func (w *worker) send(v *Viewer, again bool) {
 		w.out = w.append(w.out, &w.end)
 		v.open++
 	}
+}
+
+// initial retries unloaded chunks before visiting new positions. A watched
+// cell lives at least until follow changes the view or the viewer leaves.
+func (w *worker) initial(v *Viewer, quota int) {
+	i, kept := 0, 0
+	for i < len(v.retry) && len(w.fresh) < quota {
+		c := v.retry[i]
+		i++
+		if !w.offer(v, c) {
+			v.retry[kept] = c
+			kept++
+		}
+	}
+	if sent := i - kept; sent > 0 {
+		// Keep the failed prefix next to the untouched suffix. Moving
+		// only the prefix bounds the work by the number tried.
+		copy(v.retry[sent:i], v.retry[:kept])
+		clear(v.retry[:sent])
+		v.retry = v.retry[sent:]
+	}
+	for v.next < len(v.order) && len(w.fresh) < quota {
+		d := v.order[v.next]
+		v.next++
+		p := geom.ChunkPos{X: v.area.center.X + d.X, Z: v.area.center.Z + d.Z}
+		if !v.sent.has(p) {
+			c := v.level.cells[p]
+			if !w.offer(v, c) {
+				v.retry = append(v.retry, c)
+			}
+		}
+	}
+}
+
+func (w *worker) offer(v *Viewer, c *cell) bool {
+	if !w.sendChunk(v, c, len(w.fresh) == 0) {
+		return false
+	}
+	v.sent.add(c.pos)
+	if v.p.Watch {
+		v.news = append(v.news, News{c.pos, true})
+	}
+	w.fresh = append(w.fresh, c)
+	return true
 }
 
 // sendChunk reports false when the chunk has to wait. The first one opens a batch.
