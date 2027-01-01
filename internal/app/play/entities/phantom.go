@@ -14,7 +14,7 @@ import (
 const (
 	phantomBase  = 6 // damage of larger ones besides their size
 	phantomMost  = 64
-	phantomGrows = 0.2 // of the smallest for each point of its size
+	phantomGrows = 0.15 // of the smallest for each point of its size
 
 	phantomAside = 16.0 // blocks to each side of it in which it looks for prey
 	phantomSight = 64.0
