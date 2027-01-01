@@ -21,6 +21,7 @@ var worlds = []struct {
 	{"ruwarm", 101}, {"rucold", 101}, {"rubigw", 101}, {"rubigc", 101}, // ocean ruins on hills below and above the sea, small and large
 	{"rushore", 101},               // at the height of the sea
 	{"rumixed4", 101},              // files with blocks that hold water, fall, or reach out to others, out of order, in rock mixed with water and lava
+	{"shipa", 101}, {"shipb", 101}, // shipwrecks, at sea and on a beach
 	{"rusheet1", 101}, {"rusheet2", 102}, // nothing but sand
 }
 

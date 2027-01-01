@@ -31,7 +31,6 @@ func init() {
 	layouts["desert_pyramid"] = drawn(temple{id: "minecraft:tedp", wide: 21, tall: 15, deep: 21, dry: true, saves: []string{"hasPlacedChest0", "hasPlacedChest1", "hasPlacedChest2", "hasPlacedChest3"}})
 	layouts["jungle_temple"] = drawn(temple{id: "minecraft:tejp", wide: 12, tall: 10, deep: 15, dry: true, saves: []string{"placedMainChest", "placedHiddenChest", "placedTrap1", "placedTrap2"}})
 	layouts["igloo"] = readIgloo
-	layouts["shipwreck"] = readShipwreck
 	layouts["nether_fossil"] = readFossil
 	layouts["ruined_portal"] = readPortal
 	layouts["ocean_monument"] = readMonument
@@ -191,49 +190,6 @@ func (i *igloo) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 			}
 		}
 		return append(l, piece(i.top, geom.BlockPos{}, geom.BlockPos{X: 3, Y: 5, Z: 5}, 0))
-	}, true
-}
-
-type shipwreck struct {
-	beached bool
-	files   []*template
-}
-
-func readShipwreck(p *Planner, raw json.RawMessage) (layout, error) {
-	var f struct {
-		Beached bool `json:"is_beached"`
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return nil, err
-	}
-	parts := func(l []string, ways ...string) []string {
-		for _, w := range ways {
-			l = append(l, w+"_full", w+"_fronthalf", w+"_backhalf")
-		}
-		return l
-	}
-	names := parts([]string{"with_mast"}, "upsidedown", "sideways", "rightsideup")
-	if f.Beached {
-		names = parts([]string{"with_mast"}, "sideways", "rightsideup")
-	}
-	n := len(names)
-	for _, whole := range names[:n] {
-		if !f.Beached || whole[:4] != "side" {
-			names = append(names, whole+"_degraded")
-		}
-	}
-	l, err := p.files("minecraft:shipwreck/", names...)
-	return &shipwreck{f.Beached, l}, err
-}
-
-func (w *shipwreck) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	return s.center(!w.beached), func() []Piece {
-		turn := structure.Turn(s.r.IntN(4))
-		t := w.files[s.r.IntN(int32(len(w.files)))]
-		return []Piece{&filePiece{
-			posture: posture{structure.Pose{Turn: turn}, geom.BlockPos{X: 4, Z: 15}}, kind: "minecraft:shipwreck", name: t.id, t: t, at: s.corner(90),
-			more: []field{{"Rot", turnNames[turn]}, {"isBeached", flag(w.beached)}, {"height_adjusted", int8(0)}},
-		}}
 	}, true
 }
 

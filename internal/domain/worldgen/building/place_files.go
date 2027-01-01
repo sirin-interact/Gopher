@@ -1,7 +1,6 @@
 package building
 
 import (
-	"math"
 	"strings"
 	"sync"
 
@@ -34,8 +33,6 @@ func (p *filePiece) place(j *job) {
 	switch p.kind {
 	case "minecraft:iglu":
 		p.placeIgloo(j)
-	case "minecraft:shipwreck":
-		p.placeWreck(j)
 	case "minecraft:nefos":
 		p.placeFossil(j)
 	case "minecraft:rupo":
@@ -77,17 +74,6 @@ func offsetOf(name string) geom.BlockPos {
 		return geom.BlockPos{Z: -2}
 	}
 	return geom.BlockPos{}
-}
-
-func (p *filePiece) placeWreck(j *job) {
-	at := geom.BlockPos{X: p.at.X, Y: p.settled.at(func() int32 { return p.wreckHeight(j) }), Z: p.at.Z}
-	j.lay(p.t, p.posture, at, j.p.airOnly, false, true)
-	j.markers(p.t, p.posture, at, func(name string, at geom.BlockPos) {
-		if of, ok := strings.CutSuffix(name, "_chest"); ok {
-			at.Y--
-			j.loot(at, "minecraft:chests/shipwreck_"+of)
-		}
-	})
 }
 
 func (p *filePiece) placeFossil(j *job) {
@@ -139,24 +125,6 @@ func (j *job) being(name string, at geom.BlockPos, stays bool) *nbt.Compound {
 	}
 	j.a.PutBody(x, z, c)
 	return c
-}
-
-func (p *filePiece) wreckHeight(j *job) int32 {
-	size, kind, beached := p.t.Size, feature.FloorOfGround, p.saved("isBeached") == int8(1)
-	if beached {
-		kind = feature.SurfaceOfGround
-	}
-	lowest, sum := int32(math.MaxInt32), int32(0)
-	for x := p.at.X; x < p.at.X+size.X; x++ {
-		for z := p.at.Z; z < p.at.Z+size.Z; z++ {
-			h := j.a.Height(kind, x, z)
-			lowest, sum = min(lowest, h), sum+h
-		}
-	}
-	if beached {
-		return lowest - size.Y/2 - j.r.IntN(3)
-	}
-	return sum / (size.X * size.Z)
 }
 
 func (p *filePiece) saved(name string) any {

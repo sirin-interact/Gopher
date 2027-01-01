@@ -19,7 +19,7 @@ import (
 )
 
 // collected are the structures whose rules were measured on the collected samples and that are right in all of them.
-var collected = []string{"ocean_ruin_warm", "ocean_ruin_cold"}
+var collected = []string{"ocean_ruin_warm", "ocean_ruin_cold", "shipwreck", "shipwreck_beached"}
 
 // sample is a structure that the game made in land of its own, in a world with structures and nothing else.
 type sample struct {
