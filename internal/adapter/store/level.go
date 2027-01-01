@@ -386,7 +386,9 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 		}
 	}
 	i.Spawn, i.SpawnRot = spawnIn(source)
-	i.Difficulty, i.Hardcore, i.Locked = l.difficultyIn(source)
+	if i.Difficulty, i.Hardcore, i.Locked = l.difficultyIn(source); i.Hardcore {
+		i.Difficulty = hard // whatever another program has written. A single world of a plugin has its own.
+	}
 	if now := l.o.Difficulty; now != nil && !i.Hardcore && *now != i.Difficulty {
 		l.o.Log.Infof("The difficulty of the world is now %s, as the settings say, and no longer %s", difficulties[*now], difficulties[i.Difficulty])
 		i.Difficulty = *now
