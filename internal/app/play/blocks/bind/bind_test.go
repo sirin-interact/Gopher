@@ -822,6 +822,11 @@ func TestPlayersAreNearOnlyInTheirOwnLevel(t *testing.T) {
 	b := NewBeings(g.d, g.ents, &nothing{}, 1)
 	p := g.join(geom.Vec3{X: 10, Y: 1, Z: 10})
 	near := func(l *tick.Level, x float64) bool { return b.PlayerNear(l, geom.Vec3{X: x, Y: 1, Z: 10}, 16) }
+	at := geom.Vec3{Y: 1, Z: 10}
+	slot := b.FindPlayerNear(g.level, at, 16)
+	if !b.StillNear(g.level, at, 16, slot) || b.StillNear(nether, at, 16, slot) || b.StillNear(g.level, at, 16, -1) || b.StillNear(g.level, at, 16, slot+1) {
+		t.Error("failed to validate the player slot")
+	}
 	if !near(g.level, 0) || near(g.level, -6) || near(nether, 10) {
 		t.Errorf("close by %t, 16 blocks away %t, in another level %t", near(g.level, 0), near(g.level, -6), near(nether, 10))
 	}
@@ -834,7 +839,7 @@ func TestPlayersAreNearOnlyInTheirOwnLevel(t *testing.T) {
 		t.Errorf("who is close hears a blast: %t, who is in another level: %t", blast(g.level), blast(nether))
 	}
 	p.Mode = entities.Spectator
-	if near(g.level, 10) {
+	if near(g.level, 10) || b.StillNear(g.level, at, 16, slot) {
 		t.Error("a spectator counts")
 	}
 }

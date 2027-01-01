@@ -35,6 +35,57 @@ func (v *visits) remove(t *ticker) {
 	}
 }
 
+// Search a section once for all its hoppers. The extra block includes
+// their mouths, and the block in front even when it is in another chunk.
+func middleOfSection(s pos) pos {
+	return pos{X: s.X<<4 + 8, Y: s.Y<<4 + 8, Z: s.Z<<4 + 8}
+}
+
+const visitorReach = 9
+
+func visitorBox(p pos) geom.AABB {
+	x, y, z := float64(p.X), float64(p.Y), float64(p.Z)
+	return geom.AABB{
+		Min: geom.Vec3{X: x - visitorReach, Y: y - visitorReach, Z: z - visitorReach},
+		Max: geom.Vec3{X: x + visitorReach, Y: y + visitorReach, Z: z + visitorReach},
+	}
+}
+
+// A worker can only suggest a wake-up. Both the overlap test and the
+// transfer still run at the hopper's own turn.
+type encounters struct {
+	near []*ticker
+	all  bool
+}
+
+func (v *encounters) add(t *ticker) { v.near = append(v.near, t) }
+
+func (v *encounters) find(l *level, p pos) {
+	// InBox is read-only. Within may rebuild the index for crowded chunks.
+	l.space.Beings.InBox(visitorBox(p), func(e being) bool {
+		if !l.visitorsOf(e, v.add) || len(v.near) >= 4096 {
+			v.all = true
+			return false
+		}
+		return true
+	})
+}
+
+func (l *level) watchVisitors() {
+	v := &l.turns.visits
+	if !v.watching {
+		l.space.Beings.WatchArrivals(v.arrived)
+		v.watching = true
+	}
+}
+
+func (l *level) stopWatching() {
+	if l.turns.visits.watching {
+		l.space.Beings.WatchArrivals(nil)
+		l.turns.visits.watching = false
+	}
+}
+
 func (l *level) lookForVisitors() {
 	v := &l.turns.visits
 	if len(v.sections) == 0 {
@@ -42,14 +93,26 @@ func (l *level) lookForVisitors() {
 	}
 	// A piston may move a cart, or a machine may drop an item, before
 	// the hopper's turn in this very tick.
-	l.space.Beings.WatchArrivals(v.arrived)
-	v.watching = true
+	l.watchVisitors()
+	if l.space.Beings.Len() == 0 {
+		return
+	}
 	for s := range v.sections {
-		x, y, z := float64(s.X)*16, float64(s.Y)*16, float64(s.Z)*16
-		l.within(geom.AABB{
-			Min: geom.Vec3{X: x - 1, Y: y - 1, Z: z - 1},
-			Max: geom.Vec3{X: x + 17, Y: y + 17, Z: z + 17},
-		}, v.see)
+		p := middleOfSection(s)
+		if j := l.result(p, 0, hopperVisitors); j != nil {
+			found := &l.b.plan.found[j.value]
+			if found.all {
+				l.turns.unparkVisitors()
+				return
+			}
+			for _, t := range found.near {
+				if t.bucket != 0 { // a hopper can be found in several searches
+					l.turns.unpark(t)
+				}
+			}
+		} else {
+			l.within(visitorBox(p), v.see)
+		}
 	}
 }
 
@@ -60,29 +123,40 @@ func (l *level) seeVisitor(e being) bool {
 
 func (l *level) arrived(e being) {
 	a := &l.turns
-	if len(a.visits.sections) == 0 {
-		return
+	if len(a.visits.sections) != 0 && !l.visitorsOf(e, a.unpark) {
+		a.unparkVisitors()
 	}
+}
+
+// Do not walk an unbounded box. Recheck just the hoppers with views.
+func (a *turns) unparkVisitors() {
+	for i := range a.wheel {
+		for j := len(a.wheel[i]) - 1; j >= 0; j-- {
+			if t := a.wheel[i][j]; t.views != 0 && t.period == 0 {
+				a.unpark(t)
+			}
+		}
+	}
+}
+
+func (l *level) visitorsOf(e being, visit func(*ticker)) bool {
 	box := e.Body.Box()
 	low, high := block.At(box.Min), block.At(box.Max)
 	dx, dy, dz := high.X-low.X, high.Y-low.Y, high.Z-low.Z
 	if uint32(dx) > 8 || uint32(dy) > 8 || uint32(dz) > 8 {
-		// Do not walk an unbounded box. Recheck the sleepers individually.
-		for i := range a.wheel {
-			a.due(i)
-		}
-		return
+		return false
 	}
 	for x := range dx + 1 {
 		for y := range dy + 1 {
 			for z := range dz + 1 {
 				p := block.Add(low, x, y, z)
 				for _, t := range l.sleepers.at[p] {
-					if t.bucket != 0 && t.views != 0 {
-						a.unpark(t)
+					if t.bucket != 0 && t.views != 0 && t.period == 0 {
+						visit(t)
 					}
 				}
 			}
 		}
 	}
+	return true
 }

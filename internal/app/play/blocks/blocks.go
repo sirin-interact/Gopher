@@ -383,7 +383,8 @@ type Blocks struct {
 	turn     []entity.ID // buffer
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
-	hot      Frequent    // events somebody waits for
+	plan     regionPlan
+	hot      Frequent // events somebody waits for
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -465,6 +466,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (b *Blocks) Renew() {
+	b.plan.live = false
 	b.shapes.Renew()
 	b.findTags()
 	b.learnRates()
@@ -523,18 +525,22 @@ type Engine interface {
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
+	b.plan = regionPlan{}
+	if workers > 1 {
+		b.plan = regionPlan{readers: make([]level, workers), byKey: make(map[tick.RegionKey]int)}
+	}
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
-	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
-	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
+	e.AddSerial(regional{system{"block ticks", b.runBlockTicks}, b, (*Blocks).prepareBlocks})
+	e.AddSerial(regional{system{"fluid ticks", b.runFluidTicks}, b, (*Blocks).prepareFluids})
 	e.AddSerial(system{"digging", b.advanceDigging})
 	e.AddSerial(system{"structures", b.runLays})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
-	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
-	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.RandomTicks, regional{system{"random ticks", b.runRandomTicks}, b, (*Blocks).preparePicks})
+	e.AddCommit(tick.BlockEvents, regional{system{"block events", b.runBlockEvents}, b, (*Blocks).prepareEvents})
 	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
+	e.AddCommit(tick.BlockEntities, regional{system{"block entities", b.runBlockEntities}, b, (*Blocks).prepareTurns})
+	e.AddCommit(tick.BlockEntities, regional{system{"vibrations", b.runVibrations}, b, (*Blocks).prepareVibrations})
 }
 
 type system struct {

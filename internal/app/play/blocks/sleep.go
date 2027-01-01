@@ -25,7 +25,7 @@ type nap struct {
 	stirred bool     // something may have changed since beds and views were found
 	views   view     // where a being or an item gives it something to do
 	period  int32    // turns from one look to the next, 0 when every turn is one
-	passed  int64    // last skipped hopper turn, or the start of a timed wait
+	passed  int64    // last skipped turn, or the start of a wait on the world or chunk clock
 	resume  int64    // next scheduled check for blocks other than hoppers
 	store   *Storage // only hoppers need their cooldown advanced while they sleep
 	front   pos
@@ -172,6 +172,9 @@ func (l *level) sleeps(t *ticker) bool {
 
 // visited reports whether anybody is where a hopper finds items and vehicles.
 func (l *level) visited(t *ticker) bool {
+	if x := l.space.Beings; x != nil && x.Len() == 0 {
+		return false
+	}
 	l.visitor = false
 	if t.views&overhead != 0 {
 		l.within(block.Placed(suction, t.at), l.findVisitor)

@@ -347,6 +347,10 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	e.Extra = data.Clone()
 	switch k := l.kind(l.get(at)); {
 	case d != nil: // stays, because plugins hold it and players look into it
+		if d.sleeping != nil {
+			// Account for skipped turns before replacing TransferCooldown.
+			l.rouse(d.sleeping)
+		}
 		d.read(e.Extra)
 	case k.read != nil:
 		e.Data = k.read(l.b, e.Extra)

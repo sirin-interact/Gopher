@@ -112,8 +112,11 @@ func (l *level) emptyHopper(p pos) *Storage {
 
 // pause lets a hopper wait that was empty until something was pushed into it. It does nothing for nil.
 func (l *level) pause(d *Storage) {
-	if d == nil || d.cooldown > l.settings.HopperPause {
+	if d == nil || d.transferCooldown() > l.settings.HopperPause {
 		return
+	}
+	if d.sleeping != nil {
+		l.rouse(d.sleeping)
 	}
 	// A chain of hoppers keeps its pace, whichever of them ticks first.
 	d.cooldown = l.settings.HopperPause
@@ -146,7 +149,10 @@ func (l *level) search(me Place, at pos, side face, pull bool) ([]Port, Place) {
 	list, whose := l.reach(l.beside[:0], at, side)
 	if l.b.hot&Searches != 0 && me.Cart == nil {
 		l.tried = true
-		if slots, other := l.b.env.Listener.Searching(me, &whose, pull, len(list) > 0); other {
+		at := whose // only a listener needs a pointer that escapes
+		slots, other := l.b.env.Listener.Searching(me, &at, pull, len(list) > 0)
+		whose = at
+		if other {
 			list = list[:0]
 			for _, v := range slots {
 				list = allPorts(list, v, nil)
@@ -267,7 +273,7 @@ func insideHopper(l *level, p pos, s state, e being) {
 		return
 	}
 	d := l.storageAt(p)
-	if d == nil || d.cooldown > 0 || e.Body.Pos.Y > float64(p.Y)+1 {
+	if d == nil || d.transferCooldown() > 0 || e.Body.Pos.Y > float64(p.Y)+1 {
 		return
 	}
 	if l.collect(l.place(p, s), allPorts(nil, d.Inventory, nil), e) {

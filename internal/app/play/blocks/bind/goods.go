@@ -492,7 +492,10 @@ func (o *oven) Reach(side geom.Face) []blocks.Port { return o.reach[side] }
 func (o *oven) Experience() int32                  { return o.Furnace.Experience(o.rand) }
 func (o *oven) Listen(w blocks.Worker)             { o.Furnace.Listener = w }
 func (o *oven) Tick() (w blocks.Work) {
-	w.Changed = o.Furnace.Tick()
+	return o.TickHeated(nil)
+}
+func (o *oven) TickHeated(h *container.Heat) (w blocks.Work) {
+	w.Changed = o.Furnace.TickHeated(h)
 	w.Idle = !w.Changed
 	w.Spill, o.spilled = o.spilled, item.Stack{}
 	return w
@@ -518,7 +521,11 @@ func (*stand) Experience() int32                    { return 0 }
 func (b *stand) Listen(w blocks.Worker) { b.Brewing.Listener = w }
 
 func (b *stand) Tick() blocks.Work {
-	done := b.Brewing.Tick()
+	return b.TickHeated(nil)
+}
+
+func (b *stand) TickHeated(h *container.Heat) blocks.Work {
+	done := b.Brewing.TickHeated(h)
 	w := blocks.Work{Idle: !done.Active, Changed: done.Active, Spill: done.Spill, Empty: done.Empty}
 	if done.Done {
 		w.Event = "SOUND_BREWING_STAND_BREW"

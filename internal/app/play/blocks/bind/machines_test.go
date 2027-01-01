@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -403,6 +405,63 @@ func TestNobodyIsAskedAboutAFullBox(t *testing.T) {
 			}
 			asked = 0
 			s.put(up, "air")
+		}
+	})
+}
+
+func TestRegionalFurnaces(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, workshop *shop) {
+		for _, listen := range []bool{false, true} {
+			g := newShop(t, workshop.goods)
+			var all systems
+			g.blocks.Install(&all, 2)
+			ovens := []geom.BlockPos{{X: -24, Y: 1, Z: -24}, {X: 24, Y: 1, Z: 24}}
+			for _, p := range ovens {
+				g.put(p, "furnace")
+				g.fill(p, 0, "sand", 1)
+				g.fill(p, 1, "oak_log", 2)
+			}
+			var asked []geom.BlockPos
+			if listen {
+				g.bus.On(event.KindCook, func(e event.Event) {
+					if c := e.(*event.Cook); c.What == cookingBurn {
+						asked = append(asked, c.Block)
+						c.Cancelled = c.Block == ovens[1]
+					}
+				})
+			}
+			g.world.Time++
+			tk := &tick.Tick{Number: 1, Levels: []*tick.Level{g.level}}
+			for _, sys := range all.serial {
+				sys.Run(tk)
+			}
+			var machines tick.Ahead
+			for _, sys := range all.commit[tick.BlockEntities] {
+				if sys.Name() == "block entities" {
+					machines = sys.(tick.Ahead)
+				}
+			}
+			n := machines.Items(tk)
+			if listen && n != 0 || !listen && n != 2 {
+				t.Fatalf("listener %v: got %d components", listen, n)
+			}
+			var group sync.WaitGroup
+			for i := range n {
+				group.Go(func() { machines.Ahead(tk, i, i) })
+			}
+			group.Wait()
+			if !listen {
+				g.fill(ovens[1], 0, "glass", 1) // a hopper took the sand
+			}
+			machines.Run(tk)
+			if listen && !slices.Equal(asked, ovens) {
+				t.Fatalf("events out of order: %v", asked)
+			}
+			g.shows(ovens[0], "lit", "true")
+			g.shows(ovens[1], "lit", "false")
+			if g.held(ovens[0], 1) != 1 || g.held(ovens[1], 1) != 2 {
+				t.Fatalf("listener %v: wrong fuel consumption", listen)
+			}
 		}
 	})
 }

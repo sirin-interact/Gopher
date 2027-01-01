@@ -4,9 +4,103 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
+
+func TestHopperCountdownAtItsTurn(t *testing.T) {
+	active := true
+	s := newScene(t, func(e *Env) {
+		e.Settings = decided(func(set *Settings) { set.HopperCheck = 8 })
+		e.Active = func(*tick.Level, geom.ChunkPos) bool { return active }
+	})
+	first, a, b, last := p3(0, 1, 0), p3(2, 1, 0), p3(4, 1, 0), p3(6, 1, 0)
+	s.put(first, "furnace")
+	s.put(a, "hopper")
+	s.put(b, "hopper")
+	s.put(last, "furnace")
+	s.run(3)
+	check := func(p pos, want int32) {
+		t.Helper()
+		if n, ok := s.b.EntityData(s.l.Level, p).Int32("TransferCooldown"); !ok || n != want {
+			t.Fatalf("at time %d, saved %d at %v, want %d", s.l.world.Time, n, p, want)
+		}
+	}
+	check(a, 6)
+	if len(s.l.turns.cooling) != 1 || s.l.tickers[s.l.entity(a)].bucket == 0 {
+		t.Fatal("idle hoppers do not share the chunk clock")
+	}
+	active = false
+	s.run(7)
+	s.l.world.Time += 64 // neither resting nor a time jump advances the cooldown
+	s.run(1)
+	check(b, 6)
+	active = true
+	var seen []pos
+	s.l.kind(s.l.get(first)).run = func(l *level, p pos, _ state, _ blockEntity) {
+		seen = append(seen, p)
+		if p == first {
+			check(a, 6)
+			check(b, 6)
+			l.wakeAt(a)
+		} else {
+			check(a, 5)
+			check(b, 5)
+			l.wakeAt(b)
+		}
+	}
+	s.l.wakeAt(first)
+	s.l.wakeAt(last)
+	s.run(1)
+	if !slices.Equal(seen, []pos{first, last}) {
+		t.Fatal("missing observations")
+	}
+	for _, p := range []pos{a, b} {
+		check(p, 5)
+		d := s.l.entity(p).Data.(*Storage)
+		if d.sleeping != nil || d.ticked != s.l.world.Time {
+			t.Fatalf("lost hopper turn at %v", p)
+		}
+	}
+}
+
+func TestHopperClockReleasedOnUnload(t *testing.T) {
+	s := newScene(t, func(e *Env) {
+		e.Settings = decided(func(set *Settings) { set.HopperCheck = 100 })
+	})
+	p := p3(-15, 1, -1)
+	s.put(p, "hopper")
+	s.run(11)
+	d := s.l.entity(p).Data.(*Storage)
+	if d.sleeping == nil {
+		t.Fatal("no clock")
+	}
+	s.l.world.Remove(p.Chunk())
+	if len(s.l.turns.cooling) != 0 || d.sleeping != nil || d.cooldown != 90 {
+		t.Fatal("unloading did not settle the cooldown or retained a column")
+	}
+}
+
+func TestHopperCountdownReplaced(t *testing.T) {
+	s := newScene(t, func(e *Env) {
+		e.Settings = decided(func(set *Settings) { set.HopperCheck = 8 })
+	})
+	p := p3(3, 1, 3)
+	s.put(p, "hopper")
+	s.run(4)
+	if !s.b.SetEntityData(s.l.Level, p, nbt.NewCompound().Put("TransferCooldown", int32(4))) {
+		t.Fatal("could not replace the data of the hopper")
+	}
+	if n, _ := s.b.EntityData(s.l.Level, p).Int32("TransferCooldown"); n != 4 {
+		t.Fatalf("got %d after replacing the cooldown", n)
+	}
+	s.run(1)
+	if n, _ := s.b.EntityData(s.l.Level, p).Int32("TransferCooldown"); n != 3 {
+		t.Fatalf("got %d after one turn", n)
+	}
+}
 
 func TestTurnOrderDuringWakeAndRemoval(t *testing.T) {
 	s := newScene(t)

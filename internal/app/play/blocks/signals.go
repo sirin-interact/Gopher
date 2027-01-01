@@ -82,6 +82,10 @@ func (b *Blocks) alike(x, y state) bool {
 
 // ask returns the power of a block that depends on more than its state.
 func (l *level) ask(p pos, s state, side face, strong bool) int {
+	if l.reading && l.b.signals[s].about&(keeps|restless) != 0 {
+		l.blind = true // the output depends on mutable block entity data
+		return 0
+	}
 	k := l.kind(s)
 	give := k.power
 	if strong {

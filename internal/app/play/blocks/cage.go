@@ -2,8 +2,10 @@ package blocks
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -39,6 +41,24 @@ type spawner struct {
 
 const cageLooks = 4 // ticks between two looks for players
 
+// A locator can search the frozen player list without calling game code.
+// A hit is only a hint. A previous turn may move a player, change game
+// modes, or even rearrange the list. Recheck the slot before using it.
+type locator interface {
+	FindPlayerNear(*tick.Level, geom.Vec3, float64) int
+	StillNear(*tick.Level, geom.Vec3, float64, int) bool
+}
+
+func (l *level) playerByCage(p pos, s state, radius float64) bool {
+	at := block.Middle(p)
+	if j := l.result(p, s, cagePlayer); j != nil && j.value >= 0 {
+		if b, ok := l.b.env.Beings.(locator); ok && b.StillNear(l.Level, at, radius, int(j.value)) {
+			return true
+		}
+	}
+	return l.b.env.Beings.PlayerNear(l.Level, at, radius)
+}
+
 func newCage(*level, pos, state) entityData { return &spawner{Cage: cage.New()} }
 
 func readCage(_ *Blocks, saved *nbt.Compound) entityData { return &spawner{Cage: cage.Read(saved)} }
@@ -66,7 +86,7 @@ func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 		return
 	}
 	if !c.looked || every > 1 || (l.world.Time+offset)%cageLooks == 0 {
-		c.looked, c.somebody = true, l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(c.Players))
+		c.looked, c.somebody = true, l.playerByCage(p, s, float64(c.Players))
 	}
 	if !c.somebody {
 		if every == 1 {

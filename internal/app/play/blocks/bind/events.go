@@ -107,6 +107,18 @@ func (l Events) Wants() (f blocks.Frequent) {
 	if l.Bus.Wants(event.KindGeyserLifts) {
 		f |= blocks.Geysers
 	}
+	if l.Bus.Wants(event.KindBlockFromTo) {
+		f |= blocks.Flows
+	}
+	if l.Bus.Wants(event.KindBlockGrow) || l.Bus.Wants(event.KindMoisture) {
+		f |= blocks.Growths
+	}
+	if l.Bus.Wants(event.KindPistonMove) {
+		f |= blocks.Pistons
+	}
+	if l.Bus.Wants(event.KindBeaconShines) || l.Bus.Wants(event.KindBeaconEffect) {
+		f |= blocks.Beacons
+	}
 	return f
 }
 

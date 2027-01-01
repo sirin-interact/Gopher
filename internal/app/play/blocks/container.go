@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -71,6 +72,13 @@ type Settled interface {
 	Settle(Place, Sky)
 }
 
+// heated lets furnaces and brewing stands share recipe searches with
+// other regions. Both methods run on the tick goroutine.
+type heated interface {
+	SampleHeat(*container.Heat) bool
+	TickHeated(*container.Heat) Work
+}
+
 // Gauge is a machine in which comparators read something else than how full it is.
 type Gauge interface{ Signal() int }
 
@@ -112,9 +120,10 @@ type Storage struct {
 	user     being // that has opened it and is no player
 	cooldown int32 // of a hopper
 	ticked   int64
-	last     int32 // slot of a bookshelf that somebody used last, counted from 1
-	single   bool  // saved as one item
-	quiet    bool  // says nothing of its items while it is empty
+	sleeping *ticker // while the chunk counts down for it
+	last     int32   // slot of a bookshelf that somebody used last, counted from 1
+	single   bool    // saved as one item
+	quiet    bool    // says nothing of its items while it is empty
 	of       blockEntity
 	shown    bool
 	fired    bool // the machine has lit its block itself
@@ -226,7 +235,7 @@ func (d *Storage) Save(into *nbt.Compound) {
 		into.Put("last_interacted_slot", d.last-1)
 	}
 	if d.Inventory.Len() == slotsOf["HopperBlock"] {
-		into.Put("TransferCooldown", d.cooldown)
+		into.Put("TransferCooldown", d.transferCooldown())
 	}
 }
 
@@ -631,7 +640,12 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 	if m, ok := d.Machine.(Settled); ok {
 		m.Settle(l.place(p, s), l.b.env.Sky)
 	}
-	work = d.Machine.Tick()
+	j := l.result(p, s, machineHeat)
+	if m, ok := d.Machine.(heated); j != nil && ok {
+		work = m.TickHeated(&l.b.plan.heat[j.value])
+	} else {
+		work = d.Machine.Tick()
+	}
 	l.showWork(p, s, d, work)
 	return work
 }

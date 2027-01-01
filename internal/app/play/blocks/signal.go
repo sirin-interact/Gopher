@@ -305,7 +305,12 @@ func (l *level) burnsOut(p pos, count bool) bool {
 
 func tickTorch(l *level, p pos, s state) {
 	t := l.b.table
-	fed := l.torchFed(p, s)
+	var fed bool
+	if j := l.result(p, s, torchInput); j != nil {
+		fed = j.yes
+	} else {
+		fed = l.torchFed(p, s)
+	}
 	switch lit := t.Is(s, block.Lit); {
 	case lit && fed:
 		if l.currentOn(p, s, false) || l.get(p) != s {
@@ -334,7 +339,17 @@ func updateLamp(l *level, p pos, s state, _ registry.ID, _ bool) {
 }
 
 func tickLamp(l *level, p pos, s state) {
-	if l.b.table.Is(s, block.Lit) && !l.powered(p) && !l.currentOn(p, s, false) && l.get(p) == s {
+	if !l.b.table.Is(s, block.Lit) {
+		return
+	}
+	if j := l.result(p, s, lampInput); j != nil {
+		if j.yes {
+			return
+		}
+	} else if l.powered(p) {
+		return
+	}
+	if !l.currentOn(p, s, false) && l.get(p) == s {
 		l.set(p, l.b.table.Put(s, block.Lit, false), 0)
 	}
 }
@@ -513,11 +528,19 @@ func (l *level) checkRepeater(p pos, s state) {
 }
 
 func tickRepeater(l *level, p pos, s state) {
-	if l.locked(p, s) {
-		return
+	var fed bool
+	if j := l.result(p, s, repeaterInput); j != nil {
+		if j.value < 0 {
+			return
+		}
+		fed = j.value > 0
+	} else {
+		if l.locked(p, s) {
+			return
+		}
+		fed = l.inputOf(p, s) > 0
 	}
 	t := l.b.table
-	fed := l.inputOf(p, s) > 0
 	switch on := t.Is(s, block.Powered); {
 	case on && !fed:
 		if !l.currentOn(p, s, false) && l.get(p) == s {
@@ -587,6 +610,11 @@ func (l *level) measuredInput(p pos, s state) (n int, steady bool) {
 	side := t.Facing(s)
 	at := block.Next(p, side)
 	there := l.get(at)
+	if l.reading && (l.kind(there).measure != nil || n < fullPower && t.Any(there, registry.Conducts)) {
+		// A measurement may open a loot table or ask about an item frame.
+		l.blind = true
+		return 0, false
+	}
 	if k := l.kind(there); k.measure != nil {
 		steady = l.steady(at, there)
 		return k.measure(l, at, there), steady
@@ -666,7 +694,12 @@ func tickComparator(l *level, p pos, s state) {
 	if !ok {
 		return
 	}
-	x := l.compare(p, s)
+	var x comparison
+	if j := l.result(p, s, comparatorInput); j != nil {
+		x = comparison{result: int(j.value), on: j.yes, steady: true}
+	} else {
+		x = l.compare(p, s)
+	}
 	old, now := int(d.power), l.current(p, s, int(d.power), x.result)
 	if l.get(p) != s {
 		return

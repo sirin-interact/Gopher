@@ -127,15 +127,38 @@ func (l *level) takes(s state, kind block.Liquid, side face, source bool) bool {
 	}
 }
 
+// A route ends at the first change. Reactions to a new fluid level or to
+// a fall can alter the path the fluid will take next.
+type route struct {
+	nature
+	to, under state
+	down      bool
+	ways      uint8
+}
+
+func (r *route) calculate(l *level, p pos, s state) {
+	r.to = s
+	if !l.b.table.Fluid(s).Source && l.kind(s).is(liquid) {
+		if r.to = l.levelAt(p, s, &r.nature); r.to != s {
+			return
+		}
+	}
+	r.path(l, p, s)
+}
+
 // spreadFluid lets the fluid at p find its new level and flow on.
 func (l *level) spreadFluid(p pos, s state) {
 	t := l.b.table
 	kind := t.Liquid(s)
-	n := l.nature(kind)
+	r := route{nature: l.nature(kind)}
+	if j := l.result(p, s, fluidPath); j != nil && l.b.plan.paths[j.value].nature == r.nature {
+		r = l.b.plan.paths[j.value]
+	} else {
+		r.calculate(l, p, s)
+	}
 	f := t.Fluid(s)
-	if !f.Source && l.kind(s).is(liquid) {
-		next := l.levelAt(p, s, &n)
-		if next != s && l.b.hot&Levels != 0 {
+	if next := r.to; next != s {
+		if l.b.hot&Levels != 0 {
 			to := next
 			if !l.b.env.Listener.Levelling(l.place(p, s), &to) || l.get(p) != s {
 				return
@@ -143,12 +166,11 @@ func (l *level) spreadFluid(p pos, s state) {
 			next = to
 		}
 		if next == block.Air {
-			s = block.Air
 			l.set(p, block.Air, notify)
 			return
 		}
 		if next != s {
-			delay := l.slowed(p, kind, n.delay)
+			delay := l.slowed(p, kind, r.delay)
 			// Lava rises slowly.
 			if now := t.Fluid(next); kind == block.Lava && !f.Falling && !now.Falling && now.Height > f.Height && !l.oneIn(4) {
 				delay *= 4
@@ -160,8 +182,16 @@ func (l *level) spreadFluid(p pos, s state) {
 			l.world.FluidTicks.Schedule(p, t.Fluid(next).Fluid, delay, 0)
 			s = next
 		}
+		r.path(l, p, s)
 	}
-	l.flowFrom(p, s, &n)
+	if r.down {
+		l.flowTo(p, s, block.Next(p, geom.Down), r.under, geom.Down, l.flowing(kind, 8, true), &r.nature)
+		if l.sourcesBeside(p, kind) >= 3 {
+			l.flowSideways(p, &r.nature, l.sideways(p, s, &r.nature))
+		}
+	} else if r.ways != 0 {
+		l.flowSideways(p, &r.nature, r.ways)
+	}
 }
 
 // levelAt returns the state a fluid that is fed by its neighbours has at p, or air.
@@ -194,7 +224,7 @@ func (l *level) levelAt(p pos, here state, n *nature) state {
 	return block.Air
 }
 
-func (l *level) flowFrom(p pos, s state, n *nature) {
+func (r *route) path(l *level, p pos, s state) {
 	t := l.b.table
 	f := t.Fluid(s)
 	if f.Amount == 0 {
@@ -202,15 +232,10 @@ func (l *level) flowFrom(p pos, s state, n *nature) {
 	}
 	down := block.Next(p, geom.Down)
 	under := l.get(down)
-	if l.loaded(down) && l.inside(down) && l.takes(under, n.liquid, geom.Down, false) && l.passes(s, under, geom.Down) {
-		l.flowTo(p, s, down, under, geom.Down, l.flowing(n.liquid, 8, true), n)
-		if l.sourcesBeside(p, n.liquid) >= 3 {
-			l.flowSideways(p, s, n)
-		}
-		return
-	}
-	if f.Source || !l.isHole(s, under, n.liquid) {
-		l.flowSideways(p, s, n)
+	if l.loaded(down) && l.inside(down) && l.takes(under, r.liquid, geom.Down, false) && l.passes(s, under, geom.Down) {
+		r.down, r.under = true, under
+	} else if f.Source || !l.isHole(s, under, r.liquid) {
+		r.ways = l.sideways(p, s, &r.nature)
 	}
 }
 
@@ -228,16 +253,19 @@ func (l *level) isHole(here, under state, kind block.Liquid) bool {
 	return l.passes(here, under, geom.Down) && (l.b.table.Liquid(under) == kind || l.admits(under, kind, false))
 }
 
-func (l *level) flowSideways(p pos, s state, n *nature) {
+func (l *level) sideways(p pos, s state, n *nature) uint8 {
 	f := l.b.table.Fluid(s)
 	amount := int(f.Amount) - n.thins
 	if f.Falling {
 		amount = 7
 	}
 	if amount <= 0 {
-		return
+		return 0
 	}
-	ways := l.ways(p, s, n)
+	return l.ways(p, s, n)
+}
+
+func (l *level) flowSideways(p pos, n *nature, ways uint8) {
 	for i, side := range block.Sides {
 		if ways>>i&1 == 0 {
 			continue

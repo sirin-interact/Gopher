@@ -8,7 +8,7 @@ import (
 var (
 	inert   = behavior{}
 	plant   = behavior{stands: onGround}
-	crop    = behavior{stands: cropGrows, random: randomCrop, idle: fullyGrown, fertilize: feedCrop}
+	crop    = behavior{stands: cropGrows, random: randomCrop, picked: cropChance, idle: fullyGrown, fertilize: feedCrop}
 	coral   = behavior{stands: onSturdy, needs: below, place: placeSoaked}
 	living  = behavior{stands: onSturdy, needs: below, place: placeSoaked, placed: placedCoral, shape: shapeCoral, tick: tickCoral}
 	falls   = behavior{placed: placedFalling, shape: shapeFalling, tick: tickFalling}
@@ -24,7 +24,7 @@ var (
 	bars      = behavior{place: placeSettled, shape: shapePane, traits: pane}
 	bulb      = behavior{placed: placedBulb, update: updateBulb, measure: bulbMeasure}
 	rod       = behavior{place: placeRod, power: whenPowered, strong: rodStrong, tick: tickRod}
-	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
+	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, scheduled: leafState, random: randomLeaves, idle: idleLeaves, traits: leaves}
 	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, shape: shapeFaces}
 	cluster   = behavior{place: placeOut, stands: onWall}
@@ -136,13 +136,13 @@ var classes = map[string]behavior{
 	"LanternBlock":   lamp,
 	"EndRodBlock":    facing(placeRod),
 	"ScaffoldingBlock": {
-		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, traits: scaffold,
+		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, scheduled: scaffoldSupport, traits: scaffold,
 	},
 
 	// Soil.
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
-	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, landed: landedFarmland},
+	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, picked: farmWater, landed: landedFarmland},
 	"NyliumBlock":                    {random: randomNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
 	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
@@ -171,10 +171,10 @@ var classes = map[string]behavior{
 	"CarrotBlock":            crop,
 	"PotatoBlock":            crop,
 	"BeetrootBlock":          with(crop, func(b *behavior) { b.random = randomBeetroot }),
-	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fertilize: feedTorchflower},
-	"PitcherCropBlock":       {stands: pitcherGrows, needs: below, shape: shapePitcher, random: randomPitcher, idle: idlePitcher, fertilize: feedPitcher, traits: tall},
+	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, picked: cropChance, fertilize: feedTorchflower},
+	"PitcherCropBlock":       {stands: pitcherGrows, needs: below, shape: shapePitcher, random: randomPitcher, picked: cropChance, idle: idlePitcher, fertilize: feedPitcher, traits: tall},
 	"NetherWartBlock":        {stands: onGround, random: randomWart, idle: fullyGrown},
-	"StemBlock":              {stands: onGround, random: randomStem, fertilize: feedStem},
+	"StemBlock":              {stands: onGround, random: randomStem, picked: cropChance, fertilize: feedStem},
 	"AttachedStemBlock":      {stands: onGround, shape: shapeAttachedStem},
 	"CocoaBlock":             {place: placeCocoa, stands: cocoaHangs, random: randomCocoa, idle: fullyGrown, fertilize: feedOne},
 	"SweetBerryBushBlock":    {stands: onGround, random: randomBerries, idle: fullyGrown, use: useBerryBush, fertilize: feedBerries},
@@ -249,16 +249,19 @@ var classes = map[string]behavior{
 		place: placeWire, stands: wireStands, needs: below, shape: shapeWire, diagonal: shapeWireDiagonals, placed: placedWire, removed: removedWire,
 		update: updateWireBlock, use: useWire, power: wirePower, strong: wirePower, traits: wire,
 	},
-	"RedstoneTorchBlock": {stands: onCenter, needs: below, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch, power: torchPower, strong: torchStrong},
+	"RedstoneTorchBlock": {stands: onCenter, needs: below, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch, scheduled: torchInput, power: torchPower, strong: torchStrong},
 	"RedstoneWallTorchBlock": {
-		place: placeAtWall, stands: onWall, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch,
+		place: placeAtWall, stands: onWall, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch, scheduled: torchInput,
 		power: torchPower, strong: torchStrong, traits: onWallForm,
 	},
 	"TorchBlock":     {stands: onCenter, needs: below},
 	"WallTorchBlock": {place: placeAtWall, stands: onWall, traits: onWallForm},
-	"RepeaterBlock":  with(diodeLike, func(b *behavior) { b.shape, b.tick, b.use, b.traits = shapeRepeater, tickRepeater, useRepeater, diode }),
+	"RepeaterBlock": with(diodeLike, func(b *behavior) {
+		b.shape, b.tick, b.use, b.traits, b.scheduled = shapeRepeater, tickRepeater, useRepeater, diode, repeaterInput
+	}),
 	"ComparatorBlock": with(diodeLike, func(b *behavior) {
 		b.tick, b.use, b.power, b.strong, b.traits = tickComparator, useComparator, comparatorPower, comparatorPower, diode|comparator
+		b.scheduled = comparatorInput
 		b.entity, b.read = newSignal, readSignal
 	}),
 	"LeverBlock": with(mounted, func(b *behavior) { b.use, b.gusted = useLever, gustedLever }),
@@ -266,7 +269,7 @@ var classes = map[string]behavior{
 		b.use, b.tick, b.inside, b.struck, b.gusted = useButton, tickButton, insideButton, struckButton, gustedButton
 	}),
 	"PressurePlateBlock": plate, "WeightedPressurePlateBlock": plate,
-	"RedstoneLampBlock": {place: placeLamp, update: updateLamp, tick: tickLamp},
+	"RedstoneLampBlock": {place: placeLamp, update: updateLamp, tick: tickLamp, scheduled: lampInput},
 	"ObserverBlock": {
 		place: placeAheadAny, shape: shapeObserver, tick: tickObserver, placed: placedObserver, removed: removedObserver,
 		power: observerPower, strong: observerPower, traits: observer,

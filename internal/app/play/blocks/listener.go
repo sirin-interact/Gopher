@@ -168,6 +168,10 @@ const (
 	Searches
 	Offers
 	Geysers
+	Flows
+	Growths
+	Pistons
+	Beacons
 )
 
 // Reason says how a block turns into another one.

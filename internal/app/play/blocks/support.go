@@ -309,7 +309,14 @@ func pistonHeadStands(l *level, p pos, s state) bool {
 	return l.fitsBase(s, base) || l.kind(base).is(movingPiston) && t.Facing(base) == t.Facing(s)
 }
 
-func scaffoldStands(l *level, p pos, _ state) bool { return l.scaffoldDistance(p) < scaffoldReach }
+func scaffoldStands(l *level, p pos, s state) bool { return l.supportDistance(p, s) < scaffoldReach }
+
+func (l *level) supportDistance(p pos, s state) int {
+	if j := l.result(p, s, scaffoldSupport); j != nil {
+		return int(j.value)
+	}
+	return l.scaffoldDistance(p)
+}
 
 const scaffoldReach = 7
 

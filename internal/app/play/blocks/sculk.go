@@ -270,21 +270,52 @@ func (b *Blocks) runVibrations(*tick.Tick) {
 	})
 }
 
+// travel computes the next position without notifying the audience or
+// activating the sensor. An earlier arrival may replace the vibration.
+type travel struct {
+	heard, comes *vibration
+	left         int32
+	now          int64
+	start        bool
+	remaining    int32
+	way          *out.Particles
+}
+
+func (v *travel) advance(b *Blocks, to pos) {
+	v.remaining = v.left - 1
+	if v.comes == nil && v.heard != nil && v.heard.tick < v.now {
+		v.start, v.remaining = true, int32(v.heard.far)-1
+		v.way = b.vibrationPath(v.heard.at, to, v.remaining+1)
+	}
+}
+
+func (l *level) nextVibration(e *ear, d *sculk) travel {
+	if j := l.result(e.at, 0, vibrationStep); j != nil {
+		t := &l.b.plan.trips[j.value]
+		if t.heard == d.heard && t.comes == d.comes && t.left == d.left && t.now == l.world.Time {
+			return *t
+		}
+	}
+	step := travel{heard: d.heard, comes: d.comes, left: d.left, now: l.world.Time}
+	step.advance(l.b, e.at)
+	return step
+}
+
 // approach is one tick of a vibration. It reports whether there is more to come.
 func (l *level) approach(e *ear, d *sculk) bool {
-	if d.comes == nil && d.heard != nil {
-		if d.heard.tick >= l.world.Time {
-			return true
-		}
+	step := l.nextVibration(e, d)
+	if step.start {
 		d.comes, d.heard = d.heard, nil
-		d.left = int32(d.comes.far)
-		l.showWay(d.comes.at, e.at, d.left)
+		d.left = step.remaining + 1
+		if m := step.way; m != nil {
+			l.b.env.Audience.Nearby(l.Level, m.At, near*2, 0, m)
+		}
 	}
 	v := d.comes
 	if v == nil {
-		return false
+		return d.heard != nil
 	}
-	if d.left--; d.left > 0 {
+	if d.left = step.remaining; d.left > 0 {
 		return true
 	}
 	d.comes = nil
@@ -297,15 +328,14 @@ func (l *level) approach(e *ear, d *sculk) bool {
 	return d.heard != nil
 }
 
-// showWay draws a vibration.
-func (l *level) showWay(from geom.Vec3, to pos, ticks int32) {
-	id := l.b.data.ID("minecraft:particle_type", "minecraft:vibration")
+// vibrationPath builds the particle message without contacting the audience.
+func (b *Blocks) vibrationPath(from geom.Vec3, to pos, ticks int32) *out.Particles {
+	id := b.data.ID("minecraft:particle_type", "minecraft:vibration")
 	if id == registry.None {
-		return
+		return nil
 	}
 	target := nbt.NewCompound().Put("type", "minecraft:block").Put("pos", []int32{to.X, to.Y, to.Z})
-	m := &out.Particles{Type: id, At: from, Count: 1, Options: nbt.NewCompound().Put("destination", target).Put("arrival_in_ticks", ticks)}
-	l.b.env.Audience.Nearby(l.Level, from, near*2, 0, m)
+	return &out.Particles{Type: id, At: from, Count: 1, Options: nbt.NewCompound().Put("destination", target).Put("arrival_in_ticks", ticks)}
 }
 
 // --- sensors --------------------------------------------------------------------------------------------------------

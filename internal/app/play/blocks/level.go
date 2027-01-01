@@ -70,10 +70,11 @@ type level struct {
 
 	clock func(key.Key) int64
 
-	mute  bool         // redstone wire gives no power while another wire is measured
-	leans signalTraits // of all whose power was not in their state since somebody has set this to 0
-	fits  bool         // a block is being fitted to its neighbours
-	blind bool         // and one of them is not loaded
+	mute    bool         // redstone wire gives no power while another wire is measured
+	leans   signalTraits // of all whose power was not in their state since somebody has set this to 0
+	fits    bool         // a block is being fitted to its neighbours
+	blind   bool         // and one of them is not loaded
+	reading bool         // this is a worker's read-only view, with its own scratch
 
 	speed      int32     // random ticks per section, for the present tick
 	infiniburn block.Set // fire on these never ends
@@ -144,7 +145,9 @@ func (l *level) findEnds() {
 // look at all of it. It is only for what the tick goroutine does while no worker reads the store.
 func (l *level) within(box geom.AABB, visit func(being) bool) {
 	if x := l.space.Beings; x != nil {
-		x.Within(box, visit)
+		if x.Len() != 0 {
+			x.Within(box, visit)
+		}
 		return
 	}
 	l.Ents.InBox(box, visit)

@@ -279,12 +279,26 @@ func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks)
 func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 
 func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
-	for _, p := range b.Ents.Players() {
-		if between(p.Entity.Body.Pos, at) < distance*distance && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key {
-			return true
+	return b.FindPlayerNear(l, at, distance) >= 0
+}
+
+// FindPlayerNear returns a slot to check again when the spawner runs.
+func (b *Beings) FindPlayerNear(l *tick.Level, at geom.Vec3, distance float64) int {
+	for i, p := range b.Ents.Players() {
+		if nearPlayer(l, at, distance, p) {
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+func (b *Beings) StillNear(l *tick.Level, at geom.Vec3, distance float64, i int) bool {
+	list := b.Ents.Players()
+	return uint(i) < uint(len(list)) && nearPlayer(l, at, distance, list[i])
+}
+
+func nearPlayer(l *tick.Level, at geom.Vec3, distance float64, p *entities.Player) bool {
+	return between(p.Entity.Body.Pos, at) < distance*distance && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key
 }
 
 func (b *Beings) PlayerAround(l *tick.Level, x, z, distance float64) bool {

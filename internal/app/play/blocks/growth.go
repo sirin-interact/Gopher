@@ -70,7 +70,12 @@ func (l *level) fertility(p pos, s state) float32 {
 	return float32(points) / 4
 }
 
-func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
+func (l *level) thrives(p pos, s state) bool {
+	if j := l.result(p, s, cropChance); j != nil {
+		return l.oneIn(int(j.value))
+	}
+	return l.oneIn(int(25/l.fertility(p, s)) + 1)
+}
 
 func randomCrop(l *level, p pos, s state) {
 	if l.rawLight(p) >= plantLight && l.thrives(p, s) {
@@ -707,9 +712,17 @@ func randomFarmland(l *level, p pos, s state) {
 	if wet > 0 {
 		every = l.settings.WetFarm
 	}
+	if every <= 0 || every > 1 && !l.oneIn(int(every)) {
+		return
+	}
+	var watered bool
+	if j := l.result(p, s, farmWater); j != nil {
+		watered = j.yes
+	} else {
+		watered = l.watered(p)
+	}
 	switch {
-	case every <= 0 || every > 1 && !l.oneIn(int(every)):
-	case l.watered(p) || l.rainsOn(block.Next(p, geom.Up)):
+	case watered || l.rainsOn(block.Next(p, geom.Up)):
 		if wet < 7 {
 			l.turn(p, s, t.With(s, block.Moisture, 7), Dries, p)
 		}

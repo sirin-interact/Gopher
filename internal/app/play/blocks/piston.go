@@ -218,7 +218,17 @@ func eventPiston(l *level, p pos, s state, what, _ uint8) bool {
 	t := l.b.table
 	facing := t.Facing(s)
 	out := t.Put(s, block.Extended, true)
-	switch fed := l.pistonFed(p, facing); {
+	var fed bool
+	op := pistonStroke
+	if what != pistonExtends {
+		op = pistonReturn
+	}
+	if j := l.result(p, s, op); j != nil {
+		fed = j.yes
+	} else {
+		fed = l.pistonFed(p, facing)
+	}
+	switch {
 	case fed && what != pistonExtends:
 		l.set(p, out, 0)
 		return false
@@ -277,6 +287,21 @@ func (l *level) dropHead(front pos, facing face) {
 	}
 }
 
+type stroke struct {
+	push, breaks []pos
+	ok           bool
+}
+
+func (l *level) movingBlocks(p pos, s state, facing face, extend bool) ([]pos, []pos, bool) {
+	if extend {
+		if j := l.result(p, s, pistonStroke); j != nil && j.yes {
+			m := &l.b.plan.strokes[j.value]
+			return m.push, m.breaks, m.ok
+		}
+	}
+	return l.pushed(p, facing, extend)
+}
+
 // stroke moves everything one block.
 func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	t := l.b.table
@@ -284,7 +309,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	if !extend && l.kind(l.get(front)).is(pistonHead) {
 		l.set(front, block.Air, rigid)
 	}
-	push, breaks, ok := l.pushed(p, facing, extend)
+	push, breaks, ok := l.movingBlocks(p, s, facing, extend)
 	if !ok {
 		return false
 	}
@@ -294,7 +319,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		return false
 	}
 	// The listener may have changed the blocks.
-	if push, breaks, ok = l.pushed(p, facing, extend); !ok {
+	if push, breaks, ok = l.movingBlocks(p, s, facing, extend); !ok {
 		return false
 	}
 	way := facing

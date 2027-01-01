@@ -188,7 +188,7 @@ func (y *yard) tell() string {
 				if d == nil {
 					continue
 				}
-				fmt.Fprint(&b, p, y.text(p), " ", d.cooldown, d.table)
+				fmt.Fprint(&b, p, y.text(p), " ", d.transferCooldown(), d.table)
 				for i := range d.Inventory.Len() {
 					if s := d.Inventory.Get(i); s.Count > 0 {
 						fmt.Fprint(&b, " ", i, ":", s.Item, "x", s.Count)

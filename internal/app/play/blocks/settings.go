@@ -82,6 +82,7 @@ var saplingClasses = []string{"SaplingBlock", "MangrovePropaguleBlock"}
 
 // Reconfigure takes over the settings of all levels as they are now.
 func (b *Blocks) Reconfigure() {
+	b.plan.live = false
 	if b.env.Settings != nil {
 		b.each(func(l *level) { l.obey(b.env.Settings(l.Level)) })
 	}

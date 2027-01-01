@@ -175,6 +175,9 @@ func (b *Blocks) runRandomTicks(*tick.Tick) {
 	})
 	for _, c := range b.picked {
 		l := b.levels[c.level]
+		if l == nil {
+			continue
+		}
 		for _, p := range b.picks[c.worker].list[c.from:c.to] {
 			l.runPick(p)
 		}
@@ -293,11 +296,8 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 				a.park(t, l.world.Time)
 			}
 		}
-		if a.visits.watching {
-			l.space.Beings.WatchArrivals(nil)
-			a.visits.watching = false
-		}
-		a.cursor, a.last = 0, l.world.Time
+		l.stopWatching()
+		a.cursor, a.last, a.running = 0, l.world.Time, false
 	})
 }
 

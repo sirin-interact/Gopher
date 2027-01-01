@@ -12,12 +12,16 @@ import (
 type turns struct {
 	order     []*ticker
 	active    []uint64
+	plannable []uint64 // block types with a calculation for workers
 	wheel     [sureEvery][]*ticker
 	cursor    int // one past the current turn, zero outside the loop
 	last      int64
 	phase     uint8
 	searching bool
 	visits    visits
+	cooling   map[*world.Column]*hopperClock
+	spare     []*hopperClock
+	running   bool
 }
 
 type ticker struct {
@@ -30,6 +34,7 @@ type ticker struct {
 	bucket        uint8 // wheel index plus one, zero when active
 	index         int   // in the bucket
 	gone          bool
+	clock         *hopperClock
 	nap
 }
 
@@ -54,6 +59,7 @@ func (l *level) startTicker(e blockEntity) {
 		a.active = append(a.active, 0)
 	}
 	a.active[t.slot/64] |= 1 << (t.slot % 64)
+	a.mayPlan(t)
 }
 
 // stopTicker runs even when the chunk is unloaded inside a plugin call
@@ -67,6 +73,9 @@ func (l *level) stopTicker(e blockEntity) {
 			a.unpark(t)
 		}
 		a.active[t.slot/64] &^= 1 << (t.slot % 64)
+		if i := t.slot / 64; i < len(a.plannable) {
+			a.plannable[i] &^= 1 << (t.slot % 64)
+		}
 		a.order[t.slot] = nil
 		t.gone, t.column = true, nil
 	}
@@ -75,10 +84,12 @@ func (l *level) stopTicker(e blockEntity) {
 // compact is only needed after substantial churn. No turn is in progress.
 func (a *turns) compact() {
 	clear(a.active)
+	a.plannable = a.plannable[:0]
 	n := 0
 	for _, t := range a.order {
 		if t != nil {
 			a.order[n], t.slot = t, n
+			a.mayPlan(t)
 			if t.bucket == 0 {
 				a.active[n/64] |= 1 << (n % 64)
 			}
@@ -92,19 +103,25 @@ func (a *turns) compact() {
 // park schedules the earlier of the block's own check and its periodic
 // safety check. No alarm can be more than one revolution away.
 func (a *turns) park(t *ticker, now int64) {
-	if t.store != nil {
-		if t.period != 0 || a.searching {
+	at := now + sureEvery - ((now + int64(t.phase)) & (sureEvery - 1))
+	switch {
+	case t.store == nil:
+		if t.resume <= now {
 			return
 		}
+		at = min(at, t.resume)
+	case a.searching:
+		return
+	case t.period != 0:
+		if t.store.cooldown <= 1 {
+			return
+		}
+		a.countDown(t)
+		at = min(at, now+int64(t.store.cooldown))
+	default:
 		if t.views != 0 && !a.visits.add(t) {
 			return
 		}
-	} else if t.resume <= now {
-		return
-	}
-	at := now + sureEvery - ((now + int64(t.phase)) & (sureEvery - 1))
-	if t.store == nil {
-		at = min(at, t.resume)
 	}
 	i := uint8(at & (sureEvery - 1))
 	t.bucket, t.index = i+1, len(a.wheel[i])
@@ -112,28 +129,30 @@ func (a *turns) park(t *ticker, now int64) {
 	a.active[t.slot/64] &^= 1 << (t.slot % 64)
 }
 
-func (a *turns) unpark(t *ticker) {
-	if t.views != 0 {
+func (a *turns) resume(t *ticker) {
+	if t.clock != nil {
+		a.stopCounting(t)
+	} else if t.views != 0 {
 		a.visits.remove(t)
 	}
+	t.bucket = 0
+	a.active[t.slot/64] |= 1 << (t.slot % 64)
+}
+
+func (a *turns) unpark(t *ticker) {
 	list := a.wheel[t.bucket-1]
 	last := len(list) - 1
 	list[t.index] = list[last]
 	list[t.index].index = t.index
 	list[last] = nil
 	a.wheel[t.bucket-1] = list[:last]
-	t.bucket = 0
-	a.active[t.slot/64] |= 1 << (t.slot % 64)
+	a.resume(t)
 }
 
 func (a *turns) due(i int) {
 	list := a.wheel[i]
 	for _, t := range list {
-		if t.views != 0 {
-			a.visits.remove(t)
-		}
-		t.bucket = 0
-		a.active[t.slot/64] |= 1 << (t.slot % 64)
+		a.resume(t)
 	}
 	clear(list)
 	a.wheel[i] = list[:0]
@@ -155,6 +174,13 @@ func (l *level) beginTurns() {
 		a.due(int(now & (sureEvery - 1)))
 	}
 	a.searching = searching
+	a.running = true
+	for col, c := range a.cooling {
+		if c.active = l.active(col); c.active {
+			c.turns++
+			c.previous, c.last = c.last, now
+		}
+	}
 	l.lookForVisitors()
 }
 
