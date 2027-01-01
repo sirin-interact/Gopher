@@ -18,8 +18,9 @@ type (
 	numbered struct {
 		source provider
 		values ints
-		of     []State // by the number, which begins with least
+		of     [][]State // by the number, which begins with least, and by the state of the source, which begins with first
 		least  int32
+		first  State
 	}
 	// single is one state.
 	single State
@@ -43,7 +44,30 @@ func (s *mixed) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 }
 
 func (n *numbered) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
-	return n.of[min(max(n.values.draw(r)-n.least, 0), int32(len(n.of)-1))], true
+	s, ok := n.source.at(a, r, x, y, z)
+	if !ok {
+		return 0, false
+	}
+	return n.of[min(max(n.values.draw(r)-n.least, 0), int32(len(n.of)-1))][s-n.first], true
+}
+
+// statesOf lists what a provider may give, when it can be listed.
+func statesOf(p provider) ([]State, bool) {
+	switch p := p.(type) {
+	case single:
+		return []State{State(p)}, true
+	case *mixed:
+		var all []State
+		for i := range p.entries {
+			l, ok := statesOf(p.entries[i].data)
+			if !ok {
+				return nil, false
+			}
+			all = append(all, l...)
+		}
+		return all, len(all) > 0
+	}
+	return nil, false
 }
 
 func (s *ruled) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
@@ -103,17 +127,33 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 		if o.err != nil {
 			return nil, o.err
 		}
-		one, ok := n.source.(single)
+		all, ok := statesOf(n.source)
 		if !ok {
-			return nil, o.unknown("source of randomized_int") // none of the game has another
+			return nil, o.unknown("source of randomized_int")
+		}
+		n.first = all[0]
+		for _, s := range all {
+			n.first = min(n.first, s)
 		}
 		for v := range int32(32) {
-			if s := b.With(State(one), property, strconv.Itoa(int(v))); b.Value(s, property) == strconv.Itoa(int(v)) {
-				if n.of == nil {
-					n.least = v
+			var l []State
+			for _, one := range all {
+				s := b.With(one, property, strconv.Itoa(int(v)))
+				if b.Value(s, property) != strconv.Itoa(int(v)) {
+					break
 				}
-				n.of = append(n.of, s)
+				for len(l) <= int(one-n.first) {
+					l = append(l, 0)
+				}
+				l[one-n.first] = s
 			}
+			if l == nil {
+				continue
+			}
+			if n.of == nil {
+				n.least = v
+			}
+			n.of = append(n.of, l)
 		}
 		if n.of == nil {
 			return nil, fmt.Errorf("%s: the block has no number %s", o.kind, property)
