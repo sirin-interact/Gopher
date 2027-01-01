@@ -109,6 +109,7 @@ var hasIPv6 = func() bool {
 }()
 
 func registerNet(m *vm.VM) {
+	registerOptions(m)
 	null := func(*vm.Thread, vm.Args) uint64 { return 0 }
 	one := func(*vm.Thread, vm.Args) uint64 { return 1 }
 	value := func(v int) vm.Native { return func(*vm.Thread, vm.Args) uint64 { return vm.Int(int32(v)) } }
@@ -1048,7 +1049,7 @@ func forkAndExec(t *vm.Thread, a vm.Args) uint64 {
 		done(ours)
 		n := unix.ENOENT
 		errors.As(err, &n)
-		t.Throw("java/io/IOException", "error="+strconv.Itoa(int(n))+", "+reason(err))
+		t.Throw("java/io/IOException", "Exec failed, error: "+strconv.Itoa(int(n))+" ("+reason(err)+") ")
 		return 0
 	}
 	return uint64(pid)
