@@ -310,7 +310,7 @@ func (x *Index) near(box geom.AABB, rest bool, visit func(*Entity) bool) {
 		return
 	}
 	if checked {
-		x.checkNear(box, rest)
+		x.checkNear(from, to, box, rest)
 	}
 	for dz := range to.Z - from.Z + 1 {
 		for dx := range to.X - from.X + 1 {
@@ -341,35 +341,30 @@ func (x *Index) visitNear(c *cell, box geom.AABB, rest bool, visit func(*Entity)
 	return true
 }
 
-// checkNear panics when Near would not visit what InBox visits, like check.
-func (x *Index) checkNear(box geom.AABB, rest bool) {
-	left := map[*Entity]bool{}
-	x.search(box, rest, func(e *Entity) bool {
-		left[e] = true
-		return true
-	})
-	for dz := ChunkAt(geom.Vec3{Z: box.Min.Z - x.reach}).Z; dz <= ChunkAt(geom.Vec3{Z: box.Max.Z + x.reach}).Z; dz++ {
-		for dx := ChunkAt(geom.Vec3{X: box.Min.X - x.reach}).X; dx <= ChunkAt(geom.Vec3{X: box.Max.X + x.reach}).X; dx++ {
-			c := x.cells[geom.ChunkPos{X: dx, Z: dz}]
-			if c == nil {
+// checkNear panics when the tiles of a chunk do not give what all of its entities give. It is part of the same builds as check.
+func (x *Index) checkNear(from, to geom.ChunkPos, box geom.AABB, rest bool) {
+	for dz := range to.Z - from.Z + 1 {
+		for dx := range to.X - from.X + 1 {
+			c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]
+			if c == nil || c.stamp != x.stamp {
 				continue
 			}
-			take := func(e *Entity) bool {
+			left := map[*Entity]bool{}
+			c.visit(box, rest, func(e *Entity) bool {
+				left[e] = true
+				return true
+			})
+			x.visitNear(c, box, rest, func(e *Entity) bool {
 				if !left[e] {
 					panic(fmt.Sprintf("entity: Near visits %d in %v, InBox does not", e.ID, box))
 				}
 				delete(left, e)
 				return true
-			}
-			if c.stamp == x.stamp {
-				x.visitNear(c, box, rest, take)
-			} else {
-				c.visit(box, rest, take)
+			})
+			if len(left) > 0 {
+				panic(fmt.Sprintf("entity: Near misses %d in %v", len(left), box))
 			}
 		}
-	}
-	if len(left) > 0 {
-		panic(fmt.Sprintf("entity: Near misses %d in %v", len(left), box))
 	}
 }
 
