@@ -340,6 +340,26 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 	}
 }
 
+// Brake takes the speed of an entity away, except for the directions that it keeps. Nobody is asked or told.
+func (s *Entities) Brake(e *entity.Entity, x, y, z bool) {
+	v := e.Body.Vel
+	if !x {
+		v.X = 0
+	}
+	if !y {
+		v.Y = 0
+	}
+	if !z {
+		v.Z = 0
+	}
+	edit(e, func(b *entity.Body) { b.Vel = v })
+	if p, ok := e.Logic.(*Player); ok {
+		if p.sway.vel = v; !y {
+			p.restY = 0
+		}
+	}
+}
+
 func (p *Player) sendVelocity(s *Entities, r *room) {
 	p.velocityDue = false
 	was := VelocityOf(p.Entity)

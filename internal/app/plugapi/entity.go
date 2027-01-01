@@ -119,10 +119,16 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	if moved != e {
 		a.goodbye(e)
 	}
+	a.brake(moved, flags)
 	if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
 		a.game.Entities.Seat(moved, v)
 	}
 	return true, nil
+}
+
+// brake stops whoever a plugin has teleported, as far as the flags do not say that it keeps its speed.
+func (a *API) brake(e *entity.Entity, flags uint32) {
+	a.game.Entities.Brake(e, flags>>KeepVelocityX&1 != 0, flags>>KeepVelocityY&1 != 0, flags>>KeepVelocityZ&1 != 0)
 }
 
 // relativeBits are the parts of a teleport that clients can take as an offset.
@@ -138,6 +144,7 @@ func (a *API) teleportPlayer(s *session.Player, to session.Place, cause string, 
 	if s.Gone() {
 		return true
 	}
+	a.brake(e, flags)
 	if s.Level() == l {
 		if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
 			a.game.Entities.Seat(e, v)
