@@ -35,6 +35,7 @@ type Index struct {
 	reach   float64 // half the width of the widest entity, or of one that was here not long ago
 	order   uint64  // number of the last call of Arrange
 	resized func()
+	arrived func(*Entity)
 
 	firms     int     // entities of the firm types
 	firmReach float64 // reach for these alone
@@ -126,6 +127,11 @@ func (x *Index) Len() int { return len(x.ids) }
 
 // WatchSize reports additions and removals after the index is up to date.
 func (x *Index) WatchSize(resized func()) { x.resized = resized }
+
+// WatchArrivals observes Add and Moved until cleared with nil. Use only
+// during serial work, when no worker moves entities with Shifted or Stir.
+// The callback must not change the index.
+func (x *Index) WatchArrivals(f func(*Entity)) { x.arrived = f }
 
 type tally struct {
 	count int
@@ -693,6 +699,9 @@ func (x *Index) Add(e *Entity) {
 	}
 	x.count(e, 1)
 	x.put(e)
+	if x.arrived != nil {
+		x.arrived(e)
+	}
 	if x.resized != nil {
 		x.resized()
 	}
@@ -725,10 +734,13 @@ func (x *Index) Moved(e *Entity) {
 	if p.cell.pos == ChunkAt(e.Body.Pos) {
 		p.cell.order, p.cell.stamp = 0, 0
 		x.widen(e)
-		return
+	} else {
+		x.take(p)
+		x.put(e)
 	}
-	x.take(p)
-	x.put(e)
+	if x.arrived != nil {
+		x.arrived(e)
+	}
 }
 
 // Shifted is Moved for an entity that is still in the same chunk and no larger than before. It reports false, and does nothing, for

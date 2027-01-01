@@ -60,7 +60,7 @@ func (l *level) follow(e blockEntity) {
 	k := l.kind(l.get(e.Pos))
 	l.hearsAt(e, k)
 	if k.run != nil {
-		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
+		l.startTicker(e)
 	}
 }
 

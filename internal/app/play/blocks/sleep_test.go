@@ -358,7 +358,7 @@ func TestSleepersWakeAtOnce(t *testing.T) {
 		s.put(p3(0, 1, 0), "hopper[facing=east]")
 		c.before(s)
 		s.run(20)
-		if k := s.l.tickers[0]; !k.asleep {
+		if k := s.l.tickers[s.l.entity(p3(0, 1, 0))]; !k.asleep {
 			t.Errorf("%s: the hopper does not sleep", name)
 		}
 		c.change(s)
@@ -377,7 +377,7 @@ func TestSleepersSeeChunksThatComeBack(t *testing.T) {
 	s.l.world.Remove(geom.ChunkPos{X: 1})
 	s.stock(p3(15, 1, 0), 0, "stone", 1)
 	s.run(20)
-	if !s.l.tickers[0].asleep || s.count(p3(15, 1, 0)) != 1 {
+	if !s.l.tickers[s.l.entity(p3(15, 1, 0))].asleep || s.count(p3(15, 1, 0)) != 1 {
 		t.Error("the hopper does not sleep in front of nothing")
 	}
 	c := s.l.Dim.NewColumn(geom.ChunkPos{X: 1})

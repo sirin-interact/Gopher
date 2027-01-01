@@ -58,7 +58,7 @@ func TestRestingBlocksWakeOnTheNextTurn(t *testing.T) {
 		t.Fatal("missed the tenth tick")
 	}
 	s.run(1)
-	if !s.l.tickers[0].asleep || !s.l.tickers[1].asleep || s.l.tickers[2].asleep {
+	if !s.l.tickers[s.l.entity(oven)].asleep || !s.l.tickers[s.l.entity(firepit)].asleep || s.l.tickers[s.l.entity(nest)].asleep {
 		t.Fatal("only the occupied nest should still be ticking")
 	}
 	(&yard{scene: s}).checkBeds()

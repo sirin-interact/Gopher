@@ -84,8 +84,10 @@ func (l *level) wakeAt(p pos) {
 }
 
 func (l *level) wakeAll() {
-	for _, t := range l.tickers {
-		l.rouse(t)
+	for _, t := range l.turns.order {
+		if t != nil {
+			l.rouse(t)
+		}
 	}
 }
 
@@ -94,7 +96,19 @@ func (l *level) rouse(t *ticker) {
 	if !t.asleep {
 		return
 	}
+	a := &l.turns
+	if t.bucket != 0 {
+		a.unpark(t)
+	}
 	t.asleep = false
+	// A parked hopper without a cooldown still counts as having had
+	// its turn. This matters when another hopper pushes into it.
+	if t.store != nil && t.period == 0 {
+		t.passed = a.last
+		if t.slot < a.cursor {
+			t.passed = l.world.Time
+		}
+	}
 	if d := t.store; d != nil && t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
 		d.ticked = t.passed // as if it had been awake
 	}
@@ -124,10 +138,10 @@ func (l *level) rest(t *ticker) {
 	t.asleep, t.passed, t.resume = true, l.world.Time, l.nextTurn
 }
 
-// sleeps lets a turn pass, and reports false when the ticker needs a real one. i is its place among the tickers.
-func (l *level) sleeps(t *ticker, i int) bool {
+// sleeps lets a turn pass, and reports false when the ticker needs a real one.
+func (l *level) sleeps(t *ticker) bool {
 	now := l.world.Time
-	if (now+int64(i))%sureEvery == 0 {
+	if (now+int64(t.phase))%sureEvery == 0 {
 		t.stirred = true
 		return false
 	}

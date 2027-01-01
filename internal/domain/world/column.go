@@ -228,7 +228,13 @@ func (c *Column) PutEntity(e *BlockEntity) {
 	if c.Entities == nil {
 		c.Entities = map[uint32]*BlockEntity{}
 	}
-	c.Entities[c.entityKey(e.Pos)] = e
+	key := c.entityKey(e.Pos)
+	if w := c.changes.world; w != nil && w.detach != nil {
+		if old := c.Entities[key]; old != nil && old != e {
+			w.detach(old)
+		}
+	}
+	c.Entities[key] = e
 	c.touch()
 }
 
@@ -237,6 +243,9 @@ func (c *Column) RemoveEntity(p geom.BlockPos) *BlockEntity {
 	e := c.Entity(p)
 	if e != nil {
 		delete(c.Entities, c.entityKey(p))
+		if w := c.changes.world; w != nil && w.detach != nil {
+			w.detach(e)
+		}
 		c.touch()
 	}
 	return e

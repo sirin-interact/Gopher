@@ -31,6 +31,7 @@ type World struct {
 	edits    atomic.Uint64
 	watch    func(x, y, z int32)
 	coming   func(geom.ChunkPos)
+	detach   func(*BlockEntity)
 	clearing func()
 	mindful  Mindful
 
@@ -123,6 +124,10 @@ func (w *World) Set(p geom.BlockPos, v registry.State) (old registry.State, ok b
 
 // Len returns the number of loaded chunks.
 func (w *World) Len() int { return len(w.list) }
+
+// OnDetach tells the owner of block entities when a cached reference must
+// be dropped. The callback may only update the owner's bookkeeping.
+func (w *World) OnDetach(f func(*BlockEntity)) { w.detach = f }
 
 // All yields the loaded chunks, always in the same order after the same calls of Add and Remove. Neither may run meanwhile.
 func (w *World) All() iter.Seq[*Column] { return slices.Values(w.list) }
@@ -224,6 +229,11 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 
 	w.BlockTicks.detach(c)
 	w.FluidTicks.detach(c)
+	if w.detach != nil {
+		for _, e := range c.Entities {
+			w.detach(e)
+		}
+	}
 	w.touched.remove(c)
 	w.edits.Add(1)
 	minded := c.changes.minded.Any()

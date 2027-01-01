@@ -35,7 +35,8 @@ type level struct {
 	announced map[blockEvent]struct{}
 	balked    []pos // pistons that a listener has stopped in this tick
 	bodies    []*entity.Entity
-	tickers   []*ticker
+	tickers   map[blockEntity]*ticker
+	turns     turns
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk

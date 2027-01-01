@@ -480,10 +480,14 @@ func (b *Blocks) Renew() {
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}}
 	lvl.space.Beings, _ = l.Ents.(*entity.Index)
+	if lvl.space.Beings != nil {
+		lvl.turns.visits.arrived, lvl.turns.visits.see = lvl.arrived, lvl.seeVisitor
+	}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	w.Heed(lvl.mindful())
+	w.OnDetach(lvl.stopTicker)
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))
