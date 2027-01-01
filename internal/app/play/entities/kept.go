@@ -14,6 +14,8 @@ const (
 	savedFleeting    = "Gopher.Fleeting"
 	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
 	savedLegacy      = "Gopher.Legacy"
+	savedNoPotion    = "Gopher.NoPotion" // of wandering traders
+	savedNoMilk      = "Gopher.NoMilk"
 	savedFriction    = "Gopher.Friction"
 	savedInPeace     = "Gopher.VanishesInPeace"
 )

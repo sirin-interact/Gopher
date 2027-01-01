@@ -88,7 +88,7 @@ func schoolMoves(t *thought, g gait) bool {
 }
 
 func schoolsOf(most, flock int32, k *species) *species {
-	k.goals, k.flock = slices.Insert(k.goals, 2, schoolSwims(3, most)), flock
+	k.goals, k.flock, k.school = slices.Insert(k.goals, 2, schoolSwims(3, most)), flock, most
 	return k
 }
 
@@ -169,7 +169,7 @@ func schoolCounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := schoolIn(m)
 	x.Mates = 0
 	s.roomOf(e).ents.InBox(entity.Grow(e.Body.Box(), schoolLoses, schoolLoses, schoolLoses), func(o *entity.Entity) bool {
-		if y, ok := o.Logic.(*Mob); ok && o.Type == e.Type && !y.Dead() && schoolIn(y).Leader == e.ID {
+		if y := fishIn(o); y != nil && !LivingOf(o).Dead() && y.Leader == e.ID {
 			x.Mates++
 		}
 		return true
