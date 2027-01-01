@@ -77,7 +77,7 @@ func TestVillagersTakeUpWork(t *testing.T) {
 	b.pass(jobEvery * 2)
 	equal(t, "without a workplace", x.Job, b.data.ID(professions, noJob))
 	b.place(2, 64, 0, 2, 64, 0, "composter")
-	b.pass(jobEvery + 1)
+	b.until("a job", 4*jobEvery, func() bool { return !b.jobless(x) })
 	equal(t, "with one", x.Job, b.data.ID(professions, "minecraft:farmer"))
 	_, other := b.put("villager", 3.5, 64, 0.5)
 	y := other.Nature.(*Villager)

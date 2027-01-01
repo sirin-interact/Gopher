@@ -49,13 +49,14 @@ const (
 	armadilloWatches   = 5 // ticks between two looks of one that is rolled up
 
 	armadilloWalks = 0.46 // share of its pauses that end with a walk
+	armadilloNeck  = 32   // degrees that it turns its head aside
 )
 
 func armadilloKind(f *farmFinds) *species {
 	k := animal("armadillo", 2, 1.25, 1.25, "minecraft:armadillo_food")
 	k.nature = func() nature { return &Armadillo{} }
 	k.brained(armadilloWalks, true, temptedNear, 0)
-	k.goals = slices.Insert(k.goals, 0, armadilloStaysRolled(0))
+	k.goals, k.firm = append(slices.Insert(k.goals, 0, armadilloStaysRolled(0)), gazes(7, gaze{player: 0.5, aside: 0.4, most: armadilloNeck})), armadilloNeck
 	k.dreads = farmDread
 	k.act = func(t *thought) { t.armadilloMinds(f.undead) }
 	k.uses, k.wards, k.wounded, k.sound, k.shrill = armadilloBrushed, armadilloWards, armadilloWounded, armadilloSound, true

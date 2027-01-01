@@ -69,13 +69,35 @@ func (t *thought) saunters(pace float64) bool {
 	return ok && t.leave(to, pace)
 }
 
-const lookOdds = 0.02
+const (
+	lookOdds  = 0.02
+	rareLooks = 0.007 // Estimate. Of villagers, traders and ravagers
+)
 
-// watches makes a being look at a player close by.
-func watches(rank int8, reach float64) goal {
+// watches makes a being look at a player close by now and then.
+func watches(rank int8, reach float64) goal { return watchesAt(rank, reach, lookOdds) }
+
+// beholds makes a being look at a player close by all the time.
+func beholds(rank int8, reach float64) goal {
+	g := watchesAt(rank, reach, 1)
+	g.stay = func(t *thought) bool {
+		m := &t.m.mind
+		p := t.player(m.watch)
+		if p == nil || between(p.Body.Pos, t.b.Pos) > reach*reach {
+			return false
+		}
+		if m.watching <= 0 && t.sees(p.Entity) {
+			m.watching = 20 + m.dice.below(20)
+		}
+		return m.watching > 0
+	}
+	return g
+}
+
+func watchesAt(rank int8, reach, odds float64) goal {
 	return goal{name: "look_at_player", rank: rank, uses: looks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if m.dice.share() >= lookOdds {
+		if m.dice.share() >= odds {
 			return false
 		}
 		p, far := t.nearest()

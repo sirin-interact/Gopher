@@ -77,7 +77,7 @@ func goatKind() *species {
 	k := animal("goat", 2, 1.25, 1.25, "minecraft:goat_food")
 	k.nature = func() nature { return &Goat{} }
 	k.brained(goatWalks, false, temptedNear, 2)
-	k.goals = append(k.goals, goatRams(4), goatLeaps(4))
+	k.goals = append(k.goals, goatRams(4), goatLeaps(4), gazes(7, gaze{player: 1}))
 	k.act, k.moves, k.uses, k.sound, k.smacks = goatWaits, goatMoves, goatMilk, goatSound, true
 	k.spawns, k.born, k.bears = onBlocks("minecraft:goats_spawnable_on"), goatBorn, goatBears
 	k.soft, k.grows = goatSafe, goatGrows
