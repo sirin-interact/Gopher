@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 // State is a block state as chunks hold it.
@@ -118,11 +119,14 @@ type Area struct {
 	SeaLevel    int32
 	X, Z        int32 // of the chunk in the middle
 	Chunks      [9]*Chunk
+	Oldest      bool                                      // the world draws its numbers from the oldest generator, as the nether and the end do
 	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
 
 	visits []*visit // that nobody uses now
 	blob   blob
 	grown  grown
+	coins  random.Place // of this chunk, once the first was thrown
+	thrown bool
 
 	Lists       func(biome uint16, p *Placed) bool // whether a biome lists a feature, nil for any
 	layerPlaces [][3]int32                         // of count_on_every_layer, used again

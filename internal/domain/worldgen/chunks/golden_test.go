@@ -90,7 +90,6 @@ type differences struct {
 	kinds map[string]int
 	first map[string]string
 	n     int
-	moss  int // sides of pale moss that climb in one of the two and not in the other, see mossCarpet.put
 }
 
 func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16) {
@@ -102,10 +101,6 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 			at := fmt.Sprintf("%d %d %d", want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15))
 			name := func(s uint16) string {
 				return strings.TrimPrefix(string(data.AppendState(nil, registry.State(s))), "minecraft:")
-			}
-			if climbs(name(w), name(g)) {
-				d.moss++
-				continue
 			}
 			k := "want " + name(w) + " got " + name(g)
 			if os.Getenv("ALL") != "" {
@@ -119,18 +114,8 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 	}
 }
 
-// climbs reports whether two blocks differ only because a coin decided otherwise how high pale moss climbs. Its stream is not known.
-func climbs(a, b string) bool {
-	const lower, upper = "pale_moss_carpet[bottom=true", "pale_moss_carpet[bottom=false"
-	return strings.HasPrefix(a, lower) && strings.ReplaceAll(a, "tall", "low") == strings.ReplaceAll(b, "tall", "low") ||
-		strings.HasPrefix(a, upper) || strings.HasPrefix(b, upper)
-}
-
 func (d *differences) report(t *testing.T, blocks int) {
 	t.Helper()
-	if d.moss > 0 {
-		t.Logf("%d of %d blocks are pale moss that climbs otherwise than in the game", d.moss, blocks)
-	}
 	if d.n == 0 {
 		return
 	}

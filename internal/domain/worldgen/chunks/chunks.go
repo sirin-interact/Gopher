@@ -369,6 +369,7 @@ func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
 	a.Warm = g.warmth
 	a.Roof = min(a.Top, g.ground.Top)
+	a.Oldest = g.ground.Oldest()
 	return a
 }
 
