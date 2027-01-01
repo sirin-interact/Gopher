@@ -895,12 +895,11 @@ func TestNetherWithRiders(t *testing.T) {
 		o, r := b.put("chicken", 0.5, 66, 0.5)
 		r.Invulnerable = true
 		equal(t, "the chicken rides", b.Seat(o, e), true)
-		for range 60 {
-			b.pass(1)
-			equal(t, "target of a zoglin that carries a chicken", m.mind.target, entity.ID(0))
-		}
-		b.exit(o, entity.Discarded)
-		b.until("it hunts without the chicken", 60, func() bool { return m.mind.target == cow.ID })
+		b.until("it hunts others than a chicken that nobody may hunt", 60, func() bool { return m.mind.target == cow.ID })
+		r.Invulnerable = false
+		b.until("it hunts the chicken that it carries", 60, func() bool { return m.mind.target == o.ID })
+		b.pass(60)
+		equal(t, "health of the chicken", r.Health, float32(4))
 		b.clearNether()
 
 		calf, _ := b.netherBaby("hoglin", 0.5, 0.5)
@@ -2521,7 +2520,7 @@ func TestHoglinPays(t *testing.T) {
 			name  string
 			baby  bool
 			worth int32
-		}{{"hoglin", true, 3}, {"piglin", true, 5}, {"hoglin", false, 5}, {"piglin", false, 5}} {
+		}{{"hoglin", true, 3}, {"piglin", true, 5}, {"zoglin", true, 5}, {"hoglin", false, 5}, {"piglin", false, 5}} {
 			_, before := b.things()
 			e, m := b.put(c.name, 0.5, 64, 0.5)
 			if c.baby {
