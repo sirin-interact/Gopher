@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -92,6 +93,8 @@ type fluids struct {
 	cx, cz     int32
 	low, tall  int32 // cells in height
 	spots      []spot
+	corners    []corner     // those of the chunk, by x, z and y
+	one        [1]float32   // for a value that is asked for alone
 	dice       random.Place // the stream of the spot that is made now
 	seaOf      []uint16     // of each height, what the sea is there
 	cells      []int32      // of each height, the layer of cells that holds it
@@ -108,7 +111,7 @@ func (w *World) newFluids(c *density.Context) (*fluids, error) {
 	}
 	low := floorDiv(w.Bottom+1, cellY) - 1
 	tall := floorDiv(w.Top, cellY) + 1 - low + 1
-	f := &fluids{w: w, r: r, context: c, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), calm: make([]uint8, tall)}
+	f := &fluids{w: w, r: r, context: c, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), corners: make([]corner, 4*tall), calm: make([]uint8, tall)}
 	f.seaOf, f.cells, f.quick = make([]uint16, w.Top-w.Bottom), make([]int32, w.Top-w.Bottom), make([]uint8, w.Top-w.Bottom)
 	for y := range f.seaOf {
 		f.seaOf[y] = f.sea(w.Bottom+int32(y)).at(w.Bottom+int32(y), w.Air)
@@ -159,44 +162,83 @@ func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) 
 	if f.calmOf(tall) == calm {
 		return sea, false
 	}
-	gx, gy, gz := (x-5)>>4, f.cells[tall], (z-5)>>4
-	var near [3]*spot
-	far := [3]int32{math.MaxInt32, math.MaxInt32, math.MaxInt32}
-	for i := gx; i <= gx+1; i++ {
-		for j := gy - 1; j <= gy+1; j++ {
-			for k := gz; k <= gz+1; k++ {
-				s := f.spot(i, j, k)
-				dx, dy, dz := s.x-x, s.y-y, s.z-z
-				switch d := dx*dx + dy*dy + dz*dz; { // one as near as an earlier one goes before it
-				case d <= far[0]:
-					far, near = [3]int32{d, far[0], far[1]}, [3]*spot{s, near[0], near[1]}
-				case d <= far[1]:
-					far, near = [3]int32{far[0], d, far[1]}, [3]*spot{near[0], s, near[1]}
-				case d <= far[2]:
-					far[2], near[2] = d, s
-				}
-			}
+	c := &f.corners[((x-5)>>4&1<<1|(z-5)>>4&1)*f.tall+f.cells[tall]-f.low]
+	if c.turn != f.turn {
+		f.gather(c, (x-5)>>4, f.cells[tall], (z-5)>>4)
+	}
+	if c.same { // no walls between fluids that are the same
+		return c.fluid.at(y, w.Air), false
+	}
+	if c.x != x || c.z != z {
+		c.x, c.z = x, z
+		for i, s := range &c.spots {
+			dx, dz := s.x-x, s.z-z
+			c.flat[i] = dx*dx + dz*dz
 		}
 	}
-	first := f.fluid(near[0])
+	// The three nearest spots, as their squared distance times 16 and their number from behind: of equally near ones the last one counts.
+	k0, k1, k2 := int32(math.MaxInt32), int32(math.MaxInt32), int32(math.MaxInt32)
+	for i, flat := range &c.flat {
+		dy := c.high[i] - y
+		k := (flat+dy*dy)<<4 | int32(15-i)
+		k0, k = min(k0, k), max(k0, k)
+		k1, k = min(k1, k), max(k1, k)
+		k2 = min(k2, k)
+	}
+	first := f.fluid(c.spots[15-k0&15])
 	state = first.at(y, w.Air)
-	like12 := alike(far[0], far[1])
+	like12 := alike(k0>>4, k1>>4)
 	if like12 <= 0 || state == w.Water && f.sea(y-1).at(y-1, w.Air) == w.Lava {
 		return state, false
 	}
 	wall := math.NaN()
-	second := f.fluid(near[1])
+	second := f.fluid(c.spots[15-k1&15])
 	if float64(density)+float64(like12*f.pressure(x, y, z, &wall, first, second)) > 0 {
 		return 0, true
 	}
-	third := f.fluid(near[2])
-	if like13 := alike(far[0], far[2]); like13 > 0 && float64(density)+float64(like12*like13*f.pressure(x, y, z, &wall, first, third)) > 0 {
+	like13, like23 := alike(k0>>4, k2>>4), alike(k1>>4, k2>>4)
+	if like23 <= 0 { // and the first is farther away than the second
+		return state, false
+	}
+	third := f.fluid(c.spots[15-k2&15])
+	if like13 > 0 && float64(density)+float64(like12*like13*f.pressure(x, y, z, &wall, first, third)) > 0 {
 		return 0, true
 	}
-	if like23 := alike(far[1], far[2]); like23 > 0 && float64(density)+float64(like12*like23*f.pressure(x, y, z, &wall, second, third)) > 0 {
+	if float64(density)+float64(like12*like23*f.pressure(x, y, z, &wall, second, third)) > 0 {
 		return 0, true
 	}
 	return state, false
+}
+
+// corner is where eight cells meet halfway. All blocks near it are nearest to one of the same 12 spots.
+type corner struct {
+	turn  uint32 // the chunk that it is for
+	same  bool   // all spots have this fluid
+	fluid fluid
+	spots [12]*spot
+	high  [12]int32 // the height of each spot
+	x, z  int32     // the column that flat is for
+	flat  [12]int32 // the squared distance of each spot from the column
+}
+
+func (f *fluids) gather(c *corner, gx, gy, gz int32) {
+	c.turn, c.same, c.x, c.z = f.turn, true, math.MinInt32, math.MinInt32
+	n := 0
+	for i := gx; i <= gx+1; i++ {
+		for j := gy - 1; j <= gy+1; j++ {
+			for k := gz; k <= gz+1; k++ {
+				s := f.spot(i, j, k)
+				c.spots[n], c.high[n] = s, s.y
+				if c.same { // the fluids after a different one may never be asked for
+					if n == 0 {
+						c.fluid = f.fluid(s)
+					}
+					c.same = f.fluid(s) == c.fluid
+				}
+				n++
+			}
+		}
+	}
 }
 
 // calm is what calmOf answers for a height where no spot decides.
@@ -310,13 +352,15 @@ func (f *fluids) find(x, y, z int32) fluid {
 
 // excluded reports whether a place is where no aquifer may be.
 func (f *fluids) excluded(x, y, z int32) bool {
-	here := f.r.exclusion.At(x, y, z) > 0
+	here := f.r.exclusion.IsPositive(x, y, z)
 	if f.w.near == 0 || (x|z)&3 == 0 {
 		return here
 	}
 	// The versions before 26.3 know the shape of the land only at every fourth block of the chunk that they make, up to the first one behind it. Everywhere else they compute it for
 	// the block itself: of 67 million blocks none is wrong so, 211 without that first one and 66 with a second. So the same spot may have a fluid for one chunk and none for its neighbour.
-	corner := f.r.exclusion.At(x&^3, y, z&^3) > 0
+	at := &f.one // the shape of the land at the corner is known already, and Fill finds it
+	f.r.exclusion.Fill(f.context, noise.Volume{X: x &^ 3, Y: y, Z: z &^ 3, SX: 1, SY: 1, SZ: 1, DX: 4, DY: 1, DZ: 4}, at[:])
+	corner := at[0] > 0
 	if corner == here {
 		return here
 	}

@@ -42,13 +42,25 @@ func (p *Planner) sheet(t *template, without *feature.Set) *sheet {
 	if len(t.Palettes) == 0 {
 		return s
 	}
+	settled := map[int32]uint16{} // what jigsaw blocks leave in their place, as kinds after those of the file
+	var more []registry.State
+	for i := range t.jigsaws {
+		settled[t.jigsaws[i].cell] = uint16(len(t.Palettes[0]) + len(more))
+		more = append(more, registry.State(t.jigsaws[i].state))
+	}
 	for i := range t.Cells {
-		if c := &t.Cells[i]; !without.Has(uint16(t.Palettes[0][c.Kind])) {
-			s.cells = append(s.cells, inked{int16(c.At.X), int16(c.At.Y), int16(c.At.Z), uint16(c.Kind), c.Data})
+		c := &t.Cells[i]
+		one := inked{int16(c.At.X), int16(c.At.Y), int16(c.At.Z), uint16(c.Kind), c.Data}
+		if k, ok := settled[int32(i)]; ok {
+			one.kind, one.data = k, nil
+		} else if without.Has(uint16(t.Palettes[0][c.Kind])) {
+			continue
 		}
+		s.cells = append(s.cells, one)
 	}
 	s.looks = make([][8][]inkedAs, len(t.Palettes))
 	for n, kinds := range t.Palettes {
+		kinds = slices.Concat(kinds, more)
 		for way := range s.looks[n] {
 			how := structure.Pose{Turn: structure.Turn(way & 3)}
 			if way > 3 {
@@ -56,16 +68,31 @@ func (p *Planner) sheet(t *template, without *feature.Set) *sheet {
 			}
 			l := make([]inkedAs, len(kinds))
 			for i, k := range kinds {
-				state := uint16(how.State(&p.Data.Turns, k))
-				l[i] = inkedAs{state: state, wet: state, flows: p.book.Fluid(state).Amount > 0}
-				if p.mayWet[state] {
-					l[i].wet = p.wettable[state]
-				}
+				l[i] = p.inkedAs(uint16(how.State(&p.Data.Turns, k)))
 			}
 			s.looks[n][way] = l
 		}
 	}
 	return s
+}
+
+// keepDry has the blocks of a sheet take up no water.
+func (s *sheet) keepDry() {
+	for n := range s.looks {
+		for way := range s.looks[n] {
+			for i := range s.looks[n][way] {
+				s.looks[n][way][i].wet = s.looks[n][way][i].state
+			}
+		}
+	}
+}
+
+func (p *Planner) inkedAs(state uint16) inkedAs {
+	as := inkedAs{state: state, wet: state, flows: p.book.Fluid(state).Amount > 0}
+	if p.mayWet[state] {
+		as.wet = p.wettable[state]
+	}
+	return as
 }
 
 // look returns what the blocks become at a place: a file with many palettes has one of them there.
@@ -94,7 +121,7 @@ type some struct {
 // fallen is a cell of a sheet that came, at its place in the world.
 type fallen struct {
 	x, y, z int32
-	as      *inkedAs
+	as      inkedAs
 	data    *nbt.Compound // of the file
 	holds   bool          // it is one of some
 }
@@ -106,11 +133,17 @@ type ink struct {
 	dry   []int32         // the numbers of those that wait for water
 	own   []geom.BlockPos // the places with water of the sheet
 	rng   random.Legacy
+	years years // of the portal that is put down
+}
+
+// changer makes something else of the blocks of a sheet, each at its place, or leaves one out.
+type changer interface {
+	change(x, y, z int32, kind uint16, as inkedAs) (inkedAs, bool)
 }
 
 // press puts a sheet down as far as it lies in the chunk. Each block comes with a chance that is the same for every sheet that has one at
-// this place. more may be nil.
-func (j *job) press(s *sheet, how posture, at geom.BlockPos, chance float32, more *some) {
+// this place. more and other may be nil.
+func (j *job) press(s *sheet, how posture, at geom.BlockPos, chance float32, more *some, other changer) {
 	if len(s.cells) == 0 {
 		return
 	}
@@ -144,7 +177,14 @@ func (j *job) press(s *sheet, how posture, at geom.BlockPos, chance float32, mor
 				continue
 			}
 		}
-		k.came = append(k.came, fallen{x: x, y: y, z: z, as: &looks[c.kind], data: c.data})
+		as := looks[c.kind]
+		if other != nil {
+			var ok bool
+			if as, ok = other.change(x, y, z, c.kind, as); !ok {
+				continue
+			}
+		}
+		k.came = append(k.came, fallen{x: x, y: y, z: z, as: as, data: c.data})
 	}
 	if more != nil {
 		j.choose(at, more)
@@ -248,26 +288,45 @@ func (j *job) soakUp() {
 	}
 }
 
-// settle lets the blocks and what lies beside them look at each other, and wakes those that fall or run.
+// settle lets the blocks and what lies beside them look at each other, and wakes those that want it.
 func (j *job) settle() {
-	k, a, restless := &j.ink, j.a, j.p.restless
+	k, a, restless, b := &j.ink, j.a, j.p.restless, j.scratch.laid
+	wide := b.X1 - b.X0 + 1
+	floor := wide * (b.Z1 - b.Z0 + 1)
+	// By side, how far the place there is from a place in the bits of the sheet, and the place behind the last one that way.
+	step := [6]int32{geom.Down: -floor, geom.Up: floor, geom.North: -wide, geom.South: wide, geom.West: -1, geom.East: 1}
+	here := func(i int32) bool { return j.scratch.bits[i>>6]>>(i&63)&1 != 0 }
 	for i := range k.came {
 		c := &k.came[i]
-		at := geom.BlockPos{X: c.x, Y: c.y, Z: c.z}
-		if !j.scratch.in(at) {
+		at := b.index(c.x, c.y, c.z)
+		if at < 0 || !here(at) {
 			continue
 		}
+		edge := [6]bool{geom.Down: c.y == b.Y0, geom.Up: c.y == b.Y1, geom.North: c.z == b.Z0, geom.South: c.z == b.Z1, geom.West: c.x == b.X0, geom.East: c.x == b.X1}
+		own := c.holds || restless.Stirs(c.as.state) || c.as.wet != c.as.state
 		for side := geom.Down; side <= geom.East; side++ {
-			if n := block.Next(at, side); !j.scratch.in(n) {
+			if !edge[side] && here(at+step[side]) {
+				continue
+			}
+			if own {
 				a.Nudge(c.x, c.y, c.z, side, restless)
+			}
+			n := block.Next(geom.BlockPos{X: c.x, Y: c.y, Z: c.z}, side)
+			if restless.Stirs(a.Get(n.X, n.Y, n.Z)) {
 				a.Nudge(n.X, n.Y, n.Z, block.Opposite(side), restless)
 			}
 		}
+		if !own {
+			c.y = quiet
+		}
 	}
 	for i := range k.came {
-		if c := &k.came[i]; j.scratch.in(geom.BlockPos{X: c.x, Y: c.y, Z: c.z}) {
+		if c := &k.came[i]; c.y != quiet && j.scratch.in(geom.BlockPos{X: c.x, Y: c.y, Z: c.z}) {
 			a.Fit(c.x, c.y, c.z)
 			a.Wake(c.x, c.y, c.z, restless)
 		}
 	}
 }
+
+// quiet stands for the height of a block that nothing has to be asked about any more.
+const quiet = -1 << 31

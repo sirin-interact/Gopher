@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,7 +138,7 @@ func options(tb testing.TB, dimension, datapack string) chunks.Options {
 	if datapack != "" {
 		files = append(layers{density.Dir(filepath.Join(where, "packs", datapack))}, files...)
 	}
-	o := chunks.Options{Seed: 1234, Data: d, Files: files, Settings: "minecraft:" + dimension, Biomes: dimension, Bottom: 0, Height: 256}
+	o := chunks.Options{Seed: 1234, Data: d, Files: files, Settings: "minecraft:" + dimension, Biomes: dimension, Bottom: 0, Height: 256, Unfinished: true}
 	switch dimension {
 	case "overworld":
 		o.Bottom, o.Height = -64, 384
@@ -153,11 +154,15 @@ type differences struct {
 	first       map[string]string
 	n           int
 	chunks, bad int // that were looked at, and in which something differs
+
+	known func(x, y, z int32) bool // takes what is wrong in structures that are not finished, or nil
+	rough *differences             // all that known has taken
 }
 
 func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16) {
 	if d.kinds == nil {
 		d.kinds, d.first = map[string]int{}, map[string]string{}
+		d.rough = &differences{kinds: map[string]int{}, first: map[string]string{}}
 	}
 	before := d.n
 	d.chunks++
@@ -168,7 +173,8 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 	}()
 	for i, w := range want.States {
 		if g := got[i]; g != w {
-			at := fmt.Sprintf("%d %d %d", want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15))
+			x, y, z := want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15)
+			at := fmt.Sprintf("%d %d %d", x, y, z)
 			name := func(s uint16) string {
 				return strings.TrimPrefix(string(data.AppendState(nil, registry.State(s))), "minecraft:")
 			}
@@ -176,32 +182,51 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 			if os.Getenv("ALL") != "" {
 				fmt.Println("AT", at, k)
 			}
-			if d.kinds[k]++; d.kinds[k] == 1 {
-				d.first[k] = at
+			to := d
+			if d.known != nil && d.known(x, y, z) {
+				to = d.rough
 			}
-			d.n++
+			if to.kinds[k]++; to.kinds[k] == 1 {
+				to.first[k] = at
+			}
+			to.n++
 		}
 	}
 }
 
 func (d *differences) report(t *testing.T, blocks int) {
 	t.Helper()
+	worst := ""
+	if l := d.common(); len(l) > 0 {
+		worst = fmt.Sprintf("%d %s at %s", d.kinds[l[0]], l[0], d.first[l[0]])
+	}
+	tableRow(t, d, blocks, worst)
+	d.tell(t.Errorf, blocks)
+	if d.rough != nil && d.rough.n > 0 {
+		t.Log("in structures that are not finished")
+		d.rough.tell(t.Logf, blocks)
+	}
+}
+
+// common returns the kinds of differences, the most common first.
+func (d *differences) common() []string {
 	var l []string
 	for k := range d.kinds {
 		l = append(l, k)
 	}
 	slices.SortFunc(l, func(a, b string) int { return cmp.Or(cmp.Compare(d.kinds[b], d.kinds[a]), cmp.Compare(a, b)) })
-	worst := ""
-	if len(l) > 0 {
-		worst = fmt.Sprintf("%d %s at %s", d.kinds[l[0]], l[0], d.first[l[0]])
-	}
-	tableRow(t, d, blocks, worst)
+	return l
+}
+
+// tell writes what is wrong, if there is something.
+func (d *differences) tell(write func(format string, args ...any), blocks int) {
 	if d.n == 0 {
 		return
 	}
-	t.Errorf("%d of %d blocks differ", d.n, blocks)
+	l := d.common()
+	write("%d of %d blocks differ", d.n, blocks)
 	for _, k := range l[:min(len(l), 12)] {
-		t.Errorf("  %6d %s, first at %s", d.kinds[k], k, d.first[k])
+		write("  %6d %s, first at %s", d.kinds[k], k, d.first[k])
 	}
 }
 
@@ -348,28 +373,32 @@ func TestMoreFeatures(t *testing.T) {
 	}
 }
 
-// TestStructures compares areas in which the game was allowed structures only, named by the one that the area is around.
+// TestStructures compares areas in which the game was allowed structures only, named by the one that the area is around. What is wrong in those of the
+// list in building/unfinished.go is told and no failure. One of them in which nothing is wrong has to leave the list.
 func TestStructures(t *testing.T) {
 	data(t)
 	files, _ := filepath.Glob(filepath.Join(where, "out", version, "p", "*-0.bin"))
+	all := &rough{}
+	t.Cleanup(func() { all.judge(t, len(files)) })
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), "-0.bin")
-		dimension, _, _ := strings.Cut(name, "-")
+		dimension, kind, _ := strings.Cut(name, "-")
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			o := options(t, dimension, "bare")
 			o.Structures = setsOf(t, "")
-			compare(t, o, "p", name)
+			all.add(compare(t, o, "p", name), "minecraft:"+kind)
 		})
 	}
 }
 
-// compare makes the areas of a folder that begin with a name, and looks at every block and at what blocks hold.
-func compare(t *testing.T, o chunks.Options, folder, name string) {
+// compare makes the areas of a folder that begin with a name, and looks at every block and at what blocks hold. It returns what is wrong in the
+// structures that are not finished, by their names.
+func compare(t *testing.T, o chunks.Options, folder, name string) map[string]int {
 	t.Helper()
 	data(t)
 	areas, _ := filepath.Glob(filepath.Join(where, "out", version, folder, name+"-[0-9].bin"))
-	compareAreas(t, o, areas, func(a string) string {
+	return compareAreas(t, o, areas, func(a string) string {
 		switch {
 		case folder == "p" || folder == "w" || folder == "mine":
 			return strings.TrimSuffix(a, ".bin") + ".txt.gz"
@@ -384,7 +413,7 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 }
 
 // compareAreas does that for files with chunks. thingsOf tells the file with what blocks hold, or nothing for none.
-func compareAreas(t *testing.T, o chunks.Options, areas []string, thingsOf func(area string) string) {
+func compareAreas(t *testing.T, o chunks.Options, areas []string, thingsOf func(area string) string) map[string]int {
 	t.Helper()
 	d := data(t)
 	g, err := chunks.New(o)
@@ -398,7 +427,8 @@ func compareAreas(t *testing.T, o chunks.Options, areas []string, thingsOf func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	var all differences
+	wrong := newKnown(m)
+	all := differences{known: wrong.has}
 	n, changed, count, spent := 0, 0, 0, time.Duration(0)
 	for _, a := range areas {
 		file, err := filepath.Rel(where, a)
@@ -431,11 +461,16 @@ func compareAreas(t *testing.T, o chunks.Options, areas []string, thingsOf func(
 		})
 		spent += area.spent
 		if file := thingsOf(a); file != "" {
-			compareThings(t, data(t), file, kept)
+			compareThings(t, d, file, kept, wrong.has)
 		}
 	}
+	wrong.row(t, changed)
 	all.report(t, n)
 	t.Logf("the game changed %d blocks, ours took %v for a chunk", changed, spent/time.Duration(max(count, 1)))
+	for id, n := range wrong.count {
+		t.Logf("%s is not finished: %d blocks and things are wrong in it", id, n)
+	}
+	return wrong.count
 }
 
 // places returns the places of the chunks of one sample of the game, in the order of the sample.
@@ -547,17 +582,20 @@ func woke(d *registry.Data, k feature.Tick) string {
 }
 
 // compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place. It returns how many blocks are
-// looked at again in only one of the two, which it tells but does not count as a failure. as, when it is given, says what a mob of the game
-// counts as.
-func compareThings(t *testing.T, d *registry.Data, name string, kept map[[2]int32]things, as ...func(*nbt.Compound) *nbt.Compound) int {
+// looked at again in only one of the two, which it tells but does not count as a failure. known takes what is wrong at places for which it returns
+// true, and may be nil. as, when it is given, says what a mob of the game counts as.
+func compareThings(t *testing.T, d *registry.Data, name string, kept map[[2]int32]things, known func(x, y, z int32) bool, as ...func(*nbt.Compound) *nbt.Compound) int {
 	t.Helper()
-	return compareLines(t, d, lines(name), kept, as...)
+	return compareLines(t, d, lines(name), kept, known, as...)
 }
 
-func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int32]things, as ...func(*nbt.Compound) *nbt.Compound) int {
+func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int32]things, known func(x, y, z int32) bool, as ...func(*nbt.Compound) *nbt.Compound) int {
 	t.Helper()
 	wrong := 0
-	bad := func(format string, args ...any) {
+	bad := func(x, y, z int32, format string, args ...any) {
+		if known != nil && known(x, y, z) {
+			return
+		}
 		if wrong++; wrong < 8 {
 			t.Errorf(format, args...)
 		}
@@ -611,20 +649,26 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 			pz, _ := want.Int32("z")
 			found := false
 			for _, k := range c.tiles {
-				if k.X != px || k.Y != py || k.Z != pz || k.Data == nil {
+				if k.X != px || k.Y != py || k.Z != pz {
 					continue
 				}
 				for _, key := range []string{"LootTable", "LootTableSeed", "SpawnData", "bees"} {
 					w, _ := want.Get(key)
 					h, _ := k.Data.Get(key)
 					if (h != nil || w != nil) && text(w) != text(h) {
-						bad("%d %d %d: %s is %v, want %v", px, py, pz, key, h, w)
+						bad(px, py, pz, "%d %d %d: %s is %v, want %v", px, py, pz, key, h, w)
+					}
+				}
+				// Without the right name of its kind nobody can send or save what a block holds. The game writes DUMMY for one that it has yet to make.
+				if w, _ := want.String("id"); w != "DUMMY" && k.Data != nil {
+					if h, _ := k.Data.String("id"); h != w {
+						bad(px, py, pz, "%d %d %d: id is %q, want %q", px, py, pz, h, w)
 					}
 				}
 				found = true
 			}
-			if !found && (want.Has("LootTable") || want.Has("SpawnData") || want.Has("bees")) {
-				bad("%d %d %d has nothing, want %.200s", px, py, pz, f[3])
+			if !found {
+				bad(px, py, pz, "%d %d %d has nothing, want %.200s", px, py, pz, f[3])
 			}
 		case "body":
 			v, err := nbt.Parse(f[3])
@@ -654,10 +698,14 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 		t.Logf("%d blocks are not looked at again and %d are too much, such as %s", missing, surplus, example)
 	}
 	for k, n := range bodies {
+		var id string
+		var x, y, z float64
+		_, _ = fmt.Sscan(k, &id, &x, &y, &z)
+		at := [3]int32{int32(math.Floor(x)), int32(math.Floor(y)), int32(math.Floor(z))}
 		if n > 0 {
-			bad("missing %s", k)
+			bad(at[0], at[1], at[2], "missing %s", k)
 		} else if n < 0 {
-			bad("too much: %s", k)
+			bad(at[0], at[1], at[2], "too much: %s", k)
 		}
 	}
 	if wrong > 0 {

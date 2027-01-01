@@ -7,18 +7,19 @@ import (
 )
 
 // Measured with src/measure/pale_coin1.py to pale_coin12.py of the oracle, 64,000 coins of ten seeds in the overworld and 6,912 in the nether and
-// the end, all the same. Not measured: whether structures throw coins of the same stream.
+// the end, all the same.
 
-// sideCoins is the name of the stream of the coins that moss throws for its sides, of which only the hashes are known: they were computed from
-// the coins. A chunk has one such stream for all its features and steps, which begins at its lowest corner at the height 0.
-var sideCoins = random.Hidden{High: 0x801bc97bf768dab0, Low: 0x48c569aa46fb5065, Code: 1838972122}
+// shared is the name of the stream that a chunk has for itself besides those of its features. Only the hashes are known: they were computed from
+// the coins that moss throws for its sides. All features and steps of the chunk draw from it one after the other, and so do desert pyramids.
+// The stream belongs to the lowest corner of the chunk at the height 0. Not measured: what else draws from it.
+var shared = random.Hidden{High: 0x801bc97bf768dab0, Low: 0x48c569aa46fb5065, Code: 1838972122}
 
-// coin throws the next coin of the chunk in the middle.
-func (a *Area) coin() bool {
-	if !a.thrown {
-		a.coins, a.thrown = sideCoins.Place(a.Seed, a.Oldest, a.X*16, 0, a.Z*16), true
+// Shared returns the numbers that the chunk in the middle has besides those of its features.
+func (a *Area) Shared() *random.Place {
+	if !a.begun {
+		a.shared, a.begun = shared.Place(a.Seed, a.Oldest, a.X*16, 0, a.Z*16), true
 	}
-	return a.coins.Bool()
+	return &a.shared
 }
 
 // mossCarpet is pale moss, which climbs up at the sides that are solid, and sometimes as high as two blocks.
@@ -79,7 +80,7 @@ func (m *mossCarpet) put(a *Area, x, y, z int32) {
 			continue
 		}
 		low[i] = 1
-		if above && a.clings(x, y+1, z, side) && a.coin() {
+		if above && a.clings(x, y+1, z, side) && a.Shared().Bool() {
 			low[i], up[i], some = 2, 1, true
 		}
 	}

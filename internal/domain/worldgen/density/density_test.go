@@ -135,6 +135,10 @@ func TestErrors(t *testing.T) {
 		{name: "an unknown type", json: `{"type":"nonsense","input":0}`, want: ErrUnsupported},
 		{name: "an unknown field", json: `{"type":"constant","value":0,"extra":1}`, want: ErrUnsupported},
 		{name: "an unknown mode", json: `{"type":"upscale","input":0,"x":{"cell_size":1,"mode":"nearest"},"y":{"cell_size":1,"mode":"interpolate_linear"},"z":{"cell_size":1,"mode":"interpolate_linear"}}`, want: ErrUnsupported},
+		{name: "a cell of size -1", json: `{"type":"upscale","input":0,"x":{"cell_size":1,"mode":"interpolate_linear"},"y":{"cell_size":1,"mode":"interpolate_linear"},"z":{"cell_size":-1,"mode":"interpolate_linear"}}`, want: ErrUnsupported},
+		{name: "a cell of size 0", json: `{"type":"upscale","input":0,"x":{"cell_size":1,"mode":"interpolate_linear"},"y":{"cell_size":1,"mode":"interpolate_linear"},"z":{"cell_size":0,"mode":"interpolate_linear"}}`, want: ErrUnsupported},
+		{name: "a cell of size 0.5", json: `{"type":"upscale","input":0,"x":{"cell_size":1,"mode":"interpolate_linear"},"y":{"cell_size":1,"mode":"interpolate_linear"},"z":{"cell_size":0.5,"mode":"interpolate_linear"}}`, want: ErrUnsupported},
+		{name: "a cell of size 1000000", json: `{"type":"upscale","input":0,"x":{"cell_size":1,"mode":"interpolate_linear"},"y":{"cell_size":1,"mode":"interpolate_linear"},"z":{"cell_size":1000000,"mode":"interpolate_linear"}}`, want: ErrUnsupported},
 		{name: "a missing file", json: `"test:nowhere"`, want: nil},
 	} {
 		c := c

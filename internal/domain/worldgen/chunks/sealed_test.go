@@ -130,6 +130,7 @@ func TestSealed(t *testing.T) {
 						})
 					}
 				}
+				tableRow(t, &differences{chunks: n, bad: wrong}, 0, "")
 				if wrong > 0 {
 					t.Errorf("%d of %d chunks of the %s differ", wrong, n, s.Dimension)
 				}

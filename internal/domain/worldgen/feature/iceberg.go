@@ -1,7 +1,7 @@
 package feature
 
 // PROVENANCE: src/measure/ice*.py of the oracle, NOTES-ice.md there: 8,000 icebergs in water, ice, packed ice and mixtures with caves, and 5,400 that cross each
-// other, block by block. Two long ones of these differ, where the sine of the JVM is not the nearest float64, see random.Sine. Not measured: what it returns.
+// other, block by block. Not measured: what it returns.
 
 import (
 	"math"

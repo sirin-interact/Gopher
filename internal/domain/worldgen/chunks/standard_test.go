@@ -105,7 +105,7 @@ func compareStandard(t *testing.T, v string, l []standard) {
 		}
 		for _, f := range s.Files {
 			if s.Group == "starts" {
-				compareStarts(t, m, lines(filepath.Join(where, f)), &all)
+				compareSquare(t, m, lines(filepath.Join(where, f)), &all)
 				continue
 			}
 			if s.Group == "ground" {
@@ -130,16 +130,23 @@ func compareStandard(t *testing.T, v string, l []standard) {
 					func(h held, c *feature.Chunk) {
 						all.look(d, h.want, c.States)
 						n += len(h.want.States)
+						changed := 0
+						for i, s := range h.want.States {
+							if s != area.bare[h.at][i] {
+								changed++
+							}
+						}
+						count(t, func(r *row) { r.Changed += changed })
 					})
 			})
-			compareThings(t, d, filepath.Join(where, strings.TrimSuffix(f, ".bin")+"-things.txt.gz"), kept)
+			compareThings(t, d, filepath.Join(where, strings.TrimSuffix(f, ".bin")+"-things.txt.gz"), kept, nil)
 		}
 	}
 	all.report(t, n)
 }
 
-// compareStarts looks at every structure that begins in a square of 64 by 64 chunks, piece by piece. Wrong ones count as things.
-func compareStarts(t *testing.T, m *chunks.Maker, game []string, all *differences) {
+// compareSquare looks at every structure that begins in a square of 64 by 64 chunks, piece by piece. Wrong ones count as things.
+func compareSquare(t *testing.T, m *chunks.Maker, game []string, all *differences) {
 	t.Helper()
 	type place struct {
 		x, z int32

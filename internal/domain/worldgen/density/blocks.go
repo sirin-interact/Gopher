@@ -18,8 +18,11 @@ type Blocks struct {
 	cell  noise.Volume // the current cell
 	shape noise.Volume // of the corners
 	i     int32        // the lowest corner of the cell in the shape
+	open  int32        // the layer of cells from which on all is below zero, and has no corners
+	above bool         // the cell is there
 	now   uint32       // the number of the cell, for what is known about it
 	parts []part
+	mixed int // how many parts have corners
 	root  int
 }
 
@@ -45,6 +48,11 @@ func (f *Function) Blocks() *Blocks {
 	for i := range b.parts {
 		b.parts[i].buffer = make([]float32, b.X*b.Y*b.Z)
 	}
+	f.once.Do(func() {
+		if b.keepsSides() {
+			f.sides = &sides{}
+		}
+	})
 	return b
 }
 
@@ -105,20 +113,32 @@ func (b *Blocks) mixes(n *upscale) bool {
 }
 
 // Begin goes to another box and computes the corners of its cells.
-func (b *Blocks) Begin(c *Context, v noise.Volume) {
+func (b *Blocks) Begin(c *Context, v noise.Volume) { b.BeginBelow(c, v, v.SY/b.Y) }
+
+// BeginBelow is Begin for somebody who knows from Open that all cells from a layer on are below zero, and needs no values of them.
+func (b *Blocks) BeginBelow(c *Context, v noise.Volume, layers int32) {
 	c.begin(b.f)
-	b.c = c
+	b.c, b.open = c, layers
 	b.SX, b.SY, b.SZ = v.SX/b.X, v.SY/b.Y, v.SZ/b.Z
 	b.cell = noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: b.X, SY: b.Y, SZ: b.Z, DX: 1, DY: 1, DZ: 1}
-	b.shape = noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: b.SX + 1, SY: b.SY + 1, SZ: b.SZ + 1, DX: b.X, DY: b.Y, DZ: b.Z}
+	b.shape = noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: b.SX + 1, SY: layers + 1, SZ: b.SZ + 1, DX: b.X, DY: b.Y, DZ: b.Z}
+	b.mixed = 0
 	for i := range b.parts {
 		p := &b.parts[i]
 		if n, ok := p.n.(*upscale); ok && b.mixes(n) {
-			if len(p.corners) != b.shape.Len() {
-				p.corners = make([]float32, b.shape.Len())
+			b.mixed++
+			if size := b.shape.Len(); cap(p.corners) < size {
+				p.corners = make([]float32, size)
+			} else {
+				p.corners = p.corners[:size]
 			}
-			c.fill(n.input, b.shape, p.corners)
+			if b.f.sides == nil {
+				c.fill(n.input, b.shape, p.corners)
+			}
 		}
+	}
+	if b.f.sides != nil {
+		b.fillCorners()
 	}
 	b.now++
 }
@@ -127,14 +147,28 @@ func (b *Blocks) Begin(c *Context, v noise.Volume) {
 func (b *Blocks) Go(x, y, z int32) {
 	b.now++
 	b.cell.X, b.cell.Y, b.cell.Z = b.shape.X+x*b.X, b.shape.Y+y*b.Y, b.shape.Z+z*b.Z
-	b.i = (x*b.shape.SZ+z)*b.shape.SY + y
+	b.i, b.above = (x*b.shape.SZ+z)*b.shape.SY+y, y >= b.open
 }
 
 // Bounds returns two numbers that no value of the cell is outside of.
-func (b *Blocks) Bounds() (low, high float32) { return b.bounds(b.root) }
+func (b *Blocks) Bounds() (low, high float32) {
+	if b.above {
+		return -endless, -surely
+	}
+	return b.bounds(b.root)
+}
 
-// Values returns the values of the cell by x, z and y, until the next Go.
-func (b *Blocks) Values() []float32 { return b.values(b.root) }
+// Values returns the values of the cell by x, z and y, until the next Go. Of a cell above all corners they only say that they are below zero.
+func (b *Blocks) Values() []float32 {
+	if b.above {
+		out := b.parts[b.root].buffer
+		for i := range out {
+			out[i] = -surely
+		}
+		return out
+	}
+	return b.values(b.root)
+}
 
 const endless = math.MaxFloat32
 
