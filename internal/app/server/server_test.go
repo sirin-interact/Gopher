@@ -346,7 +346,7 @@ func TestHostLostDuringFire(t *testing.T) {
 		t.Errorf("events were let through: current %v, next %v, login %v", !current.Cancelled, !next.Cancelled, !player.denied)
 	}
 	want := []string{
-		"host killed", "tick goes on", "plugins lost",
+		"host killed", "plugins lost", "tick goes on",
 		"save players", "save worlds", "save level.dat",
 		"refuse logins", "disconnect: " + restartMessage.Value.(string),
 		"load", "enable start-up", "announce worlds", "enable",

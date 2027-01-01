@@ -188,6 +188,7 @@ func TestSpawnWhereNothingIsLoaded(t *testing.T) {
 func TestWindowOverSomebodyWhoLeaves(t *testing.T) {
 	r := newRig(t)
 	a, b := r.join("Steve"), r.join("Alex")
+	var w *container.Window
 	r.do(func() {
 		core := r.api.Core()
 		_ = core.PlayerSetInvItem(b.id, 0, r.stones(9))
@@ -195,8 +196,12 @@ func TestWindowOverSomebodyWhoLeaves(t *testing.T) {
 		if v, err := core.ViewOpen(a.id, theirs, text.Plain("")); v <= 0 || err != nil {
 			t.Fatalf("open: %d, %v", v, err)
 		}
-		w := r.screen(a).Window()
+		w = r.screen(a).Window()
 		_ = core.PlayerKick(b.id, text.Plain("bye"))
+	})
+	r.leaves(b)
+	r.do(func() {
+		core := r.api.Core()
 		r.screen(a).Click(in.Click{Container: w.ID(), Slot: 0, Mode: in.ClickMode(inventory.QuickMove)})
 		if all, _ := core.PlayerInvAll(a.id); slices.ContainsFunc(all, func(s item.Stack) bool { return !s.Empty() }) {
 			t.Errorf("Steve has %v, which Alex still has as well", all)
@@ -269,6 +274,9 @@ func TestNothingIsLeftOfAPlayer(t *testing.T) {
 		_, _ = core.EntityInventory(c.id, carried)
 		_, _ = core.EntityInventory(c.id, enderChest)
 		_ = core.PlayerKick(c.id, text.Plain("bye"))
+	})
+	r.leaves(c)
+	r.do(func() {
 		if n, k := len(r.api.shelves.byID), len(r.api.shelves.byContent); n != 0 || k != 0 {
 			t.Errorf("%d inventories and %d windows are left", n, k)
 		}

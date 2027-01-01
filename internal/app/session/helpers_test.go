@@ -493,24 +493,25 @@ func (p *players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 type rig struct {
 	testing.TB
 	*Service
-	loop     *loop
-	game     *game
-	commands *commands
-	plugin   *events
-	tape     *publishtest.Tape
-	tickets  *tickets
-	store    *players
-	log      *testLog
-	access   Access
-	slots    world.Slots
-	tick     tick.Tick
-	input    []tick.Serial
-	batches  []tick.Batch
-	time     atomic.Int64
-	links    uint32
+	loop        *loop
+	game        *game
+	commands    *commands
+	plugin      *events
+	tape        *publishtest.Tape
+	tickets     *tickets
+	store       *players
+	log         *testLog
+	access      Access
+	slots       world.Slots
+	tick        tick.Tick
+	input, ends []tick.Serial
+	batches     []tick.Batch
+	time        atomic.Int64
+	links       uint32
 }
 
 func (r *rig) AddInput(s tick.Serial)  { r.input = append(r.input, s) }
+func (r *rig) AddEnd(s tick.Serial)    { r.ends = append(r.ends, s) }
 func (r *rig) AddPublish(b tick.Batch) { r.batches = append(r.batches, b) }
 
 func plainText(t text.Text) string {
@@ -605,6 +606,9 @@ func (r *rig) step() {
 		for i := range b.Items(&r.tick) {
 			b.Run(&r.tick, 0, i)
 		}
+	}
+	for _, s := range r.ends {
+		r.run(s)
 	}
 }
 
