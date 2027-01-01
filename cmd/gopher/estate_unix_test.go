@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -295,6 +296,20 @@ func (e *estate) answers(b *tenant) {
 	}
 }
 
+var gameTime = regexp.MustCompile(`ime is (\d+)`)
+
+// pass waits for ticks, which take longer on a busy machine.
+func (e *estate) pass(ticks int) {
+	e.Helper()
+	now := func() int {
+		e.command("minecraft:time query gametime")
+		n, _ := strconv.Atoi(gameTime.FindStringSubmatch(e.expect(gameTime, patience))[1])
+		return n
+	}
+	for end := now() + ticks; now() < end; time.Sleep(50 * time.Millisecond) {
+	}
+}
+
 // rest makes everybody stop, with nothing left at a mouse pointer and nothing in the air. The caller unlocks turn, unless the server ends.
 func (e *estate) rest() {
 	e.Helper()
@@ -310,7 +325,7 @@ func (e *estate) rest() {
 	for _, b := range e.bots {
 		e.answers(b)
 	}
-	time.Sleep(1500 * time.Millisecond)
+	e.pass(30)
 }
 
 func (e *estate) goOn() {
@@ -556,7 +571,7 @@ func testKilledWhilePlaying(t *testing.T, k *kit) {
 			exact = false
 		case "autosave": // which explains everything after two rounds of it
 			e.rest()
-			time.Sleep(3 * estateSaves * 50 * time.Millisecond)
+			e.pass(3 * estateSaves)
 		case "flushed":
 			e.rest()
 			sameHoldings(t, "after a while of play", now, e.count(dir))
@@ -778,6 +793,12 @@ func leftovers(t *testing.T, dir string) {
 	}
 }
 
+// preparations is how often a test prepares a server, which takes a while.
+func preparations() int {
+	n, _ := strconv.Atoi(os.Getenv(chaosVariable))
+	return max(n, 1)
+}
+
 // TestKilledWhilePreparing ends a server while it reads the version, makes its first world, or takes over the world of another server.
 func TestKilledWhilePreparing(t *testing.T) {
 	versions := provision.Versions()
@@ -811,7 +832,7 @@ func TestKilledWhilePreparing(t *testing.T) {
 		r, usual := k.readyIn(t, fresh())
 		r.stop()
 		t.Logf("a first start takes %v", usual.Round(time.Millisecond))
-		for range chaosRounds() {
+		for range preparations() {
 			dir := fresh()
 			k.untilKilled(t, dir, usual, dice)
 			r, _ := k.readyIn(t, dir)
@@ -823,7 +844,7 @@ func TestKilledWhilePreparing(t *testing.T) {
 	each("takeover for", func(t *testing.T, i int, dice *rand.Rand) {
 		older, newer := endToEnd(t, versions[max(i-1, 0)]), endToEnd(t, versions[i])
 		usual := time.Duration(0)
-		for range chaosRounds() + 1 {
+		for range preparations() + 1 { // the first one tells how long it takes
 			dir, blocks := older.existing(t, i <= 1)
 			before := without(files(t, dir), ".gopher", "server.properties", "plugins")
 			newer.copyPack(t, dir)
