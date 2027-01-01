@@ -251,7 +251,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		x.crowd(w, e, b)
 	} else {
 		x.turnTo(&e.Body, b)
-		x.meet(w, e, b, x.pulse != railOn)
+		x.meet(w, e, b, true)
 	}
 	if rail != nil {
 		dst = x.brush(w, e, b.Pos, b.Vel, dst)
@@ -662,6 +662,7 @@ func (s *Entities) runCart(l *tick.Level, e *entity.Entity, x *Cart) bool {
 		for _, id := range e.Riders {
 			if o := l.Ents.ByID(id); o != nil {
 				s.Dismount(o)
+				x.Hull.meets = x.Hull.meets || x.glide == nil // it may take the same one along at once
 			}
 		}
 	}

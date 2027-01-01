@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -45,6 +46,27 @@ func TestLandOfPluginsIsLaidOut(t *testing.T) {
 	d.safe = true
 	if land, err := d.layOut(out); land || err != nil || has("") {
 		t.Errorf("in safe mode: %v %v", land, err)
+	}
+}
+
+func TestDatapacksOfTheWorldNameTheirExperiments(t *testing.T) {
+	dir := t.TempDir()
+	for name, meta := range map[string]string{"carts": `{"pack":{"description":"fast"},"features":{"enabled":["minecart_improvements","my:own"]}}`, "plain": `{"pack":{"description":"slow"}}`} {
+		folder := filepath.Join(dir, "datapacks", name)
+		if err := errors.Join(os.MkdirAll(folder, 0o755), os.WriteFile(filepath.Join(folder, "pack.mcmeta"), []byte(meta), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := (&datapacks{dir: dir}).list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]key.Key{}
+	for _, p := range list {
+		got[p.Name] = p.Features
+	}
+	if len(got) != 3 || len(got["file/plain"]) != 0 || !slices.Equal(got["file/carts"], []key.Key{"minecraft:minecart_improvements", "my:own"}) {
+		t.Errorf("the datapacks need %v", got)
 	}
 }
 

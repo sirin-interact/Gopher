@@ -36,6 +36,7 @@ import (
 // Loop is what the API needs from the tick engine.
 type Loop interface {
 	TickTimes() []int64
+	Ticking() bool // the worlds are at work
 	Post(f func())
 	TryReenter(f func()) bool
 	// WaitFor says in the log what everybody waits for when it takes long.
@@ -138,6 +139,9 @@ type Worlds interface {
 	Unload(l *tick.Level, save bool) error
 	// Save writes everything in a world. Without flush it does not wait for the chunks.
 	Save(l *tick.Level, flush bool) error
+	// Haven is where players come back who have no bed, nil while no world is open. SetHaven does not wait for the spawn of a new world.
+	Haven() *tick.Level
+	SetHaven(*tick.Level)
 	About(*tick.Level) About
 	// Spawn waits for that of a new world, which may still be looked for.
 	Spawn(*tick.Level) (geom.BlockPos, geom.Rot)

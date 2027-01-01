@@ -643,6 +643,7 @@ type atlas struct {
 	*rig
 	values map[*tick.Level]*nbt.Compound
 	fail   error
+	haven  *tick.Level
 }
 
 func (x *atlas) Create(w NewWorld) (*tick.Level, error) {
@@ -673,6 +674,9 @@ func (x *atlas) Save(*tick.Level, bool) error {
 	x.ether.saves++
 	return x.fail
 }
+
+func (x *atlas) Haven() *tick.Level     { return x.haven }
+func (x *atlas) SetHaven(l *tick.Level) { x.haven = l }
 
 func (x *atlas) About(l *tick.Level) About {
 	name := string(l.Dim.Key)
