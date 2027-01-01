@@ -190,8 +190,8 @@ func (s *Entities) BreathesWater(e *entity.Entity) bool {
 	return LivingOf(e) != nil && s.data.Tagged(entityTypes, "minecraft:can_breathe_under_water", e.Type)
 }
 
-// Idle returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. ok is false for what is no mob.
-func Idle(e *entity.Entity) (ticks int32, ok bool) {
+// LeftAlone returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. ok is false for what is no mob.
+func LeftAlone(e *entity.Entity) (ticks int32, ok bool) {
 	m, ok := e.Logic.(*Mob)
 	if !ok {
 		return 0, false
@@ -199,7 +199,7 @@ func Idle(e *entity.Entity) (ticks int32, ok bool) {
 	return m.mind.idle, true
 }
 
-func SetIdle(e *entity.Entity, ticks int32) bool {
+func SetLeftAlone(e *entity.Entity, ticks int32) bool {
 	m, ok := e.Logic.(*Mob)
 	if ok {
 		m.mind.idle = max(ticks, 0)

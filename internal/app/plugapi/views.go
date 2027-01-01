@@ -84,9 +84,9 @@ var views = map[string]view{
 	}},
 	"weight": {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
 	"gills":  {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
-	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Idle(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.LeftAlone(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
-		return ok && entities.SetIdle(e, n)
+		return ok && entities.SetLeftAlone(e, n)
 	}},
 	"stungFor": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.SinceSting(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)

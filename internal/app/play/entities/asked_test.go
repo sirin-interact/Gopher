@@ -44,21 +44,21 @@ func TestWhoIsAlone(t *testing.T) {
 	cow, _ := b.put("cow", 0.5, 64, 0.5)
 	is := func(what string, want int32) {
 		t.Helper()
-		if n, ok := Idle(cow); !ok || n != want {
+		if n, ok := LeftAlone(cow); !ok || n != want {
 			t.Errorf("%s: %d, %v, want %d", what, n, ok, want)
 		}
 	}
 	is("a new cow", 0)
-	equal(t, "takes it", SetIdle(cow, 700), true)
+	equal(t, "takes it", SetLeftAlone(cow, 700), true)
 	is("as a plugin says", 700)
 	b.Hurt(cow, b.Damage("minecraft:generic"), 1)
 	is("after a hit", 0)
-	SetIdle(cow, 700)
+	SetLeftAlone(cow, 700)
 	p, _ := b.join("Anna", 2.5, 64, 0.5)
 	b.pass(watchEvery)
 	is("with a player", 0)
-	equal(t, "a player takes it", SetIdle(p.Entity, 5), false)
-	_, ok := Idle(p.Entity)
+	equal(t, "a player takes it", SetLeftAlone(p.Entity, 5), false)
+	_, ok := LeftAlone(p.Entity)
 	equal(t, "a player has it", ok, false)
 }
 
