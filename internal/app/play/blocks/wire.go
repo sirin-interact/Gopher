@@ -372,6 +372,9 @@ func insideString(l *level, p pos, s state, _ being) {
 func (l *level) stepString(p pos, s state) {
 	was := l.b.table.Is(s, block.Powered)
 	on := l.loadOn(p, s, true) > 0
+	if l.get(p) != s { // a listener has changed it
+		return
+	}
 	if on != was {
 		s = l.b.table.Put(s, block.Powered, on)
 		l.set(p, s, notify)
