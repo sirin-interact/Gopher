@@ -122,7 +122,7 @@ func (s *Entities) equip(e *entity.Entity, m *Mob, slot uint8, st item.Stack) {
 	m.Stays = true
 	s.rearm(e, m, slot, st)
 	if was.Count > 0 && falls {
-		s.shed(e, l, s.mouth(e), s.scattered(), was)
+		s.shed(e, l, e.Body.Pos, s.hopping(), was)
 	}
 }
 

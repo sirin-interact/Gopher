@@ -99,7 +99,7 @@ func bruteMood(m *Mob) string {
 
 func bruteTakes(t *thought, st item.Stack) bool {
 	may, _ := t.e.Extra.Bool(mayGather)
-	return may && t.w.s.isItem(st, bruteAxe) && !t.holds(bruteAxe)
+	return may && t.w.s.isItem(st, bruteAxe) && t.w.s.outdoes(t.m, MainHand, st)
 }
 
 func bruteWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
