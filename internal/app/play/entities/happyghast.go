@@ -325,8 +325,12 @@ func (t *thought) happyGoes(o *entity.Entity, near, pace float64) {
 	t.lookAtEntity(o, headTurn)
 	if between(o.Body.Pos, t.b.Pos) <= near*near {
 		t.halt()
-	} else {
+	} else if !t.m.Baby() {
 		t.chase(o, pace, 1)
+	} else if t.looksFor(o) {
+		at := o.Body.Pos
+		at.Y++ // off the ground, and off what burns there
+		t.walk(at, pace, 1)
 	}
 }
 
@@ -384,7 +388,7 @@ func happyRoams(rank int8, pace float64) goal {
 		if between(home, t.b.Pos) > reach*reach {
 			return t.leave(home, pace)
 		}
-		to, ok := t.roost(happySide, happyUp, float64(t.b.Rot.Yaw), wingWide, func(p geom.BlockPos) geom.BlockPos { return t.perch(p, happyLow, happyLands, 1) })
+		to, ok := t.roost(happySide, happyUp, float64(t.b.Rot.Yaw), wingWide, t.happyPerch)
 		return ok && between(home, to) <= reach*reach && t.leave(to, pace)
 	}, stay: func(t *thought) bool {
 		return !t.m.Baby() || t.walking() && t.e.Age < t.m.Nature.(*HappyGhast).tires
@@ -393,6 +397,18 @@ func happyRoams(rank int8, pace float64) goal {
 			t.ghastRoams(&t.m.Nature.(*HappyGhast).drifter, t.happySpot)
 		}
 	}, end: halts}
+}
+
+// happyPerch brings a place down to the ground now and then, or close to it. Plants count as ground.
+func (t *thought) happyPerch(p geom.BlockPos) geom.BlockPos {
+	p = t.perch(p, happyLow, happyLands, 1)
+	for _, q := range [...]geom.BlockPos{p, {X: p.X, Y: p.Y - 1, Z: p.Z}} {
+		if !t.skyOpen(q) && t.w.paths.Stands(q) {
+			p.Y++
+			break
+		}
+	}
+	return p
 }
 
 // happySpot is some place around a happy ghast that is not too far from its home, and close to something. Where nothing is, it sinks.
