@@ -11,8 +11,10 @@ import (
 // plain is land of the same height everywhere.
 type plain struct{ free int32 }
 
-func (l plain) Biome(x, y, z int32) uint16        { return 0 }
-func (l plain) Walk() func(x, y, z int32) uint16  { return l.Biome }
+func (l plain) Biome(x, y, z int32) uint16 { return 0 }
+func (l plain) Squares() func(x, z, wide int32, out []uint16) {
+	return func(_, _, _ int32, out []uint16) { clear(out) }
+}
 func (l plain) Free(x, z int32, floor bool) int32 { return l.free }
 func (l plain) Cold(x, y, z int32) bool           { return false }
 func (l plain) At(x, y, z int32) Matter {

@@ -32,7 +32,7 @@ func (l *Singles) Structure(id string) (*Single, error) {
 	k := l.kinds[id]
 	if k == nil {
 		var err error
-		if k, err = l.kind(id); err != nil {
+		if k, err = l.kind(id, true); err != nil {
 			return nil, err
 		}
 		l.kinds[id] = k
