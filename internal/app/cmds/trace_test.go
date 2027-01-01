@@ -367,3 +367,18 @@ func TestLateTrace(t *testing.T) {
 	same(t, "console", s.console)
 	equal(t, "file", a.content, "test:late\n    [F] test:late size=1\n        [C] late -> 1\n")
 }
+
+// Guides for a slow server begin with these.
+func TestProfilersOfMinecraftNameOurs(t *testing.T) {
+	const hint = "Gopher does not have the profilers of Minecraft. Try /gopher report for what takes time in a tick, or /gopher profile for a file about the server itself."
+	s, _ := withTraces(nil)
+	admin, owner := s.join("Admin", 0, 0, 0, command.Admin), s.join("Owner", 0, 0, 0, command.Owner)
+	for line, level := range map[string]int{"debug start": command.Admin, "debug stop": command.Admin, "perf start": command.Owner, "perf stop": command.Owner, "jfr start": command.Owner, "jfr stop": command.Owner} {
+		s.c.Run(PlayerSource(owner, s.levels[0]), line)
+		same(t, line, owner.said(), hint)
+		s.c.Run(PlayerSource(admin, s.levels[0]), line)
+		if got := admin.said(); (got[0] == hint) != (level == command.Admin) {
+			t.Errorf("%s by an operator of level 3: %q", line, got)
+		}
+	}
+}
