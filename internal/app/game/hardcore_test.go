@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -263,15 +264,15 @@ func TestThrownOutInHardcore(t *testing.T) {
 	})
 }
 
-func startWithWorlds(t *testing.T) (*rig, *atlas, *host) {
-	d, h := newDisk(testData()), &host{own: "greet"}
+func startWithWorlds(t *testing.T, data *registry.Data) (*rig, *atlas, *host) {
+	d, h := newDisk(data), &host{own: "greet"}
 	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
 	return startWithHost(t, d, h, func(o *Options) { o.Levels = a }), a, h
 }
 
 // TestEveryAddedWorldIsHardcoreByItself, and those of the level are together.
 func TestEveryAddedWorldIsHardcoreByItself(t *testing.T) {
-	r, a, h := startWithWorlds(t)
+	r, a, h := startWithWorlds(t, testData())
 	l := r.create(arena(stoneFloor))
 	wild := arena(stoneFloor)
 	wild.Key, wild.Name, wild.Hardcore = "minecraft:wild", "Wild", true
@@ -321,8 +322,10 @@ func TestEveryAddedWorldIsHardcoreByItself(t *testing.T) {
 	}
 }
 
-// TestDeathInHardcore ends the game where a world is hardcore, and everywhere on a server that is.
+// TestDeathInHardcore ends the game where a world is hardcore, and everywhere on a server that is. In the versions before 26.2 spectators make
+// no new land there from then on.
 func TestDeathInHardcore(t *testing.T) {
+	const explores key.Key = "minecraft:spectators_generate_chunks"
 	for _, c := range []struct {
 		server, world, there bool // hardcore, and whether the death is in the world of the plugin
 		want                 entities.Mode
@@ -330,7 +333,12 @@ func TestDeathInHardcore(t *testing.T) {
 		{false, false, true, entities.Survival}, {false, true, true, entities.Spectator}, {false, true, false, entities.Survival},
 		{true, false, true, entities.Spectator}, {true, false, false, entities.Spectator},
 	} {
-		r, _, _ := startWithWorlds(t)
+		data := testData()
+		names := data.Reg[ruleRegistry]
+		names.ByKey[explores], names.Keys = registry.ID(len(names.Keys)), append(names.Keys, explores)
+		data.GameRules = append(data.GameRules, registry.GameRule{Switch: true, Default: 1, Max: 1})
+		data.Version.Protocol = protocol26_1
+		r, _, _ := startWithWorlds(t, data)
 		w := arena(stoneFloor)
 		w.Hardcore = c.world
 		l, a := r.create(w), r.join("Alice")
@@ -353,6 +361,12 @@ func TestDeathInHardcore(t *testing.T) {
 		if who.body.Mode != c.want {
 			t.Errorf("%+v: Alice comes back in mode %d", c, who.body.Mode)
 		}
+		r.do(func() {
+			all := rules{r.Game}
+			if first, added := all.on(r.main().level, explores), all.on(l, explores); first == c.server || added == (c.want == entities.Spectator) {
+				t.Errorf("%+v: spectators make new land in the first world: %t, in the added one: %t", c, first, added)
+			}
+		})
 		r.stop(server.ExitOK)
 	}
 }
