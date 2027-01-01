@@ -36,6 +36,11 @@ type (
 	}
 	// newGround is other ground around the trunk, in round patches around each of its lowest blocks.
 	newGround struct{ of provider }
+	// hanging is something at some leaves, such as the young mangroves below them. It keeps its distance from others of its kind.
+	hanging struct {
+		sideways
+		apart, apartY, empty int32
+	}
 	// shelves are mushrooms on a trunk: low on two sides next to each other when it stands, and all along both sides when it lies.
 	shelves struct {
 		chance float32
@@ -107,16 +112,22 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 		}
 		d = m
 	case "attached_to_logs":
-		p := &sideways{of: b.providerOf(o, "block_provider"), chance: float32(o.number("probability"))}
-		for _, side := range o.names("directions") {
-			p.sides = append(p.sides, sideOf[side])
-		}
-		d = p
+		d = b.beside(o)
+	case "attached_to_leaves":
+		d = &hanging{*b.beside(o), o.integer("exclusion_radius_xz"), o.integer("exclusion_radius_y"), o.integer("required_empty_blocks")}
 	default:
 		of.fail(o.unknown("decorator of trees"))
 	}
 	of.fail(o.end())
 	return d
+}
+
+func (b *Book) beside(o *object) *sideways {
+	p := &sideways{of: b.providerOf(o, "block_provider"), chance: float32(o.number("probability"))}
+	for _, side := range o.names("directions") {
+		p.sides = append(p.sides, sideOf[side])
+	}
+	return p
 }
 
 // inOrder returns the places that were put, each once, in the order in which the game goes through them: from below, and at one height as a
@@ -353,4 +364,40 @@ func (d *shelves) lying(a *Area, r random.Source, l [][3]int32, sides [2]int) {
 			had = true
 		}
 	}
+}
+
+func (d *hanging) dress(_ *tree, a *Area, r random.Source) {
+	g := &a.grown
+	l := a.inOrder(g.leaves)
+	random.Shuffle(r, l)
+	g.sides = g.sides[:0]
+	for _, p := range l {
+		s := d.sides[r.IntN(int32(len(d.sides)))]
+		x, y, z := p[0]+s[0], p[1]+s[1], p[2]+s[2]
+		if d.near(g.sides, x, y, z) || r.Float() >= d.chance || !d.open(a, p, s) {
+			continue
+		}
+		if b, ok := d.of.at(a, r, x, y, z); ok {
+			a.Set(x, y, z, b)
+		}
+		g.sides = append(g.sides, [3]int32{x, y, z})
+	}
+}
+
+func (d *hanging) near(l [][3]int32, x, y, z int32) bool {
+	for _, q := range l {
+		if max(x-q[0], q[0]-x) <= d.apart && max(z-q[2], q[2]-z) <= d.apart && max(y-q[1], q[1]-y) <= d.apartY {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *hanging) open(a *Area, p, s [3]int32) bool {
+	for k := int32(1); k <= d.empty; k++ {
+		if !a.IsAir(a.Get(p[0]+s[0]*k, p[1]+s[1]*k, p[2]+s[2]*k)) {
+			return false
+		}
+	}
+	return true
 }

@@ -2,6 +2,7 @@ package feature
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -12,6 +13,12 @@ type provider interface {
 }
 
 type (
+	// numbered is a block of which one property is a random number.
+	numbered struct {
+		source provider
+		values ints
+		of     []State // by the number
+	}
 	// single is one state.
 	single State
 	// mixed draws one of several.
@@ -33,6 +40,10 @@ func (s *mixed) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 	return s.entries[s.pick(r)].data.at(a, r, x, y, z)
 }
 
+func (n *numbered) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
+	return n.of[min(max(n.values.draw(r), 0), int32(len(n.of)-1))], true
+}
+
 func (s *ruled) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 	for i := range s.rules {
 		if e := &s.rules[i]; e.holds.test(a, x, y, z) {
@@ -45,17 +56,15 @@ func (s *ruled) at(a *Area, r random.Source, x, y, z int32) (State, bool) {
 	return s.fallback.at(a, r, x, y, z)
 }
 
-// provider reads one: a state, one of the types, or the name of a file with one. Names of blocks are no names of files.
+// provider reads one: a state, one of the types, or the name of a file with one or of a block. The file comes
+// first: minecraft:mangrove_propagule is both.
 func (b *Book) provider(raw json.RawMessage) (provider, error) {
 	if id, ok := name(raw); ok {
-		if s, err := b.Parse(id); err == nil {
-			return single(s), nil
+		if file, err := b.files.JSON("block_state_provider", id); err == nil {
+			return b.provider(file)
 		}
-		file, err := b.files.JSON("block_state_provider", id)
-		if err != nil {
-			return nil, err
-		}
-		return b.provider(file)
+		s, err := b.Parse(id)
+		return single(s), err
 	}
 	var is struct{ Type string }
 	if json.Unmarshal(raw, &is) == nil && is.Type == "" {
@@ -86,6 +95,24 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 			o.fail(e.end())
 		}
 		return s, o.end()
+	case "randomized_int":
+		n := &numbered{source: b.providerOf(o, "source"), values: o.ints("values")}
+		property := o.text("property")
+		if o.err != nil {
+			return nil, o.err
+		}
+		one, ok := n.source.(single)
+		if !ok {
+			return nil, o.unknown("source of randomized_int") // none of the game has another
+		}
+		for v := range int32(32) {
+			if s := b.With(State(one), property, strconv.Itoa(int(v))); b.Value(s, property) == strconv.Itoa(int(v)) {
+				n.of = append(n.of, s)
+			} else {
+				break
+			}
+		}
+		return n, o.end()
 	}
 	return nil, o.unknown("provider of blocks")
 }
