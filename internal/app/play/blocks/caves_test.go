@@ -192,6 +192,22 @@ func (x *lifter) Lifted(at Place, _ *entity.Entity, from geom.Vec3, gain float64
 	x.lifts = append(x.lifts, fmt.Sprint(gain, " from ", from.X, " ", from.Y-float64(at.Pos.Y), " ", from.Z))
 }
 
+// Measured at 20 places for each depth: both times are whole seconds.
+func TestGeysersCountInSeconds(t *testing.T) {
+	for depth, want := range map[int32][2]int32{1: {300, 600}, 2: {500, 800}} {
+		works := map[int32]bool{}
+		for x := range int32(200) {
+			rest, work := geyserTimes(p3(x, 0, 0), depth)
+			if works[work] = true; rest < want[0] || rest > want[1] || rest%ticksPerSecond != 0 {
+				t.Errorf("a geyser below %d blocks of water rests for %d ticks", depth, rest)
+			}
+		}
+		if len(works) != 2 || !works[depth*ticksPerSecond] || !works[(depth+1)*ticksPerSecond] {
+			t.Errorf("geysers below %d blocks of water work for %v ticks", depth, works)
+		}
+	}
+}
+
 func TestPotentSulfur(t *testing.T) {
 	whereKnown(t, "minecraft:potent_sulfur", func(t *testing.T, s *scene) {
 		heard := &lifter{}
