@@ -48,6 +48,13 @@ func (c *charms) due(at geom.Vec3) bool {
 	return c != nil && (c.ticks != 0 || c.moves != 0 && (!c.asked || c.at != blockAt(at)))
 }
 
+// again lets them ask anew where the being is, which has just come to the ground.
+func (c *charms) again() {
+	if c != nil {
+		c.asked = false
+	}
+}
+
 // enchant lets the enchantments of a being do what they do by themselves.
 func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
 	c := l.charms

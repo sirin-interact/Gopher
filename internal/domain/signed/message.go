@@ -54,18 +54,29 @@ func (m *Message) digest() (sum [sha256.Size]byte) {
 	if m.Time%1000 < 0 {
 		seconds--
 	}
-	b := make([]byte, 0, 72+len(m.Content)+len(m.Seen)*Size)
-	b = binary.BigEndian.AppendUint32(b, version)
+	// Reuse a small buffer for the header and the UTF-8 bytes of long
+	// commands. The signatures are already in the form the hash needs.
+	var block [512]byte
+	b := binary.BigEndian.AppendUint32(block[:0], version)
 	b = append(append(b, m.Sender[:]...), m.Session[:]...)
 	b = binary.BigEndian.AppendUint32(b, uint32(m.Index))
 	b = binary.BigEndian.AppendUint64(b, uint64(m.Salt))
 	b = binary.BigEndian.AppendUint64(b, uint64(seconds))
-	b = append(binary.BigEndian.AppendUint32(b, uint32(len(m.Content))), m.Content...)
-	b = binary.BigEndian.AppendUint32(b, uint32(len(m.Seen)))
-	for _, s := range m.Seen {
-		b = append(b, s[:]...)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(m.Content)))
+	h := sha256.New()
+	body := m.Content
+	for len(body) > len(block)-len(b) {
+		n := copy(block[len(b):], body)
+		h.Write(block[:])
+		b, body = block[:0], body[n:]
 	}
-	return sha256.Sum256(b)
+	h.Write(append(b, body...))
+	h.Write(binary.BigEndian.AppendUint32(block[:0], uint32(len(m.Seen))))
+	for _, s := range m.Seen {
+		h.Write(s[:])
+	}
+	h.Sum(sum[:0])
+	return sum
 }
 
 // Sign needs a key of 2048 bits.

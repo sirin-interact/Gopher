@@ -14,6 +14,11 @@ public final class Teleports {
 
     private Teleports() {}
 
+    /** TURN by angles that a client adds to how it looks by itself, as far as they are relative. */
+    static int turn(boolean yaw, boolean pitch) {
+        return TURN | (yaw ? bit(Keep.YAW) : 0) | (pitch ? bit(Keep.PITCH) : 0);
+    }
+
     private static int bit(Keep what) {
         return 1 << what.ordinal();
     }

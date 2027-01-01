@@ -392,6 +392,9 @@ func (t *thought) land(f *felt) {
 	if !b.OnGround {
 		return
 	}
+	if m.Fallen > 0 {
+		m.charms.again()
+	}
 	if m.cushion != nil {
 		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil
 	}

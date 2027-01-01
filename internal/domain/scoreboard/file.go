@@ -142,7 +142,7 @@ func (b *Board) loadScore(c *nbt.Compound) error {
 	value, _ := c.Int32("Score")
 	locked, _ := c.Bool("Locked")
 	format, _ := c.Compound("format")
-	o.scores[owner] = &Score{Value: value, Open: !locked, Shown: optionalText(c, "display"), Format: format}
+	b.SetScore(o, owner, Score{Value: value, Open: !locked, Shown: optionalText(c, "display"), Format: format})
 	return nil
 }
 

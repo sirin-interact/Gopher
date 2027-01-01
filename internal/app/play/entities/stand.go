@@ -25,6 +25,7 @@ type Stand struct {
 	ground entity.Contact
 	grip   geom.Vec3
 	rest   rest
+	boots  item.Stack
 	at     geom.Vec3 // where it rests
 	nap    int32     // ticks until it looks at the blocks again
 	floats bool      // while it rests
@@ -142,7 +143,7 @@ func (x *Stand) weightless(s *Entities, e *entity.Entity) bool {
 }
 
 func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && x.rests(w, e) {
+	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && !x.charms.due(e.Body.Pos) && x.rests(w, e) {
 		return dst
 	}
 	b := &e.Next
@@ -158,6 +159,10 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		}
 		x.Fire--
 	}
+	if x.charms.due(b.Pos) {
+		l, id := w.room.Level, e.ID
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.charmsStand(l, id) }})
+	}
 	x.floats = x.weightless(s, e)
 	if x.floats || e.Vehicle != 0 {
 		x.settleDown(w, e)
@@ -170,7 +175,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	stood, loses := b.OnGround, x.losses(&s.known)
 	_, up := loses.keeps(1)
 	up = e.Keeps(up)
-	traits := entity.Traits{Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
+	traits := entity.Traits{Stance: entity.Stance{Snow: s.lightFooted(x.Gear[Feet])}, Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
 	contact, ok := w.travel(b, &d, &traits)
 	if !ok {
 		e.Next = e.Body
@@ -181,6 +186,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
 	b.Vel.Y = f.carry(b.Vel.Y)
 	x.grip = s.clutch(&x.Living, &f, false)
+	x.falls(b, b.Pos.Y-e.Body.Pos.Y, f.caught, f.wet)
 	switch {
 	case x.fluids.Water > 0:
 		_, side := loses.wades(0, swimDrag, stood)
@@ -218,10 +224,32 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	return dst
 }
 
+// falls follows how deep a stand falls. Its boots hear of the end of a fall.
+func (x *Stand) falls(b *entity.Body, rise float64, caught, wet bool) {
+	switch x.Fallen = max(x.Fallen, x.Fallen-rise); {
+	case caught, wet, x.fluids.Water > 0:
+		x.Fallen = 0
+	case x.fluids.Lava > 0:
+		x.Fallen *= lavaCushion
+	}
+	if b.OnGround && x.Fallen > 0 {
+		x.charms.again()
+		x.Fallen = 0
+	}
+}
+
+func (s *Entities) charmsStand(l *tick.Level, id entity.ID) {
+	if e := l.Ents.ByID(id); e != nil {
+		if x, ok := e.Logic.(*Stand); ok {
+			s.enchant(s.rooms[l.Index], e, &x.Living)
+		}
+	}
+}
+
 // rests reports whether nothing has changed for a stand that stood still. Nearly all of them do, and there may be thousands.
 func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 	r := &x.rest
-	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.floats != x.weightless(w.s, e) {
+	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.boots != x.Gear[Feet] || x.floats != x.weightless(w.s, e) {
 		return false
 	}
 	if x.nap--; x.floats || x.nap > 0 {
@@ -236,7 +264,7 @@ func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 // settleDown remembers how a stand rests. What it may be next to, such as fire or pressure plates, keeps it awake.
 func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 	b, r := &e.Next, &x.rest
-	if x.at, r.speed = b.Pos, b.Vel; x.floats {
+	if x.at, x.boots, r.speed = b.Pos, x.Gear[Feet], b.Vel; x.floats {
 		r.now = true
 		return
 	}
