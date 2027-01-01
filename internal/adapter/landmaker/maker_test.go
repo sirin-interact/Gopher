@@ -650,22 +650,61 @@ func TestTheHandedOverCalls(t *testing.T) {
 	}
 }
 
-// TestRemakeWithAnotherSeed has a world of Go asked for a chunk of another seed, which it cannot make.
+// TestRemakeWithAnotherSeed has chunks made with other seeds than that of the world, which are those of a world that has that seed.
 func TestRemakeWithAnotherSeed(t *testing.T) {
-	data := testRegistry(64)
-	m := New(data, &remaking{}, nil)
-	d := overworldDim(t, data)
-	m.worlds[d.Key] = &maker{seed: 5}
-	for _, k := range []struct {
-		seed  int64
-		other bool
-	}{{6, true}, {5, false}} {
-		ctx, stop := context.WithCancel(context.Background())
-		stop() // a world of Go looks at this first
-		_, err := m.Remake(ctx, d, &k.seed, geom.ChunkPos{})
-		if errors.Is(err, errElsewhere) != k.other {
-			t.Errorf("seed %d gives %v", k.seed, err)
+	data := pack(t)
+	m, d := New(data, &remaking{}, nil), netherDim(t, data)
+	same, other := netherOptions(t, data), netherOptions(t, data)
+	other.Seed++
+	for name, o := range map[key.Key]chunks.Options{d.Key: same, "minecraft:other": other} {
+		if err := m.register(name, o); err != nil {
+			if errors.Is(err, feature.ErrUnsupported) {
+				t.Skip(err)
+			}
+			t.Fatal(err)
 		}
+	}
+	m.idle = time.Hour
+	beside := *d
+	beside.Key = "minecraft:other"
+	at := geom.ChunkPos{X: 3, Z: -5}
+	blocks := func(c *world.Column, err error) (l []registry.State) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Release()
+		for i := range int(d.Sections) << 12 {
+			l = append(l, c.StateAt(i>>12+1, i&(world.Volume-1)))
+		}
+		return l
+	}
+	generated := func(d *world.Dimension) []registry.State {
+		c, _, err := m.Generate(t.Context(), d, at)
+		return blocks(c, err)
+	}
+	mine, its := generated(d), generated(&beside)
+	if slices.Equal(mine, its) {
+		t.Fatal("both seeds give the same land")
+	}
+	for _, k := range []struct {
+		seed *int64
+		want []registry.State
+	}{{nil, mine}, {&same.Seed, mine}, {&other.Seed, its}, {&other.Seed, its}} {
+		if got := blocks(m.Remake(t.Context(), d, k.seed, at)); !slices.Equal(got, k.want) {
+			t.Errorf("a chunk made again with the seed %v is another one", k.seed)
+		}
+	}
+	w := m.of(d)
+	twin := w.twin
+	if twin == nil || w.forgetTwin(time.Hour) != 1 || w.twin != twin {
+		t.Error("the world with the other seed is gone at once")
+	}
+	if w.forgetTwin(0) != 0 || w.twin != nil {
+		t.Error("the world with the other seed stays for good")
+	}
+	if _, err := m.Remake(t.Context(), overworldDim(t, data), nil, at); !errors.Is(err, errElsewhere) {
+		t.Errorf("a world of somebody else: %v", err)
 	}
 }
 

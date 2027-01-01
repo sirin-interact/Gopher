@@ -21,7 +21,13 @@ type Nature interface {
 	// Painter and Remaker return what is good for a level, or nil. It runs on any goroutine but that of the ticks.
 	Painter(l *tick.Level) func(context.Context, port.Painting) (*port.Painted, error)
 	Remaker(l *tick.Level) func(ctx context.Context, seed *int64, p geom.ChunkPos) (*world.Column, error)
+	// Sketcher returns what paints without the code of the game, or nil.
+	Sketcher(l *tick.Level) Sketch
 }
+
+// Sketch paints in the chunks of a level that are in memory, on the tick goroutine, or aside on any other one. An error that wraps
+// errors.ErrUnsupported or port.ErrUnsaved leaves the painting to the Painter.
+type Sketch func(ctx context.Context, what port.Painting, aside bool) (*port.Painted, error)
 
 const (
 	natureLimit = 5 * time.Minute // the code of the game may have to start first
@@ -76,38 +82,63 @@ func (d detached) DataFix(kind uint8, from int32, thing []byte) ([]byte, error) 
 	return d.api.fix(ctx, kind, from, thing)
 }
 
-// drawing returns the level to draw in, and what does it once the files of the level are up to date.
-func (a *API) drawing(w int32, at geom.BlockPos, structure bool, name string, seed int64) (*tick.Level, func(context.Context) (*Drawing, error), error) {
+// drawing is something that a plugin wants to have drawn.
+type drawing struct {
+	what   port.Painting
+	level  *tick.Level
+	paint  func(context.Context, port.Painting) (*port.Painted, error) // once the files of the level are up to date
+	sketch Sketch                                                      // or nil
+}
+
+func (a *API) drawing(w int32, at geom.BlockPos, structure bool, name string, seed int64) (*drawing, error) {
 	l, err := a.level(w)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if a.game.Nature == nil {
-		return nil, nil, ErrUnsupported
+		return nil, ErrUnsupported
 	}
-	paint := a.game.Nature.Painter(l)
-	if paint == nil {
-		return nil, nil, ErrUnsupported
+	d := &drawing{what: port.Painting{Kind: port.Feature, Name: key.Key(name), At: at, Seed: seed}, level: l, paint: a.game.Nature.Painter(l), sketch: a.game.Nature.Sketcher(l)}
+	if d.paint == nil {
+		return nil, ErrUnsupported
 	}
-	what := port.Painting{Kind: port.Feature, Name: key.Key(name), At: at, Seed: seed}
 	if structure {
-		what.Kind = port.Structure
+		d.what.Kind = port.Structure
 	}
-	return l, func(ctx context.Context) (*Drawing, error) {
-		p, err := paint(ctx, what)
-		if errors.Is(err, port.ErrUnsaved) {
-			return nil, fmt.Errorf("%w: %w", ErrUnloaded, err)
-		}
-		if p == nil || err != nil {
-			return nil, err
-		}
-		blocks := make([]BlockSet, len(p.Blocks))
-		for i, b := range p.Blocks {
-			blocks[i] = BlockSet{X: b.At.X, Y: b.At.Y, Z: b.At.Z, S: b.State}
-		}
-		rest := nbt.NewCompound().Put("tiles", compounds(p.Tiles)).Put("entities", compounds(p.Bodies))
-		return &Drawing{Blocks: blocks, Rest: nbt.Encode(nil, "", rest)}, nil
-	}, nil
+	return d, nil
+}
+
+// inMemory draws without the files and the code of the game, and says whether that was possible.
+func (d *drawing) inMemory(ctx context.Context, aside bool) (_ *Drawing, done bool, err error) {
+	if d.sketch == nil {
+		return nil, false, nil
+	}
+	p, err := d.sketch(ctx, d.what, aside)
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, port.ErrUnsaved) {
+		return nil, false, nil // a chunk that is not loaded may be on the disk
+	}
+	return described(p), true, err
+}
+
+func (d *drawing) fromDisk(ctx context.Context) (*Drawing, error) {
+	p, err := d.paint(ctx, d.what)
+	if errors.Is(err, port.ErrUnsaved) {
+		return nil, fmt.Errorf("%w: %w", ErrUnloaded, err)
+	}
+	return described(p), err
+}
+
+// described is nil for nothing.
+func described(p *port.Painted) *Drawing {
+	if p == nil {
+		return nil
+	}
+	blocks := make([]BlockSet, len(p.Blocks))
+	for i, b := range p.Blocks {
+		blocks[i] = BlockSet{X: b.At.X, Y: b.At.Y, Z: b.At.Z, S: b.State}
+	}
+	rest := nbt.NewCompound().Put("tiles", compounds(p.Tiles)).Put("entities", compounds(p.Bodies))
+	return &Drawing{Blocks: blocks, Rest: nbt.Encode(nil, "", rest)}
 }
 
 func compounds(list []*nbt.Compound) *nbt.List {
@@ -121,28 +152,42 @@ func compounds(list []*nbt.Compound) *nbt.List {
 const drawingIs = "the code of Minecraft, which puts something into the world for a plugin"
 
 func (o ops) WorldDraw(w int32, at geom.BlockPos, structure bool, name string, seed int64) (*Drawing, error) {
-	l, draw, err := o.api.drawing(w, at, structure, name, seed)
+	d, err := o.api.drawing(w, at, structure, name, seed)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	if err := o.api.game.Chunks.WriteLevel(ctx, l); err != nil {
+	if got, done, err := d.inMemory(ctx, false); done {
+		return got, err
+	}
+	if err := o.api.game.Chunks.WriteLevel(ctx, d.level); err != nil {
 		return nil, err
 	}
-	return asideFor(o.api, natureLimit, drawingIs, draw)
+	return asideFor(o.api, natureLimit, drawingIs, d.fromDisk)
 }
 
+// WorldDraw has a feature at once. A structure may be large, so the thread of the plugin draws that itself, in copies.
 func (t pluginThread) WorldDraw(w int32, at geom.BlockPos, structure bool, name string, seed int64) (*Drawing, error) {
-	_, draw, err := t.ops.api.drawing(w, at, structure, name, seed)
+	d, err := t.ops.api.drawing(w, at, structure, name, seed)
 	if err != nil {
 		return nil, err
 	}
-	saved := make(chan error, 1)
-	t.ops.api.game.Chunks.SaveAll(false, func(err error) { saved <- err })
+	if !structure {
+		if got, done, err := d.inMemory(context.Background(), false); done {
+			return got, err
+		}
+	}
 	return nil, &Retry{With: prepared{draw: func() (*Drawing, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), natureLimit)
 		defer cancel()
+		if structure {
+			if got, done, err := d.inMemory(ctx, true); done {
+				return got, err
+			}
+		}
+		saved := make(chan error, 1)
+		t.ops.api.opt.Loop.Post(func() { t.ops.api.game.Chunks.SaveAll(false, func(err error) { saved <- err }) })
 		select {
 		case err := <-saved:
 			if err != nil {
@@ -151,7 +196,7 @@ func (t pluginThread) WorldDraw(w int32, at geom.BlockPos, structure bool, name 
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		return draw(ctx)
+		return d.fromDisk(ctx)
 	}}}
 }
 
