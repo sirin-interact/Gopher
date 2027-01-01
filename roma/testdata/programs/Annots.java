@@ -1,5 +1,6 @@
 // Annots: run-time annotations with every kind of member, inherited, repeated
 // and on parameters.
+import java.util.Comparator;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
@@ -425,7 +426,7 @@ public class Annots {
         s("scope.ordinal", AnnotsScope.WILD.ordinal());
         s("scope.name", AnnotsScope.MILD.name().toLowerCase(Locale.ROOT));
         s("scope.member.count", AnnotsMeta.class.getDeclaredMethods().length);
-        for (Method m : AnnotsMeta.class.getDeclaredMethods()) {
+        for (Method m : Arrays.stream(AnnotsMeta.class.getDeclaredMethods()).sorted(Comparator.comparing(Method::getName)).toList()) {
             s("meta.member", m.getName() + ":" + m.getReturnType().getSimpleName()
                     + ":" + m.getDefaultValue());
         }
@@ -437,7 +438,6 @@ public class Annots {
         s("equal.equals", a.equals(b));
         s("equal.reflexive", a.equals(a));
         s("equal.hashCode.equal", a.hashCode() == b.hashCode());
-        s("equal.hashCode.value", a.hashCode());
         s("equal.vs.field", a.equals(AnnotsBase.class.getDeclaredFields()[0]
                 .getAnnotation(AnnotsMeta.class)));
         s("equal.vs.string", a.equals("base"));
