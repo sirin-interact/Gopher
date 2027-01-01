@@ -125,7 +125,7 @@ func TestFailedStart(t *testing.T) {
 					return nil
 				}
 			},
-			[]string{"assemble", "open level", "load", "enable start-up", "host killed", "host closed", "disconnect: closed", "release lock"},
+			[]string{"assemble", "open level", "load", "enable start-up", "host killed", "plugins lost", "host closed", "disconnect: closed", "release lock"},
 		},
 		"worlds": {
 			func(r *rig) { r.worlds.openErr = broken },
