@@ -97,15 +97,18 @@ func (m *model) edit() {
 // invariants compares what is kept up to date step by step with the same computed from nothing.
 func (m *model) invariants(tickets []*Ticket) {
 	lv := m.levels[0]
-	loads, ticks := map[geom.ChunkPos]int32{}, map[geom.ChunkPos]int32{}
+	loads, rings, ticks := map[geom.ChunkPos]int32{}, map[geom.ChunkPos]int32{}, map[geom.ChunkPos]int32{}
 	for _, t := range tickets {
+		if t.active >= 0 {
+			around(t.at, t.active+1, func(p geom.ChunkPos, _ int) { rings[p]++ })
+		}
 		around(t.at, t.radius, func(p geom.ChunkPos, _ int) { loads[p]++ })
 		around(t.at, t.active, func(p geom.ChunkPos, _ int) { ticks[p]++ })
 	}
 	regions, n := map[tick.RegionKey]int{}, 0
 	for p, c := range lv.chunks {
-		if c.pos != p || c.ticks != ticks[p] || c.loads != loads[p]+int32(len(c.waiting)) {
-			m.t.Fatalf("chunk %v: %d loads and %d ticks, want %d and %d", p, c.loads, c.ticks, loads[p], ticks[p])
+		if c.pos != p || c.ticks != ticks[p] || c.ring != rings[p] || c.loads != loads[p]+int32(len(c.waiting)) {
+			m.t.Fatalf("chunk %v: %d loads, %d rings and %d ticks, want %d, %d and %d", p, c.loads, c.ring, c.ticks, loads[p], rings[p], ticks[p])
 		}
 		if c.loads == 0 && c.state != loaded && c.state != leaving && c.state != loading {
 			m.t.Fatalf("chunk %v in state %d is forgotten", p, c.state)
@@ -114,6 +117,9 @@ func (m *model) invariants(tickets []*Ticket) {
 		around(p, 1, func(q geom.ChunkPos, _ int) { full = full && lv.world.Column(q) != nil })
 		if want := full && ticks[p] > 0; c.active != want {
 			m.t.Fatalf("chunk %v active: %v", p, c.active)
+		}
+		if want := full && rings[p] > 0; c.works != want {
+			m.t.Fatalf("the blocks of chunk %v run: %v", p, c.works)
 		}
 		if c.active {
 			regions[tick.RegionKey{X: p.X >> 2, Z: p.Z >> 2}]++

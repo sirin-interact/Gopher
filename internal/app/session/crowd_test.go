@@ -255,7 +255,7 @@ func TestCrowd(t *testing.T) {
 	var service *Service
 	engine := tick.New(tick.Options{Clock: tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(4) }}, Pool: pool, Plugins: &fake.Plugins{}, Slots: arena,
 		Online: func() int { return service.Online() }, Log: log})
-	pub := publish.New(publish.Options{Data: data, Codec: c, Framer: framer, Network: wires{}, Looks: looks{}, Chunks: &tickets{map[uint32]bool{}}, Workers: workers, Log: log})
+	pub := publish.New(publish.Options{Data: data, Codec: c, Framer: framer, Network: wires{}, Looks: looks{}, Chunks: &tickets{open: map[uint32]bool{}}, Workers: workers, Log: log})
 	g := &game{level: crowdLevel(t, data, arena), spot: crowdSpot}
 	engine.AddLevel(g.level)
 	service = New(Options{Loop: engine, Now: clock.Now, Data: data, Publisher: pub, Store: &fake.Players{}, Game: g, Worlds: worlds{}, Commands: &commands{},

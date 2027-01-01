@@ -32,7 +32,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	g.beings = bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.land(l).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure, Signs: g.signed, Loud: g.loud,
+		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Works: g.chunks.Works, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.land(l).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure, Signs: g.signed, Loud: g.loud,
 		SignsAsk: true, Books: g.bookAt, Texts: func(at blocks.Place, t any) any { return g.commands.TextAt(at.Level, at.Pos, t) },
 		Feat: g.progress.Feat, Feats: g.feats, Count: g.counts,
 		Edges: func(l *tick.Level) (west, north, east, south float64) { return g.land(l).edges() },

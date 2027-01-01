@@ -105,7 +105,7 @@ func (l *level) rouse(t *ticker) {
 	}
 	l.turns.wake(t.slot)
 	t.asleep = false
-	if d := t.store; d != nil && t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
+	if d := t.store; d != nil && t.passed > d.ticked && l.b.works(l.Level, t.at.Chunk()) {
 		d.ticked = t.passed // as if it had been awake
 	}
 }
@@ -151,7 +151,7 @@ func (l *level) sleeps(t *ticker, i int) bool {
 		t.passed, t.missed = now, false
 		return true
 	}
-	if !l.b.active(l.Level, t.at.Chunk()) {
+	if !l.b.works(l.Level, t.at.Chunk()) {
 		return true
 	}
 	d := t.store

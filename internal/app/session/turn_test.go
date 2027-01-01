@@ -457,6 +457,30 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+// TestChunksThatRunForOnePlayer: a plugin may change how many do, the client may not.
+func TestChunksThatRunForOnePlayer(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	for _, x := range []struct {
+		what  string
+		do    func()
+		alive int32
+	}{
+		{"as in the level", func() {}, 0},
+		{"a client that wants to see less", func() { c.push(in.Settings{ViewDistance: 2}) }, 0},
+		{"a plugin that keeps more alive than the level shows", func() { c.SetSimulation(6) }, 4},
+		{"a plugin that lets the player see more, too", func() { c.SetView(8) }, 6},
+		{"a plugin that only lets the player see less", func() { c.SetSimulation(0); c.SetView(3) }, 3},
+		{"new settings for all", func() { r.Change(func(s *Settings) { s.Simulation = 2 }) }, 2},
+		{"as in the level again", func() { c.SetView(0) }, 0},
+	} {
+		x.do()
+		if r.step(); r.tickets.alive != x.alive {
+			t.Errorf("%s: %d chunks, want %d", x.what, r.tickets.alive, x.alive)
+		}
+	}
+}
+
 func TestSettingsReachTheOthersOncePerTick(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")

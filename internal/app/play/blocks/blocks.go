@@ -48,6 +48,8 @@ type Env struct {
 	Log      Logger
 	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// Works is the same for what needs no entities and no luck: scheduled ticks, block events and block entities. Nil stands for Active.
+	Works func(*tick.Level, geom.ChunkPos) bool
 	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
@@ -495,7 +497,7 @@ func (b *Blocks) Renew() {
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}}
 	lvl.space.Beings, _ = l.Ents.(*entity.Index)
-	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
+	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.works, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	w.Heed(lvl.mindful())
@@ -559,6 +561,13 @@ func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (b *Blocks) active(l *tick.Level, p geom.ChunkPos) bool {
 	return b.env.Active == nil || b.env.Active(l, p)
+}
+
+func (b *Blocks) works(l *tick.Level, p geom.ChunkPos) bool {
+	if b.env.Works == nil {
+		return b.active(l, p)
+	}
+	return b.env.Works(l, p)
 }
 
 // each calls f with every level the package knows.

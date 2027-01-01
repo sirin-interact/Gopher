@@ -97,7 +97,7 @@ func TestRulesOfEveryVersion(t *testing.T) {
 		rule("spectators_generate_chunks", false)
 		r.must("gamemode spectator Alice")
 		far := func() (there bool) {
-			r.do(func() { there = r.main().level.Blocks.Column(geom.ChunkPos{X: at.X>>4 + 5, Z: at.Z >> 4}) != nil })
+			r.do(func() { there = r.main().level.Blocks.Column(geom.ChunkPos{X: at.X>>4 + 6, Z: at.Z >> 4}) != nil })
 			return there
 		}
 		if far() {
