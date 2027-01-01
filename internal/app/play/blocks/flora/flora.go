@@ -26,6 +26,7 @@ type Flora struct {
 	wooden block.Set          // logs, which do not stop trees
 	stays  block.Set          // soil that trunks do not turn into dirt
 	litter block.Set          // soil that becomes podzol around large spruces
+	snow   block.Set          // what lies on snowy soil
 	dirt   registry.State
 	warped block.Set // where twisting vines begin
 	leafy  block.Set // what the stems of huge mushrooms grow through
@@ -104,6 +105,7 @@ func New(table *block.Table) *Flora {
 	if f.litter, ok = table.Tag("minecraft:beneath_tree_podzol_replaceable"); !ok {
 		f.litter = earth
 	}
+	f.snow, _ = table.Tag("minecraft:snow")
 	f.leafy, _ = table.Tag("minecraft:leaves")
 	if f.capped, ok = table.Tag("minecraft:replaceable_by_mushrooms"); !ok {
 		f.capped = f.leafy
