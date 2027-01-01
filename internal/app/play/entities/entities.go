@@ -233,6 +233,7 @@ type Entities struct {
 	protected *entity.Entity            // the last one that the listener let nobody hurt
 	raided    func(*entity.Entity) bool // or nil
 	byBody    map[entity.ID]*Player
+	byProfile map[entity.UUID]*Player
 	traps     []trap
 	hangings  hangings
 	stands    stands
@@ -326,7 +327,8 @@ func New(env Env) (*Entities, error) {
 	}
 	s := &Entities{
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
-		byName: map[key.Key]*room{}, met: map[entity.UUID]visit{}, byBody: map[entity.ID]*Player{}, files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		byName: map[key.Key]*room{}, met: map[entity.UUID]visit{}, byBody: map[entity.ID]*Player{}, byProfile: map[entity.UUID]*Player{},
+		files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
