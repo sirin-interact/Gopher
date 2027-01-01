@@ -125,7 +125,7 @@ func (s *Service) written(w *write) {
 	}
 	c.state = vacant
 	if c.loads > 0 {
-		s.start(lv, c, 0, nil)
+		s.start(lv, c, 0)
 	} else {
 		delete(lv.chunks, c.pos)
 	}
