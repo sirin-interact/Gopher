@@ -477,6 +477,10 @@ func TestShotsHitFromAfar(t *testing.T) {
 	arrow := shoot("arrow")
 	equal(t, "an arrow hits itself", b.Collide(arrow, arrow), false)
 	equal(t, "a cow hits an arrow", b.Collide(cow, arrow), false)
+	at := geom.Vec3{X: 5.5, Y: 64, Z: 0.5}
+	pearl := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:ender_pearl"), By: p.Entity, At: at, Way: geom.Vec3{Y: 1}, Force: 1})
+	equal(t, "a pearl hits before it flies", b.Collide(pearl, cow), true)
+	equal(t, "where its owner is then", p.Body.Pos, at)
 	b.exit(cow, entity.Discarded)
 	equal(t, "an arrow hits nobody", b.Collide(arrow, cow), false)
 }

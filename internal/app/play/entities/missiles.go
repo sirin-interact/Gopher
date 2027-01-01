@@ -48,6 +48,9 @@ func (s *Entities) Collide(e, o *entity.Entity) bool {
 	hit := impact{other: o.ID, hit: entity.Strike{At: e.Body.Pos}, speed: e.Body.Vel}
 	switch x := e.Logic.(type) {
 	case *Projectile:
+		if x.start == (geom.Vec3{}) { // it has not flown yet, and a pearl takes its owner there
+			x.start = e.Body.Pos
+		}
 		x.struck = append(x.struck, o.ID)
 		if x.rocket != nil {
 			s.rocketMeets(r, e, x, hit)
