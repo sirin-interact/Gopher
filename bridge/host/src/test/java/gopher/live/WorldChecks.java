@@ -13,6 +13,7 @@ import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -31,10 +32,12 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.BoundingBox;
@@ -451,6 +454,30 @@ final class WorldChecks {
         same(made, cow.getLocation().getWorld());
         same(made, cow.getLocation(new Location(null, 0, 0, 0)).getWorld());
         fails(IllegalStateException.class, held::getType);
+    }
+
+    /** Plugins often keep a world or its blocks. On Paper, too, they go on answering. */
+    public static void aClosedWorldAnswersLikeAnEmptyOne() {
+        World closed = new WorldCreator("closed").type(org.bukkit.WorldType.FLAT).createWorld();
+        Block held = closed.getBlockAt(3, GROUND, 3);
+        Location place = held.getLocation();
+        holds(Bukkit.unloadWorld(closed, false), "unloaded");
+        held.setType(Material.STONE);
+        held.setType(Material.STONE, false);
+        closed.setBlockData(3, GROUND, 3, Material.STONE.createBlockData());
+        same(Biome.PLAINS, held.getBiome());
+        same(Biome.PLAINS, closed.getBiome(3, 1000, 3));
+        same("15 15 0", held.getLightLevel() + " " + held.getLightFromSky() + " " + held.getLightFromBlocks());
+        same(closed.getMinHeight() - 1, closed.getHighestBlockYAt(3, 3));
+        same(List.of(), closed.getRaids());
+        same(null, closed.getEnderDragonBattle());
+        int others = world().getEntities().size();
+        List<Cow> changed = new ArrayList<>();
+        Cow cow = closed.spawn(place, Cow.class, changed::add);
+        same(List.of(cow), changed);
+        holds(!cow.isValid() && !closed.spawn(place, Cow.class).isValid(), "a cow is nowhere");
+        holds(!closed.dropItem(place, new ItemStack(Material.STONE)).isValid(), "a stone is nowhere");
+        same(others, world().getEntities().size());
     }
 
     /** Plugins take things out of the lists they get. */

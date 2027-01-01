@@ -4,6 +4,7 @@ import gopher.gen.Err;
 import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -110,10 +112,29 @@ public final class Spawner {
         return entity;
     }
 
+    private static boolean isClosed(World world) {
+        return world instanceof HostWorld host && !host.isOpen();
+    }
+
+    /** Nobody comes into a closed world. The entity that the API promises is made for an open one, and never is there. */
+    private static Entity nowhere(Location at, EntityType type, Compound data, Consumer<Entity> change) {
+        Location open = at.clone();
+        open.setWorld(Live.worlds().all().getFirst());
+        Entity entity = make(open, type, data);
+        if (change != null) {
+            change.accept(entity);
+        }
+        entity.remove();
+        return entity;
+    }
+
     public static Entity spawn(
             Location at, EntityType type, Compound data, Consumer<Entity> change, SpawnReason reason) {
         if (at.getWorld() == null) {
             throw new IllegalArgumentException("the location has no world");
+        }
+        if (isClosed(at.getWorld())) {
+            return nowhere(at, type, data, change);
         }
         if (change == null) {
             return present(Live.core().worldSpawn(
@@ -143,13 +164,14 @@ public final class Spawner {
         }
         Compound data = Compound.builder().put("Item", Stacks.toTemplate(item)).put("PickupDelay", (short) DROP_DELAY)
                 .put("Motion", List.of(around(DROP_SPREAD), DROP_SPEED, around(DROP_SPREAD))).build();
-        if (change == null) {
+        if (change == null && !isClosed(at.getWorld())) {
             return (Item) present(
                     Live.core().worldDropItem(Places.toWire(at), Stacks.toWire(item), scattered), at, EntityType.ITEM, data);
         }
         Location place = scattered
                 ? at.clone().add(around(INSIDE_BLOCK), around(INSIDE_BLOCK), around(INSIDE_BLOCK)) : at;
-        return (Item) spawn(place, EntityType.ITEM, data, entity -> change.accept((Item) entity), SpawnReason.CUSTOM);
+        Consumer<Entity> typed = change == null ? null : entity -> change.accept((Item) entity);
+        return (Item) spawn(place, EntityType.ITEM, data, typed, SpawnReason.CUSTOM);
     }
 
     private static double around(double spread) {
