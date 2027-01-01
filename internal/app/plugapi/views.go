@@ -867,11 +867,6 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	},
 }
 
-// isBall reports whether an entity is the fireball of a dragon.
-func (a *API) isBall(e *entity.Entity) bool {
-	return a.game.Encounters != nil && a.game.Encounters.IsBall(e)
-}
-
 func (a *API) sessionOf(e *entity.Entity) *session.Player {
 	if e == nil {
 		return nil
@@ -882,6 +877,11 @@ func (a *API) sessionOf(e *entity.Entity) *session.Player {
 func wordIn(v any, name string) string {
 	s, _ := asked(v).String(name)
 	return s
+}
+
+// isBall reports whether an entity is the fireball of a dragon.
+func (a *API) isBall(e *entity.Entity) bool {
+	return a.game.Encounters != nil && a.game.Encounters.IsBall(e)
 }
 
 // lie lets a being sleep at a place. A player needs a bed there unless force is set.
