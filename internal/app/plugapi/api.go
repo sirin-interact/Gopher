@@ -381,7 +381,7 @@ func (a *API) forget() {
 	a.merchants = map[int32]*container.Trader{}
 	a.readings = map[int64]rereading{}
 	a.era++
-	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, byHolder: map[int32][]*shelf{}, last: a.shelves.last}
+	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, byHolder: map[int32][]*shelf{}, byChunk: map[sectionKey][]*shelf{}, last: a.shelves.last}
 	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}
 	a.peers.clear()
 	a.bars.clear()

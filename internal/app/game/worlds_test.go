@@ -296,6 +296,42 @@ func TestAWorldComesAndGoes(t *testing.T) {
 	})
 }
 
+// TestDimensionsWithoutASpawnGetOne is about the folders of the vanilla server, whose level.dat has only the spawn of the first world.
+func TestDimensionsWithoutASpawnGetOne(t *testing.T) {
+	d, h := newDisk(testData()), &host{own: "greet"}
+	r := startWithHost(t, d, h, nil)
+	moves := hear[event.SpawnMoved](h, nil)
+	at, look := geom.BlockPos{X: 3, Y: 40, Z: -5}, geom.Rot{Yaw: 90}
+	var first geom.BlockPos
+	check := func(r *rig, when string) {
+		t.Helper()
+		nether := r.lands[1].level
+		if now, turned := (realm{r.Game}).Spawn(nether); now != at || turned != look || !(realm{r.Game}).About(nether).Begun {
+			t.Errorf("%s the spawn is at %v, %v", when, now, turned)
+		}
+		if now, _ := (realm{r.Game}).Spawn(r.main().level); now != first {
+			t.Errorf("%s the spawn of the first world is at %v, not at %v", when, now, first)
+		}
+	}
+	r.do(func() {
+		first, _ = realm{r.Game}.Spawn(r.main().level)
+		nether := r.lands[1].level
+		if now, _ := (realm{r.Game}).Spawn(nether); now != first {
+			t.Errorf("before a plugin chooses the spawn is at %v", now)
+		}
+		for range 2 {
+			spawns{r.Game}.SetWorldSpawn(nether, at, look)
+			check(r, "after that")
+		}
+		if len(*moves) != 1 || placeOf((*moves)[0].Was) != first {
+			t.Errorf("the plugins have heard %+v", *moves)
+		}
+	})
+	r.stop(server.ExitOK)
+	r = start(t, d, nil)
+	r.do(func() { check(r, "after a restart") })
+}
+
 // slowAtlas notes every file and takes its time for each.
 type slowAtlas struct {
 	*atlas

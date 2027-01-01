@@ -163,7 +163,8 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return false, ErrDuplicate
 	}
-	if s.isBolt(e.Type) {
+	bolt := s.isBolt(e.Type)
+	if bolt {
 		cause := BoltByPlugin
 		if why == Summoned {
 			cause = BoltByCommand
@@ -172,7 +173,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 			return false, nil
 		}
 	}
-	if (LivingOf(e) != nil || isVessel(e)) && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
+	if !bolt && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
 	s.moveIn(e)
