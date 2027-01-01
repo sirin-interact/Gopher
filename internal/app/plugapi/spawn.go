@@ -132,8 +132,7 @@ func (o ops) EntityLaunch(id, kind int32, v geom.Vec3) (int32, error) {
 		return nobody, err
 	}
 	where := a.locOf(e)
-	_, eye := a.game.Entities.Types.Size(e.Type, e.Body.Pose, meta[bool](e, a.known.kinds[e.Type].baby))
-	where.Y += float64(eye) - belowEyes
+	where.Y += float64(a.game.Entities.Eyes(e)) - belowEyes
 	shot, err := a.make(where, kind, nbt.NewCompound().Put("Owner", e.UUID.Ints()))
 	if err != nil {
 		return nobody, err
