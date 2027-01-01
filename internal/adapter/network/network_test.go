@@ -596,7 +596,7 @@ func TestLogHidesAddresses(t *testing.T) {
 		eventually(t, "end of the login", func() bool { return n.logins.count() == 0 })
 		stop()
 		output.Close()
-		if line := b.String(); !strings.Contains(line, "Disconnecting Steve (") || strings.Contains(line, addr) == hide {
+		if line := b.String(); !strings.Contains(line, "Disconnecting Steve ("+map[bool]string{false: "/" + addr, true: "IP hidden"}[hide]+")") || strings.Contains(line, addr) == hide {
 			t.Errorf("hide %v: %s", hide, line)
 		}
 	}
@@ -659,7 +659,7 @@ func TestWhoLeavesBeforeTheGame(t *testing.T) {
 			output.Close()
 			want := ""
 			if x.want != "" {
-				want = "Steve (" + addr + ") lost connection: " + x.want
+				want = "Steve (/" + addr + ") lost connection: " + x.want
 			}
 			if line := said.String(); strings.Contains(line, "lost connection") != (want != "") || !strings.Contains(line, want) {
 				t.Errorf("the log says %q, want %q", line, want)

@@ -347,14 +347,14 @@ func (n *Network) explain(remote netip.AddrPort, conn net.Conn, err error) {
 	refusal, lost, line := (*login.Refusal)(nil), (*login.Lost)(nil), ""
 	switch {
 	case errors.As(err, &refusal) && refusal.Player != "":
-		line = fmt.Sprintf("Disconnecting %s (%s): %v", refusal.Player, remote, err)
+		line = fmt.Sprintf("Disconnecting %s (/%s): %v", refusal.Player, remote, err)
 	case errors.As(err, &lost):
-		line = fmt.Sprintf("%s (%s) lost connection: %s", lost.Player, remote, plainly(lost.Err))
+		line = fmt.Sprintf("%s (/%s) lost connection: %s", lost.Player, remote, plainly(lost.Err))
 	default:
 		return
 	}
 	if n.HideAddrs {
-		line = strings.NewReplacer(remote.String(), hidden, conn.RemoteAddr().String(), hidden).Replace(line)
+		line = strings.NewReplacer("/"+remote.String(), hidden, remote.String(), hidden, conn.RemoteAddr().String(), hidden).Replace(line)
 	}
 	n.Log.Log(log.Info, line)
 }
