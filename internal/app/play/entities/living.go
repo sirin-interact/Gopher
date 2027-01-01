@@ -36,6 +36,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	excepted           map[entity.UUID]bool  // for whom the opposite is true
 	Shrugs             func(*Hit)            // hears of hits that come too soon after another one to hurt, may be nil
 	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard

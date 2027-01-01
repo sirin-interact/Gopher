@@ -39,6 +39,7 @@ var views = map[string]view{
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
 	"friction": {frictionView, setFriction},
+	"exempt":   {get: exemptView},
 	"inPeace":  {inPeaceView, setInPeace},
 	"synced":   {get: (*API).syncedView},
 	"boost":    {(*API).boostView, (*API).setBoost},
@@ -544,6 +545,18 @@ func setFriction(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 	return ok
 }
 
+// exemptView has four numbers for the UUID of each of those for whom the opposite is true of whether a being collides with others.
+func exemptView(_ *API, e *entity.Entity) any {
+	var all []int32
+	for _, id := range entities.Exempts(e) {
+		all = append(all, id.Ints()...)
+	}
+	if all == nil {
+		return nil
+	}
+	return all
+}
+
 func inPeaceView(_ *API, e *entity.Entity) any {
 	if m, ok := e.Logic.(*entities.Mob); ok {
 		return int32(m.InPeace)
@@ -665,6 +678,16 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			return nil, err
 		}
 		return did(a.game.Entities.Spares(e, entities.Source{Type: kind, By: by}))
+	},
+	// {who, on} adds somebody to those in exempt, or takes them away.
+	"exempt": func(_ *API, e *entity.Entity, v any) (any, error) {
+		id, _ := asked(v).Get("who")
+		who, ok := entity.ReadUUID(id)
+		if !ok {
+			return nil, ErrArgument
+		}
+		on, _ := asked(v).Bool("on")
+		return did(entities.Exempt(e, who, on))
 	},
 	"pick": func(a *API, e *entity.Entity, _ any) (any, error) {
 		if st := a.game.Entities.Pick(e); !st.Empty() {

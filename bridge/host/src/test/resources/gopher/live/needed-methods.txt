@@ -493,6 +493,7 @@ org/bukkit/entity/LivingEntity.addPotionEffects(Ljava/util/Collection;)Z
 org/bukkit/entity/LivingEntity.attack(Lorg/bukkit/entity/Entity;)V
 org/bukkit/entity/LivingEntity.canBreatheUnderwater()Z
 org/bukkit/entity/LivingEntity.getActivePotionEffects()Ljava/util/Collection;
+org/bukkit/entity/LivingEntity.getCollidableExemptions()Ljava/util/Set;
 org/bukkit/entity/LivingEntity.getDeathSound()Lorg/bukkit/Sound;
 org/bukkit/entity/LivingEntity.getEquipment()Lorg/bukkit/inventory/EntityEquipment;
 org/bukkit/entity/LivingEntity.getEyeHeight()D
