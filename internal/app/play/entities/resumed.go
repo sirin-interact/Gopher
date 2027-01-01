@@ -68,7 +68,7 @@ func (h *Hull) resumes(was *Hull) {
 	h.Damage, h.rocking, h.side, h.grip, h.age = was.Damage, was.rocking, was.side, was.grip, was.age
 	h.was, h.stood, h.acted, h.owed, h.paid, h.alone = was.was, was.stood, was.acted, was.owed, was.paid, was.alone
 	h.takes, h.meets, h.others, h.shoved, h.ahead, h.lets = was.takes, was.meets, was.others, was.shoved, was.ahead, was.lets
-	h.noticed, h.bumps, h.tread, h.work = was.noticed, was.bumps, was.tread, was.work
+	h.noticed, h.treads, h.bumps, h.tread, h.work = was.noticed, was.treads, was.bumps, was.tread, was.work
 	h.cargo = renewed(was.cargo, h.cargo)
 }
 

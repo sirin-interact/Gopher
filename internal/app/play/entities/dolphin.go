@@ -127,7 +127,7 @@ func dolphin() *species {
 		hooks: hooks{
 			roams: swims, cruise: dolphinCruise, strict: true, nods: headLift, airy: true, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
 			spawns: seaUsual, strokes: func(*Mob) key.Key { return "minecraft:entity.dolphin.swim" },
-			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true, robed: robedNever,
+			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true, robed: robedNever, choosy: true,
 			born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 				m.Lungs, m.Air = dolphinLungs, dolphinLungs
 				if b.why != Summoned && !e.Extra.Has(mayGather) {

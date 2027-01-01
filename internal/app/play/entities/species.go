@@ -97,7 +97,8 @@ func newKinds() map[string]*species {
 	creeper.nature = func() nature { return &Creeper{Fuse: creeperFuse, Radius: creeperRadius} }
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{
-		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4), fightsOn(4, 1, stubborn), stroll(5, 0.8),
+		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4),
+		fightsWith(4, 1, stubborn, fighting{pause: strikePause, hit: strikes, stays: true, afar: true}), stroll(5, 0.8),
 	})
 	spider.act = clings
 

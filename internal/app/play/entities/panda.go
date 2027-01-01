@@ -107,7 +107,7 @@ func pandaKind(f *farmFinds) *species {
 	}
 	k.hunts = []goal{onlyWhen(farmGrown, strikesBack(1, false))}
 	k.act, k.uses, k.dreads, k.hit, k.wounded, k.sound = pandaMinds, pandaFed, farmDread, pandaStops, pandaCallsOthers, pandaSound
-	k.mute, k.robed = true, robedNever
+	k.mute, k.robed, k.choosy = true, robedNever, true
 	k.spawns, k.born, k.bears = onBlocks("minecraft:animals_spawnable_on"), pandaBorn, pandaBears
 	return k
 }

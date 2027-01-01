@@ -205,7 +205,7 @@ final class PlayerEvents {
                 || action == org.bukkit.event.block.Action.RIGHT_CLICK_AIR ? null : Wire.block(player, e.block());
         PlayerInteractEvent event = new PlayerInteractEvent(player, action,
                 player.getInventory().held(e.hand(), e.held()), block, Places.face(e.face()), Wire.hand(e.hand()),
-                block == null ? null : Wire.vector(e.at()));
+                action == org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK ? Wire.vector(e.at()) : null);
         event.setUseInteractedBlock(Wire.result(e.useBlock()));
         event.setUseItemInHand(Wire.result(e.useItem()));
         Bukkit.getPluginManager().callEvent(event);

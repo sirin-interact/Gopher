@@ -39,13 +39,17 @@ func run(ctx context.Context, arguments []string, output io.Writer) (err error) 
 		pack     = flags.String("pack", "", "version pack of the server, a .gvp `file` with the .gvpd file beside it")
 		accounts = flags.String("accounts", "", "serve a session service for these bots on this `address`; the server must ask it instead of Mojang")
 		record   = flags.String("record", "", "write everything the first bot sends and receives to this `file`")
-		do       = flags.String("do", strings.Join(actionNames(), ","), "what the bots do, separated by commas")
+		do       = flags.String("do", strings.Join(namesOf(usualActions()), ","), "what the bots do, separated by commas; they can also "+strings.Join(namesOf(rareActions()), ", "))
+		samples  = flags.String("samples", "", "write what all bots have seen so far to this `file` every second, as lines of JSON")
 		length   = flags.Duration("time", time.Minute, "how long to play after the last bot has joined")
 	)
 	flags.StringVar(&s.address, "addr", "127.0.0.1:25565", "address of the server")
 	flags.IntVar(&s.count, "count", 1, "number of bots")
 	flags.Float64Var(&s.rate, "rate", 20, "logins per second")
 	flags.Float64Var(&s.radius, "radius", 48, "how far the bots walk from where they start")
+	flags.Float64Var(&s.far, "far", 10000, "blocks between the places where bots leap to, and between the lines along which they explore")
+	flags.Float64Var(&s.speed, "speed", 20, "blocks per second of bots that explore")
+	flags.BoolVar(&s.lenient, "lenient", false, "accept what real clients put up with, such as chunks outside of a batch, which Paper sends")
 	flags.StringVar(&s.prefix, "name", "Bot", "start of the player names")
 	view := flags.Int("view", 10, "view distance in chunks")
 	if err := flags.Parse(arguments); err != nil {
@@ -81,6 +85,14 @@ func run(ctx context.Context, arguments []string, output io.Writer) (err error) 
 		}
 		defer func() { err = errors.Join(err, w.Close()) }()
 		s.record = w.Record
+	}
+	if *samples != "" {
+		f, err := os.Create(*samples)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, f.Close()) }()
+		s.samples = f
 	}
 	r := s.run(ctx)
 	r.print(output)

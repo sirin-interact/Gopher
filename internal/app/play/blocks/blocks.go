@@ -206,7 +206,7 @@ type Beings interface {
 	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
-	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
+	Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 	Keen
 	Wildlife
 }
@@ -239,6 +239,7 @@ type Being struct {
 	Creative bool    // plays in creative mode
 	Flies    bool    // does so in the air, where no explosion pushes it
 	Noisy    bool    // sculk hears it
+	Soft     bool    // it is an item of wool, of which sculk feels only the weight
 	Firm     float64 // share of the push of an explosion it resists
 	Hangs    bool    // on a block, where an explosion in water does nothing to it
 }

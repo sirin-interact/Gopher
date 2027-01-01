@@ -120,7 +120,7 @@ func TestPackSpells(t *testing.T) {
 		storm.Thunder = true
 		bolt := Deed{Kind: Summons, Entity: d.ID("minecraft:entity_type", "minecraft:lightning_bolt")}
 		if deeds := s.After(nil, Attacker, "mainhand", with("trident", "channeling", 1), storm); len(deeds) != 2 || deeds[0] != bolt ||
-			deeds[1] != (Deed{Kind: Sounds, Amount: 5, Pitch: 1, Sound: d.ID("minecraft:sound_event", "minecraft:item.trident.thunder")}) {
+			deeds[1] != (Deed{Kind: Sounds, Amount: 5, Pitch: 1, Sound: Tone{Name: "minecraft:item.trident.thunder"}}) {
 			t.Errorf("channeling does %+v", deeds)
 		}
 		rod, _ := d.ParseState("lightning_rod")
@@ -226,11 +226,72 @@ func TestUsualParticlesOfEnchantments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range []Spray{{Inside: [2]bool{true, false}, Scale: [2]float64{1, 1}}, {Inside: [2]bool{true, false}, Scale: [2]float64{3, 1}, Offset: [2]float64{0.5, 0}, Movement: [2]float64{2, 0}, Base: [2]float64{0, 4}, Speed: 5}} {
+	for id, want := range []Spray{{Inside: [2]bool{true, false}, Scale: [2]float64{1, 1}}, {Inside: [2]bool{true, false}, Scale: [2]float64{3, 1}, Offset: [2]float64{0.5, 0}, Movement: [2]float64{2, 0}, Base: [3]float64{0, 4, 0}, Speed: 5}} {
 		sword := l.enchantments.With(item.Stack{Item: 1, Count: 1}, []enchant.Level{{ID: registry.ID(id), Level: 1}})
 		if got := s.Ticked(nil, "mainhand", sword, &Context{Rand: newRand()}); len(got) != 1 || *got[0].Spray != want {
 			t.Errorf("enchantment %d shows %+v, want %+v", id, got, want)
 		}
+	}
+}
+
+func TestLooksAndSoundsOfEnchantments(t *testing.T) {
+	const dust, flame = `{"type":"dust","color":[1,0.5,0],"scale":1.5}`, `{"type":"flame"}`
+	deeds := func(protocol int32, effect string) ([]Deed, error) {
+		d := itemtest.Data(itemtest.Spec{Name: "sword", Durability: 100})
+		d.Version.Protocol = protocol
+		itemtest.Registry(d, "particle_type", []string{"flame", "dust"}, nil)
+		itemtest.Registry(d, "sound_event", []string{"bell"}, nil)
+		itemtest.Registry(d, "enchantment", []string{"own"}, nbt.NewCompound().Put("max_level", int32(1)).Put("supported_items", "sword"))
+		itemtest.Files(d, map[string]string{"data/minecraft/enchantment/own.json": `{"slots":["any"],"effects":{"minecraft:tick":[{"effect":` + effect + `}]}}`})
+		l := tables(t, d)
+		s, err := l.Spells()
+		sword := l.enchantments.With(item.Stack{Item: 1, Count: 1}, []enchant.Level{{Level: 1}})
+		return s.Ticked(nil, "mainhand", sword, &Context{Rand: newRand()}), err
+	}
+	one := func(protocol int32, effect string) Deed {
+		t.Helper()
+		got, err := deeds(protocol, effect)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%s does %+v, %v", effect, got, err)
+		}
+		return got[0]
+	}
+	tinted := func(p *Particle) bool {
+		options, _ := p.Options.(*nbt.Compound)
+		scale, _ := options.Get("scale")
+		size, _ := nbt.AsFloat64(scale)
+		return p.Type == 1 && size == 1.5
+	}
+	shown := one(774, `{"type":"spawn_particles","particle":`+dust+`,"horizontal_position":{"type":"entity_position"},"vertical_position":{"type":"entity_position"},
+		"horizontal_velocity":{"base":{"type":"uniform","min_inclusive":5,"max_exclusive":6}},"vertical_velocity":{}}`)
+	if x := shown.Spray.Base; !tinted(shown.Particle) || x[0] < 5 || x[0] >= 6 || x[2] < 5 || x[2] >= 6 || x[0] == x[2] || x[1] != 0 {
+		t.Errorf("shows %+v with %+v", shown.Particle, shown.Spray)
+	}
+	for text, want := range map[string]Tone{`"bell"`: {Name: "minecraft:bell"}, `{"sound_id":"my:horn"}`: {Name: "my:horn"}, `{"sound_id":"my:horn","range":30}`: {"my:horn", 30}} {
+		if got := one(774, `{"type":"play_sound","sound":`+text+`,"volume":1,"pitch":1}`); got.Sound != want {
+			t.Errorf("%s sounds like %+v", text, got.Sound)
+		}
+		x := one(774, `{"type":"explode","radius":1,"block_interaction":"none","small_particle":`+flame+`,"large_particle":`+dust+`,"sound":`+text+`,
+			"block_particles":[{"weight":3,"particle":`+dust+`,"scaling":0.5,"speed":0.25},{"particle":`+flame+`}]}`).Blast
+		if x.Sound != want || *x.Small != (Particle{}) || !tinted(x.Large) || len(x.Pieces) != 2 || !tinted(&x.Pieces[0].Particle) || x.Pieces[0].Weight != 3 || x.Pieces[0].Scaling != 0.5 || x.Pieces[0].Speed != 0.25 ||
+			x.Pieces[1] != (Piece{Particle{}, 1, 1, 1}) {
+			t.Errorf("explodes as %+v", x)
+		}
+	}
+	if got, err := deeds(774, `{"type":"spawn_particles","horizontal_position":{"type":"entity_position"},"vertical_position":{"type":"entity_position"},"horizontal_velocity":{},"vertical_velocity":{}}`); err == nil || len(got) != 0 {
+		t.Errorf("one without a particle does %+v", got)
+	}
+	for text, usual := range map[string]bool{``: true, `,"immune_blocks":[]`: false} { // an empty list lets everything through
+		if got := one(779, `{"type":"explode","radius":1,"block_interaction":"trigger"`+text+`}`).Blast.Immune; len(got) != 0 || (got == nil) != usual {
+			t.Errorf("one with %q is held up by %#v", text, got)
+		}
+	}
+	const bare = `{"type":"explode","radius":1,"block_interaction":"none"}`
+	if x := one(779, bare).Blast; x.Small != nil || x.Large != nil || x.Sound != (Tone{}) || x.Pieces != nil {
+		t.Errorf("one without a look explodes as %+v", x)
+	}
+	if got, err := deeds(777, bare); err == nil {
+		t.Errorf("an older version takes an explosion without a look, which does %+v", got)
 	}
 }
 

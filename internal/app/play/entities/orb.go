@@ -181,6 +181,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		return n.grow(e, dst)
 	}
 	f := w.feel(e, &n.drift, speed)
+	f.noticed = f.noticed || w.treads(b)
 	friction := thingDrag
 	if b.OnGround {
 		friction *= w.space.Friction(b, &c)

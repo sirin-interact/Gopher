@@ -141,11 +141,9 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	}
 	p.spin = twirl{spinLasts, st}
 	p.SetFlag(s.known.living, spinsFlag, true)
-	sound := key.Key("minecraft:item.trident.throw")
-	if own, ok := s.env.Spells.Voice(loot.SpinSound, st); ok {
-		sound = s.data.Reg[sounds].Key(own)
+	if sound := s.ownVoice(loot.SpinSound, st, "minecraft:item.trident.throw"); sound.Name != "" && !s.isSilent(p.Entity) {
+		s.soundAlong(p.Entity, sound, sourcePlayers, 1, 1, nil)
 	}
-	s.farmTells(p.Entity, sound, 1, 1)
 	s.blunt(p, slot, st, 1)
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -433,6 +434,60 @@ func TestFallsAfterSmashes(t *testing.T) {
 	}
 }
 
+func TestLooksAndSoundsOfEnchantments(t *testing.T) {
+	b, blasts := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	husk, _ := b.put("husk", 2.5, 64, 0.5)
+	acts := func(to *entity.Entity, d loot.Deed) []out.Message {
+		b.quiet()
+		b.enact(b.roomOf(to), to, &deedOf{Deed: d, owner: to})
+		return b.audience.near
+	}
+	red := nbt.NewCompound().Put("color", int32(0xFF0000)).Put("scale", float32(2))
+	for _, m := range acts(husk, loot.Deed{Kind: loot.Shows, Particle: &loot.Particle{Type: 3, Options: red}, Spray: &loot.Spray{Base: [3]float64{1, 2, 3}}}) {
+		if x := m.(*out.Particles); x.Type != 3 || x.Options != any(red) || x.Spread != [3]float32{1, 2, 3} {
+			t.Errorf("shows %+v", x)
+		}
+	}
+	horn := loot.Deed{Kind: loot.Sounds, Sound: loot.Tone{Name: "my:horn", Range: 30}, Amount: 0.5, Pitch: 1}
+	for e, source := range map[*entity.Entity]uint8{husk: sourceHostile, p.Entity: sourcePlayers} {
+		if heard := acts(e, horn); len(heard) != 1 {
+			t.Errorf("%d sounds", len(heard))
+		} else if x := heard[0].(*out.Sound); x.ID != registry.None || x.Name != "my:horn" || x.Range != 30 || x.Source != source {
+			t.Errorf("sounds like %+v, want the source %d", x, source)
+		}
+	}
+	husk.Meta[b.known.silent] = true
+	equal(t, "sounds of a silent one", len(acts(husk, horn)), 0)
+	acts(husk, loot.Deed{Kind: loot.Explodes, Blast: &loot.Blast{Radius: 1, Damage: registry.None, Small: &loot.Particle{Type: 3, Options: red}, Sound: loot.Tone{Name: "my:horn"},
+		Pieces: []loot.Piece{{Particle: loot.Particle{Type: 4}, Scaling: 0.5, Speed: 2, Weight: 3}}}})
+	x, pieces := blasts.list[len(blasts.list)-1], []out.Piece{{Type: 4, Scaling: 0.5, Speed: 2, Weight: 3}}
+	if x.Small.Type != 3 || x.Small.Options != any(red) || !reflect.DeepEqual(x.Small.Pieces, pieces) || *x.Sound != (out.Tone{Name: "my:horn"}) {
+		t.Errorf("a small one looks like %+v and sounds like %+v", x.Small, x.Sound)
+	}
+	if x.Large.Type != registry.None || !reflect.DeepEqual(x.Large.Pieces, pieces) {
+		t.Errorf("a large one without a particle looks like %+v", x.Large)
+	}
+	for _, c := range []struct {
+		breaks       key.Key
+		works, rule  bool
+		fire, spares bool
+		alone        bool
+	}{
+		{"", false, true, false, true, true},
+		{"", true, true, true, true, false},
+		{"minecraft:mob_explosion_drop_decay", false, true, true, false, false},
+		{"minecraft:mob_explosion_drop_decay", false, false, true, true, false},
+		{"minecraft:block_explosion_drop_decay", false, false, true, false, false},
+	} {
+		b.rules.off["minecraft:mob_griefing"] = !c.rule
+		acts(husk, loot.Deed{Kind: loot.Explodes, Blast: &loot.Blast{Radius: 1, Damage: registry.None, Fire: true, Breaks: c.breaks, Works: c.works}})
+		if x := blasts.list[len(blasts.list)-1]; x.Fire != c.fire || x.Spares != c.spares || x.Small.Alone != c.alone || x.Large.Alone != c.alone {
+			t.Errorf("%q, works %t, rule %t: fire %t, spares %t, alone %t", c.breaks, c.works, c.rule, x.Fire, x.Spares, x.Small.Alone)
+		}
+	}
+}
+
 // Measured with a stand, 0.5 blocks wide and 1.975 high, and 480 particles of each kind.
 func TestWhereParticlesOfEnchantmentsAppear(t *testing.T) {
 	b := newLab(t, nil)
@@ -450,7 +505,7 @@ func TestWhereParticlesOfEnchantmentsAppear(t *testing.T) {
 		b.quiet()
 		low, highest := [2]float64{9, 9}, [2]float64{-9, -9}
 		for range 2000 {
-			b.shower(b.roomOf(p.Entity), p.Entity, 0, &x.spray)
+			b.shower(b.roomOf(p.Entity), p.Entity, &loot.Particle{}, &x.spray)
 		}
 		for _, m := range b.audience.near {
 			if m, ok := m.(*out.Particles); ok {

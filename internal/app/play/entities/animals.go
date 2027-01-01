@@ -479,6 +479,10 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return true
 	}
 	if !ok {
+		slot := p.slot(t.Off)
+		if st := p.Inventory.Get(slot); LivingOf(e) != nil && !isPlayer(e) && s.isItem(st, "minecraft:name_tag") {
+			return !LivingOf(e).Dead() && s.christen(e, &price{p, slot, st})
+		}
 		return s.board(p, e, t)
 	}
 	if m.Dead() {

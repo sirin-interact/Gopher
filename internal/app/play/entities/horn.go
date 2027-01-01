@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 )
 
 const (
@@ -29,7 +30,7 @@ func (s *Entities) blow(p *Player, off bool, st item.Stack) bool {
 	}
 	ticks := int32(decimal(about, "use_duration", 0) * perSecond)
 	s.begin(p, using{what: blowsHorn, off: off, st: st, lasts: ticks})
-	s.soundAlong(p.Entity, sound, sourceRecords, float32(min(decimal(about, "range", 0), farthestHorn)/reachOfOneBlock), 1, p.Entity)
+	s.soundAlong(p.Entity, loot.Tone{Name: sound}, sourceRecords, float32(min(decimal(about, "range", 0), farthestHorn)/reachOfOneBlock), 1, p.Entity)
 	s.noise(p.Entity, noise.Instrument)
 	if points := number(about, "durability_damage", 0); points > 0 {
 		s.blunt(p, p.slot(off), st, points)

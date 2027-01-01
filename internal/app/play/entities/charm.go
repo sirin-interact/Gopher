@@ -104,7 +104,7 @@ func (s *Entities) enact(r *room, to *entity.Entity, d *deedOf) {
 	case loot.Afflicts:
 		s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon}, ByHit, d.owner)
 	case loot.Summons, loot.Sounds:
-		s.conjure(r.Level, to.Body.Pos, &d.Deed, d.owner)
+		s.conjure(r.Level, to.Body.Pos, &d.Deed, to, d.owner)
 	case loot.WearsOff:
 		if p, ok := d.owner.Logic.(*Player); ok {
 			slot := inventorySlots[d.gear]
@@ -171,10 +171,11 @@ func (s *Entities) detonate(r *room, to *entity.Entity, d *deedOf) {
 		return
 	}
 	about := d.Blast
+	alone := about.Breaks == "" && !about.Works
 	x := Blast{
-		At: plus(to.Body.Pos, about.Offset), Power: about.Radius, Fire: about.Fire, Push: about.Push, Works: about.Works, Walls: about.Immune, Decay: about.Breaks,
+		At: plus(to.Body.Pos, about.Offset), Power: about.Radius, Fire: about.Fire && !alone, Push: about.Push, Works: about.Works, Walls: about.Immune, Decay: about.Breaks,
 		Spares: about.Breaks == "" || about.Breaks == "minecraft:mob_explosion_drop_decay" && !s.rule(r.Level, "minecraft:mob_griefing"),
-		Small:  max(about.Small, 0), Large: max(about.Large, 0), Sound: max(about.Sound, 0), By: d.owner,
+		Small:  looksLike(about.Small, about.Pieces, alone), Large: looksLike(about.Large, about.Pieces, alone), Sound: &out.Tone{Name: about.Sound.Name, Range: about.Sound.Range}, By: d.owner,
 	}
 	if x.Push == 0 {
 		x.Push = math.SmallestNonzeroFloat32 // or it would be a real explosion
@@ -186,6 +187,17 @@ func (s *Entities) detonate(r *room, to *entity.Entity, d *deedOf) {
 		x.Source = to
 	}
 	s.env.Blasts.Explode(r.Level, x)
+}
+
+func looksLike(x *loot.Particle, pieces []loot.Piece, alone bool) *out.Look {
+	look := &out.Look{Type: registry.None, Alone: alone}
+	if x != nil {
+		look.Type, look.Options = x.Type, x.Options
+	}
+	for _, one := range pieces {
+		look.Pieces = append(look.Pieces, out.Piece{Type: one.Type, Options: one.Options, Scaling: one.Scaling, Speed: one.Speed, Weight: one.Weight})
+	}
+	return look
 }
 
 // lay changes the blocks around the feet of a being.
@@ -219,10 +231,7 @@ func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
 }
 
 // shower lets a particle fly from a being.
-func (s *Entities) shower(r *room, e *entity.Entity, kind registry.ID, x *loot.Spray) {
-	if kind == registry.None {
-		return
-	}
+func (s *Entities) shower(r *room, e *entity.Entity, kind *loot.Particle, x *loot.Spray) {
 	b, v := &e.Body, s.flow(e)
 	at := geom.Vec3{X: b.Pos.X + x.Offset[0], Y: b.Pos.Y + x.Offset[1], Z: b.Pos.Z + x.Offset[0]}
 	if x.Inside[0] {
@@ -232,8 +241,8 @@ func (s *Entities) shower(r *room, e *entity.Entity, kind registry.ID, x *loot.S
 	if x.Inside[1] {
 		at.Y += (0.5 + (s.rand.Float64()-0.5)*x.Scale[1]) * float64(b.Size.Height)
 	}
-	flies := [3]float32{float32(x.Base[0] + v.X*x.Movement[0]), float32(x.Base[1] + v.Y*x.Movement[1]), float32(x.Base[0] + v.Z*x.Movement[0])}
-	s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: kind, At: at, Spread: flies, Speed: x.Speed})
+	flies := [3]float32{float32(x.Base[0] + v.X*x.Movement[0]), float32(x.Base[1] + v.Y*x.Movement[1]), float32(x.Base[2] + v.Z*x.Movement[0])}
+	s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: kind.Type, Options: kind.Options, At: at, Spread: flies, Speed: x.Speed})
 }
 
 // spellbound reports whether what a being wears keeps some damage away.

@@ -372,7 +372,7 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 	d.grip = f.grip
 	if f.noticed {
 		l, id := w.room.Level, e.ID
-		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.weighsOn(l, id) }})
 	}
 	if f.strung {
 		dst = append(dst, w.flies(e, geom.Vec3{X: e.Next.Pos.X - e.Body.Pos.X, Z: e.Next.Pos.Z - e.Body.Pos.Z}))

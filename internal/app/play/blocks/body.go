@@ -201,6 +201,15 @@ func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
 	return e.Body.OnGround, true
 }
 
+// trodden tells the block below a falling block or lit TNT that it stands there. It reports whether that is still so.
+func (l *level) trodden(e being) bool {
+	at := e.Body.Pos
+	l.b.Step(l.Level, block.At(geom.Vec3{X: at.X, Y: at.Y - sole, Z: at.Z}), e)
+	return e.Removed == entity.Alive && e.Body.Pos == at
+}
+
+const sole = 0.2 // how far below the feet the block is that carries somebody
+
 // shove moves an entity against its will, as far as blocks let it. It keeps its own speed.
 func (l *level) shove(e being, way geom.Vec3) {
 	if e.Body.Size == (entity.Size{}) || l.b.env.Beings.Dislodge(e) {
@@ -335,6 +344,9 @@ func (l *level) runFalling(e being, f *Falling) {
 	}
 	if high := l.settings.FallCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
 		l.loseBody(e, f)
+		return
+	}
+	if grounded && !l.trodden(e) {
 		return
 	}
 	step := max(was-e.Body.Pos.Y, 0)
@@ -540,7 +552,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 	if !ok {
 		return
 	}
-	if p.grip = l.feel(e); e.Removed != entity.Alive {
+	if p.grip = l.feel(e); e.Removed != entity.Alive || grounded && !l.trodden(e) {
 		return
 	}
 	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
