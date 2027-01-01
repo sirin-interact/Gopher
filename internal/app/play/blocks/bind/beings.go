@@ -145,7 +145,7 @@ func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	e := b.Ents.Types.New(b.Ents.NewID(), id, kind)
 	e.Logic, e.Body.Pos, e.Body.Vel = logic, at, speed
 	e.Next = e.Body
-	if b.Ents.Enter(e, l) != nil {
+	if !b.Ents.Become(e, l) {
 		return nil
 	}
 	return e

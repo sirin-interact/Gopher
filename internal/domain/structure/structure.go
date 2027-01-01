@@ -231,7 +231,7 @@ func Write(d *registry.Data, s *Structure, author string) *nbt.Compound {
 	}
 	switch len(palettes) {
 	case 0:
-		c.Put("palette", nbt.NewList(nbt.CompoundKind))
+		c.Put("palette", listOf(nil))
 	case 1:
 		c.Put("palette", palettes[0])
 	default:

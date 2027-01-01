@@ -155,6 +155,9 @@ func (x *price) paid() bool { return x == nil || !x.by.gone() && x.by.use(x.slot
 // gone reports whether nobody is there any more who could pay.
 func (p *Player) gone() bool { return p.Dead() || !alive(p.Entity) }
 
+// Become puts what a block has turned into into a level, unless somebody objects.
+func (s *Entities) Become(e *entity.Entity, l *tick.Level) bool { return s.appear(e, l, ByDefault) }
+
 // Introduce is Enter for an entity that is new to the world. It asks whether anybody minds a being, and returns false for that.
 func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool, error) {
 	if l.Ents.ByUUID(e.UUID) != nil {

@@ -37,6 +37,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/session"
@@ -112,7 +113,8 @@ func prepareKit(version string) (*kit, error) {
 	return k, k.load()
 }
 
-// buildProgram makes the server, and with the program of the plugin host one that runs plugins.
+// buildProgram makes the server, and with the program of the plugin host one that runs plugins. With go test -race it looks for
+// races as well.
 func buildProgram() (program string, err error) {
 	if prepared.dir, err = os.MkdirTemp("", "gopher-endtoend"); err != nil {
 		return "", err
@@ -121,7 +123,10 @@ func buildProgram() (program string, err error) {
 	if runtime.GOOS == "windows" {
 		program += ".exe"
 	}
-	args := []string{"build", "-tags", "endtoend"}
+	args, tags := []string{"build"}, "endtoend"
+	if race.Enabled {
+		args, tags = append(args, "-race"), tags+",arenaheap"
+	}
 	if jar := hostProgram(); jar != "" {
 		here, err := os.Getwd()
 		if err != nil {
@@ -134,9 +139,9 @@ func buildProgram() (program string, err error) {
 		if err != nil {
 			return "", err
 		}
-		args = []string{"build", "-tags", "endtoend,release", "-overlay", program + ".json"}
+		args, tags = append(args, "-overlay", program+".json"), tags+",release"
 	}
-	if out, err := exec.Command("go", append(args, "-o", program, ".")...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", append(args, "-tags", tags, "-o", program, ".")...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %w\n%s", err, out)
 	}
 	return program, nil
@@ -350,6 +355,9 @@ func (k *kit) run(t *testing.T, cmd *exec.Cmd) *running {
 	t.Cleanup(func() {
 		_ = r.cmd.Process.Kill()
 		<-r.ended
+		if strings.Contains(r.output(), "WARNING: DATA RACE") {
+			t.Error("the server has a data race")
+		}
 		if t.Failed() {
 			t.Logf("the server said:\n%s", r.output())
 		}

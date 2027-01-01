@@ -236,7 +236,8 @@ type game struct {
 	bus     *fake.Plugins
 	hall    *hall
 	windows *windows
-	born    func(item.Stack) // hears of every item that is about to lie in the world, nil for nobody
+	born    func(item.Stack)          // hears of every item that is about to lie in the world, nil for nobody
+	barred  func(*entity.Entity) bool // is asked about new beings, nil for nobody
 	raise   func(name key.Key, index int16) (*tick.Level, *world.World)
 }
 
@@ -251,6 +252,10 @@ func (x births) Appearing(_ *entity.Entity, s item.Stack) bool {
 		x.g.born(s)
 	}
 	return true
+}
+
+func (x births) Spawning(e *entity.Entity, _ *tick.Level, _ entities.Reason) bool {
+	return x.g.barred == nil || !x.g.barred(e)
 }
 
 func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game {

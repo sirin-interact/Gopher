@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 // scene is a small world whose ticks a test runs by hand.
@@ -95,7 +96,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	}
 	l := &tick.Level{Dim: dim, Blocks: w, Ents: s.crowd.store}
 	s.b.AddLevel(l, w)
-	s.b.picks = make([]picks, 1)
+	s.b.picks = make([]picks, 4)
 	s.l = s.b.of(l)
 	return s
 }
@@ -225,7 +226,7 @@ func (s *scene) search(t *tick.Tick) {
 				chunks = append(chunks, c.Pos)
 			}
 		}
-		r.Compute(t, 0, key, chunks, nil)
+		race.Apart(len(chunks), len(s.b.picks), func(w, i int) { r.Compute(t, w, key, chunks[i:i+1], nil) })
 	}
 }
 
@@ -623,12 +624,13 @@ func (s *shelf) Read(l *nbt.List) {
 	if l == nil {
 		return
 	}
-	for _, x := range l.Items {
-		c := x.(*nbt.Compound)
+	for _, c := range nbt.Compounds(l) {
 		slot, _ := c.Int64("Slot")
 		id, _ := c.Int32("id")
 		count, _ := c.Int32("count")
-		s.slots[slot] = item.Stack{Item: registry.ID(id), Count: count}
+		if slot >= 0 && slot < int64(len(s.slots)) {
+			s.slots[slot] = item.Stack{Item: registry.ID(id), Count: count}
+		}
 	}
 }
 

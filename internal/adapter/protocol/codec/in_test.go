@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/signed"
+	"github.com/sirin-interact/gopher/internal/platform/mem/memtest"
 )
 
 // The hex has the packet id in front, unlike in the golden files.
@@ -482,7 +483,11 @@ func FuzzDecode(f *testing.F) {
 	var again, once []byte
 	f.Fuzz(func(t *testing.T, version uint8, packet []byte) {
 		c := codecs[int(version)%len(codecs)]
-		m, err := c.Decode(packet)
+		var m in.Message
+		var err error
+		if taken := memtest.Taken(func() { m, err = c.Decode(packet) }); taken > 1<<18+1000*uint64(len(packet)) {
+			t.Errorf("a packet of %d bytes took %d bytes of memory", len(packet), taken)
+		}
 		if err != nil {
 			return
 		}

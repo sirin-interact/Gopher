@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
@@ -3364,6 +3365,9 @@ func TestRavagerGoesOnBehindLeaves(t *testing.T) {
 
 // While many look for their ways, a ravager behind leaves waits for its turn.
 func TestRavagerWaitsForItsTurn(t *testing.T) {
+	if race.Enabled {
+		t.Skip("every being has turns of its own in computeApart")
+	}
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		e, m := b.put("ravager", 8.5, 64, 0.5)
 		pig, busy := b.put("pig", 14.5, 64, 14.5)
