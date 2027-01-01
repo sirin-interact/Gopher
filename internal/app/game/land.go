@@ -71,6 +71,28 @@ type land struct {
 	encounters encounters.Files // as they were read
 	trader     *nbt.Compound    // when the next one comes, as it was read
 	apart      *port.WorldState // of a dimension of the level that has a spawn and a difficulty of its own
+	begins     *beginning       // what a plugin has chosen for one without them, or nil
+}
+
+// beginning is the spawn of a world. Folders of the vanilla server have room for only one, which belongs to the first world.
+type beginning struct {
+	at   geom.BlockPos
+	look geom.Rot
+}
+
+func (b *beginning) save() *nbt.Compound {
+	return nbt.NewCompound().Put("pos", []int32{b.at.X, b.at.Y, b.at.Z}).Put("yaw", b.look.Yaw).Put("pitch", b.look.Pitch)
+}
+
+func readBeginning(saved *nbt.Compound) *beginning {
+	v, _ := saved.Get("pos")
+	pos, _ := v.([]int32)
+	yaw, _ := saved.Float64("yaw")
+	pitch, _ := saved.Float64("pitch")
+	if len(pos) != 3 || math.IsNaN(yaw+pitch) || math.IsInf(yaw+pitch, 0) {
+		return nil
+	}
+	return &beginning{geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}}
 }
 
 // Once a snapshot has a compound, a background save may still be reading it.
@@ -127,6 +149,13 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	}
 	if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 		return err
+	}
+	if l.state() == nil && len(g.lands) > 0 {
+		saved, err := s.Saved(l.dim, spawnData)
+		if err != nil {
+			return err
+		}
+		l.begins = readBeginning(saved)
 	}
 	if l.sky.open = l.dim.SkyLight && l.dim.Key != theEnd; !l.sky.open {
 		return nil
