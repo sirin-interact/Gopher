@@ -230,15 +230,22 @@ func (f *Furnace) takesFuel(s item.Stack) bool {
 }
 
 // Experience returns what everything cooked since the last call is worth. It is paid once.
-func (f *Furnace) Experience(r enchant.Rand) int32 {
-	total := int32(0)
+func (f *Furnace) Experience(r enchant.Rand) (total int32) {
+	for _, points := range f.pay(r) {
+		total += points
+	}
+	return total
+}
+
+// pay returns the experience for each recipe since the last time.
+func (f *Furnace) pay(r enchant.Rand) (points []int32) {
 	for _, name := range slices.Sorted(maps.Keys(f.owed)) {
 		if c := f.book.Cooking(name); c != nil {
-			total += roundByChance(r, float32(f.owed[name])*c.Experience)
+			points = append(points, roundByChance(r, float32(f.owed[name])*c.Experience))
 		}
 	}
 	clear(f.owed)
-	return total
+	return points
 }
 
 // roundByChance rounds up as often as the fraction says.
@@ -332,12 +339,13 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 		if s.hooks.Cooked != nil && len(f.owed) > 0 {
 			s.hooks.Cooked(slices.Sorted(maps.Keys(f.owed)))
 		}
-		points := f.Experience(s.player.Rand())
-		if s.listener != nil {
-			s.listener.Emptying(w, x, &points)
-		}
-		if points > 0 {
-			s.player.Reward(points)
+		for _, points := range f.pay(s.player.Rand()) {
+			if s.listener != nil {
+				s.listener.Emptying(w, x, &points)
+			}
+			if points > 0 {
+				s.player.Reward(points)
+			}
 		}
 	}
 	w.add(slots...)
