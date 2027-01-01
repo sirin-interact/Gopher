@@ -697,7 +697,7 @@ func TestLeads(t *testing.T) {
 	c.said = nil
 	b.blocks.Put(3, 64, 3, "air")
 	b.pass(110)
-	c.heard(t, "untie HOLDER_GONE")
+	c.heard(t, "unhang 3", "untie HOLDER_GONE")
 	equal(t, "leads", b.dropped()["minecraft:lead"]+p.Inventory.Get(p.Held).Count, 2) // some roll to the player
 	equal(t, "free", b.HolderOf(cow) == nil, true)
 }
