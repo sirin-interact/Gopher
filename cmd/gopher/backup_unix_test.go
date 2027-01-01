@@ -195,9 +195,7 @@ func testBackupWhilePlaying(t *testing.T, k *kit) {
 	var all map[int][]string // things that have to be there
 	for round, killed := range []bool{false, true} {
 		e.rest()
-		e.command("minecraft:save-off")
-		e.command("minecraft:save-all flush")
-		e.says("Saved the game")
+		e.saveOff()
 		b := backup{t.TempDir(), holdings(t, dir)}
 		if backups = append(backups, b); len(b.has) != e.next {
 			t.Fatalf("there are %d of %d things", len(b.has), e.next)

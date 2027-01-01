@@ -388,12 +388,21 @@ func (e *estate) goOn() {
 	e.turn.Unlock()
 }
 
-// count saves everything while nobody moves and returns what is in the files.
-func (e *estate) count(dir string) map[int][]string {
+// saveOff saves everything at one moment. That takes several ticks, and a hopper at the edge of a chunk could else move something from one that
+// is not saved yet into one that is.
+func (e *estate) saveOff() {
 	e.Helper()
+	e.command("minecraft:tick freeze")
 	e.command("minecraft:save-off")
 	e.command("minecraft:save-all flush")
 	e.says("Saved the game")
+	e.command("minecraft:tick unfreeze")
+}
+
+// count saves everything while nobody moves and returns what is in the files.
+func (e *estate) count(dir string) map[int][]string {
+	e.Helper()
+	e.saveOff()
 	found := holdings(e.T, dir)
 	if e.command("minecraft:save-on"); !e.counted && len(found) != e.next {
 		e.Fatalf("there are %d of %d things", len(found), e.next)
