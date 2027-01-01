@@ -43,7 +43,7 @@ type atlas struct {
 	mu     sync.Mutex // worlds are saved while others are made
 	worlds map[key.Key]*port.StoredWorld
 	open   map[key.Key]bool
-	orders []port.NewWorld
+	order  port.NewWorld // the last one
 	late   []string // what came for a world after it was dropped
 	fail   error
 }
@@ -59,7 +59,7 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty}}
 		a.worlds[w.Key] = s
 	}
-	a.orders = append(a.orders, w)
+	a.order = w
 	made := *s
 	made.Dimension = a.d.dimension(w.Kind)
 	made.Dimension.Key = w.Key
@@ -647,8 +647,8 @@ func TestTheStoreHearsWhoMakesTheLand(t *testing.T) {
 			if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:" + name, Name: name, Gen: gen}); err != nil {
 				t.Fatal(err)
 			}
-			if order := a.orders[i]; order.ByPlugin != (i > 0) {
-				t.Errorf("for %q the store hears %v", gen, order.ByPlugin)
+			if a.order.Name != name || a.order.ByPlugin != (i > 0) {
+				t.Errorf("for %q the store hears %+v", gen, a.order)
 			}
 		}
 	})
