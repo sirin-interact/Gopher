@@ -50,7 +50,7 @@ enum Tree : u8 { tree, bigTree, redwood, tallRedwood, birch, jungle, smallJungle
 enum BedResult : u8 { ok, notPossibleHere, notPossibleNow, tooFarAway, obstructed, notSafe, otherProblem, explosion }
 enum Unhanging : u8 { entity, explosion, obstruction, physics, default }
 enum Bolt : u8 { command, custom, spawner, trident, trap, weather, enchantment, unknown }
-enum KickCause : u8 { plugin, whitelist, banned, ipBanned, kicked, flyingPlayer, flyingVehicle, timeout, idling, invalidVehicleMovement,
+enum KickCause : u8 { plugin, whitelist, banned, ipBanned, kickCommand, flyingPlayer, flyingVehicle, timeout, idling, invalidVehicleMovement,
 	invalidPlayerMovement, invalidEntityAttacked, invalidPayload, invalidCookie, spam, illegalAction, illegalCharacters, outOfOrderChat, unsignedChat,
 	chatValidationFailed, expiredProfilePublicKey, invalidPublicKeySignature, tooManyPendingChats, selfInteraction, duplicateLogin,
 	resourcePackRejection, restartCommand, unknown }

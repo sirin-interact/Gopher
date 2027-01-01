@@ -25,7 +25,7 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 		v.enters()
 		defer func() {
 			v.expire()
-			v.depart(err == nil)
+			v.depart(err == nil || errors.Is(err, errGone)) // he has been in the game, if only for a moment
 		}()
 	}
 	if err != nil {

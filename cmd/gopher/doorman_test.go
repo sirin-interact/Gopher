@@ -51,6 +51,12 @@ func testDoorman(t *testing.T, version string) {
 	if !seen.has("commands", "trigger") || seen.has("commands", "random") {
 		t.Error("the plugin could not take a command away")
 	}
+	first := alice
+	alice = r.join(client.Options{Name: "Alice"})
+	r.says("Alice is sent away for DUPLICATE_LOGIN")
+	r.says("Alice leaves, KICKED")
+	r.says("Alice has gone, 127.0.0.1")
+	<-first.Done()
 	refused("Bob", "multiplayer.disconnect.server_full")
 	owner := r.join(client.Options{Name: "Owner"})
 	r.says("room for Owner: false")
