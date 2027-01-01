@@ -139,10 +139,12 @@ func batMoves(t *thought, _ gait) bool {
 		return true
 	}
 	b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
-	keeps, up := t.e.Keeps(float64(legDrag)), t.e.Keeps(airDrag)
+	slip := float32(1)
 	if b.OnGround {
-		keeps = t.e.Keeps(float64(t.w.space.Slip(b, &t.m.ground) * legDrag))
+		slip = t.w.space.Slip(b, &t.m.ground)
 	}
+	keeps, up := t.m.power(&t.w.s.known).losses.keeps(slip)
+	keeps, up = t.e.Keeps(keeps), t.e.Keeps(up)
 	traits := entity.Traits{Stance: t.w.s.feet(t.e, &t.m.Living), Drag: float32(airDrag), Living: true}
 	if !t.step(&t.drift, &traits, false) {
 		return false

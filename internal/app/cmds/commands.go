@@ -111,7 +111,7 @@ type Commands struct {
 	spaced *command.Node // the same commands with their namespace
 	kinds  []string      // English names of the entity types
 	types  *entity.Types
-	whole  *out.Commands // nil until somebody asks for it
+	trees  treeCache
 
 	bars barShelf
 
@@ -205,7 +205,7 @@ func (c *Commands) add(nodes ...*command.Node) { c.register(vanillaSpace, nodes)
 func (c *Commands) own(nodes ...*command.Node) { c.register(ownSpace, nodes) }
 
 func (c *Commands) register(space string, nodes []*command.Node) {
-	c.whole = nil
+	c.trees = treeCache{}
 	for _, n := range nodes {
 		spaced := *n
 		spaced.Name = space + n.Name
@@ -373,7 +373,8 @@ func (c *Commands) logins(src *Source) []string {
 
 // Reconfigure changes who reads what the console does, and the answer to a command that nobody knows.
 func (c *Commands) Reconfigure(discreet bool, unknown *text.Text, ways Ways) {
-	c.env.Discreet, c.env.Unknown, c.env.Ways, c.whole = discreet, unknown, ways, nil
+	c.env.Discreet, c.env.Unknown, c.env.Ways = discreet, unknown, ways
+	c.trees = treeCache{}
 }
 
 // time is a number of ticks. Before 26.4 a time that is too long becomes the longest one.

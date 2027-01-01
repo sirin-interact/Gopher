@@ -6,6 +6,8 @@ import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Spawner;
+import gopher.live.world.Collisions;
+import gopher.live.world.HostBorder;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Trees;
 import gopher.live.world.state.BlockStates;
@@ -31,12 +33,15 @@ import org.bukkit.TreeType;
 import org.bukkit.block.Biome;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
+import org.bukkit.entity.Shulker;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.generator.LimitedRegion;
+import org.bukkit.util.BoundingBox;
 
 /** A chunk with those around it, as populators see them before they are in the world. */
 public abstract class HostRegion implements LimitedRegion {
@@ -312,6 +317,15 @@ public abstract class HostRegion implements LimitedRegion {
     @Override
     public Collection<Entity> getEntitiesByClasses(Class<?>... types) {
         return beings.stream().filter(being -> Arrays.stream(types).anyMatch(type -> type.isInstance(being))).toList();
+    }
+
+    /** Only what is in this region counts, because no chunk may be loaded for it. */
+    @Override
+    public boolean hasCollisionsIn(BoundingBox box) {
+        return Collisions.withBlocks(box, (x, y, z) -> isInRegion(x, y, z)
+                        ? getBlockData(x, y, z).getCollisionShape(new Location(world, x, y, z)).getBoundingBoxes() : List.of())
+                || beings.stream().anyMatch(being -> (being instanceof Boat || being instanceof Shulker) && being.getBoundingBox().overlaps(box))
+                || ((HostBorder) world.getWorldBorder()).crosses(box);
     }
 
     // ---- trees ----

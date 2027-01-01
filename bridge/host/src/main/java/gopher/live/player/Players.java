@@ -13,6 +13,7 @@ import gopher.gen.Vec;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.BeingTraits;
+import gopher.live.entity.NewerBeing;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
 import gopher.nms.Internals;
@@ -63,7 +64,7 @@ public final class Players {
         synthesizer.register(ClassSpec.named(HUMAN).extending(HostPlayer.class.getName())
                 .traits(NewerPlayer.class.getName(), Shown.class.getName(), Clients.class.getName(),
                         RarePlayer.class.getName(), BeingTraits.OfLiving.class.getName(),
-                        BeingTraits.OfAll.class.getName())
+                        BeingTraits.OfAll.class.getName(), NewerBeing.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
         synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).implementing(Player.class.getName()).traits(HostPlayer.Traits.class.getName()));
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())

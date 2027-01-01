@@ -48,6 +48,9 @@ type Creeper struct {
 	Lit    bool  // cannot stop any more
 
 	rising, skulled bool
+	who             *entity.Entity // whom the fuse burns for, who was its prey when it began
+	died            bool           // that one has
+	seen            geom.Vec3      // where that one was last
 }
 
 const (
@@ -55,6 +58,7 @@ const (
 	creeperRadius = 3
 	swellNear     = 9.0
 	swellFar      = 49.0
+	creeperBlind  = 4671 // the last version of data in which the fuse burns on for who has died
 )
 
 func (x *Creeper) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
@@ -89,10 +93,35 @@ func swells(rank int8) goal {
 		o := t.prey()
 		return t.m.Nature.(*Creeper).Swell > 0 || o != nil && between(o.Body.Pos, t.b.Pos) < swellNear
 	}, run: func(t *thought) {
-		x, o := t.m.Nature.(*Creeper), t.prey()
+		x := t.m.Nature.(*Creeper)
+		if x.who == nil {
+			x.who = t.prey()
+		}
 		t.halt()
-		x.rising = o != nil && between(o.Body.Pos, t.b.Pos) <= swellFar && t.sees(o)
-	}, end: func(t *thought) { t.m.Nature.(*Creeper).rising = false }}
+		x.rising = x.minds(t)
+	}, end: func(t *thought) { x := t.m.Nature.(*Creeper); x.rising, x.who, x.died = false, nil, false }}
+}
+
+// minds reports whether the fuse goes on burning. Only who has lit it counts, even in creative, and not whom the creeper hunts by now. Who
+// has died does not count any more, not even when back. Only creepers that are blind for that go on next to the grave.
+func (x *Creeper) minds(t *thought) bool {
+	o := x.who
+	l, blind := LivingOf(o), t.w.s.data.Version.Data <= creeperBlind
+	if l == nil {
+		return false
+	}
+	here := t.w.room.ents.ByID(o.ID) == o // the body of who has died may be gone already
+	if here {
+		x.seen = o.Body.Pos
+	}
+	x.died = x.died || l.Dead()
+	switch {
+	case l.Dead():
+		return blind && between(x.seen, t.b.Pos) <= swellFar
+	case x.died && !blind, !here:
+		return false
+	}
+	return between(x.seen, t.b.Pos) <= swellFar && t.sees(o)
 }
 
 func fuses(t *thought) {
@@ -217,6 +246,8 @@ type hopper struct {
 	floats   bool
 	grounded bool
 	free     bool // to jump, because others have been asked
+
+	Homely bool // it hops nowhere by itself, because a plugin wants it so
 }
 
 const (
@@ -227,11 +258,20 @@ const (
 
 func (x *Slime) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.grounded, _ = c.Bool("wasOnGround")
+	x.Homely, _ = c.Bool(savedHomely)
 	x.become(s, e, number(c, "Size", 0)+1)
 }
 
 func (x *Slime) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Size", x.Size-1).PutBool("wasOnGround", x.grounded)
+	x.settles(c)
+}
+
+// settles saves what plugins have said about a cube.
+func (x *hopper) settles(c *nbt.Compound) {
+	if c.Delete(savedHomely); x.Homely {
+		c.PutBool(savedHomely, true)
+	}
 }
 
 func (x *Slime) show(s *Entities, e *entity.Entity) { e.SetInt(s.known.size, x.Size) }
@@ -301,13 +341,16 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 	if looks {
 		x.floats = swimming(t)
 	}
-	if !x.begun && !somewhere {
+	idles := x.Homely && !somewhere
+	if idles {
+		x.heading = b.Rot.Yaw
+	} else if !x.begun && !somewhere {
 		x.heading = float32(m.dice.share() * 360)
 	}
 	x.begun = true
 	_, slime := t.m.Nature.(*Slime)
 	asks := slime && t.w.s.hears&Bounces != 0
-	if looks && !somewhere && (b.OnGround || x.floats) {
+	if looks && !somewhere && !idles && (b.OnGround || x.floats) {
 		if x.turning--; x.turning <= 0 {
 			x.turning = (hopStraight + m.dice.below(hopsStraight) + 1) / 2
 			if heading := float32(m.dice.below(360)); asks {
@@ -328,6 +371,9 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 			t.plan(deed{do: slimeWants, n: float32(Paddles)})
 		}
 	} else if !looks && !x.free {
+		return false
+	}
+	if idles {
 		return false
 	}
 	if t.gait.pace = float32(speed); x.floats || !b.OnGround {

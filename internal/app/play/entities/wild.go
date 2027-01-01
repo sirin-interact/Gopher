@@ -49,6 +49,7 @@ const (
 	Sheared   Reason = "SHEARED"
 	Grown     Reason = "METAMORPHOSIS"
 	Jockey    Reason = "JOCKEY"
+	Mounted   Reason = "MOUNT"
 	Called    Reason = "REINFORCEMENTS"
 	Conjured  Reason = "SPELL"
 	Emerged   Reason = "SILVERFISH_BLOCK"
@@ -64,7 +65,42 @@ func (s *Entities) team(e *entity.Entity) string {
 }
 
 // shoves reports whether two entities may push each other.
-func (s *Entities) shoves(a, b *entity.Entity) bool { return s.env.Shove == nil || s.env.Shove(a, b) }
+func (s *Entities) shoves(a, b *entity.Entity) bool {
+	return !parted(a, b) && (s.env.Shove == nil || s.env.Shove(a, b))
+}
+
+// parted reports whether plugins let two entities go through each other.
+func parted(a, b *entity.Entity) bool {
+	x, y := LivingOf(a), LivingOf(b)
+	return x != nil && x.Aloof != x.excepted[b.UUID] || y != nil && y.Aloof != y.excepted[a.UUID]
+}
+
+// Exempts returns those for whom the opposite is true of what Aloof says about a being.
+func Exempts(e *entity.Entity) (all []entity.UUID) {
+	if l := LivingOf(e); l != nil {
+		for id := range l.excepted {
+			all = append(all, id)
+		}
+	}
+	return all
+}
+
+// Exempt adds somebody to them, or takes them away. It reports whether that changes anything. Files know nothing of it.
+func Exempt(e *entity.Entity, who entity.UUID, on bool) bool {
+	l := LivingOf(e)
+	if l == nil || l.excepted[who] == on {
+		return false
+	}
+	if !on {
+		delete(l.excepted, who)
+		return true
+	}
+	if l.excepted == nil {
+		l.excepted = map[entity.UUID]bool{}
+	}
+	l.excepted[who] = true
+	return true
+}
 
 // now returns the age of the world, or that of a being where nobody counts it.
 func (s *Entities) now(l *tick.Level, e *entity.Entity) int64 {

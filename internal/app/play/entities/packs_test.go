@@ -149,6 +149,10 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			if items, _ := b.things(); items["minecraft:egg"]+items["minecraft:brown_egg"]+items["minecraft:blue_egg"] != 1 {
 				t.Errorf("laid %v by %s", items, nbt.Format(hen.Extra))
 			}
+			plain := b.load(t, "chicken", geom.Vec3{X: -3.5, Y: 64, Z: 0.5})
+			if laid := b.roll(plain, eggsTable, Occasion{}); len(laid) != 1 || laid[0].Item != b.stack("egg", 1).Item {
+				t.Errorf("a chicken of no kind laid %v", laid)
+			}
 			for biome, want := range map[key.Key]string{"minecraft:plains": "minecraft:temperate", "minecraft:snowy_plains": "minecraft:cold", "minecraft:desert": "minecraft:warm"} {
 				c := nbt.NewCompound()
 				b.pickBreed(b.Types.ID("minecraft:cow"), b.data.ID(biomes, biome), b.level, geom.BlockPos{}, c)

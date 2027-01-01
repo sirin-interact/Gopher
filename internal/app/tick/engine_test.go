@@ -56,6 +56,32 @@ func TestPhasesRunInOrder(t *testing.T) {
 	}
 }
 
+// TestWorldsAreAtWorkInTheMiddleOfATick, when plugins had better not take one away.
+func TestWorldsAreAtWorkInTheMiddleOfATick(t *testing.T) {
+	e := newEngine(t, 1)
+	var busy []string
+	look := func(name string) serialFunc {
+		return serialFunc{name, func(*Tick) {
+			if e.Ticking() {
+				busy = append(busy, name)
+			}
+		}}
+	}
+	e.AddInput(look("input"))
+	e.AddSerial(look("serial"))
+	for s := range Stages {
+		e.AddCommit(s, look(fmt.Sprint("commit ", s)))
+	}
+	e.AddEnd(look("end"))
+	e.Post(func() { look("post").run(nil) })
+	look("before").run(nil)
+	e.step()
+	look("after").run(nil)
+	if want := []string{"serial", "commit 0", "commit 1", "commit 2", "commit 3"}; !slices.Equal(busy, want) {
+		t.Errorf("the worlds are at work in %q, not in %q", busy, want)
+	}
+}
+
 // blockingPlugins waits inside Fire the way the plugin host adapter does: for its own answer and for the engine.
 type blockingPlugins struct {
 	fake.Plugins

@@ -457,6 +457,7 @@ func (l *list) Remove(id string) error {
 	l.entries = slices.Delete(l.entries, l.index(id), l.index(id)+1)
 	return nil
 }
+func (l *list) Empty() bool        { return len(l.entries) == 0 }
 func (l *list) All() []port.Access { return l.entries }
 
 func (g *game) Kick(p Player, reason text.Text) {

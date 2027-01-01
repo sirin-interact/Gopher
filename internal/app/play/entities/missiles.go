@@ -69,6 +69,23 @@ func (s *Entities) Collide(e, o *entity.Entity) bool {
 	return true
 }
 
+// CanHit reports whether a projectile hits an entity that is in its way. It hits nobody before it has left whoever shot it, or after it has done
+// its work.
+func (s *Entities) CanHit(e, o *entity.Entity) bool {
+	r := s.roomOf(e)
+	if r == nil || e == o || r.ents.ByID(e.ID) != e || r.ents.ByID(o.ID) != o {
+		return false
+	}
+	switch x := e.Logic.(type) {
+	case *Projectile:
+		return !x.dealt && (x.away || x.shooterIn(r) == nil) && x.stopsAt(s, o)
+	case *Bobber:
+		by := r.ents.ByID(x.owner)
+		return by != nil && x.catches(s, by, o)
+	}
+	return false
+}
+
 // GoOff lets a thrown potion or a wind charge do its work where it is. It returns false for everything else, and for one that does so already.
 func (s *Entities) GoOff(e *entity.Entity) bool {
 	x, ok := e.Logic.(*Projectile)

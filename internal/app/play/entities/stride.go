@@ -19,12 +19,14 @@ type gait struct {
 }
 
 var (
-	airDrag  = float64(float32(0.98))
-	legDrag  = float32(0.91)
-	pushOff  = float32(0.21600002) // of a block with the usual friction
-	airPace  = float64(float32(0.02))
-	swimPace = float64(float32(0.02))
-	swimDrag = float64(float32(0.8))
+	airDrag   = float64(float32(0.98))
+	legDrag   = float32(0.91)
+	pushOff   = float32(0.21600002) // of a block with the usual friction
+	usualSlip = float32(0.6)
+	airPace   = float64(float32(0.02))
+	swimPace  = float64(float32(0.02))
+	swimDrag  = float64(float32(0.8))
+	wadeDrag  = float64(float32(0.54600006)) // of those who get through water as over land
 
 	sleekDrag = float64(float32(0.96))
 	paddle    = float64(float32(0.04)) // speed upwards of a jump in a fluid
@@ -53,6 +55,58 @@ func (g *gait) push(b *entity.Body, strength float64) {
 	b.Vel.X += (g.side*cos - g.ahead*sin) * strength
 	b.Vel.Z += (g.ahead*cos + g.side*sin) * strength
 	b.Vel.Y += g.rise * strength
+}
+
+// pushedOff is the share of its pace with which a being pushes itself off from ground with a slip.
+func pushedOff(slip float32) float32 { return pushOff / (slip * slip * slip) }
+
+// losses is how much of its speed a being loses to what it moves over and through.
+type losses struct {
+	easy, wading, bounce float64
+	ground, air          float64 // factors of the usual loss
+}
+
+func (a *Attributes) losses(k *known) losses {
+	value := func(id registry.ID, usual float64) float64 {
+		if id == registry.None {
+			return usual
+		}
+		return a.Value(id)
+	}
+	return losses{easy: value(k.easy, 0), wading: value(k.wading, 0), bounce: value(k.bounces, 0), ground: value(k.slides, 1), air: value(k.drags, 1)}
+}
+
+// keeps returns the shares of its speed that a being has left to the sides and up and down. slip is that of the ground, 1 in the air.
+func (l *losses) keeps(slip float32) (side, up float64) {
+	if l.ground == 1 && l.air == 1 {
+		return float64(slip * legDrag), airDrag
+	}
+	return lost(slip, l.ground) * lost(legDrag, l.air), lost(float32(airDrag), l.air)
+}
+
+// lost returns what is left of a speed when something takes a factor of the usual loss from it.
+func lost(share float32, factor float64) float64 {
+	return min(max(1-(1-float64(share))*factor, 0), 1)
+}
+
+// grip returns the slip that the feet of a being feel, which never push harder than on usual ground.
+func (l *losses) grip(slip float32) float32 {
+	if l.ground == 1 {
+		return slip
+	}
+	return max(float32(lost(slip, l.ground)), usualSlip)
+}
+
+// wades returns the strength of steps in the water and the share of the speed that is left to the sides after them.
+func (l *losses) wades(pace float32, side float64, stands bool) (strength, keeps float64) {
+	easy := l.wading
+	if !stands {
+		easy /= 2
+	}
+	if easy <= 0 {
+		return swimPace, side
+	}
+	return swimPace + (float64(pace)-swimPace)*easy, side + (wadeDrag-side)*easy
 }
 
 // halted returns v without the parts that are too small to count.
@@ -87,16 +141,26 @@ func (t *thought) stride(g gait, d *drift) bool {
 		}
 	}
 	height := b.Pos.Y
-	traits := entity.Traits{Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(t.e.Keeps(airDrag)), Step: float32(able.step), Living: true}
+	slip, strength := float32(1), airPace
+	if b.OnGround && im.Water <= 0 && im.Lava <= 0 {
+		slip = t.w.space.Slip(b, &m.ground)
+		strength = float64(g.pace * pushedOff(able.losses.grip(slip)))
+	}
+	side, up := able.losses.keeps(slip)
+	side, up = t.e.Keeps(side), t.e.Keeps(up)
+	traits := entity.Traits{
+		Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(up), Step: float32(able.step), Living: true,
+	}
 	switch {
 	case im.Water > 0:
 		falling := b.Vel.Y <= 0
-		if g.push(b, swimPace); !t.step(d, &traits, false) {
-			return false
-		}
-		side := swimDrag
+		side = swimDrag
 		if m.kind != nil && m.kind.sleek {
 			side = sleekDrag
+		}
+		strength, side = able.losses.wades(g.pace, side, b.OnGround)
+		if g.push(b, strength); !t.step(d, &traits, false) {
+			return false
 		}
 		b.Vel = overlay(b.Vel, side, swimDrag, side)
 		b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
@@ -118,11 +182,6 @@ func (t *thought) stride(g gait, d *drift) bool {
 		b.Vel.Y -= gravity / 4
 		t.hopOut(height, g.jump)
 	default:
-		slip, strength := float32(1), airPace
-		if b.OnGround {
-			slip = t.w.space.Slip(b, &m.ground)
-			strength = float64(g.pace * (pushOff / (slip * slip * slip)))
-		}
 		g.push(b, strength)
 		if t.climbs(b) {
 			m.Fallen = 0
@@ -137,8 +196,7 @@ func (t *thought) stride(g gait, d *drift) bool {
 		} else {
 			b.Vel.Y -= gravity
 		}
-		drag := t.e.Keeps(float64(slip * legDrag))
-		b.Vel = overlay(b.Vel, drag, t.e.Keeps(airDrag), drag)
+		b.Vel = overlay(b.Vel, side, up, side)
 	}
 	return true
 }
@@ -148,6 +206,8 @@ func (t *thought) step(d *drift, traits *entity.Traits, jumps bool) (ok bool) {
 	if t.e.Friction == entity.Never { // what pushes itself on gets faster and faster
 		t.b.Vel, _ = limited(t.b.Vel)
 	}
+	loses := &t.m.power(&t.w.s.known).losses
+	traits.Bounce, traits.Easy = loses.bounce, loses.easy
 	t.m.ground, ok = t.w.travel(t.b, d, traits)
 	if ok && (t.m.ground.X || t.m.ground.Z || jumps) && t.climbs(t.b) {
 		t.b.Vel.Y = climbUp

@@ -225,6 +225,9 @@ func armadilloTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func armadilloLooksOut(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "ARMADILLO_PEEK") }
 
 func armadilloDrops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	if !s.rule(s.Level(e), "minecraft:mob_drops") {
+		return
+	}
 	s.call(e, "scute_drop")
 	for _, st := range s.roll(e, "minecraft:gameplay/armadillo_shed", Occasion{}) {
 		s.shed(e, s.Level(e), e.Body.Pos, s.hopping(), st)

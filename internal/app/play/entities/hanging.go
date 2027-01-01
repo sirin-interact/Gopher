@@ -64,6 +64,7 @@ const (
 	looksEvery           = 100 // ticks
 	frameTurns           = 8
 	leavesAt             = 0.15 // blocks in front of the middle where the drops appear
+	leavesUnder          = 0.25 // and under a ceiling, after 26.3
 	farFromSaved         = 16
 )
 
@@ -211,7 +212,7 @@ func (s *Entities) holds(r *room, space *entity.Space, e *entity.Entity, h *Hang
 	}
 	at, box := s.spaceOf(e, h, h.Side, true)
 	box.Min, box.Max = plus(box.Min, at), plus(box.Max, at)
-	if space.Stuck(box, entity.Stance{}) {
+	if space.Stuck(box, entity.Stance{}) || !h.frame && s.data.Version.Data <= version263 && r.ends.Reaches(box) {
 		return false
 	}
 	wall := box
@@ -491,6 +492,9 @@ func (s *Entities) leaveBefore(l *tick.Level, e *entity.Entity, h *Hanging, st i
 	}
 	out := facing(h.Side)
 	at := plus(e.Body.Pos, geom.Vec3{X: out.X * leavesAt, Z: out.Z * leavesAt})
+	if h.Side == geom.Down && s.data.Version.Data > version263 {
+		at.Y -= leavesUnder
+	}
 	s.shed(e, l, at, s.hopping(), st)
 }
 

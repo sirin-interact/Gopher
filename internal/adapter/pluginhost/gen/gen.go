@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xe2befea2df438182
+const Schema uint64 = 0x338486da17436647
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -353,6 +353,8 @@ func writeNewWorld(res *msg.Writer, v plugapi.NewWorld) {
 	res.Str(v.Gen)
 	res.Bool(v.Structures)
 	res.Bool(v.BonusChest)
+	res.Bool(v.Hardcore)
+	writeOpt(res, v.Spawn, writeLoc)
 }
 
 func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
@@ -363,6 +365,8 @@ func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
 	v.Gen = args.Str()
 	v.Structures = args.Bool()
 	v.BonusChest = args.Bool()
+	v.Hardcore = args.Bool()
+	v.Spawn = readOpt(args, readLoc)
 	return v
 }
 
@@ -976,6 +980,7 @@ func writePackInfo(res *msg.Writer, v plugapi.PackInfo) {
 	res.Bool(v.Enabled)
 	res.Str(v.Problem)
 	res.U8(v.Source)
+	writeList(res, v.Features, (*msg.Writer).Str)
 }
 
 func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
@@ -985,6 +990,7 @@ func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
 	v.Enabled = args.Bool()
 	v.Problem = args.Str()
 	v.Source = args.U8()
+	v.Features = readList(args, 4, (*msg.Reader).Str)
 	return v
 }
 

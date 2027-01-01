@@ -643,6 +643,7 @@ type atlas struct {
 	*rig
 	values map[*tick.Level]*nbt.Compound
 	fail   error
+	haven  *tick.Level
 }
 
 func (x *atlas) Create(w NewWorld) (*tick.Level, error) {
@@ -674,6 +675,9 @@ func (x *atlas) Save(*tick.Level, bool) error {
 	return x.fail
 }
 
+func (x *atlas) Haven() *tick.Level     { return x.haven }
+func (x *atlas) SetHaven(l *tick.Level) { x.haven = l }
+
 func (x *atlas) About(l *tick.Level) About {
 	name := string(l.Dim.Key)
 	if l.Index < 2 {
@@ -691,6 +695,8 @@ func (x *atlas) SetReach(l *tick.Level, view, simulation int32) {
 }
 func (x *atlas) AutoSave(l *tick.Level) bool        { return x.chunks.Saves(l) }
 func (x *atlas) SetAutoSave(l *tick.Level, on bool) { x.chunks.SetSaves(l, on) }
+func (x *atlas) Hardcore(l *tick.Level) bool        { return x.info.Hardcore && l.Index < 2 }
+func (x *atlas) SetHardcore(_ *tick.Level, on bool) { x.info.Hardcore = on }
 
 func (x *atlas) Values(l *tick.Level) *nbt.Compound        { return x.values[l] }
 func (x *atlas) SetValues(l *tick.Level, to *nbt.Compound) { x.values[l] = to }

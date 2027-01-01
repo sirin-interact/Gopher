@@ -2079,6 +2079,14 @@ func TestArmadilloScutes(t *testing.T) {
 		b.pass(4)
 		equal(t, "scutes after shedding", scutes(), int32(3))
 		equal(t, "sound", b.farmHeard("minecraft:entity.armadillo.scute_drop"), 1)
+		b.rules.off["minecraft:mob_drops"] = true
+		x.Scute = 2
+		b.pass(4)
+		equal(t, "scutes when beings drop nothing", scutes(), int32(3))
+		equal(t, "sound when beings drop nothing", b.farmHeard("minecraft:entity.armadillo.scute_drop"), 1)
+		if x.Scute < 5990 {
+			t.Errorf("the next scute in %d ticks", x.Scute)
+		}
 		b.SetGrowth(e, -childhood)
 		x.Scute = 2
 		b.pass(4)
@@ -2686,6 +2694,25 @@ func TestBearStaysAngry(t *testing.T) {
 			equal(t, "it hunts whom it hated", fresh.Logic.(*Mob).mind.target == p.ID, angry)
 			equal(t, "it is angry", fresh.Logic.(*Mob).Nature.(*PolarBear).Until != calm, angry)
 			b.exit(fresh, entity.Discarded)
+		}
+	})
+}
+
+func TestBearsForgiveTheDead(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 3.5, 64, 0.5)
+		for _, forgives := range []bool{true, false} {
+			b.rules.off["minecraft:forgive_dead_players"] = !forgives
+			e, m := b.put("polar_bear", 0.5, 64, 0.5)
+			b.farmHit(p, e, 1)
+			b.until("it is angry", 10, func() bool { return m.mind.target == p.ID })
+			b.Hurt(p.Entity, b.Damage(Killed), 1000)
+			b.pass(5)
+			equal(t, "it hates a dead player", m.Nature.(*PolarBear).Until != calm, !forgives)
+			b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 64, Z: 0.5}})
+			b.pass(40)
+			equal(t, "it hunts one who is back", m.mind.target == p.ID, !forgives)
+			b.exit(e, entity.Discarded)
 		}
 	})
 }

@@ -342,6 +342,12 @@ func (a *Access) Remove(id string) error {
 	return nil
 }
 
+func (a *Access) Empty() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.list) == 0
+}
+
 func (a *Access) All() []port.Access {
 	a.mu.Lock()
 	defer a.mu.Unlock()

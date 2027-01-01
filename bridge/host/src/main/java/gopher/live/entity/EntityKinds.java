@@ -41,6 +41,12 @@ public final class EntityKinds {
         TRAITS.put("entity.Guardian", WildTraits.OfGuardian.class);
         TRAITS.put("entity.Phantom", WildTraits.OfPhantom.class);
         TRAITS.put("Creaking", WildTraits.OfCreaking.class);
+        TRAITS.put("Dolphin", WildTraits.OfDolphin.class);
+        TRAITS.put("Sniffer", WildTraits.OfSniffer.class);
+        TRAITS.put("Frog", WildTraits.OfFrog.class);
+        TRAITS.put("Evoker", WildTraits.OfEvoker.class);
+        TRAITS.put("AbstractCubeMob", WildTraits.OfCube.class);
+        TRAITS.put("Slime", WildTraits.OfCube.class);
         TRAITS.put("Armadillo", WildTraits.OfArmadillo.class);
         TRAITS.put("SchoolableFish", WildTraits.OfSchool.class);
         TRAITS.put("Bat", WildTraits.OfBat.class);
@@ -141,6 +147,7 @@ public final class EntityKinds {
         TRAITS.put("bukkit.entity.Mob", BeingTraits.OfMobs.class);
         TRAITS.put("bukkit.entity.LivingEntity", BeingTraits.OfLiving.class);
         TRAITS.put("bukkit.entity.Entity", BeingTraits.OfAll.class);
+        TRAITS.put("entity.Entity", NewerBeing.class);
         TRAITS.put("Lootable", LootTraits.Hidden.class);
         TRAITS.put("LootableInventory", LootTraits.Refilled.class);
     }

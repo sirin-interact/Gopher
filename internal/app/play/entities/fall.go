@@ -122,6 +122,9 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if dust > 0 {
 		s.raiseDust(e, dust)
 	}
+	if e.Body.OnGround && l.Fallen > 0 {
+		l.charms.again()
+	}
 	if e.Body.OnGround && l.Fallen > 0 && s.feelsFall(e, l) {
 		s.land(r, e, &e.Body, l, d, dust == 0)
 	}
@@ -148,7 +151,7 @@ func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living,
 	if player && dusty {
 		s.raiseDust(e, s.dustOf(l, l.Fallen+d.Y))
 	}
-	damage, points := s.impact(r.space, e, body, l, d)
+	damage, points, on := s.impact(r.space, e, body, l, d)
 	if points <= 0 {
 		return
 	}
@@ -156,7 +159,7 @@ func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living,
 		s.thump(e, points)
 	}
 	if s.jolts(r, e, body, l.Fallen); s.in(r, e) {
-		s.Hurt(e, s.Damage(damage), points)
+		s.Hurt(e, s.ends(damage, on), points)
 	}
 }
 
@@ -172,27 +175,35 @@ func (s *Entities) jolts(r *room, e *entity.Entity, body *entity.Body, deep floa
 			continue
 		}
 		l.Fallen = deep
-		damage, points := s.impact(r.space, o, body, l, geom.Vec3{Y: -deep})
+		damage, points, on := s.impact(r.space, o, body, l, geom.Vec3{Y: -deep})
 		if l.Fallen = 0; points <= 0 {
 			continue
 		}
 		if s.jolts(r, o, body, deep); s.in(r, o) {
-			s.Hurt(o, s.Damage(damage), points)
+			s.Hurt(o, s.ends(damage, on), points)
 		}
 	}
 }
 
-// impact returns the damage that a being takes when it comes to the ground on the way d. Workers use it too.
-func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body, l *Living, d geom.Vec3) (damage key.Key, points float32) {
-	if s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
-		return "", 0
+// ends is what hurts somebody who falls onto a block. Plugins hear of the block only when it has a spike.
+func (s *Entities) ends(damage key.Key, on geom.BlockPos) Source {
+	if damage == stalagmite {
+		return s.Damage(damage).touching(on)
 	}
-	_, state := sp.Below(body, d, s.feet(e, l))
+	return s.Damage(damage)
+}
+
+// impact returns the damage that a being takes when it comes to the ground on the way d, and the block there. Workers use it too.
+func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body, l *Living, d geom.Vec3) (damage key.Key, points float32, on geom.BlockPos) {
+	if s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
+		return "", 0, on
+	}
+	on, state := sp.Below(body, d, s.feet(e, l))
 	b := s.data.BlockOf(state)
 	depth, share, damage := l.Fallen*(1-float64(b.FallReduction)), float64(b.FallDamage), Fall
 	switch b.Class {
 	case "PowderSnowBlock":
-		return "", 0
+		return "", 0, on
 	case "PointedDripstoneBlock", "IcicleBlock":
 		// The table has what the tip of a spike does to a fall of ten blocks.
 		depth, share = l.Fallen, 1
@@ -202,9 +213,9 @@ func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body,
 	}
 	power := math.Floor((depth + fallAllowed - l.Value(s.known.safeFall)) * share * l.Value(s.known.fallDamage))
 	if !(power > 0) {
-		return "", 0
+		return "", 0, on
 	}
-	return damage, float32(power)
+	return damage, float32(power), on
 }
 
 // glide keeps a flight from counting as a fall and ends it where nobody can glide. It wears off the wings.

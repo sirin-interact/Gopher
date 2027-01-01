@@ -1,5 +1,6 @@
 package gopher.live;
 
+import gopher.boot.FeatureFlags;
 import gopher.gen.PackInfo;
 import gopher.plugin.DatapackShelf;
 import gopher.value.text.Texts;
@@ -39,7 +40,7 @@ public record HostDatapack(PackInfo info) implements Datapack {
 
     @Override
     public Set<FeatureFlag> getRequiredFeatures() {
-        return Set.of();
+        return FeatureFlags.named(info.features());
     }
 
     @Override

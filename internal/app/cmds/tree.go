@@ -5,9 +5,45 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 )
 
+// Keep a few common views, never a source or one tree per player.
+type treeCache struct {
+	whole  *out.Commands
+	recent [8]treeView
+}
+
+type treeView struct {
+	tree   *out.Commands
+	spaced bool
+	checks []treeCheck
+}
+
+type treeCheck struct {
+	level   int
+	name    string
+	allowed bool
+}
+
+// The same answers take the exporter through the same nodes, including
+// restrictions below the root. A player's operator level alone is not enough.
+func (v *treeView) matches(src command.Source) bool {
+	for _, check := range v.checks {
+		if src.May(check.level, check.name) != check.allowed {
+			return false
+		}
+	}
+	return true
+}
+
 // Tree returns the commands src may use, in the form clients get them.
-// spaced adds every command a second time with its namespace.
+// The result is shared and must not be changed. spaced includes namespaces.
 func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
+	views := c.trees.recent[:]
+	for i := range views {
+		v := &views[i]
+		if v.tree != nil && v.spaced == spaced && v.matches(src) {
+			return v.tree
+		}
+	}
 	x := exporter{src: src, ask: c.env.AskDimensions, index: map[*command.Node]int32{c.root: 0}}
 	x.nodes = append(x.nodes, out.CommandNode{Redirect: -1})
 	x.addChildren(0, c.root)
@@ -28,15 +64,18 @@ func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
 			x.addChildren(int32(i), n.Redirect)
 		}
 	}
-	return &out.Commands{Nodes: x.nodes}
+	tree := &out.Commands{Nodes: x.nodes}
+	copy(views[1:], views)
+	views[0] = treeView{tree: tree, spaced: spaced, checks: x.checks}
+	return tree
 }
 
 // Whole returns the tree with every command, also with its namespace. It is the same one every time, so nobody may change it.
 func (c *Commands) Whole() *out.Commands {
-	if c.whole == nil {
-		c.whole = c.Tree(everything{}, true)
+	if c.trees.whole == nil {
+		c.trees.whole = c.Tree(everything{}, true)
 	}
-	return c.whole
+	return c.trees.whole
 }
 
 // everything is a source that may use all commands.
@@ -56,16 +95,24 @@ func (c *Commands) Names(src command.Source) []string {
 }
 
 type exporter struct {
-	src   command.Source
-	ask   bool              // about dimensions
-	nodes []out.CommandNode // breadth first
-	queue []*command.Node   // the node behind nodes[i+1]
-	index map[*command.Node]int32
+	src    command.Source
+	checks []treeCheck
+	ask    bool              // about dimensions
+	nodes  []out.CommandNode // breadth first
+	queue  []*command.Node   // the node behind nodes[i+1]
+	index  map[*command.Node]int32
+}
+
+// May records only the questions Visible actually asks, in traversal order.
+func (x *exporter) May(level int, name string) bool {
+	allowed := x.src.May(level, name)
+	x.checks = append(x.checks, treeCheck{level, name, allowed})
+	return allowed
 }
 
 func (x *exporter) addChildren(parent int32, n *command.Node) {
 	for _, child := range n.Children {
-		if !child.Visible(x.src) {
+		if !child.Visible(x) {
 			continue
 		}
 		if i, ok := x.index[child]; ok { // a command and its name with a namespace have the same children
