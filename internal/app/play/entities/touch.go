@@ -431,6 +431,10 @@ func (s *Entities) fizzle(e *entity.Entity, l *Living) {
 
 // Douse puts out the flames on a being, and reports false when there were none.
 func (s *Entities) Douse(e *entity.Entity) bool {
+	if x, ok := e.Logic.(*Projectile); ok && x.Fire > 0 {
+		x.Fire = 0
+		return true
+	}
 	l := LivingOf(e)
 	if l == nil || l.Fire <= 0 {
 		return false

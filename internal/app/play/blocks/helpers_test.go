@@ -492,7 +492,11 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *ent
 func (c *crowd) Shatter(*entity.Entity, bool)   { c.shattered++ }
 func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
-func (*crowd) Douse(*entity.Entity) bool        { return false }
+func (c *crowd) Douse(*entity.Entity) bool {
+	was := c.burning
+	c.burning = false
+	return was
+}
 
 func (*crowd) Dislodge(*entity.Entity) bool                  { return false }
 func (c *crowd) Pour(*tick.Level, geom.BlockPos, item.Stack) { c.poured++ }

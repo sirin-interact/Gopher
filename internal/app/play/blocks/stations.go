@@ -151,7 +151,11 @@ func insideCauldron(l *level, p pos, s state, e being) {
 		return
 	}
 	if l.b.env.Beings.Douse(e) {
-		l.stir(p, s, l.lowered(s), Extinguish, e, nil)
+		next := l.lowered(s)
+		if l.b.is(s, l.b.known.snowyPot) && l.b.is(next, l.b.known.snowyPot) { // what is left of the snow melts
+			next = l.b.table.With(l.b.known.waterCauldron, block.Level, l.b.table.Get(next, block.Level))
+		}
+		l.stir(p, s, next, Extinguish, e, nil)
 	}
 }
 
