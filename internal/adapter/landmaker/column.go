@@ -74,16 +74,23 @@ func dress(d *world.Dimension, data *registry.Data, col *world.Column, c *featur
 	}
 }
 
-// putBlockEntity gives the block at t what it holds. The data of the chunk stays as it is: the copy that the column keeps loses the keys x, y and z, and id of a known type.
+// putBlockEntity gives the block at t what it holds. The data of the chunk stays as it is: the copy that the column keeps loses the keys x, y and z,
+// and id of a known type. A block that holds only what every new one does has no data.
 func putBlockEntity(d *world.Dimension, data *registry.Data, col *world.Column, t feature.Tile) {
-	e := &world.BlockEntity{Pos: geom.BlockPos{X: t.X, Y: t.Y, Z: t.Z}, Extra: t.Data.Copy()}
+	e := &world.BlockEntity{Pos: geom.BlockPos{X: t.X, Y: t.Y, Z: t.Z}, Type: registry.None, Extra: nbt.NewCompound()}
 	if y := e.Pos.Y - d.MinY; e.Pos.Chunk() != col.Pos || y < 0 || y >= d.Height() {
 		return
 	}
-	if e.Type = data.Reg["minecraft:block_entity_type"].ID(keyOf(e.Extra)); e.Type != registry.None {
-		e.Extra.Delete("id")
+	if t.Data != nil {
+		e.Type, e.Extra = data.Reg["minecraft:block_entity_type"].ID(keyOf(t.Data)), t.Data.Copy()
 	}
-	for _, name := range [...]string{"x", "y", "z"} {
+	if e.Type == registry.None { // by the block, as nobody can send one without a type
+		e.Type = data.BlockOf(registry.State(col.Get(t.X, t.Y, t.Z))).Entity
+	}
+	if e.Type == registry.None {
+		return
+	}
+	for _, name := range [...]string{"id", "x", "y", "z"} {
 		e.Extra.Delete(name)
 	}
 	col.PutEntity(e)

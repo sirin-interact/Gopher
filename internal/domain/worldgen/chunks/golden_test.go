@@ -568,7 +568,7 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 			pz, _ := want.Int32("z")
 			found := false
 			for _, k := range c.tiles {
-				if k.X != px || k.Y != py || k.Z != pz || k.Data == nil {
+				if k.X != px || k.Y != py || k.Z != pz {
 					continue
 				}
 				for _, key := range []string{"LootTable", "LootTableSeed", "SpawnData", "bees"} {
@@ -579,14 +579,14 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 					}
 				}
 				// Without the right name of its kind nobody can send or save what a block holds. The game writes DUMMY for one that it has yet to make.
-				if w, _ := want.String("id"); w != "" && w != "DUMMY" {
+				if w, _ := want.String("id"); w != "DUMMY" && k.Data != nil {
 					if h, _ := k.Data.String("id"); h != w {
 						bad(px, py, pz, "%d %d %d: id is %q, want %q", px, py, pz, h, w)
 					}
 				}
 				found = true
 			}
-			if !found && (want.Has("LootTable") || want.Has("SpawnData") || want.Has("bees")) {
+			if !found {
 				bad(px, py, pz, "%d %d %d has nothing, want %.200s", px, py, pz, f[3])
 			}
 		case "body":

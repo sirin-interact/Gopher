@@ -37,7 +37,7 @@ type Options struct {
 	Biomes         string // overworld and nether for the presets of those names, the_end, or the id of the only biome
 	Bottom, Height int32
 	Structures     []string // ids of the sets of structures, in the order of the game; none for land without
-	Unfinished     bool     // also makes structures that are not the same as in the game yet, which New refuses otherwise. For tests and experiments
+	Unfinished     bool     // also makes structures that are not the same as in the game yet, which New refuses otherwise, see Maker.Doubtful
 }
 
 // Generator makes the chunks of one dimension. Many goroutines may use it, each with a Maker of its own.
@@ -362,6 +362,36 @@ func (m *Maker) Structures(x, z int32) []*building.Start {
 		}
 	}
 	return m.near
+}
+
+// Rough returns the kinds of structures of the dimension that are not the same as in the game yet, with what is wrong, or nothing. With lone
+// Maker.Doubtful knows the chunks that may differ, otherwise any of the dimension may.
+func (g *Generator) Rough() (names string, lone bool) {
+	if g.planner == nil {
+		return "", true
+	}
+	return g.planner.Rough()
+}
+
+// doubt is how many chunks beside a structure that stands alone may have something else because the structure is not right. A feature looks at blocks
+// of the chunks around it and puts some into them, which makes two. In the game more than one was never seen.
+const doubt = 3
+
+// Doubtful reports whether a chunk is so near to a structure that is not the same as in the game yet that it may differ, too. See Generator.Rough.
+func (m *Maker) Doubtful(x, z int32) bool {
+	if names, _ := m.g.Rough(); names == "" {
+		return false
+	}
+	for i := x - reach - doubt; i <= x+reach+doubt; i++ {
+		for k := z - reach - doubt; k <= z+reach+doubt; k++ {
+			for _, s := range m.Starts(i, k) {
+				if b := &s.Box; s.IsRough() && b.X1>>4 >= x-doubt && b.X0>>4 <= x+doubt && b.Z1>>4 >= z-doubt && b.Z0>>4 <= z+doubt {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Ruins returns what a chunk is saved with about structures: those that begin in it, and for those that it has something of the chunks where

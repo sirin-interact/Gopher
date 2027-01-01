@@ -1,38 +1,54 @@
 package building
 
 import (
-	"fmt"
-	"maps"
 	"slices"
 	"strings"
-
-	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 )
 
-// unfinished are the kinds of structures that are not the same as in the game yet, each with what is still wrong. A dimension that may have one of
-// them is refused, so that nobody gets a wrong one without a word. TestStructures of the chunks package looks at all kinds: every other one that is
-// wrong fails, and so does one of these that is right, because it has to leave the list then.
-var unfinished = map[string]string{
-	"minecraft:ancient_city":    "the sculk in it grows in other places",
-	"minecraft:desert_pyramid":  "the sand of its hidden room has nothing to dig up, and the roof of the room is sand",
-	"minecraft:monument":        "it has no blocks and no elder guardians",
-	"minecraft:ocean_ruin_warm": "a drowned that rides a zombie nautilus in the game comes alone, which no sample of the cold ones shows",
+// flaw is what is wrong with a kind of structure.
+type flaw struct {
+	what string
+	// lone is for one that stands where little grows. Then nothing farther away than the next chunk differs, as six places in the game say. Without
+	// it nobody knows where the land is right again: in a jungle every plant leaves room for the next one or not, and a temple more or less changes
+	// most chunks around it, as far as somebody has looked.
+	lone bool
+}
+
+// unfinished are the kinds of structures that are not the same as in the game yet. A dimension that may have one of them is refused, unless somebody
+// says that he looks after the chunks around them, so that nobody gets a wrong one without a word. TestStructures of the chunks package looks at all
+// kinds: every other one that is wrong fails, and so does one of these that is right, because it has to leave the list then.
+var unfinished = map[string]flaw{
+	"minecraft:desert_pyramid":  {"the sand of its hidden room has nothing to dig up, and the roof of the room is sand", true},
+	"minecraft:monument":        {"it has no blocks and no elder guardians", true},
+	"minecraft:ocean_ruin_warm": {"a drowned that rides a zombie nautilus in the game comes alone, which no sample of the cold ones shows", true},
 }
 
 // Unfinished returns the kinds that are not the same as in the game yet, with what is wrong.
-func Unfinished() map[string]string { return maps.Clone(unfinished) }
+func Unfinished() map[string]string {
+	all := map[string]string{}
+	for id, f := range unfinished {
+		all[id] = f.what
+	}
+	return all
+}
 
-// refuse returns an error that names those of some kinds that are not finished, or nil.
-func refuse(ids []string) error {
+// rough returns those of some kinds that are not finished, with what is wrong, or nothing, and whether all of them stand alone.
+func rough(ids []string) (names string, lone bool) {
 	var wrong []string
+	lone = true
 	for _, id := range ids {
-		if what, is := unfinished[id]; is {
-			wrong = append(wrong, strings.TrimPrefix(id, "minecraft:")+" ("+what+")")
+		if f, is := unfinished[id]; is {
+			wrong = append(wrong, strings.TrimPrefix(id, "minecraft:")+" ("+f.what+")")
+			lone = lone && f.lone
 		}
 	}
-	if len(wrong) == 0 {
-		return nil
-	}
 	slices.Sort(wrong)
-	return fmt.Errorf("%w: structures that are not the same as in the game yet: %s", feature.ErrUnsupported, strings.Join(slices.Compact(wrong), ", "))
+	return strings.Join(slices.Compact(wrong), ", "), lone
 }
+
+// Rough returns the kinds of the dimension that are not the same as in the game yet, with what is wrong, or nothing. With lone the land is right
+// everywhere but in the chunks that they touch and the next ones.
+func (p *Planner) Rough() (names string, lone bool) { return p.rough, p.lone }
+
+// IsRough reports whether a structure is not the same as in the game yet.
+func (s *Start) IsRough() bool { _, is := unfinished[s.ID]; return is }

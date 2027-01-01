@@ -42,7 +42,7 @@ type Maker struct {
 	other   port.Generator
 	log     func(format string, args ...any)
 	archive Archive // nil when nothing is there yet
-	rough   bool
+	rough   bool    // also makes the chunks around structures that are not the same as in the game yet
 
 	mu     sync.RWMutex
 	worlds map[key.Key]*maker
@@ -57,6 +57,8 @@ type maker struct {
 	gen  *chunks.Generator
 	land *chunks.Land
 	maps quests
+
+	rough bool // it may have structures that are not the same as in the game yet
 
 	asked atomic.Int64 // when somebody asked for a chunk last, in nanoseconds
 }
@@ -82,8 +84,8 @@ func New(data *registry.Data, other port.Generator, log func(format string, args
 // Keep tells where the chunks are that have been made already. It has to come before the first search.
 func (m *Maker) Keep(a Archive) { m.archive = a }
 
-// AllowUnfinished also makes worlds with structures that are not the same as in the game yet, for tests and experiments. It has to come before the
-// first Register.
+// AllowUnfinished also makes the chunks around structures that are not the same as in the game yet, which the other generator makes otherwise. It is for
+// tests and experiments, and has to come before the first Register.
 func (m *Maker) AllowUnfinished() { m.rough = true }
 
 // Register prepares a world. What the land is made of comes from the settings of the generator of its dimension, which the server
@@ -184,7 +186,7 @@ func orMissing(name string) string {
 // register makes the generator of a world with these settings. An error that wraps feature.ErrUnsupported leaves the world to
 // other; every other error is returned.
 func (m *Maker) register(k key.Key, o chunks.Options) error {
-	o.Unfinished = m.rough
+	o.Unfinished = m.rough || m.other != nil
 	g, err := chunks.New(o)
 	if errors.Is(err, feature.ErrUnsupported) || errors.Is(err, density.ErrUnsupported) || errors.Is(err, building.ErrUnsupported) {
 		m.Drop(k)
@@ -194,10 +196,38 @@ func (m *Maker) register(k key.Key, o chunks.Options) error {
 	if err != nil {
 		return err
 	}
+	what, lone := g.Rough()
+	if !lone && !m.rough {
+		m.Drop(k)
+		m.log("%s: the other generator makes the land: %s", k, what)
+		return nil
+	}
 	m.mu.Lock()
-	m.worlds[k] = &maker{seed: o.Seed, gen: g, land: g.NewLand(most)}
+	m.worlds[k] = &maker{seed: o.Seed, gen: g, land: g.NewLand(most), rough: what != ""}
 	m.mu.Unlock()
+	if what != "" && !m.rough {
+		m.log("%s: the land is made in Go, and the other generator makes the chunks around structures that are not the same as in the game yet: %s", k, what)
+	}
 	return nil
+}
+
+// Elsewhere reports whether the other generator makes a chunk: all of a world that Go does not make, and those so near to a structure that is not the
+// same as in the game yet that they may differ, too.
+func (m *Maker) Elsewhere(d *world.Dimension, p geom.ChunkPos) (is bool) {
+	w := m.of(d)
+	if w == nil || m.rough || !w.rough {
+		return w == nil
+	}
+	err := w.land.With(func(k *chunks.Maker) error { is = k.Doubtful(p.X, p.Z); return nil })
+	return is || err != nil
+}
+
+// Parallel is how many chunks the other generator takes at once without a loss of speed.
+func (m *Maker) Parallel() int {
+	if o, ok := m.other.(interface{ Parallel() int }); ok {
+		return o.Parallel()
+	}
+	return 1
 }
 
 // Drop forgets a world. Chunks that are being made go on and finish; nobody gets them any more.
@@ -224,7 +254,7 @@ func (m *Maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		return nil, nil, err
 	}
 	w := m.of(d)
-	if w == nil {
+	if m.Elsewhere(d, p) {
 		if m.other == nil {
 			return nil, nil, fmt.Errorf("worldgen: no generator for the dimension %s", d.Key)
 		}
@@ -328,7 +358,7 @@ func (m *Maker) Fix(ctx context.Context, kind port.OldKind, from int32, thing []
 // Remake makes a chunk as if nobody had ever been there. A seed other than that of the world is a question for the other generator: a
 // world of Go knows only its own.
 func (m *Maker) Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error) {
-	if w := m.of(d); w != nil && (seed == nil || *seed == w.seed) {
+	if w := m.of(d); w != nil && (seed == nil || *seed == w.seed) && !m.Elsewhere(d, p) {
 		col, _, err := m.Generate(ctx, d, p)
 		return col, err
 	}

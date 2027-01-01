@@ -94,7 +94,7 @@ type Options struct {
 	Deep           int32 // how high the ground can be at most, from the bottom
 	SeaLevel       int32
 	Biomes         func(uint16) bool // whether the dimension has a biome
-	Unfinished     bool              // also takes structures that are not the same as in the game yet, for tests and experiments
+	Unfinished     bool              // also takes structures that are not the same as in the game yet
 }
 
 // Planner finds the structures of a dimension. It does not change, so many goroutines may use it.
@@ -105,6 +105,8 @@ type Planner struct {
 	sets      []*set
 	pools     map[string]*pool
 	templates map[string]*template
+	rough     string // the kinds that are not finished, with what is wrong
+	lone      bool   // see Rough
 	lists     map[string][]processor
 	words     map[string]int32 // the numbers of the names of joints
 	fresh     []*element       // of pools, until all pools behind them are read
@@ -221,8 +223,8 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 			p.sets = append(p.sets, s)
 		}
 	}
-	if err := refuse(ids); err != nil && !o.Unfinished {
-		return nil, err
+	if p.rough, p.lone = rough(ids); p.rough != "" && !o.Unfinished {
+		return nil, fmt.Errorf("%w: structures that are not the same as in the game yet: %s", feature.ErrUnsupported, p.rough)
 	}
 	for _, s := range byID {
 		if at, ok := s.placement.(*spread); ok && at.exclusion != nil {
