@@ -28,7 +28,7 @@ func (b *Book) delta(o *object) (Feature, error) {
 	if o.err != nil {
 		return nil, o.err
 	}
-	d.air = b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Air != 0 })
+	d.air = b.airs()
 	stays, err := b.Named("bedrock", "chest", "nether_brick_fence", "nether_brick_stairs", "nether_bricks", "nether_wart", "spawner")
 	o.fail(err)
 	if err == nil {

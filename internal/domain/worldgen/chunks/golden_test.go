@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"compress/gzip"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -90,7 +91,6 @@ type differences struct {
 	kinds map[string]int
 	first map[string]string
 	n     int
-	moss  int // sides of pale moss that climb in one of the two and not in the other, see mossCarpet.put
 }
 
 func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16) {
@@ -102,10 +102,6 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 			at := fmt.Sprintf("%d %d %d", want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15))
 			name := func(s uint16) string {
 				return strings.TrimPrefix(string(data.AppendState(nil, registry.State(s))), "minecraft:")
-			}
-			if climbs(name(w), name(g)) {
-				d.moss++
-				continue
 			}
 			k := "want " + name(w) + " got " + name(g)
 			if os.Getenv("ALL") != "" {
@@ -119,18 +115,8 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 	}
 }
 
-// climbs reports whether two blocks differ only because a coin decided otherwise how high pale moss climbs. Its stream is not known.
-func climbs(a, b string) bool {
-	const lower, upper = "pale_moss_carpet[bottom=true", "pale_moss_carpet[bottom=false"
-	return strings.HasPrefix(a, lower) && strings.ReplaceAll(a, "tall", "low") == strings.ReplaceAll(b, "tall", "low") ||
-		strings.HasPrefix(a, upper) || strings.HasPrefix(b, upper)
-}
-
 func (d *differences) report(t *testing.T, blocks int) {
 	t.Helper()
-	if d.moss > 0 {
-		t.Logf("%d of %d blocks are pale moss that climbs otherwise than in the game", d.moss, blocks)
-	}
 	if d.n == 0 {
 		return
 	}
@@ -350,10 +336,10 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 		})
 		spent += area.spent
 		if file := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
-			compareThings(t, file, kept)
+			compareThings(t, data(t), file, kept)
 		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
 			if _, err := os.Stat(lab); err == nil {
-				compareThings(t, lab, kept)
+				compareThings(t, data(t), lab, kept)
 			}
 		}
 	}
@@ -461,16 +447,16 @@ type things struct {
 }
 
 // woke returns the name of the block or fluid that a chunk wants to be looked at again.
-func woke(t testing.TB, k feature.Tick) string {
-	of := data(t).Reg["minecraft:block"]
+func woke(d *registry.Data, k feature.Tick) string {
+	of := d.Reg["minecraft:block"]
 	if k.Fluid {
-		of = data(t).Reg["minecraft:fluid"]
+		of = d.Reg["minecraft:fluid"]
 	}
 	return string(of.Key(k.Kind))
 }
 
 // compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place.
-func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
+func compareThings(t *testing.T, d *registry.Data, name string, kept map[[2]int32]things) {
 	t.Helper()
 	wrong := 0
 	bad := func(format string, args ...any) {
@@ -505,7 +491,7 @@ func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
 				bodies[body(b)]--
 			}
 			for _, k := range c.ticks {
-				from, kind := woke(t, k), "block"
+				from, kind := woke(d, k), "block"
 				if k.Fluid {
 					kind = "fluid"
 				}
@@ -679,6 +665,24 @@ func BenchmarkNetherGround(b *testing.B) {
 	for b.Loop() {
 		m.Ground(i, 7)
 		i++
+	}
+}
+
+// BenchmarkNetherLand finishes chunks of the nether with everything that grows there, one row after the other, so that each costs one ground, one
+// turn of the features and an eighth of those at the edges of the rows.
+func BenchmarkNetherLand(b *testing.B) {
+	g, err := chunks.New(options(b, "nether", ""))
+	if err != nil {
+		b.Fatal(err)
+	}
+	l := g.NewLand(400)
+	var n int32
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := l.Chunk(context.Background(), n%32, n/32, func(*feature.Chunk) error { return nil }); err != nil {
+			b.Fatal(err)
+		}
+		n++
 	}
 }
 

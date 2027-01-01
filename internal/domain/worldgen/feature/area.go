@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 // State is a block state as chunks hold it.
@@ -31,13 +32,16 @@ const living = 1<<Surface | 1<<Floor | 1<<Blocking | 1<<BlockingNoLeaves
 type Chunk struct {
 	X, Z    int32
 	States  []State  // by y, z and x from the lowest block
-	Biomes  []uint16 // of each block, in the same order
+	Biomes  []uint16 // of each block, in the same order. Other chunks may have the same slice, so nobody writes to it
 	Cubes   []uint16 // the biome of each cube of four blocks for versions that keep no more, by y, z and x, or nil
+	Plain   bool     // all blocks have the same biome. If it is not set they may have too
 	Heights [maps][256]int32
+	Above   int32 // there is only air from this height on when the chunk is measured, or 0 if nobody knows
 	Tiles   []Tile
 	Ticks   []Tick
 	Beings  []*nbt.Compound
 	Loose   []geom.BlockPos // blocks that have to look at their neighbours once the chunk is done
+	Ruins   *nbt.Compound   // what the chunk is saved with about structures, for whoever gets it in the end
 
 	alive    bool // the maps that follow changes are made
 	biomesIn *Set // of the biomes of the chunk, made on first use
@@ -46,7 +50,11 @@ type Chunk struct {
 // biomeSet returns a set of the biomes that occur in the chunk. It is made once.
 func (c *Chunk) biomeSet() *Set {
 	if c.biomesIn == nil {
-		c.biomesIn = makeBiomeSet(c.Biomes)
+		some := c.Biomes
+		if c.Plain {
+			some = some[:1]
+		}
+		c.biomesIn = makeBiomeSet(some)
 	}
 	return c.biomesIn
 }
@@ -118,11 +126,14 @@ type Area struct {
 	SeaLevel    int32
 	X, Z        int32 // of the chunk in the middle
 	Chunks      [9]*Chunk
+	Oldest      bool                                      // the world draws its numbers from the oldest generator, as the nether and the end do
 	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
 
 	visits []*visit // that nobody uses now
 	blob   blob
 	grown  grown
+	coins  random.Place // of this chunk, once the first was thrown
+	thrown bool
 
 	charges []sculkCharge // of a patch of sculk, used again
 
@@ -158,8 +169,11 @@ func (a *Facts) measure(c *Chunk, bottom int32, kinds uint8) {
 	for i := range open {
 		open[i] = kinds
 	}
-	left := 256
-	for y := len(c.States)>>8 - 1; y >= 0 && left > 0; y-- {
+	left, top := 256, len(c.States)>>8
+	if c.Above != 0 {
+		top = min(top, int(c.Above-bottom))
+	}
+	for y := top - 1; y >= 0 && left > 0; y-- {
 		layer, height := c.States[y<<8:][:256], bottom+int32(y)+1
 		for x := 0; x < 256; x += 4 {
 			s := layer[x]
@@ -204,6 +218,28 @@ func (a *Area) Get(x, y, z int32) State {
 		return a.Nothing
 	}
 	return c.States[(y-a.Bottom)<<8|z&15<<4|x&15]
+}
+
+// seen returns the state that the game sees where s stands. A section of 16 blocks in each direction that has nothing but kinds of air is plain air for it, whatever kind
+// it is, and plain air put there changes nothing (measured with src/measure/e_odd.py, e_oddn.py and e_odd2.py of the oracle, and 432 cells in labf/e_blank_*.json). It only
+// matters to those who tell the kinds apart.
+func (a *Area) seen(s State, x, y, z int32) State {
+	if s == a.CaveAir || s == a.Nothing {
+		if c := a.chunk(x, z); c != nil && y >= a.Bottom && y < a.Top {
+			for _, other := range c.States[(y-a.Bottom)>>4<<12:][:1<<12] {
+				if !a.IsAir(other) {
+					return s
+				}
+			}
+			return a.Air
+		}
+	}
+	return s
+}
+
+// picky reports whether a set tells plain air from that of caves.
+func (a *Facts) picky(s *Set) bool {
+	return s.Has(a.Air) != s.Has(a.CaveAir) || s.Has(a.Air) != s.Has(a.Nothing)
 }
 
 // Set changes the state of a place and reports whether it could.

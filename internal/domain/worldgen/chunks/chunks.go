@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
@@ -104,6 +105,15 @@ func (p Palette) State(name string, properties map[string]string) (uint16, bool)
 		s = uint16(n)
 	}
 	return s, true
+}
+
+// Tagged finds the blocks with a tag, for the carvers of old versions.
+func (p Palette) Tagged(name string) (func(state uint16) bool, error) {
+	s, err := p.Named(name)
+	if err != nil {
+		return nil, err
+	}
+	return s.Has, nil
 }
 
 // New reads everything that a dimension needs. An error that wraps feature.ErrUnsupported means that its land has something this package
@@ -271,19 +281,16 @@ func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
 	case "overworld", "nether":
 		list := o.Data.Climates[preset]
 		points := make([]climate.Point, len(list))
-		ends := int64(0) // the end of a span does not belong to it, but before 26.4 it did
-		if older.Is(o.Files) {
-			ends = 1
-		}
 		for i, c := range list {
 			for k := range c.Min {
-				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])+ends
+				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])
 			}
 			points[i].Min[6], points[i].Max[6] = int64(c.Offset), int64(c.Offset)
 		}
-		found := climate.NewPoints(w.Climate, points, all)
-		found.Precise = w.Precise
-		return found, used, nil
+		if older.Is(o.Files) {
+			return climate.NewOlderPoints(w.Climate, w.Precise, points, all), used, nil
+		}
+		return climate.NewPoints(w.Climate, points, all), used, nil
 	case "the_end":
 		id := func(name string) uint16 { return uint16(o.Data.Reg[biomes].ID(key.Key(name))) }
 		e := &climate.End{
@@ -349,6 +356,21 @@ func (m *Maker) Structures(x, z int32) []*building.Start {
 	return m.near
 }
 
+// Ruins returns what a chunk is saved with about structures: those that begin in it, and for those that it has something of the chunks where
+// they begin, each as x in the lower and z in the upper half of a number.
+func (m *Maker) Ruins(x, z int32) *nbt.Compound {
+	starts, references := nbt.NewCompound(), nbt.NewCompound()
+	for _, s := range m.Structures(x, z) {
+		if s.X == x && s.Z == z {
+			starts.Put(s.ID, s.Save())
+		}
+		old, _ := references.Get(s.ID)
+		all, _ := old.([]int64)
+		references.Put(s.ID, append(all, int64(s.Z)<<32|int64(uint32(s.X))))
+	}
+	return nbt.NewCompound().Put("starts", starts).Put("References", references)
+}
+
 // Ground returns a chunk with nothing on its ground.
 func (m *Maker) Ground(x, z int32) *feature.Chunk {
 	var beard density.Beard
@@ -356,7 +378,7 @@ func (m *Maker) Ground(x, z int32) *feature.Chunk {
 		beard = &m.beard
 	}
 	made := m.ground.Make(x, z, beard)
-	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes}
+	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes, Plain: made.Plain, Above: m.g.ground.Top}
 	if m.g.cubes {
 		c.Cubes = m.ground.Cubes()
 	}
@@ -369,6 +391,7 @@ func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
 	a.Warm = g.warmth
 	a.Roof = min(a.Top, g.ground.Top)
+	a.Oldest = g.ground.Oldest()
 	return a
 }
 

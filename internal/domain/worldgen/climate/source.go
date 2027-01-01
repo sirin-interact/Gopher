@@ -35,6 +35,7 @@ type Points struct {
 	Biomes    []uint16 // of the points of the tree
 
 	searches sync.Pool
+	kept     [keptWide * keptWide]chunkCells
 }
 
 // NewPoints prepares the search.
@@ -43,6 +44,16 @@ func NewPoints(functions [6]*density.Function, points []Point, biomes []uint16) 
 	p.searches.New = func() any {
 		return &search{part: make([]int64, len(p.Tree.nodes)), column: make([]uint32, len(p.Tree.nodes))}
 	}
+	return p
+}
+
+// NewOlderPoints prepares the search of the versions before 26.4. Those before 26.3 compute the climate with doubles, which are in precise then.
+func NewOlderPoints(functions [6]*density.Function, precise [6]density.Precise, points []Point, biomes []uint16) *Points {
+	p := NewPoints(functions, points, biomes)
+	if p.Precise = precise; precise[0] != nil {
+		p.Tree = newTree(points, maxKidsOnce)
+	}
+	p.Tree.includeEnds()
 	return p
 }
 
@@ -58,8 +69,8 @@ func (p *Points) At(x, y, z int32) uint16 {
 	return p.Biomes[p.Tree.Find(&t, -1)]
 }
 
-// nearWhole is so much more than what rounding changes in a number of the climate times 10000 that the rest is sure. Only the whole part of that counts.
-const nearWhole = 0.05
+// rounds is at least twice of what rounding changes in a number of the climate times 10000, of which only the whole part counts.
+func rounds(v float64) float64 { return 0.03 * (1 + math.Abs(v)) }
 
 // settle computes those values of a part of the climate again with doubles that are next to a whole number.
 func (p *Points) settle(part int, v *noise.Volume, values []float32) {
@@ -67,18 +78,73 @@ func (p *Points) settle(part int, v *noise.Volume, values []float32) {
 	if precise == nil {
 		return
 	}
+	at := func(i int) float64 {
+		column, y := int32(i)/v.SY, int32(i)%v.SY
+		return precise(v.X+column/v.SZ*v.DX, v.Y+y*v.DY, v.Z+column%v.SZ*v.DZ)
+	}
+	near := 1.0
+	if part == depth {
+		// What is off in the depth comes from the shape of the land and is the same for a whole column. So it is found once for each.
+		for first := 0; first < len(values); first += int(v.SY) {
+			column := values[first:][:v.SY]
+			off := at(first) - float64(column[0])
+			for y, one := range column {
+				column[y] = float32(float64(one) + off)
+			}
+		}
+		near = 1.0 / 3
+	}
 	for i, one := range values {
-		if all := float64(one) * 10000; math.Abs(all-math.Round(all)) < nearWhole {
-			column, y := int32(i)/v.SY, int32(i)%v.SY
-			values[i] = float32(precise(v.X+column/v.SZ*v.DX, v.Y+y*v.DY, v.Z+column%v.SZ*v.DZ))
+		if all := float64(one) * 10000; math.Abs(all-math.Round(all)) < near*rounds(float64(one)) {
+			values[i] = float32(at(i))
 		}
 	}
 }
 
-// Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
-// near biomes, so the order counts: x, then y, then z.
+// Cells looks up the cells as the chunks of the game do: each its own ones only, so those around a chunk come from its neighbours. Chunks ask for the same ones again and again.
 func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
-	v := noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}
+	tall := height >> 2
+	for i := int32(-1); i <= 1; i++ {
+		for k := int32(-1); k <= 1; k++ {
+			of := &p.kept[(cx+i)&(keptWide-1)*keptWide+(cz+k)&(keptWide-1)]
+			of.Lock()
+			biomes := p.chunk(c, of, cx+i, cz+k, bottom, tall)
+			for x := max(i*4, -Around); x < min(i*4+4, 4+Around); x++ {
+				for z := max(k*4, -Around); z < min(k*4+4, 4+Around); z++ {
+					copy(out[Index(x+Around, 0, z+Around, height):][:tall], biomes[((x&3)<<2|z&3)*tall:])
+				}
+			}
+			of.Unlock()
+		}
+	}
+}
+
+const keptWide = 32 // chunks in each direction whose cells are kept
+
+// chunkCells are the biomes of the cells of one chunk, by x, z and y.
+type chunkCells struct {
+	sync.Mutex
+	cx, cz, bottom int32
+	biomes         []uint16
+}
+
+// chunk returns the cells of one chunk, whose place among those that are kept is locked.
+func (p *Points) chunk(c *density.Context, of *chunkCells, cx, cz, bottom, tall int32) []uint16 {
+	if int32(len(of.biomes)) == 16*tall && of.cx == cx && of.cz == cz && of.bottom == bottom {
+		return of.biomes
+	}
+	if int32(len(of.biomes)) != 16*tall {
+		of.biomes = make([]uint16, 16*tall)
+	}
+	of.cx, of.cz, of.bottom = cx, cz, bottom
+	p.look(c, noise.Volume{X: cx << 4, Y: bottom, Z: cz << 4, SX: 4, SY: tall, SZ: 4, DX: 4, DY: 4, DZ: 4}, of.biomes)
+	return of.biomes
+}
+
+// look looks up one cell after the other: one section of 16 blocks after the other from below, in each by x, then y, then z. A search of the game begins with the find of the one before,
+// which decides between equally near biomes, so the order counts. TestParting has chunks where orders part: this one has no block of 130 chunks of 26.4.1 wrong, and the whole chunk at
+// once with the cells around it 688. It is the same in all versions.
+func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
 	flat := v
 	flat.SY = 1
 	columns := true // only the depth depends on the height
@@ -108,14 +174,16 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 		s.cells(p.Tree, &values, &v)
 	}
 	last := int32(-1)
-	for x := range v.SX {
-		for y := range v.SY {
-			for z := range v.SZ {
-				at := v.Index(x, y, z)
-				if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
-					last = f.point
+	for from := int32(0); from < v.SY; from += 4 {
+		for x := range v.SX {
+			for y := from; y < min(from+4, v.SY); y++ {
+				for z := range v.SZ {
+					at := v.Index(x, y, z)
+					if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
+						last = f.point
+					}
+					out[at] = p.Biomes[last]
 				}
-				out[at] = p.Biomes[last]
 			}
 		}
 	}

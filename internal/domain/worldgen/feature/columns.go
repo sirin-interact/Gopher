@@ -28,7 +28,7 @@ type columns struct {
 func (b *Book) columns(o *object) (Feature, error) {
 	c := &columns{block: b.stateOf(o, "block"), free: b.heightSetsOf(o, "can_replace"), through: b.heightSetsOf(o, "continue_through"),
 		shaky: b.named(o, "cannot_place_on"), count: o.integer("column_count"), far: o.integer("cluster_reach"), wide: o.ints("column_reach"), tall: o.ints("height")}
-	c.air = b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Air != 0 })
+	c.air = b.airs()
 	return c, o.end()
 }
 
@@ -109,16 +109,25 @@ func (b *Book) statesWhere(p predicate, within bool, heights **heightRange) *Set
 }
 
 func (c *columns) Place(a *Area, r random.Source, x, y, z int32) bool {
+	free, through, ok := c.starts(a, x, y, z)
+	return ok && c.groups(a, r, x, y, z, c.tall.draw(r), c.far, c.count, &free, &through)
+}
+
+// starts reports whether there is room and ground at the place itself, with what the predicates are in this area.
+func (c *columns) starts(a *Area, x, y, z int32) (free, through heightLimits, ok bool) {
 	if y <= a.Bottom || y >= a.Top {
-		return false
+		return free, through, false
 	}
-	free, through := c.free.in(a), c.through.in(a)
-	if below := a.Get(x, y-1, z); !free.has(a.Get(x, y, z), y) || c.air.Has(below) || c.shaky.Has(below) {
-		return false
-	}
-	tall := c.tall.draw(r)
-	far, any := min(c.far, tall), false
-	for range c.count {
+	free, through = c.free.in(a), c.through.in(a)
+	below := a.Get(x, y-1, z)
+	return free, through, free.has(a.Get(x, y, z), y) && !c.air.Has(below) && !c.shaky.Has(below)
+}
+
+// groups makes as many groups as count around a place, no farther from it than far.
+func (c *columns) groups(a *Area, r random.Source, x, y, z, tall, far, count int32, free, through *heightLimits) bool {
+	far = min(far, tall)
+	any := false
+	for range count {
 		dx := random.Between(r, -far, far)
 		r.IntN(1) // the middle is as high as the start, but a number is drawn for that too
 		dz := random.Between(r, -far, far)
@@ -131,7 +140,7 @@ func (c *columns) Place(a *Area, r random.Source, x, y, z int32) bool {
 			for px := x + dx - wide; px <= x+dx+wide; px++ {
 				away := max(px-x-dx, x+dx-px) + max(pz-z-dz, z+dz-pz)
 				if blocks := top + 1 - away/2; away > 0 && blocks > 0 {
-					any = c.pillar(a, &free, &through, px, y, pz, away, blocks) || any
+					any = c.pillar(a, free, through, px, y, pz, away, blocks) || any
 				}
 			}
 		}

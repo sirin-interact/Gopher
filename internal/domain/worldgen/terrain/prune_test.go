@@ -23,7 +23,7 @@ func TestPrunedRulesAnswerTheSame(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			all := d.rules.unpruned().newPainter()
+			all := d.rules.unpruned().newPainter(&m.caves)
 			r, painted := rand.New(rand.NewPCG(1, 2)), 0
 			for range 24 {
 				cx, cz := r.Int32N(4000)-2000, r.Int32N(4000)-2000
@@ -53,7 +53,7 @@ func TestPrunedRulesAnswerTheSame(t *testing.T) {
 					var height [256]int32
 					d.measure(blocks, &height)
 					m.context.Reset()
-					p.prepare(&m.context, cx, cz)
+					p.prepare(&m.context, cx, cz, false)
 					p.paint(cx, cz, blocks, biomes, &height, &m.level)
 					results[i] = blocks
 				}
@@ -120,7 +120,7 @@ func BenchmarkPaint(b *testing.B) {
 		for _, k := range []struct {
 			name string
 			p    *painter
-		}{{"pruned", m.painter}, {"all", d.rules.unpruned().newPainter()}} {
+		}{{"pruned", m.painter}, {"all", d.rules.unpruned().newPainter(&m.caves)}} {
 			b.Run(name+"/"+k.name, func(b *testing.B) {
 				type chunk struct {
 					blocks, biomes []uint16
@@ -135,7 +135,7 @@ func BenchmarkPaint(b *testing.B) {
 				}
 				blocks := make([]uint16, len(m.before))
 				m.context.Reset()
-				k.p.prepare(&m.context, 0, 0)
+				k.p.prepare(&m.context, 0, 0, false)
 				b.ReportAllocs()
 				for i := 0; b.Loop(); i++ {
 					c := &l[i%len(l)]

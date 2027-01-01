@@ -79,6 +79,7 @@ func (f *Facts) Classes(names ...string) *Set {
 }
 
 // soils says what the blocks of a class grow on, for those that differ from most plants.
+// What the plants of the Nether do without a tag was measured with 1.21.11 on 32 kinds of ground (src/measure/n_soil.py of the oracle): fungi are not on soul sand.
 var soils = map[string][]string{
 	"AzaleaBlock":            {"supports_azalea", "#dirt", "@FarmlandBlock", "clay"},
 	"BambooSaplingBlock":     {"supports_bamboo", "#bamboo_plantable_on"},
@@ -94,7 +95,7 @@ var soils = map[string][]string{
 	"ShortDryGrassBlock":     {"supports_dry_vegetation", "#dry_vegetation_may_place_on"},
 	"TallDryGrassBlock":      {"supports_dry_vegetation", "#dry_vegetation_may_place_on"},
 	"MangrovePropaguleBlock": {"supports_mangrove_propagule", "#dirt", "@FarmlandBlock", "clay"},
-	"NetherFungusBlock":      {"supports_warped_fungus", "#nylium", "#dirt", "@MyceliumBlock/SoulSandBlock/FarmlandBlock", "soul_soil"},
+	"NetherFungusBlock":      {"supports_warped_fungus", "#nylium", "#dirt", "@MyceliumBlock/FarmlandBlock", "soul_soil"},
 	"NetherRootsBlock":       {"supports_warped_roots", "#nylium", "#dirt", "@FarmlandBlock", "soul_soil"},
 	"NetherSproutsBlock":     {"supports_nether_sprouts", "#nylium", "#dirt", "@FarmlandBlock", "soul_soil"},
 	"SmallDripleafBlock":     {"supports_small_dripleaf", "#small_dripleaf_placeable"},

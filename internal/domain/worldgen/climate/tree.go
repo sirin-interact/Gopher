@@ -12,8 +12,11 @@ import (
 // dims is the number of a target: six spans and the offset.
 const dims = 7
 
-// maxKids is how many the kids of a node are at most.
-const maxKids = 19
+// How many the kids of a node are at most, by version. For 6 and 19 all of 1.2 million biomes of 26.2 and of 26.3 are right, and for no other number below 41.
+const (
+	maxKids     = 19
+	maxKidsOnce = 6 // 1.21.11 to 26.2
+)
 
 // Point is one climate: the six spans and the offset, as min and max.
 type Point struct {
@@ -27,6 +30,7 @@ type Tree struct {
 	nodes []node
 	kids  []int
 	root  int
+	most  int // kids of a node
 }
 
 // node is one node of a tree.
@@ -48,8 +52,10 @@ type span struct {
 
 // NewTree builds the tree that Find walks. One point works, an empty list has
 // no root: Find must not be called on it.
-func NewTree(points []Point) *Tree {
-	t := &Tree{nodes: make([]node, len(points))}
+func NewTree(points []Point) *Tree { return newTree(points, maxKids) }
+
+func newTree(points []Point, most int) *Tree {
+	t := &Tree{nodes: make([]node, len(points)), most: most}
 	for i, p := range points {
 		t.nodes[i] = node{bounds: bounds{min: p.Min, max: p.Max}}
 	}
@@ -61,12 +67,22 @@ func NewTree(points []Point) *Tree {
 	return t
 }
 
+// includeEnds makes the ends of all spans belong to them, as they did before 26.4. The shape of the tree, which decides between equally near points, comes from the spans as they
+// are written, so this has to be last.
+func (t *Tree) includeEnds() {
+	for i := range t.nodes {
+		for d := range t.nodes[i].max {
+			t.nodes[i].max[d]++
+		}
+	}
+}
+
 // build makes the node of every point of list and returns it.
 func (t *Tree) build(list []int) int {
 	if len(list) == 1 {
 		return list[0]
 	}
-	if len(list) <= maxKids {
+	if len(list) <= t.most {
 		t.bySize(list)
 		return t.grow(list)
 	}
@@ -111,7 +127,7 @@ func (t *Tree) grow(ids []int) int {
 }
 
 // bySize puts the points by the size of the box of the whole climate, which is
-// what the game sorts a group of at most maxKids points by.
+// what the game sorts a group of at most so many points by.
 func (t *Tree) bySize(l []int) {
 	slices.SortStableFunc(l, func(a, b int) int {
 		var x, y int64
@@ -170,7 +186,7 @@ func center(b bounds, d int, size bool) int64 {
 // split cuts the points into groups of the size the game uses, in order, each
 // group with the box that holds it.
 func (t *Tree) split(l []int) []span {
-	size := int(math.Pow(float64(maxKids), math.Floor(math.Log(float64(len(l))-0.01)/math.Log(float64(maxKids)))))
+	size := int(math.Pow(float64(t.most), math.Floor(math.Log(float64(len(l))-0.01)/math.Log(float64(t.most)))))
 	var out []span
 	for len(l) > 0 {
 		n := min(size, len(l))

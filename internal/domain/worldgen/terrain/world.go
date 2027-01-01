@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -21,6 +22,12 @@ type Files interface {
 // Palette numbers block states. A name like minecraft:stone stands for the usual state of the block.
 type Palette interface {
 	State(name string, properties map[string]string) (uint16, bool)
+}
+
+// Tagged is a Palette that also knows tags of blocks. Only the carvers of old versions ask for them.
+type Tagged interface {
+	// Tagged returns the states of the blocks with a tag such as #minecraft:dirt.
+	Tagged(name string) (func(state uint16) bool, error)
 }
 
 // World is what all chunks of a dimension have in common. It does not change, so many goroutines may use it.
@@ -42,6 +49,10 @@ type World struct {
 	precise density.Precise    // of Ground
 	near    float32            // how close to 0 Ground has to be for that
 
+	angles   angle.Way // of carvers
+	turfOnly bool      // caves that open the ground get a new surface only below grass
+	endless  bool      // what is below the world counts as ground without an end, otherwise as an open place
+	hollow   uint16    // the air in caves of versions before 26.3
 	files    Files
 	palette  Palette
 	legacy   bool
@@ -99,6 +110,10 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 		if *to, err = w.Builder.Function(s.Router[name]); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", id, name, err)
 		}
+	}
+	w.endless, w.hollow = true, w.Air
+	if a, ok := files.(interface{ Angles() angle.Way }); ok {
+		w.angles, w.turfOnly, w.endless = a.Angles(), true, false
 	}
 	if d, ok := files.(interface{ Doubles() bool }); ok && d.Doubles() {
 		if w.precise, err = w.Builder.Precise(s.Router["final_density"]); err != nil {
@@ -175,6 +190,9 @@ func (w *World) anchor(data json.RawMessage) (int32, error) {
 func (w *World) positional(name string) (random.Places, error) {
 	return places(w.Builder.Random(name).ForkPositional())
 }
+
+// Oldest reports whether the world draws its numbers from the oldest generator.
+func (w *World) Oldest() bool { return w.legacy }
 
 // root returns the random numbers of blocks that belong to the world itself.
 func (w *World) root() (random.Places, error) {
