@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -119,30 +118,6 @@ func TestPluginsOverruleTheGame(t *testing.T) {
 	})
 }
 
-// TestPluginsExemptFromCollisions notes somebody with whom a cow does not collide.
-func TestPluginsExemptFromCollisions(t *testing.T) {
-	r := newRig(t)
-	c := r.join("Steve")
-	r.do(func() {
-		core := r.api.Core()
-		cow := r.spawnCow(r.here(3, 1, 3))
-		who := r.api.game.Sessions.Of(entity.ID(c.id)).Body().UUID.Ints()
-		for _, on := range []bool{true, false} {
-			for _, want := range []int8{1, 0} {
-				if did, err := core.EntityOrder(cow, "exempt", nbt.NewCompound().Put("who", who).PutBool("on", on)); err != nil || did != want {
-					t.Errorf("exempt %v: %v, %v, want %d", on, did, err, want)
-				}
-			}
-			v, err := core.EntityMeta(cow, "exempt")
-			if all, _ := v.([]int32); err != nil || on != slices.Equal(all, who) {
-				t.Errorf("with %v a cow has %v, %v", on, v, err)
-			}
-		}
-		_, err := core.EntityOrder(cow, "exempt", int32(1))
-		r.wantErr("nobody", err, ErrArgument)
-	})
-}
-
 // TestWhatBeingsTell asks a cow and a player for what the game keeps to itself.
 func TestWhatBeingsTell(t *testing.T) {
 	r := newRig(t)
@@ -211,6 +186,29 @@ func TestDeeds(t *testing.T) {
 	if m := last[*out.HurtTilt](c); m == nil || m.ID != c.id || m.Yaw != 90 {
 		t.Errorf("the client hears nothing of the tilt: %v", m)
 	}
+}
+
+// TestPluginsExemptFromCollisions notes somebody with whom a cow does not collide.
+func TestPluginsExemptFromCollisions(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		who := []int32{1, -2, 3, -4}
+		for _, on := range []bool{true, false} {
+			for _, want := range []int8{1, 0} {
+				if did, err := core.EntityOrder(cow, "exempt", nbt.NewCompound().Put("who", who).PutBool("on", on)); err != nil || did != want {
+					t.Errorf("exempt %v: %v, %v, want %d", on, did, err, want)
+				}
+			}
+			v, err := core.EntityMeta(cow, "exempt")
+			if all, _ := v.([]int32); err != nil || on != slices.Equal(all, who) {
+				t.Errorf("with %v a cow has %v, %v", on, v, err)
+			}
+		}
+		_, err := core.EntityOrder(cow, "exempt", int32(1))
+		r.wantErr("nobody", err, ErrArgument)
+	})
 }
 
 // TestDeedsOfProjectiles lets plugins hit somebody and set something off.
