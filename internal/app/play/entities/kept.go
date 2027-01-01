@@ -273,7 +273,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	if m, ok := e.Logic.(*Mob); ok {
 		switch m.Nature.(type) {
-		case busy, sitter, *Caster:
+		case busy, sitter, *Caster, *Creeper, *Strider:
 			m.Nature.show(s, e)
 		}
 	}

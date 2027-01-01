@@ -74,6 +74,13 @@ func (x *Creeper) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+// takesOver lets the fuse burn on.
+func (x *Creeper) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Creeper); ok {
+		x.Swell, x.rising, x.skulled, x.who, x.died, x.seen = old.Swell, old.rising, old.skulled, old.who, old.died, old.seen
+	}
+}
+
 func (x *Creeper) show(s *Entities, e *entity.Entity) {
 	e.Set(s.known.charged, x.Charge)
 	e.Set(s.known.lit, x.Lit)
@@ -178,7 +185,9 @@ func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		power *= 2
 	}
 	if !s.env.Listener.Priming(e, &power, &fire) || !alive(e) {
-		x.Swell = 0
+		if now, ok := natureIn[*Creeper](e); ok { // another one than x if a plugin has changed its data
+			now.Swell = 0
+		}
 		return
 	}
 	if s.env.Blasts != nil {
