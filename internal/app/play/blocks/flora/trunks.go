@@ -160,48 +160,6 @@ func (g *growth) bend(height int32) (ends []end) {
 	return ends
 }
 
-// fancy trunks hold round clusters of leaves, one at each height, on branches that rise from the trunk.
-func (g *growth) fancy(height int32) []end {
-	const trunk, slope, lowest, bare = 0.618, 0.381, 0.2, 0.3
-	full := float64(height + 2)
-	top := int32(full * trunk)
-	g.beam(g.at, block.Add(g.at, 0, top, 0))
-	var ends []end
-	for y := height - 3; y >= 0 && (len(ends) == 0 || float64(y+1) >= bare*full); y-- {
-		at := block.Add(g.at, 0, y, 0)
-		if len(ends) > 0 {
-			sin, cos := math.Sincos(g.rand.Float64() * 2 * math.Pi)
-			far := 0.5 * math.Sqrt(float64(y+1)*(full-float64(y+1))) * (g.rand.Float64() + 0.33)
-			at = block.Add(at, int32(math.Floor(far*cos+0.5)), 0, int32(math.Floor(far*sin+0.5)))
-		}
-		// The game cuts the height of the branch towards zero, so that it is higher below sea level.
-		from := min(int32(float64(at.Y)-slope*math.Hypot(float64(at.X-g.at.X), float64(at.Z-g.at.Z))), g.at.Y+top)
-		if len(ends) > 0 && float64(from-g.at.Y) < lowest*full {
-			continue
-		}
-		g.beam(geom.BlockPos{X: g.at.X, Y: from, Z: g.at.Z}, at)
-		ends = append(ends, end{at: at})
-	}
-	return ends
-}
-
-// beam puts logs in a straight line from the trunk to a place.
-func (g *growth) beam(from, to geom.BlockPos) {
-	dx, dy, dz := to.X-from.X, to.Y-from.Y, to.Z-from.Z
-	n := max(dx, -dx, dy, -dy, dz, -dz)
-	part := func(d, i int32) int32 { return int32(math.Floor(float64(d)*float64(i)/float64(max(n, 1)) + 0.5)) }
-	for i := range n + 1 {
-		p := block.Add(from, part(dx, i), part(dy, i), part(dz, i))
-		axis := block.AxisY
-		if x, z := max(p.X-g.at.X, g.at.X-p.X), max(p.Z-g.at.Z, g.at.Z-p.Z); x > 0 && x >= z {
-			axis = block.AxisX
-		} else if z > 0 {
-			axis = block.AxisZ
-		}
-		g.lying(p, axis)
-	}
-}
-
 // cherry trees have one branch, two at opposite sides, or two of them and a whole trunk.
 func (g *growth) cherry(height int32) []end {
 	set, r := &g.trunk, g.rand

@@ -106,6 +106,30 @@ func TestCeilingCutsFancyOaks(t *testing.T) {
 	})
 }
 
+// TestWallsStopBranches grows large oaks in a narrow shaft. Only the leaves around the trunk reach past its walls.
+func TestWallsStopBranches(t *testing.T) {
+	eachFlora(t, func(t *testing.T, x *nursery) {
+		walls, widest := map[geom.BlockPos]registry.State{}, [2]int32{}
+		for y := int32(64); y < 90; y++ {
+			for i := range int32(3) {
+				for _, p := range []geom.BlockPos{{X: i - 1, Y: y, Z: -1}, {X: i - 1, Y: y, Z: 1}, {X: -1, Y: y, Z: i - 1}, {X: 1, Y: y, Z: i - 1}} {
+					walls[p] = x.state("stone")
+				}
+			}
+		}
+		for i, more := range []map[geom.BlockPos]registry.State{nil, walls} {
+			for range 60 {
+				for p := range x.grow("fancy_oak", "grass_block", more).all {
+					widest[i] = max(widest[i], p.X, -p.X, p.Z, -p.Z)
+				}
+			}
+		}
+		if widest[0] < 5 || widest[1] != 2 {
+			t.Errorf("large oaks are %d blocks wide in the open and %d between walls", widest[0], widest[1])
+		}
+	})
+}
+
 // TestCornersOfCherriesHangShort looks below the corners of a crown, where leaves hang only one block deep.
 func TestCornersOfCherriesHangShort(t *testing.T) {
 	eachFlora(t, func(t *testing.T, x *nursery) {
