@@ -46,6 +46,16 @@ func NewPoints(functions [6]*density.Function, points []Point, biomes []uint16) 
 	return p
 }
 
+// NewOlderPoints prepares the search of the versions before 26.4. Those before 26.3 compute the climate with doubles, which are in precise then.
+func NewOlderPoints(functions [6]*density.Function, precise [6]density.Precise, points []Point, biomes []uint16) *Points {
+	p := NewPoints(functions, points, biomes)
+	if p.Precise = precise; precise[0] != nil {
+		p.Tree = newTree(points, maxKidsOnce)
+	}
+	p.Tree.includeEnds()
+	return p
+}
+
 // At finds a cell on its own. Between equally near biomes this may decide otherwise than a whole chunk does.
 func (p *Points) At(x, y, z int32) uint16 {
 	var t [6]int64
@@ -58,8 +68,8 @@ func (p *Points) At(x, y, z int32) uint16 {
 	return p.Biomes[p.Tree.Find(&t, -1)]
 }
 
-// nearWhole is so much more than what rounding changes in a number of the climate times 10000 that the rest is sure. Only the whole part of that counts.
-const nearWhole = 0.05
+// rounds is at least twice of what rounding changes in a number of the climate times 10000, of which only the whole part counts.
+func rounds(v float64) float64 { return 0.03 * (1 + math.Abs(v)) }
 
 // settle computes those values of a part of the climate again with doubles that are next to a whole number.
 func (p *Points) settle(part int, v *noise.Volume, values []float32) {
@@ -67,10 +77,25 @@ func (p *Points) settle(part int, v *noise.Volume, values []float32) {
 	if precise == nil {
 		return
 	}
+	at := func(i int) float64 {
+		column, y := int32(i)/v.SY, int32(i)%v.SY
+		return precise(v.X+column/v.SZ*v.DX, v.Y+y*v.DY, v.Z+column%v.SZ*v.DZ)
+	}
+	near := 1.0
+	if part == depth {
+		// What is off in the depth comes from the shape of the land and is the same for a whole column. So it is found once for each.
+		for first := 0; first < len(values); first += int(v.SY) {
+			column := values[first:][:v.SY]
+			off := at(first) - float64(column[0])
+			for y, one := range column {
+				column[y] = float32(float64(one) + off)
+			}
+		}
+		near = 1.0 / 3
+	}
 	for i, one := range values {
-		if all := float64(one) * 10000; math.Abs(all-math.Round(all)) < nearWhole {
-			column, y := int32(i)/v.SY, int32(i)%v.SY
-			values[i] = float32(precise(v.X+column/v.SZ*v.DX, v.Y+y*v.DY, v.Z+column%v.SZ*v.DZ))
+		if all := float64(one) * 10000; math.Abs(all-math.Round(all)) < near*rounds(float64(one)) {
+			values[i] = float32(at(i))
 		}
 	}
 }
@@ -78,11 +103,11 @@ func (p *Points) settle(part int, v *noise.Volume, values []float32) {
 // Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
 // near biomes, so the order counts: x, then y, then z.
 func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
-	p.look(c, noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}, out)
+	p.look(c, noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}, height>>2, out)
 }
 
-// look does that for any box of cells.
-func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
+// look does that for any box of cells, for so many layers after the other.
+func (p *Points) look(c *density.Context, v noise.Volume, layers int32, out []uint16) {
 	flat := v
 	flat.SY = 1
 	columns := true // only the depth depends on the height
@@ -112,14 +137,16 @@ func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
 		s.cells(p.Tree, &values, &v)
 	}
 	last := int32(-1)
-	for x := range v.SX {
-		for y := range v.SY {
-			for z := range v.SZ {
-				at := v.Index(x, y, z)
-				if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
-					last = f.point
+	for from := int32(0); from < v.SY; from += layers {
+		for x := range v.SX {
+			for y := from; y < min(from+layers, v.SY); y++ {
+				for z := range v.SZ {
+					at := v.Index(x, y, z)
+					if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
+						last = f.point
+					}
+					out[at] = p.Biomes[last]
 				}
-				out[at] = p.Biomes[last]
 			}
 		}
 	}

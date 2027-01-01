@@ -7,8 +7,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 )
 
-// Apart finds biomes as the versions before 26.4 do. There every chunk looks up its own cells only, by x, then y, then z, and takes those around it from its neighbours. That decides
-// between equally near biomes: of all orders and ways to forget the last find, only this one is right for all of 784 chunks of 26.3 (TestOlderGround), where five had others with Points.
+// Apart finds biomes as the versions before 26.4 do. There every chunk looks up its own cells only, one section of 16 blocks after the other from below, in each by x, then y, then z,
+// and takes those around it from its neighbours. That decides between equally near biomes. TestParting has the chunks in which other orders find others: of 660 such cells of 26.3 and
+// 591 of 26.2 this one has none wrong, and the next best 69 and 64.
 type Apart struct {
 	*Points
 
@@ -44,7 +45,7 @@ func (p *Apart) chunk(c *density.Context, cx, cz, bottom, tall int32) []uint16 {
 		return k.biomes
 	}
 	k := &apartCells{cx, cz, make([]uint16, 16*tall)}
-	p.look(c, noise.Volume{X: cx << 4, Y: bottom, Z: cz << 4, SX: 4, SY: tall, SZ: 4, DX: 4, DY: 4, DZ: 4}, k.biomes)
+	p.look(c, noise.Volume{X: cx << 4, Y: bottom, Z: cz << 4, SX: 4, SY: tall, SZ: 4, DX: 4, DY: 4, DZ: 4}, 4, k.biomes)
 	at.Store(k)
 	return k.biomes
 }
