@@ -173,7 +173,7 @@ func TestSettingsInAFileThatCannotBeReplaced(t *testing.T) {
 // FuzzKeep changes a setting in a file that somebody has written by hand. The others keep their values.
 func FuzzKeep(f *testing.F) {
 	f.Add("#Mine\nmotd = Hi \\\n  there\nwhite-list=false\n\nzz=\\u00e9\n", "white-list", "true")
-	f.Add("motd=x\\", "white-list", " a\\\nb=c")
+	f.Add("motd=x\\", "white-list", "a\\\nb=c")
 	f.Add("a=b\r\nc\\\r\n=d", "c", "")
 	f.Fuzz(func(t *testing.T, file, name, value string) {
 		if name == "" || strings.ContainsAny(name, " \t\r\n\f\\:=#!\ufeff") || !utf8.ValidString(name) || !utf8.ValidString(value) || strings.Trim(value, " \t\f") != value {

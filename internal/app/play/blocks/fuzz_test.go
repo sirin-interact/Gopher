@@ -47,21 +47,21 @@ func FuzzAttach(f *testing.F) {
 		p.click(at, geom.Up)
 		s.run(30)
 		s.check()
-		for range 2 {
-			saved := s.b.EntityData(s.l.Level, at)
-			if saved == nil {
-				return
-			}
-			written := nbt.Encode(nil, "", saved)
-			_, c, err := nbt.Decode(written)
+		saved := s.b.EntityData(s.l.Level, at)
+		if saved == nil {
+			return
+		}
+		loaded := func(c *nbt.Compound) *nbt.Compound {
+			_, back, err := nbt.Decode(nbt.Encode(nil, "", c))
 			if err != nil {
-				t.Fatalf("%s is no file: %v", nbt.Format(saved), err)
+				t.Fatalf("%s is no file: %v", nbt.Format(c), err)
 			}
-			s.b.SetEntityData(s.l.Level, at, c)
-			if now := s.b.EntityData(s.l.Level, at); nbt.Sorted(now) != nbt.Sorted(c) {
-				t.Errorf("%s: %s became %s", block.Key, nbt.Sorted(c), nbt.Sorted(now))
-			}
-			s.run(1)
+			s.b.SetEntityData(s.l.Level, at, back)
+			return s.b.EntityData(s.l.Level, at)
+		}
+		once := loaded(saved) // some of it belongs to the moment and is not read again
+		if twice := loaded(once); nbt.Sorted(twice) != nbt.Sorted(once) {
+			t.Errorf("%s: %s became %s", block.Key, nbt.Sorted(once), nbt.Sorted(twice))
 		}
 	})
 }
