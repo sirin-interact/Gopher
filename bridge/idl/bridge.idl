@@ -807,14 +807,16 @@ event 96 ItemSpawn main cancel E2 { id entity; at Loc; it item; }
 event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; action u8; hotbar i8; }
 event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; mut use u8; }
 event 99 PlayerItemConsume main cancel E2 { p player; mut it item; hand u8; mut left opt<item>; }
-event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; }
+// A portal is looked for within search blocks, and the ground for a new one within reach blocks.
+event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; mut reach i32; }
 event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
 event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
 event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
 // client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
 event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
-event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; gateway bool; }
+// Something goes through a portal, which may be one of the End, or is sent elsewhere. Only the portals of the nether have the last two and search.
+event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; gateway bool; end bool; mut create bool; mut reach i32; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
 // The last two count for the next offers of the same window: from how many levels on it refuses, and whether enchantments may get any level.
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; mut materials i32; mut most i32; mut beyond bool; }

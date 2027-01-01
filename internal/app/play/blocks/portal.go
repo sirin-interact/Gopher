@@ -354,12 +354,16 @@ func (b *Blocks) PortalAt(l *tick.Level, at geom.BlockPos) (corner geom.BlockPos
 }
 
 const (
-	platformRoom = 4 // blocks that a portal without ground stays below the highest place
+	platformRoom = 4   // blocks that a portal without ground stays below the highest place
+	widestReach  = 128 // blocks to each side, more would hold up the server
 )
 
-// MakePortal builds a nether portal near a place: on free ground, or on a platform of its own when there is none. It
+// PortalReach returns how many blocks from a place the ground for a new portal may be.
+func (b *Blocks) PortalReach(l *tick.Level) int32 { return b.of(l).settings.PortalReach }
+
+// MakePortal builds a nether portal near a place: on free ground within reach, or on a platform of its own when there is none. It
 // returns the lowest block of the portal.
-func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.BlockPos, bool) {
+func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach int32) (geom.BlockPos, bool) {
 	lvl := b.of(l)
 	if b.known.portal == block.Air || b.known.obsidian == block.Air {
 		return near, false
@@ -376,7 +380,7 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 	near.Y = min(max(near.Y, low), high)
 	var changes []Change
 	put := func(p pos, s state) { changes = append(changes, Change{Pos: p, State: s}) }
-	site, found := lvl.portalSite(near, along, low, high)
+	site, found := lvl.portalSite(near, along, low, high, min(reach, widestReach))
 	if !found {
 		site = near
 		site.Y = min(max(near.Y, 70), high-platformRoom)
@@ -411,11 +415,11 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 }
 
 // portalSite looks for the closest ground with room for a portal, and rather one where a player can also step out.
-func (l *level) portalSite(near pos, along face, low, high int32) (site pos, found bool) {
+func (l *level) portalSite(near pos, along face, low, high, reach int32) (site pos, found bool) {
 	best := [2]int64{-1, -1}
 	var sites [2]pos
-	for x := -l.settings.PortalReach; x <= l.settings.PortalReach; x++ {
-		for z := -l.settings.PortalReach; z <= l.settings.PortalReach; z++ {
+	for x := -reach; x <= reach; x++ {
+		for z := -reach; z <= reach; z++ {
 			c := l.world.Column(block.Add(near, x, 0, z).Chunk())
 			if c == nil {
 				continue
