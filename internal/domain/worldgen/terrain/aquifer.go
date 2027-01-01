@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -350,13 +351,15 @@ func (f *fluids) find(x, y, z int32) fluid {
 
 // excluded reports whether a place is where no aquifer may be.
 func (f *fluids) excluded(x, y, z int32) bool {
-	here := f.r.exclusion.At(x, y, z) > 0
+	here := f.r.exclusion.IsPositive(x, y, z)
 	if f.w.near == 0 || (x|z)&3 == 0 {
 		return here
 	}
 	// The versions before 26.3 know the shape of the land only at every fourth block of the chunk that they make, up to the first one behind it. Everywhere else they compute it for
 	// the block itself: of 67 million blocks none is wrong so, 211 without that first one and 66 with a second. So the same spot may have a fluid for one chunk and none for its neighbour.
-	corner := f.r.exclusion.At(x&^3, y, z&^3) > 0
+	var at [1]float32 // the shape of the land at the corner is known already, and Fill finds it
+	f.r.exclusion.Fill(f.context, noise.Volume{X: x &^ 3, Y: y, Z: z &^ 3, SX: 1, SY: 1, SZ: 1, DX: 4, DY: 1, DZ: 4}, at[:])
+	corner := at[0] > 0
 	if corner == here {
 		return here
 	}

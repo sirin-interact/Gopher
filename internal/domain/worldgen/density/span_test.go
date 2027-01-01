@@ -1,10 +1,13 @@
 package density
 
 import (
+	"encoding/json"
 	"math"
+	"path/filepath"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/oracle"
 )
 
 // TestOpen compares the ground of whole chunks with what Open and BeginBelow say about it.
@@ -66,5 +69,46 @@ func (everywhere) Near(*noise.Volume) bool { return true }
 func (everywhere) Fill(_ *noise.Volume, out []float32) {
 	for i := range out {
 		out[i] = 1
+	}
+}
+
+// TestByLayers compares the part of the ground that chooses between the land and its caves with the value of each place, which takes no shorter way.
+func TestByLayers(t *testing.T) {
+	files := Dir(filepath.Join(oracle.Dir(t), "26.4.1"))
+	raw, err := files.JSON("density_function", "minecraft:overworld/final_density")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"left", "left", "input", "input", "left", "input", "second", "second"} { // down to the choice
+		var f map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &f); err != nil || f[name] == nil {
+			t.Fatalf("no %s: %v", name, err)
+		}
+		raw = f[name]
+	}
+	f, err := NewBuilder(Config{Seed: 1234, Files: files}).Function(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.node.(*rangeChoice); !ok {
+		t.Fatalf("%T is no choice", f.node)
+	}
+	c, parts := &Context{}, map[int32]bool{}
+	for _, at := range [][2]int32{{3, -7}, {-1000, 5}, {64, 64}, {-800, 2100}, {931, -830}, {-1024, -1527}} {
+		v := noise.Volume{X: at[0] << 4, Y: -64, Z: at[1] << 4, SX: 5, SY: 49, SZ: 5, DX: 4, DY: 8, DZ: 4}
+		out := make([]float32, v.Len())
+		c.Reset()
+		f.Fill(c, v, out)
+		each(v, func(i int, x, y, z int32) {
+			if want := f.At(x, y, z); math.Float32bits(out[i]) != math.Float32bits(want) {
+				t.Fatalf("%v at %d %d %d, want %v", out[i], x, y, z, want)
+			}
+		})
+		for k := range c.known {
+			parts[k.v.SY] = true
+		}
+	}
+	if len(parts) < 4 {
+		t.Errorf("all heights were computed together: %v", parts)
 	}
 }
