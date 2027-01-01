@@ -409,6 +409,22 @@ func TestBeingsAreNoWalls(t *testing.T) {
 	}
 }
 
+// TestCartsThatRestBesideACollision: those who hear of a boat at a wall need not know anything about other vehicles.
+func TestCartsThatRestBesideACollision(t *testing.T) {
+	b, x := newMeadow(t, nil), &hearsWalls{}
+	b.env.Listener, b.Entities.hears = x, Bumps
+	b.blocks.Fill(-20, 64, 8, 20, 64, 8, "stone")
+	b.launch("chest_minecart", 10.5, 64, 0.5)
+	b.SetVelocity(b.launch("oak_boat", 0.5, 64, 7), geom.Vec3{Z: 0.3})
+	for range 8 {
+		b.pass(1)
+		b.tickVehicles(nil)
+	}
+	if x.n == 0 {
+		t.Error("nobody has heard of the wall")
+	}
+}
+
 // TestHeldVessels: one that a plugin moves is where the plugin has put it, and is not pushed.
 func TestHeldVessels(t *testing.T) {
 	b := newMeadow(t, nil)

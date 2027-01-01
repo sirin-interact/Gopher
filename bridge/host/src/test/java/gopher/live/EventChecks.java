@@ -87,6 +87,7 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
@@ -622,6 +623,21 @@ final class EventChecks {
         }
         same(false, core.wants(Events.EntityAirChange.NUMBER));
         same(false, core.wants(Events.VehicleEntityCollision.NUMBER));
+    }
+
+    /** Skript registers one executor for a whole list, under the first event that a script needs. */
+    public static void anExecutorOfAPluginGetsTheWholeList() {
+        Listener listener = new Listener() {};
+        try {
+            Bukkit.getPluginManager().registerEvent(FurnaceExtractEvent.class, listener, EventPriority.NORMAL, (own, event) -> {}, Anybody.PLUGIN);
+            ticks(1);
+            same(true, core.wants(Events.FurnaceExtract.NUMBER));
+            same(true, core.wants(Events.BlockBreak.NUMBER));
+        } finally {
+            HandlerList.unregisterAll(listener);
+            ticks(1);
+        }
+        same(false, core.wants(Events.FurnaceExtract.NUMBER));
     }
 
     public static void aListenerForAllCollisionsGetsBothKinds() {

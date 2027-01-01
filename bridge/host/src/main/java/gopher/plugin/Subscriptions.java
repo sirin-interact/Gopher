@@ -19,11 +19,11 @@ public final class Subscriptions {
     }
 
     // Siblings such as the two vehicle collisions share a HandlerList. A feed may include subclasses
-    // (e.g. damage by an entity), and a listener registered directly on the list has no known type.
+    // (e.g. damage by an entity). Whoever registers directly on the list or brings an executor may want all of it.
     private record Feed(Class<? extends Event> type, HandlerList handlers) {
         boolean hasListener() {
             for (RegisteredListener listener : handlers.getRegisteredListeners()) {
-                if (!(listener instanceof HostListener own) || own.event.isAssignableFrom(type)
+                if (!(listener instanceof HostListener own) || !own.isPicky || own.event.isAssignableFrom(type)
                         || type.isAssignableFrom(own.event)) {
                     return true;
                 }

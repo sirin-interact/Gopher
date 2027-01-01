@@ -1065,7 +1065,7 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 				continue
 			}
 			if !all && !v.hull().bumps.hit {
-				if c, ok := e.Logic.(*Cart); !ok || len(c.met) == 0 {
+				if c, ok := e.Logic.(*Cart); !ok || c.glide == nil || len(c.met) == 0 {
 					continue
 				}
 			}
