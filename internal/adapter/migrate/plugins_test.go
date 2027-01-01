@@ -1,14 +1,19 @@
 package migrate
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/binary"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/mem/memtest"
 )
 
 // classFile returns the part of a class file that names what it refers to.
@@ -181,4 +186,33 @@ func TestKeepSettings(t *testing.T) {
 	if len(kept) != 4 || kept["server.properties"] != "motd=before\n" || kept["other.properties"] != "motd=elsewhere\n" || kept["config/paper-global.yml"] == "" {
 		t.Errorf("got %v", kept)
 	}
+}
+
+// FuzzInspectPlugin reads files that are called plugins. What they claim about their size costs no memory.
+func FuzzInspectPlugin(f *testing.F) {
+	pack := func(files map[string][]byte) []byte {
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			w, err := z.Create(name)
+			must(f, err)
+			_, err = w.Write(files[name])
+			must(f, err)
+		}
+		must(f, z.Close())
+		return b.Bytes()
+	}
+	class := classFile([]string{"net/minecraft/A"}, []string{"b"})
+	library := pack(map[string][]byte{"a.class": class})
+	f.Add(pack(map[string][]byte{"plugin.yml": []byte("name: A\nversion: 1.0\ndepend: [B, C]\n"), "me/A.class": class, "lib/b.jar": library}))
+	f.Add(pack(map[string][]byte{"paper-plugin.yml": []byte("{name: &a A, version: *a, dependencies: {server: {B: {required: false}, C: }}}")}))
+	f.Add(library)
+	f.Fuzz(func(t *testing.T, file []byte) {
+		name := filepath.Join(t.TempDir(), "a.jar")
+		must(t, os.WriteFile(name, file, 0o644))
+		taken := memtest.Taken(func() { inspectPlugin(t.Context(), name) })
+		if z, err := zip.NewReader(bytes.NewReader(file), int64(len(file))); err == nil && taken > uint64(len(z.File)+1)*8<<20+2000*uint64(len(file)) {
+			t.Errorf("%d bytes for a file of %d with %d entries", taken, len(file), len(z.File))
+		}
+	})
 }

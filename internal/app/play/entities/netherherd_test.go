@@ -7,6 +7,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // netherRoots takes the legs of somebody away, but not its will.
@@ -244,6 +246,72 @@ func TestHoglinHerdGoesBySight(t *testing.T) {
 		b.blocks.Fill(-9, 64, -2, 9, 68, -2, "stone")
 		hoglinHasStruck(b.Entities, e, m, &deed{other: piglin.ID})
 		equal(t, "it runs from two behind a wall", m.Nature.(*Hoglin).runs > 0, false)
+	})
+}
+
+// netherGlances counts how often somebody looks out of the block where its eyes are.
+type netherGlances struct {
+	world.Blocks
+	eyes geom.BlockPos
+	n    int
+}
+
+func (x *netherGlances) Get(p geom.BlockPos) (registry.State, bool) {
+	if p == x.eyes {
+		x.n++
+	}
+	return x.Blocks.Get(p)
+}
+
+// TestHoglinsLookOnlyWhereItMatters has a herd in which everybody calls all others with each blow.
+func TestHoglinsLookOnlyWhereItMatters(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		const mates = 8
+		foe, f := b.put("cow", 0.5, 64, 6.5)
+		f.Still = true
+		e, m := b.put("hoglin", 0.5, 64, 0.5)
+		b.netherRoots(m)
+		var herd []*entity.Entity
+		for i := range mates {
+			o, x := b.put("hoglin", float64(i)*2-7.5, 64, -3.5)
+			b.netherRoots(x)
+			herd = append(herd, o)
+		}
+		b.pass(2)
+		r := b.roomOf(e)
+		eyes := e.Body.Pos
+		eyes.Y += float64(b.eye(e))
+		look := &netherGlances{Blocks: r.space.Blocks, eyes: blockAt(eyes)}
+		r.space.Blocks = look
+		count := func(what string, want int, does func()) {
+			t.Helper()
+			look.n = 0
+			does()
+			equal(t, "looks "+what, look.n, want)
+		}
+		calls := func() { b.hoglinsJoin(r, e, foe) }
+		all := func(does func(m *Mob)) {
+			for _, o := range herd {
+				does(o.Logic.(*Mob))
+			}
+		}
+		all(func(m *Mob) { m.Nature.(*Hoglin).calm = hoglinCalm })
+		count("for those at a fungus", 0, calls)
+		all(func(m *Mob) { m.Nature.(*Hoglin).calm = 0 })
+		count("for those that come", mates, calls)
+		count("for those that have come", 0, calls)
+		closer, c := b.put("cow", 0.5, 64, -5.5)
+		c.Still = true
+		all(func(m *Mob) { m.mind.target = closer.ID })
+		count("for those with a closer foe", 0, calls)
+		_, p, _ := b.netherPiglin(0.5, 3.5)
+		p.Still = true
+		count("at a single piglin", 1, func() { equal(t, "outnumbered by one", b.hoglinOutnumbered(r, e), false) })
+		for i := range 2 {
+			_, p, _ := b.netherPiglin(float64(i)*2+2.5, 3.5)
+			p.Still = true
+		}
+		count("at three piglins and as many as needed of its own", 3+2, func() { equal(t, "outnumbered by three", b.hoglinOutnumbered(r, e), false) })
 	})
 }
 

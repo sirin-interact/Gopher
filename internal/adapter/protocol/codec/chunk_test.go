@@ -455,6 +455,29 @@ func TestChunkDoesNotAllocate(t *testing.T) {
 	}
 }
 
+// TestSizeOfAChunk keeps the packets of a land as in the game as small as they are, before and after the compression.
+func TestSizeOfAChunk(t *testing.T) {
+	const most, packed = 74_000, 40_000
+	f, err := frame.NewFramer(1, 1, 256, func(int) *buf.Frame { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range releases {
+		m := newMemory()
+		packet, err := chunkCodec(t, m, r, 68).AppendChunk(nil, terrain(m, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		framed, err := f.Append(0, nil, packet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(packet) > most || len(framed) > packed {
+			t.Errorf("%s: a chunk has %d bytes and %d compressed, more than %d and %d", r.name, len(packet), len(framed), most, packed)
+		}
+	}
+}
+
 func BenchmarkChunk(b *testing.B) {
 	for _, r := range []release{releases[0], latest} {
 		m := newMemory()

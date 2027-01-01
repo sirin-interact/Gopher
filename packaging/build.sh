@@ -20,6 +20,8 @@ cp bridge/host/build/libs/gopher-host.jar cmd/gopher/
 # and in the game, so the compiler must not use that (qn: quietly never).
 rounding=-gcflags=all=-d=fmahash=qn
 
+most=50000000 # bytes of a program; raise it only when what makes it larger is worth the download
+
 rm -rf dist
 mkdir dist
 for target in linux/amd64 linux/arm64 windows/amd64 darwin/arm64; do
@@ -29,6 +31,11 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/arm64; do
   GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -tags release "$rounding" \
     -ldflags "-s -w -X github.com/sirin-interact/gopher/internal/platform/buildinfo.Version=$version" \
     -o "dist/gopher-$os-$arch$suffix" ./cmd/gopher
+  size=$(wc -c <"dist/gopher-$os-$arch$suffix")
+  if ((size > most)); then
+    echo "gopher-$os-$arch$suffix has $size bytes, more than $most" >&2
+    exit 1
+  fi
 done
 
 notice() {
