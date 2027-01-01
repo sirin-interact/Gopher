@@ -1,10 +1,13 @@
 package game
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -15,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
 
 // trace is what a tick has made of a player.
@@ -31,7 +35,11 @@ type trace struct {
 func strolled(t *testing.T, followed bool, seed uint64) (list []trace) {
 	d := newDisk(testData())
 	var r *rig
-	if change := func(o *Options) { o.Sessions = session.Settings{Max: 20, View: 3, Simulation: 2} }; followed {
+	var now atomic.Int64 // goes with the ticks of the script, because whoever stands still for a while may go farther afterwards
+	if change := func(o *Options) {
+		o.Sessions = session.Settings{Max: 20, View: 3, Simulation: 2}
+		o.Clock = func() time.Duration { return cmp.Or(time.Duration(now.Load()), clock.Now()) }
+	}; followed {
 		h := &host{own: "greet"}
 		r = startWithHost(t, d, h, change)
 		h.On(event.KindPlayerMove, func(event.Event) {})
@@ -67,6 +75,8 @@ func strolled(t *testing.T, followed bool, seed uint64) (list []trace) {
 		}
 		n := 0
 		r.server.Engine().AddInput(system{"script", func(*tick.Tick) {
+			now.CompareAndSwap(0, int64(clock.Now()))
+			now.Add(int64(time.Second / 20))
 			if n > ticks {
 				return
 			}
