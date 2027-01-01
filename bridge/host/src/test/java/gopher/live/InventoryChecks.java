@@ -27,6 +27,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -42,8 +44,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.InventoryType.SlotType;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -149,6 +153,36 @@ final class InventoryChecks {
                 }
             }
         }
+    }
+
+    /** Plugins may still change what somebody has after the quit. */
+    public static void theOwnInventoryClosesBehindTheQuit() {
+        Player paula = player("Paula");
+        paula.getInventory().setItem(3, stones(5));
+        BossBar bar = BossBar.bossBar(Component.text("Arena"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        List<String> heard = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerQuitEvent event) {
+                heard.add("quit");
+            }
+
+            @EventHandler
+            void on(InventoryCloseEvent event) {
+                heard.add(event.getReason() + " " + event.getInventory().getType());
+                event.getPlayer().getInventory().clear();
+                event.getPlayer().showBossBar(bar);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        try {
+            core.quit(paula.getEntityId());
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("quit", "DISCONNECT CRAFTING"), heard);
+        holds(paula.getInventory().isEmpty(), "the stones do not come back");
+        holds(!bar.viewers().iterator().hasNext(), "nobody is there to see the bar");
     }
 
     public static void theEndOfAPlayerInventory() {

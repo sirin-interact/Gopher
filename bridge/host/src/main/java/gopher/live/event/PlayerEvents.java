@@ -168,6 +168,11 @@ final class PlayerEvents {
             e.message(Wire.text(event.quitMessage()));
         }
         LoginEvents.closed(player);
+        left(player);
+    }
+
+    /** Keeps what plugins may still ask for once the player has gone, and takes the bars away. */
+    static void left(HostPlayer player) {
         player.remember();
         Bars.left(player);
     }
