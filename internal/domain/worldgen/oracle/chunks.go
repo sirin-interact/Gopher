@@ -18,6 +18,7 @@ type Chunk struct {
 	X, Z   int32
 	Bottom int32
 	States []uint16 // by y, z and x from the lowest block, in the numbers of States
+	Biomes []uint16 // of cubes of four blocks, by y, z and x
 }
 
 // At returns a state by the place inside the chunk and the height in the world.
@@ -35,7 +36,7 @@ func Chunks(tb testing.TB, name string) []*Chunk {
 // Clone takes a chunk with states of its own, as Each gives the states of one
 // chunk for the next one.
 func (c *Chunk) Clone() *Chunk {
-	return &Chunk{X: c.X, Z: c.Z, Bottom: c.Bottom, States: slices.Clone(c.States)}
+	return &Chunk{X: c.X, Z: c.Z, Bottom: c.Bottom, States: slices.Clone(c.States), Biomes: slices.Clone(c.Biomes)}
 }
 
 // Each gives every chunk of one file to do, one after the other, in the order
@@ -81,13 +82,16 @@ func each(path string, do func(c *Chunk)) error {
 		if n > len(states) {
 			states = make([]uint16, n)
 		}
-		c.States = states[:n]
+		c.States, c.Biomes = states[:n], c.Biomes[:0]
 		for i := range int(head[1]) {
 			if _, err := io.ReadFull(r, section); err != nil {
 				return err
 			}
 			for k := range 4096 {
 				c.States[i*4096+k] = binary.BigEndian.Uint16(section[2*k:])
+			}
+			for k := 4096; k < 4096+64; k++ {
+				c.Biomes = append(c.Biomes, binary.BigEndian.Uint16(section[2*k:]))
 			}
 		}
 		do(&c)

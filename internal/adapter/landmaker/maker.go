@@ -77,12 +77,30 @@ func (m *Maker) Register(d *world.Dimension, generator *nbt.Compound, seed int64
 		return errors.New("worldgen: there is no dimension to register")
 	}
 	settings, biomes, why := readGenerator(generator)
+	if why == "" {
+		why = uncompared(m.data.Version.Name, settings, structures)
+	}
 	if why != "" {
 		m.Drop(d.Key)
 		m.log("%s: the other generator makes the land: %s", d.Key, why)
 		return nil
 	}
 	return m.register(d.Key, dimensionOptions(m.data, seed, settings, biomes, d.MinY, d.Height(), structures))
+}
+
+// uncompared says why the land of a version cannot be trusted yet, or nothing when it was compared with the game block by block. Of the older versions that is the
+// end without its cities.
+func uncompared(version, settings string, structures bool) string {
+	switch version {
+	case "26.3", "26.2", "26.1.2", "1.21.11":
+		if settings != "minecraft:end" {
+			return "nobody has compared the noise settings " + settings + " of " + version + " with the game yet"
+		}
+		if structures {
+			return "nobody has compared the structures of " + version + " with the game yet"
+		}
+	}
+	return ""
 }
 
 // readGenerator reads what one dimension is made of out of the settings of its generator, as dimensionOptions makes the same

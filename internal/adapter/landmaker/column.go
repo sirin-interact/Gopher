@@ -29,17 +29,16 @@ func column(d *world.Dimension, data *registry.Data, c *feature.Chunk) (*world.C
 }
 
 func fill(d *world.Dimension, col *world.Column, c *feature.Chunk) error {
-	var cells [world.Volume / 64]uint16
 	for i := range int(d.Sections) {
 		blocks, biomes := (*[world.Volume]uint16)(c.States[i<<12:]), c.Biomes[i<<12:(i+1)<<12]
 		if err := col.Fill(i+1, blocks); err != nil {
 			return fmt.Errorf("blocks of section %d: %w", i+1, err)
 		}
-		if d.BiomeSize() < world.Volume { // these versions keep one biome for each cube of four blocks: that of its lowest corner
-			for k := range cells {
-				cells[k] = biomes[(k>>4)<<10|(k>>2&3)<<6|(k&3)<<2]
+		if d.BiomeSize() < world.Volume { // these versions keep one biome for each cube of four blocks
+			if len(c.Cubes) != len(c.States)>>6 {
+				return fmt.Errorf("the chunk has the biomes of %d cubes, want %d", len(c.Cubes), len(c.States)>>6)
 			}
-			biomes = cells[:]
+			biomes = c.Cubes[i<<6 : (i+1)<<6]
 		}
 		if err := col.FillBiomes(i+1, biomes); err != nil {
 			return fmt.Errorf("biomes of section %d: %w", i+1, err)

@@ -90,6 +90,17 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	return g
 }
 
+// Cubes returns the biome of each cube of four blocks of the chunk that was made last, by y, z and x. Versions before 26.4 keep these in place of one for each block.
+func (m *Maker) Cubes() []uint16 {
+	high := m.d.Height >> 2
+	cubes := make([]uint16, high<<4)
+	for i := range cubes {
+		i := int32(i)
+		cubes[i] = m.cells[climate.Index(i&3+climate.Around, i>>4, i>>2&3+climate.Around, m.d.Height)]
+	}
+	return cubes
+}
+
 // stone fills the chunk with stone, fluids and air.
 func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 	d, g := m.d, m.ground

@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/older"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/terrain"
 )
@@ -44,6 +45,7 @@ type Generator struct {
 	ground *terrain.Dimension
 	plan   *feature.Plan
 	biomes []biome // by number
+	cubes  bool    // chunks keep the biomes of cubes of four blocks
 
 	planner *building.Planner // nil without structures
 	starts  [startsWide * startsWide]atomic.Pointer[begun]
@@ -107,8 +109,19 @@ func (p Palette) State(name string, properties map[string]string) (uint16, bool)
 // New reads everything that a dimension needs. An error that wraps feature.ErrUnsupported means that its land has something this package
 // cannot make yet.
 func New(o Options) (*Generator, error) {
+	g, err := open(o)
+	if errors.Is(err, older.ErrUnsupported) {
+		err = fmt.Errorf("%w: %w", feature.ErrUnsupported, err)
+	}
+	return g, err
+}
+
+func open(o Options) (*Generator, error) {
 	facts, err := feature.NewFacts(o.Data)
 	if err != nil {
+		return nil, err
+	}
+	if o.Files, err = older.Open(o.Files, o.Settings); err != nil {
 		return nil, err
 	}
 	w, err := terrain.Open(o.Seed, o.Settings, o.Files, Palette{facts})
@@ -119,7 +132,7 @@ func New(o Options) (*Generator, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Generator{o: o, facts: facts}
+	g := &Generator{o: o, facts: facts, cubes: older.Is(o.Files)}
 	reg := o.Data.Reg[biomes]
 	g.biomes = make([]biome, len(reg.Keys))
 	all := make([]string, len(reg.Keys))
@@ -338,6 +351,9 @@ func (m *Maker) Ground(x, z int32) *feature.Chunk {
 	}
 	made := m.ground.Make(x, z, beard)
 	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes}
+	if m.g.cubes {
+		c.Cubes = m.ground.Cubes()
+	}
 	m.g.facts.Measure(c, m.g.o.Bottom)
 	return c
 }

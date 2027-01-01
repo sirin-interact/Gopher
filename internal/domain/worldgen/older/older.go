@@ -63,6 +63,9 @@ type files struct {
 	legacy     bool
 }
 
+// Is reports whether Open found files of a version before 26.4.
+func Is(f Files) bool { _, ok := f.(*files); return ok }
+
 // Doubles reports whether the game computes the density of the ground with doubles in the version of these files. 26.3 was the first that did not.
 func (f *files) Doubles() bool { return f.form == first }
 

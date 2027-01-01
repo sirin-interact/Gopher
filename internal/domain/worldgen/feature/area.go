@@ -32,6 +32,7 @@ type Chunk struct {
 	X, Z    int32
 	States  []State  // by y, z and x from the lowest block
 	Biomes  []uint16 // of each block, in the same order
+	Cubes   []uint16 // the biome of each cube of four blocks for versions that keep no more, by y, z and x, or nil
 	Heights [maps][256]int32
 	Tiles   []Tile
 	Ticks   []Tick

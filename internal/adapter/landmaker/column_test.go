@@ -75,6 +75,9 @@ func testChunk(sections int, r *rand.Rand) *feature.Chunk {
 			c.States[i] = uint16(r.IntN(4))
 		}
 		c.Biomes[i] = uint16(i>>10&3+i>>6&3+i>>2&3) % 3 // the same in each cube of four
+		if i&0x333 == 0 {                               // the lowest corner of a cube
+			c.Cubes = append(c.Cubes, c.Biomes[i])
+		}
 	}
 	return c
 }
@@ -121,6 +124,16 @@ func TestColumnHasTheChunk(t *testing.T) {
 			}
 			col.Release()
 		}
+	}
+}
+
+// TestColumnWithoutCubes makes a column of a version that keeps the biomes of cubes from a chunk that has none.
+func TestColumnWithoutCubes(t *testing.T) {
+	data := testRegistry(64)
+	c := testChunk(6, rand.New(rand.NewPCG(1, 2)))
+	c.Cubes = nil
+	if _, _, err := column(testDim(t, data, -32, 6), data, c); err == nil {
+		t.Error("a chunk without the biomes of cubes became a column")
 	}
 }
 

@@ -272,6 +272,21 @@ func TestRegisterOfTheThreeUsualLand(t *testing.T) {
 	}
 }
 
+// TestUncompared lists the land of older versions that the server may make itself.
+func TestUncompared(t *testing.T) {
+	for _, c := range []struct {
+		version, settings string
+		structures, ok    bool
+	}{
+		{"26.4.1", "minecraft:overworld", true, true}, {"26.3", "minecraft:end", false, true}, {"1.21.11", "minecraft:end", false, true},
+		{"26.2", "minecraft:end", true, false}, {"26.1.2", "minecraft:nether", false, false}, {"26.3", "minecraft:overworld", false, false},
+	} {
+		if why := uncompared(c.version, c.settings, c.structures); (why == "") != c.ok {
+			t.Errorf("%+v: %q", c, why)
+		}
+	}
+}
+
 // TestRegisterOfWhatGoDoesNotMake leaves the flat land, the other settings and the other biome sources to the other generator, and
 // says of each of them one line that says why.
 func TestRegisterOfWhatGoDoesNotMake(t *testing.T) {
