@@ -194,6 +194,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 		s.douse(r, e, x, wet, src)
 		s.dampen(r, e, x)
 	} else if s.env.Listener.Splashing(e, wet) {
+		s.doser = e
 		for _, w := range wet {
 			for _, x := range list {
 				if s.in(r, w.Entity) && w.Share > 0 {
@@ -201,6 +202,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 				}
 			}
 		}
+		s.doser = nil
 	}
 	s.happen(r.Level, blockAt(at), event, tint)
 	s.happen(r.Level, blockAt(at), strings.Replace(event, "PARTICLES", "SOUND", 1), 0) // versions that lack it play the sound themselves
@@ -470,6 +472,8 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 		return
 	}
 	by := r.owner(&c.shooter, c.Owner)
+	s.doser = e
+	defer func() { s.doser = nil }()
 	for _, o := range s.env.Listener.Clouding(e, near) {
 		if !s.in(r, o) || !s.in(r, e) || c.Radius < cloudLeast {
 			return

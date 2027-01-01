@@ -865,7 +865,9 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	s.aftermath(o, src, x.Weapon)
 	if s.in(r, o) && x.flight.taints != nil {
+		s.doser = e
 		x.flight.taints(s, x, o, cmp.Or(by, e))
+		s.doser = nil
 	}
 	if !s.in(r, e) {
 		return

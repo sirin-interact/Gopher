@@ -53,6 +53,7 @@ const (
 type ailment struct {
 	Effect
 	behind *ailment
+	late   bool // its being has had its turn in this tick already
 }
 
 // remedy is what an effect does besides changing attributes.
@@ -258,6 +259,7 @@ func (s *Entities) AddEffect(e *entity.Entity, x Effect, why Dose, by *entity.En
 	default:
 		x = now.Effect
 	}
+	l.ailment(x.ID).late = s.doser != nil && s.doser.ID > e.ID && !isPlayer(e)
 	s.applyEffect(e, l, x)
 	if x.ID == s.known.absorbing {
 		s.SetAbsorption(e, max(l.Absorption, burst*float32(x.Level+1)))
@@ -498,6 +500,9 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		}
 		x := l.ailment(id)
 		if x == nil {
+			continue
+		} else if x.late {
+			x.late = false
 			continue
 		}
 		count, rhythm := x.Ticks, int32(0)

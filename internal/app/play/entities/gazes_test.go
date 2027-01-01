@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // headsOf returns for how many of some ticks a being that stays where it is looks at a player, and for how many its head is aside without that.
@@ -75,6 +76,25 @@ func gazers(k *species) *species {
 	c.hunts, c.dreads = nil, ""
 	c.goals = slices.DeleteFunc(slices.Clone(c.goals), func(g goal) bool { return g.uses != looks })
 	return &c
+}
+
+// TestHeadsOfEndermites: after a look around it holds its head straight again, while the body of a zombie follows the head.
+func TestHeadsOfEndermites(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		for kind, straight := range map[string]bool{"endermite": true, "zombie": false} {
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			m.kind = gazers(m.kind)
+			m.kind.goals = nil
+			for range 15 {
+				m.mind.look, m.mind.looking, m.mind.turn = geom.Vec3{X: -3, Y: 64, Z: 0.5}, lookFor, headTurn
+				b.pass(1)
+			}
+			equal(t, kind+" looks aside", math.Round(float64(between180(e.Body.HeadYaw-e.Body.Rot.Yaw))), 90)
+			b.pass(bodyWaits + bodyTurns + 20)
+			equal(t, kind+" holds its head straight again", math.Abs(float64(between180(e.Body.HeadYaw-e.Body.Rot.Yaw))) < 1, straight)
+			b.exit(e, entity.Discarded)
+		}
+	})
 }
 
 // TestFirmBodies: the body of somebody who stands comes to where the head looks, that of firm ones only as far as the neck demands.
