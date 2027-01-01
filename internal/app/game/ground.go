@@ -2,7 +2,6 @@ package game
 
 import (
 	"errors"
-	"math"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -197,25 +196,6 @@ func (h heavens) DayTime(l *tick.Level) int64 {
 		return at.clockOf(at.clock).Ticks
 	}
 	return 0
-}
-
-const (
-	dayTicks    = 24000
-	mostDark    = 11
-	weatherDims = 5.0 / 16 // share of the light of the sky that rain takes away, and thunder once more
-)
-
-// darknessAt is what is missing of the light of the sky.
-func darknessAt(dayTime int64, wet, dark float32) uint8 {
-	day := float64((dayTime%dayTicks+dayTicks)%dayTicks)/dayTicks - 0.25 // 0 at noon
-	if day < 0 {
-		day++
-	}
-	// The sun moves faster at dawn and dusk than at noon and midnight.
-	turn := day + (0.5-math.Cos(day*math.Pi)/2-day)/3
-	light := 0.5 + 2*min(max(math.Cos(turn*2*math.Pi), -0.25), 0.25)
-	light *= (1 - float64(wet)*weatherDims) * (1 - float64(dark)*weatherDims)
-	return uint8((1 - light) * mostDark)
 }
 
 // thisTick is for the input phase, which comes before the simulation counts the tick.

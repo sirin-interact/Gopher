@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -17,11 +18,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -957,19 +960,55 @@ func testPrivateSky(t *testing.T, data *registry.Data, clock registry.ID) {
 	}
 }
 
-// People can sleep from a darkness of 4 on.
+// People can sleep from a darkness of 4 on, and monsters come. The hours are those of the day in the data files.
 func TestDarkness(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
 	for _, c := range []struct {
 		time      int64
 		wet, dark float32
 		want      uint8
-	}{{6000, 0, 0, 0}, {18000, 0, 0, 11}, {24000 + 6000, 0, 0, 0}, {-6000, 0, 0, 11}, {6000, 1, 0, 3}, {6000, 1, 1, 5}, {1000, 0, 0, 0},
-		{12540, 0, 0, 3}, {12541, 0, 0, 4}, {12008, 1, 0, 3}, {12009, 1, 0, 4},
+	}{{6000, 0, 0, 0}, {18000, 0, 0, 11}, {24000 + 6000, 0, 0, 0}, {-6000, 0, 0, 11}, {6000, 1, 0, 3}, {6000, 1, 1, 5}, {1000, 0, 0, 0}, {6000, 0.5, 0.5, 2}, {6000, 0, 1, 0},
+		{12522, 0, 0, 3}, {12523, 0, 0, 4}, {13669, 0, 0, 10}, {13670, 0, 0, 11}, {23477, 0, 0, 4}, {23478, 0, 0, 3}, {12001, 1, 0, 3}, {12002, 1, 0, 4},
 	} {
-		if got := darknessAt(c.time, c.wet, c.dark); got != c.want {
+		var got uint8
+		r.do(func() {
+			l := r.main()
+			was, sky := l.clocks[0].Ticks, l.sky
+			l.clocks[0].Ticks, l.sky.wet, l.sky.dark = c.time, c.wet, c.dark
+			got = r.darkness(l.level)
+			l.clocks[0].Ticks, l.sky = was, sky
+		})
+		if got != c.want {
 			t.Errorf("at %d with %v rain and %v thunder: %d, want %d", c.time, c.wet, c.dark, got, c.want)
 		}
 	}
+}
+
+type spotIn struct {
+	loot.World
+	level *tick.Level
+}
+
+func (s spotIn) Place() *tick.Level { return s.level }
+
+// Conditions of datapacks hear of rain as far as it has come.
+func TestAttributesInTheRain(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	r.do(func() {
+		l := r.main()
+		l.clocks[0].Ticks = 6000
+		for _, c := range []struct {
+			wet   float32
+			light float64
+			bees  bool
+		}{{0, 15, false}, {0.36, 13.7625, true}, {1, 11.5625, true}} {
+			l.sky.wet = c.wet
+			about := func(name key.Key) any { return facts{r.Game}.Attribute(spotIn{level: l.level}, geom.Vec3{Y: 64}, name) }
+			if light, _ := about("minecraft:gameplay/sky_light_level").(float64); math.Abs(light-c.light) > 0.00001 || about("minecraft:gameplay/bees_stay_in_hive") != c.bees {
+				t.Errorf("with %v rain: light %v, bees stay inside: %v", c.wet, light, about("minecraft:gameplay/bees_stay_in_hive"))
+			}
+		}
+	})
 }
 
 func TestEffects(t *testing.T) {
