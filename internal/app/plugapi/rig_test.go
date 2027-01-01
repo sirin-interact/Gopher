@@ -683,6 +683,7 @@ func (x *atlas) About(l *tick.Level) About {
 }
 
 func (x *atlas) Spawn(*tick.Level) (geom.BlockPos, geom.Rot) { return x.ether.spawn, x.info.SpawnRot }
+func (x *atlas) Seeking(*tick.Level) <-chan struct{}         { return nil }
 
 func (x *atlas) Reach(l *tick.Level) (view, simulation int32) { return x.sessions.Reach(l) }
 func (x *atlas) SetReach(l *tick.Level, view, simulation int32) {

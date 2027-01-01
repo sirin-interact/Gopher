@@ -215,6 +215,25 @@ func TestWhoeverNeedsASpawnWaits(t *testing.T) {
 	got.check(t)
 }
 
+// TestSpawnsAreNotGivenUp: others have found out that chunks take too long at the moment.
+func TestSpawnsAreNotGivenUp(t *testing.T) {
+	f := open(t)
+	h, got, slow := newHarbour(f), &results{}, make(chan struct{})
+	close(h.gate)
+	f.generator = h
+	f.disk.set(func() { f.disk.gate = slow })
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	f.overdue = [2]bool{true, true}
+	time.AfterFunc(briefly+briefly/4, func() { close(slow) })
+	x.Finish()
+	got.check(t)
+	select {
+	case <-x.Over():
+	default:
+		t.Error("nobody else hears that it is over")
+	}
+}
+
 // TestSpawnIsAskedForWithinItsSearch has a plugin that wants to know the spawn as soon as it hears of a chunk.
 func TestSpawnIsAskedForWithinItsSearch(t *testing.T) {
 	f := open(t)

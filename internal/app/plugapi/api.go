@@ -138,6 +138,8 @@ type Worlds interface {
 	About(*tick.Level) About
 	// Spawn waits for that of a new world, which may still be looked for.
 	Spawn(*tick.Level) (geom.BlockPos, geom.Rot)
+	// Seeking returns what is closed when that is known, nil when nobody looks for it.
+	Seeking(*tick.Level) <-chan struct{}
 	// Values returns what plugins keep with a world, nil when there is nothing.
 	Values(*tick.Level) *nbt.Compound
 	SetValues(*tick.Level, *nbt.Compound)

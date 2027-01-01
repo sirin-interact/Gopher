@@ -2,6 +2,7 @@ package chunks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -166,13 +167,14 @@ type Search struct {
 	err    error
 	near   *Ticket // for the chunks around the origin, nil before the first look
 	wanted int     // chunks that were left when one of them was asked for
+	over   chan struct{}
 }
 
 // SearchSpawn finds the place in a new world where the game would put its spawn, or only the height of at when the terrain is not that of the
 // game. done hears of it between two ticks or during Finish, but never before SearchSpawn returns. The error is ErrClosed when the level goes first.
 func (s *Service) SearchSpawn(l *tick.Level, at geom.BlockPos, done func(geom.BlockPos, error)) *Search {
 	lv := s.of(l)
-	x := &Search{quest: s.quest(at, at.Chunk(), false), level: lv, done: done, found: make(chan struct{})}
+	x := &Search{quest: s.quest(at, at.Chunk(), false), level: lv, done: done, found: make(chan struct{}), over: make(chan struct{})}
 	x.ctx, x.stop = context.WithCancel(s.loads.ctx)
 	context.AfterFunc(lv.ctx, x.stop)
 	seeker, seeks := lv.generator.(Seeker)
@@ -209,11 +211,14 @@ func (x *Search) Finish() {
 		return
 	}
 	for x.advance(); x.done != nil; x.advance() {
-		if _, err := x.s.Load(x.ctx, x.level.Level, x.left[0], true); err != nil {
+		if _, err := x.s.Load(x.ctx, x.level.Level, x.left[0], true); err != nil && !errors.Is(err, ErrLate) { // only others give up on a chunk that is on its way
 			x.end(err)
 		}
 	}
 }
+
+// Over returns what is closed once the search has ended, for those who wait on other goroutines.
+func (x *Search) Over() <-chan struct{} { return x.over }
 
 // Stop ends the search, and done hears nothing.
 func (x *Search) Stop() {
@@ -272,6 +277,7 @@ func (x *Search) end(err error) {
 		err = ErrClosed
 	}
 	done(x.at, err)
+	close(x.over)
 }
 
 // spiral yields a chunk and those up to radius away in the order in which the game looks at them.

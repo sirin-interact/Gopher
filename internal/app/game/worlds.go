@@ -72,6 +72,13 @@ func (r realm) Spawn(l *tick.Level) (geom.BlockPos, geom.Rot) {
 	return r.spawnIn(place)
 }
 
+func (r realm) Seeking(l *tick.Level) <-chan struct{} {
+	if x := r.land(l).search; x != nil {
+		return x.Over()
+	}
+	return nil
+}
+
 func (r realm) Reach(l *tick.Level) (view, simulation int32) {
 	view, _ = r.sessions.Reach(l)
 	return view, int32(r.land(l).settings.Simulation)
@@ -155,15 +162,17 @@ func (r realm) settle(place *land) {
 	if place.own.Begun {
 		return
 	}
-	place.search = r.chunks.SearchSpawn(place.level, place.own.Spawn, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
-	if !r.slow(place) {
-		place.search.Finish()
+	x := r.chunks.SearchSpawn(place.level, place.own.Spawn, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
+	if r.slow(place) {
+		place.search = x
+		return
 	}
+	x.Finish()
 }
 
-// slow reports whether the game's own code makes the land.
+// slow reports whether the game's own code makes the land alone. A plugin that changes it may ask for the spawn itself, and would wait for ever.
 func (r realm) slow(place *land) bool {
-	if place.byPlugin && !place.layered {
+	if place.byPlugin {
 		return false
 	}
 	made, err := r.levels.generator(place.dim)
@@ -173,7 +182,7 @@ func (r realm) slow(place *land) bool {
 
 func (r realm) settled(place *land, at geom.BlockPos, err error) {
 	switch place.search = nil; {
-	case errors.Is(err, chunks.ErrClosed):
+	case errors.Is(err, chunks.ErrClosed), place.own.Begun: // by a plugin
 	case err != nil:
 		place.own.Spawn.Y = place.dim.MinY + place.dim.Height()/2
 		r.log.Warnf("The spawn of %s is in the air until its chunks can be made: %v", place.name, err)

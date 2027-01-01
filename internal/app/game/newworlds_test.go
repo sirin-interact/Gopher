@@ -2,11 +2,13 @@ package game
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -117,6 +119,107 @@ func TestWhoeverAsksForTheSpawnWaits(t *testing.T) {
 		}
 	})
 	r.stop(server.ExitOK)
+}
+
+// TestThreadsOfPluginsAskForTheSpawn: they are served while the tick waits for something else, so it may not wait for them as well.
+func TestThreadsOfPluginsAskForTheSpawn(t *testing.T) {
+	r, _, h, s := startWithLatecomer(t)
+	w := int32(r.createQuickly(h, s).Index)
+	answer := make(chan error, 1)
+	r.server.Engine().Reenter(func() {
+		_, err := r.API().Async().WorldSpawnPoint(w)
+		answer <- err
+	})
+	var later *plugapi.Retry
+	select {
+	case err := <-answer:
+		if s.openSoon(); !errors.As(err, &later) {
+			t.Fatalf("the answer is %v", err)
+		}
+	case <-time.After(patience):
+		close(s.gate)
+		t.Fatal("the server stands still for a thread of a plugin")
+	}
+	if at, err := later.With.WorldSpawnPoint(w); err != nil || placeOf(at).Chunk() != surveyed {
+		t.Errorf("the spawn is at %+v, %v", at, err)
+	}
+	r.do(func() {
+		if at, err := r.API().Async().WorldSpawnPoint(w); err != nil || placeOf(at).Chunk() != surveyed {
+			t.Errorf("later the spawn is at %+v, %v", at, err)
+		}
+	})
+}
+
+// TestGeneratorsAskForTheSpawn has plugins that want to know where players begin before the first chunk is made.
+func TestGeneratorsAskForTheSpawn(t *testing.T) {
+	for _, gen := range []string{"plugin", "plugin;normal"} {
+		r, a, h, s := startWithLatecomer(t)
+		close(s.gate)
+		h.On(event.KindChunkGenerate, func(e event.Event) {
+			answer := make(chan error, 1)
+			r.server.Engine().Reenter(func() {
+				_, err := r.API().Async().WorldSpawnPoint(e.(*event.ChunkGenerate).W)
+				answer <- err
+			})
+			select {
+			case err := <-answer:
+				if err != nil {
+					t.Errorf("%s: %v", gen, err)
+				}
+			case <-time.After(patience):
+				t.Errorf("%s: the generator waits for its own chunk", gen)
+			}
+		})
+		r.create(arena(gen))
+		r.stop(server.ExitOK)
+		if n := r.log.count("is in the air"); n > 0 || !a.worlds["minecraft:arena"].State.Begun {
+			t.Errorf("%s: %d warnings, and the state is %+v", gen, n, a.worlds["minecraft:arena"].State)
+		}
+	}
+}
+
+// TestWhoeverNeedsNewLandWaits: plugins ask only once, and nothing can be made or found before the other process has started.
+func TestWhoeverNeedsNewLandWaits(t *testing.T) {
+	for name, need := range map[string]func(plugapi.Core, int32) error{
+		"a block": func(c plugapi.Core, w int32) error {
+			_, err := c.BlockGet(w, geom.BlockPos{X: 1000, Y: 1, Z: 1000})
+			return err
+		},
+		"a village": func(c plugapi.Core, w int32) error {
+			_, err := c.WorldFind(plugapi.Loc{W: w}, "structure", nbt.NewCompound().Put("names", nbt.NewList(nbt.String, "minecraft:village_plains")))
+			return err
+		},
+	} {
+		r, _, h, s := startWithLatecomer(t)
+		l := r.createQuickly(h, s)
+		r.do(func() {
+			s.openSoon()
+			if err := need(h.core, int32(l.Index)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			if r.land(l).search != nil {
+				t.Errorf("%s is wanted before there is any land", name)
+			}
+		})
+		r.stop(server.ExitOK)
+	}
+}
+
+// TestPluginsChooseTheSpawnOfFlatWorlds has one that does so as soon as it hears of a chunk.
+func TestPluginsChooseTheSpawnOfFlatWorlds(t *testing.T) {
+	r, _, h, _ := startWithLatecomer(t)
+	chosen := geom.BlockPos{X: 3, Y: 11, Z: 4}
+	h.On(event.KindChunkLoad, func(e event.Event) {
+		if l := r.lands[e.(*event.ChunkLoad).W]; l.name == "Arena" {
+			spawns{r.Game}.SetWorldSpawn(l.level, chosen, geom.Rot{})
+		}
+	})
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		if at, _ := (realm{r.Game}).Spawn(l); at != chosen {
+			t.Errorf("the spawn is at %v", at)
+		}
+	})
 }
 
 func TestPluginsChooseTheSpawnThemselves(t *testing.T) {
