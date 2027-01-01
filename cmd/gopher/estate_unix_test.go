@@ -274,6 +274,7 @@ func (e *estate) entrust() (things int) {
 			_ = b.Click(slot, 0, client.QuickMove)
 		}
 		e.answers(b)
+		e.answers(b) // the slots come at the end of the tick, after the first answer
 		for _, s := range b.Slots()[:vaultSize] {
 			things += int(min(s.Count, 1))
 		}
