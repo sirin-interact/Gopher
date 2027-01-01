@@ -74,8 +74,8 @@ func (s *Entities) reel(p *Player, e *entity.Entity, h *Bobber, off bool) bool {
 		}
 		if r.set.MergeOrbs > 0 || c.XP > mostInOrb {
 			s.Award(r.Level, purse, min(c.XP, math.MaxInt32-mostInOrb)) // Award adds up to one full orb to it
-		} else if c.XP > 0 {
-			s.enter(s.newOrb(purse, c.XP), r.Level)
+		} else {
+			s.awardWhole(r.Level, purse, c.XP)
 		}
 		// merge is there when a listener took it to another level.
 		if it := c.Got.Logic.(*Item); alive(c.Got) && it.merge == nil {

@@ -339,7 +339,9 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bo
 	if gives {
 		at := e.Body.Pos
 		at.Y += 0.5
-		s.awardWhole(s.Level(e), at, points)
+		if s.awardWhole(s.Level(e), at, points); !alive(e) {
+			return
+		}
 	}
 	s.call(e, "yes")
 	if x.learns = learns; learns && s.data.Version.Protocol >= learnsAtOnce {
