@@ -203,6 +203,7 @@ func (b *Bot) fall(jump bool) {
 		got, step = b.climb(a.box(), want, got)
 	}
 	a.pos = geom.Vec3{X: a.pos.X + got.X, Y: a.pos.Y + got.Y + step, Z: a.pos.Z + got.Z}
+	b.stats.Walked += math.Hypot(got.X, got.Z)
 	a.blocked = got.X != want.X || got.Z != want.Z
 	a.onGround = want.Y < 0 && got.Y != want.Y
 	if got.Y != want.Y {

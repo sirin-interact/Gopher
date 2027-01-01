@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -70,10 +71,18 @@ func (b *Bot) moveEntity(id int32, to func(geom.Vec3) geom.Vec3) error {
 	if !ok {
 		return unknownEntity(id)
 	}
-	e.pos = to(e.pos)
+	from := e.pos
+	e.pos = to(from)
 	b.world.entities[id] = e
 	b.stats.EntityMoves++
+	b.stats.EntityWay += math.Hypot(math.Hypot(e.pos.X-from.X, e.pos.Y-from.Y), e.pos.Z-from.Z)
 	return nil
+}
+
+func (b *Bot) onDamage(r *layout.Reader) error {
+	b.stats.Hits++
+	_, err := b.entity(r.VarInt())
+	return err
 }
 
 func (b *Bot) onEntityStep(r *layout.Reader) error {

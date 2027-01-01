@@ -78,8 +78,12 @@ type Stats struct {
 	Packets, Bytes int64 // received, Bytes before decompression
 	Chunks         int64
 	EntityMoves    int64
-	Corrections    int64 // teleports after the first one: the server did not accept a movement
-	Spawns         int64 // times the bot came to stand in a world
+	EntityWay      float64 // blocks that the entities in sight have moved
+	Hits           int64   // damage done to the bot and to what it sees
+	Blocks         int64   // changes of single blocks
+	Walked         float64 // blocks that the bot went, teleports excluded
+	Corrections    int64   // teleports after the first one: the server did not accept a movement
+	Spawns         int64   // times the bot came to stand in a world
 	Latency        time.Duration
 }
 

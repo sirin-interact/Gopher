@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"path/filepath"
@@ -62,7 +65,7 @@ func against(t *testing.T, o mini.Options) *swarm {
 		service.Close()
 	})
 	return &swarm{address: l.Addr().String(), prefix: "Bot", count: 8, rate: 50, radius: 12, view: 10, length: 6 * time.Second, limit: 30 * time.Second, data: data, game: game,
-		actions: allActions(), account: service.Account}
+		actions: usualActions(), account: service.Account}
 }
 
 func TestSwarm(t *testing.T) {
@@ -89,7 +92,7 @@ func testSwarm(t *testing.T, s *swarm) {
 	if err := r.err(); err != nil {
 		t.Error(err)
 	}
-	if len(r.joins) != s.count || len(r.answers) == 0 || r.total.Chunks < int64(49*s.count) || r.total.EntityMoves == 0 {
+	if len(r.joins) != s.count || len(r.answers) == 0 || r.total.Chunks < int64(49*s.count) || r.total.EntityMoves == 0 || r.total.EntityWay == 0 || r.total.Blocks == 0 || r.total.Walked == 0 {
 		t.Error("the bots did not play")
 	}
 	for _, a := range s.actions {
@@ -117,28 +120,66 @@ func testSwarm(t *testing.T, s *swarm) {
 	}
 }
 
+func TestRoaming(t *testing.T) {
+	for _, a := range rareActions() {
+		t.Run(a.name, func(t *testing.T) {
+			t.Parallel()
+			var lines bytes.Buffer
+			s := against(t, mini.Options{Command: func(p *mini.Player, line string) {
+				if _, err := fmt.Sscanf(line, "tp @s %f %f %f", &p.Pos.X, &p.Pos.Y, &p.Pos.Z); err != nil {
+					t.Error(line, err)
+				}
+				p.Send(&out.Position{ID: 2, Pos: p.Pos})
+			}})
+			s.count, s.length, s.actions, s.samples, s.far, s.speed = 2, 3*time.Second, []action{a}, &lines, 2, 4
+			r := s.run(t.Context())
+			if err := r.err(); err != nil {
+				t.Error(err)
+			}
+			var last sample
+			grounds, views := 0, 0
+			for d := json.NewDecoder(&lines); d.More(); {
+				last = sample{}
+				if err := d.Decode(&last); err != nil {
+					t.Fatal(err)
+				}
+				grounds, views = grounds+len(last.Ground), views+len(last.View)
+			}
+			if last.Joined != 2 || last.Bots != 0 || last.Chunks != r.total.Chunks || last.Done[a.name] == 0 {
+				t.Errorf("the last sample is %+v, the report says %+v", last, r.total)
+			}
+			if leaps := last.Done["leap"]; grounds != leaps || views != leaps {
+				t.Errorf("%d and %d times for %d leaps", grounds, views, leaps)
+			}
+			if way := last.Walked; a.lasting && (way < 8 || way > 2*4*4) {
+				t.Errorf("the bots have flown %.1f blocks", way)
+			}
+		})
+	}
+}
+
 func TestSwarmNoticesFaults(t *testing.T) {
 	drop := func(want out.Message) mini.Options {
 		return mini.Options{Drop: func(m out.Message) bool { return reflect.TypeOf(m) == reflect.TypeOf(want) }}
 	}
 	roam := func(ctx context.Context, p *player) error { return errors.Join(walk(ctx, p), watch(ctx, p)) }
-	leave := action{"leave", func(_ context.Context, p *player) error { return p.Command("leave") }}
+	leave := action{name: "leave", do: func(_ context.Context, p *player) error { return p.Command("leave") }}
 	for _, c := range []struct {
 		name, want string
 		do         action
 		options    mini.Options
 	}{
 		{"kick", "lost 2 of 2 bots", leave, mini.Options{Command: func(p *mini.Player, _ string) { p.Send(&out.Disconnect{Reason: text.Plain("go away")}) }}},
-		{"blocks do not change", "attempts to dig", action{"dig", dig}, drop(&out.BlockChange{})},
-		{"nothing is placed", "attempts to place", action{"place", place}, drop(&out.BlockChange{})},
-		{"no acknowledgement", "attempts to dig failed", action{"dig", dig}, drop(&out.BlockAck{})},
-		{"others do not move", "attempts to watch failed", action{"watch", roam}, drop(&out.EntitySync{})},
-		{"no chat", "attempts to chat failed", action{"chat", chat}, drop(&out.PlayerChat{})},
-		{"no answer to pings", "attempts to ping failed", action{"walk", walk}, drop(&out.Pong{})},
-		{"batch without end", "attempts to settle failed", action{"walk", walk}, drop(&out.BatchEnd{})},
-		{"no inventory", "attempts to settle failed", action{"walk", walk}, drop(&out.Contents{})},
-		{"missing chunk", "attempts to settle failed", action{"walk", walk}, mini.Options{Lose: func(at geom.ChunkPos) bool { return at == geom.ChunkPos{X: 2, Z: -2} }}},
-		{"missing outer chunks", "attempts to settle failed", action{"walk", walk}, mini.Options{Lose: func(at geom.ChunkPos) bool {
+		{"blocks do not change", "attempts to dig", action{name: "dig", do: dig}, drop(&out.BlockChange{})},
+		{"nothing is placed", "attempts to place", action{name: "place", do: place}, drop(&out.BlockChange{})},
+		{"no acknowledgement", "attempts to dig failed", action{name: "dig", do: dig}, drop(&out.BlockAck{})},
+		{"others do not move", "attempts to watch failed", action{name: "watch", do: roam}, drop(&out.EntitySync{})},
+		{"no chat", "attempts to chat failed", action{name: "chat", do: chat}, drop(&out.PlayerChat{})},
+		{"no answer to pings", "attempts to ping failed", action{name: "walk", do: walk}, drop(&out.Pong{})},
+		{"batch without end", "attempts to settle failed", action{name: "walk", do: walk}, drop(&out.BatchEnd{})},
+		{"no inventory", "attempts to settle failed", action{name: "walk", do: walk}, drop(&out.Contents{})},
+		{"missing chunk", "attempts to settle failed", action{name: "walk", do: walk}, mini.Options{Lose: func(at geom.ChunkPos) bool { return at == geom.ChunkPos{X: 2, Z: -2} }}},
+		{"missing outer chunks", "attempts to settle failed", action{name: "walk", do: walk}, mini.Options{Lose: func(at geom.ChunkPos) bool {
 			return at.X == mini.View && (at.Z == -2 || at.Z == -1 || at.Z == 1 || at.Z == 2)
 		}}},
 	} {
