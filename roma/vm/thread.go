@@ -24,6 +24,9 @@ type Thread struct {
 	Number uint32 // from 1, in lock words
 	Object Ref    // the java.lang.Thread
 	Cache  heap.Cache
+	Daemon bool
+
+	ScopedCache Ref // what the library keeps about scoped values
 
 	exc    Ref
 	frames []Frame

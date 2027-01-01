@@ -98,3 +98,116 @@ func (vm *VM) CopyRefs(to Ref, j int, from Ref, i, n int) {
 	}
 	copy(d, s) // moves whole words, as both are aligned to 4 bytes
 }
+
+// Values of threadStatus in the library: bits that say what a thread does.
+const (
+	StatusRunnable   = 5
+	StatusTerminated = 2
+	statusBlocked    = 1025
+	statusWaiting    = 401
+	statusTimedWait  = 417
+	statusParked     = 657
+	statusTimedPark  = 673
+	statusSleeping   = 225
+)
+
+// status tells the library what the thread does.
+func (t *Thread) status(s int32) {
+	if t.Object != 0 {
+		if h := t.VM.Ref(t.Object, t.VM.Well.ThreadHolder); h != 0 {
+			t.VM.SetInt(h, t.VM.Well.HolderStatus, s)
+		}
+	}
+}
+
+// WithThread calls f with the thread behind a java.lang.Thread, when it lives.
+func (vm *VM) WithThread(o Ref, f func(*Thread)) {
+	vm.threads.Lock()
+	defer vm.threads.Unlock()
+	n := vm.Long(o, vm.Well.ThreadEetop)
+	if n > 0 && n < int64(len(vm.threads.all)) {
+		if t := vm.threads.all[n]; t != nil && t.Object == o {
+			f(t)
+		}
+	}
+}
+
+// Started counts a thread for WaitForThreads.
+func (vm *VM) Started(t *Thread) {
+	if !t.Daemon {
+		vm.alive.Add(1)
+	}
+}
+
+// Ended takes a thread out of the VM.
+func (vm *VM) Ended(t *Thread) {
+	daemon := t.Daemon
+	t.End()
+	if !daemon {
+		vm.alive.Done()
+	}
+}
+
+// WaitForThreads returns when all threads that are no daemons have ended. The main thread calls it.
+func (vm *VM) WaitForThreads() { vm.main.Block(vm.alive.Wait) }
+
+// ClearInterrupt forgets a call of Interrupt.
+func (t *Thread) ClearInterrupt() {
+	select {
+	case <-t.interrupt:
+	default:
+	}
+}
+
+// ThreadIDs is the address of the counter from which the library takes the numbers of threads.
+func (vm *VM) ThreadIDs() uint32 {
+	if vm.threadIDs == 0 { // the library asks once, from its first thread
+		vm.threadIDs = vm.staticRoom(8)
+		*vm.slot(vm.threadIDs) = 3 // the main thread has this one
+	}
+	return vm.threadIDs
+}
+
+// Locals calls f for each frame in Java with a function that reads a local, which has to be a reference.
+func (t *Thread) Locals(f func(m *Method, local func(i int) Ref) bool) {
+	for i := len(t.frames) - 1; i >= 0; i-- {
+		if k := &t.frames[i]; k.Code != nil && !f(k.M, func(n int) Ref { return Ref(*t.VM.slot(k.Locals + uint32(n)*8)) }) {
+			return
+		}
+	}
+}
+
+// IsHidden reports whether stack traces leave a method out.
+func (m *Method) IsHidden() bool {
+	return m.Info != nil && m.Info.Hidden || m.Class.Hidden && m.Class.Loader.Object == 0 && m.Class.Package() == "java/lang/invoke"
+}
+
+// NoTrace is the empty array with which a Throwable says that its trace is not ready.
+func (vm *VM) NoTrace(t *Thread) Ref {
+	f := vm.Well.Throwable.FindField("UNASSIGNED_STACK", "[Ljava/lang/StackTraceElement;")
+	if f == nil {
+		return 0
+	}
+	return vm.Ref(Ref(f.Class.Statics), f.Offset)
+}
+
+// ModuleVersion is the version of the module of a class, or "".
+func (vm *VM) ModuleVersion(c *Class) string {
+	m := vm.Ref(c.Mirror, vm.Well.ClassModule)
+	if m == 0 {
+		return ""
+	}
+	d := vm.Well.Module.FindField("descriptor", "Ljava/lang/module/ModuleDescriptor;")
+	if d == nil {
+		return ""
+	}
+	r := vm.Ref(m, d.Offset)
+	if r == 0 {
+		return ""
+	}
+	f := vm.ClassOf(r).FindField("rawVersionString", "Ljava/lang/String;")
+	if f == nil || vm.Ref(r, f.Offset) == 0 {
+		return ""
+	}
+	return vm.Text(vm.Ref(r, f.Offset))
+}

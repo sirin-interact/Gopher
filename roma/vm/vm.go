@@ -21,7 +21,8 @@ type Options struct {
 	MaxHeap    int64
 	Stdout     io.Writer
 	Stderr     io.Writer
-	Stress     bool // collect at every slow allocation
+	Stress     bool           // collect at every slow allocation
+	Exit       func(code int) // what System.exit does at the end
 }
 
 // VM is one Java virtual machine.
@@ -41,8 +42,10 @@ type VM struct {
 	Well    WellKnown
 	natives map[string]Native // "java/lang/Object.hashCode()I"
 
-	stop    atomic.Bool // threads have to stop at the next safepoint
-	threads threads
+	stop      atomic.Bool // threads have to stop at the next safepoint
+	threads   threads
+	alive     sync.WaitGroup // threads that are no daemons, without the main one
+	threadIDs uint32
 
 	monitors monitors
 

@@ -1,0 +1,397 @@
+// Package launch starts a VM from a command line like that of java.
+package launch
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/sirin-interact/gopher/roma/native"
+	"github.com/sirin-interact/gopher/roma/vm"
+)
+
+// Command is what a command line asks for.
+type Command struct {
+	vm.Options
+	Main    string
+	Jar     bool
+	Args    []string
+	Version bool
+	Trace   bool
+	Stack   int64
+}
+
+// Parse reads the arguments of java. Options that only tune HotSpot are accepted and have no effect.
+func Parse(args []string) (*Command, error) {
+	c := &Command{}
+	c.ClassPath = os.Getenv("CLASSPATH")
+	counts := map[string]int{}
+	property := func(k, v string) { c.Properties = append(c.Properties, [2]string{k, v}) }
+	numbered := func(k, v string) { // as the library reads options that may come more than once
+		property(fmt.Sprintf("%s.%d", k, counts[k]), v)
+		counts[k]++
+	}
+	args, err := expand(args, 0)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			c.Main, c.Args = a, args[i+1:]
+			break
+		}
+		name, value, has := strings.Cut(a, "=")
+		next := func() (string, error) {
+			if has && strings.HasPrefix(name, "--") {
+				return value, nil
+			}
+			if i++; i >= len(args) {
+				return "", fmt.Errorf("%s needs a value", a)
+			}
+			return args[i], nil
+		}
+		var v string
+		switch {
+		case a == "-cp" || a == "-classpath" || name == "--class-path":
+			if c.ClassPath, err = next(); err != nil {
+				return nil, err
+			}
+		case a == "-jar":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			c.ClassPath, c.Main, c.Jar, c.Args = v, v, true, args[i+1:]
+			i = len(args)
+		case name == "--add-opens", name == "--add-exports", name == "--add-reads":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			numbered("jdk.module."+map[string]string{"--add-opens": "addopens", "--add-exports": "addexports", "--add-reads": "addreads"}[name], v)
+		case name == "--add-modules":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			numbered("jdk.module.addmods", v)
+		case name == "--enable-native-access":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			numbered("jdk.module.enable.native.access", v)
+		case name == "--sun-misc-unsafe-memory-access":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			property("sun.misc.unsafe.memory.access", v)
+		case name == "--module-path" || a == "-p" || name == "--module" || a == "-m" || name == "--upgrade-module-path" || name == "--limit-modules":
+			return nil, fmt.Errorf("%s is not supported", name)
+		case a == "--enable-preview":
+			property("jdk.internal.preview", "true")
+		case a == "-version" || a == "--version":
+			c.Version = true
+		case strings.HasPrefix(a, "-D"):
+			k, v, _ := strings.Cut(a[2:], "=")
+			property(k, v)
+		case strings.HasPrefix(a, "-Xroma:"):
+			switch k, v, _ := strings.Cut(a[7:], "="); k {
+			case "modules":
+				c.Modules = v
+			case "trace":
+				c.Trace = true
+			case "gc":
+				c.Stress = v == "stress"
+			default:
+				return nil, fmt.Errorf("unknown option %s", a)
+			}
+		case strings.HasPrefix(a, "-Xmx"):
+			if c.MaxHeap, err = size(a[4:]); err != nil {
+				return nil, fmt.Errorf("invalid maximum heap size: %s", a)
+			}
+		case strings.HasPrefix(a, "-Xss"):
+			if c.Stack, err = size(a[4:]); err != nil {
+				return nil, fmt.Errorf("invalid thread stack size: %s", a)
+			}
+		case strings.HasPrefix(a, "-XX:MaxDirectMemorySize="):
+			n, err := size(a[24:])
+			if err != nil {
+				return nil, fmt.Errorf("invalid size: %s", a)
+			}
+			property("sun.nio.MaxDirectMemorySize", fmt.Sprint(n))
+		case strings.HasPrefix(a, "-X"), strings.HasPrefix(a, "-ea"), strings.HasPrefix(a, "-da"), strings.HasPrefix(a, "-esa"), strings.HasPrefix(a, "-dsa"),
+			a == "-server", a == "-client", strings.HasPrefix(a, "-enable"), strings.HasPrefix(a, "-disable"), strings.HasPrefix(a, "-verbose"):
+		case strings.HasPrefix(a, "-javaagent:"):
+			return nil, fmt.Errorf("agents are not supported: %s", a)
+		default:
+			return nil, fmt.Errorf("unrecognized option: %s", a)
+		}
+	}
+	if c.ClassPath == "" {
+		c.ClassPath = "."
+	}
+	return c, nil
+}
+
+// expand replaces @file by the arguments in it.
+func expand(args []string, depth int) ([]string, error) {
+	var out []string
+	for i, a := range args {
+		if !strings.HasPrefix(a, "@") || len(a) < 2 || depth > 0 {
+			out = append(out, a)
+			if !strings.HasPrefix(a, "-") && (i == 0 || !takesValue(args[i-1])) {
+				return append(out, args[i+1:]...), nil // what follows is for the program
+			}
+			continue
+		}
+		if a[1] == '@' {
+			out = append(out, a[1:])
+			continue
+		}
+		b, err := os.ReadFile(a[1:])
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			l, _, _ = strings.Cut(l, "#")
+			out = append(out, fields(l)...)
+		}
+	}
+	return out, nil
+}
+
+func takesValue(a string) bool {
+	return a == "-cp" || a == "-classpath" || a == "-jar" || strings.HasPrefix(a, "--") && !strings.Contains(a, "=")
+}
+
+// fields splits a line at spaces outside of quotes.
+func fields(s string) (out []string) {
+	var b strings.Builder
+	quote, any := rune(0), false
+	for _, c := range s {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else {
+				b.WriteRune(c)
+			}
+		case c == '"' || c == '\'':
+			quote, any = c, true
+		case c == ' ' || c == '\t' || c == '\r':
+			if any || b.Len() > 0 {
+				out = append(out, b.String())
+			}
+			b.Reset()
+			any = false
+		default:
+			b.WriteRune(c)
+		}
+	}
+	if any || b.Len() > 0 {
+		out = append(out, b.String())
+	}
+	return out
+}
+
+func size(s string) (int64, error) {
+	if s == "" {
+		return 0, errors.New("no size")
+	}
+	shift := 0
+	switch s[len(s)-1] | 0x20 {
+	case 'k':
+		shift = 10
+	case 'm':
+		shift = 20
+	case 'g':
+		shift = 30
+	case 't':
+		shift = 40
+	}
+	if shift > 0 {
+		s = s[:len(s)-1]
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 || n > 1<<60>>shift {
+		return 0, errors.New("no size")
+	}
+	return n << shift, nil
+}
+
+// Run does what the program java does with these arguments, and returns its exit code.
+func Run(args []string, stdout, stderr io.Writer) int {
+	c, err := Parse(args)
+	if err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	if c.Version {
+		fmt.Fprintln(stderr, "roma version \"25.0.5.1\"")
+		return 0
+	}
+	if c.Main == "" {
+		fmt.Fprintln(stderr, "Error: no class to run")
+		return 1
+	}
+	if err := c.findLibrary(); err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	c.Stdout, c.Stderr = stdout, stderr
+	exit := make(chan int, 1)
+	c.Exit = func(code int) {
+		select {
+		case exit <- code:
+		default:
+		}
+	}
+	m, err := vm.New(c.Options)
+	if err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	if c.Trace {
+		m.Trace = func(s string) { fmt.Fprintln(stderr, "#", s) }
+	}
+	native.Register(m)
+	go func() {
+		code := c.main(m)
+		c.Exit(code)
+	}()
+	return <-exit
+}
+
+// findLibrary looks for the class library: where the command says, in ROMA_JDK, or beside the program.
+func (c *Command) findLibrary() error {
+	if c.Modules == "" {
+		var homes []string
+		if h := os.Getenv("ROMA_JDK"); h != "" {
+			homes = append(homes, h)
+		}
+		if p, err := os.Executable(); err == nil {
+			homes = append(homes, filepath.Dir(p), filepath.Dir(filepath.Dir(p)))
+		}
+		for _, h := range homes {
+			if p := filepath.Join(h, "lib", "modules"); exists(p) {
+				c.Modules = p
+				break
+			}
+		}
+		if c.Modules == "" {
+			return errors.New("the class library is missing: no lib/modules was found")
+		}
+	}
+	c.JavaHome = filepath.Dir(filepath.Dir(c.Modules))
+	if a, err := filepath.Abs(c.JavaHome); err == nil {
+		c.JavaHome = a
+	}
+	return nil
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// main boots the library and runs the class. It is the main thread of Java.
+func (c *Command) main(m *vm.VM) int {
+	t := m.Main()
+	if err := Boot(m); err != nil {
+		fmt.Fprintln(c.Stderr, "Error: the class library does not start:", err)
+		return 1
+	}
+	helper := t.LoadClass(m.Boot, "sun/launcher/LauncherHelper")
+	if helper == nil {
+		return c.uncaught(t)
+	}
+	mode := uint64(1)
+	if c.Jar {
+		mode = 2
+	}
+	k := vm.Ref(t.Call(helper, "checkAndLoadMain", "(ZILjava/lang/String;)Ljava/lang/Class;", 1, mode, uint64(t.NewString(c.Main))))
+	if t.Exception() != 0 {
+		return c.uncaught(t)
+	}
+	if k == 0 {
+		return 1
+	}
+	class := m.OfMirror(k)
+	args := t.NewArray(m.ArrayOf(m.Well.String), len(c.Args))
+	if args == 0 {
+		return c.uncaught(t)
+	}
+	t.Hold(args)
+	for i, a := range c.Args {
+		m.SetElem(args, i, t.NewString(a))
+	}
+	code := 0
+	t.Call(class, "main", "([Ljava/lang/String;)V", uint64(args))
+	if t.Exception() != 0 {
+		code = c.uncaught(t)
+	}
+	m.WaitForThreads()
+	if s := t.LoadClass(m.Boot, "java/lang/Shutdown"); s != nil {
+		t.Call(s, "shutdown", "()V")
+	}
+	t.Catch()
+	return code
+}
+
+// uncaught lets the main thread treat its exception as Java does.
+func (c *Command) uncaught(t *vm.Thread) int {
+	e := t.Catch()
+	t.Hold(e)
+	if t.Object != 0 {
+		t.CallVirtual(t.Object, "dispatchUncaughtException", "(Ljava/lang/Throwable;)V", uint64(e))
+		if t.Catch() == 0 {
+			return 1
+		}
+	}
+	fmt.Fprintln(c.Stderr, "Exception in thread \"main\"", Describe(t, e))
+	return 1
+}
+
+// Describe is the class and the message of an exception, without running Java code.
+func Describe(t *vm.Thread, e vm.Ref) string {
+	s := t.VM.ClassOf(e).External()
+	if r := t.VM.Ref(e, t.VM.Well.ThrowableMessage); r != 0 {
+		s += ": " + t.VM.Text(r)
+	}
+	if r := t.VM.Ref(e, t.VM.Well.ThrowableCause); r != 0 && r != e {
+		s += "; caused by " + Describe(t, r)
+	}
+	return s
+}
+
+// Boot runs the initialisation of the library. Natives are registered.
+func Boot(m *vm.VM) error {
+	t := m.Main()
+	step := func(what string) error {
+		if e := t.Catch(); e != 0 {
+			return fmt.Errorf("%s: %s", what, Describe(t, e))
+		}
+		return nil
+	}
+	if err := native.AttachMain(t); err != nil {
+		return err
+	}
+	system := t.LoadClass(m.Boot, "java/lang/System")
+	if system == nil {
+		return step("System")
+	}
+	t.Call(system, "initPhase1", "()V")
+	if err := step("phase 1"); err != nil {
+		return err
+	}
+	if !t.Ready() {
+		return step("errors")
+	}
+	if r := int32(t.Call(system, "initPhase2", "(ZZ)I", 1, 1)); t.Exception() != 0 || r != 0 {
+		if err := step("phase 2"); err != nil {
+			return err
+		}
+		return fmt.Errorf("phase 2 gives %d", r)
+	}
+	t.Call(system, "initPhase3", "()V")
+	return step("phase 3")
+}

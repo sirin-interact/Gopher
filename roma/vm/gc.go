@@ -145,6 +145,7 @@ func (vm *VM) stackRoots(t *Thread) {
 	h := vm.Heap
 	h.Root(t.Object)
 	h.Root(t.exc)
+	h.Root(t.ScopedCache)
 	h.Roots(t.held)
 	end := t.sp
 	for i := range t.frames {

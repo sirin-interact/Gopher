@@ -142,7 +142,9 @@ func (t *Thread) take(m *monitor, r Ref) {
 		m.users.Add(1) // no safepoint since the word was read, so it is still the monitor of r
 		n := len(t.held)
 		t.held = append(t.held, r)
+		t.status(statusBlocked)
 		t.Block(m.mu.Lock)
+		t.status(StatusRunnable)
 		t.held = t.held[:n]
 		m.users.Add(-1)
 	}
@@ -275,6 +277,11 @@ func (t *Thread) Wait(r Ref, d time.Duration) bool {
 	m.release()
 	n := len(t.held)
 	t.held = append(t.held, r)
+	if d > 0 {
+		t.status(statusTimedWait)
+	} else {
+		t.status(statusWaiting)
+	}
 	t.Block(func() {
 		var end <-chan time.Time
 		if d > 0 {
@@ -287,6 +294,7 @@ func (t *Thread) Wait(r Ref, d time.Duration) bool {
 		}
 		m.mu.Lock()
 	})
+	t.status(StatusRunnable)
 	t.held = t.held[:n]
 	m.users.Add(-1)
 	m.owner.Store(t)
@@ -400,6 +408,11 @@ func (t *Thread) Park(d time.Duration) {
 	if d == 0 || t.isInterrupted() {
 		return
 	}
+	s := int32(statusParked)
+	if d > 0 {
+		s = statusTimedPark
+	}
+	t.status(s)
 	t.Block(func() {
 		var end <-chan time.Time
 		if d > 0 {
@@ -411,6 +424,7 @@ func (t *Thread) Park(d time.Duration) {
 		case <-end:
 		}
 	})
+	t.status(StatusRunnable)
 }
 
 // Unpark lets the next or the current Park of a thread return.
@@ -432,6 +446,7 @@ func (t *Thread) Sleep(d time.Duration) bool {
 		return false
 	}
 	woken := false
+	t.status(statusSleeping)
 	t.Block(func() {
 		select {
 		case <-t.interrupt:
@@ -439,6 +454,7 @@ func (t *Thread) Sleep(d time.Duration) bool {
 		case <-t.alarm(d):
 		}
 	})
+	t.status(StatusRunnable)
 	if woken && t.takeInterrupt() {
 		t.Throw("java/lang/InterruptedException", "sleep interrupted")
 		return false
