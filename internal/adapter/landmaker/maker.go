@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -57,25 +58,74 @@ func New(data *registry.Data, other port.Generator, log func(format string, args
 	return &Maker{data: data, other: other, log: log, worlds: map[key.Key]*maker{}}
 }
 
-// home says how each dimension of the server is made here: the noise settings, the biomes and the name of the place, by the key
-// of the dimension. The settings are the names of the files of the version pack, as the tests of the chunks package name them.
-var home = map[key.Key][3]string{
-	"minecraft:overworld":  {"minecraft:overworld", "overworld", "overworld"},
-	"minecraft:the_nether": {"minecraft:nether", "nether", "nether"},
-	"minecraft:the_end":    {"minecraft:end", "the_end", "end"},
-}
-
-// Register prepares a world. The land of one of the three dimensions of the server is read at once. One that has something this
-// package cannot make yet goes to other for good, and so does one that is none of the three.
-func (m *Maker) Register(d *world.Dimension, seed int64, structures bool) error {
+// Register prepares a world. What the land is made of comes from the settings of the generator of its dimension, which the server
+// writes, and not from the key of the dimension, so that a second world with the terrain of the nether is made as the nether is.
+// One that has something this package does not make goes to other for good, with a line in the log that says why.
+func (m *Maker) Register(d *world.Dimension, generator *nbt.Compound, seed int64, structures bool) error {
 	if d == nil {
 		return errors.New("worldgen: there is no dimension to register")
 	}
-	home, known := home[d.Key]
-	if !known {
-		return fmt.Errorf("worldgen: %s is made by the other generator, not by Go", d.Key)
+	settings, biomes, why := readGenerator(generator)
+	if why != "" {
+		m.Drop(d.Key)
+		m.log("%s: the other generator makes the land: %s", d.Key, why)
+		return nil
 	}
-	return m.register(d.Key, dimensionOptions(m.data, seed, home[0], home[1], d.MinY, d.Height(), structures))
+	return m.register(d.Key, dimensionOptions(m.data, seed, settings, biomes, d.MinY, d.Height(), structures))
+}
+
+// readGenerator reads what one dimension is made of out of the settings of its generator, as dimensionOptions makes the same
+// settings by hand. It returns the id of the noise settings and the id of the biomes, or the one line that says why the land of the
+// dimension is left to the other generator.
+func readGenerator(generator *nbt.Compound) (settings, biomes, why string) {
+	if generator == nil {
+		return "", "", "there is no generator in the settings"
+	}
+	kind, ok := generator.String("type")
+	if !ok || kind != "minecraft:noise" {
+		return "", "", "the type of the generator is " + orMissing(kind)
+	}
+	settings, ok = generator.String("settings")
+	if !ok {
+		return "", "", "the settings of the generator have no name of noise settings"
+	}
+	switch settings {
+	case "minecraft:overworld", "minecraft:nether", "minecraft:end":
+	default:
+		return "", "", "nobody has compared the noise settings " + settings + " with the game yet"
+	}
+	biomes, ok = readBiomes(generator)
+	if !ok {
+		return "", "", "the biomes of the generator are not those that Go makes"
+	}
+	return settings, biomes, ""
+}
+
+// readBiomes returns the id of the biomes of a noise generator. Only the presets of the overworld and of the nether and the single
+// biome of the end are here; the biomes are named by the preset, not by the dimension.
+func readBiomes(generator *nbt.Compound) (biomes string, ok bool) {
+	source, ok := generator.Compound("biome_source")
+	if !ok {
+		return "", false
+	}
+	switch kind, _ := source.String("type"); kind {
+	case "minecraft:multi_noise":
+		switch preset, _ := source.String("preset"); preset {
+		case "minecraft:overworld", "minecraft:nether":
+			return strings.TrimPrefix(preset, "minecraft:"), true
+		}
+	case "minecraft:the_end":
+		return "the_end", true
+	}
+	return "", false
+}
+
+// orMissing names what is there where a name was expected.
+func orMissing(name string) string {
+	if name == "" {
+		return "nothing"
+	}
+	return name
 }
 
 // register makes the generator of a world with these settings. An error that wraps feature.ErrUnsupported leaves the world to

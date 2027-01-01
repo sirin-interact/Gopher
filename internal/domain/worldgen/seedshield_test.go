@@ -1,6 +1,7 @@
 package worldgen
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 	"math/bits"
 	"testing"
 )
@@ -146,6 +147,18 @@ func TestSeedShieldVanillaSlimeWraparoundAndDisabledDomains(t *testing.T) {
 		want := lcg.NextIntN(10) == 0
 		if got := off.IsSlimeChunk(cx, cz); got != want {
 			t.Fatalf("vanilla IsSlimeChunk(%d,%d) = %v, want %v", cx, cz, got, want)
+		}
+	}
+}
+
+// TestLegacyLCGIsLikeTheOther compares the generator of the shield with the one that the land is made with.
+func TestLegacyLCGIsLikeTheOther(t *testing.T) {
+	for seed := int64(-500); seed < 500; seed++ {
+		a, b := NewLegacyLCG(seed*982451653), random.NewLegacy(seed*982451653)
+		for k := range int32(40) {
+			if x, y := a.NextIntN(k+1), b.IntN(k+1); x != y {
+				t.Fatalf("seed %d, number %d below %d: %d instead of %d", seed, k, k+1, x, y)
+			}
 		}
 	}
 }

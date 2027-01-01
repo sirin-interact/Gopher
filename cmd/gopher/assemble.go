@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/adapter/landmaker"
 	"github.com/sirin-interact/gopher/internal/adapter/network"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/profiles"
@@ -29,7 +30,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
-	"github.com/sirin-interact/gopher/internal/adapter/worldgen"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -393,16 +393,16 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	}
 	terrain := watchLand(s.helper)
 	if os.Getenv("GOPHER_NATIVE_WORLDGEN") == "1" {
-		if s.native == nil {
-			s.native = worldgen.NewRouter(s.data, terrain)
+		if s.land == nil {
+			s.land = landmaker.New(s.data, terrain, func(format string, args ...any) { s.log.Infof(format, args...) })
 		}
-		terrain = s.native
+		terrain = s.land
 	}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory, Usage: s.usage, Machine: s.machine, Profiler: profiler{s}, Blame: s.blame,
-		Levels: helped{f.level, s.helper, s.native, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, s.land, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat && !proxied, Direct: !proxied, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,

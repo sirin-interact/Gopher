@@ -207,25 +207,181 @@ func TestRegisterOfTheEnd(t *testing.T) {
 	}
 }
 
-// TestRegisterOfADimensionOfTheServer registers the three dimensions of the server, and says of one that is none of them.
-func TestRegisterOfADimensionOfTheServer(t *testing.T) {
-	data := testRegistry(64)
-	m := New(data, &fakeOther{}, func(format string, args ...any) { t.Log(fmt.Sprintf(format, args...)) })
-	for k, want := range map[key.Key][3]string{
-		"minecraft:overworld":  {"minecraft:overworld", "overworld", "overworld"},
-		"minecraft:the_nether": {"minecraft:nether", "nether", "nether"},
-		"minecraft:the_end":    {"minecraft:end", "the_end", "end"},
+// usual is the land of the three dimensions as the server writes it, by the name of the dimension and by the settings and the biomes
+// that Go has to make it with. It is what normalTerrain of the store puts in the settings of a new world.
+var usual = []struct {
+	dim                  key.Key
+	settings, biomes     string
+	entries, min, height int32
+}{
+	{"minecraft:overworld", "minecraft:overworld", "overworld", 24, -64, 384},
+	{"minecraft:the_nether", "minecraft:nether", "nether", 8, 0, 128},
+	{"minecraft:the_end", "minecraft:end", "the_end", 16, 0, 256},
+}
+
+// usualGenerator returns the generator of one kind of land, as the store writes it: of the type, of the name of the noise settings
+// and of the biome source of the name.
+func usualGenerator(tb testing.TB, settings, biomes string) *nbt.Compound {
+	tb.Helper()
+	source := nbt.NewCompound()
+	switch biomes {
+	case "overworld", "nether":
+		source = source.Put("type", "minecraft:multi_noise").Put("preset", "minecraft:"+biomes)
+	case "the_end":
+		source = source.Put("type", "minecraft:the_end")
+	default:
+		tb.Fatalf("%s is no biome source that Go knows", biomes)
+	}
+	return nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", settings).Put("biome_source", source)
+}
+
+// usualDimensions returns the entries of the settings of a new world, one of them per dimension.
+func usualDimensions(tb testing.TB) *nbt.Compound {
+	tb.Helper()
+	dims := nbt.NewCompound()
+	for _, w := range usual {
+		dims.Put(string(w.dim), nbt.NewCompound().Put("type", string(w.dim)).Put("generator", usualGenerator(tb, w.settings, w.biomes)))
+	}
+	return dims
+}
+
+// TestRegisterOfTheThreeUsualLand registers each of the three kinds of land of a new world, from the settings of the server.
+func TestRegisterOfTheThreeUsualLand(t *testing.T) {
+	data := pack(t)
+	for _, w := range usual {
+		t.Run(string(w.dim), func(t *testing.T) {
+			logged := 0
+			m := New(data, &fakeOther{}, func(format string, args ...any) { logged++; t.Log(fmt.Sprintf(format, args...)) })
+			d := testDim(t, data, w.min, w.entries)
+			d.Key = w.dim
+			if err := m.Register(d, usualGenerator(t, w.settings, w.biomes), 4321, false); err != nil {
+				t.Fatal(err)
+			}
+			if m.of(d) == nil {
+				// the other generator takes the world, and the line above tells why
+				if _, _, err := m.Generate(context.Background(), d, geom.ChunkPos{}); !errors.Is(err, errElsewhere) {
+					t.Errorf("%s gives %v", w.dim, err)
+				}
+				if logged != 1 {
+					t.Errorf("%s was said of in %d lines", w.dim, logged)
+				}
+			}
+			m.Drop(d.Key)
+		})
+	}
+}
+
+// TestRegisterOfWhatGoDoesNotMake leaves the flat land, the other settings and the other biome sources to the other generator, and
+// says of each of them one line that says why.
+func TestRegisterOfWhatGoDoesNotMake(t *testing.T) {
+	data := pack(t)
+	other := &fakeOther{}
+	for _, w := range []struct {
+		what string
+		give *nbt.Compound
+		why  string
+	}{
+		{"no settings at all", nil, "there is no generator"},
+		{"flat land", flatGenerator(), "minecraft:flat"},
+		{"another type of generator", generator("minecraft:checkerboard"), "minecraft:checkerboard"},
+		{"no name of noise settings", noSettings(), "no name of noise settings"},
+		{"no biome source", noSource(), "the biomes of the generator"},
+		{"another biome source", fixedSource(), "the biomes of the generator"},
+		{"another preset", swamp(), "the biomes of the generator"},
+		{"another noise setting", named("minecraft:caves"), "the other generator makes the land"},
 	} {
-		if home[k] != want {
-			t.Errorf("%s is made as %v, not as %v", k, home[k], want)
-		}
+		t.Run(w.what, func(t *testing.T) {
+			lines := 0
+			m := New(data, other, func(format string, args ...any) {
+				lines++
+				line := fmt.Sprintf(format, args...)
+				if !strings.Contains(line, w.why) {
+					t.Errorf("%s is said of in this line: %s", w.what, line)
+				}
+				t.Log(line)
+			})
+			d := overworldDim(t, data)
+			if err := m.Register(d, w.give, 7, false); err != nil {
+				t.Fatal(err)
+			}
+			if lines != 1 {
+				t.Errorf("%s was said of in %d lines", w.what, lines)
+			}
+			if m.of(d) != nil {
+				t.Errorf("%s is made in Go, and the line says %q", w.what, w.why)
+			}
+			if _, _, err := m.Generate(context.Background(), d, geom.ChunkPos{}); !errors.Is(err, errElsewhere) {
+				t.Errorf("%s gives %v", w.what, err)
+			}
+		})
 	}
-	if err := m.Register(&world.Dimension{Key: "minecraft:skylands", Sections: 8}, 7, true); err == nil {
-		t.Error("a dimension that is not of the server gives no error")
-	} else if !strings.Contains(err.Error(), "skylands") {
-		t.Errorf("the error does not name the world: %v", err)
+}
+
+// TestRegisterOfASecondNether registers a world that is like the nether, in the overworld, and has a seed of its own. The settings
+// decide what the land is, and not the key of the dimension.
+func TestRegisterOfASecondNether(t *testing.T) {
+	data := pack(t)
+	m := New(data, &fakeOther{}, func(format string, args ...any) { t.Log(fmt.Sprintf(format, args...)) })
+	w := usual[1]
+	custom := testDim(t, data, w.min, w.entries)
+	custom.Key = "minecraft:skylands" // a world of a plugin, with the terrain of the nether
+	if err := m.Register(custom, usualGenerator(t, w.settings, w.biomes), 99, false); err != nil {
+		t.Fatal(err)
 	}
-	m.Drop("minecraft:skylands")
+	own, kept := m.of(custom), m.of(netherDim(t, data))
+	switch {
+	case own == nil:
+		t.Skip("the other generator makes this nether in this version pack")
+	case own != kept:
+		t.Errorf("the world of the plugin and the nether of the server are one world")
+	case own.seed != 99:
+		t.Errorf("the world keeps seed %d", own.seed)
+	}
+	if nether := netherDim(t, data); m.worlds[nether.Key] != nil && m.worlds[nether.Key] != own {
+		t.Error("the nether of the server is taken by the world of the plugin")
+	}
+	m.Drop(custom.Key)
+}
+
+// generator returns a generator of one type, with the noise settings of the overworld and the biomes of that preset.
+func generator(kind string) *nbt.Compound {
+	return nbt.NewCompound().Put("type", kind).Put("settings", "minecraft:overworld").Put("biome_source", preset("overworld"))
+}
+
+// preset returns the biome source of the preset of one name.
+func preset(name string) *nbt.Compound {
+	return nbt.NewCompound().Put("type", "minecraft:multi_noise").Put("preset", "minecraft:"+name)
+}
+
+// named returns a noise generator with the biomes of the overworld and one name of noise settings.
+func named(settings string) *nbt.Compound {
+	return nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", settings).Put("biome_source", preset("overworld"))
+}
+
+// noSettings returns a noise generator without a name of noise settings.
+func noSettings() *nbt.Compound {
+	return nbt.NewCompound().Put("type", "minecraft:noise").Put("biome_source", preset("overworld"))
+}
+
+// noSource returns a noise generator of the usual settings without a biome source.
+func noSource() *nbt.Compound {
+	return nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", "minecraft:overworld")
+}
+
+// swamp returns a noise generator of the usual settings whose biomes come from another preset.
+func swamp() *nbt.Compound {
+	return nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", "minecraft:overworld").Put("biome_source", preset("swamp"))
+}
+
+// fixedSource returns a generator whose biomes are one fixed biome.
+func fixedSource() *nbt.Compound {
+	source := nbt.NewCompound().Put("type", "minecraft:fixed").Put("biome", "minecraft:plains")
+	return nbt.NewCompound().Put("type", "minecraft:noise").Put("settings", "minecraft:overworld").Put("biome_source", source)
+}
+
+// flatGenerator returns the settings of a flat land.
+func flatGenerator() *nbt.Compound {
+	return nbt.NewCompound().Put("type", "minecraft:flat").Put("settings", "minecraft:overworld").Put("biome_source", preset("overworld"))
 }
 
 // TestUnsupportedGoesToTheOther checks that a world that Go cannot make yet is left to the other generator, and only said of once.

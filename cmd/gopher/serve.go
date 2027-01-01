@@ -22,12 +22,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/console/query"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/landmaker"
 	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
-	"github.com/sirin-interact/gopher/internal/adapter/worldgen"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
@@ -67,7 +67,7 @@ type site struct {
 	pack       provision.Pack
 	shelf      *datapacks
 	data       *registry.Data
-	native     *worldgen.Router // persistent native Go worldgen router when GOPHER_NATIVE_WORLDGEN=1
+	land       *landmaker.Maker // makes the land of the worlds in Go when GOPHER_NATIVE_WORLDGEN=1
 	early      bool             // a plugin wants to change data before anybody uses it
 	helper     *helper.Helper   // nil until the data is there
 	guests     *migrate.Worlds  // those of plugins

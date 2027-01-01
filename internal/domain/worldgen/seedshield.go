@@ -25,7 +25,132 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"math/bits"
 )
+
+// The mixing and the generators that the shield is built of. They came out of the old world generation of this package, which is
+// gone now; what is left of them is what the shield itself draws on, and nothing else.
+
+// goldenRatio64 and silverRatio64 split one int64 seed into two lanes that are apart by a large odd fraction of 2^64.
+const (
+	goldenRatio64 uint64 = 0x9E3779B97F4A7C15
+	silverRatio64 uint64 = 0x6A09E667F3BCC909
+)
+
+// The parameters of the 48-bit linear congruential generator of the older versions.
+const (
+	legacyMultiplier uint64 = 0x5DEECE66D
+	legacyIncrement  uint64 = 11
+	legacyMask       uint64 = (1 << 48) - 1
+)
+
+// MixStafford13 is the Stafford13 finalizer of SplitMix64: three rounds of multiply, rotate and xor. It is one to one, so nothing
+// can be worked back from its result.
+func MixStafford13(z uint64) uint64 {
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
+}
+
+// UpgradeSeed128 turns one int64 seed into a pair of 64-bit lanes.
+func UpgradeSeed128(seed int64) (lo, hi uint64) {
+	l := uint64(seed) ^ silverRatio64
+	return MixStafford13(l), MixStafford13(l + goldenRatio64)
+}
+
+// Xoroshiro is a 128-bit generator held by value, so that a shield may hand one out without taking memory.
+type Xoroshiro struct {
+	Lo, Hi uint64
+}
+
+// NewXoroshiro seeds a generator from one int64.
+func NewXoroshiro(seed int64) Xoroshiro {
+	lo, hi := UpgradeSeed128(seed)
+	return NewXoroshiro128(lo, hi)
+}
+
+// NewXoroshiro128 seeds a generator from an explicit state. The all zero state never moves, so it is replaced.
+func NewXoroshiro128(lo, hi uint64) Xoroshiro {
+	if lo == 0 && hi == 0 {
+		lo, hi = goldenRatio64, silverRatio64
+	}
+	return Xoroshiro{Lo: lo, Hi: hi}
+}
+
+// NextUint64 advances the state once.
+func (r *Xoroshiro) NextUint64() uint64 {
+	s0, s1 := r.Lo, r.Hi
+	res := bits.RotateLeft64(s0+s1, 17) + s0
+	s1 ^= s0
+	r.Lo = bits.RotateLeft64(s0, 49) ^ s1 ^ (s1 << 21)
+	r.Hi = bits.RotateLeft64(s1, 28)
+	return res
+}
+
+// NextIntN returns a value in [0, bound) of the stream, evenly, with a rejection tail.
+func (r *Xoroshiro) NextIntN(bound int32) int32 {
+	if bound <= 0 {
+		panic("worldgen: the bound must be positive")
+	}
+	b := uint64(bound)
+	m := uint64(uint32(r.NextUint64())) * b
+	lo := uint32(m)
+	if lo < uint32(bound) {
+		for lo < uint32(-bound)%uint32(bound) {
+			m = uint64(uint32(r.NextUint64())) * b
+			lo = uint32(m)
+		}
+	}
+	return int32(m >> 32)
+}
+
+// ForkPositional takes a generator whose streams are keyed by what comes next.
+func (r *Xoroshiro) ForkPositional() PositionalXoroshiro {
+	return PositionalXoroshiro{Lo: r.NextUint64(), Hi: r.NextUint64()}
+}
+
+// PositionalXoroshiro is a 128-bit state that is used to key streams by position.
+type PositionalXoroshiro struct {
+	Lo, Hi uint64
+}
+
+// BlockPosHash is the hash of a block position, as the older versions used it.
+func BlockPosHash(x, y, z int32) int64 {
+	i := int64(x*3129871) ^ (int64(z) * 116129781) ^ int64(y)
+	return (i*i*42317861 + i*11) >> 16
+}
+
+// LegacyLCG is the 48-bit linear congruential generator of the older versions, which the shield falls back on when it is off.
+type LegacyLCG struct {
+	state uint64
+}
+
+// NewLegacyLCG seeds the generator.
+func NewLegacyLCG(seed int64) LegacyLCG {
+	return LegacyLCG{state: (uint64(seed) ^ legacyMultiplier) & legacyMask}
+}
+
+// NextBits advances the state and returns its top n bits.
+func (r *LegacyLCG) NextBits(n uint) int32 {
+	r.state = (r.state*legacyMultiplier + legacyIncrement) & legacyMask
+	return int32(r.state >> (48 - n))
+}
+
+// NextIntN returns a value in [0, bound) of the stream, evenly.
+func (r *LegacyLCG) NextIntN(bound int32) int32 {
+	if bound <= 0 {
+		panic("worldgen: the bound must be positive")
+	}
+	if bound&(bound-1) == 0 {
+		return int32((int64(bound) * int64(r.NextBits(31))) >> 31)
+	}
+	for {
+		drawn := r.NextBits(31)
+		if v := drawn % bound; drawn-v+(bound-1) >= 0 {
+			return v
+		}
+	}
+}
 
 // SeedDomain names a cryptographic derivation domain. Every subsystem draws
 // its randomness from its own domain so that no two subsystems ever share a

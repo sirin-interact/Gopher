@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/landmaker"
 	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
-	"github.com/sirin-interact/gopher/internal/adapter/worldgen"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -79,7 +79,7 @@ func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
 type helped struct {
 	*store.Level
 	helper *helper.Helper
-	native *worldgen.Router // optional native pure-Go worldgen router
+	land   *landmaker.Maker // makes what Go can make, and leaves the rest to the helper
 	guests *migrate.Worlds
 	lands  *lands
 	log    log.Logger
@@ -115,17 +115,14 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare the terrain: %w", err), h.Level.Close())
 	}
-	if h.native != nil {
+	if h.land != nil {
+		dims, _ := settings.Compound("dimensions")
 		for _, d := range info.Dimensions {
-			if isFlatDimension(settings, d.Key) {
-				continue
+			var generator *nbt.Compound
+			if entry, ok := dims.Compound(string(d.Key)); ok {
+				generator, _ = entry.Compound("generator")
 			}
-			shielded := h.lands.orUsual(d.Key, game.WorldName(info.Name, d.Key)).AntiSeedCrack
-			if rerr := h.native.Register(d.Key, info.Seed, shielded); rerr != nil {
-				h.log.Warnf("native worldgen skipped for %s: %v", d.Key, rerr)
-			} else {
-				h.log.Infof("native Go worldgen active for %s (anti-seed-crack=%v)", d.Key, shielded)
-			}
+			h.makeLand(d, generator, settings, info.Seed, game.WorldName(info.Name, d.Key))
 		}
 	}
 	if h.convert != nil {
@@ -134,6 +131,19 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 		}
 	}
 	return info, nil
+}
+
+// makeLand has the land of a dimension made in Go, as its settings say. One with seeds of its own for structures or features, which Go does not
+// know, stays with the other generator.
+func (h helped) makeLand(d *world.Dimension, generator, settings *nbt.Compound, seed int64, name string) {
+	if seeds := h.lands.seeds(d.Key, name); len(seeds.Structures)+len(seeds.Features) > 0 {
+		h.log.Infof("%s: the other generator makes the land, because its structures or features have seeds of their own", name)
+		return
+	}
+	structures, _ := settings.Bool("generate_structures")
+	if err := h.land.Register(d, generator, seed, structures); err != nil {
+		h.log.Warnf("%s: the other generator makes the land: %v", name, err)
+	}
 }
 
 // onlyOpen leaves out the dimensions that stay closed, because Minecraft reads none when it does not know the type of one.
@@ -181,38 +191,15 @@ func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			h.log.Warnf("Chunks of %s are converted when they are needed: %v", w.Name, err)
 		}
 	}
-	if h.native != nil && !isFlatDimension(settings, made.Dimension.Key) {
-		shielded := h.lands.orUsual(made.Dimension.Key, w.Name).AntiSeedCrack
-		if rerr := h.native.Register(made.Dimension.Key, made.Seed, shielded); rerr != nil {
-			h.log.Warnf("native worldgen skipped for %s: %v", w.Name, rerr)
-		}
+	if h.land != nil {
+		h.makeLand(made.Dimension, made.Generator, settings, made.Seed, w.Name)
 	}
 	return made, nil
 }
 
-func isFlatDimension(settings *nbt.Compound, dim key.Key) bool {
-	if settings == nil {
-		return false
-	}
-	dims, ok := settings.Compound("dimensions")
-	if !ok {
-		return false
-	}
-	entry, ok := dims.Compound(string(dim))
-	if !ok {
-		return false
-	}
-	gen, ok := entry.Compound("generator")
-	if !ok {
-		return false
-	}
-	kind, _ := gen.String("type")
-	return kind == "minecraft:flat"
-}
-
 func (h helped) DropWorld(d *world.Dimension) error {
-	if h.native != nil {
-		h.native.Drop(d.Key)
+	if h.land != nil {
+		h.land.Drop(d.Key)
 	}
 	h.helper.Drop(d.Key)
 	return h.Level.DropWorld(d)
