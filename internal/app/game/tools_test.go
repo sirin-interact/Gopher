@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -211,6 +212,38 @@ func TestBundlesOfEveryVersion(t *testing.T) {
 		r.do(func() { cursor = nbt.Format(r.items.Encode(who.screen.Window().Carried)) })
 		if !strings.Contains(cursor, "dirt") || strings.Contains(a.slot(0), "dirt") || !strings.Contains(a.slot(0), "stone") {
 			t.Errorf("the cursor has %s and the bundle %s", cursor, a.slot(0))
+		}
+	})
+}
+
+// TestPluginsHearOfMilk lets a plugin keep the milk of a cow and a goat, and give something else for it.
+func TestPluginsHearOfMilk(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		at := block.At(a.at())
+		d := &proud{r, a, at}
+		var gives item.Stack
+		heard := hear(h, func(x *event.PlayerBucket) {
+			if x.Cancelled = gives.Empty(); !x.Cancelled {
+				x.Result = gives
+			}
+		})
+		for _, kind := range []string{"cow", "goat"} {
+			e := d.calls(kind, "", 1, 1)
+			*heard, gives = nil, item.Stack{}
+			for _, want := range []string{"minecraft:bucket", "minecraft:bread"} {
+				d.hold("bucket")
+				d.touch(e)
+				var got key.Key
+				r.do(func() { got = r.data.Items[a.personHere().body.Inventory.Get(a.personHere().body.Held).Item].Key })
+				if got != key.Key(want) {
+					t.Errorf("Alice has %s from a %s, want %s", got, kind, want)
+				}
+				gives = item.Stack{Item: r.items.Item("minecraft:bread"), Count: 1}
+			}
+			if list := *heard; len(list) != 2 || !list[0].Fill || list[0].P != int32(a.person().body.ID) || list[0].Block != block.At(e.Body.Pos) || r.data.Items[list[0].Bucket.Item].Key != "minecraft:bucket" {
+				t.Errorf("the plugins heard %+v", list)
+			}
 		}
 	})
 }

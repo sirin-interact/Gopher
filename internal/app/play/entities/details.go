@@ -18,6 +18,8 @@ type Details interface {
 	Dyeing(e *entity.Entity, p *Player, color *uint8) bool
 	// Bucketing is asked before a player catches a being with a bucket. into is the bucket with the being.
 	Bucketing(p *Player, e *entity.Entity, bucket item.Stack, into *item.Stack, off bool) bool
+	// Milking is asked before a player fills a bucket with milk. What it is given then may be changed.
+	Milking(p *Player, e *entity.Entity, bucket item.Stack, full *item.Stack, off bool) bool
 	// Smashing is asked about hits with a mace. usual says whether one counts as a smash. It returns whether it does.
 	Smashing(e, target *entity.Entity, weapon item.Stack, usual bool) bool
 	// Spinning is asked before somebody who spins with a trident hits a being, Whirling before the trident pulls a player along.
@@ -140,6 +142,7 @@ func (Quiet) Smashing(_, _ *entity.Entity, _ item.Stack, usual bool) bool       
 func (Quiet) Spinning(_, _ *entity.Entity) bool                                     { return true }
 func (Quiet) Whirling(*Player, item.Stack, geom.Vec3) bool                          { return true }
 func (Quiet) Bucketing(*Player, *entity.Entity, item.Stack, *item.Stack, bool) bool { return true }
+func (Quiet) Milking(*Player, *entity.Entity, item.Stack, *item.Stack, bool) bool   { return true }
 func (Quiet) Regrowing(*entity.Entity) bool                                         { return true }
 func (Quiet) Courting(*entity.Entity, *Player, *int32) bool                         { return true }
 func (Quiet) Naming(*Player, *Naming) bool                                          { return true }
