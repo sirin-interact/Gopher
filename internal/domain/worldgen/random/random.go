@@ -395,6 +395,14 @@ func (p *Place) Double() float64 {
 	return p.xoro.Double()
 }
 
+// Bool returns the next coin of the place.
+func (p *Place) Bool() bool {
+	if p.oldest {
+		return p.legacy.Bool()
+	}
+	return p.xoro.Bool()
+}
+
 // IntN returns a uniformly distributed value in [0, n) of the place.
 func (p *Place) IntN(n int32) int32 {
 	if p.oldest {

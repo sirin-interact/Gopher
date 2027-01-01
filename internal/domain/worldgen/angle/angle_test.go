@@ -113,3 +113,20 @@ func TestSinAllocates(t *testing.T) {
 		t.Fatalf("one place allocates %v times", n)
 	}
 }
+
+// TestOlderAngles compares the two ways to find an entry: to the next one, and by leaving out the fraction, on both sides of 0.
+func TestOlderAngles(t *testing.T) {
+	differ := 0
+	for v := -20.0; v < 20; v += 0.00317 {
+		a, b := int64(math.Trunc(v*turns)), int64(math.Floor(v*turns+0.5))
+		if got := Cut.Sin(v); got != sines[a&(steps-1)] || Nearest.Sin(v) != sines[b&(steps-1)] {
+			t.Fatalf("the sine of %v is %v", v, got)
+		}
+		if a != b {
+			differ++
+		}
+	}
+	if differ < 1000 || Cut.Cos(0) != 1 || Cut.Sin(-1e-5) != 0 || Nearest.Sin(-1e-4) == 0 {
+		t.Errorf("only %d angles differ", differ)
+	}
+}

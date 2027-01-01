@@ -32,6 +32,8 @@ type Files interface {
 type Land interface {
 	// Biome returns the biome of a cell of four blocks.
 	Biome(x, y, z int32) uint16
+	// Walk returns Biome for a search that looks at one cell after the other.
+	Walk() func(x, y, z int32) uint16
 	// Free returns the first height above the ground of a column. With floor water counts as nothing.
 	Free(x, z int32, floor bool) int32
 	// At returns what will be at a place before the surface and the caves are made.
@@ -71,6 +73,15 @@ func (s *Start) adapts() bool { return s.kind.adapts != "" && s.kind.adapts != "
 // Touches reports whether a chunk has something of the structure.
 func (s *Start) Touches(cx, cz int32) bool {
 	return s.Box.X1 >= cx<<4 && s.Box.X0 <= cx<<4+15 && s.Box.Z1 >= cz<<4 && s.Box.Z0 <= cz<<4+15
+}
+
+// Save returns the structure as the chunk in which it begins has it.
+func (s *Start) Save() *nbt.Compound {
+	pieces := nbt.NewList(nbt.CompoundKind)
+	for _, p := range s.Pieces {
+		pieces.Append(p.Save())
+	}
+	return nbt.NewCompound().Put("ChunkX", s.X).Put("ChunkZ", s.Z).Put("references", int32(0)).Put("Children", pieces)
 }
 
 // Options describes a dimension.
@@ -325,9 +336,31 @@ func (p *Planner) Starts(land Land, x, z int32) []*Start {
 }
 
 // begin tries the structures of a set until one fits.
-func (p *Planner) begin(s *set, land Land, x, z int32) *Start {
+func (p *Planner) begin(s *set, land Land, x, z int32) (made *Start) {
+	p.choose(s, x, z, func(k *kind) bool {
+		made = p.try(k, land, x, z)
+		return made != nil
+	})
+	return made
+}
+
+// named returns the name of what begin would make, without putting its pieces together where it is sure that there are some.
+func (p *Planner) named(s *set, land Land, x, z int32) (id string, ok bool) {
+	p.choose(s, x, z, func(k *kind) bool {
+		build, fits := p.fits(k, land, x, z)
+		if _, sure := k.layout.(*jigsaw); fits && (sure || len(build()) > 0) {
+			id, ok = k.id, true
+		}
+		return ok
+	})
+	return id, ok
+}
+
+// choose goes through the structures of a set in the order of chance until one fits.
+func (p *Planner) choose(s *set, x, z int32, fits func(*kind) bool) {
 	if len(s.entries) == 1 {
-		return p.try(s.entries[0].kind, land, x, z)
+		fits(s.entries[0].kind)
+		return
 	}
 	r := random.NewWorldGen(random.NewLegacy(0))
 	r.SetLargeFeatureSeed(p.seed, x, z)
@@ -339,20 +372,25 @@ func (p *Planner) begin(s *set, land Land, x, z int32) *Start {
 				break
 			}
 		}
-		if made := p.try(left[i].kind, land, x, z); made != nil {
-			return made
+		if fits(left[i].kind) {
+			return
 		}
 		total -= left[i].weight
 		left = append(left[:i], left[i+1:]...)
 	}
-	return nil
 }
 
-func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
+// fits returns what makes the pieces of a structure when it may begin in a chunk.
+func (p *Planner) fits(k *kind, land Land, x, z int32) (build func() []Piece, ok bool) {
 	s := &site{Planner: p, land: land, r: random.NewWorldGen(random.NewLegacy(0)), x: x, z: z}
 	s.r.SetLargeFeatureSeed(p.seed, x, z)
 	at, build, ok := k.layout.find(s)
-	if !ok || !k.biomes[land.Biome(at.X>>2, at.Y>>2, at.Z>>2)] {
+	return build, ok && k.biomes[land.Biome(at.X>>2, at.Y>>2, at.Z>>2)]
+}
+
+func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
+	build, ok := p.fits(k, land, x, z)
+	if !ok {
 		return nil
 	}
 	pieces := build()

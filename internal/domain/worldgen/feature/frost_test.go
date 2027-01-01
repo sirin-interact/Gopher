@@ -123,6 +123,42 @@ func TestFrostOnWhatLiesOnTop(t *testing.T) {
 	}
 }
 
+// Each block has a biome of its own. That of the air above the ground counts, with the warmth at the height of what freezes or lies there.
+func TestFrostAsksAtTheRightHeight(t *testing.T) {
+	f := realFacts(t)
+	snow, ice := parse(t, f, "minecraft:snow[layers=1]"), parse(t, f, "minecraft:ice")
+	for _, c := range []struct {
+		name              string
+		biome, warm       int32 // the only height with a cold biome, and the height from which on it is cold
+		wantIce, wantSnow int
+	}{
+		{"all is cold", 60, 0, 16, 240},
+		{"the biome below is cold", 59, 0, 0, 0},
+		{"the biome above is cold", 61, 0, 0, 0},
+		{"cold from the ground on", 60, 59, 16, 240},
+		{"cold from the air on", 60, 60, 0, 240},
+		{"cold above", 60, 61, 0, 0},
+	} {
+		a := cold(t, f)
+		for _, chunk := range a.Chunks {
+			layer := chunk.Biomes[(c.biome-a.Bottom)<<8:][:256]
+			for i := range layer {
+				layer[i] = 1
+			}
+		}
+		a.Warm = func(biome uint16, _, y, _ int32) float32 {
+			if biome == 1 && y >= c.warm {
+				return 0
+			}
+			return 1
+		}
+		frostOf(t).Place(a, random.NewXoroshiro(1), 0, 0, 0)
+		if i, s := len(a.ofBlock(ice)), len(a.ofBlock(snow)); i != c.wantIce || s != c.wantSnow {
+			t.Errorf("%s: %d blocks of ice and %d of snow, want %d and %d", c.name, i, s, c.wantIce, c.wantSnow)
+		}
+	}
+}
+
 // Where nothing is above the bottom and where the ground reaches to the top nothing happens at all.
 func TestFrostStopsAtTheEdges(t *testing.T) {
 	f := realFacts(t)

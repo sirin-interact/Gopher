@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -29,11 +30,16 @@ type Book struct {
 	features map[string]Feature
 	placed   map[string]*Placed
 	reading  map[string]bool // to notice a feature that contains itself
+	angles   angle.Way       // how the version of the files finds the sine of an angle
 }
 
 // NewBook starts with no feature.
 func NewBook(f *Facts, files Files) *Book {
-	return &Book{Facts: f, files: files, features: map[string]Feature{}, placed: map[string]*Placed{}, reading: map[string]bool{}}
+	b := &Book{Facts: f, files: files, features: map[string]Feature{}, placed: map[string]*Placed{}, reading: map[string]bool{}}
+	if a, ok := files.(interface{ Angles() angle.Way }); ok {
+		b.angles = a.Angles()
+	}
+	return b
 }
 
 // name returns the id in a JSON string, with its namespace, and whether it is one.

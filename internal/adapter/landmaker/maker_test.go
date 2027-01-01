@@ -279,11 +279,45 @@ func TestUncompared(t *testing.T) {
 		structures, ok    bool
 	}{
 		{"26.4.1", "minecraft:overworld", true, true}, {"26.3", "minecraft:end", false, true}, {"1.21.11", "minecraft:end", false, true},
-		{"26.2", "minecraft:end", true, false}, {"26.1.2", "minecraft:nether", false, false}, {"26.3", "minecraft:overworld", false, false},
+		{"26.2", "minecraft:end", true, false}, {"26.1.2", "minecraft:overworld", false, false}, {"26.3", "minecraft:overworld", false, false},
+		{"26.3", "minecraft:nether", false, true}, {"26.3", "minecraft:nether", true, false},
+		{"26.2", "minecraft:nether", false, true}, {"26.1.2", "minecraft:nether", false, true}, {"1.21.11", "minecraft:nether", false, true}, {"1.21.11", "minecraft:nether", true, false},
 	} {
 		if why := uncompared(c.version, c.settings, c.structures); (why == "") != c.ok {
 			t.Errorf("%+v: %q", c, why)
 		}
+	}
+}
+
+// TestChunksNameTheirStructures makes a chunk in which a bastion begins and one that has only a part of it. Without what they say about it nobody
+// would know later that a place belongs to the bastion, neither its piglins nor the advancement for finding it.
+func TestChunksNameTheirStructures(t *testing.T) {
+	data := pack(t)
+	other := &fakeOther{}
+	m := New(data, other, func(format string, args ...any) { t.Log(fmt.Sprintf(format, args...)) })
+	d := netherDim(t, data)
+	if err := m.Register(d, usualGenerator(t, "minecraft:nether", "nether"), 1234, true); err != nil {
+		t.Fatal(err)
+	}
+	const name = "minecraft:bastion_remnant"
+	from := geom.ChunkPos{X: 17, Z: -10}
+	for _, p := range []geom.ChunkPos{from, {X: 15, Z: -11}} {
+		c, _, err := m.Generate(context.Background(), d, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		begins := slices.ContainsFunc(c.Ruins(), func(r world.Ruin) bool { return r.Name == name && len(r.Pieces) > 10 })
+		if begins != (p == from) {
+			t.Errorf("chunk %v: a bastion begins there: %v", p, begins)
+		}
+		near := false
+		for n, at := range c.RuinsAround(nil) {
+			near = near || n == name && at == from
+		}
+		if !near {
+			t.Errorf("chunk %v does not say that it has a part of the bastion", p)
+		}
+		c.Release()
 	}
 }
 

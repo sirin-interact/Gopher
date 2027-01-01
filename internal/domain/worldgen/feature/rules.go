@@ -2,6 +2,7 @@ package feature
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -56,6 +57,23 @@ func (l anyRule) matches(a *Area, s State, y int32, d random.Source) bool {
 
 func (r notRule) matches(a *Area, s State, y int32, d random.Source) bool {
 	return !r.rule.matches(a, s, y, d)
+}
+
+// tellsAirs reports whether the answer of a rule may be another one for another kind of air.
+func (b *Book) tellsAirs(r rule) bool {
+	switch r := r.(type) {
+	case stateRule:
+		return b.picky(r.in)
+	case *chanceRule:
+		return b.picky(r.in)
+	case allRules:
+		return slices.ContainsFunc(r, b.tellsAirs)
+	case anyRule:
+		return slices.ContainsFunc(r, b.tellsAirs)
+	case notRule:
+		return b.tellsAirs(r.rule)
+	}
+	return false
 }
 
 // rule reads one.

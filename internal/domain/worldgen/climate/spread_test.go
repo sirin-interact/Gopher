@@ -9,7 +9,7 @@ import (
 func TestSpread(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	const bottom, height = -64, 384
-	for _, kinds := range []int{2, 60000} {
+	for _, kinds := range []int{1, 2, 60000} { // of 1 only the cells that no block can reach are others
 		for _, at := range [][2]int32{{0, 0}, {-7, 12}, {187000, -3}} {
 			cells, out := make([]uint16, Size(height)), make([]uint16, height<<8)
 			for i := range cells {
@@ -17,8 +17,16 @@ func TestSpread(t *testing.T) {
 					cells[i] = uint16(r.IntN(kinds))
 				}
 			}
+			if kinds == 1 {
+				for x := int32(0); x < wide; x++ {
+					cells[Index(x, 5, 0, height)], cells[Index(x, 7, wide-1, height)], cells[Index(0, 9, x, height)], cells[Index(wide-1, 11, x, height)] = 3, 4, 5, 6
+				}
+			}
 			o := NewZoomer(99)
 			o.Spread(at[0], at[1], bottom, height, cells, out)
+			if b, one := Plain(height, cells); one != (kinds == 1) || one && b != 0 {
+				t.Errorf("%d kinds: one biome is %v", kinds, one)
+			}
 			for i, got := range out {
 				x, y, z := int32(i&15), int32(i>>8), int32(i>>4&15)
 				a, b, c := Zoom(o.scrambled, at[0]*16+x, bottom+y, at[1]*16+z)

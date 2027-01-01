@@ -1,11 +1,18 @@
 package feature
 
 import (
+	"fmt"
+
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 // The features that only choose others. Each one holds placed features and
 // gives one of them its turn, or says whether any or all of them worked.
+
+// weights is the mistake of a list of weights out of which nothing can be drawn.
+func weights(o *object) error {
+	return fmt.Errorf("%s: weights that nothing can be drawn with", o.kind)
+}
 
 func init() {
 	kinds["random_selector"] = (*Book).randomSelector
@@ -156,6 +163,12 @@ func (b *Book) weightedRandomSelector(o *object) (Feature, error) {
 		}
 		s.entries = append(s.entries, in)
 		s.sum += in.weight
+		if in.weight < 0 {
+			o.fail(weights(o))
+		}
+	}
+	if len(s.entries) > 0 && s.sum <= 0 {
+		o.fail(weights(o))
 	}
 	return s, o.end()
 }
