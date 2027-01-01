@@ -575,7 +575,10 @@ func TestCausesOfDamage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		here := geom.BlockPos{X: 3, Y: 1, Z: 4}
+		here, floor := geom.BlockPos{X: 3, Y: 1, Z: 4}, "HOT_FLOOR"
+		if r.data.Version.Protocol >= callsContact {
+			floor = "CONTACT"
+		}
 		for _, c := range []struct {
 			damage key.Key
 			manner entities.Manner
@@ -585,7 +588,7 @@ func TestCausesOfDamage(t *testing.T) {
 			{"player_attack", entities.Plain, "ENTITY_ATTACK", noBlock}, {"player_attack", entities.Swept, "ENTITY_SWEEP_ATTACK", noBlock},
 			{"magic", entities.Plain, "MAGIC", noBlock}, {"magic", entities.Poisoned, "POISON", noBlock},
 			{"on_fire", entities.Plain, "FIRE_TICK", noBlock}, {"on_fire", entities.Melted, "MELTING", noBlock},
-			{"cactus", entities.Plain, "CONTACT", noBlock}, {"cactus", entities.Touched, "CONTACT", here}, {"hot_floor", entities.Touched, "HOT_FLOOR", here},
+			{"cactus", entities.Plain, "CONTACT", noBlock}, {"cactus", entities.Touched, "CONTACT", here}, {"hot_floor", entities.Touched, floor, here},
 		} {
 			cause, block = "", geom.BlockPos{}
 			r.entities.Hurt(cow, entities.Source{Type: r.data.ID("minecraft:damage_type", "minecraft:"+c.damage), Manner: c.manner, Block: here}, 1)

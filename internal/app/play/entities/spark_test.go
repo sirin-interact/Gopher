@@ -34,7 +34,7 @@ func TestBlocksThatBurnAreNamed(t *testing.T) {
 	}{{"fire", geom.BlockPos{Y: 64}, inFire}, {"lava", geom.BlockPos{Y: 63}, inLava}} {
 		for _, who := range []string{"player", "cow"} {
 			b, x := newLab(t, nil), &arson{}
-			b.place(0, 63, 0, 0, 63, 0, "netherrack")
+			b.place(0, 63, 0, 0, 63, 0, "stone")
 			b.place(c.at.X, c.at.Y, c.at.Z, c.at.X, c.at.Y, c.at.Z, c.block)
 			at := geom.Vec3{X: 0.5, Y: float64(c.at.Y) + 0.1, Z: 0.5}
 			if who == "player" {
