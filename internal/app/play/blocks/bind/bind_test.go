@@ -401,13 +401,15 @@ func (g *game) join(at geom.Vec3) *entities.Player {
 	return p
 }
 
+var realVersions = []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
+
 func eachVersion(t *testing.T, f func(*testing.T, *registry.Data)) {
 	t.Run("test", func(t *testing.T) { f(t, version()) })
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
 		return
 	}
-	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+	for _, v := range realVersions {
 		t.Run(v, func(t *testing.T) {
 			path := filepath.Join(dir, v)
 			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
