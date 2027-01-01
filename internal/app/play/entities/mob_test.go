@@ -285,6 +285,23 @@ func TestSheep(t *testing.T) {
 	}
 }
 
+// The official server plays the sound of the shears for silent sheep, too.
+func TestShearsAreHeardOnSilentSheep(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	for _, silent := range []bool{false, true} {
+		e, m := b.put("sheep", 0.5, 64, 0.5)
+		e.Set(b.known.silent, silent)
+		b.hold(p, "shears", 1)
+		b.quiet()
+		equal(t, "shears", b.Interact(p, e, Touch{}), true)
+		equal(t, "shorn", m.Nature.(*Sheep).Sheared, true)
+		if list := b.soundsOf("entity.sheep.shear"); len(list) != 1 || list[0].Source != sourcePlayers || list[0].Entity != int32(e.ID) {
+			t.Errorf("silent %t: shears sound like %+v", silent, list)
+		}
+	}
+}
+
 // TestSheepStopToEat: they do so on their way, and others see how the grass breaks.
 func TestSheepStopToEat(t *testing.T) {
 	b := newPackLab(t, versions[len(versions)-1], &testSky{})

@@ -310,7 +310,9 @@ func copperGolemShorn(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 		return false
 	}
 	s.rearm(e, m, Saddle, item.Stack{})
-	s.clipped(e, by, "minecraft:entity.copper_golem.shear")
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet || by.By == nil {
+		s.clipped(e, by, "minecraft:entity.copper_golem.shear")
+	}
 	s.golemDrops(r.Level, e, by.Drops...)
 	return true
 }
