@@ -50,8 +50,8 @@ func TestSplitIslandMatchesWhole(t *testing.T) {
 			workers := []*Worker{NewWorker(f.rules), NewWorker(f.rules), NewWorker(f.rules), NewWorker(f.rules)}
 			k, serial, parallel := NewWorker(f.rules), new(Islands), new(Islands)
 			r := seeded(309, uint64(xs))
-			for x := range xs {
-				for z := range zs {
+			for x := int32(-1); x <= xs; x++ {
+				for z := int32(-1); z <= zs; z++ {
 					p := geom.ChunkPos{X: x - xs/2, Z: z - zs/2}
 					c := whole.Dim.NewColumn(p)
 					landscape(t, c, r)
@@ -67,6 +67,9 @@ func TestSplitIslandMatchesWhole(t *testing.T) {
 			for round := range 3 + often(12) {
 				if round != 0 {
 					for c := range whole.All() {
+						if x, z := c.Pos.X+xs/2, c.Pos.Z+zs/2; x < 0 || x == xs || z < 0 || z == zs {
+							continue // where a neighbour is missing a corner may keep light that has gone
+						}
 						other := f.world.Column(c.Pos)
 						if round%5 == 0 && r.IntN(3) == 0 {
 							c.Unlit()
