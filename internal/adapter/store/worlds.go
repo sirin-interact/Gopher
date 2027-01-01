@@ -260,9 +260,7 @@ func (l *Level) stateOf(w *port.NewWorld, at place) (s port.WorldState, err erro
 	s.Begun = begun || !known && filesys.Exists(filepath.Join(at.folder, "region"))
 	s.Spawn, s.SpawnRot = spawnIn(data)
 	if !known {
-		if s.Difficulty, s.Hardcore = w.Difficulty, w.Hardcore; s.Hardcore {
-			s.Difficulty = hard
-		}
+		s.Difficulty, s.Hardcore = w.Difficulty, w.Hardcore
 		return s, l.putState(w.Key, s)
 	}
 	s.Difficulty, s.Hardcore, s.Locked = l.difficultyIn(data)
@@ -283,7 +281,6 @@ func spawnIn(data *nbt.Compound) (at geom.BlockPos, look geom.Rot) {
 	return at, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}
 }
 
-// difficultyIn is always hard in a hardcore world, whatever another program has written.
 func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore, locked bool) {
 	if l.layout.old {
 		n, _ := data.Int32("Difficulty")
@@ -296,9 +293,6 @@ func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore, lo
 		difficulty = uint8(max(slices.Index(difficulties, name), 0))
 		hardcore, _ = settings.Bool("hardcore")
 		locked, _ = settings.Bool("locked")
-	}
-	if hardcore {
-		difficulty = hard
 	}
 	return difficulty, hardcore, locked
 }
