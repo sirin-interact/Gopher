@@ -204,6 +204,28 @@ func (a *Area) Get(x, y, z int32) State {
 	return c.States[(y-a.Bottom)<<8|z&15<<4|x&15]
 }
 
+// seen returns the state that the game sees where s stands. A section of 16 blocks in each direction that has nothing but kinds of air is plain air for it, whatever kind
+// it is, and plain air put there changes nothing (measured with src/measure/e_odd.py, e_oddn.py and e_odd2.py of the oracle, and 432 cells in labf/e_blank_*.json). It only
+// matters to those who tell the kinds apart.
+func (a *Area) seen(s State, x, y, z int32) State {
+	if s == a.CaveAir || s == a.Nothing {
+		if c := a.chunk(x, z); c != nil && y >= a.Bottom && y < a.Top {
+			for _, other := range c.States[(y-a.Bottom)>>4<<12:][:1<<12] {
+				if !a.IsAir(other) {
+					return s
+				}
+			}
+			return a.Air
+		}
+	}
+	return s
+}
+
+// picky reports whether a set tells plain air from that of caves.
+func (a *Facts) picky(s *Set) bool {
+	return s.Has(a.Air) != s.Has(a.CaveAir) || s.Has(a.Air) != s.Has(a.Nothing)
+}
+
 // Set changes the state of a place and reports whether it could.
 func (a *Area) Set(x, y, z int32, s State) bool {
 	c := a.chunk(x, z)
