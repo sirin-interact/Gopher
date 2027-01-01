@@ -32,7 +32,7 @@ type Flora struct {
 	capped block.Set // what their caps replace
 
 	seeds   map[key.Key]seed // nil entries cannot grow
-	flowers map[registry.ID][][]registry.State
+	flowers map[registry.ID][]bed
 	sprouts map[string]bool
 }
 
@@ -66,7 +66,7 @@ type placer struct {
 }
 
 func New(table *block.Table) *Flora {
-	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][][]registry.State{}}
+	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][]bed{}}
 	f.warped = f.setOf([]any{"netherrack", "warped_nylium", "warped_wart_block"})
 	f.dirt, _ = table.Find("minecraft:dirt")
 	var ok bool

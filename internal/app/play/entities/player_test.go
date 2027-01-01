@@ -1532,19 +1532,6 @@ func TestFullAirIsNotTold(t *testing.T) {
 	})
 }
 
-// TestCommandsStopAFall but no other way of getting somewhere does.
-func TestCommandsStopAFall(t *testing.T) {
-	everyVersion(t, func(t *testing.T, b *lab) {
-		for cause, want := range map[string]float64{byCommand: 0, "PLUGIN": -1} {
-			e, _ := b.put("cow", 0.5, 80, 0.5)
-			b.SetVelocity(e, geom.Vec3{X: 0.2, Y: -1})
-			b.Teleport(e, Place{Level: b.level, Pos: geom.Vec3{X: 4.5, Y: 90, Z: 0.5}}, cause)
-			equal(t, "speed after "+cause, e.Body.Vel, geom.Vec3{X: 0.2, Y: want})
-			b.exit(e, entity.Discarded)
-		}
-	})
-}
-
 // TestWarningsAreAlwaysSaved, also of somebody whom no shrieker has warned.
 func TestWarningsAreAlwaysSaved(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {

@@ -306,8 +306,8 @@ var classes = map[string]behavior{
 		emptied: spillGrill, traits: burnable | campfire,
 	},
 	"ComposterBlock":       {use: useComposter, useWith: useComposterWith, tick: tickComposter, placed: placedComposter, measure: composterMeasure, traits: composter},
-	"CauldronBlock":        {useWith: useCauldronWith},
-	"LayeredCauldronBlock": {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
+	"CauldronBlock":        {useWith: useCauldronWith, tick: tickCauldron},
+	"LayeredCauldronBlock": {useWith: useCauldronWith, tick: tickCauldron, inside: insideCauldron, measure: cauldronMeasure},
 	"LavaCauldronBlock":    {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
 	// Containers.
 	"ChestBlock":                 storing("ChestBlock", chestLike),

@@ -44,6 +44,9 @@ func (p *Player) hear() []in.Message {
 
 // turn handles what arrived since the last tick.
 func (p *Player) turn() {
+	if p.parts() {
+		return
+	}
 	if p.proof.flooded {
 		p.fault("multiplayer.disconnect.too_many_pending_chats")
 		return
@@ -55,7 +58,7 @@ func (p *Player) turn() {
 	}
 	p.begun, p.rest = false, nil
 	for _, m := range list {
-		if p.handle(m); p.gone {
+		if p.handle(m); p.parts() {
 			return
 		}
 	}

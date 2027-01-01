@@ -19,6 +19,7 @@ import io.papermc.paper.block.TileStateInventoryHolder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
@@ -32,6 +33,7 @@ import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
 import org.bukkit.block.Sign;
+import org.bukkit.block.Skull;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.Lightable;
 import org.bukkit.block.sign.Side;
@@ -73,6 +75,23 @@ final class StateChecks {
         same(Component.text("16"), again.lines().get(1));
         same(Component.text("16"), again.getSide(Side.FRONT).line(1));
         holds(again.isGlowingText() && again.isWaxed() && !again.isEditable(), "the rest");
+    }
+
+    /** Plugins for graves do this to everybody who dies. */
+    public static void headsKnowTheirOwner() {
+        needsPack();
+        Block block = fresh(11, Material.PLAYER_HEAD);
+        UUID id = new UUID(7, 11);
+        Skull head = (Skull) block.getState();
+        holds(!head.hasOwner(), "a new head belongs to nobody");
+        head.setPlayerProfile(Bukkit.createProfile(id, "Alice"));
+        holds(head.update(), "written");
+        Skull again = (Skull) block.getState();
+        same(id, again.getPlayerProfile().getId());
+        same("Alice", again.getPlayerProfile().getName());
+        again.setOwningPlayer(Bukkit.getOfflinePlayer(new UUID(7, 12)));
+        holds(again.update(), "written again");
+        same(new UUID(7, 12), ((Skull) block.getState()).getOwningPlayer().getUniqueId());
     }
 
     private static final int SIGN_COMPONENTS = 777;

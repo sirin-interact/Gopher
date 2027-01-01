@@ -318,7 +318,7 @@ func TestTeleportedThingsHearOfIt(t *testing.T) {
 	e.Logic = x
 	b.Teleport(e, Place{Level: b.Level(e), Pos: geom.Vec3{X: 1, Y: 65, Z: 1}, Nudge: true}, "UNKNOWN")
 	equal(t, "after a nudge", x.times, 0)
-	b.Teleport(e, Place{Level: b.Level(e), Pos: geom.Vec3{X: 3, Y: 64, Z: 1}}, byCommand)
+	b.Teleport(e, Place{Level: b.Level(e), Pos: geom.Vec3{X: 3, Y: 64, Z: 1}}, "COMMAND")
 	equal(t, "after a command", x.times, 1)
 	b.Teleport(e, Place{Level: there, Pos: geom.Vec3{X: 3, Y: 64, Z: 1}}, "NETHER_PORTAL")
 	equal(t, "after a portal", x.times, 2)
