@@ -110,6 +110,18 @@ func (s *Entities) causeOf(src *Source) *entity.Entity {
 	return nil
 }
 
+// foe returns whom a message names when nobody gave the last blow: who hurt e last, or the owner of that wolf, or nil.
+func (s *Entities) foe(e *entity.Entity, l *Living) *entity.Entity {
+	by := s.AttackerOf(e)
+	if b := LivingOf(by); b == nil || b.Dead() && by != e {
+		by = s.culprit(e, l)
+	}
+	if who, ok := Backer(by); ok {
+		return cmp.Or(s.inGame(who), by)
+	}
+	return by
+}
+
 func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Text {
 	src = s.lastBlow(e, l, src)
 	h, victim := s.hurtOf(src.Type), s.Titled(e)
@@ -127,7 +139,7 @@ func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Te
 		by = src.Direct
 	}
 	if by == nil {
-		if by = s.culprit(e, l); by != nil {
+		if by = s.foe(e, l); by != nil {
 			return translate(name+".player", victim, s.Titled(by))
 		}
 		return translate(name, victim)

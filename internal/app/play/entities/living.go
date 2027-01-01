@@ -59,6 +59,8 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
+	slayer   entity.UUID // the last player who hurt it, or whose wolf did
+	slainAt  int32
 	clung    cling    // what it might fall from
 	cushion  *cushion // after a push by a wind charge, or a hit with a mace
 	dropped  drop     // the fall of a mob whose damage is on its way

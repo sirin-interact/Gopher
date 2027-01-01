@@ -25,12 +25,12 @@ const (
 // heard is who was hurt by a player lately.
 type heard struct {
 	now, swept uint64
-	hits       map[entity.ID]hit // by victim
+	hits       map[entity.ID]hit // by victim, of players and their wolves
 	freed      entity.ID         // from the lead of a player, who has not used its item for that
 }
 
 type hit struct {
-	by entity.ID
+	by entity.UUID
 	at uint64
 }
 
@@ -103,11 +103,11 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	}
 	s := b.s
 	by, st := s.of(src.By), s.of(e)
-	if by != nil && src.By != e {
+	if who, ok := entities.Backer(src.By); ok {
 		if s.heard.hits == nil {
 			s.heard.hits = map[entity.ID]hit{}
 		}
-		s.heard.hits[e.ID] = hit{src.By.ID, s.heard.now}
+		s.heard.hits[e.ID] = hit{who, s.heard.now}
 	}
 	if by == nil && st == nil {
 		return true
@@ -141,8 +141,10 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	if src.By != e {
 		killer = s.of(src.By)
 	}
-	if killer == nil && hurt && s.heard.now-last.at <= creditLasts {
-		killer = s.players[last.by]
+	if killer == nil && hurt && s.heard.now-last.at <= creditLasts && last.by != e.UUID {
+		if p := s.env.Entities().PlayerByUUID(last.by); p != nil {
+			killer = s.of(p.Entity)
+		}
 	}
 	if st := s.of(e); st != nil && src.By != e && entities.LivingOf(src.By) != nil {
 		about.Entity = src.By

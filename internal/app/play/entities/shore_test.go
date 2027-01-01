@@ -3070,7 +3070,7 @@ func TestGearThatFallsGivesNoPoints(t *testing.T) {
 					m.Gear[OffHand] = b.spelled("iron_sword", "vanishing_curse", 1)
 				}
 				e.Extra.Put("drop_chances", nbt.NewCompound().Put("offhand", c.chance))
-				m.attacker, m.byPlayer, m.blamedAt = p.ID, true, e.Age
+				Blame(e, p.Entity)
 				d := &Death{}
 				b.leave(e, m, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, d)
 				fell := slices.ContainsFunc(d.Drops, func(st item.Stack) bool { return st.Item == m.Gear[OffHand].Item })

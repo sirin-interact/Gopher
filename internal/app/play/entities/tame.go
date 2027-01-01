@@ -313,18 +313,35 @@ func (s *Entities) befriend(e *entity.Entity, m *Mob, p *Player) bool {
 	return true
 }
 
-// credit remembers whom somebody has hurt, and lets the kills of a pet count for its owner.
+// credit remembers whom somebody has hurt, and lets the kills of a wolf count for its owner.
 func (s *Entities) credit(e *entity.Entity, l *Living, by *entity.Entity) {
 	h := LivingOf(by)
-	if h == nil || by == e {
+	if h == nil {
 		return
 	}
-	h.struck, h.struckAt = e.ID, by.Age
-	if m, ok := by.Logic.(*Mob); ok {
-		if x, ok := m.Nature.(pet); ok && x.pet().owned() && l.attacker == by.ID {
-			l.byPlayer = true
+	if by != e {
+		h.struck, h.struckAt = e.ID, by.Age
+	}
+	if who, ok := Backer(by); ok {
+		l.slayer, l.slainAt = who, e.Age
+		l.byPlayer = l.byPlayer || l.attacker == by.ID
+	}
+}
+
+// Backer returns the player who gets the kills of a being: itself, or the owner of a tamed wolf. Other pets kill for themselves.
+func Backer(e *entity.Entity) (who entity.UUID, ok bool) {
+	if e == nil {
+		return who, false
+	}
+	switch x := e.Logic.(type) {
+	case *Player:
+		return e.UUID, true
+	case *Mob:
+		if w, ok := x.Nature.(*Wolf); ok && w.pet().owned() {
+			return w.pet().Owner, true
 		}
 	}
+	return who, false
 }
 
 // getsUp makes a pet that has been hurt get up. It is a wounded hook.

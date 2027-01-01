@@ -130,8 +130,38 @@ func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
 // Attacker returns who hurt a being last, or 0.
 func (l *Living) Attacker() entity.ID { return l.attacker }
 
-// ByPlayer reports whether a player, or a pet of one, gets the credit when e dies now.
-func (l *Living) ByPlayer(e *entity.Entity) bool { return l.byPlayer && e.Age-l.blamedAt <= blameTicks }
+// ByPlayer reports whether e leaves what only players and their wolves get when it dies now.
+func (l *Living) ByPlayer(e *entity.Entity) bool {
+	return l.slayer != (entity.UUID{}) && e.Age-l.slainAt < blameTicks
+}
+
+// Credited returns the last player who hurt e within five seconds, or whose wolf did, or nil. It gets the kill, whatever e dies of.
+func (s *Entities) Credited(e *entity.Entity) *entity.Entity {
+	l := LivingOf(e)
+	if l == nil || l.slayer == (entity.UUID{}) || e.Age-l.DeadFor-l.slainAt > blameTicks {
+		return nil
+	}
+	return s.inGame(l.slayer)
+}
+
+// Killer returns whom the death of e counts for: that player, otherwise who gave the last blow, or an earlier one, or nil.
+func (s *Entities) Killer(e *entity.Entity, last *Source) *entity.Entity {
+	if p := s.Credited(e); p != nil {
+		return p
+	}
+	if l := LivingOf(e); last.By == nil && l != nil {
+		return s.culprit(e, l)
+	}
+	return last.By
+}
+
+// inGame returns a player who is in the game, or nil.
+func (s *Entities) inGame(who entity.UUID) *entity.Entity {
+	if p := s.PlayerByUUID(who); p != nil {
+		return p.Entity
+	}
+	return nil
+}
 
 // AttackerOf returns the last being that hurt e, which commands know for five seconds and in every dimension, or nil.
 func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
@@ -164,6 +194,8 @@ func Blame(e, by *entity.Entity) {
 	}
 	l.attacker, l.byPlayer = 0, false
 	l.blame(e, by)
+	l.slayer, _ = Backer(by)
+	l.slainAt = e.Age
 }
 
 // Fluids returns what the being stood in at its last tick.
@@ -174,6 +206,7 @@ func (l *Living) succeeds(was *Living) {
 	l.pause, l.lastHurt, l.scared = was.pause, was.lastHurt, was.scared
 	l.attacker, l.byPlayer, l.blamedAt = was.attacker, was.byPlayer, was.blamedAt
 	l.hurtBy, l.hurtAt, l.struck, l.struckAt = was.hurtBy, was.hurtAt, was.struck, was.struckAt
+	l.slayer, l.slainAt = was.slayer, was.slainAt
 	l.fight, l.clung, l.cushion, l.dropped, l.fluids = was.fight, was.clung, was.cushion, was.dropped, was.fluids
 	l.Aloof, l.excepted, l.Lungs, l.Shock, l.Shrugs = was.Aloof, was.excepted, was.Lungs, was.Shock, was.Shrugs
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
