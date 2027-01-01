@@ -23,7 +23,11 @@ func (c *click) price() *price { return &price{c.p, c.slot, c.st} }
 
 // givesBack puts what is left of a meal in the place of what a player has just used up.
 func (s *Entities) givesBack(c *click, left item.Stack) {
-	if left.Count <= 0 || c.p.Abilities.Instabuild || c.p.gone() {
+	if left.Count <= 0 || c.p.gone() {
+		return
+	}
+	if c.p.Abilities.Instabuild {
+		c.p.lacks(left)
 		return
 	}
 	if c.p.Inventory.Get(c.slot).Count <= 0 {
