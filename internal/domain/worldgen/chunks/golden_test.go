@@ -357,7 +357,7 @@ func compareAreas(t *testing.T, o chunks.Options, areas []string, thingsOf func(
 		})
 		spent += area.spent
 		if file := thingsOf(a); file != "" {
-			compareThings(t, data(t), file, kept)
+			compareThings(t, d, file, kept)
 		}
 	}
 	all.report(t, n)
