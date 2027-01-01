@@ -41,7 +41,7 @@ When your plugin loads, the log says how it fits:
 
 ```
 [12:00:00 INFO]: MyPlugin 1.0: compatible
-[12:00:00 WARN]: MyPlugin 1.0: may miss something, uses 2 classes of server internals that Gopher does not have (net/minecraft/..., ...)
+[12:00:00 WARN]: MyPlugin 1.0: may miss something, uses 2 classes of server internals that Gopher does not have (ca.spottedleaf..., ...)
 ```
 
 A method of the API that Gopher does not have yet is named at the first call from each class:
