@@ -66,7 +66,8 @@ const (
 	leanShare    = 0.25  // of the push of a cart that goes to the being
 	furnaceKeeps = 0.95
 	exitUp       = 1
-	afootFor     = 59 // ticks after getting off in which no vessel takes somebody along
+	villagerDip  = 0.1875 // blocks that they sit lower in carts than others
+	afootFor     = 59     // ticks after getting off in which no vessel takes somebody along
 	pickUpSpeed  = 0.01
 	mostShoving  = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
@@ -127,7 +128,7 @@ const (
 // counts reports whether vessels have to do with something at all.
 func counts(o *entity.Entity) bool {
 	_, stands := o.Logic.(*Stand)
-	return stands || pushes(o) || isVessel(o) || isShulker(o)
+	return stands || pushes(o) || dying(o) || isVessel(o) || isShulker(o)
 }
 
 // dealOf decides it for the bodies that both have when it is the turn of the first one.
@@ -137,9 +138,12 @@ func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.E
 	}
 	_, stands := o.Logic.(*Stand)
 	x, rolls := e.Logic.(*Cart)
-	if !stands && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
+	if dying(o) && !rolls {
+		return leaves
+	}
+	if !stands && !dying(o) && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
 		switch l := LivingOf(o); {
-		case l == nil || s.clock >= l.afoot:
+		case l == nil || s.listened >= l.afoot:
 			return boards
 		case !entity.Overlap(b.Box(), at.Box()):
 			return leaves
@@ -744,7 +748,7 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
 		if l := LivingOf(rider); l != nil && (s.data.Version.Protocol >= dolphinsPause || s.Types.Info(rider.Type).Class != "Dolphin") {
-			l.afoot = s.clock + afootFor
+			l.afoot = s.listened + afootFor
 		}
 	}
 	rider.Vehicle = 0
@@ -1002,8 +1006,13 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 			seat.Y *= float64(v.Body.Size.Height / info.Height)
 		}
 	}
-	if x, ok := v.Logic.(*Boat); ok {
+	switch x := v.Logic.(type) {
+	case *Boat:
 		seat = x.seat(v, place, isPlayer(rider))
+	case *Cart:
+		if s.Types.Info(rider.Type).Is("AbstractVillager") {
+			seat.Y -= villagerDip
+		}
 	}
 	if m, ok := v.Logic.(*Mob); ok {
 		seat = s.mountSeat(v, m, seat, place)

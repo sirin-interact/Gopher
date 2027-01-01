@@ -189,7 +189,13 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
 	b.Vel.Y = f.carry(b.Vel.Y)
 	x.grip = s.clutch(&x.Living, &f, false)
-	x.falls(b, b.Pos.Y-e.Body.Pos.Y, f.caught, f.wet)
+	if deep := x.falls(b, b.Pos.Y-e.Body.Pos.Y, f.caught, f.wet); deep > 0 && len(e.Riders) > 0 {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
+			if s.in(w.room, e) {
+				s.jolts(w.room, e, &e.Body, deep)
+			}
+		}})
+	}
 	switch {
 	case x.fluids.Water > 0:
 		_, side := loses.wades(0, swimDrag, stood)
@@ -230,8 +236,8 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	return dst
 }
 
-// falls follows how deep a stand falls. Its boots hear of the end of a fall.
-func (x *Stand) falls(b *entity.Body, rise float64, caught, wet bool) {
+// falls follows how deep a stand falls, and returns it at the end of a fall. Its boots hear of that.
+func (x *Stand) falls(b *entity.Body, rise float64, caught, wet bool) (deep float64) {
 	switch x.Fallen = max(x.Fallen, x.Fallen-rise); {
 	case caught, wet, x.fluids.Water > 0:
 		x.Fallen = 0
@@ -240,8 +246,9 @@ func (x *Stand) falls(b *entity.Body, rise float64, caught, wet bool) {
 	}
 	if b.OnGround && x.Fallen > 0 {
 		x.charms.again()
-		x.Fallen = 0
+		deep, x.Fallen = x.Fallen, 0
 	}
+	return deep
 }
 
 func (s *Entities) charmsStand(l *tick.Level, id entity.ID) {

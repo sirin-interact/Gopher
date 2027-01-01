@@ -763,3 +763,22 @@ func TestFirstCalls(t *testing.T) {
 		}
 	})
 }
+
+// TestTheDyingPushOthers: each tick whoever touches one gets the push of a single one of a pair, and the dying mob none by itself.
+func TestTheDyingPushOthers(t *testing.T) {
+	b := newMeadow(t, nil)
+	x, _ := b.put("cow", 0.5, 64, 0.5)
+	y, n := b.put("cow", 0.8, 64, 0.5)
+	n.Still = true
+	b.Hurt(x, b.Damage("minecraft:generic_kill"), 1000)
+	edit(x, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+	b.pass(1)
+	near(t, "the push", y.Body.Vel.X, 0.3/math.Sqrt(0.3)*shove)
+	near(t, "the dying one", x.Body.Vel.X, 0)
+	b.exit(y, entity.Discarded)
+	cart := b.launch("minecart", 0.2, 64, 0.5)
+	b.pass(2)
+	if cart.Body.Pos.X >= 0.2 || cart.Vehicle != 0 || len(cart.Riders) != 0 {
+		t.Errorf("the cart is at %v with %d riders", cart.Body.Pos, len(cart.Riders))
+	}
+}

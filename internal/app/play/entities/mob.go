@@ -772,7 +772,8 @@ func (t *thought) crowd() {
 		if o == t.e {
 			return true
 		}
-		stands := pushes(o)
+		dies := dying(o)
+		stands := dies || pushes(o)
 		ship := !stands && isVessel(o)
 		if !ship && !stands || !t.w.s.shoves(t.e, o) {
 			return true
@@ -793,14 +794,14 @@ func (t *thought) crowd() {
 		}
 		if others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			strength := pushOf(o)
-			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
+			if ghost || dies || m != nil && m.kind != nil && m.kind.ghosts {
 				strength = shove // only one of them pushes
 			}
 			if t.w.s.hears&Clashes != 0 {
 				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
 			} else {
 				at, to := t.b.Pos, o.Body.Pos
-				if m != nil { // o has not moved yet: they push each other once after the first of them has moved, and once after both
+				if m != nil && !dies { // o has not moved yet: they push each other once after the first of them has moved, and once after both
 					strength /= 2
 					at = t.e.Body.Pos
 					t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
@@ -927,6 +928,12 @@ func pushes(e *entity.Entity) bool {
 		return !l.Dead() && !l.apart()
 	}
 	return false
+}
+
+// dying reports whether a mob dies, which is in the way of beings until it is gone.
+func dying(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	return ok && m.Dead() && !m.apart()
 }
 
 func (m *Mob) stunted() bool { return m.kind != nil && m.kind.stunts }
