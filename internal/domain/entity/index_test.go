@@ -40,6 +40,7 @@ func TestIndexModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	x := NewIndex("minecraft:overworld")
 	x.Common = 2
+	group := x.Track([]registry.ID{1, 3})
 	model := map[ID]*Entity{}
 	random := func() geom.Vec3 {
 		return geom.Vec3{X: r.Float64()*200 - 100, Y: r.Float64()*20 + 60, Z: r.Float64()*200 - 100}
@@ -85,6 +86,19 @@ func TestIndexModel(t *testing.T) {
 		}
 		if step%50 != 0 {
 			continue
+		}
+		var members []*Entity
+		for e := range x.All() {
+			if e.Type == 1 || e.Type == 3 {
+				members = append(members, e)
+			}
+		}
+		if got := group.InOrder(nil); !slices.Equal(got, members) {
+			t.Fatalf("step %d: group in store order %v, want %v", step, ids(got), ids(members))
+		}
+		slices.SortFunc(members, func(a, b *Entity) int { return byID(a, b.ID) })
+		if got := group.Members(); !slices.Equal(got, members) {
+			t.Fatalf("step %d: group by ID %v, want %v", step, ids(got), ids(members))
 		}
 		p := random()
 		box := Grow(geom.AABB{Min: p, Max: p}, r.Float64()*30, r.Float64()*5, r.Float64()*30)
@@ -381,6 +395,35 @@ func TestHotStoreCallsDoNotAllocate(t *testing.T) {
 	if count == 0 {
 		t.Error("the box is empty")
 	}
+}
+
+func BenchmarkGroup(b *testing.B) {
+	x := NewIndex("a")
+	g := x.Track([]registry.ID{1})
+	r := rand.New(rand.NewPCG(1, 1))
+	for i := range ID(10000) {
+		e := at(i+1, r.Float64()*512, 64, r.Float64()*512, 0.6)
+		if i%200 == 0 {
+			e.Type = 1
+		}
+		x.Add(e)
+	}
+	var list []*Entity
+	b.Run("all", func(b *testing.B) {
+		for b.Loop() {
+			list = list[:0]
+			for e := range x.All() {
+				if e.Type == 1 {
+					list = append(list, e)
+				}
+			}
+		}
+	})
+	b.Run("indexed", func(b *testing.B) {
+		for b.Loop() {
+			list = g.InOrder(list[:0])
+		}
+	})
 }
 
 func BenchmarkInBox(b *testing.B) {

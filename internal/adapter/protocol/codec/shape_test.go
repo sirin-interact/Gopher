@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 var componentVectors = []struct{ name, hex, persistent string }{
@@ -267,6 +268,51 @@ func TestNestedTextsAreWrittenOnce(t *testing.T) {
 		if checkText(e, v); e.err != nil || cap(e.B) > 1<<10 {
 			t.Errorf("%s: checking took %d bytes, %v", hover, cap(e.B), e.err)
 		}
+	}
+}
+
+func nestedItemText(v any) any {
+	for range 48 {
+		components := nbt.NewCompound().Put("custom_name", v)
+		hover := nbt.NewCompound().Put("action", "show_item").Put("id", "stone").Put("components", components)
+		v = nbt.NewCompound().Put("text", "a").Put("hover_event", hover)
+	}
+	return v
+}
+
+func TestNestedItemText(t *testing.T) {
+	e := &Encoder{codec: small(t)}
+	v := nestedItemText(strings.Repeat("a", 1<<15))
+	if checkText(e, v); e.err != nil || len(e.B) != 0 || cap(e.B) > 1<<10 {
+		t.Errorf("checking took %d bytes, %v", cap(e.B), e.err)
+	}
+	want := nbt.EncodeNetwork([]byte{42}, v)
+	for _, write := range []func(){
+		func() { Text.Write(e, v) },
+		func() { e.Component(text.Text{Value: v}) },
+	} {
+		e.B = []byte{42}
+		write()
+		if e.err != nil || !bytes.Equal(e.B, want) {
+			t.Errorf("wrote %d bytes, want %d, %v", len(e.B), len(want), e.err)
+		}
+	}
+	Text.Write(e, nestedItemText(nbt.NewCompound().Put("text", int32(1))))
+	if e.err == nil || !bytes.Equal(e.B, want) {
+		t.Error("a bad name inside a shown item must fail without writing it")
+	}
+}
+
+func BenchmarkNestedItemText(b *testing.B) {
+	e := &Encoder{codec: small(b)}
+	v := nestedItemText(strings.Repeat("a", 1<<15))
+	b.ReportAllocs()
+	for b.Loop() {
+		e.B = e.B[:0]
+		Text.Write(e, v)
+	}
+	if e.err != nil {
+		b.Fatal(e.err)
 	}
 }
 

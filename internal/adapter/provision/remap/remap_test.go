@@ -35,7 +35,7 @@ func run(t *testing.T, program string, arguments ...string) string {
 	return string(output)
 }
 
-func jarOf(t *testing.T, dir string, more map[string]string) string {
+func jarOf(t testing.TB, dir string, more map[string]string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "in.jar")
 	out, err := os.Create(path)
@@ -168,6 +168,37 @@ func TestBrokenClassFiles(t *testing.T) {
 		bad := bytes.Clone(raw)
 		bad[i] ^= 0xff
 		_ = rewrite(bad)
+	}
+}
+
+func TestJarRejectsDuplicateNamesBeforeWriting(t *testing.T) {
+	dir := filepath.Join("..", "gen", "classes")
+	raw, err := os.ReadFile(filepath.Join(dir, "gopher", "extractor", "Reflect.class"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := jarOf(t, dir, map[string]string{"other.class": string(raw)})
+	out := filepath.Join(t.TempDir(), "out.jar")
+	if err := os.WriteFile(out, []byte("previous"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Jar(t.Context(), in, filepath.Join("testdata", "mapping.txt"), out); err == nil || !strings.Contains(err.Error(), "Reflect.class") {
+		t.Fatalf("expected a duplicate name, got %v", err)
+	}
+	if got, err := os.ReadFile(out); err != nil || string(got) != "previous" {
+		t.Errorf("replaced the previous output after a name collision, %v", err)
+	}
+}
+
+func BenchmarkJar(b *testing.B) {
+	in := jarOf(b, filepath.Join("..", "gen", "classes"), nil)
+	mappings := filepath.Join("testdata", "mapping.txt")
+	out := filepath.Join(b.TempDir(), "out.jar")
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := Jar(b.Context(), in, mappings, out); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

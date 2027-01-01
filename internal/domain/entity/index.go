@@ -31,7 +31,7 @@ type Index struct {
 	list    []*cell
 	spare   []*cell
 	gone    []*Entity
-	kinds   []int   // entities by type
+	kinds   []tally // entities by type
 	reach   float64 // half the width of the widest entity, or of one that was here not long ago
 	order   uint64  // number of the last call of Arrange
 	resized func()
@@ -127,22 +127,75 @@ func (x *Index) Len() int { return len(x.ids) }
 // WatchSize reports additions and removals after the index is up to date.
 func (x *Index) WatchSize(resized func()) { x.resized = resized }
 
+type tally struct {
+	count int
+	group *Group
+}
+
+// Group keeps the members of a few uncommon types together, even when they cross chunks.
+type Group struct {
+	store *Index
+	list  []*Entity
+}
+
+// Track selects types to keep in a group. Set up disjoint groups before the first Add.
+func (x *Index) Track(kinds []registry.ID) *Group {
+	g := &Group{store: x}
+	for _, kind := range kinds {
+		if kind < 0 {
+			continue
+		}
+		t := x.tally(kind)
+		if t.count != 0 || t.group != nil {
+			panic("entity: type already present or tracked")
+		}
+		t.group = g
+	}
+	return g
+}
+
+// Members returns a read-only view in ID order, valid until the next Add or Remove.
+func (g *Group) Members() []*Entity { return g.list }
+
+// InOrder appends the members in the order of All. The position of a chunk can change
+// when the last entity in another chunk leaves.
+func (g *Group) InOrder(dst []*Entity) []*Entity {
+	first := len(dst)
+	dst = append(dst, g.list...)
+	slices.SortFunc(dst[first:], func(a, b *Entity) int {
+		return cmp.Or(cmp.Compare(g.store.ids[a.ID].cell.at, g.store.ids[b.ID].cell.at), cmp.Compare(a.ID, b.ID))
+	})
+	return dst
+}
+
 // Count returns how many entities of a type there are.
 func (x *Index) Count(kind registry.ID) int {
 	if kind < 0 || int(kind) >= len(x.kinds) {
 		return 0
 	}
-	return x.kinds[kind]
+	return x.kinds[kind].count
+}
+
+func (x *Index) tally(kind registry.ID) *tally {
+	for len(x.kinds) <= int(kind) {
+		x.kinds = append(x.kinds, tally{})
+	}
+	return &x.kinds[kind]
 }
 
 func (x *Index) count(e *Entity, by int) {
 	if e.Type < 0 {
 		return
 	}
-	for len(x.kinds) <= int(e.Type) {
-		x.kinds = append(x.kinds, 0)
+	t := x.tally(e.Type)
+	t.count += by
+	if g := t.group; g != nil {
+		if by > 0 {
+			g.list = with(g.list, e)
+		} else {
+			g.list = without(g.list, e)
+		}
 	}
-	x.kinds[e.Type] += by
 }
 
 func (x *Index) ByID(id ID) *Entity { return x.ids[id].ent }

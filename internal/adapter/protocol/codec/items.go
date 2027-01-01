@@ -199,9 +199,10 @@ func (c *Codec) Component(id registry.ID, wire []byte) (any, error) {
 // CheckComponent tells why clients cannot get the saved form of a component. One without a layout passes.
 func (c *Codec) CheckComponent(id registry.ID, saved any) error {
 	e := c.encoder(nil)
+	e.checking = true
 	e.component(&item.Value{Type: id, Data: saved})
 	err := e.err
-	e.B, e.err = nil, nil
+	e.B, e.err, e.checking = nil, nil, false
 	c.encoders.Put(e)
 	if errors.Is(err, errNoShape) {
 		return nil
