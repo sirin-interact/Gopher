@@ -359,6 +359,7 @@ func (m *Maker) Structures(x, z int32) []*building.Start {
 			}
 		}
 	}
+	building.Order(m.near)
 	return m.near
 }
 
