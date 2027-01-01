@@ -501,7 +501,7 @@ func (s saver) Save(flush bool, done func(error)) {
 	s.save(func(part func(error)) { s.chunks.SaveAll(flush, part) }, done)
 }
 
-func (s saver) save(chunks, done func(error)) {
+func (s saver) save(chunks func(done func(error)), done func(error)) {
 	var (
 		open sync.WaitGroup
 		mu   sync.Mutex
