@@ -299,31 +299,61 @@ func (s *Entities) hoglinHerd(r *room, e *entity.Entity) []*entity.Entity {
 	return s.netherGrown(e, func(o *entity.Entity, _ *Mob, _ string) bool { return o.Type == e.Type && s.netherSees(r, e, o) })
 }
 
-// hoglinsJoin calls all others that a hoglin sees. Those that are after the same one already go on for longer.
+// hoglinsJoin calls all others that a hoglin sees. Those that are after the same one already go on for longer. It looks only for those that
+// would come, because everybody in a herd calls with every blow.
 func (s *Entities) hoglinsJoin(r *room, e, foe *entity.Entity) {
 	herd := s.netherGrown(e, func(o *entity.Entity, m *Mob, _ string) bool {
-		return o.Type == e.Type && (m.mind.target == foe.ID || s.netherSees(r, e, o))
+		return o.Type == e.Type && r.hoglinHeeds(o, foe) && (m.mind.target == foe.ID || s.netherSees(r, e, o))
 	})
 	for _, o := range herd {
-		if now := o.Logic.(*Mob).mind.target; s.in(r, o) && (now == foe.ID || !r.netherPrefers(o, foe, now)) {
+		if s.in(r, o) && r.hoglinHeeds(o, foe) {
 			s.calledUpon(o, foe, ForOthers)
 		}
 	}
 }
 
+// hoglinHeeds reports whether a hoglin goes for somebody whom others point out to it.
+func (r *room) hoglinHeeds(e, foe *entity.Entity) bool {
+	now := e.Logic.(*Mob).mind.target
+	return r.hoglinAnswers(e, foe) && (now == foe.ID || !r.netherPrefers(e, foe, now))
+}
+
+// hoglinAnswers reports whether a hoglin goes for somebody because of a blow, which it does not while it knows of something that it cannot
+// stand.
+func (r *room) hoglinAnswers(e, by *entity.Entity) bool {
+	m := e.Logic.(*Mob)
+	return m.Nature.(*Hoglin).calm <= 0 && m.netherMay(netherAnswering) && r.mayAnswer(e, by)
+}
+
 // hoglinOutnumbered reports whether a hoglin sees more grown piglins than hoglins, with itself.
 func (s *Entities) hoglinOutnumbered(r *room, e *entity.Entity) bool {
+	var herd []*entity.Entity
 	more := -1
-	r.ents.InBox(entity.Grow(e.Body.Box(), netherSight, netherSight, netherSight), func(o *entity.Entity) bool {
-		if m, ok := o.Logic.(*Mob); !ok || o == e || m.Dead() || m.Baby() {
-			return true
+	for _, o := range s.netherAlive(r, e, func(o *entity.Entity) bool { return s.isPiglin(o) || o.Type == e.Type }) {
+		if o.Type == e.Type {
+			herd = append(herd, o)
+		} else if s.netherSees(r, e, o) {
+			more++
 		}
-		if piglin := s.isPiglin(o); (piglin || o.Type == e.Type) && s.netherSees(r, e, o) {
-			more += 2*int(switched(piglin)) - 1
+	}
+	for _, o := range herd {
+		if more <= 0 {
+			break
+		}
+		more -= int(switched(s.netherSees(r, e, o)))
+	}
+	return more > 0
+}
+
+// netherAlive returns the grown beings within 16 blocks that fit, with those that have no will.
+func (s *Entities) netherAlive(r *room, e *entity.Entity, fits func(*entity.Entity) bool) (list []*entity.Entity) {
+	r.ents.InBox(entity.Grow(e.Body.Box(), netherSight, netherSight, netherSight), func(o *entity.Entity) bool {
+		if m, ok := o.Logic.(*Mob); ok && o != e && !m.Dead() && !m.Baby() && fits(o) {
+			list = append(list, o)
 		}
 		return true
 	})
-	return more > 0
+	return list
 }
 
 // hoglinUses feeds one, which then never vanishes.

@@ -30,7 +30,9 @@ func suites() map[string]suite {
 	codec := []string{"TestFaultsAreNoticed", "TestWrongConfigurations"}
 	for _, v := range versions {
 		checks = append(checks, "TestInsidersAlone/"+v+"/ProtocolLib")
-		codec = append(codec, "TestSession/"+v)
+		for _, test := range []string{"TestSession/", "TestArrivals/", "TestEveryMessage/", "TestEveryAnswer/"} {
+			codec = append(codec, test+v)
+		}
 	}
 	for _, v := range []string{versions[0], versions[len(versions)-1]} {
 		checks = append(checks, "TestRush/"+v)

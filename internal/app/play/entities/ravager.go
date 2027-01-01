@@ -252,13 +252,8 @@ func (s *Entities) ravagerThrowsBack(e, o *entity.Entity, throws bool) {
 	if v == was {
 		return
 	}
-	push, ok := s.env.Listener.Shoving(o, e, ShovedByHit, strength, geom.Vec3{X: v.X - was.X, Y: v.Y - was.Y, Z: v.Z - was.Z})
-	switch v = plus(was, push); {
-	case !ok || !alive(o):
-	case version <= version263:
-		s.hurl(o, v)
-	default:
-		s.SetVelocity(o, v) // its client hears of it before it has slowed down
+	if push, ok := s.env.Listener.Shoving(o, e, ShovedByHit, strength, geom.Vec3{X: v.X - was.X, Y: v.Y - was.Y, Z: v.Z - was.Z}); ok && alive(o) {
+		s.hurl(o, plus(was, push))
 	}
 }
 

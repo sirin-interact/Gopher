@@ -18,6 +18,17 @@ const (
 	Gone // the spawner itself is not there any more
 )
 
+// Inmate is what may come out next: a saved entity, the rules for its place when it has own ones, and what it wears besides.
+type Inmate struct{ Being, Rules, Gear *nbt.Compound }
+
+// inmateOf reads the data that spawners keep for one being.
+func inmateOf(data *nbt.Compound) (x Inmate) {
+	x.Being, _ = data.Compound("entity")
+	x.Rules, _ = data.Compound("custom_spawn_rules")
+	x.Gear, _ = data.Compound("equipment")
+	return x
+}
+
 // Cage is the data of a spawner.
 type Cage struct {
 	Players, Reach int32 // blocks
@@ -126,9 +137,8 @@ func (c *Cage) Save(into *nbt.Compound) {
 // Empty reports whether nothing will ever come out.
 func (c *Cage) Empty() bool { return !c.named && len(c.choice) == 0 }
 
-// Run lets some ticks pass while a player is near. release tries to let one being out, by the rules for its place when it has own
-// ones. rests hears that the cage has begun to wait again.
-func (c *Cage) Run(ticks int32, dice *rand.Rand, release func(being, rules *nbt.Compound) Birth, rests func()) {
+// Run lets some ticks pass while a player is near. release tries to let one being out. rests hears that the cage has begun to wait again.
+func (c *Cage) Run(ticks int32, dice *rand.Rand, release func(Inmate) Birth, rests func()) {
 	if c.wait < 0 {
 		c.rest(dice)
 		rests()
@@ -140,14 +150,12 @@ func (c *Cage) Run(ticks int32, dice *rand.Rand, release func(being, rules *nbt.
 	if c.next == nil {
 		c.choose(dice)
 	}
-	being, _ := c.next.Compound("entity")
-	rules, _ := c.next.Compound("custom_spawn_rules")
-	done := !c.named
+	next, done := inmateOf(c.next), !c.named
 	for range c.count {
 		if !c.named {
 			break
 		}
-		switch release(being, rules) {
+		switch release(next) {
 		case Crowded:
 			c.rest(dice)
 			rests()

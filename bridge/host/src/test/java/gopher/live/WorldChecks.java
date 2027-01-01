@@ -424,8 +424,13 @@ final class WorldChecks {
         same(made, Bukkit.createWorld(new WorldCreator("extra")));
         Block held = made.getBlockAt(0, GROUND, 0);
         same(Material.GRASS_BLOCK, held.getType());
+        Cow cow = made.spawn(new Location(made, 1, GROUND + 1, 1), Cow.class);
+        core.unload(cow.getEntityId());
         holds(Bukkit.unloadWorld(made, false), "unloaded");
         same(null, Bukkit.getWorld("extra"));
+        same(made, cow.getWorld());
+        same(made, cow.getLocation().getWorld());
+        same(made, cow.getLocation(new Location(null, 0, 0, 0)).getWorld());
         fails(IllegalStateException.class, held::getType);
     }
 

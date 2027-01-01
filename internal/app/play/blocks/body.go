@@ -40,8 +40,9 @@ type Primed struct {
 	State registry.State
 	Fire  bool // the explosion leaves fire
 
-	grip  geom.Vec3
-	table *block.Table
+	passed bool // through a portal or another way to a new place
+	grip   geom.Vec3
+	table  *block.Table
 }
 
 const (
@@ -446,6 +447,9 @@ func (l *level) detonate(p pos, s state, by being) bool {
 	return true
 }
 
+// Travels remembers that it was teleported. Its explosion leaves Nether portals alone then, so that none breaks the one it came through.
+func (p *Primed) Travels() { p.passed = true }
+
 // prime brings lit TNT, or returns nil. The block has to be gone from the world already.
 func (l *level) prime(p pos, by being, fuse int32) being {
 	b := l.b
@@ -562,7 +566,7 @@ func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {
 	}
 }
 
-// blownTnt shortens the fuse of TNT that another explosion lit.
-func blownTnt(l *level, p pos, _ state, _ *Broken) {
-	l.prime(p, nil, l.b.rand.Int32N(primeFuse/4)+primeFuse/8)
+// blownTnt shortens the fuse of TNT that another explosion lit, and which belongs to the same one.
+func blownTnt(l *level, p pos, _ state, broken *Broken) {
+	l.prime(p, broken.By, l.b.rand.Int32N(primeFuse/4)+primeFuse/8)
 }

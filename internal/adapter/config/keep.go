@@ -157,6 +157,9 @@ func withProperty(content, name, value string) string {
 		if content != "" && !strings.HasSuffix(content, "\n") {
 			content += end
 		}
+		if openEnded(strings.TrimRight(content, "\r\n")) {
+			content += end
+		}
 		return content + line + end
 	}
 	if to < len(content) || strings.HasSuffix(content, "\n") {

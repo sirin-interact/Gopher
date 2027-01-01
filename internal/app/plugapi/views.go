@@ -483,6 +483,11 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		a.game.Entities.Rule(e, to)
 		return nil, nil
 	},
+	// It has the goals of its kind again, as if no plugin had ever changed them.
+	"renew": func(a *API, e *entity.Entity, _ any) (any, error) {
+		a.game.Entities.Unrule(e)
+		return nil, nil
+	},
 	"mute": func(a *API, e *entity.Entity, v any) (any, error) {
 		all, _ := asked(v).Bool("all")
 		a.game.Entities.Mute(e, entities.Limbs(number(v, "limbs")), all)

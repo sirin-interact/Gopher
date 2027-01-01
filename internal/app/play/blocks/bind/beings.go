@@ -22,6 +22,12 @@ func (b *Beings) Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of
 	return ok
 }
 
+// Release dresses what comes out of a spawner before anybody sees it.
+func (b *Beings) Release(at blocks.Place, brood *blocks.Brood) (birth blocks.Birth) {
+	b.Ents.Outfitted(brood.Gear, func() { birth = b.Others.Release(at, brood) })
+	return birth
+}
+
 func floor(v float64) int32 { return int32(math.Floor(v)) }
 
 // Others is what entities do that this server may not know yet.
@@ -108,14 +114,18 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	if e.Body.Hold != nil || b.Ents.Rooted(e) {
 		d.Firm = 1
 	}
-	if _, ok := e.Logic.(*entities.Stand); ok {
+	switch e.Logic.(type) {
+	case *entities.Stand:
 		d.BlastOff = e.Body.Size == (entity.Size{}) || e.Flag(b.flags, invisibleFlag)
+	case *entities.Hanging, *entities.Knot:
+		d.Hangs = true
 	}
 	if p, ok := e.Logic.(*entities.Player); ok {
 		if p.Mode == entities.Spectator {
 			return blocks.Being{Eyes: eyes, BlastOff: true}
 		}
 		d.Creative = p.Mode == entities.Creative
+		d.Flies = d.Creative && p.Abilities.Flying
 	}
 	return d
 }
@@ -309,6 +319,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pus
 		m.Knock = nil
 		if v, ok := pushed[p.Entity.ID]; ok {
 			m.Knock = &v
+			p.Client.Send(&out.EntityImpulse{ID: int32(p.Entity.ID), Vel: v}) // since 26.4, where the explosion says nothing about it
 			b.Ents.BlownBy(p, by)
 		}
 		p.Client.Send(m)

@@ -101,8 +101,36 @@ func TestStopwatchesRunOn(t *testing.T) {
 	if saved, _ := d.saved("minecraft:stopwatches").Compound("stopwatches"); !saved.Has("test:run") {
 		t.Fatalf("the file has %v", d.saved("minecraft:stopwatches"))
 	}
+	ran := func() int64 {
+		saved, _ := d.saved("minecraft:stopwatches").Compound("stopwatches")
+		n, _ := saved.Int64("test:run")
+		return n
+	}
+	before := ran()
+	start(t, d, nil).stop(server.ExitOK) // nobody asks for it meanwhile
+	if after := ran(); after <= before {
+		t.Errorf("the stopwatch stands at %d and then at %d", before, after)
+	}
 	r = start(t, d, nil)
 	if said := r.run("stopwatch create test:run"); !strings.Contains(said, "already_exists") && !strings.Contains(said, "already exists") {
 		t.Errorf("the stopwatch is gone: %s", said)
 	}
+}
+
+func TestCommandsSeeTheVehicleOfAPlayer(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		if said := r.run("data get entity Alice RootVehicle"); !strings.Contains(said, "No elements") && !strings.Contains(said, "no elements") {
+			t.Errorf("a player on foot: %s", said)
+		}
+		r.must("summon minecraft:horse 8 4 8 {Tags:[\"mount\"],Tame:1b}")
+		r.must("ride Alice mount @e[tag=mount,limit=1]")
+		if said := r.run("data get entity Alice RootVehicle.Entity.id"); !strings.Contains(said, "minecraft:horse") {
+			t.Errorf("a rider: %s", said)
+		}
+		r.must("ride Alice dismount")
+		if said := r.run("data get entity Alice RootVehicle"); strings.Contains(said, "minecraft:horse") {
+			t.Errorf("after the ride: %s", said)
+		}
+	})
 }

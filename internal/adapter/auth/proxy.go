@@ -123,7 +123,9 @@ func (Bungee) Identify(name string, host []byte) (port.Profile, netip.Addr, erro
 		p.ID, err = parseID(parts[2])
 	}
 	if err == nil && len(parts) == 4 {
-		err = json.Unmarshal([]byte(parts[3]), &p.Properties)
+		if err = json.Unmarshal([]byte(parts[3]), &p.Properties); err == nil && len(p.Properties) > maxProperties {
+			err = errData
+		}
 	}
 	if err != nil {
 		return port.Profile{}, netip.Addr{}, denied(badDetails, "bungeecord: %w", err)

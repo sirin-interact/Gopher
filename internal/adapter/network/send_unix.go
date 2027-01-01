@@ -11,6 +11,8 @@ import (
 
 const (
 	refused       = unix.ECONNREFUSED
+	reset         = unix.ECONNRESET
+	cutOff        = unix.EPIPE
 	mostUnsent    = 128 << 10
 	filesOfServer = 256 // for worlds, logs and everything else that is not a connection
 )
