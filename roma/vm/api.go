@@ -2,6 +2,7 @@ package vm
 
 import (
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -163,7 +164,7 @@ func (t *Thread) ClearInterrupt() {
 func (vm *VM) ThreadIDs() uint32 {
 	if vm.threadIDs == 0 { // the library asks once, from its first thread
 		vm.threadIDs = vm.staticRoom(8)
-		*vm.slot(vm.threadIDs) = 3 // the main thread has this one
+		*vm.slot(vm.threadIDs) = 4 // the main thread has 3
 	}
 	return vm.threadIDs
 }
@@ -384,4 +385,42 @@ func (t *Thread) Select(c *Class, m *Method) *Method {
 		return c.VTable[m.VIndex]
 	}
 	return m
+}
+
+// ClassCount is the number of classes that were loaded.
+func (vm *VM) ClassCount() int { return len(*vm.classes.Load()) - 1 }
+
+// AllClasses has all classes with a mirror.
+func (vm *VM) AllClasses() []*Class {
+	var l []*Class
+	for _, c := range (*vm.classes.Load())[1:] {
+		if c.Mirror != 0 {
+			l = append(l, c)
+		}
+	}
+	return l
+}
+
+// Classes that the loader has defined or was asked for first.
+func (l *Loader) Classes() (c []*Class) {
+	l.VM.linking.Lock()
+	defer l.VM.linking.Unlock()
+	for _, k := range l.classes {
+		c = append(c, k)
+	}
+	return c
+}
+
+// KeepForever makes roots of objects.
+func (vm *VM) KeepForever(l ...Ref) {
+	vm.linking.Lock()
+	defer vm.linking.Unlock()
+	vm.roots = append(vm.roots, l...)
+}
+
+// Pauses is how long the collector has stopped the program so far.
+func (vm *VM) Pauses() time.Duration {
+	vm.collecting.mu.Lock()
+	defer vm.collecting.mu.Unlock()
+	return vm.collecting.Total
 }

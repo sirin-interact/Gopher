@@ -24,6 +24,7 @@ type collector struct {
 	// Pauses of the last cycle, with the time until all threads stood still.
 	First, Second time.Duration
 	Longest       time.Duration
+	Total         time.Duration
 }
 
 func (c *collector) start(vm *VM) {
@@ -136,7 +137,10 @@ func (vm *VM) cycle(soft bool) {
 	c.mu.Unlock()
 	vm.StartWorld()
 	c.Second = time.Since(begin)
+	c.mu.Lock()
 	c.Longest = max(c.Longest, c.First, c.Second)
+	c.Total += c.First + c.Second
+	c.mu.Unlock()
 	h.Sweep()
 }
 

@@ -2,6 +2,7 @@ package native
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/sirin-interact/gopher/roma/vm"
@@ -130,3 +131,5 @@ func arraycopy(t *vm.Thread, a vm.Args) uint64 {
 	}
 	return 0
 }
+
+func floatBits(v float64) uint64 { return math.Float64bits(v) }

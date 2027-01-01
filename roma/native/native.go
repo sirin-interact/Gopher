@@ -17,4 +17,5 @@ func Register(m *vm.VM) {
 	registerIO(m)
 	registerZip(m)
 	registerNet(m)
+	registerManagement(m)
 }
