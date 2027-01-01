@@ -1,6 +1,6 @@
 package feature
 
-// Measured with src/measure/lich1.py to lich23.py on 153,000 places (labs licha to lichf); lich17 to lich22 asked every block of the game.
+// Measured with src/measure/lich1.py to lich25.py on 235,000 places (labs licha to lichi); lich17 to lich25 asked every block of the game.
 // not measured: growth at the very top and bottom of the world, and what Place reports.
 
 import (
@@ -22,6 +22,7 @@ type lichen struct {
 	ways   []geom.Face // the sides that it may begin with. It looks around in the same directions
 	listed *Set        // the blocks that it may begin on
 	holds  [6]*Set     // by side, the blocks with a face that holds it
+	grips  [6]*Set     // the same for spreading
 	open   *Set        // where it may begin
 	room   *Set        // what it may replace when it spreads
 	wet    *Set        // what leaves water in it
@@ -63,8 +64,19 @@ func (b *Book) lichen(o *object) (Feature, error) {
 			f.with[i] = append(f.with[i], b.With(State(s), side, "true"))
 		}
 		f.holds[i] = b.holdsGrowth(geom.Face(i))
+		f.grips[i] = f.holds[i]
 	}
-	return f, b.lichenRoom(f, name == "minecraft:sculk_vein")
+	vein := name == "minecraft:sculk_vein"
+	if vein { // veins begin on sculk when they may, but never spread to it
+		sculk, err := b.Named("minecraft:sculk", "minecraft:sculk_catalyst")
+		if err != nil {
+			return nil, err
+		}
+		for i, s := range f.holds {
+			f.grips[i] = b.merge(s, sculk, func(p, q uint64) uint64 { return p &^ q })
+		}
+	}
+	return f, b.lichenRoom(f, vein)
 }
 
 // holdsGrowth returns the blocks that hold a growth on one of its sides: with a full face, or with walls that cover the face.
@@ -172,7 +184,7 @@ func (f *lichen) begin(a *Area, r random.Source, x, y, z int32, side geom.Face) 
 // spread grows a side where there is room and a hold for it.
 func (f *lichen) spread(a *Area, x, y, z int32, side geom.Face) bool {
 	s, d := a.Get(x, y, z), allSides[side]
-	if f.own(s) && f.has(s, side) || !f.own(s) && !f.room.Has(s) || !f.holds[side].Has(a.Get(x+d[0], y+d[1], z+d[2])) {
+	if f.own(s) && f.has(s, side) || !f.own(s) && !f.room.Has(s) || !f.grips[side].Has(a.Get(x+d[0], y+d[1], z+d[2])) {
 		return false
 	}
 	return f.grow(a, x, y, z, side)
