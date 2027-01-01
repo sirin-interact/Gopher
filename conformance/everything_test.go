@@ -234,6 +234,7 @@ func (h hot) examples() []example {
 		{&out.QueriedData{ID: 300}, "tag_query", `{"tag":null,"transactionId":300}`},
 		{&out.TickRate{Rate: 20, Frozen: true}, "ticking_state", `{"isFrozen":true,"tickRate":20}`},
 		{&out.TickSteps{Steps: 300}, "ticking_step", `{"tickSteps":300}`},
+		{&out.LowDisk{}, since(775, "low_disk_space_warning"), ""},
 		{&out.Tags{Tags: h.d.Tags}, "update_tags", ""},
 		{&out.Camera{ID: 300}, "set_camera", `{"cameraId":300}`},
 		{&out.LookAt{FromEyes: true, At: spot, Entity: 7, ToEyes: true}, "player_look_at",
@@ -324,7 +325,7 @@ func (h hot) recipes(t *testing.T) (list []example) {
 
 // unsent are the packets that this server never sends. Plugins may send them through the server as they are.
 var unsent = strings.Fields(`add_transient_block chunks_biomes debug/block_value debug/chunk_value debug/entity_value debug/event debug_sample game_test_highlight_pos
-	low_disk_space_warning ping player_rotation projectile_power set_border_center set_border_lerp_size set_border_size set_border_warning_delay
+	ping player_rotation projectile_power set_border_center set_border_lerp_size set_border_size set_border_warning_delay
 	set_border_warning_distance set_player_inventory teleport_entity test_instance_block_status`)
 
 // TestEveryMessage shows the game each message that the server can send, so that no packet is left that only our own tests have read.
