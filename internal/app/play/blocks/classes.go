@@ -177,7 +177,7 @@ var classes = map[string]behavior{
 	"StemBlock":              {stands: onGround, random: randomStem, fertilize: feedStem},
 	"AttachedStemBlock":      {stands: onGround, shape: shapeAttachedStem},
 	"CocoaBlock":             {place: placeCocoa, stands: cocoaHangs, random: randomCocoa, idle: fullyGrown, fertilize: feedOne},
-	"SweetBerryBushBlock":    {stands: onGround, random: randomBerries, idle: fullyGrown, use: useBerryBush, fertilize: feedOne},
+	"SweetBerryBushBlock":    {stands: onGround, random: randomBerries, idle: fullyGrown, use: useBerryBush, fertilize: feedBerries},
 	"SugarCaneBlock":         {stands: caneStands, slow: true, random: randomCane, traits: cane},
 	"CactusBlock":            {stands: cactusStands, slow: true, random: randomCactus},
 	"CactusFlowerBlock":      {stands: cactusFlowerStands},
