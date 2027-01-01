@@ -146,6 +146,7 @@ public final class MemoryCore implements Link {
     private boolean everything;
     private Runnable beforeArrival = () -> { };
     private Runnable meanwhile = () -> { };
+    private Runnable amid = () -> { };
     /** Ops that this core does not carry out. */
     private final Set<Integer> refused = new HashSet<>();
 
@@ -169,6 +170,11 @@ public final class MemoryCore implements Link {
     /** Whether events are sent also when nobody has asked for them. */
     public void sendEverything(boolean all) {
         everything = all;
+    }
+
+    /** Runs once, when the next block has changed and the plugin does not know yet. */
+    public void amidTheNextChange(Runnable action) {
+        amid = action;
     }
 
     /** Runs again and again while another thread takes its time, and should let ticks go by. */
@@ -1243,7 +1249,11 @@ public final class MemoryCore implements Link {
                 Pos at = in.pos();
                 int state = in.i32();
                 in.bool();
-                out.i32(set(world, at.x(), at.y(), at.z(), state));
+                set(world, at.x(), at.y(), at.z(), state);
+                Runnable asked = amid;
+                amid = () -> { };
+                nested(asked);
+                out.i32(region.sectionRevision(world.info.w(), at.x() >> 4, at.y() >> 4, at.z() >> 4));
             }
             case 201 -> {
                 CoreWorld world = world(in.i32());

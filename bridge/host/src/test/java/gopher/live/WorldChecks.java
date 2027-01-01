@@ -246,6 +246,23 @@ final class WorldChecks {
         holds(core.reactions().stream().allMatch(reaction -> reaction.old() == MemoryCore.state(Material.AIR)), "all were air");
     }
 
+    /** A change makes a plugin look around, and only then something else happens as well. */
+    public static void copiesMadeAmidAChangeAreOld() {
+        ticks(1);
+        Block first = world().getBlockAt(340, 50, 340);
+        Block second = first.getRelative(1, 0, 0);
+        same(Material.DIRT, first.getType());
+        same(Material.DIRT, second.getType());
+        core.amidTheNextChange(() -> {
+            same(Material.STONE, first.getType());
+            same(Material.DIRT, second.getType());
+            core.setSilently(0, second.getX(), second.getY(), second.getZ(), MemoryCore.state(Material.SAND));
+        });
+        first.setType(Material.STONE);
+        same(Material.STONE, first.getType());
+        same(Material.SAND, second.getType());
+    }
+
     /** Changes come from plugins and from the core. Sections 16 chunks apart share a counter. */
     public static void copiesAreNeverOld() throws InterruptedException {
         Random random = new Random(20);
