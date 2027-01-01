@@ -64,6 +64,19 @@ func TestForms(t *testing.T) {
 		{"a patch of 1.21.11", oldest, "configured_feature", "feature", `{"type":"minecraft:random_patch","config":{"tries":96,"xz_spread":7,"y_spread":3,"feature":{"feature":"a:b","placement":[{"type":"minecraft:in_square"}]}}}`,
 			`{"type":"minecraft:overlay","features":[{"feature":"a:b","placement":[{"type":"minecraft:count","count":96},{"type":"minecraft:offset","x":{"type":"minecraft:trapezoid","min":-7,"max":7,"plateau":0},
 			"y":{"type":"minecraft:trapezoid","min":-3,"max":3,"plateau":0},"z":{"type":"minecraft:trapezoid","min":-7,"max":7,"plateau":0}},{"type":"minecraft:in_square"}]}]}`},
+		{"a rock of 1.21.11", oldest, "configured_feature", "feature", `{"type":"minecraft:forest_rock","config":{"state":{"Name":"a:b"}}}`, `{"type":"minecraft:block_blob","state":{"id":"a:b"},
+			"can_place_on":{"type":"minecraft:any_of","predicates":[{"type":"minecraft:matching_block_tag","tag":"minecraft:dirt"},{"type":"minecraft:matching_block_tag","tag":"minecraft:base_stone_overworld"}]}}`},
+		{"roots without a level", oldest, "configured_feature", "feature", `{"type":"minecraft:root_system","config":{"root_radius":3}}`, `{"type":"minecraft:root_system","root_radius":3,"level_test_distance":0,"max_level_deviation":0}`},
+		{"a field that is there stays", oldest, "configured_feature", "feature", `{"type":"minecraft:root_system","config":{"level_test_distance":4,"max_level_deviation":1}}`,
+			`{"type":"minecraft:root_system","level_test_distance":4,"max_level_deviation":1}`},
+		{"a tree that forces dirt", oldest, "configured_feature", "feature", `{"type":"minecraft:tree","config":{"dirt_provider":{"type":"minecraft:simple_state_provider","state":{"Name":"a:b"}},"force_dirt":true}}`,
+			`{"type":"minecraft:tree","below_trunk_provider":{"id":"a:b"}}`},
+		{"a tree that leaves some soil", oldest, "configured_feature", "feature", `{"type":"minecraft:tree","config":{"dirt_provider":{"type":"minecraft:simple_state_provider","state":{"Name":"a:b"}},"force_dirt":false}}`,
+			`{"type":"minecraft:tree","below_trunk_provider":{"type":"minecraft:rule_based","rules":[{"if_true":` + trunkSoil + `,"then":{"id":"a:b"}}]}}`},
+		{"podzol below large trees", oldest, "configured_feature", "feature", `{"type":"minecraft:tree","config":{"decorators":[{"type":"minecraft:alter_ground","provider":{"type":"minecraft:simple_state_provider","state":{"Name":"a:b"}}}]}}`,
+			`{"type":"minecraft:tree","decorators":[{"type":"minecraft:alter_ground","provider":{"type":"minecraft:rule_based","rules":[{"if_true":` + soil + `,"then":{"id":"a:b"}}]}}]}`},
+		{"boxes of 26.3", middle, "feature", "feature", `{"type":"a:b","placement":[{"type":"minecraft:cuboid","xz_size":{"type":"minecraft:uniform","min_inclusive":3,"max_inclusive":5},"y_size":2}]}`,
+			`{"type":"a:b","placement":[{"type":"minecraft:cuboid","xz_size":{"type":"minecraft:uniform","min_inclusive":4,"max_inclusive":6},"y_size":3}]}`},
 		{"a feature that was code", oldest, "configured_feature", "feature", `{"type":"minecraft:basalt_columns","config":{"height":4,"reach":1}}`, `{"type":"minecraft:basalt_columns","height":4,"reach":1}`},
 		{"a place", oldest, "placed_feature", "placed_feature", `{"feature":"a:b","placement":[{"type":"minecraft:random_offset","xz_spread":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"y_spread":3}]}`,
 			`{"feature":"a:b","placement":[{"type":"minecraft:offset","x":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"z":{"type":"minecraft:uniform","min_inclusive":-1,"max_inclusive":1},"y":3}]}`},
@@ -186,12 +199,13 @@ func TestUnknownForms(t *testing.T) {
 		"configured_carver a:c":  `{"type":"minecraft:hole","config":{"yScale":1.0}}`,
 		"noise a:n":              `{"firstOctave":-7,"amplitudes":[0.0]}`,
 		"configured_feature a:p": `{"type":"minecraft:random_patch","config":{"tries":96,"xz_spread":7,"y_spread":3,"feature":"a:b"}}`,
+		"configured_feature a:r": `{"type":"minecraft:pointed_dripstone","config":{"chance_of_taller_dripstone":0.3}}`,
 		"configured_feature a:q": `{"type":"minecraft:random_patch","config":{"tries":96,"xz_spread":7,"feature":{"feature":"a:b","placement":[]}}}`,
 	}, "a:s")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range [][2]string{{"density_function", "a:f"}, {"density_function", "a:g"}, {"carver", "a:c"}, {"noise", "a:n"}, {"feature", "a:p"}, {"feature", "a:q"}} {
+	for _, file := range [][2]string{{"density_function", "a:f"}, {"density_function", "a:g"}, {"carver", "a:c"}, {"noise", "a:n"}, {"feature", "a:p"}, {"feature", "a:q"}, {"feature", "a:r"}} {
 		if _, err := f.JSON(file[0], file[1]); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%v: %v", file, err)
 		}

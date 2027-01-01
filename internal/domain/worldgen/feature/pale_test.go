@@ -178,6 +178,65 @@ func TestHangingKeepsApart(t *testing.T) {
 	}
 }
 
+// TestLitterHeight lays litter around a trunk with soil of its own below it, and around one on moss, which has none: there it lies a block higher.
+func TestLitterHeight(t *testing.T) {
+	f := realFacts(t)
+	log, stone, gold := parse(t, f, "minecraft:oak_log"), parse(t, f, "minecraft:stone"), parse(t, f, "minecraft:gold_block")
+	d := &litter{single(gold), 2, 0, 200, f.Blocks(nil)}
+	for from, want := range map[int32]int32{59: 60, 60: 61} {
+		a := flatArea(f, 60)
+		for dx := int32(1); dx <= 2; dx++ { // a step of one block on one side
+			for dz := int32(-2); dz <= 2; dz++ {
+				a.Set(8+dx, 60, 8+dz, stone)
+			}
+		}
+		var logs [][3]int32
+		for y := from; y < 64; y++ {
+			logs = append(logs, [3]int32{8, y, 8})
+		}
+		paleTree(a, log, f.Air, logs, nil)
+		d.dress(nil, a, random.NewXoroshiro(4))
+		l := a.ofBlock(gold)
+		if len(l) < 8 {
+			t.Errorf("only %d pieces of litter", len(l))
+		}
+		for _, p := range l {
+			if p[1] != want {
+				t.Errorf("the lowest log at %d: litter at %v", from, p)
+			}
+		}
+	}
+}
+
+// TestShelvesAboveSoil grows mushrooms on a trunk. They come to the four blocks above its lowest log, which may be soil.
+func TestShelvesAboveSoil(t *testing.T) {
+	f := realFacts(t)
+	log, dirt := parse(t, f, "minecraft:poplar_log"), parse(t, f, "minecraft:dirt")
+	book := testBook(t)
+	d := book.decorator(json.RawMessage(`{"type":"shelf_mushroom","probability":1.0}`), open(json.RawMessage(`{"type":"tree"}`), "type")).(*shelves)
+	heights := map[int32]bool{}
+	for seed := range int64(200) {
+		a := flatArea(f, 60)
+		paleTree(a, log, f.Air, [][3]int32{{8, 60, 8}, {8, 61, 8}, {8, 62, 8}, {8, 63, 8}, {8, 64, 8}, {8, 65, 8}}, nil)
+		a.grown.trunk = append(a.grown.trunk[:0], a.grown.logs...)
+		if seed%2 == 0 { // the same trunk with its first block as soil
+			a.Set(8, 60, 8, dirt)
+			a.grown.trunk = a.grown.trunk[1:]
+		}
+		d.dress(nil, a, random.NewXoroshiro(seed))
+		for y := int32(58); y < 68; y++ {
+			for _, c := range compass {
+				if d.all.Has(a.Get(8+c[0], y, 8+c[1])) {
+					heights[y] = true
+				}
+			}
+		}
+	}
+	if len(heights) != 4 || !heights[61] || !heights[64] {
+		t.Errorf("mushrooms at the heights %v, want 61 to 64", heights)
+	}
+}
+
 func BenchmarkPaleOak(b *testing.B) {
 	t, err := realBook(b).Feature(json.RawMessage(`"minecraft:pale_oak_creaking"`))
 	if err != nil {

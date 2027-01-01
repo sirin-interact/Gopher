@@ -10,62 +10,80 @@ import (
 // near is how far from a structure the land still fits itself to it.
 const near = 12
 
-// Beard changes the density around structures, so that they neither float nor get buried, or do get buried. It belongs to one goroutine
-// at a time.
+// Beard is what structures add to the density of the land around them, so that they neither float nor get buried, or do get buried. It
+// belongs to one goroutine at a time.
+//
+// The data of the game names this value (minecraft:beardifier), so it was read number by number: jig_beard.py of the oracle makes a land whose
+// blocks are the bits of it, and jig34.py to jig40.py find the formulas. Every number of 1.3 million is the same to the last bit, with
+// all sums and products in 32 bits.
 type Beard struct {
-	pieces    []bearded
-	junctions []junction
-	reach     []Box // where each of them, first the pieces, can change something
-	sum       []float64
+	mounds []mound
+	joints []junction
+	reach  []Box // where each of them can change something, first the mounds and then the joints, which is also how they are added up
 }
 
-type bearded struct {
+// mound is a piece that the land fits itself to.
+type mound struct {
 	box    Box
-	adapts string
-	ground int32 // the height at which it stands
+	shape  string // terrain_adaptation in the file of the structure
+	ground int32  // the first height above the ground that the piece was made for
 }
 
-// Set takes over the structures around a chunk and reports whether any of them changes the land.
+// Set takes over the structures around a chunk and reports whether any of them changes the land. Pieces that follow the ground change
+// nothing, but the places where they meet others do.
 func (b *Beard) Set(cx, cz int32, starts []*Start) bool {
-	b.pieces, b.junctions, b.reach = b.pieces[:0], b.junctions[:0], b.reach[:0]
-	own := Box{cx<<4 - near, math.MinInt32, cz<<4 - near, cx<<4 + 15 + near, math.MaxInt32, cz<<4 + 15 + near}
+	b.mounds, b.joints, b.reach = b.mounds[:0], b.joints[:0], b.reach[:0]
+	own := Box{cx << 4, math.MinInt32, cz << 4, cx<<4 + 15, math.MaxInt32, cz<<4 + 15}
 	for _, s := range starts {
 		if !s.adapts() {
 			continue
 		}
 		for _, p := range s.Pieces {
-			box := p.Box()
-			if !own.meets(box) {
-				continue
-			}
-			j, ok := p.(*jigsawPiece)
-			if !ok {
-				b.pieces = append(b.pieces, bearded{box, s.kind.adapts, box.Y0})
-				continue
-			}
-			if j.element.rigid {
-				b.pieces = append(b.pieces, bearded{box, s.kind.adapts, box.Y0 + j.ground})
-			}
-			for _, k := range j.meets {
-				if k.x > own.X0 && k.z > own.Z0 && k.x < own.X1 && k.z < own.Z1 {
-					b.junctions = append(b.junctions, k)
+			m := mound{box: p.Box(), shape: s.kind.adapts}
+			m.ground = m.box.Y0
+			if j, ok := p.(*jigsawPiece); ok {
+				for _, k := range j.meets {
+					// A joint reaches one block farther than it counts: 12 blocks beside a chunk it is passed over (jig41.py).
+					if r := k.reach(); own.meets(Box{r.X0 + 1, r.Y0, r.Z0 + 1, r.X1, r.Y1, r.Z1}) {
+						b.joints = append(b.joints, k)
+					}
 				}
+				if !j.element.rigid {
+					continue
+				}
+				m.ground += j.ground
+			}
+			if r := m.reach(); own.meets(r) {
+				b.mounds = append(b.mounds, m)
+				b.reach = append(b.reach, r)
 			}
 		}
 	}
-	for _, p := range b.pieces {
-		r := Box{p.box.X0 - near, min(p.box.Y0, p.ground) - near, p.box.Z0 - near, p.box.X1 + near, max(p.box.Y1, p.ground) + near, p.box.Z1 + near}
-		if p.adapts == "beard_thin" || p.adapts == "bury" {
-			r.Y0, r.Y1 = p.ground-near, p.ground+near
-		}
-		b.reach = append(b.reach, r)
-	}
-	for _, j := range b.junctions {
-		b.reach = append(b.reach, Box{j.x - near, j.y - near, j.z - near, j.x + near, j.y + near, j.z + near})
+	for i := range b.joints {
+		b.reach = append(b.reach, b.joints[i].reach())
 	}
 	return len(b.reach) > 0
 }
 
+// reach returns where a mound can change something.
+func (m *mound) reach() Box {
+	b := &m.box
+	r := Box{b.X0 - near + 1, m.ground - near, b.Z0 - near + 1, b.X1 + near - 1, m.ground + near - 1, b.Z1 + near - 1}
+	switch m.shape {
+	case "beard_box":
+		r.Y0, r.Y1 = m.ground-near+1, max(m.ground, b.Y1+near-1)
+	case "encapsulate":
+		r.Y0, r.Y1 = b.Y0-near+1, b.Y1+near-1
+	}
+	return r
+}
+
+// reach returns where a joint can change something: one block more towards the lower sides, where the table begins.
+func (j *junction) reach() Box {
+	return Box{j.x - near, j.y - near, j.z - near, j.x + near - 1, j.y + near - 1, j.z + near - 1}
+}
+
+// extent returns the box that the places of a volume lie in.
 func extent(v *noise.Volume) Box {
 	return Box{v.X, v.Y, v.Z, v.X + (v.SX-1)*v.DX, v.Y + (v.SY-1)*v.DY, v.Z + (v.SZ-1)*v.DZ}
 }
@@ -83,87 +101,131 @@ func (b *Beard) Near(v *noise.Volume) bool {
 
 // Fill writes what is added to the density of each place.
 func (b *Beard) Fill(v *noise.Volume, out []float32) {
-	if cap(b.sum) < len(out) {
-		b.sum = make([]float64, len(out))
-	}
-	sum, e := b.sum[:len(out)], extent(v)
-	clear(sum)
-	k := kernel()
+	clear(out)
+	e, t := extent(v), slopes()
 	for i := range b.reach {
-		if !b.reach[i].meets(e) {
+		r := &b.reach[i]
+		if !r.meets(e) {
 			continue
 		}
-		at := 0
-		for x := v.X; x < v.X+v.SX*v.DX; x += v.DX {
-			for z := v.Z; z < v.Z+v.SZ*v.DZ; z += v.DZ {
-				for y := v.Y; y < v.Y+v.SY*v.DY; y += v.DY {
-					if i < len(b.pieces) {
-						sum[at] += b.pieces[i].at(k, x, y, z)
-					} else {
-						j := &b.junctions[i-len(b.pieces)]
-						sum[at] += beard(k, x-j.x, y-j.y, z-j.z, y-j.y) * 0.4
-					}
-					at++
+		// the places of the volume that lie in reach
+		x0, x1 := between(v.X, v.DX, v.SX, r.X0, r.X1)
+		y0, y1 := between(v.Y, v.DY, v.SY, r.Y0, r.Y1)
+		z0, z1 := between(v.Z, v.DZ, v.SZ, r.Z0, r.Z1)
+		for x := x0; x < x1; x++ {
+			for z := z0; z < z1; z++ {
+				at := v.Index(x, 0, z)
+				column := out[at+int(y0) : at+int(y1)]
+				if wx, wz, wy := v.X+x*v.DX, v.Z+z*v.DZ, v.Y+y0*v.DY; i < len(b.mounds) {
+					b.mounds[i].add(t, column, wx, wy, wz, v.DY)
+				} else {
+					j := &b.joints[i-len(b.mounds)]
+					dx, dz := wx-j.x, wz-j.z
+					t.beard(column, dx*dx+dz*dz, wy-j.y, v.DY, 0.4)
 				}
 			}
 		}
 	}
-	for i, s := range sum {
-		out[i] = float32(s)
-	}
 }
 
-func (p *bearded) at(k *[24 * 24 * 24]float32, x, y, z int32) float64 {
-	b := &p.box
+// between returns which of n places that are step apart, from the first one on, lie between two blocks: from a up to but not b.
+func between(first, step, n, low, high int32) (a, b int32) {
+	if low > first {
+		a = (low - first + step - 1) / step
+	}
+	if high < first {
+		return a, a
+	}
+	return a, max(a, min(n, (high-first)/step+1))
+}
+
+// add adds what a mound changes in a part of a column, from the height y on.
+func (m *mound) add(t *slope, column []float32, x, y, z, step int32) {
+	b := &m.box
 	dx, dz := max(0, b.X0-x, x-b.X1), max(0, b.Z0-z, z-b.Z1)
-	up := y - p.ground
-	switch p.adapts {
-	case "bury":
-		return bury(float64(dx), float64(up)/2, float64(dz))
+	s := dx*dx + dz*dz
+	switch m.shape {
 	case "beard_thin":
-		return beard(k, dx, up, dz, up) * 0.8
+		t.beard(column, s, y-m.ground, step, 0.8)
 	case "beard_box":
-		return beard(k, dx, max(0, p.ground-y, y-b.Y1), dz, up) * 0.8
-	case "encapsulate":
-		return bury(float64(dx)/2, float64(max(0, b.Y0-y, y-b.Y1))/2, float64(dz)/2) * 0.8
-	}
-	return 0
-}
-
-// bury is 1 at a piece and 0 six blocks away.
-func bury(x, y, z float64) float64 {
-	d := math.Sqrt(float64(x*x) + float64(y*y) + float64(z*z))
-	return 1 + min(max(d/6, 0), 1)*-1
-}
-
-// beard is positive below the ground of a piece and negative above.
-func beard(k *[24 * 24 * 24]float32, x, y, z, up int32) float64 {
-	i, j, l := x+near, y+near, z+near
-	if uint32(i) >= 24 || uint32(j) >= 24 || uint32(l) >= 24 {
-		return 0
-	}
-	h := float64(up) + 0.5
-	d := float64(float64(x)*float64(x)) + float64(h*h) + float64(float64(z)*float64(z))
-	return -h * inverseRoot(d/2) / 2 * float64(k[(l*24+i)*24+j])
-}
-
-// inverseRoot is about 1/sqrt(x), as wrong as in the game.
-func inverseRoot(x float64) float64 {
-	h := 0.5 * x
-	y := math.Float64frombits(uint64(6910469410427058090 - int64(math.Float64bits(x))>>1))
-	return y * (1.5 - float64(float64(h*y)*y))
-}
-
-// kernel says how much a beard counts at a distance, by z, x and y.
-var kernel = sync.OnceValue(func() *[24 * 24 * 24]float32 {
-	k := &[24 * 24 * 24]float32{}
-	for z := range 24 {
-		for x := range 24 {
-			for y := range 24 {
-				dx, dy, dz := float64(x-near), float64(y-near)+0.5, float64(z-near)
-				k[(z*24+x)*24+y] = float32(math.Pow(math.E, -(float64(dx*dx)+float64(dy*dy)+float64(dz*dz))/16))
+		for i := range column {
+			// How strong it is counts from the piece, which begins at the ground. Which way it goes counts from the ground alone.
+			if out := max(0, m.ground-y, y-b.Y1); out < near {
+				column[i] += float32(t.lift(s, y-m.ground) * t.fade[s*near+out] * 0.8)
 			}
+			y += step
+		}
+	case "bury":
+		for i := range column {
+			up := y - m.ground
+			if d := 4*s + up*up; d < int32(len(t.cover)) {
+				column[i] += t.cover[d]
+			}
+			y += step
+		}
+	case "encapsulate":
+		for i := range column {
+			out := max(0, b.Y0-y, y-b.Y1)
+			if d := s + out*out; d < int32(len(t.cover)) {
+				column[i] += float32(t.cover[d] * 0.8)
+			}
+			y += step
 		}
 	}
-	return k
+}
+
+// slope has what the land around structures is made of. Squares of distances to the side are its first index.
+type slope struct {
+	// thin is the value of a beard by height, from near blocks below the ground on: more land below it and less above it.
+	thin [farthest * 2 * near]float32
+	// fade says how much is left of it at a distance upwards or downwards from a piece.
+	fade [farthest * near]float32
+	// cover is what buries a place, by four times the square of its distance: 1 at the piece and nothing six blocks away.
+	cover [4*6*6 + 1]float32
+}
+
+// farthest is one more than the greatest sum of the squares of two distances.
+const farthest = 2*near*near + 1
+
+var slopes = sync.OnceValue(func() *slope {
+	t := &slope{}
+	for s := range int32(farthest) {
+		for out := range int32(near) {
+			t.fade[s*near+out] = fading(s, float64(out)+0.5)
+		}
+		for i := range int32(2 * near) {
+			up := i - near
+			t.thin[s*2*near+i] = t.lift(s, up) * fading(s, float64(up)+0.5)
+		}
+	}
+	for d := range t.cover {
+		t.cover[d] = 1 - min(float32(math.Sqrt(float64(d)/4))/6, 1)
+	}
+	return t
 })
+
+func fading(s int32, up float64) float32 {
+	return float32(math.Exp(-(float64(s) + float64(up*up)) / 16))
+}
+
+// lift returns how steep the land is at a place that is so many blocks above the ground, or below.
+func (t *slope) lift(s, up int32) float32 {
+	h := float64(up) + 0.5
+	return float32(-h * float64(float32(inverseRoot((float64(s)+float64(h*h))/2))) / 2)
+}
+
+// beard adds the value of a beard to a part of a column that begins so many blocks above the ground.
+func (t *slope) beard(column []float32, s, up, step int32, much float32) {
+	row := t.thin[s*2*near:][:2*near]
+	for i := range column {
+		column[i] += float32(row[up+near] * much)
+		up += step
+	}
+}
+
+// inverseRoot is 1/sqrt(x), up to one part in 570 too small: a first guess from the bits of the number and one step of Newton's way. The
+// constant is that of the papers about it. What was read of the game allows for no other way, and for constants within 5e9 of this one.
+func inverseRoot(x float64) float64 {
+	y := math.Float64frombits(0x5FE6EB50C7B537AA - math.Float64bits(x)>>1)
+	return y * (1.5 - float64(float64(float64(0.5*x)*y)*y))
+}

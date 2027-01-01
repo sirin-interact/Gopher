@@ -282,9 +282,9 @@ func (c *Context) compute(n node, v noise.Volume, out []float32) {
 		if c.byLayers(n.input, v, out, func(low, high float32) node {
 			switch {
 			case high <= n.low:
-				return constant(n.low)
+				return n.ends[0]
 			case low >= n.high:
-				return constant(n.high)
+				return n.ends[1]
 			}
 			return nil
 		}, n) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -224,6 +225,57 @@ func TestSculkGrowsOnlyAFewThings(t *testing.T) {
 }
 
 // Growth rounds are not measured, so the book refuses them instead of guessing.
+// TestSculkBeginsBesideWholeBlocks has one block next to the start and nothing else. Mud and slabs hold veins, but no patch begins beside them.
+func TestSculkBeginsBesideWholeBlocks(t *testing.T) {
+	f := realFacts(t)
+	c := sculkOf(t)
+	for _, k := range []struct {
+		at, beside string
+		begins     bool
+	}{
+		{"air", "stone", true}, {"air", "oak_leaves", true}, {"air", "sculk", true}, {"water[level=0]", "stone", true}, {"sculk_vein[up=true]", "stone", true},
+		{"air", "mud", false}, {"air", "soul_sand", false}, {"air", "stone_slab[type=top,waterlogged=false]", false}, {"air", "oak_fence", false},
+		{"short_grass", "stone", false}, {"glow_lichen[down=true]", "stone", false}, {"water[level=3]", "stone", false},
+	} {
+		a := flatArea(f, -64)
+		a.Set(8, 99, 8, parse(t, f, "minecraft:"+k.beside))
+		a.Set(8, 100, 8, parse(t, f, "minecraft:"+k.at))
+		if got := c.Place(a, random.NewXoroshiro(1), 8, 100, 8); got != k.begins {
+			t.Errorf("in %s beside %s it begins: %t, want %t", k.at, k.beside, got, k.begins)
+		}
+	}
+}
+
+// TestSculkCoversSoftBlocks grows on flat ground below some block. What gives way to blocks is covered at the edge of the patch, unless it is a fluid that runs.
+func TestSculkCoversSoftBlocks(t *testing.T) {
+	f := realFacts(t)
+	veins := f.Blocks([]registry.ID{f.Block(parse(t, f, "minecraft:sculk_vein"))})
+	for name, covered := range map[string]bool{"glow_lichen[up=true]": true, "short_grass": true, "snow[layers=8]": true, "water[level=0]": true, "moss_carpet": false, "water[level=3]": false, "lava[level=0]": false} {
+		soft, n := parse(t, f, "minecraft:"+name), 0
+		for seed := range int64(6) {
+			a := flatArea(f, 60)
+			for x := int32(-8); x < 24; x++ {
+				for z := int32(-8); z < 24; z++ {
+					if x != 8 || z != 8 {
+						a.Set(x, 60, z, soft)
+					}
+				}
+			}
+			sculkOf(t).Place(a, random.NewXoroshiro(seed), 8, 60, 8)
+			for x := int32(-8); x < 24; x++ {
+				for z := int32(-8); z < 24; z++ {
+					if (x != 8 || z != 8) && veins.Has(a.Get(x, 60, z)) {
+						n++
+					}
+				}
+			}
+		}
+		if (n > 0) != covered {
+			t.Errorf("%d veins came where %s was, covered should be %t", n, name, covered)
+		}
+	}
+}
+
 func TestSculkRefusesGrowthRounds(t *testing.T) {
 	if _, err := testBook(t).Feature(json.RawMessage(`{"type":"sculk_patch","charge_count":10,"amount_per_charge":32,"spread_attempts":64,"spread_rounds":1,"growth_rounds":1}`)); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("err = %v", err)
@@ -249,6 +301,50 @@ func BenchmarkSculk(b *testing.B) {
 		for i, ch := range a.Chunks { // the land goes back as it was, which takes a hundredth of the time
 			from, to := (40-a.Bottom)<<8, (70-a.Bottom)<<8
 			copy(ch.States[from:to], before.states[i][from:to])
+		}
+	}
+}
+
+// A patch begins beside a block that fills its place, and not on stairs that only have a whole upper side (world lab_jigsculk3 of the oracle).
+func TestSculkBeginsInAirBesideWholeBlocks(t *testing.T) {
+	f := realFacts(t)
+	one := sculkOf(t)
+	for name, want := range map[string]bool{
+		"deepslate": true, "glass": true, "deepslate_brick_stairs[half=top]": false, "deepslate_brick_slab[type=top]": false, "chest": false, "sculk": true,
+	} {
+		a := flatArea(f, 50)
+		a.Set(8, 59, 8, parse(t, f, "minecraft:"+name))
+		if got := one.Place(a, random.NewXoroshiro(1), 8, 60, 8); got != want {
+			t.Errorf("a patch on %s alone: %v", name, got)
+		}
+	}
+}
+
+// A charge turns bricks, but it does not go to a vein that has nothing else to turn.
+func TestSculkIsLuredByLessThanItTurns(t *testing.T) {
+	f := realFacts(t)
+	s := sculkOf(t).(*sculkPatch)
+	for name, want := range map[string][2]bool{"deepslate": {true, true}, "deepslate_bricks": {true, false}, "cobbled_deepslate": {true, false}, "glass": {false, false}} {
+		a := flatArea(f, 50)
+		a.Set(8, 59, 8, parse(t, f, "minecraft:"+name))
+		if got := [2]bool{s.turns(a, 8, 60, 8, 1<<geom.Down), s.lured(a, 8, 60, 8, 1<<geom.Down)}; got != want {
+			t.Errorf("%s can be turned and lures a charge: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A block that has turned has stairs at its east side. The vein above the stairs comes only when they do not have their whole side to the block.
+func TestSculkVeinsPassStairs(t *testing.T) {
+	f := realFacts(t)
+	s := sculkOf(t).(*sculkPatch)
+	for name, want := range map[string]bool{"deepslate_brick_stairs[facing=east]": true, "deepslate_brick_stairs[facing=west]": false, "deepslate": false, "chest": true, "air": true} {
+		a := flatArea(f, 50)
+		a.Set(8, 60, 8, s.sculk)
+		a.Set(8, 61, 8, parse(t, f, "minecraft:deepslate"))
+		a.Set(9, 60, 8, parse(t, f, "minecraft:"+name))
+		s.edge(a, 8, 60, 8, [3]int32{8, 59, 8})
+		if got := s.clings[a.Get(9, 61, 8)]&allSculkSides == 1<<geom.West; got != want {
+			t.Errorf("past %s comes a vein: %v, want %v", name, got, want)
 		}
 	}
 }

@@ -1,0 +1,891 @@
+# The ocean monument as the game 26.4.1 builds it, measured from 864 of them in water and again in ice (measure/mon39.py). Do not edit by hand.
+# Rows go from the front to the back, each from left to right. p prismarine, B bricks, D dark prismarine, L sea lantern, G gold, : water that takes the place of
+# anything, w prismarine only where water is, a dot nothing beyond the water that fills all of it at first, ? a place that belongs to the rooms (or, in a room, to the house).
+house 58 23 58
+layer
+4 4B5p4B5p4B3p8.3p4B5p4B5p4B
+5 25p8.25p
+4 4B21p8.21p4B
+5 25p8.25p
+3 4B21p8.21p4B
+4B50p4B
+5 58p
+4 4B50p4B
+5 58p
+4 4B50p4B
+5 58p
+4 4B50p4B
+5 58p
+4 4B5p4B5p4B5p4B5p4B5p4B5p4B
+layer
+25B8.25B
+4 B23.B8.B23.B
+B4.B13.B4.B8.B23.B
+B9.5B9.B8.B23.B
+B6.11B6.B8.B23.B
+B6.4B3D4B6.B8.B8.B5.B8.B
+2 B6.11B6.B8.B23.B
+B6.2BDBLBLBD2B6.B8.B10.LpL10.B
+B6.2BD5BD2B6.B8.B10.3p10.B
+B6.2BDBLBLBD2B6.B8.B10.LpL10.B
+B6.11B6.B8.B23.B
+B6.11B6.B8.B8.B5.B8.B
+3 B6.11B6.B8.B23.B
+B4.B.11B.B4.B8.B9.B3.B9.B
+B6.11B6.B8.B23.B
+B6.11B7.B6.B24.B
+B6.2B40?8.B
+28 B8.40?8.B
+B4.p3.40?3.p4.B
+B3.3p2.40?2.3p3.B
+B4.p3.40?3.p4.B
+3 B56.B
+58B
+layer
+58.
+.23B10.23B.
+3 .B21.B10.B21.B.
+.B3.L13.L3.2B8.2B21.B.
+.B21.B10.B21.B.
+.B5.4B3.4B5.B10.B21.B.
+.B5.4B3.4B5.B10.B7.B5.B7.B.
+.B5.2B7.2B5.2B8.2B21.B.
+.B5.2B7.2B5.B10.B21.B.
+.B5.2B3.p3.2B5.B10.B9.BpB9.B.
+.B5.2B2.3p2.2B5.B10.B9.3p9.B.
+.B5.2B3.p3.2B5.2B8.2B9.BpB9.B.
+.B5.2B7.2B5.B10.B21.B.
+.B5.2B7.2B5.B10.B7.B5.B7.B.
+.B5.2B7.2B5.B10.B21.B.
+.B5.2B7.2B5.2B8.2B21.B.
+.B5.2B7.2B5.B10.B21.B.
+.B3.L.11B.L3.B10.B8.B3.B8.B.
+.B5.11B5.B10.B21.B.
+.B5.11B5.3pB4.B3p21.B.
+.B5.2B40?7.B.
+28 .B7.40?7.B.
+.B3.p3.40?3.p3.B.
+.B2.3p2.40?2.3p2.B.
+.B3.p3.40?3.p3.B.
+2 .B54.B.
+.56B.
+58.
+layer
+2 58.
+2.21B12.21B2.
+2 2.B19.B12.B19.B2.
+2.B2.B13.B2.B.B8.B.B19.B2.
+2.B19.B12.B19.B2.
+2.B4.4B3.4B4.B12.B19.B2.
+2.B4.B9.B4.B12.B6.B5.B6.B2.
+2.B4.B9.B4.B.B8.B.B19.B2.
+2.B4.B9.B4.B12.B19.B2.
+2.B4.B4.p4.B4.B12.B8.BpB8.B2.
+2.B4.B3.3p3.B4.B12.B8.3p8.B2.
+2.B4.B4.p4.B4.B.B8.B.B8.BpB8.B2.
+2.B4.B9.B4.B12.B19.B2.
+2.B4.B9.B4.B12.B6.B5.B6.B2.
+2.B4.B9.B4.B12.B19.B2.
+2.B4.B9.B4.B.B8.B.B19.B2.
+2.B4.B9.B4.B12.B19.B2.
+2.B2.B.B9.B.B2.B12.B7.B3.B7.B2.
+2.B4.B2.5B2.B4.B12.B19.B2.
+2.B4.B2.5B2.B4.5pB2.B5p19.B2.
+2.B4.2B40?6.B2.
+28 2.B6.40?6.B2.
+2.B2.p3.40?3.p2.B2.
+2.B.3p2.40?2.3p.B2.
+2.B2.p3.40?3.p2.B2.
+2.B52.B2.
+2.54B2.
+2 58.
+layer
+3 58.
+3.19B14.19B3.
+3.B17pB14.B17pB3.
+3.B17p4B8.4B17pB3.
+3.B17pB14.B17pB3.
+3.B3p2BLB3.BL2B3pB14.B3p11.3pB3.
+3.B3pB9.B3pB14.B3p.9B.3pB3.
+3.B3pB9.B3p4B8.4B3p.BD5BDB.3pB3.
+3.B3pL9.L3pB14.B3p.BD5BDB.3pB3.
+3.B3pB4.p4.B3pB14.B3p.BD5BDB.3pB3.
+3.B3pB3.3p3.B3pB14.B3p.BD5BDB.3pB3.
+3.B3pL4.p4.L3p4B8.4B3p.BD5BDB.3pB3.
+3.B3pB9.B3pB14.B3p.BD5BDB.3pB3.
+3.B3pB9.B3pB14.B3p.9B.3pB3.
+3.B3pL9.L3pB14.B3p11.3pB3.
+3.B3pB9.B3p4B8.4B3p11.3pB3.
+3.B3pB9.B3pB14.B3p11.3pB3.
+3.B3pL9.L3pB14.B3p3.5B3.3pB3.
+3.B3pB9.B3pB6.2B6.B3p3.5B3.3pB3.
+3.B3pB3.3B3.B3.7p2B7p6.5B3.3pB3.
+3.B3p2B40?2.3pB3.
+31 3.B3p2.40?2.3pB3.
+3.52B3.
+3 58.
+layer
+5 58.
+5.B2.B2.B2.B2.B.B5.BL4.LB5.B.B2.B2.B2.B2.B5.
+58.
+7.11B.B18.B.11B7.
+5.B.B9.B22.B9.B.B5.
+7.B9.B7.BL4.LB7.B9.B7.
+7.B9.B.B18.B.B9.B7.
+5.B.B4.p4.B22.B3.LpL3.B.B5.
+7.B3.3p3.B22.B3.3p3.B7.
+7.B4.p4.B.B5.BL4.LB5.B.B3.LpL3.B7.
+5.B.B9.B22.B9.B.B5.
+7.B9.B22.B9.B7.
+7.B9.B.B18.B.B9.B7.
+5.B.B9.B7.BL4.LB7.B9.B.B5.
+7.B9.B22.B9.B7.
+7.B9.B.B18.B.B9.B7.
+5.B.B9.B22.B9.B.B5.
+7.B9.24p2.B3.B2.B7.
+7.2B40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+2 7.B.40?.B7.
+5.B.B.40?.B.B5.
+7.B.40?.B7.
+5.B.B.40?.B.B5.
+7.B.40?.B7.
+7.B42pB7.
+3 58.
+layer
+5 58.
+26.B4pB26.
+2 58.
+8.9B24.9B8.
+8.B7.B9.B4pB9.B7.B8.
+8.B7.B24.B7.B8.
+8.B3.p3.B24.B2.BpB2.B8.
+8.B2.3p2.B24.B2.3p2.B8.
+8.B3.p3.B9.B4pB9.B2.BpB2.B8.
+3 8.B7.B24.B7.B8.
+8.B7.B9.B4pB9.B7.B8.
+3 8.B7.B24.B7.B8.
+8.B7.12p2D12p.L3.L.B8.
+32 8.B40?B8.
+8.B40pB8.
+3 58.
+layer
+9 58.
+9.7B26.7B9.
+9.B5.B26.B5.B9.
+9.B2.p2.B26.B.BpB.B9.
+9.B.3p.B26.B.3p.B9.
+9.B2.p2.B26.B.BpB.B9.
+7 9.B5.B26.B5.B9.
+9.B5.12pD2pD12pB3.2B9.
+32 9.40?9.
+9.B38pB9.
+3 58.
+layer
+10 58.
+10.5B28.5B10.
+10 10.B3pB28.B3pB10.
+10.B3pB3pDpDpD3pD4pD3pDpDpD3p.3pB10.
+22 9.?B3p30?3pB?9.
+10 9.?B36pB?9.
+10.38B10.
+3 58.
+layer
+12 58.
+12.B32.B12.
+2 58.
+12.B32.B12.
+2 58.
+12.B32.B12.
+2 58.
+12.B.B3pDpDpD2pD2p2D2pD2pDpDpD3pB.B12.
+2 14.B2.24?2.B14.
+12.B.B2.24?2.B.B12.
+2 14.B2.24?2.B14.
+12.B.B2.24?2.B.B12.
+2 14.B2.24?2.B14.
+12.B.B2.24?2.B.B12.
+2 14.B2.24?2.B14.
+12.B.B2.24?2.B.B12.
+2 14.B2.24?2.B14.
+12.B.B2.24?2.B.B12.
+14.B2.24?2.B14.
+14.B28.B14.
+12.B.B28.B.B12.
+2 14.B28.B14.
+12.B.B28.B.B12.
+14.30B14.
+58.
+12.B2.B2.B2.B2.B2.B2.B2.B2.B2.B2.B2.B12.
+58.
+12.B5.B5.B8.B5.B5.B12.
+2 58.
+12.B5.B5.B8.B5.B5.B12.
+58.
+12.B2.B2.B2.B2.B2.B2.B2.B2.B2.B2.B2.B12.
+5 58.
+layer
+21 58.
+15.B8pD2pD2pD2pD8pB15.
+16 15.B.24?.B15.
+4 15.B26.B15.
+15.28B15.
+2 58.
+2 12.B5.B5.B8.B5.B5.B12.
+4 58.
+2 12.B5.B5.B8.B5.B5.B12.
+5 58.
+layer
+21 58.
+16.B6pD2pD4pD2pD6pB16.
+16 16.B24?B16.
+3 16.B24.B16.
+16.26B16.
+5 58.
+12.B5.B5.B8.B5.B5.B12.
+2 58.
+12.B5.B5.B8.B5.B5.B12.
+7 58.
+layer
+21 58.
+17.4BpD2pD2p2D2pD2pDp4B17.
+2 17.B3p?14p?3pB17.
+17.B3p?2p10B2p?3pB17.
+2 17.B3p?2p4B2:4B2p?3pB17.
+2 17.B3p?2p10B2p?3pB17.
+2 17.B3p?2p4B2D4B2p?3pB17.
+3 17.B3p?2p10B2p?3pB17.
+2 17.B3p3?10p3?3pB17.
+17.B3p16?3pB17.
+3 17.B22pB17.
+17.24B17.
+7 58.
+2 12.B5.B5.B8.B5.B5.B12.
+8 58.
+layer
+21 58.
+21.16B21.
+21.3BL2BL2BL2BL3B21.
+19.B.2B12.2B.B19.
+21.BL2.B6.B2.LB21.
+21.2B.BDB4.BDB.2B21.
+19.B.2B.BDB4.BDB.2B.B19.
+21.BL.3B4.3B.LB21.
+21.2B.BDB4.BDB.2B21.
+19.B.2B.BDB4.BDB.2B.B19.
+21.BL.4B2.4B.LB21.
+21.2B.10B.2B21.
+19.B.2B2.3B2D3B2.2B.B19.
+21.BL3.6B3.LB21.
+21.2B12.2B21.
+19.B.16B.B19.
+21.16B21.
+58.
+19.B.B2.B2.B2.B2.B2.B.B19.
+19 58.
+layer
+22 58.
+22.14B22.
+22.B12.B22.
+22.B2.B6.B2.B22.
+2 22.B12.B22.
+22.B2.B6.B2.B22.
+2 22.B12.B22.
+22.B2.B6.B2.B22.
+22.B12.B22.
+22.B4.B2.B4.B22.
+2 22.B12.B22.
+22.14B22.
+22 58.
+layer
+23 58.
+23.12B23.
+23.B.B6.B.B23.
+2 23.B10.B23.
+23.B.B6.B.B23.
+2 23.B10.B23.
+23.B.B6.B.B23.
+23.B10.B23.
+23.B3.B2.B3.B23.
+23.B10.B23.
+23.12B23.
+23 58.
+layer
+24 58.
+24.10B24.
+8 24.B8pB24.
+24.10B24.
+24 58.
+layer
+25 58.
+25.B6.B25.
+6 58.
+25.B6.B25.
+25 58.
+layer
+25 58.
+25.B6.B25.
+6 58.
+25.B6.B25.
+25 58.
+layer
+25 58.
+25.B6.B25.
+6 58.
+25.B6.B25.
+25 58.
+layer
+26 58.
+26.B4.B26.
+27.L2.L27.
+2 58.
+27.L2.L27.
+26.B4.B26.
+26 58.
+layer
+27 58.
+27.B2pB27.
+2 27.p2.p27.
+27.B2pB27.
+27 58.
+layer
+58 58.
+wing B 16 2 22 17 2 22
+wing B 16 4 22 17 5 22
+room gold 8
+cell
+BB....BB pp....pp BB....BB BB....BB
+B....... p....... B....... B.......
+..BB.... ........ ........ ........
+..B..... ........ ........ ........
+........ ........ ........ ........
+......B. .....BB. .....B.. .....B..
+B....B.. p....B.. B.....LD B.....DD
+B....... p....... B.....DD B.....DG
+cell
+BB....BB pp....pp BB....BB BB....BB
+.......B .......p .......B .......B
+....BB.. ........ ........ ........
+.....B.. ........ ........ ........
+........ ........ ........ ........
+.B...... .BB..... ..B..... ..B.....
+..B....B ..B....p DL.....B DD.....B
+.......B .......p DD.....B GD.....B
+cell
+B....... p....... B.....DD B.....DG
+B....B.. p....B.. B.....LD B.....DD
+......B. .....BB. .....B.. .....B..
+........ ........ ........ ........
+..B..... ........ ........ ........
+..BB.... ........ ........ ........
+B....... p....... B....... B.......
+BBBBBBBB pppppppp BBBBBBBB BBBBBBBB
+cell
+.......B .......p DD.....B GD.....B
+..B....B ..B....p DL.....B DD.....B
+.B...... .BB..... ..B..... ..B.....
+........ ........ ........ ........
+.....B.. ........ ........ ........
+....BB.. ........ ........ ........
+.......B .......p .......B .......B
+BBBBBBBB pppppppp BBBBBBBB BBBBBBBB
+cell
+BB....BB pp....pp BBBBBBBB .wwwwwww
+B....... p....... B....B.. .wwwwwww
+........ ........ B....B.. .wwwwwww
+........ ........ B....B.. .wwwwwww
+........ ........ B....B.. .wwwwwww
+.....B.. .....B.. BBBBBBB. .wwwwwww
+B.....DD p.....LD B....B.. .???????
+B.....DG p.....DD B....... .???????
+cell
+BB....BB pp....pp BBBBBBBB wwwwwww.
+.......B .......p ..B....B wwwwwww.
+........ ........ ..B....B wwwwwww.
+........ ........ ..B....B wwwwwww.
+........ ........ ..B....B wwwwwww.
+..B..... ..B..... .BBBBBBB wwwwwww.
+DD.....B DL.....p ..B....B ???????.
+GD.....B DD.....p .......B ???????.
+cell
+B.....DG p.....DD B....... .???????
+B.....DD p.....LD B....B.. .???????
+.....B.. .....B.. BBBBBBB. .???????
+........ ........ B....B.. .???????
+........ ........ B....B.. .???????
+........ ........ B....B.. .???????
+B....... p....... B....B.. .???????
+BBBBBBBB pppppppp BBBBBBBB .???????
+cell
+GD.....B DD.....p .......B ???????.
+DD.....B DL.....p ..B....B ???????.
+..B..... ..B..... .BBBBBBB ???????.
+........ ........ ..B....B ???????.
+........ ........ ..B....B ???????.
+........ ........ ..B....B ???????.
+.......B .......p ..B....B ???????.
+BBBBBBBB pppppppp BBBBBBBB ???????.
+room entrance 1
+cell
+BBB..BBB BBB..BBB BBB..BBB pppppppp
+B......B BB....BB BBB..BBB pppppppp
+B......B BB....BB BBB..BBB pppBBppp
+:......: ::....:: BBB..BBB ppB..Bpp
+:......: ::....:: BBB..BBB ppB..Bpp
+B......B BB....BB BBB..BBB pppBBppp
+B......B BB....BB BBB..BBB pppppppp
+BBB::BBB BBB::BBB BBBBBBBB pppppppp
+closed 0 left 0 B 0 0 3 0 1 4
+closed 0 left 0 B 1 1 3 1 1 4
+closed 0 right 0 B 7 0 3 7 1 4
+closed 0 right 0 B 6 1 3 6 1 4
+closed 0 back 0 B 3 0 7 4 1 7
+closed 0 up 0 p 3 3 2 4 3 5
+closed 0 up 0 p 2 3 3 2 3 4
+closed 0 up 0 p 5 3 3 5 3 4
+room tallwide 4
+cell
+BBB::BBB ppp::ppp BBBBBBBB BBBBBBBB
+B....... p....... B....... B.......
+B..BB... p..BB... B..BB... B..BBL..
+:.B..B.. :.B..B.. B.B..B.. B.B..BB.
+:.B..B.. :.B..B.. B.B..B.. B.B..BB.
+B..BB... p..BB... B..BB... B..BBL..
+B....... p....... B....... B.......
+BBB::BBB ppp::ppp BBBBBBBB BBBBBBBB
+cell
+BBB::BBB ppp::ppp BBBBBBBB BBBBBBBB
+.......B .......p .......B .......B
+...BB..B ...BB..p ...BB..B ..LBB..B
+..B..B.: ..B..B.: ..B..B.B .BB..B.B
+..B..B.: ..B..B.: ..B..B.B .BB..B.B
+...BB..B ...BB..p ...BB..B ..LBB..B
+.......B .......p .......B .......B
+BBB::BBB ppp::ppp BBBBBBBB BBBBBBBB
+cell
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+B....... p....... B....... pppppppp
+B..BBB.. p..BBBB. B..BBBBB pppBBppp
+:.B..... :.B..... B.B..BBB ppB..Bpp
+:.B..... :.B..... B.B..BBB ppB..Bpp
+B..BBB.. p..BBBB. B..BBBBB pppBBppp
+B....... p....... B....... pppppppp
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+cell
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+.......B .......p .......B pppppppp
+..BBB..B .BBBB..p BBBBB..B pppBBppp
+.....B.: .....B.: BBB..B.B ppB..Bpp
+.....B.: .....B.: BBB..B.B ppB..Bpp
+..BBB..B .BBBB..p BBBBB..B pppBBppp
+.......B .......p .......B pppppppp
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+closed 0 left 0 B 0 0 3 0 0 4
+closed 0 left 0 p 0 1 3 0 1 4
+closed 0 front 0 B 3 0 0 4 0 0
+closed 0 front 0 p 3 1 0 4 1 0
+closed 0 back 0 B 3 0 7 4 0 7
+closed 0 back 0 p 3 1 7 4 1 7
+closed 1 right 1 B 7 0 3 7 0 4
+closed 1 right 1 p 7 1 3 7 1 4
+closed 1 front 1 B 3 0 0 4 0 0
+closed 1 front 1 p 3 1 0 4 1 0
+closed 1 back 1 B 3 0 7 4 0 7
+closed 1 back 1 p 3 1 7 4 1 7
+closed 2 left 2 B 0 0 3 0 0 4
+closed 2 left 2 p 0 1 3 0 1 4
+closed 2 front 2 B 3 0 0 4 0 0
+closed 2 front 2 p 3 1 0 4 1 0
+closed 2 back 2 B 3 0 7 4 0 7
+closed 2 back 2 p 3 1 7 4 1 7
+closed 2 up 2 p 3 3 2 4 3 5
+closed 2 up 2 p 2 3 3 2 3 4
+closed 2 up 2 p 5 3 3 5 3 4
+closed 3 right 3 B 7 0 3 7 0 4
+closed 3 right 3 p 7 1 3 7 1 4
+closed 3 front 3 B 3 0 0 4 0 0
+closed 3 front 3 p 3 1 0 4 1 0
+closed 3 back 3 B 3 0 7 4 0 7
+closed 3 back 3 p 3 1 7 4 1 7
+closed 3 up 3 p 3 3 2 4 3 5
+closed 3 up 3 p 2 3 3 2 3 4
+closed 3 up 3 p 5 3 3 5 3 4
+roof 2 2 . 0 3 0 7 3 0
+roof 2 2 . 0 3 1 0 3 7
+roof 2 2 w 1 3 1 7 3 6
+roof 2 2 . 4 3 7 7 3 7
+roof 3 3 . 0 3 0 7 3 0
+roof 3 3 w 0 3 1 6 3 6
+roof 3 3 . 7 3 1 7 3 7
+roof 3 3 . 0 3 7 3 3 7
+room talldeep 4
+cell
+BBB::BBB ppp::ppp BBBBBBBB BBBBBBBB
+B......B p......p B......B B......B
+BB....BB pB....Bp BB....BB BBB..BBB
+:......: :......: B......B BBB..BBB
+:......: :......: B......B BBB..BBB
+BB....BB pB....Bp BB....BB BBB..BBB
+B......B p......p B......B B......B
+B..DD..B p..LL..p B..DD..B B..DD..B
+cell
+B..DD..B p..LL..p B..DD..B B..DD..B
+B......B p......p B......B B......B
+BB....BB pB....Bp BB....BB BBB..BBB
+:......: :......: B......B BBB..BBB
+:......: :......: B......B BBB..BBB
+BB....BB pB....Bp BB....BB BBB..BBB
+B......B p......p B......B B......B
+BBB::BBB ppp::ppp BBBBBBBB BBBBBBBB
+cell
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+B......B p......p B......B pppppppp
+B......B p......p B......B pppBBppp
+:......: :......: B......B ppB..Bpp
+:......: :......: B......B ppB..Bpp
+B......B p......p B......B pppBBppp
+B......B p......p B......B pppppppp
+B..DD..B p..LL..p B..DD..B pppppppp
+cell
+B..DD..B p..LL..p B..DD..B pppppppp
+B......B p......p B......B pppppppp
+B......B p......p B......B pppBBppp
+:......: :......: B......B ppB..Bpp
+:......: :......: B......B ppB..Bpp
+B......B p......p B......B pppBBppp
+B......B p......p B......B pppppppp
+BBB::BBB ppp::ppp BBBBBBBB p..pp..p
+closed 0 left 0 B 0 0 3 0 0 4
+closed 0 left 0 p 0 1 3 0 1 4
+closed 0 right 0 B 7 0 3 7 0 4
+closed 0 right 0 p 7 1 3 7 1 4
+closed 0 front 0 B 3 0 0 4 0 0
+closed 0 front 0 p 3 1 0 4 1 0
+closed 1 left 1 B 0 0 3 0 0 4
+closed 1 left 1 p 0 1 3 0 1 4
+closed 1 right 1 B 7 0 3 7 0 4
+closed 1 right 1 p 7 1 3 7 1 4
+closed 1 back 1 B 3 0 7 4 0 7
+closed 1 back 1 p 3 1 7 4 1 7
+closed 2 left 0 . 1 0 2 1 3 2
+closed 2 left 0 . 1 0 5 1 3 5
+closed 2 left 0 . 2 3 2 2 3 5
+closed 2 left 0 . 1 3 3 1 3 4
+closed 2 left 2 B 0 0 3 0 0 4
+closed 2 left 2 p 0 1 3 0 1 4
+closed 2 right 0 . 6 0 2 6 3 2
+closed 2 right 0 . 6 0 5 6 3 5
+closed 2 right 0 . 5 3 2 5 3 5
+closed 2 right 0 . 6 3 3 6 3 4
+closed 2 right 2 B 7 0 3 7 0 4
+closed 2 right 2 p 7 1 3 7 1 4
+closed 2 front 2 B 3 0 0 4 0 0
+closed 2 front 2 p 3 1 0 4 1 0
+closed 2 front 3 p 1 3 7 2 3 7
+closed 2 front 3 p 5 3 7 6 3 7
+closed 2 up 2 p 3 3 2 4 3 5
+closed 2 up 2 p 2 3 3 2 3 4
+closed 2 up 2 p 5 3 3 5 3 4
+closed 3 left 1 . 1 0 2 1 3 2
+closed 3 left 1 . 1 0 5 1 3 5
+closed 3 left 1 . 2 3 2 2 3 5
+closed 3 left 1 . 1 3 3 1 3 4
+closed 3 left 3 B 0 0 3 0 0 4
+closed 3 left 3 p 0 1 3 0 1 4
+closed 3 right 1 . 6 0 2 6 3 2
+closed 3 right 1 . 6 0 5 6 3 5
+closed 3 right 1 . 5 3 2 5 3 5
+closed 3 right 1 . 6 3 3 6 3 4
+closed 3 right 3 B 7 0 3 7 0 4
+closed 3 right 3 p 7 1 3 7 1 4
+closed 3 back 3 B 3 0 7 4 0 7
+closed 3 back 3 p 3 1 7 4 1 7
+closed 3 up 3 p 3 3 2 4 3 5
+closed 3 up 3 p 2 3 3 2 3 4
+closed 3 up 3 p 5 3 3 5 3 4
+roof 2 2 . 0 3 0 7 3 0
+roof 2 2 . 0 3 1 0 3 7
+roof 2 2 w 1 3 1 6 3 7
+roof 2 2 . 7 3 1 7 3 7
+roof 3 3 . 0 3 0 0 3 7
+roof 3 3 w 1 3 0 6 3 6
+roof 3 3 . 7 3 0 7 3 7
+room deep 2
+cell
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+BB....BB p......p BB....BB pppppppp
+BB....BB p......p BB....BB pppBBppp
+:......: :......: B......B ppB..Bpp
+:......: :......: B......B ppB..Bpp
+B......B p.L..L.p B.B..B.B pppBBppp
+B.B..B.B p.BBBB.p B.B..B.B pppppppp
+B......B p.B..B.p B......B pppppppp
+cell
+B......B p.B..B.p B......B pppppppp
+B.B..B.B p.BBBB.p B.B..B.B pppppppp
+B......B p.L..L.p B.B..B.B pppBBppp
+:......: :......: B......B ppB..Bpp
+:......: :......: B......B ppB..Bpp
+BB....BB p......p BB....BB pppBBppp
+BB....BB p......p BB....BB pppppppp
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+closed 0 left 0 B 0 0 3 0 0 4
+closed 0 left 0 p 0 1 3 0 1 4
+closed 0 right 0 B 7 0 3 7 0 4
+closed 0 right 0 p 7 1 3 7 1 4
+closed 0 front 0 B 3 0 0 4 0 0
+closed 0 front 0 p 3 1 0 4 1 0
+closed 0 up 0 p 3 3 2 4 3 5
+closed 0 up 0 p 2 3 3 2 3 4
+closed 0 up 0 p 5 3 3 5 3 4
+closed 1 left 1 B 0 0 3 0 0 4
+closed 1 left 1 p 0 1 3 0 1 4
+closed 1 right 1 B 7 0 3 7 0 4
+closed 1 right 1 p 7 1 3 7 1 4
+closed 1 back 1 B 3 0 7 4 0 7
+closed 1 back 1 p 3 1 7 4 1 7
+closed 1 up 1 p 3 3 2 4 3 5
+closed 1 up 1 p 2 3 3 2 3 4
+closed 1 up 1 p 5 3 3 5 3 4
+roof 0 0 . 0 3 0 7 3 0
+roof 0 0 . 0 3 1 0 3 7
+roof 0 0 w 1 3 1 6 3 7
+roof 0 0 . 7 3 1 7 3 7
+roof 1 1 . 0 3 0 0 3 7
+roof 1 1 w 1 3 0 6 3 6
+roof 1 1 . 7 3 0 7 3 7
+roof 1 1 . 1 3 7 2 3 7
+roof 1 1 . 5 3 7 6 3 7
+room wide 2
+cell
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+B....BBB p.....pp B....BBB pppppppp
+B....BBB p.....pp B....BBB pppBBppp
+:....BBB :.....Lp B....BBB ppB..Bpp
+:....BBB :....... B....BBB ppB..Bpp
+B....... p....... B....... pppBBppp
+B....... p....... B....... pppppppp
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+cell
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+BBB....B pp.....p BBB....B pppppppp
+BBB....B pp.....p BBB....B pppBBppp
+BBB....: pL.....: BBB....B ppB..Bpp
+BBB....: .......: BBB....B ppB..Bpp
+.......B .......p .......B pppBBppp
+.......B .......p .......B pppppppp
+BBB::BBB ppp::ppp BBBBBBBB pppppppp
+closed 0 left 0 B 0 0 3 0 0 4
+closed 0 left 0 p 0 1 3 0 1 4
+closed 0 front 0 B 3 0 0 4 0 0
+closed 0 front 0 p 3 1 0 4 1 0
+closed 0 back 0 B 3 0 7 4 0 7
+closed 0 back 0 p 3 1 7 4 1 7
+closed 0 up 0 p 3 3 2 4 3 5
+closed 0 up 0 p 2 3 3 2 3 4
+closed 0 up 0 p 5 3 3 5 3 4
+closed 1 right 1 B 7 0 3 7 0 4
+closed 1 right 1 p 7 1 3 7 1 4
+closed 1 front 1 B 3 0 0 4 0 0
+closed 1 front 1 p 3 1 0 4 1 0
+closed 1 back 1 B 3 0 7 4 0 7
+closed 1 back 1 p 3 1 7 4 1 7
+closed 1 up 1 p 3 3 2 4 3 5
+closed 1 up 1 p 2 3 3 2 3 4
+closed 1 up 1 p 5 3 3 5 3 4
+roof 0 0 . 0 3 0 7 3 0
+roof 0 0 . 0 3 1 0 3 7
+roof 0 0 w 1 3 1 7 3 6
+roof 0 0 . 4 3 7 7 3 7
+roof 1 1 . 0 3 0 7 3 0
+roof 1 1 w 0 3 1 6 3 6
+roof 1 1 . 7 3 1 7 3 7
+roof 1 1 . 0 3 7 3 3 7
+room tall 2
+cell
+..B..B.. ..B..B.. ..BBBB.. BBBBBBBB
+........ ........ ........ B.B..B.B
+B......B B......B B......B BBB..BBB
+........ ........ B......B B......B
+........ ........ B......B B......B
+B......B B......B B......B BBB..BBB
+........ ........ ........ B.B..B.B
+..B..B.. ..B..B.. ..BBBB.. BBBBBBBB
+cell
+..B..B.. ..B..B.. ..BBBB.. pppppppp
+........ ........ ........ pppppppp
+B......B B......B B......B pppBBppp
+........ ........ B......B ppB..Bpp
+........ ........ B......B ppB..Bpp
+B......B B......B B......B pppBBppp
+........ ........ ........ pppppppp
+..B..B.. ..B..B.. ..BBBB.. pppppppp
+closed 0 left 0 B 0 0 0 0 0 1
+closed 0 left 0 B 0 0 3 0 0 4
+closed 0 left 0 B 0 0 6 0 0 7
+closed 0 left 0 p 0 1 0 0 1 7
+closed 0 left 0 B 0 2 0 0 2 1
+closed 0 left 0 B 0 2 6 0 2 7
+closed 0 right 0 B 7 0 0 7 0 1
+closed 0 right 0 B 7 0 3 7 0 4
+closed 0 right 0 B 7 0 6 7 0 7
+closed 0 right 0 p 7 1 0 7 1 7
+closed 0 right 0 B 7 2 0 7 2 1
+closed 0 right 0 B 7 2 6 7 2 7
+closed 0 front 0 B 0 0 0 1 0 0
+closed 0 front 0 B 3 0 0 4 0 0
+closed 0 front 0 B 6 0 0 7 0 0
+closed 0 front 0 p 0 1 0 7 1 0
+closed 0 front 0 B 0 2 0 1 2 0
+closed 0 front 0 B 6 2 0 7 2 0
+closed 0 back 0 B 0 0 7 1 0 7
+closed 0 back 0 B 3 0 7 4 0 7
+closed 0 back 0 B 6 0 7 7 0 7
+closed 0 back 0 p 0 1 7 7 1 7
+closed 0 back 0 B 0 2 7 1 2 7
+closed 0 back 0 B 6 2 7 7 2 7
+closed 1 left 1 B 0 0 0 0 0 1
+closed 1 left 1 B 0 0 3 0 0 4
+closed 1 left 1 B 0 0 6 0 0 7
+closed 1 left 1 p 0 1 0 0 1 7
+closed 1 left 1 B 0 2 0 0 2 1
+closed 1 left 1 B 0 2 6 0 2 7
+closed 1 right 1 B 7 0 0 7 0 1
+closed 1 right 1 B 7 0 3 7 0 4
+closed 1 right 1 B 7 0 6 7 0 7
+closed 1 right 1 p 7 1 0 7 1 7
+closed 1 right 1 B 7 2 0 7 2 1
+closed 1 right 1 B 7 2 6 7 2 7
+closed 1 front 1 B 0 0 0 1 0 0
+closed 1 front 1 B 3 0 0 4 0 0
+closed 1 front 1 B 6 0 0 7 0 0
+closed 1 front 1 p 0 1 0 7 1 0
+closed 1 front 1 B 0 2 0 1 2 0
+closed 1 front 1 B 6 2 0 7 2 0
+closed 1 back 1 B 0 0 7 1 0 7
+closed 1 back 1 B 3 0 7 4 0 7
+closed 1 back 1 B 6 0 7 7 0 7
+closed 1 back 1 p 0 1 7 7 1 7
+closed 1 back 1 B 0 2 7 1 2 7
+closed 1 back 1 B 6 2 7 7 2 7
+closed 1 up 1 p 3 3 2 4 3 5
+closed 1 up 1 p 2 3 3 2 3 4
+closed 1 up 1 p 5 3 3 5 3 4
+roof 1 1 . 0 3 0 7 3 0
+roof 1 1 . 0 3 1 0 3 7
+roof 1 1 w 1 3 1 6 3 6
+roof 1 1 . 7 3 1 7 3 7
+roof 1 1 . 1 3 7 6 3 7
+room lamps 1
+cell
+BBB..BBB ppp..ppp BBBBBBBB pppppppp
+BBB..BBB pL....Lp BBB..BBB pppppppp
+BBB..BBB p......p BBB..BBB pppBBppp
+........ ........ B......B ppB..Bpp
+........ ........ B......B ppB..Bpp
+BBB..BBB p......p BBB..BBB pppBBppp
+BBB..BBB pL....Lp BBB..BBB pppppppp
+BBB..BBB ppp..ppp BBBBBBBB pppppppp
+closed 0 left 0 B 0 0 3 1 0 4
+closed 0 left 0 p 0 1 3 0 1 4
+closed 0 left 0 B 1 2 3 1 2 4
+closed 0 right 0 B 6 0 3 7 0 4
+closed 0 right 0 p 7 1 3 7 1 4
+closed 0 right 0 B 6 2 3 6 2 4
+closed 0 front 0 B 3 0 0 4 0 1
+closed 0 front 0 p 3 1 0 4 1 0
+closed 0 front 0 B 3 2 1 4 2 1
+closed 0 back 0 B 3 0 6 4 0 7
+closed 0 back 0 p 3 1 7 4 1 7
+closed 0 back 0 B 3 2 6 4 2 6
+closed 0 up 0 p 3 3 2 4 3 5
+closed 0 up 0 p 2 3 3 2 3 4
+closed 0 up 0 p 5 3 3 5 3 4
+roof 0 0 . 0 3 0 7 3 0
+roof 0 0 . 0 3 1 0 3 7
+roof 0 0 w 1 3 1 6 3 6
+roof 0 0 . 7 3 1 7 3 7
+roof 0 0 . 1 3 7 6 3 7
+room posts 1
+cell
+BB....BB Bp....pB BB....BB pppppppp
+B......B p......p B......B pppppppp
+..B..B.. ..L..L.. ..B..B.. pppBBppp
+........ ........ ........ ppB..Bpp
+........ ........ ........ ppB..Bpp
+..B..B.. ..L..L.. ..B..B.. pppBBppp
+B......B p......p B......B pppppppp
+BB....BB Bp....pB BB....BB pppppppp
+closed 0 left 0 B 0 0 2 0 0 5
+closed 0 left 0 p 0 1 2 0 1 5
+closed 0 left 0 B 0 2 2 0 2 5
+closed 0 right 0 B 7 0 2 7 0 5
+closed 0 right 0 p 7 1 2 7 1 5
+closed 0 right 0 B 7 2 2 7 2 5
+closed 0 front 0 B 2 0 0 5 0 0
+closed 0 front 0 p 2 1 0 5 1 0
+closed 0 front 0 B 2 2 0 5 2 0
+closed 0 back 0 B 2 0 7 5 0 7
+closed 0 back 0 p 2 1 7 5 1 7
+closed 0 back 0 B 2 2 7 5 2 7
+closed 0 up 0 p 3 3 2 4 3 5
+closed 0 up 0 p 2 3 3 2 3 4
+closed 0 up 0 p 5 3 3 5 3 4
+roof 0 0 . 0 3 0 7 3 0
+roof 0 0 . 0 3 1 0 3 7
+roof 0 0 w 1 3 1 6 3 6
+roof 0 0 . 7 3 1 7 3 7
+roof 0 0 . 1 3 7 6 3 7
+room dark 1
+cell
+BBB::BBB DDD::DDD BBBBBBBB pppppppp
+B......B D......D B......B pppppppp
+B......B D......D B......B pppBBppp
+:......: :......: B......B ppB..Bpp
+:......: :......: B......B ppB..Bpp
+B......B D......D B......B pppBBppp
+B......B D......D B......B pppppppp
+BBB::BBB DDD::DDD BBBBBBBB pppppppp
+closed 0 left 0 D 0 0 3 0 1 4
+closed 0 right 0 D 7 0 3 7 1 4
+closed 0 front 0 D 3 0 0 4 1 0
+closed 0 back 0 D 3 0 7 4 1 7
+closed 0 up 0 p 3 3 2 4 3 5
+closed 0 up 0 p 2 3 3 2 3 4
+closed 0 up 0 p 5 3 3 5 3 4
+roof 0 0 . 0 3 0 7 3 0
+roof 0 0 . 0 3 1 0 3 7
+roof 0 0 w 1 3 1 6 3 6
+roof 0 0 . 7 3 1 7 3 7
+roof 0 0 . 1 3 7 6 3 7
+room sponge 1
+cell
+BBBDDBBB DDDDDDDD BBBBBBBB pppppppp
+B......B D......D B......B pppppppp
+B......B D......D B......B pppppppp
+D......D D......D B......B pppppppp
+D......D D......D B......B pppppppp
+B......B D......D B......B pppppppp
+B......B D......D B......B pppppppp
+BBBDDBBB DDDDDDDD BBBBBBBB pppppppp
+roof 0 0 . 0 3 0 7 3 0
+roof 0 0 . 0 3 1 0 3 7
+roof 0 0 w 1 3 1 6 3 6
+roof 0 0 . 7 3 1 7 3 7
+roof 0 0 . 1 3 7 6 3 7

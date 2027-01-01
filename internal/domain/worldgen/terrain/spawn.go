@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 // wish is what a part of the climate should be at the spawn, in units of 1/10000. The end does not belong to it.
@@ -84,7 +85,7 @@ func (w *World) Origin() (x, z int32, err error) {
 		mx, mz := x, z
 		for r := rings.step; r <= rings.reach; r += rings.step {
 			for turn := 0.0; turn <= 2*math.Pi; turn += rings.step / r {
-				px, pz := mx+int32(math.Sin(turn)*r), mz+int32(math.Cos(turn)*r)
+				px, pz := mx+int32(random.Sine(turn)*r), mz+int32(random.Cosine(turn)*r)
 				if d := misses(px, pz); d < best || d == best && square(px, pz) < square(x, z) {
 					best, x, z = d, px, pz
 				}

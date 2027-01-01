@@ -1,7 +1,6 @@
 package building
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -15,20 +14,21 @@ import (
 type placer interface{ place(j *job) }
 
 // Place puts what the middle chunk of an area has of its structures there, for one step of the decoration. The structures come in the order
-// of their numbers, each with random numbers of its own.
+// of their numbers, each with random numbers of its own. starts has those of each kind as Order leaves them: where two mineshafts meet, that
+// decides which of them takes the first numbers.
 func (p *Planner) Place(a *feature.Area, starts []*Start, step int, w *random.WorldGen, seed int64) {
 	if step >= len(p.steps) {
 		return
 	}
 	for number, id := range p.steps[step] {
-		seeded := false
+		begun := false
 		for _, s := range starts {
 			if s.ID != id {
 				continue
 			}
-			if !seeded {
+			if !begun {
 				w.SetFeatureSeed(seed, int32(number), int32(step))
-				seeded = true
+				begun = true
 			}
 			p.put(a, s, w)
 		}
@@ -70,9 +70,6 @@ func (p *Planner) learn() error {
 	if p.known, err = newPalette(b); err != nil {
 		return err
 	}
-	if p.blackOf, err = p.blacken(); err != nil {
-		return err
-	}
 	if p.chests, err = b.Named("chest"); err != nil {
 		return err
 	}
@@ -107,6 +104,12 @@ func (p *Planner) learn() error {
 		}
 		return false
 	})
+	p.restless = b.Restless()
+	ice := b.Tag("minecraft:ice")
+	p.sinks = b.Where(func(s *registry.StateInfo) bool {
+		f := &p.Data.Fluids[s.Fluid]
+		return s.Flags&registry.Air != 0 || f.Amount > 0 && b.Table.Liquid(f.Block) == block.Water || ice.Has(uint16(p.Data.Blocks[s.Block].First))
+	})
 	p.wettable, p.mayWet = waterStates(b.Facts)
 	// the only blocks on which the game was seen to leave a buried chest, of 22 that were tried as the whole ground
 	if p.rocks, err = b.Named("stone", "sandstone", "granite", "diorite", "andesite"); err != nil {
@@ -120,7 +123,7 @@ func (p *Planner) learn() error {
 		}
 		return false
 	})
-	if p.noMines, err = p.biomes(json.RawMessage(`"#minecraft:mineshaft_blocking"`)); err != nil {
+	if err = p.learnMines(); err != nil {
 		return err
 	}
 	reg := p.Data.Reg["minecraft:worldgen/structure"]

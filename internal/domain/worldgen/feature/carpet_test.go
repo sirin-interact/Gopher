@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -47,18 +48,18 @@ func TestCarpetCoins(t *testing.T) {
 // TestCarpetSides checks that only sides that could be tall take a coin.
 func TestCarpetSides(t *testing.T) {
 	f := realFacts(t)
-	m := testBook(t).mossCarpet()
+	m := testBook(t).carpet
 	stone := parse(t, f, "minecraft:stone")
 	next := func(a *Area) (l [20]bool) {
 		for i := range l {
-			l[i] = a.coin()
+			l[i] = a.Shared().Bool()
 		}
 		return l
 	}
 	after := func(n int) [20]bool {
 		a := flatArea(f, 60)
 		for range n {
-			a.coin()
+			a.Shared().Bool()
 		}
 		return next(a)
 	}
@@ -86,9 +87,46 @@ func TestCarpetSides(t *testing.T) {
 	}
 }
 
+// TestCarpetTouched grows a log beside moss or on top of it. All sides are looked at then, also those whose wall came after the moss.
+func TestCarpetTouched(t *testing.T) {
+	f := realFacts(t)
+	stone, log := parse(t, f, "minecraft:stone"), parse(t, f, "minecraft:oak_log")
+	m := f.carpet
+	for _, c := range []struct {
+		name         string
+		sides, above [4]uint8 // of the moss and of that above it, which is not there when all are 0
+		walls        [4]int32 // how high they are when the tree comes
+		touch        [3]int32
+		want         State
+	}{
+		{"a log beside", [4]uint8{0, 0, 0, 0}, [4]uint8{}, [4]int32{}, [3]int32{1, 0, 0}, m.lower[0][1][0][0]},
+		{"a tall side stays", [4]uint8{2, 0, 1, 0}, [4]uint8{1, 0, 0, 0}, [4]int32{2, 0, 1, 0}, [3]int32{-1, 0, 0}, m.lower[2][0][1][1]},
+		{"a wall that came later", [4]uint8{0, 0, 0, 0}, [4]uint8{}, [4]int32{0, 0, 2, 0}, [3]int32{1, 0, 0}, m.lower[0][1][1][0]},
+		{"a log on top", [4]uint8{2, 1, 0, 2}, [4]uint8{1, 0, 0, 1}, [4]int32{2, 2, 0, 2}, [3]int32{0, 1, 0}, m.lower[1][1][0][1]},
+	} {
+		a := flatArea(f, 60)
+		a.Set(8, 60, 8, m.lower[c.sides[0]][c.sides[1]][c.sides[2]][c.sides[3]])
+		if c.above != [4]uint8{} {
+			a.Set(8, 61, 8, m.upper[c.above[0]][c.above[1]][c.above[2]][c.above[3]])
+		}
+		for i, s := range compass {
+			for k := range c.walls[i] {
+				a.Set(8+s[0], 60+k, 8+s[1], stone)
+			}
+		}
+		paleTree(a, log, f.Air, [][3]int32{{8 + c.touch[0], 60 + c.touch[1], 8 + c.touch[2]}}, nil)
+		a.grown.mark()
+		a.countLeaves()
+		a.settle()
+		if got := a.Get(8, 60, 8); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, f.Data.AppendState(nil, registry.State(got)), f.Data.AppendState(nil, registry.State(c.want)))
+		}
+	}
+}
+
 func BenchmarkCarpet(b *testing.B) {
 	f := realFacts(b)
-	m := testBook(b).mossCarpet()
+	m := testBook(b).carpet
 	a := shaft(f, 3, 70, 5)
 	b.ReportAllocs()
 	for b.Loop() {

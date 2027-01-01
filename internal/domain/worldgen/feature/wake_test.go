@@ -1,6 +1,8 @@
 package feature
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -70,5 +72,51 @@ func TestEmptyTrapezoid(t *testing.T) {
 	same.Consume(2)
 	if got, want := r.Int(), same.Int(); got != want {
 		t.Errorf("the next number is %d, want %d", got, want)
+	}
+}
+
+// Sand and gravel beside a tree are looked at again, and a path only when something comes to lie on it (world lab_jigwait of the oracle).
+func TestGroundBesideTreesWakes(t *testing.T) {
+	f, a, parse := grove(t)
+	a.Set(9, 69, 8, parse("sand"))      // below a leaf
+	a.Set(10, 70, 9, parse("gravel"))   // beside the log
+	a.Set(8, 69, 8, parse("dirt_path")) // below a leaf
+	a.Set(10, 71, 8, parse("farmland")) // above the log
+	a.Set(7, 69, 8, parse("dirt"))
+	a.Set(5, 68, 8, parse("sand")) // two below a leaf
+	a.grown.mark()
+	a.countLeaves()
+	a.settle()
+	got := map[string]bool{}
+	for _, k := range a.chunk(8, 8).Ticks {
+		if name := string(f.Data.Blocks[k.Kind].Key); !k.Fluid && name != "minecraft:oak_leaves" {
+			got[fmt.Sprint(strings.TrimPrefix(name, "minecraft:"), " ", k.X, " ", k.Y, " ", k.Z, " ", k.Delay)] = true
+		}
+	}
+	want := map[string]bool{"sand 9 69 8 0": true, "gravel 10 70 9 0": true, "dirt_path 8 69 8 0": true}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("these wake up: %v, want %v", got, want)
+	}
+}
+
+// TestHalvedPlants lets a log take one half of a plant of two blocks, or stand beside it.
+func TestHalvedPlants(t *testing.T) {
+	f := realFacts(t)
+	log := parse(t, f, "minecraft:oak_log")
+	for _, kind := range []string{"tall_grass", "sunflower", "pitcher_plant"} {
+		low, up := parse(t, f, "minecraft:"+kind+"[half=lower]"), parse(t, f, "minecraft:"+kind+"[half=upper]")
+		for at, want := range map[[3]int32][2]State{{0, 1, 0}: {f.Air, log}, {0, 0, 0}: {log, f.Air}, {1, 0, 0}: {low, up}, {1, 1, 0}: {low, up}} {
+			a := flatArea(f, 60)
+			a.Set(8, 59, 8, parse(t, f, "minecraft:grass_block"))
+			a.Set(8, 60, 8, low)
+			a.Set(8, 61, 8, up)
+			paleTree(a, log, f.Air, [][3]int32{{8 + at[0], 60 + at[1], 8 + at[2]}}, nil)
+			a.grown.mark()
+			a.countLeaves()
+			a.settle()
+			if got := [2]State{a.Get(8, 60, 8), a.Get(8, 61, 8)}; got != want {
+				t.Errorf("%s with a log at %v: %v, want %v", kind, at, got, want)
+			}
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // adorn sets a block that belongs to a tree without being wood or leaves.
@@ -101,10 +102,21 @@ func (a *Area) refit(x, y, z int32, side geom.Face) {
 			s = to
 		}
 	}
+	if a.carpet != nil {
+		if to := a.carpet.fit(a, s, x, y, z); to != s {
+			a.Set(x, y, z, to)
+			s = to
+		}
+	}
 	if own := a.steps.of[s]; own > 0 && own != a.stepsOf(a.near(x, y, z, side))+1 { // those that have their distance from that side know it
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.heart.Has(s) { // 3247 hearts with something else at one side or more wake up, 785 with their own tree on all sides do not (pale_heart4.py)
+		a.Later(x, y, z, false, a.Block(s), 0)
+	}
+	// World jigwait, jig53.py: 8,100 blocks of five kinds that fall beside leaves, logs and the dirt under them all wake up, and so do 1,500 paths
+	// with leaves or dirt above. Not measured: other parts of trees above a path.
+	if a.falls.Has(s) || side == geom.Up && a.paths.Has(s) && a.Is(a.near(x, y, z, side), registry.FullCollision) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.Fluid(s).Amount > 0 {

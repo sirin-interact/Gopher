@@ -392,10 +392,13 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		return game.Options{}, err
 	}
 	terrain := watchLand(s.helper)
-	if os.Getenv("GOPHER_NATIVE_WORLDGEN") == "1" {
+	if native := os.Getenv("GOPHER_NATIVE_WORLDGEN"); native == "1" || native == unfinishedLand {
 		if s.land == nil {
 			s.land = landmaker.New(s.data, terrain, func(format string, args ...any) { s.log.Infof(format, args...) })
 			s.land.Keep(f.chunks)
+			if native == unfinishedLand {
+				s.land.AllowUnfinished()
+			}
 		}
 		terrain = s.land
 	}

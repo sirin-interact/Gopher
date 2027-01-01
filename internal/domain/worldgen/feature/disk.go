@@ -13,7 +13,7 @@ type disk struct {
 }
 
 func (b *Book) disk(o *object) (Feature, error) {
-	d := &disk{of: b.providerOf(o, "state_provider"), target: b.predicateOf(o, "target", nil), radius: o.ints("radius"), half: o.integer("half_height")}
+	d := &disk{of: b.providerOf(o, "state_provider"), target: b.predicateOf(o, "target", nil), radius: o.sizes("radius"), half: o.size("half_height")}
 	return d, o.end()
 }
 

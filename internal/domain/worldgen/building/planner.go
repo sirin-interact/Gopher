@@ -94,6 +94,7 @@ type Options struct {
 	Deep           int32 // how high the ground can be at most, from the bottom
 	SeaLevel       int32
 	Biomes         func(uint16) bool // whether the dimension has a biome
+	Unfinished     bool              // also takes structures that are not the same as in the game yet
 }
 
 // Planner finds the structures of a dimension. It does not change, so many goroutines may use it.
@@ -104,22 +105,26 @@ type Planner struct {
 	sets      []*set
 	pools     map[string]*pool
 	templates map[string]*template
+	rough     string // the kinds that are not finished, with what is wrong
+	lone      bool   // see Rough
 	lists     map[string][]processor
 	words     map[string]int32 // the numbers of the names of joints
 	fresh     []*element       // of pools, until all pools behind them are read
 
 	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
 	known                       palette      // the blocks that the structures place by name
-	blackOf                     []int32      // by block: the black block of a portal, or -1
 	jigsaws, containers, chests *feature.Set
 	mayWet                      []bool       // by state: the block may hold water
 	wettable                    []uint16     // by state: what it becomes when water is put on it
 	soft                        *feature.Set // what structures may replace on their way down
 	falls                       *feature.Set
+	restless                    *feature.Restless
+	sinks                       *feature.Set // what an ocean ruin sinks through: air, all that holds water, and ice
 	rocks                       *feature.Set // where a buried chest comes to rest
 	unsure                      *feature.Set // blocks that fit themselves to their neighbours when the chunk is done
-	noMines                     []bool       // biomes
+	mines                       mineBlocks
 	void                        uint16
+	lot                         int64     // the first number of the seed of the world, which goes into the streams of places
 	looking                     [6]uint16 // chests, by the side to which they look
 	noMarkers, noAir            processor
 	marked, airOnly             []processor // the two above, each as a list of its own
@@ -167,11 +172,13 @@ var layouts = map[string]func(p *Planner, raw json.RawMessage) (layout, error){}
 // NewPlanner reads the sets of structures with these names, in the order in which the game has them.
 func NewPlanner(o Options, sets []string) (*Planner, error) {
 	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}, words: map[string]int32{}, lists: map[string][]processor{}, book: o.Book}
+	p.lot = random.NewLegacy(o.Seed).Long()
 	if err := p.learn(); err != nil {
 		return nil, err
 	}
 	kinds := map[string]*kind{}
 	byID := map[string]*set{}
+	var ids []string // of those that the dimension can have
 	for _, id := range sets {
 		raw, err := o.Files.JSON("structure_set", id)
 		if err != nil {
@@ -203,13 +210,20 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 			}
 			s.entries = append(s.entries, setEntry{k, e.Weight})
 			s.total += e.Weight
+			here := false
 			for b, in := range k.biomes {
-				somewhere = somewhere || in && o.Biomes(uint16(b))
+				here = here || in && o.Biomes(uint16(b))
+			}
+			if here {
+				ids, somewhere = append(ids, k.id), true
 			}
 		}
 		if somewhere {
 			p.sets = append(p.sets, s)
 		}
+	}
+	if p.rough, p.lone = rough(ids); p.rough != "" && !o.Unfinished {
+		return nil, fmt.Errorf("%w: structures that are not the same as in the game yet: %s", feature.ErrUnsupported, p.rough)
 	}
 	for _, s := range byID {
 		if at, ok := s.placement.(*spread); ok && at.exclusion != nil {

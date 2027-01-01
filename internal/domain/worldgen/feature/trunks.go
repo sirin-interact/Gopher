@@ -1,9 +1,9 @@
 package feature
 
 import (
+	"fmt"
 	"math"
 
-	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -139,7 +139,7 @@ func (s *giantJungleTrunk) grow(t *tree, a *Area, r random.Source, height, x, y,
 	s.giantTrunk.grow(t, a, r, height, x, y, z)
 	for h := height - 2 - r.IntN(4); h > height/2; h -= 2 + r.IntN(4) {
 		way := float64(r.Float() * (math.Pi * 2))
-		dx, dz := angle.Cos(way), angle.Sin(way)
+		dx, dz := t.angles.Cos(way), t.angles.Sin(way)
 		var px, pz int32
 		for i := range int32(5) {
 			px, pz = int32(1.5+float32(dx*float32(i))), int32(1.5+float32(dz*float32(i)))
@@ -329,7 +329,7 @@ func (s *fancyTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int
 		q := half*half - (half-float64(l))*(half-float64(l))
 		length := 0.5 * math.Sqrt(q) * (float64(r.Float()) + fancyReach)
 		way := float64(r.Float()) * 2 * math.Pi
-		dx, dz := int32(math.Floor(length*math.Sin(way)+0.5)), int32(math.Floor(length*math.Cos(way)+0.5))
+		dx, dz := int32(math.Floor(length*random.Sine(way)+0.5)), int32(math.Floor(length*random.Cosine(way)+0.5))
 		end := l - 1
 		from := int32(float64(y+end)-math.Sqrt(float64(dx*dx+dz*dz))*fancySteepness) - y // towards 0, which lies above the trees of the deep
 		if float64(from) < float64(h)*fancyLowest {
@@ -395,7 +395,10 @@ func (t *tree) branch(a *Area, r random.Source, from, by [3]int32) {
 }
 
 func (b *Book) trunk(o, of *object) trunkShape {
-	s := straightTrunk{o.integer("base_height"), o.integer("height_rand_a"), o.integer("height_rand_b")}
+	s := straightTrunk{o.size("base_height"), o.size("height_rand_a"), o.size("height_rand_b")}
+	if s.a < 0 || s.b < 0 {
+		o.fail(fmt.Errorf("%s: height_rand below 0", o.kind))
+	}
 	var t trunkShape
 	switch o.kind {
 	case "straight_trunk_placer":
