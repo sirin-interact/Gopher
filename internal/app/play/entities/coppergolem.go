@@ -284,7 +284,8 @@ func copperGolemTouched(s *Entities, c *click) (done, swings bool) {
 		} else {
 			x.Weather--
 			x.show(s, c.e)
-			s.copperGolemPolished(c.e, "item.axe.scrape", "PARTICLES_SCRAPE")
+			s.farmTells(c.e, "minecraft:item.axe.scrape", 1, 1)
+			s.happen(s.Level(c.e), blockAt(c.e.Body.Pos), "PARTICLES_SCRAPE", 0)
 		}
 		x.Older = copperGolemUnset
 		s.blunt(c.p, c.slot, c.st, 1)

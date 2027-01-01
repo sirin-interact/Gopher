@@ -145,7 +145,7 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	if own, ok := s.env.Spells.Voice(loot.SpinSound, st); ok {
 		sound = s.data.Reg[sounds].Key(own)
 	}
-	s.play(p.Entity, sound, 1, 1, true)
+	s.farmTells(p.Entity, sound, 1, 1)
 	s.blunt(p, slot, st, 1)
 }
 

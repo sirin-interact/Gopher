@@ -52,6 +52,7 @@ type Projectile struct {
 	start     geom.Vec3 // of its last move
 	wet       bool
 	stuck     bool
+	landed    bool // once, which is heard differently from the next times
 	dealt     bool // it has hit, and hurts nobody any more
 	loyalty   int32
 	returning bool           // to its owner, through everything
@@ -837,11 +838,12 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 func (s *Entities) thud(r *room, e *entity.Entity, x *Projectile, ground bool) {
 	name := key.Key("minecraft:entity.arrow.hit")
 	switch {
-	case x.flight.kept && ground:
+	case x.flight.kept && ground && !x.landed:
 		name = "minecraft:item.trident.hit_ground"
 	case s.isItem(x.Weapon, crossbow):
 		name = "minecraft:item.crossbow.hit"
 	}
+	x.landed = x.landed || ground
 	s.sound(r.Level, e.Body.Pos, name, sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
 }
 
