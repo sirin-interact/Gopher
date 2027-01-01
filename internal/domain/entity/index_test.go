@@ -64,7 +64,9 @@ func TestPositionVersion(t *testing.T) {
 	x.Moved(e)
 	check()
 	x.Remove(e.ID, Killed)
-	check()
+	if x.PositionVersion() != last {
+		t.Fatal("who leaves is nowhere else")
+	}
 }
 
 // TestIndexModel compares the index with a plain list after random changes.
