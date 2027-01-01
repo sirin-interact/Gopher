@@ -793,7 +793,7 @@ func (r *refusing) no(what string) bool {
 }
 func (r *refusing) Hurting(*entity.Entity, *Hit) bool               { return r.no("hurt") }
 func (r *refusing) Healing(*entity.Entity, *float32, Heal) bool     { return r.no("heal") }
-func (r *refusing) Burning(*entity.Entity, *int32) bool             { return r.no("burn") }
+func (r *refusing) Burning(*entity.Entity, *int32, Spark) bool      { return r.no("burn") }
 func (r *refusing) FoodChanging(*Player, *int32) bool               { return r.no("food") }
 func (r *refusing) ModeChanging(*Player, Mode) bool                 { return r.no("mode") }
 func (r *refusing) Toggling(*Player, Stance, bool) bool             { return r.no("toggle") }
