@@ -600,6 +600,10 @@ func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, 
 		return false
 	}
 	s.play(e, sound, 1, 1, true)
+	if p.Abilities.Instabuild {
+		p.Inventory.Give(full, p.Held) // each time, unlike buckets
+		return true
+	}
 	return s.swap(p, slot, full)
 }
 
@@ -624,6 +628,7 @@ const savedStew = "stew_effects"
 func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 	st := p.Inventory.Get(slot)
 	if p.Abilities.Instabuild {
+		p.lacks(made)
 		return true
 	}
 	if st.Count--; st.Count <= 0 {
@@ -635,6 +640,16 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 		s.Throw(p, left)
 	}
 	return true
+}
+
+// lacks gives a player in creative something that is not in the inventory yet. What finds no room is gone.
+func (p *Player) lacks(made item.Stack) {
+	for i := range allSlots {
+		if item.Same(p.Inventory.Get(i), made) {
+			return
+		}
+	}
+	p.Inventory.Give(made, p.Held)
 }
 
 // interactWith is what a click on a being does when the item in the hand does nothing.

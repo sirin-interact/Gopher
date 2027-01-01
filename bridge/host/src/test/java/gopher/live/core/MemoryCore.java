@@ -1854,9 +1854,11 @@ public final class MemoryCore implements Link {
                 in.bool();
             }
             case 309 -> {
-                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool(), in.bool());
+                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool(), in.bool(), in.bool(), in.opt(MemoryCore::readLoc));
+                Loc spawn = world.spawn();
                 tell("world " + world.name() + " is " + world.gen() + (world.structures() ? "" : " without structures")
-                        + (world.bonusChest() ? " with a chest" : ""));
+                        + (world.bonusChest() ? " with a chest" : "") + (world.hardcore() ? " and hardcore" : "")
+                        + (spawn == null ? "" : " at " + spawn.x() + ' ' + spawn.y() + ' ' + spawn.z() + ' ' + spawn.yaw() + ' ' + spawn.pitch()));
                 out.opt(addWorld(world.key(), world.name(), world.env()), MemoryCore::writeWorld);
             }
             case 310 -> {

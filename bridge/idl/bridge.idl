@@ -102,7 +102,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
 // type (normal, flat, large_biomes or amplified), blockEntities (how many are loaded), and loadedChunks and forcedChunks (long arrays with z in the upper half).
-// viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
+// viewDistance, simulationDistance and autoSave are those of one world, and so is hardcore in worlds of plugins, while those of the level share it. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
 // last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
 // category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
 // dimension of world.get stays the same: scale, logical (the height that portals keep to), infiniburn (a tag of blocks), features (names), and sky, ceiling,
@@ -158,7 +158,8 @@ struct ServerSettings {
 }
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; held inv; }
-struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; bonusChest bool; }
+// spawn is where a new world begins, or nothing for the place that the game would choose. Its number of a world does not matter. With it there is no bonus chest.
+struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; bonusChest bool; hardcore bool; spawn opt<Loc>; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
 struct ObjectiveScore { objective str; score opt<Score>; }

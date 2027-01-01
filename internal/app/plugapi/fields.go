@@ -293,13 +293,8 @@ var worldFields = map[string]worldField{
 			a.game.Difficulty.SetDifficulty(l, uint8(v))
 		}),
 	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
-	"hardcore": flagField(func(a *API, _ *tick.Level) bool { return a.levelInfo().Hardcore },
-		func(a *API, _ *tick.Level, on bool) {
-			a.levelInfo().Hardcore = on
-			if l, err := a.level(0); err == nil { // it may be hard from now on, which clients have to know
-				a.game.Difficulty.SetDifficulty(l, a.game.Difficulty.Difficulty(l))
-			}
-		}),
+	"hardcore": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.Hardcore(l) },
+		func(a *API, l *tick.Level, on bool) { a.game.Worlds.SetHardcore(l, on) }),
 	"pvp": flagField(func(a *API, l *tick.Level) bool { return a.game.Rules.Rule(l, rulePVP) != 0 },
 		func(a *API, l *tick.Level, on bool) { a.game.Rules.SetRule(l, rulePVP, int32(truth(on))) }),
 	"autoSave": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.AutoSave(l) },

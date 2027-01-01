@@ -93,6 +93,18 @@ func (r realm) SetReach(l *tick.Level, view, simulation int32) {
 func (r realm) AutoSave(l *tick.Level) bool        { return r.chunks.Saves(l) }
 func (r realm) SetAutoSave(l *tick.Level, on bool) { r.chunks.SetSaves(l, on) }
 
+func (r realm) Hardcore(l *tick.Level) bool { return r.hardcore(r.land(l)) }
+
+func (r realm) SetHardcore(l *tick.Level, on bool) {
+	all := rules{r.Game}
+	if place := r.land(l); place.own != nil {
+		place.own.Hardcore = on
+	} else if r.levels.info.Hardcore, l = on, r.main().level; l == nil {
+		return
+	}
+	all.SetDifficulty(l, all.Difficulty(l)) // it may be hard from now on, which clients have to know
+}
+
 // Create opens the folder of a world, or makes it, and chooses the spawn of a new one unless a plugin has done so.
 func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	store, ok := r.opt.Levels.(port.WorldStore)
@@ -112,7 +124,8 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, BonusChest: w.BonusChest, Difficulty: easy}
+	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, BonusChest: w.BonusChest,
+		Difficulty: easy, Hardcore: w.Hardcore}
 	ctx := context.Background()
 	var made *port.StoredWorld
 	if err := r.asideWith(waitUrgency, r.opt.Engine.WaitLong, func() (err error) { // an old world may have to be copied first
@@ -128,6 +141,11 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	}); err != nil {
 		return nil, err
 	}
+	chosen := w.Spawn != nil && !place.own.Begun
+	if chosen { // before the plugins hear of the world, so nobody looks for a spawn and no chest stands there
+		place.own.Spawn, place.own.SpawnRot = geom.Vec3{X: w.Spawn.X, Y: w.Spawn.Y, Z: w.Spawn.Z}.Block(), geom.Rot{Yaw: w.Spawn.Yaw, Pitch: w.Spawn.Pitch}
+		place.own.Begun = true
+	}
 	place.settings = r.opt.World(made.Dimension.Key, w.Name)
 	place.asked, place.refusal = true, r.levels.askForMaker(place) // the plugin may make another world before it answers
 	l, err := r.enroll(ctx, place, made)
@@ -136,6 +154,9 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	}
 	if r.settle(place); place.closed {
 		return nil, errors.New("a plugin has closed the world again")
+	}
+	if chosen {
+		r.levels.saveLater(r.levels.complain)
 	}
 	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
 	return l, nil

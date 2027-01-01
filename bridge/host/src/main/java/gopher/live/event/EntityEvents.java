@@ -25,6 +25,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -102,6 +103,7 @@ import org.bukkit.inventory.ItemStack;
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
     private static final double SAME = 1e-6;
+    private static final Set<String> TOUCHES = Set.of("CONTACT", "HOT_FLOOR", "CAMPFIRE");
     static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
     private static final LightningStrikeEvent.Cause[] BOLTS =
@@ -155,7 +157,7 @@ final class EntityEvents {
         Entity direct = e.direct() == Entities.NOBODY ? by : Wire.entity(e.direct());
         Block block = Wire.block(entity, e.block());
         DamageSource source = DamageSources.of(Registries.DAMAGE.get(e.type()), by, direct,
-                block == null ? null : block.getLocation());
+                block == null || TOUCHES.contains(e.cause()) ? null : block.getLocation());
         DamageCause cause = Enums.named(DamageCause.class, e.cause(), DamageCause.CUSTOM);
         Map<DamageModifier, Double> parts = new EnumMap<>(DamageModifier.class);
         Map<DamageModifier, Function<? super Double, Double>> shares =

@@ -95,8 +95,8 @@ func zombieRides(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		})
 	} else if s.rand.Float64() < zombieMounts {
 		mount = s.newMob(kind, e.Body.Pos)
-		s.finish(mount, r.Level, Jockey)
-		if s.SetGrowth(mount, 0); !s.appear(mount, r.Level, Jockey) {
+		s.finish(mount, r.Level, Mounted)
+		if s.SetGrowth(mount, 0); !s.appear(mount, r.Level, Mounted) {
 			return
 		}
 	}
