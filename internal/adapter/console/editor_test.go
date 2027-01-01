@@ -363,12 +363,16 @@ func FuzzKeys(f *testing.F) {
 		if !slices.Equal(parts, whole) {
 			t.Errorf("got %d in pieces and %d at once", parts, whole)
 		}
-		c, _, typeIn := editing(t, int(columns)+5)
+		c := newConsole(io.Discard, nil)
+		c.columns = func() int { return int(columns) }
+		c.editor = &editor{history: []string{"say hi", "stop"}}
 		go func() {
 			for range c.Lines() {
 			}
 		}()
-		typeIn(string(input))
+		for _, k := range whole {
+			c.press(k)
+		}
 		close(c.lines)
 	})
 }
