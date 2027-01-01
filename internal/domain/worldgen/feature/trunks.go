@@ -20,6 +20,12 @@ type (
 	giantTrunk struct{ straightTrunk }
 	// giantJungleTrunk has branches of five logs all around its upper half.
 	giantJungleTrunk struct{ giantTrunk }
+	// bendingTrunk leans to one side at its top and goes on level from there. Leaves belong to every log from a height on.
+	bendingTrunk struct {
+		straightTrunk
+		bare  int32
+		level ints
+	}
 	// fancyTrunk has one branch for each layer of its crown. All 797 branches of 361 trees were where it puts them.
 	fancyTrunk struct{ straightTrunk }
 )
@@ -124,6 +130,27 @@ func (s *giantJungleTrunk) grow(t *tree, a *Area, r random.Source, height, x, y,
 	}
 }
 
+func (s *bendingTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	way := compass[r.IntN(4)]
+	t.dirt(a, r, x, y-1, z)
+	put := func(h int32) {
+		t.log(a, r, x, y+h, z)
+		if h >= s.bare {
+			a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + h, z: z})
+		}
+	}
+	for h := range height {
+		if h+2 >= height+r.IntN(2) {
+			x, z = x+way[0], z+way[1]
+		}
+		put(h)
+	}
+	for range s.level.draw(r) + 1 {
+		put(height)
+		x, z = x+way[0], z+way[1]
+	}
+}
+
 // What was measured of fancy trees. Steepness and bare were only narrowed down to 0.3714 to 0.3922 and 0.6 to 0.625: with the one size of
 // such trees that there is, every value between puts the same blocks.
 const (
@@ -197,6 +224,8 @@ func (b *Book) trunk(o, of *object) trunkShape {
 		t = &giantTrunk{s}
 	case "mega_jungle_trunk_placer":
 		t = &giantJungleTrunk{giantTrunk{s}}
+	case "bending_trunk_placer":
+		t = &bendingTrunk{s, o.integer("min_height_for_leaves", 1), o.ints("bend_length")}
 	case "fancy_trunk_placer":
 		if s.base != 3 || s.a != 11 || s.b != 0 {
 			of.fail(o.unknown("size of fancy trunks"))

@@ -42,6 +42,12 @@ type (
 		crownSize
 		tall int32
 	}
+	// looseLeaves are tried at many places around each end.
+	looseLeaves struct {
+		crownSize
+		tall  ints
+		tries int32
+	}
 	// fancyLeaves are a ball at the end of each branch.
 	fancyLeaves struct {
 		crownSize
@@ -69,6 +75,8 @@ func (b *Book) foliage(o, of *object) leafShape {
 		l = &giantPineLeaves{c, o.ints("crown_height")}
 	case "jungle_foliage_placer":
 		l = &jungleLeaves{c, o.integer("height")}
+	case "random_spread_foliage_placer":
+		l = &looseLeaves{c, o.ints("foliage_height"), o.integer("leaf_placement_attempts")}
 	case "fancy_foliage_placer":
 		f := &fancyLeaves{c, o.integer("height")}
 		if f.wide != (constInt{2}) || f.offset != (constInt{4}) || f.tall != 4 {
@@ -254,5 +262,17 @@ func (l *jungleLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEn
 	}
 	for dy := top; dy >= top-height; dy-- {
 		t.round(a, r, &e, e.y+dy, radius+e.more+1-dy)
+	}
+}
+
+func (l *looseLeaves) height(r random.Source, _ int32) int32 { return l.tall.draw(r) }
+
+func (l *looseLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, height, radius int32) {
+	l.offset.draw(r)
+	for range l.tries {
+		x := e.x + r.IntN(radius) - r.IntN(radius)
+		y := e.y + r.IntN(height) - r.IntN(height)
+		z := e.z + r.IntN(radius) - r.IntN(radius)
+		t.leave(a, r, x, y, z)
 	}
 }
