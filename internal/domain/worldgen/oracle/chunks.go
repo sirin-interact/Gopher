@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -26,50 +27,80 @@ func (c *Chunk) At(x, y, z int32) uint16 { return c.States[(y-c.Bottom)<<8|z<<4|
 func Chunks(tb testing.TB, name string) []*Chunk {
 	tb.Helper()
 
-	all, err := ReadChunks(filepath.Join(Dir(tb), name))
-	if err != nil {
-		tb.Fatal(err)
-	}
+	var all []*Chunk
+	Each(tb, name, func(c *Chunk) { all = append(all, c.Clone()) })
 	return all
 }
 
-// ReadChunks returns the chunks of one gzipped file the game wrote.
-func ReadChunks(path string) ([]*Chunk, error) {
+// Clone takes a chunk with states of its own, as Each gives the states of one
+// chunk for the next one.
+func (c *Chunk) Clone() *Chunk {
+	return &Chunk{X: c.X, Z: c.Z, Bottom: c.Bottom, States: slices.Clone(c.States)}
+}
+
+// Each gives every chunk of one file to do, one after the other, in the order
+// of the file. A chunk and the slice of its states are used again for the next
+// one, so do has to copy what it keeps of it.
+func Each(tb testing.TB, name string, do func(c *Chunk)) {
+	tb.Helper()
+
+	if err := each(filepath.Join(Dir(tb), name), do); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+// each reads the chunks of one gzipped file the game wrote.
+func each(path string, do func(c *Chunk)) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer file.Close()
 	z, err := gzip.NewReader(file)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer z.Close()
 	r := bufio.NewReaderSize(z, 1<<20)
 	var head [2]int32 // the lowest section and how many there are
 	if err := binary.Read(r, binary.BigEndian, &head); err != nil {
-		return nil, err
+		return err
 	}
-	var all []*Chunk
+	var c Chunk
+	section := make([]byte, 2*(4096+64)) // the last 64 are biomes
+	states := make([]uint16, 4096*int(head[1]))
 	for {
 		var at [2]int32
 		if err := binary.Read(r, binary.BigEndian, &at); err == io.EOF {
-			return all, nil
+			return nil
 		} else if err != nil {
-			return nil, err
+			return err
 		}
-		c := &Chunk{X: at[0], Z: at[1], Bottom: head[0] * 16}
-		section := make([]byte, 2*(4096+64)) // the last 64 are biomes
-		for range head[1] {
+		c.X, c.Z, c.Bottom = at[0], at[1], head[0]*16
+		n := 4096 * int(head[1])
+		if n > len(states) {
+			states = make([]uint16, n)
+		}
+		c.States = states[:n]
+		for i := range int(head[1]) {
 			if _, err := io.ReadFull(r, section); err != nil {
-				return nil, err
+				return err
 			}
-			for i := range 4096 {
-				c.States = append(c.States, binary.BigEndian.Uint16(section[2*i:]))
+			for k := range 4096 {
+				c.States[i*4096+k] = binary.BigEndian.Uint16(section[2*k:])
 			}
 		}
-		all = append(all, c)
+		do(&c)
 	}
+}
+
+// ReadChunks returns the chunks of one gzipped file the game wrote.
+func ReadChunks(path string) ([]*Chunk, error) {
+	var all []*Chunk
+	if err := each(path, func(c *Chunk) { all = append(all, c.Clone()) }); err != nil {
+		return nil, err
+	}
+	return all, nil
 }
 
 // Palette has the block states of the game by their names, such as minecraft:deepslate[axis=y].

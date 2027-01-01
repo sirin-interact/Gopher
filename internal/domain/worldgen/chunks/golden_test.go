@@ -323,48 +323,111 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 	n, changed, count, spent := 0, 0, 0, time.Duration(0)
 	areas, _ := filepath.Glob(filepath.Join(where, "out", version, folder, name+"-[0-9].bin"))
 	for _, a := range areas {
-		want := oracle.Chunks(t, "out/"+version+"/"+folder+"/"+filepath.Base(a))
-		made := map[[2]int32]*feature.Chunk{}
-		at := func(x, z int32) *feature.Chunk {
-			k := [2]int32{x, z}
-			if made[k] == nil {
-				made[k] = m.Ground(x, z)
+		file := "out/" + version + "/" + folder + "/" + filepath.Base(a)
+		// A chunk of ours is decorated once for itself and once for every chunk of the sample that lies
+		// around it. How often that is, is counted from the places of the sample alone, before any of
+		// them is read, so that a chunk of ours can be looked at and forgotten as soon as it is
+		// decorated as often as it will be, instead of keeping the whole sample and what is around it.
+		need, sample := map[[2]int32]int{}, map[[2]int32]bool{}
+		for _, p := range places(t, file) {
+			sample[p] = true
+			for i := range 9 {
+				need[[2]int32{p[0] + int32(i%3) - 1, p[1] + int32(i/3) - 1}]++
 			}
-			return made[k]
 		}
-		var bare [][]uint16
-		for _, w := range want {
-			bare = append(bare, slices.Clone(at(w.X, w.Z).States))
-		}
-		for _, w := range want { // the game was asked in this order
+		var (
+			made    = map[[2]int32]*feature.Chunk{}
+			bare    = map[[2]int32][]uint16{} // the ground of ours before any feature, of the chunks of the sample
+			kept    = map[[2]int32]things{}   // what compareThings looks at, taken before a chunk is gone
+			waiting []held                    // the chunks of the sample that wait to be compared, in its order
+		)
+		oracle.Each(t, file, func(w *oracle.Chunk) {
 			var around [9]*feature.Chunk
 			for i := range around {
-				around[i] = at(w.X+int32(i%3)-1, w.Z+int32(i/3)-1)
+				k := [2]int32{w.X + int32(i%3) - 1, w.Z + int32(i/3) - 1}
+				c := made[k]
+				if c == nil {
+					c = m.Ground(k[0], k[1])
+					made[k] = c
+					if sample[k] {
+						bare[k] = slices.Clone(c.States)
+					}
+				}
+				around[i] = c
 			}
 			start := time.Now()
 			m.Decorate(around)
 			spent += time.Since(start)
 			count++
-		}
-		for i, w := range want {
-			all.look(d, w, at(w.X, w.Z).States)
-			n += len(w.States)
-			for k, s := range w.States {
-				if s != bare[i][k] {
-					changed++
+			for i := range around {
+				k := [2]int32{w.X + int32(i%3) - 1, w.Z + int32(i/3) - 1}
+				if need[k]--; need[k] > 0 {
+					continue
 				}
+				c := made[k]
+				c.WakeOnce()                                                       // its ticks are as they will be for the last time
+				kept[k] = things{tiles: c.Tiles, beings: c.Beings, ticks: c.Ticks} // nothing is added to it any more
+				if sample[k] {
+					continue // it is compared with the game below, while it is still in made
+				}
+				delete(made, k) // what compareThings still needs of it is in kept
 			}
-		}
-		if things := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
-			compareThings(t, things, at)
+			// A chunk of the game is compared with ours when all the chunks of the sample within one of
+			// it have been decorated, which is now when nothing waits before it. Its states are used
+			// again for the next chunk of the game, so one that has to wait takes them with it.
+			at := [2]int32{w.X, w.Z}
+			want := w
+			if len(waiting) > 0 || need[at] > 0 {
+				want = &oracle.Chunk{X: w.X, Z: w.Z, Bottom: w.Bottom, States: slices.Clone(w.States)}
+			}
+			waiting = append(waiting, held{at: at, want: want})
+			j := 0
+			for ; j < len(waiting) && need[waiting[j].at] == 0; j++ {
+				h := waiting[j]
+				all.look(d, h.want, made[h.at].States)
+				n += len(h.want.States)
+				for k, s := range h.want.States {
+					if s != bare[h.at][k] {
+						changed++
+					}
+				}
+				delete(bare, h.at)
+				delete(made, h.at)
+			}
+			waiting = waiting[:copy(waiting, waiting[j:])]
+		})
+		if file := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
+			compareThings(t, file, kept)
 		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
 			if _, err := os.Stat(lab); err == nil {
-				compareThings(t, lab, at)
+				compareThings(t, lab, kept)
 			}
 		}
 	}
 	all.report(t, n)
 	t.Logf("the game changed %d blocks, ours took %v for a chunk", changed, spent/time.Duration(max(count, 1)))
+}
+
+// places returns the places of the chunks of one sample of the game, in the order of the sample.
+func places(tb testing.TB, name string) [][2]int32 {
+	tb.Helper()
+	var l [][2]int32
+	oracle.Each(tb, name, func(c *oracle.Chunk) { l = append(l, [2]int32{c.X, c.Z}) })
+	return l
+}
+
+// held is a chunk of the game that waits to be compared, with its place.
+type held struct {
+	at   [2]int32
+	want *oracle.Chunk
+}
+
+// things is what compareThings looks at in a chunk of ours, taken while the chunk is still there: the
+// slices of it only, so that the states of the chunk can be forgotten with it.
+type things struct {
+	tiles  []feature.Tile
+	beings []*nbt.Compound
+	ticks  []feature.Tick
 }
 
 // woke returns the name of the block or fluid that a chunk wants to be looked at again.
@@ -377,7 +440,7 @@ func woke(t testing.TB, k feature.Tick) string {
 }
 
 // compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place.
-func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk) {
+func compareThings(t *testing.T, name string, kept map[[2]int32]things) {
 	t.Helper()
 	wrong := 0
 	bad := func(format string, args ...any) {
@@ -395,19 +458,23 @@ func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk
 		}
 		return id
 	}
-	seen, woken := map[*feature.Chunk]bool{}, map[string]int{}
+	seen, woken := map[[2]int32]bool{}, map[string]int{}
 	for _, l := range lines(name) {
 		f := strings.SplitN(l, " ", 4)
 		var x, z int32
 		fmt.Sscan(l, &x, &z)
-		c := at(x, z)
-		if !seen[c] {
-			seen[c] = true
-			for _, b := range c.Beings {
+		at := [2]int32{x, z}
+		c, is := kept[at]
+		if !is {
+			t.Errorf("nothing of ours at %d %d", x, z)
+			continue
+		}
+		if !seen[at] {
+			seen[at] = true
+			for _, b := range c.beings {
 				bodies[body(b)]--
 			}
-			c.WakeOnce()
-			for _, k := range c.Ticks {
+			for _, k := range c.ticks {
 				from, kind := woke(t, k), "block"
 				if k.Fluid {
 					kind = "fluid"
@@ -429,7 +496,7 @@ func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk
 			py, _ := want.Int32("y")
 			pz, _ := want.Int32("z")
 			found := false
-			for _, k := range c.Tiles {
+			for _, k := range c.tiles {
 				if k.X != px || k.Y != py || k.Z != pz || k.Data == nil {
 					continue
 				}
