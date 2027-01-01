@@ -3,6 +3,7 @@ package terrain
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,5 +147,60 @@ func BenchmarkGround(b *testing.B) {
 	for b.Loop() {
 		m.Make(i%20, i/20, nil)
 		i++
+	}
+}
+
+// TestIceMeetsCaves puts icebergs on land whose caves are still to be dug and on land where they are open already. Both have to be the same once the caves have taken
+// their ice out, which they are not when the icebergs do not know of the caves.
+func TestIceMeetsCaves(t *testing.T) {
+	d, _ := dimension(t, "overworld")
+	d.Source = climate.Fixed(d.rules.biomes["minecraft:frozen_ocean"])
+	m, err := d.NewMaker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := &caves{mask: &mask{bits: make([]uint64, len(m.before)/64)}}
+	ice, told := 0, 0
+	for i := range int32(40) {
+		cx, cz := i*31, i*-17
+		m.Make(cx, cz, nil)
+		dig := func(blocks []uint16) {
+			for i := range blocks {
+				if m.caves.has(i) {
+					blocks[i] = m.caves.open(i, blocks[i])
+				}
+			}
+		}
+		put := func(opened bool, c *caves) []uint16 {
+			blocks := slices.Clone(m.before)
+			if opened {
+				dig(blocks)
+			}
+			var height [256]int32
+			d.measure(m.before, &height)
+			p := d.rules.newPainter(c)
+			p.biomes = make([]uint16, len(blocks))
+			for i, h := range height {
+				p.column(cx, cz, int32(i&15), int32(i>>4), &height, &m.level)
+				d.rules.icebergs.put(p, int32(i), 0, blocks, h)
+			}
+			dig(blocks)
+			return blocks
+		}
+		got, want, late := put(false, &m.caves), put(true, none), put(false, none)
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("chunk %d %d, block %d %d %d: %d, want %d", cx, cz, i&15, int(d.Bottom)+i>>8, i>>4&15, got[i], want[i])
+			}
+			if got[i] == d.rules.icebergs.ice {
+				ice++
+			}
+			if got[i] != late[i] {
+				told++
+			}
+		}
+	}
+	if ice == 0 || told == 0 {
+		t.Errorf("%d blocks of ice, %d of which hang on the caves", ice, told)
 	}
 }

@@ -24,6 +24,7 @@ type (
 	is struct {
 		in         *Set
 		dx, dy, dz int32
+		picky      bool // tells kinds of air apart
 	}
 	not   struct{ p predicate }
 	allOf []predicate
@@ -45,7 +46,14 @@ type (
 
 func (p always) test(*Area, int32, int32, int32) bool { return bool(p) }
 
-func (p *is) test(a *Area, x, y, z int32) bool { return p.in.Has(a.Get(x+p.dx, y+p.dy, z+p.dz)) }
+func (p *is) test(a *Area, x, y, z int32) bool {
+	x, y, z = x+p.dx, y+p.dy, z+p.dz
+	s := a.Get(x, y, z)
+	if p.picky {
+		s = a.seen(s, x, y, z)
+	}
+	return p.in.Has(s)
+}
 
 func (p *not) test(a *Area, x, y, z int32) bool { return !p.p.test(a, x, y, z) }
 
@@ -90,6 +98,9 @@ func (p *volumeMatch) test(a *Area, x, y, z int32) bool {
 
 func (p wouldSurvive) test(a *Area, x, y, z int32) bool { return a.survives(p.s, x, y, z) }
 
+// is asks whether the state some steps away is in a set.
+func (b *Book) is(in *Set, dx, dy, dz int32) *is { return &is{in, dx, dy, dz, b.picky(in)} }
+
 // predicate reads one.
 func (b *Book) predicate(raw json.RawMessage) (predicate, error) {
 	var yes bool
@@ -108,22 +119,22 @@ func (b *Book) predicate(raw json.RawMessage) (predicate, error) {
 	case "any_of":
 		p = b.join(b.predicates(o), false)
 	case "matching_blocks":
-		p = &is{in: b.named(o, "blocks")}
+		p = b.is(b.named(o, "blocks"), 0, 0, 0)
 	case "matching_block_tag":
-		p = &is{in: b.Tag(key.Key(o.text("tag")))}
+		p = b.is(b.Tag(key.Key(o.text("tag"))), 0, 0, 0)
 	case "matching_fluids":
-		p = &is{in: b.fluidsOf(o)}
+		p = b.is(b.fluidsOf(o), 0, 0, 0)
 	case "has_sturdy_face":
 		side := slices.Index([]string{"down", "up", "north", "south", "west", "east"}, o.text("direction"))
 		if side < 0 {
 			o.fail(fmt.Errorf("has_sturdy_face: no such direction"))
 			side = 0
 		}
-		p = &is{in: b.Where(func(s *registry.StateInfo) bool { return s.Sturdy>>(3*side)&1 != 0 })}
+		p = b.is(b.Where(func(s *registry.StateInfo) bool { return s.Sturdy>>(3*side)&1 != 0 }), 0, 0, 0)
 	case "solid":
-		p = &is{in: b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Solid != 0 })}
+		p = b.is(b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Solid != 0 }), 0, 0, 0)
 	case "replaceable":
-		p = &is{in: b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Replaceable != 0 })}
+		p = b.is(b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Replaceable != 0 }), 0, 0, 0)
 	case "inside_world_bounds":
 		p = inWorld{}
 	case "height_range":
@@ -177,7 +188,7 @@ func (b *Book) not(p predicate) predicate {
 	case *not:
 		return p.p
 	case *is:
-		return &is{b.merge(p.in, p.in, func(a, _ uint64) uint64 { return ^a }), p.dx, p.dy, p.dz}
+		return b.is(b.merge(p.in, p.in, func(a, _ uint64) uint64 { return ^a }), p.dx, p.dy, p.dz)
 	}
 	return &not{p}
 }
@@ -212,12 +223,12 @@ func (b *Book) join(l []predicate, every bool) predicate {
 			case *is:
 				for i, q := range out {
 					if q, ok := q.(*is); ok && q.dx == p.dx && q.dy == p.dy && q.dz == p.dz {
-						out[i] = &is{b.merge(q.in, p.in, func(a, b uint64) uint64 {
+						out[i] = b.is(b.merge(q.in, p.in, func(a, b uint64) uint64 {
 							if every {
 								return a & b
 							}
 							return a | b
-						}), p.dx, p.dy, p.dz}
+						}), p.dx, p.dy, p.dz)
 						continue next
 					}
 				}

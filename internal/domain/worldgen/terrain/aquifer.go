@@ -69,7 +69,8 @@ type spot struct {
 	x, y, z      int32
 	gx, gz       int32 // of the cell
 	fluid        fluid
-	known, asked bool // the place, and the fluid
+	known, asked bool   // the place, and the fluid
+	turn         uint32 // the only chunk that the fluid is for, or 0
 }
 
 // Neighbours ask for the same spots, so a fluids keeps them from one chunk to the next: of so many cells in each direction.
@@ -85,6 +86,8 @@ const (
 type fluids struct {
 	w          *World
 	r          *aquiferRules
+	turn       uint32 // counts the chunks
+	varies     bool   // the spot that is looked at now has another fluid for another chunk
 	context    *density.Context
 	cx, cz     int32
 	low, tall  int32 // cells in height
@@ -125,6 +128,9 @@ func (f *fluids) sea(y int32) fluid {
 // begin forgets the chunk before.
 func (f *fluids) begin(cx, cz int32) {
 	f.cx, f.cz = cx, cz
+	if f.turn++; f.turn == 0 {
+		f.turn++
+	}
 	clear(f.calm)
 	clear(f.quick)
 	clear(f.hasSurface[:])
@@ -250,9 +256,12 @@ func (f *fluids) spot(gx, gy, gz int32) *spot {
 }
 
 func (f *fluids) fluid(s *spot) fluid {
-	if !s.asked {
-		s.asked = true
+	if !s.asked || s.turn != 0 && s.turn != f.turn {
+		s.asked, s.turn, f.varies = true, 0, false
 		s.fluid = f.find(s.x, s.y, s.z)
+		if f.varies {
+			s.turn = f.turn
+		}
 	}
 	return s.fluid
 }
@@ -299,9 +308,28 @@ func (f *fluids) find(x, y, z int32) fluid {
 	return out
 }
 
+// excluded reports whether a place is where no aquifer may be.
+func (f *fluids) excluded(x, y, z int32) bool {
+	here := f.r.exclusion.At(x, y, z) > 0
+	if f.w.near == 0 || (x|z)&3 == 0 {
+		return here
+	}
+	// The versions before 26.3 know the shape of the land only at every fourth block of the chunk that they make, up to the first one behind it. Everywhere else they compute it for
+	// the block itself: of 67 million blocks none is wrong so, 211 without that first one and 66 with a second. So the same spot may have a fluid for one chunk and none for its neighbour.
+	corner := f.r.exclusion.At(x&^3, y, z&^3) > 0
+	if corner == here {
+		return here
+	}
+	f.varies = true
+	if i, k := x>>2-f.cx<<2, z>>2-f.cz<<2; i >= 0 && i <= 4 && k >= 0 && k <= 4 {
+		return corner
+	}
+	return here
+}
+
 func (f *fluids) level(x, y, z int32, sea fluid, lowest int32, wet bool) int32 {
 	some, full := -1.0, -1.0
-	if !(f.r.exclusion.At(x, y, z) > 0) {
+	if !f.excluded(x, y, z) {
 		near := 0.0 // how near the surface with water on it is
 		if wet {
 			near = 1 - min(max(float64(lowest+8-y)/64, 0), 1)

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 )
 
 // ErrUnsupported is wrapped by every error about a form that nobody has measured yet.
@@ -65,6 +67,9 @@ type files struct {
 
 // Is reports whether Open found files of a version before 26.4.
 func Is(f Files) bool { _, ok := f.(*files); return ok }
+
+// Angles says how the versions before 26.4 look up a sine.
+func (f *files) Angles() angle.Way { return angle.Cut }
 
 // Doubles reports whether the game computes the density of the ground with doubles in the version of these files. 26.3 was the first that did not.
 func (f *files) Doubles() bool { return f.form == first }

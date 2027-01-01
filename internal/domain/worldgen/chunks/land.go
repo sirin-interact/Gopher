@@ -40,8 +40,8 @@ func (g *Generator) NewLand(most int) *Land {
 	return &Land{g: g, most: max(most, 64), cells: map[place]*cell{}}
 }
 
-// Chunk makes a chunk and gives it to use, which may read it until it returns.
-func (l *Land) Chunk(ctx context.Context, x, z int32, use func(c *feature.Chunk) error) error {
+// With lends a maker that nobody else uses meanwhile.
+func (l *Land) With(use func(m *Maker) error) error {
 	m, _ := l.makers.Get().(*Maker)
 	if m == nil {
 		var err error
@@ -50,13 +50,20 @@ func (l *Land) Chunk(ctx context.Context, x, z int32, use func(c *feature.Chunk)
 		}
 	}
 	defer l.makers.Put(m)
-	err := l.finish(ctx, m, x, z, use)
-	if errors.Is(err, errTorn) {
-		// a neighbour was decorated, forgotten and made again. What it had put here before is gone, so everything is made anew, apart
-		apart := &Land{g: l.g, most: near * near, cells: map[place]*cell{}}
-		err = apart.finish(ctx, m, x, z, use)
-	}
-	return err
+	return use(m)
+}
+
+// Chunk makes a chunk and gives it to use, which may read it until it returns.
+func (l *Land) Chunk(ctx context.Context, x, z int32, use func(c *feature.Chunk) error) error {
+	return l.With(func(m *Maker) error {
+		err := l.finish(ctx, m, x, z, use)
+		if errors.Is(err, errTorn) {
+			// a neighbour was decorated, forgotten and made again. What it had put here before is gone, so everything is made anew, apart
+			apart := &Land{g: l.g, most: near * near, cells: map[place]*cell{}}
+			err = apart.finish(ctx, m, x, z, use)
+		}
+		return err
+	})
 }
 
 var errTorn = errors.New("parts of the chunk are missing")
@@ -95,6 +102,7 @@ func (l *Land) finish(ctx context.Context, m *Maker, x, z int32, use func(c *fea
 		}
 	}
 	defer c.Unlock()
+	c.chunk.Ruins = m.Ruins(x, z) // new ones each time, because whoever gets them may change them
 	return use(c.chunk)
 }
 

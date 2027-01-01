@@ -25,6 +25,7 @@ type Facts struct {
 	needs []need // by block, or nil for one that stands everywhere
 	forms forms
 	steps *leafSteps
+	heart *Set // creaking hearts
 }
 
 // Set is a set of states.
@@ -56,6 +57,7 @@ func NewFacts(d *registry.Data) (*Facts, error) {
 	f.learnNeeds()
 	f.learnForms()
 	f.steps = f.learnLeaves()
+	f.heart = f.Classes("CreakingHeartBlock")
 	return f, nil
 }
 

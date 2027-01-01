@@ -1,6 +1,7 @@
 package terrain
 
 import (
+	"math/bits"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/oracle"
@@ -116,5 +117,43 @@ func TestCarverUnknown(t *testing.T) {
 	odd.files = rawFiles{"carver/minecraft:sparkler": []byte(`{"type": "minecraft:sparkler", "probability": 0.1}`)}
 	if _, err := odd.Carver("minecraft:sparkler"); err == nil {
 		t.Error("a carver of an unknown type is not an error")
+	}
+}
+
+// TestDigRemembers compares a digger that has met the chunks around before, and knows which of them have something of each cave, with a new one
+// for every chunk, which follows all caves until they cannot come back.
+func TestDigRemembers(t *testing.T) {
+	for name, list := range map[string][]string{"nether": {"nether_cave"}, "overworld": {"cave", "cave_extra_underground", "canyon"}} {
+		w, _ := open(t, name)
+		var carvers []*Carver
+		for _, id := range list {
+			c, err := w.Carver("minecraft:" + id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			carvers = append(carvers, c)
+		}
+		all := func(x, z int32) []*Carver { return carvers[:int(x&1)*(len(carvers)-1)+1] } // not the same everywhere
+		old := w.newDigger()
+		old.bores = old.bores[:200] // so that some are forgotten while they are needed again
+		dug, known := 0, 0
+		for i := range int32(150) {
+			x, z := 500+i%15, -40+i/15
+			got, want := old.dig(x, z, all), w.newDigger().dig(x, z, all)
+			for k, word := range want.bits {
+				if got.bits[k] != word {
+					t.Fatalf("%s: chunk %d %d is another one", name, x, z)
+				}
+				dug += bits.OnesCount64(word)
+			}
+		}
+		for i := range old.begins {
+			if old.begins[i].asked == askedOften {
+				known++
+			}
+		}
+		if dug < 10000 || known < 50 || old.made < len(old.bores) {
+			t.Errorf("%s: %d blocks, %d chunks asked for often, %d bores", name, dug, known, old.made)
+		}
 	}
 }

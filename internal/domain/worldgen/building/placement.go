@@ -99,13 +99,14 @@ type rings struct {
 	distance, spread, count int32
 	preferred               []bool // by biome
 	at                      map[[2]int32]bool
+	order                   [][2]int32 // the same, from the middle outwards
 }
 
 func (r *rings) begins(x, z int32) bool { return r.at[[2]int32{x, z}] }
 
 // measure finds the chunks. A biome that is preferred moves one up to seven chunks away.
 func (r *rings) measure(land Land) {
-	r.at = map[[2]int32]bool{}
+	r.at, r.order = map[[2]int32]bool{}, nil
 	if r.count == 0 {
 		return
 	}
@@ -120,6 +121,7 @@ func (r *rings) measure(land Land) {
 			x, z = bx>>4, bz>>4
 		}
 		r.at[[2]int32{x, z}] = true
+		r.order = append(r.order, [2]int32{x, z})
 		angle += math.Pi * 2 / float64(wide)
 		if inRing++; inRing == wide {
 			on++
@@ -134,11 +136,11 @@ func (r *rings) measure(land Land) {
 // prefer looks for a biome within 112 blocks, each found one taking the place of the last with a chance that gets smaller.
 func (r *rings) prefer(land Land, x, z int32, d random.Source) (fx, fz int32, ok bool) {
 	const reach = 112 >> 2
-	found := int32(0)
+	found, biome := int32(0), land.Walk()
 	for k := int32(-reach); k <= reach; k++ {
 		for i := int32(-reach); i <= reach; i++ {
 			qx, qz := x>>2+i, z>>2+k
-			if !r.preferred[land.Biome(qx, 0, qz)] {
+			if !r.preferred[biome(qx, 0, qz)] {
 				continue
 			}
 			if !ok || d.IntN(found+1) == 0 {

@@ -122,6 +122,43 @@ func (s *Store) read(k regionKey, p geom.ChunkPos, b *buffers) ([]byte, error) {
 	return unpackChunk(kind, payload, &b.raw)
 }
 
+// ErrOlder means that a chunk was saved by another version of the game.
+var ErrOlder = errors.New("saved by another version")
+
+// Ruins names the structures that begin in a chunk of the files. There is none with false, or only one that waits to be written.
+func (s *Store) Ruins(dim key.Key, p geom.ChunkPos) (names []string, saved bool, err error) {
+	b := bufferPool.Get().(*buffers)
+	defer b.free()
+	raw, err := s.read(s.region(dim, regionDir, p), p, b)
+	if err != nil || raw == nil {
+		return nil, false, err
+	}
+	t, err := readTree(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	if t.version != s.dialect.version {
+		return nil, true, ErrOlder
+	}
+	e := t.find("structures")
+	if e == nil {
+		return nil, true, nil
+	}
+	v, err := e.value()
+	if err != nil {
+		return nil, true, err
+	}
+	all, _ := v.(*nbt.Compound)
+	starts, _ := all.Compound("starts")
+	for name, one := range starts.All() {
+		start, _ := one.(*nbt.Compound)
+		if pieces, _ := start.List("Children"); pieces.Len() > 0 {
+			names = append(names, name)
+		}
+	}
+	return names, true, nil
+}
+
 // Load returns nil when there is no chunk, and world.Partial when it is unreadable or unfinished. Extra then has the status of an unfinished one.
 func (s *Store) Load(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	c, entities, later, err := s.Begin(ctx, d, p)

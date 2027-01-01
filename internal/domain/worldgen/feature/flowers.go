@@ -1,7 +1,8 @@
 package feature
 
-// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the formulas of the three fields; the shift of the second kind was found by search.
-// It has to be derived from measurements anew, see README of the oracle.
+// Measured with src/measure/pale_flower1.py to pale_flower8.py of the oracle: 148,000 blocks of the even field, 5760 of the sparse one with their
+// numbers and 292,000 of the patched one at known places of an empty world, all the same, also 28 million blocks away.
+// Not measured: that the last share is 0.9999 and not another one up to 0.99995, for which a list of 20000 entries is too short.
 
 import (
 	"encoding/json"
@@ -12,60 +13,63 @@ import (
 )
 
 type (
-	// flowerField chooses among blocks by a noise, so that the same ones grow together.
-	flowerField struct {
+	// field is a noise that is the same in every world, as it has a seed of its own.
+	field struct {
 		n     *noise.Normal
 		scale float32
-		of    []State
 	}
-	// mixedField chooses among one to three kinds, which a slow noise picks for the region.
-	mixedField struct {
-		flowerField
-		slow        *noise.Normal
-		slowScale   float32
+	// evenField chooses from a list by the noise alone, so that the same flowers grow together.
+	evenField struct {
+		field
+		of []State
+	}
+	// patchedField chooses from a few entries of the list only, and a slow noise says which ones these are around a place.
+	patchedField struct {
+		evenField
+		slow        field
 		least, most int32
 	}
-	// rareField has some blocks only where a noise is low, and elsewhere mostly the usual one.
-	rareField struct {
-		n                    *noise.Normal
-		scale, below, chance float32
-		low, high            []State
-		usual                State
+	// sparseField has some flowers only where the noise is low, and elsewhere mostly the usual one.
+	sparseField struct {
+		field
+		below, chance float32
+		low, high     []State
+		usual         State
 	}
 )
 
 func (b *Book) flowers(o *object) (provider, error) {
 	seed := int64(o.integer("seed"))
-	n, scale := noiseOf(o, "noise", seed), float32(o.number("scale"))
-	if o.kind == "dual_noise" {
-		p := &mixedField{flowerField: flowerField{n, scale, b.states(o, "states")}, slow: noiseOf(o, "slow_noise", seed), slowScale: float32(o.number("slow_scale"))}
+	f := fieldOf(o, seed, "noise", "scale")
+	switch o.kind {
+	case "noise":
+		p := &evenField{f, b.states(o, "states")}
+		return p, o.end()
+	case "dual_noise":
+		p := &patchedField{evenField: evenField{f, b.states(o, "states")}, slow: fieldOf(o, seed, "slow_noise", "slow_scale")}
 		var l []int32
-		if err := json.Unmarshal(o.raw("variety"), &l); err != nil || len(l) != 2 || l[1] > int32(len(mixedRoom{})) {
+		if err := json.Unmarshal(o.raw("variety"), &l); err != nil || len(l) != 2 || l[0] < 1 || l[1] < l[0] {
 			o.fail(o.unknown("other forms of variety"))
 		} else {
 			p.least, p.most = l[0], l[1]
 		}
 		return p, o.end()
 	}
-	if o.kind == "noise" {
-		p := &flowerField{n, scale, b.states(o, "states")}
-		return p, o.end()
-	}
-	p := &rareField{n: n, scale: scale, below: float32(o.number("threshold")), chance: float32(o.number("high_chance")), low: b.states(o, "low_states"), high: b.states(o, "high_states")}
+	p := &sparseField{field: f, below: float32(o.number("threshold")), chance: float32(o.number("high_chance")), low: b.states(o, "low_states"), high: b.states(o, "high_states")}
 	var err error
 	p.usual, err = b.state(o.raw("default_state"))
 	o.fail(err)
 	return p, o.end()
 }
 
-// noiseOf makes a noise that depends on a seed of its own and not on that of the world.
-func noiseOf(o *object, name string, seed int64) *noise.Normal {
+func fieldOf(o *object, seed int64, name, scale string) (f field) {
 	p, err := noise.ParseParams(o.raw(name))
 	o.fail(err)
-	if o.err != nil {
-		return nil
+	f.scale = float32(o.number(scale))
+	if o.err == nil {
+		f.n = noise.NewNormal(random.NewLegacy(seed), p)
 	}
-	return noise.NewNormal(random.NewLegacy(seed), p)
+	return f
 }
 
 func (b *Book) states(o *object, name string) (l []State) {
@@ -80,40 +84,43 @@ func (b *Book) states(o *object, name string) (l []State) {
 	return l
 }
 
-func (p *flowerField) at(_ *Area, _ random.Source, x, y, z int32) (State, bool) {
-	s := float64(p.scale)
-	return pick(p.of, p.n.Get(float64(x)*s, float64(y)*s, float64(z)*s)), true
+// get reads the noise. The place is scaled in doubles.
+func (f *field) get(x, y, z int32) float32 {
+	s := float64(f.scale)
+	return f.n.Get(float64(x)*s, float64(y)*s, float64(z)*s)
 }
 
-// pick takes one of a list by a noise, of which -1 is the first and 1 the last.
-func pick(l []State, v float32) State {
-	return l[int(clamp32((1+v)/2, 0, 0.9999)*float32(len(l)))]
+// rough reads the noise at a place that is scaled in floats, as it is for slow noises. Only 240 of 170430 blocks near the middle of the world show it,
+// but all of 29853 that lie 28 million blocks away need it (pale_flower7.py, pale_flower8.py).
+func (f *field) rough(x, y, z int32) float32 {
+	return f.n.Get(float64(float32(x)*f.scale), float64(float32(y)*f.scale), float64(float32(z)*f.scale))
 }
 
-// mixedRoom holds the kinds of one place.
-type mixedRoom [8]State
+// fieldEnd is where the noise from -1 to 1, seen as a share from 0 to 1, is cut off. Only a list of more than 10000 entries shows that it is less than 1.
+const fieldEnd = 0.9999
 
-// Where the slow noise is read for the second kind, and twice as far away for the third. Found by trying every place within 150000 blocks:
-// this one alone explains all of 8764 flowers, and the next best 87 % of them.
-const mixedX, mixedZ = 54545, 34234
+// listed divides the noise from -1 to 1 evenly among n entries.
+func listed(v float32, n int) int { return int(clamp32((v+1)/2, 0, fieldEnd) * float32(n)) }
 
-func (p *mixedField) at(_ *Area, _ random.Source, x, y, z int32) (State, bool) {
-	slow, fast := float64(p.slowScale), float64(p.scale)
-	get := func(x, z int32) float32 { return p.slow.Get(float64(x)*slow, float64(y)*slow, float64(z)*slow) }
-	v := get(x, z)
-	n := p.least + int32(clamp32((v+1)/2, 0, 1)*float32(p.most+1-p.least))
-	var kinds mixedRoom
-	n = min(n, int32(len(kinds)))
-	kinds[0] = pick(p.of, v)
-	for i := int32(1); i < n; i++ {
-		kinds[i] = pick(p.of, get(x+i*mixedX, z+i*mixedZ))
+func (p *evenField) at(_ *Area, _ random.Source, x, y, z int32) (State, bool) {
+	return p.of[listed(p.get(x, y, z), len(p.of))], true
+}
+
+// The slow noise is read at the place for the first kind, this far away for the second, twice as far for the third, and so on.
+const kindX, kindZ = 54545, 34234
+
+// at reads only the kind that the noise asks for.
+func (p *patchedField) at(_ *Area, _ random.Source, x, y, z int32) (State, bool) {
+	v := p.slow.rough(x, y, z)
+	n := p.least + int32(clamp32((v+1)/2, 0, 1)*float32(p.most-p.least+1))
+	if k := int32(listed(p.get(x, y, z), int(n))); k > 0 {
+		v = p.slow.rough(x+k*kindX, y, z+k*kindZ)
 	}
-	return pick(kinds[:n], p.n.Get(float64(x)*fast, float64(y)*fast, float64(z)*fast)), true
+	return p.of[listed(v, len(p.of))], true
 }
 
-func (p *rareField) at(_ *Area, r random.Source, x, y, z int32) (State, bool) {
-	s := float64(p.scale)
-	if p.n.Get(float64(x)*s, float64(y)*s, float64(z)*s) < p.below {
+func (p *sparseField) at(_ *Area, r random.Source, x, y, z int32) (State, bool) {
+	if p.get(x, y, z) < p.below {
 		return p.low[r.IntN(int32(len(p.low)))], true
 	}
 	if r.Float() < p.chance {
