@@ -244,6 +244,28 @@ func TestCauldron(t *testing.T) {
 	}
 }
 
+// Measured: one who burns loses the flames in a cauldron, which loses a level. Powder snow melts.
+func TestCauldronsPutOutFires(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 2)
+		cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1.25, Z: 2.5})
+		for before, after := range map[string]string{
+			"powder_snow_cauldron[level=3]": "water_cauldron[level=2]", "powder_snow_cauldron[level=2]": "water_cauldron[level=1]", "powder_snow_cauldron[level=1]": "cauldron",
+			"water_cauldron[level=3]": "water_cauldron[level=2]", "water_cauldron[level=1]": "cauldron",
+		} {
+			s.put(at, before)
+			s.b.Inside(s.l.Level, cow)
+			s.expect(at, before) // it does not burn
+			s.crowd.burning = true
+			s.b.Inside(s.l.Level, cow)
+			if s.expect(at, after); s.crowd.burning {
+				t.Errorf("it burns on in %s", before)
+			}
+		}
+	})
+}
+
 func TestDiggingSpeed(t *testing.T) {
 	s := newScene(t)
 	p := s.player()

@@ -284,6 +284,9 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	before := len(x.deeds)
 	stops := x.fly(w, e, b, speed)
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
+	if f.noticed { // such as a plate, or a cauldron that puts it out
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
+	}
 	if x.flight.arrow {
 		if stops {
 			b.Vel = geom.Vec3{}
