@@ -337,7 +337,7 @@ var classes = map[string]behavior{
 		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, stores: true, measure: gauge, emptied: spillJukebox, stored: storedRecord,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
-		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, run: runLectern, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
+		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
 		power: whenPowered, strong: plateStrong, measure: lecternMeasure,
 	}),
 

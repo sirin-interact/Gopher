@@ -17,6 +17,7 @@ import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
 import gopher.live.terrain.Terrain;
+import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
@@ -249,6 +250,17 @@ public abstract class HostWorld implements World {
     public void setState(int x, int y, int z, int state, boolean physics) {
         if (y >= info.minY() && y < info.maxY()) {
             SectionCache.current().set(info.w(), x, y, z, state, physics);
+        }
+    }
+
+    /** Like {@link #setState} without physics, but what a container holds goes with it. */
+    public void setSealed(int x, int y, int z, int state) {
+        if (y >= info.minY() && y < info.maxY()) {
+            if (Live.onServerThread() && BlockStates.hasEntity(stateAt(x, y, z))) {
+                SectionCache.current().setSealed(info.w(), x, y, z, state);
+            } else {
+                setState(x, y, z, state, false);
+            }
         }
     }
 

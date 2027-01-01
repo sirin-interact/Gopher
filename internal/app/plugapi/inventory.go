@@ -128,7 +128,7 @@ func (s *shelf) get(slot int) item.Stack {
 	}
 	for _, p := range s.parts {
 		if slot < p.Len() {
-			return p.Get(slot)
+			return p.Seen(slot)
 		}
 		slot -= p.Len()
 	}
@@ -153,7 +153,7 @@ func (s *shelf) set(slot int, it item.Stack) {
 	}
 	for _, p := range s.parts {
 		if slot < p.Len() {
-			p.Set(slot, it)
+			p.Change(slot, it)
 			return
 		}
 		slot -= p.Len()
@@ -428,7 +428,10 @@ func (o ops) BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error)
 // HolderOf returns the number by which plugins know the inventory of a block, or -1. Whoever opens a window over the
 // inventory of a block calls it first, so that plugins can tell which block it is.
 func (a *API) HolderOf(l *tick.Level, p geom.BlockPos, whole bool) int32 {
-	parts := a.game.Blocks.Inventory(l, p, whole)
+	return a.shelfAt(l, p, a.game.Blocks.Inventory(l, p, whole)...)
+}
+
+func (a *API) shelfAt(l *tick.Level, p geom.BlockPos, parts ...*inventory.Inventory) int32 {
 	if k, ok := contentOf(parts); !ok {
 		return noShelf
 	} else if x := a.shelves.known(k); x != nil {
