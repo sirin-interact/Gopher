@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Falling is the logic of a block that falls.
@@ -559,7 +561,11 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !c.pays() || !l.detonate(p, s, c.By.Body()) {
+	if !l.flag("minecraft:tnt_explodes") { // then it is a block like others, and the fire goes beside it
+		c.By.Send(&out.SystemChat{Text: text.Text{Value: nbt.NewCompound().Put("translate", "block.minecraft.tnt.disabled")}, ActionBar: true})
+		return passed
+	}
+	if !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !c.pays() || !l.detonate(p, s, c.By.Body()) {
 		return refused
 	}
 	spark := ByFireball

@@ -2317,6 +2317,32 @@ func TestSulfurCubesTakeOtherBlocksOnly(t *testing.T) {
 	}, "sulfur_cube")
 }
 
+// Measured: who lights a cube where TNT may not explode is told so, and keeps all of the lighter.
+func TestPlayersAreToldWhyCubesDoNotLight(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, client := b.join("Anna", 0.5, 64, 2.5)
+		b.rules.off["minecraft:tnt_explodes"] = true
+		for _, lighter := range []string{"flint_and_steel", "fire_charge", "stick"} {
+			e, _, x := b.sulfur("tnt", 0.5, 64, 0.5)
+			b.hold(p, lighter, 1)
+			client.got = nil
+			b.Interact(p, e, Touch{})
+			said, _ := last[*out.SystemChat](client.got)
+			if lighter == "stick" {
+				equal(t, "words about a stick", said == nil, true)
+			} else if said == nil || !said.ActionBar {
+				t.Errorf("%s: no word about it", lighter)
+			} else {
+				name, _ := said.Text.Value.(*nbt.Compound).String("translate")
+				equal(t, "words about "+lighter, name, "block.minecraft.tnt.disabled")
+			}
+			equal(t, "fuse after "+lighter, x.Fuse, int32(-1))
+			equal(t, "what is left of "+lighter, item.Equal(p.Inventory.Get(p.Held), b.stack(lighter, 1)), true)
+			b.Vanish(e)
+		}
+	}, "sulfur_cube")
+}
+
 func TestSoundsOfSulfurCubes(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 2.5)

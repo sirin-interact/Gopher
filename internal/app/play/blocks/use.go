@@ -12,7 +12,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Click is the use of a block with one hand.
@@ -116,6 +118,9 @@ func (l *level) click(at pos, c *Click) result {
 		if useBlock && k.views {
 			return byBlock(k.use(l, at, s, c))
 		}
+		if useItem {
+			l.warn(at, c, passed)
+		}
 		return passed
 	}
 	hands := !empty(c.By.Held(false)) || !empty(c.By.Held(true))
@@ -143,8 +148,39 @@ func (l *level) click(at pos, c *Click) result {
 	r := l.apply(at, c)
 	if r == done {
 		l.b.countUse(c)
+	} else {
+		l.warn(at, c, r)
 	}
 	return r
+}
+
+const (
+	warnsBelow  = 775 // since this protocol players are told of the lower end of the world, too
+	warnsOfFire = 779 // and that nothing burns beyond both ends
+)
+
+// warn tells a player that nothing can be built beyond the end of the world, when the click has done nothing else.
+func (l *level) warn(at pos, c *Click, r result) {
+	b, k, id, protocol := l.b, &l.b.known, c.Stack.Item, l.b.data.Version.Protocol
+	if l.inside(block.Next(at, c.Side)) || c.Side == geom.Down && protocol < warnsBelow || empty(c.Stack) {
+		return
+	}
+	switch {
+	case b.data.Items[id].Block > 0, id == k.waterBucket, id == k.lavaBucket, id == k.snowBucket, b.data.InBucket(id) != registry.None:
+	case (id == k.flint || id == k.fireCharge) && protocol >= warnsOfFire && r == passed: // else a plugin has forbidden to light the block
+	default:
+		return
+	}
+	l.tellEnd(c.By, c.Side)
+}
+
+// tellEnd names the last height of the world above or below.
+func (l *level) tellEnd(p Player, side face) {
+	what, y := "build.tooHigh", l.Dim.MinY+l.Dim.Height()-1
+	if side == geom.Down {
+		what, y = "build.tooLow", l.Dim.MinY
+	}
+	p.Send(&out.SystemChat{Text: text.Text{Value: nbt.NewCompound().Put("translate", what).Put("with", nbt.NewList(nbt.Int, y)).Put("color", "red")}, ActionBar: true})
 }
 
 // countUse adds the item of a click to the statistics.
@@ -848,7 +884,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		now = t.Put(s, block.Lit, true)
 	} else {
 		target = block.Next(at, c.Side)
-		if !l.air(target) {
+		if !l.inside(target) || !l.air(target) {
 			return passed
 		}
 		now = l.fireAt(target)
