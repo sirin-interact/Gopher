@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Raid;
+import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.boss.BossBar;
 import org.bukkit.boss.DragonBattle;
@@ -238,6 +239,15 @@ public final class WildTraits {
         public static void setPatrolTarget(HostEntity self, Block at) {
             self.field(PATROLS, Nbt.flag(at != null));
             place(self, TARGET, at == null ? null : at.getLocation());
+        }
+
+        /** Illusioners have none. */
+        public static Sound getCelebrationSound(HostEntity self) {
+            Sound sound = Voices.of(self.getType(), "celebrate");
+            if (sound == null) {
+                throw new UnsupportedOperationException("the game has no sound for " + self.getType() + " to celebrate");
+            }
+            return sound;
         }
 
         public static Raid getRaid(HostEntity self) {

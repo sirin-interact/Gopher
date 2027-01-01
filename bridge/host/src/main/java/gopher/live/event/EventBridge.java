@@ -1,7 +1,10 @@
 package gopher.live.event;
 
 import gopher.boot.HostContext;
+import gopher.gen.Err;
 import gopher.gen.Event;
+import gopher.gen.Layout;
+import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
@@ -17,14 +20,12 @@ import org.bukkit.event.HandlerList;
 
 /** Turns events of the core into those of the API, and what the handlers have changed into the answer. */
 public final class EventBridge {
-    private static final int MOST_EVENTS = 1024;
-
     private final Consumer<Event>[] handlers;
     private Subscriptions subscriptions;
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     public EventBridge() {
-        handlers = new Consumer[MOST_EVENTS];
+        handlers = new Consumer[Layout.WANTED_BITS];
     }
 
     /** Must run after all API constants are initialised, because it loads event classes. */
@@ -82,7 +83,7 @@ public final class EventBridge {
     }
 
     public void dispatch(Event event) {
-        Consumer<Event> handler = event.number < MOST_EVENTS ? handlers[event.number] : null;
+        Consumer<Event> handler = event.number >= 0 && event.number < handlers.length ? handlers[event.number] : null;
         if (handler == null) {
             Live.logger().warning("The core sent event " + event.number + ", which nobody handles");
             return;
@@ -91,6 +92,11 @@ public final class EventBridge {
             handler.accept(event);
         } catch (Wire.Gone nobody) {
             Live.logger().fine(() -> "Event " + event.number + " comes too late: " + nobody.getMessage());
+        } catch (OpException e) {
+            if (e.code != Err.GONE || !Live.onServerThread() || Live.leavers().isEmpty()) {
+                throw e;
+            }
+            Live.logger().fine(() -> "Event " + event.number + " is about a window of somebody who has left: " + e.getMessage());
         }
     }
 

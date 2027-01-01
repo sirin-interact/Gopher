@@ -194,8 +194,17 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 	if verdict.OK {
 		s.log.Infof("UUID of player %s is %s", verdict.Profile.Name, entity.UUID(verdict.Profile.ID).String())
 		a.Profile = verdict.Profile
-		if err := s.opt.Loop.Ask(ctx, func() { s.admit(a, &verdict, opening) }); err != nil {
+		var kept *Player
+		if err := s.opt.Loop.Ask(ctx, func() { kept = s.admit(a, &verdict, opening) }); err != nil {
 			return port.Admission{}, err
+		}
+		if kept != nil {
+			select {
+			case <-kept.ctx.Done(): // he is out of the world, and his data is ready for the next session
+			case <-ctx.Done():
+				s.passes.drop(verdict.Profile.ID, a.Remote)
+				return port.Admission{}, ctx.Err()
+			}
 		}
 	}
 	if !verdict.OK {
@@ -208,10 +217,11 @@ func (s *Service) turnedAway(a port.LoginAttempt, why text.Text) {
 	s.log.Infof("%s was not let in: %s", s.nameFor(a.Profile.Name, a.Remote), s.opt.Plain(why))
 }
 
-func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) {
+// admit returns the former session of the player when a plugin keeps it. Then the next one has to wait for its end.
+func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) (kept *Player) {
 	if !s.gate.stillOpen(opening) {
 		deny(v, s.closed().message)
-		return
+		return nil
 	}
 	s.judge(a, v)
 	refused := !v.OK
@@ -220,26 +230,32 @@ func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) 
 	case !v.OK:
 	case !s.gate.stillOpen(opening):
 		deny(v, s.closed().message)
-	case !s.evict(v.Profile.ID):
-		deny(v, translate(sameName))
 	default:
+		kept = s.evict(v.Profile.ID)
 		s.passes.give(v.Profile.ID, a.Remote, pass{opening: opening, forced: refused, host: a.Host, moved: a.Transferred})
 	}
+	return kept
 }
 
 const sameName = "multiplayer.disconnect.duplicate_login"
 
-// evict ends the session of somebody who logs in again. It reports false when a plugin wants him to stay.
-func (s *Service) evict(id [16]byte) bool {
-	switch p := s.byID[id]; {
-	case p == nil:
-	case p.lost: // he is about to leave anyway
-		p.end(translate(sameName))
-	default:
+// evict ends the session of somebody who logs in again. It returns the session when a plugin wants him to stay.
+func (s *Service) evict(id [16]byte) (kept *Player) {
+	if p := s.byID[id]; p != nil && !p.lost {
 		p.Kick(translate(sameName))
 	}
-	p := s.byID[id]
-	return p == nil || p.leaving || p.parting != nil // in the last two cases he goes as soon as plugins have heard of it
+	return s.staying(id)
+}
+
+// staying returns the session of somebody who is in the game and not about to leave.
+func (s *Service) staying(id [16]byte) *Player {
+	if p := s.byID[id]; p != nil && p.lost {
+		p.end(translate(sameName))
+	}
+	if p := s.byID[id]; p != nil && !p.leaving && p.parting == nil { // else he goes as soon as plugins have heard of it
+		return p
+	}
+	return nil
 }
 
 // judge asks the access lists.

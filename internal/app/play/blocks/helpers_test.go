@@ -283,6 +283,7 @@ type news struct {
 	except  []entity.ID // of every message
 	sources []uint8     // of each of the sounds
 	deaf    []entity.ID // who does not get each of them
+	hushed  []geom.BlockPos
 }
 
 func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
@@ -302,6 +303,7 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m
 }
 
 func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
+func (n *news) Hush(_ *tick.Level, at geom.BlockPos)        { n.hushed = append(n.hushed, at) }
 
 // crowd holds the entities.
 type crowd struct {
@@ -482,6 +484,7 @@ func (c *crowd) Erase(e *entity.Entity, _ string) { c.store.Remove(e.ID, entity.
 func (c *crowd) Wearer(Place, geom.Face, item.Stack) *entity.Entity { return nil }
 
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
+func (c *crowd) Serve(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
 
 func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {

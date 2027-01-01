@@ -17,7 +17,7 @@ type base struct{}
 func (base) in() {}
 
 type (
-	// Move covers the four movement packets. Has tells which parts were sent.
+	// Move covers the four movement packets. Has tells which parts were sent. The numbers need not be finite.
 	Move struct {
 		base
 		Pos              geom.Vec3

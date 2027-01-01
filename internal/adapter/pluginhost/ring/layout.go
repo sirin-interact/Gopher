@@ -186,7 +186,10 @@ func (r *Region) Wanted(kind uint16) bool {
 
 // SetWanted is the host's side of Wanted.
 func (r *Region) SetWanted(kind uint16, on bool) {
-	word, bit := at[atomic.Uint32](r, OffWanted+uintptr(kind%WantedBits>>5)*4), uint32(1)<<(kind&31)
+	if kind >= WantedBits {
+		return
+	}
+	word, bit := at[atomic.Uint32](r, OffWanted+uintptr(kind>>5)*4), uint32(1)<<(kind&31)
 	if on {
 		word.Or(bit)
 	} else {

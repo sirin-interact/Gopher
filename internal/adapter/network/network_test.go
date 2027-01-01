@@ -668,6 +668,32 @@ func TestWhoLeavesBeforeTheGame(t *testing.T) {
 	}
 }
 
+// TestWhoBreaksOff: the session learns whether a client has ended its connection or broken it off, also behind plugins that look on.
+func TestWhoBreaksOff(t *testing.T) {
+	for _, watched := range []bool{false, true} {
+		for _, breaks := range []bool{false, true} {
+			var n *Network
+			var d *door
+			if watched {
+				n, d, _ = withPlugins(t, options(t, false), true)
+			} else {
+				n, d = newNetwork(t, options(t, false)), newDoor()
+				start(t, n, d)
+			}
+			c, player := connect(t, n, d, false)
+			if conn := c.conn.(*net.TCPConn); breaks {
+				conn.SetLinger(0)
+				conn.Close()
+			} else {
+				conn.CloseWrite()
+			}
+			if err := receive(t, player.closed, "end"); err == nil || errors.Is(err, port.ErrReset) != breaks {
+				t.Errorf("watched %v, broken off %v: %v", watched, breaks, err)
+			}
+		}
+	}
+}
+
 func TestNewChecksOptions(t *testing.T) {
 	good := options(t, false)
 	for name, change := range map[string]func(*Options){

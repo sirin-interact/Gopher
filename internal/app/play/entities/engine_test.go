@@ -186,13 +186,32 @@ func (b *lab) hash() string {
 	return fmt.Sprintf("%d entities, %x", len(list), h.Sum64())
 }
 
-// TestSameOnAnyNumberOfWorkers runs the same scene in the real engine and compares everything about every entity.
-func TestSameOnAnyNumberOfWorkers(t *testing.T) {
-	t.Run("awake", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{}) })
-	t.Run("dozing", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{Beyond: 6, Every: 10, For: 5, Most: 6}) })
+type sceneListener struct {
+	Quiet
+	hear func(Frequent, *entity.Entity) bool
 }
 
-func sameOnAnyNumberOfWorkers(t *testing.T, doze Doze) {
+func (l sceneListener) Wants() Frequent                           { return Moves | Breaths | Hops | Bumps }
+func (l sceneListener) Moving(e *entity.Entity, _, _ *Place) bool { return l.hear(Moves, e) }
+func (l sceneListener) Breathing(e *entity.Entity, _ *int32) bool { return l.hear(Breaths, e) }
+func (l sceneListener) Hopping(e *entity.Entity) bool             { return l.hear(Hops, e) }
+func (l sceneListener) Bumping(e *entity.Entity, _ geom.BlockPos, _ geom.Vec3) {
+	l.hear(BlockBumps, e)
+}
+func (l sceneListener) Meeting(e, _ *entity.Entity, takes, pushes *bool) {
+	if !l.hear(EntityBumps, e) {
+		*takes, *pushes = false, false
+	}
+}
+
+// TestSameOnAnyNumberOfWorkers compares every entity and the order in which listeners hear of them.
+func TestSameOnAnyNumberOfWorkers(t *testing.T) {
+	t.Run("awake", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{}, false) })
+	t.Run("dozing", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{Beyond: 6, Every: 10, For: 5, Most: 6}, false) })
+	t.Run("listeners", func(t *testing.T) { sameOnAnyNumberOfWorkers(t, Doze{}, true) })
+}
+
+func sameOnAnyNumberOfWorkers(t *testing.T, doze Doze, listens bool) {
 	const ticks = 60
 	results := map[int]string{}
 	t.Run("group", func(t *testing.T) {
@@ -206,7 +225,7 @@ func sameOnAnyNumberOfWorkers(t *testing.T, doze Doze) {
 		for i, n := range counts {
 			t.Run(fmt.Sprint(n), func(t *testing.T) {
 				t.Parallel()
-				got[i] = runScene(t, n, ticks, doze)
+				got[i] = runScene(t, n, ticks, doze, listens)
 			})
 		}
 	})
@@ -218,7 +237,7 @@ func sameOnAnyNumberOfWorkers(t *testing.T, doze Doze) {
 	t.Log(results[1])
 }
 
-func runScene(t *testing.T, workers, ticks int, doze Doze) (hash string) {
+func runScene(t *testing.T, workers, ticks int, doze Doze, listens bool) (hash string) {
 	b, slots := newRealLab(t, 4)
 	b.landscape(4)
 	pool := work.NewPool(workers)
@@ -246,7 +265,18 @@ func runScene(t *testing.T, workers, ticks int, doze Doze) (hash string) {
 	b.scatterBeings(300)
 	b.horde(200, geom.Vec3{X: -6, Y: 64, Z: 4})
 	b.env.Sky.(*testSky).day = 2500 // when villagers look for work
-	done := 0
+	done, heard := 0, 0
+	calls := fnv.New64a()
+	if listens {
+		b.env.Listener = sceneListener{hear: func(kind Frequent, who *entity.Entity) bool {
+			if e.InParallel() || !e.OnTick() {
+				t.Error("listener called outside commit")
+			}
+			heard++
+			fmt.Fprintln(calls, done, kind, who.ID)
+			return who.ID%5 != 0 // exercise cancellations, too
+		}}
+	}
 	e.AddEnd(system{"count", func(*tick.Tick) {
 		if done++; done == ticks {
 			hash = b.hash()
@@ -255,6 +285,12 @@ func runScene(t *testing.T, workers, ticks int, doze Doze) (hash string) {
 	}})
 	if err := e.Run(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if listens {
+		if heard == 0 {
+			t.Error("no callbacks")
+		}
+		hash += fmt.Sprintf(", %d callbacks %x", heard, calls.Sum64())
 	}
 	if beds, blocks := b.Places(b.level).Count(geom.BlockPos{Y: 63}, 64, b.claimed[homeClaim], true), b.Places(b.level).Count(geom.BlockPos{Y: 63}, 64, b.claimed[siteClaim], true); beds == 0 || blocks == 0 {
 		t.Errorf("%d beds and %d blocks to work at are taken", beds, blocks)

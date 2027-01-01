@@ -80,15 +80,22 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
+import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
+import org.bukkit.event.vehicle.VehicleBlockCollisionEvent;
+import org.bukkit.event.vehicle.VehicleCollisionEvent;
+import org.bukkit.event.vehicle.VehicleEntityCollisionEvent;
 import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
@@ -181,6 +188,35 @@ final class EventChecks {
             event.run();
         });
         same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
+    }
+
+    /** Up to 1.21.11 a player is gone as soon as a handler kicks him, and the game still tells of what he was doing. */
+    public static void whoIsKickedInAnEventIsStillHeardOf() {
+        Player irene = LiveChecks.player("Irene");
+        int id = irene.getEntityId();
+        List<String> heard = new ArrayList<>();
+        Runnable event = () -> core.fire(Events.PlayerChangedWorld.NUMBER, out -> {
+            out.i32(id);
+            out.i32(0);
+        });
+        listening(happened -> {
+            if (!(happened instanceof PlayerChangedWorldEvent changed)) {
+                return;
+            }
+            boolean here = irene.isOnline();
+            heard.add((changed.getPlayer() == irene ? "Irene" : "somebody else") + (here ? " is here" : " has left"));
+            if (here) {
+                core.quit(id);
+                event.run(); // nobody hears of how he is taken out of the world
+            }
+        }, () -> {
+            event.run();
+            event.run();
+            ticks(1);
+            event.run();
+        });
+        boolean atOnce = HostContext.current().version().minecraft().equals("1.21.11");
+        same(atOnce ? List.of("Irene is here", "Irene has left") : List.of("Irene is here"), heard);
     }
 
     /** The newest Paper only has the event of Bukkit. */
@@ -578,6 +614,76 @@ final class EventChecks {
             throw new IOException(e);
         }
         return names;
+    }
+
+    public static void frequentEventsAreSubscribedToIndependently() {
+        Listener arrowsAndBlocks = new Listener() {
+            @EventHandler
+            void arrows(ArrowBodyCountChangeEvent event) {}
+
+            @EventHandler
+            void blocks(VehicleBlockCollisionEvent event) {}
+        };
+        Listener airAndEntities = new Listener() {
+            @EventHandler
+            void air(EntityAirChangeEvent event) {}
+
+            @EventHandler
+            void entities(VehicleEntityCollisionEvent event) {}
+        };
+        try {
+            Bukkit.getPluginManager().registerEvents(arrowsAndBlocks, Anybody.PLUGIN);
+            ticks(1);
+            same(true, core.wants(Events.ArrowBodyCount.NUMBER));
+            same(false, core.wants(Events.EntityAirChange.NUMBER));
+            same(true, core.wants(Events.VehicleBlockCollision.NUMBER));
+            same(false, core.wants(Events.VehicleEntityCollision.NUMBER));
+
+            HandlerList.unregisterAll(arrowsAndBlocks);
+            Bukkit.getPluginManager().registerEvents(airAndEntities, Anybody.PLUGIN);
+            ticks(1);
+            same(false, core.wants(Events.ArrowBodyCount.NUMBER));
+            same(true, core.wants(Events.EntityAirChange.NUMBER));
+            same(false, core.wants(Events.VehicleBlockCollision.NUMBER));
+            same(true, core.wants(Events.VehicleEntityCollision.NUMBER));
+        } finally {
+            HandlerList.unregisterAll(arrowsAndBlocks);
+            HandlerList.unregisterAll(airAndEntities);
+            ticks(1);
+        }
+        same(false, core.wants(Events.EntityAirChange.NUMBER));
+        same(false, core.wants(Events.VehicleEntityCollision.NUMBER));
+    }
+
+    /** Skript registers one executor for a whole list, under the first event that a script needs. */
+    public static void anExecutorOfAPluginGetsTheWholeList() {
+        Listener listener = new Listener() {};
+        try {
+            Bukkit.getPluginManager().registerEvent(FurnaceExtractEvent.class, listener, EventPriority.NORMAL, (own, event) -> {}, Anybody.PLUGIN);
+            ticks(1);
+            same(true, core.wants(Events.FurnaceExtract.NUMBER));
+            same(true, core.wants(Events.BlockBreak.NUMBER));
+        } finally {
+            HandlerList.unregisterAll(listener);
+            ticks(1);
+        }
+        same(false, core.wants(Events.FurnaceExtract.NUMBER));
+    }
+
+    public static void aListenerForAllCollisionsGetsBothKinds() {
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(VehicleCollisionEvent event) {}
+        };
+        try {
+            Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+            ticks(1);
+            same(true, core.wants(Events.VehicleBlockCollision.NUMBER));
+            same(true, core.wants(Events.VehicleEntityCollision.NUMBER));
+        } finally {
+            HandlerList.unregisterAll(listener);
+            ticks(1);
+        }
     }
 
     public static void whoeverHearsOfADeathKnowsItsCause() {

@@ -145,7 +145,8 @@ func vexMoves(t *thought, g gait) bool {
 	if t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 {
 		b.Vel = overlay(b.Vel, glideKeeps, glideKeeps, glideKeeps)
 	} else {
-		b.Vel = overlay(b.Vel, float64(legDrag), airDrag, float64(legDrag))
+		keeps := t.e.Keeps(float64(legDrag))
+		b.Vel = overlay(b.Vel, keeps, t.e.Keeps(airDrag), keeps)
 	}
 	return true
 }

@@ -215,6 +215,64 @@ func TestBlockChanges(t *testing.T) {
 	}
 }
 
+func TestHushedBlocks(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(2)
+	r.loadAround(l, 4)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	at, beside := geom.BlockPos{X: -3, Y: 18, Z: -2}, geom.BlockPos{X: -4, Y: 18, Z: -2}
+	set := func(p geom.BlockPos, s registry.State, hush bool) {
+		if l.Blocks.Set(p, s); hush {
+			r.Hush(l, p)
+		}
+	}
+	has := func(what string, c *client, want ...registry.State) {
+		t.Helper()
+		for i, p := range []geom.BlockPos{at, beside} {
+			if got := c.chunks[p.Chunk()][p]; got != want[i] {
+				t.Errorf("%s: the client has %d at %v, want %d", what, got, p, want[i])
+			}
+		}
+	}
+
+	set(at, 5, true)
+	set(beside, 6, false)
+	l.Blocks.Column(at.Chunk()).PutEntity(&world.BlockEntity{Pos: at, Type: 7, Data: sign{"moves"}})
+	r.step()
+	has("hushed", c, 0, 6)
+	if n := count[*out.BlockEntityData](c.other); n != 0 {
+		t.Error("the client gets the data of a block that it does not know")
+	}
+	late := r.join(l, 0, 0, 2)
+	r.settled()
+	has("a chunk that comes later", late, 5, 6)
+	set(at, 7, false)
+	r.step()
+	has("the next change", c, 7, 6)
+	has("the next change, after a chunk that came later", late, 7, 6)
+
+	set(at, 5, true)
+	set(at, 8, false)
+	r.step()
+	has("changed again at once", c, 8, 6)
+	set(at, 5, false)
+	r.step()
+	has("not hushed this time", c, 5, 6)
+
+	now := r.join(l, 0, 0, 2)
+	set(at, 9, true)
+	set(beside, 10, true)
+	r.settled()
+	has("only hushed blocks", c, 5, 6)
+	has("a chunk that comes at the same time", now, 9, 10)
+	set(at, 11, false)
+	set(beside, 12, false)
+	r.step()
+	has("the end", c, 11, 12)
+	has("the end, after a chunk that came at the same time", now, 11, 12)
+}
+
 type sign struct{ text string }
 
 func (s sign) ClientData() *nbt.Compound { return nbt.NewCompound().Put("text", s.text) }

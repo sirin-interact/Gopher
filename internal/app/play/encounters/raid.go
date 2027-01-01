@@ -334,9 +334,10 @@ func (s *Service) winRaid(l *land, r *raid) {
 
 func (s *Service) endRaid(l *land, r *raid) {
 	l.raids.list = slices.DeleteFunc(l.raids.list, func(o *raid) bool { return o == r })
+	ents := s.env.Entities()
 	for _, e := range r.alive {
-		if s.difficulty(l) == peaceful {
-			s.env.Entities().Erase(e, entities.Despawned)
+		if s.difficulty(l) == peaceful && ents.LeavesPeace(e) {
+			ents.Erase(e, entities.Despawned)
 		} else {
 			s.discharge(e)
 		}

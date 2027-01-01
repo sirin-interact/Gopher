@@ -298,6 +298,7 @@ func (b *lab) stack(name string, n int32) item.Stack {
 // join adds a player with a client of its own.
 func (b *lab) join(name string, x, y, z float64) (*Player, *testClient) {
 	p := b.NewPlayer(b.newUUID(), name, &testInventory{s: b.Entities}, Survival)
+	b.rand.Int32() // the limits of many tests fit the chances that follow this draw
 	c := &testClient{}
 	p.Client = c
 	b.Join(p, Place{Level: b.level, Pos: geom.Vec3{X: x, Y: y, Z: z}})

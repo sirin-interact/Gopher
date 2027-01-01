@@ -67,9 +67,11 @@ public final class Players {
         synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).implementing(Player.class.getName()).traits(HostPlayer.Traits.class.getName()));
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())
                 .traits(OfflineStatistics.class.getName()));
-        synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName()));
+        synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName())
+                .traits(NewerConnections.OfPlayer.class.getName()));
         synthesizer.register(ClassSpec.named(HostGuest.LOGIN).extending(HostGuest.Login.class.getName()));
-        synthesizer.register(ClassSpec.named(HostGuest.CONFIGURATION).extending(HostGuest.Configuration.class.getName()));
+        synthesizer.register(ClassSpec.named(HostGuest.CONFIGURATION).extending(HostGuest.Configuration.class.getName())
+                .traits(NewerConnections.OfGuest.class.getName()));
     }
 
     private static HostPlayer create(PlayerInfo info) {

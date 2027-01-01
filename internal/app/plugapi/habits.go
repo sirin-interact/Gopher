@@ -96,8 +96,13 @@ func (b beings) Shivering(e *entity.Entity, on bool) bool {
 }
 
 func (b beings) Hopping(e *entity.Entity) bool {
-	x := event.MobHops{ID: idOf(e)}
-	b.bus.Fire(&x)
+	if !b.bus.Wants(event.KindMobHops) {
+		return true
+	}
+	x := b.hops.Take()
+	defer b.hops.Give(x)
+	x.ID = idOf(e)
+	b.bus.Fire(x)
 	return !x.Cancelled
 }
 

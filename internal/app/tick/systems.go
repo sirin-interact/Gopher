@@ -67,7 +67,8 @@ func (v vanguard) Run(t *Tick, worker, item int) { v.Ahead.Ahead(t, worker, item
 
 // Rule says how the intents of one kind take effect. Expect and Entity are checked before either function is called.
 type Rule struct {
-	// Events that Commit fires. While a plugin wants one of them, Apply is not used.
+	// Events that require Commit for every intent of this kind. If only some intents can
+	// fire an event, let Apply check those individually and return false for them.
 	Events []event.Kind
 	// Apply runs for Local intents on the worker that owns their region and must not fire events. False leaves the intent to Commit.
 	Apply func(*Tick, *Level, *Intent) bool

@@ -82,18 +82,14 @@ func (Quiet) Phasing(*entity.Entity, uint8, *uint8) bool               { return 
 
 // AskMove is for beings that somebody else moves. It asks whether e may go to where Next is, and may change that.
 func (s *Entities) AskMove(l *tick.Level, e *entity.Entity) {
-	if s.hears&Moves != 0 {
+	if s.asksMove(e) {
 		s.askMove(l, e)
 	}
 }
 
 // askHop keeps a being on the ground that somebody does not want to jump.
 func (s *Entities) askHop(e *entity.Entity) {
-	m, ok := e.Logic.(*Mob)
-	if !ok || !m.hopped {
-		return
-	}
-	if m.hopped = false; e.Next.Vel.Y <= 0 && e.Next.Pos.Y <= e.Body.Pos.Y || s.env.Listener.Hopping(e) {
+	if s.env.Listener.Hopping(e) {
 		return
 	}
 	if e.Next.Pos.Y > e.Body.Pos.Y {

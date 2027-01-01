@@ -288,6 +288,44 @@ func TestWindowsOfReplacedContainers(t *testing.T) {
 	})
 }
 
+// Each half of a chest may leave the world with its chunk and come back while somebody looks into both.
+func TestWindowsOfChestsInTwoChunks(t *testing.T) {
+	east, west := geom.BlockPos{X: 0, Y: 1, Z: 2}, geom.BlockPos{X: -1, Y: 1, Z: 2}
+	eachShop(t, func(t *testing.T, s *shop) {
+		for _, x := range []struct {
+			what string
+			goes func()
+		}{
+			{"the half beside the one clicked on came back", func() { s.reload(west.Chunk()) }},
+			{"the half clicked on came back", func() { s.reload(east.Chunk()) }},
+			{"both came back", func() { s.reload(west.Chunk()); s.reload(east.Chunk()) }},
+			{"the half beside the one clicked on left", func() { s.world.Remove(west.Chunk()) }},
+		} {
+			s.clean()
+			s.own.Clear()
+			for p, half := range map[geom.BlockPos]string{west: "left", east: "right"} {
+				s.put(p, "air")
+				s.put(p, "chest[facing=north,type="+half+"]")
+				s.fill(p, 0, "diamond", 5)
+			}
+			s.click(east)
+			if n := len(s.screen.Window().Slots); n != 54+36 {
+				t.Fatalf("a window with %d slots", n)
+			}
+			x.goes()
+			for _, slot := range []int16{0, 27} {
+				s.screen.Click(in.Click{Container: s.screen.Window().ID(), Slot: slot, Mode: in.QuickMove})
+			}
+			if n := s.carried("diamond"); n != 0 {
+				t.Errorf("after %s the old window gives %d diamonds", x.what, n)
+			}
+			if s.screen.Sync(); s.screen.Window().Kind != "" {
+				t.Errorf("after %s the window stays open", x.what)
+			}
+		}
+	})
+}
+
 func TestBoxesDoNotFitInBoxes(t *testing.T) {
 	eachShop(t, func(t *testing.T, s *shop) {
 		up := block.Next(at, geom.Up)

@@ -32,7 +32,7 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 		return nil, err
 	}
 	defer s.passes.done(id)
-	if err := s.evictFrom(ctx, id); err != nil {
+	if err := s.awaitEnd(ctx, id); err != nil {
 		return nil, err
 	}
 	data, bring, err := s.belongings(ctx, who.Profile, given.visitor)
@@ -45,7 +45,7 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 		names = given.visitor.Channels()
 	}
 	given.visitor, given.channels = nil, nil
-	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, given: given, bring: bring, channels: names}
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, mods: who.Mods, settings: who.Settings, given: given, bring: bring, channels: names}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
 	for {

@@ -297,6 +297,11 @@ func TestRegion(t *testing.T) {
 	if r.Wanted(32) || !r.Wanted(31) || r.Wanted(2048) || r.Wanted(65535) {
 		t.Fatal("bitmap")
 	}
+	r.SetWanted(WantedBits, false)
+	r.SetWanted(65535, false)
+	if !r.Wanted(0) || !r.Wanted(WantedBits-1) {
+		t.Fatal("out of range subscriptions changed valid ones")
+	}
 	if a, b := r.Touch(5), r.Touch(5); a != 1 || b != 2 || r.Touch(4096+6) != 1 {
 		t.Fatal(a, b)
 	}
