@@ -29,7 +29,9 @@ import (
 
 const (
 	coolThings   = 300 // ticks until something can use a portal again
+	coolVehicles = 10
 	coolPlayers  = 10
+	coolShots    = 2
 	retryPortal  = 100 // ticks after nothing was found behind a portal
 	forgetPortal = 40
 	leftPortal   = 2 // ticks without a touch after which a player has gone out again
@@ -44,6 +46,7 @@ type passage struct {
 	last  uint64 // tick in which it was in the portal
 	ticks int32  // in a row
 	rests uint64 // tick until which no portal works for it
+	came  int32  // its age in the first tick on this side, which may be long after it has come, when the land does not run yet
 	away  bool   // somebody looks for the other side
 	since uint64 // the tick in which that began
 }
@@ -98,10 +101,8 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 	x.last = g.thisTick()
 	p, isPlayer := e.Logic.(*entities.Player)
 	clicks := clicksPortals(e)
-	if x.rests > g.thisTick() && !clicks {
-		if x.rests = g.thisTick() + coolThings; isPlayer {
-			x.rests = g.thisTick() + coolPlayers
-		}
+	if (x.rests > g.thisTick() || x.came > 0 && e.Age == x.came) && !clicks {
+		x.rests = g.thisTick() + coolingOf(e)
 		return
 	}
 	if !clicks && g.blocks.GatewayRests(at.Level, at.Pos) {
@@ -127,6 +128,19 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 func clicksPortals(e *entity.Entity) bool {
 	p, ok := e.Logic.(*entities.Player)
 	return ok && p.Mode == entities.Spectator
+}
+
+// coolingOf is how many ticks no portal works for somebody who has just come out of one.
+func coolingOf(e *entity.Entity) uint64 {
+	switch e.Logic.(type) {
+	case *entities.Player:
+		return coolPlayers
+	case *entities.Cart, *entities.Boat:
+		return coolVehicles
+	case *entities.Projectile:
+		return coolShots
+	}
+	return coolThings
 }
 
 // doorways is the system that lets the blocks around players feel them, and then sends those on their way who have been in a portal
@@ -162,7 +176,7 @@ func (g doorways) Run(*tick.Tick) {
 	if g.now%forgetPortal == 0 {
 		maps.DeleteFunc(g.portals.searches, func(_ searchKey, s *search) bool { return s.over && s.until <= g.now })
 		for id, x := range g.portals.by {
-			if !x.away && x.last+forgetPortal < g.now && x.rests < g.now {
+			if !x.away && x.last+forgetPortal < g.now && x.rests+coolThings < g.now {
 				delete(g.portals.by, id)
 			}
 		}
@@ -552,7 +566,9 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 			continue
 		}
 		there[r.Entity.ID] = came
-		g.arrived(came, to.Level, &passage{})
+		if g.arrived(came, to.Level, &passage{}); !isPlayer(came) {
+			delete(g.portals.by, came.ID) // only what carried it has to wait
+		}
 		g.entities.Seat(came, on)
 	}
 }
@@ -572,13 +588,13 @@ func (g *Game) leak(l *tick.Level, kind registry.ID, at geom.Vec3) bool {
 
 // arrived keeps something that has just come out of a portal from going back at once.
 func (g *Game) arrived(now *entity.Entity, l *tick.Level, x *passage) {
-	*x = passage{rests: g.thisTick() + coolThings}
+	*x = passage{rests: g.thisTick() + coolingOf(now)}
 	if p := g.personOf(now); p != nil {
-		x.rests = g.thisTick() + coolPlayers
 		if event, ok := g.data.LevelEvents["SOUND_PORTAL_TRAVEL"]; ok {
 			p.Send(&out.WorldEvent{Code: event})
 		}
 	} else {
+		x.came = now.Age + 1
 		g.blocks.Track(l, now)
 	}
 	g.portals.by[now.ID] = x
@@ -627,7 +643,7 @@ func (g *Game) leaveTwin(e *entity.Entity, l *tick.Level) {
 		return
 	}
 	g.blocks.Track(l, twin)
-	g.portals.by[twin.ID] = &passage{last: g.thisTick(), rests: g.thisTick() + coolThings}
+	g.portals.by[twin.ID] = &passage{last: g.thisTick(), rests: g.thisTick() + coolingOf(twin)}
 }
 
 const gatewayReach = 5 // blocks around the exit of a gateway in which it looks for ground
