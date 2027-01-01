@@ -23,7 +23,7 @@ var (
 	halfBlock = behavior{place: placeSlab, merges: mergeSlab, traits: slab}
 	bars      = behavior{place: placeSettled, shape: shapePane, traits: pane}
 	bulb      = behavior{placed: placedBulb, update: updateBulb, measure: bulbMeasure}
-	rod       = behavior{place: placeRod, power: whenPowered, strong: rodStrong, tick: tickRod}
+	rod       = behavior{place: placeRod, placed: placedRod, power: whenPowered, strong: rodStrong, tick: tickRod}
 	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
 	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, needs: nowhere, shape: shapeFaces}
@@ -45,7 +45,7 @@ var (
 	plate = behavior{
 		stands: onSturdyOrCenter, needs: below, power: platePower, strong: plateStrong, removed: removedPlate, tick: tickPlate, inside: insidePlate,
 	}
-	diodeLike  = behavior{place: placeDiode, stands: onRigid, update: updateDiode, placed: placedDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
+	diodeLike  = behavior{place: placeDiode, stands: onRigid, needs: below, update: updateDiode, placed: placedDiode, followed: followDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
 	pistonLike = behavior{place: placeTowardAny, placed: placedPiston, update: updatePiston, event: eventPiston, traits: pistonBase}
 	copper     = behavior{random: randomCopper, idle: idleCopper}
 	infested   = behavior{dug: dugInfested, blown: blownInfested, wrecked: blownInfested}
