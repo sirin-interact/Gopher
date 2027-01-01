@@ -10,6 +10,10 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 /**
  * The memory in which the core itself has the blocks, biomes and light of all worlds. Here it can only be read, and the core
@@ -62,7 +66,18 @@ public final class SharedWorlds {
         int colon = file.indexOf(':');
         int descriptor = Integer.parseInt(file, 0, colon, 10);
         long size = Long.parseLong(file, colon + 1, file.length(), 10);
-        Linker linker = Linker.nativeLinker();
+        Linker linker;
+        try {
+            linker = Linker.nativeLinker();
+        } catch (UnsupportedOperationException e) { // a VM without calls into C
+            Path open = Path.of("/proc/self/fd/" + descriptor);
+            if (!Files.exists(open)) {
+                throw new IOException("nothing here can map the memory of the worlds", e);
+            }
+            try (FileChannel channel = FileChannel.open(open, StandardOpenOption.READ)) {
+                return of(channel.map(FileChannel.MapMode.READ_ONLY, 0, size, Arena.global()));
+            }
+        }
         // A FileChannel would have to open the file again, which macOS does not allow.
         MethodHandle mmap = linker.downcallHandle(linker.defaultLookup().findOrThrow("mmap"),
                 FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT,
