@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -364,6 +365,23 @@ func TestTeleportWhileWalking(t *testing.T) {
 	}
 	if n := b.Stats().Corrections; n != 1 {
 		t.Errorf("%d corrections", n)
+	}
+}
+
+func TestHits(t *testing.T) {
+	t.Parallel()
+	b := mustJoin(t, serve(t, mini.Options{Command: func(p *mini.Player, line string) {
+		id, err := strconv.Atoi(line)
+		if err != nil {
+			t.Error(err)
+		}
+		p.Send(&out.Hurt{ID: int32(id), Cause: -1, Direct: -1})
+	}}), "Steve")
+	if err := b.Command(strconv.Itoa(int(b.Self()))); err != nil {
+		t.Fatal(err)
+	}
+	if !eventually(func() bool { return b.Stats().Hits == 1 }) {
+		t.Errorf("%d hits", b.Stats().Hits)
 	}
 }
 

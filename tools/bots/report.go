@@ -19,6 +19,9 @@ type report struct {
 	count      int
 	joins      []time.Duration
 	answers    []time.Duration
+	grounds    []time.Duration // until a bot could move after a leap
+	views      []time.Duration // until it saw everything around
+	told       int             // leaps that are in a sample
 	begin, end time.Time
 	total      client.Stats
 	played     time.Duration // of all bots together
@@ -50,6 +53,10 @@ func (r *report) answeredAfter(d time.Duration) {
 	r.locked(func() { r.answers = append(r.answers, d) })
 }
 
+func (r *report) leapt(ground, view time.Duration) {
+	r.locked(func() { r.grounds, r.views = append(r.grounds, ground), append(r.views, view) })
+}
+
 // lost notes that a bot was thrown out or gave up.
 func (r *report) lost(err error) { r.locked(func() { r.losses[err.Error()]++ }) }
 
@@ -78,11 +85,7 @@ func (r *report) did(action string, err error) {
 func (r *report) add(s client.Stats, played time.Duration) {
 	r.locked(func() {
 		r.played += played
-		r.total.Packets += s.Packets
-		r.total.Bytes += s.Bytes
-		r.total.Chunks += s.Chunks
-		r.total.EntityMoves += s.EntityMoves
-		r.total.Corrections += s.Corrections
+		r.total = sum(r.total, s)
 	})
 }
 
@@ -97,6 +100,9 @@ func (r *report) print(to io.Writer) {
 	if seconds := r.played.Seconds(); seconds > 0 {
 		fmt.Fprintf(w, "received\t%.1f KB/s and %.0f packets/s for each bot, %d chunks and %d entity moves in all\n",
 			float64(r.total.Bytes)/1000/seconds, float64(r.total.Packets)/seconds, r.total.Chunks, r.total.EntityMoves)
+	}
+	if len(r.views) > 0 {
+		fmt.Fprintf(w, "moves again\t%s\nsees all\t%s\n", spread(r.grounds), spread(r.views))
 	}
 	fmt.Fprintf(w, "corrected\t%d positions\n", r.total.Corrections)
 	for _, name := range slices.Sorted(maps.Keys(r.actions)) {

@@ -222,7 +222,7 @@ var handlers = map[string]handler{
 	"animate":                   about((*layout.Reader).VarInt),
 	"swing_animation":           about((*layout.Reader).VarInt),
 	"hurt_animation":            about((*layout.Reader).VarInt),
-	"damage_event":              about((*layout.Reader).VarInt),
+	"damage_event":              (*Bot).onDamage,
 	"set_equipment":             about((*layout.Reader).VarInt),
 	"update_attributes":         about((*layout.Reader).VarInt),
 	"update_mob_effect":         about((*layout.Reader).VarInt),
