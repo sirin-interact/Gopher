@@ -535,6 +535,59 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 	})
 }
 
+// TestBegunChunksGoOnInTheWorld makes the land beside begun chunks from the files of the world, and the same land from our own files.
+func TestBegunChunksGoOnInTheWorld(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		d, first, next := dimension(t, e.data, "minecraft:overworld"), square(3), []geom.ChunkPos{{X: 3, Z: 0}, {X: 3, Z: 1}, {X: 3, Z: 2}, {X: 1, Z: 3}}
+		grow := func(server string, places []geom.ChunkPos) (made []*world.Column, h *Helper, saved *anvil.Store) {
+			t.Helper()
+			level := filepath.Join(server, "world")
+			must(t, os.MkdirAll(level, 0o755))
+			saved = e.store(t, level, nil)
+			h = e.helper(t, func(o *Options) { o.Threads, o.Dir = alone, filepath.Join(server, "helper") })
+			e.open(t, h, level)
+			for _, p := range places {
+				c, _, err := h.Generate(t.Context(), d, p)
+				must(t, err)
+				t.Cleanup(c.Release)
+				must(t, saved.Save(t.Context(), []*world.Image{saved.Freeze(c, nil)}))
+				made = append(made, c)
+			}
+			must(t, h.Close())
+			must(t, saved.Close())
+			return made, h, saved
+		}
+		one, other := t.TempDir(), t.TempDir()
+		_, h, saved := grow(one, first)
+		must(t, os.CopyFS(other, os.DirFS(one)))
+		moved := 0
+		for name, from := range h.Begun() {
+			n, err := saved.Adopt(t.Context(), name, from)
+			must(t, err)
+			moved += n
+		}
+		if left := keptIn(t, filepath.Join(one, "helper")); moved == 0 || len(left) > 0 {
+			t.Errorf("%d chunks have moved, and %v are left", moved, left)
+		}
+		now := e.store(t, filepath.Join(one, "world"), nil)
+		for _, p := range next {
+			if c := load(t, now, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
+				t.Errorf("chunk %v is not begun in the world", p)
+			}
+		}
+		must(t, now.Close())
+		got, _, _ := grow(one, next)
+		want, _, _ := grow(other, next)
+		var sum difference
+		for i := range want {
+			sum.add(t, e, want[i], got[i])
+		}
+		if t.Logf("%+v", sum); !sum.tolerable() {
+			t.Error("not the same")
+		}
+	})
+}
+
 // TestWorldFromABackup puts an older copy of the world in the place of one that has more land, and keeps our own files.
 func TestWorldFromABackup(t *testing.T) {
 	oldestAndNewest(t, func(t *testing.T, e edition) {

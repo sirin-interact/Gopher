@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -19,6 +20,9 @@ import (
 const (
 	addedFolder = "worlds" // for the begun chunks of worlds besides the level
 	placeFile   = "place"  // names the folder of the world that begun chunks belong to
+
+	gameFolder = "terrain" // in which the game keeps the files of a world
+	newFolders = 4772      // the data version from which on it has every dimension below dimensions/
 )
 
 // opened is a world with the request that opens it, apart from the names.
@@ -27,6 +31,7 @@ type opened struct {
 	request []byte
 	names   map[key.Key]string // of the dimensions, with those in the settings
 	begun   string             // the folder of its begun chunks
+	level   string             // below that, where the game has them
 
 	tidy  func() error  // removes what earlier worlds have left there
 	ready chan struct{} // closed after that
@@ -193,8 +198,38 @@ func (h *Helper) describe(w World) (*opened, error) {
 	for dimension, folder := range folders {
 		request = appendText(appendText(request, dimension), folder)
 	}
-	made.request, made.begun = request, root
+	made.request, made.begun, made.level = request, root, filepath.Join(begun, gameFolder)
 	return made, nil
+}
+
+// Begun returns the folders with the region files of chunks that are only begun, by the open worlds they belong to. Nobody writes there after
+// Close.
+func (h *Helper) Begun() map[key.Key]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	all := map[key.Key]string{}
+	for name, w := range h.places {
+		if w.isReady() && w.err == nil && !strings.HasPrefix(string(name), twinPrefix) {
+			all[name] = filepath.Join(w.level, dimensionFolder(w.names[name], h.o.Data.Version.Data), "region")
+		}
+	}
+	return all
+}
+
+// dimensionFolder returns where the game has a dimension in the folder of a world.
+func dimensionFolder(name string, version int32) string {
+	if version < newFolders {
+		switch name {
+		case "minecraft:overworld":
+			return ""
+		case "minecraft:the_nether":
+			return "DIM-1"
+		case "minecraft:the_end":
+			return "DIM1"
+		}
+	}
+	namespace, path, _ := strings.Cut(name, ":")
+	return filepath.Join("dimensions", namespace, filepath.FromSlash(path))
 }
 
 func (s Seeds) add(to *nbt.Compound, dimension string) {
