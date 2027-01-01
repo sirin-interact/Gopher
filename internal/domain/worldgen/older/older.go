@@ -120,7 +120,7 @@ func (f *files) turn(kind string, v any) (any, error) {
 	}
 	if f.form != first {
 		if kind == "feature" || kind == "placed_feature" {
-			return v, widen(v)
+			return v, renew(v)
 		}
 		return v, nil
 	}

@@ -29,6 +29,8 @@ var retold = map[string]struct {
 	"minecraft:root_system": {more: `{"level_test_distance":0,"max_level_deviation":0}`},
 	"minecraft:pointed_dripstone": {kind: "minecraft:speleothem", more: dripstone,
 		gone: `{"chance_of_directional_spread":0.7,"chance_of_spread_radius2":0.5,"chance_of_spread_radius3":0.5,"chance_of_taller_dripstone":0.2}`},
+	"minecraft:large_dripstone": {kind: "minecraft:large_speleothem", gone: `{"floor_to_ceiling_search_range":30}`,
+		more: `{"base_block":{"id":"minecraft:dripstone_block"},"replaceable_blocks":"#minecraft:dripstone_replaceable_blocks"}`},
 	"minecraft:dripstone_cluster": {kind: "minecraft:speleothem_cluster", more: dripstone, names: map[string]string{
 		"dripstone_block_layer_thickness":                             "speleothem_block_layer_thickness",
 		"chance_of_dripstone_column_at_max_distance_from_center":      "chance_of_speleothem_at_max_distance_from_center",
@@ -133,13 +135,13 @@ func decodeWith(text string, block any) (any, error) {
 	return v, nil
 }
 
-// widen makes the boxes of 26.3 as large as the same numbers made them then: a box of the size 3 had 4 blocks along each side. The corals of 26.4.1 have sizes that are
-// one more than those of 26.3.
-func widen(v any) error {
+// renew turns what is written in another way in 26.3 alone. Large dripstone still has its old name there, and boxes get the size that the same numbers made then: one of
+// the size 3 had 4 blocks along each side. The corals of 26.4.1 have sizes that are one more than those of 26.3.
+func renew(v any) error {
 	switch v := v.(type) {
 	case []any:
 		for _, inner := range v {
-			if err := widen(inner); err != nil {
+			if err := renew(inner); err != nil {
 				return err
 			}
 		}
@@ -153,8 +155,13 @@ func widen(v any) error {
 				v[name] = size
 			}
 		}
+		if kind, _ := v["type"].(string); kind == "minecraft:large_dripstone" {
+			if err := retell(kind, v); err != nil {
+				return err
+			}
+		}
 		for _, inner := range v {
-			if err := widen(inner); err != nil {
+			if err := renew(inner); err != nil {
 				return err
 			}
 		}

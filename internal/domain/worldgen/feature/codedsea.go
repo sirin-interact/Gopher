@@ -38,7 +38,10 @@ func (b *Book) codedKelp(o *object) (Feature, error) {
 	return k, o.end()
 }
 
-func (k *codedKelp) Place(a *Area, r random.Source, x, y, z int32) bool {
+// Place puts it on the floor as it is by then, which a geode may have changed since the map that the file names was made: three chunks of 26.2 with one in the floor of the sea
+// (src/measure/old_luk.py of the oracle).
+func (k *codedKelp) Place(a *Area, r random.Source, x, _, z int32) bool {
+	y := a.Height(Floor, x, z)
 	if !k.water.Has(a.Get(x, y, z)) || !a.survives(k.body, x, y, z) {
 		return false
 	}

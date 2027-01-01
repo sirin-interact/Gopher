@@ -5,6 +5,7 @@ import "github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 func init() { kinds["bamboo"] = (*Book).bamboo }
 
 // bamboo is a stem with leaves at its top, sometimes in a round patch of podzol. 788 stems and 676 patches told how high and how wide.
+// In 1.21.11 the ten blocks of #dirt become podzol, and 22 other kinds of ground do not (519 stems, src/measure/old_bam.py of the oracle).
 type bamboo struct {
 	chance float32 // of podzol
 	stem   State
@@ -14,7 +15,7 @@ type bamboo struct {
 }
 
 func (b *Book) bamboo(o *object) (Feature, error) {
-	f := &bamboo{chance: float32(o.number("probability")), soil: b.Tag("minecraft:beneath_bamboo_podzol_replaceable")}
+	f := &bamboo{chance: float32(o.number("probability")), soil: b.group("beneath_bamboo_podzol_replaceable", "#dirt")}
 	for name, to := range map[string]*State{
 		"minecraft:bamboo[age=1,leaves=none,stage=0]":  &f.stem,
 		"minecraft:bamboo[age=1,leaves=large,stage=1]": &f.top[0],

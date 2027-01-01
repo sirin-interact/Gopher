@@ -102,6 +102,22 @@ func TestSimpleBlockPutsBothHalvesOfAPlant(t *testing.T) {
 	}
 }
 
+// TestTallSeagrassReachesOut puts tall seagrass into deep water, into a single block of it, and below rock.
+func TestTallSeagrassReachesOut(t *testing.T) {
+	f := realFacts(t)
+	s := simpleOf(t, `"id":"minecraft:short_grass"`, `"id":"minecraft:tall_seagrass","properties":{"half":"lower"}`)
+	lower, upper := parse(t, f, "minecraft:tall_seagrass[half=lower]"), parse(t, f, "minecraft:tall_seagrass[half=upper]")
+	for above, want := range map[string]bool{"water": true, "air": true, "stone": false} {
+		a := flatArea(f, 60)
+		a.Set(8, 60, 8, parse(t, f, "minecraft:water"))
+		a.Set(8, 61, 8, parse(t, f, "minecraft:"+above))
+		got := s.Place(a, random.NewXoroshiro(1), 8, 60, 8)
+		if whole := a.Get(8, 60, 8) == lower && a.Get(8, 61, 8) == upper; got != want || whole != want {
+			t.Errorf("below %s it is put down: %v, whole: %v", above, got, whole)
+		}
+	}
+}
+
 // With a tick asked for, the block is to be looked at once the chunk is done.
 func TestSimpleBlockSchedulesATick(t *testing.T) {
 	f := realFacts(t)
