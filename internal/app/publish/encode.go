@@ -131,15 +131,15 @@ func (w *worker) encode(c *cell) {
 	default:
 		c.frame = w.changed(c.frame, c)
 	}
-	c.holes = 0
+	c.spectators = false
 	c.tiers = append(c.tiers[:0], tier{math.MaxInt32, len(c.frame)})
 	for _, t := range c.list {
 		if t.height > 0 && t.y != t.entity.Body.Pos.Y {
-			c.vertical = append(c.vertical, t)
+			c.limits.moved = append(c.limits.moved, t)
 			t.y = t.entity.Body.Pos.Y
 		}
 		if t.owner != nil && t.owner.spectator {
-			c.holes++
+			c.spectators = true
 		}
 		t.off = len(c.frame)
 		c.frame = append(w.move(c.frame, t), t.others...)

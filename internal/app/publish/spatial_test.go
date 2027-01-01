@@ -179,7 +179,7 @@ func TestHeightCrossingWithoutMovementPacket(t *testing.T) {
 	check(false, false)
 	l.Ents.Remove(e.ID, entity.Killed)
 	r.step()
-	if limited := r.levelOf(l).cells[geom.ChunkPos{}].limited; len(limited) != 0 {
+	if r.levelOf(l).cells[geom.ChunkPos{}].limits != nil {
 		t.Fatal("the cell still has a height limit")
 	}
 }
