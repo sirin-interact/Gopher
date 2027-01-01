@@ -200,12 +200,13 @@ func TestSharedBlockDisplay(t *testing.T) {
 	c := small(t)
 	d := c.data
 	d.States = make([]registry.StateInfo, 1<<16)
-	d.DisplayStates = make([]uint16, 256)
+	d.StateBits = 16
+	d.DisplayStates = make([]uint16, 4096)
 	for i := range d.DisplayStates {
 		d.DisplayStates[i] = 513
 	}
 	layout := chunkLayoutOf(d)
-	for _, count := range []int{2, 16, 17, 256} {
+	for _, count := range []int{2, 16, 17, 256, 257, 2000, 4096} {
 		values := make([]uint16, 4096)
 		for i := range values {
 			values[i] = uint16(65535 - i%count)
@@ -222,6 +223,22 @@ func TestSharedBlockDisplay(t *testing.T) {
 			t.Fatalf("%d states: got %d bytes, want a single value (%v)", count, len(e.B), e.err)
 		}
 		expectNoAllocs(t, "single visible block", write)
+		if cells.Bits != 16 {
+			continue
+		}
+		// A single different block must survive in any of the four lanes.
+		for _, pos := range []int{0, 2049, 2050, 4095} {
+			saved := values[pos]
+			values[pos] = 42
+			cells = packed(values, 4, 8, 16)
+			write()
+			r := wire.NewReader(e.B)
+			got := readTestContainer(r, 4096, 4, 8, int(d.StateBits))
+			if e.err != nil || r.Err() != nil || r.Remaining() != 0 || got[pos] != 42 || got[pos^1] != 513 {
+				t.Fatalf("%d states, lost the block at %d (encode %v, decode %v)", count, pos, e.err, r.Err())
+			}
+			values[pos] = saved
+		}
 	}
 }
 

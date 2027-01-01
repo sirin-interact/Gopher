@@ -130,14 +130,17 @@ func (e *Encoder) sections(c *world.Column) {
 func (e *Encoder) cells(c Cells, as *container) {
 	switch {
 	case c.Bits == 0:
-		e.U8(0)
 		if as.display != nil {
 			c.Single = as.display[c.Single]
 		}
-		e.VarInt(int32(c.Single))
+		e.single(c.Single)
 	case len(c.Words) != as.cells/64*int(c.Bits):
 		e.Fail(fmt.Errorf("%d words of %d bits for %d cells", len(c.Words), c.Bits, as.cells))
 	case c.Bits == 16:
+		if as.display != nil && as.uniformDirect(c.Words) {
+			e.single(as.display[uint16(c.Words[0])])
+			return
+		}
 		// Clients find out the width themselves, but a small number here would announce a palette.
 		e.U8(max(as.direct, as.widest+1))
 		e.direct(c.Words, as)
@@ -145,8 +148,7 @@ func (e *Encoder) cells(c Cells, as *container) {
 		e.Fail(fmt.Errorf("a palette of %d bits, supported are %d to %d", c.Bits, as.narrowest, as.widest))
 	case as.display != nil && len(c.Palette) > 1 && as.uniform(c.Palette):
 		// All states look the same. Omit the palette and its 4096 indices.
-		e.U8(0)
-		e.VarInt(int32(as.display[c.Palette[0]]))
+		e.single(as.display[c.Palette[0]])
 	default:
 		e.U8(c.Bits)
 		e.VarInt(int32(len(c.Palette)))
@@ -158,6 +160,28 @@ func (e *Encoder) cells(c Cells, as *container) {
 		}
 		e.Words(c.Words)
 	}
+}
+
+func (e *Encoder) single(id uint16) {
+	e.U8(0)
+	e.VarInt(int32(id))
+}
+
+// A direct section has no palette to check. Compare the two ends first to
+// avoid scanning most mixed sections twice, then check four cells at a time.
+func (as *container) uniformDirect(words []uint64) bool {
+	display := as.display
+	same := uint64(display[uint16(words[0])]) * 0x0001000100010001
+	last := len(words) - 1
+	if mappedWord(words[last], display, 16) != same {
+		return false
+	}
+	for _, w := range words[:last] {
+		if w != same && mappedWord(w, display, 16) != same {
+			return false
+		}
+	}
+	return true
 }
 
 func (as *container) uniform(palette []uint16) bool {
