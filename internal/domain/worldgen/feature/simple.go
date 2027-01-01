@@ -54,7 +54,7 @@ func (f *simpleBlock) Place(a *Area, r random.Source, x, y, z int32) bool {
 		a.Set(x, y, z, s)
 	}
 	if f.tick {
-		a.Later(x, y, z, false, a.Block(s), 1)
+		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	return true
 }
