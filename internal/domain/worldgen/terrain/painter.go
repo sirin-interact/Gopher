@@ -137,7 +137,12 @@ func (p *painter) column(cx, cz, x, z int32, height, level *[256]int32) {
 	p.steep = h(x, z+1) >= h(x, z-1)+4 || h(x-1, z) >= h(x+1, z)+4
 	d := float64(p.surface.Get(float64(p.x), 0, float64(p.z)))
 	p.dice = p.columns.Place(p.x, 0, p.z)
-	p.depth = int32(float64(d*2.75) + 3 + float64(p.dice.Double()*0.25))
+	more := float64(p.dice.Double() * 0.25)
+	depth := float64(d*2.75) + 3 + more
+	if p.w.unsure(depth, 2.75*nearNoise) {
+		depth = float64(p.surface.Precise(float64(p.x), 0, float64(p.z))*2.75) + 3 + more
+	}
+	p.depth = int32(depth)
 	p.level = level[z<<4|x] + p.depth - 8
 	if p.floor = p.w.Bottom; !p.sides[0].asks {
 		p.floor = max(p.floor, p.level)

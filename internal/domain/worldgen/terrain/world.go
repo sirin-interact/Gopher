@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -36,8 +37,10 @@ type World struct {
 	Surface *density.Function    // the height below which the rules of the surface do not hold
 	Climate [6]*density.Function // temperature, vegetation, continents, erosion, depth, ridges
 
-	precise density.Precise // Ground with doubles, or nil for a version that has none. It decides
-	near    float32         // where Ground is not farther from 0 than this
+	// The same with doubles for the versions that compute with them, or nil. They decide where the usual value is too close to a limit.
+	Precise [6]density.Precise // of Climate
+	precise density.Precise    // of Ground
+	near    float32            // how close to 0 Ground has to be for that
 
 	files    Files
 	palette  Palette
@@ -101,6 +104,11 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 		if w.precise, err = w.Builder.Precise(s.Router["final_density"]); err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
+		for i, name := range [6]string{"temperature", "vegetation", "continents", "erosion", "depth", "ridges"} {
+			if w.Precise[i], err = w.Builder.Precise(s.Router[name]); err != nil {
+				return nil, fmt.Errorf("%s: %s: %w", id, name, err)
+			}
+		}
 		w.near = nearGround
 	}
 	return w, nil
@@ -108,6 +116,15 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 
 // nearGround is so much more than what rounding changes in the density of the ground, which is below 1e-6, that the rest is sure.
 const nearGround = 2e-5
+
+// nearNoise is the same for a single noise, which rounding changes by less than 2e-6.
+const nearNoise = 1e-5
+
+// unsure reports whether a number of which only the whole part counts has to be computed again with doubles, because it is closer to the next one than what rounding
+// may change.
+func (w *World) unsure(v, rounding float64) bool {
+	return w.near > 0 && math.Abs(v-math.Round(v)) < rounding
+}
 
 // state reads a block state, which is a name or an object with the name and the properties.
 func (w *World) state(data json.RawMessage) (uint16, error) {

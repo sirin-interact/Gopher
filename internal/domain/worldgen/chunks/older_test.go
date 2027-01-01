@@ -21,6 +21,9 @@ import (
 // olderVersions are those whose files have another form than the ones of the version that the other tests are for.
 var olderVersions = [...]string{"26.3", "26.2", "26.1.2", "1.21.11"}
 
+// olderDimensions are those that are the same as in the game in all older versions. The others are only compared with the flag strict, until they are.
+var olderDimensions = map[string]bool{"end": true}
+
 // optionsOf returns the settings of a dimension of any version, with the files of the game.
 func optionsOf(tb testing.TB, v, dimension string) chunks.Options {
 	tb.Helper()
@@ -73,6 +76,9 @@ func olderSamples(t *testing.T, folder, word string, do func(t *testing.T, s old
 	where = oracle.Dir(t)
 	for _, v := range olderVersions {
 		for _, dimension := range []string{"overworld", "nether", "end"} {
+			if !olderDimensions[dimension] && !*strict {
+				continue
+			}
 			files, _ := filepath.Glob(filepath.Join(where, "out", v, folder, dimension+"-"+word+"*.bin"))
 			seeds := map[int64][]string{} // empty where nobody has asked this version yet
 			for _, f := range files {

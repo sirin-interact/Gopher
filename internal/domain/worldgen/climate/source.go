@@ -1,6 +1,7 @@
 package climate
 
 import (
+	"math"
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -29,6 +30,7 @@ func Size(height int32) int { return wide * wide * int(height>>2) }
 // Points finds biomes by six numbers of the climate.
 type Points struct {
 	Functions [6]*density.Function // temperature, vegetation, continents, erosion, depth, ridges
+	Precise   [6]density.Precise   // the same with doubles, for versions that compute with them, or nil
 	Tree      *Tree
 	Biomes    []uint16 // of the points of the tree
 
@@ -48,9 +50,29 @@ func NewPoints(functions [6]*density.Function, points []Point, biomes []uint16) 
 func (p *Points) At(x, y, z int32) uint16 {
 	var t [6]int64
 	for i, f := range p.Functions {
-		t[i] = int64(f.At(x<<2, y<<2, z<<2) * 10000)
+		v := noise.Volume{X: x << 2, Y: y << 2, Z: z << 2, SX: 1, SY: 1, SZ: 1}
+		one := [1]float32{f.At(v.X, v.Y, v.Z)}
+		p.settle(i, &v, one[:])
+		t[i] = int64(one[0] * 10000)
 	}
 	return p.Biomes[p.Tree.Find(&t, -1)]
+}
+
+// nearWhole is so much more than what rounding changes in a number of the climate times 10000 that the rest is sure. Only the whole part of that counts.
+const nearWhole = 0.05
+
+// settle computes those values of a part of the climate again with doubles that are next to a whole number.
+func (p *Points) settle(part int, v *noise.Volume, values []float32) {
+	precise := p.Precise[part]
+	if precise == nil {
+		return
+	}
+	for i, one := range values {
+		if all := float64(one) * 10000; math.Abs(all-math.Round(all)) < nearWhole {
+			column, y := int32(i)/v.SY, int32(i)%v.SY
+			values[i] = float32(precise(v.X+column/v.SZ*v.DX, v.Y+y*v.DY, v.Z+column%v.SZ*v.DZ))
+		}
+	}
 }
 
 // Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
@@ -69,6 +91,7 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 		}
 		values[i] = c.Take(w.Len())
 		f.Fill(c, *w, values[i])
+		p.settle(i, w, values[i])
 	}
 	s := p.searches.Get().(*search)
 	if columns {
@@ -79,6 +102,7 @@ func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []u
 				c.Give(values[i])
 				values[i] = c.Take(v.Len())
 				f.Fill(c, v, values[i])
+				p.settle(i, &v, values[i])
 			}
 		}
 		s.cells(p.Tree, &values, &v)

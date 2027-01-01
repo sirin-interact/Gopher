@@ -382,7 +382,11 @@ func (c *stoneDepth) holds(p *painter) bool {
 		most += p.depth
 	}
 	if c.secondary != 0 {
-		most += int32((float64(p.secondary) + 1) / 2 * c.secondary)
+		more := (float64(p.secondary) + 1) / 2 * c.secondary
+		if p.w.unsure(more, c.secondary*nearNoise) {
+			more = (p.Rules.secondary.Precise(float64(p.x), 0, float64(p.z)) + 1) / 2 * c.secondary
+		}
+		most += int32(more)
 	}
 	if c.ceiling {
 		if p.below > most {
@@ -433,10 +437,16 @@ type threshold struct {
 
 func (c *threshold) holds(p *painter) bool {
 	p.only(p.y)
-	return c.has(c.n.Get(float64(p.x), float64(p.y), float64(p.z)))
+	return c.has(p.w, float64(p.x), float64(p.y), float64(p.z))
 }
 
-func (c *threshold) has(v float32) bool { return float64(v) >= c.low && float64(v) <= c.high }
+func (c *threshold) has(w *World, x, y, z float64) bool {
+	v := float64(c.n.Get(x, y, z))
+	if w.near > 0 && (math.Abs(v-c.low) < nearNoise || math.Abs(v-c.high) < nearNoise) {
+		v = c.n.Precise(x, y, z)
+	}
+	return v >= c.low && v <= c.high
+}
 
 // columnThreshold asks its noise once for a column.
 type columnThreshold struct {
@@ -448,7 +458,7 @@ func (c *columnThreshold) holds(p *painter) bool {
 	k := &p.slots[c.slot]
 	if *k == 0 {
 		*k = 1
-		if c.has(c.n.Get(float64(p.x), 0, float64(p.z))) {
+		if c.has(p.w, float64(p.x), 0, float64(p.z)) {
 			*k = 2
 		}
 	}

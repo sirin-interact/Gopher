@@ -271,13 +271,19 @@ func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
 	case "overworld", "nether":
 		list := o.Data.Climates[preset]
 		points := make([]climate.Point, len(list))
+		ends := int64(0) // the end of a span does not belong to it, but before 26.4 it did
+		if older.Is(o.Files) {
+			ends = 1
+		}
 		for i, c := range list {
 			for k := range c.Min {
-				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])
+				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])+ends
 			}
 			points[i].Min[6], points[i].Max[6] = int64(c.Offset), int64(c.Offset)
 		}
-		return climate.NewPoints(w.Climate, points, all), used, nil
+		found := climate.NewPoints(w.Climate, points, all)
+		found.Precise = w.Precise
+		return found, used, nil
 	case "the_end":
 		id := func(name string) uint16 { return uint16(o.Data.Reg[biomes].ID(key.Key(name))) }
 		e := &climate.End{
