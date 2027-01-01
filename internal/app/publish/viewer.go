@@ -61,6 +61,8 @@ type Viewer struct {
 	early           int // chunks that were sent without a batch
 	awake           bool
 	acknowledge     int32
+	held            int32       // what to acknowledge once passed says so
+	passed          func() bool // nil while nothing is held
 	centered        bool
 
 	heard   uint64 // number of the next shared frame
@@ -183,7 +185,7 @@ func (v *Viewer) Answered(rate float32) {
 	}
 }
 
-// Acknowledge confirms block changes of the client up to seq, once the blocks of this tick were sent.
+// Acknowledge confirms block changes of the client up to seq, once it has the blocks of this tick.
 func (v *Viewer) Acknowledge(seq int32) { v.acknowledge = max(v.acknowledge, seq) }
 
 // Hide takes an entity out of the viewer's sight until Show is called, also when it leaves and comes back.
@@ -367,12 +369,35 @@ func (w *worker) serve(v *Viewer) {
 	}
 	clear(w.fresh)
 	w.locate(v)
-	if v.acknowledge != noAck {
-		w.ack = out.BlockAck{Seq: v.acknowledge}
-		w.out = w.append(w.out, &w.ack)
-		v.acknowledge = noAck
-	}
+	w.confirm(v)
 	w.flush(v)
+}
+
+// confirm ends what the client shows in advance. It would show the old blocks again for a moment if this overtook the new ones, which
+// plugins may hold back. So behind plugins it waits for a later tick.
+func (w *worker) confirm(v *Viewer) {
+	if v.passed != nil && v.passed() {
+		w.acknowledge(v.held)
+		v.passed = nil
+	}
+	if v.acknowledge == noAck || v.passed != nil {
+		return
+	}
+	seq := v.acknowledge
+	v.acknowledge = noAck
+	if l, ok := v.link.(port.Detour); ok {
+		w.flush(v)
+		if v.passed = l.Trail(); v.passed != nil {
+			v.held = seq
+			return
+		}
+	}
+	w.acknowledge(seq)
+}
+
+func (w *worker) acknowledge(seq int32) {
+	w.ack = out.BlockAck{Seq: seq}
+	w.out = w.append(w.out, &w.ack)
 }
 
 func (w *worker) sounds(v *Viewer, list []nearby) {

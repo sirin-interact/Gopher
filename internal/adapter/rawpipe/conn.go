@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
@@ -26,6 +27,7 @@ const (
 
 const (
 	legacyWait   = 200 * time.Millisecond
+	holdTime     = 25 * time.Millisecond // for plugins that work on a packet on another thread and send it again
 	retireLimit  = time.Second
 	statusIntent = 1
 )
@@ -370,6 +372,19 @@ func (c *Conn) Eager() bool {
 	return c.way != direct
 }
 
+// Trail returns nil while the packets pass no plugin. Otherwise passed reports whether the plugins have got everything so far and had
+// the time to send what they hold back.
+func (c *Conn) Trail() (passed func() bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.way == direct {
+		return nil
+	}
+	done := new(atomic.Bool)
+	c.mark(mark{kind: trailEnd, done: done})
+	return done.Load
+}
+
 // Playing says who has joined and where frames of plugins go. pour writes all that is queued and then calls its argument.
 func (c *Conn) Playing(player [16]byte, inject func(frame []byte), pour func(then func())) {
 	c.reading.Lock()
@@ -448,6 +463,7 @@ type mark struct {
 	value  int32
 	ticket uint64 // until this mark the host may echo this frame
 	chunk  *buf.Frame
+	done   *atomic.Bool // of a trail
 }
 
 func (c *Conn) apply(m mark) {
@@ -461,6 +477,8 @@ func (c *Conn) apply(m mark) {
 		c.hub.flow.add(c, -int(m.value))
 	case inputEnd:
 		c.in.fail(c.ended)
+	case trailEnd:
+		time.AfterFunc(holdTime, func() { m.done.Store(true) })
 	default:
 		c.out.add(m.kind, binary.LittleEndian.AppendUint32(nil, uint32(m.value)))
 	}

@@ -59,6 +59,13 @@ type Steady interface {
 	Keep() (release func(), gone <-chan struct{})
 }
 
+// Detour is a Link that may lead through plugins, which hold some packets back for a moment while others overtake them.
+type Detour interface {
+	// Trail returns nil while no plugin is in the way. Otherwise passed reports whether everything that was queued before the call
+	// has had the time to get through. Any goroutine may call it.
+	Trail() (passed func() bool)
+}
+
 // ChunkLink can also take one shared PLAY chunk with the exact unframed
 // packet that produced it (nil on a cache hit). Both are borrowed for the call.
 type ChunkLink interface {
