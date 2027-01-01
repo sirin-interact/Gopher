@@ -77,6 +77,7 @@ type site struct {
 	directory  *auth.Directory  // of the service with the accounts
 	chatKeys   *auth.Keys       // nil when nobody has an account
 	game       *game.Game       // belongs to the tick goroutine
+	manager    *managed         // nil when nobody wants it
 	running    atomic.Bool      // ticks have begun
 	returns    atomic.Bool      // somebody asked for a restart
 	ends       atomic.Bool      // the system wants this process to end, whatever anybody has asked for
@@ -170,6 +171,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			if err := s.readData(); err != nil {
 				return err
 			}
+			s.manager = s.listenManager()
 			return s.takeOver(ctx)
 		}},
 		Assemble: s.assemble,
@@ -183,6 +185,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		o.Host = s.host
 		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, packed) })
 	}
+	defer func() { s.manager.end() }()
 	s.server = server.New(o)
 	quit := make(chan struct{})
 	defer close(quit)

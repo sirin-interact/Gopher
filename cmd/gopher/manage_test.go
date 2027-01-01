@@ -75,6 +75,15 @@ func (p *panel) call(method, params string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(p.reads(`"id":7,`), `{"jsonrpc":"2.0","id":7,`), "}")
 }
 
+func TestPanelComesBeforeTheServer(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, k *kit) {
+		r := k.launch(t, k.folder(t, "management-server-enabled=true\nmanagement-server-tls-enabled=false\nmanagement-server-secret="+strings.Repeat("x", 40)+"\n"))
+		_, addr, _ := strings.Cut(r.says("The management server listens on ws://"), "ws://")
+		newPanel(t, strings.TrimSpace(addr), strings.Repeat("x", 40)).reads("notification/server/started")
+		r.expect(ready, startLimit)
+	})
+}
+
 // TestPanel manages a server over the protocol of the game while somebody plays.
 func TestPanel(t *testing.T) {
 	oldestAndNewest(t, func(t *testing.T, k *kit) {
