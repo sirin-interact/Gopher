@@ -8,6 +8,8 @@ import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.Collection;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class OfficialTest {
@@ -40,6 +42,26 @@ class OfficialTest {
         assertSame(first, Official.field(first, "number").getDeclaringClass());
         assertSame(second, Official.field(second, "number").getDeclaringClass());
         assertSame(Official.field(first, "number"), Official.field(first, "number"));
+    }
+
+    @Test
+    void newHoldersKeepAnyTagsThePluginBound() {
+        class Holder {
+            Set<String> tags;
+
+            void bindTags(Collection<String> values) {
+                tags = Set.copyOf(values);
+            }
+        }
+        record Entry(Holder builtInRegistryHolder) {}
+        Holder holder = new Holder();
+        Entry entry = new Entry(holder);
+        assertSame(holder, OfficialData.bindTags(entry));
+        assertEquals(Set.of(), holder.tags);
+        Set<String> bound = Set.of("example:tools");
+        holder.tags = bound;
+        OfficialData.bindTags(entry);
+        assertSame(bound, holder.tags);
     }
 
     private static final class Overloads {

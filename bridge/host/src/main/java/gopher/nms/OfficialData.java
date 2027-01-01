@@ -58,16 +58,26 @@ final class OfficialData {
         }
     }
 
-    /** Since 26.1 items defer their components until the registries are ready. Run only
+    /** New entries missed the initial tag load. Other engines can enumerate their tags
+     * as soon as plugins load. Leave any tags already bound by the bootstrapper alone. */
+    static Object bindTags(Object entry) {
+        Object holder = call(entry, "builtInRegistryHolder");
+        if (Official.get(holder, "tags") == null) {
+            call(holder, "bindTags", List.of());
+        }
+        return holder;
+    }
+
+    /** Since 26.1 items also defer their components until the registries are ready. Run only
      * the new initializers, without replacing vanilla defaults or a plugin's own binding. */
     void bindItems(Object items, int first, int count) {
-        if (initializers < 0 || first == count) {
+        if (first == count) {
             return;
         }
         Set<Object> pending = new HashSet<>();
         for (int id = first; id < count; id++) {
-            Object holder = call(call(items, "byId", id), "builtInRegistryHolder");
-            if (!(boolean) call(holder, "areComponentsBound")) {
+            Object holder = bindTags(call(items, "byId", id));
+            if (initializers >= 0 && !(boolean) call(holder, "areComponentsBound")) {
                 pending.add(call(holder, "key"));
             }
         }

@@ -48,6 +48,7 @@ public record BuiltIns(List<AddedBlock> blocks, List<AddedItem> items) {
         int next = states;
         for (int id = blocks; id < blockCount; id++) {
             Object block = entry(blockTable, id);
+            OfficialData.bindTags(block);
             String name = nameOf(blockTable, block);
             Object definition = call(block, "getStateDefinition");
             List<?> all = (List<?>) call(definition, "getPossibleStates");

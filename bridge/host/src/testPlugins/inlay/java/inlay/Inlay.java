@@ -3,6 +3,7 @@ package inlay;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Material;
@@ -24,12 +25,33 @@ public final class Inlay extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
+        try {
+            checkTags("ITEM", "wand");
+            checkTags("ITEM", "pillar");
+            checkTags("BLOCK", "pillar");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
         RegistryAccess access = RegistryAccess.registryAccess();
         pillar = access.getRegistry(RegistryKey.BLOCK).getOrThrow(new NamespacedKey("inlay", "pillar"));
         wand = access.getRegistry(RegistryKey.ITEM).getOrThrow(new NamespacedKey("inlay", "wand"));
         getLogger().info("CHECK types=" + pillar.getItemType().getBlockType().key() + " " + wand.key()
                 + " limit=" + wand.getMaxStackSize());
         Bukkit.getPluginManager().registerEvents(this, this);
+    }
+
+    /** Like a second item engine, enumerate the tags of new entries before the first player joins. */
+    private static void checkTags(String registry, String path) throws ReflectiveOperationException {
+        Class<?> registries = Class.forName("net.minecraft.core.registries.BuiltInRegistries");
+        Class<?> identifier = Class.forName("net.minecraft.resources.Identifier");
+        Object key = identifier.getMethod("fromNamespaceAndPath", String.class, String.class).invoke(null, "inlay", path);
+        Object table = registries.getField(registry).get(null);
+        Object entry = table.getClass().getMethod("getValue", identifier).invoke(table, key);
+        Object holder = entry.getClass().getMethod("builtInRegistryHolder").invoke(entry);
+        var tags = (Stream<?>) holder.getClass().getMethod("tags").invoke(holder);
+        if (tags.findAny().isPresent()) {
+            throw new AssertionError("unexpected tag on " + registry + " " + key);
+        }
     }
 
     @EventHandler
