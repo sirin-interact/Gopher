@@ -1,0 +1,7 @@
+name: TicketsPlugin
+version: "1.0"
+main: tickets.TicketsPlugin
+api-version: "1.21"
+commands:
+  tickets:
+    description: Observe compressed frames of one player

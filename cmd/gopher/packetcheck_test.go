@@ -126,9 +126,12 @@ func TestPacketCallbacks(t *testing.T) {
 // to cancellation and duplication, mutate in place, through a slice and an
 // NIO view. H is retained across another packet before being emitted at Z.
 func TestPacketFrameTickets(t *testing.T) {
-	e := snooping(t, newest(), "", "")
+	k := *endToEnd(t, newest())
+	k.args = hostOptions
+	dir := k.pluginFolder(t, "difficulty=peaceful\n", testPlugin(t, "tickets"))
+	e := &insider{running: k.start(t, dir)}
 	e.begin()
-	e.command("snoop tickets Alice")
+	e.command("tickets Alice")
 	e.says("Frame check ready")
 	const prefix = "frame-check-"
 	const input = "AAMSNDCHBZ"
@@ -145,7 +148,7 @@ func TestPacketFrameTickets(t *testing.T) {
 	if alice != "AAXYWDDBHZ" || bob != input {
 		t.Fatalf("compressed markers: Alice %q, Bob %q", alice, bob)
 	}
-	e.checkPacketPaths("Snoop")
+	e.checkPacketPaths("Tickets")
 }
 
 func (e *insider) checkPacketPaths(plugin string) {
@@ -156,7 +159,7 @@ func (e *insider) checkPacketPaths(plugin string) {
 		e.Fatalf("missing packet counters for %s: %v", plugin, err)
 	}
 	e.Logf("%s: %s", plugin, text)
-	if plugin == "Snoop" && (frames < 10 || unchanged < 5) {
+	if plugin == "Tickets" && (frames < 10 || unchanged < 5) {
 		e.Errorf("expected compressed offers and unchanged echoes, got %s", text)
 	}
 	if plugin == "ProtocolLib" && (out == 0 || unopened == 0) {
