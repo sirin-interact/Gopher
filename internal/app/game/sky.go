@@ -93,7 +93,7 @@ func (g *Game) turnWeather(l *land) {
 	}
 	wet, dark := s.wet, s.dark
 	s.wet, s.dark = towards(wet, s.raining), towards(dark, s.thundering)
-	s.darkness = darknessAt(heavens{g}.DayTime(l.level), s.wet, s.dark)
+	s.darkness = g.darkness(l.level)
 	switch {
 	case wet == 0 && s.wet > 0:
 		g.publisher.Everywhere(l.level, &out.Event{Code: eventRain})

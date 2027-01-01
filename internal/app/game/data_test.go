@@ -59,6 +59,9 @@ func testData(more ...map[string]string) *registry.Data {
 		"assets/minecraft/lang/en_us.json":                   lang,
 		"data/minecraft/loot_table/blocks/stone.json":        `{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stone"}]}]}`,
 		"data/minecraft/worldgen/noise_settings/nether.json": `{"sea_level":32}`,
+		"data/minecraft/dimension_type/overworld.json":       `{"timelines":["minecraft:day"]}`,
+		"data/minecraft/timeline/day.json": `{"period_ticks":24000,"tracks":{"minecraft:gameplay/sky_light_level":{"modifier":"multiply",
+			"keyframes":[{"ticks":133,"value":1},{"ticks":11867,"value":1},{"ticks":13670,"value":0.26666668},{"ticks":22330,"value":0.26666668}]}}}`,
 	}
 	for _, list := range more {
 		maps.Copy(files, list)
