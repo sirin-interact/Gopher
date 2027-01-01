@@ -261,6 +261,14 @@ func (b *tenant) openVault(limit time.Duration) (open bool) {
 	return false
 }
 
+// gift gives those who will entrust something to a plugin what they need for it, as most things lie around somewhere after a while.
+func (e *estate) gift() {
+	e.Helper()
+	for i := range estateBots {
+		e.command(fmt.Sprintf("minecraft:give Bot%d %s", i%(estateBots/2), dataOf(e.number())))
+	}
+}
+
 // entrust has half of the players put what they have into inventories of a plugin and keep these open. It returns how much is in there.
 func (e *estate) entrust() (things int) {
 	e.Helper()
@@ -678,6 +686,7 @@ func testPluginsFall(t *testing.T, version string, ruins []ruin) {
 		} else {
 			e.enter(false)
 		}
+		e.gift()
 		e.rest()
 		now := e.count(dir)
 		e.goOn()
@@ -734,6 +743,7 @@ func testPluginsFallAtTheEdges(t *testing.T, version string) {
 		if i == 0 {
 			e.build()
 		}
+		e.gift()
 		e.rest()
 		now := e.count(dir)
 		e.goOn()
