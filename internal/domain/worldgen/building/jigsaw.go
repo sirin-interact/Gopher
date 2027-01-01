@@ -462,7 +462,7 @@ func (g *growth) tries(k *seam, e *element, s *posed) bool {
 	for i := range s.joints {
 		o := &s.joints[i]
 		ok := false
-		if k.joint.takesAt(o) {
+		if k.joint.takesAt(o) && g.reaches(k, s, o) {
 			box := g.box(k, e, s, o)
 			ok = g.rooms[k.room].fits(&box)
 			any = any || ok
@@ -470,6 +470,13 @@ func (g *growth) tries(k *seam, e *element, s *posed) bool {
 		g.fit = append(g.fit, ok)
 	}
 	return any
+}
+
+// reaches reports whether a piece would stay in its room to the sides. Nobody has to ask for the height of the land, which costs more than all else,
+// for one that would not.
+func (g *growth) reaches(k *seam, s *posed, o *joint) bool {
+	in, x, z := &g.rooms[k.room].box, k.to.X-o.at.X, k.to.Z-o.at.Z
+	return s.box.X0+x >= in.X0 && s.box.X1+x <= in.X1 && s.box.Z0+z >= in.Z0 && s.box.Z1+z <= in.Z1
 }
 
 // corner returns where an element comes with one of its joints at a seam. Two pieces that keep their heights meet at their joints. Else the

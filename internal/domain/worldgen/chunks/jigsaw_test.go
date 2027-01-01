@@ -168,10 +168,11 @@ func TestJigsawSeeds(t *testing.T) {
 	}
 }
 
-// BenchmarkJigsaws measures how long it takes to find the pieces of one structure, with what it asks about the land.
+// BenchmarkJigsaws measures how long it takes to find the pieces of one structure, with what it asks about the land, each by a maker that has
+// seen nothing of the land before.
 func BenchmarkJigsaws(b *testing.B) {
 	data(b)
-	for _, k := range []string{"overworld-village_plains", "overworld-trial_chambers", "overworld-ancient_city", "nether-bastion_remnant"} {
+	for _, k := range []string{"overworld-village_plains", "overworld-village_snowy", "overworld-trial_chambers", "overworld-ancient_city", "nether-bastion_remnant"} {
 		b.Run(k, func(b *testing.B) {
 			dimension, id, _ := strings.Cut(k, "-")
 			o := options(b, dimension, "bare")
@@ -183,9 +184,11 @@ func BenchmarkJigsaws(b *testing.B) {
 				}
 			}
 			var m *chunks.Maker
+			var spent uint64
+			n := 0
 			b.ReportAllocs()
-			for i := 0; b.Loop(); i++ {
-				if i%len(at) == 0 { // a generator keeps the structures that it has found
+			for b.Loop() {
+				if n%len(at) == 0 { // a generator keeps the structures that it has found
 					b.StopTimer()
 					g, err := chunks.New(o)
 					if err != nil {
@@ -196,9 +199,62 @@ func BenchmarkJigsaws(b *testing.B) {
 					}
 					b.StartTimer()
 				}
-				m.Starts(at[i%len(at)][0], at[i%len(at)][1])
+				before := cycles()
+				m.Starts(at[n%len(at)][0], at[n%len(at)][1])
+				spent += cycles() - before
+				n++
+			}
+			if spent > 0 {
+				b.ReportMetric(float64(spent)/float64(n)/1e6, "Mcycles/op")
 			}
 		})
+	}
+}
+
+// BenchmarkVillageGround measures what the first player at a village waits for: its pieces, and the ground of all chunks that they touch.
+func BenchmarkVillageGround(b *testing.B) {
+	o := options(b, "overworld", "bare")
+	o.Structures = setsOf(b, "village_plains")
+	g, err := chunks.New(o)
+	if err != nil {
+		b.Fatal(err)
+	}
+	var at [][2]int32
+	for _, s := range starts["overworld"]() {
+		if s.id == "minecraft:village_plains" {
+			at = append(at, [2]int32{s.x, s.z})
+		}
+	}
+	var spent uint64
+	n, made := 0, 0
+	for b.Loop() {
+		b.StopTimer()
+		if n%len(at) == 0 {
+			if g, err = chunks.New(o); err != nil {
+				b.Fatal(err)
+			}
+		}
+		m, err := g.NewMaker()
+		if err != nil {
+			b.Fatal(err)
+		}
+		x, z := at[n%len(at)][0], at[n%len(at)][1]
+		n++
+		b.StartTimer()
+		before := cycles()
+		for _, s := range m.Starts(x, z) {
+			for i := s.Box.X0 >> 4; i <= s.Box.X1>>4; i++ {
+				for k := s.Box.Z0 >> 4; k <= s.Box.Z1>>4; k++ {
+					m.Ground(i, k)
+					made++
+				}
+			}
+		}
+		spent += cycles() - before
+	}
+	b.ReportMetric(float64(made)/float64(n), "chunks")
+	if spent > 0 {
+		b.ReportMetric(float64(spent)/float64(n)/1e6, "Mcycles/op")
 	}
 }
 
