@@ -87,13 +87,13 @@ func (g bodies) Approach(at session.Place, done func()) {
 	g.within(g.limits.arrival, func(done func(error)) { g.chunks.Request(at.Level, entity.ChunkAt(at.Pos), true, done) }, func(error) { done() })
 }
 
-// reachHome calls done once the land around the bed or anchor of a player is there or cannot be had. A home without land is forgotten.
+// reachHome calls done once the land around the home of a player is there or cannot be had. A bed or an anchor without land is forgotten.
 func (g *Game) reachHome(p *entities.Player, done func(error)) {
 	home := p.Home
 	if home != nil {
 		for l := range g.all() {
 			if l.dim.Key == home.Dim && l.level != nil {
-				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), false, done) }, func(err error) {
+				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), home.Forced, done) }, func(err error) {
 					if errors.Is(err, chunks.ErrAbsent) && p.Home == home {
 						g.entities.SetHome(p, nil, entities.HomeIsGone)
 					}
