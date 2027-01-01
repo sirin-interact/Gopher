@@ -156,10 +156,12 @@ func evokerRaisesArms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if r := s.roomOf(e); !s.env.Listener.Casting(e, uint8(p.code)) || !s.still(r, e, m) {
 		return
 	}
-	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts-1 // this tick is one of them
 	if p == &evokerDyes {
 		x.wool = d.other
+	} else if x.spell == &evokerDyes { // it has just ended
+		x.wool = 0
 	}
+	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts-1 // this tick is one of them
 	x.show(s, e)
 	s.play(e, p.sound, 1, 1, true)
 }
@@ -169,7 +171,7 @@ func evokerRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		if x.spell == &evokerDyes {
 			x.wool = 0
 		}
-		x.spell = nil
+		x.spell, x.warm = nil, 0 // or warm would run out without a spell once data raises its arms again
 		x.show(s, e)
 	}
 }

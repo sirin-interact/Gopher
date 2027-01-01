@@ -111,6 +111,11 @@ func TestPluginsAskSniffers(t *testing.T) {
 	equal(t, "places without one of them", len(list), snifferKnows-1)
 	equal(t, "the oldest then", list[0].Pos.X, int32(2))
 	equal(t, "the newest", list[len(list)-1].Pos.X, int32(4))
+	e.Extra = b.Save(e) // as if it came from a file
+	for _, at := range list {
+		Explore(e, at, false)
+	}
+	equal(t, "a file names places that it has forgotten", farmMemory(b.Save(e), snifferExplored) == nil, true)
 }
 
 func TestPluginsServeWitches(t *testing.T) {
@@ -179,6 +184,35 @@ func TestPluginsShowSheepToEvokers(t *testing.T) {
 	x.spell, x.about, x.wool = &evokerDyes, sheep.ID, sheep.ID
 	b.SetWool(e, nil)
 	equal(t, "its spell is about nobody", x.about, entity.ID(0))
+
+	// The next spell may begin before it has put its arms down.
+	fangs := func() {
+		x.Ticks = 0
+		evokerRaisesArms(b.Entities, e, m, &deed{other: pig.ID, n: float32(evokerFangs.code)})
+		equal(t, "casts", x.spell, &evokerFangs)
+	}
+	x.wool = sheep.ID
+	fangs()
+	equal(t, "has one that it has dyed", b.WoolOf(e) == nil, true)
+	b.SetWool(e, sheep)
+	fangs()
+	equal(t, "has one for later", b.WoolOf(e), sheep)
+}
+
+// TestSpellsCutShort lets other data end a spell before it works, and raise the arms of an evoker again later.
+func TestSpellsCutShort(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, m := b.put("zombie", 0.5, 64, 0.5)
+	x := &Caster{spell: &evokerDyes, warm: 5}
+	m.Nature = x
+	evokerRests(b.Entities, e, m, nil)
+	w := &b.workers[0]
+	w.enter(b.Entities, b.rooms[0])
+	x.Ticks, m.deeds = 20, nil
+	for range 10 {
+		evokerActs(&thought{w: w, e: e, m: m, b: &e.Body})
+	}
+	equal(t, "deeds without a spell", len(m.deeds), 0)
 }
 
 func TestPluginsKeepSlimesWhereTheyAre(t *testing.T) {
