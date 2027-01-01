@@ -6,10 +6,12 @@ import gopher.live.Live;
 import gopher.live.boss.HostRaid;
 import gopher.live.boss.WorldFights;
 import gopher.live.world.HostWorld;
+import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import io.papermc.paper.entity.SchoolableFish;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.bukkit.Bukkit;
@@ -22,10 +24,14 @@ import org.bukkit.boss.BossBar;
 import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.CopperGolem;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Sheep;
 import org.bukkit.entity.ZombieVillager;
+import org.bukkit.inventory.ItemStack;
 
 /** What only few kinds of animals and monsters have, as the game saves it. */
 public final class WildTraits {
@@ -242,10 +248,114 @@ public final class WildTraits {
     }
 
     public static final class OfCreaking {
+        private static final String PROVOKE = "provoke";
+
         private OfCreaking() {}
 
         public static Location getHome(HostEntity self) {
             return place(self, "home_pos");
+        }
+
+        public static void activate(HostEntity self, Player player) {
+            self.order(PROVOKE, player.getEntityId());
+        }
+
+        public static void deactivate(HostEntity self) {
+            self.order(PROVOKE, Entities.NOBODY);
+        }
+    }
+
+    public static final class OfDolphin {
+        private static final String TREASURE = "treasure";
+
+        private OfDolphin() {}
+
+        public static Location getTreasureLocation(HostEntity self) {
+            return place(self, TREASURE);
+        }
+
+        public static void setTreasureLocation(HostEntity self, Location at) {
+            place(self, TREASURE, at);
+        }
+    }
+
+    public static final class OfSniffer {
+        private OfSniffer() {}
+
+        public static Collection<Location> getExploredLocations(HostEntity self) {
+            List<Location> places = new ArrayList<>();
+            for (Object each : Nbt.list(self.field("explored"))) {
+                places.add(Locations.toJava((Compound) each));
+            }
+            return places;
+        }
+
+        private static void explore(HostEntity self, Location at, boolean explored) {
+            self.order("explore", Locations.stored(at).with("on", Nbt.flag(explored)));
+        }
+
+        /** The API leaves out places in other worlds. */
+        public static void addExploredLocation(HostEntity self, Location at) {
+            if (self.getWorld().equals(at.getWorld())) {
+                explore(self, at, true);
+            }
+        }
+
+        public static void removeExploredLocation(HostEntity self, Location at) {
+            if (at.getWorld() != null) {
+                explore(self, at, false);
+            }
+        }
+
+        public static Location findPossibleDigLocation(HostEntity self) {
+            return self.order("findDig", Compound.EMPTY) instanceof int[] at ? BeingTraits.block(self, at) : null;
+        }
+
+        public static boolean canDig(HostEntity self) {
+            return self.did("canDig", Compound.EMPTY);
+        }
+    }
+
+    public static final class OfFrog {
+        private static final String TONGUE = "DATA_TONGUE_TARGET_ID";
+
+        private OfFrog() {}
+
+        public static Entity getTongueTarget(HostEntity self) {
+            return self.field(TONGUE) instanceof Number id ? Live.entities().byId(id.intValue()) : null;
+        }
+
+        public static void setTongueTarget(HostEntity self, Entity target) {
+            self.field(TONGUE, target == null ? Compound.EMPTY : target.getEntityId());
+        }
+    }
+
+    public static final class OfEvoker {
+        private static final String WOOL = "wool";
+
+        private OfEvoker() {}
+
+        public static Sheep getWololoTarget(HostEntity self) {
+            return Live.entities().byId(self.integer(WOOL, Entities.NOBODY)) instanceof Sheep sheep ? sheep : null;
+        }
+
+        public static void setWololoTarget(HostEntity self, Sheep sheep) {
+            self.field(WOOL, Entities.idOf(sheep));
+        }
+    }
+
+    /** Slimes and their like, which hop around unless a plugin has forbidden it. */
+    public static final class OfCube {
+        private static final String ROAMS = "roams";
+
+        private OfCube() {}
+
+        public static boolean canWander(HostEntity self) {
+            return self.flag(ROAMS, true);
+        }
+
+        public static void setWander(HostEntity self, boolean wanders) {
+            self.field(ROAMS, Nbt.flag(wanders));
         }
     }
 
@@ -482,6 +592,10 @@ public final class WildTraits {
 
         public static boolean ignite(HostEntity self, boolean always) {
             return self.did("explosive", 1);
+        }
+
+        public static boolean swallow(HostEntity self, ItemStack item) {
+            return self.did("swallow", FieldTable.stored(item));
         }
     }
 

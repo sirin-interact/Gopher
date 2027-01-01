@@ -1,11 +1,14 @@
 package plugapi
 
 import (
+	"fmt"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -36,6 +39,7 @@ var views = map[string]view{
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
 	"friction": {frictionView, setFriction},
+	"exempt":   {get: exemptView},
 	"inPeace":  {inPeaceView, setInPeace},
 	"synced":   {get: (*API).syncedView},
 	"boost":    {(*API).boostView, (*API).setBoost},
@@ -43,6 +47,14 @@ var views = map[string]view{
 	"flight":   {flightView, setFlight},
 	"wanders":  {wandersView, (*API).setWanders},
 	"drinks":   {drinksView, setDrinks},
+	"treasure": {treasureView, setTreasure},
+	"explored": {get: exploredView},
+	"wool":     {woolView, (*API).setWool},
+	"sips": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Sips(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		n, ok := v.Int32(theValue)
+		return ok && entities.SetSips(e, n)
+	}},
+	"roams": {roamsView, setRoams},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {
@@ -340,6 +352,53 @@ func setDrinks(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 	return true
 }
 
+// treasureView is the block that a dolphin leads players to.
+func treasureView(_ *API, e *entity.Entity) any { return blockForm(entities.TreasureOf(e)) }
+
+func setTreasure(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	at, ok := blockIn(v)
+	return ok && a.game.Entities.SetTreasure(e, at)
+}
+
+// exploredView is where a sniffer has dug.
+func exploredView(_ *API, e *entity.Entity) any {
+	places := entities.ExploredBy(e)
+	if len(places) == 0 {
+		return nil
+	}
+	list := nbt.NewList(nbt.CompoundKind)
+	for _, at := range places {
+		list.Append(nbt.NewCompound().Put("dimension", string(at.Dim)).Put("pos", []int32{at.Pos.X, at.Pos.Y, at.Pos.Z}))
+	}
+	return list
+}
+
+// woolView is the sheep that an evoker dyes.
+func woolView(a *API, e *entity.Entity) any {
+	if o := a.game.Entities.WoolOf(e); o != nil {
+		return idOf(o)
+	}
+	return nil
+}
+
+func (a *API) setWool(e *entity.Entity, v *nbt.Compound) bool {
+	id, ok := v.Int32(theValue)
+	o, err := a.optional(id)
+	return ok && err == nil && a.game.Entities.SetWool(e, o)
+}
+
+func roamsView(_ *API, e *entity.Entity) any {
+	if roams, ok := entities.Roams(e); ok {
+		return truth(roams)
+	}
+	return nil
+}
+
+func setRoams(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	return ok && entities.SetRoams(e, on)
+}
+
 func hungerView(_ *API, e *entity.Entity) any {
 	p := playerIn(e)
 	if p == nil {
@@ -504,6 +563,18 @@ func setFriction(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 	return ok
 }
 
+// exemptView has four numbers for the UUID of each of those for whom the opposite is true of whether a being collides with others.
+func exemptView(_ *API, e *entity.Entity) any {
+	var all []int32
+	for _, id := range entities.Exempts(e) {
+		all = append(all, id.Ints()...)
+	}
+	if all == nil {
+		return nil
+	}
+	return all
+}
+
 func inPeaceView(_ *API, e *entity.Entity) any {
 	if m, ok := e.Logic.(*entities.Mob); ok {
 		return int32(m.InPeace)
@@ -625,6 +696,16 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			return nil, err
 		}
 		return did(a.game.Entities.Spares(e, entities.Source{Type: kind, By: by}))
+	},
+	// {who, on} adds somebody to those in exempt, or takes them away.
+	"exempt": func(_ *API, e *entity.Entity, v any) (any, error) {
+		id, _ := asked(v).Get("who")
+		who, ok := entity.ReadUUID(id)
+		if !ok {
+			return nil, ErrArgument
+		}
+		on, _ := asked(v).Bool("on")
+		return did(entities.Exempt(e, who, on))
 	},
 	"pick": func(a *API, e *entity.Entity, _ any) (any, error) {
 		if st := a.game.Entities.Pick(e); !st.Empty() {
@@ -846,6 +927,52 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"roll": func(a *API, e *entity.Entity, v any) (any, error) {
 		return did(a.game.Entities.Roll(e, number(v, theValue) != 0))
 	},
+	// The number of the player whom a creaking hunts from now on, -1 to let it sleep.
+	"provoke": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		var p *entities.Player
+		if o != nil {
+			if p = playerIn(o); p == nil {
+				return nil, ErrArgument
+			}
+		}
+		return did(a.game.Entities.Provoke(e, p))
+	},
+	// {to} of something that a warden hears.
+	"disturb": func(a *API, e *entity.Entity, v any) (any, error) {
+		at, ok := spotIn(v)
+		return did(ok && a.game.Entities.Disturb(e, at))
+	},
+	// {dimension, pos, on} of a place where a sniffer has dug or not.
+	"explore": func(a *API, e *entity.Entity, v any) (any, error) {
+		at, _ := asked(v).Get("pos")
+		pos, _ := at.([]int32)
+		if len(pos) != 3 {
+			return nil, ErrArgument
+		}
+		on, _ := asked(v).Bool("on")
+		return did(entities.Explore(e, entities.Spot{Dim: key.Key(wordIn(v, "dimension")), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}}, on))
+	},
+	"canDig": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.CanDig(e)) },
+	"findDig": func(a *API, e *entity.Entity, _ any) (any, error) {
+		if at, ok := a.game.Entities.PlaceToDig(e); ok {
+			return blockForm(&at), nil
+		}
+		return nil, nil
+	},
+	// The item that a witch drinks, or nothing to stop her.
+	"drink": func(a *API, e *entity.Entity, v any) (any, error) {
+		st, err := a.stackIn(v)
+		return truth(err == nil && a.game.Entities.Serve(e, st)), err
+	},
+	// The item that a sulfur cube swallows, or nothing to take that out.
+	"swallow": func(a *API, e *entity.Entity, v any) (any, error) {
+		st, err := a.stackIn(v)
+		return truth(err == nil && a.game.Entities.Swallow(e, st)), err
+	},
 	"hop": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Hop(e); return nil, nil },
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },
 	"reel": func(a *API, e *entity.Entity, v any) (any, error) {
@@ -863,13 +990,26 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		switch e.Logic.(type) {
 		case *entities.Projectile, *entities.Bobber:
 		default:
-			return nil, ErrUnsupported
+			if !a.isBall(e) {
+				return nil, ErrUnsupported
+			}
 		}
 		o, err := a.entity(number(v, theValue))
 		if err != nil {
 			return nil, err
 		}
+		if a.isBall(e) {
+			return did(a.game.Encounters.HitBall(e, o))
+		}
 		return did(a.game.Entities.Collide(e, o))
+	},
+	// The same for whether it would hit it on its way.
+	"canHit": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.entity(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.CanHit(e, o) || a.isBall(e) && a.game.Encounters.CanHitBall(e, o))
 	},
 	"goOff": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.GoOff(e)) },
 	"save": func(a *API, e *entity.Entity, _ any) (any, error) {
@@ -890,6 +1030,19 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	},
 }
 
+// stackIn reads an item, which may be none.
+func (a *API) stackIn(v any) (item.Stack, error) {
+	c, _ := v.(*nbt.Compound)
+	if c.Len() == 0 {
+		return item.Stack{}, nil
+	}
+	st, err := a.game.Items.Decode(c)
+	if err != nil {
+		return item.Stack{}, fmt.Errorf("%w: %w", ErrArgument, err)
+	}
+	return st, nil
+}
+
 func (a *API) sessionOf(e *entity.Entity) *session.Player {
 	if e == nil {
 		return nil
@@ -900,6 +1053,11 @@ func (a *API) sessionOf(e *entity.Entity) *session.Player {
 func wordIn(v any, name string) string {
 	s, _ := asked(v).String(name)
 	return s
+}
+
+// isBall reports whether an entity is the fireball of a dragon.
+func (a *API) isBall(e *entity.Entity) bool {
+	return a.game.Encounters != nil && a.game.Encounters.IsBall(e)
 }
 
 // lie lets a being sleep at a place. A player needs a bed there, and the game has nothing to say against it when forced is set.

@@ -89,6 +89,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // logic from doing anything. friction and inPeace (whether a mob vanishes in peaceful worlds, as leavesPeace then says) take 0 for what the game does, 1 for
 // never and 2 for always. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
+// exempt has four numbers for the UUID of each of those for whom the opposite is true of what the flag collides says, and the order exempt takes {who, on}.
 // All entities have weight (the speed that they lose in a tick, also those that hover) and gills (1 for those who never drown), wolves wet and allays jukebox
 // (to which they dance). Mobs have alone (ticks without a player, which count three times for some), raiders outside (how often their raid has looked for
 // them in vain), bees stungFor (ticks) and guardians beam ({ticks, lasts}, of which ticks can be changed).
@@ -97,6 +98,10 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // Animals that a rod steers have boost ({lasts, over} in ticks, of which one can be set), bats flight (the block that they fly to), wandering traders wanders (the
 // one that they walk to) and drinks ({potion, milk}), and fish school ({leader, mates, most}). The orders joinCaravan and joinSchool of entity.order take the
 // number of the animal to follow, -1 for none, and roll 1 to roll an armadillo up and 0 to open it.
+// Dolphins that lead somebody have treasure (the block that they swim to), sniffers explored (a list of {dimension, pos}), witches sips (ticks until what they
+// drink is empty), evokers wool (the number of the sheep that they dye) and cubes roams (0 or 1, whether they hop around with nothing to do). Of the orders
+// provoke takes the number of the player whom a creaking hunts, -1 to let it sleep, disturb {to} of what a warden hears, explore {dimension, pos, on}, drink
+// and swallow an item or nothing for witches and sulfur cubes. canDig and findDig say where a sniffer could dig.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
@@ -120,7 +125,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // world.get also has fluid:x,y,z with the id, type, level, source, falling, height and flow of the fluid there, and fluid:x,y,z,id for what another one
 // would be like in that block. Entities can be asked for pushed (IGNORE or BREAK when a piston does not move them), afloat (where a boat is) and
 // caravan (the llamas ahead and behind). tridentDamage is what a trident does, because files of the game have no place for it. Of the orders in entity.order
-// hit lets a projectile hit the entity with a number from where it is, and goOff lets a thrown potion or a wind charge go off there.
+// hit lets a projectile hit the entity with a number from where it is, canHit asks whether it hits that one on its way, and goOff lets a thrown potion or a wind charge go off there.
 // Players have leftShoulder and rightShoulder (the saved form of what sits there) and the orders freeShoulder (0 or 1, it answers with the number of what flies
 // off) and mend (points of experience, it answers with those that are left). lie takes forced for a bed that the game would refuse.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), both have forced:x,z (0 or 1), world.set also has refresh (a chunk to send again, as above).

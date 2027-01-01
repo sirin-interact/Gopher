@@ -342,6 +342,8 @@ org/bukkit/boss/BossBar.setProgress(D)V
 org/bukkit/boss/BossBar.setStyle(Lorg/bukkit/boss/BarStyle;)V
 org/bukkit/boss/BossBar.setTitle(Ljava/lang/String;)V
 org/bukkit/boss/BossBar.setVisible(Z)V
+org/bukkit/entity/AbstractCubeMob.canWander()Z
+org/bukkit/entity/AbstractCubeMob.setWander(Z)V
 org/bukkit/entity/AbstractHorse.getInventory()Lorg/bukkit/inventory/AbstractHorseInventory;
 org/bukkit/entity/AbstractHorse.getVariant()Lorg/bukkit/entity/Horse$Variant;
 org/bukkit/entity/AbstractHorse.setDomestication(I)V
@@ -382,6 +384,8 @@ org/bukkit/entity/Boss.getBossBar()Lorg/bukkit/boss/BossBar;
 org/bukkit/entity/Cat.setCatType(Lorg/bukkit/entity/Cat$Type;)V
 org/bukkit/entity/Cat.setCollarColor(Lorg/bukkit/DyeColor;)V
 org/bukkit/entity/ChestedHorse.setCarryingChest(Z)V
+org/bukkit/entity/Creaking.activate(Lorg/bukkit/entity/Player;)V
+org/bukkit/entity/Creaking.deactivate()V
 org/bukkit/entity/Creeper.setExplosionRadius(I)V
 org/bukkit/entity/Creeper.setMaxFuseTicks(I)V
 org/bukkit/entity/Creeper.setPowered(Z)V
@@ -393,6 +397,8 @@ org/bukkit/entity/Display.setBillboard(Lorg/bukkit/entity/Display$Billboard;)V
 org/bukkit/entity/Display.setBrightness(Lorg/bukkit/entity/Display$Brightness;)V
 org/bukkit/entity/Display.setTransformation(Lorg/bukkit/util/Transformation;)V
 org/bukkit/entity/Display.setViewRange(F)V
+org/bukkit/entity/Dolphin.getTreasureLocation()Lorg/bukkit/Location;
+org/bukkit/entity/Dolphin.setTreasureLocation(Lorg/bukkit/Location;)V
 org/bukkit/entity/EnderCrystal.setShowingBottom(Z)V
 org/bukkit/entity/EnderDragon.setPhase(Lorg/bukkit/entity/EnderDragon$Phase;)V
 org/bukkit/entity/Enderman.setCarriedMaterial(Lorg/bukkit/material/MaterialData;)V
@@ -433,6 +439,7 @@ org/bukkit/entity/Entity.setGravity(Z)V
 org/bukkit/entity/Entity.setInvulnerable(Z)V
 org/bukkit/entity/Entity.setPersistent(Z)V
 org/bukkit/entity/Entity.setPortalCooldown(I)V
+org/bukkit/entity/Entity.setRotation(Lio/papermc/paper/math/Angle;Lio/papermc/paper/math/Angle;)V
 org/bukkit/entity/Entity.setSilent(Z)V
 org/bukkit/entity/Entity.setTicksLived(I)V
 org/bukkit/entity/Entity.setVelocity(Lorg/bukkit/util/Vector;)V
@@ -440,15 +447,21 @@ org/bukkit/entity/Entity.teleport(Lorg/bukkit/Location;)Z
 org/bukkit/entity/Entity.teleport(Lorg/bukkit/Location;Lorg/bukkit/event/player/PlayerTeleportEvent$TeleportCause;)Z
 org/bukkit/entity/Entity.teleportAsync(Lorg/bukkit/Location;Lorg/bukkit/event/player/PlayerTeleportEvent$TeleportCause;[Lio/papermc/paper/entity/TeleportFlag;)Ljava/util/concurrent/CompletableFuture;
 org/bukkit/entity/Evoker.getCurrentSpell()Lorg/bukkit/entity/Evoker$Spell;
+org/bukkit/entity/Evoker.getWololoTarget()Lorg/bukkit/entity/Sheep;
 org/bukkit/entity/Evoker.setCurrentSpell(Lorg/bukkit/entity/Evoker$Spell;)V
+org/bukkit/entity/Evoker.setWololoTarget(Lorg/bukkit/entity/Sheep;)V
 org/bukkit/entity/EvokerFangs.getOwner()Lorg/bukkit/entity/LivingEntity;
 org/bukkit/entity/ExperienceOrb.setExperience(I)V
 org/bukkit/entity/Explosive.setIsIncendiary(Z)V
 org/bukkit/entity/Explosive.setYield(F)V
+org/bukkit/entity/FallingBlock.doesAutoExpire()Z
+org/bukkit/entity/FallingBlock.shouldAutoExpire(Z)V
 org/bukkit/entity/Firework.getFireworkMeta()Lorg/bukkit/inventory/meta/FireworkMeta;
 org/bukkit/entity/Firework.setFireworkMeta(Lorg/bukkit/inventory/meta/FireworkMeta;)V
 org/bukkit/entity/Fox.setFoxType(Lorg/bukkit/entity/Fox$Type;)V
 org/bukkit/entity/Fox.setSleeping(Z)V
+org/bukkit/entity/Frog.getTongueTarget()Lorg/bukkit/entity/Entity;
+org/bukkit/entity/Frog.setTongueTarget(Lorg/bukkit/entity/Entity;)V
 org/bukkit/entity/Frog.setVariant(Lorg/bukkit/entity/Frog$Variant;)V
 org/bukkit/entity/Goat.setScreaming(Z)V
 org/bukkit/entity/Guardian.getLaserDuration()I
@@ -488,6 +501,7 @@ org/bukkit/entity/LivingEntity.addPotionEffects(Ljava/util/Collection;)Z
 org/bukkit/entity/LivingEntity.attack(Lorg/bukkit/entity/Entity;)V
 org/bukkit/entity/LivingEntity.canBreatheUnderwater()Z
 org/bukkit/entity/LivingEntity.getActivePotionEffects()Ljava/util/Collection;
+org/bukkit/entity/LivingEntity.getCollidableExemptions()Ljava/util/Set;
 org/bukkit/entity/LivingEntity.getDeathSound()Lorg/bukkit/Sound;
 org/bukkit/entity/LivingEntity.getEquipment()Lorg/bukkit/inventory/EntityEquipment;
 org/bukkit/entity/LivingEntity.getEyeHeight()D
@@ -587,6 +601,7 @@ org/bukkit/entity/Player.setPlayerListHeader(Ljava/lang/String;)V
 org/bukkit/entity/Player.setPlayerListHeaderFooter(Ljava/lang/String;Ljava/lang/String;)V
 org/bukkit/entity/Player.setPlayerTime(JZ)V
 org/bukkit/entity/Player.setPlayerWeather(Lorg/bukkit/WeatherType;)V
+org/bukkit/entity/Player.setRotation(Lio/papermc/paper/math/Angle;Lio/papermc/paper/math/Angle;)V
 org/bukkit/entity/Player.setScoreboard(Lorg/bukkit/scoreboard/Scoreboard;)V
 org/bukkit/entity/Player.setTotalExperience(I)V
 org/bukkit/entity/Player.setWalkSpeed(F)V
@@ -598,6 +613,7 @@ org/bukkit/entity/Player.spigot()Lorg/bukkit/entity/Player$Spigot;
 org/bukkit/entity/Player.stopSound(Ljava/lang/String;Lorg/bukkit/SoundCategory;)V
 org/bukkit/entity/Player.updateCommands()V
 org/bukkit/entity/Player.updateInventory()V
+org/bukkit/entity/Projectile.canHitEntity(Lorg/bukkit/entity/Entity;)Z
 org/bukkit/entity/Projectile.getShooter()Lorg/bukkit/projectiles/ProjectileSource;
 org/bukkit/entity/Projectile.hitEntity(Lorg/bukkit/entity/Entity;)V
 org/bukkit/entity/Projectile.hitEntity(Lorg/bukkit/entity/Entity;Lorg/bukkit/util/Vector;)V
@@ -612,6 +628,13 @@ org/bukkit/entity/ShulkerBullet.getTargetDelta()Lorg/bukkit/util/Vector;
 org/bukkit/entity/ShulkerBullet.setCurrentMovementDirection(Lorg/bukkit/block/BlockFace;)V
 org/bukkit/entity/ShulkerBullet.setTargetDelta(Lorg/bukkit/util/Vector;)V
 org/bukkit/entity/Sittable.setSitting(Z)V
+org/bukkit/entity/Slime.canWander()Z
+org/bukkit/entity/Slime.setWander(Z)V
+org/bukkit/entity/Sniffer.addExploredLocation(Lorg/bukkit/Location;)V
+org/bukkit/entity/Sniffer.canDig()Z
+org/bukkit/entity/Sniffer.findPossibleDigLocation()Lorg/bukkit/Location;
+org/bukkit/entity/Sniffer.getExploredLocations()Ljava/util/Collection;
+org/bukkit/entity/Sniffer.removeExploredLocation(Lorg/bukkit/Location;)V
 org/bukkit/entity/Spellcaster.setSpell(Lorg/bukkit/entity/Spellcaster$Spell;)V
 org/bukkit/entity/Steerable.getBoostTicks()I
 org/bukkit/entity/Steerable.getCurrentBoostTicks()I
@@ -619,6 +642,7 @@ org/bukkit/entity/Steerable.getSteerMaterial()Lorg/bukkit/Material;
 org/bukkit/entity/Steerable.setBoostTicks(I)V
 org/bukkit/entity/Steerable.setCurrentBoostTicks(I)V
 org/bukkit/entity/Strider.setShivering(Z)V
+org/bukkit/entity/SulfurCube.swallow(Lorg/bukkit/inventory/ItemStack;)Z
 org/bukkit/entity/Tameable.getOwner()Lorg/bukkit/entity/AnimalTamer;
 org/bukkit/entity/Tameable.isTamed()Z
 org/bukkit/entity/Tameable.setOwner(Lorg/bukkit/entity/AnimalTamer;)V
@@ -651,7 +675,11 @@ org/bukkit/entity/WanderingTrader.getWanderingTowards()Lorg/bukkit/Location;
 org/bukkit/entity/WanderingTrader.setCanDrinkMilk(Z)V
 org/bukkit/entity/WanderingTrader.setCanDrinkPotion(Z)V
 org/bukkit/entity/WanderingTrader.setWanderingTowards(Lorg/bukkit/Location;)V
+org/bukkit/entity/Warden.setDisturbanceLocation(Lorg/bukkit/Location;)V
 org/bukkit/entity/Witch.getDrinkingPotion()Lorg/bukkit/inventory/ItemStack;
+org/bukkit/entity/Witch.getPotionUseTimeLeft()I
+org/bukkit/entity/Witch.setDrinkingPotion(Lorg/bukkit/inventory/ItemStack;)V
+org/bukkit/entity/Witch.setPotionUseTimeLeft(I)V
 org/bukkit/entity/Wolf.isWet()Z
 org/bukkit/entity/Wolf.setAngry(Z)V
 org/bukkit/entity/Wolf.setCollarColor(Lorg/bukkit/DyeColor;)V

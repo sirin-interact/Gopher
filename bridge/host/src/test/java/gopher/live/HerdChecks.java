@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
@@ -9,15 +10,29 @@ import static gopher.value.Check.same;
 import gopher.live.entity.HostEntity;
 import gopher.value.nbt.Compound;
 import java.util.List;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Armadillo;
 import org.bukkit.entity.Bat;
 import org.bukkit.entity.Cod;
+import org.bukkit.entity.Creaking;
+import org.bukkit.entity.Dolphin;
+import org.bukkit.entity.Evoker;
+import org.bukkit.entity.Frog;
 import org.bukkit.entity.Llama;
+import org.bukkit.entity.MagmaCube;
 import org.bukkit.entity.Pig;
+import org.bukkit.entity.Player;
 import org.bukkit.entity.Salmon;
+import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Slime;
+import org.bukkit.entity.Sniffer;
 import org.bukkit.entity.WanderingTrader;
+import org.bukkit.entity.Warden;
+import org.bukkit.entity.Witch;
 import org.bukkit.entity.ZombieVillager;
+import org.bukkit.inventory.ItemStack;
 
 /** What plugins tell single kinds of mobs to do. */
 final class HerdChecks {
@@ -81,6 +96,69 @@ final class HerdChecks {
         holds(!trader.canDrinkMilk() && trader.canDrinkPotion(), "no milk");
         trader.setCanDrinkPotion(false);
         holds(!trader.canDrinkPotion(), "no potions");
+    }
+
+    public static void monstersGetOrders() {
+        Creaking creaking = world().spawn(place(), Creaking.class);
+        Warden warden = world().spawn(place(), Warden.class);
+        Witch witch = world().spawn(place(), Witch.class);
+        Sniffer sniffer = world().spawn(place(), Sniffer.class);
+        Player alice = player("Alice");
+        for (Runnable order : List.<Runnable>of(() -> creaking.activate(alice), creaking::deactivate, () -> warden.setDisturbanceLocation(place()),
+                () -> witch.setDrinkingPotion(new ItemStack(Material.POTION)), () -> witch.setDrinkingPotion(null),
+                () -> sniffer.addExploredLocation(place()), () -> sniffer.removeExploredLocation(place()))) {
+            List<Integer> calls = core.record();
+            order.run();
+            holds(calls.contains(ENTITY_ORDER), "the core hears of it");
+        }
+        List<Integer> calls = core.record();
+        sniffer.addExploredLocation(new Location(Bukkit.getWorld("world_nether"), 0, 64, 0));
+        holds(!calls.contains(ENTITY_ORDER), "a place in another world");
+        holds(!sniffer.canDig() && sniffer.findPossibleDigLocation() == null, "nobody digs here");
+        same(0, witch.getPotionUseTimeLeft());
+        witch.setPotionUseTimeLeft(20);
+        same(20, witch.getPotionUseTimeLeft());
+    }
+
+    public static void mobsTellWhatTheyAreAfter() {
+        Location there = new Location(world(), 3, 70, -4);
+        Dolphin dolphin = world().spawn(place(), Dolphin.class);
+        same(null, dolphin.getTreasureLocation());
+        dolphin.setTreasureLocation(there);
+        same(there, dolphin.getTreasureLocation());
+        dolphin.setTreasureLocation(null);
+        same(null, dolphin.getTreasureLocation());
+
+        Sniffer sniffer = world().spawn(place(), Sniffer.class);
+        holds(sniffer.getExploredLocations().isEmpty(), "it has dug nowhere");
+        ((HostEntity) sniffer).field("explored", List.of(Compound.builder().put("dimension", "minecraft:overworld").put("pos", new int[] {3, 70, -4}).build()));
+        same(List.of(there), List.copyOf(sniffer.getExploredLocations()));
+
+        Sheep sheep = world().spawn(place(), Sheep.class);
+        Evoker evoker = world().spawn(place(), Evoker.class);
+        same(null, evoker.getWololoTarget());
+        evoker.setWololoTarget(sheep);
+        same(sheep, evoker.getWololoTarget());
+        evoker.setWololoTarget(null);
+        same(null, evoker.getWololoTarget());
+        Frog frog = world().spawn(place(), Frog.class);
+        same(null, frog.getTongueTarget());
+        frog.setTongueTarget(sheep);
+        same(sheep, frog.getTongueTarget());
+        frog.setTongueTarget(null);
+        same(null, frog.getTongueTarget());
+    }
+
+    public static void cubesStayWhereTheyAre() {
+        Slime slime = world().spawn(place(), Slime.class);
+        holds(slime.canWander(), "it hops around");
+        slime.setWander(false);
+        holds(!slime.canWander(), "it stays");
+        slime.setWander(true);
+        holds(slime.canWander(), "it hops around again");
+        MagmaCube magma = world().spawn(place(), MagmaCube.class);
+        magma.setWander(false);
+        holds(!magma.canWander(), "so does this one");
     }
 
     public static void villagersHealInTheirTime() {

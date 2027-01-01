@@ -90,6 +90,44 @@ func TestPluginsHurryPigs(t *testing.T) {
 	})
 }
 
+// TestPluginsGuideMobs keeps a slime where it is, and tells a cow what only others do.
+func TestPluginsGuideMobs(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		slime, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("slime"), nil, "CUSTOM")
+		if err != nil || slime == nobody {
+			t.Fatalf("no slime: %d, %v", slime, err)
+		}
+		for _, want := range []int8{1, 0, 1} {
+			if v, err := core.EntityMeta(slime, "roams"); err != nil || v != want {
+				t.Errorf("a slime hops around: %v, %v, want %d", v, err, want)
+			}
+			if err := core.EntitySetMeta(slime, "roams", 1-want); err != nil {
+				t.Error(err)
+			}
+		}
+		place := nbt.NewCompound().Put("dimension", "minecraft:overworld").Put("pos", []int32{1, 2, 3}).PutBool("on", true)
+		stone := nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1))
+		for what, v := range map[string]any{
+			"provoke": c.id, "disturb": nbt.NewCompound().Put("to", nbt.NewList(nbt.Double, 1.0, 2.0, 3.0)), "explore": place, "canDig": int32(0), "drink": stone, "swallow": stone,
+		} {
+			if did, err := core.EntityOrder(cow, what, v); err != nil || did != int8(0) {
+				t.Errorf("a cow does %s: %v, %v", what, did, err)
+			}
+		}
+		if at, err := core.EntityOrder(cow, "findDig", int32(0)); err != nil || at.(*nbt.Compound).Len() != 0 {
+			t.Errorf("a cow digs at %v, %v", at, err)
+		}
+		for what, v := range map[string]any{"provoke": cow, "explore": int32(0), "drink": nbt.NewCompound().Put("id", "minecraft:nonsense").Put("count", int32(1))} {
+			_, err := core.EntityOrder(cow, what, v)
+			r.wantErr(what, err, ErrArgument)
+		}
+	})
+}
+
 // TestPluginsOverruleTheGame asks for what plugins have said about friction and peaceful worlds.
 func TestPluginsOverruleTheGame(t *testing.T) {
 	r := newRig(t)
@@ -249,6 +287,29 @@ func TestDeeds(t *testing.T) {
 	}
 }
 
+// TestPluginsExemptFromCollisions notes somebody with whom a cow does not collide.
+func TestPluginsExemptFromCollisions(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		who := []int32{1, -2, 3, -4}
+		for _, on := range []bool{true, false} {
+			for _, want := range []int8{1, 0} {
+				if did, err := core.EntityOrder(cow, "exempt", nbt.NewCompound().Put("who", who).PutBool("on", on)); err != nil || did != want {
+					t.Errorf("exempt %v: %v, %v, want %d", on, did, err, want)
+				}
+			}
+			v, err := core.EntityMeta(cow, "exempt")
+			if all, _ := v.([]int32); err != nil || on != slices.Equal(all, who) {
+				t.Errorf("with %v a cow has %v, %v", on, v, err)
+			}
+		}
+		_, err := core.EntityOrder(cow, "exempt", int32(1))
+		r.wantErr("nobody", err, ErrArgument)
+	})
+}
+
 // TestDeedsOfProjectiles lets plugins hit somebody and set something off.
 func TestDeedsOfProjectiles(t *testing.T) {
 	r := newRig(t)
@@ -270,8 +331,19 @@ func TestDeedsOfProjectiles(t *testing.T) {
 		if err := core.EntitySetMeta(trident, "tridentDamage", 3.0); err != nil {
 			t.Error(err)
 		}
+		for id, want := range map[int32]int8{cow: 1, trident: 0} {
+			if v, err := core.EntityOrder(trident, "canHit", id); err != nil || v != want {
+				t.Errorf("a trident can hit %d: %v, %v, want %d", id, v, err, want)
+			}
+		}
+		if v, err := core.EntityOrder(cow, "canHit", trident); err != nil || v != int8(0) {
+			t.Errorf("a cow can hit: %v, %v", v, err)
+		}
 		if v, err := core.EntityOrder(trident, "hit", cow); err != nil || v != int8(1) {
 			t.Errorf("a trident hits: %v, %v", v, err)
+		}
+		if v, err := core.EntityOrder(trident, "canHit", cow); err != nil || v != int8(0) {
+			t.Errorf("a trident that has hit can hit: %v, %v", v, err)
 		}
 		if v, err := core.EntityGetNumber(cow, uint16(NumHealth)); err != nil || v != 7 {
 			t.Errorf("a cow has %v left, %v", v, err)

@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -699,6 +700,18 @@ final class PlayerChecks {
             TestRegion.playerInput(Live.region(), id, -1);
             core.keys(id, 0);
         }
+    }
+
+    public static void playersWalkWhereTheirKeysSay() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        for (var held : Map.of(0, List.of(0F, 0F), 1, List.of(1F, 0F), 2, List.of(-1F, 0F), 4, List.of(0F, 1F), 8, List.of(0F, -1F), 1 | 2 | 8, List.of(0F, -1F), 1 | 4, List.of(1F, 1F)).entrySet()) {
+            core.keys(id, held.getKey());
+            same(held.getValue(), List.of(alice.getForwardsMovement(), alice.getSidewaysMovement()));
+        }
+        core.keys(id, 16);
+        same(0F, alice.getUpwardsMovement());
+        core.keys(id, 0);
     }
 
     public static void playerInputIsAValue() {
