@@ -725,27 +725,25 @@ func (vm *VM) Counts() map[string]int {
 	return maps.Clone(vm.jit.counts)
 }
 
-// Sample calls f with the compiled method that each thread runs at this moment. It looks without stopping them, so that now and then an
-// answer is wrong.
-func (vm *VM) Sample(f func(name string)) {
-	for _, t := range *vm.running.Load() {
-		if t == nil || t.state.Load() == away {
-			continue
+// Sample stops all threads for a moment and calls f with the method that each was running, and whether its code was compiled.
+func (vm *VM) Sample(f func(m *Method, compiled bool)) {
+	var l []*Thread
+	vm.Threads(func(t *Thread) {
+		if t.state.Load() == running {
+			l = append(l, t)
 		}
-		first, end := atomic.LoadUint32((*uint32)(vm.at(t.tp+tpFirst))), atomic.LoadUint32(t.top32())
-		name := "(interpreter and VM)"
-		if first != 0 {
-			for a, n := first, 0; a < end && n < 10000; n++ {
-				id, size := *(*uint32)(vm.at(a)), *(*uint32)(vm.at(a + 4))
-				if l := *vm.methods.Load(); size == 0 || size > 1<<20 || int(id) >= len(l) || l[id] == nil {
-					break
-				} else {
-					name = l[id].String()
-				}
-				a += size
-			}
-		}
-		f(name)
+	})
+	if len(l) == 0 {
+		return
+	}
+	vm.StopWorld(nil)
+	defer vm.StartWorld()
+	for _, t := range l {
+		n := len(t.frames)
+		t.Frames(func(m *Method, _ int32) bool {
+			f(m, t.frames[n-1].M == nil)
+			return false
+		})
 	}
 }
 
