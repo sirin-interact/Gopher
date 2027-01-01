@@ -76,6 +76,7 @@ type Gauge interface{ Signal() int }
 
 // Work is what a machine did in one tick.
 type Work struct {
+	Idle    bool // no timer or retry is pending, and a slot or block change will wake the machine
 	Changed bool
 	Spill   item.Stack // has no room in the machine
 	Empty   item.Stack // what a fuel was in, without room, too
@@ -606,7 +607,11 @@ func trappedStrong(l *level, p pos, s state, side face) int {
 	return 0
 }
 
-func runMachine(l *level, p pos, s state, e blockEntity) { l.work(p, s, e) }
+func runMachine(l *level, p pos, s state, e blockEntity) {
+	if l.work(p, s, e).Idle {
+		l.waitForChange()
+	}
+}
 
 // work lets a machine work for one tick, and shows it.
 func (l *level) work(p pos, s state, e blockEntity) (work Work) {
@@ -631,8 +636,8 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 
 // showWork lets others know what a machine did.
 func (l *level) showWork(p pos, s state, d *Storage, work Work) {
-	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
-		c.Dirty = true
+	if work.Changed {
+		l.changed(p)
 	}
 	for _, s := range [...]item.Stack{work.Spill, work.Empty} {
 		if !empty(s) {

@@ -672,6 +672,7 @@ func useDaylight(l *level, p pos, s state, c *Click) result {
 func daylightPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
 
 func runDaylight(l *level, p pos, s state, _ blockEntity) {
+	l.waitForCheck(20, 0)
 	if l.world.Time%20 == 0 && l.Dim.SkyLight {
 		l.measureDay(p, s)
 	}

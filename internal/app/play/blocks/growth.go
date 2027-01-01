@@ -44,29 +44,30 @@ func fullyGrown(l *level, _ pos, s state) bool {
 
 // fertility tells how well a crop grows: better on wet soil with soil around, worse beside plants of its kind.
 func (l *level) fertility(p pos, s state) float32 {
-	t := l.b.table
-	points := float32(1)
-	under := block.Next(p, geom.Down)
+	rates := l.b.rates
+	// Count quarters. The soil directly below is worth four times as much.
+	points := 4
 	for x := int32(-1); x <= 1; x++ {
 		for z := int32(-1); z <= 1; z++ {
-			soil, v := l.get(block.Add(under, x, 0, z)), float32(0)
-			if t.In(soil, l.b.tags.GrowsCrops) {
-				if v = 1; t.Get(soil, block.Moisture) > 0 {
-					v = 3
-				}
-			}
-			if x != 0 || z != 0 {
-				v /= 4
+			soil := l.get(block.Add(p, x, -1, z))
+			v := int(rates[soil].soil)
+			if x == 0 && z == 0 {
+				v *= 4
 			}
 			points += v
 		}
 	}
-	same := func(x, z int32) bool { return l.kind(l.get(block.Add(p, x, 0, z))) == l.kind(s) }
+	t := l.b.table
+	crop := t.Block(s)
+	same := func(x, z int32) bool {
+		next := l.get(block.Add(p, x, 0, z))
+		return t.Block(next) == crop
+	}
 	rows := (same(-1, 0) || same(1, 0)) && (same(0, -1) || same(0, 1))
 	if rows || same(-1, -1) || same(1, -1) || same(1, 1) || same(-1, 1) {
-		points /= 2
+		return float32(points) / 8
 	}
-	return points
+	return float32(points) / 4
 }
 
 func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
@@ -186,7 +187,7 @@ func (l *level) column(p pos, s state, way face, most int32) int32 {
 // randomCane tells the neighbours of each step, so that cane without water falls before it has grown. Cactus and saplings do so, too.
 func randomCane(l *level, p pos, s state) {
 	up := block.Next(p, geom.Up)
-	if !l.air(up) || !l.inside(up) || l.column(p, s, geom.Down, l.settings.Cane) >= l.settings.Cane-1 {
+	if !l.inside(up) || !l.air(up) || l.column(p, s, geom.Down, l.settings.Cane) >= l.settings.Cane-1 {
 		return
 	}
 	t := l.b.table
@@ -199,7 +200,7 @@ func randomCane(l *level, p pos, s state) {
 
 func randomCactus(l *level, p pos, s state) {
 	t, up := l.b.table, block.Next(p, geom.Up)
-	if !l.air(up) || !l.inside(up) {
+	if !l.inside(up) || !l.air(up) {
 		return
 	}
 	height := l.column(p, s, geom.Down, l.settings.Cactus) + 1
@@ -231,7 +232,7 @@ const doneGrowing = 1
 
 func randomBamboo(l *level, p pos, s state) {
 	up := block.Next(p, geom.Up)
-	if l.b.table.Get(s, block.Stage) == doneGrowing || !l.oneIn(3) || !l.air(up) || !l.inside(up) || l.rawLight(up) < plantLight {
+	if l.b.table.Get(s, block.Stage) == doneGrowing || !l.oneIn(3) || !l.inside(up) || !l.air(up) || l.rawLight(up) < plantLight {
 		return
 	}
 	height := l.column(p, s, geom.Down, l.settings.Bamboo) + 1
@@ -1040,7 +1041,7 @@ func randomChorus(l *level, p pos, s state) {
 	t, k, r := l.b.table, l.kind(s), l.b.rand
 	up := block.Next(p, geom.Up)
 	age := t.Get(s, block.Age)
-	if !l.air(up) || !l.inside(up) || age >= 5 {
+	if !l.inside(up) || !l.air(up) || age >= 5 {
 		return
 	}
 	under := l.get(block.Next(p, geom.Down))

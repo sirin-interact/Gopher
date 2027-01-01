@@ -491,6 +491,7 @@ func (o *oven) Experience() int32                  { return o.Furnace.Experience
 func (o *oven) Listen(w blocks.Worker)             { o.Furnace.Listener = w }
 func (o *oven) Tick() (w blocks.Work) {
 	w.Changed = o.Furnace.Tick()
+	w.Idle = !w.Changed
 	w.Spill, o.spilled = o.spilled, item.Stack{}
 	return w
 }
@@ -516,7 +517,7 @@ func (b *stand) Listen(w blocks.Worker) { b.Brewing.Listener = w }
 
 func (b *stand) Tick() blocks.Work {
 	done := b.Brewing.Tick()
-	w := blocks.Work{Changed: done.Active, Spill: done.Spill, Empty: done.Empty}
+	w := blocks.Work{Idle: !done.Active, Changed: done.Active, Spill: done.Spill, Empty: done.Empty}
 	if done.Done {
 		w.Event = "SOUND_BREWING_STAND_BREW"
 	}
