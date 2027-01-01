@@ -90,7 +90,9 @@ func (e *estate) build() {
 func (k *kit) estateFolder(t *testing.T, plugins ...string) string {
 	t.Helper()
 	dir := k.landFolder(t, estateRules, plugins...)
-	if err := os.WriteFile(filepath.Join(dir, "bukkit.yml"), fmt.Appendf(nil, "ticks-per:\n  autosave: %d\nsettings:\n  connection-throttle: -1\n", estateSaves), 0o644); err != nil {
+	err := errors.Join(os.WriteFile(filepath.Join(dir, "bukkit.yml"), fmt.Appendf(nil, "ticks-per:\n  autosave: %d\nsettings:\n  connection-throttle: -1\n", estateSaves), 0o644),
+		os.WriteFile(filepath.Join(dir, "spigot.yml"), []byte("world-settings:\n  default:\n    item-despawn-rate: 1000000\n"), 0o644))
+	if err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -223,9 +225,9 @@ func (e *estate) act(b *tenant) {
 		if again, err := e.dial(client.Options{Name: name, View: 3}); err == nil {
 			b.Bot = again
 		}
-	case 12:
-		e.say("item replace entity %s hotbar.8 with map", name)
-		_ = b.Hold(8)
+	case 12: // most have a map somewhere, and draw it
+		_ = b.CloseWindow()
+		_ = b.Hold(b.dice.IntN(9))
 		_ = b.Use()
 	case 13:
 		e.say("scoreboard players add %s moves 1", name)
