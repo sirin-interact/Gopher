@@ -165,7 +165,11 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	b.Vel = halted(b.Vel)
 	x.leap(s, w.space, b, &x.ground, wadesAt(x.eyes), 0)
 	speed, d := b.Vel, drift{grip: x.grip, fallen: x.Fallen}
-	contact, ok := w.travel(b, &d, &entity.Traits{Gravity: standWeight, Drag: float32(e.Keeps(airDrag)), Living: true})
+	stood, loses := b.OnGround, x.losses(&s.known)
+	_, up := loses.keeps(1)
+	up = e.Keeps(up)
+	traits := entity.Traits{Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
+	contact, ok := w.travel(b, &d, &traits)
 	if !ok {
 		e.Next = e.Body
 		return dst
@@ -177,19 +181,21 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	x.grip = s.clutch(&x.Living, &f, false)
 	switch {
 	case x.fluids.Water > 0:
-		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
+		_, side := loses.wades(0, swimDrag, stood)
+		b.Vel = overlay(b.Vel, side, swimDrag, side)
 		b.Vel.Y = sinking(b.Vel.Y, standWeight, speed.Y <= 0)
 	case x.fluids.Lava > 0:
 		b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
 		b.Vel.Y -= standWeight / 4
 	default:
 		slip := float32(1)
-		if e.Body.OnGround {
+		if stood {
 			slip = w.space.Slip(b, &x.ground)
 		}
+		side, _ := loses.keeps(slip)
+		side = e.Keeps(side)
 		b.Vel.Y -= standWeight
-		drag := e.Keeps(float64(slip * legDrag))
-		b.Vel = overlay(b.Vel, drag, e.Keeps(airDrag), drag)
+		b.Vel = overlay(b.Vel, side, up, side)
 	}
 	f.brake(b)
 	switch {

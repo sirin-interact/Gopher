@@ -67,11 +67,12 @@ type powers struct {
 	known                                 bool
 	rev                                   uint32
 	gravity, step, speed, sight, airspeed float64
+	losses                                losses
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0, m.losses(k)}
 		if k.airspeed != registry.None {
 			p.airspeed = m.Value(k.airspeed)
 		}
