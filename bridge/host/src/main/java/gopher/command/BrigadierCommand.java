@@ -33,7 +33,7 @@ public class BrigadierCommand extends Command {
     private final CommandNode<CommandSourceStack> node;
 
     /** One that a plugin has registered. Plugins ask all others of this kind whom they belong to, and expect an answer. */
-    private static final class Owned extends BrigadierCommand implements PluginIdentifiableCommand {
+    public static final class Owned extends BrigadierCommand implements PluginIdentifiableCommand {
         private final PluginMeta owner;
 
         Owned(CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node, PluginMeta owner,
