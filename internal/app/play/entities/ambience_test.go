@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -193,7 +194,7 @@ func TestWhatHoldsForARegion(t *testing.T) {
 			inEveryClimate(t, &testSky{day: 1}, func(t *testing.T, b *lab) {
 				b.patch(files)
 				b.climate("desert")
-				asked, resting := 0, 0
+				var asked, resting atomic.Int32
 				k := *b.kinds[b.Types.ID("minecraft:villager")]
 				k.act = func(t *thought) {
 					for range 2 {
@@ -209,9 +210,9 @@ func TestWhatHoldsForARegion(t *testing.T) {
 						if got, want := t.scheduledDuty(), t.asksDuty(tracked); got != want {
 							b.t.Fatalf("at %v on tick %d it is time for %v, want %v", t.b.Pos, b.env.Sky.(*testSky).day, got, want)
 						} else if got == Rest {
-							resting++
+							resting.Add(1)
 						}
-						asked++
+						asked.Add(1)
 					}
 				}
 				b.teach("villager", &k)
@@ -226,8 +227,8 @@ func TestWhatHoldsForARegion(t *testing.T) {
 					sky.raining = sky.day%3 == 0
 					b.pass(1)
 				}
-				if asked < 500 || resting == 0 || resting == asked {
-					t.Errorf("asked %d times, %d of them at night", asked, resting)
+				if all, night := asked.Load(), resting.Load(); all < 500 || night == 0 || night == all {
+					t.Errorf("asked %d times, %d of them at night", all, night)
 				}
 			})
 		})
