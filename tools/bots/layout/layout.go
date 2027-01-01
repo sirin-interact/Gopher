@@ -101,6 +101,7 @@ func Bind(d *registry.Data) (*Version, error) {
 	for _, e := range d.EntityEvents {
 		v.entityEvents[e.Number] = true
 	}
+	v.entityEvents[0] = true // of a tipped arrow that has lost its potion, which has no name
 	if len(d.LevelEvents) == 0 || len(d.EntityEvents) == 0 {
 		problems = append(problems, errors.New("no numbers of the events"))
 	}
