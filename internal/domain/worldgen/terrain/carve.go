@@ -251,10 +251,27 @@ type hole struct {
 	canyon bool      // or a cave
 	floor  float64   // of a cave, below which it is not dug
 	now    *spade    // digs at once, or nil when all is dug in the end
+	span   *span     // not nil when nothing is dug and only the chunks are wanted that would have something of it
+}
+
+// span is a rectangle of chunks.
+type span struct{ x0, x1, z0, z1 int32 }
+
+func (s *span) has(x, z int32) bool { return x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 }
+
+// add makes the rectangle larger for what an ellipse digs, or a little more.
+func (s *span) add(x, z, hr float64) {
+	chunk := func(v float64) int32 { return int32(math.Floor(v / 16)) }
+	s.x0, s.x1 = min(s.x0, chunk(x-hr-1)), max(s.x1, chunk(x+hr+1))
+	s.z0, s.z1 = min(s.z0, chunk(z-hr-1)), max(s.z1, chunk(z+hr+1))
 }
 
 // ellipse digs one ellipse around a point into the mask.
 func (h *hole) ellipse(x, y, z, hr, vr float64) {
+	if h.span != nil {
+		h.span.add(x, z, hr)
+		return
+	}
 	mx, mz := float64(h.cx*16+8), float64(h.cz*16+8)
 	far := 16 + hr*2
 	if math.Abs(x-mx) > far || math.Abs(z-mz) > far {
@@ -316,9 +333,39 @@ func (h *hole) ellipse(x, y, z, hr, vr float64) {
 
 // reach says whether a tunnel can still come back to the chunk.
 func (h *hole) reach(x, z float64, step, count int, thick float32) bool {
+	if h.span != nil {
+		return true // some other chunk
+	}
 	dx, dz := x-float64(h.cx*16+8), z-float64(h.cz*16+8)
 	left, far := float64(count-step), float64(thick+2+16)
 	return dx*dx+dz*dz-left*left <= far*far
+}
+
+// bore is a room, a tunnel with its branches or a canyon, before it is dug.
+type bore struct {
+	of                       *Carver
+	seed                     int64
+	x, y, z, hm, vm, ys      float64 // a room is one ellipse of the radii hm and vm
+	floor, thick, yaw, pitch float32
+	count                    int32
+	room                     bool
+	span                     span // no other chunk has anything of it
+}
+
+// dig takes the bore out of the chunk of the hole.
+func (b *bore) dig(h *hole) {
+	h.canyon, h.floor = b.of.kind == canyonKind, float64(b.floor)
+	if h.now != nil {
+		h.now.digs = b.of.digs
+	}
+	switch {
+	case b.room:
+		h.ellipse(b.x, b.y, b.z, b.hm, b.vm)
+	case h.canyon:
+		b.of.canyon(h, b.seed, b.x, b.y, b.z, b.thick, b.yaw, b.pitch, int(b.count), b.ys)
+	default:
+		b.of.tunnel(h, b.seed, b.x, b.y, b.z, b.hm, b.vm, b.thick, b.yaw, b.pitch, 0, int(b.count), b.ys)
+	}
 }
 
 // digger digs the carvers into the chunks of one goroutine. It holds the mask
@@ -329,7 +376,28 @@ type digger struct {
 	hole   hole
 	keys   [][2]int64 // of the carvers by their number
 	source random.Legacy
+
+	// The 289 chunks around it ask for what begins in a chunk, and only some of them have anything of it. So a digger remembers the bores of
+	// the chunks that it met last.
+	begins [beginsWide * beginsWide]beginning
+	bores  []bore // one after the other, and from the front again after the last
+	made   int    // how many there were since the start
 }
+
+// beginning are the bores that begin in a chunk.
+type beginning struct {
+	x, z         int32
+	first        int // counted since the start
+	count, asked int32
+}
+
+const (
+	beginsWide = 64
+	boresKept  = 4096
+	// A bore that is followed to its end, to see where it goes, costs as much as this many chunks that only follow it until it cannot come
+	// back to them. So that is done for chunks that are asked for again and again.
+	askedOften = 8
+)
 
 // caveReach is how many chunks away a cave may begin.
 const caveReach = 8
@@ -338,85 +406,121 @@ const caveReach = 8
 func (w *World) newDigger() *digger {
 	m := &mask{bits: make([]uint64, (int(w.Top-w.Bottom)<<8+63)/64)}
 	return &digger{
-		w:    w,
-		mask: m,
-		hole: hole{bottom: w.Bottom, top: w.Top, mask: m, width: make([]float32, w.Top-w.Bottom), tall: make([]float64, w.Top-w.Bottom)},
+		w:     w,
+		mask:  m,
+		hole:  hole{bottom: w.Bottom, top: w.Top, mask: m, width: make([]float32, w.Top-w.Bottom), tall: make([]float64, w.Top-w.Bottom)},
+		bores: make([]bore, boresKept),
 	}
 }
 
 // dig finds what the carvers of all chunks around take out of the chunk at cx, cz.
-// carvers returns the carvers of the chunk at cx, cz.
+// carvers returns the carvers of the chunk at cx, cz, always the same ones.
 func (d *digger) dig(cx, cz int32, carvers func(cx, cz int32) []*Carver) *mask {
 	m := d.mask
 	m.clear()
 	h := &d.hole
 	h.cx, h.cz = cx, cz
-	d.keys = d.keys[:0]
 	for x := cx - caveReach; x <= cx+caveReach; x++ {
 		for z := cz - caveReach; z <= cz+caveReach; z++ {
-			for n, c := range carvers(x, z) {
-				for len(d.keys) <= n { // the same two numbers for all chunks
-					r := random.NewLegacy(d.w.Seed + int64(len(d.keys)))
-					d.keys = append(d.keys, [2]int64{r.Long(), r.Long()})
+			b := &d.begins[x&(beginsWide-1)*beginsWide+z&(beginsWide-1)]
+			if b.asked == 0 || b.x != x || b.z != z || d.made-b.first > len(d.bores) {
+				d.begin(b, x, z, carvers(x, z))
+			}
+			b.asked++
+			for i := b.first; i < b.first+int(b.count); i++ {
+				one := &d.bores[i%len(d.bores)]
+				if b.asked == askedOften {
+					one.follow(h)
 				}
-				r := &d.source
-				r.SetSeed(int64(x)*d.keys[n][0] ^ int64(z)*d.keys[n][1] ^ (d.w.Seed + int64(n)))
-				if r.Float() <= c.chance {
-					if h.now != nil {
-						h.now.digs = c.digs
-					}
-					c.start(h, r, x, z)
+				if one.span.has(cx, cz) {
+					one.dig(h)
 				}
 			}
+			b.asked = min(b.asked, askedOften)
 		}
 	}
 	return m
 }
 
-// start digs the carver into the chunk at cx, cz with the stream r.
-func (c *Carver) start(h *hole, r *random.Legacy, cx, cz int32) {
+// follow finds out which chunks have something of a bore.
+func (b *bore) follow(h *hole) {
+	b.span = span{math.MaxInt32, math.MinInt32, math.MaxInt32, math.MinInt32}
+	h.span = &b.span
+	b.dig(h)
+	h.span = nil
+}
+
+// begin finds the bores that begin in a chunk.
+func (d *digger) begin(b *beginning, x, z int32, carvers []*Carver) {
+	*b = beginning{x: x, z: z, first: d.made}
+	for n, c := range carvers {
+		for len(d.keys) <= n { // the same two numbers for all chunks
+			r := random.NewLegacy(d.w.Seed + int64(len(d.keys)))
+			d.keys = append(d.keys, [2]int64{r.Long(), r.Long()})
+		}
+		r := &d.source
+		r.SetSeed(int64(x)*d.keys[n][0] ^ int64(z)*d.keys[n][1] ^ (d.w.Seed + int64(n)))
+		if r.Float() <= c.chance {
+			c.start(d, r, x, z)
+		}
+	}
+	b.count = int32(d.made - b.first)
+}
+
+// keep remembers a bore that may go anywhere.
+func (d *digger) keep(b bore) {
+	b.span = span{math.MinInt32, math.MaxInt32, math.MinInt32, math.MaxInt32}
+	d.bores[d.made%len(d.bores)] = b
+	d.made++
+}
+
+// start finds the bores of the carver in the chunk at cx, cz with the stream r.
+func (c *Carver) start(d *digger, r *random.Legacy, cx, cz int32) {
 	const long = 112
 	if c.kind == canyonKind {
-		x := float64(cx*16 + int32(carverIntn(r, 16)))
-		y := float64(int(c.height(r)))
-		z := float64(cz*16 + int32(carverIntn(r, 16)))
-		yaw := float32(r.Float() * float32(math.Pi*2))
-		pitch := c.canyonRotationN.draw(r)
-		ys := float64(c.yscale)
-		thick := c.canyonThickN.draw(r)
-		count := int(float32(long * c.distN.draw(r)))
-		h.canyon = true
-		c.canyon(h, r.Long(), x, y, z, thick, yaw, pitch, count, ys)
+		b := bore{of: c, ys: float64(c.yscale)}
+		b.x = float64(cx*16 + int32(carverIntn(r, 16)))
+		b.y = float64(int(c.height(r)))
+		b.z = float64(cz*16 + int32(carverIntn(r, 16)))
+		b.yaw = float32(r.Float() * float32(math.Pi*2))
+		b.pitch = c.canyonRotationN.draw(r)
+		b.thick = c.canyonThickN.draw(r)
+		b.count = int32(float32(long * c.distN.draw(r)))
+		b.seed = r.Long()
+		d.keep(b)
 		return
 	}
-	h.canyon = false
 	n := int(c.count(r))
 	for range n {
-		x := float64(cx*16 + int32(carverIntn(r, 16)))
-		y := float64(int(c.height(r)))
-		z := float64(cz*16 + int32(carverIntn(r, 16)))
-		hm := float64(c.hm.draw(r))
-		vm := float64(c.vm.draw(r))
-		h.floor = float64(c.floorN.draw(r))
+		b := bore{of: c}
+		b.x = float64(cx*16 + int32(carverIntn(r, 16)))
+		b.y = float64(int(c.height(r)))
+		b.z = float64(cz*16 + int32(carverIntn(r, 16)))
+		b.hm = float64(c.hm.draw(r))
+		b.vm = float64(c.vm.draw(r))
+		b.floor = c.floorN.draw(r)
 		tunnels := 1
 		if carverIntn(r, 4) == 0 {
 			ys := float64(c.roomVM.draw(r))
 			f := 1 + float32(r.Float()*6)
 			j := 1.5 + float64(float32(c.angles.Sin(math.Pi/2)*f))
-			h.ellipse(x+1, y, z, j, j*ys)
+			room := b
+			room.room, room.x, room.hm, room.vm = true, b.x+1, j, j*ys
+			d.keep(room)
 			tunnels += carverIntn(r, 4)
 		}
 		for range tunnels {
-			yaw := float32(r.Float() * float32(math.Pi*2))
-			pitch := (r.Float() - 0.5) / 4
-			thick := c.thickN.draw(r)
+			b.yaw = float32(r.Float() * float32(math.Pi*2))
+			b.pitch = (r.Float() - 0.5) / 4
+			b.thick = c.thickN.draw(r)
 			if c.weirdBias && carverIntn(r, 10) == 0 {
 				a := r.Float()
-				thick *= float32(float32(a*r.Float())*3) + 1
+				b.thick *= float32(float32(a*r.Float())*3) + 1
 			}
-			count := long - carverIntn(r, uint32(long/4))
-			ys := c.startVM
-			c.tunnel(h, r.Long(), x, y, z, hm, vm, thick, yaw, pitch, 0, count, ys)
+			b.count = int32(long - carverIntn(r, uint32(long/4)))
+			b.ys = c.startVM
+			b.seed = r.Long()
+			d.keep(b)
 		}
 	}
 }
