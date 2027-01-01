@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 const (
@@ -161,7 +162,10 @@ func restored(t *testing.T, d *world.Dimension, im *world.Image) *world.Column {
 
 // TestMemoryOfAChunk keeps the memory of a land as in the game as small as it is, outside and inside of the heap.
 func TestMemoryOfAChunk(t *testing.T) {
-	const chunks = 100
+	const chunks, outside, inside = 100, 7000, 5500
+	if race.Enabled {
+		t.Skip("the race detector needs memory of its own")
+	}
 	r := newRealm(t, 64<<20)
 	w := r.world(t)
 	dice := rand.New(rand.NewPCG(1, 2))
@@ -186,7 +190,10 @@ func TestMemoryOfAChunk(t *testing.T) {
 	}
 	runtime.GC()
 	runtime.ReadMemStats(&after)
-	t.Errorf("%d bytes outside of the heap, %d inside", r.arena.Stats().Used/chunks, int64(after.HeapAlloc-before.HeapAlloc)/chunks)
+	used, heap := r.arena.Stats().Used/chunks, int64(after.HeapAlloc-before.HeapAlloc)/chunks
+	if t.Logf("%d bytes outside of the heap, %d inside", used, heap); used > outside || heap > inside {
+		t.Errorf("a chunk needs %d bytes outside of the heap and %d inside, more than %d and %d", used, heap, outside, inside)
+	}
 	runtime.KeepAlive(w)
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -22,25 +23,22 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
-// meter is a codec that only counts once it has to be quiet.
+// meter is a codec that keeps nothing but the number of messages and the last place that a player was put to.
 type meter struct {
 	port.Codec
-	quiet    atomic.Bool
 	messages atomic.Int64
+	place    atomic.Pointer[out.Position]
 }
 
 func (m *meter) Append(dst []byte, message out.Message) ([]byte, error) {
-	if !m.quiet.Load() {
-		return m.Codec.Append(dst, message)
-	}
 	m.messages.Add(1)
+	if p, ok := message.(*out.Position); ok {
+		m.place.Store(&out.Position{ID: p.ID, Pos: p.Pos, Rot: p.Rot})
+	}
 	return append(dst, 0, 0, 0, 0), nil
 }
 
-func (m *meter) AppendChunk(dst []byte, c *world.Column) ([]byte, error) {
-	if !m.quiet.Load() {
-		return m.Codec.AppendChunk(dst, c)
-	}
+func (m *meter) AppendChunk(dst []byte, _ *world.Column) ([]byte, error) {
 	m.messages.Add(1)
 	return append(dst, 0, 0, 0, 0), nil
 }
@@ -70,14 +68,15 @@ func measured(t *testing.T, players int) *frugal {
 	f.rig = start(t, d, func(o *Options) {
 		f.meter.Codec = o.Codec
 		o.Codec, o.Players, o.Sessions.Max = f.meter, forgetful{}, players
+		o.Encode = func(m out.Message) ([]byte, error) { return f.meter.Append(nil, m) }
 	})
 	return f
 }
 
-// enter lets somebody in whose messages are thrown away from then on.
+// enter lets somebody in whose messages are thrown away.
 func (f *frugal) enter(i int) *roamer {
 	f.Helper()
-	w := &roamer{link: &sink{Link: fake.Link{Num: uint32(i + 1), Addr: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(i+1))}}, heading: f.dice.Float64() * 2 * math.Pi}
+	w := &roamer{link: &sink{full: true, Link: fake.Link{Num: uint32(i + 1), Addr: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(i+1))}}, heading: f.dice.Float64() * 2 * math.Pi}
 	who := port.Profile{ID: idOf(fmt.Sprint("Bot", i)), Name: fmt.Sprint("Bot", i)}
 	if a, err := f.Door().Admit(f.Context(), port.LoginAttempt{Profile: who, Remote: w.link.Addr}); err != nil || !a.OK {
 		f.Fatalf("%s is not let in: %+v, %v", who.Name, a, err)
@@ -86,15 +85,9 @@ func (f *frugal) enter(i int) *roamer {
 	if w.inbox, err = f.Door().Join(f.Context(), w.link, port.Player{Profile: who, Settings: in.Settings{ViewDistance: 3, SkinParts: 127}}); err != nil {
 		f.Fatal(err)
 	}
-	f.do(func() {
-		for _, m := range f.tape.Read(w.link.Take()...) {
-			if at, ok := m.(*out.Position); ok {
-				w.pos = at.Pos
-				w.push(f.T, in.TeleportDone{ID: at.ID, Pos: at.Pos, Rot: at.Rot}, in.Loaded{}, in.BatchDone{ChunksPerTick: 64})
-			}
-		}
-		w.link.full = true
-	})
+	at := f.meter.place.Load()
+	w.pos = at.Pos
+	w.push(f.T, in.TeleportDone{ID: at.ID, Pos: at.Pos, Rot: at.Rot}, in.Loaded{}, in.BatchDone{ChunksPerTick: 64})
 	return w
 }
 
@@ -111,7 +104,6 @@ func (f *frugal) cost(ticks uint64) (objects, bytes, messages float64) {
 	f.Helper()
 	var before, after runtime.MemStats
 	var from, to uint64
-	f.meter.quiet.Store(true)
 	f.do(func() {
 		runtime.ReadMemStats(&before)
 		from = f.server.Engine().Stats().Ticks
@@ -123,7 +115,6 @@ func (f *frugal) cost(ticks uint64) (objects, bytes, messages float64) {
 		to = f.server.Engine().Stats().Ticks
 		runtime.ReadMemStats(&after)
 	})
-	f.meter.quiet.Store(false)
 	n := float64(to - from)
 	return float64(after.Mallocs-before.Mallocs) / n, float64(after.TotalAlloc-before.TotalAlloc) / n, messages / n
 }
@@ -193,9 +184,14 @@ func TestBudgets(t *testing.T) {
 	f.most("bytes per tick with players that walk", bytes, 1)
 	f.most("messages per tick with players that walk", messages, 1)
 	before = f.heap()
-	for range pigs {
-		f.put("minecraft:pig", geom.Vec3{X: f.dice.Float64()*40 - 12, Y: 0, Z: f.dice.Float64()*40 - 12})
-	}
+	f.do(func() {
+		for range pigs {
+			at := geom.Vec3{X: f.dice.Float64()*40 - 12, Y: 0, Z: f.dice.Float64()*40 - 12}
+			if f.entities.Spawn(f.main().level, f.data.ID("minecraft:entity_type", "minecraft:pig"), at, entities.ByPlugin) == nil {
+				t.Error("a pig does not appear")
+			}
+		}
+	})
 	f.pass(100)
 	f.most("bytes for each pig", float64(f.heap()-before)/pigs, 1)
 	objects, bytes, messages = f.cost(500)

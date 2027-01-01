@@ -12,13 +12,13 @@ import (
 // machines build something on the floor and return where the power goes.
 var machines = map[string]struct {
 	build func(s *scene) pos
-	chain int // neighbour updates that one change may cause
+	chain int // neighbour updates that one change causes
 }{
-	"wire line":      {wireLine, 1},
-	"wire carpet":    {wireCarpet, 1},
-	"lamp wall":      {lampWall, 1},
-	"piston row":     {pistonRow, 1},
-	"computer":       {computer, 1},
+	"wire line":      {wireLine, 833},
+	"wire carpet":    {wireCarpet, 4895},
+	"lamp wall":      {lampWall, 781},
+	"piston row":     {pistonRow, 781},
+	"computer":       {computer, 1319},
 	"observer chain": {observerChain, 1},
 }
 
@@ -37,25 +37,18 @@ func toggled(b *testing.B, s *scene, at pos) {
 	}
 }
 
-// TestMachinesTellNoMoreThanTheyDo counts the updates of neighbours. More of them than now would make redstone slower for everybody.
-func TestMachinesTellNoMoreThanTheyDo(t *testing.T) {
+// TestMachinesTellNoMoreNeighbours fails when machines cause more work than they did. Fewer updates are welcome, and then the number goes down.
+func TestMachinesTellNoMoreNeighbours(t *testing.T) {
 	for name, m := range machines {
-		longest := func(limit int) bool {
+		for limit, enough := range map[int]bool{m.chain: true, m.chain - 1: false} {
 			s := newScene(t).floor()
 			at := m.build(s)
 			s.b.env.Chained = limit
 			s.toggle(&tick.Tick{}, at)
-			return s.l.updates.silent != 0
-		}
-		low, high := 0, 1<<20
-		for low < high {
-			if middle := (low + high) / 2; longest(middle) {
-				low = middle + 1
-			} else {
-				high = middle
+			if s.l.updates.silent == 0 != enough {
+				t.Errorf("%s: %d updates after one change are enough: %v", name, limit, !enough)
 			}
 		}
-		t.Errorf("%s: %d", name, low)
 	}
 }
 
