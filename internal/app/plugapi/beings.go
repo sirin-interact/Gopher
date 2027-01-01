@@ -40,6 +40,12 @@ var damageCauses = map[key.Key]string{
 
 const vanillaPrefix = len("minecraft:")
 
+// Protocols from which on Paper does so.
+const (
+	callsContact = 776 // what hot floors and campfires do
+	namesFires   = 777 // that hurt somebody
+)
+
 // mannerCauses has those that the type of damage does not tell.
 var mannerCauses = map[entities.Manner]string{entities.Swept: "ENTITY_SWEEP_ATTACK", entities.Poisoned: "POISON", entities.Melted: "MELTING"}
 
@@ -55,6 +61,9 @@ func (a *API) causeOf(s *entities.Source) string {
 				return "BLOCK_EXPLOSION"
 			}
 			return "ENTITY_EXPLOSION"
+		}
+		if (cause == "HOT_FLOOR" || cause == "CAMPFIRE") && a.data.Version.Protocol >= callsContact {
+			return "CONTACT"
 		}
 		if cause != "" {
 			return cause
@@ -81,7 +90,7 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	}
 	if h.At != nil {
 		x.Block = blockAt(*h.At)
-	} else if h.Manner == entities.Touched {
+	} else if h.Manner == entities.Touched && (x.Cause != "FIRE" || b.data.Version.Protocol >= namesFires) {
 		x.Block = h.Block
 	}
 	b.bus.Fire(x)
@@ -141,12 +150,15 @@ func (b beings) Healing(e *entity.Entity, amount *float32, why entities.Heal) bo
 	return !x.Cancelled
 }
 
-func (b beings) Burning(e *entity.Entity, ticks *int32) bool {
+func (b beings) Burning(e *entity.Entity, ticks *int32, by entities.Spark) bool {
 	if !b.bus.Wants(event.KindEntityCombust) {
 		return true
 	}
 	seconds := float32(*ticks) / ticksPerSecond
-	x := event.EntityCombust{ID: idOf(e), By: nobody, Block: noBlock, Seconds: seconds}
+	x := event.EntityCombust{ID: idOf(e), By: idOf(by.By), Block: noBlock, Seconds: seconds}
+	if by.Block != nil {
+		x.Block = *by.Block
+	}
 	b.bus.Fire(&x)
 	if x.Seconds != seconds {
 		*ticks = floored(float64(x.Seconds) * ticksPerSecond)

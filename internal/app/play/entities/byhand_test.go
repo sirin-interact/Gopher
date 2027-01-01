@@ -59,7 +59,7 @@ func (x *busybody) Crossed(_, _ *entity.Entity)                         { x.hear
 func (x *busybody) Going(*entity.Entity, *tick.Level, Exit)             { x.hear("Going") }
 func (x *busybody) Posed(*entity.Entity, uint8)                         { x.hear("Posed") }
 func (x *busybody) Mourning(*entity.Entity, *text.Text) bool            { return x.hear("Mourning") }
-func (x *busybody) Burning(*entity.Entity, *int32) bool                 { return x.hear("Burning") }
+func (x *busybody) Burning(*entity.Entity, *int32, Spark) bool          { return x.hear("Burning") }
 func (x *busybody) Targeting(*entity.Entity, **entity.Entity, Aim) bool { return x.hear("Targeting") }
 func (x *busybody) Dresses() bool                                       { return true }
 func (x *busybody) Wants() Frequent                                     { return 0 }

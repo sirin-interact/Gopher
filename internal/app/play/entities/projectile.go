@@ -808,7 +808,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if kindles := x.Fire > 0 && !x.flight.kept; kindles && LivingOf(o) != nil {
 		src.kindles = fireOnHit
 	} else if _, rides := o.Logic.(vessel); kindles && rides {
-		if s.inflame(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
+		if s.inflame(o, fireOnHit, Spark{By: e}); !s.in(r, o) || !s.in(r, e) {
 			return
 		}
 	}

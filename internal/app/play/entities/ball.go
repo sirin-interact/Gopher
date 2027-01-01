@@ -102,7 +102,7 @@ func Burns(e *entity.Entity) bool { return burningMissile(e) || Fire(e) > 0 }
 func scorches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	if victim != nil {
 		if s.ballHurts(e, x, victim, scorchHurts) && alive(victim) {
-			s.Ignite(victim, scorchTicks)
+			s.IgniteBy(victim, scorchTicks, Spark{By: e})
 		}
 		return
 	}

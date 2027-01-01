@@ -118,7 +118,7 @@ func (s *Entities) blows(r *room, e *entity.Entity, m *Mob, o *entity.Entity, fa
 // kindles sets the victim of a burning being on fire.
 func kindles(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
 	if harm := s.adversity(s.Level(e), blockAt(e.Body.Pos)); m.Fire > 0 && m.Gear[MainHand].Count <= 0 && s.rand.Float32() < harm*0.3 {
-		s.Ignite(victim, 2*int32(harm)*perSecond)
+		s.IgniteBy(victim, 2*int32(harm)*perSecond, Spark{By: e})
 	}
 }
 
