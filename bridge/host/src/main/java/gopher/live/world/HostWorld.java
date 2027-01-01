@@ -1053,7 +1053,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public String[] getGameRules() {
-        return Arrays.stream(GameRule.values()).filter(HostWorld::has).map(GameRule::getName).toArray(String[]::new);
+        return Arrays.stream(GameRule.values()).filter(HostWorld::has).map(rule -> rule.getKey().getKey()).toArray(String[]::new);
     }
 
     /** Rules of experiments are part of the API, but no world without the experiment has them. */

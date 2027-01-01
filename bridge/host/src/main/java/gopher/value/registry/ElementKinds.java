@@ -220,8 +220,9 @@ public final class ElementKinds {
 
         private GameRules() {}
 
+        /** Worlds list their rules without the namespace. */
         public static String getName(Object self) {
-            return Element.of(self).key().getKey();
+            return Element.of(self).key().toString();
         }
 
         private static boolean isBoolean(Object self) {
