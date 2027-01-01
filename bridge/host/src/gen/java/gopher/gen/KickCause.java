@@ -7,7 +7,7 @@ public enum KickCause {
     WHITELIST,
     BANNED,
     IPBANNED,
-    KICKED,
+    KICKCOMMAND,
     FLYINGPLAYER,
     FLYINGVEHICLE,
     TIMEOUT,

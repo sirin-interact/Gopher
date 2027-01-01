@@ -24,6 +24,7 @@ func (s *Server) replaceHost() {
 	started := s.opt.Clock.Now()
 	s.log.Errorf("The plugin host is gone. Saving the world")
 	s.host.Kill()
+	s.pluginsLost()
 	if err := s.await(context.Background(), s.saveAll().wait); err != nil {
 		s.log.Errorf("Not everything could be saved: %v", err)
 	}
@@ -54,6 +55,12 @@ func (s *Server) replaceHost() {
 	s.game.Players.Accept(true)
 	s.watching.Store(true)
 	s.log.Infof("The plugins are back after %.3f seconds", (s.opt.Clock.Now() - started).Seconds())
+}
+
+func (s *Server) pluginsLost() {
+	if s.game.Lost != nil {
+		s.attempt("give the players back what the plugins had", s.game.Lost)
+	}
 }
 
 func (s *Server) givesUp(now time.Duration) bool {
