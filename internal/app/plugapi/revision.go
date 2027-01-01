@@ -91,7 +91,11 @@ func (a *API) countWrites(l *tick.Level) {
 	w.WatchChunks(func(p geom.ChunkPos) {
 		a.reportCounts(l)
 		a.opt.Touch(index, p.X, presenceSection, p.Z)
-		if i := slices.Index(a.discarded, sectionKey{index, p.X, 0, p.Z}); i >= 0 {
+		i := slices.Index(a.discarded, chunkOf(index, p))
+		if w.Column(p) == nil {
+			a.shelves.leave(chunkOf(index, p), i < 0)
+		}
+		if i >= 0 {
 			a.discarded = slices.Delete(a.discarded, i, i+1)
 			for y := range l.Dim.Sections { // it may come back as it was before
 				a.opt.Touch(index, p.X, l.Dim.MinY>>4+y, p.Z)
