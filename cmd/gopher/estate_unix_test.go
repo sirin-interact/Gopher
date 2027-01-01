@@ -279,7 +279,7 @@ func (e *estate) handOver() (things int) {
 	e.turn.Lock()
 	defer e.turn.Unlock()
 	for _, b := range e.bots[:estateBots/2] {
-		if b.Err() != nil || !b.openVault(patience) {
+		if b.Err() != nil || !b.openVault(3*time.Second) {
 			continue // somebody is dead, or has just come back
 		}
 		for slot := vaultSize; slot < vaultSize+36; slot++ {
