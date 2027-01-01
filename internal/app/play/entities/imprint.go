@@ -254,6 +254,14 @@ func (s *Entities) banned(l *tick.Level, kind registry.ID) bool {
 	return kind != registry.None && s.env.Rules.Difficulty(l) == peaceful && !s.Types.Info(kind).Peaceful
 }
 
+// LeavesPeace reports whether a being vanishes in a peaceful world.
+func (s *Entities) LeavesPeace(e *entity.Entity) bool {
+	if m := bodyOf(e); m != nil && m.InPeace != entity.Unsaid {
+		return m.InPeace == entity.Always
+	}
+	return !s.Types.Info(e.Type).Peaceful
+}
+
 // Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it. costs is nil when no player pays for it.
 func (s *Entities) Hatch(l *tick.Level, costs *price, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
 	kind := s.inside(st)

@@ -30,6 +30,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	if burns, said := c.Bool("Paper.ShouldBurnInDay"); said {
 		m.shaded = !burns
 	}
+	m.InPeace = verdictIn(c, savedInPeace)
 	if why, said := c.String(savedReason); said {
 		m.wild = appears(Reason(why))
 	}

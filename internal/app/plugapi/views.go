@@ -32,6 +32,8 @@ var views = map[string]view{
 	"alight":   {alightView, setAlight},
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
+	"friction": {frictionView, setFriction},
+	"inPeace":  {inPeaceView, setInPeace},
 	"synced":   {get: (*API).syncedView},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
@@ -64,6 +66,12 @@ var views = map[string]view{
 				PutBool("runs", w.Running).PutBool("taken", w.Taken))
 		}
 		return nbt.NewCompound().Put("list", list)
+	}},
+	"leavesPeace": {get: func(a *API, e *entity.Entity) any {
+		if _, ok := e.Logic.(*entities.Mob); !ok {
+			return nil
+		}
+		return truth(a.game.Entities.LeavesPeace(e))
 	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
@@ -307,6 +315,33 @@ func setAlight(a *API, e *entity.Entity, v *nbt.Compound) bool {
 		kept(e).PutBool("HasVisualFire", on)
 	}
 	return true
+}
+
+func frictionView(_ *API, e *entity.Entity) any { return int32(e.Friction) }
+
+func setFriction(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	x, ok := verdictOf(v)
+	if ok {
+		entities.SetFriction(e, x)
+	}
+	return ok
+}
+
+func inPeaceView(_ *API, e *entity.Entity) any {
+	if m, ok := e.Logic.(*entities.Mob); ok {
+		return int32(m.InPeace)
+	}
+	return nil
+}
+
+func setInPeace(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	x, ok := verdictOf(v)
+	return ok && entities.SetInPeace(e, x)
+}
+
+func verdictOf(v *nbt.Compound) (entity.Verdict, bool) {
+	n, ok := v.Int32(theValue)
+	return entity.Verdict(n), ok && n >= 0 && n <= int32(entity.Always)
 }
 
 // luckView is what the offers of enchanting tables depend on.

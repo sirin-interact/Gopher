@@ -1,3 +1,5 @@
+io/papermc/paper/entity/Frictional.getFrictionState()Lnet/kyori/adventure/util/TriState;
+io/papermc/paper/entity/Frictional.setFrictionState(Lnet/kyori/adventure/util/TriState;)V
 net/kyori/adventure/audience/Audience.sendMessage(Lnet/kyori/adventure/chat/SignedMessage;Lnet/kyori/adventure/chat/ChatType$Bound;)V
 net/kyori/adventure/audience/Audience.sendMessage(Lnet/kyori/adventure/text/Component;)V
 net/kyori/adventure/audience/Audience.sendMessage(Lnet/kyori/adventure/text/ComponentLike;)V
@@ -465,11 +467,14 @@ org/bukkit/entity/LivingEntity.setRemainingAir(I)V
 org/bukkit/entity/LivingEntity.setSwimming(Z)V
 org/bukkit/entity/Llama.setColor(Lorg/bukkit/entity/Llama$Color;)V
 org/bukkit/entity/Mob.getAmbientSound()Lorg/bukkit/Sound;
+org/bukkit/entity/Mob.getDespawnInPeacefulOverride()Lnet/kyori/adventure/util/TriState;
 org/bukkit/entity/Mob.getTarget()Lorg/bukkit/entity/LivingEntity;
 org/bukkit/entity/Mob.lookAt(Lorg/bukkit/Location;FF)V
 org/bukkit/entity/Mob.lookAt(Lorg/bukkit/entity/Entity;FF)V
+org/bukkit/entity/Mob.setDespawnInPeacefulOverride(Lnet/kyori/adventure/util/TriState;)V
 org/bukkit/entity/Mob.setPersistenceRequired(Z)V
 org/bukkit/entity/Mob.setTarget(Lorg/bukkit/entity/LivingEntity;)V
+org/bukkit/entity/Mob.shouldDespawnInPeaceful()Z
 org/bukkit/entity/MushroomCow.setVariant(Lorg/bukkit/entity/MushroomCow$Variant;)V
 org/bukkit/entity/Ocelot.setCatType(Lorg/bukkit/entity/Ocelot$Type;)V
 org/bukkit/entity/Panda.setHiddenGene(Lorg/bukkit/entity/Panda$Gene;)V

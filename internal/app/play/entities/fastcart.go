@@ -352,14 +352,14 @@ func (x *Cart) friction(w *worker, e *entity.Entity, v geom.Vec3, wet bool) geom
 		}
 		if n := x.Push.X*x.Push.X + x.Push.Z*x.Push.Z; n > boxMargin {
 			x.Push = onward(x.Push, v)
-			if v = plus(times(v, furnaceDrag), x.Push); wet {
+			if v = plus(times(v, e.Keeps(furnaceDrag)), x.Push); wet {
 				v = times(v, wetPush)
 			}
 		} else {
 			drag *= coldDrag
 		}
 	}
-	if wet {
+	if drag = e.Keeps(drag); wet {
 		drag *= wetCartDrag
 	}
 	return times(v, drag)
@@ -439,10 +439,7 @@ func (x *Cart) leave(w *worker, e *entity.Entity, b *entity.Body) bool {
 		b.Vel.Y, b.Rot.Pitch = 0, 0
 		return true
 	}
-	flying := geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag}
-	if x.tuning != nil {
-		flying = x.tuning.flying
-	}
+	_, flying := x.offRails(e)
 	b.Vel = overlay(b.Vel, flying.X, flying.Y, flying.Z)
 	return true
 }

@@ -36,6 +36,7 @@ public final class BeingTraits {
 
     public static final class OfAll {
         private static final String LOCKED = "Paper.FreezeLock";
+        private static final String FRICTION = "friction";
         private static final int FROM_FEET = 0;
 
         private OfAll() {}
@@ -127,6 +128,15 @@ public final class BeingTraits {
         public static ItemStack getWeapon(HostEntity self) {
             return self instanceof LivingEntity living && living.getEquipment() != null
                     ? living.getEquipment().getItemInMainHand() : null;
+        }
+
+        /** The core keeps both in the order of TriState. */
+        public static TriState getFrictionState(HostEntity self) {
+            return TriState.values()[self.integer(FRICTION, 0)];
+        }
+
+        public static void setFrictionState(HostEntity self, TriState state) {
+            self.field(FRICTION, state.ordinal());
         }
 
         public static void broadcastHurtAnimation(HostEntity self, Collection<Player> players) {
@@ -273,7 +283,21 @@ public final class BeingTraits {
     }
 
     public static final class OfMobs {
+        private static final String IN_PEACE = "inPeace";
+
         private OfMobs() {}
+
+        public static TriState getDespawnInPeacefulOverride(HostMob self) {
+            return TriState.values()[self.integer(IN_PEACE, 0)];
+        }
+
+        public static void setDespawnInPeacefulOverride(HostMob self, TriState state) {
+            self.field(IN_PEACE, state.ordinal());
+        }
+
+        public static boolean shouldDespawnInPeaceful(HostMob self) {
+            return self.flag("leavesPeace", false);
+        }
 
         public static void lookAt(HostMob self, double x, double y, double z, float speed, float mostPitch) {
             self.lookAt(x, y, z);

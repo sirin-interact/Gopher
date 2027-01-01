@@ -221,7 +221,7 @@ func goatLeaps(rank int8) goal {
 
 // goatMoves lets a goat fly without losing speed to the air.
 func goatMoves(t *thought, g gait) bool {
-	if t.m.Nature.(*Goat).phase != goatFlies || t.b.OnGround || t.m.fluids.Water > 0 {
+	if t.m.Nature.(*Goat).phase != goatFlies || t.b.OnGround || t.m.fluids.Water > 0 || t.e.Friction == entity.Always {
 		return t.stride(g, &t.drift)
 	}
 	able := t.m.power(&t.w.s.known)
