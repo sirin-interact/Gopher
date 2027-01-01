@@ -232,7 +232,7 @@ func (work *flow) route(l *level, p pos, s state, n *nature) route {
 	if (f.Source || !l.isHole(s, under, n.liquid)) && (f.Falling || int(f.Amount) > n.thins) {
 		// A horizontal flow cannot replace another fluid. Running
 		// neighbours can still lead to a hole if a dry side exists.
-		for _, side := range block.Sides {
+		for _, side := range flowSides {
 			if l.b.table.Liquid(l.get(block.Next(p, side))) == block.Dry {
 				return route{ways: work.ways(l, p, s, n)}
 			}
@@ -304,8 +304,11 @@ func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 	if best != 0 {
 		return best
 	}
-	if all&(all-1) == 0 || l.solidFloor(p, int32(n.search)+1) {
-		return all // no second side to compare, or nowhere to fall
+	if all&(all-1) == 0 {
+		return all
+	}
+	if direct := f.acrossFloor(l, p, n, all); direct != 0 {
+		return direct
 	}
 	for step := uint8(1); best == 0 && step <= n.search; step++ {
 		f.now, f.next = f.next, f.now[:0]
@@ -328,20 +331,59 @@ func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 	return best
 }
 
-// A dry dam cannot accept either liquid from above. When the entire
-// search diamond rests on such blocks, every possible first step ties.
-// A gap only means that the normal search must decide whether it is
-// reachable. Include the centre, which a longer path can cross again.
-func (l *level) solidFloor(p pos, reach int32) bool {
+// A dry dam cannot receive either liquid. A continuous floor makes
+// all first steps tie. With a single possible drain we can also prove
+// which directions tie, if each has an unobstructed shortest path.
+// Return zero to let the full search decide in every other case.
+func (f *flow) acrossFloor(l *level, p pos, n *nature, all uint8) uint8 {
+	reach := int32(n.search) + 1
+	gap := p
 	for x := -reach; x <= reach; x++ {
 		width := reach - max(x, -x)
 		for z := -width; z <= width; z++ {
 			if !l.b.rates[l.get(block.Add(p, x, -1, z))].dam {
-				return false
+				if gap != p || x == 0 && z == 0 {
+					return 0 // more than one, or a path back through the centre
+				}
+				gap = block.Add(p, x, 0, z)
 			}
 		}
 	}
-	return true
+	if gap == p {
+		return all
+	}
+	var best uint8
+	for i, side := range flowSides {
+		at := block.Next(p, side)
+		// Only a step towards the gap can start a shortest path.
+		if all>>i&1 == 0 || (at.X-p.X)*(gap.X-p.X)+(at.Z-p.Z)*(gap.Z-p.Z) <= 0 {
+			continue
+		}
+		here := f.spotAt(l, p, at, n.liquid).state
+		for at != gap {
+			switch {
+			case gap.X-at.X > 0:
+				side = geom.East
+			case gap.X-at.X < 0:
+				side = geom.West
+			case gap.Z-at.Z > 0:
+				side = geom.South
+			default:
+				side = geom.North
+			}
+			at = block.Next(at, side)
+			x := f.spotAt(l, p, at, n.liquid)
+			if !x.open || !l.passes(here, x.state, side) {
+				return 0
+			}
+			here = x.state
+		}
+		if !l.isHole(here, l.get(block.Next(gap, geom.Down)), n.liquid) {
+			return 0
+		}
+		best |= 1 << i
+	}
+	return best
 }
 
 // spotAt looks at a place once in every search.
