@@ -76,7 +76,6 @@ func zombieActs(t *thought) {
 	if m.breaks, _ = t.e.Extra.Bool(mayBreak); m.breaks {
 		m.breaks = t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<hard)
 	}
-	t.undeadGathers()
 }
 
 // zombieRides puts a new baby on a chicken now and then.

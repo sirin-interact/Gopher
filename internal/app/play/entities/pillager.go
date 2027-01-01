@@ -18,7 +18,7 @@ func pillagerSpecies(x *illagerKit) *species {
 	k := illagerSpecies("pillager", 15, hunts, []goal{
 		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), x.fetchesBanner(1, bannerRun), raiderHoldsGround(2), firesCrossbow(3, 1, pillagerLoads, crossbowSure, true),
 	})
-	k.act, k.robed = x.takesBanners(raiderHops), robedAlways
+	k.act, k.robed, k.choosy = x.takesBanners(raiderHops), robedAlways, true
 	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.lamps(at) <= pillagerLight }
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		st := forge(s, m.Gear[MainHand], b.hard)

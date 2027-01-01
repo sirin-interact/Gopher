@@ -77,6 +77,7 @@ type hooks struct {
 	airy   bool      // its ways in the water may end right above it
 	tires  bool      // before 26.4 it gives a way up after a while
 	flings bool      // its hit throws others in a way of its own
+	choosy bool      // picks things up in its own way, or not at all
 	alert  bool      // reconsiders its goals in every tick
 	ghasts bool      // hunts ghasts, too
 	rush   float64   // the pace of one with a spear who rides on it, 0 for 1
