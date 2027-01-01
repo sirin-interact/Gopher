@@ -52,7 +52,8 @@ func TestTheDeadLeaveWhatTheirWindowsHold(t *testing.T) {
 // it, and the player leaves afterwards.
 func TestWhoIsSentAwayFinishesFirst(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
-	who := r.join("Alice").person()
+	a := r.join("Alice")
+	who := a.person()
 	id := int32(who.body.ID)
 	var heard []string
 	note := func(what string, p int32) {
@@ -69,6 +70,7 @@ func TestWhoIsSentAwayFinishesFirst(t *testing.T) {
 	hear(h, func(e *event.PlayerKick) { note("kick", e.P) })
 	hear(h, func(e *event.PlayerQuit) { note("quit", e.P) })
 	at := geom.BlockPos{X: 8, Y: 3, Z: 8}
+	a.settle() // the blocks look once in a tick whether anybody listens
 	r.do(func() {
 		if ok, err := h.core.PlayerMine(id, at); !ok || err != nil {
 			t.Errorf("the block stays: %v, %v", ok, err)
