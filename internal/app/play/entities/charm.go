@@ -50,9 +50,37 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 	}
 }
 
+// goOn lets what a being still wears work as before, when its data have been read anew.
+func (l *Living) goOn(was *Living) {
+	old := was.charms
+	if old == nil {
+		return
+	}
+	c := l.charms
+	if c == nil {
+		c = &charms{}
+		l.charms = c
+	}
+	c.at, c.known, c.landed = old.at, old.known, old.landed
+	for slot := range uint8(gearSlots) {
+		if !item.Same(l.Gear[slot], was.Gear[slot]) {
+			continue
+		}
+		bit := uint8(1) << slot
+		c.works[slot], c.fresh = old.works[slot], c.fresh&^bit|old.fresh&bit
+		for i := range was.changed {
+			for _, m := range was.changed[i].mods {
+				if m.worn == slot+1 {
+					l.modify(m)
+				}
+			}
+		}
+	}
+}
+
 // due reports whether the enchantments of a being have something to do at a place.
 func (c *charms) due(at geom.Vec3) bool {
-	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.moves != 0 && (c.landed || !c.known || c.at != blockAt(at)))
+	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.walks() && (c.landed || !c.known || c.at != blockAt(at)))
 }
 
 // again lets them ask anew where the being is, which has just come to the ground.
@@ -62,13 +90,36 @@ func (c *charms) again() {
 	}
 }
 
+// walks reports whether any of them work where the being is.
+func (c *charms) walks() bool { return c != nil && c.moves != 0 }
+
+// enchants does so as a tick of a mob begins. Its body has moved since, but the block and the ground from before count.
+func enchants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	now := e.Body.OnGround
+	e.Body.OnGround = d.n > 0
+	s.enchantAt(s.roomOf(e), e, &m.Living, blockAt(d.at))
+	e.Body.OnGround = now
+}
+
+// enchantsLanding does so once more for a mob that comes to the ground.
+func enchantsLanding(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if m.charms.again(); m.charms.walks() {
+		s.enchant(s.roomOf(e), e, &m.Living)
+	}
+}
+
 // enchant lets the enchantments of a being do what they do by themselves.
 func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
+	if l.charms.due(e.Body.Pos) {
+		s.enchantAt(r, e, l, blockAt(e.Body.Pos))
+	}
+}
+
+func (s *Entities) enchantAt(r *room, e *entity.Entity, l *Living, at geom.BlockPos) {
 	c := l.charms
-	if !c.due(e.Body.Pos) || l.Dead() {
+	if c == nil || l.Dead() {
 		return
 	}
-	at := blockAt(e.Body.Pos)
 	came := c.landed || c.known && c.at != at || !c.known && e.Age <= 1 // who puts on its first such thing later has not moved
 	fresh := c.fresh
 	c.known, c.landed, c.at, c.fresh = true, false, at, 0
@@ -202,7 +253,8 @@ func looksLike(x *loot.Particle, pieces []loot.Piece, alone bool) *out.Look {
 
 // lay changes the blocks around the feet of a being.
 func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
-	if s.env.Ground == nil {
+	// Since 26.4 a disk of a mob asks for this rule, and a single block does not.
+	if _, mob := e.Logic.(*Mob); s.env.Ground == nil || mob && g.Disk && s.has("minecraft:frostbite") && !s.rule(r.Level, "minecraft:mob_griefing") {
 		return
 	}
 	at := e.Body.Pos
@@ -222,7 +274,7 @@ func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
 		for dx := -g.Radius; dx <= g.Radius; dx++ {
 			for dz := -g.Radius; dz <= g.Radius; dz++ {
 				p := geom.BlockPos{X: middle.X + dx, Y: middle.Y - dy, Z: middle.Z + dz}
-				if x, z := float64(p.X)+0.5-at.X, float64(p.Z)+0.5-at.Z; x*x+z*z < float64(g.Radius)*float64(g.Radius) {
+				if x, z := float64(p.X)+0.5-at.X, float64(p.Z)+0.5-at.Z; x*x+z*z < float64(g.Radius)*float64(g.Radius) && s.in(r, e) {
 					put(p)
 				}
 			}
