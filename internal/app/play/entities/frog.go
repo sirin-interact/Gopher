@@ -79,6 +79,8 @@ func (x *Frog) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Frog) rereads(_ *Entities, fresh nature) { x.Pregnant = fresh.(*Frog).Pregnant }
+
 func (*Frog) show(*Entities, *entity.Entity) {}
 
 func frogSound(_ *Mob, sound string) (key.Key, float32, float32) {

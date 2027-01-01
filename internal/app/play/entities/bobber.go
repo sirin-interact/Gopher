@@ -303,7 +303,7 @@ func (s *Entities) hook(r *room, e *entity.Entity, h *Bobber) {
 			s.SetVelocity(e, h.met.speed)
 		}
 	case turned:
-		s.play(x.Entity, "minecraft:entity.breeze.deflect", 1, 1, true)
+		s.breezeSings(x.Entity, "minecraft:entity.breeze.deflect")
 	case x.Entity != nil:
 		h.on, h.sits, h.nibble = x.Entity.ID, false, nibble{}
 		s.noise(e, noise.Land)

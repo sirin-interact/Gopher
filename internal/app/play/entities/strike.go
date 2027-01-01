@@ -328,7 +328,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case x.crit:
 		s.play(p.Entity, "minecraft:entity.player.attack.crit", 1, 1, true)
 		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.CriticalHit})
-	case x.smash:
 	case x.strong:
 		s.play(p.Entity, "minecraft:entity.player.attack.strong", 1, 1, true)
 	default:

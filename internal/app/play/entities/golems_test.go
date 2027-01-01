@@ -1392,6 +1392,7 @@ func TestCopperGolemClicks(t *testing.T) {
 		equal(t, "as old as before", [2]int64{int64(x.Weather), x.Older}, [2]int64{1, copperGolemUnset})
 		equal(t, "scrapes", use("iron_axe", 1), true)
 		equal(t, "sound of scraping", b.heard("minecraft:item.axe.scrape"), 1)
+		equal(t, "who it comes from", b.voice(t, "item.axe.scrape"), int32(e.ID))
 		equal(t, "younger", e.Meta[b.Types.Slot("CopperGolem", "DATA_WEATHER_STATE")], any(uint8(0)))
 		equal(t, "nothing left", use("iron_axe", 1), false)
 	})

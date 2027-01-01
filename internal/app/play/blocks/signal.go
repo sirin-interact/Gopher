@@ -489,10 +489,12 @@ func shapeRepeater(l *level, p pos, s state, side face, _ state) state {
 
 func updateDiode(l *level, p pos, s state, _ registry.ID, _ bool) {
 	switch {
-	case !l.kind(s).is(comparator):
-		l.checkRepeater(p, s)
-	case onRigid(l, p, s):
+	case !onRigid(l, p, s):
+		l.destroy(p, true)
+	case l.kind(s).is(comparator):
 		l.checkComparator(p, s)
+	default:
+		l.checkRepeater(p, s)
 	}
 }
 
@@ -536,11 +538,10 @@ func tickRepeater(l *level, p pos, s state) {
 	}
 }
 
-func placedDiode(l *level, p pos, s, old state, _ bool) {
-	l.aroundBack(p, s)
-	if l.kind(s) == l.kind(old) {
-		return
-	}
+func placedDiode(l *level, p pos, s, _ state, _ bool) { l.aroundBack(p, s) }
+
+// followDiode looks for power. One that a command puts down keeps its state until something beside it changes.
+func followDiode(l *level, p pos, s state, _ *placing) {
 	if l.kind(s).is(comparator) {
 		l.checkComparator(p, s)
 	} else if l.inputOf(p, s) > 0 {

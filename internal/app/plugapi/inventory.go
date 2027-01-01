@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -86,6 +87,7 @@ type shelf struct {
 	key       content
 	mount     *mount // the first two slots, or nil
 	parts     []*inventory.Inventory
+	berths    []berth           // of the parts, for what belongs to blocks
 	window    *container.Window // instead of parts
 	kind      string
 	menu      registry.ID
@@ -97,6 +99,12 @@ type shelf struct {
 	freed     bool    // as soon as nobody looks at it
 	shown     int     // windows that a plugin opened over it
 	used      uint64
+}
+
+// berth is the block that a part of an inventory belongs to.
+type berth struct {
+	at   geom.BlockPos
+	away bool // with its chunk, so the part only shows what was in it then
 }
 
 // mount is an animal whose saddle and armor are the first slots of an inventory.
@@ -137,15 +145,35 @@ func (s *shelf) get(slot int) item.Stack {
 
 // leftover reports whether a container has vanished with something in it.
 func (s *shelf) leftover() bool {
-	return slices.ContainsFunc(s.parts, func(p *inventory.Inventory) bool {
+	for n, p := range s.parts {
+		if !p.Retired() || n < len(s.berths) && s.berths[n].away {
+			continue
+		}
 		for i := range p.Len() {
-			if p.Retired() && !p.Seen(i).Empty() {
+			if !p.Seen(i).Empty() {
 				return true
 			}
 		}
-		return false
-	})
+	}
+	return false
 }
+
+// away reports whether a container has left the world with its chunk, or half of it.
+func (s *shelf) away() bool {
+	return slices.ContainsFunc(s.berths, func(b berth) bool { return b.away })
+}
+
+// chunks returns where the blocks of an inventory are.
+func (s *shelf) chunks() (list []sectionKey) {
+	for _, b := range s.berths {
+		if k := chunkOf(s.at.W, b.at.Chunk()); !slices.Contains(list, k) {
+			list = append(list, k)
+		}
+	}
+	return list
+}
+
+func chunkOf(w int32, p geom.ChunkPos) sectionKey { return sectionKey{w, p.X, 0, p.Z} }
 
 func (s *shelf) set(slot int, it item.Stack) {
 	if s.window != nil {
@@ -177,6 +205,7 @@ type shelves struct {
 	byID      map[int32]*shelf
 	byContent map[content]*shelf
 	byHolder  map[int32][]*shelf // of those who have some
+	byChunk   map[sectionKey][]*shelf
 	last      int32
 	now       uint64
 }
@@ -208,19 +237,28 @@ func (s *shelves) put(x *shelf) *shelf {
 	if x.holder != nobody {
 		s.byHolder[x.holder] = append(s.byHolder[x.holder], x)
 	}
+	for _, k := range x.chunks() {
+		s.byChunk[k] = append(s.byChunk[k], x)
+	}
 	return x
 }
 
 func (s *shelves) drop(x *shelf) {
 	delete(s.byID, x.id)
 	delete(s.byContent, x.key)
-	if x.holder == nobody {
-		return
+	if x.holder != nobody {
+		strike(s.byHolder, x.holder, x)
 	}
-	if left := slices.DeleteFunc(s.byHolder[x.holder], func(y *shelf) bool { return x == y }); len(left) > 0 {
-		s.byHolder[x.holder] = left
+	for _, k := range x.chunks() {
+		strike(s.byChunk, k, x)
+	}
+}
+
+func strike[K comparable](lists map[K][]*shelf, k K, x *shelf) {
+	if left := slices.DeleteFunc(lists[k], func(y *shelf) bool { return x == y }); len(left) > 0 {
+		lists[k] = left
 	} else {
-		delete(s.byHolder, x.holder)
+		delete(lists, k)
 	}
 }
 
@@ -234,6 +272,40 @@ func (s *shelves) dropHolder(id int32) {
 func (s *shelves) free(x *shelf) {
 	if x.freed = true; x.shown == 0 {
 		s.drop(x)
+	}
+}
+
+// leave comes after a chunk has left the world. Only plugins still see what was in its containers. Those that were not saved may come back
+// with something else, so they get new numbers.
+func (s *shelves) leave(chunk sectionKey, saved bool) {
+	list := slices.Clone(s.byChunk[chunk])
+	for _, x := range list {
+		for i := range x.berths {
+			b := &x.berths[i]
+			b.away = b.away || !x.parts[i].Retired() && chunkOf(x.at.W, b.at.Chunk()) == chunk
+		}
+	}
+	for _, x := range list { // a half may also be part of a whole chest
+		for i, b := range x.berths {
+			if b.away {
+				x.parts[i].Watch(nil)
+				x.parts[i].Abandon()
+			}
+		}
+		if !saved {
+			s.free(x)
+		}
+	}
+}
+
+// come gives an inventory the part that has come back with its chunk.
+func (s *shelves) come(x *shelf, part int, v *inventory.Inventory) {
+	x.parts = slices.Clone(x.parts)
+	x.parts[part] = v
+	if part == 0 {
+		delete(s.byContent, x.key)
+		x.key.first = v
+		s.byContent[x.key] = x
 	}
 }
 
@@ -329,6 +401,9 @@ func (o ops) InvAll(id int32) ([]item.Stack, error) {
 func (o ops) InvSet(id, slot int32, it item.Stack) error {
 	x, err := o.api.slot(id, slot)
 	if err == nil {
+		err = o.api.fetch(x)
+	}
+	if err == nil {
 		x.set(int(slot), it)
 	}
 	return err
@@ -342,6 +417,9 @@ func (o ops) InvSetAll(id int32, items []item.Stack) error {
 	}
 	if len(items) > x.len() {
 		return fmt.Errorf("%w: %d items for %d slots", ErrArgument, len(items), x.len())
+	}
+	if err := o.api.fetch(x); err != nil {
+		return err
 	}
 	for i := range x.len() {
 		var it item.Stack
@@ -453,13 +531,61 @@ func (a *API) shelfAt(l *tick.Level, p geom.BlockPos, parts ...*inventory.Invent
 	s, _ := l.Blocks.Get(p)
 	kind := kindOfBlock(a.data.BlockOf(s).Key)
 	where := Loc{W: int32(l.Index), X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
-	return a.shelve(shelf{parts: parts, kind: kind, menu: a.menuFor(kind), at: &where, holder: nobody})
+	return a.shelve(shelf{parts: parts, berths: a.berthsOf(l, p, parts), kind: kind, menu: a.menuFor(kind), at: &where, holder: nobody})
 }
 
-// Contents returns the slots of the inventory that plugins know by a number, or nil for one that is gone.
+// berthsOf finds the blocks of a container, which are at a place or beside it.
+func (a *API) berthsOf(l *tick.Level, p geom.BlockPos, parts []*inventory.Inventory) []berth {
+	list := make([]berth, 0, len(parts))
+	for _, part := range parts {
+		for _, d := range [...]geom.BlockPos{{}, {X: -1}, {X: 1}, {Z: -1}, {Z: 1}} {
+			if at := (geom.BlockPos{X: p.X + d.X, Y: p.Y, Z: p.Z + d.Z}); a.game.Blocks.Held(l, at) == part {
+				list = append(list, berth{at: at})
+				break
+			}
+		}
+	}
+	if len(list) < len(parts) {
+		return nil
+	}
+	return list
+}
+
+// ContainersBack gives the inventories that plugins still hold the containers of a chunk that has come back. Call it before plugins hear of
+// the chunk.
+func (a *API) ContainersBack(l *tick.Level, p geom.ChunkPos) {
+	for _, x := range a.shelves.byChunk[chunkOf(int32(l.Index), p)] {
+		for i := range x.berths {
+			b := &x.berths[i]
+			if !b.away || b.at.Chunk() != p {
+				continue
+			}
+			b.away = false
+			s, _ := l.Blocks.Get(b.at)
+			if v := a.game.Blocks.Held(l, b.at); v != nil && v.Len() == x.parts[i].Len() && kindOfBlock(a.data.BlockOf(s).Key) == x.kind {
+				a.shelves.come(x, i, v)
+			}
+		}
+	}
+}
+
+// fetch brings a container back whose chunk has left the world, so that what a plugin puts in gets there.
+func (a *API) fetch(x *shelf) error {
+	for i := range x.berths {
+		if !x.berths[i].away {
+			continue
+		}
+		if _, _, err := a.chunk(x.at.W, x.berths[i].at.Chunk()); err != nil && !errors.Is(err, ErrGone) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Contents returns the slots of the inventory that plugins know by a number, or nil for one that is gone or not loaded.
 func (a *API) Contents(number int32) []*inventory.Inventory {
 	x, err := a.shelf(number)
-	if err != nil {
+	if err != nil || x.away() {
 		return nil
 	}
 	return x.parts
@@ -541,16 +667,19 @@ const (
 	chestSize  = 27
 )
 
-// InvViewers returns the players who look at an inventory now.
+// InvViewers returns the players who look at an inventory now, also those whose window is just opening: plugins count them in InventoryOpenEvent.
 func (o ops) InvViewers(id int32) ([]int32, error) {
 	x, err := o.api.shelf(id)
 	if err != nil {
 		return nil, err
 	}
+	shows := func(w *container.Window) bool {
+		return w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) || x.mount != nil && w.MountID() == idOf(x.mount.beast)
+	}
 	var list []int32
 	for _, s := range o.api.game.Sessions.Players() {
-		w := o.api.game.Screen(bodyOf(s)).Window()
-		if w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) || x.mount != nil && w.MountID() == idOf(x.mount.beast) {
+		p := o.api.peers.find(idOf(s.Body()))
+		if shows(o.api.game.Screen(bodyOf(s)).Window()) || p != nil && p.opening != nil && shows(p.opening) {
 			list = append(list, idOf(s.Body()))
 		}
 	}

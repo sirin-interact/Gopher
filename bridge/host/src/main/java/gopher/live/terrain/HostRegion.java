@@ -2,6 +2,7 @@ package gopher.live.terrain;
 
 import gopher.boot.HostContext;
 import gopher.gen.BlockSet;
+import gopher.gen.Border;
 import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -59,6 +60,8 @@ public abstract class HostRegion implements LimitedRegion {
     private Decoration[] changes;
     private Object official;
     private Runnable atEnd;
+    /** As it was when somebody first asked, or null. */
+    private Border border;
 
     @Override
     public MoonPhase getMoonPhase() {
@@ -325,7 +328,15 @@ public abstract class HostRegion implements LimitedRegion {
         return Collisions.withBlocks(box, (x, y, z) -> isInRegion(x, y, z)
                         ? getBlockData(x, y, z).getCollisionShape(new Location(world, x, y, z)).getBoundingBoxes() : List.of())
                 || beings.stream().anyMatch(being -> (being instanceof Boat || being instanceof Shulker) && being.getBoundingBox().overlaps(box))
-                || ((HostBorder) world.getWorldBorder()).crosses(box);
+                || HostBorder.crosses(border(), box);
+    }
+
+    /** Populators look into many boxes, and the server answers other threads only now and then. */
+    private Border border() {
+        if (border == null) {
+            border = ((HostBorder) world.getWorldBorder()).current();
+        }
+        return border;
     }
 
     // ---- trees ----

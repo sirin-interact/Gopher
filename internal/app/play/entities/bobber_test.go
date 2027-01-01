@@ -449,6 +449,7 @@ func TestBreezesDeflectBobbers(t *testing.T) {
 					if m, ok := m.(*out.Sound); ok && m.Name == "minecraft:entity.breeze.deflect" {
 						equal(t, "loudness", [2]float32{m.Volume, m.Pitch}, [2]float32{1, 1})
 						equal(t, "category", m.Source, sourceHostile)
+						equal(t, "who sounds", m.Entity, int32(breeze.ID))
 						heard++
 					}
 				}

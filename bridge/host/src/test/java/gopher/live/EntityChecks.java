@@ -92,6 +92,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
@@ -307,6 +308,34 @@ final class EntityChecks {
             entity.setVelocity(new Vector(0, 1, 0));
             same(null, Bukkit.getEntity(entity.getUniqueId()));
         }
+        ticks(1);
+    }
+
+    /** As on Paper, vehicles and shots have an event of their own and no other one. */
+    public static void whateverAppearsHasOneEvent() {
+        List<String> seen = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(EntitySpawnEvent event) {
+                seen.add(event.getEntityType() + " " + event.getEventName());
+            }
+
+            @EventHandler
+            void on(VehicleCreateEvent event) {
+                seen.add(event.getVehicle().getType() + " " + event.getEventName());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        try {
+            for (Class<? extends Entity> type : List.of(Cow.class, Minecart.class, Arrow.class, ExperienceOrb.class)) {
+                world().spawn(place(), type).remove();
+            }
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("COW CreatureSpawnEvent", "MINECART VehicleCreateEvent", "ARROW ProjectileLaunchEvent",
+                "EXPERIENCE_ORB EntitySpawnEvent"), seen);
         ticks(1);
     }
 

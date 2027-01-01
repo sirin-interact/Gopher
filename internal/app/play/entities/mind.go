@@ -721,7 +721,9 @@ func (t *thought) follow() {
 		t.halt()
 		return
 	}
-	at.Y = t.w.paths.Floor(m.way[m.at])
+	if at.Y = float64(m.way[m.at].Y); t.m.kind.wings == nil || t.w.paths.Kind(m.way[m.at]) != path.OnSnow { // wings carry it over powder snow
+		at.Y = t.w.paths.Floor(m.way[m.at])
+	}
 	m.want = steering{to: at, pace: m.pace, on: true, hopping: m.want.hopping}
 }
 

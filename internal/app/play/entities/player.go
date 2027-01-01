@@ -457,6 +457,7 @@ func (p *Player) Faced() float32 { return p.facing }
 func (s *Entities) tickPlayer(r *room, p *Player) {
 	e := p.Entity
 	e.Age++
+	p.recovers()
 	if p.orbPause > 0 {
 		p.orbPause--
 	}

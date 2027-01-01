@@ -28,6 +28,11 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		return noView, err
 	}
 	x, err := a.shelf(i)
+	if err == nil && x.away() { // others have their turn while its chunk is loaded
+		if err = a.fetch(x); err == nil {
+			p, _, err = a.player(id)
+		}
+	}
 	if err != nil {
 		return noView, err
 	}

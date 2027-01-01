@@ -169,10 +169,41 @@ func Blame(e, by *entity.Entity) {
 // Fluids returns what the being stood in at its last tick.
 func (l *Living) Fluids() entity.Immersion { return l.fluids }
 
-// busy is the Nature of a being that others are busy with, or that is at something which has no saved form.
-type busy interface {
-	// renewed takes over what the saved form does not say when the being gets a new state, and returns what it is from now on.
-	renewed(s *Entities, was nature) nature
+// succeeds takes over what no file has from the state that a being had before.
+func (l *Living) succeeds(was *Living) {
+	l.pause, l.lastHurt, l.scared = was.pause, was.lastHurt, was.scared
+	l.attacker, l.byPlayer, l.blamedAt = was.attacker, was.byPlayer, was.blamedAt
+	l.hurtBy, l.hurtAt, l.struck, l.struckAt = was.hurtBy, was.hurtAt, was.struck, was.struckAt
+	l.fight, l.clung, l.cushion, l.dropped, l.fluids = was.fight, was.clung, was.cushion, was.dropped, was.fluids
+	l.Aloof, l.excepted, l.Lungs, l.Shock, l.Shrugs = was.Aloof, was.excepted, was.Lungs, was.Shock, was.Shrugs
+	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
+	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
+	l.keepsFall, l.felt = was.keepsFall, was.felt
+	l.passOn(&was.Attributes)
+}
+
+// resumes is succeeds for what only mobs have. Their nature stays, as windows, goals and others hold on to it.
+func (m *Mob) resumes(s *Entities, was *Mob) {
+	m.mind, m.clings, m.seated, m.reins, m.swung = was.mind, was.clings, was.seated, was.reins, was.swung
+	m.fed, m.meal, m.thriving, m.dusted = was.fed, was.meal, was.thriving, was.dusted
+	m.ground, m.grip, m.inhaled, m.jumpNext, m.hopped = was.ground, was.grip, was.inhaled, was.jumpNext, was.hopped
+	m.went, m.dry, m.dives, m.Calm, m.Parts = was.went, was.dry, was.dives, was.Calm, was.Parts
+	m.limb = was.limb
+	if !s.has("minecraft:frostbite") {
+		m.dash = was.dash
+	}
+	if m.Nature != nil && was.Nature != nil {
+		was.Nature.rereads(s, m.Nature)
+		m.Nature = was.Nature
+	}
+}
+
+// becomes lets whoever is busy with e go on with its new state.
+func becomes[T any](e, fresh *entity.Entity) {
+	if was, ok := e.Logic.(*T); ok {
+		*was = *fresh.Logic.(*T)
+		fresh.Logic = was
+	}
 }
 
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
@@ -198,6 +229,18 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if was := bodyOf(e); mob && was != nil {
 		settlesJob(s, fresh, was.Nature, now.Nature)
 	}
+	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil {
+		if was.listed == e {
+			now.listed = e
+		}
+		now.succeeds(was)
+	}
+	if was, ok := e.Logic.(*Mob); ok {
+		now := fresh.Logic.(*Mob)
+		if now.resumes(s, was); now.Nature != nil {
+			now.Nature.show(s, fresh)
+		}
+	}
 	for i, v := range fresh.Meta {
 		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
 			continue
@@ -222,30 +265,6 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	} else {
 		fresh.Extra.Delete(passengers)
 	}
-	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil {
-		if was.listed == e {
-			now.listed = e
-		}
-		now.pause, now.lastHurt, now.scared = was.pause, was.lastHurt, was.scared
-		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
-		now.hurtBy, now.hurtAt = was.hurtBy, was.hurtAt
-		now.fight, now.clung, now.fluids = was.fight, was.clung, was.fluids
-		now.Aloof, now.excepted, now.Lungs, now.Shock = was.Aloof, was.excepted, was.Lungs, was.Shock
-		now.passOn(&was.Attributes)
-	}
-	if was, ok := e.Logic.(*Mob); ok {
-		now := fresh.Logic.(*Mob)
-		now.mind, now.clings, now.seated = was.mind, was.clings, was.seated
-		if !s.has("minecraft:frostbite") {
-			now.dash = was.dash
-		}
-		switch x := now.Nature.(type) { // what no file has
-		case busy:
-			now.Nature = x.renewed(s, was.Nature)
-		case interface{ takesOver(*Entities, nature) }:
-			x.takesOver(s, was.Nature)
-		}
-	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)
 	}
@@ -269,14 +288,14 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.keepBag(s, fresh, was)
 		grown = was.Baby() && !now.Baby()
 	}
-	led, _ := e.Extra.Get(savedLead)
-	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
-	if m, ok := e.Logic.(*Mob); ok {
-		switch m.Nature.(type) {
-		case busy, sitter, *Caster, *Creeper, *Strider:
-			m.Nature.show(s, e)
-		}
+	if was, ok := e.Logic.(*Stand); ok {
+		fresh.Logic.(*Stand).shaken = was.shaken // or no second hit would break it
 	}
+	led, _ := e.Extra.Get(savedLead)
+	becomes[Mob](e, fresh)
+	becomes[Stand](e, fresh)
+	becomes[Mannequin](e, fresh)
+	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	edit(e, func(b *entity.Body) {
 		if _, ok := e.Logic.(*Mannequin); ok {
 			b.Pose = fresh.Body.Pose
@@ -286,6 +305,15 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw
 		}
 	})
+	if m, ok := e.Logic.(*Mob); ok {
+		if e.Body.Pose != fresh.Body.Pose {
+			s.resize(e, m)
+		}
+		switch m.Nature.(type) {
+		case *Villager, *Camel, *Warden: // who sleep, sit or dig
+			m.Nature.show(s, e)
+		}
+	}
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
 		l.Ents.Moved(e)
 		if b := LivingOf(e); b != nil && len(b.ailments) > 0 {

@@ -120,6 +120,8 @@ func (m *Mob) Baby() bool { return m.Growth < 0 && (m.kind == nil || !m.kind.gro
 type nature interface {
 	load(s *Entities, e *entity.Entity, c *nbt.Compound)
 	save(s *Entities, c *nbt.Compound)
+	// rereads takes from fresh, which was loaded from new data of the same being, what files have. It goes on with everything else.
+	rereads(s *Entities, fresh nature)
 	// show brings the look of e up to date.
 	show(s *Entities, e *entity.Entity)
 }
@@ -339,6 +341,9 @@ func (t *thought) live() {
 	m.grip = w.s.clutch(&m.Living, &f, m.kind.slips)
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
+	}
+	if f.strung {
+		t.dst = append(t.dst, t.w.flies(e, speed))
 	}
 	if f.up.top > 0 {
 		t.foams(&f.up)

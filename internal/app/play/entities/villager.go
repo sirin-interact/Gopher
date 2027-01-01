@@ -139,19 +139,15 @@ func (x *Villager) goesOn(was *Villager) {
 	x.Trader.ID, x.Trader.Traded = was.Trader.ID, was.Trader.Traded
 }
 
-// renewed changes the former state in place, because windows show its offers.
-func (x *Villager) renewed(s *Entities, was nature) nature {
-	if old, ok := was.(*Villager); ok {
-		x.goesOn(old)
-		for i := range s.folk {
-			if f := s.folk[i].renews; f != nil {
-				f(x, old)
-			}
+func (x *Villager) rereads(s *Entities, fresh nature) {
+	f := fresh.(*Villager)
+	f.goesOn(x)
+	for i := range s.folk {
+		if renews := s.folk[i].renews; renews != nil {
+			renews(f, x)
 		}
-		*old = *x
-		return old
 	}
-	return x
+	*x = *f
 }
 
 func villagerIn(e *entity.Entity) *Villager {
@@ -339,7 +335,9 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bo
 	if gives {
 		at := e.Body.Pos
 		at.Y += 0.5
-		s.awardWhole(s.Level(e), at, points)
+		if s.awardWhole(s.Level(e), at, points); !alive(e) {
+			return
+		}
 	}
 	s.call(e, "yes")
 	if x.learns = learns; learns && s.data.Version.Protocol >= learnsAtOnce {

@@ -14,7 +14,7 @@ import (
 func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	lvl, at := b.of(l), e.Body.Pos
 	there := func() bool { return lvl.has(e) && e.Body.Pos == at }
-	from, to := reached(e.Body.Box())
+	from, to := block.Reached(e.Body.Box())
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
@@ -34,17 +34,24 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	}
 }
 
-// reached returns the corners of the blocks that a box is in.
-func reached(box geom.AABB) (from, to pos) {
-	const skin = 1e-5
-	return block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin}),
-		block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+// Through tells the strings on a straight way that an entity has gone along it within one tick, so that it may be somewhere else now.
+func (b *Blocks) Through(l *tick.Level, e *entity.Entity, from, to geom.Vec3) {
+	lvl, at := b.of(l), e.Body.Pos
+	for p := range block.Along(e.Body.Size.At(from), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}) {
+		if !lvl.has(e) || e.Body.Pos != at {
+			return
+		}
+		was := b.deed
+		b.deed = deed{by: e, at: p}
+		lvl.pluck(p, e, from, to)
+		b.deed = was
+	}
 }
 
 // Stirs reports whether Inside tells any block of an entity with a box. Several goroutines may ask at once.
 func (b *Blocks) Stirs(l *tick.Level, box geom.AABB) bool {
 	lvl := b.of(l)
-	from, to := reached(box)
+	from, to := block.Reached(box)
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {

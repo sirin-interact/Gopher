@@ -1,6 +1,7 @@
 package flora
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -13,8 +14,6 @@ import (
 type trimming func(g *growth)
 
 const (
-	podzolSure   = 3 // blocks around a trunk that all become podzol
-	podzolMost   = 5
 	cocoaHigh    = 2    // blocks above the foot of a trunk up to which cocoa hangs
 	shelvesHigh  = 4    // logs above the lowest one that carry shelf mushrooms
 	shelvesShare = 0.25 // for each of two sides of such a log
@@ -88,8 +87,14 @@ func (g *growth) vineAt(side geom.Face) (registry.State, bool) {
 	return g.table.Put(vine, block.SideProperty(side), true), ok
 }
 
+// fromBelow sorts blocks from the lowest up and from south to north, which is close to the order in which the game hangs vines on them.
+func (g *growth) fromBelow(list []blocks.Change) []blocks.Change {
+	slices.SortStableFunc(list, func(a, b blocks.Change) int { return cmp.Or(lower(a, b), int(b.Pos.Z-a.Pos.Z)) })
+	return list
+}
+
 func (g *growth) climbTrunk() {
-	for _, c := range g.logs() {
+	for _, c := range g.fromBelow(g.logs()) {
 		for _, side := range block.Sides {
 			p := block.Next(c.Pos, side)
 			if s, ok := g.vineAt(block.Opposite(side)); ok && g.rand.IntN(3) > 0 && g.isAir(p) {
@@ -105,35 +110,12 @@ func (g *growth) hangCocoa(share float64) {
 		return
 	}
 	for _, c := range g.logs() {
-		if c.Pos.Y-g.at.Y > cocoaHigh {
+		if c.Pos.Y-g.lowest() > cocoaHigh {
 			continue
 		}
 		for _, side := range block.Sides {
 			if p := block.Next(c.Pos, side); g.rand.IntN(4) == 0 && g.isAir(p) {
 				g.put(p, g.table.With(g.table.Turn(cocoa, block.Opposite(side)), block.Age, g.rand.IntN(3)))
-			}
-		}
-	}
-}
-
-// cover turns the soil around the trunk into another one.
-func (g *growth) cover(ground registry.State) {
-	w := g.width()
-	for x := -podzolMost; x < podzolMost+int(w); x++ {
-		for z := -podzolMost; z < podzolMost+int(w); z++ {
-			dx, dz := max(-x, x-int(w)+1, 0), max(-z, z-int(w)+1, 0)
-			if far := dx*dx + dz*dz; far > podzolMost*podzolMost || far > podzolSure*podzolSure && g.rand.IntN(2) == 0 {
-				continue
-			}
-			for y := int32(2); y >= -3; y-- {
-				p := block.Add(g.at, int32(x), y-1, int32(z))
-				s, ok := g.state(p)
-				if ok && g.table.In(s, g.litter) {
-					g.replace(p, ground)
-				}
-				if !ok || !g.table.Any(s, registry.Air) && !g.table.In(s, g.open) {
-					break
-				}
 			}
 		}
 	}
@@ -249,7 +231,7 @@ func (f *Flora) stiltsOf(v any) *stilts {
 	}
 	x := &stilts{
 		lift: numberOf(c["trunk_offset_y"], 1), root: root[0], muddy: root[0], through: f.setOf(how["can_grow_through"]), mud: f.setOf(how["muddy_roots_in"]),
-		longest: min(whole(how["max_root_length"], 15), 32), widest: min(whole(how["max_root_width"], 8), 16), skew: real(how["random_skew_chance"]),
+		longest: min(whole(how["max_root_length"], 15), 64), widest: min(whole(how["max_root_width"], 8), 16), skew: real(how["random_skew_chance"]),
 	}
 	if muddy := f.provider(how["muddy_roots_provider"]); len(muddy) > 0 {
 		x.muddy = muddy[0]
@@ -265,55 +247,11 @@ func (f *Flora) stiltsOf(v any) *stilts {
 	return x
 }
 
-// stand lets roots grow from the foot of the raised trunk to the ground on all sides.
-func (g *growth) stand(x *stilts, lift int32) bool {
-	passes := func(p geom.BlockPos) bool {
-		s, ok := g.get(p)
-		return ok && (g.fits(p) || g.table.In(s, x.through) || g.table.Liquid(s) == block.Water)
-	}
-	places := []geom.BlockPos{block.Next(g.at, geom.Down)}
-	for i := range lift {
-		if !passes(block.Far(g.at, geom.Down, i+1)) {
-			return false
-		}
-	}
-	for _, side := range block.Sides {
-		p := block.Next(places[0], side)
-		if !passes(p) {
-			continue
-		}
-		width := int32(1)
-		for range x.longest {
-			places = append(places, p)
-			next := block.Next(p, geom.Down)
-			if width < x.widest && (g.chance(x.skew) || width < 2 && g.rand.IntN(2) == 0) {
-				if aside := block.Next(p, side); passes(aside) {
-					next, width = aside, width+1
-				}
-			}
-			if !passes(next) {
-				break
-			}
-			p = next
-		}
-		if passes(block.Next(p, geom.Down)) {
-			return false // too long
-		}
-	}
-	for _, p := range places {
-		there, _ := g.get(p)
-		s := x.root
-		if g.table.In(there, x.mud) {
-			s = x.muddy
-		} else if g.table.Has(s, block.Waterlogged) {
-			s = g.table.Put(s, block.Waterlogged, g.table.Liquid(there) == block.Water)
-		}
-		g.put(p, s)
-	}
-	for _, p := range places {
-		if up := block.Next(p, geom.Up); up != g.at && x.carpet != block.Air && g.chance(x.carpets) && g.isAir(up) {
+// carpets lie on some of the roots.
+func (g *growth) carpets(x *stilts, roots []geom.BlockPos) {
+	for _, p := range roots {
+		if up := block.Next(p, geom.Up); x.carpet != block.Air && g.chance(x.carpets) && g.isAir(up) {
 			g.put(up, x.carpet)
 		}
 	}
-	return true
 }

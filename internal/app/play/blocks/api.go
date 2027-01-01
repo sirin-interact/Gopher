@@ -74,24 +74,32 @@ func (l *level) announceChange(p pos, old, now state) {
 // written out. strict leaves out what blocks do when they come and go.
 func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, strict bool) bool {
 	lvl := b.of(l)
-	s := want.State
-	how := change(0)
 	if strict {
-		how = rigid | unplaced | sealed
-	} else {
-		if fitted := lvl.settle(at, s); !b.table.Any(fitted, registry.Air) { // what cannot stand there stays until its neighbours change
-			s = b.keep(fitted, want)
-		}
-		if b.table.Block(lvl.get(at)) != b.table.Block(s) {
-			// What a container held vanishes, commands do not drop it. The same block keeps all, also when it is turned.
-			lvl.vacate(at, s)
-		}
+		return lvl.lay(at, want.State, want.Data, rigid|unplaced|sealed)
 	}
-	changed := lvl.set(at, s, how)
-	if want.Data != nil && lvl.kind(lvl.get(at)) == lvl.kind(s) { // a signal can change the state
-		was := b.EntityData(l, at)
-		set := lvl.describe(at, want.Data)
-		changed = changed || set && !nbt.Equal(was, b.EntityData(l, at))
+	s := want.State
+	if fitted := lvl.settle(at, s); !b.table.Any(fitted, registry.Air) { // what cannot stand there stays until its neighbours change
+		s = b.keep(fitted, want)
+	}
+	if b.table.Block(lvl.get(at)) != b.table.Block(s) {
+		// What a container held vanishes, commands do not drop it. The same block keeps all, also when it is turned.
+		lvl.vacate(at, s)
+	}
+	return lvl.lay(at, s, want.Data, 0)
+}
+
+// Clone puts a block down as it stands elsewhere. It does not fit to its neighbours, but they fit to it, and it does what it does when it is placed.
+func (b *Blocks) Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool {
+	return b.of(l).set(at, s, 0)
+}
+
+// lay sets a block and the data that come with it.
+func (l *level) lay(at pos, s state, data *nbt.Compound, how change) bool {
+	changed := l.set(at, s, how)
+	if data != nil && l.kind(l.get(at)) == l.kind(s) { // a signal can change the state
+		was := l.b.EntityData(l.Level, at)
+		set := l.describe(at, data)
+		changed = changed || set && !nbt.Equal(was, l.b.EntityData(l.Level, at))
 	}
 	return changed
 }

@@ -218,6 +218,10 @@ func tempts(rank int8, pace, near float64) goal {
 			t.chase(p.Entity, pace, 0)
 		} else if between(p.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
+		} else if t.m.kind.wings != nil && !t.walking() && t.m.mind.from != blockAt(t.b.Pos) { // it has glided on into another block
+			if t.mayLook() {
+				t.headsFor(p.Entity, pace, 1)
+			}
 		} else if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.glides(p.Body.Pos) { // no way is found in the air
 			t.chase(p.Entity, pace, 1)
 		}

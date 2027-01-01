@@ -543,6 +543,9 @@ func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
 	if state := l.state(); state != nil && (l.own != nil || state.Spawn != geom.BlockPos{}) {
 		return state.Spawn, state.SpawnRot
 	}
+	if l.begins != nil {
+		return l.begins.at, l.begins.look
+	}
 	return g.levels.info.Spawn, g.levels.info.SpawnRot
 }
 
@@ -550,6 +553,9 @@ func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
 func (g *Game) begun(l *land) bool {
 	if state := l.state(); state != nil {
 		return state.Begun
+	}
+	if l.begins != nil {
+		return true
 	}
 	begun, known := g.levels.info.Raw.Bool("initialized")
 	return begun || !known

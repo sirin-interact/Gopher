@@ -338,6 +338,11 @@ func (g *game) SetHeld(e *entity.Entity, s item.Stack)   { g.SetSlot(e, command.
 
 type editor struct{ *game }
 
+func (g editor) Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool {
+	g.note("clone")
+	return g.Place(l, at, command.Block{State: s}, false)
+}
+
 func (g editor) Place(l *tick.Level, at geom.BlockPos, b command.Block, strict bool) bool {
 	old, ok := l.Blocks.Set(at, b.State)
 	if strict {

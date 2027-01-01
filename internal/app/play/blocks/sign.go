@@ -237,6 +237,7 @@ func useSign(l *level, p pos, s state, c *Click) result {
 		return done
 	}
 	if d.waxed {
+		l.waves(c)
 		return refused
 	}
 	front := l.facingFront(p, s, c.By.Body().Body.Pos)
@@ -250,6 +251,7 @@ func useSign(l *level, p pos, s state, c *Click) result {
 		return refused
 	}
 	d.writer = c.By.Body().ID
+	l.waves(c)
 	c.By.Open(l.place(p, s), Window{Kind: SignText, Front: front})
 	return done
 }

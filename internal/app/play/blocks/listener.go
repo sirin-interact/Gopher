@@ -45,7 +45,7 @@ type Listener interface {
 	Placing(p Player, at Place, old registry.State, more []Change, against geom.BlockPos, off bool) bool
 	// Using is asked for every click on a block. It says whether the block and the item may react.
 	Using(p Player, at Place, c *Click) (block, item bool)
-	Filling(p Player, at Place, side geom.Face, take bool, off bool) bool
+	Filling(p Player, at Place, clicked geom.BlockPos, side geom.Face, take, off bool, left *item.Stack) bool
 	Writing(p Player, at Place, front bool, lines *[4]text.Text) bool
 
 	// Becoming is asked before a block turns into another one by itself. from is where the change comes from.
@@ -247,8 +247,10 @@ func (Quiet) Breaking(Player, *Break) bool                                      
 func (Quiet) Placing(Player, Place, registry.State, []Change, geom.BlockPos, bool) bool {
 	return true
 }
-func (Quiet) Using(Player, Place, *Click) (bool, bool)                       { return true, true }
-func (Quiet) Filling(Player, Place, geom.Face, bool, bool) bool              { return true }
+func (Quiet) Using(Player, Place, *Click) (bool, bool) { return true, true }
+func (Quiet) Filling(Player, Place, geom.BlockPos, geom.Face, bool, bool, *item.Stack) bool {
+	return true
+}
 func (Quiet) Writing(Player, Place, bool, *[4]text.Text) bool                { return true }
 func (Quiet) Becoming(Place, registry.State, Reason, geom.BlockPos) bool     { return true }
 func (Quiet) Forming(Place, registry.State, *entity.Entity) bool             { return true }

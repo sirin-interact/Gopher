@@ -18,8 +18,10 @@ import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
+import gopher.gen.BedResult;
 import gopher.gen.Events;
 import gopher.gen.Fuse;
+import gopher.gen.Ignition;
 import gopher.gen.In;
 import gopher.gen.Loc;
 import gopher.gen.Out;
@@ -72,6 +74,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -79,6 +82,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
@@ -91,6 +95,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
@@ -775,6 +780,31 @@ final class EventChecks {
         same(Material.AIR, block.getType());
     }
 
+    /** By day the event about a bed begins as a cancelled one. That is not the word of a plugin. */
+    public static void bedsByDayAreNotRefused() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean refuses : new boolean[] {false, true}) {
+            List<Boolean> before = new ArrayList<>();
+            Consumer<Event> look = event -> {
+                if (event instanceof PlayerBedEnterEvent bed) {
+                    before.add(bed.isCancelled());
+                    if (refuses) {
+                        bed.setCancelled(true);
+                    }
+                }
+            };
+            MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+            listening(look, () -> answer[0] = core.fire(Events.PlayerBedEnter.NUMBER, out -> {
+                out.i32(alice);
+                out.pos(new Pos(30, 64, 30));
+                out.u8(BedResult.NOTPOSSIBLENOW.ordinal());
+                out.u8(org.bukkit.event.Event.Result.DEFAULT.ordinal());
+            }));
+            same(List.of(true), before);
+            same(refuses, answer[0].cancelled());
+        }
+    }
+
     /** A plugin that refuses a move may say where the player goes back to. */
     public static void refusedMovesLeadBack() {
         int alice = LiveChecks.player("Alice").getEntityId();
@@ -839,6 +869,33 @@ final class EventChecks {
         });
         world().getBlockAt(41, 64, 40).setType(Material.AIR);
         same(List.of("CONTACT 41 64 40 STONE false", "CAMPFIRE 41 64 40 STONE false", "BLOCK_EXPLOSION 41 64 40 STONE true"), heard);
+    }
+
+    /** What lights something is a block only when nobody has done it and nothing has blown up. */
+    public static void onlyBlocksThatLightAreNamed() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        List<String> heard = new ArrayList<>();
+        Consumer<Event> look = event -> {
+            if (event instanceof BlockIgniteEvent fire) {
+                Entity by = fire.getIgnitingEntity();
+                heard.add(fire.getCause() + " " + (by == null ? null : by.getName()) + ' ' + (fire.getIgnitingBlock() != null));
+            }
+        };
+        listening(look, () -> {
+            for (Ignition cause : List.of(Ignition.FLINTANDSTEEL, Ignition.LAVA, Ignition.EXPLOSION)) {
+                for (int by : new int[] {-1, alice}) {
+                    core.fire(Events.BlockIgnite.NUMBER, out -> {
+                        out.i32(0);
+                        out.pos(new Pos(30, 64, 30));
+                        out.u8(cause.ordinal());
+                        out.i32(by);
+                        out.pos(new Pos(31, 64, 30));
+                    });
+                }
+            }
+        });
+        same(List.of("FLINT_AND_STEEL null true", "FLINT_AND_STEEL Alice false", "LAVA null true", "LAVA Alice false",
+                "EXPLOSION null false", "EXPLOSION Alice false"), heard);
     }
 
     private static MemoryCore.Answer hurt(int victim, String cause, Pos block, double[] parts) {

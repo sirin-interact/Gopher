@@ -212,11 +212,3 @@ func (s *Entities) Swallow(e *entity.Entity, st item.Stack) bool {
 	}
 	return true
 }
-
-// takesOver lets a spell go on when something else of its caster changes.
-func (x *Caster) takesOver(s *Entities, was nature) {
-	x.Raider.takesOver(s, was)
-	if old, ok := was.(*Caster); ok {
-		x.spell, x.warm, x.about, x.from, x.blinded, x.wool = old.spell, old.warm, old.about, old.from, old.blinded, old.wool
-	}
-}

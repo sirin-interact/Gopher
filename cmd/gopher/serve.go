@@ -153,8 +153,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
-			t.output.Flush(flushTimeout)
-			s.comeBack(code)
+			s.giveUp(code)
 			os.Exit(code)
 		},
 		Watchdog: watchdog(settings.Timeout),
@@ -198,6 +197,15 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	s.comeBack(code)
 	t.again = s.again.Load()
 	return code, nil
+}
+
+// giveUp does what is left to do for a server that does not get to its end any more.
+func (s *site) giveUp(code int) {
+	t := s.terminal
+	t.output.Flush(flushTimeout)
+	_ = t.screen.Close() // before a script gets it
+	s.comeBack(code)
+	t.output.Flush(flushTimeout)
 }
 
 func (s *site) readData() (err error) {
