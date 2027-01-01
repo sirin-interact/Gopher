@@ -52,6 +52,7 @@ type level struct {
 	lying     []being
 	tried     bool             // the hopper at work had something to move
 	idle      bool             // it had not, and nothing will change that by itself
+	nextTurn  int64            // earliest tick at which another kind of block needs to run again
 	visitor   bool             // somebody is where a sleeping hopper looks
 	lids      map[pos]enderLid // of the ender chests that are open
 	rung      map[pos]int64    // when bells rang

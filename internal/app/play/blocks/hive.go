@@ -166,6 +166,7 @@ func (l *level) tapHive(p pos, s state) {
 func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 	bees := beesIn(e)
 	if len(bees) == 0 {
+		l.waitForChange()
 		return
 	}
 	if l.oneIn(hiveHums) {

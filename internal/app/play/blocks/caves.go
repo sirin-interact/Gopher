@@ -291,6 +291,7 @@ func runVent(l *level, p pos, s state, e *world.BlockEntity) {
 	}
 	kind := t.Get(s, block.Vent)
 	if kind == block.VentDry {
+		l.waitForCheck(ventLooks, int64(p.X)+int64(p.Z))
 		v.left = 0
 		return
 	}

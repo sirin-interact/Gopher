@@ -52,17 +52,29 @@ func (c *spawner) ClientData() *nbt.Compound {
 
 func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 	c, ok := e.Data.(*spawner)
-	if !ok || c.Empty() {
+	if !ok {
 		return
 	}
 	every := l.settings.CageEvery
-	if every < 1 || (l.world.Time+int64(p.X)+int64(p.Z))%int64(every) != 0 {
+	if c.Empty() || every < 1 {
+		l.waitForChange()
 		return
 	}
-	if !c.looked || every > 1 || (l.world.Time+int64(p.X)+int64(p.Z))%cageLooks == 0 {
+	offset := int64(p.X) + int64(p.Z)
+	l.waitForCheck(int64(every), offset)
+	if (l.world.Time+offset)%int64(every) != 0 {
+		return
+	}
+	if !c.looked || every > 1 || (l.world.Time+offset)%cageLooks == 0 {
 		c.looked, c.somebody = true, l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(c.Players))
 	}
-	if !c.somebody || !l.flag("minecraft:spawner_blocks_work") {
+	if !c.somebody {
+		if every == 1 {
+			l.waitForCheck(cageLooks, offset)
+		}
+		return
+	}
+	if !l.flag("minecraft:spawner_blocks_work") {
 		return
 	}
 	c.Run(every, l.b.rand, func(x cage.Inmate) Birth {
@@ -93,6 +105,7 @@ func useCageWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	d.Put(string(b.data.Entities[kind].Key))
+	l.wakeAt(p)
 	l.refresh(p)
 	return done
 }

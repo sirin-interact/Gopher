@@ -327,7 +327,8 @@ type Blocks struct {
 	env               Env
 	data              *registry.Data
 	table             *block.Table
-	kinds             []kind // by block
+	kinds             []kind       // by block
+	rates             []blockRates // by state
 	tags              tags
 	known             known
 	says              attributes
@@ -409,6 +410,7 @@ func New(env Env) (*Blocks, error) {
 	}
 	b.findAttributes()
 	b.findTags()
+	b.learnRates()
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
@@ -416,6 +418,33 @@ func New(env Env) (*Blocks, error) {
 	b.learnReactions()
 	b.learnSignals()
 	return b, nil
+}
+
+// These values depend on the state and tags alone. Both fire and crops
+// ask for them throughout a neighbourhood for every random or scheduled tick.
+type blockRates struct {
+	ignite, burn uint8
+	soil         uint8
+	air          bool
+}
+
+func (b *Blocks) learnRates() {
+	t := b.table
+	b.rates = make([]blockRates, len(b.data.States))
+	for i := range b.rates {
+		s, r := state(i), &b.rates[i]
+		r.air = t.Any(s, registry.Air)
+		if !t.Is(s, block.Waterlogged) {
+			info := &b.data.Blocks[t.Block(s)]
+			r.ignite, r.burn = info.IgniteOdds, info.BurnOdds
+		}
+		if t.In(s, b.tags.GrowsCrops) {
+			r.soil = 1
+			if t.Get(s, block.Moisture) > 0 {
+				r.soil = 3
+			}
+		}
+	}
 }
 
 // Barren says whether something falls out of what breaks from now on, and returns what was said before. Whoever acts for himself in the middle of
@@ -429,6 +458,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 func (b *Blocks) Renew() {
 	b.shapes.Renew()
 	b.findTags()
+	b.learnRates()
 	b.learnNoises()
 	b.learnSupport()
 	b.learnBeings()

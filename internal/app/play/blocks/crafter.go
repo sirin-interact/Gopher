@@ -53,8 +53,12 @@ func updateCrafter(l *level, p pos, s state, _ registry.ID, _ bool) {
 }
 
 func runCrafter(l *level, p pos, s state, e blockEntity) {
-	m := l.crafterAt(p)
-	if m == nil {
+	d, ok := e.Data.(*Storage)
+	if !ok {
+		return
+	}
+	m, ok := d.Machine.(Crafter)
+	if !ok {
 		return
 	}
 	m.Power(l.b.table.Is(s, block.Triggered))

@@ -678,7 +678,7 @@ func (k *kiln) Write(*nbt.Compound)  {}
 func (k *kiln) Listen(Worker) {}
 func (k *kiln) Tick() Work {
 	if k.slots[0].Count == 0 {
-		return Work{}
+		return Work{Idle: true}
 	}
 	if k.ticks++; k.ticks%10 != 0 {
 		return Work{}
