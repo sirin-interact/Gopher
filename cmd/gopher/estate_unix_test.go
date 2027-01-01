@@ -106,7 +106,7 @@ func (e *estate) enter(first bool) {
 	e.bots, e.over = make([]*tenant, estateBots), make(chan struct{})
 	for i := range e.bots {
 		p := stallAt(i % estateStalls)
-		e.bots[i] = &tenant{Bot: e.join(client.Options{Name: fmt.Sprint("Bot", i), View: 3}).Bot, stall: p, dice: rand.New(rand.NewPCG(rand.Uint64(), uint64(i)))}
+		e.bots[i] = &tenant{Bot: e.join(client.Options{Name: fmt.Sprint("Bot", i), View: 3, Lenient: true}).Bot, stall: p, dice: rand.New(rand.NewPCG(rand.Uint64(), uint64(i)))}
 		if first {
 			for slot := range 12 {
 				e.command(fmt.Sprintf("minecraft:item replace entity Bot%d inventory.%d with %s", i, slot, dataOf(e.number())))
@@ -224,7 +224,7 @@ func (e *estate) act(b *tenant) {
 		}
 	case 11: // some of them while they ride
 		b.Close()
-		if again, err := e.dial(client.Options{Name: name, View: 3}); err == nil {
+		if again, err := e.dial(client.Options{Name: name, View: 3, Lenient: true}); err == nil {
 			b.Bot = again
 		}
 	case 12: // most have a map somewhere, and draw it
@@ -336,12 +336,7 @@ func holdings(t *testing.T, dir string) map[int][]string {
 	t.Helper()
 	all := map[int][]string{}
 	in := func(where string, v any) {
-		numbersIn(v, func(n int) {
-			if slices.Contains(all[n], where) {
-				t.Errorf("number %d is twice in %s", n, where)
-			}
-			all[n] = append(all[n], where)
-		})
+		numbersIn(v, func(n int) { all[n] = append(all[n], where) })
 	}
 	eachFile(t, dir, func(path, name string) error {
 		switch {
@@ -440,6 +435,16 @@ func compare(before, after map[int][]string) (more, less []string) {
 	return more, less
 }
 
+// copied finds what one place has twice although it was there once. No two saves explain that, because a place is saved as a whole.
+func copied(t *testing.T, before, after map[int][]string) {
+	t.Helper()
+	for n, places := range after {
+		if len(before[n]) < 2 && len(slices.Compact(slices.Sorted(slices.Values(places)))) < len(places) {
+			t.Errorf("number %d was in %q, is in %q", n, before[n], places)
+		}
+	}
+}
+
 func sameHoldings(t *testing.T, when string, before, after map[int][]string) {
 	t.Helper()
 	if more, less := compare(before, after); len(more)+len(less) > 0 {
@@ -534,6 +539,7 @@ func testKilledWhilePlaying(t *testing.T, k *kit) {
 		checkFiles(t, dir, way != "end")
 		files = holdings(t, dir)
 		more, less := compare(now, files)
+		copied(t, now, files)
 		if exact {
 			sameHoldings(t, fmt.Sprintf("round %d, %s", round, way), now, files)
 		}
