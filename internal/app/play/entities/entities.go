@@ -72,6 +72,8 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Edges returns where the border of a level is. Nil stands for levels without one.
 	Edges func(*tick.Level) (west, north, east, south float64)
+	// NewMode returns the game mode in which new players start. Nil stands for survival.
+	NewMode func() Mode
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
 	Count feat.Count

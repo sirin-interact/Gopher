@@ -34,6 +34,7 @@ type bobberFeels struct {
 	Feeling
 	at     []geom.BlockPos
 	by     *entity.Entity
+	speed  geom.Vec3   // of it
 	asks   registry.ID // the block that wants to hear of what is inside of it
 	inside []geom.Vec3
 	noises []bobberNoise
@@ -57,7 +58,7 @@ func (x *bobberFeels) Noise(_ *tick.Level, what noise.Event, at geom.Vec3, by *e
 	x.noises = append(x.noises, bobberNoise{what, at, by})
 }
 func (x *bobberFeels) Strike(_ *tick.Level, at geom.BlockPos, _ geom.Face, _ geom.Vec3, by *entity.Entity) {
-	x.at, x.by = append(x.at, at), by
+	x.at, x.by, x.speed = append(x.at, at), by, by.Body.Vel
 }
 
 // bobberShore is a pond without water.

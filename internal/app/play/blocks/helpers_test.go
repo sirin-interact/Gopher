@@ -322,6 +322,7 @@ type crowd struct {
 	hangs    map[being]item.Stack
 	popped   int // stacks
 	burning  bool
+	shot     item.Stack // what an adventurer shoots, nothing for all others
 	hurt     map[key.Key]float32
 	points   int32
 	blast    out.Explosion
@@ -396,7 +397,9 @@ func (c *crowd) Describe(e *entity.Entity) Being {
 }
 
 func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
-func (*crowd) Smashes(*entity.Entity) bool      { return true }
+func (c *crowd) Smashes(_ *entity.Entity, may func(item.Stack) bool) bool {
+	return c.shot.Count == 0 || may(c.shot)
+}
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
@@ -800,6 +803,10 @@ type builder struct {
 func (s *scene) player() *builder {
 	b := &builder{scene: s, level: s.l.Level, body: s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), digging: Digging{Speed: 1, Submerged: 0.2, OnGround: true}}
 	return b
+}
+
+func (t tools) Breaks(_ *tick.Level, s item.Stack, at geom.BlockPos) bool {
+	return s.Item == t.d.ID("minecraft:item", "minecraft:apple") && at == p3(0, 1, 0)
 }
 
 func (b *builder) Level() *tick.Level       { return b.level }

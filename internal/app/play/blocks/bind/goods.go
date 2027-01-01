@@ -212,6 +212,10 @@ func (g *Goods) Fits(l *tick.Level, s item.Stack, breaks bool, at geom.BlockPos)
 	return ok && test(sites.Site{Level: l, Data: g.table.Data}, at)
 }
 
+func (g *Goods) Breaks(l *tick.Level, s item.Stack, at geom.BlockPos) bool {
+	return g.Fits(l, s, true, at)
+}
+
 func (g *Goods) complain(about key.Key, err error) {
 	if !g.complains[about] {
 		g.complains[about] = true
