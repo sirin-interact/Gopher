@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // Datapack is one datapack folder or archive.
@@ -226,7 +227,7 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 		}
 		if docs == nil {
 			var meta packMeta
-			b, err := fs.ReadFile(p.FS, metaFile)
+			b, err := filesys.ReadPacked(p.FS, metaFile)
 			if err == nil {
 				err = json.Unmarshal(b, &meta)
 			}
@@ -347,7 +348,7 @@ func readDatapack(fsys fs.FS, meta *packMeta, format formatVersion, report func(
 				report(fmt.Errorf("file %s ignored, its name is not a valid id", name))
 				return nil
 			}
-			if docs[rel], err = fs.ReadFile(fsys, name); err != nil {
+			if docs[rel], err = filesys.ReadPacked(fsys, name); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			return nil

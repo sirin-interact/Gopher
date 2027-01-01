@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -39,7 +40,8 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 			return nil, false
 		}
 	}
-	if !s.welcomes(r, kind, blockAt(spot), c.Rules) || !r.space.Free(s.cagedSize(kind).At(spot), entity.Stance{}) {
+	trial := c.Why == FromTrial
+	if !s.welcomes(r, kind, blockAt(spot), c.Rules, trial) || !r.space.Free(s.cagedSize(kind).At(spot), entity.Stance{}) || trial && !r.reveals(s, at, spot) {
 		return nil, false
 	}
 	near := int32(0)
@@ -69,10 +71,13 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 			return nil, true
 		}
 	}
+	if s.data.Entities[kind].Class != "Ravager" && !r.vacant(e.Body.Size.At(e.Body.Pos)) {
+		return nil, false
+	}
+	if m, ok := e.Logic.(*Mob); ok && trial {
+		m.Stays = true
+	}
 	if c.Why == FromCage {
-		if !r.vacant(e.Body.Size.At(e.Body.Pos)) {
-			return nil, false
-		}
 		e.Extra.Put(savedReason, string(c.Why)).PutBool("Paper.FromMobSpawner", true)
 		if r.set.DullCaged {
 			dull(e)
@@ -99,13 +104,28 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 	return e, false
 }
 
-// anyLight are the monsters that spawners let out in the light too.
-var anyLight = map[string]bool{"MagmaCube": true, "Slime": true}
+// reveals reports whether a trial spawner sees a place.
+func (r *room) reveals(s *Entities, from geom.BlockPos, spot geom.Vec3) bool {
+	return block.Sees(s.data, func(p geom.BlockPos) registry.State {
+		state, _ := r.Blocks.Get(p)
+		return state
+	}, from, spot)
+}
+
+// anyLight are the classes that spawners let out in any light and above any ground.
+var anyLight = map[string]bool{
+	"MagmaCube": true, "Slime": true, "Breeze": true, "Piglin": true, "PiglinBrute": true, "ZombifiedPiglin": true, "Zoglin": true, "ZombieNautilus": true,
+	"Hoglin": true, "Strider": true, "Bee": true,
+}
+
+// wildlings are classes that trial spawners let out everywhere, and others by rules that natural places do not have.
+var wildlings = map[string]bool{"Ghast": true, "SkeletonHorse": true, "ZombieHorse": true, "CamelHusk": true, "Sniffer": true}
 
 const pestLight = 11 // most light in which spawners let silverfish, endermites and blazes out
 
-// welcomes reports whether a spawner may put a type at a place. Beings need no ground there.
-func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *nbt.Compound) bool {
+// welcomes reports whether a spawner may put a type at a place. Monsters need no ground there, and no darkness near trial spawners.
+// Rules of its own count instead of those of the type, but near trial spawners both do.
+func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *nbt.Compound, trial bool) bool {
 	c := r.Blocks.Column(at.Chunk())
 	if c == nil {
 		return false
@@ -115,22 +135,36 @@ func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *
 	if hostile && s.env.Rules.Difficulty(r.Level) == peaceful {
 		return false
 	}
-	if rules != nil {
-		return lightFits(rules, "block_light_limit", c.LightAt(world.Glow, at.X, at.Y, at.Z)) && lightFits(rules, "sky_light_limit", c.LightAt(world.Sky, at.X, at.Y, at.Z))
+	w, d, k := worker{s: s, room: r, space: r.space, trial: trial}, dice(s.rand.Uint64()), s.kinds[kind]
+	swims := info.Placement == "in_water" || info.Placement == "" && s.data.Tagged(entityTypes, "minecraft:aquatic", kind)
+	if s.isMob(kind) && !swims && w.wet(at) {
+		return false
 	}
-	switch {
-	case info.Class == "Silverfish" || info.Class == "Endermite" || info.Class == "Blaze":
+	if rules != nil {
+		if fits := lightFits(rules, "block_light_limit", c.LightAt(world.Glow, at.X, at.Y, at.Z)) && lightFits(rules, "sky_light_limit", c.LightAt(world.Sky, at.X, at.Y, at.Z)); !fits || !trial {
+			return fits
+		}
+	}
+	switch pest := info.Class == "Silverfish" || info.Class == "Endermite" || info.Class == "Blaze"; {
+	case anyLight[info.Class], trial && (pest || wildlings[info.Class]):
+	case pest:
 		below, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
-		x, ok := s.kinds[kind].nature().(*Silverfish)
+		x, ok := k.nature().(*Silverfish)
 		return r.brightness(at) <= pestLight || ok && x.homes.infested[below] != 0
-	case anyLight[info.Class]:
-	case info.Is("Monster"):
-		w := worker{s: s, room: r}
-		d := dice(s.rand.Uint64())
-		return w.gloomy(&d, at)
+	case info.Class == "Sniffer":
+		return w.invites(at)
+	case info.Class == "SkeletonHorse":
+		return r.shine(at) > animalLight && w.invites(at)
+	case info.Class == "ZombieHorse" || info.Class == "CamelHusk":
+		return w.gloomy(&d, at) && w.invites(at)
+	case info.Is("Guardian"):
+		return w.wet(at) && w.wet(beside(at, geom.Down))
+	case info.Is("Monster") && info.Class != "Pillager":
+		return trial || w.gloomy(&d, at)
+	case k != nil && k.spawns != nil && !wildlings[info.Class]:
+		return k.spawns(&w, d, at) && (info.Placement != "in_water" || w.wet(at))
 	case info.Is("Animal"):
-		w := worker{s: s, room: r}
-		return w.greets(at, "minecraft:animals_spawnable_on")
+		return w.greets(at, usualGround)
 	}
 	return true
 }
