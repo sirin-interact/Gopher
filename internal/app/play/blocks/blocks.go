@@ -130,11 +130,12 @@ type Beings interface {
 	LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense) bool
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
-	// Withhold collects what Pop and Throw make in a level during a call instead of dropping it. Let drops such items.
+	// Withhold collects what Pop, Throw and Serve make in a level during a call instead of dropping it. Let drops such items.
 	Withhold(l *tick.Level, do func()) []*entity.Entity
 	Let(l *tick.Level, items []*entity.Entity)
-	// Throw makes an item that flies.
+	// Throw makes an item that flies. Serve is the same for one that can be picked up at once.
 	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
+	Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack)
 	// Award leaves experience.
 	Award(l *tick.Level, at geom.Vec3, points int32)
 	// Stack returns what a dropped item is, and the empty stack for all other entities.
