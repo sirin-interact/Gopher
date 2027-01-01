@@ -94,7 +94,11 @@ func open(ctx context.Context, d *registry.Data, g *client.Game, address string,
 	if err != nil {
 		return nil, err
 	}
-	return s, s.Settle(ctx)
+	if err := s.Settle(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 func actor(lane int) string { return fmt.Sprintf("Actor%d", lane) }
