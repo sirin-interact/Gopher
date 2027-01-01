@@ -178,6 +178,51 @@ func TestBansEnd(t *testing.T) {
 	}
 }
 
+func TestEmptySeesOnlyCurrentEntries(t *testing.T) {
+	l, err := OpenList(filepath.Join(t.TempDir(), "banned-ips.json"), BannedIPs)
+	must(t, err)
+	now := date(t, "2026-01-02 03:04:05 +0000")
+	l.now = func() time.Time { return now }
+	check := func(want bool) {
+		t.Helper()
+		if got := l.Empty(); got != want || got != (len(l.All()) == 0) {
+			t.Fatalf("Empty = %t for %v, want %t", got, l.All(), want)
+		}
+	}
+	check(true)
+	must(t, l.Put(port.Access{ID: "1.1.1.1", Expires: now.Add(time.Hour)}))
+	must(t, l.Put(port.Access{ID: "2.2.2.2", Expires: now.Add(2 * time.Hour)}))
+	check(false)
+	now = now.Add(time.Hour)
+	check(false)
+	now = now.Add(time.Hour)
+	check(true)
+	must(t, l.Put(port.Access{ID: "3.3.3.3"}))
+	check(false)
+	must(t, l.Remove("3.3.3.3"))
+	check(true)
+}
+
+func BenchmarkAnyOperator(b *testing.B) {
+	l := &List{kind: Ops, entries: make([]listEntry, 128)}
+	b.Run("All", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if len(l.All()) == 0 {
+				b.Fatal("empty")
+			}
+		}
+	})
+	b.Run("Empty", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if l.Empty() {
+				b.Fatal("empty")
+			}
+		}
+	})
+}
+
 func TestListsWithMistakesAreRefused(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "whitelist.json")
 	l, err := OpenList(file, Whitelist)

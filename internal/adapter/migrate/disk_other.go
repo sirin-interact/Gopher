@@ -3,26 +3,25 @@
 package migrate
 
 import (
+	"context"
 	"errors"
 	"os"
 )
 
 const syncEach = true
 
-// syncFolder skips what copy has written to the device already.
+// syncFolder flushes the final versions of the converted files before the
+// exchange. Linked regions are unchanged, copied regions were synced on copy.
 func syncFolder(dir string) error {
 	files, err := list(dir)
 	if err != nil {
 		return err
 	}
-	for _, f := range files.without(isRegion) {
+	return files.without(isRegion).each(context.Background(), smallCopiers, func(f file) error {
 		opened, err := os.OpenFile(f.path, os.O_RDWR, 0)
 		if err != nil {
 			return err
 		}
-		if err := errors.Join(opened.Sync(), opened.Close()); err != nil {
-			return err
-		}
-	}
-	return nil
+		return errors.Join(opened.Sync(), opened.Close())
+	})
 }

@@ -50,6 +50,7 @@ func (l *entries) Remove(id string) error {
 	return nil
 }
 
+func (l *entries) Empty() bool        { return len(*l) == 0 }
 func (l *entries) All() []port.Access { return append([]port.Access(nil), *l...) }
 
 // town is a server with nothing but its lists.

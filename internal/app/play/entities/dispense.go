@@ -222,7 +222,8 @@ func (s *Entities) wearer(d Dispenser, front geom.BlockPos) (*entity.Entity, int
 			room = slot >= 0 && x.Inventory.Get(slot).Count <= 0
 		case *Stand:
 			disabled, _ := e.Extra.Int32("DisabledSlots")
-			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0
+			held := gear == int(MainHand) || gear == int(OffHand)
+			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0 && (!held || s.like(e, standArms))
 		case *Mannequin:
 			room = x.Gear[gear].Count <= 0 && gear != int(BodyArmor) && gear != int(Saddle)
 		case *Mob:

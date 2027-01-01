@@ -166,6 +166,12 @@ func (t *thought) hurt(name key.Key, amount float32) {
 	t.dst = append(t.dst, hurtLater(t.e.ID, t.w.s.Damage(name).Type, amount))
 }
 
+// touched is hurt for a block.
+func (t *thought) touched(block geom.BlockPos, name key.Key, amount float32) {
+	t.m.rest.hurts = true
+	t.dst = append(t.dst, touchedLater(t.e.ID, t.w.s.Damage(name).Type, amount, block))
+}
+
 func (m *Mob) bind(s *Entities, l *tick.Level, id entity.ID) {
 	s.hurries(m, s.rooms[l.Index])
 	m.work = func(*tick.Tick) { s.carryOut(l, id) }
@@ -411,9 +417,12 @@ func (t *thought) land(f *felt) {
 		if t.w.s.hears&Landings != 0 {
 			m.dropped = fell
 			t.plan(deed{do: comesToGround, at: below})
-		} else if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
-			m.dropped = fell
-			t.hurt(damage, points)
+		} else if damage, points, on := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
+			if m.dropped = fell; damage == stalagmite {
+				t.touched(on, damage, points)
+			} else {
+				t.hurt(damage, points)
+			}
 		} else if fell.dust > 0 {
 			t.plan(deed{do: raisesDust, n: float32(fell.dust)})
 		}
@@ -484,17 +493,17 @@ func (t *thought) bear(f *felt) {
 			t.hurt(inFire, f.flame)
 		}
 		if f.embers > 0 {
-			t.hurt(campfire, f.embers)
+			t.touched(f.ember, campfire, f.embers)
 		}
 		if t.heat > 0 {
-			t.hurt(hotFloor, t.heat)
+			t.touched(soleAt(b.Pos), hotFloor, t.heat)
 		}
 	}
 	if f.spines > 0 {
-		t.hurt(cactus, f.spines)
+		t.touched(f.spine, cactus, f.spines)
 	}
 	if f.thorns > 0 && max(math.Abs(b.Pos.X-t.e.Body.Pos.X), math.Abs(b.Pos.Z-t.e.Body.Pos.Z)) >= scratches {
-		t.hurt(berryBush, f.thorns)
+		t.touched(f.thorn, berryBush, f.thorns)
 	}
 	if t.douses(f.wet || f.snowed) && f.snowed {
 		t.plan(deed{do: meltsSnow, at: middle(f.snow)})
@@ -512,6 +521,10 @@ func (t *thought) douses(wet bool) bool {
 }
 
 const sole = 0.2 // how far below the feet the block is that carries somebody
+
+func soleAt(feet geom.Vec3) geom.BlockPos {
+	return blockAt(geom.Vec3{X: feet.X, Y: feet.Y - sole, Z: feet.Z})
+}
 
 const (
 	sunFire     = 8 * 20

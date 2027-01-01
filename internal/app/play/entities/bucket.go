@@ -20,6 +20,8 @@ const (
 	savedBucket         = "FromBucket"
 )
 
+const bucketsKeepLeads = 776 // protocol of the first version in which the lead of who gets into a bucket is not lost
+
 // bucketed are the parts of a saved being that a bucket keeps when they are not as usual.
 var bucketed = [...]string{"NoAI", "Silent", "NoGravity", "Glowing", "Invulnerable", "AgeLocked", "Age"}
 
@@ -131,6 +133,9 @@ func (s *Entities) scoopUp(p *Player, e *entity.Entity, m *Mob, off bool, slot i
 		s.swap(p, slot, got)
 	}
 	if alive(e) { // before anybody hears of it, who may kill the being for what it drops
+		if s.data.Version.Protocol < bucketsKeepLeads {
+			r.cutLead(e)
+		}
 		s.exit(e, entity.Discarded)
 	}
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:filled_bucket", Item: got})

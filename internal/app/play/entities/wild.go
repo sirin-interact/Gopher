@@ -49,6 +49,7 @@ const (
 	Sheared   Reason = "SHEARED"
 	Grown     Reason = "METAMORPHOSIS"
 	Jockey    Reason = "JOCKEY"
+	Mounted   Reason = "MOUNT"
 	Called    Reason = "REINFORCEMENTS"
 	Conjured  Reason = "SPELL"
 	Emerged   Reason = "SILVERFISH_BLOCK"

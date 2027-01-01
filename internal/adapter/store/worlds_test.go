@@ -98,6 +98,33 @@ func TestWorldsAreAdded(t *testing.T) {
 	}
 }
 
+// TestEveryAddedWorldIsHardcoreByItself, although the file of a new one begins as a copy of that of the level.
+func TestEveryAddedWorldIsHardcoreByItself(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		for _, hardcore := range []bool{false, true} {
+			o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{Difficulty: 2, Hardcore: !hardcore}}
+			l, info := openLevel(t, o)
+			order, want := arena(t, 1), port.WorldState{Difficulty: 1, Hardcore: hardcore}
+			if order.Hardcore = hardcore; hardcore {
+				want.Difficulty = 3
+			}
+			for _, when := range []string{"new", "opened again"} {
+				s, err := l.AddWorld(order)
+				must(t, err)
+				if s.State != want || info.Hardcore == hardcore {
+					t.Errorf("version %d, %s: the world is %+v in the level %+v", version, when, s.State, info)
+				}
+				must(t, l.PutWorld(s.Dimension, s.State))
+				must(t, l.Save(info))
+				must(t, l.Close())
+				l, info = openLevel(t, o)
+				order.Hardcore = !hardcore // which only counts for a new one
+			}
+			must(t, l.Close())
+		}
+	}
+}
+
 func TestWorldsOfOtherServers(t *testing.T) {
 	top := t.TempDir()
 	other, _ := openLevel(t, Options{Dir: filepath.Join(top, "Arena"), Data: testData(t, 4671), New: &NewWorld{Seed: 5}})

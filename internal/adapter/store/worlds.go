@@ -259,11 +259,13 @@ func (l *Level) stateOf(w *port.NewWorld, at place) (s port.WorldState, err erro
 	begun, known := data.Bool("initialized")
 	s.Begun = begun || !known && filesys.Exists(filepath.Join(at.folder, "region"))
 	s.Spawn, s.SpawnRot = spawnIn(data)
-	s.Difficulty = w.Difficulty
 	if !known {
+		if s.Difficulty, s.Hardcore = w.Difficulty, w.Hardcore; s.Hardcore {
+			s.Difficulty = hard
+		}
 		return s, l.putState(w.Key, s)
 	}
-	s.Difficulty, _, s.Locked = l.difficultyIn(data)
+	s.Difficulty, s.Hardcore, s.Locked = l.difficultyIn(data)
 	return s, nil
 }
 
@@ -335,13 +337,12 @@ func (l *Level) putState(dim key.Key, s port.WorldState) error {
 		spawn = nbt.NewCompound()
 		data.Put("spawn", spawn)
 	}
-	info := &port.LevelInfo{Spawn: s.Spawn, SpawnRot: s.SpawnRot, Difficulty: s.Difficulty, Locked: s.Locked}
-	_, info.Hardcore, _ = l.difficultyIn(data)
+	info := &port.LevelInfo{Spawn: s.Spawn, SpawnRot: s.SpawnRot, Difficulty: s.Difficulty, Hardcore: s.Hardcore, Locked: s.Locked}
 	putSpawn(spawn, info)
 	data.PutBool("initialized", s.Begun)
 	if l.layout.old {
 		spawn.Put("dimension", string(dim))
-		return l.writeLevel(l.layout.root(dim), data.Put("Difficulty", int8(s.Difficulty)).PutBool("DifficultyLocked", s.Locked))
+		return l.writeLevel(l.layout.root(dim), data.Put("Difficulty", int8(s.Difficulty)).PutBool("hardcore", s.Hardcore).PutBool("DifficultyLocked", s.Locked))
 	}
 	putDifficulty(data, info)
 	return l.putSaved(dim, overrides, data)

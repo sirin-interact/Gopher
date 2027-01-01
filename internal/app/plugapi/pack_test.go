@@ -73,8 +73,7 @@ func TestNamesInEveryVersion(t *testing.T) {
 		}
 		for id, name := range d.Reg["minecraft:damage_type"].Keys {
 			cause := a.causeOf(&entities.Source{Type: registry.ID(id)})
-			// The plugin API has no constant that fits the second one.
-			if cause == customDamage && name != "minecraft:generic" && name != "minecraft:sulfur_cube_hot" {
+			if cause == customDamage && name != "minecraft:generic" {
 				t.Errorf("damage by %s has no cause", name)
 			}
 		}
