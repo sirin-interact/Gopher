@@ -37,6 +37,8 @@ import org.bukkit.util.VoxelShape;
 public abstract class HostBlock implements Block {
     static final String CLASS = "org.bukkit.craftbukkit.block.CraftBlock";
     private static final int EVERY_SIDE = 255;
+    /** First protocol in which Paper counts a wire beside a block as power for that face. */
+    private static final int FEELS_WIRES = 775;
     private static final int BREAKS = 2001;
     private static final int LIGHT_LEVELS = 16;
 
@@ -387,7 +389,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public boolean isBlockFaceIndirectlyPowered(BlockFace face) {
-        return getBlockPower(face) > 0;
+        return Values.current().protocol() < FEELS_WIRES ? isBlockFacePowered(face) : getBlockPower(face) > 0;
     }
 
     @Override
