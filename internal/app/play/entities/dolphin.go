@@ -29,6 +29,14 @@ const (
 	dolphinMeets   = 9.0  // blocks to a player who swims
 	dolphinLeaves  = 15.0
 	dolphinSide    = 2.5 // blocks that it keeps from whom it follows
+	dolphinPasses  = 3.0 // blocks to a boat at which it turns to swim ahead
+	dolphinAhead   = 10.0
+	dolphinBelow   = 1.1 // blocks below a boat
+	dolphinLeast   = 80  // ticks ahead of a boat
+	dolphinMore    = 100
+	dolphinWaits   = 70  // ticks with a boat that rests
+	dolphinReturns = 2.8 // paces to a boat and ahead of it
+	dolphinPilots  = 1.4
 	dolphinGrace   = 100 // ticks
 	dolphinRenews  = 10  // ticks between two times that it gives the effect
 	dolphinShuns   = 8.0
@@ -70,10 +78,17 @@ type Dolphin struct {
 	rushes   bool      // needs air, and moves twice in this tick
 	spin     float32   // degrees that it turns in a tick on land
 	friend   entity.ID // whom it swims with
+	escorts  escort
 	toy      entity.ID
 	carries  int32 // ticks until it throws what it holds
 	bored    int32 // ticks until it plays again
 	wary     int32 // ticks until it tries to take something again that it did not get
+}
+
+// escort is how a dolphin follows a boat.
+type escort struct {
+	moved int32 // age at which the boat did so last
+	back  int32 // age at which it comes back from ahead of the boat, 0 while it comes
 }
 
 func (x *Dolphin) load(_ *Entities, e *entity.Entity, c *nbt.Compound) {
@@ -98,7 +113,7 @@ func dolphin() *species {
 		hunts: []goal{strikesBack(1, true)},
 		goals: []goal{
 			dolphinBreathes(0), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil),
-			dolphinFollowsBoats(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, 1, dolphinStrolls), watches(10, 6),
+			dolphinEscorts(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, 1, dolphinStrolls), watches(10, 6),
 		},
 		costs: path.Wet, voice: "dolphin", loud: 1, calls: 120, worth: 1, act: dolphinActs, nature: func() nature { return &Dolphin{Moistness: dolphinMoist} },
 		hit: func(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {
@@ -357,30 +372,74 @@ func dolphinGraces(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// dolphinFollowsBoats takes a dolphin to a player in a boat.
-func dolphinFollowsBoats(rank int8) goal {
-	inBoat := func(t *thought, p *Player) bool {
-		if p == nil || p.Vehicle == 0 {
-			return false
-		}
-		v := t.w.room.ents.ByID(p.Vehicle)
-		if v == nil {
-			return false
-		}
-		_, ok := v.Logic.(*Boat)
-		return ok && between(p.Body.Pos, t.b.Pos) <= dolphinLeaves*dolphinLeaves
+// dolphinShip returns what a player rides and dolphins follow, and whether the client of a rider moves it. Since 26.1 a nautilus is such a thing, too.
+func (t *thought) dolphinShip(p *Player) (v *entity.Entity, moves bool) {
+	if p == nil || p.Vehicle == 0 {
+		return nil, false
 	}
+	if v = t.w.room.ents.ByID(p.Vehicle); v == nil {
+		return nil, false
+	}
+	driven := int32(0)
+	switch x := v.Logic.(type) {
+	case *Boat:
+		driven = x.driven
+	case *Mob:
+		n, ok := x.Nature.(*Nautilus)
+		if !ok || !t.w.s.modernMounts(v) {
+			return nil, false
+		}
+		driven = n.went
+	default:
+		return nil, false
+	}
+	return v, v.Age-driven <= 1 && (v.Body.Vel.X != 0 || v.Body.Vel.Z != 0)
+}
+
+// dolphinEscorts takes a dolphin to a player whose boat moves. It comes close, swims for a while to where the player looks, and comes back, until the boat rests.
+// Its numbers are fitted to how dolphins were seen to swim around boats.
+func dolphinEscorts(rank int8) goal {
 	return goal{name: "follow_player_ridden_entity", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		p, far := t.nearest()
-		if far > dolphinMeets*dolphinMeets || !inBoat(t, p) || t.m.fluids.Water <= 0 {
+		if far > dolphinMeets*dolphinMeets || t.m.fluids.Water <= 0 {
 			return false
 		}
-		t.m.Nature.(*Dolphin).friend = p.ID
-		return true
-	}, stay: func(t *thought) bool { return inBoat(t, t.player(t.m.Nature.(*Dolphin).friend)) }, run: func(t *thought) {
-		if p := t.player(t.m.Nature.(*Dolphin).friend); p != nil {
-			t.dolphinFollows(p.Entity, 1.2)
+		if _, moves := t.dolphinShip(p); !moves {
+			return false
 		}
+		x := t.m.Nature.(*Dolphin)
+		x.friend, x.escorts = p.ID, escort{moved: t.e.Age}
+		t.m.mind.retry = 0
+		return true
+	}, stay: func(t *thought) bool {
+		x := t.m.Nature.(*Dolphin)
+		p := t.player(x.friend)
+		v, _ := t.dolphinShip(p)
+		return v != nil && t.e.Age-x.escorts.moved < dolphinWaits && between(p.Body.Pos, t.b.Pos) <= dolphinLeaves*dolphinLeaves
+	}, run: func(t *thought) {
+		x := &t.m.Nature.(*Dolphin).escorts
+		p := t.player(t.m.Nature.(*Dolphin).friend)
+		v, moves := t.dolphinShip(p)
+		if v == nil {
+			return
+		}
+		if moves {
+			x.moved = t.e.Age
+		}
+		to, pace := v.Body.Pos, dolphinReturns
+		switch far := between(to, t.b.Pos); {
+		case x.back == 0 && far <= sq(dolphinPasses):
+			x.back = t.e.Age + dolphinLeast + t.m.mind.dice.below(dolphinMore)
+			t.m.mind.retry = 0
+		case x.back != 0 && t.e.Age >= x.back:
+			x.back, t.m.mind.retry = 0, 0
+		}
+		if x.back != 0 {
+			sin, cos := math.Sincos(float64(p.Body.Rot.Yaw) * math.Pi / 180)
+			to, pace = geom.Vec3{X: to.X - sin*dolphinAhead, Y: to.Y, Z: to.Z + cos*dolphinAhead}, dolphinPilots
+		}
+		to.Y -= dolphinBelow
+		t.allayGoes(to, pace)
 	}, end: halts}
 }
 
