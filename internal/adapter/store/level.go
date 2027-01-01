@@ -211,11 +211,27 @@ func (l *Level) start() (*port.LevelInfo, error) {
 		if _, err := l.worldID(d.Key); err != nil {
 			return nil, err
 		}
+		if err := l.noteSettings(d.Key); err != nil {
+			return nil, err
+		}
 	}
 	if err := l.settleValues(dims); err != nil {
 		return nil, err
 	}
 	return l.info(l.levels[l.o.Dir], dims, seed)
+}
+
+// noteSettings gives a dimension that a datapack has brought later the file with the settings of its land, without which Paper takes the
+// world for one that it has to move.
+func (l *Level) noteSettings(dim key.Key) error {
+	if l.layout.old || !l.layout.paper || filesys.Exists(l.layout.own(dim, genSettings)) {
+		return nil
+	}
+	settings, err := l.settings()
+	if err != nil {
+		return err
+	}
+	return l.putSaved(dim, genSettings, settings)
 }
 
 // noteDimensions writes those of the datapacks into level.dat, as Paper does up to 1.21.11. A conversion looks there for their folders.
@@ -489,6 +505,8 @@ func (l *Level) saveTime(dim key.Key, info *port.LevelInfo) error {
 	return l.saveOverrides(dim, info)
 }
 
+const paperSpawn = "paperSpawnDimension"
+
 func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
 	v := l.o.Data.Version
 	data.Put("DataVersion", v.Data)
@@ -500,6 +518,9 @@ func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
 		data.Put("spawn", spawn)
 	}
 	putSpawn(spawn, info)
+	if !l.layout.old && l.layout.paper && !data.Has(paperSpawn) {
+		data.Put(paperSpawn, string(overworld))
+	}
 	if l.layout.old {
 		data.Put("Difficulty", int8(info.Difficulty)).PutBool("hardcore", info.Hardcore).PutBool("DifficultyLocked", info.Locked)
 		return
