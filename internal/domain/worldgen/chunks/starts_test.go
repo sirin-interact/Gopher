@@ -87,8 +87,6 @@ func text(v any) string {
 			l = append(l, text(one))
 		}
 		return "[" + strings.Join(l, ",") + "]"
-	case nil: // one of the two has it and the other has not
-		return "nothing"
 	default:
 		return nbt.Format(v)
 	}
