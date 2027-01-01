@@ -123,7 +123,8 @@ func lend(out, cells []uint16, dx, dz int32, tall int) {
 
 // chunk looks up the cells of one chunk. A search of the game begins with the find of the one before, which stays when another biome is only as near, so the order
 // counts: through each section of 16 blocks from the lowest up, and in it by x, then y, then z. Of 240 orders this is the only one that gives all of 412 biomes where two
-// were equally near; the next best is wrong for 16 (src/measure/wat_order.py, wat_order2.py).
+// were equally near; the next best is wrong for 16 (src/measure/wat_order.py,
+// wat_order2.py). 26.3 does the same, with 5,125 such biomes (wat_order4.py).
 // not measured: whether the first cell of a chunk remembers the chunk that was made before.
 func (p *Points) chunk(s *search, c *density.Context, cx, cz, bottom, height int32) {
 	v := noise.Volume{X: cx << 4, Y: bottom, Z: cz << 4, SX: 4, SY: height >> 2, SZ: 4, DX: 4, DY: 4, DZ: 4}
