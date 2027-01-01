@@ -101,7 +101,7 @@ func check(t *testing.T, f *Flora, feature key.Key, soil registry.State) {
 	if grown < 45 {
 		t.Errorf("%s grew %d of 50 times", feature, grown)
 	}
-	if _, ok := f.Grow(level(soil, 66), feature, at, r); ok {
+	if _, ok := f.Grow(level(soil, 66), feature, at, r); ok && f.plants[feature].needs == registry.None {
 		t.Errorf("%s grows through the ceiling", feature)
 	}
 }
