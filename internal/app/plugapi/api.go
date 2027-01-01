@@ -151,6 +151,9 @@ type Worlds interface {
 	SetReach(l *tick.Level, view, simulation int32)
 	AutoSave(*tick.Level) bool
 	SetAutoSave(l *tick.Level, on bool)
+	// Hardcore is a setting of each world that a plugin has made, and one for all worlds of the level.
+	Hardcore(*tick.Level) bool
+	SetHardcore(l *tick.Level, on bool)
 }
 
 type About struct {
