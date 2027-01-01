@@ -1,7 +1,8 @@
 package building
 
 // A chunk keeps the starts of each kind of structure that reach into it in a hash table, and they are put down in the order of that table. Measured
-// with src/measure/tem_port35.py of the oracle: 386 of 386 chunks with several portals, where the next best order, by place, is right for 237.
+// with src/measure/tem_port35.py of the oracle: 386 of 386 chunks with several portals, where the next best order, by place, is right for 237, and with
+// mine_order2.py: 195 of 195 chunks in which mineshafts meet.
 
 // Order brings the starts of each kind that reach into a chunk into the order in which they are put down. They have to come by x and then by z.
 func Order(l []*Start) {
