@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -69,6 +70,25 @@ func TestShieldsStagger(t *testing.T) {
 		equal(t, "leans back", p.sway.vel.Z < -0.3, b.data.Version.Data < version263)
 		b.pass(20)
 		equal(t, "its own place", p.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+	})
+}
+
+// TestNobodyPushesInFrozenTime: a player who waits inside of a cow does not fling it away once time goes on.
+func TestNobodyPushesInFrozenTime(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("cow", 0.8, 64, 0.5)
+		m.Dull = true
+		for range 50 {
+			b.tickPlayers(&tick.Tick{Still: true})
+		}
+		if v := e.Body.Vel; v.X != 0 || v.Z != 0 {
+			t.Errorf("pushed to a speed of %v", v)
+		}
+		b.pass(40)
+		if far := e.Body.Pos.X - 0.8; far < 0.3 || far > 1.5 {
+			t.Errorf("the cow is %.2f away from where it was", far)
+		}
 	})
 }
 

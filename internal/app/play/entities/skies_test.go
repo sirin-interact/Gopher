@@ -823,7 +823,7 @@ func TestParrotsLeaveShoulders(t *testing.T) {
 			b.perch(p, 4)
 			b.pass(shoulderRests)
 			x.does(b, p)
-			b.tickPlayers(nil)
+			b.tickPlayers(&tick.Tick{})
 			b.tickShoulders(nil)
 			_, taken := b.shoulders(p)
 			equal(t, "stay", taken == 2, x.stays)

@@ -1257,7 +1257,7 @@ func TestLevelChangesDuringATick(t *testing.T) {
 	b.blocks.Put(0, 64, 0, "cactus")
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e := b.drop("stone", 3, 20, 64, 20)
-	b.tickPlayers(nil)
+	b.tickPlayers(&tick.Tick{})
 	equal(t, "level", b.Level(p.Entity), nether)
 	equal(t, "item of the old level", alive(e), true)
 	equal(t, "stones", p.Inventory.Get(0), item.Stack{})
