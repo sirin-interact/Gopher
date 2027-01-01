@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/chunks"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
@@ -318,6 +319,59 @@ func TestChunksNameTheirStructures(t *testing.T) {
 			t.Errorf("chunk %v does not say that it has a part of the bastion", p)
 		}
 		c.Release()
+	}
+}
+
+// TestChunksAroundUnfinishedStructures makes an overworld with a desert pyramid, or whatever is left on the list of building. Only the chunks around
+// it come from the other generator, and the rest of the world is made in Go.
+func TestChunksAroundUnfinishedStructures(t *testing.T) {
+	data := pack(t)
+	places := map[string]geom.BlockPos{ // where some of the world with this seed are, as the game says
+		"minecraft:desert_pyramid": {X: -2464, Z: 6432}, "minecraft:monument": {X: 208, Z: 208}, "minecraft:ocean_ruin_warm": {X: 2896, Z: -1120},
+	}
+	for id := range building.Unfinished() {
+		at, known := places[id]
+		if !known {
+			t.Logf("no place of %s is known here", id)
+			continue
+		}
+		other := &fakeOther{}
+		said := ""
+		m := New(data, other, func(format string, args ...any) { said += fmt.Sprintf(format, args...) })
+		o := bareOptions(t, data, "minecraft:overworld", "overworld", -64, 384)
+		o.Structures = dimensionOptions(data, 1234, "minecraft:overworld", "overworld", -64, 384, true).Structures
+		if err := m.register("minecraft:overworld", o); err != nil {
+			t.Fatal(err)
+		}
+		if name := strings.TrimPrefix(id, "minecraft:"); !strings.Contains(said, name) {
+			t.Errorf("the log does not name %s: %s", name, said)
+		}
+		d := overworldDim(t, data)
+		if m.of(d) == nil {
+			t.Fatalf("the whole world goes to the other generator: %s", said)
+		}
+		c := at.Chunk()
+		if _, _, err := m.Generate(context.Background(), d, c); !errors.Is(err, errElsewhere) {
+			t.Errorf("Go makes the chunk in which %s begins: %v", id, err)
+		}
+		if _, err := m.Remake(context.Background(), d, nil, c); !errors.Is(err, errors.ErrUnsupported) {
+			t.Errorf("Go makes the chunk in which %s begins again: %v", id, err)
+		}
+		elsewhere, all := 0, 0
+		for x := c.X - 16; x <= c.X+16; x++ {
+			for z := c.Z - 16; z <= c.Z+16; z++ {
+				if all++; m.Elsewhere(d, geom.ChunkPos{X: x, Z: z}) {
+					elsewhere++
+				}
+			}
+		}
+		if elsewhere < 49 || elsewhere > all/2 {
+			t.Errorf("%d of %d chunks around %s are made elsewhere", elsewhere, all, id)
+		}
+		m.AllowUnfinished()
+		if m.Elsewhere(d, c) {
+			t.Error("a test that wants everything does not get it")
+		}
 	}
 }
 

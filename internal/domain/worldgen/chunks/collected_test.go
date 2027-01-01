@@ -101,7 +101,7 @@ func TestCollectedStructures(t *testing.T) {
 					if wrong.n > before {
 						t.Logf("%s: %d blocks", s.Prefix, wrong.n-before)
 					}
-					ticks += compareLines(t, d, only.lines(lines(filepath.Join(where, s.Prefix+"-things.txt.gz"))), kept, ridden)
+					ticks += compareLines(t, data(t), only.lines(lines(filepath.Join(where, s.Prefix+"-things.txt.gz"))), kept, nil, ridden)
 				}
 				wrong.report(t, n)
 				if ticks > 0 {

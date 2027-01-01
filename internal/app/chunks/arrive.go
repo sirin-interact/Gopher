@@ -447,7 +447,7 @@ func (l *loader) peek(ctx context.Context, lv *level, p geom.ChunkPos, create bo
 		l.complete(c, k, slice)
 		return c, nil
 	}
-	if lv.parallel > 0 {
+	if lv.remote(p) {
 		return visit(produce, finish)
 	}
 	return visit(nothing, func(ctx context.Context, k *light.Worker, slice func()) (*world.Column, error) {

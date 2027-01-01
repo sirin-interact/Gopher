@@ -107,7 +107,7 @@ func makeBiomeSet(biomes []uint16) *Set {
 // Tile is what a block holds, such as the loot of a chest.
 type Tile struct {
 	X, Y, Z int32
-	Data    *nbt.Compound
+	Data    *nbt.Compound // nil for what a block of its kind holds when it is new
 }
 
 // Tick is a block or fluid that wants to be looked at when the chunk is part of the world.
@@ -255,8 +255,11 @@ func (a *Area) Set(x, y, z int32, s State) bool {
 	at := &c.States[(y-a.Bottom)<<8|column]
 	before := *at
 	*at = s
-	if a.Tall[before] && len(c.Tiles) > 0 && a.Block(before) != a.Block(s) {
+	if (a.Tall[before] || a.Tall[s]) && a.Block(before) != a.Block(s) {
 		c.dropTile(x, y, z)
+		if a.Tall[s] {
+			c.Tiles = append(c.Tiles, Tile{X: x, Y: y, Z: z}) // it holds what every new one does, until PutTile gives it more
+		}
 	}
 	was, now := a.counts(before), a.counts(s)
 	for differ := (was ^ now) & living; differ != 0; differ &= differ - 1 {
@@ -296,9 +299,14 @@ func (a *Area) Tile(x, y, z int32) *nbt.Compound {
 	return nil
 }
 
-// PutTile gives a block what it holds.
+// PutTile gives a block what it holds, which takes the name of its kind from the block when it has none. Without data it holds
+// what every new one does.
 func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
 	if c := a.chunk(x, z); c != nil {
+		// Files of structures and lists of changes may leave it out. A name that is there stays, as a block may hold what one before it did.
+		if kind := a.Data.Blocks[a.Block(a.Get(x, y, z))].Entity; data != nil && !data.Has("id") && kind != registry.None {
+			data = data.Copy().Put("id", string(a.Data.Reg["minecraft:block_entity_type"].Key(kind))) // a copy, as it may belong to many
+		}
 		c.dropTile(x, y, z)
 		c.Tiles = append(c.Tiles, Tile{x, y, z, data})
 	}
