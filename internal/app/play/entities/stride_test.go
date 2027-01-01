@@ -179,3 +179,25 @@ func TestWhoLeavesTheWater(t *testing.T) {
 		}
 	})
 }
+
+// TestLaddersGoOnInTrapdoors counts the ticks in which a zombie sinks by nearly a block.
+func TestLaddersGoOnInTrapdoors(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-1, 64, -1, 1, 72, 1, "stone")
+		b.blocks.Fill(0, 64, 0, 0, 72, 0, "air")
+		for above, want := range map[string]int{
+			"oak_trapdoor[facing=north,half=bottom,open=true]": 8, "iron_trapdoor[facing=north,half=top,open=true]": 8,
+			"oak_trapdoor[facing=south,half=bottom,open=true]": 6, "air": 6,
+		} {
+			b.blocks.Fill(0, 64, 0, 0, 67, 0, "ladder[facing=north]")
+			b.blocks.Put(0, 68, 0, above)
+			e, _ := b.put("zombie", 0.5, 68.9, 0.5)
+			equal(t, above, b.until("it is at the ladder", 20, func() bool { return e.Body.Pos.Y <= 68 }), want)
+			b.exit(e, entity.Discarded)
+		}
+		b.blocks.Put(0, 67, 0, "oak_trapdoor[facing=north,half=bottom,open=true]")
+		b.blocks.Put(0, 68, 0, "oak_trapdoor[facing=north,half=bottom,open=true]")
+		e, _ := b.put("zombie", 0.5, 68.9, 0.5)
+		equal(t, "above another trapdoor", b.until("it is at the lower one", 20, func() bool { return e.Body.Pos.Y <= 68 }), 6)
+	})
+}

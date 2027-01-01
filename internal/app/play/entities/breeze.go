@@ -55,6 +55,7 @@ func breezeKind() *species {
 	k.act, k.moves, k.worth, k.nature = breezeCools, breezeFlies, 10, func() nature { return &Breeze{leaps: true, fresh: true} }
 	k.dodges, k.spares, k.falls = breezeDeflects, breezeSpares, breezeLands
 	k.calls = 0 // the game never sends those of idle ones
+	k.costs[path.Fire] = -1
 	inside := k.costs
 	inside[path.Lava] = inside[path.Water]
 	k.tolls = func(m *Mob) *path.Costs {

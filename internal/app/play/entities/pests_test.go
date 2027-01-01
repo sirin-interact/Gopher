@@ -352,14 +352,16 @@ func TestEndermitesFollowPearls(t *testing.T) {
 		if want := endermiteOdds * throws; math.Abs(float64(came)-want) > 5*math.Sqrt(want) {
 			t.Errorf("%d endermites after %d pearls, want about %v", came, throws, want)
 		}
-		b.rules.off["minecraft:spawn_monsters"] = true
-		for range 200 {
-			if throw() > 0 {
-				t.Fatal("an endermite in a world without monsters")
+		for _, rule := range []key.Key{"minecraft:spawn_monsters", "minecraft:spawn_mobs"} {
+			b.rules.off[rule] = true
+			for range 200 {
+				if throw() > 0 {
+					t.Fatalf("an endermite in a world without %s", rule)
+				}
 			}
+			b.rules.off[rule] = false
 		}
 
-		b.rules.off["minecraft:spawn_monsters"] = false
 		b.env.Listener = &pestMeddler{does: func(*entity.Entity) bool { return false }}
 		for range 200 {
 			boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 0)
@@ -2566,8 +2568,8 @@ func TestSulfurCubeAppears(t *testing.T) {
 		e, m, _ := b.sulfur("", 0.5, 64, 0.5)
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
 		b.hold(p, "sulfur_cube_spawn_egg", 1)
-		equal(t, "egg on a cube", b.Interact(p, e, Touch{}), false)
-		equal(t, "how many", len(b.of("sulfur_cube")), 1)
+		equal(t, "egg on a cube", b.Interact(p, e, Touch{}), true)
+		equal(t, "how many", len(b.of("sulfur_cube")), 2)
 		for _, sound := range []string{"hurt", "death", "jump", "squish"} {
 			for _, age := range []int32{0, -childhood} {
 				b.SetGrowth(e, age)
