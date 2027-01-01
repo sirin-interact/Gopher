@@ -175,7 +175,11 @@ func TestDimensionsHaveTheirOwnDifficulty(t *testing.T) {
 		}
 		(Office{r.Game}).SetDifficulty(1)
 		want("after a change of all", 1, 1)
+		before := (realm{r.Game}).About(nether).Begun
 		(spawns{r.Game}).SetWorldSpawn(nether, geom.BlockPos{X: 1}, geom.Rot{})
+		if before || !(realm{r.Game}).About(nether).Begun {
+			t.Error("nobody can tell whether the spawn of the second has been chosen")
+		}
 		if at, _ := (realm{r.Game}).Spawn(main); at.X == 1 {
 			t.Error("the spawn of the first has moved with that of the second")
 		}

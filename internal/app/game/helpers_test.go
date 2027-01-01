@@ -205,6 +205,12 @@ type rig struct {
 
 func start(t *testing.T, d *disk, change func(*Options)) *rig {
 	t.Helper()
+	return startWith(t, d, change, func(*Game) {})
+}
+
+// startWith calls made before the worlds are opened.
+func startWith(t *testing.T, d *disk, change func(*Options), made func(*Game)) *rig {
+	t.Helper()
 	r := &rig{T: t, disk: d, tape: &publishtest.Tape{Protocol: 779}, log: &testLog{}, ended: make(chan int, 1)}
 	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
 	if err != nil {
@@ -238,6 +244,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				return nil, err
 			}
 			r.Game = g
+			made(g)
 			levels, worlds, players := g.Parts()
 			return &server.Game{Levels: levels, Worlds: worlds, Players: players, Listen: func(context.Context) error { return nil },
 				Serve: func(ctx context.Context) error { return network{}.Serve(ctx, nil) }}, nil

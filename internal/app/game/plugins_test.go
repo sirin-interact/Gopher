@@ -119,14 +119,12 @@ func startWithPlugins(t *testing.T, d *disk) (*rig, *host) {
 
 func startWithHost(t *testing.T, d *disk, h *host, change func(*Options)) *rig {
 	t.Helper()
-	r := start(t, d, func(o *Options) {
+	return startWith(t, d, func(o *Options) {
 		o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch, Properties: plugapi.Properties{Port: 25565}}
 		if change != nil {
 			change(o)
 		}
-	})
-	h.core = r.API().Core()
-	return r
+	}, func(g *Game) { h.core = g.API().Core() })
 }
 
 // hear keeps the events of a kind. change may be nil and runs before the event is kept.

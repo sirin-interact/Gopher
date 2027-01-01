@@ -535,6 +535,64 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 	})
 }
 
+// TestGeneratorsChooseTheSpawnOnce: a plugin that makes the chunks says where players begin, but only in a new world.
+func TestGeneratorsChooseTheSpawnOnce(t *testing.T) {
+	d, under, asked := newDisk(testData()), "", 0
+	stone := stateOf(d.data, "minecraft:stone")
+	h := &host{under: &under}
+	h.On(event.KindChunkGenerate, func(e event.Event) {
+		e.(*event.ChunkGenerate).Sections = [][]byte{{byte(stone), byte(stone >> 8)}}
+	})
+	h.added = func(name string) { // does what the plugin host does
+		if strings.HasSuffix(name, "_nether") {
+			return
+		}
+		begun, err := h.core.WorldGet(0, "begun")
+		if err != nil {
+			t.Error(err)
+		}
+		if begun == int8(0) {
+			asked++
+			if err := h.core.WorldSet(0, "spawn", nbt.NewCompound().Put("pos", []int32{20, 40, 20})); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	begin := func() *rig {
+		return startWithHost(t, d, h, func(o *Options) {
+			world := o.World
+			o.World = func(k key.Key, name string) World {
+				w := world(k, name)
+				if k == overworld {
+					w.Generator = "Plots:big"
+				}
+				return w
+			}
+		})
+	}
+	spawn := func(r *rig, when string, want geom.BlockPos) {
+		t.Helper()
+		r.do(func() {
+			if at := r.levels.info.Spawn; at != want {
+				t.Errorf("%s the spawn is at %v, want %v", when, at, want)
+			}
+		})
+	}
+	r, chosen := begin(), geom.BlockPos{X: 5, Y: 30, Z: 6}
+	spawn(r, "in the beginning", geom.BlockPos{X: 20, Y: 40, Z: 20})
+	r.must("setworldspawn 5 30 6")
+	r.do(func() {
+		_, open, _ := r.Parts()
+		open.Announce()
+	})
+	spawn(r, "with new plugins", chosen)
+	r.stop(server.ExitOK)
+	spawn(begin(), "after a restart", chosen)
+	if asked != 1 {
+		t.Errorf("the generator has chosen the spawn %d times", asked)
+	}
+}
+
 // TestWorldsLeaveNothingBehind makes and unloads the same worlds again and again, with chunks, bodies and tickets in them.
 func TestWorldsLeaveNothingBehind(t *testing.T) {
 	r, _ := startWithAtlas(t)

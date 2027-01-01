@@ -122,6 +122,14 @@ final class TerrainChecks {
         same(List.of(), make(made, 0, 0).sections()); // comes too late
     }
 
+    /** Somebody may have chosen another spawn since. */
+    public static void generatorsChooseTheSpawnOfNewWorldsAlone() {
+        core.begun.add("begun");
+        World made = create("begun", new Floor());
+        same(0, made.getSpawnLocation().getBlockX());
+        Bukkit.unloadWorld(made, false);
+    }
+
     /** Generators from before 1.17. */
     public static void oldGeneratorsMakeChunks() {
         World made = create("old", new ChunkGenerator() {

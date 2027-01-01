@@ -170,6 +170,7 @@ type About struct {
 	Type   string // of the land: normal, flat, large_biomes or amplified
 
 	Structures, BonusChest bool // whether new land gets them
+	Begun                  bool // the spawn has been chosen
 }
 
 // Properties are settings of the server that nothing else in the game knows.
