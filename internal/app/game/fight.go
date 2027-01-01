@@ -32,7 +32,8 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.encounters.Beings(g.progress.Beings(factions{listener, g})), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats, Count: g.counts,
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.land(l).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn, Title: g.titled,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
-		Edges: func(l *tick.Level) (west, north, east, south float64) { return g.land(l).edges() },
+		Edges:   func(l *tick.Level) (west, north, east, south float64) { return g.land(l).edges() },
+		NewMode: func() entities.Mode { return entities.Mode(g.opt.Mode) },
 		Call: func(e *entity.Entity, function key.Key) {
 			if l := g.entities.Level(e); l != nil && g.commands != nil {
 				g.commands.RunFunction(g.commands.EntitySource(e, l), function)
