@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -12,12 +13,12 @@ import (
 // seals are some seals with the shapes that matter: several areas, one of them empty, and hashes at the ends of the range.
 func seals() []Seal {
 	return []Seal{
-		{Dimension: "minecraft:the_end", Seed: 1234, Structures: true, Areas: [][]Sealed{
-			{{X: 0, Z: 0, Hash: 14695981039346656037}, {X: -1, Z: 7, Hash: 18446744073709551615}},
-			{{X: 2147483647, Z: -2147483648, Hash: 4269565106663473405}},
+		{Dimension: "minecraft:the_end", Seed: 1234, Structures: true, Areas: []Area{
+			{Chunks: []Sealed{{X: 0, Z: 0, Hash: 14695981039346656037}, {X: -1, Z: 7, Hash: 18446744073709551615}}},
+			{Name: "sets/end_s21-end_city-1.-2", Biomes: 7, Chunks: []Sealed{{X: 2147483647, Z: -2147483648, Hash: 4269565106663473405}}},
 		}},
-		{Dimension: "minecraft:the_nether", Seed: -5, Structures: false, Areas: [][]Sealed{
-			{{X: 30000000, Z: -40000000, Hash: 590684067820433389}},
+		{Dimension: "minecraft:the_nether", Seed: -5, Structures: false, Bare: true, Areas: []Area{
+			{Things: 18446744073709551615, Chunks: []Sealed{{X: 30000000, Z: -40000000, Hash: 590684067820433389}}},
 		}},
 	}
 }
@@ -37,7 +38,7 @@ func TestSealsAreTheSameAfterAWriteAndARead(t *testing.T) {
 		t.Fatalf("%d seals came back, %d went in", len(got), len(want))
 	}
 	for i := range want {
-		if got[i].Dimension != want[i].Dimension || got[i].Seed != want[i].Seed || got[i].Structures != want[i].Structures {
+		if got[i].Dimension != want[i].Dimension || got[i].Seed != want[i].Seed || got[i].Structures != want[i].Structures || got[i].Bare != want[i].Bare {
 			t.Errorf("seal %d is %+v, want %+v", i, got[i], want[i])
 			continue
 		}
@@ -53,22 +54,14 @@ func TestSealsAreTheSameAfterAWriteAndARead(t *testing.T) {
 	}
 }
 
-func equal(a, b []Sealed) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+func equal(a, b Area) bool {
+	return a.Name == b.Name && a.Biomes == b.Biomes && a.Things == b.Things && slices.Equal(a.Chunks, b.Chunks)
 }
 
 // TestReadSealsIsReadable shows that a written seal is plain text: a line per chunk, with the hash in hexadecimal.
 func TestReadSealsIsReadable(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteSeals(&buf, []Seal{{Dimension: "minecraft:the_end", Seed: 1234, Structures: true, Areas: [][]Sealed{{{X: -1, Z: 2, Hash: 4269565106663473405}}}}}); err != nil {
+	if err := WriteSeals(&buf, []Seal{{Dimension: "minecraft:the_end", Seed: 1234, Structures: true, Areas: []Area{{Chunks: []Sealed{{X: -1, Z: 2, Hash: 4269565106663473405}}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	z, err := readGzip(&buf)
@@ -112,16 +105,20 @@ func readGzip(w *bytes.Buffer) (string, error) {
 // TestSealFilesAreRead shows the errors of files that are not seals, with the line they were found on.
 func TestSealFilesAreRead(t *testing.T) {
 	bad := map[string]string{
-		"1 2 3":                                "line 1",
-		"seal the_end":                         "line 1",
-		"seal the_end seven true":              "line 1",
-		"seal the_end 1234 sometimes":          "line 1",
-		"area":                                 "line 1",
-		"seal the_end 1234 true\narea\n":       "empty area",
-		"seal the_end 1234 true\narea\nx 0 1":  "line 3",
-		"seal the_end 1234 true\narea\n0 0 zz": "line 3",
-		"seal the_end 1234 true\n":             "has no area",
-		"seal the_end 1234 true\narea\n0 0":    "line 3",
+		"1 2 3":                                           "line 1",
+		"seal the_end":                                    "line 1",
+		"seal the_end seven true":                         "line 1",
+		"seal the_end 1234 sometimes":                     "line 1",
+		"area":                                            "line 1",
+		"seal the_end 1234 true\narea\n":                  "empty area",
+		"seal the_end 1234 true\narea\nx 0 1":             "line 3",
+		"seal the_end 1234 true\narea\n0 0 zz":            "line 3",
+		"seal the_end 1234 true\n":                        "has no area",
+		"seal the_end 1234 true\narea\n0 0":               "line 3",
+		"seal the_end 1234 true dry":                      "line 1",
+		"seal the_end 1234 true\nbiomes 1":                "line 2",
+		"seal the_end 1234 true\narea a\n0 0 1\nthings 1": "line 4",
+		"seal the_end 1234 true\narea a\nthings x":        "line 3",
 	}
 	for text, want := range bad {
 		got, err := ReadSeals(gunzip(t, text))

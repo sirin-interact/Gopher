@@ -10,13 +10,21 @@ import (
 )
 
 // Seal is a fingerprint of the chunks of the game over one world: which dimension, with which seed, with or without the
-// structures, and the hashes of the chunks the game made there, area by area. An area is one sample of the game: its chunks in
-// the order in which they were decorated, which matters, because the features of a chunk see what the chunks before it did.
+// structures, and the hashes of the chunks the game made there, area by area.
 type Seal struct {
 	Dimension  string
 	Seed       int64
 	Structures bool
-	Areas      [][]Sealed
+	Bare       bool // nothing grows, so that only the ground and the structures are there
+	Areas      []Area
+}
+
+// Area is one sample of the game: its chunks in the order in which they were decorated, which matters, because the features of a chunk see what the
+// chunks before it did. Its name may be empty. Biomes and Things are hashes over all of its chunks, or 0 where nobody has compared them with the game.
+type Area struct {
+	Name           string
+	Biomes, Things uint64
+	Chunks         []Sealed
 }
 
 // Sealed is one chunk of the game: where it is, and the hash of the states it has.
@@ -31,6 +39,9 @@ const (
 	fnvPrime  = 1099511628211
 )
 
+// Mix adds the hash of a part to that of everything before it, which begins with 0. It never returns 0.
+func Mix(all, part uint64) uint64 { return max((all^part)*fnvPrime, 1) }
+
 // Hash is the FNV-1a hash of 64 bits over the states, two bytes of each, the low byte first. It runs once per chunk over every
 // state of it, so it is a plain loop over the slice and takes nothing of its own.
 func Hash(states []uint16) uint64 {
@@ -42,16 +53,27 @@ func Hash(states []uint16) uint64 {
 	return h
 }
 
-// WriteSeals writes the seals as gzipped plain text: a line "seal DIMENSION SEED STRUCTURES", then for every area a line
-// "area" and a line "X Z HASH" per chunk with the numbers in hexadecimal, so that a change in a file can be read.
+// WriteSeals writes the seals as gzipped plain text: a line "seal DIMENSION SEED STRUCTURES", with "bare" behind it if nothing grows, then for every area
+// a line "area NAME", the lines "biomes HASH" and "things HASH" if they are known, and a line "X Z HASH" per chunk with the numbers in hexadecimal, so
+// that a change in a file can be read.
 func WriteSeals(w io.Writer, l []Seal) error {
 	z := gzip.NewWriter(w)
 	out := bufio.NewWriterSize(z, 1<<20)
 	for _, s := range l {
-		fmt.Fprintf(out, "seal %s %d %t\n", s.Dimension, s.Seed, s.Structures)
+		fmt.Fprintf(out, "seal %s %d %t", s.Dimension, s.Seed, s.Structures)
+		if s.Bare {
+			fmt.Fprint(out, " bare")
+		}
+		fmt.Fprintln(out)
 		for _, area := range s.Areas {
-			fmt.Fprintln(out, "area")
-			for _, c := range area {
+			fmt.Fprintln(out, strings.TrimSpace("area "+area.Name))
+			if area.Biomes != 0 {
+				fmt.Fprintf(out, "biomes %x\n", area.Biomes)
+			}
+			if area.Things != 0 {
+				fmt.Fprintf(out, "things %x\n", area.Things)
+			}
+			for _, c := range area.Chunks {
 				fmt.Fprintf(out, "%d %d %x\n", c.X, c.Z, c.Hash)
 			}
 		}
@@ -73,14 +95,14 @@ func ReadSeals(r io.Reader) ([]Seal, error) {
 	in.Buffer(nil, 16<<20)
 	var (
 		l    []Seal
-		area []Sealed
+		area Area
 		seen bool // an area has begun, so that a chunk without one is an error
 		line int
 	)
 	blank := func() {
 		if seen {
 			l[len(l)-1].Areas = append(l[len(l)-1].Areas, area)
-			area, seen = nil, false
+			area, seen = Area{}, false
 		}
 	}
 	for in.Scan() {
@@ -95,8 +117,8 @@ func ReadSeals(r io.Reader) ([]Seal, error) {
 		case "seal":
 			blank()
 			f := strings.Fields(rest)
-			if len(f) != 3 {
-				return nil, fmt.Errorf("seal.go: line %d: a seal takes a dimension, a seed and whether there are structures, got %q", line, text)
+			if len(f) != 3 && (len(f) != 4 || f[3] != "bare") {
+				return nil, fmt.Errorf("seal.go: line %d: a seal takes a dimension, a seed, whether there are structures and maybe the word bare, got %q", line, text)
 			}
 			seed, err := strconv.ParseInt(f[1], 10, 64)
 			if err != nil {
@@ -106,17 +128,27 @@ func ReadSeals(r io.Reader) ([]Seal, error) {
 			if err != nil {
 				return nil, fmt.Errorf("seal.go: line %d: the structures %q: %w", line, f[2], err)
 			}
-			l = append(l, Seal{Dimension: f[0], Seed: seed, Structures: structures})
+			l = append(l, Seal{Dimension: f[0], Seed: seed, Structures: structures, Bare: len(f) == 4})
 			seen = false
 		case "area":
 			blank()
 			if len(l) == 0 {
 				return nil, fmt.Errorf("seal.go: line %d: an area before any seal", line)
 			}
-			if rest != "" {
-				return nil, fmt.Errorf("seal.go: line %d: an area takes nothing, got %q", line, rest)
+			area, seen = Area{Name: rest}, true
+		case "biomes", "things":
+			if !seen || len(area.Chunks) > 0 {
+				return nil, fmt.Errorf("seal.go: line %d: %q does not come right after its area", line, text)
 			}
-			area, seen = []Sealed{}, true
+			h, err := strconv.ParseUint(rest, 16, 64)
+			if err != nil {
+				return nil, fmt.Errorf("seal.go: line %d: the hash %q: %w", line, rest, err)
+			}
+			if what == "biomes" {
+				area.Biomes = h
+			} else {
+				area.Things = h
+			}
 		default:
 			if !seen {
 				return nil, fmt.Errorf("seal.go: line %d: %q is not a seal, an area or a chunk", line, what)
@@ -137,7 +169,7 @@ func ReadSeals(r io.Reader) ([]Seal, error) {
 			if err != nil {
 				return nil, fmt.Errorf("seal.go: line %d: the hash %q: %w", line, f[2], err)
 			}
-			area = append(area, Sealed{X: int32(x), Z: int32(z), Hash: h})
+			area.Chunks = append(area.Chunks, Sealed{X: int32(x), Z: int32(z), Hash: h})
 		}
 	}
 	if err := in.Err(); err != nil {
@@ -149,7 +181,7 @@ func ReadSeals(r io.Reader) ([]Seal, error) {
 			return nil, fmt.Errorf("seal.go: the seal %d of %s has no area", i, s.Dimension)
 		}
 		for a, area := range s.Areas {
-			if len(area) == 0 {
+			if len(area.Chunks) == 0 {
 				return nil, fmt.Errorf("seal.go: the seal %d of %s has an empty area %d", i, s.Dimension, a)
 			}
 		}

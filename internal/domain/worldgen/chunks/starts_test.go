@@ -161,6 +161,8 @@ func compareStarts(t *testing.T, o chunks.Options, all []begun) {
 			}
 		}
 	}
+	count(t, func(r *row) { r.Things += wrong })
+	tableRow(t, &differences{chunks: len(all)}, 0, "")
 	if wrong > 0 {
 		t.Errorf("%d of %d are wrong", wrong, len(all))
 	}

@@ -1,7 +1,6 @@
 package chunks_test
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -284,6 +283,7 @@ func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
 			}
 		}
 	}
+	count(t, func(r *row) { r.Changed += changed })
 	all.report(t, n)
 	t.Logf("%d blocks compared, the game changed %d", n, changed)
 }
@@ -291,36 +291,4 @@ func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
 func exists(name string) bool {
 	_, err := os.Stat(name)
 	return err == nil
-}
-
-// TestWriteOlderSeals writes the hashes of the chunks that older versions made with everything that grows, for TestSealed. Like TestWriteSeals it runs only with the
-// environment variable SEAL.
-func TestWriteOlderSeals(t *testing.T) {
-	if os.Getenv("SEAL") == "" {
-		t.Skip("SEAL is not set")
-	}
-	seals := map[string][]oracle.Seal{}
-	olderSamples(t, olderLand, "f", "all", func(t *testing.T, s olderSample) {
-		one := oracle.Seal{Dimension: s.dimension, Seed: s.seed}
-		for _, f := range s.files {
-			var area []oracle.Sealed
-			oracle.Each(t, f, func(c *oracle.Chunk) {
-				area = append(area, oracle.Sealed{X: c.X, Z: c.Z, Hash: oracle.Hash(c.States)})
-			})
-			one.Areas = append(one.Areas, area)
-		}
-		seals[s.version] = append(seals[s.version], one)
-	})
-	for v, l := range seals {
-		slices.SortFunc(l, func(a, b oracle.Seal) int {
-			return cmp.Or(strings.Compare(a.Dimension, b.Dimension), cmp.Compare(a.Seed, b.Seed))
-		})
-		f, err := os.Create(filepath.Join("testdata", "sealed", v+".txt.gz"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := errors.Join(oracle.WriteSeals(f, l), f.Close()); err != nil {
-			t.Fatal(err)
-		}
-	}
 }

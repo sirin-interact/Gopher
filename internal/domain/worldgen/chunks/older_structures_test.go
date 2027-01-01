@@ -48,7 +48,7 @@ func builder(t *testing.T, v, dimension string, seed int64) *chunks.Maker {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := g.NewMaker()
+	m, err := g.Fresh().NewMaker()
 	if err != nil {
 		t.Fatal(err)
 	}

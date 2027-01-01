@@ -16,9 +16,11 @@ type row struct {
 	Bad     int               // of these, with a block that differs
 	Blocks  int               // that were compared
 	Wrong   int               // of these
+	Changed int               // blocks that features and structures of the game changed, as a sample without any tells nothing
 	Things  int               // that blocks hold, and mobs, that differ
 	Ticks   int               // blocks and fluids that are looked at again in only one of the two
 	Biomes  int               // chunks whose biomes differ
+	Rough   int               // blocks and things that differ in structures that are not finished, which is no failure
 	Without map[string]string // what we cannot make yet and left out, and why
 	Worst   string            // the most common difference, and where it is
 	Note    []string          // what else is wrong

@@ -44,6 +44,9 @@ type standard struct {
 	Files                  []string
 }
 
+// alone reports whether the sample has one kind of feature only: in large squares in a few biomes, or, where that shows little of it, in every biome that has it.
+func (s standard) alone() bool { return s.Group == "kinds" || s.Group == "wide" }
+
 // standards reads the list of them, by the names of their tests.
 func standards(tb testing.TB, v string) map[string][]standard {
 	tb.Helper()
@@ -103,6 +106,7 @@ func compareStandard(t *testing.T, v string, l []standard) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		all.world = fmt.Sprintf("s%d ", s.Seed)
 		for _, f := range s.Files {
 			if s.Group == "starts" {
 				standardStarts(t, m, lines(filepath.Join(where, f)), &all)
@@ -113,7 +117,7 @@ func compareStandard(t *testing.T, v string, l []standard) {
 					c := m.Ground(w.X, w.Z)
 					all.look(d, w, c.States)
 					n += len(w.States)
-					if !sameBiomes(c, w) {
+					if !slices.Equal(cubesOf(c), w.Biomes) {
 						count(t, func(r *row) { r.Biomes++ })
 						t.Errorf("the biomes of the chunk %d %d differ", w.X, w.Z)
 					}
@@ -130,6 +134,13 @@ func compareStandard(t *testing.T, v string, l []standard) {
 					func(h held, c *feature.Chunk) {
 						all.look(d, h.want, c.States)
 						n += len(h.want.States)
+						changed := 0
+						for i, s := range h.want.States {
+							if s != area.bare[h.at][i] {
+								changed++
+							}
+						}
+						count(t, func(r *row) { r.Changed += changed })
 					})
 			})
 			compareThings(t, d, filepath.Join(where, strings.TrimSuffix(f, ".bin")+"-things.txt.gz"), kept, nil)
@@ -167,7 +178,7 @@ func standardStarts(t *testing.T, m *chunks.Maker, game []string, all *differenc
 	bad := func(p place, format string) {
 		k := fmt.Sprintf(format, strings.TrimPrefix(p.id, "minecraft:"))
 		if wrong[k]++; wrong[k] == 1 {
-			first[k] = fmt.Sprintf("chunk %d %d", p.x, p.z)
+			first[k] = fmt.Sprintf("%schunk %d %d", all.world, p.x, p.z)
 		}
 		count(t, func(r *row) { r.Things++ })
 	}
@@ -207,17 +218,16 @@ func barePack(v string) string {
 	return name
 }
 
-// sameBiomes compares the biomes of a chunk. Versions since 26.4 keep one for each block, of which a sample has the first 4 x 4 x 4 of each section.
-func sameBiomes(c *feature.Chunk, w *oracle.Chunk) bool {
+// cubesOf returns the biomes of cubes of four blocks. Versions since 26.4 keep one for each block, of which a sample has the first 4 x 4 x 4 of each section.
+func cubesOf(c *feature.Chunk) []uint16 {
 	if c.Cubes != nil {
-		return slices.Equal(c.Cubes, w.Biomes)
+		return c.Cubes
 	}
-	for i, b := range w.Biomes {
-		if c.Biomes[(i>>6<<4+i>>4&3)<<8|(i>>2&3)<<4|i&3] != b {
-			return false
-		}
+	l := make([]uint16, len(c.Biomes)>>6)
+	for i := range l {
+		l[i] = c.Biomes[(i>>6<<4+i>>4&3)<<8|(i>>2&3)<<4|i&3]
 	}
-	return true
+	return l
 }
 
 func (r *row) add(without map[string]string) {
@@ -243,7 +253,7 @@ type worldOf struct {
 func standardWorld(t *testing.T, v string, s standard) (*chunks.Generator, map[string]string) {
 	t.Helper()
 	k := worldOf{v, s.Group, "", s.Dimension, s.Seed}
-	if s.Group == "kinds" {
+	if s.alone() {
 		k.name = s.Name
 	}
 	once, _ := standardWorlds.LoadOrStore(k, sync.OnceValues(func() (*openWorld, error) { return openStandard(t, v, s) }))
@@ -251,10 +261,10 @@ func standardWorld(t *testing.T, v string, s standard) (*chunks.Generator, map[s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Group == "kinds" {
+	if s.alone() {
 		standardWorlds.Delete(k) // nobody else needs it
 	}
-	return w.g, w.without
+	return w.g.Fresh(), w.without
 }
 
 func openStandard(t *testing.T, v string, s standard) (w *openWorld, err error) {
@@ -276,7 +286,7 @@ func openStandard(t *testing.T, v string, s standard) (w *openWorld, err error) 
 		}
 		for _, f := range cannot.placed {
 			left.names = append(left.names, f.id)
-			if f.dimension[s.Dimension] && (s.Group == "all" || s.Group == "whole" || s.Group == "kinds" && s.Name == f.kind) {
+			if f.dimension[s.Dimension] && (s.Group == "all" || s.Group == "whole" || s.alone() && s.Name == f.kind) {
 				w.without[f.id] = f.why
 			}
 		}

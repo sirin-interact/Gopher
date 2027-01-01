@@ -51,6 +51,16 @@ func (k *known) has(x, y, z int32) bool {
 	return near != ""
 }
 
+// row adds it to the row of a test, and how many blocks the game changed.
+func (k *known) row(t *testing.T, changed int) {
+	count(t, func(r *row) {
+		r.Changed += changed
+		for _, n := range k.count {
+			r.Rough += n
+		}
+	})
+}
+
 // rough is what the comparisons of all kinds together have found.
 type rough struct {
 	sync.Mutex
