@@ -25,6 +25,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -182,6 +183,46 @@ func (w *walker) tick() {
 	}
 	w.player.Push(in.BatchDone{ChunksPerTick: 64})
 	w.player.Push(in.TickEnd{})
+}
+
+// BenchmarkPlayerList sends a joining player the other 999 profiles and its own.
+// The codec and compression threshold are the same as in TestCrowd.
+func BenchmarkPlayerList(b *testing.B) {
+	c, data := realCodec(b)
+	framer, err := frame.NewFramer(1, 1, 256, buf.Get)
+	if err != nil {
+		b.Fatal(err)
+	}
+	log := &testLog{}
+	pub := publish.New(publish.Options{Data: data, Codec: c, Framer: framer, Log: log})
+	s := &Service{opt: Options{Publisher: pub}}
+	for i := range 1000 {
+		p := &Player{s: s, profile: profile(fmt.Sprint("Bot", i))}
+		p.profile.Properties = []out.Property{{Name: "textures", Value: strings.Repeat(p.Login(), 100)}}
+		p.tab.ready = true
+		s.players = append(s.players, p)
+	}
+	link := &wire{id: 1}
+	to := s.players[len(s.players)-1]
+	to.viewer = pub.Add(link, &entity.Entity{ID: 1}, 10)
+	to.viewer.SetListed()
+	send := func() {
+		link.tick = link.tick[:0]
+		to.sendList(0)
+		to.viewer.Send(s.latencies(to))
+	}
+	send()
+	b.ReportAllocs()
+	for b.Loop() {
+		send()
+	}
+	b.ReportMetric(float64(len(link.tick)), "wire-B/op")
+	for _, p := range s.players {
+		p.dropBatch()
+	}
+	if len(link.tick) == 0 || len(log.lines) != 0 {
+		b.Fatalf("sending list: %v", log.lines)
+	}
 }
 
 // TestCrowd has everybody walk in 96x96 blocks, from the inbox to the bytes of the connection.

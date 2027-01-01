@@ -181,16 +181,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		return p.verdict()
 	}
 	p.tab.ready, p.tab.hat = true, p.hat()
-	p.viewer.SetListed()
-	for _, other := range s.players {
-		if other != p {
-			other.introduce(p)
-		}
-	}
-	for _, other := range s.players {
-		p.introduce(other)
-	}
-	p.viewer.Send(s.latencies(p))
+	p.joinList()
 	if message.Value != nil {
 		s.Broadcast(message)
 	}
@@ -380,5 +371,5 @@ func (p *Player) remove() {
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()
-	p.dropCard()
+	p.dropBatch()
 }

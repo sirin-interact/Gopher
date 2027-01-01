@@ -12,6 +12,28 @@ import (
 // kills is how messages name the objective in these tests.
 const kills = "chat.square_brackets(Kills)"
 
+func TestScoreboardCommandBurst(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	src := c.ConsoleSource(true)
+	for i := range 1000 {
+		if result, ok := c.Run(src, fmt.Sprintf("scoreboard players add #p%d kills 1", i)); !ok || result != 1 {
+			t.Fatalf("adding score %d returned %d, %t", i, result, ok)
+		}
+	}
+	if sum, ok := c.Run(src, "scoreboard players add * kills 2"); !ok || sum != 3000 {
+		t.Fatalf("adding to all scores returned %d, %t", sum, ok)
+	}
+	for i := range 1000 {
+		if result, ok := c.Run(src, fmt.Sprintf("scoreboard players get #p%d kills", i)); !ok || result != 3 {
+			t.Fatalf("reading score %d returned %d, %t", i, result, ok)
+		}
+	}
+	if n, ok := c.Run(src, "scoreboard players reset *"); !ok || n != 1000 || len(g.boards.Main().Owners()) != 0 {
+		t.Fatalf("resetting all scores returned %d, %t", n, ok)
+	}
+}
+
 func TestScoreboardCommand(t *testing.T) {
 	g := newGame()
 	g.boards = newBoards() // without an objective
