@@ -48,8 +48,10 @@ func (p *Player) turn() {
 		return
 	}
 	if p.proof.flooded {
-		p.fault("multiplayer.disconnect.too_many_pending_chats")
-		return
+		p.proof.flooded = false // a plugin may let the player stay
+		if p.fault("multiplayer.disconnect.too_many_pending_chats"); p.parts() {
+			return
+		}
 	}
 	list := p.rest
 	if !p.begun {
