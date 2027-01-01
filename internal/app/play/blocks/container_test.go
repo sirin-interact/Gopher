@@ -759,6 +759,95 @@ func TestComparatorReadsFrames(t *testing.T) {
 	s.expect(p3(0, 1, 0), "redstone_wire[power=8]")
 }
 
+// Measured: a chest that something keeps shut reads as empty from the next change on, and goes on so until another one after it is free.
+func TestComparatorsReadChestsThatAreShutAsEmpty(t *testing.T) {
+	for _, kind := range []string{"chest", "trapped_chest", "barrel"} {
+		s := newScene(t).floor()
+		s.crowd.cats = map[pos]bool{}
+		at := p3(0, 1, 0)
+		s.put(at, kind)
+		s.put(p3(0, 1, -1), "comparator[facing=south]")
+		reads := func(want int) {
+			t.Helper()
+			for i := range 2 { // something in the chest changes
+				s.stock(at, 20, "stone", int32(i*64))
+				s.run(3)
+			}
+			if got := s.l.comparatorOutput(p3(0, 1, -1)); got != want {
+				t.Errorf("the comparator at a %s reads %d, want %d", kind, got, want)
+			}
+		}
+		for i := range 9 {
+			s.stock(at, i, "stone", 64)
+		}
+		shut := map[bool]int{false: 0, true: 6}[kind == "barrel"]
+		reads(6)
+		s.put(p3(0, 2, 0), "stone")
+		reads(shut)
+		s.put(p3(0, 2, 0), "glass")
+		reads(6)
+		s.crowd.cats[at] = true
+		reads(shut)
+		if s.crowd.cats[at] = false; kind == "barrel" {
+			continue
+		}
+		s.put(at, kind+"[type=right,facing=south]")
+		s.put(p3(1, 1, 0), kind+"[type=left,facing=south]")
+		reads(3)
+		s.put(p3(1, 2, 0), "stone")
+		reads(0)
+	}
+}
+
+func TestComparatorsReadEmptyCauldronsAsEmpty(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "comparator[facing=east]")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(1, 2, 0), "redstone_wire[power=5]")
+	for _, x := range []struct {
+		behind string
+		want   int
+	}{{"stone", 5}, {"cauldron", 0}, {"water_cauldron[level=2]", 2}, {"cauldron", 0}, {"stone", 5}} {
+		s.put(p3(2, 1, 0), x.behind)
+		s.put(p3(1, 2, 0), "redstone_wire[power=5]")
+		s.l.tell(p3(0, 1, 0), registry.None, p3(0, 1, 0))
+		s.run(4)
+		if got := s.l.comparatorOutput(p3(0, 1, 0)); got != x.want {
+			t.Errorf("through a stone with power before a %s: %d, want %d", x.behind, got, x.want)
+		}
+	}
+}
+
+// Measured: the command of a minecart comes before what others on the rail carry.
+func TestComparatorsReadCommandsOfMinecarts(t *testing.T) {
+	s := newScene(t).floor()
+	at, by := p3(1, 1, 0), p3(0, 1, 0)
+	s.put(at, "detector_rail")
+	s.put(by, "comparator[facing=east]")
+	middle := geom.Vec3{X: 1.5, Y: 1, Z: 0.5}
+	chest, cart := s.crowd.add("minecart", middle), s.crowd.add("minecart", middle)
+	full := goods{}.Inventory(27)
+	for i := range 27 {
+		full.Set(i, item.Stack{Item: s.data.ID("minecraft:item", "minecraft:stone"), Count: 64})
+	}
+	s.crowd.cargo = map[*entity.Entity]Inventory{chest: full}
+	s.crowd.orders = map[*entity.Entity]int32{}
+	s.b.Inside(s.l.Level, cart)
+	reads := func(want int) {
+		t.Helper()
+		if s.run(24); s.l.comparatorOutput(by) != want {
+			t.Errorf("reads %d, want %d", s.l.comparatorOutput(by), want)
+		}
+	}
+	reads(15)
+	for _, n := range []int32{7, 0, 3, -3} {
+		s.crowd.orders[cart] = n
+		reads(int(max(n, 0)))
+	}
+	s.crowd.Remove(s.l.Level, cart)
+	reads(15)
+}
+
 // A hopper in a chunk full of beings, as below a farm, takes what lies on it, the oldest thing first, and wakes up for it. A plate
 // in the same chunk feels who stands on it and who has gone.
 func TestHopperBelowACrowd(t *testing.T) {

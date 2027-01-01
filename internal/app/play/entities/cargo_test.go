@@ -413,3 +413,42 @@ func TestVehiclesGetNewLoot(t *testing.T) {
 	b.Interact(p, e, Touch{})
 	equal(t, "rolls after the last refill", stores.loot, 2)
 }
+
+// Measured: another command starts with a count of 0, whatever is written with it, and the first of two minecarts is asked.
+func TestMinecartsForgetTheCountOfOldCommands(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			at := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
+			box := geom.AABB{Min: geom.Vec3{Y: 64}, Max: geom.Vec3{X: 1, Y: 65, Z: 1}}
+			if _, ok := b.OrderIn(b.level, box); ok {
+				t.Error("there is a command without a minecart")
+			}
+			counts := func(what string, want int32) {
+				t.Helper()
+				if n, ok := b.OrderIn(b.level, box); !ok || n != want {
+					t.Errorf("%s: %d, %v, want %d", what, n, ok, want)
+				}
+			}
+			b.load(t, "minecart", at)
+			cart := b.load(t, "command_block_minecart", at, "Command", "seed", "SuccessCount", int32(7))
+			counts("just loaded", 0)
+			write := func(command string, n int32) {
+				t.Helper()
+				if err := b.Rewrite(cart, b.Save(cart).Put("Command", command).Put("SuccessCount", n)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("seed", 5)
+			counts("the same command", 5)
+			write("list", 6)
+			counts("another command", 0)
+			write("list", 40)
+			counts("the same again", 40)
+			b.load(t, "command_block_minecart", at, "SuccessCount", int32(3))
+			counts("with a second minecart", 40)
+			b.remove(cart, entity.Discarded)
+			counts("the second alone", 3)
+		})
+	}
+}

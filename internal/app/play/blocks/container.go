@@ -404,6 +404,9 @@ func (l *level) splitLid(p pos, old state) {
 
 func fullness(l *level, p pos, s state) int {
 	first, second, double := l.halves(p, s)
+	if l.shut(s, first, second, double) {
+		return 0
+	}
 	var x filling
 	if d := l.storageAt(first); d != nil {
 		x.add(l.b, d.Inventory)
@@ -453,9 +456,14 @@ func (l *level) lidBlocked(p pos) bool {
 	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || !l.settings.HeedlessLids && l.b.env.Beings.CatOn(l.Level, p)
 }
 
+// shut reports whether something keeps a chest or one of its halves shut. Other containers have no lid that needs room above.
+func (l *level) shut(s state, first, second pos, double bool) bool {
+	return l.kind(s).is(chest) && (l.lidBlocked(first) || double && l.lidBlocked(second))
+}
+
 func openStorage(l *level, p pos, s state, c *Click) result {
 	first, second, double := l.halves(p, s)
-	if l.kind(s).is(chest) && (l.lidBlocked(first) || double && l.lidBlocked(second)) {
+	if l.shut(s, first, second, double) {
 		return done
 	}
 	if l.peek(first) == nil {

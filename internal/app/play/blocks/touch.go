@@ -207,11 +207,11 @@ func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}
 
-// loadOn counts what presses a plate or a string. Not everything is heavy enough for every plate.
-func (l *level) loadOn(p pos, s state, everything bool) int {
+// loadOn counts what presses a plate or a string in an area of its block. Not everything is heavy enough for every plate.
+func (l *level) loadOn(p pos, s state, area geom.AABB, everything bool) int {
 	n := 0
 	var asked []being
-	l.within(block.Placed(plateArea, p), func(e being) bool {
+	l.within(block.Placed(area, p), func(e being) bool {
 		if who := l.b.env.Beings.Describe(e); who.Weighs && (everything || who.Living) {
 			asked = append(asked, e)
 		}

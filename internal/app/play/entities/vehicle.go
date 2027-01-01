@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
-	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -1279,8 +1278,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 			enabled, known := c.Bool("Enabled")
 			x.sucks, x.halted = x.cargo != nil, known && !enabled
 		case "MinecartCommandBlock":
-			m := machine.Read(c)
-			x.order = &m
+			x.order = orderOf(c, "")
 			s.showOrder(e, x)
 		case "MinecartSpawner":
 			x.cage = cage.Read(c)
