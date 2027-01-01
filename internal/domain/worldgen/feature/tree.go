@@ -76,6 +76,10 @@ type grown struct {
 	sides        [][3]int32 // where a nest could hang
 }
 
+func (g *grown) clear() {
+	g.ends, g.logs, g.leaves, g.trunk = g.ends[:0], g.logs[:0], g.leaves[:0], g.trunk[:0]
+}
+
 func (b *Book) tree(o *object) (Feature, error) {
 	t := &tree{wood: b.providerOf(o, "trunk_provider"), leaf: b.providerOf(o, "foliage_provider"), vinesStop: !o.flag("ignore_vines", false)}
 	if o.has("below_trunk_provider") {
@@ -96,23 +100,30 @@ func (b *Book) tree(o *object) (Feature, error) {
 	for _, raw := range o.list("decorators") {
 		t.dressing = append(t.dressing, b.decorator(raw, o))
 	}
+	b.trunkRoom(t, o)
 	var err error
-	t.logs = b.Tag("minecraft:logs")
-	if t.free, err = b.Named("air", "cave_air", "void_air"); err == nil {
-		t.free = b.merge(t.free, b.Tag("minecraft:replaceable_by_trees"), func(p, q uint64) uint64 { return p | q })
-	}
-	o.fail(err)
 	t.vine, err = b.Named("vine")
 	o.fail(err)
 	t.wet, err = b.Named("water")
 	o.fail(err)
 	if o.err == nil {
 		t.watered = b.waterlogged()
-		for i, axis := range [3]string{"x", "y", "z"} {
-			t.lying[i] = b.along(axis)
-		}
 	}
 	return t, o.end()
+}
+
+// trunkRoom learns what gives way to the trunk of a tree, and how its wood lies.
+func (b *Book) trunkRoom(t *tree, o *object) {
+	var err error
+	t.logs = b.Tag("minecraft:logs")
+	if t.free, err = b.Named("air", "cave_air", "void_air"); err != nil {
+		o.fail(err)
+		return
+	}
+	t.free = b.merge(t.free, b.Tag("minecraft:replaceable_by_trees"), func(p, q uint64) uint64 { return p | q })
+	for i, axis := range [3]string{"x", "y", "z"} {
+		t.lying[i] = b.along(axis)
+	}
 }
 
 // waterlogged says for each state what it is without water and with it.
@@ -153,8 +164,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 		tall = room
 	}
 	g := &a.grown
-	g.ends, g.logs, g.leaves = g.ends[:0], g.logs[:0], g.leaves[:0]
-	g.trunk = g.trunk[:0]
+	g.clear()
 	t.trunk.grow(t, a, r, tall, x, y, z)
 	for _, e := range g.ends {
 		t.leaves.grow(t, a, r, tall, e, crown, radius)

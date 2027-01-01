@@ -34,6 +34,12 @@ type (
 		of                  provider
 		radius, tall, tries int32
 	}
+	// sideways is something that stands next to some logs or leaves, such as mushrooms on a log.
+	sideways struct {
+		of     provider
+		chance float32
+		sides  [][3]int32
+	}
 )
 
 func (b *Book) decorator(raw []byte, of *object) decorator {
@@ -69,6 +75,12 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 		d = &nest{float32(o.number("probability")), state("minecraft:bee_nest[facing=south,honey_level=0]")}
 	case "place_on_ground":
 		d = &litter{b.providerOf(o, "block_state_provider"), o.integer("radius", 2), o.integer("height", 1), o.integer("tries", 128)}
+	case "attached_to_logs":
+		p := &sideways{of: b.providerOf(o, "block_provider"), chance: float32(o.number("probability"))}
+		for _, side := range o.names("directions") {
+			p.sides = append(p.sides, sideOf[side])
+		}
+		d = p
 	default:
 		of.fail(o.unknown("decorator of trees"))
 	}
@@ -203,6 +215,23 @@ func (d *litter) dress(_ *tree, a *Area, r random.Source) {
 		y := low[1] - d.tall + r.IntN(2*d.tall+1)
 		z := low[2] - d.radius + r.IntN(high[2]-low[2]+2*d.radius+1)
 		if !a.IsAir(a.Get(x, y, z)) || !a.Is(a.Get(x, y-1, z), registry.SolidRender) || a.Height(BlockingNoLeaves, x, z) > y {
+			continue
+		}
+		if s, ok := d.of.at(a, r, x, y, z); ok {
+			a.Set(x, y, z, s)
+		}
+	}
+}
+
+var sideOf = map[string][3]int32{"down": {0, -1, 0}, "up": {0, 1, 0}, "north": {0, 0, -1}, "south": {0, 0, 1}, "west": {-1, 0, 0}, "east": {1, 0, 0}}
+
+func (d *sideways) dress(_ *tree, a *Area, r random.Source) {
+	l := a.inOrder(a.grown.logs)
+	random.Shuffle(r, l)
+	for _, p := range l {
+		s := d.sides[r.IntN(int32(len(d.sides)))]
+		x, y, z := p[0]+s[0], p[1]+s[1], p[2]+s[2]
+		if r.Float() > d.chance || !a.IsAir(a.Get(x, y, z)) {
 			continue
 		}
 		if s, ok := d.of.at(a, r, x, y, z); ok {
