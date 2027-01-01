@@ -399,11 +399,11 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 							does(in.Use{Seq: 2})
 						}
 					case "block", "north":
-						face := geom.Up
+						face, cursor := geom.Up, [3]float32{0.5, 1, 0.5} // a cushion goes as high as one clicks
 						if d.how == "north" {
-							face = geom.North
+							face, cursor = geom.North, [3]float32{0.5, 0.5, 0}
 						}
-						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2})
+						does(in.UseOn{Pos: on, Face: face, Cursor: cursor, Seq: 1}, in.Use{Seq: 2})
 					case "cow", "":
 						does(in.Interact{Entity: target})
 					case "hand":
