@@ -189,14 +189,15 @@ func TestUnfinishedFromJava(t *testing.T) {
 	}
 }
 
-// TestSpeedOfLand measures how fast land is there and what it takes, made in Go and by Minecraft's own code in turns.
+// TestSpeedOfLand measures how fast land is there and what it takes, made in Go and by Minecraft's own code in turns. Every chunk is asked for on the
+// console, so the same chunks are asked for again when they are made: what that takes is no part of making them, and nothing can look faster than that.
 func TestSpeedOfLand(t *testing.T) {
 	if os.Getenv("GOPHER_PERF") == "" {
 		t.Skip("GOPHER_PERF is not set")
 	}
 	k := *endToEnd(t, "26.4.1")
 	k.args = []string{"--no-plugins"}
-	for round := range 2 {
+	for round := range 3 {
 		for _, how := range []string{nativeLand, "GOPHER_NATIVE_WORLDGEN=0"} {
 			name := map[bool]string{true: "Go", false: "Java"}[how == nativeLand]
 			for _, d := range []string{"minecraft:the_nether", "minecraft:the_end", "minecraft:overworld"} {
@@ -221,12 +222,17 @@ func TestSpeedOfLand(t *testing.T) {
 					r.forces(d, 100+i*side, 100, side)
 				}
 				took := time.Since(begin)
+				begin = time.Now()
+				for i := range turns {
+					r.forces(d, 100+i*side, 100, side)
+				}
+				again := time.Since(begin)
 				idle := memoryOf(r.cmd.Process.Pid)
 				close(over)
 				most := <-memory
 				r.stop()
-				t.Logf("round %d %-22s %-4s: ready after %5.1f s, the first chunk %5.2f s later, then %4.0f chunks/s. Memory at most: server %4d MiB, Java %4d MiB; server at the end %d MiB",
-					round, d, name, started.Seconds(), first.Seconds(), turns*side*side/took.Seconds(), most[0], most[1], idle)
+				t.Logf("round %d %-22s %-4s: ready after %5.1f s, the first chunk %5.2f s later, then %4.0f chunks/s (%4.0f when they are made already). Memory at most: server %4d MiB, Java %4d MiB; server at the end %d MiB",
+					round, d, name, started.Seconds(), first.Seconds(), turns*side*side/took.Seconds(), turns*side*side/again.Seconds(), most[0], most[1], idle)
 			}
 		}
 	}

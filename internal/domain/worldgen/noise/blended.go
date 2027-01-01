@@ -54,6 +54,44 @@ func (n *Blended) Most() float32 {
 	return smearedMost // the amplitudes add up to less than 1
 }
 
+// strongest is how many of the 16 octaves of each of the two noises FillAbove computes. They have seven parts in eight of the noise.
+const strongest = 3
+
+// FillAbove writes for every place of a volume a number that the noise is not above. It computes a sixth of what Fill does: the strongest octaves of the two noises, whichever of them is
+// chosen in the end, and for the others only how large they can get.
+func (n *Blended) FillAbove(r *Room, out []float32, v *Volume) {
+	rest := n.Most()
+	if rest == math.MaxFloat32 {
+		for i := range out {
+			out[i] = rest
+		}
+		return
+	}
+	const first = len(n.lower) - strongest
+	rest = rest/(1<<strongest) + 1.0/1024 // and what rounding can do to the sums
+	f := math.Ldexp(1, -first)
+	sy := int(v.SY)
+	steps, values := r.take(2*sy*strongest, sy)
+	amplitude := float32(math.Ldexp(1, first-len(n.lower)))
+	two := [2]strands{{n.lower[first:], amplitude}, {n.upper[first:], amplitude}}
+	for i := range two {
+		two[i].steps(steps[i*sy*strongest:][:sy*strongest], v, n.y*f, 1)
+	}
+	for i := range v.SX {
+		x := float64(v.X+i*v.DX) * n.xz * f
+		for k := range v.SZ {
+			z := float64(v.Z+k*v.DZ) * n.xz * f
+			column := out[:sy]
+			out = out[sy:]
+			two[0].column(column, steps[:sy*strongest], 0, sy, x, z)
+			two[1].column(values, steps[sy*strongest:], 0, sy, x, z)
+			for j, a := range values {
+				column[j] = max(column[j], a) + rest
+			}
+		}
+	}
+}
+
 // octaves adds up noises, each half as fine and twice as strong as the one before.
 func octaves(of []*Smeared, x, y, z float64, amplitude float32) (sum float32) {
 	for i, n := range of {

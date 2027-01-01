@@ -36,6 +36,7 @@ type part struct {
 	low, high float32   // no value of the cell is outside
 	bounded   uint32    // the cell that low and high are for
 	known     uint32    // the cell that values are for
+	rough     bool      // the corners are those of Rough
 }
 
 // Blocks prepares the function. The box that Begin gets has to begin at the corner of a cell and to end at one.
@@ -153,7 +154,7 @@ func (b *Blocks) Go(x, y, z int32) {
 // Bounds returns two numbers that no value of the cell is outside of.
 func (b *Blocks) Bounds() (low, high float32) {
 	if b.above {
-		return -endless, -surely
+		return -endless, -Surely
 	}
 	return b.bounds(b.root)
 }
@@ -163,7 +164,7 @@ func (b *Blocks) Values() []float32 {
 	if b.above {
 		out := b.parts[b.root].buffer
 		for i := range out {
-			out[i] = -surely
+			out[i] = -Surely
 		}
 		return out
 	}

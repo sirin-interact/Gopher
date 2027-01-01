@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -116,6 +117,19 @@ func (o *object) text(name string, usual ...string) string { return take(o, name
 func (o *object) place(name string, usual ...[3]int32) [3]int32 { return take(o, name, usual) }
 
 func (o *object) list(name string) []json.RawMessage { return take[[]json.RawMessage](o, name, nil) }
+
+// oneOrMore takes a list, or a single thing that stands for a list of one.
+func (o *object) oneOrMore(name string) []json.RawMessage {
+	raw := o.raw(name)
+	if text := bytes.TrimSpace(raw); len(text) > 0 && (text[0] == '{' || text[0] == '"') {
+		return []json.RawMessage{raw}
+	}
+	var all []json.RawMessage
+	if err := json.Unmarshal(raw, &all); err != nil {
+		o.fail(fmt.Errorf("%s: %s: %w", o.kind, name, err))
+	}
+	return all
+}
 
 // names takes a field that is one name or a list of them. A tag begins with #.
 func (o *object) names(name string) []string {

@@ -326,8 +326,7 @@ func (g *Generator) NewMaker() (*Maker, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := g.ground.NewHeights()
-	return &Maker{g: g, ground: m, land: land{h, g}}, err
+	return &Maker{g: g, ground: m, land: land{m.Heights(), g}}, nil
 }
 
 // Starts returns the structures that begin in a chunk.
