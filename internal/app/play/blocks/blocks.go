@@ -245,6 +245,8 @@ type Items interface {
 	// Bottled returns a bottle of water, and IsWater recognises its content in any item.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
+	// Parries reports whether somebody can block attacks with a stack, as with a shield.
+	Parries(item.Stack) bool
 	// Compost, Dispense and Transformer tell what a stack is good for in a composter, in a dispenser and on blocks.
 	// Dispense returns nil for what is only thrown out, Transformer "" for what changes no blocks. The name of a Transformer has a namespace
 	// when the item names a file, and none when it stands for a table of the version.

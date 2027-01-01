@@ -15,7 +15,7 @@ const (
 	equips         = "equip"
 	brushes        = "brush_armadillo"
 	shoots         = "shoot_projectile"
-	quietBottles   = 5023 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
+	quietBottles   = lastOf263 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
 	inserts        = "insert_into_container"
 	droppers       = "minecraft:dropper" // what droppers do with every item
 )

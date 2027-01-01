@@ -87,6 +87,7 @@ func (stacks) Wear(item.Stack, int32) int32                { return 0 }
 func (stacks) Worn(s item.Stack, _ int32) item.Stack       { return s }
 func (stacks) Bottled() item.Stack                         { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                     { return false }
+func (stacks) Parries(item.Stack) bool                     { return false }
 func (stacks) Compost(item.Stack) (registry.Compost, bool) { return registry.Compost{}, false }
 func (stacks) Dispense(item.Stack) *registry.Dispense      { return nil }
 func (stacks) Transformer(item.Stack) string               { return "" }
