@@ -46,7 +46,8 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	})
 	s.present(to, x)
 	lives := func() bool { return s.in(r, e) && !LivingOf(e).Dead() }
-	if !s.welcome(to, r.Level, why) || !lives() || !s.env.Listener.Transforming(e, []*entity.Entity{to}, string(why)) || !alive(to) || !lives() {
+	to.Dim = r.Dim.Key
+	if !s.env.Listener.Transforming(e, []*entity.Entity{to}, string(why)) || !alive(to) || !lives() || !s.welcome(to, r.Level, why) || !lives() {
 		return nil
 	}
 	m = e.Logic.(*Mob)             // which may have been rewritten
