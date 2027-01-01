@@ -10,10 +10,15 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // raidHere begins a raid on a village in the middle of the land, where Anna cannot be hurt.
@@ -532,6 +537,32 @@ func TestRaidHeroes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRaidHeroOnTheDeathScreen wins a raid after the body of a hero is gone. It needs no version pack.
+func TestRaidHeroOnTheDeathScreen(t *testing.T) {
+	d, b := entitytest.New(), &lab{t: t}
+	ents := must(entities.New(entities.Env{Data: d, Rules: b, Audience: crowd{b}}))
+	level := &tick.Level{Dim: &world.Dimension{Key: overworld, Type: d.ID("minecraft:dimension_type", overworld), MinY: -64, Sections: 24}, Blocks: entitytest.NewBlocks(d, 8)}
+	ents.AddLevel(level)
+	p := ents.NewPlayer(entity.UUID{1}, "Anna", inventory.New(nil, inventory.PlayerSize), entities.Survival)
+	ents.Join(p, entities.Place{Level: level, Pos: at(5, 64, 5)})
+	l := &land{Level: level, ents: level.Ents.(*entity.Index)}
+	p.Health = 0
+	l.ents.Remove(p.ID, entity.Killed) // as a second after the death
+	var won []string
+	j := &judge{}
+	s := &Service{herald: j, env: Env{
+		Entities: func() *entities.Entities { return ents },
+		Count:    func(p *entities.Player, name key.Key) { won = append(won, p.Name+" "+string(name)) },
+		Feats:    func(_ *entity.Entity, f feat.Feat) { won = append(won, string(f.Kind)) },
+	}}
+	r := newRaid(1, 1, pos(0, 64, 0))
+	r.heroes = []entity.UUID{p.UUID}
+	s.winRaid(l, r)
+	if !slices.Equal(j.heroes, []*entities.Player{p}) || !slices.Equal(won, []string{"Anna minecraft:raid_win", "minecraft:hero_of_the_village"}) {
+		t.Errorf("%d heroes, who have won %v", len(j.heroes), won)
+	}
 }
 
 // TestRaidersLeave follows raiders that go too far away or into another land.
