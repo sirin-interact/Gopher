@@ -279,6 +279,17 @@ func (c *Context) compute(n node, v noise.Volume, out []float32) {
 			out[i] = a/2 - float32(a*a*a)/24
 		}
 	case *clampN:
+		if c.byLayers(n.input, v, out, func(low, high float32) node {
+			switch {
+			case high <= n.low:
+				return constant(n.low)
+			case low >= n.high:
+				return constant(n.high)
+			}
+			return nil
+		}, n) {
+			return
+		}
 		c.fill(n.input, v, out)
 		for i, a := range out {
 			out[i] = clamp(a, n.low, n.high)
@@ -290,6 +301,17 @@ func (c *Context) compute(n node, v noise.Volume, out []float32) {
 	case *lerp:
 		c.lerp(n, v, out)
 	case *rangeChoice:
+		if c.byLayers(n.input, v, out, func(low, high float32) node {
+			switch {
+			case low >= n.low && high < n.high:
+				return n.inRange
+			case high < n.low || low >= n.high:
+				return n.outRange
+			}
+			return nil
+		}, n) {
+			return
+		}
 		c.fillChoice(n.input, []node{n.inRange, n.outRange}, v, out, func(a float32) int {
 			if n.low <= a && a < n.high {
 				return 0
