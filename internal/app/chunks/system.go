@@ -132,12 +132,14 @@ func (l lighting) group(levels []*level) int {
 }
 
 func (l lighting) Run(_ *tick.Tick, worker, item int) {
-	s := l.s
-	if s.lights[worker] == nil {
-		s.lights[worker] = light.NewWorker(s.rules)
+	s, k := l.s, l.s.lights[worker]
+	if k == nil {
+		k = light.NewWorker(s.rules)
 	}
+	s.lights[worker] = nil // one that panics is half finished, and more jobs follow
 	job := &s.jobs[item]
-	s.lights[worker].Run(job.world, job.task)
+	k.Run(job.world, job.task)
+	s.lights[worker] = k
 	job.end = s.opt.Clock()
 }
 

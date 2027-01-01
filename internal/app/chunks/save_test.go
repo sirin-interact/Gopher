@@ -3,6 +3,7 @@ package chunks
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -103,6 +104,9 @@ func TestLightThatCannotBeComputedIsMarked(t *testing.T) {
 	}
 	if f.log.count("Some light could not be computed") != 1 {
 		t.Fatalf("log %v", f.log.lines)
+	}
+	if !slices.Contains(f.lights, (*light.Worker)(nil)) {
+		t.Error("one that has panicked would go on with other light")
 	}
 }
 
