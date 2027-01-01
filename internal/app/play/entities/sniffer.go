@@ -278,11 +278,16 @@ func (t *thought) snifferArrives(x *Sniffer) {
 		x.turns(t, snifferIdles, 0)
 		return
 	}
+	x.remembers(at)
+	x.turns(t, snifferDigs, snifferSeed)
+}
+
+// remembers notes a place where it has dug, and forgets the oldest one when there are too many.
+func (x *Sniffer) remembers(at Spot) {
 	if len(x.dug) >= snifferKnows {
 		x.dug = slices.Delete(x.dug, 0, 1)
 	}
 	x.dug = append(x.dug, at)
-	x.turns(t, snifferDigs, snifferSeed)
 }
 
 // snifferPlace picks a place around where it has not dug yet.

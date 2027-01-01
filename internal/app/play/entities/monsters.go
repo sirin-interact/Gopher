@@ -217,6 +217,8 @@ type hopper struct {
 	floats   bool
 	grounded bool
 	free     bool // to jump, because others have been asked
+
+	Homely bool // it hops nowhere by itself, because a plugin wants it so
 }
 
 const (
@@ -227,11 +229,20 @@ const (
 
 func (x *Slime) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.grounded, _ = c.Bool("wasOnGround")
+	x.Homely, _ = c.Bool(savedHomely)
 	x.become(s, e, number(c, "Size", 0)+1)
 }
 
 func (x *Slime) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Size", x.Size-1).PutBool("wasOnGround", x.grounded)
+	x.settles(c)
+}
+
+// settles saves what plugins have said about a cube.
+func (x *hopper) settles(c *nbt.Compound) {
+	if c.Delete(savedHomely); x.Homely {
+		c.PutBool(savedHomely, true)
+	}
 }
 
 func (x *Slime) show(s *Entities, e *entity.Entity) { e.SetInt(s.known.size, x.Size) }
@@ -301,13 +312,16 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 	if looks {
 		x.floats = swimming(t)
 	}
-	if !x.begun && !somewhere {
+	idles := x.Homely && !somewhere
+	if idles {
+		x.heading = b.Rot.Yaw
+	} else if !x.begun && !somewhere {
 		x.heading = float32(m.dice.share() * 360)
 	}
 	x.begun = true
 	_, slime := t.m.Nature.(*Slime)
 	asks := slime && t.w.s.hears&Bounces != 0
-	if looks && !somewhere && (b.OnGround || x.floats) {
+	if looks && !somewhere && !idles && (b.OnGround || x.floats) {
 		if x.turning--; x.turning <= 0 {
 			x.turning = (hopStraight + m.dice.below(hopsStraight) + 1) / 2
 			if heading := float32(m.dice.below(360)); asks {
@@ -328,6 +342,9 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 			t.plan(deed{do: slimeWants, n: float32(Paddles)})
 		}
 	} else if !looks && !x.free {
+		return false
+	}
+	if idles {
 		return false
 	}
 	if t.gait.pace = float32(speed); x.floats || !b.OnGround {

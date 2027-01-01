@@ -97,6 +97,10 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // Animals that a rod steers have boost ({lasts, over} in ticks, of which one can be set), bats flight (the block that they fly to), wandering traders wanders (the
 // one that they walk to) and drinks ({potion, milk}), and fish school ({leader, mates, most}). The orders joinCaravan and joinSchool of entity.order take the
 // number of the animal to follow, -1 for none, and roll 1 to roll an armadillo up and 0 to open it.
+// Dolphins that lead somebody have treasure (the block that they swim to), sniffers explored (a list of {dimension, pos}), witches sips (ticks until what they
+// drink is empty), evokers wool (the number of the sheep that they dye) and cubes roams (0 or 1, whether they hop around with nothing to do). Of the orders
+// provoke takes the number of the player whom a creaking hunts, -1 to let it sleep, disturb {to} of what a warden hears, explore {dimension, pos, on}, drink
+// and swallow an item or nothing for witches and sulfur cubes. canDig and findDig say where a sniffer could dig.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,

@@ -47,6 +47,7 @@ type Caster struct {
 	about   entity.ID    // whom it is about
 	from    [evokerCodes]int32
 	blinded entity.ID // whom an illusioner has blinded last
+	wool    entity.ID // the sheep that an evoker dyes, or dyes next
 }
 
 func (t *thought) caster() *Caster { return t.m.Nature.(*Caster) }
@@ -156,12 +157,18 @@ func evokerRaisesArms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts-1 // this tick is one of them
+	if p == &evokerDyes {
+		x.wool = d.other
+	}
 	x.show(s, e)
 	s.play(e, p.sound, 1, 1, true)
 }
 
 func evokerRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if x := m.Nature.(*Caster); x.Ticks <= 0 { // or the next spell has begun
+		if x.spell == &evokerDyes {
+			x.wool = 0
+		}
 		x.spell = nil
 		x.show(s, e)
 	}
@@ -259,9 +266,12 @@ func evokerPlantsFangs(s *Entities, e *entity.Entity, _ *Caster, o *entity.Entit
 	}
 }
 
-func evokerSheep(t *thought, _ *Caster) entity.ID {
+func evokerSheep(t *thought, x *Caster) entity.ID {
 	if t.prey() != nil || !t.w.room.has(t.w.s.classes["Sheep"]) {
 		return 0
+	}
+	if o, _ := t.mob(x.wool); o != nil && between(o.Body.Pos, t.b.Pos) < evokerScope*evokerScope { // a plugin wants that one
+		return o.ID
 	}
 	blue := uint8(slices.Index(t.w.s.data.Enums["DyeColor"], "BLUE"))
 	o := t.closest(evokerScope, evokerFlock, func(o *entity.Entity, m *Mob) bool {

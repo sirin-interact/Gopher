@@ -1,11 +1,14 @@
 package plugapi
 
 import (
+	"fmt"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -43,6 +46,14 @@ var views = map[string]view{
 	"flight":   {flightView, setFlight},
 	"wanders":  {wandersView, (*API).setWanders},
 	"drinks":   {drinksView, setDrinks},
+	"treasure": {treasureView, setTreasure},
+	"explored": {get: exploredView},
+	"wool":     {woolView, (*API).setWool},
+	"sips": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Sips(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		n, ok := v.Int32(theValue)
+		return ok && entities.SetSips(e, n)
+	}},
+	"roams": {roamsView, setRoams},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {
@@ -320,6 +331,53 @@ func setDrinks(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		x.NoMilk = !on
 	}
 	return true
+}
+
+// treasureView is the block that a dolphin leads players to.
+func treasureView(_ *API, e *entity.Entity) any { return blockForm(entities.TreasureOf(e)) }
+
+func setTreasure(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	at, ok := blockIn(v)
+	return ok && a.game.Entities.SetTreasure(e, at)
+}
+
+// exploredView is where a sniffer has dug.
+func exploredView(_ *API, e *entity.Entity) any {
+	places := entities.ExploredBy(e)
+	if len(places) == 0 {
+		return nil
+	}
+	list := nbt.NewList(nbt.CompoundKind)
+	for _, at := range places {
+		list.Append(nbt.NewCompound().Put("dimension", string(at.Dim)).Put("pos", []int32{at.Pos.X, at.Pos.Y, at.Pos.Z}))
+	}
+	return list
+}
+
+// woolView is the sheep that an evoker dyes.
+func woolView(a *API, e *entity.Entity) any {
+	if o := a.game.Entities.WoolOf(e); o != nil {
+		return idOf(o)
+	}
+	return nil
+}
+
+func (a *API) setWool(e *entity.Entity, v *nbt.Compound) bool {
+	id, ok := v.Int32(theValue)
+	o, err := a.optional(id)
+	return ok && err == nil && a.game.Entities.SetWool(e, o)
+}
+
+func roamsView(_ *API, e *entity.Entity) any {
+	if roams, ok := entities.Roams(e); ok {
+		return truth(roams)
+	}
+	return nil
+}
+
+func setRoams(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	return ok && entities.SetRoams(e, on)
 }
 
 func hungerView(_ *API, e *entity.Entity) any {
@@ -810,6 +868,52 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"roll": func(a *API, e *entity.Entity, v any) (any, error) {
 		return did(a.game.Entities.Roll(e, number(v, theValue) != 0))
 	},
+	// The number of the player whom a creaking hunts from now on, -1 to let it sleep.
+	"provoke": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		var p *entities.Player
+		if o != nil {
+			if p = playerIn(o); p == nil {
+				return nil, ErrArgument
+			}
+		}
+		return did(a.game.Entities.Provoke(e, p))
+	},
+	// {to} of something that a warden hears.
+	"disturb": func(a *API, e *entity.Entity, v any) (any, error) {
+		at, ok := spotIn(v)
+		return did(ok && a.game.Entities.Disturb(e, at))
+	},
+	// {dimension, pos, on} of a place where a sniffer has dug or not.
+	"explore": func(a *API, e *entity.Entity, v any) (any, error) {
+		at, _ := asked(v).Get("pos")
+		pos, _ := at.([]int32)
+		if len(pos) != 3 {
+			return nil, ErrArgument
+		}
+		on, _ := asked(v).Bool("on")
+		return did(entities.Explore(e, entities.Spot{Dim: key.Key(wordIn(v, "dimension")), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}}, on))
+	},
+	"canDig": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.CanDig(e)) },
+	"findDig": func(a *API, e *entity.Entity, _ any) (any, error) {
+		if at, ok := a.game.Entities.PlaceToDig(e); ok {
+			return blockForm(&at), nil
+		}
+		return nil, nil
+	},
+	// The item that a witch drinks, or nothing to stop her.
+	"drink": func(a *API, e *entity.Entity, v any) (any, error) {
+		st, err := a.stackIn(v)
+		return truth(err == nil && a.game.Entities.Serve(e, st)), err
+	},
+	// The item that a sulfur cube swallows, or nothing to take that out.
+	"swallow": func(a *API, e *entity.Entity, v any) (any, error) {
+		st, err := a.stackIn(v)
+		return truth(err == nil && a.game.Entities.Swallow(e, st)), err
+	},
 	"hop": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Hop(e); return nil, nil },
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },
 	"reel": func(a *API, e *entity.Entity, v any) (any, error) {
@@ -852,6 +956,19 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return list, nil
 	},
+}
+
+// stackIn reads an item, which may be none.
+func (a *API) stackIn(v any) (item.Stack, error) {
+	c, _ := v.(*nbt.Compound)
+	if c.Len() == 0 {
+		return item.Stack{}, nil
+	}
+	st, err := a.game.Items.Decode(c)
+	if err != nil {
+		return item.Stack{}, fmt.Errorf("%w: %w", ErrArgument, err)
+	}
+	return st, nil
 }
 
 func (a *API) sessionOf(e *entity.Entity) *session.Player {
