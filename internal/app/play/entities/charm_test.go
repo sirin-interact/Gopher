@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -174,6 +174,16 @@ func TestExplosionsOfEnchantments(t *testing.T) {
 	}
 }
 
+// fertile are blocks on which everything stands from a height on.
+type fertile struct {
+	Feeling
+	from int32
+}
+
+func (f fertile) Stands(_ *tick.Level, at geom.BlockPos, _ registry.State) bool {
+	return at.Y >= f.from
+}
+
 // Official servers fill one layer with a height of 1 or more, and one more underneath for each step below that.
 func TestBlocksPutByEnchantments(t *testing.T) {
 	b, _ := newSpellLab(t, "26.4.1")
@@ -213,6 +223,18 @@ func TestBlocksPutByEnchantments(t *testing.T) {
 		if got := puts(disk(height, `{"type":"true"}`)); !reflect.DeepEqual(got, want) {
 			t.Errorf("the height %d fills %v, want %v", height, got, want)
 		}
+	}
+	b.feeling = fertile{b.feeling, 78}
+	equal(t, "where it stands", fmt.Sprint(puts(disk(-2, `{"type":"would_survive","state":{"id":"poppy"}}`))), "[78 79]")
+	sea := int32(63)
+	b.env.Sea = func(*tick.Level) int32 { return sea }
+	for _, c := range []struct {
+		sea  int32
+		low  string
+		want string
+	}{{63, `"above_bottom":142`, "[78 79]"}, {63, `"relative_to_sea_level":16`, "[79]"}, {flatSea, `"above_bottom":78`, "[78 79]"}, {flatSea, `"relative_to_sea_level":142`, "[79]"}} {
+		sea = c.sea
+		equal(t, c.low, fmt.Sprint(puts(disk(-2, `{"type":"height_range","min_inclusive":{`+c.low+`},"max_inclusive":{"absolute":100}}`))), c.want)
 	}
 }
 

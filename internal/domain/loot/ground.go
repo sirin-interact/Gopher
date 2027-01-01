@@ -116,6 +116,10 @@ func (p *parser) ground(n datafile.Node, kind string) (func(level int32) *Ground
 const widestDisk = 16 // blocks
 
 func (p *parser) groundTest(n datafile.Node) groundTest {
+	kind := n.Field("type").Name()
+	if p.items.Data.Version.Protocol < newTests[kind] {
+		kind = "" // as one that nobody knows
+	}
 	offset := readSpot(n.Field("offset"))
 	at := func(p geom.BlockPos) geom.BlockPos {
 		return geom.BlockPos{X: p.X + offset.X, Y: p.Y + offset.Y, Z: p.Z + offset.Z}
@@ -133,7 +137,7 @@ func (p *parser) groundTest(n datafile.Node) groundTest {
 		}
 		return list
 	}
-	switch kind := n.Field("type").Name(); kind {
+	switch kind {
 	case "minecraft:true":
 		return func(World, geom.BlockPos) bool { return true }
 	case "minecraft:all_of":
@@ -157,10 +161,10 @@ func (p *parser) groundTest(n datafile.Node) groundTest {
 		return of(func(s registry.State) bool { return d.Tagged("minecraft:block", tag, d.States[s].Block) })
 	case "minecraft:matching_fluids":
 		ids := n.Field("fluids").Set(p.items, "minecraft:fluid")
-		source := n.Field("state").Field("source")
+		fits := p.fluidState(n.Field("state"))
 		return of(func(s registry.State) bool {
 			f := &d.Fluids[d.States[s].Fluid]
-			return has(ids, f.Fluid) && (!source.Present() || f.Source == (source.Text() == "true"))
+			return has(ids, f.Fluid) && fits(f)
 		})
 	case "minecraft:solid":
 		return marked(registry.Solid)
@@ -168,8 +172,22 @@ func (p *parser) groundTest(n datafile.Node) groundTest {
 		return marked(registry.Replaceable)
 	case "minecraft:unobstructed":
 		return func(w World, p geom.BlockPos) bool { r, ok := w.(Roomy); return !ok || r.Unobstructed(at(p)) }
+	case "minecraft:has_sturdy_face":
+		side := 3 * uint(sideNamed(n.Field("direction")))
+		return of(func(s registry.State) bool { return d.States[s].Sturdy>>side&1 != 0 })
+	case "minecraft:would_survive":
+		s := p.oneState(n.Field("state"))
+		return func(w World, p geom.BlockPos) bool { f, ok := w.(Fertile); return ok && f.Stands(at(p), s) }
+	case "minecraft:matching_biomes":
+		ids := n.Field("biomes").Set(p.items, "minecraft:worldgen/biome")
+		return func(w World, p geom.BlockPos) bool { return has(ids, w.Biome(p)) }
+	case "minecraft:volume_match":
+		return p.volumeTest(n)
+	case "minecraft:inside_world_bounds", "minecraft:height_range", "minecraft:below_heightmap":
+		test := p.heightTest(n, kind)
+		return func(w World, p geom.BlockPos) bool { b, ok := w.(Bounded); return ok && test(b, at(p)) }
 	default:
-		n.Failf("unknown condition for a block %q", kind)
+		n.Failf("unknown condition for a block %q", n.Field("type").Name())
 		return func(World, geom.BlockPos) bool { return false }
 	}
 }

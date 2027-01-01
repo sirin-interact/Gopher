@@ -288,7 +288,7 @@ type Items interface {
 type Transform struct {
 	*registry.Transform // without Changes
 	// Becomes returns what comes to the place of a block. It is false when the next Transform counts.
-	Becomes func(l *tick.Level, at geom.BlockPos) (registry.State, bool)
+	Becomes func(b *Blocks, l *tick.Level, at geom.BlockPos) (registry.State, bool)
 }
 
 // Spoils decides what broken blocks leave behind.
