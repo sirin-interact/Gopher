@@ -200,7 +200,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	case f.flame > 0:
 		dst = append(dst, hurtLater(e.ID, s.Damage(inFire).Type, f.flame))
 	case f.embers > 0:
-		dst = append(dst, hurtLater(e.ID, s.Damage(campfire).Type, f.embers))
+		dst = append(dst, touchedLater(e.ID, s.Damage(campfire).Type, f.embers, f.ember))
 	}
 	if f.noticed {
 		l, id := w.room.Level, e.ID

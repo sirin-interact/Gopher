@@ -75,7 +75,9 @@ func newRemedies() map[key.Key]remedy {
 		"regeneration": {work: func(s *Entities, e *entity.Entity, _ *Living, _ int32) { s.Heal(e, 1, ByMagicOverTime) }},
 		"poison": {work: func(s *Entities, e *entity.Entity, l *Living, _ int32) {
 			if l.Health > 1 {
-				s.Hurt(e, s.Damage(magic), 1)
+				src := s.Damage(magic)
+				src.Manner = Poisoned
+				s.Hurt(e, src, 1)
 			}
 		}},
 		"wither": {work: func(s *Entities, e *entity.Entity, _ *Living, _ int32) { s.Hurt(e, s.Damage(withering), 1) }},

@@ -97,6 +97,7 @@ func snowGolemActs(t *thought) {
 	g, at := t.m.Nature.(*SnowGolem).land, blockAt(t.b.Pos)
 	if t.grants(t.w.s.says.melts) {
 		t.hurt(onFire, snowGolemHeat)
+		t.dst[len(t.dst)-1].Expect = registry.State(Melted)
 	}
 	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, at) {
 		t.hurt(drowning, snowGolemWet)
