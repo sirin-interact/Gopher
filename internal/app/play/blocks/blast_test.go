@@ -474,6 +474,34 @@ func TestGustsBreakBlocks(t *testing.T) {
 	}
 }
 
+// litCart is a minecart with TNT.
+type litCart bool
+
+func (x litCart) SparesRails() bool { return bool(x) }
+
+func TestLitCartsSpareRails(t *testing.T) {
+	for _, name := range []string{"rail", "powered_rail", "detector_rail"} {
+		for _, lit := range []bool{true, false} {
+			s := newScene(t)
+			s.fill(p3(-5, -3, -5), p3(5, 0, 5), "dirt")
+			s.fill(p3(-5, 1, 0), p3(5, 1, 0), name)
+			s.fill(p3(-5, 1, 2), p3(5, 1, 2), name)
+			cart := s.crowd.add("tnt", geom.Vec3{X: 0.5, Y: 1.1, Z: 0.5})
+			cart.Logic = litCart(lit)
+			s.b.Explode(s.l.Level, Explosion{At: cart.Body.Pos, Power: 4, Source: cart})
+			for _, z := range []int32{0, 2} {
+				for y, want := range map[int32]string{0: "dirt", 1: name} {
+					if left := s.name(p3(0, y, z)) == want; left != lit {
+						t.Errorf("lit %t: %s is left at the track %d: %t", lit, want, z, left)
+					}
+				}
+			}
+			s.expect(p3(0, 0, 1), "air")
+			s.expect(p3(0, -1, 0), "air")
+		}
+	}
+}
+
 type heardBlast struct {
 	Quiet
 	how BlastKind
@@ -596,6 +624,25 @@ func TestPortal(t *testing.T) {
 	// A frame with a hole does not light.
 	p.click(p3(1, 1, 0), geom.Up)
 	s.expect(p3(1, 2, 0), "fire")
+}
+
+func TestTntFromElsewhereLeavesPortals(t *testing.T) {
+	for _, travels := range []bool{false, true} {
+		s := newScene(t).floor()
+		s.fill(p3(2, 1, -1), p3(2, 5, 2), "obsidian")
+		s.fill(p3(2, 2, 0), p3(2, 4, 1), "nether_portal[axis=z]")
+		s.put(p3(-2, 1, 0), "dirt")
+		s.l.prime(p3(0, 2, 0), nil, 1)
+		tnt := s.l.bodies[0]
+		if travels {
+			tnt.Logic.(*Primed).Travels()
+		}
+		s.run(3)
+		if left := s.name(p3(2, 2, 0)) == "nether_portal"; left != travels {
+			t.Errorf("from elsewhere: %t, the portal is there: %t", travels, left)
+		}
+		s.expect(p3(-2, 1, 0), "air")
+	}
 }
 
 func TestEndPortal(t *testing.T) {

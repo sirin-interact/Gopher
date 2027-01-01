@@ -229,6 +229,7 @@ type Being struct {
 	Flies    bool    // does so in the air, where no explosion pushes it
 	Noisy    bool    // sculk hears it
 	Firm     float64 // share of the push of an explosion it resists
+	Hangs    bool    // on a block, where an explosion in water does nothing to it
 }
 
 // Items answers questions about stacks.

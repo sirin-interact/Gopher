@@ -305,6 +305,9 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if cause == byCommand && e.Body.Vel.Y != 0 {
 		edit(e, func(b *entity.Body) { b.Vel.Y = 0 })
 	}
+	if x, ok := e.Logic.(interface{ Travels() }); ok && !to.Nudge {
+		x.Travels()
+	}
 	return e
 }
 

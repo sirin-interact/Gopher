@@ -136,6 +136,7 @@ func (l *level) findBroken(x *explosion) {
 	}
 	x.seen = l.b.reached[:words]
 	clear(x.seen)
+	spared := l.spared(x)
 	for i := range raySide {
 		for j := range raySide {
 			for k := range raySide {
@@ -165,6 +166,9 @@ func (l *level) findBroken(x *explosion) {
 							if firm = l.toughness(s); x.resists != nil {
 								firm = x.resists(s, firm)
 							}
+							if spared != nil && spared(p) {
+								firm = 0
+							}
 						}
 					}
 					if holds {
@@ -181,6 +185,30 @@ func (l *level) findBroken(x *explosion) {
 			}
 		}
 	}
+	if spared != nil {
+		x.broken = slices.DeleteFunc(x.broken, spared)
+	}
+}
+
+// spared returns which blocks an explosion leaves, or nil: lit minecarts with TNT leave rails and what those lie on, TNT that came
+// through a portal leaves Nether portals.
+func (l *level) spared(x *explosion) func(pos) bool {
+	if x.source == nil {
+		return nil
+	}
+	switch e := x.source.Logic.(type) {
+	case *Primed:
+		if e.passed {
+			return func(p pos) bool { return l.b.data.BlockOf(l.get(p)).Class == "NetherPortalBlock" }
+		}
+	case interface{ SparesRails() bool }:
+		if e.SparesRails() {
+			return func(p pos) bool {
+				return l.kind(l.get(p)).is(rail) || l.kind(l.get(block.Next(p, geom.Up))).is(rail)
+			}
+		}
+	}
+	return nil
 }
 
 // behead takes along the piston whose head is on its way through a place.
@@ -235,6 +263,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		Max: geom.Vec3{X: math.Floor(x.at.X + reach + 1), Y: math.Floor(x.at.Y + reach + 1), Z: math.Floor(x.at.Z + reach + 1)},
 	}
 	var near []being
+	wet := x.source != nil && l.b.data.Entities[x.source.Type].Class != "EndCrystal" && l.space.Immerse(&x.source.Body, 0).Water > 0
 	l.Ents.InBox(box, func(e being) bool {
 		if e != x.source || x.hurts {
 			near = append(near, e)
@@ -249,7 +278,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			continue
 		}
 		who := l.b.env.Beings.Describe(e)
-		if who.BlastOff {
+		if who.BlastOff || wet && who.Hangs {
 			continue
 		}
 		if m, ok := e.Logic.(limbed); ok && m.Limbs() != nil {

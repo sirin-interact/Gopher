@@ -244,6 +244,24 @@ func TestPlayersStokeCarts(t *testing.T) {
 	}
 }
 
+// sparingBlasts remembers which carts spared the rails when they exploded.
+type sparingBlasts struct{ list []bool }
+
+func (x *sparingBlasts) Explode(_ *tick.Level, b Blast) {
+	x.list = append(x.list, b.Source.Logic.(*Cart).SparesRails())
+}
+
+func TestOnlyLitCartsSpareRails(t *testing.T) {
+	blasts := &sparingBlasts{}
+	b := newMeadow(t, func(e *Env) { e.Blasts = blasts })
+	lit := b.launch("tnt_minecart", 0.5, 64, 0.5)
+	b.Entities.light(lit, lit.Logic.(*Cart), 3)
+	b.pass(10)
+	b.launch("tnt_minecart", 5.5, 72, 5.5)
+	b.pass(60)
+	equal(t, "a lit one and one that falls spare rails", fmt.Sprint(blasts.list), "[true false]")
+}
+
 func TestExplosiveCarts(t *testing.T) {
 	blasts := &testBlasts{}
 	b := newMeadow(t, func(e *Env) { e.Blasts = blasts })
