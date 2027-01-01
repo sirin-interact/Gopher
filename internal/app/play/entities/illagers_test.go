@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -3528,5 +3529,53 @@ func TestCrossbowsAreHeard(t *testing.T) {
 		if start, _ = heard(crowd, all); start < 3 {
 			t.Errorf("two are heard %d times", start)
 		}
+	})
+}
+
+// TestDatapacksDecideAboutGear has endermen whose axe is lucky, and pillagers and skeletons with what nobody else has.
+func TestDatapacksDecideAboutGear(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		read := b.data.Files
+		t.Cleanup(func() { b.data.Files = read })
+		b.data.Files = func(path string) ([]byte, bool) {
+			single := func(spell string, level int) ([]byte, bool) {
+				return fmt.Appendf(nil, `{"type":"minecraft:single","enchantment":"minecraft:%s","level":%d}`, spell, level), true
+			}
+			switch path {
+			case "data/minecraft/enchantment_provider/enderman_loot_drop.json":
+				return single("fortune", 3)
+			case "data/minecraft/enchantment_provider/pillager_spawn_crossbow.json":
+				return single("unbreaking", 2)
+			case "data/minecraft/enchantment_provider/mob_spawn_equipment.json":
+				return single("silk_touch", 1)
+			}
+			return read(path)
+		}
+		b.smith.learn(b.Entities)
+		e, m := b.put("enderman", 0.5, 64, 0.5)
+		x := m.Nature.(*Enderman)
+		for block, want := range map[string][2]any{"diamond_ore": {"minecraft:diamond", true}, "grass_block": {"minecraft:dirt", false}} {
+			x.Carries = b.state(block)
+			more := false
+			for range 100 {
+				drops := x.contents(b.Entities, e)
+				if len(drops) != 1 || string(b.data.Items[drops[0].Item].Key) != want[0] {
+					t.Fatalf("%s gives %+v", block, drops)
+				}
+				more = more || drops[0].Count > 1
+			}
+			equal(t, block+" gives more than one", any(more), want[1])
+		}
+		found := map[key.Key]int32{}
+		for range 4000 {
+			e := b.Spawn(b.level, b.Types.ID("minecraft:pillager"), geom.Vec3{X: 1.5, Y: 64, Z: 1.5}, Summoned)
+			for _, l := range b.smith.spells.On(e.Logic.(*Mob).Gear[MainHand]) {
+				found[b.data.Reg[enchant.Registry].Key(l.ID)] = l.Level
+			}
+			b.exit(e, entity.Discarded)
+		}
+		equal(t, "enchantments of pillagers", fmt.Sprint(found), "map[minecraft:unbreaking:2]")
+		st := b.smith.spells.On(b.imbue(ofMonster, b.stack("bow", 1), 1))
+		equal(t, "a bow", len(st) == 1 && b.data.Reg[enchant.Registry].Key(st[0].ID) == "minecraft:silk_touch", true)
 	})
 }

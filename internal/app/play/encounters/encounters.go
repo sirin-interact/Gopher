@@ -24,6 +24,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -56,7 +57,7 @@ type Service struct {
 	env      Env
 	data     *registry.Data
 	known    known
-	spells   *enchant.Table
+	smith    *loot.Smith
 	table    *block.Table // nil before the first level
 	shapes   *entity.Shapes
 	terrain  *path.Terrain
@@ -107,6 +108,7 @@ func New(env Env) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	smith, problem := loot.NewSmith(env.Items, spells, slices.Concat(raidAxes[:], raidBows[:])...)
 	if env.Count == nil {
 		env.Count = func(*entities.Player, key.Key) {}
 	}
@@ -114,7 +116,7 @@ func New(env Env) (*Service, error) {
 		env.Raids = silent{}
 	}
 	s := &Service{
-		env: env, herald: env.Raids, data: env.Data, known: k, spells: spells, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
+		env: env, herald: env.Raids, data: env.Data, known: k, smith: smith, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{}, seen: map[entity.ID]bool{},
 		mayBegin: ambience.New(env.Data).Attribute("minecraft:gameplay/can_start_raid"),
 	}
@@ -122,6 +124,9 @@ func New(env Env) (*Service, error) {
 		s.env.Watchers = s.watchers
 	}
 	s.miss(missing)
+	if problem != nil {
+		s.env.Warn("Some raiders bring their weapons without enchantments: %v", problem)
+	}
 	return s, nil
 }
 
