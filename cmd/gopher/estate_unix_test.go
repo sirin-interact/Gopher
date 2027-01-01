@@ -679,12 +679,19 @@ func testKilledWhilePlaying(t *testing.T, k *kit) {
 // the edges of its chunks. GOPHER_CHAOS says how often everything is counted.
 func TestNothingGoesWithTheLand(t *testing.T) { oldestAndNewest(t, testNothingGoesWithTheLand) }
 
-func testNothingGoesWithTheLand(t *testing.T, k *kit) {
+// tidalFolder is a server whose land goes soon after the players.
+func (k *kit) tidalFolder(t *testing.T) string {
+	t.Helper()
 	dir := k.estateFolder(t)
 	settings := filepath.Join(dir, "config", "paper-world-defaults.yml")
 	if err := errors.Join(os.MkdirAll(filepath.Dir(settings), 0o755), os.WriteFile(settings, []byte("chunks: {delay-chunk-unloads-by: 1s}\n"), 0o644)); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+func testNothingGoesWithTheLand(t *testing.T, k *kit) {
+	dir := k.tidalFolder(t)
 	e := &estate{running: k.startLand(t, dir), tides: true}
 	e.enter(true)
 	e.build()
