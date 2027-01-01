@@ -274,7 +274,7 @@ func (b *Beings) Lift(e *entity.Entity, up float64) {
 	b.Ents.Teleport(e, entities.Place{Level: b.Ents.Level(e), Pos: at, Rot: e.Body.Rot, Nudge: true}, "UNKNOWN")
 }
 
-func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks) }
+func (b *Beings) Scald(e *entity.Entity, block geom.BlockPos) { b.Ents.Scald(e, block) }
 
 func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 

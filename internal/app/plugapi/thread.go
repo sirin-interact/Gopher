@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -106,6 +107,21 @@ func (t pluginThread) BlockInventory(w int32, p geom.BlockPos, whole bool) (int3
 		return noShelf, ErrUnloaded
 	}
 	return t.ops.BlockInventory(w, p, whole)
+}
+
+// InvSet and InvSetAll fail for a container whose chunk has left the world, because nobody would save what they put in.
+func (t pluginThread) InvSet(id, slot int32, it item.Stack) error {
+	if x := t.ops.api.shelves.byID[id]; x != nil && x.away() {
+		return ErrUnloaded
+	}
+	return t.ops.InvSet(id, slot, it)
+}
+
+func (t pluginThread) InvSetAll(id int32, items []item.Stack) error {
+	if x := t.ops.api.shelves.byID[id]; x != nil && x.away() {
+		return ErrUnloaded
+	}
+	return t.ops.InvSetAll(id, items)
 }
 
 func (t pluginThread) ServerOffline(id [16]byte) (any, error) {

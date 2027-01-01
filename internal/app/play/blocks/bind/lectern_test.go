@@ -277,8 +277,8 @@ func TestShownBooksStay(t *testing.T) {
 			block, shows string
 			signal       int32
 		}{{"lectern", "has_book", 14}, {"jukebox", "has_record", 0}} {
-			s.put(at, c.block+"["+c.shows+"=true]")
 			s.put(east, "comparator[facing=west]")
+			s.put(at, c.block+"["+c.shows+"=true]")
 			s.ticks(5)
 			s.shows(at, c.shows, "true")
 			if n := s.signal(east); n != c.signal {

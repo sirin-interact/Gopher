@@ -155,6 +155,9 @@ func (component) suggest(*Completion) {}
 // contents are the keys of which a text needs one.
 var contents = [...]string{"text", "translate", "keybind", "score", "selector", "nbt", "sprite", "player", "object"}
 
+// IsText reports whether clients would understand a value as a text.
+func IsText(v any) bool { return badText(v) == "" }
+
 // badText says why clients would not understand a value as a text, or returns nothing.
 func badText(v any) string {
 	switch v := v.(type) {

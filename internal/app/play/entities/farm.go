@@ -175,10 +175,14 @@ func (s *Entities) farmTells(e *entity.Entity, name key.Key, volume, pitch float
 }
 
 func (s *Entities) farmTellsAs(e *entity.Entity, source uint8, name key.Key, volume, pitch float32) {
-	if quiet, _ := e.Meta[s.known.silent].(bool); quiet {
-		return
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet {
+		s.soundAlong(e, name, source, volume, pitch, nil)
 	}
-	s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach*float64(max(volume, 1)), nil, &out.Sound{
+}
+
+// soundAlong is soundExcept for a sound that moves with somebody.
+func (s *Entities) soundAlong(e *entity.Entity, name key.Key, source uint8, volume, pitch float32, except *entity.Entity) {
+	s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach*float64(max(volume, 1)), except, &out.Sound{
 		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, Entity: int32(e.ID), Volume: volume, Pitch: pitch, Seed: s.rand.Int64(),
 	})
 }

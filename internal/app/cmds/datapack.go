@@ -80,7 +80,7 @@ func (p *Pack) label() text.Text {
 	default:
 		source = text.Plain("plugin")
 	}
-	t := command.Translate("chat.square_brackets", command.Translate("pack.nameAndSource", p.Name, source))
+	t := command.Translate("chat.square_brackets", styled(command.Translate("pack.nameAndSource", p.Name, source), "gray", false))
 	c, ok := t.Value.(*nbt.Compound)
 	if !ok {
 		return t
@@ -123,8 +123,8 @@ func (c *Commands) listPacks(src *Source, line *command.Context) (int, error) {
 					}
 					var names []text.Text
 					for i := range packs {
-						if packs[i].Enabled == kind.enabled {
-							names = append(names, packs[i].label())
+						if p := &packs[i]; p.Enabled == kind.enabled && (p.Enabled || p.Source != port.Experiment) { // the game hides experiments that are off
+							names = append(names, p.label())
 						}
 					}
 					if total += len(names); len(names) == 0 {

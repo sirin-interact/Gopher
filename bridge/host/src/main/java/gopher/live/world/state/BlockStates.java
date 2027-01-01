@@ -189,9 +189,9 @@ public final class BlockStates {
         return create(null, data, tile, true);
     }
 
-    /** What is inside of a copy, or null. */
+    /** What a copy of a state has inside, or null. */
     public static Compound tileOf(BlockState state) {
-        return state instanceof HostBlockState host ? host.tile() : null;
+        return state instanceof HostBlockState host ? host.tileToCopy() : null;
     }
 
     static BlockState create(Block block, BlockData data, Compound tile, boolean snapshot) {

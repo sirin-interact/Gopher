@@ -463,8 +463,10 @@ func TestBlocksKeepWhatIsInside(t *testing.T) {
 			{"copper_golem_statue", `{CustomName:"Old"}`, anyVersion, []string{`{id:"minecraft:copper_golem_statue",components:{"minecraft:custom_name":"Old"}}`}},
 			{"copper_golem_statue[copper_golem_pose=star]", `{}`, anyVersion, []string{`{id:"minecraft:copper_golem_statue",components:{"minecraft:block_state":{copper_golem_pose:"star"}}}`}},
 
-			{"decorated_pot", `{}`, anyVersion, []string{`{id:"minecraft:decorated_pot"}`}},
-			{"decorated_pot[cracked=true]", `{}`, anyVersion, []string{`{id:"minecraft:brick",count:4}`}},
+			{"decorated_pot", `{}`, before26_3, []string{`{id:"minecraft:decorated_pot"}`}},
+			{"decorated_pot[cracked=true]", `{}`, before26_3, []string{`{id:"minecraft:brick",count:4}`}},
+			{"decorated_pot", `{}`, since26_3, []string{`{id:"minecraft:decorated_pot",components:{"minecraft:pot_decorations":{}}}`}},
+			{"decorated_pot[cracked=true]", `{}`, since26_3, nil},
 			{"decorated_pot", `{sherds:["minecraft:angler_pottery_sherd"]}`, before26_3,
 				[]string{`{id:"minecraft:decorated_pot",components:{"minecraft:pot_decorations":["minecraft:angler_pottery_sherd","minecraft:brick","minecraft:brick","minecraft:brick"]}}`}},
 			{"decorated_pot", `{sherds:{back:"minecraft:angler_pottery_sherd"}}`, before26_3, []string{`{id:"minecraft:decorated_pot"}`}},
@@ -688,6 +690,30 @@ func TestHoppersSeeRoomAtOnce(t *testing.T) {
 			set := blocks.Usual()
 			set.HopperWaits = false
 			return set
+		}
+	})
+}
+
+// Measured: since 26.3 a pot of bricks says so when a hand puts it down, and older ones say nothing.
+func TestHandsPutDownPotsOfBricks(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		s.lay(s.made("decorated_pot", "", 1))
+		if got := s.goods.Drops(s.level, nil, &blocks.Broken{Pos: at, State: s.state("decorated_pot"), Entity: s.entity(at)}); len(got) != 1 || !item.Same(got[0], s.made("decorated_pot", "", 1)) {
+			t.Errorf("a plain pot comes back as %v", got)
+		}
+		kind := s.d.ID("minecraft:block_entity_type", "minecraft:decorated_pot")
+		data := s.goods.Imprint(s.made("decorated_pot", "", 1), kind, false)
+		if s.d.Version.Protocol < 777 {
+			if data != nil {
+				t.Errorf("it brings %s", nbt.Format(data))
+			}
+			return
+		}
+		sides, _ := data.Compound("sherds")
+		for _, side := range []string{"back", "left", "right", "front"} {
+			if one, _ := sides.Compound(side); one == nil || !one.Has("id") {
+				t.Errorf("no %s side in %s", side, nbt.Format(data))
+			}
 		}
 	})
 }

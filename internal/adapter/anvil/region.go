@@ -105,6 +105,25 @@ func (r *region) has(i int) bool {
 	return r.places[i] != 0
 }
 
+// savedAt returns when a chunk was saved, in seconds since 1970.
+func (r *region) savedAt(i int) uint32 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.times[i]
+}
+
+// tree reads a chunk that there is. The tree refers to raw, which may lie in the buffers.
+func (r *region) tree(i int, b *buffers) (t *tree, raw []byte, err error) {
+	kind, payload, err := r.read(i, &b.stored)
+	if err == nil {
+		raw, err = unpackChunk(kind, payload, &b.raw)
+	}
+	if err == nil {
+		t, err = readTree(raw)
+	}
+	return t, raw, err
+}
+
 // read returns the compression with the external bit and the payload, nil when there is no chunk. The payload may lie in buf.
 func (r *region) read(i int, buf *[]byte) (kind byte, payload []byte, err error) {
 	r.mu.RLock()

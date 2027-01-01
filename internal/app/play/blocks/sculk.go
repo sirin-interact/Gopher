@@ -198,16 +198,29 @@ func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, 
 	} else if v.player == 0 || b.table.Is(s, block.Shrieking) {
 		return
 	}
-	middle := block.Middle(e.at)
-	v.far, v.whole = math.Sqrt(squared(at.X-middle.X, at.Y-middle.Y, at.Z-middle.Z)), math.Sqrt(gap(block.At(at), e.at))
-	if was := d.heard; was != nil && was.tick == v.tick && (was.far < v.far || was.far == v.far && was.frequency >= v.frequency) || l.muffled(at, e.at) {
+	v.measure(e.at)
+	if !v.beats(d.heard) || l.muffled(at, e.at) {
 		return
 	}
 	if b.hot&Hearings != 0 && !b.env.Listener.Hearing(l.place(e.at, s), what, by) {
 		return
 	}
-	heard := v // most vibrations end before, and cost no memory
-	d.heard = &heard
+	l.arouse(e, d, v)
+}
+
+func (v *vibration) measure(to pos) {
+	middle := block.Middle(to)
+	v.far, v.whole = math.Sqrt(squared(v.at.X-middle.X, v.at.Y-middle.Y, v.at.Z-middle.Z)), math.Sqrt(gap(block.At(v.at), to))
+}
+
+// beats reports whether a block rather listens to v than to what it has heard before. That of an earlier tick is on its way already.
+func (v *vibration) beats(was *vibration) bool {
+	return was == nil || was.tick == v.tick && (was.far > v.far || was.far == v.far && was.frequency < v.frequency)
+}
+
+// arouse sends a vibration on its way to a block, unless a better one comes in this tick.
+func (l *level) arouse(e *ear, d *sculk, v vibration) {
+	d.heard = &v
 	if !e.listed {
 		e.listed = true
 		l.stirred = append(l.stirred, e)
@@ -382,10 +395,15 @@ func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
 	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || what == registry.None || !l.b.env.Beings.Describe(e).Noisy {
 		return
 	}
-	frequency := l.b.data.GameEvents[what].Frequency
-	if d, ok := l.dataAt(p).(*sculk); ok && d.comes == nil && l.wants(p, s, frequency) {
-		d.frequency = int32(frequency)
-		l.activate(p, s, fullPower, frequency, e)
+	d, ok := l.dataAt(p).(*sculk)
+	v := vibration{what: what, frequency: l.b.data.GameEvents[what].Frequency, at: e.Body.Pos, tick: l.world.Time, by: e.ID}
+	i := slices.IndexFunc(l.ears[p.Chunk()], func(x *ear) bool { return x.at == p && l.listens(x) })
+	if !ok || d.comes != nil || i < 0 || !l.wants(p, s, v.frequency) {
+		return
+	}
+	if v.measure(p); v.beats(d.heard) {
+		v.whole = 0
+		l.arouse(l.ears[p.Chunk()][i], d, v)
 	}
 }
 

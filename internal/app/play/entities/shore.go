@@ -171,11 +171,11 @@ func (t *thought) shoreSwims(g gait, lift float64) bool {
 	return t.seaGlides(0)
 }
 
-// shoreRoams is for those that never rest: where one way ends the next one begins, or whatever else picks starts. On a lead, which often ends
-// their ways, they set out as seldom as others.
+// shoreRoams is for those that never rest: where one way ends the next one begins, or whatever else picks starts. They stay where they
+// are on a lead.
 func shoreRoams(rank int8, picks func(t *thought) bool) goal {
 	return goal{name: "random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
-		return len(t.e.Riders) == 0 && (t.w.room.leadOf(t.e) == nil || t.m.mind.dice.below(strollOdds) == 0) && t.mayLook() && picks(t)
+		return len(t.e.Riders) == 0 && t.w.room.leadOf(t.e) == nil && t.mayLook() && picks(t)
 	}, stay: func(t *thought) bool { return t.walking() && !t.shoreTires() }, end: halts}
 }
 

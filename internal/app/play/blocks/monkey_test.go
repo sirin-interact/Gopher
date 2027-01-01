@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -83,8 +84,10 @@ func (m *meddler) Breaking(Player, *Break) bool                  { return m.act(
 func (m *meddler) Placing(Player, Place, registry.State, []Change, geom.BlockPos, bool) bool {
 	return m.act()
 }
-func (m *meddler) Using(Player, Place, *Click) (bool, bool)                   { return m.act(), m.act() }
-func (m *meddler) Filling(Player, Place, geom.Face, bool, bool) bool          { return m.act() }
+func (m *meddler) Using(Player, Place, *Click) (bool, bool) { return m.act(), m.act() }
+func (m *meddler) Filling(Player, Place, geom.BlockPos, geom.Face, bool, bool, *item.Stack) bool {
+	return m.act()
+}
 func (m *meddler) Becoming(Place, registry.State, Reason, geom.BlockPos) bool { return m.act() }
 func (m *meddler) Flowing(Place, geom.BlockPos, geom.Face) bool               { return m.act() }
 func (m *meddler) Moving(Place, geom.Face, bool, []geom.BlockPos) bool        { return m.act() }

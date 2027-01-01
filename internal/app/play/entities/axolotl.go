@@ -124,6 +124,11 @@ func (x *Axolotl) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Axolotl) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Axolotl)
+	x.Color, x.Sated = f.Color, f.Sated
+}
+
 func (x *Axolotl) show(s *Entities, e *entity.Entity) {
 	if at := s.Types.Of(e.Type, "Axolotl", "DATA_VARIANT"); x.color() != 0 || int(at) < len(e.Meta) && e.Meta[at] != nil {
 		e.Set(at, x.color())

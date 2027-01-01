@@ -49,12 +49,6 @@ type drownedLife struct {
 	shoreStroke
 }
 
-func (x *drownedLife) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*drownedLife); ok {
-		x.swims, x.rides = old.swims, old.rides
-	}
-}
-
 func newDrowned(x *shoreline) *species {
 	k := monster("drowned", []goal{
 		strikesBack(1, true), drownedHuntsPlayers(2), onlyWhen(fierce, remembers(huntsAny(3, 5, &x.folk, nil))),

@@ -353,6 +353,15 @@ func (b *Blocks) PortalAt(l *tick.Level, at geom.BlockPos) (corner geom.BlockPos
 	return at, alongX, width, true
 }
 
+// PortalHeight counts the blocks of a nether portal above its lowest corner, 0 when there is none.
+func (b *Blocks) PortalHeight(l *tick.Level, corner geom.BlockPos) (height int32) {
+	lvl := b.of(l)
+	for height < highestPortal && lvl.kind(lvl.get(block.Far(corner, geom.Up, height))).is(portal) {
+		height++
+	}
+	return height
+}
+
 const (
 	platformRoom = 4   // blocks that a portal without ground stays below the highest place
 	widestReach  = 128 // blocks to each side, more would hold up the server

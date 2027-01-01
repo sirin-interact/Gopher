@@ -89,7 +89,7 @@ func (h *hoard) answer() bool {
 
 func (h *hoard) Hurting(*entity.Entity, *Hit) bool                            { return h.answer() }
 func (h *hoard) Healing(*entity.Entity, *float32, Heal) bool                  { return h.answer() }
-func (h *hoard) Burning(*entity.Entity, *int32) bool                          { return h.answer() }
+func (h *hoard) Burning(*entity.Entity, *int32, Spark) bool                   { return h.answer() }
 func (h *hoard) Dropping(*Player, *entity.Entity) bool                        { return h.answer() }
 func (h *hoard) Teleporting(*entity.Entity, *Place, string) bool              { return h.answer() }
 func (h *hoard) Spawning(*entity.Entity, *tick.Level, Reason) bool            { return h.answer() }

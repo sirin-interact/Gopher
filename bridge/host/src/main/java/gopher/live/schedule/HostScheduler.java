@@ -52,9 +52,9 @@ public final class HostScheduler implements BukkitScheduler {
      */
     private Task add(Plugin plugin, Task.Code action, boolean sync, long delay, long period) {
         if (sync || delay > 0 || period > 0 || !Bukkit.isStopping()) {
-            return queue.add(plugin, action, sync, delay, period);
+            return queue.add(BukkitScheduler.class, plugin, action, sync, delay, period);
         }
-        Task task = new Task(queue.nextId(), plugin, action, false, 0, ONCE);
+        Task task = new Task(queue.nextId(), BukkitScheduler.class, plugin, action, false, 0, ONCE);
         queue.enter(task);
         workers.start(task);
         return task;
@@ -219,8 +219,23 @@ public final class HostScheduler implements BukkitScheduler {
 
     /** Runs in the next tick, or as soon as the server thread waits for it, because then no tick would ever come. */
     private static final class SyncCall<T> extends FutureTask<T> {
+        private volatile boolean begun;
+
         SyncCall(Callable<T> action) {
             super(action);
+        }
+
+        @Override
+        public void run() {
+            begun = true;
+            super.run();
+        }
+
+        /** Nobody will run it any more. Whoever waits hears that. */
+        void over() {
+            if (!begun) {
+                cancel(false);
+            }
         }
 
         private void runIfNobodyElseCan() {
@@ -244,8 +259,8 @@ public final class HostScheduler implements BukkitScheduler {
 
     @Override
     public <T> Future<T> callSyncMethod(Plugin plugin, Callable<T> action) {
-        FutureTask<T> call = new SyncCall<>(action);
-        add(plugin, call, true, 0, ONCE);
+        SyncCall<T> call = new SyncCall<>(action);
+        queue.call(BukkitScheduler.class, plugin, new Task.Code(call, task -> call.run()), call::over);
         return call;
     }
 
@@ -253,7 +268,7 @@ public final class HostScheduler implements BukkitScheduler {
     public void cancelTask(int id) {
         Task task = queue.find(id);
         if (task != null) {
-            task.cancel();
+            task.view().cancel();
         }
     }
 
@@ -262,7 +277,7 @@ public final class HostScheduler implements BukkitScheduler {
         if (plugin == null) {
             throw new IllegalArgumentException("no plugin");
         }
-        queue.cancel(plugin);
+        queue.cancel(BukkitScheduler.class, plugin);
     }
 
     @Override

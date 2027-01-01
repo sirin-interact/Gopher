@@ -67,15 +67,16 @@ func (r realm) About(l *tick.Level) plugapi.About {
 
 func (r realm) Spawn(l *tick.Level) (geom.BlockPos, geom.Rot) {
 	place := r.land(l)
-	if place.search != nil {
+	if r.seekSpawn(place); place.search != nil {
 		place.search.Finish()
 	}
 	return r.spawnIn(place)
 }
 
 func (r realm) Seeking(l *tick.Level) <-chan struct{} {
-	if x := r.land(l).search; x != nil {
-		return x.Over()
+	place := r.land(l)
+	if r.seekSpawn(place); place.search != nil {
+		return place.search.Over()
 	}
 	return nil
 }
@@ -124,7 +125,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, BonusChest: w.BonusChest,
+	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, ByPlugin: place.byPlugin, Structures: w.Structures, BonusChest: w.BonusChest,
 		Difficulty: easy, Hardcore: w.Hardcore}
 	ctx := context.Background()
 	var made *port.StoredWorld
@@ -152,6 +153,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
+	r.recallHaven(place)
 	if r.settle(place); place.closed {
 		return nil, errors.New("a plugin has closed the world again")
 	}
@@ -185,7 +187,7 @@ func (r realm) settle(place *land) {
 	if place.own.Begun {
 		return
 	}
-	x := r.chunks.SearchSpawn(place.level, place.own.Spawn, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
+	x := r.chunks.SearchSpawn(place.level, place.own.Spawn, true, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
 	if r.slow(place) {
 		place.search = x
 		return
@@ -218,6 +220,30 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 		r.levels.saveLater(r.levels.complain)
 		r.holdHaven()
 	}
+}
+
+// seekSpawn looks for the spawn of a dimension where players do not begin when somebody asks for it. As on Paper, it is not that of the level.
+func (g *Game) seekSpawn(l *land) {
+	chosen := func() bool { return l.begins != nil || l.apart != nil && l.apart.Begun }
+	if l.own != nil || l.level == nil || l == g.spawnLand() || l.search != nil || l.closed || l.nowhere || chosen() || !g.chunks.Ready() {
+		return
+	}
+	l.search = g.chunks.SearchSpawn(l.level, geom.BlockPos{}, false, func(at geom.BlockPos, err error) {
+		switch l.search = nil; {
+		case errors.Is(err, chunks.ErrClosed), chosen():
+			return
+		case err != nil:
+			l.nowhere = true
+			g.log.Warnf("%s has the spawn of %s until its chunks can be made: %v", l.name, g.spawnLand().name, err)
+		case l.apart != nil:
+			l.apart.Spawn, l.apart.SpawnRot, l.apart.Begun = at, geom.Rot{}, true
+			g.levels.saveLater(g.levels.complain)
+		default:
+			l.begins = &beginning{at: at}
+			g.levels.saveLater(g.levels.complain)
+		}
+		g.holdHaven()
+	})
 }
 
 // Unload takes a world without players out of the game. The first one stays, and so does one that cannot be saved.
@@ -539,9 +565,23 @@ func typeOf(generator *nbt.Compound) string {
 	return "normal"
 }
 
+// spawnLand is the dimension of the level where players begin: the first one while that with the spawn is closed.
+func (g *Game) spawnLand() *land {
+	dim := g.levels.spawnDimension()
+	for l := range g.all() {
+		if l.own == nil && l.level != nil && l.dim.Key == dim {
+			return l
+		}
+	}
+	return g.main()
+}
+
 func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
 	if state := l.state(); state != nil && (l.own != nil || state.Spawn != geom.BlockPos{}) {
 		return state.Spawn, state.SpawnRot
+	}
+	if l.begins != nil {
+		return l.begins.at, l.begins.look
 	}
 	return g.levels.info.Spawn, g.levels.info.SpawnRot
 }
@@ -550,6 +590,9 @@ func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
 func (g *Game) begun(l *land) bool {
 	if state := l.state(); state != nil {
 		return state.Begun
+	}
+	if l.begins != nil {
+		return true
 	}
 	begun, known := g.levels.info.Raw.Bool("initialized")
 	return begun || !known

@@ -102,7 +102,7 @@ func Burns(e *entity.Entity) bool { return burningMissile(e) || Fire(e) > 0 }
 func scorches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	if victim != nil {
 		if s.ballHurts(e, x, victim, scorchHurts) && alive(victim) {
-			s.Ignite(victim, scorchTicks)
+			s.IgniteBy(victim, scorchTicks, Spark{By: e})
 		}
 		return
 	}
@@ -169,6 +169,9 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
 		blast.Power, blast.Push = breezePower, 1
 		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), s.data.ID(sounds, "minecraft:entity.breeze.wind_burst")
+	}
+	if !s.env.Listener.Priming(e, &blast.Power, &blast.Fire) || !alive(e) {
+		return
 	}
 	s.env.Blasts.Explode(s.Level(e), blast)
 }

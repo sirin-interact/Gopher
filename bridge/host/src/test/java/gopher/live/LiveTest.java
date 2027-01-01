@@ -90,7 +90,7 @@ class LiveTest {
                 "rules tasks", "rules ran",
                 "rules threads", "say Alice hello",
                 "rules keep Alice", "rules deep",
-                "rules next disable", "dig Alice 9 63 0",
+                "rules next disable", "dig Alice 9 63 0", "setting awake",
                 "quit Alice", "reload cow", "rules kept", "join Alice", "rules again"));
         HostRun run = HostRun.start(version, folder, "plugins", script.toString());
         assertAll(
@@ -117,6 +117,8 @@ class LiveTest {
                 () -> assertEquals(List.of("256"), run.checks("too deep")),
                 () -> assertEquals(List.of("256"), run.checks("nested")),
                 () -> assertEquals(List.of("false 0"), run.checks("disabled")),
+                () -> assertEquals(List.of("1 0"), run.checks("tickets"), "chunks that a disabled plugin keeps loaded"),
+                () -> assertEquals(List.of("0"), run.results("setting"), "a disabled plugin keeps the server awake"),
                 () -> assertEquals(List.of("true true"), run.checks("quitting")),
                 () -> assertEquals(List.of("Alice online false valid false health 13.0 food 20 y 64 teleported false"),
                         run.checks("kept player")),

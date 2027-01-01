@@ -150,7 +150,8 @@ type Beings interface {
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
 	// Blow is Hurt by an explosion. It reports whether the explosion may push e.
 	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool
-	Ignite(e *entity.Entity, ticks int32)
+	// Scald is what the lava in a block does to whoever gets into it.
+	Scald(e *entity.Entity, block geom.BlockPos)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
 	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
 	// Omen reports whether a being brings a bad omen to a trial. A plain bad omen becomes one of trials.
@@ -193,7 +194,7 @@ type Beings interface {
 	Darken(l *tick.Level, at geom.BlockPos, level int32)
 	// Signal returns what a comparator reads from the item frame in a block that looks to a side, or -1 without one.
 	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
-	// Dislodge takes something off its wall. It returns false for everything that does not hang.
+	// Dislodge takes something off its wall, or a cushion off the ground. It returns false for everything else.
 	Dislodge(*entity.Entity) bool
 	// Shatter shows how what a player holds breaks.
 	Shatter(e *entity.Entity, off bool)
@@ -383,7 +384,8 @@ type Blocks struct {
 	turn     []entity.ID // buffer
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
-	hot      Frequent    // events somebody waits for
+	survey   survey
+	hot      Frequent // events somebody waits for
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -419,22 +421,24 @@ func New(env Env) (*Blocks, error) {
 	b.portals = world.NewBlockSet(b.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:nether_portal" })
 	b.findAttributes()
 	b.findTags()
-	b.learnRates()
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
+	b.learnRates()
 	b.learnTransforms()
 	b.learnReactions()
 	b.learnSignals()
 	return b, nil
 }
 
-// These values depend on the state and tags alone. Both fire and crops
-// ask for them throughout a neighbourhood for every random or scheduled tick.
+// Neighbourhood searches ask for these values repeatedly. They change
+// only when the block definitions or their tags change.
 type blockRates struct {
 	ignite, burn uint8
 	soil         uint8
+	distance     uint8 // leaves to the nearest log
 	air          bool
+	dam          bool // neither liquid can flow into this dry block
 }
 
 func (b *Blocks) learnRates() {
@@ -443,6 +447,15 @@ func (b *Blocks) learnRates() {
 	for i := range b.rates {
 		s, r := state(i), &b.rates[i]
 		r.air = t.Any(s, registry.Air)
+		r.dam = t.Liquid(s) == block.Dry && t.In(s, b.tags.FluidDams)
+		switch {
+		case t.In(s, b.tags.StopsLeafDecay):
+			r.distance = 0
+		case b.kinds[t.Block(s)].is(leaves):
+			r.distance = uint8(t.Get(s, block.Distance))
+		default:
+			r.distance = farFromLog
+		}
 		if !t.Is(s, block.Waterlogged) {
 			info := &b.data.Blocks[t.Block(s)]
 			r.ignite, r.burn = info.IgniteOdds, info.BurnOdds
@@ -465,6 +478,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (b *Blocks) Renew() {
+	b.survey.clear()
 	b.shapes.Renew()
 	b.findTags()
 	b.learnRates()
@@ -519,18 +533,19 @@ type Engine interface {
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
+	b.survey.flows = make([]flow, min(workers, maxSearches))
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
-	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
-	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
+	e.AddSerial(surveyed{system{"block ticks", b.runBlockTicks}, b, perLevel((*level).surveyBlocks)})
+	e.AddSerial(surveyed{system{"fluid ticks", b.runFluidTicks}, b, perLevel((*level).surveyFluids)})
 	e.AddSerial(system{"digging", b.advanceDigging})
 	e.AddSerial(system{"structures", b.runLays})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
-	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
-	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.RandomTicks, surveyed{system{"random ticks", b.runRandomTicks}, b, (*Blocks).surveyPlants})
+	e.AddCommit(tick.BlockEvents, surveyed{system{"block events", b.runBlockEvents}, b, perLevel((*level).surveyPistons)})
 	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
+	e.AddCommit(tick.BlockEntities, surveyed{system{"block entities", b.runBlockEntities}, b, perLevel((*level).surveyEntities)})
+	e.AddCommit(tick.BlockEntities, surveyed{system{"vibrations", b.runVibrations}, b, perLevel((*level).surveyCharges)})
 }
 
 type system struct {
@@ -559,6 +574,7 @@ func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
 	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
+	maps.DeleteFunc(lvl.treaders, func(p pos, _ []entity.ID) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))
 	for at := range c.Entities {
 		places = append(places, at)

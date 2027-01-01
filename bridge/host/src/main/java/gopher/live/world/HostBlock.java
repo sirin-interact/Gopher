@@ -37,11 +37,13 @@ import org.bukkit.util.VoxelShape;
 public abstract class HostBlock implements Block {
     static final String CLASS = "org.bukkit.craftbukkit.block.CraftBlock";
     private static final int EVERY_SIDE = 255;
+    /** First protocol in which Paper counts a wire beside a block as power for that face. */
+    private static final int FEELS_WIRES = 775;
     private static final int BREAKS = 2001;
     private static final int LIGHT_LEVELS = 16;
 
     /** What plugins attach data to. Blocks themselves come and go. */
-    private record Place(int world, int x, int y, int z) {}
+    private record Place(int x, int y, int z) {}
 
     private HostWorld world;
     private int x;
@@ -387,7 +389,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public boolean isBlockFaceIndirectlyPowered(BlockFace face) {
-        return getBlockPower(face) > 0;
+        return Values.current().protocol() < FEELS_WIRES ? isBlockFacePowered(face) : getBlockPower(face) > 0;
     }
 
     @Override
@@ -452,27 +454,27 @@ public abstract class HostBlock implements Block {
     }
 
     private Place place() {
-        return new Place(world.id(), x, y, z);
+        return new Place(x, y, z);
     }
 
     @Override
     public void setMetadata(String key, MetadataValue value) {
-        Live.metadata().set(place(), key, value);
+        world.blockMetadata().set(place(), key, value);
     }
 
     @Override
     public List<MetadataValue> getMetadata(String key) {
-        return Live.metadata().get(place(), key);
+        return world.blockMetadata().get(place(), key);
     }
 
     @Override
     public boolean hasMetadata(String key) {
-        return Live.metadata().has(place(), key);
+        return world.blockMetadata().has(place(), key);
     }
 
     @Override
     public void removeMetadata(String key, Plugin plugin) {
-        Live.metadata().remove(place(), key, plugin);
+        world.blockMetadata().remove(place(), key, plugin);
     }
 
     @Override

@@ -67,6 +67,7 @@ type Guardian struct {
 
 func (*Guardian) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Guardian) save(*Entities, *nbt.Compound)                 {}
+func (*Guardian) rereads(*Entities, nature)                     {}
 
 func (x *Guardian) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Guardian", "DATA_ID_MOVING", x.Moving)

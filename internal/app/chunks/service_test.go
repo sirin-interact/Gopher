@@ -119,6 +119,20 @@ func TestSpawnIsChosenOnce(t *testing.T) {
 	}
 }
 
+func TestTheSpawnCanLieInAnotherDimension(t *testing.T) {
+	f := newFixture(t, func(f *fixture) {
+		f.info.Raw = nbt.NewCompound().PutBool("initialized", true).Put("spawn", nbt.NewCompound().Put("dimension", "minecraft:the_nether"))
+		f.info.Spawn = geom.BlockPos{X: 320, Y: 64}
+	})
+	must(t, f.Open(t.Context(), &f.info))
+	if c := f.level(1).Blocks.Column(at(20, 0)); c == nil {
+		t.Error("the spawn in the Nether is not loaded")
+	}
+	if c := f.level(0).Blocks.Column(at(20, 0)); c != nil {
+		t.Error("land of the overworld is loaded instead")
+	}
+}
+
 func TestOpenFailsWhenNobodyCanMakeTheSpawn(t *testing.T) {
 	reason := errors.New("the terrain needs an accepted EULA")
 	f := newFixture(t, func(f *fixture) { f.generator, f.refusal = nil, reason })

@@ -65,6 +65,7 @@ func bearKind(f *farmFinds) *species {
 
 func (x *PolarBear) load(s *Entities, _ *entity.Entity, c *nbt.Compound) { x.Fury.load(s, c) }
 func (x *PolarBear) save(_ *Entities, c *nbt.Compound)                   { x.Fury.save(c) }
+func (x *PolarBear) rereads(_ *Entities, fresh nature)                   { x.Fury = fresh.(*PolarBear).Fury }
 func (x *PolarBear) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "PolarBear", "DATA_STANDING_ID", x.rears)
 }
@@ -189,7 +190,7 @@ func bearCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 			m.scared = e.Age + fright
 		}
 		s.farmAlarm(e, h, bearCubSide, bearCallUp, func(o *Mob) bool { return !o.Baby() })
-	} else if s.farmBlames(e, h) {
+	} else if m.mind.noted != e.Age && s.farmBlames(e, h) { // one that has just appeared is not angry
 		m.Nature.(*PolarBear).rages(s.now(s.Level(e), e), bearAnger, h.By)
 	}
 }

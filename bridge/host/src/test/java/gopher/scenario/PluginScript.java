@@ -3,7 +3,9 @@ package gopher.scenario;
 import gopher.boot.HostRuntime;
 import gopher.boot.HostSender;
 import gopher.command.CommandHub;
+import gopher.live.Live;
 import gopher.live.core.MemoryCore;
+import gopher.value.nbt.NbtReader;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -73,7 +75,7 @@ final class PluginScript {
      * plugin does, "disable PLUGIN", "unload PLUGIN" and "load FILE" to do what plugin managers do,
      * "sees PLUGIN CLASS", "click NAME" to click on a callback, "say NAME TEXT", "dig NAME X Y Z",
      * "place NAME X Y Z MATERIAL", "move NAME X Y Z", "slot NAME NUMBER" to click into a window, "close NAME",
-     * "reload TYPE" to unload and load all entities of a type, or a console command.
+     * "reload TYPE" to unload and load all entities of a type, "setting NAME" to see one of the core, or a console command.
      */
     private void step(String line) throws InterruptedException {
         String[] words = line.split(" ", 3);
@@ -121,6 +123,7 @@ final class PluginScript {
             case "slot" -> Scenario.result("clicked slot",
                     core.click(core.players(words[1]), Integer.parseInt(words[2])));
             case "reload" -> core.reload(words[1]);
+            case "setting" -> Scenario.result("setting", NbtReader.network(Live.core().serverGet(words[1])));
             case "load" -> Scenario.result("load", load(Path.of(words[1])));
             case "close" -> core.closeWindow(core.players(words[1]), "PLAYER");
             default -> Scenario.result("command", runtime.commands().execute(Bukkit.getConsoleSender(), line));

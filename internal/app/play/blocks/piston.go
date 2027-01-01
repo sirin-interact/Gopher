@@ -114,6 +114,21 @@ type shove struct {
 	breaks []pos
 }
 
+type stroke struct {
+	push, breaks []pos
+	ok           bool
+}
+
+func (l *level) strokeBlocks(p pos, s state, facing face, extend bool) ([]pos, []pos, bool) {
+	if extend {
+		if j := l.surveyed(p, s, checkPiston); j != nil {
+			r := &l.b.survey.strokes[j.value]
+			return r.push, r.breaks, r.ok
+		}
+	}
+	return l.pushed(p, facing, extend)
+}
+
 // pushed returns the blocks that move and those that break. It fails when something does not move.
 func (l *level) pushed(piston pos, facing face, extend bool) (push, breaks []pos, ok bool) {
 	x := shove{l: l, piston: piston, facing: facing, way: facing}
@@ -284,7 +299,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	if !extend && l.kind(l.get(front)).is(pistonHead) {
 		l.set(front, block.Air, rigid)
 	}
-	push, breaks, ok := l.pushed(p, facing, extend)
+	push, breaks, ok := l.strokeBlocks(p, s, facing, extend)
 	if !ok {
 		return false
 	}
@@ -294,7 +309,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		return false
 	}
 	// The listener may have changed the blocks.
-	if push, breaks, ok = l.pushed(p, facing, extend); !ok {
+	if push, breaks, ok = l.strokeBlocks(p, s, facing, extend); !ok {
 		return false
 	}
 	way := facing
@@ -546,7 +561,7 @@ func (m *movingData) ClientData() *nbt.Compound {
 }
 
 func readMoving(b *Blocks, c *nbt.Compound) entityData {
-	m := &movingData{table: b.table, state: b.readState(c, "blockState")}
+	m := &movingData{table: b.table, state: readState(b.table, c, "blockState")}
 	facing, _ := c.Int32("facing")
 	m.facing = face(min(max(facing, 0), int32(geom.East)))
 	m.progress, _ = c.Float64("progress")

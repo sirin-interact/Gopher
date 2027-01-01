@@ -44,27 +44,6 @@ func (s *Entities) JoinCaravan(e, o *entity.Entity) bool {
 	return true
 }
 
-// takesOver keeps the place in a caravan when something else of a llama changes.
-func (x *Llama) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(caravaner); ok {
-		y := old.llama()
-		x.ahead, x.behind, x.bidden = y.ahead, y.behind, y.bidden
-	}
-}
-
-// takesOver is the same for a fish and its school.
-func (x *School) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(schooling); ok {
-		*x = *old.school() // no file has any of it
-	}
-}
-
-func (x *Bat) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Bat); ok {
-		x.flies, x.to = old.flies, old.to
-	}
-}
-
 // Roll rolls an idle armadillo up, or opens one that is not. It returns false when that does not go now.
 func (s *Entities) Roll(e *entity.Entity, up bool) bool {
 	m, ok := e.Logic.(*Mob)

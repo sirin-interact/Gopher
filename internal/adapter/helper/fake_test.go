@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
@@ -21,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -76,11 +78,19 @@ func pretend(port string) error {
 		return err
 	}
 	worlds := map[string]bool{}
+	var begun []string // the folders for the begun chunks of all worlds that were ever open
 	var heavy atomic.Int32
 	overwhelmed := false
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
+			if kept := os.Getenv("GOPHER_TEST_BEGUN"); kept != "" {
+				for _, folder := range begun {
+					if err := os.CopyFS(folder, os.DirFS(kept)); err != nil {
+						return err
+					}
+				}
+			}
 			writes, _ := time.ParseDuration(os.Getenv("GOPHER_TEST_FAREWELL"))
 			time.Sleep(max(writes, 50*time.Millisecond))
 			return os.Remove(lock)
@@ -97,6 +107,7 @@ func pretend(port string) error {
 			} else if request[4] == awaitClosed {
 				answer(id, answered, "")
 			} else {
+				begun = append(begun, scratchOf(request[answerHead:]))
 				kinds := map[string]string{"\x00\x00\x00\x05a:one": "a:one", "\x00\x00\x00\x05a:two": "a:two", "\x00\x00\x00\x07a:three": "a:three"}
 				name := "level"
 				for sign, known := range kinds {
@@ -120,6 +131,13 @@ func pretend(port string) error {
 				os.Exit(3)
 			}
 			answer(id, answered, "at last")
+		case "full":
+			if f, err := os.OpenFile(rest, os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+				_ = f.Close()
+				fmt.Println("Terminating due to java.lang.OutOfMemoryError: Java heap space")
+				os.Exit(3)
+			}
+			answer(id, answered, strings.Join(os.Args[1:], " "))
 		case "heavy":
 			n := heavy.Add(1)
 			if n == 1 && !overwhelmed { // the first process takes on all of them, however late some of them come
@@ -162,6 +180,14 @@ func pretend(port string) error {
 			}()
 		}
 	}
+}
+
+// scratchOf returns the folder for begun chunks that a request to open a world names, behind the settings, the level, the seeds and the datapacks.
+func scratchOf(request []byte) string {
+	for range 4 {
+		request = request[4+binary.BigEndian.Uint32(request):]
+	}
+	return string(request[4 : 4+binary.BigEndian.Uint32(request)])
 }
 
 // pretended returns a helper that runs this program, and a count of its starts.
@@ -280,6 +306,26 @@ func TestLackOfMemoryHoldsUpNobodyForLong(t *testing.T) {
 	group.Wait()
 	if starts.Load() != 2 || most.Load() < 2 {
 		t.Errorf("%d processes, and %d at once in the last one", starts.Load(), most.Load())
+	}
+}
+
+// TestLackOfMemoryMakesTheNextStartCareful has less land made at once after each end for lack of memory, until nobody needed the JVM for a while
+// or one has lasted long.
+func TestLackOfMemoryMakesTheNextStartCareful(t *testing.T) {
+	h, starts := pretended(t, nil)
+	dir := t.TempDir()
+	for i, want := range []string{"75", "50", "25", "25", "75", "50"} {
+		if i == 4 {
+			h.session.since = h.session.since.Add(-2 * calm)
+		}
+		arguments, err := order(t, h, fmt.Sprintf("full %s/%d", dir, i))
+		if err != nil || !strings.Contains(arguments, "-Dgopher.land.percent="+want+" ") {
+			t.Errorf("after %d ends it gets %q, %v, not %s percent", i+1, arguments, err, want)
+		}
+	}
+	h.rest()
+	if arguments, err := order(t, h, "full "+dir+"/0"); err != nil || strings.Contains(arguments, "percent") || starts.Load() != 8 {
+		t.Errorf("after a rest it gets %q, %v, in process %d", arguments, err, starts.Load())
 	}
 }
 
@@ -509,6 +555,93 @@ func TestWorldsComeAndGo(t *testing.T) {
 	}
 	if err := h.Open(World{Dir: server, Folder: folder, Settings: settings(5), Level: nbt.NewCompound(), Name: "a:three", Kind: "minecraft:the_nether"}); err == nil {
 		t.Error("two worlds have the same name")
+	}
+}
+
+// begunFile is a region file of the game with one chunk that it has only begun.
+func begunFile(tb testing.TB, version int32, p geom.ChunkPos) []byte {
+	tb.Helper()
+	c := nbt.NewCompound().Put("DataVersion", version).Put("xPos", p.X).Put("zPos", p.Z).Put("Status", "minecraft:features")
+	var packed bytes.Buffer
+	w := zlib.NewWriter(&packed)
+	_, _ = w.Write(nbt.Encode(nil, "", c))
+	must(tb, w.Close())
+	b, entry := make([]byte, 3*4096), 4*int(p.X&31+p.Z&31*32)
+	binary.BigEndian.PutUint32(b[entry:], 2<<8|1)
+	binary.BigEndian.PutUint32(b[4096+entry:], uint32(time.Now().Unix()))
+	binary.BigEndian.PutUint32(b[2*4096:], uint32(packed.Len()+1))
+	b[2*4096+4] = 2
+	copy(b[2*4096+5:], packed.Bytes())
+	return b
+}
+
+// TestBegunChunksEndInTheirWorlds has a process write begun chunks where the game does, and moves them after its end.
+func TestBegunChunksEndInTheirWorlds(t *testing.T) {
+	const overworld, nether = key.Key("minecraft:overworld"), key.Key("minecraft:the_nether")
+	for version, folders := range map[int32][]string{4671: {"", "DIM-1"}, 4903: {"dimensions/minecraft/overworld", "dimensions/minecraft/the_nether"}} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			p, kept, server := geom.ChunkPos{X: 3, Z: 2}, t.TempDir(), t.TempDir()
+			for _, folder := range folders {
+				region := filepath.Join(kept, "terrain", filepath.FromSlash(folder), "region")
+				must(t, os.MkdirAll(region, 0o755))
+				must(t, os.WriteFile(filepath.Join(region, "r.0.0.mca"), begunFile(t, version, p), 0o644))
+			}
+			t.Setenv("GOPHER_TEST_BEGUN", kept)
+			data := smallData()
+			data.Version.Data = version
+			h, _ := pretended(t, func(o *Options) { o.Data, o.Dir = data, filepath.Join(server, "helper") })
+			folder := func(name key.Key) string { return filepath.Join(server, strings.ReplaceAll(string(name), ":", "_")) }
+			saved, err := anvil.New(anvil.Options{Data: data, Folder: folder})
+			must(t, err)
+			w := World{Dir: server, Folder: folder, Level: nbt.NewCompound()}
+			w.Settings = nbt.NewCompound().Put("seed", int64(2)).Put("dimensions", nbt.NewCompound().Put(string(overworld), nbt.NewCompound()).Put(string(nether), nbt.NewCompound()))
+			must(t, h.Open(w))
+			for _, name := range []key.Key{"a:one", "a:two"} {
+				w.Name, w.Kind = name, nether
+				must(t, h.Open(w))
+				must(t, h.await(t.Context(), name))
+			}
+			w.Name, w.Changed = "a:three", func(name key.Key) bool { return name == "a:three" }
+			must(t, h.Open(w))
+			must(t, h.await(t.Context(), "a:three"))
+			twin, _, err := h.twin(overworld, nil)
+			must(t, err)
+			must(t, h.await(t.Context(), twin))
+			if n, err := order(t, h, "worlds"); err != nil || n == "0" {
+				t.Fatalf("%s worlds, %v", n, err)
+			}
+			gone := h.places["a:two"].begun
+			h.Drop("a:two") // whose folder a plugin may be deleting
+			h.ended(gone)
+			for _, name := range []key.Key{overworld, nether, "a:one", "a:two", "a:three"} {
+				must(t, os.MkdirAll(filepath.Join(folder(name), "region"), 0o755))
+			}
+			must(t, h.Close())
+			must(t, saved.Close())
+
+			begun := h.Begun()
+			if len(begun) != 3 {
+				t.Errorf("there are begun chunks of %v", begun)
+			}
+			for name, from := range begun {
+				if n, err := saved.Adopt(t.Context(), name, from); err != nil || n != 1 {
+					t.Errorf("%d chunks of %s have moved, %v", n, name, err)
+				}
+				if left := keptIn(t, from); len(left) > 0 {
+					t.Errorf("%v of %s are kept twice", left, name)
+				}
+			}
+			again, err := anvil.New(anvil.Options{Data: data, Folder: folder})
+			must(t, err)
+			defer again.Close()
+			for _, name := range []key.Key{overworld, nether, "a:one"} {
+				d := smallDimension(t, data)
+				d.Key = name
+				if c := load(t, again, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
+					t.Errorf("the chunk of %s is not one that is begun", name)
+				}
+			}
+		})
 	}
 }
 

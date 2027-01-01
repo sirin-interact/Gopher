@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
@@ -93,4 +94,24 @@ func TestBoatsLeaveAloneWhoHasGotOff(t *testing.T) {
 			t.Errorf("%d ticks after it got off, the boat has pushed the pig for %.4f blocks, not for %.4f", i+1, pig.Body.Pos.Z-from, want)
 		}
 	}
+}
+
+// TestThePauseAfterARideWaitsInFrozenTime: nobody who is frozen gets closer to the next ride.
+func TestThePauseAfterARideWaitsInFrozenTime(t *testing.T) {
+	b := newMeadow(t, nil)
+	boat := b.launch("oak_boat", 0.5, 64, 0.5)
+	pig, m := b.put("pig", 0.5, 64, 1.45)
+	m.wantsNothing()
+	b.Mount(pig, boat)
+	b.Dismount(pig)
+	for range 2 * afootFor {
+		b.sweep(&tick.Tick{Still: true})
+	}
+	n := b.until("the boat takes the pig", 80, func() bool {
+		if pig.Vehicle == 0 {
+			b.Move(pig, Place{Level: b.level, Pos: plus(boat.Body.Pos, geom.Vec3{Z: 0.95})})
+		}
+		return pig.Vehicle != 0
+	})
+	equal(t, "ticks until the boat takes it again", n, 60)
 }

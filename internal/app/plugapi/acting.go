@@ -129,16 +129,22 @@ func (o ops) PlayerMine(id int32, at geom.BlockPos) (bool, error) {
 	return !p.Dead() && o.api.game.Works.Mine(p, at), nil
 }
 
+// PlayerHit lets mobs hit, too.
 func (o ops) PlayerHit(id, target int32) error {
-	p, _, err := o.api.player(id)
+	by, _, err := o.api.living(id)
 	if err != nil {
 		return err
 	}
 	e, err := o.api.entity(target)
-	if err == nil {
-		o.api.game.Entities.Strike(p, e)
+	if err != nil {
+		return err
 	}
-	return err
+	if p, ok := by.Logic.(*entities.Player); ok {
+		o.api.game.Entities.Strike(p, e)
+	} else {
+		o.api.game.Entities.LetHit(by, e)
+	}
+	return nil
 }
 
 func (o ops) EntityHeal(id int32, amount float64, reason string) error {

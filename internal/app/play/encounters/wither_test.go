@@ -113,17 +113,17 @@ func TestChargeOfAWither(t *testing.T) {
 func TestBirthOfAWither(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		for _, c := range []struct {
-			name           string
-			more           string
-			before         func()
-			explodes, hole bool
-			sounds         int
+			name   string
+			more   string
+			before func()
+			hole   bool // nobody is asked about an explosion that breaks nothing
+			sounds int
 		}{
-			{"usual", "", func() {}, true, true, 1},
-			{"without griefing", "", func() { b.rules["minecraft:mob_griefing"] = 0 }, true, false, 1},
-			{"silent", ",Silent:1b", func() {}, true, true, 0},
-			{"nobody wants the explosion", "", func() { b.ears.refuse = only("Priming wither") }, false, false, 1},
-			{"nobody wants it to grow", "", func() { b.ears.refuse = only("Healing wither") }, true, true, 1},
+			{"usual", "", func() {}, true, 1},
+			{"without griefing", "", func() { b.rules["minecraft:mob_griefing"] = 0 }, false, 1},
+			{"silent", ",Silent:1b", func() {}, true, 0},
+			{"nobody wants the explosion", "", func() { b.ears.refuse = only("Priming wither") }, false, 1},
+			{"nobody wants it to grow", "", func() { b.ears.refuse = only("Healing wither") }, true, 1},
 		} {
 			b.fill(-3, 61, -3, 3, 66, 3, "dirt")
 			b.rules["minecraft:mob_griefing"], b.ears.refuse, b.ears.calls, b.news = 1, nil, nil, nil
@@ -131,7 +131,7 @@ func TestBirthOfAWither(t *testing.T) {
 			e := b.summon("wither", at(0.5, 64, 0.5), "{Invul:10,Health:100f"+c.more+"}")
 			b.pass(10)
 			hole := b.name(2, 64, 0) == "air"
-			if (b.ears.count("Exploding wither") == 1) != c.explodes || hole != c.hole || len(b.events(b.s.known.witherSpawns)) != c.sounds {
+			if (b.ears.count("Exploding wither") == 1) != c.hole || hole != c.hole || len(b.events(b.s.known.witherSpawns)) != c.sounds {
 				b.t.Errorf("%s: %v, a hole: %t, sounds: %d", c.name, b.ears.calls, hole, len(b.events(b.s.known.witherSpawns)))
 			}
 			if x := entities.LivingOf(e); x.Health != 110 && (x.Health != 100 || c.name != "nobody wants it to grow") {
@@ -1216,8 +1216,8 @@ func TestWhatWithersLeave(t *testing.T) {
 			{"a player", func(e *entity.Entity) { b.hit(p, e, 1e6) }, 1, 50},
 			{"a cow", func(e *entity.Entity) { b.ents.Hurt(e, by(cow), 1e6) }, 1, 0},
 			{"a command", func(e *entity.Entity) { b.ents.Kill(e) }, 1, 0},
-			{"a command after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(100); b.ents.Kill(e) }, 1, 50},
-			{"a command long after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(101); b.ents.Kill(e) }, 1, 0},
+			{"a command after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(99); b.ents.Kill(e) }, 1, 50},
+			{"a command long after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(100); b.ents.Kill(e) }, 1, 0},
 			{"a wolf of a player", func(e *entity.Entity) { b.ents.Hurt(e, by(wolf), 1e6) }, 1, 50},
 			{"a command that names a player", func(e *entity.Entity) { entities.Blame(e, p.Entity); b.ents.Kill(e) }, 1, 50},
 			{"a command that names nobody", func(e *entity.Entity) { b.hit(p, e, 1); entities.Blame(e, nil); b.ents.Kill(e) }, 1, 0},
@@ -1282,8 +1282,8 @@ func TestRestartsOfAFight(t *testing.T) {
 		b.rules["minecraft:mob_griefing"] = 0
 		b.summon("wither", at(0.5, 64, 0.5), "{Invul:3,Health:280f}")
 		for tick := range 12 {
-			if tick == 3 && (b.ears.count("Exploding wither") != 1 || b.witherHealth() != 280) { // its age is not saved
-				b.t.Errorf("%d explosions, %v health", b.ears.count("Exploding wither"), b.witherHealth())
+			if tick == 3 && (b.ears.count("Priming wither") != 1 || b.witherHealth() != 280) { // its age is not saved
+				b.t.Errorf("%d explosions, %v health", b.ears.count("Priming wither"), b.witherHealth())
 			}
 			if tick >= 3 && b.ears.count("Dying") == 0 {
 				b.hit(p, b.theWither(), 80)
@@ -1293,7 +1293,7 @@ func TestRestartsOfAFight(t *testing.T) {
 			p = b.people["Anna"]
 		}
 		b.pass(20)
-		if b.ears.count("Exploding wither") != 1 || b.ears.count("Dying wither") != 1 || len(b.sounds("entity.wither.death")) != 1 || len(b.all("wither")) != 0 {
+		if b.ears.count("Priming wither") != 1 || b.ears.count("Dying wither") != 1 || len(b.sounds("entity.wither.death")) != 1 || len(b.all("wither")) != 0 {
 			b.t.Errorf("%d withers in the end: %v", len(b.all("wither")), b.ears.calls)
 		}
 		if b.lying("nether_star") != 1 || b.points() != witherPoints {
@@ -1599,7 +1599,7 @@ func TestBlastsReachWithersLate(t *testing.T) {
 		e, other := b.summon("wither", at(0.5, 122, 0.5), "{}"), b.summon("wither", at(-60.5, 122, 0.5), "{}")
 		b.land.withers.mind(e).starts, b.land.withers.mind(other).starts = 1<<40, 1<<40 // they only fall
 		b.summon("wither_skull", at(1.5, 121.8, 0.5), "{Motion:[0.3d,0d,0d],acceleration_power:0d}")
-		b.until("the skull explodes", 20, func() bool { return b.ears.count("Exploding wither_skull") > 0 })
+		b.until("the skull explodes", 20, func() bool { return b.ears.count("Priming wither_skull") > 0 })
 		off := geom.Vec3{X: 61}
 		if d := e.Body.Pos.Minus(other.Body.Pos).Minus(off); length(d) > 1e-9 || length(e.Body.Vel.Minus(other.Body.Vel)) < 0.01 {
 			b.t.Errorf("in the same tick it has moved by %v and is as fast as %v, another one %v", d, e.Body.Vel, other.Body.Vel)

@@ -18,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,43 +48,93 @@ final class Dimension implements Source {
     private static final Set<String> ALONE = Set.of("minecraft:empty", "minecraft:structure_starts", "minecraft:structure_references",
         "minecraft:noise_biomes", "minecraft:biomes", "minecraft:noise", "minecraft:surface");
 
-    /** So far around a finished chunk the others have blocks as well, which take most of the memory. */
+    /** So far around a finished chunk the others get blocks as well, which take most of the memory. */
     private static final int RICH = 3;
     private static final long BARE_SIZE = 15L << 10;
     private static final long RICH_SIZE = 105L << 10; // on top of that
-    private static final long GOING_SIZE = 30L << 10; // of those on their way to the disk, whatever they are
+    private static final long GOING_SIZE = 30L << 10; // of those that are packed for the disk, whatever they are
+    private static final long PACKED_SIZE = 105L << 10; // until they are written
+    private static final long WRITTEN = TimeUnit.SECONDS.toNanos(30); // after which a chunk is on the disk for sure
 
-    /** The squares around all wanted chunks together. */
-    private static final class Area {
+    /** The chunks that the game needs for all wanted ones together. It reads those on the disk with all their blocks, however far away they are. */
+    final class Surroundings {
+        private record Gone(Object number, long since) {
+        }
+
         private final int radius;
-        /** How many squares each chunk is in. */
+        /** For how many wanted chunks each of them is there. */
         private final Map<Long, Integer> chunks = new HashMap<>();
+        private final Set<Long> rich = new HashSet<>();
+        /** Rich ones that nobody wants any more. The game may still have them, and the files may not show them yet. */
+        private final Map<Long, Gone> gone = new HashMap<>();
+        private int held; // of those that are gone
 
-        Area(int radius) {
+        Surroundings(int radius) {
             this.radius = radius;
         }
 
-        void add(int x, int z, int times) {
+        void add(int x, int z) {
             for (int i = x - radius; i <= x + radius; i++) {
                 for (int k = z - radius; k <= z + radius; k++) {
-                    chunks.merge(key(i, k), times, (a, b) -> a + b == 0 ? null : a + b);
+                    Long key = key(i, k);
+                    if (chunks.merge(key, 1, Integer::sum) == 1 && isSaved(i, k) || isNear(i - x, k - z)) {
+                        rich.add(key);
+                        gone.remove(key);
+                    }
                 }
             }
         }
 
-        /** Counts the chunks that it would have more with another square. */
-        int growth(int x, int z) {
-            int more = 0;
+        void remove(int x, int z) {
+            long now = System.nanoTime();
             for (int i = x - radius; i <= x + radius; i++) {
                 for (int k = z - radius; k <= z + radius; k++) {
-                    more += chunks.containsKey(key(i, k)) ? 0 : 1;
+                    Long key = key(i, k);
+                    if (chunks.merge(key, -1, (a, b) -> a + b == 0 ? null : a + b) == null && rich.remove(key)) {
+                        gone.put(key, new Gone(number(position(i, k)), now));
+                    }
                 }
             }
-            return more;
         }
 
-        int size() {
-            return chunks.size();
+        /** Returns how much memory another wanted chunk would take, or anything above most if it is more than that. */
+        long growth(int x, int z, long most) {
+            long size = 0;
+            for (int i = x - radius; i <= x + radius; i++) {
+                for (int k = z - radius; k <= z + radius; k++) {
+                    size += chunks.containsKey(key(i, k)) ? 0 : BARE_SIZE;
+                }
+            }
+            for (int i = x - radius; i <= x + radius && size <= most; i++) {
+                for (int k = z - radius; k <= z + radius; k++) {
+                    Long key = key(i, k);
+                    if (!rich.contains(key) && (isNear(i - x, k - z) || !chunks.containsKey(key) && isSaved(i, k))) {
+                        size += RICH_SIZE;
+                    }
+                }
+            }
+            return size;
+        }
+
+        private static boolean isNear(int x, int z) {
+            return Math.max(Math.abs(x), Math.abs(z)) <= RICH;
+        }
+
+        private boolean isSaved(int x, int z) {
+            return gone.containsKey(key(x, z)) || !isNew(x, z);
+        }
+
+        void forget(long now) {
+            held = 0;
+            gone.values().removeIf(chunk -> {
+                boolean there = isHeld(chunk.number);
+                held += there ? 1 : 0;
+                return !there && now - chunk.since > WRITTEN;
+            });
+        }
+
+        long size() {
+            return Math.max(chunks.size(), Dimension.this.size()) * BARE_SIZE + (rich.size() + held) * RICH_SIZE;
         }
     }
 
@@ -102,7 +153,7 @@ final class Dimension implements Source {
             this.x = x;
             this.z = z;
             this.position = position;
-            number = call(position, Reflect.has(position.getClass(), "pack", 0) ? "pack" : "toLong");
+            number = number(position);
         }
     }
 
@@ -125,8 +176,7 @@ final class Dimension implements Source {
     private final Deque<Wanted> done = new ArrayDeque<>();
     /** Released chunks that the game still has because of others. It would not make them again. */
     private final Map<Long, Wanted> released = new HashMap<>();
-    private final Area covered;
-    private final Area rich = new Area(RICH);
+    private final Surroundings surroundings;
 
     Dimension(Object level, Object registries, Object access, Path folder) {
         form = new ChunkForm(level, registries);
@@ -139,7 +189,7 @@ final class Dimension implements Source {
         Class<?> kind = game("server.level.TicketType");
         Class<?> levels = game("server.level.ChunkLevel");
         int distance = (Integer) callStatic(levels, "byStatus", lastStep);
-        covered = new Area((Integer) getStatic(levels, "MAX_LEVEL") - distance);
+        surroundings = new Surroundings((Integer) getStatic(levels, "MAX_LEVEL") - distance);
         ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")), distance);
 
         Path scratch = ((Path) call(access, "getDimensionPath", call(level, "dimension"))).resolve(REGION);
@@ -172,6 +222,10 @@ final class Dimension implements Source {
         return (long) x << 32 | z & 0xffffffffL;
     }
 
+    private static Object number(Object position) {
+        return call(position, Reflect.has(position.getClass(), "pack", 0) ? "pack" : "toLong");
+    }
+
     private static Object position(int x, int z) {
         return construct(game("world.level.ChunkPos"), x, z);
     }
@@ -189,24 +243,23 @@ final class Dimension implements Source {
         }
         Wanted chunk = new Wanted(x, z, position(x, z));
         chunk.old = old;
+        surroundings.add(x, z);
         wanted.put(key(x, z), chunk);
-        covered.add(x, z, 1);
-        rich.add(x, z, 1);
         call(chunks, "addTicket", ticket, chunk.position);
         CompletableFuture<?> made = (CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true);
         made.whenComplete((result, problem) -> finish(chunk, result, problem));
         return chunk.finished;
     }
 
-    /** Returns how much memory the game would need for one more chunk and those around it, besides what it needs anyway. */
-    long needs(int x, int z) {
-        return covered.growth(x, z) * BARE_SIZE + rich.growth(x, z) * RICH_SIZE;
+    /** Returns how much memory the game would need for one more chunk and those around it, besides what it needs anyway, or anything above most. */
+    long needs(int x, int z, long most) {
+        return surroundings.growth(x, z, most);
     }
 
     /** Returns how much memory the chunks take that are there or soon will be. */
     long load() {
         int going = ((Map<?, ?>) get(map, "pendingUnloads")).size() + leaving.size();
-        return Math.max(size(), covered.size()) * BARE_SIZE + rich.size() * RICH_SIZE + going * GOING_SIZE;
+        return surroundings.size() + going * GOING_SIZE + writes() * PACKED_SIZE;
     }
 
     /** Runs on any thread, but always before the game makes the chunk a part of the level. */
@@ -239,13 +292,14 @@ final class Dimension implements Source {
                 done.add(chunk);
             }
         }
-        boolean flowing = closing || leaving.size() + (Integer) call(get(storage, "pendingWrites"), "size") < BACKLOG;
+        boolean flowing = closing || leaving.size() + writes() < BACKLOG;
         while (flowing && (done.size() > most || !done.isEmpty() && now - done.peek().since > KEPT_FOR)) {
             release(done.remove());
         }
         BooleanSupplier always = () -> true;
         call(chunks, "tick", always, false);
-        released.values().removeIf(chunk -> !isHeld(chunk));
+        released.values().removeIf(chunk -> !isHeld(chunk.number));
+        surroundings.forget(now);
         forgetPointsOfInterest();
     }
 
@@ -290,8 +344,12 @@ final class Dimension implements Source {
         return (Integer) call(map, "size");
     }
 
-    private boolean isHeld(Wanted chunk) {
-        return ((Map<?, ?>) get(map, "updatingChunkMap")).containsKey(chunk.number) || ((Map<?, ?>) get(map, "pendingUnloads")).containsKey(chunk.number);
+    private int writes() {
+        return (Integer) call(get(storage, "pendingWrites"), "size");
+    }
+
+    private boolean isHeld(Object number) {
+        return ((Map<?, ?>) get(map, "updatingChunkMap")).containsKey(number) || ((Map<?, ?>) get(map, "pendingUnloads")).containsKey(number);
     }
 
     /** Reports whether the game has let go of all chunks. It saves one only when nobody works on it or its neighbours any more. */
@@ -301,8 +359,7 @@ final class Dimension implements Source {
 
     private void release(Wanted chunk) throws IOException {
         wanted.remove(key(chunk.x, chunk.z));
-        covered.add(chunk.x, chunk.z, -1);
-        rich.add(chunk.x, chunk.z, -1);
+        surroundings.remove(chunk.x, chunk.z);
         if (!chunk.finished.isCompletedExceptionally()) {
             released.put(key(chunk.x, chunk.z), chunk);
             Object holder = call(map, "getUpdatingChunkIfPresent", chunk.number);
@@ -398,6 +455,9 @@ final class Dimension implements Source {
                 }
                 Object kept = fresh && ALONE.contains(Fixers.status(packed)) ? null : packed;
                 content.complete(kept);
+                if (kept == null) {
+                    return CompletableFuture.<Object>completedFuture(null); // our files have nothing of it
+                }
                 return Storage.own(storage, "store", position, (Supplier<?>) () -> kept);
             } catch (Throwable e) {
                 content.completeExceptionally(e);

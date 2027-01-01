@@ -3,7 +3,10 @@ package entities
 import (
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // The sides are those of the official servers. They do not depend on how a minecart came to look where it looks.
@@ -19,6 +22,39 @@ func TestSidesOfCartsThatRoll(t *testing.T) {
 			near(t, "yaw", float64(cart.Body.Rot.Yaw), 0)
 			b.Dismount(cow)
 			near(t, "side", cow.Body.Pos.Z, 0.5+c.side)
+			b.cleared()
+		}
+	})
+}
+
+// TestHowLowTheySit compares with the heights on Paper 1.21.11 and 26.4.1.
+func TestHowLowTheySit(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			rider  string
+			scale  float64
+			on     string
+			height float64
+		}{
+			{"spider", 1, "minecart", -0.125}, {"spider", 1, "pig", 0.5562}, {"spider", 1, "horse", 1.1313}, {"spider", 1, "camel", 2}, {"spider", 2, "camel", 1.375},
+			{"spider", 2, "minecart", -0.4375}, {"spider", 0.5, "minecart", 0.1875}, {"cave_spider", 1, "minecart", 0.1875}, {"cave_spider", 2, "minecart", -0.25},
+			{"villager", 1, "minecart", 0}, {"villager", 2, "minecart", 0}, {"wandering_trader", 1, "minecart", 0}, {"villager", 1, "oak_boat", 0.1875}, {"pig", 1, "minecart", 0.1875},
+		} {
+			if b.Types.ID(key.MC(c.rider)) == registry.None || b.Types.ID(key.MC(c.on)) == registry.None {
+				continue
+			}
+			v, rider := b.lay(t, c.on, 0.5, 64, 0.5), b.lay(t, c.rider, 0.5, 64, 0.5)
+			for _, e := range []*entity.Entity{v, rider} {
+				if m, ok := e.Logic.(*Mob); ok {
+					m.Still = true
+				}
+			}
+			rider.Logic.(*Mob).SetBase(b.known.scale, c.scale)
+			b.pass(1)
+			if rider.Vehicle != v.ID {
+				equal(t, c.rider+" rides on "+c.on, b.Seat(rider, v), true)
+			}
+			near(t, c.rider+" on "+c.on, rider.Body.Pos.Y-v.Body.Pos.Y, c.height)
 			b.cleared()
 		}
 	})

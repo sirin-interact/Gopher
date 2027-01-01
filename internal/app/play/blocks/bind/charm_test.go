@@ -176,7 +176,9 @@ func TestEnchantmentsOfDatapacks(t *testing.T) {
 			for _, c := range []struct{ tool, block string }{{"diamond_pickaxe", "infested_stone"}, {"diamond_pickaxe", "ice"}, {"diamond_pickaxe", "decorated_pot"}, {"diamond_axe", "bee_nest"}} {
 				s.clean()
 				s.put(at, "air")
-				s.put(at, c.block)
+				if s.put(at, c.block); c.block == "decorated_pot" {
+					s.lay(s.made(c.block, "", 1)) // one of a command has no bricks
+				}
 				w.silverfish, w.stings = 0, 0
 				s.me.SetHeld(false, with(c.tool, spell, 1))
 				s.dig(at)

@@ -87,6 +87,8 @@ type session struct {
 	out   chan net.Buffers
 	tail  *tail
 	last  time.Duration // for ending by itself
+	since time.Time     // when it was started
+	lacks int           // how many runs in a row before this one ended for lack of memory
 
 	mu      sync.Mutex
 	err     error // why it ended
@@ -106,7 +108,7 @@ type session struct {
 }
 
 func newSession(last time.Duration) *session {
-	return &session{ready: make(chan struct{}), ended: make(chan struct{}), out: make(chan net.Buffers), waiting: map[uint32]question{}, tail: &tail{}, last: last}
+	return &session{ready: make(chan struct{}), ended: make(chan struct{}), out: make(chan net.Buffers), waiting: map[uint32]question{}, tail: &tail{}, last: last, since: time.Now()}
 }
 
 func (s *session) over() bool {

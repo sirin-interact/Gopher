@@ -38,6 +38,9 @@ type Flat struct {
 
 var _ port.Generator = (*Flat)(nil)
 
+// Biome is the one that all of the land has.
+func (f *Flat) Biome() registry.ID { return f.biome }
+
 // flatSettings has the names of generator-settings and of the generator in the saved world.
 type flatSettings struct {
 	Layers     []flatLayer `json:"layers"`

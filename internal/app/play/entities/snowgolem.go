@@ -62,6 +62,8 @@ func (x *SnowGolem) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *SnowGolem) save(_ *Entities, c *nbt.Compound) { c.PutBool("Pumpkin", x.Pumpkin) }
 
+func (x *SnowGolem) rereads(_ *Entities, fresh nature) { x.Pumpkin = fresh.(*SnowGolem).Pumpkin }
+
 func (x *SnowGolem) show(s *Entities, e *entity.Entity) {
 	bits := int8(0)
 	if x.Pumpkin {

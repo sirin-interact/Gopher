@@ -76,7 +76,11 @@ func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // hits is strikes of somebody whose arm nobody sees moving, such as those that bite. A mob that has fallen by d.n blocks may smash.
 func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r := s.roomOf(e)
-	if o := r.ents.ByID(d.other); !s.blows(r, e, m, o, float64(d.n)) && d.n > 0 && s.still(r, e, m) {
+	o := r.ents.ByID(d.other)
+	if _, cube := m.Nature.(*Slime); cube && s.Mates(o, e) {
+		return
+	}
+	if !s.blows(r, e, m, o, float64(d.n)) && d.n > 0 && s.still(r, e, m) {
 		edit(e, func(b *entity.Body) { b.Vel.Y = d.at.Y }) // it falls on
 		m.cushion = nil
 	}
@@ -115,10 +119,17 @@ func (s *Entities) blows(r *room, e *entity.Entity, m *Mob, o *entity.Entity, fa
 	return smash
 }
 
+// LetHit lets a mob hit somebody at any distance with what it holds.
+func (s *Entities) LetHit(e, o *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		s.blows(s.roomOf(e), e, m, o, 0)
+	}
+}
+
 // kindles sets the victim of a burning being on fire.
 func kindles(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
 	if harm := s.adversity(s.Level(e), blockAt(e.Body.Pos)); m.Fire > 0 && m.Gear[MainHand].Count <= 0 && s.rand.Float32() < harm*0.3 {
-		s.Ignite(victim, 2*int32(harm)*perSecond)
+		s.IgniteBy(victim, 2*int32(harm)*perSecond, Spark{By: e})
 	}
 }
 
@@ -328,7 +339,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case x.crit:
 		s.play(p.Entity, "minecraft:entity.player.attack.crit", 1, 1, true)
 		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.CriticalHit})
-	case x.smash:
 	case x.strong:
 		s.play(p.Entity, "minecraft:entity.player.attack.strong", 1, 1, true)
 	default:

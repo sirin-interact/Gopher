@@ -106,13 +106,9 @@ func (x *CopperGolem) save(_ *Entities, c *nbt.Compound) {
 	c.Put("weather_state", copperGolemWeathers[x.Weather]).Put("next_weather_age", x.Older)
 }
 
-// renewed lets it finish what it does at a chest, which nobody else would shut.
-func (x *CopperGolem) renewed(_ *Entities, was nature) nature {
-	if old, ok := was.(*CopperGolem); ok {
-		old.Weather, old.Older = x.Weather, x.Older
-		return old
-	}
-	return x
+func (x *CopperGolem) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*CopperGolem)
+	x.Weather, x.Older = f.Weather, f.Older
 }
 
 func (x *CopperGolem) show(s *Entities, e *entity.Entity) {
@@ -273,6 +269,7 @@ func copperGolemTouched(s *Entities, c *click) (done, swings bool) {
 		s.noise(c.e, noise.Action)
 	case s.isItem(c.st, "minecraft:honeycomb") && x.Older != copperGolemWaxed && s.takeOne(c):
 		x.Older = copperGolemWaxed
+		s.waves(c.p, c.slot)
 		if _, ok := s.data.LevelEvents[copperGolemWaxHeard]; ok {
 			s.happen(s.Level(c.e), blockAt(c.e.Body.Pos), copperGolemWaxHeard, 0)
 		} else {
@@ -284,7 +281,8 @@ func copperGolemTouched(s *Entities, c *click) (done, swings bool) {
 		} else {
 			x.Weather--
 			x.show(s, c.e)
-			s.copperGolemPolished(c.e, "item.axe.scrape", "PARTICLES_SCRAPE")
+			s.farmTells(c.e, "minecraft:item.axe.scrape", 1, 1)
+			s.happen(s.Level(c.e), blockAt(c.e.Body.Pos), "PARTICLES_SCRAPE", 0)
 		}
 		x.Older = copperGolemUnset
 		s.blunt(c.p, c.slot, c.st, 1)

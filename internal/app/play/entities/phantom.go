@@ -94,6 +94,11 @@ func (x *Phantom) save(_ *Entities, c *nbt.Compound) {
 	skyNote(c, "anchor_pos", x.Anchor, x.anchored)
 }
 
+func (x *Phantom) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Phantom)
+	x.Size, x.Anchor, x.anchored = f.Size, f.Anchor, f.anchored
+}
+
 func (x *Phantom) show(s *Entities, e *entity.Entity) {
 	s.hint(e, "Phantom", "ID_SIZE", x.Size, int32(0))
 }

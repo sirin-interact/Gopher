@@ -261,6 +261,10 @@ func TestKilledUnderLoad(t *testing.T) {
 			l.quietAfterCrash()
 		}
 		l.next += 1000
+		held := random.IntN(2) == 0 // as if an owner were copying the world
+		if held {
+			l.command("minecraft:save-off")
+		}
 		l.crowd(bots, 50)
 		for until, last := time.Now().Add(time.Duration(2+random.IntN(14))*time.Second), time.Now(); time.Now().Before(until); time.Sleep(time.Duration(random.IntN(40)) * time.Millisecond) {
 			l.write(random)
@@ -282,7 +286,7 @@ func TestKilledUnderLoad(t *testing.T) {
 		<-l.ended
 		clerk.Close()
 		chunks := checkRegions(t, dir)
-		t.Logf("round %d (way %d): up after %v, %d chunks, %d travellers lost so far", round, how, up.Round(time.Millisecond), chunks, lost)
+		t.Logf("round %d (way %d, save-off %v): up after %v, %d chunks, %d travellers lost so far", round, how, held, up.Round(time.Millisecond), chunks, lost)
 		if t.Failed() {
 			return
 		}

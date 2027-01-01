@@ -38,6 +38,8 @@ final class JarScan {
     private static final String ACCOUNTS = "com/mojang/authlib/";
     private static final String CRAFT_ENTITY = "org/bukkit/craftbukkit/entity/Craft";
     private static final String CRAFT = "org/bukkit/craftbukkit/";
+    private static final String JAVA = "java/";
+    private static final String API = "org/bukkit/";
     /** How the constructors begin that take the official entity. */
     private static final String VIEW = "(L" + CRAFT + "CraftServer;L" + INTERNALS;
     /** The class behind item meta. Builders of items look it up by this part of its name. */
@@ -64,12 +66,18 @@ final class JarScan {
     final Map<String, Set<String>> handles = new HashMap<>();
     /** The descriptors of the constructors that subclasses in the plugin call, by the class behind the kind of entity. */
     final Map<String, Set<String>> views = new HashMap<>();
+    /** The classes of the plugin with others than Object above them. */
+    private final Map<String, Child> children = new HashMap<>();
+    /** What the classes of the plugin use of other ones that may be such children, by the owner. */
+    private final Map<String, Set<String>> uses = new HashMap<>();
     private final Path file;
     private boolean linked;
     /** Whether it looks internals up by their names. */
     private boolean looking;
     /** Whether it names internals like Spigot does. */
     private boolean foreign;
+
+    private record Child(String parent, Set<String> declared) {}
 
     /** Reads only the name. */
     private JarScan(Path file, JarFile jar) throws IOException {
@@ -146,6 +154,24 @@ final class JarScan {
                 }
             }
         }
+        if (linked) {
+            uses.forEach(this::addInherited);
+        }
+        children.clear();
+        uses.clear();
+    }
+
+    /** A class may also call what another class of the plugin has from an official one above it. */
+    private void addInherited(String owner, Set<String> members) {
+        Set<String> seen = new HashSet<>(); // broken plugins have circles
+        String type = owner;
+        for (Child child = children.get(type); child != null && seen.add(type); child = children.get(type)) {
+            members.removeAll(child.declared);
+            type = child.parent;
+        }
+        if (type.startsWith(INTERNALS)) {
+            calls.addAll(members);
+        }
     }
 
     /** Some plugins carry their real self as a jar, which they load on their own. */
@@ -173,7 +199,8 @@ final class JarScan {
     private void read(ByteBuffer in) {
         int[] offsets = ConstantOffsets.of(in);
         int self = offsets[offsets.length - 1] + 2;
-        boolean isChild = !text(in, offsets, offset(in, offsets, self + 2) + 1).equals("java/lang/Object");
+        String parent = text(in, offsets, offset(in, offsets, self + 2) + 1);
+        boolean isChild = !parent.equals("java/lang/Object");
         Set<String> inherited = new HashSet<>();
         for (int i = 1; i < offsets.length; i++) {
             int at = offsets[i];
@@ -205,14 +232,21 @@ final class JarScan {
                         } else if (descriptor.startsWith(VIEW) && text(in, offsets, type + 1).equals(ConstantDescs.INIT_NAME)) {
                             views.computeIfAbsent((Relinker.isView(name) ? Relinker.wholeView(name) : name).replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
                         }
+                    } else if (!name.startsWith(JAVA) && !name.startsWith(API)) {
+                        int type = offset(in, offsets, at + 3);
+                        uses.computeIfAbsent(name, ignored -> new HashSet<>()).add(text(in, offsets, type + 1) + text(in, offsets, type + 3));
                     }
                 }
                 default -> { }
             }
         }
-        if (linked && !inherited.isEmpty()) {
-            inherited.removeAll(declared(in, offsets));
-            calls.addAll(inherited);
+        if (isChild && !parent.startsWith(JAVA)) {
+            Set<String> declared = declared(in, offsets);
+            children.put(text(in, offsets, offset(in, offsets, self) + 1), new Child(parent, declared));
+            inherited.removeAll(declared);
+            if (linked) {
+                calls.addAll(inherited);
+            }
         }
     }
 

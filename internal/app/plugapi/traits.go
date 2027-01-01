@@ -306,10 +306,8 @@ func (a *API) companion(e *entity.Entity, n Num) int32 {
 	if n != NumKiller {
 		return nobody
 	}
-	if by := level.Ents.ByID(l.Attacker()); by != nil {
-		if _, ok := by.Logic.(*entities.Player); ok {
-			return idOf(by)
-		}
+	if by := a.game.Entities.Credited(e); by != e { // nobody gets a kill for its own death
+		return idOf(by)
 	}
 	return nobody
 }

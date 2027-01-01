@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -126,6 +127,87 @@ func TestRelativeTeleportSendsOffsets(t *testing.T) {
 	}
 	if b := c.Body(); b.Body.Pos.X != 10 || b.Next.Pos != b.Body.Pos || b.Body.Rot.Yaw != 40 {
 		t.Errorf("the body is at %+v", b.Body)
+	}
+}
+
+// TestClientsKeepTheirSpeedInPortals compares with what the official servers tell clients behind each kind of portal.
+func TestClientsKeepTheirSpeedInPortals(t *testing.T) {
+	for _, x := range []struct {
+		cause, to string
+		relative  int32
+		rot       geom.Rot
+	}{
+		{"NETHER_PORTAL", "minecraft:the_nether", 504, geom.Rot{Yaw: 60}},
+		{"END_GATEWAY", "minecraft:overworld", 504, geom.Rot{Yaw: 60}},
+		{"END_PORTAL", "minecraft:the_end", 496, geom.Rot{Yaw: 90}},
+		{"END_PORTAL", "minecraft:the_nether", 0, geom.Rot{Yaw: 90, Pitch: 10}},
+		{"COMMAND", "minecraft:the_nether", 0, geom.Rot{Yaw: 90, Pitch: 10}},
+	} {
+		r := newRig(t, nil)
+		c, to := r.ready("Steve"), r.game.level
+		if x.to != "minecraft:overworld" {
+			r.game.nether = r.addLevel(key.Key(x.to))
+			to = r.game.nether
+		}
+		c.Body().Body.Rot = geom.Rot{Yaw: 30, Pitch: 10}
+		c.Teleport(Place{Level: to, Pos: geom.Vec3{X: 1, Y: 70, Z: 2}, Rot: geom.Rot{Yaw: 90, Pitch: 10}}, x.cause)
+		sent := pick[*out.Position](c.read())
+		if len(sent) != 1 || sent[0].Pos != (geom.Vec3{X: 1, Y: 70, Z: 2}) || sent[0].Rot != x.rot || sent[0].Relative != x.relative {
+			t.Errorf("%s to %s: %+v", x.cause, x.to, sent)
+		}
+		if b := c.Body(); b.Body.Pos.X != 1 || b.Body.Rot != (geom.Rot{Yaw: 90, Pitch: 10}) || c.Level() != to {
+			t.Errorf("%s: the body is at %+v", x.cause, b.Body)
+		}
+	}
+}
+
+// TestPearlsKeepWhereOneLooks counts on what the official servers send when a pearl lands, in the same world and in another one.
+func TestPearlsKeepWhereOneLooks(t *testing.T) {
+	for protocol, want := range map[int32]int32{protocol26_3 - 1: 504, protocol26_3: 24} {
+		r := newRig(t, func(o *Options) { o.Data.Version.Protocol = protocol })
+		c := r.ready("Steve")
+		r.game.nether = r.addLevel("minecraft:the_nether")
+		for _, to := range []*tick.Level{r.game.level, r.game.nether} {
+			c.Teleport(Place{Level: to, Pos: geom.Vec3{X: 1, Y: 70, Z: 2}, Rot: c.Body().Body.Rot}, "ENDER_PEARL")
+			sent := pick[*out.Position](c.read())
+			if len(sent) != 1 || sent[0].Pos != (geom.Vec3{X: 1, Y: 70, Z: 2}) || sent[0].Rot != (geom.Rot{}) || sent[0].Relative != want {
+				t.Errorf("protocol %d: %+v, want %d", protocol, sent, want)
+			}
+		}
+	}
+}
+
+// TestPlacesInOtherWorldsAreWhole lets a plugin send somebody by offsets, which mean nothing to a client in a new world.
+func TestPlacesInOtherWorldsAreWhole(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	r.game.nether = r.addLevel("minecraft:the_nether")
+	c.Teleport(Place{Level: r.game.nether, Pos: geom.Vec3{X: 1, Y: 70, Z: 2}, Relative: AllRelative}, "PLUGIN")
+	sent := pick[*out.Position](c.read())
+	if len(sent) != 1 || sent[0].Pos != (geom.Vec3{X: 1, Y: 70, Z: 2}) || sent[0].Relative != 504 {
+		t.Errorf("sent %+v", sent)
+	}
+}
+
+// TestAnswersToTeleportsLiftNobody sends what clients of 1.21.11 answer: their place, as if they were in the air.
+func TestAnswersToTeleportsLiftNobody(t *testing.T) {
+	for height, want := range map[float64]bool{floor: true, floor + 3: false} {
+		r := newRig(t, nil)
+		c := r.ready("Steve")
+		at := geom.Vec3{X: 5.5, Y: height, Z: 8}
+		c.Body().Body.OnGround = true
+		c.Teleport(Place{Pos: at}, "COMMAND")
+		c.push(in.TeleportDone{ID: c.walk.last, Pos: at})
+		c.push(in.Move{Pos: at, HasPos: true, HasRot: true}, in.TickEnd{})
+		r.step()
+		if c.walk.pending != 0 || c.Body().Body.OnGround != want {
+			t.Errorf("at %v: waits for %d, on the ground %v", height, c.walk.pending, c.Body().Body.OnGround)
+		}
+		c.push(in.Move{Pos: at, HasPos: true}, in.TickEnd{}) // any other time it means what it says
+		r.step()
+		if c.Body().Body.OnGround {
+			t.Errorf("at %v: on the ground although the client is not", height)
+		}
 	}
 }
 

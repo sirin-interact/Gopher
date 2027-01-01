@@ -195,6 +195,7 @@ func TestHivesAreKept(t *testing.T) {
 func TestDoorsOfHives(t *testing.T) {
 	eachHive(t, func(t *testing.T, s *scene, at pos) {
 		p, front, side := s.player(), block.Next(at, geom.North), block.Next(at, geom.East)
+		s.raw(block.Next(front, geom.Down), "stone") // for the carpet
 		for before, door := range map[string]pos{"air": front, "cobweb": front, "stone": at, "white_carpet": at} {
 			for what, do := range map[string]func(){
 				"robbed": func() { p.hold("shears", 1); p.click(at, geom.South) }, "broken": func() { s.b.breakBy(p, at) }, "beside a fire": func() { s.put(side, "fire") },

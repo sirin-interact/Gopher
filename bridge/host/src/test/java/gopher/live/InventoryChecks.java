@@ -184,7 +184,7 @@ final class InventoryChecks {
         } finally {
             HandlerList.unregisterAll(listener);
         }
-        same(List.of("quit", "DISCONNECT CRAFTING"), heard);
+        same(List.of("quit", "UNLOADED CRAFTING"), heard);
         holds(paula.getInventory().isEmpty(), "the stones do not come back");
         holds(!bar.viewers().iterator().hasNext(), "nobody is there to see the bar");
     }

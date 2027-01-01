@@ -296,6 +296,31 @@ func TestBlockEntityFollowsItsBlock(t *testing.T) {
 	}
 }
 
+type blank bool
+
+func (blank) ClientData() *nbt.Compound { return nil }
+func (b blank) Shown() bool             { return bool(b) }
+
+func TestNewBlocksWithoutDataAreTold(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	for x, shown := range []blank{true, false} {
+		at := geom.BlockPos{X: int32(x), Y: 2, Z: 3}
+		l.Blocks.Set(at, 5)
+		l.Blocks.Column(geom.ChunkPos{}).PutEntity(&world.BlockEntity{Pos: at, Type: 7, Data: shown})
+	}
+	r.step()
+	if len(c.other) != 1 {
+		t.Fatalf("got %d messages", len(c.other))
+	}
+	if m := c.other[0].(*out.BlockEntityData); m.Pos.X != 0 || m.Type != 7 || m.Data == nil || m.Data.(*nbt.Compound).Len() != 0 {
+		t.Errorf("got %+v", m)
+	}
+}
+
 // TestDataOfANewBlockComesOnce has a plugin that places a sign and writes on it at once.
 func TestDataOfANewBlockComesOnce(t *testing.T) {
 	r := newRig(t, 1, nil)

@@ -197,7 +197,6 @@ func TestBodiesSlideDownHoney(t *testing.T) {
 	})
 }
 
-// Whoever gives them new data takes their logic away.
 func TestBodiesGoOnWithNewData(t *testing.T) {
 	s := newScene(t).floor()
 	s.put(p3(0, 12, 0), "sand")
@@ -208,9 +207,8 @@ func TestBodiesGoOnWithNewData(t *testing.T) {
 		t.Fatalf("%d bodies", len(s.l.bodies))
 	}
 	for _, e := range s.l.bodies {
-		renew(e)
-		if e.Type == s.b.known.primed {
-			e.Extra.Put("fuse", int16(10))
+		if renew(e); e.Type == s.b.known.primed {
+			renew(e, "fuse", int16(10))
 		}
 	}
 	s.run(9)
@@ -229,10 +227,54 @@ func TestBodiesGoOnWithNewData(t *testing.T) {
 }
 
 // renew gives an entity its own data again, like a command does.
-func renew(e being) {
-	e.Extra = nbt.NewCompound()
-	e.Logic.(interface{ Save(*nbt.Compound) }).Save(e.Extra)
-	e.Logic = nil
+func renew(e being, more ...any) {
+	saved := nbt.NewCompound()
+	e.Logic.(interface{ Save(*nbt.Compound) }).Save(saved)
+	for i := 0; i < len(more); i += 2 {
+		saved.Put(more[i].(string), more[i+1])
+	}
+	e.Logic.(interface{ Reread(*nbt.Compound) }).Reread(saved)
+}
+
+// TestWrittenBodiesGoOn has a plugin that writes the data of what falls in every tick. It hangs in a cobweb all the same, TNT knows that it came through
+// a portal, and an ominous item falls in time.
+func TestWrittenBodiesGoOn(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:cobweb") == registry.None {
+			t.Skip("no cobwebs")
+		}
+		for _, written := range []bool{false, true} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			for x := range int32(2) {
+				s.fill(p3(x, 3, 0), p3(x, 4, 0), "cobweb")
+			}
+			at := func(x float64) geom.Vec3 { return geom.Vec3{X: x + 0.5, Y: 4.5, Z: 0.5} }
+			sand := s.crowd.Spawn(nil, s.b.known.falling, at(0), geom.Vec3{}, &Falling{State: s.state("sand"), Ticks: 1})
+			tnt := s.crowd.Spawn(nil, s.b.known.primed, at(1), geom.Vec3{}, &Primed{Fuse: 60, State: s.b.known.tnt})
+			omen := s.crowd.Spawn(nil, s.b.known.omen, at(2), geom.Vec3{}, &Omen{After: 20, trial: true})
+			for _, e := range []being{sand, tnt, omen} {
+				s.b.Track(s.l.Level, e)
+			}
+			tnt.Logic.(*Primed).Travels()
+			for range 30 {
+				for _, e := range []being{sand, tnt, omen} {
+					if written && e.Removed == entity.Alive {
+						renew(e)
+					}
+				}
+				s.run(1)
+			}
+			if sand.Body.Pos.Y < 4 || tnt.Body.Pos.Y < 4 {
+				t.Errorf("written %v: sand falls through cobwebs to %.3f and TNT to %.3f", written, sand.Body.Pos.Y, tnt.Body.Pos.Y)
+			}
+			if p := tnt.Logic.(*Primed); !p.passed || p.Fuse != 30 {
+				t.Errorf("written %v: TNT has a fuse of %d ticks and came through a portal: %v", written, p.Fuse, p.passed)
+			}
+			if omen.Removed == entity.Alive || !omen.Logic.(*Omen).trial {
+				t.Errorf("written %v: an item of a trial still hangs in the air", written)
+			}
+		}
+	})
 }
 
 // A plugin gives it a yield, and a command another power later.
@@ -246,8 +288,7 @@ func TestLastPowerOfTntCounts(t *testing.T) {
 		power float32
 	}{{"yield", 6}, {"explosion_power", 1}, {"yield", 2}} {
 		e.Logic.(*Primed).Save(e.Extra)
-		e.Extra.Put(x.name, x.power)
-		e.Logic = nil
+		e.Logic.(*Primed).Reread(e.Extra.Put(x.name, x.power))
 		s.run(1)
 		if got := e.Logic.(*Primed).Power; got != x.power {
 			t.Errorf("power %v with the %s %v", got, x.name, x.power)
@@ -300,6 +341,23 @@ func TestAnvilWithNewDataHurtsAsMuch(t *testing.T) {
 	if with, without := hurt(true), hurt(false); with != without || with < 8 {
 		t.Errorf("it hurts with %v, without new data with %v", with, without)
 	}
+}
+
+// TestAnvilsHurtFromEveryHeight rests on the answers of Paper 1.21.11 and 26.1.2, where the errors of rounding are the same at every place. In newer
+// versions they depend on the height of the ground.
+func TestAnvilsHurtFromEveryHeight(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for i, want := range []float32{2, 4, 6, 8, 10, 12, 16, 16, 18, 22, 24, 26, 28} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+			s.put(p3(0, int32(i)+3, 0), "anvil")
+			s.run(60)
+			got, whole := s.crowd.hurt["minecraft:falling_anvil"], float32(2*i+2)
+			if d.Version.Protocol < fallsExactly && got != want || got != whole && got != whole+2 {
+				t.Errorf("an anvil from %d blocks hurts with %v, want %v", i+2, got, want)
+			}
+		}
+	})
 }
 
 // Clients are told what falls even where nothing moves.
@@ -615,6 +673,36 @@ func TestFire(t *testing.T) {
 	s.expect(p3(5, 1, 5), "soul_fire")
 }
 
+// Nobody is told that a fire grows older.
+func TestFireAgesInSilence(t *testing.T) {
+	s := newScene(t).floor()
+	p := p3(0, 1, 0)
+	s.put(p3(0, 0, 0), "netherrack")
+	s.put(p, "fire")
+	steps, age := 0, 0
+	s.until(5000, "an old fire", func() bool {
+		s.l.world.ClearChanges()
+		if now := s.b.table.Get(s.l.get(p), block.Age); now != age {
+			age = now
+			steps++
+		}
+		return age == 15
+	})
+	if got := s.news.hushed; len(got) != steps || slices.ContainsFunc(got, func(at pos) bool { return at != p }) {
+		t.Errorf("%d of %d steps are kept from clients", len(got), steps)
+	}
+
+	s.news.hushed = nil
+	for range 50 {
+		s.put(p, "air")
+		s.put(p, "fire")
+		tickFire(s.l, p, s.l.get(p))
+	}
+	if len(s.news.hushed) > 0 {
+		t.Error("clients are not told of a fire that ages in its first tick")
+	}
+}
+
 // Fire of an explosion does not need a block that breaks.
 func TestExplosionsLeaveFireInTheAir(t *testing.T) {
 	for _, c := range []struct {
@@ -626,7 +714,7 @@ func TestExplosionsLeaveFireInTheAir(t *testing.T) {
 		{"on barriers", "barrier", Explosion{Fire: true}, 0, 0},
 		{"gust", "bedrock", Explosion{Fire: true, Works: true}, 250, 350},
 		{"without fire", "bedrock", Explosion{}, 0, 0},
-		{"of a mob that may not grief", "bedrock", Explosion{Fire: true, Spares: true}, 0, 0},
+		{"that breaks nothing", "bedrock", Explosion{Fire: true, Spares: true}, 250, 350},
 	} {
 		s := newScene(t)
 		s.fill(p3(-8, 0, -8), p3(8, 0, 8), c.ground)
@@ -894,10 +982,11 @@ func (e *endless) Updating(at Place, _ geom.BlockPos) bool {
 // shield saves the blocks from every explosion.
 type shield struct {
 	Quiet
-	blocks int
+	blocks, asked int
 }
 
 func (h *shield) Exploding(b *Blast) bool {
+	h.asked++
 	h.blocks = len(b.Blocks)
 	for _, p := range b.Blocks {
 		if s, _ := b.Level.Blocks.Get(p); s == block.Air {
@@ -919,6 +1008,17 @@ func TestForbiddenExplosionStillHurts(t *testing.T) {
 	if h.blocks <= 0 {
 		t.Errorf("the listener heard of %d blocks", h.blocks)
 	}
+}
+
+// TestNobodyIsAskedAboutExplosionsThatBreakNothing, as on Paper, where mobs may not grief.
+func TestNobodyIsAskedAboutExplosionsThatBreakNothing(t *testing.T) {
+	h := &shield{}
+	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
+	s.crowd.add("cow", geom.Vec3{X: 2.5, Y: 1, Z: 0.5})
+	if !s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, Power: 4, Spares: true}) || h.asked != 0 || s.crowd.hurt["minecraft:explosion"] == 0 {
+		t.Errorf("the listener is asked %d times, the cow is hurt with %v", h.asked, s.crowd.hurt)
+	}
+	s.expect(p3(0, 0, 0), "stone")
 }
 
 func TestDropsOfExplosionsLieInHeaps(t *testing.T) {

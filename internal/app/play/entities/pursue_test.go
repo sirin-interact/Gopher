@@ -65,7 +65,8 @@ func TestFightsBegin(t *testing.T) {
 				e, m := b.put(name, 0.5, 64, 0.5)
 				calm := *m.kind
 				calm.hunts, m.kind = nil, &calm // it has only the target that it is given
-				m.mind.idle = 1000              // it does not stroll
+				calm.goals = slices.DeleteFunc(slices.Clone(calm.goals), func(g goal) bool { return g.name == "silverfish_merge_with_stone" })
+				m.mind.idle = 1000 // it does not stroll
 				b.pass(wait)
 				hits, _ := b.brawl(e, golem, 60)
 				if len(hits) == 0 {

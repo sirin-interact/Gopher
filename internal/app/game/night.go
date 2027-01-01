@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -51,8 +52,8 @@ func spoken(doc string) (text.Text, bool) {
 	return text.Text{Value: n.NBT()}, true
 }
 
-// sleep sends a player to bed. A plugin may force it, whatever speaks against that. Then the bed does not become its home. It reports
-// whether the player sleeps.
+// sleep sends a player to bed. A plugin may force it, whatever speaks against that. Who can get into the bed comes back there from now on, also when
+// it does not sleep after all. It reports whether the player sleeps.
 func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	l, find := g.entities.Level(p.Entity), g.blocks.BedAt
 	if forced {
@@ -71,8 +72,10 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	how := entities.Sleeps
 	place := g.land(l)
 	dark := place.dark()
+	spot := entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}
 	switch {
-	case forced:
+	case !p.Reaches(spot):
+		how = entities.TooFar
 	case bed.Rule.Sleep == blocks.Never, bed.Rule.Sleep == blocks.InTheDark && !place.sky.open:
 		how = entities.NotHere
 	case bed.Covered:
@@ -80,7 +83,13 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	case !bed.Rule.Sleep.Now(dark):
 		how = entities.NotNow
 	}
-	if spot := (entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}); forced {
+	if bed.Rule.Home.Now(dark) && how != entities.TooFar && how != entities.Obstructed {
+		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
+		if g.personOf(p.Entity) == nil {
+			return false
+		}
+	}
+	if forced {
 		how = g.entities.PutToBed(p, spot)
 	} else {
 		how = g.entities.GoToBed(p, spot, how)
@@ -91,9 +100,6 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	}
 	if forced && how != entities.Sleeps {
 		return false
-	}
-	if !forced && bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
-		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
 	}
 	if how != entities.Sleeps {
 		var note *text.Text
@@ -132,6 +138,9 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	}
 	g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	g.countSleepers(place)
+	if _, possible := g.enoughSleepers(place, 0); !possible && place.sky.open {
+		p.Tell(translated("sleep.not_possible"), true)
+	}
 	return true
 }
 
@@ -210,7 +219,7 @@ func (g *Game) countSleepers(l *land) {
 	}
 	l.sleepers = asleep
 	needed, possible := g.enoughSleepers(l, all)
-	if all <= 1 || !possible || !l.sky.open {
+	if all == 0 || !possible || !l.sky.open {
 		return
 	}
 	m := translated("sleep.players_sleeping", asleep, needed)
@@ -231,6 +240,7 @@ func (g *Game) endNight(l *land) {
 	for _, p := range g.people {
 		if p.bed != nil && p.bed.level == l.level {
 			g.entities.WakeUp(p.body)
+			_, l.sleepers, _ = g.awake(l) // nobody is told of it in the morning
 			g.leaveBed(p)
 		}
 	}
@@ -253,32 +263,30 @@ func (g *Game) startDay(l *land) {
 	timepiece{g, plugapi.SkipNightSkip}.SetClock(l.level, l.clock, c)
 }
 
-// home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player
-// forgets them only when they are gone.
-func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
+// home returns where a player comes back after its death, once reachHome is over, and whether there is such a place. lost says that there was one: the
+// bed or the anchor has gone, or nobody has room there.
+func (g *Game) home(p *entities.Player) (to entities.Place, ok, lost bool) {
 	home := p.Home
 	if home == nil {
-		return to, false
+		return to, false, false
 	}
 	for l := range g.all() {
 		if l.dim.Key != home.Dim || l.level == nil {
 			continue
 		}
 		if l.level.Blocks.Column(home.Pos.Chunk()) == nil {
-			return to, false
+			return to, false, false
 		}
+		to = entities.Place{Level: l.level, Rot: home.Rot}
+		charges, anchored := g.blocks.AnchorAt(l.level, home.Pos)
 		if bed, found := g.blocks.BedAt(l.level, home.Pos); found {
-			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}), Rot: home.Rot}, true
+			to.Pos, to.Rot, ok = g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: block.Add(home.Pos, bed.Foot.X-bed.Head.X, 0, bed.Foot.Z-bed.Head.Z)}, home.Rot.Yaw)
+		} else if anchored && (charges > 0 || home.Forced) {
+			to.Pos, to.Rot, ok = g.entities.BesideAnchor(l.level.Index, home.Pos)
+		} else if home.Forced {
+			to.Pos, ok = g.entities.Forced(l.level.Index, home.Pos)
 		}
-		if charges, found := g.blocks.AnchorAt(l.level, home.Pos); found && charges > 0 {
-			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: home.Pos}), Rot: home.Rot}, true
-		}
-		if home.Forced {
-			at := home.Pos.Foot()
-			return entities.Place{Level: l.level, Pos: at, Rot: home.Rot}, true
-		}
-		g.entities.SetHome(p, nil, entities.HomeIsGone)
-		break
+		return to, ok, !ok
 	}
-	return to, false
+	return to, false, false
 }

@@ -1,6 +1,7 @@
 package block
 
 import (
+	"iter"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -209,4 +210,40 @@ func Stretch(b geom.AABB, x, y, z float64) geom.AABB {
 	b.Min.Y, b.Max.Y = b.Min.Y+min(y, 0), b.Max.Y+max(y, 0)
 	b.Min.Z, b.Max.Z = b.Min.Z+min(z, 0), b.Max.Z+max(z, 0)
 	return b
+}
+
+const (
+	farthest = 64 // blocks, more than anything gets in a tick
+	skin     = 1e-5
+)
+
+// Reached returns the corners of the blocks that a box is in. To touch one is not enough.
+func Reached(b geom.AABB) (from, to geom.BlockPos) {
+	return At(geom.Vec3{X: b.Min.X + skin, Y: b.Min.Y + skin, Z: b.Min.Z + skin}), At(geom.Vec3{X: b.Max.X - skin, Y: b.Max.Y - skin, Z: b.Max.Z - skin})
+}
+
+// Along yields each block near the straight way of a box once, or none when it is too long for one tick.
+func Along(b geom.AABB, way geom.Vec3) iter.Seq[geom.BlockPos] {
+	return func(yield func(geom.BlockPos) bool) {
+		long := max(abs(way.X), abs(way.Y), abs(way.Z))
+		if !(long <= farthest) {
+			return
+		}
+		n := max(math.Ceil(long), 1)
+		x, y, z := way.X/n, way.Y/n, way.Z/n
+		was, last := geom.BlockPos{}, geom.BlockPos{X: -1} // nothing is in there
+		for i := range int(n) {
+			from, to := Reached(Stretch(Shift(b, x*float64(i), y*float64(i), z*float64(i)), x, y, z))
+			for p := from; p.Y <= to.Y; p.Y++ {
+				for p.Z = from.Z; p.Z <= to.Z; p.Z++ {
+					for p.X = from.X; p.X <= to.X; p.X++ {
+						if seen := p.X >= was.X && p.X <= last.X && p.Y >= was.Y && p.Y <= last.Y && p.Z >= was.Z && p.Z <= last.Z; !seen && !yield(p) {
+							return
+						}
+					}
+				}
+			}
+			was, last = from, to
+		}
+	}
 }

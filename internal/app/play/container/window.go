@@ -44,6 +44,7 @@ const (
 	Teleported   Reason = "TELEPORT"
 	Died         Reason = "DEATH"
 	Disconnected Reason = "DISCONNECT"
+	Unloaded     Reason = "UNLOADED" // the own inventory of who has left
 )
 
 // Listener is told what a player is about to do and can forbid it. It may change inventories and open or close windows.

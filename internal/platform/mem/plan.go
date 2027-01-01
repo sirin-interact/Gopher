@@ -76,6 +76,9 @@ func reserve(limit int64) int64 { return max(64*mib, limit*3/100) }
 // overhead is what a JVM needs besides its heap: class data, compiled code, stacks and tables of the collector.
 func overhead(heap int64) int64 { return 300*mib + heap*4/100 }
 
+// heapWithin is the heap of a JVM that takes so much as a whole.
+func heapWithin(whole int64) int64 { return (whole - 300*mib) * 100 / 104 }
+
 func wantedCore(limit int64) int64 { return min(max(limit*40/100, neededCore(limit)), 4*gib) }
 
 // neededCore leaves plugins a little more where nothing fits anyway.
@@ -87,7 +90,7 @@ func neededCore(limit int64) int64 {
 }
 
 func largestHeap(limit, core int64) int64 {
-	heap := (limit - reserve(limit) - core - 300*mib) * 100 / 104
+	heap := heapWithin(limit - reserve(limit) - core)
 	return max(heap/heapStep*heapStep, smallestHeap)
 }
 

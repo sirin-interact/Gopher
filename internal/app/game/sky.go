@@ -70,7 +70,7 @@ func next(left *int32, on *bool, while, until [2]int32, random *rand.Rand) {
 func (s *sky) turn(random *rand.Rand) {
 	if s.clear > 0 {
 		s.clear--
-		s.raining, s.thundering, s.rain, s.thunder = false, false, 0, 0
+		s.raining, s.thundering, s.rain, s.thunder = false, false, 1, 1 // so a thunderstorm follows
 		return
 	}
 	next(&s.thunder, &s.thundering, stormy, calm, random)
@@ -93,7 +93,7 @@ func (g *Game) turnWeather(l *land) {
 	}
 	wet, dark := s.wet, s.dark
 	s.wet, s.dark = towards(wet, s.raining), towards(dark, s.thundering)
-	s.darkness = darknessAt(heavens{g}.DayTime(l.level), s.wet, s.dark)
+	s.darkness = g.darkness(l.level)
 	switch {
 	case wet == 0 && s.wet > 0:
 		g.publisher.Everywhere(l.level, &out.Event{Code: eventRain})

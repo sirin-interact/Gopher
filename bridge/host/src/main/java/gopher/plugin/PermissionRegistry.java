@@ -136,6 +136,7 @@ public final class PermissionRegistry implements PermissionManager {
             subscribers = new WeakHashMap<>();
             fields.permSubs.put(key, subscribers);
         }
+        subscribers.remove(subscriber); // the object of an earlier visit equals the new one and would stay the key
         subscribers.put(subscriber, true);
     }
 

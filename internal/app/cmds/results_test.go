@@ -285,6 +285,10 @@ type places struct {
 	list *[]registry.State
 }
 
+func (p places) Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool {
+	return p.Place(l, at, command.Block{State: s}, false)
+}
+
 func (p places) Place(l *tick.Level, at geom.BlockPos, b command.Block, strict bool) bool {
 	*p.list = append(*p.list, b.State)
 	return p.editor.Place(l, at, b, strict)
@@ -301,8 +305,74 @@ func TestClonesAreNew(t *testing.T) {
 	}
 	chest, stone := list[0], list[1]
 	list = nil
-	if c.Run(c.ConsoleSource(true), "clone 1 1 1 2 1 1 1 5 1"); !slices.Equal(list, []registry.State{c.air(), chest, stone}) {
-		t.Errorf("clone places %v, not air, %v and %v", list, chest, stone)
+	if c.Run(c.ConsoleSource(true), "clone 1 1 1 2 1 1 1 5 1"); len(list) != 5 || list[0] != c.air() || list[1] != c.air() || !slices.Contains(list[2:4], chest) || !slices.Contains(list[2:4], stone) || list[4] != chest {
+		t.Errorf("clone places %v, not %v and %v on empty places", list, chest, stone)
+	}
+	list = nil
+	if c.Run(c.ConsoleSource(true), "clone 1 1 1 2 1 1 1 7 1 strict"); !slices.Equal(list, []registry.State{c.air(), chest, stone}) {
+		t.Errorf("clone strict places %v, not air, %v and %v", list, chest, stone)
+	}
+}
+
+// Measured: a copy begins with full blocks, and rails find a hold before the block that holds them is there. Blocks with data come twice.
+func TestCopiesBeginWithFullBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, _ *Commands) {
+		env, list := g.env(), []registry.State(nil)
+		env.Blocks = places{editor{g}, &list}
+		c := New(env)
+		for _, line := range []string{"1 1 1 powered_rail", "2 1 1 oak_slab[type=top]", "1 1 2 barrel", "2 1 2 stone", "1 1 3 honey_block", "2 1 3 soul_sand", "2 1 4 glass", "1 1 4 barrier"} {
+			c.Run(c.ConsoleSource(true), "setblock "+line)
+		}
+		rail, slab, barrel, stone, honey, sand, glass, solid := list[0], list[1], list[2], list[3], list[4], list[5], list[6], list[7]
+		list = nil
+		c.Run(c.ConsoleSource(true), "clone 1 1 1 2 1 4 1 5 1")
+		if want := []registry.State{solid, solid, solid, solid, solid, solid, solid, solid, solid, stone, sand, glass, barrel, rail, honey, slab, barrel}; !slices.Equal(list, want) {
+			t.Errorf("clone places %v, want %v", list, want)
+		}
+	})
+}
+
+// loose is a world in which what /clone puts down falls at once.
+type loose struct {
+	editor
+	last *command.Block
+}
+
+func (w loose) Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool {
+	w.editor.Clone(l, at, s)
+	l.Blocks.Set(at, 0)
+	return true
+}
+
+func (w loose) Place(l *tick.Level, at geom.BlockPos, b command.Block, strict bool) bool {
+	*w.last = b
+	return w.editor.Place(l, at, b, strict)
+}
+
+// Measured: a sign or banner that falls from its copy stands there again, but blank.
+func TestFallenCopiesAreBlank(t *testing.T) {
+	g := newGame()
+	env, last := g.env(), command.Block{}
+	env.Blocks = loose{editor{g}, &last}
+	c := New(env)
+	c.Run(c.ConsoleSource(true), "setblock 1 1 1 chest")
+	chest := last.State
+	for line, blank := range map[string]bool{"clone 1 1 1 1 1 1 1 5 1": true, "clone 1 1 1 1 1 1 1 7 1 strict": false} {
+		if c.Run(c.ConsoleSource(true), line); last.State != chest || (last.Data == nil) != blank {
+			t.Errorf("%s ends with %v", line, last)
+		}
+	}
+}
+
+func TestOnlyStrictClonesAreStrict(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	c.Run(c.ConsoleSource(true), "setblock 1 1 1 stone")
+	for line, want := range map[string]bool{"clone 1 1 1 1 1 1 1 5 1": false, "clone 1 1 1 1 1 1 1 7 1 strict": true} {
+		g.done = nil
+		if c.Run(c.ConsoleSource(true), line); slices.Contains(g.done, "clone") == want || slices.Contains(g.done, "notify 1 5 1") == want {
+			t.Errorf("%s: %v", line, g.done)
+		}
 	}
 }
 

@@ -60,7 +60,8 @@ type orbOrigin struct {
 // Only newly created orbs take the origin of an award. Growing an existing
 // orb increases its count without changing how it came into the world.
 func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrigin) {
-	drop := func(value int32) {
+	r := s.rooms[l.Index]
+	drop := func(value int32) bool { // false when somebody who hears of it has closed the world
 		e := s.newOrb(at, value)
 		if from.reason != "" {
 			data := nbt.NewCompound().Put("reason", from.reason)
@@ -72,20 +73,21 @@ func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrig
 			}
 			e.Extra = nbt.NewCompound().Put("Paper.ExpData", data)
 		}
-		s.enter(e, l)
+		if s.welcome(e, l, ByDefault) {
+			s.enter(e, l)
+		}
+		return s.rooms[l.Index] == r
 	}
-	r := s.rooms[l.Index]
 	if points > 0 && r.set.MergeOrbs > 0 {
-		for points += s.absorb(r, at); points > 0; points -= r.mostInOrb() {
-			drop(min(points, r.mostInOrb()))
+		for points += s.absorb(r, at); points > 0 && drop(min(points, r.mostInOrb())); points -= r.mostInOrb() {
 		}
 		return
 	}
 	for points > 0 {
 		size := orbSize(points)
 		points -= size
-		if !s.growOrb(l, at, size) {
-			drop(size)
+		if !s.growOrb(l, at, size) && !drop(size) {
+			return
 		}
 	}
 }
@@ -95,7 +97,9 @@ func (s *Entities) awardWhole(l *tick.Level, at geom.Vec3, points int32) {
 	if s.rooms[l.Index].set.MergeOrbs > 0 {
 		s.Award(l, at, points)
 	} else if points > 0 {
-		s.enter(s.newOrb(at, points), l)
+		if e := s.newOrb(at, points); s.welcome(e, l, ByDefault) {
+			s.enter(e, l)
+		}
 	}
 }
 
@@ -143,13 +147,17 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID, LostInVoid))
 	}
+	weight := orbGravity
+	if w.weightless(e) {
+		weight = 0
+	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &n.drift, &im, dst)
 	stuck := w.space.Blocked(b.Box()) || w.space.Caught(entity.Grow(b.Box(), orbTouch, orbTouch, orbTouch), e) // also at one that it lies on
 	if im.EyesWet {
 		b.Vel = geom.Vec3{X: b.Vel.X * waterDrag, Y: min(b.Vel.Y+buoyancy, floatSpeed), Z: b.Vel.Z * waterDrag}
 	} else if !stuck {
-		b.Vel.Y -= orbGravity
+		b.Vel.Y -= weight
 	}
 	if w.inLava(b.Pos) {
 		spread := func(i uint64) float64 { return float64((roll(e, i) - roll(e, i+1)) * 0.2) }
@@ -167,7 +175,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		}
 	}
 	speed := b.Vel
-	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: orbGravity, Drag: thingDrag})
+	c, ok := w.travel(b, &n.drift, &entity.Traits{Gravity: weight, Drag: thingDrag})
 	if !ok {
 		e.Next = e.Body
 		return n.grow(e, dst)

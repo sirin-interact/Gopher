@@ -50,6 +50,7 @@ const (
 func (h *Helper) start() *session {
 	s := newSession(h.farewell)
 	s.tail.to = h.o.Output
+	s.lacks = h.lacks
 	var ctx context.Context
 	ctx, s.abort = context.WithCancelCause(context.Background())
 	before := h.leaving
@@ -108,6 +109,9 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	var token [tokenSize]byte
 	rand.Read(token[:])
 	env, native := mem.Native(proc.JavaEnvironment(os.Environ()))
+	if s.lacks > 0 {
+		native = append(native, "-Dgopher.land.percent="+strconv.Itoa(100-s.lacks*100/(mostLacks+1)))
+	}
 	s.child, err = proc.Start(proc.Command{
 		Path:     r.Java,
 		Args:     append(native, args...),

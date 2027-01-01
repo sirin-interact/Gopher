@@ -26,8 +26,9 @@ func adopt[T any](to, before, now *T, names ...string) {
 }
 
 // Reconfigure takes over what the owner has changed in the files between before and now, as far as that is possible while the
-// server runs. Tick goroutine only.
-func (g *Game) Reconfigure(before, now *Options) {
+// server runs. Commands and plugins change some settings in the files, too. With noted the files have all of that, so that they decide.
+// Tick goroutine only.
+func (g *Game) Reconfigure(before, now *Options, noted bool) {
 	adopt(&g.opt, before, now, "SaveEvery", "Mode", "ForceMode", "SpawnProtection", "NoCollisions", "Unknown", "QuietConsole", "QuietRemote",
 		"Enforced", "VanillaOrders", "SilentOrders", "Books", "Obituaries", "DoublingPortals", "Hidden", "SharedTime", "Ways", "OpLevel", "VisitAll")
 	g.hide()
@@ -43,7 +44,14 @@ func (g *Game) Reconfigure(before, now *Options) {
 	}
 	was, is := before.Sessions, now.Sessions
 	is.Online = was.Online // logins work as before
-	g.sessions.Change(func(s *session.Settings) { adopt(s, &was, &is) })
+	g.sessions.Change(func(s *session.Settings) {
+		if adopt(s, &was, &is); noted {
+			s.Whitelist, s.IdleTimeout = is.Whitelist, is.IdleTimeout
+		}
+	})
+	if noted {
+		g.opt.Enforced = now.Enforced
+	}
 
 	for l := range g.all() {
 		l.settings = g.opt.World(l.dim.Key, l.name)

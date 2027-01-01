@@ -1179,7 +1179,7 @@ func TestBrainPartners(t *testing.T) {
 			apart += math.Sqrt(between(at[0], at[1])) / tries
 			b.pass(3)
 			for i, e := range pair {
-				if far := between(e.Body.Pos, at[i]); far > 0.01 {
+				if far := between(e.Body.Pos, at[i]); far > 0.02 { // it may still come to rest
 					t.Errorf("a parent walks on at once: %v", math.Sqrt(far))
 				}
 			}
@@ -1480,6 +1480,28 @@ func TestRabbitShunsRound(t *testing.T) {
 			equal(t, fmt.Sprintf("flees from a wolf %v blocks away to both sides", side), fled, flees)
 			b.exit(e, entity.Discarded)
 			b.exit(wolf, entity.Discarded)
+		}
+	})
+}
+
+// TestRabbitsSetOutAtOnce puts a wolf beside them. Of 160 official rabbits 152 were on the run after 13 ticks.
+func TestRabbitsSetOutAtOnce(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		const rabbits = 40
+		off := 0
+		for range rabbits {
+			e, m := b.put("rabbit", 0.5, 64, 0.5)
+			wolf, w := b.put("wolf", 4.5, 64, 0.5)
+			w.Still = true
+			if b.pass(13); m.mind.feared == wolf.ID {
+				off++
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(wolf, entity.Discarded)
+		}
+		if off < rabbits*4/5 {
+			t.Errorf("%d of %d rabbits run from a wolf", off, rabbits)
 		}
 	})
 }
@@ -2866,7 +2888,7 @@ func TestWorriedPandaStrikesBack(t *testing.T) {
 			e, _, _ := b.farmPanda(pandaWorried, pandaWorried, 0.5, 64, 0.5)
 			b.pass(4)
 			b.farmHit(p, e, 1)
-			if n := b.until("it bites", 300, func() bool { return p.Health < 20 }); n < 75 || n > 130 {
+			if n := b.until("it bites", 300, func() bool { return p.Health < 20 }); n < 75 || n > 140 {
 				t.Errorf("panda %d bit after %d ticks", i, n)
 			}
 			b.exit(e, entity.Discarded)

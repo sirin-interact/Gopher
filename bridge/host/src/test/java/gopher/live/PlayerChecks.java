@@ -68,6 +68,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Server;
 import org.bukkit.Statistic;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
@@ -150,6 +151,46 @@ final class PlayerChecks {
                 && heard(since, "Alice <- everybody"), "all of it");
     }
 
+    public static void permissionsGoWithThePlayer() throws InterruptedException {
+        Player player = player("Leaver");
+        player.addAttachment(Anybody.PLUGIN, "rules.own", true);
+        holds(player.hasPermission("rules.own"), "what a plugin gives");
+        core.quit(player.getEntityId());
+        holds(!player.hasPermission("rules.own"), "nothing of it is left");
+        same(false, player.isPermissionSet(Server.BROADCAST_CHANNEL_USERS));
+        same(false, Bukkit.getPluginManager().getPermissionSubscriptions(Server.BROADCAST_CHANNEL_USERS).contains(player));
+    }
+
+    /** Plugins may still hold the object of the last visit, which equals the new one. */
+    public static void whoComesBackHearsBroadcasts() throws InterruptedException {
+        Player before = player("Returner");
+        core.quit(before.getEntityId());
+        Player now = player("Returner");
+        Listener nobodyElse = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                event.disallow(PlayerLoginEvent.Result.KICK_OTHER, "here already");
+            }
+        };
+        try {
+            holds(before != now, "another object");
+            int since = core.sent().size();
+            Bukkit.broadcast(Component.text("welcome"));
+            holds(heard(since, "Returner <- welcome"), "after coming back");
+            Bukkit.getPluginManager().registerEvents(nobodyElse, Anybody.PLUGIN);
+            LiveChecks.runtime.plugins().subscriptions().refresh();
+            same(-1, core.join("Returner"));
+            since = core.sent().size();
+            Bukkit.broadcast(Component.text("still"));
+            holds(heard(since, "Returner <- still"), "after a second login was refused");
+            same(List.of(true), Bukkit.getPluginManager().getPermissionSubscriptions(Server.BROADCAST_CHANNEL_USERS).stream()
+                    .filter(before::equals).map(each -> each == now).toList());
+        } finally {
+            HandlerList.unregisterAll(nobodyElse);
+            core.quit(now.getEntityId());
+        }
+    }
+
     /** What an argument finds from the point of view of the console, or null when it complains. */
     private static Object found(ArgumentType<? extends ArgumentResolver<?>> type, String text) {
         try {
@@ -228,6 +269,9 @@ final class PlayerChecks {
         core.extras().answers.put("mend", 3);
         holds(alice.sleep(bed, true), "she sleeps");
         holds(!alice.sleep(new Location(null, 8, 64, 8), true), "a bed elsewhere");
+        fails(IllegalStateException.class, () -> alice.wakeup(false));
+        core.extras().answers.put("wake", 1);
+        alice.wakeup(false);
         same(3, alice.applyMending(10));
         int before = alice.getTotalExperience();
         alice.giveExp(10, true);
@@ -235,6 +279,15 @@ final class PlayerChecks {
         alice.giveExp(10);
         same(before + 13, alice.getTotalExperience());
         core.extras().answers.clear();
+    }
+
+    /** With the official code on board, CraftPlayer asks the stand-in. */
+    public static void playersWhoAreHereAreSavedForPlugins() {
+        for (Runnable save : List.<Runnable>of(() -> gopher.nms.StandIns.saveData(player("Alice")), Bukkit::savePlayers)) {
+            core.extras().orders.remove("save");
+            save.run();
+            holds(core.extras().orders.containsKey("save"), "saved");
+        }
     }
 
     /** The core knows whoever sends a command from outside by a number below that of the console. */
@@ -1157,7 +1210,7 @@ final class PlayerChecks {
         holds(List.of(Bukkit.getOfflinePlayers()).contains(absent), "listed");
     }
 
-    /** A bed is only named. Without one, Paper names the place where the player will stand. */
+    /** A plugin gets the place where the player would stand, or the block of the bed. There is no such place without a bed, unless it is forced. */
     public static void whereSomebodyComesBack() {
         Player alice = player("Alice");
         Location bed = new Location(world(), 10, 180, 58, 45, 0);
@@ -1165,8 +1218,10 @@ final class PlayerChecks {
         Location stands = new Location(world(), 10.5, 180.1, 58.5, 45, 0);
         same(stands, alice.getRespawnLocation());
         same(stands, alice.getBedSpawnLocation());
+        same(bed, alice.getRespawnLocation(false));
         alice.setRespawnLocation(bed, false);
-        same(bed, alice.getRespawnLocation());
+        same(null, alice.getRespawnLocation());
+        same(bed, alice.getRespawnLocation(false));
         alice.setRespawnLocation(null, true);
         same(null, alice.getRespawnLocation());
     }

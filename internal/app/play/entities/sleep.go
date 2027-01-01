@@ -14,6 +14,7 @@ const (
 	lurksSide   = 8.0
 	lurksUp     = 5.0
 	pillow      = 0.6875 // height of a sleeper above its bed
+	squeezed    = 1.1    // the same of somebody who finds no room to get up
 	DeeplyAfter = 100    // ticks until a sleeper counts for the end of the night
 )
 
@@ -35,7 +36,7 @@ func (s *Entities) GoToBed(p *Player, bed Bed, how BedResult) BedResult {
 		return NoReason
 	}
 	switch {
-	case !p.closeTo(bed.Head) && !p.closeTo(bed.Foot):
+	case !p.Reaches(bed):
 		how = TooFar
 	case how == Sleeps && p.Mode != Creative && s.lurking(s.roomOf(p.Entity), p, bed.Head):
 		how = NotSafe
@@ -48,9 +49,9 @@ func (s *Entities) PutToBed(p *Player, bed Bed) BedResult {
 	if !alive(p.Entity) || p.Dead() || p.sleeps {
 		return NoReason
 	}
-	far := !p.closeTo(bed.Head) && !p.closeTo(bed.Foot)
+	near := p.Reaches(bed)
 	how := s.tucksIn(p, bed, Sleeps)
-	if far && how == Sleeps {
+	if !near && how == Sleeps {
 		p.put = true
 	}
 	return how
@@ -74,6 +75,9 @@ func (s *Entities) tucksIn(p *Player, bed Bed, how BedResult) BedResult {
 	p.Entity.Set(s.known.sleepsAt, &bed.Head)
 	return Sleeps
 }
+
+// Reaches reports whether a bed is near enough to get into it.
+func (p *Player) Reaches(bed Bed) bool { return p.closeTo(bed.Head) || p.closeTo(bed.Foot) }
 
 func (p *Player) closeTo(b geom.BlockPos) bool {
 	at, d := p.Body.Pos, middle(b)
@@ -116,32 +120,12 @@ func (s *Entities) WakeUp(p *Player) {
 	}
 	s.setPose(p.Entity, s.known.standing)
 	r := s.roomOf(p.Entity)
-	at, rot := s.BesideBed(r.Index, bed), p.Body.Rot
+	at, rot, ok := s.BesideBed(r.Index, bed, p.Body.Rot.Yaw)
+	if !ok {
+		at, rot = middle(bed.Head), geom.Rot{Yaw: -90}
+		at.Y += squeezed
+	}
 	edit(p.Entity, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = at, geom.Vec3{}, rot })
 	r.ents.Moved(p.Entity)
 	p.put = true
-}
-
-// BesideBed finds a place next to a bed where a player can stand, or above it when there is none.
-func (s *Entities) BesideBed(level int16, bed Bed) geom.Vec3 {
-	r := s.rooms[level]
-	size, _ := s.Types.Size(s.known.player, s.known.standing, false)
-	for _, half := range [...]geom.BlockPos{bed.Head, bed.Foot} {
-		for _, turn := range [...]geom.Face{geom.East, geom.West, geom.South, geom.North} {
-			for up := int32(0); up >= -1; up-- {
-				b := beside(half, turn)
-				if b == bed.Head || b == bed.Foot {
-					continue
-				}
-				at := middle(geom.BlockPos{X: b.X, Y: b.Y + up, Z: b.Z})
-				at.Y = r.floorBelow(s, at)
-				if box := size.At(at); !math.IsInf(at.Y, -1) && math.Abs(at.Y-float64(half.Y)) <= 1 && r.space.Free(box, entity.Stance{}) && !s.flooded(r.space, box) {
-					return at
-				}
-			}
-		}
-	}
-	at := middle(bed.Head)
-	at.Y += pillow
-	return at
 }

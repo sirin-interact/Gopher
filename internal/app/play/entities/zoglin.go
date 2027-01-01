@@ -74,3 +74,4 @@ func (x *Zoglin) does(m *Mob) key.Key { return netherFights(m) }
 func (*Zoglin) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Zoglin) save(*Entities, *nbt.Compound)                 {}
 func (*Zoglin) show(*Entities, *entity.Entity)                {}
+func (*Zoglin) rereads(*Entities, nature)                     {}

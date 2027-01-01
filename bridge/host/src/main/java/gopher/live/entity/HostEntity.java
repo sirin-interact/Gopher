@@ -55,6 +55,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.SpawnCategory;
+import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
@@ -1109,6 +1110,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         if (name != null) {
             return name;
         }
+        if (this instanceof CommandMinecart) {
+            return "@";
+        }
         StringBuilder words = new StringBuilder();
         for (String word : type.getKey().getKey().split("_")) {
             words.append(words.isEmpty() ? "" : " ").append(word.substring(0, 1).toUpperCase(Locale.ROOT))
@@ -1150,9 +1154,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return new Entity.Spigot() {};
     }
 
+    /** Commands in minecarts have all rights, like those in blocks. */
     @Override
     public boolean isOp() {
-        return false;
+        return this instanceof CommandMinecart;
     }
 
     @Override

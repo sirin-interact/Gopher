@@ -226,10 +226,12 @@ func (x *Pet) rises() { x.down = false }
 // stays makes a pet that may not get up sit as if it was told to, so that its owner can call it.
 func (x *Pet) stays() { x.Sits, x.down = x.Sits || !x.alone, true }
 
-func (x *Pet) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(petOwn); ok && x.resumes(&old.own().Tame) {
-		x.down = old.own().down
+func (x *Pet) rereads(_ *Entities, fresh nature) {
+	f := fresh.(petOwn).own()
+	if !x.takes(&f.Tame) {
+		x.down = f.down
 	}
+	x.Collar = f.Collar
 }
 
 // petCalm reports whether nothing keeps a pet from sitting where it is.

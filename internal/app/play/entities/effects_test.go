@@ -298,3 +298,30 @@ func TestQuietEffectsDoNotAllocate(t *testing.T) {
 		t.Errorf("%v allocations", n)
 	}
 }
+
+// TestEffectsInDataLeaveAttributes: what they do to attributes comes from the list of those, as the game saves both.
+func TestEffectsInDataLeaveAttributes(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		effects := nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:speed").Put("amplifier", int8(4)).Put("duration", int32(100)),
+			nbt.NewCompound().Put("id", "minecraft:invisibility").Put("duration", int32(100)))
+		for _, name := range []string{"zombie", "armor_stand"} {
+			e := b.load(t, name, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, savedList, effects)
+			l := LivingOf(e)
+			usual := l.Base(b.known.speed)
+			near(t, name+" speed", l.Value(b.known.speed), usual)
+			equal(t, name+" is hidden", e.Flag(b.known.flags, flagInvisible), true)
+			b.afflict(e, "speed", 4, 200)
+			near(t, name+" given the same for longer", l.Value(b.known.speed), usual*2)
+			saved := b.Save(e)
+			saved.Delete("UUID")
+			again, err := b.Load(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			near(t, name+" loaded again", LivingOf(again).Value(b.known.speed), usual*2)
+			b.pass(210)
+			near(t, name+" in the end", l.Value(b.known.speed), usual)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}

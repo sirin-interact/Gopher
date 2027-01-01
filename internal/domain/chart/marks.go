@@ -12,6 +12,8 @@ const (
 	edge   = 63  // pixels from the middle up to which a place is on the map
 	beyond = 320 // up to which somebody is shown at the edge
 	turns  = 16
+
+	upright = 180 // degrees at which marks of banners are drawn
 )
 
 const (
@@ -106,7 +108,12 @@ func (m *Map) Walker(s *Signs, at geom.Vec3, yaw float32, now uint64) (Mark, boo
 // Fixed appends the marks of banners and frames.
 func (m *Map) Fixed(s *Signs, dst []Mark, now uint64) []Mark {
 	for _, b := range m.Banners {
-		if x, ok := m.Place(s.ID(key.Key("minecraft:banner_"+b.Color)), float64(b.At.X)+0.5, float64(b.At.Z)+0.5, 180, b.Name); ok {
+		half := 0.5
+		if b.filed {
+			half = 0
+		}
+		if x, ok := m.Place(s.ID(key.Key("minecraft:banner_"+b.Color)), float64(b.At.X)+half, float64(b.At.Z)+half, upright, b.Name); ok {
+			x.Turn = b.turn
 			dst = append(dst, x)
 		}
 	}

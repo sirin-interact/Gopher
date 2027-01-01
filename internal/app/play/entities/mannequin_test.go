@@ -292,7 +292,7 @@ func TestMannequinsRideWhilePluginsListen(t *testing.T) {
 			b.tickVehicles(nil)
 		}
 		equal(t, "it sits in the boat", e.Vehicle, boat.ID)
-		equal(t, "plugins hear that it gets in", x.takes[e.ID], true)
+		equal(t, "plugins hear that they touch", x.takes[e.ID], false)
 	})
 }
 

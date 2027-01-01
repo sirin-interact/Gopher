@@ -7,7 +7,8 @@ import (
 
 const (
 	smallestHelper = 384 * mib // makes the terrain of Minecraft, but at half the speed
-	largestHelper  = 768 * mib // enough for eight threads
+	usualHelper    = 768 * mib // enough for eight threads and land in a few places
+	largestHelper  = 3 * gib   // keeps the surroundings of 20 players who are far from each other
 
 	usualHeight = 1024 // blocks, up to which that is enough
 	mostTimes   = 3    // for the highest worlds
@@ -27,10 +28,11 @@ type Shares struct {
 // Share returns the shares of a server that may use limit bytes in total.
 func (p Plan) Share(limit int64) *Shares {
 	s := &Shares{plan: p, limit: limit}
-	s.helper = s.quarter(largestHelper)
+	s.helper = s.quarter(usualHelper)
 	if s.Cramped() {
 		s.helper = smallestHelper
 	}
+	s.helper = max(s.helper, min(heapWithin(p.Core/4)/heapStep*heapStep, largestHelper))
 	return s
 }
 
@@ -45,7 +47,7 @@ func (s *Shares) quarter(most int64) int64 {
 func (s *Shares) Tall(blocks int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	heap := s.quarter(largestHelper * int64(min(max(blocks, usualHeight), mostTimes*usualHeight)) / usualHeight / heapStep * heapStep)
+	heap := s.quarter(usualHelper * int64(min(max(blocks, usualHeight), mostTimes*usualHeight)) / usualHeight / heapStep * heapStep)
 	if heap > s.helper && s.plan.Core-whole(heap) >= smallestCore {
 		s.helper = heap
 		s.adjust()

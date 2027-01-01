@@ -147,7 +147,7 @@ func (a *API) Sending(e *entity.Entity, w *Passage, cause string) bool {
 		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: a.locOf(e), To: at(int32(w.To.Level.Index), w.To.Pos, w.To.Rot), Through: true, End: cause == entities.ThroughEnd,
-		Create: w.Create, Search: w.Search, Reach: w.Reach}
+		Create: w.Create || cause == entities.ThroughEnd, Search: w.Search, Reach: w.Reach}
 	before := x.To
 	a.bus.Fire(&x)
 	w.Create, w.Search, w.Reach = x.Create, x.Search, x.Reach

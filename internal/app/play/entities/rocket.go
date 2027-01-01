@@ -90,6 +90,9 @@ func (x *Projectile) soar(w *worker, e *entity.Entity, dst []tick.Intent) []tick
 		if dst = x.heats(w, e, &f, dst); f.noticed {
 			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 		}
+		if f.strung {
+			dst = append(dst, w.flies(e, b.Vel))
+		}
 		r.grip = f.grip
 		x.struck = x.struck[:0]
 	}

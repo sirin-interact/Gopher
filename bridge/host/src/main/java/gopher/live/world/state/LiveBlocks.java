@@ -108,9 +108,9 @@ public final class LiveBlocks implements BlockWorld {
 
     @Override
     public Compound toItem(BlockState state) {
-        HostBlockState block = (HostBlockState) state;
+        Compound inside = BlockStates.tileOf(state);
         Compound.Builder components = Compound.builder();
-        Map<String, Object> rest = new LinkedHashMap<>(block.tile() == null ? Map.of() : block.tile().entries());
+        Map<String, Object> rest = new LinkedHashMap<>(inside == null ? Map.of() : inside.entries());
         SHARED.forEach((component, key) -> components.put(component, rest.remove(key)));
         if (rest.remove(TABLE) instanceof String table) {
             components.put(LOOT, Compound.builder().put("loot_table", table).put("seed", rest.remove(SEED)).build());

@@ -148,6 +148,15 @@ func (x *Raider) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Raider) rereads(_ *Entities, fresh nature) {
+	f := fresh.(interface{ raider() *Raider }).raider()
+	if x.Raid != f.Raid {
+		x.Active, x.Led, x.Cheers, x.Dull = false, false, false, 0
+	}
+	x.Raid, x.Wave, x.Joins, x.Leads, x.Patrols, x.Goal = f.Raid, f.Wave, f.Joins, f.Leads, f.Patrols, f.Goal
+	x.held = x.held || f.held
+}
+
 func (x *Raider) show(s *Entities, e *entity.Entity) {
 	e.Switch(s.Types.Of(e.Type, "Raider", "IS_CELEBRATING"), x.Cheers)
 }

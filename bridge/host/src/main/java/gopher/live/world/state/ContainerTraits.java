@@ -67,14 +67,14 @@ public final class ContainerTraits {
             return inside;
         }
         HostInventory held = gone(self, null, false);
-        if (held == null) {
+        if (held == null && Live.onServerThread()) { // others only copy the state, which goes on showing the old items
             self.forget();
         }
+        ItemStack[] there = held == null ? new ItemStack[0] : held.getContents();
         List<Object> items = new ArrayList<>();
-        for (int i = 0; held != null && i < held.getSize(); i++) {
-            ItemStack item = held.getItem(i);
-            if (item != null && !item.isEmpty()) {
-                items.add(((Compound) FieldTable.stored(item)).with(SLOT, (byte) i));
+        for (int i = 0; i < there.length; i++) {
+            if (there[i] != null && !there[i].isEmpty()) {
+                items.add(((Compound) FieldTable.stored(there[i])).with(SLOT, (byte) i));
             }
         }
         String kind = self.kindOfTile(); // the state may be one of another block by now

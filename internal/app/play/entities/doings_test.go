@@ -266,7 +266,7 @@ func TestAskedAboutHomes(t *testing.T) {
 	client.got = nil
 	b.SetHome(p, &bed, HomeByBed)
 	b.SetHome(p, &bed, HomeByBed)
-	c.hears(t, "home by BED true", "home by BED true")
+	c.hears(t, "home by BED true", "home by BED true", "home by BED false")
 	equal(t, "messages", len(client.got), 1)
 	turned := bed
 	turned.Rot.Yaw = 90
@@ -284,6 +284,10 @@ func TestAskedAboutHomes(t *testing.T) {
 	b.SetHome(p, nil, HomeIsGone)
 	equal(t, "no home", p.Home, nil)
 	c.hears(t, "home by COMMAND false", "home by PLAYER_RESPAWN false")
+	b.SetHome(p, nil, HomeIsGone)
+	c.hears(t)
+	b.SetHome(p, nil, HomeByPlugin)
+	c.hears(t, "home by PLUGIN false")
 }
 
 func TestAskedBeforeDreams(t *testing.T) {

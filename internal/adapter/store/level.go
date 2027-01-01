@@ -386,7 +386,9 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 		}
 	}
 	i.Spawn, i.SpawnRot = spawnIn(source)
-	i.Difficulty, i.Hardcore, i.Locked = l.difficultyIn(source)
+	if i.Difficulty, i.Hardcore, i.Locked = l.difficultyIn(source); i.Hardcore {
+		i.Difficulty = hard // whatever another program has written. A single world of a plugin has its own.
+	}
 	if now := l.o.Difficulty; now != nil && !i.Hardcore && *now != i.Difficulty {
 		l.o.Log.Infof("The difficulty of the world is now %s, as the settings say, and no longer %s", difficulties[*now], difficulties[i.Difficulty])
 		i.Difficulty = *now
@@ -692,6 +694,16 @@ func (l *Level) putSaved(dim, name key.Key, data *nbt.Compound) error {
 		return fmt.Errorf("saved data %s: %w", name, err)
 	}
 	return nil
+}
+
+// IDOf returns the id of an open dimension.
+func (l *Level) IDOf(dim key.Key) ([16]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if id, ok := l.ids.id(dim); ok {
+		return id, nil
+	}
+	return [16]byte{}, ErrClosed
 }
 
 // WorldID returns the id that plugins know a dimension by. A dimension that is new gets one.

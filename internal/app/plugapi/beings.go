@@ -40,6 +40,12 @@ var damageCauses = map[key.Key]string{
 
 const vanillaPrefix = len("minecraft:")
 
+// Protocols from which on Paper does so.
+const (
+	callsContact = 776 // what hot floors and campfires do
+	namesFires   = 777 // that hurt somebody
+)
+
 // mannerCauses has those that the type of damage does not tell.
 var mannerCauses = map[entities.Manner]string{entities.Swept: "ENTITY_SWEEP_ATTACK", entities.Poisoned: "POISON", entities.Melted: "MELTING"}
 
@@ -50,8 +56,14 @@ func (a *API) causeOf(s *entities.Source) string {
 	name := a.data.Reg["minecraft:damage_type"].Key(s.Type)
 	if len(name) > vanillaPrefix {
 		cause := damageCauses[name[vanillaPrefix:]]
-		if cause == "BLOCK_EXPLOSION" && s.Direct != nil {
+		if s.Direct != nil && (cause == "BLOCK_EXPLOSION" || cause == "ENTITY_EXPLOSION") {
+			if a.data.Entities[s.Direct.Type].Key == "minecraft:tnt" {
+				return "BLOCK_EXPLOSION"
+			}
 			return "ENTITY_EXPLOSION"
+		}
+		if (cause == "HOT_FLOOR" || cause == "CAMPFIRE") && a.data.Version.Protocol >= callsContact {
+			return "CONTACT"
 		}
 		if cause != "" {
 			return cause
@@ -78,7 +90,7 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	}
 	if h.At != nil {
 		x.Block = blockAt(*h.At)
-	} else if h.Manner == entities.Touched {
+	} else if h.Manner == entities.Touched && (x.Cause != "FIRE" || b.data.Version.Protocol >= namesFires) {
 		x.Block = h.Block
 	}
 	b.bus.Fire(x)
@@ -138,12 +150,15 @@ func (b beings) Healing(e *entity.Entity, amount *float32, why entities.Heal) bo
 	return !x.Cancelled
 }
 
-func (b beings) Burning(e *entity.Entity, ticks *int32) bool {
+func (b beings) Burning(e *entity.Entity, ticks *int32, by entities.Spark) bool {
 	if !b.bus.Wants(event.KindEntityCombust) {
 		return true
 	}
 	seconds := float32(*ticks) / ticksPerSecond
-	x := event.EntityCombust{ID: idOf(e), By: nobody, Block: noBlock, Seconds: seconds}
+	x := event.EntityCombust{ID: idOf(e), By: idOf(by.By), Block: noBlock, Seconds: seconds}
+	if by.Block != nil {
+		x.Block = *by.Block
+	}
 	b.bus.Fire(&x)
 	if x.Seconds != seconds {
 		*ticks = floored(float64(x.Seconds) * ticksPerSecond)
@@ -224,9 +239,10 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 	return b.sending(e, to, cause) && b.open(to.Level)
 }
 
+// sending also comes for those who go through a portal, when it is known where they come out. Plugins have heard of the portal in Sending.
 func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || cause == entities.ThroughNether || cause == entities.ThroughEnd || !b.bus.Wants(event.KindEntityPortal) {
-		return true // plugins have heard of it in Sending
+	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
+		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Gateway: cause == entities.ThroughGateway}
 	before := x.To
@@ -245,12 +261,14 @@ func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool
 	return true
 }
 
-func (b beings) Respawning(p *entities.Player, to *entities.Place) {
+func (b beings) Respawning(p *entities.Player, to *entities.Place, lost bool) {
 	if !b.bus.Wants(event.KindPlayerRespawn) || to.Level == nil {
 		return
 	}
-	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Reason: "DEATH"}
-	x.Bed, x.Anchor = b.homeOf(p, to)
+	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Missing: lost, Reason: "DEATH"}
+	if !lost {
+		x.Bed, x.Anchor = b.homeOf(p, to)
+	}
 	b.bus.Fire(&x)
 	if l, pos, rot, err := b.place(x.At); err == nil {
 		to.Level, to.Pos, to.Rot = l, pos, rot

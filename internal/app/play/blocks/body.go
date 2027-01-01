@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Falling is the logic of a block that falls.
@@ -81,32 +83,45 @@ func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
 }
 
 func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
-	number := func(name string, fallback float64) float64 {
-		if n, ok := saved.Float64(name); ok && !math.IsNaN(n) {
-			return n
-		}
-		return fallback
-	}
-	if e.Type == b.known.omen {
-		after, _ := saved.Int64(savedOmen)
-		e.Logic = &Omen{After: after}
-		return
-	}
-	if e.Type == b.known.primed {
-		p := &Primed{
-			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.stateOr(saved, "block_state", "minecraft:tnt"),
-			table: b.table,
-		}
-		p.Fire, _ = saved.Bool("incendiary")
-		owner, _ := saved.Get("owner")
-		p.By, _ = entity.ReadUUID(owner)
+	switch e.Type {
+	case b.known.omen:
+		e.Logic = readOmen(saved)
+	case b.known.primed:
+		p := readPrimed(b.table, saved)
 		e.Logic = p
 		b.showFuse(e, p)
-		return
+	default:
+		e.Logic = readFalling(b.table, saved)
 	}
+}
+
+func decimal(saved *nbt.Compound, name string, fallback float64) float64 {
+	if n, ok := saved.Float64(name); ok && !math.IsNaN(n) {
+		return n
+	}
+	return fallback
+}
+
+func readOmen(saved *nbt.Compound) *Omen {
+	after, _ := saved.Int64(savedOmen)
+	return &Omen{After: after}
+}
+
+func readPrimed(t *block.Table, saved *nbt.Compound) *Primed {
+	p := &Primed{
+		Fuse: int32(decimal(saved, "fuse", primeFuse)), Power: float32(min(max(decimal(saved, "yield", decimal(saved, "explosion_power", blastPower)), 0), 128)),
+		State: stateOr(t, saved, "block_state", "minecraft:tnt"), table: t,
+	}
+	p.Fire, _ = saved.Bool("incendiary")
+	owner, _ := saved.Get("owner")
+	p.By, _ = entity.ReadUUID(owner)
+	return p
+}
+
+func readFalling(t *block.Table, saved *nbt.Compound) *Falling {
 	f := &Falling{
-		State: b.stateOr(saved, "BlockState", "minecraft:sand"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40)),
-		fallen: min(number("fall_distance", 0), math.MaxInt32), table: b.table,
+		State: stateOr(t, saved, "BlockState", "minecraft:sand"), Ticks: int32(decimal(saved, "Time", 0)), Hurts: float32(decimal(saved, "FallHurtAmount", 0)),
+		Most: int32(decimal(saved, "FallHurtMax", 40)), fallen: min(decimal(saved, "fall_distance", 0), math.MaxInt32), table: t,
 	}
 	f.Data, _ = saved.Compound("TileEntityData")
 	f.Never, _ = saved.Bool("CancelDrop")
@@ -114,16 +129,31 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	if drops, ok := saved.Bool("DropItem"); ok {
 		f.NoItem = !drops
 	}
-	e.Logic = f
+	return f
 }
 
 // stateOr is readState for something that is usual when nothing is said.
-func (b *Blocks) stateOr(saved *nbt.Compound, name string, usual key.Key) state {
-	if s, ok := b.table.Find(usual); ok && !saved.Has(name) {
+func stateOr(t *block.Table, saved *nbt.Compound, name string, usual key.Key) state {
+	if s, ok := t.Find(usual); ok && !saved.Has(name) {
 		return s
 	}
-	return b.readState(saved, name)
+	return readState(t, saved, name)
 }
+
+// Reread takes over data that somebody has written. What no file has stays.
+func (f *Falling) Reread(saved *nbt.Compound) {
+	now := readFalling(f.table, saved)
+	now.grip = f.grip
+	*f = *now
+}
+
+func (p *Primed) Reread(saved *nbt.Compound) {
+	now := readPrimed(p.table, saved)
+	now.passed, now.grip = p.passed, p.grip
+	*p = *now
+}
+
+func (o *Omen) Reread(saved *nbt.Compound) { o.After = readOmen(saved).After }
 
 // Save writes the logic of a falling block into the saved form of its entity.
 func (f *Falling) Save(into *nbt.Compound) {
@@ -173,7 +203,7 @@ func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
 
 // shove moves an entity against its will, as far as blocks let it. It keeps its own speed.
 func (l *level) shove(e being, way geom.Vec3) {
-	if e.Body.Size == (entity.Size{}) || e.Body.Hold != nil && l.b.env.Beings.Dislodge(e) {
+	if e.Body.Size == (entity.Size{}) || l.b.env.Beings.Dislodge(e) {
 		return
 	}
 	was, traits := e.Body, stiff
@@ -228,6 +258,8 @@ func (l *level) fall(p pos, s state) *Falling {
 	return f
 }
 
+const fallsExactly = 776 // first protocol in which the depth of a fall is not rounded in each tick
+
 const fallDelay = 2
 
 func placedFalling(l *level, p pos, s, _ state, _ bool) { l.schedule(p, s, l.kind(s).fallDelay()) }
@@ -264,9 +296,6 @@ func (b *Blocks) runBodies(*tick.Tick) {
 			if e.Removed != entity.Alive {
 				continue
 			}
-			if e.Logic == nil { // somebody gave it new data, which clients see even where nothing moves
-				b.readBody(e, e.Extra)
-			}
 			if !b.active(l.Level, block.At(e.Body.Pos).Chunk()) {
 				continue
 			}
@@ -289,7 +318,8 @@ func (l *level) runFalling(e being, f *Falling) {
 	t := l.b.table
 	f.Ticks++
 	l.drag(e)
-	was := e.Body.Pos.Y
+	from := e.Body.Pos
+	was := from.Y
 	if f.Lasts && was < float64(l.Dim.MinY-endOfFall) {
 		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
 		return
@@ -299,6 +329,7 @@ func (l *level) runFalling(e being, f *Falling) {
 		return
 	}
 	at := e.Body.Pos
+	l.b.Through(l.Level, e, from, at)
 	if f.grip = l.feel(e); e.Removed != entity.Alive || e.Body.Pos != at {
 		return
 	}
@@ -306,7 +337,11 @@ func (l *level) runFalling(e being, f *Falling) {
 		l.loseBody(e, f)
 		return
 	}
-	f.fallen += max(was-e.Body.Pos.Y, 0)
+	step := max(was-e.Body.Pos.Y, 0)
+	if l.b.data.Version.Protocol < fallsExactly {
+		step = float64(float32(step)) // which decides about a whole block
+	}
+	f.fallen += step
 	if grounded && was > e.Body.Pos.Y { // only once, for it may lie there for some ticks
 		l.noise(noise.HitGround, e.Body.Pos, e, l.get(block.Next(block.At(e.Body.Pos), geom.Down)))
 		if e.Removed != entity.Alive {
@@ -551,7 +586,11 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !c.pays() || !l.detonate(p, s, c.By.Body()) {
+	if !l.flag("minecraft:tnt_explodes") { // then it is a block like others, and the fire goes beside it
+		c.By.Send(&out.SystemChat{Text: text.Text{Value: nbt.NewCompound().Put("translate", "block.minecraft.tnt.disabled")}, ActionBar: true})
+		return passed
+	}
+	if !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !c.pays() || !l.detonate(p, s, c.By.Body()) {
 		return refused
 	}
 	spark := ByFireball

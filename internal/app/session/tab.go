@@ -189,7 +189,7 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 	if !p.spawn(KeepAttributes | KeepMetadata) {
 		return
 	}
-	p.settle()
+	p.settle(p.body.Body, 0)
 	for _, id := range [...]entity.ID{p.body.Vehicle, p.body.ID} {
 		if e := p.level.Ents.ByID(id); e != nil && len(e.Riders) > 0 {
 			m := &out.Passengers{ID: int32(id)}

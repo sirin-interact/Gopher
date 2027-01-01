@@ -113,6 +113,7 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 		longest = newerDash
 	}
 	s.dashes(v, m, shortestDash+s.rand.Int32N(longest-shortestDash+1))
+	s.waves(p, slot)
 	if s.blunt(p, slot, st, about.wear) && p.Inventory.Get(slot).Count == 0 {
 		if plain := s.data.ID(itemTypes, fishingRod); plain != registry.None {
 			p.Inventory.Set(slot, item.Stack{Item: plain, Count: 1, Patch: st.Patch}.WithCount(1))

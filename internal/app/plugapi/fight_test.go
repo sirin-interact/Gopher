@@ -110,9 +110,9 @@ func TestPluginsChangeFights(t *testing.T) {
 			if refuse = true; r.api.Sending(cow, &way, cause) {
 				t.Errorf("a cow goes with %s although a plugin forbids it", cause)
 			}
-			portals = nil
-			if to := passage.To; !beings.Teleporting(cow, &to, cause) || len(portals) != 0 {
-				t.Errorf("plugins are asked twice about %s", cause)
+			portals, refuse = nil, false
+			if to := passage.To; !beings.Teleporting(cow, &to, cause) || len(portals) != 1 || portals[0].Through || portals[0].Gateway || to.Pos.X != 77 {
+				t.Errorf("where a cow with %s comes out plugins hear of %+v", cause, portals)
 			}
 		}
 

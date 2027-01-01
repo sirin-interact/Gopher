@@ -151,7 +151,14 @@ func (t ticks) Spec() Spec {
 var ticksPerUnit = map[string]float64{"": 1, "t": 1, "s": 20, "d": 24000}
 
 func (t ticks) parse(r *Reader, _ Source) (any, *Error) {
-	amount, failure := readNumber[float64](r)
+	read := readNumber[float64]
+	if t.cuts { // the versions that do so read a number of less precision
+		read = func(r *Reader) (float64, *Error) {
+			f, failure := readNumber[float32](r)
+			return float64(f), failure
+		}
+	}
+	amount, failure := read(r)
 	if failure != nil {
 		return nil, failure
 	}

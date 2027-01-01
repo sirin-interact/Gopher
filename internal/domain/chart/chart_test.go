@@ -155,7 +155,7 @@ func TestMarks(t *testing.T) {
 	}
 
 	banner := Banner{At: geom.BlockPos{X: 10, Y: 64, Z: 10}, Color: "red", Name: "Home"}
-	if !m.SetBanner(banner) || len(m.Fixed(s, nil, 0)) != 1 {
+	if !m.SetBanner(banner, 0) || len(m.Fixed(s, nil, 0)) != 1 {
 		t.Error("the banner is not on the map")
 	}
 	if m.SetFrame(Frame{At: geom.BlockPos{X: -5}, Turn: 180, Entity: 1}); len(m.Fixed(s, nil, 0)) != 2 {
@@ -165,31 +165,33 @@ func TestMarks(t *testing.T) {
 	if m.SetFrame(Frame{At: geom.BlockPos{X: -5}, Turn: 180, Entity: 2}) || m.Edition != edition || m.Frames[0].Entity != 2 {
 		t.Error("the same frame with another number changes the map")
 	}
-	if !m.SetBanner(banner) || !m.DropFrame(geom.BlockPos{X: -5}) || len(m.Fixed(s, nil, 0)) != 0 {
+	if !m.SetBanner(banner, 0) || !m.DropFrame(geom.BlockPos{X: -5}) || len(m.Fixed(s, nil, 0)) != 0 {
 		t.Error("the marks stay")
 	}
-	if m.SetBanner(Banner{At: geom.BlockPos{X: 1000}}) {
+	if m.SetBanner(Banner{At: geom.BlockPos{X: 1000}}, 0) {
 		t.Error("a banner beside the map is on it")
 	}
 	for i := range mostSet + 5 {
 		m.SetFrame(Frame{At: geom.BlockPos{Y: int32(i)}})
 	}
-	if len(m.Frames) != mostSet || m.SetBanner(banner) {
+	if len(m.Frames) != mostSet || m.SetBanner(banner, 0) {
 		t.Errorf("%d frames on a map", len(m.Frames))
 	}
 }
 
-// TestPointersInTheNether has pointers that turn without an end, all of them alike, while banners stand still.
+// TestPointersInTheNether has pointers that turn without an end, all of them alike, while banners keep what they got when they were marked.
 func TestPointersInTheNether(t *testing.T) {
 	s, m := signs(), New(1, "minecraft:the_nether", 0, 0, 0)
 	m.SetFrame(Frame{At: geom.BlockPos{X: -5}, Turn: 180, Entity: 1})
-	m.SetBanner(Banner{At: geom.BlockPos{X: 10}, Color: "red"})
+	const marked = 70
+	m.SetBanner(Banner{At: geom.BlockPos{X: 10}, Color: "red"}, marked)
+	then, _ := m.Walker(s, geom.Vec3{}, 0, marked)
 	seen, last := map[uint8]bool{}, uint8(0)
 	for now := range uint64(1000) {
 		one, _ := m.Walker(s, geom.Vec3{X: 3}, 0, now)
 		other, _ := m.Walker(s, geom.Vec3{X: 9}, 90, now)
 		fixed := m.Fixed(s, nil, now)
-		if one.Turn != other.Turn || one.Turn != fixed[1].Turn || fixed[0].Turn != 8 || one.Turn > 15 {
+		if one.Turn != other.Turn || one.Turn != fixed[1].Turn || fixed[0].Turn != then.Turn || one.Turn > 15 {
 			t.Fatalf("directions %d and %d, a frame %d, a banner %d in tick %d", one.Turn, other.Turn, fixed[1].Turn, fixed[0].Turn, now)
 		}
 		if now%10 != 0 && one.Turn != last {
@@ -199,5 +201,15 @@ func TestPointersInTheNether(t *testing.T) {
 	}
 	if len(seen) < 12 {
 		t.Errorf("only %d directions", len(seen))
+	}
+	if then.Turn == 8 {
+		t.Fatal("the pointers were upright, too")
+	}
+	again, err := Read(1, m.Save())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, was := again.Fixed(s, nil, marked)[0], m.Fixed(s, nil, marked)[0]; got.Turn != 8 || got.X != was.X-1 || got.Y != was.Y-1 {
+		t.Errorf("after a restart the banner is %+v, before %+v", got, was)
 	}
 }

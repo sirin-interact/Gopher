@@ -116,9 +116,14 @@ type client struct {
 	name string
 	bars map[[16]byte]*out.BossBar
 	told int // operations for bars
+
+	blasts []geom.Vec3 // explosions near it
 }
 
 func (c *client) Send(m out.Message) {
+	if x, ok := m.(*out.Explosion); ok {
+		c.blasts = append(c.blasts, x.At)
+	}
 	x, ok := m.(*out.BossBar)
 	if !ok {
 		return

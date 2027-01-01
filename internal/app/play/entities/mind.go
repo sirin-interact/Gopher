@@ -51,7 +51,7 @@ type mind struct {
 	target entity.ID
 	lost   int32     // ticks since it saw its target, below 0 when it has not seen it yet
 	called bool      // others have asked it to hunt its target
-	noted  int32     // age at the last hit it has reacted to
+	noted  int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
 	grudge entity.ID // who hurt it before a hit that makes nobody angry
 	mate   entity.ID
 	feeder entity.ID // the player whose food it follows
@@ -395,7 +395,7 @@ func (t *thought) turnHead() {
 	if t.walking() { // the body follows only when it gets on
 		m.mind.posture.yaw = b.Rot.Yaw
 	}
-	ahead := m.mind.posture.ahead(b, m.mind.went)
+	ahead := m.mind.posture.ahead(b, m.mind.went, m.kind.firm)
 	if m.mind.went = 0; m.mind.looking > 0 {
 		m.mind.looking--
 		d := geom.Vec3{X: m.mind.look.X - b.Pos.X, Y: m.mind.look.Y - b.Pos.Y - float64(m.eyes), Z: m.mind.look.Z - b.Pos.Z}
@@ -554,8 +554,8 @@ func (t *thought) foothold(who *path.Walker) geom.BlockPos {
 	b, f := t.legs(), t.w.paths
 	at := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z}
 	from, half := blockAt(at), float64(b.Size.Width)/2
-	if in := blockAt(b.Pos); t.treads().skims && f.Kind(in) == path.Lava {
-		from = in
+	if in := blockAt(b.Pos); t.treads().skims && f.Kind(in) == path.Lava || t.m.fluids.Water > 0 && f.Kind(in) == path.Water && f.Kind(from) != path.Water {
+		from = in // one that bobs at the surface does not step up from the air above
 	}
 	if half <= 0.5 {
 		return from
@@ -721,7 +721,9 @@ func (t *thought) follow() {
 		t.halt()
 		return
 	}
-	at.Y = t.w.paths.Floor(m.way[m.at])
+	if at.Y = float64(m.way[m.at].Y); t.m.kind.wings == nil || t.w.paths.Kind(m.way[m.at]) != path.OnSnow { // wings carry it over powder snow
+		at.Y = t.w.paths.Floor(m.way[m.at])
+	}
 	m.want = steering{to: at, pace: m.pace, on: true, hopping: m.want.hopping}
 }
 
@@ -739,10 +741,12 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 
 // firmSpot is place for those that want ground at just the height that they draw, and a whole block below it that nobody sees through.
 func (t *thought) firmSpot(side, up int32) (best geom.Vec3, found bool) {
-	return t.draws(side, up, nil, func(p geom.BlockPos, y int32) bool {
-		st, ok := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
-		return p.Y == y && ok && t.w.s.data.States[st].Flags&registry.SolidRender != 0
-	})
+	return t.draws(side, up, nil, t.firm)
+}
+
+func (t *thought) firm(p geom.BlockPos, y int32) bool {
+	st, ok := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
+	return p.Y == y && ok && t.w.s.data.States[st].Flags&registry.SolidRender != 0
 }
 
 // draws picks a spot whose ground p fits to the height y that it has drawn.

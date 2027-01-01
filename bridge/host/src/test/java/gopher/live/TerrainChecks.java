@@ -35,6 +35,8 @@ import org.bukkit.util.BoundingBox;
 @SuppressWarnings("deprecation")
 final class TerrainChecks {
     private static final int BOTTOM = -64;
+    /** The op that asks for the border of a world. */
+    private static final int BORDER = 220;
 
     private TerrainChecks() {}
 
@@ -204,7 +206,9 @@ final class TerrainChecks {
             }
         }));
         made.getWorldBorder().setSize(100);
+        List<Integer> ops = core.record();
         make(made, 3, 0);
+        same(1L, ops.stream().filter(op -> op == BORDER).count());
         Bukkit.unloadWorld(made, false);
         same(6, seen.size());
         same(false, seen.get(0));

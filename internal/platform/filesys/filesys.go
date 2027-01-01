@@ -80,6 +80,17 @@ func Write(name string, content []byte, durable bool) (err error) {
 	return nil
 }
 
+// Resemble gives a file or folder the owner, the group and the rights of another one, and those in least as well. File systems and systems
+// that do not know or allow that leave it as it is.
+func Resemble(name, other string, least fs.FileMode) {
+	about, err := os.Stat(other)
+	if err != nil {
+		return
+	}
+	handOver(name, about)
+	_ = os.Chmod(name, about.Mode()&(fs.ModePerm|fs.ModeSetgid|fs.ModeSticky)|least) // last, because another owner takes some of them away
+}
+
 // SyncDir makes new and renamed files of a folder survive a power loss. Windows does that by itself.
 func SyncDir(name string) error {
 	if runtime.GOOS == "windows" {

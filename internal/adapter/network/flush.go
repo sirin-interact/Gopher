@@ -1,7 +1,9 @@
 package network
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -240,16 +242,28 @@ func (s *sender) write() (next claims) {
 func (l *link) collect() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.backlog() > l.maxBacklog {
-		l.drop(because("disconnect.timeout", errSlow))
-	}
 	if l.phase != open {
+		return false
+	}
+	// Like on Paper the keep-alives decide who is too slow, as long as there is room for what waits.
+	if n := l.backlog(); (n > l.maxBacklog || l.overdue != 0) && l.owe(n) > l.maxOverdue && n > l.maxBacklog {
+		l.drop(because("disconnect.timeout", errSlow))
 		return false
 	}
 	if l.tick.size() != 0 {
 		l.usual = size(l.tick.tail)
 	}
 	return l.gather()
+}
+
+// owe counts a backlog of n bytes if it is a large one, and returns the size of all of these.
+func (l *link) owe(n int) int {
+	if n <= l.maxBacklog {
+		n = 0
+	}
+	more := n - l.overdue
+	l.overdue = n
+	return int(l.Network.overdue.Add(int64(more)))
 }
 
 func (l *link) gather() bool {
@@ -392,6 +406,9 @@ func (l *link) catchUp(f *buf.Frame, sent int) {
 			}
 			// after a timeout nobody knows how much was sent, so there is no second try
 			if _, err := l.conn.Write(piece); err != nil {
+				if errors.Is(err, os.ErrDeadlineExceeded) {
+					err = because("disconnect.timeout", fmt.Errorf("%w: %w", errSlow, err))
+				}
 				f.Release()
 				l.settle(err)
 				return

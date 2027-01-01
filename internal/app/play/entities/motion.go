@@ -374,6 +374,9 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 		l, id := w.room.Level, e.ID
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
 	}
+	if f.strung {
+		dst = append(dst, w.flies(e, geom.Vec3{X: e.Next.Pos.X - e.Body.Pos.X, Z: e.Next.Pos.Z - e.Body.Pos.Z}))
+	}
 	dst = w.foams(f, dst)
 	if f.caught || f.held {
 		d.fallen = 0
@@ -408,8 +411,13 @@ func (w *worker) sear(e *entity.Entity, d *drift, f *felt, dst []tick.Intent) []
 			continue
 		}
 		hit := hurtLater(e.ID, w.s.Damage(by.damage).Type, by.amount)
-		if by.damage == cactus {
-			hit = touchedLater(e.ID, w.s.Damage(cactus).Type, by.amount, f.spine)
+		switch by.damage {
+		case cactus:
+			hit = touchedLater(e.ID, w.s.Damage(by.damage).Type, by.amount, f.spine)
+		case inFire:
+			hit = touchedLater(e.ID, w.s.Damage(by.damage).Type, by.amount, f.fire)
+		case inLava:
+			hit = touchedLater(e.ID, w.s.Damage(by.damage).Type, by.amount, f.lava)
 		}
 		if !isVessel(e) {
 			hit.Amount = float64(by.amount * float32(by.blocks))

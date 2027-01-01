@@ -239,8 +239,12 @@ func (c *archive) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
 }
 func (*archive) Save(context.Context, []*world.Image) error   { return nil }
 func (*archive) Sync(context.Context, *world.Dimension) error { return nil }
-func (*archive) Abandon(*world.Dimension)                     {}
-func (*archive) Close() error                                 { return nil }
+func (*archive) Hold(*world.Dimension, bool)                  {}
+func (*archive) Return(context.Context, *world.Dimension, uint64) (more bool, err error) {
+	return false, nil
+}
+func (*archive) Abandon(*world.Dimension) {}
+func (*archive) Close() error             { return nil }
 
 // herds moves the entities of chunks between the levels and their saved form.
 type herds struct{ *rig }
@@ -250,7 +254,8 @@ func (h herds) AddLevel(l *tick.Level) {
 	h.entities.AddLevel(l)
 }
 
-func (h herds) Load(l *tick.Level, _ geom.ChunkPos, saved []*nbt.Compound) {
+func (h herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
+	h.api.ContainersBack(l, p)
 	for _, c := range saved {
 		if err := h.entities.Enter(ok(h.entities.Load(c)), l); err != nil {
 			panic(err)

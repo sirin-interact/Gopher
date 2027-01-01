@@ -1,6 +1,7 @@
 package gopher.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -25,6 +26,17 @@ class PermissionRegistryTest {
 
     private final SimplePluginManager fields = new SimplePluginManager(null, null);
     private final PermissionRegistry registry = new PermissionRegistry(fields);
+
+    /** Equals everybody who has the same name. */
+    private static Permissible visitor(String name) {
+        return (Permissible) Proxy.newProxyInstance(Permissible.class.getClassLoader(), new Class<?>[] {Permissible.class},
+                (self, method, arguments) -> switch (method.getName()) {
+                    case "hashCode" -> name.hashCode();
+                    case "toString" -> name;
+                    case "equals" -> name.equals(arguments[0].toString());
+                    default -> null;
+                });
+    }
 
     private static Permissible somebody() {
         return (Permissible) Proxy.newProxyInstance(Permissible.class.getClassLoader(), new Class<?>[] {Permissible.class},
@@ -57,6 +69,18 @@ class PermissionRegistryTest {
             fields.defSubs.put(true, foreign);
             assertEquals(Set.of(somebody), registry.getDefaultPermSubscriptions(true));
         }
+    }
+
+    @Test
+    void whoComesBackTakesThePlaceOfTheEarlierVisit() {
+        Permissible before = visitor("Alice");
+        Permissible now = visitor("Alice");
+        registry.subscribeToPermission("name", before);
+        registry.subscribeToPermission("name", now);
+        assertEquals(1, registry.getPermissionSubscriptions("name").size());
+        assertSame(now, registry.getPermissionSubscriptions("name").iterator().next());
+        registry.unsubscribeFromPermission("name", before);
+        assertEquals(Set.of(), registry.getPermissionSubscriptions("name"));
     }
 
     /** Players who log in ask for their permissions on threads of their own, while others join and plugins start. */

@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -122,10 +123,15 @@ func (s *Entities) scoopUp(p *Player, e *entity.Entity, m *Mob, off bool, slot i
 	if !ok {
 		return false
 	}
-	r, got := s.roomOf(e), s.inBucket(e, full)
+	r, got, gear := s.roomOf(e), s.inBucket(e, full), m.Gear
 	if !s.env.Listener.Bucketing(p, e, st, &got, off) || !s.in(r, e) || !s.in(r, p.Entity) || m.Dead() || p.Inventory.Get(slot) != st {
 		return false
 	}
+	now := LivingOf(e)
+	if !slices.EqualFunc(now.Gear[:], gear[:], item.Equal) { // somebody has taken off what is in the bucket, too
+		return false
+	}
+	clear(now.Gear[:])
 	s.play(e, sound, 1, 1, true)
 	if p.Abilities.Instabuild {
 		p.Inventory.Give(got, p.Held)

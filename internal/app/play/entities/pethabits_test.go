@@ -765,6 +765,11 @@ func TestStrayWolvesAreLoadedWeak(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "most health of one that a plugin writes to", wild.Logic.(*Mob).maxed(b), 40)
+		again, err := b.Load(b.Save(wild))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "health of one that had too much", again.Logic.(*Mob).Health, wildWolfHealth)
 	})
 }
 
@@ -1061,6 +1066,50 @@ func TestArmsFinishHalfASwing(t *testing.T) {
 			b.pass(1)
 		}
 		equal(t, "swings in 30 ticks of clicks", count[*out.Animation](c.got), 8)
+	})
+}
+
+// TestArmsMoveAtSomeBeings clicks where the official servers send a swing to the player, and where they do not.
+func TestArmsMoveAtSomeBeings(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, x := range []struct {
+			item, being string
+			swings      bool
+		}{
+			{"cow_spawn_egg", "cow", true}, {"pig_spawn_egg", "cow", false}, {"villager_spawn_egg", "villager", true}, {"golden_apple", "zombie_villager", true}, {"honeycomb", "copper_golem", true},
+			{"iron_boots", "armor_stand", true}, {"shears", "sheep", true}, {"shears", "snow_golem", false}, {"shears", "mooshroom", false}, {"", "oak_boat", false}, {"", "minecart", b.data.Version.Protocol >= 777},
+		} {
+			p, c := b.join("Anna", 0.5, 64, 0.5)
+			at := geom.Vec3{X: 1.5, Y: 64, Z: 0.5}
+			var e *entity.Entity
+			switch x.being {
+			case "armor_stand":
+				e, _ = b.stand(t, at)
+			case "oak_boat", "minecart":
+				e = b.launch(x.being, at.X, at.Y, at.Z)
+			default:
+				e, _ = b.put(x.being, at.X, at.Y, at.Z)
+			}
+			if x.being == "zombie_villager" {
+				b.afflict(e, "weakness", 0, 1000)
+			}
+			if x.item != "" {
+				b.hold(p, x.item, 2)
+			}
+			c.got = nil
+			b.Interact(p, e, Touch{})
+			equal(t, x.item+" on "+x.being, count[*out.Animation](c.got) > 0, x.swings)
+			b.exit(e, entity.Discarded)
+			b.exit(p.Entity, entity.Quit)
+		}
+		e, m := b.put("strider", 1.5, 64, 0.5)
+		m.Gear[Saddle] = b.stack("saddle", 1)
+		p, c := b.join("Anna", 0.5, 64, 0.5)
+		b.hold(p, "warped_fungus_on_a_stick", 1)
+		equal(t, "rides", b.Mount(p.Entity, e), true)
+		c.got = nil
+		equal(t, "urges the strider", b.UseItem(p, false), true)
+		equal(t, "a rod on a strider", count[*out.Animation](c.got), 1)
 	})
 }
 

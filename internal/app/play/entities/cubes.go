@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -110,7 +111,9 @@ type SulfurCube struct {
 	all   *sulfurTraits
 	trait *sulfurTrait // of its block, nil without one
 	block registry.ID  // item in it that it is fitted to
-	size  int32        // 0 while it has none yet
+	size  int32        // one more than in files, at first as its age says
+	young bool         // whether it was small for its age when it was asked last
+	fixed int32        // the size that its health and speed are of, 0 while they are of none
 	most  int32        // what its fuse began with
 	quiet int32        // ticks until it sounds again when somebody pushes it
 	froze geom.BlockPos
@@ -123,6 +126,7 @@ type SulfurCube struct {
 const (
 	sulfurSmall = 1 // sizes
 	sulfurLarge = 2
+	sulfurMost  = 127
 
 	sulfurSheds = 100 // ticks after shears in which it takes nothing
 	sulfurSees  = 8   // blocks to each side in which it finds something on the ground
@@ -134,18 +138,14 @@ const (
 
 func newSulfurCube(all *sulfurTraits) *species {
 	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives, heels: -1}
-	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1} }
+	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1, size: sulfurLarge} }
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, moved: sulfurMoved, sound: sulfurVoice,
 		wears: func(*Mob, uint8) bool { return false }, robed: robedNever,
 		balks: func(_ *Entities, _ *entity.Entity, m *Mob) bool { return sulfurBlock(m) == registry.None },
 		stays: func(m *Mob) bool { return m.Nature.(*SulfurCube).Bucket }, exempt: true,
-		scale: func(m *Mob) float32 {
-			if m.Baby() {
-				return sulfurSmall
-			}
-			return sulfurLarge
-		},
+		scale: func(m *Mob) float32 { return float32(m.Nature.(*SulfurCube).sized(m.Baby())) },
+		grows: func(s *Entities, e *entity.Entity, m *Mob) { m.Nature.show(s, e) },
 		pays: func(s *Entities, m *Mob) int32 {
 			if m.Baby() {
 				return 0
@@ -161,9 +161,8 @@ func newSulfurCube(all *sulfurTraits) *species {
 
 func (x *SulfurCube) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	m := e.Logic.(*Mob)
-	if number(c, "Size", sulfurLarge-1) < sulfurLarge-1 && !m.Baby() {
-		m.Growth = -childhood
-	}
+	x.size, x.young = min(max(number(c, "Size", 0), 0), sulfurMost-1)+1, m.Baby()
+	x.rates(s, m) // the attributes in its data come after that
 	x.Wait, x.Fuse = number(c, "pickup_timer", 0), max(number(c, "fuse", -1), -1)
 	poured, _ := c.Bool(savedBucket)
 	x.Bucket, _ = c.Bool("from_bucket")
@@ -175,12 +174,17 @@ func (x *SulfurCube) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
-	size := int32(sulfurLarge)
-	if number(c, "Age", 0) < 0 {
-		size = sulfurSmall
-	}
-	c.Put("Size", size-1).PutBool("wasOnGround", x.grounded).Put("pickup_timer", x.Wait).Put("fuse", x.Fuse).PutBool("from_bucket", x.Bucket)
+	c.Put("Size", x.sized(number(c, "Age", 0) < 0)-1).PutBool("wasOnGround", x.grounded).Put("pickup_timer", x.Wait).Put("fuse", x.Fuse).PutBool("from_bucket", x.Bucket)
 	x.settles(c)
+}
+
+func (x *SulfurCube) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*SulfurCube)
+	if x.Fuse != f.Fuse {
+		x.Fuse, x.most = f.Fuse, f.most
+	}
+	x.Wait, x.Bucket, x.grounded, x.Homely = f.Wait, f.Bucket, f.grounded, f.Homely
+	x.size, x.young, x.fixed, x.block, x.trait = f.size, f.young, f.fixed, f.block, f.trait
 }
 
 func (x *SulfurCube) show(s *Entities, e *entity.Entity) {
@@ -200,9 +204,20 @@ func (x *SulfurCube) detail(_, name string) any {
 	return nil
 }
 
+// sized returns the size of a cube, which changes only when it grows up or gets young again.
+func (x *SulfurCube) sized(young bool) int32 {
+	switch {
+	case x.young == young:
+		return x.size
+	case young:
+		return sulfurSmall
+	}
+	return sulfurLarge
+}
+
 // fits reports whether a cube is what its age and its block ask for.
 func (x *SulfurCube) fits(m *Mob) bool {
-	return x.size == int32(m.kind.scale(m)) && x.block == sulfurBlock(m)
+	return x.fixed == x.sized(m.Baby()) && x.block == sulfurBlock(m)
 }
 
 func sulfurBlock(m *Mob) registry.ID {
@@ -212,12 +227,20 @@ func sulfurBlock(m *Mob) registry.ID {
 	return registry.None
 }
 
+// rates gives a cube the health and the speed of its size.
+func (x *SulfurCube) rates(s *Entities, m *Mob) {
+	x.fixed = x.size
+	m.SetBase(s.known.maxHealth, float64(4*x.size))
+	m.SetBase(s.known.speed, float64(float32(0.2)+float32(0.1)*float32(x.size)))
+}
+
 func (x *SulfurCube) fit(s *Entities, e *entity.Entity, m *Mob) {
-	if size := int32(m.kind.scale(m)); x.size != size {
-		x.size = size
-		m.SetBase(s.known.maxHealth, float64(4*size))
-		m.SetBase(s.known.speed, float64(float32(0.2)+float32(0.1)*float32(size)))
-		s.SetHealth(e, m.Health)
+	grown := x.young && !m.Baby()
+	if x.size, x.young = x.sized(m.Baby()), m.Baby(); x.fixed != x.size {
+		x.rates(s, m)
+		if s.SetHealth(e, m.Health); grown {
+			s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
+		}
 		s.resize(e, m)
 	}
 	if x.block == sulfurBlock(m) {
@@ -443,6 +466,7 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 		return true, true
 	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
 		if !s.sulfurLights(c.e, x, x.trait.fuse) {
+			c.p.Tell(text.Text{Value: nbt.NewCompound().Put("translate", "block.minecraft.tnt.disabled")}, true)
 			return false, false
 		}
 		wears, pitch := s.carries(c.st, "minecraft:max_damage"), s.rand.Float32()*0.4+0.8
@@ -466,7 +490,7 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 // divide leaves two small cubes when the body of a large one goes away.
 func (x *SulfurCube) divide(s *Entities, e *entity.Entity) {
 	m, count := e.Logic.(*Mob), int32(sulfurParts)
-	if m.Baby() || !s.env.Listener.Dividing(e, &count) || count <= 0 {
+	if x.size < sulfurLarge || !s.env.Listener.Dividing(e, &count) || count <= 0 {
 		return
 	}
 	// Up to 26.3 the small ones do not remember the bucket.
@@ -479,8 +503,10 @@ func (x *SulfurCube) divide(s *Entities, e *entity.Entity) {
 		s.SetGrowth(child, -childhood)
 		s.handsDown(e, child)
 		own.Stays = m.Stays && (!x.Bucket || scooped || name != nil)
-		own.Nature.(*SulfurCube).Bucket = scooped
+		part := own.Nature.(*SulfurCube)
+		part.size, part.young, part.Bucket = x.size/2, true, scooped
 		own.Nature.show(s, child)
+		s.SetHealth(child, float32(own.Value(s.known.maxHealth)))
 		child.Dim = l.Dim.Key
 		children = append(children, child)
 	}

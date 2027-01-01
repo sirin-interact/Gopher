@@ -1,0 +1,9 @@
+name: Steward
+version: "1.0"
+main: steward.Steward
+api-version: "1.21"
+commands:
+  steward:
+    description: Holds the containers at some places, works with them, or rests
+  reach:
+    description: Opens one of them, however far away it is

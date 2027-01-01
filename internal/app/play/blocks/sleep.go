@@ -23,6 +23,7 @@ const (
 type nap struct {
 	asleep  bool
 	stirred bool     // something may have changed since beds and views were found
+	missed  bool     // it slept on through a real turn, as in a chunk at rest. Then passed is the last skipped turn
 	views   view     // where a being or an item gives it something to do
 	period  int32    // turns from one look to the next, 0 when every turn is one
 	passed  int64    // last skipped hopper turn, or the start of a timed wait
@@ -94,6 +95,15 @@ func (l *level) rouse(t *ticker) {
 	if !t.asleep {
 		return
 	}
+	// A hopper woken by an earlier ticker has not yet had this turn.
+	// A later ticker must see the skipped turn, just as in a full walk.
+	if t.store != nil && t.period == 0 && !t.missed {
+		t.passed = l.turns.last
+		if t.slot < l.turns.cursor {
+			t.passed = l.world.Time
+		}
+	}
+	l.turns.wake(t.slot)
 	t.asleep = false
 	if d := t.store; d != nil && t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
 		d.ticked = t.passed // as if it had been awake
@@ -138,7 +148,7 @@ func (l *level) sleeps(t *ticker, i int) bool {
 		if t.views != 0 && l.visited(t) {
 			return false
 		}
-		t.passed = now
+		t.passed, t.missed = now, false
 		return true
 	}
 	if !l.b.active(l.Level, t.at.Chunk()) {
@@ -192,7 +202,7 @@ func (l *level) lie(t *ticker) {
 		}
 		t.store, t.views, t.stirred = d, views, false
 	}
-	t.asleep, t.period = true, d.cooldown
+	t.asleep, t.missed, t.period = true, false, d.cooldown
 }
 
 // bedsOf returns the places on which it depends whether a hopper has something to do. It fails when that can change without a notice.

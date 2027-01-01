@@ -170,6 +170,7 @@ func TestLeadsOfRidersThatStay(t *testing.T) {
 	})
 }
 
+// Measured one tick after the other: spit ends where nothing that it touches is air.
 func TestEndsOfSpit(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		for _, c := range []struct {
@@ -177,8 +178,8 @@ func TestEndsOfSpit(t *testing.T) {
 			high  float64
 			flies bool
 		}{
-			{"air", 0.4, true}, {"short_grass", 0.4, true}, {"torch", 0.4, true}, {"sugar_cane", 0.4, true}, {"oak_sign", 0.4, true}, {"lava", 0.4, false}, {"water", 0.4, false},
-			{"lava", 0.9, true},
+			{"air", 0.4, true}, {"cave_air", 0.4, true}, {"lava", 0.4, false}, {"water", 0.4, false}, {"short_grass", 0.4, false}, {"torch", 0.4, false},
+			{"sugar_cane", 0.4, false}, {"oak_sign", 0.4, false}, {"cobweb", 0.4, false}, {"light", 0.4, false}, {"lava", 0.9, true}, {"cobweb", 0.9, true},
 		} {
 			b.blocks.Fill(-1, 64, -1, 1, 64, 1, c.block)
 			e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:llama_spit"), At: geom.Vec3{X: 0.5, Y: 64 + c.high, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 0.001})

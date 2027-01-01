@@ -95,5 +95,7 @@ func TestLeadsOfAxolotlsInBuckets(t *testing.T) {
 		b.hold(p, "water_bucket", 1)
 		equal(t, "the bucket catches it", b.Interact(p, e, Touch{}) && !alive(e), true)
 		equal(t, "leads that are left", b.dropped()["minecraft:lead"], map[bool]int32{true: 1}[b.data.Version.Protocol >= bucketsKeepLeads])
+		b.pass(2 * looksEvery)
+		equal(t, "knots that are left", len(b.of("leash_knot")), map[bool]int{false: 1}[b.data.Version.Protocol >= bucketsKeepLeads])
 	})
 }

@@ -94,14 +94,8 @@ var views = map[string]view{
 		return truth(a.game.Entities.LeavesPeace(e))
 	}},
 	"tridentDamage": {tridentView, setTrident},
-	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
-		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
-			return nil
-		}
-		return nbt.NewCompound().PutBool("now", true)
-	}},
-	"weight": {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
-	"gills":  {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
+	"weight":        {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
+	"gills":         {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
 	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.LeftAlone(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
 		return ok && entities.SetLeftAlone(e, n)

@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -40,6 +41,7 @@ type walk struct {
 	since   uint64
 	pending int32 // number of the teleport the client has not confirmed, 0 for none
 	held    bool  // stays where it is until it is put somewhere
+	answers bool  // has confirmed a teleport and not moved since
 	last    int32
 	sentAt  uint64
 
@@ -119,13 +121,18 @@ func (p *Player) confirm(m in.TeleportDone) {
 		p.step(in.Move{Pos: m.Pos, Rot: m.Rot, HasPos: true, HasRot: true, OnGround: p.body.Body.OnGround})
 		w.floating = false
 	}
+	w.answers = w.pending == 0
 }
+
+const firstFall = 0.0784 // blocks that somebody falls in the first tick
 
 // step checks a move of the client and carries it out.
 func (p *Player) step(m in.Move) {
 	w, from := &p.walk, p.body.Body
-	to := from
-	to.OnGround = m.OnGround
+	to, answers := from, w.answers
+	w.answers = false
+	// clients answer a teleport as if they were in the air
+	to.OnGround = m.OnGround || answers && m.HasPos && m.Pos == from.Pos && p.s.opt.Game.Stands(p.level, p.body, firstFall)
 	if m.HasRot {
 		to.Rot = geom.Rot{Yaw: wrap(m.Rot.Yaw), Pitch: float32(clamp(float64(m.Rot.Pitch), 90))}
 	}
@@ -315,15 +322,33 @@ func (p *Player) Teleport(to Place, cause string) bool {
 	if p.gone || !p.s.events.Teleporting(p, &to, cause) || p.gone {
 		return false
 	}
-	if from := p.level; to.Level != from {
-		if p.Respawn(to, KeepAttributes|KeepMetadata); !p.gone {
-			p.s.events.Changed(p, from)
-		}
+	to.Relative |= p.carried(cause, to.Level)
+	if to.Level != p.level {
+		to.Relative &^= relativeX | relativeY | relativeZ // the client has no place over there yet
+		p.Respawn(to, KeepAttributes|KeepMetadata)
 		return true
 	}
 	p.s.opt.Game.Free(p.body)
 	p.place(to.Pos, to.Rot, to.Relative)
 	return true
+}
+
+// carried is what the client keeps behind a portal or a pearl: its speed and how it looks. Everybody looks to the west at first in the End.
+func (p *Player) carried(cause string, to *tick.Level) int32 {
+	switch cause {
+	case "ENDER_PEARL":
+		if p.s.settled { // since 26.3 it stands still then
+			return relativeYaw | relativePitch
+		}
+		return relativeSpeed | relativeYaw | relativePitch
+	case "NETHER_PORTAL", "END_GATEWAY":
+		return relativeSpeed | relativeYaw | relativePitch
+	case "END_PORTAL":
+		if to.Dim.Key == "minecraft:the_end" { // who comes home from there stands still
+			return relativeSpeed | relativePitch
+		}
+	}
+	return 0
 }
 
 // Hold ignores what the client says about its place until the player is put somewhere, because the place it goes to is not ready yet.
@@ -342,13 +367,20 @@ const (
 	relativeYaw
 	relativePitch
 
+	relativeSpeed = 1<<9 - 1<<5 // along each axis, and it turns with the player
+
 	// AllRelative is a teleport that a client adds to where it is, how it looks and how fast it goes.
 	AllRelative = 1<<9 - 1
 )
 
 // place puts the player somewhere in its level and makes the client follow. Until it has, its own moves do not count.
 func (p *Player) place(pos geom.Vec3, rot geom.Rot, relative int32) {
-	w, old := &p.walk, p.body.Body
+	p.placeFrom(p.body.Body, pos, rot, relative)
+}
+
+// placeFrom is place for a player whose client still believes in an old place.
+func (p *Player) placeFrom(old entity.Body, pos geom.Vec3, rot geom.Rot, relative int32) {
+	w := &p.walk
 	pos = geom.Vec3{X: clamp(pos.X, farthest), Y: clamp(pos.Y, highest), Z: clamp(pos.Z, farthest)}
 	p.s.opt.Game.Move(p.body, Place{Level: p.level, Pos: pos, Rot: rot})
 	w.last, w.held = max(1, w.last+1), false

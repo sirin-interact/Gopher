@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -13,8 +14,10 @@ import (
 // camera is through whose eyes a spectator looks.
 type camera struct {
 	of    entity.ID // 0 for its own
-	told  bool      // the client knows
-	place geom.Vec3 // where the spectator was put the last time
+	who   entity.UUID
+	in    *tick.Level // where that one was then
+	told  bool        // the client knows
+	place geom.Vec3   // where the spectator was put the last time
 }
 
 // watched returns the entity a player looks through, or nil.
@@ -44,13 +47,13 @@ func (g *Game) watch(p *person, e *entity.Entity) bool {
 		g.lookAway(p)
 		return true
 	}
-	p.camera = camera{of: e.ID, place: e.Body.Pos}
 	to := session.Place{Level: g.entities.Level(e), Pos: e.Body.Pos, Rot: e.Body.Rot}
+	p.camera = camera{of: e.ID, who: e.UUID, in: to.Level, place: e.Body.Pos}
 	if !p.session.Teleport(to, bySpectating) {
 		p.camera = camera{}
 		return false
 	}
-	p.camera = camera{of: e.ID, place: p.body.Body.Pos}
+	p.camera = camera{of: e.ID, who: e.UUID, in: to.Level, place: p.body.Body.Pos}
 	return true
 }
 
@@ -69,13 +72,9 @@ func (g *Game) turnCamera(p *person) {
 		return
 	}
 	e := g.watched(p)
-	if e == nil { // players keep their number in another world
-		if other := g.byBody[c.of]; other != nil && other.session != nil && other.alive() && p.Spectator() && p.body.Body.Pos == c.place {
-			g.watchAnew(p, other.body.Entity)
-			return
-		}
-	}
 	switch {
+	case e == nil && p.Spectator() && p.session.Level() == c.in && p.body.Body.Pos == c.place:
+		g.comeAlong(p)
 	case e == nil || !(population{g}).Alive(e) || !p.Spectator() || p.body.Body.Pos != c.place: // or somebody has moved the spectator
 		g.lookAway(p)
 	default:
@@ -90,14 +89,18 @@ func (g *Game) turnCamera(p *person) {
 	}
 }
 
-// watchAnew follows a player into another world.
-func (g *Game) watchAnew(p *person, e *entity.Entity) {
-	p.camera.told = false // a client that changes the world looks through its own eyes
-	at := session.Place{Level: g.entities.Level(e), Pos: e.Body.Pos, Rot: e.Body.Rot}
-	if of := p.camera.of; p.session.Teleport(at, bySpectating) && !p.session.Gone() {
-		p.camera = camera{of: of, place: p.body.Body.Pos}
-	} else {
-		p.camera = camera{}
+// comeAlong ends the look through an entity that is gone. When it is in another world now, the spectator gets there, too.
+func (g *Game) comeAlong(p *person) {
+	who := p.camera.who
+	g.lookAway(p)
+	for l := range g.all() {
+		if l.level == nil {
+			continue
+		}
+		if e := l.level.Ents.ByUUID(who); e != nil && (population{g}).Alive(e) {
+			p.session.Teleport(session.Place{Level: l.level, Pos: e.Body.Pos, Rot: e.Body.Rot}, bySpectating)
+			return
+		}
 	}
 }
 

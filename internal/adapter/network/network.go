@@ -33,10 +33,11 @@ const (
 	closeLimit     = 5 * time.Second
 	lingerTime     = time.Second
 	loginLimit     = 10 * time.Minute // a player may take a while to accept a resource pack
-	maxBacklog     = 2 << 20
-	maxBuffered    = 32 << 20
-	maxLogins      = 4096 // connections that are not in the play state yet
-	loginsPerAddr  = 64   // enough for an internet cafe
+	maxBacklog     = 2 << 20          // for everybody, even when many are slow
+	maxBuffered    = 32 << 20         // for one connection
+	maxOverdue     = 256 << 20        // for all that wait for more than maxBacklog together
+	maxLogins      = 4096             // connections that are not in the play state yet
+	loginsPerAddr  = 64               // enough for an internet cafe
 	warnInterval   = time.Minute
 	minAcceptPause = 5 * time.Millisecond
 	maxAcceptPause = time.Second
@@ -127,7 +128,8 @@ type Network struct {
 	running sync.WaitGroup
 
 	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
-	maxBacklog                                                   int
+	maxBacklog, maxOverdue                                       int
+	overdue                                                      atomic.Int64 // bytes in the backlogs above maxBacklog
 	mostOpen                                                     int64
 	mostLogins                                                   int
 }
@@ -154,7 +156,7 @@ func New(o Options) (*Network, error) {
 		o.Level = fastest
 	}
 	n := &Network{
-		Options: o, throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
+		Options: o, throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog, maxOverdue: maxOverdue,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
 		mostOpen: maxConnections(), mostLogins: maxLogins,
 	}

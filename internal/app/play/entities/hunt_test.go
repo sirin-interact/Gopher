@@ -694,3 +694,24 @@ func TestSweepsCarryEnchantments(t *testing.T) {
 		})
 	}
 }
+
+// Nobody strikes back at who hits it in its very first tick.
+func TestNewbornsDoNotStrikeBack(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 4.5, 64, 0.5)
+	for _, name := range []string{"wolf", "polar_bear", "zombified_piglin", "iron_golem", "llama", "bee"} {
+		for age := range 2 {
+			e := b.Spawn(b.level, b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+			b.pass(age)
+			b.Hurt(e, b.seaBlow(p.Entity), 1)
+			aims := false
+			for range 20 {
+				p.Health = 20
+				b.pass(1)
+				aims = aims || e.Logic.(*Mob).mind.target == p.ID
+			}
+			equal(t, fmt.Sprintf("%s hit after %d ticks: strikes back", name, age), aims, age > 0)
+			b.exit(e, entity.Discarded)
+		}
+	}
+}

@@ -120,6 +120,8 @@ func (m *Mob) Baby() bool { return m.Growth < 0 && (m.kind == nil || !m.kind.gro
 type nature interface {
 	load(s *Entities, e *entity.Entity, c *nbt.Compound)
 	save(s *Entities, c *nbt.Compound)
+	// rereads takes from fresh, which was loaded from new data of the same being, what files have. It goes on with everything else.
+	rereads(s *Entities, fresh nature)
 	// show brings the look of e up to date.
 	show(s *Entities, e *entity.Entity)
 }
@@ -340,6 +342,9 @@ func (t *thought) live() {
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
+	if f.strung {
+		t.dst = append(t.dst, t.w.flies(e, speed))
+	}
 	if f.up.top > 0 {
 		t.foams(&f.up)
 	} else if f.down.top > 0 {
@@ -490,11 +495,11 @@ func (t *thought) bear(f *felt) {
 	if !info.FireImmune {
 		switch {
 		case f.lavas > 0:
-			t.kindle(lavaFire)
-			t.hurt(inLava, lavaDamage)
+			t.kindle(lavaFire, f.lava)
+			t.touched(f.lava, inLava, lavaDamage)
 		case f.flame > 0:
-			t.kindle(flameFire)
-			t.hurt(inFire, f.flame)
+			t.kindle(flameFire, f.fire)
+			t.touched(f.fire, inFire, f.flame)
 		}
 		if f.embers > 0 {
 			t.touched(f.ember, campfire, f.embers)
@@ -562,9 +567,9 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-func (t *thought) kindle(ticks int32) {
+func (t *thought) kindle(ticks int32, from geom.BlockPos) {
 	if t.m.Fire < ticks {
-		t.plan(deed{do: catchesFire, n: float32(ticks)})
+		t.plan(deed{do: catchesFire, n: float32(ticks), at: from.Corner()})
 	}
 }
 
@@ -613,7 +618,10 @@ func gasps(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.drowning})
 }
 
-func catchesFire(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.Ignite(e, int32(d.n)) }
+func catchesFire(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	from := d.at.Block()
+	s.IgniteBy(e, int32(d.n), Spark{Block: &from})
+}
 
 const (
 	watchEvery = 4   // ticks between two looks for the nearest player
@@ -767,7 +775,8 @@ func (t *thought) crowd() {
 		if o == t.e {
 			return true
 		}
-		stands := pushes(o)
+		dies := dying(o)
+		stands := dies || pushes(o)
 		ship := !stands && isVessel(o)
 		if !ship && !stands || !t.w.s.shoves(t.e, o) {
 			return true
@@ -788,14 +797,14 @@ func (t *thought) crowd() {
 		}
 		if others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			strength := pushOf(o)
-			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
+			if ghost || dies || m != nil && m.kind != nil && m.kind.ghosts {
 				strength = shove // only one of them pushes
 			}
 			if t.w.s.hears&Clashes != 0 {
 				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
 			} else {
 				at, to := t.b.Pos, o.Body.Pos
-				if m != nil { // o has not moved yet: they push each other once after the first of them has moved, and once after both
+				if m != nil && !dies { // o has not moved yet: they push each other once after the first of them has moved, and once after both
 					strength /= 2
 					at = t.e.Body.Pos
 					t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
@@ -922,6 +931,12 @@ func pushes(e *entity.Entity) bool {
 		return !l.Dead() && !l.apart()
 	}
 	return false
+}
+
+// dying reports whether a mob dies, which is in the way of beings until it is gone.
+func dying(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	return ok && m.Dead() && !m.apart()
 }
 
 func (m *Mob) stunted() bool { return m.kind != nil && m.kind.stunts }

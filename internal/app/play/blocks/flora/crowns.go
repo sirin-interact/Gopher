@@ -33,7 +33,12 @@ func (g *growth) disk(e *end, y, radius int32, free cut) {
 
 func (g *growth) foliage(e end, height int32) {
 	r := g.rand
+	if plain(g.crown.Type) == "poplar_foliage_placer" {
+		g.poplarCrown(e)
+		return
+	}
 	radius, offset := g.crown.pick("radius", 2, r)+e.extra, g.crown.pick("offset", 0, r)
+	whole := func(int32, int32) bool { return false }
 	frayed := func(radius int32) cut { // half of the corners are there
 		corner := square(radius)
 		return func(x, z int32) bool { return corner(x, z) && r.IntN(2) == 0 }
@@ -70,10 +75,23 @@ func (g *growth) foliage(e end, height int32) {
 		g.disk(&e, offset-1, radius, square(radius))
 		g.disk(&e, offset, radius-1, func(x, z int32) bool { return x > 0 && z > 0 && max(x, z) > 1 })
 	case "dark_oak_foliage_placer":
-		g.disk(&e, -2, radius+2, square(radius+2))
-		g.disk(&e, -1, radius+3, round(radius+3))
-		g.disk(&e, 0, radius+2, square(radius+2))
-		g.disk(&e, 1, radius, round(radius))
+		if !e.wide {
+			g.disk(&e, offset-1, radius+2, square(radius+2))
+			g.disk(&e, offset, radius+1, whole)
+			return
+		}
+		g.disk(&e, offset-2, radius+2, whole)
+		for x := -radius - 3; x <= radius+4; x++ {
+			for z := -radius - 3; z <= radius+4; z++ {
+				if max(x, -x) < radius+3 || max(z, -z) < radius+3 {
+					g.leaves(block.Add(e.at, x, offset-1, z))
+				}
+			}
+		}
+		g.disk(&e, offset, radius+2, func(x, z int32) bool { return x+z > radius+2 })
+		if r.IntN(2) == 0 {
+			g.disk(&e, offset+1, radius, whole)
+		}
 	case "random_spread_foliage_placer":
 		far, high := max(radius, 1), max(g.crown.pick("foliage_height", 1, r), 1)
 		for range min(numberOf(g.crown.more["leaf_placement_attempts"], 50)(r), mostTries) {
@@ -88,14 +106,14 @@ func (g *growth) foliage(e end, height int32) {
 		for y := range layers + 1 {
 			g.disk(&e, offset-y, radius+1+y, round(radius+1+y))
 		}
-	case "fancy_foliage_placer", "cherry_foliage_placer", "poplar_foliage_placer":
+	case "fancy_foliage_placer":
 		layers := g.crown.pick("height", 4, r)
-		for y := range layers {
+		for y := range layers + 1 {
 			width := radius
-			if y == 0 || y == layers-1 {
-				width = max(radius-1, 1)
+			if y == 0 || y == layers {
+				width--
 			}
-			g.disk(&e, offset-y, width, round(width))
+			g.disk(&e, offset-y, width, square(width))
 		}
 	case "bush_foliage_placer":
 		layers := g.crown.pick("height", 2, r)
@@ -103,6 +121,8 @@ func (g *growth) foliage(e end, height int32) {
 			width := max(radius-layers+y, 0)
 			g.disk(&e, offset-y, width, func(x, z int32) bool { return x == width && z == width && r.IntN(2) == 0 })
 		}
+	case "cherry_foliage_placer":
+		g.cherryCrown(e, radius, offset)
 	default:
 		// Two wide layers below, two narrow ones on top.
 		for y := range g.crown.pick("height", 3, r) + 1 {
@@ -111,6 +131,69 @@ func (g *growth) foliage(e end, height int32) {
 				g.disk(&e, offset-y, width, square(width))
 			} else {
 				g.disk(&e, offset-y, width, frayed(width))
+			}
+		}
+	}
+}
+
+// cherryCrown is round, with holes at its widest layer and leaves that hang from the two lowest ones.
+func (g *growth) cherryCrown(e end, radius, offset int32) {
+	corner, hole := real(g.crown.more["corner_hole_chance"]), real(g.crown.more["wide_bottom_layer_hole_chance"])
+	hang, longer := real(g.crown.more["hanging_leaves_chance"]), real(g.crown.more["hanging_leaves_extension_chance"])
+	layer := func(y, width int32, rim float64, hangs bool) {
+		for x := -width; x <= width; x++ {
+			for z := -width; z <= width; z++ {
+				far, near := max(x, -x, z, -z), min(max(x, -x), max(z, -z))
+				last := near == far
+				if width > 2 {
+					last = near == far-1
+				}
+				if far == width && (width > 2 && near == far || last && g.chance(corner) || g.chance(rim)) {
+					continue
+				}
+				p := block.Add(e.at, x, y, z)
+				if g.leaves(p); far < width || !hangs || !g.chance(hang) {
+					continue
+				}
+				if g.leaves(block.Add(p, 0, -1, 0)); !last && g.chance(longer) {
+					g.leaves(block.Add(p, 0, -2, 0))
+				}
+			}
+		}
+	}
+	height := g.crown.pick("height", 5, g.rand)
+	layer(offset+height-3, radius-3, 0, false)
+	layer(offset+height-4, radius-2, 0, false)
+	for y := height - 5; y >= 0; y-- {
+		layer(offset+y, radius-1, 0, false)
+	}
+	layer(offset-1, radius-1, hole, true)
+	layer(offset-2, radius-2, 0, true)
+}
+
+// poplarCrown is a stack of slanted squares, which reach farther out in two opposite quarters.
+func (g *growth) poplarCrown(e end) {
+	hole, turn := real(g.crown.more["side_hole_chance"]), int32(1-2*g.rand.IntN(2))
+	for y := range g.layers + 1 {
+		top := g.layers - y
+		width := min(g.radius-3+top, g.radius)
+		switch {
+		case y == 0:
+			width = 2
+		case y == 1:
+			width = g.radius - 1
+		}
+		for x := -width; x <= width; x++ {
+			for z := -width; z <= width; z++ {
+				far := width
+				if x*z*turn > 0 {
+					if far++; top < 2 {
+						far++
+					}
+				}
+				if d := max(x, -x) + max(z, -z); d < far || d == far && !g.chance(hole) {
+					g.leaves(block.Add(e.at, x, y, z))
+				}
 			}
 		}
 	}

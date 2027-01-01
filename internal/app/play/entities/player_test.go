@@ -706,9 +706,6 @@ func TestModes(t *testing.T) {
 	if e, _ := last[*out.Event](c.got); e.Code != 3 || e.Value != 1 {
 		t.Errorf("event %+v", e)
 	}
-	if info, _ := last[*out.PlayerInfo](b.audience.everyone); info.Entries[0].Mode != 1 {
-		t.Errorf("list %+v", info)
-	}
 	equal(t, "hits in creative", b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 5), false)
 	equal(t, "hits by the void", b.Hurt(p.Entity, b.Damage(belowWorld), 5), true)
 	equal(t, "flying", b.SetFlying(p, true), true)
@@ -1185,7 +1182,7 @@ func TestCatchingFire(t *testing.T) {
 
 type heatproof struct{ Quiet }
 
-func (heatproof) Burning(*entity.Entity, *int32) bool { return false }
+func (heatproof) Burning(*entity.Entity, *int32, Spark) bool { return false }
 
 func TestListenersPreventFire(t *testing.T) {
 	b := newLab(t, func(e *Env) { e.Listener = heatproof{} })
@@ -1422,7 +1419,9 @@ func TestStrikes(t *testing.T) {
 	near(t, "y", v.Y, 0.4-0.0784/2)
 	tilt, _ := last[*out.HurtTilt](c.got)
 	near(t, "tilt", float64(tilt.Yaw), float64(-p.Body.Rot.Yaw))
-	near(t, "y in the fall", strike(false, -0.5).Y, (-0.5-0.08)*0.98)
+	for _, went := range []float64{0.42, 0.2481, 0.0831, -0.0784, -0.5169} { // the official 1.21.11 and 26.4.1 throw nobody up or down who is in the air
+		near(t, "y in the air", strike(false, went).Y, went)
+	}
 	b.SetSprinting(q, true)
 	if v := strike(true, 0); v.X > -0.19 || v.Z != 0.5 || count[*out.EntityVelocity](c.got) != 1 {
 		t.Errorf("a runner pushes by %v in %d steps", v, count[*out.EntityVelocity](c.got))

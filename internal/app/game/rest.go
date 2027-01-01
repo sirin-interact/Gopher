@@ -34,7 +34,10 @@ func (g *Game) turnRest(*tick.Tick) {
 	g.opt.Engine.Rest(pause)
 	if pause {
 		g.log.Infof("Server empty for %d seconds, pausing", r.after)
-		saver{g}.Save(false, func(err error) {
+		if !g.chunks.AutoSave() {
+			return
+		}
+		saver{g}.save(g.chunks.SaveOwn, func(err error) {
 			if err != nil {
 				g.log.Errorf("Not everything could be saved: %v", err)
 			}

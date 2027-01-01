@@ -26,7 +26,7 @@ const Duplicated Reason = "DUPLICATION"
 const (
 	allayFollows = 64.0 // blocks to its player
 	allaySeeks   = 32.0 // blocks around itself
-	allayTouch   = 1.3
+	allayTouch   = 1.0  // blocks between its body and an item
 	allayThrows  = 3.0
 	allayRests   = 60 // ticks after a throw in which it looks for nothing
 	allayHears   = 16.0
@@ -117,6 +117,11 @@ func (x *Allay) save(s *Entities, c *nbt.Compound) {
 	allayRecalls(c, allayLiked, player)
 	allayRecalls(c, allayNoted, block)
 	allayRecalls(c, allayCounts, ticks)
+}
+
+func (x *Allay) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Allay)
+	x.Wait, x.Player, x.Block, x.Heeds = f.Wait, f.Player, f.Block, f.Heeds
 }
 
 func (x *Allay) usual(put func(string, any)) { put("DuplicationCooldown", int64(0)) }
@@ -219,8 +224,8 @@ func (s *Entities) allayDoubles(c *click, x *Allay) bool {
 	if !s.welcome(child, r.Level, Duplicated) || !s.still(r, c.e, c.m) || x.Wait > 0 || !s.takeOne(c) {
 		return false
 	}
+	x.Wait = allayWaits // before anybody hears of it, who may use the next shard
 	s.enter(child, r.Level)
-	x.Wait = allayWaits
 	x.show(s, c.e)
 	s.emit(c.e, "IN_LOVE_HEARTS")
 	s.play(c.e, "minecraft:block.amethyst_block.chime", allayHands, 1, true)
@@ -381,14 +386,14 @@ func (t *thought) allayFits(o *entity.Entity) bool {
 	return ok && it.forMobs(o) && t.w.s.allayLikes(t.m, it.Stack) && t.w.s.allayRoom(t.opened(), it.Stack) > 0
 }
 
-// allaySpots returns the closest item that it would like to have.
+// allaySpots returns the closest item that it sees and would like to have.
 func (t *thought) allaySpots() (best entity.ID) {
 	if t.m.Gear[MainHand].Count <= 0 {
 		return 0
 	}
 	most := allaySeeks * allaySeeks
 	t.w.room.ents.Around(entity.Grow(geom.AABB{Min: t.b.Pos, Max: t.b.Pos}, allaySeeks, allaySeeks, allaySeeks), func(o *entity.Entity) bool {
-		if far := between(o.Body.Pos, t.b.Pos); far <= most && t.allayFits(o) {
+		if far := between(o.Body.Pos, t.b.Pos); far <= most && t.allayFits(o) && t.sees(o) {
 			best, most = o.ID, far
 		}
 		return true
@@ -411,9 +416,6 @@ func allayFetches(rank int8, pace float64) goal {
 		if x.wants == 0 || x.rests > 0 {
 			return false
 		}
-		if _, _, ok := t.allayHome(x); !ok {
-			return false
-		}
 		x.tries, t.m.mind.retry = 0, 0
 		o := t.w.room.ents.ByID(x.wants)
 		return o != nil && t.allayFits(o)
@@ -427,7 +429,7 @@ func allayFetches(rank int8, pace float64) goal {
 		t.lookAtEntity(o, headTurn)
 		if x.tries += 2; x.tries > allayTries {
 			x.rests = allayRests
-		} else if between(o.Body.Pos, t.b.Pos) <= allayTouch*allayTouch {
+		} else if entity.Overlap(entity.Grow(t.b.Box(), allayTouch, allayTouch, allayTouch), o.Body.Box()) {
 			t.plan(deed{do: allayTakes, other: o.ID})
 		} else {
 			t.allayGoes(o.Body.Pos, pace)

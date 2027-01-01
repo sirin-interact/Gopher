@@ -409,7 +409,7 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 		list = append(list, x)
 	}
 	if level, ok := nbt.AsInt64(s.part(st, omenPart)); ok {
-		list = append(list, Effect{ID: s.data.ID(effectTypes, "minecraft:bad_omen"), Level: int32(level), Ticks: omenLasts, Flags: Visible | Icon})
+		list = append(list, Effect{ID: s.data.ID(effectTypes, "minecraft:bad_omen"), Level: int32(level), Ticks: omenLasts, Flags: Icon})
 	}
 	why := ByFood
 	switch s.data.Items[st.Item].Key {
@@ -547,6 +547,17 @@ func (s *Entities) rest(p *Player, st item.Stack, group key.Key, ticks int32) {
 		p.pauses = append(p.pauses, pause{group, p.Age + min(ticks, math.MaxInt32-p.Age)})
 	}
 	p.send(&out.Cooldown{Group: group, Ticks: max(ticks, 0)})
+}
+
+// recovers tells a client which items its player may use again.
+func (p *Player) recovers() {
+	p.pauses = slices.DeleteFunc(p.pauses, func(x pause) bool {
+		over := x.until <= p.Age
+		if over && x.group != shoulderPause {
+			p.send(&out.Cooldown{Group: x.group})
+		}
+		return over
+	})
 }
 
 // Cooldown returns the ticks until a player may use a group of items again.
@@ -759,10 +770,13 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 		shot.Pickup = CreativeOnly
 	}
 	shot.Thrown, shot.costs = &Throw{Item: st, Uses: true}, &price{p, slot, st}
-	if s.ShootFrom(p.Entity, shot, 0) == nil {
+	thrown := s.ShootFrom(p.Entity, shot, 0)
+	if thrown == nil {
 		return false
 	}
-	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
+	if quiet, _ := p.Meta[s.known.silent].(bool); !quiet && alive(thrown) {
+		s.farmTellsAs(thrown, sourcePlayers, "minecraft:item.trident.throw", 1, 1)
+	}
 	s.tally(p, st)
 	return true
 }

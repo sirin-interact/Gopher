@@ -32,6 +32,7 @@ type NewWorld struct {
 	Kind       key.Key // one of the three dimensions of the game
 	Seed       int64
 	Generator  *nbt.Compound // as in world_gen_settings
+	ByPlugin   bool          // a plugin makes the chunks, or changes those of Generator
 	Structures bool
 	BonusChest bool
 	Difficulty uint8

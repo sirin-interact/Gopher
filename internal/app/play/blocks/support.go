@@ -73,9 +73,7 @@ func onGround(l *level, p pos, s state) bool {
 	return l.b.table.In(l.get(block.Next(p, geom.Down)), l.kind(s).support)
 }
 
-func onSturdy(l *level, p pos, _ state) bool {
-	return l.b.table.Sturdy(l.get(block.Next(p, geom.Down)), geom.Up, block.Full)
-}
+func onSturdy(l *level, p pos, _ state) bool { return l.holds(p, geom.Down, block.Full) }
 
 func onCenter(l *level, p pos, _ state) bool { return l.holds(p, geom.Down, block.Center) }
 
@@ -93,12 +91,28 @@ func onSturdyOrCenter(l *level, p pos, _ state) bool {
 
 // holds reports whether the neighbour at a side has a face something can hang on.
 func (l *level) holds(p pos, side face, h block.Hold) bool {
-	return l.b.table.Sturdy(l.get(block.Next(p, side)), block.Opposite(side), h)
+	return l.firm(block.Next(p, side), block.Opposite(side), h)
+}
+
+func (l *level) firm(p pos, f face, h block.Hold) bool {
+	s := l.get(p)
+	return l.b.table.Sturdy(s, f, h) && !l.gapes(p, s, f)
+}
+
+// gapes reports whether a side of an open shulker box holds nothing. Only its back does.
+func (l *level) gapes(p pos, s state, f face) bool {
+	if !l.kind(s).is(shulkerBox) || f == block.Opposite(l.b.table.Facing(s)) {
+		return false
+	}
+	d := l.peek(p)
+	return d != nil && d.viewers > 0
 }
 
 // clings reports whether vines and lichen find a hold at a side. Leaves hold them, but nothing else.
 func (l *level) clings(p pos, side face) bool {
-	return l.lets(l.get(block.Next(p, side)), block.Opposite(side))
+	at, f := block.Next(p, side), block.Opposite(side)
+	s := l.get(at)
+	return l.lets(s, f) && !l.gapes(at, s, f)
 }
 
 // lets reports whether vines and lichen hold on to a face of s.
@@ -110,6 +124,11 @@ func (l *level) lets(s state, f face) bool {
 func onWall(l *level, p pos, s state) bool {
 	return l.holds(p, block.Opposite(l.b.table.Facing(s)), block.Full)
 }
+
+// behind returns the side at the back of a block.
+func behind(l *level, s state) face { return block.Opposite(l.b.table.Facing(s)) }
+
+func ahead(l *level, s state) face { return l.b.table.Facing(s) }
 
 func onSolidWall(l *level, p pos, s state) bool {
 	return l.b.table.Any(l.get(block.Next(p, block.Opposite(l.b.table.Facing(s)))), registry.Solid)
@@ -133,11 +152,14 @@ func underHold(l *level, p pos, _ state) bool { return l.holds(p, geom.Up, block
 func underSturdy(l *level, p pos, _ state) bool { return l.holds(p, geom.Up, block.Full) }
 
 func hangsLantern(l *level, p pos, s state) bool {
-	side := geom.Down
+	return l.holds(p, lanternSide(l, s), block.Center)
+}
+
+func lanternSide(l *level, s state) face {
 	if l.b.table.Is(s, block.Hanging) {
-		side = geom.Up
+		return geom.Up
 	}
-	return l.holds(p, side, block.Center)
+	return geom.Down
 }
 
 func holdsBell(l *level, p pos, s state) bool {
@@ -149,6 +171,19 @@ func holdsBell(l *level, p pos, s state) bool {
 		return l.holds(p, geom.Up, block.Center)
 	}
 	return l.holds(p, t.Facing(s), block.Full)
+}
+
+// bellSide returns the side a bell hangs at. One between two walls has none.
+func bellSide(l *level, s state) face {
+	switch l.b.table.Get(s, block.Attachment) {
+	case block.BellFloor:
+		return geom.Down
+	case block.BellCeiling:
+		return geom.Up
+	case block.BellWall:
+		return l.b.table.Facing(s)
+	}
+	return noFace
 }
 
 // tallGrows is the rule of plants two blocks high.
@@ -249,6 +284,9 @@ func tallUnderwaterGrows(l *level, p pos, s state) bool {
 	return underwaterGrows(l, p, s) && l.b.table.Fluid(l.get(p)).Amount == 8
 }
 
+// root returns the side that a vine or kelp grows from.
+func root(l *level, s state) face { return block.Opposite(l.kind(s).grows) }
+
 // vineStands is the rule of plants that grow in one direction with a head and a body.
 func vineStands(l *level, p pos, s state) bool {
 	k := l.kind(s)
@@ -257,7 +295,7 @@ func vineStands(l *level, p pos, s state) bool {
 	if k.is(submerged) && l.b.table.In(behind, l.b.tags.BubblesDown) {
 		return false
 	}
-	return l.sameVine(behind, s) || l.b.table.Sturdy(behind, k.grows, block.Full)
+	return l.sameVine(behind, s) || l.holds(p, from, block.Full)
 }
 
 func (l *level) sameVine(a, b state) bool {
@@ -270,7 +308,11 @@ func cocoaHangs(l *level, p pos, s state) bool {
 }
 
 func snowLies(l *level, p pos, _ state) bool {
-	t, below := l.b.table, l.get(block.Next(p, geom.Down))
+	t, under := l.b.table, block.Next(p, geom.Down)
+	below := l.get(under)
+	if l.gapes(under, below, geom.Up) && t.Facing(below) != geom.Up { // a lid that goes up carries it
+		return false
+	}
 	return bearsSnow(t, below, l.b.tags.NoSnow, l.b.tags.SnowAnyway) || l.kind(below).is(snowLayer) && t.Get(below, block.Layers) == 8
 }
 
@@ -309,7 +351,14 @@ func pistonHeadStands(l *level, p pos, s state) bool {
 	return l.fitsBase(s, base) || l.kind(base).is(movingPiston) && t.Facing(base) == t.Facing(s)
 }
 
-func scaffoldStands(l *level, p pos, _ state) bool { return l.scaffoldDistance(p) < scaffoldReach }
+func scaffoldStands(l *level, p pos, s state) bool { return l.distanceToFoot(p, s) < scaffoldReach }
+
+func (l *level) distanceToFoot(p pos, s state) int {
+	if j := l.surveyed(p, s, checkScaffold); j != nil {
+		return int(j.value)
+	}
+	return l.scaffoldDistance(p)
+}
 
 const scaffoldReach = 7
 
@@ -426,7 +475,7 @@ func spikeStands(l *level, p pos, s state) bool {
 	t := l.b.table
 	way := face(t.Get(s, block.Vertical))
 	behind := l.get(block.Next(p, block.Opposite(way)))
-	return t.Sturdy(behind, way, block.Full) || l.kind(behind).is(spike) && face(t.Get(behind, block.Vertical)) == way
+	return l.holds(p, block.Opposite(way), block.Full) || l.kind(behind).is(spike) && face(t.Get(behind, block.Vertical)) == way
 }
 
 func farmlandStands(l *level, p pos, _ state) bool {

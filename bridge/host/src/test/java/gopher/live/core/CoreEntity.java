@@ -44,6 +44,7 @@ final class CoreEntity {
 
     /** The rest is only for players. */
     String login;
+    boolean forcedHome;
     Item[] carried;
     int inventoryRevision = 1;
     int[] inventoryWrites;

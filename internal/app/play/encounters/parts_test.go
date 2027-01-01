@@ -274,6 +274,41 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 	})
 }
 
+// TestDragonsSpareTheirTeam: since 26.3 when that has no friendly fire. Its wings throw its team all the same.
+func TestDragonsSpareTheirTeam(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		x, z := dragonAhead(0)
+		for _, team := range []string{"blue", "red"} {
+			for _, c := range []struct {
+				where geom.Vec3
+				phase int32
+				hit   float32
+			}{{at(6.5*x, 1, 6.5*z), dragonHovers, 10}, {at(5*z, 1, -5*x), dragonCircles, 5}} {
+				perch := b.s.dragonLanding(b.land).Plus(at(0, 10, 0))
+				p := b.join("Anna", perch.Plus(c.where))
+				e := b.summon("ender_dragon", perch, "{NoAI:1b}")
+				b.teams = map[entity.ID]string{p.ID: "red", e.ID: team}
+				b.pass(1)
+				p.Health = 20
+				entities.LivingOf(p.Entity).SetPause(0)
+				v, want := p.Body.Vel, c.hit
+				if team == "red" && b.s.data.Version.Data >= version263 {
+					want = 0
+				}
+				b.s.touchDragon(b.land, e, c.phase, b.s.dragonFront(b.land, e))
+				if lost := 20 - p.Health; lost != want {
+					b.t.Errorf("a dragon of the %s team in phase %d takes %v, not %v", team, c.phase, lost, want)
+				}
+				if c.hit == 5 && p.Body.Vel.Y <= v.Y+0.1 {
+					b.t.Errorf("a wing of the %s team throws with %v", team, p.Body.Vel)
+				}
+				b.ents.Erase(e, entities.Erased)
+				b.leave(p)
+			}
+		}
+	})
+}
+
 // thrownBy is how a wing of a dragon that looks to the south throws somebody. It comes from half a block ahead of its feet.
 func thrownBy(dragon, who geom.Vec3) geom.Vec3 {
 	x, z := who.X-dragon.X, who.Z-(dragon.Z-0.5)

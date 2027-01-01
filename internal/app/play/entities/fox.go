@@ -146,14 +146,11 @@ func (x *Fox) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
-func (x *Fox) takesOver(_ *Entities, was nature) {
-	old, ok := was.(*Fox)
-	if !ok {
-		return
-	}
-	x.ambush, x.day = old.ambush, old.day
-	if x.bits == old.bits&(foxSits|foxSneaks|foxSleeps) { // no file has the others
-		x.bits, x.held, x.seat = old.bits, old.held, old.seat
+func (x *Fox) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Fox)
+	x.Trusted = f.Trusted
+	if f.bits != x.bits&(foxSits|foxSneaks|foxSleeps) { // no file has the others
+		x.bits, x.held, x.seat = f.bits, f.held, f.seat
 	}
 }
 

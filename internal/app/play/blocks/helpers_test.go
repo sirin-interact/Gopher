@@ -325,11 +325,14 @@ type crowd struct {
 	poured   int
 	guests   []*entity.Entity // who may not touch any block
 	hung     int
+	loose    []*entity.Entity // who falls off before a piston
+	fallen   []*entity.Entity
 	hangs    map[being]item.Stack
 	popped   int // stacks
 	burning  bool
 	shot     item.Stack // what an adventurer shoots, nothing for all others
 	hurt     map[key.Key]float32
+	served   [][2]geom.Vec3 // places and speeds of what Serve has made
 	points   int32
 	blast    out.Explosion
 	blasts   int
@@ -488,8 +491,11 @@ func (c *crowd) Erase(e *entity.Entity, _ string) { c.store.Remove(e.ID, entity.
 func (c *crowd) Wearer(Place, geom.Face, item.Stack) *entity.Entity { return nil }
 
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
-func (c *crowd) Serve(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
-func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
+func (c *crowd) Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
+	c.served = append(c.served, [2]geom.Vec3{at, speed})
+	c.Pop(l, pos{}, s)
+}
+func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32) { c.points += points }
 
 func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
 	c.Hurt(e, damage, amount, by, direct)
@@ -502,8 +508,10 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *ent
 	}
 	c.hurt[damage] += amount
 }
-func (c *crowd) Shatter(*entity.Entity, bool)   { c.shattered++ }
-func (*crowd) Ignite(*entity.Entity, int32)     {}
+func (c *crowd) Shatter(*entity.Entity, bool) { c.shattered++ }
+func (c *crowd) Scald(e *entity.Entity, _ geom.BlockPos) {
+	c.Hurt(e, "minecraft:lava", 4, nil, nil)
+}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (c *crowd) Douse(*entity.Entity) bool {
 	was := c.burning
@@ -511,7 +519,13 @@ func (c *crowd) Douse(*entity.Entity) bool {
 	return was
 }
 
-func (*crowd) Dislodge(*entity.Entity) bool                  { return false }
+func (c *crowd) Dislodge(e *entity.Entity) bool {
+	if slices.Contains(c.loose, e) {
+		c.fallen = append(c.fallen, e)
+		return true
+	}
+	return false
+}
 func (c *crowd) Pour(*tick.Level, geom.BlockPos, item.Stack) { c.poured++ }
 func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool  { return false }
 func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {

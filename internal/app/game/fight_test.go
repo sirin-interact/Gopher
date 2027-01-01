@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -396,9 +397,19 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
 		use := in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}}
 		tries := hear[event.PlayerBedEnter](h, nil)
+		homes := hear(h, func(x *event.PlayerHome) {
+			if x.At != nil && *x.At != (plugapi.Loc{X: float64(foot.X + 1), Y: float64(foot.Y), Z: float64(foot.Z), Yaw: x.At.Yaw, Pitch: x.At.Pitch}) || x.Tells != (x.Note != nil) {
+				t.Errorf("the plugins hear of the home %+v", x)
+			}
+		})
 		r.must("time set noon")
 		a.push(use)
 		a.settle()
+		r.do(func() {
+			if len(*homes) != 1 || !(*homes)[0].Tells || who.body.Home == nil || who.body.Home.Pos.X != foot.X+1 {
+				t.Errorf("by day the bed becomes the home %+v, the plugins heard %+v", who.body.Home, *homes)
+			}
+		})
 		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) {
 			t.Fatalf("Alice sleeps %v at noon, the plugins heard of %+v", asleep, *tries)
 		}
@@ -439,24 +450,50 @@ func TestBedsOfEveryVersion(t *testing.T) {
 			t.Errorf("the bed is still taken: %q", bed)
 		}
 
-		// Alice comes back at her bed, until somebody takes it away.
+		// Alice comes back at her bed, until somebody walls it in or takes it away.
 		back := func() (alive bool) {
 			r.do(func() { alive = !who.body.Dead() && who.body.Removed == entity.Alive })
 			return alive
+		}
+		lives := hear[event.PlayerRespawn](h, nil)
+		heard := func(bed bool) {
+			t.Helper()
+			r.do(func() {
+				if len(*lives) != 1 || (*lives)[0].Bed != bed || (*lives)[0].Missing == bed {
+					t.Errorf("with a bed: %v, the plugins heard of %+v", bed, *lives)
+				}
+				*lives = nil
+			})
 		}
 		r.must("tp Alice 40 20 40")
 		r.must("kill Alice")
 		a.push(in.Respawn{})
 		r.until("her return", back)
+		heard(true)
 		if got := a.at(); got.X > p.X+5 || got.X < p.X-5 {
 			t.Errorf("Alice comes back at %+v, her bed is at %+v", got, foot)
 		}
-		r.must(fmt.Sprintf("setblock %d %d %d minecraft:air", foot.X, foot.Y, foot.Z))
-		r.must("kill Alice")
-		a.push(in.Respawn{})
-		r.until("her second return", back)
-		if !has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "spawn.not_valid") }) {
-			t.Error("nobody tells Alice that her bed is gone")
+		home := who.body.Home
+		for i, spoils := range []string{
+			fmt.Sprintf("fill %d %d %d %d %d %d minecraft:stone keep", foot.X-3, foot.Y, foot.Z-3, foot.X+4, foot.Y+3, foot.Z+3),
+			fmt.Sprintf("setblock %d %d %d minecraft:air", foot.X, foot.Y, foot.Z),
+		} {
+			r.do(func() { r.entities.SetHome(who.body, home, entities.HomeByCommand) })
+			r.must(spoils)
+			r.must("tp Alice 40 20 40")
+			r.must("kill Alice")
+			a.push(in.Respawn{})
+			r.until("her return after "+spoils, back)
+			heard(false)
+			told := 0
+			for _, m := range a.read() {
+				if m, ok := m.(*out.SystemChat); ok && strings.Contains(plain(m.Text), "spawn.not_valid") {
+					told++
+				}
+			}
+			if told != i+1 {
+				t.Errorf("after %s Alice has heard %d times that her bed is gone", spoils, told)
+			}
 		}
 	})
 }
@@ -683,8 +720,11 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 		r.do(func() { refuse = false })
 		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
 		a.wait(110)
-		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, Rot: geom.Rot{Yaw: 10, Pitch: 20}, HasPos: true, HasRot: true, OnGround: true}, in.TickEnd{})
 		r.until("the End", func() bool { return level() == theEnd })
+		if got := who.body.Body.Rot; got != (geom.Rot{Yaw: 90, Pitch: 20}) {
+			t.Errorf("Alice looks to %+v", got)
+		}
 		a.confirm()
 		if at := a.at(); at != (geom.Vec3{X: 100.5, Y: 49, Z: 0.5}) {
 			t.Errorf("Alice arrives at %+v", at)
@@ -768,7 +808,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 		a.push(in.Interact{Entity: int32(one.ID)}, in.Interact{Entity: int32(two.ID)})
 		r.until("a calf", func() bool { return len(r.of("minecraft:cow")) == 3 })
 		r.do(func() {
-			if st := who.screen.Inv.Get(0); st.Count != 3 || len(*births) != 1 || (*births)[0].Reason != "BREEDING" {
+			calves := slices.DeleteFunc(slices.Clone(*births), func(x event.CreatureSpawn) bool { return x.Info.Type != int32(one.Type) }) // and an orb
+			if st := who.screen.Inv.Get(0); st.Count != 3 || len(calves) != 1 || calves[0].Reason != "BREEDING" {
 				t.Errorf("Alice has %d wheat left, the plugins heard of %+v", st.Count, *births)
 			}
 		})

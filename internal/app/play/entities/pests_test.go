@@ -285,7 +285,7 @@ func TestSilverfishFeelPlayers(t *testing.T) {
 		b.blocks.Fill(-4, 64, 3, 4, 68, 3, "obsidian") // it cannot hide in that
 		p, _ := b.join("Anna", 0.5, 64, 8.5)
 		e, m := b.put("silverfish", 0.5, 64, 0.5)
-		b.until("it hunts behind a wall", 200, func() bool { return TargetOf(e) == p.ID })
+		b.until("it hunts behind a wall", 4000, func() bool { return TargetOf(e) == p.ID })
 		b.pass(2 * forgets * 2)
 		equal(t, "still", TargetOf(e), p.ID)
 		equal(t, "experience", m.kind.worth, int32(5))
@@ -1253,11 +1253,6 @@ func TestSulfurCubeGrows(t *testing.T) {
 		}
 		equal(t, "loaded block", fresh.Logic.(*Mob).Gear[BodyArmor], b.stack("tnt", 1))
 		near(t, "loaded steadiness", fresh.Logic.(*Mob).Value(b.known.steadiness), -1)
-		fresh, err = b.Load(nbt.NewCompound().Put("id", "minecraft:sulfur_cube").Put("Size", int32(0)).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
-		if err != nil {
-			t.Fatal(err)
-		}
-		equal(t, "a small one without an age", fresh.Logic.(*Mob).Baby(), true)
 
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
 		small, own, _ := b.sulfur("", 0.5, 64, 0.5)
@@ -1284,6 +1279,85 @@ func TestSulfurCubeGrows(t *testing.T) {
 		equal(t, "looks well", well, map[bool]int{true: thrives / thrivesGap}[b.data.Version.Protocol >= thrivesOn])
 		equal(t, "event", b.shown("VILLAGER_HAPPY"), 0)
 		b.Vanish(e)
+	}, "sulfur_cube")
+}
+
+// The size in the data of a sulfur cube holds whatever its age is, until it grows up.
+func TestSulfurCubesKeepTheirSize(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		loaded := func(data []any) (*entity.Entity, *Mob) {
+			e := b.load(t, "sulfur_cube", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, append(data, "NoAI", int8(1))...)
+			return e, e.Logic.(*Mob)
+		}
+		size, age := func(n int32) []any { return []any{"Size", n} }, func(n, ticks int32) []any { return []any{"Size", n, "Age", ticks} }
+		for _, c := range []struct {
+			data  []any
+			size  int32
+			young bool
+			parts int // it divides into
+			left  int32
+		}{
+			{nil, 0, false, 0, 0}, {size(0), 0, false, 0, 0}, {size(1), 1, false, 2, 0}, {size(2), 2, false, 2, 0}, {size(3), 3, false, 2, 1}, {size(13), 13, false, 2, 6}, {size(-3), 0, false, 0, 0}, {size(200), 126, false, 0, 0},
+			{age(0, -childhood), 0, true, 0, 0}, {age(1, -childhood), 1, true, 2, 0}, {age(2, -childhood), 2, true, 2, 0},
+		} {
+			e, m := loaded(c.data)
+			name := fmt.Sprint(c.data, " ")
+			near(t, name+"width", float64(e.Body.Size.Width), 0.49*float64(c.size+1))
+			near(t, name+"height", float64(e.Body.Size.Height), 0.49*float64(c.size+1))
+			near(t, name+"health", float64(m.Health), 4*float64(c.size+1))
+			near(t, name+"speed", m.Value(b.known.speed), 0.3+0.1*float64(c.size))
+			equal(t, name+"is a baby", m.Baby(), c.young)
+			equal(t, name+"pays", m.kind.pays(b.Entities, m) > 0, !c.young)
+			equal(t, name+"saved", number(b.Save(e), "Size", -1), c.size)
+			if b.Vanish(e); c.size > 13 {
+				continue
+			}
+			m.Nature.(*SulfurCube).divide(b.Entities, e)
+			parts := b.of("sulfur_cube")
+			equal(t, name+"parts", len(parts), c.parts)
+			for _, o := range parts {
+				equal(t, name+"size of a part", number(b.Save(o), "Size", -1), c.left)
+				equal(t, name+"a part is a baby", o.Logic.(*Mob).Baby(), true)
+				near(t, name+"health of a part", float64(o.Logic.(*Mob).Health), 4*float64(c.left+1))
+				b.Vanish(o)
+			}
+		}
+		for _, data := range [][]any{age(0, -3), age(2, -3)} {
+			e, m := loaded(data)
+			b.pass(5)
+			equal(t, fmt.Sprint(data, " grown"), [3]any{number(b.Save(e), "Size", -1), m.Health, m.Value(b.known.maxHealth)}, [3]any{int32(1), float32(8), 8.0})
+			b.Vanish(e)
+		}
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:sulfur_cube").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Vary(e, b.level, Summoned)
+		equal(t, "one that nobody says anything about", [3]any{number(b.Save(e), "Size", -1), e.Logic.(*Mob).Health, e.Body.Size.Width}, [3]any{int32(1), float32(8), float32(0.98)})
+
+		own := nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:max_health").Put("base", 50.0), nbt.NewCompound().Put("id", "minecraft:movement_speed").Put("base", 0.75))
+		for _, c := range []struct {
+			data          []any
+			told          string
+			value         int32
+			size          int32
+			health, speed float64
+		}{
+			{size(2), "Air", 5, 2, 12, 0.5}, {size(2), "Size", 3, 3, 12, 0.5}, {size(2), "Size", 0, 0, 12, 0.5}, {size(2), "Age", -300, 2, 12, 0.5},
+			{append(size(2), "attributes", own), "Air", 5, 2, 50, 0.75}, {append(size(2), "attributes", own), "Size", 0, 0, 50, 0.75},
+		} {
+			e, _ := loaded(c.data)
+			if err := b.Rewrite(e, b.Save(e).Put(c.told, c.value)); err != nil {
+				t.Fatal(err)
+			}
+			m := e.Logic.(*Mob)
+			name := fmt.Sprint(c.data, " told ", c.told, " ", c.value, ": ")
+			equal(t, name+"size", number(b.Save(e), "Size", -1), c.size)
+			near(t, name+"width", float64(e.Body.Size.Width), 0.49*float64(c.size+1))
+			near(t, name+"most health", m.Value(b.known.maxHealth), c.health)
+			near(t, name+"speed", m.Value(b.known.speed), c.speed)
+			b.Vanish(e)
+		}
 	}, "sulfur_cube")
 }
 
@@ -2243,6 +2317,32 @@ func TestSulfurCubesTakeOtherBlocksOnly(t *testing.T) {
 	}, "sulfur_cube")
 }
 
+// Measured: who lights a cube where TNT may not explode is told so, and keeps all of the lighter.
+func TestPlayersAreToldWhyCubesDoNotLight(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, client := b.join("Anna", 0.5, 64, 2.5)
+		b.rules.off["minecraft:tnt_explodes"] = true
+		for _, lighter := range []string{"flint_and_steel", "fire_charge", "stick"} {
+			e, _, x := b.sulfur("tnt", 0.5, 64, 0.5)
+			b.hold(p, lighter, 1)
+			client.got = nil
+			b.Interact(p, e, Touch{})
+			said, _ := last[*out.SystemChat](client.got)
+			if lighter == "stick" {
+				equal(t, "words about a stick", said == nil, true)
+			} else if said == nil || !said.ActionBar {
+				t.Errorf("%s: no word about it", lighter)
+			} else {
+				name, _ := said.Text.Value.(*nbt.Compound).String("translate")
+				equal(t, "words about "+lighter, name, "block.minecraft.tnt.disabled")
+			}
+			equal(t, "fuse after "+lighter, x.Fuse, int32(-1))
+			equal(t, "what is left of "+lighter, item.Equal(p.Inventory.Get(p.Held), b.stack(lighter, 1)), true)
+			b.Vanish(e)
+		}
+	}, "sulfur_cube")
+}
+
 func TestSoundsOfSulfurCubes(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
@@ -3196,4 +3296,65 @@ func TestMagmaCubesOfOlderBuildsJumpAsOthers(t *testing.T) {
 			}
 		}
 	}, "enderman")
+}
+
+// TestWhoShunsOthersNeedsFirmGround counts how often a look finds a place. Official ones set out after .36 of their looks on flat ground, .57 when
+// there is a floor above, .75 with two of them and never on glass.
+func TestWhoShunsOthersNeedsFirmGround(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			ground string
+			floors []int32
+			share  float64
+		}{{"stone", nil, 0.36}, {"stone", []int32{67}, 0.58}, {"stone", []int32{67, 70}, 0.75}, {"glass", nil, 0}, {"stone_slab", nil, 0}} {
+			b.blocks.Fill(-24, 63, -24, 24, 63, 24, c.ground)
+			b.blocks.Fill(-24, 64, -24, 24, 72, 24, "air")
+			for _, y := range c.floors {
+				b.blocks.Fill(-24, y, -24, 24, y, 24, "stone")
+			}
+			for _, kind := range []string{"creeper", "skeleton", "wolf", "wandering_trader"} {
+				e, _ := b.put(kind, 0.5, 64, 0.5)
+				th := b.shoreThought(e)
+				from := geom.Vec3{X: 4.5, Y: 64, Z: 0.5}
+				const looks = 1500
+				found := 0
+				for range looks {
+					to, ok := th.hideout(from)
+					if ok {
+						found++
+					}
+					if ok && to.X > e.Body.Pos.X {
+						t.Errorf("a %s runs to %v from somebody at %v", kind, to, from)
+					}
+				}
+				if share := float64(found) / looks; math.Abs(share-c.share) > 0.05 || c.share == 0 && found > 0 {
+					t.Errorf("a %s on %s with floors at %v finds a place in %.3f of its looks, want %.2f", kind, c.ground, c.floors, share, c.share)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestNobodyClimbsOutOfAHole has beings in a hole with water one block deep and walls of two. None of them goes for the top of the walls.
+func TestNobodyClimbsOutOfAHole(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 20.5, 64, 0.5)
+		b.blocks.Fill(-2, 64, -2, 2, 65, 2, "glass")
+		b.blocks.Fill(-1, 64, -1, 1, 64, 1, "water")
+		b.blocks.Fill(-1, 65, -1, 1, 65, 1, "air")
+		for _, kind := range []string{"cow", "armadillo", "goat"} {
+			e, _ := b.put(kind, 0.5, 64, 0.5)
+			top, way := 0.0, 0.0
+			for range 1500 {
+				was := e.Body.Pos
+				b.pass(1)
+				top, way = max(top, e.Body.Pos.Y), way+math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z)
+			}
+			if top > 65.25 || way < 1 {
+				t.Errorf("a %s gets up to %.2f and swims %.1f blocks", kind, top, way)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
 }

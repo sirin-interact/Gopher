@@ -79,7 +79,7 @@ func (x *rude) Using(p Player, at Place, _ *Click) (bool, bool) {
 	ok := x.player("Using", at, p)
 	return ok, ok
 }
-func (x *rude) Filling(p Player, at Place, _ geom.Face, _, _ bool) bool {
+func (x *rude) Filling(p Player, at Place, _ geom.BlockPos, _ geom.Face, _, _ bool, _ *item.Stack) bool {
 	return x.player("Filling", at, p)
 }
 func (x *rude) Writing(p Player, at Place, _ bool, _ *[4]text.Text) bool {
@@ -665,7 +665,17 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 				s.run(1)
 			}
 		}},
-		"button": {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
+		"suspicious sand that falls": {"suspicious_sand[dusted=2]", "Updating", func(s *scene, _ *builder, _ *rude) {
+			s.raw(below, "air")
+			s.l.ensureEntity(at, s.l.get(at))
+			tickBrushable(s.l, at, s.l.get(at))
+		}},
+		"string that an arrow flies through": {"tripwire", "Triggering", func(s *scene, _ *builder, _ *rude) {
+			arrow := s.crowd.add("arrow", geom.Vec3{X: float64(at.X) + 3, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5})
+			s.b.Through(s.l.Level, arrow, geom.Vec3{X: float64(at.X) - 2, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5}, arrow.Body.Pos)
+		}},
+		"torch in a bucket of water": {"torch", "Wrecking", func(s *scene, p *builder, _ *rude) { s.l.pourInto(at, s.state("water"), 0, p, nil) }},
+		"button":                     {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
 		"heart of a creaking": {"creaking_heart", "CreakingBreaks", func(s *scene, _ *builder, _ *rude) {
 			s.ownHeart(at)
 			s.b.Explode(s.l.Level, Explosion{At: block.Middle(block.Next(at, geom.Up)), Power: 4})
@@ -766,9 +776,9 @@ func TestPlayerIsInAnotherLevelByNow(t *testing.T) {
 			p.digging.Efficiency, p.digging.Speed = 0, 1000
 			s.b.Dig(p, &in.Dig{Pos: at, Face: geom.Up})
 		}
-		after := func(done float32, what in.DigAction) func(*scene, *builder, *rude) {
+		after := func(ticks int32, what in.DigAction) func(*scene, *builder, *rude) {
 			return func(s *scene, p *builder, _ *rude) {
-				s.b.diggers[p.body.ID] = &digger{player: p, level: s.l, at: at, state: s.l.get(at), done: done, stage: 3}
+				s.b.diggers[p.body.ID] = &digger{player: p, level: s.l, at: at, state: s.l.get(at), ticks: ticks, stage: 3}
 				s.b.Dig(p, &in.Dig{Action: what, Pos: at, Face: geom.Up})
 			}
 		}
@@ -781,7 +791,7 @@ func TestPlayerIsInAnotherLevelByNow(t *testing.T) {
 			"makes a sound":     {"note_block", "Noising", atOnce},
 			"begins again":      {"grass_block", "Cracking", after(0, in.StartDig)},
 			"gives up":          {"grass_block", "Cracking", after(0, in.AbortDig)},
-			"is ready":          {"grass_block", "Cracking", after(10, in.FinishDig)},
+			"is ready":          {"grass_block", "Cracking", after(1000, in.FinishDig)},
 			"goes to bed":       {"white_bed[part=head,facing=north]", "Using", func(_ *scene, p *builder, _ *rude) { p.click(at, geom.Up) }},
 			"is not hungry": {"cake", "Feed", func(s *scene, p *builder, x *rude) {
 				p.hold("stone", 1)

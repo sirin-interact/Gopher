@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -48,6 +49,7 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 	saved.Delete(fieldVaried)
 	saved.Put("id", string(a.data.Entities[kind].Key)).Put("Pos", nbt.NewList(nbt.Double, p.X, p.Y, p.Z))
 	saved.Put("Rotation", nbt.NewList(nbt.Float, r.Yaw, r.Pitch))
+	a.sets(kind, r, saved)
 	a.ornament(kind, entities.Place{Level: l, Pos: p}, saved)
 	e, err := a.game.Entities.Load(a.named(saved))
 	if err != nil {
@@ -64,6 +66,26 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 		a.game.Entities.Vary(e, l, entities.ByPlugin)
 	}
 	return e, nil
+}
+
+// sets gives something its first speed, as Paper does. Fireballs fly the way that the place looks.
+func (a *API) sets(kind int32, look geom.Rot, saved *nbt.Compound) {
+	if saved.Has("Motion") {
+		return
+	}
+	var v geom.Vec3
+	switch a.data.Entities[kind].Class {
+	case "LargeFireball", "SmallFireball", "DragonFireball", "WitherSkull", "WindCharge", "BreezeWindCharge":
+		v = look.Direction()
+	case "PrimedTnt":
+		sin, cos := math.Sincos(rand.Float64() * 2 * math.Pi)
+		v = geom.Vec3{X: sin * 0.02, Y: 0.2, Z: cos * 0.02}
+	case "ExperienceOrb":
+		v = geom.Vec3{X: rand.Float64()*0.4 - 0.2, Y: rand.Float64() * 0.4, Z: rand.Float64()*0.4 - 0.2}
+	default:
+		return
+	}
+	saved.Put("Motion", nbt.NewList(nbt.Double, v.X, v.Y, v.Z))
 }
 
 // fieldVaried asks for a being like one that appears by itself.

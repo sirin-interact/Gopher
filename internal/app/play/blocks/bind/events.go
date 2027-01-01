@@ -32,11 +32,14 @@ var _ blocks.Listener = Events{}
 // Numbers of the plugin API.
 const (
 	rightClickBlock = 1
+	physical        = 4
 
-	resultDeny = 0
-	resultPlay = 1
+	resultDeny  = 0
+	resultPlay  = 1
+	resultAllow = 2
 
 	nobody = -1
+	none   = 255 // neither a hand nor a side
 )
 
 func hand(off bool) uint8 {
@@ -169,7 +172,7 @@ func (l Events) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block,
 	}
 	e := event.PlayerInteract{
 		P: idOfPlayer(p), Action: rightClickBlock, Hand: hand(c.Off), Held: c.Stack, Block: at.Pos, Face: uint8(c.Side), At: c.Cursor,
-		UseBlock: resultPlay, UseItem: resultPlay,
+		UseBlock: resultAllow, UseItem: resultPlay,
 	}
 	if !l.asks(&e, p.Body()) || e.Cancelled {
 		return false, false
@@ -177,12 +180,14 @@ func (l Events) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block,
 	return e.UseBlock != resultDeny, e.UseItem != resultDeny
 }
 
-func (l Events) Filling(p blocks.Player, at blocks.Place, side geom.Face, take, off bool) bool {
+func (l Events) Filling(p blocks.Player, at blocks.Place, clicked geom.BlockPos, side geom.Face, take, off bool, left *item.Stack) bool {
 	if !l.Bus.Wants(event.KindPlayerBucket) {
 		return true
 	}
-	e := event.PlayerBucket{P: idOfPlayer(p), Block: at.Pos, Clicked: at.Pos, Face: uint8(side), Fill: take, Bucket: p.Held(off), Hand: hand(off)}
-	return l.asks(&e, p.Body()) && !e.Cancelled
+	e := event.PlayerBucket{P: idOfPlayer(p), Block: at.Pos, Clicked: clicked, Face: uint8(side), Fill: take, Bucket: p.Held(off), Hand: hand(off), Result: *left}
+	ok := l.asks(&e, p.Body()) && !e.Cancelled
+	*left = e.Result
+	return ok
 }
 
 func (l Events) Writing(p blocks.Player, at blocks.Place, front bool, lines *[4]text.Text) bool {
@@ -367,12 +372,24 @@ func (l Events) Touching(by *entity.Entity, at blocks.Place, to registry.State) 
 }
 
 func (l Events) Triggering(by *entity.Entity, at blocks.Place) bool {
+	if _, ok := by.Logic.(*entities.Player); ok {
+		return l.treading(by, at)
+	}
 	if !l.Bus.Wants(event.KindEntityInteract) {
 		return true
 	}
 	e := event.EntityInteract{ID: idOf(by), W: int32(at.Level.Index), Block: at.Pos}
 	l.Bus.Fire(&e)
 	return !e.Cancelled
+}
+
+// treading is Triggering for players.
+func (l Events) treading(by *entity.Entity, at blocks.Place) bool {
+	if !l.Bus.Wants(event.KindPlayerInteract) {
+		return true
+	}
+	e := event.PlayerInteract{P: idOf(by), Action: physical, Hand: none, Block: at.Pos, Face: none, UseBlock: resultAllow, UseItem: resultPlay}
+	return l.asks(&e, by) && !e.Cancelled && e.UseBlock != resultDeny
 }
 
 func (l Events) Dispensing(at blocks.Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool {

@@ -27,10 +27,11 @@ type lead struct {
 	taut      bool           // whether it pulls
 }
 
-// Knot is the logic of a knot on a fence. It is there as long as a lead is.
+// Knot is the logic of a knot on a fence. It goes with its last lead, but one that never had a lead stays.
 type Knot struct {
 	At   geom.BlockPos
 	wait int32
+	fall func(*tick.Tick)
 }
 
 // Untying says why a lead comes off, in the words of the plugin API.
@@ -515,7 +516,7 @@ func (s *Entities) newKnot(kind registry.ID, p geom.BlockPos) *entity.Entity {
 
 // fasten gives a knot its logic and its place. It is never saved: the leads know where it is.
 func (s *Entities) fasten(e *entity.Entity, p geom.BlockPos) {
-	e.Logic = &Knot{At: p, wait: looksEvery}
+	e.Logic = &Knot{At: p, wait: looksEvery + 1}
 	at := middle(p)
 	at.Y += knotHeight
 	hold := &entity.Hold{Block: p, Space: geom.AABB{Min: geom.Vec3{X: -knotWide, Y: -knotLow, Z: -knotWide}, Max: geom.Vec3{X: knotWide, Y: knotHigh, Z: knotWide}}}
@@ -523,12 +524,21 @@ func (s *Entities) fasten(e *entity.Entity, p geom.BlockPos) {
 	SetFleeting(e, true)
 }
 
+func (k *Knot) bind(s *Entities, l *tick.Level, id entity.ID) {
+	k.fall = func(*tick.Tick) {
+		e := l.Ents.ByID(id)
+		if alive(e) && !s.isFence(s.rooms[l.Index], k.At) && s.env.Listener.Unhanging(e, nil, ByLoss) && alive(e) {
+			s.exitAs(e, entity.Discarded, Dropped)
+		}
+	}
+}
+
 func (k *Knot) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	if k.wait--; k.wait > 0 {
 		return dst
 	}
-	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) || !slices.ContainsFunc(w.room.tied, func(t *lead) bool { return t.holder == e }) {
-		dst = append(dst, removeLater(e.ID, Dropped))
+	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: k.fall})
 	}
 	return dst
 }
@@ -656,7 +666,7 @@ func (s *Entities) Tie(p *Player, at geom.BlockPos, off bool) bool {
 	if fresh := knot == nil; fresh && kind != registry.None {
 		knot = s.newKnot(kind, at)
 		knot.Dim = r.Dim.Key
-		if !s.env.Listener.Placing(p, knot, at, noSide, off, item.Stack{}) || !alive(knot) || !s.in(r, p.Entity) || !s.isFence(r, at) {
+		if !s.env.Listener.Placing(p, knot, at, noSide, off, item.Stack{}) || !alive(knot) || !s.welcome(knot, r.Level, ByDefault) || !s.in(r, p.Entity) || !s.isFence(r, at) {
 			return false
 		}
 		s.enter(knot, r.Level)

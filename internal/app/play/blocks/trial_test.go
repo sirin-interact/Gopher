@@ -53,6 +53,9 @@ func TestVaults(t *testing.T) {
 		p.hold("trial_key", 2)
 		p.click(at, geom.North)
 		s.expect(at, "vault[vault_state=unlocking]")
+		if !p.swings() {
+			t.Error("no arm moves with the key")
+		}
 		s.run(vaultUnlocks + 1)
 		s.expect(at, "vault[vault_state=ejecting]")
 		s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at)) // as after a restart

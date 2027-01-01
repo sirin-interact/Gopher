@@ -95,7 +95,7 @@ func question(t *testing.T, g *game, c *Commands) ([]holding, []failing) {
 		{"biome 100 2 3 desert", "argument.pos.unloaded"}, {"biome 1 999 3 desert", "argument.pos.outofworld"}, {"block 100 2 3 stone", "argument.pos.unloaded"}, {"block 1 999 3 air", "argument.pos.outofworld"},
 		{"blocks 100 0 0 1 1 1 1 1 1 all", "argument.pos.unloaded"}, {"blocks 0 0 0 1 1 100 1 1 1 all", "argument.pos.unloaded"}, {"blocks 0 0 0 1 1 1 1 1 100 all", "argument.pos.unloaded"},
 		{"blocks 0 0 0 1 999 1 1 1 1 all", "argument.pos.outofworld"}, {"blocks 0 0 0 1 1 1 31 0 0 all", "argument.pos.unloaded"}, {"blocks 0 0 0 31 32 31 0 0 0 masked", "commands.execute.blocks.toobig(32768, 33792)"},
-		{"data block 1 2 3 x", air}, {"data block 100 2 3 x", "argument.pos.unloaded"}, {"data entity Nobody x", "argument.entity.notfound.player"}, {"data entity @n[type=pig] x", "argument.entity.notfound.entity"},
+		{"data block 1 2 3 x", air}, {"data block 100 2 3 x", "argument.pos.unloaded"}, {"data entity Nobody x", "argument.entity.notfound.entity"}, {"data entity @n[type=pig] x", "argument.entity.notfound.entity"},
 		{"dimension nowhere", "argument.dimension.invalid(minecraft:nowhere)"},
 		{"items block 1 2 3 container.* *", "commands.item.source.not_a_container(1, 2, 3)"}, {"items block 100 2 3 container.* *", "argument.pos.unloaded"}, {"items entity @e[type=pig] weapon *", "argument.entity.notfound.entity"},
 		{"score * kills matches 1", "argument.scoreHolder.empty"}, {"score Alice kills = * kills", "argument.scoreHolder.empty"}, {"score @e[type=pig,limit=1] kills matches 1", "argument.entity.notfound.entity"},
@@ -108,7 +108,7 @@ func question(t *testing.T, g *game, c *Commands) ([]holding, []failing) {
 	if command.HasType(g.data, "slot_source") {
 		list = append(list, count("slots block 4 2 3 container.*", chestSize), count("slots block 4 2 3 container.26", 1), count("slots block 4 2 3 container.27", 0),
 			count("slots entity @a weapon.*", 4), count("slots entity @e weapon.offhand", 4), count("slots entity @e[type=cow] container.*", 0))
-		fails = append(fails, failing{"slots block 1 2 3 container.*", "commands.item.source.not_a_container(1, 2, 3)"}, failing{"slots entity Nobody weapon", "argument.entity.notfound.player"})
+		fails = append(fails, failing{"slots block 1 2 3 container.*", "commands.item.source.not_a_container(1, 2, 3)"}, failing{"slots entity Nobody weapon", "argument.entity.notfound.entity"})
 	}
 	return list, fails
 }

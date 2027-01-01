@@ -321,6 +321,11 @@ func (s *Entities) applyEffect(e *entity.Entity, l *Living, x Effect) {
 	for _, b := range s.data.Effects[x.ID].Boosts {
 		l.Modify(b.Attribute, out.Modifier{Key: b.Key, Amount: b.Amount * float64(x.Level+1), Op: b.Op}, false)
 	}
+	s.markEffect(e, x)
+}
+
+// markEffect shows an effect in the looks of who has it.
+func (s *Entities) markEffect(e *entity.Entity, x Effect) {
 	if flag := s.remedies[x.ID].flag; flag != 0 {
 		e.SetFlag(s.known.flags, flag, true)
 	}
@@ -630,7 +635,7 @@ func (s *Entities) loadEffects(e *entity.Entity, l *Living, c *nbt.Compound) {
 			last.behind, last, saved = next, next, hidden
 		}
 		l.insert(a)
-		s.applyEffect(e, l, x)
+		s.markEffect(e, x) // what it does to attributes is in their own list
 	}
 	if len(l.ailments) > 0 {
 		s.showEffects(e, l)

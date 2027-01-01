@@ -1,30 +1,47 @@
 package game
 
 import (
+	"cmp"
+
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
+
+// havenName is where level.dat names the haven, also on Paper.
+const havenName = "paperSpawnDimension"
 
 // haven is the world that a plugin has chosen for those who come back from the dead and have no bed.
 type haven struct {
-	land *land          // nil for the first world
+	land *land          // nil for the dimension with the spawn of the level
 	near *chunks.Ticket // the chunks around its spawn, so that nobody waits for them. Nil while nobody knows where a new world begins
 }
 
 func (r realm) Haven() *tick.Level {
-	if l := r.haven.land; l != nil {
-		return l.level
-	}
-	return r.main().level
+	return cmp.Or(r.haven.land, r.spawnLand()).level
 }
 
-// SetHaven lasts until the server stops or the world is closed.
+// SetHaven lasts until a plugin chooses another world. While the world is closed or not open yet, the first one takes its place.
 func (r realm) SetHaven(l *tick.Level) {
-	r.leaveHaven()
-	if place := r.land(l); place != r.main() && !place.closed {
-		r.haven.land = place
-		r.holdHaven()
+	place := r.land(l)
+	if r.levels.info.Raw == nil {
+		r.levels.info.Raw = nbt.NewCompound()
+	}
+	r.levels.info.Raw.Put(havenName, string(place.dim.Key))
+	r.recallHaven(place)
+}
+
+// recallHaven has to be called for a world that is open now. It may be the one that a plugin has chosen before.
+func (g *Game) recallHaven(l *land) {
+	if name, _ := g.levels.info.Raw.String(havenName); name != string(l.dim.Key) {
+		return
+	}
+	g.leaveHaven()
+	if l != g.main() && l.level != nil && !l.closed {
+		g.haven.land = l
+		g.holdHaven()
 	}
 }
 
@@ -32,6 +49,9 @@ func (r realm) SetHaven(l *tick.Level) {
 func (g *Game) holdHaven() {
 	l := g.haven.land
 	if l == nil || l.own != nil && !l.own.Begun {
+		return
+	}
+	if g.seekSpawn(l); l.search != nil {
 		return
 	}
 	at, _ := g.spawnIn(l)
@@ -73,7 +93,7 @@ func (g *Game) reachHaven(done func(error)) {
 	}, func(error) { done(nil) })
 }
 
-// comeback is a place at the spawn of the haven, or of the first world while the land of the haven is missing.
+// comeback is a place at the spawn of the haven, or of the level while the land of the haven is missing.
 func (g *Game) comeback() entities.Place {
 	if l := g.haven.land; l != nil && l.search == nil {
 		if at, _ := g.spawnIn(l); l.level.Blocks.Column(at.Chunk()) != nil {
@@ -83,10 +103,34 @@ func (g *Game) comeback() entities.Place {
 	return g.start()
 }
 
-// start is a place at the spawn of the first world.
-func (g *Game) start() entities.Place { return g.startIn(g.main()) }
+// debut is where new players begin: since 26.1 in the haven, too.
+func (g *Game) debut() entities.Place {
+	if g.data.Version.Protocol >= protocol26_1 {
+		return g.comeback()
+	}
+	return g.start()
+}
 
+// start is a place at the spawn of the level.
+func (g *Game) start() entities.Place { return g.startIn(g.spawnLand()) }
+
+// startIn is somewhere around the spawn of a world, or exactly there while adventure is the mode of new players.
 func (g *Game) startIn(l *land) entities.Place {
 	at, look := g.spawnIn(l)
-	return entities.Place{Level: l.level, Pos: g.entities.FindSpawn(l.level, at), Rot: look}
+	find := g.entities.FindSpawn
+	if entities.Mode(g.opt.Mode) == entities.Adventure {
+		find = g.entities.SpawnAt
+	}
+	return entities.Place{Level: l.level, Pos: find(l.level, at), Rot: look}
+}
+
+// roofAt is where things end that come to the spawn of the level: on top of everything there, leaves aside.
+func (g *Game) roofAt() entities.Place {
+	l := g.spawnLand()
+	at, look := g.spawnIn(l)
+	to := entities.Place{Level: l.level, Pos: at.Foot(), Rot: look}
+	if c := l.level.Blocks.Column(at.Chunk()); c != nil {
+		to.Pos.Y = float64(c.Height(world.MotionBlockingNoLeaves, at.X, at.Z))
+	}
+	return to
 }

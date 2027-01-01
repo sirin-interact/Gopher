@@ -208,13 +208,16 @@ func (l *level) layRail(p pos, s state, fresh bool) state {
 			}
 		}
 	}
-	if shape < 0 {
+	alone := shape < 0
+	if alone {
 		shape = old
 		if shape > block.RailUpSouth && !bends {
 			shape = block.RailNorthSouth
 		}
 	}
-	shape = l.climb(p, shape)
+	if up := l.climb(p, shape); !alone || slopes(up) || !slopes(shape) {
+		shape = up
+	}
 	next := t.With(s, block.Shape, shape)
 	if next != s || fresh {
 		l.set(p, next, notify)
@@ -227,6 +230,8 @@ func (l *level) layRail(p pos, s state, fresh bool) state {
 	}
 	return l.get(p)
 }
+
+func slopes(shape int) bool { return shape >= block.RailUpEast && shape <= block.RailUpSouth }
 
 // climb lets a straight rail go up to a rail one step higher.
 func (l *level) climb(p pos, shape int) int {
@@ -297,7 +302,7 @@ func removedRail(l *level, p pos, s state, moved bool) {
 		return
 	}
 	id := l.b.table.Block(s)
-	if shape := l.b.table.Get(s, block.Shape); shape >= block.RailUpEast && shape <= block.RailUpSouth {
+	if slopes(l.b.table.Get(s, block.Shape)) {
 		l.around(block.Next(p, geom.Up), id, noFace)
 	}
 	if l.kind(s).is(straightRail) {
@@ -312,7 +317,7 @@ func (l *level) bears(p pos) bool {
 	if m := l.movingAt(p); m != nil && m.progress >= 1 {
 		return l.b.table.Hides(l.b.table.Info(m.state).Collision, geom.Up, &block.Side)
 	}
-	return l.b.table.Sturdy(l.get(p), geom.Up, block.Rigid)
+	return l.firm(p, geom.Up, block.Rigid)
 }
 
 func (l *level) railHeld(p pos, s state) bool {
@@ -372,7 +377,7 @@ func runPoweredRail(l *level, p pos, s state) {
 	}
 	l.set(p, t.Put(s, block.Powered, on), notify)
 	l.around(block.Next(p, geom.Down), t.Block(s), noFace)
-	if shape := t.Get(s, block.Shape); shape >= block.RailUpEast && shape <= block.RailUpSouth {
+	if slopes(t.Get(s, block.Shape)) {
 		l.around(block.Next(p, geom.Up), t.Block(s), noFace)
 	}
 }
@@ -651,11 +656,19 @@ func tickTarget(l *level, p pos, s state) {
 	}
 }
 
+const rodPulse = 8 // ticks
+
 func tickRod(l *level, p pos, s state) {
 	if l.b.table.Is(s, block.Powered) {
 		s = l.b.table.Put(s, block.Powered, false)
 		l.set(p, s, notify)
 		l.around(block.Next(p, block.Opposite(l.b.table.Facing(s))), l.b.table.Block(s), noFace)
+	}
+}
+
+func placedRod(l *level, p pos, s, old state, _ bool) {
+	if l.kind(old) != l.kind(s) && l.b.table.Is(s, block.Powered) {
+		l.schedule(p, s, rodPulse)
 	}
 }
 
@@ -673,7 +686,7 @@ func (b *Blocks) StrikeRod(at Place) {
 		s = b.table.Put(s, block.Powered, true)
 		l.set(at.Pos, s, notify)
 		l.around(block.Next(at.Pos, block.Opposite(b.table.Facing(s))), b.table.Block(s), noFace)
-		l.schedule(at.Pos, s, 8)
+		l.schedule(at.Pos, s, rodPulse)
 		l.happen(at.Pos, "PARTICLES_ELECTRIC_SPARK", int32(block.AxisOf(b.table.Facing(s))), 0)
 	}
 }

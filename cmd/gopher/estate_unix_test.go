@@ -25,6 +25,7 @@ import (
 
 	"github.com/klauspost/compress/gzip"
 
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -50,6 +51,8 @@ type estate struct {
 
 	counted bool
 	vaults  bool // there is a plugin with inventories of its own
+	tides   bool // the land around a stall goes whenever both of its players are away, and hoppers work there
+	steward bool // a plugin holds the containers there, moves things between them and opens them from afar
 }
 
 type tenant struct {
@@ -60,8 +63,12 @@ type tenant struct {
 }
 
 // stallAt is at the edge of a chunk, so that the barrel on one side belongs to another chunk than that on the other side.
-func stallAt(i int) geom.BlockPos {
-	return geom.BlockPos{X: int32(16*(i-estateStalls/2) + 15), Y: -60, Z: 8}
+func (e *estate) stallAt(i int) geom.BlockPos {
+	apart := 1 // chunks
+	if e.tides {
+		apart = 12
+	}
+	return geom.BlockPos{X: int32(16*apart*(i-estateStalls/2) + 15), Y: -60, Z: 8}
 }
 
 func (e *estate) number() int { e.next++; return e.next }
@@ -79,8 +86,22 @@ func (e *estate) build() {
 		}
 	}
 	e.command("minecraft:execute in minecraft:the_nether run fill -6 99 -6 6 106 6 glass hollow")
+	if e.tides {
+		e.command("minecraft:forceload remove all")
+		e.command("minecraft:setworldspawn 0 -60 2000")
+		e.stalls("Test passed", "if loaded %d %d %d", 0)
+		for i := range estateStalls {
+			p := e.stallAt(i)
+			for dx, block := range map[int32]string{-1: "hopper[facing=east]", 0: "hopper[facing=east]", 1: "hopper[facing=down]"} {
+				e.command(fmt.Sprintf("minecraft:setblock %d %d %d %s", p.X+dx, p.Y-1, p.Z, block))
+			}
+			e.command(fmt.Sprintf("minecraft:setblock %d %d %d barrel", p.X+1, p.Y-2, p.Z))
+			e.command(fmt.Sprintf("minecraft:setblock %d %d %d chest[type=left] strict", p.X, p.Y, p.Z+4)) // half of it in each chunk
+			e.command(fmt.Sprintf("minecraft:setblock %d %d %d chest[type=right] strict", p.X+1, p.Y, p.Z+4))
+		}
+	}
 	for i := range estateStalls {
-		p := stallAt(i)
+		p := e.stallAt(i)
 		e.command(fmt.Sprintf("minecraft:setblock %d %d %d ender_chest", p.X, p.Y, p.Z+2))
 		for _, x := range []int32{p.X - 1, p.X + 1} {
 			e.command(fmt.Sprintf("minecraft:setblock %d %d %d barrel", x, p.Y, p.Z))
@@ -107,7 +128,7 @@ func (e *estate) enter(first bool) {
 	e.Helper()
 	e.bots, e.over = make([]*tenant, estateBots), make(chan struct{})
 	for i := range e.bots {
-		p := stallAt(i % estateStalls)
+		p := e.stallAt(i % estateStalls)
 		e.bots[i] = &tenant{Bot: e.join(client.Options{Name: fmt.Sprint("Bot", i), View: 3, Lenient: true}).Bot, stall: p, dice: rand.New(rand.NewPCG(rand.Uint64(), uint64(i)))}
 		if first {
 			for slot := range 12 {
@@ -183,8 +204,16 @@ func (e *estate) act(b *tenant) {
 	home := func() { e.say("execute in minecraft:overworld run tp %s %d %d %d", name, p.X, p.Y, p.Z) }
 	switch b.dice.IntN(16) {
 	case 0, 1, 2, 3:
-		side := int32(1 - 2*b.dice.IntN(2))
-		if b.Open(ctx, geom.BlockPos{X: p.X + side, Y: p.Y, Z: p.Z}, geom.Up) == nil {
+		at := geom.BlockPos{X: p.X + int32(1-2*b.dice.IntN(2)), Y: p.Y, Z: p.Z}
+		if e.tides {
+			switch b.dice.IntN(4) {
+			case 0:
+				at = geom.BlockPos{X: p.X + 1, Y: p.Y - 2, Z: p.Z} // where the hoppers bring everything
+			case 1:
+				at = geom.BlockPos{X: p.X + int32(b.dice.IntN(2)), Y: p.Y, Z: p.Z + 4}
+			}
+		}
+		if b.Open(ctx, at, geom.Up) == nil {
 			b.shuffle(0)
 		} else {
 			home()
@@ -208,6 +237,12 @@ func (e *estate) act(b *tenant) {
 		home()
 	case 9:
 		e.say("execute in minecraft:the_nether run tp %s %d 100 %d", name, b.dice.IntN(9)-4, b.dice.IntN(9)-4)
+		if e.tides {
+			other := e.partner(b)
+			e.say("execute in minecraft:the_nether run tp %s %d 100 %d", other, b.dice.IntN(9)-4, b.dice.IntN(9)-4)
+			defer e.say("execute in minecraft:overworld run tp %s %d %d %d", other, p.X, p.Y, p.Z)
+			time.Sleep(time.Duration(b.dice.IntN(4000)) * time.Millisecond)
+		}
 		time.Sleep(time.Duration(b.dice.IntN(800)) * time.Millisecond)
 		_ = b.Drop(true)
 		if b.dice.IntN(3) > 0 {
@@ -225,7 +260,9 @@ func (e *estate) act(b *tenant) {
 			home()
 		}
 	case 11: // some of them while they ride
-		b.Close()
+		if !e.tides || b.dice.IntN(2) == 0 {
+			b.Close()
+		}
 		if again, err := e.dial(client.Options{Name: name, View: 3, Lenient: true}); err == nil {
 			b.Bot = again
 		}
@@ -237,10 +274,14 @@ func (e *estate) act(b *tenant) {
 		e.say("scoreboard players add %s moves 1", name)
 		e.say("advancement %s %s everything", []string{"grant", "revoke"}[b.dice.IntN(2)], name)
 	default:
-		if !e.vaults {
+		switch {
+		case e.vaults:
+			b.openBy("vault", time.Second)
+		case e.steward:
+			b.openBy("reach", time.Second)
+		default:
 			return
 		}
-		b.openVault(time.Second)
 		b.shuffle(0)
 		if b.dice.IntN(3) == 0 {
 			_ = b.CloseWindow()
@@ -248,11 +289,17 @@ func (e *estate) act(b *tenant) {
 	}
 }
 
+// partner is who shares a stall with somebody.
+func (e *estate) partner(b *tenant) string {
+	i, _ := strconv.Atoi(strings.TrimPrefix(b.Name(), "Bot"))
+	return fmt.Sprint("Bot", (i+estateStalls)%estateBots)
+}
+
 const vaultSize = 27
 
-func (b *tenant) openVault(limit time.Duration) (open bool) {
+func (b *tenant) openBy(command string, limit time.Duration) (open bool) {
 	_ = b.CloseWindow()
-	_ = b.Command("vault")
+	_ = b.Command(command)
 	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if len(b.Slots()) == vaultSize+36 {
 			return true
@@ -287,7 +334,7 @@ func (e *estate) handOver() (things int) {
 	e.turn.Lock()
 	defer e.turn.Unlock()
 	for _, b := range e.bots[:estateBots/2] {
-		if b.Err() != nil || !b.openVault(3*time.Second) {
+		if b.Err() != nil || !b.openBy("vault", 3*time.Second) {
 			continue // somebody is dead, or has just come back
 		}
 		for slot := vaultSize; slot < vaultSize+36; slot++ {
@@ -335,12 +382,17 @@ func (e *estate) pass(ticks int) {
 func (e *estate) rest() {
 	e.Helper()
 	e.turn.Lock()
+	if e.steward {
+		e.command("steward rest")
+		e.says("The steward rests")
+	}
 	for _, b := range e.bots {
 		if err := b.Err(); err != nil {
 			e.Errorf("%s was thrown out: %v", b.Name(), err)
 			continue
 		}
 		_ = b.CloseWindow()
+		_ = b.Raw("container_close", func(w *wire.Writer) { w.VarInt(0) }) // clicks may have come when the window was gone, and no file has the crafting grid
 	}
 	e.command("minecraft:gamemode spectator @a")
 	for _, b := range e.bots {
@@ -351,15 +403,27 @@ func (e *estate) rest() {
 
 func (e *estate) goOn() {
 	e.command("minecraft:gamemode survival @a")
+	if e.steward {
+		e.command("steward work")
+	}
 	e.turn.Unlock()
+}
+
+// saveOff saves everything at one moment. That takes several ticks, and a hopper at the edge of a chunk could else move something from one that
+// is not saved yet into one that is.
+func (e *estate) saveOff() {
+	e.Helper()
+	e.command("minecraft:tick freeze")
+	e.command("minecraft:save-off")
+	e.command("minecraft:save-all flush")
+	e.says("Saved the game")
+	e.command("minecraft:tick unfreeze")
 }
 
 // count saves everything while nobody moves and returns what is in the files.
 func (e *estate) count(dir string) map[int][]string {
 	e.Helper()
-	e.command("minecraft:save-off")
-	e.command("minecraft:save-all flush")
-	e.says("Saved the game")
+	e.saveOff()
 	found := holdings(e.T, dir)
 	if e.command("minecraft:save-on"); !e.counted && len(found) != e.next {
 		e.Fatalf("there are %d of %d things", len(found), e.next)
@@ -641,6 +705,103 @@ func testKilledWhilePlaying(t *testing.T, k *kit) {
 	t.Logf("%d of %d things were doubled in all these rounds, %d were lost", doubled, e.next, lost)
 }
 
+// TestNothingGoesWithTheLand lets the land around players leave and come back again and again, with things on their way through hoppers across
+// the edges of its chunks. GOPHER_CHAOS says how often everything is counted.
+func TestNothingGoesWithTheLand(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, k *kit) { testNothingGoesWithTheLand(t, k) })
+}
+
+// TestPluginsHoldWhatGoesWithTheLand does the same with a plugin that never lets go of the containers.
+func TestPluginsHoldWhatGoesWithTheLand(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, k *kit) {
+		k, jar := pluginKit(t, k.version, "steward")
+		testNothingGoesWithTheLand(t, k, jar)
+	})
+}
+
+// tidalFolder is a server whose land goes soon after the players.
+func (k *kit) tidalFolder(t *testing.T, plugins ...string) string {
+	t.Helper()
+	dir := k.estateFolder(t, plugins...)
+	settings := filepath.Join(dir, "config", "paper-world-defaults.yml")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(settings), 0o755), os.WriteFile(settings, []byte("chunks: {delay-chunk-unloads-by: 1s}\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func testNothingGoesWithTheLand(t *testing.T, k *kit, steward ...string) {
+	dir := k.tidalFolder(t, steward...)
+	e := &estate{running: k.startLand(t, dir), tides: true, steward: len(steward) > 0}
+	e.enter(true)
+	e.build()
+	if e.steward {
+		line := "steward hold"
+		for i := range estateStalls {
+			p := e.stallAt(i)
+			for _, d := range [][3]int32{{-1, 0, 0}, {1, 0, 0}, {-1, -1, 0}, {0, -1, 0}, {1, -1, 0}, {1, -2, 0}, {0, 0, 4}} {
+				line += fmt.Sprintf(" %d %d %d", p.X+d[0], p.Y+d[1], p.Z+d[2])
+			}
+		}
+		e.command(line)
+		e.says(fmt.Sprintf("The steward holds %d slots", (3*27+3*5+2*27+27)*estateStalls)) // the large chest and one of its halves
+	}
+	e.stalls("Test passed", "if items block %d %d %d container.* *", -2) // or the hoppers stand still
+	e.rest()
+	before := e.count(dir)
+	for range 2 * chaosRounds() {
+		e.goOn()
+		e.live()
+		time.Sleep(5 * time.Second)
+		close(e.over)
+		e.busy.Wait()
+		e.over = make(chan struct{})
+		e.rest()
+		sameHoldings(t, "after a while of play", before, e.count(dir))
+		e.command("minecraft:execute in minecraft:the_nether run tp @a 0 100 0")
+		e.stalls("Test failed", "if loaded %d %d %d", 0)
+		e.pass(60) // the test fails as soon as nothing moves there, and the chunks go later
+		sameHoldings(t, "without the land", before, e.count(dir))
+		if e.steward {
+			e.command("steward act 20")
+			if far := e.expect(regexp.MustCompile(`The steward did 20 deeds, (\d+) of them`), patience); strings.Contains(far, " 0 of") {
+				t.Error("the land had come back before the plugin worked")
+			}
+			sameHoldings(t, "once a plugin has worked without the land", before, e.count(dir))
+		}
+		for i, b := range e.bots {
+			p := e.stallAt(i % estateStalls)
+			e.command(fmt.Sprintf("minecraft:execute in minecraft:overworld run tp %s %d %d %d", b.Name(), p.X, p.Y, p.Z))
+		}
+		e.stalls("Test passed", "if loaded %d %d %d", 0)
+		if sameHoldings(t, "with the land again", before, e.count(dir)); t.Failed() {
+			break
+		}
+	}
+	e.turn.Unlock()
+	e.leave()
+	e.command("minecraft:stop")
+	e.wantEnd(exitOK)
+	sameHoldings(t, "after the end", before, holdings(t, dir))
+	e.quietAfterCrash()
+	checkFiles(t, dir, false)
+}
+
+// stalls waits until the test of a command says the same about the right barrel of every stall, or what is some blocks above it.
+func (e *estate) stalls(want, test string, above int32) {
+	e.Helper()
+	for i := range estateStalls {
+		p, end := e.stallAt(i), time.Now().Add(patience)
+		for said := ""; !strings.HasPrefix(said, want); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				e.Fatalf("stall %d: %q, not %q", i, said, want)
+			}
+			e.command("minecraft:execute " + fmt.Sprintf(test, p.X+1, p.Y+above, p.Z))
+			said = e.expect(countAnswer, patience)
+		}
+	}
+}
+
 // ruin is one way in which a plugin takes the process of all plugins with it, or holds it up for good.
 type ruin struct{ way, moment, complaint string }
 
@@ -660,9 +821,9 @@ func TestPluginsFallWhilePlaying(t *testing.T) {
 	}
 }
 
-func rudeKit(t *testing.T, version string) (*kit, string) {
+func pluginKit(t *testing.T, version, name string) (*kit, string) {
 	t.Helper()
-	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "rude.jar")
+	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", name+".jar")
 	if _, err := os.Stat(jar); hostProgram() == "" || err != nil {
 		t.Skip("the test plugins are not built")
 	}
@@ -672,7 +833,7 @@ func rudeKit(t *testing.T, version string) (*kit, string) {
 }
 
 func testPluginsFall(t *testing.T, version string, ruins []ruin) {
-	k, jar := rudeKit(t, version)
+	k, jar := pluginKit(t, version, "rude")
 	dir := k.estateFolder(t, jar)
 	e := &estate{vaults: true}
 	dice := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 5))
@@ -733,7 +894,7 @@ func TestPluginsFallAtTheEdges(t *testing.T) {
 }
 
 func testPluginsFallAtTheEdges(t *testing.T, version string) {
-	k, jar := rudeKit(t, version)
+	k, jar := pluginKit(t, version, "rude")
 	dir := k.estateFolder(t, jar)
 	e := &estate{vaults: true}
 	early := filepath.Join(dir, "plugins", "RudePlugin", "enable")

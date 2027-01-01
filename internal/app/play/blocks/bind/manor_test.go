@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math"
+	"os"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -62,11 +65,18 @@ type manor struct {
 	want   map[int32]int64 // how many there are of each
 	lossy  bool            // some may be gone at the end
 	away   map[manorSpot]map[int32]int64
+	files  map[manorSpot]*manorFile
 	absent map[string]map[int32]int64 // who is not here, with what its file has
 	rests  map[entity.ID]uint64       // when somebody can go through a portal again
 	leaves []func()                   // what happens at the end of the tick
 	now    uint64
 	yield  func(struct{}) bool
+}
+
+// manorFile is what the server knows about the last save of a chunk.
+type manorFile struct {
+	beings bool // it has some, and is written again whatever has changed
+	blocks map[geom.BlockPos]string
 }
 
 type manorSpot struct {
@@ -100,14 +110,14 @@ func (*resident) Rand() enchant.Rand     { return enchant.NewSeeded(1) }
 func (*resident) EnchantSeed() int32     { return 1 }
 func (*resident) SetEnchantSeed(_ int32) {}
 
-// inManor runs every script in a manor of its own, and in one of the versions, or in all of them when there are only a few.
+// inManor runs every script in a manor of its own, and in one of the versions, or in all of them when there are only a few or GOPHER_ROUNDS is set.
 func inManor(t *testing.T, scripts map[string]func(m *manor)) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		turn := slices.Index(realVersions, d.Version.Name)
 		if turn < 0 {
 			t.Skip("needs a real version")
 		}
-		every, few := len(realVersions), len(scripts) <= len(realVersions)
+		every, few := len(realVersions), len(scripts) <= len(realVersions) || os.Getenv("GOPHER_ROUNDS") != ""
 		if race.Enabled { // ten times slower
 			every, few = 5*every, false
 		}
@@ -120,7 +130,7 @@ func inManor(t *testing.T, scripts map[string]func(m *manor)) {
 }
 
 func openManor(t *testing.T, d *registry.Data) *manor {
-	m := &manor{t: t, d: d, want: map[int32]int64{}, away: map[manorSpot]map[int32]int64{}, absent: map[string]map[int32]int64{}, rests: map[entity.ID]uint64{}, rules: rules{}}
+	m := &manor{t: t, d: d, want: map[int32]int64{}, away: map[manorSpot]map[int32]int64{}, files: map[manorSpot]*manorFile{}, absent: map[string]map[int32]int64{}, rests: map[entity.ID]uint64{}, rules: rules{}}
 	for i, r := range d.GameRules {
 		m.rules[d.Reg["minecraft:game_rule"].Keys[i]] = r.Default
 	}
@@ -145,8 +155,11 @@ func openManor(t *testing.T, d *registry.Data) *manor {
 	ok(err)
 	words, err := codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: d.Packets})
 	ok(err)
+	settings := entities.Usual()
+	settings.TridentLife = math.MaxInt32 // or one in the ground goes after a minute, as in the game
 	m.ents, err = entities.New(entities.Env{
-		Data: d, Items: m.goods.Items, Rules: m.rules, Loot: m.goods.Loot, Spells: spells, Audience: &hall{}, Sky: sky{}, Stores: m, Shops: m, Blasts: m, Ground: m, Seed: 1,
+		Settings: func(*tick.Level) entities.Settings { return settings },
+		Data:     d, Items: m.goods.Items, Rules: m.rules, Loot: m.goods.Loot, Spells: spells, Audience: &hall{}, Sky: sky{}, Stores: m, Shops: m, Blasts: m, Ground: m, Seed: 1,
 		Warn: func(err error) { t.Error(err) }, Travel: m.travel, Parting: func(p *entities.Player) { m.of(p).screen.Close(container.Died) },
 		Component: words.Component, Wild: entities.Wild{Saddle: m.showMount},
 	})
@@ -616,9 +629,51 @@ func (m *manor) unload(l *tick.Level, p geom.ChunkPos) {
 		return
 	}
 	beings := m.ents.UnloadChunk(l, p)
-	m.store.Freeze(c, beings)
+	m.write(l, c, beings)
 	m.away[manorSpot{l.Index, p}] = m.content(l, c, beings)
 	w.Remove(p)
+}
+
+// write saves a chunk when the server would, which trusts that whatever changes one marks it.
+func (m *manor) write(l *tick.Level, c *world.Column, beings []*nbt.Compound) {
+	m.t.Helper()
+	at, now := manorSpot{l.Index, c.Pos}, map[geom.BlockPos]string{}
+	for _, e := range c.Entities {
+		now[e.Pos] = passing.ReplaceAllString(nbt.Format(m.blocks.EntityData(l, e.Pos)), "")
+	}
+	f := m.files[at]
+	if f == nil || c.Dirty || f.beings || len(beings) > 0 {
+		m.store.Freeze(c, beings)
+		c.Dirty = false
+		m.files[at] = &manorFile{len(beings) > 0, now}
+		return
+	}
+	for p := range f.blocks {
+		if _, there := now[p]; !there {
+			now[p] = ""
+		}
+	}
+	for p, is := range now {
+		if was := f.blocks[p]; is != was {
+			m.t.Errorf("%s at %v of %s would not be saved: it has %s, and its file %s", m.name(l, p), p, l.Dim.Key, is, was)
+		}
+	}
+}
+
+// passing changes by itself, and nothing is lost when a file has it a little older.
+var passing = regexp.MustCompile(`(TransferCooldown|triggered):\d+b?`)
+
+// saves writes what has changed, as the server does from time to time.
+func (m *manor) saves() {
+	m.t.Helper()
+	for _, l := range m.lands {
+		for c := range l.Blocks.(*world.World).All() {
+			beings := slices.ContainsFunc(l.Ents.(*entity.Index).InChunk(c.Pos), func(e *entity.Entity) bool { return !isPlayer(e) })
+			if m.write(l, c, nil); beings {
+				m.files[manorSpot{l.Index, c.Pos}].beings = true
+			}
+		}
+	}
 }
 
 // load brings a chunk back from its file.

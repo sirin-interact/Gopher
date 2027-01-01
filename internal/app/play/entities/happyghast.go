@@ -104,6 +104,11 @@ func (x *HappyGhast) save(s *Entities, c *nbt.Compound) {
 	note(c, "home_radius", x.reach, !x.Lives)
 }
 
+func (x *HappyGhast) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*HappyGhast)
+	x.Home, x.Lives, x.reach, x.Still = f.Home, f.Lives, f.reach, f.Still
+}
+
 func (x *HappyGhast) usual(put func(string, any)) { put("still_timeout", int32(0)) }
 
 func (x *HappyGhast) show(s *Entities, e *entity.Entity) {

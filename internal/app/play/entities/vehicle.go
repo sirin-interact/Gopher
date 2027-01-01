@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -40,6 +41,8 @@ type Hull struct {
 	noticed bool   // a block wants to hear of it
 	bumps   bumps
 	tread   tread
+	ahead   []entity.ID // who was in the way of its last move, for those who listen
+	lets    []entity.ID // those of them that a plugin lets it pass
 }
 
 // vessel is something to sit in.
@@ -57,10 +60,12 @@ const (
 	rocksFor     = 10
 	shipReach    = float64(float32(0.2))
 	vesselPush   = 0.05
-	cartKeeps    = 0.2   // share of its speed that a minecart keeps beside the mean of both
-	cartFacing   = 0.8   // least cosine of the angle to a cart that counts
-	standReach   = 0.447 // blocks between a minecart and an armor stand that lean on each other
-	leanShare    = 0.25  // of the push of a cart that goes to the being
+	cartKeeps    = 0.2    // share of its speed that a minecart keeps beside the mean of both
+	cartFacing   = 0.8    // least cosine of the angle to a cart that counts
+	smallSpider  = 0.7    // as large as a spider
+	spiderSinks  = 0.3125 // blocks by which a spider sits lower on what is not wider
+	standReach   = 0.447  // blocks between a minecart and an armor stand that lean on each other
+	leanShare    = 0.25   // of the push of a cart that goes to the being
 	furnaceKeeps = 0.95
 	exitUp       = 1
 	afootFor     = 59 // ticks after getting off in which no vessel takes somebody along
@@ -93,7 +98,6 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet notes whether a vessel has to do with something within its reach. What comes of it follows in jostle, when all have moved.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, takes bool) {
 	h.takes, h.meets, h.shoved = takes, false, 0
-	tells := w.s.hears&EntityBumps != 0
 	reach := entity.Grow(b.Box(), shipReach, -0.01, shipReach)
 	w.room.ents.Around(entity.Grow(reach, cartPace, 0, cartPace), func(o *entity.Entity) bool {
 		if !counts(o) || w.room.together(e, o) {
@@ -103,7 +107,7 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, takes bool) {
 			box, v := moveBox(o.Body.Box(), o.Logic.(vessel).hull().owed), soon(o)
 			h.meets = entity.Overlap(reach, box) || entity.Overlap(reach, moveBox(box, v))
 		} else {
-			h.meets = entity.Overlap(reach, o.Body.Box()) && (tells || w.s.dealOf(w.room, e, b, o, &o.Body) != leaves)
+			h.meets = entity.Overlap(reach, o.Body.Box()) && w.s.dealOf(w.room, e, b, o, &o.Body) != leaves
 		}
 		return !h.meets
 	})
@@ -114,6 +118,7 @@ type deal uint8
 
 const (
 	leaves deal = iota // it alone
+	nears              // another minecart beside it. Only plugins hear of that
 	shoves             // it away, and itself from it
 	shares             // its speed with another minecart
 	leans              // on a minecart, which gives way
@@ -124,7 +129,7 @@ const (
 // counts reports whether vessels have to do with something at all.
 func counts(o *entity.Entity) bool {
 	_, stands := o.Logic.(*Stand)
-	return stands || pushes(o) || isVessel(o) || isShulker(o)
+	return stands || pushes(o) || dying(o) || isVessel(o) || isShulker(o)
 }
 
 // dealOf decides it for the bodies that both have when it is the turn of the first one.
@@ -134,9 +139,12 @@ func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.E
 	}
 	_, stands := o.Logic.(*Stand)
 	x, rolls := e.Logic.(*Cart)
-	if !stands && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
+	if dying(o) && !rolls {
+		return leaves
+	}
+	if !stands && !dying(o) && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
 		switch l := LivingOf(o); {
-		case l == nil || s.clock >= l.afoot:
+		case l == nil || s.listened >= l.afoot:
 			return boards
 		case !entity.Overlap(b.Box(), at.Box()):
 			return leaves
@@ -159,7 +167,7 @@ func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.E
 		if other.faces(b.Pos, at) {
 			return shares
 		}
-		return leaves
+		return nears
 	}
 	if stands {
 		if d := plus(at.Pos, overlay(b.Pos, -1, -1, -1)); x.Seat && d.X*d.X+d.Y*d.Y+d.Z*d.Z < standReach*standReach {
@@ -251,27 +259,23 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 		}
 		mine.Vel = e.Body.Vel
 		does := s.dealOf(r, e, &mine, o, &at)
-		if does != shares && !s.shoves(e, o) {
+		if does == leaves || does != shares && does != nears && !s.shoves(e, o) {
 			continue // but minecarts push each other
 		}
+		pushes := 1.0
+		if does == shoves && !isVessel(o) && entity.Overlap(mine.Box(), at.Box()) {
+			pushes = 2 // the other one pushes, too
+		}
 		if s.hears&EntityBumps != 0 {
-			takes, moves := does == boards, does != boards
-			s.env.Listener.Meeting(e, o, &takes, &moves)
-			if !alive(e) || !alive(o) || does == boards && !takes && !moves || does != boards && !moves {
+			if pushes = s.allowed(e, o, does, pushes); pushes == 0 || !alive(e) || !alive(o) {
 				continue
-			}
-			if does == boards && !takes {
-				does = shoves
 			}
 		}
 		switch does {
 		case boards:
 			s.Mount(o, e)
 		case shoves, pushed:
-			push := apart(mine.Pos, at.Pos, vesselPush)
-			if does == shoves && !isVessel(o) && entity.Overlap(mine.Box(), at.Box()) {
-				push = overlay(push, 2, 0, 2) // the other one pushes, too
-			}
+			push := overlay(apart(mine.Pos, at.Pos, vesselPush), pushes, 0, pushes)
 			s.yields(e, o, push, false)
 			s.yields(o, e, overlay(push, -1, 0, -1), o.ID > e.ID)
 		case leans:
@@ -283,6 +287,79 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 			s.quicken(e, o, one, false)
 			s.quicken(o, e, other, o.ID > e.ID)
 		}
+	}
+}
+
+// allowed asks about each push of a vessel and what it meets, and returns how many of them plugins let happen.
+func (s *Entities) allowed(e, o *entity.Entity, does deal, pushes float64) float64 {
+	_, rolls := e.Logic.(*Cart)
+	switch {
+	case does == boards && !rolls:
+		return 1 // nobody hears of it, as on Paper
+	case does == shares || does == nears:
+		if !s.mayMeet(e, o, false) || !s.mayMeet(o, e, false) {
+			return 0
+		}
+		return 1
+	}
+	left := 0.0
+	for range int(pushes) {
+		if s.mayMeet(e, o, does == boards) {
+			left++
+		}
+	}
+	return left
+}
+
+// mayMeet asks those who listen whether a vessel takes somebody along or pushes them.
+func (s *Entities) mayMeet(e, o *entity.Entity, takes bool) bool {
+	if !alive(e) || !alive(o) {
+		return false
+	}
+	pushes := !takes
+	s.env.Listener.Meeting(e, o, &takes, &pushes)
+	return takes || pushes
+}
+
+// looksAhead notes for those who listen whom a minecart has in its way.
+func (x *Cart) looksAhead(w *worker, e *entity.Entity, b *entity.Body, way geom.Vec3) {
+	x.ahead = x.ahead[:0]
+	if lets := x.lets; w.s.hears&EntityBumps != 0 && (way.X != 0 || way.Z != 0) {
+		x.lets = nil
+		area := block.Stretch(b.Box(), way.X, way.Y, way.Z)
+		w.room.ents.Around(area, func(o *entity.Entity) bool {
+			if box, stops := w.room.stops(e, o); stops && entity.Overlap(area, box) {
+				x.ahead = append(x.ahead, o.ID)
+			}
+			return len(x.ahead) < mostShoving
+		})
+		x.lets = lets
+	}
+	x.lets = slices.DeleteFunc(x.lets, func(id entity.ID) bool { return !slices.Contains(x.ahead, id) })
+}
+
+// asksWay asks about those whom a minecart has in its way. From the next tick on it passes those that plugins take out of it.
+func (s *Entities) asksWay(r *room, e *entity.Entity, x *Cart) {
+	speed, passes := e.Body.Vel, false
+	for _, id := range slices.Clone(x.ahead) {
+		o := r.ents.ByID(id)
+		if !alive(e) || s.roomOf(e) != r {
+			return
+		}
+		if !alive(o) || r.together(e, o) {
+			continue
+		}
+		stops, at := s.mayMeet(e, o, false), slices.Index(x.lets, id)
+		switch {
+		case !stops && at < 0:
+			x.lets, passes = append(x.lets, id), true
+		case stops && at >= 0:
+			x.lets = slices.Delete(x.lets, at, at+1)
+		}
+	}
+	if passes && alive(e) && e.Body.Vel == speed {
+		x.bumps.hit = false
+		edit(e, func(b *entity.Body) { b.Vel.X, b.Vel.Z = x.was.Vel.X, x.was.Vel.Z })
 	}
 }
 
@@ -414,7 +491,7 @@ func (r *room) stops(by, o *entity.Entity) (geom.AABB, bool) {
 		return box, (by == nil || !r.together(by, o)) && isFirm(o)
 	}
 	ship := isVessel(o)
-	if r.together(by, o) || !ship && !isFirm(o) && (!pushes(o) || parted(by, o)) {
+	if slices.Contains(by.Logic.(vessel).hull().lets, o.ID) || r.together(by, o) || !ship && !isFirm(o) && (!pushes(o) || parted(by, o)) {
 		return box, false
 	}
 	// All move at once here, but older vessels first in the game: they are where they will be. Others may make room.
@@ -501,6 +578,11 @@ func (s *Entities) labour(l *tick.Level, id entity.ID) {
 	if x, ok := e.Logic.(*Cart); ok && x.glide != nil && x.taking != 0 {
 		if o := l.Ents.ByID(x.taking); alive(o) && !isPlayer(o) && o.Vehicle == 0 {
 			s.Mount(o, e)
+		}
+	}
+	if x, ok := e.Logic.(*Cart); ok && len(x.ahead) > 0 {
+		if s.asksWay(s.rooms[l.Index], e, x); !alive(e) || s.roomOf(e) != s.rooms[l.Index] {
+			return
 		}
 	}
 	if v, ok := e.Logic.(vessel); ok && v.hull().meets && e.Vehicle == 0 {
@@ -667,7 +749,7 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
 		if l := LivingOf(rider); l != nil && (s.data.Version.Protocol >= dolphinsPause || s.Types.Info(rider.Type).Class != "Dolphin") {
-			l.afoot = s.clock + afootFor
+			l.afoot = s.listened + afootFor
 		}
 	}
 	rider.Vehicle = 0
@@ -931,9 +1013,21 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 	if m, ok := v.Logic.(*Mob); ok {
 		seat = s.mountSeat(v, m, seat, place)
 	}
-	grip := s.Types.Info(rider.Type).Grip
-	if full := s.Types.Info(rider.Type).Height; full > 0 {
-		grip.Y *= float64(rider.Body.Size.Height / full)
+	kind := s.Types.Info(rider.Type)
+	grip, scale := kind.Grip, float64(1)
+	if kind.Height > 0 {
+		scale = float64(rider.Body.Size.Height / kind.Height)
+	}
+	grip.Y *= scale
+	_, rolls := v.Logic.(*Cart)
+	switch {
+	case rolls && kind.Is("AbstractVillager"):
+		seat, grip = geom.Vec3{}, geom.Vec3{}
+	case kind.Is("Spider") && rider.Body.Size.Width >= v.Body.Size.Width:
+		if kind.Class == "CaveSpider" {
+			scale *= smallSpider
+		}
+		grip.Y += spiderSinks * scale
 	}
 	sin, cos := math.Sincos(float64(v.Body.Rot.Yaw) * math.Pi / 180)
 	return geom.Vec3{X: v.Body.Pos.X + seat.X*cos - seat.Z*sin, Y: v.Body.Pos.Y + seat.Y - grip.Y, Z: v.Body.Pos.Z + seat.Z*cos + seat.X*sin}
@@ -1211,7 +1305,13 @@ func (s *Entities) board(p *Player, e *entity.Entity, t Touch) bool {
 	case t.Sneaks, len(e.Riders) >= v.seats(), s.drowned(e):
 		return s.showCargo(p, e)
 	}
-	return s.Mount(p.Entity, e)
+	if !s.Mount(p.Entity, e) {
+		return false
+	}
+	if isCart && s.has("minecraft:cushion") { // up to 26.2 no arm moves
+		s.waves(p, p.slot(t.Off))
+	}
+	return true
 }
 
 // Launch puts a new boat or minecart into the world. It returns nil when there is no room for it.

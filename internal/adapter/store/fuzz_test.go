@@ -111,13 +111,14 @@ func FuzzPlayer(f *testing.F) {
 	bomb, err := PackNBT(nbt.NewCompound().Put("a", make([]byte, 1<<20)))
 	must(f, err)
 	f.Add(bomb, []byte("null"))
+	l, _ := openLevel(f, Options{Dir: filepath.Join(f.TempDir(), "world"), Data: testData(f, 5141), New: &NewWorld{}, Log: log.Logger{}})
 	f.Fuzz(func(t *testing.T, file, stats []byte) {
-		l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}, Log: log.Logger{}})
 		names, err := OpenNames(filepath.Join(t.TempDir(), "names.json"), 10)
 		must(t, err)
 		p := l.Players(names)
 		id := [16]byte{1, 2, 15: 3}
 		for name, content := range map[string][]byte{p.file(id): file, p.statsFile(id): stats} {
+			must(t, os.RemoveAll(filepath.Dir(name)))
 			must(t, os.MkdirAll(filepath.Dir(name), 0o755))
 			must(t, os.WriteFile(name, content, 0o644))
 		}

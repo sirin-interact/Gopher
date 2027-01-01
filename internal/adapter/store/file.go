@@ -44,6 +44,7 @@ func replaceFile(name, old string, content []byte) error {
 		}
 		return err
 	}
+	filesys.Resemble(temp, name, 0)
 	if old != "" {
 		if err := keepAs(name, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			_ = os.Remove(temp)

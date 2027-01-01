@@ -732,6 +732,7 @@ func trySeats(e *insider) {
 	sits(e.alice, false)
 	e.toAlice.forget()
 	e.alice.runs("crawl")
+	e.gets(e.toAlice, "add_entity") // what keeps her down, which it also opens and closes
 	e.alice.must("get up", e.alice.GetOff())
 	e.command("kill @e[type=armor_stand]")
 	e.says("No entity was found")

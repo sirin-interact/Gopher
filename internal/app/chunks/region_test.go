@@ -55,7 +55,7 @@ func keepInRegionFiles(t *testing.T, d *registry.Data) {
 		levels := store.NewLevel(store.Options{Dir: dir, Data: d, New: &store.NewWorld{}})
 		info, err := levels.Open(t.Context())
 		must(t, err)
-		files, err := anvil.New(anvil.Options{Data: d, Folder: levels.Folder})
+		files, err := anvil.New(anvil.Options{Data: d, Folder: levels.Folder, Aside: filepath.Join(filepath.Dir(dir), "aside"), WorldID: levels.IDOf})
 		must(t, err)
 		disk := &unreliable{ChunkStore: files}
 		m.fixture = newFixture(t, func(f *fixture) {
@@ -88,6 +88,8 @@ func keepInRegionFiles(t *testing.T, d *registry.Data) {
 				disk.fail.Store(true)
 			case k < 30:
 				disk.fail.Store(false)
+			case k < 32:
+				m.SetAutoSave(!m.AutoSave())
 			}
 			m.tick(m.edit, m.edit, m.edit)
 			time.Sleep(50 * time.Microsecond)

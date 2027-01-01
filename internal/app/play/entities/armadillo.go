@@ -49,13 +49,14 @@ const (
 	armadilloWatches   = 5 // ticks between two looks of one that is rolled up
 
 	armadilloWalks = 0.46 // share of its pauses that end with a walk
+	armadilloNeck  = 32   // degrees that it turns its head aside
 )
 
 func armadilloKind(f *farmFinds) *species {
 	k := animal("armadillo", 2, 1.25, 1.25, "minecraft:armadillo_food")
 	k.nature = func() nature { return &Armadillo{} }
 	k.brained(armadilloWalks, true, temptedNear, 0)
-	k.goals = slices.Insert(k.goals, 0, armadilloStaysRolled(0))
+	k.goals, k.firm = append(slices.Insert(k.goals, 0, armadilloStaysRolled(0)), gazes(7, gaze{player: 0.5, aside: 0.4, most: armadilloNeck})), armadilloNeck
 	k.dreads = farmDread
 	k.act = func(t *thought) { t.armadilloMinds(f.undead) }
 	k.uses, k.wards, k.wounded, k.sound, k.shrill = armadilloBrushed, armadilloWards, armadilloWounded, armadilloSound, true
@@ -84,6 +85,13 @@ func (x *Armadillo) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 func (x *Armadillo) save(_ *Entities, c *nbt.Compound) {
 	c.Put("state", armadilloStates[x.State])
 	note(c, "scute_time", x.Scute, x.Scute == 0)
+}
+
+func (x *Armadillo) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Armadillo)
+	if x.Scute = f.Scute; x.State != f.State {
+		x.State, x.Shut, x.left, x.alarm = f.State, f.Shut, f.left, f.alarm
+	}
 }
 
 func (x *Armadillo) show(s *Entities, e *entity.Entity) {

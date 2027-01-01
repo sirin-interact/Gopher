@@ -375,7 +375,7 @@ func TestFramesLoseTheirWallOnce(t *testing.T) {
 // Whatever somebody builds and however it goes again, one item does not become two.
 func TestNothingThatIsBuiltLeavesTwo(t *testing.T) {
 	scripts := map[string]func(*manor){}
-	for _, cause := range []string{"by hand", "by the other half", "by many hands", "without its ground", "by a piston", "by two pistons", "by a piston from below", "by water", "by a blast", "with its chunk"} {
+	for _, cause := range []string{"by hand", "by the other half", "by many hands", "without its ground", "by a piston", "by two pistons", "by a piston from below", "by a piston that takes its ground", "by slime that takes it along", "by stone that comes beside it", "by stone that comes above it", "by water", "by a blast", "with its chunk"} {
 		scripts[cause] = func(m *manor) { m.builds(cause) }
 	}
 	inManor(t, scripts)
@@ -432,6 +432,45 @@ func (m *manor) builds(cause string) {
 		"by a blast":     func() { m.blocks.Explode(l, blocks.Explosion{At: block.Middle(at), Power: 4}) },
 		"with its chunk": func() { m.unload(l, at.Chunk()); m.load(l, at.Chunk()); m.blocks.BreakAt(l, at, true, nil) },
 	}
+	pumps := func(piston geom.BlockPos) { // whose power comes from behind
+		back := block.Next(piston, geom.West)
+		m.put(l, piston, "sticky_piston[facing=east]")
+		for range 3 {
+			m.put(l, back, "redstone_block")
+			m.pass(4)
+			m.put(l, back, "air")
+			m.pass(4)
+		}
+	}
+	causes["by a piston that takes its ground"] = func() {
+		m.put(l, p3(9, 0, 8), "air")
+		pumps(p3(7, 0, 8))
+	}
+	causes["by slime that takes it along"] = func() {
+		m.blocks.Set(l, down, m.state("slime_block"), false)
+		m.put(l, p3(9, 0, 8), "air")
+		pumps(p3(7, 0, 8))
+	}
+	causes["by stone that comes beside it"] = func() {
+		m.put(l, p3(6, 1, 8), "stone")
+		pumps(p3(5, 1, 8))
+	}
+	causes["by stone that comes above it"] = func() {
+		m.put(l, p3(7, 2, 8), "stone")
+		pumps(p3(6, 2, 8))
+	}
+	standing := func(name string) (n int) {
+		for x := int32(3); x < 14; x++ {
+			for y := range int32(5) {
+				for z := int32(3); z < 14; z++ {
+					if m.name(l, p3(x, y, z)) == name {
+						n++
+					}
+				}
+			}
+		}
+		return n
+	}
 	tidy := func() {
 		for x := int32(3); x < 14; x++ {
 			for y := int32(4); y >= 0; y-- {
@@ -475,14 +514,18 @@ items:
 			tidy()
 			r.inv.Set(0, item.Stack{Item: m.d.ID("minecraft:item", full), Count: 1})
 			way()
-			if s := m.name(l, at); s == "air" || s == "water" || !r.inv.Get(0).Empty() {
+			built := m.name(l, at)
+			if built == "air" || built == "water" || !r.inv.Get(0).Empty() {
 				continue
 			}
 			placed++
+			before := standing(built)
 			causes[cause]()
 			m.pass(3)
-			if n := m.kind(name); n > 1 {
+			if n := m.kind(name); n > 1 && !strings.HasSuffix(built, "_stem") { // which may give three seeds
 				m.t.Errorf("there are %d %s", n, name)
+			} else if after := standing(built); n == 1 && after >= before {
+				m.t.Errorf("%s fell, and %d of %d %s still stand", name, after, before, built)
 			}
 			continue items
 		}

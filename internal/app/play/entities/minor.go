@@ -229,11 +229,8 @@ type bumps struct {
 
 // hits reports whether a block has stopped a move, and notes which one.
 func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, c *entity.Contact) bool {
-	if !c.X && !c.Z || c.Being {
-		return false
-	}
-	if w.s.hears&BlockBumps == 0 {
-		return true
+	if !c.X && !c.Z || w.s.hears&BlockBumps == 0 {
+		return (c.X || c.Z) && !c.Being
 	}
 	at := blockAt(b.Pos)
 	switch {
@@ -246,9 +243,9 @@ func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, c *entity.Contac
 	default:
 		at.Z--
 	}
-	h.bumps = bumps{wall: at, hit: true, speed: speed}
+	h.bumps = bumps{wall: at, hit: true, speed: speed} // also when a being is in front of it
 	w.bumped = true
-	return true
+	return !c.Being
 }
 
 // tellBumps reports what stopped a vehicle in its last move.

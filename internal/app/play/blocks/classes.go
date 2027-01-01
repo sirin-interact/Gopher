@@ -8,12 +8,12 @@ import (
 var (
 	inert   = behavior{}
 	plant   = behavior{stands: onGround}
-	crop    = behavior{stands: cropGrows, random: randomCrop, idle: fullyGrown, fertilize: feedCrop}
+	crop    = behavior{stands: cropGrows, random: randomCrop, fieldRead: checkCrop, idle: fullyGrown, fertilize: feedCrop}
 	coral   = behavior{stands: onSturdy, needs: below, place: placeSoaked}
 	living  = behavior{stands: onSturdy, needs: below, place: placeSoaked, placed: placedCoral, shape: shapeCoral, tick: tickCoral}
 	falls   = behavior{placed: placedFalling, shape: shapeFalling, tick: tickFalling}
 	pillar  = behavior{place: placeAxis}
-	mounted = behavior{place: placeMounted, stands: onMount, removed: removedMounted, power: whenPowered, strong: strongMount}
+	mounted = behavior{place: placeMounted, stands: onMount, leans: (*level).mount, removed: removedMounted, power: whenPowered, strong: strongMount}
 
 	doorLike = behavior{
 		place: placeDoor, followed: followUpper, stands: doorStands, needs: below, shape: shapeDoor, update: updateDoor, use: useDoor, gusted: gustedDoor, traits: door,
@@ -23,29 +23,29 @@ var (
 	halfBlock = behavior{place: placeSlab, merges: mergeSlab, traits: slab}
 	bars      = behavior{place: placeSettled, shape: shapePane, traits: pane}
 	bulb      = behavior{placed: placedBulb, update: updateBulb, measure: bulbMeasure}
-	rod       = behavior{place: placeRod, power: whenPowered, strong: rodStrong, tick: tickRod}
+	rod       = behavior{place: placeRod, placed: placedRod, power: whenPowered, strong: rodStrong, tick: tickRod}
 	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
 	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
-	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, shape: shapeFaces}
-	cluster   = behavior{place: placeOut, stands: onWall}
+	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, needs: nowhere, shape: shapeFaces}
+	cluster   = behavior{place: placeOut, stands: onWall, leans: behind}
 	speleo    = behavior{place: placeSpike, shape: shapeSpike, tick: tickSpike, random: randomSpike, struck: struckSpike, traits: spike}
 	flame     = behavior{stands: fireBurns, shape: shapeFire, placed: placedFire, traits: fire}
-	lamp      = behavior{place: placeLantern, stands: hangsLantern}
+	lamp      = behavior{place: placeLantern, stands: hangsLantern, leans: lanternSide}
 
 	hearing = behavior{
 		place: placeSoaked, entity: newSensor, read: readSensor, placed: placedSensor, removed: removedSensor, tick: tickSensor, stepOn: steppedSensor,
 		power: sensorPower, strong: sensorStrong, measure: sensorMeasure, hears: sensorReach,
 	}
-	kelpHead  = behavior{place: placeGrowing, stands: vineStands, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
-	kelpBody  = behavior{stands: vineStands, slow: true, shape: shapeGrowing, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
-	vineHead  = behavior{place: placeGrowing, stands: vineStands, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine}
-	vineBody  = behavior{stands: vineStands, slow: true, shape: shapeGrowing, fertilize: feedVine}
-	tallPlant = behavior{place: placeTall, followed: followUpper, stands: tallGrows, needs: below, shape: shapeTall, traits: tall}
+	kelpHead  = behavior{place: placeGrowing, stands: vineStands, leans: root, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
+	kelpBody  = behavior{stands: vineStands, leans: root, slow: true, shape: shapeGrowing, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
+	vineHead  = behavior{place: placeGrowing, stands: vineStands, leans: root, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine}
+	vineBody  = behavior{stands: vineStands, leans: root, slow: true, shape: shapeGrowing, fertilize: feedVine}
+	tallPlant = behavior{place: placeTall, followed: followUpper, stands: tallGrows, shape: shapeTall, traits: tall}
 
 	plate = behavior{
 		stands: onSturdyOrCenter, needs: below, power: platePower, strong: plateStrong, removed: removedPlate, tick: tickPlate, inside: insidePlate,
 	}
-	diodeLike  = behavior{place: placeDiode, stands: onRigid, needs: below, update: updateDiode, placed: placedDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
+	diodeLike  = behavior{place: placeDiode, stands: onRigid, needs: below, update: updateDiode, placed: placedDiode, followed: followDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
 	pistonLike = behavior{place: placeTowardAny, placed: placedPiston, update: updatePiston, event: eventPiston, traits: pistonBase}
 	copper     = behavior{random: randomCopper, idle: idleCopper}
 	infested   = behavior{dug: dugInfested, blown: blownInfested, wrecked: blownInfested}
@@ -132,17 +132,17 @@ var classes = map[string]behavior{
 	"FenceBlock":     {place: placeSettled, shape: shapeFence, use: useFence, traits: fence},
 	"FenceGateBlock": {place: placeGate, shape: shapeGate, update: updateHatch, use: useDoor, gusted: gustedDoor, traits: gate},
 	"WallBlock":      {place: placeSettled, shape: shapeWall, traits: wall},
-	"LadderBlock":    {place: placeLadder, stands: onWall},
+	"LadderBlock":    {place: placeLadder, stands: onWall, leans: behind},
 	"LanternBlock":   lamp,
 	"EndRodBlock":    facing(placeRod),
 	"ScaffoldingBlock": {
-		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, traits: scaffold,
+		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, tickRead: checkScaffold, traits: scaffold,
 	},
 
 	// Soil.
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
-	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, landed: landedFarmland},
+	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, fieldRead: checkWater, landed: landedFarmland},
 	"NyliumBlock":                    {random: randomNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
 	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
@@ -160,7 +160,7 @@ var classes = map[string]behavior{
 	"NetherFungusBlock":      with(plant, func(b *behavior) { b.fertilize = feedMushroom }),
 	"FlowerBedBlock":         {place: placePetals, merges: mergePetals, stands: onGround, fertilize: feedPetals},
 	"LeafLitterBlock":        {place: placeLitter, merges: mergeLitter, stands: onSturdy},
-	"ShelfMushroomBlock":     {place: placeAtWall, stands: onWall, fertilize: feedOne},
+	"ShelfMushroomBlock":     {place: placeAtWall, stands: onWall, leans: behind, fertilize: feedOne},
 	"MushroomBlock":          {stands: mushroomGrows, random: randomMushroom, fertilize: feedMushroom},
 	"SaplingBlock":           {stands: onGround, random: randomSapling, fertilize: feedSapling},
 	"MangrovePropaguleBlock": {place: placePropagule, stands: propaguleStands, random: randomSapling, fertilize: feedSapling},
@@ -171,12 +171,12 @@ var classes = map[string]behavior{
 	"CarrotBlock":            crop,
 	"PotatoBlock":            crop,
 	"BeetrootBlock":          with(crop, func(b *behavior) { b.random = randomBeetroot }),
-	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fertilize: feedTorchflower},
-	"PitcherCropBlock":       {stands: pitcherGrows, needs: below, shape: shapePitcher, random: randomPitcher, idle: idlePitcher, fertilize: feedPitcher, traits: tall},
+	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fieldRead: checkCrop, fertilize: feedTorchflower},
+	"PitcherCropBlock":       {stands: pitcherGrows, shape: shapePitcher, random: randomPitcher, idle: idlePitcher, fertilize: feedPitcher, traits: tall},
 	"NetherWartBlock":        {stands: onGround, random: randomWart, idle: fullyGrown},
 	"StemBlock":              {stands: onGround, random: randomStem, fertilize: feedStem},
 	"AttachedStemBlock":      {stands: onGround, shape: shapeAttachedStem},
-	"CocoaBlock":             {place: placeCocoa, stands: cocoaHangs, random: randomCocoa, idle: fullyGrown, fertilize: feedOne},
+	"CocoaBlock":             {place: placeCocoa, stands: cocoaHangs, leans: ahead, random: randomCocoa, idle: fullyGrown, fertilize: feedOne},
 	"SweetBerryBushBlock":    {stands: onGround, random: randomBerries, idle: fullyGrown, use: useBerryBush, fertilize: feedBerries},
 	"SugarCaneBlock":         {stands: caneStands, slow: true, random: randomCane, traits: cane},
 	"CactusBlock":            {stands: cactusStands, slow: true, random: randomCactus},
@@ -185,36 +185,36 @@ var classes = map[string]behavior{
 	"BambooSaplingBlock":     {stands: onGround, shape: shapeBambooSapling, random: randomBambooSapling, fertilize: feedBambooSapling, traits: bambooSapling},
 	"LilyPadBlock":           {stands: lilyStands, inside: insideLily, traits: floating},
 	"FrogspawnBlock":         {stands: spawnStands, placed: placedSpawn, tick: tickSpawn, traits: floating},
-	"VineBlock":              {place: placeVine, merges: mergeVine, stands: vineHangs, shape: shapeVine, random: randomClimber},
+	"VineBlock":              {place: placeVine, merges: mergeVine, stands: vineHangs, needs: nowhere, shape: shapeVine, random: randomClimber},
 	"GlowLichenBlock":        with(lichen, func(b *behavior) { b.fertilize = feedLichen }), "MultifaceBlock": lichen, "SculkVeinBlock": lichen,
 	"HangingMossBlock":  {stands: mossHangs, slow: true, shape: shapeHangingMoss, fertilize: feedMoss},
-	"HangingRootsBlock": {place: placeSoaked, stands: underSturdy},
-	"SporeBlossomBlock": {stands: underHold},
+	"HangingRootsBlock": {place: placeSoaked, stands: underSturdy, needs: above},
+	"SporeBlossomBlock": {stands: underHold, needs: above},
 	"KelpBlock":         kelpHead, "KelpPlantBlock": kelpBody,
 	"TwistingVinesBlock": upward(vineHead), "TwistingVinesPlantBlock": upward(vineBody),
 	"WeepingVinesBlock": downward(vineHead), "WeepingVinesPlantBlock": downward(vineBody),
 	"CaveVinesBlock":      with(downward(vineHead), func(b *behavior) { b.use = usePlucked }),
 	"CaveVinesPlantBlock": with(downward(vineBody), func(b *behavior) { b.use = usePlucked }),
 	"SeagrassBlock":       {place: placeInWater, stands: underwaterGrows, fertilize: feedSeagrass, traits: waterPlant},
-	"TallSeagrassBlock":   {place: placeTallInWater, followed: followUpper, stands: tallUnderwaterGrows, needs: below, shape: shapeTall, traits: waterPlant | tall},
+	"TallSeagrassBlock":   {place: placeTallInWater, followed: followUpper, stands: tallUnderwaterGrows, shape: shapeTall, traits: waterPlant | tall},
 	"SeaPickleBlock":      {place: placePickle, merges: mergePickle, stands: pickleStands, fertilize: feedPickle},
 	"BigDripleafBlock": {
-		place: placeDripleaf, stands: dripleafStands, slow: true, shape: shapeDripleaf, inside: insideDripleaf, tick: tickDripleaf, update: updateDripleaf,
+		place: placeDripleaf, stands: dripleafStands, needs: below, shape: shapeDripleaf, inside: insideDripleaf, tick: tickDripleaf, update: updateDripleaf,
 		fertilize: feedDripleaf, struck: struckDripleaf, traits: dripleaf,
 	},
-	"BigDripleafStemBlock": {stands: dripleafStemStands, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
+	"BigDripleafStemBlock": {stands: dripleafStemStands, needs: below | above, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
 	"ChorusPlantBlock":     {place: placeSettled, stands: chorusPlantStands, slow: true, shape: shapeChorus, traits: chorus},
-	"ChorusFlowerBlock":    {struck: struckFlower, stands: chorusFlowerStands, slow: true, random: randomChorus},
+	"ChorusFlowerBlock":    {struck: struckFlower, stands: chorusFlowerStands, needs: everyDoor &^ above, slow: true, random: randomChorus},
 	"FlowerPotBlock":       {use: usePot, useWith: usePotWith, random: randomBlossom, tick: tickBlossom, idle: idleBlossom},
-	"MossyCarpetBlock":     {place: placeMossCarpet, followed: followMossCarpet, stands: mossCarpetLies, needs: below, shape: shapeMossCarpet, fertilize: feedMossCarpet},
-	"CarpetBlock":          {stands: onAnything, needs: below}, "WoolCarpetBlock": {stands: onAnything, needs: below},
+	"MossyCarpetBlock":     {place: placeMossCarpet, followed: followMossCarpet, stands: mossCarpetLies, shape: shapeMossCarpet, fertilize: feedMossCarpet},
+	"CarpetBlock":          {stands: onAnything}, "WoolCarpetBlock": {stands: onAnything},
 	"LeavesBlock": leafy, "TintedParticleLeavesBlock": leafy, "UntintedParticleLeavesBlock": leafy, "MangroveLeavesBlock": with(leafy, func(b *behavior) { b.fertilize = feedMangrove }),
 
 	// Coral.
 	"BaseCoralPlantBlock": coral, "BaseCoralFanBlock": coral, "CoralPlantBlock": living, "CoralFanBlock": living,
-	"BaseCoralWallFanBlock": {place: placeAtWall, stands: onWall, traits: onWallForm},
-	"CoralWallFanBlock":     {place: placeAtWall, stands: onWall, placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: onWallForm},
-	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: reef},
+	"BaseCoralWallFanBlock": {place: placeAtWall, stands: onWall, leans: behind, traits: onWallForm},
+	"CoralWallFanBlock":     {place: placeAtWall, stands: onWall, leans: behind, placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: onWallForm},
+	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, tickRead: checkCoral, traits: reef},
 
 	// Crystals and spikes.
 	"AmethystClusterBlock": with(cluster, func(b *behavior) { b.struck = struckAmethyst }), "BuddingAmethystBlock": {random: randomAmethyst, struck: struckAmethyst},
@@ -227,7 +227,7 @@ var classes = map[string]behavior{
 	"IceBlock":          {random: randomIce, dug: dugIce},
 	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost, traits: frosted},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
-	"FireBlock":         with(flame, func(b *behavior) { b.tick = tickFire }),
+	"FireBlock":         with(flame, func(b *behavior) { b.tick, b.tickRead = tickFire, checkFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},
@@ -251,11 +251,11 @@ var classes = map[string]behavior{
 	},
 	"RedstoneTorchBlock": {stands: onCenter, needs: below, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch, power: torchPower, strong: torchStrong},
 	"RedstoneWallTorchBlock": {
-		place: placeAtWall, stands: onWall, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch,
+		place: placeAtWall, stands: onWall, leans: behind, placed: placedTorch, removed: removedTorch, update: updateTorch, tick: tickTorch,
 		power: torchPower, strong: torchStrong, traits: onWallForm,
 	},
 	"TorchBlock":     {stands: onCenter, needs: below},
-	"WallTorchBlock": {place: placeAtWall, stands: onWall, traits: onWallForm},
+	"WallTorchBlock": {place: placeAtWall, stands: onWall, leans: behind, traits: onWallForm},
 	"RepeaterBlock":  with(diodeLike, func(b *behavior) { b.shape, b.tick, b.use, b.traits = shapeRepeater, tickRepeater, useRepeater, diode }),
 	"ComparatorBlock": with(diodeLike, func(b *behavior) {
 		b.tick, b.use, b.power, b.strong, b.traits = tickComparator, useComparator, comparatorPower, comparatorPower, diode|comparator
@@ -275,17 +275,17 @@ var classes = map[string]behavior{
 	"DaylightDetectorBlock": {use: useDaylight, power: daylightPower, run: runDaylight},
 	"LightningRodBlock":     rod,
 	"TripWireBlock":         {place: placeTripwire, shape: shapeString, placed: placedString, removed: removedString, tick: tickString, inside: insideString, traits: tripwire},
-	"TripWireHookBlock":     {place: placeHook, followed: followHook, stands: onWall, tick: tickHook, removed: removedHook, power: whenPowered, strong: hookStrong, traits: tripwireHook},
+	"TripWireHookBlock":     {place: placeHook, followed: followHook, stands: onWall, leans: behind, tick: tickHook, removed: removedHook, power: whenPowered, strong: hookStrong, traits: tripwireHook},
 	"NoteBlock":             {place: placeNoteBlock, shape: shapeNoteBlock, update: updateNote, use: useNote, attacked: attackNote, event: eventNote},
 	"TntBlock":              {placed: placedTnt, update: updateTnt, useWith: useTntWith, struck: struckTnt, dug: dugTnt, blown: blownTnt, traits: explosive},
 	"RailBlock":             {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, stands: onRigid, needs: nowhere, traits: rail},
 	"PoweredRailBlock":      {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, runs: runPoweredRail, stands: onRigid, needs: nowhere, traits: rail | straightRail},
 	"DetectorRailBlock":     {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, tick: tickDetector, measure: cartMeasure, inside: insideDetector, power: whenPowered, strong: railStrong, stands: onRigid, needs: nowhere, traits: rail | straightRail},
 	"PistonBaseBlock":       pistonLike,
-	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
+	"PistonHeadBlock":       {stands: pistonHeadStands, leans: behind, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
 	"MovingPistonBlock":     {entity: newMoving, read: readMoving, run: runMovingPiston, traits: movingPiston},
 	"RedStoneOreBlock":      {attacked: attackOre, stepOn: steppedOre, use: useOre, random: randomOre, idle: idleUnlit},
-	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, gusted: gustedBell, event: silentEvent},
+	"BellBlock":             {place: placeBell, stands: holdsBell, leans: bellSide, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, gusted: gustedBell, event: silentEvent},
 
 	// Things to use.
 	"CraftingTableBlock":    opened(Crafting),
@@ -361,14 +361,14 @@ var classes = map[string]behavior{
 	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, update: updateHive, run: runHive, dug: dugHive, blown: blownHive, traits: hive},
-	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},
+	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, placed: placedEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},
 
 	// Signs, banners and heads.
 	"StandingSignBlock": standingSign, "BannerBlock": {place: placeRotated, stands: onSolid, needs: below},
-	"WallSignBlock":           signing(behavior{place: placeAtWall, stands: onSolidWall, traits: sign | onWallForm}),
-	"CeilingHangingSignBlock": signing(behavior{place: placeHangingSign, stands: underHold, traits: sign | ceilingForm}),
+	"WallSignBlock":           signing(behavior{place: placeAtWall, stands: onSolidWall, leans: behind, traits: sign | onWallForm}),
+	"CeilingHangingSignBlock": signing(behavior{place: placeHangingSign, stands: underHold, needs: above, traits: sign | ceilingForm}),
 	"WallHangingSignBlock":    signing(behavior{place: placeWallHangingSign, traits: sign | onWallForm}),
-	"WallBannerBlock":         {place: placeAtWall, stands: onSolidWall, traits: onWallForm},
+	"WallBannerBlock":         {place: placeAtWall, stands: onSolidWall, leans: behind, traits: onWallForm},
 	"SkullBlock":              standingHead, "PlayerHeadBlock": standingHead, "WitherSkullBlock": standingHead,
 	"WallSkullBlock": wallHead, "PlayerWallHeadBlock": wallHead, "PiglinWallSkullBlock": wallHead, "WitherWallSkullBlock": wallHead,
 }

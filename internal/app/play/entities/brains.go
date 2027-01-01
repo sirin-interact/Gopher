@@ -25,12 +25,13 @@ const brainTries = 8 // Estimate. Places that it tries for one walk
 
 // brain is what such a being keeps in mind, all times in ticks from now on.
 type brain struct {
-	muses int32 // until it chooses what to do next
-	fears int32 // until it stops running
-	bears int32 // until it gives up on its child, which comes brainCourtsUp before that, or 0 without a partner
-	asks  bool  // it has chosen its partner, and brings the child
-	walks int8  // tries to find a way for a walk that are left
-	seen  entity.ID
+	muses  int32 // until it chooses what to do next
+	blinks int32 // until it chooses where to look next
+	fears  int32 // until it stops running
+	bears  int32 // until it gives up on its child, which comes brainCourtsUp before that, or 0 without a partner
+	asks   bool  // it has chosen its partner, and brings the child
+	walks  int8  // tries to find a way for a walk that are left
+	seen   entity.ID
 }
 
 // passes counts a tick. The age of the being would not do, because plugins may change that.
@@ -191,6 +192,9 @@ func brainStrolls(rank int8, pace float64, rests bool, goes func(*thought) bool)
 	}
 	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := &t.m.mind.brain
+		if t.w.room.leadOf(t.e) != nil {
+			return false
+		}
 		if x.walks <= 0 {
 			if x.muses > 0 {
 				return false

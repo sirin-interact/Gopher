@@ -137,6 +137,92 @@ func TestVanishedChests(t *testing.T) {
 	})
 }
 
+// Plugins that hold the inventory of a chest keep it while its chunk comes and goes, here those of the two halves of a large one.
+func TestChestsComeBackWithTheirChunks(t *testing.T) {
+	r := newRig(t)
+	at, beside := geom.BlockPos{X: 33 << 4, Y: 1}, geom.BlockPos{X: 33<<4 - 1, Y: 1}
+	put := func() (first, second *inventory.Inventory) {
+		first, second = inventory.New(r.items, 27), inventory.New(r.items, 27)
+		first.Set(4, r.stones(5))
+		r.blocks.chests[at], r.blocks.chests[beside] = []*inventory.Inventory{first, second}, []*inventory.Inventory{second}
+		return first, second
+	}
+	loaded := func(p geom.BlockPos) bool { return r.levels[0].Blocks.Column(p.Chunk()) != nil }
+	var half, whole int32
+	var old *inventory.Inventory
+	r.do(func() {
+		core := r.api.Core()
+		old, _ = put()
+		for _, load := range []bool{true, false} {
+			for _, p := range []geom.BlockPos{at, beside} {
+				if ok, err := core.WorldChunk(0, p.X>>4, 0, load); !ok || err != nil {
+					t.Fatalf("chunk %d: %t, %v", p.X>>4, ok, err)
+				}
+			}
+			if load {
+				half, _ = core.BlockInventory(0, at, false)
+				whole, _ = core.BlockInventory(0, at, true)
+			}
+		}
+	})
+	r.heard("the unload", func() bool { return !loaded(at) && !loaded(beside) })
+	r.do(func() {
+		core := r.api.Core()
+		if it, err := core.InvGet(half, 4); err != nil || it != r.stones(5) || loaded(at) {
+			t.Errorf("without the chunk a plugin sees %v, %v", it, err)
+		}
+		if !old.Get(4).Empty() || len(r.api.Contents(half)) > 0 {
+			t.Error("somebody else can take what was saved")
+		}
+		r.wantErr("a change from another thread", r.api.Async().InvSet(half, 4, r.stones(1)), ErrUnloaded)
+		first, second := put()
+		if err := core.InvSet(half, 6, r.stones(2)); err != nil || first.Get(6) != r.stones(2) || loaded(beside) {
+			t.Errorf("the chest in the world has %v, %v", first.All(), err)
+		}
+		if it, err := core.InvGet(whole, 6); err != nil || it != r.stones(2) {
+			t.Errorf("in the large chest a plugin sees %v, %v", it, err)
+		}
+		if err := core.InvSet(whole, 30, r.stones(3)); err != nil || second.Get(3) != r.stones(3) {
+			t.Errorf("the other half has %v, %v", second.All(), err)
+		}
+		for _, number := range []int32{half, whole} {
+			if now, err := core.BlockInventory(0, at, number == whole); now != number || err != nil {
+				t.Errorf("the inventory %d has become %d, %v", number, now, err)
+			}
+		}
+		if n := len(r.api.shelves.byContent) - len(r.api.shelves.byID); n != 0 {
+			t.Errorf("%d contents too many", n)
+		}
+		first.Retire()
+		if it, err := core.InvGet(half, 4); err != nil || !it.Empty() {
+			t.Errorf("once somebody has broken it a plugin sees %v, %v", it, err)
+		}
+	})
+}
+
+// What was in a chunk that a plugin does not want to be saved is not in the chest that comes back.
+func TestChestsThatWereNotSaved(t *testing.T) {
+	r := newRig(t)
+	at := geom.BlockPos{X: 33 << 4, Y: 1}
+	var chest int32
+	r.host.On(event.KindChunkUnload, func(e event.Event) { e.(*event.ChunkUnload).Save = false })
+	r.do(func() {
+		core := r.api.Core()
+		if _, err := core.BlockSet(0, at, r.state("minecraft:stone"), false); err != nil {
+			t.Fatal(err)
+		}
+		r.blocks.chests[at] = []*inventory.Inventory{inventory.New(r.items, 27)}
+		chest, _ = core.BlockInventory(0, at, true)
+		_, _ = core.WorldChunk(0, at.X>>4, 0, false)
+	})
+	r.heard("the unload", func() bool { return r.levels[0].Blocks.Column(at.Chunk()) == nil })
+	r.do(func() {
+		if _, err := r.api.Core().InvGet(chest, 0); err != ErrGone {
+			t.Errorf("a plugin still has the old chest: %v", err)
+		}
+	})
+}
+
 func TestInventories(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
@@ -387,6 +473,9 @@ func TestViews(t *testing.T) {
 		if err != nil || v.View != x.View || info.Size != 27 {
 			t.Errorf("while a window opens: %+v, %+v, %v", v, info, err)
 		}
+		if list, _ := r.api.Core().InvViewers(v.Top); !slices.Equal(list, []int32{x.P}) {
+			t.Errorf("while a window opens it is seen by %v", list)
+		}
 		opened = append(opened, info.Kind)
 		renamed := text.Plain("Sale")
 		x.Title, x.Cancelled = &renamed, refuse
@@ -465,7 +554,7 @@ func TestInventoryOfWhoQuits(t *testing.T) {
 	for _, x := range []struct {
 		window bool
 		want   []string
-	}{{false, []string{"quit", "DISCONNECT CRAFTING"}}, {true, []string{"DISCONNECT CHEST", "quit", "DISCONNECT CRAFTING"}}} {
+	}{{false, []string{"quit", "UNLOADED CRAFTING"}}, {true, []string{"DISCONNECT CHEST", "quit", "UNLOADED CRAFTING"}}} {
 		heard = nil
 		c := r.join("Steve")
 		if x.window {

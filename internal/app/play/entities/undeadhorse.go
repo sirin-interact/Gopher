@@ -18,12 +18,6 @@ type ZombieHorse struct {
 	brings bool // a zombie that will ride on it
 }
 
-func (x *ZombieHorse) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*ZombieHorse); ok {
-		x.brings = old.brings
-	}
-}
-
 const undeadPanic = 2 // place of the goal among those of undead horses
 
 func (x *SkeletonHorse) save(s *Entities, c *nbt.Compound) {

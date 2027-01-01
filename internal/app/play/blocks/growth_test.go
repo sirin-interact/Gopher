@@ -718,3 +718,70 @@ func TestDaysOfDimensions(t *testing.T) {
 		}
 	})
 }
+
+// Measured: eggs on sand glitter whenever they change, but not by a command with the word strict.
+func TestEggsOnSandGlitter(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		code, err := d.LevelEvent("PARTICLES_TURTLE_EGG_PLACEMENT")
+		if err != nil {
+			t.Skip("no such event")
+		}
+		for ground, times := range map[string]int{"sand": 3, "red_sand": 3, "suspicious_sand": 3, "stone": 0} {
+			s, at := sceneOf(t, d, "minecraft:overworld"), p3(0, 2, 0)
+			s.put(p3(0, 1, 0), ground)
+			s.news.happens = nil
+			p := s.player()
+			p.stand(2.5, 1, 0.5, 90, 0)
+			p.hold("turtle_egg", 1)
+			p.click(p3(0, 1, 0), geom.Up)
+			s.put(at, "turtle_egg[eggs=3]")
+			s.put(at, "turtle_egg[eggs=3]")
+			s.put(at, "turtle_egg[eggs=3,hatch=1]")
+			s.b.Place(s.l.Level, at, s.written("turtle_egg[eggs=2]"), true)
+			s.put(p3(0, 1, 0), "sand")
+			if n := len(s.news.happens); n != times {
+				t.Errorf("on %s: %d times, want %d", ground, n, times)
+			}
+			for _, e := range s.news.happens {
+				if e.Code != code || e.Data != 15 || e.Pos != at {
+					t.Errorf("on %s: %+v", ground, e)
+				}
+			}
+		}
+	})
+}
+
+// Measured: an egg that is dug away cracks. Everybody sees crumbs of the whole block, and once more when others stay, also the digger.
+func TestDugEggsCrack(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, x := range []struct {
+			block          string
+			creative       bool
+			cracks, crumbs int
+		}{{"turtle_egg[eggs=3]", false, 1, 2}, {"turtle_egg[eggs=1]", false, 1, 0}, {"turtle_egg[eggs=3]", true, 0, 1}} {
+			s, at := sceneOf(t, d, "minecraft:overworld").floor(), p3(0, 1, 0)
+			s.put(at, x.block)
+			if s.b.sounds.TurtleBreak == registry.None {
+				t.Skip("no such sound")
+			}
+			p := s.player()
+			p.creative = x.creative
+			s.news.sounds, s.news.happens, s.news.deaf = nil, nil, nil
+			s.b.breakBy(p, at)
+			cracks, crumbs, code := 0, 0, d.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"]
+			for i, id := range s.news.sounds {
+				if id == s.b.sounds.TurtleBreak && s.news.deaf[i] == 0 {
+					cracks++
+				}
+			}
+			for _, e := range s.news.happens {
+				if e.Code == code && e.Data == int32(s.state("turtle_egg[eggs=3]")) {
+					crumbs++
+				}
+			}
+			if cracks != x.cracks || crumbs != x.crumbs {
+				t.Errorf("%s, creative %v: %d cracks and %d crumbs", x.block, x.creative, cracks, crumbs)
+			}
+		}
+	})
+}

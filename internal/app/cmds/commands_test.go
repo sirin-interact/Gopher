@@ -267,6 +267,9 @@ func TestAccess(t *testing.T) {
 	g.says(t, c, "pardon-ip x", "commands.pardonip.invalid")
 	g.says(t, c, "pardon-ip 10.1.1.1", "commands.pardonip.success(10.1.1.1)")
 	g.says(t, c, "pardon-ip 10.1.1.1", "commands.pardonip.failed")
+	g.join("Finn", 0, 0, 0, 0).addr = "2001:db8::1"
+	g.says(t, c, "ban-ip finn", "commands.banip.success(2001:db8:0:0:0:0:0:1, multiplayer.disconnect.banned.reason.default)", "commands.banip.info(1, Finn)")
+	g.did(t, "kick Finn: multiplayer.disconnect.ip_banned")
 
 	eve := g.join("Eve", 0, 0, 0, 0)
 	g.says(t, c, "op Eve", "commands.op.success(Eve)")
@@ -364,6 +367,10 @@ func TestTeleport(t *testing.T) {
 	equal(t, "turned", bob.body.Body.Rot, geom.Rot{Yaw: 100, Pitch: -5})
 	g.did(t, "teleport 2 relative 239")
 
+	c.Run(c.ConsoleSource(false), "execute as Alice at @s in the_nether run tp @s ~ ~ ~")
+	c.Run(c.ConsoleSource(false), "execute as Alice at @s in overworld run tp @s ~ 20 ~ 90 10")
+	g.did(t, "teleport 1 relative 248", "teleport 1 relative 160")
+
 	g.says(t, c, "tp Bob 0 0 0 facing 0.5 0 10", "commands.teleport.success.location.single(Bob, 0.500000, 0.000000, 0.500000)")
 	equal(t, "facing south", bob.body.Body.Rot, geom.Rot{})
 	g.says(t, c, "tp Bob 0 0 0 facing entity Alice eyes", "commands.teleport.success.location.single(Bob, 0.500000, 0.000000, 0.500000)")
@@ -378,7 +385,7 @@ func TestTeleport(t *testing.T) {
 		g.says(t, c, line, "commands.teleport.invalidPosition")
 	}
 	g.says(t, c, "tp 1 2 3", "permissions.requires.entity")
-	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.player")
+	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.entity")
 
 	cow := g.spawn(0, 0, 0, 0, 0)
 	c.Run(c.ConsoleSource(false), "tp @e[type=cow] 1 2 3")

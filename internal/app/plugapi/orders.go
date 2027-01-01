@@ -192,6 +192,9 @@ func (a *API) blowUp(e *entity.Entity, _ any) (bool, error) {
 	if l == nil || l.Ents.ByID(e.ID) != e {
 		return false, fmt.Errorf("%w: it is in no world", ErrState)
 	}
+	if a.game.Entities.BlowUp(e) {
+		return true, nil
+	}
 	radius, ok := saved(e).Float64(savedRadius)
 	if !ok {
 		radius = usualRadius

@@ -243,6 +243,8 @@ func (d *Storage) ClientData() *nbt.Compound {
 	return visible(all)
 }
 
+func (d *Storage) Shown() bool { return d.shown }
+
 // storing gives a behaviour what all containers have.
 func storing(class string, b behavior) behavior {
 	b.entity, b.read = storageOf(class)
@@ -550,6 +552,9 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	}
 	if k.power != nil && was != d.viewers {
 		aroundWithBelow(l, p, s)
+	}
+	if k.is(shulkerBox) && was == 0 && d.viewers > 0 {
+		l.gape(p, s)
 	}
 }
 

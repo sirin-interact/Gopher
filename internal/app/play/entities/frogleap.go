@@ -54,7 +54,7 @@ func (x *frogLeap) flies(t *thought) {
 func frogLeaps(rank int8, about *shoreline) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Frog)
-		if x.rests > 0 || !t.b.OnGround || t.m.fluids.Water > 0 || len(t.e.Riders) > 0 || t.e.Vehicle != 0 {
+		if x.rests > 0 || !t.b.OnGround || t.m.fluids.Water > 0 || t.w.room.leadOf(t.e) != nil || len(t.e.Riders) > 0 || t.e.Vehicle != 0 {
 			return false
 		}
 		speed, ok := t.frogJump(about.seats)

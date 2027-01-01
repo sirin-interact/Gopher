@@ -97,7 +97,11 @@ func TestMobsAreSentToTheDisk(t *testing.T) {
 func TestPluginsSendTravellersFar(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	r.join("Alice")
-	asked := hear(h, func(e *event.EntityPortal) { e.To.X, e.To.Z = 3000, 3000 })
+	asked := hear(h, func(e *event.EntityPortal) {
+		if e.Through {
+			e.To.X, e.To.Z = 3000, 3000
+		}
+	})
 	cow := r.put("minecraft:cow", geom.Vec3{X: 5.5, Y: 4, Z: 5.5})
 	l := r.main().level
 	r.do(func() {
@@ -113,7 +117,7 @@ func TestPluginsSendTravellersFar(t *testing.T) {
 		})
 		return far
 	})
-	if len(*asked) != 1 || !(*asked)[0].Through || !(*asked)[0].End {
+	if len(*asked) != 2 || !(*asked)[0].Through || !(*asked)[0].End || !(*asked)[0].Create || (*asked)[1].Through || (*asked)[1].To.X != 3000 {
 		t.Errorf("the plugins heard of %+v", *asked)
 	}
 }
@@ -159,7 +163,11 @@ func TestPluginsSendThingsToOtherPortals(t *testing.T) {
 		r.join("Alice")
 		r.must("tp Alice 10 4 10") // who may have come where the portal will be, and would go through
 		create := true
-		hear(h, func(e *event.EntityPortal) { e.To.X, e.To.Z, e.Create = 40.5, 40.5, create })
+		hear(h, func(e *event.EntityPortal) {
+			if e.Through {
+				e.To.X, e.To.Z, e.Create = 40.5, 40.5, create
+			}
+		})
 		r.gate(4, 5, 4)
 		nether := r.landNamed(theNether).level
 		enters := func(mayBuild bool) *entity.Entity {
@@ -205,7 +213,7 @@ func TestHomesSurviveTrouble(t *testing.T) {
 	r.do(func() {
 		for _, dim := range []key.Key{"test:closed", theNether} { // one does not exist, the other one has no generator
 			who.body.Home = &entities.Home{Spot: entities.Spot{Dim: dim, Pos: geom.BlockPos{X: 1000, Y: 5, Z: 1000}}}
-			if _, ok := r.home(who.body); ok || dim == "test:closed" && who.body.Home == nil {
+			if _, ok, _ := r.home(who.body); ok || dim == "test:closed" && who.body.Home == nil {
 				t.Errorf("home in %s: found %v, now %v", dim, ok, who.body.Home)
 			}
 		}

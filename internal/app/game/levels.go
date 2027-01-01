@@ -2,6 +2,7 @@ package game
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ const (
 	borderData   = key.Key("minecraft:world_border")
 	ticketData   = key.Key("minecraft:chunk_tickets")
 	valuesData   = key.Key("paper:persistent_data_container")
+	spawnData    = key.Key("gopher:world_spawn")
 	spawnView    = 1 // chunks around the spawn that stay loaded, so that nobody has to wait for them
 	flatSeaLevel = -63
 
@@ -120,11 +122,19 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	g.atlas.Open(saved)
 	g.templates.open()
 	s.info = info
+	for _, l := range g.lands {
+		if l.dim.Key == s.spawnDimension() {
+			l.begins = nil // what the level says counts
+		}
+	}
 	if g.packs != nil {
 		g.packs.begin()
 	}
 	return info, nil
 }
+
+// spawnDimension is where the level says that players begin, also when that dimension is closed.
+func (s *levels) spawnDimension() key.Key { return cmp.Or(chunks.SpawnDimension(s.info), overworld) }
 
 func generatorOf(settings *nbt.Compound) (kind string, own any) {
 	kind, _ = settings.String("type")
@@ -253,6 +263,9 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 	}
 	if l.values != nil {
 		t.add(l.dim, valuesData, l.values.Clone())
+	}
+	if b := l.begins; b != nil {
+		t.add(l.dim, spawnData, b.save())
 	}
 	for _, f := range s.game.encounters.Files(l.level) {
 		t.add(l.dim, f.Name, f.Body)
@@ -462,7 +475,12 @@ func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 		return err
 	}
 	g := w.game
-	g.spawn = g.chunks.Ticket(g.main().level, info.Spawn.Chunk(), spawnView, -1)
+	place := g.spawnLand()
+	at, _ := g.spawnIn(place)
+	g.spawn = g.chunks.Ticket(place.level, at.Chunk(), spawnView, -1)
+	for l := range g.all() {
+		g.recallHaven(l)
+	}
 	if known && !begun {
 		if g.opt.BonusChest {
 			g.putBonusChest(g.main().level, info.Spawn)

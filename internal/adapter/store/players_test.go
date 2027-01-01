@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"syscall"
 	"testing"
@@ -212,6 +214,30 @@ func TestFailedWriteKeepsTheFile(t *testing.T) {
 	}
 	if got, err := os.ReadFile(name); string(got) != "good" || err != nil {
 		t.Errorf("content is %q, %v", got, err)
+	}
+}
+
+// TestReplacedFilesKeepTheirRights: a group that may edit ops.json still may after the server has changed it.
+func TestReplacedFilesKeepTheirRights(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such rights")
+	}
+	for _, kept := range []bool{false, true} {
+		for _, rights := range []fs.FileMode{0o600, 0o664} {
+			name := filepath.Join(t.TempDir(), "ops.json")
+			must(t, os.WriteFile(name, nil, 0o644))
+			must(t, os.Chmod(name, rights))
+			old := ""
+			if kept {
+				old = name + "_old"
+			}
+			must(t, replaceFile(name, old, []byte("[]")))
+			about, err := os.Stat(name)
+			must(t, err)
+			if about.Mode().Perm() != rights {
+				t.Errorf("%v instead of %v", about.Mode(), rights)
+			}
+		}
 	}
 }
 

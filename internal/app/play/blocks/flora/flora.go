@@ -1,5 +1,5 @@
 // Package flora grows trees, huge mushrooms and huge fungi from the feature files of the version. Sizes and materials
-// come from the files, the forms of crowns and branches are our own and only close to those of the game.
+// come from the files, the forms of trunks and crowns from thousands of plants that were measured on the official server.
 package flora
 
 import (
@@ -26,6 +26,7 @@ type Flora struct {
 	wooden block.Set          // logs, which do not stop trees
 	stays  block.Set          // soil that trunks do not turn into dirt
 	litter block.Set          // soil that becomes podzol around large spruces
+	snow   block.Set          // what lies on snowy soil
 	dirt   registry.State
 	warped block.Set // where twisting vines begin
 	leafy  block.Set // what the stems of huge mushrooms grow through
@@ -69,6 +70,15 @@ func (p *placer) pick(name string, fallback int32, r *rand.Rand) int32 {
 // sane limits the numbers of data packs, so that no tree fills the world.
 func sane(n int32) int32 { return min(max(n, -tallest), tallest) }
 
+// ends returns the lowest and the highest number that the placer allows.
+func (p *placer) ends(name string, fallback int32) (low, high int32) {
+	c, _ := p.more[name].(node)
+	if inner, ok := c["value"].(node); ok {
+		c = inner
+	}
+	return sane(whole(c["min_inclusive"], fallback)), sane(whole(c["max_inclusive"], fallback))
+}
+
 func New(table *block.Table) *Flora {
 	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][]bed{}}
 	f.warped = f.setOf([]any{"netherrack", "warped_nylium", "warped_wart_block"})
@@ -95,6 +105,7 @@ func New(table *block.Table) *Flora {
 	if f.litter, ok = table.Tag("minecraft:beneath_tree_podzol_replaceable"); !ok {
 		f.litter = earth
 	}
+	f.snow, _ = table.Tag("minecraft:snow")
 	f.leafy, _ = table.Tag("minecraft:leaves")
 	if f.capped, ok = table.Tag("minecraft:replaceable_by_mushrooms"); !ok {
 		f.capped = f.leafy

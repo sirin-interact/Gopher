@@ -1,5 +1,6 @@
 package gopher.live.world.state;
 
+import gopher.gen.OpException;
 import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.inventory.LocalInventory;
@@ -81,6 +82,24 @@ public abstract class HostBlockState implements BlockState, Fields {
             catchUp();
         }
         return localTile();
+    }
+
+    /** The same for a copy. A thread that only looks at this state gets what it has seen last, but that may have gone since. */
+    public final Compound tileToCopy() {
+        if (snapshot || replaced || kind == null || !hasPlace() || Live.onServerThread()) {
+            return tile();
+        }
+        Compound now;
+        try {
+            now = BlockStates.insideOf(block, kind);
+        } catch (OpException e) {
+            Live.requireGone(e); // together with its world
+            return tile();
+        }
+        if (now == null) {
+            now = ContainerTraits.left(this, tile);
+        }
+        return twin == null ? now : twin.apply(now);
     }
 
     /** Saving a change must not fetch the old contents again. In particular a
@@ -347,12 +366,12 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public BlockState copy() {
-        return BlockStates.create(block, data.clone(), tile(), true);
+        return BlockStates.create(block, data.clone(), tileToCopy(), true);
     }
 
     @Override
     public BlockState copy(Location to) {
-        return BlockStates.create(to.getBlock(), data.clone(), tile(), true);
+        return BlockStates.create(to.getBlock(), data.clone(), tileToCopy(), true);
     }
 
     @Override

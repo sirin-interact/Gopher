@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -490,4 +491,65 @@ func TestWhereBoatsAre(t *testing.T) {
 	equal(t, "a caravan", [2]entity.ID{ahead, behind}, [2]entity.ID{3, 5})
 	ahead, behind = CaravanOf(cow)
 	equal(t, "a cow in a caravan", [2]entity.ID{ahead, behind}, [2]entity.ID{})
+}
+
+// Measured with pigs: the edge of a vehicle comes first, but whoever sits in it is hit. Lower shots hit the vehicle.
+func TestArrowsHitWhoSitsInVehicles(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		for i, c := range []struct {
+			name string
+			high float64
+			pig  bool
+		}{{"oak_boat", 0.35, true}, {"oak_boat", 0.15, false}, {"minecart", 0.35, true}, {"minecart", 0.1, false}} {
+			z := float64(i*5-10) + 0.5
+			ship, pig := b.lay(t, c.name, 2.5, 64, z), b.lay(t, "pig", 2.5, 64, z)
+			if ship == nil || pig == nil {
+				continue // not in this data
+			}
+			m := pig.Logic.(*Mob)
+			m.Still = true
+			equal(t, "the pig gets in", b.Mount(pig, ship), true)
+			b.pass(2)
+			had := m.Health
+			b.load(t, "arrow", geom.Vec3{X: 0.5, Y: 64 + c.high, Z: z}, "Motion", doubles(geom.Vec3{X: 0.9}), "NoGravity", int8(1))
+			b.pass(3)
+			equal(t, fmt.Sprintf("a shot at %.2f hurts the pig in the %s", c.high, c.name), m.Health < had, c.pig)
+			equal(t, fmt.Sprintf("a shot at %.2f hurts the %s", c.high, c.name), ship.Logic.(vessel).hull().Damage > 0, !c.pig)
+		}
+	})
+}
+
+// Measured with clicks in all kinds of saddles, and with the spin in 1.21.11, the only version where riders spin.
+func TestRidersHurtTheirMounts(t *testing.T) {
+	for _, version := range ends {
+		t.Run(version, func(t *testing.T) {
+			for _, name := range []string{"pig", "horse", "llama", "camel", "strider"} {
+				b, _ := newSpellLab(t, version)
+				p, _ := b.join("Anna", 0.5, 64, 0.5)
+				e, m := b.put(name, 0.5, 64, 0.5)
+				m.Still = true
+				equal(t, "gets on", b.Mount(p.Entity, e), true)
+				b.hold(p, "iron_sword", 1)
+				b.pass(20)
+				had := m.Health
+				b.Attack(p, e)
+				equal(t, name+" is hurt by a click", m.Health < had, true)
+			}
+			b, _ := newSpellLab(t, version)
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			b.blocks.Fill(-3, 64, -3, 3, 64, 3, "water")
+			e, m := b.put("pig", 0.5, 64, 0.5)
+			m.Still = true
+			p.Inventory.Set(p.Held, b.spelled("trident", "riptide", 2))
+			b.pass(2)
+			b.Mount(p.Entity, e)
+			b.pass(8)
+			b.UseItem(p, false)
+			b.pass(15)
+			had := m.Health
+			b.Release(p)
+			b.pass(2)
+			equal(t, "a spin hurts the pig below", m.Health < had, version == "1.21.11")
+		})
+	}
 }

@@ -16,7 +16,8 @@ import (
 
 const (
 	twinFolder = "new"
-	twinRest   = time.Minute // without use, after which it goes
+	twinPrefix = "gopher:" + twinFolder + "/" // of their names
+	twinRest   = time.Minute                  // without use, after which it goes
 )
 
 // twins are worlds like others in which nobody has ever been.
@@ -76,7 +77,7 @@ func (h *Helper) twin(dim key.Key, seed *int64) (name key.Key, leave func(), err
 func (h *Helper) newTwin(k twinKey) (*twin, error) {
 	h.twins.last++
 	number := strconv.Itoa(h.twins.last)
-	t := &twin{name: key.Key("gopher:" + twinFolder + "/" + number)}
+	t := &twin{name: key.Key(twinPrefix + number)}
 	w, folder := k.of.world, filepath.Join(h.o.Dir, twinFolder, number) // which nobody makes
 	if w.Name == "" {
 		w.Kind = k.dim

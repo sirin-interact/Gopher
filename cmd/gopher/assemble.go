@@ -54,6 +54,8 @@ const (
 
 var chatKeysFile = filepath.Join(ownDir, "account-keys.json")
 
+var asideDir = filepath.Join(ownDir, "aside")
+
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
 func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, error) {
 	if s.early {
@@ -70,7 +72,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	if err != nil {
 		return nil, err
 	}
-	o, err := s.rules(files, s.settings)
+	o, err := s.rules(files, s.settings, &cmds.Permissions{})
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +148,6 @@ type archive struct {
 	level  *store.Level
 	chunks *anvil.Store
 	names  *store.NameCache
-	keeper *config.Keeper
 	lists  session.Access
 	guests *store.List
 }
@@ -159,7 +160,7 @@ func (s *site) openFiles() (*archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Settle: f.level.Settle, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
+	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Aside: asideDir, WorldID: f.level.IDOf, Settle: f.level.Settle, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
 		return nil, err
 	}
 	if f.names, err = store.OpenNames(c.UserCacheFile, c.UserCacheSize); err != nil {
@@ -168,10 +169,10 @@ func (s *site) openFiles() (*archive, error) {
 	// Changes come from the tick goroutine, which must not wait for the disk.
 	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
 	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
-	f.keeper = c.Keeper(later, func(err error) {
+	s.keeper = c.Keeper(later, func(err error) {
 		s.log.Warnf("The next start only knows what was changed when the file can be written until then: %v", err)
 	})
-	unsettled := []func() error{f.names.Settle, f.keeper.Settle}
+	unsettled := []func() error{f.names.Settle, s.keeper.Settle}
 	for _, l := range []struct {
 		name string
 		kind store.ListKind
@@ -357,14 +358,14 @@ func (s *site) loginOptions() login.Options {
 	return o
 }
 
-// rules translates the configuration into what the game wants to know.
-func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
+// rules translates the configuration into what the game wants to know. before are the permissions that count until now.
+func (s *site) rules(f *archive, c *config.Config, before *cmds.Permissions) (game.Options, error) {
 	lands := &lands{site: s, config: c, level: f.level, known: map[key.Key]*land{}}
 	main, err := lands.of(overworld, c.LevelName)
 	if err != nil {
 		return game.Options{}, err
 	}
-	permissions, err := permissionsOf(c)
+	permissions, err := permissionsOf(c, before)
 	if err != nil {
 		s.log.Warnf("%v", err)
 	}
@@ -382,9 +383,6 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	if c.PlayerSaveInterval >= 0 {
 		players = uint64(c.PlayerSaveInterval)
 	}
-	if !c.Save.Players {
-		players = 0
-	}
 	accounts := &accounts{names: f.names, online: online}
 	convert, err := s.converter(f)
 	if err != nil {
@@ -394,7 +392,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory, Usage: s.usage, Machine: s.machine, Profiler: profiler{s}, Blame: s.blame,
-		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, f.chunks, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithData(c.Save.Players).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat && !proxied, Direct: !proxied, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
@@ -408,7 +406,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		SendRate: chunkRate(c), MakeRate: float32(max(c.MakeRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, BonusChest: s.line.BonusChest, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: s.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare, Texts: c.Texts}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c), NoEmptyTeams: !c.EmptyTeams, VisitAll: c.VisitorsAnywhere, LuckyLoot: c.LuckyLoot,

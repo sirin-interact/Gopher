@@ -17,7 +17,8 @@ Everything that Gopher needs for itself is in `.gopher` in the folder of the ser
 | `backups` | Worlds and settings from before the change to Gopher or to a newer Minecraft | when you do not want to go back |
 | `report.txt` | What the change from another server did | yes |
 | `worlds.json` | Which worlds Gopher has taken over | no |
-| `helper` | Land that is only half made, as it cannot be saved in a world | no |
+| `helper` | Land that is only half made, until the server stops and puts it into the worlds. That of worlds with a generator from a plugin stays here | no |
+| `aside` | Chunks that were saved between `save-off` and `save-on`. They are in the worlds afterwards | no |
 | `account-keys.json` | Public keys of Mojang that check signed chat when there is no network | yes |
 | `crash` | Reports about crashes of the server | yes |
 | `profiles` | What `/gopher profile` has written | yes |
@@ -36,7 +37,13 @@ So the daily backup is your task, as with Paper. Stop the server and copy its fo
 3. Copy the worlds, `plugins`, and the settings.
 4. `save-on` turns the saving on again.
 
-`.gopher/cache` does not have to be in a backup, but `.gopher/helper` and `.gopher/worlds.json` should be.
+Until `save-on` the files in `region`, `entities` and `poi` stay as they are, unless somebody uses `save-all`, a plugin saves a world, or a command or plugin has Minecraft's own code place a structure or a tree. Chunks that leave the memory meanwhile, because players walk on, go to `.gopher/aside` and come back from there. They move into the worlds with `save-on`, `save-all` or when the server stops. If the server is killed before that, the next start does it. The same counts for a world in which a plugin has turned the saving off.
+
+Files of players are still written between `save-off` and `save-on`. So copy the folder with them first, which is `playerdata` in the world up to 1.21.11 and `players` since 26.1. Otherwise somebody could have things in the copy that are also in a chest there.
+
+`.gopher/cache` and `.gopher/aside` do not have to be in a backup, but `.gopher/helper` and `.gopher/worlds.json` should be. A server that starts from a copy of its folder leaves out what is in `aside`, because that is newer than the worlds next to it, and says so in the log. This also happens when you move a server that was killed between `save-off` and `save-on` to another machine, so start it once more in its old place before.
+
+Delete `.gopher/aside` when you put back only the worlds of such a server, or the chunks in it may go into them.
 
 ## Worlds of plugins
 
@@ -58,7 +65,7 @@ The folder of a world may itself be a symbolic link, for example to another disk
 
 `.gopher/report.txt` has the steps for your server. In short:
 
-- If the world was not converted, stop Gopher and start the old server again. Nothing has to be copied. Paper opens worlds that Gopher has saved.
+- If the world was not converted, stop Gopher and start the old server again. Nothing has to be copied. Paper opens worlds that Gopher has saved. If Gopher was killed or has crashed, start it once more and end it with `stop` first: land that is only half made goes into the worlds then, and without it Paper changes some blocks where the explored land ends.
 - If it was converted, Paper for the new Minecraft version opens it as it is. For the old version, delete the world and copy it back from `.gopher/backups`. What was built since then is lost.
 
 The folder `.gopher` does not disturb another server. Delete it when you are done.

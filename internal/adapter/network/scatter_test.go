@@ -301,6 +301,7 @@ func TestSharedBytesCountAgainstLimits(t *testing.T) {
 	if f.Refs.Load() != 1 {
 		t.Fatal("the oversized tick kept its frames")
 	}
+	n.maxOverdue = maxBacklog
 	l, _ = linked(t, n, true)
 	var writes atomic.Int64
 	l.raw = countedSends{l.raw, &writes}

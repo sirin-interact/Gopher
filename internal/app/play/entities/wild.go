@@ -35,6 +35,8 @@ type Wild struct {
 	Team func(*entity.Entity) string
 	// Shove reports whether the teams of two entities let them push each other. Nil lets everybody. It is asked like Team.
 	Shove func(a, b *entity.Entity) bool
+	// Peace reports whether two beings are in one team that forbids to hurt its own. It is asked on the tick goroutine.
+	Peace func(a, b *entity.Entity) bool
 	// Join puts a new being into the team of another one, if that has any. It is asked on the tick goroutine.
 	Join func(e, of *entity.Entity)
 }
@@ -55,6 +57,11 @@ const (
 	Emerged   Reason = "SILVERFISH_BLOCK"
 	Visiting  Reason = "PATROL"
 )
+
+// Mates reports whether the touch and the blast of by do nothing to e, because their team wants it so. Up to 26.2 they hurt everybody.
+func (s *Entities) Mates(e, by *entity.Entity) bool {
+	return e != nil && s.env.Peace != nil && s.data.Version.Data >= version263 && s.env.Peace(e, by)
+}
 
 // team names the team of an entity, "" for none.
 func (s *Entities) team(e *entity.Entity) string {

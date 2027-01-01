@@ -187,7 +187,8 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
         List<Object> at = respawn.list("pos");
         World world = worldOf(respawn.string("dimension"));
         return at.size() < 3 || world == null ? null
-                : new Location(world, decimal(at, 0), decimal(at, 1), decimal(at, 2));
+                : new Location(world, decimal(at, 0), decimal(at, 1), decimal(at, 2),
+                        (float) respawn.decimal("yaw", 0), (float) respawn.decimal("pitch", 0));
     }
 
     Location lastDeath() {

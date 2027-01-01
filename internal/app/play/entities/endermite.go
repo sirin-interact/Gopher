@@ -23,6 +23,7 @@ func (x *Endermite) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 func (x *Endermite) save(_ *Entities, c *nbt.Compound) { c.Put("Lifetime", x.Life) }
 func (*Endermite) show(*Entities, *entity.Entity)      {}
+func (x *Endermite) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Endermite) }
 
 func newEndermite() *species {
 	k := monster("endermite", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{staysAfloat(1), fights(2, 1, nil), stroll(3, 1)})

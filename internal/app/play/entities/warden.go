@@ -138,8 +138,23 @@ func (x *Warden) save(s *Entities, c *nbt.Compound) {
 	}
 }
 
-// show does nothing: clients hear of the anger of a warden once in a second.
-func (x *Warden) show(*Entities, *entity.Entity) {}
+// rereads lets a warden know at once whom it hates, as long as nobody else has changed that.
+func (x *Warden) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Warden)
+	if !slices.EqualFunc(x.Grudges, f.Grudges, func(a, b wardenGrudge) bool { return a.who == b.who && a.points == b.points }) {
+		x.Grudges, x.strange = f.Grudges, f.strange
+		x.struck, x.foe, x.raves, x.busy[wardenRoars] = 0, 0, false, 0
+	}
+	x.unread, x.heard, x.coming = f.unread, f.heard, f.coming
+	x.calm, x.sniffed, x.booms, x.dulled, x.busy[wardenEmerges] = f.calm, f.sniffed, f.booms, f.dulled, f.busy[wardenEmerges]
+}
+
+// show keeps one low that is partly in the ground. Clients hear of its anger once in a second.
+func (x *Warden) show(s *Entities, e *entity.Entity) {
+	if x.buried() && e.Body.Pose != s.known.standing {
+		edit(e, func(b *entity.Body) { b.Size.Height = wardenLow })
+	}
+}
 
 func newWarden() *species {
 	rises := func(t *thought, x *Warden) bool {

@@ -20,7 +20,7 @@ func testExperiments(t *testing.T, k *kit) {
 		r.command("datapack list enabled")
 		r.says("[trade_rebalance (feature)]")
 		r.command("datapack list available")
-		r.says("[minecart_improvements (feature)], [redstone_experiments (feature)]")
+		r.says("There are no more data packs available")
 		r.command("datapack enable redstone_experiments")
 		r.says("Pack 'redstone_experiments' cannot be enabled, since required flags are not enabled in this world: minecraft:redstone_experiments!")
 		r.command("datapack disable trade_rebalance")

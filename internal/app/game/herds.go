@@ -37,6 +37,9 @@ func (h *herds) AddLevel(l *tick.Level) {
 
 func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 	h.game.blocks.Attach(l, l.Blocks.Column(p))
+	if h.game.api != nil {
+		h.game.api.ContainersBack(l, p)
+	}
 	var list []*entity.Entity
 	for _, c := range saved {
 		e, err := h.game.entities.Load(c)

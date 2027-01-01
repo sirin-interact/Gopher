@@ -201,6 +201,15 @@ func (x *piglinGrudge) save(c *nbt.Compound) {
 	farmRemembers(c, piglinHates, memory)
 }
 
+// takes changes whom it is angry at. It still knows why when that is the same one.
+func (x *piglinGrudge) takes(fresh *piglinGrudge) {
+	if x.who == fresh.who {
+		x.ticks = fresh.ticks
+	} else {
+		*x = *fresh
+	}
+}
+
 // foe returns whom it is angry at, when that one is around and may be attacked.
 func (x *piglinGrudge) foe(t *thought) *entity.Entity {
 	if x.ticks <= 0 {

@@ -127,9 +127,9 @@ func parrotWaits(s *Entities, e *entity.Entity, m *Mob) {
 	}
 }
 
-func (x *Parrot) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Parrot); ok && x.resumes(&old.Tame) {
-		x.seat = old.seat
+func (x *Parrot) rereads(_ *Entities, fresh nature) {
+	if !x.takes(&fresh.(*Parrot).Tame) {
+		x.seat = seat{}
 	}
 }
 

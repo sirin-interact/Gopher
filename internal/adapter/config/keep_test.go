@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,8 +56,8 @@ func TestKeeperWritesTheLastValueAndTriesAgain(t *testing.T) {
 	k.Keep("white-list", "false")
 	k.Keep("white-list", "true")
 	k.Keep("player-idle-timeout", "5")
-	if len(jobs) != 1 {
-		t.Fatalf("%d jobs", len(jobs))
+	if len(jobs) != 1 || k.Changes() != 4 {
+		t.Fatalf("%d jobs for %d changes", len(jobs), k.Changes())
 	}
 	jobs[0]()
 	if again, _ := complete(t, dir, newest); !again.Whitelist || again.IdleTimeout.Minutes() != 5 {
@@ -95,15 +96,17 @@ func TestKeptSettingsLeaveTheRightsOfTheFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no such rights")
 	}
-	dir := folder(t, files{"server.properties": "white-list=false\nrcon.password=secret\n"})
-	path := filepath.Join(dir, "server.properties")
-	if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, _ := complete(t, dir, newest)
-	keep(t, c, "white-list", "true")
-	if about, err := os.Stat(path); err != nil || about.Mode().Perm() != 0o600 {
-		t.Fatalf("%v, %v", about.Mode(), err)
+	for _, rights := range []fs.FileMode{0o600, 0o664} { // passwords are in it, or a group may edit it
+		dir := folder(t, files{"server.properties": "white-list=false\nrcon.password=secret\n"})
+		path := filepath.Join(dir, "server.properties")
+		if err := os.Chmod(path, rights); err != nil {
+			t.Fatal(err)
+		}
+		c, _ := complete(t, dir, newest)
+		keep(t, c, "white-list", "true")
+		if about, err := os.Stat(path); err != nil || about.Mode().Perm() != rights {
+			t.Errorf("%v instead of %v, %v", about.Mode(), rights, err)
+		}
 	}
 }
 
@@ -179,6 +182,7 @@ func FuzzKeep(f *testing.F) {
 	f.Add("c \r0", "c", "")
 	f.Add("\\\n#a\\\nc=d\nc\\", "c", "e")
 	f.Add("motd=\xe9\n", "level-name", "\u00e9")
+	f.Add("motd=\u00e9\nlevel-name=\xe9\n", "level-name", "world")
 	f.Fuzz(func(t *testing.T, file, name, value string) {
 		if name == "" || strings.ContainsAny(name, " \t\r\n\f\\:=#!\ufeff") || !utf8.ValidString(name) || !utf8.ValidString(value) || strings.Trim(value, " \t\f") != value {
 			return

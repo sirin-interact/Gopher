@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -24,6 +25,38 @@ func TestWaterFlowsSevenBlocks(t *testing.T) {
 	s.run(100)
 	for x := int32(0); x <= 7; x++ {
 		s.expect(p3(x, 1, 0), "air")
+	}
+}
+
+// TestWaterDriesUpInTheOrderOfTheGame follows what an official server showed after the source had gone, between two stones. Which place changes first
+// depends on the order in which water has flowed to the sides.
+func TestWaterDriesUpInTheOrderOfTheGame(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(0, 1, 2), "stone")
+	s.put(p3(0, 1, 0), "water")
+	s.run(13)
+	s.put(p3(0, 1, 0), "air")
+	now := map[[2]int32]string{}
+	for after, changes := range [...]map[[2]int32]string{
+		2:  {{-2, 0}: "water[level=4]", {-1, 0}: "water[level=3]", {0, -1}: "water[level=3]", {0, 1}: "water[level=3]", {1, -1}: "water[level=4]", {1, 1}: "water[level=4]"},
+		7:  {{-1, -1}: "water[level=4]", {-1, 1}: "water[level=4]", {0, -2}: "water[level=4]"},
+		12: {{-2, 0}: "water[level=6]", {-1, 0}: "water[level=5]", {-1, 1}: "water[level=6]", {0, -1}: "water[level=5]", {0, 1}: "water[level=5]", {1, -1}: "water[level=6]"},
+		17: {{-1, -1}: "water[level=6]", {-1, 0}: "water[level=7]", {0, -2}: "water[level=6]", {1, 1}: "water[level=6]"},
+		22: {{-2, 0}: "air", {-1, -1}: "air", {-1, 1}: "air", {0, -1}: "water[level=7]", {0, 1}: "water[level=7]", {1, -1}: "air"},
+		27: {{-1, 0}: "air", {0, -2}: "air", {1, 1}: "air"},
+		32: {{0, -1}: "air", {0, 1}: "air"},
+		33: nil,
+	} {
+		for at, text := range changes {
+			now[at] = text
+		}
+		for at, text := range now {
+			if got := s.text(p3(at[0], 1, at[1])); got != text {
+				t.Errorf("after %d ticks there is %s at %v, not %s", after, got, at, text)
+			}
+		}
+		s.run(1)
 	}
 }
 
@@ -116,6 +149,8 @@ func TestWaterWashesPlantsAway(t *testing.T) {
 func TestSponge(t *testing.T) {
 	s := newScene(t).floor()
 	s.fill(p3(-4, 1, -4), p3(4, 4, 4), "water")
+	x := &soaking{}
+	s.b.env.Listener = x
 	s.put(p3(0, 2, 0), "sponge")
 	s.expect(p3(0, 2, 0), "wet_sponge")
 	left := 0
@@ -128,9 +163,23 @@ func TestSponge(t *testing.T) {
 			}
 		}
 	}
-	if soaked := 9*9*4 - 1 - left; soaked != 65 {
-		t.Errorf("%d blocks were soaked up, want 65", soaked)
+	if soaked := 9*9*4 - 1 - left; soaked != 74 {
+		t.Errorf("%d blocks were soaked up, want 74", soaked)
 	}
+	if !slices.Equal(x.n, []int{64, 64}) {
+		t.Errorf("plugins hear of %v blocks", x.n)
+	}
+}
+
+// soaking counts what sponges take.
+type soaking struct {
+	Quiet
+	n []int
+}
+
+func (x *soaking) Soaking(_ Place, changes *[]Change) bool {
+	x.n = append(x.n, len(*changes))
+	return true
 }
 
 func TestBubbles(t *testing.T) {

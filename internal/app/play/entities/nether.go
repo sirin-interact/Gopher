@@ -179,7 +179,7 @@ func netherRoams(rank int8, pace float64) goal {
 // one of its own kind or goes up to whom it looks at, each as often as the others.
 func (t *thought) netherRoves(pace float64) bool {
 	x := t.m.Nature.(netherMinded).mind()
-	if x.lag > 0 || x.pauses > 0 || t.e.Age > 0 && !t.legs().OnGround || !t.mayLook() { // only a new one thinks of a rest in the air
+	if x.lag > 0 || x.pauses > 0 || t.w.room.leadOf(t.e) != nil || t.e.Age > 0 && !t.legs().OnGround || !t.mayLook() { // only a new one thinks of a rest in the air
 		return false
 	}
 	mate, seen := t.netherMate(), t.netherSeen()

@@ -3,6 +3,7 @@ package blocks
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -332,6 +333,7 @@ func placedString(l *level, p pos, s, old state, _ bool) {
 }
 
 func removedString(l *level, p pos, s state, moved bool) {
+	delete(l.treaders, p)
 	if !moved {
 		l.tug(p, l.b.table.Put(s, block.Powered, true))
 	}
@@ -363,23 +365,52 @@ func tickString(l *level, p pos, s state) {
 	}
 }
 
-func insideString(l *level, p pos, s state, _ being) {
+func insideString(l *level, p pos, s state, e being) {
 	if !l.b.table.Is(s, block.Powered) {
+		delete(l.treaders, p)
 		l.stepString(p, s)
+		return
 	}
+	l.treads(p, s, l.stringArea(p, s), true, e)
+}
+
+// stringArea is where a string feels somebody. A tied one lies lower than a loose one.
+func (l *level) stringArea(p pos, s state) geom.AABB {
+	if drawn := l.b.table.Outline(s, p); len(drawn) > 0 {
+		return drawn[0]
+	}
+	return plateArea
 }
 
 func (l *level) stepString(p pos, s state) {
-	was := l.b.table.Is(s, block.Powered)
-	area := plateArea
-	if drawn := l.b.table.Outline(s, p); len(drawn) > 0 { // a tied string lies lower than a loose one
-		area = drawn[0]
-	}
-	on := l.loadOn(p, s, area, true) > 0
+	on := l.loadOn(p, s, l.stringArea(p, s), true) > 0
 	if l.get(p) != s { // a listener has changed it
 		return
 	}
-	if on != was {
+	l.pressString(p, s, on)
+}
+
+const graze = 1e-5
+
+// pluck presses a string that an entity has met on a straight way.
+func (l *level) pluck(p pos, e being, from, to geom.Vec3) {
+	s, hears := l.get(p), l.b.env.Listener
+	if !l.kind(s).is(tripwire) || l.b.table.Is(s, block.Powered) || !l.b.env.Beings.Describe(e).Weighs {
+		return
+	}
+	area, body := entity.Grow(block.Placed(l.stringArea(p, s), p), -graze, -graze, -graze), e.Body.Size.At(geom.Vec3{})
+	area.Min, area.Max = geom.Vec3{X: area.Min.X - body.Max.X, Y: area.Min.Y - body.Max.Y, Z: area.Min.Z - body.Max.Z}, geom.Vec3{X: area.Max.X - body.Min.X, Y: area.Max.Y - body.Min.Y, Z: area.Max.Z - body.Min.Z}
+	if _, _, meets := block.Clip(area, from, to); !meets {
+		return
+	}
+	at := l.place(p, s)
+	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && hears.Triggering(e, at) && l.get(p) == s {
+		l.pressString(p, s, true)
+	}
+}
+
+func (l *level) pressString(p pos, s state, on bool) {
+	if on != l.b.table.Is(s, block.Powered) {
 		s = l.b.table.Put(s, block.Powered, on)
 		l.set(p, s, notify)
 		l.tug(p, s)

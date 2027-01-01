@@ -689,7 +689,7 @@ var rudeScenes = []rudeScene{
 		x.says(x.a, in.Command{Action: in.StopSleeping}, in.UseOn{Pos: geom.BlockPos{X: 9, Y: 4, Z: 9}, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1})
 	}, 4},
 	{"hears of new settings", nil, func(x *rude) {
-		x.do(func() { now := x.r.opt; x.r.Reconfigure(&now, &now) })
+		x.do(func() { now := x.r.opt; x.r.Reconfigure(&now, &now, false) })
 	}, 3},
 	{"comes", func(x *rude) {
 		x.holds("ender_pearl 3")

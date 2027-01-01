@@ -328,6 +328,15 @@ func (s *Entities) Show(e *entity.Entity, slot entity.Slot, v any) bool {
 		}
 	case *Mannequin:
 		return s.showMannequin(e, x, slot, v)
+	case vessel:
+		switch h := x.hull(); slot {
+		case s.known.cracks:
+			h.Damage, _ = v.(float32)
+		case s.known.rocking:
+			h.rocking, _ = v.(int32)
+		case s.known.leaning:
+			h.side, _ = v.(int32)
+		}
 	}
 	return false
 }
@@ -383,7 +392,9 @@ func (s *Entities) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
 // --- the wall it hangs on -----------------------------------------------------------------------------------------------
 
 func (h *Hanging) bind(s *Entities, l *tick.Level, id entity.ID) {
-	h.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	if h.wait == 0 {
+		h.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	}
 	h.fall = func(*tick.Tick) { s.comeDown(l, id) }
 }
 

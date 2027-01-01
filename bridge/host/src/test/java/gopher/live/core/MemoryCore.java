@@ -99,6 +99,7 @@ public final class MemoryCore implements Link {
     private static final int WORDS = 910;
     private static final String FORCED = "forced:";
     private static final int SERVER_LINKS = 813;
+    private static final int HIT = 836;
 
     /** What everybody whose client is still being configured says about it. */
     public final Map<String, Object> guests = new ConcurrentHashMap<>();
@@ -512,7 +513,7 @@ public final class MemoryCore implements Link {
         fire(Events.InventoryClose.NUMBER, out -> {
             out.i32(id);
             out.i32(OWN_VIEW);
-            out.str("DISCONNECT");
+            out.str("UNLOADED");
         });
         offline.put(player.uuid, Compound.builder().put("Pos", List.of(player.at.x(), player.at.y(), player.at.z()))
                 .put("Dimension", worlds.get(player.at.w()).info.key())
@@ -1064,6 +1065,8 @@ public final class MemoryCore implements Link {
             case 8 -> {
                 if (op == SERVER_LINKS) {
                     out.list(List.<String>of(), Out::str);
+                } else if (op == HIT) {
+                    tell(in.i32() + " hits " + in.i32());
                 } else {
                     extras.run(op, in, out);
                 }
@@ -1461,7 +1464,7 @@ public final class MemoryCore implements Link {
     }
 
     private void moveHome(CoreEntity player, Compound to) {
-        player.fields.put("forcedHome", to.flag("forced", false) ? to : Compound.EMPTY);
+        player.forcedHome = to.flag("forced", false);
         player.home = null;
         for (CoreWorld world : worlds.values()) {
             if (world.info.key().equals(to.string("dimension"))) {
@@ -2016,7 +2019,15 @@ public final class MemoryCore implements Link {
                 entity(in.i32());
                 readLoc(in);
             }
-            case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
+            case 335 -> { // no bed of this world has a place beside it
+                CoreEntity player = entity(in.i32());
+                boolean stands = in.bool();
+                Loc home = player.home;
+                if (home != null && stands) {
+                    home = player.forcedHome ? new Loc(home.w(), home.x() + 0.5, home.y() + 0.1, home.z() + 0.5, home.yaw(), home.pitch()) : null;
+                }
+                out.opt(home, MemoryCore::writeLoc);
+            }
             case 336 -> {
                 String login = entity(in.i32()).login;
                 String statistic = in.str() + ' ' + in.str();

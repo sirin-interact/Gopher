@@ -8,8 +8,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -36,6 +38,15 @@ type arrival struct {
 	said  time.Duration
 }
 
+// SpawnDimension is where the spawn of the world lies, which a command can move to any dimension. It is empty when nobody has chosen one.
+func SpawnDimension(info *port.LevelInfo) key.Key {
+	if spawn, ok := info.Raw.Compound("spawn"); ok {
+		dim, _ := spawn.String("dimension")
+		return key.Key(dim)
+	}
+	return ""
+}
+
 func (s *Service) loadSpawn(ctx context.Context) error {
 	if s.info.Raw == nil {
 		s.info.Raw = nbt.NewCompound().PutBool("initialized", false)
@@ -50,10 +61,16 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 			s.info.Raw.PutBool("initialized", true)
 		}
 	}
-	at := s.info.Spawn
-	defer s.expect(s.main, at.Chunk()).Release()
+	s.ready = true
+	at, lv := s.info.Spawn, s.main
+	for _, other := range s.levels {
+		if other != nil && other.Dim.Key == SpawnDimension(s.info) {
+			lv = other
+		}
+	}
+	defer s.expect(lv, at.Chunk()).Release()
 	defer func() { s.arrival = nil }()
-	c, err := s.Load(ctx, s.main.Level, at.Chunk(), true)
+	c, err := s.Load(ctx, lv.Level, at.Chunk(), true)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -64,7 +81,7 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 	}
 	around(at.Chunk(), spawnRadius, func(p geom.ChunkPos, _ int) {
 		if ctx.Err() == nil {
-			_, _ = s.Load(ctx, s.main.Level, p, true) // the failure is in the log and the chunk is tried again
+			_, _ = s.Load(ctx, lv.Level, p, true) // the failure is in the log and the chunk is tried again
 		}
 	})
 	return ctx.Err()
@@ -160,6 +177,7 @@ func (q *quest) see(c *world.Column) (over bool, err error) {
 type Search struct {
 	quest
 	level *level
+	reach int                        // chunks around the origin that are wanted at once
 	done  func(geom.BlockPos, error) // nil once it is over
 	ctx   context.Context
 	stop  context.CancelFunc
@@ -172,11 +190,18 @@ type Search struct {
 	over   chan struct{}
 }
 
+// Ready reports whether the first world has its spawn. Nobody can look for that of another one before.
+func (s *Service) Ready() bool { return s.ready }
+
 // SearchSpawn finds the place in a new world where the game would put its spawn, or only the height of at when the terrain is not that of the
-// game. done hears of it between two ticks or during Finish, but never before SearchSpawn returns. The error is ErrClosed when the level goes first.
-func (s *Service) SearchSpawn(l *tick.Level, at geom.BlockPos, done func(geom.BlockPos, error)) *Search {
+// game. With busy the chunks around it are made, too, because players will be there soon. done hears of it between two ticks or during Finish,
+// but never before SearchSpawn returns. The error is ErrClosed when the level goes first.
+func (s *Service) SearchSpawn(l *tick.Level, at geom.BlockPos, busy bool, done func(geom.BlockPos, error)) *Search {
 	lv := s.of(l)
 	x := &Search{quest: s.quest(at, at.Chunk(), false), level: lv, done: done, found: make(chan struct{}), over: make(chan struct{})}
+	if busy {
+		x.reach = spawnRadius
+	}
 	x.ctx, x.stop = context.WithCancel(s.loads.ctx)
 	context.AfterFunc(lv.ctx, x.stop)
 	seeker, seeks := lv.generator.(Seeker)
@@ -240,7 +265,7 @@ func (x *Search) advance() {
 		if x.origin != nil {
 			x.quest = x.s.quest(x.at, *x.origin, true)
 		}
-		x.near = x.s.Ticket(x.level.Level, x.left[0], spawnRadius, -1)
+		x.near = x.s.Ticket(x.level.Level, x.left[0], x.reach, -1)
 	}
 	for x.done != nil {
 		c := x.level.chunks[x.left[0]]

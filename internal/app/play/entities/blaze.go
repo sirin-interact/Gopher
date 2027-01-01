@@ -50,6 +50,7 @@ type Blaze struct {
 func (*Blaze) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Blaze) save(*Entities, *nbt.Compound)                 {}
 func (*Blaze) show(*Entities, *entity.Entity)                {}
+func (*Blaze) rereads(*Entities, nature)                     {}
 
 // blazeRises lifts a blaze when its target is above it. Water hurts it.
 func blazeRises(t *thought) {

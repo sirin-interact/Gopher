@@ -181,7 +181,10 @@ func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMi
 		s.env.Warn("A dragon leaves no cloud: %v", err)
 		return nil
 	}
-	if e.Dim = l.Dim.Key; !ask(e) || e.Removed != entity.Alive || ents.Enter(e, l.Level) != nil {
+	if e.Dim = l.Dim.Key; !ask(e) || e.Removed != entity.Alive {
+		return nil
+	}
+	if ok, err := ents.Introduce(e, l.Level, entities.ByDefault); !ok || err != nil {
 		return nil
 	}
 	return e

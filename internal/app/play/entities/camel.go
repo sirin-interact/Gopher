@@ -30,6 +30,7 @@ const (
 
 	// Start values. Its speed is low, so that its paces have to be high.
 	camelStrolls  = 2.0
+	camelNeck     = 30 // degrees that it turns its head aside
 	camelFollows  = 2.5
 	camelFlees    = 4.0
 	camelDown     = 40 // ticks to sit down
@@ -50,6 +51,7 @@ func camelKind() *species {
 	k := mountable(animal("camel", camelFlees, camelFollows, camelFollows, "minecraft:camel_food"), &riding{seats: 2, seat: camelSeat, holds: steedHolds, pace: camelPace, leaps: camelDashes})
 	k.goals = []goal{
 		camelFloats(0), mountFears(brainFears(1, camelFlees)), brainBreeds(2, 1, 2), camelComes(3), brainFollows(4, camelFollows), brainStrolls(5, camelStrolls, true, camelChooses), camelWaits(6),
+		gazes(7, gaze{player: 0.5, aside: 0.4, most: camelNeck}),
 	}
 	k.costs[path.NearThorns], k.wilful, k.born = 0, true, camelBorn
 	k.nature, k.act = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives
@@ -60,7 +62,7 @@ func camelKind() *species {
 	}
 	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true})
 	k.sound = mountSound("camel", "", horseLoud)
-	k.spawns, k.stiff = onBlocks("minecraft:camels_spawnable_on"), true
+	k.spawns, k.stiff, k.firm = onBlocks("minecraft:camels_spawnable_on"), true, camelNeck
 	return k
 }
 
@@ -86,6 +88,11 @@ func (x *Camel) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 func (x *Camel) save(s *Entities, c *nbt.Compound) {
 	x.Steed.save(s, c)
 	c.Put("LastPoseTick", x.Since)
+}
+
+func (x *Camel) rereads(s *Entities, fresh nature) {
+	x.Steed.rereads(s, fresh)
+	x.Since = fresh.(*Camel).Since
 }
 
 func (x *Camel) show(s *Entities, e *entity.Entity) {

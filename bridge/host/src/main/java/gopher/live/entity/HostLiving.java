@@ -233,12 +233,11 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     /** What the being would do with its hand. */
     @Override
     public void attack(Entity target) {
-        AttributeInstance strength = getAttribute(Attribute.ATTACK_DAMAGE);
-        if (strength == null || !(target instanceof org.bukkit.entity.Damageable victim)) {
+        if (getAttribute(Attribute.ATTACK_DAMAGE) == null || !(target instanceof org.bukkit.entity.Damageable)) {
             throw new IllegalArgumentException(getType() + " cannot attack " + target.getType());
         }
         swingMainHand();
-        victim.damage(strength.getValue(), this);
+        change(core -> core.playerHit(getEntityId(), Entities.idOf(target)));
     }
 
     @Override

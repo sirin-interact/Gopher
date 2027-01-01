@@ -3,7 +3,6 @@ package network
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"runtime"
 	"strings"
@@ -306,13 +305,56 @@ func TestStallEndsConnection(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if err := receive(t, player.closed, "end"); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Errorf("connection ended with %v", err)
+	wantReason(t, receive(t, player.closed, "end"), errSlow)
+}
+
+// TestSlowClientsStay has clients that read nothing for a while, and room for the backlog of two of them.
+func TestSlowClientsStay(t *testing.T) {
+	for name, encrypted := range map[string]bool{"plain": false, "encrypted": true} {
+		t.Run(name, func(t *testing.T) {
+			const size, ticks, slow = 500_000, 20, 3
+			n := newNetwork(t, options(t, false))
+			n.maxOverdue = 2*size*ticks + maxBacklog
+			quick, reader := linked(t, n, encrypted)
+			links, clients := []port.Link{quick}, []*client{reader}
+			for range slow {
+				l, c := linked(t, n, encrypted)
+				links, clients = append(links, l), append(clients, c)
+			}
+			for tick := range uint32(ticks) {
+				for _, l := range links {
+					l.QueueOwn(payload(n, tick, size))
+				}
+				n.flushNow(links)
+				reader.wantPayload(t, tick, size)
+			}
+			left := 0
+			for i, p := range links[1:] {
+				if l := p.(*link); l.reason() != nil {
+					wantReason(t, l.reason(), errSlow)
+					continue
+				}
+				left++
+				for tick := range uint32(ticks) {
+					clients[i+1].wantPayload(t, tick, size)
+				}
+			}
+			if left != slow-1 {
+				t.Errorf("%d of %d slow clients are left", left, slow)
+			}
+			for _, l := range links {
+				eventually(t, "everything to be sent", func() bool { return l.Pending() == 0 })
+			}
+			if n.flushNow(links); n.overdue.Load() != 0 {
+				t.Errorf("%d bytes are still counted", n.overdue.Load())
+			}
+		})
 	}
 }
 
 func TestBacklogLimit(t *testing.T) {
 	n, d := newNetwork(t, options(t, false)), newDoor()
+	n.maxOverdue = maxBacklog
 	start(t, n, d)
 	_, player := connect(t, n, d, false)
 	b := payload(n, 0, 500_000)

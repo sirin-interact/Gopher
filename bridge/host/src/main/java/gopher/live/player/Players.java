@@ -111,6 +111,10 @@ public final class Players {
 
     public void refused(HostPlayer player) {
         waiting.computeIfPresent(player.getUniqueId(), (id, guest) -> guest.player == player ? null : guest);
+        HostPlayer online = byUuid.get(player.getUniqueId());
+        if (online != null) {
+            online.field$perm().recalculatePermissions(); // the other one has taken over his subscriptions
+        }
     }
 
     /** The object is the one of the login, because permission plugins have changed it. */
@@ -121,6 +125,7 @@ public final class Players {
         HostPlayer previous = byUuid.get(player.getUniqueId());
         if (previous != null) {
             gone(previous.getEntityId());
+            player.field$perm().recalculatePermissions();
         }
         byUuid.put(player.getUniqueId(), player);
         Internals.arriving(player);
@@ -159,6 +164,11 @@ public final class Players {
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
             spellings.remove(player.getName());
             Internals.left(player);
+            player.field$perm().clearPermissions();
+            Guest next = waiting.get(player.getUniqueId());
+            if (next != null) {
+                next.player.field$perm().recalculatePermissions(); // both are the same subscriber
+            }
         }
     }
 

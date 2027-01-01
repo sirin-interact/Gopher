@@ -40,7 +40,7 @@ func (s *Entities) isMob(kind registry.ID) bool { return s.data.Entities[kind].I
 // newLogic gives an entity of a living type its logic, with full health.
 func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	m := &Mob{Living: newLiving(s.data, e.Type), kind: s.kinds[e.Type], reins: reins{driven: neverDriven}}
-	m.mind.dice, m.mind.noted, m.awake, m.wild = dice(s.rand.Uint64()), -1, s.clock, true
+	m.mind.dice, m.awake, m.wild = dice(s.rand.Uint64()), s.clock, true
 	e.Logic = m
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
 	if m.kind != nil {
@@ -163,7 +163,8 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return false, ErrDuplicate
 	}
-	if s.isBolt(e.Type) {
+	bolt := s.isBolt(e.Type)
+	if bolt {
 		cause := BoltByPlugin
 		if why == Summoned {
 			cause = BoltByCommand
@@ -172,7 +173,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 			return false, nil
 		}
 	}
-	if (LivingOf(e) != nil || isVessel(e)) && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
+	if !bolt && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
 	s.moveIn(e)
@@ -241,6 +242,10 @@ func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot 
 		x.Color = s.wool(biome)
 	case *Slime:
 		x.become(s, e, s.cubeSize(hard))
+	case *SulfurCube:
+		x.size, x.young = sulfurLarge, false
+		x.rates(s, m)
+		s.resize(e, m)
 	case *Villager:
 		x.settleIn(s, biome, why)
 	}

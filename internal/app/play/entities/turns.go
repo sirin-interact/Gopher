@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -66,6 +68,9 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	}
 	if !p.dressed || p.worn != (outfit{p.Inventory.Rev(), p.Held}) || l.charms.due(e.Body.Pos) || (now+int32(p.ID))%compassEvery == 0 && s.hasLead(p) ||
 		s.isItem(l.Gear[Head], turtleHelmet) {
+		return false
+	}
+	if slices.ContainsFunc(p.pauses, func(x pause) bool { return x.until <= now }) {
 		return false
 	}
 	food := &p.Food

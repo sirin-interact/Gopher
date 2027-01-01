@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 func TestSpectatorsOfEveryVersion(t *testing.T) {
@@ -55,7 +56,7 @@ func TestSpectatorsOfEveryVersion(t *testing.T) {
 		}
 		a.push(in.Input{})
 
-		// A plugin lets her look through Bob, who goes through a portal, and then leaves the game.
+		// A plugin lets her look through Bob, who goes to another world. She gets there, too, but does not look through him any more.
 		bob := int32(b.person().body.ID)
 		r.do(func() {
 			if err := h.core.EntitySetNumber(me, uint16(plugapi.NumSpectated), float64(bob)); err != nil {
@@ -63,14 +64,44 @@ func TestSpectatorsOfEveryVersion(t *testing.T) {
 			}
 		})
 		r.until("the eyes of Bob", func() bool { a.settle(); return camera(a) == bob })
-		r.must("execute in minecraft:the_nether run tp Bob 5 10 5")
-		r.until("Alice in the nether", func() (ok bool) {
-			r.do(func() { ok = a.personHere().body.Dim == theNether && r.watched(a.personHere()) != nil })
+		follows := func(what string, e func() *entity.Entity) {
+			t.Helper()
+			r.until("Alice beside "+what+" in the nether", func() (ok bool) {
+				r.do(func() {
+					it, body := e(), a.personHere().body
+					ok = body.Dim == theNether && it != nil && body.Body.Pos == it.Body.Pos && body.Body.Rot == it.Body.Rot
+				})
+				return ok
+			})
+			a.settle()
+			var of entity.ID
+			if r.do(func() { of = a.personHere().camera.of }); of != 0 || camera(a) != me {
+				t.Errorf("Alice still looks through the eyes of %s", what)
+			}
+		}
+		r.must("execute in minecraft:the_nether run tp Bob 5 10 5 40 15")
+		follows("Bob", func() *entity.Entity { return b.personHere().body.Entity })
+
+		r.must("tp Alice @e[type=cow,limit=1]")
+		r.must("spectate @e[type=cow,limit=1] Alice")
+		r.until("the eyes of the cow again", func() bool { a.settle(); return camera(a) == int32(cow.ID) })
+		r.must("execute in minecraft:the_nether run tp @e[type=cow] 9 12 9 70 0")
+		follows("the cow", func() *entity.Entity { return a.personHere().session.Level().Ents.ByUUID(cow.UUID) })
+		r.must("execute in minecraft:overworld run tp @e[type=cow] 9 12 9")
+
+		// Somebody sends her to the same place of another world: she does not come back for the cow.
+		r.must("tp Alice @e[type=cow,limit=1]")
+		r.must("spectate @e[type=cow,limit=1] Alice")
+		r.until("the eyes of the cow once more", func() (ok bool) { r.do(func() { ok = a.personHere().camera.told }); return ok })
+		r.must("execute at Alice in minecraft:the_end run tp Alice ~ ~ ~")
+		var dim key.Key
+		r.until("her own eyes in the end", func() (ok bool) {
+			r.do(func() { ok, dim = a.personHere().camera.of == 0, a.personHere().body.Dim })
 			return ok
 		})
-		r.until("the eyes of Bob in the nether", func() bool { a.settle(); return camera(a) == bob && a.personHereTold() })
-		r.must("kick Bob")
-		r.until("her own eyes", func() bool { a.settle(); return camera(a) == me })
+		if dim != theEnd {
+			t.Errorf("Alice was sent to the end and is in %s", dim)
+		}
 
 		r.must("tp Alice @e[type=cow,limit=1]")
 		if said := r.run("spectate @e[type=cow,limit=1] Alice"); !strings.Contains(said, "spectating Cow") {
@@ -134,9 +165,4 @@ func TestItemsAndPlacesOfEveryVersion(t *testing.T) {
 		says("fetchprofile name Alice", "Resolved profile for name Alice: Alice [Copy Component]")
 		says("fetchprofile id 00000000-0000-0000-0000-000000000009", "Failed to resolve profile")
 	})
-}
-
-func (c *client) personHereTold() (told bool) {
-	c.r.do(func() { told = c.personHere().camera.told })
-	return told
 }

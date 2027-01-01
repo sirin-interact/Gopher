@@ -154,7 +154,7 @@ func TestBurningShotsMeltSnow(t *testing.T) {
 			{"arrow", 0, "powder_snow powder_snow powder_snow", 0},
 			{"snowball", 2000, "air powder_snow powder_snow", 0},
 			{"wither_skull", 2000, "powder_snow powder_snow powder_snow", 0},
-			{"llama_spit", 2000, "powder_snow powder_snow powder_snow", 1993},
+			{"llama_spit", 2000, "powder_snow powder_snow powder_snow", 1994}, // it is gone one tick later
 			{"small_fireball", 0, "air air air", 20},
 		} {
 			z := int32(i*4 - 12)
@@ -250,6 +250,69 @@ func TestBurningTridentsLightNobody(t *testing.T) {
 					burnt = burnt || o.Flag(b.known.flags, flagBurning)
 				}
 				equal(t, fmt.Sprint(kind, " at ", name), burnt, kind == "arrow")
+			}
+		}
+	})
+}
+
+// Measured one tick after the other, in all versions alike. Small fireballs light none of these.
+func TestBurningArrowsLightWhatTheyHit(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		for i, c := range []struct {
+			name string
+			want []int32
+		}{
+			{"minecart", []int32{100, 100, 100, 100}}, {"chest_minecart", []int32{100, 100, 100, 100}}, {"oak_boat", []int32{100, 99, 98, 97}},
+			{"blaze", []int32{100, 0, 0, 0}}, {"strider", []int32{100, 0, 0, 0}}, {"pig", []int32{100, 99, 98, 97}},
+		} {
+			z := float64(i*5-15) + 0.5
+			hit := b.lay(t, c.name, 2.5, 64, z)
+			if hit == nil {
+				continue // not in this data
+			}
+			if m, ok := hit.Logic.(*Mob); ok {
+				m.Still = true
+			}
+			arrow := b.alight(t, "arrow", geom.Vec3{X: 1, Y: 64.3, Z: z}, geom.Vec3{X: 0.9}, 2000)
+			b.until("it hits "+c.name, 5, func() bool { return !alive(arrow) || arrow.Body.Pos.X > 2.5 || Fire(hit) > 0 })
+			var got []int32
+			for range c.want {
+				got = append(got, Fire(hit))
+				b.pass(1)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("%s burns %v, want %v", c.name, got, c.want)
+			}
+		}
+	})
+}
+
+// Measured one tick after the other, in all versions alike.
+func TestBulletsInFire(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		for i, c := range []struct {
+			name, block string
+			fire        int16
+			lasts       bool
+		}{
+			{"alone", "air", 0, true}, {"burning", "air", 2015, true}, {"about to burn out", "air", 1, true}, {"hurt by its fire", "air", 2000, false},
+			{"in fire", "fire", 0, false}, {"in soul fire", "soul_fire", 0, false}, {"in berries", "sweet_berry_bush", 0, true},
+		} {
+			if b.Types.ID("minecraft:shulker_bullet") == registry.None || b.data.ID("minecraft:block", key.MC(c.block)) == registry.None {
+				continue // not in this data
+			}
+			z := int32(i*4 - 12)
+			b.blocks.Put(1, 64, z, c.block)
+			b.quiet()
+			e := b.alight(t, "shulker_bullet", geom.Vec3{X: 0.5, Y: 64.3, Z: float64(z) + 0.5}, geom.Vec3{X: 0.2}, c.fire)
+			b.pass(3)
+			equal(t, "a bullet "+c.name+" is there", alive(e), c.lasts)
+			if c.lasts {
+				equal(t, "its fire "+c.name, e.Logic.(*Projectile).Fire, 0)
+				near(t, "its height "+c.name, e.Body.Pos.Y, 64.3)
+				b.exit(e, entity.Discarded)
+			} else {
+				equal(t, "sounds of its end "+c.name, b.heard("minecraft:entity.shulker_bullet.hurt"), 1)
 			}
 		}
 	})

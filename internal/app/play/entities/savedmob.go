@@ -91,6 +91,11 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 			c.Put(name, v)
 		}
 	}
+	if r := s.roomOf(e); r != nil && e.Vehicle != 0 {
+		if v := r.ents.ByID(e.Vehicle); v != nil { // as the game says it, whatever the seat is
+			c.Put("Pos", doubles(geom.Vec3{X: v.Body.Pos.X, Y: e.Body.Pos.Y, Z: v.Body.Pos.Z}))
+		}
+	}
 	usual("Air", int16(fullAir))
 	usual("Fire", short(Fire(e)))
 	usual("fall_distance", Fallen(e))

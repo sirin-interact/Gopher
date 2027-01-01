@@ -74,11 +74,9 @@ func (x *Creeper) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
-// takesOver lets the fuse burn on.
-func (x *Creeper) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Creeper); ok {
-		x.Swell, x.rising, x.skulled, x.who, x.died, x.seen = old.Swell, old.rising, old.skulled, old.who, old.died, old.seen
-	}
+func (x *Creeper) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Creeper)
+	x.Fuse, x.Radius, x.Charge, x.Lit = f.Fuse, f.Radius, f.Charge, f.Lit
 }
 
 func (x *Creeper) show(s *Entities, e *entity.Entity) {
@@ -178,6 +176,15 @@ func goesAway(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.exitAs(e, entity.Discarded, Despawned)
 }
 
+// BlowUp lets a creeper explode at once, and is false for everybody else.
+func (s *Entities) BlowUp(e *entity.Entity) bool {
+	_, ok := natureIn[*Creeper](e)
+	if ok {
+		explodes(s, e, e.Logic.(*Mob), nil)
+	}
+	return ok
+}
+
 func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, l := m.Nature.(*Creeper), s.Level(e)
 	power, fire := float32(x.Radius), false
@@ -274,6 +281,11 @@ func (x *Slime) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 func (x *Slime) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Size", x.Size-1).PutBool("wasOnGround", x.grounded)
 	x.settles(c)
+}
+
+func (x *Slime) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Slime)
+	x.Size, x.grounded, x.Homely = f.Size, f.grounded, f.Homely
 }
 
 // settles saves what plugins have said about a cube.
@@ -571,6 +583,11 @@ func (x *Enderman) save(s *Entities, c *nbt.Compound) {
 	} else if was, ok := c.Get("carriedBlockState"); ok && s.readState(was) != 0 {
 		c.Delete("carriedBlockState")
 	}
+}
+
+func (x *Enderman) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Enderman)
+	x.Carries, x.Fury = f.Carries, f.Fury
 }
 
 func (x *Enderman) show(s *Entities, e *entity.Entity) {

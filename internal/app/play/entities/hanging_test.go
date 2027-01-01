@@ -375,6 +375,20 @@ func (b *lab) stand(t *testing.T, at geom.Vec3, more ...any) (*entity.Entity, *S
 	return e, e.Logic.(*Stand)
 }
 
+// Small stands look out of the top of their box.
+func TestEyesOfStands(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name          string
+			small, marker int8
+			eyes          float64
+		}{{"usual", 0, 0, 1.7775}, {"small", 1, 0, 0.9875}, {"marker", 1, 1, 0}} {
+			e := b.load(t, "armor_stand", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Small", c.small, "Marker", c.marker)
+			near(t, c.name+" eyes", float64(b.Eyes(e)), c.eyes)
+		}
+	})
+}
+
 func TestPuttingUpAStand(t *testing.T) {
 	b, c, _ := newGallery(t)
 	p, _ := b.join("Anna", 0.5, 64, 4.5)
@@ -683,7 +697,7 @@ func TestLeads(t *testing.T) {
 	c.said = nil
 	b.blocks.Put(3, 64, 3, "air")
 	b.pass(110)
-	c.heard(t, "untie HOLDER_GONE")
+	c.heard(t, "unhang 3", "untie HOLDER_GONE")
 	equal(t, "leads", b.dropped()["minecraft:lead"]+p.Inventory.Get(p.Held).Count, 2) // some roll to the player
 	equal(t, "free", b.HolderOf(cow) == nil, true)
 }

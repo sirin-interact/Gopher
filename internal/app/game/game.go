@@ -245,7 +245,8 @@ type Game struct {
 	sought    sought
 	templates *templates
 	packs     *packs           // nil when nobody keeps the datapacks
-	ambience  *ambience.Reader // nil until a datapack asks
+	ambience  *ambience.Reader // nil after a reload until a datapack asks
+	skyLight  *ambience.Attribute
 	seas      seas
 	beings    *bind.Beings
 	sessions  *session.Service
@@ -419,6 +420,8 @@ func (g *Game) readData() (table *block.Table, err error) {
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
 	g.hears, g.sends = g.data.ID("minecraft:attribute", "minecraft:waypoint_receive_range"), g.data.ID("minecraft:attribute", "minecraft:waypoint_transmit_range")
 	g.softBoots, g.crouching = g.items.Item("minecraft:leather_boots"), types.Pose("crouching")
+	g.ambience = ambience.New(g.data)
+	g.skyLight = g.ambience.Attribute("minecraft:gameplay/sky_light_level")
 	return table, nil
 }
 

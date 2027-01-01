@@ -230,9 +230,10 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
                 yield text;
             }
             case SpongeAbsorbEvent e -> {
-                int blocks = e.getBlocks().size();
+                BlockState first = e.getBlocks().getFirst();
+                String text = e.getBlocks().size() + " blocks of " + first.getBlock().getType() + " to " + first.getType();
                 e.getBlocks().removeIf(state -> state.getX() > e.getBlock().getX());
-                yield blocks + " blocks of " + e.getBlocks().getFirst().getBlock().getType() + " to " + e.getBlocks().getFirst().getType();
+                yield text;
             }
             case TNTPrimeEvent e -> e.getCause() + " by " + name(e.getPrimingEntity()) + " at " + place(e.getPrimingBlock());
             case com.destroystokyo.paper.event.block.TNTPrimeEvent e -> "of Paper " + e.getReason() + " by " + name(e.getPrimerEntity());

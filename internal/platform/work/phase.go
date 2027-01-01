@@ -112,6 +112,9 @@ func (p *PhasePool) Do(items, workers int, f func(worker, item int)) time.Durati
 	p.done.Store(0)
 	p.resting.Store(false)
 	p.claim.Store(uint64(items) << 32)
+	// The anticipated phase has begun. A worker finishing early only
+	// needs the usual grace period while waiting for another one.
+	p.alert.Store(0)
 	p.unpark(workers)
 	p.drain(0)
 	p.await(uint32(items))
@@ -141,8 +144,8 @@ func (p *PhasePool) Rest() {
 }
 
 // recruit wakes the workers that so many items need which take that long each.
-func (p *PhasePool) recruit(left int, each time.Duration) {
-	need := int32(p.Need(min(each, time.Second) * time.Duration(left)))
+func (p *PhasePool) recruit(items, left int, each time.Duration) {
+	need := int32(min(items, p.Need(min(each, time.Second)*time.Duration(left))))
 	for {
 		called := p.called.Load()
 		if need <= called || int(called) >= len(p.workers) {
@@ -265,7 +268,7 @@ func (p *PhasePool) claimItems(worker int) bool {
 		spent += now - since
 		since = now
 		if left := items - item - 1; left > 0 && spent > p.overdue {
-			p.recruit(int(left), spent/time.Duration(count))
+			p.recruit(int(items), int(left), spent/time.Duration(count))
 		}
 	}
 }

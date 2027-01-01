@@ -333,6 +333,7 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 	}
 	v.resume = l.world.Time + vaultUnlocks
 	l.turnVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey)
+	l.waves(c)
 	return done
 }
 

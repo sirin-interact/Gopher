@@ -221,13 +221,12 @@ func (p *Player) waits(end func()) bool {
 	return p.entering
 }
 
-// SetMode tells everybody about a new game mode. The entity has to change before.
+// SetMode tells everybody about a new game mode. The entity has to change before, and its client knows it from then on.
 func (p *Player) SetMode(mode uint8) {
 	if p.gone || int8(mode) == p.mode {
 		return
 	}
 	p.previous, p.mode = p.mode, int8(mode)
-	p.viewer.Send(&out.Event{Code: changeMode, Value: float32(mode)})
 	p.viewer.SetSpectator(p.mode == spectator)
 	p.tabChanged(tabMode)
 }
@@ -240,11 +239,8 @@ const (
 	partingLimit = time.Second // for the handlers of plugins, which may hang
 )
 
-// Game events of out.Event.
-const (
-	changeMode    = 3
-	waitForChunks = 13
-)
+// waitForChunks is a code of out.Event.
+const waitForChunks = 13
 
 var (
 	errGone  = refusal("the session is over", "multiplayer.disconnect.generic")

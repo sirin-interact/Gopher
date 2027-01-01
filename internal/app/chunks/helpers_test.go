@@ -39,6 +39,9 @@ type disk struct {
 	delay   func() time.Duration
 	mu      sync.Mutex
 	images  map[diskKey]*world.Image
+	held    map[key.Key]bool         // dimensions whose images stay as they are
+	aside   map[diskKey]*world.Image // what was saved meanwhile
+	carried uint64                   // the last order of Return that was carried out
 	mobs    map[*world.Image][]*nbt.Compound
 	files   map[[3]int32]bool // region files that are being written
 	reading map[diskKey]bool
@@ -58,7 +61,7 @@ type disk struct {
 
 func newDisk(t testing.TB) *disk {
 	return &disk{
-		t: t, images: map[diskKey]*world.Image{}, mobs: map[*world.Image][]*nbt.Compound{},
+		t: t, images: map[diskKey]*world.Image{}, held: map[key.Key]bool{}, aside: map[diskKey]*world.Image{}, mobs: map[*world.Image][]*nbt.Compound{},
 		files: map[[3]int32]bool{}, reading: map[diskKey]bool{}, ranks: map[geom.ChunkPos]int{},
 		broken: map[geom.ChunkPos]error{}, partial: map[geom.ChunkPos]bool{}, begun: map[geom.ChunkPos]bool{},
 	}
@@ -84,6 +87,9 @@ func (d *disk) Load(ctx context.Context, dim *world.Dimension, p geom.ChunkPos) 
 	d.reads = append(d.reads, p)
 	gate := d.gate
 	im, err, partial := d.images[k], d.broken[p], d.partial[p]
+	if newer := d.aside[k]; newer != nil {
+		im = newer
+	}
 	begun := im == nil && d.begun[p]
 	mobs := d.mobs[im]
 	d.mu.Unlock()
@@ -173,13 +179,46 @@ func (d *disk) Save(ctx context.Context, images []*world.Image) error {
 	}
 	for _, im := range images {
 		k := diskKey{im.Dim.Key, im.Pos}
-		if old := d.images[k]; old != nil {
-			delete(d.mobs, old)
+		if d.held[im.Dim.Key] {
+			d.aside[k] = im
+			continue
 		}
-		d.images[k], d.ranks[im.Pos] = im, d.writes
-		d.writes++
+		delete(d.aside, k)
+		d.put(k, im)
 	}
 	return nil
+}
+
+func (d *disk) put(k diskKey, im *world.Image) {
+	if old := d.images[k]; old != nil {
+		delete(d.mobs, old)
+	}
+	d.images[k], d.ranks[im.Pos] = im, d.writes
+	d.writes++
+}
+
+func (d *disk) Hold(dim *world.Dimension, on bool) { d.set(func() { d.held[dim.Key] = on }) }
+
+func (d *disk) Return(_ context.Context, dim *world.Dimension, order uint64) (more bool, err error) {
+	d.sleep()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if order == 0 && d.held[dim.Key] || order > 0 && order <= d.carried {
+		return false, nil
+	}
+	for k, im := range d.aside {
+		if k.dim != dim.Key {
+			continue
+		}
+		if d.fail != nil {
+			return false, d.fail
+		}
+		delete(d.aside, k)
+		d.put(k, im)
+		return true, nil
+	}
+	d.carried = max(d.carried, order)
+	return false, nil
 }
 
 func (d *disk) Sync(context.Context, *world.Dimension) error {

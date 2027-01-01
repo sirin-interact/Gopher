@@ -223,7 +223,7 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 		put(message, e.Message)
 	}
 	if w := screen.Window(); w.ID() == 0 && x.opening == nil { // or plugins are just hearing about another one
-		windows{c.API, bodyOf(p)}.Closed(w, container.Disconnected)
+		windows{c.API, bodyOf(p)}.Closed(w, container.Unloaded)
 	}
 	x.leavesWorld = true
 	if body := p.Body(); body.Removed == entity.Alive {

@@ -317,7 +317,7 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	cloud.Logic = c
 	c.show(s, cloud)
 	cloud.Dim = r.Level.Dim.Key
-	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) {
+	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) && s.welcome(cloud, r.Level, ByDefault) {
 		s.enter(cloud, r.Level)
 	}
 }
@@ -450,8 +450,15 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 	}
 	r := s.roomOf(e)
 	var near []*entity.Entity
+	some := false // who is in its box. Plugins hear of them even when it touches nobody
 	r.ents.InBox(e.Body.Box(), func(o *entity.Entity) bool {
-		if _, was := c.touched[o.ID]; was || LivingOf(o) == nil || !hittable(o) || !feelsPotions(o) {
+		if LivingOf(o) == nil || !hittable(o) {
+			return true
+		}
+		if some = true; !feelsPotions(o) {
+			return true
+		}
+		if _, was := c.touched[o.ID]; was {
 			return true
 		}
 		if x, z := o.Body.Pos.X-e.Body.Pos.X, o.Body.Pos.Z-e.Body.Pos.Z; x*x+z*z <= c.Radius*c.Radius {
@@ -459,7 +466,7 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 		}
 		return true
 	})
-	if len(near) == 0 {
+	if !some {
 		return
 	}
 	by := r.owner(&c.shooter, c.Owner)

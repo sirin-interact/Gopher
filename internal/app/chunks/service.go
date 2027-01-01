@@ -114,6 +114,7 @@ type Service struct {
 	worked    uint64     // when the last answer came that proves the opposite
 	refused   uint64     // and when the last one that says so
 	arrival   *arrival   // of the spawn area, nil when it is there
+	ready     bool       // the first world has its spawn
 	pressed   bool       // memory is nearly full
 	overdue   [2]bool    // the last one who waited for a chunk of the disk, or of another process, has given up
 	warned    uint64
@@ -124,6 +125,7 @@ type Service struct {
 	healed    uint64 // tick in which the last file could be written again
 	manual    bool   // automatic saving is off
 	flushes   []*flush
+	orders    uint64 // for the store to put what it has kept aside into the files
 	waits     []Wait
 	cancelAll context.CancelFunc
 }
@@ -152,6 +154,7 @@ type level struct {
 	islands   light.Islands
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
 	manual    bool            // it is not saved by itself
+	owes      uint64          // tick in which its files are to get once more what was kept aside, 0 for never
 	roundEnds uint64
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 
@@ -255,6 +258,8 @@ func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 	}
 	s.opt.Entities.AddLevel(lv.Level)
 	s.levels, s.open = append(s.levels, lv), append(s.open, lv)
+	s.opt.Store.Hold(d, lv.manual)
+	s.giveBack(lv) // what a server has left that was killed
 	if s.main == nil || d.Key == key.MC("overworld") {
 		s.main = lv
 	}

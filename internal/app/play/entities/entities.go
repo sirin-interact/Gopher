@@ -121,6 +121,8 @@ type Feeling interface {
 	// Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
 	Reacts(block registry.ID) (inside, under, hit bool)
 	Inside(l *tick.Level, e *entity.Entity)
+	// Through tells the strings on a straight way that an entity has gone along it within one tick.
+	Through(l *tick.Level, e *entity.Entity, from, to geom.Vec3)
 	Step(l *tick.Level, at geom.BlockPos, e *entity.Entity)
 	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
 	// Strike tells a block that a projectile has hit it.

@@ -74,7 +74,11 @@ func testChef(t *testing.T, k *kit) {
 	ask("item modify entity Alice hotbar.0 chef:name", "Modified")
 	ask("data get entity Alice Inventory[0].components.minecraft:custom_name", `Soup`)
 	r.command(`tellraw Alice ["You cooked ",{"score":{"name":"#dishes","objective":"n"}}," of ",{"nbt":"title","storage":"chef:menu"}]`)
-	alice.hears("You cooked 3 of Soup")
+	soup := `"Soup"`
+	if k.version == "1.21.11" { // later versions show the quotes of data
+		soup = "Soup"
+	}
+	alice.hears("You cooked 3 of " + soup)
 	r.command("stop")
 	r.wantEnd(exitOK)
 }

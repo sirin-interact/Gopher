@@ -505,3 +505,55 @@ func TestHelmetsInTheSun(t *testing.T) {
 		}
 	}
 }
+
+// callingSpells are enchantments that count how often they hear that somebody has come to another block.
+type callingSpells struct {
+	noSpells
+	calls map[string]int
+}
+
+func (callingSpells) Lives(_ string, st item.Stack) (moves, ticks bool) {
+	return st.Patch != nil, false
+}
+
+func (x callingSpells) Moved(dst []loot.Deed, slot string, _ item.Stack, _ *loot.Context, _ []loot.Active) ([]loot.Deed, []loot.Active) {
+	x.calls[slot]++
+	return dst, nil
+}
+
+// TestHowOftenPlacesCount puts things on and off. The numbers were counted on the official servers.
+func TestHowOftenPlacesCount(t *testing.T) {
+	calls := map[string]int{}
+	b := newMeadow(t, func(e *Env) { e.Spells = callingSpells{calls: calls} })
+	counts := func(about string, feet, head int) {
+		t.Helper()
+		b.pass(1)
+		b.pass(20)
+		if calls["feet"] != feet || calls["head"] != head {
+			t.Errorf("%s: %v, want %d for the feet and %d for the head", about, calls, feet, head)
+		}
+		clear(calls)
+	}
+	e, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+	b.Wear(e, Feet, b.enchanted("iron_boots"))
+	b.Wear(e, Head, b.enchanted("leather_boots"))
+	counts("new with both", 2, 2)
+	b.Wear(e, Feet, b.enchanted("iron_boots"))
+	counts("the same boots", 0, 0)
+	b.Wear(e, Head, item.Stack{})
+	counts("the helmet goes", 0, 0)
+	b.Wear(e, Head, b.enchanted("leather_boots"))
+	counts("the helmet comes", 0, 1)
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 1.5, Y: 64, Z: 0.5}})
+	counts("another block", 1, 1)
+
+	bare, _ := b.stand(t, geom.Vec3{X: 4.5, Y: 64, Z: 0.5})
+	counts("bare feet", 0, 0)
+	b.Wear(bare, Feet, b.enchanted("iron_boots"))
+	counts("boots later", 1, 0)
+	b.Wear(bare, Feet, item.Stack{})
+	b.Move(bare, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 65, Z: 0.5}}) // and falls
+	counts("boots off and away", 0, 0)
+	b.Wear(bare, Feet, b.enchanted("iron_boots"))
+	counts("boots on elsewhere", 1, 0)
+}

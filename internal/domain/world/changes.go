@@ -82,6 +82,9 @@ type changes struct {
 	worn    Sections // what was written to since Compact
 	joined  bool
 	listed  bool
+
+	refers []geom.ChunkPos          // where the structures begin that reach into it
+	learnt map[geom.ChunkPos][]Ruin // which those are, before it joins
 }
 
 // touched lists the changed columns. Several workers may add to it, each for its own columns.

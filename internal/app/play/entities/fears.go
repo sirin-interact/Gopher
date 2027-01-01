@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -8,7 +10,7 @@ import (
 
 const (
 	zombieDread = 8.0
-	dreadLooks  = 20 // ticks between two looks for a monster
+	dreadLooks  = 20 // ticks between two looks at who is around, and between two for a monster among them
 	dreadPace   = 0.75
 	dreadHop    = 2  // blocks to each side of most ways, which lead anywhere
 	dreadFar    = 14 // one of so many ways leads far away from the monster
@@ -25,11 +27,13 @@ var villagerScares = [...]scare{{"Pillager", 15}, {"Evoker", 12}, {"Illusioner",
 
 // fears is what a villager runs from.
 type fears struct {
-	of   entity.ID // the closest monster of its last look, 0 for none
-	hurt bool      // something had hurt it not long before that
-	rest int32     // ticks since its last way
-	hit  int32     // Mob.scared of its last hit
-	ways int32     // since then
+	of     entity.ID   // the closest monster of its last look, 0 for none
+	around []entity.ID // all monsters that it saw when it looked at everybody
+	turn   int32       // one more than its age at such a look, modulo dreadLooks, and 0 before it is known
+	hurt   bool        // something had hurt it not long before its last look
+	rest   int32       // ticks since its last way
+	hit    int32       // Mob.scared of its last hit
+	ways   int32       // since then
 }
 
 // menaces is what the start finds out about these monsters.
@@ -65,8 +69,24 @@ func (d *menaces) learn(s *Entities) {
 	})
 }
 
-// looks lets a villager notice that something has hurt it, and the closest monster that it sees and is afraid of.
+// looks lets a villager notice that something has hurt it, and the closest monster that it sees and is afraid of. It has to have seen
+// that one before, when it looked at everybody around.
 func (d *menaces) looks(t *thought, x *Villager) {
+	if x.fears.turn == 0 {
+		x.fears.turn = 1 + int32(roll(t.e, 3)*dreadLooks)
+	}
+	if t.e.Age%dreadLooks == x.fears.turn-1 {
+		x.fears.around = x.fears.around[:0]
+		if t.w.room.has(d.kinds) {
+			set := entity.KindsOf(d.kinds)
+			t.w.room.ents.AroundOf(&set, entity.Grow(t.e.Body.Box(), d.most, d.most, d.most), func(o *entity.Entity) bool {
+				if d.scares(t, o) {
+					x.fears.around = append(x.fears.around, o.ID)
+				}
+				return true
+			})
+		}
+	}
 	if (t.e.Age+int32(t.e.ID))%dreadLooks != dreadLooks/2 { // one that dozes is woken up for the ticks after 0
 		return
 	}
@@ -74,12 +94,19 @@ func (d *menaces) looks(t *thought, x *Villager) {
 	if x.fears.of = 0; x.mood(t.e) == BellRung { // which counts for more
 		return
 	}
-	if o := t.closestOf(d.kinds, d.most, d.most, func(o *entity.Entity, m *Mob) bool {
-		reach := d.reach[o.Type]
-		return !m.harmless() && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
-	}); o != nil {
-		x.fears.of = o.ID
+	most := math.Inf(1)
+	for _, id := range x.fears.around {
+		if o := t.w.room.ents.ByID(id); o != nil {
+			if far := between(o.Body.Pos, t.b.Pos); far < most && d.scares(t, o) {
+				x.fears.of, most = id, far
+			}
+		}
 	}
+}
+
+func (d *menaces) scares(t *thought, o *entity.Entity) bool {
+	m, reach := bodyOf(o), d.reach[o.Type]
+	return m != nil && !m.Dead() && !m.harmless() && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
 }
 
 // panicking reports whether a villager has noticed that it was hurt or is afraid of a monster.

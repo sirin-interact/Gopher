@@ -21,9 +21,11 @@ type Ears interface {
 }
 
 const (
-	stepLength = 0.6 // steps for each block
-	leapLength = 10  // blocks in one tick that nobody walks
-	glideEvery = 10  // ticks
+	stepLength = 0.6            // steps for each block
+	leapLength = 10             // blocks in one tick that nobody walks
+	glideEvery = 10             // ticks
+	firstBeat  = 1 / stepLength // blocks on which somebody who flutters falls in silence, and then between two sounds
+	nextBeat   = firstBeat / 2
 )
 
 // tread is what one has to remember of somebody who walks where sculk listens.
@@ -33,6 +35,8 @@ type tread struct {
 	steps float64
 	next  float64
 	drop  float64 // blocks it has fallen
+	air   float64 // blocks it has fluttered
+	beat  float64 // of these at which its wings are heard next
 	wet   bool
 }
 
@@ -111,6 +115,11 @@ func (s *Entities) tread(r *room, e *entity.Entity, l *Living) {
 		s.treads(r, e, noise.Glide)
 	case flaps(e) && s.clock%glideEvery == 0:
 		s.treads(r, e, noise.Flap)
+	case !b.OnGround && !wet && beatsWings(e) && t.beats(b.Pos.Minus(was)):
+		s.treads(r, e, noise.Flap)
+	}
+	if b.OnGround || wet {
+		t.air, t.beat = 0, firstBeat
 	}
 	if t.drop += max(was.Y-b.Pos.Y, 0); b.OnGround || wet {
 		t.drop = 0

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x106fbaa25c6852e9
+const Schema uint64 = 0xff2ff0994364b72c
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -3205,11 +3205,11 @@ func opPlayerCompass(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 }
 
 func opPlayerRespawnAt(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	p := args.I32()
+	p, stands := args.I32(), args.Bool()
 	if err := args.End(); err != nil {
 		return err
 	}
-	ret, err := core.PlayerRespawnAt(p)
+	ret, err := core.PlayerRespawnAt(p, stands)
 	res.Reset()
 	if err != nil {
 		return err
@@ -6123,6 +6123,7 @@ func eventPlayerRespawn(res *msg.Writer, ev event.Event) bool {
 	writeLoc(res, e.At)
 	res.Bool(e.Bed)
 	res.Bool(e.Anchor)
+	res.Bool(e.Missing)
 	res.Str(e.Reason)
 	return true
 }

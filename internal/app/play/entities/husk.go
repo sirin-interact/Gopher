@@ -17,12 +17,6 @@ type Husk struct {
 	brings bool // a camel husk to ride on
 }
 
-func (x *Husk) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Husk); ok {
-		x.brings = old.brings
-	}
-}
-
 func husk(zombie *species) *species {
 	k := zombie.like("husk")
 	k.burns, k.hit, k.born, k.spawns = false, huskStarves, huskBorn, underTheSky

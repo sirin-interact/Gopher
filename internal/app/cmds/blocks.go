@@ -12,6 +12,8 @@ import (
 type Blocks interface {
 	// Place reports false when nothing changed. strict skips what blocks do when they are placed or removed.
 	Place(l *tick.Level, at geom.BlockPos, b command.Block, strict bool) bool
+	// Clone puts a block down as it stands elsewhere. It does not fit to its neighbours, but they fit to it, and it does what it does when it is placed.
+	Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool
 	// Break destroys a block like a player would, with drops.
 	Break(l *tick.Level, at geom.BlockPos) bool
 	// Notify updates the neighbours of a block that was changed from old.

@@ -47,6 +47,8 @@ const (
 	grudge      = 10 * time.Minute // against a request that crashed the JVM twice
 	mostCalls   = 256              // at once
 	afterLack   = 4                // the same after the JVM ran out of memory
+	mostLacks   = 3                // in a row, each of which leaves the next JVM a quarter less for land at once
+	calm        = time.Hour        // of a run, after which its lack of memory is no longer one in a row
 )
 
 // Runtime is what the helper runs on.
@@ -82,6 +84,7 @@ type World struct {
 	Level    *nbt.Compound        // level.dat
 	Seeds    func(key.Key) Seeds  // of a dimension, may be nil
 	Shallow  func(key.Key) bool   // whether chunks from before 1.18 stay as high as they were, may be nil
+	Changed  func(key.Key) bool   // whether somebody changes what Generate has made for a dimension, may be nil
 
 	// Name is empty for the level itself. Any other world has one dimension, which the server calls so, and Kind is its name in Settings.
 	Name, Kind key.Key
@@ -112,6 +115,7 @@ type Helper struct {
 	session *session
 	leaving *session // the last one that was stopped, which may still write
 	useless int      // runs in a row
+	lacks   int      // runs in a row that ended for lack of memory
 	warned  bool     // that a run ended, since the last useful one
 	calls   int
 	idle    *time.Timer
@@ -677,6 +681,12 @@ func (h *Helper) bury(s *session) error {
 		return port.Unavailable{Reason: fmt.Errorf("%v", s.err)} // which nobody takes for the end of his own run
 	}
 	h.session = nil
+	if errors.Is(s.err, errFull) {
+		if s.end.Sub(s.since) > calm {
+			h.lacks = 0
+		}
+		h.lacks = min(h.lacks+1, mostLacks)
+	}
 	return nil
 }
 
@@ -712,7 +722,7 @@ func (h *Helper) rest() {
 		h.mu.Unlock()
 		return
 	}
-	h.session, h.leaving = nil, s
+	h.session, h.leaving, h.lacks = nil, s, 0
 	h.mu.Unlock()
 	s.stop()
 }

@@ -1,7 +1,6 @@
 package cmds
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -341,23 +340,14 @@ func (r *reading) roots(n *nbt.Compound) (roots []*nbt.Compound) {
 func (r *reading) data(n *nbt.Compound) {
 	written, _ := n.String("nbt")
 	interpret, _ := n.Bool("interpret")
+	plain, _ := n.Bool("plain")
 	var parts []any
 	if path, err := command.ParsePath(written); err == nil {
 		for _, root := range r.roots(n) {
 			for _, v := range path.Find(root) {
-				said, isText := v.(string)
-				if !isText {
-					said = nbt.Format(v)
-				}
-				switch {
-				case !interpret:
-					parts = append(parts, said)
-				case isText && slices.Contains([]string{"{", "[", `"`}, first(said)): // up to 1.21.4 texts were saved as JSON
-					if t, err := nbt.Parse(said); err == nil {
-						v = t
-					}
-					parts = append(parts, r.part(v))
-				default:
+				if !interpret {
+					parts = append(parts, r.shown(v, plain))
+				} else if command.IsText(v) {
 					parts = append(parts, r.part(nbt.Clone(v)))
 				}
 			}
@@ -366,10 +356,19 @@ func (r *reading) data(n *nbt.Compound) {
 	for _, field := range [...]string{"interpret", "block", "entity", "storage", "source", "plain"} {
 		n.Delete(field)
 	}
-	if !interpret && !n.Has("separator") {
+	if !n.Has("separator") {
 		n.Put("separator", ", ")
 	}
 	r.separated(n, parts, "nbt")
 }
 
-func first(s string) string { return s[:min(len(s), 1)] }
+// shown is a piece of data in a text. Since 26.1 it has the colours of /data, unless it is to be plain.
+func (r *reading) shown(v any, plain bool) any {
+	if r.c.env.Data.Version.Protocol >= protocol26_1 {
+		return (&dataPrinter{gap: " ", plain: plain}).print(v).Value
+	}
+	if said, ok := v.(string); ok {
+		return said
+	}
+	return nbt.Sorted(v)
+}

@@ -272,6 +272,20 @@ func TestMobsMakeNoise(t *testing.T) {
 				b.offers(p, e, "", 0, false)
 			}, []noise.Event{noise.Action, noise.Interact}},
 			{"flies", "bat", func(*entity.Entity, *Mob) { b.pass(2 * glideEvery) }, []noise.Event{noise.Flap}},
+			{"falls", "chicken", func(e *entity.Entity, m *Mob) {
+				m.Still = false
+				edit(e, func(b *entity.Body) { b.Pos.Y += 5 })
+				beats := []int{}
+				for i := range 32 {
+					ground.heard = nil
+					if b.pass(1); len(ground.heard) > 0 {
+						beats = append(beats, i)
+					}
+				}
+				if len(beats) < 2 || beats[0] < 17 || beats[0] > 19 || beats[1]-beats[0] != 8 {
+					t.Errorf("wings are heard in the ticks %v", beats)
+				}
+			}, nil},
 			{"hangs", "bat", func(e *entity.Entity, m *Mob) {
 				b.place(7, 71, 6, 7, 71, 6, "stone")
 				m.Nature.(*Bat).Hangs = true

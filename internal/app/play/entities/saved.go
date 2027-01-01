@@ -122,9 +122,10 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 		return nil, err
 	}
 	if m, ok := e.Logic.(*Mob); ok {
-		if x, ok := m.Nature.(*Wolf); ok && !x.owned() { // it keeps its health until it is hurt or loaded again
+		if x, ok := m.Nature.(*Wolf); ok && !x.owned() { // whatever its data say
 			m.Register(s.known.maxHealth)
 			m.SetBase(s.known.maxHealth, wildWolfHealth)
+			s.SetHealth(e, m.Health)
 		}
 	}
 	return e, nil

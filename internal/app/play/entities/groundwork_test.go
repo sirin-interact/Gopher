@@ -35,6 +35,7 @@ type testPony struct {
 func (*testPony) load(*Entities, *entity.Entity, *nbt.Compound)     {}
 func (*testPony) save(*Entities, *nbt.Compound)                     {}
 func (*testPony) show(*Entities, *entity.Entity)                    {}
+func (*testPony) rereads(*Entities, nature)                         {}
 func (x *testPony) contents(*Entities, *entity.Entity) []item.Stack { return x.held }
 func (x *testPony) empty()                                          { x.held = nil }
 
@@ -152,9 +153,9 @@ func TestPets(t *testing.T) {
 		b.until("it is with its owner", 200, func() bool { return flat(e, p.Entity) < 6 })
 		cow, c := b.put("cow", 32.5, 64, 0.5)
 		b.Hurt(cow, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 1)
-		c.byPlayer = false // from here on only the wolf hurts it
+		c.byPlayer, c.slayer = false, entity.UUID{} // from here on only the dog hurts it
 		b.until("the cow is dead", 400, c.Dead)
-		equal(t, "it counts for the owner", c.byPlayer, true)
+		equal(t, "a pet that is no wolf earns its owner something", c.slayer != entity.UUID{}, false)
 
 		m.Nature.(*testDog).Sits = true
 		b.pass(10)

@@ -86,18 +86,19 @@ func (l *level) explode(x *explosion) bool {
 		x.by = x.source
 	}
 	x.yield = 1
-	if x.decay {
+	if x.decay && !x.works {
 		x.yield = min(1/x.power, 1)
 	}
 	if x.works && x.walls == nil {
 		x.walls = l.b.data.TagsOf("minecraft:block")["minecraft:blocks_wind_charge_explosions"]
 	}
-	if l.findBroken(x); x.spares && !x.works {
-		x.broken, x.empty = nil, nil
-	}
+	l.findBroken(x)
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
-	if x.gust != 0 && x.spares && !x.works {
+	if x.spares && !x.works { // nothing breaks, so no listener is asked
+		if x.fire {
+			l.leaveFire(x, x.empty)
+		}
 		l.showBlast(x, pushed)
 		return true
 	}

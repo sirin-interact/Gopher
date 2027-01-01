@@ -153,4 +153,10 @@ func (x *Brute) save(_ *Entities, c *nbt.Compound) {
 	farmRemembers(c, bruteHome, nbt.NewCompound().Put("value", nbt.NewCompound().Put("dimension", string(x.Home.Dim)).Put("pos", []int32{at.X, at.Y, at.Z})))
 }
 
+func (x *Brute) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Brute)
+	x.piglinGrudge.takes(&f.piglinGrudge)
+	x.netherExile, x.Home = f.netherExile, f.Home
+}
+
 func (x *Brute) show(s *Entities, e *entity.Entity) { x.showOf(s, e, "AbstractPiglin") }

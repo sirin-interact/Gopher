@@ -1,22 +1,56 @@
 package plugapi
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func loadPack(pack, bundle string) (*registry.Data, error) {
 	return versionpack.Load(versionpack.Options{Pack: pack, Bundle: bundle})
+}
+
+// On Paper 1.21.11 and 26.4.1 fireballs that a plugin spawns fly the way that the place looks, and TNT hops.
+func TestHowSpawnedThingsBegin(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		a := New(Options{Data: d})
+		begin := func(name string, c *nbt.Compound) geom.Vec3 {
+			a.sets(int32(d.ID("minecraft:entity_type", key.MC(name))), geom.Rot{Yaw: 90, Pitch: 30}, c)
+			list, _ := c.List("Motion")
+			if list.Len() != 3 {
+				return geom.Vec3{}
+			}
+			return geom.Vec3{X: list.Items[0].(float64), Y: list.Items[1].(float64), Z: list.Items[2].(float64)}
+		}
+		for _, name := range []string{"fireball", "small_fireball", "dragon_fireball", "wither_skull", "wind_charge", "breeze_wind_charge"} {
+			if v := begin(name, nbt.NewCompound()); math.Abs(v.X+0.866) > 0.001 || math.Abs(v.Y+0.5) > 0.001 || math.Abs(v.Z) > 0.001 {
+				t.Errorf("a %s begins with %v", name, v)
+			}
+			if v := begin(name, nbt.NewCompound().Put("Motion", nbt.NewList(nbt.Double, 0.0, 1.0, 0.0))); v != (geom.Vec3{Y: 1}) {
+				t.Errorf("a %s that has a speed begins with %v", name, v)
+			}
+		}
+		if v := begin("tnt", nbt.NewCompound()); v.Y != 0.2 || math.Abs(math.Hypot(v.X, v.Z)-0.02) > 0.0001 {
+			t.Errorf("TNT begins with %v", v)
+		}
+		for _, name := range []string{"cow", "arrow", "item_display"} {
+			if v := begin(name, nbt.NewCompound()); v != (geom.Vec3{}) {
+				t.Errorf("a %s begins with %v", name, v)
+			}
+		}
+	})
 }
 
 // TestNamesInEveryVersion looks up everything that the API finds by its name in the real versions.
@@ -75,6 +109,16 @@ func TestNamesInEveryVersion(t *testing.T) {
 			cause := a.causeOf(&entities.Source{Type: registry.ID(id)})
 			if cause == customDamage && name != "minecraft:generic" {
 				t.Errorf("damage by %s has no cause", name)
+			}
+			if contact := cause == "CONTACT"; (name == "minecraft:hot_floor" || name == "minecraft:campfire") && contact != (d.Version.Protocol >= callsContact) {
+				t.Errorf("damage by %s has the cause %s", name, cause)
+			}
+		}
+		for _, name := range []key.Key{"minecraft:explosion", "minecraft:player_explosion"} {
+			for direct, want := range map[key.Key]string{"minecraft:tnt": "BLOCK_EXPLOSION", "minecraft:creeper": "ENTITY_EXPLOSION"} {
+				if got := a.causeOf(&entities.Source{Type: d.ID("minecraft:damage_type", name), Direct: &entity.Entity{Type: beings.Types.ID(direct)}}); got != want {
+					t.Errorf("%s by %s has the cause %s", name, direct, got)
+				}
 			}
 		}
 	})

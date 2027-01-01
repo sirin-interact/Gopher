@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -247,13 +248,16 @@ func (f factions) Dying(e *entity.Entity, d *entities.Death) bool {
 	if !f.Listener.Dying(e, d) {
 		return false
 	}
-	g, victim, killer := f.game, f.game.personOf(e), f.game.personBehind(d.Source)
+	g, victim, by := f.game, f.game.personOf(e), f.game.entities.Killer(e, &d.Source)
 	if victim != nil {
-		victim.died(d.Source.By)
+		victim.died(by)
 		g.announceDeath(e, d)
 	}
-	if killer != nil && killer != victim {
-		killer.killed(e, victim != nil)
+	if by == nil {
+		return true
+	}
+	if killer := g.personOf(by); killer != nil && killer != victim {
+		killer.killed(e, victim != nil, d.Source.By == by)
 	}
 	return true
 }
@@ -263,16 +267,17 @@ func (p *person) died(by *entity.Entity) {
 	p.game.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceDeath}, p.body.Name, 0)
 	p.count(custom, deaths, 1)
 	p.game.boards.Count(scoreboard.Criterion{Name: scoreboard.Deaths}, p.body.Name, 1)
-	if by == nil || by == p.body.Entity {
+	if by == nil {
 		return
 	}
 	p.count(killedBy, p.game.data.Entities[by.Type].Key, 1)
-	if t := p.game.teamOf(by); t != nil && t.Color != scoreboard.Colorless {
+	if t := p.game.teamOf(by); by != p.body.Entity && t != nil && t.Color != scoreboard.Colorless {
 		p.game.boards.Count(scoreboard.KilledBy(t.Color), p.body.Name, 1)
 	}
 }
 
-func (p *person) killed(victim *entity.Entity, isPlayer bool) {
+// killed counts a kill. Only a last blow of its own counts for the kind of the victim, not that of a wolf or what came after.
+func (p *person) killed(victim *entity.Entity, isPlayer, itself bool) {
 	kind, plain := mobKills, scoreboard.TotalKills
 	p.game.boards.Count(scoreboard.Criterion{Name: plain}, p.body.Name, 1)
 	if isPlayer {
@@ -280,24 +285,27 @@ func (p *person) killed(victim *entity.Entity, isPlayer bool) {
 		p.game.boards.Count(scoreboard.Criterion{Name: scoreboard.PlayerKills}, p.body.Name, 1)
 	}
 	p.count(custom, kind, 1)
-	p.count(killed, p.game.data.Entities[victim.Type].Key, 1)
+	if itself {
+		p.count(killed, p.game.data.Entities[victim.Type].Key, 1)
+	}
 	if t := p.game.teamOf(victim); t != nil && t.Color != scoreboard.Colorless {
 		p.game.boards.Count(scoreboard.KillOf(t.Color), p.body.Name, 1)
 	}
 }
 
-// announceDeath tells only some people of a death when the team wants it so. Everybody else gets the message from the entities.
+// announceDeath tells only some people of a death when the team wants it so. Everybody else gets the message from the entities, and
+// the dead always sees it on its screen.
 func (g *Game) announceDeath(e *entity.Entity, d *entities.Death) {
 	t := g.teamOf(e)
-	if t == nil || t.Deaths == scoreboard.Always || d.Message == nil {
+	if t == nil || t.Deaths == scoreboard.Always || d.Message == nil || !d.Shown {
 		return
 	}
 	message := &out.SystemChat{Text: *d.Message}
-	d.Message = nil
+	d.Screen, d.Message = cmp.Or(d.Screen, d.Message), nil
 	g.log.Infof("%s", g.lang.Coded(message.Text))
 	for _, p := range g.people {
 		own := g.teamOf(p.body.Entity) == t
-		if t.Deaths == scoreboard.Others && own || t.Deaths == scoreboard.Own && !own {
+		if t.Deaths == scoreboard.Others && own && p.body.Entity != e || t.Deaths == scoreboard.Own && !own {
 			p.Send(message)
 		}
 	}

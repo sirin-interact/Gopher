@@ -217,6 +217,21 @@ func TestDozingVillagers(t *testing.T) {
 	b.until("it is far away from the zombie", 400, func() bool { return between(v.Body.Pos, z.Body.Pos) > zombieDread*zombieDread })
 }
 
+// A villager that dozes wakes up for so long that it notices a monster for sure, which takes two looks.
+func TestDozingVillagersFearMonsters(t *testing.T) {
+	b := newMeadow(t, drowsy(func(set *Settings) { set.Tireless = false }))
+	b.join("Anna", 0.5, 64, 0.5)
+	for range 60 {
+		e, _, x := b.villager(45.5, 0.5)
+		b.pass(5)
+		z, m := b.put("zombie", 46.5, 64, 0.5) // so close that it does not stroll out of reach
+		m.Still = true
+		b.until("it is afraid", 3*dreadLooks, func() bool { return x.fears.of == z.ID })
+		b.exit(z, entity.Discarded)
+		b.exit(e, entity.Discarded)
+	}
+}
+
 // TestAwakeAsBefore: mobs near players, and all of them when the settings are off, do exactly what they do without the settings.
 func TestAwakeAsBefore(t *testing.T) {
 	run := func(change func(*Settings)) string {

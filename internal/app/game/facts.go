@@ -166,15 +166,20 @@ func (f facts) Attribute(w loot.World, at geom.Vec3, name key.Key) any {
 	if f.ambience == nil {
 		f.ambience = ambience.New(f.data)
 	}
-	sky, now := heavens{f.Game}, ambience.Scene{
-		Dimension: l.Dim.Type, Biome: (sites.Site{Level: l, Data: f.data}).Biome(command.BlockAt(at)),
-		Clock: func(clock key.Key) int64 { return f.entities.DayTime(l, clock) },
-	}
-	if sky.Raining(l) {
-		now.Rain = 1
-	}
-	if sky.Thundering(l) {
-		now.Thunder = 1
-	}
+	now := f.present(l)
+	now.Biome = (sites.Site{Level: l, Data: f.data}).Biome(command.BlockAt(at))
 	return f.ambience.Attribute(name).Value(&now)
+}
+
+// present is a dimension at this time and in this weather, as far as that has come.
+func (g *Game) present(l *tick.Level) ambience.Scene {
+	sky := &g.land(l).sky
+	return ambience.Scene{Dimension: l.Dim.Type, Biome: registry.None, Rain: float64(sky.wet), Thunder: float64(sky.dark),
+		Clock: func(clock key.Key) int64 { return g.entities.DayTime(l, clock) }}
+}
+
+// darkness is what is missing of the light of the sky.
+func (g *Game) darkness(l *tick.Level) uint8 {
+	now := g.present(l)
+	return ambience.Darkness(g.skyLight.Number(&now))
 }

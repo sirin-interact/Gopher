@@ -3,6 +3,7 @@ package game
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -24,6 +25,25 @@ func TestEmptyServerPauses(t *testing.T) {
 	}
 	r.join("Alice")
 	r.until("time that goes on", func() bool { return !paused() && tock() > before+2 })
+}
+
+// TestPauseSavesNothingAfterSaveOff: the owner may be copying the worlds when the last player leaves.
+func TestPauseSavesNothingAfterSaveOff(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		r := start(t, newDisk(testData()), nil)
+		r.do(func() {
+			saver{r.Game}.SetAutoSave(!off)
+			r.rest.after = 1
+		})
+		paused, saves := false, false
+		r.until("a pause", func() bool {
+			r.do(func() { paused, saves = r.rest.paused, r.saves.begun > 0 })
+			return paused
+		})
+		if saves == off {
+			t.Errorf("save-off %v, but saved at the pause %v", off, saves)
+		}
+	}
 }
 
 func TestDeathsOfNamedBeings(t *testing.T) {
@@ -132,9 +152,29 @@ func TestNewSettingsReachEveryWorld(t *testing.T) {
 			return w
 		}
 		before := r.opt
-		r.Reconfigure(&before, &next)
+		r.Reconfigure(&before, &next, false)
 		if main, own := r.main().settings.Linger, r.land(l).settings.Linger; main != 1 || own != 2 {
 			t.Errorf("the first world has %d, the arena %d", main, own)
+		}
+	})
+}
+
+// TestSettingsThatCommandsHaveChanged has the owner put back in the files what commands have changed there since they were read.
+func TestSettingsThatCommandsHaveChanged(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.Sessions.Whitelist, o.Sessions.IdleTimeout, o.Enforced = true, time.Hour, true })
+	r.do(func() {
+		owner := r.opt
+		for _, noted := range []bool{false, true} {
+			k := keeper{r.Game}
+			k.SetWhitelist(false)
+			k.SetIdleTimeout(5)
+			r.enforce(false)
+			before, now := owner, owner
+			r.Reconfigure(&before, &now, noted)
+			on, enforced := k.Whitelisted()
+			if idle := r.sessions.Settings().IdleTimeout; on != noted || enforced != noted || (idle == time.Hour) != noted {
+				t.Errorf("with all changes in the files %t: whitelist %t, enforced %t, %v until somebody has to go", noted, on, enforced, idle)
+			}
 		}
 	})
 }

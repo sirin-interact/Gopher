@@ -123,11 +123,7 @@ func (x *Panda) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (*Panda) save(*Entities, *nbt.Compound) {}
 
-func (x *Panda) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Panda); ok {
-		x.does, x.left, x.eats, x.seat = old.does, old.left, old.eats, old.seat
-	}
-}
+func (*Panda) rereads(*Entities, nature) {}
 
 func (x *Panda) barred(t *thought) bool { return x.refused() && !t.w.s.pandaLikes(t.m.Gear[MainHand]) }
 func (x *Panda) rises()                 { x.sits = false }

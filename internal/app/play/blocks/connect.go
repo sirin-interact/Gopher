@@ -304,21 +304,14 @@ func vineHangs(l *level, p pos, s state) bool {
 
 func shapeBell(l *level, p pos, s state, side face, _ state) state {
 	t := l.b.table
-	on := t.Get(s, block.Attachment)
-	if on != block.BellWall && on != block.BellBetween || block.AxisOf(side) != block.AxisOf(t.Facing(s)) {
-		return s
-	}
-	way := t.Facing(s)
-	front, back := l.holds(p, way, block.Full), l.holds(p, block.Opposite(way), block.Full)
-	switch {
-	case front && back:
+	holds := block.Horizontal(side) && l.holds(p, side, block.Full)
+	switch on := t.Get(s, block.Attachment); {
+	case on == block.BellWall && side == block.Opposite(t.Facing(s)) && holds:
 		return t.With(s, block.Attachment, block.BellBetween)
-	case back:
-		return t.Turn(t.With(s, block.Attachment, block.BellWall), block.Opposite(way))
-	case front:
-		return t.With(s, block.Attachment, block.BellWall)
+	case on == block.BellBetween && block.AxisOf(side) == block.AxisOf(t.Facing(s)) && !holds:
+		return t.Turn(t.With(s, block.Attachment, block.BellWall), block.Opposite(side))
 	}
-	return block.Air
+	return s
 }
 
 // shapeAttachedStem lets the tip of a stem without its fruit grow again.
@@ -341,13 +334,7 @@ func shapeLeaves(l *level, p pos, s state, _ face, beside state) state {
 
 // fromLog returns how many leaves lie between a block and the next log.
 func (l *level) fromLog(s state) int {
-	switch {
-	case l.b.table.In(s, l.b.tags.StopsLeafDecay):
-		return 0
-	case l.kind(s).is(leaves):
-		return l.b.table.Get(s, block.Distance)
-	}
-	return farFromLog
+	return int(l.b.rates[s].distance)
 }
 
 const farFromLog = 7
@@ -361,7 +348,9 @@ func (l *level) leafDistance(p pos) int {
 }
 
 func tickLeaves(l *level, p pos, s state) {
-	l.set(p, l.b.table.With(s, block.Distance, l.leafDistance(p)), notify)
+	if to := l.b.table.With(s, block.Distance, l.leafDistance(p)); to != s {
+		l.set(p, to, notify)
+	}
 }
 
 func shapeScaffold(l *level, p pos, s state, _ face, _ state) state {
@@ -371,7 +360,7 @@ func shapeScaffold(l *level, p pos, s state, _ face, _ state) state {
 
 func tickScaffold(l *level, p pos, s state) {
 	t := l.b.table
-	distance := l.scaffoldDistance(p)
+	distance := l.distanceToFoot(p, s)
 	now := t.Put(t.With(s, block.Distance, distance), block.Bottom, distance > 0 && !l.kind(l.get(block.Next(p, geom.Down))).is(scaffold))
 	switch {
 	case distance < scaffoldReach:
@@ -412,7 +401,7 @@ func shapeSpike(l *level, p pos, s state, side face, _ state) state {
 		return s
 	}
 	t := l.b.table
-	if way := face(t.Get(s, block.Vertical)); !spikeStands(l, p, s) {
+	if way := face(t.Get(s, block.Vertical)); side != way && !spikeStands(l, p, s) {
 		if way == geom.Down && !l.waits(p, s) {
 			l.schedule(p, s, 2)
 		} else if way == geom.Up {

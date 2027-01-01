@@ -98,16 +98,14 @@ func TestWorldsAreAdded(t *testing.T) {
 	}
 }
 
-// TestEveryAddedWorldIsHardcoreByItself, although the file of a new one begins as a copy of that of the level.
+// TestEveryAddedWorldIsHardcoreByItself, although the file of a new one begins as a copy of that of the level. It keeps its difficulty.
 func TestEveryAddedWorldIsHardcoreByItself(t *testing.T) {
 	for _, version := range []int32{4671, 5141} {
 		for _, hardcore := range []bool{false, true} {
 			o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{Difficulty: 2, Hardcore: !hardcore}}
 			l, info := openLevel(t, o)
 			order, want := arena(t, 1), port.WorldState{Difficulty: 1, Hardcore: hardcore}
-			if order.Hardcore = hardcore; hardcore {
-				want.Difficulty = 3
-			}
+			order.Hardcore = hardcore
 			for _, when := range []string{"new", "opened again"} {
 				s, err := l.AddWorld(order)
 				must(t, err)

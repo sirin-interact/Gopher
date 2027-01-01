@@ -165,3 +165,31 @@ func TestOwnEffectsOfItems(t *testing.T) {
 		}
 	})
 }
+
+// passersby counts how many a cloud is about to touch each time that plugins hear of it.
+type passersby struct {
+	Quiet
+	heard map[int]int
+}
+
+func (x *passersby) Clouding(_ *entity.Entity, near []*entity.Entity) []*entity.Entity {
+	x.heard[len(near)]++
+	return near
+}
+
+// TestPluginsHearOfCloudsInEveryRound compares with Paper 1.21.11 and 26.4.1: every five ticks while somebody is in the box of a cloud.
+func TestPluginsHearOfCloudsInEveryRound(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		x := &passersby{heard: map[int]int{}}
+		b.env.Listener = x
+		cloud := b.lay(t, "area_effect_cloud", 0.5, 64, 0.5)
+		c := cloud.Logic.(*Cloud)
+		c.Lasts, c.Waits, c.Pauses = 400, 0, 40
+		b.pass(20)
+		equal(t, "heard without anybody", len(x.heard), 0)
+		_, m := b.put("pig", 0.5, 64, 0.5)
+		m.Still = true
+		b.pass(80)
+		equal(t, "heard with a pig", fmt.Sprint(x.heard), "map[0:14 1:2]")
+	})
+}

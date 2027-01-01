@@ -92,6 +92,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
@@ -310,6 +311,34 @@ final class EntityChecks {
         ticks(1);
     }
 
+    /** As on Paper, vehicles and shots have an event of their own and no other one. */
+    public static void whateverAppearsHasOneEvent() {
+        List<String> seen = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(EntitySpawnEvent event) {
+                seen.add(event.getEntityType() + " " + event.getEventName());
+            }
+
+            @EventHandler
+            void on(VehicleCreateEvent event) {
+                seen.add(event.getVehicle().getType() + " " + event.getEventName());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        ticks(1);
+        try {
+            for (Class<? extends Entity> type : List.of(Cow.class, Minecart.class, Arrow.class, ExperienceOrb.class)) {
+                world().spawn(place(), type).remove();
+            }
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("COW CreatureSpawnEvent", "MINECART VehicleCreateEvent", "ARROW ProjectileLaunchEvent",
+                "EXPERIENCE_ORB EntitySpawnEvent"), seen);
+        ticks(1);
+    }
+
     /** With a function or without, things fall in the same way. */
     public static void dropsAreScattered() {
         ItemStack stone = new ItemStack(Material.STONE);
@@ -401,6 +430,14 @@ final class EntityChecks {
         Rabbit rabbit = world().spawn(place(), Rabbit.class);
         rabbit.setRabbitType(Rabbit.Type.THE_KILLER_BUNNY);
         same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
+    }
+
+    /** What it holds counts as in a hit of its own. */
+    public static void mobsHitForPlugins() {
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        Cow cow = world().spawn(place(), Cow.class);
+        zombie.attack(cow);
+        holds(core.sent().contains(zombie.getEntityId() + " hits " + cow.getEntityId()), "a hit");
     }
 
     public static void arrowsAndStingersHaveSeparateCooldowns() {

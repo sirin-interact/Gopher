@@ -42,17 +42,37 @@ final class TickQueue {
         return lastId.incrementAndGet();
     }
 
-    Task add(Plugin plugin, Consumer<Task> action, boolean sync, long delay, long period) {
+    Task add(Class<?> scheduler, Plugin plugin, Consumer<Task> action, boolean sync, long delay, long period) {
         Turn turn = sync && delay <= 0 && period <= 0 ? waiter.get() : null;
-        return turn == null ? add(plugin, action, sync, delay, period, task -> { }) : add(plugin, action, turn);
+        return turn == null ? add(scheduler, plugin, action, sync, delay, period, task -> { })
+                : add(scheduler, plugin, action, turn, () -> { });
+    }
+
+    /** Work that somebody may wait for. The last argument runs once the task is over, whether it has run or not. */
+    void call(Class<?> scheduler, Plugin plugin, Consumer<Task> action, Runnable over) {
+        Turn turn = waiter.get();
+        if (turn != null) {
+            add(scheduler, plugin, action, turn, over);
+            return;
+        }
+        add(scheduler, plugin, action, true, 0, 0, task -> task.onEnd(() -> {
+            forget(task);
+            over.run();
+        }));
+    }
+
+    /** Plugins write Long.MAX_VALUE for never. */
+    private long in(long ticks) {
+        long due = now + ticks;
+        return due < 0 ? Long.MAX_VALUE : due;
     }
 
     /**
      * A task runs in the next tick at the earliest, also when another task has made it. It is prepared before the
      * server thread can see it.
      */
-    Task add(Plugin plugin, Consumer<Task> action, boolean sync, long delay, long period, Consumer<Task> prepare) {
-        Task task = new Task(nextId(), plugin, action, sync, now + Math.max(1, delay), period <= 0 ? 0 : period);
+    Task add(Class<?> scheduler, Plugin plugin, Consumer<Task> action, boolean sync, long delay, long period, Consumer<Task> prepare) {
+        Task task = new Task(nextId(), scheduler, plugin, action, sync, in(Math.max(1, delay)), period <= 0 ? 0 : period);
         task.onEnd(() -> forget(task));
         prepare.accept(task);
         alive.put(task.id(), task);
@@ -60,10 +80,10 @@ final class TickQueue {
         return task;
     }
 
-    private Task add(Plugin plugin, Consumer<Task> action, Turn turn) {
+    private Task add(Class<?> scheduler, Plugin plugin, Consumer<Task> action, Turn turn, Runnable over) {
         Task task;
         try {
-            task = new Task(nextId(), plugin, self -> turn.take(() -> action.accept(self)), true, now, 0);
+            task = new Task(nextId(), scheduler, plugin, self -> turn.take(() -> action.accept(self)), true, now, 0);
         } catch (RuntimeException e) {
             turn.pass();
             throw e;
@@ -71,6 +91,7 @@ final class TickQueue {
         task.onEnd(() -> {
             forget(task);
             turn.pass();
+            over.run();
         });
         alive.put(task.id(), task);
         urgent.add(task);
@@ -107,10 +128,11 @@ final class TickQueue {
         return List.copyOf(alive.values());
     }
 
-    void cancel(Plugin plugin) {
+    /** Each scheduler only knows its own tasks. Once a plugin is disabled, all of its tasks go. */
+    void cancel(Class<?> scheduler, Plugin plugin) {
         for (Task task : alive.values()) {
-            if (task.getOwningPlugin().equals(plugin)) {
-                task.cancel();
+            if (task.getOwningPlugin().equals(plugin) && (task.scheduler() == scheduler || !plugin.isEnabled())) {
+                task.view().cancel();
             }
         }
     }
@@ -133,7 +155,7 @@ final class TickQueue {
                 elsewhere.accept(task);
             }
             if (task.period() > 0 && !task.isCancelled()) {
-                task.dueAt(now + task.period());
+                task.dueAt(in(task.period()));
                 waiting.add(task);
             }
         }

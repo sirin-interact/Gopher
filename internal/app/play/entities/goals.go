@@ -69,13 +69,35 @@ func (t *thought) saunters(pace float64) bool {
 	return ok && t.leave(to, pace)
 }
 
-const lookOdds = 0.02
+const (
+	lookOdds  = 0.02
+	rareLooks = 0.007 // Estimate. Of villagers, traders and ravagers
+)
 
-// watches makes a being look at a player close by.
-func watches(rank int8, reach float64) goal {
+// watches makes a being look at a player close by now and then.
+func watches(rank int8, reach float64) goal { return watchesAt(rank, reach, lookOdds) }
+
+// beholds makes a being look at a player close by all the time.
+func beholds(rank int8, reach float64) goal {
+	g := watchesAt(rank, reach, 1)
+	g.stay = func(t *thought) bool {
+		m := &t.m.mind
+		p := t.player(m.watch)
+		if p == nil || between(p.Body.Pos, t.b.Pos) > reach*reach {
+			return false
+		}
+		if m.watching <= 0 && t.sees(p.Entity) {
+			m.watching = 20 + m.dice.below(20)
+		}
+		return m.watching > 0
+	}
+	return g
+}
+
+func watchesAt(rank int8, reach, odds float64) goal {
 	return goal{name: "look_at_player", rank: rank, uses: looks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if m.dice.share() >= lookOdds {
+		if m.dice.share() >= odds {
 			return false
 		}
 		p, far := t.nearest()
@@ -218,6 +240,10 @@ func tempts(rank int8, pace, near float64) goal {
 			t.chase(p.Entity, pace, 0)
 		} else if between(p.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
+		} else if t.m.kind.wings != nil && !t.walking() && t.m.mind.from != blockAt(t.b.Pos) { // it has glided on into another block
+			if t.mayLook() {
+				t.headsFor(p.Entity, pace, 1)
+			}
 		} else if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.glides(p.Body.Pos) { // no way is found in the air
 			t.chase(p.Entity, pace, 1)
 		}
@@ -395,7 +421,7 @@ func avoids(rank int8, slow, fast float64, find func(t *thought) *entity.Entity)
 		if o == nil || !t.mayLook() {
 			return false
 		}
-		to, ok := t.farther(o.Body.Pos)
+		to, ok := t.hideout(o.Body.Pos)
 		if !ok {
 			return false
 		}
@@ -407,6 +433,12 @@ func avoids(rank int8, slow, fast float64, find func(t *thought) *entity.Entity)
 			t.m.mind.pace = fast
 		}
 	}, end: halts}
+}
+
+// hideout is farther for those who keep away from somebody. Only firm ground will do, and 16 of 25 such places that they draw.
+func (t *thought) hideout(from geom.Vec3) (geom.Vec3, bool) {
+	to, ok := t.draws(16, 7, &from, func(p geom.BlockPos, y int32) bool { return t.firm(p, y) && t.m.mind.dice.below(25) < 16 })
+	return to, ok && between(to, from) >= between(t.b.Pos, from)
 }
 
 // farther finds a place to walk to that is not closer to another one than the being is now.

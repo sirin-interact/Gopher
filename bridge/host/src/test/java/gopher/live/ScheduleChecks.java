@@ -16,11 +16,19 @@ import java.lang.management.MemoryUsage;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 import javax.management.JMException;
 import javax.management.MBeanServer;
 import javax.management.NotificationEmitter;
@@ -28,6 +36,7 @@ import javax.management.ObjectName;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Cow;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -172,6 +181,103 @@ final class ScheduleChecks {
         fails(IllegalArgumentException.class, () -> cow.getScheduler().runDelayed(Anybody.PLUGIN, task -> { }, null, 0));
     }
 
+    /** Either the task or what is there instead of it, never both. */
+    public static void aTaskMayRemoveItsEntity() {
+        List<String> seen = new ArrayList<>();
+        Cow cow = world().spawn(new Location(world(), 20, 64, 20), Cow.class);
+        cow.getScheduler().run(Anybody.PLUGIN, task -> {
+            seen.add("ran");
+            cow.remove();
+        }, () -> seen.add("retired"));
+        cow.getScheduler().run(Anybody.PLUGIN, task -> seen.add("too late"), () -> seen.add("instead"));
+        ticks(2);
+        same(List.of("ran", "instead"), seen);
+    }
+
+    /** Runs until it reads that it was called off, or gives up after some seconds. */
+    private static final class Loop extends BukkitRunnable {
+        private final CountDownLatch begun = new CountDownLatch(1);
+        private final CompletableFuture<Boolean> heard = new CompletableFuture<>();
+
+        @Override
+        public void run() {
+            begun.countDown();
+            for (int i = 0; i < 3000 && !isCancelled(); i++) {
+                LockSupport.parkNanos(1_000_000);
+            }
+            heard.complete(isCancelled());
+        }
+    }
+
+    /** Plugins stop the loops of their own threads this way. */
+    public static void whatIsRunningReadsThatItWasCalledOff() throws Exception {
+        for (Consumer<Loop> end : List.<Consumer<Loop>>of(Loop::cancel, loop -> Bukkit.getScheduler().cancelTask(loop.getTaskId()),
+                loop -> Bukkit.getScheduler().cancelTasks(Anybody.PLUGIN))) {
+            Loop loop = new Loop();
+            loop.runTaskAsynchronously(Anybody.PLUGIN);
+            ticks(1);
+            holds(loop.begun.await(5, TimeUnit.SECONDS), "started");
+            end.accept(loop);
+            same(true, loop.heard.get(10, TimeUnit.SECONDS));
+        }
+        List<Boolean> seen = new ArrayList<>();
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                seen.add(isCancelled());
+                cancel();
+                seen.add(isCancelled());
+            }
+        }.runTask(Anybody.PLUGIN);
+        ticks(1);
+        same(List.of(false, true), seen);
+    }
+
+    /** The timer ends itself, because a second run at once would have no end either. */
+    public static void neverIsNotAtOnce() {
+        ticks(1);
+        int[] runs = {0, 0};
+        Bukkit.getScheduler().runTaskTimer(Anybody.PLUGIN, task -> {
+            if (++runs[0] > 1) {
+                task.cancel();
+            }
+        }, 1, Long.MAX_VALUE);
+        Bukkit.getScheduler().runTaskLater(Anybody.PLUGIN, () -> runs[1]++, Long.MAX_VALUE);
+        ticks(3);
+        same(List.of(1, 0), List.of(runs[0], runs[1]));
+        Bukkit.getScheduler().cancelTasks(Anybody.PLUGIN);
+    }
+
+    public static void schedulersOnlyEndTheirOwnTasks() {
+        boolean[] enabled = {true};
+        Plugin plugin = Anybody.enabledWhile(() -> enabled[0]);
+        Set<String> seen = new TreeSet<>();
+        Cow cow = world().spawn(new Location(world(), 20, 64, 20), Cow.class);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> seen.add("ticks"), 1, 1);
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> seen.add("global"), 1, 1);
+        Bukkit.getRegionScheduler().runAtFixedRate(plugin, cow.getLocation(), task -> seen.add("region"), 1, 1);
+        cow.getScheduler().runAtFixedRate(plugin, task -> seen.add("entity"), null, 1, 1);
+        ScheduledTask tomorrow = Bukkit.getAsyncScheduler().runDelayed(plugin, task -> { }, 1, TimeUnit.DAYS);
+        Bukkit.getScheduler().cancelTasks(plugin);
+        ticks(1);
+        same(Set.of("global", "region", "entity"), seen);
+        holds(!tomorrow.isCancelled(), "that of the clock waits");
+        seen.clear();
+        Bukkit.getGlobalRegionScheduler().cancelTasks(plugin);
+        ticks(1);
+        same(Set.of("region", "entity"), seen);
+        holds(!tomorrow.isCancelled(), "that of the clock still waits");
+        Bukkit.getAsyncScheduler().cancelTasks(plugin);
+        holds(tomorrow.isCancelled(), "called off");
+        seen.clear();
+        ticks(1);
+        same(Set.of("region", "entity"), seen);
+        enabled[0] = false;
+        Bukkit.getScheduler().cancelTasks(plugin);
+        same(List.of(), Bukkit.getScheduler().getPendingTasks().stream().filter(task -> task.getOwner() == plugin).toList());
+        cow.remove();
+    }
+
     /** A task may have days to wait. Nobody keeps it that long after it was called off. */
     public static void cancelledTasksAreForgotten() throws InterruptedException {
         Object held = new Object();
@@ -224,6 +330,30 @@ final class ScheduleChecks {
         same(2, needed.get(1, TimeUnit.SECONDS));
         ticks(1);
         same(List.of("first", "later", "needed"), seen);
+    }
+
+    /** Otherwise the thread that waits for the answer would do so for ever. */
+    public static void callsEndWithTheirTasks() throws Exception {
+        Future<Integer> lost = Bukkit.getScheduler().callSyncMethod(Anybody.PLUGIN, () -> 1);
+        Bukkit.getScheduler().cancelTasks(Anybody.PLUGIN);
+        holds(lost.isCancelled(), "nobody will make the call");
+        ticks(1);
+        fails(CancellationException.class, () -> {
+            try {
+                lost.get(1, TimeUnit.SECONDS);
+            } catch (InterruptedException | ExecutionException | TimeoutException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Callable<Integer> last = () -> {
+            Bukkit.getScheduler().cancelTasks(Anybody.PLUGIN);
+            return 2;
+        };
+        same(2, Bukkit.getScheduler().callSyncMethod(Anybody.PLUGIN, last).get());
+        Future<Integer> ticked = Bukkit.getScheduler().callSyncMethod(Anybody.PLUGIN, last);
+        ticks(1);
+        holds(ticked.isDone() && !ticked.isCancelled(), "made");
+        same(2, ticked.get());
     }
 
     public static void regionsAreTheWholeServer() {

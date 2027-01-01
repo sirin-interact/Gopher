@@ -190,6 +190,17 @@ func TestPistonCarriesEntities(t *testing.T) {
 	}
 }
 
+func TestPistonsTakeDownWhatLiesLoose(t *testing.T) {
+	s := newScene(t).floor()
+	cushion := s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 0.5})
+	s.crowd.loose = append(s.crowd.loose, cushion)
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(p3(-1, 1, 0), "redstone_block")
+	if s.run(6); cushion.Body.Pos.X != 1.5 {
+		t.Errorf("it was pushed to %v", cushion.Body.Pos)
+	}
+}
+
 func TestBrokenPistonTakesItsOtherHalfAlong(t *testing.T) {
 	s := newScene(t).floor()
 	p := s.player()

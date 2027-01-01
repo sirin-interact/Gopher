@@ -33,6 +33,7 @@ const (
 	shulkerCrowd    = 0.2
 	shulkerSees     = 8  // blocks to a player that it only looks at now and then
 	shulkerPatience = 20 // ticks until it tries again after somebody did not let it go
+	shulkerWidest   = 3  // blocks, whatever its scale is
 
 	shulkerCover key.Key = "minecraft:covered"
 	shulkerBars  key.Key = "minecraft:shulker_does_not_teleport_to"
@@ -70,11 +71,9 @@ func (x *Shulker) save(_ *Entities, c *nbt.Compound) {
 	note(c, "Color", x.Color, x.Color == shulkerPlain)
 }
 
-// takesOver keeps what no file has while plugins and commands change its data.
-func (x *Shulker) takesOver(_ *Entities, was nature) {
-	if o, ok := was.(*Shulker); ok {
-		x.opened, x.ticks, x.wait = o.opened, o.ticks, o.wait
-	}
+func (x *Shulker) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Shulker)
+	x.Face, x.Peek, x.Color = f.Face, f.Peek, f.Color
 }
 
 func (x *Shulker) show(s *Entities, e *entity.Entity) {
@@ -89,7 +88,7 @@ func (x *Shulker) show(s *Entities, e *entity.Entity) {
 
 // resize makes the box as long as the lid is open, away from the wall.
 func (x *Shulker) resize(s *Entities, e *entity.Entity) {
-	h := entity.Hold{Block: blockAt(e.Body.Pos), Space: shulkerSpace(geom.Vec3{}, x.Face, 0, shulkerLength(x.opened))}
+	h := entity.Hold{Block: blockAt(e.Body.Pos), Space: shulkerSpace(geom.Vec3{}, x.Face, float64(s.factor(e)), 0, shulkerLength(x.opened))}
 	if was := e.Body.Hold; was != nil && *was == h {
 		return
 	}
@@ -99,26 +98,27 @@ func (x *Shulker) resize(s *Entities, e *entity.Entity) {
 	}
 }
 
-// shulkerLength returns the blocks that a shulker takes up from its wall on: 1 when it is closed, 2 when it is open.
+// shulkerLength returns how much a shulker takes up from its wall on, as a share of its width: 1 when it is closed, 2 when it is open.
 func shulkerLength(opened float32) float64 { return 1 + (1-math.Cos(math.Pi*float64(opened)))/2 }
 
-// shulkerSpace returns what is between two distances from the wall of a shulker that stands at some place.
-func shulkerSpace(at geom.Vec3, wall geom.Face, from, to float64) geom.AABB {
-	low := plus(at, geom.Vec3{X: -0.5, Z: -0.5})
-	b := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
+// shulkerSpace returns what is between two shares of the width of a shulker, seen from its wall. It stands at some place.
+func shulkerSpace(at geom.Vec3, wall geom.Face, width, from, to float64) geom.AABB {
+	low := plus(at, geom.Vec3{X: -width / 2, Z: -width / 2})
+	b := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: width, Y: width, Z: width})}
+	from, to = from*width, to*width
 	switch wall {
 	case geom.Down:
 		b.Min.Y, b.Max.Y = low.Y+from, low.Y+to
 	case geom.Up:
-		b.Min.Y, b.Max.Y = low.Y+1-to, low.Y+1-from
+		b.Min.Y, b.Max.Y = low.Y+width-to, low.Y+width-from
 	case geom.North:
 		b.Min.Z, b.Max.Z = low.Z+from, low.Z+to
 	case geom.South:
-		b.Min.Z, b.Max.Z = low.Z+1-to, low.Z+1-from
+		b.Min.Z, b.Max.Z = low.Z+width-to, low.Z+width-from
 	case geom.West:
 		b.Min.X, b.Max.X = low.X+from, low.X+to
 	default:
-		b.Min.X, b.Max.X = low.X+1-to, low.X+1-from
+		b.Min.X, b.Max.X = low.X+width-to, low.X+width-from
 	}
 	return b
 }
@@ -142,7 +142,7 @@ func (s *Entities) shulkerFits(r *room, sp *entity.Space, e *entity.Entity, p ge
 	if !here || !there || s.data.States[own].Flags&registry.Air == 0 || s.data.States[wall].Sturdy>>(3*uint(block.Opposite(side)))&1 == 0 {
 		return false
 	}
-	box := entity.Grow(shulkerSpace(middle(p), side, 0, shulkerLength(1)), -boxMargin, -boxMargin, -boxMargin)
+	box := entity.Grow(shulkerSpace(middle(p), side, float64(s.factor(e)), 0, shulkerLength(1)), -boxMargin, -boxMargin, -boxMargin)
 	if !sp.Free(box, entity.Stance{}) {
 		return false
 	}
@@ -295,19 +295,20 @@ func shulkerOpens(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func shulkerStretches(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, r := m.Nature.(*Shulker), s.roomOf(e)
 	x.resize(s, e)
-	was, now := shulkerLength(d.n), shulkerLength(x.opened)
+	was, now, width := shulkerLength(d.n), shulkerLength(x.opened), float64(s.factor(e))
 	if now <= was {
 		return
 	}
 	var pushed []*entity.Entity
-	r.ents.InBox(shulkerSpace(e.Body.Pos, x.Face, was, now), func(o *entity.Entity) bool {
+	r.ents.InBox(shulkerSpace(e.Body.Pos, x.Face, width, was, now), func(o *entity.Entity) bool {
 		// The client of a player does this itself.
 		if o != e && !isPlayer(o) && !isShulker(o) && o.Vehicle == 0 && o.Body.Hold == nil && o.Body.Size != (entity.Size{}) {
 			pushed = append(pushed, o)
 		}
 		return true
 	})
-	way := overlay(facing(block.Opposite(x.Face)), now-was, now-was, now-was)
+	far := (now - was) * width
+	way := overlay(facing(block.Opposite(x.Face)), far, far, far)
 	for _, o := range pushed {
 		b := o.Body
 		if _, ok := r.space.MoveBy(&b, way, &entity.Traits{}); ok {

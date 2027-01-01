@@ -267,3 +267,59 @@ func TestToldMerchant(t *testing.T) {
 		}
 	}
 }
+
+// TestNothingDoublesInTrades: a plugin gets in the way before a trade is paid. Each bread costs one emerald.
+func TestNothingDoublesInTrades(t *testing.T) {
+	for name, meddles := range map[string]func(p *tester, w *Window){
+		"takes the payment":  func(p *tester, w *Window) { p.Inv.Set(20, w.Slots[0].Inv.Take(w.Slots[0].Index, 64)) },
+		"takes one emerald":  func(p *tester, w *Window) { p.Inv.Set(20, w.Slots[0].Inv.Take(w.Slots[0].Index, 1)) },
+		"leaves one emerald": func(p *tester, w *Window) { p.Inv.Set(20, w.Slots[0].Inv.Take(w.Slots[0].Index, 3)) },
+		"puts it into the other": func(_ *tester, w *Window) {
+			w.Slots[1].Inv.Set(w.Slots[1].Index, w.Slots[0].Inv.Take(w.Slots[0].Index, 64))
+		},
+		"trades as well": func(p *tester, w *Window) {
+			p.Click(in.Click{Container: w.ID(), State: p.state, Slot: 2, Mode: in.Pickup})
+		},
+		"sells everything": func(p *tester, w *Window) {
+			p.Click(in.Click{Container: w.ID(), State: p.state, Slot: 2, Mode: in.QuickMove})
+		},
+		"closes the window":     func(p *tester, _ *Window) { p.Close(ByPlugin) },
+		"lets the player leave": func(p *tester, _ *Window) { p.Close(Disconnected) },
+		"ends the offer":        func(_ *tester, w *Window) { w.trading.trader.Offers[0].Uses = 99 },
+	} {
+		for _, mode := range []in.ClickMode{in.Pickup, in.QuickMove} {
+			p, j := newJudged(t)
+			trades := int32(0)
+			trader := &Trader{Traded: func(*item.Offer, bool) { trades++ }, Offers: []item.Offer{{First: p.of("emerald", 1), Result: p.of("bread", 1), MaxUses: 9}}}
+			w := p.Merchant(Station{}, trader)
+			p.open(w)
+			p.put(0, p.of("emerald", 4))
+			p.Sync()
+			asked := false
+			j.trading = func(*Deal) bool {
+				if !asked {
+					asked = true
+					meddles(p, w)
+				}
+				return true
+			}
+			p.Click(in.Click{Container: w.ID(), State: p.state, Slot: 2, Mode: mode})
+			if !asked {
+				t.Fatal("nobody was asked")
+			}
+			p.Close(ByPlugin)
+			var emeralds, breads int32
+			for _, st := range append(p.Inv.All(), p.dropped...) {
+				switch {
+				case item.Same(st, p.of("emerald", 1)):
+					emeralds += st.Count
+				case item.Same(st, p.of("bread", 1)):
+					breads += st.Count
+				}
+			}
+			if emeralds+breads != 4 || breads != trades {
+				t.Errorf("a plugin %s (mode %v): %d emeralds and %d breads after %d trades", name, mode, emeralds, breads, trades)
+			}
+		}
+	}
+}

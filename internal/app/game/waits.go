@@ -87,13 +87,13 @@ func (g bodies) Approach(at session.Place, done func()) {
 	g.within(g.limits.arrival, func(done func(error)) { g.chunks.Request(at.Level, entity.ChunkAt(at.Pos), true, done) }, func(error) { done() })
 }
 
-// reachHome calls done once the land around the bed or anchor of a player is there or cannot be had. A home without land is forgotten.
+// reachHome calls done once the land around the home of a player is there or cannot be had. A bed or an anchor without land is forgotten.
 func (g *Game) reachHome(p *entities.Player, done func(error)) {
 	home := p.Home
 	if home != nil {
 		for l := range g.all() {
 			if l.dim.Key == home.Dim && l.level != nil {
-				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), false, done) }, func(err error) {
+				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), home.Forced, done) }, func(err error) {
 					if errors.Is(err, chunks.ErrAbsent) && p.Home == home {
 						g.entities.SetHome(p, nil, entities.HomeIsGone)
 					}
@@ -140,8 +140,8 @@ func (g *Game) putBack(p *person, portal geom.BlockPos) {
 	for far := range int32(3) {
 		for _, way := range [...]geom.BlockPos{{X: far}, {X: -far}, {Z: far}, {Z: -far}} {
 			from := geom.BlockPos{X: portal.X + way.X, Y: portal.Y, Z: portal.Z + way.Z}
-			at := g.entities.BesideBed(l.Index, entities.Bed{Head: from, Foot: from})
-			if spot := from.Foot(); at.X != spot.X || at.Z != spot.Z { // else there is nothing beside it
+			at, _, ok := g.entities.BesideAnchor(l.Index, from)
+			if spot := from.Foot(); ok && (at.X != spot.X || at.Z != spot.Z) { // else there is nothing beside it
 				p.session.Teleport(session.Place{Level: l, Pos: at, Rot: p.body.Body.Rot}, entities.ThroughEnd)
 				return
 			}

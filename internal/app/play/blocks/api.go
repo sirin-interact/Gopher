@@ -74,24 +74,32 @@ func (l *level) announceChange(p pos, old, now state) {
 // written out. strict leaves out what blocks do when they come and go.
 func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, strict bool) bool {
 	lvl := b.of(l)
-	s := want.State
-	how := change(0)
 	if strict {
-		how = rigid | unplaced | sealed
-	} else {
-		if fitted := lvl.settle(at, s); !b.table.Any(fitted, registry.Air) { // what cannot stand there stays until its neighbours change
-			s = b.keep(fitted, want)
-		}
-		if b.table.Block(lvl.get(at)) != b.table.Block(s) {
-			// What a container held vanishes, commands do not drop it. The same block keeps all, also when it is turned.
-			lvl.vacate(at, s)
-		}
+		return lvl.lay(at, want.State, want.Data, rigid|unplaced|sealed)
 	}
-	changed := lvl.set(at, s, how)
-	if want.Data != nil && lvl.kind(lvl.get(at)) == lvl.kind(s) { // a signal can change the state
-		was := b.EntityData(l, at)
-		set := lvl.describe(at, want.Data)
-		changed = changed || set && !nbt.Equal(was, b.EntityData(l, at))
+	s := want.State
+	if fitted := lvl.settle(at, s); !b.table.Any(fitted, registry.Air) { // what cannot stand there stays until its neighbours change
+		s = b.keep(fitted, want)
+	}
+	if b.table.Block(lvl.get(at)) != b.table.Block(s) {
+		// What a container held vanishes, commands do not drop it. The same block keeps all, also when it is turned.
+		lvl.vacate(at, s)
+	}
+	return lvl.lay(at, s, want.Data, 0)
+}
+
+// Clone puts a block down as it stands elsewhere. It does not fit to its neighbours, but they fit to it, and it does what it does when it is placed.
+func (b *Blocks) Clone(l *tick.Level, at geom.BlockPos, s registry.State) bool {
+	return b.of(l).set(at, s, 0)
+}
+
+// lay sets a block and the data that come with it.
+func (l *level) lay(at pos, s state, data *nbt.Compound, how change) bool {
+	changed := l.set(at, s, how)
+	if data != nil && l.kind(l.get(at)) == l.kind(s) { // a signal can change the state
+		was := l.b.EntityData(l.Level, at)
+		set := l.describe(at, data)
+		changed = changed || set && !nbt.Equal(was, l.b.EntityData(l.Level, at))
 	}
 	return changed
 }
@@ -196,19 +204,37 @@ func (b *Blocks) Machine(l *tick.Level, at geom.BlockPos) Machine {
 	return nil
 }
 
-// Power returns what the neighbour at a side gives to a block, or the most of all neighbours without a side. strong counts
-// only what also gets through solid blocks.
+// Power returns the power of a block as Paper tells it to plugins, where only wires have a level and everything else gives all. Without a side it is what
+// the block gets from its neighbours, and strong counts only what also goes through solid blocks. At a side it is what the block itself gives to
+// the neighbour at the other end, or the level of a wire at that side, unless it is strong.
 func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong bool) int {
 	lvl := b.of(l)
-	switch {
-	case side > geom.East && strong:
-		return lvl.charge(at)
-	case side > geom.East:
-		return lvl.supply(at)
-	case strong:
-		return lvl.strong(block.Next(at, side), block.Opposite(side))
+	gets := func(side geom.Face) (power int, wired bool) {
+		p := block.Next(at, side)
+		power, wired = lvl.weak(p, block.Opposite(side)), lvl.kind(lvl.get(p)).is(wire)
+		if power > 0 && !wired {
+			power = fullPower
+		}
+		return power, wired
 	}
-	return lvl.weak(block.Next(at, side), block.Opposite(side))
+	if side > geom.East {
+		if strong {
+			return lvl.charge(at)
+		}
+		most := 0
+		for side := geom.Down; side <= geom.East; side++ {
+			power, _ := gets(side)
+			most = max(most, power)
+		}
+		return most
+	}
+	if power, wired := gets(side); wired && power > 0 && !strong {
+		return power
+	}
+	if lvl.weak(at, block.Opposite(side)) > 0 {
+		return fullPower
+	}
+	return 0
 }
 
 // HoldLid keeps a container open without anybody looking into it, until it is let go. It is false for a block without a lid.

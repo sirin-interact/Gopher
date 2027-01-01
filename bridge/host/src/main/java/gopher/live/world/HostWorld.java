@@ -14,6 +14,7 @@ import gopher.gen.WorldCounts;
 import gopher.gen.WorldInfo;
 import gopher.link.SharedSection;
 import gopher.live.Live;
+import gopher.live.Metadata;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
@@ -48,6 +49,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.identity.Identity;
@@ -111,6 +113,7 @@ public abstract class HostWorld implements World {
     private static final Map<GameRule<?>, Boolean> RULES = new ConcurrentHashMap<>();
 
     private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
+    private final Metadata blockMetadata = new Metadata();
     /** Where the spawn was when somebody asked last. */
     private Location spawn;
     private ChunkData chunkData;
@@ -252,6 +255,11 @@ public abstract class HostWorld implements World {
             }
         }
         return known;
+    }
+
+    /** Unlike that of mobs, which come back with a world that is opened again, it goes with this object. */
+    final Metadata blockMetadata() {
+        return blockMetadata;
     }
 
     ChunkData chunkData() {
@@ -491,7 +499,7 @@ public abstract class HostWorld implements World {
             return;
         }
         Live.pending().start(token -> Live.core().worldChunkAsync(id(), x, z, generate, token))
-                .whenComplete((loaded, failure) -> then.accept(Boolean.TRUE.equals(loaded) ? chunk(x, z) : null));
+                .whenComplete((loaded, failure) -> call(() -> then.accept(Boolean.TRUE.equals(loaded) ? chunk(x, z) : null)));
     }
 
     @Override
@@ -506,7 +514,16 @@ public abstract class HostWorld implements World {
             }
         }
         CompletableFuture.allOf(all.toArray(CompletableFuture[]::new))
-                .thenRun(then);
+                .thenRun(() -> call(then));
+    }
+
+    /** The future would keep to itself what a plugin throws in it. */
+    private void call(Runnable then) {
+        try {
+            then.run();
+        } catch (Throwable e) {
+            Live.logger().log(Level.SEVERE, "A plugin that waited for chunks of " + getName() + " failed when they came", e);
+        }
     }
 
     @Override

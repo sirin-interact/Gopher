@@ -71,6 +71,29 @@ type land struct {
 	encounters encounters.Files // as they were read
 	trader     *nbt.Compound    // when the next one comes, as it was read
 	apart      *port.WorldState // of a dimension of the level that has a spawn and a difficulty of its own
+	begins     *beginning       // the spawn of one without them, or nil while nobody has chosen or asked
+	nowhere    bool             // nobody can find a spawn
+}
+
+// beginning is the spawn of a world. Folders of the vanilla server have room for only one, which belongs to the level.
+type beginning struct {
+	at   geom.BlockPos
+	look geom.Rot
+}
+
+func (b *beginning) save() *nbt.Compound {
+	return nbt.NewCompound().Put("pos", []int32{b.at.X, b.at.Y, b.at.Z}).Put("yaw", b.look.Yaw).Put("pitch", b.look.Pitch)
+}
+
+func readBeginning(saved *nbt.Compound) *beginning {
+	v, _ := saved.Get("pos")
+	pos, _ := v.([]int32)
+	yaw, _ := saved.Float64("yaw")
+	pitch, _ := saved.Float64("pitch")
+	if len(pos) != 3 || math.IsNaN(yaw+pitch) || math.IsInf(yaw+pitch, 0) {
+		return nil
+	}
+	return &beginning{geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}}
 }
 
 // Once a snapshot has a compound, a background save may still be reading it.
@@ -127,6 +150,13 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	}
 	if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 		return err
+	}
+	if l.state() == nil {
+		saved, err := s.Saved(l.dim, spawnData)
+		if err != nil {
+			return err
+		}
+		l.begins = readBeginning(saved)
 	}
 	if l.sky.open = l.dim.SkyLight && l.dim.Key != theEnd; !l.sky.open {
 		return nil
@@ -186,11 +216,11 @@ func (g *Game) hardcore(l *land) bool {
 	return g.levels.info.Hardcore
 }
 
-// Difficulty is always hard in a hardcore world.
+// Difficulty is always hard where the level is hardcore, but not in a world that a plugin has made so.
 func (r rules) Difficulty(l *tick.Level) uint8 {
 	place := r.land(l)
 	switch {
-	case r.hardcore(place):
+	case place.own == nil && r.levels.info.Hardcore:
 		return hard
 	case place.state() != nil:
 		return place.state().Difficulty
@@ -209,7 +239,7 @@ func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
 // SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
 	place := r.land(l)
-	if r.hardcore(place) {
+	if place.own == nil && r.levels.info.Hardcore {
 		d = hard
 	}
 	if state := place.state(); state != nil {
@@ -596,7 +626,7 @@ func (s scenery) Scene(l *tick.Level, dst []out.Message) []out.Message {
 
 func (g *Game) spawnMessage(l *land) *out.SpawnPoint {
 	if l.own == nil {
-		l = g.main()
+		l = g.spawnLand()
 	}
 	at, look := g.spawnIn(l)
 	return &out.SpawnPoint{World: l.dim.Key, Pos: at, Rot: look}

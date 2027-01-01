@@ -610,11 +610,12 @@ type InventoryOpen struct { // event 23
 func (*InventoryOpen) Kind() Kind { return KindInventoryOpen }
 
 type PlayerRespawn struct { // event 24
-	P      int32
-	At     Loc // mut
-	Bed    bool
-	Anchor bool
-	Reason string
+	P       int32
+	At      Loc // mut
+	Bed     bool
+	Anchor  bool
+	Missing bool
+	Reason  string
 }
 
 func (*PlayerRespawn) Kind() Kind { return KindPlayerRespawn }

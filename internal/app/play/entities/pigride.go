@@ -21,6 +21,7 @@ const (
 
 func (*Pig) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Pig) save(*Entities, *nbt.Compound)                 {}
+func (*Pig) rereads(*Entities, nature)                     {}
 
 func (x *Pig) show(_ *Entities, e *entity.Entity) {
 	name, _ := e.Extra.String("sound_variant")

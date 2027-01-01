@@ -278,6 +278,30 @@ func TestWrittenCatalysts(t *testing.T) {
 	}
 }
 
+// Plugins and commands write the data of a sensor or a shrieker while it is about to hear something.
+func TestWrittenSculkHearsOn(t *testing.T) {
+	for class, name := range map[string]string{"SculkSensorBlock": "last_vibration_frequency", "SculkShriekerBlock": "warning_level"} {
+		d := blocktest.New()
+		d.Blocks[d.ID("minecraft:block", "minecraft:beacon")].Class = class // it has no block of these classes
+		s, _ := rudely(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "beacon")
+		was := s.l.dataAt(at).(*sculk)
+		was.heard, was.comes, was.left = &vibration{frequency: 4}, &vibration{frequency: 7}, 5
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put(name, int32(3)))
+		now := s.l.dataAt(at).(*sculk)
+		if now.heard == nil || now.heard.frequency != 4 || now.comes == nil || now.comes.frequency != 7 || now.left != 5 {
+			t.Errorf("%s: %+v is on its way in %d ticks, and then %+v", class, now.comes, now.left, now.heard)
+		}
+		if n, _ := s.b.EntityData(s.l.Level, at).Int32(name); n != 3 {
+			t.Errorf("%s: %s is %d, not 3", class, name, n)
+		}
+		if now != was {
+			t.Errorf("%s: whoever asks a listener about it holds another one", class)
+		}
+	}
+}
+
 // Measured: the nearest of several catalysts blooms, in whatever order and chunk they stand.
 func TestTheNearestCatalystBlooms(t *testing.T) {
 	d := readyVersion(t)
@@ -330,6 +354,10 @@ func TestSensorsFeelFeet(t *testing.T) {
 		steps := func(at pos) int {
 			cow := s.crowd.add("cow", geom.Vec3{X: float64(at.X) + 0.5, Y: 1.5, Z: float64(at.Z) + 0.5})
 			steppedSensor(s.l, at, s.l.get(at), cow)
+			if n := s.power(at); n != 0 {
+				t.Errorf("the power is %d at once", n)
+			}
+			s.run(2)
 			return s.power(at)
 		}
 		s.crowd.sneaks = true
@@ -352,6 +380,43 @@ func TestSensorsFeelFeet(t *testing.T) {
 		s.put(p3(0, 1, 4), "sculk_sensor")
 		if n := steps(p3(0, 1, 4)); n != 0 {
 			t.Errorf("under a spectator the power is %d", n)
+		}
+	})
+}
+
+// Measured with somebody who stands on a sensor: what sounds in every tick does not keep it from hearing.
+func TestSensorsHearWhatNeverStops(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for name, every := range map[string]int{"sculk_sensor": 41, "calibrated_sculk_sensor": 21} {
+			s := sculkScene(t, d)
+			at := p3(0, 1, 0)
+			s.put(at, name)
+			cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5})
+			var active []int
+			for n, was := 0, false; n < every*2+8; n++ {
+				s.b.Step(s.l.Level, at, cow)
+				s.run(1)
+				is := s.b.table.Get(s.l.get(at), block.Phase) == block.PhaseActive
+				if is && !was {
+					active = append(active, n)
+				}
+				was = is
+			}
+			if len(active) != 3 || active[1]-active[0] != every || active[2]-active[1] != every {
+				t.Errorf("%s is active from the ticks %v, want it every %d", name, active, every)
+			}
+
+			s = sculkScene(t, d)
+			s.put(at, name)
+			for range 5 {
+				s.l.world.Time++ // what happens in a tick comes after its clock and before its vibrations
+				s.l.noise(noise.BlockDestroy, geom.Vec3{X: 3.5, Y: 1.5, Z: 0.5}, nil, 0)
+				s.l.world.Time--
+				s.run(1)
+			}
+			if s.power(at) == 0 {
+				t.Errorf("%s does not hear blocks that break in every tick", name)
+			}
 		}
 	})
 }

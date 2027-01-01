@@ -36,8 +36,12 @@ final class Terrain {
     private static final long WORLD = 48L << 20; // that every further world needs before it has chunks
     private static final long CHUNK = 90L << 10;
     private static final long FEWEST = 1024;
-    /** What is left for worlds besides the game itself, the work under way, and what the garbage collector needs to get on. */
-    private static final long ROOM = Runtime.getRuntime().maxMemory() / 10 * 9 - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD;
+    /**
+     * What is left for worlds besides the game itself, the work under way, and what the garbage collector needs to get on. The core lowers it
+     * when the process before this one ran out of memory.
+     */
+    private static final long ROOM = (Runtime.getRuntime().maxMemory() / 10 * 9 - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD) / 100
+        * Integer.getInteger("gopher.land.percent", 100);
     /** So long others may go first because they need less room. */
     private static final long TURN = TimeUnit.SECONDS.toNanos(2);
     private static final int WORLDS = Math.clamp(ROOM / (WORLD + FEWEST * CHUNK), 1, 8);
@@ -307,7 +311,7 @@ final class Terrain {
         boolean waits = next == 0 || System.nanoTime() - asked.getFirst().since > TURN;
         for (int i = 0; i < (waits ? 1 : asked.size()); i++) {
             Asked one = asked.get(i);
-            long needs = one.dimension.needs(one.x, one.z);
+            long needs = one.dimension.needs(one.x, one.z, least);
             if (needs <= least) {
                 least = needs - 1;
                 next = i;

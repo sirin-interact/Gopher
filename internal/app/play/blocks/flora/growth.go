@@ -19,7 +19,9 @@ type growth struct {
 	rand    *rand.Rand
 	planned map[geom.BlockPos]registry.State
 	changes []blocks.Change
-	rooted  bool // the soil below the trunk has changed
+	rooted  bool  // the soil below the trunk has changed
+	radius  int32 // of the crown of a poplar
+	layers  int32
 }
 
 const tallest = 48
@@ -49,10 +51,15 @@ func (g *growth) wood(p geom.BlockPos) {
 }
 
 func (g *growth) leaves(p geom.BlockPos) {
-	if s, ok := g.get(p); !ok || !g.table.In(s, g.open) && !g.table.Any(s, registry.Air) {
-		return
+	if g.fits(p) {
+		g.put(p, g.soaked(p, g.leaf[g.rand.IntN(len(g.leaf))]))
 	}
-	g.put(p, g.leaf[g.rand.IntN(len(g.leaf))])
+}
+
+// soaked fills a block with the water that it takes the place of.
+func (g *growth) soaked(p geom.BlockPos, s registry.State) registry.State {
+	there, _ := g.get(p)
+	return g.table.Put(s, block.Waterlogged, g.table.Liquid(there) == block.Water)
 }
 
 // tree grows the trunk first, so that leaves never take its place, and then a crown at every end.
@@ -68,12 +75,18 @@ func (g *growth) tree() bool {
 	if height = g.fitting(block.Add(g.at, 0, lift, 0), height); height < 1 {
 		return false
 	}
-	if g.at = block.Add(g.at, 0, lift, 0); lift == 0 {
+	var roots []geom.BlockPos
+	if g.stilts == nil {
 		g.roots()
-	} else if !g.stand(g.stilts, lift) {
-		return false
+	} else {
+		var ok bool
+		if roots, ok = g.stand(g.stilts, lift); !ok {
+			return false
+		}
+		g.at = block.Add(g.at, 0, lift, 0)
 	}
 	ends := g.grow(height)
+	g.carpets(g.stilts, roots)
 	for _, e := range ends {
 		g.foliage(e, height)
 	}
@@ -174,41 +187,16 @@ func (g *growth) roots() {
 	}
 }
 
-// branch grows sideways and up. It returns the place above its last log.
-func (g *growth) branch(from geom.BlockPos, side geom.Face, length int32) geom.BlockPos {
-	p := from
-	for i := range length {
-		p = block.Next(p, side)
-		if i%2 == 1 {
-			p = block.Next(p, geom.Up)
-		}
-		if g.fits(p) {
-			g.put(p, g.table.With(g.log[0], block.Axis, block.AxisOf(side)))
-		}
-	}
-	return block.Next(p, geom.Up)
-}
-
 // hangVines lets vines hang from some of the leaves at the outside.
 func (g *growth) hangVines(share float64) {
-	vine, ok := g.table.Find("minecraft:vine")
-	if !ok {
-		return
-	}
-	for _, c := range g.crownOf() {
-		if !g.chance(share) {
-			continue
-		}
-		side := block.Sides[g.rand.IntN(4)]
-		s := g.table.Put(vine, block.SideProperty(block.Opposite(side)), true)
-		p := block.Next(c.Pos, side)
-		for range 1 + g.rand.IntN(4) {
-			there, loaded := g.get(p)
-			if _, taken := g.planned[p]; taken || !loaded || !g.table.Any(there, registry.Air) {
-				break
+	for _, c := range g.fromBelow(g.crownOf()) {
+		for _, side := range block.Sides {
+			s, ok := g.vineAt(block.Opposite(side))
+			if p := block.Next(c.Pos, side); ok && g.chance(share) && g.isAir(p) {
+				for i := int32(0); i < 5 && g.isAir(block.Far(p, geom.Down, i)); i++ {
+					g.put(block.Far(p, geom.Down, i), s)
+				}
 			}
-			g.put(p, s)
-			p = block.Next(p, geom.Down)
 		}
 	}
 }

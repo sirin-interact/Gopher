@@ -81,6 +81,64 @@ func TestFurnaceCooks(t *testing.T) {
 	}
 }
 
+func TestBurningFurnaceFollowsRecipes(t *testing.T) {
+	p := newTester(t, newBook(t, testData()), nil)
+	f := NewFurnace(p.book, recipe.Furnace)
+	ore := p.of("raw_iron", 2)
+	f.Slots.Set(furnaceInput, ore)
+	f.Slots.Set(furnaceFuel, p.of("coal", 2))
+	for range 3 {
+		f.Tick()
+	}
+	// The input stays the same while a plugin replaces its recipe.
+	r := recipe.Cooking{Name: "test:alternate", Exact: []item.Stack{ore}, Result: p.of("sponge", 1), Ticks: 10}
+	if err := p.book.AddCooking(recipe.Furnace, r); err != nil {
+		t.Fatal(err)
+	}
+	for range 7 {
+		f.Tick()
+	}
+	if got := f.Slots.Take(furnaceResult, 1); got != r.Result {
+		t.Fatal("did not use the new recipe", got)
+	}
+	p.book.Remove(r.Name)
+	for range 10 {
+		f.Tick()
+	}
+	if got := f.Slots.Get(furnaceResult); got != p.of("iron_ingot", 1) {
+		t.Fatal("kept the removed recipe", got)
+	}
+
+	other := NewFurnace(p.book, recipe.Furnace)
+	other.Slots.Set(furnaceInput, p.of("wet_sponge", 1))
+	other.Slots.Set(furnaceFuel, p.of("coal", 1))
+	for range 9 {
+		other.Tick()
+	}
+	saved := nbt.NewCompound()
+	other.Write(saved)
+	f.Read(saved)
+	f.Tick()
+	if got := f.Slots.Get(furnaceResult); got != p.of("sponge", 1) {
+		t.Fatal("used a recipe from before the read", got)
+	}
+}
+
+func BenchmarkBurningFurnace(b *testing.B) {
+	p := newTest(b)
+	f := NewFurnace(p.book, recipe.Furnace)
+	ore, fuel := p.of("raw_iron", 64), p.of("coal", 64)
+	b.ReportAllocs()
+	for b.Loop() {
+		if f.Slots.Get(furnaceInput).Empty() {
+			f.Slots.Set(furnaceInput, ore)
+			f.Slots.Set(furnaceFuel, fuel)
+			f.Slots.Set(furnaceResult, item.Stack{})
+		}
+		f.Tick()
+	}
+}
+
 func TestFurnaceProgress(t *testing.T) {
 	p := newTest(t)
 	f := NewFurnace(p.book, recipe.Furnace)

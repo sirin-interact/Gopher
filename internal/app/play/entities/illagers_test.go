@@ -640,7 +640,9 @@ func TestRaidersCheer(t *testing.T) {
 				case 1000:
 					b.Cheer(e, true)
 				case 1200: // it has come to the end of its way
-					RaiderOf(e).Goal, at = &geom.BlockPos{X: 60, Y: 64}, e.Body.Pos
+					RaiderOf(e).Goal = &geom.BlockPos{X: 60, Y: 64}
+				case 1210: // and has come to rest
+					at = e.Body.Pos
 				}
 				ground := e.Body.OnGround
 				b.audience.near = nil
@@ -1184,7 +1186,9 @@ func TestPatrolsHoldTheirGround(t *testing.T) {
 				b.SetTarget(e, p.Entity, AimByPlugin)
 				if w.hit {
 					b.Hurt(e, Source{Type: b.Damage(w.by).Type, By: p.Entity}, 1)
-					m.byPlayer, e.Body.Vel = w.by == playerAttack, geom.Vec3{}
+					if e.Body.Vel = (geom.Vec3{}); w.by != playerAttack {
+						m.slayer = entity.UUID{}
+					}
 				}
 				at, attacks := e.Body.Pos, false
 				for range 160 {
@@ -2263,8 +2267,10 @@ func TestEvokerDyesSheep(t *testing.T) {
 		b.Move(sheep, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 69, Z: 0.5}})
 		b.until("one five blocks higher is red", 300, red)
 		wool.Color = color("BLUE")
-		b.Move(sheep, Place{Level: b.level, Pos: geom.Vec3{X: e.Body.Pos.X - 16.4, Y: 64, Z: e.Body.Pos.Z}})
-		b.pass(300)
+		for range 300 { // the evoker walks about
+			b.Move(sheep, Place{Level: b.level, Pos: geom.Vec3{X: e.Body.Pos.X - 16.4, Y: 64, Z: e.Body.Pos.Z}})
+			b.pass(1)
+		}
 		equal(t, "color of one 16.4 blocks away", wool.Color, color("BLUE"))
 		cow, c := b.put("cow", 0.5, 64, 1.5)
 		c.Still = true
@@ -3345,6 +3351,9 @@ func TestRavagerGoesOnBehindLeaves(t *testing.T) {
 		b.blocks.Fill(6, 64, -20, 6, 66, 20, "oak_leaves[persistent=true]")
 		b.blocks.Fill(3, 64, -20, 3, 66, 20, "oak_leaves[persistent=true]")
 		e, m := b.put("ravager", 12.5, 64, 0.5)
+		k := *m.kind
+		k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return strings.HasSuffix(g.name, "stroll") })
+		m.kind = &k
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		m.mind.lost = 0
 		torn := func() bool {

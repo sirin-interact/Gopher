@@ -184,7 +184,7 @@ func TestExecuteFails(t *testing.T) {
 		"positioned 30000000 0 0 summon cow run spy 1":                 "commands.summon.invalidPosition",
 		"positioned -1 0 0 store result block ~ ~ ~ a int 1 run spy 1": "argument.pos.unloaded",
 		"store result block 1 2 3 a int 1 run spy 1":                   "commands.data.block.invalid",
-		"store result entity Bob a int 1 run spy 1":                    "argument.entity.notfound.player",
+		"store result entity Bob a int 1 run spy 1":                    "argument.entity.notfound.entity",
 		"store result bossbar test:none max run spy 1":                 "commands.bossbar.unknown(test:none)",
 		"store result score Alice none run spy 1":                      "arguments.objective.notFound(none)",
 		"store result score * kills run spy 1":                         "argument.scoreHolder.empty",

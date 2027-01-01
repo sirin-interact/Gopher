@@ -48,10 +48,11 @@ const (
 )
 
 const (
-	rabbitFlees = 2.2
-	rabbitWalks = 0.6
-	rabbitEats  = 0.7
-	rabbitHunts = 1.4
+	rabbitFlees   = 2.2
+	rabbitWalks   = 0.6
+	rabbitWatches = 10.0 // blocks to a player at whom it looks
+	rabbitEats    = 0.7
+	rabbitHunts   = 1.4
 
 	rabbitRest       = 10  // ticks on the ground before a hop
 	rabbitHaste      = 1   // the same on the run
@@ -81,9 +82,9 @@ func rabbitKind(f *farmFinds) *species {
 	k.goals = []goal{
 		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1),
 		shunsPlayers(4, 8, rabbitFlees, rabbitFlees, func(t *thought, _ *Player) bool { return rabbitShy(t) }),
-		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees))),
-		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees))),
-		onlyWhen(rabbitWild, leapsAt(4, 0.4)), fightsOn(4, rabbitHunts, rabbitWild), rabbitEatsCarrots(5, f), stroll(6, rabbitWalks), watches(7, 6), glances(8),
+		onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees)),
+		onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees)),
+		onlyWhen(rabbitWild, leapsAt(4, 0.4)), fightsOn(4, rabbitHunts, rabbitWild), rabbitEatsCarrots(5, f), stroll(6, rabbitWalks), watches(7, rabbitWatches),
 	}
 	k.hunts = []goal{
 		onlyWhen(rabbitWild, strikesBack(1, false)), onlyWhen(rabbitWild, huntsPlayers(2, nil)), onlyWhen(rabbitWild, hunts(3, "Wolf", nil)),
@@ -103,6 +104,8 @@ func (x *Rabbit) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *Rabbit) save(_ *Entities, c *nbt.Compound) { note(c, "MoreCarrotTicks", x.Fed, x.Fed == 0) }
+
+func (x *Rabbit) rereads(_ *Entities, fresh nature) { x.Fed = fresh.(*Rabbit).Fed }
 
 func (x *Rabbit) show(s *Entities, e *entity.Entity) {
 	coat, _ := e.Extra.Int32(rabbitCoat)

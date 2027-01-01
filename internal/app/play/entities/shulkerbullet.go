@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -20,6 +21,8 @@ const (
 	shulkerBulletTurns = 0.5   // share of the way to its direction that it turns
 	shulkerBulletHurts = 4
 	shulkerBulletLifts = 200 // ticks
+
+	savedAim = "Target"
 )
 
 func shulkerBullet() *flight {
@@ -53,7 +56,7 @@ func shulkerBulletAims(e *entity.Entity, x *Projectile, id entity.ID, uuid entit
 	if e.Extra == nil {
 		e.Extra = nbt.NewCompound()
 	}
-	e.Extra.Put("Target", uuidInts(uuid))
+	e.Extra.Put(savedAim, uuidInts(uuid))
 }
 
 func (x *Projectile) saveWay(c *nbt.Compound) {
@@ -74,7 +77,7 @@ func (x *Projectile) loadWay(c *nbt.Compound) {
 func (w *worker) shulkerBulletPrey(e *entity.Entity, x *Projectile) *entity.Entity {
 	var id entity.UUID
 	if w.room.ents.ByID(x.prey) == nil {
-		saved, _ := e.Extra.Get("Target")
+		saved, _ := e.Extra.Get(savedAim)
 		id, _ = entity.ReadUUID(saved)
 	}
 	o := w.room.owner(&x.prey, id)
@@ -94,7 +97,9 @@ func (w *worker) shulkerBulletPrey(e *entity.Entity, x *Projectile) *entity.Enti
 func shulkerBulletSteers(w *worker, e *entity.Entity, x *Projectile) {
 	b, o := &e.Next, w.shulkerBulletPrey(e, x)
 	if x.was = b.Vel; o == nil {
-		b.Vel.Y -= shulkerBulletFalls
+		if !w.weightless(e) {
+			b.Vel.Y -= shulkerBulletFalls
+		}
 		return
 	}
 	// A shot only hits a body that it gets into, so one that started inside flies through first.
@@ -183,9 +188,9 @@ func shulkerBulletBreaks(s *Entities, e *entity.Entity, _ *Projectile, src Sourc
 	return true
 }
 
-// shulkerBulletMelts is the end of a bullet in lava. It is a melts hook.
-func shulkerBulletMelts(s *Entities, e *entity.Entity, x *Projectile) {
-	if shulkerBulletBreaks(s, e, x, Source{Type: s.Damage("minecraft:lava").Type}) {
+// shulkerBulletMelts is the end of a bullet in lava or fire. It is a melts hook.
+func shulkerBulletMelts(s *Entities, e *entity.Entity, x *Projectile, damage key.Key) {
+	if shulkerBulletBreaks(s, e, x, Source{Type: s.Damage(damage).Type}) && damage == inLava {
 		s.play(e, "minecraft:entity.generic.burn", 0.4, 2+s.rand.Float32()*0.4, true)
 	}
 }

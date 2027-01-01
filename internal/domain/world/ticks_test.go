@@ -126,6 +126,112 @@ func TestLoadedTicksComeFirst(t *testing.T) {
 	}
 }
 
+func TestTickDeadlines(t *testing.T) {
+	w, _ := testWorld(t, 2)
+	q := &w.FluidTicks
+	for i := range int32(129) {
+		c := w.Dim.NewColumn(geom.ChunkPos{X: i})
+		// Ties across columns occur on load. They must enter the merge in
+		// the same order even after changing the size of the directory.
+		c.FluidTicks = []ScheduledTick{{Pos: geom.BlockPos{X: i * 16}, Target: 1, At: int64(i % 5)}}
+		must(t, w.Add(c))
+	}
+	for _, x := range []int32{1, 26, 65, 90, 77} {
+		w.Remove(geom.ChunkPos{X: x})
+	}
+	r := seeded(57, 30)
+	for round := 0; len(q.due) != 0; round++ {
+		w.Time = int64(r.IntN(8) - 2)
+		var want, got []*Column
+		for _, d := range q.due {
+			if d.col.FluidTicks[0].At <= w.Time {
+				want = append(want, d.col)
+			}
+		}
+		q.Run(7, func(c *Column) bool {
+			got = append(got, c)
+			return (int(c.Pos.X)+round)%3 != 0
+		}, func(s ScheduledTick) {
+			if s.At > w.Time || (int(s.Pos.X/16)+round)%3 == 0 {
+				t.Fatalf("unexpected tick %v on turn %d", s, round)
+			}
+		})
+		if !slices.Equal(got, want) || round > 200 {
+			t.Fatalf("turn %d examined %d columns, want %d in packed order", round, len(got), len(want))
+		}
+	}
+}
+
+func TestTickHeapAfterOrderedPrefix(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	q := &w.BlockTicks
+	var want []ScheduledTick
+	for i := range int32(600) {
+		s := ScheduledTick{Pos: geom.BlockPos{Y: i % 200, Z: i / 200}, Target: 7, At: int64(i), Seq: uint32(i)}
+		if i >= 500 {
+			s.At = int64(550 - i)
+		}
+		if !q.Schedule(s.Pos, s.Target, int32(s.At-w.Time), 0) {
+			t.Fatal("could not schedule tick", i)
+		}
+		want = append(want, s)
+		if i >= 100 && i < 500 {
+			w.Time = int64(i)
+			if ran := collect(q, 1); len(ran) != 1 || ran[0] != want[0] {
+				t.Fatalf("tick %d ran %v, want %v", i, ran, want[0])
+			}
+			want = want[1:]
+		}
+	}
+	before := slices.Clone(c.BlockTicks)
+	slices.SortFunc(want, byTime)
+	if !slices.Equal(c.TicksForSave(c.BlockTicks), want) || !slices.Equal(c.BlockTicks, before) {
+		t.Fatal("saving lost tick order or mutated the live heap")
+	}
+	w.Time = 1000
+	if got := collect(q, 1000); !slices.Equal(got, want) {
+		t.Fatal("heap did not drain in deadline order")
+	}
+	if !q.Schedule(want[0].Pos, 7, 0, 0) || len(collect(q, 1)) != 1 {
+		t.Fatal("could not reuse an empty queue")
+	}
+}
+
+func TestPreviewDoesNotReserveTicks(t *testing.T) {
+	w, _ := testWorld(t, 2)
+	q := &w.BlockTicks
+	for i := range int32(32) {
+		addColumn(t, w, i, 0)
+		for j := range int32(48) {
+			delay := j
+			if i%2 == 0 {
+				delay = (j * 7) % 48
+			}
+			q.Schedule(geom.BlockPos{X: i * 16, Y: j}, 1, delay, 0)
+		}
+	}
+	w.Time = 11
+	for _, limit := range []int{0, 9, 120, 1000} {
+		seen := map[geom.BlockPos]bool{}
+		q.Preview(limit, always, func(c *Column, s ScheduledTick) {
+			if c.Pos != s.Pos.Chunk() || seen[s.Pos] || s.At > w.Time || !q.Waiting(s.Pos, 1) || q.Running(s.Pos, 1) {
+				t.Fatalf("invalid candidate %v", s)
+			}
+			seen[s.Pos] = true
+		})
+		if want := min(limit, 12*32); len(seen) != want {
+			t.Fatalf("previewed %d ticks, want %d", len(seen), want)
+		}
+	}
+	w.Remove(geom.ChunkPos{})
+	q.Schedule(geom.BlockPos{X: 16, Y: 99}, 2, -20, -1)
+	got := collect(q, 1000)
+	if len(got) != 31*12+1 || got[0].Target != 2 || q.Len() != 31*36 {
+		t.Fatal("preview interfered with a later change")
+	}
+}
+
 func TestTicksAgainstModel(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	for x := range int32(3) {
@@ -171,6 +277,71 @@ func TestTicksAgainstModel(t *testing.T) {
 			}
 		}
 		model = slices.Delete(model, 0, due)
+	}
+}
+
+// Compare capped runs with a slow merge of separate sorted lists. A
+// column that stopped ticking can have many different deadlines due.
+func TestBackloggedTickMerge(t *testing.T) {
+	w, _ := testWorld(t, 2)
+	const columns = 41
+	q := &w.FluidTicks
+	seq := ^uint32(0) - 100
+	*q.order = seq
+	var lists [columns][]ScheduledTick
+	for x := range int32(columns) {
+		addColumn(t, w, x, 0)
+	}
+	r := seeded(87, 111)
+	for turn := range 300 {
+		w.Time += int64(r.IntN(5) - 1)
+		if turn%4 == 0 {
+			x := r.Int32N(columns)
+			w.Remove(geom.ChunkPos{X: x})
+			addColumn(t, w, x, 0)
+			lists[x] = nil
+		}
+		for n := range 64 {
+			i := r.IntN(columns)
+			p := geom.BlockPos{X: int32(i*16 + n%16), Z: int32(n / 16), Y: int32(turn%32) - 64}
+			delay, priority := r.Int32N(18), int8(r.IntN(7)-3)
+			if !q.Schedule(p, 1, delay, priority) {
+				continue
+			}
+			s := ScheduledTick{Pos: p, Target: 1, At: w.Time + int64(delay), Priority: priority, Seq: seq}
+			seq++
+			lists[i] = append(lists[i], s)
+		}
+		for _, list := range lists {
+			slices.SortFunc(list, byTime)
+		}
+		active := func(x int) bool { return (x+turn/6)%4 != 0 }
+		limit := r.IntN(126)
+		var want, got []ScheduledTick
+		for range limit {
+			best := -1
+			for x, list := range lists {
+				if !active(x) || len(list) == 0 || list[0].At > w.Time {
+					continue
+				}
+				if best < 0 || byPriority(list[0], lists[best][0]) < 0 {
+					best = x
+				}
+			}
+			if best < 0 {
+				break
+			}
+			want = append(want, lists[best][0])
+			lists[best] = lists[best][1:]
+		}
+		q.Run(limit, func(c *Column) bool { return active(int(c.Pos.X)) }, func(s ScheduledTick) { got = append(got, s) })
+		left := 0
+		for _, list := range lists {
+			left += len(list)
+		}
+		if !slices.Equal(got, want) || q.Len() != left {
+			t.Fatalf("turn %d ran %d and left %d, want %d and %d in model order", turn, len(got), q.Len(), len(want), left)
+		}
 	}
 }
 

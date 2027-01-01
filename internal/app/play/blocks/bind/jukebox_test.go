@@ -648,3 +648,33 @@ func TestSongsBeginAtOnce(t *testing.T) {
 		s.hears(s.startOf13(), stop, stop) // for the record and for the block
 	})
 }
+
+// TestPluginsStartSongsAtOnce writes a record into the data of a jukebox, as BlockState.update() does. Its signal is there before the next tick, as
+// on Paper 1.21.11 and 26.4.1, and the song begins once.
+func TestPluginsStartSongsAtOnce(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		wire := block.Next(at, geom.East)
+		s.put(at, "jukebox")
+		s.put(wire, "redstone_wire")
+		writes := func(name string) {
+			d := s.blocks.EntityData(s.level, at)
+			if d.Delete("RecordItem"); name != "" {
+				d.Put("RecordItem", nbt.NewCompound().Put("id", name).Put("count", int32(1))).Put("ticks_since_song_started", int64(0))
+			} else {
+				d.Delete("ticks_since_song_started")
+			}
+			s.blocks.SetEntityData(s.level, at, d)
+		}
+		writes("minecraft:music_disc_13")
+		s.shows(wire, "power", "15")
+		s.hears(s.startOf13())
+		s.ticks(20)
+		s.hears()
+		if n, _ := s.blocks.EntityData(s.level, at).Int64("ticks_since_song_started"); n != 20 {
+			t.Errorf("the song is at %d after 20 ticks", n)
+		}
+		writes("")
+		s.shows(wire, "power", "0")
+		s.hears("SOUND_STOP_JUKEBOX_SONG 0")
+	})
+}

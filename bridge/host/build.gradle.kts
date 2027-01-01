@@ -120,6 +120,7 @@ val testPlugins = mapOf(
     "ranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "tattler" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "keeper" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "steward" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
     "middle" to "com.destroystokyo.paper:paper-api:1.16.5-R0.1-20211218.082619-371",
 )

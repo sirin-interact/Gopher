@@ -440,6 +440,35 @@ func TestWhatMayBeBroken(t *testing.T) {
 	}
 }
 
+// In the official 1.21.11 and 26.4.1 each client hears once of a new game mode.
+func TestNewModesAreToldOnce(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a, b := r.join("Alice"), r.join("Bob")
+	a.settle()
+	id := a.person().body.UUID
+	told := func(c *client, from int) (modes, lines int) {
+		for _, m := range c.read()[from:] {
+			if x, ok := m.(*out.Event); ok && x.Code == 3 {
+				modes++
+			}
+			if x, ok := m.(*out.PlayerInfo); ok && len(x.Entries) == 1 && x.Entries[0].ID == id && x.Entries[0].Mode == 1 {
+				lines++
+			}
+		}
+		return modes, lines
+	}
+	ofA, ofB := len(a.read()), len(b.read())
+	r.run("gamemode creative Alice")
+	a.settle()
+	b.settle()
+	if modes, lines := told(a, ofA); modes != 1 || lines != 1 {
+		t.Errorf("Alice hears of her mode %d times and of her line in the list %d times", modes, lines)
+	}
+	if modes, lines := told(b, ofB); modes != 0 || lines != 1 {
+		t.Errorf("Bob hears of a mode of his own %d times and of hers %d times", modes, lines)
+	}
+}
+
 func TestDeathAndRespawn(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
@@ -460,7 +489,7 @@ func TestDeathAndRespawn(t *testing.T) {
 	if got := last[*out.Respawn](a); got.Keep != 0 || got.Spawn.World != overworld {
 		t.Errorf("got %+v", got)
 	}
-	if at := a.at(); at != (geom.Vec3{X: 3.5, Y: 4, Z: 3.5}) {
+	if at := a.at(); at != (geom.Vec3{X: 3.5, Y: 4.1, Z: 3.5}) {
 		t.Errorf("Alice comes back at %v", at)
 	}
 	r.do(func() {
@@ -592,7 +621,7 @@ func TestCommandsReachTheGame(t *testing.T) {
 	r.until("rain", func() bool { return has(a, func(m *out.Event) bool { return m.Code == eventRain }) })
 	a.push(in.RunCommand{Line: "tell Bob hi"})
 	a.settle()
-	if m := last[*out.PlayerChat](b); m.Content != "hi" || m.Type != d.data.ID("minecraft:chat_type", "minecraft:msg_command_incoming") || m.Sender != idOf("Alice") {
+	if m := last[*out.DisguisedChat](b); m.Text.Value != "hi" || m.Type != d.data.ID("minecraft:chat_type", "minecraft:msg_command_incoming") || !strings.Contains(plain(m.Name), "Alice") {
 		t.Errorf("Bob hears %+v", m)
 	}
 	r.Execute("say hello")
@@ -867,12 +896,22 @@ func TestSky(t *testing.T) {
 	for range 3 {
 		s.turn(random)
 	}
-	if s.raining || s.clear != 0 || s.rain != 0 {
+	if s.raining || s.thundering || s.clear != 0 {
 		t.Errorf("a clear sky ends with %+v", s)
 	}
 	s.turn(random)
+	if !s.raining || !s.thundering {
+		t.Errorf("no thunderstorm after a clear sky: %+v", s)
+	}
+	s.turn(random)
+	if s.rain < rainy[0] || s.rain >= rainy[0]+rainy[1] || s.thunder < stormy[0] || s.thunder >= stormy[0]+stormy[1] {
+		t.Errorf("a thunderstorm: %+v", s)
+	}
+	s.rain, s.thunder = 1, 1
+	s.turn(random)
+	s.turn(random)
 	if s.raining || s.rain < dry[0] || s.rain >= dry[0]+dry[1] || s.thunder < calm[0] {
-		t.Errorf("after a clear sky: %+v", s)
+		t.Errorf("after the thunderstorm: %+v", s)
 	}
 	s.rain = 1
 	s.turn(random)

@@ -23,7 +23,7 @@ type Listener interface {
 	// Dying is asked after the health ran out. A being that may not die gets its full health back.
 	Dying(e *entity.Entity, d *Death) bool
 	Healing(e *entity.Entity, amount *float32, why Heal) bool
-	Burning(e *entity.Entity, ticks *int32) bool
+	Burning(e *entity.Entity, ticks *int32, by Spark) bool
 	FoodChanging(p *Player, level *int32) bool
 	ModeChanging(p *Player, to Mode) bool
 	// Toggling is asked when a client sneaks, sprints, flies or glides, or stops to.
@@ -34,7 +34,7 @@ type Listener interface {
 	Picking(e, dropped *entity.Entity, left int32) bool
 	Appearing(dropped *entity.Entity, st item.Stack) bool
 	Teleporting(e *entity.Entity, to *Place, cause string) bool
-	Respawning(p *Player, to *Place)
+	Respawning(p *Player, to *Place, lost bool) // lost says that the bed or anchor of the player is gone
 
 	// Spawning is asked before a being that is no player appears.
 	Spawning(e *entity.Entity, l *tick.Level, why Reason) bool
@@ -212,7 +212,7 @@ type Quiet struct{}
 func (Quiet) Hurting(*entity.Entity, *Hit) bool               { return true }
 func (Quiet) Dying(*entity.Entity, *Death) bool               { return true }
 func (Quiet) Healing(*entity.Entity, *float32, Heal) bool     { return true }
-func (Quiet) Burning(*entity.Entity, *int32) bool             { return true }
+func (Quiet) Burning(*entity.Entity, *int32, Spark) bool      { return true }
 func (Quiet) FoodChanging(*Player, *int32) bool               { return true }
 func (Quiet) ModeChanging(*Player, Mode) bool                 { return true }
 func (Quiet) Toggling(*Player, Stance, bool) bool             { return true }
@@ -220,7 +220,7 @@ func (Quiet) Dropping(*Player, *entity.Entity) bool           { return true }
 func (Quiet) Picking(_, _ *entity.Entity, _ int32) bool       { return true }
 func (Quiet) Appearing(*entity.Entity, item.Stack) bool       { return true }
 func (Quiet) Teleporting(*entity.Entity, *Place, string) bool { return true }
-func (Quiet) Respawning(*Player, *Place)                      {}
+func (Quiet) Respawning(*Player, *Place, bool)                {}
 
 func (Quiet) Releasing(*entity.Entity, *tick.Level, geom.BlockPos) bool   { return true }
 func (Quiet) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return true }

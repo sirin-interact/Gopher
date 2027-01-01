@@ -66,12 +66,12 @@ func asksToRise(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	m.Nature.show(s, e)
 }
 
-// resumes lets a pet with a new state wait for its owner as before, so that nobody is asked again.
-func (x *Tame) resumes(was *Tame) bool {
-	same := x.Owner == was.Owner && x.Sits == was.Sits
-	if same {
-		x.alone = was.alone
+// takes changes whose a pet is and what it is told. While both are as before it goes on waiting for its owner, and nobody is asked again.
+func (x *Tame) takes(fresh *Tame) (same bool) {
+	if same = x.Owner == fresh.Owner && x.Sits == fresh.Sits; !same {
+		x.alone = false
 	}
+	x.Owner, x.Sits, x.tamed = fresh.Owner, fresh.Sits, fresh.tamed
 	return same
 }
 

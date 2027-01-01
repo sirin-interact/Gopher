@@ -417,11 +417,11 @@ var addressBans = list[addressBan]{
 		if !addr.IsValid() {
 			return nil, wrong("a ban has neither an address nor a player who is online")
 		}
-		return []port.Access{{ID: addr.Unmap().String(), Reason: x.Reason, Source: cmp.Or(x.Source, usualSource), Created: time.Now(), Expires: until}}, nil
+		return []port.Access{{ID: port.AddressID(addr), Reason: x.Reason, Source: cmp.Or(x.Source, usualSource), Created: time.Now(), Expires: until}}, nil
 	},
 	put: func(b Backend, a port.Access) {
 		for _, p := range b.Online() {
-			if b.AddrOf(p.ID).Unmap().String() == a.ID {
+			if port.AddressID(b.AddrOf(p.ID)) == a.ID {
 				b.Kick(p.ID, translated("multiplayer.disconnect.ip_banned"))
 			}
 		}
@@ -598,7 +598,7 @@ func init() {
 	addList(&addressBans, "ip_bans", "the list of banned addresses", "banlist", "ip_ban", "banlist", "ip_ban", "incoming_ip_ban", taking(func(ctx context.Context, s *Server, ids []string) (any, error) {
 		for i, id := range ids {
 			if a, err := netip.ParseAddr(id); err == nil {
-				ids[i] = a.Unmap().String()
+				ids[i] = port.AddressID(a)
 			}
 		}
 		return addressBans.drop(ctx, s, ids)

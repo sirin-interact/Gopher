@@ -91,6 +91,8 @@ func (x *Bogged) save(_ *Entities, c *nbt.Compound) {
 	note(c, "sheared", switched(x.Sheared), !x.Sheared)
 }
 
+func (x *Bogged) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Bogged) }
+
 func (x *Bogged) show(s *Entities, e *entity.Entity) { s.mark(e, "Bogged", "DATA_SHEARED", x.Sheared) }
 
 // shearsBogged cuts off the mushrooms, which never grow again.

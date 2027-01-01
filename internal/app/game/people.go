@@ -117,7 +117,9 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 			g.progress.Leave(body)
 			return session.Avatar{}, errors.New("no world is open")
 		}
-		at = g.start()
+		if at = g.start(); !known {
+			at = g.debut()
+		}
 	}
 	g.byBody[body.ID], p.here = p, true
 	a := session.Avatar{Body: body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(body.Mode), Previous: int8(body.Previous)}
@@ -146,6 +148,9 @@ func (g bodies) Place(saved *nbt.Compound) session.Place {
 		return session.Place{}
 	}
 	at := g.start()
+	if !port.HasPlayed(saved) {
+		at = g.debut()
+	}
 	return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
 }
 
@@ -596,31 +601,29 @@ func (g *Game) revive(p *person, had bool) {
 	if p.screen.Close(container.Died); !p.here {
 		return // a plugin that has heard of the window has sent the player away
 	}
-	from := p.session.Level()
-	deadly := g.levels.info.Hardcore || g.hardcore(g.land(from))
-	to, ok := g.home(p.body)
+	to, ok, lost := g.home(p.body)
+	back := g.entities.Respawn
 	if ok {
-		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {
+		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored && !p.body.Home.Forced {
 			g.blocks.SpendAnchor(to.Level, p.body.Home.Pos)
 		}
 	} else {
-		if to = g.comeback(); had && p.body.Home == nil {
+		if lost {
+			back = g.entities.RespawnWithoutHome
+		}
+		if to = g.comeback(); lost || had && p.body.Home == nil {
 			p.Send(&out.Event{Code: eventNoReturn})
 			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
 		}
 	}
-	if at, ok := g.entities.Respawn(p.body, to); ok {
+	if at, ok := back(p.body, to); ok {
 		if d := p.body.LastDeath; d != nil {
 			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
 		}
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
-		if deadly && !p.session.Gone() && g.setMode(p, entities.Spectator, entities.ModeByDeath) && g.data.Version.Protocol < protocol26_2 {
-			const explores = "minecraft:spectators_generate_chunks"
-			if g.levels.info.Hardcore {
-				Office{g}.SetRule(explores, 0)
-			} else { // it is a world of a plugin, which changes nothing in the others
-				rules{g}.SetRule(from, explores, 0)
-			}
+		// Only the level decides, as on Paper: who dies in a hardcore world of a plugin lives on.
+		if g.levels.info.Hardcore && !p.session.Gone() && g.setMode(p, entities.Spectator, entities.ModeByDeath) && g.data.Version.Protocol < protocol26_2 {
+			Office{g}.SetRule("minecraft:spectators_generate_chunks", 0)
 		}
 	}
 }

@@ -222,8 +222,13 @@ func (c *Commands) rewrite(e *entity.Entity, old, data *nbt.Compound) error {
 	if goes && !c.reach(to.Level, to.Pos) {
 		return errVoid
 	}
+	team, named := data.Get(savedTeam)
+	data.Delete(savedTeam)
 	if err := c.env.Rewriter.Rewrite(e, data); err != nil {
 		return command.Fail("argument.resource_or_id.failed_to_parse", err.Error())
+	}
+	if named {
+		c.enlist(e, nbt.NewCompound().Put(savedTeam, team))
 	}
 	if !pushed {
 		v := e.Body.Vel

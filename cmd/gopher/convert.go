@@ -73,6 +73,11 @@ func (c *converter) convert(ctx context.Context, dims []*world.Dimension) error 
 		if err := own.Bind(arena, c.states); err != nil {
 			return err
 		}
+		for more := true; more; { // what a server has left that was killed, or the files would not be those to which it belongs
+			if more, err = c.chunks.Return(ctx, d, 0); err != nil {
+				return err
+			}
+		}
 		found, err := anvil.RegionFiles(filepath.Join(c.folder(d), "region"))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err

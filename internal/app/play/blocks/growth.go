@@ -70,7 +70,12 @@ func (l *level) fertility(p pos, s state) float32 {
 	return float32(points) / 4
 }
 
-func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
+func (l *level) thrives(p pos, s state) bool {
+	if j := l.surveyed(p, s, checkCrop); j != nil {
+		return l.oneIn(int(j.value))
+	}
+	return l.oneIn(int(25/l.fertility(p, s)) + 1)
+}
 
 func randomCrop(l *level, p pos, s state) {
 	if l.rawLight(p) >= plantLight && l.thrives(p, s) {
@@ -688,17 +693,35 @@ func randomNylium(l *level, p pos, s state) {
 
 const waterReach = 4
 
-func (l *level) watered(p pos) bool {
+func (l *level) waterFor(p pos) (pos, bool) {
 	for y := int32(0); y <= 1; y++ {
 		for x := int32(-waterReach); x <= waterReach; x++ {
 			for z := int32(-waterReach); z <= waterReach; z++ {
-				if l.b.table.Liquid(l.get(block.Add(p, x, y, z))) == block.Water {
-					return true
+				if at := block.Add(p, x, y, z); l.b.table.Liquid(l.get(at)) == block.Water {
+					return at, true
 				}
 			}
 		}
 	}
-	return false
+	return pos{}, false
+}
+
+func (l *level) irrigated(p pos) bool {
+	if i := l.planned.find(p); i >= 0 {
+		j := &l.b.survey.jobs[i]
+		if j.kind == checkWater {
+			// Moistening the preceding plot changes the column. A single
+			// surviving water block still proves this one is in reach.
+			if j.value != 0 && l.b.table.Liquid(l.get(j.water)) == block.Water {
+				return true
+			}
+			if j.value == 0 && l.valid(j) {
+				return false
+			}
+		}
+	}
+	_, ok := l.waterFor(p)
+	return ok
 }
 
 func randomFarmland(l *level, p pos, s state) {
@@ -709,7 +732,7 @@ func randomFarmland(l *level, p pos, s state) {
 	}
 	switch {
 	case every <= 0 || every > 1 && !l.oneIn(int(every)):
-	case l.watered(p) || l.rainsOn(block.Next(p, geom.Up)):
+	case l.irrigated(p) || l.rainsOn(block.Next(p, geom.Up)):
 		if wet < 7 {
 			l.turn(p, s, t.With(s, block.Moisture, 7), Dries, p)
 		}
@@ -766,8 +789,8 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) || l.sparesFeet(p, e) {
 		return
 	}
-	to := l.kind(s).into
-	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
+	to, hears := l.kind(s).into, l.b.env.Listener
+	if hears.Triggering(e, l.place(p, s)) && l.get(p) == s && hears.Touching(e, l.place(p, s), to) && l.get(p) == s {
 		if l.set(p, to, notify) {
 			l.noiseAt(noise.BlockChange, p, e, to)
 		}
@@ -908,9 +931,14 @@ func shapeCoral(l *level, p pos, s state, _ face, _ state) state {
 }
 
 func tickCoral(l *level, p pos, s state) {
-	if !l.wetCoral(p, s) {
-		l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
+	if j := l.surveyed(p, s, checkCoral); j != nil {
+		if j.value == 0 {
+			return
+		}
+	} else if l.wetCoral(p, s) {
+		return
 	}
+	l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
 }
 
 // --- vines ----------------------------------------------------------------------------------------------------------
@@ -1108,6 +1136,13 @@ func randomChorus(l *level, p pos, s state) {
 	}
 }
 
+// placedEggs lets eggs on sand glitter with every change.
+func placedEggs(l *level, p pos, _, _ state, _ bool) {
+	if l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
+		l.happen(p, "PARTICLES_TURTLE_EGG_PLACEMENT", 15, 0)
+	}
+}
+
 func randomEggs(l *level, p pos, s state) {
 	t := l.b.table
 	if !t.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
@@ -1164,8 +1199,9 @@ func dugEggs(l *level, p pos, s state, _ *Broken, by Player) {
 	if by != nil && by.Creative() {
 		return
 	}
-	if n := l.b.table.Get(s, block.Eggs); n > 1 {
-		l.set(p, l.b.table.With(s, block.Eggs, n-1), 0)
+	l.sound(p, l.b.sounds.TurtleBreak, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
+	if l.b.table.Get(s, block.Eggs) > 1 {
+		l.loseEgg(p, s)
 	}
 }
 

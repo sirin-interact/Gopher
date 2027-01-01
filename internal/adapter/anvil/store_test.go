@@ -222,6 +222,40 @@ func compareColumns(t *testing.T, from string, want, got *world.Column) {
 	}
 }
 
+func TestScheduledOrderSurvivesSave(t *testing.T) {
+	for _, v := range versions {
+		f := newFixture(t, v, nil)
+		w := world.New(f.dim)
+		c := f.dim.NewColumn(geom.ChunkPos{})
+		w.Time = 1000
+		must(t, w.Add(c))
+		for i := range int32(96) {
+			p := geom.BlockPos{X: i & 15, Y: i / 16}
+			w.BlockTicks.Schedule(p, 1, (i*7)%5, int8(i%3-1))
+			w.FluidTicks.Schedule(p, 1, (i*3)%7, int8(i%3-1))
+		}
+		f.save(t, c)
+		readOrder := func(q *world.TickQueue) (order []world.ScheduledTick) {
+			q.Run(100, func(*world.Column) bool { return true }, func(s world.ScheduledTick) {
+				s.Seq = 0 // rebuilt on load from the order in the file
+				order = append(order, s)
+			})
+			return order
+		}
+		w.Time += 10
+		blocks, fluids := readOrder(&w.BlockTicks), readOrder(&w.FluidTicks)
+		w.Remove(c.Pos)
+		loaded, _ := f.load(t, c.Pos)
+		w.Time -= 10
+		must(t, w.Add(loaded))
+		w.Time += 10
+		if len(blocks) != 96 || len(fluids) != 96 || !slices.Equal(blocks, readOrder(&w.BlockTicks)) || !slices.Equal(fluids, readOrder(&w.FluidTicks)) {
+			t.Fatalf("version %d changed tick order", v)
+		}
+		w.Remove(loaded.Pos)
+	}
+}
+
 func TestPalettesHaveTheExactWidth(t *testing.T) {
 	for _, version := range versions {
 		f := newFixture(t, version, nil)

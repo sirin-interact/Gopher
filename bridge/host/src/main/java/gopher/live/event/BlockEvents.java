@@ -220,8 +220,11 @@ final class BlockEvents {
     }
 
     private static void ignited(Events.BlockIgnite e) {
-        EventBridge.call(e, new BlockIgniteEvent(Wire.block(e.w(), e.block()), IGNITIONS[e.cause()],
-                Wire.entity(e.by()), Wire.block(e.w(), e.from())));
+        BlockIgniteEvent.IgniteCause cause = IGNITIONS[e.cause()];
+        Entity by = Wire.entity(e.by());
+        boolean fromBlock = by == null && cause != BlockIgniteEvent.IgniteCause.EXPLOSION;
+        EventBridge.call(e, new BlockIgniteEvent(Wire.block(e.w(), e.block()), cause, by,
+                fromBlock ? Wire.block(e.w(), e.from()) : null));
     }
 
     private static void chunkLoaded(Events.ChunkLoad e) {

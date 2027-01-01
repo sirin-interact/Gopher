@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -21,6 +22,37 @@ func TestPausesEndWithALife(t *testing.T) {
 	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
 	b.hold(p, "ender_pearl", 5)
 	equal(t, "throws in the next life", b.UseItem(p, false), true)
+}
+
+func TestClientsHearThatPausesAreOver(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	told := func() (list []out.Cooldown) {
+		for _, m := range c.got {
+			if x, ok := m.(*out.Cooldown); ok {
+				list = append(list, *x)
+			}
+		}
+		c.got = nil
+		return list
+	}
+	same := func(about string, want ...out.Cooldown) {
+		t.Helper()
+		if got := told(); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", about, got, want)
+		}
+	}
+	b.SetCooldown(p, "minecraft:ender_pearl", 20)
+	b.SetCooldown(p, "minecraft:wind_charge", 10)
+	same("at first", out.Cooldown{Group: "minecraft:ender_pearl", Ticks: 20}, out.Cooldown{Group: "minecraft:wind_charge", Ticks: 10})
+	b.pass(9)
+	same("after 9 ticks")
+	b.pass(1)
+	same("after 10 ticks", out.Cooldown{Group: "minecraft:wind_charge"})
+	b.pass(10)
+	same("after 20 ticks", out.Cooldown{Group: "minecraft:ender_pearl"})
+	b.pass(20)
+	same("later")
 }
 
 func TestEndlessPauses(t *testing.T) {

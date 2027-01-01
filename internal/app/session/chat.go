@@ -303,6 +303,20 @@ func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 	if from := s.byID[m.Sender]; from != nil && from.tab.ready && from.claims(m) {
 		sender = from.profile.ID
 	}
+	s.utter(sender, m, to)
+}
+
+// Tell is Chat for what a player says with a command. Without a signature clients hear only the words, as from the official server.
+func (s *Service) Tell(m *out.PlayerChat, to []*Player) {
+	if m.Proof == nil {
+		s.utter(entity.UUID{}, m, to)
+	} else {
+		s.Chat(m, to)
+	}
+}
+
+// utter gives the words alone to those who do not accept them from the sender, which may be nobody.
+func (s *Service) utter(sender entity.UUID, m *out.PlayerChat, to []*Player) {
 	words := disguise(m)
 	if s.all(to) {
 		s.opt.Publisher.Chat(sender, m, words)

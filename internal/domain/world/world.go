@@ -34,6 +34,9 @@ type World struct {
 	clearing func()
 	mindful  Mindful
 
+	begun map[geom.ChunkPos]*begun // where structures begin that reach into loaded chunks
+	seeks atomic.Bool              // Sought has something to tell
+
 	directory *Directory // nil when no other process reads this world
 	number    int32      // in the directory
 }
@@ -182,6 +185,7 @@ func (w *World) Add(c *Column) error {
 	}
 	c.changes.joined = true
 	w.edits.Add(1)
+	w.refer(c)
 	c.list()
 	if w.directory != nil {
 		w.directory.add(w.number, c)
@@ -222,6 +226,7 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 	w.list[last] = nil
 	w.list = w.list[:last]
 
+	w.unrefer(c)
 	w.BlockTicks.detach(c)
 	w.FluidTicks.detach(c)
 	w.touched.remove(c)

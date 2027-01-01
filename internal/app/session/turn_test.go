@@ -991,7 +991,7 @@ func TestModeAndRights(t *testing.T) {
 	a.SetMode(spectator)
 	a.SetMode(spectator)
 	r.step()
-	if list := pick[*out.Event](a.read()); len(list) != 1 || list[0].Code != changeMode || list[0].Value != spectator {
+	if list := pick[*out.PlayerInfo](a.read()); len(list) != 1 || list[0].Entries[0].Mode != spectator {
 		t.Errorf("got %+v", list)
 	}
 	if got := kinds(b.read()); got != "PlayerInfo RemoveEntities" {

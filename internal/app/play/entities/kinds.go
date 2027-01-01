@@ -73,7 +73,7 @@ type course struct {
 	dries   func(w *worker, e *entity.Entity, x *Projectile) bool               // whether it ends where it is
 	struck  func(s *Entities, e *entity.Entity, x *Projectile, src Source) bool // nil: others fly through it
 	warlike bool                                                                // vanishes in peaceful worlds
-	melts   func(s *Entities, e *entity.Entity, x *Projectile)                  // ends in lava
+	melts   func(s *Entities, e *entity.Entity, x *Projectile, damage key.Key)  // ends in lava and fire, also in its own
 	gusts   bool                                                                // is a wind charge
 }
 

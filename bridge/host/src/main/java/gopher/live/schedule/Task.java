@@ -12,6 +12,7 @@ import org.bukkit.scheduler.BukkitTask;
 /** Something that a plugin wants to run once or again and again. */
 public final class Task implements ScheduledTask, Comparable<Task> {
     private final int id;
+    private final Class<?> scheduler;
     private final Plugin plugin;
     private final Consumer<Task> action;
     private final boolean sync;
@@ -23,8 +24,8 @@ public final class Task implements ScheduledTask, Comparable<Task> {
     private volatile Runnable onEnd = () -> { };
     private volatile Runnable afterRun = () -> { };
 
-    /** The period is 0 for a task that runs once. */
-    Task(int id, Plugin plugin, Consumer<Task> action, boolean sync, long due, long period) {
+    /** The scheduler is the interface that the plugin has used. The period is 0 for a task that runs once. */
+    Task(int id, Class<?> scheduler, Plugin plugin, Consumer<Task> action, boolean sync, long due, long period) {
         if (plugin == null || action == null) {
             throw new IllegalArgumentException("a task needs a plugin and something to run");
         }
@@ -32,6 +33,7 @@ public final class Task implements ScheduledTask, Comparable<Task> {
             throw new IllegalPluginAccessException(plugin.getName() + " is disabled and cannot start tasks");
         }
         this.id = id;
+        this.scheduler = scheduler;
         this.plugin = plugin;
         this.action = action;
         this.sync = sync;
@@ -85,6 +87,10 @@ public final class Task implements ScheduledTask, Comparable<Task> {
 
     int id() {
         return id;
+    }
+
+    Class<?> scheduler() {
+        return scheduler;
     }
 
     boolean isSync() {

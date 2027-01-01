@@ -186,7 +186,7 @@ func (g *game) Step(_ *tick.Level, e *entity.Entity, by geom.Vec3) Step {
 func (g *game) Strolls() bool { return g.step == nil && !g.deadly }
 
 func (g *game) Stroll(_ int, l *tick.Level, e *entity.Entity, to geom.Vec3, r geom.Rot) (ok, crosses bool) {
-	if !g.Rests(0, l, e) || !e.Body.OnGround || to.Y != e.Body.Pos.Y {
+	if !g.Rests(0, l, e) || !e.Body.OnGround || to.Y != e.Body.Pos.Y || l.Blocks.Column(to.Chunk()) == nil {
 		return false, false
 	}
 	g.moved.Add(1)

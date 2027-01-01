@@ -267,29 +267,3 @@ func SetSinceSting(e *entity.Entity, ticks int32) bool {
 	}
 	return ok
 }
-
-// --- what no file has, and stays when something else of a mob changes ----------------------------------------------------
-
-func (x *Bee) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Bee); ok {
-		x.stung = old.stung
-	}
-}
-
-func (x *Allay) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Allay); ok {
-		x.music, x.dances = old.music, old.dances
-	}
-}
-
-func (x *Guardian) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Guardian); ok {
-		x.aims, x.whom, x.turn, x.done, x.calm = old.aims, old.whom, old.turn, old.done, old.calm
-	}
-}
-
-func (x *Raider) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(interface{ raider() *Raider }); ok {
-		x.Dull = old.raider().Dull
-	}
-}

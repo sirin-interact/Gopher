@@ -34,12 +34,15 @@ func (x *plugin) Spawning(*entity.Entity, *tick.Level, entities.Reason) bool { r
 func (x *plugin) Hurting(*entity.Entity, *entities.Hit) bool                 { return x.answer() }
 func (x *plugin) Dying(*entity.Entity, *entities.Death) bool                 { return x.answer() }
 func (x *plugin) Picking(_, _ *entity.Entity, _ int32) bool                  { return x.answer() }
-func (x *plugin) Burning(_ *entity.Entity, ticks *int32) bool                { *ticks = 7; return x.answer() }
+func (x *plugin) Burning(_ *entity.Entity, ticks *int32, _ entities.Spark) bool {
+	*ticks = 7
+	return x.answer()
+}
 func (x *plugin) Touching(*entities.Player, *entity.Entity, entities.Touch) bool {
 	return x.answer()
 }
 func (x *plugin) Attacking(*entities.Player, *entity.Entity, bool) bool { return x.answer() }
-func (x *plugin) Respawning(*entities.Player, *entities.Place)          { x.answer() }
+func (x *plugin) Respawning(*entities.Player, *entities.Place, bool)    { x.answer() }
 
 func (x *plugin) Bending(_, _ *entity.Entity, _ *entities.BowShot) bool           { return x.answer() }
 func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool { return x.answer() }
@@ -168,15 +171,15 @@ func TestInteractions(t *testing.T) {
 func TestListenersPassOn(t *testing.T) {
 	s := noticing(t, nil, nil)
 	ticks := int32(1)
-	if s.Beings(&plugin{refuses: true}).Burning(nil, &ticks) || ticks != 7 {
+	if s.Beings(&plugin{refuses: true}).Burning(nil, &ticks, entities.Spark{}) || ticks != 7 {
 		t.Error("the listener of a plugin was left out")
 	}
 	asked := false
-	s.Beings(&plugin{do: func() { asked = true }}).Respawning(s.enter("Alice").Player, &entities.Place{})
+	s.Beings(&plugin{do: func() { asked = true }}).Respawning(s.enter("Alice").Player, &entities.Place{}, false)
 	if !asked {
 		t.Error("the listener of a plugin was not told of a respawn")
 	}
-	if !s.Beings(nil).Burning(nil, &ticks) || s.Ground(nil).Wants() != 0 {
+	if !s.Beings(nil).Burning(nil, &ticks, entities.Spark{}) || s.Ground(nil).Wants() != 0 {
 		t.Error("without a listener something is forbidden")
 	}
 }

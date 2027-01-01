@@ -44,7 +44,8 @@ type atlas struct {
 	mu     sync.Mutex // worlds are saved while others are made
 	worlds map[key.Key]*port.StoredWorld
 	open   map[key.Key]bool
-	late   []string // what came for a world after it was dropped
+	order  port.NewWorld // the last one
+	late   []string      // what came for a world after it was dropped
 	fail   error
 }
 
@@ -60,6 +61,7 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			Structures: w.Structures, BonusChest: w.BonusChest}
 		a.worlds[w.Key] = s
 	}
+	a.order = w
 	made := *s
 	made.Dimension = a.d.dimension(w.Kind)
 	made.Dimension.Key = w.Key
@@ -294,6 +296,68 @@ func TestAWorldComesAndGoes(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// TestDimensionsWithoutASpawnGetOne is about the folders of the vanilla server, whose level.dat has only the spawn of the first world.
+func TestDimensionsWithoutASpawnGetOne(t *testing.T) {
+	d, h := newDisk(testData()), &host{own: "greet"}
+	r := startWithHost(t, d, h, nil)
+	moves := hear[event.SpawnMoved](h, nil)
+	at, look := geom.BlockPos{X: 3, Y: 40, Z: -5}, geom.Rot{Yaw: 90}
+	var first geom.BlockPos
+	check := func(r *rig, when string) {
+		t.Helper()
+		nether := r.lands[1].level
+		if now, turned := (realm{r.Game}).Spawn(nether); now != at || turned != look || !(realm{r.Game}).About(nether).Begun {
+			t.Errorf("%s the spawn is at %v, %v", when, now, turned)
+		}
+		if now, _ := (realm{r.Game}).Spawn(r.main().level); now != first {
+			t.Errorf("%s the spawn of the first world is at %v, not at %v", when, now, first)
+		}
+	}
+	r.do(func() {
+		first, _ = realm{r.Game}.Spawn(r.main().level)
+		nether := r.lands[1].level
+		before, _ := realm{r.Game}.Spawn(nether)
+		for range 2 {
+			spawns{r.Game}.SetWorldSpawn(nether, at, look)
+			check(r, "after that")
+		}
+		if len(*moves) != 1 || placeOf((*moves)[0].Was) != before {
+			t.Errorf("the plugins have heard %+v", *moves)
+		}
+	})
+	r.stop(server.ExitOK)
+	r = start(t, d, nil)
+	r.do(func() { check(r, "after a restart") })
+}
+
+// On Paper 1.21.11 and 26.4.1 the Nether and the End have spawns of their own and not that of the first world.
+func TestNetherHasASpawnOfItsOwn(t *testing.T) {
+	d := newDisk(testData())
+	land := func(o *Options) { o.Terrain = &settler{guide{bedrock: stateOf(d.data, "minecraft:stone")}} }
+	r := start(t, d, land)
+	where := func() (at geom.BlockPos) {
+		r.do(func() {
+			nether := r.lands[1].level
+			at, _ = realm{r.Game}.Spawn(nether)
+			if at.Chunk() != (geom.ChunkPos{X: 40, Z: -3}) || !(realm{r.Game}).About(nether).Begun {
+				t.Errorf("the spawn is at %v", at)
+			}
+		})
+		return at
+	}
+	found := where()
+	r.stop(server.ExitOK)
+	r = start(t, d, land)
+	r.do(func() {
+		if r.lands[1].begins == nil {
+			t.Error("nobody has kept the spawn")
+		}
+	})
+	if at := where(); at != found {
+		t.Errorf("after a restart the spawn is at %v, before at %v", at, found)
+	}
 }
 
 // slowAtlas notes every file and takes its time for each.
@@ -745,6 +809,25 @@ func TestAWorldWhileAnotherIsMade(t *testing.T) {
 		}
 		if l := r.lands[3]; l.name != "Arena" || !l.byPlugin || r.lands[2].byPlugin {
 			t.Errorf("the plugin does not make the chunks of %s", l.name)
+		}
+	})
+}
+
+// TestTheStoreHearsWhoMakesTheLand, because no other server can go on with chunks that a plugin changes afterwards.
+func TestTheStoreHearsWhoMakesTheLand(t *testing.T) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = a })
+	r.do(func() {
+		for i, gen := range []string{stoneFloor, "plugin", "plugin;" + stoneFloor} {
+			name := fmt.Sprint("arena", i)
+			if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:" + name, Name: name, Gen: gen}); err != nil {
+				t.Fatal(err)
+			}
+			if a.order.Name != name || a.order.ByPlugin != (i > 0) {
+				t.Errorf("for %q the store hears %+v", gen, a.order)
+			}
 		}
 	})
 }

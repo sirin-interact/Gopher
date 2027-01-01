@@ -495,6 +495,47 @@ func TestLandForAScatteredCrowd(t *testing.T) {
 	})
 }
 
+// TestLandInHolesOfFinishedLand asks for chunks in places that are far from each other and have finished land all around, which the game reads
+// with all its blocks.
+func TestLandInHolesOfFinishedLand(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		const side, hole, holes = 24, 12, 24
+		dir, d := t.TempDir(), dimension(t, e.data, "minecraft:overworld")
+		saved := e.store(t, dir, nil)
+		h := e.helper(t, func(o *Options) { o.Heap = func() int64 { return 1 << 30 } })
+		e.open(t, h, dir)
+		around := slices.DeleteFunc(square(side), func(p geom.ChunkPos) bool { return p == geom.ChunkPos{X: hole, Z: hole} })
+		var images []*world.Image
+		e.generate(t, h, d, around, h.Parallel(), func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+		must(t, h.Close())
+		must(t, saved.Save(t.Context(), images))
+		must(t, saved.Close())
+		region := filepath.Join(e.folder(dir, d.Key), "region")
+		land, err := os.ReadFile(filepath.Join(region, "r.0.0.mca"))
+		must(t, err)
+		places := []geom.ChunkPos{{X: hole, Z: hole}}
+		for i := int32(2); len(places) < holes; i += 2 {
+			must(t, os.WriteFile(filepath.Join(region, fmt.Sprintf("r.%d.0.mca", i)), land, 0o644))
+			places = append(places, geom.ChunkPos{X: 32*i + hole, Z: hole})
+		}
+
+		var starts atomic.Int32
+		h = e.helper(t, func(o *Options) {
+			o.Threads, o.Heap, o.Log = 2, func() int64 { return 512 << 20 }, slog.New(slog.NewTextHandler(logTo{t}, nil))
+			o.Running = func(on bool) {
+				if on {
+					starts.Add(1)
+				}
+			}
+		})
+		e.open(t, h, dir)
+		e.generate(t, h, d, places, holes, func(c *world.Column, _ []*nbt.Compound) { c.Release() })
+		if starts.Load() != 1 {
+			t.Errorf("the helper ran %d times", starts.Load())
+		}
+	})
+}
+
 // keptIn lists the chunks of all region files below a folder.
 func keptIn(tb testing.TB, root string) map[geom.ChunkPos]bool {
 	tb.Helper()
@@ -536,6 +577,59 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 		must(t, h.Close())
 		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
 			t.Errorf("%d chunks are left, but not those that are needed", len(kept))
+		}
+	})
+}
+
+// TestBegunChunksGoOnInTheWorld makes the land beside begun chunks from the files of the world, and the same land from our own files.
+func TestBegunChunksGoOnInTheWorld(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		d, first, next := dimension(t, e.data, "minecraft:overworld"), square(3), []geom.ChunkPos{{X: 3, Z: 0}, {X: 3, Z: 1}, {X: 3, Z: 2}, {X: 1, Z: 3}}
+		grow := func(server string, places []geom.ChunkPos) (made []*world.Column, h *Helper, saved *anvil.Store) {
+			t.Helper()
+			level := filepath.Join(server, "world")
+			must(t, os.MkdirAll(level, 0o755))
+			saved = e.store(t, level, nil)
+			h = e.helper(t, func(o *Options) { o.Threads, o.Dir = alone, filepath.Join(server, "helper") })
+			e.open(t, h, level)
+			for _, p := range places {
+				c, _, err := h.Generate(t.Context(), d, p)
+				must(t, err)
+				t.Cleanup(c.Release)
+				must(t, saved.Save(t.Context(), []*world.Image{saved.Freeze(c, nil)}))
+				made = append(made, c)
+			}
+			must(t, h.Close())
+			must(t, saved.Close())
+			return made, h, saved
+		}
+		one, other := t.TempDir(), t.TempDir()
+		_, h, saved := grow(one, first)
+		must(t, os.CopyFS(other, os.DirFS(one)))
+		moved := 0
+		for name, from := range h.Begun() {
+			n, err := saved.Adopt(t.Context(), name, from)
+			must(t, err)
+			moved += n
+		}
+		if left := keptIn(t, filepath.Join(one, "helper")); moved == 0 || len(left) > 0 {
+			t.Errorf("%d chunks have moved, and %v are left", moved, left)
+		}
+		now := e.store(t, filepath.Join(one, "world"), nil)
+		for _, p := range next {
+			if c := load(t, now, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
+				t.Errorf("chunk %v is not begun in the world", p)
+			}
+		}
+		must(t, now.Close())
+		got, _, _ := grow(one, next)
+		want, _, _ := grow(other, next)
+		var sum difference
+		for i := range want {
+			sum.add(t, e, want[i], got[i])
+		}
+		if t.Logf("%+v", sum); !sum.tolerable() {
+			t.Error("not the same")
 		}
 	})
 }

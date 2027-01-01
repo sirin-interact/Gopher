@@ -327,6 +327,23 @@ final class StateChecks {
         same("minecraft:stone", ((Compound) items.getFirst()).string("id"));
     }
 
+    /** Another thread copies a state that nobody has looked at since its block was broken. */
+    public static void otherThreadsCopyNoOldItems() throws InterruptedException {
+        Block block = fresh(28, Material.BARREL);
+        inside(block, "{CustomName:'shop',Items:[{Slot:0b,id:'minecraft:diamond',count:5}]}");
+        Barrel kept = (Barrel) block.getState(false);
+        holds(inside(block).get("Items") != null, "there are items");
+        core.renumberInventories();
+        block.setType(Material.AIR);
+        elsewhere(() -> {
+            for (BlockState copy : List.of(kept.copy(), kept.copy(block.getLocation()))) {
+                same(null, BlockStates.tileOf(copy).get("Items"));
+                same("shop", BlockStates.tileOf(copy).get("CustomName"));
+            }
+        });
+        same(null, BlockStates.tileOf(kept).get("Items"));
+    }
+
     public static void lecternsHaveOnlySoManyPages() {
         needsPack();
         Block block = fresh(25, Material.LECTERN);

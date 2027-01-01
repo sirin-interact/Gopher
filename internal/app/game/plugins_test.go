@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -17,11 +18,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -682,6 +685,61 @@ func TestPluginsChangeBlocks(t *testing.T) {
 	})
 }
 
+// TestPluginsKeepChestsOfChunksThatLeave has a plugin that holds the inventory of a chest all the time.
+func TestPluginsKeepChestsOfChunksThatLeave(t *testing.T) {
+	d := newDisk(testData())
+	r, _ := startWithPlugins(t, d)
+	at, glass := geom.BlockPos{X: 404, Y: 4, Z: 4}, itemOf(d.data, "minecraft:glass")
+	inside := func(what string, id int32, want ...int32) {
+		t.Helper()
+		all, err := r.API().Core().InvAll(id)
+		var got []int32
+		for _, s := range all {
+			if !s.Empty() {
+				got = append(got, s.Count)
+			}
+		}
+		if !slices.Equal(got, want) || err != nil {
+			t.Errorf("%s the plugin sees %v, %v", what, got, err)
+		}
+	}
+	var id int32
+	r.do(func() {
+		core := r.API().Core()
+		if _, err := core.BlockSet(0, at, stateOf(d.data, "minecraft:chest"), true); err != nil {
+			t.Fatal(err)
+		}
+		id, _ = core.BlockInventory(0, at, true)
+		if err := core.InvSet(id, 3, item.Stack{Item: glass, Count: 7}); err != nil {
+			t.Error(err)
+		}
+		if gone, err := core.WorldChunk(0, at.X>>4, at.Z>>4, false); !gone || err != nil {
+			t.Fatalf("the chunk goes: %t, %v", gone, err)
+		}
+	})
+	r.until("the end of the chunk", func() bool { return !r.hasChunk(at.Chunk()) })
+	r.do(func() {
+		core := r.API().Core()
+		inside("without the chunk", id, 7)
+		if err := core.InvSet(id, 5, item.Stack{Item: glass, Count: 2}); err != nil {
+			t.Error(err)
+		}
+		inside("with the chunk", id, 7, 2)
+		if saved := r.blocks.Saved(r.main().level, at); saved == nil {
+			t.Error("the chest has not come back")
+		} else if list, _ := saved.List("Items"); list.Len() != 2 {
+			t.Errorf("the chest is saved as %v", nbt.Format(saved))
+		}
+		if now, err := core.BlockInventory(0, at, true); now != id || err != nil {
+			t.Errorf("the inventory %d has become %d, %v", id, now, err)
+		}
+		if ok, err := core.BlockBreakNaturally(0, at, item.Stack{}, true); !ok || err != nil {
+			t.Errorf("the chest breaks: %t, %v", ok, err)
+		}
+		inside("once it is broken", id)
+	})
+}
+
 func TestPluginsUseBlocksAndLoot(t *testing.T) {
 	d := newDisk(testData())
 	r, _ := startWithPlugins(t, d)
@@ -902,19 +960,55 @@ func testPrivateSky(t *testing.T, data *registry.Data, clock registry.ID) {
 	}
 }
 
-// People can sleep from a darkness of 4 on.
+// People can sleep from a darkness of 4 on, and monsters come. The hours are those of the day in the data files.
 func TestDarkness(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
 	for _, c := range []struct {
 		time      int64
 		wet, dark float32
 		want      uint8
-	}{{6000, 0, 0, 0}, {18000, 0, 0, 11}, {24000 + 6000, 0, 0, 0}, {-6000, 0, 0, 11}, {6000, 1, 0, 3}, {6000, 1, 1, 5}, {1000, 0, 0, 0},
-		{12540, 0, 0, 3}, {12541, 0, 0, 4}, {12008, 1, 0, 3}, {12009, 1, 0, 4},
+	}{{6000, 0, 0, 0}, {18000, 0, 0, 11}, {24000 + 6000, 0, 0, 0}, {-6000, 0, 0, 11}, {6000, 1, 0, 3}, {6000, 1, 1, 5}, {1000, 0, 0, 0}, {6000, 0.5, 0.5, 2}, {6000, 0, 1, 0},
+		{12522, 0, 0, 3}, {12523, 0, 0, 4}, {13669, 0, 0, 10}, {13670, 0, 0, 11}, {23477, 0, 0, 4}, {23478, 0, 0, 3}, {12001, 1, 0, 3}, {12002, 1, 0, 4},
 	} {
-		if got := darknessAt(c.time, c.wet, c.dark); got != c.want {
+		var got uint8
+		r.do(func() {
+			l := r.main()
+			was, sky := l.clocks[0].Ticks, l.sky
+			l.clocks[0].Ticks, l.sky.wet, l.sky.dark = c.time, c.wet, c.dark
+			got = r.darkness(l.level)
+			l.clocks[0].Ticks, l.sky = was, sky
+		})
+		if got != c.want {
 			t.Errorf("at %d with %v rain and %v thunder: %d, want %d", c.time, c.wet, c.dark, got, c.want)
 		}
 	}
+}
+
+type spotIn struct {
+	loot.World
+	level *tick.Level
+}
+
+func (s spotIn) Place() *tick.Level { return s.level }
+
+// Conditions of datapacks hear of rain as far as it has come.
+func TestAttributesInTheRain(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	r.do(func() {
+		l := r.main()
+		l.clocks[0].Ticks = 6000
+		for _, c := range []struct {
+			wet   float32
+			light float64
+			bees  bool
+		}{{0, 15, false}, {0.36, 13.7625, true}, {1, 11.5625, true}} {
+			l.sky.wet = c.wet
+			about := func(name key.Key) any { return facts{r.Game}.Attribute(spotIn{level: l.level}, geom.Vec3{Y: 64}, name) }
+			if light, _ := about("minecraft:gameplay/sky_light_level").(float64); math.Abs(light-c.light) > 0.00001 || about("minecraft:gameplay/bees_stay_in_hive") != c.bees {
+				t.Errorf("with %v rain: light %v, bees stay inside: %v", c.wet, light, about("minecraft:gameplay/bees_stay_in_hive"))
+			}
+		}
+	})
 }
 
 func TestEffects(t *testing.T) {

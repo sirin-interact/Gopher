@@ -56,6 +56,7 @@ type link struct {
 	side      *buf.Frame    // injected since the last flush
 	ready     buffers       // complete ticks, waiting until the link is no longer busy
 	unsent    int           // bytes of the buffer that is being written
+	overdue   int           // what the network counts of them
 	busy      bool          // one goroutine encrypts and writes, all others only add to ready
 	usual     int           // size of the last tick
 	chat      int32         // index of the next chat message
@@ -441,6 +442,7 @@ func (l *link) shut(cause error, withTick bool) {
 		return
 	}
 	l.phase, l.cause = closing, cause
+	l.owe(0)
 	l.beats.Stop()
 	l.takeSide()
 	if withTick {
@@ -483,6 +485,7 @@ func (l *link) drop(cause error) {
 		l.cause = cause
 	}
 	l.phase = closed
+	l.owe(0)
 	l.beats.Stop()
 	l.tick.release()
 	l.ready.release()
