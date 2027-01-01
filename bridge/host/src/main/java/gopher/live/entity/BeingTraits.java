@@ -9,6 +9,7 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import io.papermc.paper.entity.LookAnchor;
 import java.util.Collection;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
@@ -192,6 +193,10 @@ public final class BeingTraits {
         public static void setRiptiding(HostEntity self, boolean spins) {
             int others = self.integer(LIVING_FLAGS, 0) & ~SPINS;
             self.field(LIVING_FLAGS, (byte) (spins ? others | SPINS : others));
+        }
+
+        public static Set<UUID> getCollidableExemptions(HostEntity self) {
+            return new Exemptions(self);
         }
 
         public static boolean canBreatheUnderwater(HostEntity self) {

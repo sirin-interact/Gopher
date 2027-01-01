@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
@@ -9,6 +10,8 @@ import static gopher.value.Check.same;
 import gopher.live.entity.HostEntity;
 import gopher.value.nbt.Compound;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.entity.Armadillo;
 import org.bukkit.entity.Bat;
@@ -81,6 +84,26 @@ final class HerdChecks {
         holds(!trader.canDrinkMilk() && trader.canDrinkPotion(), "no milk");
         trader.setCanDrinkPotion(false);
         holds(!trader.canDrinkPotion(), "no potions");
+    }
+
+    /** The set is never a copy, so that changes reach the core. */
+    public static void beingsExemptOthersFromCollisions() {
+        UUID alice = player("Alice").getUniqueId();
+        Pig pig = world().spawn(place(), Pig.class);
+        Set<UUID> exempt = pig.getCollidableExemptions();
+        holds(exempt.isEmpty() && !exempt.contains(alice), "nobody");
+        for (Runnable order : List.<Runnable>of(() -> exempt.add(alice), () -> exempt.remove(alice))) {
+            List<Integer> calls = core.record();
+            order.run();
+            holds(calls.contains(ENTITY_ORDER), "the core hears of it");
+        }
+        ((HostEntity) pig).field("exempt", new int[] {1, 2, 3, 4, 0, 0, 0, 5});
+        same(Set.of(new UUID(0x1_0000_0002L, 0x3_0000_0004L), new UUID(0, 5)), exempt);
+        holds(exempt.contains(new UUID(0, 5)), "the second one");
+        List<Integer> calls = core.record();
+        exempt.clear();
+        same(2L, calls.stream().filter(op -> op == ENTITY_ORDER).count());
+        holds(player("Alice").getCollidableExemptions().isEmpty(), "players have them, too");
     }
 
     public static void villagersHealInTheirTime() {

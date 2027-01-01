@@ -229,7 +229,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
 		now.hurtBy, now.hurtAt = was.hurtBy, was.hurtAt
 		now.fight, now.clung, now.fluids = was.fight, was.clung, was.fluids
-		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
+		now.Aloof, now.excepted, now.Lungs, now.Shock = was.Aloof, was.excepted, was.Lungs, was.Shock
 		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {

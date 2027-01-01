@@ -412,7 +412,7 @@ func (r *room) stops(by, o *entity.Entity) (geom.AABB, bool) {
 		return box, (by == nil || !r.together(by, o)) && isFirm(o)
 	}
 	ship := isVessel(o)
-	if r.together(by, o) || !ship && !pushes(o) && !isFirm(o) {
+	if r.together(by, o) || !ship && !isFirm(o) && (!pushes(o) || parted(by, o)) {
 		return box, false
 	}
 	// All move at once here, but older vessels first in the game: they are where they will be. Others may make room.

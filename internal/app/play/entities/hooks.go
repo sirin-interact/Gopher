@@ -341,7 +341,9 @@ func (s *Entities) emit(e *entity.Entity, name string) {
 }
 
 // apart reports whether a being and others go through each other.
-func (m *Mob) apart() bool { return m.Aloof || m.kind != nil && m.kind.eludes }
+func (m *Mob) apart() bool {
+	return m.Aloof && len(m.excepted) == 0 || m.kind != nil && m.kind.eludes
+}
 
 // keeper is the Nature of a being that holds something besides its gear and its bag.
 type keeper interface {
