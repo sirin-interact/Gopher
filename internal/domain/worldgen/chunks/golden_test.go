@@ -48,7 +48,6 @@ func data(tb testing.TB) *registry.Data {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	packs.LoadOrStore(version, d)
 	return d
 }
 

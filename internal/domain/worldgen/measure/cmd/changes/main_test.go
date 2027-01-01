@@ -17,7 +17,7 @@ func TestKindOfName(t *testing.T) {
 		{"nether-delta_feature-2.bin", "nether-delta_feature"},
 		{"overworld-large_speleothem-3.bin", "overworld-large_speleothem"},
 		{"overworld-ore-12.bin", "overworld-ore"},
-		{`f\overworld-ore-0.bin`, "overworld-ore"},
+		{filepath.Join("f", "overworld-ore-0.bin"), "overworld-ore"},
 	} {
 		got, ok := kindOfName(c.file)
 		if !ok || got != c.kind {
