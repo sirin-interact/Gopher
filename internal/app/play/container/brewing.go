@@ -54,6 +54,11 @@ func NewBrewing(r *recipe.Book) *Brewing {
 }
 
 func (b *Brewing) Tick() Brewed {
+	return b.TickHeated(nil)
+}
+
+// TickHeated uses the worker's results only while all slots still match.
+func (b *Brewing) TickHeated(h *Heat) Brewed {
 	if rev := b.book.Rev(); b.recipes != rev {
 		b.recipes, b.idle, b.checked = rev, 0, 0
 	}
@@ -77,6 +82,11 @@ func (b *Brewing) Tick() Brewed {
 			}
 		}
 	}
+	if h.valid(b.book, b.Slots) && h.brewing {
+		b.checked, b.can = h.revision, h.can
+	} else {
+		h = nil
+	}
 	reagent, can := b.Slots.Get(brewReagent), b.brewable()
 	switch {
 	case b.left > 0:
@@ -84,7 +94,7 @@ func (b *Brewing) Tick() Brewed {
 		if !can || reagent.Item != b.reagent {
 			b.left = 0
 		} else if b.left == 0 {
-			out.Spill, out.Done = b.finish(reagent)
+			out.Spill, out.Done = b.finish(reagent, h)
 		}
 	case can && b.fuel > 0:
 		b.fuel--
@@ -129,12 +139,16 @@ func (b *Brewing) brewable() bool {
 // lastLeaves is the first protocol, that of 26.3, in which the last dragon's breath of a stack leaves its bottle behind.
 const lastLeaves = 777
 
-func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
+func (b *Brewing) finish(reagent item.Stack, h *Heat) (spill item.Stack, done bool) {
 	var made [bottles]item.Stack
-	for i := range made {
-		made[i] = b.Slots.Get(i)
-		if x, ok := b.book.Brew(made[i], reagent); ok {
-			made[i] = x
+	if h != nil {
+		made = h.made
+	} else {
+		for i := range made {
+			made[i] = b.Slots.Get(i)
+			if x, ok := b.book.Brew(made[i], reagent); ok {
+				made[i] = x
+			}
 		}
 	}
 	if b.Listener != nil {

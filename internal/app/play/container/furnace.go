@@ -89,6 +89,11 @@ func (f *Furnace) Burning() bool { return f.lit > 0 }
 
 // Tick cooks for one tick and reports whether there was anything to do.
 func (f *Furnace) Tick() bool {
+	return f.TickHeated(nil)
+}
+
+// TickHeated uses a worker's recipe only if the input and book still match.
+func (f *Furnace) TickHeated(h *Heat) bool {
 	if rev := f.book.Rev(); f.recipes != rev {
 		f.recipes, f.idle = rev, 0
 	}
@@ -97,7 +102,12 @@ func (f *Furnace) Tick() bool {
 	}
 	f.lit, f.retry = max(f.lit-1, 0), false
 	in := f.Slots.Get(furnaceInput)
-	r := f.book.Cook(f.at, in)
+	var r *recipe.Cooking
+	if h.valid(f.book, f.Slots) && !h.brewing && h.at == f.at {
+		r = h.cooking
+	} else {
+		r = f.book.Cook(f.at, in)
+	}
 	if !item.Same(in, f.input) {
 		f.input, f.done, f.needed = in, 0, f.ticks(r)
 	} else if f.needed == 0 && r != nil { // saved without it
