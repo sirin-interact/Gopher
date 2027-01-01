@@ -254,7 +254,13 @@ func (l *level) search() int {
 			l.hit(c)
 		}
 		for _, c := range l.loud {
+<<<<<<< origin/main
 			l.hit(c)
+=======
+			if l.cells[c.pos] == c { // or it was dropped in the tick in which a plugin sent the event
+				l.hit(c)
+			}
+>>>>>>> HEAD
 		}
 		n = 0
 	}

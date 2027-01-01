@@ -1532,3 +1532,33 @@ func TestSomebodyDecidesWhoSeesAnEntity(t *testing.T) {
 	r.step()
 	r.checkEmpty()
 }
+
+// Calls of plugins come between the steps, too, also for a chunk that everybody has just left.
+func TestEventInAChunkThatIsDropped(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.index(r.addLevel(1))
+	r.loadAround(l, 20)
+	c := r.join(l, 0, 0, 6)
+	r.settled()
+	r.moveTo(l, c.body, 200, 0)
+	c.SetView(2) // so that there are fewer chunks than before
+	r.tick.Number++
+	for i, s := range r.steps {
+		if n := s.items(&r.tick); n > 0 {
+			r.pool.Do(n, r.pool.Workers(), s.run)
+		}
+		if i == 0 {
+			for z := int32(-3); z <= 3; z++ {
+				for x := int32(-3); x <= 3; x++ {
+					r.Chunk(l, geom.ChunkPos{X: x, Z: z}, &out.BlockEvent{})
+				}
+			}
+		}
+	}
+	c.read()
+	r.step()
+	c.check()
+	r.leave(c)
+	r.step()
+	r.checkEmpty()
+}
