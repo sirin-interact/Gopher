@@ -24,10 +24,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 )
 
-// most is how many chunks one world keeps in its Land, finished and unfinished together. A chunk of the overworld takes about
-// 400 kB, so this holds about 240 MB of one world while it is made. The Land keeps a little more of its own before it drops
-// the oldest.
-const most = 600
+// most is how many unfinished chunks one world keeps in its Land. Around a player who sees 32 chunks far there are about 1000, and with fewer than that many are made
+// again and again. Most of them are packed and take 45 kB, so this is at most 110 MB of a world that many players explore, and 30 MB for one of them.
+const most = 2000
 
 // Archive knows the chunks that are there already.
 type Archive interface {

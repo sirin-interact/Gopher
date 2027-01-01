@@ -5,7 +5,9 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,5 +191,159 @@ func BenchmarkLand(b *testing.B) {
 			b.Fatal(err)
 		}
 		n++
+	}
+}
+
+// ring returns the i-th chunk of a walk outwards from 0 0, as chunks come around a player.
+func ring(i int32) (x, z int32) {
+	r := int32(0)
+	for i >= (2*r+1)*(2*r+1) {
+		r++
+	}
+	if r == 0 {
+		return 0, 0
+	}
+	i -= (2*r - 1) * (2*r - 1)
+	side, at := i/(2*r), i%(2*r)
+	switch side {
+	case 0:
+		return -r + at, -r
+	case 1:
+		return r, -r + at
+	case 2:
+		return r - at, r
+	}
+	return -r, r - at
+}
+
+// TestLandPacks walks outwards, so that most chunks are packed and taken back several times before they are finished, and compares them with those of a land
+// that asks for each by itself. New blocks go into memory that others had before, so this shows also that the ground leaves nothing of them.
+func TestLandPacks(t *testing.T) {
+	for _, dimension := range []string{"overworld", "nether", "end"} {
+		t.Run(dimension, func(t *testing.T) {
+			t.Parallel()
+			o := options(t, dimension, "")
+			o.Structures = setsOf(t, "")
+			g, err := chunks.New(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const n = 21 * 21
+			walk := g.NewLand(2000)
+			var got [n][]feature.State
+			for i := range int32(n) {
+				x, z := ring(i)
+				got[i] = states(t, walk, x+100, z-70)
+			}
+			ready, away, bytes := walk.Packed()
+			if ready > 90 || away < 400 {
+				t.Errorf("%d chunks are ready and %d packed", ready, away)
+			}
+			t.Logf("%d chunks are ready, %d packed with %d bytes each", ready, away, bytes/max(away, 1))
+			for i := range int32(n) { // all of them again, out of what was packed
+				x, z := ring(i)
+				if !slices.Equal(states(t, walk, x+100, z-70), got[i]) {
+					t.Fatalf("chunk %d %d comes back as another one", x+100, z-70)
+				}
+			}
+			walk.Trim(0)
+			if ready, away, _ = walk.Packed(); ready+away != 0 {
+				t.Errorf("%d chunks are left", ready+away)
+			}
+			again := g.NewLand(2000) // the same order in new memory, without ever packing one: a land for each ring of the walk is too slow
+			again.KeepReady()
+			for i := range int32(n) {
+				x, z := ring(i)
+				if !slices.Equal(states(t, again, x+100, z-70), got[i]) {
+					t.Fatalf("chunk %d %d is another one when nothing is packed", x+100, z-70)
+				}
+			}
+		})
+	}
+}
+
+// TestLandMakesEachOnce walks far outwards with many goroutines. As long as there is room for the unfinished chunks at the edge, and even though there is none for all of
+// them, each ground is made once.
+func TestLandMakesEachOnce(t *testing.T) {
+	l := landOf(t, 500)
+	const n = 45 * 45
+	var next atomic.Int32
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() {
+			for i := next.Add(1) - 1; i < n; i = next.Add(1) - 1 {
+				x, z := ring(i)
+				if err := l.Chunk(context.Background(), x, z, func(*feature.Chunk) error { return nil }); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	all.Wait()
+	if got, want := l.Made(), 49*49; got != want {
+		t.Errorf("%d grounds for %d chunks, want %d", got, n, want)
+	}
+	if ready, away, _ := l.Packed(); ready+away > 900 {
+		t.Errorf("%d chunks are still there", ready+away)
+	}
+}
+
+// BenchmarkLandWhole makes everything of the overworld in the order in which a player gets it.
+func BenchmarkLandWhole(b *testing.B) {
+	o := options(b, "overworld", "")
+	o.Structures = setsOf(b, "")
+	g, err := chunks.New(o)
+	if err != nil {
+		b.Fatal(err)
+	}
+	l := g.NewLand(600)
+	for i := range int32(200) {
+		x, z := ring(i)
+		states(b, l, x, z)
+	}
+	b.ReportAllocs()
+	i := int32(200)
+	for b.Loop() {
+		x, z := ring(i)
+		if err := l.Chunk(context.Background(), x, z, func(*feature.Chunk) error { return nil }); err != nil {
+			b.Fatal(err)
+		}
+		i++
+	}
+}
+
+// BenchmarkLandTogether is BenchmarkLandWhole with several goroutines that take the next chunk each, as the workers of the server do.
+func BenchmarkLandTogether(b *testing.B) {
+	o := options(b, "overworld", "")
+	o.Structures = setsOf(b, "")
+	g, err := chunks.New(o)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, workers := range []int{1, 2, 4} {
+		b.Run(strconv.Itoa(workers), func(b *testing.B) {
+			l := g.NewLand(600)
+			for i := range int32(200) {
+				x, z := ring(i)
+				states(b, l, x, z)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			var next atomic.Int32
+			var all sync.WaitGroup
+			for range workers {
+				all.Go(func() {
+					for i := next.Add(1); int(i) <= b.N; i = next.Add(1) {
+						x, z := ring(199 + i)
+						if err := l.Chunk(context.Background(), x, z, func(*feature.Chunk) error { return nil }); err != nil {
+							b.Error(err)
+							return
+						}
+					}
+				})
+			}
+			all.Wait()
+		})
 	}
 }

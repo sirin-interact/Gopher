@@ -51,6 +51,8 @@ func (d *Dimension) plainBiomes(b uint16) []uint16 {
 
 // Maker makes one chunk after the other. It belongs to one goroutine at a time.
 type Maker struct {
+	Lend func() []uint16 // where the memory for the blocks of a chunk comes from, which may hold anything. Without it, it is new each time
+
 	d       *Dimension
 	context density.Context
 	ground  *density.Blocks
@@ -89,26 +91,31 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	return m, err
 }
 
+func (m *Maker) lend() []uint16 {
+	if m.Lend != nil {
+		return m.Lend()
+	}
+	return make([]uint16, m.d.Height<<8)
+}
+
 // Make returns the ground of a chunk. beard is what structures change about it, or nil.
 func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	d := m.d
-	g := &Ground{States: make([]uint16, d.Height<<8)}
+	g := &Ground{States: m.lend()}
 	m.context.Reset()
 	m.context.Beard = beard
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
 	if b, one := climate.Plain(d.Height, m.cells); one {
 		g.Biomes, g.Plain = d.plainBiomes(b), true
 	} else {
-		g.Biomes = make([]uint16, d.Height<<8)
+		g.Biomes = m.lend()
 		m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
 	}
 
 	size := int(d.Top-d.Bottom) << 8
 	blocks := g.States[:size]
-	if d.Air != 0 { // stone fills every block that has ground, so only what is above it stays air
-		for i := size; i < len(g.States); i++ {
-			g.States[i] = d.Air
-		}
+	if size < len(g.States) {
+		climate.Fill(g.States[size:], d.Air) // above everything that stone fills
 	}
 	m.stone(cx, cz, blocks)
 	m.levels(cx, cz)
@@ -150,15 +157,10 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 	}
 	m.top = ground * g.Y
 	for y := ground * g.Y; y < v.SY; y++ {
-		if s := m.open[y]; s != d.Air {
+		if m.open[y] != d.Air {
 			m.top = y + 1
 		}
-		if s := m.open[y]; s != 0 { // which is what new blocks are
-			layer := blocks[y<<8:][:256]
-			for i := range layer {
-				layer[i] = s
-			}
-		}
+		climate.Fill(blocks[y<<8:][:256], m.open[y])
 	}
 	g.BeginBelow(&m.context, v, min((ground+3)&^3, all)) // rounded up, so that more neighbours can use the same corners
 	stone := d.rules.stone
