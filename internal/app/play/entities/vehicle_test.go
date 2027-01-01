@@ -474,3 +474,20 @@ func TestUsedUpBeforeAnybodyHears(t *testing.T) {
 		})
 	}
 }
+
+func TestWhereBoatsAre(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.blocks.Fill(8, 60, 8, 16, 63, 16, "water")
+	field, lake, sky := b.launch("oak_boat", 0.5, 64, 0.5), b.launch("oak_boat", 12.5, 64, 12.5), b.launch("oak_boat", -8.5, 200, -8.5)
+	equal(t, "at first", StatusOf(field), "NOT_IN_WORLD")
+	b.pass(30)
+	equal(t, "on the grass", StatusOf(field), "ON_LAND")
+	equal(t, "on a lake", StatusOf(lake), "IN_WATER")
+	equal(t, "high above", StatusOf(sky), "IN_AIR")
+	cow, _ := b.put("cow", 0.5, 64, 8.5)
+	equal(t, "a cow", StatusOf(cow), "")
+	ahead, behind := CaravanOf(&entity.Entity{Logic: &Mob{Nature: &Llama{ahead: 3, behind: 5}}})
+	equal(t, "a caravan", [2]entity.ID{ahead, behind}, [2]entity.ID{3, 5})
+	ahead, behind = CaravanOf(cow)
+	equal(t, "a cow in a caravan", [2]entity.ID{ahead, behind}, [2]entity.ID{})
+}

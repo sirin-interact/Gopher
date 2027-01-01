@@ -84,7 +84,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
 // pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, host (as they typed it), transferred, clientViewDistance, idle (ticks), anvilText,
-// keys (as in PlayerInput) and client (what is in ClientSettings), and take healthScale
+// keys (as in PlayerInput), client (what is in ClientSettings) and mods (the properties of each mod of the client, which guests have, too), and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. friction and inPeace (whether a mob vanishes in peaceful worlds, as leavesPeace then says) take 0 for what the game does, 1 for
 // never and 2 for always. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
@@ -108,6 +108,9 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
 // (1 keeps the server from pausing), until the server stops.
+// world.get also has fluid:x,y,z with the id, type, level, source, falling, height and flow of the fluid there, and fluid:x,y,z,id for what another one
+// would be like in that block. Entities can be asked for pushed (IGNORE or BREAK when a piston does not move them), afloat (where a boat is) and
+// caravan (the llamas ahead and behind).
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), both have forced:x,z (0 or 1), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when

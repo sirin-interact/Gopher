@@ -27,6 +27,7 @@ type Player struct {
 	link    port.Link
 	profile port.Profile
 	brand   string
+	mods    []port.Mod
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
@@ -85,6 +86,7 @@ func (p *Player) Level() *tick.Level      { return p.level }
 func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
+func (p *Player) Mods() []port.Mod        { return p.mods }
 
 // Channels are those of plugins that the client listens to. Nobody may change the result.
 func (p *Player) Channels() []string { return p.channels }

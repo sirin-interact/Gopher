@@ -257,6 +257,42 @@ func TestItemsOfDatapacks(t *testing.T) {
 	})
 }
 
+// What is copied goes where /data modify would put it, but only lists are appended to and only compounds are merged with.
+func TestCopiesOfData(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		l := tables(t, d)
+		custom := l.items.ID("minecraft:data_component_type", "minecraft:custom_data")
+		read := func(text string) *nbt.Compound {
+			v, err := nbt.Parse(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v.(*nbt.Compound)
+		}
+		x := &Context{Rand: newRand(), BlockData: func() *nbt.Compound { return read(`{t:"x",c:{d:1},l:[8,9]}`) }}
+		for _, v := range []struct{ data, from, how, to, want string }{
+			{`{a:[1]}`, "t", "replace", "a[{c:1}]", `{a:[1]}`}, {`{a:[]}`, "t", "replace", "a[{c:1}]", `{a:["x"]}`}, {`{a:5}`, "c", "replace", "{}", `{a:5}`},
+			{`{a:[1]}`, "l[]", "append", "a", `{a:[1,8,9]}`}, {`{a:[I;1]}`, "t", "append", "a", `{a:[I;1]}`}, {`{a:5}`, "t", "append", "a", `{a:5}`}, {`{a:{b:1}}`, "t", "append", "a", `{a:{b:1}}`}, {`{}`, "t", "append", "a", `{a:["x"]}`},
+			{`{a:{b:1}}`, "c", "merge", "a", `{a:{b:1,d:1}}`}, {`{a:[1]}`, "c", "merge", "a", `{a:[1]}`}, {`{}`, "t", "merge", "a", `{a:{}}`}, {`{a:5}`, "c", "merge", "{}", `{a:5,d:1}`}, {`{}`, "t", "merge", "a{b:1}[]", `{a:{b:1}}`},
+			{`{}`, "t", "replace", "a{b:1}", "nothing"}, {`{}`, "none", "replace", "a", `{}`},
+		} {
+			f := l.copyData(parse(t, `{"source":"block_entity","ops":[{"source":"`+v.from+`","target":"`+v.to+`","op":"`+v.how+`"}]}`))
+			got := "nothing"
+			if data, has := l.items.Get(f(x, l.items.With(l.stack("stick", 1), custom, read(v.data))), custom); has {
+				got = nbt.Format(data)
+			}
+			if got != v.want {
+				t.Errorf("%s %s to %s of %s: %s, want %s", v.how, v.from, v.to, v.data, got, v.want)
+			}
+		}
+		for _, bare := range []item.Stack{l.stack("stick", 1), l.items.With(l.stack("stick", 1), custom, nbt.NewCompound())} {
+			if data, has := l.items.Get(l.mergeData(nbt.NewCompound())(x, bare), custom); has {
+				t.Errorf("no data set to no data: %v", data)
+			}
+		}
+	})
+}
+
 func TestConditionsOfDatapacks(t *testing.T) {
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
 		l := tables(t, d)

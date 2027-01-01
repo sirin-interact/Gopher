@@ -22,7 +22,11 @@ func TestAdventurersOfEveryVersion(t *testing.T) {
 			return strings.Contains(r.run("execute if block "+place(dx, dy, dz)+" minecraft:"+name), "passed")
 		}
 		click := func(dx, dy, dz int32, side geom.Face) {
-			a.push(in.UseOn{Pos: geom.BlockPos{X: at.X + dx, Y: at.Y + dy, Z: at.Z + dz}, Face: side, Cursor: [3]float32{0.5, 0.5, 0.5}})
+			cursor := [3]float32{0.5, 0.5, 0.5}
+			if side == geom.Up {
+				cursor[1] = 1
+			}
+			a.push(in.UseOn{Pos: geom.BlockPos{X: at.X + dx, Y: at.Y + dy, Z: at.Z + dz}, Face: side, Cursor: cursor})
 			a.settle()
 		}
 		hold := func(what string) {

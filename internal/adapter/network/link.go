@@ -52,9 +52,9 @@ type link struct {
 	mu        sync.Mutex
 	phase     phase
 	cause     error
-	tick      *buf.Frame    // queued since the last flush
+	tick      buffers       // queued since the last flush
 	side      *buf.Frame    // injected since the last flush
-	ready     *buf.Frame    // complete ticks, waiting until the link is no longer busy
+	ready     buffers       // complete ticks, waiting until the link is no longer busy
 	unsent    int           // bytes of the buffer that is being written
 	busy      bool          // one goroutine encrypts and writes, all others only add to ready
 	usual     int           // size of the last tick
@@ -73,6 +73,8 @@ type link struct {
 	away      bool          // it did, and the login has the connection
 
 	// only for the goroutine that made the link busy
+	next    *link // in the queue of claimed links
+	sending buffers
 	encrypt *crypt.CFB8
 	output  []byte
 	sent    int
@@ -141,14 +143,19 @@ func (l *link) Trail() (passed func() bool) {
 func (l *link) ID() uint32             { return l.id }
 func (l *link) Remote() netip.AddrPort { return l.remote }
 
-// Queue copies the frame, so the caller may release it at once.
+// Queue copies the bytes. Some callers reuse the frame immediately.
 func (l *link) Queue(f *buf.Frame) { l.QueueOwn(f.B) }
+
+// QueueShared can retain the frame until the last byte has been encrypted.
+func (l *link) QueueShared(f *buf.Frame) { l.queue(f.B, f) }
+
+func (l *link) scatter() bool { return l.encrypt != nil && l.tunnel == nil }
 
 // QueueChunk preserves the frame identity before the tick buffer flattens
 // it. Only bypass gathering for an eager tunnel with no earlier work.
 func (l *link) QueueChunk(f *buf.Frame, raw []byte) {
 	if l.tunnel == nil {
-		l.Queue(f)
+		l.QueueShared(f)
 		return
 	}
 	l.mu.Lock()
@@ -156,7 +163,7 @@ func (l *link) QueueChunk(f *buf.Frame, raw []byte) {
 		l.mu.Unlock()
 		return
 	}
-	if l.begun && !l.busy && l.tick == nil && l.side == nil && l.ready == nil && l.tunnel.Eager() {
+	if l.begun && !l.busy && l.tick.size() == 0 && l.side == nil && l.ready.size() == 0 && l.tunnel.Eager() {
 		if chunks, ok := l.tunnel.(interface {
 			QueueChunk(*buf.Frame, []byte) error
 		}); ok {
@@ -167,12 +174,14 @@ func (l *link) QueueChunk(f *buf.Frame, raw []byte) {
 			return
 		}
 	}
-	l.reserve(len(f.B))
-	l.tick.B = append(l.tick.B, f.B...)
+	tail := l.reserve(len(f.B))
+	tail.B = append(tail.B, f.B...)
 	l.unlock()
 }
 
-func (l *link) QueueOwn(frame []byte) {
+func (l *link) QueueOwn(frame []byte) { l.queue(frame, nil) }
+
+func (l *link) queue(frame []byte, f *buf.Frame) {
 	l.mu.Lock()
 	defer l.unlock()
 	if !l.takes(len(frame)) {
@@ -182,8 +191,13 @@ func (l *link) QueueOwn(frame []byte) {
 		l.switching = true
 		l.schedule(maxUnanswered * l.beatInterval)
 	}
-	l.reserve(len(frame))
-	l.tick.B = append(l.tick.B, frame...)
+	// Some callers wrap borrowed bytes in a frame without a reference.
+	if f != nil && l.scatter() && l.tick.fits(1) && f.Refs.Load() > 0 {
+		l.tick.share(f)
+		return
+	}
+	tail := l.reserve(len(frame))
+	tail.B = append(tail.B, frame...)
 }
 
 func (l *link) QueueChat(f *buf.Frame, proof *signed.Message) {
@@ -197,7 +211,7 @@ func (l *link) QueueChat(f *buf.Frame, proof *signed.Message) {
 	if !l.takes(message.size()) {
 		return
 	}
-	l.reserve(message.size())
+	tail := l.reserve(message.size())
 	var space [64]byte
 	var seen []byte
 	if proof != nil {
@@ -207,7 +221,7 @@ func (l *link) QueueChat(f *buf.Frame, proof *signed.Message) {
 		seen = appendSeen(space[:0], proof, l.known)
 		l.known.Push(proof)
 	}
-	l.tick.B = message.append(l.tick.B, l.chat, seen, l.Login.Threshold)
+	tail.B = message.append(tail.B, l.chat, seen, l.Login.Threshold)
 	l.chat++
 }
 
@@ -229,21 +243,20 @@ func (l *link) hurry() {
 		return
 	}
 	l.hurried = now + hurryEvery
-	l.ready = joined(l.ready, l.side)
-	l.side = nil
-	f := l.claim()
+	l.takeSide()
+	claimed := l.claim()
 	l.mu.Unlock()
-	l.write(f)
+	if claimed {
+		l.write()
+	}
 }
 
 // unlock also passes on what was queued when somebody wants to see it before the tick goes on.
 func (l *link) unlock() {
-	var f *buf.Frame
 	if l.tunnel != nil && l.phase == open && l.tunnel.Eager() {
-		f = l.gather()
+		l.gather()
 	}
 	l.mu.Unlock()
-	l.write(f)
 }
 
 func (l *link) pour(then func()) {
@@ -268,68 +281,25 @@ func (l *link) Pending() int {
 func (l *link) Close(reason text.Text) { l.shut(&ending{reason, errKicked}, true) }
 
 // backlog leaves out what a tunnel has, because only the tunnel knows whether the client is to blame.
-func (l *link) backlog() int { return l.unsent + size(l.ready) }
+func (l *link) backlog() int { return l.unsent + l.ready.size() }
 
 func (l *link) takes(n int) bool {
 	if n == 0 || l.phase != open || l.switching {
 		return false
 	}
-	if l.backlog()+size(l.side)+size(l.tick)+n > maxBuffered {
+	if l.backlog()+size(l.side)+l.tick.size()+n > maxBuffered {
 		l.drop(because("disconnect.timeout", errFlood))
 		return false
 	}
 	return true
 }
 
-func (l *link) reserve(n int) {
-	if l.tick == nil {
+func (l *link) reserve(n int) *buf.Frame {
+	if l.tick.size() == 0 {
 		n = max(n, min(l.usual, maxFirstGuess))
 	}
-	l.tick = room(l.tick, n)
-}
-
-func size(f *buf.Frame) int {
-	if f == nil {
-		return 0
-	}
-	return len(f.B)
-}
-
-// room returns a frame that holds what f holds and has space for n more bytes.
-func room(f *buf.Frame, n int) *buf.Frame {
-	if f == nil {
-		return buf.Get(n)
-	}
-	if cap(f.B)-len(f.B) >= n {
-		return f
-	}
-	bigger := buf.Get(max(len(f.B)+n, 2*cap(f.B)))
-	bigger.B = append(bigger.B, f.B...)
-	f.Release()
-	return bigger
-}
-
-// joined appends b to a. Both belong to the result.
-func joined(a, b *buf.Frame) *buf.Frame {
-	if a == nil {
-		return b
-	}
-	if b == nil {
-		return a
-	}
-	a = room(a, len(b.B))
-	a.B = append(a.B, b.B...)
-	b.Release()
-	return a
-}
-
-func discard(frames ...**buf.Frame) {
-	for _, f := range frames {
-		if *f != nil {
-			(*f).Release()
-			*f = nil
-		}
-	}
+	l.tick.tail = room(l.tick.tail, n)
+	return l.tick.tail
 }
 
 func (l *link) schedule(wait time.Duration) {
@@ -366,13 +336,14 @@ func (l *link) beat() {
 		return
 	}
 	l.asked = append(l.asked, id)
-	l.ready = joined(l.ready, l.side)
-	l.side = nil
-	l.ready = room(l.ready, len(frame))
-	l.ready.B = append(l.ready.B, frame...)
-	f := l.claim()
+	l.takeSide()
+	l.ready.tail = room(l.ready.tail, len(frame))
+	l.ready.tail.B = append(l.ready.tail.B, frame...)
+	claimed := l.claim()
 	l.mu.Unlock()
-	l.write(f)
+	if claimed {
+		l.write()
+	}
 	l.Dispatch() // the tick may be stuck between Flush and this
 }
 
@@ -409,7 +380,7 @@ func (l *link) release() error {
 	for range 100 {
 		l.mu.Lock()
 		l.beats.Stop()
-		quiet := !l.busy && l.tick == nil
+		quiet := !l.busy && l.tick.size() == 0
 		l.away = quiet
 		l.mu.Unlock()
 		if quiet {
@@ -471,19 +442,20 @@ func (l *link) shut(cause error, withTick bool) {
 	}
 	l.phase, l.cause = closing, cause
 	l.beats.Stop()
-	l.ready = joined(l.ready, l.side)
-	l.side = nil
+	l.takeSide()
 	if withTick {
-		l.ready = joined(l.ready, l.tick)
-		l.tick = nil
+		l.takeTick()
+	} else {
+		l.tick.release()
 	}
-	discard(&l.tick)
-	l.ready = room(l.ready, len(last))
-	l.ready.B = append(l.ready.B, last...)
-	f := l.claim()
+	l.ready.tail = room(l.ready.tail, len(last))
+	l.ready.tail.B = append(l.ready.tail.B, last...)
+	claimed := l.claim()
 	l.conn.SetReadDeadline(past)
 	l.mu.Unlock()
-	l.write(f)
+	if claimed {
+		l.write()
+	}
 	l.Dispatch()
 }
 
@@ -512,7 +484,12 @@ func (l *link) drop(cause error) {
 	}
 	l.phase = closed
 	l.beats.Stop()
-	discard(&l.tick, &l.side, &l.ready)
+	l.tick.release()
+	l.ready.release()
+	if l.side != nil {
+		l.side.Release()
+		l.side = nil
+	}
 	l.cancel()
 	l.conn.SetDeadline(past)
 }

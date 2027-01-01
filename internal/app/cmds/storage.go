@@ -69,17 +69,17 @@ func (c *Commands) storageHolder(name key.Key) *holder {
 		if err != nil {
 			return err
 		}
-		data, existed := s.data[path]
+		data := s.data[path]
+		empty := data.Len() == 0
 		switch {
-		case !existed:
+		case empty:
 			data = nbt.NewCompound()
 		case s.lent[path]:
 			data = data.Clone()
-			s.data[path] = data
-			delete(s.lent, path)
 		}
-		if err = change(data); err == nil || existed { // what a change did before it failed stays
+		if err = change(data); err == nil || !empty { // what a change did before it failed stays where something was before
 			s.data[path], s.changed = data, true
+			delete(s.lent, path)
 		}
 		return err
 	}

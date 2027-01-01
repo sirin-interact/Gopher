@@ -1,6 +1,7 @@
 package gopher.live.player;
 
 import io.papermc.paper.entity.PlayerPostEffects;
+import io.papermc.paper.mods.ModList;
 import java.util.List;
 import java.util.SequencedCollection;
 import java.util.stream.Stream;
@@ -9,6 +10,8 @@ import org.bukkit.Particle;
 
 /** Methods of players that name a type which older versions of the API do not have. */
 public final class NewerPlayer {
+    static final String MODS = "mods";
+
     private NewerPlayer() {}
 
     public static <T> void spawnParticle(HostPlayer self, Particle particle, double x, double y, double z, int count,
@@ -19,6 +22,10 @@ public final class NewerPlayer {
 
     public static PlayerPostEffects postEffects(HostPlayer self) {
         return new Drawn(self);
+    }
+
+    public static ModList getModList(HostPlayer self) {
+        return Mods.of(self.field(MODS));
     }
 
     public record Drawn(HostPlayer player) implements PlayerPostEffects {

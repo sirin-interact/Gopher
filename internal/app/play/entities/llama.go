@@ -24,6 +24,16 @@ type caravaner interface{ llama() *Llama }
 
 func (x *Llama) llama() *Llama { return x }
 
+// CaravanOf returns whom a llama follows in a caravan and who follows it, 0 for nobody.
+func CaravanOf(e *entity.Entity) (ahead, behind entity.ID) {
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(caravaner); ok {
+			return x.llama().ahead, x.llama().behind
+		}
+	}
+	return 0, 0
+}
+
 // TraderLlama is a llama that came with a trader and leaves with it.
 type TraderLlama struct {
 	Llama

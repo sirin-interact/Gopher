@@ -61,6 +61,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -98,6 +99,9 @@ public final class MemoryCore implements Link {
     private static final int WORDS = 910;
     private static final String FORCED = "forced:";
     private static final int SERVER_LINKS = 813;
+
+    /** What everybody whose client is still being configured says about it. */
+    public final Map<String, Object> guests = new ConcurrentHashMap<>();
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -1895,8 +1899,12 @@ public final class MemoryCore implements Link {
                 entity.gear[in.u8()] = in.item();
                 in.f32();
             }
-            case 325 -> out.bytes(nbt(entity(in.i32()).fields.get(in.str()) instanceof Object known
-                    && !(known instanceof Item) ? known : null));
+            case 325 -> {
+                int id = in.i32();
+                String field = in.str();
+                Object stored = id < NONE && guests.containsKey(field) ? guests.get(field) : entity(id).fields.get(field);
+                out.bytes(nbt(stored instanceof Item ? null : stored));
+            }
             case 326 -> {
                 CoreEntity entity = entity(in.i32());
                 String field = in.str();

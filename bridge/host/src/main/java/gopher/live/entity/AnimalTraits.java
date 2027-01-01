@@ -18,6 +18,7 @@ import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Rabbit;
+import org.bukkit.entity.Strider;
 import org.bukkit.entity.TropicalFish;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -207,6 +208,10 @@ public final class AnimalTraits {
         public static void setSaddle(HostEntity self, boolean saddled) {
             ((LivingEntity) self).getEquipment().setItem(
                     EquipmentSlot.SADDLE, saddled ? new ItemStack(Material.SADDLE) : null);
+        }
+
+        public static Material getSteerMaterial(HostEntity self) {
+            return self instanceof Strider ? Material.WARPED_FUNGUS_ON_A_STICK : Material.CARROT_ON_A_STICK;
         }
     }
 
