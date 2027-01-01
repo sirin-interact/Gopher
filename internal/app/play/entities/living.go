@@ -195,15 +195,18 @@ func (s *Entities) broken(e, by *entity.Entity) {
 
 // Ignite sets e on fire for at least the given time.
 func (s *Entities) Ignite(e *entity.Entity, ticks int32) {
-	l := LivingOf(e)
-	if l == nil || s.Types.Info(e.Type).FireImmune {
-		return
+	if LivingOf(e) != nil && !s.Types.Info(e.Type).FireImmune {
+		s.inflame(e, ticks)
 	}
-	if ticks = s.burnsFor(l, ticks); l.Fire >= ticks {
-		return
+}
+
+// inflame is Ignite for a burning arrow, which also lights vehicles and, for a moment, those that fire does not hurt.
+func (s *Entities) inflame(e *entity.Entity, ticks int32) {
+	if l := LivingOf(e); l != nil {
+		ticks = s.burnsFor(l, ticks)
 	}
-	if s.env.Listener.Burning(e, &ticks) && alive(e) {
-		l.Fire = max(l.Fire, ticks)
+	if Fire(e) < ticks && s.env.Listener.Burning(e, &ticks) && alive(e) {
+		SetFire(e, max(Fire(e), ticks))
 	}
 }
 
