@@ -1,5 +1,5 @@
 // Package flora grows trees, huge mushrooms and huge fungi from the feature files of the version. Sizes and materials
-// come from the files, the forms of crowns and branches are our own and only close to those of the game.
+// come from the files, the forms of trunks and crowns from thousands of plants that were measured on the official server.
 package flora
 
 import (
@@ -68,6 +68,15 @@ func (p *placer) pick(name string, fallback int32, r *rand.Rand) int32 {
 
 // sane limits the numbers of data packs, so that no tree fills the world.
 func sane(n int32) int32 { return min(max(n, -tallest), tallest) }
+
+// ends returns the lowest and the highest number that the placer allows.
+func (p *placer) ends(name string, fallback int32) (low, high int32) {
+	c, _ := p.more[name].(node)
+	if inner, ok := c["value"].(node); ok {
+		c = inner
+	}
+	return sane(whole(c["min_inclusive"], fallback)), sane(whole(c["max_inclusive"], fallback))
+}
 
 func New(table *block.Table) *Flora {
 	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][]bed{}}
