@@ -291,10 +291,10 @@ func readChunk(tb testing.TB, v *version, d *world.Dimension, root *nbt.Compound
 		}
 	}
 	maps, _ := root.Compound("Heightmaps")
-	for name, kind := range map[string]int{"WORLD_SURFACE": world.WorldSurface, "OCEAN_FLOOR": world.OceanFloor, "MOTION_BLOCKING": world.MotionBlocking, "MOTION_BLOCKING_NO_LEAVES": world.MotionBlockingNoLeaves} {
+	for name, kind := range map[string]uint8{"WORLD_SURFACE": world.WorldSurface, "OCEAN_FLOOR": world.OceanFloor, "MOTION_BLOCKING": world.MotionBlocking, "MOTION_BLOCKING_NO_LEAVES": world.MotionBlockingNoLeaves} {
 		if m, ok := maps.Get(name); ok {
 			for i, w := range m.([]int64) {
-				c.Heights[kind][i] = uint64(w)
+				c.HeightMap(kind)[i] = uint64(w)
 			}
 		}
 	}

@@ -4,8 +4,11 @@ import "math/bits"
 
 const wordsPerMap = 52 // with 12 bits for each of 256 entries
 
-// kept lists the maps of a finished chunk.
-var kept = [...]uint8{WorldSurface, OceanFloor, MotionBlocking, MotionBlockingNoLeaves}
+// kept lists the maps of a finished chunk in the order of Column.Heights, and placeOf has the place of each type in it.
+var (
+	kept    = [...]uint8{WorldSurface, OceanFloor, MotionBlocking, MotionBlockingNoLeaves}
+	placeOf = [8]uint8{WorldSurface: 0, OceanFloor: 1, MotionBlocking: 2, MotionBlockingNoLeaves: 3}
+)
 
 // heightLayout tells where the entries of a packed height map are.
 type heightLayout struct {
@@ -35,25 +38,28 @@ func (l *heightLayout) set(m *[wordsPerMap]uint64, i uint8, v int32) {
 
 func flat(x, z int32) uint8 { return uint8(z&15<<4 | x&15) }
 
+// HeightMap returns the packed map of a type that finished chunks have. Behind the words that HeightWords returns it is zero.
+func (c *Column) HeightMap(kind uint8) *[wordsPerMap]uint64 { return &c.Heights[placeOf[kind&7]&3] }
+
 // Height returns the y of the first block above everything the map counts.
 func (c *Column) Height(kind uint8, x, z int32) int32 {
-	return c.Dim.MinY + c.Dim.mem.heights.get(&c.Heights[kind], flat(x, z))
+	return c.Dim.MinY + c.Dim.mem.heights.get(c.HeightMap(kind), flat(x, z))
 }
 
 // HeightWords returns the packed map in the form used on disk and on the wire.
 func (c *Column) HeightWords(kind uint8) []uint64 {
-	return c.Heights[kind][:c.Dim.mem.heights.words]
+	return c.HeightMap(kind)[:c.Dim.mem.heights.words]
 }
 
 // raiseOrLower follows one block change in the maps whose bit differs between the traits of the old and new state.
 func (c *Column) raiseOrLower(x, rel, z int32, differ, now uint8) {
 	l, i := c.Dim.mem.heights, flat(x, z)
-	if rel+1 < min(l.get(&c.Heights[OceanFloor], i), l.get(&c.Heights[MotionBlockingNoLeaves], i)) {
+	if rel+1 < min(l.get(c.HeightMap(OceanFloor), i), l.get(c.HeightMap(MotionBlockingNoLeaves), i)) {
 		return // the other two maps are never lower
 	}
 	for ; differ != 0; differ &= differ - 1 {
 		kind := bits.TrailingZeros8(differ)
-		m := &c.Heights[kind]
+		m := c.HeightMap(uint8(kind))
 		top := l.get(m, i)
 		if now>>kind&1 != 0 {
 			if rel >= top {
@@ -86,9 +92,7 @@ func (c *Column) BuildHeights() {
 	m := &c.Dim.mem
 	sc := scratches.Get().(*scratch)
 	defer scratches.Put(sc)
-	for _, kind := range kept {
-		c.Heights[kind] = [wordsPerMap]uint64{}
-	}
+	c.Heights = [len(kept)][wordsPerMap]uint64{}
 	var open [len(kept)][256]bool
 	var left [len(kept)]int
 	for k := range kept {
@@ -114,7 +118,7 @@ func (c *Column) BuildHeights() {
 					if open[k][j] && t>>kind&1 != 0 {
 						open[k][j] = false
 						left[k]--
-						m.heights.set(&c.Heights[kind], uint8(j), int32(i-1)<<4+y+1)
+						m.heights.set(&c.Heights[k], uint8(j), int32(i-1)<<4+y+1)
 					}
 				}
 			}

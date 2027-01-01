@@ -14,6 +14,9 @@ const (
 	unloadBudget = time.Millisecond
 	saveBudget   = time.Millisecond
 	settleBudget = time.Millisecond
+	tidyBudget   = time.Millisecond / 2
+
+	tidyEvery = 1200 // ticks in which every chunk has one turn
 )
 
 type system struct {
@@ -50,7 +53,23 @@ func (s *Service) endTick(*tick.Tick) {
 	s.probe()
 	s.unloadSome(s.opt.Clock() + unloadBudget)
 	s.saveSome(s.opt.Clock() + saveBudget)
+	s.tidySome(s.opt.Clock() + tidyBudget)
 	s.retryFailed()
+}
+
+// tidySome takes back the memory for blocks that are not there any more, also where nothing is ever saved. Otherwise a place where much was
+// built and removed would need more of it for as long as it is loaded, and light and searches would look there for what has gone. A
+// chunk for which there is no time has to wait for its next turn.
+func (s *Service) tidySome(until time.Duration) {
+	turn := int(s.now % tidyEvery)
+	for _, lv := range s.open {
+		for _, c := range lv.loaded[len(lv.loaded)*turn/tidyEvery : len(lv.loaded)*(turn+1)/tidyEvery] {
+			if s.opt.Clock() >= until {
+				return
+			}
+			c.column.Compact()
+		}
+	}
 }
 
 // nextJoins decides how many chunks may join before the next light phase, by what the last ones have cost.
