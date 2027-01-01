@@ -72,3 +72,25 @@ func TestEmptyTrapezoid(t *testing.T) {
 		t.Errorf("the next number is %d, want %d", got, want)
 	}
 }
+
+// TestHalvedPlants lets a log take one half of a plant of two blocks, or stand beside it.
+func TestHalvedPlants(t *testing.T) {
+	f := realFacts(t)
+	log := parse(t, f, "minecraft:oak_log")
+	for _, kind := range []string{"tall_grass", "sunflower", "pitcher_plant"} {
+		low, up := parse(t, f, "minecraft:"+kind+"[half=lower]"), parse(t, f, "minecraft:"+kind+"[half=upper]")
+		for at, want := range map[[3]int32][2]State{{0, 1, 0}: {f.Air, log}, {0, 0, 0}: {log, f.Air}, {1, 0, 0}: {low, up}, {1, 1, 0}: {low, up}} {
+			a := flatArea(f, 60)
+			a.Set(8, 59, 8, parse(t, f, "minecraft:grass_block"))
+			a.Set(8, 60, 8, low)
+			a.Set(8, 61, 8, up)
+			paleTree(a, log, f.Air, [][3]int32{{8 + at[0], 60 + at[1], 8 + at[2]}}, nil)
+			a.grown.mark()
+			a.countLeaves()
+			a.settle()
+			if got := [2]State{a.Get(8, 60, 8), a.Get(8, 61, 8)}; got != want {
+				t.Errorf("%s with a log at %v: %v, want %v", kind, at, got, want)
+			}
+		}
+	}
+}

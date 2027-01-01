@@ -1,6 +1,10 @@
 package feature
 
-import "github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
 
 // crownSize is what all shapes of leaves have.
 type crownSize struct{ wide, offset ints }
@@ -68,34 +72,43 @@ type (
 )
 
 func (b *Book) foliage(o, of *object) leafShape {
-	c := crownSize{o.ints("radius"), o.ints("offset")}
+	c := crownSize{o.sizes("radius"), o.sizes("offset")}
 	var l leafShape
 	switch o.kind {
 	case "blob_foliage_placer":
-		l = &blobLeaves{c, o.integer("height")}
+		l = &blobLeaves{c, o.size("height")}
 	case "spruce_foliage_placer":
-		l = &spruceLeaves{c, o.ints("trunk_height")}
+		l = &spruceLeaves{c, o.sizes("trunk_height")}
 	case "pine_foliage_placer":
-		l = &pineLeaves{c, o.ints("height")}
+		l = &pineLeaves{c, o.sizes("height")}
 	case "acacia_foliage_placer":
 		l = &acaciaLeaves{c}
 	case "dark_oak_foliage_placer":
 		l = &darkOakLeaves{c}
 	case "bush_foliage_placer":
-		l = &bushLeaves{c, o.integer("height")}
+		l = &bushLeaves{c, o.size("height")}
 	case "mega_pine_foliage_placer":
-		l = &giantPineLeaves{c, o.ints("crown_height")}
+		l = &giantPineLeaves{c, o.sizes("crown_height")}
 	case "jungle_foliage_placer":
-		l = &jungleLeaves{c, o.integer("height")}
+		l = &jungleLeaves{c, o.size("height")}
 	case "random_spread_foliage_placer":
-		l = &looseLeaves{c, o.ints("foliage_height"), o.integer("leaf_placement_attempts")}
+		f := &looseLeaves{c, o.sizes("foliage_height"), o.integer("leaf_placement_attempts")}
+		for _, v := range [2]ints{f.wide, f.tall} {
+			if v == nil {
+				continue
+			}
+			if low, _ := v.span(); low < 1 { // numbers are drawn below both
+				o.fail(fmt.Errorf("%s: no room for leaves: %w", o.kind, ErrUnsupported))
+			}
+		}
+		l = f
 	case "cherry_foliage_placer":
-		l = &cherryLeaves{c, o.ints("height"), float32(o.number("wide_bottom_layer_hole_chance")), float32(o.number("corner_hole_chance")),
+		l = &cherryLeaves{c, o.sizes("height"), float32(o.number("wide_bottom_layer_hole_chance")), float32(o.number("corner_hole_chance")),
 			float32(o.number("hanging_leaves_chance")), float32(o.number("hanging_leaves_extension_chance"))}
 	case "poplar_foliage_placer":
-		l = &poplarLeaves{c, o.ints("height"), float32(o.number("side_hole_chance"))}
+		l = &poplarLeaves{c, o.sizes("height"), float32(o.number("side_hole_chance"))}
 	case "fancy_foliage_placer":
-		f := &fancyLeaves{c, o.integer("height")}
+		f := &fancyLeaves{c, o.size("height")}
 		if f.wide != (constInt{2}) || f.offset != (constInt{4}) || f.tall != 4 {
 			of.fail(o.unknown("size of fancy leaves"))
 		}

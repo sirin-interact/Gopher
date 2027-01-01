@@ -101,6 +101,12 @@ func (a *Area) refit(x, y, z int32, side geom.Face) {
 			s = to
 		}
 	}
+	if a.carpet != nil {
+		if to := a.carpet.fit(a, s, x, y, z); to != s {
+			a.Set(x, y, z, to)
+			s = to
+		}
+	}
 	if own := a.steps.of[s]; own > 0 && own != a.stepsOf(a.near(x, y, z, side))+1 { // those that have their distance from that side know it
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}

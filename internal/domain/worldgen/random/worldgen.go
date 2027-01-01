@@ -66,9 +66,11 @@ func (w *WorldGen) ForkPositional() Positional {
 
 // Consume discards n 32-bit draws.
 func (w *WorldGen) Consume(n int) {
-	for i := n; i > 0; i-- {
-		w.next(32)
+	if w.legacy != nil {
+		w.legacy.Consume(n)
+		return
 	}
+	w.xoro.Consume(n)
 }
 
 // SetDecorationSeed seeds the stream of one decoration.

@@ -64,7 +64,48 @@ func take[T any](o *object, name string, usual []T) (v T) {
 
 // The methods below take a field of one form. A value after the name stands for a missing field.
 
-func (o *object) integer(name string, usual ...int32) int32 { return take(o, name, usual) }
+func (o *object) integer(name string, usual ...int32) int32 {
+	v := take(o, name, usual)
+	o.within(name, v, v, largest)
+	return v
+}
+
+// largest is the largest number that a file may ask for. Those of the game have at most 2032, and what a datapack wants beyond is left to others, as it
+// could take all memory or never end.
+const largest = 4096
+
+// within refuses a range of numbers that goes beyond most in either direction.
+func (o *object) within(name string, low, high, most int32) {
+	if low < -most || high > most {
+		o.fail(fmt.Errorf("%s: %s from %d to %d is too much: %w", o.kind, name, low, high, ErrUnsupported))
+	}
+}
+
+// size takes a number of blocks that a feature goes through one after the other.
+func (o *object) size(name string, usual ...int32) int32 {
+	v := take(o, name, usual)
+	o.sized(name, v, v)
+	return v
+}
+
+// sizes does the same for random numbers.
+func (o *object) sizes(name string, usual ...int32) ints {
+	v := o.ints(name, usual...)
+	if v != nil {
+		low, high := v.span()
+		o.sized(name, low, high)
+	}
+	return v
+}
+
+func (o *object) sized(name string, low, high int32) {
+	if o.within(name, low, high, largestSize); low < 0 {
+		o.fail(fmt.Errorf("%s: %s from %d: %w", o.kind, name, low, ErrUnsupported))
+	}
+}
+
+// largestSize is the largest size of a feature.
+const largestSize = 64
 
 func (o *object) number(name string, usual ...float64) float64 { return take(o, name, usual) }
 
