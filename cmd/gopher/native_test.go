@@ -50,21 +50,27 @@ func (r *running) asks(dimension, command, answer string) {
 	r.expect(regexp.MustCompile(regexp.QuoteMeta(answer)), patience)
 }
 
+var tested = regexp.MustCompile(`Test (passed|failed)`)
+
+// becomes asks again and again until something is true, as chunks take a while to come.
+func (r *running) becomes(command string) {
+	r.Helper()
+	for end := time.Now().Add(landLimit); ; time.Sleep(50 * time.Millisecond) {
+		if r.command(command); r.expect(tested, patience) == "Test passed" {
+			return
+		}
+		if time.Now().After(end) {
+			r.Fatalf("this does not become true: %s", command)
+		}
+	}
+}
+
 // forces has a square of chunks made and waits for all of them.
 func (r *running) forces(dimension string, x, z, side int) {
 	r.Helper()
 	r.command(fmt.Sprintf("execute in %s run forceload add %d %d %d %d", dimension, x<<4, z<<4, (x+side)<<4-1, (z+side)<<4-1))
-	passed := regexp.MustCompile(`Test (passed|failed)`)
 	for i := range side * side {
-		for end := time.Now().Add(landLimit); ; time.Sleep(50 * time.Millisecond) {
-			r.command(fmt.Sprintf("execute in %s if loaded %d 64 %d", dimension, (x+i%side)<<4, (z+i/side)<<4))
-			if r.expect(passed, patience) == "Test passed" {
-				break
-			}
-			if time.Now().After(end) {
-				r.Fatalf("chunk %d %d of %s does not come", x+i%side, z+i/side, dimension)
-			}
-		}
+		r.becomes(fmt.Sprintf("execute in %s if loaded %d 64 %d", dimension, (x+i%side)<<4, (z+i/side)<<4))
 	}
 	r.command(fmt.Sprintf("execute in %s run forceload remove all", dimension))
 }
@@ -148,7 +154,7 @@ func TestOverworldWithoutJava(t *testing.T) {
 
 	r.forces("minecraft:overworld", -155, 401, 4) // here the game has a desert pyramid with something to dig up
 	r.command("forceload add -2446 6443")
-	r.asks("minecraft:overworld", "execute if block -2446 63 6443 minecraft:suspicious_sand", "Test passed")
+	r.becomes("execute if block -2446 63 6443 minecraft:suspicious_sand")
 
 	alice := r.join(client.Options{Name: "Alice", View: 6})
 	alice.settles()
