@@ -302,6 +302,21 @@ func TestShearsAreHeardOnSilentSheep(t *testing.T) {
 	}
 }
 
+// Nobody has watched the official server for other silent mobs.
+func TestShearsStayQuietOnOtherSilentMobs(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 1.5)
+	e, _ := b.put("cow", 0.5, 64, 0.5)
+	for _, name := range []string{"entity.bogged.shear", "entity.snow_golem.shear", "entity.copper_golem.shear"} {
+		for silent, want := range map[bool]int{false: 1, true: 0} {
+			e.Set(b.known.silent, silent)
+			b.quiet()
+			b.clipped(e, &Shears{By: p, Tool: b.stack("shears", 1)}, key.MC(name))
+			equal(t, fmt.Sprintf("%s, silent %t", name, silent), len(b.soundsOf(name)), want)
+		}
+	}
+}
+
 // TestSheepStopToEat: they do so on their way, and others see how the grass breaks.
 func TestSheepStopToEat(t *testing.T) {
 	b := newPackLab(t, versions[len(versions)-1], &testSky{})
