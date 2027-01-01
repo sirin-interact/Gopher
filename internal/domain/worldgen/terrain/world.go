@@ -44,6 +44,7 @@ type World struct {
 	near    float32            // how close to 0 Ground has to be for that
 
 	angles   angle.Way // of carvers
+	turfOnly bool      // caves that open the ground get a new surface only below grass
 	files    Files
 	palette  Palette
 	legacy   bool
@@ -103,7 +104,7 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 		}
 	}
 	if a, ok := files.(interface{ Angles() angle.Way }); ok {
-		w.angles = a.Angles()
+		w.angles, w.turfOnly = a.Angles(), true
 	}
 	if d, ok := files.(interface{ Doubles() bool }); ok && d.Doubles() {
 		if w.precise, err = w.Builder.Precise(s.Router["final_density"]); err != nil {

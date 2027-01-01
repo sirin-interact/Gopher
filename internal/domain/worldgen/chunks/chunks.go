@@ -283,6 +283,9 @@ func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
 		}
 		found := climate.NewPoints(w.Climate, points, all)
 		found.Precise = w.Precise
+		if older.Is(o.Files) {
+			return &climate.Apart{Points: found}, used, nil
+		}
 		return found, used, nil
 	case "the_end":
 		id := func(name string) uint16 { return uint16(o.Data.Reg[biomes].ID(key.Key(name))) }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -32,12 +33,18 @@ type Rules struct {
 	slots                int      // conditions that are the same for a whole column
 	veins                []*vein
 	stone, bedrock, dirt uint16
+	turf                 [4]uint16 // grass blocks and mycelium, with and without snow
 	columns              random.Places
 	surface, secondary   *noise.Normal
 	biomes               map[string]uint16
 	bands                *bands
 	badlands             *badlands
 	icebergs             *icebergs
+}
+
+// isTurf reports whether a block is one of grass or mycelium.
+func (r *Rules) isTurf(b uint16) bool {
+	return b == r.turf[0] || b == r.turf[1] || b == r.turf[2] || b == r.turf[3]
 }
 
 // reader makes rules of JSON.
@@ -65,6 +72,14 @@ func (w *World) rules(biomes []string) (*Rules, error) {
 	for name, to := range map[string]*uint16{"minecraft:stone": &r.stone, "minecraft:bedrock": &r.bedrock, "minecraft:dirt": &r.dirt} {
 		if *to, err = w.state(json.RawMessage(`"` + name + `"`)); err != nil {
 			return nil, err
+		}
+	}
+	if w.turfOnly {
+		for i, name := range [4]string{"grass_block", "mycelium", "grass_block", "mycelium"} {
+			snowy := strconv.FormatBool(i > 1)
+			if r.turf[i], err = w.state(json.RawMessage(`{"id":"minecraft:` + name + `","properties":{"snowy":"` + snowy + `"}}`)); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for name, to := range map[string]**noise.Normal{"minecraft:surface": &r.surface, "minecraft:surface_secondary": &r.secondary} {

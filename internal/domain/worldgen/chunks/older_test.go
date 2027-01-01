@@ -21,8 +21,12 @@ import (
 // olderVersions are those whose files have another form than the ones of the version that the other tests are for.
 var olderVersions = [...]string{"26.3", "26.2", "26.1.2", "1.21.11"}
 
-// olderDimensions are those that are the same as in the game in all older versions. The others are only compared with the flag strict, until they are.
-var olderDimensions = map[string]bool{"end": true}
+// olderGround and olderLand are the dimensions whose ground, and whose ground with everything that grows, are the same as in the game. The others are only compared
+// with the flag strict, until they are.
+var (
+	olderGround = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true, "26.3/overworld": true}
+	olderLand   = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
+)
 
 // optionsOf returns the settings of a dimension of any version, with the files of the game.
 func optionsOf(tb testing.TB, v, dimension string) chunks.Options {
@@ -72,11 +76,11 @@ type olderSample struct {
 var seedOf = regexp.MustCompile(`_s(\d+)-\d+\.bin$`) // such as end-all_s21-03.bin. A name without it has the seed 1234
 
 // olderSamples calls do for every version, dimension and seed that has files of the game in a folder, whose names begin with that of the dimension and a word.
-func olderSamples(t *testing.T, folder, word string, do func(t *testing.T, s olderSample)) {
+func olderSamples(t *testing.T, done map[string]bool, folder, word string, do func(t *testing.T, s olderSample)) {
 	where = oracle.Dir(t)
 	for _, v := range olderVersions {
 		for _, dimension := range []string{"overworld", "nether", "end"} {
-			if !olderDimensions[dimension] && !*strict {
+			if !done[v+"/"+dimension] && !*strict {
 				continue
 			}
 			files, _ := filepath.Glob(filepath.Join(where, "out", v, folder, dimension+"-"+word+"*.bin"))
@@ -100,7 +104,7 @@ func olderSamples(t *testing.T, folder, word string, do func(t *testing.T, s old
 
 // TestOlderGround compares the ground of older versions with the game, and the biomes that they keep for cubes of four blocks.
 func TestOlderGround(t *testing.T) {
-	olderSamples(t, "[tg]", "", func(t *testing.T, s olderSample) {
+	olderSamples(t, olderGround, "[tg]", "", func(t *testing.T, s olderSample) {
 		d, m := sealedPack(t, s.version), olderMaker(t, s, true)
 		var all differences
 		n := 0
@@ -121,7 +125,7 @@ func TestOlderGround(t *testing.T) {
 
 // TestOlderFeatures compares areas of older versions with everything that grows in them but no structure, and what blocks and the land hold.
 func TestOlderFeatures(t *testing.T) {
-	olderSamples(t, "f", "all", func(t *testing.T, s olderSample) {
+	olderSamples(t, olderLand, "f", "all", func(t *testing.T, s olderSample) {
 		d, m := sealedPack(t, s.version), olderMaker(t, s, false)
 		var all differences
 		n, changed := 0, 0
@@ -160,7 +164,7 @@ func TestWriteOlderSeals(t *testing.T) {
 		t.Skip("SEAL is not set")
 	}
 	seals := map[string][]oracle.Seal{}
-	olderSamples(t, "f", "all", func(t *testing.T, s olderSample) {
+	olderSamples(t, olderLand, "f", "all", func(t *testing.T, s olderSample) {
 		one := oracle.Seal{Dimension: s.dimension, Seed: s.seed}
 		for _, f := range s.files {
 			var area []oracle.Sealed

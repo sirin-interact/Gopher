@@ -45,6 +45,7 @@ type Maker struct {
 	cells   []uint16
 	zoomer  climate.Zoomer
 	before  []uint16 // the ground without its surface
+	turf    *mask    // where a cave took grass away, or nil for versions that do not ask for it
 	fluids  *fluids
 	painter *painter
 	digger  *digger
@@ -57,6 +58,9 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	m := &Maker{
 		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
 		zoomer: climate.NewZoomer(d.Seed), painter: d.rules.newPainter(), digger: d.newDigger(),
+	}
+	if d.turfOnly {
+		m.turf = &mask{bits: make([]uint64, (size+63)/64)}
 	}
 	var err error
 	m.fluids, err = d.newFluids(&m.context)
@@ -241,12 +245,18 @@ const lavaRises = 8
 func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 	d := m.d
 	caves := m.digger.dig(cx, cz, m.carvers)
+	if m.turf != nil {
+		m.turf.clear()
+	}
 	for w, word := range caves.bits { // the places of a cave only, in the order of the blocks
 		for word != 0 {
 			i := w<<6 + int(bits.TrailingZeros64(word))
 			word &= word - 1
 			if blocks[i] == d.rules.bedrock {
 				continue
+			}
+			if m.turf != nil && d.rules.isTurf(blocks[i]) {
+				m.turf.set(i)
 			}
 			x, y, z := cx<<4+int32(i&15), d.Bottom+int32(i>>8), cz<<4+int32(i>>4&15)
 			if y <= d.Bottom+lavaRises {
@@ -286,7 +296,11 @@ func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height 
 		}
 		above++
 		if caves.has(i) && !d.solid(blocks[i]) {
-			fresh = fresh || above == 1
+			if m.turf == nil {
+				fresh = fresh || above == 1
+			} else { // before 26.4 dirt only got a surface again below a block of grass or of mycelium: 504 of 504 there, and 0 of 122 below anything else
+				fresh = fresh || m.turf.has(i)
+			}
 			continue
 		}
 		if fresh && blocks[i] == d.rules.dirt {

@@ -78,7 +78,11 @@ func (p *Points) settle(part int, v *noise.Volume, values []float32) {
 // Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
 // near biomes, so the order counts: x, then y, then z.
 func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
-	v := noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}
+	p.look(c, noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}, out)
+}
+
+// look does that for any box of cells.
+func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
 	flat := v
 	flat.SY = 1
 	columns := true // only the depth depends on the height
