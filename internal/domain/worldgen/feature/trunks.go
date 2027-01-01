@@ -286,6 +286,7 @@ func (s *poplarTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z in
 			}
 		}
 	}
+	a.grown.dressed = append(a.grown.dressed, a.grown.logs[logs:]...)        // they belong to the tree, but
 	a.grown.logs, a.grown.trunk = a.grown.logs[:logs], a.grown.trunk[:trunk] // leaves do not count their way to these
 	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + low, z: z})
 }

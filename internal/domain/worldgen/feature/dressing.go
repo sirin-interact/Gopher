@@ -167,7 +167,7 @@ func (d *trunkVines) dress(_ *tree, a *Area, r random.Source) {
 	for _, p := range a.inOrder(a.grown.logs) {
 		for i, s := range westFirst {
 			if r.IntN(3) > 0 && a.IsAir(a.Get(p[0]+s[0], p[1], p[2]+s[1])) {
-				a.Set(p[0]+s[0], p[1], p[2]+s[1], d.on[i])
+				a.adorn(p[0]+s[0], p[1], p[2]+s[1], d.on[i])
 			}
 		}
 	}
@@ -183,7 +183,7 @@ func (d *leafVines) dress(_ *tree, a *Area, r random.Source) {
 				if !a.IsAir(a.Get(p[0]+s[0], p[1]-k, p[2]+s[1])) {
 					break
 				}
-				a.Set(p[0]+s[0], p[1]-k, p[2]+s[1], d.on[i])
+				a.adorn(p[0]+s[0], p[1]-k, p[2]+s[1], d.on[i])
 			}
 		}
 	}
@@ -200,7 +200,7 @@ func (d *cocoa) dress(_ *tree, a *Area, r random.Source) {
 		}
 		for i, s := range compass {
 			if x, z := p[0]-s[0], p[2]-s[1]; r.Float() <= 0.25 && a.IsAir(a.Get(x, p[1], z)) {
-				a.Set(x, p[1], z, d.pods[i][r.IntN(3)])
+				a.adorn(x, p[1], z, d.pods[i][r.IntN(3)])
 			}
 		}
 	}
@@ -227,7 +227,7 @@ func (d *nest) dress(_ *tree, a *Area, r random.Source) {
 		if !a.IsAir(a.Get(p[0], p[1], p[2])) || !a.IsAir(a.Get(p[0], p[1], p[2]+1)) { // bees need a way out
 			continue
 		}
-		a.Set(p[0], p[1], p[2], d.state)
+		a.adorn(p[0], p[1], p[2], d.state)
 		bees := nbt.NewList(nbt.CompoundKind)
 		for range 2 + r.IntN(2) {
 			bees.Items = append(bees.Items, nbt.NewCompound().Put("entity_data", nbt.NewCompound().Put("id", "minecraft:bee")).
@@ -257,7 +257,7 @@ func (d *litter) dress(_ *tree, a *Area, r random.Source) {
 			continue
 		}
 		if s, ok := d.of.at(a, r, x, y, z); ok {
-			a.Set(x, y, z, s)
+			a.adorn(x, y, z, s)
 		}
 	}
 }
@@ -274,7 +274,7 @@ func (d *sideways) dress(_ *tree, a *Area, r random.Source) {
 			continue
 		}
 		if s, ok := d.of.at(a, r, x, y, z); ok {
-			a.Set(x, y, z, s)
+			a.adorn(x, y, z, s)
 		}
 	}
 }
@@ -305,7 +305,7 @@ func (d *newGround) patch(a *Area, r random.Source, x, y, z int32) {
 			}
 			for dy := int32(2); dy >= -3; dy-- {
 				if s, ok := d.of.at(a, r, x+dx, y+dy, z+dz); ok {
-					a.Set(x+dx, y+dy, z+dz, s)
+					a.adorn(x+dx, y+dy, z+dz, s)
 					break
 				}
 				if dy < 0 && !a.IsAir(a.Get(x+dx, y+dy, z+dz)) {
@@ -338,7 +338,7 @@ func (d *shelves) dress(_ *tree, a *Area, r random.Source) {
 			if !d.room.Has(a.Get(x, p[1], z)) || d.all.Has(a.Get(x, p[1]-1, z)) {
 				continue
 			}
-			a.Set(x, p[1], z, d.ages[side][r.IntN(2)])
+			a.adorn(x, p[1], z, d.ages[side][r.IntN(2)])
 			break
 		}
 	}
@@ -357,7 +357,7 @@ func (d *shelves) lying(a *Area, r random.Source, l [][3]int32, sides [2]int) {
 			if !d.room.Has(a.Get(x, p[1], z)) || d.all.Has(a.Get(x-c[1], p[1], z-c[0])) || d.all.Has(a.Get(x+c[1], p[1], z+c[0])) {
 				continue
 			}
-			a.Set(x, p[1], z, d.ages[side][r.IntN(2)])
+			a.adorn(x, p[1], z, d.ages[side][r.IntN(2)])
 			had = true
 		}
 	}
@@ -375,7 +375,7 @@ func (d *hanging) dress(_ *tree, a *Area, r random.Source) {
 			continue
 		}
 		if b, ok := d.of.at(a, r, x, y, z); ok {
-			a.Set(x, y, z, b)
+			a.adorn(x, y, z, b)
 		}
 		g.sides = append(g.sides, [3]int32{x, y, z})
 	}
@@ -434,10 +434,10 @@ func (d *paleMoss) hang(a *Area, r random.Source, x, y, z int32) {
 		return
 	}
 	for a.IsAir(a.Get(x, y-1, z)) && r.Float() >= 0.5 {
-		a.Set(x, y, z, d.hangs)
+		a.adorn(x, y, z, d.hangs)
 		y--
 	}
-	a.Set(x, y, z, d.tip)
+	a.adorn(x, y, z, d.tip)
 }
 
 func (d *heart) dress(_ *tree, a *Area, r random.Source) {
@@ -454,7 +454,7 @@ search:
 				continue search
 			}
 		}
-		a.Set(p[0], p[1], p[2], d.state)
+		a.adorn(p[0], p[1], p[2], d.state)
 		return
 	}
 }

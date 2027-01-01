@@ -80,10 +80,12 @@ type grown struct {
 	crown, wide  int32      // height and radius of the leaves
 	roots, arm   [][3]int32
 	patch        [][3]int32
+	dressed      [][3]int32 // what came besides wood and leaves
+	own          []uint64   // a bit for each place in the box around the tree, for those that are part of it
 }
 
 func (g *grown) clear() {
-	g.ends, g.logs, g.leaves, g.trunk = g.ends[:0], g.logs[:0], g.leaves[:0], g.trunk[:0]
+	g.ends, g.logs, g.leaves, g.trunk, g.dressed = g.ends[:0], g.logs[:0], g.leaves[:0], g.trunk[:0], g.dressed[:0]
 }
 
 func (b *Book) tree(o *object) (Feature, error) {
@@ -199,6 +201,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 		d.dress(t, a, r)
 	}
 	a.countLeaves()
+	a.wakeLeaves()
 	return true
 }
 

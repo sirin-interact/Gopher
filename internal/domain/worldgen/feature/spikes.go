@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 // pointed returns the states of the blocks that stand or hang in rows with a tip.
@@ -40,4 +41,109 @@ func (a *Area) fitSpike(x, y, z int32) {
 	if to := State(t.With(registry.State(s), block.Thickness, form)); to != s {
 		a.Set(x, y, z, to)
 	}
+}
+
+func init() { kinds["speleothem"] = (*Book).speleothem }
+
+// speleothem is one spike, one or two blocks high, on a floor or below a ceiling that it turns into its own rock.
+//
+// Measured with src/measure/spelfloor.py, spelrule.py, spelrule2.py, spgaps.py and spcells.py of the oracle: 2700 single spikes on floors
+// and ceilings, and 7000 in gaps, in water, in lava, in rock and on rock that does not give way.
+type speleothem struct {
+	rock    State
+	holds   *Set           // what a spike may stand on or hang from
+	turns   *Set           // what becomes rock
+	open    *Set           // where the second block of a spike may be
+	water   *Set           // what wets a spike
+	pointed [2][2][2]State // by down and up, by frustum and tip, by dry and wet
+}
+
+// The numbers of a spike: how likely the rock beside its foot turns, how likely that goes on from there, and how likely it is two high.
+const (
+	rockSpreads     = 0.7
+	rockGoesOn      = 0.5
+	rockGoesOnTwice = 2
+	spikeIsTall     = 0.2
+)
+
+// around are the sides of the foot, in the order of their numbers, and ways the directions in which the rock goes on from there.
+var (
+	around = [4][3]int32{{0, 0, -1}, {1, 0, 0}, {0, 0, 1}, {-1, 0, 0}}
+	ways   = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
+)
+
+func (b *Book) speleothem(o *object) (Feature, error) {
+	s := &speleothem{rock: b.stateOf(o, "base_block")}
+	spike := b.stateOf(o, "pointed_block")
+	s.turns = b.named(o, "replaceable_blocks")
+	if o.err != nil {
+		return nil, o.end()
+	}
+	s.holds = b.merge(s.turns, b.Blocks([]registry.ID{b.Block(s.rock)}), func(p, q uint64) uint64 { return p | q })
+	var err error
+	s.open, err = b.Named("air", "cave_air", "void_air", "water")
+	o.fail(err)
+	s.water, err = b.Named("water")
+	o.fail(err)
+	for d, way := range [2]string{"down", "up"} {
+		for k, form := range [2]string{"frustum", "tip"} {
+			for w, wet := range [2]string{"false", "true"} {
+				s.pointed[d][k][w] = b.With(b.With(b.With(spike, "vertical_direction", way), "thickness", form), "waterlogged", wet)
+			}
+		}
+	}
+	return s, o.end()
+}
+
+func (s *speleothem) Place(a *Area, r random.Source, x, y, z int32) bool {
+	below, above := s.holds.Has(a.Get(x, y-1, z)), s.holds.Has(a.Get(x, y+1, z))
+	up := below
+	switch {
+	case below && above:
+		up = !r.Bool()
+	case !below && !above:
+		return false
+	}
+	way, d := 0, int32(-1)
+	if up {
+		way, d = 1, 1
+	}
+	s.turn(a, x, y-d, z)
+	for _, n := range around {
+		if r.Float() >= rockSpreads {
+			continue
+		}
+		px, py, pz := x+n[0], y-d, z+n[2]
+		s.turn(a, px, py, pz)
+		for range rockGoesOnTwice {
+			if r.Float() >= rockGoesOn {
+				break
+			}
+			w := ways[r.IntN(6)]
+			px, py, pz = px+w[0], py+w[1], pz+w[2]
+			s.turn(a, px, py, pz)
+		}
+	}
+	tall := r.Float() < spikeIsTall && s.open.Has(a.Get(x, y+d, z))
+	if tall {
+		s.put(a, x, y, z, way, 0)
+		s.put(a, x, y+d, z, way, 1)
+	} else {
+		s.put(a, x, y, z, way, 1)
+	}
+	return true
+}
+
+func (s *speleothem) turn(a *Area, x, y, z int32) {
+	if s.turns.Has(a.Get(x, y, z)) {
+		a.Set(x, y, z, s.rock)
+	}
+}
+
+func (s *speleothem) put(a *Area, x, y, z int32, way, form int) {
+	wet := 0
+	if s.water.Has(a.Get(x, y, z)) {
+		wet = 1
+	}
+	a.Set(x, y, z, s.pointed[way][form][wet])
 }

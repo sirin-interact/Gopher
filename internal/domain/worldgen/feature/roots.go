@@ -117,13 +117,13 @@ func (m *mangroveRoots) put(t *tree, a *Area, r random.Source, p [3]int32) {
 	if w := t.watered[wet][s]; w != 0 {
 		s = w
 	}
-	a.Set(p[0], p[1], p[2], s)
+	a.adorn(p[0], p[1], p[2], s)
 	if m.muddy.Has(b) || m.moss == nil {
 		return
 	}
 	if r.Float() < m.mossChance && a.IsAir(a.Get(p[0], p[1]+1, p[2])) {
 		if s, ok := m.moss.at(a, r, p[0], p[1]+1, p[2]); ok {
-			a.Set(p[0], p[1]+1, p[2], s)
+			a.adorn(p[0], p[1]+1, p[2], s)
 		}
 	}
 }
