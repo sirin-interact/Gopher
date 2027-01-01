@@ -96,7 +96,7 @@ func (s *darkOakTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z i
 		if h >= from && steps > 0 {
 			px, pz, steps = px+compass[way][0], pz+compass[way][1], steps-1
 		}
-		if b := a.Get(px, y+h, pz); t.free.Has(b) && !t.vine.Has(b) { // a vine in the corner keeps the whole layer away
+		if b := a.Get(px, y+h, pz); a.IsAir(b) || a.steps.of[b] > 0 { // all else in this corner, even litter, keeps the whole layer away (pale_dark.py)
 			t.log(a, r, px, y+h, pz)
 			t.log(a, r, px+1, y+h, pz)
 			t.log(a, r, px, y+h, pz+1)
@@ -310,6 +310,7 @@ const (
 	fancyBare      = 0.618 // share of the height up to which the trunk goes
 	fancyLowest    = 0.2   // share of the height below which no branch begins
 	fancyLayers    = 0.3   // share of the height below which no layer asks for a branch
+	fancyAbove     = 5     // blocks above the end of a branch that have to be free, as its whole way has to be (labs pale_fancy and pale_trunk, 1100 trees)
 )
 
 func (s *fancyTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
@@ -330,27 +331,59 @@ func (s *fancyTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int
 		way := float64(r.Float()) * 2 * math.Pi
 		dx, dz := int32(math.Floor(length*math.Sin(way)+0.5)), int32(math.Floor(length*math.Cos(way)+0.5))
 		end := l - 1
-		from := int32(float64(end) - math.Sqrt(float64(dx*dx+dz*dz))*fancySteepness)
+		from := int32(float64(y+end)-math.Sqrt(float64(dx*dx+dz*dz))*fancySteepness) - y // towards 0, which lies above the trees of the deep
 		if float64(from) < float64(h)*fancyLowest {
 			continue
 		}
-		t.branch(a, r, [3]int32{x, y + from, z}, [3]int32{dx, end - from, dz})
+		at, by := [3]int32{x, y + from, z}, [3]int32{dx, end - from, dz}
+		if !t.open(a, at, by) || !t.open(a, [3]int32{x + dx, y + end, z + dz}, [3]int32{0, fancyAbove, 0}) {
+			continue
+		}
+		t.branch(a, r, at, by)
 		a.grown.ends = append(a.grown.ends, treeEnd{x: x + dx, y: y + end, z: z + dz})
 	}
+}
+
+// line is a row of blocks from one to another. It has a block for every step along the longest of its three ways.
+type line struct {
+	from, by [3]int32
+	steps    int32
+}
+
+func lineOf(from, by [3]int32) line {
+	return line{from, by, max(by[0], -by[0], by[1], -by[1], by[2], -by[2])}
+}
+
+func (l *line) at(i int32) (x, y, z int32) {
+	along := func(k int) int32 {
+		return l.from[k] + int32(math.Floor(float64(float32(l.by[k])/float32(l.steps)*float32(i))+0.5))
+	}
+	return along(0), along(1), along(2)
+}
+
+// open says whether nothing stands in a line but what gives way to trees, and logs.
+func (t *tree) open(a *Area, from, by [3]int32) bool {
+	l := lineOf(from, by)
+	if l.steps == 0 {
+		return true
+	}
+	for i := range l.steps + 1 {
+		if b := a.Get(l.at(i)); !t.passes.Has(b) && !t.logs.Has(b) {
+			return false
+		}
+	}
+	return true
 }
 
 // branch puts logs in a line that goes as far as by says. Each lies along that level direction in which it is further from the beginning, along x
 // when both are the same, and stands right above the beginning.
 func (t *tree) branch(a *Area, r random.Source, from, by [3]int32) {
-	steps := max(by[0], -by[0], by[1], -by[1], by[2], -by[2])
-	if steps == 0 {
+	l := lineOf(from, by)
+	if l.steps == 0 {
 		return
 	}
-	at := func(k int, i int32) int32 {
-		return from[k] + int32(math.Floor(float64(float32(by[k])/float32(steps)*float32(i))+0.5))
-	}
-	for i := range steps + 1 {
-		x, y, z := at(0, i), at(1, i), at(2, i)
+	for i := range l.steps + 1 {
+		x, y, z := l.at(i)
 		wide, deep, lies := max(x-from[0], from[0]-x), max(z-from[2], from[2]-z), uint8(1)
 		if wide > 0 && wide >= deep {
 			lies = 0

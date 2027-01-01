@@ -191,6 +191,9 @@ func (w *World) positional(name string) (random.Places, error) {
 	return places(w.Builder.Random(name).ForkPositional())
 }
 
+// Oldest reports whether the world draws its numbers from the oldest generator.
+func (w *World) Oldest() bool { return w.legacy }
+
 // root returns the random numbers of blocks that belong to the world itself.
 func (w *World) root() (random.Places, error) {
 	if w.legacy {
