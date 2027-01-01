@@ -176,6 +176,7 @@ type kind struct {
 	delay            int32
 	feature          key.Key
 	switches         bool // it gives power when something works it
+	unheard          bool // sculk does not feel it when hands change it
 	shown            bool // clients draw it with the data of its block entity
 	lidOpen, lidShut registry.ID
 }
@@ -197,7 +198,7 @@ func (b *Blocks) learnKinds() {
 		if k.entity == nil && info.Entity != registry.None {
 			k.entity = plainEntity
 		}
-		k.shown, k.switches = slices.Contains(shownClasses, info.Class), switches[info.Class]
+		k.shown, k.switches, k.unheard = slices.Contains(shownClasses, info.Class), switches[info.Class], unheard[info.Class]
 		b.learnExtra(info, k)
 	}
 	b.learnSupport()

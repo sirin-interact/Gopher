@@ -33,6 +33,11 @@ var switches = map[string]bool{
 	"LeverBlock": true, "ButtonBlock": true, "PressurePlateBlock": true, "WeightedPressurePlateBlock": true, "TripWireHookBlock": true,
 }
 
+// unheard are the classes of blocks that hands change without a noise that sculk feels.
+var unheard = map[string]bool{
+	"RepeaterBlock": true, "ComparatorBlock": true, "RedstoneWireBlock": true, "RedStoneOreBlock": true, "EndPortalFrameBlock": true, "NoteBlock": true,
+}
+
 // tellChange makes the noise of a block that has changed.
 func (l *level) tellChange(p pos, old, s state, before, after *kind) {
 	t, by := l.b.table, l.b.deed.by
@@ -59,7 +64,7 @@ func (l *level) tellChange(p pos, old, s state, before, after *kind) {
 			what = noise.BlockActivate
 		}
 		l.noiseAt(what, p, by, s)
-	case touched && t.Is(old, block.Powered) == t.Is(s, block.Powered), t.Is(old, block.Lit) && !t.Is(s, block.Lit) && after.is(burnable):
+	case touched && !after.unheard && t.Is(old, block.Powered) == t.Is(s, block.Powered), t.Is(old, block.Lit) && !t.Is(s, block.Lit) && after.is(burnable):
 		l.noiseAt(noise.BlockChange, p, by, s)
 	}
 }
