@@ -1555,6 +1555,82 @@ func TestRidersFeelTheFall(t *testing.T) {
 	})
 }
 
+// TestWhoMayFlyFeelsNoFall has players fall on the back of a pig. Those who may fly are not hurt, as when they fall by themselves.
+func TestWhoMayFlyFeelsNoFall(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, flies := range []bool{false, true} {
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			p.Abilities.MayFly = flies
+			e, m := b.put("pig", 0.5, 64, 0.5)
+			m.Dull = true
+			b.Ride(p.Entity, e)
+			m.Fallen = 8
+			b.land(b.rooms[0], e, &e.Body, &m.Living, geom.Vec3{Y: -8}, false)
+			equal(t, "points that a rider loses", 20-p.Health, map[bool]float32{false: 5}[flies])
+			b.exit(e, entity.Discarded)
+			b.exit(p.Entity, entity.Discarded)
+		}
+	})
+}
+
+// TestWhoeverIsCarriedFeelsTheFall has beings fall with others on top, from 5 and from 13 blocks.
+func TestWhoeverIsCarriedFeelsTheFall(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			kinds []string // from the lowest to the highest
+			lost  [2][]float32
+		}{
+			{[]string{"spider", "skeleton"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"ravager", "pillager"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"cow", "pig", "sheep"}, [2][]float32{{2, 2, 2}, {10, 10, 10}}},
+			{[]string{"strider", "zombified_piglin"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"zombie", "zombie"}, [2][]float32{{2, 2}, {10, 10}}},
+			{[]string{"horse", "skeleton"}, [2][]float32{{0, 0}, {3, 10}}},
+			{[]string{"camel_husk", "husk"}, [2][]float32{{0, 0}, {3, 10}}},
+			{[]string{"goat", "cow"}, [2][]float32{{0, 2}, {0, 10}}},
+			{[]string{"cow", "goat"}, [2][]float32{{2, 0}, {10, 0}}},
+			{[]string{"cow", "horse"}, [2][]float32{{2, 0}, {10, 3}}},
+			{[]string{"cow", "fox"}, [2][]float32{{2, 0}, {10, 8}}},
+			{[]string{"cow", "chicken"}, [2][]float32{{2, 0}, {10, 0}}},
+			{[]string{"cow", "armor_stand"}, [2][]float32{{2, 0}, {10, 0}}},
+			{[]string{"chicken", "zombie"}, [2][]float32{{0, 0}, {0, 0}}},
+			{[]string{"cat", "cow"}, [2][]float32{{0, 0}, {0, 0}}},
+			{[]string{"iron_golem", "cow"}, [2][]float32{{0, 0}, {0, 0}}},
+		} {
+			for i, high := range []float64{5, 13} {
+				var pile []*entity.Entity
+				for k, kind := range c.kinds {
+					var e *entity.Entity
+					if kind == "armor_stand" {
+						e, _ = b.stand(t, geom.Vec3{X: 0.5, Y: 64 + high, Z: 0.5})
+					} else {
+						var m *Mob
+						e, m = b.put(kind, 0.5, 64+high, 0.5)
+						m.Dull, m.Gear[Head] = true, b.stack("iron_helmet", 1) // nobody burns
+						m.SetBase(b.known.maxHealth, 200)
+						m.Health = 200
+					}
+					if k > 0 {
+						b.Ride(e, pile[k-1])
+					}
+					pile = append(pile, e)
+				}
+				before := make([]float32, len(pile))
+				for k, e := range pile {
+					before[k] = LivingOf(e).Health
+				}
+				b.pass(70)
+				lost := make([]float32, len(pile))
+				for k, e := range pile {
+					lost[k] = before[k] - LivingOf(e).Health
+					b.exit(e, entity.Discarded)
+				}
+				equal(t, fmt.Sprintf("points that %v lose from %v blocks", c.kinds, high), fmt.Sprint(lost), fmt.Sprint(c.lost[i]))
+			}
+		}
+	})
+}
+
 // carrier takes a mount to another level as soon as a player is hurt.
 type carrier struct {
 	Quiet
@@ -1579,7 +1655,7 @@ func TestCamelLeavesInItsFall(t *testing.T) {
 	x := &carrier{b: b, e: e}
 	b.env.Listener = x
 	m.Fallen = 12
-	b.Hurt(e, b.Damage(Fall), 5)
+	b.land(b.rooms[0], e, &e.Body, &m.Living, geom.Vec3{Y: -12}, false)
 	equal(t, "looks as if it sat, and sits", [2]bool{x.to.Body.Pose == b.Types.Pose("sitting"), m.Nature.(*Camel).Since < 0}, [2]bool{true, true})
 }
 
