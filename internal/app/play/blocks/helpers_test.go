@@ -311,6 +311,7 @@ func (n *news) Hush(_ *tick.Level, at geom.BlockPos)        { n.hushed = append(
 
 // crowd holds the entities.
 type crowd struct {
+	players  []*builder
 	arrived  int // chunks
 	creaks   creaks
 	far      *geom.Vec3 // where the only player is, nil for everywhere
@@ -387,6 +388,15 @@ func (c *crowd) WorldSeed(*tick.Level) int64                { return c.seed }
 func (c *crowd) HearMusic(*tick.Level, geom.BlockPos)       { c.music++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
+
+func (c *crowd) PlayerOf(e *entity.Entity) Player {
+	for _, p := range c.players {
+		if p.body == e {
+			return p
+		}
+	}
+	return nil
+}
 
 func (c *crowd) LeaveHive(_ *tick.Level, door geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
 	c.doors = append(c.doors, door)
@@ -837,6 +847,7 @@ type builder struct {
 
 func (s *scene) player() *builder {
 	b := &builder{scene: s, level: s.l.Level, body: s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), digging: Digging{Speed: 1, Submerged: 0.2, OnGround: true}}
+	s.crowd.players = append(s.crowd.players, b)
 	return b
 }
 

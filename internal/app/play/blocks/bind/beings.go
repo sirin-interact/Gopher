@@ -100,6 +100,13 @@ func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
 	}
 }
 
+func (b *Beings) PlayerOf(e *entity.Entity) blocks.Player {
+	if p, ok := e.Logic.(*entities.Player); ok && b.hands != nil {
+		return b.hands.Of(p)
+	}
+	return nil
+}
+
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
 	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
