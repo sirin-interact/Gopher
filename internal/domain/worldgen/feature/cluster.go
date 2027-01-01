@@ -30,7 +30,7 @@ func (b *Book) spikeCluster(o *object) (Feature, error) {
 	s, err := b.spikes(o)
 	o.fail(err)
 	c := &spikeCluster{
-		height: o.ints("height"), radius: o.ints("radius"), layers: o.ints("speleothem_block_layer_thickness"),
+		height: o.sizes("height"), radius: o.sizes("radius"), layers: o.sizes("speleothem_block_layer_thickness"),
 		density: o.floats("density"), wetness: o.floats("wetness"),
 		search: o.integer("floor_to_ceiling_search_range"), apart: o.integer("max_stalagmite_stalactite_height_diff"),
 		near: o.integer("max_distance_from_center_affecting_height_bias"), edge: o.integer("max_distance_from_edge_affecting_chance_of_speleothem"),

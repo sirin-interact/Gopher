@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
@@ -395,7 +396,10 @@ func (t *tree) branch(a *Area, r random.Source, from, by [3]int32) {
 }
 
 func (b *Book) trunk(o, of *object) trunkShape {
-	s := straightTrunk{o.integer("base_height"), o.integer("height_rand_a"), o.integer("height_rand_b")}
+	s := straightTrunk{o.size("base_height"), o.size("height_rand_a"), o.size("height_rand_b")}
+	if s.a < 0 || s.b < 0 {
+		o.fail(fmt.Errorf("%s: height_rand below 0", o.kind))
+	}
 	var t trunkShape
 	switch o.kind {
 	case "straight_trunk_placer":

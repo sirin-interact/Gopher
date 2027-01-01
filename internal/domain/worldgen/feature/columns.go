@@ -27,7 +27,7 @@ type columns struct {
 
 func (b *Book) columns(o *object) (Feature, error) {
 	c := &columns{block: b.stateOf(o, "block"), free: b.heightSetsOf(o, "can_replace"), through: b.heightSetsOf(o, "continue_through"),
-		shaky: b.named(o, "cannot_place_on"), count: o.integer("column_count"), far: o.integer("cluster_reach"), wide: o.ints("column_reach"), tall: o.ints("height")}
+		shaky: b.named(o, "cannot_place_on"), count: o.integer("column_count"), far: o.size("cluster_reach"), wide: o.sizes("column_reach"), tall: o.sizes("height")}
 	c.air = b.airs()
 	return c, o.end()
 }
