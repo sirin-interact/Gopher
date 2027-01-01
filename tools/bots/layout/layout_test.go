@@ -270,6 +270,55 @@ func testPalettes(t *testing.T, d *registry.Data) {
 	}
 }
 
+func TestClientRegistrySizes(t *testing.T) {
+	d := mini.Data(mini.Newest)
+	// The first server-only state takes 16 bits. The client still reads 15.
+	const first = 1 << 15
+	d.States = append(d.States, make([]registry.StateInfo, first+1-len(d.States))...)
+	d.StateBits = 15
+	d.DisplayStates = []uint16{uint16(mini.Bedrock)}
+	for i := range 257 {
+		d.States[first-i] = d.States[mini.Bedrock]
+	}
+	items := d.Reg["minecraft:item"]
+	hidden := len(items.Keys)
+	items.Keys = append(items.Keys, "example:wand")
+	items.Display = []registry.ID{1}
+	_, dim, column := chunk(t, d)
+	for i := range int32(257) {
+		column.Set(i&15, 48+i>>8, i>>4&15, registry.State(first-i))
+	}
+	packet, err := encoder(t, d).AppendChunk(nil, column)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readChunk(reader(t, d), packet, dim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &got.Sections[(48-dim.MinY)/16]
+	if s.At(0) != mini.Bedrock || s.At(1) != first-1 || s.At(256) != first-256 {
+		t.Fatalf("wrong direct palette: %d, %d, %d", s.At(0), s.At(1), s.At(256))
+	}
+
+	checkItem := func(id int) error {
+		var w wire.Writer
+		w.VarInt(int32(slices.Index(d.Packets["play.clientbound"], "set_cursor_item")))
+		w.VarInt(1)
+		w.VarInt(int32(id))
+		w.VarInt(0)
+		w.VarInt(0)
+		_, err := reader(t, d).Check(layout.Play, w.B)
+		return err
+	}
+	if err := checkItem(hidden - 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkItem(hidden); err == nil {
+		t.Fatal("accepted a server-only item id")
+	}
+}
+
 func TestBind(t *testing.T) {
 	for _, c := range []struct {
 		want   string

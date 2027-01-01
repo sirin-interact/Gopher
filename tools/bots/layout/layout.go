@@ -64,7 +64,7 @@ func Bind(d *registry.Data) (*Version, error) {
 	if !slices.Contains(Protocols(), protocol) {
 		return nil, fmt.Errorf("layout: version %s has protocol %d, known are %v", d.Version.Name, protocol, Protocols())
 	}
-	v := &Version{data: d, protocol: protocol, states: int32(len(d.States)), sizes: make([]int32, len(slots)),
+	v := &Version{data: d, protocol: protocol, states: int32(d.ClientStateCount()), sizes: make([]int32, len(slots)),
 		levelEvents: map[int32]bool{}, entityEvents: map[int8]bool{}}
 	for s := range states {
 		v.sent[s] = map[string]int32{}
@@ -80,7 +80,7 @@ func Bind(d *registry.Data) (*Version, error) {
 				problems = append(problems, fmt.Errorf("no registry %s", name))
 			}
 		} else if !r.Synced {
-			v.sizes[i] = int32(len(r.Keys))
+			v.sizes[i] = int32(r.ClientCount())
 		}
 	}
 	for _, table := range []struct {
@@ -113,8 +113,8 @@ func Bind(d *registry.Data) (*Version, error) {
 	if err := errors.Join(append(problems, err)...); err != nil {
 		return nil, fmt.Errorf("layout: version %s: %w", d.Version.Name, err)
 	}
-	v.traits = make([]uint8, len(d.States))
-	for i, s := range d.States {
+	v.traits = make([]uint8, v.states)
+	for i, s := range d.States[:v.states] {
 		if s.Flags&registry.Air == 0 {
 			v.traits[i] = s.Heightmaps&sentHeights | 1<<worldSurface
 		}

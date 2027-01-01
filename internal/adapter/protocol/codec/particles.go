@@ -156,7 +156,7 @@ func blockState(data *registry.Data, v any) (registry.State, bool) {
 }
 
 func stateName(data *registry.Data, s registry.State) (any, bool) {
-	if int(s) >= len(data.States)-len(data.DisplayStates) {
+	if s >= registry.State(data.ClientStateCount()) {
 		return nil, false
 	}
 	b := &data.Blocks[data.States[s].Block]

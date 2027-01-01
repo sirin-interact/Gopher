@@ -44,7 +44,7 @@ func chunkLayoutOf(d *registry.Data) chunkLayout {
 		// Build once per codec. A fixed table removes bounds and range checks
 		// from the inner loop over 4096 cells, including the 65535th id.
 		l.blocks.display = new([1 << 16]uint16)
-		first := len(d.States) - len(d.DisplayStates)
+		first := d.ClientStateCount()
 		for i := range first {
 			l.blocks.display[i] = uint16(i)
 		}

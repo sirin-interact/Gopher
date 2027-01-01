@@ -39,9 +39,12 @@ func (r *Registry) ClientID(id ID) ID {
 	return id
 }
 
+// ClientStateCount excludes the states registered by plugins. It determines the direct palette width.
+func (d *Data) ClientStateCount() int { return len(d.States) - len(d.DisplayStates) }
+
 // ClientState keeps section storage, saved chunks and the plugin host in server ids.
 func (d *Data) ClientState(s State) State {
-	if i := int(s) - (len(d.States) - len(d.DisplayStates)); uint(i) < uint(len(d.DisplayStates)) {
+	if i := int(s) - d.ClientStateCount(); uint(i) < uint(len(d.DisplayStates)) {
 		return State(d.DisplayStates[i])
 	}
 	return s
