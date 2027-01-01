@@ -661,11 +661,11 @@ func TestRefusedMovesLeadBack(t *testing.T) {
 		}
 		c.moveTo(9, 64, 8)
 		r.step()
-		m := last[*out.Position](c)
-		if c.pos() != back || c.walk.told != back || m.Pos != back {
-			t.Errorf("the player goes back to %v, the client to %v, want %v", c.pos(), m.Pos, back)
+		sent := pick[*out.Position](c.read())
+		if len(sent) != 1 || sent[0].Pos != back || c.pos() != back || c.walk.told != back {
+			t.Fatalf("the player goes back to %v and hears %+v, want %v", c.pos(), sent, back)
 		}
-		c.push(in.TeleportDone{ID: m.ID, Pos: m.Pos, Rot: m.Rot})
+		c.push(in.TeleportDone{ID: sent[0].ID, Pos: back, Rot: sent[0].Rot})
 		r.step()
 	}
 }
