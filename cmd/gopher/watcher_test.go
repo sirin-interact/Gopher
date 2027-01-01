@@ -42,9 +42,11 @@ func testWatcher(t *testing.T, version string) {
 	(&evening{running: x.running}).end()
 }
 
-// eye comes from Alice, so that it is behind everything she has done before.
+// eye comes from Alice, so that it is behind everything she has done before. The console must be done as well.
 func (x *eavesdropper) eye(what string) {
 	x.Helper()
+	x.asked++
+	x.allows(fmt.Sprint(x.asked)) // nothing, but the answer comes after all earlier orders
 	x.alice.must("ask", x.alice.Command("eye "+what))
 }
 

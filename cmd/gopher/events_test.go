@@ -26,6 +26,7 @@ type eavesdropper struct {
 	alice  bot
 	spot   geom.BlockPos
 	orders string // the command of the plugin
+	asked  int
 }
 
 // hears waits until the plugin has said something, now or before.
