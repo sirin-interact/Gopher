@@ -68,6 +68,7 @@ final class PlaceChecks {
         same(9, block.getBlockPower());
         same(9, block.getBlockPower(BlockFace.NORTH));
         holds(block.isBlockFacePowered(BlockFace.UP) && block.isBlockFaceIndirectlyPowered(BlockFace.UP), "from above");
+        same(Values.current().protocol() >= 775, block.isBlockFaceIndirectlyPowered(BlockFace.NORTH));
         fails(IllegalArgumentException.class, () -> block.getBlockPower(BlockFace.NORTH_EAST));
         core.extras().power(0);
         holds(!block.isBlockIndirectlyPowered(), "nothing");
