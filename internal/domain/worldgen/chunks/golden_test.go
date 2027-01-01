@@ -324,78 +324,31 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 	areas, _ := filepath.Glob(filepath.Join(where, "out", version, folder, name+"-[0-9].bin"))
 	for _, a := range areas {
 		file := "out/" + version + "/" + folder + "/" + filepath.Base(a)
-		// A chunk of ours is decorated once for itself and once for every chunk of the sample that lies
-		// around it. How often that is, is counted from the places of the sample alone, before any of
-		// them is read, so that a chunk of ours can be looked at and forgotten as soon as it is
-		// decorated as often as it will be, instead of keeping the whole sample and what is around it.
-		need, sample := map[[2]int32]int{}, map[[2]int32]bool{}
-		for _, p := range places(t, file) {
-			sample[p] = true
-			for i := range 9 {
-				need[[2]int32{p[0] + int32(i%3) - 1, p[1] + int32(i/3) - 1}]++
-			}
-		}
-		var (
-			made    = map[[2]int32]*feature.Chunk{}
-			bare    = map[[2]int32][]uint16{} // the ground of ours before any feature, of the chunks of the sample
-			kept    = map[[2]int32]things{}   // what compareThings looks at, taken before a chunk is gone
-			waiting []held                    // the chunks of the sample that wait to be compared, in its order
-		)
+		kept := map[[2]int32]things{} // what compareThings looks at, taken before a chunk is gone
+		area := newArea(m, places(t, file))
 		oracle.Each(t, file, func(w *oracle.Chunk) {
-			var around [9]*feature.Chunk
-			for i := range around {
-				k := [2]int32{w.X + int32(i%3) - 1, w.Z + int32(i/3) - 1}
-				c := made[k]
-				if c == nil {
-					c = m.Ground(k[0], k[1])
-					made[k] = c
-					if sample[k] {
-						bare[k] = slices.Clone(c.States)
-					}
-				}
-				around[i] = c
-			}
-			start := time.Now()
-			m.Decorate(around)
-			spent += time.Since(start)
-			count++
-			for i := range around {
-				k := [2]int32{w.X + int32(i%3) - 1, w.Z + int32(i/3) - 1}
-				if need[k]--; need[k] > 0 {
-					continue
-				}
-				c := made[k]
-				c.WakeOnce()                                                       // its ticks are as they will be for the last time
-				kept[k] = things{tiles: c.Tiles, beings: c.Beings, ticks: c.Ticks} // nothing is added to it any more
-				if sample[k] {
-					continue // it is compared with the game below, while it is still in made
-				}
-				delete(made, k) // what compareThings still needs of it is in kept
-			}
-			// A chunk of the game is compared with ours when all the chunks of the sample within one of
-			// it have been decorated, which is now when nothing waits before it. Its states are used
-			// again for the next chunk of the game, so one that has to wait takes them with it.
 			at := [2]int32{w.X, w.Z}
+			// The states of a chunk of the game are used again for the next one, so a chunk that has to
+			// wait takes them with it.
 			want := w
-			if len(waiting) > 0 || need[at] > 0 {
+			if len(area.waiting) > 0 || area.need[at] > 0 {
 				want = &oracle.Chunk{X: w.X, Z: w.Z, Bottom: w.Bottom, States: slices.Clone(w.States)}
 			}
-			waiting = append(waiting, held{at: at, want: want})
-			j := 0
-			for ; j < len(waiting) && need[waiting[j].at] == 0; j++ {
-				h := waiting[j]
-				all.look(d, h.want, made[h.at].States)
-				n += len(h.want.States)
-				for k, s := range h.want.States {
-					if s != bare[h.at][k] {
-						changed++
+			area.hold(held{at: at, want: want})
+			area.use(at,
+				func(k [2]int32, c *feature.Chunk) { kept[k] = things{tiles: c.Tiles, beings: c.Beings, ticks: c.Ticks} },
+				func(h held, c *feature.Chunk) {
+					all.look(d, h.want, c.States)
+					n += len(h.want.States)
+					for i, s := range h.want.States {
+						if s != area.bare[h.at][i] {
+							changed++
+						}
 					}
-				}
-				delete(bare, h.at)
-				delete(made, h.at)
-			}
-			waiting = waiting[:copy(waiting, waiting[j:])]
+				})
+			count++
 		})
+		spent += area.spent
 		if file := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
 			compareThings(t, file, kept)
 		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
@@ -414,6 +367,83 @@ func places(tb testing.TB, name string) [][2]int32 {
 	var l [][2]int32
 	oracle.Each(tb, name, func(c *oracle.Chunk) { l = append(l, [2]int32{c.X, c.Z}) })
 	return l
+}
+
+// area makes the chunks of one sample of the game in the order in which the game made them. A chunk of ours is decorated once
+// for itself and once for every chunk of the sample that lies around it: how often that is, is counted from the places of the
+// sample alone, before any of them is made, so that a chunk of ours can be looked at and forgotten as soon as it is decorated
+// as often as it will be, instead of keeping the whole sample and what is around it.
+type area struct {
+	m       *chunks.Maker
+	need    map[[2]int32]int
+	sample  map[[2]int32]bool
+	made    map[[2]int32]*feature.Chunk
+	bare    map[[2]int32][]uint16 // the ground of ours before any feature, of the chunks of the sample
+	waiting []held                // the chunks of the sample that wait to be used up, in the order of the sample
+	spent   time.Duration         // what the features took, without the ground
+}
+
+// newArea counts what of the chunks around the places of one sample will be decorated.
+func newArea(m *chunks.Maker, places [][2]int32) *area {
+	a := &area{m: m, need: map[[2]int32]int{}, sample: map[[2]int32]bool{}, made: map[[2]int32]*feature.Chunk{}, bare: map[[2]int32][]uint16{}}
+	for _, p := range places {
+		a.sample[p] = true
+		for i := range 9 {
+			a.need[[2]int32{p[0] + int32(i%3) - 1, p[1] + int32(i/3) - 1}]++
+		}
+	}
+	return a
+}
+
+// hold puts a chunk of the game into the order of the sample, so that it is used up after the places before it.
+func (a *area) hold(h held) { a.waiting = append(a.waiting, h) }
+
+// use makes the ground of the chunks around one place of the sample and decorates them, and calls back with every chunk of ours
+// that is used up by then: with keep for each of them, while its states are still there and before the walk forgets it, and with
+// do for a chunk of the sample when all the chunks around it are decorated, which may be for a place that was made before. Keep
+// may be nil.
+func (a *area) use(place [2]int32, keep func([2]int32, *feature.Chunk), do func(held, *feature.Chunk)) {
+	var around [9]*feature.Chunk
+	for i := range around {
+		k := [2]int32{place[0] + int32(i%3) - 1, place[1] + int32(i/3) - 1}
+		c := a.made[k]
+		if c == nil {
+			c = a.m.Ground(k[0], k[1])
+			a.made[k] = c
+			if a.sample[k] {
+				a.bare[k] = slices.Clone(c.States)
+			}
+		}
+		around[i] = c
+	}
+	start := time.Now()
+	a.m.Decorate(around)
+	a.spent += time.Since(start)
+	for i := range around {
+		k := [2]int32{place[0] + int32(i%3) - 1, place[1] + int32(i/3) - 1}
+		if a.need[k]--; a.need[k] > 0 {
+			continue
+		}
+		c := a.made[k]
+		c.WakeOnce() // its ticks are as they will be for the last time
+		if keep != nil {
+			keep(k, c) // nothing is added to it any more
+		}
+		if a.sample[k] {
+			continue // it is used up below, while it is still in made
+		}
+		delete(a.made, k) // what keep took of it is all that is left
+	}
+	// A chunk of the game is used up when all the chunks of the sample within one of it have been decorated, which is now
+	// when nothing waits before it.
+	j := 0
+	for ; j < len(a.waiting) && a.need[a.waiting[j].at] == 0; j++ {
+		h := a.waiting[j]
+		do(h, a.made[h.at])
+		delete(a.bare, h.at)
+		delete(a.made, h.at)
+	}
+	a.waiting = a.waiting[:copy(a.waiting, a.waiting[j:])]
 }
 
 // held is a chunk of the game that waits to be compared, with its place.
