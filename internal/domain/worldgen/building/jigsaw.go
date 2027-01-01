@@ -2,8 +2,10 @@ package building
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -14,28 +16,36 @@ import (
 
 func init() { layouts["jigsaw"] = readJigsaw }
 
-// jigsaw puts pieces together at the jigsaw blocks they have: villages, ancient cities, trial chambers and most of the newer structures.
+// jigsaw is a structure that grows from one piece to the next at the jigsaw blocks that the pieces have: villages, ancient cities, trial
+// chambers and most of the newer ones.
 type jigsaw struct {
-	start       *pool
-	joint       string // of the first piece, which comes to the place
-	size        int32  // how many pieces follow each other
-	height      height
-	project     string // the height map that the start follows
-	hack        bool   // room for the pieces that small ones lead to
-	far, rise   int32  // from the middle
-	aliases     []alias
-	below, over int32 // blocks to keep free at the bottom and the top of the world
-	liquids     string
+	start        *pool
+	anchor       int32 // the name of the joint of the first piece that comes to the place, or noAnchor
+	steps        int32 // from the first piece to the last one that others come to
+	height       height
+	onGround     bool // the height counts from the ground,
+	floor        bool // or from the ground below the water
+	roomy        bool // small pieces make room for what comes into them
+	wide, high   int32
+	padded       bool  // the first piece has to lie in the world less
+	below, above int32 // these blocks
+	aliases      []alias
+	liquids      string
 }
+
+const (
+	noAnchor  = -2
+	unlimited = math.MaxInt32 / 4
+)
 
 func readJigsaw(p *Planner, raw json.RawMessage) (layout, error) {
 	var f struct {
-		Start   string `json:"start_pool"`
-		Joint   string `json:"start_jigsaw_name"`
-		Size    int32
+		Start   string            `json:"start_pool"`
+		Anchor  string            `json:"start_jigsaw_name"`
+		Steps   int32             `json:"size"`
 		Height  json.RawMessage   `json:"start_height"`
-		Project string            `json:"project_start_to_heightmap"`
-		Hack    bool              `json:"use_expansion_hack"`
+		Map     string            `json:"project_start_to_heightmap"`
+		Roomy   bool              `json:"use_expansion_hack"`
 		Far     json.RawMessage   `json:"max_distance_from_center"`
 		Aliases []json.RawMessage `json:"pool_aliases"`
 		Padding json.RawMessage   `json:"dimension_padding"`
@@ -45,36 +55,36 @@ func readJigsaw(p *Planner, raw json.RawMessage) (layout, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := &jigsaw{joint: f.Joint, size: f.Size, project: f.Project, hack: f.Hack, far: 80, rise: 80, liquids: f.Liquids}
-	if j.start, err = p.pool(f.Start); err != nil {
-		return nil, err
-	}
-	if j.start == nil {
-		return nil, fmt.Errorf("there is no pool %s", f.Start)
+	j := &jigsaw{anchor: noAnchor, steps: f.Steps, roomy: f.Roomy, liquids: f.Liquids}
+	if f.Anchor != "" {
+		j.anchor = p.word(f.Anchor)
 	}
 	if j.height, err = readHeight(f.Height); err != nil {
 		return nil, err
 	}
-	if len(f.Far) > 0 && json.Unmarshal(f.Far, &j.far) != nil {
-		var two struct{ Horizontal, Vertical *int32 }
-		if err := json.Unmarshal(f.Far, &two); err != nil {
-			return nil, err
-		}
-		j.far, j.rise = *two.Horizontal, math.MaxInt32/4
-		if two.Vertical != nil {
-			j.rise = *two.Vertical
-		}
-	} else if len(f.Far) > 0 {
-		j.rise = j.far
+	switch f.Map {
+	case "":
+	case "WORLD_SURFACE_WG":
+		j.onGround = true
+	case "OCEAN_FLOOR_WG":
+		j.onGround, j.floor = true, true
+	default:
+		return nil, fmt.Errorf("%w: a start on %s", ErrUnsupported, f.Map)
 	}
-	if len(f.Padding) > 0 && json.Unmarshal(f.Padding, &j.below) == nil {
-		j.over = j.below
-	} else if len(f.Padding) > 0 {
-		var two struct{ Bottom, Top int32 }
-		if err := json.Unmarshal(f.Padding, &two); err != nil {
+	if j.wide, j.high, err = pair(f.Far, "horizontal", "vertical", unlimited); err != nil {
+		return nil, err
+	}
+	if len(f.Padding) > 0 {
+		if j.below, j.above, err = pair(f.Padding, "bottom", "top", 0); err != nil {
 			return nil, err
 		}
-		j.below, j.over = two.Bottom, two.Top
+		j.padded = j.below != 0 || j.above != 0
+	}
+	if j.start, err = p.pool(f.Start); err != nil {
+		return nil, err
+	}
+	if len(j.start.cards) == 0 {
+		return nil, fmt.Errorf("there is nothing in the pool %s", f.Start)
 	}
 	for _, raw := range f.Aliases {
 		a, err := p.alias(raw)
@@ -83,14 +93,28 @@ func readJigsaw(p *Planner, raw json.RawMessage) (layout, error) {
 		}
 		j.aliases = append(j.aliases, a)
 	}
+	p.settle()
 	return j, nil
 }
 
-// alias gives a pool another name in each structure.
+// pair reads one number for both, or two with names of which the second may be missing.
+func pair(raw json.RawMessage, first, second string, missing int32) (a, b int32, err error) {
+	if json.Unmarshal(raw, &a) == nil {
+		return a, a, nil
+	}
+	both := map[string]int32{second: missing}
+	if err := json.Unmarshal(raw, &both); err != nil {
+		return 0, 0, err
+	}
+	return both[first], both[second], nil
+}
+
+// alias is a name that stands for another pool in each structure. It has either pools or groups of more aliases.
 type alias struct {
-	name    string
-	targets []string // each as often as its weight says
-	groups  [][]alias
+	of     *pool
+	to     []*pool // each as often as its weight says
+	groups [][]alias
+	sure   bool // there is nothing to choose, and no number is drawn
 }
 
 func (p *Planner) alias(raw json.RawMessage) (a alias, err error) {
@@ -109,15 +133,20 @@ func (p *Planner) alias(raw json.RawMessage) (a alias, err error) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return a, err
 	}
-	a.name = f.Alias
+	add := func(name string, weight int) error {
+		to, err := p.pool(name)
+		for range weight {
+			a.to = append(a.to, to)
+		}
+		return err
+	}
 	switch f.Type {
 	case "minecraft:direct":
-		a.targets = []string{f.Target}
+		a.sure = true
+		err = add(f.Target, 1)
 	case "minecraft:random":
 		for _, t := range f.Targets {
-			for range t.Weight {
-				a.targets = append(a.targets, t.Data)
-			}
+			err = errors.Join(err, add(t.Data, t.Weight))
 		}
 	case "minecraft:random_group":
 		for _, g := range f.Groups {
@@ -134,47 +163,66 @@ func (p *Planner) alias(raw json.RawMessage) (a alias, err error) {
 			}
 		}
 	default:
-		return a, fmt.Errorf("%w: the alias %q", ErrUnsupported, f.Type)
+		err = fmt.Errorf("%w: the alias %q", ErrUnsupported, f.Type)
 	}
-	for _, t := range a.targets {
-		if _, err := p.pool(t); err != nil {
-			return a, err
-		}
+	if err == nil && len(a.to)+len(a.groups) == 0 {
+		err = errors.New("an alias that stands for nothing")
 	}
-	return a, nil
+	if err != nil {
+		return a, err
+	}
+	if len(a.to) > 0 {
+		a.of, err = p.pool(f.Alias)
+	}
+	return a, err
 }
 
-// resolve chooses the pools. A single one is no choice and takes no number.
-func (a *alias) resolve(r random.Source, direct bool, into map[string]string) {
+// aliases says which pools stand for others in one structure.
+type aliases [][2]*pool
+
+func (l aliases) pool(p *pool) *pool {
+	for _, a := range l {
+		if a[0] == p {
+			return a[1]
+		}
+	}
+	return p
+}
+
+// choose adds what an alias stands for.
+func (l aliases) choose(a *alias, r random.Source) aliases {
 	if a.groups != nil {
 		g := a.groups[r.IntN(int32(len(a.groups)))]
 		for i := range g {
-			g[i].resolve(r, false, into)
+			l = l.choose(&g[i], r)
 		}
-		return
+		return l
 	}
 	k := int32(0)
-	if len(a.targets) > 1 {
-		k = r.IntN(int32(len(a.targets)))
+	if !a.sure {
+		k = r.IntN(int32(len(a.to)))
 	}
-	into[a.name] = a.targets[k]
+	return append(l, [2]*pool{a.of, a.to[k]})
 }
 
-// jigsawPiece is a piece of a pool.
+// jigsawPiece is a piece of such a structure.
 type jigsawPiece struct {
 	element *element
-	at      geom.BlockPos
+	at      geom.BlockPos // of the corner that the turn goes around
 	turn    structure.Turn
 	box     Box
-	delta   int32 // from its lowest block to the ground
+	ground  int32 // how high above its corner the ground is that it was made for
 	meets   []junction
 	liquids string
+	step    int32 // from the first piece
+	room    int32 // in which it lies
 }
 
-// junction is where the ground has to fit to a piece.
+// junction is where two pieces meet, as each of them keeps it. The land fits itself to them.
 type junction struct {
-	x, y, z, delta int32
-	rigid          bool
+	x, y, z int32 // a place beside the piece and the ground there
+	up      int32 // from the bottom of the piece to that of the other one
+	rigid   bool  // the other one
 }
 
 func (p *jigsawPiece) Box() Box { return p.box }
@@ -186,10 +234,10 @@ func (p *jigsawPiece) Save() *nbt.Compound {
 		if j.rigid {
 			to = "rigid"
 		}
-		l.Items = append(l.Items, nbt.NewCompound().Put("source_x", j.x).Put("source_ground_y", j.y).Put("source_z", j.z).Put("delta_y", j.delta).Put("dest_proj", to))
+		l.Items = append(l.Items, nbt.NewCompound().Put("source_x", j.x).Put("source_ground_y", j.y).Put("source_z", j.z).Put("delta_y", j.up).Put("dest_proj", to))
 	}
 	c := nbt.NewCompound().Put("id", "minecraft:jigsaw").Put("BB", p.box.save()).Put("O", int32(-1)).Put("GD", int32(0)).
-		Put("PosX", p.at.X).Put("PosY", p.at.Y).Put("PosZ", p.at.Z).Put("ground_level_delta", p.delta).Put("pool_element", p.element.save()).
+		Put("PosX", p.at.X).Put("PosY", p.at.Y).Put("PosZ", p.at.Z).Put("ground_level_delta", p.ground).Put("pool_element", p.element.saved.Copy()).
 		Put("rotation", turnNames[p.turn]).Put("junctions", l)
 	if p.liquids != "" && p.liquids != "apply_waterlogging" {
 		c.Put("liquid_settings", p.liquids)
@@ -197,52 +245,69 @@ func (p *jigsawPiece) Save() *nbt.Compound {
 	return c
 }
 
-// room is where pieces may still go: a box without some others.
+// room holds pieces that may not meet: the one outside of all, and one inside each piece that others come into.
 type room struct {
-	outer Box
+	box   Box
 	taken []Box
 }
 
-func (r *room) fits(b Box) bool {
-	if !r.outer.holds(b) {
+func (r *room) fits(b *Box) bool {
+	if !r.box.holds(*b) {
 		return false
 	}
 	for i := range r.taken {
-		if r.taken[i].meets(b) {
+		if r.taken[i].meets(*b) {
 			return false
 		}
 	}
 	return true
 }
 
+// growth is a structure while it grows.
+type growth struct {
+	of     *jigsaw
+	r      *random.Legacy
+	land   Land
+	names  aliases
+	pieces []*jigsawPiece
+	rooms  []room
+	wait   []waiting // in the order in which they go on
+	cards  []*element
+	order  [2][]int16 // of the joints of the piece that grows, and of the one that is tried
+	fit    []bool     // by joint of the one that is tried
+}
+
+type waiting struct {
+	piece int32
+	soon  int32
+}
+
 func (j *jigsaw) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	r := s.r
+	if j.steps == 0 {
+		return geom.BlockPos{}, nil, false // the game makes nothing of it, not even the first piece
+	}
+	g := &growth{of: j, r: s.stream(), land: s.land}
+	r := g.r
 	at := geom.BlockPos{X: s.x << 4, Y: j.height.draw(r, s.Bottom, s.Bottom+s.Deep), Z: s.z << 4}
-	names := map[string]string{}
 	if len(j.aliases) > 0 {
-		d := random.NewLegacy(s.seed).ForkPositional().At(at.X, at.Y, at.Z)
+		of := random.NewLegacy(s.seed).ForkPositional().At(at.X, at.Y, at.Z)
 		for i := range j.aliases {
-			j.aliases[i].resolve(d, false, names)
+			g.names = g.names.choose(&j.aliases[i], of)
 		}
 	}
 	turn := structure.Turn(r.IntN(4))
-	start := j.start
-	if n, ok := names[start.id]; ok {
-		start = s.pools[n]
-	}
-	if len(start.all) == 0 {
-		return at, nil, false
-	}
-	e := start.all[r.IntN(int32(len(start.all)))]
+	cards := g.names.pool(j.start).cards
+	e := cards[r.IntN(int32(len(cards)))]
 	if e.kind == "empty" {
 		return at, nil, false
 	}
-	anchor := geom.BlockPos{}
-	if j.joint != "" {
+	side := &e.sides[turn]
+	hang := geom.BlockPos{}
+	if j.anchor != noAnchor {
 		found := false
-		for _, one := range e.shuffled(r, turn, nil) {
-			if one.name == j.joint {
-				anchor, found = one.at, true
+		for _, i := range g.mix(0, side) {
+			if found = side.joints[i].name == j.anchor; found {
+				hang = side.joints[i].at
 				break
 			}
 		}
@@ -250,189 +315,203 @@ func (j *jigsaw) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 			return at, nil, false
 		}
 	}
-	first := &jigsawPiece{element: e, turn: turn, at: geom.BlockPos{X: at.X - anchor.X, Y: at.Y - anchor.Y, Z: at.Z - anchor.Z}, delta: 1, liquids: j.liquids}
-	first.box = e.box(turn, first.at)
-	mx, mz := (first.box.X0+first.box.X1)/2, (first.box.Z0+first.box.Z1)/2
-	y := first.at.Y
-	if j.project != "" {
-		y = at.Y + s.land.Free(mx, mz, j.project == "OCEAN_FLOOR_WG")
+	first := &jigsawPiece{element: e, turn: turn, at: geom.BlockPos{X: at.X - hang.X, Z: at.Z - hang.Z}, ground: 1, liquids: j.liquids}
+	// The middle is rounded towards zero, not down.
+	mx, mz := (side.box.X0+side.box.X1+2*first.at.X)/2, (side.box.Z0+side.box.Z1+2*first.at.Z)/2
+	// On the ground the piece stands on the height. Otherwise its anchor comes there.
+	if j.onGround {
+		first.at.Y = at.Y + s.land.Free(mx, mz, j.floor) - first.ground
+		at.Y = first.at.Y + first.ground + hang.Y
+	} else {
+		first.at.Y = at.Y - hang.Y - first.ground
 	}
-	up := y - (first.box.Y0 + first.delta)
-	first.at.Y += up
-	first.box = first.box.move(0, up, 0)
-	if (j.below != 0 || j.over != 0) && (first.box.Y0 < s.Bottom+j.below || first.box.Y1 > s.Bottom+s.Height-1-j.over) {
+	first.box = side.box.move(first.at.X, first.at.Y, first.at.Z)
+	low, high := s.Bottom+j.below, s.Bottom+s.Height-1-j.above
+	if j.padded && (first.box.Y0 < low || first.box.Y1 > high) {
 		return at, nil, false
 	}
-	middle := y + anchor.Y
-	return geom.BlockPos{X: mx, Y: middle, Z: mz}, func() []Piece {
-		a := &assembly{site: s, of: j, names: names, pieces: []Piece{first}}
-		if j.size > 0 {
-			outer := Box{mx - j.far, max(middle-j.rise, s.Bottom+j.below), mz - j.far, mx + j.far, min(middle+j.rise, s.Bottom+s.Height-1-j.over), mz + j.far}
-			a.grow(first, &room{outer: outer, taken: []Box{first.box}}, 0)
-			for {
-				n, ok := a.next()
-				if !ok {
-					break
-				}
-				a.grow(n.piece, n.room, n.depth)
-			}
+	return geom.BlockPos{X: mx, Y: at.Y, Z: mz}, func() []Piece {
+		g.rooms = []room{{box: Box{mx - j.wide, max(low, at.Y-j.high), mz - j.wide, mx + j.wide, min(high, at.Y+j.high), mz + j.wide}}}
+		g.add(first, 0)
+		for len(g.wait) > 0 {
+			p := g.pieces[g.wait[0].piece]
+			g.wait = g.wait[1:]
+			g.grow(p)
 		}
-		return a.pieces
+		l := make([]Piece, len(g.pieces))
+		for i, p := range g.pieces {
+			l[i] = p
+		}
+		return l
 	}, true
 }
 
-// assembly is a structure while its pieces are put together.
-type assembly struct {
-	*site
-	of     *jigsaw
-	names  map[string]string
-	pieces []Piece
-	wait   []waiting
-	one    []joint // scratch
-	two    []joint
-	list   []*element
+// add takes over a piece that has found its place, and lets it wait for its turn to grow: behind those that are as soon.
+func (g *growth) add(p *jigsawPiece, soon int32) {
+	g.pieces = append(g.pieces, p)
+	g.rooms[p.room].taken = append(g.rooms[p.room].taken, p.box)
+	if p.step > g.of.steps {
+		return
+	}
+	i := len(g.wait)
+	for i > 0 && g.wait[i-1].soon < soon {
+		i--
+	}
+	g.wait = slices.Insert(g.wait, i, waiting{int32(len(g.pieces) - 1), soon})
 }
 
-// waiting is a piece whose joints have none yet.
-type waiting struct {
-	piece       *jigsawPiece
-	room        *room
-	depth, soon int32
-}
-
-// next returns the oldest of those that go on soonest.
-func (a *assembly) next() (w waiting, ok bool) {
-	if len(a.wait) == 0 {
-		return w, false
+// mix returns the numbers of the joints of a side in the order in which they get their turn. It keeps that in one of two places.
+func (g *growth) mix(k int, s *posed) []int16 {
+	l := g.order[k][:0]
+	for i := range s.joints {
+		l = append(l, int16(i))
 	}
-	k := 0
-	for i := range a.wait {
-		if a.wait[i].soon > a.wait[k].soon {
-			k = i
-		}
+	random.Shuffle(g.r, l)
+	if s.ranked {
+		slices.SortStableFunc(l, func(a, b int16) int { return int(s.joints[b].first) - int(s.joints[a].first) })
 	}
-	w = a.wait[k]
-	a.wait = append(a.wait[:k], a.wait[k+1:]...)
-	return w, true
-}
-
-func (a *assembly) pool(id string) *pool {
-	if n, ok := a.names[id]; ok {
-		id = n
-	}
-	return a.pools[id]
+	g.order[k] = l
+	return l
 }
 
 // grow puts a piece to each joint of another.
-func (a *assembly) grow(p *jigsawPiece, free *room, depth int32) {
-	r := a.r
-	e, rigid := p.element, p.element.rigid
-	inside := &room{outer: p.box}
-	low := p.box.Y0
-	a.one = e.shuffled(r, p.turn, a.one)
-	for i := range a.one {
-		j := &a.one[i]
-		from := geom.BlockPos{X: j.at.X + p.at.X, Y: j.at.Y + p.at.Y, Z: j.at.Z + p.at.Z}
-		to := block.Next(from, j.front)
-		of := a.pool(j.pool)
-		if of == nil || len(of.all) == 0 && of.id != emptyPool || len(of.fallback.all) == 0 && of.fallback.id != emptyPool {
+func (g *growth) grow(p *jigsawPiece) {
+	s := &p.element.sides[p.turn]
+	inside := int32(-1) // the room in the piece
+	for _, i := range g.mix(0, s) {
+		j := &s.joints[i]
+		of := g.names.pool(j.pool)
+		if of.dead {
 			continue
 		}
-		space := free
-		if p.box.has(to.X, to.Y, to.Z) {
-			space = inside
+		k := seam{parent: p, joint: j, from: geom.BlockPos{X: p.at.X + j.at.X, Y: p.at.Y + j.at.Y, Z: p.at.Z + j.at.Z}, room: p.room}
+		k.to = block.Next(k.from, j.front)
+		if p.box.has(k.to.X, k.to.Y, k.to.Z) {
+			if inside < 0 {
+				inside = int32(len(g.rooms))
+				g.rooms = append(g.rooms, room{box: p.box})
+			}
+			k.room = inside
 		}
-		a.list = a.list[:0]
-		if depth != a.of.size {
-			a.list = append(a.list, of.all...)
-			random.Shuffle(r, a.list)
+		g.draw(p, of)
+		if made := g.join(&k); made != nil {
+			g.add(made, j.soon)
 		}
-		n := len(a.list)
-		a.list = append(a.list, of.fallback.all...)
-		random.Shuffle(r, a.list[n:])
-		a.join(p, j, from, to, from.Y-low, rigid, space, depth)
 	}
 }
 
-// join tries the pieces of the list in every direction until one fits to a joint.
-func (a *assembly) join(p *jigsawPiece, j *joint, from, to geom.BlockPos, rise int32, rigid bool, space *room, depth int32) {
-	r, ground, asked := a.r, int32(0), false
-	free := func() int32 {
-		if !asked {
-			ground, asked = a.land.Free(from.X, from.Z, false), true
-		}
-		return ground
+// draw mixes the cards of a pool and those that come after them. Pieces at the end of the way get only the latter.
+func (g *growth) draw(p *jigsawPiece, of *pool) {
+	g.cards = g.cards[:0]
+	if p.step < g.of.steps {
+		g.cards = append(g.cards, of.cards...)
+		random.Shuffle(g.r, g.cards)
 	}
-	for _, e := range a.list {
+	n := len(g.cards)
+	g.cards = append(g.cards, of.then.cards...)
+	random.Shuffle(g.r, g.cards[n:])
+}
+
+// seam is a joint that looks for a piece.
+type seam struct {
+	parent   *jigsawPiece
+	joint    *joint
+	from, to geom.BlockPos // the joint, and the place where that of the other piece comes
+	room     int32
+	ground   int32 // the first free height at the joint, once it is known
+	known    bool
+}
+
+func (k *seam) free(land Land) int32 {
+	if !k.known {
+		k.ground, k.known = land.Free(k.from.X, k.from.Z, false), true
+	}
+	return k.ground
+}
+
+// join tries the cards that were drawn, each in every turn, until one fits.
+func (g *growth) join(k *seam) *jigsawPiece {
+	target := bit(k.joint.target)
+	for _, e := range g.cards {
 		if e.kind == "empty" {
-			return
+			return nil
 		}
 		turns := [4]structure.Turn{0, 1, 2, 3}
-		random.Shuffle(r, turns[:])
+		random.Shuffle(g.r, turns[:])
 		for _, turn := range turns {
-			a.two = e.shuffled(r, turn, a.two)
-			extra := int32(0)
-			if own := e.box(turn, geom.BlockPos{}); a.of.hack && own.tall() <= 16 {
-				for i := range a.two {
-					k := &a.two[i]
-					if at := block.Next(k.at, k.front); own.has(at.X, at.Y, at.Z) {
-						if of := a.pool(k.pool); of != nil {
-							extra = max(extra, of.tallest, of.fallback.tallest)
-						}
-					}
-				}
+			s := &e.sides[turn]
+			// Most cards do not fit. Then only the numbers are passed over that would have mixed their joints.
+			if e.takes&target == 0 || !g.tries(k, e, s) {
+				g.r.PassShuffle(len(s.joints))
+				continue
 			}
-			for i := range a.two {
-				k := &a.two[i]
-				if !j.fits(k) {
-					continue
+			for _, i := range g.mix(1, s) {
+				if g.fit[i] {
+					return g.place(k, e, turn, &s.joints[i])
 				}
-				at := geom.BlockPos{X: to.X - k.at.X, Y: to.Y - k.at.Y, Z: to.Z - k.at.Z}
-				box := e.box(turn, at)
-				step := int32(0)
-				switch j.front {
-				case geom.Up:
-					step = 1
-				case geom.Down:
-					step = -1
-				}
-				between := rise - k.at.Y + step
-				bottom := p.box.Y0 + between
-				if !rigid || !e.rigid {
-					bottom = free() - k.at.Y
-				}
-				up := bottom - box.Y0
-				box = box.move(0, up, 0)
-				at.Y += up
-				if extra > 0 {
-					box.Y1 = max(box.Y1, box.Y0+max(extra+1, box.Y1-box.Y0))
-				}
-				if !space.fits(box) {
-					continue
-				}
-				space.taken = append(space.taken, box)
-				delta := int32(1)
-				if e.rigid {
-					delta = p.delta - between
-				}
-				made := &jigsawPiece{element: e, at: at, turn: turn, box: box, delta: delta, liquids: a.of.liquids}
-				var y int32
-				switch {
-				case rigid:
-					y = p.box.Y0 + rise
-				case e.rigid:
-					y = bottom + k.at.Y
-				default:
-					y = free() + between/2
-				}
-				p.meets = append(p.meets, junction{to.X, y - rise + p.delta, to.Z, between, e.rigid})
-				made.meets = append(made.meets, junction{from.X, y - k.at.Y + delta, from.Z, -between, rigid})
-				a.pieces = append(a.pieces, made)
-				if depth+1 <= a.of.size {
-					a.wait = append(a.wait, waiting{made, space, depth + 1, j.soon})
-				}
-				return
 			}
 		}
 	}
+	return nil
+}
+
+// tries reports whether any joint of an element fits to a seam with room for its piece, and keeps in fit which ones do.
+func (g *growth) tries(k *seam, e *element, s *posed) bool {
+	g.fit = g.fit[:0]
+	any := false
+	for i := range s.joints {
+		o := &s.joints[i]
+		ok := false
+		if k.joint.takesAt(o) {
+			box := g.box(k, e, s, o)
+			ok = g.rooms[k.room].fits(&box)
+			any = any || ok
+		}
+		g.fit = append(g.fit, ok)
+	}
+	return any
+}
+
+// corner returns where an element comes with one of its joints at a seam. Two pieces that keep their heights meet at their joints. Else the
+// joint of the new one comes to the ground below the joint of the other one.
+func (g *growth) corner(k *seam, e *element, o *joint) geom.BlockPos {
+	at := geom.BlockPos{X: k.to.X - o.at.X, Y: k.to.Y - o.at.Y, Z: k.to.Z - o.at.Z}
+	if !k.parent.element.rigid || !e.rigid {
+		at.Y = k.free(g.land) - o.at.Y
+	}
+	return at
+}
+
+func (g *growth) box(k *seam, e *element, s *posed, o *joint) Box {
+	at := g.corner(k, e, o)
+	b := s.box.move(at.X, at.Y, at.Z)
+	if g.of.roomy {
+		tall := e.tall
+		if len(g.names) > 0 {
+			tall = e.stretched(g.names)
+		}
+		b.Y1 = b.Y0 + tall - 1
+	}
+	return b
+}
+
+// place makes the piece and writes down where the two meet.
+func (g *growth) place(k *seam, e *element, turn structure.Turn, o *joint) *jigsawPiece {
+	p := k.parent
+	made := &jigsawPiece{element: e, turn: turn, at: g.corner(k, e, o), box: g.box(k, e, &e.sides[turn], o), ground: 1, liquids: g.of.liquids, step: p.step + 1, room: k.room}
+	step := k.to.Y - k.from.Y
+	up := k.joint.at.Y + step - o.at.Y
+	if e.rigid {
+		made.ground = p.ground - up
+	}
+	y := p.at.Y + p.ground
+	if !p.element.rigid {
+		y = k.free(g.land) - k.joint.at.Y + p.ground
+		if !e.rigid {
+			y += up / 2
+		}
+	}
+	p.meets = append(p.meets, junction{k.to.X, y, k.to.Z, up, e.rigid})
+	made.meets = append(made.meets, junction{k.from.X, y + up - step - p.ground + made.ground, k.from.Z, -up, p.element.rigid})
+	return made
 }

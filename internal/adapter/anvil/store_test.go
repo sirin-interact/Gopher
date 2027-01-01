@@ -1058,3 +1058,34 @@ func TestAbandonedImagesDoNotComeBack(t *testing.T) {
 	}
 	must(t, f.Close())
 }
+
+// TestRuinsOfSavedChunks asks which structures begin in chunks, as searches do for those that nobody has loaded.
+func TestRuinsOfSavedChunks(t *testing.T) {
+	for _, version := range versions {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			f := newFixture(t, version, nil)
+			at := geom.ChunkPos{X: -3, Z: 40}
+			ask := func(want string) {
+				t.Helper()
+				names, saved, err := f.Ruins(f.dim.Key, at)
+				slices.Sort(names)
+				if got := fmt.Sprint(names, saved, err); got != want {
+					t.Errorf("got %s, want %s", got, want)
+				}
+			}
+			ask("[] false <nil>")
+			c := f.dim.NewColumn(at)
+			defer c.Release()
+			c.Status, c.Extra = world.Full, nbt.NewCompound()
+			c.BuildHeights()
+			f.save(t, c)
+			ask("[] true <nil>")
+			c.Extra = snbt(t, `{structures:{References:{"minecraft:village_plains":[L;5L]},starts:{"minecraft:fortress":{Children:[{BB:[I;0,0,0,1,1,1]}]},"minecraft:igloo":{Children:[{id:"x"}]},"minecraft:mansion":{id:"INVALID"}}}}`)
+			c.Rev++
+			f.save(t, c)
+			ask("[minecraft:fortress minecraft:igloo] true <nil>")
+			f.write(t, regionDir, at, f.tree(t, regionDir, at).Put("DataVersion", version-1))
+			ask("[] true saved by another version")
+		})
+	}
+}

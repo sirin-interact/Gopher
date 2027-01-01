@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,6 +51,10 @@ func TestOrderOfJava(t *testing.T) {
 				break
 			}
 		}
+		if once := slices.Clone(a.onceInJava(l)); !slices.Equal(once, a.asInJava(l)) {
+			t.Errorf("set %d of %d places has another order without sorting", sets, len(l))
+		}
+		a.grown.table.nodes = a.grown.table.nodes[:0]
 	}
 	if sets != 140 || trees == 0 {
 		t.Errorf("%d sets, %d of them with trees", sets, trees)

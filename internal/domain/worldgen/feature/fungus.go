@@ -8,7 +8,6 @@ package feature
 import (
 	"strconv"
 
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -27,7 +26,7 @@ type fungus struct {
 func (b *Book) fungus(o *object) (Feature, error) {
 	f := &fungus{base: b.stateOf(o, "valid_base_block"), stem: b.stateOf(o, "stem_state"), hat: b.stateOf(o, "hat_state"), decor: b.stateOf(o, "decor_state"),
 		planted: o.flag("planted", false), gives: b.predicateOf(o, "replaceable_blocks", nil)}
-	f.air = b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Air != 0 })
+	f.air = b.airs()
 	f.soft = b.Tag("minecraft:replaceable")
 	if wart, err := b.Parse("minecraft:nether_wart_block"); err == nil && o.err == nil && f.hat == wart {
 		f.vine, err = b.Parse("minecraft:weeping_vines_plant")

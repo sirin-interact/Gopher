@@ -179,8 +179,8 @@ func (e *element) place(j *job, p *jigsawPiece) {
 		e.feature.Place(j.a, j.r, p.at.X, p.at.Y, p.at.Z)
 	case "single", "legacy_single":
 		liquids := p.liquids
-		if e.raw.Liquids != "" {
-			liquids = e.raw.Liquids
+		if e.liquids != "" {
+			liquids = e.liquids
 		}
 		j.lay(e.template, posture{Pose: turned(p.turn)}, p.at, e.procs, liquids == "ignore_waterlogging", false)
 	}

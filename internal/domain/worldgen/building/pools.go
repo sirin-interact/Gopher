@@ -1,40 +1,151 @@
 package building
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"math"
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
-	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
-const emptyPool = "minecraft:empty"
+// What is said here and in jigsaw.go about the game was measured with the scripts jig1.py to jig33.py of the oracle: on 2335 structures of
+// 28 kinds, and with small structures made for one question each, which jig_lab.py puts into a data pack.
 
-// pool is a list of pieces of which one comes to a joint.
+const nothing = "minecraft:empty" // the name of a pool, a target or a joint that leads nowhere
+
+// pool is what may come to a joint. Its cards are drawn without putting one back, so each of them is there as often as its weight says.
 type pool struct {
-	id       string
-	all      []*element // each as often as its weight says
-	fallback *pool
-	tallest  int32 // of the pieces, without a turn
+	cards   []*element
+	then    *pool // whose cards come after all of these
+	tallest int32 // of its own cards
+	dead    bool  // nothing comes to a joint with it, and no number is drawn
 }
 
-// element is an entry of a pool.
+// high returns the height of the tallest card that can come from the pool.
+func (p *pool) high() int32 { return max(p.tallest, p.then.tallest) }
+
+// element is a card of a pool: one file, several files at the same place, a feature, or nothing.
 type element struct {
-	kind     string // empty, single, legacy, list or feature
+	kind  string // as in the file of the pool, without what all have in common
+	rigid bool   // it keeps its height, and does not follow the ground
+	sides [4]posed
+	takes uint64 // a bit for each name that its joints answer to, by the last bits of its number
+	tall  int32  // the height of its box where small pieces make room for what comes into them
+
 	template *template
 	parts    []*element // of a list
-	rigid    bool       // it stays in one piece, and does not follow the ground
-	saved    *nbt.Compound
-	raw      elementFile
 	procs    []processor
+	liquids  string
 	feature  *feature.Placed
+	saved    *nbt.Compound
+}
+
+// posed is an element in one of the four turns. Its places count from the corner that the turn goes around.
+type posed struct {
+	box    Box
+	joints []joint // in the order in which the game has them before it mixes them
+	ranked bool    // some of them come before others, whatever the numbers say
+}
+
+// joint is a jigsaw block.
+type joint struct {
+	at           geom.BlockPos
+	front, top   geom.Face
+	rolls        bool  // it takes joints with any top
+	inner        bool  // it looks at a block of its own element
+	name, target int32 // numbers of names, see Planner.word
+	pool         *pool
+	first        int32 // of two joints of a piece the one with the higher number comes first
+	soon         int32 // of two pieces the one whose joint had the higher number goes on first
+}
+
+// anyName answers to every target.
+const anyName = -1
+
+// word gives a name a number, so that no joint has to compare letters.
+func (p *Planner) word(name string) int32 {
+	name = fullName(name)
+	n, ok := p.words[name]
+	if !ok {
+		n = int32(len(p.words))
+		p.words[name] = n
+	}
+	return n
+}
+
+func bit(name int32) uint64 {
+	if name == anyName {
+		return math.MaxUint64
+	}
+	return 1 << (uint(name) & 63)
+}
+
+// takesAt reports whether two joints can be put to each other.
+func (j *joint) takesAt(o *joint) bool {
+	return o.front == block.Opposite(j.front) && (o.name == j.target || o.name == anyName) && (j.rolls || o.top == j.top)
+}
+
+// fullName adds the namespace that is meant when a name has none.
+func fullName(id string) string {
+	if strings.Contains(id, ":") {
+		return id
+	}
+	return "minecraft:" + id
+}
+
+// pool reads one with everything that it leads to. One that is not there is a dead one.
+func (p *Planner) pool(id string) (*pool, error) {
+	id = fullName(id)
+	if v := p.pools[id]; v != nil {
+		return v, nil
+	}
+	v := &pool{}
+	v.then = v
+	p.pools[id] = v
+	raw, err := p.Files.JSON("template_pool", id)
+	if errors.Is(err, fs.ErrNotExist) {
+		v.dead = id != nothing
+		return v, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	var f struct {
+		Fallback string
+		Elements []struct {
+			Element json.RawMessage
+			Weight  int
+		}
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	for _, one := range f.Elements {
+		e, err := p.element(one.Element)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
+		for range one.Weight {
+			v.cards = append(v.cards, e)
+		}
+		if e.kind != "empty" {
+			v.tallest = max(v.tallest, e.sides[0].box.tall())
+		}
+	}
+	if v.then, err = p.pool(f.Fallback); err != nil {
+		return nil, err
+	}
+	v.dead = len(v.cards) == 0 && id != nothing || len(v.then.cards) == 0 && fullName(f.Fallback) != nothing
+	return v, nil
 }
 
 type elementFile struct {
@@ -47,250 +158,128 @@ type elementFile struct {
 	Feature    json.RawMessage   `json:"feature"`
 }
 
-// joint is a jigsaw block of a template.
-type joint struct {
-	at                 geom.BlockPos
-	front, top         geom.Face
-	name, target, pool string
-	rolls              bool  // it fits any way up
-	first, soon        int32 // of the joints with a higher number the pieces are chosen, and go on, earlier
-}
-
-// pool reads one with everything that it leads to. An unknown one is nil.
-func (p *Planner) pool(id string) (*pool, error) {
-	if v, ok := p.pools[id]; ok {
-		return v, nil
-	}
-	raw, err := p.Files.JSON("template_pool", id)
-	if err != nil {
-		if id == emptyPool {
-			v := &pool{id: id}
-			v.fallback = v
-			p.pools[id] = v
-			return v, nil
-		}
-		p.pools[id] = nil
-		return nil, nil // the game goes on without it as well
-	}
-	var f struct {
-		Fallback string
-		Elements []struct {
-			Element json.RawMessage
-			Weight  int
-		}
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", id, err)
-	}
-	v := &pool{id: id}
-	p.pools[id] = v
-	for _, e := range f.Elements {
-		one, err := p.element(e.Element)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", id, err)
-		}
-		for range e.Weight {
-			v.all = append(v.all, one)
-		}
-		if one.kind != "empty" {
-			v.tallest = max(v.tallest, one.box(0, geom.BlockPos{}).tall())
-		}
-	}
-	if v.fallback, err = p.pool(f.Fallback); err != nil {
-		return nil, err
-	}
-	if v.fallback == nil {
-		return nil, fmt.Errorf("%s: there is no pool %s", id, f.Fallback)
-	}
-	for _, e := range v.all {
-		if err := p.follow(e); err != nil {
-			return nil, err
-		}
-	}
-	return v, nil
-}
-
-// follow reads the pools that the joints of an element name.
-func (p *Planner) follow(e *element) error {
-	if e.kind == "empty" {
-		return nil
-	}
-	for _, j := range e.joints(0) {
-		if _, err := p.pool(j.pool); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (p *Planner) element(raw json.RawMessage) (*element, error) {
-	e := &element{}
-	if err := json.Unmarshal(raw, &e.raw); err != nil {
+	var f elementFile
+	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, err
 	}
-	e.rigid = e.raw.Projection == "rigid"
-	e.kind = strings.TrimSuffix(strings.TrimPrefix(e.raw.Type, "minecraft:"), "_pool_element")
-	e.saved = nbt.NewCompound()
-	switch e.kind {
-	case "empty":
-		e.saved.Put("element_type", e.raw.Type)
+	e := &element{
+		kind: strings.TrimSuffix(strings.TrimPrefix(f.Type, "minecraft:"), "_pool_element"), rigid: f.Projection == "rigid", liquids: f.Liquids,
+		saved: nbt.NewCompound().Put("element_type", f.Type),
+	}
+	if e.kind == "empty" {
 		return e, nil
+	}
+	e.saved.Put("projection", f.Projection)
+	var err error
+	switch e.kind {
 	case "single", "legacy_single":
-		t, err := p.template(e.raw.Location)
-		if err != nil {
-			return nil, err
-		}
-		e.template = t
-		var id string
-		if json.Unmarshal(e.raw.Processors, &id) == nil {
-			e.saved.Put("processors", id)
-		} else {
-			e.saved.Put("processors", nbt.NewCompound().Put("processors", nbt.NewList(nbt.End)))
-		}
-		e.saved.Put("location", e.raw.Location)
-		own, err := p.processors(e.raw.Processors)
-		if err != nil {
-			return nil, err
-		}
-		if e.kind == "single" {
-			e.procs = append(e.procs, p.noMarkers)
-		}
-		e.procs = append(append(e.procs, replaceJigsaws{p.book}), own...)
-		if !e.rigid {
-			e.procs = append(e.procs, gravity{feature.SurfaceOfGround, -1})
-		}
-		if e.kind != "single" {
-			e.procs = append(e.procs, p.noAir)
-		}
-		if e.raw.Liquids != "" {
-			e.saved.Put("override_liquid_settings", e.raw.Liquids)
-		}
+		err = p.readSingle(e, &f)
 	case "list":
-		l := nbt.NewList(nbt.CompoundKind)
-		for _, one := range e.raw.Elements {
-			part, err := p.element(one)
-			if err != nil {
-				return nil, err
-			}
-			part.rigid = e.rigid
-			part.saved.Put("element_type", part.raw.Type).Put("projection", e.raw.Projection)
-			e.parts = append(e.parts, part)
-			l.Items = append(l.Items, part.saved)
-		}
-		if len(e.parts) == 0 {
-			return nil, fmt.Errorf("a list without elements")
-		}
-		e.saved.Put("elements", l)
+		err = p.readList(e, &f)
 	case "feature":
-		var id string
-		if json.Unmarshal(e.raw.Feature, &id) != nil {
-			return nil, fmt.Errorf("%w: a feature without a name in a pool", ErrUnsupported)
-		}
-		e.saved.Put("feature", id)
-		var err error
-		if e.feature, err = p.book.Placed(e.raw.Feature); err != nil && !errors.Is(err, feature.ErrUnsupported) {
-			return nil, err
-		}
-		if e.feature == nil {
-			e.feature = &feature.Placed{Feature: nowhere{}}
-		}
+		err = p.readFeature(e, &f)
 	default:
-		return nil, fmt.Errorf("%w: a %q in a pool", ErrUnsupported, e.raw.Type)
+		return nil, fmt.Errorf("%w: a %q in a pool", ErrUnsupported, f.Type)
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.fresh = append(p.fresh, e)
+	for _, j := range e.sides[0].joints {
+		e.takes |= bit(j.name)
 	}
 	return e, nil
 }
 
-// save returns the element as chunks have it.
-func (e *element) save() *nbt.Compound {
-	return e.saved.Copy().Put("element_type", e.raw.Type).Put("projection", e.raw.Projection)
-}
-
-func (e *element) box(turn structure.Turn, at geom.BlockPos) Box {
-	switch e.kind {
-	case "feature":
-		return Box{at.X, at.Y, at.Z, at.X, at.Y, at.Z}
-	case "list":
-		var b Box
-		first := true
-		for _, p := range e.parts {
-			if p.kind == "empty" {
-				continue
-			}
-			if first {
-				b, first = p.box(turn, at), false
-			} else {
-				b = b.with(p.box(turn, at))
-			}
+func (p *Planner) readSingle(e *element, f *elementFile) error {
+	var err error
+	if e.template, err = p.template(f.Location); err != nil {
+		return err
+	}
+	e.saved.Put("location", f.Location)
+	var id string
+	if json.Unmarshal(f.Processors, &id) == nil {
+		e.saved.Put("processors", id)
+	} else {
+		var inside struct{ Processors []json.RawMessage }
+		if err := json.Unmarshal(f.Processors, &inside); err != nil {
+			return err
 		}
-		return b
+		if len(inside.Processors) > 0 {
+			return fmt.Errorf("%w: processors that are written in a pool", ErrUnsupported)
+		}
+		e.saved.Put("processors", nbt.NewCompound().Put("processors", nbt.NewList(nbt.End)))
 	}
-	return e.template.box(turn, at)
-}
-
-// ofFeature is the joint of a feature: it stands on another one, whatever name that asks for.
-var ofFeature = []joint{{front: geom.Down, top: geom.South, target: emptyPool, pool: emptyPool, rolls: true}}
-
-// joints returns the joints of the element after a turn, as seen from its corner.
-func (e *element) joints(turn structure.Turn) []joint {
-	switch e.kind {
-	case "feature":
-		return ofFeature
-	case "list":
-		return e.parts[0].joints(turn)
+	if f.Liquids != "" {
+		e.saved.Put("override_liquid_settings", f.Liquids)
 	}
-	return e.template.joints[turn]
+	own, err := p.processors(f.Processors)
+	if err != nil {
+		return err
+	}
+	if e.kind == "single" {
+		e.procs = append(e.procs, p.noMarkers)
+	}
+	e.procs = append(append(e.procs, replaceJigsaws{p.book}), own...)
+	if !e.rigid {
+		e.procs = append(e.procs, gravity{feature.SurfaceOfGround, -1})
+	}
+	if e.kind != "single" {
+		e.procs = append(e.procs, p.noAir)
+	}
+	return p.readSides(e)
 }
 
-// shuffled returns the joints in the order in which they get their pieces.
-func (e *element) shuffled(r random.Source, turn structure.Turn, l []joint) []joint {
-	l = append(l[:0], e.joints(turn)...)
-	random.Shuffle(r, l)
-	slices.SortStableFunc(l, func(a, b joint) int { return int(b.first) - int(a.first) })
-	return l
-}
-
-// findJoints lists the jigsaw blocks in the order of the game: blocks with data by height, then x, then z.
-func (t *template) findJoints(d *registry.Data) error {
-	id := d.ID("minecraft:block", "minecraft:jigsaw")
+// readSides finds the joints of the template of an element and turns them. The game has them by height, then x, then z, whatever the order
+// of the file is.
+func (p *Planner) readSides(e *element) error {
+	t := e.template
+	if len(t.Cells) == 0 {
+		// A file that is not there. Nothing can be put to it, but it counts as two blocks for the tallest card of a pool.
+		for i := range e.sides {
+			e.sides[i].box = Box{-1, -1, -1, 0, 0, 0}
+		}
+		return nil
+	}
+	whole := t.box(structure.Unturned, geom.BlockPos{})
 	var l []joint
-	for _, c := range t.Cells {
+	for i := range t.jigsaws {
+		c := &t.Cells[t.jigsaws[i].cell]
 		s := t.Palettes[0][c.Kind]
-		if d.States[s].Block != id || c.Data == nil {
-			continue
-		}
-		way, _ := d.BlockOf(s).Value(s, "orientation")
+		way, _ := p.Data.BlockOf(s).Value(s, "orientation")
 		front, top, _ := strings.Cut(way, "_")
-		j := joint{at: c.At, front: faces[front], top: faces[top]}
-		for name, to := range map[string]*string{"name": &j.name, "target": &j.target, "pool": &j.pool} {
-			if *to, _ = c.Data.String(name); *to == "" {
-				*to = emptyPool
+		words := [3]string{nothing, nothing, nothing}
+		for k, key := range [3]string{"name", "target", "pool"} {
+			if w, ok := c.Data.String(key); ok && w != "" {
+				words[k] = w
 			}
 		}
+		j := joint{at: c.At, front: faces[front], top: faces[top], name: p.word(words[0]), target: p.word(words[1])}
+		// Only joints that look up or down may have another top, and they roll when nothing is said.
+		how, _ := c.Data.String("joint")
+		j.rolls = how != "aligned"
 		j.first, _ = c.Data.Int32("selection_priority")
 		j.soon, _ = c.Data.Int32("placement_priority")
-		switch how, _ := c.Data.String("joint"); how {
-		case "rollable":
-			j.rolls = true
-		case "aligned":
-		default:
-			j.rolls = j.front <= geom.Up
+		n := block.Next(j.at, j.front)
+		j.inner = whole.has(n.X, n.Y, n.Z)
+		var err error
+		if j.pool, err = p.pool(words[2]); err != nil { // pools lead to each other in circles, and each of them is known before it is read
+			return err
 		}
 		l = append(l, j)
 	}
 	slices.SortStableFunc(l, func(a, b joint) int {
-		if a.at.Y != b.at.Y {
-			return int(a.at.Y - b.at.Y)
-		}
-		if a.at.X != b.at.X {
-			return int(a.at.X - b.at.X)
-		}
-		return int(a.at.Z - b.at.Z)
+		return cmp.Or(cmp.Compare(a.at.Y, b.at.Y), cmp.Compare(a.at.X, b.at.X), cmp.Compare(a.at.Z, b.at.Z))
 	})
-	for turn := range t.joints {
+	for turn := range e.sides {
 		pose := structure.Pose{Turn: structure.Turn(turn)}
+		s := &e.sides[turn]
+		s.box = t.box(pose.Turn, geom.BlockPos{})
 		for _, j := range l {
 			j.at, j.front, j.top = pose.Block(j.at), pose.Face(j.front), pose.Face(j.top)
-			t.joints[turn] = append(t.joints[turn], j)
+			s.ranked = s.ranked || j.first != l[0].first
+			s.joints = append(s.joints, j)
 		}
 	}
 	return nil
@@ -298,7 +287,85 @@ func (t *template) findJoints(d *registry.Data) error {
 
 var faces = map[string]geom.Face{"down": geom.Down, "up": geom.Up, "north": geom.North, "south": geom.South, "west": geom.West, "east": geom.East}
 
-// fits reports whether another joint can be put to this one.
-func (j *joint) fits(o *joint) bool {
-	return j.front == o.front^1 && (j.rolls || j.top == o.top) && (o.name == "" || j.target == o.name)
+// readList reads files that are put to the same place. Only the joints of the first one count, and the box is around all of them.
+func (p *Planner) readList(e *element, f *elementFile) error {
+	if len(f.Elements) == 0 {
+		return errors.New("a list without elements")
+	}
+	l := nbt.NewList(nbt.CompoundKind)
+	for i, raw := range f.Elements {
+		part, err := p.element(raw)
+		if err != nil {
+			return err
+		}
+		if part.kind == "empty" {
+			return fmt.Errorf("%w: nothing as a part of a list", ErrUnsupported)
+		}
+		part.rigid = e.rigid
+		part.saved.Put("projection", f.Projection)
+		l.Items = append(l.Items, part.saved)
+		e.parts = append(e.parts, part)
+		for turn := range e.sides {
+			if s := &e.sides[turn]; i == 0 {
+				*s = part.sides[turn]
+			} else {
+				s.box = s.box.with(part.sides[turn].box)
+			}
+		}
+	}
+	e.saved.Put("elements", l)
+	return nil
+}
+
+// readFeature reads a feature. It is one block with a joint at its bottom that answers to every name. Its top is always in the south, so a
+// joint that does not roll takes it only when it looks that way too.
+func (p *Planner) readFeature(e *element, f *elementFile) error {
+	var id string
+	if json.Unmarshal(f.Feature, &id) != nil {
+		return fmt.Errorf("%w: a feature without a name in a pool", ErrUnsupported)
+	}
+	e.saved.Put("feature", id)
+	var err error
+	if e.feature, err = p.book.Placed(f.Feature); err != nil && !errors.Is(err, feature.ErrUnsupported) {
+		return err
+	}
+	if e.feature == nil {
+		e.feature = &feature.Placed{Feature: nowhere{}}
+	}
+	none, err := p.pool(nothing)
+	if err != nil {
+		return err
+	}
+	l := []joint{{front: geom.Down, top: geom.South, rolls: true, name: anyName, target: p.word(nothing), pool: none}}
+	for i := range e.sides {
+		e.sides[i].joints = l
+	}
+	return nil
+}
+
+// settle says how tall the boxes of small elements become, once all pools are read.
+func (p *Planner) settle() {
+	for _, e := range p.fresh {
+		e.tall = e.stretched(nil)
+	}
+	p.fresh = p.fresh[:0]
+}
+
+// stretched returns the height that the box of an element gets where small pieces make room for what comes into them: two more than the
+// tallest card for the joints that look into the element itself. Elements of more than 16 blocks stay as they are.
+func (e *element) stretched(names aliases) int32 {
+	s := &e.sides[0]
+	own, inside := s.box.tall(), int32(0)
+	if own > 16 {
+		return own
+	}
+	for i := range s.joints {
+		if j := &s.joints[i]; j.inner {
+			inside = max(inside, names.pool(j.pool).high())
+		}
+	}
+	if inside == 0 {
+		return own
+	}
+	return max(own, inside+2)
 }

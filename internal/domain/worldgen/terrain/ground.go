@@ -3,6 +3,7 @@ package terrain
 import (
 	"math"
 	"math/bits"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -12,7 +13,8 @@ import (
 // Ground is a chunk before anything grows on it.
 type Ground struct {
 	States []uint16 // by y, z and x from the lowest block of the dimension
-	Biomes []uint16 // of each block, in the same order
+	Biomes []uint16 // of each block, in the same order. Other chunks may have the same slice, so nobody writes to it
+	Plain  bool     // all blocks have the same biome. If it is not set they may have too
 }
 
 // Dimension is a world with its biomes, ready to make chunks. Many goroutines may use it.
@@ -23,6 +25,7 @@ type Dimension struct {
 	Carvers func(biome uint16) []*Carver
 
 	rules *Rules
+	plain []atomic.Pointer[[]uint16] // by biome, what all chunks have that have no other one
 }
 
 // NewDimension prepares the rules for the surface. biomes has the names of all biomes by their numbers.
@@ -31,7 +34,19 @@ func (w *World) NewDimension(height int32, source climate.Source, biomes []strin
 	if err != nil {
 		return nil, err
 	}
-	return &Dimension{World: w, Height: height, Source: source, Carvers: carvers, rules: r}, nil
+	return &Dimension{World: w, Height: height, Source: source, Carvers: carvers, rules: r, plain: make([]atomic.Pointer[[]uint16], len(biomes))}, nil
+}
+
+// plainBiomes returns the biomes of a chunk that has only one.
+func (d *Dimension) plainBiomes(b uint16) []uint16 {
+	l := d.plain[b].Load()
+	if l == nil {
+		all := make([]uint16, d.Height<<8)
+		climate.Fill(all, b)
+		l = &all
+		d.plain[b].Store(l)
+	}
+	return *l
 }
 
 // Maker makes one chunk after the other. It belongs to one goroutine at a time.
@@ -45,9 +60,12 @@ type Maker struct {
 	cells   []uint16
 	zoomer  climate.Zoomer
 	before  []uint16 // the ground without its surface
+	turf    *mask    // where a cave took grass away, or nil for versions that do not ask for it
+	spade   spade
 	fluids  *fluids
 	painter *painter
 	digger  *digger
+	caves   caves
 	deep    [deepBiomes * deepBiomes]deepBiome
 }
 
@@ -56,21 +74,31 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	size := int(d.Top-d.Bottom) << 8
 	m := &Maker{
 		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
-		zoomer: climate.NewZoomer(d.Seed), painter: d.rules.newPainter(), digger: d.newDigger(),
+		zoomer: climate.NewZoomer(d.Seed), digger: d.newDigger(),
+	}
+	if d.turfOnly {
+		m.turf = &mask{bits: make([]uint64, (size+63)/64)}
 	}
 	var err error
 	m.fluids, err = d.newFluids(&m.context)
+	m.caves = caves{w: d.World, fluids: m.fluids, bedrock: d.rules.bedrock}
+	m.painter = d.rules.newPainter(&m.caves)
 	return m, err
 }
 
 // Make returns the ground of a chunk. beard is what structures change about it, or nil.
 func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	d := m.d
-	g := &Ground{States: make([]uint16, d.Height<<8), Biomes: make([]uint16, d.Height<<8)}
+	g := &Ground{States: make([]uint16, d.Height<<8)}
 	m.context.Reset()
 	m.context.Beard = beard
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
-	m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
+	if b, one := climate.Plain(d.Height, m.cells); one {
+		g.Biomes, g.Plain = d.plainBiomes(b), true
+	} else {
+		g.Biomes = make([]uint16, d.Height<<8)
+		m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
+	}
 
 	size := int(d.Top-d.Bottom) << 8
 	blocks := g.States[:size]
@@ -84,7 +112,10 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	var height [256]int32
 	d.measure(blocks, &height)
 	copy(m.before, blocks)
-	m.painter.prepare(&m.context, cx, cz)
+	if !d.turfOnly { // icebergs of older versions do not see the caves: TestOlderIcebergs has chunks where that counts
+		m.caves.cx, m.caves.cz, m.caves.mask = cx, cz, m.digger.dig(cx, cz, m.carvers)
+	}
+	m.painter.prepare(&m.context, cx, cz, g.Plain)
 	m.painter.paint(cx, cz, blocks, g.Biomes, &height, &m.level)
 	m.dig(cx, cz, blocks, g.Biomes, &height)
 	return g
@@ -237,23 +268,95 @@ func (m *Maker) carvers(x, z int32) []*Carver {
 // lavaRises is how far above the lowest block caves are full of lava.
 const lavaRises = 8
 
+// spade digs one block after the other, as the versions before 26.3 do: each ellipse of a cave goes down its columns, and dirt that lies open below a block of grass that this ellipse
+// has taken away gets a surface at once, which the next one may take away again.
+type spade struct {
+	m      *Maker
+	cx, cz int32
+	blocks []uint16
+	biomes []uint16
+	height *[256]int32
+	digs   func(state uint16) bool
+	grass  bool // the ellipse has dug grass or mycelium in this column
+}
+
+func (s *spade) dig(layer, column int) {
+	m, i := s.m, layer<<8|column
+	d := m.d
+	b := s.blocks[i]
+	if !s.digs(b) {
+		return
+	}
+	s.grass = s.grass || d.rules.isTurf(b)
+	y := d.Bottom + int32(layer)
+	if y <= d.Bottom+lavaRises {
+		s.blocks[i] = d.Lava
+	} else if to, ground := m.fluids.at(s.cx<<4+int32(column&15), y, s.cz<<4+int32(column>>4), 0); ground {
+		return
+	} else if s.blocks[i] = to; to == d.Air {
+		s.blocks[i] = d.hollow
+	}
+	if !s.grass || layer == 0 || s.blocks[i-256] != d.rules.dirt {
+		return
+	}
+	below, water := int32(1), int32(none)
+	for k := i - 512; k >= 0 && d.solid(m.before[k]); k -= 256 {
+		below++
+	}
+	if s.blocks[i] != d.hollow { // what the cave leaves here counts as water, but one block lower than the water of the land does
+		water = y
+	}
+	if to, ok := m.painter.top(s.cx, s.cz, int32(column&15), y-1, int32(column>>4), below, water, s.biomes, s.height, &m.level); ok {
+		s.blocks[i-256] = to
+	}
+}
+
+// caves are the blocks of a chunk that its caves reach.
+type caves struct {
+	*mask
+	w       *World
+	fluids  *fluids
+	bedrock uint16
+	cx, cz  int32
+}
+
+// open returns what a cave leaves of a block that it reaches, by y, z and x. Bedrock stays, and so does what keeps a fluid in.
+func (c *caves) open(i int, block uint16) uint16 {
+	if block == c.bedrock {
+		return block
+	}
+	x, y, z := c.cx<<4+int32(i&15), c.w.Bottom+int32(i>>8), c.cz<<4+int32(i>>4&15)
+	if y <= c.w.Bottom+lavaRises {
+		return c.w.Lava
+	}
+	if s, ground := c.fluids.at(x, y, z, 0); !ground {
+		return s
+	}
+	return block
+}
+
 // dig takes the caves out. Where one opens the ground, the dirt that is on top now becomes the surface.
 func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 	d := m.d
-	caves := m.digger.dig(cx, cz, m.carvers)
+	if d.near > 0 { // the versions before 26.3
+		m.digger.hole.now = &m.spade
+		m.spade = spade{m: m, cx: cx, cz: cz, blocks: blocks, biomes: biomes, height: height}
+		m.digger.dig(cx, cz, m.carvers)
+		return
+	}
+	caves := &m.caves
+	if m.turf != nil {
+		m.turf.clear()
+		caves.cx, caves.cz, caves.mask = cx, cz, m.digger.dig(cx, cz, m.carvers)
+	}
 	for w, word := range caves.bits { // the places of a cave only, in the order of the blocks
 		for word != 0 {
 			i := w<<6 + int(bits.TrailingZeros64(word))
 			word &= word - 1
-			if blocks[i] == d.rules.bedrock {
-				continue
+			if m.turf != nil && d.rules.isTurf(blocks[i]) {
+				m.turf.set(i)
 			}
-			x, y, z := cx<<4+int32(i&15), d.Bottom+int32(i>>8), cz<<4+int32(i>>4&15)
-			if y <= d.Bottom+lavaRises {
-				blocks[i] = d.Lava
-			} else if s, ground := m.fluids.at(x, y, z, 0); !ground {
-				blocks[i] = s
-			}
+			blocks[i] = caves.open(i, blocks[i])
 		}
 	}
 	var open [4]uint64 // the columns that have some of a cave
@@ -269,7 +372,7 @@ func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 
 // cover looks at one column from above for dirt that a cave has uncovered from the top of the ground. Ground and water count as they were
 // before the surface was painted: ground goes on through fluids, and the water that a swamp has instead of grass is ground.
-func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height *[256]int32, caves *mask) {
+func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height *[256]int32, caves *caves) {
 	d := m.d
 	above, water, fresh := 0, int32(none), false
 	for i := int(height[column]-1-d.Bottom)<<8 | column; i >= 0; i -= 256 { // there is only air above
@@ -286,7 +389,11 @@ func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height 
 		}
 		above++
 		if caves.has(i) && !d.solid(blocks[i]) {
-			fresh = fresh || above == 1
+			if m.turf == nil {
+				fresh = fresh || above == 1
+			} else { // before 26.4 dirt only got a surface again below a block of grass or of mycelium: 504 of 504 there, and 0 of 122 below anything else
+				fresh = fresh || m.turf.has(i)
+			}
 			continue
 		}
 		if fresh && blocks[i] == d.rules.dirt {
