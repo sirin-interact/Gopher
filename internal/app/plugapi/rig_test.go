@@ -350,6 +350,13 @@ func (m *masonry) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, 
 
 func (m *masonry) EnchantingPower(*tick.Level, geom.BlockPos) int32 { return 15 }
 
+func (m *masonry) Held(l *tick.Level, at geom.BlockPos) *inventory.Inventory {
+	if half := m.Inventory(l, at, false); len(half) > 0 {
+		return half[0]
+	}
+	return nil
+}
+
 func (m *masonry) Inventory(_ *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory {
 	parts := m.chests[at]
 	if len(parts) > 1 && !whole {

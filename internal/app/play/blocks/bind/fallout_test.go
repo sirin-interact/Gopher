@@ -412,6 +412,11 @@ func (s *shop) breakers() map[string]func() {
 	}
 }
 
+// spills reports whether a block drops what it holds when a plugin puts another one in its place.
+func (s *shop) spills(name string) bool {
+	return s.d.Version.Protocol >= 776 && !strings.HasSuffix(name, "shulker_box")
+}
+
 // Whatever plugins do while a full block breaks, nothing is there twice, and nothing is lost but what a plugin has forbidden.
 func TestPluginsMeddleWithFullBlocks(t *testing.T) {
 	const own = 10
@@ -439,6 +444,10 @@ func TestPluginsMeddleWithFullBlocks(t *testing.T) {
 			}
 			ways := s.breakers()
 			ways["a player who gets nothing"] = ways["a player"]
+			if s.spills(kind.block) {
+				ways["air of a plugin"] = func() { s.blocks.SetByPlugin(s.level, at, s.state("air"), true) }
+				ways["quiet air of a plugin"] = func() { s.blocks.SetByPlugin(s.level, at, s.state("air"), false) }
+			}
 			if strings.Contains(kind.block, "shulker") || kind.block == "decorated_pot" {
 				ways["a piston"] = func() {
 					s.put(block.Next(at, geom.West), "piston[facing=east]")

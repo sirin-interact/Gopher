@@ -1,5 +1,6 @@
 package gopher.live.world.state;
 
+import gopher.gen.OpException;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.inventory.HostInventory;
@@ -8,6 +9,7 @@ import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +19,7 @@ import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -39,7 +42,38 @@ public final class ContainerTraits {
 
     private static Inventory inventory(HostBlockState self, boolean whole) {
         HostInventory real = self.hasPlace() ? Live.inventories().of(self.getBlock(), whole) : null;
-        return real == null ? getSnapshotInventory(self) : real;
+        HostInventory held = gone(self, real, whole);
+        return held != null ? held : real == null ? getSnapshotInventory(self) : real;
+    }
+
+    /** The inventory that the block had when the state was made, if that has gone since, or null. There may be another block with one. */
+    private static HostInventory gone(HostBlockState self, HostInventory real, boolean whole) {
+        if (self.held() == 0 || real != null && (real.id() == self.held()
+                || whole && real instanceof DoubleChestInventory && Live.inventories().of(self.getBlock(), false).id() == self.held())) {
+            return null;
+        }
+        try {
+            return Live.inventories().byId(self.held());
+        } catch (OpException e) {
+            Live.requireGone(e); // nobody has asked for it in a long time
+            return null;
+        }
+    }
+
+    /** What a state without a copy has inside when its block has gone. Some of the items may have dropped. */
+    static Compound left(HostBlockState self, Compound inside) {
+        HostInventory held = self.held() == 0 ? null : gone(self, null, false);
+        if (held == null) {
+            return inside;
+        }
+        List<Object> items = new ArrayList<>();
+        for (int i = 0; i < held.getSize(); i++) {
+            ItemStack item = held.getItem(i);
+            if (item != null && !item.isEmpty()) {
+                items.add(((Compound) FieldTable.stored(item)).with(SLOT, (byte) i));
+            }
+        }
+        return withItems(inside == null ? Compound.EMPTY : inside, typeOf(self.getType()), items);
     }
 
     public static Inventory getSnapshotInventory(HostBlockState self) {

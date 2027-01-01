@@ -42,17 +42,27 @@ public abstract class HostBlockState implements BlockState, Fields {
     /** The type of that block entity. */
     private String kind;
     private boolean snapshot = true;
+    /** When the world was asked last for what is inside. */
+    private long moment;
+    /** The number of the inventory that the block had then, or 0. */
+    private int held;
     /** Somebody has exchanged all that is inside, and the world does not know yet. */
     private boolean replaced;
     private DataContainer container;
     private LocalInventory shown;
 
-    void fill(Block block, BlockData data, String kind, Compound tile, boolean snapshot) {
+    void fill(Block block, BlockData data, String kind, Compound tile, boolean snapshot, int held) {
         this.block = block;
         this.data = data;
         this.tile = tile;
         this.kind = kind;
         this.snapshot = snapshot;
+        this.held = held;
+        moment = Live.core().lastMoment();
+    }
+
+    final int held() {
+        return held;
     }
 
     /** Where a block is inside of something that is in no world. */
@@ -62,10 +72,29 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     /** What the block entity saves, or null for a block without one. */
     public final Compound tile() {
+        if (!snapshot) {
+            catchUp();
+        }
         if (twin != null) {
             tile = twin.apply(tile);
         }
         return tile;
+    }
+
+    /** This is no copy, so it shows what others have changed since. What has left the world stays as it was last. */
+    private void catchUp() {
+        if (kind == null || replaced || !hasPlace() || !Live.onServerThread()) {
+            return;
+        }
+        long now = Live.core().moment();
+        if (now == moment || !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)) {
+            return;
+        }
+        Compound inside = BlockStates.insideOf(block, kind);
+        moment = Live.core().lastMoment();
+        if (inside != null) {
+            tile = inside;
+        }
     }
 
     /** Somebody has the content in another form, too, and may change it there. The function adds what is new. */
@@ -138,10 +167,16 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     public PersistentDataContainer getPersistentDataContainer() {
         if (container == null) {
-            container = DataContainer.of(field(DataContainer.STORED) instanceof Compound stored ? stored : Compound.EMPTY)
-                    .onChange(changed -> field(DataContainer.STORED, changed));
+            container = DataContainer.of(dataOfPlugins()).onChange(changed -> field(DataContainer.STORED, changed));
+            if (!snapshot) {
+                container.follow(this::dataOfPlugins);
+            }
         }
         return container;
+    }
+
+    private Compound dataOfPlugins() {
+        return field(DataContainer.STORED) instanceof Compound stored ? stored : Compound.EMPTY;
     }
 
     private Block place() {
@@ -282,13 +317,21 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (now.getMaterial() != getType() && !force) {
             return false;
         }
+        boolean gone = !snapshot && !replaced && kind != null && !kind.equals(BlockStates.entityOf(now));
+        Compound left = gone ? ContainerTraits.left(this, tile()) : null;
         if (!now.equals(data)) {
             block.setBlockData(data, physics);
         }
-        // The world has every change of a live state already.
-        if (snapshot || replaced) {
+        if (gone) {
+            tile = left;
+        }
+        // The world has every change of a live state already, unless the block had gone.
+        if (snapshot || replaced || gone) {
             saveTile();
             replaced = false;
+        }
+        if (getType() == Material.LECTERN) {
+            StationTraits.OfLectern.signal(block);
         }
         return true;
     }

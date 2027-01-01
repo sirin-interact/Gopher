@@ -35,6 +35,7 @@ type Inventory struct {
 	unread  []*nbt.Compound
 	retired bool
 	sealed  bool
+	left    []item.Stack // what plugins still see in a retired one
 }
 
 func New(c *item.Catalog, size int) *Inventory {
@@ -142,6 +143,42 @@ func (v *Inventory) Retire() []item.Stack {
 }
 
 func (v *Inventory) Retired() bool { return v.retired }
+
+// Abandon is Retire for a container that vanishes with all that is in it. Only plugins that hold it go on seeing what that was.
+func (v *Inventory) Abandon() {
+	if v.retired {
+		return
+	}
+	left := v.All()
+	v.Retire()
+	v.left = left
+}
+
+// Seen is Get for plugins, who may still hold an inventory that nobody else can use any more.
+func (v *Inventory) Seen(i int) item.Stack {
+	if i >= 0 && i < len(v.left) {
+		return v.left[i]
+	}
+	return v.Get(i)
+}
+
+// Change is Set for plugins. They see what they put into a retired one, but nobody else gets it.
+func (v *Inventory) Change(i int, s item.Stack) {
+	if !v.retired {
+		v.Set(i, s)
+		return
+	}
+	if i < 0 || i >= len(v.slots) {
+		return
+	}
+	if v.left == nil {
+		v.left = make([]item.Stack, len(v.slots))
+	}
+	if s.Empty() {
+		s = item.Stack{}
+	}
+	v.left[i] = s
+}
 
 // Seal has nothing get in on top of what is there, because that is all that will be saved. Whoever puts something in gets it back.
 func (v *Inventory) Seal() { v.sealed = true }

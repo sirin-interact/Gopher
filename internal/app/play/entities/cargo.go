@@ -28,6 +28,8 @@ type Hold interface {
 	Take(i int, n int32) item.Stack
 	// Retire empties it for good and returns what was in it. Whoever still holds it can neither take nor put.
 	Retire() []item.Stack
+	// Abandon is Retire without anybody getting what was in it, except that plugins go on seeing it.
+	Abandon()
 	Watch(f func(slot int))
 	Read(*nbt.List)
 	Write() *nbt.List

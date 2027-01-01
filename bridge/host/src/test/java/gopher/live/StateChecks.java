@@ -19,18 +19,21 @@ import io.papermc.paper.block.TileStateInventoryHolder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Banner;
+import org.bukkit.block.Barrel;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
+import org.bukkit.block.Lectern;
 import org.bukkit.block.Sign;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.Lightable;
@@ -44,6 +47,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Copies of blocks, and what blocks have inside. */
@@ -223,6 +227,72 @@ final class StateChecks {
         block.setType(Material.STONE);
         shop.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 6);
         same(Material.STONE, block.getType());
+    }
+
+    /** Plugins keep the state of a block, and read it again after others have changed the block. */
+    public static void liveStatesFollowTheirBlock() {
+        needsPack();
+        Block block = fresh(23, Material.BARREL);
+        inside(block, "{CustomName:'first'}");
+        Barrel kept = (Barrel) block.getState(false);
+        Barrel copy = (Barrel) block.getState();
+        same(Component.text("first"), kept.customName());
+        inside(block, "{CustomName:'second'}");
+        same(Component.text("second"), kept.customName());
+        same(Component.text("first"), copy.customName());
+        NamespacedKey mine = new NamespacedKey("rules", "mine");
+        NamespacedKey others = new NamespacedKey("rules", "others");
+        PersistentDataContainer data = kept.getPersistentDataContainer();
+        ((TileState) block.getState(false)).getPersistentDataContainer().set(others, PersistentDataType.INTEGER, 1);
+        same(1, data.get(others, PersistentDataType.INTEGER));
+        data.set(mine, PersistentDataType.INTEGER, 2);
+        same(Set.of(mine, others), ((TileState) block.getState()).getPersistentDataContainer().getKeys());
+        data.remove(others);
+        same(Set.of(mine), ((TileState) block.getState()).getPersistentDataContainer().getKeys());
+        block.setType(Material.AIR);
+        same(Component.text("second"), kept.customName());
+        same(Set.of(mine), data.getKeys());
+        holds(!kept.update() && kept.update(true), "only when forced");
+        same("second", inside(block).get("CustomName"));
+        same(Set.of(mine), ((TileState) block.getState()).getPersistentDataContainer().getKeys());
+    }
+
+    /** What was in a block that has gone is not in a new one there, and not in the copy of the block either. */
+    public static void inventoriesGoWithTheirBlock() {
+        needsPack();
+        Block block = fresh(24, Material.BARREL);
+        ((Barrel) block.getState()).getInventory().setItem(0, new ItemStack(Material.DIAMOND, 5));
+        Barrel copy = (Barrel) block.getState();
+        Barrel live = (Barrel) block.getState(false);
+        copy.getSnapshotInventory().setItem(0, new ItemStack(Material.EMERALD));
+        for (Material next : List.of(Material.AIR, Material.BARREL, Material.CHEST)) {
+            block.setType(next);
+            for (Barrel old : List.of(copy, live)) {
+                same(Material.DIAMOND, old.getInventory().getItem(0).getType());
+            }
+        }
+        copy.getInventory().setItem(0, null);
+        same(null, live.getInventory().getItem(0));
+        same(null, copy.getInventory().getItem(0)); // whatever the copy itself has saved
+    }
+
+    public static void lecternsHaveOnlySoManyPages() {
+        needsPack();
+        Block block = fresh(25, Material.LECTERN);
+        inside(block, "{Book:{id:'minecraft:writable_book',count:1,components:{'minecraft:writable_book_content':{pages:['a','b','c']}}},Page:1}");
+        for (boolean snapshot : new boolean[] {true, false}) {
+            Lectern lectern = (Lectern) block.getState(snapshot);
+            lectern.setPage(2);
+            same(2, lectern.getPage());
+            lectern.setPage(99);
+            same(2, lectern.getPage());
+            lectern.setPage(-4);
+            same(0, lectern.getPage());
+            inside(block, "{}");
+            Lectern empty = (Lectern) block.getState(snapshot);
+            empty.setPage(3);
+            same(0, empty.getPage());
+        }
     }
 
     /** Plugins stop the music some time after they have looked at the jukebox. By then somebody has the disc. */

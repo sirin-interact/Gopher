@@ -44,6 +44,7 @@ type BlockView struct {
 	Biome int32
 	Light uint8
 	Data  any
+	Held  int32
 }
 
 type NewWorld struct {

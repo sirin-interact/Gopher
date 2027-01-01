@@ -13,12 +13,27 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Set changes a block for a plugin. Without physics neither the block nor its neighbours react. What a container held
-// vanishes, plugins that restore blocks would double it otherwise. It reports false when nothing changed.
+// Set changes a block. Without physics neither the block nor its neighbours react. What a container held vanishes. It reports false when nothing
+// changed.
 func (b *Blocks) Set(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
-	how := notify | sealed
-	if !physics {
-		how = rigid | unplaced | sealed
+	return b.replace(l, at, s, physics, sealed)
+}
+
+// SetByPlugin is Set for a plugin. From 26.2 on a container drops what it held, also without physics.
+func (b *Blocks) SetByPlugin(l *tick.Level, at geom.BlockPos, s registry.State, physics bool) bool {
+	if b.data.Version.Protocol >= pluginsSpill {
+		return b.replace(l, at, s, physics, 0)
+	}
+	return b.Set(l, at, s, physics)
+}
+
+const pluginsSpill = 776 // that of 26.2
+
+func (b *Blocks) replace(l *tick.Level, at geom.BlockPos, s registry.State, physics bool, how change) bool {
+	if physics {
+		how |= notify
+	} else {
+		how |= rigid | unplaced
 	}
 	return b.of(l).set(at, s, how)
 }
@@ -162,6 +177,14 @@ func (b *Blocks) Inventories(l *tick.Level, at geom.BlockPos, whole bool) (list 
 		}
 	}
 	return list
+}
+
+// Held returns what the container at a place holds, without a look at loot that still waits, or nil.
+func (b *Blocks) Held(l *tick.Level, at geom.BlockPos) Inventory {
+	if d := b.of(l).peek(at); d != nil {
+		return d.Inventory
+	}
+	return nil
 }
 
 // Machine returns what works in a block, or nil.

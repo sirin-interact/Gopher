@@ -2,6 +2,7 @@ package bind
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -130,7 +131,7 @@ func TestTurnedPagesGiveASignal(t *testing.T) {
 			s.tick()
 			power, lit = append(power, value(wire, "power")), append(lit, value(lamp, "lit"))
 		}
-		if got := fmt.Sprint(power, lit); got != "[15 15 0 0 0 0 0 0] [true true true true true true false false]" {
+		if got := fmt.Sprint(power, lit); got != "[15 0 0 0 0 0 0 0] [true true true true true false false false]" {
 			t.Errorf("the signal of a page: %s", got)
 		}
 		turn(4)
@@ -162,9 +163,6 @@ func TestLecternIsReplacedTwice(t *testing.T) {
 		turn := s.read()
 		turn(8)
 		s.ticks(8)
-		turn(7)
-		s.tick()
-		s.shows(at, "powered", "true")
 		if s.signal(meter) == 0 {
 			t.Fatal("the comparator does not see the lectern")
 		}
@@ -174,11 +172,46 @@ func TestLecternIsReplacedTwice(t *testing.T) {
 			}
 		})
 		s.tick() // which looks for listeners
+		turn(7)
+		s.shows(at, "powered", "true")
 		s.blocks.Set(s.level, at, s.state("air"), true)
 		s.ticks(8)
 		if n := s.signal(meter); s.name(at) != "minecraft:dirt" || n != 0 {
 			t.Errorf("%s gives a signal of %d", s.name(at), n)
 		}
+	})
+}
+
+// What plugins do to a lectern shows at once, as when somebody uses it.
+func TestPluginsUseLecterns(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		wire := block.Next(at, geom.East)
+		s.put(at, "lectern")
+		s.put(wire, "redstone_wire")
+		signal := func(power string) {
+			t.Helper()
+			s.shows(at, "powered", strconv.FormatBool(power != "0"))
+			s.shows(wire, "power", power)
+		}
+		s.fill(at, 0, "emerald", 1)
+		s.shows(at, "has_book", "false")
+		s.fill(at, 0, "written_book", 1)
+		s.shows(at, "has_book", "true")
+		signal("0")
+		s.hall.near = nil
+		s.blocks.Order(s.level, at, "page", nil) // when a plugin writes the block, whether the page is another one or not
+		s.hears("SOUND_PAGE_TURN 0")
+		signal("15")
+		s.tick()
+		signal("15")
+		s.tick()
+		signal("0")
+		s.blocks.Order(s.level, at, "page", nil)
+		s.fill(at, 0, "air", 0)
+		s.shows(at, "has_book", "false")
+		signal("0")
+		s.reload(at.Chunk())
+		s.shows(at, "has_book", "false")
 	})
 }
 
@@ -260,7 +293,7 @@ func TestShownBooksStay(t *testing.T) {
 	})
 }
 
-// A block no longer shows the book or record that a plugin takes out of its data. After a command it goes on.
+// A jukebox no longer shows the record that a plugin takes out of its data. After a command it goes on, and lecterns go on after both.
 func TestBlocksShowWhatTheirDataLoses(t *testing.T) {
 	eachWorkshop(t, func(t *testing.T, s *shop) {
 		east := block.Next(at, geom.East)
@@ -288,7 +321,9 @@ func TestBlocksShowWhatTheirDataLoses(t *testing.T) {
 						s.blocks.Place(s.level, at, command.Block{State: now, Data: data}, true)
 						want, signal = "true", c.signal
 					} else {
-						s.blocks.SetEntityData(s.level, at, data)
+						if s.blocks.SetEntityData(s.level, at, data); c.block == "lectern" {
+							want, signal = "true", c.signal
+						}
 					}
 					s.ticks(5)
 					s.shows(at, c.shows, want)

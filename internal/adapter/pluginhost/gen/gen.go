@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xb82fb6b32dc4479
+const Schema uint64 = 0x7abc1cf1bebaa6bc
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -280,6 +280,7 @@ func writeBlockView(res *msg.Writer, v plugapi.BlockView) {
 	res.I32(v.Biome)
 	res.U8(v.Light)
 	writeOptNBT(res, v.Data)
+	res.I32(v.Held)
 }
 
 func readBlockView(args *msg.Reader) (v plugapi.BlockView) {
@@ -287,6 +288,7 @@ func readBlockView(args *msg.Reader) (v plugapi.BlockView) {
 	v.Biome = args.I32()
 	v.Light = args.U8()
 	v.Data = readOptNBT(args)
+	v.Held = args.I32()
 	return v
 }
 

@@ -42,7 +42,13 @@ func testJuggler(t *testing.T, version string) {
 	x.order("kill @e[type=!player]")
 
 	x.command("juggle")
-	x.hears("Juggles ENDER_EYE true 0 12 10", "The timer is 75", "The crystal shows false true")
+	x.hears("Juggles ENDER_EYE true 0 12 10", "The timer is 75", "The crystal shows false true",
+		"The lectern shows page 2 of minecraft:lectern[facing=north,has_book=true,powered=true]", "Without its book it is minecraft:lectern[facing=north,has_book=false,powered=false]")
+	if version == "1.21.11" { // where only those who have its inventory still see what was in a chest
+		x.hears("The chest that went has ItemStack{DIAMOND x 5} and ItemStack{DIAMOND x 5}, the new one null", "Items on the ground: 0")
+	} else {
+		x.hears("The chest that went has null and null, the new one null", "Items on the ground: 5")
+	}
 	x.crystals()
 	x.boxes()
 	x.buckets()

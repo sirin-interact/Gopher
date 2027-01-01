@@ -91,6 +91,9 @@ func (o ops) BlockView(w int32, p geom.BlockPos) (BlockView, error) {
 	if b := o.api.game.Blocks; b != nil {
 		if saved := b.Saved(l, p); saved != nil {
 			v.Data = saved
+			if held := b.Held(l, p); held != nil {
+				v.Held = o.api.shelfAt(l, p, held)
+			}
 		}
 	}
 	return v, nil
