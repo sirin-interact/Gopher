@@ -22,7 +22,7 @@ import (
 var collected = []string{
 	"ocean_ruin_warm", "ocean_ruin_cold", "shipwreck", "shipwreck_beached", "desert_pyramid",
 	"ruined_portal", "ruined_portal_desert", "ruined_portal_jungle", "ruined_portal_swamp", "ruined_portal_mountain", "ruined_portal_ocean", "ruined_portal_nether",
-	"igloo",
+	"igloo", "stronghold",
 }
 
 // sample is a structure that the game made in land of its own, in a world with structures and nothing else.
@@ -119,6 +119,7 @@ func TestCollectedStructures(t *testing.T) {
 
 // beside are samples in which something else, that is not made yet or not right, reaches into the structure.
 var beside = map[string]string{
+	"stronghold-s102-x-291-z70":        "a block of the land is gravel in the game and dirt here",
 	"igloo-s104-x173-z-1366":           "one block of the ground is gravel in the game and dirt in ours, with and without the igloo",
 	"ocean_ruin_warm-s102-x-276-z-295": "a monument stands against it, which is not in our world",
 }
