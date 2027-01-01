@@ -285,6 +285,10 @@ type ticker struct {
 }
 
 func (b *Blocks) runBlockEntities(*tick.Tick) {
+	if g := b.env.Goods; g != nil && g.Recipes() != b.recipes {
+		b.recipes = g.Recipes()
+		b.each((*level).wakeAll)
+	}
 	b.each(func(l *level) {
 		if l.settings.StillEntities {
 			return

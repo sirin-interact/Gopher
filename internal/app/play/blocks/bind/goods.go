@@ -433,6 +433,8 @@ func (g *Goods) Properties(s item.Stack) *nbt.Compound {
 
 func (g *Goods) Inventory(slots int) blocks.Inventory { return inventory.New(g.Items, slots) }
 
+func (g *Goods) Recipes() uint64 { return g.Book.Rev() }
+
 var ovens = map[string]recipe.Station{"FurnaceBlock": recipe.Furnace, "BlastFurnaceBlock": recipe.BlastFurnace, "SmokerBlock": recipe.Smoker}
 
 func (g *Goods) Machine(class string) blocks.Machine {

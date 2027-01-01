@@ -95,6 +95,8 @@ type Goods interface {
 	// Roast returns what a campfire makes of a stack, the ticks it needs, and the name of the recipe. It fails for what no
 	// campfire cooks.
 	Roast(s item.Stack) (meal item.Stack, ticks int32, recipe key.Key, ok bool)
+	// Recipes grows when recipes come or go.
+	Recipes() uint64
 }
 
 // Storage is the block entity data of everything that holds stacks.

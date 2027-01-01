@@ -397,6 +397,7 @@ type Blocks struct {
 	reactions []reaction // by state
 	signals   []signal   // by state
 	kept      uint32     // how often the power in a comparator has changed
+	recipes   uint64     // what Goods said of them when the machines last looked
 }
 
 func New(env Env) (*Blocks, error) {

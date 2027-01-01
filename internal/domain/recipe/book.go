@@ -114,7 +114,11 @@ type Book struct {
 	mixes      []Mix
 	bottles    Ingredient
 	brewsFiled bool
+	rev        uint64
 }
+
+// Rev grows when recipes or mixes come or go.
+func (b *Book) Rev() uint64 { return b.rev }
 
 // Load reads the recipe files of a version and its datapacks. A file with a mistake is left out and named in the error,
 // the book works without it.

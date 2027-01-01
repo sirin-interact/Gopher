@@ -139,8 +139,9 @@ type lists struct {
 	brews    map[registry.ID][]brew
 }
 
-// keep remembers the recipes of the game before the first change.
+// keep comes before every change and remembers the recipes of the game before the first one.
 func (b *Book) keep() {
+	b.rev++
 	if b.first == nil {
 		b.first = &lists{slices.Clone(b.crafting), slices.Clone(b.ovens), maps.Clone(b.cooked), slices.Clone(b.cutting), slices.Clone(b.smithing), b.brews}
 	}
@@ -148,6 +149,7 @@ func (b *Book) keep() {
 
 // Restore undoes all changes.
 func (b *Book) Restore() {
+	b.rev++
 	b.mixes = nil
 	if b.first == nil {
 		return
@@ -278,6 +280,7 @@ func (b *Book) Return(name key.Key) error {
 		}
 		if back := brewsWith(b.first.brews, func(x key.Key) bool { return x == name }); len(back) > 0 {
 			b.brews = brewsWith(b.first.brews, func(x key.Key) bool { return x == name || b.Has(x) })
+			b.rev++
 			return nil
 		}
 	}
@@ -299,17 +302,22 @@ func (b *Book) AddMix(m Mix) error {
 		return errVague
 	}
 	b.mixes = slices.Insert(slices.Clone(b.mixes), 0, m)
+	b.rev++
 	return nil
 }
 
 // RemoveMix reports whether there was a mix of this name.
 func (b *Book) RemoveMix(name key.Key) bool {
+	b.rev++
 	n := len(b.mixes)
 	b.mixes = slices.DeleteFunc(slices.Clone(b.mixes), func(m Mix) bool { return m.Name == name })
 	return len(b.mixes) < n
 }
 
-func (b *Book) ClearMixes() { b.mixes = nil }
+func (b *Book) ClearMixes() {
+	b.rev++
+	b.mixes = nil
+}
 
 // AddCooking adds what a station makes of an input. Exact stacks come in addition to its items.
 func (b *Book) AddCooking(at Station, r Cooking) error {
