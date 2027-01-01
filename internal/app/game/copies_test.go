@@ -265,7 +265,9 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					for _, l := range []*tick.Level{main, nether} {
 						l.Ents.InBox(everywhere, func(e *entity.Entity) bool {
 							if x := entities.LivingOf(e); x == nil || !x.Dead() {
-								n += amount(population{r.Game}.Save(e), names...)
+								c := population{r.Game}.Save(e)
+								c.Delete("RootVehicle") // it is in the world too
+								n += amount(c, names...)
 							}
 							return true
 						})
