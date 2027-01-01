@@ -67,6 +67,7 @@ func testMessages(t *testing.T, d *registry.Data) {
 		&out.PlayerInfo{Mask: 0xFF, Entries: []out.InfoEntry{{Name: "a", Shown: &styled, Properties: []out.Property{{Name: "n", Value: "v", Signature: "s"}}}}},
 		&out.Team{Name: "t", Title: styled, Prefix: styled, Suffix: styled, Color: 3, Members: []string{"a"}},
 		&out.Title{Title: &styled, Subtitle: &styled, Times: true, In: 1, Stay: 2, Out: 3},
+		&out.ActionBar{Text: styled},
 		&out.Time{Game: 1, Clocks: []out.Clock{{ID: d.ID("minecraft:world_clock", "minecraft:overworld"), Ticks: 6000, Rate: 1}}},
 		&out.Animation{ID: 1, Code: out.SwingOff},
 		&out.Explosion{Radius: 1, Knock: &geom.Vec3{Y: 1}, Particle: registry.None, Sound: registry.None},

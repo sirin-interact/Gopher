@@ -59,6 +59,9 @@ func (r realm) About(l *tick.Level) plugapi.About {
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
+	if a.Type == "flat" && !slices.Contains(kinds[:], place.kind) { // as on Paper, for the land of datapacks
+		a.Type = "normal"
+	}
 	return a
 }
 

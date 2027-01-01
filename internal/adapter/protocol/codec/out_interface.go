@@ -14,6 +14,7 @@ func addInterface(t *Table) {
 		e.Component(m.Text)
 		e.Bool(m.ActionBar)
 	}, "system_chat")
+	Out(t, 774, func(e *Encoder, m *out.ActionBar) { e.Component(m.Text) }, "set_action_bar_text")
 	Out(t, 774, playerChat, "player_chat")
 	Out(t, 774, func(e *Encoder, m *out.DisguisedChat) {
 		e.Component(m.Text)
