@@ -33,7 +33,7 @@ var holdKinds = [...]mazeKind{
 
 const holdFork = 7 // the crossing in holdKinds
 
-var holdSpan = spanOf(holdKinds[:])
+var holdSpan = reachOf(holdKinds[:])
 
 // hold is a stronghold that grows.
 type hold struct {

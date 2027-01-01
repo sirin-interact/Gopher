@@ -24,7 +24,7 @@ type simpleBlock struct {
 func (b *Book) simpleBlock(o *object) (Feature, error) {
 	f := &simpleBlock{of: b.providerOf(o, "to_place"), tick: o.flag("schedule_tick", false)}
 	if o.err == nil {
-		f.upper, f.moss, f.gives, f.sea = b.uppers(), b.mossCarpet(), b.givesWay(), b.Classes("TallSeagrassBlock")
+		f.upper, f.moss, f.gives, f.sea = b.uppers(), b.carpet, b.givesWay(), b.Classes("TallSeagrassBlock")
 		var err error
 		f.wet, err = b.Named("water")
 		o.fail(err)
@@ -73,9 +73,9 @@ func (b *Book) uppers() []State {
 }
 
 // givesWay are the blocks that others take the place of, without liquids.
-func (b *Book) givesWay() *Set {
-	liquid := b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Liquid != 0 })
-	return b.merge(b.Tag("minecraft:replaceable"), liquid, func(p, q uint64) uint64 { return p &^ q })
+func (f *Facts) givesWay() *Set {
+	liquid := f.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.Liquid != 0 })
+	return f.merge(f.Tag("minecraft:replaceable"), liquid, func(p, q uint64) uint64 { return p &^ q })
 }
 
 // fireStays says that fire needs solid ground or something beside it that burns.

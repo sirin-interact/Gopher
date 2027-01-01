@@ -37,7 +37,7 @@ var (
 	}
 )
 
-var bridgeSpan, castleSpan = spanOf(bridgeKinds[:]), spanOf(castleKinds[:])
+var bridgeSpan, castleSpan = reachOf(bridgeKinds[:]), reachOf(castleKinds[:])
 
 // fort is a fortress that grows.
 type fort struct {

@@ -60,10 +60,10 @@ func (k *mazeKind) box(d doorway) Box {
 	return bore(d.x, d.y-k.down, d.z, d.way, k.before, k.wide, k.tall, k.long)
 }
 
-// span is a box that holds what any kind of a list covers behind a doorway.
-type span struct{ before, down, wide, tall, long int32 }
+// reach is a box that holds what any kind of a list covers behind a doorway.
+type reach struct{ before, down, wide, tall, long int32 }
 
-func spanOf(list []mazeKind) (s span) {
+func reachOf(list []mazeKind) (s reach) {
 	for i := range list {
 		k := &list[i]
 		s.before, s.down, s.long = max(s.before, k.before), max(s.down, k.down), max(s.long, k.long)
@@ -76,7 +76,7 @@ func spanOf(list []mazeKind) (s span) {
 }
 
 // look finds the pieces near a doorway. A piece tries many kinds there, and nearly all others are far away from every one of them.
-func (m *maze) look(d doorway, s *span) {
+func (m *maze) look(d doorway, s *reach) {
 	b := bore(d.x, d.y-s.down, d.z, d.way, s.before, s.wide, s.tall, s.long)
 	m.near = m.near[:0]
 	for i := range m.boxes {

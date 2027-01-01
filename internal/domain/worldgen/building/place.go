@@ -147,6 +147,12 @@ func (p *Planner) learn() error {
 		}
 		return false
 	})
+	p.restless = b.Restless()
+	ice := b.Tag("minecraft:ice")
+	p.sinks = b.Where(func(s *registry.StateInfo) bool {
+		f := &p.Data.Fluids[s.Fluid]
+		return s.Flags&registry.Air != 0 || f.Amount > 0 && b.Table.Liquid(f.Block) == block.Water || ice.Has(uint16(p.Data.Blocks[s.Block].First))
+	})
 	p.wettable, p.mayWet = waterStates(b.Facts)
 	// the only blocks on which the game was seen to leave a buried chest, of 22 that were tried as the whole ground
 	if p.rocks, err = b.Named("stone", "sandstone", "granite", "diorite", "andesite"); err != nil {

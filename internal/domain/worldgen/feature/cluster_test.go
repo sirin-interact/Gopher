@@ -129,6 +129,66 @@ func TestIciclesOnlyHang(t *testing.T) {
 	}
 }
 
+// TestIciclesInOneColumn looks at a cluster of one column, whose icicles are half as long as they may be, between other floors and ceilings.
+func TestIciclesInOneColumn(t *testing.T) {
+	f := realFacts(t)
+	for _, c := range []struct {
+		name           string
+		floor, ceiling string // at 59 and 66
+		wet            string // whether water is allowed
+		at             string // where it begins
+		hangs          int
+		draws          bool
+	}{
+		{"between rock", "stone", "stone", "false", "air", 3, true},
+		{"over water, which makes it no shorter", "water", "stone", "false", "air", 4, true},
+		{"without a ceiling", "stone", "air", "false", "air", 0, false},
+		{"below water", "stone", "water", "false", "air", 0, false},
+		{"below lava", "stone", "lava", "false", "air", 0, true},
+		{"in water", "stone", "stone", "false", "water", 0, false},
+		{"in water that is allowed", "stone", "stone", "true", "water", 3, true},
+		{"without a ceiling, with water allowed", "stone", "air", "true", "air", 0, false},
+	} {
+		a := flatArea(f, 50)
+		for y := int32(60); y < 66; y++ {
+			a.Set(8, y, 8, parse(t, f, "minecraft:"+c.at))
+		}
+		a.Set(8, 59, 8, parse(t, f, "minecraft:"+c.floor))
+		a.Set(8, 66, 8, parse(t, f, "minecraft:"+c.ceiling))
+		a.Set(8, 67, 8, parse(t, f, "minecraft:"+c.ceiling))
+		r, same := random.NewXoroshiro(4), random.NewXoroshiro(4)
+		clusterOf(t, plainCluster, "pointed_dripstone", "icicle", `"height":4`, `"height":8`, `"height_deviation":1`, `"height_deviation":0`, `"wetness":0.0`, `"wetness":1.0`, `"radius":5`,
+			`"radius":0,"placement_options":{"allow_water_placement":`+c.wet+`,"base_block_transformer":"set_attached","placement_mode":"ceiling_only"}`).Place(a, r, 8, 62, 8)
+		hangs := 0
+		for y := int32(65); f.Value(a.Get(8, y, 8), "vertical_direction") == "down"; y-- {
+			hangs++
+		}
+		if hangs != c.hangs {
+			t.Errorf("%s: %d blocks hang, want %d", c.name, hangs, c.hangs)
+		}
+		if draws := r.Long() != same.Long(); draws != c.draws {
+			t.Errorf("%s: numbers are drawn: %t, want %t", c.name, draws, c.draws)
+		}
+		if a.Get(8, 59, 8) != parse(t, f, "minecraft:"+c.floor) {
+			t.Errorf("%s: the floor has changed", c.name)
+		}
+	}
+}
+
+// TestIciclesMakeNoPools has a wet cluster above ground that would hold pools.
+func TestIciclesMakeNoPools(t *testing.T) {
+	f := realFacts(t)
+	water := parse(t, f, "minecraft:water")
+	for _, allowed := range []string{"false", "true"} {
+		a := hallOf(f, 8)
+		clusterOf(t, plainCluster, "pointed_dripstone", "icicle", `"wetness":0.0`, `"wetness":1.0`, `"radius":5`,
+			`"radius":5,"placement_options":{"allow_water_placement":`+allowed+`,"base_block_transformer":"set_attached","placement_mode":"ceiling_only"}`).Place(a, random.NewXoroshiro(4), 8, 62, 8)
+		if l := a.ofBlock(water); len(l) > 0 {
+			t.Errorf("water allowed %s: %d pools", allowed, len(l))
+		}
+	}
+}
+
 func BenchmarkCluster(b *testing.B) {
 	f := realFacts(b)
 	c := clusterOf(b, plainCluster)
