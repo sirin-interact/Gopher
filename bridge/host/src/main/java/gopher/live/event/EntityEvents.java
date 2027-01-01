@@ -28,6 +28,7 @@ import java.util.Map;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.PortalType;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
@@ -461,7 +462,8 @@ final class EntityEvents {
         }
         Location from = Wire.location(e.from());
         EndGateway gateway = e.gateway() ? PlayerEvents.gatewayAt(from) : null;
-        EntityTeleportEvent event = e.through() ? new EntityPortalEvent(entity, from, to.clone(), e.search())
+        EntityTeleportEvent event = e.through() ? new EntityPortalEvent(entity, from, to.clone(),
+                        e.search(), e.create(), e.reach(), e.end() ? PortalType.ENDER : PortalType.NETHER)
                 : gateway != null ? new EntityTeleportEndGatewayEvent(entity, from, to.clone(), gateway)
                 : new EntityTeleportEvent(entity, from, to.clone());
         if (!EventBridge.call(e, event)) {
@@ -474,8 +476,20 @@ final class EntityEvents {
         if (!event.getTo().equals(to)) {
             e.to(Places.toWire(event.getTo()));
         }
-        if (event instanceof EntityPortalEvent portal && portal.getSearchRadius() != e.search()) {
-            e.search(portal.getSearchRadius());
+        if (event instanceof EntityPortalEvent portal) {
+            searched(e, portal);
+        }
+    }
+
+    private static void searched(Events.EntityPortal e, EntityPortalEvent event) {
+        if (event.getSearchRadius() != e.search()) {
+            e.search(event.getSearchRadius());
+        }
+        if (event.getCanCreatePortal() != e.create()) {
+            e.create(event.getCanCreatePortal());
+        }
+        if (event.getCreationRadius() != e.reach()) {
+            e.reach(event.getCreationRadius());
         }
     }
 

@@ -87,6 +87,7 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -756,6 +757,37 @@ final class EventChecks {
         same("3.0 of 10.0, blocks false, kept", struck(cow, parts, event -> { }));
         same("4.0 of 4.0, blocks false, kept", struck(cow, new double[0], event -> { }));
         alice.setAbsorptionAmount(absorption);
+    }
+
+    /** A plugin hears through which kind of portal something goes, and decides how the other side is looked for. */
+    public static void portalsHaveAKind() {
+        int cow = world().spawn(new Location(world(), 40, 64, 40), Cow.class).getEntityId();
+        List<String> heard = new ArrayList<>();
+        Consumer<Event> look = event -> {
+            if (event instanceof EntityPortalEvent portal) {
+                heard.add(portal.getPortalType() + " " + portal.getSearchRadius() + ' ' + portal.getCanCreatePortal() + ' ' + portal.getCreationRadius());
+                portal.setSearchRadius(5);
+                portal.setCanCreatePortal(false);
+                portal.setCreationRadius(3);
+            }
+        };
+        listening(look, () -> {
+            for (boolean end : new boolean[] {false, true}) {
+                In changed = core.fire(Events.EntityPortal.NUMBER, out -> {
+                    out.i32(cow);
+                    MemoryCore.writeLoc(out, new Loc(0, 40, 64, 40, 0, 0));
+                    MemoryCore.writeLoc(out, new Loc(0, 50, 64, 50, 0, 0));
+                    out.i32(128);
+                    out.bool(true);
+                    out.bool(false);
+                    out.bool(end);
+                    out.bool(true);
+                    out.i32(16);
+                }).changed();
+                heard.add(changed.i32() + " " + changed.bool() + ' ' + changed.i32());
+            }
+        });
+        same(List.of("NETHER 128 true 16", "5 false 3", "ENDER 128 true 16", "5 false 3"), heard);
     }
 
     private static String struck(int victim, double[] parts, Consumer<EntityDamageEvent> change) {

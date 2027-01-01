@@ -278,7 +278,7 @@ final class PlayerEvents {
     private static void portal(Events.PlayerPortal e) {
         Location to = Wire.location(e.to());
         PlayerPortalEvent event = new PlayerPortalEvent(Wire.player(e.p()), Wire.location(e.from()), to,
-                cause(e.cause()), e.search(), e.create(), e.search());
+                cause(e.cause()), e.search(), e.create(), e.reach());
         if (!EventBridge.call(e, event)) {
             return;
         }
@@ -292,6 +292,9 @@ final class PlayerEvents {
         }
         if (event.getCanCreatePortal() != e.create()) {
             e.create(event.getCanCreatePortal());
+        }
+        if (event.getCreationRadius() != e.reach()) {
+            e.reach(event.getCreationRadius());
         }
     }
 

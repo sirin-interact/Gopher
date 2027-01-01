@@ -123,9 +123,14 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	return true
 }
 
+// Stays reports whether something is a boss, which no portal takes out of its land.
+func (s *Service) Stays(e *entity.Entity) bool {
+	return e.Type == s.known.wither || e.Type == s.known.dragon
+}
+
 // Teleporting keeps the bosses in their land. Plugins and commands may still move them.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
-	if e.Type == b.s.known.wither || e.Type == b.s.known.dragon {
+	if b.s.Stays(e) {
 		switch cause {
 		case entities.ThroughNether, entities.ThroughEnd, entities.ThroughGateway:
 			return false
