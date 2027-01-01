@@ -1509,7 +1509,7 @@ func TestTwoOnACamel(t *testing.T) {
 			b.pass(2)
 			health := e.Logic.(*Mob).Health
 			b.Attack(q, e)
-			equal(t, "the one behind hits it", e.Logic.(*Mob).Health, health)
+			equal(t, "the one behind hurts it", e.Logic.(*Mob).Health < health, true)
 			b.Dismount(p.Entity)
 			equal(t, "the other takes over", b.ride(q, 0.1, 0, 0), true)
 			for _, x := range []*entity.Entity{e, p.Entity, q.Entity, r.Entity} {
