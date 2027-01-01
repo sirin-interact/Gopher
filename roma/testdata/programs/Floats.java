@@ -186,7 +186,7 @@ public class Floats {
         f("float.sum.series", tenth + tenth + tenth + tenth);
         f("float.square.root", 2.0f * 2.0f * 2.0f);
         f("float.pow.compiled", (float) Math.pow(2.0f, 10.0f));
-        f("float.exp", (float) Math.exp(1.0f));
+        f("float.exp", (float) StrictMath.exp(1.0f));
         f("float.scale", 1.0e-40f * 1.0e-40f);
         f("float.scale.up", 1.0e20f * 1.0e20f);
         f("float.sqrt", (float) Math.sqrt(2.0f));
@@ -230,7 +230,7 @@ public class Floats {
         dd("double.sqrt.big", Math.sqrt(1e20d));
         dd("double.log.one", Math.log(1.0d));
         dd("double.log.zero", Math.log(f0));
-        dd("double.exp.big", Math.exp(1000.0d));
+        dd("double.exp.big", StrictMath.exp(1000.0d));
         dd("double.exp.neg.big", Math.exp(-1000.0d));
         dd("double.abs.neg", Math.abs(-3.5d));
         dd("double.abs.zero", Math.abs(-f0));
@@ -520,7 +520,7 @@ public class Floats {
         dd("print.neg.tiny", -Double.MIN_VALUE);
         dd("print.six.teens", 1e16d);
         dd("print.min.normal", Double.MIN_NORMAL);
-        dd("print.exp", Math.exp(1.0d));
+        dd("print.exp", StrictMath.exp(1.0d));
         dd("print.pi", pi);
         f("fprint.zero", 0.0f);
         f("fprint.signed.zero", -0.0f);

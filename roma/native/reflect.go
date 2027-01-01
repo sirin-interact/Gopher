@@ -262,7 +262,7 @@ func isArray(t *vm.Thread, r vm.Ref) bool {
 
 func inside(t *vm.Thread, r vm.Ref, i int32) bool {
 	if n := t.VM.Length(r); i < 0 || int(i) >= n {
-		t.Throw("java/lang/ArrayIndexOutOfBoundsException", fmt.Sprintf("Index %d out of bounds for length %d", i, n))
+		t.Throw("java/lang/ArrayIndexOutOfBoundsException", "")
 		return false
 	}
 	return true

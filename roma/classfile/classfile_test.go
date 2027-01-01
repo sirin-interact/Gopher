@@ -195,9 +195,9 @@ func TestLocalVariableTable(t *testing.T) {
 	if len(f.Methods) != 1 || f.Methods[0].Code == nil {
 		t.Fatal("no method")
 	}
-	want := []LocalVar{{Start: 0, Length: 1, Slot: 0, Name: "s"}}
-	if !slices.Equal(f.Methods[0].Code.Locals, want) {
-		t.Errorf("Locals = %v, want %v", f.Methods[0].Code.Locals, want)
+	c := f.Methods[0].Code
+	if a, b, d := c.Local(f.Pool, 0, 0), c.Local(f.Pool, 1, 0), c.Local(f.Pool, 0, 1); a != "s" || b != "" || d != "" {
+		t.Errorf("the local is %q, behind its range %q, and its neighbour %q", a, b, d)
 	}
 	if want := []Line{{PC: 0, Line: 1}}; !slices.Equal(f.Methods[0].Code.Lines, want) {
 		t.Errorf("Lines = %v, want %v", f.Methods[0].Code.Lines, want)

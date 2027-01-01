@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -182,165 +183,77 @@ func (s *nullSim) apply(k int) {
 	}
 }
 
-// step returns the operand stack after an instruction, given the one before it.
+// step returns the operand stack after an instruction, given the one before it. Both slots of a long have its source.
 func (s *nullSim) step(k int, in *opcode.Inst) []int32 {
-	st := append([]int32{}, s.inputs[k]...) // the output must not write over the input
-	pop := func(n int) []int32 {
-		if n > len(st) {
-			n = len(st)
+	st := slices.Clone(s.inputs[k])
+	take, give := 0, 0
+	slots := func(kinds string) (n int) {
+		for i := range kinds {
+			if n++; wide(kinds[i]) {
+				n++
+			}
 		}
-		return st[:len(st)-n]
+		return n
 	}
-	push := func(base []int32, n int, v int32) []int32 {
-		for i := 0; i < n; i++ {
-			base = append(base, v)
-		}
-		return base
-	}
-	top := func(n int) int32 { // the value n below the top, for the instructions that move values
-		if n >= len(st) {
-			return srcNone
-		}
-		return st[len(st)-1-n]
-	}
-	self := int32(k)
+	desc := ""
 	switch in.Op {
-	case opcode.Nop, opcode.Ret, opcode.Iinc:
-		return st
-	case opcode.AconstNull, opcode.IconstM1, opcode.Iconst0, opcode.Iconst1, opcode.Iconst2, opcode.Iconst3, opcode.Iconst4, opcode.Iconst5,
-		opcode.Fconst0, opcode.Fconst1, opcode.Fconst2,
-		opcode.Bipush, opcode.Sipush, opcode.Ldc, opcode.LdcW,
-		opcode.Aload, opcode.Aload0, opcode.Aload1, opcode.Aload2, opcode.Aload3,
-		opcode.Iload, opcode.Iload0, opcode.Iload1, opcode.Iload2, opcode.Iload3,
-		opcode.Lload, opcode.Lload0, opcode.Lload1, opcode.Lload2, opcode.Lload3,
-		opcode.Fload, opcode.Fload0, opcode.Fload1, opcode.Fload2, opcode.Fload3,
-		opcode.Dload, opcode.Dload0, opcode.Dload1, opcode.Dload2, opcode.Dload3,
-		opcode.Getstatic:
-		return push(pop(0), 1, self) // the constants keep their place so an array index can read their number
-	case opcode.Lconst0, opcode.Lconst1, opcode.Dconst0, opcode.Dconst1, opcode.Ldc2W:
-		return push(pop(0), 2, srcNone)
-	case opcode.Iaload, opcode.Laload, opcode.Faload, opcode.Daload, opcode.Aaload, opcode.Baload, opcode.Caload, opcode.Saload:
-		cat := 1
-		if in.Op == opcode.Laload || in.Op == opcode.Daload {
-			cat = 2
+	case opcode.Ldc, opcode.LdcW:
+		give = 1
+	case opcode.Ldc2W:
+		give = 2
+	case opcode.Getstatic, opcode.Putstatic, opcode.Getfield, opcode.Putfield:
+		_, _, desc = s.pool.Ref(uint16(in.A))
+		if desc == "" {
+			return st
 		}
-		return push(pop(2), cat, self)
-	case opcode.Astore, opcode.Astore0, opcode.Astore1, opcode.Astore2, opcode.Astore3,
-		opcode.Istore, opcode.Istore0, opcode.Istore1, opcode.Istore2, opcode.Istore3,
-		opcode.Fstore, opcode.Fstore0, opcode.Fstore1, opcode.Fstore2, opcode.Fstore3,
-		opcode.Putstatic, opcode.Athrow, opcode.Monitorenter, opcode.Monitorexit:
-		return pop(1)
-	case opcode.Lstore, opcode.Lstore0, opcode.Lstore1, opcode.Lstore2, opcode.Lstore3,
-		opcode.Dstore, opcode.Dstore0, opcode.Dstore1, opcode.Dstore2, opcode.Dstore3:
-		return pop(2)
-	case opcode.Putfield:
-		return pop(2)
-	case opcode.Iastore, opcode.Fastore, opcode.Aastore, opcode.Bastore, opcode.Castore, opcode.Sastore:
-		return pop(3)
-	case opcode.Lastore, opcode.Dastore:
-		return pop(4)
-	case opcode.Ireturn, opcode.Freturn, opcode.Areturn:
-		return pop(1)
-	case opcode.Lreturn, opcode.Dreturn:
-		return pop(2)
-	case opcode.Return:
-		return pop(0)
-	case opcode.Arraylength, opcode.Instanceof:
-		return push(pop(1), 1, srcNone)
-	case opcode.New, opcode.Newarray, opcode.Anewarray:
-		n := 0
-		if in.Op != opcode.New {
-			n = 1
+		n := slots(string(kindOf(desc)))
+		if in.Op == opcode.Getfield || in.Op == opcode.Putfield {
+			take = 1
 		}
-		if in.Op == opcode.Anewarray {
-			n = 2
+		if in.Op == opcode.Putfield || in.Op == opcode.Putstatic {
+			take += n
+		} else {
+			give = n
 		}
-		return push(pop(n), 1, srcNone)
+	case opcode.Invokevirtual, opcode.Invokespecial, opcode.Invokestatic, opcode.Invokeinterface, opcode.Invokedynamic:
+		_, _, desc = s.pool.Ref(uint16(in.A))
+		if take = max(0, classfile.ArgSlots(desc)); in.Op != opcode.Invokestatic && in.Op != opcode.Invokedynamic {
+			take++
+		}
+		if _, ret := classfile.Params(desc); ret != "V" {
+			give = slots(string(kindOf(ret)))
+		}
 	case opcode.Multianewarray:
-		return push(pop(int(in.B)), 1, srcNone)
-	case opcode.Getfield:
-		return push(pop(1), 1, self)
-	case opcode.Invokevirtual, opcode.Invokespecial, opcode.Invokeinterface:
-		n, cat := callShape(s.pool, uint16(in.A))
-		return push(pop(n+1), cat, self)
-	case opcode.Invokestatic, opcode.Invokedynamic:
-		n, cat := callShape(s.pool, uint16(in.A))
-		return push(pop(n), cat, self) // the result may be null like any other
-	case opcode.Checkcast:
-		return append(pop(1), top(0)) // the cast passes the operand through
-	case opcode.Ifeq, opcode.Ifne, opcode.Iflt, opcode.Ifge, opcode.Ifgt, opcode.Ifle,
-		opcode.Ifnull, opcode.Ifnonnull, opcode.Tableswitch, opcode.Lookupswitch:
-		return pop(1)
-	case opcode.IfIcmpeq, opcode.IfIcmpne, opcode.IfIcmplt, opcode.IfIcmpge, opcode.IfIcmple, opcode.IfAcmpeq, opcode.IfAcmpne:
-		return pop(2)
-	case opcode.Goto, opcode.GotoW:
+		take, give = int(in.B), 1
+	case opcode.Checkcast: // what it looks at stays
 		return st
-	case opcode.Jsr, opcode.JsrW:
-		return push(pop(0), 1, srcNone)
-	case opcode.Pop, opcode.Pop2, opcode.Fcmpl, opcode.Fcmpg:
-		return pop(2)
-	case opcode.Lcmp, opcode.Dcmpl, opcode.Dcmpg:
-		return pop(4)
-	case opcode.Dup:
-		return append(pop(0), top(0))
-	case opcode.DupX1:
-		a, b := top(1), top(0)
-		return append(append(pop(0), b), a, b)
-	case opcode.DupX2:
-		a, b, c := top(2), top(1), top(0)
-		return append(append(append(pop(0), c), a), b, c)
-	case opcode.Dup2:
-		a, b := top(1), top(0)
-		return append(append(pop(2), a), b, a, b)
-	case opcode.Dup2X1:
-		a, b, c := top(2), top(1), top(0)
-		return append(append(append(pop(3), b), c), a, b, c)
-	case opcode.Dup2X2:
-		a, b, c, d := top(3), top(2), top(1), top(0)
-		return append(append(append(append(pop(4), c), d), a), b, c, d)
-	case opcode.Swap:
-		a, b := top(1), top(0)
-		return append(append(pop(2), b), a)
+	default:
+		if _, kind, store, ok := loaded(in); ok {
+			if give = slots(string(kind)); store {
+				take, give = give, 0
+			}
+			break
+		}
+		if d, ok := dups[in.Op]; ok {
+			if len(st) < d.take {
+				return nil
+			}
+			top := slices.Clone(st[len(st)-d.take:])
+			st = st[:len(st)-d.take]
+			for _, p := range d.put {
+				st = append(st, top[len(top)-p])
+			}
+			return st
+		}
+		if from, to, ok := strings.Cut(fixed[in.Op], ">"); ok {
+			take, give = slots(from), slots(to)
+		}
 	}
-	// the arithmetic and the conversions leave numbers behind
-	if n, m := arithShape(in.Op); m >= 0 {
-		return push(pop(n), m, srcNone)
+	st = st[:max(0, len(st)-take)]
+	for range give {
+		st = append(st, int32(k))
 	}
 	return st
-}
-
-// callShape returns the slots the arguments of a method take and the ones its result takes.
-func callShape(pool classfile.Pool, i uint16) (int, int) {
-	_, _, desc := pool.Ref(i)
-	n := classfile.ArgSlots(desc)
-	switch ret := desc[strings.LastIndexByte(desc, ')')+1:]; ret {
-	case "V":
-		return n, 0
-	case "J", "D":
-		return n, 2
-	}
-	return n, 1
-}
-
-// arithShape returns the slots an arithmetic instruction or a conversion pops and pushes, -1 when the instruction is neither.
-func arithShape(op uint8) (int, int) {
-	switch op {
-	case opcode.Iadd, opcode.Isub, opcode.Imul, opcode.Idiv, opcode.Irem, opcode.Ishl, opcode.Ishr, opcode.Iushr,
-		opcode.Fadd, opcode.Fsub, opcode.Fmul, opcode.Fdiv, opcode.Frem:
-		return 2, 1
-	case opcode.I2l, opcode.I2f, opcode.I2d, opcode.I2b, opcode.I2c, opcode.I2s, opcode.F2i, opcode.F2l, opcode.F2d:
-		return 1, 1
-	case opcode.Ladd, opcode.Lsub, opcode.Lmul, opcode.Ldiv, opcode.Lrem, opcode.Lshl, opcode.Lshr, opcode.Lushr,
-		opcode.Dadd, opcode.Dsub, opcode.Dmul, opcode.Ddiv, opcode.Drem:
-		return 4, 2
-	case opcode.Lneg, opcode.Dneg:
-		return 2, 2
-	case opcode.Ineg, opcode.Fneg:
-		return 1, 1
-	case opcode.L2i, opcode.L2f, opcode.L2d, opcode.D2i, opcode.D2f, opcode.D2l:
-		return 2, 1
-	}
-	return 0, -1
 }
 
 // successors are the instructions that can run after k, and the exception handlers that cover it.
@@ -587,20 +500,8 @@ func (s *nullSim) constNum(in *opcode.Inst) (int32, bool) {
 // localName is how the language calls a local: its name from the LocalVariableTable when the class has one for the pc,
 // and a place holder otherwise.
 func (s *nullSim) localName(in *opcode.Inst, slot int32) string {
-	if slot < 0 {
-		return ""
-	}
-	found, best := -1, int32(-1) // a row of a long covers two slots, so take the one nearest the slot
-	for i := range s.m.Info.Code.Locals {
-		e := &s.m.Info.Code.Locals[i]
-		if int32(e.Start) <= in.PC && in.PC < int32(e.Start+e.Length) && int32(e.Slot) <= slot && slot < int32(e.Slot)+2 {
-			if int32(e.Slot) > best {
-				found, best = i, int32(e.Slot)
-			}
-		}
-	}
-	if found >= 0 {
-		return s.m.Info.Code.Locals[found].Name
+	if name := s.m.Info.Code.Local(s.pool, int(in.PC), int(slot)); name != "" {
+		return name
 	}
 	if !s.m.Static() && slot == 0 {
 		return "this"
@@ -613,42 +514,20 @@ func (s *nullSim) localName(in *opcode.Inst, slot int32) string {
 
 // paramFallback names a parameter of a method without a LocalVariableTable: <parameter1> for the first one.
 func paramFallback(m *Method, slot int32) (string, bool) {
-	d := m.Desc
-	i := strings.IndexByte(d, ')')
-	if i < 0 {
-		return "", false
+	at := int32(1)
+	if m.Static() {
+		at = 0
 	}
-	cursor := int32(0)
-	if !m.Static() {
-		cursor = 1
-	}
-	if slot < cursor {
-		return "", false
-	}
-	for p, n := 1, 0; p < i; n++ {
-		l := paramLen(d, p)
-		size := int32(1)
-		if d[p+l-1] == 'J' || d[p+l-1] == 'D' {
-			size = 2
+	params, _ := classfile.Params(m.Desc)
+	for i, p := range params {
+		if at == slot {
+			return "<parameter" + strconv.Itoa(i+1) + ">", true
 		}
-		if slot >= cursor && slot < cursor+size {
-			return "<parameter" + strconv.Itoa(n+1) + ">", true
+		if at++; wide(kindOf(p)) {
+			at++
 		}
-		cursor += size
-		p += l
 	}
 	return "", false
-}
-
-func paramLen(d string, p int) int {
-	l := p
-	for d[l] == '[' {
-		l++
-	}
-	if d[l] == 'L' {
-		return strings.IndexByte(d[l:], ';') + 1
-	}
-	return 1
 }
 
 func localSlotOf(in *opcode.Inst) int32 {
@@ -668,21 +547,11 @@ func (s *nullSim) fieldName(i uint16) string {
 
 // callName is a method as a message writes it: a.B.c(Object), with the parameters in full.
 func callName(cls, name, desc string) string {
-	var b strings.Builder
-	b.WriteString(shortClass(cls))
-	b.WriteByte('.')
-	b.WriteString(name)
-	b.WriteByte('(')
-	for p, n := 1, 0; p < len(desc) && desc[p] != ')'; n++ {
-		if n > 0 {
-			b.WriteString(", ")
-		}
-		l := paramLen(desc, p)
-		b.WriteString(shortType(desc[p : p+l]))
-		p += l
+	params, _ := classfile.Params(desc)
+	for i, p := range params {
+		params[i] = shortType(p)
 	}
-	b.WriteByte(')')
-	return b.String()
+	return shortClass(cls) + "." + name + "(" + strings.Join(params, ", ") + ")"
 }
 
 func shortClass(name string) string {
