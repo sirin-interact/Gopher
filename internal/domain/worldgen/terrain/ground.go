@@ -13,6 +13,7 @@ import (
 type Ground struct {
 	States []uint16 // by y, z and x from the lowest block of the dimension
 	Biomes []uint16 // of each block, in the same order
+	Plain  bool     // all blocks have the same biome. If it is not set they may have too
 }
 
 // Dimension is a world with its biomes, ready to make chunks. Many goroutines may use it.
@@ -75,7 +76,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	m.context.Reset()
 	m.context.Beard = beard
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
-	m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
+	g.Plain = m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
 
 	size := int(d.Top-d.Bottom) << 8
 	blocks := g.States[:size]
@@ -89,7 +90,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	var height [256]int32
 	d.measure(blocks, &height)
 	copy(m.before, blocks)
-	m.painter.prepare(&m.context, cx, cz)
+	m.painter.prepare(&m.context, cx, cz, g.Plain)
 	m.painter.paint(cx, cz, blocks, g.Biomes, &height, &m.level)
 	m.dig(cx, cz, blocks, g.Biomes, &height)
 	return g

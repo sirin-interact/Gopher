@@ -32,6 +32,7 @@ type painter struct {
 	here         uint16       // the biome from known to knownTo
 	known        int32
 	knownTo      int32
+	plain        bool // the whole chunk has one biome
 }
 
 func (r *Rules) newPainter() *painter {
@@ -54,8 +55,9 @@ func (p *painter) over(y, least int32) bool {
 	return true
 }
 
-// prepare computes what the rules ask for in many blocks of a chunk.
-func (p *painter) prepare(c *density.Context, cx, cz int32) {
+// prepare computes what the rules ask for in many blocks of a chunk. plain says that all of them have the same biome.
+func (p *painter) prepare(c *density.Context, cx, cz int32, plain bool) {
+	p.plain = plain
 	v := noise.Volume{X: cx << 4, Y: p.w.Bottom, Z: cz << 4, SX: 16, SY: p.w.Top - p.w.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1}
 	for i := range p.veins {
 		p.veins[i].fill(c, v)
@@ -151,6 +153,9 @@ func (p *painter) column(cx, cz, x, z int32, height, level *[256]int32) {
 	clear(p.slots)
 	p.hasBand = false
 	p.known, p.knownTo = math.MaxInt32, math.MinInt32
+	if p.plain {
+		p.here, p.known, p.knownTo = p.biomes[0], math.MinInt32, math.MaxInt32
+	}
 	for i := range p.veins {
 		p.veins[i].move(x, z)
 	}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"compress/gzip"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -679,6 +680,24 @@ func BenchmarkNetherGround(b *testing.B) {
 	for b.Loop() {
 		m.Ground(i, 7)
 		i++
+	}
+}
+
+// BenchmarkNetherLand finishes chunks of the nether with everything that grows there, one row after the other, so that each costs one ground, one
+// turn of the features and an eighth of those at the edges of the rows.
+func BenchmarkNetherLand(b *testing.B) {
+	g, err := chunks.New(options(b, "nether", ""))
+	if err != nil {
+		b.Fatal(err)
+	}
+	l := g.NewLand(400)
+	var n int32
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := l.Chunk(context.Background(), n%32, n/32, func(*feature.Chunk) error { return nil }); err != nil {
+			b.Fatal(err)
+		}
+		n++
 	}
 }
 

@@ -33,6 +33,7 @@ type Chunk struct {
 	States  []State  // by y, z and x from the lowest block
 	Biomes  []uint16 // of each block, in the same order
 	Cubes   []uint16 // the biome of each cube of four blocks for versions that keep no more, by y, z and x, or nil
+	Plain   bool     // all blocks have the same biome. If it is not set they may have too
 	Heights [maps][256]int32
 	Tiles   []Tile
 	Ticks   []Tick
@@ -46,7 +47,11 @@ type Chunk struct {
 // biomeSet returns a set of the biomes that occur in the chunk. It is made once.
 func (c *Chunk) biomeSet() *Set {
 	if c.biomesIn == nil {
-		c.biomesIn = makeBiomeSet(c.Biomes)
+		some := c.Biomes
+		if c.Plain {
+			some = some[:1]
+		}
+		c.biomesIn = makeBiomeSet(some)
 	}
 	return c.biomesIn
 }

@@ -53,7 +53,7 @@ func TestPrunedRulesAnswerTheSame(t *testing.T) {
 					var height [256]int32
 					d.measure(blocks, &height)
 					m.context.Reset()
-					p.prepare(&m.context, cx, cz)
+					p.prepare(&m.context, cx, cz, false)
 					p.paint(cx, cz, blocks, biomes, &height, &m.level)
 					results[i] = blocks
 				}
@@ -135,7 +135,7 @@ func BenchmarkPaint(b *testing.B) {
 				}
 				blocks := make([]uint16, len(m.before))
 				m.context.Reset()
-				k.p.prepare(&m.context, 0, 0)
+				k.p.prepare(&m.context, 0, 0, false)
 				b.ReportAllocs()
 				for i := 0; b.Loop(); i++ {
 					c := &l[i%len(l)]

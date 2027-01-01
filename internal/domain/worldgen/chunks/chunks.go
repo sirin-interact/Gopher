@@ -362,7 +362,7 @@ func (m *Maker) Ground(x, z int32) *feature.Chunk {
 		beard = &m.beard
 	}
 	made := m.ground.Make(x, z, beard)
-	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes}
+	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes, Plain: made.Plain}
 	if m.g.cubes {
 		c.Cubes = m.ground.Cubes()
 	}
