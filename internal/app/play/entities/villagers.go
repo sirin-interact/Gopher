@@ -75,7 +75,7 @@ type Villager struct {
 
 func villagerKind() *species {
 	k := &species{
-		goals: []goal{staysAfloat(0), trades(1), opensDoors(1), watches(7, 8), glances(8)},
+		goals: []goal{staysAfloat(0), trades(1), opensDoors(1), watchesAt(7, 8, rareLooks)},
 		costs: path.Plain, voice: "villager", loud: 1, calls: 80,
 		nature: func() nature {
 			return &Villager{stock: stocks{day: sometime}, Trader: container.Trader{Level: 1, Villager: true}}

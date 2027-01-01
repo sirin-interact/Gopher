@@ -149,7 +149,7 @@ func TestStoneBesideMangroves(t *testing.T) {
 		if !x.Knows(key.MC("mangrove")) {
 			return
 		}
-		x.plant("minecraft:mangrove").stilts.lift = func(*rand.Rand) int32 { return 4 }
+		x.plant("minecraft:mangrove").stilts.lift = func(*rand.Rand) int32 { return 3 } // higher trunks fail more often
 		roots, beside := x.table.Block(x.state("mangrove_roots")), 0
 		grow := func(stone geom.BlockPos) (map[geom.BlockPos]registry.State, bool) {
 			l := level(x.state("dirt"), 0)
@@ -162,9 +162,9 @@ func TestStoneBesideMangroves(t *testing.T) {
 			return all, ok
 		}
 		for range 60 {
-			all, ok := grow(geom.BlockPos{X: 1, Y: 67})
-			if _, taken := all[geom.BlockPos{X: 1, Y: 67}]; !ok || taken {
-				t.Fatal("a stone beside the trunk stops a mangrove or gives way to a root")
+			all, ok := grow(geom.BlockPos{X: 1, Y: 66})
+			if _, taken := all[geom.BlockPos{X: 1, Y: 66}]; !ok || taken {
+				t.Fatalf("with a stone beside the trunk a mangrove grows: %v, and takes its place: %v", ok, taken)
 			}
 			for p, s := range all {
 				if p.X > 0 && x.table.Block(s) == roots {

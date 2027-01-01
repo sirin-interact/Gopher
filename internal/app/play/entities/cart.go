@@ -265,7 +265,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		x.fallen *= lavaCushion
 		dst = append(dst, hurtLater(e.ID, w.s.Damage(inLava).Type, lavaDamage))
 	}
-	if x.Hull.meets || x.glide != nil && x.taking != 0 || x.noticed || x.busy(e) {
+	if x.Hull.meets || len(x.ahead) > 0 || x.glide != nil && x.taking != 0 || x.noticed || x.busy(e) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	if x.burner && x.glide == nil { // in the experiment the friction on rails does it
@@ -328,6 +328,7 @@ func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64,
 	traits := entity.Traits{Gravity: cartWeight, Drag: float32(e.Keeps(flyDrag))}
 	if x.glide == nil {
 		traits.By = e
+		x.looksAhead(w, e, b, way)
 	}
 	hit, ok := w.travel(b, &x.drift, &traits)
 	if w.space.Extra = nil; !ok {
@@ -391,6 +392,7 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 		way.Z += x.owed.Z * math.Abs(float64(rail.to.Z))
 	}
 	speed := b.Vel
+	x.looksAhead(w, e, b, way)
 	hit, ok := w.travelBy(b, way, &x.drift, &entity.Traits{Stance: entity.Stance{By: e}, Gravity: cartWeight, Drag: 1})
 	if !ok {
 		return false

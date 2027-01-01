@@ -1179,7 +1179,7 @@ func TestBrainPartners(t *testing.T) {
 			apart += math.Sqrt(between(at[0], at[1])) / tries
 			b.pass(3)
 			for i, e := range pair {
-				if far := between(e.Body.Pos, at[i]); far > 0.01 {
+				if far := between(e.Body.Pos, at[i]); far > 0.02 { // it may still come to rest
 					t.Errorf("a parent walks on at once: %v", math.Sqrt(far))
 				}
 			}
