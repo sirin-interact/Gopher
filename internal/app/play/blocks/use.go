@@ -203,7 +203,8 @@ func (l *level) apply(at pos, c *Click) result {
 		if b.data.Version.Data > lastOf263 && (id != k.potion || c.By.Creative()) {
 			pay = func() bool { return l.spend(c) }
 		}
-		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), pay) {
+		paid := func() bool { return l.shows(at, k.mud, c, at) && pay() }
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), paid) {
 			return passed
 		}
 		return done
@@ -224,7 +225,7 @@ func (l *level) trim(at pos, c *Click) result {
 		return passed
 	}
 	next := l.b.table.With(s, block.Age, maxVineAge)
-	if !c.By.Allowed(at, next) {
+	if !c.By.Allowed(at, next) || !l.shows(at, next, c, at) {
 		return refused
 	}
 	l.sound(at, l.b.sounds.VineCrop, 1, 1, c.By.Body().ID)
@@ -255,7 +256,7 @@ func (l *level) muddy(at pos, by being, costs price) bool {
 // smother puts out a campfire with a shovel.
 func (l *level) smother(at pos, s state, c *Click) result {
 	next := l.b.table.Put(s, block.Lit, false)
-	if !c.By.Allowed(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+	if !c.By.Allowed(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s || !l.shows(at, next, c, at) {
 		return refused
 	}
 	l.happen(at, "SOUND_EXTINGUISH_FIRE", 0, 0)
@@ -343,14 +344,15 @@ func (l *level) swapFor(c *Click, to item.Stack) bool {
 	}
 	switch {
 	case c.By.Creative():
-		if to.Item != l.b.known.bucket && !c.By.Has(to) {
+		if !empty(to) && to.Item != l.b.known.bucket && !c.By.Has(to) {
 			c.By.Give(to)
 		}
 	case c.Stack.Count <= 1:
 		c.By.SetHeld(c.Off, to)
 	default:
-		l.spend(c)
-		c.By.Give(to)
+		if l.spend(c); !empty(to) {
+			c.By.Give(to)
+		}
 	}
 	return true
 }
@@ -534,6 +536,24 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	return now, allowed, true
 }
 
+// shows lets plugins see what an item makes of a block as if the player had placed it, because that is how they hear of tilled soil and stripped logs.
+// It is false when one of them refuses, or when something else is there afterwards.
+func (l *level) shows(at pos, next state, c *Click, against pos) bool {
+	if !l.hosts(c.By) { // others have heard of it before
+		return false
+	}
+	old, ok := l.world.Set(at, next)
+	if !ok {
+		return false
+	}
+	allowed := l.b.env.Listener.Placing(c.By, l.place(at, next), old, nil, against, c.Off)
+	if l.get(at) != next {
+		return false
+	}
+	l.world.Set(at, old)
+	return allowed && l.hosts(c.By)
+}
+
 // withdraw forgets a block that is not going to be there after all.
 func (l *level) withdraw(w *placing, s, now state, ours bool) result {
 	l.discard(w.inside, false)
@@ -688,7 +708,8 @@ func (l *level) scoop(c *Click) bool {
 	if !ok {
 		return false
 	}
-	if !l.b.env.Listener.Filling(c.By, l.place(at, s), side, true, c.Off) || l.get(at) != s || !l.swapFor(c, one(full)) {
+	left := one(full)
+	if !l.b.env.Listener.Filling(c.By, l.place(at, s), at, side, true, c.Off, &left) || l.get(at) != s || !l.swapFor(c, left) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -707,15 +728,16 @@ func (l *level) pour(c *Click, fluid state) bool {
 	if !ok || !c.By.Fits(c.Off, at) {
 		return false
 	}
+	clicked, left := at, one(l.b.known.bucket)
 	if l.b.table.Liquid(fluid) != block.Water || c.By.Sneaking() || !l.wettable(l.get(at), c.By) {
 		at = block.Next(at, side)
 	}
 	s, ok := l.world.Get(at)
-	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
+	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), clicked, side, false, c.Off, &left) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.empty(at, fluid, &c.Stack, c.By, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
+	if !l.empty(at, fluid, &c.Stack, c.By, func() bool { return l.swapFor(c, left) }) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -833,7 +855,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		}
 	}
 	old := l.get(target)
-	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
+	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
 		return refused
 	}
 	if spark == ByFireball && !l.spend(c) {
