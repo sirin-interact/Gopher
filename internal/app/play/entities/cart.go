@@ -22,6 +22,8 @@ type Cart struct {
 	Push geom.Vec3 // direction in which it does
 
 	burner bool
+	force  float64          // how strong its push is, which looks weaker while it is slow
+	aimed  geom.Vec3        // the push that its last move left
 	drag   float64          // share of its speed that it keeps without a rider and without cargo
 	lamp   entity.Slot      // shows that its furnace burns
 	order  *machine.Machine // nil for one without a command
@@ -87,6 +89,7 @@ const (
 	cartPace    = 0.4 // blocks per tick
 	wetPace     = 0.2
 	furnacePace = 0.2
+	wetBurner   = 0.15 // the pace of one with a furnace
 	mostPace    = 2.0
 	railHeight  = 0.0625
 	downhill    = 0.0078125 // speed gained per tick on a slope
@@ -106,6 +109,7 @@ const (
 	flyDrag     = 0.95
 	footPush    = 0.001 // of a rider who wants to get on
 	furnaceDrag = 0.8
+	aimsAbove   = 1e-3 // squared speed
 	leastSlide  = 0.01
 	turnsAt     = 0.001
 	flipsAbove  = 170
@@ -205,12 +209,14 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if x.tuning != nil {
 		pace = x.tuning.pace
 	}
-	if wet {
-		pace *= wetPace / cartPace
-	}
 	at, rail := w.trackAt(b.Pos)
-	if x.burner {
+	switch {
+	case x.burner && wet:
+		pace *= wetBurner / cartPace
+	case x.burner:
 		pace *= furnacePace / cartPace
+	case wet:
+		pace *= wetPace / cartPace
 	}
 	x.pace = pace
 	ok, landed := true, !x.railed
@@ -261,6 +267,9 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	if x.Hull.meets || x.glide != nil && x.taking != 0 || x.noticed || x.busy(e) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
+	}
+	if x.burner && x.glide == nil { // in the experiment the friction on rails does it
+		x.burn()
 	}
 	return dst
 }
@@ -389,7 +398,7 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 		x.bumped = flatSquare(b.Vel)
 	}
 	x.leaveSlope(b, at, rail)
-	x.slow(w, e, b, wet)
+	x.slow(w, e, b, speed.Y, wet)
 	if p, now := w.trackAt(b.Pos); now != nil {
 		// Height turns into speed and back.
 		after := now.at(p, b.Pos)
@@ -451,8 +460,8 @@ func (x *Cart) leaveSlope(b *entity.Body, at geom.BlockPos, rail *track) {
 	}
 }
 
-// slow is the friction of the wheels, and the push of a furnace.
-func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, wet bool) {
+// slow is the friction of the wheels, and the push of a furnace. fall is how far the cart wanted to fall.
+func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, fall float64, wet bool) {
 	drag := x.drag
 	if c := x.cargo; c != nil {
 		if drag = float64(fullDrag); c.table == "" {
@@ -463,15 +472,12 @@ func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, wet bool) {
 		drag = loadDrag
 	}
 	if x.burner {
-		if x.Fuel > 0 {
-			x.Fuel--
-		} else {
-			x.Push = geom.Vec3{}
-		}
-		if n := x.Push.X*x.Push.X + x.Push.Z*x.Push.Z; n > boxMargin {
-			// It pushes in the direction in which the cart rolls.
-			x.Push = along(x.Push, b.Vel)
+		if flatSquare(x.Push) > boxMargin {
+			x.aim(geom.Vec3{X: b.Vel.X, Y: fall, Z: b.Vel.Z})
 			b.Vel = geom.Vec3{X: b.Vel.X*furnaceDrag + x.Push.X, Z: b.Vel.Z*furnaceDrag + x.Push.Z}
+			if wet {
+				b.Vel = times(b.Vel, wetPush)
+			}
 		} else {
 			drag = float64(float32(0.98)) * freeDrag
 		}
@@ -482,13 +488,30 @@ func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, wet bool) {
 	}
 }
 
-// along gives push the direction of v and keeps its strength.
-func along(push, v geom.Vec3) geom.Vec3 {
-	n, k := math.Hypot(v.X, v.Z), math.Hypot(push.X, push.Z)
-	if n < tiny {
-		return push
+// aim turns the push of a furnace to where its cart rolls, or straight against that if it pushed back. One across the rails does nothing, and
+// one of a cart that hardly rolls stays as it is.
+func (x *Cart) aim(v geom.Vec3) {
+	if x.Push != x.aimed {
+		x.force = math.Hypot(x.Push.X, x.Push.Z)
 	}
-	return geom.Vec3{X: v.X / n * k, Z: v.Z / n * k}
+	if flatSquare(v) > aimsAbove {
+		share := x.force / math.Sqrt(flatSquare(v)+v.Y*v.Y)
+		switch to := x.Push.X*v.X + x.Push.Z*v.Z; {
+		case to < 0:
+			share = -share
+		case to == 0:
+			share = 0
+		}
+		x.Push = geom.Vec3{X: v.X * share, Z: v.Z * share}
+	}
+	x.aimed = x.Push
+}
+
+// burn uses up the fuel of a furnace, wherever its cart is.
+func (x *Cart) burn() {
+	if x.Fuel--; x.Fuel <= 0 {
+		x.Fuel, x.Push = 0, geom.Vec3{}
+	}
 }
 
 // drive is what a powered rail does.
@@ -687,14 +710,12 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 // SparesRails reports whether an explosion of this minecart leaves rails and what they lie on: that of lit TNT does, that of a crash does not.
 func (x *Cart) SparesRails() bool { return x.bomb != nil && x.bomb.fuse >= 0 }
 
-// stoke puts fuel into the furnace of a minecart, which then pushes away from the player.
+// stoke puts fuel into the furnace of a minecart, which then pushes away from the player. Without fuel in the hand it goes on as before.
 func (s *Entities) stoke(p *Player, e *entity.Entity, x *Cart, off bool) bool {
 	slot := p.slot(off)
 	if st := p.Inventory.Get(slot); st.Count > 0 && x.Fuel+fuelTicks <= mostFuel && s.data.Tagged(itemTypes, "minecraft:furnace_minecart_fuel", st.Item) {
 		p.use(slot, st)
 		x.Fuel += fuelTicks
-	}
-	if x.Fuel > 0 {
 		x.Push = geom.Vec3{X: e.Body.Pos.X - p.Body.Pos.X, Z: e.Body.Pos.Z - p.Body.Pos.Z}
 	}
 	return true
