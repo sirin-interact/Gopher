@@ -357,8 +357,12 @@ func (c *census) rows(p geom.ChunkPos) (first, end int) {
 func abs(v int32) int32 { return max(v, -v) }
 
 func (s *Entities) habitat(r *room, p geom.BlockPos) *habitat {
-	if id := r.Biome(p); id >= 0 && int(id) < len(s.habitats) {
-		return &s.habitats[id]
+	list := s.habitats
+	if r.habitats != nil {
+		list = r.habitats
+	}
+	if id := r.Biome(p); id >= 0 && int(id) < len(list) {
+		return &list[id]
 	}
 	return nil
 }
