@@ -34,7 +34,7 @@ public final class TimedTasks implements AsyncScheduler {
         if (delay < 0) {
             throw new IllegalArgumentException("a delay cannot be negative");
         }
-        Task task = new Task(queue.nextId(), plugin, action::accept, false, 0, unit.toNanos(period));
+        Task task = new Task(queue.nextId(), AsyncScheduler.class, plugin, action::accept, false, 0, unit.toNanos(period));
         queue.enter(task);
         after(task, unit.toNanos(delay));
         return task;
@@ -103,7 +103,7 @@ public final class TimedTasks implements AsyncScheduler {
 
     @Override
     public void cancelTasks(Plugin plugin) {
-        queue.cancel(plugin);
+        queue.cancel(AsyncScheduler.class, plugin);
     }
 
     void stop() {

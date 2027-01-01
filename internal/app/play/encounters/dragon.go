@@ -370,7 +370,9 @@ func (s *Service) fadeDragon(l *land, e *entity.Entity, mob *entities.Mob) {
 	reward, _ := x.Int32(dragonRewardKey)
 	share := reward / 25 * 2 // 8 of 100, ten times
 	if age >= dragonPays && age%dragonPaysEvery == 0 {
-		s.env.Entities().Award(l.Level, e.Body.Pos, share)
+		if s.env.Entities().Award(l.Level, e.Body.Pos, share); !s.here(l, e) {
+			return
+		}
 	}
 	if age == dragonFalls {
 		s.env.Entities().Erase(e, entities.Died)

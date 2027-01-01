@@ -1211,7 +1211,13 @@ func (s *Entities) board(p *Player, e *entity.Entity, t Touch) bool {
 	case t.Sneaks, len(e.Riders) >= v.seats(), s.drowned(e):
 		return s.showCargo(p, e)
 	}
-	return s.Mount(p.Entity, e)
+	if !s.Mount(p.Entity, e) {
+		return false
+	}
+	if isCart && s.has("minecraft:cushion") { // up to 26.2 no arm moves
+		s.waves(p, p.slot(t.Off))
+	}
+	return true
 }
 
 // Launch puts a new boat or minecart into the world. It returns nil when there is no room for it.

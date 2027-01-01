@@ -206,6 +206,7 @@ func cureBegins(s *Entities, c *click) (done, swings bool) {
 	x.Left, x.By = cureLeast+s.rand.Int32N(cureSpread+1), c.p.UUID
 	x.show(s, c.e)
 	s.emit(c.e, "ZOMBIE_CONVERTING")
+	s.waves(c.p, c.slot)
 	s.RemoveEffect(c.e, weakness, cureDose)
 	s.AddEffect(c.e, Effect{ID: s.data.ID(effectTypes, "minecraft:strength"), Ticks: x.Left, Flags: Visible | Icon}, cureDose, nil)
 	return true, true

@@ -52,6 +52,7 @@ type Projectile struct {
 	start     geom.Vec3 // of its last move
 	wet       bool
 	stuck     bool
+	landed    bool // once, which is heard differently from the next times
 	dealt     bool // it has hit, and hurts nobody any more
 	loyalty   int32
 	returning bool           // to its owner, through everything
@@ -285,7 +286,13 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		b.Pos = gate
 		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 	}
-	before := len(x.deeds)
+	before, harm := len(x.deeds), key.Key("")
+	if x.flight.melts != nil && x.Fire > 0 {
+		if x.Fire%burnEvery == 0 {
+			harm = onFire
+		}
+		x.Fire = 0
+	}
 	stops := x.fly(w, e, b, speed)
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
 	if f.noticed { // such as a plate, or a cauldron that puts it out
@@ -308,10 +315,16 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	im, dry := w.space.Immerse(b, 0), !x.wet
 	im.Push(&b.Vel, r.fastLava, false)
-	if x.wet = im.Water > 0; im.Lava > 0 && x.flight.melts != nil {
+	x.wet = im.Water > 0
+	if im.Lava > 0 {
+		harm = inLava
+	} else if f.flames > 0 {
+		harm = inFire
+	}
+	if harm != "" && x.flight.melts != nil {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
 			if alive(e) {
-				x.flight.melts(w.s, e, x)
+				x.flight.melts(w.s, e, x, harm)
 			}
 		}})
 	}
@@ -575,7 +588,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	}
 	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
-	w.room.ents.Around(area, func(o *entity.Entity) bool {
+	try := func(o *entity.Entity) bool {
 		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !x.stopsAt(w.s, o) {
 			return true
 		}
@@ -583,7 +596,22 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 			victim, share = o, t
 		}
 		return true
-	})
+	}
+	if w.room.ents.Around(area, try); victim == nil || len(victim.Riders) == 0 {
+		return victim, share
+	}
+	if _, ok := victim.Logic.(vessel); ok { // whoever sits in it is hit instead if he is in the way as well
+		at, far := victim, share
+		share = math.Inf(1)
+		for _, id := range at.Riders {
+			if o := w.room.ents.ByID(id); o != nil {
+				try(o)
+			}
+		}
+		if victim == at {
+			share = far
+		}
+	}
 	return victim, share
 }
 
@@ -776,8 +804,8 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	if kindles := x.Fire > 0 && !x.flight.kept; kindles && LivingOf(o) != nil {
 		src.kindles = fireOnHit
-	} else if kindles && !immune {
-		if s.Ignite(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
+	} else if _, rides := o.Logic.(vessel); kindles && rides {
+		if s.inflame(o, fireOnHit); !s.in(r, o) || !s.in(r, e) {
 			return
 		}
 	}
@@ -837,11 +865,12 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 func (s *Entities) thud(r *room, e *entity.Entity, x *Projectile, ground bool) {
 	name := key.Key("minecraft:entity.arrow.hit")
 	switch {
-	case x.flight.kept && ground:
+	case x.flight.kept && ground && !x.landed:
 		name = "minecraft:item.trident.hit_ground"
 	case s.isItem(x.Weapon, crossbow):
 		name = "minecraft:item.crossbow.hit"
 	}
+	x.landed = x.landed || ground
 	s.sound(r.Level, e.Body.Pos, name, sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
 }
 

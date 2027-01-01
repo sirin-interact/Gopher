@@ -29,7 +29,7 @@ func (s *Entities) blow(p *Player, off bool, st item.Stack) bool {
 	}
 	ticks := int32(decimal(about, "use_duration", 0) * perSecond)
 	s.begin(p, using{what: blowsHorn, off: off, st: st, lasts: ticks})
-	s.soundExcept(s.Level(p.Entity), p.Body.Pos, sound, sourceRecords, float32(min(decimal(about, "range", 0), farthestHorn)/reachOfOneBlock), 1, p.Entity)
+	s.soundAlong(p.Entity, sound, sourceRecords, float32(min(decimal(about, "range", 0), farthestHorn)/reachOfOneBlock), 1, p.Entity)
 	s.noise(p.Entity, noise.Instrument)
 	if points := number(about, "durability_damage", 0); points > 0 {
 		s.blunt(p, p.slot(off), st, points)

@@ -179,7 +179,7 @@ func (l *level) fit(p pos, s state, side face, beside state) state {
 }
 
 func (l *level) fitted(k *kind, p pos, s state, side face, beside state) state {
-	if k.stands != nil && k.needs.has(side) && !k.stands(l, p, s) {
+	if k.watches(l, s, side) && !k.stands(l, p, s) {
 		if !k.slow {
 			return block.Air
 		}

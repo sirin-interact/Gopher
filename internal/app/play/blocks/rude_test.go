@@ -79,7 +79,7 @@ func (x *rude) Using(p Player, at Place, _ *Click) (bool, bool) {
 	ok := x.player("Using", at, p)
 	return ok, ok
 }
-func (x *rude) Filling(p Player, at Place, _ geom.Face, _, _ bool) bool {
+func (x *rude) Filling(p Player, at Place, _ geom.BlockPos, _ geom.Face, _, _ bool, _ *item.Stack) bool {
 	return x.player("Filling", at, p)
 }
 func (x *rude) Writing(p Player, at Place, _ bool, _ *[4]text.Text) bool {
@@ -665,7 +665,13 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 				s.run(1)
 			}
 		}},
-		"button": {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
+		"suspicious sand that falls": {"suspicious_sand[dusted=2]", "Updating", func(s *scene, _ *builder, _ *rude) {
+			s.raw(below, "air")
+			s.l.ensureEntity(at, s.l.get(at))
+			tickBrushable(s.l, at, s.l.get(at))
+		}},
+		"torch in a bucket of water": {"torch", "Wrecking", func(s *scene, p *builder, _ *rude) { s.l.pourInto(at, s.state("water"), 0, p, nil) }},
+		"button":                     {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
 		"heart of a creaking": {"creaking_heart", "CreakingBreaks", func(s *scene, _ *builder, _ *rude) {
 			s.ownHeart(at)
 			s.b.Explode(s.l.Level, Explosion{At: block.Middle(block.Next(at, geom.Up)), Power: 4})

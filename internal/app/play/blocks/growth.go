@@ -1108,6 +1108,13 @@ func randomChorus(l *level, p pos, s state) {
 	}
 }
 
+// placedEggs lets eggs on sand glitter with every change.
+func placedEggs(l *level, p pos, _, _ state, _ bool) {
+	if l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
+		l.happen(p, "PARTICLES_TURTLE_EGG_PLACEMENT", 15, 0)
+	}
+}
+
 func randomEggs(l *level, p pos, s state) {
 	t := l.b.table
 	if !t.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
@@ -1164,8 +1171,9 @@ func dugEggs(l *level, p pos, s state, _ *Broken, by Player) {
 	if by != nil && by.Creative() {
 		return
 	}
-	if n := l.b.table.Get(s, block.Eggs); n > 1 {
-		l.set(p, l.b.table.With(s, block.Eggs, n-1), 0)
+	l.sound(p, l.b.sounds.TurtleBreak, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
+	if l.b.table.Get(s, block.Eggs) > 1 {
+		l.loseEgg(p, s)
 	}
 }
 

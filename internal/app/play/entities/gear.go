@@ -245,6 +245,10 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 		if st == l.Gear[slot] {
 			continue
 		}
+		if item.Equal(st, l.Gear[slot]) { // another one of the same kind
+			l.Gear[slot] = st
+			continue
+		}
 		if told {
 			before = append(before, l.Gear[slot])
 		}

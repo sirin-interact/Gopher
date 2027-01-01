@@ -505,7 +505,9 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
 		return true
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
-		s.waves(p, slot)
+		if s.Types.Info(e.Type).Is("Sheep") {
+			s.waves(p, slot)
+		}
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
@@ -540,7 +542,11 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.data.Hatches(st.Item) == e.Type && s.youngAge(e) != 0:
-		return s.hatchBeside(e, costs)
+		if !s.hatchBeside(e, costs) {
+			return false
+		}
+		s.waves(p, slot)
+		return true
 	}
 	return s.interactWith(p, e, m, t)
 }

@@ -60,8 +60,10 @@ func (s *Entities) growFangs(by *entity.Entity, at geom.Vec3, low, high, angle f
 	e.Body.Rot = turned(geom.Rot{Yaw: float32(angle * 180 / math.Pi)})
 	e.Next, e.Dim = e.Body, r.Level.Dim.Key
 	e.Logic = &Fangs{Owner: by.UUID, Warmup: waits, owner: by.ID}
-	s.enter(e, r.Level)
-	s.noise(e, noise.Place)
+	if s.welcome(e, r.Level, ByDefault) {
+		s.enter(e, r.Level)
+		s.noise(e, noise.Place)
+	}
 }
 
 func (s *Entities) loadFangs(e *entity.Entity, c *nbt.Compound) {

@@ -68,6 +68,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Server;
 import org.bukkit.Statistic;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
@@ -148,6 +149,36 @@ final class PlayerChecks {
         holds(heard(since, "Alice <- \u00a7chello") && heard(since, "\u00a7aold colours")
                 && heard(since, "Alice <- \u00a7btwo") && heard(since, "Alice <- \u00a7blines") && heard(since, "Alice <= bar") && heard(since, "big / small 1 2 3")
                 && heard(since, "Alice <- everybody"), "all of it");
+    }
+
+    /** Plugins may still hold the object of the last visit, which equals the new one. */
+    public static void whoComesBackHearsBroadcasts() throws InterruptedException {
+        Player before = player("Returner");
+        core.quit(before.getEntityId());
+        Player now = player("Returner");
+        Listener nobodyElse = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                event.disallow(PlayerLoginEvent.Result.KICK_OTHER, "here already");
+            }
+        };
+        try {
+            holds(before != now, "another object");
+            int since = core.sent().size();
+            Bukkit.broadcast(Component.text("welcome"));
+            holds(heard(since, "Returner <- welcome"), "after coming back");
+            Bukkit.getPluginManager().registerEvents(nobodyElse, Anybody.PLUGIN);
+            LiveChecks.runtime.plugins().subscriptions().refresh();
+            same(-1, core.join("Returner"));
+            since = core.sent().size();
+            Bukkit.broadcast(Component.text("still"));
+            holds(heard(since, "Returner <- still"), "after a second login was refused");
+            same(List.of(true), Bukkit.getPluginManager().getPermissionSubscriptions(Server.BROADCAST_CHANNEL_USERS).stream()
+                    .filter(before::equals).map(each -> each == now).toList());
+        } finally {
+            HandlerList.unregisterAll(nobodyElse);
+            core.quit(now.getEntityId());
+        }
     }
 
     /** What an argument finds from the point of view of the console, or null when it complains. */

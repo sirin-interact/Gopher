@@ -343,7 +343,7 @@ func (l *level) arrives(p pos, doors sides) int {
 func (l *level) heeds(s state, side face) bool {
 	k := l.kind(s)
 	switch {
-	case l.b.table.Liquid(s) != block.Dry, k.stands != nil && k.needs.has(side):
+	case l.b.table.Liquid(s) != block.Dry, k.watches(l, s, side):
 		return true
 	case k.is(observer):
 		return side == l.b.table.Facing(s)

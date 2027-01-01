@@ -162,13 +162,13 @@ func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Enti
 	}
 }
 
-// llamaSpitDries ends spit in fluids. It flies on through whatever else holds nobody up.
+// llamaSpitDries ends spit in fluids, and where it touches no air: in cobwebs, plants or torches.
 func llamaSpitDries(w *worker, e *entity.Entity, x *Projectile) bool {
 	if x.wet {
 		return true
 	}
 	for p := range cellsIn(e.Body.Box()).all() {
-		if state, _ := w.room.Blocks.Get(p); w.s.data.Fluids[w.s.data.States[state].Fluid].Amount == 0 {
+		if state, _ := w.room.Blocks.Get(p); w.s.data.States[state].Flags&registry.Air != 0 {
 			return false
 		}
 	}

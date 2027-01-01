@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -95,15 +96,17 @@ func TestKeptSettingsLeaveTheRightsOfTheFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no such rights")
 	}
-	dir := folder(t, files{"server.properties": "white-list=false\nrcon.password=secret\n"})
-	path := filepath.Join(dir, "server.properties")
-	if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, _ := complete(t, dir, newest)
-	keep(t, c, "white-list", "true")
-	if about, err := os.Stat(path); err != nil || about.Mode().Perm() != 0o600 {
-		t.Fatalf("%v, %v", about.Mode(), err)
+	for _, rights := range []fs.FileMode{0o600, 0o664} { // passwords are in it, or a group may edit it
+		dir := folder(t, files{"server.properties": "white-list=false\nrcon.password=secret\n"})
+		path := filepath.Join(dir, "server.properties")
+		if err := os.Chmod(path, rights); err != nil {
+			t.Fatal(err)
+		}
+		c, _ := complete(t, dir, newest)
+		keep(t, c, "white-list", "true")
+		if about, err := os.Stat(path); err != nil || about.Mode().Perm() != rights {
+			t.Errorf("%v instead of %v, %v", about.Mode(), rights, err)
+		}
 	}
 }
 
