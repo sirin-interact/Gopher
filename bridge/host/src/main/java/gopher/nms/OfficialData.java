@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 
 /** The registries of the game, loaded by its own code from the data in the official jar. No server is started. */
 final class OfficialData {
@@ -94,8 +95,20 @@ final class OfficialData {
                 call(added, "add", key, call(entry, "initializer"));
             }
         }
+        // A whole group also binds empty defaults to entries with no initializer in
+        // this batch. That would erase the components of every existing item.
+        BiConsumer<Object, Object> bind = (holder, components) -> {
+            if (pending.remove(call(holder, "key"))) {
+                call(holder, "bindComponents", components);
+            }
+        };
         for (Object group : (List<?>) call(added, "build", access)) {
-            call(group, "apply");
+            if (call(items, "key").equals(call(group, "key"))) {
+                call(group, "forEach", bind);
+            }
+        }
+        if (!pending.isEmpty()) {
+            throw new IllegalStateException("Missing default components for " + pending.iterator().next());
         }
     }
 

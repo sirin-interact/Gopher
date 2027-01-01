@@ -26,9 +26,13 @@ public final class Inlay extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         try {
-            checkTags("ITEM", "wand");
-            checkTags("ITEM", "pillar");
-            checkTags("BLOCK", "pillar");
+            checkEntry("ITEM", "inlay", "wand", 7);
+            checkEntry("ITEM", "inlay", "pillar", 64);
+            checkEntry("BLOCK", "inlay", "pillar", 0);
+            checkEntry("ITEM", "minecraft", "stone", 64);
+            checkEntry("ITEM", "minecraft", "andesite_slab", 64);
+            checkEntry("ITEM", "minecraft", "paper", 64);
+            checkEntry("ITEM", "minecraft", "bow", 1);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -41,15 +45,19 @@ public final class Inlay extends JavaPlugin implements Listener {
     }
 
     /** Like a second item engine, enumerate the tags of new entries before the first player joins. */
-    private static void checkTags(String registry, String path) throws ReflectiveOperationException {
+    private static void checkEntry(String registry, String namespace, String path, int stack)
+            throws ReflectiveOperationException {
         Class<?> registries = Class.forName("net.minecraft.core.registries.BuiltInRegistries");
         Class<?> identifier = Class.forName("net.minecraft.resources.Identifier");
-        Object key = identifier.getMethod("fromNamespaceAndPath", String.class, String.class).invoke(null, "inlay", path);
+        Object key = identifier.getMethod("fromNamespaceAndPath", String.class, String.class).invoke(null, namespace, path);
         Object table = registries.getField(registry).get(null);
         Object entry = table.getClass().getMethod("getValue", identifier).invoke(table, key);
         Object holder = entry.getClass().getMethod("builtInRegistryHolder").invoke(entry);
         var tags = (Stream<?>) holder.getClass().getMethod("tags").invoke(holder);
-        if (tags.findAny().isPresent()) {
+        if (stack > 0 && (int) entry.getClass().getMethod("getDefaultMaxStackSize").invoke(entry) != stack) {
+            throw new AssertionError("wrong default stack size for " + key);
+        }
+        if (namespace.equals("inlay") && tags.findAny().isPresent()) {
             throw new AssertionError("unexpected tag on " + registry + " " + key);
         }
     }
