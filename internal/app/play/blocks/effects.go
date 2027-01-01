@@ -152,7 +152,7 @@ func (l *level) happen(p pos, name string, data int32, except entity.ID) {
 func (l *level) showEvent(p pos, e registry.LevelEvent, data int32, except entity.ID) {
 	m := &l.b.messages.happened
 	*m = out.WorldEvent{Code: e, Pos: p, Data: data}
-	l.b.env.Audience.Nearby(l.Level, block.Middle(p), farther, except, m)
+	l.b.env.Audience.Nearby(l.Level, p.Corner(), farther, except, m) // measured from there, not from the middle
 }
 
 func (b *Blocks) showBreak(l *level, p pos, s state, except entity.ID) {

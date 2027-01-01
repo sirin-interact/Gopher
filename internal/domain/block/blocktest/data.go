@@ -798,7 +798,8 @@ func addRest(d *registry.Data) {
 	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode", "item.book.put", "ui.cartography_table.take_result", "block.note_block.harp", "block.dried_ghast.place", "block.dried_ghast.place_in_water", "block.conduit.attack.target")
 	Register(d, "particle_type", "explosion", "explosion_emitter", "note")
 	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL", "SOUND_EXTINGUISH_FIRE",
-		"SOUND_DISPENSER_DISPENSE", "SOUND_DISPENSER_FAIL", "SOUND_DISPENSER_PROJECTILE_LAUNCH", "PARTICLES_SHOOT_SMOKE"} {
+		"SOUND_DISPENSER_DISPENSE", "SOUND_DISPENSER_FAIL", "SOUND_DISPENSER_PROJECTILE_LAUNCH", "PARTICLES_SHOOT_SMOKE", "PARTICLES_DESTROY_PROGRESS",
+		"PARTICLES_AND_SOUND_DESTROY_PROGRESS"} {
 		d.LevelEvents[name] = registry.LevelEvent{Number: int32(1500 + i)}
 	}
 	d.Files = func(path string) ([]byte, bool) {

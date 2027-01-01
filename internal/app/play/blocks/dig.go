@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -19,16 +21,21 @@ type digger struct {
 	level  *level
 	at     pos
 	state  state
-	done   float32 // in the ticks since the first one, which counts too
+	ticks  int32 // since the first one, which counts too
 	stage  int8
+	side   face // that the client digs at
 	// alone is true once the client believes that the block is broken, while the server still has to finish it.
 	alone bool
 }
 
 const (
 	uncracked = int8(-1)
+	dugUp     = int8(10)
 	// The client counts for itself and may be ahead by this much.
 	goodEnough = 0.7
+	heardEvery = 4
+	// Since this protocol crumbs fall no more from a block that is done while the client goes on.
+	crumblesLess = 779
 )
 
 // Speed returns the share of a block a player digs in one tick. From 1 on it breaks at once.
@@ -72,6 +79,10 @@ func (b *Blocks) Dig(p Player, m *in.Dig) {
 	switch m.Action {
 	case in.StartDig:
 		b.startDigging(p, m.Pos, m.Face)
+	case in.ChangeDigDirection:
+		if d := b.diggers[p.Body().ID]; d != nil {
+			d.side = m.Face
+		}
 	case in.AbortDig:
 		l := b.of(p.Level())
 		if b.StopDigging(p); l.hosts(p) && l.loaded(m.Pos) && b.inReach(p, m.Pos) {
@@ -120,7 +131,7 @@ func (b *Blocks) startDigging(p Player, at pos, side face) {
 		}
 		return
 	}
-	d := &digger{player: p, level: l, at: at, state: s, stage: uncracked}
+	d := &digger{player: p, level: l, at: at, state: s, stage: uncracked, side: side}
 	b.diggers[p.Body().ID] = d
 	d.show(b, cracks(share))
 }
@@ -139,17 +150,20 @@ func (b *Blocks) finishDigging(p Player, at pos) {
 		b.correct(p, at)
 		return
 	}
-	if d.done+b.Speed(p, d.state) < goodEnough {
+	if d.done(b) < goodEnough {
 		d.alone = true
 		return
 	}
 	d.finish(b)
 }
 
-// goesOn reports whether the block and the player are still there.
+// done is how much of the block is dug by now. All ticks count as if its state and the tool had always been those of now.
+func (d *digger) done(b *Blocks) float32 { return b.Speed(d.player, d.state) * float32(d.ticks+1) }
+
+// goesOn reports whether the player and some block are still there.
 func (d *digger) goesOn() bool {
 	s := d.level.get(d.at)
-	if d.player.Body().Removed != entity.Alive || d.player.Level() != d.level.Level || d.level.kind(s) != d.level.kind(d.state) {
+	if d.player.Body().Removed != entity.Alive || d.player.Level() != d.level.Level || d.level.b.table.Any(s, registry.Air) {
 		return false
 	}
 	d.state = s
@@ -169,27 +183,43 @@ func (d *digger) advance(b *Blocks) {
 		b.StopDigging(d.player)
 		return
 	}
-	share := b.Speed(d.player, d.state)
-	if d.done += share; d.alone && d.done+share >= 1 {
+	d.ticks++
+	done := d.done(b)
+	d.show(b, cracks(done))
+	switch {
+	case b.diggers[d.player.Body().ID] != d:
+	case d.alone && done >= 1:
 		d.finish(b)
-		return
+	case !d.alone && (done <= 1 || b.data.Version.Protocol < crumblesLess):
+		d.crumble()
 	}
-	d.show(b, cracks(d.done+share))
 }
 
-func cracks(done float32) int8 { return int8(min(done*10, 9)) }
+// crumble lets everybody see crumbs and hear the hits, the digger too. Versions before 26.3 have no such events.
+func (d *digger) crumble() {
+	what := "PARTICLES_DESTROY_PROGRESS"
+	if d.ticks%heardEvery == 0 {
+		what = "PARTICLES_AND_SOUND_DESTROY_PROGRESS"
+	}
+	d.level.happen(d.at, what, int32(d.side), 0)
+}
+
+func cracks(done float32) int8 { return int8(min(done*10, math.MaxInt8)) }
 
 // show lets the other players see the cracks.
 func (d *digger) show(b *Blocks, stage int8) {
 	if stage == d.stage {
 		return
 	}
+	was := d.stage
 	d.stage = stage
 	id := d.player.Body().ID
 	m := &b.messages.cracks
 	*m = out.BreakProgress{Entity: int32(id), Pos: d.at, Stage: stage}
 	b.env.Audience.Nearby(d.level.Level, block.Middle(d.at), 32, id, m)
-	b.env.Listener.Cracking(d.player, d.level.place(d.at, d.level.get(d.at)), max(stage, 0))
+	if stage <= dugUp || was < dugUp { // plugins hear only once that it is done
+		b.env.Listener.Cracking(d.player, d.level.place(d.at, d.level.get(d.at)), min(max(stage, 0), dugUp))
+	}
 }
 
 func (b *Blocks) advanceDigging(*tick.Tick) {
