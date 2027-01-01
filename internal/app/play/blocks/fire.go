@@ -125,6 +125,32 @@ var fireSpots = func() (spots [3*3*6 - 1]pos) {
 	return spots
 }()
 
+// A fuel block can feed several of the 53 spots. Look at each possible
+// source just once. The turn still checks that a spot is air, finds the
+// highest odds and visits the spots in their original order.
+var fireSources = func() []fireSource {
+	var list []fireSource
+	for i, at := range &fireSpots {
+		for side := geom.Down; side <= geom.East; side++ {
+			p := block.Next(at, side)
+			k := 0
+			for k < len(list) && list[k].at != p {
+				k++
+			}
+			if k == len(list) {
+				list = append(list, fireSource{at: p})
+			}
+			list[k].spots |= 1 << i
+		}
+	}
+	return list
+}()
+
+type fireSource struct {
+	at    pos
+	spots uint64
+}
+
 func (l *level) fireFuel(at pos) (state, int) {
 	old, loaded := l.world.Get(at)
 	if !loaded || !l.b.rates[old].air {

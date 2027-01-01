@@ -54,6 +54,32 @@ func (l *level) slopePlainly(at pos, s state, steps int, back face, n *nature) i
 	return best
 }
 
+func TestFlowAcrossAFlatFloor(t *testing.T) {
+	s := newScene(t).floor()
+	l := s.l
+	p := p3(15, 1, -2) // the search crosses two chunk boundaries
+	water, n := s.state("water"), l.nature(block.Water)
+	s.raw(p, "water")
+	for _, side := range block.Sides {
+		s.raw(block.Next(p, side), "water[level=1]")
+	}
+	var f flow
+	if r := f.route(l, p, water, &n); r != (route{}) || f.search != 0 {
+		t.Fatal("searched for a route without a dry side")
+	}
+	s.raw(block.Next(p, geom.East), "air")
+	if r := f.route(l, p, water, &n); r.ways != 15 {
+		t.Fatalf("the four ways across the floor should tie, got %04b", r.ways)
+	}
+	// A hole at maximum reach breaks the tie. Two directions lead to
+	// it, one through running water, one through the empty cell.
+	s.raw(block.Add(p, 3, -1, 2), "air")
+	want := l.waysPlainly(p, water, &n)
+	if r := f.route(l, p, water, &n); r.ways != want || want == 15 || want == 0 {
+		t.Fatalf("got %04b, want %04b", r.ways, want)
+	}
+}
+
 func TestFluidsFindTheSameWays(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		var found [16]int

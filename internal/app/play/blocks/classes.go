@@ -24,7 +24,7 @@ var (
 	bars      = behavior{place: placeSettled, shape: shapePane, traits: pane}
 	bulb      = behavior{placed: placedBulb, update: updateBulb, measure: bulbMeasure}
 	rod       = behavior{place: placeRod, power: whenPowered, strong: rodStrong, tick: tickRod}
-	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, tickRead: checkLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
+	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
 	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, shape: shapeFaces}
 	cluster   = behavior{place: placeOut, stands: onWall}

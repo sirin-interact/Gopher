@@ -23,23 +23,6 @@ func (l *level) active(c *world.Column) bool { return l.b.active(l.Level, c.Pos)
 
 func (l *level) runBlock(t world.ScheduledTick) {
 	p := t.Pos
-	if l.planned.len != 0 {
-		if j := l.plannedAt(p); j != nil && l.b.table.Block(j.state) == t.Target {
-			switch j.kind {
-			case checkLeaves:
-				if to := state(j.value); to != j.state {
-					l.set(p, to, notify)
-				}
-				return
-			case checkCoral:
-				if j.value != 0 {
-					to := l.b.table.Copy(j.state, l.kind(j.state).into)
-					l.turn(p, j.state, to, Fades, p)
-				}
-				return
-			}
-		}
-	}
 	s := l.get(p)
 	k := l.kind(s)
 	if k.id != t.Target {

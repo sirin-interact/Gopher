@@ -25,11 +25,14 @@ type spot struct {
 	hole   bool  // known when something came
 	came   uint8 // the ways that have led here, one bit for each entry of block.Sides
 	step   uint8 // in which the first of them came
+	wave   uint8 // most recent step with an arrival
+	index  uint8 // in next during that step
 }
 
 // arrival tells which ways have led to a place in the last step.
 type arrival struct {
 	at   pos
+	here state
 	ways uint8
 }
 
@@ -224,7 +227,13 @@ func (work *flow) route(l *level, p pos, s state, n *nature) route {
 		return route{down: true}
 	}
 	if (f.Source || !l.isHole(s, under, n.liquid)) && (f.Falling || int(f.Amount) > n.thins) {
-		return route{ways: work.ways(l, p, s, n)}
+		// A horizontal flow cannot replace another fluid. Running
+		// neighbours can still lead to a hole if a dry side exists.
+		for _, side := range block.Sides {
+			if l.b.table.Liquid(l.get(block.Next(p, side))) == block.Dry {
+				return route{ways: work.ways(l, p, s, n)}
+			}
+		}
 	}
 	return route{}
 }
@@ -289,10 +298,16 @@ func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 			best |= f.arrive(l, at, x, 0, 1<<i, n.liquid)
 		}
 	}
+	if best != 0 {
+		return best
+	}
+	if all&(all-1) == 0 || l.solidFloor(p, int32(n.search)+1) {
+		return all // no second side to compare, or nowhere to fall
+	}
 	for step := uint8(1); best == 0 && step <= n.search; step++ {
 		f.now, f.next = f.next, f.now[:0]
 		for _, a := range f.now {
-			here := f.spotAt(l, p, a.at, n.liquid).state
+			here := a.here
 			for _, side := range block.Sides {
 				to := block.Next(a.at, side)
 				if step == 1 && to == p { // where it came from
@@ -310,15 +325,35 @@ func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 	return best
 }
 
+// A dry dam cannot accept either liquid from above. When the entire
+// search diamond rests on such blocks, every possible first step ties.
+// A gap only means that the normal search must decide whether it is
+// reachable. Include the centre, which a longer path can cross again.
+func (l *level) solidFloor(p pos, reach int32) bool {
+	for x := -reach; x <= reach; x++ {
+		width := reach - max(x, -x)
+		for z := -width; z <= width; z++ {
+			if !l.b.rates[l.get(block.Add(p, x, -1, z))].dam {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // spotAt looks at a place once in every search.
 func (f *flow) spotAt(l *level, from, at pos, kind block.Liquid) *spot {
 	x := &f.spots[(at.X-from.X+farthestHole+1)*searchSize+at.Z-from.Z+farthestHole+1]
 	if x.search != f.search {
-		s, ok := l.world.Get(at)
-		t := l.b.table
-		*x = spot{search: f.search, state: s, loaded: ok, open: ok && !(t.Liquid(s) == kind && t.Fluid(s).Source) && l.admitsRunning(s, kind)}
+		x.inspect(l, at, kind, f.search)
 	}
 	return x
+}
+
+func (x *spot) inspect(l *level, at pos, kind block.Liquid, search uint64) {
+	s, ok := l.world.Get(at)
+	t := l.b.table
+	*x = spot{search: search, state: s, loaded: ok, open: ok && !(t.Liquid(s) == kind && t.Fluid(s).Source) && l.admitsRunning(s, kind)}
 }
 
 // matters reports whether ways that lead to a place in a step can be the shortest. One that comes later than another cannot, except at the
@@ -331,11 +366,18 @@ func (x *spot) matters(step, ways uint8) bool {
 func (f *flow) arrive(l *level, at pos, x *spot, step, ways uint8, kind block.Liquid) uint8 {
 	if ways &^= x.came; x.came == 0 {
 		x.step, x.hole = step, l.isHole(x.state, l.get(block.Next(at, geom.Down)), kind)
+	} else if !x.hole && x.wave == step {
+		// Paths reaching the same cell at the same distance continue
+		// together. Nearby cells can be reached again in a later wave.
+		f.next[x.index].ways |= ways
+		x.came |= ways
+		return 0
 	}
 	if x.came |= ways; x.hole {
 		return ways
 	}
-	f.next = append(f.next, arrival{at, ways})
+	x.wave, x.index = step, uint8(len(f.next))
+	f.next = append(f.next, arrival{at, x.state, ways})
 	return 0
 }
 

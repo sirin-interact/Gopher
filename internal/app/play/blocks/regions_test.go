@@ -19,29 +19,56 @@ func otherLevel(s *scene) *level {
 	return s.b.of(other.l.Level)
 }
 
+func TestFireSources(t *testing.T) {
+	// In the spread box a block can feed several spots. Also check
+	// sources outside the box and those directly above or below it.
+	masks := map[pos]uint64{}
+	for _, src := range fireSources {
+		if _, ok := masks[src.at]; ok {
+			t.Fatal("duplicate fuel location", src.at)
+		}
+		masks[src.at] = src.spots
+	}
+	for i, at := range &fireSpots {
+		for side := geom.Down; side <= geom.East; side++ {
+			p := block.Next(at, side)
+			bit := uint64(1) << i
+			if masks[p]&bit == 0 {
+				t.Fatal("missing neighbour of", at, p)
+			}
+			masks[p] &^= bit
+		}
+	}
+	for p, extra := range masks {
+		if extra != 0 {
+			t.Fatal("unrelated fuel at", p)
+		}
+	}
+}
+
 func TestRegionComponents(t *testing.T) {
 	s := newScene(t)
 	l, other := s.l, otherLevel(s)
 	a := &s.b.survey
 	for _, x := range []int32{8, 24, 40, -8, 0, 47} {
-		l.askRegion(p3(x, 1, 8), 0, checkLeaves, 1)
+		l.askRegion(p3(x, 1, 8), 0, checkCoral, 1)
 	}
-	other.askRegion(p3(8, 1, 8), 0, checkLeaves, 1)
+	other.askRegion(p3(8, 1, 8), 0, checkCoral, 1)
 	if len(a.jobs) != 5 {
 		t.Fatal("a job crossed the region boundary or read an unloaded chunk")
 	}
 	// Join two existing components with a read across a chunk edge.
 	bridge := p3(15, 1, 8)
-	l.askRegion(bridge, 0, checkLeaves, 1)
+	l.askRegion(bridge, 0, checkCoral, 1)
 	a.split()
 	if len(a.parts) != 4 || a.parts[0].chunks != 3 {
 		t.Fatalf("wrong components %v", a.parts)
 	}
-	if l.surveyed(bridge, 0, checkLeaves) == nil {
+	if l.surveyed(bridge, 0, checkCoral) == nil {
 		t.Fatal("no result for the bridge")
 	}
 	l.world.Set(p3(16, 1, 8), s.state("stone"))
-	if l.surveyed(bridge, 0, checkLeaves) != nil || l.surveyed(p3(8, 1, 8), 0, checkLeaves) == nil {
+	if l.surveyed(bridge, 0, checkCoral) != nil || l.surveyed(p3(8, 1, 8), 0, checkCoral) == nil {
 		t.Fatal("did not invalidate exactly the jobs reading the changed column")
 	}
 	at := p3(8, 1, 8)
@@ -49,12 +76,27 @@ func TestRegionComponents(t *testing.T) {
 	if err := l.world.Add(l.Dim.NewColumn(at.Chunk())); err != nil {
 		t.Fatal(err)
 	}
-	if l.surveyed(at, 0, checkLeaves) != nil || other.surveyed(at, 0, checkLeaves) == nil {
+	if l.surveyed(at, 0, checkCoral) != nil || other.surveyed(at, 0, checkCoral) == nil {
 		t.Fatal("results survived a reload or affected the other dimension")
 	}
 	a.clear()
-	if other.surveyed(at, 0, checkLeaves) != nil {
+	if other.surveyed(at, 0, checkCoral) != nil {
 		t.Fatal("retained a result across turns")
+	}
+}
+
+func TestBoundedSearches(t *testing.T) {
+	a := survey{flows: make([]flow, 32), parts: make([]component, 40), jobs: make([]job, 2048)}
+	if got := a.batches(); got != 8 {
+		t.Errorf("got %d concurrent searches for a burst", got)
+	}
+	a.jobs = a.jobs[:192]
+	if got := a.batches(); got != 3 {
+		t.Errorf("got %d concurrent searches for a smaller set", got)
+	}
+	a.flows = a.flows[:2]
+	if got := a.batches(); got != 2 {
+		t.Errorf("exceeded the available workers with %d batches", got)
 	}
 }
 
@@ -213,8 +255,8 @@ func TestSurveyedFlowOrder(t *testing.T) {
 		}
 		n := sys.Items(step)
 		if workers > 1 {
-			if n != 2*size*size*4 {
-				t.Fatalf("got %d independent components", n)
+			if parts := len(b.survey.parts); parts != 2*size*size*4 || n != 2 {
+				t.Fatalf("got %d independent components in %d batches", parts, n)
 			}
 			pool := work.NewPool(workers)
 			defer pool.Close()
@@ -481,7 +523,7 @@ func regionalTurns(t *testing.T, data *registry.Data) {
 		if workers > 1 {
 			for kind, present := range map[query]bool{
 				checkScaffold: scaffolds, checkCoral: corals, checkConduit: conduits, checkSculk: catalysts,
-				checkPiston: true, checkBeacon: true, checkLeaves: true, checkWater: true, checkCrop: true, checkFire: true,
+				checkPiston: true, checkBeacon: true, checkWater: true, checkCrop: true, checkFire: true,
 			} {
 				if present && !computed[kind] {
 					t.Errorf("missing worker query %d", kind)

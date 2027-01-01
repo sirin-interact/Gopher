@@ -9,7 +9,6 @@ type query uint8
 
 const (
 	noQuery query = iota
-	checkLeaves
 	checkScaffold
 	checkCoral
 	checkFire
@@ -178,7 +177,7 @@ func (l *level) surveyFluids() {
 // goroutine. No listener, random source or shared scratch space here.
 func (j *job) compute(l *level, f *flow) {
 	switch j.kind {
-	case checkLeaves, checkScaffold, checkCoral, checkFire:
+	case checkScaffold, checkCoral, checkFire:
 		// The queue names a block, not its state. Read the latter on
 		// the worker, after the region has been assigned.
 		s := l.get(j.at)
@@ -190,9 +189,10 @@ func (j *job) compute(l *level, f *flow) {
 	}
 	switch j.kind {
 	case checkFire:
-		for i, d := range &fireSpots {
-			if _, fuel := l.fireFuel(block.Add(j.at, d.X, d.Y, d.Z)); fuel != 0 {
-				j.spots |= 1 << i
+		for _, src := range fireSources {
+			d := src.at
+			if l.b.burns(l.get(block.Add(j.at, d.X, d.Y, d.Z))) {
+				j.spots |= src.spots
 			}
 		}
 	case checkSculk:
@@ -219,8 +219,6 @@ func (j *job) compute(l *level, f *flow) {
 		if at, ok := l.waterFor(j.at); ok {
 			j.water, j.value = at, 1
 		}
-	case checkLeaves:
-		j.value = int32(l.b.table.With(j.state, block.Distance, l.leafDistance(j.at)))
 	case checkScaffold:
 		j.value = int32(l.scaffoldDistance(j.at))
 	case checkCoral:

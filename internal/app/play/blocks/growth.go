@@ -931,9 +931,14 @@ func shapeCoral(l *level, p pos, s state, _ face, _ state) state {
 }
 
 func tickCoral(l *level, p pos, s state) {
-	if !l.wetCoral(p, s) {
-		l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
+	if j := l.surveyed(p, s, checkCoral); j != nil {
+		if j.value == 0 {
+			return
+		}
+	} else if l.wetCoral(p, s) {
+		return
 	}
+	l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
 }
 
 // --- vines ----------------------------------------------------------------------------------------------------------

@@ -17,7 +17,7 @@ type survey struct {
 	regions []region
 	jobs    []job
 	parts   []component
-	flows   []flow // private search buffers by worker
+	flows   []flow // private search buffers by batch
 	strokes []stroke
 }
 
@@ -73,18 +73,31 @@ func (s surveyed) Items(t *tick.Tick) int {
 	if len(a.parts) < 2 {
 		a.clear()
 	}
-	return len(a.parts)
+	return a.batches()
 }
 
-func (s surveyed) Ahead(_ *tick.Tick, worker, item int) {
+// Limit the number of simultaneous searches. A small pond spread over
+// many columns should not wake the entire pool. Interleave components
+// so that neighbouring heavy regions need not wait on the same worker.
+const maxSearches = 8
+
+func (a *survey) batches() int {
+	return min(len(a.parts), len(a.flows), maxSearches, max(2, len(a.jobs)/64))
+}
+
+func (s surveyed) Ahead(_ *tick.Tick, _, item int) {
 	a := &s.b.survey
-	part := a.parts[item]
-	r := &a.regions[part.region]
-	for mask := part.chunks; mask != 0; mask &= mask - 1 {
-		for i := r.heads[bits.TrailingZeros16(mask)]; i != 0; {
-			j := &a.jobs[i-1]
-			j.compute(r.l, &a.flows[worker])
-			i = j.next
+	flow := &a.flows[item]
+	n := a.batches()
+	for k := item; k < len(a.parts); k += n {
+		part := a.parts[k]
+		r := &a.regions[part.region]
+		for mask := part.chunks; mask != 0; mask &= mask - 1 {
+			for i := r.heads[bits.TrailingZeros16(mask)]; i != 0; {
+				j := &a.jobs[i-1]
+				j.compute(r.l, flow)
+				i = j.next
+			}
 		}
 	}
 }
@@ -240,7 +253,7 @@ func (l *level) wrote(p pos) {
 
 func (j *job) overlaps(written uint64) bool {
 	switch j.kind {
-	case checkLeaves, checkScaffold, checkCoral, checkFluid, checkCrop, checkWater:
+	case checkScaffold, checkCoral, checkFluid, checkCrop, checkWater:
 		// These read at most one block above or below. Heights 64
 		// apart can alias, which only leads to another check.
 		return written&bits.RotateLeft64(7, int(j.at.Y)-1) != 0

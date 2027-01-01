@@ -35,7 +35,7 @@ func stillPonds(s *scene, layers int) []pos {
 }
 
 func BenchmarkRegionTicks(b *testing.B) {
-	for _, name := range []string{"fluid", "spill", "farmland", "irrigate", "leaves", "canopy", "fire", "beacons"} {
+	for _, name := range []string{"fluid", "spill", "slope", "farmland", "irrigate", "leaves", "canopy", "fire", "beacons"} {
 		for _, workers := range []int{1, 4, 8} {
 			b.Run(fmt.Sprintf("%s/workers=%d", name, workers), func(b *testing.B) {
 				s := newScene(b)
@@ -46,12 +46,19 @@ func BenchmarkRegionTicks(b *testing.B) {
 				var sys surveyed
 				var start func()
 				switch name {
-				case "fluid", "spill":
+				case "fluid", "spill", "slope":
 					sys = surveyed{system{name, s.b.runFluidTicks}, s.b, perLevel((*level).surveyFluids)}
 					all := stillPonds(s, 4)
+					if name == "slope" {
+						// Put a hole at the edge of the search. Two first
+						// steps can lead to it at the same distance.
+						for _, p := range all {
+							w.Set(block.Add(p, 3, -1, 2), block.Air)
+						}
+					}
 					target := s.b.table.Fluid(s.state("water")).Fluid
 					start = func() {
-						if name == "spill" {
+						if name != "fluid" {
 							// Drain the wakes from the preceding spill, then
 							// make each source fill one empty cell.
 							w.Time += 5
@@ -144,10 +151,11 @@ func BenchmarkRegionTicks(b *testing.B) {
 				do := func(w, i int) { sys.Ahead(step, w, i) }
 				start()
 				n := sys.Items(step)
-				if name == "leaves" && n != 0 {
-					b.Fatal("small leaf batch woke workers")
+				local := name == "leaves" || name == "canopy"
+				if local && n != 0 {
+					b.Fatal("cheap leaf checks woke workers")
 				}
-				if workers > 1 && name != "leaves" && n < 2 {
+				if workers > 1 && !local && n < 2 {
 					b.Fatal("no independent work")
 				}
 				pool.Do(n, workers, do)
@@ -155,7 +163,7 @@ func BenchmarkRegionTicks(b *testing.B) {
 				if name == "fire" && w.BlockTicks.Len() < 1024 {
 					b.Fatal("fire went out")
 				}
-				if name == "spill" && s.l.get(p3(9, 1, 8)) == block.Air {
+				if (name == "spill" || name == "slope") && s.l.get(p3(9, 1, 8)) == block.Air {
 					b.Fatal("water did not spread")
 				}
 				b.ReportAllocs()

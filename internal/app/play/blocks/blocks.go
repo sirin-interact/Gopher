@@ -420,22 +420,24 @@ func New(env Env) (*Blocks, error) {
 	b.portals = world.NewBlockSet(b.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:nether_portal" })
 	b.findAttributes()
 	b.findTags()
-	b.learnRates()
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
+	b.learnRates()
 	b.learnTransforms()
 	b.learnReactions()
 	b.learnSignals()
 	return b, nil
 }
 
-// These values depend on the state and tags alone. Both fire and crops
-// ask for them throughout a neighbourhood for every random or scheduled tick.
+// Neighbourhood searches ask for these values repeatedly. They change
+// only when the block definitions or their tags change.
 type blockRates struct {
 	ignite, burn uint8
 	soil         uint8
+	distance     uint8 // leaves to the nearest log
 	air          bool
+	dam          bool // neither liquid can flow into this dry block
 }
 
 func (b *Blocks) learnRates() {
@@ -444,6 +446,15 @@ func (b *Blocks) learnRates() {
 	for i := range b.rates {
 		s, r := state(i), &b.rates[i]
 		r.air = t.Any(s, registry.Air)
+		r.dam = t.Liquid(s) == block.Dry && t.In(s, b.tags.FluidDams)
+		switch {
+		case t.In(s, b.tags.StopsLeafDecay):
+			r.distance = 0
+		case b.kinds[t.Block(s)].is(leaves):
+			r.distance = uint8(t.Get(s, block.Distance))
+		default:
+			r.distance = farFromLog
+		}
 		if !t.Is(s, block.Waterlogged) {
 			info := &b.data.Blocks[t.Block(s)]
 			r.ignite, r.burn = info.IgniteOdds, info.BurnOdds
@@ -521,7 +532,7 @@ type Engine interface {
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
-	b.survey.flows = make([]flow, workers)
+	b.survey.flows = make([]flow, min(workers, maxSearches))
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
 	e.AddSerial(surveyed{system{"block ticks", b.runBlockTicks}, b, perLevel((*level).surveyBlocks)})
