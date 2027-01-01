@@ -536,12 +536,12 @@ func randomMushroom(l *level, p pos, s state) {
 	}
 	at, to := p, step(p)
 	for range 4 {
-		if l.air(to) && mushroomGrows(l, to, s) {
+		if l.air(to) && mushroomSpreads(l, to, s) {
 			at = to
 		}
 		to = step(at)
 	}
-	if l.air(to) && l.loaded(to) && mushroomGrows(l, to, s) {
+	if l.air(to) && l.loaded(to) && mushroomSpreads(l, to, s) {
 		l.turn(to, l.get(to), s, Spreads, p)
 	}
 }
@@ -655,8 +655,15 @@ func idleGrass(l *level, p pos, s state) bool {
 	return true
 }
 
+// lightPasses reports whether light comes through the lower side of above. Nylium asks for no more: unlike grass it lives below fluids.
+func (l *level) lightPasses(above state) bool {
+	t := l.b.table
+	info := t.Info(above)
+	return info.Dampening < 15 && !(t.Any(above, registry.ShapesLight) && block.Covers(block.Whole, geom.Down, t.Data.Shapes[info.Occlusion], nil))
+}
+
 func randomNylium(l *level, p pos, s state) {
-	if !l.grassLives(p) && l.b.known.netherrack != block.Air {
+	if !l.lightPasses(l.get(block.Next(p, geom.Up))) && l.b.known.netherrack != block.Air {
 		l.turn(p, s, l.b.known.netherrack, Fades, p)
 	}
 }

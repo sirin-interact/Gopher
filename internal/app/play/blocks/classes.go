@@ -188,7 +188,7 @@ var classes = map[string]behavior{
 	"VineBlock":              {place: placeVine, merges: mergeVine, stands: vineHangs, shape: shapeVine, random: randomClimber},
 	"GlowLichenBlock":        with(lichen, func(b *behavior) { b.fertilize = feedLichen }), "MultifaceBlock": lichen, "SculkVeinBlock": lichen,
 	"HangingMossBlock":  {stands: mossHangs, slow: true, shape: shapeHangingMoss, fertilize: feedMoss},
-	"HangingRootsBlock": {place: placeSoaked, stands: underHold},
+	"HangingRootsBlock": {place: placeSoaked, stands: underSturdy},
 	"SporeBlossomBlock": {stands: underHold},
 	"KelpBlock":         kelpHead, "KelpPlantBlock": kelpBody,
 	"TwistingVinesBlock": upward(vineHead), "TwistingVinesPlantBlock": upward(vineBody),

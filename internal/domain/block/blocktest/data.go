@@ -223,6 +223,7 @@ bell BellBlock small hard=5 push=2 entity=bell attachment:floor/ceiling/single_w
 suspicious_sand BrushableBlock cube hard=0.25 blast=0.25 push=2 entity=brushable_block dusted:0-3
 dragon_head SkullBlock small hard=1 push=2 entity=skull powered rotation:0-15
 dragon_wall_head WallSkullBlock small hard=1 push=2 entity=skull item=dragon_head facing:n4 powered
+hanging_roots HangingRootsBlock none push=2 replaceable waterlogged
 strange_block StrangeBlock cube hard=1
 `
 
@@ -550,6 +551,10 @@ func addBlocks(d *registry.Data) {
 			info.Outline = info.Collision
 			if flags&registry.SolidRender != 0 {
 				info.View = info.Collision
+			}
+			if s.form == "slab" || s.form == "stairs" {
+				info.Flags |= registry.ShapesLight
+				info.Occlusion = info.Collision
 			}
 			info.Sturdy = sturdy(shape)
 			if s.firm {
