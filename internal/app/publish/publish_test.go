@@ -422,7 +422,9 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 		r := newRig(t, workers, func(o *Options) { o.Height = height })
 		levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
 		for _, l := range levels {
-			r.loadAround(l, 14)
+			if r.loadAround(l, 14); workers == 1 {
+				r.index(l)
+			}
 		}
 		coordinate := func() float64 { return (r.rand.Float64() - 0.5) * 20 * 16 }
 		level := func() *tick.Level { return levels[r.rand.IntN(3)/2] }
@@ -435,58 +437,55 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 		if testing.Short() || raceEnabled {
 			rounds = 300
 		}
+		act := func(action int) {
+			switch {
+			case action < 6 && len(r.clients) < 8:
+				r.join(level(), coordinate(), coordinate(), int32(2+r.rand.IntN(8)))
+			case action < 8 && len(r.clients) > 1:
+				r.leave(r.clients[r.rand.IntN(len(r.clients))])
+			case action < 20:
+				l := level()
+				e := r.spawn(l, registry.ID(r.rand.IntN(4)), coordinate(), coordinate())
+				mobs = append(mobs, mob{e, l})
+				if r.rand.IntN(3) == 0 {
+					r.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: 9}}, false)
+					e.Body.Pos.X += 40
+					l.Ents.Moved(e)
+				}
+			case action < 28 && len(mobs) > 0:
+				i := r.rand.IntN(len(mobs))
+				m := mobs[i]
+				r.Entity(m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: registry.EntityEvent{Number: 3}}, true)
+				m.level.Ents.Remove(m.ID, entity.Killed)
+				mobs = slices.Delete(mobs, i, i+1)
+			case len(r.clients) == 0:
+			case action < 32:
+				c := r.clients[r.rand.IntN(len(r.clients))]
+				other := r.clients[r.rand.IntN(len(r.clients))]
+				if c.Hides(other.body.UUID) {
+					c.Show(other.body.UUID)
+				} else {
+					c.Hide(other.body.UUID)
+				}
+			case action < 35:
+				r.clients[r.rand.IntN(len(r.clients))].SetSpectator(r.rand.IntN(2) == 0)
+			case action < 37:
+				r.clients[r.rand.IntN(len(r.clients))].SetView(int32(2 + r.rand.IntN(8)))
+			case action < 40:
+				c := r.clients[r.rand.IntN(len(r.clients))]
+				c.travel(level())
+			case action < 50:
+				c := r.clients[r.rand.IntN(len(r.clients))]
+				r.moveTo(c.level, c.body, coordinate(), coordinate())
+			}
+		}
+		event := func() {
+			at := geom.ChunkPos{X: r.rand.Int32N(20) - 10, Z: r.rand.Int32N(20) - 10}
+			r.Chunk(level(), at, &out.BlockEvent{Pos: geom.BlockPos{X: at.X * 16, Z: at.Z * 16}})
+		}
 		for round := range rounds {
 			for range 6 {
-				switch action := r.rand.IntN(100); {
-				case action < 6 && len(r.clients) < 8:
-					r.join(level(), coordinate(), coordinate(), int32(2+r.rand.IntN(8)))
-				case action < 8 && len(r.clients) > 1:
-					r.leave(r.clients[r.rand.IntN(len(r.clients))])
-				case action < 20:
-					l := level()
-					e := r.spawn(l, registry.ID(r.rand.IntN(4)), coordinate(), coordinate())
-					mobs = append(mobs, mob{e, l})
-					if r.rand.IntN(3) == 0 {
-						r.Entity(e, &out.EntityStatus{ID: int32(e.ID), Code: registry.EntityEvent{Number: 9}}, false)
-						e.Body.Pos.X += 40
-						l.Ents.Moved(e)
-					}
-				case action < 28 && len(mobs) > 0:
-					i := r.rand.IntN(len(mobs))
-					m := mobs[i]
-					r.Entity(m.Entity, &out.EntityStatus{ID: int32(m.ID), Code: registry.EntityEvent{Number: 3}}, true)
-					m.level.Ents.Remove(m.ID, entity.Killed)
-					mobs = slices.Delete(mobs, i, i+1)
-				case len(r.clients) == 0:
-				case action < 32:
-					c := r.clients[r.rand.IntN(len(r.clients))]
-					other := r.clients[r.rand.IntN(len(r.clients))]
-					if c.Hides(other.body.UUID) {
-						c.Show(other.body.UUID)
-					} else {
-						c.Hide(other.body.UUID)
-					}
-				case action < 35:
-					r.clients[r.rand.IntN(len(r.clients))].SetSpectator(r.rand.IntN(2) == 0)
-				case action < 37:
-					r.clients[r.rand.IntN(len(r.clients))].SetView(int32(2 + r.rand.IntN(8)))
-				case action < 40:
-					c := r.clients[r.rand.IntN(len(r.clients))]
-					c.Leave()
-					c.read()
-					if len(c.entities) != 0 {
-						t.Fatalf("%d entities are left after leaving", len(c.entities))
-					}
-					c.reset()
-					c.level.Ents.Remove(c.body.ID, entity.ChangedWorld)
-					c.level = level()
-					c.body.Dim = c.level.Dim.Key
-					c.level.Ents.Add(c.body)
-					c.Enter(c.level)
-				case action < 50:
-					c := r.clients[r.rand.IntN(len(r.clients))]
-					r.moveTo(c.level, c.body, coordinate(), coordinate())
-				}
+				act(r.rand.IntN(100))
 			}
 			for _, c := range r.clients {
 				at := c.body.Body.Pos
@@ -517,9 +516,30 @@ func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 					m.MetaDirt |= 1 << i
 				}
 			}
+			if r.rand.IntN(4) == 0 {
+				event()
+			}
+			if r.rand.IntN(8) == 0 { // as plugins do from threads of their own
+				r.between = func(int) {
+					act(28 + r.rand.IntN(22))
+					event()
+				}
+				r.step()
+				r.between = nil
+			}
 			r.step()
 			for _, c := range r.clients {
 				c.check()
+			}
+			for _, l := range r.levels {
+				for i, c := range l.list {
+					if c.stale || c.differs(l.Ents.InChunk(c.pos)) || len(c.events) > 0 {
+						t.Fatalf("round %d: cell %v was not looked at", round, c.pos)
+					}
+					if filled := l.filled[i/cellsPerItem]>>(i%cellsPerItem)&1 != 0; filled != (len(c.list) > 0) {
+						t.Fatalf("round %d: cell %v with %d entities is filled: %t", round, c.pos, len(c.list), filled)
+					}
+				}
 			}
 		}
 		r.checkBooks()
@@ -1509,6 +1529,36 @@ func TestSomebodyDecidesWhoSeesAnEntity(t *testing.T) {
 	for _, x := range []*client{a, b, c} {
 		r.leave(x)
 	}
+	r.step()
+	r.checkEmpty()
+}
+
+// Calls of plugins come between the steps, too, also for a chunk that everybody has just left.
+func TestEventInAChunkThatIsDropped(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.index(r.addLevel(1))
+	r.loadAround(l, 20)
+	c := r.join(l, 0, 0, 6)
+	r.settled()
+	r.moveTo(l, c.body, 200, 0)
+	c.SetView(2) // so that there are fewer chunks than before
+	r.tick.Number++
+	for i, s := range r.steps {
+		if n := s.items(&r.tick); n > 0 {
+			r.pool.Do(n, r.pool.Workers(), s.run)
+		}
+		if i == 0 {
+			for z := int32(-3); z <= 3; z++ {
+				for x := int32(-3); x <= 3; x++ {
+					r.Chunk(l, geom.ChunkPos{X: x, Z: z}, &out.BlockEvent{})
+				}
+			}
+		}
+	}
+	c.read()
+	r.step()
+	c.check()
+	r.leave(c)
 	r.step()
 	r.checkEmpty()
 }

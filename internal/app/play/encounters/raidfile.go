@@ -17,19 +17,21 @@ func (s *Service) loadRaids(l *land, c *nbt.Compound) {
 	if list == nil {
 		return
 	}
+	var loaded []*raid
 	for _, v := range list.Items {
 		if saved, ok := v.(*nbt.Compound); ok {
 			if r := readRaid(saved); r != nil {
-				x.list = append(x.list, r)
+				loaded = append(loaded, r)
 				x.next = max(x.next, r.id)
 			}
 		}
 	}
-	for _, r := range x.list {
-		if r.id < 1 || x.find(r.id) != r {
+	for _, r := range loaded {
+		if r.id < 1 || x.find(r.id) != nil {
 			x.next++
 			r.id = x.next
 		}
+		x.add(r)
 	}
 }
 

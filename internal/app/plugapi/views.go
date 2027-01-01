@@ -38,6 +38,11 @@ var views = map[string]view{
 	"friction": {frictionView, setFriction},
 	"inPeace":  {inPeaceView, setInPeace},
 	"synced":   {get: (*API).syncedView},
+	"boost":    {(*API).boostView, (*API).setBoost},
+	"school":   {get: (*API).schoolView},
+	"flight":   {flightView, setFlight},
+	"wanders":  {wandersView, (*API).setWanders},
+	"drinks":   {drinksView, setDrinks},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {
@@ -222,6 +227,99 @@ func (a *API) caravanView(e *entity.Entity) any {
 		return nil
 	}
 	return nbt.NewCompound().Put("ahead", idOf(a.find(ahead))).Put("behind", idOf(a.find(behind)))
+}
+
+// boostView is how long an animal runs faster that its rider steers with a rod.
+func (a *API) boostView(e *entity.Entity) any {
+	lasts, over, ok := a.game.Entities.Dash(e)
+	if !ok {
+		return nil
+	}
+	return nbt.NewCompound().Put("lasts", lasts).Put("over", over)
+}
+
+// setBoost takes one of both. With lasts it begins anew.
+func (a *API) setBoost(e *entity.Entity, v *nbt.Compound) bool {
+	if lasts, ok := v.Int32("lasts"); ok {
+		return a.game.Entities.SetDash(e, lasts)
+	}
+	over, ok := v.Int32("over")
+	return ok && a.game.Entities.SetDashed(e, over)
+}
+
+func (a *API) schoolView(e *entity.Entity) any {
+	leader, mates, most, ok := entities.SchoolOf(e)
+	if !ok {
+		return nil
+	}
+	return nbt.NewCompound().Put("leader", idOf(a.find(leader))).Put("mates", mates).Put("most", most)
+}
+
+func blockForm(at *geom.BlockPos) any {
+	if at == nil {
+		return nil
+	}
+	return []int32{at.X, at.Y, at.Z}
+}
+
+// blockIn reads what blockForm wrote. Nothing is nil.
+func blockIn(v *nbt.Compound) (at *geom.BlockPos, ok bool) {
+	if v.Len() == 0 {
+		return nil, true
+	}
+	list, _ := v.Get(theValue)
+	pos, _ := list.([]int32)
+	if len(pos) != 3 {
+		return nil, false
+	}
+	return &geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, true
+}
+
+// flightView is the block that a bat flies to.
+func flightView(_ *API, e *entity.Entity) any {
+	at, _ := entities.FlightOf(e)
+	return blockForm(at)
+}
+
+func setFlight(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	at, ok := blockIn(v)
+	return ok && entities.SetFlight(e, at)
+}
+
+// wandersView is where a wandering trader goes.
+func wandersView(_ *API, e *entity.Entity) any {
+	if x := entities.TraderIn(e); x != nil {
+		return blockForm(x.Goal)
+	}
+	return nil
+}
+
+func (a *API) setWanders(e *entity.Entity, v *nbt.Compound) bool {
+	at, ok := blockIn(v)
+	return ok && a.game.Entities.SendTrader(e, at)
+}
+
+// drinksView is what a wandering trader drinks when it wants to.
+func drinksView(_ *API, e *entity.Entity) any {
+	x := entities.TraderIn(e)
+	if x == nil {
+		return nil
+	}
+	return nbt.NewCompound().PutBool("potion", !x.NoPotion).PutBool("milk", !x.NoMilk)
+}
+
+func setDrinks(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	x := entities.TraderIn(e)
+	if x == nil {
+		return false
+	}
+	if on, ok := v.Bool("potion"); ok {
+		x.NoPotion = !on
+	}
+	if on, ok := v.Bool("milk"); ok {
+		x.NoMilk = !on
+	}
+	return true
 }
 
 func hungerView(_ *API, e *entity.Entity) any {
@@ -692,6 +790,25 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"aim": func(a *API, e *entity.Entity, v any) (any, error) {
 		o, err := a.optional(number(v, theValue))
 		return truth(err == nil && a.game.Entities.AimBullet(e, o)), err
+	},
+	// The number of the llama or the fish that it follows, -1 for none.
+	"joinCaravan": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.JoinCaravan(e, o))
+	},
+	"joinSchool": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.JoinSchool(e, o))
+	},
+	// 1 rolls an armadillo up, 0 opens it.
+	"roll": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.Roll(e, number(v, theValue) != 0))
 	},
 	"hop": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Hop(e); return nil, nil },
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },

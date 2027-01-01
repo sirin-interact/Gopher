@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // chests lets a being use a chest. Both halves of a double chest are the same one. A chest whose user is gone counts as closed.
@@ -57,15 +58,15 @@ const (
 
 // copperGolemBoxes are the states of the chests that copper golems empty and fill, and the block that they turn into.
 type copperGolemBoxes struct {
-	copper, wooden []registry.State
+	copper, wooden *world.BlockSet
 	statue         registry.ID
 }
 
 func (g *copperGolemBoxes) read(s *Entities) {
-	g.copper = s.statesOf(func(_ *registry.Block, id registry.ID) bool {
+	g.copper = world.NewBlockSet(s.data, func(_ *registry.Block, id registry.ID) bool {
 		return s.data.Tagged(blocks, "minecraft:copper_chests", id)
 	})
-	g.wooden = s.statesOf(func(b *registry.Block, _ registry.ID) bool {
+	g.wooden = world.NewBlockSet(s.data, func(b *registry.Block, _ registry.ID) bool {
 		return b.Class == "ChestBlock" || b.Class == "TrappedChestBlock"
 	})
 	g.statue = s.data.ID(blocks, "minecraft:oxidized_copper_golem_statue")
@@ -152,13 +153,13 @@ func (t *thought) copperGolemFalls() bool {
 	return !t.b.OnGround && t.m.fluids.Water <= 0 && t.e.Vehicle == 0
 }
 
-// copperGolemSeeks finds the closest block with one of some sorted states that a copper golem has not visited.
-func (t *thought) copperGolemSeeks(wants []registry.State) (at geom.BlockPos, found bool) {
+// copperGolemSeeks finds the closest chest that a copper golem has not visited.
+func (t *thought) copperGolemSeeks(wants *world.BlockSet) (at geom.BlockPos, found bool) {
 	side, up := int32(copperGolemSide), int32(copperGolemUp)
 	if t.e.Vehicle != 0 {
 		side, up = 1, copperGolemBelow
 	}
-	return t.seekBut(side, up, wants, t.m.Nature.(*CopperGolem).visited)
+	return t.w.room.closestBlock(&t.w.blocks, blockAt(t.b.Pos), side, up, wants, t.m.Nature.(*CopperGolem).visited)
 }
 
 // copperGolemAt reports whether a copper golem can use a chest from where it is. One that stands higher has to come closer.
@@ -220,7 +221,7 @@ func (s *Entities) copperGolemMisses(r *room, x *CopperGolem, at geom.BlockPos) 
 var copperGolemFaces = []string{"down", "up", "north", "south", "west", "east"}
 
 // wants returns the states of the chests that a copper golem has to go to.
-func (x *CopperGolem) wants(m *Mob) []registry.State {
+func (x *CopperGolem) wants(m *Mob) *world.BlockSet {
 	if m.Gear[MainHand].Count > 0 {
 		return x.boxes.wooden
 	}
@@ -284,7 +285,7 @@ func copperGolemCloses(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // copperGolemUses empties or fills a chest a bit and returns whether that works. When it is not in earnest it only finds out.
 func (s *Entities) copperGolemUses(r *room, e *entity.Entity, m *Mob, c chests, at geom.BlockPos, earnest bool) bool {
-	if state, _ := r.Blocks.Get(at); !isOne(m.Nature.(*CopperGolem).wants(m), state) {
+	if state, _ := r.Blocks.Get(at); !m.Nature.(*CopperGolem).wants(m).Has(state) {
 		return false
 	}
 	slots := c.ChestSlots(r.Level, at)

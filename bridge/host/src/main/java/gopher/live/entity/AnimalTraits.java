@@ -199,7 +199,33 @@ public final class AnimalTraits {
     }
 
     public static final class Saddling {
+        private static final String BOOST = "boost";
+
         private Saddling() {}
+
+        private static int boost(HostEntity self, String what) {
+            return self.field(BOOST) instanceof Compound boost ? boost.integer(what, 0) : 0;
+        }
+
+        public static int getBoostTicks(HostEntity self) {
+            return boost(self, "lasts");
+        }
+
+        public static void setBoostTicks(HostEntity self, int ticks) {
+            self.field(BOOST, Compound.of("lasts", ticks));
+        }
+
+        public static int getCurrentBoostTicks(HostEntity self) {
+            return boost(self, "over");
+        }
+
+        public static void setCurrentBoostTicks(HostEntity self, int ticks) {
+            int lasts = getBoostTicks(self);
+            if (ticks < 0 || ticks > lasts) {
+                throw new IllegalArgumentException(ticks + " ticks of " + lasts + " cannot be over");
+            }
+            self.field(BOOST, Compound.of("over", ticks));
+        }
 
         public static boolean hasSaddle(HostEntity self) {
             return !((LivingEntity) self).getEquipment().getItem(EquipmentSlot.SADDLE).isEmpty();

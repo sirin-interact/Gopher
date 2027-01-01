@@ -133,7 +133,7 @@ class HostTest {
                 () -> assertTrue(run.logged("Nobody sees the command fragile")),
                 () -> assertEquals("false", run.results("as").get(1), "whether a player finds a command that is not for him"),
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
-                () -> assertTrue(run.logged("[missing] org.bukkit.Server#getInitialEnabledPacks()Ljava/util/List; [PlainPlugin at")));
+                () -> assertTrue(run.logged("[missing] org.bukkit.Server#setRespawnWorld(Lorg/bukkit/World;)V [PlainPlugin at")));
         checkTree(run.results("node"));
     }
 

@@ -76,6 +76,32 @@ func TestBellsShowRaiders(t *testing.T) {
 	})
 }
 
+// TestBellsKnowSinceWhenTheyHum counts the ticks between the hum and the light of the raiders.
+func TestBellsKnowSinceWhenTheyHum(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		bell := pos(0, 64, 0)
+		b.set(0, 64, 0, "bell[attachment=floor,facing=north]")
+		p := b.join("Anna", at(0.5, 64, 2.5))
+		b.summon("pillager", at(9.5, 64, 0.5), "{NoAI:1b}")
+		b.use(p, bell, geom.South)
+		if b.pass(bellWaits - 1); b.s.Hums(b.land.Level, bell) != -1 {
+			b.t.Error("the bell hums at once")
+		}
+		for _, since := range []int{1, 10, bellHums - 11} {
+			before := b.s.Hums(b.land.Level, bell)
+			if b.pass(since); b.s.Hums(b.land.Level, bell) != before+int64(since) {
+				b.t.Errorf("%d ticks later the bell hums for %d ticks instead of %d", since, b.s.Hums(b.land.Level, bell), before)
+			}
+		}
+		if b.s.Hums(b.land.Level, pos(1, 64, 0)) != -1 {
+			b.t.Error("the block beside it hums")
+		}
+		if b.pass(1); b.s.Hums(b.land.Level, bell) != -1 {
+			b.t.Error("the bell hums for ever")
+		}
+	})
+}
+
 // quietFor lets some ticks pass and reports whether nothing happens in them.
 func (b *lab) quietFor(ticks int, happens func() bool) bool {
 	for range ticks {

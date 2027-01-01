@@ -40,6 +40,7 @@ func TestIndexModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	x := NewIndex("minecraft:overworld")
 	x.Common = 2
+	group := x.Track([]registry.ID{1, 3})
 	model := map[ID]*Entity{}
 	random := func() geom.Vec3 {
 		return geom.Vec3{X: r.Float64()*200 - 100, Y: r.Float64()*20 + 60, Z: r.Float64()*200 - 100}
@@ -85,6 +86,19 @@ func TestIndexModel(t *testing.T) {
 		}
 		if step%50 != 0 {
 			continue
+		}
+		var members []*Entity
+		for e := range x.All() {
+			if e.Type == 1 || e.Type == 3 {
+				members = append(members, e)
+			}
+		}
+		if got := group.InOrder(nil); !slices.Equal(got, members) {
+			t.Fatalf("step %d: group in store order %v, want %v", step, ids(got), ids(members))
+		}
+		slices.SortFunc(members, func(a, b *Entity) int { return byID(a, b.ID) })
+		if got := group.Members(); !slices.Equal(got, members) {
+			t.Fatalf("step %d: group by ID %v, want %v", step, ids(got), ids(members))
 		}
 		p := random()
 		box := Grow(geom.AABB{Min: p, Max: p}, r.Float64()*30, r.Float64()*5, r.Float64()*30)
@@ -383,6 +397,35 @@ func TestHotStoreCallsDoNotAllocate(t *testing.T) {
 	}
 }
 
+func BenchmarkGroup(b *testing.B) {
+	x := NewIndex("a")
+	g := x.Track([]registry.ID{1})
+	r := rand.New(rand.NewPCG(1, 1))
+	for i := range ID(10000) {
+		e := at(i+1, r.Float64()*512, 64, r.Float64()*512, 0.6)
+		if i%200 == 0 {
+			e.Type = 1
+		}
+		x.Add(e)
+	}
+	var list []*Entity
+	b.Run("all", func(b *testing.B) {
+		for b.Loop() {
+			list = list[:0]
+			for e := range x.All() {
+				if e.Type == 1 {
+					list = append(list, e)
+				}
+			}
+		}
+	})
+	b.Run("indexed", func(b *testing.B) {
+		for b.Loop() {
+			list = g.InOrder(list[:0])
+		}
+	})
+}
+
 func BenchmarkInBox(b *testing.B) {
 	x := NewIndex("a")
 	r := rand.New(rand.NewPCG(1, 1))
@@ -552,6 +595,55 @@ func TestWithinVisitsTheSame(t *testing.T) {
 }
 
 // A look into one corner of a full chunk does not take longer with everybody else in it, also after a few have gone.
+// Whoever asks for the turnover can keep a copy of all chunks without looking at the others.
+func TestTurnoverKeepsACopyUpToDate(t *testing.T) {
+	x := NewIndex("minecraft:overworld")
+	r := rand.New(rand.NewPCG(11, 12))
+	copied := map[geom.ChunkPos][]*Entity{}
+	var all []*Entity
+	place := func() geom.Vec3 { return geom.Vec3{X: r.Float64() * 64, Y: 64, Z: r.Float64() * 64} }
+	x.Add(&Entity{ID: 1, UUID: UUID{1}, Body: Body{Pos: place()}})
+	if x.Turnover(func(geom.ChunkPos) { t.Error("nobody can know what has changed") }) {
+		t.Error("the first call knows what has changed")
+	}
+	for p := range x.Chunks() {
+		copied[p] = slices.Clone(x.InChunk(p))
+	}
+	all = append(all, x.ByID(1))
+	for round := range 3000 {
+		for range r.IntN(4) {
+			i := r.IntN(len(all))
+			switch action := r.IntN(10); {
+			case action < 3 || len(all) < 20:
+				e := &Entity{ID: ID(round*4 + len(all) + 2), UUID: UUID{byte(round), byte(round >> 8), byte(len(all))}, Body: Body{Pos: place()}}
+				if x.ByID(e.ID) == nil {
+					x.Add(e)
+					all = append(all, e)
+				}
+			case action < 5:
+				x.Remove(all[i].ID, Killed)
+				all = slices.Delete(all, i, i+1)
+			default:
+				all[i].Body.Pos = place()
+				x.Moved(all[i])
+			}
+		}
+		if !x.Turnover(func(p geom.ChunkPos) { copied[p] = slices.Clone(x.InChunk(p)) }) {
+			t.Fatal("a later call does not know what has changed")
+		}
+		for cx := range int32(4) {
+			for cz := range int32(4) {
+				if p := (geom.ChunkPos{X: cx, Z: cz}); !slices.Equal(copied[p], x.InChunk(p)) {
+					t.Fatalf("round %d: the copy of chunk %v is old", round, p)
+				}
+			}
+		}
+	}
+	if x.Turnover(func(p geom.ChunkPos) { t.Errorf("nothing has changed in %v", p) }); len(all) < 20 {
+		t.Errorf("only %d entities were there", len(all))
+	}
+}
+
 func BenchmarkWithin(b *testing.B) {
 	for name, search := range map[string]func(*Index, geom.AABB, func(*Entity) bool){"within": (*Index).Within, "in box": (*Index).InBox} {
 		b.Run(name, func(b *testing.B) {

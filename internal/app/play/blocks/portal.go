@@ -281,32 +281,32 @@ func (b *Blocks) GatewayRests(l *tick.Level, at geom.BlockPos) bool { return b.o
 
 // FindPortal returns the lowest block of the closest nether portal within a distance in the loaded chunks.
 func (b *Blocks) FindPortal(l *tick.Level, near geom.BlockPos, distance int32) (geom.BlockPos, bool) {
+	if distance < 0 || b.known.portal == block.Air {
+		return pos{}, false
+	}
 	lvl := b.of(l)
 	var best pos
-	closest := int64(-1)
-	// away is how far the nearest place of a chunk is along one axis.
-	away := func(chunk, at int32) int64 { return max(int64(chunk)<<4-int64(at), int64(at)-int64(chunk)<<4-15, 0) }
-	for c := range lvl.world.All() {
-		if c.Status != world.Full || max(away(c.Pos.X, near.X), away(c.Pos.Z, near.Z)) > int64(distance) {
+	closest := ^uint64(0)
+	// Plugins may ask for a distance as large as MaxInt32.
+	corner := func(offset int64) geom.ChunkPos {
+		return geom.ChunkPos{X: int32((int64(near.X) + offset) >> 4), Z: int32((int64(near.Z) + offset) >> 4)}
+	}
+	for c := range lvl.world.Columns(corner(-int64(distance)), corner(int64(distance))) {
+		if c.Status != world.Full {
 			continue
 		}
-		for i := 1; i <= int(l.Dim.Sections); i++ {
-			if !lvl.mayHold(c, i, b.known.portal) {
-				continue
+		b.portalsIn(&lvl.portals, c, func(p pos) {
+			dx, dy, dz := int64(p.X)-int64(near.X), int64(p.Y)-int64(near.Y), int64(p.Z)-int64(near.Z)
+			if max(dx, -dx, dz, -dz) > int64(distance) {
+				return
 			}
-			lvl.eachIn(c, i, b.known.portal, func(p pos) {
-				dx, dy, dz := int64(p.X)-int64(near.X), int64(p.Y)-int64(near.Y), int64(p.Z)-int64(near.Z)
-				if max(dx, -dx, dz, -dz) > int64(distance) {
-					return
-				}
-				d := dx*dx + dy*dy + dz*dz
-				if closest < 0 || cmp.Or(cmp.Compare(d, closest), cmp.Compare(p.Y, best.Y), cmp.Compare(p.X, best.X), cmp.Compare(p.Z, best.Z)) < 0 {
-					closest, best = d, p
-				}
-			})
-		}
+			d := uint64(dx*dx) + uint64(dy*dy) + uint64(dz*dz)
+			if cmp.Or(cmp.Compare(d, closest), cmp.Compare(p.Y, best.Y), cmp.Compare(p.X, best.X), cmp.Compare(p.Z, best.Z)) < 0 {
+				closest, best = d, p
+			}
+		})
 	}
-	if closest < 0 {
+	if closest == ^uint64(0) {
 		return best, false
 	}
 	for lvl.kind(lvl.get(block.Next(best, geom.Down))).is(portal) {
@@ -317,11 +317,14 @@ func (b *Blocks) FindPortal(l *tick.Level, near geom.BlockPos, distance int32) (
 
 // PortalsIn calls f for every block of a nether portal in a chunk, which does not have to be part of the level. Any goroutine that
 // owns the chunk may call it.
-func (b *Blocks) PortalsIn(l *tick.Level, c *world.Column, f func(geom.BlockPos)) {
-	lvl := b.of(l)
-	for i := 1; i <= int(l.Dim.Sections); i++ {
-		if lvl.mayHold(c, i, b.known.portal) {
-			lvl.eachIn(c, i, b.known.portal, f)
+func (b *Blocks) PortalsIn(_ *tick.Level, c *world.Column, f func(geom.BlockPos)) {
+	b.portalsIn(nil, c, f)
+}
+
+func (b *Blocks) portalsIn(index *world.BlockIndex, c *world.Column, f func(pos)) {
+	for i := 1; i <= int(c.Dim.Sections); i++ {
+		for _, n := range index.Matches(c, i, b.portals) {
+			f(c.Spot(i, int(n)))
 		}
 	}
 }
@@ -348,20 +351,6 @@ func (b *Blocks) PortalAt(l *tick.Level, at geom.BlockPos) (corner geom.BlockPos
 		width++
 	}
 	return at, alongX, width, true
-}
-
-func (l *level) mayHold(c *world.Column, section int, of state) bool {
-	id := l.b.table.Block(of)
-	return c.Blocks(section).May(func(s uint16) bool { return l.b.table.Block(state(s)) == id })
-}
-
-func (l *level) eachIn(c *world.Column, section int, of state, f func(pos)) {
-	id := l.b.table.Block(of)
-	for cell := range world.Volume {
-		if l.b.table.Block(c.StateAt(section, cell)) == id {
-			f(c.Spot(section, cell))
-		}
-	}
 }
 
 const (

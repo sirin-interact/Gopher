@@ -1,7 +1,9 @@
 package entities
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -73,6 +75,83 @@ func TestRocketsRise(t *testing.T) {
 	if m, ok := last[*out.EntityStatus](b.audience.watchers); !ok || m.Code != b.known.fireworks {
 		t.Errorf("clients hear of %+v", m)
 	}
+}
+
+// Measured with rockets of commands, in all versions alike.
+func TestRocketsGlideAndDrift(t *testing.T) {
+	type box struct {
+		x0, y0, z0, x1, y1, z1 int32
+		name                   string
+	}
+	wall, roof := box{2, 64, -4, 2, 70, 4, "stone"}, box{-4, 67, -4, 4, 67, 4, "stone"}
+	flow := []box{{-4, 64, -1, 4, 70, -1, "stone"}, {-4, 64, 1, 4, 70, 1, "stone"}}
+	for i := range int32(7) {
+		flow = append(flow, box{i - 3, 64, 0, i - 3, 70, 0, fmt.Sprintf("water[level=%d]", i+1)})
+	}
+	low, air := geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, []box{{2, 64, -4, 2, 70, 4, "air"}}
+	for _, c := range []struct {
+		name      string
+		build     []box
+		later     []box // after ten ticks
+		at, way   geom.Vec3
+		aimed     int8
+		stars     int
+		ticks     int
+		bang      bool
+		to, speed geom.Vec3
+	}{
+		{"along a wall", []box{wall}, nil, low, geom.Vec3{X: 0.3, Y: 0.05, Z: 0.2}, 1, 0, 15, false, geom.Vec3{X: 1.375, Y: 0.75, Z: 3}, geom.Vec3{X: 0.3, Y: 0.05, Z: 0.2}},
+		{"past the end of a wall", []box{wall}, nil, low, geom.Vec3{X: 0.3, Y: 0.05, Z: 0.2}, 1, 0, 30, false, geom.Vec3{X: 3.175, Y: 1.5, Z: 6}, geom.Vec3{X: 0.3, Y: 0.05, Z: 0.2}},
+		{"once a wall is gone", []box{wall}, air, geom.Vec3{X: 0.5, Y: 65.5, Z: 0.5}, geom.Vec3{X: 0.5, Z: 0.1}, 1, 0, 11, false, geom.Vec3{X: 1.875, Z: 1.1}, geom.Vec3{X: 0.5, Z: 0.1}},
+		{"no faster at a wall", []box{wall}, nil, geom.Vec3{X: 1.8, Y: 64.5, Z: 0.5}, geom.Vec3{X: 0.02, Y: 0.05, Z: 0.01}, 0, 0, 10, false, geom.Vec3{X: 0.075, Y: 2.7, Z: 0.14639}, geom.Vec3{X: 0.030417, Y: 0.45, Z: 0.015209}},
+		{"faster below a roof", []box{roof}, nil, low, geom.Vec3{X: 0.01, Y: 0.05, Z: 0.02}, 0, 0, 15, false, geom.Vec3{X: 0.54717, Y: 2.25, Z: 1.0943}, geom.Vec3{X: 0.081371, Y: 0.65, Z: 0.16274}},
+		{"with a star", []box{roof}, nil, low, geom.Vec3{X: 0.01, Y: 0.05, Z: 0.02}, 0, 1, 10, true, geom.Vec3{}, geom.Vec3{}},
+		{"with flowing water", flow, nil, geom.Vec3{X: -0.5, Y: 64.1, Z: 0.5}, geom.Vec3{Y: 0.05}, 1, 0, 15, false, geom.Vec3{X: 1.68, Y: 0.75}, geom.Vec3{X: 0.21, Y: 0.05}},
+		{"in a web", []box{{-1, 65, -1, 1, 67, 1, "cobweb"}}, nil, geom.Vec3{X: 0.5, Y: 64.1, Z: 0.5}, geom.Vec3{Y: 0.05}, 0, 0, 15, false, geom.Vec3{Y: 1.085}, geom.Vec3{Y: 0.65}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			everyVersion(t, func(t *testing.T, b *lab) {
+				fill := func(list []box) {
+					for _, x := range list {
+						b.blocks.Fill(x.x0, x.y0, x.z0, x.x1, x.y1, x.z1, x.name)
+					}
+				}
+				fill(c.build)
+				e := b.load(t, "firework_rocket", c.at, "Motion", doubles(c.way), "LifeTime", int32(60), "ShotAtAngle", c.aimed, savedRocket, b.env.Items.Encode(b.rocketOf(1, c.stars)))
+				for i := 1; i <= c.ticks && alive(e); i++ {
+					if b.pass(1); i == 10 {
+						fill(c.later)
+					}
+				}
+				if equal(t, "has exploded", !alive(e), c.bang); c.bang {
+					return
+				}
+				got, want := [2]geom.Vec3{minus(e.Body.Pos, c.at), e.Body.Vel}, [2]geom.Vec3{c.to, c.speed}
+				for i, what := range []string{"way", "speed"} {
+					near(t, what+" x", got[i].X, want[i].X)
+					near(t, what+" y", got[i].Y, want[i].Y)
+					near(t, what+" z", got[i].Z, want[i].Z)
+				}
+			})
+		})
+	}
+}
+
+// Measured: blocks on the way of a rocket notice it, and fire and snow change it.
+func TestRocketsPassBlocks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &pressing{}
+		b.SetFeeling(feels)
+		b.blocks.Put(1, 64, 0, "fire")
+		e := b.alight(t, "firework_rocket", geom.Vec3{X: 0.5, Y: 64.3, Z: 0.5}, geom.Vec3{X: 0.3}, 0)
+		equal(t, "fire", fmt.Sprint(b.fires(e, 8)), "[0 160 160 160 160 160 159 158]")
+		if !slices.ContainsFunc(feels.at, func(p geom.BlockPos) bool { return p.X == 1 && p.Y == 64 }) {
+			t.Errorf("blocks notice it at %v", feels.at)
+		}
+		b.blocks.Put(1, 64, 4, "powder_snow")
+		equal(t, "fire in snow", b.fires(b.alight(t, "firework_rocket", geom.Vec3{X: 0.5, Y: 64.3, Z: 4.5}, geom.Vec3{X: 0.3}, 2000), 2)[1], 0)
+		equal(t, "the snow", string(b.blockAt(1, 64, 4)), "minecraft:air")
+	})
 }
 
 func TestRocketsHurt(t *testing.T) {

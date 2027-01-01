@@ -132,7 +132,10 @@ func (d *draft) result() item.Stack {
 	return d.stack(v)
 }
 
-const side = 3 // of a crafting table
+const (
+	side       = 3 // of a crafting table
+	forgeSlots = 3 // of a smithing table: template, base and addition
+)
 
 func (d *draft) shape() (width int, cells []recipe.Choice) {
 	keys, _ := d.Compound.Compound("key")
@@ -295,6 +298,13 @@ func (o ops) RecipeCraft(grid []item.Stack) (Crafted, error) {
 	book := o.api.game.Recipes
 	if book == nil {
 		return Crafted{}, ErrUnsupported
+	}
+	if len(grid) == forgeSlots {
+		made, r := book.Forge(grid[0], grid[1], grid[2])
+		if r == nil {
+			return Crafted{}, nil
+		}
+		return Crafted{Recipe: string(r.Name), Result: made}, nil
 	}
 	width := side
 	if len(grid) == 4 {

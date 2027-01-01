@@ -8,7 +8,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/platform/filesys"
@@ -25,6 +28,20 @@ type NameCache struct {
 
 	mu      sync.RWMutex // guards entries
 	entries []cachedName // the latest first, never changed in place. Expired ones only count for Last
+	index   atomic.Pointer[nameIndex]
+	asked   atomic.Int32 // since there was no index for the entries
+}
+
+// askedOften is how many questions after a change make an index cheaper than going through all entries.
+const askedOften = 32
+
+// nameIndex finds entries without going through all of them.
+type nameIndex struct {
+	entries []cachedName
+	byID    map[[16]byte]int32 // the first place
+	byName  map[string]int32   // by folded name
+	// The next places with the same id and the same name, or -1. Names are given away, and a file can have a player twice.
+	nextID, nextName []int32
 }
 
 type cachedName struct {
@@ -111,14 +128,69 @@ func (c *NameCache) write() error {
 	return nil
 }
 
+// look returns the entries as they are now, and their index unless hardly anybody has asked yet.
+func (c *NameCache) look() ([]cachedName, *nameIndex) {
+	c.mu.RLock()
+	entries := c.entries
+	c.mu.RUnlock()
+	if x := c.index.Load(); x != nil && len(x.entries) == len(entries) && (len(entries) == 0 || &x.entries[0] == &entries[0]) {
+		return entries, x
+	}
+	if c.asked.Add(1) < askedOften {
+		return entries, nil
+	}
+	n := len(entries)
+	x := &nameIndex{entries: entries, byID: make(map[[16]byte]int32, n), byName: make(map[string]int32, n), nextID: make([]int32, n), nextName: make([]int32, n)}
+	for i := int32(n) - 1; i >= 0; i-- {
+		e, name := &entries[i], folded(entries[i].name)
+		x.nextID[i], x.nextName[i] = -1, -1
+		if next, ok := x.byID[e.id]; ok {
+			x.nextID[i] = next
+		}
+		if next, ok := x.byName[name]; ok {
+			x.nextName[i] = next
+		}
+		x.byID[e.id], x.byName[name] = i, i
+	}
+	c.index.Store(x)
+	c.asked.Store(0)
+	return entries, x
+}
+
+// folded returns the same for two names exactly if strings.EqualFold takes them for the same.
+func folded(name string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case 'a' <= r && r <= 'z':
+			return r - 'a' + 'A'
+		case r < utf8.RuneSelf:
+			return r
+		}
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		return least
+	}, name)
+}
+
 // Find returns the player with a name, in any case.
 func (c *NameCache) Find(name string) (id [16]byte, exact string, ok bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	for _, e := range c.entries {
-		if strings.EqualFold(e.name, name) && e.expires.After(c.now()) {
+	entries, x := c.look()
+	if x == nil {
+		for _, e := range entries {
+			if strings.EqualFold(e.name, name) && e.expires.After(c.now()) {
+				return e.id, e.name, true
+			}
+		}
+		return id, "", false
+	}
+	i, ok := x.byName[folded(name)]
+	for ok && i >= 0 {
+		if e := &x.entries[i]; e.expires.After(c.now()) {
 			return e.id, e.name, true
 		}
+		i = x.nextName[i]
 	}
 	return id, "", false
 }
@@ -128,14 +200,23 @@ func (c *NameCache) Name(id [16]byte) (name string, ok bool) {
 	if c == nil {
 		return "", false
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	for _, e := range slices.Backward(c.entries) { // a file can have a player twice
-		if e.id == id && e.expires.After(c.now()) {
-			return e.name, true
+	entries, x := c.look()
+	if x == nil {
+		for _, e := range slices.Backward(entries) { // a file can have a player twice
+			if e.id == id && e.expires.After(c.now()) {
+				return e.name, true
+			}
 		}
+		return "", false
 	}
-	return "", false
+	i, known := x.byID[id]
+	for known && i >= 0 {
+		if e := &x.entries[i]; e.expires.After(c.now()) {
+			name, ok = e.name, true // the last one counts
+		}
+		i = x.nextID[i]
+	}
+	return name, ok
 }
 
 // All returns the names by player. A nil cache is empty.
@@ -161,7 +242,7 @@ func (c *NameCache) Last(id [16]byte) string {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if i := slices.IndexFunc(c.entries, func(e cachedName) bool { return e.id == id }); i >= 0 {
+	if i := slices.IndexFunc(c.entries, func(e cachedName) bool { return e.id == id }); i >= 0 { // asked once by everybody who joins
 		return c.entries[i].name
 	}
 	return ""

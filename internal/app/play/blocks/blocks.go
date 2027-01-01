@@ -330,6 +330,7 @@ type Blocks struct {
 	kinds             []kind // by block
 	tags              tags
 	known             known
+	portals           *world.BlockSet
 	says              attributes
 	drives            [len(driveBlocks)]registry.ID // the kinds of command blocks
 	deed              deed
@@ -407,6 +408,7 @@ func New(env Env) (*Blocks, error) {
 	if err := b.findKnown(); err != nil {
 		return nil, fmt.Errorf("blocks of version %s: %w", env.Data.Version.Name, err)
 	}
+	b.portals = world.NewBlockSet(b.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:nether_portal" })
 	b.findAttributes()
 	b.findTags()
 	b.findSounds()

@@ -131,13 +131,7 @@ public final class NbtWriter {
 
     /** Java's modified UTF-8, as the format demands. */
     private void writeString(String text) {
-        int length = 0;
-        for (int i = 0; i < text.length(); i++) {
-            length += encodedLength(text.charAt(i));
-        }
-        if (length > MAX_STRING) {
-            throw new NbtException("a string of " + length + " bytes does not fit into NBT");
-        }
+        int length = requireFit(text);
         writeShort(length);
         reserve(length);
         for (int i = 0; i < text.length(); i++) {
@@ -155,6 +149,28 @@ public final class NbtWriter {
                 }
             }
         }
+    }
+
+    /** Returns the length in bytes. */
+    private static int requireFit(String text) {
+        int length = encodedLength(text);
+        if (length > MAX_STRING) {
+            throw new NbtException("a string of " + length + " bytes does not fit into NBT");
+        }
+        return length;
+    }
+
+    /** Whether the format has room for a text. */
+    public static boolean fits(String text) {
+        return text.length() <= MAX_STRING / 3 || encodedLength(text) <= MAX_STRING;
+    }
+
+    private static int encodedLength(String text) {
+        int length = 0;
+        for (int i = 0; i < text.length(); i++) {
+            length += encodedLength(text.charAt(i));
+        }
+        return length;
     }
 
     private static int encodedLength(char c) {

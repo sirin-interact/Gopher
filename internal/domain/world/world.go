@@ -126,6 +126,33 @@ func (w *World) Len() int { return len(w.list) }
 // All yields the loaded chunks, always in the same order after the same calls of Add and Remove. Neither may run meanwhile.
 func (w *World) All() iter.Seq[*Column] { return slices.Values(w.list) }
 
+// Columns yields the loaded chunks in an inclusive rectangle, in no particular
+// order. For a very large rectangle it is cheaper to test the loaded chunks.
+func (w *World) Columns(low, high geom.ChunkPos) iter.Seq[*Column] {
+	return func(yield func(*Column) bool) {
+		width, depth := int64(high.X)-int64(low.X)+1, int64(high.Z)-int64(low.Z)+1
+		if width <= 0 || depth <= 0 {
+			return
+		}
+		if width > int64(len(w.list))/depth { // the area may not fit in an int64
+			for _, c := range w.list {
+				p := c.Pos
+				if p.X >= low.X && p.X <= high.X && p.Z >= low.Z && p.Z <= high.Z && !yield(c) {
+					return
+				}
+			}
+			return
+		}
+		for z := range depth {
+			for x := range width {
+				if c := w.Column(geom.ChunkPos{X: low.X + int32(x), Z: low.Z + int32(z)}); c != nil && !yield(c) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // Add puts a chunk into the world. Its ticks hold delays until now and become due relative to Time.
 func (w *World) Add(c *Column) error {
 	if c.Dim != w.Dim {

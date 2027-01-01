@@ -111,7 +111,7 @@ func checkText(e *Encoder, v any) {
 				e.Fail(errUnchecked)
 				return
 			}
-			s.Write(e, x)
+			e.check(s, x)
 		}
 	default:
 		e.want("text", v)
@@ -136,13 +136,11 @@ func checkForm(e *Encoder, c *nbt.Compound) {
 	if with, ok := c.Get("with"); ok && forms[i] == "translate" {
 		checkArguments(e, with)
 	}
-	at := len(e.B)
 	for name, x := range c.All() {
 		if s, ok := styles[name]; ok && e.err == nil {
-			s.Write(e, x)
+			e.check(s, x)
 		}
 	}
-	e.B = e.B[:at] // the text is sent as it is
 }
 
 func checkTexts(e *Encoder, v any) {

@@ -781,3 +781,26 @@ func TestBoneMealOfNobody(t *testing.T) {
 		t.Errorf("bone meal is %+v", fed)
 	}
 }
+
+func TestPlayersAreNearOnlyInTheirOwnLevel(t *testing.T) {
+	g := newGame(t, version())
+	nether, _ := g.raise("minecraft:the_nether", 1)
+	b := NewBeings(g.d, g.ents, &nothing{}, 1)
+	p := g.join(geom.Vec3{X: 10, Y: 1, Z: 10})
+	near := func(l *tick.Level, x float64) bool { return b.PlayerNear(l, geom.Vec3{X: x, Y: 1, Z: 10}, 16) }
+	if !near(g.level, 0) || near(g.level, -6) || near(nether, 10) {
+		t.Errorf("close by %t, 16 blocks away %t, in another level %t", near(g.level, 0), near(g.level, -6), near(nether, 10))
+	}
+	blast := func(l *tick.Level) bool {
+		g.hall.heard = nil
+		b.Blasted(l, &out.Explosion{At: geom.Vec3{X: 0, Y: 1, Z: 10}}, nil, nil)
+		return len(g.hall.heard) > 0
+	}
+	if !blast(g.level) || blast(nether) {
+		t.Errorf("who is close hears a blast: %t, who is in another level: %t", blast(g.level), blast(nether))
+	}
+	p.Mode = entities.Spectator
+	if near(g.level, 10) {
+		t.Error("a spectator counts")
+	}
+}

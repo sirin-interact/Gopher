@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/netip"
 	"testing"
@@ -158,10 +159,39 @@ func BenchmarkCrowd(b *testing.B) {
 	}
 }
 
+// BenchmarkSearch is the first step of publishing for players who are far from each other, with a few animals around each.
+func BenchmarkSearch(b *testing.B) {
+	for _, players := range []int{100, 500} {
+		b.Run(fmt.Sprint(players), func(b *testing.B) {
+			r := newRig(b, 6, func(o *Options) { o.Codec, o.Network = &thin{}, wires{} })
+			l := r.index(r.addLevel(1))
+			var bodies []*entity.Entity
+			for i := range players {
+				x, z := float64(i%25)*400, float64(i/25)*400
+				e := r.spawn(l, playerType, x, z)
+				bodies = append(bodies, e)
+				r.Add(&wire{id: uint32(i)}, e, 10).Enter(l)
+				for range 20 {
+					r.spawn(l, cowType, x+r.rand.Float64()*100-50, z+r.rand.Float64()*100-50)
+				}
+			}
+			r.publish()
+			search := r.steps[0]
+			b.ReportAllocs()
+			for b.Loop() {
+				r.tick.Number++
+				if n := search.items(&r.tick); n > 0 {
+					r.pool.Do(n, r.pool.Workers(), search.run)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkSpread has players far from each other, so that nothing is shared.
 func BenchmarkSpread(b *testing.B) {
 	r := newRig(b, 6, func(o *Options) { o.Codec, o.Network = &thin{}, wires{} })
-	l := r.addLevel(1)
+	l := r.index(r.addLevel(1))
 	var bodies []*entity.Entity
 	for i := range 100 {
 		x, z := float64(i%10)*400, float64(i/10)*400

@@ -31,7 +31,7 @@ type Index struct {
 	list    []*cell
 	spare   []*cell
 	gone    []*Entity
-	kinds   []int   // entities by type
+	kinds   []tally // entities by type
 	reach   float64 // half the width of the widest entity, or of one that was here not long ago
 	order   uint64  // number of the last call of Arrange
 	resized func()
@@ -44,6 +44,10 @@ type Index struct {
 	stirred  atomic.Bool // somebody has moved inside of a chunk without a call of Moved
 	found    []*Entity   // buffer
 	checking bool        // Within is comparing itself with InBox
+
+	// Chunks that somebody has entered or left since the last call of Turnover, and whether anybody has called it yet.
+	turned  []geom.ChunkPos
+	watched bool
 }
 
 // Kinds is a set of entity types.
@@ -85,6 +89,7 @@ type cell struct {
 	rest []*Entity // those that are not of the common type
 	firm []*Entity // those of the firm types
 	has  Kinds     // of these entities, and perhaps of some that have left
+	told bool      // it is in Index.turned
 
 	// The same entities by tile, as Arrange has left them.
 	order uint64                 // 0 since somebody came or left
@@ -122,22 +127,75 @@ func (x *Index) Len() int { return len(x.ids) }
 // WatchSize reports additions and removals after the index is up to date.
 func (x *Index) WatchSize(resized func()) { x.resized = resized }
 
+type tally struct {
+	count int
+	group *Group
+}
+
+// Group keeps the members of a few uncommon types together, even when they cross chunks.
+type Group struct {
+	store *Index
+	list  []*Entity
+}
+
+// Track selects types to keep in a group. Set up disjoint groups before the first Add.
+func (x *Index) Track(kinds []registry.ID) *Group {
+	g := &Group{store: x}
+	for _, kind := range kinds {
+		if kind < 0 {
+			continue
+		}
+		t := x.tally(kind)
+		if t.count != 0 || t.group != nil {
+			panic("entity: type already present or tracked")
+		}
+		t.group = g
+	}
+	return g
+}
+
+// Members returns a read-only view in ID order, valid until the next Add or Remove.
+func (g *Group) Members() []*Entity { return g.list }
+
+// InOrder appends the members in the order of All. The position of a chunk can change
+// when the last entity in another chunk leaves.
+func (g *Group) InOrder(dst []*Entity) []*Entity {
+	first := len(dst)
+	dst = append(dst, g.list...)
+	slices.SortFunc(dst[first:], func(a, b *Entity) int {
+		return cmp.Or(cmp.Compare(g.store.ids[a.ID].cell.at, g.store.ids[b.ID].cell.at), cmp.Compare(a.ID, b.ID))
+	})
+	return dst
+}
+
 // Count returns how many entities of a type there are.
 func (x *Index) Count(kind registry.ID) int {
 	if kind < 0 || int(kind) >= len(x.kinds) {
 		return 0
 	}
-	return x.kinds[kind]
+	return x.kinds[kind].count
+}
+
+func (x *Index) tally(kind registry.ID) *tally {
+	for len(x.kinds) <= int(kind) {
+		x.kinds = append(x.kinds, tally{})
+	}
+	return &x.kinds[kind]
 }
 
 func (x *Index) count(e *Entity, by int) {
 	if e.Type < 0 {
 		return
 	}
-	for len(x.kinds) <= int(e.Type) {
-		x.kinds = append(x.kinds, 0)
+	t := x.tally(e.Type)
+	t.count += by
+	if g := t.group; g != nil {
+		if by > 0 {
+			g.list = with(g.list, e)
+		} else {
+			g.list = without(g.list, e)
+		}
 	}
-	x.kinds[e.Type] += by
 }
 
 func (x *Index) ByID(id ID) *Entity { return x.ids[id].ent }
@@ -149,6 +207,30 @@ func (x *Index) InChunk(p geom.ChunkPos) []*Entity {
 		return c.ents
 	}
 	return nil
+}
+
+// Turnover visits the chunks for which InChunk may return others than at the last call, some of them perhaps twice, and forgets them. It
+// reports false, and visits none, when it cannot know: the first time. Only one caller can use it. visit must not change the store.
+func (x *Index) Turnover(visit func(geom.ChunkPos)) bool {
+	if !x.watched {
+		x.watched = true
+		return false
+	}
+	for _, p := range x.turned {
+		if c := x.cells[p]; c != nil {
+			c.told = false
+		}
+		visit(p)
+	}
+	x.turned = x.turned[:0]
+	return true
+}
+
+func (x *Index) turn(c *cell) {
+	if x.watched && !c.told {
+		c.told = true
+		x.turned = append(x.turned, c.pos)
+	}
 }
 
 // Chunks yields the chunks that have entities. The store must not change meanwhile.
@@ -609,6 +691,7 @@ func (x *Index) put(e *Entity) {
 	if c == nil {
 		c = x.newCell(pos)
 	}
+	x.turn(c)
 	c.ents, c.order, c.stamp = with(c.ents, e), 0, 0
 	c.has.add(e.Type)
 	if e.Type != x.Common {
@@ -628,7 +711,7 @@ func (x *Index) newCell(pos geom.ChunkPos) *cell {
 	} else {
 		c = &cell{}
 	}
-	c.pos, c.at, c.has = pos, len(x.list), Kinds{}
+	c.pos, c.at, c.has, c.told = pos, len(x.list), Kinds{}, false
 	x.list = append(x.list, c)
 	x.cells[pos] = c
 	return c
@@ -638,6 +721,7 @@ const mostSpareCells = 256
 
 func (x *Index) take(p place) {
 	c := p.cell
+	x.turn(c)
 	c.ents, c.order = without(c.ents, p.ent), 0
 	if x.settle(); c.stamp == x.stamp && c.stamp != 0 {
 		c.unlay(p.ent) // the others have not moved, so Within does not have to look at all of them again

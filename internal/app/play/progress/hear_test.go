@@ -248,6 +248,20 @@ func TestDying(t *testing.T) {
 	s.expect(b, "the killer has left")
 }
 
+// Measured with kills by a sword, by an arrow and by lava after a hit, which are all alike.
+func TestBlowsNearCatalysts(t *testing.T) {
+	blow := func(what string) [2]string {
+		return [2]string{"kill_mob_near_sculk_catalyst", what}
+	}
+	s := noticing(t, map[string][2]string{
+		"any": blow(""), "blow": blow(`{"killing_blow":{}}`), "by_cow": blow(`{"killing_blow":{"source_entity":{"type":"cow"}}}`), "by_player": blow(`{"killing_blow":{"source_entity":{"type":"player"}}}`),
+		"fell": blow(`{"killing_blow":{"tags":[{"id":"is_fall","expected":true}]}}`), "other": blow(`{"killing_blow":{"tags":[{"id":"is_fall","expected":false}]}}`),
+	}, nil)
+	p := s.enter("Alice")
+	s.Happened(p.Player, "minecraft:kill_mob_near_sculk_catalyst", Happening{Entity: s.spawn("cow", 1, 64, 1)})
+	s.expect(p, "a kill", "any", "blow", "by_player", "other")
+}
+
 // Nobody is remembered for ever.
 func TestOldHits(t *testing.T) {
 	s := noticing(t, nil, nil)

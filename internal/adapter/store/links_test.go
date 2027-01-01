@@ -97,6 +97,31 @@ func TestLinksInWorlds(t *testing.T) {
 	}
 }
 
+// Whoever allows every link does not wait for a search through the whole world.
+func TestEveryLinkMayBeAllowed(t *testing.T) {
+	for line := range allowsAll {
+		allows, err := parseLink(line)
+		must(t, err)
+		for _, target := range []string{"/", "/a", "..", "../b", "c/d.e", `C:\f`} {
+			if !allows(target) {
+				t.Errorf("%s does not allow %q", line, target)
+			}
+		}
+		dir := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(dir, LinksFile), []byte("# all of them\n"+line+"\n"), 0o644))
+		links := ReadLinks(log.Logger{}, dir)
+		if looked := links.find(filepath.Join(dir, LinksFile), nil); looked == nil && runtime.GOOS != "windows" { // where a file counts as no folder at all
+			t.Fatal("a file can be searched like a folder, so this test says nothing")
+		}
+		if err := links.check(filepath.Join(dir, LinksFile)); err != nil { // which fails for whoever looks
+			t.Errorf("%s: somebody has looked: %v", line, err)
+		}
+	}
+	if (Links{}).all || ReadLinks(log.Logger{}, t.TempDir()).all {
+		t.Error("every link is allowed although nobody has said so")
+	}
+}
+
 func TestWorldsWithLinksAreNotAdded(t *testing.T) {
 	for version, folder := range map[int32]string{4671: "Arena", 5141: "world/dimensions/minecraft/arena"} {
 		top := t.TempDir()

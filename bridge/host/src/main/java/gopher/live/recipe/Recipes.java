@@ -184,11 +184,29 @@ public final class Recipes {
 
     /** The recipe for what lies in a grid, or null. */
     public Recipe crafting(ItemStack[] grid) {
-        return crafted(ask(grid).recipe());
+        return crafted(ask(checked(grid)).recipe());
     }
 
-    private static Crafted ask(ItemStack[] grid) {
+    /** The recipe for what lies on a smithing table, or null. */
+    public Recipe forged(ItemStack template, ItemStack base, ItemStack addition) {
+        return crafted(ask(template, base, addition).recipe());
+    }
+
+    /** Whether one of these recipes takes an item. */
+    public boolean cooks(Class<? extends CookingRecipe<?>> kind, ItemStack item) {
+        return all().stream().anyMatch(recipe -> kind.isInstance(recipe) && kind.cast(recipe).getInputChoice().test(item));
+    }
+
+    private static Crafted ask(ItemStack... grid) {
         return Live.core().recipeCraft(Arrays.stream(grid).map(Stacks::toWire).toList());
+    }
+
+    /** Three items are a smithing table for the core. */
+    private static ItemStack[] checked(ItemStack[] grid) {
+        if (grid.length == 3) {
+            throw new IllegalArgumentException("a grid has 4 or 9 places");
+        }
+        return grid;
     }
 
     /** The recipe with this name, which may be one that nobody else can see, or null for no name. */
@@ -202,7 +220,7 @@ public final class Recipes {
     }
 
     public ItemCraftResult craft(ItemStack[] grid) {
-        Crafted made = ask(grid);
+        Crafted made = ask(checked(grid));
         return Crafting.craft(made.recipe().isEmpty() ? null : Stacks.fromWire(made.result()), grid);
     }
 

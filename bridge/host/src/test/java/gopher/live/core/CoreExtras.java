@@ -45,6 +45,8 @@ public final class CoreExtras {
     private final Map<String, byte[]> structures = new HashMap<>();
     /** Each change of a map since somebody asked last. */
     public final List<Stroke> strokes = new java.util.ArrayList<>();
+    /** What beings, blocks and worlds say to an order from now on. */
+    public final Map<String, Object> answers = new HashMap<>();
     private float rate = 20;
     private boolean frozen;
     private int power;
@@ -264,9 +266,9 @@ public final class CoreExtras {
                     }
                     default -> MemoryCore.readLoc(in);
                 }
-                in.str();
+                String what = in.str();
                 in.bytes();
-                out.bytes(NbtWriter.network(Compound.EMPTY));
+                out.bytes(NbtWriter.network(answers.getOrDefault(what, Compound.EMPTY)));
             }
             case 844 -> {
                 out.bool(true);

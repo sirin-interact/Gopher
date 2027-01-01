@@ -192,8 +192,8 @@ final class Draft {
 
     List<byte[]> packedTiles(int cornerX, int minY, int cornerZ) {
         List<byte[]> list = new ArrayList<>(tiles.size());
-        tiles.forEach((at, tile) -> list.add(NbtWriter.network(tile.with("x", cornerX + (at & 15))
-                .with("y", minY + (at >> 8)).with("z", cornerZ + (at >> 4 & 15)))));
+        tiles.forEach((at, tile) -> list.add(NbtWriter.network(Compound.builder().putAll(tile).put("x", cornerX + (at & 15))
+                .put("y", minY + (at >> 8)).put("z", cornerZ + (at >> 4 & 15)).build())));
         return list;
     }
 
