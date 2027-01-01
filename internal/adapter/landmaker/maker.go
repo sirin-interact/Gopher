@@ -29,12 +29,19 @@ import (
 // the oldest.
 const most = 600
 
+// Archive knows the chunks that are there already.
+type Archive interface {
+	// Ruins names the structures that begin in a chunk, or returns false when it is not there. An error means that nobody here can tell.
+	Ruins(dim key.Key, p geom.ChunkPos) (names []string, saved bool, err error)
+}
+
 // Maker makes the chunks of the worlds of the server. Each world that Go can make has a chunks.Generator of its own; a world
 // that Go cannot make yet, and everything else, goes to other, the generator of the server for the rest.
 type Maker struct {
-	data  *registry.Data
-	other port.Generator
-	log   func(format string, args ...any)
+	data    *registry.Data
+	other   port.Generator
+	log     func(format string, args ...any)
+	archive Archive // nil when nothing is there yet
 
 	mu     sync.RWMutex
 	worlds map[key.Key]*maker
@@ -46,7 +53,9 @@ type Maker struct {
 // maker is what one registered world keeps: its seed and the Land that hands its chunks out.
 type maker struct {
 	seed int64
+	gen  *chunks.Generator
 	land *chunks.Land
+	maps quests
 
 	asked atomic.Int64 // when somebody asked for a chunk last, in nanoseconds
 }
@@ -68,6 +77,9 @@ func New(data *registry.Data, other port.Generator, log func(format string, args
 	}
 	return &Maker{data: data, other: other, log: log, worlds: map[key.Key]*maker{}, idle: 20 * time.Second}
 }
+
+// Keep tells where the chunks are that have been made already. It has to come before the first search.
+func (m *Maker) Keep(a Archive) { m.archive = a }
 
 // Register prepares a world. What the land is made of comes from the settings of the generator of its dimension, which the server
 // writes, and not from the key of the dimension, so that a second world with the terrain of the nether is made as the nether is.
@@ -177,7 +189,7 @@ func (m *Maker) register(k key.Key, o chunks.Options) error {
 		return err
 	}
 	m.mu.Lock()
-	m.worlds[k] = &maker{seed: o.Seed, land: g.NewLand(most)}
+	m.worlds[k] = &maker{seed: o.Seed, gen: g, land: g.NewLand(most)}
 	m.mu.Unlock()
 	return nil
 }
@@ -276,14 +288,25 @@ type seeker interface {
 	Origin(context.Context, *world.Dimension) (geom.ChunkPos, error)
 }
 
-// Locate hands a search to the other generator: nothing near enough when it cannot search.
+// Locate finds a structure or a biome of a world of Go. All others are a search for the other generator: nothing near enough when it cannot search.
 func (m *Maker) Locate(ctx context.Context, d *world.Dimension, s port.Search) (*port.Spot, error) {
+	if w := m.of(d); w != nil {
+		if spot, err := m.locate(ctx, w, d, s); !errors.Is(err, errUnknown) {
+			return spot, err
+		}
+	}
 	return handOver(m.other, func(l port.Locator) (*port.Spot, error) { return l.Locate(ctx, d, s) }, nil, nil)
 }
 
-// Treasure hands a search for structures to the other generator: nothing near enough when it cannot find them.
-func (m *Maker) Treasure(ctx context.Context, d *world.Dimension, w port.Treasure) (*port.Found, error) {
-	return handOver(m.other, func(t port.Treasurer) (*port.Found, error) { return t.Treasure(ctx, d, w) }, nil, nil)
+// Treasure finds the structure that a map leads to, and draws the map, in a world of Go. All others are a question for the other generator: nothing
+// near enough when it cannot find them.
+func (m *Maker) Treasure(ctx context.Context, d *world.Dimension, t port.Treasure) (*port.Found, error) {
+	if w := m.of(d); w != nil {
+		if found, err := m.treasure(ctx, w, d, t); !errors.Is(err, errUnknown) {
+			return found, err
+		}
+	}
+	return handOver(m.other, func(o port.Treasurer) (*port.Found, error) { return o.Treasure(ctx, d, t) }, nil, nil)
 }
 
 // Paint hands a painting to the other generator.
@@ -316,7 +339,12 @@ func (m *Maker) Structure(ctx context.Context, from int32, data []byte) ([]byte,
 	return handOver(m.other, func(r renewer) ([]byte, error) { return r.Structure(ctx, from, data) }, nil, errors.ErrUnsupported)
 }
 
-// Origin hands the place where a world begins to the other generator: that place when it has no other.
+// Origin finds the place where a world of Go begins. All others are a question for the other generator: the middle when it does not know either.
 func (m *Maker) Origin(ctx context.Context, d *world.Dimension) (geom.ChunkPos, error) {
+	if w := m.of(d); w != nil {
+		if x, z, err := w.gen.Origin(); !errors.Is(err, feature.ErrUnsupported) {
+			return geom.ChunkPos{X: x, Z: z}, err
+		}
+	}
 	return handOver(m.other, func(s seeker) (geom.ChunkPos, error) { return s.Origin(ctx, d) }, geom.ChunkPos{}, nil)
 }

@@ -58,6 +58,7 @@ type World struct {
 	legacy   bool
 	material json.RawMessage
 	aquifers json.RawMessage // nothing where the sea is the only water
+	spawn    json.RawMessage // what the climate should be where a new world has its spawn
 }
 
 // noiseSettings is the file of a kind of terrain.
@@ -72,6 +73,7 @@ type noiseSettings struct {
 	} `json:"noise"`
 	Router   map[string]json.RawMessage `json:"noise_router"`
 	SeaLevel int32                      `json:"sea_level"`
+	Spawn    json.RawMessage            `json:"spawn_target"`
 }
 
 const tallest = 4064
@@ -92,7 +94,7 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 	w := &World{
 		Seed: seed, Bottom: s.Noise.Bottom, Top: s.Noise.Bottom + s.Noise.Height, SeaLevel: s.SeaLevel,
 		Builder: density.NewBuilder(density.Config{Seed: seed, Legacy: s.Legacy, Files: files}),
-		files:   files, palette: palette, legacy: s.Legacy, material: s.Material, aquifers: s.Aquifers,
+		files:   files, palette: palette, legacy: s.Legacy, material: s.Material, aquifers: s.Aquifers, spawn: s.Spawn,
 	}
 	for name, to := range map[string]*uint16{"minecraft:air": &w.Air, "minecraft:water": &w.Water, "minecraft:lava": &w.Lava} {
 		if *to, err = w.state(json.RawMessage(`"` + name + `"`)); err != nil {

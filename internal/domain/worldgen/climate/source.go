@@ -16,6 +16,29 @@ type Source interface {
 	At(x, y, z int32) uint16
 }
 
+// Walk returns the At of a source for a search that looks at one cell after the other, which may decide between equally near biomes by the last one.
+func Walk(s Source) func(x, y, z int32) uint16 {
+	if p, ok := s.(*Points); ok {
+		return p.Walk()
+	}
+	return s.At
+}
+
+// Places writes the biomes of cells that are some blocks apart, by the index of the volume. All of them are what At returns.
+func Places(s Source, c *density.Context, v noise.Volume, out []uint16) {
+	if p, ok := s.(*Points); ok {
+		p.Places(c, v, out)
+		return
+	}
+	for x := range v.SX {
+		for z := range v.SZ {
+			for y := range v.SY {
+				out[v.Index(x, y, z)] = s.At((v.X+x*v.DX)>>2, (v.Y+y*v.DY)>>2, (v.Z+z*v.DZ)>>2)
+			}
+		}
+	}
+}
+
 // Around is how many cells beside a chunk are looked up with it. Blocks at its border may have their biome from one of them.
 const Around = 2
 
@@ -59,14 +82,29 @@ func NewOlderPoints(functions [6]*density.Function, precise [6]density.Precise, 
 
 // At finds a cell on its own. Between equally near biomes this may decide otherwise than a whole chunk does.
 func (p *Points) At(x, y, z int32) uint16 {
-	var t [6]int64
+	t := p.climate(x, y, z)
+	return p.Biomes[p.Tree.Find(&t, -1)]
+}
+
+// Walk returns At for a search that looks at one cell after the other. It begins with what it found last, which decides between equally near biomes.
+func (p *Points) Walk() func(x, y, z int32) uint16 {
+	last := -1
+	return func(x, y, z int32) uint16 {
+		t := p.climate(x, y, z)
+		last = p.Tree.Find(&t, last)
+		return p.Biomes[last]
+	}
+}
+
+// climate returns the numbers of a cell.
+func (p *Points) climate(x, y, z int32) (t [6]int64) {
 	for i, f := range p.Functions {
 		v := noise.Volume{X: x << 2, Y: y << 2, Z: z << 2, SX: 1, SY: 1, SZ: 1}
 		one := [1]float32{f.At(v.X, v.Y, v.Z)}
 		p.settle(i, &v, one[:])
 		t[i] = int64(one[0] * 10000)
 	}
-	return p.Biomes[p.Tree.Find(&t, -1)]
+	return t
 }
 
 // rounds is at least twice of what rounding changes in a number of the climate times 10000, of which only the whole part counts.
@@ -141,14 +179,11 @@ func (p *Points) chunk(c *density.Context, of *chunkCells, cx, cz, bottom, tall 
 	return of.biomes
 }
 
-// look looks up one cell after the other: one section of 16 blocks after the other from below, in each by x, then y, then z. A search of the game begins with the find of the one before,
-// which decides between equally near biomes, so the order counts. TestParting has chunks where orders part: this one has no block of 130 chunks of 26.4.1 wrong, and the whole chunk at
-// once with the cells around it 688. It is the same in all versions.
-func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
+// find computes the climate of a volume of cells and finds the nearest point for each of them. Both results have to be given back.
+func (p *Points) find(c *density.Context, v noise.Volume) (s *search, values [6][]float32) {
 	flat := v
 	flat.SY = 1
 	columns := true // only the depth depends on the height
-	var values [6][]float32
 	for i, f := range p.Functions {
 		w := &v
 		if i != depth {
@@ -159,20 +194,35 @@ func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
 		f.Fill(c, *w, values[i])
 		p.settle(i, w, values[i])
 	}
-	s := p.searches.Get().(*search)
+	s = p.searches.Get().(*search)
 	if columns {
 		s.columns(p.Tree, &values, &v)
-	} else {
-		for i, f := range p.Functions {
-			if i != depth {
-				c.Give(values[i])
-				values[i] = c.Take(v.Len())
-				f.Fill(c, v, values[i])
-				p.settle(i, &v, values[i])
-			}
-		}
-		s.cells(p.Tree, &values, &v)
+		return s, values
 	}
+	for i, f := range p.Functions {
+		if i != depth {
+			c.Give(values[i])
+			values[i] = c.Take(v.Len())
+			f.Fill(c, v, values[i])
+			p.settle(i, &v, values[i])
+		}
+	}
+	s.cells(p.Tree, &values, &v)
+	return s, values
+}
+
+func (p *Points) giveBack(c *density.Context, s *search, values *[6][]float32) {
+	p.searches.Put(s)
+	for _, b := range values {
+		c.Give(b)
+	}
+}
+
+// look looks up one cell after the other: one section of 16 blocks after the other from below, in each by x, then y, then z. A search of the game begins with the find of the one before,
+// which decides between equally near biomes, so the order counts. TestParting has chunks where orders part: this one has no block of 130 chunks of 26.4.1 wrong, and the whole chunk at
+// once with the cells around it 688. It is the same in all versions.
+func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
+	s, values := p.find(c, v)
 	last := int32(-1)
 	for from := int32(0); from < v.SY; from += 4 {
 		for x := range v.SX {
@@ -187,10 +237,16 @@ func (p *Points) look(c *density.Context, v noise.Volume, out []uint16) {
 			}
 		}
 	}
-	p.searches.Put(s)
-	for _, b := range values {
-		c.Give(b)
+	p.giveBack(c, s, &values)
+}
+
+// Places writes the biomes of a volume of cells, each as At finds it. The volume counts in blocks.
+func (p *Points) Places(c *density.Context, v noise.Volume, out []uint16) {
+	s, values := p.find(c, v)
+	for i := range out[:v.Len()] {
+		out[i] = p.Biomes[s.found[i].point]
 	}
+	p.giveBack(c, s, &values)
 }
 
 // Fixed is a world with one biome.
