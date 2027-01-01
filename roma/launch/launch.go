@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/sirin-interact/gopher/roma/native"
 	"github.com/sirin-interact/gopher/roma/vm"
@@ -255,6 +256,16 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if c.Trace {
 		m.Trace = func(s string) { fmt.Fprintln(stderr, "#", s) }
+	}
+	if p := os.Getenv("ROMA_TRACE"); p != "" && !c.Trace { // one file for each process, for programs that others start
+		if f, err := os.Create(fmt.Sprintf("%s.%d", p, os.Getpid())); err == nil {
+			var mu sync.Mutex
+			m.Trace = func(s string) {
+				mu.Lock()
+				defer mu.Unlock()
+				fmt.Fprintln(f, s)
+			}
+		}
 	}
 	native.Register(m)
 	go func() {

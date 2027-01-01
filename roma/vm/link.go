@@ -93,14 +93,7 @@ func (t *Thread) TryLoad(l *Loader, name string) *Class {
 	if b == nil {
 		return nil
 	}
-	c := t.Define(l, name, b, DefineOptions{})
-	if c == nil {
-		if d := l.Loaded(name); d != nil { // another thread has defined it meanwhile
-			t.exc = 0
-			return d
-		}
-	}
-	return c
+	return t.Define(l, name, b, DefineOptions{race: true})
 }
 
 func (vm *VM) bootFile(name string) ([]byte, error) {
@@ -209,6 +202,7 @@ type DefineOptions struct {
 	Host   *Class // nest host of a hidden class that is a nest mate
 	Data   Ref
 	Domain Ref
+	race   bool // another thread may do the same, then its class counts
 }
 
 // Define makes a class from the bytes of a file, which it keeps. An empty name accepts any.
@@ -228,7 +222,10 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 		t.Throw("java/lang/NoClassDefFoundError", name+" (wrong name: "+f.Name+")")
 		return nil
 	}
-	if !o.Hidden && l.Loaded(f.Name) != nil {
+	if d := l.Loaded(f.Name); !o.Hidden && d != nil {
+		if o.race {
+			return d
+		}
 		t.duplicate(l, f.Name)
 		return nil
 	}
@@ -301,9 +298,14 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 	if vm.Well.ClassIndex != 0 && !t.mirror(c, o.Domain) {
 		return nil
 	}
-	if !o.Hidden && l.record(f.Name, c) != c {
-		t.duplicate(l, f.Name)
-		return nil
+	if !o.Hidden {
+		if d := l.record(f.Name, c); d != c {
+			if o.race {
+				return d
+			}
+			t.duplicate(l, f.Name)
+			return nil
+		}
 	}
 	return c
 }

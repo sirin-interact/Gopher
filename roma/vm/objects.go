@@ -2,8 +2,11 @@ package vm
 
 import "fmt"
 
-// New allocates an instance. The class is linked. 0 with an OutOfMemoryError when there is no room.
+// New allocates an instance. 0 when an exception is pending.
 func (t *Thread) New(c *Class) Ref {
+	if c.Size == 0 && !t.Link(c) { // native code may be the first that wants one
+		return 0
+	}
 	r := t.VM.Heap.Alloc(&t.Cache, c.Index, c.Size)
 	if r == 0 {
 		r = t.allocSlow(c, c.Size)

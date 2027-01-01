@@ -125,9 +125,9 @@ func (vm *VM) cycle(soft bool) {
 
 	begin = time.Now()
 	vm.StopWorld(nil)
+	vm.Threads(func(t *Thread) { h.Flush(&t.Cache) }) // while marking is on, so that what nobody has used does not stay marked
 	pending := h.FinishMark(workers)
 	vm.deflate(func(r Ref) bool { return !h.Marked(r) })
-	vm.Threads(func(t *Thread) { h.Flush(&t.Cache) })
 	h.StartSweep()
 	c.mu.Lock()
 	c.pending = append(c.pending, pending...)
