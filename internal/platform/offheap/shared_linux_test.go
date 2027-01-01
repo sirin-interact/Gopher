@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,31 @@ func TestTheSystemGetsSharedMemoryBack(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// For a core dump the system would fill every hole, so none of it may be in there, whether it is in use or not.
+func TestSharedMemoryStaysOutOfDumps(t *testing.T) {
+	a := newShared(t, 4, SlabSize)
+	a.Alloc(world.Slot16)
+	about, err := os.ReadFile("/proc/self/smaps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, inside := 0, false
+	for line := range strings.Lines(string(about)) {
+		switch {
+		case strings.Contains(line, "gopher-worlds"):
+			found, inside = found+1, true
+		case inside && strings.HasPrefix(line, "VmFlags:"):
+			inside = false
+			if !slices.Contains(strings.Fields(line), "dd") {
+				t.Errorf("part %d would be dumped: %s", found, line)
+			}
+		}
+	}
+	if found < 3 { // the front, the slab and what has no memory
+		t.Errorf("the arena has only %d parts", found)
 	}
 }
 
