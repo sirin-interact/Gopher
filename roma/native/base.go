@@ -111,7 +111,8 @@ func registerBase(m *vm.VM) {
 			}
 			return 0
 		},
-		"java/lang/ProcessEnvironment.environ()[[B": environ,
+		"java/lang/ProcessEnvironment.environ()[[B":                                                   environ,
+		"jdk/internal/jimage/NativeImageBuffer.getNativeMap(Ljava/lang/String;)Ljava/nio/ByteBuffer;": zero, // the library maps the file itself then
 		"java/util/TimeZone.getSystemTimeZoneID(Ljava/lang/String;)Ljava/lang/String;": func(t *vm.Thread, _ vm.Args) uint64 {
 			if z := zone(); z != "" {
 				return uint64(t.NewString(z))
