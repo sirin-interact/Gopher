@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -74,12 +75,15 @@ func Jar(ctx context.Context, jarPath, mappingPath, outPath string) error {
 		h.classes[c.name] = c
 	}
 	packed := make([]packedClass, len(parsed))
+	// A compressor has much more working space than a typical class. Reuse
+	// that space across this jar, keeping only the output bytes per class.
+	var writers sync.Pool
 	err = work.Each(ctx, runtime.GOMAXPROCS(0), len(parsed), func(i int) error {
 		raw, err := h.rewrite(parsed[i])
 		if err != nil {
 			return fmt.Errorf("%s: %w", parsed[i].name, err)
 		}
-		packed[i], err = pack(names.class(parsed[i].name)+".class", raw)
+		packed[i], err = pack(&writers, names.class(parsed[i].name)+".class", raw)
 		return err
 	})
 	if err != nil {
@@ -103,11 +107,17 @@ func readEntry(f *zip.File) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
-func pack(name string, raw []byte) (packedClass, error) {
+func pack(writers *sync.Pool, name string, raw []byte) (packedClass, error) {
 	var out bytes.Buffer
-	w, err := flate.NewWriter(&out, flate.BestSpeed)
-	if err != nil {
-		return packedClass{}, err
+	w, _ := writers.Get().(*flate.Writer)
+	if w == nil {
+		var err error
+		w, err = flate.NewWriter(&out, flate.BestSpeed)
+		if err != nil {
+			return packedClass{}, err
+		}
+	} else {
+		w.Reset(&out)
 	}
 	if _, err := w.Write(raw); err != nil {
 		return packedClass{}, err
@@ -115,10 +125,16 @@ func pack(name string, raw []byte) (packedClass, error) {
 	if err := w.Close(); err != nil {
 		return packedClass{}, err
 	}
+	writers.Put(w)
 	return packedClass{name, out.Bytes(), len(raw), crc32.ChecksumIEEE(raw)}, nil
 }
 
 func writeJar(outPath string, classes []packedClass, others []*zip.File) (err error) {
+	for i, c := range classes {
+		if i > 0 && classes[i-1].name == c.name {
+			return fmt.Errorf("two classes are called %s", c.name)
+		}
+	}
 	out, err := os.Create(outPath)
 	if err != nil {
 		return err
@@ -136,10 +152,7 @@ func writeJar(outPath string, classes []packedClass, others []*zip.File) (err er
 	if _, err := io.WriteString(w, manifest); err != nil {
 		return err
 	}
-	for i, c := range classes {
-		if i > 0 && classes[i-1].name == c.name {
-			return fmt.Errorf("two classes are called %s", c.name)
-		}
+	for _, c := range classes {
 		w, err := z.CreateRaw(&zip.FileHeader{
 			Name: c.name, Method: zip.Deflate, CRC32: c.crc,
 			CompressedSize64: uint64(len(c.data)), UncompressedSize64: uint64(c.size),
