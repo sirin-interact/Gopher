@@ -726,10 +726,13 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 	}
 	s.unseat(r, rider)
 	at := s.exitOf(r, rider, vehicle)
-	edit(rider, func(b *entity.Body) { b.Pos, b.Vel = at, geom.Vec3{} })
-	r.ents.Moved(rider)
 	if p, ok := rider.Logic.(*Player); ok {
-		p.put = true
+		if s.setsDown(p, at, rider.Body.Rot, OffVehicle); !alive(rider) {
+			return true
+		}
+	} else {
+		edit(rider, func(b *entity.Body) { b.Pos, b.Vel = at, geom.Vec3{} })
+		r.ents.Moved(rider)
 	}
 	s.noise(rider, noise.Dismount)
 	if _, ok := vehicle.Logic.(*Cushion); ok && alive(vehicle) {

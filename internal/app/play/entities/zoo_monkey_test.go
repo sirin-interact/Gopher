@@ -251,6 +251,7 @@ func (h *hoard) holds(e *entity.Entity) *nbt.Compound {
 	c := h.Save(e)
 	c.Delete(passengers)
 	c.Delete(savedLead)
+	c.Delete("weapon") // arrows only remember what has shot them
 	return c
 }
 

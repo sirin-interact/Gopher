@@ -10,11 +10,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
-// Causes of teleports through portals, in the words of the plugin API.
+// Causes of teleports that begin here, in the words of the plugin API.
 const (
 	ThroughNether  = "NETHER_PORTAL"
 	ThroughEnd     = "END_PORTAL"
 	ThroughGateway = "END_GATEWAY"
+	OffVehicle     = "DISMOUNT"
+	OutOfBed       = "EXIT_BED"
 )
 
 // Place is a spot in a level.
@@ -238,7 +240,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		l.Fallen = 0
 	}
 	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Pos != e.Body.Pos || to.Level != s.Level(e)) { // a client may be sent back into its bed
-		s.WakeUp(p)
+		s.getsUp(p, false)
 		p.put = false
 	}
 	if p, ok := e.Logic.(*Player); ok {
@@ -314,6 +316,25 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 		x.Travels()
 	}
 	return e
+}
+
+// setsDown puts a player beside what it got off or out of, unless a listener objects or wants it elsewhere. It stays where it is then.
+func (s *Entities) setsDown(p *Player, at geom.Vec3, rot geom.Rot, cause string) {
+	e, here, was := p.Entity, s.Level(p.Entity), p.Body.Pos
+	to := Place{Level: here, Pos: at, Rot: rot}
+	lets := s.env.Listener.Teleporting(e, &to, cause)
+	switch {
+	case !alive(e) || s.Level(e) != here || e.Body.Pos != was || e.Vehicle != 0 || p.sleeps:
+		return // the listener has sent it somewhere itself
+	case lets && to.Level != here:
+		s.Teleport(e, to, "PLUGIN")
+		return
+	case !lets:
+		to = Place{Pos: was, Rot: e.Body.Rot}
+	}
+	edit(e, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = to.Pos, geom.Vec3{}, to.Rot })
+	s.roomOf(e).ents.Moved(e)
+	p.put = true
 }
 
 const quickest = 50 // blocks per tick in one direction

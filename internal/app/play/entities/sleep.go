@@ -101,7 +101,10 @@ func (s *Entities) lurking(r *room, p *Player, bed geom.BlockPos) (found bool) {
 }
 
 // WakeUp ends the sleep of a player, who then stands beside its bed.
-func (s *Entities) WakeUp(p *Player) {
+func (s *Entities) WakeUp(p *Player) { s.getsUp(p, true) }
+
+// getsUp is WakeUp, for those who do not stay there without a question about the place.
+func (s *Entities) getsUp(p *Player, stays bool) {
 	if !p.sleeps {
 		return
 	}
@@ -125,7 +128,10 @@ func (s *Entities) WakeUp(p *Player) {
 		at, rot = middle(bed.Head), geom.Rot{Yaw: -90}
 		at.Y += squeezed
 	}
+	if stays {
+		s.setsDown(p, at, rot, OutOfBed)
+		return
+	}
 	edit(p.Entity, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = at, geom.Vec3{}, rot })
 	r.ents.Moved(p.Entity)
-	p.put = true
 }
