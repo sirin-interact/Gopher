@@ -361,7 +361,11 @@ func (w *worker) serve(v *Viewer) {
 		}
 	}
 	v.before, v.y = v.area, v.body.Body.Pos.Y
-	w.sounds(v, &l.ahead, v.group.ahead)
+	g := v.group
+	if g != nil && g.pos != tile(v.body.Body.Pos.Chunk()) {
+		g = nil // it was moved after follow
+	}
+	w.sounds(v, &l.ahead, g)
 	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
 	l.active.each(v.area, func(c *cell) {
 		if v.sent.has(c.pos) {
@@ -372,7 +376,7 @@ func (w *worker) serve(v *Viewer) {
 			w.cell(v, c, 0)
 		}
 	})
-	w.sounds(v, &l.nearby, v.group.nearby)
+	w.sounds(v, &l.nearby, g)
 	if own := v.own; own != nil && own.cell != nil {
 		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
 	}

@@ -107,7 +107,8 @@ type rig struct {
 	slots   world.Slots
 	lastID  entity.ID
 	rand    *rand.Rand
-	mute    bool // clients that join say nothing yet
+	mute    bool           // clients that join say nothing yet
+	between func(step int) // runs after each step but the last
 }
 
 func newRig(tb testing.TB, workers int, change func(*Options)) *rig {
@@ -164,9 +165,12 @@ func (r *rig) loadAround(l *tick.Level, radius int32) {
 
 func (r *rig) publish() {
 	r.tick.Number++
-	for _, s := range r.steps {
+	for i, s := range r.steps {
 		if n := s.items(&r.tick); n > 0 {
 			r.pool.Do(n, r.pool.Workers(), s.run)
+		}
+		if r.between != nil && i < len(r.steps)-1 {
+			r.between(i)
 		}
 	}
 	if r.net.left.Load() {
@@ -214,6 +218,21 @@ func (r *rig) leave(c *client) {
 	r.Publisher.Remove(c.Viewer)
 	c.level.Ents.Remove(c.body.ID, entity.Quit)
 	r.clients = slices.DeleteFunc(r.clients, func(o *client) bool { return o == c })
+}
+
+// travel takes a client to another level, or into the same again.
+func (c *client) travel(to *tick.Level) {
+	c.Helper()
+	c.Leave()
+	c.read()
+	if len(c.entities) != 0 {
+		c.Fatalf("%d entities are left after leaving", len(c.entities))
+	}
+	c.reset()
+	c.level.Ents.Remove(c.body.ID, entity.ChangedWorld)
+	c.level, c.body.Dim = to, to.Dim.Key
+	to.Ents.Add(c.body)
+	c.Enter(to)
 }
 
 // settled publishes until nobody waits for chunks.

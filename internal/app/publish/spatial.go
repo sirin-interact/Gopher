@@ -174,9 +174,18 @@ func (l *level) route(m *messages) {
 	}
 }
 
-// Merge the two ordered lists before checking the exact 3D distance.
-func (w *worker) sounds(v *Viewer, m *messages, local []int) {
-	wide := m.wide
+// sounds merges the two ordered lists before checking the exact 3D distance. Without a group it checks everything.
+func (w *worker) sounds(v *Viewer, m *messages, g *viewGroup) {
+	if g == nil {
+		for i := range m.list {
+			w.sound(v, &m.list[i])
+		}
+		return
+	}
+	local, wide := g.nearby, m.wide
+	if m == &v.level.ahead {
+		local = g.ahead
+	}
 	for len(local) > 0 || len(wide) > 0 {
 		var i int
 		if len(wide) == 0 || len(local) > 0 && local[0] < wide[0] {
@@ -184,8 +193,12 @@ func (w *worker) sounds(v *Viewer, m *messages, local []int) {
 		} else {
 			i, wide = wide[0], wide[1:]
 		}
-		if n := &m.list[i]; n.concerns(v.body) {
-			w.out = append(w.out, v.level.sounds[n.from:n.to]...)
-		}
+		w.sound(v, &m.list[i])
+	}
+}
+
+func (w *worker) sound(v *Viewer, n *nearby) {
+	if n.concerns(v.body) {
+		w.out = append(w.out, v.level.sounds[n.from:n.to]...)
 	}
 }

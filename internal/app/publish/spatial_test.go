@@ -285,3 +285,40 @@ func TestNearbyMatchesDistanceInOrder(t *testing.T) {
 		}
 	}
 }
+
+// Plugins call from threads of their own, and the engine lets them between all steps.
+func TestCallsBetweenTheSteps(t *testing.T) {
+	for after := range 2 {
+		r := newRig(t, 2, nil)
+		l, other := r.addLevel(1), r.addLevel(1)
+		r.loadAround(l, 16)
+		r.loadAround(other, 6)
+		a, b := r.join(l, 0, 0, 3), r.join(l, 20, 0, 3)
+		cow := r.spawn(l, cowType, 5, 5)
+		a.Hide(cow.UUID)
+		r.settled()
+		during := func(call func()) {
+			r.between = func(step int) {
+				if step == after {
+					call()
+				}
+			}
+			r.step()
+			r.between = nil
+		}
+		during(func() { a.Show(cow.UUID) })
+		if a.entities[int32(cow.ID)] == nil {
+			t.Errorf("step %d: who was shown is not there", after)
+		}
+		a.other = nil
+		r.Nearby(l, geom.Vec3{X: 180, Y: 64}, 16, 0, &out.Sound{})
+		during(func() { r.moveTo(l, a.body, 180, 0) })
+		if !slices.ContainsFunc(a.other, func(m out.Message) bool { _, ok := m.(*out.Sound); return ok }) {
+			t.Errorf("step %d: a sound at the new place is missing", after)
+		}
+		during(func() { b.travel(other) })
+		r.settled()
+		a.check()
+		b.check()
+	}
+}

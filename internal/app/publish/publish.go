@@ -178,10 +178,6 @@ func (p *Publisher) scan(t *tick.Tick) int {
 	}
 	for _, v := range p.viewers {
 		v.follow()
-		if l := v.level; l != nil {
-			l.review = l.review || v.turned || v.before != v.area
-			l.rising = l.rising || v.y != v.body.Body.Pos.Y
-		}
 	}
 	p.groups = p.groups[:0]
 	for _, l := range p.open {
@@ -209,6 +205,12 @@ func (p *Publisher) collect(*tick.Tick) int {
 const viewersPerItem = 8
 
 func (p *Publisher) prepare(*tick.Tick) int {
+	for _, v := range p.viewers { // not before, because calls of plugins come between the steps, too
+		if l := v.level; l != nil {
+			l.review = l.review || v.turned || v.before != v.area
+			l.rising = l.rising || v.y != v.body.Body.Pos.Y
+		}
+	}
 	for _, l := range p.open {
 		l.index()
 	}
