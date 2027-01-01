@@ -408,6 +408,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Part) == block.Foot {
 		head, foot = other, p
 	}
+	l.waves(c)
 	if !l.bedRule(s, head).bursts {
 		c.By.Sleep(head)
 		return done
@@ -465,10 +466,12 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if !l.grants(l.b.says.anchors, p) {
+		l.waves(c)
 		l.burst(p)
 		return done
 	}
 	if c.By.SetHome(l.Level, p) {
+		l.waves(c)
 		l.sound(p, l.b.sounds.AnchorSet, 1, 1, 0)
 	}
 	return done

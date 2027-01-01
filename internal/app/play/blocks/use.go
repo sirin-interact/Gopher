@@ -869,6 +869,23 @@ func (l *level) strikes(at pos, spark Spark, by Player) {
 	l.soundFrom(source, block.Middle(at), b.sounds.FlintUse, 1, b.rand.Float32()*0.4+0.8, except)
 }
 
+const mealSwings = 775 // first protocol whose clients do not foresee that bone meal works
+
+// waves shows the arm of a player who does something that clients do not foresee. They tell no swing of their own then.
+func (l *level) waves(c *Click) {
+	who := c.By.Body()
+	m := &out.Animation{ID: int32(who.ID), Code: out.SwingMain}
+	if c.Off {
+		m.Code = out.SwingOff
+	}
+	if c.By.Send(m); l.b.armsTold() {
+		l.b.env.Audience.Nearby(l.Level, who.Body.Pos, farther, who.ID, m)
+	}
+}
+
+// armsTold reports whether clients tell each swing of their arms.
+func (b *Blocks) armsTold() bool { return slices.Contains(b.data.Packets["play.serverbound"], "swing") }
+
 func (l *level) useBoneMeal(at pos, c *Click) result {
 	by, several := feeder{c.By, c}, c.Stack.Count > 1
 	defer l.b.hush()()
@@ -877,6 +894,9 @@ func (l *level) useBoneMeal(at pos, c *Click) result {
 	}
 	if !c.spent { // nothing grew this time
 		l.spend(c)
+	}
+	if l.b.data.Version.Protocol >= mealSwings {
+		l.waves(c)
 	}
 	if several && !c.By.Gone() { // the last one makes no noise
 		who := c.By.Body()

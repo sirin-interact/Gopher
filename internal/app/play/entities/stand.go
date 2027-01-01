@@ -507,6 +507,9 @@ func (s *Entities) useStand(p *Player, e *entity.Entity, x *Stand, t Touch) bool
 		p.Inventory.Set(slot, shrunk(st))
 		s.wear(e, &x.Living, gear, st.WithCount(1))
 	}
+	if st.Count > 0 {
+		s.waves(p, slot)
+	}
 	return true
 }
 
