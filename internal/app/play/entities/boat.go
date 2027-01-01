@@ -113,7 +113,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	im := w.space.Immerse(b, w.s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &x.drift, &im, dst)
-	x.alight, x.noticed = x.fire > 0, false
+	x.alight, x.noticed, x.treads = x.fire > 0, false, false
 	if e.Vehicle != 0 { // a minecart carries it
 		b.Vel, x.meets = geom.Vec3{}, false
 		return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
@@ -139,7 +139,9 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if im.Lava > 0 {
 		x.fallen *= lavaCushion
 	}
-	x.meet(w, e, b, !im.EyesWet && !x.steered(w, e))
+	steered := x.steered(w, e)
+	x.meet(w, e, b, !im.EyesWet && !steered)
+	x.treads = !steered && w.treads(b)
 	return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
 }
 
@@ -154,7 +156,7 @@ func (x *Boat) arrive(w *worker, e *entity.Entity, from, again geom.Vec3, dst []
 		s := w.s
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.expel(e) }})
 	}
-	if x.meets || x.noticed {
+	if x.meets || x.noticed || x.treads {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
