@@ -85,10 +85,7 @@ func BenchmarkMineCorridor(b *testing.B) {
 	p := drawnPlanner(b)
 	a := flatArea(p.book.Facts, 200)
 	j := &job{p: p, a: a, r: random.NewXoroshiro(3), box: Box{0, -63, 0, 15, 319, 15}}
-	h := &minePiece{hall: &hall{
-		kind: mineCorridor, box: Box{1, 120, 1, 3, 125, 15}, facing: geom.South,
-		more: []field{{name: "Num", value: int32(4)}, {name: "hr", value: int8(1)}, {name: "sc", value: int8(1)}},
-	}}
+	h := &minePiece{minePart: minePart{kind: mineCorridor, box: Box{1, 120, 1, 3, 122, 20}, way: toSouth, fives: 4, rails: true, webs: true}}
 	b.ReportAllocs()
 	for b.Loop() {
 		h.place(j)
@@ -124,10 +121,7 @@ func TestProcessorsWithoutAllocs(t *testing.T) {
 	}
 	t.Logf("the three processors make %v allocations per run", testing.AllocsPerRun(20, func() { run(ag) }))
 	corridor := func() {
-		h := &minePiece{hall: &hall{
-			kind: mineCorridor, box: Box{1, 120, 1, 3, 125, 15}, facing: geom.South,
-			more: []field{{name: "Num", value: int32(4)}, {name: "hr", value: int8(1)}, {name: "sc", value: int8(1)}},
-		}}
+		h := &minePiece{minePart: minePart{kind: mineCorridor, box: Box{1, 120, 1, 3, 122, 20}, way: toSouth, fives: 4, rails: true, webs: true}}
 		h.place(j)
 		a.Chunks[4].Loose, a.Chunks[4].Ticks = a.Chunks[4].Loose[:0], a.Chunks[4].Ticks[:0]
 	}

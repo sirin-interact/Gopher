@@ -1,8 +1,8 @@
 package building
 
 import (
-	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -15,24 +15,64 @@ import (
 type placer interface{ place(j *job) }
 
 // Place puts what the middle chunk of an area has of its structures there, for one step of the decoration. The structures come in the order
-// of their numbers, each with random numbers of its own.
+// of their numbers, each with random numbers of its own. starts has them by x and z of the chunks where they begin.
 func (p *Planner) Place(a *feature.Area, starts []*Start, step int, w *random.WorldGen, seed int64) {
 	if step >= len(p.steps) {
 		return
 	}
+	var few [32]*Start
 	for number, id := range p.steps[step] {
-		seeded := false
-		for _, s := range starts {
-			if s.ID != id {
-				continue
-			}
-			if !seeded {
+		for i, s := range inTable(starts, id, few[:]) {
+			if i == 0 {
 				w.SetFeatureSeed(seed, int32(number), int32(step))
-				seeded = true
 			}
 			p.put(a, s, w)
 		}
 	}
+}
+
+// inTable returns the starts of one structure in the order in which the chunk of the game goes through them: they lie in a hash table by
+// their chunks and come from its end. Where two mineshafts meet, that decides which of them takes the first random numbers, as 195 chunks
+// told (mine_order2.py); nothing but this table of 32 places, filled by x and then z, has them all in their order. few is a table that is
+// used again.
+func inTable(starts []*Start, id string, few []*Start) []*Start {
+	n := 0
+	for _, s := range starts {
+		if s.ID == id {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	table := few[:32]
+	for n > len(table)/4*3 { // not measured: no chunk had more than 24
+		table = make([]*Start, 2*len(table))
+	}
+	clear(table)
+	last := len(table) - 1
+	for _, s := range starts {
+		if s.ID != id {
+			continue
+		}
+		h := (uint64(uint32(s.X)) | uint64(uint32(s.Z))<<32) * 0x9E3779B97F4A7C15
+		h ^= h >> 32
+		i := int(h^h>>16) & last
+		for table[i] != nil {
+			i = (i + 1) & last
+		}
+		table[i] = s
+	}
+	n = 0
+	for i := last; i >= 0; i-- { // they gather at the end, the first one last, where nothing is overwritten that was not read yet
+		if s := table[i]; s != nil {
+			table[i] = nil
+			table[last-n], n = s, n+1
+		}
+	}
+	l := table[last+1-n:]
+	slices.Reverse(l)
+	return l
 }
 
 func (p *Planner) put(a *feature.Area, s *Start, r random.Source) {
@@ -120,7 +160,7 @@ func (p *Planner) learn() error {
 		}
 		return false
 	})
-	if p.noMines, err = p.biomes(json.RawMessage(`"#minecraft:mineshaft_blocking"`)); err != nil {
+	if err = p.learnMines(); err != nil {
 		return err
 	}
 	reg := p.Data.Reg["minecraft:worldgen/structure"]

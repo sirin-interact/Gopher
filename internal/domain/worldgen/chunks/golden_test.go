@@ -293,6 +293,25 @@ func TestStructures(t *testing.T) {
 // compare makes the areas of a folder that begin with a name, and looks at every block and at what blocks hold.
 func compare(t *testing.T, o chunks.Options, folder, name string) {
 	t.Helper()
+	data(t)
+	areas, _ := filepath.Glob(filepath.Join(where, "out", version, folder, name+"-[0-9].bin"))
+	compareAreas(t, o, areas, func(a string) string {
+		switch {
+		case folder == "p" || folder == "w" || folder == "mine":
+			return strings.TrimSuffix(a, ".bin") + ".txt.gz"
+		case folder == "f" && strings.Contains(name, "-lab_"):
+			lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz")
+			if _, err := os.Stat(lab); err == nil {
+				return lab
+			}
+		}
+		return ""
+	})
+}
+
+// compareAreas does that for files with chunks. thingsOf tells the file with what blocks hold, or nothing for none.
+func compareAreas(t *testing.T, o chunks.Options, areas []string, thingsOf func(area string) string) {
+	t.Helper()
 	d := data(t)
 	g, err := chunks.New(o)
 	if errors.Is(err, feature.ErrUnsupported) && !*strict {
@@ -307,9 +326,11 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 	}
 	var all differences
 	n, changed, count, spent := 0, 0, 0, time.Duration(0)
-	areas, _ := filepath.Glob(filepath.Join(where, "out", version, folder, name+"-[0-9].bin"))
 	for _, a := range areas {
-		file := "out/" + version + "/" + folder + "/" + filepath.Base(a)
+		file, err := filepath.Rel(where, a)
+		if err != nil {
+			t.Fatal(err)
+		}
 		kept := map[[2]int32]things{} // what compareThings looks at, taken before a chunk is gone
 		area := newArea(m, places(t, file))
 		oracle.Each(t, file, func(w *oracle.Chunk) {
@@ -335,7 +356,7 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 			count++
 		})
 		spent += area.spent
-		if file := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" || folder == "w" {
+		if file := thingsOf(a); file != "" {
 			compareThings(t, data(t), file, kept)
 		} else if lab := filepath.Join(where, "out", version, "mf", name+"-things.txt.gz"); folder == "f" && strings.Contains(name, "-lab_") {
 			if _, err := os.Stat(lab); err == nil {
