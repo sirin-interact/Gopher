@@ -267,8 +267,8 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	case d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconHums, 1, 1, 0)
 	}
-	if d.levels > 0 && l.entity(p) == e {
-		l.shine(p, d)
+	if now, ok := e.Data.(*beacon); ok && now.levels > 0 && l.entity(p) == e { // a listener may have given it other effects
+		l.shine(p, now)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -244,6 +245,36 @@ func TestCatalystsWakeUpWhileOthersSpread(t *testing.T) {
 	s.run(3)
 	if !s.l.isVein(s.l.get(p3(12, 1, 2))) && !s.l.isSculk(s.l.get(p3(12, 0, 2))) {
 		t.Errorf("the second catalyst does nothing, there is %s", s.text(p3(12, 1, 2)))
+	}
+}
+
+// Plugins and commands write the data of a catalyst while its charges wander. From then on only those count that they have written.
+func TestWrittenCatalysts(t *testing.T) {
+	d := blocktest.New()
+	d.Blocks[d.ID("minecraft:block", "minecraft:beacon")].Class = "SculkCatalystBlock" // it has no block of this class
+	s, x := rudely(t, d)
+	at := p3(0, 1, 0)
+	s.put(at, "beacon")
+	write := func(charges ...any) {
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("cursors", nbt.NewList(nbt.CompoundKind, charges...)))
+	}
+	written := nbt.NewCompound().Put("pos", []int32{3, 1, 0}).Put("charge", int32(20)).Put("decay_delay", int32(50))
+	dies := func(points int32) { s.b.Dies(s.l.Level, geom.Vec3{X: 2.5, Y: 1, Z: 0.5}, points) }
+	charges := func() []charge { return s.l.dataAt(at).(*catalyst).charges }
+	dies(900)
+	write(written)
+	s.run(10)
+	if c := charges(); len(c) != 1 || c[0].fades != 40 || len(s.l.seething) != 1 {
+		t.Errorf("ten ticks later it has %+v, and %d work", c, len(s.l.seething))
+	}
+	x.once("Blooming", func() { write(written) })
+	dies(7)
+	if c := charges(); len(c) != 2 || c[1].points != 7 {
+		t.Errorf("after a listener has written it has %+v", c)
+	}
+	write()
+	if s.run(1); len(s.l.seething) != 0 {
+		t.Errorf("%d work without a charge", len(s.l.seething))
 	}
 }
 
