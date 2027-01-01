@@ -156,9 +156,12 @@ func villagerVisits(rank int8) goal {
 			return false
 		}
 		w := t.w
-		w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), visitNear, w.s.claimed[homeClaim], false)
-		i := slices.IndexFunc(w.places, func(p places.Place) bool { _, ok := w.s.bedding(w.room, p.At); return ok })
-		x.slumber.visits = i >= 0 && between(middle(w.places[i].At), t.b.Pos) > bedReach*bedReach && t.nears(w.places[i].At, roamPace, visitEnd)
+		var bed [1]places.Place
+		list := w.room.places.Closest(bed[:], blockAt(t.b.Pos), visitNear, w.s.claimed[homeClaim], false, func(p places.Place) bool {
+			_, ok := w.s.bedding(w.room, p.At)
+			return ok
+		})
+		x.slumber.visits = len(list) != 0 && between(middle(list[0].At), t.b.Pos) > bedReach*bedReach && t.nears(list[0].At, roamPace, visitEnd)
 		return x.slumber.visits
 	}, stay: func(t *thought) bool { return t.walking() && t.homeless(t.villager()) }, end: halts}
 }

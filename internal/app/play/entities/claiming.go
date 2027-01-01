@@ -164,31 +164,31 @@ func (s *Entities) vacant(r *room, x *Villager, c claim) bool {
 // seeks lets a villager claim the closest place that it gets to. What it does not get to has to wait until it has tried all others.
 func (t *thought) seeks(x *Villager, c claim) {
 	w, q := t.w, &x.search
-	list := w.room.places.Near(w.places[:0], blockAt(t.b.Pos), claimReach, w.s.claimed[c], true)
-	w.places = list
-	open := func(p places.Place) bool { return !slices.Contains(q.shut[c], p.At) && t.suits(x, c, &p) }
-	i := slices.IndexFunc(list, open)
-	if i < 0 && len(q.shut[c]) > 0 {
-		q.shut[c] = q.shut[c][:0]
-		i = slices.IndexFunc(list, open)
+	var candidates [claimTries]places.Place
+	look := func() []places.Place {
+		return w.room.places.Closest(candidates[:], blockAt(t.b.Pos), claimReach, w.s.claimed[c], true, func(p places.Place) bool {
+			return !slices.Contains(q.shut[c], p.At) && t.suits(x, c, &p)
+		})
 	}
-	if i < 0 {
+	list := look()
+	if len(list) == 0 && len(q.shut[c]) > 0 {
+		q.shut[c] = q.shut[c][:0]
+		list = look()
+	}
+	if len(list) == 0 {
 		q.next[c] = t.e.Age + claimEvery
 		return
 	}
-	for tries := 0; i < len(list) && tries < claimTries; i++ {
-		if !open(list[i]) {
-			continue
-		}
+	for _, p := range list {
 		if !t.mayLook() {
 			return // and goes on with the next one as soon as it may
 		}
-		if tries++; t.arrives(list[i].At, claimNear[c]) {
-			t.plan(deed{do: takesClaim, at: middle(list[i].At), n: float32(c)})
+		if t.arrives(p.At, claimNear[c]) {
+			t.plan(deed{do: takesClaim, at: middle(p.At), n: float32(c)})
 			q.shut[c], q.pause[c], q.next[c] = nil, 0, t.e.Age+claimEvery
 			return
 		}
-		q.shuts(c, list[i].At)
+		q.shuts(c, p.At)
 	}
 	q.pause[c] = min(max(2*q.pause[c], claimEvery), claimPause)
 	q.next[c] = t.e.Age + min(q.pause[c]+t.m.mind.dice.below(claimEvery), claimPause)
@@ -208,15 +208,16 @@ func (t *thought) suits(x *Villager, c claim, p *places.Place) bool {
 
 // arrives reports whether a being could walk to within a few blocks of a place.
 func (t *thought) arrives(at geom.BlockPos, near int32) bool {
-	_, found := t.wayTo(nil, at, near)
+	_, found := t.wayTo(at, near)
 	return found
 }
 
-// wayTo appends the way to within a few blocks of a place, or towards it when there is none.
-func (t *thought) wayTo(dst []geom.BlockPos, at geom.BlockPos, near int32) ([]geom.BlockPos, bool) {
+// wayTo borrows the worker's spare way to look for a route without walking it.
+func (t *thought) wayTo(at geom.BlockPos, near int32) ([]geom.BlockPos, bool) {
 	f := t.w.paths
 	before := f.Looked
-	dst, found := f.Find(dst, t.walker(), f.Surface(blockAt(t.b.Pos)), at, near, claimReach, claimReach*visitsPerBlock)
+	dst, found := f.Find(t.w.spare[:0], t.walker(), f.Surface(blockAt(t.b.Pos)), at, near, claimReach, claimReach*visitsPerBlock)
+	t.w.spare = dst
 	t.w.toll = int32(f.Looked - before) // others who have to wait count with that
 	return dst, found
 }
@@ -224,7 +225,7 @@ func (t *thought) wayTo(dst []geom.BlockPos, at geom.BlockPos, near int32) ([]ge
 // heads lets a villager walk to a place that it has claimed. As long as there is no way it counts the time that it loses.
 func (t *thought) heads(x *Villager, c claim, pace float64) bool {
 	at := x.spot(c).Pos
-	way, found := t.wayTo(nil, at, claimNear[c])
+	way, found := t.wayTo(at, claimNear[c])
 	x.search.astray[c] = !found && between(middle(at), t.b.Pos) <= claimStray*claimStray
 	return len(way) > 0 && t.strolls(middle(way[len(way)-1]), pace)
 }

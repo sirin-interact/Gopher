@@ -3,6 +3,7 @@ package entities
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -149,15 +150,12 @@ func partsWays(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 // cradle looks for a bed for a child. sure is false while the villager may not look for a way.
 func (t *thought) cradle(x *Villager) (at geom.BlockPos, found, sure bool) {
 	w := t.w
-	w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), claimReach, w.s.claimed[homeClaim], true)
-	for i := range w.places {
-		at = w.places[i].At
-		if slices.Contains(x.court.shut, at) || !w.s.cradles(w.room, at) {
-			continue
-		}
-		if len(x.court.shut) >= bedsAsked {
-			break
-		}
+	var beds [bedsAsked]places.Place
+	list := w.room.places.Closest(beds[:max(0, bedsAsked-len(x.court.shut))], blockAt(t.b.Pos), claimReach, w.s.claimed[homeClaim], true, func(p places.Place) bool {
+		return !slices.Contains(x.court.shut, p.At) && w.s.cradles(w.room, p.At)
+	})
+	for _, p := range list {
+		at = p.At
 		if !t.mayLook() {
 			return at, false, false
 		}
