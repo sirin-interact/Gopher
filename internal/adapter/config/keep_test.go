@@ -55,8 +55,8 @@ func TestKeeperWritesTheLastValueAndTriesAgain(t *testing.T) {
 	k.Keep("white-list", "false")
 	k.Keep("white-list", "true")
 	k.Keep("player-idle-timeout", "5")
-	if len(jobs) != 1 {
-		t.Fatalf("%d jobs", len(jobs))
+	if len(jobs) != 1 || k.Changes() != 4 {
+		t.Fatalf("%d jobs for %d changes", len(jobs), k.Changes())
 	}
 	jobs[0]()
 	if again, _ := complete(t, dir, newest); !again.Whitelist || again.IdleTimeout.Minutes() != 5 {
