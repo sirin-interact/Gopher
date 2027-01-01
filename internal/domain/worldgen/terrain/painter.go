@@ -15,10 +15,11 @@ import (
 type painter struct {
 	*Rules
 	x, y, z      int32
-	above, below int32 // blocks of ground from here to the next open place, with this one
-	water        int32 // the height of the water above, or none
-	depth        int32 // of the surface here
-	secondary    float32
+	above, below int32   // blocks of ground from here to the next open place, with this one
+	water        int32   // the height of the water above, or none
+	depth        int32   // of the surface here
+	secondary    float32 // use second
+	hasSecond    bool
 	level        int32 // the preliminary surface
 	until        int32 // the lowest block of the same ground for which the rules say the same
 	steep        bool
@@ -149,9 +150,8 @@ func (p *painter) column(cx, cz, x, z int32, height, level *[256]int32) {
 	if p.floor = p.w.Bottom; !p.sides[0].asks {
 		p.floor = max(p.floor, p.level)
 	}
-	p.secondary = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z))
 	clear(p.slots)
-	p.hasBand = false
+	p.hasBand, p.hasSecond = false, false
 	p.known, p.knownTo = math.MaxInt32, math.MinInt32
 	if p.plain {
 		p.here, p.known, p.knownTo = p.biomes[0], math.MinInt32, math.MaxInt32
@@ -159,6 +159,14 @@ func (p *painter) column(cx, cz, x, z int32, height, level *[256]int32) {
 	for i := range p.veins {
 		p.veins[i].move(x, z)
 	}
+}
+
+// second returns the noise that makes the ground below the surface deeper in some columns. Few rules ask for it.
+func (p *painter) second() float32 {
+	if !p.hasSecond {
+		p.secondary, p.hasSecond = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z)), true
+	}
+	return p.secondary
 }
 
 // paint lays the surface of a chunk. blocks holds stone, fluids and air by y, z and x. height grows where pillars do. biomes holds

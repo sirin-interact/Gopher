@@ -3,6 +3,7 @@ package terrain
 import (
 	"math"
 	"math/bits"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -12,7 +13,7 @@ import (
 // Ground is a chunk before anything grows on it.
 type Ground struct {
 	States []uint16 // by y, z and x from the lowest block of the dimension
-	Biomes []uint16 // of each block, in the same order
+	Biomes []uint16 // of each block, in the same order. Other chunks may have the same slice, so nobody writes to it
 	Plain  bool     // all blocks have the same biome. If it is not set they may have too
 }
 
@@ -24,6 +25,7 @@ type Dimension struct {
 	Carvers func(biome uint16) []*Carver
 
 	rules *Rules
+	plain []atomic.Pointer[[]uint16] // by biome, what all chunks have that have no other one
 }
 
 // NewDimension prepares the rules for the surface. biomes has the names of all biomes by their numbers.
@@ -32,7 +34,19 @@ func (w *World) NewDimension(height int32, source climate.Source, biomes []strin
 	if err != nil {
 		return nil, err
 	}
-	return &Dimension{World: w, Height: height, Source: source, Carvers: carvers, rules: r}, nil
+	return &Dimension{World: w, Height: height, Source: source, Carvers: carvers, rules: r, plain: make([]atomic.Pointer[[]uint16], len(biomes))}, nil
+}
+
+// plainBiomes returns the biomes of a chunk that has only one.
+func (d *Dimension) plainBiomes(b uint16) []uint16 {
+	l := d.plain[b].Load()
+	if l == nil {
+		all := make([]uint16, d.Height<<8)
+		climate.Fill(all, b)
+		l = &all
+		d.plain[b].Store(l)
+	}
+	return *l
 }
 
 // Maker makes one chunk after the other. It belongs to one goroutine at a time.
@@ -72,11 +86,16 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 // Make returns the ground of a chunk. beard is what structures change about it, or nil.
 func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	d := m.d
-	g := &Ground{States: make([]uint16, d.Height<<8), Biomes: make([]uint16, d.Height<<8)}
+	g := &Ground{States: make([]uint16, d.Height<<8)}
 	m.context.Reset()
 	m.context.Beard = beard
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
-	g.Plain = m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
+	if b, one := climate.Plain(d.Height, m.cells); one {
+		g.Biomes, g.Plain = d.plainBiomes(b), true
+	} else {
+		g.Biomes = make([]uint16, d.Height<<8)
+		m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
+	}
 
 	size := int(d.Top-d.Bottom) << 8
 	blocks := g.States[:size]

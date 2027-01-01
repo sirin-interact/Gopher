@@ -23,7 +23,8 @@ func TestSpread(t *testing.T) {
 				}
 			}
 			o := NewZoomer(99)
-			if one := o.Spread(at[0], at[1], bottom, height, cells, out); one != (kinds == 1) {
+			o.Spread(at[0], at[1], bottom, height, cells, out)
+			if b, one := Plain(height, cells); one != (kinds == 1) || one && b != 0 {
 				t.Errorf("%d kinds: one biome is %v", kinds, one)
 			}
 			for i, got := range out {

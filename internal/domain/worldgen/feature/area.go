@@ -31,10 +31,11 @@ const living = 1<<Surface | 1<<Floor | 1<<Blocking | 1<<BlockingNoLeaves
 type Chunk struct {
 	X, Z    int32
 	States  []State  // by y, z and x from the lowest block
-	Biomes  []uint16 // of each block, in the same order
+	Biomes  []uint16 // of each block, in the same order. Other chunks may have the same slice, so nobody writes to it
 	Cubes   []uint16 // the biome of each cube of four blocks for versions that keep no more, by y, z and x, or nil
 	Plain   bool     // all blocks have the same biome. If it is not set they may have too
 	Heights [maps][256]int32
+	Above   int32 // there is only air from this height on when the chunk is measured, or 0 if nobody knows
 	Tiles   []Tile
 	Ticks   []Tick
 	Beings  []*nbt.Compound
@@ -161,8 +162,11 @@ func (a *Facts) measure(c *Chunk, bottom int32, kinds uint8) {
 	for i := range open {
 		open[i] = kinds
 	}
-	left := 256
-	for y := len(c.States)>>8 - 1; y >= 0 && left > 0; y-- {
+	left, top := 256, len(c.States)>>8
+	if c.Above != 0 {
+		top = min(top, int(c.Above-bottom))
+	}
+	for y := top - 1; y >= 0 && left > 0; y-- {
 		layer, height := c.States[y<<8:][:256], bottom+int32(y)+1
 		for x := 0; x < 256; x += 4 {
 			s := layer[x]

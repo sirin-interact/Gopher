@@ -407,7 +407,7 @@ func (c *stoneDepth) holds(p *painter) bool {
 		most += p.depth
 	}
 	if c.secondary != 0 {
-		more := (float64(p.secondary) + 1) / 2 * c.secondary
+		more := (float64(p.second()) + 1) / 2 * c.secondary
 		if p.w.unsure(more, c.secondary*nearNoise) {
 			more = (p.Rules.secondary.Precise(float64(p.x), 0, float64(p.z)) + 1) / 2 * c.secondary
 		}

@@ -112,6 +112,17 @@ func TestMeasureAgainstSlow(t *testing.T) {
 				t.Errorf("round %d, kinds %08b: map %d, column %d is %d, want %d", round, kinds, where, at, fast.Heights[where][at], slow.Heights[where][at])
 			}
 		}
+		// with a height from which on there is only air, as chunks are made
+		full := len(c.States)
+		for full > 256 && c.States[full-1] == f.Air {
+			full--
+		}
+		fast, slow := &Chunk{States: c.States, Above: int32(full-1)>>8 + 1 - 64}, &Chunk{States: c.States}
+		f.measure(fast, -64, 1<<maps-1)
+		slowMeasure(f, slow, -64, 1<<maps-1)
+		if where, at := firstHeight(fast.Heights, slow.Heights); where != -1 {
+			t.Errorf("round %d, air above %d: map %d, column %d is %d, want %d", round, fast.Above, where, at, fast.Heights[where][at], slow.Heights[where][at])
+		}
 		// and the two maps of the ground of Measure itself, at another bottom
 		for _, bottom := range []int32{-64, 0} {
 			fast, slow := &Chunk{States: slices.Clone(c.States), Biomes: slices.Clone(c.Biomes)}, &Chunk{States: slices.Clone(c.States), Biomes: slices.Clone(c.Biomes)}

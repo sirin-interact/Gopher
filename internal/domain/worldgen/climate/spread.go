@@ -15,19 +15,13 @@ type shift struct {
 func NewZoomer(seed int64) Zoomer { return Zoomer{scrambled: Scramble(seed)} }
 
 // Spread does for a whole chunk what Zoom does for one block. cells are those of Source.Cells, out is by y, z and x. Blocks come in groups
-// of 64 that choose between the same eight cells. It reports whether all blocks have the same biome, as far as the cells show that: then
-// nothing has to be chosen.
-func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint16) (one bool) {
-	tall, usual := height>>2, cells[Index(1, 0, 1, height)]
-	fill(out, usual)
-	one = true
-	for x := int32(1); x < wide-1 && one; x++ { // the outermost cells are too far away for any block
-		for _, b := range cells[Index(x, 0, 1, height):Index(x, 0, wide-1, height)] {
-			one = one && b == usual
-		}
-	}
+// of 64 that choose between the same eight cells.
+func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint16) {
+	tall := height >> 2
+	usual, one := Plain(height, cells)
+	Fill(out, usual)
 	if one {
-		return true
+		return
 	}
 	if n := Size(height) + 2*wide*wide; len(o.shifts) != n {
 		o.shifts = make([]shift, n)
@@ -95,11 +89,23 @@ func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint
 			}
 		}
 	}
-	return false
 }
 
-// fill writes the same number everywhere, each time twice as many at once.
-func fill(out []uint16, v uint16) {
+// Plain returns a biome of a chunk and whether all blocks have it, as far as the cells show that. Spread has nothing to choose then.
+func Plain(height int32, cells []uint16) (biome uint16, all bool) {
+	biome = cells[Index(1, 0, 1, height)]
+	for x := int32(1); x < wide-1; x++ { // the outermost cells are too far away for any block
+		for _, b := range cells[Index(x, 0, 1, height):Index(x, 0, wide-1, height)] {
+			if b != biome {
+				return biome, false
+			}
+		}
+	}
+	return biome, true
+}
+
+// Fill writes the same biome everywhere, each time to twice as many blocks at once.
+func Fill(out []uint16, v uint16) {
 	out[0] = v
 	for n := 1; n < len(out); n *= 2 {
 		copy(out[n:], out[:n])
