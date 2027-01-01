@@ -29,7 +29,7 @@ public final class Worlds {
                         NewerSearches.class.getName(), WorldFights.class.getName(), Fluids.class.getName()));
         synthesizer.register(ClassSpec.named(HostChunk.CLASS).extending(HostChunk.class.getName()));
         synthesizer.register(ClassSpec.named(HostChunkSnapshot.CLASS).extending(HostChunkSnapshot.class.getName()));
-        synthesizer.register(ClassSpec.named(HostBlock.CLASS).extending(HostBlock.class.getName()));
+        synthesizer.register(ClassSpec.named(HostBlock.CLASS).extending(HostBlock.class.getName()).traits(OlderBlock.class.getName()));
         synthesizer.register(ClassSpec.named(HostBorder.CLASS).extending(HostBorder.class.getName()));
     }
 
