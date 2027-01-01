@@ -201,3 +201,32 @@ func BenchmarkJigsaws(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkGroundAtJigsaws measures the ground of the chunks in which structures begin, to which the land fits itself.
+func BenchmarkGroundAtJigsaws(b *testing.B) {
+	data(b)
+	for _, id := range []string{"village_plains", "trial_chambers", "ancient_city", "trail_ruins"} {
+		b.Run(id, func(b *testing.B) {
+			o := options(b, "overworld", "bare")
+			o.Structures = setsOf(b, id)
+			g, err := chunks.New(o)
+			if err != nil {
+				b.Fatal(err)
+			}
+			m, err := g.NewMaker()
+			if err != nil {
+				b.Fatal(err)
+			}
+			var at [][2]int32
+			for _, s := range starts["overworld"]() {
+				if s.id == "minecraft:"+id && len(at) < 20 {
+					at = append(at, [2]int32{s.x, s.z})
+					m.Ground(s.x, s.z) // finds the structures around
+				}
+			}
+			for i := 0; b.Loop(); i++ {
+				m.Ground(at[i%len(at)][0], at[i%len(at)][1])
+			}
+		})
+	}
+}

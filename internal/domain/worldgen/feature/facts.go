@@ -26,6 +26,8 @@ type Facts struct {
 	forms forms
 	steps *leafSteps
 	heart *Set // creaking hearts
+
+	carpet *mossCarpet // nil in versions without it
 }
 
 // Set is a set of states.
@@ -58,6 +60,7 @@ func NewFacts(d *registry.Data) (*Facts, error) {
 	f.learnForms()
 	f.steps = f.learnLeaves()
 	f.heart = f.Classes("CreakingHeartBlock")
+	f.carpet = f.learnCarpet()
 	return f, nil
 }
 

@@ -114,10 +114,7 @@ func TestUnfinishedStructuresAreRefused(t *testing.T) {
 	for _, dimension := range []string{"overworld", "nether", "end"} {
 		o := options(t, dimension, "bare")
 		o.Structures = setsOf(t, "")
-		if _, err := chunks.New(o); err != nil {
-			t.Fatalf("%s with everything: %v", dimension, err)
-		}
-		o.Unfinished = false
+		o.Unfinished = false // the other tests open everything
 		_, err := chunks.New(o)
 		refused := false
 		for id := range building.Unfinished() {

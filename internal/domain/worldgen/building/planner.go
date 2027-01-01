@@ -117,10 +117,13 @@ type Planner struct {
 	wettable                    []uint16     // by state: what it becomes when water is put on it
 	soft                        *feature.Set // what structures may replace on their way down
 	falls                       *feature.Set
+	restless                    *feature.Restless
+	sinks                       *feature.Set // what an ocean ruin sinks through: air, all that holds water, and ice
 	rocks                       *feature.Set // where a buried chest comes to rest
 	unsure                      *feature.Set // blocks that fit themselves to their neighbours when the chunk is done
-	noMines                     []bool       // biomes
+	mines                       mineBlocks
 	void                        uint16
+	lot                         int64     // the first number of the seed of the world, which goes into the streams of places
 	looking                     [6]uint16 // chests, by the side to which they look
 	noMarkers, noAir            processor
 	marked, airOnly             []processor // the two above, each as a list of its own
@@ -168,6 +171,7 @@ var layouts = map[string]func(p *Planner, raw json.RawMessage) (layout, error){}
 // NewPlanner reads the sets of structures with these names, in the order in which the game has them.
 func NewPlanner(o Options, sets []string) (*Planner, error) {
 	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}, words: map[string]int32{}, lists: map[string][]processor{}, book: o.Book}
+	p.lot = random.NewLegacy(o.Seed).Long()
 	if err := p.learn(); err != nil {
 		return nil, err
 	}

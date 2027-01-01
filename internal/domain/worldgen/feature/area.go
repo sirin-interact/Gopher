@@ -293,9 +293,13 @@ func (a *Area) Tile(x, y, z int32) *nbt.Compound {
 	return nil
 }
 
-// PutTile gives a block what it holds.
+// PutTile gives a block what it holds, which takes the name of its kind from the block when it has none.
 func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
 	if c := a.chunk(x, z); c != nil {
+		// Files of structures and lists of changes may leave it out. A name that is there stays, as a block may hold what one before it did.
+		if kind := a.Data.Blocks[a.Block(a.Get(x, y, z))].Entity; !data.Has("id") && kind != registry.None {
+			data = data.Copy().Put("id", string(a.Data.Reg["minecraft:block_entity_type"].Key(kind))) // a copy, as it may belong to many
+		}
 		c.dropTile(x, y, z)
 		c.Tiles = append(c.Tiles, Tile{x, y, z, data})
 	}
