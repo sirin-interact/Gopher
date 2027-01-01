@@ -296,10 +296,10 @@ func cells(c *nbt.Compound, atLeast int) (names []string) {
 	return names
 }
 
-// flows reports whether a block has come or gone with water and lava.
+// flows reports whether a block has come or gone with water and lava, or has fallen.
 func flows(from, to string) bool {
 	for _, state := range []string{from, to} {
-		for _, fluid := range []string{"water", "lava", "bubble_column"} {
+		for _, fluid := range []string{"water", "lava", "bubble_column", "sand", "scaffolding"} {
 			if strings.HasPrefix(state, "minecraft:"+fluid) {
 				return true
 			}
@@ -339,7 +339,7 @@ func (c *comparison) chunk(a, b *nbt.Compound, p geom.ChunkPos, where string) {
 				for i, now := range cells(has, atLeast) {
 					if now != old[i] && !flows(old[i], now) {
 						was, _, _ := strings.Cut(old[i], "[")
-						if p.X < 0 || p.X > 27 || p.Z < 0 || p.Z > 7 {
+						if !strings.Contains(where, "overworld") && !strings.HasPrefix(where, "world ") || p.X < 0 || p.X > 14 || p.Z < 0 || p.Z > 5 {
 							was += " outside of the museum"
 						}
 						c.note(changed, name+" "+was, "%s to %s at %d %d %d in %s", old[i], now, p.X*16+int32(i&15), y*16+int64(i>>8), p.Z*16+int32(i>>4&15), where)

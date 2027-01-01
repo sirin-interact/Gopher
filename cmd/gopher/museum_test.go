@@ -201,7 +201,7 @@ func (r *running) asks(lines ...string) (answers []string) {
 	return answers
 }
 
-var refused = regexp.MustCompile(`<--\[HERE]|(?i)unable to|could not|invalid|failed|unknown|not a valid|expected|malformed|unhandled|error|no entity was found`)
+var refused = regexp.MustCompile(`<--\[HERE]|(?i)unable to|could not|invalid|failed|unknown|not loaded|not a valid|expected|malformed|unhandled|error|no entity was found`)
 
 // orders runs commands that have to work.
 func (r *running) orders(lines ...string) {

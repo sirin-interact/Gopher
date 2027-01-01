@@ -201,7 +201,7 @@ public final class Keeper extends JavaPlugin {
                         + " reputations " + villager.getReputations().size());
             }
         }
-        homes.stream().sorted().forEach(line -> say("villager " + line));
+        homes.stream().sorted().forEach(line -> say("world: villager " + line));
     }
 
     @SuppressWarnings("deprecation")
