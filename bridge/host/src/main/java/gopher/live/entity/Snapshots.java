@@ -34,7 +34,11 @@ public final class Snapshots implements EntitySnapshots {
     }
 
     public static byte[] write(Entity entity) {
-        return NbtWriter.file(((HostEntity) entity).saved());
+        return NbtWriter.file(saved(entity));
+    }
+
+    public static Compound saved(Entity entity) {
+        return ((HostEntity) entity).saved();
     }
 
     /** The entity that is described there, at its old place but not in the world yet. */

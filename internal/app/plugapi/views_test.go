@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -137,6 +139,62 @@ func TestWhatBeingsTell(t *testing.T) {
 		}{{cow, "alone", int32(30)}, {cow, "weight", 0.08}, {cow, "gills", int8(0)}, {c.id, "weight", 0.08}, {c.id, "gills", int8(0)}} {
 			if v, err := core.EntityMeta(x.id, x.field); err != nil || v != x.want {
 				t.Errorf("%s of %d is %v, %v, want %v", x.field, x.id, v, err, x.want)
+			}
+		}
+	})
+}
+
+// TestShouldersAndBeds puts an animal on a shoulder of a player, and the player to bed.
+func TestShouldersAndBeds(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		carries := func(what string, want int) {
+			t.Helper()
+			v, err := core.EntityMeta(c.id, "leftShoulder")
+			if c, _ := v.(*nbt.Compound); err != nil || c.Len() != want {
+				t.Errorf("%s: %v, %v", what, v, err)
+			}
+		}
+		carries("nothing", 0)
+		cow := nbt.NewCompound().Put("id", "minecraft:cow").Put("Health", float32(4))
+		if err := core.EntitySetMeta(c.id, "leftShoulder", cow); err != nil {
+			t.Error(err)
+		}
+		carries("a cow", 2)
+		if v, err := core.EntityOrder(c.id, "freeShoulder", int32(1)); err != nil || !nbt.Equal(v, none()) {
+			t.Errorf("the other shoulder is empty: %v, %v", v, err)
+		}
+		v, err := core.EntityOrder(c.id, "freeShoulder", int32(0))
+		id, ok := v.(int32)
+		if err != nil || !ok {
+			t.Fatalf("the cow is %v, %v", v, err)
+		}
+		if info, err := core.EntityInfo(id); err != nil || info.Type != r.typeOf("cow") {
+			t.Errorf("%+v, %v came off the shoulder", info, err)
+		}
+		if health, _ := core.EntityGetNumber(id, uint16(NumHealth)); health != 4 {
+			t.Errorf("its health is %v", health)
+		}
+		carries("nothing any more", 0)
+		r.wantErr("the shoulder of a cow", core.EntitySetMeta(id, "leftShoulder", cow), ErrArgument)
+		if v, err := core.EntityOrder(c.id, "mend", int32(7)); err != nil || v != int32(7) {
+			t.Errorf("nothing to mend: %v, %v", v, err)
+		}
+
+		pos := nbt.NewCompound().Put("pos", []int32{1, 2, 3})
+		_, err = core.EntityOrder(c.id, "lie", pos)
+		r.wantErr("a server without beds", err, ErrUnsupported)
+		for _, want := range []bool{false, true} {
+			r.api.game.Sleep = func(p *entities.Player, bed geom.BlockPos, forced bool) bool {
+				if p.Name != "Steve" || bed != (geom.BlockPos{X: 1, Y: 2, Z: 3}) || forced != want {
+					t.Errorf("%s is sent to %v, forced %v", p.Name, bed, forced)
+				}
+				return forced
+			}
+			if v, err := core.EntityOrder(c.id, "lie", pos.Clone().PutBool("forced", want)); err != nil || v != truth(want) {
+				t.Errorf("sleeps %v, %v, want %v", v, err, want)
 			}
 		}
 	})

@@ -51,23 +51,25 @@ func spoken(doc string) (text.Text, bool) {
 	return text.Text{Value: n.NBT()}, true
 }
 
-// sleep sends a player to bed.
-func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
+// sleep sends a player to bed. A plugin may force it, whatever speaks against that. Then the bed does not become its home. It reports
+// whether the player sleeps.
+func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	l := g.entities.Level(p.Entity)
 	bed, ok := g.blocks.BedAt(l, at)
 	if _, asleep := p.Asleep(); !ok || asleep || p.Dead() {
-		return
+		return false
 	}
 	if bed.Taken {
-		if !g.entities.Rouse(l, bed.Head) {
+		if !forced && !g.entities.Rouse(l, bed.Head) {
 			p.Tell(translated("block.minecraft.bed.occupied"), true)
 		}
-		return
+		return false
 	}
 	how := entities.Sleeps
 	place := g.land(l)
 	dark := place.dark()
 	switch {
+	case forced:
 	case bed.Rule.Sleep == blocks.Never, bed.Rule.Sleep == blocks.InTheDark && !place.sky.open:
 		how = entities.NotHere
 	case bed.Covered:
@@ -75,12 +77,19 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	case !bed.Rule.Sleep.Now(dark):
 		how = entities.NotNow
 	}
-	how = g.entities.GoToBed(p, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}, how)
+	if spot := (entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}); forced {
+		how = g.entities.PutToBed(p, spot)
+	} else {
+		how = g.entities.GoToBed(p, spot, how)
+	}
 	who := g.personOf(p.Entity)
 	if who == nil {
-		return // a plugin has sent the player away
+		return false // a plugin has sent the player away
 	}
-	if bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
+	if forced && how != entities.Sleeps {
+		return false
+	}
+	if !forced && bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
 		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
 	}
 	if how != entities.Sleeps {
@@ -99,18 +108,18 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 		if (g.api == nil || g.api.Restless(p, bed.Head, how, &note)) && note != nil {
 			p.Tell(*note, true)
 		}
-		return
+		return false
 	}
 	g.leaveBed(who) // of another one
 	if now, asleep := p.Asleep(); !who.here || !asleep || now.Head != bed.Head {
-		return
+		return false
 	}
 	own := &berth{l, bed.Head}
 	who.bed = own
 	g.blocks.Occupy(blocks.Place{Level: l, Pos: bed.Head}, true)
 	if who.bed != own { // a plugin that has heard of the block has sent the player away
 		g.blocks.Occupy(blocks.Place{Level: l, Pos: bed.Head}, false)
-		return
+		return false
 	}
 	who.tally.slept(g.now)
 	if bed.Straw {
@@ -120,6 +129,7 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	}
 	g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	g.countSleepers(place)
+	return true
 }
 
 // berth is the bed that a person has taken.

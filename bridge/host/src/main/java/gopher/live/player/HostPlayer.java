@@ -1965,7 +1965,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
-    public void giveExp(int points, boolean mending) {
+    public int applyMending(int points) {
+        return order("mend", points) instanceof Number left ? left.intValue() : points;
+    }
+
+    @Override
+    public void giveExp(int amount, boolean mending) {
+        int points = mending ? applyMending(amount) : amount;
         int now = positive((long) calculateTotalExperiencePoints() + points);
         int level = Levels.reached(now);
         experience(level, (float) (now - Levels.upTo(level)) / Levels.toNext(level),

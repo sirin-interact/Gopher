@@ -229,10 +229,13 @@ final class PlayerEvents {
     }
 
     private static void move(Events.PlayerMove e) {
+        Location from = Wire.location(e.from());
         Location to = Wire.location(e.to());
-        PlayerMoveEvent event = new PlayerMoveEvent(Wire.player(e.p()), Wire.location(e.from()), to);
+        PlayerMoveEvent event = new PlayerMoveEvent(Wire.player(e.p()), from, to);
         if (EventBridge.call(e, event)) {
             moved(to, event.getTo(), e.to(), e::to);
+        } else { // the player goes back to where the event says that it came from
+            moved(from, event.getFrom(), e.from(), e::to);
         }
     }
 
