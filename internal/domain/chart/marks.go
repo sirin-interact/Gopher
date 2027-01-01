@@ -14,6 +14,11 @@ const (
 	turns  = 16
 )
 
+const (
+	nether     key.Key = "minecraft:the_nether"
+	spinsEvery         = 10 // ticks for which pointers in the Nether keep their direction
+)
+
 const markTypes key.Key = "minecraft:map_decoration_type"
 
 // Mark is a sign on a map. X and Y are half pixels from the middle.
@@ -55,6 +60,15 @@ func halves(v float64) int8 {
 	return int8(v*2 + 0.5)
 }
 
+// pointed returns the direction of players and frames. In the Nether that is anywhere, and the same for all of them.
+func (m *Map) pointed(yaw float64, now uint64) uint8 {
+	if m.Dim != nether {
+		return turned(yaw)
+	}
+	v := (now/spinsEvery + 1) * 0x9E3779B97F4A7C15
+	return uint8((v ^ v>>29) * 0xBF58476D1CE4E5B9 >> 60)
+}
+
 // turned rounds an angle in degrees.
 func turned(yaw float64) uint8 {
 	half := 360.0 / turns / 2
@@ -74,7 +88,7 @@ func (m *Map) Place(kind registry.ID, x, z, yaw float64, name any) (Mark, bool) 
 }
 
 // Walker returns the mark of somebody who carries the map. Whoever is not too far away stands at its edge.
-func (m *Map) Walker(s *Signs, at geom.Vec3, yaw float32) (Mark, bool) {
+func (m *Map) Walker(s *Signs, at geom.Vec3, yaw float32, now uint64) (Mark, bool) {
 	x, y := m.spot(at.X, at.Z)
 	kind := s.player
 	switch {
@@ -86,11 +100,11 @@ func (m *Map) Walker(s *Signs, at geom.Vec3, yaw float32) (Mark, bool) {
 	default:
 		return Mark{}, false
 	}
-	return Mark{Type: kind, X: halves(x), Y: halves(y), Turn: turned(float64(yaw))}, kind != registry.None
+	return Mark{Type: kind, X: halves(x), Y: halves(y), Turn: m.pointed(float64(yaw), now)}, kind != registry.None
 }
 
 // Fixed appends the marks of banners and frames.
-func (m *Map) Fixed(s *Signs, dst []Mark) []Mark {
+func (m *Map) Fixed(s *Signs, dst []Mark, now uint64) []Mark {
 	for _, b := range m.Banners {
 		if x, ok := m.Place(s.ID(key.Key("minecraft:banner_"+b.Color)), float64(b.At.X)+0.5, float64(b.At.Z)+0.5, 180, b.Name); ok {
 			dst = append(dst, x)
@@ -101,6 +115,7 @@ func (m *Map) Fixed(s *Signs, dst []Mark) []Mark {
 	}
 	for _, f := range m.Frames {
 		if x, ok := m.Place(s.frame, float64(f.At.X), float64(f.At.Z), float64(f.Turn), nil); ok {
+			x.Turn = m.pointed(float64(f.Turn), now)
 			dst = append(dst, x)
 		}
 	}
