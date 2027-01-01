@@ -384,7 +384,8 @@ type Blocks struct {
 	turn     []entity.ID // buffer
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
-	hot      Frequent    // events somebody waits for
+	survey   survey
+	hot      Frequent // events somebody waits for
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -420,22 +421,24 @@ func New(env Env) (*Blocks, error) {
 	b.portals = world.NewBlockSet(b.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:nether_portal" })
 	b.findAttributes()
 	b.findTags()
-	b.learnRates()
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
+	b.learnRates()
 	b.learnTransforms()
 	b.learnReactions()
 	b.learnSignals()
 	return b, nil
 }
 
-// These values depend on the state and tags alone. Both fire and crops
-// ask for them throughout a neighbourhood for every random or scheduled tick.
+// Neighbourhood searches ask for these values repeatedly. They change
+// only when the block definitions or their tags change.
 type blockRates struct {
 	ignite, burn uint8
 	soil         uint8
+	distance     uint8 // leaves to the nearest log
 	air          bool
+	dam          bool // neither liquid can flow into this dry block
 }
 
 func (b *Blocks) learnRates() {
@@ -444,6 +447,15 @@ func (b *Blocks) learnRates() {
 	for i := range b.rates {
 		s, r := state(i), &b.rates[i]
 		r.air = t.Any(s, registry.Air)
+		r.dam = t.Liquid(s) == block.Dry && t.In(s, b.tags.FluidDams)
+		switch {
+		case t.In(s, b.tags.StopsLeafDecay):
+			r.distance = 0
+		case b.kinds[t.Block(s)].is(leaves):
+			r.distance = uint8(t.Get(s, block.Distance))
+		default:
+			r.distance = farFromLog
+		}
 		if !t.Is(s, block.Waterlogged) {
 			info := &b.data.Blocks[t.Block(s)]
 			r.ignite, r.burn = info.IgniteOdds, info.BurnOdds
@@ -466,6 +478,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (b *Blocks) Renew() {
+	b.survey.clear()
 	b.shapes.Renew()
 	b.findTags()
 	b.learnRates()
@@ -520,18 +533,19 @@ type Engine interface {
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
+	b.survey.flows = make([]flow, min(workers, maxSearches))
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
-	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
-	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
+	e.AddSerial(surveyed{system{"block ticks", b.runBlockTicks}, b, perLevel((*level).surveyBlocks)})
+	e.AddSerial(surveyed{system{"fluid ticks", b.runFluidTicks}, b, perLevel((*level).surveyFluids)})
 	e.AddSerial(system{"digging", b.advanceDigging})
 	e.AddSerial(system{"structures", b.runLays})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
-	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
-	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.RandomTicks, surveyed{system{"random ticks", b.runRandomTicks}, b, (*Blocks).surveyPlants})
+	e.AddCommit(tick.BlockEvents, surveyed{system{"block events", b.runBlockEvents}, b, perLevel((*level).surveyPistons)})
 	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
+	e.AddCommit(tick.BlockEntities, surveyed{system{"block entities", b.runBlockEntities}, b, perLevel((*level).surveyEntities)})
+	e.AddCommit(tick.BlockEntities, surveyed{system{"vibrations", b.runVibrations}, b, perLevel((*level).surveyCharges)})
 }
 
 type system struct {

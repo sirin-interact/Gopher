@@ -8,7 +8,7 @@ import (
 var (
 	inert   = behavior{}
 	plant   = behavior{stands: onGround}
-	crop    = behavior{stands: cropGrows, random: randomCrop, idle: fullyGrown, fertilize: feedCrop}
+	crop    = behavior{stands: cropGrows, random: randomCrop, fieldRead: checkCrop, idle: fullyGrown, fertilize: feedCrop}
 	coral   = behavior{stands: onSturdy, needs: below, place: placeSoaked}
 	living  = behavior{stands: onSturdy, needs: below, place: placeSoaked, placed: placedCoral, shape: shapeCoral, tick: tickCoral}
 	falls   = behavior{placed: placedFalling, shape: shapeFalling, tick: tickFalling}
@@ -136,13 +136,13 @@ var classes = map[string]behavior{
 	"LanternBlock":   lamp,
 	"EndRodBlock":    facing(placeRod),
 	"ScaffoldingBlock": {
-		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, traits: scaffold,
+		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, tickRead: checkScaffold, traits: scaffold,
 	},
 
 	// Soil.
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
-	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, landed: landedFarmland},
+	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, fieldRead: checkWater, landed: landedFarmland},
 	"NyliumBlock":                    {random: randomNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
 	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
@@ -171,7 +171,7 @@ var classes = map[string]behavior{
 	"CarrotBlock":            crop,
 	"PotatoBlock":            crop,
 	"BeetrootBlock":          with(crop, func(b *behavior) { b.random = randomBeetroot }),
-	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fertilize: feedTorchflower},
+	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fieldRead: checkCrop, fertilize: feedTorchflower},
 	"PitcherCropBlock":       {stands: pitcherGrows, shape: shapePitcher, random: randomPitcher, idle: idlePitcher, fertilize: feedPitcher, traits: tall},
 	"NetherWartBlock":        {stands: onGround, random: randomWart, idle: fullyGrown},
 	"StemBlock":              {stands: onGround, random: randomStem, fertilize: feedStem},
@@ -214,7 +214,7 @@ var classes = map[string]behavior{
 	"BaseCoralPlantBlock": coral, "BaseCoralFanBlock": coral, "CoralPlantBlock": living, "CoralFanBlock": living,
 	"BaseCoralWallFanBlock": {place: placeAtWall, stands: onWall, leans: behind, traits: onWallForm},
 	"CoralWallFanBlock":     {place: placeAtWall, stands: onWall, leans: behind, placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: onWallForm},
-	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: reef},
+	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, tickRead: checkCoral, traits: reef},
 
 	// Crystals and spikes.
 	"AmethystClusterBlock": with(cluster, func(b *behavior) { b.struck = struckAmethyst }), "BuddingAmethystBlock": {random: randomAmethyst, struck: struckAmethyst},
@@ -227,7 +227,7 @@ var classes = map[string]behavior{
 	"IceBlock":          {random: randomIce, dug: dugIce},
 	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost, traits: frosted},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
-	"FireBlock":         with(flame, func(b *behavior) { b.tick = tickFire }),
+	"FireBlock":         with(flame, func(b *behavior) { b.tick, b.tickRead = tickFire, checkFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},

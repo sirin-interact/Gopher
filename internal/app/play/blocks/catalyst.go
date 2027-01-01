@@ -355,21 +355,39 @@ func (l *level) veins(p pos) (any bool) {
 // nextSculk finds a place beside a charge that has sculk, preferably one with something left to change.
 func (l *level) nextSculk(p pos) (best pos, found bool) {
 	var around [27]int
+	j := l.plannedAt(p)
 	for _, i := range shuffled(l.b.rand, around[:]) {
-		x, y, z := int32(i%3-1), int32(i/9-1), int32(i/3%3-1)
-		if i == 13 || x != 0 && y != 0 && z != 0 {
+		var at pos
+		var open, hungry bool
+		if j != nil && j.kind == checkSculk {
+			at = sculkAt(p, i)
+			open, hungry = j.value&(1<<i) != 0, j.spots&(1<<i) != 0
+		} else {
+			at, open, hungry = l.sculkStep(p, i)
+		}
+		if !open {
 			continue
 		}
-		at := block.Add(p, x, y, z)
-		s := l.get(at)
-		if !l.isSculk(s) && !l.isVein(s) || !l.open(p, at) {
-			continue
-		}
-		if best, found = at, true; l.isVein(s) && l.hungry(at, s) {
+		if best, found = at, true; hungry {
 			return at, true
 		}
 	}
 	return best, found
+}
+
+func sculkAt(p pos, i int) pos {
+	return block.Add(p, int32(i%3-1), int32(i/9-1), int32(i/3%3-1))
+}
+
+func (l *level) sculkStep(p pos, i int) (at pos, open, hungry bool) {
+	at = sculkAt(p, i)
+	if i == 13 || at.X != p.X && at.Y != p.Y && at.Z != p.Z {
+		return at, false, false
+	}
+	s := l.get(at)
+	vein := l.isVein(s)
+	open = (vein || l.isSculk(s)) && l.open(p, at)
+	return at, open, open && vein && l.hungry(at, s)
 }
 
 // hungry reports whether a vein lies on something that can become sculk.

@@ -36,6 +36,8 @@ type level struct {
 	balked    []pos // pistons that a listener has stopped in this tick
 	bodies    []*entity.Entity
 	tickers   []*ticker
+	turns     turns
+	planned   register
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
@@ -45,6 +47,7 @@ type level struct {
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
+	liquids   [block.Lava + 1]nature
 	views     views
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work
@@ -178,6 +181,9 @@ func (l *level) put(p pos, s state, how change, depth int, bring func()) bool {
 	old, ok := l.world.Set(p, s)
 	if !ok || old == s {
 		return false
+	}
+	if l.planned.len != 0 {
+		l.wrote(p)
 	}
 	l.wakeAt(p)
 	t := l.b.table

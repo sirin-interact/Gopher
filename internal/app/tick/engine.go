@@ -328,6 +328,10 @@ func (e *Engine) runBatch(b *batch, t *Tick) {
 	e.expect(&b.shared)
 	if n := b.sys.Items(t); n > 0 {
 		b.perItem = max(e.fan(n, b.perItem*time.Duration(n), &b.shared, b.run)/time.Duration(n), 1)
+	} else {
+		// A burst of work (for example, a piston event) must not
+		// keep waking workers every tick after it ends.
+		b.shared.workers = 0
 	}
 	if b.settle != nil {
 		b.settle(t)

@@ -70,7 +70,12 @@ func (l *level) fertility(p pos, s state) float32 {
 	return float32(points) / 4
 }
 
-func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
+func (l *level) thrives(p pos, s state) bool {
+	if j := l.surveyed(p, s, checkCrop); j != nil {
+		return l.oneIn(int(j.value))
+	}
+	return l.oneIn(int(25/l.fertility(p, s)) + 1)
+}
 
 func randomCrop(l *level, p pos, s state) {
 	if l.rawLight(p) >= plantLight && l.thrives(p, s) {
@@ -688,17 +693,35 @@ func randomNylium(l *level, p pos, s state) {
 
 const waterReach = 4
 
-func (l *level) watered(p pos) bool {
+func (l *level) waterFor(p pos) (pos, bool) {
 	for y := int32(0); y <= 1; y++ {
 		for x := int32(-waterReach); x <= waterReach; x++ {
 			for z := int32(-waterReach); z <= waterReach; z++ {
-				if l.b.table.Liquid(l.get(block.Add(p, x, y, z))) == block.Water {
-					return true
+				if at := block.Add(p, x, y, z); l.b.table.Liquid(l.get(at)) == block.Water {
+					return at, true
 				}
 			}
 		}
 	}
-	return false
+	return pos{}, false
+}
+
+func (l *level) irrigated(p pos) bool {
+	if i := l.planned.find(p); i >= 0 {
+		j := &l.b.survey.jobs[i]
+		if j.kind == checkWater {
+			// Moistening the preceding plot changes the column. A single
+			// surviving water block still proves this one is in reach.
+			if j.value != 0 && l.b.table.Liquid(l.get(j.water)) == block.Water {
+				return true
+			}
+			if j.value == 0 && l.valid(j) {
+				return false
+			}
+		}
+	}
+	_, ok := l.waterFor(p)
+	return ok
 }
 
 func randomFarmland(l *level, p pos, s state) {
@@ -709,7 +732,7 @@ func randomFarmland(l *level, p pos, s state) {
 	}
 	switch {
 	case every <= 0 || every > 1 && !l.oneIn(int(every)):
-	case l.watered(p) || l.rainsOn(block.Next(p, geom.Up)):
+	case l.irrigated(p) || l.rainsOn(block.Next(p, geom.Up)):
 		if wet < 7 {
 			l.turn(p, s, t.With(s, block.Moisture, 7), Dries, p)
 		}
@@ -908,9 +931,14 @@ func shapeCoral(l *level, p pos, s state, _ face, _ state) state {
 }
 
 func tickCoral(l *level, p pos, s state) {
-	if !l.wetCoral(p, s) {
-		l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
+	if j := l.surveyed(p, s, checkCoral); j != nil {
+		if j.value == 0 {
+			return
+		}
+	} else if l.wetCoral(p, s) {
+		return
 	}
+	l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
 }
 
 // --- vines ----------------------------------------------------------------------------------------------------------

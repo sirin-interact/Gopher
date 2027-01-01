@@ -334,13 +334,7 @@ func shapeLeaves(l *level, p pos, s state, _ face, beside state) state {
 
 // fromLog returns how many leaves lie between a block and the next log.
 func (l *level) fromLog(s state) int {
-	switch {
-	case l.b.table.In(s, l.b.tags.StopsLeafDecay):
-		return 0
-	case l.kind(s).is(leaves):
-		return l.b.table.Get(s, block.Distance)
-	}
-	return farFromLog
+	return int(l.b.rates[s].distance)
 }
 
 const farFromLog = 7
@@ -354,7 +348,9 @@ func (l *level) leafDistance(p pos) int {
 }
 
 func tickLeaves(l *level, p pos, s state) {
-	l.set(p, l.b.table.With(s, block.Distance, l.leafDistance(p)), notify)
+	if to := l.b.table.With(s, block.Distance, l.leafDistance(p)); to != s {
+		l.set(p, to, notify)
+	}
 }
 
 func shapeScaffold(l *level, p pos, s state, _ face, _ state) state {
@@ -364,7 +360,7 @@ func shapeScaffold(l *level, p pos, s state, _ face, _ state) state {
 
 func tickScaffold(l *level, p pos, s state) {
 	t := l.b.table
-	distance := l.scaffoldDistance(p)
+	distance := l.distanceToFoot(p, s)
 	now := t.Put(t.With(s, block.Distance, distance), block.Bottom, distance > 0 && !l.kind(l.get(block.Next(p, geom.Down))).is(scaffold))
 	switch {
 	case distance < scaffoldReach:
