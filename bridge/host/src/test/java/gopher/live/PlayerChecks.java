@@ -1188,7 +1188,7 @@ final class PlayerChecks {
         holds(List.of(Bukkit.getOfflinePlayers()).contains(absent), "listed");
     }
 
-    /** A bed is only named. Without one, Paper names the place where the player will stand. */
+    /** A plugin gets the place where the player would stand, or the block of the bed. There is no such place without a bed, unless it is forced. */
     public static void whereSomebodyComesBack() {
         Player alice = player("Alice");
         Location bed = new Location(world(), 10, 180, 58, 45, 0);
@@ -1196,8 +1196,10 @@ final class PlayerChecks {
         Location stands = new Location(world(), 10.5, 180.1, 58.5, 45, 0);
         same(stands, alice.getRespawnLocation());
         same(stands, alice.getBedSpawnLocation());
+        same(bed, alice.getRespawnLocation(false));
         alice.setRespawnLocation(bed, false);
-        same(bed, alice.getRespawnLocation());
+        same(null, alice.getRespawnLocation());
+        same(bed, alice.getRespawnLocation(false));
         alice.setRespawnLocation(null, true);
         same(null, alice.getRespawnLocation());
     }

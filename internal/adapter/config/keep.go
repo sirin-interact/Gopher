@@ -149,13 +149,19 @@ func overwrite(path, content string) error {
 
 // withProperty changes the last line with this name, which is the one that counts, or adds one.
 func withProperty(content, name, value string) string {
+	line := string(appendProperty(nil, name, value))
+	changed := withLine(content, name, line)
+	// The encoding is guessed from all lines together, so the change may have the others read in another one than before.
+	if text := strings.TrimPrefix(content, "\ufeff"); !utf8.ValidString(text) && (utf8.ValidString(changed) || strings.ContainsFunc(line, func(r rune) bool { return r >= utf8.RuneSelf })) {
+		return withLine(fromLatin1(text), name, line)
+	}
+	return changed
+}
+
+func withLine(content, name, line string) string {
 	end := "\n"
 	if strings.Contains(content, "\r\n") {
 		end = "\r\n"
-	}
-	line := string(appendProperty(nil, name, value))
-	if text := strings.TrimPrefix(content, "\ufeff"); !utf8.ValidString(text) && strings.ContainsFunc(line, func(r rune) bool { return r >= utf8.RuneSelf }) {
-		content = fromLatin1(text) // or the new value would be read like the old ones
 	}
 	from, to := -1, 0
 	for rest := content; rest != ""; {

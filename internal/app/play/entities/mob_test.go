@@ -58,9 +58,11 @@ func (b *lab) put(name string, x, y, z float64) (*entity.Entity, *Mob) {
 	e := b.newMob(kind, geom.Vec3{X: x, Y: y, Z: z})
 	e.Body.Rot, e.Body.HeadYaw = geom.Rot{}, 0
 	e.Next = e.Body
-	b.present(e, e.Logic.(*Mob))
+	m := e.Logic.(*Mob)
+	m.mind.noted = -1 // it strikes back at once, unlike others who have just appeared
+	b.present(e, m)
 	b.enter(e, b.level)
-	return e, e.Logic.(*Mob)
+	return e, m
 }
 
 func (b *lab) hold(p *Player, name string, n int32) {

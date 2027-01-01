@@ -379,7 +379,7 @@ op 331 player.listName(p player, name opt<text>, order i32) free oneway T2;
 op 332 player.clientTime(p player, ticks i64, fixed bool, reset bool) sync T2;
 op 333 player.clientWeather(p player, rain i8) sync T2;
 op 334 player.compass(p player, to Loc) free oneway T2;
-op 335 player.respawnAt(p player) -> opt<Loc> sync pure T2;
+op 335 player.respawnAt(p player, stands bool) -> opt<Loc> sync pure T2;
 op 336 player.stat(p player, kind str, key str) -> i32 sync pure T2;
 op 337 player.dialog(p player, d nbt) free oneway T2;
 op 338 player.border(p player, b opt<Border>) free oneway T2;
@@ -745,7 +745,7 @@ event 20 PlayerDeath main cancel E1 { p player; type i32; by entity; direct enti
 event 21 PlayerCommandPreprocess main cancel E1 { p player; mut line str; }
 event 22 EntityDamage main cancel E1 { id entity; cause str; type i32; by entity; direct entity; block pos; refused bool; crit bool; mut damage f64; mut parts list<f64>; }
 event 23 InventoryOpen main cancel E1 { p player; view i32; mut title opt<text>; }
-event 24 PlayerRespawn main E1 { p player; mut at Loc; bed bool; anchor bool; reason str; }
+event 24 PlayerRespawn main E1 { p player; mut at Loc; bed bool; anchor bool; missing bool; reason str; }
 event 25 PistonMove main cancel E1 { w world; block pos; s state; face u8; extend bool; blocks list<pos>; }
 event 26 EntityExplode main cancel E1 { id entity; at Loc; mut blocks list<pos>; mut yield f32; result u8; }
 event 27 PlayerLogin main E1 { info PlayerInfo; host str; mut result u8; mut kick text; }

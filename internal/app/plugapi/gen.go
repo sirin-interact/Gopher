@@ -1530,7 +1530,7 @@ type Core interface {
 	PlayerClientTime(p int32, ticks int64, fixed bool, reset bool) error                                                         // op 332, sync
 	PlayerClientWeather(p int32, rain int8) error                                                                                // op 333, sync
 	PlayerCompass(p int32, to Loc) error                                                                                         // op 334, free, oneway
-	PlayerRespawnAt(p int32) (*Loc, error)                                                                                       // op 335, sync, pure
+	PlayerRespawnAt(p int32, stands bool) (*Loc, error)                                                                          // op 335, sync, pure
 	PlayerStat(p int32, kind string, key string) (int32, error)                                                                  // op 336, sync, pure
 	PlayerDialog(p int32, d any) error                                                                                           // op 337, free, oneway
 	PlayerBorder(p int32, b *Border) error                                                                                       // op 338, free, oneway
@@ -1945,7 +1945,7 @@ func (Unsupported) PlayerListName(int32, *text.Text, int32) error       { return
 func (Unsupported) PlayerClientTime(int32, int64, bool, bool) error     { return ErrUnsupported }
 func (Unsupported) PlayerClientWeather(int32, int8) error               { return ErrUnsupported }
 func (Unsupported) PlayerCompass(int32, Loc) error                      { return ErrUnsupported }
-func (Unsupported) PlayerRespawnAt(int32) (ret *Loc, err error)         { return ret, ErrUnsupported }
+func (Unsupported) PlayerRespawnAt(int32, bool) (ret *Loc, err error)   { return ret, ErrUnsupported }
 func (Unsupported) PlayerStat(int32, string, string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }

@@ -306,13 +306,13 @@ final class PlayerEvents {
         Location at = Wire.location(e.at());
         PlayerRespawnEvent.RespawnReason reason = Enums.named(PlayerRespawnEvent.RespawnReason.class, e.reason(),
                 PlayerRespawnEvent.RespawnReason.PLUGIN);
-        PlayerRespawnEvent event = new PlayerRespawnEvent(player, at, e.bed(), e.anchor(), false, reason);
+        PlayerRespawnEvent event = new PlayerRespawnEvent(player, at, e.bed(), e.anchor(), e.missing(), reason);
         EventBridge.call(e, event);
         moved(at, event.getRespawnLocation(), e.at(), e::at);
         if (EventBridge.hasListener(PlayerPostRespawnEvent.getHandlerList())) {
             Location chosen = event.getRespawnLocation();
             Live.nextTick(() -> Bukkit.getPluginManager().callEvent(
-                    new PlayerPostRespawnEvent(player, chosen, e.bed(), e.anchor(), false, reason)));
+                    new PlayerPostRespawnEvent(player, chosen, e.bed(), e.anchor(), e.missing(), reason)));
         }
     }
 
@@ -509,7 +509,7 @@ final class PlayerEvents {
         PlayerBedEnterEvent event = new PlayerBedEnterEvent(player, Wire.block(player, e.bed()), BEDS[e.result()], action);
         event.setUseBed(Wire.result(e.use()));
         Bukkit.getPluginManager().callEvent(event);
-        if (event.isCancelled()) {
+        if (event.useBed() == org.bukkit.event.Event.Result.DENY) { // by day the event says that it is cancelled before anybody has touched it
             e.cancelled(true);
         }
         int use = Wire.number(event.useBed());

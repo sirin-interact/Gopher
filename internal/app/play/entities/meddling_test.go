@@ -69,7 +69,7 @@ func TestRewrittenMobsForgetWhatTheyPlanned(t *testing.T) {
 	equal(t, "deeds of the old one", did, 0)
 }
 
-func TestHitsMissTheRewritten(t *testing.T) {
+func TestHitsCountForTheRewritten(t *testing.T) {
 	x := &intruder{}
 	b := newMeadow(t, func(e *Env) { e.Listener = x })
 	e, _ := b.put("zombie", 0.5, 64, 0.5)
@@ -78,9 +78,10 @@ func TestHitsMissTheRewritten(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	equal(t, "hits", b.Hurt(e, b.Damage(Killed), 1000), false)
-	equal(t, "health", LivingOf(e).Health, float32(7))
-	equal(t, "alive", alive(e), true)
+	equal(t, "hits", b.Hurt(e, b.Damage(Killed), 3), true)
+	equal(t, "health", LivingOf(e).Health, float32(4))
+	equal(t, "kills", b.Hurt(e, b.Damage(Killed), 1000), true)
+	equal(t, "is dead", LivingOf(e).Dead(), true)
 }
 
 func TestKilledByTheWayDiesOnce(t *testing.T) {

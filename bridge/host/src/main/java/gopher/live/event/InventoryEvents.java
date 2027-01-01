@@ -145,7 +145,7 @@ final class InventoryEvents {
             InventoryCloseEvent.Reason reason = Enums.named(InventoryCloseEvent.Reason.class, e.reason(),
                     InventoryCloseEvent.Reason.UNKNOWN);
             EventBridge.call(e, new InventoryCloseEvent(player.view(e.view()), reason));
-            if (reason == InventoryCloseEvent.Reason.DISCONNECT && e.view() == HostView.OWN) { // which comes after the quit
+            if (reason == InventoryCloseEvent.Reason.UNLOADED && e.view() == HostView.OWN) { // which comes after the quit
                 PlayerEvents.left(player);
             }
         }
