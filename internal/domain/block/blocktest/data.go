@@ -556,7 +556,7 @@ func addBlocks(d *registry.Data) {
 			if flags&registry.SolidRender != 0 {
 				info.View = info.Collision
 			}
-			if s.form == "slab" || s.form == "stairs" {
+			if slices.Contains([]string{"slab", "stairs", "low15", "snow"}, s.form) {
 				info.Flags |= registry.ShapesLight
 				info.Occlusion = info.Collision
 			}

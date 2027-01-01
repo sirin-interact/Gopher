@@ -183,6 +183,7 @@ func (l *level) column(p pos, s state, way face, most int32) int32 {
 	return n
 }
 
+// randomCane tells the neighbours of each step, so that cane without water falls before it has grown. Cactus and saplings do so, too.
 func randomCane(l *level, p pos, s state) {
 	up := block.Next(p, geom.Up)
 	if !l.air(up) || !l.inside(up) || l.column(p, s, geom.Down, l.settings.Cane) >= l.settings.Cane-1 {
@@ -190,9 +191,9 @@ func randomCane(l *level, p pos, s state) {
 	}
 	t := l.b.table
 	if age := t.Get(s, block.Age); age < t.Most(s, block.Age) {
-		l.set(p, t.With(s, block.Age, age+1), rigid)
+		l.set(p, t.With(s, block.Age, age+1), 0)
 	} else if l.grow(up, l.get(up), t.Default(t.Block(s))) {
-		l.swap(p, s, t.With(s, block.Age, 0), rigid)
+		l.swap(p, s, t.With(s, block.Age, 0), 0)
 	}
 }
 
@@ -213,7 +214,7 @@ func randomCactus(l *level, p pos, s state) {
 		}
 	}
 	if age < t.Most(s, block.Age) {
-		l.swap(p, s, t.With(s, block.Age, age+1), rigid)
+		l.swap(p, s, t.With(s, block.Age, age+1), 0)
 		return
 	}
 	if height >= l.settings.Cactus {
@@ -221,7 +222,7 @@ func randomCactus(l *level, p pos, s state) {
 	}
 	young := t.Default(t.Block(s))
 	if l.grow(up, l.get(up), young) {
-		l.swap(p, s, t.With(s, block.Age, 0), rigid)
+		l.swap(p, s, t.With(s, block.Age, 0), 0)
 		l.tell(up, t.Block(young), p)
 	}
 }
@@ -462,7 +463,7 @@ func (l *level) growSapling(p pos, s state, by Player) result {
 		return refused
 	}
 	for _, c := range changes {
-		l.set(c.Pos, c.State, rigid)
+		l.set(c.Pos, c.State, 0)
 	}
 	return done
 }
@@ -615,7 +616,7 @@ func (l *level) grassLives(p pos) bool {
 	case t.Fluid(above).Amount == 8:
 		return false
 	}
-	return t.Info(above).Dampening < 15
+	return l.lightPasses(above)
 }
 
 func randomGrass(l *level, p pos, s state) {
