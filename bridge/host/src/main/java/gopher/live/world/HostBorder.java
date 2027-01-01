@@ -172,9 +172,8 @@ public abstract class HostBorder implements WorldBorder {
                 && Math.abs(at.getZ() - b.z()) < half;
     }
 
-    /** Whether a part of a box is inside and another one is not. */
-    public boolean crosses(BoundingBox box) {
-        Border b = current();
+    /** Whether a part of a box is inside of a border and another one is not. */
+    public static boolean crosses(Border b, BoundingBox box) {
         double half = b.size() / 2;
         BoundingBox inside = new BoundingBox(
                 b.x() - half, box.getMinY() - 1, b.z() - half, b.x() + half, box.getMaxY() + 1, b.z() + half);
