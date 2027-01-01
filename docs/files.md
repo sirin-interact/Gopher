@@ -17,7 +17,7 @@ Everything that Gopher needs for itself is in `.gopher` in the folder of the ser
 | `backups` | Worlds and settings from before the change to Gopher or to a newer Minecraft | when you do not want to go back |
 | `report.txt` | What the change from another server did | yes |
 | `worlds.json` | Which worlds Gopher has taken over | no |
-| `helper` | Land that is only half made, until the server stops and puts it into the worlds | no |
+| `helper` | Land that is only half made, until the server stops and puts it into the worlds. That of worlds with a generator from a plugin stays here | no |
 | `account-keys.json` | Public keys of Mojang that check signed chat when there is no network | yes |
 | `crash` | Reports about crashes of the server | yes |
 | `profiles` | What `/gopher profile` has written | yes |

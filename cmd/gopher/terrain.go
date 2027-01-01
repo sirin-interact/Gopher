@@ -110,6 +110,7 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 			Dir: info.Root, Folder: h.Folder, Settings: onlyOpen(settings, info.Dimensions), Level: info.Raw,
 			Seeds:   func(dim key.Key) helper.Seeds { return h.lands.seeds(dim, game.WorldName(info.Name, dim)) },
 			Shallow: func(dim key.Key) bool { return !h.lands.orUsual(dim, game.WorldName(info.Name, dim)).BelowZero },
+			Changed: func(dim key.Key) bool { return h.lands.orUsual(dim, game.WorldName(info.Name, dim)).generator != "" },
 		})
 	}
 	if err != nil {
@@ -159,6 +160,7 @@ func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			Dir: h.root.dir, Folder: h.Folder, Settings: settings, Level: h.root.data, Name: w.Key, Kind: w.Kind,
 			Seeds:   func(dim key.Key) helper.Seeds { return h.lands.seeds(dim, w.Name) },
 			Shallow: func(dim key.Key) bool { return !h.lands.orUsual(dim, w.Name).BelowZero },
+			Changed: func(dim key.Key) bool { return w.ByPlugin || h.lands.orUsual(dim, w.Name).generator != "" },
 		})
 	}
 	if err != nil {

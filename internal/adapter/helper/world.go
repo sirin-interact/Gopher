@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -203,15 +204,17 @@ func (h *Helper) describe(w World) (*opened, error) {
 }
 
 // Begun returns the folders with the region files of chunks that are only begun, by the open worlds they belong to. Nobody writes there after
-// Close.
+// Close. Worlds whose chunks somebody changes are not among them: another server would take those steps of a begun chunk for done.
 func (h *Helper) Begun() map[key.Key]string {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	open := maps.Clone(h.places)
+	h.mu.Unlock()
 	all := map[key.Key]string{}
-	for name, w := range h.places {
-		if w.isReady() && w.err == nil && !strings.HasPrefix(string(name), twinPrefix) {
-			all[name] = filepath.Join(w.level, dimensionFolder(w.names[name], h.o.Data.Version.Data), "region")
+	for name, w := range open {
+		if !w.isReady() || w.err != nil || strings.HasPrefix(string(name), twinPrefix) || w.world.Changed != nil && w.world.Changed(name) {
+			continue
 		}
+		all[name] = filepath.Join(w.level, dimensionFolder(w.names[name], h.o.Data.Version.Data), "region")
 	}
 	return all
 }

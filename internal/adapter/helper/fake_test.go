@@ -574,6 +574,9 @@ func TestBegunChunksEndInTheirWorlds(t *testing.T) {
 				must(t, h.Open(w))
 				must(t, h.await(t.Context(), name))
 			}
+			w.Name, w.Changed = "a:three", func(name key.Key) bool { return name == "a:three" }
+			must(t, h.Open(w))
+			must(t, h.await(t.Context(), "a:three"))
 			twin, _, err := h.twin(overworld, nil)
 			must(t, err)
 			must(t, h.await(t.Context(), twin))
@@ -583,7 +586,7 @@ func TestBegunChunksEndInTheirWorlds(t *testing.T) {
 			gone := h.places["a:two"].begun
 			h.Drop("a:two") // whose folder a plugin may be deleting
 			h.ended(gone)
-			for _, name := range []key.Key{overworld, nether, "a:one", "a:two"} {
+			for _, name := range []key.Key{overworld, nether, "a:one", "a:two", "a:three"} {
 				must(t, os.MkdirAll(filepath.Join(folder(name), "region"), 0o755))
 			}
 			must(t, h.Close())
