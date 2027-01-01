@@ -125,6 +125,7 @@ public final class Players {
         HostPlayer previous = byUuid.get(player.getUniqueId());
         if (previous != null) {
             gone(previous.getEntityId());
+            player.field$perm().recalculatePermissions();
         }
         byUuid.put(player.getUniqueId(), player);
         Internals.arriving(player);
@@ -163,6 +164,11 @@ public final class Players {
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
             spellings.remove(player.getName());
             Internals.left(player);
+            player.field$perm().clearPermissions();
+            Guest next = waiting.get(player.getUniqueId());
+            if (next != null) {
+                next.player.field$perm().recalculatePermissions(); // both are the same subscriber
+            }
         }
     }
 
