@@ -133,7 +133,7 @@ func (s *Screen) Retitle(title text.Text) bool {
 // Close ends the open window. The client is told unless another one takes its place: it would put the pointer of the mouse
 // into the middle. Items that would be gone with the window go back to the player. What comes after the player has left falls on the ground.
 func (s *Screen) Close(why Reason) {
-	if s.over = s.over || why == Disconnected; s.over {
+	if s.over {
 		defer s.Inv.Seal()
 	}
 	if s.closing {
@@ -149,6 +149,12 @@ func (s *Screen) Close(why Reason) {
 		s.close(w, why, why != Replaced)
 	}
 	s.release(s.own) // its cursor is in use when a listener set it while the other window opened
+}
+
+// Leave closes the window of a player who leaves. The inventory takes nothing any more, because it is saved next.
+func (s *Screen) Leave() {
+	s.over = true
+	s.Close(Disconnected)
 }
 
 // Closed is called when the client closed a window itself, perhaps before it heard that the server had closed it.

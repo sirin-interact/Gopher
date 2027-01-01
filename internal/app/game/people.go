@@ -160,7 +160,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
 	gone, rides := p.session != nil && p.session.Gone(), nbt.NewCompound()
 	if gone { // before anything is written, because plugins hear of it
-		p.screen.Close(container.Disconnected)
+		p.screen.Leave()
 		p.count(custom, leaves, 1)
 		g.entities.TakeVehicle(p.body, rides)
 		g.writePearls(p, rides, true)
