@@ -104,7 +104,7 @@ func (o ops) PlayerKick(id int32, why text.Text) error {
 	if err != nil {
 		return err
 	}
-	p.Settled(func() { o.api.forPlugin(func() { s.Kick(why) }) })
+	p.Settled(func() { o.api.forPlugin(func() { s.Dismiss(why) }) })
 	return nil
 }
 

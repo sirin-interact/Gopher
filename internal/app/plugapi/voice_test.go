@@ -186,6 +186,9 @@ func TestBarsForgetPlayers(t *testing.T) {
 		_ = core.BarCreate([16]byte{1}, text.Plain("a"), 0, 0, 0)
 		_ = core.BarViewers([16]byte{1}, []int32{c.id}, nil)
 		_ = core.PlayerKick(c.id, text.Plain("bye"))
+	})
+	r.leaves(c)
+	r.do(func() {
 		if n := len(r.api.bars.list[[16]byte{1}].viewers); n != 0 {
 			t.Errorf("%d viewers after everybody left", n)
 		}
