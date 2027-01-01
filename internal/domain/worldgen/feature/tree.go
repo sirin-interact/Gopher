@@ -74,6 +74,7 @@ type grown struct {
 	ordered      [][3]int32
 	trunk        [][3]int32 // the logs without the ground below them
 	sides        [][3]int32 // where a nest could hang
+	crown, wide  int32      // height and radius of the leaves
 }
 
 func (g *grown) clear() {
@@ -165,6 +166,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	}
 	g := &a.grown
 	g.clear()
+	g.crown, g.wide = crown, radius
 	t.trunk.grow(t, a, r, tall, x, y, z)
 	for _, e := range g.ends {
 		t.leaves.grow(t, a, r, tall, e, crown, radius)
@@ -234,10 +236,11 @@ func (t *tree) dirt(a *Area, r random.Source, x, y, z int32) {
 	}
 }
 
-func (t *tree) leave(a *Area, r random.Source, x, y, z int32) {
+// leave puts leaves where something gives way.
+func (t *tree) leave(a *Area, r random.Source, x, y, z int32) bool {
 	b := a.Get(x, y, z)
 	if !t.free.Has(b) {
-		return
+		return false
 	}
 	if s, ok := t.leaf.at(a, r, x, y, z); ok {
 		wet := 0
@@ -250,6 +253,7 @@ func (t *tree) leave(a *Area, r random.Source, x, y, z int32) {
 		a.Set(x, y, z, s)
 		a.grown.leaves = append(a.grown.leaves, [3]int32{x, y, z})
 	}
+	return true
 }
 
 // straightTrunk is one block thick and has leaves at its top.

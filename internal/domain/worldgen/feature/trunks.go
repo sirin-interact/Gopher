@@ -26,6 +26,18 @@ type (
 		bare  int32
 		level ints
 	}
+	// cherryTrunk has one branch, two that go opposite ways, or these and a top of its own.
+	cherryTrunk struct {
+		straightTrunk
+		branches, length, end ints
+		low, high             int32 // where a branch begins, from the top
+	}
+	// poplarTrunk has some short branches where its leaves begin, and four more, as long as the crown is wide, in the middle of them.
+	poplarTrunk struct {
+		straightTrunk
+		branches ints
+		above    int32
+	}
 	// fancyTrunk has one branch for each layer of its crown. All 797 branches of 361 trees were where it puts them.
 	fancyTrunk struct{ straightTrunk }
 )
@@ -151,6 +163,114 @@ func (s *bendingTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z i
 	}
 }
 
+func (s *cherryTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	t.dirt(a, r, x, y-1, z)
+	first := max(height-1+random.Between(r, s.low, s.high), 0)
+	second := max(height-1+random.Between(r, s.low, s.high-1), 0)
+	if second >= first {
+		second++
+	}
+	n := s.branches.draw(r)
+	top := first + 1
+	switch {
+	case n >= 3:
+		top = height
+	case n == 2:
+		top = max(first, second) + 1
+	}
+	for h := range top {
+		t.log(a, r, x, y+h, z)
+	}
+	if n >= 3 {
+		a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + top, z: z})
+	}
+	way := r.IntN(4)
+	s.branch(t, a, r, height, x, y, z, compass[way], first, first < top-1)
+	if n >= 2 {
+		s.branch(t, a, r, height, x, y, z, compass[(way+2)%4], second, second < top-1)
+	}
+}
+
+// branch goes out for a block, or for two below the top of the trunk, and from there out and up by chance until it is at its end.
+func (s *cherryTrunk) branch(t *tree, a *Area, r random.Source, height, x, y, z int32, way [2]int32, from int32, below bool) {
+	end := height - 1 + s.end.draw(r)
+	left := s.length.draw(r)
+	lies, free := uint8(0), int32(1)
+	if way[1] != 0 {
+		lies = 2
+	}
+	if below {
+		left, free = left+1, 2
+	}
+	h := from
+	for range free {
+		x, z, left = x+way[0], z+way[1], left-1
+		t.logAlong(a, r, lies, x, y+h, z)
+	}
+	for left > 0 || h != end {
+		up := end - h
+		if up < 0 {
+			up = -up
+		}
+		if r.Float() < float32(up)/float32(up+left) {
+			if h < end {
+				h++
+			} else {
+				h--
+			}
+			t.logAlong(a, r, 1, x, y+h, z)
+		} else {
+			x, z, left = x+way[0], z+way[1], left-1
+			t.logAlong(a, r, lies, x, y+h, z)
+		}
+	}
+	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + end + 1, z: z})
+}
+
+// poplarSides are the six sides in the order in which they are shuffled.
+var poplarSides = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
+
+func (s *poplarTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
+	t.dirt(a, r, x, y-1, z)
+	low := height - 1 - s.above
+	for h := range height {
+		t.log(a, r, x, y+h, z)
+		sides := poplarSides
+		random.Shuffle(r, sides[:])
+		if h != low {
+			continue
+		}
+		left := s.branches.draw(r)
+		for _, d := range sides {
+			if d[1] == 0 && left > 0 {
+				left--
+				t.logAlong(a, r, axisOf(d), x+d[0], y+h, z+d[2])
+			}
+		}
+	}
+	logs, trunk := len(a.grown.logs), len(a.grown.trunk)
+	if middle := low + a.grown.crown - 3; a.grown.wide > 5 {
+		for _, d := range poplarSides[2:] {
+			for k := range a.grown.wide - 5 {
+				t.logAlong(a, r, axisOf(d), x+d[0]*(k+1), y+middle, z+d[2]*(k+1))
+			}
+		}
+	}
+	a.grown.logs, a.grown.trunk = a.grown.logs[:logs], a.grown.trunk[:trunk] // leaves do not count their way to these
+	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + low, z: z})
+}
+
+// axisOf returns the axis of a side, as logAlong wants it.
+func axisOf(side [3]int32) uint8 {
+	switch {
+	case side[0] != 0:
+		return 0
+	case side[1] != 0:
+		return 1
+	}
+	return 2
+}
+
 // What was measured of fancy trees. Steepness and bare were only narrowed down to 0.3714 to 0.3922 and 0.6 to 0.625: with the one size of
 // such trees that there is, every value between puts the same blocks.
 const (
@@ -226,6 +346,14 @@ func (b *Book) trunk(o, of *object) trunkShape {
 		t = &giantJungleTrunk{giantTrunk{s}}
 	case "bending_trunk_placer":
 		t = &bendingTrunk{s, o.integer("min_height_for_leaves", 1), o.ints("bend_length")}
+	case "cherry_trunk_placer":
+		c := &cherryTrunk{straightTrunk: s, branches: o.ints("branch_count"), length: o.ints("branch_horizontal_length"), end: o.ints("branch_end_offset_from_top")}
+		from := open(o.raw("branch_start_offset_from_top"), "")
+		c.low, c.high = from.integer("min_inclusive"), from.integer("max_inclusive")
+		of.fail(from.end())
+		t = c
+	case "poplar_trunk_placer":
+		t = &poplarTrunk{s, o.ints("branch_amount"), o.integer("trunk_height_above_branches")}
 	case "fancy_trunk_placer":
 		if s.base != 3 || s.a != 11 || s.b != 0 {
 			of.fail(o.unknown("size of fancy trunks"))

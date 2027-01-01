@@ -36,6 +36,14 @@ type (
 	}
 	// newGround is other ground around the trunk, in round patches around each of its lowest blocks.
 	newGround struct{ of provider }
+	// shelves are mushrooms on a trunk: low on two sides next to each other when it stands, and all along both sides when it lies.
+	shelves struct {
+		chance float32
+		ages   [4][2]State // by side and age
+		all    *Set
+		room   *Set    // where one may be: they take the place of leaf litter
+		axis   []uint8 // of logs by state: 0 for x, 1 for y, 2 for z
+	}
 	// sideways is something that stands next to some logs or leaves, such as mushrooms on a log.
 	sideways struct {
 		of     provider
@@ -79,6 +87,25 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 		d = &litter{b.providerOf(o, "block_state_provider"), o.integer("radius", 2), o.integer("height", 1), o.integer("tries", 128)}
 	case "alter_ground":
 		d = &newGround{b.providerOf(o, "provider")}
+	case "shelf_mushroom":
+		m := &shelves{chance: float32(o.number("probability"))}
+		for i, side := range [4]string{"north", "east", "south", "west"} {
+			for age, n := range [2]string{"0", "1"} {
+				m.ages[i][age] = state("minecraft:shelf_mushroom[age=" + n + ",facing=" + side + "]")
+			}
+		}
+		var err error
+		m.all, err = b.Named("shelf_mushroom")
+		o.fail(err)
+		m.room, err = b.Named("air", "cave_air", "void_air", "leaf_litter") // not measured: whether more gives way to them
+		o.fail(err)
+		m.axis = make([]uint8, len(b.Data.States))
+		for s := range m.axis {
+			if v := b.Value(State(s), "axis"); v != "" {
+				m.axis[s] = v[0] - 'x'
+			}
+		}
+		d = m
 	case "attached_to_logs":
 		p := &sideways{of: b.providerOf(o, "block_provider"), chance: float32(o.number("probability"))}
 		for _, side := range o.names("directions") {
@@ -277,6 +304,53 @@ func (d *newGround) patch(a *Area, r random.Source, x, y, z int32) {
 					break
 				}
 			}
+		}
+	}
+}
+
+func (d *shelves) dress(_ *tree, a *Area, r random.Source) {
+	l := a.inOrder(a.grown.trunk)
+	if len(l) == 0 || r.Float() >= d.chance {
+		return
+	}
+	if lies := d.axis[a.Get(l[0][0], l[0][1], l[0][2])]; lies != 1 {
+		d.lying(a, r, l, [2]int{int(lies) / 2, int(lies)/2 + 2})
+		return
+	}
+	way := r.IntN(4)
+	for _, p := range l {
+		if p[1] > l[0][1]+3 {
+			return
+		}
+		for _, side := range [2]int32{way, (way + 1) % 4} {
+			if r.Float() >= 0.25 {
+				continue
+			}
+			x, z := p[0]+compass[side][0], p[2]+compass[side][1]
+			if !d.room.Has(a.Get(x, p[1], z)) || d.all.Has(a.Get(x, p[1]-1, z)) {
+				continue
+			}
+			a.Set(x, p[1], z, d.ages[side][r.IntN(2)])
+			break
+		}
+	}
+}
+
+// lying puts mushrooms on both sides of a log that lies, none next to another and never two on one block of it.
+func (d *shelves) lying(a *Area, r random.Source, l [][3]int32, sides [2]int) {
+	for _, p := range l {
+		had := false
+		for _, side := range sides {
+			if r.Float() >= 0.25 || had {
+				continue
+			}
+			c := compass[side]
+			x, z := p[0]+c[0], p[2]+c[1]
+			if !d.room.Has(a.Get(x, p[1], z)) || d.all.Has(a.Get(x-c[1], p[1], z-c[0])) || d.all.Has(a.Get(x+c[1], p[1], z+c[0])) {
+				continue
+			}
+			a.Set(x, p[1], z, d.ages[side][r.IntN(2)])
+			had = true
 		}
 	}
 }

@@ -48,6 +48,18 @@ type (
 		tall  ints
 		tries int32
 	}
+	// cherryLeaves are a round crown with holes at its corners, from whose lowest layers more leaves hang.
+	cherryLeaves struct {
+		crownSize
+		tall                       ints
+		wideHole, hole, hang, more float32
+	}
+	// poplarLeaves are layers like diamonds, of which two opposite quarters are a block wider, with holes at their edges.
+	poplarLeaves struct {
+		crownSize
+		tall ints
+		hole float32
+	}
 	// fancyLeaves are a ball at the end of each branch.
 	fancyLeaves struct {
 		crownSize
@@ -77,6 +89,11 @@ func (b *Book) foliage(o, of *object) leafShape {
 		l = &jungleLeaves{c, o.integer("height")}
 	case "random_spread_foliage_placer":
 		l = &looseLeaves{c, o.ints("foliage_height"), o.integer("leaf_placement_attempts")}
+	case "cherry_foliage_placer":
+		l = &cherryLeaves{c, o.ints("height"), float32(o.number("wide_bottom_layer_hole_chance")), float32(o.number("corner_hole_chance")),
+			float32(o.number("hanging_leaves_chance")), float32(o.number("hanging_leaves_extension_chance"))}
+	case "poplar_foliage_placer":
+		l = &poplarLeaves{c, o.ints("height"), float32(o.number("side_hole_chance"))}
 	case "fancy_foliage_placer":
 		f := &fancyLeaves{c, o.integer("height")}
 		if f.wide != (constInt{2}) || f.offset != (constInt{4}) || f.tall != 4 {
@@ -274,5 +291,102 @@ func (l *looseLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd
 		y := e.y + r.IntN(height) - r.IntN(height)
 		z := e.z + r.IntN(radius) - r.IntN(radius)
 		t.leave(a, r, x, y, z)
+	}
+}
+
+func (l *cherryLeaves) height(r random.Source, _ int32) int32 { return l.tall.draw(r) }
+
+func (l *cherryLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, height, radius int32) {
+	e.y += l.offset.draw(r)
+	wide := radius + e.more - 1
+	l.row(t, a, r, &e, wide-2, height-3)
+	l.row(t, a, r, &e, wide-1, height-4)
+	for dy := height - 5; dy >= 0; dy-- {
+		l.row(t, a, r, &e, wide, dy)
+	}
+	l.row(t, a, r, &e, wide, -1)
+	l.below(t, a, r, &e, wide, -1)
+	l.row(t, a, r, &e, wide-1, -2)
+	l.below(t, a, r, &e, wide-1, -2)
+}
+
+func (l *cherryLeaves) row(t *tree, a *Area, r random.Source, e *treeEnd, radius, dy int32) {
+	t.layer(a, r, e, e.y+dy, radius, func(dx, dz int32) bool {
+		dx, dz = max(dx, -dx), max(dz, -dz)
+		if dy == -1 && (dx == radius || dz == radius) && r.Float() < l.wideHole {
+			return false
+		}
+		corner := dx == radius && dz == radius
+		if radius > 2 {
+			return !corner && (dx+dz <= radius*2-2 || r.Float() >= l.hole)
+		}
+		return !corner || r.Float() >= l.hole
+	})
+}
+
+// eastFirst are the sides in the order in which leaves hang from them.
+var eastFirst = [4][2]int32{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
+
+// below lets leaves hang from the edges of a layer, one or two blocks deep.
+func (l *cherryLeaves) below(t *tree, a *Area, r random.Source, e *treeEnd, radius, dy int32) {
+	for _, s := range eastFirst {
+		for k := -radius; k < radius; k++ {
+			dx, dz := s[0]*radius+s[1]*k, s[1]*radius-s[0]*k
+			if !t.hasLeaf(a, e.x+dx, e.y+dy, e.z+dz) {
+				continue
+			}
+			if l.one(t, a, r, e, dx, dy-1, dz, l.hang) {
+				l.one(t, a, r, e, dx, dy-2, dz, l.more)
+			}
+		}
+	}
+}
+
+func (l *cherryLeaves) one(t *tree, a *Area, r random.Source, e *treeEnd, dx, dy, dz int32, chance float32) bool {
+	if max(dx, -dx)+max(dy, -dy)+max(dz, -dz) > 7 || r.Float() > chance {
+		return false
+	}
+	return t.leave(a, r, e.x+dx, e.y+dy, e.z+dz)
+}
+
+// hasLeaf reports whether the tree has put leaves at a place.
+func (t *tree) hasLeaf(a *Area, x, y, z int32) bool {
+	g := a.grown.leaves
+	for i := len(g) - 1; i >= 0; i-- {
+		if g[i] == [3]int32{x, y, z} {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *poplarLeaves) height(r random.Source, _ int32) int32 { return l.tall.draw(r) }
+
+func (l *poplarLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, height, radius int32) {
+	e.y += l.offset.draw(r)
+	same := r.Bool() // the quarters where x and z go the same way are the wide ones
+	for dy := height; dy >= 0; dy-- {
+		wide := radius - 1
+		switch {
+		case dy == 0:
+			wide = 2
+		case dy == 1:
+			wide = radius - 2
+		case dy > height-3:
+			wide = radius - 2 - (dy - height + 2)
+		}
+		more := int32(1)
+		if dy >= height-1 {
+			more = 2
+		}
+		t.layer(a, r, &e, e.y+dy, wide, func(dx, dz int32) bool {
+			hole := r.Float() < l.hole
+			limit := wide
+			if dx != 0 && dz != 0 && (dx > 0 == (dz > 0)) == same {
+				limit += more
+			}
+			d := max(dx, -dx) + max(dz, -dz)
+			return d < limit || d == limit && !hole
+		})
 	}
 }
