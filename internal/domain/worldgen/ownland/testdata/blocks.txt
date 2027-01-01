@@ -1,0 +1,265 @@
+# The blocks of the land of our own: name, class, form, properties (the first value is the usual one) and, after an @, what the block holds.
+# The forms are air, full, leaves, plant, fluid, part (stops movement, no side is whole), and falling or ice for full ones of a kind.
+# A property wet stands for waterlogged, and the state with true holds water.
+air Block air
+cave_air Block air
+void_air Block air
+structure_void Block air
+water LiquidBlock fluid level=0..15
+lava LiquidBlock fluid level=0..15
+bedrock Block full
+stone Block full
+granite Block full
+diorite Block full
+andesite Block full
+tuff Block full
+calcite Block full
+smooth_basalt Block full
+deepslate RotatedPillarBlock full axis=y,x,z
+cobblestone Block full
+mossy_cobblestone Block full
+dirt Block full
+coarse_dirt Block full
+rooted_dirt Block full
+podzol SnowyBlock full snowy=false,true
+mycelium MyceliumBlock full snowy=false,true
+grass_block GrassBlock full snowy=false,true
+mud Block full
+muddy_mangrove_roots RotatedPillarBlock full axis=y,x,z
+mangrove_roots MangroveRootsBlock part wet
+clay Block full
+moss_block Block full
+moss_carpet CarpetBlock plant
+pale_moss_block Block full
+pale_moss_carpet MossyCarpetBlock plant bottom=true,false east=none,low,tall north=none,low,tall south=none,low,tall west=none,low,tall
+pale_hanging_moss HangingMossBlock plant tip=true,false
+farmland FarmlandBlock part moisture=0..7
+dirt_path PathBlock part
+sand SandBlock falling
+red_sand SandBlock falling
+gravel GravelBlock falling
+suspicious_sand BrushableBlock falling dusted=0..3 @brushable_block
+suspicious_gravel BrushableBlock falling dusted=0..3 @brushable_block
+sandstone Block full
+chiseled_sandstone Block full
+cut_sandstone Block full
+sandstone_slab SlabBlock part type=bottom,top,double wet
+sandstone_stairs StairBlock part facing=north,south,west,east half=bottom,top shape=straight,inner_left,inner_right,outer_left,outer_right wet
+orange_terracotta Block full
+blue_terracotta Block full
+terracotta Block full
+white_terracotta Block full
+yellow_terracotta Block full
+brown_terracotta Block full
+red_terracotta Block full
+light_gray_terracotta Block full
+coal_ore Block full
+iron_ore Block full
+gold_ore Block full
+copper_ore Block full
+raw_iron_block Block full
+deepslate_iron_ore Block full
+budding_amethyst Block full
+amethyst_block Block full
+amethyst_cluster AmethystClusterBlock plant facing=up,down,north,south,west,east wet
+small_amethyst_bud AmethystClusterBlock plant facing=up,down,north,south,west,east wet
+snow SnowLayerBlock plant layers=1..8
+snow_block Block full
+powder_snow PowderSnowBlock air
+ice IceBlock ice
+packed_ice Block ice
+blue_ice Block ice
+magma_block MagmaBlock full
+obsidian Block full
+netherrack Block full
+soul_sand Block full
+soul_soil Block full
+basalt RotatedPillarBlock full axis=y,x,z
+blackstone Block full
+glowstone Block full
+nether_wart_block Block full
+warped_wart_block Block full
+warped_nylium Block full
+crimson_nylium Block full
+shroomlight Block full
+weeping_vines WeepingVinesBlock plant age=0..25
+weeping_vines_plant WeepingVinesPlantBlock plant
+twisting_vines TwistingVinesBlock plant age=0..25
+twisting_vines_plant TwistingVinesPlantBlock plant
+crimson_stem RotatedPillarBlock full axis=y,x,z
+oak_log RotatedPillarBlock full axis=y,x,z
+oak_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+oak_planks Block full
+oak_fence FenceBlock part east=false,true north=false,true south=false,true wet west=false,true
+oak_slab SlabBlock part type=bottom,top,double wet
+oak_stairs StairBlock part facing=north,south,west,east half=bottom,top shape=straight,inner_left,inner_right,outer_left,outer_right wet
+oak_door DoorBlock part facing=north,south,west,east half=lower,upper hinge=left,right open=false,true powered=false,true
+spruce_log RotatedPillarBlock full axis=y,x,z
+spruce_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+spruce_planks Block full
+spruce_stairs StairBlock part facing=north,south,west,east half=bottom,top shape=straight,inner_left,inner_right,outer_left,outer_right wet
+spruce_fence FenceBlock part east=false,true north=false,true south=false,true wet west=false,true
+birch_log RotatedPillarBlock full axis=y,x,z
+birch_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+jungle_log RotatedPillarBlock full axis=y,x,z
+jungle_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+dark_oak_log RotatedPillarBlock full axis=y,x,z
+dark_oak_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+dark_oak_planks Block full
+dark_oak_fence FenceBlock part east=false,true north=false,true south=false,true wet west=false,true
+mangrove_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+mangrove_propagule MangrovePropaguleBlock plant age=0..4 hanging=false,true stage=0,1 wet
+azalea_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+flowering_azalea_leaves LeavesBlock leaves distance=7,1,2,3,4,5,6 persistent=false,true wet
+creaking_heart CreakingHeartBlock full axis=y,x,z creaking_heart_state=uprooted,dormant,awake natural=false,true
+hanging_roots HangingRootsBlock plant wet
+vine VineBlock plant east=false,true north=false,true south=false,true up=false,true west=false,true
+cocoa CocoaBlock plant age=0..2 facing=north,south,west,east
+bee_nest BeehiveBlock full facing=north,south,west,east honey_level=0..5 @beehive
+leaf_litter LeafLitterBlock plant facing=north,south,west,east segment_amount=1..4
+short_grass TallGrassBlock plant
+fern TallGrassBlock plant
+dead_bush DryVegetationBlock plant
+tall_grass DoublePlantBlock plant half=lower,upper
+large_fern DoublePlantBlock plant half=lower,upper
+sunflower TallFlowerBlock plant half=lower,upper
+dandelion FlowerBlock plant
+poppy FlowerBlock plant
+azure_bluet FlowerBlock plant
+cornflower FlowerBlock plant
+pink_petals FlowerBedBlock plant facing=north,south,west,east flower_amount=1..4
+brown_mushroom MushroomBlock plant
+red_mushroom MushroomBlock plant
+brown_mushroom_block HugeMushroomBlock full down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+red_mushroom_block HugeMushroomBlock full down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+mushroom_stem HugeMushroomBlock full down=true,false east=true,false north=true,false south=true,false up=true,false west=true,false
+shelf_mushroom ShelfMushroomBlock plant facing=north,south,west,east
+cactus CactusBlock part age=0..15
+sugar_cane SugarCaneBlock plant age=0..15
+bamboo BambooStalkBlock part age=0,1 leaves=none,small,large stage=0,1
+bamboo_sapling BambooSaplingBlock plant
+sweet_berry_bush SweetBerryBushBlock plant age=0..3
+azalea AzaleaBlock plant
+flowering_azalea AzaleaBlock plant
+pumpkin PumpkinBlock full
+melon MelonBlock full
+lily_pad LilyPadBlock plant
+seagrass SeagrassBlock wet
+tall_seagrass TallSeagrassBlock wet half=lower,upper
+kelp KelpBlock wet age=0..25
+kelp_plant KelpPlantBlock wet
+sea_pickle SeaPickleBlock plant pickles=1..4 wet
+tube_coral_block CoralBlock full
+fire_coral_block CoralBlock full
+tube_coral CoralPlantBlock plant wet
+tube_coral_fan CoralFanBlock plant wet
+tube_coral_wall_fan CoralWallFanBlock plant facing=north,south,west,east wet
+small_dripleaf SmallDripleafBlock plant facing=north,south,west,east half=lower,upper wet
+big_dripleaf BigDripleafBlock plant facing=north,south,west,east tilt=none,unstable,partial,full wet
+big_dripleaf_stem BigDripleafStemBlock plant facing=north,south,west,east wet
+spore_blossom SporeBlossomBlock plant
+cave_vines CaveVinesBlock plant age=0..25 berries=false,true
+cave_vines_plant CaveVinesPlantBlock plant berries=false,true
+glow_lichen GlowLichenBlock plant down=false,true east=false,true north=false,true south=false,true up=false,true wet west=false,true
+dripstone_block Block full
+pointed_dripstone PointedDripstoneBlock part thickness=tip,tip_merge,frustum,middle,base vertical_direction=up,down wet
+sculk SculkBlock full
+sculk_vein SculkVeinBlock plant down=false,true east=false,true north=false,true south=false,true up=false,true wet west=false,true
+sculk_sensor SculkSensorBlock part power=0..15 sculk_sensor_phase=inactive,active,cooldown wet @sculk_sensor
+sculk_shrieker SculkShriekerBlock part can_summon=false,true shrieking=false,true wet @sculk_shrieker
+sculk_catalyst SculkCatalystBlock full bloom=false,true @sculk_catalyst
+infested_stone InfestedBlock full
+stone_bricks Block full
+cracked_stone_bricks Block full
+mossy_stone_bricks Block full
+chiseled_stone_bricks Block full
+stone_brick_slab SlabBlock part type=bottom,top,double wet
+infested_stone_bricks InfestedBlock full
+stone_brick_stairs StairBlock part facing=north,south,west,east half=bottom,top shape=straight,inner_left,inner_right,outer_left,outer_right wet
+smooth_stone_slab SlabBlock part type=bottom,top,double wet
+cobblestone_stairs StairBlock part facing=north,south,west,east half=bottom,top shape=straight,inner_left,inner_right,outer_left,outer_right wet
+cobblestone_wall WallBlock part east=none,low,tall north=none,low,tall south=none,low,tall up=true,false wet west=none,low,tall
+iron_bars IronBarsBlock part east=false,true north=false,true south=false,true wet west=false,true
+iron_door DoorBlock part facing=north,south,west,east half=lower,upper hinge=left,right open=false,true powered=false,true
+stone_button ButtonBlock plant face=wall,floor,ceiling facing=north,south,west,east powered=false,true
+lever LeverBlock plant face=wall,floor,ceiling facing=north,south,west,east powered=false,true
+tripwire TripWireBlock plant attached=false,true disarmed=false,true east=false,true north=false,true powered=false,true south=false,true west=false,true
+tripwire_hook TripWireHookBlock plant attached=false,true facing=north,south,west,east powered=false,true
+redstone_wire RedStoneWireBlock plant east=none,side,up north=none,side,up power=0..15 south=none,side,up west=none,side,up
+repeater RepeaterBlock part delay=1..4 facing=north,south,west,east locked=false,true powered=false,true
+sticky_piston PistonBaseBlock full extended=false,true facing=north,east,south,west,up,down
+dispenser DispenserBlock full facing=north,east,south,west,up,down triggered=false,true @dispenser
+stone_pressure_plate PressurePlateBlock plant powered=false,true
+tnt TntBlock full unstable=false,true
+bookshelf Block full
+cobweb WebBlock plant
+ladder LadderBlock part facing=north,south,west,east wet
+rail RailBlock plant shape=north_south,east_west,ascending_east,ascending_west,ascending_north,ascending_south,south_east,south_west,north_west,north_east wet
+torch TorchBlock plant
+wall_torch WallTorchBlock plant facing=north,south,west,east
+iron_chain ChainBlock part axis=y,x,z wet
+spawner SpawnerBlock part @mob_spawner
+chest ChestBlock part facing=north,south,west,east type=single,left,right wet @chest
+end_portal_frame EndPortalFrameBlock part eye=false,true facing=north,south,west,east
+end_portal EndPortalBlock plant @end_portal
+crafting_table CraftingTableBlock full
+cauldron CauldronBlock part
+potted_red_mushroom FlowerPotBlock part
+nether_bricks Block full
+nether_brick_fence FenceBlock part east=false,true north=false,true south=false,true wet west=false,true
+nether_brick_stairs StairBlock part facing=north,south,west,east half=bottom,top shape=straight,inner_left,inner_right,outer_left,outer_right wet
+nether_wart NetherWartBlock plant age=0..3
+prismarine Block full
+prismarine_bricks Block full
+dark_prismarine Block full
+sea_lantern Block full
+wet_sponge Block full
+gold_block Block full
+dried_ghast DriedGhastBlock part facing=north,south,west,east hydration=0..3 wet
+jigsaw JigsawBlock full orientation=north_up,down_east,down_north,down_south,down_west,up_east,up_north,up_south,up_west,west_up,east_up,south_up @jigsaw
+structure_block StructureBlock full mode=load,save,corner,data @structure_block
+glass Block part
+end_stone Block full
+chorus_plant ChorusPlantBlock part down=false,true east=false,true north=false,true south=false,true up=false,true west=false,true
+chorus_flower ChorusFlowerBlock part age=0..5
+end_gateway EndGatewayBlock plant @end_gateway
+
+#dirt dirt grass_block podzol coarse_dirt mycelium rooted_dirt moss_block pale_moss_block mud muddy_mangrove_roots
+#sand sand red_sand suspicious_sand
+#leaves oak_leaves spruce_leaves birch_leaves jungle_leaves dark_oak_leaves mangrove_leaves azalea_leaves flowering_azalea_leaves
+#logs oak_log spruce_log birch_log jungle_log dark_oak_log crimson_stem
+#wooden_fences oak_fence spruce_fence dark_oak_fence
+#snow snow snow_block powder_snow
+#mushroom_grow_block mycelium podzol crimson_nylium warped_nylium
+#base_stone_overworld stone granite diorite andesite tuff deepslate
+#stone_ore_replaceables stone granite diorite andesite
+#deepslate_ore_replaceables deepslate tuff
+#features_cannot_replace bedrock spawner chest end_portal_frame
+#lava_pool_stone_cannot_replace bedrock spawner chest end_portal_frame oak_leaves oak_log
+#geode_invalid_blocks bedrock water lava ice packed_ice blue_ice
+#sculk_replaceable stone granite diorite andesite tuff deepslate dirt grass_block gravel sand calcite dripstone_block
+#sculk_replaceable_world_gen stone granite diorite andesite tuff deepslate dirt grass_block gravel sand calcite dripstone_block copper_ore
+#sculk_growth_inhibitors sculk_sensor sculk_shrieker
+#replaceable_by_trees oak_leaves spruce_leaves birch_leaves jungle_leaves dark_oak_leaves short_grass fern tall_grass large_fern vine water snow leaf_litter glow_lichen
+#moss_replaceable stone granite diorite andesite tuff deepslate dirt grass_block podzol coarse_dirt rooted_dirt mycelium cave_vines cave_vines_plant
+#corals tube_coral tube_coral_fan
+#coral_blocks tube_coral_block fire_coral_block
+#wall_corals tube_coral_wall_fan
+#replaceable air cave_air void_air water lava short_grass fern tall_grass large_fern dead_bush vine snow leaf_litter glow_lichen seagrass hanging_roots
+#replaceable_by_mushrooms oak_leaves spruce_leaves short_grass fern tall_grass vine snow leaf_litter
+#supports_bamboo dirt grass_block podzol mud moss_block sand gravel bamboo bamboo_sapling
+#supports_small_dripleaf clay moss_block
+#supports_big_dripleaf clay moss_block grass_block dirt
+#supports_cactus sand red_sand suspicious_sand
+#supports_dry_vegetation sand red_sand dirt grass_block terracotta
+#supports_cocoa jungle_log
+#supports_sugar_cane sand red_sand dirt grass_block mud
+#beneath_bamboo_podzol_replaceable dirt grass_block
+#nylium crimson_nylium warped_nylium
+#ice ice packed_ice blue_ice
+#dripstone_replaceable_blocks stone granite diorite andesite tuff deepslate
+#stairs oak_stairs spruce_stairs stone_brick_stairs cobblestone_stairs sandstone_stairs nether_brick_stairs
+#slabs oak_slab sandstone_slab smooth_stone_slab stone_brick_slab
+#walls cobblestone_wall
+#cannot_support_snow_layer ice packed_ice blue_ice
+#enables_bubble_column_push_up soul_sand
