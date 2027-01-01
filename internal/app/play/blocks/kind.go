@@ -150,9 +150,10 @@ func (s sides) has(f face) bool { return s == 0 || s>>f&1 != 0 }
 const everyDoor = sides(1<<(geom.East+1) - 1)
 
 const (
-	below = sides(1 << geom.Down)
-	above = sides(1 << geom.Up)
-	flat  = sides(1<<geom.North | 1<<geom.South | 1<<geom.West | 1<<geom.East)
+	below   = sides(1 << geom.Down)
+	above   = sides(1 << geom.Up)
+	flat    = sides(1<<geom.North | 1<<geom.South | 1<<geom.West | 1<<geom.East)
+	nowhere = sides(1 << 7) // no side: only who places the block asks whether it stands
 )
 
 // kind is one block of the version.
