@@ -28,7 +28,6 @@ func init() {
 	}
 	layouts["buried_treasure"] = fixed(treasure{})
 	layouts["swamp_hut"] = drawn(temple{id: "minecraft:tesh", wide: 7, tall: 7, deep: 9, saves: []string{"Witch", "Cat"}})
-	layouts["desert_pyramid"] = drawn(temple{id: "minecraft:tedp", wide: 21, tall: 15, deep: 21, dry: true, saves: []string{"hasPlacedChest0", "hasPlacedChest1", "hasPlacedChest2", "hasPlacedChest3"}})
 	layouts["jungle_temple"] = drawn(temple{id: "minecraft:tejp", wide: 12, tall: 10, deep: 15, dry: true, saves: []string{"placedMainChest", "placedHiddenChest", "placedTrap1", "placedTrap2"}})
 	layouts["igloo"] = readIgloo
 	layouts["nether_fossil"] = readFossil
@@ -111,11 +110,14 @@ type templePiece struct {
 
 func (p *templePiece) Box() Box { return p.box }
 
-// place finds the height once, from the ground where the building is met first.
-func (p *templePiece) place(j *job) {
+func (p *templePiece) place(j *job) { p.stand(j) }
+
+// stand finds the height once, from the ground where the building is met first, and puts down what is drawn of it. It returns the box where the
+// building stands.
+func (p *templePiece) stand(j *job) (Box, bool) {
 	s := p.of.shape
 	if s == nil {
-		return
+		return Box{}, false
 	}
 	b := p.box
 	y := p.settled.at(func() int32 {
@@ -136,6 +138,7 @@ func (p *templePiece) place(j *job) {
 	})
 	d := drawn{hall: &hall{id: p.of.id, box: b.move(0, y-b.Y0, 0), facing: p.facing}, shape: s, way: quarter(p.facing)}
 	d.place(j)
+	return d.box, true
 }
 
 func (p *templePiece) Save() *nbt.Compound {

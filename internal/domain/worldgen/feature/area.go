@@ -132,8 +132,8 @@ type Area struct {
 	visits []*visit // that nobody uses now
 	blob   blob
 	grown  grown
-	coins  random.Place // of this chunk, once the first was thrown
-	thrown bool
+	shared random.Place // see Shared
+	begun  bool
 
 	charges []sculkCharge // of a patch of sculk, used again
 

@@ -52,14 +52,14 @@ func TestCarpetSides(t *testing.T) {
 	stone := parse(t, f, "minecraft:stone")
 	next := func(a *Area) (l [20]bool) {
 		for i := range l {
-			l[i] = a.coin()
+			l[i] = a.Shared().Bool()
 		}
 		return l
 	}
 	after := func(n int) [20]bool {
 		a := flatArea(f, 60)
 		for range n {
-			a.coin()
+			a.Shared().Bool()
 		}
 		return next(a)
 	}
