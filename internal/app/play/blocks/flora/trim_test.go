@@ -105,3 +105,78 @@ func TestPodzolByHeight(t *testing.T) {
 		}
 	})
 }
+
+// TestPodzolBelowSnow grows a large spruce in snow that leaves room for the trunk.
+func TestPodzolBelowSnow(t *testing.T) {
+	eachFlora(t, func(t *testing.T, x *nursery) {
+		if !x.known("cherry_log") {
+			return
+		}
+		for _, soil := range []string{"grass_block", "dirt"} {
+			snow := map[geom.BlockPos]registry.State{}
+			for a := int32(-8); a <= 9; a++ {
+				for b := int32(-8); b <= 9; b++ {
+					if min(a, b) < -2 || max(a, b) > 3 {
+						snow[geom.BlockPos{X: a, Y: 64, Z: b}] = x.state("snow")
+					}
+				}
+			}
+			bare, covered := 0, 0
+			for p, s := range x.grow("mega_spruce", soil, snow).all {
+				if x.table.Block(s) != x.table.Block(x.state("podzol")) {
+					continue
+				}
+				_, below := snow[block.Next(p, geom.Up)]
+				if x.table.Is(s, block.Snowy) != below {
+					t.Fatalf("podzol at %v in %s is not as snowy as it should be", p, soil)
+				}
+				if below {
+					covered++
+				} else {
+					bare++
+				}
+			}
+			if bare != 36 || covered < 41 {
+				t.Errorf("%s: %d blocks of podzol without snow, %d below it", soil, bare, covered)
+			}
+		}
+	})
+}
+
+// TestStoneBesideMangroves puts a stone where the roots of one side begin, and then one below the trunk.
+func TestStoneBesideMangroves(t *testing.T) {
+	eachFlora(t, func(t *testing.T, x *nursery) {
+		if !x.Knows(key.MC("mangrove")) {
+			return
+		}
+		x.plant("minecraft:mangrove").stilts.lift = func(*rand.Rand) int32 { return 4 }
+		roots, beside := x.table.Block(x.state("mangrove_roots")), 0
+		grow := func(stone geom.BlockPos) (map[geom.BlockPos]registry.State, bool) {
+			l := level(x.state("dirt"), 0)
+			l.Blocks = garden{ground{soil: x.state("dirt")}, map[geom.BlockPos]registry.State{stone: x.state("stone")}}
+			changes, ok := x.Grow(l, key.MC("mangrove"), geom.BlockPos{Y: 64}, x.r)
+			all := map[geom.BlockPos]registry.State{}
+			for _, c := range changes {
+				all[c.Pos] = c.State
+			}
+			return all, ok
+		}
+		for range 60 {
+			all, ok := grow(geom.BlockPos{X: 1, Y: 67})
+			if _, taken := all[geom.BlockPos{X: 1, Y: 67}]; !ok || taken {
+				t.Fatal("a stone beside the trunk stops a mangrove or gives way to a root")
+			}
+			for p, s := range all {
+				if p.X > 0 && x.table.Block(s) == roots {
+					beside++
+				}
+			}
+			if _, ok := grow(geom.BlockPos{Y: 65}); ok {
+				t.Fatal("a mangrove grows above a stone")
+			}
+		}
+		if beside < 60 {
+			t.Errorf("%d roots behind the stones of 60 trees", beside)
+		}
+	})
+}

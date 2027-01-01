@@ -14,7 +14,6 @@ import (
 type trimming func(g *growth)
 
 const (
-	podzolTries  = 5    // patches farther away from each foot of a trunk, most of which fail
 	cocoaHigh    = 2    // blocks above the foot of a trunk up to which cocoa hangs
 	shelvesHigh  = 4    // logs above the lowest one that carry shelf mushrooms
 	shelvesShare = 0.25 // for each of two sides of such a log
@@ -117,43 +116,6 @@ func (g *growth) hangCocoa(share float64) {
 		for _, side := range block.Sides {
 			if p := block.Next(c.Pos, side); g.rand.IntN(4) == 0 && g.isAir(p) {
 				g.put(p, g.table.With(g.table.Turn(cocoa, block.Opposite(side)), block.Age, g.rand.IntN(3)))
-			}
-		}
-	}
-}
-
-// cover turns the soil around each foot of the trunk into another one: in four patches beside it and in some farther away.
-func (g *growth) cover(ground registry.State) {
-	for x := range g.width() {
-		for z := range g.width() {
-			foot := block.Add(g.at, x, 0, z)
-			for _, at := range [][2]int32{{-1, -1}, {2, -1}, {-1, 2}, {2, 2}} {
-				g.patch(block.Add(foot, at[0], 0, at[1]), ground)
-			}
-			for range podzolTries {
-				dx, dz := g.rand.Int32N(8)-3, g.rand.Int32N(8)-3
-				if dx == -3 || dx == 4 || dz == -3 || dz == 4 {
-					g.patch(block.Add(foot, dx, 0, dz), ground)
-				}
-			}
-		}
-	}
-}
-
-// patch covers five by five blocks without the corners.
-func (g *growth) patch(at geom.BlockPos, ground registry.State) {
-	for x := int32(-2); x <= 2; x++ {
-		for z := int32(-2); z <= 2; z++ {
-			for y := int32(1); y >= -4 && x*x+z*z < 8; y-- {
-				p := block.Add(at, x, y, z)
-				s, ok := g.state(p)
-				if ok && g.table.In(s, g.litter) {
-					g.replace(p, g.table.Copy(s, ground))
-					break
-				}
-				if !ok || y < -1 && !g.table.Any(s, registry.Air) { // higher up nothing is in the way
-					break
-				}
 			}
 		}
 	}
@@ -269,7 +231,7 @@ func (f *Flora) stiltsOf(v any) *stilts {
 	}
 	x := &stilts{
 		lift: numberOf(c["trunk_offset_y"], 1), root: root[0], muddy: root[0], through: f.setOf(how["can_grow_through"]), mud: f.setOf(how["muddy_roots_in"]),
-		longest: min(whole(how["max_root_length"], 15), 32), widest: min(whole(how["max_root_width"], 8), 16), skew: real(how["random_skew_chance"]),
+		longest: min(whole(how["max_root_length"], 15), 64), widest: min(whole(how["max_root_width"], 8), 16), skew: real(how["random_skew_chance"]),
 	}
 	if muddy := f.provider(how["muddy_roots_provider"]); len(muddy) > 0 {
 		x.muddy = muddy[0]
@@ -285,37 +247,6 @@ func (f *Flora) stiltsOf(v any) *stilts {
 	return x
 }
 
-// stand lets roots grow from the foot of the raised trunk to the ground on all sides and returns their places.
-func (g *growth) stand(x *stilts, lift int32) ([]geom.BlockPos, bool) {
-	passes := func(p geom.BlockPos) bool {
-		s, ok := g.get(p)
-		return ok && (g.fits(p) || g.table.In(s, x.through) || g.table.Liquid(s) == block.Water)
-	}
-	places := []geom.BlockPos{block.Next(g.at, geom.Down)}
-	for i := range lift {
-		if !passes(block.Far(g.at, geom.Down, i+1)) {
-			return nil, false
-		}
-	}
-	for _, side := range block.Sides {
-		if p := block.Next(g.at, side); passes(p) {
-			way, ok := g.root(x, []geom.BlockPos{p}, 1, p, side, passes)
-			if !ok {
-				return nil, false
-			}
-			places = append(places, way...)
-		}
-	}
-	for _, p := range places {
-		if there, _ := g.get(p); g.table.In(there, x.mud) {
-			g.put(p, x.muddy)
-		} else {
-			g.put(p, g.soaked(p, x.root))
-		}
-	}
-	return places, true
-}
-
 // carpets lie on some of the roots.
 func (g *growth) carpets(x *stilts, roots []geom.BlockPos) {
 	for _, p := range roots {
@@ -323,33 +254,4 @@ func (g *growth) carpets(x *stilts, roots []geom.BlockPos) {
 			g.put(up, x.carpet)
 		}
 	}
-}
-
-// root adds the way of a root from p, after some steps, to the ground. Near the trunk it goes sideways as often as down, then it only
-// parts at times. It fails when the way is too long.
-func (g *growth) root(x *stilts, way []geom.BlockPos, steps int32, p geom.BlockPos, side geom.Face, passes func(geom.BlockPos) bool) ([]geom.BlockPos, bool) {
-	down, aside := block.Next(p, geom.Down), block.Next(p, side)
-	next, far := []geom.BlockPos{down}, max(p.X-g.at.X, g.at.X-p.X, p.Z-g.at.Z, g.at.Z-p.Z)+g.at.Y-p.Y
-	switch skewed := g.chance(x.skew); {
-	case far > x.widest:
-	case far > x.widest-3:
-		if skewed {
-			next = append(next, block.Next(aside, geom.Down))
-		}
-	case !skewed && g.rand.IntN(2) == 0:
-		next[0] = aside
-	}
-	for _, q := range next {
-		if !passes(q) {
-			continue
-		}
-		if steps >= x.longest || int32(len(way)) > x.longest {
-			return nil, false
-		}
-		var ok bool
-		if way, ok = g.root(x, append(way, q), steps+1, q, side, passes); !ok {
-			return nil, false
-		}
-	}
-	return way, true
 }

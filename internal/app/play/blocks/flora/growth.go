@@ -74,18 +74,17 @@ func (g *growth) tree() bool {
 		return false
 	}
 	var roots []geom.BlockPos
-	if g.at = block.Add(g.at, 0, lift, 0); lift == 0 {
+	if g.stilts == nil {
 		g.roots()
 	} else {
 		var ok bool
 		if roots, ok = g.stand(g.stilts, lift); !ok {
 			return false
 		}
+		g.at = block.Add(g.at, 0, lift, 0)
 	}
 	ends := g.grow(height)
-	if lift > 0 {
-		g.carpets(g.stilts, roots)
-	}
+	g.carpets(g.stilts, roots)
 	for _, e := range ends {
 		g.foliage(e, height)
 	}
