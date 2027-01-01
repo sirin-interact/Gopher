@@ -253,6 +253,97 @@ func (x *Index) Within(box geom.AABB, visit func(*Entity) bool) {
 	}
 }
 
+// askers is how many of the common type have to be in a crowded chunk for Ready to pay off.
+const askers = 4
+
+// Ready prepares the chunk of an entity for Near, if that is crowded and some of the common type are there, who may all ask. It is for the
+// tick goroutine at a time when no worker reads the store.
+func (x *Index) Ready(id ID) {
+	x.settle()
+	if c := x.ids[id].cell; c != nil && c.stamp != x.stamp && len(c.ents) >= crowd && len(c.ents)-len(c.rest) >= askers {
+		c.stamp = x.stamp
+		c.now = c.lay(&c.spots, c.now)
+	}
+}
+
+// Near is InBox in another order. Any goroutine may call it while nobody changes the store. In chunks that Ready has prepared it looks only
+// at those close to the box, until somebody in there moves.
+func (x *Index) Near(box geom.AABB, visit func(*Entity) bool) { x.near(box, false, visit) }
+
+// OthersNear is Near without the entities of the common type.
+func (x *Index) OthersNear(box geom.AABB, visit func(*Entity) bool) { x.near(box, true, visit) }
+
+func (x *Index) near(box geom.AABB, rest bool, visit func(*Entity) bool) {
+	from := ChunkAt(geom.Vec3{X: box.Min.X - x.reach, Z: box.Min.Z - x.reach})
+	to := ChunkAt(geom.Vec3{X: box.Max.X + x.reach, Z: box.Max.Z + x.reach})
+	if x.stirred.Load() || int64(to.X)-int64(from.X) > tiles || int64(to.Z)-int64(from.Z) > tiles {
+		x.search(box, rest, visit)
+		return
+	}
+	if checked {
+		x.checkNear(box, rest)
+	}
+	for dz := range to.Z - from.Z + 1 {
+		for dx := range to.X - from.X + 1 {
+			c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]
+			switch {
+			case c == nil || rest && len(c.rest) == 0:
+			case c.stamp != x.stamp || rest && len(c.rest) < crowd:
+				if !c.visit(box, rest, visit) {
+					return
+				}
+			case !x.visitNear(c, box, rest, visit):
+				return
+			}
+		}
+	}
+}
+
+func (x *Index) visitNear(c *cell, box geom.AABB, rest bool, visit func(*Entity) bool) bool {
+	left, right := c.tile(box.Min.X-x.reach, c.pos.X), c.tile(box.Max.X+x.reach, c.pos.X)
+	for z := c.tile(box.Min.Z-x.reach, c.pos.Z); z <= c.tile(box.Max.Z+x.reach, c.pos.Z); z++ {
+		in := c.now[c.spots[z*tiles+left]:c.spots[z*tiles+right+1]]
+		for i := range in {
+			if Overlap(in[i].box, box) && !(rest && in[i].kind == x.Common) && !visit(in[i].ent) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// checkNear panics when Near would not visit what InBox visits, like check.
+func (x *Index) checkNear(box geom.AABB, rest bool) {
+	left := map[*Entity]bool{}
+	x.search(box, rest, func(e *Entity) bool {
+		left[e] = true
+		return true
+	})
+	for dz := ChunkAt(geom.Vec3{Z: box.Min.Z - x.reach}).Z; dz <= ChunkAt(geom.Vec3{Z: box.Max.Z + x.reach}).Z; dz++ {
+		for dx := ChunkAt(geom.Vec3{X: box.Min.X - x.reach}).X; dx <= ChunkAt(geom.Vec3{X: box.Max.X + x.reach}).X; dx++ {
+			c := x.cells[geom.ChunkPos{X: dx, Z: dz}]
+			if c == nil {
+				continue
+			}
+			take := func(e *Entity) bool {
+				if !left[e] {
+					panic(fmt.Sprintf("entity: Near visits %d in %v, InBox does not", e.ID, box))
+				}
+				delete(left, e)
+				return true
+			}
+			if c.stamp == x.stamp {
+				x.visitNear(c, box, rest, take)
+			} else {
+				c.visit(box, rest, take)
+			}
+		}
+	}
+	if len(left) > 0 {
+		panic(fmt.Sprintf("entity: Near misses %d in %v", len(left), box))
+	}
+}
+
 // check panics when Within would not visit what InBox visits. It is part of the builds that look for races only, which run all
 // tests.
 func (x *Index) check(box geom.AABB) {
@@ -337,7 +428,14 @@ func (x *Index) around(box geom.AABB, kinds *Kinds, visit func(*Entity) bool) {
 	from := ChunkAt(geom.Vec3{X: box.Min.X - x.reach, Z: box.Min.Z - x.reach})
 	to := ChunkAt(geom.Vec3{X: box.Max.X + x.reach, Z: box.Max.Z + x.reach})
 	if int64(to.X)-int64(from.X) > tiles || int64(to.Z)-int64(from.Z) > tiles {
-		x.InBox(box, func(e *Entity) bool { return kinds != nil && !kinds.has(e.Type) || visit(e) })
+		for _, c := range x.list {
+			if c.pos.X < from.X || c.pos.X > to.X || c.pos.Z < from.Z || c.pos.Z > to.Z || kinds != nil && !kinds.meets(&c.has) {
+				continue
+			}
+			if !c.visitOf(kinds, box, visit) {
+				return
+			}
+		}
 		return
 	}
 	for dz := range to.Z - from.Z + 1 {

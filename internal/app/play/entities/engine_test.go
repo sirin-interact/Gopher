@@ -470,6 +470,33 @@ func BenchmarkPlayers(b *testing.B) {
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/n, "ns/player")
 }
 
+// BenchmarkLobby is what a player costs who stands in a crowd of others, alone or with as many cows around.
+func BenchmarkLobby(b *testing.B) {
+	for _, cows := range []int{0, 500} {
+		b.Run(fmt.Sprint(cows, " cows"), func(b *testing.B) {
+			l, _ := newRealLab(b, 3)
+			l.place(-48, 60, -48, 47, 63, 47, "stone")
+			r := rand.New(rand.NewPCG(1, 1))
+			const n = 500
+			for i := range n {
+				l.join(fmt.Sprint(i), r.Float64()*30-15, 64, r.Float64()*30-15)
+			}
+			for range cows {
+				l.Spawn(l.level, l.Types.ID("minecraft:cow"), geom.Vec3{X: r.Float64()*30 - 15, Y: 70, Z: r.Float64()*30 - 15}, Summoned)
+			}
+			tk := &tick.Tick{}
+			b.ResetTimer()
+			for range b.N {
+				for _, p := range l.Players() {
+					l.SetHealth(p.Entity, 20) // somebody is always cramped
+				}
+				l.turnPlayers(tk)
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/n, "ns/player")
+		})
+	}
+}
+
 func BenchmarkWalk(b *testing.B) {
 	l, _ := newRealLab(b, 1)
 	p, _ := l.join("Anna", 0.5, 64, 0.5)

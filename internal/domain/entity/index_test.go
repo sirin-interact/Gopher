@@ -552,6 +552,99 @@ func TestWithinVisitsTheSame(t *testing.T) {
 }
 
 // A look into one corner of a full chunk does not take longer with everybody else in it, also after a few have gone.
+// Near finds the same as InBox, whether its chunk is prepared, somebody has moved since or has left.
+func TestNearFindsWhatInBoxFinds(t *testing.T) {
+	x := NewIndex("minecraft:overworld")
+	x.Common = 1
+	r := rand.New(rand.NewPCG(21, 22))
+	place := func() geom.Vec3 {
+		return geom.Vec3{X: r.Float64()*40 - 4, Y: 64 + r.Float64()*3, Z: r.Float64()*40 - 4}
+	}
+	var all []*Entity
+	for i := range ID(400) {
+		e := at(i+1, 0, 0, 0, 0.3+r.Float32())
+		e.Body.Pos, e.Type = place(), registry.ID(i%3)
+		x.Add(e)
+		all = append(all, e)
+	}
+	prepared := 0
+	for round := range 2000 {
+		if round%5 == 0 {
+			for _, e := range all {
+				x.Ready(e.ID)
+			}
+		}
+		for range r.IntN(3) {
+			i := r.IntN(len(all))
+			switch e := all[i]; r.IntN(8) {
+			case 0:
+				e.Body.Pos.Y = 64 + r.Float64()*3 // in the same chunk, as workers move them
+				x.Stir()
+			case 1:
+				x.Remove(e.ID, Killed)
+				e.Body.Pos = place()
+				x.Add(e)
+			case 2:
+				e.Body.Pos = place()
+				x.Moved(e)
+			}
+		}
+		for _, c := range x.list {
+			if c.stamp == x.stamp && !x.stirred.Load() {
+				prepared++
+			}
+		}
+		for range 8 {
+			middle := place()
+			box := Grow(geom.AABB{Min: middle, Max: middle}, r.Float64()*3, 1, r.Float64()*3)
+			for rest, search := range map[bool][2]func(geom.AABB, func(*Entity) bool){false: {x.InBox, x.Near}, true: {x.Others, x.OthersNear}} {
+				var found [2][]ID
+				for i := range search {
+					search[i](box, func(e *Entity) bool { found[i] = append(found[i], e.ID); return true })
+					slices.Sort(found[i])
+				}
+				if !slices.Equal(found[0], found[1]) {
+					t.Fatalf("round %d, without the common type %t: %v are in the box, but %v are found", round, rest, found[0], found[1])
+				}
+			}
+		}
+	}
+	if prepared < 1000 {
+		t.Errorf("chunks were prepared only %d times", prepared)
+	}
+}
+
+// The closest ones of a type are found in a wide box, too, which Around does not search by tiles.
+func TestAroundOfInAWideBox(t *testing.T) {
+	x := NewIndex("minecraft:overworld")
+	r := rand.New(rand.NewPCG(31, 32))
+	for i := range ID(600) {
+		e := at(i+1, r.Float64()*400-200, 64, r.Float64()*400-200, 1)
+		e.Type = registry.ID(i % 4)
+		if e.Type == 3 && e.Body.Pos.X < 0 {
+			e.Type = 0
+		}
+		x.Add(e)
+	}
+	x.Arrange()
+	wanted := KindsOf([]registry.ID{3})
+	for range 200 {
+		box := Grow(geom.AABB{}, 70+r.Float64()*100, 100, r.Float64()*150)
+		var want, got []ID
+		x.InBox(box, func(e *Entity) bool {
+			if e.Type == 3 {
+				want = append(want, e.ID)
+			}
+			return true
+		})
+		x.AroundOf(&wanted, box, func(e *Entity) bool { got = append(got, e.ID); return true })
+		slices.Sort(want)
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Fatalf("%v are found in %v, want %v", got, box, want)
+		}
+	}
+}
+
 func BenchmarkWithin(b *testing.B) {
 	for name, search := range map[string]func(*Index, geom.AABB, func(*Entity) bool){"within": (*Index).Within, "in box": (*Index).InBox} {
 		b.Run(name, func(b *testing.B) {
