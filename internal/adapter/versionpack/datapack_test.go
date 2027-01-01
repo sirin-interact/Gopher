@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -147,6 +148,67 @@ func TestDatapackOverlaysAndFilters(t *testing.T) {
 			t.Errorf("warnings do not name %q:\n%s", part, warnings)
 		}
 	}
+}
+
+// TestFiltersOverEntriesOfDatapacks has what the official 1.21.11 and 26.4.1 do.
+func TestFiltersOverEntriesOfDatapacks(t *testing.T) {
+	lower := datapack(map[string]string{
+		"data/mine/worldgen/biome/a.json": `{"temperature":1}`, "data/mine/worldgen/biome/b.json": `{"temperature":2}`, "data/mine/worldgen/biome/c.json": `{"temperature":3}`,
+		"data/minecraft/worldgen/biome/plains.json": `{"temperature":4}`,
+	})
+	filter := func(rule string, files map[string]string) Datapack {
+		files["pack.mcmeta"] = `{"filter":{"block":[` + rule + `]}}`
+		p := datapack(files)
+		p.Name = "filter"
+		return p
+	}
+	game := []key.Key{"minecraft:desert", "minecraft:plains", "minecraft:swamp"}
+	for name, c := range map[string]struct {
+		upper    Datapack
+		biomes   []key.Key
+		warnings string
+	}{
+		"some":      {filter(`{"namespace":"^mine$","path":"worldgen/biome/[ab].json"}`, map[string]string{}), append(slices.Clone(game), "mine:c"), ""},
+		"all":       {filter(`{"namespace":"^mine$"}`, map[string]string{}), game, ""},
+		"new again": {filter(`{"namespace":"^mine$"}`, map[string]string{"data/mine/worldgen/biome/b.json": `{"temperature":5}`}), append(slices.Clone(game), "mine:b"), ""},
+		"the game's": {filter(`{"path":"worldgen/biome/[abdp].*"}`, map[string]string{"data/minecraft/worldgen/biome/desert.json": `{"temperature":6}`}), append(slices.Clone(game), "mine:c"),
+			"cannot remove 1 registry entries"},
+	} {
+		d, warnings, err := loadWith(t, lower, c.upper)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		biomes := d.Reg["minecraft:worldgen/biome"]
+		equal(t, name, biomes.Keys, c.biomes)
+		equal(t, name+": to send", len(biomes.Wire), len(c.biomes))
+		if (c.warnings == "") != (warnings == "") || !strings.Contains(warnings, c.warnings) {
+			t.Errorf("%s: warnings %q, want %q", name, warnings, c.warnings)
+		}
+		for _, k := range []string{"a", "b", "c"} {
+			_, file := d.Files("data/mine/worldgen/biome/" + k + ".json")
+			equal(t, name+": file of "+k, file, biomes.ID(key.Key("mine:"+k)) != registry.None)
+		}
+	}
+}
+
+func TestReloadWithFilter(t *testing.T) {
+	var warnings strings.Builder
+	o := writeOptions(t, smallPack().encode(), encodeBundle(smallBundle()))
+	o.Warn = func(err error) { warnings.WriteString(err.Error() + "\n") }
+	o.Datapacks = []Datapack{datapack(map[string]string{"data/mine/worldgen/biome/a.json": `{"temperature":1}`, "data/mine/worldgen/biome/b.json": `{"temperature":1}`})}
+	d, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Datapacks = append(o.Datapacks, datapack(map[string]string{"pack.mcmeta": `{"filter":{"block":[{"path":"biome/a"}]}}`}))
+	fresh, err := Reload(o, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, a := fresh.File("data/mine/worldgen/biome/a.json")
+	_, b := fresh.File("data/mine/worldgen/biome/b.json")
+	equal(t, "files", [2]bool{a, b}, [2]bool{false, true})
+	equal(t, "warnings", warnings.String(), "datapack test: 1 entries of registries are new or different and count only after a restart\n")
 }
 
 type brokenFS struct{ fs.FS }
