@@ -110,6 +110,19 @@ func TestNoWorldWithoutASpawn(t *testing.T) {
 	}
 }
 
+// TestPluginsChooseTheSpawnMeanwhile: they hear of the land that the server looks at.
+func TestPluginsChooseTheSpawnMeanwhile(t *testing.T) {
+	f, want := newFixture(t), geom.BlockPos{X: 50, Y: 20, Z: 50}
+	f.heard.onLoad = func(*tick.Level, geom.ChunkPos) {
+		f.info.Spawn = want
+		f.info.Raw.PutBool("initialized", true)
+	}
+	must(t, f.Open(t.Context(), &f.info))
+	if f.info.Spawn != want || !f.allIn(want.Chunk(), spawnRadius) {
+		t.Errorf("the spawn is at %v, want %v", f.info.Spawn, want)
+	}
+}
+
 // TestSpawnOfAKnownWorldMayBeMissing: players may have homes in the rest of the world.
 func TestSpawnOfAKnownWorldMayBeMissing(t *testing.T) {
 	down := port.Unavailable{Reason: errors.New("no Java")}

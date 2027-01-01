@@ -102,6 +102,8 @@ public final class MemoryCore implements Link {
 
     /** What everybody whose client is still being configured says about it. */
     public final Map<String, Object> guests = new ConcurrentHashMap<>();
+    /** The names of worlds whose spawn has been chosen before they come. */
+    public final Set<String> begun = new HashSet<>();
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -425,6 +427,7 @@ public final class MemoryCore implements Link {
     public WorldInfo addWorld(String key, String name, int env) {
         CoreWorld world = new CoreWorld(++lastWorld, key, name, env, new CoreWorld.States(state(Material.AIR),
                 state(Material.BEDROCK), state(Material.DIRT), state(Material.GRASS_BLOCK)));
+        world.fields.put("begun", (byte) (begun.contains(name) ? 1 : 0));
         worlds.put(world.info.w(), world);
         live.worldAdded(world.info);
         fire(Events.WorldLoad.NUMBER, out -> out.i32(world.info.w()));
@@ -1864,6 +1867,9 @@ public final class MemoryCore implements Link {
                 tell("world " + world.name() + " is " + world.gen() + (world.structures() ? "" : " without structures")
                         + (world.bonusChest() ? " with a chest" : "") + (world.hardcore() ? " and hardcore" : "")
                         + (spawn == null ? "" : " at " + spawn.x() + ' ' + spawn.y() + ' ' + spawn.z() + ' ' + spawn.yaw() + ' ' + spawn.pitch()));
+                if (spawn != null) {
+                    begun.add(world.name());
+                }
                 out.opt(addWorld(world.key(), world.name(), world.env()), MemoryCore::writeWorld);
             }
             case 310 -> {

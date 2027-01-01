@@ -477,6 +477,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 		place.apart.Spawn, place.apart.SpawnRot, place.apart.Begun = at, look, true
 	case place == s.main():
 		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
+		s.levels.info.Raw.PutBool("initialized", true)
 		if s.spawn != nil { // plugins hear of a world before its spawn is held
 			s.spawn.Move(at.Chunk())
 		}
