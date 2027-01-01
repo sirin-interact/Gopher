@@ -92,6 +92,7 @@ type Tunnel interface {
 	// Retire takes the connection away from the others once they have seen everything so far. It waits for that, but not for long.
 	Retire()
 	port.Steady
+	port.Detour
 }
 
 // socket is what a connection needs of a Socket.

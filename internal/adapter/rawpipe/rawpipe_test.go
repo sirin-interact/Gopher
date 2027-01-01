@@ -391,6 +391,50 @@ func TestPluginsSend(t *testing.T) {
 	s.want("forged")
 }
 
+// TestTrail: the plugins get some time after the last packet, and nobody waits for plugins that are gone.
+func TestTrail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHub(t)
+		var marks [][]byte
+		h.Attach(func(method uint16, _ uint32, body []byte) bool {
+			if method == ring.PacketMark {
+				marks = append(marks, bytes.Clone(body))
+			}
+			return true
+		})
+		c := newConn(h, 1, nil)
+		h.conns[c.id] = c
+		if c.Trail() != nil {
+			t.Error("a trail without plugins")
+		}
+		c.answer(ring.AnswerDivert)
+		passed := c.Trail()
+		time.Sleep(time.Minute)
+		if passed() || len(marks) != 1 {
+			t.Fatalf("passed %v with %d marks at the plugins", passed(), len(marks))
+		}
+		if err := h.Receive(ring.PacketMark, c.id, marks[0]); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(holdTime - time.Nanosecond)
+		if passed() {
+			t.Error("no time for other threads of the plugins")
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if !passed() {
+			t.Error("still waits")
+		}
+		passed = c.Trail()
+		h.Detach()
+		time.Sleep(holdTime)
+		synctest.Wait()
+		if !passed() || c.Trail() != nil {
+			t.Error("waits for plugins that are gone")
+		}
+	})
+}
+
 // TestHostLost: what a lost host still had is gone, but everything after that arrives.
 func TestHostLost(t *testing.T) {
 	h := newHub(t)

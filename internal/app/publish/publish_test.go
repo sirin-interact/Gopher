@@ -687,6 +687,84 @@ func TestAcknowledgesOnceAfterTheBlocks(t *testing.T) {
 	}
 }
 
+// detour is a link through plugins.
+type detour struct {
+	*fake.Link
+	queued, before int  // frames, and how many of them came before the last trail
+	passed, direct bool // the plugins are done with the trail, or not there at all
+}
+
+func (d *detour) QueueOwn(b []byte) {
+	d.queued++
+	d.Link.QueueOwn(b)
+}
+
+func (d *detour) Trail() func() bool {
+	if d.direct {
+		return nil
+	}
+	d.before = d.queued
+	return func() bool { return d.passed }
+}
+
+// TestAcknowledgesBehindPlugins: a client that forgets what it did before plugins let it see the new blocks shows the old ones.
+func TestAcknowledgesBehindPlugins(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	d := &detour{Link: &fake.Link{}}
+	v := r.Add(d, r.spawn(l, playerType, 0, 0), 2)
+	v.Enter(l)
+	for range 20 {
+		r.publish()
+	}
+	if v.missing > 0 {
+		t.Fatalf("%d chunks are missing", v.missing)
+	}
+	d.Take()
+	publish := func(want ...string) {
+		t.Helper()
+		r.publish()
+		var got []string
+		for _, m := range r.tape.Read(d.Take()...) {
+			switch m := m.(type) {
+			case *out.BlockChange:
+				got = append(got, fmt.Sprintf("block %d", m.State))
+			case *out.BlockAck:
+				got = append(got, fmt.Sprintf("ack %d", m.Seq))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	at := geom.BlockPos{X: 1}
+
+	l.Blocks.Set(at, 4)
+	v.Acknowledge(1)
+	publish("block 4")
+	if d.before != d.queued {
+		t.Error("the trail begins before the blocks")
+	}
+	l.Blocks.Set(at, 5)
+	v.Acknowledge(2)
+	publish("block 5")
+	v.Acknowledge(3)
+	publish()
+	d.passed = true
+	publish("ack 1")
+	d.passed = false
+	publish()
+	d.passed = true
+	publish("ack 3")
+	publish()
+
+	d.direct = true
+	l.Blocks.Set(at, 6)
+	v.Acknowledge(4)
+	publish("block 6", "ack 4")
+}
+
 func TestLocatorBar(t *testing.T) {
 	signals := map[entity.ID]Signal{}
 	r := newRig(t, 2, func(o *Options) { o.Signal = func(e *entity.Entity) Signal { return signals[e.ID] } })
