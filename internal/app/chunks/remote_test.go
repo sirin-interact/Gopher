@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -47,6 +49,39 @@ func TestRemoteGeneratorTakesNoWorker(t *testing.T) {
 	}
 	if r.atMost != 3 {
 		t.Errorf("%d chunks at once", r.atMost)
+	}
+}
+
+// halves makes the chunks east of 0 outside of this process and the others here.
+type halves struct {
+	*remote
+	here port.Generator
+}
+
+func (*halves) Elsewhere(_ *world.Dimension, p geom.ChunkPos) bool { return p.X > 0 }
+
+func (h *halves) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if h.Elsewhere(d, p) {
+		return h.remote.Generate(ctx, d, p)
+	}
+	return h.here.Generate(ctx, d, p)
+}
+
+// TestMixedGeneratorMakesTheRestMeanwhile has the other process hang, which must not hold up the chunks that are made here with a single worker.
+func TestMixedGeneratorMakesTheRestMeanwhile(t *testing.T) {
+	gate := make(chan struct{})
+	h := &halves{remote: &remote{parallel: 2, before: func() { <-gate }}}
+	f := bare(t, func(f *fixture) { h.Generator, h.here, f.generator, f.workers = f.generator, f.generator, h, 1 })
+	f.Ticket(f.level(0), at(0, 0), 2, -1)
+	f.until("the other process is busy", func() bool { return len(h.made()) == 2 })
+	f.until("the chunks of this process are there", func() bool { return f.in(at(0, 0)) && f.in(at(-2, -2)) && f.in(at(0, 2)) && f.in(at(-1, 2)) })
+	if f.in(at(1, 0)) || f.in(at(2, 2)) {
+		t.Error("the chunks of the other process are there although it hangs")
+	}
+	close(gate)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 2) })
+	if n := len(h.made()); n != 10 || h.atMost != 2 {
+		t.Errorf("the other process has made %d chunks, %d at once", n, h.atMost)
 	}
 }
 

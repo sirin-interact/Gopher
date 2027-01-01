@@ -3,6 +3,7 @@ package feature
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -11,6 +12,8 @@ func init() { kinds["tree"] = (*Book).tree }
 // tree grows a trunk with leaves at its ends. Everything about numbers and shapes was read from trees of the game that stood alone on a flat
 // meadow, 400 of each kind.
 type tree struct {
+	old        bool // the version is one before 26.4, which counts the steps of leaves otherwise
+	angles     angle.Way
 	trunk      trunkShape
 	leaves     leafShape
 	wood, leaf provider
@@ -82,11 +85,12 @@ type grown struct {
 	crown, wide  int32      // height and radius of the leaves
 	roots, arm   [][3]int32
 	patch        [][3]int32
-	mossy        [][3]int32 // the logs in the order in which moss gets to them
-	dressed      [][3]int32 // what came besides wood and leaves
-	own          []uint64   // a bit for each place in the box around the tree, for those that are part of it
-	seen         []uint64   // the same for the leaves that were counted
-	corner, size [3]int32   // of that box
+	mossy        [][3]int32  // the logs in the order in which moss gets to them
+	dressed      [][3]int32  // what came besides wood and leaves
+	own          []uint64    // a bit for each place in the box around the tree, for those that are part of it
+	seen         []uint64    // the same for the leaves that were counted
+	corner, size [3]int32    // of that box
+	lists        [7]placeSet // of recount, by steps
 }
 
 func (g *grown) clear() {
@@ -94,7 +98,7 @@ func (g *grown) clear() {
 }
 
 func (b *Book) tree(o *object) (Feature, error) {
-	t := &tree{wood: b.providerOf(o, "trunk_provider"), leaf: b.providerOf(o, "foliage_provider"), vinesStop: !o.flag("ignore_vines", false)}
+	t := &tree{old: b.old, angles: b.angles, wood: b.providerOf(o, "trunk_provider"), leaf: b.providerOf(o, "foliage_provider"), vinesStop: !o.flag("ignore_vines", false)}
 	if o.has("below_trunk_provider") {
 		t.soil = b.providerOf(o, "below_trunk_provider")
 	}
@@ -205,7 +209,11 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 		d.dress(t, a, r)
 	}
 	g.mark()
-	a.countLeaves()
+	if t.old {
+		a.recount()
+	} else {
+		a.countLeaves()
+	}
 	a.settle()
 	return true
 }

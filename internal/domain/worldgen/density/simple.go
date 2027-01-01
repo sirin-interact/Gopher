@@ -133,6 +133,11 @@ func (n *squeeze) of(a float32) float32 {
 type clampN struct {
 	unary
 	low, high float32
+	ends      [2]node // both as nodes, for where the input lies beyond them everywhere
+}
+
+func newClamp(in node, low, high float32) *clampN {
+	return &clampN{unary{in}, low, high, [2]node{constant(low), constant(high)}}
 }
 
 func (n *clampN) at(x, y, z int32) float32 { return clamp(float32(n.input.at(x, y, z)), n.low, n.high) }

@@ -26,6 +26,8 @@ type Facts struct {
 	forms forms
 	steps *leafSteps
 	heart *Set // creaking hearts
+	falls *Set // what falls when nothing is below it
+	paths *Set // what becomes dirt under a block
 
 	carpet *mossCarpet // nil in versions without it
 }
@@ -60,6 +62,8 @@ func NewFacts(d *registry.Data) (*Facts, error) {
 	f.learnForms()
 	f.steps = f.learnLeaves()
 	f.heart = f.Classes("CreakingHeartBlock")
+	f.falls = f.Classes("SandBlock", "ColoredFallingBlock", "BrushableBlock", "ConcretePowderBlock")
+	f.paths = f.Classes("PathBlock", "FarmlandBlock")
 	f.carpet = f.learnCarpet()
 	return f, nil
 }

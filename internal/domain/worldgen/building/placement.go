@@ -96,7 +96,8 @@ func (e *exclusion) near(x, z int32) bool {
 	return false
 }
 
-// rings puts a fixed number of structures around the middle of the world, for strongholds.
+// rings puts a fixed number of structures around the middle of the world, for strongholds. Measured in worlds with tight rings: 583 of 583
+// places without preferred biomes and 192 of 192 with them (mine_ring3.py and mine_ring5.py), by no other reading that was tried.
 type rings struct {
 	seed                    int64
 	distance, spread, count int32
@@ -118,7 +119,7 @@ func (r *rings) measure(land Land) {
 	on, inRing, wide := int32(0), int32(0), r.spread
 	for i := range r.count {
 		far := float64(4*r.distance+r.distance*on*6) + float64((d.Double()-0.5)*(float64(r.distance)*2.5))
-		x, z := int32(math.Floor(math.Cos(angle)*far+0.5)), int32(math.Floor(math.Sin(angle)*far+0.5))
+		x, z := int32(math.Floor(random.Cosine(angle)*far+0.5)), int32(math.Floor(random.Sine(angle)*far+0.5))
 		fork := d.Fork()
 		if bx, bz, ok := r.prefer(land, x<<4+8, z<<4+8, fork); ok {
 			x, z = bx>>4, bz>>4
