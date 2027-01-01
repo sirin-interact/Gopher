@@ -158,13 +158,13 @@ func (h *Heights) top(x, z int32, floor bool) top {
 		for ; to > low; to-- {
 			g.Go(0, to-low-1, 0)
 			var values []float32
-			if least, _ := g.Bounds(); least <= 0 {
+			if least, _ := g.Bounds(); least <= d.near {
 				values = g.Values()[inside:]
 			}
 			for j := g.Y - 1; j >= 0; j-- {
 				y, k := d.Bottom+(to-1)*g.Y+j, uint16(Solid)
 				if values != nil {
-					if state, ground := h.fluids.at(x, y, z, values[j]); !ground {
+					if state, ground := h.fluids.at(x, y, z, d.settled(values[j], x, y, z)); !ground {
 						k = state
 					}
 				}
@@ -203,6 +203,15 @@ func (s *search) see(y int32, state uint16) bool {
 	return s.done
 }
 
+// settled returns a density that is too close to 0 to tell ground from air as doubles have it, as settle does for the blocks of a chunk. near is far below
+// what density.Surely leaves out, so the quick bounds of top need no such look.
+func (w *World) settled(v float32, x, y, z int32) float32 {
+	if v < w.near && v > -w.near {
+		return float32(w.precise(x, y, z))
+	}
+	return v
+}
+
 // measure computes a whole column.
 func (h *Heights) measure(x, z int32) *column {
 	d, g := h.d, h.ground
@@ -220,11 +229,7 @@ func (h *Heights) measure(x, z int32) *column {
 		for j := g.Y - 1; j >= 0; j-- {
 			at, s := d.Bottom+y*g.Y+j, uint16(Solid)
 			if values != nil {
-				v := values[j]
-				if v < d.near && v > -d.near {
-					v = float32(d.precise(x, at, z)) // as settle does for the blocks
-				}
-				if state, ground := h.fluids.at(x, at, z, v); !ground {
+				if state, ground := h.fluids.at(x, at, z, d.settled(values[j], x, at, z)); !ground {
 					s = state
 				}
 			}
