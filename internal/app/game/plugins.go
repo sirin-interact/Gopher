@@ -61,6 +61,13 @@ func (g *Game) addPlugins() listeners {
 	return listeners{g.api.Lands(), g.api.Beings(), g.api.Sessions(), g.api.Commands(typed{g})}
 }
 
+// PluginsLost gives the players back what they have put into inventories that nobody knows any more.
+func (g *Game) PluginsLost() {
+	for _, p := range g.people {
+		p.screen.Reclaim()
+	}
+}
+
 // API is what the plugin host talks to, nil without one.
 func (g *Game) API() *plugapi.API { return g.api }
 

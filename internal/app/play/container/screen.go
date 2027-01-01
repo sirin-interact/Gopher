@@ -285,7 +285,7 @@ func (s *Screen) Click(m in.Click) {
 	}
 	c := inventory.Click{Slot: int(m.Slot), Button: int(m.Button), Mode: inventory.Mode(m.Mode), Creative: s.player.Creative()}
 	if cursor, ok := s.allowed(w, &c); ok {
-		if w.Click(c); cursor != nil {
+		if w.click(c); cursor != nil {
 			w.Carried = *cursor
 		}
 	}

@@ -68,6 +68,15 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** What another plugin gets when it asks this one for a class. */
+    private String lent(String name) {
+        try {
+            return ((ConfiguredPluginClassLoader) getClass().getClassLoader()).loadClass(name, false, false, true).getSimpleName();
+        } catch (ClassNotFoundException e) {
+            return "nothing";
+        }
+    }
+
     @Override
     public void onEnable() {
         getLogger().info("CHECK origin=" + origin);
@@ -81,6 +90,7 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
             getLogger().info("CHECK reached=nothing");
         }
         getLogger().info("CHECK loader=" + getClass().getClassLoader());
+        getLogger().info("CHECK lent=" + lent(PaperPlugin.class.getName()) + " " + lent(Bukkit.class.getName()));
         registerCommand("basic", "A basic command", List.of("simple"),
                 (source, arguments) -> source.getSender().sendRichMessage("<green>CHECK basic=" + List.of(arguments)));
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->

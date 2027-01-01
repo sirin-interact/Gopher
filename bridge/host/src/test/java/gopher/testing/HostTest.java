@@ -118,6 +118,7 @@ class HostTest {
                 () -> assertEquals(List.of("made by the bootstrapper"), run.checks("origin")),
                 () -> assertEquals(List.of("run"), run.checks("fresh")),
                 () -> assertEquals(List.of("true true PlainPlugin false true"), run.checks("behind")),
+                () -> assertEquals(List.of("PaperPlugin nothing"), run.checks("lent")),
                 () -> assertEquals(List.of("PaperPlugin false true true"), run.checks("twin")),
                 () -> assertEquals(List.of("a class of PlainPlugin"), run.checks("joined")),
                 () -> assertEquals(List.of("rejected"), run.checks("getCommand")),

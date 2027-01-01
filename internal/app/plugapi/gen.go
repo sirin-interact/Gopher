@@ -1070,7 +1070,7 @@ const (
 	KickCauseWhitelist
 	KickCauseBanned
 	KickCauseIpBanned
-	KickCauseKicked
+	KickCauseKickCommand
 	KickCauseFlyingPlayer
 	KickCauseFlyingVehicle
 	KickCauseTimeout
@@ -1096,7 +1096,7 @@ const (
 	KickCauseUnknown
 )
 
-var namesKickCause = [...]string{"plugin", "whitelist", "banned", "ipBanned", "kicked", "flyingPlayer", "flyingVehicle", "timeout", "idling", "invalidVehicleMovement", "invalidPlayerMovement", "invalidEntityAttacked", "invalidPayload", "invalidCookie", "spam", "illegalAction", "illegalCharacters", "outOfOrderChat", "unsignedChat", "chatValidationFailed", "expiredProfilePublicKey", "invalidPublicKeySignature", "tooManyPendingChats", "selfInteraction", "duplicateLogin", "resourcePackRejection", "restartCommand", "unknown"}
+var namesKickCause = [...]string{"plugin", "whitelist", "banned", "ipBanned", "kickCommand", "flyingPlayer", "flyingVehicle", "timeout", "idling", "invalidVehicleMovement", "invalidPlayerMovement", "invalidEntityAttacked", "invalidPayload", "invalidCookie", "spam", "illegalAction", "illegalCharacters", "outOfOrderChat", "unsignedChat", "chatValidationFailed", "expiredProfilePublicKey", "invalidPublicKeySignature", "tooManyPendingChats", "selfInteraction", "duplicateLogin", "resourcePackRejection", "restartCommand", "unknown"}
 
 func (v KickCause) String() string {
 	if int(v) < len(namesKickCause) {

@@ -62,6 +62,7 @@ type Player struct {
 	returns  bool   // when its client has been configured again
 	entering bool   // not all of it is in the world yet
 	parting  func() // how it leaves as soon as that is over, or nil
+	fate     text.Text
 
 	tab  tab
 	walk walk
@@ -175,7 +176,8 @@ func (p *Player) end(reason text.Text) {
 	})
 }
 
-func (p *Player) fault(key string) { p.end(translate(key)) }
+// fault is for a client that does what none does. Plugins may let it stay all the same.
+func (p *Player) fault(key string) { p.Kick(translate(key)) }
 
 // waits puts off the end of somebody whom a plugin sends away while they enter the world. Only the first end counts.
 func (p *Player) waits(end func()) bool {
@@ -489,12 +491,17 @@ func (p *Player) measure(sent int64) {
 func (p *Player) Closed(err error) {
 	p.inbox.close(errGone)
 	why := "Disconnected"
+	var reason text.Text
 	var known interface{ Reason() text.Text }
 	if errors.As(err, &known) {
-		why = p.s.opt.Plain(known.Reason())
+		reason = known.Reason()
+		why = p.s.opt.Plain(reason)
 	}
-	p.s.opt.Loop.Post(func() { p.s.depart(p, why) })
+	p.s.opt.Loop.Post(func() { p.fate = reason; p.s.depart(p, why) })
 }
+
+// Fate is why the connection has ended, without a value when the client has just left.
+func (p *Player) Fate() text.Text { return p.fate }
 
 // errands runs slow work of one player in order, on a goroutine that ends when there is nothing left.
 type errands struct {
