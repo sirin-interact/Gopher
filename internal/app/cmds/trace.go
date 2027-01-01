@@ -120,7 +120,15 @@ func (c *Commands) addDebug() {
 	if c.env.Profiler == nil {
 		return
 	}
-	c.add(builtin("debug", command.Admin).Then(command.Word("function").Then(c.functionArg().DoBare(c.do(c.traceFunctions)))))
+	hint := c.do(func(src *Source, _ *command.Context) (int, error) {
+		src.Send(text.Plain("Gopher does not have the profilers of Minecraft. Try /gopher report for what takes time in a tick, or /gopher profile for a file about the server itself."))
+		return 0, nil
+	})
+	session := func(n *command.Node) *command.Node {
+		return n.Then(command.Word("start").Do(hint), command.Word("stop").Do(hint))
+	}
+	c.add(session(builtin("debug", command.Admin)).Then(command.Word("function").Then(c.functionArg().DoBare(c.do(c.traceFunctions)))),
+		session(builtin("perf", command.Owner)), session(builtin("jfr", command.Owner)))
 }
 
 // traceFunctions runs functions and has everything written into a file that happens until the end of the line.
