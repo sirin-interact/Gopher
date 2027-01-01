@@ -246,7 +246,7 @@ final class Rummage {
         invoke(invoke(chunk, "getBlockEntity", place), "setItem", 1,
                 invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.APPLE, 2)));
         for (int i = 0; i < 16; i++) {
-            invoke(chunk, "setBiome", i & 3, 2, i >> 2, invoke(CRAFT + "block.CraftBiome", "bukkitToMinecraftHolder", Biome.DESERT));
+            invoke(chunk, i % 2 == 0 ? "setBiome" : "setNoiseBiome", i & 3, 2, i >> 2, invoke(CRAFT + "block.CraftBiome", "bukkitToMinecraftHolder", Biome.DESERT));
         }
     }
 

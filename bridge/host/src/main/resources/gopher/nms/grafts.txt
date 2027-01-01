@@ -191,6 +191,7 @@ net.minecraft.world.level.WorldGenLevel getHandle() = LandAccess.of
 in ChunkAccess
 java.lang.Object lentLand
 void setBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
+void setNoiseBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
 java.lang.Object lentWorld
 int locX
 int locZ
