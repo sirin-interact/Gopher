@@ -67,7 +67,9 @@ final class ApiPack {
             List<String> known = registries.computeIfAbsent(path, missing -> new ArrayList<>());
             names.stream().filter(name -> !known.contains(name)).forEach(known::add);
         });
-        return PackWriter.join(PackWriter.tables(registries), PackWriter.datapack(Map.of()));
+        // The API does not say which blocks have something inside. One of them is enough for what is the same with all.
+        Map<String, List<Integer>> blockEntities = Map.of("barrel", List.of(registries.get("block").indexOf("barrel")));
+        return PackWriter.join(PackWriter.tables(registries, blockEntities), PackWriter.datapack(Map.of()));
     }
 
     private static ClassModel read(JarFile jar, String name) throws IOException {
