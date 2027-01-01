@@ -60,6 +60,7 @@ type explosion struct {
 	particles  [2]registry.ID
 	sound      registry.ID
 	broken     []pos
+	empty      []pos    // places in the air that the rays get to, for the fire
 	reached    int32    // places that the rays get to, with those in the air
 	seen       []uint64 // places the rays reached, one bit each
 	corner     pos
@@ -92,7 +93,7 @@ func (l *level) explode(x *explosion) bool {
 		x.walls = l.b.data.TagsOf("minecraft:block")["minecraft:blocks_wind_charge_explosions"]
 	}
 	if l.findBroken(x); x.spares && !x.works {
-		x.broken = nil
+		x.broken, x.empty = nil, nil
 	}
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
@@ -106,22 +107,26 @@ func (l *level) explode(x *explosion) bool {
 	}
 	if x.broken, x.yield = blast.Blocks, blast.Yield; x.works {
 		l.workBlown(x)
-		x.broken = nil
-		l.showBlast(x, pushed)
-		return true
+	} else {
+		l.breakBlown(x)
 	}
-	l.breakBlown(x)
 	if x.fire {
-		for _, p := range x.broken {
-			s := l.get(p)
-			if l.oneIn(3) && l.air(p) && l.b.table.Any(l.get(block.Next(p, geom.Down)), registry.SolidRender) &&
-				l.b.env.Listener.Igniting(l.place(p, s), ByExplosion, x.source, block.At(x.at)) && l.get(p) == s {
-				l.set(p, l.fireAt(p), notify)
-			}
-		}
+		l.leaveFire(x, x.broken)
+		l.leaveFire(x, x.empty)
 	}
 	l.showBlast(x, pushed)
 	return true
+}
+
+// leaveFire lights one in three of the free places on firm ground.
+func (l *level) leaveFire(x *explosion, places []pos) {
+	for _, p := range places {
+		s := l.get(p)
+		if l.oneIn(3) && l.air(p) && l.b.table.Any(l.get(block.Next(p, geom.Down)), registry.SolidRender) &&
+			l.b.env.Listener.Igniting(l.place(p, s), ByExplosion, x.source, block.At(x.at)) && l.get(p) == s {
+			l.set(p, l.fireAt(p), notify)
+		}
+	}
 }
 
 // findBroken sends rays in all directions. Each block takes away some of their force.
@@ -174,6 +179,8 @@ func (l *level) findBroken(x *explosion) {
 						if x.reached++; !air {
 							x.broken = append(x.broken, p)
 							l.behead(x, p)
+						} else if x.fire {
+							x.empty = append(x.empty, p)
 						}
 					}
 					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
@@ -494,6 +501,11 @@ func (l *level) breakBlown(x *explosion) {
 	var heaps []heap
 	order := append([]pos(nil), x.broken...)
 	l.b.rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+	owner := x.by
+	if x.source == nil || l.b.data.Entities[x.source.Type].Class == "EndCrystal" { // whoever hits a crystal is to blame for wounds only
+		owner = nil
+	}
+	earns := owner != nil && owner.Type == l.b.known.player && l.b.env.Spoils != nil && l.flag("minecraft:block_drops")
 	for _, p := range order {
 		s := l.get(p)
 		if l.b.table.Any(s, registry.Air) {
@@ -509,6 +521,7 @@ func (l *level) breakBlown(x *explosion) {
 			if !l.lights(p, s, FuseByBlast, x.source, from) {
 				continue
 			}
+			broken.By = owner
 		} else {
 			if x.yield < 1 {
 				broken.Blast = 1 / max(x.yield, 0.001)
@@ -523,8 +536,16 @@ func (l *level) breakBlown(x *explosion) {
 			l.bereave(&broken)
 			l.answer(p, s, broken.Entity)
 		}
-		if l.swap(p, s, block.Air, notify) && k.blown != nil {
+		if !l.swap(p, s, block.Air, notify) {
+			continue
+		}
+		if k.blown != nil {
 			k.blown(l, p, s, &broken)
+		}
+		if earns && l.b.data.BlockOf(s).Class != "CreakingHeartBlock" { // a heart has nothing unless a player digs it
+			if points := l.experience(s, item.Stack{}); points > 0 {
+				l.b.env.Beings.Award(l.Level, block.Middle(p), points)
+			}
 		}
 	}
 	for _, h := range heaps {
