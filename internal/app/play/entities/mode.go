@@ -70,15 +70,12 @@ func (a *Abilities) Message() *out.Abilities {
 	return m
 }
 
-const (
-	eventNewMode = 3      // code of out.Event
-	infoMode     = 1 << 2 // bit of out.PlayerInfo.Mask
-)
+const eventNewMode = 3 // code of out.Event
 
 // SetMode changes the game mode. It returns false when the player has it already or a plugin refuses.
 func (s *Entities) SetMode(p *Player, m Mode) bool { return s.SetModeFor(p, m, ModeUnexplained) }
 
-// SetModeFor is SetMode for a reason, which listeners find in ModeWhy.
+// SetModeFor is SetMode for a reason, which listeners find in ModeWhy. Only the player itself is told.
 func (s *Entities) SetModeFor(p *Player, m Mode, why ModeCause) bool {
 	was, ok := s.become(p, m, why)
 	if !ok {
@@ -90,7 +87,6 @@ func (s *Entities) SetModeFor(p *Player, m Mode, why ModeCause) bool {
 	}
 	p.send(&out.Event{Code: eventNewMode, Value: float32(m)})
 	p.send(p.Abilities.Message())
-	s.env.Audience.Everyone(&out.PlayerInfo{Mask: infoMode, Entries: []out.InfoEntry{{ID: p.UUID, Mode: int32(m)}}})
 	return true
 }
 

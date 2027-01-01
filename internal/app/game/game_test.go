@@ -440,6 +440,35 @@ func TestWhatMayBeBroken(t *testing.T) {
 	}
 }
 
+// In the official 1.21.11 and 26.4.1 each client hears once of a new game mode.
+func TestNewModesAreToldOnce(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a, b := r.join("Alice"), r.join("Bob")
+	a.settle()
+	id := a.person().body.UUID
+	told := func(c *client, from int) (modes, lines int) {
+		for _, m := range c.read()[from:] {
+			if x, ok := m.(*out.Event); ok && x.Code == 3 {
+				modes++
+			}
+			if x, ok := m.(*out.PlayerInfo); ok && len(x.Entries) == 1 && x.Entries[0].ID == id && x.Entries[0].Mode == 1 {
+				lines++
+			}
+		}
+		return modes, lines
+	}
+	ofA, ofB := len(a.read()), len(b.read())
+	r.run("gamemode creative Alice")
+	a.settle()
+	b.settle()
+	if modes, lines := told(a, ofA); modes != 1 || lines != 1 {
+		t.Errorf("Alice hears of her mode %d times and of her line in the list %d times", modes, lines)
+	}
+	if modes, lines := told(b, ofB); modes != 0 || lines != 1 {
+		t.Errorf("Bob hears of a mode of his own %d times and of hers %d times", modes, lines)
+	}
+}
+
 func TestDeathAndRespawn(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
