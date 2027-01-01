@@ -95,7 +95,7 @@ func elderGuardian(prey *[]registry.ID) *species {
 func guardianLike(voice string, charge, starts int32, magic float32, prey *[]registry.ID) *species {
 	return &species{
 		hunts: []goal{onlyWhen(guardianHunts, huntsAny(1, huntOdds, prey, guardianReaches)), huntsPlayers(1, guardianHunts)},
-		goals: []goal{guardianBeams(4, charge, magic), guardianRoams(7, starts), watches(8, 8), glances(9)},
+		goals: []goal{guardianBeams(4, charge, magic), returnsHome(5, 1), guardianRoams(7, starts), watches(8, 8), glances(9)},
 		costs: path.Wet, voice: voice, loud: 1, calls: 160, worth: guardianWorth, prowls: true, gills: true, nature: func() nature { return &Guardian{} },
 		hooks: hooks{
 			roams: swims, cruise: guardianCruise, strict: true, nods: 90, moves: guardianMoves, wounded: guardianStings, spares: guardianSpares,
@@ -290,9 +290,12 @@ func guardianRoams(rank int8, starts int32) goal {
 		}
 		x.done = false
 		var best geom.Vec3
-		most, here := math.MinInt, blockAt(t.b.Pos)
+		most, here, fence := math.MinInt, blockAt(t.b.Pos), t.fence(guardianSide)
 		for range placeTries {
-			p := geom.BlockPos{X: here.X + m.dice.spread(guardianSide), Y: here.Y + m.dice.spread(guardianUp), Z: here.Z + m.dice.spread(guardianSide)}
+			p := fence.pulls(t, geom.BlockPos{X: here.X + m.dice.spread(guardianSide), Y: here.Y + m.dice.spread(guardianUp), Z: here.Z + m.dice.spread(guardianSide)})
+			if fence.shuts(p, false) {
+				continue
+			}
 			v := int(t.w.room.brightness(p))
 			if t.w.paths.Kind(p) != path.Water {
 				v -= guardianDry
@@ -301,7 +304,7 @@ func guardianRoams(rank int8, starts int32) goal {
 				best, most = middle(p), v
 			}
 		}
-		return t.leave(best, 1)
+		return most > math.MinInt && t.leave(best, 1)
 	}, stay: walking, end: halts}
 }
 

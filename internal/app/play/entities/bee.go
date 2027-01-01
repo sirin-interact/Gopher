@@ -121,7 +121,7 @@ func beeKind(lore *beeLore) *species {
 		hunts: []goal{beeStrikesBack(1), beeRages(2)},
 		goals: []goal{
 			beeStings(0, 1.4), beeEnters(1, lore), breeds(2, 1), tempted(3, 1.25), beePollinates(4, lore), followsParent(5, 1.25),
-			beeSettles(5, lore), beeReturns(5, 1, lore), beeVisits(6, 1, lore), beeWanders(8, 1), beeFloats(9),
+			beeSettles(5, lore), returnsHome(5, 1), beeReturns(5, 1, lore), beeVisits(6, 1, lore), beeWanders(8, 1), beeFloats(9),
 		},
 		costs: path.Airy, voice: "bee", loud: beeLoud, worth: 1, breeds: true, diet: "minecraft:bee_food",
 		nature: func() nature { return &Bee{Fury: Fury{Until: calm}} },

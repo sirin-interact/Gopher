@@ -97,6 +97,7 @@ type fighting struct {
 	arms  bool // others see its arms go up and down
 	stays bool // it fights on at the end of its way
 	ready bool // it begins as soon as it has somebody
+	afar  bool // it fights on outside of its home, too
 }
 
 // fights makes a being run to its target and hit it. At the end of its way it stops, and looks later whether it can begin anew.
@@ -188,9 +189,12 @@ func (f *fighting) begins(t *thought, whom func(*thought) *entity.Entity) bool {
 	return true
 }
 
-// goesOn reports whether a being that fights still does.
+// goesOn reports whether a being that fights still does. Most that do not stop at the end of their way do so at once after somebody outside of their home.
 func (f *fighting) goesOn(t *thought, o *entity.Entity) bool {
-	return o != nil && (f.stays || f.ready || t.walking())
+	if o == nil || f.stays && !f.afar && t.homestead().shuts(blockAt(o.Body.Pos), false) {
+		return false
+	}
+	return f.stays || f.ready || t.walking()
 }
 
 // strikes reports whether a being that fights hits its target now.
