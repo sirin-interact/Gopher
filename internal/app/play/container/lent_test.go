@@ -67,3 +67,18 @@ func TestReclaim(t *testing.T) {
 		})
 	}
 }
+
+// TestReclaimWhileAWindowCloses: that the plugins are gone may come out when somebody closes the window, or leaves.
+func TestReclaimWhileAWindowCloses(t *testing.T) {
+	for _, why := range []Reason{ByPlayer, Disconnected, Died} {
+		p, j := newJudged(t)
+		p.Inv.Set(0, p.of("coal", 10))
+		v := inventory.New(p.book.Items, 9)
+		p.open(p.Plain("minecraft:generic_9x1", Station{Lent: true}, v))
+		p.click(9+27, 0, in.ClickMode(inventory.QuickMove))
+		j.closed = func(*Window, Reason) { p.Reclaim() }
+		if p.Close(why); !v.Get(0).Empty() || !item.Equal(p.Inv.Get(0), p.of("coal", 10)) {
+			t.Errorf("%s: the plugin has %+v, the player %+v", why, v.Get(0), p.Inv.Get(0))
+		}
+	}
+}
