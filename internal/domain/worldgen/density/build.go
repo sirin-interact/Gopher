@@ -20,6 +20,8 @@ type node interface {
 type Function struct {
 	node   node
 	traits map[node]trait // of the node and all below it
+	once   sync.Once
+	sides  *sides // what the Blocks of this function keep for each other, or nil
 }
 
 // At returns the value of the function at a block.
