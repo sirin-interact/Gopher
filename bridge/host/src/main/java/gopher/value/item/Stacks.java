@@ -72,11 +72,14 @@ public final class Stacks {
         if (item.id() < 0 || item.count() <= 0) {
             return empty();
         }
-        Compound patch = item.patch().length == 0 ? Compound.EMPTY : (Compound) NbtReader.network(item.patch());
-        if (patch.get(TOOLTIP) instanceof Object display) {
-            patch = patch.with(TOOLTIP, Values.current().shapes().shape(TOOLTIP).normalise(display));
-        }
-        return new HostStack(Values.current().items().byId(item.id()), item.count(), patch);
+        return of(item.id(), item.count(), item.patch().length == 0 ? Compound.EMPTY : (Compound) NbtReader.network(item.patch()));
+    }
+
+    /** A stack with components in the form of the wire. */
+    public static HostStack of(int id, int count, Compound patch) {
+        Compound known = patch.get(TOOLTIP) instanceof Object display
+                ? patch.with(TOOLTIP, Values.current().shapes().shape(TOOLTIP).normalise(display)) : patch;
+        return new HostStack(Values.current().items().byId(id), count, known);
     }
 
     /** A stack that reports every change, for slots whose content plugins edit in place. */

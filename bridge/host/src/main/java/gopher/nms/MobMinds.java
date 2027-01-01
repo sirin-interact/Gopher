@@ -114,13 +114,16 @@ public final class MobMinds {
         }
 
         private void take(String name, boolean away) {
-            mind.mob.order("wish", Compound.of("name", name).with("hunts", (byte) (hunts ? 1 : 0)).with("away", (byte) (away ? 1 : 0)));
+            mind.mob.order("wish", wish(name, away));
         }
 
         /** Whether the core has such a goal for this mob, which it follows from now on. */
         private boolean give(String name) {
-            return PLAIN.contains(name) && mind.mob.did("wish",
-                    Compound.of("name", name).with("hunts", (byte) (hunts ? 1 : 0)).with("away", (byte) 0));
+            return PLAIN.contains(name) && mind.mob.did("wish", wish(name, false));
+        }
+
+        private Compound wish(String name, boolean away) {
+            return Compound.builder().put("name", name).put("hunts", hunts).put("away", away).build();
         }
 
         private void lose(Set<String> gone) {
@@ -349,6 +352,13 @@ public final class MobMinds {
         }
     };
 
+    private static final ClassValue<GoalKey<Mob>> KEYS = new ClassValue<>() {
+        @Override
+        protected GoalKey<Mob> computeValue(Class<?> type) {
+            return GoalKey.of(Mob.class, NamespacedKey.minecraft(NAMES.get(type).replaceAll("[^a-z0-9_]", "_")));
+        }
+    };
+
     static String nameOf(Object goal) {
         return NAMES.get(goal.getClass());
     }
@@ -384,7 +394,7 @@ public final class MobMinds {
 
         OfficialGoal(Object goal) {
             this.goal = goal;
-            key = GoalKey.of(Mob.class, NamespacedKey.minecraft(nameOf(goal).replaceAll("[^a-z0-9_]", "_")));
+            key = KEYS.get(goal.getClass());
         }
 
         private boolean ask(MethodHandle question) {
@@ -567,8 +577,8 @@ public final class MobMinds {
             mind.mob.order("halt", Compound.EMPTY);
             return false;
         }
-        return mind.mob.did("follow", to(call(path, "getTarget")).with("places", placesOf(path))
-                .with("next", call(path, "getNextNodeIndex")).with("pace", pace));
+        return mind.mob.did("follow", Compound.builder().putAll(to(call(path, "getTarget")))
+                .put("places", placesOf(path)).put("next", call(path, "getNextNodeIndex")).put("pace", pace).build());
     }
 
     public static void hurry(Object navigation, double pace) {

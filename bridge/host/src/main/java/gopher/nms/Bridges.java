@@ -7,7 +7,6 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
 import com.google.gson.JsonElement;
-import gopher.gen.Item;
 import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
@@ -16,16 +15,10 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.meta.Metas;
 import gopher.value.nbt.Compound;
-import gopher.value.nbt.NbtReader;
-import gopher.value.nbt.NbtWriter;
 import gopher.value.storage.StackStorage;
 import gopher.value.text.Texts;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -52,6 +45,7 @@ public final class Bridges {
     private static final MethodHandle OFFICIAL_PROFILE = here("profileOf", ItemMeta.class);
     private static final MethodHandle HEAD_PROFILE = here("profileOf", BlockState.class);
     private static final String PROFILE = "profile";
+    private static volatile Ops ops;
 
     private Bridges() {}
 
@@ -64,19 +58,25 @@ public final class Bridges {
     }
 
     public static Object toTag(Compound compound) {
-        return callStatic(type("nbt.NbtIo"), "read", new DataInputStream(new ByteArrayInputStream(NbtWriter.file(compound))));
+        return Tags.toTag(compound);
     }
 
     public static Compound fromTag(Object tag) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        callStatic(type("nbt.NbtIo"), "write", tag, new DataOutputStream(bytes));
-        return NbtReader.file(bytes.toByteArray());
+        return (Compound) Tags.fromTag(tag);
     }
 
-    /** Operations that also know the entries of data packs. */
+    /** Operations that also know the entries of data packs. They remember what they have looked up. */
     private static Object ops() {
-        return call(Internals.hollow().data().access, "createSerializationContext", constant(type("nbt.NbtOps"), "INSTANCE"));
+        Object access = Internals.hollow().data().access;
+        Ops known = ops;
+        if (known == null || known.access != access) {
+            known = new Ops(access, call(access, "createSerializationContext", constant(type("nbt.NbtOps"), "INSTANCE")));
+            ops = known;
+        }
+        return known.ops;
     }
+
+    private record Ops(Object access, Object ops) {}
 
     static JsonElement toJson(Object codec, Object value) {
         Object json = call(Internals.hollow().data().access, "createSerializationContext",
@@ -125,9 +125,7 @@ public final class Bridges {
     static Object storedProfile(Object profile) {
         Class<?> type = type("world.item.component.ResolvableProfile");
         Object whole = type.isInstance(profile) ? profile : callStatic(type, "createResolved", profile);
-        Object tag = create(type("nbt.CompoundTag"));
-        call(tag, "put", PROFILE, store(constant(type, "CODEC"), whole));
-        return fromTag(tag).get(PROFILE);
+        return Tags.fromTag(store(constant(type, "CODEC"), whole));
     }
 
     static Object profileOf(ItemMeta skull) {
@@ -140,7 +138,7 @@ public final class Bridges {
 
     private static Object officialProfile(Object stored) {
         return stored == null ? null : parse(constant(type("world.item.component.ResolvableProfile"), "CODEC"),
-                call(toTag(Compound.of(PROFILE, stored)), "get", PROFILE));
+                Tags.toTag(stored));
     }
 
     /** Every stack of the API is one of ours inside. */
@@ -202,8 +200,9 @@ public final class Bridges {
             return Stacks.empty();
         }
         int id = (int) call(constant(type("core.registries.BuiltInRegistries"), "ITEM"), "getId", call(stack, "getItem"));
-        Object patch = store(constant(type("core.component.DataComponentPatch"), "CODEC"), call(stack, "getComponentsPatch"));
-        return Stacks.fromWire(new Item(id, (int) call(stack, "getCount"), NbtWriter.network(fromTag(patch))));
+        Object patch = call(stack, "getComponentsPatch");
+        return Stacks.of(id, (int) call(stack, "getCount"), (boolean) call(patch, "isEmpty")
+                ? Compound.EMPTY : fromTag(store(constant(type("core.component.DataComponentPatch"), "CODEC"), patch)));
     }
 
     private static Object textCodec() {
@@ -214,7 +213,12 @@ public final class Bridges {
         if (text == null) {
             return null;
         }
-        return call(textCodec(), "decode", Unpooled.wrappedBuffer(Texts.toBytes(text)));
+        ByteBuf bytes = Unpooled.wrappedBuffer(Texts.toBytes(text));
+        try {
+            return call(textCodec(), "decode", bytes);
+        } finally {
+            bytes.release();
+        }
     }
 
     public static Component fromOfficialText(Object text) {
@@ -222,10 +226,14 @@ public final class Bridges {
             return null;
         }
         ByteBuf bytes = Unpooled.buffer();
-        call(textCodec(), "encode", bytes, text);
-        byte[] array = new byte[bytes.readableBytes()];
-        bytes.readBytes(array);
-        return Texts.fromBytes(array);
+        try {
+            call(textCodec(), "encode", bytes, text);
+            byte[] array = new byte[bytes.readableBytes()];
+            bytes.readBytes(array);
+            return Texts.fromBytes(array);
+        } finally {
+            bytes.release();
+        }
     }
 
     public static Object toOfficial(Key key) {
