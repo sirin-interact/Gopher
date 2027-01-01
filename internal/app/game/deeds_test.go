@@ -2,8 +2,10 @@ package game
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -416,5 +418,21 @@ func TestDeedsOfEveryVersion(t *testing.T) {
 			r.must("tp Alice 8 4 8 0 0")
 			d.a.confirm()
 		}
+	})
+}
+
+// TestShearsOfPlugins lets a plugin shear a mooshroom. Nobody is asked about that, and the cow comes after the plugins know what becomes of it.
+func TestShearsOfPlugins(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		e := r.put("minecraft:mooshroom", geom.Vec3{X: 8, Y: 4, Z: 8})
+		var heard []string
+		hear(h, func(*event.EntityShear) { heard = append(heard, "shear") })
+		hear(h, func(*event.EntityTransform) { heard = append(heard, "turn") })
+		hear(h, func(*event.CreatureSpawn) { heard = append(heard, "spawn") })
+		r.do(func() {
+			if _, err := h.core.EntityOrder(int32(e.ID), "shear", nil); err != nil || !slices.Equal(heard, []string{"turn", "spawn"}) || e.Removed == entity.Alive {
+				t.Errorf("plugins heard %q, %v", heard, err)
+			}
+		})
 	})
 }

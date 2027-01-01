@@ -46,7 +46,8 @@ func TestSpawners(t *testing.T) {
 		if len(s.crowd.hatched) != 0 {
 			t.Fatalf("an empty spawner lets out %v", s.crowd.hatched)
 		}
-		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("SpawnData", caged("minecraft:zombie")).Put("Delay", int16(20)).Put("SpawnCount", int16(3)))
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("Delay", int16(20)).Put("SpawnCount", int16(3)).
+			Put("SpawnData", caged("minecraft:zombie").Put("equipment", nbt.NewCompound().Put("loot_table", "minecraft:equipment/trial_chamber"))))
 		s.run(20)
 		if len(s.crowd.hatched) != 0 {
 			t.Error("the spawner does not wait")
@@ -54,6 +55,9 @@ func TestSpawners(t *testing.T) {
 		s.run(1)
 		if len(s.crowd.hatched) != 3 || s.crowd.hatched[0] != "minecraft:zombie" {
 			t.Errorf("the spawner lets out %v", s.crowd.hatched)
+		}
+		if s.crowd.broods[0].Gear == nil {
+			t.Error("the spawner forgets what its zombie wears")
 		}
 		saved := s.b.EntityData(s.l.Level, at)
 		if n, _ := saved.Int32("Delay"); n < 200 || n > 800 {

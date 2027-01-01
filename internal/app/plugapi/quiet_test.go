@@ -83,7 +83,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			rest     *item.Stack
 			way      Passage
 			burst    entities.Burst
-			shears   entities.Shears
+			shears   = entities.Shears{Tool: r.stones(1)}
 			catch    = entities.Catch{Hook: it}
 			color    uint8
 			levels   []enchant.Level

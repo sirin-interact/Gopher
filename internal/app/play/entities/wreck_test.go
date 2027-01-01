@@ -305,6 +305,25 @@ func TestRowingThroughFire(t *testing.T) {
 	equal(t, "rides", p.Vehicle, 0)
 }
 
+// traveller counts the times that it came to a new place.
+type traveller struct{ times int }
+
+func (x *traveller) Travels() { x.times++ }
+
+func TestTeleportedThingsHearOfIt(t *testing.T) {
+	b := newMeadow(t, func(*Env) {})
+	there := b.addLevel("minecraft:the_nether", 1)
+	x := &traveller{}
+	e := b.launch("tnt_minecart", 0.5, 64, 0.5)
+	e.Logic = x
+	b.Teleport(e, Place{Level: b.Level(e), Pos: geom.Vec3{X: 1, Y: 65, Z: 1}, Nudge: true}, "UNKNOWN")
+	equal(t, "after a nudge", x.times, 0)
+	b.Teleport(e, Place{Level: b.Level(e), Pos: geom.Vec3{X: 3, Y: 64, Z: 1}}, byCommand)
+	equal(t, "after a command", x.times, 1)
+	b.Teleport(e, Place{Level: there, Pos: geom.Vec3{X: 3, Y: 64, Z: 1}}, "NETHER_PORTAL")
+	equal(t, "after a portal", x.times, 2)
+}
+
 // Who teleports a boat right after its client has moved it does not drag it through the blocks in between.
 func TestTeleportOfARowedBoat(t *testing.T) {
 	b := newMeadow(t, nil)

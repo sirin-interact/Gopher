@@ -18,6 +18,11 @@ public record LinkReport(
         return broken.isEmpty() && internals.isEmpty();
     }
 
+    /** The same for a plugin that is known to do well without server internals. */
+    public LinkReport withoutInternals() {
+        return new LinkReport(classes, adapted, broken, Set.of(), formerEnumSets);
+    }
+
     /** One line for the log. */
     public String summary() {
         StringBuilder text = new StringBuilder(complete() ? "compatible" : "may miss something");

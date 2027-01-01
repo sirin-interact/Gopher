@@ -207,6 +207,12 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 	}
 	if c.bus.Wants(event.KindPlayerQuit) {
 		reason := QuitReasonDisconnected
+		switch translationOf(p.Fate()) {
+		case "disconnect.timeout":
+			reason = QuitReasonTimedOut
+		case "disconnect.packetError":
+			reason = QuitReasonErroneousState
+		}
 		if x.kicked {
 			reason = QuitReasonKicked
 		}
@@ -230,10 +236,30 @@ func (c crowd) Changed(p *session.Player, from *tick.Level) {
 // kickCauses names the reasons of the server by the message that players get.
 var kickCauses = map[string]KickCause{
 	"multiplayer.disconnect.idling": KickCauseIdling, "disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
-	"multiplayer.disconnect.kicked": KickCauseKicked, "multiplayer.disconnect.banned": KickCauseBanned,
+	"multiplayer.disconnect.kicked": KickCauseKickCommand, "multiplayer.disconnect.banned": KickCauseBanned,
 	"multiplayer.disconnect.banned.reason": KickCauseBanned, "multiplayer.disconnect.banned_ip.reason": KickCauseIpBanned,
 	"multiplayer.disconnect.ip_banned": KickCauseIpBanned, "multiplayer.disconnect.not_whitelisted": KickCauseWhitelist,
 	"multiplayer.disconnect.duplicate_login": KickCauseDuplicateLogin, "multiplayer.disconnect.illegal_characters": KickCauseIllegalCharacters,
+	"multiplayer.disconnect.invalid_player_movement": KickCauseInvalidPlayerMovement, "multiplayer.disconnect.invalid_vehicle_movement": KickCauseInvalidVehicleMovement,
+	"multiplayer.disconnect.chat_validation_failed": KickCauseChatValidationFailed, "multiplayer.disconnect.too_many_pending_chats": KickCauseTooManyPendingChats,
+	"multiplayer.disconnect.invalid_public_key_signature": KickCauseInvalidPublicKeySignature,
+}
+
+func (c crowd) causeOf(p *session.Player, reason text.Text) KickCause {
+	set := c.game.Sessions.Settings()
+	cause, known := kickCauses[translationOf(reason)]
+	switch {
+	case c.byPlugin > 0:
+		return KickCausePlugin
+	case reason.Value != nil && (reason == set.Flying || reason == set.FlyingVehicle):
+		cause = KickCauseFlyingPlayer
+	case !known: // the server has no other words of its own, so they are those of an operator
+		return KickCauseKickCommand
+	}
+	if cause == KickCauseFlyingPlayer && p.Body().Vehicle != 0 {
+		return KickCauseFlyingVehicle
+	}
+	return cause
 }
 
 func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
@@ -242,17 +268,10 @@ func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
 		x.kicked = true
 		return true
 	}
-	cause, ok := kickCauses[translationOf(*reason)]
-	switch {
-	case c.byPlugin > 0:
-		cause = KickCausePlugin
-	case !ok:
-		cause = KickCauseUnknown
-	}
 	leave := text.Text{Value: nbt.NewCompound().Put("translate", "multiplayer.player.left").Put("color", "yellow").
 		Put("with", nbt.NewList(nbt.String, p.Login()))}
 	usual := leave
-	e := event.PlayerKick{P: x.id, Reason: *reason, Leave: leave, Cause: uint8(cause)}
+	e := event.PlayerKick{P: x.id, Reason: *reason, Leave: leave, Cause: uint8(c.causeOf(p, *reason))}
 	c.bus.Fire(&e)
 	if e.Cancelled {
 		return false

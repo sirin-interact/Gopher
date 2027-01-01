@@ -234,6 +234,13 @@ func TestOldWorldOfPaperInThreeFolders(t *testing.T) {
 			t.Errorf("%s is in %s, want %s", dim, got, want)
 		}
 	}
+	for _, name := range []string{"", "_nether", "_the_end"} {
+		root, err := ReadNBT(levelFile(o.Dir + name))
+		must(t, err)
+		if data, _ := root.Compound("Data"); !data.Has("DragonFight") {
+			t.Errorf("Paper misses something in %s%s", o.Dir, name)
+		}
+	}
 	must(t, l.PutSaved(info.Dimensions[1], "minecraft:weather", snbt(t, `{raining:1b}`)))
 	if w, _ := l.Saved(nil, "minecraft:weather"); w != nil {
 		t.Errorf("rain in the nether changed the overworld to %s", nbt.Format(w))
@@ -701,5 +708,31 @@ func TestDifficultyOfEachStart(t *testing.T) {
 		o.Difficulty = &wanted
 		start("with a setting", 2, true, 0)
 		start("once more", 2, true, 2)
+	}
+}
+
+// TestDimensionsHaveTheirOwnDifficulty as on Paper, and their own spawn.
+func TestDimensionsHaveTheirOwnDifficulty(t *testing.T) {
+	for _, version := range []int32{4671, 4790, 4903, 5023, 5141} {
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{Difficulty: 1}}
+		l, info := openLevel(t, o)
+		if s := info.Apart[nether]; len(info.Apart) != 2 || s.Difficulty != 1 {
+			t.Errorf("version %d: a new world has %+v", version, info.Apart)
+		}
+		want := port.WorldState{Spawn: geom.BlockPos{X: 4, Y: 70, Z: -9}, SpawnRot: geom.Rot{Yaw: 90}, Difficulty: 3, Locked: true, Begun: true}
+		must(t, l.PutWorld(info.Dimensions[1], want))
+		info.Raw.PutBool("initialized", true)
+		must(t, l.Save(info))
+		must(t, l.Close())
+		l, info = openLevel(t, o)
+		if info.Apart[nether] != want || info.Difficulty != 1 || info.Spawn == want.Spawn {
+			t.Errorf("version %d: got %+v for the nether of %+v", version, info.Apart, info)
+		}
+		must(t, l.Close())
+		wanted := uint8(2)
+		o.Difficulty = &wanted
+		if _, info = openLevel(t, o); info.Apart[nether].Difficulty != 2 || info.Difficulty != 2 {
+			t.Errorf("version %d: the setting counts for %+v and %d", version, info.Apart, info.Difficulty)
+		}
 	}
 }

@@ -244,6 +244,24 @@ func TestPlayersStokeCarts(t *testing.T) {
 	}
 }
 
+// sparingBlasts remembers which carts spared the rails when they exploded.
+type sparingBlasts struct{ list []bool }
+
+func (x *sparingBlasts) Explode(_ *tick.Level, b Blast) {
+	x.list = append(x.list, b.Source.Logic.(*Cart).SparesRails())
+}
+
+func TestOnlyLitCartsSpareRails(t *testing.T) {
+	blasts := &sparingBlasts{}
+	b := newMeadow(t, func(e *Env) { e.Blasts = blasts })
+	lit := b.launch("tnt_minecart", 0.5, 64, 0.5)
+	b.Entities.light(lit, lit.Logic.(*Cart), 3)
+	b.pass(10)
+	b.launch("tnt_minecart", 5.5, 72, 5.5)
+	b.pass(60)
+	equal(t, "a lit one and one that falls spare rails", fmt.Sprint(blasts.list), "[true false]")
+}
+
 func TestExplosiveCarts(t *testing.T) {
 	blasts := &testBlasts{}
 	b := newMeadow(t, func(e *Env) { e.Blasts = blasts })
@@ -265,7 +283,13 @@ func TestExplosiveCarts(t *testing.T) {
 	b.blocks.Fill(12, 64, 0, 12, 65, 0, "stone")
 	b.SetVelocity(fast, geom.Vec3{X: 0.4})
 	b.pass(10)
-	equal(t, "explosions after a crash", len(blasts.list), 2)
+	equal(t, "explosions after a crash that stops it", len(blasts.list), 1)
+	b.SetVelocity(fast, geom.Vec3{X: -0.4})
+	b.blocks.Put(8, 64, 0, "rail[shape=south_east]")
+	b.blocks.Fill(8, 64, 1, 8, 64, 5, "rail[shape=north_south]")
+	b.blocks.Fill(7, 64, 0, 7, 65, 2, "stone")
+	b.pass(20)
+	equal(t, "explosions after it scrapes along a wall", len(blasts.list), 2)
 	falls := b.launch("tnt_minecart", 5.5, 72, 5.5)
 	b.pass(60)
 	equal(t, "explosions after a fall", [2]any{len(blasts.list), alive(falls)}, [2]any{3, false})
@@ -277,6 +301,23 @@ func TestExplosiveCarts(t *testing.T) {
 	}
 	items, _ := b.things()
 	equal(t, "breaks without a bang", [2]any{items["minecraft:tnt_minecart"], len(blasts.list)}, [2]any{int32(1), 3})
+}
+
+func TestBlastsOfCreativePlayersLightCarts(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Blasts = &testBlasts{} })
+	p, _ := b.join("Anna", 0.5, 64, 3.5)
+	b.SetMode(p, Creative)
+	for _, c := range []struct {
+		how string
+		lit bool
+	}{{"minecraft:player_explosion", true}, {"minecraft:player_attack", false}} {
+		cart := b.launch("tnt_minecart", 0.5, 64, 0.5)
+		b.Hurt(cart, Source{Type: b.Damage(key.Key(c.how)).Type, By: p.Entity, Direct: p.Entity}, 5)
+		equal(t, c.how+": it is there and burns", [2]bool{alive(cart), cart.Logic.(*Cart).bomb.fuse >= 0}, [2]bool{c.lit, c.lit})
+		if alive(cart) {
+			b.exit(cart, entity.Killed)
+		}
+	}
 }
 
 // TestNothingIsDoubled hands one vehicle around at random. Whatever happens, its items are in one place.

@@ -62,7 +62,7 @@ func noteVisit(p *entities.Player, login, now time.Time) {
 	keptIn(p, savedOnline).Put(savedLogin, login.UnixMilli()).Put(savedSeen, now.UnixMilli())
 	c := keptIn(p, savedVisits)
 	if first, _ := c.Int64(savedFirst); first == 0 {
-		c.Put(savedFirst, now.UnixMilli())
+		c.Put(savedFirst, login.UnixMilli())
 	}
 	c.Put(savedLast, now.UnixMilli()).Put(savedName, p.Name)
 }

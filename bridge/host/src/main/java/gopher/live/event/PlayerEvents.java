@@ -446,7 +446,7 @@ final class PlayerEvents {
         Material bucket = Wire.item(e.bucket()).getType();
         ItemStack result = Wire.item(e.result());
         PlayerBucketEvent event = e.fill()
-                ? new PlayerBucketFillEvent(player, block, clicked, Places.face(e.face()), bucket, result, Wire.hand(e.hand()))
+                ? new PlayerBucketFillEvent(player, block, clicked, Wire.face(e.face()), bucket, result, Wire.hand(e.hand()))
                 : new PlayerBucketEmptyEvent(player, block, clicked, Places.face(e.face()), bucket, result, Wire.hand(e.hand()));
         EventBridge.call(e, event);
         Item changed = Stacks.toWire(event.getItemStack());

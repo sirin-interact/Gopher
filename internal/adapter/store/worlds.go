@@ -301,7 +301,8 @@ func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore, lo
 func (l *Level) PutWorld(d *world.Dimension, s port.WorldState) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.layout.added.of(d.Key); !ok || !l.open {
+	_, added := l.layout.added.of(d.Key)
+	if _, known := l.ids.id(d.Key); !l.open || !added && !(known && l.layout.paper) {
 		return ErrClosed
 	}
 	if int(s.Difficulty) >= len(difficulties) {
