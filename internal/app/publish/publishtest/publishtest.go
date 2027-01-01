@@ -3,6 +3,7 @@ package publishtest
 
 import (
 	"encoding/binary"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -25,6 +26,7 @@ type Tape struct {
 
 	mu     sync.Mutex
 	record []out.Message
+	last   map[geom.ChunkPos]map[geom.BlockPos]registry.State // blocks of the chunks as they were sent last
 }
 
 // Chunk is what Tape records for a whole chunk.
@@ -78,7 +80,22 @@ func (t *Tape) AppendChunk(dst []byte, c *world.Column) ([]byte, error) {
 			return dst, err
 		}
 	}
+	m.Blocks = t.share(c.Pos, m.Blocks)
 	return t.add(dst, m), nil
+}
+
+// share keeps the blocks of a chunk only once while it is sent again and again as it is, or long tests need gigabytes.
+func (t *Tape) share(p geom.ChunkPos, blocks map[geom.BlockPos]registry.State) map[geom.BlockPos]registry.State {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if old, ok := t.last[p]; ok && maps.Equal(old, blocks) {
+		return old
+	}
+	if t.last == nil {
+		t.last = map[geom.ChunkPos]map[geom.BlockPos]registry.State{}
+	}
+	t.last[p] = blocks
+	return blocks
 }
 
 // Read returns the messages that a client got.
