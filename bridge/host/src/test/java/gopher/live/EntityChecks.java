@@ -1003,6 +1003,9 @@ final class EntityChecks {
         bee.setTimeSinceSting(30);
         same(30, bee.getTimeSinceSting());
         fails(IllegalArgumentException.class, () -> bee.setTimeSinceSting(-1));
+        same(TriState.NOT_SET, bee.getRollingOverride());
+        bee.setRollingOverride(TriState.TRUE);
+        same(TriState.TRUE, bee.getRollingOverride());
         Allay allay = world().spawn(place(), Allay.class);
         same(null, allay.getJukebox());
         ((HostEntity) allay).field("jukebox", new int[] {1, 65, 2});

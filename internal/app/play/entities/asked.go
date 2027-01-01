@@ -224,7 +224,25 @@ func (s *Entities) Beam(e *entity.Entity) (ticks, lasts int32, ok bool) {
 	if lasts = guardianCharge; s.Types.Info(e.Type).Class == "ElderGuardian" {
 		lasts = elderCharge
 	}
+	if x.aims == 0 && x.whom == 0 { // it has never aimed
+		return 0, lasts, true
+	}
 	return lasts - x.aims, lasts, true
+}
+
+// ShowBeam lets the beam of a guardian shine at its prey, or go out. It reports false without prey.
+func (s *Entities) ShowBeam(e *entity.Entity, on bool) bool {
+	if _, ok := natureIn[*Guardian](e); !ok {
+		return false
+	}
+	var at int32
+	if on {
+		if at = int32(TargetOf(e)); at == 0 {
+			return false
+		}
+	}
+	s.mark(e, "Guardian", "DATA_ID_ATTACK_TARGET", at)
+	return true
 }
 
 // SetBeam changes for how long a guardian has aimed. Its beam hurts in the next tick when that is long enough.
