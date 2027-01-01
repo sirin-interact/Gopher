@@ -18,6 +18,14 @@ func (b *Border) Holds(p geom.BlockPos) bool {
 	return x >= b.West && x < b.East && z >= b.North && z < b.South
 }
 
+const edgeGap = 1e-5 // blocks before the far edges that still count as inside
+
+// Nearest returns p, or the place inside that is the closest to it.
+func (b *Border) Nearest(p geom.Vec3) geom.Vec3 {
+	p.X, p.Z = max(min(p.X, b.East-edgeGap), b.West), max(min(p.Z, b.South-edgeGap), b.North)
+	return p
+}
+
 // walls returns the border as entities feel it: in whole blocks, and never in front of the line that players see.
 func (b *Border) walls() Border {
 	return Border{math.Floor(b.West), math.Floor(b.North), math.Ceil(b.East), math.Ceil(b.South)}
