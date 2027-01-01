@@ -13,19 +13,32 @@ type sides struct {
 	of [2][sidesWide * sidesWide]side
 
 	lock sync.Mutex
-	room []float32 // not given to any side yet
+	free [][]float32 // of sides that have been used. All are as large
+	room []float32   // not given to any side yet
 }
 
-// take returns memory for a side, which keeps it. So that not every new chunk has to ask for some, it comes from larger pieces.
+// take lends memory for a side. So that not every new chunk has to ask for some, it comes from larger pieces.
 func (s *sides) take(size int) []float32 {
 	s.lock.Lock()
 	defer s.lock.Unlock()
+	if n := len(s.free); n > 0 {
+		out := s.free[n-1]
+		if s.free = s.free[:n-1]; len(out) >= size {
+			return out
+		}
+	}
 	if len(s.room) < size {
-		s.room = make([]float32, 64*size)
+		s.room = make([]float32, 16*size)
 	}
 	out := s.room[:size:size]
 	s.room = s.room[size:]
 	return out
+}
+
+func (s *sides) give(b []float32) {
+	s.lock.Lock()
+	s.free = append(s.free, b)
+	s.lock.Unlock()
 }
 
 // side is the row of corners where a box begins.
@@ -34,7 +47,7 @@ type side struct {
 	x, y, z int32
 	levels  int32     // of corners, from the lowest on, or 0 for no side
 	columns int32     // of corners
-	values  []float32 // of each upscale, column after column
+	values  []float32 // of each upscale, column after column, or nil
 }
 
 // at returns the place for the side of a box that begins at x, z and goes on along x or along z.
@@ -70,7 +83,8 @@ func (b *Blocks) borders() [4]border {
 	return all
 }
 
-// read copies what is known of the side into the corners of all upscales.
+// read copies what is known of the side into the corners of all upscales. Then nobody needs it any more, as only two boxes have the same side: what stays in memory is the edge of the
+// land that is made.
 func (o *border) read(b *Blocks) {
 	s, v := o.of, &b.shape
 	s.Lock()
@@ -88,6 +102,8 @@ func (o *border) read(b *Blocks) {
 			}
 		}
 	}
+	b.f.sides.give(s.values)
+	s.values, s.levels = nil, 0
 }
 
 // write leaves the side for the box beyond it.
@@ -99,8 +115,8 @@ func (o *border) write(b *Blocks) {
 		return
 	}
 	s.x, s.y, s.z, s.levels, s.columns = o.x, v.Y, o.z, v.SY, o.count
-	if size := b.mixed * int(v.SY*o.count); len(s.values) < size {
-		s.values = b.f.sides.take(b.mixed * int((v.SY+7)&^7*o.count)) // other chunks go higher
+	if size := b.mixed * int((b.SY+1)*o.count); len(s.values) < size { // as much as the highest land needs
+		s.values = b.f.sides.take(size)
 	}
 	to := s.values
 	for i := range b.parts {

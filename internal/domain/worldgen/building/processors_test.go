@@ -161,10 +161,9 @@ func BenchmarkRules(b *testing.B) {
 		b.Run(way.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				for i := range house.Cells {
-					c := &house.Cells[i]
+				for i, kind := range house.cells.kinds {
 					k := &j.scratch.block
-					*k = tileBlock{at: c.At, state: uint16(house.Palettes[0][c.Kind])}
+					*k = tileBlock{at: house.cells.place(i), state: uint16(house.Palettes[0][kind])}
 					way.do(k)
 				}
 			}

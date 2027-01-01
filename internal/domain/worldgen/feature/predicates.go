@@ -260,25 +260,25 @@ func (f *Facts) merge(p, q *Set, how func(a, b uint64) uint64) *Set {
 	for i := range s.words {
 		s.words[i] = how(p.words[i], q.words[i])
 	}
-	return s
+	return f.one(s)
 }
 
 // Where returns the states that something holds for.
 func (f *Facts) Where(holds func(s *registry.StateInfo) bool) *Set {
-	s := f.Blocks(nil)
+	s := f.empty()
 	for i := range f.Data.States {
 		if holds(&f.Data.States[i]) {
 			s.words[i>>6] |= 1 << (i & 63)
 		}
 	}
-	return s
+	return f.one(s)
 }
 
 // Only returns a set of one state.
 func (f *Facts) Only(b State) *Set {
-	s := f.Blocks(nil)
+	s := f.empty()
 	s.words[b>>6] |= 1 << (b & 63)
-	return s
+	return f.one(s)
 }
 
 // named takes a field with a block, a list of blocks or a tag.

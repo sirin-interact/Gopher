@@ -191,6 +191,9 @@ func (d *Data) With(f *Fresh) *Data {
 // Renew replaces the tags and files. Whoever has made something of the old ones has to make it anew.
 func (d *Data) Renew(f *Fresh) { d.fresh.Store(f) }
 
+// Renewed returns what Renew has put in the place of the first tags and files, or nil.
+func (d *Data) Renewed() *Fresh { return d.fresh.Load() }
+
 // TagsOf returns the tags of a registry as they are now.
 func (d *Data) TagsOf(registry key.Key) map[key.Key][]ID {
 	if f := d.fresh.Load(); f != nil {

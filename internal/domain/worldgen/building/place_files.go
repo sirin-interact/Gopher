@@ -47,7 +47,7 @@ func (p *filePiece) placeFossil(j *job) {
 func (j *job) markers(t *template, how posture, at geom.BlockPos, do func(name string, at geom.BlockPos)) {
 	for i := range t.marks {
 		m := &t.marks[i]
-		place := how.block(t.Cells[m.cell].At)
+		place := how.block(t.cells.place(int(m.cell)))
 		place.X, place.Y, place.Z = place.X+at.X, place.Y+at.Y, place.Z+at.Z
 		if j.box.has(place.X, place.Y, place.Z) {
 			do(m.name, place)

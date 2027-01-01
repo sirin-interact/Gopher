@@ -69,10 +69,7 @@ func (c *spikeCluster) options(b *Book, o *object) {
 	}
 	switch how := p.text("base_block_transformer"); how {
 	case "set_attached":
-		c.first = make([]State, len(b.Data.States))
-		for i := range c.first {
-			c.first[i] = b.With(State(i), "attached", "true")
-		}
+		c.first = b.tableOf("attached", func(s State) State { return b.With(s, "attached", "true") })
 	default:
 		p.fail(fmt.Errorf("base_block_transformer %q: %w", how, ErrUnsupported))
 	}

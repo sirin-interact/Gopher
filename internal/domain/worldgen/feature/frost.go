@@ -16,7 +16,12 @@ type frost struct {
 }
 
 func (b *Book) frost(o *object) (Feature, error) {
-	f := &frost{white: make([]State, len(b.Data.States))}
+	f := &frost{white: b.tableOf("snowy", func(s State) State {
+		if b.Value(s, "snowy") != "false" {
+			return 0
+		}
+		return b.With(s, "snowy", "true")
+	})}
 	var err error
 	f.water, err = b.Parse("minecraft:water[level=0]")
 	o.fail(err)
@@ -24,11 +29,6 @@ func (b *Book) frost(o *object) (Feature, error) {
 	o.fail(err)
 	f.snow, err = b.Parse("minecraft:snow[layers=1]")
 	o.fail(err)
-	for s := range f.white {
-		if b.Value(State(s), "snowy") == "false" {
-			f.white[s] = b.With(State(s), "snowy", "true")
-		}
-	}
 	return f, o.end()
 }
 

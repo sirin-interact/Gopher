@@ -18,15 +18,8 @@ import (
 // sheet is a file with blocks in which everything is decided that does not depend on the place. It does not change once it is made.
 type sheet struct {
 	t     *template
-	cells []inked        // those that are put down, in the order of the game
+	cells blockList      // those that are put down, in the order of the game
 	looks [][8][]inkedAs // by palette, by the way it is turned (and 4 more when it is mirrored), and by kind of the cell
-}
-
-// inked is a block of a sheet.
-type inked struct {
-	x, y, z int16
-	kind    uint16
-	data    *nbt.Compound // what it holds, or nil
 }
 
 // inkedAs is what a kind of block becomes.
@@ -42,21 +35,20 @@ func (p *Planner) sheet(t *template, without *feature.Set) *sheet {
 	if len(t.Palettes) == 0 {
 		return s
 	}
-	settled := map[int32]uint16{} // what jigsaw blocks leave in their place, as kinds after those of the file
+	settled := map[int]int32{} // what jigsaw blocks leave in their place, as kinds after those of the file
 	var more []registry.State
 	for i := range t.jigsaws {
-		settled[t.jigsaws[i].cell] = uint16(len(t.Palettes[0]) + len(more))
+		settled[int(t.jigsaws[i].cell)] = int32(len(t.Palettes[0]) + len(more))
 		more = append(more, registry.State(t.jigsaws[i].state))
 	}
-	for i := range t.Cells {
-		c := &t.Cells[i]
-		one := inked{int16(c.At.X), int16(c.At.Y), int16(c.At.Z), uint16(c.Kind), c.Data}
-		if k, ok := settled[int32(i)]; ok {
-			one.kind, one.data = k, nil
-		} else if without.Has(uint16(t.Palettes[0][c.Kind])) {
+	for i, kind := range t.cells.kinds {
+		one, data := int32(kind), t.cells.holds(i)
+		if k, ok := settled[i]; ok {
+			one, data = k, nil
+		} else if without.Has(uint16(t.Palettes[0][kind])) {
 			continue
 		}
-		s.cells = append(s.cells, one)
+		s.cells.add(t.cells.place(i), one, data) // which fits, as it did in the file
 	}
 	s.looks = make([][8][]inkedAs, len(t.Palettes))
 	for n, kinds := range t.Palettes {
@@ -144,7 +136,7 @@ type changer interface {
 // press puts a sheet down as far as it lies in the chunk. Each block comes with a chance that is the same for every sheet that has one at
 // this place. more and other may be nil.
 func (j *job) press(s *sheet, how posture, at geom.BlockPos, chance float32, more *some, other changer) {
-	if len(s.cells) == 0 {
+	if s.cells.len() == 0 {
 		return
 	}
 	k := &j.ink
@@ -156,9 +148,9 @@ func (j *job) press(s *sheet, how posture, at geom.BlockPos, chance float32, mor
 	if how.Mirror != structure.Unmirrored {
 		flip = -1
 	}
-	for i := range s.cells {
-		c := &s.cells[i]
-		x, y, z := int32(c.x)*flip, at.Y+int32(c.y), int32(c.z)
+	for i, kind := range s.cells.kinds {
+		c := s.cells.place(i)
+		x, y, z := c.X*flip, at.Y+c.Y, c.Z
 		switch how.Turn {
 		case structure.Clockwise:
 			x, z = -z, x
@@ -177,14 +169,14 @@ func (j *job) press(s *sheet, how posture, at geom.BlockPos, chance float32, mor
 				continue
 			}
 		}
-		as := looks[c.kind]
+		as := looks[kind]
 		if other != nil {
 			var ok bool
-			if as, ok = other.change(x, y, z, c.kind, as); !ok {
+			if as, ok = other.change(x, y, z, kind, as); !ok {
 				continue
 			}
 		}
-		k.came = append(k.came, fallen{x: x, y: y, z: z, as: as, data: c.data})
+		k.came = append(k.came, fallen{x: x, y: y, z: z, as: as, data: s.cells.holds(i)})
 	}
 	if more != nil {
 		j.choose(at, more)

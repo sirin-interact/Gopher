@@ -95,6 +95,7 @@ func (b *Book) ore(o *object) (Feature, error) {
 	}
 	if f.cheap() {
 		f.makeTable(len(b.Data.States))
+		f.table = b.oneTable(f.table)
 	}
 	return f, o.end()
 }

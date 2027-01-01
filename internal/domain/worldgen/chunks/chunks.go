@@ -132,7 +132,7 @@ func New(o Options) (*Generator, error) {
 }
 
 func open(o Options) (*Generator, error) {
-	facts, err := feature.NewFacts(o.Data)
+	facts, err := feature.FactsOf(o.Data)
 	if err != nil {
 		return nil, err
 	}
