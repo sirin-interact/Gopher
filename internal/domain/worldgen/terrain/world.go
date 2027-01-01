@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -42,6 +43,7 @@ type World struct {
 	precise density.Precise    // of Ground
 	near    float32            // how close to 0 Ground has to be for that
 
+	angles   angle.Way // of carvers
 	files    Files
 	palette  Palette
 	legacy   bool
@@ -99,6 +101,9 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 		if *to, err = w.Builder.Function(s.Router[name]); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", id, name, err)
 		}
+	}
+	if a, ok := files.(interface{ Angles() angle.Way }); ok {
+		w.angles = a.Angles()
 	}
 	if d, ok := files.(interface{ Doubles() bool }); ok && d.Doubles() {
 		if w.precise, err = w.Builder.Precise(s.Router["final_density"]); err != nil {

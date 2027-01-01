@@ -92,6 +92,7 @@ func (n *carverNumber) UnmarshalJSON(data []byte) error {
 type Carver struct {
 	kind   uint8
 	chance float32
+	angles angle.Way
 
 	yLo, yHi int32 // the heights the start of a carver is drawn between
 
@@ -164,7 +165,7 @@ func (w *World) Carver(id string) (*Carver, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
-	var c Carver
+	c := Carver{angles: w.angles}
 	switch strings.TrimPrefix(raw.Type, "minecraft:") {
 	case "cave":
 		c.kind = caveKind
@@ -365,7 +366,7 @@ func (c *Carver) start(h *hole, r *random.Legacy, cx, cz int32) {
 		if carverIntn(r, 4) == 0 {
 			ys := float64(c.roomVM.draw(r))
 			f := 1 + float32(r.Float()*6)
-			j := 1.5 + float64(float32(angle.Sin(math.Pi/2)*f))
+			j := 1.5 + float64(float32(c.angles.Sin(math.Pi/2)*f))
 			h.ellipse(x+1, y, z, j, j*ys)
 			tunnels += carverIntn(r, 4)
 		}
@@ -403,12 +404,12 @@ func (c *Carver) tunnel(h *hole, seed int64, x, y, z, hm, vm float64, thick, yaw
 	steep := carverIntn(r, 6) == 0
 	var dyaw, dpitch float32
 	for i := from; i < count; i++ {
-		d := 1.5 + float64(float32(angle.Sin(float64(float32(float32(math.Pi)*float32(i))/float32(count)))*thick))
+		d := 1.5 + float64(float32(c.angles.Sin(float64(float32(float32(math.Pi)*float32(i))/float32(count)))*thick))
 		e := d * ys
-		co := angle.Cos(float64(pitch))
-		x += float64(float32(angle.Cos(float64(yaw)) * co))
-		y += float64(angle.Sin(float64(pitch)))
-		z += float64(float32(angle.Sin(float64(yaw)) * co))
+		co := c.angles.Cos(float64(pitch))
+		x += float64(float32(c.angles.Cos(float64(yaw)) * co))
+		y += float64(c.angles.Sin(float64(pitch)))
+		z += float64(float32(c.angles.Sin(float64(yaw)) * co))
 		if steep {
 			pitch *= 0.92
 		} else {
@@ -457,15 +458,15 @@ func (c *Carver) canyon(h *hole, seed int64, x, y, z float64, thick, yaw, pitch 
 	}
 	var dyaw, dpitch float32
 	for i := 0; i < count; i++ {
-		d := 1.5 + float64(float32(angle.Sin(float64(float32(float32(i)*float32(math.Pi))/float32(count)))*thick))
+		d := 1.5 + float64(float32(c.angles.Sin(float64(float32(float32(i)*float32(math.Pi))/float32(count)))*thick))
 		e := d * ys
 		d *= float64(c.hrfN.draw(r))
 		near := 1 - float32(float32(math.Abs(float64(0.5-float32(i)/float32(count))))*2)
 		e = float64(c.defaultFactor+float32(c.centerFactor*near)) * e * float64(float32(r.Float()*0.25)+0.75)
-		co := angle.Cos(float64(pitch))
-		x += float64(float32(angle.Cos(float64(yaw)) * co))
-		y += float64(angle.Sin(float64(pitch)))
-		z += float64(float32(angle.Sin(float64(yaw)) * co))
+		co := c.angles.Cos(float64(pitch))
+		x += float64(float32(c.angles.Cos(float64(yaw)) * co))
+		y += float64(c.angles.Sin(float64(pitch)))
+		z += float64(float32(c.angles.Sin(float64(yaw)) * co))
 		pitch *= 0.7
 		pitch += float32(dpitch * 0.05)
 		yaw += float32(dyaw * 0.05)
