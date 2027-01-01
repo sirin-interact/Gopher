@@ -51,7 +51,7 @@ type Projectile struct {
 	start     geom.Vec3 // of its last move
 	wet       bool
 	stuck     bool
-	dealt     bool // a trident hits only once
+	dealt     bool // it has hit, and hurts nobody any more
 	loyalty   int32
 	returning bool           // to its owner, through everything
 	rested    int32          // ticks in a row that it has been stuck
@@ -593,6 +593,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			return
 		}
 		if x.flight.lands != nil {
+			x.dealt = !x.flight.piercing // nobody who hears of it can let it go off once more
 			x.flight.lands(s, e, x, h.Entity)
 		}
 		if h.Entity == nil && s.in(r, e) && s.feeling != nil {

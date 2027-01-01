@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -136,5 +137,144 @@ func TestProgressOfTheSpawnArea(t *testing.T) {
 	f.until("loaded", func() bool { return f.allIn(at(50, 50), 2) })
 	if f.log.count("") != n {
 		t.Errorf("it goes on: %q", f.log.lines[n:])
+	}
+}
+
+// harbour is an ocean with a single dry place, but nobody knows where to look for it before the gate is open.
+type harbour struct {
+	islands
+	gate chan struct{}
+}
+
+var dry = geom.BlockPos{X: 99<<4 + 3, Y: -49, Z: -6<<4 + 9}
+
+func newHarbour(f *fixture) *harbour {
+	return &harbour{islands{Generator: f.generator, origin: at(100, -7), shape: func(c *world.Column) {
+		if c.Pos == dry.Chunk() {
+			c.Set(dry.X, dry.Y-1, dry.Z, stone)
+		}
+	}}, make(chan struct{})}
+}
+
+func (h *harbour) Origin(ctx context.Context, d *world.Dimension) (geom.ChunkPos, error) {
+	select {
+	case <-h.gate:
+		return h.islands.Origin(ctx, d)
+	case <-ctx.Done():
+		return geom.ChunkPos{}, ctx.Err()
+	}
+}
+
+// results are what a search has said.
+type results struct {
+	places []geom.BlockPos
+	errs   []error
+}
+
+func (r *results) add(place geom.BlockPos, err error) {
+	r.places, r.errs = append(r.places, place), append(r.errs, err)
+}
+
+func (r *results) any() bool { return len(r.errs) > 0 }
+
+func (r *results) check(t *testing.T) {
+	t.Helper()
+	if len(r.errs) != 1 || r.errs[0] != nil || r.places[0] != dry {
+		t.Errorf("found %v, %v", r.places, r.errs)
+	}
+}
+
+// TestTicksGoOnWhileASpawnIsLookedFor: whoever knows the place may take many seconds to start.
+func TestTicksGoOnWhileASpawnIsLookedFor(t *testing.T) {
+	f := open(t, func(f *fixture) { f.workers = 1 })
+	h, got := newHarbour(f), &results{}
+	f.generator = h
+	f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	f.Ticket(f.level(0), at(0, 0), 1, -1)
+	f.until("other chunks come meanwhile", func() bool { return f.allIn(at(0, 0), 1) })
+	if got.any() {
+		t.Fatalf("found %v, %v before the gate was open", got.places, got.errs)
+	}
+	close(h.gate)
+	f.until("the spawn is found", got.any)
+	f.ticks(5)
+	got.check(t)
+}
+
+func TestWhoeverNeedsASpawnWaits(t *testing.T) {
+	f := open(t)
+	h, got := newHarbour(f), &results{}
+	f.generator = h
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	time.AfterFunc(20*time.Millisecond, func() { close(h.gate) })
+	x.Finish()
+	got.check(t)
+	x.Finish()
+	x.Stop()
+	f.ticks(5)
+	got.check(t)
+}
+
+// TestSpawnsAreNotGivenUp: others have found out that chunks take too long at the moment.
+func TestSpawnsAreNotGivenUp(t *testing.T) {
+	f := open(t)
+	h, got, slow := newHarbour(f), &results{}, make(chan struct{})
+	close(h.gate)
+	f.generator = h
+	f.disk.set(func() { f.disk.gate = slow })
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	f.overdue = [2]bool{true, true}
+	time.AfterFunc(briefly+briefly/4, func() { close(slow) })
+	x.Finish()
+	got.check(t)
+	select {
+	case <-x.Over():
+	default:
+		t.Error("nobody else hears that it is over")
+	}
+}
+
+// TestSpawnIsAskedForWithinItsSearch has a plugin that wants to know the spawn as soon as it hears of a chunk.
+func TestSpawnIsAskedForWithinItsSearch(t *testing.T) {
+	f := open(t)
+	h, got := newHarbour(f), &results{}
+	f.generator = h
+	x := f.SearchSpawn(f.add(t), geom.BlockPos{}, got.add)
+	f.heard.onLoad = func(*tick.Level, geom.ChunkPos) { x.Finish() }
+	close(h.gate)
+	f.until("the spawn is found", got.any)
+	f.ticks(5)
+	got.check(t)
+}
+
+func TestSearchesEndWithTheirWorld(t *testing.T) {
+	f := open(t)
+	h, got := newHarbour(f), &results{}
+	f.generator = h
+	l := f.add(t)
+	x := f.SearchSpawn(l, geom.BlockPos{}, got.add)
+	must(t, f.CloseLevel(t.Context(), l, true))
+	f.until("the end of the search", got.any)
+	x.Finish()
+	if len(got.errs) != 1 || !errors.Is(got.errs[0], ErrClosed) {
+		t.Errorf("found %v, %v", got.places, got.errs)
+	}
+}
+
+func TestSearchesWithoutAResult(t *testing.T) {
+	f := open(t)
+	h, got := newHarbour(f), &results{}
+	h.err = errors.New("no Java")
+	f.generator = h
+	l := f.add(t)
+	stopped := f.SearchSpawn(l, geom.BlockPos{}, func(geom.BlockPos, error) { t.Error("somebody hears of a search that was stopped") })
+	stopped.Stop()
+	f.SearchSpawn(l, geom.BlockPos{}, got.add)
+	close(h.gate)
+	f.until("the end of the search", got.any)
+	stopped.Finish()
+	f.ticks(5)
+	if len(got.errs) != 1 || !errors.Is(got.errs[0], h.err) {
+		t.Errorf("found %v, %v", got.places, got.errs)
 	}
 }

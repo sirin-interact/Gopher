@@ -89,12 +89,15 @@ import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.server.BroadcastMessageEvent;
 import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.inventory.BlastingRecipe;
+import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemCraftResult;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.loot.LootTable;
 import org.bukkit.map.MapView;
 import org.bukkit.packs.ResourcePack;
@@ -720,7 +723,23 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public int getMaxWorldSize() {
-        return FARTHEST;
+        return Math.clamp(ServerFile.number("max-world-size", FARTHEST), 1, FARTHEST);
+    }
+
+    @Override
+    public List<String> getInitialEnabledPacks() {
+        return ServerFile.list("initial-enabled-packs", "vanilla");
+    }
+
+    @Override
+    public List<String> getInitialDisabledPacks() {
+        return ServerFile.list("initial-disabled-packs", "");
+    }
+
+    @Override
+    public String getContact() {
+        String contact = ServerFile.text("status-contact-details");
+        return contact.isEmpty() ? null : contact;
     }
 
     @Override
@@ -985,9 +1004,26 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public void updateRecipes() {}
 
+    @Override
+    public void updateResources() {}
+
     /** The recipe with a name that the core has told. */
     public Recipe crafted(String recipe) {
         return recipes().crafted(recipe);
+    }
+
+    /** Whether a furnace of this type makes something of an item. */
+    public boolean cooks(InventoryType furnace, ItemStack item) {
+        return recipes().cooks(switch (furnace) {
+            case BLAST_FURNACE -> BlastingRecipe.class;
+            case SMOKER -> SmokingRecipe.class;
+            default -> FurnaceRecipe.class;
+        }, item);
+    }
+
+    /** The recipe for what lies on a smithing table, or null. */
+    public Recipe forged(ItemStack template, ItemStack base, ItemStack addition) {
+        return recipes().forged(template, base, addition);
     }
 
     @Override

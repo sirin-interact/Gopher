@@ -23,8 +23,8 @@ type rod struct {
 
 var rods = map[string]rod{"Pig": {"minecraft:carrot_on_a_stick", 7, "DATA_BOOST_TIME"}, "Strider": {"minecraft:warped_fungus_on_a_stick", 1, "DATA_BOOST_TIME"}}
 
-// dash is the time that an animal still runs faster.
-type dash struct{ left int32 }
+// dash is the time that an animal still runs faster, and that it does in all.
+type dash struct{ left, lasts int32 }
 
 const (
 	shortestDash  = 140 // ticks
@@ -110,10 +110,7 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 	if s.has("minecraft:frostbite") {
 		longest = newerDash
 	}
-	m.dash.left = shortestDash + s.rand.Int32N(longest-shortestDash+1)
-	if data := s.Types.Of(v.Type, s.data.Entities[v.Type].Class, about.data); data != entity.NoSlot {
-		v.Replace(data, m.dash.left)
-	}
+	s.dashes(v, m, shortestDash+s.rand.Int32N(longest-shortestDash+1))
 	if s.blunt(p, slot, st, about.wear) && p.Inventory.Get(slot).Count == 0 {
 		if plain := s.data.ID(itemTypes, fishingRod); plain != registry.None {
 			p.Inventory.Set(slot, item.Stack{Item: plain, Count: 1, Patch: st.Patch}.WithCount(1))
@@ -121,6 +118,15 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 		}
 	}
 	return true
+}
+
+// dashes lets an animal run faster for some ticks. The client of its rider moves it, and has to know.
+func (s *Entities) dashes(e *entity.Entity, m *Mob, ticks int32) {
+	m.dash = dash{left: ticks, lasts: ticks}
+	class := s.data.Entities[e.Type].Class
+	if data := s.Types.Of(e.Type, class, rods[class].data); data != entity.NoSlot {
+		e.Replace(data, ticks)
+	}
 }
 
 func (s *Entities) vehicleOf(p *Player) *entity.Entity {

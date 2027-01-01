@@ -235,6 +235,9 @@ func (a *API) worldField(name string) worldField {
 			return nbt.NewCompound()
 		}}
 	}
+	if clock, ok := strings.CutPrefix(name, clockField); ok {
+		return a.clockOf(key.Key(clock))
+	}
 	if a.game.Encounters == nil {
 		return worldFields[name]
 	}
@@ -330,6 +333,9 @@ var worldFields = map[string]worldField{
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 	"bossBars":           {get: (*API).barNames},
+	"dimension":          {get: (*API).dimension},
+	"defaultClock":       {get: (*API).defaultClock},
+	"noise":              {set: makeNoise},
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {
@@ -382,13 +388,8 @@ func (a *API) generated(l *tick.Level, at geom.ChunkPos) (any, error) {
 }
 
 func (a *API) spawnField(l *tick.Level) any {
-	at, look := a.spawnOf(l)
+	at, look := a.game.Worlds.Spawn(l)
 	return nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).Put("yaw", look.Yaw).Put("pitch", look.Pitch)
-}
-
-func (a *API) spawnOf(l *tick.Level) (geom.BlockPos, geom.Rot) {
-	about := a.game.Worlds.About(l)
-	return about.Spawn, about.Look
 }
 
 func (a *API) setSpawnField(l *tick.Level, v any) bool {

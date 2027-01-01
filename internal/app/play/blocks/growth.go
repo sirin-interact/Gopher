@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -663,7 +664,7 @@ func idleGrass(l *level, p pos, s state) bool {
 func (l *level) lightPasses(above state) bool {
 	t := l.b.table
 	info := t.Info(above)
-	return info.Dampening < 15 && !(t.Any(above, registry.ShapesLight) && block.Covers(block.Whole, geom.Down, t.Data.Shapes[info.Occlusion], nil))
+	return info.Dampening < 15 && !(t.Any(above, registry.ShapesLight) && t.Hides(info.Occlusion, geom.Down, &block.Side))
 }
 
 func randomNylium(l *level, p pos, s state) {
@@ -702,9 +703,17 @@ func randomFarmland(l *level, p pos, s state) {
 	case wet > 0:
 		l.turn(p, s, t.With(s, block.Moisture, wet-1), Dries, p)
 	case !t.In(l.get(block.Next(p, geom.Up)), l.b.tags.KeepsFarmland):
-		l.turn(p, s, l.kind(s).into, Fades, p)
-		l.raise(p, s)
+		l.crumbles(p, s)
 	}
+}
+
+// crumbles turns farmland or a path into dirt.
+func (l *level) crumbles(p pos, s state) {
+	to := l.kind(s).into
+	if l.turn(p, s, to, Fades, p) {
+		l.noiseAt(noise.BlockChange, p, nil, to)
+	}
+	l.raise(p, s)
 }
 
 // raise puts those onto a block who stood on the lower one that was there.
@@ -720,8 +729,7 @@ func (l *level) raise(p pos, was state) {
 
 func tickSoil(l *level, p pos, s state) {
 	if !farmlandStands(l, p, s) {
-		l.turn(p, s, l.kind(s).into, Fades, p)
-		l.raise(p, s)
+		l.crumbles(p, s)
 	}
 }
 
@@ -740,7 +748,9 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	}
 	to := l.kind(s).into
 	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
-		l.set(p, to, notify)
+		if l.set(p, to, notify) {
+			l.noiseAt(noise.BlockChange, p, e, to)
+		}
 		l.raise(p, s)
 	}
 }
@@ -754,12 +764,26 @@ func randomIce(l *level, p pos, s state) {
 }
 
 func (l *level) melt(p pos, s state) {
-	to := l.b.known.water
+	to, heard := l.b.known.water, l.b.data.Version.Protocol >= newTools
 	if l.hot(p) {
-		to = block.Air
+		to, heard = block.Air, l.b.data.Version.Data > lastOf263
 	}
-	if l.turn(p, s, to, Fades, p) && to != block.Air {
+	if !l.turn(p, s, to, Fades, p) {
+		return
+	}
+	if heard {
+		l.noiseAt(noise.BlockDestroy, p, nil, s)
+	}
+	if to != block.Air {
 		l.tell(p, l.b.table.Block(to), p)
+	}
+}
+
+// thin makes frosted ice a step older, which is heard since 26.4.
+func (l *level) thin(p pos, s state) {
+	s = l.b.table.With(s, block.Age, l.b.table.Get(s, block.Age)+1)
+	if l.set(p, s, 0) && l.b.data.Version.Data > lastOf263 {
+		l.noiseAt(noise.BlockChange, p, nil, s)
 	}
 }
 
@@ -775,6 +799,9 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 func randomSnow(l *level, p pos, s state) {
 	if l.lamp(p) > 11 && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
 		l.spoil(&Broken{Pos: p, State: s}, l.remains(s), notify)
+		if l.b.data.Version.Protocol >= newTools {
+			l.noiseAt(noise.BlockDestroy, p, nil, s)
+		}
 	}
 }
 
@@ -784,8 +811,8 @@ func tickFrost(l *level, p pos, s state) {
 	}
 	t := l.b.table
 	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.light(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
-		if age := t.Get(s, block.Age); age < 3 {
-			l.set(p, t.With(s, block.Age, age+1), 0)
+		if t.Get(s, block.Age) < 3 {
+			l.thin(p, s)
 		} else {
 			l.melt(p, s)
 			for side := geom.Down; side <= geom.East; side++ { // in any light
@@ -794,7 +821,7 @@ func tickFrost(l *level, p pos, s state) {
 				switch {
 				case l.kind(other) != l.kind(s):
 				case t.Get(other, block.Age) < 3:
-					l.set(at, t.With(other, block.Age, t.Get(other, block.Age)+1), 0)
+					l.thin(at, other)
 				default:
 					l.melt(at, other)
 				}
@@ -1073,10 +1100,12 @@ func randomEggs(l *level, p pos, s state) {
 	if hatch < 2 {
 		l.sound(p, l.b.sounds.TurtleCrack, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
 		l.set(p, t.With(s, block.Hatch, hatch+1), 0)
+		l.noiseAt(noise.BlockChange, p, nil, s)
 		return
 	}
 	l.sound(p, l.b.sounds.EggHatch, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
 	l.remove(p, notify)
+	l.noiseAt(noise.BlockDestroy, p, nil, s)
 	for i := range t.Get(s, block.Eggs) {
 		l.b.env.Beings.Hatch(l.Level, "minecraft:turtle", geom.Vec3{X: float64(p.X) + 0.3 + float64(i)*0.2, Y: float64(p.Y), Z: float64(p.Z) + 0.3}, "EGG")
 	}

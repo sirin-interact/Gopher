@@ -38,6 +38,11 @@ var views = map[string]view{
 	"friction": {frictionView, setFriction},
 	"inPeace":  {inPeaceView, setInPeace},
 	"synced":   {get: (*API).syncedView},
+	"boost":    {(*API).boostView, (*API).setBoost},
+	"school":   {get: (*API).schoolView},
+	"flight":   {flightView, setFlight},
+	"wanders":  {wandersView, (*API).setWanders},
+	"drinks":   {drinksView, setDrinks},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {
@@ -76,11 +81,36 @@ var views = map[string]view{
 		}
 		return truth(a.game.Entities.LeavesPeace(e))
 	}},
+	"tridentDamage": {tridentView, setTrident},
 	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
 		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
 			return nil
 		}
 		return nbt.NewCompound().PutBool("now", true)
+	}},
+	"weight": {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
+	"gills":  {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
+	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.LeftAlone(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		n, ok := v.Int32(theValue)
+		return ok && entities.SetLeftAlone(e, n)
+	}},
+	"stungFor": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.SinceSting(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+		n, ok := v.Int32(theValue)
+		return ok && entities.SetSinceSting(e, n)
+	}},
+	"outside": {outsideView, setOutside},
+	"beam":    {beamView, setBeam},
+	"wet": {get: func(_ *API, e *entity.Entity) any {
+		if wet, ok := entities.Soaked(e); ok {
+			return truth(wet)
+		}
+		return nil
+	}},
+	"jukebox": {get: func(_ *API, e *entity.Entity) any {
+		if at, ok := entities.DancesTo(e); ok {
+			return []int32{at.X, at.Y, at.Z}
+		}
+		return nil
 	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
@@ -197,6 +227,99 @@ func (a *API) caravanView(e *entity.Entity) any {
 		return nil
 	}
 	return nbt.NewCompound().Put("ahead", idOf(a.find(ahead))).Put("behind", idOf(a.find(behind)))
+}
+
+// boostView is how long an animal runs faster that its rider steers with a rod.
+func (a *API) boostView(e *entity.Entity) any {
+	lasts, over, ok := a.game.Entities.Dash(e)
+	if !ok {
+		return nil
+	}
+	return nbt.NewCompound().Put("lasts", lasts).Put("over", over)
+}
+
+// setBoost takes one of both. With lasts it begins anew.
+func (a *API) setBoost(e *entity.Entity, v *nbt.Compound) bool {
+	if lasts, ok := v.Int32("lasts"); ok {
+		return a.game.Entities.SetDash(e, lasts)
+	}
+	over, ok := v.Int32("over")
+	return ok && a.game.Entities.SetDashed(e, over)
+}
+
+func (a *API) schoolView(e *entity.Entity) any {
+	leader, mates, most, ok := entities.SchoolOf(e)
+	if !ok {
+		return nil
+	}
+	return nbt.NewCompound().Put("leader", idOf(a.find(leader))).Put("mates", mates).Put("most", most)
+}
+
+func blockForm(at *geom.BlockPos) any {
+	if at == nil {
+		return nil
+	}
+	return []int32{at.X, at.Y, at.Z}
+}
+
+// blockIn reads what blockForm wrote. Nothing is nil.
+func blockIn(v *nbt.Compound) (at *geom.BlockPos, ok bool) {
+	if v.Len() == 0 {
+		return nil, true
+	}
+	list, _ := v.Get(theValue)
+	pos, _ := list.([]int32)
+	if len(pos) != 3 {
+		return nil, false
+	}
+	return &geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, true
+}
+
+// flightView is the block that a bat flies to.
+func flightView(_ *API, e *entity.Entity) any {
+	at, _ := entities.FlightOf(e)
+	return blockForm(at)
+}
+
+func setFlight(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	at, ok := blockIn(v)
+	return ok && entities.SetFlight(e, at)
+}
+
+// wandersView is where a wandering trader goes.
+func wandersView(_ *API, e *entity.Entity) any {
+	if x := entities.TraderIn(e); x != nil {
+		return blockForm(x.Goal)
+	}
+	return nil
+}
+
+func (a *API) setWanders(e *entity.Entity, v *nbt.Compound) bool {
+	at, ok := blockIn(v)
+	return ok && a.game.Entities.SendTrader(e, at)
+}
+
+// drinksView is what a wandering trader drinks when it wants to.
+func drinksView(_ *API, e *entity.Entity) any {
+	x := entities.TraderIn(e)
+	if x == nil {
+		return nil
+	}
+	return nbt.NewCompound().PutBool("potion", !x.NoPotion).PutBool("milk", !x.NoMilk)
+}
+
+func setDrinks(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	x := entities.TraderIn(e)
+	if x == nil {
+		return false
+	}
+	if on, ok := v.Bool("potion"); ok {
+		x.NoPotion = !on
+	}
+	if on, ok := v.Bool("milk"); ok {
+		x.NoMilk = !on
+	}
+	return true
 }
 
 func hungerView(_ *API, e *entity.Entity) any {
@@ -380,6 +503,18 @@ func verdictOf(v *nbt.Compound) (entity.Verdict, bool) {
 	return entity.Verdict(n), ok && n >= 0 && n <= int32(entity.Always)
 }
 
+func tridentView(_ *API, e *entity.Entity) any {
+	if points, ok := entities.TridentDamage(e); ok {
+		return points
+	}
+	return nil
+}
+
+func setTrident(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	points, ok := v.Float64(theValue)
+	return ok && entities.SetTridentDamage(e, points)
+}
+
 // luckView is what the offers of enchanting tables depend on.
 func luckView(_ *API, e *entity.Entity) any {
 	if p := playerIn(e); p != nil {
@@ -395,6 +530,43 @@ func setLuck(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		p.XP.Seed = n
 	}
 	return ok
+}
+
+func ticksIn(n int32, ok bool) any {
+	if !ok {
+		return nil
+	}
+	return n
+}
+
+// outsideView is how often a raid has looked for one of its raiders in vain.
+func outsideView(_ *API, e *entity.Entity) any {
+	if x := entities.RaiderOf(e); x != nil {
+		return x.Dull
+	}
+	return nil
+}
+
+func setOutside(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32(theValue)
+	x := entities.RaiderOf(e)
+	if ok = ok && x != nil; ok {
+		x.Dull = max(n, 0)
+	}
+	return ok
+}
+
+func beamView(a *API, e *entity.Entity) any {
+	ticks, lasts, ok := a.game.Entities.Beam(e)
+	if !ok {
+		return nil
+	}
+	return nbt.NewCompound().Put("ticks", ticks).Put("lasts", lasts)
+}
+
+func setBeam(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32("ticks")
+	return ok && a.game.Entities.SetBeam(e, n)
 }
 
 func castView(a *API, e *entity.Entity) any {
@@ -619,6 +791,25 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		o, err := a.optional(number(v, theValue))
 		return truth(err == nil && a.game.Entities.AimBullet(e, o)), err
 	},
+	// The number of the llama or the fish that it follows, -1 for none.
+	"joinCaravan": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.JoinCaravan(e, o))
+	},
+	"joinSchool": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.JoinSchool(e, o))
+	},
+	// 1 rolls an armadillo up, 0 opens it.
+	"roll": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.Roll(e, number(v, theValue) != 0))
+	},
 	"hop": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Hop(e); return nil, nil },
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },
 	"reel": func(a *API, e *entity.Entity, v any) (any, error) {
@@ -631,6 +822,20 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		power, _ := asked(v).Float64(theValue)
 		return did(finite(power) && a.game.Entities.Detonate(e, power))
 	},
+	// The number of an entity that a projectile hits from where it is.
+	"hit": func(a *API, e *entity.Entity, v any) (any, error) {
+		switch e.Logic.(type) {
+		case *entities.Projectile, *entities.Bobber:
+		default:
+			return nil, ErrUnsupported
+		}
+		o, err := a.entity(number(v, theValue))
+		if err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.Collide(e, o))
+	},
+	"goOff": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.GoOff(e)) },
 	"save": func(a *API, e *entity.Entity, _ any) (any, error) {
 		s := a.sessionOf(e)
 		if s != nil {

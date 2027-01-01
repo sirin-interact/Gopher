@@ -375,3 +375,146 @@ func TestOwnersSetHowManyPush(t *testing.T) {
 		near(t, "push", b.Jostle(e, &e.Body).X, -want*math.Sqrt(0.3)*0.1)
 	}
 }
+
+// echo lets a bottle go off once more while somebody hears that it breaks.
+type echo struct {
+	Quiet
+	b     *lab
+	heard int
+}
+
+func (x *echo) Splashing(e *entity.Entity, _ []Splash) bool {
+	x.heard++
+	equal(x.b.t, "goes off twice", x.b.GoOff(e), false)
+	return true
+}
+
+// TestShotsGoOffInTheAir is for plugins that wait for no wall.
+func TestShotsGoOffInTheAir(t *testing.T) {
+	b := newMeadow(t, nil)
+	log, ears := b.bursts(), &echo{b: b}
+	b.env.Listener = ears
+	_, m := b.put("cow", 0.5, 64, 0.5)
+	m.Still = true
+	shoot := func(name string, st item.Stack, way float64) *entity.Entity {
+		return b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), Item: st, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: way}, Force: 0.5})
+	}
+	potion := shoot("splash_potion", b.potion("splash_potion", "swiftness"), 1)
+	equal(t, "a potion goes off", b.GoOff(potion), true)
+	equal(t, "effects of the cow", len(m.Effects()), 1)
+	equal(t, "the potion is there", alive(potion), false)
+	equal(t, "a potion that is gone goes off", b.GoOff(potion), false)
+	shoot("splash_potion", b.potion("splash_potion", "swiftness"), -1)
+	b.until("one falls on the cow", 20, func() bool { return len(b.of("splash_potion")) == 0 })
+	equal(t, "splashes", ears.heard, 2)
+
+	equal(t, "a lingering one goes off", b.GoOff(shoot("lingering_potion", b.potion("lingering_potion", "swiftness"), 1)), true)
+	equal(t, "clouds", len(b.of("area_effect_cloud")), 1)
+
+	charge := shoot("wind_charge", item.Stack{}, 1)
+	b.pass(1)
+	equal(t, "a wind charge goes off", b.GoOff(charge), true)
+	equal(t, "the wind charge is there", alive(charge), false)
+	if len(log.list) != 1 || log.list[0].At != charge.Body.Pos || log.list[0].Power != gustPower {
+		t.Errorf("it bursts at %v: %+v", charge.Body.Pos, log.list)
+	}
+	for _, name := range []string{"arrow", "snowball", "fireball"} {
+		e := shoot(name, item.Stack{}, 1)
+		equal(t, name+" goes off", b.GoOff(e), false)
+		equal(t, name+" is there", alive(e), true)
+	}
+}
+
+// chosen hears what projectiles hit, and may refuse it.
+type chosen struct {
+	Quiet
+	met []*entity.Entity
+	no  bool
+}
+
+func (x *chosen) Striking(_ *entity.Entity, h *Impact) bool {
+	x.met = append(x.met, h.Entity)
+	return !x.no
+}
+
+// TestShotsHitFromAfar lets projectiles hit somebody who is nowhere near them.
+func TestShotsHitFromAfar(t *testing.T) {
+	b, _, p, _ := pond(t, "")
+	ears := &chosen{}
+	b.env.Listener = ears
+	cow, m := b.put("cow", 20.5, 64, 0.5)
+	m.Still = true
+	shoot := func(name string) *entity.Entity {
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), At: geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: 2})
+		m.pause = 0
+		b.SetHealth(cow, 10)
+		return e
+	}
+	for _, c := range []struct {
+		name  string
+		left  float32
+		stays bool
+	}{{"arrow", 6, false}, {"trident", 2, true}, {"snowball", 10, false}, {"firework_rocket", 10, false}} {
+		e := shoot(c.name)
+		ears.met, ears.no = nil, true
+		equal(t, c.name+" is refused", b.Collide(e, cow), true)
+		equal(t, c.name+": health after that", m.Health, 10)
+		ears.no = false
+		equal(t, c.name+" hits", b.Collide(e, cow), true)
+		equal(t, c.name+": health", m.Health, c.left)
+		equal(t, c.name+" is there", alive(e), c.stays)
+		if len(ears.met) != 2 || ears.met[0] != cow || ears.met[1] != cow {
+			t.Errorf("%s hits %v", c.name, ears.met)
+		}
+	}
+	b.hold(p, "fishing_rod", 1)
+	b.UseItem(p, false)
+	hook, _ := b.bobber(p)
+	equal(t, "a hook hits", b.Collide(hook, cow), true)
+	x, _ := HookOf(hook)
+	equal(t, "what hangs on it", x.On, cow.ID)
+
+	arrow := shoot("arrow")
+	equal(t, "an arrow hits itself", b.Collide(arrow, arrow), false)
+	equal(t, "a cow hits an arrow", b.Collide(cow, arrow), false)
+	at := geom.Vec3{X: 5.5, Y: 64, Z: 0.5}
+	pearl := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:ender_pearl"), By: p.Entity, At: at, Way: geom.Vec3{Y: 1}, Force: 1})
+	equal(t, "a pearl hits before it flies", b.Collide(pearl, cow), true)
+	equal(t, "where its owner is then", p.Body.Pos, at)
+	b.exit(cow, entity.Discarded)
+	equal(t, "an arrow hits nobody", b.Collide(arrow, cow), false)
+}
+
+func TestTridentsOfPluginsHurt(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, m := b.put("cow", 0.5, 64, 6.5)
+	m.Still = true
+	e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:trident"), At: geom.Vec3{X: 0.5, Y: 64.8, Z: 0.5}, Way: geom.Vec3{Z: 1}, Force: 2})
+	is := func(what string, e *entity.Entity, want float64) {
+		t.Helper()
+		if got, ok := TridentDamage(e); !ok || got != want {
+			t.Errorf("%s: %v, %v, want %v", what, got, ok, want)
+		}
+	}
+	is("at first", e, tridentDamage)
+	equal(t, "its file names that", b.Save(e).Has(savedTrident), false)
+	equal(t, "takes another one", SetTridentDamage(e, 3), true)
+	saved, err := b.Load(b.Save(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	is("out of its file", saved, 3)
+	if err := b.Rewrite(e, b.Save(e).Put("PierceLevel", int8(1))); err != nil {
+		t.Fatal(err)
+	}
+	is("after something else has changed", e, 3)
+	b.until("it hits", 20, func() bool { return m.Health < 10 })
+	equal(t, "health", m.Health, 7)
+	SetTridentDamage(e, tridentDamage)
+	equal(t, "the usual one is in its file", b.Save(e).Has(savedTrident), false)
+	equal(t, "nonsense", SetTridentDamage(e, math.NaN()), false)
+	equal(t, "a cow takes one", SetTridentDamage(cow, 3), false)
+	if _, ok := TridentDamage(cow); ok {
+		t.Error("a cow has one")
+	}
+}

@@ -3,6 +3,7 @@ package blocks
 import (
 	"math/rand/v2"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -272,7 +273,7 @@ func shapeVent(l *level, p pos, s state, side face, _ state) state {
 // geyserTimes returns for how long the geyser at a place rests and works, in ticks. Every place has its own rhythm.
 func geyserTimes(p pos, depth int32) (rest, work int32) {
 	r := rand.New(rand.NewPCG(uint64(uint32(p.X))<<32|uint64(uint32(p.Z)), uint64(uint32(p.Y))))
-	return (10*(depth-1) + 15 + r.Int32N(16)) * ticksPerSecond, (depth-1)*ticksPerSecond + ticksPerSecond + r.Int32N(ticksPerSecond+1)
+	return (10*(depth-1) + 15 + r.Int32N(16)) * ticksPerSecond, (depth + r.Int32N(2)) * ticksPerSecond
 }
 
 func runVent(l *level, p pos, s state, e *world.BlockEntity) {
@@ -304,14 +305,15 @@ func runVent(l *level, p pos, s state, e *world.BlockEntity) {
 	case block.VentDormant, block.VentErupting:
 		rest, work := geyserTimes(p, depth)
 		if v.left--; v.left == 0 {
-			next := block.VentErupting
+			next, what := block.VentErupting, noise.BlockActivate
 			if v.left = work; kind == block.VentErupting {
-				next, v.left = block.VentDormant, rest
+				next, what, v.left = block.VentDormant, noise.BlockDeactivate, rest
 			} else {
 				l.sound(block.Far(p, geom.Up, depth), l.b.sounds.GeyserErupts, 1, 1, 0)
 			}
 			s, kind = t.With(s, block.Vent, next), next
 			l.set(p, s, notify)
+			l.noiseAt(what, p, nil, s)
 		} else if v.left < 0 {
 			v.left = rest
 		}

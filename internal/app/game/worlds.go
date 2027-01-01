@@ -54,8 +54,8 @@ type realm struct{ *Game }
 
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
-	at, look := r.spawnIn(place)
-	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
+	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator),
+		Structures: place.structures, BonusChest: place.bonusChest}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -63,6 +63,21 @@ func (r realm) About(l *tick.Level) plugapi.About {
 		a.Type = "normal"
 	}
 	return a
+}
+
+func (r realm) Spawn(l *tick.Level) (geom.BlockPos, geom.Rot) {
+	place := r.land(l)
+	if place.search != nil {
+		place.search.Finish()
+	}
+	return r.spawnIn(place)
+}
+
+func (r realm) Seeking(l *tick.Level) <-chan struct{} {
+	if x := r.land(l).search; x != nil {
+		return x.Over()
+	}
+	return nil
 }
 
 func (r realm) Reach(l *tick.Level) (view, simulation int32) {
@@ -105,6 +120,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 			return err
 		}
 		place.dim, place.generator, place.seed, place.own = made.Dimension, made.Generator, made.Seed, &made.State
+		place.structures, place.bonusChest = made.Structures, made.BonusChest
 		if err = place.load(r.levels, r.Game); err != nil {
 			err = errors.Join(err, store.DropWorld(made.Dimension))
 		}
@@ -118,7 +134,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
-	if r.settle(ctx, place); place.closed {
+	if r.settle(place); place.closed {
 		return nil, errors.New("a plugin has closed the world again")
 	}
 	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
@@ -142,20 +158,41 @@ func (r realm) enroll(ctx context.Context, place *land, made *port.StoredWorld) 
 	return l, err
 }
 
-// settle chooses the spawn of a new world.
-func (r realm) settle(ctx context.Context, place *land) {
+// settle chooses the spawn of a new world. Where the game's own code makes the land, its process may have to start first. Then the server goes
+// on, and only those who ask for the spawn wait.
+func (r realm) settle(place *land) {
 	if place.own.Begun {
 		return
 	}
-	at, err := r.chunks.ChooseSpawn(ctx, place.level, place.own.Spawn)
-	if err != nil {
-		place.own.Spawn.Y = place.dim.MinY + place.dim.Height()/2
-		r.log.Warnf("The spawn of %s is in the air until its chunks can be made: %v", place.name, err)
+	x := r.chunks.SearchSpawn(place.level, place.own.Spawn, func(at geom.BlockPos, err error) { r.settled(place, at, err) })
+	if r.slow(place) {
+		place.search = x
 		return
 	}
-	place.own.Spawn = at
-	place.own.Begun = true
-	r.levels.saveLater(r.levels.complain)
+	x.Finish()
+}
+
+// slow reports whether the game's own code makes the land alone. A plugin that changes it may ask for the spawn itself, and would wait for ever.
+func (r realm) slow(place *land) bool {
+	if place.byPlugin {
+		return false
+	}
+	made, err := r.levels.generator(place.dim)
+	_, layers := made.(*chunks.Flat)
+	return err == nil && !layers
+}
+
+func (r realm) settled(place *land, at geom.BlockPos, err error) {
+	switch place.search = nil; {
+	case errors.Is(err, chunks.ErrClosed), place.own.Begun: // by a plugin
+	case err != nil:
+		place.own.Spawn.Y = place.dim.MinY + place.dim.Height()/2
+		r.log.Warnf("The spawn of %s is in the air until its chunks can be made: %v", place.name, err)
+	default:
+		place.own.Spawn, place.own.Begun = at, true
+		r.publisher.Everywhere(place.level, r.spawnMessage(place))
+		r.levels.saveLater(r.levels.complain)
+	}
 }
 
 // Unload takes a world without players out of the game. The first one stays, and so does one that cannot be saved.
@@ -348,10 +385,14 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 // ground is generator with the bedrock and the snow that the owner wants.
 func (s *levels) ground(d *world.Dimension) (port.Generator, error) {
 	made, err := s.generator(d)
-	if f := s.finish(d); err == nil && (f.bedrock != f.other || f.snow != nil) {
-		return finished{made, f}, nil
+	f := s.finish(d)
+	if err != nil || f.bedrock == f.other && f.snow == nil {
+		return made, err
 	}
-	return made, err
+	if far, ok := made.(farGenerator); ok {
+		return distant{finished{made, f}, far}, nil
+	}
+	return finished{made, f}, nil
 }
 
 // finish changes new land as the owner wants it: the rough bedrock turns into a single layer, and snow lies on trees that a chunk
@@ -402,6 +443,17 @@ func (f finish) work(c *world.Column, err error) (*world.Column, error) {
 type finished struct {
 	port.Generator
 	finish
+}
+
+// farGenerator is what the chunk service asks the code of the game for besides land.
+type farGenerator interface {
+	chunks.Remote
+	chunks.Seeker
+}
+
+type distant struct {
+	finished
+	farGenerator
 }
 
 func (g finished) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {

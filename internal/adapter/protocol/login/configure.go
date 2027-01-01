@@ -252,10 +252,13 @@ func readName(r *wire.Reader, limit int) key.Key {
 }
 
 func (g *configuration) sendRegistries(hasVanilla bool) {
+	// Only one answer to the known packs is accepted. Keep its frames in
+	// the server's buffer until the next flush, between the other packets.
+	g.beforeRegistry = len(g.out)
 	if hasVanilla {
-		g.out = append(g.out, g.vanilla...)
+		g.registryFrames = g.vanilla
 	} else {
-		g.out = append(g.out, g.full...)
+		g.registryFrames = g.full
 	}
 	rules := ""
 	if g.Conduct != nil {

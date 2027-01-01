@@ -38,6 +38,8 @@ type Trader struct {
 	Goal   *geom.BlockPos // where it wants to be; nil for anywhere
 	Home   geom.BlockPos  // around which it stays
 
+	NoPotion, NoMilk bool // it does not drink that, because a plugin wants it so
+
 	reach  int32 // blocks from there, less than 0 for any
 	sips   int32 // ticks that it still drinks
 	again  bool  // it drinks the same once more after that
@@ -96,6 +98,8 @@ func (x *Trader) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	}
 	x.Home, _ = skySpot(c, "home_pos")
 	x.reach = number(c, "home_radius", -1)
+	x.NoPotion, _ = c.Bool(savedNoPotion)
+	x.NoMilk, _ = c.Bool(savedNoMilk)
 	if saved, ok := c.Compound("Offers"); ok {
 		x.Trader.Offers, x.unread = s.ReadOffers(saved)
 		x.stocked = true
@@ -110,6 +114,12 @@ func (x *Trader) save(s *Entities, c *nbt.Compound) {
 	}
 	skyNote(c, "home_pos", x.Home, x.reach >= 0)
 	note(c, "home_radius", x.reach, x.reach < 0)
+	if c.Delete(savedNoPotion); x.NoPotion {
+		c.PutBool(savedNoPotion, true)
+	}
+	if c.Delete(savedNoMilk); x.NoMilk {
+		c.PutBool(savedNoMilk, true)
+	}
 	if x.stocked {
 		c.Put("Offers", s.WriteOffers(x.Trader.Offers, x.unread...))
 	} else {
@@ -157,9 +167,9 @@ func traderThirst(t *thought) (potion, milk bool) {
 	if !t.w.room.Dim.SkyLight {
 		return false, false
 	}
-	hidden := t.m.Effect(t.w.s.data.ID(effectTypes, traderPotion)) > 0
+	hidden, x := t.m.Effect(t.w.s.data.ID(effectTypes, traderPotion)) > 0, t.m.Nature.(*Trader)
 	dark := t.w.room.darkness >= sunset
-	return dark && !hidden, !dark && hidden
+	return dark && !hidden && !x.NoPotion, !dark && hidden && !x.NoMilk
 }
 
 // traderCups are what the hand of a trader may hold when it wants to drink.

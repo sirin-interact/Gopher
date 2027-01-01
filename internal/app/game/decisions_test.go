@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
@@ -153,6 +154,48 @@ func TestFlatBedrock(t *testing.T) {
 		})
 		r.stop(server.ExitOK)
 	}
+}
+
+// settler is a guide in another process, which knows where players begin.
+type settler struct{ guide }
+
+func (*settler) Parallel() int { return 3 }
+
+func (*settler) Origin(context.Context, *world.Dimension) (geom.ChunkPos, error) {
+	return geom.ChunkPos{X: 40, Z: -3}, nil
+}
+
+func TestFlatBedrockMovesNoSpawn(t *testing.T) {
+	d := newDisk(testData())
+	blocks := d.data.Reg["minecraft:block"].ByKey
+	blocks["minecraft:bedrock"], blocks["minecraft:netherrack"], blocks["minecraft:deepslate"] = blocks["minecraft:stone"], blocks["minecraft:glass"], blocks["minecraft:glass"]
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	r := start(t, d, func(o *Options) {
+		o.Levels, o.Terrain = a, &settler{guide{bedrock: stateOf(d.data, "minecraft:bedrock")}}
+		o.World = func(key.Key, string) World {
+			w := usualWorld()
+			w.FlatBedrock = true
+			return w
+		}
+	})
+	l := r.create(arena("normal"))
+	r.until("the spawn", func() (chosen bool) {
+		r.do(func() { chosen = r.land(l).own.Begun })
+		return chosen
+	})
+	r.do(func() {
+		if at := r.land(l).own.Spawn; at.Chunk() != (geom.ChunkPos{X: 40, Z: -3}) {
+			t.Errorf("the spawn is at %v", at)
+		}
+		maker, err := r.levels.maker(l.Dim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if far, ok := maker.(chunks.Remote); !ok || far.Parallel() != 3 {
+			t.Error("the workers of the server wait for another process")
+		}
+	})
+	r.stop(server.ExitOK)
 }
 
 func TestSnowOfNewLand(t *testing.T) {

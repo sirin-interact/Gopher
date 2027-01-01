@@ -46,7 +46,8 @@ type Witch struct {
 	care   int32 // ticks until it heals the next raider
 }
 
-func (x *Witch) takesOver(_ *Entities, was nature) {
+func (x *Witch) takesOver(s *Entities, was nature) {
+	x.Raider.takesOver(s, was)
 	if old, ok := was.(*Witch); ok {
 		x.drinks, x.singed, x.care = old.drinks, old.singed, old.care
 	}

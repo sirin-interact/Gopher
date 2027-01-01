@@ -220,6 +220,13 @@ final class GuestChecks {
         }
     }
 
+    public static void connectionsKnowWhatWasTypedIn() {
+        Player alice = LiveChecks.player("Alice");
+        ((HostEntity) alice).field("host", "play.example:25570");
+        same("play.example", alice.getConnection().getVirtualHost().getHostString());
+        same(25570, alice.getConnection().getVirtualHost().getPort());
+    }
+
     public static void clientsNameTheirMods() throws InterruptedException {
         if (Arrays.stream(Player.class.getMethods()).noneMatch(method -> method.getName().equals("getModList"))) {
             return;

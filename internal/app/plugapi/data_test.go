@@ -33,7 +33,9 @@ func testData() *registry.Data {
 	for _, name := range []key.Key{"minecraft:item", "minecraft:data_component_type"} {
 		d.Reg[name] = things.Reg[name]
 	}
-	itemtest.Files(d, map[string]string{"assets/minecraft/lang/en_us.json": testRules})
+	itemtest.Files(d, map[string]string{"assets/minecraft/lang/en_us.json": testRules, "data/minecraft/dimension_type/the_nether.json": `{"attributes": {
+		"minecraft:gameplay/fast_lava": true, "minecraft:gameplay/water_evaporates": true, "minecraft:gameplay/respawn_anchor_works": true,
+		"minecraft:gameplay/piglins_zombify": false, "minecraft:gameplay/can_start_raid": false}}`})
 	var menu []string
 	for name := range menus {
 		menu = append(menu, string(name[vanillaPrefix:]))
@@ -54,6 +56,8 @@ func testData() *registry.Data {
 	}
 	types := d.Reg["minecraft:dimension_type"]
 	types.Values[0] = nbt.NewCompound().Put("default_clock", "minecraft:overworld")
+	types.Values[1] = nbt.NewCompound().PutBool("has_fixed_time", true).PutBool("has_ceiling", true).Put("infiniburn", "#minecraft:infiniburn_nether")
+	d.Features = []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"}
 
 	serializers := slices.Sorted(maps.Values(serializerOf))
 	serializers = slices.Compact(serializers)

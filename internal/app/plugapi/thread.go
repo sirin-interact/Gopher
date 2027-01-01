@@ -73,6 +73,19 @@ func (t pluginThread) WorldGet(w int32, field string) (any, error) {
 	return t.ops.WorldGet(w, field)
 }
 
+// WorldSpawnPoint does not hold up the ticks for the spawn of a new world.
+func (t pluginThread) WorldSpawnPoint(w int32) (Loc, error) {
+	l, err := t.ops.api.level(w)
+	if err != nil {
+		return Loc{}, err
+	}
+	known := t.ops.api.game.Worlds.Seeking(l)
+	if known == nil {
+		return t.ops.WorldSpawnPoint(w)
+	}
+	return Loc{}, &Retry{With: prepared{spawn: func() (Loc, error) { return t.ops.spawnOnce(known, w) }}}
+}
+
 func (t pluginThread) WorldChunkData(w, x, z int32) (any, error) {
 	if !t.ops.api.loaded(w, geom.ChunkPos{X: x, Z: z}) {
 		return nil, t.retry
@@ -96,6 +109,34 @@ func (t pluginThread) ServerOffline(id [16]byte) (any, error) {
 }
 
 func (t pluginThread) ServerKnown() ([]Profile, error) { return nil, t.retry }
+
+// spawnOnce waits until the spawn of a world is known, but not on the tick goroutine.
+func (o ops) spawnOnce(known <-chan struct{}, w int32) (Loc, error) {
+	type answer struct {
+		at  Loc
+		err error
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), landLimit)
+	defer cancel()
+	asked := make(chan answer, 1)
+	select {
+	case <-known:
+	case <-ctx.Done():
+		return Loc{}, missing(ctx.Err())
+	}
+	if !o.api.opt.Loop.TryReenter(func() {
+		at, err := o.WorldSpawnPoint(w)
+		asked <- answer{at, err}
+	}) {
+		return Loc{}, fmt.Errorf("%w: too many calls are waiting", ErrInternal)
+	}
+	select {
+	case a := <-asked:
+		return a.at, a.err
+	case <-ctx.Done():
+		return Loc{}, missing(ctx.Err())
+	}
+}
 
 // detached answers ops on a goroutine that may block.
 type detached struct{ ops }

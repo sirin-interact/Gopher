@@ -696,7 +696,7 @@ public final class Herder extends JavaPlugin {
     /** What blocks do at once, and what they remember. */
     private void blocks() {
         Bell bell = place(Material.BELL, Bell.class);
-        check(!bell.isShaking() && bell.ring() && bell.isShaking() && bell.getShakingTicks() > 0, "the bell does not ring");
+        check(!bell.isShaking() && bell.ring() && bell.isShaking() && bell.getShakingTicks() == 0, "the bell does not ring");
         Furnace furnace = place(Material.FURNACE, Furnace.class);
         furnace.setCookSpeedMultiplier(50);
         same(50.0, furnace.getCookSpeedMultiplier(), "how fast a furnace is");
