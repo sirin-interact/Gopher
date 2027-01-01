@@ -512,7 +512,7 @@ public final class MemoryCore implements Link {
         fire(Events.InventoryClose.NUMBER, out -> {
             out.i32(id);
             out.i32(OWN_VIEW);
-            out.str("DISCONNECT");
+            out.str("UNLOADED");
         });
         offline.put(player.uuid, Compound.builder().put("Pos", List.of(player.at.x(), player.at.y(), player.at.z()))
                 .put("Dimension", worlds.get(player.at.w()).info.key())
