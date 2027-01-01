@@ -1282,8 +1282,8 @@ func TestRestartsOfAFight(t *testing.T) {
 		b.rules["minecraft:mob_griefing"] = 0
 		b.summon("wither", at(0.5, 64, 0.5), "{Invul:3,Health:280f}")
 		for tick := range 12 {
-			if tick == 3 && (b.ears.count("Exploding wither") != 1 || b.witherHealth() != 280) { // its age is not saved
-				b.t.Errorf("%d explosions, %v health", b.ears.count("Exploding wither"), b.witherHealth())
+			if tick == 3 && (b.ears.count("Priming wither") != 1 || b.witherHealth() != 280) { // its age is not saved
+				b.t.Errorf("%d explosions, %v health", b.ears.count("Priming wither"), b.witherHealth())
 			}
 			if tick >= 3 && b.ears.count("Dying") == 0 {
 				b.hit(p, b.theWither(), 80)
@@ -1293,7 +1293,7 @@ func TestRestartsOfAFight(t *testing.T) {
 			p = b.people["Anna"]
 		}
 		b.pass(20)
-		if b.ears.count("Exploding wither") != 1 || b.ears.count("Dying wither") != 1 || len(b.sounds("entity.wither.death")) != 1 || len(b.all("wither")) != 0 {
+		if b.ears.count("Priming wither") != 1 || b.ears.count("Dying wither") != 1 || len(b.sounds("entity.wither.death")) != 1 || len(b.all("wither")) != 0 {
 			b.t.Errorf("%d withers in the end: %v", len(b.all("wither")), b.ears.calls)
 		}
 		if b.lying("nether_star") != 1 || b.points() != witherPoints {
@@ -1599,7 +1599,7 @@ func TestBlastsReachWithersLate(t *testing.T) {
 		e, other := b.summon("wither", at(0.5, 122, 0.5), "{}"), b.summon("wither", at(-60.5, 122, 0.5), "{}")
 		b.land.withers.mind(e).starts, b.land.withers.mind(other).starts = 1<<40, 1<<40 // they only fall
 		b.summon("wither_skull", at(1.5, 121.8, 0.5), "{Motion:[0.3d,0d,0d],acceleration_power:0d}")
-		b.until("the skull explodes", 20, func() bool { return b.ears.count("Exploding wither_skull") > 0 })
+		b.until("the skull explodes", 20, func() bool { return b.ears.count("Priming wither_skull") > 0 })
 		off := geom.Vec3{X: 61}
 		if d := e.Body.Pos.Minus(other.Body.Pos).Minus(off); length(d) > 1e-9 || length(e.Body.Vel.Minus(other.Body.Vel)) < 0.01 {
 			b.t.Errorf("in the same tick it has moved by %v and is as fast as %v, another one %v", d, e.Body.Vel, other.Body.Vel)
