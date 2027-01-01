@@ -430,6 +430,9 @@ func (l *level) putMoving(p pos, s state, m *movingData, how change) {
 	if l.get(p) == s {
 		l.dropEntity(p)
 		l.adoptData(p, l.b.known.pistonEntity, m)
+		if !m.source || !m.extending { // clients are told of a new head, all else they move by themselves after the block event
+			l.b.env.Audience.Hush(l.Level, p)
+		}
 	}
 }
 

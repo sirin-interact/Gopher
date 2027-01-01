@@ -283,6 +283,7 @@ type news struct {
 	except  []entity.ID // of every message
 	sources []uint8     // of each of the sounds
 	deaf    []entity.ID // who does not get each of them
+	hushed  []geom.BlockPos
 }
 
 func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
@@ -302,6 +303,7 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m
 }
 
 func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
+func (n *news) Hush(_ *tick.Level, at geom.BlockPos)        { n.hushed = append(n.hushed, at) }
 
 // crowd holds the entities.
 type crowd struct {

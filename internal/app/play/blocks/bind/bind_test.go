@@ -120,6 +120,7 @@ func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.
 	}
 }
 func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
+func (h *hall) Hush(*tick.Level, geom.BlockPos)               {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
 type pockets struct {

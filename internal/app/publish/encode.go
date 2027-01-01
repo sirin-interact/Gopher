@@ -294,7 +294,11 @@ func (w *worker) changed(dst []byte, c *cell) []byte {
 	for sections := col.ChangedSections(); sections.Any(); {
 		i := sections.Pop()
 		w.cells = w.cells[:0]
-		col.ChangedCells(i).Each(func(at int) {
+		cells := col.ChangedCells(i)
+		if len(c.hushed) > 0 {
+			cells = c.told(i)
+		}
+		cells.Each(func(at int) {
 			w.cells = append(w.cells, out.Cell{Index: wireIndex(at), State: col.StateAt(i, at)})
 		})
 		if len(w.cells) == 0 {
@@ -310,6 +314,19 @@ func (w *worker) changed(dst []byte, c *cell) []byte {
 		c.light = w.append(c.light, &w.light)
 	}
 	return dst
+}
+
+// told returns the changed blocks of a section but for those that are still as they were when they were hushed.
+func (c *cell) told(section int) *world.Cells {
+	left := *c.column.ChangedCells(section)
+	for _, h := range c.hushed {
+		y := h.at.Y - c.column.Dim.MinY
+		at := int(y&15<<8 | h.at.Z&15<<4 | h.at.X&15)
+		if int(y>>4)+1 == section && c.column.StateAt(section, at) == h.state {
+			left[at>>6] &^= 1 << (at & 63)
+		}
+	}
+	return &left
 }
 
 // blocks appends w.cells, which belong to the section y of col, with the data of their block entities.
