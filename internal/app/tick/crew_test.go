@@ -79,6 +79,23 @@ func TestWorkersFollowTheWork(t *testing.T) {
 	}
 }
 
+func TestWorkersRestAfterABurst(t *testing.T) {
+	e, now, log := newScript(t)
+	s := &aheadFunc{serialFunc{"burst", func(*Tick) {}}, 8, func(_, _ int) { *now += 50 * time.Microsecond }}
+	e.AddSerial(s)
+	e.step()
+	if !slices.Contains(*log, "8 items for 8") {
+		t.Fatal("the burst was not shared", *log)
+	}
+	s.items = 0
+	e.step() // discover the gap
+	*log = (*log)[:0]
+	e.step()
+	if !slices.Equal(*log, []string{"rest"}) {
+		t.Fatal("kept waking workers without work", *log)
+	}
+}
+
 func TestNapsEndInTime(t *testing.T) {
 	const late = 70 * time.Microsecond
 	e, now, _ := newScript(t)
