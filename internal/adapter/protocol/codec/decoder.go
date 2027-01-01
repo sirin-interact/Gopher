@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -119,27 +118,7 @@ func (d *Decoder) Identifier() string {
 
 func (d *Decoder) Key() key.Key { return key.Key(d.Identifier()) }
 
-func validKey(s string) bool {
-	namespace, path, ok := strings.Cut(s, ":")
-	if !ok {
-		return false
-	}
-	for i := range len(namespace) {
-		if !keyChar(namespace[i]) {
-			return false
-		}
-	}
-	for i := range len(path) {
-		if !keyChar(path[i]) && path[i] != '/' {
-			return false
-		}
-	}
-	return true
-}
-
-func keyChar(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
-}
+func validKey(s string) bool { return key.Key(s).Valid() }
 
 // ID reads an entry that must exist in the registry.
 func (d *Decoder) ID(reg key.Key) registry.ID {

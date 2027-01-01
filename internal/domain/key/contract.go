@@ -1,6 +1,8 @@
 // Package key holds namespaced identifiers.
 package key
 
+import "strings"
+
 // Key is canonical "namespace:path". The zero value means none.
 type Key string
 
@@ -23,4 +25,27 @@ func Full(name string) Key {
 		return ""
 	}
 	return Named(name)
+}
+
+// Valid reports whether a key has a namespace and only characters that the game accepts.
+func (k Key) Valid() bool {
+	namespace, path, ok := strings.Cut(string(k), ":")
+	if !ok {
+		return false
+	}
+	for i := range len(namespace) {
+		if !allowed(namespace[i]) {
+			return false
+		}
+	}
+	for i := range len(path) {
+		if !allowed(path[i]) && path[i] != '/' {
+			return false
+		}
+	}
+	return true
+}
+
+func allowed(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
 }

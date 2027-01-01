@@ -486,6 +486,7 @@ org/bukkit/entity/Player.getDisplayName()Ljava/lang/String;
 org/bukkit/entity/Player.getExp()F
 org/bukkit/entity/Player.getLevel()I
 org/bukkit/entity/Player.getLocale()Ljava/lang/String;
+org/bukkit/entity/Player.getModList()Lio/papermc/paper/mods/ModList;
 org/bukkit/entity/Player.getName()Ljava/lang/String;
 org/bukkit/entity/Player.getPing()I
 org/bukkit/entity/Player.getPlayerListName()Ljava/lang/String;
