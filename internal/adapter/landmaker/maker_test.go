@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -548,6 +549,57 @@ func TestRemakeWithAnotherSeed(t *testing.T) {
 		_, err := m.Remake(ctx, d, &k.seed, geom.ChunkPos{})
 		if errors.Is(err, errElsewhere) != k.other {
 			t.Errorf("seed %d gives %v", k.seed, err)
+		}
+	}
+}
+
+// TestIdleWorldGivesBackItsMemory makes chunks of one world, waits for the idle time to pass and then makes a chunk again: the
+// world has no cells in memory after it was idle, and the chunk that comes after is the one it was before.
+func TestIdleWorldGivesBackItsMemory(t *testing.T) {
+	data := pack(t)
+	m := New(data, &fakeOther{}, nil)
+	if err := m.register("minecraft:the_nether", netherOptions(t, data)); err != nil {
+		if errors.Is(err, feature.ErrUnsupported) {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	m.idle = 30 * time.Millisecond
+	d := netherDim(t, data)
+	const x, z = 3, -5
+	first, _, err := m.Generate(context.Background(), d, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wide := int(d.Sections) * world.Volume
+	firstColumn := make([]uint16, wide)
+	for s := range int(d.Sections) {
+		for c := range world.Volume {
+			firstColumn[s<<12+c] = uint16(first.StateAt(s+1, c))
+		}
+	}
+	first.Release()
+	time.Sleep(3 * m.idle)
+	enough := time.Now().Add(5 * time.Second)
+	for m.of(d).land.Trim(1<<30) != 0 {
+		time.Sleep(5 * time.Millisecond)
+		if time.Now().After(enough) {
+			t.Fatal("the world kept its cells")
+		}
+	}
+	if m.ticks.Load() {
+		t.Error("the timer still runs after the world is empty")
+	}
+	got, _, err := m.Generate(context.Background(), d, geom.ChunkPos{X: x, Z: z})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Release()
+	for s := range int(d.Sections) {
+		for c := range world.Volume {
+			if uint16(got.StateAt(s+1, c)) != firstColumn[s<<12+c] {
+				t.Fatalf("the chunk after the idle time is another one at %d %d", s, c)
+			}
 		}
 	}
 }

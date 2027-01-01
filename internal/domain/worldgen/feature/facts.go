@@ -21,6 +21,7 @@ type Facts struct {
 	CaveAir State  // that of caves
 	Tall    []bool // by state, that the block may hold something
 
+	maps  []uint8 // by state, the maps that count it
 	tags  map[key.Key]*Set
 	needs []need // by block, or nil for one that stands everywhere
 	forms forms
@@ -35,9 +36,10 @@ func (s *Set) Has(b State) bool { return s.words[b>>6]>>(b&63)&1 != 0 }
 
 // NewFacts reads them from the data of a version.
 func NewFacts(d *registry.Data) (*Facts, error) {
-	f := &Facts{Data: d, Tall: make([]bool, len(d.States)), tags: map[key.Key]*Set{}}
+	f := &Facts{Data: d, Tall: make([]bool, len(d.States)), maps: make([]uint8, len(d.States)), tags: map[key.Key]*Set{}}
 	for i := range d.States {
 		f.Tall[i] = d.Blocks[d.States[i].Block].Entity != registry.None
+		f.maps[i] = d.States[i].Heightmaps
 	}
 	var err error
 	if f.CaveAir, err = f.Parse("minecraft:cave_air"); err != nil {
@@ -79,7 +81,7 @@ func (f *Facts) IsAir(s State) bool { return f.Is(s, registry.Air) }
 // Fluid returns the fluid that a state holds.
 func (f *Facts) Fluid(s State) *registry.FluidState { return &f.Data.Fluids[f.Data.States[s].Fluid] }
 
-func (f *Facts) counts(s State) uint8 { return f.Data.States[s].Heightmaps }
+func (f *Facts) counts(s State) uint8 { return f.maps[s] }
 
 // With returns a state with a property changed, or the state itself when its block does not have the property.
 func (f *Facts) With(s State, property, value string) State {

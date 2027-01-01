@@ -45,17 +45,53 @@ type Chunk struct {
 // biomeSet returns a set of the biomes that occur in the chunk. It is made once.
 func (c *Chunk) biomeSet() *Set {
 	if c.biomesIn == nil {
-		var top uint16
-		for _, b := range c.Biomes {
-			top = max(top, b)
-		}
-		s := &Set{make([]uint64, (int(top)>>6)+1)}
-		for _, b := range c.Biomes {
-			s.words[b>>6] |= 1 << (b & 63)
-		}
-		c.biomesIn = s
+		c.biomesIn = makeBiomeSet(c.Biomes)
 	}
 	return c.biomesIn
+}
+
+// makeBiomeSet looks at four blocks at a time, as neighbours nearly always have the same biome.
+func makeBiomeSet(biomes []uint16) *Set {
+	s := &Set{words: make([]uint64, 1)}
+	if len(biomes) == 0 {
+		return s // as wide as the set of no biome at all
+	}
+	b := biomes[0]
+	if w := int(b) >> 6; w > 0 {
+		s.words = make([]uint64, w+1)
+	}
+	s.words[b>>6] |= 1 << (b & 63)
+	n := len(biomes)
+	i := 1
+	for ; i+3 < n; i += 4 {
+		n0, n1, n2, n3 := biomes[i], biomes[i+1], biomes[i+2], biomes[i+3]
+		if (n0^b)|(n1^b)|(n2^b)|(n3^b) == 0 {
+			continue // the four have the biome of the block before, as nearly always
+		}
+		top := max(max(n0, n1), max(n2, n3))
+		if w := int(top) >> 6; w >= len(s.words) {
+			wide := make([]uint64, w+1)
+			copy(wide, s.words)
+			s.words = wide
+		}
+		for _, g := range [...]uint16{n0, n1, n2, n3} {
+			s.words[g>>6] |= 1 << (g & 63)
+		}
+		b = n3
+	}
+	for ; i < n; i++ {
+		n := biomes[i]
+		if n != b {
+			if w := int(n) >> 6; w >= len(s.words) {
+				wide := make([]uint64, w+1)
+				copy(wide, s.words)
+				s.words = wide
+			}
+			s.words[n>>6] |= 1 << (n & 63)
+			b = n
+		}
+	}
+	return s
 }
 
 // Tile is what a block holds, such as the loot of a chest.
@@ -112,19 +148,36 @@ func (a *Area) wake(c *Chunk) {
 	}
 }
 
-// measure finds the first place above everything that each map counts.
+// measure finds the first place above everything that each map counts. It reads whole layers from the top, as they lie in memory, and
+// stops when no column waits for anything.
 func (a *Facts) measure(c *Chunk, bottom int32, kinds uint8) {
-	for i := range 256 {
-		left := kinds
-		for y := len(c.States)>>8 - 1; y >= 0 && left != 0; y-- {
-			for found := a.counts(c.States[y<<8|i]) & left; found != 0; found &= found - 1 {
-				kind := bits.TrailingZeros8(found)
-				c.Heights[kind][i] = bottom + int32(y) + 1
-				left &^= 1 << kind
+	var open [256]uint8 // the maps that each column still waits for
+	for i := range open {
+		open[i] = kinds
+	}
+	left := 256
+	for y := len(c.States)>>8 - 1; y >= 0 && left > 0; y-- {
+		layer, height := c.States[y<<8:][:256], bottom+int32(y)+1
+		for x := 0; x < 256; x += 4 {
+			s := layer[x]
+			if s == layer[x+1] && s == layer[x+2] && s == layer[x+3] && a.maps[s]&kinds == 0 {
+				continue // as the air above the ground
+			}
+			for i := x; i < x+4; i++ {
+				if found := a.maps[layer[i]] & open[i]; found != 0 {
+					if open[i] &^= found; open[i] == 0 {
+						left--
+					}
+					for ; found != 0; found &= found - 1 {
+						c.Heights[bits.TrailingZeros8(found)][i] = height
+					}
+				}
 			}
 		}
-		for ; left != 0; left &= left - 1 {
-			c.Heights[bits.TrailingZeros8(left)][i] = bottom
+	}
+	for i, rest := range open {
+		for ; rest != 0; rest &= rest - 1 {
+			c.Heights[bits.TrailingZeros8(rest)][i] = bottom
 		}
 	}
 }

@@ -5,8 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -34,12 +38,17 @@ type Maker struct {
 
 	mu     sync.RWMutex
 	worlds map[key.Key]*maker
+
+	idle  time.Duration // a world that nobody asks for this long gives its memory back
+	ticks atomic.Bool   // the timer runs, so that there is never more than one
 }
 
 // maker is what one registered world keeps: its seed and the Land that hands its chunks out.
 type maker struct {
 	seed int64
 	land *chunks.Land
+
+	asked atomic.Int64 // when somebody asked for a chunk last, in nanoseconds
 }
 
 var (
@@ -57,7 +66,7 @@ func New(data *registry.Data, other port.Generator, log func(format string, args
 	if log == nil {
 		log = func(string, ...any) {}
 	}
-	return &Maker{data: data, other: other, log: log, worlds: map[key.Key]*maker{}}
+	return &Maker{data: data, other: other, log: log, worlds: map[key.Key]*maker{}, idle: 20 * time.Second}
 }
 
 // Register prepares a world. What the land is made of comes from the settings of the generator of its dimension, which the server
@@ -178,6 +187,8 @@ func (m *Maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		}
 		return m.other.Generate(ctx, d, p)
 	}
+	w.asked.Store(time.Now().UnixNano())
+	m.arm()
 	var col *world.Column
 	var beings []*nbt.Compound
 	err := w.land.Chunk(ctx, p.X, p.Z, func(c *feature.Chunk) error {
@@ -195,6 +206,32 @@ func (m *Maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		return nil, nil, err
 	}
 	return col, beings, nil
+}
+
+// arm starts the timer, unless it runs.
+func (m *Maker) arm() {
+	if m.ticks.CompareAndSwap(false, true) {
+		time.AfterFunc(m.idle, m.trim)
+	}
+}
+
+// trim lets go of the chunks of every world that nobody asked for since idle, and comes again as long as there are others.
+func (m *Maker) trim() {
+	m.ticks.Store(false) // first, so that somebody who asks from now on starts the timer, when this does not
+	m.mu.RLock()
+	worlds := slices.Collect(maps.Values(m.worlds))
+	m.mu.RUnlock()
+	left := 0
+	for _, w := range worlds {
+		if time.Now().UnixNano()-w.asked.Load() < int64(m.idle) {
+			left++
+		} else {
+			left += w.land.Trim(0)
+		}
+	}
+	if left > 0 {
+		m.arm()
+	}
 }
 
 // handOver gives a call that a world of its own does not answer to the other generator when it can take it. what and then are

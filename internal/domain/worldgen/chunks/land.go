@@ -3,6 +3,7 @@ package chunks
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
@@ -176,20 +177,33 @@ func (l *Land) drop(block [near * near]*cell) {
 	for _, c := range block {
 		c.hold--
 	}
-	if len(l.cells) <= l.most+l.most/4 {
-		return
+	if len(l.cells) > l.most+l.most/4 {
+		l.forget(l.most)
 	}
-	limit := l.clock
-	for len(l.cells) > l.most && limit > 0 { // everything older than half of the time that the cells span, until enough are gone
-		oldest := l.clock
+}
+
+// Trim forgets chunks that nobody uses, those first that were not asked for the longest, until at most so many are left. It returns
+// how many that are.
+func (l *Land) Trim(keep int) (left int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.forget(keep)
+	return len(l.cells)
+}
+
+// forget does what Trim does, for somebody who has the lock.
+func (l *Land) forget(keep int) {
+	for len(l.cells) > keep { // everything older than half of the time that the cells span, until enough are gone
+		oldest := uint64(math.MaxUint64)
 		for _, c := range l.cells {
 			if c.hold == 0 {
 				oldest = min(oldest, c.used)
 			}
 		}
-		if limit = oldest + (l.clock-oldest)/2; oldest == l.clock {
-			return
+		if oldest > l.clock {
+			return // all are in use
 		}
+		limit := oldest + (l.clock-oldest)/2
 		for at, c := range l.cells {
 			if c.hold == 0 && c.used <= limit {
 				delete(l.cells, at)

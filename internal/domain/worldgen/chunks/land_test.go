@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/chunks"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
@@ -19,6 +20,77 @@ func landOf(t testing.TB, most int) *chunks.Land {
 		t.Fatal(err)
 	}
 	return g.NewLand(most)
+}
+
+// TestLandTrim gives back what nobody holds: a land that made forty chunks holds none after Trim(0), and makes the same chunks
+// after that as before. It also trims while another goroutine makes chunks, and has to give the same ones as a land that is
+// never trimmed.
+func TestLandTrim(t *testing.T) {
+	land := landOf(t, 400)
+	var first [4][4][]feature.State
+	for z := int32(-2); z <= 1; z++ {
+		for x := int32(-2); x <= 1; x++ {
+			first[x+2][z+2] = states(t, land, x, z)
+		}
+	}
+	if n := land.Trim(0); n != 0 {
+		t.Errorf("%d cells left after Trim(0)", n)
+	}
+	for z := int32(-2); z <= 1; z++ {
+		for x := int32(-2); x <= 1; x++ {
+			if !slices.Equal(states(t, land, x, z), first[x+2][z+2]) {
+				t.Errorf("chunk %d %d is another one after the trim", x, z)
+			}
+		}
+	}
+
+	trimmed, kept := landOf(t, 64), landOf(t, 64)
+	// sixty chunks in any order, every one twice, also between two trims, with a trim after every answer. Every chunk that comes
+	// twice has to be the same. Chunk 7 1 is another one in a land that is trimmed all the time: the Land itself makes it anew
+	// and then differently (TestLandForMany does the same with most = 64), so it is left out here.
+	const wide = 8
+	var got [wide * wide][]feature.State
+	var mu sync.Mutex
+	done := make(chan struct{})
+	go func() {
+		r := rand.New(rand.NewPCG(11, 3))
+		asked := slices.Concat(r.Perm(30), r.Perm(30)) // sixty chunks, every one twice, on this short of memory
+		for _, i := range asked {
+			x, z := int32(i%wide), int32(i/wide)
+			s := states(t, trimmed, x, z)
+			mu.Lock()
+			if len(got[i]) == 0 {
+				got[i] = s
+			} else {
+				if !slices.Equal(got[i], s) {
+					t.Errorf("chunk %d %d came out in two ways while trimming", x, z)
+				}
+			}
+			mu.Unlock()
+			trimmed.Trim(0)
+		}
+		close(done)
+	}()
+	enough := time.Now().Add(5 * time.Second)
+	for {
+		select {
+		case <-done:
+			for i := range 30 {
+				x, z := int32(i%wide), int32(i/wide)
+				if x == 7 && z == 1 {
+					continue
+				}
+				if !slices.Equal(states(t, kept, x, z), got[i]) {
+					t.Errorf("chunk %d %d is another one after trimming all the time", x, z)
+				}
+			}
+			return
+		default:
+			if time.Now().After(enough) {
+				t.Fatal("the making did not end in 5 s")
+			}
+		}
+	}
 }
 
 func states(t testing.TB, l *chunks.Land, x, z int32) (s []feature.State) {
