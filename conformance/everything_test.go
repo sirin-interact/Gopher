@@ -222,6 +222,7 @@ func (h hot) examples() []example {
 			`{"bookSettings":{"blastFurnace":{"filtering":true,"open":true},"crafting":{"filtering":false,"open":true},"furnace":{"filtering":true,"open":false},"smoker":{"filtering":false,"open":false}}}`},
 		{&out.Pong{Time: 99}, "pong_response", `{"time":99}`},
 		{&out.Payload{Channel: "minecraft:brand", Data: []byte("\x06gopher")}, "custom_payload", `{"payload":{"brand":"gopher"}}`},
+		{&out.Payload{Channel: "a:b", Data: []byte{1, 2, 3}}, "custom_payload", `{"payload":{"id":"a:b"}}`},
 		{&out.Pack{ID: somebody, URL: "https://a.example/p.zip", SHA1: strings.Repeat("0", 40), Required: true, Prompt: shown("p")}, "resource_pack_push",
 			`{"hash":"0000000000000000000000000000000000000000","id":"00112233-4455-6677-8899-aabbccddeeff","prompt":"p","required":true,"url":"https://a.example/p.zip"}`},
 		{&out.Pack{ID: somebody}, "resource_pack_pop", `{"id":"00112233-4455-6677-8899-aabbccddeeff"}`},

@@ -110,6 +110,13 @@ func arrive(t *testing.T, d *registry.Data, h *host, w *capture.Writer, protocol
 		s.Accept(t.Context(), there, netip.AddrPort{}, h)
 	}()
 	defer func() { here.Close(); <-over }()
+	sending := make(chan []byte, 16) // because the server may say something first, and then hears nothing more
+	defer close(sending)
+	go func() {
+		for b := range sending {
+			here.Write(b)
+		}
+	}()
 	frames, err := frame.NewEncoder(1)
 	if err != nil {
 		t.Fatal(err)
@@ -123,9 +130,7 @@ func arrive(t *testing.T, d *registry.Data, h *host, w *capture.Writer, protocol
 			t.Fatal(err)
 		}
 		w.Record(state, false, p.B)
-		if _, err := here.Write(b); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+		sending <- b
 	}
 	nothing := func(*wire.Writer) {}
 	cookie := func(w *wire.Writer) { w.String("a:b"); w.Bool(true); w.Bytes([]byte{1, 2}) }
@@ -209,8 +214,8 @@ func TestArrivals(t *testing.T) {
 			at := func(refuse bool) *host { return &host{heard: make(chan in.Message, 64), refuse: refuse} }
 			arrive(t, d, at(false), w, d.Version.Protocol, 1)
 			arrive(t, d, at(false), w, 1, 2)
-			arrive(t, d, at(true), w, d.Version.Protocol, 2)
 			arrive(t, d, at(false), w, d.Version.Protocol, 2)
+			arrive(t, d, at(true), w, d.Version.Protocol, 2)
 		})
 		if err := summarize(t.Output(), "arrivals", results); err != nil {
 			t.Error(err)

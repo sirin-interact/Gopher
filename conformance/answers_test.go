@@ -168,6 +168,7 @@ func answers(d *registry.Data, clientKey []byte) []answer {
 		}, `{"information":{"language":"en_us","viewDistance":12,"chatVisibility":"SYSTEM","chatColors":true,"modelCustomisation":127,"mainHand":"LEFT","textFilteringEnabled":true,"allowsListing":false,"particleStatus":"MINIMAL"}}`,
 			in.Settings{Locale: "en_us", ViewDistance: 12, ChatMode: 1, ChatColors: true, SkinParts: 127, LeftHanded: true, Filter: true, Particles: 2}},
 		{"custom_payload", func(w *wire.Writer) { w.String("minecraft:brand"); w.String("vanilla") }, `{"payload":{"brand":"vanilla"}}`, in.Payload{Channel: "minecraft:brand", Data: []byte("\x07vanilla")}},
+		{"custom_payload", func(w *wire.Writer) { w.String("a:b"); w.Raw([]byte{1, 2}) }, `{"payload":{"id":"a:b"}}`, in.Payload{Channel: "a:b", Data: []byte{1, 2}}},
 		{"keep_alive", func(w *wire.Writer) { w.I64(123456789) }, `{"id":123456789}`, in.KeepAlive{ID: 123456789}},
 		{"pong", func(w *wire.Writer) { w.I32(77) }, `{"id":77}`, in.Pong{ID: 77}},
 		{"ping_request", func(w *wire.Writer) { w.I64(99) }, `{"time":99}`, in.Ping{Time: 99}},
