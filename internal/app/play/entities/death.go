@@ -165,13 +165,9 @@ func (s *Entities) comesBack(p *Player, to Place, lost bool) (Place, bool) {
 
 // SetHome lets a player come back somewhere else after its death, or at the spawn of the world without a place. It returns false when a listener objects.
 func (s *Entities) SetHome(p *Player, h *Home, why Homecoming) bool {
-	x := Homing{To: h, Why: why}
-	if why == HomeByBed || why == HomeByAnchor {
-		note := translate("block.minecraft.set_spawn")
-		x.Tells, x.Note = h != nil && (p.Home == nil || p.Home.Spot != h.Spot), &note
-	}
-	news := why == HomeByPlugin || (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home)
-	if news && !s.env.Listener.Homing(p, &x) {
+	note := translate("block.minecraft.set_spawn")
+	x := Homing{To: h, Why: why, Tells: h != nil && (why == HomeByBed || why == HomeByAnchor) && (p.Home == nil || p.Home.Spot != h.Spot), Note: &note}
+	if (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home) && !s.env.Listener.Homing(p, &x) {
 		return false
 	}
 	if p.Home = x.To; x.Tells && x.Note != nil {
