@@ -340,6 +340,9 @@ func (t *thought) live() {
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
+	if f.strung {
+		t.dst = append(t.dst, t.w.flies(e, speed))
+	}
 	if f.up.top > 0 {
 		t.foams(&f.up)
 	} else if f.down.top > 0 {

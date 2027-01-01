@@ -670,6 +670,10 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 			s.l.ensureEntity(at, s.l.get(at))
 			tickBrushable(s.l, at, s.l.get(at))
 		}},
+		"string that an arrow flies through": {"tripwire", "Triggering", func(s *scene, _ *builder, _ *rude) {
+			arrow := s.crowd.add("arrow", geom.Vec3{X: float64(at.X) + 3, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5})
+			s.b.Through(s.l.Level, arrow, geom.Vec3{X: float64(at.X) - 2, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5}, arrow.Body.Pos)
+		}},
 		"torch in a bucket of water": {"torch", "Wrecking", func(s *scene, p *builder, _ *rude) { s.l.pourInto(at, s.state("water"), 0, p, nil) }},
 		"button":                     {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
 		"heart of a creaking": {"creaking_heart", "CreakingBreaks", func(s *scene, _ *builder, _ *rude) {

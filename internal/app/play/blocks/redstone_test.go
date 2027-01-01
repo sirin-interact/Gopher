@@ -497,6 +497,34 @@ func TestStringsFeelWhatTouchesThem(t *testing.T) {
 	}
 }
 
+// Measured: what goes through a string within one tick presses it where it meets its shape, and the string lets go again.
+func TestStringsFeelWhatWentThroughThem(t *testing.T) {
+	d := readyVersion(t)
+	for _, x := range []struct {
+		who  string
+		tied bool
+		low  float64
+		to   float64 // Z at the end of its way
+		want bool
+	}{
+		{"arrow", false, 0.49, 4.5, true}, {"arrow", false, 0.51, 4.5, false}, {"arrow", true, 0.15, 4.5, true}, {"arrow", true, 0.2, 4.5, false}, {"item", false, -0.2, 4.5, true},
+		{"item", true, -0.2, 4.5, false}, {"falling_block", false, 0.1, 4.5, true}, {"arrow", false, 0.1, 6.5, true}, {"arrow", false, 0.1, 9.5, false},
+	} {
+		s := sceneOf(t, d, "minecraft:overworld")
+		at := p3(4, 4, 4)
+		s.put(at, fmt.Sprintf("tripwire[attached=%t]", x.tied))
+		s.put(p3(4, 4, 5), "tripwire[powered=true]")
+		e := s.crowd.add(x.who, geom.Vec3{X: 7.5, Y: 4 + x.low, Z: x.to})
+		s.b.Through(s.l.Level, e, geom.Vec3{X: 2.5, Y: 4 + x.low, Z: 4.5}, e.Body.Pos)
+		if got := s.is(at, block.Powered); got != x.want {
+			t.Errorf("a string, tied %v, feels %s going by at %v to %v: %v", x.tied, x.who, x.low, x.to, got)
+		}
+		if s.run(10); s.is(at, block.Powered) {
+			t.Errorf("a string, tied %v, does not let go of %s", x.tied, x.who)
+		}
+	}
+}
+
 func TestCopperBulbToggles(t *testing.T) {
 	s := newScene(t).floor()
 	at := p3(0, 1, 0)
