@@ -3325,3 +3325,34 @@ func TestSeaRidesBubbles(t *testing.T) {
 		t.Error("an elder flies up", up)
 	}
 }
+
+// Measured: the head of a dolphin or nautilus turns a tick after its body, from 26.4 on together with it.
+func TestHeadsOfSwimmersComeLater(t *testing.T) {
+	for _, v := range versions {
+		b, _ := seaLab(t, v)
+		for _, name := range []string{"dolphin", "nautilus"} {
+			if b.Types.ID(key.MC(name)) == registry.None {
+				continue
+			}
+			e, m := b.put(name, 0.5, 56, 0.5)
+			b.kinds[e.Type].goals = nil
+			turns := 0
+			for i := range 60 {
+				was := e.Body.Rot.Yaw
+				m.mind.want = steering{to: plus(e.Body.Pos, geom.Vec3{X: float64(i%20 - 10), Z: 5}), pace: 1, on: true}
+				b.pass(1)
+				if e.Body.Rot.Yaw == was {
+					continue
+				}
+				want := e.Body.Rot.Yaw
+				if b.data.Version.Protocol < protocol26_4 {
+					want = was
+				}
+				equal(t, v+": head of a "+name, e.Body.HeadYaw, want)
+				turns++
+			}
+			equal(t, v+": a "+name+" turns", turns > 10, true)
+			b.exit(e, entity.Discarded)
+		}
+	}
+}

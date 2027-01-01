@@ -201,13 +201,13 @@ func llamaSpits(rank int8, pace float64) goal {
 		return o
 	}
 	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if t.prey() == nil || len(t.e.Riders) > 0 {
+		if t.prey() == nil {
 			return false
 		}
 		x := t.m.Nature.(caravaner).llama()
 		x.spits, x.saw = max(x.spits, t.e.Age+spitEvery), 0
 		return true
-	}, stay: func(t *thought) bool { return hates(t) != nil && len(t.e.Riders) == 0 }, run: func(t *thought) {
+	}, stay: func(t *thought) bool { return hates(t) != nil }, run: func(t *thought) {
 		o, x := hates(t), t.m.Nature.(caravaner).llama()
 		if o == nil {
 			return

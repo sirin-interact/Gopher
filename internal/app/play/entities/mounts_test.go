@@ -1951,6 +1951,38 @@ func (b *lab) spits(ticks int) int {
 	return len(seen)
 }
 
+// Measured: one that carries a player or an armor stand spits as ever, also at its rider, but not under another mob.
+func TestLlamasSpitUnderRiders(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, kind := range []string{"player", "armor_stand", "pig"} {
+			for _, by := range []string{"rider", "zombie"} {
+				e, m := b.put("llama", 4.5, 64, 0.5)
+				m.Nature.(*Llama).Tamed = true
+				rider, foe := p.Entity, p.Entity
+				if kind != "player" {
+					rider = b.load(t, kind, geom.Vec3{X: 4.5, Y: 64, Z: 0.5}, "NoAI", int8(1))
+				}
+				if by == "zombie" {
+					foe = b.load(t, "zombie", geom.Vec3{X: 7.5, Y: 64, Z: 0.5}, "NoAI", int8(1))
+				} else if foe = rider; kind == "armor_stand" {
+					continue
+				}
+				b.Mount(rider, e)
+				b.pass(5)
+				b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: foe}, 1)
+				equal(t, fmt.Sprintf("under a %s it spits at its %s", kind, by), b.spits(150), map[bool]int{false: 1}[kind == "pig"])
+				b.Dismount(rider)
+				for _, o := range []*entity.Entity{e, rider, foe} {
+					if o != p.Entity && alive(o) {
+						b.exit(o, entity.Discarded)
+					}
+				}
+			}
+		}
+	})
+}
+
 func TestLlamasGuardTheirTrader(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.teach("wandering_trader", &species{})

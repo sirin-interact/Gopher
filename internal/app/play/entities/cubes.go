@@ -376,13 +376,15 @@ func sulfurTakes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // sulfurSwallows puts a block into a cube. The one that it had falls down.
 func (s *Entities) sulfurSwallows(e *entity.Entity, m *Mob, st item.Stack) {
-	was := s.sulfurSpits(e, m)
-	s.equip(e, m, BodyArmor, st)
-	m.Nature.show(s, e)
-	s.play(e, "minecraft:entity.sulfur_cube.absorb", 1, 1, true)
-	if was.Count > 0 {
-		s.shed(e, s.Level(e), sulfurTop(e), s.hopping(), was)
+	was, l := m.Gear[BodyArmor], s.Level(e)
+	SetDropChance(e, BodyArmor, alwaysDropped) // before rearm, which may be the end of it
+	m.Stays = true
+	s.rearm(e, m, BodyArmor, st)
+	if s.Level(e) != nil {
+		m.Nature.show(s, e)
+		s.play(e, "minecraft:entity.sulfur_cube.absorb", 1, 1, true)
 	}
+	s.shed(e, l, sulfurTop(e), s.hopping(), was)
 }
 
 // sulfurTop is where the block of a cube comes out.

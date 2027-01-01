@@ -411,6 +411,37 @@ func TestWhoIsToBlameForShots(t *testing.T) {
 	})
 }
 
+// kidnapper takes who strikes away, and remembers who was healed.
+type kidnapper struct {
+	Quiet
+	strikes func(*Hit)
+	healed  int
+}
+
+func (a *kidnapper) Hurting(_ *entity.Entity, h *Hit) bool { a.strikes(h); return true }
+
+func (a *kidnapper) Healing(*entity.Entity, *float32, Heal) bool { a.healed++; return true }
+
+// TestSkullsHealOnlyWhoIsThere: a plugin that hears of the blow may have taken away who shot.
+func TestSkullsHealOnlyWhoIsThere(t *testing.T) {
+	for _, goes := range []bool{false, true} {
+		a := &kidnapper{}
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.env.Listener = a
+		a.strikes = func(h *Hit) {
+			if goes {
+				b.exit(h.By, entity.Discarded)
+			}
+		}
+		shooter, m := b.put("zombie", 0.5, 64, 9.5)
+		cow, prey := b.put("cow", 0.5, 64, 0.5)
+		m.Still, prey.Still, m.Health, prey.Health = true, true, 5, 1
+		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:wither_skull"), By: shooter, At: geom.Vec3{X: 0.5, Y: 65, Z: 3}, Way: geom.Vec3{Z: -1}, Force: 1.4})
+		b.until("the skull kills", 20, func() bool { return LivingOf(cow).Dead() })
+		equal(t, fmt.Sprintf("healed when who shot goes: %t", goes), a.healed, map[bool]int{false: 1, true: 0}[goes])
+	}
+}
+
 // TestShotsBounce shoots at a cow that takes no harm, which sends the shots back with a tenth of their speed.
 func TestShotsBounce(t *testing.T) {
 	b := newMeadow(t, nil)

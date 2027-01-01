@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -191,5 +192,65 @@ func TestPluginsHearOfCloudsInEveryRound(t *testing.T) {
 		m.Still = true
 		b.pass(80)
 		equal(t, "heard with a pig", fmt.Sprint(x.heard), "map[0:14 1:2]")
+	})
+}
+
+// Measured: a mob that is older than the cloud, potion or arrow has had its turn already in the tick in which it gets the effect. Players
+// have theirs at the end.
+func TestEffectsLastATickLongerForOlderMobs(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		luck := b.effect("luck")
+		given := func(name string) *entity.Entity {
+			potion := b.env.Items.With(b.one(key.MC(name)), b.data.ID(components, "minecraft:potion_contents"),
+				nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:luck").Put("duration", int32(300)))))
+			if name == "tipped_arrow" {
+				name = "arrow"
+			}
+			return b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), Item: potion, At: geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 0.5})
+		}
+		cloud := func() *entity.Entity {
+			return b.load(t, "area_effect_cloud", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Radius", float32(2), "Duration", int32(40), "WaitTime", int32(5), "potion_contents",
+				nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:luck").Put("duration", int32(300)))))
+		}
+		for _, x := range []struct {
+			what  string
+			from  func() *entity.Entity
+			ticks int32
+		}{{"cloud", cloud, 300}, {"splash", func() *entity.Entity { return given("splash_potion") }, 300}, {"arrow", func() *entity.Entity { return given("tipped_arrow") }, 37}} {
+			for _, who := range []string{"older", "younger", "player"} {
+				var from, e *entity.Entity
+				if who == "younger" {
+					from = x.from()
+				}
+				if e, _ = b.put("pig", 0.5, 64, 0.5); who == "player" {
+					b.exit(e, entity.Discarded)
+					p, _ := b.join("Anna", 0.5, 64, 0.5)
+					e = p.Entity
+				}
+				if from == nil {
+					from = x.from()
+				}
+				l, want := LivingOf(e), x.ticks
+				if who != "older" {
+					want--
+				}
+				b.until(x.what+" reaches the "+who, 30, func() bool { return l.Effect(luck) > 0 })
+				for _, a := range l.Effects() {
+					equal(t, fmt.Sprintf("ticks left of a %s for the %s", x.what, who), a.Ticks, want)
+				}
+				b.pass(1)
+				for _, a := range l.Effects() {
+					equal(t, fmt.Sprintf("a tick later, %s, %s", x.what, who), a.Ticks, want-1)
+				}
+				if alive(from) {
+					b.exit(from, entity.Discarded)
+				}
+				if p, ok := b.playerOf(e); ok {
+					b.Leave(p)
+				} else {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
 	})
 }

@@ -210,6 +210,7 @@ type Entities struct {
 	village   folkBlocks        // what villagers look for
 	habitats  []habitat         // by biome
 	haunts    map[string]*haunt // by the name of the structure
+	doser     *entity.Entity    // the cloud, potion or arrow that gives effects at the moment
 	siegeHour int64             // tick of a day at which sieges are drawn, or -1
 	largest   int32             // most beings of a kind that appear together
 	shoal     shoal             // those who appear together now
