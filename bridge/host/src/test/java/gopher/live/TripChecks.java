@@ -6,6 +6,7 @@ import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import com.destroystokyo.paper.entity.ai.Goal;
@@ -42,6 +43,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
+import org.bukkit.block.TileState;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
@@ -179,6 +181,24 @@ final class TripChecks {
             holds(gear.getBoots().isEmpty(), "null clears all armor");
         } finally {
             core.quit(player.getEntityId());
+        }
+    }
+
+    public static void liveBlockDataSurvivesAForcedUpdate() {
+        needsPack();
+        Block block = world().getBlockAt(4125, 72, 4125);
+        block.setType(Material.BARREL);
+        try {
+            var key = new NamespacedKey("checks", "color");
+            TileState kept = (TileState) block.getState(false);
+            var data = kept.getPersistentDataContainer();
+            same(List.of(111, 202), ops("block.data", () -> data.set(key, PersistentDataType.INTEGER, 17)));
+            block.setType(Material.AIR);
+            holds(kept.update(true), "restoring the block");
+            TileState restored = (TileState) block.getState();
+            same(17, restored.getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+        } finally {
+            block.setType(Material.AIR);
         }
     }
 

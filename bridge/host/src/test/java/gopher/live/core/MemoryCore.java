@@ -126,7 +126,9 @@ public final class MemoryCore implements Link {
     private final Map<Integer, CoreWorld> worlds = new LinkedHashMap<>();
     private final Map<Integer, CoreEntity> entities = new LinkedHashMap<>();
     private final Map<Integer, CoreInventory> inventories = new LinkedHashMap<>();
-    private final Map<Integer, Map<Pos, Integer>> blockInventories = new LinkedHashMap<>();
+    private record BlockInventory(Pos at, boolean paired) {}
+
+    private final Map<Integer, Map<BlockInventory, Integer>> blockInventories = new LinkedHashMap<>();
     private final Map<UUID, Compound> offline = new LinkedHashMap<>();
     private final Map<UUID, String> names = new LinkedHashMap<>();
     private final Map<String, Compound> recipes = new LinkedHashMap<>();
@@ -958,12 +960,17 @@ public final class MemoryCore implements Link {
         String name = Values.current().blocks().ofState(state).name();
         boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream().anyMatch(kind -> name.equals("minecraft:" + kind));
         return !container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
-                .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at));
+                .computeIfAbsent(new BlockInventory(at, isDouble), place -> containerFor(name, isDouble, world.info.w(), at));
     }
 
     private int set(CoreWorld world, int x, int y, int z, int state) {
         if (Values.current().blocks().ofState(state) != Values.current().blocks().ofState(world.get(x, y, z))) {
-            blockInventories.getOrDefault(world.info.w(), new LinkedHashMap<>()).remove(new Pos(x, y, z));
+            var known = blockInventories.get(world.info.w());
+            if (known != null) {
+                Pos at = new Pos(x, y, z);
+                known.remove(new BlockInventory(at, false));
+                known.remove(new BlockInventory(at, true));
+            }
         }
         world.set(x, y, z, state);
         return TestRegion.touch(region, world.info.w(), x >> 4, y >> 4, z >> 4);

@@ -75,6 +75,12 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (!snapshot) {
             catchUp();
         }
+        return localTile();
+    }
+
+    /** Saving a change must not fetch the old contents again. In particular a
+     * forced update may have just placed a new, empty block. */
+    private Compound localTile() {
         if (twin != null) {
             tile = twin.apply(tile);
         }
@@ -147,7 +153,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (now != null) {
             tile = now;
         }
-        tile = change.apply(tile() == null ? Compound.EMPTY : tile);
+        tile = change.apply(localTile() == null ? Compound.EMPTY : tile);
         if (now != null && !tile.equals(now)) {
             saveTile();
         }
@@ -155,7 +161,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     /** A plugin may have made another block of this copy, which cannot take what the old one had inside. */
     private void saveTile() {
-        if (tile() == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
+        if (localTile() == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
             return;
         }
         Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
