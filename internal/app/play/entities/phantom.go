@@ -16,6 +16,7 @@ const (
 	phantomMost  = 64
 	phantomGrows = 0.2 // of the smallest for each point of its size
 
+	phantomAside = 16.0 // blocks to each side of it in which it looks for prey
 	phantomSight = 64.0
 	phantomFirst = 20 // ticks until it looks for prey
 	phantomLooks = 60 // ticks between two looks for prey
@@ -123,12 +124,14 @@ func phantomHunts(rank int8) goal {
 		}
 		x.looks = phantomLooks
 		var best *entity.Entity
+		aside := phantomAside + float64(t.b.Size.Width)/2
 		for _, p := range t.w.room.players {
-			if t.w.room.set.Phantoms.Fair && !p.weary {
+			d := p.Body.Pos.Minus(t.b.Pos)
+			if t.w.room.set.Phantoms.Fair && !p.weary || max(math.Abs(d.X), math.Abs(d.Z)) > aside {
 				continue
 			}
 			reach := phantomSight * t.visible(p)
-			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && between(p.Body.Pos, t.b.Pos) <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && d.Squared() <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 				best = p.Entity
 			}
 		}
