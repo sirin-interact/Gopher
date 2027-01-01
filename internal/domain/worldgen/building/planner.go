@@ -105,7 +105,7 @@ type Planner struct {
 	falls                       *feature.Set
 	rocks                       *feature.Set // where a buried chest comes to rest
 	unsure                      *feature.Set // blocks that fit themselves to their neighbours when the chunk is done
-	noMines                     []bool       // biomes
+	mines                       mineBlocks
 	void                        uint16
 	looking                     [6]uint16 // chests, by the side to which they look
 	noMarkers, noAir            processor
