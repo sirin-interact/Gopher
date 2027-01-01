@@ -745,6 +745,65 @@ func TestFullBoxSurvivesCreativeMode(t *testing.T) {
 	}
 }
 
+// Measured: the lid of a shulker box needs the half of the next block that is nearer to it, and minds boats and shulkers of all beings.
+func TestShulkerBoxesNeedRoomForTheirLids(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if _, err := d.ParseState("cobweb"); err != nil {
+			t.Skip("needs a real version")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		b, at := s.player(), p3(0, 1, 2)
+		opens := func(what string, want bool) {
+			t.Helper()
+			b.windows = nil
+			if b.click(at, geom.South); len(b.windows) == 1 != want {
+				t.Errorf("%s: opens %v, want %v", what, !want, want)
+			}
+		}
+		for way, x := range map[string]struct {
+			front      pos
+			free, shut []string
+		}{
+			"up": {p3(0, 2, 2), []string{
+				"air", "oak_slab[type=top]", "oak_trapdoor[half=top]", "torch", "snow[layers=1]", "cobweb", "water", "powder_snow", "oak_pressure_plate", "oak_sign", "light",
+			}, []string{
+				"stone", "oak_slab", "chest", "oak_fence", "iron_bars", "glass_pane", "oak_trapdoor", "oak_trapdoor[open=true]", "white_carpet", "snow[layers=2]", "end_rod", "lantern",
+				"lantern[hanging=true]", "candle", "flower_pot", "ladder", "scaffolding", "hopper", "oak_stairs", "oak_stairs[half=top]", "repeater", "cake", "glass", "farmland",
+			}},
+			"east": {p3(1, 1, 2), []string{"air", "ladder[facing=west]", "oak_door[facing=west]", "oak_trapdoor[open=true,facing=west]", "water", "snow[layers=1]"}, []string{
+				"oak_slab", "oak_slab[type=top]", "ladder[facing=east]", "oak_door[facing=east]", "oak_trapdoor[open=true,facing=east]", "chest", "white_carpet", "oak_fence", "glass",
+			}},
+		} {
+			s.put(at, "shulker_box[facing="+way+"]")
+			for i, blocks := range [][]string{x.free, x.shut} {
+				for _, name := range blocks {
+					s.put(x.front, name)
+					opens(way+", "+name, i == 0)
+				}
+			}
+			s.put(x.front, "air")
+			if under := block.Next(x.front, geom.Down); under != at {
+				for _, name := range []string{"oak_fence", "stone_brick_wall", "stone"} {
+					s.put(under, name)
+					opens(way+", above "+name, name == "stone")
+				}
+			}
+			middle := block.Middle(x.front)
+			middle.Y = float64(x.front.Y)
+			for kind, free := range map[string]bool{"oak_boat": false, "spruce_chest_boat": false, "shulker": false, "pig": true, "minecart": true, "villager": true, "armor_stand": true} {
+				e := s.crowd.add(kind, middle)
+				opens(way+", "+kind, free)
+				if kind == "shulker" {
+					s.crowd.dead = e
+					opens(way+", dying shulker", true)
+				}
+				s.crowd.Remove(s.l.Level, e)
+			}
+			opens(way+", all gone", true)
+		}
+	})
+}
+
 func TestComparatorReadsFrames(t *testing.T) {
 	s := newScene(t).floor()
 	s.crowd.frames = map[pos]int{p3(3, 1, 0): 5}

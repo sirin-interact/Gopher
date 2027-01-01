@@ -1,12 +1,14 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -34,11 +36,42 @@ func useEnderChest(l *level, p pos, s state, c *Click) result {
 
 // openShulker opens the box when its lid has room.
 func openShulker(l *level, p pos, s state, c *Click) result {
-	at := block.Next(p, l.b.table.Facing(s))
-	if l.b.table.Any(l.get(at), registry.FullCollision) {
+	if l.lidStuck(p, l.b.table.Facing(s)) {
 		return done
 	}
 	return openStorage(l, p, s, c)
+}
+
+// lidStuck reports whether a block, a boat or a shulker is in the half of a block that the lid of a shulker box needs.
+func (l *level) lidStuck(p pos, way face) bool {
+	at, room := block.Next(p, way), block.Cube
+	switch way {
+	case geom.Down:
+		room.Min.Y = 0.5
+	case geom.Up:
+		room.Max.Y = 0.5
+	case geom.North:
+		room.Min.Z = 0.5
+	case geom.South:
+		room.Max.Z = 0.5
+	case geom.West:
+		room.Min.X = 0.5
+	case geom.East:
+		room.Max.X = 0.5
+	}
+	room = block.Placed(room, at)
+	for _, there := range [2]pos{at, block.Next(at, geom.Down)} { // the lower one may be a fence, which is higher than a block
+		if slices.ContainsFunc(l.b.table.Walls(l.get(there)), func(w geom.AABB) bool { return entity.Overlap(block.Placed(w, there), room) }) {
+			return true
+		}
+	}
+	stuck := false
+	l.within(room, func(e being) bool {
+		kind := &l.b.data.Entities[e.Type]
+		stuck = kind.Is("AbstractBoat") || kind.Is("Shulker") && !l.b.env.Beings.Describe(e).Dead
+		return !stuck
+	})
+	return stuck
 }
 
 // keepContent leaves everything in a shulker box, because the item that drops carries it.
