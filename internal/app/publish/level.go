@@ -456,7 +456,7 @@ func (l *level) finish(p *Publisher) {
 	l.review, l.rising = false, false
 	if len(l.ahead.list)+len(l.nearby.list) > 0 {
 		for _, g := range l.audiences {
-			g.ahead, g.nearby = g.ahead[:0], g.nearby[:0]
+			g.reset()
 		}
 	}
 	l.ahead.reset()

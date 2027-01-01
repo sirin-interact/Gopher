@@ -84,12 +84,17 @@ func BenchmarkWatchersRow(b *testing.B) {
 	}
 }
 
-func BenchmarkNearbyCrowd(b *testing.B) {
+func BenchmarkNearbyCrowd(b *testing.B) { benchmarkCrowdEvents(b, 16) }
+
+// Almost everybody hears each sound. The sender still has to be left out.
+func BenchmarkWideCrowd(b *testing.B) { benchmarkCrowdEvents(b, 128) }
+
+func benchmarkCrowdEvents(b *testing.B, radius float64) {
 	c := newCrowd(b, 1000, 4)
 	m := &out.EntityStatus{}
 	tick := func() {
 		for _, e := range c.bodies {
-			c.Nearby(c.level, e.Body.Pos, 16, e.ID, m)
+			c.Nearby(c.level, e.Body.Pos, radius, e.ID, m)
 		}
 		c.publish()
 	}
