@@ -55,7 +55,7 @@ func TestWorldsOfStructures(t *testing.T) {
 					func(h held, c *feature.Chunk) { all.look(d, h.want, c.States); n += len(h.want.States) })
 			})
 			riders := 0
-			ticks := compareThings(t, data(t), filepath.Join(where, "out", version, "tem", w.name+"-things.txt.gz"), kept, func(c *nbt.Compound) *nbt.Compound {
+			ticks := compareThings(t, d, filepath.Join(where, "out", version, "tem", w.name+"-things.txt.gz"), kept, func(c *nbt.Compound) *nbt.Compound {
 				of := ridden(c)
 				if of != c {
 					riders++
