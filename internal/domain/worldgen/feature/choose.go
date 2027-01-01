@@ -8,15 +8,13 @@ import (
 // gives one of them its turn, or says whether any or all of them worked.
 
 func init() {
-	kinds = map[string]func(b *Book, o *object) (Feature, error){
-		"random_selector":          (*Book).randomSelector,
-		"simple_random_selector":   (*Book).simpleRandomSelector,
-		"random_boolean_selector":  (*Book).randomBooleanSelector,
-		"weighted_random_selector": (*Book).weightedRandomSelector,
-		"sequence":                 (*Book).sequence,
-		"overlay":                  (*Book).overlay,
-		"no_op":                    (*Book).noOp,
-	}
+	kinds["random_selector"] = (*Book).randomSelector
+	kinds["simple_random_selector"] = (*Book).simpleRandomSelector
+	kinds["random_boolean_selector"] = (*Book).randomBooleanSelector
+	kinds["weighted_random_selector"] = (*Book).weightedRandomSelector
+	kinds["sequence"] = (*Book).sequence
+	kinds["overlay"] = (*Book).overlay
+	kinds["no_op"] = (*Book).noOp
 }
 
 // placedList takes a list of placed features.

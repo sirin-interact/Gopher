@@ -20,7 +20,7 @@ type Feature interface {
 }
 
 // kinds has a reader for each type of feature.
-var kinds map[string]func(b *Book, o *object) (Feature, error)
+var kinds = map[string]func(b *Book, o *object) (Feature, error){}
 
 // Book reads features of data packs and keeps those that it has read.
 type Book struct {
