@@ -2,7 +2,10 @@
 package filesys
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"runtime"
@@ -33,6 +36,28 @@ func Read(name string) (content []byte, err error) {
 		return err
 	})
 	return content, err
+}
+
+const largestPacked = 256 << 20 // bytes of one file in an archive
+
+// ReadPacked is fs.ReadFile for archives. What a damaged one says about the size of a file must not take all memory.
+func ReadPacked(files fs.FS, name string) ([]byte, error) {
+	f, err := files.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var content bytes.Buffer
+	if about, err := f.Stat(); err == nil {
+		content.Grow(int(min(max(about.Size(), 0), 1<<20)) + bytes.MinRead)
+	}
+	if _, err := content.ReadFrom(io.LimitReader(f, largestPacked+1)); err != nil {
+		return nil, err
+	}
+	if content.Len() > largestPacked {
+		return nil, fmt.Errorf("%s is larger than %d MiB", name, largestPacked>>20)
+	}
+	return content.Bytes(), nil
 }
 
 // Write replaces the content of a file in place. With durable it returns when that is on the device.
