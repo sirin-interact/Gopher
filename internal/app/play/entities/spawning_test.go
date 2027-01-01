@@ -646,3 +646,58 @@ func BenchmarkSpawning(b *testing.B) {
 		})
 	}
 }
+
+// TestDimensionsAndTimelinesDecideWhoAppears has the datapack that the official 26.3 and 26.4.1 were asked with.
+func TestDimensionsAndTimelinesDecideWhoAppears(t *testing.T) {
+	const costs = `"spawn_costs": {"minecraft:%s": {"charge": 1, "energy_budget": 0.5}}`
+	monsters := func(kinds ...string) string {
+		for i, k := range kinds {
+			kinds[i] = `{"type": "minecraft:` + k + `", "count": 1, "weight": 10}`
+		}
+		return `"spawns_by_category": {"monster": [` + strings.Join(kinds, ",") + `]}`
+	}
+	overlay := func(said string) string { return `{"modifier": "overlay", "argument": {` + said + `}}` }
+	const sheep = `"spawns_by_category": {"creature": [{"type": "minecraft:sheep", "count": 1, "weight": 10}]}`
+	for what, c := range map[string]struct {
+		plains string
+		want   [4]string // at 1000, 15000, 17000 and 19000
+		dear   bool      // a creeper has its price
+	}{
+		"nothing":            {"", [4]string{"zombie", "spider", "zombie", ""}, true},
+		"other monsters":     {overlay(monsters("creeper")), [4]string{"creeper", "spider", "creeper", ""}, true},
+		"no monsters":        {overlay(monsters()), [4]string{"", "spider", "", ""}, true},
+		"only sheep":         {overlay(sheep), [4]string{"zombie", "spider", "zombie", ""}, true},
+		"another price":      {overlay(sheep + "," + fmt.Sprintf(costs, "spider")), [4]string{"zombie", "spider", "zombie", ""}, true},
+		"all anew":           {"{" + monsters("creeper", "slime") + "}", [4]string{"creeper slime", "spider", "creeper slime", ""}, false},
+		"all anew by a word": {`{"modifier": "override", "argument": {` + sheep + `}}`, [4]string{"", "spider", "", ""}, false},
+	} {
+		sky := &testSky{}
+		b := newLab(t, func(e *Env) { e.Sky = sky })
+		files := map[string]string{
+			"data/minecraft/dimension_type/overworld.json": `{"timelines": ["test:hours"], "attributes": {"` + spawnsAttribute + `": ` + overlay(monsters("zombie")+","+fmt.Sprintf(costs, "creeper")) + `}}`,
+			"data/test/timeline/hours.json": `{"period_ticks": 24000, "tracks": {"` + spawnsAttribute + `": {"modifier": "overlay", "keyframes": [
+				{"ticks": 0, "value": {}}, {"ticks": 14000, "value": {` + monsters("spider") + `}}, {"ticks": 16000, "value": {` + sheep + `}}, {"ticks": 18000, "value": {` + monsters() + `}}]}}}`,
+		}
+		if c.plains != "" {
+			files["data/minecraft/worldgen/biome/plains.json"] = `{"attributes": {"` + spawnsAttribute + `": ` + c.plains + `}}`
+		}
+		b.data.Files = func(path string) ([]byte, bool) { text, ok := files[path]; return []byte(text), ok }
+		b.findAttributes()
+		if err := b.readHabitats(); err != nil {
+			t.Fatal(err)
+		}
+		for i, now := range []int64{1000, 15000, 17000, 24000 + 19000} {
+			sky.day = now
+			b.look(b.rooms[0])
+			h := b.habitat(b.rooms[0], geom.BlockPos{Y: 64})
+			var kinds []string
+			for _, x := range h.spawns[0] {
+				kinds = append(kinds, strings.TrimPrefix(string(b.Types.Info(x.kind).Key), "minecraft:"))
+			}
+			equal(t, fmt.Sprintf("%s: monsters at %d", what, now), strings.Join(kinds, " "), c.want[i])
+			_, dear := h.costs[b.Types.ID("minecraft:creeper")]
+			equal(t, what+": creepers have a price", dear, c.dear)
+		}
+		equal(t, "lists made for the hours", len(b.seasons), 4)
+	}
+}
