@@ -61,6 +61,17 @@ func (b *Book) step(raw json.RawMessage) (step, error) {
 		s = envScan{target: b.predicateOf(o, "target_condition", nil), allowed: allowed, max: o.integer("max_steps", 0), dy: dy}
 	case "offset":
 		s = offsetStep{x: o.ints("x", 0), y: o.ints("y", 0), z: o.ints("z", 0)}
+	case "randomly_selected":
+		var l oneStep
+		for _, raw := range o.list("placements") {
+			in, err := b.step(raw)
+			o.fail(err)
+			l = append(l, in)
+		}
+		if len(l) == 0 {
+			o.fail(fmt.Errorf("randomly_selected: nothing to choose from: %w", ErrUnsupported))
+		}
+		s = l
 	case "noise_based_count":
 		s = noiseCount{ratio: o.integer("noise_to_count_ratio"), factor: o.number("noise_factor"), offset: o.number("noise_offset", 0)}
 	case "noise_threshold_count":
@@ -122,6 +133,8 @@ type (
 	}
 	// offsetStep moves by drawn numbers.
 	offsetStep struct{ x, y, z ints }
+	// oneStep does one of its steps, which a number of its own chooses (measured with 512 blocks of sand in desert wells).
+	oneStep []step
 	// noiseCount counts places from a noise.
 	noiseCount struct {
 		ratio          int32
@@ -220,6 +233,10 @@ func (s envScan) each(v *visit, i int, r random.Source, x, y, z int32) {
 
 func (s offsetStep) each(v *visit, i int, r random.Source, x, y, z int32) {
 	v.next(i, r, x+s.x.draw(r), y+s.y.draw(r), z+s.z.draw(r))
+}
+
+func (s oneStep) each(v *visit, i int, r random.Source, x, y, z int32) {
+	s[r.IntN(int32(len(s)))].each(v, i, r, x, y, z)
 }
 
 func (s noiseCount) each(v *visit, i int, r random.Source, x, y, z int32) {

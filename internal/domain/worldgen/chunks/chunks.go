@@ -353,6 +353,7 @@ func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
 // Fit lets those blocks of the middle chunk look at their neighbours that have to, once everything around it is there.
 func (m *Maker) Fit(chunks [9]*feature.Chunk) {
 	c := chunks[4]
+	c.WakeOnce()
 	if len(c.Loose) == 0 {
 		return
 	}

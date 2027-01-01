@@ -223,6 +223,27 @@ func (a *Area) FitLater(x, y, z int32) {
 	}
 }
 
+// WakeOnce forgets blocks and fluids that are to be looked at more than once, as the game has each of them once.
+func (c *Chunk) WakeOnce() {
+	if len(c.Ticks) < 2 {
+		return
+	}
+	type mark struct {
+		x, y, z int32
+		fluid   bool
+		kind    registry.ID
+	}
+	known, kept := make(map[mark]struct{}, len(c.Ticks)), c.Ticks[:0]
+	for _, t := range c.Ticks {
+		m := mark{t.X, t.Y, t.Z, t.Fluid, t.Kind}
+		if _, twice := known[m]; !twice {
+			known[m] = struct{}{}
+			kept = append(kept, t)
+		}
+	}
+	c.Ticks = kept
+}
+
 // Later has a block or fluid looked at once the chunk is part of the world.
 func (a *Area) Later(x, y, z int32, fluid bool, kind registry.ID, delay int32) {
 	if c := a.chunk(x, z); c != nil {

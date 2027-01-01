@@ -367,6 +367,15 @@ func compare(t *testing.T, o chunks.Options, folder, name string) {
 	t.Logf("the game changed %d blocks, ours took %v for a chunk", changed, spent/time.Duration(max(count, 1)))
 }
 
+// woke returns the name of the block or fluid that a chunk wants to be looked at again.
+func woke(t testing.TB, k feature.Tick) string {
+	of := data(t).Reg["minecraft:block"]
+	if k.Fluid {
+		of = data(t).Reg["minecraft:fluid"]
+	}
+	return string(of.Key(k.Kind))
+}
+
 // compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place.
 func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk) {
 	t.Helper()
@@ -386,7 +395,7 @@ func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk
 		}
 		return id
 	}
-	seen := map[*feature.Chunk]bool{}
+	seen, woken := map[*feature.Chunk]bool{}, map[string]int{}
 	for _, l := range lines(name) {
 		f := strings.SplitN(l, " ", 4)
 		var x, z int32
@@ -397,8 +406,19 @@ func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk
 			for _, b := range c.Beings {
 				bodies[body(b)]--
 			}
+			c.WakeOnce()
+			for _, k := range c.Ticks {
+				from, kind := woke(t, k), "block"
+				if k.Fluid {
+					kind = "fluid"
+				}
+				woken[fmt.Sprintf("%s %s %d %d %d %d", kind, from, k.X, k.Y, k.Z, k.Delay)]--
+			}
 		}
 		switch f[2] {
+		case "block", "fluid":
+			p := strings.Fields(l)
+			woken[strings.Join(p[2:8], " ")]++
 		case "tile":
 			v, err := nbt.Parse(f[3])
 			if err != nil {
@@ -432,6 +452,21 @@ func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk
 			}
 			bodies[body(v.(*nbt.Compound))]++
 		}
+	}
+	// Not every feature wakes what it should yet, so this is told and is no failure: see the README of the oracle.
+	missing, surplus, example := 0, 0, ""
+	for k, n := range woken {
+		if n > 0 {
+			missing++
+		} else if n < 0 {
+			surplus++
+		}
+		if n != 0 && (example == "" || k < example) {
+			example = k
+		}
+	}
+	if missing+surplus > 0 {
+		t.Logf("%d blocks are not looked at again and %d are too much, such as %s", missing, surplus, example)
 	}
 	for k, n := range bodies {
 		if n > 0 {
