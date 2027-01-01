@@ -143,16 +143,24 @@ func (w *World) anchor(data json.RawMessage) (int32, error) {
 }
 
 // positional returns the random numbers of blocks that belong to a name.
-func (w *World) positional(name string) random.Positional {
-	return w.Builder.Random(name).ForkPositional()
+func (w *World) positional(name string) (random.Places, error) {
+	return places(w.Builder.Random(name).ForkPositional())
 }
 
 // root returns the random numbers of blocks that belong to the world itself.
-func (w *World) root() random.Positional {
+func (w *World) root() (random.Places, error) {
 	if w.legacy {
-		return random.NewLegacy(w.Seed).ForkPositional()
+		return places(random.NewLegacy(w.Seed).ForkPositional())
 	}
-	return random.NewXoroshiro(w.Seed).ForkPositional()
+	return places(random.NewXoroshiro(w.Seed).ForkPositional())
+}
+
+// places turns the streams of a name into ones whose places can be kept by value, so that a place needs no memory.
+func places(of random.Positional) (random.Places, error) {
+	if p := random.ByValue(of); p != nil {
+		return p, nil
+	}
+	return nil, fmt.Errorf("the streams of a place of %T cannot be kept by value", of)
 }
 
 // solid reports whether a block is ground, neither air nor a fluid.

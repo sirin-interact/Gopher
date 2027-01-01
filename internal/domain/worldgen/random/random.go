@@ -132,6 +132,9 @@ func NewLegacy(seed int64) *Legacy {
 	return &Legacy{state: (uint64(seed) ^ legacyMultiplier) & legacyMask}
 }
 
+// seed goes to the state of a seed, without making a generator.
+func (r *Legacy) seed(seed int64) { r.state = (uint64(seed) ^ legacyMultiplier) & legacyMask }
+
 // next advances the state and returns the top n bits as an int32.
 func (r *Legacy) next(n uint) int32 {
 	r.state = (r.state*legacyMultiplier + legacyIncrement) & legacyMask
@@ -144,14 +147,36 @@ func (r *Legacy) SetSeed(seed int64) {
 	r.gauss = gaussian{}
 }
 
-func (r *Legacy) Int() int32      { return r.next(32) }
-func (r *Legacy) Long() int64     { return lcgLong(r) }
-func (r *Legacy) Bool() bool      { return lcgBool(r) }
-func (r *Legacy) Float() float32  { return lcgFloat32(r) }
-func (r *Legacy) Double() float64 { return lcgFloat64(r) }
+// The draws are written out for the generator of its own and not taken from the ones below, since a draw through a type parameter
+// makes the generator leave the stack, and a caller that keeps one in a local of its own would then pay for a place in the heap for every
+// one of them.
+func (r *Legacy) Int() int32 { return r.next(32) }
+func (r *Legacy) Long() int64 {
+	return (int64(r.next(32)) << 32) + int64(r.next(32))
+}
+func (r *Legacy) Bool() bool     { return r.next(1) != 0 }
+func (r *Legacy) Float() float32 { return float32(r.next(24)) * 0x1p-24 }
+func (r *Legacy) Double() float64 {
+	return float64((int64(r.next(26))<<27)+int64(r.next(27))) * 0x1p-53
+}
 
-func (r *Legacy) IntN(n int32) int32 { return lcgIntN(r, n) }
-func (r *Legacy) Gaussian() float64  { return nextGaussian(r, &r.gauss) }
+func (r *Legacy) IntN(n int32) int32 {
+	if n <= 0 {
+		panic("random: bound must be positive")
+	}
+	if n&(n-1) == 0 {
+		return int32((int64(n) * int64(r.next(31))) >> 31)
+	}
+	var b, v int32
+	for {
+		b = r.next(31)
+		v = b % n
+		if b-v+(n-1) >= 0 {
+			return v
+		}
+	}
+}
+func (r *Legacy) Gaussian() float64 { return nextGaussian(r, &r.gauss) }
 
 // Fork returns an independent child seeded from the current stream.
 func (r *Legacy) Fork() Source { return NewLegacy(r.Long()) }
@@ -216,6 +241,14 @@ func NewXoroshiro128(lo, hi uint64) *Xoroshiro {
 		hi = silverRatio64
 	}
 	return &Xoroshiro{lo: lo, hi: hi}
+}
+
+// seed goes to a state of its own, without making a generator. The all zero state is degenerate, so it is replaced.
+func (r *Xoroshiro) seed(lo, hi uint64) {
+	if lo == 0 && hi == 0 {
+		lo, hi = goldenRatio64, silverRatio64
+	}
+	r.lo, r.hi = lo, hi
 }
 
 // nextUint64 advances the state once and returns the next 64-bit value.
@@ -319,6 +352,67 @@ func (p *xoroshiroPositional) FromHashOf(name string) Source {
 
 func (p *xoroshiroPositional) FromSeed(seed int64) Source {
 	return NewXoroshiro128(uint64(seed)^p.lo, uint64(seed)^p.hi)
+}
+
+// Place is the stream of one place, held by value. A caller that asks for place after place keeps one of them in a field of its own and
+// moves it from one place to another, so that nothing is allocated in between.
+type Place struct {
+	xoro   Xoroshiro
+	legacy Legacy
+	oldest bool // the generator of the oldest worlds is used
+}
+
+// Places are the positional streams that hand out their places by value.
+type Places interface {
+	Positional
+
+	// Place returns the stream of a place.
+	Place(x, y, z int32) Place
+}
+
+// ByValue returns p when it can hand out places by value, and nil otherwise.
+func ByValue(p Positional) Places {
+	if of, ok := p.(Places); ok {
+		return of
+	}
+	return nil
+}
+
+// Float returns the next uniform value in [0, 1) of the place.
+func (p *Place) Float() float32 {
+	if p.oldest {
+		return p.legacy.Float()
+	}
+	return p.xoro.Float()
+}
+
+// Double returns the next uniform value in [0, 1) of the place, with more bits.
+func (p *Place) Double() float64 {
+	if p.oldest {
+		return p.legacy.Double()
+	}
+	return p.xoro.Double()
+}
+
+// IntN returns a uniformly distributed value in [0, n) of the place.
+func (p *Place) IntN(n int32) int32 {
+	if p.oldest {
+		return p.legacy.IntN(n)
+	}
+	return p.xoro.IntN(n)
+}
+
+func (p *legacyPositional) Place(x, y, z int32) Place {
+	var of Place
+	of.legacy.seed(BlockSeed(x, y, z) ^ p.seed)
+	of.oldest = true
+	return of
+}
+
+func (p *xoroshiroPositional) Place(x, y, z int32) Place {
+	var of Place
+	of.xoro.seed(uint64(BlockSeed(x, y, z))^p.lo, p.hi)
+	return of
 }
 
 // Between returns a value in [lo, hi].

@@ -31,7 +31,7 @@ type Rules struct {
 	slots                int // conditions that are the same for a whole column
 	veins                []*vein
 	stone, bedrock, dirt uint16
-	columns              random.Positional
+	columns              random.Places
 	surface, secondary   *noise.Normal
 	biomes               map[string]uint16
 	bands                *bands
@@ -53,11 +53,14 @@ func (w *World) Rules(biomes []string) (*Rules, error) { return w.rules(biomes) 
 
 // rules reads the rules of the world. The number of a biome is its place in the list.
 func (w *World) rules(biomes []string) (*Rules, error) {
-	r := &Rules{w: w, columns: w.root(), biomes: map[string]uint16{}}
+	columns, err := w.root()
+	if err != nil {
+		return nil, err
+	}
+	r := &Rules{w: w, columns: columns, biomes: map[string]uint16{}}
 	for i, b := range biomes {
 		r.biomes[b] = uint16(i)
 	}
-	var err error
 	for name, to := range map[string]*uint16{"minecraft:stone": &r.stone, "minecraft:bedrock": &r.bedrock, "minecraft:dirt": &r.dirt} {
 		if *to, err = w.state(json.RawMessage(`"` + name + `"`)); err != nil {
 			return nil, err
@@ -203,7 +206,7 @@ type vein struct {
 	density, gap, richness *density.Function
 	filler, ore, raw       uint16
 	chance                 float32 // of raw ore instead of ore
-	dice                   random.Positional
+	dice                   random.Places
 	number                 int // of the vein, for what a painter knows about it
 }
 
@@ -219,7 +222,11 @@ func (r *reader) vein(raw json.RawMessage) (rule, error) {
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return nil, err
 	}
-	v := &vein{chance: o.Chance, dice: r.w.positional("minecraft:ore")}
+	dice, err := r.w.positional("minecraft:ore")
+	if err != nil {
+		return nil, err
+	}
+	v := &vein{chance: o.Chance, dice: dice}
 	var errs [6]error
 	v.number = len(r.veins)
 	r.veins = append(r.veins, v)
@@ -238,7 +245,8 @@ func (v *vein) at(p *painter) (uint16, bool) {
 	if d <= 0 {
 		return 0, false
 	}
-	r := v.dice.At(p.x, p.y, p.z)
+	r := &p.dice
+	*r = v.dice.Place(p.x, p.y, p.z)
 	if r.Float() > d {
 		return 0, false
 	}
@@ -327,7 +335,14 @@ func (r *reader) condition(raw json.RawMessage) (condition, error) {
 			return nil, err
 		}
 		no, err := r.w.anchor(o.FalseAbove)
-		return &fading{yes, no, r.w.positional(o.Name)}, err
+		if err != nil {
+			return nil, err
+		}
+		dice, err := r.w.positional(o.Name)
+		if err != nil {
+			return nil, err
+		}
+		return &fading{yes, no, dice}, nil
 	}
 	return nil, fmt.Errorf("unknown condition %q", kind)
 }
@@ -439,7 +454,7 @@ func (c *columnThreshold) holds(p *painter) bool {
 // fading holds below a height, not above another, and by chance between them.
 type fading struct {
 	yes, no int32
-	dice    random.Positional
+	dice    random.Places
 }
 
 func (c *fading) holds(p *painter) bool {
@@ -451,5 +466,6 @@ func (c *fading) holds(p *painter) bool {
 		return false
 	}
 	p.only(p.y)
-	return float64(c.dice.At(p.x, p.y, p.z).Float()) < 1-float64(p.y-c.yes)/float64(c.no-c.yes)
+	p.dice = c.dice.Place(p.x, p.y, p.z)
+	return float64(p.dice.Float()) < 1-float64(p.y-c.yes)/float64(c.no-c.yes)
 }

@@ -117,7 +117,7 @@ func (b *Blocks) Begin(c *Context, v noise.Volume) {
 			if len(p.corners) != b.shape.Len() {
 				p.corners = make([]float32, b.shape.Len())
 			}
-			c.fill(n.input, &b.shape, p.corners)
+			c.fill(n.input, b.shape, p.corners)
 		}
 	}
 	b.now++
@@ -386,7 +386,7 @@ func (b *Blocks) compute(i int) []float32 {
 // fill computes a node that has no corners.
 func (b *Blocks) fill(n node, out []float32) {
 	b.c.begin(b.f)
-	b.c.fill(n, &b.cell, out)
+	b.c.fill(n, b.cell, out)
 }
 
 // mix does for one cell what Context.upscale does for a volume.

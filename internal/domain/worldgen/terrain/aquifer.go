@@ -23,7 +23,7 @@ const (
 // aquiferRules are the functions of the settings.
 type aquiferRules struct {
 	barrier, exclusion, flooded, spread, lava, surface *density.Function
-	spots                                              random.Positional
+	spots                                              random.Places
 }
 
 func (w *World) aquiferRules() (*aquiferRules, error) {
@@ -34,7 +34,11 @@ func (w *World) aquiferRules() (*aquiferRules, error) {
 	if err := json.Unmarshal(w.aquifers, &fields); err != nil {
 		return nil, fmt.Errorf("aquifers: %w", err)
 	}
-	r := &aquiferRules{spots: w.positional("minecraft:aquifer")}
+	spots, err := w.positional("minecraft:aquifer")
+	if err != nil {
+		return nil, err
+	}
+	r := &aquiferRules{spots: spots}
 	for name, to := range map[string]**density.Function{
 		"barrier": &r.barrier, "exclusion": &r.exclusion, "fluid_level_floodedness": &r.flooded, "fluid_level_spread": &r.spread,
 		"lava": &r.lava, "surface_level": &r.surface,
@@ -85,7 +89,11 @@ type fluids struct {
 	cx, cz     int32
 	low, tall  int32 // cells in height
 	spots      []spot
-	calm       []uint8 // of each layer of cells: 1 when some spot has another fluid than the sea, 2 when none has
+	dice       random.Place // the stream of the spot that is made now
+	seaOf      []uint16     // of each height, what the sea is there
+	cells      []int32      // of each height, the layer of cells that holds it
+	quick      []uint8      // of each height, whether a spot has to be looked at
+	calm       []uint8      // of each layer of cells: 1 when some spot has another fluid than the sea, 2 when none has
 	surface    [surfaceWide * surfaceWide]int32
 	hasSurface [surfaceWide * surfaceWide]bool
 }
@@ -97,13 +105,28 @@ func (w *World) newFluids(c *density.Context) (*fluids, error) {
 	}
 	low := floorDiv(w.Bottom+1, cellY) - 1
 	tall := floorDiv(w.Top, cellY) + 1 - low + 1
-	return &fluids{w: w, r: r, context: c, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), calm: make([]uint8, tall)}, nil
+	f := &fluids{w: w, r: r, context: c, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), calm: make([]uint8, tall)}
+	f.seaOf, f.cells, f.quick = make([]uint16, w.Top-w.Bottom), make([]int32, w.Top-w.Bottom), make([]uint8, w.Top-w.Bottom)
+	for y := range f.seaOf {
+		f.seaOf[y] = f.sea(w.Bottom+int32(y)).at(w.Bottom+int32(y), w.Air)
+		f.cells[y] = floorDiv(w.Bottom+int32(y)+1, cellY)
+	}
+	return f, nil
+}
+
+// sea returns the fluid of a height where no spot decides.
+func (f *fluids) sea(y int32) fluid {
+	if y < min(deepLava, f.w.SeaLevel) {
+		return fluid{deepLava, f.w.Lava}
+	}
+	return fluid{f.w.SeaLevel, f.w.Fluid}
 }
 
 // begin forgets the chunk before.
 func (f *fluids) begin(cx, cz int32) {
 	f.cx, f.cz = cx, cz
 	clear(f.calm)
+	clear(f.quick)
 	clear(f.hasSurface[:])
 }
 
@@ -115,28 +138,22 @@ func floorDiv(a, b int32) int32 {
 	return q
 }
 
-// sea returns the fluid of a height where no spot decides.
-func (f *fluids) sea(y int32) fluid {
-	if y < min(deepLava, f.w.SeaLevel) {
-		return fluid{deepLava, f.w.Lava}
-	}
-	return fluid{f.w.SeaLevel, f.w.Fluid}
-}
-
-// at returns what is at a block of the chunk, or that it is ground. Density above 0 is ground anyway.
+// at returns what is at a block of the chunk, or that it is ground. Density above 0 is ground anyway. y is one of the heights of the
+// world.
 func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) {
 	if density > 0 {
 		return 0, true
 	}
 	w := f.w
-	sea := f.sea(y).at(y, w.Air)
+	tall := int(y - w.Bottom)
+	sea := f.seaOf[tall] // the same as f.sea(y).at(y, w.Air), for every height of the world
 	if f.r == nil || sea == w.Lava {
 		return sea, false
 	}
-	gx, gy, gz := (x-5)>>4, floorDiv(y+1, cellY), (z-5)>>4
-	if f.isCalm(gy) && f.isCalm(gy-1) && f.isCalm(gy+1) {
+	if f.calmOf(tall) == calm {
 		return sea, false
 	}
+	gx, gy, gz := (x-5)>>4, f.cells[tall], (z-5)>>4
 	var near [3]*spot
 	far := [3]int32{math.MaxInt32, math.MaxInt32, math.MaxInt32}
 	for i := gx; i <= gx+1; i++ {
@@ -176,6 +193,22 @@ func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) 
 	return state, false
 }
 
+// calm is what calmOf answers for a height where no spot decides.
+const calm = 2
+
+// calmOf says whether a height needs no spot to be looked at, and remembers it for all the places of its layer of cells.
+func (f *fluids) calmOf(tall int) uint8 {
+	k := &f.quick[tall]
+	if *k == 0 {
+		*k = 1
+		gy := f.cells[tall]
+		if f.isCalm(gy) && f.isCalm(gy-1) && f.isCalm(gy+1) {
+			*k = calm
+		}
+	}
+	return *k
+}
+
 // layer returns what is at all places of a height that are no ground, if that is the same everywhere.
 func (f *fluids) layer(y int32) (state uint16, same bool) {
 	state = f.sea(y).at(y, f.w.Air)
@@ -207,7 +240,8 @@ func (f *fluids) spot(gx, gy, gz int32) *spot {
 	s := &f.spots[((gx&(spotsWide-1))*spotsWide+gz&(spotsWide-1))*f.tall+gy-f.low]
 	if !s.known || s.gx != gx || s.gz != gz {
 		*s = spot{gx: gx, gz: gz, known: true}
-		r := f.r.spots.At(gx, gy, gz)
+		r := &f.dice
+		*r = f.r.spots.Place(gx, gy, gz)
 		s.x = gx*cellXZ + r.IntN(10)
 		s.y = gy*cellY + r.IntN(9)
 		s.z = gz*cellXZ + r.IntN(10)

@@ -510,6 +510,7 @@ func BenchmarkGround(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	b.ReportAllocs()
 	i := int32(0)
 	for b.Loop() {
 		m.Ground(i, 1000-i)
@@ -527,5 +528,47 @@ func TestWhole(t *testing.T) {
 			o.Structures = setsOf(t, "")
 			compare(t, o, "w", dimension)
 		})
+	}
+}
+
+// BenchmarkNetherGround measures the ground of chunks of the nether.
+func BenchmarkNetherGround(b *testing.B) {
+	o := options(b, "nether", "bare")
+	g, err := chunks.New(o)
+	if err != nil {
+		b.Fatal(err)
+	}
+	m, err := g.NewMaker()
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	i := int32(0)
+	for b.Loop() {
+		m.Ground(i, 7)
+		i++
+	}
+}
+
+// TestGroundTakesNoMemory makes chunks one after the other, after the first round, and counts what a chunk takes besides itself: the
+// two slices of it and the two answers that hold them. Nothing is taken for a place, a feature or a block.
+func TestGroundTakesNoMemory(t *testing.T) {
+	o := options(t, "overworld", "bare")
+	g, err := chunks.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := g.NewMaker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cx := int32(3000)
+	for i := range 30 { // the first chunks fill what the maker keeps ready, and the last ones may go back to it
+		m.Ground(cx+int32(i), 7)
+	}
+	cx += 30
+	n := testing.AllocsPerRun(30, func() { m.Ground(cx, 7); cx++ })
+	if n > 12 {
+		t.Errorf("a chunk of the ground took %v allocations, want the two slices of it and nothing more", n)
 	}
 }

@@ -43,7 +43,7 @@ func (c *Context) tile(g *grid, n node, x, z int32) *tile {
 	t := &g[(x&(gridWide-1))*gridWide+z&(gridWide-1)]
 	if !t.known || t.x != x || t.z != z {
 		t.x, t.z, t.known = x, z, true
-		c.compute(n, &noise.Volume{X: x << 4, Z: z << 4, SX: tileWide, SY: 1, SZ: tileWide, DX: 4, DZ: 4}, t.values[:])
+		c.compute(n, noise.Volume{X: x << 4, Z: z << 4, SX: tileWide, SY: 1, SZ: tileWide, DX: 4, DZ: 4}, t.values[:])
 	}
 	return t
 }
@@ -58,7 +58,7 @@ func (c *Context) grid(n node) *grid {
 }
 
 // gather puts the values of a volume together from tiles.
-func (c *Context) gather(n node, v *noise.Volume, out []float32) {
+func (c *Context) gather(n node, v noise.Volume, out []float32) {
 	g, i := c.grid(n), 0
 	for k := range v.SX {
 		x := v.X + k*v.DX
@@ -87,7 +87,7 @@ func (f *Function) Flat(c *Context, x, z int32) float32 {
 func (f *Function) IsFlat() bool { return !f.traits[f.node].tall }
 
 // top does what findTopSurface.at does for many columns at once.
-func (c *Context) top(n *findTopSurface, v *noise.Volume, out []float32) {
+func (c *Context) top(n *findTopSurface, v noise.Volume, out []float32) {
 	h := n.cellHeight
 	up, lentUp := c.values(n.upper, v)
 	low, lentLow := c.values(n.lower, v)
@@ -103,9 +103,9 @@ func (c *Context) top(n *findTopSurface, v *noise.Volume, out []float32) {
 		out[i], left, high, deep = open, left+1, max(high, t), min(deep, t)
 	}
 	for deep -= h; left > 0; high, deep = deep-h, deep-4*h {
-		box := *v
+		box := v
 		box.Y, box.SY, box.DY = deep, (high-deep)/h+1, h
-		values, lent := c.values(n.density, &box)
+		values, lent := c.values(n.density, box)
 		for i := range out {
 			if out[i] == out[i] {
 				continue

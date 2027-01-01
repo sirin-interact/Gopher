@@ -22,7 +22,7 @@ func TestIslandsKept(t *testing.T) {
 				t.Fatalf("%d %d: kept %v, want %v", x, z, got, want)
 			}
 			v.X, v.Z = x, z
-			c.fillIslands(is, &v, out)
+			c.fillIslands(is, v, out)
 			if got := out[0]; math.Float32bits(got) != math.Float32bits(want) {
 				t.Fatalf("filling %d %d: got %v, want %v", x, z, got, want)
 			}

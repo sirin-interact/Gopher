@@ -27,7 +27,8 @@ type painter struct {
 	band         int32
 	hasBand      bool
 	ask          func(x, y, z int32) (biome uint16, until int32)
-	here         uint16 // the biome from known to knownTo
+	dice         random.Place // the stream of the place that a rule asks for now
+	here         uint16       // the biome from known to knownTo
 	known        int32
 	knownTo      int32
 }
@@ -121,7 +122,8 @@ func (p *painter) column(cx, cz, x, z int32, height *[256]int32) {
 	h := func(x, z int32) int32 { return height[min(max(z, 0), 15)<<4|min(max(x, 0), 15)] }
 	p.steep = h(x, z+1) >= h(x, z-1)+4 || h(x-1, z) >= h(x+1, z)+4
 	d := float64(p.surface.Get(float64(p.x), 0, float64(p.z)))
-	p.depth = int32(float64(d*2.75) + 3 + float64(p.columns.At(p.x, 0, p.z).Double()*0.25))
+	p.dice = p.columns.Place(p.x, 0, p.z)
+	p.depth = int32(float64(d*2.75) + 3 + float64(p.dice.Double()*0.25))
 	p.secondary = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z))
 	clear(p.slots)
 	p.hasBand = false
@@ -351,7 +353,8 @@ func (b *icebergs) put(p *painter, column int32, warmth float32, blocks []uint16
 	} else {
 		tall = 0
 	}
-	r := p.columns.At(p.x, 0, p.z)
+	r := &p.dice
+	*r = p.columns.Place(p.x, 0, p.z)
 	most, line, snow := 2+r.IntN(4), w.SeaLevel+18+r.IntN(10), int32(0)
 	for y := max(height, int32(tall)+1); y >= max(p.level, w.Bottom); y-- {
 		if y >= w.Top {

@@ -47,9 +47,9 @@ func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint
 					}
 					continue
 				}
-				var s [8]*shift
+				var s [8]shift
 				for i := range s {
-					s[i] = o.shift(cx*4, bottom>>2, cz*4, gx+int32(i>>2), gy+int32(i>>1&1), gz+int32(i&1), tall)
+					s[i] = *o.shift(cx*4, bottom>>2, cz*4, gx+int32(i>>2), gy+int32(i>>1&1), gz+int32(i&1), tall)
 				}
 				for y := y0; y < y1; y++ {
 					fy := float64((y-2)&3) / 4
@@ -58,8 +58,8 @@ func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint
 						for x := x0; x < x1; x++ {
 							fx := float64((x-2)&3) / 4
 							best, at := 0.0, -1
-							for i, s := range s {
-								dx, dy, dz := fx-float64(i>>2)+s.x, fy-float64(i>>1&1)+s.y, fz-float64(i&1)+s.z
+							for i := range s {
+								dx, dy, dz := fx-way[i][0]+s[i].x, fy-way[i][1]+s[i].y, fz-way[i][2]+s[i].z
 								if d := float64(dz*dz) + float64(dy*dy) + float64(dx*dx); at < 0 || best > d {
 									best, at = d, i
 								}
@@ -72,6 +72,9 @@ func (o *Zoomer) Spread(cx, cz, bottom, height int32, cells []uint16, out []uint
 		}
 	}
 }
+
+// way is what each of the eight cells that a block may take its biome from lies beside it, by x, y and z.
+var way = [8][3]float64{{0, 0, 0}, {0, 0, 1}, {0, 1, 0}, {0, 1, 1}, {1, 0, 0}, {1, 0, 1}, {1, 1, 0}, {1, 1, 1}}
 
 // shift returns the shift of a cell, which counts from the corner of the chunk.
 func (o *Zoomer) shift(x0, y0, z0, x, y, z, tall int32) *shift {

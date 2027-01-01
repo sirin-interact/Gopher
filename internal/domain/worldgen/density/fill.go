@@ -15,7 +15,7 @@ type Context struct {
 
 	traits map[node]trait
 	known  map[place][]float32
-	free   map[int][][]float32
+	free   [][]float32 // every buffer that is not in use, with the room it has
 	curves [][]curve
 	room   noise.Room
 	grids  map[node]*grid
@@ -54,20 +54,20 @@ func (c *Context) Reset() {
 // in the last bit.
 func (f *Function) Fill(c *Context, v noise.Volume, out []float32) {
 	c.begin(f)
-	c.fill(f.node, &v, out[:v.Len()])
+	c.fill(f.node, v, out[:v.Len()])
 }
 
 func (c *Context) begin(f *Function) {
-	if c.free == nil {
-		c.free, c.known, c.grids = map[int][][]float32{}, map[place][]float32{}, map[node]*grid{}
+	if c.known == nil {
+		c.known, c.grids = map[place][]float32{}, map[node]*grid{}
 	}
 	c.traits = f.traits
 }
 
 // Take lends memory for so many values, whose content is unknown. Give returns it.
 func (c *Context) Take(size int) []float32 {
-	if c.free == nil {
-		c.free, c.known, c.grids = map[int][][]float32{}, map[place][]float32{}, map[node]*grid{}
+	if c.known == nil {
+		c.known, c.grids = map[place][]float32{}, map[node]*grid{}
 	}
 	return c.take(size)
 }
@@ -75,21 +75,30 @@ func (c *Context) Take(size int) []float32 {
 // Give returns what Take has lent.
 func (c *Context) Give(b []float32) { c.give(b) }
 
+// take lends the smallest buffer that holds so many values, and makes one when none is free.
 func (c *Context) take(size int) []float32 {
-	l := c.free[size]
-	if len(l) == 0 {
+	at, room := -1, 0
+	for i, b := range c.free {
+		if n := cap(b); n >= size && (at < 0 || n < room) {
+			at, room = i, n
+		}
+	}
+	if at < 0 {
 		return make([]float32, size)
 	}
-	c.free[size] = l[:len(l)-1]
-	return l[len(l)-1]
+	b := c.free[at]
+	c.free[at] = c.free[len(c.free)-1]
+	c.free = c.free[:len(c.free)-1]
+	return b[:size]
 }
 
-func (c *Context) give(b []float32) { c.free[len(b)] = append(c.free[len(b)], b) }
+// give takes a buffer back, with all the room it has.
+func (c *Context) give(b []float32) { c.free = append(c.free, b[:cap(b)]) }
 
 // values returns the values of a node, not to be changed, and whether they have to be given back.
-func (c *Context) values(n node, v *noise.Volume) (b []float32, lent bool) {
-	if t := c.traits[n]; t.shared && !(t.grid && onGrid(v)) {
-		k := place{n, *v}
+func (c *Context) values(n node, v noise.Volume) (b []float32, lent bool) {
+	if t := c.traits[n]; t.shared && !(t.grid && onGrid(&v)) {
+		k := place{n, v}
 		b, ok := c.known[k]
 		if !ok {
 			b = c.take(v.Len())
@@ -110,7 +119,7 @@ func (c *Context) done(b []float32, lent bool) {
 }
 
 // fill writes the values of a node. One that is the same along an axis is computed only once there.
-func (c *Context) fill(n node, v *noise.Volume, out []float32) {
+func (c *Context) fill(n node, v noise.Volume, out []float32) {
 	if k, ok := constValue(n); ok {
 		for i := range out {
 			out[i] = k
@@ -119,9 +128,9 @@ func (c *Context) fill(n node, v *noise.Volume, out []float32) {
 	}
 	t := c.traits[n]
 	if !t.tall && v.SY > 1 {
-		layer := *v
+		layer := v
 		layer.SY = 1
-		b, lent := c.values(n, &layer)
+		b, lent := c.values(n, layer)
 		for i, k := range b {
 			column := out[i*int(v.SY):][:v.SY]
 			for j := range column {
@@ -132,21 +141,21 @@ func (c *Context) fill(n node, v *noise.Volume, out []float32) {
 		return
 	}
 	if !t.flat && v.SX*v.SZ > 1 {
-		column := *v
+		column := v
 		column.SX, column.SZ = 1, 1
-		b, lent := c.values(n, &column)
+		b, lent := c.values(n, column)
 		for i := 0; i < len(out); i += len(b) {
 			copy(out[i:], b)
 		}
 		c.done(b, lent)
 		return
 	}
-	if t.grid && onGrid(v) {
+	if t.grid && onGrid(&v) {
 		c.gather(n, v, out)
 		return
 	}
 	if t.shared {
-		if b, ok := c.known[place{n, *v}]; ok {
+		if b, ok := c.known[place{n, v}]; ok {
 			copy(out, b)
 			return
 		}
@@ -155,7 +164,7 @@ func (c *Context) fill(n node, v *noise.Volume, out []float32) {
 }
 
 // compute writes the values of a node without looking for shorter ways.
-func (c *Context) compute(n node, v *noise.Volume, out []float32) {
+func (c *Context) compute(n node, v noise.Volume, out []float32) {
 	switch n := n.(type) {
 	case *add:
 		c.fill(n.left, v, out)
@@ -297,16 +306,17 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 		})
 	case beardifier:
 		if c.Beard != nil {
-			c.Beard.Fill(v, out)
+			v := v // the beard asks for a pointer of its own
+			c.Beard.Fill(&v, out)
 		} else {
 			clear(out)
 		}
 	case *noiseVal:
 		c.noise(n, v, out)
 	case *blendedVal:
-		n.n.Fill(&c.room, out, v)
+		n.n.Fill(&c.room, out, &v)
 	case *sliceOf:
-		at := *v
+		at := v
 		switch n.axis {
 		case 0:
 			at.X, at.DX = int32(n.place), 0
@@ -315,7 +325,7 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 		default:
 			at.Z, at.DZ = int32(n.place), 0
 		}
-		c.fill(n.input, &at, out)
+		c.fill(n.input, at, out)
 	case *upscale:
 		c.upscale(n, v, out)
 	case *spline:
@@ -336,7 +346,7 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 }
 
 // each walks a volume in the order of its values.
-func each(v *noise.Volume, do func(i int, x, y, z int32)) {
+func each(v noise.Volume, do func(i int, x, y, z int32)) {
 	i := 0
 	for x := range v.SX {
 		for z := range v.SZ {
@@ -348,7 +358,7 @@ func each(v *noise.Volume, do func(i int, x, y, z int32)) {
 	}
 }
 
-func (c *Context) lerp(n *lerp, v *noise.Volume, out []float32) {
+func (c *Context) lerp(n *lerp, v noise.Volume, out []float32) {
 	t, lentT := c.values(n.alpha, v)
 	some, others := false, false // of the places want the second value, or the first
 	for _, a := range t {
@@ -371,7 +381,7 @@ func (c *Context) lerp(n *lerp, v *noise.Volume, out []float32) {
 }
 
 // fillChoice computes only the functions that some place takes.
-func (c *Context) fillChoice(input node, of []node, v *noise.Volume, out []float32, which func(float32) int) {
+func (c *Context) fillChoice(input node, of []node, v noise.Volume, out []float32, which func(float32) int) {
 	if t := c.traits[input]; !t.flat && t.tall && v.SY > 1 {
 		c.fillRuns(input, of, v, out, which)
 		return
@@ -410,16 +420,16 @@ func (c *Context) fillChoice(input node, of []node, v *noise.Volume, out []float
 }
 
 // fillRuns is fillChoice for an input that depends on the height alone: the volume falls apart into layers that take one function each.
-func (c *Context) fillRuns(input node, of []node, v *noise.Volume, out []float32, which func(float32) int) {
-	column := *v
+func (c *Context) fillRuns(input node, of []node, v noise.Volume, out []float32, which func(float32) int) {
+	column := v
 	column.SX, column.SZ = 1, 1
-	in, lent := c.values(input, &column)
+	in, lent := c.values(input, column)
 	for from := 0; from < len(in); {
 		k, to := which(in[from]), from+1
 		for to < len(in) && which(in[to]) == k {
 			to++
 		}
-		part := *v
+		part := v
 		part.Y, part.SY = v.Y+int32(from)*v.DY, int32(to-from)
 		if w, ok := constValue(of[k]); ok {
 			for i := from; i < len(out); i += len(in) {
@@ -431,7 +441,7 @@ func (c *Context) fillRuns(input node, of []node, v *noise.Volume, out []float32
 		} else if to-from == len(in) {
 			c.fill(of[k], v, out)
 		} else {
-			b, lentB := c.values(of[k], &part)
+			b, lentB := c.values(of[k], part)
 			for i, j := from, 0; i < len(out); i, j = i+len(in), j+to-from {
 				copy(out[i:i+to-from], b[j:])
 			}
@@ -442,9 +452,9 @@ func (c *Context) fillRuns(input node, of []node, v *noise.Volume, out []float32
 	c.done(in, lent)
 }
 
-func (c *Context) noise(n *noiseVal, v *noise.Volume, out []float32) {
+func (c *Context) noise(n *noiseVal, v noise.Volume, out []float32) {
 	if n.shiftX == nil && n.shiftY == nil && n.shiftZ == nil {
-		n.n.Fill(&c.room, out, v, n.xz, n.y)
+		n.n.Fill(&c.room, out, &v, n.xz, n.y)
 		return
 	}
 	var moved [3][]float32
@@ -454,18 +464,27 @@ func (c *Context) noise(n *noiseVal, v *noise.Volume, out []float32) {
 			moved[i], lent[i] = c.values(s, v)
 		}
 	}
-	by := func(axis, i int) float64 {
-		if moved[axis] == nil {
-			return 0
+	i := 0
+	for x := range v.SX {
+		for z := range v.SZ {
+			for y := range v.SY {
+				out[i] = n.n.Get(float64(float64(v.X+x*v.DX)*n.xz)+by(moved[0], i), float64(float64(v.Y+y*v.DY)*n.y)+by(moved[1], i),
+					float64(float64(v.Z+z*v.DZ)*n.xz)+by(moved[2], i))
+				i++
+			}
 		}
-		return float64(moved[axis][i])
 	}
-	each(v, func(i int, x, y, z int32) {
-		out[i] = n.n.Get(float64(float64(x)*n.xz)+by(0, i), float64(float64(y)*n.y)+by(1, i), float64(float64(z)*n.xz)+by(2, i))
-	})
 	for i := range moved {
 		c.done(moved[i], lent[i])
 	}
+}
+
+// by is what a shift adds to a coordinate at one place, and nothing where there is no shift.
+func by(of []float32, i int) float64 {
+	if of == nil {
+		return 0
+	}
+	return float64(of[i])
 }
 
 // corners returns the cells that some places of an axis touch, as the first corner, how many there are and how far they are apart.
@@ -493,7 +512,7 @@ func (k cell) split(at, first, i int32) (corner int, in float32) {
 
 // upscale mixes the corners of cells: along x, then z, then y. The last axis that is mixed has another formula than for a single block,
 // as in the game.
-func (c *Context) upscale(n *upscale, v *noise.Volume, out []float32) {
+func (c *Context) upscale(n *upscale, v noise.Volume, out []float32) {
 	alongX, alongZ := mix, mix
 	switch {
 	case n.y.size > 1:
@@ -506,7 +525,7 @@ func (c *Context) upscale(n *upscale, v *noise.Volume, out []float32) {
 	k.X, k.SX, k.DX = n.x.corners(v.X, v.SX, v.DX)
 	k.Y, k.SY, k.DY = n.y.corners(v.Y, v.SY, v.DY)
 	k.Z, k.SZ, k.DZ = n.z.corners(v.Z, v.SZ, v.DZ)
-	b, lent := c.values(n.input, &k)
+	b, lent := c.values(n.input, k)
 	nz, ny := int(k.SZ), int(k.SY)
 	side := c.take(nz * ny) // the cells between two corners of x
 	line := c.take(ny)
@@ -557,7 +576,7 @@ type curve struct {
 }
 
 // spline computes all coordinates for the volume first and then one place after the other.
-func (c *Context) spline(n *spline, v *noise.Volume, out []float32) {
+func (c *Context) spline(n *spline, v noise.Volume, out []float32) {
 	var l []curve
 	if k := len(c.curves); k > 0 {
 		l, c.curves = c.curves[k-1][:0], c.curves[:k-1]
@@ -572,7 +591,7 @@ func (c *Context) spline(n *spline, v *noise.Volume, out []float32) {
 	c.curves = append(c.curves, l)
 }
 
-func (c *Context) coordinates(n *spline, v *noise.Volume, l []curve) []curve {
+func (c *Context) coordinates(n *spline, v noise.Volume, l []curve) []curve {
 	if n.fixed != nil {
 		return l
 	}

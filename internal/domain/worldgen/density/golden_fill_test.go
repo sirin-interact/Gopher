@@ -107,7 +107,7 @@ func TestFillLikeAt(t *testing.T) {
 			out := make([]float32, v.Len())
 			for range 2 { // the second time with values that are known already
 				f.Fill(c, v, out)
-				each(&v, func(i int, x, y, z int32) {
+				each(v, func(i int, x, y, z int32) {
 					if want := f.At(x, y, z); math.Float32bits(out[i]) != math.Float32bits(want) && (want == want || out[i] == out[i]) {
 						t.Fatalf("%s at %d %d %d: got %v, want %v", name, x, y, z, out[i], want)
 					}

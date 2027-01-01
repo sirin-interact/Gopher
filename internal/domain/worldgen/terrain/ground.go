@@ -2,6 +2,7 @@ package terrain
 
 import (
 	"math"
+	"math/bits"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -73,8 +74,8 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 
 	size := int(d.Top-d.Bottom) << 8
 	blocks := g.States[:size]
-	if d.Air != 0 {
-		for i := range g.States {
+	if d.Air != 0 { // stone fills every block that has ground, so only what is above it stays air
+		for i := size; i < len(g.States); i++ {
 			g.States[i] = d.Air
 		}
 	}
@@ -101,6 +102,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 	d, g := m.d, m.ground
 	g.Begin(&m.context, noise.Volume{X: cx << 4, Y: d.Bottom, Z: cz << 4, SX: 16, SY: d.Top - d.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1})
+	water := m.fluids // the same for every block
 	m.fluids.begin(cx, cz)
 	clear(m.calm)
 	stone := d.rules.stone
@@ -129,7 +131,7 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 							s := stone
 							if v <= 0 {
 								var ground bool
-								if s, ground = m.fluids.at(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v); ground {
+								if s, ground = water.at(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v); ground {
 									s = stone
 								}
 							}
@@ -223,15 +225,19 @@ const lavaRises = 8
 func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome func(x, y, z int32) (uint16, int32)) {
 	d := m.d
 	caves := m.digger.dig(cx, cz, m.carvers)
-	for i, b := range blocks {
-		if !caves.has(i) || b == d.rules.bedrock {
-			continue
-		}
-		x, y, z := cx<<4+int32(i&15), d.Bottom+int32(i>>8), cz<<4+int32(i>>4&15)
-		if y <= d.Bottom+lavaRises {
-			blocks[i] = d.Lava
-		} else if s, ground := m.fluids.at(x, y, z, 0); !ground {
-			blocks[i] = s
+	for w, word := range caves.bits { // the places of a cave only, in the order of the blocks
+		for word != 0 {
+			i := w<<6 + int(bits.TrailingZeros64(word))
+			word &= word - 1
+			if blocks[i] == d.rules.bedrock {
+				continue
+			}
+			x, y, z := cx<<4+int32(i&15), d.Bottom+int32(i>>8), cz<<4+int32(i>>4&15)
+			if y <= d.Bottom+lavaRises {
+				blocks[i] = d.Lava
+			} else if s, ground := m.fluids.at(x, y, z, 0); !ground {
+				blocks[i] = s
+			}
 		}
 	}
 	for i := range 256 {

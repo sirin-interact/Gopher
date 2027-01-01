@@ -91,7 +91,7 @@ func (is *islands) made(cx, cz, rx, rz int64, kind *islandKind, i int) float32 {
 }
 
 // fillIslands writes the values of an islands node, one place after the other in the order of its values.
-func (c *Context) fillIslands(n *islands, v *noise.Volume, out []float32) {
+func (c *Context) fillIslands(n *islands, v noise.Volume, out []float32) {
 	i := 0
 	for x := range v.SX {
 		for z := range v.SZ {
