@@ -138,8 +138,11 @@ func (x *owl) redstone() {
 	x.sets(power, "minecraft:air")
 	x.holds("minecraft:flint_and_steel", "")
 	alice.must("light it", alice.Press(soon(x.T), block, geom.Up))
-	x.hears("Heard TNTPrimeEvent PLAYER by Alice at nothing", "Heard TNTPrimeEvent of Paper ITEM by Alice")
+	x.hears("Heard TNTPrimeEvent PLAYER by Alice at nothing")
 	x.order("kill @e[type=tnt]")
+	if heard := strings.Contains(x.output(), "Heard TNTPrimeEvent of Paper ITEM by Alice"); heard != (x.kit.version != "26.4.1") {
+		x.Errorf("plugins hear the older event of lit TNT: %v", heard)
+	}
 
 	x.sets(block, "minecraft:note_block[note=3]")
 	x.sets(power, "minecraft:redstone_block")

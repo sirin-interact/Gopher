@@ -59,6 +59,8 @@ import org.bukkit.inventory.ItemStack;
 final class MinorEvents {
     private static final TNTPrimeEvent.PrimeCause[] FUSES = Enums.table(
             TNTPrimeEvent.PrimeCause.class, Fuse.values(), TNTPrimeEvent.PrimeCause.REDSTONE);
+    /** Paper 26.4.1 no longer calls the older event of its own. */
+    private static final boolean OLD_FUSES = !Bukkit.getMinecraftVersion().equals("26.4.1");
     private static final Vault.State[] VAULTS = Vault.State.values();
     /** Newer versions count layers, older ones only know whether there is one more. */
     private static final MethodHandle COMPOST = Constructors.of(MethodType.methodType(
@@ -80,8 +82,10 @@ final class MinorEvents {
         bridge.on(Events.FluidLevel.NUMBER, MinorEvents::levelled, FluidLevelChangeEvent.class);
         bridge.on(Events.SpongeSoaks.NUMBER, MinorEvents::soaked, SpongeAbsorbEvent.class);
         bridge.on(Events.NotePlays.NUMBER, MinorEvents::played, NotePlayEvent.class);
-        bridge.on(Events.TntLit.NUMBER, MinorEvents::lit, TNTPrimeEvent.class,
-                com.destroystokyo.paper.event.block.TNTPrimeEvent.class);
+        bridge.on(Events.TntLit.NUMBER, MinorEvents::lit, TNTPrimeEvent.class);
+        if (OLD_FUSES) {
+            bridge.on(Events.TntLit.NUMBER, MinorEvents::lit, com.destroystokyo.paper.event.block.TNTPrimeEvent.class);
+        }
         bridge.on(Events.WorkBegins.NUMBER, MinorEvents::begun, CampfireStartEvent.class, BrewingStartEvent.class);
         bridge.on(Events.TargetHit.NUMBER, MinorEvents::hit, TargetHitEvent.class);
         bridge.on(Events.Compost.NUMBER, MinorEvents::composted, CompostItemEvent.class, EntityCompostItemEvent.class);
@@ -219,6 +223,9 @@ final class MinorEvents {
         TNTPrimeEvent.PrimeCause why = FUSES[e.why()];
         if (EventBridge.hasListener(TNTPrimeEvent.getHandlerList())
                 && !EventBridge.call(e, new TNTPrimeEvent(block, why, by, Wire.block(e.w(), e.from())))) {
+            return;
+        }
+        if (!OLD_FUSES) {
             return;
         }
         com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason reason = switch (why) {
