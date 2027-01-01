@@ -25,8 +25,10 @@ func (m *moody) Read(b []byte) (int, error) {
 
 func TestReadsThatWindowsGivesUp(t *testing.T) {
 	b := make([]byte, 9)
-	if n, err := patient(&moody{fails: 2}).Read(b); err != nil || string(b[:n]) != "hello" {
-		t.Errorf("read %q, %v", b[:n], err)
+	for _, fails := range []int{2, 20} {
+		if n, err := patient(&moody{fails: fails}).Read(b); err != nil || string(b[:n]) != "hello" {
+			t.Errorf("read %q, %v after %d failures", b[:n], err, fails)
+		}
 	}
 	if _, err := patient(&moody{fails: 1 << 30}).Read(b); !errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
 		t.Errorf("a socket that never works again gives %v", err)
