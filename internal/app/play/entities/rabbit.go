@@ -82,8 +82,8 @@ func rabbitKind(f *farmFinds) *species {
 	k.goals = []goal{
 		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1),
 		shunsPlayers(4, 8, rabbitFlees, rabbitFlees, func(t *thought, _ *Player) bool { return rabbitShy(t) }),
-		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees))),
-		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees))),
+		onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees)),
+		onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees)),
 		onlyWhen(rabbitWild, leapsAt(4, 0.4)), fightsOn(4, rabbitHunts, rabbitWild), rabbitEatsCarrots(5, f), stroll(6, rabbitWalks), watches(7, rabbitWatches),
 	}
 	k.hunts = []goal{

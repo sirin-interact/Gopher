@@ -34,6 +34,18 @@ func (t *tread) stepped(flat float64) bool {
 	return true
 }
 
+// beats adds to the way in the air and reports whether the wings are heard.
+func (t *tread) beats(way geom.Vec3) bool {
+	if t.beat == 0 {
+		t.beat = firstBeat
+	}
+	if t.air += math.Sqrt(way.Squared()); t.air < t.beat {
+		return false
+	}
+	t.beat = t.air + nextBeat
+	return true
+}
+
 // rolls tells of a minecart that is on its way, and of a boat that swims or falls into the water.
 func (s *Entities) rolls(r *room, e *entity.Entity, t *tread) {
 	_, flat, known := t.goes(e.Body.Pos, s.listened)

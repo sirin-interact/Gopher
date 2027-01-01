@@ -44,7 +44,8 @@ type atlas struct {
 	mu     sync.Mutex // worlds are saved while others are made
 	worlds map[key.Key]*port.StoredWorld
 	open   map[key.Key]bool
-	late   []string // what came for a world after it was dropped
+	order  port.NewWorld // the last one
+	late   []string      // what came for a world after it was dropped
 	fail   error
 }
 
@@ -60,6 +61,7 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			Structures: w.Structures, BonusChest: w.BonusChest}
 		a.worlds[w.Key] = s
 	}
+	a.order = w
 	made := *s
 	made.Dimension = a.d.dimension(w.Kind)
 	made.Dimension.Key = w.Key
@@ -781,6 +783,25 @@ func TestAWorldWhileAnotherIsMade(t *testing.T) {
 		}
 		if l := r.lands[3]; l.name != "Arena" || !l.byPlugin || r.lands[2].byPlugin {
 			t.Errorf("the plugin does not make the chunks of %s", l.name)
+		}
+	})
+}
+
+// TestTheStoreHearsWhoMakesTheLand, because no other server can go on with chunks that a plugin changes afterwards.
+func TestTheStoreHearsWhoMakesTheLand(t *testing.T) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = a })
+	r.do(func() {
+		for i, gen := range []string{stoneFloor, "plugin", "plugin;" + stoneFloor} {
+			name := fmt.Sprint("arena", i)
+			if _, err := h.core.WorldCreate(plugapi.NewWorld{Key: "minecraft:" + name, Name: name, Gen: gen}); err != nil {
+				t.Fatal(err)
+			}
+			if a.order.Name != name || a.order.ByPlugin != (i > 0) {
+				t.Errorf("for %q the store hears %+v", gen, a.order)
+			}
 		}
 	})
 }

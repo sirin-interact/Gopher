@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -8,14 +9,24 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
-// TestPluginsChooseWhereTheDeadComeBack: those with a bed go on coming back there, and whoever is new begins in the first world.
+// TestPluginsChooseWhereTheDeadComeBack: those with a bed go on coming back there, and whoever is new begins there only since 26.1.
 func TestPluginsChooseWhereTheDeadComeBack(t *testing.T) {
-	d, h := newDisk(testData()), &host{own: "greet"}
+	for _, protocol := range []int32{protocol26_1 - 1, protocol26_1} {
+		t.Run(fmt.Sprint(protocol), func(t *testing.T) { testHaven(t, protocol) })
+	}
+}
+
+func testHaven(t *testing.T, protocol int32) {
+	data := testData()
+	data.Version.Protocol = protocol
+	d, h := newDisk(data), &host{own: "greet"}
 	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
 	r := startWithHost(t, d, h, func(o *Options) { o.Levels = a })
 	heard := hear[event.PlayerRespawn](h, nil)
@@ -60,12 +71,15 @@ func TestPluginsChooseWhereTheDeadComeBack(t *testing.T) {
 	}
 	bob := r.join("Bob").person()
 	r.do(func() {
-		if bob.session.Level() != main {
-			t.Error("somebody new begins elsewhere")
+		if at := bob.session.Level(); at != map[bool]*tick.Level{true: l, false: main}[protocol >= protocol26_1] {
+			t.Errorf("somebody new begins in %s", at.Dim.Key)
 		}
 		who.body.Home = &entities.Home{Spot: entities.Spot{Dim: overworld, Pos: geom.BlockPos{X: 3, Y: 4, Z: 3}}, Forced: true}
 	})
 	dies("with a bed", main)
+	r.do(func() {
+		bob.session.Teleport(session.Place{Level: main, Pos: geom.Vec3{X: 3.5, Y: 4, Z: 3.5}}, "PLUGIN")
+	}) // or the world could not go
 	r.do(func() {
 		who.body.Home = nil
 		if gone, err := h.core.WorldUnload(int32(l.Index), true); !gone || err != nil {
@@ -78,10 +92,28 @@ func TestPluginsChooseWhereTheDeadComeBack(t *testing.T) {
 	dies("without that world", main)
 
 	l = r.create(arena(stoneFloor))
-	choose(l)
 	dies("when it is there again", l)
+	again := func() {
+		t.Helper()
+		r.stop(server.ExitOK)
+		a.open = map[key.Key]bool{}
+		r = startWithHost(t, d, h, func(o *Options) { o.Levels = a })
+		heard, alice = hear[event.PlayerRespawn](h, nil), r.join("Alice")
+		main, who = r.main().level, alice.person()
+	}
+	again()
+	r.do(func() {
+		if now, err := h.core.ServerGet("respawnWorld"); now != int32(0) || err != nil {
+			t.Errorf("before the plugin has opened its world it is %v, %v", now, err)
+		}
+	})
+	l = r.create(arena(stoneFloor))
+	dies("after a restart", l)
 	choose(main)
 	dies("once a plugin wants the first world again", main)
+	again()
+	r.create(arena(stoneFloor))
+	dies("after a restart with the first world", main)
 }
 
 // TestPluginsChooseAWorldBeforeItsSpawnIsKnown: the process that makes its land may take many seconds to start, and only the dead wait for it.

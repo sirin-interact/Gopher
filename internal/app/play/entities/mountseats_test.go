@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // TestSeatsOnFoals compares the feet of a rider with those of the foal.
@@ -141,4 +142,36 @@ func TestRiddenMountsPushLess(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestDataOfRiders: it names the middle of the vehicle, wherever the seat is.
+func TestDataOfRiders(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	camel, _ := b.put("camel", 0.5, 64, 0.5)
+	z, _ := b.put("zombie", 0.5, 64, 0.5)
+	b.Mount(z, camel)
+	if z.Body.Pos.Z == camel.Body.Pos.Z {
+		t.Fatalf("it sits in the middle, at %v", z.Body.Pos)
+	}
+	at, _ := vector(b.Describe(z), "Pos")
+	equal(t, "told", at, geom.Vec3{X: 0.5, Y: z.Body.Pos.Y, Z: 0.5})
+	at, _ = vector(b.Save(z), "Pos")
+	equal(t, "saved", at, z.Body.Pos)
+}
+
+// TestFallsOfStandsHurtRiders: each rider falls for itself, and a hen does not feel it.
+func TestFallsOfStandsHurtRiders(t *testing.T) {
+	for deep, want := range map[float64]float32{3: 10, 5: 8, 13: 0} {
+		b := newMeadow(t, nil)
+		stand := b.load(t, "armor_stand", geom.Vec3{X: 0.5, Y: 64 + deep, Z: 0.5})
+		pig, m := b.put("pig", 0.5, 64+deep, 0.5)
+		b.Mount(pig, stand)
+		hen, n := b.put("chicken", 0.5, 64+deep, 0.5)
+		b.Mount(hen, pig)
+		m.Still, n.Still = true, true
+		b.until("the stand lands", 200, func() bool { return stand.Body.OnGround })
+		b.pass(2)
+		equal(t, fmt.Sprint("health of the pig from ", deep), m.Health, want)
+		equal(t, fmt.Sprint("health of the hen from ", deep), n.Health, 4)
+	}
 }

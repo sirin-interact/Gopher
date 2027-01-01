@@ -62,6 +62,19 @@ func flaps(e *entity.Entity) bool {
 	return ok && !x.Hangs
 }
 
+// beatsWings reports whether others hear a being while it falls.
+func beatsWings(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return false
+	}
+	switch m.Nature.(type) {
+	case *Chicken, *Parrot:
+		return true
+	}
+	return false
+}
+
 func (x *Bat) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.Hangs = number(c, batSaved, 0)&batFlag != 0
 }

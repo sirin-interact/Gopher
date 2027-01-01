@@ -395,7 +395,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public void savePlayers() {
-        dispatchCommand(getConsoleSender(), "minecraft:save-all");
+        getOnlinePlayers().forEach(Player::saveData);
     }
 
     @Override

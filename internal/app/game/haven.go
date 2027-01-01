@@ -4,7 +4,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
+
+// havenName is where level.dat names the haven, also on Paper.
+const havenName = "paperSpawnDimension"
 
 // haven is the world that a plugin has chosen for those who come back from the dead and have no bed.
 type haven struct {
@@ -19,12 +23,25 @@ func (r realm) Haven() *tick.Level {
 	return r.main().level
 }
 
-// SetHaven lasts until the server stops or the world is closed.
+// SetHaven lasts until a plugin chooses another world. While the world is closed or not open yet, the first one takes its place.
 func (r realm) SetHaven(l *tick.Level) {
-	r.leaveHaven()
-	if place := r.land(l); place != r.main() && !place.closed {
-		r.haven.land = place
-		r.holdHaven()
+	place := r.land(l)
+	if r.levels.info.Raw == nil {
+		r.levels.info.Raw = nbt.NewCompound()
+	}
+	r.levels.info.Raw.Put(havenName, string(place.dim.Key))
+	r.recallHaven(place)
+}
+
+// recallHaven has to be called for a world that is open now. It may be the one that a plugin has chosen before.
+func (g *Game) recallHaven(l *land) {
+	if name, _ := g.levels.info.Raw.String(havenName); name != string(l.dim.Key) {
+		return
+	}
+	g.leaveHaven()
+	if l != g.main() && l.level != nil && !l.closed {
+		g.haven.land = l
+		g.holdHaven()
 	}
 }
 
@@ -79,6 +96,14 @@ func (g *Game) comeback() entities.Place {
 		if at, _ := g.spawnIn(l); l.level.Blocks.Column(at.Chunk()) != nil {
 			return g.startIn(l)
 		}
+	}
+	return g.start()
+}
+
+// debut is where new players begin: since 26.1 in the haven, too.
+func (g *Game) debut() entities.Place {
+	if g.data.Version.Protocol >= protocol26_1 {
+		return g.comeback()
 	}
 	return g.start()
 }

@@ -4,22 +4,27 @@ import (
 	"cmp"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // mostSpread is how wide and high a being may get that looks for room when it grows. Larger ones keep their feet where they are.
 const mostSpread = 4
 
-// factor returns how much larger than usual the scale attribute makes a being. Shulkers fill their block whatever it says.
+// factor returns how much larger than usual the scale attribute makes a being.
 func (s *Entities) factor(e *entity.Entity) float32 {
 	l := LivingOf(e)
 	if l == nil || l.data == nil || s.known.scale == registry.None {
 		return 1
 	}
-	if class := s.data.Entities[e.Type].Class; class == "Shulker" || class == "EnderDragon" {
+	f := float32(l.Value(s.known.scale))
+	switch s.data.Entities[e.Type].Class {
+	case "EnderDragon":
 		return 1
+	case "Shulker":
+		return min(f, shulkerWidest)
 	}
-	return float32(l.Value(s.known.scale))
+	return f
 }
 
 // built returns the size and the height of the eyes that a being has in a pose.
@@ -57,6 +62,9 @@ func (s *Entities) refit(e *entity.Entity) {
 			was := e.Body.Size
 			s.resize(e, m)
 			s.spreads(e, m, was)
+			if x, ok := m.Nature.(*Shulker); ok {
+				x.resize(s, e)
+			}
 		}
 	}
 }
@@ -72,6 +80,9 @@ func (s *Entities) spreads(e *entity.Entity, m *Mob, was entity.Size) {
 		return
 	}
 	if at, ok := r.space.Room(e.Body.Pos, was, now, entity.Stance{}); ok {
+		if isShulker(e) {
+			at = middle(blockAt(plus(at, geom.Vec3{Y: 0.5})))
+		}
 		edit(e, func(b *entity.Body) { b.Pos = at })
 		r.ents.Moved(e)
 	}

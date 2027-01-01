@@ -67,7 +67,7 @@ type Living struct {
 	life     int32  // grows whenever a player comes back to life
 	hisses   uint64 // tick from which on flames on it are heard again when they go out
 	scared   int32  // age until which it runs from what hurt it
-	afoot    uint64 // tick from which on vessels take it along again after it has got off one
+	afoot    uint64 // from which on vessels take it along again after it has got off one, by the clock that stands still with the world
 }
 
 type being interface{ living() *Living }
@@ -245,6 +245,9 @@ func (s *Entities) lightFooted(boots item.Stack) bool {
 func (s *Entities) eye(e *entity.Entity) float32 {
 	if m := bodyOf(e); m != nil {
 		return m.eyes
+	}
+	if x, ok := e.Logic.(*Stand); ok {
+		return x.eyes
 	}
 	_, eye := s.built(e, e.Body.Pose, false)
 	return eye

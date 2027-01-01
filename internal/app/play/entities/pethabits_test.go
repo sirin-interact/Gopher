@@ -765,6 +765,11 @@ func TestStrayWolvesAreLoadedWeak(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "most health of one that a plugin writes to", wild.Logic.(*Mob).maxed(b), 40)
+		again, err := b.Load(b.Save(wild))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "health of one that had too much", again.Logic.(*Mob).Health, wildWolfHealth)
 	})
 }
 

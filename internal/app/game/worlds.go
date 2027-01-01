@@ -124,7 +124,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, BonusChest: w.BonusChest,
+	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, ByPlugin: place.byPlugin, Structures: w.Structures, BonusChest: w.BonusChest,
 		Difficulty: easy, Hardcore: w.Hardcore}
 	ctx := context.Background()
 	var made *port.StoredWorld
@@ -152,6 +152,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	if err != nil {
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
+	r.recallHaven(place)
 	if r.settle(place); place.closed {
 		return nil, errors.New("a plugin has closed the world again")
 	}
