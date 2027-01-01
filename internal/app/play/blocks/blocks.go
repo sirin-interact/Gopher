@@ -150,7 +150,8 @@ type Beings interface {
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
 	// Blow is Hurt by an explosion. It reports whether the explosion may push e.
 	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool
-	Ignite(e *entity.Entity, ticks int32)
+	// Scald is what the lava in a block does to whoever gets into it.
+	Scald(e *entity.Entity, block geom.BlockPos)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
 	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
 	// Omen reports whether a being brings a bad omen to a trial. A plain bad omen becomes one of trials.

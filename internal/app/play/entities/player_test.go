@@ -1185,7 +1185,7 @@ func TestCatchingFire(t *testing.T) {
 
 type heatproof struct{ Quiet }
 
-func (heatproof) Burning(*entity.Entity, *int32) bool { return false }
+func (heatproof) Burning(*entity.Entity, *int32, Spark) bool { return false }
 
 func TestListenersPreventFire(t *testing.T) {
 	b := newLab(t, func(e *Env) { e.Listener = heatproof{} })

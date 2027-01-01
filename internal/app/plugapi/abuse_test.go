@@ -550,7 +550,7 @@ func TestNumbersThatDoNotFit(t *testing.T) {
 		})
 		burning := func() int32 {
 			ticks := int32(301)
-			r.api.Beings().Burning(r.people[entity.ID(c.id)].body.Entity, &ticks)
+			r.api.Beings().Burning(r.people[entity.ID(c.id)].body.Entity, &ticks, entities.Spark{})
 			return ticks
 		}
 		if ticks := burning(); ticks != 301 {
