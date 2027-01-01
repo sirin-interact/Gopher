@@ -105,7 +105,11 @@ public final class StackStorage {
     }
 
     public static HostStack fromBytes(byte[] bytes) {
-        Compound stored = NbtReader.file(decompress(bytes));
+        return fromTag(NbtReader.file(decompress(bytes)));
+    }
+
+    /** The same before it is written. */
+    public static HostStack fromTag(Compound stored) {
         int version = stored.integer(VERSION, 0);
         requireKnown(version);
         Compound item = version < OldComponents.FIRST || stored.has("tag") ? fromOldItem(stored) : stored;
