@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"fmt"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -88,6 +89,10 @@ func (s *session) welcome(packets Packets) {
 			}
 			doors[i] = g.conn
 			if ready++; ready == n {
+				if err := s.mem.Reserve(ring.OffPackets, n*ring.LaneSize); err != nil {
+					s.lose(fmt.Errorf("%w: %w", ErrLost, err))
+					return
+				}
 				s.openPackets(doors, packets)
 				doors = nil
 			}
