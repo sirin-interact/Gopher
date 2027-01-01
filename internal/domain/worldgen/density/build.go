@@ -25,6 +25,21 @@ type Function struct {
 // At returns the value of the function at a block.
 func (f *Function) At(x, y, z int32) float32 { return f.node.at(x, y, z) }
 
+// IsPositive reports whether the value of one block is above zero. It asks no more than that needs.
+func (f *Function) IsPositive(x, y, z int32) bool { return positive(f.node, x, y, z) }
+
+func positive(n node, x, y, z int32) bool {
+	switch n := n.(type) {
+	case *minN:
+		return positive(n.left, x, y, z) && positive(n.right, x, y, z)
+	case *maxN:
+		return positive(n.left, x, y, z) || positive(n.right, x, y, z)
+	case *cache:
+		return positive(n.input, x, y, z)
+	}
+	return n.at(x, y, z) > 0
+}
+
 // Config says from which world a density function is read.
 type Config struct {
 	Seed   int64
@@ -308,7 +323,7 @@ func (b *Builder) node(name string, f fields, s *parseState) (node, error) {
 		if err := known(f, "input", "min", "max"); err != nil {
 			return nil, err
 		}
-		return &clampN{unary{in}, float32(low), float32(high)}, nil
+		return newClamp(in, float32(low), float32(high)), nil
 	case "lerp":
 		alpha, err := b.sub(f, "alpha", s)
 		if err != nil {

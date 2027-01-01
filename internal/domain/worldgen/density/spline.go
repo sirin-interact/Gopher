@@ -18,7 +18,8 @@ type splinePoint struct {
 type spline struct {
 	coordinate node
 	points     []splinePoint
-	fixed      *float32 // a spline of one number
+	fixed      *float32    // a spline of one number
+	exact      exactSpline // the same for doubles, only there
 }
 
 func (s *spline) at(x, y, z int32) float32 {

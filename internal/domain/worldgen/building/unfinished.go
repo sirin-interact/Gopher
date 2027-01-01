@@ -19,7 +19,6 @@ type flaw struct {
 // kinds: every other one that is wrong fails, and so does one of these that is right, because it has to leave the list then.
 var unfinished = map[string]flaw{
 	"minecraft:desert_pyramid":  {"the sand of its hidden room has nothing to dig up, and the roof of the room is sand", true},
-	"minecraft:monument":        {"it has no blocks and no elder guardians", true},
 	"minecraft:ocean_ruin_warm": {"a drowned that rides a zombie nautilus in the game comes alone, which no sample of the cold ones shows", true},
 }
 
