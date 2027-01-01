@@ -88,6 +88,11 @@ func (x *Camel) save(s *Entities, c *nbt.Compound) {
 	c.Put("LastPoseTick", x.Since)
 }
 
+func (x *Camel) rereads(s *Entities, fresh nature) {
+	x.Steed.rereads(s, fresh)
+	x.Since = fresh.(*Camel).Since
+}
+
 func (x *Camel) show(s *Entities, e *entity.Entity) {
 	x.Steed.show(s, e)
 	pose := s.Types.Pose("standing")

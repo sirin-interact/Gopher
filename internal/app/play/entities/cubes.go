@@ -183,6 +183,15 @@ func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
 	x.settles(c)
 }
 
+func (x *SulfurCube) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*SulfurCube)
+	if x.Fuse != f.Fuse {
+		x.Fuse, x.most = f.Fuse, f.most
+	}
+	x.Wait, x.Bucket, x.grounded, x.Homely = f.Wait, f.Bucket, f.grounded, f.Homely
+	x.size, x.block, x.trait = f.size, f.block, f.trait
+}
+
 func (x *SulfurCube) show(s *Entities, e *entity.Entity) {
 	x.fit(s, e, e.Logic.(*Mob))
 	e.SetInt(s.known.size, x.size)

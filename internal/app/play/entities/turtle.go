@@ -85,6 +85,11 @@ func (x *Turtle) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Turtle) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Turtle)
+	x.Home, x.homed, x.Eggs = f.Home, f.homed, f.Eggs
+}
+
 func (x *Turtle) show(s *Entities, e *entity.Entity) {
 	e.Switch(s.Types.Of(e.Type, "Turtle", "HAS_EGG"), x.Eggs)
 	e.Switch(s.Types.Of(e.Type, "Turtle", "LAYING_EGG"), x.digs > 0)

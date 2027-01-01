@@ -253,6 +253,8 @@ func (x *Sheep) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Color", int8(x.Color)).PutBool("Sheared", x.Sheared)
 }
 
+func (x *Sheep) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Sheep) }
+
 func (x *Sheep) look() int8 {
 	wool := x.Color
 	if x.Sheared {
@@ -400,6 +402,8 @@ func (x *Chicken) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 func (x *Chicken) save(_ *Entities, c *nbt.Compound) {
 	c.Put("EggLayTime", x.Egg).PutBool("IsChickenJockey", x.Ridden)
 }
+
+func (x *Chicken) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Chicken) }
 
 func (*Chicken) show(*Entities, *entity.Entity) {}
 

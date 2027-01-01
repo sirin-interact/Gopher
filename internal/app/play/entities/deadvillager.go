@@ -135,7 +135,11 @@ func (x *deadVillager) inherits(_ *Entities, from *Mob) {
 	}
 }
 
-func (x *deadVillager) renewed(*Entities, nature) nature { return x }
+func (x *deadVillager) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*deadVillager)
+	f.lance = x.lance
+	*x = *f
+}
 
 func (x *Villager) cureTakes(o *Villager) {
 	*x = Villager{

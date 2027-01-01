@@ -70,6 +70,8 @@ func (x *Bat) save(_ *Entities, c *nbt.Compound) {
 	note(c, batSaved, int8(number(c, batSaved, 0)&^batFlag)|switched(x.Hangs), !x.Hangs)
 }
 
+func (x *Bat) rereads(_ *Entities, fresh nature) { x.Hangs = fresh.(*Bat).Hangs }
+
 func (x *Bat) usual(put func(string, any)) { put(batSaved, int8(0)) }
 
 func (x *Bat) show(s *Entities, e *entity.Entity) {

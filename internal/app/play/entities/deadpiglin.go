@@ -86,10 +86,9 @@ func (x *DeadPiglin) save(_ *Entities, c *nbt.Compound) {
 	x.Fury.save(c)
 }
 
-func (x *DeadPiglin) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*DeadPiglin); ok {
-		x.target, x.calls, x.growls, x.fast, x.blames, x.lance, x.anyone = old.target, old.calls, old.growls, old.fast, old.blames, old.lance, old.anyone
-	}
+func (x *DeadPiglin) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*DeadPiglin)
+	x.Fury, x.older = f.Fury, f.older
 }
 
 func (*DeadPiglin) show(*Entities, *entity.Entity) {}
