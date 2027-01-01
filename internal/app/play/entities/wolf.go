@@ -299,7 +299,7 @@ func wolfRages(rank int8) goal {
 		if x.Until == calm || !x.grudge || t.m.mind.dice.below(huntOdds) != 0 || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 			return false
 		}
-		o := t.fair(t.w.room.owner(&x.enemy, x.At))
+		o := t.chooses(t.w.room.owner(&x.enemy, x.At))
 		if o == nil || o.UUID != x.At || !isPlayer(o) || !petNear(o.Body.Pos, t.b.Pos, t.sight()) || !t.sees(o) {
 			return false
 		}

@@ -272,7 +272,7 @@ func beeRages(rank int8) goal {
 		}
 		x.recalls = false
 		reach := t.sight()
-		best := t.fair(t.w.room.owner(&x.foe, x.At))
+		best := t.chooses(t.w.room.owner(&x.foe, x.At))
 		if best != nil && (between(best.Body.Pos, t.b.Pos) > reach*reach || !t.sees(best)) {
 			best = nil
 		}
@@ -280,7 +280,7 @@ func beeRages(rank int8) goal {
 			most := reach * reach
 			for _, g := range t.w.humans(reach) {
 				p := t.w.room.players[g.who]
-				if far := between(g.at, t.b.Pos); far < most && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+				if far := between(g.at, t.b.Pos); far < most && t.chooses(p.Entity) != nil && t.sees(p.Entity) {
 					best, most = p.Entity, far
 				}
 			}

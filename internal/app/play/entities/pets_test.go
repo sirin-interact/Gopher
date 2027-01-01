@@ -826,10 +826,15 @@ func TestWolvesSpareTheirTeam(t *testing.T) {
 			}
 		}
 
-		// Prey is prey.
+		// The same goes for its prey.
 		bones, _ := b.put("skeleton", 5.5, 64, 0.5)
 		e, m, _ := b.own(p, "wolf", 1.5, 0.5)
 		teams[p.ID], teams[e.ID], teams[bones.ID] = "red", "red", "red"
+		for range 200 {
+			b.pass(1)
+			equal(t, "it hunts a skeleton of its team", m.mind.target, 0)
+		}
+		teams[bones.ID] = "blue"
 		b.until("it hunts a skeleton", 400, func() bool { return m.mind.target == bones.ID })
 	})
 }

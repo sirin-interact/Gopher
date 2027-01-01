@@ -65,7 +65,7 @@ func brutePicks(t *thought, lore *netherLore) {
 		x.knows, x.near = true, idOf(t.netherPlayer(nil))
 	}
 	if apart && x.began {
-		x.wither = idOf(t.netherBeing(&lore.withers, t.sight()))
+		x.wither = idOf(t.netherBeing(&lore.withers, t.sight(), t.fair))
 	}
 	x.hunts(t, bruteFinds, func(t *thought) bool {
 		o, _ := bruteFinds(t)

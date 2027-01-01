@@ -316,14 +316,14 @@ func (s *Entities) piglinProvoked(e *entity.Entity, m *Mob, by *entity.Entity) {
 	if !s.netherNotices(e, m, by) || r.netherClings(e, m, by) {
 		return
 	}
-	if !m.Dead() && !m.Baby() {
+	if !m.Dead() && !m.Baby() && !s.Allied(e, by) {
 		m.Nature.(piglinKin).grudge().bears(by, AtAttacker)
 	}
 	if !m.Nature.(netherMinded).mind().knows {
 		return
 	}
 	for _, o := range s.netherWithin(e, m.Value(s.known.followRange), func(o *entity.Entity, l *Mob, _ string) bool {
-		if !s.isPiglin(o) || !s.netherNotices(o, l, by) {
+		if !s.isPiglin(o) || s.Allied(o, by) || !s.netherNotices(o, l, by) {
 			return false
 		}
 		x := l.Nature.(piglinKin).grudge()

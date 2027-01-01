@@ -275,7 +275,7 @@ func llamaGuards(rank int8) goal {
 		if l.attacker == 0 || l.blamedAt == x.noticed || trader.Age-l.blamedAt > blameTicks {
 			return false
 		}
-		o := t.fair(t.w.room.ents.ByID(l.attacker))
+		o := t.chooses(t.w.room.ents.ByID(l.attacker))
 		if o == nil || !t.mayAnswer(o) {
 			return false
 		}

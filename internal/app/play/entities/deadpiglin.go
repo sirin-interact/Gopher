@@ -228,7 +228,7 @@ func deadPiglinRages(rank int8) goal {
 			return false
 		}
 		near := func(o *entity.Entity) bool {
-			return t.fair(o) != nil && between(o.Body.Pos, t.b.Pos) <= t.sight()*t.sight() && t.sees(o)
+			return t.chooses(o) != nil && between(o.Body.Pos, t.b.Pos) <= t.sight()*t.sight() && t.sees(o)
 		}
 		if o := t.w.room.owner(&x.target, x.At); near(o) {
 			t.aim(o, AtAttacker)

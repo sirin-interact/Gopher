@@ -312,9 +312,12 @@ func TestIllagersInTeams(t *testing.T) {
 				b.SetHealth(o, 10)
 				johnny, m := b.loadIllager("vindicator", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Johnny", int8(1))
 				teams[johnny.ID] = w.own
-				b.SetTarget(johnny, o, AimByPlugin)
-				b.pass(2)
-				equal(t, fmt.Sprintf("Johnny of %q spares a %s of %q", w.own, name, w.other), m.mind.target != o.ID, spared)
+				hunted := false
+				for i := 0; i < 100 && !hunted; i++ {
+					b.pass(1)
+					hunted = m.mind.target == o.ID
+				}
+				equal(t, fmt.Sprintf("Johnny of %q spares a %s of %q", w.own, name, w.other), !hunted, spared)
 				b.exit(johnny, entity.Discarded)
 
 				evoker, x := b.put("evoker", 0.5, 64, 0.5)
