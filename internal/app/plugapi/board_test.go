@@ -6,7 +6,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
@@ -240,7 +239,6 @@ func TestBoardsGoWithTheirPlugins(t *testing.T) {
 
 func TestDialogs(t *testing.T) {
 	r := newRig(t)
-	r.data.Reg[dialogs] = &registry.Registry{Name: dialogs, Keys: []key.Key{"minecraft:server_links"}, ByKey: map[key.Key]registry.ID{"minecraft:server_links": 0}}
 	c := r.join("Steve")
 	r.do(func() {
 		core := r.api.Core()
