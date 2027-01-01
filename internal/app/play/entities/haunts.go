@@ -9,8 +9,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 const (
@@ -106,38 +106,8 @@ func (s *Entities) haunted(r *room, biome *habitat, group uint8, at geom.BlockPo
 
 // covers reports whether a place is in a piece of the structure that starts in a chunk, or anywhere within its whole box.
 func (h *haunt) covers(r *room, name string, start geom.ChunkPos, whole bool, at geom.BlockPos) bool {
-	c := r.Blocks.Column(start)
-	if c == nil {
-		return false
-	}
-	saved, _ := c.Extra.Compound("structures")
-	starts, _ := saved.Compound("starts")
-	begun, _ := starts.Compound(name)
-	pieces, _ := begun.List("Children")
-	var all [6]int32
-	for i := range pieces.Len() {
-		piece, _ := pieces.Items[i].(*nbt.Compound)
-		v, _ := piece.Get("BB")
-		box, _ := v.([]int32)
-		if len(box) != 6 {
-			continue
-		}
-		if inPiece(at, box, 0) {
-			return true
-		}
-		if all == [6]int32{} {
-			copy(all[:], box)
-		}
-		for j := range 3 {
-			all[j], all[j+3] = min(all[j], box[j]), max(all[j+3], box[j+3])
-		}
-	}
-	return whole && pieces.Len() > 0 && inPiece(at, all[:], h.margin)
-}
-
-// inPiece reports whether a block is in a box of the first and last blocks that belong to it.
-func inPiece(at geom.BlockPos, box []int32, margin int32) bool {
-	return at.X >= box[0]-margin && at.X <= box[3]+margin && at.Y >= box[1]-margin && at.Y <= box[4]+margin && at.Z >= box[2]-margin && at.Z <= box[5]+margin
+	piece, box := world.Reaches(r.Blocks, start, name, at, h.margin)
+	return piece || whole && box
 }
 
 // within reports whether a block is in a piece of one of some structures.

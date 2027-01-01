@@ -64,6 +64,7 @@ type Store struct {
 	files    files
 	pending  pending
 	aside    aside
+	ruins    ruins
 	tellOld  sync.Once
 	saving   sync.RWMutex // held for reading by Save, so that Close waits for it
 	whole    bool         // closed, and everything is on the disk
@@ -152,6 +153,9 @@ func (s *Store) Begin(ctx context.Context, d *world.Dimension, p geom.ChunkPos) 
 	}
 	if im := s.pending.newest(chunkKey{d.Key, p}); im != nil {
 		c, entities, err := s.thaw(im, d)
+		if err == nil {
+			s.teach(c)
+		}
 		return c, entities, nil, err
 	}
 	if err := s.find(ctx, d.Key); err != nil {
@@ -186,6 +190,9 @@ func (s *Store) conclude(d *world.Dimension, p geom.ChunkPos, c *world.Column, e
 	}
 	switch {
 	case err == nil:
+		if c != nil {
+			s.teach(c)
+		}
 		return c, entities, nil
 	case errors.As(err, &status):
 		extra = nbt.NewCompound().Put("status", string(status))
@@ -559,6 +566,7 @@ func (s *Store) Sync(ctx context.Context, d *world.Dimension) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	s.ruins.drop(d.Key)
 	dir := s.folder(d.Key)
 	return s.files.sync(filepath.Join(dir, regionDir), filepath.Join(dir, entityDir), filepath.Join(dir, poiDir))
 }
