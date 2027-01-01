@@ -78,7 +78,7 @@ func (e *Encoder) persistentParticle(c *nbt.Compound) {
 }
 
 // State writes a global block state id.
-func (e *Encoder) State(s registry.State) { e.VarInt(int32(s)) }
+func (e *Encoder) State(s registry.State) { e.VarInt(int32(e.codec.data.ClientState(s))) }
 
 // itemOption takes a stack or the persistent compound.
 func itemOption(s Shape, direct func(*Encoder, item.Stack)) Shape {
@@ -156,7 +156,7 @@ func blockState(data *registry.Data, v any) (registry.State, bool) {
 }
 
 func stateName(data *registry.Data, s registry.State) (any, bool) {
-	if int(s) >= len(data.States) {
+	if int(s) >= len(data.States)-len(data.DisplayStates) {
 		return nil, false
 	}
 	b := &data.Blocks[data.States[s].Block]

@@ -45,7 +45,11 @@ func addWorld(t *Table) {
 	Out(t, 774, func(e *Encoder, m *out.WorldEvent) {
 		e.I32(m.Code.Number)
 		e.Pos(m.Pos)
-		e.I32(m.Data)
+		data := m.Data
+		if m.Code.Number != 0 && (m.Code == e.codec.destroy || m.Code == e.codec.particlesOnly) {
+			data = int32(e.codec.data.ClientState(registry.State(data)))
+		}
+		e.I32(data)
 		e.Bool(m.Global)
 	}, "level_event")
 	Out(t, 774, light, "light_update")
@@ -92,7 +96,7 @@ func sectionChange(e *Encoder, m *out.SectionChange) {
 	e.I64(wire.PackSectionPos(m.X, m.Y, m.Z))
 	e.VarInt(int32(len(m.Cells)))
 	for _, c := range m.Cells {
-		e.VarLong(int64(c.State)<<12 | int64(c.Index&0xFFF))
+		e.VarLong(int64(e.codec.data.ClientState(c.State))<<12 | int64(c.Index&0xFFF))
 	}
 }
 

@@ -33,6 +33,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
+import org.bukkit.event.entity.EntityTargetEvent.TargetReason;
 
 /**
  * The minds of the official objects behind mobs. The core does what the game itself has put in there. Goals of plugins run here, and
@@ -496,6 +497,22 @@ public final class MobMinds {
         }
         Object wanted = mind.stubborn ? get(official, TARGET) : null;
         return wanted != null && call(wanted, "getBukkitEntity") instanceof LivingEntity being && being.isValid() ? Handles.entity(being) : null;
+    }
+
+    public static boolean aim(Object official, Object target, TargetReason reason) {
+        if (target(official) == target) {
+            return false;
+        }
+        if (mindOf(official) instanceof Mind mind) {
+            LivingEntity to = target == null ? null : (LivingEntity) call(target, "getBukkitEntity");
+            mind.mob.setTarget(to, reason);
+            LivingEntity chosen = mind.mob.getTarget();
+            mind.stubborn = false;
+            call(official, Grafts.REPLACED + "setTarget", chosen == null ? null : Handles.entity(chosen));
+            return chosen == to;
+        }
+        call(official, Grafts.REPLACED + "setTarget", target);
+        return true;
     }
 
     public static void aim(Object official, Object target) {

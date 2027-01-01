@@ -40,7 +40,7 @@ func Holder(reg key.Key, inline Shape) Shape {
 				e.want("a name from "+string(reg), v)
 				return
 			}
-			e.VarInt(int32(id) + 1)
+			e.Holder(reg, id)
 		},
 		func(d *Decoder) any {
 			n := d.VarInt()
@@ -48,7 +48,7 @@ func Holder(reg key.Key, inline Shape) Shape {
 				return inline.Read(d)
 			}
 			r := d.codec.data.Reg[reg]
-			if r == nil || n < 0 || int(n) > len(r.Keys) {
+			if r == nil || n < 0 || int(n) > r.ClientCount() {
 				d.Fail(ErrID)
 				return nil
 			}

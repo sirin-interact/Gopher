@@ -18,9 +18,15 @@ import org.bukkit.entity.Entity;
 /** What the API asks its back doors about things that live in the core. */
 public final class LiveUnsafe {
     /** The core counts up from zero and never gets here. */
-    private static final AtomicInteger LAST_ENTITY = new AtomicInteger(1 << 30);
+    private static volatile AtomicInteger lastEntity = new AtomicInteger(1 << 30);
 
     private LiveUnsafe() {}
+
+    /** Before plugins start, reserve ids from the same counter as their official entities. */
+    public static void entityCounter(AtomicInteger counter) {
+        counter.accumulateAndGet(lastEntity.get(), Math::max);
+        lastEntity = counter;
+    }
 
     public static String getMainLevelName(Object self) {
         return ServerState.settings().level();
@@ -47,12 +53,12 @@ public final class LiveUnsafe {
 
     /** The same in the older versions. */
     public static int nextEntityId(Object self) {
-        return LAST_ENTITY.incrementAndGet();
+        return lastEntity.incrementAndGet();
     }
 
     /** For entities that a plugin only shows to players. */
     public static int nextEntityId(Object self, World world) {
-        return LAST_ENTITY.incrementAndGet();
+        return lastEntity.incrementAndGet();
     }
 
     public static NamespacedKey getBiomeKey(Object self, RegionAccessor world, int x, int y, int z) {

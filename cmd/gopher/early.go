@@ -15,6 +15,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -75,7 +77,9 @@ func (s *site) askEarly(ctx context.Context) error {
 		known[i] = plugapi.PackInfo{Name: p.Name, About: p.Description, Own: p.Source == port.OfGame, Problem: p.Problem, Source: uint8(p.Source), Features: plugapi.Names(p.Features)}
 	}
 	changes, err := s.host.Begin(ctx, boot, known, func(d plugapi.Discovery) ([]byte, error) {
-		if s.shelf.plugins, s.shelf.gone = d.Packs, d.Gone; len(d.Packs)+len(d.Gone) > 0 {
+		s.shelf.plugins, s.shelf.gone = d.Packs, d.Gone
+		s.shelf.added = additions(d)
+		if len(d.Packs)+len(d.Gone)+len(d.Blocks)+len(d.Items) > 0 {
 			if err := s.readData(); err != nil {
 				return nil, err
 			}
@@ -105,4 +109,24 @@ func (s *site) askEarly(ctx context.Context) error {
 	}
 	s.helper.Renew(s.data, folder)
 	return nil
+}
+
+func additions(d plugapi.Discovery) versionpack.Additions {
+	a := versionpack.Additions{Blocks: make([]versionpack.AddedBlock, len(d.Blocks)), Items: make([]versionpack.AddedItem, len(d.Items))}
+	for i, b := range d.Blocks {
+		block := &a.Blocks[i]
+		block.Name, block.First, block.Default = key.Key(b.Name), registry.State(b.First), registry.State(b.Usual)
+		block.Props = make([]registry.Property, len(b.Properties))
+		for j, p := range b.Properties {
+			block.Props[j] = registry.Property{Name: p.Name, Values: p.Values}
+		}
+		block.States = make([]versionpack.AddedState, len(b.States))
+		for j, s := range b.States {
+			block.States[j] = versionpack.AddedState(s)
+		}
+	}
+	for i, it := range d.Items {
+		a.Items[i] = versionpack.AddedItem{Name: key.Key(it.Name), Display: registry.ID(it.Display), Block: registry.ID(it.Block), Stack: it.Stack}
+	}
+	return a
 }

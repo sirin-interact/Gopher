@@ -5,6 +5,7 @@ import static gopher.nms.Official.call;
 import gopher.live.Live;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -15,18 +16,59 @@ import org.bukkit.util.BoundingBox;
 
 /** What the official code and plugins ask a level about its entities: the ones of the core. */
 public final class LevelEntities {
-    private static final String LOOKUP = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup";
+    private static final String LOOKUP = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup";
     private static final String CHUNK = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices";
     private static final String WORLD = "world";
     private static final String HERE = "here";
+    private static final String CALLBACK = "gopherLevelCallback";
+
+    private static final Object DEFAULT_CALLBACK = Stand.in(Official.type("world.level.entity.LevelCallback"), Map.of());
 
     private LevelEntities() {}
 
-    /** Paper has a class of its own for this, which plugins name. */
+    /** The lookup belongs to the level. Plugins may install callbacks on it. */
     public static Object of(Object level) {
+        return Official.get(Official.get(level, "entityManager"), "entityGetter");
+    }
+
+    static Object create(Object level) {
         Object lookup = Official.allocate(Official.named(LOOKUP));
         Official.set(lookup, WORLD, LevelAccess.world(level));
+        Official.set(lookup, "worldCallback", DEFAULT_CALLBACK);
         return lookup;
+    }
+
+    public static boolean canRemove(Object lookup, Object entity) {
+        return Newcomers.isInGame(entity) && world(lookup) == LevelAccess.world(Official.get(entity, "level"));
+    }
+
+    /** The core owns the entities. Notify a plugin that wraps the level callback about official additions. */
+    static void added(Object entity) {
+        Object callback = Official.get(of(Official.get(entity, "level")), "worldCallback");
+        if (callback != null && callback != DEFAULT_CALLBACK) {
+            EntityAccess.set(entity, CALLBACK, callback);
+            // The core has already accepted the entity. A plugin failure must not interrupt its setup.
+            Hollow.attempt(() -> call(callback, "onCreated", entity));
+            if (EntityAccess.get(entity, CALLBACK) != null) {
+                Hollow.attempt(() -> call(callback, "onTrackingStart", entity));
+            }
+            if (EntityAccess.get(entity, CALLBACK) != null) {
+                Hollow.attempt(() -> call(callback, "onTickingStart", entity));
+            }
+        }
+    }
+
+    /** Pair the notifications with the same listener even if a plugin has since replaced the level's callback. */
+    public static void removed(Object entity, boolean destroyed) {
+        Object callback = EntityAccess.get(entity, CALLBACK);
+        if (callback != null) {
+            EntityAccess.set(entity, CALLBACK, null);
+            Hollow.attempt(() -> call(callback, "onTickingEnd", entity));
+            Hollow.attempt(() -> call(callback, "onTrackingEnd", entity));
+            if (destroyed) {
+                Hollow.attempt(() -> call(callback, "onDestroyed", entity));
+            }
+        }
     }
 
     private static World world(Object lookup) {

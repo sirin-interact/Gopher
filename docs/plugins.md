@@ -4,6 +4,7 @@
 - [Recognising Gopher](#recognising-gopher)
 - [What is missing](#what-is-missing)
 - [Server internals](#server-internals)
+- [Custom blocks and items](#custom-blocks-and-items)
 - [Testing](#testing)
 
 ## What a plugin runs on
@@ -72,6 +73,16 @@ If a jar links to `net.minecraft`, Gopher loads the classes of Mojang's server o
 - Mixins and patches of the server have nothing to work on.
 
 What can be done with the API works better here, and in the next version of Minecraft too.
+
+## Custom blocks and items
+
+A Paper bootstrapper can append entries to `BuiltInRegistries.BLOCK` and `BuiltInRegistries.ITEM` through the end of `LifecycleEvents.DATAPACK_DISCOVERY`. Append the states of each new block to `Block.BLOCK_STATE_REGISTRY` in the order of its state definition. Register the block before its block item. The [Inlay test plugin](../bridge/host/src/testPlugins/inlay/java/inlay/Bootstrap.java) shows this for a pillar with three orientations and a separate item.
+
+Gopher checks the complete registration before opening the worlds. Names must be unique within each registry. Existing IDs stay in place. The combined state table holds at most 65,536 entries. The server and the client use the registered maximum stack size of each new item (1 to 99). Register the same entries in the same order when the plugin JVM restarts. To add or remove entries, restart the server. A datapack reload can change their tags.
+
+Use the namespaced keys with `RegistryKey.BLOCK`, `RegistryKey.ITEM`, block data and commands. The server saves those keys and properties. The Bukkit `Material` enum and a vanilla client's registries stay fixed. Gopher uses the engine's block material mapping when available, otherwise stone for a solid block or structure void for one without collision. A block item uses the corresponding vanilla item when available. Other items appear as paper. The engine supplies the resource pack, detailed visuals and custom gameplay. The core uses the display state's physical traits with the registered hardness and light level. Java block subclasses do not run in the core.
+
+The [Inlay test](../cmd/gopher/inlay_test.go) checks placement, stacks, datapack reload, saved worlds and recovery after the plugin JVM exits. To run [the ModelEngine test](../cmd/gopher/modelengine_test.go) alongside it, put your copy of ModelEngine R4.1.1 in `$GOPHER_PLUGINS/modelengine.jar`. The test turns off eager skin generation because the offline bot has no skin URL.
 
 ## Testing
 

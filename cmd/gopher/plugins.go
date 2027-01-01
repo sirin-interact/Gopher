@@ -159,6 +159,8 @@ func (s *site) hostFlags() []string {
 		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI, "-Dgopher.worlds=" + c.WorldContainer,
 		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
 		"-Dgopher.permissions.message=" + c.NoPermission, "-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll), "-Dgopher.server.jars=" + filepath.Join(hostDir, serverList),
+		"-Dgopher.interaction.leniency=" + strconv.FormatFloat(c.Leniency, 'g', -1, 64),
+		"-Dgopher.interaction.equipment=" + strconv.FormatBool(c.GearAtOnce),
 		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",
 		// Libraries of plugins use these without asking, and the warnings about it only alarm operators.
 		"--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",

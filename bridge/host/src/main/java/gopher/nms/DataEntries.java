@@ -18,9 +18,7 @@ final class DataEntries extends HashMap<String, Object> {
 
     @Override
     public Object put(String key, Object tag) {
-        Object holder = Official.create(Official.type("nbt.CompoundTag"));
-        Official.call(holder, "put", key, tag);
-        container.putAll(Bridges.fromTag(holder));
+        Handles.putData(container, key, tag);
         return super.put(key, tag);
     }
 

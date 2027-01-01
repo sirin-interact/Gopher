@@ -173,9 +173,11 @@ func (r *Reader) UUID() (v [16]byte) {
 
 func (r *Reader) State() registry.State {
 	v := r.U32()
-	if r.Table != nil && r.Table.States > 0 && uint64(v) >= uint64(r.Table.States) {
-		r.invalid()
-		return 0
+	if r.Table != nil {
+		if n := r.Table.states.Load(); n != 0 && v >= n {
+			r.invalid()
+			return 0
+		}
 	}
 	return registry.State(v)
 }
@@ -234,10 +236,14 @@ func (r *Reader) component(b []byte) text.Text {
 func (r *Reader) Item() item.Stack {
 	id, count := r.I32(), r.I32()
 	patch := r.patch(r.view())
-	switch {
-	case r.err != nil || id == -1:
+	if r.err != nil || id == -1 {
 		return item.Stack{}
-	case id < 0 || count <= 0 || r.Table != nil && r.Table.Items > 0 && int(id) >= r.Table.Items:
+	}
+	var n uint32
+	if r.Table != nil {
+		n = r.Table.items.Load()
+	}
+	if id < 0 || count <= 0 || n != 0 && uint32(id) >= n {
 		r.invalid()
 		return item.Stack{}
 	}

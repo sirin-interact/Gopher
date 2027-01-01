@@ -227,6 +227,17 @@ func TestShouldersAndBeds(t *testing.T) {
 		pos := nbt.NewCompound().Put("pos", []int32{1, 2, 3})
 		_, err = core.EntityOrder(c.id, "lie", pos)
 		r.wantErr("a server without beds", err, ErrUnsupported)
+		pick := pos.Put("item", nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)))
+		_, err = core.EntityOrder(c.id, "pickItem", pick)
+		r.wantErr("a server without pick actions", err, ErrUnsupported)
+		picked := false
+		r.api.game.Pick = func(p *entities.Player, stack item.Stack, info *Pick) {
+			picked = p.Name == "Steve" && stack.Item == r.item("minecraft:stone") && stack.Count == 1 &&
+				info.Block == (geom.BlockPos{X: 1, Y: 2, Z: 3}) && info.Entity == nil
+		}
+		if _, err := core.EntityOrder(c.id, "pickItem", pick); err != nil || !picked {
+			t.Errorf("pick: %v, %v", picked, err)
+		}
 		for _, want := range []bool{false, true} {
 			r.api.game.Sleep = func(p *entities.Player, bed geom.BlockPos, forced bool) bool {
 				if p.Name != "Steve" || bed != (geom.BlockPos{X: 1, Y: 2, Z: 3}) || forced != want {

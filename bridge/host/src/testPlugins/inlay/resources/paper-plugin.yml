@@ -1,0 +1,5 @@
+name: Inlay
+version: "1.0"
+main: inlay.Inlay
+bootstrapper: inlay.Bootstrap
+api-version: "1.21.11"

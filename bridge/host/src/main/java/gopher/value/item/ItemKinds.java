@@ -3,6 +3,7 @@ package gopher.value.item;
 import gopher.boot.launch.ApiLoader;
 import gopher.boot.pack.Pack;
 import gopher.boot.pack.PackTables;
+import gopher.gen.AddedItem;
 import gopher.relink.LegacyMaterials;
 import gopher.value.ApiSignatures;
 import gopher.value.Columns;
@@ -27,6 +28,7 @@ public final class ItemKinds {
     private final Map<String, ItemKind> byName = new HashMap<>();
     private final ItemKind[] byMaterial = new ItemKind[Material.values().length];
     private final int[][] components;
+    private final List<AddedItem> added;
     private final int[] componentTypes;
     private final int[] componentBytes;
     private final int[] componentOffsets;
@@ -53,6 +55,7 @@ public final class ItemKinds {
         }
         Columns items = new Columns(pack.tables().table("item"), byId.length);
         components = items.intLists("components");
+        added = List.of();
         translations = items.strings("translation", "");
         remainders = items.ints("craft_remainder");
         blocks = items.ints("block");
@@ -73,6 +76,45 @@ public final class ItemKinds {
                 byMaterial[material.ordinal()] = kind;
                 kind.material(material);
             }
+        }
+    }
+
+    /** Keep decoded component values and the old kinds, even for stacks already held by plugins. */
+    public ItemKinds(ItemKinds base, List<AddedItem> extra) {
+        shapes = base.shapes;
+        loader = base.loader;
+        metaTypes = base.metaTypes;
+        int count = base.byId.length + extra.size();
+        byId = Arrays.copyOf(base.byId, count);
+        byName.putAll(base.byName);
+        System.arraycopy(base.byMaterial, 0, byMaterial, 0, byMaterial.length);
+        components = base.components;
+        added = List.copyOf(extra);
+        translations = Arrays.copyOf(base.translations, count);
+        remainders = Arrays.copyOf(base.remainders, count);
+        blocks = Arrays.copyOf(base.blocks, count);
+        blockEntities = Arrays.copyOf(base.blockEntities, shapes.vocabulary().names("block").size());
+        entities = Arrays.copyOf(base.entities, count);
+        classes = Arrays.copyOf(base.classes, count);
+        componentTypes = base.componentTypes;
+        componentBytes = base.componentBytes;
+        componentOffsets = base.componentOffsets;
+        componentValues = base.componentValues;
+        burnTimes.putAll(base.burnTimes);
+        compostChances.putAll(base.compostChances);
+        int id = base.byId.length;
+        for (AddedItem item : extra) {
+            int display = item.display();
+            if (display <= 0 || display >= base.byId.length || item.block() < -1 || item.block() >= blockEntities.length) {
+                throw new IllegalArgumentException("Invalid display or block for " + item.name());
+            }
+            byId[id] = new ItemKind(this, id, item.name());
+            byName.put(item.name(), byId[id]);
+            byId[id].material(byId[display].material());
+            translations[id] = translations[display];
+            classes[id] = classes[display];
+            blocks[id] = item.block() + 1;
+            id++;
         }
     }
 
@@ -139,6 +181,10 @@ public final class ItemKinds {
     }
 
     Compound defaults(int id) {
+        if (id >= components.length) {
+            AddedItem item = added.get(id - components.length);
+            return byId[item.display()].defaults().with("minecraft:max_stack_size", item.stack());
+        }
         Compound.Builder result = Compound.builder();
         for (int index : components[id]) {
             result.put(shapes.vocabulary().names(ComponentShapes.REGISTRY).get(componentTypes[index]), value(index));
@@ -199,7 +245,7 @@ public final class ItemKinds {
         if (types == null) {
             metaTypes = types = ApiSignatures.typeArguments(loader, "org.bukkit.inventory.ItemType");
         }
-        String type = types.get(name.substring(name.indexOf(':') + 1));
+        String type = name.startsWith("minecraft:") ? types.get(name.substring("minecraft:".length())) : null;
         try {
             return type == null ? ItemMeta.class
                     : Class.forName(type, false, loader).asSubclass(ItemMeta.class);

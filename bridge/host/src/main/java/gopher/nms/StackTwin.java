@@ -7,10 +7,12 @@ import gopher.value.item.HostStack;
 import java.lang.reflect.Field;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 
 /** Keeps a stack of the API and an official one alike, because plugins get at the official one and change it. */
 final class StackTwin implements HostStack.Twin {
     private static final Class<?> STACK = type("world.item.ItemStack");
+    private static final Field HANDLE = Official.field(CraftItemStack.class, "handle");
     private static final Field ITEM = Official.field(STACK, "item");
     private static final Field COUNT = Official.field(STACK, "count");
     private static final Field COMPONENTS = Official.field(STACK, "components");
@@ -30,6 +32,7 @@ final class StackTwin implements HostStack.Twin {
     static StackTwin of(HostStack stack, Object official) {
         StackTwin twin = new StackTwin(official);
         stack.twin(twin);
+        twin.handle(stack, true);
         if (stack.isMirror()) {
             // The plugin can detach its wrapper before we settle the original handle.
             FRESH.add(stack.view());
@@ -50,6 +53,12 @@ final class StackTwin implements HostStack.Twin {
         for (HostStack stack = EARLIER.poll(); stack != null; stack = EARLIER.poll()) {
             Hollow.attempt(stack::patch);
         }
+    }
+
+    /** Generated proxies can read this field directly, without going through readerOf. */
+    @Override
+    public void handle(HostStack wrapper, boolean attach) {
+        Official.write(HANDLE, wrapper, attach ? official : null);
     }
 
     @Override

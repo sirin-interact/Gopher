@@ -155,10 +155,38 @@ type FoundPack struct {
 	Fixed  bool
 }
 
+type AddedProperty struct {
+	Name   string
+	Values []string
+}
+
+type AddedState struct {
+	Display  registry.State
+	Hardness float32
+	Light    uint8
+}
+
+type AddedBlock struct {
+	Name       string
+	First      uint32
+	Usual      uint32
+	Properties []AddedProperty
+	States     []AddedState
+}
+
+type AddedItem struct {
+	Name    string
+	Display int32
+	Block   int32
+	Stack   uint8
+}
+
 type Discovery struct {
 	Packs   []FoundPack
 	Gone    []string
 	Changes bool
+	Blocks  []AddedBlock
+	Items   []AddedItem
 }
 
 type InventoryChanges struct {

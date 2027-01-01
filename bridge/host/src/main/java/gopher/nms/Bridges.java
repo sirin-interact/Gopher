@@ -152,7 +152,9 @@ public final class Bridges {
     }
 
     public static Object copy(ItemStack stack) {
-        return Stacks.unwrap(stack).clone();
+        HostStack copy = Stacks.unwrap(stack).clone();
+        handleOf(copy);
+        return copy;
     }
 
     /** The official form that belongs to this very stack. Changes of either show in the other. */
@@ -178,7 +180,9 @@ public final class Bridges {
 
     /** For stacks that a plugin makes by the constructor. They are only as good as those of the API. */
     public static void fill(Object stack, ItemStack like) {
-        Official.set(stack, "craftDelegate", like.clone());
+        ItemStack copy = like.clone();
+        Official.set(stack, "craftDelegate", copy);
+        Official.set(stack, "handle", liveHandle(copy));
     }
 
     /** The counterpart of handleOf. */
@@ -269,16 +273,27 @@ public final class Bridges {
     }
 
     static Object toOfficialState(int state) {
-        Object known = States.KNOWN[state];
+        Object[] cache = States.known;
+        if (state < 0 || state >= cache.length) {
+            throw new IllegalArgumentException("Unknown block state " + state);
+        }
+        Object known = cache[state];
         if (known == null) {
-            known = States.KNOWN[state] = call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", state);
+            known = cache[state] = call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", state);
         }
         return known;
     }
 
     /** The official states by their numbers, which are the same as ours. */
     private static final class States {
-        private static final Object[] KNOWN = new Object[Values.current().blocks().states().count()];
+        private static volatile Object[] known = new Object[Values.current().blocks().states().count()];
+    }
+
+    /** A bootstrapper may have converted states before other plugins finished registering theirs. */
+    static void reserveStates(int count) {
+        if (States.known.length < count) {
+            States.known = java.util.Arrays.copyOf(States.known, count);
+        }
     }
 
     /** The colour of a team, which must not have others than these. */

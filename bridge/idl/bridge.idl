@@ -182,7 +182,14 @@ call 2 load() -> list<str>;
 // Before load, and only when a plugin has a bootstrapper: asks which datapacks the plugins bring along. known are those that are there anyway, gone those
 // that nobody shall see. file is a folder or an archive, and inside the folder in there. changes says that plugins want to change registries or tags.
 struct FoundPack { name str; file str; inside str; always bool; bottom bool; fixed bool; }
-struct Discovery { packs list<FoundPack>; gone list<str>; changes bool; }
+// Entries added to the built-in registries by bootstrappers, in id order. The state and item shown to a client must be
+// from the original game. Only the name and properties go on disk. The last property varies fastest.
+struct AddedProperty { name str; values list<str>; }
+struct AddedState { display state; hardness f32; light u8; }
+// The range is new and must be checked against the end of the pack, not as existing states.
+struct AddedBlock { name str; first u32; usual u32; properties list<AddedProperty>; states list<AddedState>; }
+struct AddedItem { name str; display i32; block i32; stack u8; }
+struct Discovery { packs list<FoundPack>; gone list<str>; changes bool; blocks list<AddedBlock>; items list<AddedItem>; }
 call 780 discover(known list<PackInfo>) -> Discovery;
 // After discover. files is a bundle as in DataRenewed, and the answer one with what the plugins want to have different from that. With again, the core
 // has all of it already and is a host that came later.

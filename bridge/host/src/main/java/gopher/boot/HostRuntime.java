@@ -188,7 +188,7 @@ public final class HostRuntime {
     /** Disables all plugins and stops our own threads. Names the plugins whose threads go on. */
     public void disable() {
         server.stopping();
-        Internals.finishPackets();
+        Internals.stopping();
         plugins.disableAll();
         modules.forEach(HostModule::stopped);
         plugins.reportLeftoverThreads();

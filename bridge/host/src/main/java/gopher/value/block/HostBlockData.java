@@ -40,6 +40,11 @@ public abstract class HostBlockData implements BlockData {
         this.named = named;
     }
 
+    /** The Bukkit material can represent several registered blocks. */
+    public boolean sameKind(BlockData other) {
+        return other instanceof HostBlockData b && kind == b.kind;
+    }
+
     BlockKind kind() {
         return kind;
     }

@@ -119,6 +119,15 @@ public abstract class RegistryCatalog implements RegistryAccess {
         });
     }
 
+    /** Preserve the API constants that were created before bootstrappers ran. */
+    public void renewBuiltIns() {
+        registries.forEach((key, registry) -> {
+            if (key.equals(RegistryKey.BLOCK) || key.equals(RegistryKey.ITEM)) {
+                registry.renew(keysOf(key));
+            }
+        });
+    }
+
     private List<NamespacedKey> keysOf(RegistryKey<?> key) {
         return context.pack().keys(key.key().value()).stream().map(NamespacedKey::fromString).toList();
     }

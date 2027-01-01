@@ -12,6 +12,8 @@ import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.StringEntry;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.AccessFlag;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -31,6 +33,63 @@ class GraftsTest {
     @Test
     void everyLineNamesAMethodThatExists() {
         Differences.VERSIONS.forEach(version -> new Grafts(Differences.of(version)).check());
+    }
+
+    @Test
+    void onlyOneContainerCounterIsDeclared() {
+        String player = ROOT + "server.level.ServerPlayer";
+        byte[] original = ClassFile.of().build(ClassDesc.of(player), type ->
+                type.withMethodBody("nextContainerCounter", ConstantDescs.MTD_void, ClassFile.ACC_PRIVATE,
+                        code -> code.return_()));
+        for (String version : Differences.VERSIONS) {
+            Grafts grafts = new Grafts(Differences.of(version));
+            ClassModel model = ClassFile.of().parse(grafts.graft(player, original));
+            assertEquals(List.of("()I"), model.methods().stream()
+                    .filter(m -> m.methodName().equalsString("nextContainerCounter"))
+                    .map(m -> m.methodType().stringValue()).toList(), version);
+            assertTrue(model.interfaces().stream().anyMatch(i -> i.asSymbol().equals(Menus.LegacyCounter.class.describeConstable().orElseThrow())));
+        }
+    }
+
+    @Test
+    void commandFeedbackKeepsTheServersStaticCalls() {
+        String stack = ROOT + "commands.CommandSourceStack";
+        String name = "broadcastToAdmins";
+        ClassDesc self = ClassDesc.of(stack);
+        ClassDesc text = ClassDesc.of(ROOT + "network.chat.Component");
+        var signature = MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of(ROOT + "server.MinecraftServer"),
+                ClassDesc.of(ROOT + "commands.CommandSource"), text, text);
+        byte[] original = ClassFile.of().build(self, type -> {
+            type.withMethodBody(name, signature, ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC, code -> code.return_());
+            type.withMethodBody("notify", signature, ClassFile.ACC_STATIC, code ->
+                    code.aload(0).aload(1).aload(2).aload(3).invokestatic(self, name, signature).return_());
+        });
+        ClassModel model = ClassFile.of().parse(new Grafts().graft(stack, original));
+        assertTrue(model.methods().stream().anyMatch(method -> method.methodName().equalsString(name)
+                && !method.flags().has(AccessFlag.STATIC) && method.methodTypeSymbol().equals(signature)));
+        assertTrue(model.methods().stream().anyMatch(method -> method.methodName().equalsString(Grafts.REPLACED + name)
+                && method.flags().has(AccessFlag.STATIC) && method.methodTypeSymbol().equals(signature)));
+        var caller = model.methods().stream().filter(method -> method.methodName().equalsString("notify")).findFirst().orElseThrow();
+        assertTrue(caller.code().orElseThrow().elementStream().filter(InvokeInstruction.class::isInstance)
+                .map(InvokeInstruction.class::cast).anyMatch(call -> call.name().equalsString(Grafts.REPLACED + name)));
+    }
+
+    @Test
+    void sectionUsesTheOriginalReadOnlyBiomeConstructor() {
+        String section = ROOT + "world.level.chunk.LevelChunkSection";
+        String palette = "Lnet/minecraft/world/level/chunk/PalettedContainer";
+        String delegate = "(" + palette + ";" + palette + "RO;)V";
+        byte[] empty = ClassFile.of().build(ClassDesc.of(section), type -> {});
+        for (String version : Differences.VERSIONS) {
+            Grafts grafts = new Grafts(Differences.of(version));
+            ClassModel model = ClassFile.of().parse(grafts.graft(section, empty));
+            var constructor = model.methods().stream()
+                    .filter(method -> method.methodName().equalsString("<init>")).findFirst().orElseThrow();
+            assertTrue(constructor.code().orElseThrow().elementStream()
+                    .filter(InvokeInstruction.class::isInstance)
+                    .map(InvokeInstruction.class::cast)
+                    .anyMatch(call -> call.name().equalsString("<init>") && call.type().equalsString(delegate)), version);
+        }
     }
 
     @Test
@@ -202,6 +261,8 @@ class GraftsTest {
             Set<String> missing = new TreeSet<>();
             Stream.concat(grafts.namedTypes(), inCode.stream().map(version::type).filter(type -> !version.lacks(type)))
                     .filter(type -> type.startsWith(ROOT) && !has(type)).forEach(missing::add);
+            // The bridge also supplies classes in the official namespace, such as Projectile$Delayed.
+            missing.removeAll(grafts.newClasses());
             return missing;
         }
 

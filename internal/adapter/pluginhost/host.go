@@ -72,7 +72,9 @@ type Host struct {
 	running  atomic.Bool
 	restarts atomic.Int64
 	loaded   bool
-	early    *session           // has booted before there was a game, until Load
+	early    *session             // has booted before there was a game, until Load
+	blocks   []plugapi.AddedBlock // the mapping of ids cannot change if only the plugin host restarts
+	items    []plugapi.AddedItem
 	known    []plugapi.PackInfo // what Begin told the plugins, nil when it was not called
 	shelved  *shm.Region
 }
@@ -304,6 +306,7 @@ func (h *Host) Begin(ctx context.Context, b port.Boot, known []plugapi.PackInfo,
 		if err != nil {
 			return err
 		}
+		h.blocks, h.items = found.Blocks, found.Items
 		files, err := compose(found)
 		if err != nil || !found.Changes && len(found.Packs)+len(found.Gone) == 0 {
 			return err
@@ -337,6 +340,8 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 		if s, err = h.boot(ctx, b); err != nil {
 			return err
 		}
+	} else if b.Data != nil {
+		s.table.Limits(b.Data)
 	}
 	h.reportChanges(s.region)
 	err := s.within(ctx, func() error {
@@ -351,6 +356,15 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 	}
 	h.running.Store(true)
 	return nil
+}
+
+func (h *Host) sameRegistrations(d plugapi.Discovery) bool {
+	return slices.Equal(h.items, d.Items) && slices.EqualFunc(h.blocks, d.Blocks, func(a, b plugapi.AddedBlock) bool {
+		return a.Name == b.Name && a.First == b.First && a.Usual == b.Usual && slices.Equal(a.States, b.States) &&
+			slices.EqualFunc(a.Properties, b.Properties, func(p, q plugapi.AddedProperty) bool {
+				return p.Name == q.Name && slices.Equal(p.Values, q.Values)
+			})
+	})
 }
 
 func (h *Host) boot(ctx context.Context, b port.Boot) (*session, error) {
@@ -385,10 +399,14 @@ func (h *Host) boot(ctx context.Context, b port.Boot) (*session, error) {
 		if err := api.Boot(data, b.Dir, b.Version); err != nil || h.known == nil {
 			return err
 		}
-		if _, err := api.Discover(h.known); err != nil {
+		found, err := api.Discover(h.known)
+		if err != nil {
 			return err
 		}
-		_, err := api.Compose(nil, true)
+		if !h.sameRegistrations(found) {
+			return errors.New("plugins registered different blocks or items, restart the whole server to change these registries")
+		}
+		_, err = api.Compose(nil, true)
 		return err
 	})
 	if err != nil {

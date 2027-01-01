@@ -726,6 +726,32 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return nil, err
 	},
+	// A plugin has replaced the result of picking a block or an entity.
+	"pickItem": func(a *API, e *entity.Entity, v any) (any, error) {
+		p := playerIn(e)
+		if a.game.Pick == nil {
+			return nil, ErrUnsupported
+		}
+		c := asked(v)
+		raw, _ := c.Get("item")
+		stack, err := a.stackIn(raw)
+		if err != nil || stack.Empty() || p == nil {
+			return nil, ErrArgument
+		}
+		about := &Pick{}
+		about.Whole, _ = c.Bool("data")
+		if at, ok := c.Get("pos"); ok {
+			pos, _ := at.([]int32)
+			if len(pos) != 3 {
+				return nil, ErrArgument
+			}
+			about.Block = geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}
+		} else if about.Entity, err = a.entity(number(v, "entity")); err != nil {
+			return nil, err
+		}
+		a.game.Pick(p, stack, about)
+		return nil, nil
+	},
 	// {pos, front} of a sign that only the client needs to have.
 	"sign": func(a *API, e *entity.Entity, v any) (any, error) {
 		at, _ := asked(v).Get("pos")

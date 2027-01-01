@@ -28,7 +28,10 @@ func kinds(list []out.Message) string {
 }
 
 func TestJoinOrder(t *testing.T) {
-	r := newRig(t, func(o *Options) { o.Static = []out.Message{&out.Recipes{}} })
+	r := newRig(t, func(o *Options) {
+		o.Events = nil
+		o.Static = []out.Message{&out.Recipes{}}
+	})
 	steve := r.join("Steve")
 	want := "Login ServerInfo Recipes EntityStatus Commands Abilities Health EntityData Position Border Time SpawnPoint Event PlayerInfo PlayerInfo SystemChat " +
 		"Center *publishtest.Chunk"
@@ -73,6 +76,20 @@ func TestJoinOrder(t *testing.T) {
 	}
 	if !r.log.has("Alex[/10.0.0.1:2] logged in with entity id 2 at ([minecraft:overworld]8, 64, 8)") || !r.log.has("multiplayer.player.joined Alex") {
 		t.Errorf("log: %q", r.log.lines)
+	}
+}
+
+func TestJoinMetadataIncludesPluginChanges(t *testing.T) {
+	r := newRig(t, nil)
+	r.plugin.joined = func(p *Player, _ *text.Text) {
+		p.Body().Meta[0] = byte(8)
+	}
+	steve := r.join("Steve")
+	first := steve.read()
+	data := pick[*out.EntityData](first)
+	if len(data) != 1 || data[0].ID != int32(steve.Body().ID) || len(data[0].Fields) == 0 ||
+		data[0].Fields[0].Index != 0 || data[0].Fields[0].Value != byte(8) {
+		t.Fatalf("expected the plugin's metadata exactly once, got %s: %+v", kinds(first), data)
 	}
 }
 

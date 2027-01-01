@@ -2,6 +2,8 @@ package gopher.value.block;
 
 import gopher.boot.pack.Pack;
 import gopher.boot.pack.PackTables;
+import gopher.gen.AddedBlock;
+import gopher.gen.AddedState;
 import gopher.value.Columns;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,6 +65,50 @@ public final class StateTable {
         for (Flag flag : Flag.values()) {
             int bit = known.indexOf(flag.name().toLowerCase(Locale.ROOT));
             masks[flag.ordinal()] = bit < 0 ? 0 : 1 << bit;
+        }
+    }
+
+    /** Expand once at bootstrap. Ordinary reads keep the same flat array accesses. */
+    StateTable(StateTable base, int count) {
+        pack = base.pack;
+        mapColors = base.mapColors;
+        shapes = base.shapes;
+        sounds = base.sounds;
+        System.arraycopy(base.masks, 0, masks, 0, masks.length);
+        flags = Arrays.copyOf(base.flags, count);
+        hardness = Arrays.copyOf(base.hardness, count);
+        light = Arrays.copyOf(base.light, count);
+        push = Arrays.copyOf(base.push, count);
+        mapColor = Arrays.copyOf(base.mapColor, count);
+        instrument = Arrays.copyOf(base.instrument, count);
+        sturdy = Arrays.copyOf(base.sturdy, count);
+        sound = Arrays.copyOf(base.sound, count);
+        collision = Arrays.copyOf(base.collision, count);
+        heightmaps = Arrays.copyOf(base.heightmaps, count);
+        clockwise = Arrays.copyOf(base.clockwise, count);
+        mirroredLeftRight = Arrays.copyOf(base.mirroredLeftRight, count);
+        mirroredFrontBack = Arrays.copyOf(base.mirroredFrontBack, count);
+    }
+
+    void add(AddedBlock block, int vanilla) {
+        int id = block.first();
+        for (AddedState state : block.states()) {
+            int from = state.display();
+            if (from < 0 || from >= vanilla || !Float.isFinite(state.hardness()) || state.light() < 0 || state.light() > 15) {
+                throw new IllegalArgumentException("Invalid state " + id + " of " + block.name());
+            }
+            flags[id] = flags[from] & ~masks[Flag.RANDOM_TICKS.ordinal()];
+            hardness[id] = state.hardness();
+            light[id] = (byte) state.light();
+            push[id] = push[from];
+            mapColor[id] = mapColor[from];
+            instrument[id] = instrument[from];
+            sturdy[id] = sturdy[from];
+            sound[id] = sound[from];
+            collision[id] = collision[from];
+            heightmaps[id] = heightmaps[from];
+            clockwise[id] = mirroredLeftRight[id] = mirroredFrontBack[id] = (char) id;
+            id++;
         }
     }
 

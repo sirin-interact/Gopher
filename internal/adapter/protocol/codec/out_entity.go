@@ -3,6 +3,7 @@ package codec
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // maxAttributes is the most a client accepts in one packet.
@@ -18,7 +19,11 @@ func addEntities(t *Table) {
 		e.Angle(m.Rot.Pitch)
 		e.Angle(m.Rot.Yaw)
 		e.Angle(m.HeadYaw)
-		e.VarInt(m.Data)
+		data := m.Data
+		if m.Type == e.codec.fallingBlock {
+			data = int32(e.codec.data.ClientState(registry.State(data)))
+		}
+		e.VarInt(data)
 	}, "add_entity")
 	Out(t, 774, func(e *Encoder, m *out.RemoveEntities) { e.VarInts(m.IDs) }, "remove_entities")
 	OutOf(t, 774, entityMove, "move_entity_pos", "move_entity_pos_rot", "move_entity_rot")

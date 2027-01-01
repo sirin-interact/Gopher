@@ -9,6 +9,7 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
+import org.bukkit.event.entity.EntityTargetEvent.TargetReason;
 import org.bukkit.util.Vector;
 
 /** A creature that decides for itself. */
@@ -17,6 +18,7 @@ public abstract class HostMob extends HostLiving implements Mob {
     private static final int HEAD_PITCH = 40;
 
     private Pathfinder pathfinder;
+    private TargetReason targetReason;
 
     @Override
     public Pathfinder getPathfinder() {
@@ -43,7 +45,22 @@ public abstract class HostMob extends HostLiving implements Mob {
 
     @Override
     public void setTarget(LivingEntity target) {
-        change(core -> core.entityTarget(getEntityId(), Entities.idOf(target)));
+        setTarget(target, null);
+    }
+
+    /** The core fires the event synchronously. Keep the plugin's reason for that event only. */
+    public void setTarget(LivingEntity target, TargetReason reason) {
+        TargetReason previous = targetReason;
+        targetReason = reason;
+        try {
+            change(core -> core.entityTarget(getEntityId(), Entities.idOf(target)));
+        } finally {
+            targetReason = previous;
+        }
+    }
+
+    public TargetReason targetReason(TargetReason fallback) {
+        return targetReason == null ? fallback : targetReason;
     }
 
     @Override

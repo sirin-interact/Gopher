@@ -1,0 +1,97 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// TestInlay runs a bootstrapper that appends real block states and items to the official
+// registries. Only the server and the plugin know these ids. The client uses the original pack.
+func TestInlay(t *testing.T) { eachVersion(t, testInlay) }
+
+func testInlay(t *testing.T, k *kit) {
+	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "inlay.jar")
+	if _, err := os.Stat(jar); hostProgram() == "" || err != nil {
+		t.Skip("the host and the registry test plugin must be built")
+	}
+	own := *k
+	own.args = hostOptions
+	k = &own
+	dir := k.pluginFolder(t, "spawn-protection=0\n", jar)
+	for pass, axis := range []string{"z", "x"} {
+		r := k.start(t, dir)
+		if !strings.Contains(r.output(), "CHECK types=inlay:pillar inlay:wand limit=7") {
+			t.Fatal("Bukkit did not resolve the injected types")
+		}
+		alice := r.join(client.Options{Name: "Alice"})
+		r.says("CHECK block=inlay:pillar[axis=" + axis + "] wand=true")
+		alice.seesBlock(geom.BlockPos{Y: 100}, "minecraft:stone")
+		alice.until("custom items", func() bool {
+			return alice.carries("minecraft:paper") == 2 && alice.carries("minecraft:stone") == 1
+		})
+		if pass == 0 {
+			r.command("setblock 0 100 0 inlay:pillar[axis=x]")
+			r.says("Changed the block at 0, 100, 0")
+			r.command("minecraft:reload")
+			r.says("datapacks were read again")
+		}
+		r.command("execute if block 0 100 0 inlay:pillar[axis=x] run say pillar kept")
+		r.says("pillar kept")
+		if pass == 0 {
+			r.stop()
+			continue
+		}
+		placeInlay(t, r, alice)
+		r.clean()
+		restartInlay(t, r)
+	}
+}
+
+func placeInlay(t *testing.T, r *running, alice bot) {
+	t.Helper()
+	// Use the saved block item as a player. Sending the display item in
+	// a packet must not replace the original in the server inventory.
+	r.command("setblock 0 100 2 minecraft:stone")
+	r.command("tp Alice 0.5 101 2.5")
+	alice.until("next to the pillar", func() bool { return alice.feet() == (geom.BlockPos{Y: 101, Z: 2}) })
+	alice.must("hold the pillar", alice.Hold(1))
+	_, err := alice.Place(soon(t), geom.BlockPos{Y: 100}, geom.Up)
+	alice.must("place the pillar", err)
+	alice.seesBlock(geom.BlockPos{Y: 101}, "minecraft:stone")
+	r.command("execute if block 0 101 0 inlay:pillar run say pillar placed")
+	r.says("pillar placed")
+	alice.must("hold the wand", alice.Hold(0))
+	r.command("give Alice inlay:wand 8")
+	alice.until("stacks of seven and three", func() bool {
+		return alice.Held().Count == 7 && alice.carries("minecraft:paper") == 10
+	})
+}
+
+func restartInlay(t *testing.T, r *running) {
+	t.Helper()
+	// Only this test server's plugin process goes away. The game keeps
+	// its original tables and the new host must register the same ids.
+	pid := javaBelow(r.cmd.Process.Pid)
+	if pid == 0 {
+		t.Fatal("missing plugin host")
+	}
+	host, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	r.says("The plugins are back after")
+	alice := r.join(client.Options{Name: "Alice"})
+	r.says("CHECK block=inlay:pillar[axis=x] wand=true")
+	alice.seesBlock(geom.BlockPos{Y: 101}, "minecraft:stone")
+	alice.until("saved wands after JVM restart", func() bool { return alice.carries("minecraft:paper") == 10 })
+	r.command("stop")
+	r.wantEnd(exitOK)
+}

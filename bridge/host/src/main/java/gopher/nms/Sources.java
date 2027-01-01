@@ -26,6 +26,7 @@ import net.kyori.adventure.text.ComponentLike;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -93,7 +94,11 @@ public final class Sources {
 
     /** What the game makes of a source has the same voice. */
     public static CommandSender sender(Object source) {
-        return get(source, "source") instanceof Supplier<?> voice ? (CommandSender) voice.get() : Bukkit.getConsoleSender();
+        return senderOf(get(source, "source"));
+    }
+
+    private static CommandSender senderOf(Object voice) {
+        return voice instanceof Supplier<?> sender ? (CommandSender) sender.get() : Bukkit.getConsoleSender();
     }
 
     private static CommandSource ours(Object source) {
@@ -163,6 +168,15 @@ public final class Sources {
         ((Optional<?>) call(call(source, "holderLookups"), "lookup", registry))
                 .ifPresent(entries -> call(source, "suggestRegistryElements", entries, kind, words, wanted));
         return call(words, "buildFuture");
+    }
+
+    public static void broadcast(Object source, Object message) {
+        Command.broadcastCommandMessage(sender(source), Bridges.fromOfficialText(message), false);
+    }
+
+    /** Plugins on 26.4 pass the server and the command source to the instance method. */
+    public static void broadcast(Object source, Object server, Object voice, Object displayName, Object message) {
+        Command.broadcastCommandMessage(senderOf(voice), Bridges.fromOfficialText(message), false);
     }
 
     public static void reply(Object source, ComponentLike message) {

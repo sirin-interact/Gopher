@@ -4,14 +4,16 @@ package gopher.gen;
 
 import java.util.List;
 
-public record Discovery(List<FoundPack> packs, List<String> gone, boolean changes) {
+public record Discovery(List<FoundPack> packs, List<String> gone, boolean changes, List<AddedBlock> blocks, List<AddedItem> items) {
     static void write(Out out, Discovery v) {
         out.list(v.packs(), FoundPack::write);
         out.list(v.gone(), Out::str);
         out.bool(v.changes());
+        out.list(v.blocks(), AddedBlock::write);
+        out.list(v.items(), AddedItem::write);
     }
 
     static Discovery read(In in) {
-        return new Discovery(in.list(FoundPack::read), in.list(In::str), in.bool());
+        return new Discovery(in.list(FoundPack::read), in.list(In::str), in.bool(), in.list(AddedBlock::read), in.list(AddedItem::read));
     }
 }

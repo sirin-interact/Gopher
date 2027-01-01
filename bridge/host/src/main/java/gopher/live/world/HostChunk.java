@@ -2,6 +2,7 @@ package gopher.live.world;
 
 import gopher.live.Live;
 import gopher.live.world.state.BlockStates;
+import gopher.nms.Internals;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -29,10 +30,11 @@ public abstract class HostChunk implements Chunk {
     private int x;
     private int z;
 
-    HostChunk at(HostWorld world, int x, int z) {
+    public final HostChunk at(HostWorld world, int x, int z) {
         this.world = world;
         this.x = x;
         this.z = z;
+        Internals.chunkCreated(this, world);
         return this;
     }
 

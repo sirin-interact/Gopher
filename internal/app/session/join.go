@@ -180,6 +180,11 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	if p.gone {
 		return p.verdict()
 	}
+	if s.opt.Events != nil {
+		// Packet listeners build their view of the player in Joined. Send the
+		// current values, including any changes made by a join handler.
+		p.sendMetadata()
+	}
 	p.tab.ready, p.tab.hat = true, p.hat()
 	p.joinList()
 	if message.Value != nil {
@@ -251,8 +256,8 @@ func (p *Player) settle(old entity.Body, relative int32) {
 	for _, m := range own {
 		p.viewer.Send(m)
 	}
-	if fields := fieldsOf(p.body); len(fields) > 0 {
-		p.viewer.Send(&out.EntityData{ID: int32(p.body.ID), Type: p.body.Type, Fields: fields})
+	if !p.entering || p.s.opt.Events == nil {
+		p.sendMetadata()
 	}
 	p.walk.reset(p)
 	p.placeFrom(old, p.body.Body.Pos, p.body.Body.Rot, relative)
@@ -260,6 +265,12 @@ func (p *Player) settle(old entity.Body, relative int32) {
 		p.viewer.Send(m)
 	}
 	p.viewer.Send(&out.Event{Code: waitForChunks})
+}
+
+func (p *Player) sendMetadata() {
+	if fields := fieldsOf(p.body); len(fields) > 0 {
+		p.viewer.Send(&out.EntityData{ID: int32(p.body.ID), Type: p.body.Type, Fields: fields})
+	}
 }
 
 func fieldsOf(e *entity.Entity) (fields []out.Field) {

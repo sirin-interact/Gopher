@@ -47,6 +47,9 @@ public final class HostStack extends CraftItemStack {
 
     /** Holds the same stack in another form. Whoever has that form may change it at any time. */
     public interface Twin {
+        /** Keep the raw handle of wrappers that expose it in sync. */
+        default void handle(HostStack wrapper, boolean attach) {}
+
         /** May restore a stack whose type and components were hidden while it was empty. */
         default boolean refill(HostStack stack, int count) {
             return false;
@@ -73,6 +76,9 @@ public final class HostStack extends CraftItemStack {
 
     private HostStack(HostStack source) {
         data = source.data;
+        if (data.twin != null) {
+            data.twin.handle(this, true);
+        }
     }
 
     /** A distinct wrapper around the same live item. */
@@ -202,6 +208,9 @@ public final class HostStack extends CraftItemStack {
         if (wanted.isAir()) {
             if (!isEmpty()) {
                 // Drop this wrapper's handle. The slot and other wrappers keep theirs.
+                if (data.twin != null) {
+                    data.twin.handle(this, false);
+                }
                 data = this;
                 kind = wanted;
                 count = 0;

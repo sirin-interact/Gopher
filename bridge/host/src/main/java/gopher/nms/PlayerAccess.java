@@ -9,13 +9,31 @@ import static gopher.nms.Official.type;
 import gopher.gen.ViewInfo;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
+import java.lang.reflect.Field;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.inventory.ItemStack;
 
 /** What plugins do to a hollow player happens to the one in the core. */
 public final class PlayerAccess {
+    private static final Field GAME_MODE = Official.field(type("server.level.ServerPlayer"), "gameMode");
+    private static final Field GAME_TICKS = Official.field(type("server.level.ServerPlayerGameMode"), "gameTicks");
+
     private PlayerAccess() {}
+
+    /** Placement engines keep the game mode and read this field to reject duplicate clicks within one tick. */
+    static void clock(Object official) {
+        if (official != null) {
+            try {
+                Object mode = GAME_MODE.get(official);
+                if (mode != null) {
+                    GAME_TICKS.setInt(mode, Live.tick());
+                }
+            } catch (IllegalAccessException e) {
+                throw Official.rethrow(e);
+            }
+        }
+    }
 
     private static HostPlayer of(Object official) {
         return EntityAccess.get(official, "bukkitEntity") instanceof HostPlayer player && !player.isStandIn() ? player : null;

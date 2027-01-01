@@ -20,12 +20,16 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityRemoveEvent;
 
@@ -42,6 +46,56 @@ public final class Newcomers {
     private record Own(Object official, HostEntity host, boolean ticks) {}
 
     private Newcomers() {}
+
+    public static Object tracker(Object entity) {
+        return get(entity, "trackedEntity");
+    }
+
+    public static void track(Object entity, Object tracker) {
+        set(entity, "trackedEntity", tracker);
+    }
+
+    /** Give placement handlers a chance to cancel or adjust the shot before adding it to the level. */
+    public static Object delayedShot(Object projectile, Object level, Object stack, double x, double y, double z,
+            float speed, float spread) {
+        call(projectile, "shoot", x, y, z, speed, spread);
+        Object delayed = Official.allocate(type("world.entity.projectile.Projectile$Delayed"));
+        Supplier<Object> launch = () -> Official.callStatic(type("world.entity.projectile.Projectile"),
+                "spawnProjectile", projectile, level, stack);
+        Official.set(delayed, "launch", launch);
+        return delayed;
+    }
+
+    public static Object launch(Object delayed) {
+        return ((Supplier<?>) Official.get(delayed, "launch")).get();
+    }
+
+    public static Object drop(Object self, Object stack, boolean scattered, Object prediction, boolean trace,
+            boolean fireEvent, Consumer<Item> change) {
+        return drop(self, stack, scattered, trace, fireEvent, change);
+    }
+
+    public static Object drop(Object self, Object stack, boolean scattered, boolean trace, boolean fireEvent,
+            Consumer<Item> change) {
+        LivingEntity from = (LivingEntity) Handles.entityOf(self);
+        if (from == null || (boolean) call(stack, "isEmpty")) {
+            return null;
+        }
+        Item dropped = Spawner.drop(from.getEyeLocation(), Bridges.fromOfficial(stack), scattered, item -> {
+            if (trace) {
+                item.setThrower(from.getUniqueId());
+            }
+            if (change != null) {
+                change.accept(item);
+            }
+        });
+        if (fireEvent && from instanceof org.bukkit.entity.Player player
+                && !new org.bukkit.event.player.PlayerDropItemEvent(player, dropped).callEvent()) {
+            dropped.remove();
+            return null;
+        }
+        return Handles.entity(dropped);
+    }
 
     private static HostEntity host(Object official) {
         return get(official, "bukkitEntity") instanceof HostEntity host ? host : null;
@@ -132,7 +186,8 @@ public final class Newcomers {
         if (!Spawner.add(host, reason)) {
             return false;
         }
-        set(official, "valid", true);
+        inWorld(official, true);
+        LevelEntities.added(official);
         if (own) {
             OWN.add(new Own(official, host, ticks));
         }
@@ -211,9 +266,14 @@ public final class Newcomers {
         EntityAccess.settle();
     }
 
+    static void inWorld(Object official, boolean present) {
+        set(official, "valid", present);
+        set(official, "inWorld", present);
+    }
+
     /** The core has no such entity any more. */
     static void farewell(Object official, String why) {
-        set(official, "valid", false);
+        inWorld(official, false);
         if (get(official, "removalReason") == null) {
             set(official, "removalReason", constant(type("world.entity.Entity$RemovalReason"), why));
         }
@@ -223,7 +283,7 @@ public final class Newcomers {
         HostEntity host = host(official);
         if (host != null && !host.isGone() && !(host instanceof HostPlayer)) {
             host.remove();
-            set(official, "valid", false);
+            inWorld(official, false);
         }
         call(official, "setRemoved", reason);
     }
@@ -334,7 +394,7 @@ public final class Newcomers {
     static Object manager(Object level) {
         Object manager = Official.allocate(type("world.level.entity.PersistentEntitySectionManager"));
         Hollow.fillCollections(manager);
-        Official.set(manager, "entityGetter", LevelEntities.of(level));
+        Official.set(manager, "entityGetter", LevelEntities.create(level));
         return manager;
     }
 

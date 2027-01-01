@@ -36,7 +36,7 @@ func (e *Encoder) Item(s item.Stack) {
 	}
 	e.VarInt(s.Count)
 	e.entry(e.codec.items, items, s.Item)
-	e.patch(s.Patch)
+	e.patch(s)
 }
 
 // mostShown is how many bytes an item takes that others see. Players could otherwise overload everybody around them.
@@ -63,7 +63,7 @@ func (e *Encoder) Template(s item.Stack) {
 	e.entry(e.codec.items, items, s.Item)
 	if e.err == nil {
 		e.stack(e.codec.items.Keys[s.Item], s.Count)
-		e.patch(s.Patch)
+		e.patch(s)
 	}
 }
 
@@ -83,18 +83,37 @@ func (e *Encoder) stack(name key.Key, count int32) {
 }
 
 // patch leaves out components that cannot be written: one broken component must not hide a whole inventory.
-func (e *Encoder) patch(p *item.Patch) {
+func (e *Encoder) patch(s item.Stack) {
 	if e.err != nil {
 		return
 	}
-	if p == nil {
-		e.B = append(e.B, 0, 0)
-		return
+	p, c := s.Patch, e.codec
+	var limit uint8
+	if sizes := c.data.DisplayStacks; len(sizes) != 0 {
+		if i := int(s.Item) - c.items.ClientCount(); uint(i) < uint(len(sizes)) && sizes[i] != 0 {
+			if _, set, removed := p.Lookup(c.stackSize); !set && !removed {
+				limit = sizes[i]
+			}
+		}
 	}
-	at := len(e.B)
-	e.VarInt(int32(len(p.Set)))
+	if p == nil {
+		if limit == 0 {
+			e.B = append(e.B, 0, 0)
+			return
+		}
+		p = &item.Patch{}
+	}
+	at, count := len(e.B), len(p.Set)
+	if limit != 0 {
+		count++
+	}
+	e.VarInt(int32(count))
 	e.VarInt(int32(len(p.Removed)))
 	body, written := len(e.B), 0
+	if limit != 0 {
+		e.component(&item.Value{Type: c.stackSize, Data: int32(limit)})
+		written++
+	}
 	for i := range p.Set {
 		start := len(e.B)
 		if e.component(&p.Set[i]); e.err == nil {
@@ -107,7 +126,7 @@ func (e *Encoder) patch(p *item.Patch) {
 	for _, id := range p.Removed {
 		e.entry(e.codec.types, componentTypes, id)
 	}
-	if written != len(p.Set) {
+	if written != count {
 		rest := append([]byte(nil), e.B[body:]...)
 		e.B = e.B[:at]
 		e.VarInt(int32(written))

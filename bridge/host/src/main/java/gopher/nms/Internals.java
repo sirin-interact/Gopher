@@ -57,7 +57,7 @@ public final class Internals {
     private final Logger logger;
     private final Thread serverThread = Thread.currentThread();
     private final CompletableFuture<InetSocketAddress> address = new CompletableFuture<>();
-    private final CompletableFuture<Void> registries = new CompletableFuture<>();
+    private final CompletableFuture<OfficialData> registries = new CompletableFuture<>();
     private final CompletableFuture<Hollow> hollow = new CompletableFuture<>();
 
     private Internals(Region region, Logger logger) {
@@ -214,7 +214,8 @@ public final class Internals {
         long begin = System.nanoTime();
         try {
             OfficialData data = new OfficialData();
-            registries.complete(null);
+            Constants.blockMaterials();
+            registries.complete(data);
             Protocols protocols = new Protocols(data.access);
             Hollow objects = new Hollow(data, serverThread);
             Connections connections = new Connections(protocols, objects, logger);
@@ -272,9 +273,11 @@ public final class Internals {
 
     /** Waits until the registries of the game are full, for whoever looks into them before there is a server. */
     public static void awaitRegistries() {
-        if (current != null) {
-            current.registries.join();
-        }
+        registryData();
+    }
+
+    static OfficialData registryData() {
+        return current == null ? null : current.registries.join();
     }
 
     /** The server object exists. */
@@ -290,6 +293,7 @@ public final class Internals {
             Hollow objects = current.hollow.handle((done, failure) -> done).join();
             if (objects != null) {
                 objects.adorn(server);
+                Live.worlds().all().forEach(objects.levels()::of);
             }
         }
     }
@@ -306,7 +310,8 @@ public final class Internals {
      * because the plugin may have kept it and never asks again.
      */
     public static void arriving(HostPlayer player) {
-        if (current != null && player.official() != null && areReady()) {
+        // A plugin may read the raw player field in its join handler.
+        if (current != null && areReady()) {
             hollow().playerOf(player);
         }
     }
@@ -333,6 +338,22 @@ public final class Internals {
         }
     }
 
+    /** Some plugins read CraftWorld.world directly, before calling getHandle. */
+    public static void worldAdded(World world) {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            internals.hollow.resultNow().levels().of(world);
+        }
+    }
+
+    /** CraftChunk.level points to the same official world as CraftWorld.world. */
+    public static void chunkCreated(Object chunk, World world) {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            Official.set(chunk, "level", Official.get(world, "world"));
+        }
+    }
+
     public static void worldRemoved(World world) {
         if (areReady()) {
             LevelChunks.forget(world);
@@ -354,11 +375,13 @@ public final class Internals {
         }
     }
 
-    /** Let packet listeners finish before disabling the plugins that registered them. */
-    public static void finishPackets() {
+    /** Stop the official server and drain packets before plugins handle their disable event. */
+    public static void stopping() {
         Internals internals = current;
         if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
-            internals.hollow.resultNow().connections().finishPackets();
+            Hollow hollow = internals.hollow.resultNow();
+            Official.set(hollow.server(), "running", false);
+            hollow.connections().finishPackets();
         }
     }
 

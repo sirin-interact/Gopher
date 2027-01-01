@@ -112,6 +112,31 @@ func TestItems(t *testing.T) {
 	}
 }
 
+func TestPublishedRegistryLimits(t *testing.T) {
+	shared := table()
+	main, async := Reader{Table: shared}, Reader{Table: shared}
+	check := func(state registry.State, id registry.ID, want error) {
+		t.Helper()
+		w := Writer{Table: shared}
+		w.State(state)
+		main.Reset(w.B, nil)
+		if got, err := main.State(), main.End(); err != want || err == nil && got != state {
+			t.Errorf("read state %d as %d, got %v, want %v", state, got, err, want)
+		}
+		w.Reset()
+		w.Item(item.Stack{Item: id, Count: 2})
+		async.Reset(w.B, nil)
+		if got, err := async.Item(), async.End(); err != want || err == nil && (got.Item != id || got.Count != 2) {
+			t.Errorf("read item %d as %v, got %v, want %v", id, got, err, want)
+		}
+	}
+	check(10, 5, ErrInvalid)
+	shared.Limits(&registry.Data{States: make([]registry.StateInfo, 13), Items: make([]registry.Item, 7)})
+	check(10, 5, nil)
+	check(12, 6, nil)
+	check(13, 7, ErrInvalid)
+}
+
 func TestInvalidAndMalformed(t *testing.T) {
 	stack := func(id, count int32, patch any) []byte {
 		w := &Writer{}

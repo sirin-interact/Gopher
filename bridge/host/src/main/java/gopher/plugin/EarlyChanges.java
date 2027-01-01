@@ -9,6 +9,7 @@ import gopher.boot.pack.Pack;
 import gopher.boot.registry.RegistryCatalog;
 import gopher.gen.Discovery;
 import gopher.gen.PackInfo;
+import gopher.nms.BuiltIns;
 import gopher.plugin.LifecycleTypes.Step;
 import gopher.value.Values;
 import gopher.value.data.RegistryValues;
@@ -70,7 +71,14 @@ public final class EarlyChanges {
     public Discovery discover(List<PackInfo> known) {
         DatapackShelf shelf = new DatapackShelf(known, logger);
         LifecycleTypes.fireDiscovery(plugin -> new DiscoveryEvent(shelf.of(plugin)));
-        return new Discovery(shelf.added(), shelf.gone(), !LifecycleTypes.wanted(Step.values()).isEmpty());
+        BuiltIns added = BuiltIns.discover();
+        if (!added.blocks().isEmpty() || !added.items().isEmpty()) {
+            Values.extend(added.blocks(), added.items());
+            ((RegistryCatalog) RegistryAccess.registryAccess()).renewBuiltIns();
+            logger.info("Plugins added " + added.blocks().size() + " blocks and " + added.items().size() + " items");
+        }
+        return new Discovery(shelf.added(), shelf.gone(), !LifecycleTypes.wanted(Step.values()).isEmpty(),
+                added.blocks(), added.items());
     }
 
     /** With again, everything has been done by an earlier host, and the handlers only run for what they do besides. */

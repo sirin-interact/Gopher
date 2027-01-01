@@ -161,26 +161,28 @@ func (e *Encoder) entry(r *registry.Registry, reg key.Key, id registry.ID) {
 		e.Fail(fmt.Errorf("%s has no entry %d", reg, id))
 		return
 	}
-	e.VarInt(int32(id))
+	e.VarInt(int32(r.ClientID(id)))
 }
 
 // Holder writes a registry entry in the form that leaves room for inline values.
 func (e *Encoder) Holder(reg key.Key, id registry.ID) {
-	if r := e.codec.data.Reg[reg]; r == nil || id < 0 || int(id) >= len(r.Keys) {
+	r := e.codec.data.Reg[reg]
+	if r == nil || id < 0 || int(id) >= len(r.Keys) {
 		e.Fail(fmt.Errorf("%s has no entry %d", reg, id))
 		return
 	}
-	e.VarInt(int32(id) + 1)
+	e.VarInt(int32(r.ClientID(id)) + 1)
 }
 
 // Named writes the id of a registry entry given by name.
 func (e *Encoder) Named(reg key.Key, name string) {
-	id, ok := e.codec.lookup(reg, name)
-	if !ok {
+	r := e.codec.data.Reg[reg]
+	id := r.ID(key.Named(name))
+	if id == registry.None {
 		e.Fail(fmt.Errorf("%s has no entry %.80q", reg, name))
 		return
 	}
-	e.VarInt(int32(id))
+	e.VarInt(int32(r.ClientID(id)))
 }
 
 // Tag fails for tags that clients do not know, which would disconnect them.

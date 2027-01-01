@@ -66,6 +66,7 @@ type Game struct {
 	// PostEffects changes how the client of a player draws everything.
 	PostEffects func(*entity.Entity, []key.Key)
 	Items       *item.Catalog
+	Pick        func(*entities.Player, item.Stack, *Pick) // a plugin supplies the result of a pick
 	Recipes     *recipe.Book
 	Screen      func(*entities.Player) *container.Screen
 	Mount       func(p *entities.Player, mount *entity.Entity, title text.Text) bool // opens the window of an animal; may be nil

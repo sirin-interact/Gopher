@@ -29,6 +29,8 @@ use net.minecraft.world.item.ItemStack
 use net.minecraft.world.level.chunk.ChunkAccess
 use net.minecraft.world.level.chunk.LevelChunk
 use net.minecraft.world.level.chunk.LevelChunkSection
+use net.minecraft.world.level.chunk.PalettedContainer
+use net.minecraft.world.level.chunk.PalettedContainerRO
 use org.bukkit.craftbukkit.CraftServer
 use org.bukkit.craftbukkit.entity.CraftEntity
 use org.bukkit.craftbukkit.entity.CraftLivingEntity
@@ -95,7 +97,15 @@ class io.papermc.paper.util.KeepAlive
 in net.minecraft.server.network.CommonListenerCookie
 void <init>(com.mojang.authlib.GameProfile, int, net.minecraft.server.level.ClientInformation, boolean, net.minecraft.server.network.ClientDebugInfo, java.util.Set, io.papermc.paper.util.KeepAlive) = this(0, 1, 2, 3, 4)
 
+in net.minecraft.world.entity.projectile.Projectile
+static net.minecraft.world.entity.projectile.Projectile$Delayed spawnProjectileUsingShootDelayed(net.minecraft.world.entity.projectile.Projectile, net.minecraft.server.level.ServerLevel, ItemStack, double, double, double, float, float) = Newcomers.delayedShot
+
+class net.minecraft.world.entity.projectile.Projectile$Delayed
+java.util.function.Supplier launch
+net.minecraft.world.entity.projectile.Projectile spawn() = Newcomers.launch
+
 in net.minecraft.world.entity.LivingEntity
+net.minecraft.world.entity.item.ItemEntity drop(ItemStack, boolean, net.minecraft.util.Prediction, boolean, boolean, java.util.function.Consumer) = Newcomers.drop
 int invulnerableDuration = 20
 boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity) = Doses.give with official
 boolean addEffect(net.minecraft.world.effect.MobEffectInstance, org.bukkit.event.entity.EntityPotionEffectEvent$Cause) = Doses.give
@@ -117,6 +127,7 @@ boolean aware = true
 java.lang.Object lentMind
 net.minecraft.world.entity.LivingEntity getTarget() = MobMinds.target with official
 void setTarget(net.minecraft.world.entity.LivingEntity) = MobMinds.aim with official
+boolean setTarget(net.minecraft.world.entity.LivingEntity, org.bukkit.event.entity.EntityTargetEvent$TargetReason) = MobMinds.aim
 void removeFreeWill() = MobMinds.lame with official
 boolean isNoAi() = MobMinds.isStill with official
 void setNoAi(boolean) = MobMinds.still with official
@@ -162,6 +173,7 @@ in net.minecraft.world.entity.animal.fox.Fox
 void setSitting(boolean, boolean) = Handles.sit
 
 in net.minecraft.server.network.ServerGamePacketListenerImpl
+void tryPickItem(net.minecraft.world.item.ItemStack, net.minecraft.core.BlockPos, Entity, boolean) = Clicks.pick
 void chat(java.lang.String, net.minecraft.network.chat.PlayerChatMessage, boolean) = Handles.chat
 void handleCommand(java.lang.String) = Handles.runCommand
 void handleContainerClose(net.minecraft.network.protocol.game.ServerboundContainerClosePacket) = Menus.closeFromPacket
@@ -189,6 +201,7 @@ in org.bukkit.craftbukkit.generator.CraftLimitedRegion
 net.minecraft.world.level.WorldGenLevel getHandle() = LandAccess.of
 
 in ChunkAccess
+org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer
 java.lang.Object lentLand
 void setBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
 void setNoiseBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
@@ -212,10 +225,13 @@ net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.
 java.util.Map getBlockEntities() = LevelChunks.blockEntities with official
 
 in LevelChunkSection
+void <init>(PalettedContainer, PalettedContainer) = this(0, 1 as PalettedContainerRO)
 java.lang.Object lentPlace
 net.minecraft.world.level.block.state.BlockState setBlockState(int, int, int, net.minecraft.world.level.block.state.BlockState, boolean) = LevelChunks.put with official
 
 in org.bukkit.craftbukkit.CraftChunk
+net.minecraft.server.level.ServerLevel level
+void <init>(LevelChunk) = LevelChunks.wrap
 ChunkAccess getHandle(net.minecraft.world.level.chunk.status.ChunkStatus) = LevelChunks.of
 
 in net.minecraft.server.level.ServerPlayerGameMode
@@ -227,6 +243,9 @@ void causeFoodExhaustion(float) = PlayerAccess.exhaust
 org.bukkit.craftbukkit.entity.CraftHumanEntity getBukkitEntity() = Handles.entityOf
 
 in net.minecraft.world.Container
+int getMaxStackSize() = PackAccess.maximum with official
+void setMaxStackSize(int) = PackAccess.maximum
+org.bukkit.Location getLocation() = PackAccess.location
 java.util.List getContents() = PackAccess.contents
 
 in net.minecraft.world.inventory.AbstractContainerMenu
@@ -302,6 +321,8 @@ in net.minecraft.world.level.block.Block
 int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.experience
 
 in MinecraftServer
+boolean hasStopped() = Additions.stopping
+net.minecraft.server.packs.repository.PackRepository getPackRepository() = Handles.packs
 CraftServer server
 double[] recentTps
 ca.spottedleaf.common.time.TickData tickTimes5s
@@ -346,6 +367,7 @@ io.papermc.paper.command.brigadier.CommandSourceStack withLocation(org.bukkit.Lo
 io.papermc.paper.command.brigadier.CommandSourceStack withExecutor(org.bukkit.entity.Entity) = Sources.withExecutor
 org.bukkit.entity.Player getPlayerOrThrow() = Sources.playerOrThrow
 org.bukkit.entity.Entity getEntityOrThrow() = Sources.entityOrThrow
+void broadcastToAdmins(MinecraftServer, net.minecraft.commands.CommandSource, net.minecraft.network.chat.Component, net.minecraft.network.chat.Component) = Sources.broadcast with official
 void sendReply(net.kyori.adventure.text.ComponentLike) = Sources.reply
 void sendSuccess(net.kyori.adventure.text.ComponentLike, boolean) = Sources.success
 void sendFailure(net.kyori.adventure.text.ComponentLike) = Sources.failure
@@ -391,8 +413,18 @@ int otherTrackingRange
 class org.spigotmc.TrackingRange
 static int getEntityTrackingRange(Entity, int) = Ranges.tracking
 
+in net.minecraft.world.level.chunk.ChunkGenerator
+void addVanillaDecorations(net.minecraft.world.level.WorldGenLevel, net.minecraft.world.level.chunk.ChunkAccess, net.minecraft.world.level.StructureManager) = LevelAccess.decorate
+void applyBiomeDecoration(net.minecraft.world.level.WorldGenLevel, net.minecraft.world.level.chunk.ChunkAccess, net.minecraft.world.level.StructureManager, boolean) = LevelAccess.decorate
+net.minecraft.world.level.chunk.ChunkGeneratorStructureState createState(net.minecraft.core.HolderLookup, net.minecraft.world.level.levelgen.RandomState, long, org.spigotmc.SpigotWorldConfig) = LevelAccess.generationState
+
 in net.minecraft.world.level.Level
 org.spigotmc.SpigotWorldConfig spigotConfig
+boolean captureBlockStates
+boolean captureTreeGeneration
+java.util.Map capturedBlockStates
+boolean checkEntityCollision(net.minecraft.world.level.block.state.BlockState, Entity, net.minecraft.world.phys.shapes.CollisionContext, net.minecraft.core.BlockPos, boolean) = LevelAccess.clearForBlock
+ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 CraftServer getCraftServer() = Additions.server
 long getOverworldClockTime() = LevelAccess.firstClock
 long getDefaultClockTime() = LevelAccess.clock
@@ -414,6 +446,7 @@ static java.util.Set fromNms(net.minecraft.world.flag.FeatureFlagSet) = Constant
 
 in net.minecraft.server.level.ServerLevel
 net.minecraft.resources.ResourceKey getTypeKey() = LevelAccess.kind
+void checkCapturedTreeStateForObserverNotify(net.minecraft.core.BlockPos, org.bukkit.craftbukkit.block.CraftBlockState) = LevelAccess.treeChanged
 boolean isPositionEntityTicking(net.minecraft.core.BlockPos) = LevelAccess.isLoaded
 boolean areEntitiesLoaded(long) = LevelAccess.isChunkTicking
 boolean isPositionTickingWithEntitiesLoaded(long) = LevelAccess.isChunkTicking
@@ -484,6 +517,8 @@ ChunkAccess getChunkIfPresentUnchecked(net.minecraft.world.level.chunk.status.Ch
 
 class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup implements net.minecraft.world.level.entity.LevelEntityGetter
 org.bukkit.World world
+net.minecraft.world.level.entity.LevelCallback worldCallback
+boolean canRemoveEntity(Entity) = LevelEntities.canRemove
 Entity get(int) = LevelEntities.byNumber
 Entity get(java.util.UUID) = LevelEntities.byId
 net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.byNumber
@@ -495,6 +530,8 @@ void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.Abo
 void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.inside
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKindInside
 
+class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup extends ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup
+
 class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices
 org.bukkit.entity.Entity[] here
 boolean isEmpty() = LevelEntities.isNobodyHere
@@ -505,10 +542,17 @@ static ca.spottedleaf.moonrise.common.PlatformHooks get() = ChunkSystem.hooks
 void scheduleChunkLoad(net.minecraft.server.level.ServerLevel, int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean, ca.spottedleaf.concurrentutil.util.Priority, java.util.function.Consumer)
 
 in org.bukkit.craftbukkit.CraftWorld
+net.minecraft.server.level.ServerLevel world
+org.bukkit.WorldBorder worldBorder
+org.bukkit.WorldBorder getWorldBorder() = Handles.borderOf
 net.minecraft.server.level.ServerLevel getHandle() = Handles.level
 java.lang.Iterable getNMSEntities() = LevelEntities.inWorld
 
+in org.bukkit.craftbukkit.CraftWorldBorder
+void <init>(org.bukkit.craftbukkit.CraftWorld) = Handles.attachBorder
+
 in net.minecraft.server.players.PlayerList
+void reloadRecipeData() = Additions.reloadRecipes
 java.util.List getPlayers() = Handles.players
 int getPlayerCount() = Handles.playerCount
 ServerPlayer getPlayer(java.util.UUID) = Handles.playerById
@@ -519,20 +563,27 @@ net.minecraft.server.PlayerAdvancements getPlayerAdvancements(ServerPlayer) = Ha
 in net.minecraft.network.syncher.SynchedEntityData
 void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markDirty
 
-in Entity
+interface ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity
+net.minecraft.server.level.ChunkMap$TrackedEntity moonrise$getTrackedEntity()
+void moonrise$setTrackedEntity(net.minecraft.server.level.ChunkMap$TrackedEntity)
+
+in Entity implements ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity
 CraftEntity bukkitEntity
 java.lang.Object refreshed
 boolean lively
 boolean persist = true
 boolean valid
+boolean inWorld
+net.minecraft.world.level.entity.LevelCallback gopherLevelCallback
+org.bukkit.projectiles.ProjectileSource projectileSource
 CraftEntity getBukkitEntity() = Handles.entityOf
 float getBukkitYaw() = Additions.yaw
 boolean generation
 org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason spawnReason
 boolean spawnedViaMobSpawner
 net.minecraft.server.level.ChunkMap$TrackedEntity trackedEntity
-net.minecraft.server.level.ChunkMap$TrackedEntity moonrise$getTrackedEntity()
-void moonrise$setTrackedEntity(net.minecraft.server.level.ChunkMap$TrackedEntity)
+net.minecraft.server.level.ChunkMap$TrackedEntity moonrise$getTrackedEntity() = Newcomers.tracker
+void moonrise$setTrackedEntity(net.minecraft.server.level.ChunkMap$TrackedEntity) = Newcomers.track
 boolean visibleByDefault = true
 boolean lastDamageCancelled
 void push(double, double, double, Entity) = Additions.push
@@ -552,14 +603,18 @@ in net.minecraft.world.level.entity.PersistentEntitySectionManager
 boolean addNewEntity(net.minecraft.world.level.entity.EntityAccess) = Newcomers.add
 boolean isLoaded(java.util.UUID) = Newcomers.isLoaded
 
-in ServerPlayer
+class ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader$PlayerChunkLoaderData
+it.unimi.dsi.fastutil.longs.LongOpenHashSet sentChunks
+
+in ServerPlayer implements gopher.nms.Menus$LegacyCounter
+ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader$PlayerChunkLoaderData chunkLoader
 Component listName
 boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 boolean early
 int listOrder
 boolean isRealPlayer = true
 int nextContainerCounter() = Menus.nextNumber
-void nextContainerCounter() = Menus.count
+inherit void nextContainerCounter()
 void initMenu(net.minecraft.world.inventory.AbstractContainerMenu) = Menus.begin with official
 void closeContainer() = Menus.close
 void closeContainer(org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
@@ -617,6 +672,8 @@ com.mojang.authlib.GameProfile getProfile() = Handles.profile
 
 abstract org.bukkit.craftbukkit.block.CraftBlockState extends java.lang.Object
 net.minecraft.world.level.block.state.BlockState getHandle() = Handles.blockState
+int getFlags()
+boolean place(int) = LevelAccess.place
 net.minecraft.core.BlockPos getPosition() = Spots.position
 org.bukkit.craftbukkit.block.CraftBlock getBlock() = Spots.ofState
 
@@ -675,6 +732,7 @@ in org.bukkit.craftbukkit.inventory.CraftMetaSkull
 void setProfile(net.minecraft.world.item.component.ResolvableProfile) = Bridges.setProfile
 
 in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
+void put(java.lang.String, net.minecraft.nbt.Tag) = Handles.putData
 net.minecraft.nbt.CompoundTag toTagCompound() = Handles.dataTag
 java.util.Map getRaw() = Handles.dataEntries
 void putAll(net.minecraft.nbt.CompoundTag) = Handles.putData
@@ -688,7 +746,10 @@ parent gopher.value.block.HostBlockData org.bukkit.craftbukkit.block.data.CraftB
 
 class org.bukkit.craftbukkit.util.CraftMagicNumbers
 static org.bukkit.craftbukkit.util.CraftMagicNumbers INSTANCE = new
+static java.util.Map BLOCK_MATERIAL
 int getDataVersion() = Constants.dataVersion
+int nextEntityId() = Constants.nextEntity
+int nextEntityId(org.bukkit.World) = Constants.nextEntity
 static net.minecraft.world.item.Item getItem(org.bukkit.Material) = Constants.item
 static net.minecraft.world.level.block.Block getBlock(org.bukkit.Material) = Constants.block
 static org.bukkit.Material getMaterial(net.minecraft.world.item.Item) = Constants.ofItem
@@ -805,20 +866,32 @@ in net.minecraft.world.item.component.CustomData
 net.minecraft.nbt.CompoundTag getUnsafe() = Additions.tagOf
 boolean contains(java.lang.String) = Additions.contains
 
+in net.minecraft.network.codec.ByteBufCodecs
+static net.minecraft.network.codec.StreamCodec trackDepth(net.minecraft.network.codec.StreamCodec) = Payloads.trackDepth
+
 in net.minecraft.world.item.crafting.Ingredient
 static net.minecraft.world.item.crafting.Ingredient ofStacks(java.util.List) = Additions.ingredientOf
 
 in net.minecraft.server.dedicated.DedicatedServerProperties
 net.minecraft.server.dedicated.DedicatedServerProperties reload(net.minecraft.core.HolderGetter$Provider, java.util.Properties, joptsimple.OptionSet) = Additions.reload
 
+in net.minecraft.world.item.crafting.RecipeMap
+boolean removeRecipe(net.minecraft.resources.ResourceKey) = Additions.removeFromMap
+void addRecipe(net.minecraft.world.item.crafting.RecipeHolder) = Additions.addToMap
+
 in net.minecraft.world.item.crafting.RecipeManager
+net.minecraft.world.flag.FeatureFlagSet enabledFlags
+boolean removeRecipe(net.minecraft.resources.ResourceKey) = Additions.removeRecipe
 void addRecipe(net.minecraft.world.item.crafting.RecipeHolder) = Additions.addRecipe
 
 in net.minecraft.world.item.BoneMealItem
 static net.minecraft.world.InteractionResult applyBonemeal(net.minecraft.world.item.context.UseOnContext) = Additions.fertilize
 
-in net.minecraft.world.level.block.state.BlockState
+in net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase
+boolean shapeExceedsCube
 org.bukkit.craftbukkit.block.data.CraftBlockData asBlockData() = Constants.data
+
+in net.minecraft.world.level.block.state.BlockState
 org.bukkit.Material getBukkitMaterial() = Additions.materialOf
 boolean is(net.minecraft.world.level.block.Block) = Additions.isBlock
 
@@ -871,6 +944,7 @@ static com.mojang.authlib.GameProfile asAuthlib(com.destroystokyo.paper.profile.
 static com.mojang.authlib.GameProfile asAuthlibCopy(com.destroystokyo.paper.profile.PlayerProfile) = AccountProfiles.toAccount
 
 class org.bukkit.craftbukkit.event.CraftEventFactory
+static void callPlayerUseUnknownEntityEvent(net.minecraft.world.entity.player.Player, int, boolean, net.minecraft.world.InteractionHand, net.minecraft.world.phys.Vec3) = Clicks.unknown
 static void handleInventoryCloseEvent(net.minecraft.world.entity.player.Player) = Menus.close
 static void handleInventoryCloseEvent(net.minecraft.world.entity.player.Player, org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
 static void callPrepareResultEvent(net.minecraft.world.inventory.AbstractContainerMenu, int) = Menus.prepare

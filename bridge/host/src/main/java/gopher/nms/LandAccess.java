@@ -180,8 +180,7 @@ public final class LandAccess {
         return chunks.computeIfAbsent((long) x << Integer.SIZE | z & 0xFFFFFFFFL, ignored -> {
             Object made = create(type("world.level.chunk.LevelChunk"), level, create(type("world.level.ChunkPos"), x, z));
             set(made, "lentLand", this);
-            set(made, "locX", x);
-            set(made, "locZ", z);
+            LevelChunks.place(made, region.getWorld(), x, z);
             return made;
         });
     }

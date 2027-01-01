@@ -44,6 +44,7 @@ type datapacks struct {
 
 	initial [2][]string // the packs that a new world begins with, and those that it leaves out
 
+	added   versionpack.Additions // the same built-in entries at every reload
 	plugins []plugapi.FoundPack
 	gone    []string              // that a plugin hides
 	changes *versionpack.Datapack // of registries and tags by plugins, on top of everything else; may be nil
@@ -51,7 +52,7 @@ type datapacks struct {
 }
 
 func (d *datapacks) options(packs []versionpack.Datapack, warn func(error)) versionpack.Options {
-	return versionpack.Options{Pack: d.pack.Static, Bundle: d.pack.Datapack, Datapacks: packs, Layouts: codec.Layouts, Warn: warn}
+	return versionpack.Options{Pack: d.pack.Static, Bundle: d.pack.Datapack, Datapacks: packs, Added: d.added, Layouts: codec.Layouts, Warn: warn}
 }
 
 // found lists the names of what may be a datapack in the folder of the world.

@@ -46,9 +46,9 @@ final class Grafts {
     private static final String NEW = "new";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
-            "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>$]+)(?:\\((?<parameters>[^)]*)\\)"
+            "(?<inherited>inherit )?(?<static>static )?(?<type>\\S+) (?<name>[\\w<>$]+)(?:\\((?<parameters>[^)]*)\\)"
                     + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)(?<kept> with official)?|this\\((?<passed>.*)\\)))?)?(?: = (?<initial>true|new|\\d+))?");
-    private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
+    private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.", "org.spigotmc.",
             "io.papermc.paper.adventure.", "io.papermc.paper.network.", "joptsimple.");
     private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
             "boolean", ConstantDescs.CD_boolean, "byte", ConstantDescs.CD_byte, "char", ConstantDescs.CD_char,
@@ -59,7 +59,7 @@ final class Grafts {
 
     /** The helper is null for fields, abstract methods and constructors that pass some arguments to another one. */
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
-            String target, List<Integer> passed, String initial, boolean isKept) {}
+            String target, Map<Integer, ClassDesc> passed, String initial, boolean isKept, boolean inherited) {}
 
     /**
      * The others are interfaces that a class gets. In front of them comes the superclass of a new class. The code of a class
@@ -123,7 +123,7 @@ final class Grafts {
             MethodTypeDesc method = MethodTypeDesc.ofDescriptor(descriptor);
             if (owner.members.stream().noneMatch(member -> member.name.equals(GET_HANDLE) && method.equals(member.method))) {
                 owner.members.add(new Member(false, method.returnType(), GET_HANDLE, method,
-                        ClassDesc.of(Handles.class.getName()), "entity", null, null, false));
+                        ClassDesc.of(Handles.class.getName()), "entity", null, null, false, false));
             }
         }
     }
@@ -136,7 +136,7 @@ final class Grafts {
             MethodTypeDesc method = MethodTypeDesc.ofDescriptor(descriptor);
             if (owner.members.stream().noneMatch(member -> method.equals(member.method))) {
                 owner.members.add(new Member(false, method.returnType(), ConstantDescs.INIT_NAME, method,
-                        ClassDesc.of(Newcomers.class.getName()), "view", null, null, false));
+                        ClassDesc.of(Newcomers.class.getName()), "view", null, null, false, false));
             }
         }
     }
@@ -150,6 +150,9 @@ final class Grafts {
         List<ClassDesc> types = new ArrayList<>(List.of(member.type));
         if (member.method != null) {
             types.addAll(member.method.parameterList());
+            if (member.passed != null) {
+                types.addAll(member.passed.values());
+            }
         }
         return types.stream().map(Grafts::element).filter(type -> !type.isPrimitive()).map(Grafts::nameOf).toList();
     }
@@ -179,8 +182,20 @@ final class Grafts {
         String passed = parts.group("passed");
         return new Member(parts.group("static") != null, type, parts.group("name"), method,
                 helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"),
-                passed == null ? null : Arrays.stream(passed.split(", ")).map(Integer::valueOf).toList(),
-                parts.group("initial"), parts.group("kept") != null);
+                passed == null ? null : arguments(method, passed),
+                parts.group("initial"), parts.group("kept") != null, parts.group("inherited") != null);
+    }
+
+    /** Constructor arguments may be passed under a wider declared type, e.g. a read-only interface. */
+    private Map<Integer, ClassDesc> arguments(MethodTypeDesc method, String list) {
+        Map<Integer, ClassDesc> arguments = new HashMap<>();
+        for (String argument : list.split(", ")) {
+            String[] parts = argument.split(" as ", 2);
+            int index = Integer.parseInt(parts[0]);
+            ClassDesc actual = method.parameterType(index);
+            arguments.put(index, parts.length == 1 ? actual : type(parts[1]));
+        }
+        return arguments;
     }
 
     private String name(String type) {
@@ -289,6 +304,21 @@ final class Grafts {
         ClassFile files = ClassFile.of();
         ClassModel model = files.parse(classFile);
         ClassTransform change = owner.numbers.isEmpty() ? replace : replace.andThen(renumber);
+        // A plugin may expect an instance method where the official class has a private static one.
+        // The class's own static calls still need the original method.
+        List<Member> moved = owner.members.stream().filter(member -> member.isKept && !member.isStatic
+                && model.methods().stream().anyMatch(method -> method.flags().has(AccessFlag.STATIC) && isSame(method, member))).toList();
+        if (!moved.isEmpty()) {
+            change = change.andThen(ClassTransform.transformingMethodBodies((code, element) -> {
+                if (element instanceof InvokeInstruction call && call.opcode() == Opcode.INVOKESTATIC
+                        && call.owner().asSymbol().equals(self) && moved.stream().anyMatch(member ->
+                                call.name().equalsString(member.name) && call.typeSymbol().equals(member.method))) {
+                    code.invokestatic(self, REPLACED + call.name().stringValue(), call.typeSymbol());
+                } else {
+                    code.with(element);
+                }
+            }));
+        }
         List<Member> set = owner.members.stream().filter(member -> member.initial != null).toList();
         if (!set.isEmpty()) {
             ClassDesc parent = model.superclass().orElseThrow().asSymbol();
@@ -343,6 +373,9 @@ final class Grafts {
     }
 
     private void add(ClassBuilder type, ClassDesc self, ClassDesc parent, Member member) {
+        if (member.inherited) {
+            return; // Drop the declaration here. The interface supplies this descriptor.
+        }
         int flags = ClassFile.ACC_PUBLIC | (member.isStatic ? ClassFile.ACC_STATIC : 0);
         if (member.method == null) {
             type.withField(member.name, member.type, flags);
@@ -414,9 +447,10 @@ final class Grafts {
         List<ClassDesc> passed = new ArrayList<>();
         for (int i = 0; i < member.method.parameterCount(); i++) {
             TypeKind kind = TypeKind.from(member.method.parameterType(i));
-            if (member.passed.contains(i)) {
+            ClassDesc parameter = member.passed.get(i);
+            if (parameter != null) {
                 code.loadLocal(kind, slot);
-                passed.add(member.method.parameterType(i));
+                passed.add(parameter);
             }
             slot += kind.slotSize();
         }

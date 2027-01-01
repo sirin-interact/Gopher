@@ -20,10 +20,17 @@ func (w *Writer) Tags(data *registry.Data, tags map[key.Key]map[key.Key][]regist
 	w.VarInt(int32(len(names)))
 	for _, name := range names {
 		put(name)
+		r := data.Reg[name]
 		w.VarInt(int32(len(tags[name])))
 		for _, tag := range slices.Sorted(maps.Keys(tags[name])) {
 			put(tag)
 			ids := tags[name][tag]
+			// Tags are sorted. A plugin's membership must not leak to every vanilla
+			// item or block sharing its client appearance.
+			if len(r.Display) != 0 {
+				n, _ := slices.BinarySearch(ids, registry.ID(r.ClientCount()))
+				ids = ids[:n]
+			}
 			w.VarInt(int32(len(ids)))
 			for _, id := range ids {
 				w.VarInt(int32(id))

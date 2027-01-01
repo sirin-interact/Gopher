@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -31,7 +30,7 @@ public final class Pack {
     private volatile Set<String> namespaces = Set.of();
     /** The entries of registries, which stay as they were at the start when the datapacks change. */
     private final Map<String, List<String>> fixed = new ConcurrentHashMap<>();
-    private final Map<String, List<String>> registries = new HashMap<>();
+    private final Map<String, List<String>> registries = new ConcurrentHashMap<>();
     private final Set<String> data = new HashSet<>();
     private final Map<String, Map<String, Set<String>>> tags = new ConcurrentHashMap<>();
 
@@ -76,7 +75,7 @@ public final class Pack {
             for (String entry : entries[i]) {
                 keys.add(qualified(entry));
             }
-            registries.put(names[i], keys);
+            registries.put(names[i], List.copyOf(keys));
             if (builtin[i] == 0) {
                 data.add(names[i]);
             }
@@ -124,6 +123,22 @@ public final class Pack {
         use(List.of(datapacks.getFirst(), new Datapack(ByteBuffer.wrap(bundle))));
     }
 
+    /** Only an explicit registration can extend these built-in registries. Datapacks supply their tags. */
+    public void append(String registry, List<String> more) {
+        if (more.isEmpty()) {
+            return;
+        }
+        List<String> all = new ArrayList<>(registries.get(registry));
+        Set<String> seen = new HashSet<>(all);
+        for (String name : more) {
+            if (!seen.add(name)) {
+                throw new IllegalArgumentException(registry + " already has " + name);
+            }
+            all.add(name);
+        }
+        registries.put(registry, List.copyOf(all));
+    }
+
     public PackTables tables() {
         return tables;
     }
@@ -140,6 +155,9 @@ public final class Pack {
             return settled;
         }
         List<String> keys = registries.getOrDefault(registry, List.of());
+        if (registry.equals("block") || registry.equals("item")) {
+            return keys;
+        }
         Set<String> known = new LinkedHashSet<>(keys);
         known.addAll(filesOf(registry));
         return List.copyOf(known);

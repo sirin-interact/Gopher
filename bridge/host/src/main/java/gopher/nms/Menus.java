@@ -111,8 +111,12 @@ public final class Menus {
         return number;
     }
 
-    public static void count(Object player) {
-        nextNumber(player);
+    /** Old callers still link to ()V. Declaring it alongside ()I would make
+     * reflection by name and parameters alone pick either one. */
+    public interface LegacyCounter {
+        default void nextContainerCounter() {
+            nextNumber(this);
+        }
     }
 
     /**

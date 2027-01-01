@@ -12,6 +12,7 @@ import ca.spottedleaf.common.time.TickData;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
+import com.google.common.collect.LinkedHashMultimap;
 import gopher.boot.HostServer;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,6 +70,9 @@ final class Hollow {
         Object players = allocate(type("server.dedicated.DedicatedPlayerList"));
         fillCollections(players);
         set(players, "server", server);
+        if (Official.hasField(players.getClass(), "registries")) {
+            set(players, "registries", data.layers);
+        }
         set(players, "playerIo", StandIns.storage());
         set(server, "playerList", players);
         fillServer();
@@ -102,7 +107,10 @@ final class Hollow {
         set(server, "debugSubscribers", create(type("util.debug.ServerDebugSubscribers"), server));
         Object recipes = allocate(type("world.item.crafting.RecipeManager"));
         fillCollections(recipes);
-        set(recipes, "recipes", constant(type("world.item.crafting.RecipeMap"), "EMPTY"));
+        // Plugins can edit their own recipe index. Never write to the shared empty map.
+        Object index = create(type("world.item.crafting.RecipeMap"), LinkedHashMultimap.create(), new LinkedHashMap<>());
+        set(recipes, "recipes", index);
+        set(recipes, "enabledFlags", features);
         Object managers = allocate(type("server.ReloadableServerResources"));
         set(managers, "recipes", recipes);
         if (Official.exists("server.ReloadableServerRegistries$Holder")) {
@@ -147,7 +155,8 @@ final class Hollow {
         set(commands, "upstreamDispatcher", dispatcher);
         if (Official.hasField(commands.getClass(), "dispatcher")) {
             set(commands, "dispatcher", dispatcher);
-        } else {
+        } else if ((boolean) Official.get(server, "running")) {
+            // During shutdown plugins only need the live dispatcher to unregister their nodes.
             set(commands, "parseBox", callStatic(type("commands.ParseBox"), "fromFullTree", dispatcher));
             set(commands, "suggestionBox", callStatic(type("commands.SuggestionBox"), "fromFullTree", dispatcher));
         }
@@ -167,6 +176,7 @@ final class Hollow {
         ticks.tick();
         Official.write(Official.field(server.getClass(), "currentTick"), null, Live.tick());
         set(server, "recentTps", Bukkit.getTPS());
+        Live.players().online().forEach(player -> PlayerAccess.clock(((HostPlayer) player).official()));
         Loans.tick();
         Newcomers.tick();
         attempt(() -> {
@@ -314,7 +324,7 @@ final class Hollow {
             handle = call(Official.get(kind, "factory"), "create", kind, levels.of(entity.getWorld()));
             call(handle, "setUUID", entity.getUniqueId());
             set(handle, "bukkitEntity", entity);
-            set(handle, "valid", !entity.isGone());
+            Newcomers.inWorld(handle, !entity.isGone());
             MobMinds.adopt(handle, entity);
             entity.official(handle);
         }
@@ -332,8 +342,10 @@ final class Hollow {
         Location at = player.getLocation();
         call(handle, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         set(handle, "bukkitEntity", player);
-        set(handle, "valid", true);
+        PlayerAccess.clock(handle);
+        Newcomers.inWorld(handle, true);
         PackAccess.connect(handle, player);
+        ChunkSystem.connect(handle, player);
         return handle;
     }
 

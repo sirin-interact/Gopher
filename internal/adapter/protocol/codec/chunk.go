@@ -29,14 +29,29 @@ type chunkLayout struct {
 type container struct {
 	cells                     int
 	narrowest, widest, direct uint8
+	display                   *[1 << 16]uint16 // only blocks on servers with additions
+	check                     uint64           // bits that can distinguish added ids from low vanilla ids
 }
 
 func chunkLayoutOf(d *registry.Data) chunkLayout {
 	l := chunkLayout{
-		blocks:   container{4096, 4, 8, d.StateBits},
-		biomes:   container{4096, 1, 8, d.BiomeBits},
+		blocks:   container{cells: 4096, narrowest: 4, widest: 8, direct: d.StateBits},
+		biomes:   container{cells: 4096, narrowest: 1, widest: 8, direct: d.BiomeBits},
 		fluids:   d.Version.Protocol >= 775,
 		longSets: d.Version.Protocol < 777,
+	}
+	if len(d.DisplayStates) != 0 {
+		// Build once per codec. A fixed table removes bounds and range checks
+		// from the inner loop over 4096 cells, including the 65535th id.
+		l.blocks.display = new([1 << 16]uint16)
+		first := len(d.States) - len(d.DisplayStates)
+		for i := range first {
+			l.blocks.display[i] = uint16(i)
+		}
+		copy(l.blocks.display[first:], d.DisplayStates)
+		// Any lane below the largest power of two <= first needs no lookup.
+		high := ^uint16(0) << (bits.Len(uint(max(first, 1))) - 1)
+		l.blocks.check = uint64(high) * 0x0001000100010001
 	}
 	if d.BiomeSize == 64 {
 		l.biomes.cells, l.biomes.widest = 64, 3
@@ -116,23 +131,43 @@ func (e *Encoder) cells(c Cells, as *container) {
 	switch {
 	case c.Bits == 0:
 		e.U8(0)
+		if as.display != nil {
+			c.Single = as.display[c.Single]
+		}
 		e.VarInt(int32(c.Single))
 	case len(c.Words) != as.cells/64*int(c.Bits):
 		e.Fail(fmt.Errorf("%d words of %d bits for %d cells", len(c.Words), c.Bits, as.cells))
 	case c.Bits == 16:
 		// Clients find out the width themselves, but a small number here would announce a palette.
 		e.U8(max(as.direct, as.widest+1))
-		e.direct(c.Words, int(as.direct))
+		e.direct(c.Words, as)
 	case c.Bits < as.narrowest || c.Bits > as.widest:
 		e.Fail(fmt.Errorf("a palette of %d bits, supported are %d to %d", c.Bits, as.narrowest, as.widest))
+	case as.display != nil && len(c.Palette) > 1 && as.uniform(c.Palette):
+		// All states look the same. Omit the palette and its 4096 indices.
+		e.U8(0)
+		e.VarInt(int32(as.display[c.Palette[0]]))
 	default:
 		e.U8(c.Bits)
 		e.VarInt(int32(len(c.Palette)))
 		for _, v := range c.Palette {
+			if as.display != nil {
+				v = as.display[v]
+			}
 			e.VarInt(int32(v))
 		}
 		e.Words(c.Words)
 	}
+}
+
+func (as *container) uniform(palette []uint16) bool {
+	first := as.display[palette[0]]
+	for _, id := range palette[1:] {
+		if as.display[id] != first {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Encoder) Words(words []uint64) {
@@ -146,14 +181,25 @@ func (e *Encoder) Words(words []uint64) {
 }
 
 // direct repacks 16-bit cells to the given width, which leaves the upper bits of each word unused.
-func (e *Encoder) direct(words []uint64, width int) {
-	if width == 16 {
+func (e *Encoder) direct(words []uint64, as *container) {
+	width, display := int(as.direct), as.display
+	if display != nil && (width == 15 || width == 16) {
+		e.mapped(words, as)
+		return
+	}
+	if width == 16 && display == nil {
 		e.Words(words)
 		return
 	}
 	perLong := 64 / width
 	if perLong == 4 { // as many as in the storage
 		e.B = slices.Grow(e.B, 8*len(words))
+		if display != nil {
+			for _, w := range words {
+				e.I64(int64(mappedWord(w, display, uint(width))))
+			}
+			return
+		}
 		for _, w := range words {
 			e.I64(int64(w&0xFFFF | w>>16&0xFFFF<<(width&63) | w>>32&0xFFFF<<(2*width&63) | w>>48<<(3*width&63)))
 		}
@@ -162,12 +208,49 @@ func (e *Encoder) direct(words []uint64, width int) {
 	var packed uint64
 	n := 0
 	for i := range 4 * len(words) {
-		packed |= words[i/4] >> (i % 4 * 16) & 0xFFFF << (n * width)
+		v := uint16(words[i/4] >> (i % 4 * 16))
+		if display != nil {
+			v = display[v]
+		}
+		packed |= uint64(v) << (n * width)
 		if n++; n == perLong || i == 4*len(words)-1 {
 			e.I64(int64(packed))
 			packed, n = 0, 0
 		}
 	}
+}
+
+// mapped checks four lanes at once. Most words even on a server with custom
+// blocks contain only low vanilla ids. Current clients take 15 or 16 bits.
+func (e *Encoder) mapped(words []uint64, as *container) {
+	at := len(e.B)
+	e.B = slices.Grow(e.B, 8*len(words))[:at+8*len(words)]
+	dst := e.B[at:]
+	display, check := as.display, as.check
+	if as.direct == 16 {
+		for _, w := range words {
+			if w&check != 0 {
+				w = mappedWord(w, display, 16)
+			}
+			binary.BigEndian.PutUint64(dst[:8], w)
+			dst = dst[8:]
+		}
+		return
+	}
+	for _, w := range words {
+		if w&check != 0 {
+			w = mappedWord(w, display, 15)
+		} else {
+			w = w&0xffff | w>>16&0xffff<<15 | w>>32&0xffff<<30 | w>>48<<45
+		}
+		binary.BigEndian.PutUint64(dst[:8], w)
+		dst = dst[8:]
+	}
+}
+
+func mappedWord(w uint64, display *[1 << 16]uint16, width uint) uint64 {
+	return uint64(display[uint16(w)]) | uint64(display[uint16(w>>16)])<<width |
+		uint64(display[uint16(w>>32)])<<(2*width) | uint64(display[uint16(w>>48)])<<(3*width)
 }
 
 func (e *Encoder) blockEntities(c *world.Column) {

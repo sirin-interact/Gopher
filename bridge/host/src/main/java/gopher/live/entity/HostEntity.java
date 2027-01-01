@@ -173,6 +173,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     public void official(Object official) {
+        Handles.attachEntity(this, official);
         this.official = official;
     }
 

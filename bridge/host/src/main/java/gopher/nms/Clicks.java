@@ -5,12 +5,16 @@ import static gopher.nms.Official.type;
 
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import gopher.live.Live;
+import gopher.live.player.HostPlayer;
+import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.util.Vector;
 
 /** Tells plugins when somebody clicks an entity that exists only in packets. */
-final class Clicks {
+public final class Clicks {
     private static final Class<?> INTERACT = type("network.protocol.game.ServerboundInteractPacket");
     /** Before 26.1 one packet was for everything, and its action says more. */
     private static final Class<?> ATTACK = Official.exists("network.protocol.game.ServerboundAttackPacket")
@@ -42,6 +46,32 @@ final class Clicks {
                 new PlayerUseUnknownEntityEvent(player, id, attack, hand, at).callEvent();
             }
         });
+    }
+
+    /** Keep slot selection, events and creative-mode checks in the core. */
+    public static void pick(Object listener, Object stack, Object position, Object target, boolean data) {
+        if (!(Handles.entityOf(Official.get(listener, "player")) instanceof HostPlayer player)
+                || (boolean) call(stack, "isEmpty")) {
+            return;
+        }
+        Compound.Builder request = Compound.builder().put("item", Stacks.toTemplate(Bridges.fromOfficial(stack)))
+                .put("data", data);
+        if (position != null) {
+            request.put("pos", new int[] {LevelAccess.x(position), LevelAccess.y(position), LevelAccess.z(position)});
+        } else if (target != null && Handles.entityOf(target) instanceof Entity entity) {
+            request.put("entity", entity.getEntityId());
+        } else {
+            return;
+        }
+        player.order("pickItem", request.build());
+    }
+
+    /** A packet listener installed by a plugin can dispatch the same event as the server. */
+    public static void unknown(Object player, int id, boolean attack, Object hand, Object location) {
+        if (areWanted() && Handles.entityOf(player) instanceof Player who) {
+            EquipmentSlot slot = hand != null && hand.toString().equals("OFF_HAND") ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+            new PlayerUseUnknownEntityEvent(who, id, attack, slot, location == null ? null : vector(location)).callEvent();
+        }
     }
 
     private static Vector vector(Object point) {

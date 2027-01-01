@@ -5,6 +5,7 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import gopher.live.LiveUnsafe;
 import gopher.live.world.Effects;
 import gopher.value.Values;
 import io.papermc.paper.registry.RegistryAccess;
@@ -25,6 +26,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
@@ -44,6 +46,7 @@ import org.bukkit.potion.PotionType;
 
 /** Finds the official counterparts of the constants of the API, and the other way round. Both sides know the same keys. */
 public final class Constants {
+    private static final Map<Object, Material> BLOCK_MATERIAL = new ConcurrentHashMap<>();
     private static final Map<Biome, Object> BIOMES = new ConcurrentHashMap<>();
     private static final Map<SpawnCategory, String> CATEGORIES = Map.of(
             SpawnCategory.MONSTER, "MONSTER",
@@ -232,8 +235,14 @@ public final class Constants {
         return material("ITEM", item);
     }
 
+    /** Engines also use this map to tell Bukkit which material should stand for an added block. */
+    static void blockMaterials() {
+        Official.write(Official.field(Official.named("org.bukkit.craftbukkit.util.CraftMagicNumbers"), "BLOCK_MATERIAL"),
+                null, BLOCK_MATERIAL);
+    }
+
     public static Material ofBlock(Object block) {
-        return material("BLOCK", block);
+        return BLOCK_MATERIAL.computeIfAbsent(block, value -> material("BLOCK", value));
     }
 
     public static Object state(Object data) {
@@ -260,6 +269,14 @@ public final class Constants {
     /** Null for those that a plugin has made for itself. */
     public static Biome biome(Object holder) {
         return RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).get(keyOf(holder));
+    }
+
+    public static int nextEntity(Object self) {
+        return LiveUnsafe.nextEntityId(self);
+    }
+
+    public static int nextEntity(Object self, World world) {
+        return LiveUnsafe.nextEntityId(self, world);
     }
 
     public static int dataVersion(Object self) {

@@ -34,3 +34,6 @@ net.minecraft.server.dedicated.DedicatedServerProperties reload(net.minecraft.co
 
 in net.minecraft.server.network.CommonListenerCookie
 void <init>(com.mojang.authlib.GameProfile, int, net.minecraft.server.level.ClientInformation, boolean, java.lang.String, java.util.Set, io.papermc.paper.util.KeepAlive) = this(0, 1, 2, 3)
+
+in CommandSourceStack
+void broadcastToAdmins(net.minecraft.network.chat.Component) = Sources.broadcast with official

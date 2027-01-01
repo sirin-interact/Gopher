@@ -28,6 +28,25 @@ func (r *Registry) Key(id ID) key.Key {
 	return r.Keys[id]
 }
 
+// ClientCount excludes entries appended by plugins that a vanilla client cannot name.
+func (r *Registry) ClientCount() int { return len(r.Keys) - len(r.Display) }
+
+// ClientID maps only the server-only suffix. The caller checks the id before writing it.
+func (r *Registry) ClientID(id ID) ID {
+	if i := int(id) - r.ClientCount(); uint(i) < uint(len(r.Display)) {
+		return r.Display[i]
+	}
+	return id
+}
+
+// ClientState keeps section storage, saved chunks and the plugin host in server ids.
+func (d *Data) ClientState(s State) State {
+	if i := int(s) - (len(d.States) - len(d.DisplayStates)); uint(i) < uint(len(d.DisplayStates)) {
+		return State(d.DisplayStates[i])
+	}
+	return s
+}
+
 // Count returns how many states b has.
 func (b *Block) Count() State {
 	if len(b.Props) == 0 {

@@ -97,6 +97,40 @@ func (c *core) PlayerInvItem(int32, int16) (item.Stack, error) {
 	return item.Stack{Item: 3, Count: 5}, nil
 }
 
+func TestSameRegistrationsAfterRestart(t *testing.T) {
+	discover := func() plugapi.Discovery {
+		return plugapi.Discovery{
+			Blocks: []plugapi.AddedBlock{{
+				Name: "example:lamp", First: 10, Usual: 11,
+				Properties: []plugapi.AddedProperty{{Name: "lit", Values: []string{"true", "false"}}},
+				States:     []plugapi.AddedState{{Display: 1, Light: 15}, {Display: 1}},
+			}},
+			Items: []plugapi.AddedItem{{Name: "example:lamp", Block: 4, Display: 1, Stack: 7}},
+		}
+	}
+	initial := discover()
+	h := Host{blocks: initial.Blocks, items: initial.Items}
+	if !h.sameRegistrations(discover()) {
+		t.Fatal("equal registries rejected")
+	}
+	for name, change := range map[string]func(*plugapi.Discovery){
+		"missing block":     func(d *plugapi.Discovery) { d.Blocks = nil },
+		"different default": func(d *plugapi.Discovery) { d.Blocks[0].Usual-- },
+		"renumbered":        func(d *plugapi.Discovery) { d.Blocks[0].First++ },
+		"changed state":     func(d *plugapi.Discovery) { d.Blocks[0].States[0].Light-- },
+		"changed property":  func(d *plugapi.Discovery) { d.Blocks[0].Properties[0].Name = "powered" },
+		"reversed values":   func(d *plugapi.Discovery) { d.Blocks[0].Properties[0].Values = []string{"false", "true"} },
+		"item limit":        func(d *plugapi.Discovery) { d.Items[0].Stack++ },
+		"removed item":      func(d *plugapi.Discovery) { d.Items = nil },
+	} {
+		d := discover()
+		change(&d)
+		if h.sameRegistrations(d) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
 func TestLifeCycle(t *testing.T) {
 	c := &core{}
 	j := startJVM(t, c)

@@ -3,6 +3,8 @@ package gopher.value;
 import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
 import gopher.boot.pack.PackTables;
+import gopher.gen.AddedBlock;
+import gopher.gen.AddedItem;
 import gopher.value.block.BlockKinds;
 import gopher.value.component.ComponentShapes;
 import gopher.value.component.Vocabulary;
@@ -41,6 +43,25 @@ public final class Values {
 
     static void install(HostContext host) {
         current = new Values(host);
+    }
+
+    private Values(Values base, List<AddedBlock> newBlocks, List<AddedItem> newItems) {
+        host = base.host;
+        protocol = base.protocol;
+        dataVersion = base.dataVersion;
+        enums = base.enums;
+        shapes = base.shapes;
+        Pack pack = host.pack();
+        pack.append("block", newBlocks.stream().map(AddedBlock::name).toList());
+        pack.append("item", newItems.stream().map(AddedItem::name).toList());
+        shapes.vocabulary().renew();
+        items = newItems.isEmpty() ? base.items : new ItemKinds(base.items, newItems);
+        blocks = newBlocks.isEmpty() ? base.blocks : new BlockKinds(base.blocks, newBlocks, newItems);
+    }
+
+    /** Once, on the bootstrap thread, before any world is exposed. */
+    public static void extend(List<AddedBlock> blocks, List<AddedItem> items) {
+        current = new Values(current, blocks, items);
     }
 
     public static Values current() {

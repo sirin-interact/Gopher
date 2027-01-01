@@ -175,14 +175,14 @@ Every change is tested on Linux and Windows, there also with the race detector, 
 
 ## Plugins
 
-We put 343 plugins on Gopher, among them many of the most popular ones, and had bots use them: buy from a shop, roll back griefing, log in, claim land. Where something looked wrong we tried the same on Paper.
+We tried 344 plugins on Gopher, among them many of the most popular ones. Bots bought from a shop, rolled back griefing, logged in, claimed land and placed custom blocks. Where something looked wrong we also tested on Paper when available.
 
 | | |
 |---|---:|
-| Work | 290 |
-| Work in part | 12 |
+| Work | 288 |
+| Work in part | 17 |
 | Start, but the bots lacked something to try them, such as a proxy or a mod | 13 |
-| Do not work | 28 |
+| Do not work | 26 |
 
 More than half of those that do not work fail on Paper as well or have no release for these versions. [All of them by name](docs/plugin-list.md), with what is wrong. Some that work:
 

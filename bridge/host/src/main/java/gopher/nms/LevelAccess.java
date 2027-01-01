@@ -12,6 +12,7 @@ import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
 import gopher.boot.registry.Element;
 import gopher.live.world.HostWorld;
+import gopher.live.world.state.HostBlockState;
 import java.lang.invoke.MethodHandle;
 import java.util.HashMap;
 import java.util.List;
@@ -23,8 +24,10 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
+import org.bukkit.util.BoundingBox;
 
 /** What plugins do to a hollow level happens in the world of the core. */
 public final class LevelAccess {
@@ -41,6 +44,22 @@ public final class LevelAccess {
 
     static World world(Object level) {
         return (World) Official.get(level, "bukkitWorld");
+    }
+
+    public static void decorate(Object generator, Object world, Object chunk, Object structures) {
+        call(generator, "applyBiomeDecoration", world, chunk, structures);
+    }
+
+    /** The core runs plugin populators separately. */
+    public static void decorate(Object generator, Object world, Object chunk, Object structures, boolean vanilla) {
+        if (vanilla) {
+            decorate(generator, world, chunk, structures);
+        }
+    }
+
+    /** The core supplies the world's generation settings. */
+    public static Object generationState(Object generator, Object structures, Object random, long seed, Object config) {
+        return call(generator, "createState", structures, random, seed);
     }
 
     public static long clock(Object level) {
@@ -84,6 +103,10 @@ public final class LevelAccess {
     }
 
     public static Object blockState(Object level, Object position) {
+        if ((boolean) get(level, "captureTreeGeneration")
+                && ((Map<?, ?>) get(level, "capturedBlockStates")).get(position) instanceof BlockState pending) {
+            return Bridges.toOfficial(pending.getBlockData());
+        }
         return Bridges.toOfficialState(((HostWorld) world(level)).stateAt(x(position), y(position), z(position)));
     }
 
@@ -91,8 +114,44 @@ public final class LevelAccess {
         return call(blockState(level, position), "getFluidState");
     }
 
+    /** Placement tests the proposed shape against entities before the world contains the block. */
+    public static boolean clearForBlock(Object level, Object state, Object source, Object collision, Object position,
+            boolean visible) {
+        Location at = block(level, position).getLocation();
+        Player viewer = visible && source != null && Handles.entityOf(source) instanceof Player p ? p : null;
+        for (BoundingBox part : Bridges.fromOfficialState(state).getCollisionShape(at).getBoundingBoxes()) {
+            BoundingBox box = part.shift(at);
+            for (var entity : world(level).getNearbyEntities(box)) {
+                if (entity.isValid() && !(entity instanceof Player player && player.getGameMode() == org.bukkit.GameMode.SPECTATOR)
+                        && (viewer == null || viewer.canSee(entity)) && (boolean) get(Handles.entity(entity), "blocksBuilding")) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public static boolean place(Object snapshot, int flags) {
+        return ((BlockState) snapshot).update(true, (flags & UPDATE_NEIGHBOURS) != 0);
+    }
+
+    public static void treeChanged(Object level, Object position, Object snapshot) {
+        // The core notifies observers when a captured state is placed.
+    }
+
+    @SuppressWarnings("unchecked")
     public static boolean setBlock(Object level, Object position, Object state, int flags, int depth) {
         Block block = block(level, position);
+        boolean tree = (boolean) get(level, "captureTreeGeneration");
+        if (tree || (boolean) get(level, "captureBlockStates")) {
+            Map<Object, BlockState> captured = (Map<Object, BlockState>) get(level, "capturedBlockStates");
+            BlockState snapshot = captured.computeIfAbsent(call(position, "immutable"), ignored -> block.getState());
+            ((HostBlockState) snapshot).placementFlags(flags);
+            if (tree) {
+                snapshot.setBlockData(Bridges.fromOfficialState(state));
+                return true;
+            }
+        }
         block.setBlockData(Bridges.fromOfficialState(state), (flags & UPDATE_NEIGHBOURS) != 0);
         return true;
     }

@@ -2,6 +2,10 @@
 
 was net.minecraft.world.entity.UpdateInterval int
 without net.minecraft.commands.CommandSourceStack$NamesProvider
+without net.minecraft.util.Prediction
+
+in ServerPlayer
+net.minecraft.world.entity.item.ItemEntity drop(ItemStack, boolean, boolean, boolean, java.util.function.Consumer) = Newcomers.drop
 
 in net.minecraft.world.item.ItemStack
 static net.minecraft.world.item.ItemStack fromBukkitCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial

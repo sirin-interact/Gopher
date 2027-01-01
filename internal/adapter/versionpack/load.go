@@ -27,6 +27,7 @@ type Options struct {
 	Bundle string // path of the .gvpd file
 	// Layouts maps "component/damage" to the layout hash that the codec was written for in a protocol. nil skips the check.
 	Layouts   func(protocol int32) map[string]string
+	Added     Additions   // built-in entries registered by plugins before the worlds open
 	Datapacks []Datapack  // enabled datapacks besides the vanilla one, lowest priority first
 	Warn      func(error) // receives problems of datapacks that vanilla would only log; may be nil
 }
@@ -88,6 +89,9 @@ func open(o Options) (s *static, files *fileSet, err error) {
 	wg.Wait()
 	if err := errors.Join(err, bundleErr); err != nil {
 		return nil, nil, err
+	}
+	if err := o.Added.apply(s.data); err != nil {
+		return nil, nil, fmt.Errorf("registries of plugins: %w", err)
 	}
 	if err := files.addDocuments(s.documents); err != nil {
 		return nil, nil, fmt.Errorf("version pack %s: %w", o.Pack, err)

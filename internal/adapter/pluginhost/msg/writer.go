@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -21,7 +22,7 @@ const (
 
 // Table holds what item stacks and state ids are checked and translated with.
 type Table struct {
-	States, Items int
+	states, items atomic.Uint32
 	// Component turns the disk form of a component into the one of package item. Nil keeps the NBT value.
 	Component func(id registry.ID, disk any) any
 
@@ -30,7 +31,8 @@ type Table struct {
 }
 
 func NewTable(d *registry.Data) *Table {
-	t := &Table{States: len(d.States), Items: len(d.Items), ids: map[string]registry.ID{}}
+	t := &Table{ids: map[string]registry.ID{}}
+	t.Limits(d)
 	types := d.Reg[key.MC("data_component_type")]
 	if types == nil {
 		return t
@@ -42,6 +44,13 @@ func NewTable(d *registry.Data) *Table {
 		t.ids[string(k)] = registry.ID(i)
 	}
 	return t
+}
+
+// Limits publishes the validated sizes after bootstrap, before the plugins can access
+// a world. The session's main and asynchronous readers already share the same table.
+func (t *Table) Limits(d *registry.Data) {
+	t.states.Store(uint32(len(d.States)))
+	t.items.Store(uint32(len(d.Items)))
 }
 
 // Writer builds the payload of one message. A Writer with a grown buffer does not allocate.

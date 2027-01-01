@@ -8,6 +8,7 @@
 AxGraves=with
 BedWars1058=with
 BentoBox=with
+CraftEngine=with
 CrazyCrates=with
 DecentHolograms=with
 EzChestShop=with
@@ -18,6 +19,7 @@ GrimAC=with
 GSit=with
 InteractiveChat=with
 InvSeePlusPlus=with
+ModelEngine=with
 NBTAPI=with
 packetevents=with
 ProtocolLib=with

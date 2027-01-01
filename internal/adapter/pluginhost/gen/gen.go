@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xff2ff0994364b72c
+const Schema uint64 = 0xe0895999468183ae
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -518,16 +518,76 @@ func readFoundPack(args *msg.Reader) (v plugapi.FoundPack) {
 	return v
 }
 
+func writeAddedProperty(res *msg.Writer, v plugapi.AddedProperty) {
+	res.Str(v.Name)
+	writeList(res, v.Values, (*msg.Writer).Str)
+}
+
+func readAddedProperty(args *msg.Reader) (v plugapi.AddedProperty) {
+	v.Name = args.Str()
+	v.Values = readList(args, 4, (*msg.Reader).Str)
+	return v
+}
+
+func writeAddedState(res *msg.Writer, v plugapi.AddedState) {
+	res.State(v.Display)
+	res.F32(v.Hardness)
+	res.U8(v.Light)
+}
+
+func readAddedState(args *msg.Reader) (v plugapi.AddedState) {
+	v.Display = args.State()
+	v.Hardness = args.F32()
+	v.Light = args.U8()
+	return v
+}
+
+func writeAddedBlock(res *msg.Writer, v plugapi.AddedBlock) {
+	res.Str(v.Name)
+	res.U32(v.First)
+	res.U32(v.Usual)
+	writeList(res, v.Properties, writeAddedProperty)
+	writeList(res, v.States, writeAddedState)
+}
+
+func readAddedBlock(args *msg.Reader) (v plugapi.AddedBlock) {
+	v.Name = args.Str()
+	v.First = args.U32()
+	v.Usual = args.U32()
+	v.Properties = readList(args, 8, readAddedProperty)
+	v.States = readList(args, 9, readAddedState)
+	return v
+}
+
+func writeAddedItem(res *msg.Writer, v plugapi.AddedItem) {
+	res.Str(v.Name)
+	res.I32(v.Display)
+	res.I32(v.Block)
+	res.U8(v.Stack)
+}
+
+func readAddedItem(args *msg.Reader) (v plugapi.AddedItem) {
+	v.Name = args.Str()
+	v.Display = args.I32()
+	v.Block = args.I32()
+	v.Stack = args.U8()
+	return v
+}
+
 func writeDiscovery(res *msg.Writer, v plugapi.Discovery) {
 	writeList(res, v.Packs, writeFoundPack)
 	writeList(res, v.Gone, (*msg.Writer).Str)
 	res.Bool(v.Changes)
+	writeList(res, v.Blocks, writeAddedBlock)
+	writeList(res, v.Items, writeAddedItem)
 }
 
 func readDiscovery(args *msg.Reader) (v plugapi.Discovery) {
 	v.Packs = readList(args, 15, readFoundPack)
 	v.Gone = readList(args, 4, (*msg.Reader).Str)
 	v.Changes = args.Bool()
+	v.Blocks = readList(args, 20, readAddedBlock)
+	v.Items = readList(args, 13, readAddedItem)
 	return v
 }
 

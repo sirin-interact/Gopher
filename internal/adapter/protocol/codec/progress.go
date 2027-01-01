@@ -141,7 +141,7 @@ var formNames = [...]string{
 type recipeWriter struct {
 	*Encoder
 	stack writeStack
-	items int // how many there are
+	items *registry.Registry
 	forms [len(formNames)]int32
 
 	item, itemStack, composite, empty, fuel int32 // kinds of slots
@@ -156,7 +156,7 @@ func newRecipeWriter(e *Encoder, stack writeStack) *recipeWriter {
 		return int32(id)
 	}
 	w := &recipeWriter{
-		Encoder: e, stack: stack, items: len(e.codec.data.Reg[items].Keys),
+		Encoder: e, stack: stack, items: e.codec.data.Reg[items],
 		item: number(slotDisplays, "item"), itemStack: number(slotDisplays, "item_stack"), composite: number(slotDisplays, "composite"),
 		empty: number(slotDisplays, "empty"), fuel: number(slotDisplays, "any_fuel"),
 	}
@@ -193,10 +193,10 @@ func (w *recipeWriter) book(m *out.RecipeBook) {
 }
 
 func (w *recipeWriter) id(id registry.ID) {
-	if id < 0 || int(id) >= w.items {
+	if id < 0 || int(id) >= len(w.items.Keys) {
 		w.Fail(fmt.Errorf("there is no item %d", id))
 	}
-	w.VarInt(int32(id))
+	w.VarInt(int32(w.items.ClientID(id)))
 }
 
 // set writes a set of items that has no tag.

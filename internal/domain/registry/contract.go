@@ -32,6 +32,8 @@ type Registry struct {
 	Values []*nbt.Compound // nil for built-in registries; an entry is nil when it is not synced or not a compound
 	Wire   [][]byte        // network NBT by id, sent unchanged; nil for registries that are not synced
 	Custom []bool          // entries a datapack added or changed, unknown to clients; nil when there are none
+
+	Display []ID // vanilla entries for the server-only suffix of a built-in registry
 }
 
 type Property struct {
@@ -232,9 +234,12 @@ type Data struct {
 	Files        func(path string) ([]byte, bool) // as they were at first, see File
 	Dir          func(prefix string) []string     // sorted paths known to Files, see List
 	Altered      []string                         // sorted paths of the files that datapacks have brought, see Changed
-	StateBits    uint8
+	StateBits    uint8                            // width on the wire, independent of states added by plugins
 	BiomeBits    uint8
 	BiomeSize    int // entries per section: 64 or 4096
+
+	DisplayStates []uint16 // vanilla state for each state added by plugins, in order
+	DisplayStacks []uint8  // max stack size overrides for added items, zero if the display item agrees
 
 	fresh atomic.Pointer[Fresh]
 }

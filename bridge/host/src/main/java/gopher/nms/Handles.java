@@ -1,9 +1,11 @@
 package gopher.nms;
 
+import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.live.inventory.HostView;
-import gopher.live.Live;
 import gopher.live.player.HostPlayer;
+import gopher.live.world.HostBorder;
+import gopher.live.world.HostWorld;
 import gopher.value.item.HostStack;
 import gopher.value.persistent.DataContainer;
 import java.lang.invoke.MethodHandle;
@@ -22,6 +24,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
@@ -48,6 +51,18 @@ public final class Handles {
 
     public static Object anyServer() {
         return Internals.hollow().server();
+    }
+
+    /** Engines read the original tag files to see which block tags contain other tags. */
+    public static synchronized Object packs(Object server) {
+        Object packs = Official.get(server, "packRepository");
+        if (packs == null) {
+            packs = Official.callStatic(Official.type("server.packs.repository.ServerPacksSource"), "createVanillaTrustedRepository");
+            Official.call(packs, "reload");
+            Official.call(packs, "setSelected", List.of("vanilla"));
+            Official.set(server, "packRepository", packs);
+        }
+        return packs;
     }
 
     public static Object commands(Object server) {
@@ -78,6 +93,11 @@ public final class Handles {
 
     public static CommandMap commandMap(Object server) {
         return ((Server) server).getCommandMap();
+    }
+
+    /** Generated accessors can read CraftEntity.entity without ever calling getHandle. */
+    public static void attachEntity(HostEntity host, Object entity) {
+        Official.set(host, "entity", entity);
     }
 
     public static Object player(Object player) {
@@ -139,6 +159,7 @@ public final class Handles {
         }
         EntityAccess.forget(host);
         MobMinds.leave(handle);
+        LevelEntities.removed(handle, false);
         Newcomers.farewell(handle, "CHANGED_DIMENSION");
         host.official(null);
         return false;
@@ -254,6 +275,11 @@ public final class Handles {
         return new DataEntries((DataContainer) container, (Map<String, Object>) Official.get(dataTag(container), "tags"));
     }
 
+    public static void putData(Object container, String key, Object tag) {
+        DataContainer data = (DataContainer) container;
+        data.replaceAll(data.toNbt().with(key, Tags.fromTag(tag)));
+    }
+
     public static void putData(Object container, Object tag) {
         ((DataContainer) container).putAll(Bridges.fromTag(tag));
     }
@@ -290,6 +316,15 @@ public final class Handles {
 
     public static Object level(Object world) {
         return Internals.hollow().levels().of((World) world);
+    }
+
+    public static void attachBorder(Object border, Object world) {
+        ((HostBorder) border).attach((HostWorld) world);
+    }
+
+    public static WorldBorder borderOf(Object world) {
+        Object override = Official.get(world, "worldBorder");
+        return override instanceof WorldBorder border ? border : ((HostWorld) world).originalBorder();
     }
 
     public static Object worldOf(Object level) {

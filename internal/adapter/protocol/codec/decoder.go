@@ -128,7 +128,7 @@ func validKey(s string) bool { return key.Key(s).Valid() }
 // ID reads an entry that must exist in the registry.
 func (d *Decoder) ID(reg key.Key) registry.ID {
 	id := registry.ID(d.VarInt())
-	if r := d.codec.data.Reg[reg]; r == nil || id < 0 || int(id) >= len(r.Keys) {
+	if r := d.codec.data.Reg[reg]; r == nil || id < 0 || int(id) >= r.ClientCount() {
 		d.Fail(ErrID)
 		return 0
 	}

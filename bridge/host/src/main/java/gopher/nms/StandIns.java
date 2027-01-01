@@ -33,7 +33,6 @@ public final class StandIns {
     public static void fill(Object player, Object server, Object official) {
         HostPlayer host = (HostPlayer) player;
         set(host, "server", server);
-        set(host, "entity", official);
         Object profile = call(official, "getGameProfile");
         Live.players().describeAbsent(host, (int) call(official, "getId"), (UUID) call(profile, "id"), (String) call(profile, "name"));
         host.official(official);

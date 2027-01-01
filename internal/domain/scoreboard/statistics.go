@@ -9,8 +9,8 @@ import (
 
 const statisticTypes = "minecraft:stat_type"
 
-// counted names the registry whose entries a type of statistic counts.
-func counted(kind key.Key) key.Key {
+// Counted names the registry whose entries a type of statistic counts.
+func Counted(kind key.Key) key.Key {
 	switch kind {
 	case "minecraft:custom":
 		return "minecraft:custom_stat"
@@ -24,7 +24,7 @@ func counted(kind key.Key) key.Key {
 
 // StatisticOf returns the numbers of a statistic and of its type. ok is false for one that the version does not have.
 func StatisticOf(d *registry.Data, kind, name key.Key) (typeID, entry registry.ID, ok bool) {
-	typeID, entry = d.ID(statisticTypes, kind), d.ID(counted(kind), name)
+	typeID, entry = d.ID(statisticTypes, kind), d.ID(Counted(kind), name)
 	return typeID, entry, typeID != registry.None && entry != registry.None
 }
 
@@ -47,7 +47,7 @@ func Names(d *registry.Data) (names []string) {
 		return names
 	}
 	for _, kind := range types.Keys {
-		r := d.Reg[counted(kind)]
+		r := d.Reg[Counted(kind)]
 		if r == nil {
 			continue
 		}

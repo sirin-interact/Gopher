@@ -24,8 +24,13 @@ public abstract class HostBorder implements WorldBorder {
 
     static HostBorder of(HostWorld world) {
         HostBorder border = HostContext.current().synthesizer().create(CLASS);
-        border.world = world;
+        border.attach(world);
         return border;
+    }
+
+    /** A plugin can provide its own subclass of the border of a world. */
+    public final void attach(HostWorld world) {
+        this.world = world;
     }
 
     /** A border that belongs to no world until it is given to a player. */

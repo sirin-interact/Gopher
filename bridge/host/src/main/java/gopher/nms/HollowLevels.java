@@ -9,10 +9,12 @@ import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
 import gopher.live.Live;
+import gopher.live.LiveUnsafe;
 import gopher.live.world.HostWorld;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.AbstractList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,7 +60,7 @@ final class HollowLevels {
     HollowLevels(OfficialData data, Object server, Object store) {
         for (String owner : List.of("world.entity.Entity", "world.level.Level", "server.level.ServerLevel", "server.MinecraftServer")) {
             if (Official.hasField(type(owner), "ENTITY_COUNTER")) {
-                ((AtomicInteger) constant(type(owner), "ENTITY_COUNTER")).set(FIRST_ENTITY);
+                LiveUnsafe.entityCounter((AtomicInteger) constant(type(owner), "ENTITY_COUNTER"));
             }
         }
         this.data = data;
@@ -127,6 +129,7 @@ final class HollowLevels {
         Object levelData = Stand.in(type("world.level.storage.ServerLevelData"), Map.of("getLevelName", world.getName(),
                 "getGameTime", time, "getDifficulty", hardness, "getRespawnData", spawn));
         set(level, "server", server);
+        set(level, "capturedBlockStates", new LinkedHashMap<>());
         set(level, "thread", Official.get(server, "serverThread"));
         set(level, "registryAccess", data.access);
         set(level, "dimension", dimensionKey(world.key()));
@@ -167,6 +170,8 @@ final class HollowLevels {
         set(level, "entityManager", Newcomers.manager(level));
         set(level, "waypointManager", create(type("server.waypoints.ServerWaypointManager")));
         addBiomes(level, world);
+        set(world, "worldBorder", world.getWorldBorder());
+        set(world, "world", level);
         return level;
     }
 

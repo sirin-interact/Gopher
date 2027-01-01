@@ -13,6 +13,7 @@ import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
+import gopher.live.entity.HostMob;
 import gopher.live.world.Effects;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
@@ -387,6 +388,9 @@ final class EntityEvents {
         Entity target = Wire.entity(e.target());
         EntityTargetEvent.TargetReason reason = Enums.named(
                 EntityTargetEvent.TargetReason.class, e.reason(), EntityTargetEvent.TargetReason.UNKNOWN);
+        if (entity instanceof HostMob mob) {
+            reason = mob.targetReason(reason);
+        }
         EntityTargetEvent event = target == null || target instanceof LivingEntity
                 ? new EntityTargetLivingEntityEvent(entity, (LivingEntity) target, reason)
                 : new EntityTargetEvent(entity, target, reason);

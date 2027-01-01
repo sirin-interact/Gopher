@@ -3,6 +3,9 @@ package gopher.value.block;
 import gopher.boot.launch.ApiLoader;
 import gopher.boot.pack.Pack;
 import gopher.boot.pack.PackTables;
+import gopher.gen.AddedBlock;
+import gopher.gen.AddedItem;
+import gopher.gen.AddedProperty;
 import gopher.relink.LegacyMaterials;
 import gopher.value.ApiSignatures;
 import gopher.value.Columns;
@@ -78,6 +81,73 @@ public final class BlockKinds {
         }
     }
 
+    /** Preserve the identity of types already handed to plugins. New types share the material lookup. */
+    public BlockKinds(BlockKinds base, List<AddedBlock> extra, List<AddedItem> newItems) {
+        loader = base.loader;
+        vocabulary = base.vocabulary;
+        dataTypes = base.dataTypes;
+        int vanilla = base.byId.length;
+        int count = vanilla + extra.size();
+        int stateCount = base.stateCount();
+        for (AddedBlock block : extra) {
+            if (block.first() != stateCount || block.states().isEmpty() || block.states().size() > 65536 - stateCount
+                    || block.usual() < stateCount || block.usual() >= stateCount + block.states().size()) {
+                throw new IllegalArgumentException("Invalid state range for " + block.name());
+            }
+            stateCount += block.states().size();
+        }
+        byId = Arrays.copyOf(base.byId, count);
+        byName.putAll(base.byName);
+        System.arraycopy(base.byMaterial, 0, byMaterial, 0, byMaterial.length);
+        kindOfState = Arrays.copyOf(base.kindOfState, stateCount);
+        states = new StateTable(base.states, stateCount);
+        blastResistances = Arrays.copyOf(base.blastResistances, count);
+        frictions = Arrays.copyOf(base.frictions, count);
+        igniteOdds = Arrays.copyOf(base.igniteOdds, count);
+        collisions = Arrays.copyOf(base.collisions, count);
+        items = Arrays.copyOf(base.items, count);
+        translations = Arrays.copyOf(base.translations, count);
+        classes = Arrays.copyOf(base.classes, count);
+        for (int i = 0; i < extra.size(); i++) {
+            AddedBlock block = extra.get(i);
+            int id = vanilla + i;
+            BlockKind kind = new BlockKind(this, id, block.name(), block.first(), block.states().size(),
+                    block.usual(), properties(block));
+            BlockKind displayed = base.ofState(block.states().get(block.usual() - block.first()).display());
+            kind.material(displayed.material());
+            byId[id] = kind;
+            byName.put(kind.name(), kind);
+            Arrays.fill(kindOfState, block.first(), block.first() + block.states().size(), (char) id);
+            blastResistances[id] = blastResistances[displayed.id()];
+            frictions[id] = frictions[displayed.id()];
+            collisions[id] = collisions[displayed.id()];
+            translations[id] = translations[displayed.id()];
+            classes[id] = new String[] {"Block"};
+            states.add(block, base.stateCount());
+        }
+        int item = vocabulary.names("item").size() - newItems.size();
+        for (AddedItem added : newItems) {
+            if (added.block() >= vanilla && items[added.block()] == 0) {
+                items[added.block()] = item;
+            }
+            item++;
+        }
+    }
+
+    private static BlockKind.Property[] properties(AddedBlock block) {
+        BlockKind.Property[] result = new BlockKind.Property[block.properties().size()];
+        int stride = 1;
+        for (int i = result.length - 1; i >= 0; i--) {
+            AddedProperty property = block.properties().get(i);
+            result[i] = new BlockKind.Property(property.name(), property.values(), stride);
+            stride = Math.multiplyExact(stride, property.values().size());
+        }
+        if (stride != block.states().size()) {
+            throw new IllegalArgumentException("Properties do not match the states of " + block.name());
+        }
+        return result;
+    }
+
     /** The last property changes fastest. */
     private static BlockKind.Property[] properties(int[] ids, String[] names, String[][] values) {
         BlockKind.Property[] properties = new BlockKind.Property[ids.length];
@@ -132,7 +202,7 @@ public final class BlockKinds {
         if (types == null) {
             dataTypes = types = ApiSignatures.typeArguments(loader, "org.bukkit.block.BlockType");
         }
-        String type = types.get(name.substring(name.indexOf(':') + 1));
+        String type = name.startsWith("minecraft:") ? types.get(name.substring("minecraft:".length())) : null;
         try {
             return type == null ? BlockData.class : Class.forName(type, false, loader).asSubclass(BlockData.class);
         } catch (ClassNotFoundException e) {

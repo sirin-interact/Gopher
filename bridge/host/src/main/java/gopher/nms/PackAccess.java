@@ -6,12 +6,17 @@ import static gopher.nms.Official.get;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import com.google.common.collect.MapMaker;
 import gopher.live.inventory.HostView;
 import gopher.live.inventory.LocalInventory;
 import gopher.live.player.HostPlayer;
 import java.util.AbstractList;
 import java.util.List;
+import java.util.Map;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -27,7 +32,40 @@ public final class PackAccess {
             EquipmentSlot.HEAD, EquipmentSlot.OFF_HAND, EquipmentSlot.BODY, EquipmentSlot.SADDLE);
     private static final List<String> ARMOR = List.of("FEET", "LEGS", "CHEST", "HEAD");
 
+    /** A container is an interface. Only containers changed by plugins need storage here. */
+    private static final Map<Object, Integer> LIMITS = new MapMaker().weakKeys().makeMap();
+
     private PackAccess() {}
+
+    public static int maximum(Object container) {
+        Integer size = LIMITS.isEmpty() ? null : LIMITS.get(container);
+        return size == null ? (int) call(container, Grafts.REPLACED + "getMaxStackSize") : size;
+    }
+
+    public static void maximum(Object container, int size) {
+        if (size < 1) {
+            throw new IllegalArgumentException("A stack needs at least one slot");
+        }
+        LIMITS.put(container, size);
+        if (type("world.entity.player.Inventory").isInstance(container)) {
+            HostPlayer who = owner(container);
+            if (who != null) {
+                who.getInventory().setMaxStackSize(size);
+            }
+        }
+    }
+
+    public static Location location(Object container) {
+        if (type("world.level.block.entity.BlockEntity").isInstance(container)) {
+            return get(container, "lentBlock") instanceof Block block ? block.getLocation() : null;
+        }
+        if (type("world.entity.player.Inventory").isInstance(container)) {
+            HostPlayer who = owner(container);
+            return who == null ? null : who.getLocation();
+        }
+        return type("world.entity.Entity").isInstance(container) && Handles.entityOf(container) instanceof Entity entity
+                ? entity.getLocation() : null;
+    }
 
     static void connect(Object official, HostPlayer player) {
         Object pack = get(official, "inventory");

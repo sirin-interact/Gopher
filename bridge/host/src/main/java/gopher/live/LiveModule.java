@@ -220,7 +220,9 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void worldAdded(WorldInfo info) {
-        Terrains.added(Live.worlds().add(info));
+        HostWorld world = Live.worlds().add(info);
+        Internals.worldAdded(world);
+        Terrains.added(world);
     }
 
     @Override

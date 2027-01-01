@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -33,6 +34,12 @@ type Codec struct {
 	warn  func(error)
 
 	items, types *registry.Registry // those of items and their components, which every slot needs
+	stackSize    registry.ID
+
+	// Events and statistics carry untyped numbers. Resolve their meanings once.
+	fallingBlock           registry.ID
+	destroy, particlesOnly registry.LevelEvent
+	counted                []*registry.Registry
 
 	out        map[reflect.Type]boundOut
 	in         []boundIn
@@ -67,6 +74,21 @@ const chunkPacket = "level_chunk_with_light"
 func New(c Config) (*Codec, error) {
 	d, t := c.Data, c.Table
 	x := &Codec{data: d, views: c.Views, warn: c.Warn, items: d.Reg[items], types: d.Reg[componentTypes], chunk: chunkLayoutOf(d), out: map[reflect.Type]boundOut{}}
+	x.stackSize = d.ID(componentTypes, "minecraft:max_stack_size")
+	x.fallingBlock = registry.None
+	if len(d.DisplayStates) != 0 {
+		x.fallingBlock = d.ID(entityTypes, "minecraft:falling_block")
+		x.destroy = d.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"]
+		x.particlesOnly = d.LevelEvents["PARTICLES_DESTROY_BLOCK"]
+	}
+	if len(d.DisplayStates) != 0 || x.items != nil && len(x.items.Display) != 0 {
+		if kinds := d.Reg["minecraft:stat_type"]; kinds != nil {
+			x.counted = make([]*registry.Registry, len(kinds.Keys))
+			for i, kind := range kinds.Keys {
+				x.counted[i] = d.Reg[scoreboard.Counted(kind)]
+			}
+		}
+	}
 	x.encoders.New = func() any { return &Encoder{codec: x} }
 	x.decoders.New = func() any { return &Decoder{codec: x} }
 	if x.warn == nil {

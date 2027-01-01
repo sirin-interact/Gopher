@@ -8,7 +8,9 @@ import static gopher.nms.Official.hasField;
 import static gopher.nms.Official.type;
 
 import java.io.PrintStream;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
@@ -18,6 +20,8 @@ final class OfficialData {
     final Object access;
     /** The same as a LayeredRegistryAccess. */
     final Object layers;
+
+    private final int initializers;
 
     @SuppressWarnings("unchecked")
     OfficialData() {
@@ -45,8 +49,43 @@ final class OfficialData {
         tags.forEach(tag -> call(tag, "apply"));
         Class<?> builtIn = type("core.registries.BuiltInRegistries");
         if (hasField(builtIn, "DATA_COMPONENT_INITIALIZERS")) {
-            List<Object> components = (List<Object>) call(constant(builtIn, "DATA_COMPONENT_INITIALIZERS"), "build", access);
+            Object defaults = constant(builtIn, "DATA_COMPONENT_INITIALIZERS");
+            List<Object> components = (List<Object>) call(defaults, "build", access);
             components.forEach(component -> call(component, "apply"));
+            initializers = ((List<?>) Official.get(defaults, "initializers")).size();
+        } else {
+            initializers = -1;
+        }
+    }
+
+    /** Since 26.1 items defer their components until the registries are ready. Run only
+     * the new initializers, without replacing vanilla defaults or a plugin's own binding. */
+    void bindItems(Object items, int first, int count) {
+        if (initializers < 0 || first == count) {
+            return;
+        }
+        Set<Object> pending = new HashSet<>();
+        for (int id = first; id < count; id++) {
+            Object holder = call(call(items, "byId", id), "builtInRegistryHolder");
+            if (!(boolean) call(holder, "areComponentsBound")) {
+                pending.add(call(holder, "key"));
+            }
+        }
+        if (pending.isEmpty()) {
+            return;
+        }
+        Object defaults = constant(type("core.registries.BuiltInRegistries"), "DATA_COMPONENT_INITIALIZERS");
+        List<?> entries = (List<?>) Official.get(defaults, "initializers");
+        Object added = create(defaults.getClass());
+        for (int i = initializers; i < entries.size(); i++) {
+            Object entry = entries.get(i);
+            Object key = call(entry, "key");
+            if (pending.contains(key)) {
+                call(added, "add", key, call(entry, "initializer"));
+            }
+        }
+        for (Object group : (List<?>) call(added, "build", access)) {
+            call(group, "apply");
         }
     }
 

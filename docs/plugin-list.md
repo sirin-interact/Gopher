@@ -1,13 +1,13 @@
 # Plugins that we tried
 
-343 plugins so far. Bots used each of them for what it is mainly for, on every version of Minecraft that we support and that the plugin has a release for: about 330 on 1.21.11, 270 on 26.1.2 and on 26.2, 225 on 26.3 and 160 on 26.4.1. Where something looked wrong we tried the same on Paper. On each version we also ran 27 to 47 of them together, in three different sets, and started the server again with all their data.
+344 plugins so far. Unless a row specifies a narrower test, bots exercised the main features on each supported version of Minecraft with a plugin release. We tried about 330 on 1.21.11, 270 on 26.1.2 and on 26.2, 225 on 26.3 and 160 on 26.4.1. Where something looked wrong we also tested on Paper when available. On each version we also ran 27 to 47 of them together, in three different sets, and started the server again with all their data.
 
 | | |
 |---|---:|
 | [Work](#work) | 288 |
-| [Work in part](#work-in-part) | 15 |
+| [Work in part](#work-in-part) | 17 |
 | [Start, but we could not see them work](#start-but-we-could-not-see-them-work) | 13 |
-| [Do not work](#do-not-work) | 27 |
+| [Do not work](#do-not-work) | 26 |
 
 A plugin that is not here has not been tried. When it loads, the log names what it uses and Gopher does not have. If yours misbehaves, open an issue with its name and version.
 
@@ -47,6 +47,7 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 
 | Plugin | |
 |---|---|
+| CraftEngine | Version 26.12.3 registered 2,000 blocks and loaded 48 recipes on all five versions. A bot placed a chessboard that survived a restart. We disabled pack delivery for the bot. The engine used timed chunk caching. |
 | CrateReloaded | Only on 1.21.11 |
 | DeluxeHub | Scoreboard and swear filter fail by a mistake of the plugin, on Paper too |
 | DupePlus | Does not start on 26.4.1, on Paper too, because its command library looks for a class that is gone |
@@ -54,6 +55,7 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 | FoxAddition | Works on 1.21.11, does not recognise 26.1.2 |
 | Inventory Rollback Plus | Works up to 26.3, does not recognise 26.4.1, on Paper too |
 | LagFixer | Slowing down the AI of mobs has no effect |
+| ModelEngine | R4.1.1 generated a resource pack and showed a summoned model to an offline bot on 1.21.11, 26.1.2, 26.2 and 26.3 with eager skin generation off. The plugin rejects 26.4.1. |
 | NoChatReports | Works on 26.1.2 to 26.3. It misreads 1.21.11 and does not know 26.4.1 |
 | PurpurExtras | What needs Purpur is off |
 | SetSpawn | Version 3.1 works. Version 3.2 needs Java 26 |
@@ -90,7 +92,6 @@ These run without errors, but the bots lacked something to try what they are for
 | AtomShulkers | Made for 1.20.4 only, on Paper too |
 | BedWars1058 | Made for versions up to 1.21.4, on Paper too |
 | CommandAPI | This download is for Spigot only. Plugins that bring CommandAPI along work |
-| CraftEngine | Puts blocks into the registries of the original server |
 | Denizen | Calls a constructor that its chat library does not have, on Paper too |
 | EpicGuard | Its command library is too old for 1.21.11 |
 | EzChestShop | Made for versions up to 1.20.4, on Paper too |

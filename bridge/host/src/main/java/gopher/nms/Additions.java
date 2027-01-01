@@ -9,6 +9,7 @@ import static gopher.nms.Official.named;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import com.google.common.collect.Multimap;
 import com.google.gson.JsonElement;
 import gopher.live.LiveServer;
 import gopher.live.player.HostOfflinePlayer;
@@ -78,7 +79,14 @@ public final class Additions {
     }
 
     public static Object ingredientOf(List<?> stacks) {
-        return callStatic(type("world.item.crafting.Ingredient"), "of", stacks.stream().map(stack -> call(stack, "getItem")));
+        // Display stacks may contain empty slots. They cannot be ingredients.
+        List<?> items = stacks.stream().filter(stack -> stack != null && !(boolean) call(stack, "isEmpty"))
+                .map(stack -> call(stack, "getItem")).distinct().toList();
+        return items.isEmpty() ? null : callStatic(type("world.item.crafting.Ingredient"), "of", items.stream());
+    }
+
+    public static void reloadRecipes(Object players) {
+        Bukkit.getServer().updateRecipes();
     }
 
     /** Recipes of the game come to the core and to other plugins as recipes of the API. */
@@ -87,6 +95,32 @@ public final class Additions {
         String codec = Official.hasField(recipes, "DIRECT_CODEC") ? "DIRECT_CODEC" : "CODEC";
         JsonElement form = Bridges.toJson(constant(recipes, codec), call(holder, "value"));
         ((LiveServer) Bukkit.getServer()).addRecipe(Constants.keyOfRecipe(holder), form.getAsJsonObject());
+    }
+
+    /** A detached map is also used to prepare a batch of recipes before registration. */
+    @SuppressWarnings("unchecked")
+    public static void addToMap(Object map, Object holder) {
+        Map<Object, Object> byKey = (Map<Object, Object>) get(map, "byKey");
+        Object id = call(holder, "id");
+        if (byKey.containsKey(id)) {
+            throw new IllegalStateException("Duplicate recipe " + id);
+        }
+        Multimap<Object, Object> byType = (Multimap<Object, Object>) get(map, "byType");
+        byType.put(call(call(holder, "value"), "getType"), holder);
+        byKey.put(id, holder);
+    }
+
+    public static boolean removeFromMap(Object map, Object key) {
+        Object holder = ((Map<?, ?>) get(map, "byKey")).remove(key);
+        if (holder == null) {
+            return false;
+        }
+        ((Multimap<?, ?>) get(map, "byType")).remove(call(call(holder, "value"), "getType"), holder);
+        return true;
+    }
+
+    public static boolean removeRecipe(Object manager, Object key) {
+        return Bukkit.removeRecipe(Bridges.fromOfficialNamespacedKey(call(key, "identifier")));
     }
 
     public static Object fertilize(Object use) {
@@ -292,6 +326,10 @@ public final class Additions {
     }
 
     // ---- threads ----
+
+    public static boolean stopping(Object server) {
+        return Bukkit.isStopping();
+    }
 
     public static boolean isServerThread() {
         return Bukkit.isPrimaryThread();

@@ -7,6 +7,7 @@ import gopher.gen.Why;
 import gopher.live.Live;
 import gopher.live.LiveServer;
 import gopher.live.player.HostPlayer;
+import gopher.nms.LevelEntities;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -133,10 +134,15 @@ public final class Entities {
         if (entity instanceof HostLiving living) {
             living.ended(health, maxHealth);
         }
+        boolean destroyed = why == Why.KILLED || why == Why.DISCARDED;
         if (entity != null) {
             entity.gone(last, why);
+            Object handle = entity.official();
+            if (handle != null) {
+                LevelEntities.removed(handle, destroyed);
+            }
         }
-        if (why == Why.KILLED || why == Why.DISCARDED) {
+        if (destroyed) {
             Live.metadata().forget(last.uuid());
         }
         for (Player player : Live.players().online()) {

@@ -7,13 +7,17 @@ import static gopher.nms.Official.get;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.world.HostChunk;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Sections;
 import gopher.value.Values;
+import gopher.value.nbt.Compound;
+import gopher.value.persistent.DataContainer;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.util.BitSet;
@@ -82,13 +86,22 @@ public final class LevelChunks {
         if (known == null) {
             Object made = create(CHUNK, Internals.hollow().levels().of(world), create(type("world.level.ChunkPos"), x, z));
             set(made, "lentWorld", world);
-            set(made, "locX", x);
-            set(made, "locZ", z);
+            place(made, world, x, z);
             set(made, "isLightCorrect", true);
             known = world instanceof HostWorld open && open.isOpen() ? CHUNKS.asMap().putIfAbsent(spot, made) : null;
             known = known == null ? made : known;
         }
         return known;
+    }
+
+    static void place(Object chunk, World world, int x, int z) {
+        set(chunk, "locX", x);
+        set(chunk, "locZ", z);
+        // Plugins read the field directly. Borrow the shared container only on first access,
+        // so a plugin looking at sections does not have to fetch chunk data from the core.
+        var data = Suppliers.memoize(() -> (DataContainer) world.getChunkAt(x, z).getPersistentDataContainer());
+        set(chunk, "persistentDataContainer", DataContainer.of(Compound.EMPTY)
+                .follow(() -> data.get().toNbt()).onChange(entries -> data.get().replaceAll(entries)));
     }
 
     private static World worldOf(Object chunks) {
@@ -125,6 +138,11 @@ public final class LevelChunks {
         Class<?> result = type("server.level.ChunkResult");
         return ready.thenApply(there -> there == null ? Official.callStatic(result, "error", "Unloaded chunk")
                 : Official.callStatic(result, "of", at(world, x, z)));
+    }
+
+    public static void wrap(Object chunk, Object levelChunk) {
+        HostWorld world = (HostWorld) LevelAccess.world(get(levelChunk, "level"));
+        ((HostChunk) chunk).at(world, baseX(levelChunk) >> 4, baseZ(levelChunk) >> 4);
     }
 
     public static Object of(Object chunk, Object status) {

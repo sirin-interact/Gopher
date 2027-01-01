@@ -15,6 +15,8 @@ import java.util.Map;
 public final class Payloads {
     private static final String CONTENT = "data";
     private static final int LONGEST_QUERY = 1 << 20;
+    private static final int MAX_DEPTH = 64; // as in the core item codec
+    private static final ThreadLocal<int[]> DEPTH = ThreadLocal.withInitial(() -> new int[1]);
 
     private Payloads() {}
 
@@ -32,6 +34,26 @@ public final class Payloads {
             return null;
         };
         return Stand.in(type("network.codec.StreamCodec"), Map.of("decode", decode, "encode", encode));
+    }
+
+    /** Recursive item codecs can enter another wrapped codec on the same thread. */
+    public static Object trackDepth(Object codec) {
+        Stand.Reply decode = arguments -> nested(codec, arguments, true);
+        Stand.Reply encode = arguments -> nested(codec, arguments, false);
+        return Stand.in(type("network.codec.StreamCodec"), Map.of("decode", decode, "encode", encode));
+    }
+
+    private static Object nested(Object codec, Object[] arguments, boolean reading) {
+        int[] depth = DEPTH.get();
+        if (depth[0] >= MAX_DEPTH) {
+            throw new IllegalArgumentException("Item nesting exceeds " + MAX_DEPTH);
+        }
+        depth[0]++;
+        try {
+            return Official.call(codec, reading ? "decode" : "encode", arguments);
+        } finally {
+            depth[0]--;
+        }
     }
 
     public static Object question(Object id, Object from) {

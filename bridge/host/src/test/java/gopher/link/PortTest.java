@@ -77,7 +77,7 @@ class PortTest {
 
         @Override
         public Discovery discover(List<PackInfo> known) {
-            return new Discovery(List.of(), List.of(), false);
+            return new Discovery(List.of(), List.of(), false, List.of(), List.of());
         }
 
         @Override

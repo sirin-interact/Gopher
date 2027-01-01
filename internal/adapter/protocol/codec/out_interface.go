@@ -367,7 +367,11 @@ func statistics(e *Encoder, m *out.Statistics) {
 	e.VarInt(int32(len(m.Values)))
 	for _, s := range m.Values {
 		e.ID("minecraft:stat_type", s.Kind)
-		e.VarInt(int32(s.Entry))
+		entry := s.Entry
+		if regs := e.codec.counted; uint(s.Kind) < uint(len(regs)) && regs[s.Kind] != nil {
+			entry = regs[s.Kind].ClientID(entry)
+		}
+		e.VarInt(int32(entry))
 		e.VarInt(s.Value)
 	}
 }

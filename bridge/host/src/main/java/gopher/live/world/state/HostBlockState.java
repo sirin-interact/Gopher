@@ -7,6 +7,7 @@ import gopher.live.inventory.LocalInventory;
 import gopher.live.world.HostWorld;
 import gopher.live.world.OldData;
 import gopher.value.block.BlockNumbers;
+import gopher.value.block.HostBlockData;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
@@ -43,6 +44,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     /** The type of that block entity. */
     private String kind;
     private boolean snapshot = true;
+    private int flags = 3;
     /** When the world was asked last for what is inside. */
     private long moment;
     /** The number of the inventory that the block had then, or 0. */
@@ -335,6 +337,15 @@ public abstract class HostBlockState implements BlockState, Fields {
         return update(force, true);
     }
 
+    /** The flags passed to setBlock when a plugin captured this placement. */
+    public final int getFlags() {
+        return flags;
+    }
+
+    public final void placementFlags(int flags) {
+        this.flags = flags;
+    }
+
     /** Fails when somebody has put another block there, unless forced. */
     @Override
     public boolean update(boolean force, boolean physics) {
@@ -342,7 +353,7 @@ public abstract class HostBlockState implements BlockState, Fields {
             return true;
         }
         BlockData now = block.getBlockData();
-        if (now.getMaterial() != getType() && !force) {
+        if (!force && !((HostBlockData) now).sameKind(data)) {
             return false;
         }
         boolean gone = !snapshot && !replaced && kind != null && !kind.equals(BlockStates.entityOf(now));

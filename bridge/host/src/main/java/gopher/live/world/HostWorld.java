@@ -1203,29 +1203,41 @@ public abstract class HostWorld implements World {
 
     @Override
     public WorldBorder getWorldBorder() {
+        return originalBorder();
+    }
+
+    public final WorldBorder originalBorder() {
         return border;
     }
 
     // ---- sounds and effects ----
 
+    /** Engines may supply just the coordinates to World.playSound. Preserve the caller's location. */
+    private Location soundPosition(Location at) {
+        if (at == null || at.getWorld() != null) {
+            return at;
+        }
+        return new Location(this, at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
+    }
+
     @Override
     public void playSound(Location at, Sound sound, SoundCategory category, float volume, float pitch) {
-        Effects.sound(at, Effects.nameOf(sound), category, volume, pitch, null, Effects.EVERYBODY);
+        Effects.sound(soundPosition(at), Effects.nameOf(sound), category, volume, pitch, null, Effects.EVERYBODY);
     }
 
     @Override
     public void playSound(Location at, String sound, SoundCategory category, float volume, float pitch) {
-        Effects.sound(at, sound, category, volume, pitch, null, Effects.EVERYBODY);
+        Effects.sound(soundPosition(at), sound, category, volume, pitch, null, Effects.EVERYBODY);
     }
 
     @Override
     public void playSound(Location at, Sound sound, SoundCategory category, float volume, float pitch, long seed) {
-        Effects.sound(at, Effects.nameOf(sound), category, volume, pitch, seed, Effects.EVERYBODY);
+        Effects.sound(soundPosition(at), Effects.nameOf(sound), category, volume, pitch, seed, Effects.EVERYBODY);
     }
 
     @Override
     public void playSound(Location at, String sound, SoundCategory category, float volume, float pitch, long seed) {
-        Effects.sound(at, sound, category, volume, pitch, seed, Effects.EVERYBODY);
+        Effects.sound(soundPosition(at), sound, category, volume, pitch, seed, Effects.EVERYBODY);
     }
 
     @Override
