@@ -66,7 +66,14 @@ type Code struct {
 	MaxStack, MaxLocals uint16
 	Bytes               []byte
 	Handlers            []Handler
-	Lines               []Line // in the order of the file
+	Lines               []Line     // in the order of the file
+	Locals              []LocalVar // in the order of the file
+}
+
+// LocalVar is a row of the LocalVariableTable: a name for a slot between Start and Start+Length.
+type LocalVar struct {
+	Start, Length, Slot uint16
+	Name                string
 }
 
 // Handler is a row of the exception table. Type 0 catches everything.
@@ -313,11 +320,18 @@ func (r *reader) code(p Pool) *Code {
 		c.Handlers = append(c.Handlers, h)
 	}
 	r.attributes(p, func(name string, a *reader) {
-		if name != "LineNumberTable" {
-			return
-		}
-		for k := a.u2(); k > 0 && a.err == nil; k-- {
-			c.Lines = append(c.Lines, Line{a.u2(), a.u2()})
+		switch name {
+		case "LineNumberTable":
+			for k := a.u2(); k > 0 && a.err == nil; k-- {
+				c.Lines = append(c.Lines, Line{a.u2(), a.u2()})
+			}
+		case "LocalVariableTable":
+			for k := a.u2(); k > 0 && a.err == nil; k-- {
+				start, length, name := a.u2(), a.u2(), a.u2()
+				a.u2()         // the descriptor index
+				slot := a.u2() // the local variable index
+				c.Locals = append(c.Locals, LocalVar{start, length, slot, p.Utf8(name)})
+			}
 		}
 	})
 	return c

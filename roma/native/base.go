@@ -122,7 +122,7 @@ func registerBase(m *vm.VM) {
 		"java/util/TimeZone.getSystemGMTOffsetID()Ljava/lang/String;": func(t *vm.Thread, _ vm.Args) uint64 {
 			return uint64(t.NewString("GMT" + time.Now().Format("-07:00")))
 		},
-		"java/lang/NullPointerException.getExtendedNPEMessage()Ljava/lang/String;": zero,
+		"java/lang/NullPointerException.getExtendedNPEMessage()Ljava/lang/String;": extendedNPEMessage,
 
 		"java/lang/ref/Reference.get0()Ljava/lang/Object;":                                   func(t *vm.Thread, a vm.Args) uint64 { return uint64(t.VM.GetReferent(a.Ref(0))) },
 		"java/lang/ref/Reference.clear0()V":                                                  clearReference,
@@ -162,6 +162,24 @@ func registerBase(m *vm.VM) {
 	} {
 		m.Register(n, f)
 	}
+}
+
+// extendedNPEMessage is what NullPointerException asks the JVM for: the message of the instruction where the exception
+// was thrown. It is null when the program made the exception itself, for then the first frame is the new of it.
+func extendedNPEMessage(t *vm.Thread, a vm.Args) uint64 {
+	b := t.VM.Ref(a.Ref(0), t.VM.Well.ThrowableBacktrace)
+	if b == 0 {
+		return 0
+	}
+	l := unpack(t.VM, b)
+	if len(l) == 0 {
+		return 0
+	}
+	msg := vm.NullMessage(l[0].m, l[0].m.Bytecode(l[0].pc))
+	if msg == "" {
+		return 0
+	}
+	return uint64(t.NewString(msg))
 }
 
 func unsupported(t *vm.Thread, _ vm.Args) uint64 {

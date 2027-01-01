@@ -112,6 +112,98 @@ func TestMUTF8(t *testing.T) {
 	}
 }
 
+func TestLocalVariableTable(t *testing.T) {
+	// A small class with one method whose Code has a LineNumberTable and a LocalVariableTable.
+	var b []byte
+	u1 := func(v int) { b = append(b, byte(v)) }
+	u2 := func(v int) { b = append(b, byte(v>>8), byte(v)) }
+	u4 := func(v int) { b = append(b, byte(v>>24), byte(v>>16), byte(v>>8), byte(v)) }
+	u2(0xcafe)
+	u2(0xbabe)
+	u2(0)  // minor
+	u2(52) // major
+	u2(11) // pool count, entry 0 is unused
+	u1(1)  // 1: Utf8 "T"
+	u2(1)
+	u1('T')
+	u1(7) // 2: Class T
+	u2(1)
+	u1(1) // 3: Utf8 "java/lang/Object"
+	u2(16)
+	b = append(b, "java/lang/Object"...)
+	u1(7) // 4: Class Object
+	u2(3)
+	u1(1) // 5: Utf8 "<init>"
+	u2(6)
+	b = append(b, "<init>"...)
+	u1(1) // 6: Utf8 "()V"
+	u2(3)
+	b = append(b, "()V"...)
+	u1(1) // 7: Utf8 "Code"
+	u2(4)
+	b = append(b, "Code"...)
+	u1(1) // 8: Utf8 "LineNumberTable"
+	u2(15)
+	b = append(b, "LineNumberTable"...)
+	u1(1) // 9: Utf8 "LocalVariableTable"
+	u2(18)
+	b = append(b, "LocalVariableTable"...)
+	u1(1) // 10: Utf8 "s"
+	u2(1)
+	b = append(b, "s"...)
+	u2(0x0021) // access
+	u2(2)      // this
+	u2(4)      // super
+	u2(0)      // interfaces
+	u2(0)      // fields
+	u2(1)      // methods
+	u2(1)      // access
+	u2(5)      // name
+	u2(6)      // descriptor
+	u2(1)      // one attribute
+	u2(7)      // Code
+	code := []byte{}
+	c2 := func(v int) { code = append(code, byte(v>>8), byte(v)) }
+	c4 := func(v int) { code = append(code, byte(v>>24), byte(v>>16), byte(v>>8), byte(v)) }
+	c2(1)                     // max stack
+	c2(1)                     // max locals
+	c4(1)                     // code length
+	code = append(code, 0xb1) // return
+	c2(0)                     // no handlers
+	c2(2)                     // two attributes
+	c2(8)                     // LineNumberTable
+	c4(6)
+	c2(1)
+	c2(0)
+	c2(1)
+	c2(9) // LocalVariableTable
+	c4(12)
+	c2(1)
+	c2(0) // start pc
+	c2(1) // length
+	c2(10)
+	c2(6)
+	c2(0) // slot
+	u4(len(code))
+	b = append(b, code...)
+	u2(0) // class attributes
+
+	f, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Methods) != 1 || f.Methods[0].Code == nil {
+		t.Fatal("no method")
+	}
+	want := []LocalVar{{Start: 0, Length: 1, Slot: 0, Name: "s"}}
+	if !slices.Equal(f.Methods[0].Code.Locals, want) {
+		t.Errorf("Locals = %v, want %v", f.Methods[0].Code.Locals, want)
+	}
+	if want := []Line{{PC: 0, Line: 1}}; !slices.Equal(f.Methods[0].Code.Lines, want) {
+		t.Errorf("Lines = %v, want %v", f.Methods[0].Code.Lines, want)
+	}
+}
+
 func BenchmarkParse(b *testing.B) {
 	c := class(b, library(b), "java/util/HashMap")
 	b.ReportAllocs()
