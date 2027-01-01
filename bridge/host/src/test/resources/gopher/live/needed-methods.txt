@@ -74,6 +74,7 @@ org/bukkit/Server.getBukkitVersion()Ljava/lang/String;
 org/bukkit/Server.getCommandMap()Lorg/bukkit/command/CommandMap;
 org/bukkit/Server.getConnectionThrottle()J
 org/bukkit/Server.getConsoleSender()Lorg/bukkit/command/ConsoleCommandSender;
+org/bukkit/Server.getContact()Ljava/lang/String;
 org/bukkit/Server.getCurrentTick()I
 org/bukkit/Server.getDatapackManager()Lio/papermc/paper/datapack/DatapackManager;
 org/bukkit/Server.getDefaultGameMode()Lorg/bukkit/GameMode;
@@ -81,6 +82,8 @@ org/bukkit/Server.getEntity(Ljava/util/UUID;)Lorg/bukkit/entity/Entity;
 org/bukkit/Server.getGenerateStructures()Z
 org/bukkit/Server.getGlobalRegionScheduler()Lio/papermc/paper/threadedregions/scheduler/GlobalRegionScheduler;
 org/bukkit/Server.getHelpMap()Lorg/bukkit/help/HelpMap;
+org/bukkit/Server.getInitialDisabledPacks()Ljava/util/List;
+org/bukkit/Server.getInitialEnabledPacks()Ljava/util/List;
 org/bukkit/Server.getIp()Ljava/lang/String;
 org/bukkit/Server.getItemFactory()Lorg/bukkit/inventory/ItemFactory;
 org/bukkit/Server.getLogger()Ljava/util/logging/Logger;
@@ -142,6 +145,7 @@ org/bukkit/Server.selectEntities(Lorg/bukkit/command/CommandSender;Ljava/lang/St
 org/bukkit/Server.shutdown()V
 org/bukkit/Server.spigot()Lorg/bukkit/Server$Spigot;
 org/bukkit/Server.suggestPlayerNamesWhenNullTabCompletions()Z
+org/bukkit/Server.updateResources()V
 org/bukkit/UnsafeValues.fromLegacy(Lorg/bukkit/Material;)Lorg/bukkit/Material;
 org/bukkit/UnsafeValues.fromLegacy(Lorg/bukkit/material/MaterialData;Z)Lorg/bukkit/Material;
 org/bukkit/UnsafeValues.get(Lio/papermc/paper/registry/RegistryKey;Lorg/bukkit/NamespacedKey;)Lorg/bukkit/Keyed;
