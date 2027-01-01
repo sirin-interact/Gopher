@@ -153,7 +153,7 @@ public final class Keeper extends JavaPlugin {
             }
             DragonBattle battle = world.getEnderDragonBattle();
             if (battle != null) {
-                say(name + "dragon killed " + battle.hasBeenPreviouslyKilled() + " portal " + (battle.getEndPortalLocation() == null ? null : battle.getEndPortalLocation().toVector()) + " phase " + battle.getRespawnPhase());
+                say(name + "dragon killed " + battle.hasBeenPreviouslyKilled() + " portal " + place(battle.getEndPortalLocation()) + " phase " + battle.getRespawnPhase());
             }
         }
         for (World world : Arrays.asList(Bukkit.getWorlds().getFirst(), Bukkit.getWorld("annex"))) {
@@ -176,7 +176,7 @@ public final class Keeper extends JavaPlugin {
         }
         for (OfflinePlayer player : List.of(Bukkit.getOfflinePlayer("Alice"), Bukkit.getOfflinePlayer("Dora"))) {
             say(player.getName() + ": since " + player.getFirstPlayed() / 60_000 + " jumps " + player.getStatistic(Statistic.JUMP) + " stones " + player.getStatistic(Statistic.MINE_BLOCK, Material.STONE)
-                    + " bed " + (player.getRespawnLocation() == null ? null : player.getRespawnLocation().toBlockLocation().toVector()) + " op " + player.isOp());
+                    + " bed " + place(player.getRespawnLocation()) + " op " + player.isOp());
         }
         Player alice = Bukkit.getPlayerExact("Alice");
         if (alice != null) {
@@ -197,11 +197,15 @@ public final class Keeper extends JavaPlugin {
         for (Villager villager : Bukkit.getWorlds().getFirst().getEntitiesByClass(Villager.class)) {
             if (villager.getScoreboardTags().contains("settled")) {
                 homes.add(villager.getUniqueId() + " " + villager.getProfession().toString().toLowerCase(Locale.ROOT) + " " + villager.getVillagerLevel() + " " + villager.getVillagerExperience() + " home "
-                        + villager.getMemory(MemoryKey.HOME) + " work " + villager.getMemory(MemoryKey.JOB_SITE) + " bell " + villager.getMemory(MemoryKey.MEETING_POINT) + " trades " + villager.getRecipeCount()
+                        + place(villager.getMemory(MemoryKey.HOME)) + " work " + place(villager.getMemory(MemoryKey.JOB_SITE)) + " bell " + place(villager.getMemory(MemoryKey.MEETING_POINT)) + " trades " + villager.getRecipeCount()
                         + " reputations " + villager.getReputations().size());
             }
         }
         homes.stream().sorted().forEach(line -> say("world: villager " + line));
+    }
+
+    private static String place(Location at) {
+        return at == null ? null : at.getWorld().getName() + " " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ();
     }
 
     @SuppressWarnings("deprecation")

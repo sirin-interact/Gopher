@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -177,7 +178,7 @@ func (x *trip) fills(r *running, name string) stop {
 	v.stay(x.T)
 	answers := x.m.leaves(r)
 	for _, name := range []string{"world: raid", "world: villager", "world_the_end: dragon", "annex: stand", "world: item", "Alice: data"} {
-		if answers["KEEPS "+name] == "" {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(answers)), func(key string) bool { return strings.HasPrefix(key, "KEEPS "+name) }) {
 			x.Errorf("the museum has no %s", name)
 		}
 	}
@@ -253,7 +254,7 @@ var (
 		`active_effects\[]\.duration`, `Motion\[]`, `Rotation\[]`, `Pos\[]`, `OnGround`, `wasOnGround`, `HasBeenShot`, `HasTicked`, `fall_distance`, `Air`, `Moistness`, `life`, `life_ticks`, `fuse`, `Age`, `Time`,
 		`DespawnDelay`, `DuplicationCooldown`, `EggLayTime`, `Fuel`, `DragonPhase`, `VillagerDataFinalized`, `ticks_in_hive`, `lit_time_remaining`, `cooking_\w+`, `ticks_since_song_started`, `state_updating_resumes_at`, `potent_sulfur\.countdown`,
 		`(rain|thunder|clear_weather|game)_time`, `total_ticks`, `raids(_end)?\.dat\.data\.tick`, `raids\[]\.ticks_active`, `LastPlayed`, `DayTime`, `(rain|thunder|clearWeather)Time`, `minecraft:custom\.minecraft:\w+`, `expiresOn`, `stopwatches\.a:watch`, `frames\[]\.entity_id`,
-		`CanPickUpLoot`, `raids\[]\.active`, `(cooldown|post_raid)_ticks`, `last_vibration_frequency`, `HurtByTimestamp`, `\.ttl`, `LastGossipDecay`, `WanderingTraderSpawn(Chance|Delay)`, `block_states minecraft:furnace`, `anger_end_time`, `Sitting`, `trident\.damage`, `chunk\.[sS]tatus`, `sequences\..+`, `\.dat_old`, `SuccessCount`, `data\.(tick|Tick)`,
+		`CanPickUpLoot`, `raids\[]\.active`, `(cooldown|post_raid)_ticks`, `last_vibration_frequency`, `HurtByTimestamp`, `\.ttl`, `block_states minecraft:(\w+_mushroom|\w+_vines(_plant)?|\w+_nylium) outside of the museum`, `LastGossipDecay`, `WanderingTraderSpawn(Chance|Delay)`, `block_states minecraft:furnace`, `anger_end_time`, `Sitting`, `trident\.damage`, `chunk\.[sS]tatus`, `sequences\..+`, `\.dat_old`, `SuccessCount`, `data\.(tick|Tick)`,
 	)
 	spare = ends(
 		`chunk\.(block|fluid)_ticks\[]`, `chunk\.PostProcessing(\[])*`, `chunk\.Heightmaps\.\w+`, `starlight(\.\w+)?`, `section\.(Y|BlockLight|SkyLight)`, `ticks_left`, `Paper\.Range`, `last_hurt_by_mob`, `ticks_since_last_hurt_by_mob`, `hive_pos`,
@@ -336,8 +337,11 @@ func (m *museum) answers(r *running) map[string]string {
 	r.expect(regexp.MustCompile(`KEEPS done with show`), time.Minute)
 	for i, line := range regexp.MustCompile(`KEEPS .*`).FindAllString(r.output()[from:], -1) {
 		if name, rest, ok := strings.Cut(line, ": "); ok {
-			word, _, _ := strings.Cut(rest, " ")
-			line = name + ": " + word
+			word, more, _ := strings.Cut(rest, " ")
+			if line = name + ": " + word; word == "villager" { // there are several
+				id, _, _ := strings.Cut(more, " ")
+				line += " " + id
+			}
 			if all[line] != "" {
 				line += fmt.Sprint(" ", i)
 			}
