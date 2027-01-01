@@ -159,6 +159,7 @@ final class PlayerEvents {
 
     private static void quit(Events.PlayerQuit e) {
         HostPlayer player = Wire.player(e.p());
+        player.leaves();
         Internals.leaving(player);
         Component usual = Wire.text(e.message());
         Component message = HostSettings.QUIT_DISPLAYED ? displayed(usual, player.displayName()) : usual;

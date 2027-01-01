@@ -84,6 +84,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
@@ -1046,6 +1047,30 @@ final class PlayerChecks {
         core.quit(erin.getEntityId());
         erin.showBossBar(bar);
         holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
+    }
+
+    /** Plugins still find them online, but not connected. */
+    public static void thoseWhoQuitAreNotConnected() {
+        core.quit(player("Nora").getEntityId());
+        OfflinePlayer known = Bukkit.getOfflinePlayer("Nora");
+        Player nora = player("Nora");
+        List<String> seen = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerQuitEvent event) {
+                Player player = event.getPlayer();
+                seen.add("online " + player.isOnline() + " connected " + player.isConnected() + ' ' + known.isConnected());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        try {
+            holds(nora.isConnected() && known.isConnected(), "connected");
+            core.quit(nora.getEntityId());
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("online true connected false false"), seen);
+        holds(!nora.isOnline() && !nora.isConnected(), "away");
     }
 
     public static void strangersAndTheAbsent() {
