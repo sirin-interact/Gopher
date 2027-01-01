@@ -64,12 +64,12 @@ func shapeWall(l *level, p pos, s state, side face, _ state) state {
 	}
 	t := l.b.table
 	up := l.get(block.Next(p, geom.Up))
-	lid := t.Walls(up)
+	lid := t.Info(up).Collision
 	for _, d := range block.Sides {
 		height := block.WallNone
 		if l.wallJoins(s, l.get(block.Next(p, d)), d) {
 			height = block.WallLow
-			if block.Covers(wallArms[d], geom.Down, lid, nil) {
+			if t.Hides(lid, geom.Down, &wallArms[d]) {
 				height = block.WallTall
 			}
 		}
@@ -79,15 +79,17 @@ func shapeWall(l *level, p pos, s state, side face, _ state) state {
 }
 
 var (
-	wallArms = [6]block.Rect{
-		geom.North: {A0: 7. / 16, B0: 0, A1: 9. / 16, B1: 9. / 16}, geom.South: {A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 1},
-		geom.West: {A0: 0, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16}, geom.East: {A0: 7. / 16, B0: 7. / 16, A1: 1, B1: 9. / 16},
+	wallArms = [6]block.Patch{
+		geom.North: block.PatchOf(block.Rect{A0: 7. / 16, B0: 0, A1: 9. / 16, B1: 9. / 16}),
+		geom.South: block.PatchOf(block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 1}),
+		geom.West:  block.PatchOf(block.Rect{A0: 0, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16}),
+		geom.East:  block.PatchOf(block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 1, B1: 9. / 16}),
 	}
-	wallMid = block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16}
+	wallMid = block.PatchOf(block.Rect{A0: 7. / 16, B0: 7. / 16, A1: 9. / 16, B1: 9. / 16})
 )
 
 // wallPost tells whether a wall has a post: at corners, ends and crossings, and below things that need one.
-func (l *level) wallPost(s, up state, lid []geom.AABB) bool {
+func (l *level) wallPost(s, up state, lid uint16) bool {
 	t := l.b.table
 	if l.kind(up).is(wall) && t.Is(up, block.Up) {
 		return true
@@ -99,7 +101,7 @@ func (l *level) wallPost(s, up state, lid []geom.AABB) bool {
 	if north == block.WallTall && south == block.WallTall || west == block.WallTall && east == block.WallTall {
 		return false
 	}
-	return t.In(up, l.b.tags.WallPost) || block.Covers(wallMid, geom.Down, lid, nil)
+	return t.In(up, l.b.tags.WallPost) || t.Hides(lid, geom.Down, &wallMid)
 }
 
 func shapeStairs(l *level, p pos, s state, side face, _ state) state {

@@ -664,7 +664,7 @@ func idleGrass(l *level, p pos, s state) bool {
 func (l *level) lightPasses(above state) bool {
 	t := l.b.table
 	info := t.Info(above)
-	return info.Dampening < 15 && !(t.Any(above, registry.ShapesLight) && block.Covers(block.Whole, geom.Down, t.Data.Shapes[info.Occlusion], nil))
+	return info.Dampening < 15 && !(t.Any(above, registry.ShapesLight) && t.Hides(info.Occlusion, geom.Down, &block.Side))
 }
 
 func randomNylium(l *level, p pos, s state) {

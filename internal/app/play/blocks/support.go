@@ -103,7 +103,7 @@ func (l *level) clings(p pos, side face) bool {
 
 // lets reports whether vines and lichen hold on to a face of s.
 func (l *level) lets(s state, f face) bool {
-	return l.b.table.Sturdy(s, f, block.Full) || block.Covers(block.Whole, f, l.b.table.Walls(s), nil)
+	return l.b.table.Sturdy(s, f, block.Full) || l.b.table.Hides(l.b.table.Info(s).Collision, f, &block.Side)
 }
 
 // onWall is for blocks that hang on the block behind them.
