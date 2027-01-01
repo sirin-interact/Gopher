@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -633,6 +634,12 @@ func TestHotPathsDoNotAllocate(t *testing.T) {
 	if a := testing.AllocsPerRun(20, round); a != 0 {
 		t.Fatalf("%v allocations for %d reads and %d writes", a, n, 2*n)
 	}
+	listed, err := NewDirectory(testFront(), slots)
+	must(t, err)
+	w.Publish(listed, 0)
+	if a := testing.AllocsPerRun(20, round); a != 0 {
+		t.Fatalf("%v allocations for %d writes that another process may see", a, 2*n)
+	}
 	if raceEnabled {
 		return // sync.Pool drops entries at random then
 	}
@@ -785,6 +792,28 @@ func BenchmarkSet(b *testing.B) {
 		}
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(pos)), "ns/set")
+}
+
+// BenchmarkSetListed is BenchmarkSet while another process may read the world.
+func BenchmarkSetListed(b *testing.B) {
+	w, pos := benchWorld(b)
+	d, err := NewDirectory(testFront(), w.Dim.mem.slots)
+	must(b, err)
+	w.Publish(d, 0)
+	b.ReportAllocs()
+	n := 0
+	for b.Loop() {
+		for _, p := range pos {
+			n++
+			w.Set(p, registry.State(n%9))
+		}
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(pos)), "ns/set")
+}
+
+func testFront() []byte {
+	n := DirectorySize(1 << 20)
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(make([]uint64, n/8)))), n)
 }
 
 func BenchmarkSectionGet(b *testing.B) {

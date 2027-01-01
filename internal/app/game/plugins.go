@@ -35,6 +35,8 @@ type Plugins struct {
 	Bus   event.Bus                         // of the server, which refuses events while no plugin can see them
 	Host  func() plugapi.Host               // as it is now
 	Touch func(world, x, y, z int32) uint32 // counts a change of a section
+	// Worlds is where plugins find the blocks of loaded chunks by themselves. It may be nil.
+	Worlds *world.Directory
 
 	Properties plugapi.Properties
 }
@@ -55,7 +57,7 @@ func (g *Game) addPlugins() listeners {
 	p := *g.opt.Plugins
 	p.Bus = bind.Aside{Bus: p.Bus, Blocks: func() *blocks.Blocks { return g.blocks }}
 	g.opt.Plugins = &p
-	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Log: g.log})
+	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Worlds: p.Worlds, Log: g.log})
 	g.goods.Found = g.api.Looting
 	g.opt.Lists.Ops, g.opt.Lists.Whitelist = g.api.Operators(g.opt.Lists.Ops), g.api.Whitelist(g.opt.Lists.Whitelist)
 	return listeners{g.api.Lands(), g.api.Beings(), g.api.Sessions(), g.api.Commands(typed{g})}

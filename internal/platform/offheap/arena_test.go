@@ -15,9 +15,21 @@ type testArena = Arena[world.Class, world.Ref]
 
 var _ world.Slots = (*testArena)(nil)
 
+// shareAll makes the tests use memory that another process can read.
+var shareAll bool
+
+const testFront = 3*SlabSize - 100
+
+func open(limit int64, resized func(int64)) (*testArena, error) {
+	if shareAll {
+		return NewShared[world.Class, world.Ref](limit, testFront, resized)
+	}
+	return New[world.Class, world.Ref](limit, resized)
+}
+
 func newArena(t testing.TB, slabs int64) *testArena {
 	t.Helper()
-	a, err := New[world.Class, world.Ref](slabs*SlabSize, nil)
+	a, err := open(slabs*SlabSize, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +76,7 @@ func TestSlotSizesMatchTheWorld(t *testing.T) {
 
 func TestLimitIsChecked(t *testing.T) {
 	for _, limit := range []int64{-1, 0, SlabSize - 1, MaxLimit + 1} {
-		if _, err := New[world.Class, world.Ref](limit, nil); err == nil {
+		if _, err := open(limit, nil); err == nil {
 			t.Errorf("a limit of %d bytes was accepted", limit)
 		}
 	}
@@ -171,7 +183,7 @@ func TestIdleSlabsHelpAFullArena(t *testing.T) {
 func TestEmptySlabsGoBackInSteps(t *testing.T) {
 	const slabs = 12
 	var reported []int64
-	a, err := New[world.Class, world.Ref](slabs*SlabSize, func(n int64) { reported = append(reported, n) })
+	a, err := open(slabs*SlabSize, func(n int64) { reported = append(reported, n) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,5 +443,49 @@ func BenchmarkSlabTurnover(b *testing.B) {
 			a.Free(s)
 		}
 		a.Reclaim()
+	}
+}
+
+// slowMemory is private memory that takes its time for a new slab.
+type slowMemory struct {
+	private
+	use func(slab, slot unsafe.Pointer)
+}
+
+func (m *slowMemory) used(slab, slot unsafe.Pointer) { m.use(slab, slot) }
+
+// What the system does for a new slab can take long, and nobody else may have to wait for it.
+func TestNobodyWaitsForTheSystem(t *testing.T) {
+	a := &testArena{}
+	var slabs []uintptr
+	m := &slowMemory{}
+	m.use = func(slab, slot unsafe.Pointer) {
+		slabs = append(slabs, uintptr(slab)-uintptr(a.Base()))
+		if offset := uintptr(slot) - uintptr(slab); offset >= SlabSize || slices.Max(unsafe.Slice((*byte)(slot), 1)) != 0 {
+			t.Errorf("the slot is %d bytes into the slab", offset)
+		}
+		if len(slabs) > 1 {
+			return
+		}
+		// Both locks are free, or this would never come back.
+		for _, class := range []world.Class{world.Slot4, world.SlotLight} {
+			s := a.Alloc(class)
+			clear(words(a, class, s))
+			a.Free(s)
+		}
+		a.Reclaim()
+	}
+	if err := a.open(8*SlabSize, m, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := a.Alloc(world.Slot4)
+	for range 10 {
+		a.Alloc(world.Slot4)
+	}
+	if len(slabs) != 2 || slabs[0] == slabs[1] || uintptr(s)*unitSize/SlabSize != slabs[0]/SlabSize {
+		t.Errorf("the system heard of the slabs at %d", slabs)
+	}
+	if err := a.Close(); err != nil {
+		t.Error(err)
 	}
 }

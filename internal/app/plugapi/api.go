@@ -51,7 +51,9 @@ type Options struct {
 	// Host returns the plugin host as it is now. Touch counts a change of a section, see pluginhost.Host.
 	Host  func() Host
 	Touch func(world, x, y, z int32) uint32
-	Log   tick.Logger
+	// Worlds lists the loaded chunks of all worlds for the plugin host, which then reads blocks without an op. It may be nil.
+	Worlds *world.Directory
+	Log    tick.Logger
 }
 
 // Game is what the plugins act on. Blocks, Effects, Private, Recipes and Statistic may be nil, then their ops answer ErrUnsupported.

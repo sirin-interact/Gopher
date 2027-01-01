@@ -77,6 +77,7 @@ type changes struct {
 	relight Sections
 	light   [2]Sections
 	editing [2]Sections
+	hidden  bool     // see HideLight
 	minded  Sections // where somebody minds every single block, see Mind
 	joined  bool
 	listed  bool
@@ -163,12 +164,17 @@ func (c *Column) changed(section, i int, relight bool) {
 		m.relight.add(i)
 		ch.relight.Add(section)
 	}
-	if w.watch != nil {
+	c.seen(section)
+}
+
+// seen tells who watches the world that a section no longer is what it was a moment ago.
+func (c *Column) seen(section int) {
+	if w := c.changes.world; w != nil && w.watch != nil {
 		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
 	}
 }
 
-// changedMany is changed for a set of cells.
+// changedMany is changed for a set of cells, but leaves it to the caller to call seen.
 func (c *Column) changedMany(section int, cells, relight *Cells) {
 	c.touch()
 	ch := &c.changes
@@ -190,9 +196,6 @@ func (c *Column) changedMany(section int, cells, relight *Cells) {
 	ch.blocks.Add(section)
 	if *relight != (Cells{}) {
 		ch.relight.Add(section)
-	}
-	if w.watch != nil {
-		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
 	}
 }
 

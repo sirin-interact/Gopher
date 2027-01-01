@@ -7,7 +7,6 @@ import static gopher.nms.Official.get;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
-import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Sections;
 import java.util.Collection;
@@ -51,7 +50,7 @@ public final class LevelLight {
         if (y < world.getMinHeight() >> 4 || y >= world.getMaxHeight() >> 4) {
             return null;
         }
-        byte[] light = Live.core().blockLight(world.id(), (int) call(place, "x"), y, (int) call(place, "z"));
+        byte[] light = Sections.light(world.id(), (int) call(place, "x"), y, (int) call(place, "z"));
         byte[] half = new byte[Sections.VOLUME / 2];
         boolean dark = true;
         for (int i = 0; i < Sections.VOLUME; i++) {

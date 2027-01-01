@@ -181,7 +181,7 @@ public class EditorChunk {
         int revision = Live.region().sectionRevision(world.id(), chunkX, lowest + index, chunkZ);
         Copy known = copies.get(index);
         if (known == null || known.revision != revision) {
-            known = new Copy(revision, numbers(Sections.chars(Live.core().blockSection(world.id(), chunkX, lowest + index, chunkZ))));
+            known = new Copy(revision, numbers(Sections.states(world.id(), chunkX, lowest + index, chunkZ)));
             copies.set(index, known);
         }
         return known.numbers;
@@ -232,7 +232,7 @@ public class EditorChunk {
 
     /** Nobody counts the changes of biomes, so a copy of them is good for one tick. */
     private Copy land(int index) {
-        Copy fresh = new Copy(Live.tick(), Sections.chars(Live.core().blockBiomes(world.id(), chunkX, lowest + index, chunkZ)));
+        Copy fresh = new Copy(Live.tick(), Sections.biomes(world.id(), chunkX, lowest + index, chunkZ));
         biomes.set(index, fresh);
         return fresh;
     }

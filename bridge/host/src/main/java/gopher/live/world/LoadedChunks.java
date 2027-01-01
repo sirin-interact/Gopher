@@ -1,6 +1,7 @@
 package gopher.live.world;
 
 import gopher.gen.OpException;
+import gopher.link.SharedWorlds;
 import gopher.live.Live;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -26,6 +27,10 @@ final class LoadedChunks {
     private LoadedChunks() {}
 
     static boolean has(int world, int x, int z) {
+        SharedWorlds worlds = Live.region().worlds();
+        if (worlds != null && worlds.has(world, x, z)) {
+            return true;
+        }
         int first = (x * 0x9E3779B1 ^ z * 0x85EBCA6B ^ world * 0xC2B2AE35) >>> 15;
         int second = first ^ 1;
         // The counter is read first: what changes meanwhile makes the answer old, never wrongly new.

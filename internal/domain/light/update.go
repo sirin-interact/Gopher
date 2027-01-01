@@ -33,14 +33,20 @@ func (k *Worker) Run(w *world.World, task Task) {
 		}
 		k.update(island)
 	}
-	if !k.failed {
-		for _, c := range island {
+	for _, c := range island {
+		if !k.failed {
 			c.Relit()
 		}
+		c.ShowLight()
 	}
 }
 
 func (k *Worker) update(cols []*world.Column) {
+	for _, c := range cols {
+		if !c.LightValid { // it stays so until all borders are done as well, also those of other strips
+			c.HideLight()
+		}
+	}
 	for _, c := range cols {
 		if !c.LightValid {
 			k.alone = c

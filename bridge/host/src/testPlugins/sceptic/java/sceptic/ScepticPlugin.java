@@ -32,6 +32,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.Container;
 import org.bukkit.boss.BarColor;
@@ -384,6 +385,17 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         faults.forEach((what, how) -> getLogger().severe(what + " fails: " + how));
         lies.forEach((what, how) -> getLogger().severe(what + ": " + how));
         getLogger().info("The sceptic did " + done + " things, compared " + answers + " answers and found " + lies.size() + " lies and " + faults.size() + " faults");
+        if (readsInPlace()) {
+            getLogger().info("The sceptic reads blocks where they are");
+        }
+    }
+
+    /** Without that all answers are right as well, only later. */
+    private static boolean readsInPlace() {
+        Object worlds = Truth.invoke(Truth.live("region"), "worlds");
+        return worlds != null && Bukkit.getWorlds().stream().anyMatch(world -> Arrays.stream(world.getLoadedChunks()).anyMatch(
+                chunk -> (int) Truth.invoke(Truth.invoke(worlds, "section", Truth.invoke(world, "id"), chunk.getX(),
+                        world.getMinHeight() >> 4, chunk.getZ()), "state", 0) >= 0));
     }
 
     // ---- what is compared ----
@@ -485,8 +497,12 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     }
 
     private static Object attributes() {
+        return registry("ATTRIBUTES");
+    }
+
+    private static Object registry(String name) {
         try {
-            return Truth.type("live.Registries").getField("ATTRIBUTES").get(null);
+            return Truth.type("live.Registries").getField(name).get(null);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -525,9 +541,35 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         int id = (int) Truth.invoke(block.getWorld(), "id");
         all.add(() -> compare("block", () -> Truth.invoke(block.getWorld(), "stateAt", block.getX(), block.getY(), block.getZ()),
                 () -> Truth.ask("blockGet", id, block.getX(), block.getY(), block.getZ())));
+        Supplier<Object> view = () -> Truth.ask("blockView", id, block.getX(), block.getY(), block.getZ());
+        all.add(() -> compare("light", () -> block.getLightFromSky() << 4 | block.getLightFromBlocks(), () -> part(view.get(), "light")));
+        all.add(() -> compare("biome", () -> Truth.invoke(registry("BIOMES"), "of", block.getBiome()), () -> part(view.get(), "biome")));
+        compareSection("blocks", "states", "blockSection", id, block, all);
+        compareSection("biomes", "biomes", "blockBiomes", id, block, all);
+        compareSection("light", "light", "blockLight", id, block, all);
         if (Bukkit.isPrimaryThread()) {
             all.add(() -> compare("official block", () -> Insides.block(block), block::getBlockData));
         }
+    }
+
+    private static Object part(Object answer, String name) {
+        return Truth.isRefusal(answer) ? answer : Truth.invoke(answer, name);
+    }
+
+    /** What the server says about a whole section, which it may see for itself, and the bytes of the core. */
+    private void compareSection(String what, String way, String op, int world, Block block, List<Runnable> all) {
+        Class<?> sections = Truth.type("live.world.Sections");
+        int x = block.getX() >> 4;
+        int y = block.getY() >> 4;
+        int z = block.getZ() >> 4;
+        all.add(() -> compare(what + " of a section", () -> hash(Truth.invoke(sections, way, world, x, y, z)), () -> {
+            Object bytes = Truth.ask(op, world, x, y, z);
+            return Truth.isRefusal(bytes) ? bytes : hash(way.equals("light") ? bytes : Truth.invoke(sections, "chars", bytes));
+        }));
+    }
+
+    private static String hash(Object values) {
+        return values instanceof char[] chars ? chars.length + ":" + Arrays.hashCode(chars) : ((byte[]) values).length + ":" + Arrays.hashCode((byte[]) values);
     }
 
     private void compareOnline(List<Runnable> all) {
@@ -767,6 +809,8 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             }
         });
         deeds.put("break a block", () -> block().breakNaturally());
+        deeds.put("light a place", () -> block().setType(one(List.of(Material.GLOWSTONE, Material.TORCH, Material.AIR)), random.nextBoolean()));
+        deeds.put("change a biome", () -> block().setBiome(one(List.of(Biome.PLAINS, Biome.DESERT, Biome.SWAMP, Biome.JUNGLE, Biome.BEACH, Biome.RIVER))));
         deeds.put("officially set a block", () -> Insides.setBlock(block(), one(GROUND).createBlockData()));
         deeds.put("fill by command", () -> {
             Block block = block();
@@ -939,7 +983,16 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     private void deedBeside(Random own, Entity entity) {
         int number = own.nextInt(100);
         boolean on = own.nextBoolean();
-        switch (own.nextInt(8)) {
+        switch (own.nextInt(10)) {
+            case 8 -> { // nobody here can change that
+                World world = Bukkit.getWorlds().getFirst();
+                seen("bedrock", world.getType(own.nextInt(48) - 24, LOW, own.nextInt(48) - 24), Material.BEDROCK, entity);
+            }
+            case 9 -> {
+                World world = Bukkit.getWorlds().getFirst();
+                seen("copied bedrock", world.getChunkAt(own.nextInt(3) - 1, own.nextInt(3) - 1).getChunkSnapshot().getBlockType(own.nextInt(16), LOW, own.nextInt(16)),
+                        Material.BEDROCK, entity);
+            }
             case 0 -> {
                 entity.setGlowing(on);
                 seen("glow", entity.isGlowing(), on, entity);

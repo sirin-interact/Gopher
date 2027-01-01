@@ -362,8 +362,9 @@ func (a *API) editSection(l *tick.Level, c *world.Column, at sectionKey, e *Cell
 	c.Blocks(i).Unpack(a.section.cells[:])
 	_ = e.spread(&mask, &a.section.cells)
 	a.wanted = a.section.cells
-	revision, writes := a.during(at, func() { a.game.Blocks.Edit(l, c, i, &a.wanted) })
-	if writes != 1 {
+	done := false
+	revision, writes := a.during(at, func() { done = a.game.Blocks.Edit(l, c, i, &a.wanted) })
+	if !done || writes != 1 { // blocks that were taken back for lack of memory have been written as well
 		return a.unlike(at)
 	}
 	return revision

@@ -55,6 +55,10 @@ type Options struct {
 	Log       *slog.Logger
 	Packets   Packets // for plugins that look at packets, may be nil
 
+	// Worlds has the blocks of all worlds, see world.Directory. The host maps so many bytes of it for reading. It may be nil.
+	Worlds     *os.File
+	WorldsSize int64
+
 	StartTimeout time.Duration // until the host connects, 60 s
 }
 

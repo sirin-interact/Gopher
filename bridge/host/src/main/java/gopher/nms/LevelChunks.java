@@ -236,7 +236,7 @@ public final class LevelChunks {
         int left = heights.length;
         int least = world.getMinHeight();
         for (int y = (world.getMaxHeight() >> 4) - 1; y >= least >> 4 && left > 0; y--) {
-            char[] states = Sections.chars(Live.core().blockSection(world.id(), baseX(chunk) >> 4, y, baseZ(chunk) >> 4));
+            char[] states = Sections.states(world.id(), baseX(chunk) >> 4, y, baseZ(chunk) >> 4);
             if (states.length == 1 && !solid.get(states[0])) {
                 continue;
             }
@@ -367,14 +367,14 @@ public final class LevelChunks {
 
     private static Object copy(Place place) throws Throwable {
         Object section = create(SECTION, Internals.hollow().levels().containers());
-        char[] states = Sections.chars(Live.core().blockSection(place.world.id(), place.x, place.y, place.z));
+        char[] states = Sections.states(place.world.id(), place.x, place.y, place.z);
         for (int i = 0; i < Sections.VOLUME; i++) {
             char state = states[states.length == 1 ? 0 : i];
             if (state != 0) { // which is air, like everything in a new section
                 Object old = (Object) PUT.invokeExact(section, i & 15, i >> 8, i >> 4 & 15, Bridges.toOfficialState(state), false);
             }
         }
-        char[] biomes = Sections.chars(Live.core().blockBiomes(place.world.id(), place.x, place.y, place.z));
+        char[] biomes = Sections.biomes(place.world.id(), place.x, place.y, place.z);
         Object container = call(section, "getBiomes");
         for (int i = 0; i < BIOMES; i++) {
             Object biome = Constants.holderOf(Registries.BIOMES.get(biomes[Sections.biomeIndex(biomes, (i & 3) << 2, i >> 4 << 2, (i >> 2 & 3) << 2)]));
