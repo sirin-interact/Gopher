@@ -238,10 +238,15 @@ public final class AnimalTraits {
         public static void setAngry(HostEntity self, boolean angry) {
             anger(self, ANGER, angry ? USUAL_ANGER : 0);
         }
+
+        public static boolean isWet(HostEntity self) {
+            return self.flag("wet", false);
+        }
     }
 
     public static final class OfBee {
         private static final String ANGER = "DATA_ANGER_END_TIME";
+        private static final String STUNG_FOR = "stungFor";
 
         private OfBee() {}
 
@@ -251,6 +256,17 @@ public final class AnimalTraits {
 
         public static void setAnger(HostEntity self, int ticks) {
             anger(self, ANGER, ticks);
+        }
+
+        public static int getTimeSinceSting(HostEntity self) {
+            return self.integer(STUNG_FOR, 0);
+        }
+
+        public static void setTimeSinceSting(HostEntity self, int ticks) {
+            if (ticks < 0) {
+                throw new IllegalArgumentException("a bee cannot have stung " + -(long) ticks + " ticks from now");
+            }
+            self.field(STUNG_FOR, ticks);
         }
 
         private static Location place(HostEntity self, String field) {

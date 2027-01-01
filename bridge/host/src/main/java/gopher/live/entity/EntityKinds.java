@@ -38,6 +38,7 @@ public final class EntityKinds {
         TRAITS.put("Camel", WildTraits.OfCamel.class);
         TRAITS.put("Turtle", WildTraits.OfTurtle.class);
         TRAITS.put("Vex", WildTraits.OfVex.class);
+        TRAITS.put("entity.Guardian", WildTraits.OfGuardian.class);
         TRAITS.put("entity.Phantom", WildTraits.OfPhantom.class);
         TRAITS.put("Creaking", WildTraits.OfCreaking.class);
         TRAITS.put("Raider", WildTraits.OfRaider.class);

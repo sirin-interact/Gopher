@@ -89,6 +89,9 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // logic from doing anything. friction and inPeace (whether a mob vanishes in peaceful worlds, as leavesPeace then says) take 0 for what the game does, 1 for
 // never and 2 for always. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
+// All entities have weight (the speed that they lose in a tick, also those that hover) and gills (1 for those who never drown), wolves wet and allays jukebox
+// (to which they dance). Mobs have alone (ticks without a player, which count three times for some), raiders outside (how often their raid has looked for
+// them in vain), bees stungFor (ticks) and guardians beam ({ticks, lasts}, of which ticks can be changed).
 // Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
 // chunk is not there yet, so its biome does not matter.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,

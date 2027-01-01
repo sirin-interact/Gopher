@@ -126,6 +126,10 @@ public final class RareTraits {
             self.field(DANCES, Nbt.flag(false));
         }
 
+        public static Location getJukebox(HostEntity self) {
+            return self.field("jukebox") instanceof int[] at ? BeingTraits.block(self, at) : null;
+        }
+
         public static void resetDuplicationCooldown(HostEntity self) {
             self.field(COOLDOWN, PAUSE);
         }

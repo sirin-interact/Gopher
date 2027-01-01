@@ -22,6 +22,7 @@ import gopher.value.nbt.Compound;
 import io.papermc.paper.entity.Frictional;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -43,9 +44,11 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.PistonMoveReaction;
+import org.bukkit.entity.Allay;
 import org.bukkit.entity.Armadillo;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.Bee;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Cow;
@@ -56,6 +59,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Evoker;
 import org.bukkit.entity.EvokerFangs;
 import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.Guardian;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
@@ -918,6 +922,57 @@ final class EntityChecks {
         cart.setDisplayBlock(new MaterialData(Material.LEGACY_STONE));
         same(Material.STONE, cart.getDisplayBlockData().getMaterial());
         same(Material.LEGACY_STONE, cart.getDisplayBlock().getItemType());
+    }
+
+    /** What the core knows of its beings. */
+    public static void beingsTellWhatTheyDo() {
+        Wolf wolf = world().spawn(place(), Wolf.class);
+        if (Arrays.stream(Entity.class.getMethods()).anyMatch(method -> method.getName().equals("getGravity"))) { // only newer versions have it
+            ((HostEntity) wolf).field("weight", 0.08);
+            same(List.of(0.08, 0.08), List.of(wolf.getGravity(), wolf.getDefaultGravity()));
+            wolf.setGravity(false);
+            same(List.of(0.0, 0.08), List.of(wolf.getGravity(), wolf.getDefaultGravity()));
+        }
+        holds(!wolf.canBreatheUnderwater() && !wolf.isWet(), "a dry wolf");
+        ((HostEntity) wolf).field("gills", (byte) 1);
+        ((HostEntity) wolf).field("wet", (byte) 1);
+        holds(wolf.canBreatheUnderwater() && wolf.isWet(), "a wet one");
+        wolf.setNoActionTicks(40);
+        same(40, wolf.getNoActionTicks());
+
+        Bee bee = world().spawn(place(), Bee.class);
+        bee.setTimeSinceSting(30);
+        same(30, bee.getTimeSinceSting());
+        fails(IllegalArgumentException.class, () -> bee.setTimeSinceSting(-1));
+        Allay allay = world().spawn(place(), Allay.class);
+        same(null, allay.getJukebox());
+        ((HostEntity) allay).field("jukebox", new int[] {1, 65, 2});
+        same(new Location(world(), 1, 65, 2), allay.getJukebox());
+        Vindicator raider = world().spawn(place(), Vindicator.class);
+        raider.setTicksOutsideRaid(12);
+        same(12, raider.getTicksOutsideRaid());
+
+        Guardian guardian = world().spawn(place(), Guardian.class);
+        ((HostEntity) guardian).field("beam", Compound.builder().put("ticks", -10).put("lasts", 80).build());
+        same(List.of(false, -10, 80), List.of(guardian.hasLaser(), guardian.getLaserTicks(), guardian.getLaserDuration()));
+        guardian.setLaserTicks(40);
+        same(-10, guardian.getLaserTicks());
+        fails(IllegalArgumentException.class, () -> guardian.setLaserTicks(-11));
+        ((HostEntity) guardian).field("DATA_ID_ATTACK_TARGET", wolf.getEntityId());
+        guardian.setLaserTicks(40);
+        same(List.of(true, 40), List.of(guardian.hasLaser(), guardian.getLaserTicks()));
+
+        var turtle = world().spawn(place(), org.bukkit.entity.Turtle.class);
+        holds(!turtle.isGoingHome(), "it stays");
+        ((HostEntity) turtle).field("wishes", Compound.of("list",
+                List.of(Compound.builder().put("name", "turtle_go_home").put("runs", (byte) 1).build())));
+        holds(turtle.isGoingHome(), "it goes");
+        var vex = world().spawn(place(), org.bukkit.entity.Vex.class);
+        holds(!vex.hasLimitedLife() && vex.getSummoner() == null, "it is on its own");
+        vex.setLimitedLifetime(true);
+        vex.setLimitedLifetimeTicks(50);
+        vex.setSummoner(raider);
+        same(List.of(true, 50, raider), List.of(vex.hasLimitedLife(), vex.getLifeTicks(), vex.getSummoner()));
     }
 
     /** What the core says about some kinds only. */

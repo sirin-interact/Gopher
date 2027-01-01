@@ -149,6 +149,14 @@ public final class BeingTraits {
             self.field(FRICTION, state.ordinal());
         }
 
+        public static double getDefaultGravity(HostEntity self) {
+            return self.decimal("weight", 0);
+        }
+
+        public static double getGravity(HostEntity self) {
+            return self.hasGravity() ? getDefaultGravity(self) : 0;
+        }
+
         public static void broadcastHurtAnimation(HostEntity self, Collection<Player> players) {
             players.forEach(player -> self.order("tilt", Compound.of("to", player.getEntityId())));
         }
@@ -184,6 +192,10 @@ public final class BeingTraits {
         public static void setRiptiding(HostEntity self, boolean spins) {
             int others = self.integer(LIVING_FLAGS, 0) & ~SPINS;
             self.field(LIVING_FLAGS, (byte) (spins ? others | SPINS : others));
+        }
+
+        public static boolean canBreatheUnderwater(HostEntity self) {
+            return self.flag("gills", false);
         }
 
         public static boolean isJumping(HostEntity self) {
@@ -294,8 +306,17 @@ public final class BeingTraits {
 
     public static final class OfMobs {
         private static final String IN_PEACE = "inPeace";
+        private static final String ALONE = "alone";
 
         private OfMobs() {}
+
+        public static int getNoActionTicks(HostMob self) {
+            return self.integer(ALONE, 0);
+        }
+
+        public static void setNoActionTicks(HostMob self, int ticks) {
+            self.field(ALONE, ticks);
+        }
 
         public static TriState getDespawnInPeacefulOverride(HostMob self) {
             return TriState.values()[self.integer(IN_PEACE, 0)];
