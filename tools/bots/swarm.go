@@ -158,7 +158,7 @@ func (s *swarm) play(ctx, over context.Context, i int, r *report, joined func())
 	defer bot.Close()
 	s.bots.Store(o.Name, bot)
 	defer s.bots.Delete(o.Name)
-	p := &player{Bot: bot, swarm: s, report: r, number: i, home: bot.Position(), random: rand.New(rand.NewPCG(uint64(i), 1))}
+	p := &player{Bot: bot, swarm: s, report: r, number: i + 1, home: bot.Position(), random: rand.New(rand.NewPCG(uint64(i), 1))}
 	var pings sync.WaitGroup
 	pings.Go(func() { p.ping(ctx, over, r) })
 	for turn := i; bot.Err() == nil && sleep(over, time.Duration(p.random.Int64N(int64(longestPause)))); turn++ {
