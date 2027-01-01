@@ -81,8 +81,11 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 		}
 	}
 	s.loads.frozen.Store(len(s.failing) > 0)
-	s.opt.Store.Abandon(lv.Dim)
-	if err := s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) }); err != nil { // the level is gone all the same
+	s.opt.Store.Hold(lv.Dim, false)
+	if err := s.takeBack(ctx, lv); err != nil {
+		s.log.Errorf("%s is closed, but its files do not have yet what was kept aside since save-off. They get it when somebody opens it again: %v", lv.Dim.Key, err)
+	}
+	if err := s.offTick(ctx, func() error { s.opt.Store.Abandon(lv.Dim); return s.opt.Store.Sync(ctx, lv.Dim) }); err != nil { // the level is gone all the same
 		s.log.Errorf("%s is closed, but a power loss may take the last changes away: %v", lv.Dim.Key, err)
 	}
 	return nil
@@ -95,7 +98,8 @@ func (s *Service) Forget(l *tick.Level) {
 	}
 }
 
-// settleLevel waits until the disk has all images of a level, and with save makes new ones of what has changed since then.
+// settleLevel waits until the disk has all images of a level. With save it makes new ones of what has changed since then, and its files get
+// everything.
 func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
 	var failure error
 	done := make(chan struct{})
@@ -115,10 +119,25 @@ func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
 		return err
 	}
 	s.collect()
-	if !save {
+	switch {
+	case !save:
 		return nil
+	case failure != nil:
+		return failure
 	}
-	return failure
+	return s.takeBack(ctx, lv)
+}
+
+// takeBack returns when the files of a level have what was kept aside of it. Plugin threads are served meanwhile, and after each region file
+// also get what they wait for.
+func (s *Service) takeBack(ctx context.Context, lv *level) error {
+	order := s.order()
+	for more := true; more; {
+		if err := s.offTick(ctx, func() (err error) { more, err = s.opt.Store.Return(ctx, lv.Dim, order); return err }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // stopLoads waits for the jobs that work on chunks of a closed level, whose results are dropped.

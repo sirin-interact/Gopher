@@ -696,6 +696,16 @@ func (l *Level) putSaved(dim, name key.Key, data *nbt.Compound) error {
 	return nil
 }
 
+// IDOf returns the id of an open dimension.
+func (l *Level) IDOf(dim key.Key) ([16]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if id, ok := l.ids.id(dim); ok {
+		return id, nil
+	}
+	return [16]byte{}, ErrClosed
+}
+
 // WorldID returns the id that plugins know a dimension by. A dimension that is new gets one.
 func (l *Level) WorldID(dim key.Key) ([16]byte, error) {
 	l.mu.Lock()

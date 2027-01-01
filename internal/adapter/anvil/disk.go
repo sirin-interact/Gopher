@@ -24,6 +24,11 @@ type disk interface {
 	read(name string) ([]byte, error)
 	replace(name string, data []byte, durable bool) error
 	remove(name string) error
+	mkdir(name string) error
+	// list returns the names of what is in a folder, none when it does not exist.
+	list(dir string) ([]string, error)
+	// number is that of filesys.Number.
+	number(name string) (uint64, error)
 }
 
 type osDisk struct{}
@@ -69,6 +74,21 @@ func (osDisk) replace(name string, data []byte, durable bool) error {
 		return filesys.SyncDir(filepath.Dir(name))
 	}
 	return nil
+}
+
+func (osDisk) mkdir(name string) error { return os.MkdirAll(name, 0o755) }
+
+func (osDisk) number(name string) (uint64, error) { return filesys.Number(name) }
+
+func (osDisk) list(dir string) (names []string, err error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names, err
 }
 
 func (osDisk) remove(name string) error {

@@ -16,6 +16,8 @@ type regionKey struct {
 	x, z int32
 }
 
+func (k regionKey) name() string { return (&region{dir: k.dir, x: k.x, z: k.z}).name() }
+
 type files struct {
 	disk    disk
 	durable bool
@@ -95,6 +97,17 @@ func (f *files) done(o *openFile) {
 			f.failed = errors.Join(f.failed, err)
 			f.mu.Unlock()
 		}
+	}
+}
+
+// drop closes a file that nobody uses and that nobody needs any more.
+func (f *files) drop(k regionKey) {
+	f.mu.Lock()
+	o := f.open[k]
+	delete(f.open, k)
+	f.mu.Unlock()
+	if o != nil && o.region != nil {
+		_ = o.file.Close()
 	}
 }
 

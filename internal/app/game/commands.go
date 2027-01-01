@@ -498,6 +498,10 @@ func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look ge
 type saver struct{ *Game }
 
 func (s saver) Save(flush bool, done func(error)) {
+	s.save(func(part func(error)) { s.chunks.SaveAll(flush, part) }, done)
+}
+
+func (s saver) save(chunks func(done func(error)), done func(error)) {
 	var (
 		open sync.WaitGroup
 		mu   sync.Mutex
@@ -514,7 +518,7 @@ func (s saver) Save(flush bool, done func(error)) {
 	s.announceSave()
 	s.sessions.Save(part)
 	s.levels.saveLater(part)
-	s.chunks.SaveAll(flush, part)
+	chunks(part)
 	go func() {
 		open.Wait()
 		s.opt.Engine.Post(func() {

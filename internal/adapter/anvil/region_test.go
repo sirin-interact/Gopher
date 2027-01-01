@@ -5,12 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +21,8 @@ type logDisk struct {
 	files map[string][]byte
 	log   []change
 	fail  int // the change with this number and those after it fail, 0 for never
+	blind error
+	moved map[string]uint64 // added to the numbers of everything below a folder, as they are others in a copy
 }
 
 type change struct {
@@ -96,6 +100,32 @@ func (d *logDisk) replace(name string, data []byte, _ bool) error {
 }
 
 func (d *logDisk) remove(name string) error { return d.add(change{name: name, remove: true}) }
+
+func (*logDisk) mkdir(string) error { return nil }
+
+func (d *logDisk) number(name string) (uint64, error) {
+	if _, ok := d.files[name]; !ok && filepath.Ext(name) != "" {
+		return 0, nil
+	}
+	h := fnv.New64a()
+	_, _ = io.WriteString(h, name)
+	n := h.Sum64()
+	for folder, more := range d.moved {
+		if strings.HasPrefix(name, folder) {
+			n += more
+		}
+	}
+	return n, nil
+}
+
+func (d *logDisk) list(dir string) (names []string, err error) {
+	for name := range d.files {
+		if filepath.Dir(name) == filepath.Clean(dir) {
+			names = append(names, filepath.Base(name))
+		}
+	}
+	return names, d.blind
+}
 
 type logFile struct {
 	disk *logDisk

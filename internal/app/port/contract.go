@@ -232,7 +232,15 @@ type ChunkStore interface {
 	Freeze(c *world.Column, entities []*nbt.Compound) *world.Image
 	Save(ctx context.Context, images []*world.Image) error
 	Sync(ctx context.Context, d *world.Dimension) error
-	// Abandon gives up the images of a closed dimension that could not be saved. Another world may get its name and its folder.
+	// Hold leaves the files of a dimension as they are from now on, or no longer. What is saved meanwhile is kept aside, where Load finds it.
+	// It never waits.
+	Hold(d *world.Dimension, on bool)
+	// Return puts the chunks of one region file that were kept aside into the files, also those that a server has left that was killed, and
+	// reports whether to call it again. While Hold is on it does nothing without an order. These have numbers that grow, and once it has nothing
+	// more to do for one, those before it change nothing either. After an error the rest stays aside. Background goroutines only.
+	Return(ctx context.Context, d *world.Dimension, order uint64) (more bool, err error)
+	// Abandon gives up the images of a closed dimension that could not be saved. Another world may get its name and its folder. What could not
+	// go back from aside waits for the next one who opens this world. Background goroutines only.
 	Abandon(d *world.Dimension)
 	Close() error
 }

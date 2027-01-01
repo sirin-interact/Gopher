@@ -27,6 +27,25 @@ func TestEmptyServerPauses(t *testing.T) {
 	r.until("time that goes on", func() bool { return !paused() && tock() > before+2 })
 }
 
+// TestPauseSavesNothingAfterSaveOff: the owner may be copying the worlds when the last player leaves.
+func TestPauseSavesNothingAfterSaveOff(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		r := start(t, newDisk(testData()), nil)
+		r.do(func() {
+			saver{r.Game}.SetAutoSave(!off)
+			r.rest.after = 1
+		})
+		paused, saves := false, false
+		r.until("a pause", func() bool {
+			r.do(func() { paused, saves = r.rest.paused, r.saves.begun > 0 })
+			return paused
+		})
+		if saves == off {
+			t.Errorf("save-off %v, but saved at the pause %v", off, saves)
+		}
+	}
+}
+
 func TestDeathsOfNamedBeings(t *testing.T) {
 	r := start(t, newDisk(testData()), func(o *Options) { o.Obituaries = Obituaries{Named: true} })
 	r.join("Alice")

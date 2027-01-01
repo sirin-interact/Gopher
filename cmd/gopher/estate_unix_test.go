@@ -409,12 +409,21 @@ func (e *estate) goOn() {
 	e.turn.Unlock()
 }
 
-// count saves everything while nobody moves and returns what is in the files.
-func (e *estate) count(dir string) map[int][]string {
+// saveOff saves everything at one moment. That takes several ticks, and a hopper at the edge of a chunk could else move something from one that
+// is not saved yet into one that is.
+func (e *estate) saveOff() {
 	e.Helper()
+	e.command("minecraft:tick freeze")
 	e.command("minecraft:save-off")
 	e.command("minecraft:save-all flush")
 	e.says("Saved the game")
+	e.command("minecraft:tick unfreeze")
+}
+
+// count saves everything while nobody moves and returns what is in the files.
+func (e *estate) count(dir string) map[int][]string {
+	e.Helper()
+	e.saveOff()
 	found := holdings(e.T, dir)
 	if e.command("minecraft:save-on"); !e.counted && len(found) != e.next {
 		e.Fatalf("there are %d of %d things", len(found), e.next)
@@ -710,12 +719,19 @@ func TestPluginsHoldWhatGoesWithTheLand(t *testing.T) {
 	})
 }
 
-func testNothingGoesWithTheLand(t *testing.T, k *kit, steward ...string) {
-	dir := k.estateFolder(t, steward...)
+// tidalFolder is a server whose land goes soon after the players.
+func (k *kit) tidalFolder(t *testing.T, plugins ...string) string {
+	t.Helper()
+	dir := k.estateFolder(t, plugins...)
 	settings := filepath.Join(dir, "config", "paper-world-defaults.yml")
 	if err := errors.Join(os.MkdirAll(filepath.Dir(settings), 0o755), os.WriteFile(settings, []byte("chunks: {delay-chunk-unloads-by: 1s}\n"), 0o644)); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+func testNothingGoesWithTheLand(t *testing.T, k *kit, steward ...string) {
+	dir := k.tidalFolder(t, steward...)
 	e := &estate{running: k.startLand(t, dir), tides: true, steward: len(steward) > 0}
 	e.enter(true)
 	e.build()

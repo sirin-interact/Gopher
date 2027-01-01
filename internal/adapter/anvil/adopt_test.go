@@ -325,3 +325,122 @@ func TestFullDiskKeepsBegunChunks(t *testing.T) {
 		}
 	}
 }
+
+// fullDisk is a real one that can be full.
+type fullDisk struct {
+	osDisk
+	full bool
+}
+
+type fullFile struct {
+	file
+	disk *fullDisk
+}
+
+func (d *fullDisk) open(name string, create bool) (file, int64, error) {
+	f, size, err := d.osDisk.open(name, create)
+	return fullFile{f, d}, size, err
+}
+
+func (f fullFile) WriteAt(b []byte, at int64) (int, error) {
+	if f.disk.full {
+		return 0, errFull
+	}
+	return f.file.WriteAt(b, at)
+}
+
+// TestBegunChunksWaitForThoseAside: the newer state of the places may be aside, and would not belong to the files any more after a change.
+func TestBegunChunksWaitForThoseAside(t *testing.T) {
+	for name, stop := range map[string]func(t *testing.T, f *fixture, d *fullDisk, change func(*Options)){
+		"the disk is full": func(t *testing.T, f *fixture, d *fullDisk, _ func(*Options)) {
+			d.full = true
+			if err := f.comeBack(1); !errors.Is(err, errFull) {
+				t.Error(err)
+			}
+			must(t, f.Close())
+		},
+		"nobody has put them back": func(t *testing.T, f *fixture, _ *fullDisk, _ func(*Options)) { must(t, f.Close()) },
+		"nobody has looked at them": func(t *testing.T, f *fixture, d *fullDisk, change func(*Options)) {
+			must(t, f.Close())
+			must(t, fixtureOn(t, d, 5141, change).Close())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, dir := &fullDisk{}, t.TempDir()
+			from := filepath.Join(dir, "begun", regionDir)
+			change := func(o *Options) {
+				keepAside(o)
+				o.Folder = func(key.Key) string { return filepath.Join(dir, "world") }
+				o.Aside = filepath.Join(dir, "aside")
+			}
+			f := fixtureOn(t, d, 5141, change)
+			f.saveNumbers(t, numbersBefore)
+			places := []geom.ChunkPos{{X: 20, Z: 20}} // where only a generator has been
+			for i := range numbersAside {
+				places = append(places, killedPos(i))
+			}
+			for _, p := range places {
+				putAt(t, d, from, p, 4_000_000_000, LZ4, nbt.Encode(nil, "", chunkOf(t, "us", 5141, p, `status:"minecraft:features"`)))
+			}
+			f.Hold(f.dim, true)
+			f.saveNumbers(t, numbersAside)
+			stop(t, f, d, change)
+			d.full = false
+			if n, err := f.Adopt(t.Context(), f.dim.Key, from); n != 0 || err == nil {
+				t.Errorf("%d chunks have moved, %v", n, err)
+			}
+			for _, p := range places {
+				if by, _ := whoseIs(t, d, from, p); by != "us" {
+					t.Errorf("the begun chunk %v is lost", p)
+				}
+			}
+
+			next := fixtureOn(t, d, 5141, change)
+			next.checkNumbers(t, "the next start", numbersAside)
+			must(t, next.comeBack(0))
+			must(t, next.Close())
+			if n, err := next.Adopt(t.Context(), f.dim.Key, from); n != 1 || err != nil {
+				t.Errorf("%d chunks have moved, %v", n, err)
+			}
+
+			last := fixtureOn(t, d, 5141, change)
+			last.checkNumbers(t, "after the next stop", numbersAside)
+			last.Hold(last.dim, true)
+			last.saveNumbers(t, numbersLater)
+			must(t, last.Close()) // like a kill
+			after := fixtureOn(t, d, 5141, change)
+			defer after.Close()
+			after.checkNumbers(t, "killed after that", numbersLater)
+		})
+	}
+}
+
+// TestChunksGoAsideAfterACrashWhileBegunOnesMoved ends the process after every write of Adopt, and the next one after save-off.
+func TestChunksGoAsideAfterACrashWhileBegunOnesMoved(t *testing.T) {
+	f := newFixture(t, 5141, keepAside)
+	f.saveNumbers(t, numbersBefore)
+	for _, p := range []geom.ChunkPos{{X: 20, Z: 20}, {X: 21, Z: 20}} {
+		putAt(t, f.disk, "begun", p, 2_000, None, nbt.Encode(nil, "", chunkOf(t, "us", 5141, p, `status:"minecraft:features"`)))
+	}
+	must(t, f.Close())
+	files, start := maps.Clone(f.disk.files), len(f.disk.log)
+	mover := fixtureOn(t, f.disk, 5141, nil)
+	if n, err := mover.adopt(t.Context(), f.dim.Key, "begun", 0, 0); err != nil || n != 2 {
+		t.Fatalf("%d chunks have moved, %v", n, err)
+	}
+	for n, c := range f.disk.log[start:] {
+		c.apply(files)
+		d, when := &logDisk{files: maps.Clone(files)}, fmt.Sprintf("write %d", n)
+		next := fixtureOn(t, d, 5141, keepAside)
+		next.Hold(next.dim, true)
+		next.saveNumbers(t, numbersAside)
+		last := fixtureOn(t, d, 5141, keepAside)
+		last.checkNumbers(t, when, numbersAside)
+		must(t, last.comeBack(0))
+		last.checkNumbers(t, when+" and brought back", numbersAside)
+		if _, err := last.adopt(t.Context(), last.dim.Key, "begun", 0, 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: the next stop: %v", when, err)
+		}
+		fixtureOn(t, d, 5141, keepAside).checkNumbers(t, when+" and after the next stop", numbersAside)
+	}
+}

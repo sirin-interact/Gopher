@@ -21,6 +21,7 @@ const statusLast = "minecraft:spawn"
 
 // Adopt moves chunks that are only begun from another folder of region files into the world, where every server looks for them, and returns how
 // many. What the world has finished, has saved since or cannot read is never replaced. It comes after Close, and does nothing when that failed.
+// A dimension of which something is still aside has to wait: that may have finished these chunks, and belongs to the files as they are.
 func (s *Store) Adopt(ctx context.Context, d key.Key, from string) (moved int, err error) {
 	s.saving.RLock()
 	whole := s.whole
@@ -46,7 +47,10 @@ func (s *Store) Adopt(ctx context.Context, d key.Key, from string) (moved int, e
 		return 0, fmt.Errorf("%s is the folder of the world itself", from)
 	}
 	found, err := RegionFiles(from)
-	if err != nil {
+	if err != nil || len(found) == 0 {
+		return 0, err
+	}
+	if err := s.nothingAside(d); err != nil {
 		return 0, err
 	}
 	again := &Store{
