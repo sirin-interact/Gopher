@@ -52,6 +52,7 @@ type Villager struct {
 	stocked  bool            // its offers were made
 	unread   []*nbt.Compound // saved offers that this version cannot make sense of
 	customer entity.ID
+	learns   bool  // has sold enough for the next level
 	wait     int32 // ticks until it rises to the next level
 
 	// Each belongs to the file of a part.

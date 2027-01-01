@@ -3,7 +3,6 @@ package entities
 import (
 	"strings"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
@@ -18,7 +17,8 @@ const (
 	strollSide     = 5  // blocks
 	strollClimb    = 5  // one of so many strolls leads onto the block
 
-	learnHeals = 200 // ticks of regeneration for a new level
+	learnHeals   = 200 // ticks of regeneration for a new level
+	learnsAtOnce = 777 // protocol from which on a level comes with the trade, not after the window is shut
 
 	byTrade Dose = "VILLAGER_TRADE"
 )
@@ -61,11 +61,11 @@ func works(t *thought, x *Villager) {
 		t.w.s.haggled(x)
 	}
 	if x.customer == 0 && x.wait > 0 {
-		if x.wait--; x.wait == 0 && x.Trader.XP >= levelXP[x.Trader.Level-1] {
-			t.plan(deed{do: rises})
+		if x.wait--; x.wait == 0 && x.learns {
+			t.plan(deed{do: learns})
 		}
 	}
-	if x.day.now != Work || x.customer != 0 || !t.atWork(x) {
+	if x.day.now != Work || !t.atWork(x) {
 		return
 	}
 	x.search.astray[siteClaim] = false
@@ -155,15 +155,21 @@ func toils(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-func rises(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	x := m.Nature.(*Villager)
-	if x.customer != 0 || x.Trader.Level >= mostLevels {
+func learns(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if x := m.Nature.(*Villager); x.customer == 0 {
+		s.rises(e, x)
+	}
+}
+
+// rises gives a villager one level more, however much experience it has.
+func (s *Entities) rises(e *entity.Entity, x *Villager) {
+	x.learns = false
+	if x.Trader.Level >= mostLevels {
 		return
 	}
 	x.Trader.Level++
 	s.stock(e, x, x.Trader.Level)
 	x.show(s, e)
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 	if alive(e) {
 		s.AddEffect(e, Effect{ID: s.known.regeneration, Ticks: learnHeals, Flags: Visible | Icon}, byTrade, nil)
 	}
