@@ -9,14 +9,12 @@ import (
 )
 
 func TestMemoryFaultIsAPanic(t *testing.T) {
-	page, err := syscall.Mmap(-1, 0, 4096, syscall.PROT_READ, syscall.MAP_ANON|syscall.MAP_PRIVATE)
+	// Really unmapped, the place might be taken by the next stack or heap of Go.
+	freed, err := syscall.Mmap(-1, 0, 4096, syscall.PROT_NONE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
 	if err != nil {
 		t.Fatal(err)
 	}
-	freed := page[:]
-	if err := syscall.Munmap(page); err != nil {
-		t.Fatal(err)
-	}
+	defer syscall.Munmap(freed)
 	e := newEngine(t, 1)
 	e.AddSerial(serialFunc{"read freed memory", func(*Tick) {
 		if freed[0] == 0 {

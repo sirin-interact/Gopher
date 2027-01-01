@@ -68,11 +68,15 @@ func (l *level) eject(p pos, s item.Stack) {
 	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: (r.Float64() - 0.5) * 0.06, Y: 0.25, Z: (r.Float64() - 0.5) * 0.06}, s)
 }
 
-func (l *level) rollAt(p pos, s state, table key.Key) (list []item.Stack) {
+func (l *level) rollAt(p pos, s state, table key.Key) []item.Stack {
+	return l.rollSeeded(p, s, table, 0)
+}
+
+func (l *level) rollSeeded(p pos, s state, table key.Key, seed int64) (list []item.Stack) {
 	if l.b.env.Spoils == nil || table == "" {
 		return nil
 	}
-	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s}) {
+	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s, Seed: seed}) {
 		if !empty(x) {
 			list = append(list, x)
 		}
@@ -341,8 +345,9 @@ func spillVault(l *level, p pos, _ state, e blockEntity) {
 
 const (
 	trialLooks     = 20 // ticks between two looks for players
-	trialWaits     = 40 // after the last mob
-	trialEjects    = 30
+	trialBegins    = 40 // from the first player to the first mob at least
+	trialWaits     = 40 // from the last mob until it opens
+	trialEjects    = 30 // between two rewards, also counted from the last mob
 	trialFar       = 47 // blocks from which on a mob counts as gone
 	mostTrialMobs  = 256
 	mostTrialGuest = 64
@@ -466,16 +471,18 @@ func readTrial(b *Blocks, saved *nbt.Compound) entityData {
 }
 
 func (d *trial) Save(into *nbt.Compound) {
-	into.Put("registered_players", savedIDs(d.guests)).Put("current_mobs", savedIDs(d.mobs)).Put("cooldown_ends_at", d.coolsUntil).
-		Put("next_mob_spawns_at", d.next).Put("total_mobs_spawned", d.spawned)
-	into.Delete("spawn_data")
-	if d.data != nil {
-		into.Put("spawn_data", d.data)
+	put := func(name string, v any, known bool) {
+		if into.Delete(name); known {
+			into.Put(name, v)
+		}
 	}
-	into.Delete("ejecting_loot_table")
-	if d.reward != "" {
-		into.Put("ejecting_loot_table", string(d.reward))
-	}
+	put("registered_players", savedIDs(d.guests), len(d.guests) > 0)
+	put("current_mobs", savedIDs(d.mobs), len(d.mobs) > 0)
+	put("cooldown_ends_at", d.coolsUntil, d.coolsUntil != 0)
+	put("next_mob_spawns_at", d.next, d.next != 0)
+	put("total_mobs_spawned", d.spawned, d.spawned != 0)
+	put("spawn_data", d.data, d.data != nil)
+	put("ejecting_loot_table", string(d.reward), d.reward != "")
 }
 
 // ClientData shows the being inside.
@@ -484,6 +491,14 @@ func (d *trial) ClientData() *nbt.Compound {
 		return nil
 	}
 	return nbt.NewCompound().Put("spawn_data", d.data)
+}
+
+// rested returns how many ticks ago the last mob was beaten.
+func (d *trial) rested(now int64) int64 { return now - d.coolsUntil + int64(d.rests) }
+
+// turn is the number of a place by which spawners share the ticks for their looks.
+func turn(p pos) int64 {
+	return int64(p.X)<<38 | int64(p.Z)&0x3ffffff<<12 | int64(p.Y)&0xfff
 }
 
 func (d *trial) forget() {
@@ -495,9 +510,9 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 	if len(d.ominous.mobs) == 0 {
 		return false
 	}
-	reach, middle, omen := float64(d.reach), block.Middle(p), false
-	l.visit(box(p, reach), l.plays, func(e being) {
-		omen = omen || e.Body.Pos.Minus(middle).Squared() <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
+	omen := false
+	l.visit(box(p, float64(d.reach)), l.plays, func(e being) {
+		omen = omen || d.spots(l, p, e, true) && l.b.env.Beings.Omen(e)
 	})
 	if !omen || l.get(p) != s {
 		return false
@@ -509,7 +524,9 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 		}
 	}
 	d.mobs, d.spawned, d.coolsUntil = nil, 0, 0
-	d.next = l.world.Time + int64(d.ominous.pause)
+	if d.next = 0; l.b.table.Get(s, block.TrialState) != block.TrialCooling {
+		d.next = l.world.Time + int64(d.ominous.pause)
+	}
 	d.data = l.draw(d.ominous.mobs, d.ominous.mobWeights)
 	l.happen(p, "PARTICLES_TRIAL_SPAWNER_BECOME_OMINOUS", 1, 0)
 	l.sound(p, l.b.soundNamed("minecraft:block.trial_spawner.ominous_activate"), 1, 1, 0)
@@ -518,24 +535,32 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 	return true
 }
 
-// meet notes the players who take part, and reports whether there is a new one.
-func (d *trial) meet(l *level, p pos) (more bool) {
-	reach, middle := float64(d.reach), block.Middle(p)
-	l.visit(box(p, reach), l.plays, func(e being) {
-		if len(d.guests) < mostTrialGuest && e.Body.Pos.Minus(middle).Squared() <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
+// meet notes the players who take part, and reports whether there is a new one. A trial that has begun knows them behind walls too.
+func (d *trial) meet(l *level, p pos, seen bool) (more bool) {
+	l.visit(box(p, float64(d.reach)), l.plays, func(e being) {
+		if len(d.guests) < mostTrialGuest && !slices.Contains(d.guests, e.UUID) && d.spots(l, p, e, seen) {
 			d.guests, more = append(d.guests, e.UUID), true
 		}
 	})
 	return more
 }
 
+// spots reports whether a player is near enough, and not hidden when the spawner has to see somebody.
+func (d *trial) spots(l *level, p pos, e being, seen bool) bool {
+	about, eyes := l.b.env.Beings.Describe(e), e.Body.Pos
+	eyes.Y += float64(about.Eyes)
+	far := block.Middle(block.At(e.Body.Pos)).Minus(block.Middle(p)).Squared()
+	return !about.Creative && far < float64(d.reach)*float64(d.reach) && (!seen || block.Sees(l.b.data, l.get, p, eyes))
+}
+
+// fights reports whether the rules of a level let trials begin and go on.
+func (l *level) fights() bool {
+	return l.b.env.Rules.Difficulty(l.Level) != 0 && l.flag("minecraft:spawner_blocks_work") && l.flag("minecraft:spawn_mobs")
+}
+
 func (l *level) setTrial(p pos, s state, to int) {
 	l.set(p, l.b.table.With(s, block.TrialState, to), notify)
 }
-
-var anyLightAtAll = nbt.NewCompound().
-	Put("block_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15))).
-	Put("sky_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15)))
 
 func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 	d, ok := e.Data.(*trial)
@@ -547,24 +572,26 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 	if t.Is(s, block.Ominous) {
 		c, ominous = d.ominous, 1
 	}
-	looks := (now+int64(p.X)+int64(p.Z))%trialLooks == 0
+	looks, begins := (now+turn(p))%trialLooks == 0, int64(trialBegins)
 	how := t.Get(s, block.TrialState)
-	if looks && ominous == 0 && (how == block.TrialWaiting || how == block.TrialActive || how == block.TrialCooling) &&
-		l.b.env.Rules.Difficulty(l.Level) != 0 && l.flag("minecraft:spawner_blocks_work") && l.darken(p, s, d) {
+	if looks && ominous == 0 && (how == block.TrialCooling || (how == block.TrialWaiting || how == block.TrialActive) && l.fights()) && l.darken(p, s, d) {
 		if s = l.get(p); how == block.TrialCooling {
-			l.setTrial(p, s, block.TrialWaiting)
+			l.setTrial(p, s, block.TrialActive)
 		}
-		return
+		if how != block.TrialWaiting || l.entity(p) != e {
+			return
+		}
+		c, ominous, begins = d.ominous, 1, max(begins, int64(d.ominous.pause))
 	}
 	switch how {
 	case block.TrialInactive:
-		if looks && len(c.mobs) > 0 {
+		if len(c.mobs) > 0 {
 			d.data = l.draw(c.mobs, c.mobWeights)
 			l.setTrial(p, s, block.TrialWaiting)
 			l.refresh(p)
 		}
 	case block.TrialWaiting:
-		if !looks || l.b.env.Rules.Difficulty(l.Level) == 0 || !l.flag("minecraft:spawner_blocks_work") {
+		if !looks || !l.fights() {
 			return
 		}
 		if d.data == nil {
@@ -574,22 +601,27 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			}
 			l.refresh(p)
 		}
-		if d.meet(l, p) {
+		if d.meet(l, p, true) {
 			if ominous != 0 {
 				l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS", int32(len(d.guests)), 0)
 			} else {
 				l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER", int32(len(d.guests)), 0)
 			}
 			l.sound(p, l.b.sounds.TrialSees, 1, 1, 0)
-			d.next = now + int64(c.pause)
+			d.next = now + begins
 			l.setTrial(p, s, block.TrialActive)
 		}
 	case block.TrialActive:
+		if !l.fights() {
+			d.guests, d.next, d.spawned = nil, 0, 0
+			l.setTrial(p, s, block.TrialWaiting)
+			return
+		}
 		l.fightTrial(p, s, e, d, c, ominous, looks)
 	case block.TrialEmptied:
-		if now >= d.next {
+		if d.rested(now) >= trialWaits {
 			l.sound(p, l.b.sounds.TrialOpens, 1, 1, 0)
-			d.reward, d.next = "", now+trialEjects
+			d.reward = ""
 			if x := l.draw(c.rewards, c.rewardWeights); x != nil {
 				table, _ := x.String("table")
 				d.reward = key.Key(table)
@@ -597,7 +629,7 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			l.setTrial(p, s, block.TrialRewards)
 		}
 	case block.TrialRewards:
-		if now < d.next {
+		if d.rested(now)%trialEjects != 0 {
 			return
 		}
 		if len(d.guests) == 0 {
@@ -607,7 +639,6 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			return
 		}
 		d.guests = d.guests[1:] // or everybody would get something again after the chunk was away
-		d.next = now + trialEjects
 		l.kept(p)
 		if spoils := l.rollAt(p, s, d.reward); l.b.env.Listener.Ejecting(l.place(p, s), nil, d.reward, &spoils) {
 			for _, x := range spoils {
@@ -635,12 +666,19 @@ func (l *level) kept(p pos) {
 func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *contest, ominous int32, looks bool) {
 	now := l.world.Time
 	if looks {
-		d.meet(l, p)
-		middle := block.Middle(p)
-		d.mobs = slices.DeleteFunc(d.mobs, func(id entity.UUID) bool {
-			o := l.Ents.ByUUID(id)
-			return o == nil || o.Removed != entity.Alive || !l.b.env.Beings.Describe(o).Living || o.Body.Pos.Minus(middle).Squared() > trialFar*trialFar
-		})
+		d.meet(l, p, false)
+	}
+	middle, had := block.Middle(p), len(d.mobs)
+	d.mobs = slices.DeleteFunc(d.mobs, func(id entity.UUID) bool {
+		o := l.Ents.ByUUID(id)
+		if o == nil || o.Removed != entity.Alive || o.Body.Pos.Minus(middle).Squared() > trialFar*trialFar {
+			return true
+		}
+		about := l.b.env.Beings.Describe(o)
+		return !about.Living || about.Dead
+	})
+	if len(d.mobs) < had { // the next one waits anew
+		d.next = now + int64(c.pause)
 	}
 	if ominous != 0 && now >= d.nextOmen {
 		if d.nextOmen = now + omenEvery; d.spawned > 0 {
@@ -651,7 +689,7 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 	total, atOnce := int32(c.total+c.morePeople*more), int32(c.atOnce+c.morePerPlayer*more)
 	if d.spawned >= total {
 		if len(d.mobs) == 0 {
-			d.coolsUntil, d.next = now+int64(d.rests), now+trialWaits
+			d.coolsUntil, d.next = now+int64(d.rests), 0
 			l.setTrial(p, s, block.TrialEmptied)
 		}
 		return
@@ -663,7 +701,9 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 	if !ok {
 		return
 	}
-	brood := Brood{Being: being, Rules: anyLightAtAll, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
+	rules, _ := d.data.Compound("custom_spawn_rules")
+	gear, _ := d.data.Compound("equipment")
+	brood := Brood{Being: being, Rules: rules, Gear: gear, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
 	if birth := l.b.env.Beings.Release(l.place(p, s), &brood); birth != Born || brood.Born == nil {
 		if birth != NoRoom {
 			d.next = now + int64(c.pause)

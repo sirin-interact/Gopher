@@ -486,8 +486,8 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		full := s.one("minecraft:milk_bucket")
-		if full.Count <= 0 {
+		full, ok := s.milks(p, e, slot, t.Off, st)
+		if !ok {
 			return false
 		}
 		s.playExcept(e, "minecraft:entity.cow.milk", 1, 1, p.Entity) // whose client plays it by itself
@@ -512,7 +512,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			}
 			return true
 		}
-	case s.data.Hatches(st.Item) == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
+	case s.data.Hatches(st.Item) == e.Type && s.youngAge(e) != 0:
 		return s.hatchBeside(e, costs)
 	}
 	return s.interactWith(p, e, m, t)
@@ -565,6 +565,15 @@ func (s *Entities) sparkles(e *entity.Entity, particle key.Key) {
 	wide, high := float64(b.Size.Width), float64(b.Size.Height)
 	at := geom.Vec3{X: b.Pos.X + wide*(2*s.rand.Float64()-1), Y: b.Pos.Y + 0.5 + high*s.rand.Float64(), Z: b.Pos.Z + wide*(2*s.rand.Float64()-1)}
 	s.env.Audience.Near(s.Level(e), at, particleReach, nil, &out.Particles{Type: s.data.ID(particleTypes, particle), At: at, Count: 1})
+}
+
+// milks returns what a player gets for its empty bucket, unless somebody objects.
+func (s *Entities) milks(p *Player, e *entity.Entity, slot int, off bool, bucket item.Stack) (full item.Stack, ok bool) {
+	r := s.roomOf(e)
+	if full = s.one("minecraft:milk_bucket"); full.Count <= 0 || !s.env.Listener.Milking(p, e, bucket, &full, off) {
+		return full, false
+	}
+	return full, s.in(r, e) && s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == bucket
 }
 
 func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, sound key.Key) bool {
@@ -647,6 +656,18 @@ func (s *Entities) christen(e *entity.Entity, costs *price) bool {
 	return true
 }
 
+// youngAge returns the age of a baby out of a spawn egg on one of its kind, or 0 for kinds that have none.
+func (s *Entities) youngAge(e *entity.Entity) int32 {
+	info := &s.data.Entities[e.Type]
+	switch {
+	case info.Is("Zombie"), info.Is("Piglin"), info.Is("Zoglin"):
+		return forever
+	case !info.Is("AgeableMob"), info.Class == "Parrot", info.Class == "Frog", info.Class == "CamelHusk", info.Class == "ZombieHorse" && !s.modernMounts(e):
+		return 0
+	}
+	return -childhood
+}
+
 // hatchBeside makes a baby of the same kind out of a spawn egg.
 func (s *Entities) hatchBeside(e *entity.Entity, costs *price) bool {
 	child := s.newMob(e.Type, e.Body.Pos)
@@ -657,7 +678,7 @@ func (s *Entities) hatchBeside(e *entity.Entity, costs *price) bool {
 			child.Extra.Put(name, v)
 		}
 	}
-	s.SetGrowth(child, -childhood)
+	s.SetGrowth(child, s.youngAge(e))
 	s.bears(child, e, e)
 	s.present(child, child.Logic.(*Mob))
 	return s.bring(costs, child, l, Hatched)

@@ -2,6 +2,7 @@ package offheap_test
 
 import (
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 const (
@@ -156,6 +158,59 @@ func restored(t *testing.T, d *world.Dimension, im *world.Image) *world.Column {
 	c.BuildHeights()
 	c.LightValid = im.LightValid
 	return c
+}
+
+// TestMemoryOfAChunk keeps the memory of a land as in the game as small as it is, outside and inside of the heap.
+func TestMemoryOfAChunk(t *testing.T) {
+	const outside, inside = 7000, 5500
+	if race.Enabled {
+		t.Skip("the race detector needs memory of its own")
+	}
+	used, heap := memoryOfAChunk(t)
+	for range 4 { // what else the program does can only add to it
+		if heap <= inside {
+			break
+		}
+		_, again := memoryOfAChunk(t)
+		heap = min(heap, again)
+	}
+	if t.Logf("%d bytes outside of the heap, %d inside", used, heap); used > outside || heap > inside {
+		t.Errorf("a chunk needs %d bytes outside of the heap and %d inside, more than %d and %d", used, heap, outside, inside)
+	}
+}
+
+func memoryOfAChunk(t *testing.T) (outside uint64, inside int64) {
+	const chunks = 100
+	r := newRealm(t, 64<<20)
+	w := r.world(t)
+	dice := rand.New(rand.NewPCG(1, 2))
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC() // or pools keep something
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := heap()
+	for x := range int32(chunks) {
+		c := w.Dim.NewColumn(geom.ChunkPos{X: x})
+		for i := 1; i <= sections; i++ {
+			var cells [world.Volume]uint16
+			if i <= sections/2 { // four ores in stone
+				for n := range cells {
+					if cells[n] = 1; dice.IntN(50) == 0 {
+						cells[n] = uint16(2 + dice.IntN(4))
+					}
+				}
+			}
+			must(t, c.Fill(i, &cells))
+		}
+		c.BuildHeights()
+		must(t, w.Add(c))
+	}
+	inside = (heap() - before) / chunks
+	runtime.KeepAlive(w)
+	return uint64(r.arena.Stats().Used) / chunks, inside
 }
 
 // TestWorldInArena runs ticks of parallel edits, light, unloading and loading, and compares the world with a model after each.

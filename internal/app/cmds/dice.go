@@ -91,7 +91,7 @@ func (c *Commands) sequences() *dice {
 		c, _ := v.(*nbt.Compound)
 		source, _ := c.Get("source")
 		if seed, ok := source.([]int64); ok && len(seed) == 2 {
-			d.sequences[key.Key(name)] = &sequence{uint64(seed[0]), uint64(seed[1])}
+			d.sequences[key.Key(name)] = sequenceAt(uint64(seed[0]), uint64(seed[1]))
 		}
 	}
 	return d
@@ -130,11 +130,15 @@ func newSequence(name key.Key, world int64, salt int32, seeded, named bool) *seq
 		low ^= binary.BigEndian.Uint64(sum[:8])
 		high ^= binary.BigEndian.Uint64(sum[8:])
 	}
-	s := &sequence{stafford(low), stafford(high)}
-	if s.low|s.high == 0 {
-		s.low, s.high = goldenRatio, silverRatio
+	return sequenceAt(stafford(low), stafford(high))
+}
+
+// sequenceAt goes on from a state. Nothing but zeros would ever follow two zeros, and a search for a number in a range would not end.
+func sequenceAt(low, high uint64) *sequence {
+	if low|high == 0 {
+		low, high = goldenRatio, silverRatio
 	}
-	return s
+	return &sequence{low, high}
 }
 
 func (c *Commands) worldSeed() int64 {

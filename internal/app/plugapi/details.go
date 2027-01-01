@@ -48,8 +48,9 @@ func (b beings) Bursting(e *entity.Entity, p *entities.Player, victim *entity.En
 	x.N, x.Shown, x.Kind = v.N, v.On, registry.ID(v.Kind_)
 }
 
+// Shearing leaves out what plugins do themselves, which is neither the work of a player nor of a block.
 func (b beings) Shearing(e *entity.Entity, s *entities.Shears) bool {
-	if !b.bus.Wants(event.KindEntityShear) {
+	if s.By == nil && s.Tool.Empty() || !b.bus.Wants(event.KindEntityShear) {
 		return true
 	}
 	x := event.EntityShear{P: idOfPlayer(s.By), ID: idOf(e), Block: s.At, Tool: s.Tool, Hand: handOf(s.Off), Drops: s.Drops}

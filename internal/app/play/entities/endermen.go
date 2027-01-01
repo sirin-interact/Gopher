@@ -89,9 +89,6 @@ func endermanShunsDay(t *thought) {
 
 // endermanLikes reports whether nothing at a place keeps an enderman from jumping there.
 func (s *Entities) endermanLikes(r *room, size entity.Size, at geom.Vec3) bool {
-	if s.has("minecraft:cushion") && !r.border.holds(at) { // up to 26.2 they pass the border
-		return false
-	}
 	return !s.shunned(r, size, at, endermanShuns)
 }
 

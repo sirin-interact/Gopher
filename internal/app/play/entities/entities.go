@@ -241,6 +241,7 @@ type Entities struct {
 	struck   []*entity.Entity // players who were pushed by it and hear of it at the end
 	last     entity.ID
 	frame    []geom.BlockPos // of what is about to appear
+	kit      *nbt.Compound   // the loot table for what a spawner is about to let out
 	withheld withheld
 	turn     []*Player        // buffer
 	quiet    []bool           // by turn, the players that a worker has dealt with
@@ -281,6 +282,7 @@ type room struct {
 	scorch         float64 // chance of the sun to set on fire in a tick
 	now            ambience.Scene
 	cramming       int32
+	storms         bool    // there is a thunderstorm, in which monsters appear by day
 	griefs         bool    // beings may change blocks and pick things up
 	cartPace       float64 // blocks per tick in the experiment for minecarts
 	border         border
@@ -389,6 +391,9 @@ func (s *Entities) SetFeeling(f Feeling) {
 
 // SetWorldSeed names the seed of the terrain of a level that was just added.
 func (s *Entities) SetWorldSeed(l *tick.Level, seed int64) { s.rooms[l.Index].seed = seed }
+
+// WorldSeed is what SetWorldSeed has named.
+func (s *Entities) WorldSeed(l *tick.Level) int64 { return s.rooms[l.Index].seed }
 
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {

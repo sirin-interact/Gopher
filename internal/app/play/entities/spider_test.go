@@ -163,3 +163,21 @@ func TestSpidersOfAGroupShareTheirEffect(t *testing.T) {
 		equal(t, "speed", e.Logic.(*Mob).Effect(b.effect("speed")), 1)
 	}
 }
+
+// TestSpidersClimbOnWithoutAWay lets one stroll to the other side of a wall.
+func TestSpidersClimbOnWithoutAWay(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.soil(20)
+		b.blocks.Fill(3, 64, -20, 3, 66, 20, "stone")
+		for name, over := range map[string]bool{"spider": true, "cave_spider": true, "zombie": false} {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			m.kind = m.kind.like(m.kind.voice)
+			m.kind.goals, m.kind.hunts = nil, nil
+			b.pass(3)
+			equal(t, name+" has a way", b.Send(e, geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, 1, 0), true)
+			b.pass(120)
+			equal(t, name+" is on the other side", e.Body.Pos.X > 4, over)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}

@@ -5,7 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func keep(t *testing.T, c *Config, name, value string) {
@@ -22,6 +26,7 @@ func TestKeptSettingsLeaveTheRestAlone(t *testing.T) {
 		"over two lines":  {"white-\\\n  list=fal\\\nse\nmotd=x\n", "white-list=true\nmotd=x\n"},
 		"the last counts": {"white-list=false\nwhite-list=false", "white-list=false\nwhite-list=true"},
 		"a comment":       {"#white-list=false\\\n!white-list=false\nmotd=x", "#white-list=false\\\n!white-list=false\nmotd=x\nwhite-list=true\n"},
+		"an open end":     {"motd=x\\", "motd=x\\\n\nwhite-list=true\n"},
 		"nothing":         {"", "white-list=true\n"},
 	} {
 		dir := folder(t, files{"server.properties": x.before})
@@ -163,4 +168,25 @@ func TestSettingsInAFileThatCannotBeReplaced(t *testing.T) {
 			t.Errorf("%q, %v", got, err)
 		}
 	}
+}
+
+// FuzzKeep changes a setting in a file that somebody has written by hand. The others keep their values.
+func FuzzKeep(f *testing.F) {
+	f.Add("#Mine\nmotd = Hi \\\n  there\nwhite-list=false\n\nzz=\\u00e9\n", "white-list", "true")
+	f.Add("motd=x\\", "white-list", "a\\\nb=c")
+	f.Add("a=b\r\nc\\\r\n=d", "c", "")
+	f.Fuzz(func(t *testing.T, file, name, value string) {
+		if name == "" || strings.ContainsAny(name, " \t\r\n\f\\:=#!\ufeff") || !utf8.ValidString(name) || !utf8.ValidString(value) || strings.Trim(value, " \t\f") != value {
+			return
+		}
+		before, after := parseProperties([]byte(file)), parseProperties([]byte(withProperty(file, name, value)))
+		if v := child(after, name); v == nil || v.Value != value {
+			t.Errorf("%q in %q: %s is not kept, but %+v", withProperty(file, name, value), file, name, v)
+		}
+		entries(before, func(other string, want *yaml.Node) {
+			if v := child(after, other); other != name && (v == nil || v.Value != child(before, other).Value) {
+				t.Errorf("%q became %q: %s was %q and is %+v", file, withProperty(file, name, value), other, want.Value, v)
+			}
+		})
+	})
 }

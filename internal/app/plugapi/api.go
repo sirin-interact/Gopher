@@ -136,8 +136,8 @@ type Worlds interface {
 	// Save writes everything in a world. Without flush it does not wait for the chunks.
 	Save(l *tick.Level, flush bool) error
 	About(*tick.Level) About
-	// Values returns what plugins keep with a world. It is false for one that has no place for it.
-	Values(*tick.Level) (*nbt.Compound, bool)
+	// Values returns what plugins keep with a world, nil when there is nothing.
+	Values(*tick.Level) *nbt.Compound
 	SetValues(*tick.Level, *nbt.Compound)
 	// Reach returns how many chunks away players see a world, and how many around them are alive.
 	Reach(*tick.Level) (view, simulation int32)

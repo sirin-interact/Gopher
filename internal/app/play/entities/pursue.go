@@ -206,18 +206,20 @@ func (f *fighting) raises(t *thought) bool {
 // --- walls --------------------------------------------------------------------------------------------------------------
 
 // climbsOn reports whether a being that can climb goes straight to a place in this tick: once its way is over, to the corner of the block that
-// its target was in when it looked for that way. If it is close to the middle of that block by then, it stays where it is.
+// it looked for a way to, such as the one its target was in. If it is close to the middle of that block by then, it stays where it is.
 func (t *thought) climbsOn() (to geom.Vec3, on bool) {
 	m := &t.m.mind
 	x := &m.pursuit
 	was := x.over
-	if x.over = !t.walking(); !x.over || !was || !x.climbs || t.prey() == nil {
+	if x.over = !t.walking(); !x.over || !was || !x.climbs {
 		return geom.Vec3{}, false
 	}
 	p, near := x.up, float64(t.b.Size.Width)
 	if x.climbs = between(geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y) + 0.5, Z: float64(p.Z) + 0.5}, t.b.Pos) >= near*near; !x.climbs {
 		return geom.Vec3{}, false
 	}
-	m.pace = 1
+	if t.prey() != nil {
+		m.pace = 1
+	}
 	return geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, true
 }

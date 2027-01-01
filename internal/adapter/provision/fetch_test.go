@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -288,9 +289,9 @@ func TestStalledTransfersAreRepeated(t *testing.T) {
 	body := bytes.Repeat([]byte("0123456789abcdef"), 8192)
 	for name, headers := range map[string]bool{"no answer": false, "no body": true} {
 		t.Run(name, func(t *testing.T) {
-			calls := 0
+			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if calls++; calls > 1 {
+				if calls.Add(1) > 1 {
 					http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 					return
 				}
@@ -304,8 +305,8 @@ func TestStalledTransfersAreRepeated(t *testing.T) {
 			defer server.Close()
 			f := testFetcher()
 			f.stallTimeout = time.Second
-			if err := f.download(t.Context(), server.URL, filepath.Join(t.TempDir(), "file"), digestOf(body)); err != nil || calls < 2 {
-				t.Errorf("%d calls, error %v", calls, err)
+			if err := f.download(t.Context(), server.URL, filepath.Join(t.TempDir(), "file"), digestOf(body)); err != nil || calls.Load() < 2 {
+				t.Errorf("%d calls, error %v", calls.Load(), err)
 			}
 		})
 	}

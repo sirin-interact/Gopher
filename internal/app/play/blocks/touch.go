@@ -211,7 +211,7 @@ var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X
 func (l *level) loadOn(p pos, s state, everything bool) int {
 	n := 0
 	var asked []being
-	l.Ents.InBox(block.Placed(plateArea, p), func(e being) bool {
+	l.within(block.Placed(plateArea, p), func(e being) bool {
 		if who := l.b.env.Beings.Describe(e); who.Weighs && (everything || who.Living) {
 			asked = append(asked, e)
 		}
@@ -243,7 +243,7 @@ var onRail = geom.AABB{Min: geom.Vec3{X: 0.2, Z: 0.2}, Max: geom.Vec3{X: 0.8, Y:
 
 func (l *level) cartsOn(p pos) bool {
 	found := false
-	l.Ents.InBox(block.Placed(onRail, p), func(e being) bool {
+	l.within(block.Placed(onRail, p), func(e being) bool {
 		found = l.b.carts[e.Type]
 		return !found
 	})

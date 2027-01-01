@@ -81,12 +81,32 @@ func dropUnfinished(folders ...string) {
 			continue
 		}
 		for _, f := range files {
-			name, unfinished := strings.CutSuffix(f.Name(), ".tmp")
-			if ext := filepath.Ext(name); unfinished && (ext == ".dat" || ext == ".dat_old" || ext == ".json") && f.Type().IsRegular() {
+			if isUnfinished(f) {
 				_ = os.Remove(filepath.Join(folder, f.Name()))
 			}
 		}
 	}
+}
+
+func isUnfinished(f fs.DirEntry) bool {
+	name, unfinished := strings.CutSuffix(f.Name(), ".tmp")
+	return unfinished && f.Type().IsRegular() && slices.Contains([]string{".dat", ".dat_old", ".json", ".mca", ".mcc"}, filepath.Ext(name))
+}
+
+// dropUnfinishedBelow does the same for everything below a folder.
+func dropUnfinishedBelow(folder string) {
+	_ = filepath.WalkDir(folder, func(path string, f fs.DirEntry, err error) error {
+		if err == nil && isUnfinished(f) {
+			_ = os.Remove(path)
+		}
+		return nil
+	})
+}
+
+// dropUnfinishedWorld is for the files of one dimension.
+func dropUnfinishedWorld(root, folder string) {
+	dropUnfinished(root, filepath.Join(folder, "region"), filepath.Join(folder, "entities"), filepath.Join(folder, "poi"))
+	dropUnfinishedBelow(filepath.Join(folder, "data"))
 }
 
 // keepAs gives a file a second name. File systems without links lose the first one until the new content is in place.

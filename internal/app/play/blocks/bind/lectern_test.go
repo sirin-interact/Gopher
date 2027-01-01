@@ -193,8 +193,13 @@ func TestPluginsUseLecterns(t *testing.T) {
 			s.shows(at, "powered", strconv.FormatBool(power != "0"))
 			s.shows(wire, "power", power)
 		}
+		west := block.Next(at, geom.West)
+		s.put(west, "comparator[facing=east]")
 		s.fill(at, 0, "emerald", 1)
 		s.shows(at, "has_book", "false")
+		if s.ticks(4); s.signal(west) != 0 {
+			t.Errorf("a comparator reads %d from an emerald", s.signal(west))
+		}
 		s.fill(at, 0, "written_book", 1)
 		s.shows(at, "has_book", "true")
 		signal("0")

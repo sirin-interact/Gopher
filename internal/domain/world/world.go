@@ -5,6 +5,7 @@ import (
 	"iter"
 	"math/bits"
 	"slices"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -27,10 +28,15 @@ type World struct {
 	list   []*Column
 
 	touched touched
+	edits   atomic.Uint64
 	watch   func(x, y, z int32)
 	coming  func(geom.ChunkPos)
 	mindful Mindful
 }
+
+// Edits returns a number that is another one after every change of a block, and after a chunk has come or gone. Whoever
+// remembers something about blocks compares it to know whether that still holds.
+func (w *World) Edits() uint64 { return w.edits.Load() }
 
 type entry struct {
 	key uint64
@@ -145,6 +151,7 @@ func (w *World) Add(c *Column) error {
 		c.LightValid = false
 	}
 	c.changes.joined = true
+	w.edits.Add(1)
 	c.list()
 	w.BlockTicks.attach(c)
 	w.FluidTicks.attach(c)
@@ -185,6 +192,7 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 	w.BlockTicks.detach(c)
 	w.FluidTicks.detach(c)
 	w.touched.remove(c)
+	w.edits.Add(1)
 	minded := c.changes.minded.Any()
 	c.Release()
 	if minded {

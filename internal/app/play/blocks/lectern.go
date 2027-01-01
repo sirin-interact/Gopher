@@ -64,9 +64,12 @@ type Reader interface {
 	Readable() bool
 }
 
-// lecternMeasure also measures a book that only the block shows.
+// lecternMeasure measures what the block shows: also a book that is not there, and none that only lies in it.
 func lecternMeasure(l *level, p pos, s state) int {
-	if d := l.peek(p); d != nil && d.Machine != nil && d.Machine.Working() == 0 && l.b.table.Is(s, block.HasBook) {
+	if !l.b.table.Is(s, block.HasBook) {
+		return 0
+	}
+	if d := l.peek(p); d != nil && d.Machine != nil && d.Machine.Working() == 0 {
 		return fullPower - 1
 	}
 	return gauge(l, p, s)

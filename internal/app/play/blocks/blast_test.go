@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -473,6 +474,34 @@ func TestGustsBreakBlocks(t *testing.T) {
 	}
 }
 
+// litCart is a minecart with TNT.
+type litCart bool
+
+func (x litCart) SparesRails() bool { return bool(x) }
+
+func TestLitCartsSpareRails(t *testing.T) {
+	for _, name := range []string{"rail", "powered_rail", "detector_rail"} {
+		for _, lit := range []bool{true, false} {
+			s := newScene(t)
+			s.fill(p3(-5, -3, -5), p3(5, 0, 5), "dirt")
+			s.fill(p3(-5, 1, 0), p3(5, 1, 0), name)
+			s.fill(p3(-5, 1, 2), p3(5, 1, 2), name)
+			cart := s.crowd.add("tnt", geom.Vec3{X: 0.5, Y: 1.1, Z: 0.5})
+			cart.Logic = litCart(lit)
+			s.b.Explode(s.l.Level, Explosion{At: cart.Body.Pos, Power: 4, Source: cart})
+			for _, z := range []int32{0, 2} {
+				for y, want := range map[int32]string{0: "dirt", 1: name} {
+					if left := s.name(p3(0, y, z)) == want; left != lit {
+						t.Errorf("lit %t: %s is left at the track %d: %t", lit, want, z, left)
+					}
+				}
+			}
+			s.expect(p3(0, 0, 1), "air")
+			s.expect(p3(0, -1, 0), "air")
+		}
+	}
+}
+
 type heardBlast struct {
 	Quiet
 	how BlastKind
@@ -566,6 +595,40 @@ func TestFire(t *testing.T) {
 	s.expect(p3(5, 1, 5), "soul_fire")
 }
 
+// Fire of an explosion does not need a block that breaks.
+func TestExplosionsLeaveFireInTheAir(t *testing.T) {
+	for _, c := range []struct {
+		name, ground string
+		x            Explosion
+		least, most  int
+	}{
+		{"fireball", "bedrock", Explosion{Fire: true}, 250, 350},
+		{"on barriers", "barrier", Explosion{Fire: true}, 0, 0},
+		{"gust", "bedrock", Explosion{Fire: true, Works: true}, 250, 350},
+		{"without fire", "bedrock", Explosion{}, 0, 0},
+		{"of a mob that may not grief", "bedrock", Explosion{Fire: true, Spares: true}, 0, 0},
+	} {
+		s := newScene(t)
+		s.fill(p3(-8, 0, -8), p3(8, 0, 8), c.ground)
+		x, fires := c.x, 0
+		x.At, x.Power = geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, 3
+		for range 100 {
+			s.b.Explode(s.l.Level, x)
+			for i := range int32(9) {
+				p := p3(i%3-1, 1, i/3-1)
+				if s.name(p) == "fire" {
+					fires++
+				}
+				s.put(p, "air")
+			}
+			s.fill(p3(-8, 1, -8), p3(8, 1, 8), "air")
+		}
+		if fires < c.least || fires > c.most {
+			t.Errorf("%s: %d fires at 900 places, want %d to %d", c.name, fires, c.least, c.most)
+		}
+	}
+}
+
 func TestFireStaysWhenTheRuleForbidsSpreading(t *testing.T) {
 	s := newScene(t).floor()
 	s.rules["minecraft:fire_spread_radius_around_player"] = 0
@@ -595,6 +658,25 @@ func TestPortal(t *testing.T) {
 	// A frame with a hole does not light.
 	p.click(p3(1, 1, 0), geom.Up)
 	s.expect(p3(1, 2, 0), "fire")
+}
+
+func TestTntFromElsewhereLeavesPortals(t *testing.T) {
+	for _, travels := range []bool{false, true} {
+		s := newScene(t).floor()
+		s.fill(p3(2, 1, -1), p3(2, 5, 2), "obsidian")
+		s.fill(p3(2, 2, 0), p3(2, 4, 1), "nether_portal[axis=z]")
+		s.put(p3(-2, 1, 0), "dirt")
+		s.l.prime(p3(0, 2, 0), nil, 1)
+		tnt := s.l.bodies[0]
+		if travels {
+			tnt.Logic.(*Primed).Travels()
+		}
+		s.run(3)
+		if left := s.name(p3(2, 2, 0)) == "nether_portal"; left != travels {
+			t.Errorf("from elsewhere: %t, the portal is there: %t", travels, left)
+		}
+		s.expect(p3(-2, 1, 0), "air")
+	}
 }
 
 func TestEndPortal(t *testing.T) {
@@ -719,6 +801,20 @@ func TestBedsExplodeInTheNether(t *testing.T) {
 	}
 }
 
+// Whoever uses them is no killer, not even his own.
+func TestNobodyIsToBlameForBedsAndAnchors(t *testing.T) {
+	for where, what := range map[key.Key]string{"minecraft:the_nether": "white_bed[part=head,facing=south]", "minecraft:overworld": "respawn_anchor[charges=1]"} {
+		s := sceneOf(t, newScene(t).data, where).floor()
+		p := s.player()
+		s.raw(p3(2, 1, 0), "white_bed[part=foot,facing=south]")
+		s.raw(p3(2, 1, 1), what)
+		p.click(p3(2, 1, 1), geom.Up)
+		if _, ok := s.crowd.hurt["minecraft:bad_respawn_point"]; !ok || len(s.crowd.hurt) != 1 {
+			t.Errorf("%s: the player is hurt by %v", what, s.crowd.hurt)
+		}
+	}
+}
+
 func TestLongChainsAreCut(t *testing.T) {
 	r := &endless{}
 	s := newScene(t, func(e *Env) { e.Listener, e.Chained = r, 5000 }).floor()
@@ -830,6 +926,69 @@ func TestDropsOfExplosionsLieInHeaps(t *testing.T) {
 	}
 }
 
+func TestPlayersEarnTheExperienceOfBlownBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:diamond_ore") == registry.None {
+			t.Skip("no ores")
+		}
+		for _, c := range []struct {
+			name, source, by, ore string
+			drops, least, most    int32
+		}{
+			{"TNT of a player", "tnt", "player", "diamond_ore", 1, 27, 63},
+			{"TNT of a player, no drops", "tnt", "player", "diamond_ore", 0, 0, 0},
+			{"TNT of a cow", "tnt", "cow", "diamond_ore", 1, 0, 0},
+			{"TNT of nobody", "tnt", "", "diamond_ore", 1, 0, 0},
+			{"crystal hit by a player", "end_crystal", "player", "diamond_ore", 1, 0, 0},
+			{"explosion of no being for a player", "", "player", "diamond_ore", 1, 0, 0},
+			{"heart of a creaking", "tnt", "player", "creaking_heart[natural=true]", 1, 0, 0},
+		} {
+			s := sceneOf(t, d, "minecraft:overworld")
+			s.fill(p3(-1, 0, -1), p3(1, 0, 1), c.ore)
+			s.rules["minecraft:block_drops"] = c.drops
+			x := Explosion{At: geom.Vec3{X: 0.5, Y: 2, Z: 0.5}, Power: 6, Decay: true}
+			if c.source != "" {
+				x.Source = s.crowd.add(c.source, x.At)
+			}
+			if c.by != "" {
+				x.By = s.crowd.add(c.by, geom.Vec3{X: 40, Y: 2, Z: 0.5})
+			}
+			s.b.Explode(s.l.Level, x)
+			s.expect(p3(0, 0, 0), "air")
+			if n := s.crowd.points; n < c.least || n > c.most {
+				t.Errorf("%s: %d points, want %d to %d", c.name, n, c.least, c.most)
+			}
+		}
+	})
+}
+
+// The next blast is the deed of whoever is to blame for the first one.
+func TestChainedTntKeepsItsOwner(t *testing.T) {
+	for _, c := range []struct {
+		source, by string
+		same       bool
+	}{{"tnt", "player", true}, {"tnt", "cow", true}, {"cow", "", true}, {"tnt", "", false}} {
+		s := newScene(t).floor()
+		s.put(p3(0, 1, 0), "tnt")
+		x := Explosion{At: geom.Vec3{X: 2.5, Y: 1.5, Z: 0.5}, Power: 4, Source: s.crowd.add(c.source, geom.Vec3{X: 2.5, Y: 1, Z: 0.5})}
+		want := x.Source.UUID
+		if c.by != "" {
+			x.By = s.crowd.add(c.by, geom.Vec3{X: 40, Y: 1, Z: 0.5})
+			want = x.By.UUID
+		}
+		if !c.same {
+			want = entity.UUID{}
+		}
+		s.b.Explode(s.l.Level, x)
+		if len(s.l.bodies) != 1 {
+			t.Fatalf("%d lit blocks of TNT", len(s.l.bodies))
+		}
+		if got := s.l.bodies[0].Logic.(*Primed).By; got != want {
+			t.Errorf("%s of %q: the next one belongs to %v, want %v", c.source, c.by, got, want)
+		}
+	}
+}
+
 func TestLimitOfTnt(t *testing.T) {
 	s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.MostTNT = 10 }) }).floor()
 	for x := range int32(5) {
@@ -872,6 +1031,60 @@ func TestStalactitesHurt(t *testing.T) {
 	}
 }
 
+// Since 26.4 clients are told of everything that breaks, but not of what a blast takes along.
+func TestWhoHearsOfBrokenFire(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			name, what string
+			change     func(s *scene, at pos)
+			before     bool // before 26.4
+			since      bool
+		}{
+			{"torch without its block", "torch", func(s *scene, at pos) { s.put(block.Next(at, geom.Down), "air") }, true, true},
+			{"fire without its block", "fire", func(s *scene, at pos) { s.put(block.Next(at, geom.Down), "air") }, false, true},
+			{"torch in water", "torch", func(s *scene, at pos) { s.put(p3(at.X-1, at.Y, at.Z), "water") }, false, true},
+			{"fire in water", "fire", func(s *scene, at pos) { s.put(p3(at.X-1, at.Y, at.Z), "water") }, false, true},
+			{"grass in lava", "short_grass", func(s *scene, at pos) { s.put(p3(at.X-1, at.Y, at.Z), "lava") }, false, true},
+			{"torch before a piston", "torch", func(s *scene, at pos) {
+				s.put(p3(at.X-1, at.Y, at.Z), "piston[facing=east]")
+				s.put(p3(at.X-2, at.Y, at.Z), "redstone_block")
+			}, false, false},
+			{"fire in a blast", "fire", func(s *scene, at pos) {
+				s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 2.5, Z: 0.5}, Power: 2})
+			}, false, false},
+		} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			at := p3(0, 2, 0)
+			ground := "netherrack"
+			if d.ID("minecraft:block", "minecraft:"+key.Key(c.what)) == registry.None {
+				continue
+			}
+			switch c.name {
+			case "grass in lava":
+				ground = "dirt"
+			case "fire in a blast":
+				ground = "bedrock"
+			}
+			s.fill(p3(-8, 1, -8), p3(8, 1, 8), "stone")
+			s.put(p3(0, 1, 0), ground)
+			s.put(at, c.what)
+			was := s.l.get(at)
+			s.news.happens = nil
+			c.change(s, at)
+			s.run(60)
+			if s.l.get(at) == was {
+				t.Fatalf("%s: it is still there", c.name)
+			}
+			told := slices.ContainsFunc(s.news.happens, func(m out.WorldEvent) bool {
+				return m.Code == d.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"] && m.Pos == at && m.Data == int32(was)
+			})
+			if want := c.before && d.Version.Protocol < 779 || c.since && d.Version.Protocol >= 779; told != want {
+				t.Errorf("%s: clients hear of it: %t", c.name, told)
+			}
+		}
+	})
+}
+
 func TestExplosionsCountTheAirToo(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s := sceneOf(t, d, "minecraft:overworld")
@@ -887,4 +1100,48 @@ func TestExplosionsCountTheAirToo(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Explosions remember how much they see of a box, and look again as soon as a block has changed, however it did.
+func TestExplosionsSeeWhatIsThere(t *testing.T) {
+	s := newScene(t).floor()
+	r := rand.New(rand.NewPCG(8, 9))
+	from := []geom.Vec3{{X: 0.5, Y: 1.5, Z: 0.5}, {X: 2.25, Y: 1.0625, Z: -1.5}, {X: -3.5, Y: 2.5, Z: 0.5}}
+	var boxes []geom.AABB
+	for range 12 {
+		at := geom.Vec3{X: math.Round(r.Float64()*40-20) / 4, Y: 1 + math.Round(r.Float64()*8)/4, Z: math.Round(r.Float64()*40-20) / 4}
+		w, h := []float64{0.49, 0.3, 0.125}[r.IntN(3)], []float64{0.98, 1.8, 0.25}[r.IntN(3)]
+		boxes = append(boxes, geom.AABB{Min: geom.Vec3{X: at.X - w, Y: at.Y, Z: at.Z - w}, Max: geom.Vec3{X: at.X + w, Y: at.Y + h, Z: at.Z + w}})
+	}
+	shares := map[float64]int{}
+	remembered := 0
+	for round := range 300 {
+		for range 40 {
+			f, b := from[r.IntN(len(from))], boxes[r.IntN(len(boxes))]
+			if _, ok := s.l.views.seen[vantage{f, b}]; ok && s.l.views.edits == s.l.world.Edits() {
+				remembered++
+			}
+			got, want := s.l.exposure(f, b), s.l.uncovered(f, b)
+			if got != want {
+				t.Fatalf("round %d: an explosion at %v sees %v of %v, a fresh look %v", round, f, got, b, want)
+			}
+			shares[got]++
+		}
+		p := p3(r.Int32N(9)-4, 1+r.Int32N(3), r.Int32N(9)-4)
+		wall := []string{"stone", "air", "oak_slab", "air", "oak_fence"}[r.IntN(5)]
+		switch round % 3 {
+		case 0:
+			s.put(p, wall)
+		case 1:
+			s.raw(p, wall) // as a plugin does it, past everything that blocks do
+		case 2:
+			s.l.set(p, s.state(wall), 0)
+		}
+	}
+	if len(shares) < 6 || remembered < 1000 {
+		t.Errorf("%d different shares were seen, %d looks were remembered: that is no good test", len(shares), remembered)
+	}
+	if len(s.l.views.seen) > mostViews {
+		t.Errorf("%d views are remembered, more than %d", len(s.l.views.seen), mostViews)
+	}
 }

@@ -45,8 +45,16 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 		b.Rot, b.HeadYaw, b.Vel, b.OnGround = e.Body.Rot, e.Body.HeadYaw, e.Body.Vel, e.Body.OnGround
 	})
 	s.present(to, x)
-	if !s.welcome(to, r.Level, why) || !s.still(r, e, m) || !s.env.Listener.Transforming(e, []*entity.Entity{to}, string(why)) || !alive(to) || !s.still(r, e, m) || m.Gear != gear {
-		return nil // refused, gone, or it wears something else by now
+	lives := func() bool { return s.in(r, e) && !LivingOf(e).Dead() }
+	to.Dim = r.Dim.Key
+	if !s.env.Listener.Transforming(e, []*entity.Entity{to}, string(why)) || !alive(to) || !lives() || !s.welcome(to, r.Level, why) || !lives() {
+		return nil
+	}
+	m = e.Logic.(*Mob)             // which may have been rewritten
+	for slot, st := range m.Gear { // what it has taken off or put on since then is there only once
+		if had := gear[slot]; st != had && LivingOf(to).Gear[slot] == had {
+			s.Wear(to, uint8(slot), st)
+		}
 	}
 	vehicle, riders, held := r.ents.ByID(e.Vehicle), e.Riders, s.holdings(e, m)
 	s.unpacks(e)

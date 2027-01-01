@@ -21,8 +21,8 @@ func TestCage(t *testing.T) {
 	answer := Born
 	run := func(ticks int) (asked int) {
 		for range ticks {
-			c.Run(1, dice, func(being, _ *nbt.Compound) Birth {
-				name, _ := being.String("id")
+			c.Run(1, dice, func(x Inmate) Birth {
+				name, _ := x.Being.String("id")
 				kinds[name]++
 				asked++
 				return answer

@@ -103,6 +103,7 @@ func newBatch(e *Engine, b Batch) *batch {
 
 type parallel struct {
 	sys   Parallel
+	parts Divisible // the same system if it shares chunks, or nil
 	name  string
 	stage Stage
 	keys  []RegionKey

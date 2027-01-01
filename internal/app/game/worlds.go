@@ -110,6 +110,23 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 		return nil, err
 	}
 	place.settings = r.opt.World(made.Dimension.Key, w.Name)
+	place.asked, place.refusal = true, r.levels.askForMaker(place) // the plugin may make another world before it answers
+	l, err := r.enroll(ctx, place, made)
+	if err != nil {
+		return nil, errors.Join(err, store.DropWorld(made.Dimension))
+	}
+	if r.settle(ctx, place); place.closed {
+		return nil, errors.New("a plugin has closed the world again")
+	}
+	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
+	return l, nil
+}
+
+// enroll gives a world its number. The lists of all parts of the game have to go on being of the same length.
+func (r realm) enroll(ctx context.Context, place *land, made *port.StoredWorld) (*tick.Level, error) {
+	if r.chunks.Levels() != len(r.lands) {
+		return nil, errors.New("another world is just being opened")
+	}
 	r.levels.list(made.Dimension, made.ID)
 	r.lands = append(r.lands, place)
 	l, err := r.chunks.Add(ctx, made.Dimension)
@@ -118,13 +135,8 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 			r.lands = r.lands[:len(r.lands)-1]
 		}
 		r.levels.unlist(made.Dimension)
-		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
-	if r.settle(ctx, place); place.closed {
-		return nil, errors.New("a plugin has closed the world again")
-	}
-	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
-	return l, nil
+	return l, err
 }
 
 // settle chooses the spawn of a new world.
@@ -216,10 +228,7 @@ func (g *Game) asideWith(urgency int, wait func(context.Context, <-chan struct{}
 	return result
 }
 
-func (r realm) Values(l *tick.Level) (*nbt.Compound, bool) {
-	place := r.land(l)
-	return place.values, place.own != nil
-}
+func (r realm) Values(l *tick.Level) *nbt.Compound { return r.land(l).values }
 
 func (r realm) SetValues(l *tick.Level, to *nbt.Compound) { r.land(l).values = to }
 
@@ -314,8 +323,11 @@ func (s *levels) askForMaker(l *land) error {
 // maker returns what makes new chunks of a dimension, plugins included.
 func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 	l := s.game.landOf(d)
-	if err := s.askForMaker(l); err != nil {
-		return nil, err
+	if !l.asked {
+		l.asked, l.refusal = true, s.askForMaker(l)
+	}
+	if l.refusal != nil {
+		return nil, l.refusal
 	}
 	if !l.byPlugin {
 		return s.ground(d)
@@ -446,8 +458,8 @@ func typeOf(generator *nbt.Compound) string {
 }
 
 func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
-	if l.own != nil {
-		return l.own.Spawn, l.own.SpawnRot
+	if state := l.state(); state != nil && (l.own != nil || state.Spawn != geom.BlockPos{}) {
+		return state.Spawn, state.SpawnRot
 	}
 	return g.levels.info.Spawn, g.levels.info.SpawnRot
 }

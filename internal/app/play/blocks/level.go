@@ -45,6 +45,7 @@ type level struct {
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
+	views     views
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work
 	beside    []Port
@@ -134,6 +135,16 @@ func (l *level) findEnds() {
 	if e := &l.ends; l.b.env.Edges != nil {
 		e.West, e.North, e.East, e.South = l.b.env.Edges(l.Level)
 	}
+}
+
+// within visits the beings in a box like InBox of the store. Where there is a crowd, as on the hoppers of a farm, it does not
+// look at all of it. It is only for what the tick goroutine does while no worker reads the store.
+func (l *level) within(box geom.AABB, visit func(being) bool) {
+	if x := l.space.Beings; x != nil {
+		x.Within(box, visit)
+		return
+	}
+	l.Ents.InBox(box, visit)
 }
 
 func (l *level) place(p pos, s state) Place { return Place{Level: l.Level, Pos: p, State: s} }
@@ -247,12 +258,15 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	return l.wreckWith(p, drops, item.Stack{}, by, depth)
 }
 
+// showsAll is the first protocol, that of 26.4, in which clients are told of fire that breaks and of blocks that a fluid carries off.
+const showsAll = 779
+
 func (l *level) wreckWith(p pos, drops bool, tool item.Stack, by *entity.Entity, depth int) bool {
 	broken := Broken{Pos: p, State: l.get(p), Tool: tool, By: by}
 	if l.b.table.Any(broken.State, registry.Air) {
 		return false
 	}
-	w := Wreck{To: l.remains(broken.State), Pieces: broken.State, Drops: drops, Shown: !l.kind(broken.State).is(fire)}
+	w := Wreck{To: l.remains(broken.State), Pieces: broken.State, Drops: drops, Shown: !l.kind(broken.State).is(fire) || l.b.data.Version.Protocol >= showsAll}
 	if !l.b.env.Listener.Wrecking(l.place(p, broken.State), &w) || l.get(p) != broken.State {
 		return false
 	}

@@ -84,6 +84,19 @@ type Parallel interface {
 	Compute(t *Tick, w int, r RegionKey, chunks []geom.ChunkPos, dst []Intent) []Intent
 }
 
+// Divisible is a Parallel system that lets several workers share one chunk, for chunks in which more happens than one of them
+// gets done in time.
+type Divisible interface {
+	Parallel
+	// Parts returns into how many parts the work on a chunk falls, and 0 where Compute has nothing to do. Called on the tick
+	// goroutine, for the chunks of expensive regions.
+	Parts(t *Tick, r RegionKey, chunk geom.ChunkPos) int
+	// ComputePart is Compute for one part of a chunk. The parts of a chunk in their order append what Compute appends for it
+	// and leave behind what Compute leaves behind, whichever workers run them and whenever. So nothing may be carried from
+	// one part to the next either.
+	ComputePart(t *Tick, w int, r RegionKey, chunk geom.ChunkPos, part int, dst []Intent) []Intent
+}
+
 // Loop is the public face of the engine.
 type Loop interface {
 	// Post queues f for the next top-level safe point: between ticks or at the start of one. Any goroutine, never blocks.

@@ -436,13 +436,7 @@ func testSignedChat(t *testing.T, g game, d *registry.Data) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if index > 0 { // the network puts it in for each connection
-				r := wire.NewReader(b)
-				r.VarInt()
-				id := len(b) - r.Remaining()
-				b = append(wire.AppendVarInt(bytes.Clone(b[:id]), index), b[id+1:]...)
-			}
-			w.Record("play", true, b)
+			w.Record("play", true, counted(b, index))
 		}
 		play(&out.PlayerInfo{Mask: 0xff, Entries: entries}, 0)
 		say := func(m *signed.Message) {
@@ -503,6 +497,17 @@ func testSignedChat(t *testing.T, g game, d *registry.Data) {
 	if answers < 10 {
 		t.Errorf("the client has answered %d times", answers)
 	}
+}
+
+// counted puts the index into a chat message, which the network does for each connection.
+func counted(packet []byte, index int32) []byte {
+	if index == 0 {
+		return packet
+	}
+	r := wire.NewReader(packet)
+	r.VarInt()
+	id := len(packet) - r.Remaining()
+	return append(wire.AppendVarInt(bytes.Clone(packet[:id]), index), packet[id+1:]...)
 }
 
 func TestFaultsAreNoticed(t *testing.T) {

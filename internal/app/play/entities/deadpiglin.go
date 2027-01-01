@@ -3,6 +3,7 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -42,6 +43,7 @@ func deadPiglins() *species {
 		swipes(2, lanceless, strikePause), charges(2, true), stroll(7, 1), battersAtOnce(1),
 	})
 	k.gills = true
+	k.costs[path.Lava] = lavaDared
 	k.nature = func() nature { return &DeadPiglin{Fury: Fury{Until: calm}} }
 	k.act = livesAsDeadPiglin
 	k.hooks = hooks{

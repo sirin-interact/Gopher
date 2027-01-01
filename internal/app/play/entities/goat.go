@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -80,6 +81,7 @@ func goatKind() *species {
 	k.act, k.moves, k.uses, k.sound, k.smacks = goatWaits, goatMoves, goatMilk, goatSound, true
 	k.spawns, k.born, k.bears = onBlocks("minecraft:goats_spawnable_on"), goatBorn, goatBears
 	k.soft, k.grows = goatSafe, goatGrows
+	k.costs[path.OnSnow] = -1
 	return k
 }
 
@@ -145,8 +147,11 @@ func goatGrows(s *Entities, e *entity.Entity, _ *Mob) {
 }
 
 func goatMilk(s *Entities, c *click) (done, swings bool) {
-	made := s.one("minecraft:milk_bucket")
-	if !s.isItem(c.st, "minecraft:bucket") || c.m.Baby() || made.Count <= 0 {
+	if !s.isItem(c.st, "minecraft:bucket") || c.m.Baby() {
+		return false, false
+	}
+	made, ok := s.milks(c.p, c.e, c.slot, c.Off, c.st)
+	if !ok {
 		return false, false
 	}
 	s.play(c.e, c.m.Nature.(*Goat).voice("milk"), 1, 1, true)
@@ -237,7 +242,7 @@ func (t *thought) goatLedge(x *Goat) bool {
 			continue
 		}
 		for ; p.Y >= here.Y-goatWide; p.Y-- {
-			if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 || t.frogWalks(here, p) {
+			if on := f.Kind(p); !f.Stands(p) || on != path.Rail && t.m.kind.costs[on] != 0 || t.frogWalks(here, p) {
 				continue
 			}
 			if v, ok := t.goatArc(p); ok {

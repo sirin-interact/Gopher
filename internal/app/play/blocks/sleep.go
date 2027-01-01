@@ -130,10 +130,10 @@ func (l *level) sleeps(t *ticker, i int) bool {
 func (l *level) visited(t *ticker) bool {
 	l.visitor = false
 	if t.views&overhead != 0 {
-		l.Ents.InBox(block.Placed(suction, t.at), l.findVisitor)
+		l.within(block.Placed(suction, t.at), l.findVisitor)
 	}
 	if !l.visitor && t.views&inFront != 0 {
-		l.Ents.InBox(block.Placed(fullBlock, t.front), l.findVisitor)
+		l.within(block.Placed(fullBlock, t.front), l.findVisitor)
 	}
 	return l.visitor
 }
