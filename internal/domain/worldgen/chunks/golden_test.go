@@ -211,7 +211,13 @@ func TestFeatures(t *testing.T) {
 		dimension, _, _ := strings.Cut(name, "-")
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			compare(t, options(t, dimension, "f-"+name), "f", name)
+			o := options(t, dimension, "f-"+name)
+			if i := strings.LastIndex(name, "_s"); i > 0 { // such as end-lab_spikes_s77
+				if n, err := strconv.ParseInt(name[i+2:], 10, 64); err == nil {
+					o.Seed = n
+				}
+			}
+			compare(t, o, "f", name)
 		})
 	}
 }
