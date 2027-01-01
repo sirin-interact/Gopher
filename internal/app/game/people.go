@@ -575,7 +575,11 @@ func (g *Game) respawn(p *person) {
 	}
 	g.returning[id] = g.thisTick()
 	had := p.body.Home != nil
-	g.reachHome(p.body, func(err error) {
+	reach := func(done func(error)) { g.reachHome(p.body, done) }
+	if !had {
+		reach = g.reachHaven
+	}
+	reach(func(err error) {
 		if delete(g.returning, id); p.session.Gone() || !p.body.Dead() {
 			return
 		}

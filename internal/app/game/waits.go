@@ -103,7 +103,7 @@ func (g *Game) reachHome(p *entities.Player, done func(error)) {
 			}
 		}
 	}
-	g.reachHaven(done)
+	done(nil)
 }
 
 // comfort tells those who wait for land that it is on its way.
