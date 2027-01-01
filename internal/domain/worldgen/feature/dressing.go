@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"fmt"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -81,7 +82,7 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 	case "beehive":
 		d = &nest{float32(o.number("probability")), state("minecraft:bee_nest[facing=south,honey_level=0]")}
 	case "place_on_ground":
-		d = &litter{b.providerOf(o, "block_state_provider"), o.integer("radius", 2), o.integer("height", 1), o.integer("tries", 128)}
+		d = &litter{b.providerOf(o, "block_state_provider"), o.size("radius", 2), o.size("height", 1), o.integer("tries", 128)}
 	case "alter_ground":
 		d = &newGround{b.providerOf(o, "provider")}
 	case "shelf_mushroom":
@@ -121,7 +122,14 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 func (b *Book) beside(o *object) *sideways {
 	p := &sideways{of: b.providerOf(o, "block_provider"), chance: float32(o.number("probability"))}
 	for _, side := range o.names("directions") {
-		p.sides = append(p.sides, sideOf[side])
+		at, ok := sideOf[side]
+		if !ok {
+			o.fail(fmt.Errorf("%s: %s is no direction", o.kind, side))
+		}
+		p.sides = append(p.sides, at)
+	}
+	if len(p.sides) == 0 {
+		o.fail(fmt.Errorf("%s: no directions", o.kind))
 	}
 	return p
 }

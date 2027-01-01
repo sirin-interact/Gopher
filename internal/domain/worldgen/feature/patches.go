@@ -15,7 +15,7 @@ type patches struct {
 }
 
 func (b *Book) patches(o *object) (Feature, error) {
-	return &patches{from: b.Only(b.stateOf(o, "target")), to: b.stateOf(o, "state"), radius: o.ints("radius")}, o.end()
+	return &patches{from: b.Only(b.stateOf(o, "target")), to: b.stateOf(o, "state"), radius: o.sizes("radius")}, o.end()
 }
 
 func (f *patches) Place(a *Area, r random.Source, x, y, z int32) bool {

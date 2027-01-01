@@ -3,6 +3,7 @@ package feature
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -10,6 +11,7 @@ import (
 // ints is one random number of a shape, such as the number of blocks of a vein.
 type ints interface {
 	draw(r random.Source) int32
+	span() (low, high int32) // no number lies beyond
 }
 
 // floats is one random number of a shape, with no place to count.
@@ -269,8 +271,14 @@ func distribution[T any](o *object, read func(json.RawMessage) (T, error)) (sum 
 			o.fail(err)
 			continue
 		}
+		if e.weight < 0 {
+			o.fail(weights(o))
+		}
 		entries = append(entries, e)
 		sum += e.weight
+	}
+	if sum <= 0 {
+		o.fail(weights(o))
 	}
 	return sum, entries
 }
@@ -279,7 +287,9 @@ func distribution[T any](o *object, read func(json.RawMessage) (T, error)) (sum 
 func readInts(raw json.RawMessage) (ints, error) {
 	var n int32
 	if json.Unmarshal(raw, &n) == nil {
-		return constInt{n}, nil
+		o := &object{kind: "number"}
+		o.within("it", n, n, largest)
+		return constInt{n}, o.err
 	}
 	o := open(raw, "type")
 	var v ints
@@ -306,7 +316,30 @@ func readInts(raw json.RawMessage) (ints, error) {
 	default:
 		return nil, o.unknown("int provider")
 	}
+	if o.err == nil {
+		low, high := v.span()
+		if o.within("the number", low, high, largest); low > high {
+			o.fail(fmt.Errorf("%s: nothing from %d to %d", o.kind, low, high))
+		}
+	}
 	return v, o.end()
+}
+
+func (c constInt) span() (low, high int32)      { return c.value, c.value }
+func (v intUniform) span() (low, high int32)    { return v.min, v.max }
+func (v intBiased) span() (low, high int32)     { return v.min, v.max }
+func (v intVeryBiased) span() (low, high int32) { return v.min, v.max }
+func (v intClamped) span() (low, high int32)    { return v.min, v.max }
+func (v intNormal) span() (low, high int32)     { return v.min, v.max }
+func (v intTrapezoid) span() (low, high int32)  { return v.min, v.max }
+
+func (v intList) span() (low, high int32) {
+	low, high = math.MaxInt32, math.MinInt32
+	for i := range v.entries {
+		l, h := v.entries[i].data.span()
+		low, high = min(low, l), max(high, h)
+	}
+	return low, high
 }
 
 // readFloats reads a number with no place to count of any of the shapes, or one number alone.
@@ -329,6 +362,9 @@ func readFloats(raw json.RawMessage) (floats, error) {
 		v = floatNormal{mean: float32(o.number("mean")), deviation: float32(o.number("deviation")), min: float32(o.number("min")), max: float32(o.number("max"))}
 	default:
 		return nil, o.unknown("float provider")
+	}
+	if u, ok := v.(floatUniform); ok && u.min > u.max {
+		o.fail(fmt.Errorf("%s: nothing from %v to %v", o.kind, u.min, u.max))
 	}
 	return v, o.end()
 }
