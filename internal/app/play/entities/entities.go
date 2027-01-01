@@ -189,14 +189,15 @@ type Entities struct {
 	feigns    []entity.Slot // of who can play dead
 	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
-	classes   map[string][]registry.ID    // entity types that extend a class
-	warmed    []bool                      // never freeze, by entity type
-	lawn      []bool                      // grass, by block
-	pasture   []bool                      // and mycelium
-	fodder    []bool                      // what sheep eat, by block
-	tracks    []*track                    // by state
-	glides    bool                        // the experiment for minecarts is on
-	living    entity.Kinds                // types of all that can push a minecart then
+	classes   map[string][]registry.ID // entity types that extend a class
+	warmed    []bool                   // never freeze, by entity type
+	lawn      []bool                   // grass, by block
+	pasture   []bool                   // and mycelium
+	fodder    []bool                   // what sheep eat, by block
+	tracks    []*track                 // by state
+	glides    bool                     // the experiment for minecarts is on
+	living    entity.Kinds             // types of all that can push a minecart then
+	villagers entity.Kinds
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
 	customs   customs                     // of villagers
@@ -354,6 +355,7 @@ func New(env Env) (*Entities, error) {
 	s.readMannequins()
 	s.readTracks()
 	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
+	s.villagers = entity.KindsOf(s.classes["Villager"])
 	s.readBuckets()
 	s.readSiegeHour()
 	if err := s.readBreeds(); err != nil {

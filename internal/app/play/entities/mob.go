@@ -736,28 +736,36 @@ func (t *thought) crowd() {
 	if t.sleeps || t.m.Dead() || t.m.apart() || t.m.transfixed() {
 		return
 	}
-	budges := t.w.s.budges(t.w.room, t.e, t.m, t.b)
+	budges, known := false, false // known is set as soon as it matters
 	others, vessels, most, pushed := int32(0), int32(0), t.w.room.cramming, t.w.room.set.Pushes
 	ghost := t.m.kind.ghosts
 	if ghost {
 		most = 0
 	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
-		if o == t.e || !isVessel(o) && !pushes(o) || !t.w.s.shoves(t.e, o) {
+		if o == t.e {
 			return true
 		}
-		if isVessel(o) && most > 0 { // they push by themselves
+		stands := pushes(o)
+		ship := !stands && isVessel(o)
+		if !ship && !stands || !t.w.s.shoves(t.e, o) {
+			return true
+		}
+		if ship && most > 0 { // they push by themselves
 			vessels++
 			return others < pushed || others+vessels < most
 		}
-		if !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
+		if !stands || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
 		m, _ := o.Logic.(*Mob)
 		if ghost && (m == nil || m.kind == nil || m.kind.ghosts) {
 			return true
 		}
-		if others++; others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+		if others++; others <= pushed && !known {
+			budges, known = t.w.s.budges(t.w.room, t.e, t.m, t.b), true
+		}
+		if others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			strength := pushOf(o)
 			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
 				strength = shove // only one of them pushes
@@ -834,16 +842,18 @@ func (s *Entities) cramped(r *room, e *entity.Entity, box geom.AABB, most int32)
 	if most <= 0 {
 		return false
 	}
-	others, search := int32(0), r.ents.Around
-	if isPlayer(e) { // between whose turns others move
-		search = r.ents.InBox
-	}
-	search(box, func(o *entity.Entity) bool {
+	others := int32(0)
+	count := func(o *entity.Entity) bool {
 		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) && s.shoves(e, o) {
 			others++
 		}
 		return others < most
-	})
+	}
+	if isPlayer(e) { // between whose turns others move
+		r.ents.Near(box, count)
+	} else {
+		r.ents.Around(box, count)
+	}
 	return others >= most
 }
 

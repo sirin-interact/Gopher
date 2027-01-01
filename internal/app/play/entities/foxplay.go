@@ -170,7 +170,7 @@ func foxVisits(rank int8, pace float64) goal {
 		if t.w.room.darkness < sunset || !foxIdles(t) || d.below(foxVisitOdds) != 0 || !t.mayLook() {
 			return false
 		}
-		home, ok := t.w.room.closestClaim(here, foxVisitFrom)
+		home, ok := t.w.room.closestClaim(&t.w.s.villagers, here, foxVisitFrom)
 		if !ok {
 			return false
 		}
@@ -184,10 +184,10 @@ func foxVisits(rank int8, pace float64) goal {
 	}, stay: walking, end: halts}
 }
 
-// closestClaim returns the closest place within reach that a villager has claimed.
-func (r *room) closestClaim(at geom.Vec3, reach float64) (home geom.Vec3, found bool) {
+// closestClaim returns the closest place within reach that one of the villagers has claimed.
+func (r *room) closestClaim(villagers *entity.Kinds, at geom.Vec3, reach float64) (home geom.Vec3, found bool) {
 	around, least := reach+claimReach, reach*reach
-	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, around, around, around), func(o *entity.Entity) bool {
+	r.ents.AroundOf(villagers, entity.Grow(geom.AABB{Min: at, Max: at}, around, around, around), func(o *entity.Entity) bool {
 		for _, claim := range ClaimsOf(o) {
 			if p := middle(claim.Pos); claim.Dim == r.Dim.Key && between(p, at) < least {
 				home, least, found = p, between(p, at), true

@@ -98,7 +98,7 @@ func (s *Entities) jostlers(r *room, p *Player, b *entity.Body, each func(*entit
 	if left <= 0 {
 		return
 	}
-	r.ents.InBox(b.Box(), func(o *entity.Entity) bool {
+	r.ents.OthersNear(b.Box(), func(o *entity.Entity) bool {
 		if m := bodyOf(o); m != nil && m.kind != nil && !m.kind.ghosts && pushes(o) && o.Vehicle == 0 && s.shoves(p.Entity, o) {
 			each(o)
 			left--
