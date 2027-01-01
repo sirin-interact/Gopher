@@ -240,8 +240,8 @@ func TestBoardsGoWithTheirPlugins(t *testing.T) {
 
 func TestDialogs(t *testing.T) {
 	r := newRig(t)
-	c := r.join("Steve")
 	r.data.Reg[dialogs] = &registry.Registry{Name: dialogs, Keys: []key.Key{"minecraft:server_links"}, ByKey: map[key.Key]registry.ID{"minecraft:server_links": 0}}
+	c := r.join("Steve")
 	r.do(func() {
 		core := r.api.Core()
 		body := nbt.NewCompound().Put("type", "minecraft:notice").Put("title", "Hi")
