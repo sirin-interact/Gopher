@@ -100,3 +100,33 @@ func (a *Area) Pillar(x, y, z int32, s State, soft *Set) {
 		a.remeasure(c, column, y+1)
 	}
 }
+
+// Stack fills a column from a height to below another with one state that holds nothing. It looks for the chunk and at the height maps only once.
+func (a *Area) Stack(x, z, from, to int32, s State) {
+	c := a.chunk(x, z)
+	from, to = max(from, a.Bottom), min(to, a.Top)
+	if c == nil || from >= to {
+		return
+	}
+	if len(c.Tiles) > 0 {
+		a.clearTiles(c, func(t *Tile) bool { return t.X == x && t.Z == z && t.Y >= from && t.Y < to })
+	}
+	column := z&15<<4 | x&15
+	for i := int(from-a.Bottom)<<8 | int(column); i < int(to-a.Bottom)<<8; i += 256 {
+		c.States[i] = s
+	}
+	now := a.counts(s)
+	for kinds := uint8(living); kinds != 0; kinds &= kinds - 1 {
+		kind := bits.TrailingZeros8(kinds)
+		top := &c.Heights[kind][column]
+		if now>>kind&1 != 0 {
+			*top = max(*top, to)
+		} else if *top > from && *top <= to {
+			h := from
+			for h > a.Bottom && a.counts(c.States[(h-1-a.Bottom)<<8|column])>>kind&1 == 0 {
+				h--
+			}
+			*top = h
+		}
+	}
+}

@@ -1,7 +1,7 @@
 package feature
 
-// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: chorus plants, the towers and the shuffle of their sizes; small islands, gateways and the platform were read from samples.
-// It has to be derived from measurements anew, see README of the oracle.
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: chorus plants. Small islands, gateways and the
+// platform were read from samples. It has to be derived from measurements anew, see README of the oracle.
 
 import (
 	"math"
@@ -14,7 +14,6 @@ func init() {
 	kinds["end_island"] = (*Book).endIsland
 	kinds["end_platform"] = (*Book).endPlatform
 	kinds["end_gateway"] = (*Book).endGateway
-	kinds["end_spike"] = (*Book).endSpike
 	kinds["chorus_plant"] = (*Book).chorusPlant
 }
 
@@ -106,102 +105,6 @@ func (f *endGateway) Place(a *Area, _ random.Source, x, y, z int32) bool {
 	}
 	a.PutTile(x, y, z, data)
 	return true
-}
-
-// endSpike is the ring of ten towers around the middle of the end. Where they stand is always the same; which one is how high depends on the
-// world. It agrees with five worlds.
-type endSpike struct {
-	obsidian, bedrock, fire State
-	bars                    [2][2][2][2]State // by north, east, south and west
-}
-
-func (b *Book) endSpike(o *object) (Feature, error) {
-	f := &endSpike{obsidian: o.parse(b, "minecraft:obsidian"), bedrock: o.parse(b, "minecraft:bedrock"), fire: o.parse(b, "minecraft:fire")}
-	bar := o.parse(b, "minecraft:iron_bars[waterlogged=false]")
-	if len(o.list("spikes")) > 0 {
-		o.fail(o.unknown("spikes of its own"))
-	}
-	if o.err != nil {
-		return nil, o.err
-	}
-	word := [2]string{"false", "true"}
-	for n := range 2 {
-		for e := range 2 {
-			for s := range 2 {
-				for w := range 2 {
-					f.bars[n][e][s][w] = b.With(b.With(b.With(b.With(bar, "north", word[n]), "east", word[e]), "south", word[s]), "west", word[w])
-				}
-			}
-		}
-	}
-	if o.has("crystal_invulnerable") {
-		if o.flag("crystal_invulnerable") {
-			o.fail(o.unknown("crystals that cannot be hurt"))
-		}
-	}
-	return f, o.end()
-}
-
-const spikes = 10
-
-// endSpikes returns the sizes of the towers of a world.
-func endSpikes(seed int64) (order [spikes]int32) {
-	for i := range order {
-		order[i] = int32(i)
-	}
-	random.Shuffle(random.NewLegacy(random.NewLegacy(seed).Long()&0xFFFF), order[:])
-	return order
-}
-
-func (f *endSpike) Place(a *Area, r random.Source, x, _, z int32) bool {
-	sizes := endSpikes(a.Seed)
-	for i, size := range sizes {
-		way := 2 * (-math.Pi + math.Pi/spikes*float64(i))
-		px, pz := int32(math.Floor(42*math.Cos(way))), int32(math.Floor(42*math.Sin(way)))
-		if px>>4 == x>>4 && pz>>4 == z>>4 {
-			f.tower(a, r, px, pz, 2+size/3, 76+size*3, size == 1 || size == 2)
-		}
-	}
-	return true
-}
-
-func (f *endSpike) tower(a *Area, r random.Source, x, z, wide, height int32, caged bool) {
-	for dz := -wide; dz <= wide; dz++ {
-		for dx := -wide; dx <= wide; dx++ {
-			for y := a.Bottom; y <= height+10; y++ {
-				if dx*dx+dz*dz <= wide*wide+1 && y < height {
-					a.Set(x+dx, y, z+dz, f.obsidian)
-				} else if y > 65 {
-					a.Set(x+dx, y, z+dz, a.Air)
-				}
-			}
-		}
-	}
-	if caged {
-		one := func(b bool) int {
-			if b {
-				return 1
-			}
-			return 0
-		}
-		for dx := int32(-2); dx <= 2; dx++ {
-			for dz := int32(-2); dz <= 2; dz++ {
-				for dy := range int32(4) {
-					alongZ, alongX := dx*dx == 4 || dy == 3, dz*dz == 4 || dy == 3
-					if alongZ || alongX {
-						a.Set(x+dx, height+dy, z+dz, f.bars[one(alongZ && dz != -2)][one(alongX && dx != 2)][one(alongZ && dz != 2)][one(alongX && dx != -2)])
-					}
-				}
-			}
-		}
-	}
-	at := nbt.NewList(nbt.Double)
-	at.Items = append(at.Items, float64(x)+0.5, float64(height)+1, float64(z)+0.5)
-	look := nbt.NewList(nbt.Float)
-	look.Items = append(look.Items, r.Float()*360, float32(0))
-	a.PutBody(float64(x), float64(z), nbt.NewCompound().Put("id", "minecraft:end_crystal").Put("Pos", at).Put("Rotation", look).PutBool("ShowBottom", true))
-	a.Set(x, height, z, f.bedrock)
-	a.Set(x, height+1, z, f.fire)
 }
 
 // chorusPlant branches upwards and to the sides until its ends are flowers.
