@@ -20,10 +20,10 @@ const repeatWarning = 1200 // ticks between two warnings about the same trouble
 // made, and waits for the disk when there are too many of them.
 func (s *Service) Save(done func(error)) {
 	s.writes.hurry(true)
-	open := slices.Clone(s.open)
+	open, order := slices.Clone(s.open), s.order()
 	f := newFlush(func(err error) {
 		s.writes.hurry(false)
-		s.opt.Background.Go(context.Background(), hasty, func(ctx context.Context, _ func()) { done(errors.Join(err, s.returnAll(ctx, open))) })
+		s.returnAll(hasty, order, open, func(_ context.Context, failure error) { done(errors.Join(err, failure)) })
 	})
 	s.settleLight(s.open...)
 	s.follow(f, nil)
@@ -212,14 +212,14 @@ func (s *Service) SaveAll(sync bool, done func(error)) { s.saveAll(sync, true, d
 func (s *Service) SaveOwn(done func(error)) { s.saveAll(false, false, done) }
 
 func (s *Service) saveAll(sync, manual bool, done func(error)) {
-	open := slices.Clone(s.open)
+	open, order := slices.Clone(s.open), s.order()
 	f := newFlush(func(err error) {
 		if !manual {
 			s.post(func() { done(err) })
 			return
 		}
-		s.opt.Background.Go(context.Background(), usual, func(ctx context.Context, _ func()) {
-			err := errors.Join(err, s.returnAll(ctx, open))
+		s.returnAll(usual, order, open, func(ctx context.Context, failure error) {
+			err := errors.Join(err, failure)
 			if sync && err == nil {
 				for _, lv := range open {
 					err = errors.Join(err, s.opt.Store.Sync(ctx, lv.Dim))
@@ -242,15 +242,35 @@ func (s *Service) saveAll(sync, manual bool, done func(error)) {
 	}
 }
 
-// returnAll puts what was kept aside while levels were not saved by themselves into their files. Background goroutines only.
-func (s *Service) returnAll(ctx context.Context, levels []*level) error {
+// order returns the number for somebody who wants everything in the files, whether levels are saved by themselves or not.
+func (s *Service) order() uint64 {
+	s.orders++
+	return s.orders
+}
+
+// returnAll puts what was kept aside while levels were not saved by themselves into their files. That can take minutes, and small machines
+// have only one worker for everything in the background, so each region file waits for its turn. Any goroutine may call it, and done comes
+// from another one.
+func (s *Service) returnAll(prio int, order uint64, levels []*level, done func(context.Context, error)) {
 	var errs []error
-	for _, lv := range levels {
-		if err := s.opt.Store.Return(ctx, lv.Dim, true); err != nil {
-			errs = append(errs, fmt.Errorf("put what was kept aside of %s into its files: %w", lv.Dim.Key, err))
+	var next func(context.Context, func())
+	next = func(ctx context.Context, _ func()) {
+		for ; len(levels) > 0; levels = levels[1:] {
+			if levels[0].closed.Load() {
+				continue
+			}
+			d := levels[0].Dim
+			switch more, err := s.opt.Store.Return(ctx, d, order); {
+			case err != nil:
+				errs = append(errs, fmt.Errorf("put what was kept aside of %s into its files: %w", d.Key, err))
+			case more:
+				s.opt.Background.Go(context.Background(), prio, next)
+				return
+			}
 		}
+		done(ctx, errors.Join(errs...))
 	}
-	return errors.Join(errs...)
+	s.opt.Background.Go(context.Background(), prio, next)
 }
 
 // SaveLevel returns when the device has everything in a level. Plugin threads are served meanwhile.
@@ -301,8 +321,7 @@ func (s *Service) setSaves(lv *level, on bool) {
 // giveBack puts what was kept aside of a level into its files again, and comes back later when that fails.
 func (s *Service) giveBack(lv *level) {
 	lv.owes = 0
-	s.opt.Background.Go(context.Background(), usual, func(ctx context.Context, _ func()) {
-		err := s.opt.Store.Return(ctx, lv.Dim, false)
+	s.returnAll(usual, 0, []*level{lv}, func(_ context.Context, err error) {
 		if err == nil {
 			return
 		}
@@ -310,7 +329,7 @@ func (s *Service) giveBack(lv *level) {
 			if lv.closed.Load() {
 				return
 			}
-			s.log.Errorf("The files of %s do not have yet what was kept aside since save-off: %v", lv.Dim.Key, err)
+			s.log.Errorf("The files of %s do not have everything yet since save-off: %v", lv.Dim.Key, err)
 			lv.owes = s.now + repeatWarning
 		})
 	})

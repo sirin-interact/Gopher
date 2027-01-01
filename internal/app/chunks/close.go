@@ -82,11 +82,10 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 	}
 	s.loads.frozen.Store(len(s.failing) > 0)
 	s.opt.Store.Hold(lv.Dim, false)
-	if err := s.offTick(ctx, func() error { return s.opt.Store.Return(ctx, lv.Dim, true) }); err != nil {
-		s.log.Errorf("%s is closed without what was kept aside of it since save-off: %v", lv.Dim.Key, err)
+	if err := s.takeBack(ctx, lv); err != nil {
+		s.log.Errorf("%s is closed, but its files do not have yet what was kept aside since save-off. They get it when somebody opens it again: %v", lv.Dim.Key, err)
 	}
-	s.opt.Store.Abandon(lv.Dim)
-	if err := s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) }); err != nil { // the level is gone all the same
+	if err := s.offTick(ctx, func() error { s.opt.Store.Abandon(lv.Dim); return s.opt.Store.Sync(ctx, lv.Dim) }); err != nil { // the level is gone all the same
 		s.log.Errorf("%s is closed, but a power loss may take the last changes away: %v", lv.Dim.Key, err)
 	}
 	return nil
@@ -126,7 +125,19 @@ func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
 	case failure != nil:
 		return failure
 	}
-	return s.offTick(ctx, func() error { return s.opt.Store.Return(ctx, lv.Dim, true) })
+	return s.takeBack(ctx, lv)
+}
+
+// takeBack returns when the files of a level have what was kept aside of it. Plugin threads are served meanwhile, and after each region file
+// also get what they wait for.
+func (s *Service) takeBack(ctx context.Context, lv *level) error {
+	order := s.order()
+	for more := true; more; {
+		if err := s.offTick(ctx, func() (err error) { more, err = s.opt.Store.Return(ctx, lv.Dim, order); return err }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // stopLoads waits for the jobs that work on chunks of a closed level, whose results are dropped.

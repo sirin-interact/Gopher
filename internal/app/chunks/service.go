@@ -124,6 +124,7 @@ type Service struct {
 	healed    uint64 // tick in which the last file could be written again
 	manual    bool   // automatic saving is off
 	flushes   []*flush
+	orders    uint64 // for the store to put what it has kept aside into the files
 	waits     []Wait
 	cancelAll context.CancelFunc
 }

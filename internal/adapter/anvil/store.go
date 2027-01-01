@@ -93,7 +93,7 @@ func newStore(o Options, d disk) (*Store, error) {
 		log:      o.Log,
 		files:    files{disk: d, durable: o.Durable, limit: mostOpen, open: map[regionKey]*openFile{}},
 		pending:  pending{chunks: map[chunkKey]*waiting{}},
-		aside:    aside{dir: o.Aside, worldID: o.WorldID, full: map[area]bool{}},
+		aside:    aside{dir: o.Aside, worldID: o.WorldID, done: map[key.Key]uint64{}, full: map[area]hoard{}},
 		copied:   map[string]bool{},
 	}, nil
 }
@@ -153,7 +153,9 @@ func (s *Store) Begin(ctx context.Context, d *world.Dimension, p geom.ChunkPos) 
 		c, entities, err := s.thaw(im, d)
 		return c, entities, nil, err
 	}
-	s.find(d.Key)
+	if err := s.find(ctx, d.Key); err != nil {
+		return nil, nil, nil, fmt.Errorf("load chunk %d,%d of %s: %w", p.X, p.Z, d.Key, err)
+	}
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
 	c, entities, old, err := s.load(d, p, b)
@@ -421,7 +423,7 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 			if err := ctx.Err(); err != nil {
 				return errors.Join(append(errs, err)...)
 			}
-			if err := s.put(k, part); err != nil {
+			if err := s.put(ctx, k, part); err != nil {
 				errs = append(errs, fmt.Errorf("save %d chunks of %s: %w", len(part), part[0].Dim.Key, err))
 			}
 		}
@@ -556,20 +558,10 @@ func (s *Store) Sync(ctx context.Context, d *world.Dimension) error {
 	return s.files.sync(filepath.Join(dir, regionDir), filepath.Join(dir, entityDir), filepath.Join(dir, poiDir))
 }
 
-// Abandon must come after the last Save of the dimension.
+// Abandon must come after the last Save and Return of the dimension. What is still aside stays on the disk until somebody opens that world again.
 func (s *Store) Abandon(d *world.Dimension) {
 	s.pending.drop(d.Key)
-	all := s.aside.areas(d.Key)
-	if len(all) == 0 {
-		return
-	}
-	s.aside.saving.Lock()
-	defer s.aside.saving.Unlock()
-	for _, at := range all {
-		if err := s.forget(at); err != nil {
-			s.log.Errorf("%s keeps what was saved of %s: %v", s.aside.folder(d.Key), d.Key, err)
-		}
-	}
+	s.aside.leave(d.Key)
 }
 
 // Close waits for Save, writes everything to the device and fails when an image from Freeze was never saved.

@@ -41,6 +41,7 @@ type disk struct {
 	images  map[diskKey]*world.Image
 	held    map[key.Key]bool         // dimensions whose images stay as they are
 	aside   map[diskKey]*world.Image // what was saved meanwhile
+	carried uint64                   // the last order of Return that was carried out
 	mobs    map[*world.Image][]*nbt.Compound
 	files   map[[3]int32]bool // region files that are being written
 	reading map[diskKey]bool
@@ -198,20 +199,26 @@ func (d *disk) put(k diskKey, im *world.Image) {
 
 func (d *disk) Hold(dim *world.Dimension, on bool) { d.set(func() { d.held[dim.Key] = on }) }
 
-func (d *disk) Return(_ context.Context, dim *world.Dimension, held bool) error {
+func (d *disk) Return(_ context.Context, dim *world.Dimension, order uint64) (more bool, err error) {
+	d.sleep()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for k, im := range d.aside {
-		switch {
-		case k.dim != dim.Key || d.held[k.dim] && !held:
-		case d.fail != nil:
-			return d.fail
-		default:
-			delete(d.aside, k)
-			d.put(k, im)
-		}
+	if order == 0 && d.held[dim.Key] || order > 0 && order <= d.carried {
+		return false, nil
 	}
-	return nil
+	for k, im := range d.aside {
+		if k.dim != dim.Key {
+			continue
+		}
+		if d.fail != nil {
+			return false, d.fail
+		}
+		delete(d.aside, k)
+		d.put(k, im)
+		return true, nil
+	}
+	d.carried = max(d.carried, order)
+	return false, nil
 }
 
 func (d *disk) Sync(context.Context, *world.Dimension) error {

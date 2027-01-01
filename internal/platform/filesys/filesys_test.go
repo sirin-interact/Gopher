@@ -60,6 +60,38 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+// TestNumber: a copy is another file, whatever it has in it.
+func TestNumber(t *testing.T) {
+	dir := t.TempDir()
+	number := func(name string) uint64 {
+		t.Helper()
+		n, err := Number(filepath.Join(dir, name))
+		if err != nil {
+			t.Error(err)
+		}
+		return n
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := Write(filepath.Join(dir, name), []byte(content), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a", "x")
+	write("b", "x")
+	a, b := number("a"), number("b")
+	if a == 0 || b == 0 || a == b || number("c") != 0 || number(".") == 0 {
+		t.Errorf("the numbers are %d and %d, %d of none and %d of the folder", a, b, number("c"), number("."))
+	}
+	write("a", "y")
+	if err := Rename(filepath.Join(dir, "a"), filepath.Join(dir, "c")); err != nil {
+		t.Fatal(err)
+	}
+	if number("c") != a {
+		t.Error("another content or name gives another number")
+	}
+}
+
 func TestReadWaits(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("only Windows keeps others from a file")

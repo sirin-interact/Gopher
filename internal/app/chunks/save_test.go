@@ -299,7 +299,7 @@ func TestSavedFilesStayAfterSaveOff(t *testing.T) {
 	full := errors.New("disk full")
 	f.disk.set(func() { f.disk.fail = full })
 	f.SetAutoSave(true)
-	f.until("the failure", func() bool { return f.log.count("do not have yet what was kept aside") == 1 })
+	f.until("the failure", func() bool { return f.log.count("do not have everything yet since save-off") == 1 })
 	f.disk.set(func() { f.disk.fail = nil })
 	if was, now := saved(), there(); was != torch || now != stone {
 		t.Errorf("after a failure the files have %d and the world has %d", was, now)
@@ -335,6 +335,51 @@ func TestClosedWorldsKeepWhatWasKeptAside(t *testing.T) {
 			t.Error("another world of that name cannot save")
 		}
 	}
+
+	f := open(t)
+	l, here := f.add(t), at(0, 0)
+	f.SetSaves(l, false)
+	_, err := f.Load(t.Context(), l, here, true)
+	must(t, err)
+	l.Blocks.Set(geom.BlockPos{X: 1, Y: 1, Z: 1}, stone)
+	f.Unload(l, here)
+	f.until("the chunk goes", func() bool { return l.Blocks.Column(here) == nil && f.writes.bytes.Load() == 0 })
+	f.disk.set(func() { f.disk.fail = errors.New("disk full") })
+	must(t, f.CloseLevel(t.Context(), l, false))
+	if f.disk.aside[diskKey{lobby, here}] == nil || f.log.count("when somebody opens it again") != 1 {
+		t.Error("nobody will find the chunk that did not fit into the files")
+	}
+}
+
+// TestOthersComeInBetween: on a small machine one worker does everything in the background, and somebody waits for a chunk while hours of
+// building go into the files.
+func TestOthersComeInBetween(t *testing.T) {
+	const much = 400
+	f := open(t, func(f *fixture) { f.workers = 1 })
+	l := f.level(0)
+	_, err := f.Load(t.Context(), l, at(0, 0), true)
+	must(t, err)
+	im := f.disk.Freeze(l.Blocks.Column(at(0, 0)), nil)
+	f.SetAutoSave(false)
+	f.disk.set(func() {
+		for i := range int32(much) {
+			f.disk.aside[diskKey{l.Dim.Key, at(0, 100+i)}] = im
+		}
+	})
+	left := func() (n int) {
+		f.disk.set(func() { n = len(f.disk.aside) })
+		return n
+	}
+	f.disk.pace(func() time.Duration { return 2 * time.Millisecond })
+	f.SetAutoSave(true)
+	f.until("the first one", func() bool { return left() < much })
+	_, err = f.Load(t.Context(), l, at(50, 50), true)
+	must(t, err)
+	if left() == 0 {
+		t.Error("the chunk came only after everything else")
+	}
+	f.disk.pace(nil)
+	f.until("the files have everything", func() bool { return left() == 0 })
 }
 
 // TestSectionsShrinkAgain builds something in every chunk and removes it while nothing is saved.

@@ -160,7 +160,7 @@ func (s *site) openFiles() (*archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Aside: asideDir, WorldID: f.level.WorldID, Settle: f.level.Settle, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
+	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Aside: asideDir, WorldID: f.level.IDOf, Settle: f.level.Settle, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
 		return nil, err
 	}
 	if f.names, err = store.OpenNames(c.UserCacheFile, c.UserCacheSize); err != nil {
