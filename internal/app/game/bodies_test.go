@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -109,19 +110,31 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 	})
 }
 
-// TestOnlyCommandsStopAFall teleports a cow that flies up, by a command and by a plugin that says it were one.
-func TestOnlyCommandsStopAFall(t *testing.T) {
+// TestTeleportsOfAFlyingCow teleports a cow that flies up, by a command and by a plugin that says it were one. The command stops a rise or a
+// fall, and the plugin everything.
+func TestTeleportsOfAFlyingCow(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 9, Z: 8})
-	speed := geom.Vec3{X: 0.1, Y: 0.4, Z: 0.2}
 	r.do(func() {
-		r.entities.SetVelocity(cow, speed)
-		if ok, err := h.core.EntityTeleport(int32(cow.ID), plugapi.Loc{X: 8, Y: 10, Z: 8}, "COMMAND", 0); !ok || err != nil || cow.Body.Vel != speed {
-			t.Errorf("a plugin teleports it: %v, %v, and its speed is %+v", ok, err, cow.Body.Vel)
-		}
-		r.commands.Run(r.commands.ConsoleSource(false), "tp @e[type=minecraft:cow] 8 11 8")
-		if speed.Y = 0; cow.Body.Pos.Y != 11 || cow.Body.Vel != speed {
-			t.Errorf("after a command it is at height %v with the speed %+v", cow.Body.Pos.Y, cow.Body.Vel)
+		for _, way := range []struct {
+			name string
+			goes func() error
+			want geom.Vec3
+		}{
+			{"a plugin", func() error {
+				_, err := h.core.EntityTeleport(int32(cow.ID), plugapi.Loc{X: 8, Y: 11, Z: 8}, "COMMAND", 0)
+				return err
+			}, geom.Vec3{}},
+			{"a command", func() error {
+				r.commands.Run(r.commands.ConsoleSource(false), "tp @e[type=minecraft:cow] 8 11 8")
+				return nil
+			}, geom.Vec3{X: 0.1, Z: 0.2}},
+		} {
+			r.entities.Move(cow, entities.Place{Level: r.main().level, Pos: geom.Vec3{X: 8, Y: 9, Z: 8}})
+			r.entities.SetVelocity(cow, geom.Vec3{X: 0.1, Y: 0.4, Z: 0.2})
+			if err := way.goes(); err != nil || cow.Body.Pos.Y != 11 || cow.Body.Vel != way.want {
+				t.Errorf("%s: %v, it is at height %v with the speed %+v, want %+v", way.name, err, cow.Body.Pos.Y, cow.Body.Vel, way.want)
+			}
 		}
 	})
 }
