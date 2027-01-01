@@ -342,7 +342,7 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
 	}
 	dst = w.foams(f, dst)
-	if f.caught {
+	if f.caught || f.held {
 		d.fallen = 0
 	}
 	d.fallen += max(e.Body.Pos.Y-e.Next.Pos.Y, 0)

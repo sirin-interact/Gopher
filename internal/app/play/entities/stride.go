@@ -193,11 +193,7 @@ func (s *Entities) flooded(sp *entity.Space, box geom.AABB) bool {
 func (t *thought) climbs(b *entity.Body) bool { return t.w.s.holdsOn(t.w.room, t.m, b) }
 
 func (s *Entities) holdsOn(r *room, m *Mob, b *entity.Body) bool {
-	if m.clings {
-		return true
-	}
-	state, _ := r.Blocks.Get(blockAt(b.Pos))
-	return s.touches[s.data.States[state].Block].kind == hold || s.goesOn(r.Blocks, blockAt(b.Pos), state)
+	return m.clings || s.climbable(r.Blocks, blockAt(b.Pos)) != nil
 }
 
 // goesOn reports whether a block is an open trapdoor that goes on where a ladder ends.
