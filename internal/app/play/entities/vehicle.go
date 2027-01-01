@@ -250,6 +250,9 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 		}
 		mine.Vel = e.Body.Vel
 		does := s.dealOf(r, e, &mine, o, &at)
+		if does != shares && !s.shoves(e, o) {
+			continue // but minecarts push each other
+		}
 		if s.hears&EntityBumps != 0 {
 			takes, moves := does == boards, does != boards
 			s.env.Listener.Meeting(e, o, &takes, &moves)
@@ -1140,6 +1143,10 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	h.Damage += countable(amount) * hullHit
 	h.show(s, e)
 	s.hiss(e, src.Type)
+	s.noiseBy(e, noise.Hurt, src.By)
+	if !alive(e) {
+		return true
+	}
 	p, _ := s.playerOf(src.By)
 	creative := p != nil && p.Abilities.Instabuild
 	lights := x != nil && x.bomb != nil && (about.fire || about.blast || burningMissile(src.Direct))
@@ -1162,7 +1169,11 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil && left.Count > 0 {
 		left = s.withPart(left, namePart, name.Value)
 	}
-	s.exit(e, entity.Killed)
+	if creative { // is heard as a hit only
+		s.exit(e, entity.Killed)
+	} else {
+		s.breaks(e, nil)
+	}
 	if info := s.Types.Info(e.Type); p != nil && (info.Is("MinecartChest") || info.Is("AbstractChestBoat")) {
 		s.AngerPiglins(p, blockAt(at), false)
 	}
@@ -1233,7 +1244,13 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		return nil
 	}
 	s.enter(e, l)
-	s.noise(e, noise.Place)
+	if costs != nil {
+		at := e.Body.Pos
+		if _, ok := e.Logic.(*Cart); ok {
+			at.Y = math.Floor(at.Y) + 0.5
+		}
+		s.noiseAt(costs.by.Entity, noise.Place, at)
+	}
 	return e
 }
 

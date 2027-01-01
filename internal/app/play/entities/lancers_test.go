@@ -187,10 +187,33 @@ func TestSpearsOfRidersHitHard(t *testing.T) {
 // TestWhoStandsDoesNotFall looks at the pace that counts for a spear. What stands is always pulled down a bit.
 func TestWhoStandsDoesNotFall(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	e, _ := b.put("villager", 0.5, 64, 0.5)
+	e, m := b.put("villager", 0.5, 64, 0.5)
 	e.Body.Vel = geom.Vec3{X: 0.1, Y: -0.0784}
 	e.Body.OnGround = true
 	equal(t, "pace of one who stands", paceOf(e), geom.Vec3{X: 0.1})
 	e.Body.OnGround = false
 	equal(t, "pace of one who falls", paceOf(e), e.Body.Vel)
+	m.Still = true
+	equal(t, "pace of one without a will, who was pushed", paceOf(e), geom.Vec3{})
+}
+
+// TestSpearsHitDummiesAgain lets a zombie run through a villager that nothing moves.
+func TestSpearsHitDummiesAgain(t *testing.T) {
+	for _, version := range versions {
+		b := newPackLab(t, version, &testSky{darkness: night, day: 18000})
+		_, m := b.put("zombie", -9.5, 64, 0.5)
+		m.Gear[MainHand] = b.stack("iron_spear", 1)
+		_, v := b.put("villager", 2.5, 64, 0.5)
+		v.Still, v.Health = true, 1000
+		v.SetBase(b.known.maxHealth, 1000)
+		hits, last := 0, v.Health
+		for range 300 {
+			if b.pass(1); v.Health < last {
+				hits, last = hits+1, v.Health
+			}
+		}
+		if hits < 3 {
+			t.Errorf("%s: %d hits in 300 ticks", version, hits)
+		}
+	}
 }

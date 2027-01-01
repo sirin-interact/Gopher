@@ -13,11 +13,12 @@ const (
 	mealNeeds  = 12 // points that a child costs each of its parents
 	mealGives  = 24 // points in its bag from which on a villager gives food away
 	pileKeeps  = 24 // items of a stack that it never gives away
+	wheatKeeps = 32 // wheat of which a farmer gives nothing away
 	fetchReach = 4.0
 	fetchEvery = 4
 	fetchPace  = 0.5
-	handsReach = 5.0 // blocks to whom it gives something
-	handsFor   = 100 // ticks after the begin of a talk
+	handsFor   = 60 // ticks for which a villager gives something to one that stands beside it
+	handsOdds  = 2  // one of so many looks for such a one
 
 	savedMeal = "FoodLevel"
 	farmer    = "minecraft:farmer"
@@ -27,7 +28,8 @@ const (
 type larder struct {
 	eaten int32     // points
 	wants entity.ID // what lies around that it goes to
-	guest entity.ID // the villager that it talks to
+	lured bool      // it has smelled that in its bed
+	guest entity.ID // the villager beside it
 	hands int32     // ticks for which it still gives something to that one
 }
 
@@ -44,12 +46,11 @@ func carrying() villagerPart {
 		load: func(_ *Entities, x *Villager, c *nbt.Compound) { x.larder.eaten = number(c, savedMeal, 0) },
 		save: func(_ *Entities, x *Villager, c *nbt.Compound) { c.Put(savedMeal, int8(x.larder.eaten)) },
 		renews: func(x, was *Villager) {
-			x.larder.wants, x.larder.guest, x.larder.hands = was.larder.wants, was.larder.guest, was.larder.hands
+			x.larder.wants, x.larder.guest, x.larder.hands, x.larder.lured = was.larder.wants, was.larder.guest, was.larder.hands, was.larder.lured
 		},
 		born: func(_ *Entities, e *entity.Entity, _ *Villager, b *birth) {
 			e.Extra.PutBool(mayGather, b.why != Summoned)
 		},
-		talks: sharesWith,
 	}
 }
 
@@ -115,9 +116,9 @@ func (s *Entities) stores(x *Villager, bag Hold, st item.Stack) (room int32) {
 	return min(room, st.Count)
 }
 
-// gathersFood reports whether a villager looks for things on the ground now.
+// gathersFood reports whether a villager looks for things on the ground now. It does without mob_griefing too, and then takes nothing.
 func (t *thought) gathersFood(x *Villager) bool {
-	return !x.slumber.asleep && gleans(t.e) && !t.m.Dead() && t.w.room.griefs
+	return gleans(t.e) && !t.m.Dead()
 }
 
 func (t *thought) findsFood(x *Villager, o *entity.Entity) bool {
@@ -125,26 +126,44 @@ func (t *thought) findsFood(x *Villager, o *entity.Entity) bool {
 	return ok && alive(o) && it.forMobs(o) && t.w.s.stores(x, t.m.bag, it.Stack) > 0
 }
 
+// fetches sends a villager to the closest food that lies around, if there is any.
+func (t *thought) fetches(x *Villager) bool {
+	var best *entity.Entity
+	most := math.Inf(1)
+	t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(t.b.Box(), fetchReach, fetchReach, fetchReach), func(o *entity.Entity) bool {
+		if d := between(o.Body.Pos, t.b.Pos); d < most && t.findsFood(x, o) {
+			best, most = o, d
+		}
+		return true
+	})
+	if best == nil || !t.mayLook() {
+		return false
+	}
+	x.larder.wants = best.ID
+	return t.goesFor(best)
+}
+
+// goesFor sends a villager to the very block where something lies. From the one beside that it does not always reach it.
+func (t *thought) goesFor(o *entity.Entity) bool {
+	t.walk(o.Body.Pos, fetchPace, 0)
+	return t.looked && t.walking()
+}
+
 // villagerFetches takes villagers to food that lies around.
 func villagerFetches(rank int8) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.villager()
+		if x.larder.lured && !x.slumber.asleep { // and goes on for that, however far the other side of its bed is
+			o := t.w.room.ents.ByID(x.larder.wants)
+			if x.larder.lured = t.gathersFood(x) && t.findsFood(x, o); x.larder.lured && t.b.OnGround && t.mayLook() {
+				x.larder.lured = false
+				return t.goesFor(o)
+			}
+		}
 		if (t.e.Age+int32(t.e.ID))%fetchEvery != 0 || x.customer != 0 || t.panicking() || x.mood(t.e) != NoAlarm || !t.gathersFood(x) {
 			return false
 		}
-		var best *entity.Entity
-		most := math.Inf(1)
-		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(t.b.Box(), fetchReach, fetchReach, fetchReach), func(o *entity.Entity) bool {
-			if d := between(o.Body.Pos, t.b.Pos); d < most && t.findsFood(x, o) {
-				best, most = o, d
-			}
-			return true
-		})
-		if best == nil || !t.mayLook() {
-			return false
-		}
-		x.larder.wants = best.ID
-		return t.leave(best.Body.Pos, fetchPace)
+		return t.fetches(x)
 	}, stay: func(t *thought) bool {
 		x := t.villager()
 		return t.walking() && t.gathersFood(x) && t.findsFood(x, t.w.room.ents.ByID(x.larder.wants))
@@ -153,17 +172,45 @@ func villagerFetches(rank int8) goal {
 
 // keepsHouse picks up what a villager touches, and gives something to whom it talks to.
 func keepsHouse(t *thought, x *Villager) {
-	if t.gathersFood(x) {
+	if t.w.room.griefs && t.gathersFood(x) {
 		t.takesUp(stocksUp, func(t *thought, st item.Stack) bool { return t.w.s.stores(x, t.m.bag, st) > 0 })
 	}
-	if x.larder.hands > 0 {
-		o, m := t.mob(x.larder.guest)
-		if x.larder.hands--; m == nil || x.slumber.asleep || t.panicking() || between(o.Body.Pos, t.b.Pos) > handsReach*handsReach {
-			x.larder.hands = 0
-			return
-		}
+	if o := t.company(x); o != nil {
 		t.plan(deed{do: handsOver, other: o.ID})
 	}
+}
+
+// company returns to whom a villager with enough of something gives of it now: the one that it spends its time with, or one that stands beside it.
+func (t *thought) company(x *Villager) *entity.Entity {
+	if t.m.bag != nil && !hoards(t.m.bag) || !x.sociable(t.e) || t.panicking() {
+		x.larder.hands = 0
+		return nil
+	}
+	o := t.talker()
+	if o == nil && x.larder.hands == 0 && (t.e.Age+int32(t.e.ID))%talkEvery == 0 && roll(t.e, 6)*handsOdds < 1 {
+		if o = t.gossiper(math.Sqrt(talkNear)); o != nil {
+			x.larder.guest, x.larder.hands = o.ID, handsFor
+		}
+	}
+	if x.larder.hands > 0 {
+		if x.larder.hands--; o == nil {
+			o, _ = t.mob(x.larder.guest)
+		}
+	}
+	if o == nil || between(o.Body.Pos, t.b.Pos) > talkNear || !hoards(t.opened()) || !t.sees(o) {
+		return nil
+	}
+	return o
+}
+
+// hoards reports whether a stack in a bag is large enough to give of it.
+func hoards(bag Hold) bool {
+	for i := 0; bag != nil && i < bag.Len(); i++ {
+		if bag.Get(i).Count > pileKeeps {
+			return true
+		}
+	}
+	return false
 }
 
 // stocksUp puts something from the ground into the bag of a villager, as much as fits.
@@ -198,42 +245,58 @@ func packs(bag Hold, st item.Stack) item.Stack {
 
 // --- sharing ------------------------------------------------------------------------------------------------------------
 
-func sharesWith(s *Entities, e, o *entity.Entity) {
-	for _, pair := range [...][2]*entity.Entity{{e, o}, {o, e}} {
-		if x := villagerOf(pair[0]); x != nil {
-			x.larder.guest, x.larder.hands = pair[1].ID, handsFor
-		}
-	}
-}
-
 // sparesFor returns the slot of the food that a villager can spare for another one, and how much of it. Others than farmers give only to the
-// hungry. It is the first stack that is large enough: half of more than half a stack, or all but 24.
+// hungry.
 func (s *Entities) sparesFor(e, o *entity.Entity, x *Villager) (slot int, count int32) {
 	bag, other := s.Bag(e), s.Bag(o)
 	if bag == nil || other == nil || s.provisions(bag) < mealGives || !s.farms(x) && s.provisions(other) >= mealNeeds {
 		return 0, 0
 	}
+	return s.pileOf(bag, func(st item.Stack) bool { return s.meal(st) > 0 })
+}
+
+// pileOf returns the first stack of some goods that is large enough to give of it, and how much that is: half of more than half a stack, or all
+// but 24.
+func (s *Entities) pileOf(bag Hold, goods func(st item.Stack) bool) (slot int, count int32) {
 	for i := range bag.Len() {
 		st := bag.Get(i)
-		if s.meal(st) <= 0 {
-			continue
-		}
-		if st.Count > s.env.Items.StackSize(st)/2 {
+		switch {
+		case st.Count <= 0 || !goods(st):
+		case st.Count > s.env.Items.StackSize(st)/2:
 			return i, st.Count / 2
-		} else if st.Count > pileKeeps {
+		case st.Count > pileKeeps:
 			return i, st.Count - pileKeeps
 		}
 	}
 	return 0, 0
 }
 
-// handsOver throws some of what a villager has to another one.
+// handsOver throws some of what a villager has to another one: food, the wheat of farmers, and what only farmers have a use for.
 func handsOver(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	o := s.roomOf(e).ents.ByID(d.other)
-	if !alive(o) || villagerOf(o) == nil {
-		return
+	x := m.Nature.(*Villager)
+	gives := func(what func(o *entity.Entity, y *Villager) (slot int, count int32)) {
+		o := s.roomOf(e).ents.ByID(d.other)
+		if !alive(e) || !alive(o) { // others may have removed one of them since this was planned, or when something was thrown
+			return
+		}
+		if y := villagerOf(o); y != nil {
+			if slot, count := what(o, y); count > 0 {
+				s.tosses(e, o, s.Bag(e).Take(slot, count))
+			}
+		}
 	}
-	if slot, count := s.sparesFor(e, o, m.Nature.(*Villager)); count > 0 {
-		s.tosses(e, o, s.Bag(e).Take(slot, count))
-	}
+	gives(func(o *entity.Entity, _ *Villager) (int, int32) { return s.sparesFor(e, o, x) })
+	wheat := s.one("minecraft:wheat")
+	gives(func(_ *entity.Entity, y *Villager) (int, int32) {
+		bag := s.Bag(e)
+		switch {
+		case bag == nil:
+			return 0, 0
+		case !s.farms(x) && s.farms(y):
+			return s.pileOf(bag, s.farmerWants)
+		case s.farms(x) && s.amount(bag, wheat) > wheatKeeps:
+			return s.pileOf(bag, func(st item.Stack) bool { return st.Item == wheat.Item })
+		}
+		return 0, 0
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -262,6 +263,7 @@ func rabbitNibbles(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	was, _ := r.Blocks.Get(at)
 	if left, ok := s.data.BlockOf(was).With(was, "age", "6"); ok && s.change(e, at, left) {
 		s.happen(r.Level, at, "PARTICLES_AND_SOUND_DESTROY_BLOCK", int32(was))
+		s.noiseAt(e, noise.BlockChange, middle(at))
 	}
 }
 

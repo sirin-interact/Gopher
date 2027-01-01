@@ -267,7 +267,7 @@ func nautilusHunts(rank int8, prey *[]registry.ID) goal {
 			return false
 		}
 		o := t.closestOf(*prey, nautilusScents, nautilusScents, func(o *entity.Entity, _ *Mob) bool {
-			return between(o.Body.Pos, t.b.Pos) < nautilusScents*nautilusScents && t.fair(o) != nil && t.sees(o)
+			return between(o.Body.Pos, t.b.Pos) < nautilusScents*nautilusScents && t.chooses(o) != nil && t.sees(o)
 		})
 		if o == nil {
 			return false

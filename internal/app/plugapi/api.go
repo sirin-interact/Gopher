@@ -137,6 +137,10 @@ type Worlds interface {
 	// Save writes everything in a world. Without flush it does not wait for the chunks.
 	Save(l *tick.Level, flush bool) error
 	About(*tick.Level) About
+	// Spawn waits for that of a new world, which may still be looked for.
+	Spawn(*tick.Level) (geom.BlockPos, geom.Rot)
+	// Seeking returns what is closed when that is known, nil when nobody looks for it.
+	Seeking(*tick.Level) <-chan struct{}
 	// Values returns what plugins keep with a world, nil when there is nothing.
 	Values(*tick.Level) *nbt.Compound
 	SetValues(*tick.Level, *nbt.Compound)
@@ -154,8 +158,6 @@ type About struct {
 	Seed   int64
 	Folder string
 	Type   string // of the land: normal, flat, large_biomes or amplified
-	Spawn  geom.BlockPos
-	Look   geom.Rot
 
 	Structures, BonusChest bool // whether new land gets them
 }

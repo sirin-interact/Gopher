@@ -131,7 +131,7 @@ func phantomHunts(rank int8) goal {
 				continue
 			}
 			reach := phantomSight * t.visible(p)
-			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && d.Squared() <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && d.Squared() <= reach*reach && t.chooses(p.Entity) != nil && t.sees(p.Entity) {
 				best = p.Entity
 			}
 		}

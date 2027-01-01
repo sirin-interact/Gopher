@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -291,7 +292,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	if creative {
 		s.play(e, "minecraft:entity.armor_stand.break", 1, 1, true)
 		s.splinter(e)
-		s.exit(e, entity.Killed)
+		s.breaks(e, src.By)
 		return true
 	}
 	if s.clock >= x.shaken && !kills {
@@ -299,6 +300,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 		if code, err := s.data.EntityEvent("ARMORSTAND_WOBBLE"); err == nil {
 			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: code})
 		}
+		s.noiseBy(e, noise.Hurt, src.By)
 		return true
 	}
 	itself := s.one(s.Types.Info(e.Type).Key)
@@ -316,6 +318,7 @@ func (s *Entities) wound(e *entity.Entity, x *Stand, src Source, amount float32)
 		return
 	}
 	s.SetHealth(e, x.Health-amount)
+	s.noiseBy(e, noise.Hurt, src.By)
 }
 
 func (s *Entities) shatterStand(e *entity.Entity, x *Stand, src Source) {
@@ -341,7 +344,7 @@ func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Sta
 		s.splinter(e)
 	}
 	if alive(e) {
-		s.exit(e, entity.Killed)
+		s.breaks(e, src.By)
 	}
 	for _, st := range d.Drops {
 		if st.Count > 0 {
@@ -510,6 +513,7 @@ func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st 
 		return false
 	}
 	s.play(e, "minecraft:entity.armor_stand.place", 0.75, 0.8, true)
+	s.noiseBy(e, noise.Place, p.Entity)
 	return true
 }
 

@@ -54,7 +54,6 @@ func camelKind() *species {
 	k.costs[path.NearThorns], k.wilful, k.born = 0, true, camelBorn
 	k.nature, k.act = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives
 	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-		mountWounded(s, e, m, h)
 		if alive(e) && !m.Dead() {
 			s.camelRises(e, m, true)
 		}

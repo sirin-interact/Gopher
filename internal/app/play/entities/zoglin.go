@@ -41,7 +41,7 @@ func zoglins(lore *netherLore) *species {
 func zoglinPicks(t *thought, lore *netherLore) {
 	x := t.m.Nature.(*Zoglin)
 	if around, _ := x.wakes(t); around {
-		o := t.netherBeing(&lore.everyone, t.sight())
+		o := t.netherBeing(&lore.everyone, t.sight(), t.chooses)
 		if p := t.netherPlayer(nil); o == nil || p != nil && between(p.Body.Pos, t.b.Pos) < between(o.Body.Pos, t.b.Pos) {
 			o = p
 		}

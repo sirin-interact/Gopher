@@ -234,7 +234,7 @@ func (s *Service) witherSeeks(l *land, e *entity.Entity, m *witherMind) {
 		return
 	}
 	foe := l.ents.ByID(m.foe)
-	if m.foe = 0; fair(foe) {
+	if m.foe = 0; fair(foe) && (foe.ID == h.target || !s.env.Entities().Allied(e, foe)) {
 		if foe.ID != h.target {
 			s.aimWither(l, e, m, 0, foe, entities.AtAttacker)
 		}
@@ -251,9 +251,9 @@ func (s *Service) witherSeeks(l *land, e *entity.Entity, m *witherMind) {
 	}
 }
 
-// witherNotices reports whether somebody is prey and close enough for a head that looks for a new target.
+// witherNotices reports whether somebody is prey, no mate, and close enough for a head that looks for a new target.
 func (s *Service) witherNotices(l *land, e, o *entity.Entity, reach float64) bool {
-	return s.isWitherPrey(l, o) && apart(o.Body.Pos, e.Body.Pos) <= max(reach*s.env.Entities().Shows(o, false), witherLeastSight)
+	return s.isWitherPrey(l, o) && !s.env.Entities().Allied(e, o) && apart(o.Body.Pos, e.Body.Pos) <= max(reach*s.env.Entities().Shows(o, false), witherLeastSight)
 }
 
 // --- hits ---------------------------------------------------------------------------------------------------------------

@@ -102,13 +102,13 @@ func (s *Service) warnMemory() {
 		used>>20, limit>>20, n)
 }
 
-// lighting updates the light of each level in groups of chunks that do not touch.
+// lighting shares islands and strips of large islands among the workers.
 type lighting struct{ s *Service }
 
 type lightJob struct {
-	world  *world.World
-	island []*world.Column
-	end    time.Duration // 0 until it is done
+	world *world.World
+	task  light.Task
+	end   time.Duration // 0 until it is done
 }
 
 func (lighting) Name() string { return "light" }
@@ -120,23 +120,26 @@ func (l lighting) group(levels []*level) int {
 	if s.interrupted() {
 		panic("the light cannot be trusted any more")
 	}
+	clear(s.jobs)
 	s.jobs = s.jobs[:0]
 	s.litFrom = s.opt.Clock()
 	for _, lv := range levels {
-		for _, island := range lv.islands.Group(lv.world.Changed()) {
-			s.jobs = append(s.jobs, lightJob{world: lv.world, island: island})
+		for _, task := range lv.islands.Tasks(lv.world.Changed(), len(s.lights)) {
+			s.jobs = append(s.jobs, lightJob{world: lv.world, task: task})
 		}
 	}
 	return len(s.jobs)
 }
 
 func (l lighting) Run(_ *tick.Tick, worker, item int) {
-	s := l.s
-	if s.lights[worker] == nil {
-		s.lights[worker] = light.NewWorker(s.rules)
+	s, k := l.s, l.s.lights[worker]
+	if k == nil {
+		k = light.NewWorker(s.rules)
 	}
+	s.lights[worker] = nil // one that panics is half finished, and more jobs follow
 	job := &s.jobs[item]
-	s.lights[worker].Update(job.world, job.island)
+	k.Run(job.world, job.task)
+	s.lights[worker] = k
 	job.end = s.opt.Clock()
 }
 
@@ -166,7 +169,7 @@ func (s *Service) distrustLight() {
 		if job.end != 0 {
 			continue
 		}
-		for _, c := range job.island {
+		for _, c := range job.task.Island {
 			around(c.Pos, 1, func(p geom.ChunkPos, _ int) {
 				if n := job.world.Column(p); n != nil {
 					n.Unlit()

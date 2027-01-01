@@ -312,9 +312,12 @@ func TestIllagersInTeams(t *testing.T) {
 				b.SetHealth(o, 10)
 				johnny, m := b.loadIllager("vindicator", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Johnny", int8(1))
 				teams[johnny.ID] = w.own
-				b.SetTarget(johnny, o, AimByPlugin)
-				b.pass(2)
-				equal(t, fmt.Sprintf("Johnny of %q spares a %s of %q", w.own, name, w.other), m.mind.target != o.ID, spared)
+				hunted := false
+				for i := 0; i < 100 && !hunted; i++ {
+					b.pass(1)
+					hunted = m.mind.target == o.ID
+				}
+				equal(t, fmt.Sprintf("Johnny of %q spares a %s of %q", w.own, name, w.other), !hunted, spared)
 				b.exit(johnny, entity.Discarded)
 
 				evoker, x := b.put("evoker", 0.5, 64, 0.5)
@@ -732,11 +735,12 @@ func (b *lab) ofRaid(name string, x, z float64) (*entity.Entity, *Raider) {
 func TestRaidersFetchTheBanner(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, -30.5)
+		b.rules.off["minecraft:mob_griefing"] = true // which does not matter
 		banner := b.OminousBanner()
 		for name, want := range map[string]struct {
 			runs  float64
 			takes bool
-		}{"pillager": {29, true}, "evoker": {10, true}, "illusioner": {16, true}, "vindicator": {0, true}, "witch": {}, "ravager": {}} {
+		}{"pillager": {29, true}, "evoker": {10, true}, "illusioner": {16, true}, "vindicator": {11, true}, "witch": {}, "ravager": {}} {
 			var all []*entity.Entity
 			drop := func(x, z float64, st item.Stack) *entity.Entity {
 				o := b.DropItem(b.level, geom.Vec3{X: x, Y: 64, Z: z}, geom.Vec3{}, st, 0)

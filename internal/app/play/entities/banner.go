@@ -46,7 +46,7 @@ func (s *Entities) captain(e *entity.Entity, x *Raider) bool {
 func (s *Entities) WatchRaids(raided func(*entity.Entity) bool) { s.raided = raided }
 
 const (
-	bannerRun  = 1.15 // pace of a pillager that has seen a banner
+	bannerRun  = 1.15 // pace of pillagers and vindicators that have seen a banner
 	bannerWalk = 1
 )
 
@@ -101,7 +101,7 @@ func takesOver(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !alive(o) || x.Led {
 		return
 	}
-	if it, ok := o.Logic.(*Item); ok && s.grab(e, m, o, it, 1).Count > 0 {
+	if it, ok := o.Logic.(*Item); ok && s.snatch(e, m, o, it, 1).Count > 0 {
 		x.Leads, x.Patrols, x.Led = true, true, true
 		s.crown(e)
 	}

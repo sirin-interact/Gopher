@@ -677,8 +677,13 @@ func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 		return
 	}
 	s.thuds(e, x.dropped.dust, float32(in.Amount))
+	fell, r := x.dropped, s.roomOf(e)
+	x.dropped = drop{}
+	if s.jolts(r, e, &e.Body, fell.fallen); !s.in(r, e) {
+		return
+	}
 	now := drop{fallen: x.Fallen, clung: x.clung}
-	x.Fallen, x.clung, x.dropped = x.dropped.fallen, x.dropped.clung, drop{}
+	x.Fallen, x.clung = fell.fallen, fell.clung
 	s.Hurt(e, src, float32(in.Amount))
 	x.Fallen, x.clung = now.fallen, now.clung
 }

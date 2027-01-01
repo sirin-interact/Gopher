@@ -286,7 +286,8 @@ func TestIronGolemUniversalAnger(t *testing.T) {
 		b.rules.off["minecraft:universal_anger"] = !on
 		e, _ := b.put("iron_golem", 0.5, 64, 0.5)
 		b.Hurt(e, Source{Type: b.Damage(thrown).Type, By: p.Entity}, 0)
-		b.pass(3)
+		b.until("it hunts somebody", 90, func() bool { return TargetOf(e) != 0 })
+		b.pass(1)
 		saved := b.again(e)
 		b.exit(e, entity.Unloaded)
 		e, err := b.Load(saved)

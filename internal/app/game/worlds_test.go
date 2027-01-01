@@ -182,8 +182,11 @@ func TestAWorldComesAndGoes(t *testing.T) {
 	l := r.create(arena(stoneFloor))
 	r.do(func() {
 		about := realm{r.Game}.About(l)
-		if about.Name != "Arena" || about.Type != "flat" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" || about.Spawn != (geom.BlockPos{Y: 10}) {
+		if about.Name != "Arena" || about.Type != "flat" || about.Seed != 5 || about.ID == [16]byte{} || about.Folder != "worlds/minecraft:arena" {
 			t.Errorf("the world is %+v", about)
+		}
+		if at, _ := (realm{r.Game}).Spawn(l); at != (geom.BlockPos{Y: 10}) {
+			t.Errorf("its spawn is at %v", at)
 		}
 		if d := (rules{r.Game}); d.Difficulty(l) != easy || d.Difficulty(r.main().level) == easy {
 			t.Error("the difficulty belongs to all worlds")
@@ -247,7 +250,7 @@ func TestAWorldComesAndGoes(t *testing.T) {
 	}
 	again := r.create(plugapi.NewWorld{Key: "minecraft:arena", Name: "Arena", Seed: 9, Gen: "normal"})
 	r.do(func() {
-		if about := (realm{r.Game}).About(again); about.Seed != 5 || about.Spawn.X != 3 || again.Index == l.Index {
+		if about, at := (realm{r.Game}).About(again), r.land(again).own.Spawn; about.Seed != 5 || at.X != 3 || again.Index == l.Index {
 			t.Errorf("the world came back as %+v", about)
 		}
 		if _, err := r.chunks.Load(context.Background(), again, geom.ChunkPos{X: 5}, true); err != nil {

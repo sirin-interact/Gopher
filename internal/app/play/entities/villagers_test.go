@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -47,6 +48,16 @@ func (b *lab) employ(e *entity.Entity, block string, at geom.BlockPos) {
 
 // works lets a villager work now, wherever it is.
 func (b *lab) works(e *entity.Entity) { toils(b.Entities, e, e.Logic.(*Mob), &deed{}) }
+
+// pleased counts how often somebody has shown green particles since quiet.
+func (b *lab) pleased(e *entity.Entity) (n int) {
+	for _, m := range b.audience.watchers {
+		if s, ok := m.(*out.EntityStatus); ok && s.ID == int32(e.ID) && s.Code == b.known.happy {
+			n++
+		}
+	}
+	return n
+}
 
 func must[T any](v T, _ bool) T { return v }
 

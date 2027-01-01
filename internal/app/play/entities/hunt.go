@@ -34,6 +34,20 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 	return nil
 }
 
+// chooses is fair for a new target, which is nobody of the own team. Whom a being hunts already may join that.
+func (t *thought) chooses(o *entity.Entity) *entity.Entity {
+	if o = t.fair(o); o != nil && o.ID != t.m.mind.target && t.w.s.Allied(t.e, o) {
+		return nil
+	}
+	return o
+}
+
+// Allied reports whether two entities are in the same team.
+func (s *Entities) Allied(a, b *entity.Entity) bool {
+	side := s.team(a)
+	return side != "" && side == s.team(b)
+}
+
 // mayBeHunted reports whether anybody may attack somebody. Hardly anybody hunts ghasts.
 func (r *room) mayBeHunted(o *entity.Entity, ghasts bool) bool {
 	switch l := o.Logic.(type) {
@@ -212,9 +226,14 @@ func strikesBack(rank int8, calls bool) goal {
 		if by == 0 || t.e.Age-m.blamedAt > blameTicks {
 			return false
 		}
-		o := t.fair(t.w.room.ents.ByID(by))
+		o := t.chooses(t.w.room.ents.ByID(by))
 		if o == nil || !t.mayAnswer(o) {
 			return false
+		}
+		if isPlayer(o) && t.blamesAll() {
+			if o = t.anyone(); o == nil {
+				return false
+			}
 		}
 		m.mind.noted, m.mind.grudge = m.blamedAt, 0
 		t.aim(o, AtAttacker)
@@ -223,6 +242,32 @@ func strikesBack(rank int8, calls bool) goal {
 		}
 		return true
 	}, stay: keepsLong, end: gives}
+}
+
+// blamesAll reports whether all players pay for what one of them does to somebody.
+func (t *thought) blamesAll() bool {
+	return t.w.s.rule(t.w.room.Level, "minecraft:universal_anger")
+}
+
+// anyone returns the closest player for a being that gets angry at all of them, now and then. Nobody else strikes back at a player then.
+func (t *thought) anyone() *entity.Entity {
+	if _, angry := t.m.Nature.(interface{ fury() *Fury }); !angry || t.m.mind.dice.below(huntOdds) != 0 {
+		return nil
+	}
+	return t.closestPlayer()
+}
+
+// closestPlayer returns the closest player that a being sees and may attack, or nil.
+func (t *thought) closestPlayer() (best *entity.Entity) {
+	reach := t.sight()
+	most := reach * reach
+	for _, g := range t.w.humans(reach) {
+		p := t.w.room.players[g.who]
+		if far := between(g.at, t.b.Pos); far < most && t.chooses(p.Entity) != nil && t.sees(p.Entity) {
+			best, most = p.Entity, far
+		}
+	}
+	return best
 }
 
 // mayAnswer reports whether a being strikes back at somebody. On a lead it does so only close to who holds it.
@@ -249,7 +294,7 @@ func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	var others []*entity.Entity
 	block := geom.AABB{Min: d.at, Max: plus(d.at, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	r.ents.InBox(entity.Grow(block, reach, 10, reach), func(o *entity.Entity) bool {
-		if x, ok := o.Logic.(*Mob); ok && o != e && (o.Type == e.Type || slices.Contains(m.kind.helped, s.Types.Info(o.Type).Key)) && x.mind.target == 0 && !x.Dead() && (m.kind.aids == nil || m.kind.aids(s, e, o, victim)) {
+		if x, ok := o.Logic.(*Mob); ok && o != e && (o.Type == e.Type || slices.Contains(m.kind.helped, s.Types.Info(o.Type).Key)) && x.mind.target == 0 && !x.Dead() && !s.Allied(o, victim) && (m.kind.aids == nil || m.kind.aids(s, e, o, victim)) {
 			others = append(others, o)
 		}
 		return true
@@ -303,7 +348,7 @@ func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func
 			continue
 		}
 		p := t.w.room.players[g.who]
-		if reach := max(sight*t.visible(p), min(sight, leastSight)); d <= reach*reach && t.fair(p.Entity) != nil && fits(t, p) {
+		if reach := max(sight*t.visible(p), min(sight, leastSight)); d <= reach*reach && t.chooses(p.Entity) != nil && fits(t, p) {
 			best, most = p.Entity, d
 		}
 	}
@@ -334,7 +379,7 @@ func hunts(rank int8, class string, when func(*thought) bool) goal {
 		sight := t.sight()
 		o := t.closestOf(kinds, sight, sight, func(o *entity.Entity, m *Mob) bool {
 			reach := max(sight*t.shows(o, &m.Living), min(sight, leastSight))
-			return between(o.Body.Pos, t.b.Pos) <= reach*reach && t.fair(o) != nil && t.sees(o)
+			return between(o.Body.Pos, t.b.Pos) <= reach*reach && t.chooses(o) != nil && t.sees(o)
 		})
 		if o == nil {
 			return false

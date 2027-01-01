@@ -679,9 +679,11 @@ func (x *atlas) About(l *tick.Level) About {
 	if l.Index < 2 {
 		name = [...]string{"world", "world_nether"}[l.Index]
 	}
-	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot,
-		Structures: l.Index == 0, BonusChest: l.Index == 1}
+	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Structures: l.Index == 0, BonusChest: l.Index == 1}
 }
+
+func (x *atlas) Spawn(*tick.Level) (geom.BlockPos, geom.Rot) { return x.ether.spawn, x.info.SpawnRot }
+func (x *atlas) Seeking(*tick.Level) <-chan struct{}         { return nil }
 
 func (x *atlas) Reach(l *tick.Level) (view, simulation int32) { return x.sessions.Reach(l) }
 func (x *atlas) SetReach(l *tick.Level, view, simulation int32) {

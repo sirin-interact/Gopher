@@ -272,7 +272,7 @@ func shapeVent(l *level, p pos, s state, side face, _ state) state {
 // geyserTimes returns for how long the geyser at a place rests and works, in ticks. Every place has its own rhythm.
 func geyserTimes(p pos, depth int32) (rest, work int32) {
 	r := rand.New(rand.NewPCG(uint64(uint32(p.X))<<32|uint64(uint32(p.Z)), uint64(uint32(p.Y))))
-	return (10*(depth-1) + 15 + r.Int32N(16)) * ticksPerSecond, (depth-1)*ticksPerSecond + ticksPerSecond + r.Int32N(ticksPerSecond+1)
+	return (10*(depth-1) + 15 + r.Int32N(16)) * ticksPerSecond, (depth + r.Int32N(2)) * ticksPerSecond
 }
 
 func runVent(l *level, p pos, s state, e *world.BlockEntity) {

@@ -498,7 +498,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		if alive(e) {
 			s.stand(s.roomOf(e), p)
 		}
-		if alive(e) && !ghost {
+		if alive(e) && !ghost && !s.frozen { // who does not move would gather all pushes
 			s.sways(s.roomOf(e), p)
 		}
 		if alive(e) {

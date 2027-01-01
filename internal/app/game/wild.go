@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -41,7 +42,8 @@ func (g *Game) wild() entities.Wild {
 				done(err)
 			})
 		},
-		Team: population{g}.Team,
+		Team:  population{g}.Team,
+		Shove: func(a, b *entity.Entity) bool { return scoreboard.Collide(g.teamOf(a), g.teamOf(b)) },
 		Join: func(e, of *entity.Entity) {
 			if t := g.teamOf(of); t != nil {
 				g.boards.Main().Join(t, []string{ownerOf(e)})
