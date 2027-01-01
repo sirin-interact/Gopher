@@ -313,6 +313,7 @@ type crowd struct {
 	broods   []Brood
 	frames   map[pos]int                  // that look east
 	cargo    map[*entity.Entity]Inventory // of vehicles
+	orders   map[*entity.Entity]int32     // how often the command of a minecart has worked
 	scene    *scene
 	store    *entity.Index
 	types    *entity.Types
@@ -926,6 +927,15 @@ func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (first *entity.Entity, _ In
 		}
 	}
 	return first, c.cargo[first]
+}
+
+func (c *crowd) OrderIn(_ *tick.Level, in geom.AABB) (n int32, ok bool) {
+	for e := range c.orders {
+		if entity.Overlap(e.Body.Box(), in) && e.Removed == entity.Alive {
+			return c.orders[e], true
+		}
+	}
+	return 0, false
 }
 
 func (c *crowd) Cargo(e *entity.Entity) Inventory { return c.cargo[e] }

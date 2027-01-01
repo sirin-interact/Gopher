@@ -197,6 +197,8 @@ type Beings interface {
 	Tie(by *entity.Entity, at geom.BlockPos, off bool) bool
 	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
 	CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, Inventory)
+	// OrderIn returns how often the command of a minecart inside of a box has worked the last time, or false when none there has one.
+	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)

@@ -306,6 +306,8 @@ func (b *Beings) CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, blocks.In
 	return e, b.Cargo(e)
 }
 
+func (b *Beings) OrderIn(l *tick.Level, in geom.AABB) (int32, bool) { return b.Ents.OrderIn(l, in) }
+
 func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 	if v := b.Ents.Cargo(e); v != nil {
 		return v

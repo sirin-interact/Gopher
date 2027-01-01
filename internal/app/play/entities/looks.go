@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -546,8 +545,7 @@ func (s *Entities) Paint(e *entity.Entity, slot entity.Slot, x any) {
 		m.Nature.load(s, e, c)
 		m.Nature.show(s, e)
 	case cart != nil && cart.order != nil:
-		order := machine.Read(c)
-		cart.order = &order
+		cart.order = orderOf(c, cart.order.Command)
 	}
 	if m != nil && s.isCube(e.Type) && slot == s.known.size && !m.Dead() {
 		s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
