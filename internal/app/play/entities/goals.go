@@ -421,7 +421,7 @@ func avoids(rank int8, slow, fast float64, find func(t *thought) *entity.Entity)
 		if o == nil || !t.mayLook() {
 			return false
 		}
-		to, ok := t.farther(o.Body.Pos)
+		to, ok := t.hideout(o.Body.Pos)
 		if !ok {
 			return false
 		}
@@ -433,6 +433,12 @@ func avoids(rank int8, slow, fast float64, find func(t *thought) *entity.Entity)
 			t.m.mind.pace = fast
 		}
 	}, end: halts}
+}
+
+// hideout is farther for those who keep away from somebody. Only firm ground will do, and 16 of 25 such places that they draw.
+func (t *thought) hideout(from geom.Vec3) (geom.Vec3, bool) {
+	to, ok := t.draws(16, 7, &from, func(p geom.BlockPos, y int32) bool { return t.firm(p, y) && t.m.mind.dice.below(25) < 16 })
+	return to, ok && between(to, from) >= between(t.b.Pos, from)
 }
 
 // farther finds a place to walk to that is not closer to another one than the being is now.

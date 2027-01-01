@@ -3271,3 +3271,64 @@ func TestMagmaCubesOfOlderBuildsJumpAsOthers(t *testing.T) {
 		}
 	}, "enderman")
 }
+
+// TestWhoShunsOthersNeedsFirmGround counts how often a look finds a place. Official ones set out after .36 of their looks on flat ground, .57 when
+// there is a floor above, .75 with two of them and never on glass.
+func TestWhoShunsOthersNeedsFirmGround(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			ground string
+			floors []int32
+			share  float64
+		}{{"stone", nil, 0.36}, {"stone", []int32{67}, 0.58}, {"stone", []int32{67, 70}, 0.75}, {"glass", nil, 0}, {"stone_slab", nil, 0}} {
+			b.blocks.Fill(-24, 63, -24, 24, 63, 24, c.ground)
+			b.blocks.Fill(-24, 64, -24, 24, 72, 24, "air")
+			for _, y := range c.floors {
+				b.blocks.Fill(-24, y, -24, 24, y, 24, "stone")
+			}
+			for _, kind := range []string{"creeper", "skeleton", "wolf", "wandering_trader"} {
+				e, _ := b.put(kind, 0.5, 64, 0.5)
+				th := b.shoreThought(e)
+				from := geom.Vec3{X: 4.5, Y: 64, Z: 0.5}
+				const looks = 1500
+				found := 0
+				for range looks {
+					to, ok := th.hideout(from)
+					if ok {
+						found++
+					}
+					if ok && to.X > e.Body.Pos.X {
+						t.Errorf("a %s runs to %v from somebody at %v", kind, to, from)
+					}
+				}
+				if share := float64(found) / looks; math.Abs(share-c.share) > 0.05 || c.share == 0 && found > 0 {
+					t.Errorf("a %s on %s with floors at %v finds a place in %.3f of its looks, want %.2f", kind, c.ground, c.floors, share, c.share)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestNobodyClimbsOutOfAHole has beings in a hole with water one block deep and walls of two. None of them goes for the top of the walls.
+func TestNobodyClimbsOutOfAHole(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 20.5, 64, 0.5)
+		b.blocks.Fill(-2, 64, -2, 2, 65, 2, "glass")
+		b.blocks.Fill(-1, 64, -1, 1, 64, 1, "water")
+		b.blocks.Fill(-1, 65, -1, 1, 65, 1, "air")
+		for _, kind := range []string{"cow", "armadillo", "goat"} {
+			e, _ := b.put(kind, 0.5, 64, 0.5)
+			top, way := 0.0, 0.0
+			for range 1500 {
+				was := e.Body.Pos
+				b.pass(1)
+				top, way = max(top, e.Body.Pos.Y), way+math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z)
+			}
+			if top > 65.25 || way < 1 {
+				t.Errorf("a %s gets up to %.2f and swims %.1f blocks", kind, top, way)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}

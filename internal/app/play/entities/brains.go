@@ -192,6 +192,9 @@ func brainStrolls(rank int8, pace float64, rests bool, goes func(*thought) bool)
 	}
 	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := &t.m.mind.brain
+		if t.w.room.leadOf(t.e) != nil {
+			return false
+		}
 		if x.walks <= 0 {
 			if x.muses > 0 {
 				return false
