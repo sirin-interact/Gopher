@@ -443,17 +443,18 @@ func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
 	return at
 }
 
-// SetWorldSpawn knows one spawn for all dimensions of the level, in the first of them.
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 	place := s.land(l)
 	was, wasLook := s.spawnIn(place)
-	if s.api != nil && (place.own != nil || place == s.main()) && (was != at || wasLook != look) {
+	if s.api != nil && (place.state() != nil || place == s.main()) && (was != at || wasLook != look) {
 		defer s.api.SpawnMoved(l, was, wasLook)
 	}
 	switch {
 	case place.own != nil:
 		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
 		s.publisher.Everywhere(l, s.spawnMessage(place))
+	case place.apart != nil: // nobody but plugins asks for it, because players begin in the first world
+		place.apart.Spawn, place.apart.SpawnRot, place.apart.Begun = at, look, true
 	case place == s.main():
 		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
 		if s.spawn != nil { // plugins hear of a world before its spawn is held

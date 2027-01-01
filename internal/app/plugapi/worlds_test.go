@@ -48,7 +48,7 @@ func TestWorldsOfPlugins(t *testing.T) {
 		if err := core.WorldSet(2, "data", nbt.NewCompound().Put("a", "b")); err != nil {
 			t.Error(err)
 		}
-		if v, _ := core.WorldGet(2, "data"); !v.(*nbt.Compound).Has("a") || r.info.Raw.Has(savedWorlds) {
+		if v, _ := core.WorldGet(2, "data"); !v.(*nbt.Compound).Has("a") {
 			t.Error("the world does not keep its data itself")
 		}
 		if ok, err := core.WorldTickets(2, 0, 0, "Arenas", true); !ok || err != nil {

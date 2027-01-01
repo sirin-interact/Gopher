@@ -95,7 +95,7 @@ func (o Office) Difficulty() uint8          { return rules{o.g}.Difficulty(o.g.m
 func (o Office) SetDifficulty(d uint8) {
 	rules{o.g}.SetDifficulty(o.g.main().level, d)
 	for l := range o.g.all() {
-		if l.own != nil && l.level != nil {
+		if l.state() != nil && l.level != nil {
 			rules{o.g}.SetDifficulty(l.level, d)
 		}
 	}
