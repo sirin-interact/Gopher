@@ -83,7 +83,8 @@ type site struct {
 	again      atomic.Bool      // this program starts once more in its place
 	left       atomic.Bool      // the script for a restart runs already
 	returning  atomic.Pointer[comeback]
-	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
+	keeper     *config.Keeper
+	adopt      func(c *config.Config, noted bool) error // takes over other settings, on the tick goroutine
 	unsettled  atomic.Pointer[[]func() error]
 
 	news atomic.Pointer[string] // about a newer release of Gopher

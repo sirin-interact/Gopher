@@ -24,6 +24,7 @@ type Keeper struct {
 	mu      sync.Mutex
 	waiting map[string]string
 	busy    bool
+	changes uint64
 }
 
 // Keeper leaves the file to run, which has to call its argument on another goroutine. What cannot be written goes to failed and is
@@ -37,10 +38,18 @@ func (k *Keeper) Keep(name, value string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.waiting[name] = value
+	k.changes++
 	if !k.busy {
 		k.busy = true
 		k.run(k.work)
 	}
+}
+
+// Changes counts the calls of Keep.
+func (k *Keeper) Changes() uint64 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.changes
 }
 
 func (k *Keeper) work() {
