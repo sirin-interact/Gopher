@@ -13,7 +13,7 @@ func TestIllagersOfTwoTeamsFight(t *testing.T) {
 		r.must("gamemode creative Alice") // or he goes after her
 		r.must("team add red")
 		r.must("team add blue")
-		r.must(`summon vindicator ~ ~ ~ {Johnny:1b}`)
+		r.must(`summon vindicator ~ ~ ~ {Johnny:1b,PersistenceRequired:1b}`)
 		r.must(`summon pillager ~3 ~ ~ {NoAI:1b}`)
 		johnny, pillager := r.being("vindicator"), r.being("pillager")
 		hunts := func() (yes bool) {
@@ -31,6 +31,7 @@ func TestIllagersOfTwoTeamsFight(t *testing.T) {
 		})
 		r.must("team join red @e[type=vindicator]")
 		r.must("team join blue @e[type=pillager]")
+		r.must("tp @e[type=vindicator] ~ ~ ~") // he may have strolled out of sight meanwhile
 		r.until("Johnny hunts an illager of the other team", hunts)
 	})
 }
