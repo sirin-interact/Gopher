@@ -100,6 +100,31 @@ func TestVisit(t *testing.T) {
 	}
 }
 
+// TestVisitorKickedAsHeJoins: plugins hear once that he leaves, from the game and not from the configuration.
+func TestVisitorKickedAsHeJoins(t *testing.T) {
+	r := newRig(t, nil)
+	var ends []bool
+	left := 0
+	r.plugin.departed = func(_ *Visitor, joined bool) { ends = append(ends, joined) }
+	r.plugin.joined = func(p *Player, _ *text.Text) { p.Kick(text.Plain("not today")) }
+	r.plugin.left = func(*Player, *text.Text) { left++ }
+	a := r.attempt("Steve")
+	r.admit(a)
+	v, prepare := r.visit(a, false)
+	if err := prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v.Over(nil)
+	if _, err := r.connect(context.Background(), a, in.Settings{}); !errors.Is(err, errGone) {
+		t.Errorf("the connection hears %v", err)
+	}
+	r.step()
+	if left != 1 || !slices.Equal(ends, []bool{true}) {
+		t.Errorf("left %d times, the visit ends %v", left, ends)
+	}
+	r.checkEmpty()
+}
+
 // TestNewerDataOfVisitors: what somebody has played on another connection meanwhile must not get lost.
 func TestNewerDataOfVisitors(t *testing.T) {
 	r := newRig(t, nil)
