@@ -53,6 +53,7 @@ type Source struct {
 
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
 	alone    bool // nobody has shot what hit, so it is to blame itself
+	aside    bool // from a sweep, which shows no hearts
 	late     bool // while an earlier hit still protected from it, so that no mob cries out, unless a command kills it
 
 	kindles int32 // ticks that somebody burns for whom it hurts
@@ -489,7 +490,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		return true
 	}
 	m, _ := e.Logic.(*Mob)
-	if p, ok := s.playerOf(src.By); ok && s.striking && min(left, l.Health) > 2 && (m == nil || m.Limb() < 0) {
+	if p, ok := s.playerOf(src.By); ok && s.striking && !src.aside && min(left, l.Health) > 2 && (m == nil || m.Limb() < 0) {
 		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(min(left, l.Health)/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {

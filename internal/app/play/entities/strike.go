@@ -159,6 +159,7 @@ type blow struct {
 	force  float32
 	src    Source
 	damage float32
+	bare   float32 // damage without what enchantments and a fall add
 	push   float32
 	strong bool // the pause since the last hit was long enough
 	runs   bool
@@ -186,6 +187,7 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	x.src.Type = s.damageOf(x.weapon, usualType)
 	extra := s.sharpened(x.weapon, e, x.src, usual) - usual
 	x.damage = usual * (weakShare + x.force*x.force*(1-weakShare))
+	x.bare = x.damage
 	if x.smash {
 		x.damage += s.smashed(p, x.weapon, e, x.src)
 	}
@@ -298,7 +300,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case x.smash:
 		s.smashes(p, e)
 	case sweeps:
-		s.sweepAside(p, e, x.src, x.damage)
+		s.sweepAside(p, e, &x)
 	case x.crit:
 		s.play(p.Entity, "minecraft:entity.player.attack.crit", 1, 1, true)
 		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.CriticalHit})
@@ -361,12 +363,13 @@ func (s *Entities) attackWear(weapon item.Stack) int32 {
 }
 
 // sweepAside hits everybody next to a victim.
-func (s *Entities) sweepAside(p *Player, e *entity.Entity, src Source, damage float32) {
+func (s *Entities) sweepAside(p *Player, e *entity.Entity, x *blow) {
 	hit := float32(1)
 	if s.known.sweeping != registry.None {
-		hit += float32(p.Value(s.known.sweeping)) * damage
+		hit += float32(p.Value(s.known.sweeping)) * x.bare
 	}
-	r := s.roomOf(p.Entity)
+	r, src := s.roomOf(p.Entity), x.src
+	src.aside = true
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(e.Body.Box(), sweepSide, sweepUp, sweepSide), func(o *entity.Entity) bool {
 		if o != e && o != p.Entity && LivingOf(o) != nil && hittable(o) && between(o.Body.Pos, p.Body.Pos) < sweepReach {
@@ -375,8 +378,9 @@ func (s *Entities) sweepAside(p *Player, e *entity.Entity, src Source, damage fl
 		return true
 	})
 	for _, o := range near {
-		if s.in(r, o) && s.in(r, p.Entity) && s.Hurt(o, src, hit) && s.in(r, o) {
+		if s.in(r, o) && s.in(r, p.Entity) && s.Hurt(o, src, s.sharpened(x.weapon, o, src, hit)*x.force) && s.in(r, o) {
 			s.shove(o, p.Entity, 0.8)
+			s.aftermath(o, src, x.weapon)
 		}
 	}
 	s.play(p.Entity, "minecraft:entity.player.attack.sweep", 1, 1, true)
