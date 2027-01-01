@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -330,6 +331,30 @@ class RelinkerTest {
         }
         byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(pathOf("old.Walk"), original);
         assertTrue(new String(adapted, StandardCharsets.ISO_8859_1).contains("(Ljava/util/EnumSet;)V"));
+    }
+
+    /** Plugins that serve many versions name the classes of all of them. That is no reason to worry the owner. */
+    @Test
+    void classesOfOtherVersionsAreNotMissed() throws IOException {
+        List<String> foreign = List.of("net.minecraft.server.v1_8_R1.EntityPlayer", "org.bukkit.craftbukkit.v1_20_R3.CraftServer",
+                "net.minecraft.core.BlockPosition");
+        String missed = "org.bukkit.craftbukkit.block.CraftNothing";
+        byte[] plugin = ClassFile.of().build(ClassDesc.of("any.Hook"), type -> type.withMethodBody("hook", ConstantDescs.MTD_void,
+                ClassFile.ACC_PUBLIC, code -> {
+                    foreign.forEach(name -> code.loadConstant(ClassDesc.of(name)).pop());
+                    code.loadConstant(ClassDesc.of(missed)).pop().return_();
+                }));
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry(pathOf("any.Hook")));
+            jar.write(plugin);
+        }
+        String server = "net.minecraft.server.MinecraftServer";
+        byte[] official = ClassFile.of().build(ClassDesc.of(server), type -> {});
+        ClassIndex withInternals = new ClassIndex(name -> name.replace('/', '.').equals(server) ? official : classFile(name));
+        assertEquals(Set.of(missed), new Relinker(withInternals, file, false, true, QUIET).report().internals());
+        // Without the official classes nobody can tell to which version a name belongs.
+        assertEquals(Set.of(missed, "net.minecraft.core.BlockPosition"), new Relinker(INDEX, file, false, true, QUIET).report().internals());
     }
 
     private Map<String, Class<?>> adapted(Map<String, byte[]> originals) throws IOException {

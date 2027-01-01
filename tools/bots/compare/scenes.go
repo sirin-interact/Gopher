@@ -20,7 +20,7 @@ var rules = []string{"gamerule spawn_mobs false", "gamerule advance_time false",
 // still is a monster that stays where it is.
 const still = `{attributes:[{id:"movement_speed",base:0d},{id:"follow_range",base:1d}],Silent:1b}`
 
-var scenes = slices.Concat(joining, falling, fighting, duels, shooting, mining, eating, effects, working, wiring, flowing, growing, storing, talking, dying, breeding)
+var scenes = slices.Concat(joining, falling, fighting, duels, shooting, mining, eating, effects, working, wiring, flowing, growing, storing, talking, dying, breeding, placing)
 
 // health lists how the health of the player changed.
 func (s *stage) health() string {

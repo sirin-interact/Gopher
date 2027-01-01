@@ -7,6 +7,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 const (
@@ -14,28 +16,43 @@ const (
 	phantomMost  = 64
 	phantomGrows = 0.2 // of the smallest for each point of its size
 
+	phantomAside = 16.0 // blocks to each side of it in which it looks for prey
 	phantomSight = 64.0
-	phantomCats  = 16.0 // blocks that it keeps away from them
-	phantomFirst = 19   // ticks until it looks for prey
-	phantomWaits = 10   // ticks until it swoops at prey that it has found
-	phantomPause = 72   // ticks from a bite to the next swoop
+	phantomFirst = 20 // ticks until it looks for prey
+	phantomLooks = 60 // ticks between two looks for prey
+	phantomWaits = 10 // ticks until it swoops at prey that it has found
+	phantomCats  = 16.0
+	phantomShies = 20 // ticks between two looks for cats
+	phantomTouch = 0.2
+	phantomWalls = 5023 // the last version of data in which it bites through corners
 	phantomLoud  = 10
-	phantomLow   = 24 // blocks above its prey
-	phantomHigh  = 35
+
+	phantomAbove = 5  // blocks from where one appears that has no prey
+	phantomHigh  = 20 // the least blocks above prey that it has just found
+	phantomLow   = 10 // the same after a swoop
+	phantomSpan  = 20
 	phantomNear  = 5.0 // blocks from the middle of its circle
 	phantomFar   = 15.0
+	phantomDeep  = -8.0 // from the height of its circle
+	phantomSway  = 9.0
+	phantomStep  = math.Pi / 12 // from one place of its circle to the next
+	phantomThere = 2.0          // blocks from such a place at which it goes on
 
-	phantomLooks  = 60   // ticks between two looks for prey
-	phantomShies  = 20   // ticks between two looks for cats
-	phantomSway   = 4    // blocks up and down
-	phantomVaries = 250  // one of so many ticks it circles in another way
-	phantomAhead  = 0.4  // radians of its circle that it looks ahead
-	phantomGlides = 0.28 // blocks per tick
-	phantomSwoops = 0.9  // blocks per tick
-	phantomEager  = 0.15 // share of the way to its new speed in a tick
-	phantomTouch  = 0.2
-	phantomWalls  = 5023 // the last version of data in which it bites through corners
-	phantomAbove  = 5    // blocks from where one appears that has no prey
+	phantomShifts = 175 // one of so many looks takes another height
+	phantomWidens = 125
+	phantomLeaps  = 225 // or another place of its circle
+	phantomLeast  = -3  // the height of its circle above the ground
+	phantomUtmost = -5  // the same below a roof
+
+	phantomTurns = 4.0 // degrees per tick
+	phantomCalm  = 3.0 // degrees per tick up to which it gets faster
+	phantomSlow  = 0.1 // its pace at first, and after it has hit a wall
+	phantomEven  = 0.2 // the pace that it gets to in turns
+	phantomEases = 0.025
+	phantomGains = 0.009
+	phantomFast  = 1.8
+	phantomSteep = 0.7 // less wide for each block up or down
+	phantomEager = 0.2 // share of the way to its new speed in a tick
 )
 
 // Phantom is what only phantoms have.
@@ -43,17 +60,23 @@ type Phantom struct {
 	Size   int32
 	Anchor geom.BlockPos // the middle of its circle
 
-	anchored, swoops, left bool
-	rest, looks            int32 // ticks until it swoops, and looks for prey
-	wide, high             float64
+	anchored              bool
+	hunts, swoops         bool  // it sees its prey, and wants to have it
+	dives, circles, flies bool  // what it does
+	looks, rest, shies    int32 // ticks until it looks for prey, swoops, and looks for cats
+
+	left              bool
+	angle, wide, high float64 // of its circle
+	to                geom.Vec3
+	pace              float64
 }
 
 func phantomKind() *species {
 	k := monster("phantom", []goal{phantomHunts(1)}, nil)
-	k.goals, k.costs, k.act = nil, path.Airy, phantomActs
+	k.goals, k.costs, k.act, k.moves = nil, path.Airy, phantomActs, phantomGlides
 	k.gills, k.burns = true, true
-	k.nature = func() nature { return &Phantom{} }
-	k.roams, k.born, k.wounded, k.blow = flies, phantomBorn, phantomFlees, phantomBlow
+	k.nature = func() nature { return &Phantom{looks: phantomFirst} }
+	k.roams, k.born, k.blow = flies, phantomBorn, phantomBlow
 	k.scale = func(m *Mob) float32 { return 1 + phantomGrows*float32(m.Nature.(*Phantom).Size) }
 	return k
 }
@@ -95,18 +118,20 @@ func phantomBorn(_ *Entities, e *entity.Entity, m *Mob, _ *birth) {
 func phantomHunts(rank int8) goal {
 	return goal{name: "phantom_attack_player", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Phantom)
-		if x.looks > 0 || t.e.Age < phantomFirst {
-			x.looks = max(x.looks-2, 0)
+		if x.looks > 0 {
+			x.looks -= 2
 			return false
 		}
 		x.looks = phantomLooks
 		var best *entity.Entity
+		aside := phantomAside + float64(t.b.Size.Width)/2
 		for _, p := range t.w.room.players {
-			if t.w.room.set.Phantoms.Fair && !p.weary {
+			d := p.Body.Pos.Minus(t.b.Pos)
+			if t.w.room.set.Phantoms.Fair && !p.weary || max(math.Abs(d.X), math.Abs(d.Z)) > aside {
 				continue
 			}
 			reach := phantomSight * t.visible(p)
-			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && between(p.Body.Pos, t.b.Pos) <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && d.Squared() <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 				best = p.Entity
 			}
 		}
@@ -114,92 +139,189 @@ func phantomHunts(rank int8) goal {
 			return false
 		}
 		t.aim(best, AtPlayer)
-		t.phantomRises(best)
-		x.rest = phantomWaits
 		return true
-	}, stay: func(t *thought) bool {
-		o := t.prey()
-		return o != nil && between(o.Body.Pos, t.b.Pos) <= phantomSight*phantomSight
-	}, end: gives}
+	}, stay: func(t *thought) bool { return t.phantomSees(t.prey()) }}
 }
 
-// phantomRises circles above somebody.
-func (t *thought) phantomRises(o *entity.Entity) {
-	x := t.m.Nature.(*Phantom)
-	x.swoops, x.rest, x.anchored, x.Anchor = false, phantomPause, true, blockAt(o.Body.Pos)
-	x.Anchor.Y += phantomLow + phantomSway + t.m.mind.dice.below(phantomHigh-phantomLow-2*phantomSway+1)
+func (t *thought) phantomSees(o *entity.Entity) bool { return o != nil && t.sees(o) }
+
+// phantomRises moves its circle up above its prey, and out of the sea.
+func (t *thought) phantomRises(x *Phantom, o *entity.Entity) {
+	x.Anchor, x.anchored = blockAt(o.Body.Pos), true
+	x.Anchor.Y += phantomHigh + t.m.mind.dice.below(phantomSpan)
+	if sea := t.w.s.sea(t.w.room.Level); x.Anchor.Y < sea {
+		x.Anchor.Y = sea + 1
+	}
 }
 
+// phantomLeaves lets it circle where it did, above the ground or a roof.
+func (t *thought) phantomLeaves(x *Phantom) {
+	if c := t.w.room.Blocks.Column(x.Anchor.Chunk()); c != nil && c.Status == world.Full {
+		x.Anchor.Y = c.Height(world.MotionBlocking, x.Anchor.X, x.Anchor.Z) + phantomLow + t.m.mind.dice.below(phantomSpan)
+	}
+}
+
+// phantomActs decides where a phantom flies, in every second tick.
 func phantomActs(t *thought) {
-	x, b, o := t.m.Nature.(*Phantom), t.b, t.prey()
-	if t.e.Vehicle != 0 {
+	x, o := t.m.Nature.(*Phantom), t.prey()
+	x.flies = t.e.Vehicle == 0 && !t.m.mind.rule.lame()
+	if t.e.Vehicle != 0 || t.odd() {
 		return
 	}
-	if o == nil {
-		x.swoops = false
-	} else if x.rest--; x.rest <= 0 && !x.swoops {
-		x.rest = phantomPause
-		if x.swoops = !t.phantomShuns(); x.swoops {
+	sees := t.phantomSees(o)
+	if x.hunts && !sees {
+		x.hunts = false
+		t.phantomLeaves(x)
+	}
+	if x.dives && (o == nil || !x.swoops || t.phantomShuns(x)) {
+		x.dives, x.swoops, x.rest, t.aimed, o = false, false, phantomWaits, false, nil
+		gives(t)
+	}
+	if o != nil && sees && !x.hunts {
+		x.hunts, x.swoops, x.rest = true, false, phantomWaits
+		t.phantomRises(x, o)
+	}
+	if x.dives = o != nil && (x.dives || x.swoops); x.dives {
+		x.circles = false
+	}
+	if x.hunts && !x.swoops && o != nil {
+		if x.rest -= 2; x.rest <= 0 {
+			x.swoops, x.shies = true, 0
+			t.phantomRises(x, o)
 			t.plan(deed{do: phantomCries})
 		}
 	}
-	if x.swoops {
-		stuck := t.m.ground.X || t.m.ground.Z || b.OnGround
-		switch {
-		case entity.Overlap(entity.Grow(b.Box(), phantomTouch, phantomTouch, phantomTouch), o.Body.Box()) && (t.w.s.data.Version.Data <= phantomWalls || t.sees(o)):
-			t.phantomRises(o)
-			t.plan(deed{do: phantomBites, other: o.ID})
-		case stuck, (t.e.Age+int32(t.e.ID))%phantomShies == 0 && t.phantomShuns():
-			t.phantomRises(o)
-		default:
-			to := o.Body.Pos
-			to.Y += float64(o.Body.Size.Height) / 2
-			t.phantomGoes(to, phantomSwoops)
-			return
+	if x.dives {
+		t.phantomDives(x, o)
+	} else {
+		t.phantomCircles(x)
+	}
+}
+
+// phantomDives goes for its prey, until it has bitten it, hit a wall or was hurt.
+func (t *thought) phantomDives(x *Phantom, o *entity.Entity) {
+	x.to = o.Body.Pos
+	x.to.Y += float64(o.Body.Size.Height) / 2
+	if entity.Overlap(entity.Grow(t.b.Box(), phantomTouch, phantomTouch, phantomTouch), o.Body.Box()) && (t.w.s.data.Version.Data <= phantomWalls || t.sees(o)) {
+		x.swoops = false
+		t.plan(deed{do: phantomBites, other: o.ID})
+	} else if t.m.ground.X || t.m.ground.Z || t.m.hurtTime() > 0 {
+		x.swoops = false
+	}
+}
+
+// phantomCircles goes from one place of a circle to the next.
+func (t *thought) phantomCircles(x *Phantom) {
+	d := &t.m.mind.dice
+	if !x.anchored {
+		x.Anchor, x.anchored = blockAt(t.b.Pos), true
+	}
+	next := !x.circles
+	if next {
+		x.circles, x.wide, x.left = true, phantomNear+d.share()*(phantomFar-phantomNear), d.below(2) == 0
+	}
+	if next || d.below(phantomShifts) == 0 {
+		x.high = phantomDeep + d.share()*phantomSway
+	}
+	if d.below(phantomWidens) == 0 {
+		if x.wide++; x.wide > phantomFar {
+			x.wide, x.left = phantomNear, !x.left
 		}
 	}
-	t.phantomCircles()
+	if d.below(phantomLeaps) == 0 {
+		x.angle, next = d.share()*2*math.Pi, true
+	}
+	if next {
+		x.next()
+	}
+	if between(x.to, t.b.Pos) < phantomThere*phantomThere {
+		x.next()
+	}
+	if x.to.Y < t.b.Pos.Y && t.phantomNears(-1) {
+		x.high = max(x.high, phantomLeast)
+		x.next()
+	}
+	if x.to.Y > t.b.Pos.Y && t.phantomNears(1) {
+		x.high = min(x.high, phantomUtmost)
+		x.next()
+	}
 }
 
-func (t *thought) phantomCircles() {
-	x, b, d := t.m.Nature.(*Phantom), t.b, &t.m.mind.dice
-	if !x.anchored {
-		x.Anchor, x.anchored = blockAt(b.Pos), true
-	}
-	if x.wide == 0 || d.below(phantomVaries) == 0 {
-		x.wide = phantomNear + d.share()*(phantomFar-phantomNear)
-	}
-	if d.below(phantomVaries) == 0 {
-		x.high = float64(d.spread(phantomSway))
-	}
-	if d.below(phantomVaries) == 0 || t.m.ground.X || t.m.ground.Z {
-		x.left = !x.left
-	}
-	mid, turn := middle(x.Anchor), phantomAhead
+// phantomNears reports whether something is right below or above the block that a phantom is in, even grass or water.
+func (t *thought) phantomNears(up int32) bool {
+	at := blockAt(t.b.Pos)
+	at.Y += up
+	state, ok := t.w.room.Blocks.Get(at)
+	return ok && t.w.s.data.States[state].Flags&registry.Air == 0
+}
+
+// next goes on to the next place of the circle.
+func (x *Phantom) next() {
 	if x.left {
-		turn = -turn
+		x.angle -= phantomStep
+	} else {
+		x.angle += phantomStep
 	}
-	sin, cos := math.Sincos(math.Atan2(b.Pos.Z-mid.Z, b.Pos.X-mid.X) + turn)
-	t.phantomGoes(geom.Vec3{X: mid.X + cos*x.wide, Y: mid.Y + x.high, Z: mid.Z + sin*x.wide}, phantomGlides)
+	sin, cos := math.Sincos(x.angle)
+	x.to = geom.Vec3{X: float64(x.Anchor.X) + cos*x.wide, Y: float64(x.Anchor.Y) + x.high, Z: float64(x.Anchor.Z) + sin*x.wide}
 }
 
-func (t *thought) phantomGoes(to geom.Vec3, pace float64) {
-	t.skyHeads(to, pace, phantomEager)
-	at := plus(t.b.Pos, t.b.Vel)
-	at.Y += float64(t.m.eyes)
-	t.lookAt(at, sharpestTurn)
+// phantomGlides steers a phantom and moves it by its speed. It is a moves hook.
+func phantomGlides(t *thought, g gait) bool {
+	if x := t.m.Nature.(*Phantom); x.flies {
+		x.flies = false
+		t.phantomSteers(x)
+	}
+	return ghastDrifts(t, g)
 }
 
-// phantomShuns reports whether a cat is close by, which hisses then.
-func (t *thought) phantomShuns() bool {
-	o := t.closestOf(t.w.s.classes["Cat"], phantomCats, phantomCats, func(o *entity.Entity, _ *Mob) bool {
-		return between(o.Body.Pos, t.b.Pos) <= phantomCats*phantomCats
-	})
-	if o == nil {
+// phantomSteers turns towards the place where a phantom wants to be, and gets faster while it flies straight ahead.
+func (t *thought) phantomSteers(x *Phantom) {
+	b := t.b
+	if t.m.ground.X || t.m.ground.Z {
+		b.Rot.Yaw, x.pace = b.Rot.Yaw+180, 0
+	}
+	if x.pace == 0 {
+		x.pace = phantomSlow
+	}
+	d := geom.Vec3{X: x.to.X - b.Pos.X, Y: x.to.Y - b.Pos.Y, Z: x.to.Z - b.Pos.Z}
+	wide := math.Hypot(d.X, d.Z)
+	if wide < tiny {
+		return
+	}
+	slope := 1 - phantomSteep*math.Abs(d.Y)/wide
+	d.X, d.Z, wide = d.X*slope, d.Z*slope, wide*math.Abs(slope)
+	was := b.Rot.Yaw
+	b.Rot.Yaw = turned(geom.Rot{Yaw: towards(was, yawTo(d), phantomTurns)}).Yaw
+	if math.Abs(float64(between180(b.Rot.Yaw-was))) <= phantomCalm {
+		x.pace = min(x.pace+phantomGains/x.pace, phantomFast)
+	} else {
+		x.pace += min(max(phantomEven-x.pace, -phantomEases), phantomEases)
+	}
+	if b.HeadYaw = b.Rot.Yaw; t.w.s.data.Version.Protocol < protocol26_4 {
+		b.HeadYaw = was
+	}
+	b.Rot.Pitch = float32(math.Atan2(d.Y, wide) * 180 / math.Pi)
+	far := math.Hypot(wide, d.Y)
+	pace := x.pace / far
+	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
+	way := geom.Vec3{X: -sin * math.Abs(d.X) * pace, Y: d.Y / far * math.Abs(d.Y) * pace, Z: cos * math.Abs(d.Z) * pace}
+	b.Vel = plus(b.Vel, overlay(geom.Vec3{X: way.X - b.Vel.X, Y: way.Y - b.Vel.Y, Z: way.Z - b.Vel.Z}, phantomEager, phantomEager, phantomEager))
+}
+
+// phantomShuns reports whether a cat is close by. All of them hiss then.
+func (t *thought) phantomShuns(x *Phantom) (shuns bool) {
+	if x.shies > 0 {
+		x.shies -= 2
 		return false
 	}
-	t.plan(deed{do: phantomHissed, other: o.ID})
-	return true
+	x.shies = phantomShies
+	t.closestOf(t.w.s.classes["Cat"], phantomCats, phantomCats, func(o *entity.Entity, _ *Mob) bool {
+		t.plan(deed{do: phantomHissed, other: o.ID})
+		shuns = true
+		return false
+	})
+	return shuns
 }
 
 func phantomHissed(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
@@ -216,11 +338,4 @@ func phantomBites(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	l, at := s.Level(e), blockAt(e.Body.Pos)
 	hits(s, e, m, d) // without moving an arm
 	s.happen(l, at, "SOUND_PHANTOM_BITE", 0)
-}
-
-// phantomFlees sends one that is hurt back up.
-func phantomFlees(_ *Entities, _ *entity.Entity, m *Mob, _ *Hit) {
-	if x := m.Nature.(*Phantom); x.swoops {
-		x.swoops, x.rest = false, phantomPause
-	}
 }

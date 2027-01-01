@@ -19,6 +19,18 @@ func (b beings) Bucketing(p *entities.Player, e *entity.Entity, bucket item.Stac
 	return !x.Cancelled
 }
 
+// Milking is the event of a bucket that is filled at the feet of the animal.
+func (b beings) Milking(p *entities.Player, e *entity.Entity, bucket item.Stack, full *item.Stack, off bool) bool {
+	if !b.bus.Wants(event.KindPlayerBucket) {
+		return true
+	}
+	at := blockAt(e.Body.Pos)
+	x := event.PlayerBucket{P: idOf(p.Entity), Block: at, Clicked: at, Face: noFace, Fill: true, Bucket: bucket, Hand: handOf(off), Result: *full}
+	b.bus.Fire(&x)
+	*full = x.Result
+	return !x.Cancelled
+}
+
 func (b beings) Smashing(e, target *entity.Entity, weapon item.Stack, usual bool) bool {
 	if !b.bus.Wants(event.KindSmashAttack) {
 		return usual

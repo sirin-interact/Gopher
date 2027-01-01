@@ -201,17 +201,22 @@ public final class PluginHost implements DependencyContext {
     }
 
     private void reportLinks(PluginEntry entry) {
-        logger.log(entry.relinker.report().internals().isEmpty() ? Level.INFO : Level.WARNING, about(entry));
+        logger.log(report(entry).internals().isEmpty() ? Level.INFO : Level.WARNING, about(entry));
     }
 
-    private static String about(PluginEntry entry) {
-        return entry.name() + " " + entry.meta.getVersion() + ": " + entry.relinker.report().summary();
+    private LinkReport report(PluginEntry entry) {
+        LinkReport report = entry.relinker.report();
+        return internals.isFineWithout(entry.name()) ? report.withoutInternals() : report;
+    }
+
+    private String about(PluginEntry entry) {
+        return entry.name() + " " + entry.meta.getVersion() + ": " + report(entry).summary();
     }
 
     /** One line for each plugin that uses something that is not here. */
     public List<String> doubts() {
-        return plugins.entries().stream().filter(entry -> entry.relinker != null && !entry.relinker.report().complete())
-                .map(PluginHost::about).toList();
+        return plugins.entries().stream().filter(entry -> entry.relinker != null && !report(entry).complete())
+                .map(this::about).toList();
     }
 
     /** The versions of all loaded plugins by their names. */

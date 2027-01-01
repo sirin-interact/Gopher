@@ -21,7 +21,7 @@ import (
 const (
 	tick     = 50 * time.Millisecond
 	ground   = -60 // the first free layer of the flat world of the game
-	patience = 20 * time.Second
+	patience = 60 * time.Second
 	apart    = 512 // blocks between the fields of two players
 
 	missing = -999 // stands for a number that a server did not show
