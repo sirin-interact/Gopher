@@ -12,8 +12,12 @@ var restartMessage = text.Plain("The server is restarting its plugins. Please jo
 // maxLosses within limits.lossWindow stop the server for good.
 const maxLosses = 3
 
-// hostLost is called once per loss, in the middle of whatever fired the event or the heartbeat.
-func (s *Server) hostLost() { s.engine.Detour(s.replaceHost) }
+// hostLost is called once per loss, in the middle of whatever fired the event or the heartbeat. What plugins had of the players goes back at
+// once, because in the rest of the tick players may close a window or leave.
+func (s *Server) hostLost() {
+	s.pluginsLost()
+	s.engine.Detour(s.replaceHost)
+}
 
 // replaceHost runs between ticks, so the world stands still until it returns.
 func (s *Server) replaceHost() {
@@ -24,7 +28,6 @@ func (s *Server) replaceHost() {
 	started := s.opt.Clock.Now()
 	s.log.Errorf("The plugin host is gone. Saving the world")
 	s.host.Kill()
-	s.pluginsLost()
 	if err := s.await(context.Background(), s.saveAll().wait); err != nil {
 		s.log.Errorf("Not everything could be saved: %v", err)
 	}
@@ -58,7 +61,7 @@ func (s *Server) replaceHost() {
 }
 
 func (s *Server) pluginsLost() {
-	if s.game.Lost != nil {
+	if s.game != nil && s.game.Lost != nil {
 		s.attempt("give the players back what the plugins had", s.game.Lost)
 	}
 }
