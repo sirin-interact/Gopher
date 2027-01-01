@@ -576,6 +576,9 @@ func (l *level) extend(c *placing) bool {
 	for n := 0; n < scaffoldReach; {
 		c.at = block.Next(c.at, way)
 		if s, ok := l.world.Get(c.at); !ok || !l.kind(s).is(scaffold) {
+			if !l.inside(c.at) && way != c.side { // else the click itself leads out of the world
+				l.tellEnd(c.by, way)
+			}
 			return l.givesWay(c.at, c)
 		}
 		if block.Horizontal(way) {

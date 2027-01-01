@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -465,6 +466,7 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 		return true, true
 	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
 		if !s.sulfurLights(c.e, x, x.trait.fuse) {
+			c.p.Tell(text.Text{Value: nbt.NewCompound().Put("translate", "block.minecraft.tnt.disabled")}, true)
 			return false, false
 		}
 		wears, pitch := s.carries(c.st, "minecraft:max_damage"), s.rand.Float32()*0.4+0.8
