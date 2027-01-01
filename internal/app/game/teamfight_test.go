@@ -13,7 +13,7 @@ func TestIllagersOfTwoTeamsFight(t *testing.T) {
 		r.must("gamemode creative Alice") // or he goes after her
 		r.must("team add red")
 		r.must("team add blue")
-		r.must(`summon vindicator ~ ~ ~ {Johnny:1b}`)
+		r.must(`summon vindicator ~ ~ ~ {Johnny:1b,attributes:[{id:"minecraft:movement_speed",base:0d}]}`) // or he strolls out of sight
 		r.must(`summon pillager ~3 ~ ~ {NoAI:1b}`)
 		johnny, pillager := r.being("vindicator"), r.being("pillager")
 		hunts := func() (yes bool) {

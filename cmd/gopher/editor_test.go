@@ -216,8 +216,12 @@ func testEditor(t *testing.T, version string) {
 
 	// What builders do by hand.
 	edit("/wand", "Left click: select pos #1")
-	wand := slices.IndexFunc(e.alice.Slots()[firstHotbar:firstHotbar+9], func(s layout.Stack) bool {
-		return s.Count > 0 && k.data.Reg["minecraft:item"].Keys[s.Item] == "minecraft:wooden_axe"
+	wand := -1
+	e.alice.until("the wand", func() bool {
+		wand = slices.IndexFunc(e.alice.Slots()[firstHotbar:firstHotbar+9], func(s layout.Stack) bool {
+			return s.Count > 0 && k.data.Reg["minecraft:item"].Keys[s.Item] == "minecraft:wooden_axe"
+		})
+		return wand >= 0
 	})
 	e.alice.must("hold the wand", e.alice.Hold(wand))
 	_ = e.alice.Dig(soon(t), at(2, -1, 0), geom.Up)
