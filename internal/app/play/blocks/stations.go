@@ -197,8 +197,7 @@ func insideCauldron(l *level, p pos, s state, e being) {
 		return
 	}
 	if hot {
-		l.b.env.Beings.Ignite(e, 300)
-		l.b.env.Beings.Hurt(e, "minecraft:lava", 4, nil, nil)
+		l.b.env.Beings.Scald(e, p)
 		return
 	}
 	if l.b.env.Beings.Douse(e) {
@@ -661,7 +660,14 @@ func usePumpkinWith(l *level, p pos, s state, c *Click) result {
 	}
 	l.sound(p, l.b.sounds.PumpkinCarve, 1, 1, 0)
 	l.set(p, l.b.table.Turn(l.b.known.carved, side), notify)
-	l.popOut(p, side, drops, l.b.env.Beings.Serve)
+	r, way := l.b.rand, block.Toward(side)
+	for _, seeds := range drops {
+		if !empty(seeds) && l.flag("minecraft:block_drops") {
+			at := geom.Vec3{X: float64(p.X) + 0.5 + way.X*0.65, Y: float64(p.Y) + 0.1, Z: float64(p.Z) + 0.5 + way.Z*0.65}
+			l.b.env.Beings.Serve(l.Level, at, geom.Vec3{X: way.X*0.05 + r.Float64()*0.02, Y: 0.05, Z: way.Z*0.05 + r.Float64()*0.02}, seeds)
+		}
+	}
+	l.b.returnDrops(drops)
 	l.wearOut(c, 1)
 	return done
 }

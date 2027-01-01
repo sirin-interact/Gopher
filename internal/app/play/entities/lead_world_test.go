@@ -170,6 +170,32 @@ func TestSavedLeadsBreakWhereOthersDo(t *testing.T) {
 	equal(t, "leads on the ground", b.leadsIn(0), 0)
 }
 
+// TestWhoStrollsOnALead ties beings to a fence beside them. Those with a brain stay where they are.
+func TestWhoStrollsOnALead(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 12.5, 64, 0.5)
+		b.blocks.Put(2, 64, 0, "oak_fence")
+		for _, kind := range []string{"armadillo", "goat", "camel", "sniffer", "frog", "hoglin", "zoglin", "cow", "pig"} {
+			strolls := kind == "cow" || kind == "pig"
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			if kind == "hoglin" {
+				netherExileOf(m).Immune = true
+			}
+			b.pass(2)
+			b.Lead(e, b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64}))
+			way := 0
+			for range 3000 {
+				if b.pass(1); len(m.mind.way) > int(m.mind.at) && !m.mind.heels || e.Body.Pos.Y > 65 {
+					way++
+				}
+			}
+			equal(t, "a "+kind+" strolls on a lead", way > 0, strolls)
+			b.exit(e, entity.Discarded)
+			b.pass(2)
+		}
+	})
+}
+
 // TestPluginsMeddleWhileAKnotGoes has plugins that do something to a cow, or to who gets its lead, while they hear that its old knot goes.
 func TestPluginsMeddleWhileAKnotGoes(t *testing.T) {
 	for what, c := range map[string]struct {
@@ -202,4 +228,24 @@ func TestPluginsMeddleWhileAKnotGoes(t *testing.T) {
 			equal(t, "leads in the world"+when, len(b.rooms[0].tied), map[bool]int{true: 1}[c.holds])
 		}
 	}
+}
+
+// TestKnotsWithoutALeadStay as long as their fence, and those that had one go with it.
+func TestKnotsWithoutALeadStay(t *testing.T) {
+	b, _, cow, _ := ledLab(t)
+	b.blocks.Put(2, 64, 2, "oak_fence")
+	knot := b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64, Z: 2})
+	b.pass(4 * looksEvery)
+	equal(t, "one that nobody has used is there", alive(knot), true)
+	b.Lead(cow, knot)
+	b.pass(2)
+	b.Lead(cow, nil)
+	b.pass(2)
+	equal(t, "one that has lost its lead is there", alive(knot), false)
+	knot = b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64, Z: 2})
+	b.blocks.Put(2, 64, 2, "air")
+	b.pass(looksEvery)
+	equal(t, "one without its fence is there at first", alive(knot), true)
+	b.pass(1)
+	equal(t, "one without its fence is there", alive(knot), false)
 }

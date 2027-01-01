@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
@@ -78,6 +79,7 @@ func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
 type helped struct {
 	*store.Level
 	helper *helper.Helper
+	chunks *anvil.Store
 	guests *migrate.Worlds
 	lands  *lands
 	log    log.Logger
@@ -108,6 +110,7 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 			Dir: info.Root, Folder: h.Folder, Settings: onlyOpen(settings, info.Dimensions), Level: info.Raw,
 			Seeds:   func(dim key.Key) helper.Seeds { return h.lands.seeds(dim, game.WorldName(info.Name, dim)) },
 			Shallow: func(dim key.Key) bool { return !h.lands.orUsual(dim, game.WorldName(info.Name, dim)).BelowZero },
+			Changed: func(dim key.Key) bool { return h.lands.orUsual(dim, game.WorldName(info.Name, dim)).generator != "" },
 		})
 	}
 	if err != nil {
@@ -157,6 +160,7 @@ func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			Dir: h.root.dir, Folder: h.Folder, Settings: settings, Level: h.root.data, Name: w.Key, Kind: w.Kind,
 			Seeds:   func(dim key.Key) helper.Seeds { return h.lands.seeds(dim, w.Name) },
 			Shallow: func(dim key.Key) bool { return !h.lands.orUsual(dim, w.Name).BelowZero },
+			Changed: func(dim key.Key) bool { return w.ByPlugin || h.lands.orUsual(dim, w.Name).generator != "" },
 		})
 	}
 	if err != nil {
@@ -174,5 +178,14 @@ func (h helped) DropWorld(d *world.Dimension) error {
 	return h.Level.DropWorld(d)
 }
 
-// Close gives the level free after the helper has written what belongs to it.
-func (h helped) Close() error { return errors.Join(h.helper.Close(), h.Level.Close()) }
+// Close gives the level free after the helper has written what belongs to it. Another server would begin that land anew, and spoil what it
+// borders on, if it did not find it in the worlds.
+func (h helped) Close() error {
+	err := h.helper.Close()
+	for dim, folder := range h.helper.Begun() {
+		if _, err := h.chunks.Adopt(context.Background(), dim, folder); err != nil {
+			h.log.Warnf("Land of %s that is only begun is not in the world, where Paper would look for it. The next stop tries it again: %v", dim, err)
+		}
+	}
+	return errors.Join(err, h.Level.Close())
+}

@@ -61,6 +61,7 @@ type Store struct {
 	pending  pending
 	tellOld  sync.Once
 	saving   sync.RWMutex // held for reading by Save, so that Close waits for it
+	whole    bool         // closed, and everything is on the disk
 
 	copying sync.Mutex
 	copied  map[string]bool // files that were copied because of damage
@@ -469,15 +470,7 @@ func (s *Store) saveRegion(k regionKey, images []*world.Image) error {
 		return nil
 	}
 	first := chunks[0].image
-	// This comes first, so that a crash cannot leave new blocks with points of interest that still count as good.
-	if err := s.saveInterest(s.region(first.Dim.Key, poiDir, first.Pos), chunks, b); err != nil {
-		return err
-	}
-	records := make([]record, len(chunks))
-	for i, c := range chunks {
-		records[i] = record{index: indexOf(c.image.Pos), kind: byte(s.compress), data: c.chunk}
-	}
-	if err := r.put(records); err != nil {
+	if err := s.putChunks(r, first.Dim.Key, chunks, b); err != nil {
 		return err
 	}
 	if err := s.saveEntities(s.region(first.Dim.Key, entityDir, first.Pos), chunks); err != nil {
@@ -487,6 +480,18 @@ func (s *Store) saveRegion(k regionKey, images []*world.Image) error {
 		s.pending.done(c.image)
 	}
 	return nil
+}
+
+// putChunks begins with the points of interest, so that a crash cannot leave new blocks with some that still count as good.
+func (s *Store) putChunks(r *region, d key.Key, chunks []packed, b *buffers) error {
+	if err := s.saveInterest(s.region(d, poiDir, chunks[0].image.Pos), chunks, b); err != nil {
+		return err
+	}
+	records := make([]record, len(chunks))
+	for i, c := range chunks {
+		records[i] = record{index: indexOf(c.image.Pos), kind: byte(s.compress), data: c.chunk}
+	}
+	return r.put(records)
 }
 
 func (s *Store) saveEntities(k regionKey, chunks []packed) error {
@@ -564,5 +569,6 @@ func (s *Store) Close() error {
 	if n := s.pending.len(); n > 0 {
 		err = errors.Join(err, fmt.Errorf("%d chunks were not saved", n))
 	}
+	s.whole = err == nil
 	return err
 }

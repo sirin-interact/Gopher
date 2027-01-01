@@ -17,7 +17,7 @@ Everything that Gopher needs for itself is in `.gopher` in the folder of the ser
 | `backups` | Worlds and settings from before the change to Gopher or to a newer Minecraft | when you do not want to go back |
 | `report.txt` | What the change from another server did | yes |
 | `worlds.json` | Which worlds Gopher has taken over | no |
-| `helper` | Land that is only half made, as it cannot be saved in a world | no |
+| `helper` | Land that is only half made, until the server stops and puts it into the worlds. That of worlds with a generator from a plugin stays here | no |
 | `account-keys.json` | Public keys of Mojang that check signed chat when there is no network | yes |
 | `crash` | Reports about crashes of the server | yes |
 | `profiles` | What `/gopher profile` has written | yes |
@@ -58,7 +58,7 @@ The folder of a world may itself be a symbolic link, for example to another disk
 
 `.gopher/report.txt` has the steps for your server. In short:
 
-- If the world was not converted, stop Gopher and start the old server again. Nothing has to be copied. Paper opens worlds that Gopher has saved.
+- If the world was not converted, stop Gopher and start the old server again. Nothing has to be copied. Paper opens worlds that Gopher has saved. If Gopher was killed or has crashed, start it once more and end it with `stop` first: land that is only half made goes into the worlds then, and without it Paper changes some blocks where the explored land ends.
 - If it was converted, Paper for the new Minecraft version opens it as it is. For the old version, delete the world and copy it back from `.gopher/backups`. What was built since then is lost.
 
 The folder `.gopher` does not disturb another server. Delete it when you are done.

@@ -169,7 +169,7 @@ func snifferStrolls(rank int8) goal {
 		x := t.m.Nature.(*Sniffer)
 		wants := x.walks
 		x.walks = false
-		return wants && t.saunters(1)
+		return wants && t.w.room.leadOf(t.e) == nil && t.saunters(1)
 	}, stay: walking, end: halts}
 }
 

@@ -60,10 +60,12 @@ const (
 	rocksFor     = 10
 	shipReach    = float64(float32(0.2))
 	vesselPush   = 0.05
-	cartKeeps    = 0.2   // share of its speed that a minecart keeps beside the mean of both
-	cartFacing   = 0.8   // least cosine of the angle to a cart that counts
-	standReach   = 0.447 // blocks between a minecart and an armor stand that lean on each other
-	leanShare    = 0.25  // of the push of a cart that goes to the being
+	cartKeeps    = 0.2    // share of its speed that a minecart keeps beside the mean of both
+	cartFacing   = 0.8    // least cosine of the angle to a cart that counts
+	smallSpider  = 0.7    // as large as a spider
+	spiderSinks  = 0.3125 // blocks by which a spider sits lower on what is not wider
+	standReach   = 0.447  // blocks between a minecart and an armor stand that lean on each other
+	leanShare    = 0.25   // of the push of a cart that goes to the being
 	furnaceKeeps = 0.95
 	exitUp       = 1
 	afootFor     = 59 // ticks after getting off in which no vessel takes somebody along
@@ -127,7 +129,7 @@ const (
 // counts reports whether vessels have to do with something at all.
 func counts(o *entity.Entity) bool {
 	_, stands := o.Logic.(*Stand)
-	return stands || pushes(o) || isVessel(o) || isShulker(o)
+	return stands || pushes(o) || dying(o) || isVessel(o) || isShulker(o)
 }
 
 // dealOf decides it for the bodies that both have when it is the turn of the first one.
@@ -137,9 +139,12 @@ func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.E
 	}
 	_, stands := o.Logic.(*Stand)
 	x, rolls := e.Logic.(*Cart)
-	if !stands && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
+	if dying(o) && !rolls {
+		return leaves
+	}
+	if !stands && !dying(o) && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
 		switch l := LivingOf(o); {
-		case l == nil || s.clock >= l.afoot:
+		case l == nil || s.listened >= l.afoot:
 			return boards
 		case !entity.Overlap(b.Box(), at.Box()):
 			return leaves
@@ -744,7 +749,7 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
 		if l := LivingOf(rider); l != nil && (s.data.Version.Protocol >= dolphinsPause || s.Types.Info(rider.Type).Class != "Dolphin") {
-			l.afoot = s.clock + afootFor
+			l.afoot = s.listened + afootFor
 		}
 	}
 	rider.Vehicle = 0
@@ -1008,9 +1013,21 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 	if m, ok := v.Logic.(*Mob); ok {
 		seat = s.mountSeat(v, m, seat, place)
 	}
-	grip := s.Types.Info(rider.Type).Grip
-	if full := s.Types.Info(rider.Type).Height; full > 0 {
-		grip.Y *= float64(rider.Body.Size.Height / full)
+	kind := s.Types.Info(rider.Type)
+	grip, scale := kind.Grip, float64(1)
+	if kind.Height > 0 {
+		scale = float64(rider.Body.Size.Height / kind.Height)
+	}
+	grip.Y *= scale
+	_, rolls := v.Logic.(*Cart)
+	switch {
+	case rolls && kind.Is("AbstractVillager"):
+		seat, grip = geom.Vec3{}, geom.Vec3{}
+	case kind.Is("Spider") && rider.Body.Size.Width >= v.Body.Size.Width:
+		if kind.Class == "CaveSpider" {
+			scale *= smallSpider
+		}
+		grip.Y += spiderSinks * scale
 	}
 	sin, cos := math.Sincos(float64(v.Body.Rot.Yaw) * math.Pi / 180)
 	return geom.Vec3{X: v.Body.Pos.X + seat.X*cos - seat.Z*sin, Y: v.Body.Pos.Y + seat.Y - grip.Y, Z: v.Body.Pos.Z + seat.Z*cos + seat.X*sin}

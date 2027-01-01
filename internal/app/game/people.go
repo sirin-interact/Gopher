@@ -117,7 +117,9 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 			g.progress.Leave(body)
 			return session.Avatar{}, errors.New("no world is open")
 		}
-		at = g.start()
+		if at = g.start(); !known {
+			at = g.debut()
+		}
 	}
 	g.byBody[body.ID], p.here = p, true
 	a := session.Avatar{Body: body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(body.Mode), Previous: int8(body.Previous)}
@@ -146,6 +148,9 @@ func (g bodies) Place(saved *nbt.Compound) session.Place {
 		return session.Place{}
 	}
 	at := g.start()
+	if !port.HasPlayed(saved) {
+		at = g.debut()
+	}
 	return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
 }
 

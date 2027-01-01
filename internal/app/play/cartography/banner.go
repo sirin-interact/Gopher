@@ -39,7 +39,7 @@ func (a *Atlas) MarkBanner(st item.Stack, l *tick.Level, at geom.BlockPos) (on, 
 	if m == nil {
 		return false, false
 	}
-	if done = m.SetBanner(banner); done {
+	if done = m.SetBanner(banner, a.now); done {
 		a.sheets[m.ID].stale = true
 	}
 	return true, done

@@ -867,12 +867,22 @@ func TestSky(t *testing.T) {
 	for range 3 {
 		s.turn(random)
 	}
-	if s.raining || s.clear != 0 || s.rain != 0 {
+	if s.raining || s.thundering || s.clear != 0 {
 		t.Errorf("a clear sky ends with %+v", s)
 	}
 	s.turn(random)
+	if !s.raining || !s.thundering {
+		t.Errorf("no thunderstorm after a clear sky: %+v", s)
+	}
+	s.turn(random)
+	if s.rain < rainy[0] || s.rain >= rainy[0]+rainy[1] || s.thunder < stormy[0] || s.thunder >= stormy[0]+stormy[1] {
+		t.Errorf("a thunderstorm: %+v", s)
+	}
+	s.rain, s.thunder = 1, 1
+	s.turn(random)
+	s.turn(random)
 	if s.raining || s.rain < dry[0] || s.rain >= dry[0]+dry[1] || s.thunder < calm[0] {
-		t.Errorf("after a clear sky: %+v", s)
+		t.Errorf("after the thunderstorm: %+v", s)
 	}
 	s.rain = 1
 	s.turn(random)

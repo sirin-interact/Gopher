@@ -176,6 +176,15 @@ func goesAway(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.exitAs(e, entity.Discarded, Despawned)
 }
 
+// BlowUp lets a creeper explode at once, and is false for everybody else.
+func (s *Entities) BlowUp(e *entity.Entity) bool {
+	_, ok := natureIn[*Creeper](e)
+	if ok {
+		explodes(s, e, e.Logic.(*Mob), nil)
+	}
+	return ok
+}
+
 func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, l := m.Nature.(*Creeper), s.Level(e)
 	power, fire := float32(x.Radius), false

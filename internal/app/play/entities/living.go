@@ -67,7 +67,7 @@ type Living struct {
 	life     int32  // grows whenever a player comes back to life
 	hisses   uint64 // tick from which on flames on it are heard again when they go out
 	scared   int32  // age until which it runs from what hurt it
-	afoot    uint64 // tick from which on vessels take it along again after it has got off one
+	afoot    uint64 // from which on vessels take it along again after it has got off one, by the clock that stands still with the world
 }
 
 type being interface{ living() *Living }
@@ -193,19 +193,33 @@ func (s *Entities) broken(e, by *entity.Entity) {
 	s.noiseBy(e, noise.Die, by)
 }
 
+// Spark is what sets somebody on fire: a being, a block, or nothing that anybody could name.
+type Spark struct {
+	By    *entity.Entity
+	Block *geom.BlockPos
+}
+
 // Ignite sets e on fire for at least the given time.
-func (s *Entities) Ignite(e *entity.Entity, ticks int32) {
+func (s *Entities) Ignite(e *entity.Entity, ticks int32) { s.IgniteBy(e, ticks, Spark{}) }
+
+func (s *Entities) IgniteBy(e *entity.Entity, ticks int32, by Spark) {
 	if LivingOf(e) != nil && !s.Types.Info(e.Type).FireImmune {
-		s.inflame(e, ticks)
+		s.inflame(e, ticks, by)
 	}
 }
 
+// Scald is what lava in a block does to whoever gets into it.
+func (s *Entities) Scald(e *entity.Entity, block geom.BlockPos) {
+	s.IgniteBy(e, lavaFire, Spark{Block: &block})
+	s.Hurt(e, s.Damage(inLava).touching(block), lavaDamage)
+}
+
 // inflame is Ignite for a burning arrow, which also lights vehicles and, for a moment, those that fire does not hurt.
-func (s *Entities) inflame(e *entity.Entity, ticks int32) {
+func (s *Entities) inflame(e *entity.Entity, ticks int32, by Spark) {
 	if l := LivingOf(e); l != nil {
 		ticks = s.burnsFor(l, ticks)
 	}
-	if Fire(e) < ticks && s.env.Listener.Burning(e, &ticks) && alive(e) {
+	if Fire(e) < ticks && s.env.Listener.Burning(e, &ticks, by) && alive(e) {
 		SetFire(e, max(Fire(e), ticks))
 	}
 }
@@ -245,6 +259,9 @@ func (s *Entities) lightFooted(boots item.Stack) bool {
 func (s *Entities) eye(e *entity.Entity) float32 {
 	if m := bodyOf(e); m != nil {
 		return m.eyes
+	}
+	if x, ok := e.Logic.(*Stand); ok {
+		return x.eyes
 	}
 	_, eye := s.built(e, e.Body.Pose, false)
 	return eye

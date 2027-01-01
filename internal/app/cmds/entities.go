@@ -2,6 +2,7 @@ package cmds
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -127,8 +128,10 @@ func (c *Commands) spawn(src *Source, kind registry.ID, at geom.Vec3, data *nbt.
 	if !c.work(riders(data)*dropEffort) || !c.reach(src.Level, at) {
 		return nil, errVoid
 	}
-	e, err := c.env.Spawner.Summon(src.Level, kind, at, geom.Rot{}, data)
+	e, err := c.env.Spawner.Summon(src.Level, kind, at, geom.Rot{}, withoutTeams(data))
 	switch {
+	case err == nil:
+		c.enlist(e, data)
 	case errors.Is(err, ErrPeaceful):
 		err = command.Fail("commands.summon.failed.peaceful")
 	case errors.Is(err, ErrDuplicate):
@@ -137,6 +140,62 @@ func (c *Commands) spawn(src *Source, kind registry.ID, at geom.Vec3, data *nbt.
 		err = command.Fail("commands.summon.failed")
 	}
 	return e, err
+}
+
+const (
+	savedTeam    = "Team"
+	teamedThings = 777 // protocol since which not only living beings have it
+)
+
+// enlist puts an entity and its riders into the teams that data names. Nothing but the scoreboard knows of them afterwards.
+func (c *Commands) enlist(e *entity.Entity, data *nbt.Compound) {
+	if c.env.Scoreboard == nil || data == nil {
+		return
+	}
+	name, _ := data.String(savedTeam)
+	joins := c.env.Data.Version.Protocol >= teamedThings || slices.Contains(c.env.Data.Entities[e.Type].Classes, "LivingEntity")
+	if t := c.board().Team(name); t != nil && joins {
+		c.board().Join(t, []string{c.ownerName(e)})
+	}
+	if list, ok := data.List("Passengers"); ok {
+		if riders := c.related(e, "passengers"); len(riders) == list.Len() {
+			for i, o := range riders {
+				rider, _ := list.Items[i].(*nbt.Compound)
+				c.enlist(o, rider)
+			}
+		}
+	}
+}
+
+// withoutTeams returns data, or a copy when it or a rider names a team.
+func withoutTeams(data *nbt.Compound) *nbt.Compound {
+	if data == nil || !namesTeam(data) {
+		return data
+	}
+	data = data.Clone()
+	dropTeams(data)
+	return data
+}
+
+func dropTeams(data *nbt.Compound) {
+	data.Delete(savedTeam)
+	list, _ := data.List("Passengers")
+	for i := range list.Len() {
+		if rider, ok := list.Items[i].(*nbt.Compound); ok {
+			dropTeams(rider)
+		}
+	}
+}
+
+func namesTeam(data *nbt.Compound) bool {
+	if data.Has(savedTeam) {
+		return true
+	}
+	list, _ := data.List("Passengers")
+	return list != nil && slices.ContainsFunc(list.Items, func(x any) bool {
+		rider, ok := x.(*nbt.Compound)
+		return ok && namesTeam(rider)
+	})
 }
 
 // riders counts the entities that come with one that has this data.

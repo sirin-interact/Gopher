@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -807,7 +808,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 		a.push(in.Interact{Entity: int32(one.ID)}, in.Interact{Entity: int32(two.ID)})
 		r.until("a calf", func() bool { return len(r.of("minecraft:cow")) == 3 })
 		r.do(func() {
-			if st := who.screen.Inv.Get(0); st.Count != 3 || len(*births) != 1 || (*births)[0].Reason != "BREEDING" {
+			calves := slices.DeleteFunc(slices.Clone(*births), func(x event.CreatureSpawn) bool { return x.Info.Type != int32(one.Type) }) // and an orb
+			if st := who.screen.Inv.Get(0); st.Count != 3 || len(calves) != 1 || calves[0].Reason != "BREEDING" {
 				t.Errorf("Alice has %d wheat left, the plugins heard of %+v", st.Count, *births)
 			}
 		})

@@ -151,6 +151,16 @@ final class PlayerChecks {
                 && heard(since, "Alice <- everybody"), "all of it");
     }
 
+    public static void permissionsGoWithThePlayer() throws InterruptedException {
+        Player player = player("Leaver");
+        player.addAttachment(Anybody.PLUGIN, "rules.own", true);
+        holds(player.hasPermission("rules.own"), "what a plugin gives");
+        core.quit(player.getEntityId());
+        holds(!player.hasPermission("rules.own"), "nothing of it is left");
+        same(false, player.isPermissionSet(Server.BROADCAST_CHANNEL_USERS));
+        same(false, Bukkit.getPluginManager().getPermissionSubscriptions(Server.BROADCAST_CHANNEL_USERS).contains(player));
+    }
+
     /** Plugins may still hold the object of the last visit, which equals the new one. */
     public static void whoComesBackHearsBroadcasts() throws InterruptedException {
         Player before = player("Returner");

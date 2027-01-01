@@ -145,7 +145,9 @@ func (l *level) transform(at pos, c *Click, list []Transform) result {
 func (l *level) turnInto(at pos, next state, t *Transform, tool item.Stack, side face, by being) {
 	s := l.get(at)
 	var drops []item.Stack
-	if t.Loot != "" && l.b.env.Spoils != nil {
+	if t.Loot == tilledRoots && l.b.data.Version.Protocol < newTools {
+		drops = append(l.b.takeDrops(), one(l.b.known.roots))
+	} else if t.Loot != "" && l.b.env.Spoils != nil {
 		drops = l.b.env.Spoils.Roll(l.Level, l.b.takeDrops(), t.Loot, &Broken{Pos: at, State: s, Entity: l.entity(at), Tool: tool, By: by})
 	}
 	how := change(0)
@@ -182,7 +184,10 @@ func (l *level) transformHalf(at pos, s, to state, how change) {
 	}
 }
 
-const outOfFace = 0.125 // half of an item
+const (
+	outOfFace   = 0.125                        // half of an item
+	tilledRoots = "minecraft:till/rooted_dirt" // a table that only the versions with newTools have
+)
 
 // popOut drops the stacks in front of a side of a block and takes the buffer back.
 func (l *level) popOut(p pos, side face, drops []item.Stack, throw func(l *tick.Level, at, speed geom.Vec3, s item.Stack)) {
