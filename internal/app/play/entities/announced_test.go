@@ -24,22 +24,20 @@ func (x *doorkeeper) Spawning(e *entity.Entity, _ *tick.Level, _ Reason) bool {
 	return !x.refuses
 }
 
+// expect also compares what has come, and takes it away.
 func (x *doorkeeper) expect(t *testing.T, want ...string) {
 	t.Helper()
 	if !slices.Equal(x.seen, want) {
 		t.Errorf("heard of %v, want %v", x.seen, want)
 	}
-	for _, name := range want {
-		there := 0
-		if !x.refuses {
-			for _, other := range want {
-				if other == name {
-					there++
-				}
-			}
+	came := 0
+	for _, name := range slices.Compact(want) {
+		for _, e := range x.b.of(name) {
+			came++
+			x.b.exit(e, entity.Discarded)
 		}
-		equal(t, name, len(x.b.of(name)), there)
 	}
+	equal(t, "came", came, map[bool]int{false: len(want)}[x.refuses])
 	x.seen = nil
 }
 
@@ -52,12 +50,11 @@ func TestThingsAreAnnounced(t *testing.T) {
 		b.env.Listener = x
 		b.Award(b.level, geom.Vec3{X: 9.5, Y: 64, Z: 9.5}, 10)
 		x.expect(t, "experience_orb", "experience_orb")
-		b.awardWhole(b.level, geom.Vec3{X: -9.5, Y: 64, Z: 9.5}, 10)
-		equal(t, "one large orb", len(x.seen), 1)
-		x.seen = nil
+		b.awardWhole(b.level, geom.Vec3{X: 9.5, Y: 64, Z: 9.5}, 10)
+		x.expect(t, "experience_orb")
 		equal(t, "a knot", b.Tie(p, geom.BlockPos{X: 2, Y: 64, Z: 2}, false), !refuses)
 		x.expect(t, "leash_knot")
-		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:tnt").Put("Pos", doubles(geom.Vec3{X: 9.5, Y: 64, Z: -9.5})))
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:snowball").Put("Pos", doubles(geom.Vec3{X: 9.5, Y: 64, Z: -9.5})))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +63,7 @@ func TestThingsAreAnnounced(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "summoned", ok, !refuses)
-		x.expect(t, "tnt")
+		x.expect(t, "snowball")
 	}
 }
 
@@ -82,11 +79,6 @@ func TestCloudsAndFangsAreAnnounced(t *testing.T) {
 			b.until("it breaks", 20, func() bool { return len(x.seen) > 0 })
 			b.pass(2)
 			x.expect(t, "area_effect_cloud")
-			for _, name := range []string{"evoker_fangs", "area_effect_cloud"} {
-				for _, e := range b.of(name) {
-					b.exit(e, entity.Discarded)
-				}
-			}
 		}
 	})
 }
