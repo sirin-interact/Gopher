@@ -31,6 +31,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const (
@@ -140,7 +141,23 @@ func options(t testing.TB, online bool) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Options{Login: server, Codec: testCodec{version}, Workers: 1, Writers: 2}
+	return Options{Login: server, Codec: testCodec{version}, Workers: 1, Writers: 2, Log: overheard(t)}
+}
+
+// overheard shows what a server has said once its test has failed.
+func overheard(t testing.TB) log.Logger {
+	t.Helper()
+	var said bytes.Buffer
+	output, err := log.Open("", &said, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if output.Close(); t.Failed() && said.Len() > 0 {
+			t.Logf("the server said:\n%s", said.String())
+		}
+	})
+	return output.Logger()
 }
 
 func newNetwork(t testing.TB, o Options) *Network {

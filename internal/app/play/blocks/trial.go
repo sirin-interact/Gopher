@@ -68,11 +68,15 @@ func (l *level) eject(p pos, s item.Stack) {
 	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: (r.Float64() - 0.5) * 0.06, Y: 0.25, Z: (r.Float64() - 0.5) * 0.06}, s)
 }
 
-func (l *level) rollAt(p pos, s state, table key.Key) (list []item.Stack) {
+func (l *level) rollAt(p pos, s state, table key.Key) []item.Stack {
+	return l.rollSeeded(p, s, table, 0)
+}
+
+func (l *level) rollSeeded(p pos, s state, table key.Key, seed int64) (list []item.Stack) {
 	if l.b.env.Spoils == nil || table == "" {
 		return nil
 	}
-	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s}) {
+	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s, Seed: seed}) {
 		if !empty(x) {
 			list = append(list, x)
 		}
@@ -545,10 +549,6 @@ func (l *level) setTrial(p pos, s state, to int) {
 	l.set(p, l.b.table.With(s, block.TrialState, to), notify)
 }
 
-var anyLightAtAll = nbt.NewCompound().
-	Put("block_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15))).
-	Put("sky_light_limit", nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15)))
-
 func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 	d, ok := e.Data.(*trial)
 	if !ok {
@@ -679,8 +679,9 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 	if !ok {
 		return
 	}
-	brood := Brood{Being: being, Rules: anyLightAtAll, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
-	brood.Gear, _ = d.data.Compound("equipment")
+	rules, _ := d.data.Compound("custom_spawn_rules")
+	gear, _ := d.data.Compound("equipment")
+	brood := Brood{Being: being, Rules: rules, Gear: gear, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
 	if birth := l.b.env.Beings.Release(l.place(p, s), &brood); birth != Born || brood.Born == nil {
 		if birth != NoRoom {
 			d.next = now + int64(c.pause)

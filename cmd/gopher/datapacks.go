@@ -24,6 +24,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -205,7 +206,7 @@ func (d *datapacks) list() ([]port.Datapack, error) {
 		files, closer, err := d.openPack(p.Name)
 		if err == nil {
 			var meta []byte
-			if meta, err = fs.ReadFile(files, packFile); err == nil {
+			if meta, err = filesys.ReadPacked(files, packFile); err == nil {
 				p.Description, err = describePack(meta)
 			}
 			err = errors.Join(err, closer.Close())

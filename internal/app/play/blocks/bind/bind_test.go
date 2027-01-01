@@ -587,6 +587,43 @@ func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 	})
 }
 
+func TestExplosionsPushNobodyWhoFlies(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		for _, flies := range []bool{true, false} {
+			p := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+			p.Mode, p.Abilities.Flying = entities.Creative, flies
+			g.blocks.Explode(g.level, blocks.Explosion{At: geom.Vec3{X: 2, Y: 1.5, Z: 0.5}, Power: 4, Spares: true})
+			if pushed := p.Body.Vel != (geom.Vec3{}); pushed == flies {
+				t.Errorf("flies: %t, pushed: %t", flies, pushed)
+			}
+		}
+	})
+}
+
+// Clients before 26.4 read the push in the message about the explosion, later ones in one of its own that comes first.
+func TestPlayersHearOfTheirPush(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		p := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+		g.hall.heard = nil
+		g.blocks.Explode(g.level, blocks.Explosion{At: geom.Vec3{X: 2, Y: 1.5, Z: 0.5}, Power: 4, Spares: true})
+		var push *out.EntityImpulse
+		for _, m := range g.hall.heard {
+			switch m := m.(type) {
+			case *out.EntityImpulse:
+				push = m
+			case *out.Explosion:
+				if push == nil || push.ID != int32(p.ID) || push.Vel.X >= 0 || push.Vel != p.Body.Vel {
+					t.Errorf("the player flies with %v and hears of %+v", p.Body.Vel, push)
+				}
+				return
+			}
+		}
+		t.Error("no explosion")
+	})
+}
+
 func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		g := newGame(t, d)
