@@ -337,6 +337,9 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	defer entities.KeepFall(e)()
 	came := e
 	if p := m.personOf(e); p != nil {
+		if p.body.Dead() && p.body.Removed != entity.Alive {
+			return e // it stays where it died until it asks for a new life, and the command says nothing of that, as on Paper
+		}
 		if !p.session.Teleport(session.Place(to), byCommand) {
 			return nil
 		}
