@@ -104,7 +104,9 @@ import org.bukkit.inventory.ItemStack;
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
     private static final double SAME = 1e-6;
-    private static final Set<String> TOUCHES = Set.of("CONTACT", "HOT_FLOOR", "CAMPFIRE");
+    private static final Set<String> TOUCHES = Set.of("CONTACT", "HOT_FLOOR", "CAMPFIRE", "LAVA");
+    /** What counts as the harm of a block that nobody can name. */
+    private static final Set<String> NAMELESS = Set.of("VOID", "BLOCK_EXPLOSION");
     static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
     private static final LightningStrikeEvent.Cause[] BOLTS =
@@ -178,7 +180,9 @@ final class EntityEvents {
         }
         EntityDamageEvent event = direct != null
                 ? new EntityDamageByEntityEvent(direct, entity, cause, source, parts, shares, e.crit())
-                : block != null ? new EntityDamageByBlockEvent(block, block.getState(), entity, cause, source, parts, shares)
+                : block != null || NAMELESS.contains(e.cause())
+                ? new EntityDamageByBlockEvent(block, block == null || TOUCHES.contains(e.cause()) ? null : block.getState(), entity, cause, source,
+                        parts, shares)
                 : new EntityDamageEvent(entity, cause, source, parts, shares);
         event.setCancelled(e.refused());
         if (!EventBridge.call(e, event)) {

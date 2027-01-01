@@ -495,10 +495,10 @@ func (t *thought) bear(f *felt) {
 	if !info.FireImmune {
 		switch {
 		case f.lavas > 0:
-			t.kindle(lavaFire)
-			t.hurt(inLava, lavaDamage)
+			t.kindle(lavaFire, f.lava)
+			t.touched(f.lava, inLava, lavaDamage)
 		case f.flame > 0:
-			t.kindle(flameFire)
+			t.kindle(flameFire, f.fire)
 			t.hurt(inFire, f.flame)
 		}
 		if f.embers > 0 {
@@ -567,9 +567,9 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-func (t *thought) kindle(ticks int32) {
+func (t *thought) kindle(ticks int32, from geom.BlockPos) {
 	if t.m.Fire < ticks {
-		t.plan(deed{do: catchesFire, n: float32(ticks)})
+		t.plan(deed{do: catchesFire, n: float32(ticks), at: from.Corner()})
 	}
 }
 
@@ -618,7 +618,10 @@ func gasps(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.drowning})
 }
 
-func catchesFire(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.Ignite(e, int32(d.n)) }
+func catchesFire(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	from := d.at.Block()
+	s.IgniteBy(e, int32(d.n), Spark{Block: &from})
+}
 
 const (
 	watchEvery = 4   // ticks between two looks for the nearest player

@@ -193,19 +193,27 @@ func (s *Entities) broken(e, by *entity.Entity) {
 	s.noiseBy(e, noise.Die, by)
 }
 
+// Spark is what sets somebody on fire: a being, a block, or nothing that anybody could name.
+type Spark struct {
+	By    *entity.Entity
+	Block *geom.BlockPos
+}
+
 // Ignite sets e on fire for at least the given time.
-func (s *Entities) Ignite(e *entity.Entity, ticks int32) {
+func (s *Entities) Ignite(e *entity.Entity, ticks int32) { s.IgniteBy(e, ticks, Spark{}) }
+
+func (s *Entities) IgniteBy(e *entity.Entity, ticks int32, by Spark) {
 	if LivingOf(e) != nil && !s.Types.Info(e.Type).FireImmune {
-		s.inflame(e, ticks)
+		s.inflame(e, ticks, by)
 	}
 }
 
 // inflame is Ignite for a burning arrow, which also lights vehicles and, for a moment, those that fire does not hurt.
-func (s *Entities) inflame(e *entity.Entity, ticks int32) {
+func (s *Entities) inflame(e *entity.Entity, ticks int32, by Spark) {
 	if l := LivingOf(e); l != nil {
 		ticks = s.burnsFor(l, ticks)
 	}
-	if Fire(e) < ticks && s.env.Listener.Burning(e, &ticks) && alive(e) {
+	if Fire(e) < ticks && s.env.Listener.Burning(e, &ticks, by) && alive(e) {
 		SetFire(e, max(Fire(e), ticks))
 	}
 }

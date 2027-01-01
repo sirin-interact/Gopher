@@ -110,6 +110,7 @@ type felt struct {
 	flame, embers, spines, thorns float32
 	flames, prickles, lavas       int // blocks that hurt
 	ember, spine, thorn           geom.BlockPos
+	fire, lava                    geom.BlockPos
 	wet                           bool // was in water
 	snowed                        bool // is in powder snow
 	snow                          geom.BlockPos
@@ -275,6 +276,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.wet = f.wet || water > 0 && l.low < float64(p.Y)+float64(water)
 		if lava > 0 && l.low < float64(p.Y)+float64(lava) {
 			f.lavas++
+			f.lava = p
 		}
 	}
 	t := &s.touches[info.Block]
@@ -299,6 +301,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	case flame:
 		f.flame = max(f.flame, t.damage)
 		f.flames++
+		f.fire = p
 	case embers:
 		if s.value(state, t.only) != "false" {
 			f.embers, f.ember = t.damage, p
@@ -378,8 +381,11 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		l.Fallen = 0
 	}
 	was, burned := l.Fire, l.Fire > 0
+	if f.lavas == 0 { // it has just left the lava that still burns it
+		f.lava = blockAt(e.Body.Pos)
+	}
 	if l.fluids.Lava > 0 {
-		s.Ignite(e, lavaFire)
+		s.IgniteBy(e, lavaFire, Spark{Block: &f.lava})
 	}
 	if f.flame > 0 && !s.Types.Info(e.Type).FireImmune {
 		if _, ok := e.Logic.(*Player); l.Fire < 0 {
@@ -388,7 +394,7 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 			l.Fire += 1 + s.rand.Int32N(2)
 		}
 		if l.Fire >= 0 {
-			s.Ignite(e, flameFire)
+			s.IgniteBy(e, flameFire, Spark{Block: &f.fire})
 		}
 	}
 	var lava, floor float32
@@ -406,7 +412,7 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 		name   key.Key
 		amount float32
 		block  *geom.BlockPos
-	}{{inFire, f.flame, nil}, {campfire, f.embers, &f.ember}, {cactus, f.spines, &f.spine}, {berryBush, f.thorns, &f.thorn}, {hotFloor, floor, &ground}, {inLava, lava, nil}} {
+	}{{inFire, f.flame, nil}, {campfire, f.embers, &f.ember}, {cactus, f.spines, &f.spine}, {berryBush, f.thorns, &f.thorn}, {hotFloor, floor, &ground}, {inLava, lava, &f.lava}} {
 		if x.amount <= 0 || !s.in(r, e) {
 			continue
 		}

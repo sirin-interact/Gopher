@@ -97,7 +97,7 @@ func (s *Entities) enact(r *room, to *entity.Entity, d *deedOf) {
 	p, _ := to.Logic.(*Player)
 	switch d.Kind {
 	case loot.Ignites:
-		s.Ignite(to, int32(d.Amount*perSecond))
+		s.IgniteBy(to, int32(d.Amount*perSecond), Spark{By: d.owner})
 	case loot.Hurts:
 		s.Hurt(to, Source{Type: d.Damage, By: d.owner}, d.Amount)
 	case loot.Afflicts:

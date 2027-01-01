@@ -121,7 +121,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"death":      func() { beings.Dying(p.Entity, &death) },
 			"other end":  func() { beings.Dying(it, &death) },
 			"healing":    func() { beings.Healing(p.Entity, &amount, "") },
-			"fire":       func() { beings.Burning(p.Entity, &number) },
+			"fire":       func() { beings.Burning(p.Entity, &number, entities.Spark{}) },
 			"food":       func() { beings.FoodChanging(p, &number) },
 			"mode":       func() { beings.ModeChanging(p, 0) },
 			"toggle":     func() { beings.Toggling(p, entities.Sneak, true) },

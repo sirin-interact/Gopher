@@ -23,7 +23,7 @@ type Listener interface {
 	// Dying is asked after the health ran out. A being that may not die gets its full health back.
 	Dying(e *entity.Entity, d *Death) bool
 	Healing(e *entity.Entity, amount *float32, why Heal) bool
-	Burning(e *entity.Entity, ticks *int32) bool
+	Burning(e *entity.Entity, ticks *int32, by Spark) bool
 	FoodChanging(p *Player, level *int32) bool
 	ModeChanging(p *Player, to Mode) bool
 	// Toggling is asked when a client sneaks, sprints, flies or glides, or stops to.
@@ -212,7 +212,7 @@ type Quiet struct{}
 func (Quiet) Hurting(*entity.Entity, *Hit) bool               { return true }
 func (Quiet) Dying(*entity.Entity, *Death) bool               { return true }
 func (Quiet) Healing(*entity.Entity, *float32, Heal) bool     { return true }
-func (Quiet) Burning(*entity.Entity, *int32) bool             { return true }
+func (Quiet) Burning(*entity.Entity, *int32, Spark) bool      { return true }
 func (Quiet) FoodChanging(*Player, *int32) bool               { return true }
 func (Quiet) ModeChanging(*Player, Mode) bool                 { return true }
 func (Quiet) Toggling(*Player, Stance, bool) bool             { return true }

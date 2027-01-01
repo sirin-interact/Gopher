@@ -138,12 +138,15 @@ func (b beings) Healing(e *entity.Entity, amount *float32, why entities.Heal) bo
 	return !x.Cancelled
 }
 
-func (b beings) Burning(e *entity.Entity, ticks *int32) bool {
+func (b beings) Burning(e *entity.Entity, ticks *int32, by entities.Spark) bool {
 	if !b.bus.Wants(event.KindEntityCombust) {
 		return true
 	}
 	seconds := float32(*ticks) / ticksPerSecond
-	x := event.EntityCombust{ID: idOf(e), By: nobody, Block: noBlock, Seconds: seconds}
+	x := event.EntityCombust{ID: idOf(e), By: idOf(by.By), Block: noBlock, Seconds: seconds}
+	if by.Block != nil {
+		x.Block = *by.Block
+	}
 	b.bus.Fire(&x)
 	if x.Seconds != seconds {
 		*ticks = floored(float64(x.Seconds) * ticksPerSecond)

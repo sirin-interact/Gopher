@@ -72,6 +72,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -822,26 +823,29 @@ final class EventChecks {
         alice.setAbsorptionAmount(absorption);
     }
 
-    /** A handler hears which block hurts. Only an explosion has a place where it comes from. */
+    /** A handler hears which block hurts. Only an explosion has a place and a state from before it. The void and some explosions are blocks without a name. */
     public static void blocksHurt() {
         int cow = world().spawn(new Location(world(), 40, 64, 40), Cow.class).getEntityId();
         List<String> heard = new ArrayList<>();
         Consumer<Event> look = event -> {
             if (event instanceof EntityDamageByBlockEvent hit) {
                 Block block = hit.getDamager();
-                heard.add(hit.getCause() + " " + block.getX() + ' ' + block.getY() + ' ' + block.getZ() + ' '
-                        + hit.getDamagerBlockState().getType() + ' ' + (hit.getDamageSource().getDamageLocation() != null));
+                BlockState was = hit.getDamagerBlockState();
+                heard.add(hit.getCause() + " " + (block == null ? null : block.getX() + " " + block.getY() + ' ' + block.getZ()) + ' '
+                        + (was == null ? null : was.getType()) + ' ' + (hit.getDamageSource().getDamageLocation() != null));
             }
         };
         world().getBlockAt(41, 64, 40).setType(Material.STONE);
         listening(look, () -> {
-            for (String cause : List.of("CONTACT", "CAMPFIRE", "BLOCK_EXPLOSION")) {
+            for (String cause : List.of("CONTACT", "LAVA", "BLOCK_EXPLOSION")) {
                 hurt(cow, cause, new Pos(41, 64, 40), new double[0]);
+                hurt(cow, cause, new Pos(0, Integer.MIN_VALUE, 0), new double[0]);
             }
-            hurt(cow, "CONTACT", new Pos(0, Integer.MIN_VALUE, 0), new double[0]);
+            hurt(cow, "VOID", new Pos(0, Integer.MIN_VALUE, 0), new double[0]);
         });
         world().getBlockAt(41, 64, 40).setType(Material.AIR);
-        same(List.of("CONTACT 41 64 40 STONE false", "CAMPFIRE 41 64 40 STONE false", "BLOCK_EXPLOSION 41 64 40 STONE true"), heard);
+        same(List.of("CONTACT 41 64 40 null false", "LAVA 41 64 40 null false", "BLOCK_EXPLOSION 41 64 40 STONE true", "BLOCK_EXPLOSION null null false",
+                "VOID null null false"), heard);
     }
 
     /** What lights something is a block only when nobody has done it and nothing has blown up. */

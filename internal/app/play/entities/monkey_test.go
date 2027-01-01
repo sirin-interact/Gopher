@@ -37,7 +37,7 @@ func (w *whim) answer() bool {
 func (w *whim) Hurting(*entity.Entity, *Hit) bool               { return w.answer() }
 func (w *whim) Dying(*entity.Entity, *Death) bool               { return w.answer() }
 func (w *whim) Healing(*entity.Entity, *float32, Heal) bool     { return w.answer() }
-func (w *whim) Burning(*entity.Entity, *int32) bool             { return w.answer() }
+func (w *whim) Burning(*entity.Entity, *int32, Spark) bool      { return w.answer() }
 func (w *whim) FoodChanging(*Player, *int32) bool               { return w.answer() }
 func (w *whim) ModeChanging(*Player, Mode) bool                 { return w.answer() }
 func (w *whim) Toggling(*Player, Stance, bool) bool             { return w.answer() }
