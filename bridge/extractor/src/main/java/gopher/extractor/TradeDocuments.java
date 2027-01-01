@@ -200,8 +200,8 @@ final class TradeDocuments {
                 t.gives = itemStack(listing, "itemStack");
             }
             case "ItemsAndEmeraldsToItems" -> {
-                t.wants = cost(listing, "fromItem");
-                t.alsoWants = Stack.emeralds(number(listing, "emeraldCost"));
+                t.wants = Stack.emeralds(number(listing, "emeraldCost"));
+                t.alsoWants = cost(listing, "fromItem");
                 t.gives = itemStack(listing, "toItem");
             }
             case "SuspiciousStewForEmerald" -> stew(t, listing);
@@ -261,8 +261,8 @@ final class TradeDocuments {
     }
 
     private void tippedArrow(Trade t, Object listing) {
-        t.wants = Stack.of(itemId(get(listing, "fromItem")), number(listing, "fromCount"));
-        t.alsoWants = Stack.emeralds(number(listing, "emeraldCost"));
+        t.wants = Stack.emeralds(number(listing, "emeraldCost"));
+        t.alsoWants = Stack.of(itemId(get(listing, "fromItem")), number(listing, "fromCount"));
         t.gives = Stack.of(itemId(Game.itemOf(get(listing, "toItem"))), number(listing, "toCount"));
         t.modifiers = List.of(Json.object("function", "minecraft:set_random_potion", "options", "#minecraft:tradeable"));
     }
