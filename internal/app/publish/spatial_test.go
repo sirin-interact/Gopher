@@ -322,3 +322,35 @@ func TestCallsBetweenTheSteps(t *testing.T) {
 		b.check()
 	}
 }
+
+// Somebody whom a plugin moves after the search may come to a chunk that is looked at for another reason, or to another level.
+func TestMovedAfterTheSearch(t *testing.T) {
+	for _, indexed := range []bool{false, true} {
+		r := newRig(t, 2, nil)
+		l, other := r.addLevel(1), r.addLevel(1)
+		for _, l := range []*tick.Level{l, other} {
+			if r.loadAround(l, 6); indexed {
+				r.index(l)
+			}
+		}
+		a, b := r.join(l, 0, 0, 3), r.join(other, 0, 0, 3)
+		cow, second := r.spawn(l, cowType, 5, 5), r.spawn(l, cowType, 5, 21)
+		r.settled()
+		r.moveTo(l, second, 21, 5) // so that the search finds the chunks where both will be
+		r.spawn(other, cowType, 1, 1)
+		r.between = func(step int) {
+			switch step {
+			case 0:
+				r.moveTo(l, cow, 21, 5)
+				a.travel(other)
+			case 1:
+				r.checkLists()
+			}
+		}
+		r.step()
+		r.between = nil
+		r.settled()
+		a.check()
+		b.check()
+	}
+}

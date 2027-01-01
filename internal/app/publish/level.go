@@ -266,6 +266,16 @@ func (l *level) search() int {
 	return n
 }
 
+// recheck takes in what calls of plugins have moved since the search. Otherwise somebody could be in two cells, which two workers encode.
+func (l *level) recheck() {
+	if store, ok := l.Ents.(turnover); ok && store.Turnover(l.looks) {
+		return
+	}
+	for _, c := range l.list {
+		l.look(c.pos)
+	}
+}
+
 // look compares one cell with the store.
 func (l *level) look(p geom.ChunkPos) {
 	if c := l.cells[p]; c != nil && !c.stale && c.differs(l.Ents.InChunk(p)) {
@@ -305,6 +315,7 @@ func (l *level) hit(c *cell) { l.hits[c.index/cellsPerItem] |= 1 << (c.index % c
 
 // collect lists the cells that need work and moves entities to the cells they are in now.
 func (l *level) collect(p *Publisher) {
+	l.recheck()
 	if l.changes != nil {
 		for _, col := range l.changes.Changed() {
 			if c := l.cells[col.Pos]; c != nil {
