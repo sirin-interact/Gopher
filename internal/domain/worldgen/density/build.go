@@ -323,7 +323,7 @@ func (b *Builder) node(name string, f fields, s *parseState) (node, error) {
 		if err := known(f, "input", "min", "max"); err != nil {
 			return nil, err
 		}
-		return &clampN{unary{in}, float32(low), float32(high)}, nil
+		return newClamp(in, float32(low), float32(high)), nil
 	case "lerp":
 		alpha, err := b.sub(f, "alpha", s)
 		if err != nil {
