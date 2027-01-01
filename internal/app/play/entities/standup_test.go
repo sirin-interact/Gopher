@@ -23,7 +23,7 @@ func spotted(from geom.BlockPos, at geom.Vec3, rot geom.Rot, ok bool) string {
 
 // TestPlacesAroundBeds fills one place after the other, which shows in which order they are taken.
 func TestPlacesAroundBeds(t *testing.T) {
-	b := newLab(t)
+	b := newLab(t, nil)
 	head := geom.BlockPos{X: 8, Y: 70, Z: 8}
 	for _, c := range []struct {
 		name string
@@ -59,7 +59,7 @@ func TestPlacesAroundBeds(t *testing.T) {
 
 // TestForcedPlacesNeedRoom: a place without a bed is no good any more once a block is in it.
 func TestForcedPlacesNeedRoom(t *testing.T) {
-	b := newLab(t)
+	b := newLab(t, nil)
 	p := geom.BlockPos{X: 8, Y: 70, Z: 8}
 	b.place(3, 66, 3, 13, 74, 13, "air")
 	if at, ok := b.Forced(0, p); !ok || at != (geom.Vec3{X: 8.5, Y: 70.1, Z: 8.5}) {
