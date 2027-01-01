@@ -87,7 +87,7 @@ func (w *whim) Targeting(_ *entity.Entity, to **entity.Entity, _ Aim) bool {
 	}
 	return w.answer()
 }
-func (w *whim) Resting(_ *Player, _ geom.BlockPos, how BedResult) BedResult {
+func (w *whim) Resting(_ *Player, _ geom.BlockPos, how BedResult, _ bool) BedResult {
 	if !w.answer() {
 		return NoReason
 	}

@@ -138,7 +138,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"crack":      func() { beings.Cracking(it, p.Entity, &amount) },
 			"rolling":    func() { beings.Rolls() },
 			"fishing":    func() { beings.Fishing(p, &catch) },
-			"bed":        func() { beings.Resting(p, geom.BlockPos{}, entities.Sleeps) },
+			"bed":        func() { beings.Resting(p, geom.BlockPos{}, entities.Sleeps, false) },
 			"passage":    func() { r.api.Porting(p, &way, entities.ThroughEnd) },
 			"open":       func() { windows.Opening(w, &message) },
 			"click":      func() { windows.Clicking(w, inventory.Click{}, 0) },

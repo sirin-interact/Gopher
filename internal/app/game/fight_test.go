@@ -410,7 +410,7 @@ func TestBedsOfEveryVersion(t *testing.T) {
 				t.Errorf("by day the bed becomes the home %+v, the plugins heard %+v", who.body.Home, *homes)
 			}
 		})
-		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) {
+		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) || !(*tries)[0].Light {
 			t.Fatalf("Alice sleeps %v at noon, the plugins heard of %+v", asleep, *tries)
 		}
 		if !has(a, func(m *out.SystemChat) bool { return m.ActionBar && strings.Contains(plain(m.Text), "no_sleep") }) {
@@ -426,6 +426,9 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		}
 		if !sleeps(who) {
 			t.Fatalf("Alice does not sleep at midnight: %+v", *tries)
+		}
+		if last := (*tries)[len(*tries)-1]; last.Light {
+			t.Errorf("at midnight the plugins hear of %+v", last)
 		}
 		b.push(use)
 		b.settle()

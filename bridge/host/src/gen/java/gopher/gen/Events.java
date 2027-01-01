@@ -3777,6 +3777,7 @@ public final class Events {
         private final int p;
         private final Pos bed;
         private final int result;
+        private final boolean light;
         private int use;
 
         PlayerBedEnter(In in) {
@@ -3784,6 +3785,7 @@ public final class Events {
             this.p = in.i32();
             this.bed = in.pos();
             this.result = in.u8();
+            this.light = in.bool();
             this.use = in.u8();
         }
 
@@ -3797,6 +3799,10 @@ public final class Events {
 
         public int result() {
             return this.result;
+        }
+
+        public boolean light() {
+            return this.light;
         }
 
         public int use() {

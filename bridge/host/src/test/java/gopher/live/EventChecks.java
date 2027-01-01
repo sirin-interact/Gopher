@@ -785,14 +785,20 @@ final class EventChecks {
         same(Material.AIR, block.getType());
     }
 
-    /** By day the event about a bed begins as a cancelled one. That is not the word of a plugin. */
+    /** By day the event about a bed begins as a cancelled one, also when a plugin puts somebody to bed. That is not the word of a plugin. */
     public static void bedsByDayAreNotRefused() {
+        bedByDay(BedResult.NOTPOSSIBLENOW, Component.translatable("block.minecraft.bed.no_sleep"));
+        bedByDay(BedResult.OK, null);
+    }
+
+    private static void bedByDay(BedResult how, Component why) {
         int alice = LiveChecks.player("Alice").getEntityId();
         for (boolean refuses : new boolean[] {false, true}) {
             List<Boolean> before = new ArrayList<>();
             Consumer<Event> look = event -> {
                 if (event instanceof PlayerBedEnterEvent bed) {
                     before.add(bed.isCancelled());
+                    same(why, bed.enterAction().errorMessage());
                     if (refuses) {
                         bed.setCancelled(true);
                     }
@@ -802,7 +808,8 @@ final class EventChecks {
             listening(look, () -> answer[0] = core.fire(Events.PlayerBedEnter.NUMBER, out -> {
                 out.i32(alice);
                 out.pos(new Pos(30, 64, 30));
-                out.u8(BedResult.NOTPOSSIBLENOW.ordinal());
+                out.u8(how.ordinal());
+                out.bool(true);
                 out.u8(org.bukkit.event.Event.Result.DEFAULT.ordinal());
             }));
             same(List.of(true), before);

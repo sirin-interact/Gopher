@@ -72,7 +72,7 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 	how := entities.Sleeps
 	place := g.land(l)
 	dark := place.dark()
-	spot := entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}
+	spot := entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way, Light: bed.Rule.Sleep != blocks.Never && !bed.Rule.Sleep.Now(dark)}
 	switch {
 	case !p.Reaches(spot):
 		how = entities.TooFar
