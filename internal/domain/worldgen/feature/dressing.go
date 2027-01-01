@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -21,6 +23,16 @@ type (
 	cocoa struct {
 		chance float32
 		pods   [4][3]State // by the side that they look to, in the order of compass, and by age
+	}
+	// nest hangs on the trunk right below the leaves, on any side but the north.
+	nest struct {
+		chance float32
+		state  State
+	}
+	// litter lies on the ground around the trunk.
+	litter struct {
+		of                  provider
+		radius, tall, tries int32
 	}
 )
 
@@ -53,6 +65,10 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 			}
 		}
 		d = c
+	case "beehive":
+		d = &nest{float32(o.number("probability")), state("minecraft:bee_nest[facing=south,honey_level=0]")}
+	case "place_on_ground":
+		d = &litter{b.providerOf(o, "block_state_provider"), o.integer("radius", 2), o.integer("height", 1), o.integer("tries", 128)}
 	default:
 		of.fail(o.unknown("decorator of trees"))
 	}
@@ -135,6 +151,62 @@ func (d *cocoa) dress(_ *tree, a *Area, r random.Source) {
 			if x, z := p[0]-s[0], p[2]-s[1]; r.Float() <= 0.25 && a.IsAir(a.Get(x, p[1], z)) {
 				a.Set(x, p[1], z, d.pods[i][r.IntN(3)])
 			}
+		}
+	}
+}
+
+func (d *nest) dress(_ *tree, a *Area, r random.Source) {
+	g := &a.grown
+	if len(g.leaves) == 0 || len(g.logs) == 0 || r.Float() >= d.chance {
+		return
+	}
+	lowest := g.leaves[0][1]
+	for _, p := range g.leaves {
+		lowest = min(lowest, p[1])
+	}
+	var sides [12][3]int32
+	l := sides[:0]
+	for _, p := range a.inOrder(g.logs) {
+		if p[1] == lowest-1 && len(l) <= 9 {
+			l = append(l, [3]int32{p[0] + 1, p[1], p[2]}, [3]int32{p[0], p[1], p[2] + 1}, [3]int32{p[0] - 1, p[1], p[2]})
+		}
+	}
+	random.Shuffle(r, l)
+	for _, p := range l {
+		if !a.IsAir(a.Get(p[0], p[1], p[2])) {
+			continue
+		}
+		a.Set(p[0], p[1], p[2], d.state)
+		bees := nbt.NewList(nbt.CompoundKind)
+		for range 2 + r.IntN(2) {
+			bees.Items = append(bees.Items, nbt.NewCompound().Put("entity_data", nbt.NewCompound().Put("id", "minecraft:bee")).
+				Put("ticks_in_hive", r.IntN(599)).Put("min_ticks_in_hive", int32(600)))
+		}
+		a.PutTile(p[0], p[1], p[2], nbt.NewCompound().Put("id", "minecraft:beehive").Put("bees", bees))
+		return
+	}
+}
+
+func (d *litter) dress(_ *tree, a *Area, r random.Source) {
+	g := &a.grown
+	if len(g.trunk) == 0 {
+		return
+	}
+	low, high := g.trunk[0], g.trunk[0]
+	for _, p := range g.trunk {
+		if p[1] == low[1] {
+			low[0], low[2], high[0], high[2] = min(low[0], p[0]), min(low[2], p[2]), max(high[0], p[0]), max(high[2], p[2])
+		}
+	}
+	for range d.tries {
+		x := low[0] - d.radius + r.IntN(high[0]-low[0]+2*d.radius+1)
+		y := low[1] - d.tall + r.IntN(2*d.tall+1)
+		z := low[2] - d.radius + r.IntN(high[2]-low[2]+2*d.radius+1)
+		if !a.IsAir(a.Get(x, y, z)) || !a.Is(a.Get(x, y-1, z), registry.SolidRender) {
+			continue
+		}
+		if s, ok := d.of.at(a, r, x, y, z); ok {
+			a.Set(x, y, z, s)
 		}
 	}
 }

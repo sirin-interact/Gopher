@@ -71,6 +71,7 @@ type grown struct {
 	step         [][3]int32 // the edge of what was counted
 	sorting      []sortedPlace
 	ordered      [][3]int32
+	trunk        [][3]int32 // the logs without the ground below them
 }
 
 func (b *Book) tree(o *object) (Feature, error) {
@@ -131,6 +132,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	}
 	g := &a.grown
 	g.ends, g.logs, g.leaves = g.ends[:0], g.logs[:0], g.leaves[:0]
+	g.trunk = g.trunk[:0]
 	t.trunk.grow(t, a, r, tall, x, y, z)
 	for _, e := range g.ends {
 		t.leaves.grow(t, a, r, tall, e, crown, radius)
@@ -169,6 +171,7 @@ func (t *tree) log(a *Area, r random.Source, x, y, z int32) bool {
 	if s, ok := t.wood.at(a, r, x, y, z); ok {
 		a.Set(x, y, z, s)
 		a.grown.logs = append(a.grown.logs, [3]int32{x, y, z})
+		a.grown.trunk = append(a.grown.trunk, [3]int32{x, y, z})
 	}
 	return true
 }
