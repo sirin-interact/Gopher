@@ -1189,7 +1189,7 @@ func (g *gated) Save(ctx context.Context, id [16]byte, data *nbt.Compound) error
 }
 
 func TestSeveralFilesAreWrittenAtOnce(t *testing.T) {
-	const players = 3 * savesAtOnce
+	const players = savesInRush + 2*savesAtOnce
 	store := &gated{begun: make(chan [16]byte, players+1), open: make(chan struct{})}
 	s := newSaver(store, &testLog{})
 	for id := range byte(players) {
@@ -1199,14 +1199,24 @@ func TestSeveralFilesAreWrittenAtOnce(t *testing.T) {
 	for range savesAtOnce {
 		busy = <-store.begun
 	}
+	noMore := func() {
+		t.Helper()
+		select {
+		case id := <-store.begun:
+			t.Fatalf("%x is written too early", id)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	noMore()
 	s.put(busy, nbt.NewCompound().Put("n", int32(2)))
 	done := make(chan error, 1)
 	s.flush(func(err error) { done <- err })
-	select {
-	case id := <-store.begun:
-		t.Fatalf("%x is written too early", id)
-	case <-time.After(20 * time.Millisecond):
+	for range savesInRush - savesAtOnce {
+		if id := <-store.begun; id == busy {
+			t.Fatalf("%x is written twice at once", id)
+		}
 	}
+	noMore()
 	close(store.open)
 	if err := <-done; err != nil {
 		t.Fatal(err)

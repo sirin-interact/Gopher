@@ -68,6 +68,7 @@ type Game struct {
 	Serve   func(context.Context) error // accepts connections until its context ends
 	Lost    func()                      // the plugins ended without a word, and nothing is saved yet; may be nil
 	Waits   func() string               // what the end waits for besides the disk, empty when there is nothing; may be nil
+	NoLand  func()                      // nobody asks for new land any more, so what makes it can end in the background; may be nil
 }
 
 type Options struct {
