@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the whole procedure; its constants stand in the data files of 1.21.11.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import (
 	"math"
 	"sync/atomic"
@@ -11,7 +14,7 @@ import (
 func init() { kinds["geode"] = (*Book).geode }
 
 // geode is a hollow with layers around it. How near a place is to some points together says which layer it is in. What newer files leave out
-// stands in those of 1.21.11; the shape was compared with 441 geodes in solid stone.
+// stands in those of 1.21.11; the shape agrees with 441 geodes in solid stone.
 type geode struct {
 	filling, inner, other, middle, outer provider
 	crystals                             [][6]State // by facing, in the order of allSides, dry; wet ones follow from the block there

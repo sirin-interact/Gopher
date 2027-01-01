@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the border, the conditions and the order of the blobs' numbers; the constants of the blobs were fitted.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"

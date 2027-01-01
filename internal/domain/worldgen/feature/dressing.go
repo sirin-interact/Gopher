@@ -37,18 +37,21 @@ type (
 	// newGround is other ground around the trunk, in round patches around each of its lowest blocks.
 	newGround struct{ of provider }
 	// paleMoss lies on the ground below a tree and hangs from its logs and leaves.
+	// PROVENANCE: not clean, the procedure was remembered and then compared with samples.
 	paleMoss struct {
 		ground, trunk, leaves float32
 		patch                 Feature
 		hangs, tip            State
 	}
 	// heart takes the place of a log that has logs on all its sides.
+	// PROVENANCE: not clean, the procedure was remembered and then compared with samples.
 	heart struct {
 		chance float32
 		state  State
 		logs   *Set
 	}
 	// hanging is something at some leaves, such as the young mangroves below them. It keeps its distance from others of its kind.
+	// PROVENANCE: not clean, the procedure was remembered and then compared with samples.
 	hanging struct {
 		sideways
 		apart, apartY, empty int32

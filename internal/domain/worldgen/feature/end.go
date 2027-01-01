@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: chorus plants, the towers and the shuffle of their sizes; small islands, gateways and the platform were read from samples.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import (
 	"math"
 
@@ -106,7 +109,7 @@ func (f *endGateway) Place(a *Area, _ random.Source, x, y, z int32) bool {
 }
 
 // endSpike is the ring of ten towers around the middle of the end. Where they stand is always the same; which one is how high depends on the
-// world, as five worlds showed.
+// world. It agrees with five worlds.
 type endSpike struct {
 	obsidian, bedrock, fire State
 	bars                    [2][2][2][2]State // by north, east, south and west

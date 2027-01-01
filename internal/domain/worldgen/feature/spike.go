@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the whole procedure.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import (
 	"math"
 
@@ -8,8 +11,8 @@ import (
 
 func init() { kinds["spike"] = (*Book).spike }
 
-// spike is a cone of ice that points up and another one that points down, on legs that go into the ground. Some are much higher. It was fitted
-// to 676 spikes on a field of snow.
+// spike is a cone of ice that points up and another one that points down, on legs that go into the ground. Some are much higher. It agrees
+// with 676 spikes on a field of snow.
 type spike struct {
 	ground, gives predicate
 	state         State

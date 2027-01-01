@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the whole procedure; what it leaves alone was measured.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import "github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 
 func init() { kinds["delta_feature"] = (*Book).delta }

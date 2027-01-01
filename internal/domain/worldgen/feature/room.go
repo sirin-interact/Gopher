@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the procedure; sizes and the order of the mossy floor were measured.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -8,7 +11,7 @@ import (
 
 func init() { kinds["monster_room"] = (*Book).monsterRoom }
 
-// monsterRoom is a room with a spawner and up to two chests beside a cave. 900 rooms with one door that was dug before told its rules.
+// monsterRoom is a room with a spawner and up to two chests beside a cave. It agrees with 900 rooms with one door that was dug before.
 type monsterRoom struct {
 	cobble, mossy, spawner State
 	chests                 [4]State // by the side that they look to, in the order of compass

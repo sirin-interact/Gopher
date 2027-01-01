@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the formulas of the three fields; the shift of the second kind was found by search.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import (
 	"encoding/json"
 	"fmt"

@@ -1,5 +1,8 @@
 package feature
 
+// PROVENANCE: not clean. Written from what its author remembered of the game and then compared with samples: the steps of a root; order, moss and limits were measured.
+// It has to be derived from measurements anew, see README of the oracle.
+
 import "github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 
 // mangroveRoots hold a tree above the ground. Where each root of 475 mangroves went was foretold, and the moss on all of them.
