@@ -764,12 +764,26 @@ func randomIce(l *level, p pos, s state) {
 }
 
 func (l *level) melt(p pos, s state) {
-	to := l.b.known.water
+	to, heard := l.b.known.water, l.b.data.Version.Protocol >= newTools
 	if l.hot(p) {
-		to = block.Air
+		to, heard = block.Air, l.b.data.Version.Data > lastOf263
 	}
-	if l.turn(p, s, to, Fades, p) && to != block.Air {
+	if !l.turn(p, s, to, Fades, p) {
+		return
+	}
+	if heard {
+		l.noiseAt(noise.BlockDestroy, p, nil, s)
+	}
+	if to != block.Air {
 		l.tell(p, l.b.table.Block(to), p)
+	}
+}
+
+// thin makes frosted ice a step older, which is heard since 26.4.
+func (l *level) thin(p pos, s state) {
+	s = l.b.table.With(s, block.Age, l.b.table.Get(s, block.Age)+1)
+	if l.set(p, s, 0) && l.b.data.Version.Data > lastOf263 {
+		l.noiseAt(noise.BlockChange, p, nil, s)
 	}
 }
 
@@ -785,6 +799,9 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 func randomSnow(l *level, p pos, s state) {
 	if l.lamp(p) > 11 && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
 		l.spoil(&Broken{Pos: p, State: s}, l.remains(s), notify)
+		if l.b.data.Version.Protocol >= newTools {
+			l.noiseAt(noise.BlockDestroy, p, nil, s)
+		}
 	}
 }
 
@@ -794,8 +811,8 @@ func tickFrost(l *level, p pos, s state) {
 	}
 	t := l.b.table
 	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.light(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
-		if age := t.Get(s, block.Age); age < 3 {
-			l.set(p, t.With(s, block.Age, age+1), 0)
+		if t.Get(s, block.Age) < 3 {
+			l.thin(p, s)
 		} else {
 			l.melt(p, s)
 			for side := geom.Down; side <= geom.East; side++ { // in any light
@@ -804,7 +821,7 @@ func tickFrost(l *level, p pos, s state) {
 				switch {
 				case l.kind(other) != l.kind(s):
 				case t.Get(other, block.Age) < 3:
-					l.set(at, t.With(other, block.Age, t.Get(other, block.Age)+1), 0)
+					l.thin(at, other)
 				default:
 					l.melt(at, other)
 				}
