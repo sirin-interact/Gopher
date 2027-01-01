@@ -869,6 +869,9 @@ func TestTheLandStaysUntilAllHaveLeft(t *testing.T) {
 				t.Errorf("when %d have left, the ground below number %d is %d, %v", heard, x, s, err)
 			}
 		}
+		if _, err := h.core.BlockGet(w, geom.BlockPos{X: 4000, Y: 5, Z: 8}); !errors.Is(err, plugapi.ErrGone) {
+			t.Errorf("when %d have left, land that was never there: %v", heard, err)
+		}
 	})
 	for _, save := range []bool{false, true} {
 		w, heard = int32(r.create(arena(stoneFloor)).Index), 0
