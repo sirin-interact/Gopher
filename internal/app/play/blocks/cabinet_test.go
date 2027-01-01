@@ -94,7 +94,16 @@ func TestOnlySomeProjectilesSmash(t *testing.T) {
 			s.put(at, name)
 			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, s.crowd.add("fishing_bobber", geom.Vec3{}))
 			s.expect(at, name)
-			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, s.crowd.add("arrow", geom.Vec3{}))
+			arrow := s.crowd.add("arrow", geom.Vec3{})
+			s.crowd.shot = item.Stack{Item: s.data.ID("minecraft:item", "minecraft:book"), Count: 1} // must not break anything
+			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, arrow)
+			s.expect(at, name)
+			s.crowd.shot.Item = s.data.ID("minecraft:item", "minecraft:apple")
+			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, arrow)
+			s.expect(at, "air")
+			s.put(at, name)
+			s.crowd.shot = item.Stack{}
+			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, arrow)
 			s.expect(at, "air")
 		})
 	}

@@ -32,6 +32,7 @@ const (
 	packetPassed
 	bytesPassed
 	inputEnd
+	trailEnd
 )
 
 // outbox is what the client still has to get. One goroutine frames, encrypts and writes it.

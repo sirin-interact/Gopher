@@ -73,6 +73,12 @@ var views = map[string]view{
 		}
 		return truth(a.game.Entities.LeavesPeace(e))
 	}},
+	"forcedHome": {get: func(_ *API, e *entity.Entity) any { // one that needs no bed
+		if p := playerIn(e); p == nil || p.Home == nil || !p.Home.Forced {
+			return nil
+		}
+		return nbt.NewCompound().PutBool("now", true)
+	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
 		if r == [4]int8{entities.Unruled, entities.Unruled, entities.Unruled, entities.Unruled} {

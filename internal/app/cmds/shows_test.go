@@ -39,8 +39,8 @@ func (s screen) Show(p Player, m out.Message) {
 		if said == "" {
 			said = fmt.Sprintf("times %v %d %d %d clear %v reset %v", m.Times, m.In, m.Stay, m.Out, m.Clear, m.Reset)
 		}
-	case *out.SystemChat:
-		said = fmt.Sprintf("bar %v %s", m.ActionBar, lang.Plain(m.Text))
+	case *out.ActionBar:
+		said = "bar " + lang.Plain(m.Text)
 	case *out.Sound:
 		said = fmt.Sprintf("sound %s %d at %v volume %v pitch %v", m.Name, m.Source, m.At, m.Volume, m.Pitch)
 	case *out.StopSound:
@@ -145,7 +145,7 @@ func TestShows(t *testing.T) {
 	}{
 		{`title @a title {"text":"big"}`, "commands.title.show.title.multiple(2)", []string{"Alice: title big", "Bob: title big"}},
 		{`title Bob subtitle ["a","b"]`, "commands.title.show.subtitle.single(Bob)", []string{"Bob: subtitle ab"}},
-		{`title Bob actionbar {"score":{"name":"Bob","objective":"kills"}}`, "commands.title.show.actionbar.single(Bob)", []string{"Bob: bar true 7"}},
+		{`title Bob actionbar {"score":{"name":"Bob","objective":"kills"}}`, "commands.title.show.actionbar.single(Bob)", []string{"Bob: bar 7"}},
 		{"title Bob times 1s 5 10t", "commands.title.times.single(Bob)", []string{"Bob: times true 20 5 10 clear false reset false"}},
 		{"title Bob clear", "commands.title.cleared.single(Bob)", []string{"Bob: times false 0 0 0 clear true reset false"}},
 		{"title Bob reset", "commands.title.reset.single(Bob)", []string{"Bob: times false 0 0 0 clear true reset true"}},

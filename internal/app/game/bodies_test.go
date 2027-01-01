@@ -2,9 +2,12 @@ package game
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -137,6 +140,45 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 		if !is(place(3, -1, -3), "farmland") {
 			t.Error("cows trample a field although they may not")
 		}
+	})
+}
+
+// TestCommandsTakeNobodyOutOfAFall: whoever has fallen before /tp is hurt on the ground all the same, unless a plugin that hears of it forgives the
+// fall.
+func TestCommandsTakeNobodyOutOfAFall(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	hits, forgives := hear[event.EntityDamage](h, nil), false
+	hear(h, func(e *event.PlayerTeleport) {
+		if forgives {
+			if err := h.core.EntitySetNumber(e.P, uint16(plugapi.NumFallen), 0); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	a := r.join("Alice")
+	alice, cow := a.person().body, r.put("minecraft:cow", geom.Vec3{X: 5, Y: 4, Z: 5})
+	const deep = 10.8
+	falls := func(line string, player, other float64) {
+		alice.Fallen = deep
+		entities.SetFallen(cow, deep)
+		r.commands.Run(r.commands.ConsoleSource(false), line)
+		if x, y := alice.Fallen, entities.Fallen(cow); x != player || y != other || alice.Body.Pos.X != 8.5 {
+			t.Errorf("after %q Alice at %v has fallen %v blocks, not %v, and a cow %v, not %v", line, alice.Body.Pos, x, player, y, other)
+		}
+	}
+	r.do(func() {
+		forgives = true
+		falls("tp @e 8 4 8", 0, deep)
+		forgives = false
+		falls("tp @e 8 4 8", deep, deep)
+	})
+	a.confirm()
+	a.push(in.Move{Pos: a.at(), HasPos: true, OnGround: true}, in.TickEnd{})
+	r.until("the end of the fall", func() (hurt bool) {
+		r.do(func() {
+			hurt = slices.ContainsFunc(*hits, func(e event.EntityDamage) bool { return e.ID == int32(alice.ID) && e.Damage == 7 })
+		})
+		return hurt
 	})
 }
 

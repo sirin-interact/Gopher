@@ -203,6 +203,7 @@ func TestEyesFindStrongholds(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			k := endToEnd(t, version)
 			r := k.startLand(t, k.landFolder(t, "difficulty=peaceful\n"))
+			r.command("gamerule fall_damage false") // she falls until there is a floor
 			alice := r.join(client.Options{Name: "Alice"})
 			r.command("minecraft:tp Alice 6.5 280 8.5")
 			at := geom.BlockPos{X: 6, Y: 279, Z: 8}

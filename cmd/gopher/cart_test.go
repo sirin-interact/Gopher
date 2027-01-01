@@ -45,6 +45,7 @@ func testCarts(t *testing.T, version string) {
 	r := k.start(t, dir)
 	alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
 	r.command("minecraft:gamerule minecraft:spawn_mobs false")
+	r.command("minecraft:gamerule minecraft:fall_damage false") // /tp ends a flight, but no fall
 	r.clears(alice)
 	spot := alice.feet()
 	at := func(dx, dy, dz int32) string { return fmt.Sprintf("%d %d %d", spot.X+dx, spot.Y+dy, spot.Z+dz) }

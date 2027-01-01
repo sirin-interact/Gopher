@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestBows(t *testing.T) {
@@ -39,6 +40,57 @@ func TestBows(t *testing.T) {
 	b.Move(p.Entity, Place{Level: b.level, Pos: arrow.Body.Pos})
 	b.pass(1)
 	equal(t, "picks it up", [2]any{alive(arrow), p.Inventory.Get(1).Count + p.Inventory.Get(0).Count}, [2]any{false, int32(2)})
+}
+
+// Blocks such as pointed dripstone break only when a trident is fast, so they have to see its speed before the block stopped it.
+func TestBlocksSeeHowFastTheyAreHit(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &bobberFeels{asks: registry.None}
+		b.SetFeeling(feels)
+		b.blocks.Fill(3, 64, -1, 3, 66, 1, "stone")
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:trident"), At: geom.Vec3{X: 0.5, Y: 65.5, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1})
+		b.until("it hits the wall", 10, func() bool { return len(feels.at) > 0 })
+		if v := feels.speed.X; v < 0.9 || v > 1.1 || e.Body.Vel != (geom.Vec3{}) {
+			t.Errorf("it came with %v and goes on with %v", v, e.Body.Vel)
+		}
+	})
+}
+
+// Measured with real bows, tridents and snowballs, with the shots of a skeleton and with shots of nobody, in front of pots.
+func TestWhoseShotsBreakPots(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		strict, mobs := b.data.Version.Data >= version263, b.data.Version.Data != version263
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		skeleton, _ := b.put("skeleton", 20.5, 64, 0.5)
+		world := Survival
+		b.env.NewMode = func() Mode { return world }
+		shot := func(kind string, by *entity.Entity) *entity.Entity {
+			return b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), At: geom.Vec3{X: 0.5, Y: 70, Z: 8.5}, Way: geom.Vec3{X: 1}, Force: 1, By: by, Item: b.stack("arrow", 1)})
+		}
+		for _, c := range []struct {
+			kind        string
+			by          *entity.Entity
+			mode, world Mode
+			may, want   bool
+		}{
+			{"arrow", p.Entity, Survival, Survival, false, true}, {"arrow", p.Entity, Creative, Adventure, false, true},
+			{"arrow", p.Entity, Adventure, Survival, false, !strict}, {"arrow", p.Entity, Adventure, Survival, true, true},
+			{"trident", p.Entity, Adventure, Survival, true, true}, {"snowball", p.Entity, Adventure, Survival, true, !strict},
+			{"arrow", nil, Survival, Survival, false, true}, {"arrow", nil, Survival, Adventure, true, !strict},
+			{"arrow", skeleton, Survival, Adventure, false, mobs},
+		} {
+			p.Mode, world = c.mode, c.world
+			e := shot(c.kind, c.by)
+			if got := b.Smashes(e, func(item.Stack) bool { return c.may }); got != c.want {
+				t.Errorf("%s in mode %d and a world with %d, can_break %v: %v", c.kind, c.mode, c.world, c.may, got)
+			}
+			b.Erase(e, Erased)
+		}
+		b.rules.off["minecraft:mob_griefing"] = true
+		if e := shot("arrow", skeleton); b.Smashes(e, func(item.Stack) bool { return true }) {
+			t.Error("a skeleton breaks things although mobs may not")
+		}
+	})
 }
 
 // Whatever has shot an arrow, its player hears whom it has killed.

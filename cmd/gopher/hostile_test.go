@@ -617,6 +617,7 @@ func testHostileConnections(t *testing.T, k *kit) {
 // be sent away and lose the chest in the middle of it.
 func testThieves(t *testing.T, k *kit) {
 	r := k.start(t, k.folder(t, "max-players=200\ndifficulty=peaceful\n"))
+	r.command("gamerule fall_damage false") // or a fall from far away could still kill them at the end
 	thieves := []*villain{r.villain("Mallory"), r.villain("Trudy")}
 	at := bot{thieves[0].self, t, k}.feet()
 	chest := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z + 1}
