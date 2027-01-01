@@ -22,6 +22,7 @@ type Blocks struct {
 	above bool         // the cell is there
 	now   uint32       // the number of the cell, for what is known about it
 	parts []part
+	mixed int // how many parts have corners
 	root  int
 }
 
@@ -47,6 +48,11 @@ func (f *Function) Blocks() *Blocks {
 	for i := range b.parts {
 		b.parts[i].buffer = make([]float32, b.X*b.Y*b.Z)
 	}
+	f.once.Do(func() {
+		if b.keepsSides() {
+			f.sides = &sides{}
+		}
+	})
 	return b
 }
 
@@ -116,14 +122,23 @@ func (b *Blocks) BeginBelow(c *Context, v noise.Volume, layers int32) {
 	b.SX, b.SY, b.SZ = v.SX/b.X, v.SY/b.Y, v.SZ/b.Z
 	b.cell = noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: b.X, SY: b.Y, SZ: b.Z, DX: 1, DY: 1, DZ: 1}
 	b.shape = noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: b.SX + 1, SY: layers + 1, SZ: b.SZ + 1, DX: b.X, DY: b.Y, DZ: b.Z}
+	b.mixed = 0
 	for i := range b.parts {
 		p := &b.parts[i]
 		if n, ok := p.n.(*upscale); ok && b.mixes(n) {
-			if len(p.corners) != b.shape.Len() {
-				p.corners = make([]float32, b.shape.Len())
+			b.mixed++
+			if size := b.shape.Len(); cap(p.corners) < size {
+				p.corners = make([]float32, size)
+			} else {
+				p.corners = p.corners[:size]
 			}
-			c.fill(n.input, b.shape, p.corners)
+			if b.f.sides == nil {
+				c.fill(n.input, b.shape, p.corners)
+			}
 		}
+	}
+	if b.f.sides != nil {
+		b.fillCorners()
 	}
 	b.now++
 }
