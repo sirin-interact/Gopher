@@ -162,7 +162,8 @@ public final class BazaarPlugin extends JavaPlugin implements Listener {
         must(!block.isBlockPowered() && !block.isBlockIndirectlyPowered(), "powered by nothing");
         block.getRelative(BlockFace.EAST).setType(Material.REDSTONE_BLOCK);
         must(!block.isBlockPowered() && block.isBlockIndirectlyPowered(), "not powered");
-        must(block.getBlockPower(BlockFace.EAST) == 15 && block.getBlockPower(BlockFace.WEST) == 0, "wrong side");
+        must(block.getBlockPower() == 15 && block.getBlockPower(BlockFace.EAST) == 0, "wrong side");
+        must(block.getRelative(BlockFace.EAST).getBlockPower(BlockFace.WEST) == 15, "wrong source");
         block.getRelative(BlockFace.EAST).setType(Material.AIR);
         block.setType(Material.AIR);
     }
