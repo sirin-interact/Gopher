@@ -24,6 +24,12 @@ type Palette interface {
 	State(name string, properties map[string]string) (uint16, bool)
 }
 
+// Tagged is a Palette that also knows tags of blocks. Only the carvers of old versions ask for them.
+type Tagged interface {
+	// Tagged returns the states of the blocks with a tag such as #minecraft:dirt.
+	Tagged(name string) (func(state uint16) bool, error)
+}
+
 // World is what all chunks of a dimension have in common. It does not change, so many goroutines may use it.
 type World struct {
 	Seed        int64

@@ -24,8 +24,9 @@ var olderVersions = [...]string{"26.3", "26.2", "26.1.2", "1.21.11"}
 // olderGround and olderLand are the dimensions whose ground, and whose ground with everything that grows, are the same as in the game. The others are only compared
 // with the flag strict, until they are.
 var (
-	olderGround = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true, "26.3/overworld": true}
-	olderLand   = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
+	olderGround = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true,
+		"26.3/overworld": true, "26.2/overworld": true, "26.1.2/overworld": true, "1.21.11/overworld": true}
+	olderLand = map[string]bool{"26.3/end": true, "26.2/end": true, "26.1.2/end": true, "1.21.11/end": true}
 )
 
 // optionsOf returns the settings of a dimension of any version, with the files of the game.
@@ -48,7 +49,7 @@ func olderMaker(t *testing.T, s olderSample, bare bool) *chunks.Maker {
 	o := optionsOf(t, s.version, s.dimension)
 	o.Seed = s.seed
 	g, err := chunks.New(o)
-	if errors.Is(err, feature.ErrUnsupported) && bare {
+	if err != nil && bare {
 		t.Logf("without features, as there is %v", err)
 		o.Files = append(layers{density.Dir(filepath.Join(where, "packs", "bare"))}, o.Files.(layers)...)
 		g, err = chunks.New(o)
@@ -121,6 +122,37 @@ func TestOlderGround(t *testing.T) {
 		all.report(t, n)
 		t.Logf("%d blocks compared", n)
 	})
+}
+
+// TestWetCaves compares chunks of 26.2 whose caves take grass away and leave water. In the datapack of this lab the surface is gold below one block of water and diamond below more, as the
+// rules of the game itself make dirt of both.
+func TestWetCaves(t *testing.T) {
+	where = oracle.Dir(t)
+	folder := filepath.Join("out", "26.2", "e", "wet")
+	files, _ := filepath.Glob(filepath.Join(where, folder, "*.bin"))
+	if len(files) == 0 {
+		t.Skip("no samples")
+	}
+	o := optionsOf(t, "26.2", "overworld")
+	o.Files = append(layers{density.Dir(filepath.Join(where, "packs", "e-wet-26.2")), density.Dir(filepath.Join(where, "packs", "bare"))}, o.Files.(layers)...)
+	g, err := chunks.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := g.NewMaker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all differences
+	n := 0
+	for _, f := range files {
+		oracle.Each(t, filepath.ToSlash(filepath.Join(folder, filepath.Base(f))), func(w *oracle.Chunk) {
+			all.look(o.Data, w, m.Ground(w.X, w.Z).States)
+			n += len(w.States)
+		})
+	}
+	all.report(t, n)
+	t.Logf("%d blocks compared", n)
 }
 
 // TestOlderFeatures compares areas of older versions with everything that grows in them but no structure, and what blocks and the land hold.

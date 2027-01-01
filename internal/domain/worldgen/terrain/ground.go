@@ -46,6 +46,7 @@ type Maker struct {
 	zoomer  climate.Zoomer
 	before  []uint16 // the ground without its surface
 	turf    *mask    // where a cave took grass away, or nil for versions that do not ask for it
+	spade   spade
 	fluids  *fluids
 	painter *painter
 	digger  *digger
@@ -241,9 +242,58 @@ func (m *Maker) carvers(x, z int32) []*Carver {
 // lavaRises is how far above the lowest block caves are full of lava.
 const lavaRises = 8
 
+// spade digs one block after the other, as the versions before 26.3 do: each ellipse of a cave goes down its columns, and dirt that lies open below a block of grass that this ellipse
+// has taken away gets a surface at once, which the next one may take away again.
+type spade struct {
+	m      *Maker
+	cx, cz int32
+	blocks []uint16
+	biomes []uint16
+	height *[256]int32
+	digs   func(state uint16) bool
+	grass  bool // the ellipse has dug grass or mycelium in this column
+}
+
+func (s *spade) dig(layer, column int) {
+	m, i := s.m, layer<<8|column
+	d := m.d
+	b := s.blocks[i]
+	if !s.digs(b) {
+		return
+	}
+	s.grass = s.grass || d.rules.isTurf(b)
+	y := d.Bottom + int32(layer)
+	if y <= d.Bottom+lavaRises {
+		s.blocks[i] = d.Lava
+	} else if to, ground := m.fluids.at(s.cx<<4+int32(column&15), y, s.cz<<4+int32(column>>4), 0); ground {
+		return
+	} else {
+		s.blocks[i] = to
+	}
+	if !s.grass || layer == 0 || s.blocks[i-256] != d.rules.dirt {
+		return
+	}
+	below, water := int32(1), int32(none)
+	for k := i - 512; k >= 0 && d.solid(m.before[k]); k -= 256 {
+		below++
+	}
+	if s.blocks[i] != d.Air { // what the cave leaves here counts as water, but one block lower than the water of the land does
+		water = y
+	}
+	if to, ok := m.painter.top(s.cx, s.cz, int32(column&15), y-1, int32(column>>4), below, water, s.biomes, s.height, &m.level); ok {
+		s.blocks[i-256] = to
+	}
+}
+
 // dig takes the caves out. Where one opens the ground, the dirt that is on top now becomes the surface.
 func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 	d := m.d
+	if d.near > 0 { // the versions before 26.3
+		m.digger.hole.now = &m.spade
+		m.spade = spade{m: m, cx: cx, cz: cz, blocks: blocks, biomes: biomes, height: height}
+		m.digger.dig(cx, cz, m.carvers)
+		return
+	}
 	caves := m.digger.dig(cx, cz, m.carvers)
 	if m.turf != nil {
 		m.turf.clear()

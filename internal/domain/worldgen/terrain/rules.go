@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -334,6 +335,8 @@ func (r *reader) condition(raw json.RawMessage) (condition, error) {
 		return steep{}, nil
 	case "above_preliminary_surface":
 		return aboveSurface{}, nil
+	case "temperature": // only files before 26.3 have it, for the ice on the water of frozen oceans
+		return cold{}, nil
 	case "stone_depth":
 		return &stoneDepth{o.Surface == "ceiling", o.AddDepth, 1 + o.Offset, o.Range}, nil
 	case "water":
@@ -378,11 +381,18 @@ type (
 	bare         struct{}
 	steep        struct{}
 	aboveSurface struct{}
+	cold         struct{}
 )
 
 func (bare) holds(p *painter) bool         { return p.depth <= 0 }
 func (steep) holds(p *painter) bool        { return p.steep }
 func (aboveSurface) holds(p *painter) bool { return p.over(p.y, p.level) }
+
+func (cold) holds(p *painter) bool {
+	p.only(p.y)
+	warmth, ok := p.icebergs.warmth[p.biome()] // nobody else asks
+	return ok && climate.Snows(climate.Warmth(warmth, true, p.x, p.y, p.z, p.w.SeaLevel))
+}
 
 // stoneDepth holds near the floor or the ceiling.
 type stoneDepth struct {

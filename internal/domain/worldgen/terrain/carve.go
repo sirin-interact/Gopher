@@ -93,6 +93,7 @@ type Carver struct {
 	kind   uint8
 	chance float32
 	angles angle.Way
+	digs   func(state uint16) bool // the blocks that can be dug, or nil for all but bedrock. All carvers of the game that meet have the same.
 
 	yLo, yHi int32 // the heights the start of a carver is drawn between
 
@@ -124,6 +125,7 @@ type rawShape struct {
 
 type rawCarver struct {
 	Type  string `json:"type"`
+	Digs  string `json:"replaceable"`
 	Count *struct {
 		MinInclusive *float64 `json:"min_inclusive"`
 		MaxInclusive *float64 `json:"max_inclusive"`
@@ -179,6 +181,18 @@ func (w *World) Carver(id string) (*Carver, error) {
 		return nil, missing("probability")
 	}
 	c.chance = float32(*raw.Probability)
+	if w.near > 0 { // the versions before 26.3 dig blocks with a tag only
+		if raw.Digs == "" {
+			return nil, missing("replaceable")
+		}
+		tags, ok := w.palette.(Tagged)
+		if !ok {
+			return nil, fmt.Errorf("%s: nobody knows the tag %s", id, raw.Digs)
+		}
+		if c.digs, err = tags.Tagged(raw.Digs); err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
+	}
 	if raw.Y == nil || raw.Y.MinInclusive == nil || raw.Y.MaxInclusive == nil {
 		return nil, missing("y")
 	}
@@ -236,6 +250,7 @@ type hole struct {
 	tall   []float64 // how far the heights of an ellipse are from its middle
 	canyon bool      // or a cave
 	floor  float64   // of a cave, below which it is not dug
+	now    *spade    // digs at once, or nil when all is dug in the end
 }
 
 // ellipse digs one ellipse around a point into the mask.
@@ -267,7 +282,22 @@ func (h *hole) ellipse(x, y, z, hr, vr float64) {
 				continue
 			}
 			word, bit := lowest|k>>2, uint64(1)<<(k&3<<4|i)
-			for j, dy := range tall {
+			if h.now == nil {
+				for j, dy := range tall {
+					if h.canyon {
+						if float64(flat*float64(width[j]))+float64(dy*dy)/6 >= 1 {
+							continue
+						}
+					} else if dy <= h.floor || float64(dx*dx)+float64(dy*dy)+float64(dz*dz) >= 1 {
+						continue
+					}
+					h.mask.bits[word+j<<2] |= bit
+				}
+				continue
+			}
+			h.now.grass = false
+			for j := len(tall) - 1; j >= 0; j-- { // from above
+				dy := tall[j]
 				if h.canyon {
 					if float64(flat*float64(width[j]))+float64(dy*dy)/6 >= 1 {
 						continue
@@ -275,7 +305,10 @@ func (h *hole) ellipse(x, y, z, hr, vr float64) {
 				} else if dy <= h.floor || float64(dx*dx)+float64(dy*dy)+float64(dz*dz) >= 1 {
 					continue
 				}
-				h.mask.bits[word+j<<2] |= bit
+				if w := &h.mask.bits[word+j<<2]; *w&bit == 0 {
+					*w |= bit
+					h.now.dig(y0+1-int(h.bottom)+j, k<<4|i)
+				}
 			}
 		}
 	}
@@ -329,6 +362,9 @@ func (d *digger) dig(cx, cz int32, carvers func(cx, cz int32) []*Carver) *mask {
 				r := &d.source
 				r.SetSeed(int64(x)*d.keys[n][0] ^ int64(z)*d.keys[n][1] ^ (d.w.Seed + int64(n)))
 				if r.Float() <= c.chance {
+					if h.now != nil {
+						h.now.digs = c.digs
+					}
 					c.start(h, r, x, z)
 				}
 			}
