@@ -16,7 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
-// statusLast is the last step before a chunk is finished. Chunks from 1.12 that are finished can have it as well.
+// statusLast is the last step before a chunk is finished. Chunks from 1.12 that are finished can have it as well, and players were in those.
 const statusLast = "minecraft:spawn"
 
 // Adopt moves chunks that are only begun from another folder of region files into the world, where every server looks for them, and returns how
@@ -128,6 +128,7 @@ func (s *Store) judge(d key.Key, old *region, i int) (c packed, useless bool, er
 	if r != nil {
 		defer done()
 	}
+	last := false // the world has all but the last step
 	if r != nil && r.has(i) {
 		if r.savedAt(i) >= old.savedAt(i) {
 			return c, true, nil
@@ -142,7 +143,8 @@ func (s *Store) judge(d key.Key, old *region, i int) (c packed, useless bool, er
 		if t.status() == statusFull {
 			return c, true, nil
 		}
-		if !t.begun() || t.status() == statusLast {
+		lived, _ := t.number(keyInhabited)
+		if last = t.status() == statusLast; !t.begun() || last && lived > 0 {
 			return c, false, nil
 		}
 	}
@@ -155,7 +157,7 @@ func (s *Store) judge(d key.Key, old *region, i int) (c packed, useless bool, er
 	}
 	x, _ := t.number(keyX)
 	z, _ := t.number(keyZ)
-	if t.version != s.dialect.version || x != int64(p.X) || z != int64(p.Z) || !t.begun() {
+	if t.version != s.dialect.version || x != int64(p.X) || z != int64(p.Z) || !t.begun() || last && t.status() != statusLast {
 		return c, false, nil
 	}
 	return packed{image: &world.Image{Pos: p}, chunk: s.record(raw, b)}, false, nil

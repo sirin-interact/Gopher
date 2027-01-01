@@ -92,6 +92,8 @@ func TestBegunChunksGoIntoTheWorld(t *testing.T) {
 		"finished by an older version":          {4000, `Status:"full"`, before, features, nil, useless},
 		"finished before 1.18":                  {2730, `Level:{Status:"full"}`, before, features, nil, stays},
 		"at its last step":                      {5141, `status:"minecraft:spawn"`, before, features, nil, stays},
+		"at its last step like the new one":     {5141, `status:"minecraft:spawn"`, before, `status:"minecraft:spawn"`, nil, moved},
+		"at its last step and lived in":         {5141, `status:"minecraft:spawn",InhabitedTime:5L`, before, `status:"minecraft:spawn"`, nil, stays},
 		"finished before the world was so deep": {5141, `status:"minecraft:noise",retrogen:{target_status:"minecraft:full"}`, before, features, nil, stays},
 		"the same with its older name":          {4000, `Status:"noise",below_zero_retrogen:{target_status:"full"}`, before, features, nil, stays},
 		"without a status":                      {5141, `x:1`, before, features, nil, stays},
