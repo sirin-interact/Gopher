@@ -36,6 +36,7 @@ type Thread struct {
 	sp     uint32  // where the arguments of a call from Go begin
 	base   uint32
 	limit  uint32 // frames that would end behind it overflow
+	most   int    // as many frames
 	held   []Ref  // what native methods on the stack have allocated
 
 	walks       []any // of StackWalker
@@ -147,7 +148,7 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 			c.watch()
 		}
 	}
-	if locals+(uint32(m.Locals)+uint32(m.Stack))*8 > t.limit || len(t.frames) >= maxFrames {
+	if locals+(uint32(m.Locals)+uint32(m.Stack))*8 > t.limit || len(t.frames) >= t.most {
 		t.sp = sp
 		t.overflow()
 		return false
@@ -180,7 +181,7 @@ func (t *Thread) native(m *Method, locals, sp uint32) bool {
 			return false
 		}
 	}
-	if sp > t.limit || len(t.frames) >= maxFrames {
+	if sp > t.limit || len(t.frames) >= t.most {
 		t.sp = sp
 		t.overflow()
 		return false

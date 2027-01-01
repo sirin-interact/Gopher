@@ -52,7 +52,7 @@ func (vm *VM) NewThread(stack uint32) (*Thread, error) {
 		h.next += stack
 	}
 	clear(unsafe.Slice((*byte)(vm.at(base)), tpSize))
-	t := &Thread{VM: vm, tp: base, base: base + tpSize, sp: base + tpSize, limit: base + stack - reserve, stack: stack, frames: make([]Frame, 0, 64),
+	t := &Thread{VM: vm, tp: base, base: base + tpSize, sp: base + tpSize, limit: base + stack - reserve, most: maxFrames, stack: stack, frames: make([]Frame, 0, 64),
 		exc: (*Ref)(vm.at(base + tpExc)), Cache: (*heap.Cache)(vm.at(base + tpCache)),
 		gate: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	t.state.Store(away)

@@ -72,10 +72,19 @@ func (t *Thread) overflow() {
 		return
 	}
 	t.overflowing = true
-	t.limit += reserve / 2
+	t.spare(reserve / 2)
 	t.Throw("java/lang/StackOverflowError", "")
-	t.limit -= reserve / 2
+	t.spare(0)
 	t.overflowing = false
+}
+
+// spare moves the limits of the stack further away, for making the exception.
+func (t *Thread) spare(n uint32) {
+	t.limit = t.tp + t.stack - reserve + n
+	*(*uint32)(t.VM.at(t.tp + tpLimit)) = t.limit
+	if t.most = maxFrames; n > 0 {
+		t.most += 256
+	}
 }
 
 func (t *Thread) outOfMemory() {
