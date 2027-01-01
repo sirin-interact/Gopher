@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -702,9 +703,17 @@ func randomFarmland(l *level, p pos, s state) {
 	case wet > 0:
 		l.turn(p, s, t.With(s, block.Moisture, wet-1), Dries, p)
 	case !t.In(l.get(block.Next(p, geom.Up)), l.b.tags.KeepsFarmland):
-		l.turn(p, s, l.kind(s).into, Fades, p)
-		l.raise(p, s)
+		l.crumbles(p, s)
 	}
+}
+
+// crumbles turns farmland or a path into dirt.
+func (l *level) crumbles(p pos, s state) {
+	to := l.kind(s).into
+	if l.turn(p, s, to, Fades, p) {
+		l.noiseAt(noise.BlockChange, p, nil, to)
+	}
+	l.raise(p, s)
 }
 
 // raise puts those onto a block who stood on the lower one that was there.
@@ -720,8 +729,7 @@ func (l *level) raise(p pos, was state) {
 
 func tickSoil(l *level, p pos, s state) {
 	if !farmlandStands(l, p, s) {
-		l.turn(p, s, l.kind(s).into, Fades, p)
-		l.raise(p, s)
+		l.crumbles(p, s)
 	}
 }
 
@@ -740,7 +748,9 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	}
 	to := l.kind(s).into
 	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
-		l.set(p, to, notify)
+		if l.set(p, to, notify) {
+			l.noiseAt(noise.BlockChange, p, e, to)
+		}
 		l.raise(p, s)
 	}
 }
@@ -1073,10 +1083,12 @@ func randomEggs(l *level, p pos, s state) {
 	if hatch < 2 {
 		l.sound(p, l.b.sounds.TurtleCrack, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
 		l.set(p, t.With(s, block.Hatch, hatch+1), 0)
+		l.noiseAt(noise.BlockChange, p, nil, s)
 		return
 	}
 	l.sound(p, l.b.sounds.EggHatch, 0.7, 0.9+l.b.rand.Float32()*0.2, 0)
 	l.remove(p, notify)
+	l.noiseAt(noise.BlockDestroy, p, nil, s)
 	for i := range t.Get(s, block.Eggs) {
 		l.b.env.Beings.Hatch(l.Level, "minecraft:turtle", geom.Vec3{X: float64(p.X) + 0.3 + float64(i)*0.2, Y: float64(p.Y), Z: float64(p.Z) + 0.3}, "EGG")
 	}

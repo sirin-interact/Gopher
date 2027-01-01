@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -115,7 +116,9 @@ func storedBook(l *level, p pos, s state, slot int) {
 		next = l.b.table.Put(next, block.Slot0+block.Property(i), !empty(d.Inventory.Get(i)))
 	}
 	if next != s {
-		l.set(p, next, notify)
+		if d := l.b.deed; l.set(p, next, notify) && (d.by == nil || d.at != p) {
+			l.noiseAt(noise.BlockChange, p, nil, next)
+		}
 	} else {
 		l.measured(p, l.b.table.Block(s))
 	}

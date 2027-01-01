@@ -3,6 +3,7 @@ package blocks
 import (
 	"math/rand/v2"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -304,14 +305,15 @@ func runVent(l *level, p pos, s state, e *world.BlockEntity) {
 	case block.VentDormant, block.VentErupting:
 		rest, work := geyserTimes(p, depth)
 		if v.left--; v.left == 0 {
-			next := block.VentErupting
+			next, what := block.VentErupting, noise.BlockActivate
 			if v.left = work; kind == block.VentErupting {
-				next, v.left = block.VentDormant, rest
+				next, what, v.left = block.VentDormant, noise.BlockDeactivate, rest
 			} else {
 				l.sound(block.Far(p, geom.Up, depth), l.b.sounds.GeyserErupts, 1, 1, 0)
 			}
 			s, kind = t.With(s, block.Vent, next), next
 			l.set(p, s, notify)
+			l.noiseAt(what, p, nil, s)
 		} else if v.left < 0 {
 			v.left = rest
 		}
