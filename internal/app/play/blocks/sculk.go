@@ -391,8 +391,11 @@ func removedSensor(l *level, p pos, s state, _ bool) {
 
 // steppedSensor hears everybody who stands on it, also those who sneak.
 func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
+	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
+		return
+	}
 	what := l.b.noises[noise.Step]
-	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || what == registry.None || !l.b.env.Beings.Describe(e).Noisy {
+	if what == registry.None || !l.b.env.Beings.Describe(e).Noisy {
 		return
 	}
 	d, ok := l.dataAt(p).(*sculk)
@@ -488,8 +491,12 @@ func (l *level) answer(p pos, s state, e *world.BlockEntity) {
 func dugShrieker(l *level, p pos, s state, broken *Broken, _ Player) { l.answer(p, s, broken.Entity) }
 
 func steppedShrieker(l *level, p pos, s state, e *entity.Entity) {
+	who := l.Ents.ByID(l.b.env.Beings.PlayerBehind(e))
+	if who == nil || !l.b.env.Listener.Triggering(who, l.place(p, s)) || l.get(p) != s {
+		return
+	}
 	if d, ok := l.dataAt(p).(*sculk); ok {
-		l.shriek(p, s, d, l.Ents.ByID(l.b.env.Beings.PlayerBehind(e)))
+		l.shriek(p, s, d, who)
 	}
 }
 

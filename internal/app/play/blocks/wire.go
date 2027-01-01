@@ -333,7 +333,6 @@ func placedString(l *level, p pos, s, old state, _ bool) {
 }
 
 func removedString(l *level, p pos, s state, moved bool) {
-	delete(l.treaders, p)
 	if !moved {
 		l.tug(p, l.b.table.Put(s, block.Powered, true))
 	}
@@ -361,17 +360,19 @@ func (l *level) tug(p pos, s state) {
 
 func tickString(l *level, p pos, s state) {
 	if l.b.table.Is(s, block.Powered) {
-		l.stepString(p, s)
+		l.pressString(p, s, l.loadOn(p, s, l.stringArea(p, s), true, false, false) > 0)
 	}
 }
 
+// insideString asks about somebody who touches a string between hooks. Any other string is of no use, so nobody asks.
 func insideString(l *level, p pos, s state, e being) {
-	if !l.b.table.Is(s, block.Powered) {
-		delete(l.treaders, p)
-		l.stepString(p, s)
+	t := l.b.table
+	if t.Is(s, block.Powered) || !entity.Overlap(block.Placed(l.stringArea(p, s), p), e.Body.Box()) || !l.b.env.Beings.Describe(e).Weighs {
 		return
 	}
-	l.treads(p, s, l.stringArea(p, s), true, e)
+	if !t.Is(s, block.Attached) || l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
+		l.pressString(p, s, true)
+	}
 }
 
 // stringArea is where a string feels somebody. A tied one lies lower than a loose one.
@@ -380,14 +381,6 @@ func (l *level) stringArea(p pos, s state) geom.AABB {
 		return drawn[0]
 	}
 	return plateArea
-}
-
-func (l *level) stepString(p pos, s state) {
-	on := l.loadOn(p, s, l.stringArea(p, s), true) > 0
-	if l.get(p) != s { // a listener has changed it
-		return
-	}
-	l.pressString(p, s, on)
 }
 
 const graze = 1e-5
@@ -404,7 +397,7 @@ func (l *level) pluck(p pos, e being, from, to geom.Vec3) {
 		return
 	}
 	at := l.place(p, s)
-	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && hears.Triggering(e, at) && l.get(p) == s {
+	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && (!l.b.table.Is(s, block.Attached) || hears.Triggering(e, at)) && l.get(p) == s {
 		l.pressString(p, s, true)
 	}
 }

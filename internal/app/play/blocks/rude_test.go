@@ -671,9 +671,15 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 			s.l.ensureEntity(at, s.l.get(at))
 			tickBrushable(s.l, at, s.l.get(at))
 		}},
-		"string that an arrow flies through": {"tripwire", "Triggering", func(s *scene, _ *builder, _ *rude) {
+		"string that an arrow flies through": {"tripwire[attached=true]", "Triggering", func(s *scene, _ *builder, _ *rude) {
 			arrow := s.crowd.add("arrow", geom.Vec3{X: float64(at.X) + 3, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5})
 			s.b.Through(s.l.Level, arrow, geom.Vec3{X: float64(at.X) - 2, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5}, arrow.Body.Pos)
+		}},
+		"ore that somebody lights": {"redstone_ore", "Touching", func(s *scene, _ *builder, _ *rude) {
+			s.b.Step(s.l.Level, at, s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 4, Z: 0.5}))
+		}},
+		"leaf that an arrow hits": {"big_dripleaf", "Touching", func(s *scene, _ *builder, _ *rude) {
+			struckDripleaf(s.l, at, s.l.get(at), s.crowd.add("arrow", geom.Vec3{X: 0.5, Y: 4, Z: 0.5}), geom.Up, geom.Vec3{})
 		}},
 		"torch in a bucket of water": {"torch", "Wrecking", func(s *scene, p *builder, _ *rude) { s.l.pourInto(at, s.state("water"), 0, p, nil) }},
 		"button":                     {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},

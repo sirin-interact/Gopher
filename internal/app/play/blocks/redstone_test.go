@@ -433,7 +433,7 @@ func TestTripwireHooksDoNotComeBack(t *testing.T) {
 func TestStringsStayAwayWhenAListenerTakesThem(t *testing.T) {
 	s, x := rudely(t, usualVersion(t))
 	at := p3(1, 1, 1)
-	s.put(at, "tripwire[powered=false]")
+	s.put(at, "tripwire[attached=true]")
 	cow := s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 1.5})
 	asked := false
 	x.do = func(what string, p Place, _ *entity.Entity) {

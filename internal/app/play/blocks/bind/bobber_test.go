@@ -37,9 +37,9 @@ func TestWhatBobbersDoToBlocks(t *testing.T) {
 		}
 		for name, presses := range map[string]bool{
 			"oak_pressure_plate": true, "stone_pressure_plate": false, "light_weighted_pressure_plate": true,
-			"heavy_weighted_pressure_plate": true, "tripwire": true, "nether_portal": false,
+			"heavy_weighted_pressure_plate": true, "tripwire[attached=true]": true, "nether_portal": false,
 		} {
-			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+			if kind, _, _ := strings.Cut(name, "["); d.ID("minecraft:block", key.MC(kind)) == registry.None {
 				continue
 			}
 			for _, refused = range []bool{true, false} {

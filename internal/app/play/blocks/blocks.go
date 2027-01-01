@@ -584,7 +584,6 @@ func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
 	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
-	maps.DeleteFunc(lvl.treaders, func(p pos, _ []entity.ID) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))
 	for at := range c.Entities {
 		places = append(places, at)
