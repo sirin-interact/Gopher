@@ -1,6 +1,9 @@
 package feature
 
 import (
+	"encoding/json"
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -33,6 +36,18 @@ type (
 	}
 	// newGround is other ground around the trunk, in round patches around each of its lowest blocks.
 	newGround struct{ of provider }
+	// paleMoss lies on the ground below a tree and hangs from its logs and leaves.
+	paleMoss struct {
+		ground, trunk, leaves float32
+		patch                 Feature
+		hangs, tip            State
+	}
+	// heart takes the place of a log that has logs on all its sides.
+	heart struct {
+		chance float32
+		state  State
+		logs   *Set
+	}
 	// hanging is something at some leaves, such as the young mangroves below them. It keeps its distance from others of its kind.
 	hanging struct {
 		sideways
@@ -108,6 +123,15 @@ func (b *Book) decorator(raw []byte, of *object) decorator {
 			}
 		}
 		d = m
+	case "pale_moss":
+		m := &paleMoss{ground: float32(o.number("ground_probability")), trunk: float32(o.number("trunk_probability")), leaves: float32(o.number("leaves_probability"))}
+		m.hangs, m.tip = state("minecraft:pale_hanging_moss[tip=false]"), state("minecraft:pale_hanging_moss[tip=true]")
+		var err error
+		m.patch, err = b.Feature(json.RawMessage(`"minecraft:pale_moss_patch"`))
+		o.fail(err)
+		d = m
+	case "creaking_heart":
+		d = &heart{float32(o.number("probability")), state("minecraft:creaking_heart[axis=y,creaking_heart_state=dormant,natural=true]"), b.Tag("minecraft:logs")}
 	case "attached_to_logs":
 		d = b.beside(o)
 	case "attached_to_leaves":
@@ -370,4 +394,64 @@ func (d *hanging) open(a *Area, p, s [3]int32) bool {
 		}
 	}
 	return true
+}
+
+func (d *paleMoss) dress(_ *tree, a *Area, r random.Source) {
+	g := &a.grown
+	logs := slices.Clone(a.inOrder(g.logs)) // the patch has an order of its own
+	if len(logs) == 0 {
+		return
+	}
+	leaves := slices.Clone(a.inOrder(g.leaves))
+	mixed := slices.Clone(logs)
+	random.Shuffle(r, mixed)
+	low := mixed[0]
+	for _, p := range mixed {
+		if p[1] < low[1] {
+			low = p
+		}
+	}
+	if r.Float() < d.ground {
+		d.patch.Place(a, r, low[0], low[1]+1, low[2])
+	}
+	for _, p := range logs {
+		if r.Float() < d.trunk {
+			d.hang(a, r, p[0], p[1]-1, p[2])
+		}
+	}
+	for _, p := range leaves {
+		if r.Float() < d.leaves {
+			d.hang(a, r, p[0], p[1]-1, p[2])
+		}
+	}
+}
+
+func (d *paleMoss) hang(a *Area, r random.Source, x, y, z int32) {
+	if !a.IsAir(a.Get(x, y, z)) {
+		return
+	}
+	for a.IsAir(a.Get(x, y-1, z)) && r.Float() >= 0.5 {
+		a.Set(x, y, z, d.hangs)
+		y--
+	}
+	a.Set(x, y, z, d.tip)
+}
+
+func (d *heart) dress(_ *tree, a *Area, r random.Source) {
+	g := &a.grown
+	if len(g.logs) == 0 || r.Float() >= d.chance {
+		return
+	}
+	l := a.inOrder(g.logs)
+	random.Shuffle(r, l)
+search:
+	for _, p := range l {
+		for _, s := range allSides {
+			if !d.logs.Has(a.Get(p[0]+s[0], p[1]+s[1], p[2]+s[2])) {
+				continue search
+			}
+		}
+		a.Set(p[0], p[1], p[2], d.state)
+		return
+	}
 }

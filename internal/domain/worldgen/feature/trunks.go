@@ -257,15 +257,15 @@ func (s *mangroveTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z 
 	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + height, z: z})
 }
 
-// poplarSides are the six sides in the order in which they are shuffled.
-var poplarSides = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
+// allSides are the six sides in the order in which poplars shuffle them.
+var allSides = [6][3]int32{{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
 
 func (s *poplarTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int32) {
 	t.dirt(a, r, x, y-1, z)
 	low := height - 1 - s.above
 	for h := range height {
 		t.log(a, r, x, y+h, z)
-		sides := poplarSides
+		sides := allSides
 		random.Shuffle(r, sides[:])
 		if h != low {
 			continue
@@ -280,7 +280,7 @@ func (s *poplarTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z in
 	}
 	logs, trunk := len(a.grown.logs), len(a.grown.trunk)
 	if middle := low + a.grown.crown - 3; a.grown.wide > 5 {
-		for _, d := range poplarSides[2:] {
+		for _, d := range allSides[2:] {
 			for k := range a.grown.wide - 5 {
 				t.logAlong(a, r, axisOf(d), x+d[0]*(k+1), y+middle, z+d[2]*(k+1))
 			}

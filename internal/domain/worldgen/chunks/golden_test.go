@@ -108,6 +108,9 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 				continue
 			}
 			k := "want " + name(w) + " got " + name(g)
+			if os.Getenv("ALL") != "" {
+				fmt.Println("AT", at, k)
+			}
 			if d.kinds[k]++; d.kinds[k] == 1 {
 				d.first[k] = at
 			}
