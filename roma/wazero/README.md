@@ -6,6 +6,7 @@ This is a part of [wazero](https://github.com/tetratelabs/wazero) v1.12.0, which
 - Code does not check whether accesses to the memory are inside of it and aligned. Roma reserves the whole range that a base and an offset can reach.
 - The base of the memory is loaded once in each function, as the memory of Roma never moves.
 - An address of 64 bits is one of the process itself, not of the memory.
+- The context of CompileModule can have a function that gets the machine code.
 - Calls through the function table do not check the index and the type.
 
 So only run WebAssembly that Roma has made.

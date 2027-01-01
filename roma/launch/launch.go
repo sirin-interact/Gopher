@@ -266,6 +266,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		default:
 		}
 	}
+	if p := os.Getenv("ROMA_CODE"); p != "" { // the machine code, to look up addresses from a crash
+		if f, err := os.Create(fmt.Sprintf("%s.%d", p, os.Getpid())); err == nil {
+			c.CodeMap = func(line string) { f.WriteString(line) }
+		}
+	}
 	m, err := vm.New(c.Options)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)

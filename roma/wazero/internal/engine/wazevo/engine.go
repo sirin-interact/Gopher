@@ -394,7 +394,10 @@ func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listene
 
 	if err = platform.MprotectCodeSegment(executable); err != nil {
 		return nil, err
+	}	if f, ok := ctx.Value(experimental.CodeKey{}).(func(code []byte)); ok {
+		f(executable)
 	}
+
 	cm.sharedFunctions = e.sharedFunctions
 	e.setFinalizer(cm.executables, executablesFinalizer)
 	return cm, nil

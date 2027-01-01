@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -495,10 +493,13 @@ func (j *jit) compile(k job) (err error) {
 		return fmt.Errorf("too many compiled methods")
 	}
 	mod.Elem(slot, fn)
-	if d := os.Getenv("ROMA_DUMP"); d != "" && strings.Contains(m.String(), d) {
-		os.WriteFile(os.Getenv("HOME")+"/roma/dump.wasm", mod.Bytes(), 0o644)
+	ctx := j.ctx
+	if out := j.vm.Options.CodeMap; out != nil {
+		ctx = context.WithValue(ctx, experimental.CodeKey{}, func(code []byte) {
+			out(fmt.Sprintf("%x %x %s %d %x\n", uintptr(unsafe.Pointer(&code[0])), len(code), m, k.osr, code))
+		})
 	}
-	if err := j.load(mod); err != nil {
+	if err := j.load(ctx, mod); err != nil {
 		return err
 	}
 	j.Compiled.Add(1)
@@ -534,8 +535,8 @@ func (j *jit) signatures() []hostFunc {
 	return j.sigs
 }
 
-func (j *jit) load(mod *w.Module) error {
-	_, err := j.runtime.InstantiateWithConfig(j.ctx, mod.Bytes(), wazero.NewModuleConfig().WithName(fmt.Sprintf("m%d", j.modules.Add(1))).WithStartFunctions())
+func (j *jit) load(ctx context.Context, mod *w.Module) error {
+	_, err := j.runtime.InstantiateWithConfig(ctx, mod.Bytes(), wazero.NewModuleConfig().WithName(fmt.Sprintf("m%d", j.modules.Add(1))).WithStartFunctions())
 	return err
 }
 

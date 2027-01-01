@@ -22,12 +22,13 @@ type Options struct {
 	MaxHeap    int64
 	Stdout     io.Writer
 	Stderr     io.Writer
-	Stress     bool           // collect all the time
-	Exit       func(code int) // what System.exit does at the end
-	Interpret  bool           // never compile
-	Eager      bool           // compile nearly everything, for tests
-	Count      bool           // what compiled code asks Go for, see Counts
-	CodeCache  string         // a folder for machine code, "" for none
+	Stress     bool              // collect all the time
+	Exit       func(code int)    // what System.exit does at the end
+	Interpret  bool              // never compile
+	Eager      bool              // compile nearly everything, for tests
+	CodeMap    func(line string) // gets the address, the size, the name and the bytes of everything that is compiled
+	Count      bool              // what compiled code asks Go for, see Counts
+	CodeCache  string            // a folder for machine code, "" for none
 }
 
 // VM is one Java virtual machine.
