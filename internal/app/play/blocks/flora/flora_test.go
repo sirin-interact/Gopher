@@ -45,6 +45,14 @@ var made = map[string]string{
 	"data/minecraft/worldgen/configured_feature/spruce.json": `{"type":"minecraft:tree","config":{"trunk_provider":{"type":"x","state":{"Name":"minecraft:oak_log"}},
 		"foliage_provider":{"type":"x","state":{"Name":"minecraft:oak_leaves"}},"trunk_placer":{"type":"minecraft:giant_trunk_placer","base_height":13,"height_rand_b":14},
 		"foliage_placer":{"type":"minecraft:mega_pine_foliage_placer","crown_height":{"min_inclusive":3,"max_inclusive":7},"radius":0,"offset":0}}}`,
+	"data/minecraft/worldgen/feature/fancy_oak.json": `{"type":"minecraft:tree","trunk_provider":{"id":"minecraft:oak_log"},"foliage_provider":{"id":"minecraft:oak_leaves"},
+		"trunk_placer":{"type":"minecraft:fancy_trunk_placer","base_height":3,"height_rand_a":11},"ignore_vines":true,
+		"foliage_placer":{"type":"minecraft:fancy_foliage_placer","height":4,"offset":4,"radius":2},
+		"minimum_size":{"type":"minecraft:two_layers_feature_size","limit":0,"upper_size":0,"min_clipped_height":4}}`,
+	"data/minecraft/worldgen/feature/dark_oak.json": `{"type":"minecraft:tree","trunk_provider":{"id":"minecraft:oak_log"},"foliage_provider":{"id":"minecraft:oak_leaves"},
+		"trunk_placer":{"type":"minecraft:dark_oak_trunk_placer","base_height":6,"height_rand_a":2,"height_rand_b":1},"ignore_vines":true,
+		"foliage_placer":{"type":"minecraft:dark_oak_foliage_placer","offset":0,"radius":0},
+		"minimum_size":{"type":"minecraft:three_layers_feature_size","upper_size":2}}`,
 	"data/minecraft/worldgen/feature/broken.json": `{"type":`,
 	"data/minecraft/worldgen/feature/oak_bees_005.json": `{"type":"minecraft:tree","trunk_provider":{"id":"minecraft:oak_log"},"foliage_provider":{"id":"minecraft:oak_leaves"},
 		"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":4,"height_rand_a":2},"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},
@@ -125,10 +133,9 @@ func TestTreesOfTheTestVersion(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	stone, _ := table.Find("minecraft:stone")
-	for _, name := range []key.Key{"minecraft:oak", "minecraft:broken", "minecraft:missing"} {
-		if _, ok := f.Grow(level(stone, 0), name, geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); ok {
-			t.Errorf("%s grows on stone", name)
+	for _, name := range []key.Key{"minecraft:broken", "minecraft:missing"} {
+		if _, ok := f.Grow(level(soil, 0), name, geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); ok {
+			t.Errorf("%s grows", name)
 		}
 	}
 }

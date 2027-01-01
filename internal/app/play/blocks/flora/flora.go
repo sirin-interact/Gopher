@@ -23,9 +23,9 @@ type Flora struct {
 	mu     sync.Mutex         // new land grows its trees on any goroutine
 	plants map[key.Key]*plant // nil entries cannot grow
 	open   block.Set          // what trees grow through
-	soil   block.Set
-	stays  block.Set // soil that trunks do not turn into dirt
-	litter block.Set // soil that becomes podzol around large spruces
+	wooden block.Set          // logs, which do not stop trees
+	stays  block.Set          // soil that trunks do not turn into dirt
+	litter block.Set          // soil that becomes podzol around large spruces
 	dirt   registry.State
 	warped block.Set // where twisting vines begin
 
@@ -46,6 +46,8 @@ type plant struct {
 	square       bool
 	trim         []trimming
 	stilts       *stilts // nil when the trunk stands on the ground
+	room         space
+	through      block.Set // what else the trunk may replace
 }
 
 type placer struct {
@@ -68,20 +70,15 @@ func New(table *block.Table) *Flora {
 	if f.open, ok = table.Tag("minecraft:replaceable_by_trees"); !ok {
 		f.open = table.NewSet()
 	}
-	for _, tag := range []key.Key{"minecraft:leaves", "minecraft:air", "minecraft:saplings"} {
+	for _, tag := range []key.Key{"minecraft:leaves", "minecraft:air"} {
 		more, _ := table.Tag(tag)
 		for i := range f.open {
 			f.open[i] |= more[i]
 		}
 	}
 	earth, _ := table.Tag("minecraft:dirt")
-	tilled, green := f.setOf("farmland"), f.setOf([]any{"grass_block", "mycelium"})
-	if f.soil, ok = table.Tag("minecraft:supports_vegetation"); !ok {
-		f.soil = table.NewSet()
-		for i := range f.soil {
-			f.soil[i] = earth[i] | tilled[i]
-		}
-	}
+	green := f.setOf([]any{"grass_block", "mycelium"})
+	f.wooden, _ = table.Tag("minecraft:logs")
 	if f.stays, ok = table.Tag("minecraft:cannot_replace_below_tree_trunk"); !ok {
 		f.stays = table.NewSet()
 		for i := range f.stays {
@@ -196,6 +193,12 @@ func (f *Flora) read(feature key.Key) *plant {
 	var whole node
 	if json.Unmarshal(doc, &whole) == nil {
 		p.trim, p.stilts = f.trimmings(whole), f.stiltsOf(whole["root_placer"])
+		p.room = spaceOf(whole)
+		_, trunk := about(whole["trunk_placer"])
+		p.through = f.setOf(trunk["can_grow_through"])
+	}
+	if p.through == nil {
+		p.through = f.table.NewSet()
 	}
 	if len(p.log) == 0 || len(p.leaf) == 0 {
 		return nil
