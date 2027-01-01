@@ -162,9 +162,9 @@ func TestPluginsSendThingsToOtherPortals(t *testing.T) {
 		r.gate(4, 5, 4)
 		nether := r.landNamed(theNether).level
 		enters := func(mayBuild bool) *entity.Entity {
+			r.do(func() { create = mayBuild }) // before the pig is there, which may enter by itself
 			pig := r.put("minecraft:pig", geom.Vec3{X: 5, Y: 5, Z: 4.5})
 			r.do(func() {
-				create = mayBuild
 				at := blocks.Place{Level: r.main().level, Pos: geom.BlockPos{X: 4, Y: 5, Z: 4}}
 				at.State, _ = at.Level.Blocks.Get(at.Pos)
 				(others{r.Game}).InPortal(pig, at)
