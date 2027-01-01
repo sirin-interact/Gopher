@@ -48,7 +48,7 @@ var (
 	diodeLike  = behavior{place: placeDiode, stands: onRigid, needs: below, update: updateDiode, placed: placedDiode, removed: removedDiode, power: repeaterPower, strong: repeaterPower}
 	pistonLike = behavior{place: placeTowardAny, placed: placedPiston, update: updatePiston, event: eventPiston, traits: pistonBase}
 	copper     = behavior{random: randomCopper, idle: idleCopper}
-	infested   = behavior{dug: dugInfested, blown: blownInfested}
+	infested   = behavior{dug: dugInfested, blown: blownInfested, wrecked: blownInfested}
 
 	chestLike = behavior{place: placeChest, shape: shapeChest, event: silentEvent, tick: tickChest, traits: chest}
 	oven      = behavior{place: placeToward, run: runMachine}
