@@ -61,7 +61,7 @@ func newDrowned(x *shoreline) *species {
 		huntsAny(3, 5, &x.golems, nil), hunts(3, "Axolotl", nil),
 		huntsAny(5, 10, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool { return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) }),
 	}, []goal{drownedThrows(1), swipes(2, drownedCloses, strikePause), drownedSeeksWater(3), drownedSurfaces(6), strolls(7, 1, drownedRests), battersAtOnce(1)})
-	k.gills, k.burns, k.act = true, true, drownedLives
+	k.gills, k.burns, k.hit, k.act = true, true, kindles, drownedLives
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
 	k.nature = func() nature { return &drownedLife{Turning: newTurning(false, "FrostbiteConversionTime")} }
 	k.hooks = hooks{
