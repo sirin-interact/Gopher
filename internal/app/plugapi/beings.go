@@ -40,8 +40,11 @@ var damageCauses = map[key.Key]string{
 
 const vanillaPrefix = len("minecraft:")
 
-// namesFires is the protocol from which on Paper names the fire that hurts somebody.
-const namesFires = 779
+// Protocols from which on Paper does so.
+const (
+	callsContact = 776 // what hot floors and campfires do
+	namesFires   = 777 // that hurt somebody
+)
 
 // mannerCauses has those that the type of damage does not tell.
 var mannerCauses = map[entities.Manner]string{entities.Swept: "ENTITY_SWEEP_ATTACK", entities.Poisoned: "POISON", entities.Melted: "MELTING"}
@@ -55,6 +58,9 @@ func (a *API) causeOf(s *entities.Source) string {
 		cause := damageCauses[name[vanillaPrefix:]]
 		if cause == "BLOCK_EXPLOSION" && s.Direct != nil {
 			return "ENTITY_EXPLOSION"
+		}
+		if (cause == "HOT_FLOOR" || cause == "CAMPFIRE") && a.data.Version.Protocol >= callsContact {
+			return "CONTACT"
 		}
 		if cause != "" {
 			return cause

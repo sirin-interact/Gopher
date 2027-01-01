@@ -76,6 +76,9 @@ func TestNamesInEveryVersion(t *testing.T) {
 			if cause == customDamage && name != "minecraft:generic" {
 				t.Errorf("damage by %s has no cause", name)
 			}
+			if contact := cause == "CONTACT"; (name == "minecraft:hot_floor" || name == "minecraft:campfire") && contact != (d.Version.Protocol >= callsContact) {
+				t.Errorf("damage by %s has the cause %s", name, cause)
+			}
 		}
 	})
 }
