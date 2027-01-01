@@ -44,6 +44,9 @@ type standard struct {
 	Files                  []string
 }
 
+// alone reports whether the sample has one kind of feature only: in large squares in a few biomes, or, where that shows little of it, in every biome that has it.
+func (s standard) alone() bool { return s.Group == "kinds" || s.Group == "wide" }
+
 // standards reads the list of them, by the names of their tests.
 func standards(tb testing.TB, v string) map[string][]standard {
 	tb.Helper()
@@ -105,7 +108,7 @@ func compareStandard(t *testing.T, v string, l []standard) {
 		}
 		for _, f := range s.Files {
 			if s.Group == "starts" {
-				compareSquare(t, m, lines(filepath.Join(where, f)), &all)
+				standardStarts(t, m, lines(filepath.Join(where, f)), &all)
 				continue
 			}
 			if s.Group == "ground" {
@@ -145,8 +148,8 @@ func compareStandard(t *testing.T, v string, l []standard) {
 	all.report(t, n)
 }
 
-// compareSquare looks at every structure that begins in a square of 64 by 64 chunks, piece by piece. Wrong ones count as things.
-func compareSquare(t *testing.T, m *chunks.Maker, game []string, all *differences) {
+// standardStarts looks at every structure that begins in a square of 64 by 64 chunks, piece by piece. Wrong ones count as things.
+func standardStarts(t *testing.T, m *chunks.Maker, game []string, all *differences) {
 	t.Helper()
 	type place struct {
 		x, z int32
@@ -250,7 +253,7 @@ type worldOf struct {
 func standardWorld(t *testing.T, v string, s standard) (*chunks.Generator, map[string]string) {
 	t.Helper()
 	k := worldOf{v, s.Group, "", s.Dimension, s.Seed}
-	if s.Group == "kinds" {
+	if s.alone() {
 		k.name = s.Name
 	}
 	once, _ := standardWorlds.LoadOrStore(k, sync.OnceValues(func() (*openWorld, error) { return openStandard(t, v, s) }))
@@ -258,7 +261,7 @@ func standardWorld(t *testing.T, v string, s standard) (*chunks.Generator, map[s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Group == "kinds" {
+	if s.alone() {
 		standardWorlds.Delete(k) // nobody else needs it
 	}
 	return w.g, w.without
@@ -283,7 +286,7 @@ func openStandard(t *testing.T, v string, s standard) (w *openWorld, err error) 
 		}
 		for _, f := range cannot.placed {
 			left.names = append(left.names, f.id)
-			if f.dimension[s.Dimension] && (s.Group == "all" || s.Group == "whole" || s.Group == "kinds" && s.Name == f.kind) {
+			if f.dimension[s.Dimension] && (s.Group == "all" || s.Group == "whole" || s.alone() && s.Name == f.kind) {
 				w.without[f.id] = f.why
 			}
 		}
