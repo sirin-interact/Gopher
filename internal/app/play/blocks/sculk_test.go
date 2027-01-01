@@ -330,6 +330,10 @@ func TestSensorsFeelFeet(t *testing.T) {
 		steps := func(at pos) int {
 			cow := s.crowd.add("cow", geom.Vec3{X: float64(at.X) + 0.5, Y: 1.5, Z: float64(at.Z) + 0.5})
 			steppedSensor(s.l, at, s.l.get(at), cow)
+			if n := s.power(at); n != 0 {
+				t.Errorf("the power is %d at once", n)
+			}
+			s.run(2)
 			return s.power(at)
 		}
 		s.crowd.sneaks = true
@@ -352,6 +356,31 @@ func TestSensorsFeelFeet(t *testing.T) {
 		s.put(p3(0, 1, 4), "sculk_sensor")
 		if n := steps(p3(0, 1, 4)); n != 0 {
 			t.Errorf("under a spectator the power is %d", n)
+		}
+	})
+}
+
+// Measured with somebody who stands on a sensor: what sounds in every tick does not keep it from hearing.
+func TestSensorsHearWhatNeverStops(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for name, every := range map[string]int{"sculk_sensor": 41, "calibrated_sculk_sensor": 21} {
+			s := sculkScene(t, d)
+			at := p3(0, 1, 0)
+			s.put(at, name)
+			cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5})
+			var active []int
+			for n, was := 0, false; n < every*2+8; n++ {
+				s.b.Step(s.l.Level, at, cow)
+				s.run(1)
+				is := s.b.table.Get(s.l.get(at), block.Phase) == block.PhaseActive
+				if is && !was {
+					active = append(active, n)
+				}
+				was = is
+			}
+			if len(active) != 3 || active[1]-active[0] != every || active[2]-active[1] != every {
+				t.Errorf("%s is active from the ticks %v, want it every %d", name, active, every)
+			}
 		}
 	})
 }
