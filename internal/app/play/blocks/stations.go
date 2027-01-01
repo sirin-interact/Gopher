@@ -433,34 +433,40 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if !l.completes(s, l.get(other)) {
 		return refused
 	}
-	head, foot := p, other
+	head := p
 	if l.b.table.Get(s, block.Part) == block.Foot {
-		head, foot = other, p
+		head = other
 	}
 	l.waves(c)
 	if !l.bedRule(s, head).bursts {
 		c.By.Sleep(head)
 		return done
 	}
-	l.remove(foot, rigid)
-	l.burst(head)
+	if l.b.env.Listener.Bursting(c.By, l.place(head, l.get(head)), true) && l.get(p) == s && l.completes(s, l.get(other)) {
+		l.burst(head) // the foot falls apart by itself
+	}
 	return done
 }
 
 // useStrawBed is only for sleeping. Where nobody can, the bed falls apart without a bang.
 func useStrawBed(l *level, p pos, s state, c *Click) result {
 	other := block.Next(p, l.otherHalf(s))
-	head := p
+	head, foot := p, other
 	if l.b.table.Get(s, block.Part) == block.Foot {
-		head = other
+		head, foot = other, p
 	}
-	if l.completes(s, l.get(other)) && l.bedRule(s, head).bursts {
+	if !l.completes(s, l.get(other)) || !l.bedRule(s, head).bursts {
+		return useBed(l, p, s, c)
+	}
+	l.waves(c)
+	if l.b.env.Listener.Bursting(c.By, l.place(head, l.get(head)), false) && l.get(p) == s && l.completes(s, l.get(other)) {
+		pieces := l.get(foot)
 		l.remove(other, rigid)
 		l.remove(p, notify)
+		l.happen(foot, "PARTICLES_DESTROY_BLOCK", int32(pieces), 0)
 		l.sound(p, l.b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
-		return done
 	}
-	return useBed(l, p, s, c)
+	return done
 }
 
 // burst lets a block explode that a player cannot use in this dimension. Nobody is to blame for that.

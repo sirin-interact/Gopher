@@ -18,7 +18,7 @@ type frail struct {
 	told []string
 }
 
-func (f *frail) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (f *frail) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	if unfeeling(e) {
 		return true
 	}

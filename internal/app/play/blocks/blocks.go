@@ -148,8 +148,8 @@ type Beings interface {
 	// Hurt takes the name of a damage type. by is nil when no being is to blame.
 	// by is who is to blame, direct what has hit. Both may be nil.
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
-	// Blow is Hurt by an explosion. It reports whether the explosion may push e.
-	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool
+	// Blow is Hurt by an explosion. It reports whether the explosion may push e. from is where a block burst, or nil.
+	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool
 	// Scald is what the lava in a block does to whoever gets into it.
 	Scald(e *entity.Entity, block geom.BlockPos)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.

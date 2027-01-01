@@ -212,6 +212,7 @@ func (x *rude) Ejecting(at Place, p Player, _ key.Key, _ *[]item.Stack) bool {
 func (x *rude) Displaying(at Place, _ *item.Stack) bool  { return x.hears("Displaying", at, nil) }
 func (x *rude) Entering(e *entity.Entity, at Place) bool { return x.hears("Entering", at, e) }
 func (x *rude) Crossing(e *entity.Entity, at Place) bool { return x.hears("Crossing", at, e) }
+func (x *rude) Bursting(p Player, at Place, _ bool) bool { return x.player("Bursting", at, p) }
 func (x *rude) Turning(at Place, p Player, _ int) bool   { return x.player("Turning", at, p) }
 
 // company is a crowd whose beings the same listener hears of. lost is told of everybody who gets something done to it and is not there any more.
@@ -270,7 +271,7 @@ func (c company) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	c.crowd.Hurt(e, damage, amount, by, direct)
 	c.on(c.scene.l.Level, "Hurt", block.At(e.Body.Pos), e)
 }
-func (c company) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (c company) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	c.Hurt(e, damage, amount, by, direct)
 	return true
 }
