@@ -273,7 +273,7 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 		b.Rot, b.HeadYaw = r, r.Yaw
 	}
 	b.OnGround, _ = c.Bool("OnGround")
-	e.Next, e.Age = *b, max(number(c, savedAge, 0), 0)
+	e.Next, e.Age, e.Friction = *b, max(number(c, savedAge, 0), 0), verdictIn(c, savedFriction)
 	tags, _ := c.List("Tags")
 	if tags != nil {
 		for _, t := range tags.Items {

@@ -302,13 +302,21 @@ func (x *Cart) paced(e *entity.Entity, v geom.Vec3) geom.Vec3 {
 
 func limitedTo(v, most float64) float64 { return min(max(v, -most), most) }
 
+// offRails returns the shares of its speed that a cart keeps on the ground and in the air.
+func (x *Cart) offRails(e *entity.Entity) (derailed, flying geom.Vec3) {
+	if e.Friction == entity.Never {
+		return geom.Vec3{X: 1, Y: 1, Z: 1}, geom.Vec3{X: 1, Y: 1, Z: 1}
+	}
+	if x.tuning != nil {
+		return x.tuning.derailed, x.tuning.flying
+	}
+	return geom.Vec3{X: groundDrag, Y: groundDrag, Z: groundDrag}, geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag}
+}
+
 // tumble moves a cart without a rail.
 func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64, dst *[]tick.Intent) bool {
 	b.Vel.X, b.Vel.Z = limitedTo(b.Vel.X, pace), limitedTo(b.Vel.Z, pace)
-	derailed, flying := geom.Vec3{X: groundDrag, Y: groundDrag, Z: groundDrag}, geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag}
-	if x.tuning != nil {
-		derailed, flying = x.tuning.derailed, x.tuning.flying
-	}
+	derailed, flying := x.offRails(e)
 	if b.OnGround {
 		b.Vel = overlay(b.Vel, derailed.X, derailed.Y, derailed.Z)
 	}
@@ -317,7 +325,7 @@ func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64,
 		x.scout(w, e, b, way)
 		w.space.Extra = x.boxes
 	}
-	traits := entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)}
+	traits := entity.Traits{Gravity: cartWeight, Drag: float32(e.Keeps(flyDrag))}
 	if x.glide == nil {
 		traits.By = e
 	}
@@ -474,7 +482,8 @@ func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, fall float64, w
 	if x.burner {
 		if flatSquare(x.Push) > boxMargin {
 			x.aim(geom.Vec3{X: b.Vel.X, Y: fall, Z: b.Vel.Z})
-			b.Vel = geom.Vec3{X: b.Vel.X*furnaceDrag + x.Push.X, Z: b.Vel.Z*furnaceDrag + x.Push.Z}
+			keeps := e.Keeps(furnaceDrag)
+			b.Vel = geom.Vec3{X: b.Vel.X*keeps + x.Push.X, Z: b.Vel.Z*keeps + x.Push.Z}
 			if wet {
 				b.Vel = times(b.Vel, wetPush)
 			}
@@ -482,6 +491,10 @@ func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, fall float64, w
 			drag = float64(float32(0.98)) * freeDrag
 		}
 	}
+	if e.Friction == entity.Never { // only its way is limited, not its speed
+		b.Vel, _ = limited(b.Vel)
+	}
+	drag = e.Keeps(drag)
 	b.Vel = geom.Vec3{X: b.Vel.X * drag, Z: b.Vel.Z * drag}
 	if wet {
 		b.Vel.X, b.Vel.Z = b.Vel.X*wetCartDrag, b.Vel.Z*wetCartDrag

@@ -2,9 +2,11 @@ package plugapi
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -16,7 +18,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if name == "alight" || name == "synced" || name == "wishes" { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -50,6 +52,39 @@ func TestFieldsOfTheGame(t *testing.T) {
 			t.Errorf("a hit right after another has the strength %v, %v", v, err)
 		}
 		r.wantErr("keys", core.EntitySetMeta(c.id, "keys", int32(1)), ErrUnsupported)
+	})
+}
+
+// TestPluginsOverruleTheGame asks for what plugins have said about friction and peaceful worlds.
+func TestPluginsOverruleTheGame(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		drop, err := core.WorldDropItem(r.here(4, 3, 4), item.Stack{Item: r.item("minecraft:stone"), Count: 1}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range []struct {
+			id    int32
+			field string
+			known bool
+		}{{cow, "friction", true}, {drop, "friction", true}, {c.id, "friction", true}, {cow, "inPeace", true}, {drop, "inPeace", false}, {c.id, "inPeace", false}} {
+			for _, said := range []int32{2, 1, 0} {
+				if err := core.EntitySetMeta(x.id, x.field, said); (err == nil) != x.known {
+					t.Errorf("%s of %d: %v", x.field, x.id, err)
+				}
+				if got, err := core.EntityMeta(x.id, x.field); err != nil || x.known && got != said {
+					t.Errorf("%s of %d is %v, %v, want %d", x.field, x.id, got, err, said)
+				}
+				if goes, err := core.EntityMeta(cow, "leavesPeace"); err != nil || x.field == "inPeace" && x.known && goes != truth(said == 2) {
+					t.Errorf("a cow with %d goes: %v, %v", said, goes, err)
+				}
+			}
+			r.wantErr(x.field, core.EntitySetMeta(x.id, x.field, int32(3)), ErrArgument)
+		}
+		r.wantErr("leavesPeace", core.EntitySetMeta(cow, "leavesPeace", int8(1)), ErrUnsupported)
 	})
 }
 

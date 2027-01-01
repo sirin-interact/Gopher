@@ -19,6 +19,7 @@ import gopher.live.entity.EntityKinds;
 import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
+import io.papermc.paper.entity.Frictional;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
@@ -59,6 +61,7 @@ import org.bukkit.entity.Tameable;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
+import org.bukkit.entity.minecart.RideableMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -736,6 +739,22 @@ final class EntityChecks {
         Matrix4f got = new Matrix4f().translation(parts.getTranslation()).rotate(parts.getLeftRotation())
                 .scale(parts.getScale()).rotate(parts.getRightRotation());
         holds(got.equals(new Matrix4f(wanted).m33(1), 1e-3f), wanted + " became " + got);
+    }
+
+    public static void pluginsOverruleTheGame() {
+        Zombie zombie = world().spawn(place(), Zombie.class);
+        same(List.of(TriState.NOT_SET, TriState.NOT_SET), List.of(zombie.getFrictionState(), zombie.getDespawnInPeacefulOverride()));
+        for (TriState state : TriState.values()) {
+            zombie.setDespawnInPeacefulOverride(state);
+            same(state, zombie.getDespawnInPeacefulOverride());
+            for (Frictional slides : List.of(zombie, world().dropItem(place(), new ItemStack(Material.STONE)), player("Alice"),
+                    world().spawn(place(), RideableMinecart.class))) {
+                slides.setFrictionState(state);
+                same(state, slides.getFrictionState());
+            }
+        }
+        ((HostEntity) zombie).field("leavesPeace", (byte) 1);
+        holds(zombie.shouldDespawnInPeaceful(), "the core decides");
     }
 
     public static void animalsHaveOwners() {

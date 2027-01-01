@@ -32,6 +32,8 @@ type Mob struct {
 	shaded   bool       // the sun does it no harm
 	Nature   nature     // what only its species has, such as *Sheep, or nil
 
+	InPeace entity.Verdict // whether it vanishes in peaceful worlds
+
 	Calm geom.Vec3 // its speed before the entities of this tick did anything, noted for those that somebody else moves
 
 	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
@@ -187,7 +189,7 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 }
 
 func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
+	if w.room.difficulty == peaceful && w.s.LeavesPeace(e) {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
 	}
 	if m.kind == nil {

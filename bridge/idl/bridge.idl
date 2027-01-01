@@ -86,7 +86,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, host (as they typed it), transferred, clientViewDistance, idle (ticks), anvilText,
 // keys (as in PlayerInput) and client (what is in ClientSettings), and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
-// logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
+// logic from doing anything. friction and inPeace (whether a mob vanishes in peaceful worlds, as leavesPeace then says) take 0 for what the game does, 1 for
+// never and 2 for always. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
 // Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
 // chunk is not there yet, so its biome does not matter.
