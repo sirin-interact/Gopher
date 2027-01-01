@@ -83,6 +83,7 @@ type grown struct {
 	trunk        [][3]int32 // the logs without the ground below them
 	sides        [][3]int32 // where a nest could hang
 	crown, wide  int32      // height and radius of the leaves
+	old          bool       // as before 26.4
 	roots, arm   [][3]int32
 	patch        [][3]int32
 	mossy        [][3]int32  // the logs in the order in which moss gets to them
@@ -208,6 +209,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	for _, d := range t.dressing {
 		d.dress(t, a, r)
 	}
+	g.old = t.old
 	g.mark()
 	if t.old {
 		a.recount()

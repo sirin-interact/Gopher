@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -96,6 +97,28 @@ func TestGroundBesideTreesWakes(t *testing.T) {
 	want := map[string]bool{"sand 9 69 8 0": true, "gravel 10 70 9 0": true, "dirt_path 8 69 8 0": true}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("these wake up: %v, want %v", got, want)
+	}
+}
+
+// TestSunkenPlants takes one half of a plant in the water: tall seagrass leaves a hole there, small dripleaf the water that it stood in.
+func TestSunkenPlants(t *testing.T) {
+	f := realFacts(t)
+	log, water := parse(t, f, "minecraft:mangrove_roots"), parse(t, f, "minecraft:water")
+	for kind, left := range map[string]State{"tall_seagrass[half=": f.Air, "small_dripleaf[waterlogged=true,half=": water} {
+		for taken := int32(60); taken < 62; taken++ {
+			a := flatArea(f, 60)
+			a.Set(8, 59, 8, parse(t, f, "minecraft:clay"))
+			a.Set(8, 60, 8, parse(t, f, "minecraft:"+kind+"lower]"))
+			a.Set(8, 61, 8, parse(t, f, "minecraft:"+kind+"upper]"))
+			a.Set(8, taken, 8, log)
+			side, other := geom.Up, int32(60)
+			if taken == 60 {
+				side, other = geom.Down, 61
+			}
+			if got := a.FitSide(a.Get(8, other, 8), 8, other, 8, side); got != left {
+				t.Errorf("%s: %v is left at %d, want %v", kind, got, other, left)
+			}
+		}
 	}
 }
 

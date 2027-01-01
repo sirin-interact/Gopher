@@ -438,6 +438,7 @@ func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
 	a.Roof = min(a.Top, g.ground.Top)
 	a.Oldest = g.ground.Oldest()
 	a.Scrambled = g.mixed
+	a.Older = g.cubes
 	a.Bright = g.cubes && !a.Oldest // not measured: a world with a sky and the oldest generator, or the other way round
 	return a
 }
