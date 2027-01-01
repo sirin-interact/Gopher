@@ -110,6 +110,8 @@ func float(r *Reader) {
 	}
 }
 
+func health(r *Reader) { r.F32() } // Paper divides by zero for a raid that is about to begin
+
 func double(r *Reader) {
 	if f := r.F64(); f-f != 0 {
 		r.Fail(errNumber)

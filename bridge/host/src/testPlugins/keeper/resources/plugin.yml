@@ -1,0 +1,7 @@
+name: Keeper
+version: "1.0"
+main: keeper.Keeper
+api-version: "1.21"
+commands:
+  keeper:
+    description: Leaves things in a world and tells later what is there.
