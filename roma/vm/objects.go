@@ -1,0 +1,59 @@
+package vm
+
+import "fmt"
+
+// New allocates an instance. The class is linked. 0 with an OutOfMemoryError when there is no room.
+func (t *Thread) New(c *Class) Ref {
+	r := t.VM.Heap.Alloc(&t.Cache, c.Index, c.Size)
+	if r == 0 {
+		r = t.allocSlow(c, c.Size)
+	}
+	if len(t.frames) > 0 && t.frames[len(t.frames)-1].Code == nil {
+		t.held = append(t.held, r)
+	}
+	return r
+}
+
+// NewArray allocates an array of class c (an array class) with n elements; n below 0 throws NegativeArraySizeException.
+func (t *Thread) NewArray(c *Class, n int) Ref {
+	if n < 0 {
+		t.Throw("java/lang/NegativeArraySizeException", fmt.Sprint(n))
+		return 0
+	}
+	size := uint64(c.First) + uint64(n)<<c.Shift
+	if size > 1<<31 {
+		t.Throw("java/lang/OutOfMemoryError", "Requested array size exceeds VM limit")
+		return 0
+	}
+	r := t.VM.Heap.Alloc(&t.Cache, c.Index, uint32(size))
+	if r == 0 {
+		if r = t.allocSlow(c, uint32(size)); r == 0 {
+			return 0
+		}
+	}
+	t.VM.SetInt(r, 8, int32(n))
+	if len(t.frames) > 0 && t.frames[len(t.frames)-1].Code == nil {
+		t.held = append(t.held, r)
+	}
+	return r
+}
+
+// allocSlow lets the collector make room.
+func (t *Thread) allocSlow(c *Class, size uint32) Ref {
+	for range 3 {
+		if !t.VM.makeRoom(t, size) {
+			break
+		}
+		if r := t.VM.Heap.Alloc(&t.Cache, c.Index, size); r != 0 {
+			return r
+		}
+	}
+	t.outOfMemory()
+	return 0
+}
+
+// Keep holds r until the native method that runs returns. It is for references that are read from objects which may lose them.
+func (t *Thread) Keep(r Ref) Ref {
+	t.held = append(t.held, r)
+	return r
+}

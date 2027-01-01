@@ -2,6 +2,7 @@ package vm
 
 import (
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/heap"
@@ -31,8 +32,17 @@ type Thread struct {
 	limit  uint32 // frames that would end behind it overflow
 	held   []Ref  // what native methods on the stack have allocated
 
-	state  atomic.Int32
-	parked parker
+	throwing    int
+	overflowing bool
+	defining    []defining // classes whose super classes are being loaded
+
+	stack       uint32 // its size
+	state       atomic.Int32
+	gate        chan struct{} // has an element when Park need not wait
+	interrupt   chan struct{} // has an element when somebody has called Interrupt
+	interrupted atomic.Bool   // only for threads without an object in Java
+	timer       *time.Timer
+	fence       uint32 // written with a locked instruction where the order of memory matters
 }
 
 // reserve is what a thread has left to throw and handle a StackOverflowError.
@@ -98,6 +108,11 @@ func (t *Thread) Invoke(m *Method, args ...uint64) uint64 {
 // enter begins a call whose arguments end at sp. A native method has been run when it returns, with its result in place of the first
 // argument; for others there is a new frame. It reports false when an exception is pending.
 func (t *Thread) enter(m *Method, sp uint32) bool {
+	for m.Intrinsic != 0 {
+		if m, sp = t.redirect(m, sp); m == nil {
+			return false
+		}
+	}
 	locals := sp - uint32(m.Args)*8
 	if m.Access&(AccNative|AccAbstract) != 0 {
 		return t.native(m, locals, sp)

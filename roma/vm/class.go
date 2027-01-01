@@ -68,12 +68,15 @@ type Class struct {
 	Pool []Constant // indexed like the pool of the file
 
 	itab    atomic.Pointer[itab]
-	arrayOf atomic.Pointer[Class] // the array class with this one as element
+	byName  atomic.Pointer[map[member]*Method] // declared methods, made when first asked for
+	slots   atomic.Pointer[map[member]*Method] // the vtable by name
+	arrayOf atomic.Pointer[Class]              // the array class with this one as element
 
-	state    atomic.Int32
-	initLock sync.Mutex
-	initDone *sync.Cond
-	initBy   *Thread
+	state     atomic.Int32
+	initLock  sync.Mutex
+	initDone  chan struct{} // closed at the end of the initialisation
+	initBy    *Thread
+	initError Ref // the cause that later attempts show
 }
 
 func (c *Class) State() int32      { return c.state.Load() }
@@ -88,6 +91,7 @@ type Constant struct {
 	Field  *Field
 	Method *Method
 	Value  uint64 // numbers, and references of strings, method types, method handles and dynamic constants
+	Failed Ref    // the exception with which the resolution has ended, guarded by VM.linking
 	Extra  Ref    // the appendix of a call site or of an invokehandle
 }
 
@@ -124,6 +128,7 @@ type Method struct {
 	Locals uint16
 	Stack  uint16
 
+	Conflict  bool  // stands for several default methods of a class, calling it is an error
 	Intrinsic uint8 // one of the signature polymorphic methods, see handles.go
 
 	code     atomic.Pointer[Code]
@@ -145,6 +150,8 @@ type Code struct {
 	Handlers []Handler
 	Longs    []uint64 // constants that do not fit into B
 	Switches []Switch
+
+	failed map[int32]Ref // exceptions of call sites that cannot be linked, by word, guarded by VM.linking
 }
 
 // Handler of exceptions. Start, End and Target are indices of words.

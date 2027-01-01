@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/heap"
+	"github.com/sirin-interact/gopher/roma/jimage"
 	"github.com/sirin-interact/gopher/roma/mem"
 )
 
@@ -30,6 +31,8 @@ type VM struct {
 	Heap    *heap.Heap
 	Options Options
 	Boot    *Loader
+	Image   *jimage.Image
+	main    *Thread
 
 	classes atomic.Pointer[[]*Class]  // by Class.Index, 0 is nil
 	methods atomic.Pointer[[]*Method] // by Method.ID, 0 is nil
@@ -41,22 +44,45 @@ type VM struct {
 	stop    atomic.Bool // threads have to stop at the next safepoint
 	threads threads
 
+	monitors monitors
+
 	strings interned
-	roots   []Ref // constants in code, guarded by linking; append only
+
+	// Guarded by linking.
+	roots        []Ref    // objects that live for ever: mirrors, loaders, constants in code
+	staticRefs   []uint32 // addresses of static fields with references
+	statics      uint32   // the end of what static fields use
+	staticsReady uint32
+	loaders      map[Ref]*Loader
+	polymorphic  map[polyKey]*Method
+
+	sites atomic.Pointer[[]Site] // linked calls, B of qInvokeHandle
+
+	hidden     atomic.Uint64
+	lastResort Ref          // an OutOfMemoryError for when no other can be made
+	Trace      func(string) // for finding faults
 }
 
 // WellKnown are the classes, fields and methods of the library that the VM itself uses. They are filled while it boots.
 type WellKnown struct {
-	Object, Class, String, Thread, ThreadGroup, Throwable, Cloneable, Serializable  *Class
-	Reference, ClassLoader, MethodHandle, MethodType, MemberName, StackTraceElement *Class
+	Object, Class, String, Cloneable, Serializable                                          *Class
+	Thread, FieldHolder, ThreadGroup, Throwable, StackTraceElement, Reference, ClassLoader  *Class
+	Module, MethodHandle, VarHandle, MethodType, MemberName, ResolvedMethodName, LambdaForm *Class
 
 	Prims  [256]*Class // by the letter in descriptors
 	Arrays [256]*Class // arrays of primitive types, by the letter of the element
 
-	StringValue, StringCoder, StringHash                                        uint32
-	ThrowableBacktrace, ThrowableMessage, ThrowableDepth, ThrowableTrace        uint32
-	ClassLoaderField, ClassComponent, ClassModule, ClassData                    uint32
-	ThreadHolder, ThreadEetop, ThreadInterrupted, HolderStatus, HolderPriority  uint32
-	HolderDaemon, HolderGroup, ReferenceReferent, ReferenceQueue, ReferenceNext uint32
-	ReferenceDiscovered                                                         uint32
+	// Offsets of instance fields.
+	StringValue, StringCoder, StringHash                                                 uint32
+	ThrowableBacktrace, ThrowableMessage, ThrowableDepth, ThrowableTrace, ThrowableCause uint32
+	ClassLoaderField, ClassComponent, ClassModule, ClassData, ClassDomain                uint32
+	ClassModifiers, ClassPrimitive                                                       uint32
+	ThreadHolder, ThreadEetop, ThreadInterrupted                                         uint32
+	HolderStatus, HolderPriority, HolderDaemon, HolderGroup, HolderStackSize             uint32
+	ReferenceReferent, ReferenceQueue, ReferenceNext, ReferenceDiscovered                uint32
+	MemberClass, MemberNameField, MemberType, MemberFlags, MemberMethod, ResolvedHolder  uint32
+	HandleForm, HandleType, FormEntry, TypeReturn, TypeParams                            uint32
+
+	// Fields that the VM adds: the index of a class, the ID of a method.
+	ClassIndex, MemberTarget, ResolvedTarget uint32
 }

@@ -1,0 +1,180 @@
+package vm
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+// States of a thread. The collector only waits for those that run.
+const (
+	running int32 = iota
+	away          // inside Block, or standing still at a safepoint
+)
+
+// threads has all threads of a VM and what is needed to let them stand still.
+type threads struct {
+	sync.Mutex
+	all    []*Thread // by Number, with holes
+	stacks map[uint32][]uint32
+	next   uint32 // where the next new stack begins
+
+	world   sync.Mutex    // held by who lets the world stand still
+	arrived chan struct{} // somebody has stopped running
+	going   *sync.Cond    // the world goes on
+}
+
+// NewThread makes a thread with a stack of its own, a multiple of 64 KiB. It counts as away until Enter.
+func (vm *VM) NewThread(stack uint32) (*Thread, error) {
+	h := &vm.threads
+	h.Lock()
+	defer h.Unlock()
+	if h.going == nil {
+		h.stacks, h.next, h.all = map[uint32][]uint32{}, stacksAt, []*Thread{nil}
+		h.arrived, h.going = make(chan struct{}, 1), sync.NewCond(&h.Mutex)
+	}
+	stack = (max(stack, 4*unit) + unit - 1) &^ (unit - 1)
+	var base uint32
+	if l := h.stacks[stack]; len(l) > 0 {
+		base = l[len(l)-1]
+		h.stacks[stack] = l[:len(l)-1]
+	} else {
+		if stack > nativeAt-h.next {
+			return nil, fmt.Errorf("no room for the stack of another thread, there are %d", len(h.all)-1)
+		}
+		if err := vm.Space.Commit(h.next, stack); err != nil {
+			return nil, err
+		}
+		base = h.next
+		h.next += stack
+	}
+	t := &Thread{VM: vm, base: base, sp: base, limit: base + stack - reserve, stack: stack, frames: make([]Frame, 0, 64),
+		gate: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	t.state.Store(away)
+	for i := 1; i < len(h.all); i++ {
+		if h.all[i] == nil {
+			t.Number, h.all[i] = uint32(i), t
+			return t, nil
+		}
+	}
+	if len(h.all) >= 1<<19 {
+		return nil, fmt.Errorf("too many threads")
+	}
+	t.Number = uint32(len(h.all))
+	h.all = append(h.all, t)
+	return t, nil
+}
+
+// Enter is called by the goroutine of a thread before it touches anything of the VM.
+func (t *Thread) Enter() { t.back() }
+
+// End gives back what the thread has. It must not run any more.
+func (t *Thread) End() {
+	t.VM.Heap.Flush(&t.Cache)
+	t.leaveWorld()
+	h := &t.VM.threads
+	h.Lock()
+	h.all[t.Number] = nil
+	h.stacks[t.stack] = append(h.stacks[t.stack], t.base)
+	h.Unlock()
+}
+
+// Threads calls f for each thread. They may end meanwhile unless the world stands still.
+func (vm *VM) Threads(f func(*Thread)) {
+	vm.threads.Lock()
+	l := append([]*Thread(nil), vm.threads.all...)
+	vm.threads.Unlock()
+	for _, t := range l {
+		if t != nil {
+			f(t)
+		}
+	}
+}
+
+// Block runs f, which may wait and must not touch objects, while the collector does not wait for this thread.
+func (t *Thread) Block(f func()) {
+	t.leaveWorld()
+	f()
+	t.back()
+}
+
+// leaveWorld says that the thread does not touch objects any more. Whoever stops the world first sets stop and then looks at the state; here
+// it is the other way round, so at least one of the two sees the other.
+func (t *Thread) leaveWorld() {
+	t.state.Store(away)
+	if t.VM.stop.Load() {
+		select {
+		case t.VM.threads.arrived <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (t *Thread) back() {
+	for {
+		t.state.Store(running)
+		if !t.VM.stop.Load() {
+			return
+		}
+		t.leaveWorld()
+		h := &t.VM.threads
+		h.Lock()
+		for t.VM.stop.Load() {
+			h.going.Wait()
+		}
+		h.Unlock()
+	}
+}
+
+// safepoint stops this thread as long as the VM wants all threads to stand still. t.sp is behind everything on the stack.
+func (t *Thread) safepoint() {
+	t.leaveWorld()
+	t.back()
+}
+
+// Poll is a safepoint for native methods that run for long. Objects that only they know have to be held.
+func (t *Thread) Poll() {
+	if t.VM.stop.Load() {
+		t.safepoint()
+	}
+}
+
+// StopWorld returns when no other thread runs. by is the thread that asks, or nil for a goroutine that is none.
+func (vm *VM) StopWorld(by *Thread) {
+	h := &vm.threads
+	if !h.world.TryLock() {
+		if by != nil {
+			by.Block(h.world.Lock)
+		} else {
+			h.world.Lock()
+		}
+	}
+	vm.stop.Store(true)
+	h.Lock()
+	l := h.all
+	h.Unlock()
+	for _, t := range l {
+		if t == nil || t == by {
+			continue
+		}
+		for i := 0; t.state.Load() == running; i++ {
+			if i < 50 {
+				continue // most are at the next safepoint within a microsecond
+			}
+			select {
+			case <-h.arrived:
+			case <-time.After(time.Millisecond): // its message may have gone to an earlier round
+			}
+		}
+	}
+}
+
+// StartWorld lets all go on.
+func (vm *VM) StartWorld() {
+	h := &vm.threads
+	h.Lock()
+	vm.stop.Store(false)
+	h.going.Broadcast()
+	h.Unlock()
+	h.world.Unlock()
+}
