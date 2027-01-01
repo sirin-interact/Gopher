@@ -350,6 +350,22 @@ func TestTypingDoesNotAllocate(t *testing.T) {
 	}
 }
 
+// Lines of the log wait while a key is handled, so a long text in the search must not take long.
+func TestLongTextInTheSearch(t *testing.T) {
+	c, s, typeIn := editing(t, 40)
+	begun := time.Now()
+	typeIn("\x12" + strings.Repeat("ab", maxLine/2-1) + "한c")
+	for range 100 {
+		if _, err := c.Write([]byte("a line\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(begun); took > 30*time.Second {
+		t.Errorf("took %v", took)
+	}
+	s.expect(t, "the end is shown", "ababababababab한c': ", 20)
+}
+
 // FuzzKeys types whatever a terminal may send. The pieces in which it arrives make no difference.
 func FuzzKeys(f *testing.F) {
 	f.Add([]byte("a한\x1b[1;5C\x1bOA\x1b[3~😀\r\n\x1b\x1b[D\x1bb\xff\x1b[2 q\u0085z"), uint8(3), uint8(40))
