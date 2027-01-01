@@ -241,6 +241,7 @@ func TestLooksAndSoundsOfEnchantments(t *testing.T) {
 		d.Version.Protocol = protocol
 		itemtest.Registry(d, "particle_type", []string{"flame", "dust"}, nil)
 		itemtest.Registry(d, "sound_event", []string{"bell"}, nil)
+		itemtest.Registry(d, "entity_type", []string{"pig"}, nil)
 		itemtest.Registry(d, "enchantment", []string{"own"}, nbt.NewCompound().Put("max_level", int32(1)).Put("supported_items", "sword"))
 		itemtest.Files(d, map[string]string{"data/minecraft/enchantment/own.json": `{"slots":["any"],"effects":{"minecraft:tick":[{"effect":` + effect + `}]}}`})
 		l := tables(t, d)
@@ -284,6 +285,11 @@ func TestLooksAndSoundsOfEnchantments(t *testing.T) {
 	for text, usual := range map[string]bool{``: true, `,"immune_blocks":[]`: false} { // an empty list lets everything through
 		if got := one(779, `{"type":"explode","radius":1,"block_interaction":"trigger"`+text+`}`).Blast.Immune; len(got) != 0 || (got == nil) != usual {
 			t.Errorf("one with %q is held up by %#v", text, got)
+		}
+	}
+	for text, want := range map[string]bool{``: false, `,"join_team":false`: false, `,"join_team":true`: true} {
+		if got := one(774, `{"type":"summon_entity","entity":"pig"`+text+`}`); got.Joins != want {
+			t.Errorf("one with %q joins the team: %t", text, got.Joins)
 		}
 	}
 	const bare = `{"type":"explode","radius":1,"block_interaction":"none"}`

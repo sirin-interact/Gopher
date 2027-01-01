@@ -31,7 +31,8 @@ const (
 	FromTrial Reason = "TRIAL_SPAWNER"
 	ByDefault Reason = "DEFAULT"
 
-	FromPortal Reason = "NETHER_PORTAL"
+	FromPortal    Reason = "NETHER_PORTAL"
+	ByEnchantment Reason = "ENCHANTMENT"
 )
 
 // isMob reports whether a type is a being that is no player. Armor stands are none.
