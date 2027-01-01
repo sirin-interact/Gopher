@@ -273,14 +273,25 @@ func (e *estate) entrust() (things int) {
 		for slot := vaultSize; slot < vaultSize+36; slot++ {
 			_ = b.Click(slot, 0, client.QuickMove)
 		}
-		if _, err := b.Ping(soon(e.T)); err != nil {
-			e.Errorf("%s: %v", b.Name(), err)
-		}
+		e.answers(b)
 		for _, s := range b.Slots()[:vaultSize] {
 			things += int(min(s.Count, 1))
 		}
 	}
 	return things
+}
+
+// answers returns when the server has done what a player wants. Somebody who is on the way to another world or back to life asks once more.
+func (e *estate) answers(b *tenant) {
+	e.Helper()
+	ctx := soon(e.T)
+	for _, err := b.Ping(ctx); err != nil && b.Err() == nil; _, err = b.Ping(ctx) {
+		if ctx.Err() != nil {
+			e.Errorf("%s: %v", b.Name(), err)
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // rest makes everybody stop, with nothing left at a mouse pointer and nothing in the air. The caller unlocks turn, unless the server ends.
@@ -296,9 +307,7 @@ func (e *estate) rest() {
 	}
 	e.command("minecraft:gamemode spectator @a")
 	for _, b := range e.bots {
-		if _, err := b.Ping(soon(e.T)); err != nil && b.Err() == nil {
-			e.Errorf("%s: %v", b.Name(), err)
-		}
+		e.answers(b)
 	}
 	time.Sleep(1500 * time.Millisecond)
 }
