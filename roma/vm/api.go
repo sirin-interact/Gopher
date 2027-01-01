@@ -300,6 +300,14 @@ func (c *Class) Descriptor() string {
 	return "L" + c.Name + ";"
 }
 
+// SetObject names the java.lang.Thread of a thread.
+func (t *Thread) SetObject(r Ref) {
+	t.Object = r
+	*(*Ref)(t.VM.at(t.tp + tpObject)) = r
+}
+
+func (vm *VM) mirrorOf(c *Class) *Ref { return (*Ref)(vm.at(mirrorsAt + c.Index*4)) }
+
 // Slot is the address of an argument.
 func (a Args) Slot(i int) unsafe.Pointer { return a.at(i) }
 

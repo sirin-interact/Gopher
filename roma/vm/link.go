@@ -432,6 +432,7 @@ func (t *Thread) mirror(c *Class, domain Ref) bool {
 		m = vm.Boot.modules["java/lang"]
 	}
 	c.Mirror = r
+	*vm.mirrorOf(c) = r
 	vm.linking.Unlock()
 	vm.SetRef(r, w.ClassModule, m)
 	return true
@@ -569,6 +570,10 @@ func (t *Thread) layout(c *Class) bool {
 		pos = (pos + 3) &^ 3
 		*to = pos
 		pos += 4
+		if to == &w.MemberTarget {
+			w.MemberVIndex = pos
+			pos += 4
+		}
 	}
 	c.Size, c.Refs, l.Size = pos, l.Refs, pos
 	vm.Heap.SetLayout(c.Index, l)

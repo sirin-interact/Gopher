@@ -101,7 +101,7 @@ func AttachMain(t *vm.Thread) error {
 	m.SetInt(h, w.HolderStatus, vm.StatusRunnable)
 	m.SetRef(o, w.ThreadHolder, h)
 	m.SetLong(o, w.ThreadEetop, int64(t.Number))
-	t.Object = o
+	t.SetObject(o)
 	name := t.NewString("main")
 	t.Hold(name)
 	group := t.Construct(w.ThreadGroup, "(Ljava/lang/ThreadGroup;Ljava/lang/String;)V", uint64(system), uint64(name))
@@ -155,7 +155,7 @@ func startThread(t *vm.Thread, a vm.Args) uint64 {
 		t.Throw("java/lang/OutOfMemoryError", "unable to create native thread: possibly out of memory or process/resource limits reached")
 		return 0
 	}
-	n.Object = o
+	n.SetObject(o)
 	m.SetLong(o, w.ThreadEetop, int64(n.Number))
 	m.SetInt(h, w.HolderStatus, vm.StatusRunnable)
 	n.Daemon = m.Byte(h, w.HolderDaemon) != 0

@@ -25,6 +25,7 @@ type Options struct {
 	Stress     bool           // collect at every slow allocation
 	Exit       func(code int) // what System.exit does at the end
 	Interpret  bool           // never compile
+	Count      bool           // what compiled code asks Go for, see Counts
 	CodeCache  string         // a folder for machine code, "" for none
 }
 
@@ -45,10 +46,11 @@ type VM struct {
 	Well    WellKnown
 	natives map[string]Native // "java/lang/Object.hashCode()I"
 
-	stop      atomic.Bool // threads have to stop at the next safepoint
-	threads   threads
-	alive     sync.WaitGroup // threads that are no daemons, without the main one
-	threadIDs uint32
+	stop       atomic.Bool // threads have to stop at the next safepoint
+	threads    threads
+	copyArrays Native         // System.arraycopy
+	alive      sync.WaitGroup // threads that are no daemons, without the main one
+	threadIDs  uint32
 
 	monitors monitors
 	native   nativeMemory
@@ -97,4 +99,5 @@ type WellKnown struct {
 
 	// Fields that the VM adds: the index of a class, the ID of a method.
 	ClassIndex, MemberTarget, ResolvedTarget uint32
+	MemberVIndex                             uint32 // the place in the vtable when the call is virtual, otherwise -1
 }

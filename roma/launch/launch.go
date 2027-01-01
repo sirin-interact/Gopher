@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,6 +107,8 @@ func Parse(args []string) (*Command, error) {
 				c.Trace = true
 			case "int":
 				c.Interpret = true
+			case "count":
+				c.Count = true
 			case "cache":
 				c.CodeCache = v
 			case "gc":
@@ -276,7 +280,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		code := c.main(m)
 		c.Exit(code)
 	}()
-	return <-exit
+	code := <-exit
+	if c.Count {
+		n := m.Counts()
+		for i, k := range slices.SortedFunc(maps.Keys(n), func(a, b string) int { return n[b] - n[a] }) {
+			if i == 60 {
+				break
+			}
+			fmt.Fprintf(stderr, "%9d %s\n", n[k], k)
+		}
+	}
+	return code
 }
 
 // findLibrary looks for the class library: where the command says, in ROMA_JDK, or beside the program.

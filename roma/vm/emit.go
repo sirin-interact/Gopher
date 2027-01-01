@@ -36,6 +36,7 @@ const (
 	hostLock              // tp, object
 	hostUnlock            // tp, object
 	hostMod               // f64, f64
+	hostCopy              // tp, and the arguments of System.arraycopy
 	hostCount
 )
 
@@ -1262,9 +1263,6 @@ func (e *emitter) invoke(b *block, i int32, word uint64) {
 		e.resume(i)
 		return
 	}
-	if m != nil && e.intrinsic(b, i, m, base) {
-		return
-	}
 	kinds := make([]byte, 0, len(params)+2)
 	if n > classfile.ArgSlots(desc) {
 		kinds = append(kinds, kindRef)
@@ -1319,6 +1317,7 @@ func (e *emitter) invoke(b *block, i int32, word uint64) {
 	}
 	slot := e.t[4]
 	slow := func() {
+		spread()
 		switch {
 		case m != nil:
 			c.Get(tpArg)
@@ -1338,68 +1337,144 @@ func (e *emitter) invoke(b *block, i int32, word uint64) {
 			c.Mem(loads[ret], e.size)
 		}
 	}
-	switch {
-	case m != nil && (m.Access&(AccNative|AccAbstract) != 0 || m.Intrinsic != 0):
-		spread()
-		slow()
-	default:
-		switch {
-		case m != nil:
-			c.Int(0)
-			c.Mem(w.I32Load, slotsAt+m.ID*4)
-		case q == qInvokeVirtual:
-			e.get2(base, kindRef)
-			c.Mem(w.I32Load, 0)
-			c.Int(2)
-			c.Op(w.I32Shl)
-			c.Mem(w.I32Load, vtablesAt)
-			c.Mem(w.I32Load, arg*4)
-		default: // a table of what was called on which class
-			e.get2(base, kindRef)
-			c.Mem(w.I32Load, 0)
-			c.Tee(e.t[2])
-			c.Int(31)
-			c.Op(w.I32Mul)
-			c.Int(int32(arg))
-			c.Op(w.I32Xor)
-			c.Int(ifaceEntries - 1)
-			c.Op(w.I32And)
-			c.Int(3)
-			c.Op(w.I32Shl)
-			c.Atomic(w.AtomicI64Load, ifaceAt)
-			c.Tee(e.tl)
-			c.Long(24)
-			c.Op(w.I64ShrU)
-			// class<<24 | method
-			c.Get(e.t[2])
-			c.Op(w.I64ExtendI32U)
-			c.Long(24)
-			c.Op(w.I64Shl)
-			c.Long(int64(arg))
-			c.Op(w.I64Or, w.I64Eq)
-			c.Begin(w.If, w.I32)
-			c.Get(e.tl)
-			c.Op(w.I32WrapI64)
-			c.Int(0xffffff)
-			c.Op(w.I32And, w.Else)
-			c.Get(tpArg)
-			c.Get(e.t[2])
-			c.Int(int32(arg))
-			c.With(w.Call, hostSlot)
-			c.Op(w.End)
-		}
+	indirect := func() { // the slot is on the stack
 		c.Tee(slot)
 		c.Begin(w.If, result)
 		args()
 		c.Get(slot)
 		c.Indirect(typ)
 		c.Op(w.Else)
-		spread()
 		slow()
 		c.Op(w.End)
+	}
+	known := func(f func(*emitter, *block, int32, int) bool) bool {
+		name := m.Class.Name + "." + m.Name + m.Desc
+		if needsSpace(name) {
+			e.foreign(base + 1)
+			c.Begin(w.If, result)
+			e.labels = append(e.labels, label{-1, false})
+			slow()
+			c.Op(w.Else)
+			f(e, b, i, base)
+			e.labels = e.labels[:len(e.labels)-1]
+			c.Op(w.End)
+			return true
+		}
+		return f(e, b, i, base)
+	}
+	safe := false // whether nothing can throw
+	switch {
+	case m != nil && m.Class.Loader.Object == 0 && appendix == 0 && intrinsics[m.Class.Name+"."+m.Name+m.Desc] != nil && known(intrinsics[m.Class.Name+"."+m.Name+m.Desc]):
+		safe = true
+	case m != nil && m.Intrinsic == invokeBasic: // through the code of the form of the handle
+		e.get2(base, kindRef)
+		c.Mem(w.I32Load, e.vm.Well.HandleForm)
+		c.Mem(w.I32Load, e.vm.Well.FormEntry)
+		c.Mem(w.I32Load, e.vm.Well.MemberTarget)
+		c.Int(2)
+		c.Op(w.I32Shl)
+		c.Mem(w.I32Load, slotsAt)
+		indirect()
+	case m != nil && (m.Intrinsic == linkToStatic || m.Intrinsic == linkToSpecial || m.Intrinsic == linkToVirtual): // the last argument names the method
+		member := e.operand(d-1, kindRef)
+		if m.Intrinsic != linkToStatic {
+			e.null(b, i, base)
+		}
+		// The place in the vtable, or below 0 when the method itself is meant.
+		direct := func() {
+			c.Get(member)
+			c.Mem(w.I32Load, e.vm.Well.MemberTarget)
+			c.Int(2)
+			c.Op(w.I32Shl)
+			c.Mem(w.I32Load, slotsAt)
+		}
+		if m.Intrinsic == linkToVirtual {
+			c.Get(member)
+			c.Mem(w.I32Load, e.vm.Well.MemberVIndex)
+			c.Tee(e.t[0])
+			c.Int(0)
+			c.Op(w.I32GeS)
+			c.Begin(w.If, w.I32)
+			e.get2(base, kindRef)
+			c.Mem(w.I32Load, 0)
+			c.Int(2)
+			c.Op(w.I32Shl)
+			c.Mem(w.I32Load, vtablesAt)
+			c.Get(e.t[0])
+			c.Int(2)
+			c.Op(w.I32Shl, w.I32Add)
+			c.Mem(w.I32Load, 0)
+			c.Op(w.Else)
+			direct()
+			c.Op(w.End)
+		} else {
+			direct()
+		}
+		all := kinds
+		kinds = kinds[:len(kinds)-1]
+		typ = shapeType(e.mod, string(append(slices.Clone(kinds), '>', ret)))
+		c.Tee(slot)
+		c.Begin(w.If, result)
+		args()
+		c.Get(slot)
+		c.Indirect(typ)
+		c.Op(w.Else)
+		kinds = all
+		slow()
+		c.Op(w.End)
+	case m != nil && (m.Access&(AccNative|AccAbstract) != 0 || m.Intrinsic != 0):
+		slow()
+	case m != nil:
+		c.Int(0)
+		c.Mem(w.I32Load, slotsAt+m.ID*4)
+		indirect()
+	case q == qInvokeVirtual:
+		e.get2(base, kindRef)
+		c.Mem(w.I32Load, 0)
+		c.Int(2)
+		c.Op(w.I32Shl)
+		c.Mem(w.I32Load, vtablesAt)
+		c.Mem(w.I32Load, arg*4)
+		indirect()
+	default: // a table of what was called on which class
+		e.get2(base, kindRef)
+		c.Mem(w.I32Load, 0)
+		c.Tee(e.t[2])
+		c.Int(31)
+		c.Op(w.I32Mul)
+		c.Int(int32(arg))
+		c.Op(w.I32Xor)
+		c.Int(ifaceEntries - 1)
+		c.Op(w.I32And)
+		c.Int(3)
+		c.Op(w.I32Shl)
+		c.Mem(w.I64Load, ifaceAt)
+		c.Tee(e.tl)
+		c.Long(24)
+		c.Op(w.I64ShrU)
+		// class<<24 | method
+		c.Get(e.t[2])
+		c.Op(w.I64ExtendI32U)
+		c.Long(24)
+		c.Op(w.I64Shl)
+		c.Long(int64(arg))
+		c.Op(w.I64Or, w.I64Eq)
+		c.Begin(w.If, w.I32)
+		c.Get(e.tl)
+		c.Op(w.I32WrapI64)
+		c.Int(0xffffff)
+		c.Op(w.I32And, w.Else)
+		c.Get(tpArg)
+		c.Get(e.t[2])
+		c.Int(int32(arg))
+		c.With(w.Call, hostSlot)
+		c.Op(w.End)
+		indirect()
 	}
 	if ret != kindNone {
 		c.Set(e.operand(base, ret))
 	}
-	e.check(b)
+	if !safe {
+		e.check(b)
+	}
 }

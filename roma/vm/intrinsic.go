@@ -1,4 +1,205 @@
 package vm
 
-// intrinsic writes instructions in place of a call when the method is one that the compiler knows. The arguments begin at the operand base.
-func (e *emitter) intrinsic(b *block, i int32, m *Method, base int) bool { return false }
+import (
+	"strings"
+
+	w "github.com/sirin-interact/gopher/roma/wasm"
+)
+
+// intrinsics are methods that the compiler writes itself. Arguments begin at the operand base; the function pushes the result. It reports
+// false when it does not want this call after all, before it has written anything.
+var intrinsics = map[string]func(e *emitter, b *block, i int32, base int) bool{}
+
+// unary makes an intrinsic of one argument of a kind.
+func unary(k byte, ops ...byte) func(*emitter, *block, int32, int) bool {
+	return func(e *emitter, _ *block, _ int32, base int) bool {
+		e.c.Get(e.operand(base, k))
+		e.c.Op(ops...)
+		return true
+	}
+}
+
+func init() {
+	i := intrinsics
+	for _, c := range []string{"java/lang/Math.", "java/lang/StrictMath."} {
+		i[c+"sqrt(D)D"] = unary(kindDouble, w.F64Sqrt)
+		i[c+"abs(D)D"] = unary(kindDouble, w.F64Abs)
+		i[c+"abs(F)F"] = unary(kindFloat, w.F32Abs)
+		i[c+"floor(D)D"] = unary(kindDouble, w.F64Floor)
+		i[c+"ceil(D)D"] = unary(kindDouble, w.F64Ceil)
+		i[c+"rint(D)D"] = unary(kindDouble, w.F64Near)
+		i[c+"min(II)I"] = choose(w.I32LtS)
+		i[c+"max(II)I"] = choose(w.I32GtS)
+	}
+	i["java/lang/Double.doubleToRawLongBits(D)J"] = unary(kindDouble, w.I64FromF64)
+	i["java/lang/Double.longBitsToDouble(J)D"] = unary(kindLong, w.F64FromI64)
+	i["java/lang/Float.floatToRawIntBits(F)I"] = unary(kindFloat, w.I32FromF32)
+	i["java/lang/Float.intBitsToFloat(I)F"] = unary(kindInt, w.F32FromI32)
+	i["java/lang/Integer.numberOfLeadingZeros(I)I"] = unary(kindInt, w.I32Clz)
+	i["java/lang/Integer.numberOfTrailingZeros(I)I"] = unary(kindInt, w.I32Ctz)
+	i["java/lang/Integer.bitCount(I)I"] = unary(kindInt, w.I32Pop)
+	i["java/lang/Long.numberOfLeadingZeros(J)I"] = unary(kindLong, w.I64Clz, w.I32WrapI64)
+	i["java/lang/Long.numberOfTrailingZeros(J)I"] = unary(kindLong, w.I64Ctz, w.I32WrapI64)
+	i["java/lang/Long.bitCount(J)I"] = unary(kindLong, w.I64Pop, w.I32WrapI64)
+	i["java/lang/Thread.currentThread()Ljava/lang/Thread;"] = func(e *emitter, _ *block, _ int32, _ int) bool {
+		e.c.Get(tpArg)
+		e.c.Mem(w.I32Load, tpObject)
+		return true
+	}
+	i["java/lang/Object.getClass()Ljava/lang/Class;"] = func(e *emitter, b *block, n int32, base int) bool {
+		c := e.c
+		c.Get(e.operand(base, kindRef))
+		c.Op(w.I32Eqz)
+		e.fail(b, n, throwNull, nil, nil)
+		c.Get(e.operand(base, kindRef))
+		c.Mem(w.I32Load, 0)
+		c.Int(2)
+		c.Op(w.I32Shl)
+		c.Mem(w.I32Load, mirrorsAt)
+		return true
+	}
+	i["java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V"] = func(e *emitter, b *block, n int32, base int) bool {
+		e.before(n, base)
+		e.c.Get(tpArg)
+		for k, x := range []byte{kindRef, kindInt, kindRef, kindInt, kindInt} {
+			e.c.Get(e.operand(base+k, x))
+		}
+		e.c.With(w.Call, hostCopy)
+		e.check(b)
+		return true
+	}
+
+	const u = "jdk/internal/misc/Unsafe."
+	for _, t := range []struct {
+		name, desc  string
+		kind        byte
+		load, store byte
+		aload       byte
+		astore      byte
+		extend      byte
+	}{
+		{"Int", "I", kindInt, w.I32Load, w.I32Store, w.AtomicI32Load, w.AtomicI32Store, 0},
+		{"Long", "J", kindLong, w.I64Load, w.I64Store, w.AtomicI64Load, w.AtomicI64Store, 0},
+		{"Byte", "B", kindInt, w.I32Load8S, w.I32Store8, w.AtomicI32Load8, w.AtomicI32Store8, w.I32Extend8S},
+		{"Boolean", "Z", kindInt, w.I32Load8S, w.I32Store8, w.AtomicI32Load8, w.AtomicI32Store8, w.I32Extend8S},
+		{"Short", "S", kindInt, w.I32Load16S, w.I32Store16, w.AtomicI32Load16, w.AtomicI32Store6, w.I32Extend16S},
+		{"Char", "C", kindInt, w.I32Load16U, w.I32Store16, w.AtomicI32Load16, w.AtomicI32Store6, 0},
+		{"Float", "F", kindFloat, w.F32Load, w.F32Store, 0, 0, 0},
+		{"Double", "D", kindDouble, w.F64Load, w.F64Store, 0, 0, 0},
+		{"Reference", "Ljava/lang/Object;", kindRef, w.I32Load, w.I32Store, w.AtomicI32Load, w.AtomicI32Store, 0},
+	} {
+		i[u+"get"+t.name+"(Ljava/lang/Object;J)"+t.desc] = func(e *emitter, _ *block, _ int32, base int) bool {
+			e.address(base + 1)
+			e.c.Mem(t.load, 0)
+			return true
+		}
+		put := func(volatile bool) func(e *emitter, _ *block, _ int32, base int) bool {
+			return func(e *emitter, _ *block, _ int32, base int) bool {
+				c := e.c
+				e.address(base + 1)
+				if t.kind == kindRef {
+					c.Set(e.t[1])
+					e.barrier(func() { c.Get(e.t[1]); c.Mem(w.I32Load, 0) })
+					c.Get(e.t[1])
+				}
+				c.Get(e.operand(base+4, t.kind))
+				if volatile || t.kind == kindRef {
+					c.Atomic(t.astore, 0)
+				} else {
+					c.Mem(t.store, 0)
+				}
+				return true
+			}
+		}
+		i[u+"put"+t.name+"(Ljava/lang/Object;J"+t.desc+")V"] = put(false)
+		if t.aload == 0 {
+			continue
+		}
+		i[u+"get"+t.name+"Volatile(Ljava/lang/Object;J)"+t.desc] = func(e *emitter, _ *block, _ int32, base int) bool {
+			e.address(base + 1)
+			e.c.Atomic(t.aload, 0)
+			if t.extend != 0 {
+				e.c.Op(t.extend)
+			}
+			return true
+		}
+		i[u+"put"+t.name+"Volatile(Ljava/lang/Object;J"+t.desc+")V"] = put(true)
+		if t.name != "Int" && t.name != "Long" && t.name != "Reference" {
+			continue
+		}
+		size, swap := 1, w.AtomicI32CAS
+		if t.kind == kindLong {
+			size, swap = 2, w.AtomicI64CAS
+		}
+		exchange := func(e *emitter, base int) {
+			c := e.c
+			e.address(base + 1)
+			if t.kind == kindRef { // what may go away is recorded before
+				c.Set(e.t[1])
+				e.barrier(func() { c.Get(e.operand(base+4, kindRef)) })
+				c.Get(e.t[1])
+			}
+			c.Get(e.operand(base+4, t.kind))
+			c.Get(e.operand(base+4+size, t.kind))
+			c.Atomic(swap, 0)
+		}
+		i[u+"compareAndSet"+t.name+"(Ljava/lang/Object;J"+t.desc+t.desc+")Z"] = func(e *emitter, _ *block, _ int32, base int) bool {
+			exchange(e, base)
+			e.c.Get(e.operand(base+4, t.kind))
+			e.c.Op(map[bool]byte{true: w.I64Eq, false: w.I32Eq}[t.kind == kindLong])
+			return true
+		}
+		i[u+"compareAndExchange"+t.name+"(Ljava/lang/Object;J"+t.desc+t.desc+")"+t.desc] = func(e *emitter, _ *block, _ int32, base int) bool {
+			exchange(e, base)
+			return true
+		}
+	}
+	for _, n := range []string{"fullFence()V", "loadFence()V", "storeFence()V"} {
+		i[u+n] = func(e *emitter, _ *block, _ int32, _ int) bool {
+			if !strings.HasPrefix(n, "load") {
+				e.c.Int(0)
+				e.c.Int(0)
+				e.c.Atomic(w.AtomicI32Add, fenceAt)
+				e.c.Op(w.Drop)
+			}
+			return true
+		}
+	}
+}
+
+func choose(o byte) func(*emitter, *block, int32, int) bool {
+	return func(e *emitter, _ *block, _ int32, base int) bool {
+		x, y := e.operand(base, kindInt), e.operand(base+1, kindInt)
+		e.c.Get(x)
+		e.c.Get(y)
+		e.c.Get(x)
+		e.c.Get(y)
+		e.c.Op(o, w.Select)
+		return true
+	}
+}
+
+// foreign pushes whether an access of Unsafe is to memory outside of the space: no object, and an address beyond 4 GiB.
+func (e *emitter) foreign(d int) {
+	c := e.c
+	c.Get(e.operand(d, kindRef))
+	c.Op(w.I32Eqz)
+	c.Get(e.operand(d+1, kindLong))
+	c.Long(32)
+	c.Op(w.I64ShrU, w.I32WrapI64)
+	c.Int(0)
+	c.Op(w.I32Ne, w.I32And)
+}
+
+// address pushes the sum of an object and an offset.
+func (e *emitter) address(d int) {
+	c := e.c
+	c.Get(e.operand(d, kindRef))
+	c.Get(e.operand(d+1, kindLong))
+	c.Op(w.I32WrapI64, w.I32Add)
+}
+
+// needsSpace says that an intrinsic cannot do what foreign says.
+func needsSpace(name string) bool {
+	return strings.HasPrefix(name, "jdk/internal/misc/Unsafe.") && strings.Contains(name, "(Ljava/lang/Object;J")
+}

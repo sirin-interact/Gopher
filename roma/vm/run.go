@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"runtime"
 	"sync"
@@ -22,7 +23,9 @@ const (
 	subclassAt = blocksAt + 4<<10   // answers of subclass that were yes: class<<32 | class
 	ifaceAt    = blocksAt + 64<<10  // class<<48 | method<<24 | slot
 	vtablesAt  = blocksAt + 128<<10 // for each class the address of the slots of its vtable
-	slotsAt    = blocksAt + 512<<10 // for each method its slot in the function table, 0 while it is not compiled
+	mirrorsAt  = blocksAt + 384<<10 // for each class its java.lang.Class
+	fenceAt    = blocksAt + 8       // written where only the order matters
+	slotsAt    = blocksAt + 768<<10 // for each method its slot in the function table, 0 while it is not compiled
 
 	subclassEntries = 4096
 	ifaceEntries    = 8192
@@ -51,6 +54,7 @@ type jit struct {
 	entries map[string]*entry
 	modules atomic.Uint64
 	sigs    []hostFunc
+	counts  map[string]int
 
 	Compiled, Refused atomic.Int64
 }
@@ -76,7 +80,7 @@ func (s space) Reallocate(n uint64) []byte { return unsafe.Slice((*byte)(s.vm.Ba
 func (s space) Free()                      {}
 
 func (j *jit) start(vm *VM) error {
-	j.vm, j.changed, j.entries, j.next = vm, sync.NewCond(&j.mu), map[string]*entry{}, 1
+	j.vm, j.changed, j.entries, j.next, j.counts = vm, sync.NewCond(&j.mu), map[string]*entry{}, 1, map[string]int{}
 	j.ctx = experimental.WithMemoryAllocator(context.Background(), experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory { return space{vm} }))
 	c := wazero.NewRuntimeConfigCompiler().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads).WithMemoryLimitPages(1 << 16)
 	if d := vm.Options.CodeCache; d != "" {
@@ -87,7 +91,27 @@ func (j *jit) start(vm *VM) error {
 	}
 	j.runtime = wazero.NewRuntimeWithConfig(j.ctx, c)
 	h := j.runtime.NewHostModuleBuilder("env")
-	for _, f := range j.hostFuncs() {
+	for i, f := range j.hostFuncs() {
+		if vm.Options.Count {
+			g := f.f
+			f.f = func(ctx context.Context, m api.Module, s []uint64) {
+				key := f.name
+				switch i {
+				case hostCall, hostResume:
+					key += " " + vm.Method(uint32(s[1])).String()
+				case hostVirtual:
+					key += " " + vm.Class(uint32(s[1])).VTable[uint32(s[2])].String()
+				case hostInterface, hostSlot:
+					key += " " + vm.Method(uint32(s[2])).String() + " on " + vm.Class(uint32(s[1])).Name
+				case hostNewArray, hostNew:
+					key += " " + vm.Class(uint32(s[1])).Name
+				}
+				j.mu.Lock()
+				j.counts[key]++
+				j.mu.Unlock()
+				g(ctx, m, s)
+			}
+		}
 		h.NewFunctionBuilder().WithGoModuleFunction(f.f, types(f.params), types(f.results)).Export(f.name)
 	}
 	if _, err := h.Instantiate(j.ctx); err != nil {
@@ -253,6 +277,14 @@ func (j *jit) hostFuncs() []hostFunc {
 	l[hostPre] = hostFunc{"pre", "i", "", func(_ context.Context, _ api.Module, s []uint64) { vm.Heap.Pre(Ref(s[0])) }}
 	l[hostLock] = hostFunc{"lock", "ii", "", func(_ context.Context, _ api.Module, s []uint64) { enter(s[0]).Lock(Ref(s[1])) }}
 	l[hostUnlock] = hostFunc{"unlock", "ii", "", func(_ context.Context, _ api.Module, s []uint64) { enter(s[0]).Unlock(Ref(s[1])) }}
+	l[hostCopy] = hostFunc{"copy", "iiiiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t := enter(s[0])
+		f := vm.copyArrays
+		for i := range uint32(5) { // as a native method has its arguments
+			*vm.slot(t.sp + i*8) = s[i+1]
+		}
+		f(t, Args{vm.at(t.sp)})
+	}}
 	l[hostMod] = hostFunc{"mod", "dd", "d", func(_ context.Context, _ api.Module, s []uint64) {
 		s[0] = math.Float64bits(math.Mod(math.Float64frombits(s[0]), math.Float64frombits(s[1])))
 	}}
@@ -600,4 +632,11 @@ func (t *Thread) loop(f *Frame, word int32) bool {
 	}
 	t.VM.jit.want(m, word)
 	return false
+}
+
+// Counts says how often compiled code has asked Go for something, when Options.Count is set.
+func (vm *VM) Counts() map[string]int {
+	vm.jit.mu.Lock()
+	defer vm.jit.mu.Unlock()
+	return maps.Clone(vm.jit.counts)
 }

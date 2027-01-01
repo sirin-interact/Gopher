@@ -1,7 +1,12 @@
 package vm
 
 // Register names a function for a native method, such as java/lang/Object.hashCode()I. All have to be there before Java code runs.
-func (vm *VM) Register(name string, f Native) { vm.natives[name] = f }
+func (vm *VM) Register(name string, f Native) {
+	vm.natives[name] = f
+	if name == "java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V" {
+		vm.copyArrays = f
+	}
+}
 
 // HasNative reports whether a native method has a function.
 func (vm *VM) HasNative(name string) bool { return vm.natives[name] != nil }

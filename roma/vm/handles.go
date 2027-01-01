@@ -459,6 +459,11 @@ func (t *Thread) Member(n Ref, m *Method, kind int32) bool {
 	vm.SetInt(r, w.ResolvedTarget, int32(m.ID))
 	vm.SetInt(n, w.MemberFlags, m.MemberFlags()|kind<<24)
 	vm.SetRef(n, w.MemberMethod, r)
+	v := int32(-1)
+	if !m.Class.IsInterface() && m.Access&AccPrivate == 0 {
+		v = m.VIndex
+	}
+	vm.SetInt(n, w.MemberVIndex, v)
 	vm.SetInt(n, w.MemberTarget, int32(m.ID))
 	vm.SetRef(n, w.MemberClass, m.Class.Mirror)
 	return true

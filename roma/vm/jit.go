@@ -8,6 +8,7 @@ const (
 	tpQuantum = 12 // calls and loops until the next safepoint
 	tpNumber  = 16
 	tpCaught  = 20 // the exception for a handler that begins
+	tpObject  = 24 // the java.lang.Thread
 	tpCache   = 64 // heap.Cache
 
 	tpSize = 1024

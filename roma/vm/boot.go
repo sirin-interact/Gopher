@@ -63,10 +63,10 @@ func (vm *VM) boot() error {
 	size = min((size+unit-1)&^(unit-1), heapEnd-heapAt)
 	vm.Heap = heap.New(vm.Space, heap.Options{From: heapAt, To: heapAt + uint32(size), Flag: markingAt})
 	vm.statics = staticsAt
-	if err := vm.Space.Commit(blocksAt, 1<<20); err != nil {
+	if err := vm.Space.Commit(blocksAt, 2<<20); err != nil {
 		return err
 	}
-	vm.slotsReady = blocksAt + 1<<20
+	vm.slotsReady = blocksAt + 2<<20
 	vm.classes.Store(&[]*Class{nil})
 	vm.methods.Store(&[]*Method{nil})
 	vm.sites.Store(&[]Site{})
