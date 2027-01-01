@@ -57,6 +57,8 @@ type Points struct {
 	Tree      *Tree
 	Biomes    []uint16 // of the points of the tree
 
+	layers   []layer // of the tree, or nil when it has too many
+	order    []int32 // of the points in the tree
 	searches sync.Pool
 	kept     [keptWide * keptWide]chunkCells
 }
@@ -64,6 +66,7 @@ type Points struct {
 // NewPoints prepares the search.
 func NewPoints(functions [6]*density.Function, points []Point, biomes []uint16) *Points {
 	p := &Points{Functions: functions, Tree: NewTree(points), Biomes: biomes}
+	p.layers, p.order = p.Tree.layers()
 	p.searches.New = func() any {
 		return &search{part: make([]int64, len(p.Tree.nodes)), column: make([]uint32, len(p.Tree.nodes))}
 	}
@@ -77,6 +80,7 @@ func NewOlderPoints(functions [6]*density.Function, precise [6]density.Precise, 
 		p.Tree = newTree(points, maxKidsOnce)
 	}
 	p.Tree.includeEnds()
+	p.layers, p.order = p.Tree.layers()
 	return p
 }
 
@@ -196,7 +200,11 @@ func (p *Points) find(c *density.Context, v noise.Volume) (s *search, values [6]
 	}
 	s = p.searches.Get().(*search)
 	if columns {
-		s.columns(p.Tree, &values, &v)
+		if p.layers != nil {
+			s.byLayers(p.layers, p.order, &values, int(v.SX*v.SZ), int(v.SY))
+		} else {
+			s.columns(p.Tree, &values, &v)
+		}
 		return s, values
 	}
 	for i, f := range p.Functions {
