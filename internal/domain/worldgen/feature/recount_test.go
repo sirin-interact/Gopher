@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -106,6 +107,20 @@ func TestMushroomsInTheLight(t *testing.T) {
 			if got := a.survives(mushroom, 8, 60, 8); got != want {
 				t.Errorf("a mushroom on %s, lit %v: %v", c.ground, a.Bright, got)
 			}
+		}
+	}
+}
+
+// TestCocoaMindsOneSide looks at a pod that hangs on soil, as the lowest ones of a tree may, from all sides.
+func TestCocoaMindsOneSide(t *testing.T) {
+	_, a, parse := grove(t)
+	pod := parse("cocoa[age=0,facing=west]")
+	a.Set(7, 70, 12, parse("dirt"))
+	for side := geom.Down; side <= geom.East; side++ {
+		a.Set(8, 70, 12, pod)
+		a.refit(8, 70, 12, side)
+		if got := a.Get(8, 70, 12); (got == pod) != (side != geom.West) {
+			t.Errorf("asked from side %d there is %v", side, got)
 		}
 	}
 }

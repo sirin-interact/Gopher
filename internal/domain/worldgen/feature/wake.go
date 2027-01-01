@@ -95,7 +95,8 @@ func (a *Area) settle() {
 // refit gives a block the form that one of its sides asks for, and wakes it when it is of a kind that looks around by itself.
 func (a *Area) refit(x, y, z int32, side geom.Face) {
 	s := a.Get(x, y, z)
-	if (a.needs[a.Block(s)] != nil || a.forms.some.Has(s)) && !(side == geom.Down && a.forms.vines.Has(s)) { // vines do not mind what is below them
+	// Vines do not mind what is below them, and cocoa only minds the side that it hangs on: a pod beside the soil below a trunk stays, as both belong to the tree.
+	if (a.needs[a.Block(s)] != nil || a.forms.some.Has(s)) && !(side == geom.Down && a.forms.vines.Has(s)) && !(a.forms.pods.Has(s) && side != a.facing(s)) {
 		if to := a.FitSide(s, x, y, z, side); to != s {
 			a.Set(x, y, z, to)
 			s = to

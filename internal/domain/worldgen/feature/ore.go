@@ -167,6 +167,12 @@ const (
 
 type ball struct{ x, y, z, r float64 }
 
+// holds reports whether another ball lies inside of this one.
+func (b *ball) holds(c *ball) bool {
+	dx, dy, dz, wider := b.x-c.x, b.y-c.y, b.z-c.z, b.r-c.r
+	return wider >= 0 && float64(wider*wider) > float64(dx*dx)+float64(dy*dy)+float64(dz*dz)
+}
+
 // blob is the memory for one of them.
 type blob struct {
 	balls   [maxOre]ball              // of which only byBall reads all
@@ -248,12 +254,15 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	return some
 }
 
-// byBall puts the blocks of one ball after the other, each by x, y and z, as the versions before 26.4 do. That matters for ores of which some blocks beside air are left
-// out by luck: of six orders by ball and the one by the whole blob only this one fits (318 wrong blocks of coal and none of gold and diamond in one place, others up to
-// 788 and 13). The columns of the blob have to be empty, and are so again.
+// byBall puts the blocks of one ball after the other, each by x, y and z, as the versions before 26.4 do. A ball that lies inside of a later one is left out, so that its
+// blocks come with that one. Both matter for ores of which some blocks beside air are left out by luck: src/measure/old_ore2.py of the oracle has 2,304 veins in rock full
+// of holes, all right so, 200 of the first 200 against 170 and less with another order and 179 with all balls. The columns of the blob have to be empty, and are so again.
 func (f *ore) byBall(a *Area, r random.Source, b *blob, x0, low, z0 int32) bool {
-	some := false
-	for _, c := range b.balls[:f.size] {
+	some, balls := false, b.balls[:f.size]
+	for i, c := range balls {
+		if slices.ContainsFunc(balls[i+1:], func(d ball) bool { return d.holds(&c) }) {
+			continue
+		}
 		pa, pb := int32(math.Floor(c.x-c.r)), int32(math.Floor(c.x+c.r))
 		ya, yb := int32(math.Floor(c.y-c.r)), int32(math.Floor(c.y+c.r))
 		qa, qb := int32(math.Floor(c.z-c.r)), int32(math.Floor(c.z+c.r))
