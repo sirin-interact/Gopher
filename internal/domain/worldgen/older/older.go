@@ -119,6 +119,9 @@ func (f *files) turn(kind string, v any) (any, error) {
 		return f.settings(v)
 	}
 	if f.form != first {
+		if kind == "feature" || kind == "placed_feature" {
+			return v, widen(v)
+		}
 		return v, nil
 	}
 	switch kind {

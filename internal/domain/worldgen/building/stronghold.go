@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 func init() {
@@ -14,273 +13,176 @@ func init() {
 	}
 }
 
-// stronghold has the portal to the end somewhere.
+// stronghold begins with stairs and a crossing behind them, and always has one portal room.
 type stronghold struct{ shapes map[string][]*shape }
 
-// Kinds of pieces of a stronghold, in the order in which they are chosen.
-const (
-	holdStraight = iota
-	holdPrison
-	holdLeft
-	holdRight
-	holdRoom
-	holdStraightStairs
-	holdStairs
-	holdFive
-	holdChest
-	holdLibrary
-	holdPortal
-	holdFiller
-)
-
-// plan says what a kind of piece needs. Its door is so far from its corner, so many blocks up.
-type plan struct {
-	id               string
-	weight, most     int32 // most is how many there can be, or 0
-	dx, dy           int32
-	wide, tall, deep int32
-	least            int32 // how deep it has to be at least
-	inRow            bool  // it may follow itself
+// holdKinds are the pieces in the order in which the number below the sum of their weights goes through them.
+var holdKinds = [...]mazeKind{
+	{id: "minecraft:shs", weight: 40, wide: 5, tall: 5, long: 7},
+	{id: "minecraft:shph", weight: 5, most: 5, wide: 9, tall: 5, long: 11},
+	{id: "minecraft:shlt", weight: 20, wide: 5, tall: 5, long: 5},
+	{id: "minecraft:shrt", weight: 20, wide: 5, tall: 5, long: 5},
+	{id: "minecraft:shrc", weight: 10, most: 6, wide: 11, tall: 7, long: 11, before: 3},
+	{id: "minecraft:shssd", weight: 5, most: 5, wide: 5, tall: 11, long: 8, down: 6},
+	{id: "minecraft:shsd", weight: 5, most: 5, wide: 5, tall: 11, long: 5, down: 6},
+	{id: "minecraft:sh5c", weight: 5, most: 5, wide: 10, tall: 9, long: 11, before: 3, down: 2},
+	{id: "minecraft:shcc", weight: 5, most: 4, wide: 5, tall: 5, long: 7},
+	{id: "minecraft:shli", weight: 10, most: 2, wide: 14, tall: 11, long: 15, before: 3, low: 6, from: 4},
+	{id: "minecraft:shpr", weight: 20, most: 1, wide: 11, tall: 8, long: 16, before: 3, from: 5},
 }
 
-var holdPlans = [...]plan{
-	holdStraight:       {id: "minecraft:shs", weight: 40, dx: -1, dy: -1, wide: 5, tall: 5, deep: 7},
-	holdPrison:         {id: "minecraft:shph", weight: 5, most: 5, dx: -1, dy: -1, wide: 9, tall: 5, deep: 11},
-	holdLeft:           {id: "minecraft:shlt", weight: 20, dx: -1, dy: -1, wide: 5, tall: 5, deep: 5},
-	holdRight:          {id: "minecraft:shrt", weight: 20, dx: -1, dy: -1, wide: 5, tall: 5, deep: 5},
-	holdRoom:           {id: "minecraft:shrc", weight: 10, most: 6, dx: -4, dy: -1, wide: 11, tall: 7, deep: 11},
-	holdStraightStairs: {id: "minecraft:shssd", weight: 5, most: 5, dx: -1, dy: -7, wide: 5, tall: 11, deep: 8},
-	holdStairs:         {id: "minecraft:shsd", weight: 5, most: 5, dx: -1, dy: -7, wide: 5, tall: 11, deep: 5},
-	holdFive:           {id: "minecraft:sh5c", weight: 5, most: 4, dx: -4, dy: -3, wide: 10, tall: 9, deep: 11},
-	holdChest:          {id: "minecraft:shcc", weight: 5, most: 4, dx: -1, dy: -1, wide: 5, tall: 5, deep: 7},
-	holdLibrary:        {id: "minecraft:shli", weight: 10, most: 2, dx: -4, dy: -1, wide: 14, tall: 11, deep: 15, least: 5},
-	holdPortal:         {id: "minecraft:shpr", weight: 20, most: 1, dx: -4, dy: -1, wide: 11, tall: 8, deep: 16, least: 6},
-}
+const holdFork = 7 // the crossing in holdKinds
 
-// quota is a kind of piece with how many there are already.
-type quota struct {
-	*plan
-	kind int
-	n    int32
-}
+var holdSpan = reachOf(holdKinds[:])
 
-// quotas are the kinds that may still come, and the last one that did.
-type quotas struct {
-	left []*quota
-	last *quota
-}
-
-func newQuotas(plans []plan, from int) *quotas {
-	q := &quotas{}
-	for i := range plans {
-		q.left = append(q.left, &quota{plan: &plans[i], kind: from + i})
-	}
-	return q
-}
-
-// total returns the sum of the weights, or 0 when nothing with a limit is left.
-func (q *quotas) total() (sum int32) {
-	some := false
-	for _, k := range q.left {
-		some = some || k.most > 0 && k.n < k.most
-		sum += k.weight
-	}
-	if !some {
-		return 0
-	}
-	return sum
-}
-
-// choose draws kinds until one can be put to the door.
-func (q *quotas) choose(r random.Source, sum, depth int32, last **quota, put func(kind int) *hall) *hall {
-	for range 5 {
-		k := r.IntN(sum)
-		for i, one := range q.left {
-			if k -= one.weight; k >= 0 {
-				continue
-			}
-			if one.most > 0 && one.n >= one.most || depth < one.least || one == *last && !one.inRow {
-				break
-			}
-			if h := put(one.kind); h != nil {
-				one.n++
-				*last = one
-				if one.most > 0 && one.n >= one.most {
-					q.left = append(q.left[:i:i], q.left[i+1:]...)
-				}
-				return h
-			}
-		}
-	}
-	return nil
-}
-
+// hold is a stronghold that grows.
 type hold struct {
 	maze
-	quotas
-	five   bool // the next piece is a crossing with five ways
-	portal bool
-	wait   []*hall
+	kinds [len(holdKinds)]mazeKind
 }
 
 func (d stronghold) find(s *site) (geom.BlockPos, func() []Piece, bool) {
-	return s.corner(0), func() []Piece {
-		for i := int64(0); ; i++ {
-			s.r.SetLargeFeatureSeed(s.seed+i, s.x, s.z)
-			h := &hold{maze: maze{r: s.r}, quotas: *newQuotas(holdPlans[:], 0)}
-			x, z := s.x<<4+2, s.z<<4+2
-			first := &hall{id: "minecraft:shstart", kind: holdStairs, box: Box{x, 64, z, x + 4, 74, z + 4}, facing: side(s.r), more: []field{{"EntryDoor", "OPENING"}, {"Source", int8(1)}}}
-			h.made = append(h.made, first)
-			h.five = true
-			h.leave(first)
-			for len(h.wait) > 0 {
-				k := s.r.IntN(int32(len(h.wait)))
-				next := h.wait[k]
-				h.wait = append(h.wait[:k], h.wait[k+1:]...)
-				h.leave(next)
+	// not measured: where its biome counts, as all biomes of the overworld have strongholds.
+	return geom.BlockPos{X: s.x << 4, Z: s.z << 4}, func() []Piece {
+		for again := int64(0); ; again++ { // until there is a portal room, with the seed of the next world
+			if again > 0 {
+				s.r.SetLargeFeatureSeed(s.seed+again, s.x, s.z)
 			}
-			up := h.below(s, 10)
-			if h.portal {
-				h.pieces(up)
+			h := &hold{maze: maze{r: s.r, lowest: -53, deepest: 50}, kinds: holdKinds}
+			h.begin(s.x<<4+2, s.z<<4+2)
+			if h.kinds[len(h.kinds)-1].used > 0 {
+				h.lift(s.Bottom+2, s.SeaLevel-11)
 				return dress(d.shapes, h.made, "silverfish")
 			}
 		}
 	}, true
 }
 
-// go on through a door.
-func (h *hold) add(p *hall, way int, along, up int32) {
-	x, y, z, to := p.door(way, along, up)
-	if p.depth > 50 || h.far(x, z, 112) {
-		return
-	}
-	n := h.next(x, y, z, to, p.depth+1)
-	if n == nil {
-		return
-	}
-	n.depth, n.facing = p.depth+1, to
-	h.made = append(h.made, n)
-	h.wait = append(h.wait, n)
+func (h *hold) begin(x, z int32) {
+	first := &hall{id: "minecraft:shstart", box: Box{x, 0, z, x + 4, 10, z + 4}, facing: wayFaces[anyWay(h.r)], more: []field{{"EntryDoor", "OPENING"}, {"Source", int8(1)}}}
+	h.keep(first)
+	h.waiting = h.waiting[:0]
+	fork, d := &h.kinds[holdFork], first.door(onward, 0, 0)
+	fork.used++
+	h.settle(&hall{id: fork.id, box: fork.box(d), facing: first.facing, depth: 1, kind: fork})
+	h.grow(h.leave)
 }
 
-func (h *hold) next(x, y, z int32, to geom.Face, depth int32) *hall {
-	sum := h.total()
-	if sum == 0 {
-		return nil
+// settle draws the numbers of a piece itself and keeps it.
+func (h *hold) settle(p *hall) {
+	r, entry := h.r, "OPENING"
+	p.more = make([]field, 0, 5)
+	if p.id != "minecraft:shpr" {
+		entry = [5]string{"OPENING", "OPENING", "WOOD_DOOR", "GRATES", "IRON_DOOR"}[r.IntN(5)]
+		p.more = append(p.more, field{"EntryDoor", entry})
+	} else {
+		p.more = append(p.more, field{"EntryDoor", entry}, field{"Mob", int8(0)})
 	}
-	put := func(kind int) *hall { return h.put(kind, x, y, z, to) }
-	if h.five {
-		h.five = false
-		if n := put(holdFive); n != nil {
-			return n
+	switch p.id {
+	case "minecraft:shs":
+		p.more = append(p.more, field{"Left", oneIn(r, 2)}, field{"Right", oneIn(r, 2)})
+	case "minecraft:sh5c":
+		p.more = append(p.more, field{"leftLow", 1 - oneIn(r, 2)}, field{"leftHigh", 1 - oneIn(r, 2)}, field{"rightLow", 1 - oneIn(r, 2)}, field{"rightHigh", 1 - oneIn(r, 3)})
+	case "minecraft:shrc":
+		p.more = append(p.more, field{"Type", r.IntN(5)})
+	case "minecraft:shsd":
+		p.more = append(p.more, field{"Source", int8(0)})
+	case "minecraft:shcc":
+		p.more = append(p.more, field{"Chest", int8(0)})
+	case "minecraft:shli":
+		tall := int8(0)
+		if p.box.tall() == p.kind.tall {
+			tall = 1
+		}
+		p.more = append(p.more, field{"Tall", tall})
+	}
+	h.keep(p)
+}
+
+// leave goes on from a piece. Rooms, libraries and fillers have no other way out.
+func (h *hold) leave(p *hall) {
+	on := func(side int, off, up int32) { h.next(p.door(side, off, up), p.depth) }
+	switch p.id {
+	case "minecraft:shs":
+		on(onward, 0, 0)
+		if p.has("Left") {
+			on(smaller, 1, 0)
+		}
+		if p.has("Right") {
+			on(larger, 1, 0)
+		}
+	case "minecraft:shlt", "minecraft:shrt": // to the left and to the right of someone who walks through
+		left := p.facing == geom.North || p.facing == geom.East // where the left side is that of the smaller coordinate
+		if left == (p.id == "minecraft:shlt") {
+			on(smaller, 0, 0)
+		} else {
+			on(larger, 0, 0)
+		}
+	case "minecraft:shph", "minecraft:shssd", "minecraft:shsd", "minecraft:shcc":
+		on(onward, 0, 0)
+	case "minecraft:shrc":
+		on(onward, 3, 0)
+		on(smaller, 3, 0)
+		on(larger, 3, 0)
+	case "minecraft:sh5c":
+		on(onward, 4, 0)
+		low, high := [2]int32{0, 2}, [2]int32{6, 4} // along and up
+		if p.facing == geom.North || p.facing == geom.West {
+			low, high = high, low
+		}
+		for _, e := range [4]struct {
+			name string
+			side int
+			at   [2]int32
+		}{{"leftLow", smaller, low}, {"leftHigh", smaller, high}, {"rightLow", larger, low}, {"rightHigh", larger, high}} {
+			if p.has(e.name) {
+				on(e.side, e.at[0], e.at[1])
+			}
 		}
 	}
-	if n := h.choose(h.r, sum, depth, &h.last, put); n != nil {
-		return n
-	}
-	// A short corridor closes the gap to what is in the way.
-	hit := h.hit(ahead(x, y, z, -1, -1, 5, 5, 4, to))
-	if hit == nil || hit.box.Y0 != y-1 || y-1 <= 1 {
-		return nil
-	}
-	for n := int32(2); n >= 1; n-- {
-		if !hit.box.meets(ahead(x, y, z, -1, -1, 5, 5, n, to)) {
-			return &hall{id: "minecraft:shfc", kind: holdFiller, box: ahead(x, y, z, -1, -1, 5, 5, n+1, to), more: []field{{"EntryDoor", "OPENING"}, {"Steps", n + 1}}}
-		}
-	}
-	return nil
 }
 
-func (h *hold) put(kind int, x, y, z int32, to geom.Face) *hall {
-	r, p := h.r, &holdPlans[kind]
-	b := ahead(x, y, z, p.dx, p.dy, p.wide, p.tall, p.deep, to)
-	fits := b.Y0 > 10 && h.free(b)
-	if !fits && kind == holdLibrary {
-		b.Y1 = b.Y0 + 5
-		fits = b.Y0 > 10 && h.free(b)
+func (h *hold) next(d doorway, depth int32) {
+	if depth > h.deepest || h.far(d) {
+		return
 	}
-	if !fits {
-		return nil
+	h.look(d, &holdSpan)
+	if p := h.choose(h.kinds[:], d, depth); p != nil {
+		h.settle(p)
+	} else if h.kindsLeft() {
+		h.fill(d, depth)
 	}
-	n := &hall{id: p.id, kind: kind, box: b}
-	door := "OPENING"
-	if kind != holdPortal {
-		door = [5]string{"OPENING", "OPENING", "WOOD_DOOR", "GRATES", "IRON_DOOR"}[r.IntN(5)]
-	}
-	add := func(name string, v any) { n.more = append(n.more, field{name, v}) }
-	add("EntryDoor", door)
-	switch kind {
-	case holdStraight:
-		add("Left", flag(r.IntN(2) == 0))
-		add("Right", flag(r.IntN(2) == 0))
-	case holdRoom:
-		add("Type", r.IntN(5))
-	case holdStairs:
-		add("Source", int8(0))
-	case holdFive:
-		add("leftLow", flag(r.Bool()))
-		add("leftHigh", flag(r.Bool()))
-		add("rightLow", flag(r.Bool()))
-		add("rightHigh", flag(r.IntN(3) > 0))
-	case holdChest:
-		add("Chest", int8(0))
-	case holdLibrary:
-		add("Tall", flag(b.tall() > 6))
-	case holdPortal:
-		add("Mob", int8(0))
-	}
-	return n
 }
 
-// has reports whether a flag of a piece is set.
-func (h *hall) has(name string) bool {
-	for _, f := range h.more {
-		if f.name == name {
-			return f.value == int8(1)
+// kindsLeft reports whether any kind with a limit may still come. When none may, no filler comes either.
+func (h *hold) kindsLeft() bool {
+	for i := range h.kinds {
+		if k := &h.kinds[i]; k.most > 0 && k.left() {
+			return true
 		}
 	}
 	return false
 }
 
-func (h *hold) leave(p *hall) {
-	north := p.facing == geom.North || p.facing == geom.West
-	switch p.kind {
-	case holdStraight:
-		h.add(p, straight, 1, 1)
-		if p.has("Left") {
-			h.add(p, leftward, 2, 1)
+// fill closes the gap to a piece that stands in the way on the same floor, three blocks away at most. Of several it is the one that came
+// first, and not the nearest.
+func (h *hold) fill(d doorway, depth int32) {
+	probe := bore(d.x, d.y, d.z, d.way, 0, 5, 5, 4)
+	for i := range h.near {
+		b := &h.near[i]
+		if !b.meets(probe) {
+			continue
 		}
-		if p.has("Right") {
-			h.add(p, rightward, 2, 1)
+		if b.Y0 != d.y {
+			return
 		}
-	case holdPrison, holdStraightStairs, holdStairs, holdChest:
-		h.add(p, straight, 1, 1)
-	case holdLeft, holdRight:
-		way := rightward
-		if (p.facing == geom.North || p.facing == geom.East) == (p.kind == holdLeft) {
-			way = leftward
-		}
-		h.add(p, way, 1, 1)
-	case holdRoom:
-		h.add(p, straight, 4, 1)
-		h.add(p, leftward, 4, 1)
-		h.add(p, rightward, 4, 1)
-	case holdFive:
-		low, high := int32(3), int32(5)
-		if north {
-			low, high = high, low
-		}
-		h.add(p, straight, 5, 1)
-		for _, e := range []struct {
-			name      string
-			way       int
-			along, up int32
-		}{{"leftLow", leftward, 1, low}, {"leftHigh", leftward, 7, high}, {"rightLow", rightward, 1, low}, {"rightHigh", rightward, 7, high}} {
-			if p.has(e.name) {
-				h.add(p, e.way, e.along, e.up)
+		for long := int32(2); long > 0; long-- {
+			if !b.meets(bore(d.x, d.y, d.z, d.way, 0, 5, 5, long)) {
+				h.keep(&hall{id: "minecraft:shfc", box: bore(d.x, d.y, d.z, d.way, 0, 5, 5, long+1), facing: wayFaces[d.way], depth: depth + 1,
+					more: []field{{"EntryDoor", "OPENING"}, {"Steps", long + 1}}})
+				return
 			}
 		}
-	case holdPortal:
-		h.portal = true
+		return
 	}
 }

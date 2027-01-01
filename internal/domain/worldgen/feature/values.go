@@ -319,7 +319,7 @@ func readInts(raw json.RawMessage) (ints, error) {
 	if o.err == nil {
 		low, high := v.span()
 		if o.within("the number", low, high, largest); low > high {
-			o.fail(fmt.Errorf("%s: nothing from %d to %d", o.kind, low, high))
+			o.fail(fmt.Errorf("%s: nothing from %d to %d: %w", o.kind, low, high, ErrUnsupported))
 		}
 	}
 	return v, o.end()
@@ -364,7 +364,7 @@ func readFloats(raw json.RawMessage) (floats, error) {
 		return nil, o.unknown("float provider")
 	}
 	if u, ok := v.(floatUniform); ok && u.min > u.max {
-		o.fail(fmt.Errorf("%s: nothing from %v to %v", o.kind, u.min, u.max))
+		o.fail(fmt.Errorf("%s: nothing from %v to %v: %w", o.kind, u.min, u.max, ErrUnsupported))
 	}
 	return v, o.end()
 }

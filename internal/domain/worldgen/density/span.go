@@ -27,8 +27,70 @@ func (b *Blocks) Clear(c *Context, v noise.Volume, from int32) bool {
 // Surely is how far from zero a bound has to be. Rounding, and the doubles of old versions, are far below that.
 const Surely = 1.0 / 1024
 
-// span returns two numbers that no value of a node in a box is outside of. The box is given by the corners of its cells. below says that the node is asked for at corners only, as it lies
-// under an upscale.
+// byLayers looks for heights at which the bounds of an input say already what a node takes, so that the input need not be computed there. take returns the function that gives the values
+// between two bounds, or nil if that is not sure. Deep below the land and high above it the density hangs on a few values, and the noise that belongs to the others costs the most.
+// It reports whether it has written all values of n.
+func (c *Context) byLayers(input node, v noise.Volume, out []float32, take func(low, high float32) node, n node) bool {
+	if t := c.traits[input]; v.SY < 4 || !t.tall || !t.flat { // what hangs on the height alone is cheap
+		return false
+	}
+	part := func(from, to int32) noise.Volume {
+		p := v
+		p.Y, p.SY = v.Y+from*v.DY, to-from
+		return p
+	}
+	sure := func(from, to int32) node {
+		p := part(from, to)
+		return take(c.span(input, &p, true))
+	}
+	// The more heights, the wider the bounds. So the most from the bottom and the most from the top can be found by halving.
+	low, no := int32(0), v.SY+1
+	for no-low > 1 {
+		if at := (low + no) / 2; sure(0, at) != nil {
+			low = at
+		} else {
+			no = at
+		}
+	}
+	if low == v.SY {
+		c.fill(sure(0, low), v, out)
+		return true
+	}
+	high, no := v.SY, low-1
+	for high-no > 1 {
+		if at := (high + no) / 2; at < v.SY && sure(at, v.SY) != nil {
+			high = at
+		} else {
+			no = at
+		}
+	}
+	if low == 0 && high == v.SY {
+		return false
+	}
+	for _, p := range [3]struct {
+		from, to int32
+		sure     bool
+	}{{0, low, true}, {low, high, false}, {high, v.SY, true}} {
+		if p.from == p.to {
+			continue
+		}
+		some := part(p.from, p.to)
+		b := c.take(some.Len())
+		if p.sure {
+			c.fill(sure(p.from, p.to), some, b)
+		} else {
+			c.compute(n, some, b) // finds nothing sure any more
+		}
+		for i, j := int(p.from), 0; j < len(b); i, j = i+int(v.SY), j+int(some.SY) {
+			copy(out[i:], b[j:][:some.SY])
+		}
+		c.give(b)
+	}
+	return true
+}
+
+// span returns two numbers that no value of a node in a box is outside of. below says that the node is asked for only at the places of the volume. Otherwise these are the corners of cells,
+// and the node is asked for everywhere between them.
 func (c *Context) span(n node, v *noise.Volume, below bool) (low, high float32) {
 	if k, ok := constValue(n); ok {
 		return k, k
@@ -141,7 +203,7 @@ func (c *Context) span(n node, v *noise.Volume, below bool) (low, high float32) 
 		if c.Beard == nil {
 			return 0, 0
 		}
-		blocks := noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: (v.SX - 1) * v.DX, SY: (v.SY - 1) * v.DY, SZ: (v.SZ - 1) * v.DZ, DX: 1, DY: 1, DZ: 1}
+		blocks := noise.Volume{X: v.X, Y: v.Y, Z: v.Z, SX: (v.SX-1)*v.DX + 1, SY: (v.SY-1)*v.DY + 1, SZ: (v.SZ-1)*v.DZ + 1, DX: 1, DY: 1, DZ: 1}
 		if !c.Beard.Near(&blocks) {
 			return 0, 0
 		}

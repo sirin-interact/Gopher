@@ -95,7 +95,7 @@ func (p *wreckPiece) Save() *nbt.Compound {
 func (p *wreckPiece) place(j *job) {
 	// The first chunk that is decorated finds the height, with a number of its own stream for a beached one, and the others follow.
 	at := geom.BlockPos{X: p.at.X, Y: p.settled.at(func() int32 { return p.rest(j) }), Z: p.at.Z}
-	j.press(p.sheet, p.how(), at, 1, nil)
+	j.press(p.sheet, p.how(), at, 1, nil, nil)
 	j.markers(p.sheet.t, p.how(), at, func(name string, at geom.BlockPos) {
 		if of, ok := strings.CutSuffix(name, "_chest"); ok {
 			at.Y--

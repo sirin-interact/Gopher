@@ -176,7 +176,14 @@ func (f *Facts) learnNeeds() {
 				return ground(a, s, x, y, z)
 			}
 		case "MushroomBlock":
-			n = below(or(render, f.group("overrides_mushroom_light_requirement", "#mushroom_grow_block")))
+			// src/measure/old_mush.py and old_dark.py of the oracle: 1,372 mushrooms on the ground of three older versions, and those put at 300 places of 96 chunks with
+			// caves, are all on these. They stand on anything in the nether (n_soil.py), and only 26.4.1 asks in its files where there is light.
+			dark := f.group("overrides_mushroom_light_requirement", "#mushroom_grow_block")
+			all := or(render, dark)
+			n = func(a *Area, _ State, x, y, z int32) bool {
+				b := a.Get(x, y-1, z)
+				return dark.Has(b) || !a.Bright && all.Has(b)
+			}
 		case "CoralPlantBlock", "CoralFanBlock", "BaseCoralPlantBlock", "BaseCoralFanBlock", "LeafLitterBlock":
 			n = below(top)
 		case "ShelfMushroomBlock", "CoralWallFanBlock", "BaseCoralWallFanBlock", "LadderBlock", "AmethystClusterBlock", "IceCrystalBlock":
@@ -243,10 +250,14 @@ func (f *Facts) learnNeeds() {
 				return bed.Has(a.Get(x, y-1, z)) && a.Fluid(a.Get(x, y, z)).Amount == 8
 			})
 		case "SeaPickleBlock":
+			// Leaves only reach the top with what one bumps into, soul sand only with what carries something. On farmland neither does: 14,747 pickles of 26.2 on
+			// 12 kinds of ground (src/measure/old_grass.py of the oracle).
 			n = below(f.Where(func(s *registry.StateInfo) bool {
-				for _, w := range f.Data.Shapes[s.Collision] {
-					if w.Max.Y >= 1 {
-						return true
+				for _, shape := range [2]uint16{s.Collision, s.Support} {
+					for _, w := range f.Data.Shapes[shape] {
+						if w.Max.Y >= 1 {
+							return true
+						}
 					}
 				}
 				return false

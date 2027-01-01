@@ -35,7 +35,7 @@ var (
 func optionsOf(tb testing.TB, v, dimension string) chunks.Options {
 	tb.Helper()
 	where = oracle.Dir(tb)
-	o := chunks.Options{Seed: 1234, Data: sealedPack(tb, v), Files: layers{density.Dir(filepath.Join(where, v))}, Settings: "minecraft:" + dimension, Biomes: dimension, Height: 256}
+	o := chunks.Options{Seed: 1234, Data: sealedPack(tb, v), Files: layers{density.Dir(filepath.Join(where, v))}, Settings: "minecraft:" + dimension, Biomes: dimension, Height: 256, Unfinished: true}
 	switch dimension {
 	case "overworld":
 		o.Bottom, o.Height = -64, 384
@@ -121,6 +121,7 @@ func TestOlderGround(t *testing.T) {
 				n += len(w.States)
 				if !slices.Equal(c.Cubes, w.Biomes) {
 					t.Errorf("the biomes of the chunk %d %d differ", w.X, w.Z)
+					count(t, func(r *row) { r.Biomes++ })
 				}
 			})
 		}
@@ -277,7 +278,7 @@ func compareOlder(t *testing.T, s olderSample, m *chunks.Maker) {
 		})
 		file := filepath.Join(where, "out", s.version, "mf", strings.TrimSuffix(filepath.Base(f), ".bin")+"-things.txt.gz")
 		if _, err := os.Stat(file); err == nil {
-			compareThings(t, d, file, kept)
+			compareThings(t, d, file, kept, nil)
 		}
 	}
 	all.report(t, n)
