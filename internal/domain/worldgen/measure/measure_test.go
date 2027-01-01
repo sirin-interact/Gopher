@@ -223,7 +223,7 @@ func TestGroupsIsFast(t *testing.T) {
 	if total != len(changes) {
 		t.Errorf("the groups hold %d of %d changes", total, len(changes))
 	}
-	if spent > 2*time.Second {
+	if spent > time.Minute { // it takes less than a second on a machine that does nothing else, and the slow way takes hours
 		t.Errorf("Groups of %d changes took %v", len(changes), spent)
 	}
 	t.Logf("%d changes in %d groups took %v", len(changes), len(groups), spent)
