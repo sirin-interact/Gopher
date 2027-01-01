@@ -23,10 +23,11 @@ const (
 	savedEntrance  = "entered_nether_pos"
 	levitationName = "minecraft:levitation"
 
-	tickTrigger  key.Key = "minecraft:tick"
-	placeTrigger key.Key = "minecraft:location"
-	enterTrigger key.Key = "minecraft:enter_block"
-	liftTrigger  key.Key = "minecraft:levitation"
+	inventoryTrigger key.Key = "minecraft:inventory_changed"
+	tickTrigger      key.Key = "minecraft:tick"
+	placeTrigger     key.Key = "minecraft:location"
+	enterTrigger     key.Key = "minecraft:enter_block"
+	liftTrigger      key.Key = "minecraft:levitation"
 )
 
 // watch is how a player was when somebody last looked.
@@ -200,26 +201,65 @@ func (s *Service) lookInside(st *state) {
 		}
 	}
 	cleared := false // slots that become empty together, such as by a command, are one change
+	results := make(map[*criterion]bool)
 	for i, x := range w.carried {
+		if !changed[i] && (!opened || x.Empty()) {
+			continue
+		}
 		if !s.here(st) {
 			return
 		}
-		_, shown := st.screen.SlotOf(i)
-		found := opened && shown && !x.Empty()
-		if changed[i] && !s.carries(st, i, before[i], x) {
-			continue // a plugin does not want it to count
+		// An earlier listener may have changed the window.
+		slot, shown := st.screen.SlotOf(i)
+		if changed[i] && shown && !s.env.Listener.Carrying(st.p, slot, before[i], x) {
+			continue
 		}
-		if found || changed[i] && (!x.Empty() || !cleared) {
-			s.happened(st, "minecraft:inventory_changed", Happening{Item: x, Items: w.carried[:]})
+		if opened && shown && !x.Empty() || changed[i] && (!x.Empty() || !cleared) {
+			s.inventoryChanged(st, x, results)
 			cleared = cleared || x.Empty()
 		}
 	}
 }
 
-// carries tells the listener about a change and returns whether it counts. An earlier one may have closed the window.
-func (s *Service) carries(st *state, place int, was, now item.Stack) bool {
-	slot, shown := st.screen.SlotOf(place)
-	return !shown || s.env.Listener.Carrying(st.p, slot, was, now)
+// inventoryChanged shares only the tests of the whole inventory across a batch.
+// Each change still counts in order. A listener may change the player between slots.
+func (s *Service) inventoryChanged(st *state, stack item.Stack, results map[*criterion]bool) {
+	g := s.tree.triggers[inventoryTrigger]
+	if !st.awaits(g) {
+		return
+	}
+	var full *occasion
+	lists := [3][]int32{g.any, g.byName[""], nil}
+	if !stack.Empty() {
+		lists[2] = g.byItem[stack.Item]
+	}
+	for _, list := range lists {
+		for _, at := range list {
+			c := s.tree.criteria[at]
+			if !st.wants(c, at) {
+				continue
+			}
+			var fits bool
+			switch inv := c.test.inventory; {
+			case inv == nil:
+				if full == nil {
+					full = s.occasion(st, &Happening{Item: stack, Items: st.watch.carried[:]})
+				}
+				fits = c.test.meets(full)
+			case inv.one:
+				fits = inv.fits(stack, st.watch.carried[:])
+			default:
+				var known bool
+				if fits, known = results[c]; !known {
+					fits = inv.fits(stack, st.watch.carried[:])
+					results[c] = fits
+				}
+			}
+			if fits {
+				st.meet(at)
+			}
+		}
+	}
 }
 
 // lookAround tells of the blocks that a player is in, or has walked through since the last look.
@@ -259,14 +299,36 @@ func (s *Service) entered(st *state, l *tick.Level, yield func(geom.BlockPos, re
 // mayEnter saves describing blocks that nothing asks for, because players stand in grass and water all the time.
 func (s *Service) mayEnter(st *state, state registry.State) bool {
 	block := s.env.Items.Data.States[state].Block
-	return slices.ContainsFunc(s.tree.steady.enter.any, func(at int32) bool {
-		c := s.tree.criteria[at]
-		return st.wants(c, at) && (c.test.blocks == nil || slices.Contains(c.test.blocks, block))
-	})
+	g := s.tree.steady.enter
+	wanted := func(at int32) bool { return st.wants(s.tree.criteria[at], at) }
+	return slices.ContainsFunc(g.any, wanted) || slices.ContainsFunc(g.byBlock[block], wanted)
 }
 
 func (s *Service) inside(st *state, at geom.BlockPos, state registry.State) {
-	s.happened(st, enterTrigger, Happening{At: &at, State: &state})
+	g := s.tree.steady.enter
+	if !st.awaits(g) {
+		return
+	}
+	var full *occasion
+	s.tree.blocks(g.any, g.byBlock[s.env.Items.Data.States[state].Block], nil, func(i int32) {
+		c := s.tree.criteria[i]
+		if !st.wants(c, i) {
+			return
+		}
+		if fits := c.test.enter; fits != nil {
+			if fits(state) {
+				st.meet(i)
+			}
+			return
+		}
+		if full == nil {
+			p, v := at, state
+			full = s.occasion(st, &Happening{At: &p, State: &v})
+		}
+		if c.test.meets(full) {
+			st.meet(i)
+		}
+	})
 }
 
 // lookBelow follows what a player rides.
