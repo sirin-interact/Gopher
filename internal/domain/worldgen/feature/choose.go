@@ -24,10 +24,10 @@ func init() {
 	kinds["no_op"] = (*Book).noOp
 }
 
-// placedList takes a list of placed features.
+// placedList takes a list of placed features, or a single one, as nylium_bonemeal has it.
 func (b *Book) placedList(o *object, name string) []*Placed {
 	var l []*Placed
-	for _, raw := range o.list(name) {
+	for _, raw := range o.oneOrMore(name) {
 		p, err := b.Placed(raw)
 		o.fail(err)
 		l = append(l, p)
