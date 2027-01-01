@@ -24,6 +24,9 @@ type part struct {
 	match  *nbt.Compound // what the value has to cover, or nil
 }
 
+// all reports whether the part is [], which leads to every element.
+func (q *part) all() bool { return q.inList && q.index == nil && q.match == nil }
+
 // Deepest is how many levels commands may nest, less than nbt.MaxDepth because a mixed list takes two levels in a file.
 const Deepest = 250
 
@@ -145,10 +148,20 @@ func (p *Path) Find(root *nbt.Compound) (found []any) {
 func (p *Path) Until(root *nbt.Compound) string {
 	e := editor{leaf: func(v any) (any, bool) { return v, true }, left: len(p.parts)}
 	e.edit(root, p.parts)
-	if e.left == 0 {
+	return p.upTo(e.left)
+}
+
+// upTo returns the path up to the first of the left parts at its end. In the place of a [] the game names the last [] of the path.
+func (p *Path) upTo(left int) string {
+	if left == 0 {
 		return p.text
 	}
-	return p.text[:p.ends[len(p.parts)-e.left]]
+	at := len(p.parts) - left
+	if p.parts[at].all() {
+		for at = len(p.parts) - 1; !p.parts[at].all(); at-- {
+		}
+	}
+	return p.text[:p.ends[at]]
 }
 
 // Reach returns how many values the path has to look at. Long keys count as more. It stops soon after there are more than most.
@@ -208,7 +221,7 @@ func (p *Path) change(root *nbt.Compound, sets bool, room func(size int) error, 
 		return 0, 0, err
 	}
 	if len(answers) == 0 && ask.left > 1 { // there is nothing that could hold what the path ends with
-		err = Fail("arguments.nbtpath.nothing_found", p.text[:p.ends[len(p.parts)-ask.left]])
+		err = Fail("arguments.nbtpath.nothing_found", p.upTo(ask.left))
 	}
 	put := editor{create: create, sets: sets, builds: create}
 	put.leaf = func(old any) (any, bool) {

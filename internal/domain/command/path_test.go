@@ -392,7 +392,7 @@ func TestAskedTypes(t *testing.T) {
 func TestMissingParents(t *testing.T) {
 	data := tag(t, `{a:{b:[{c:1}],d:5,l:[1]}}`).(*nbt.Compound)
 	for full, want := range map[string]string{
-		`a.d.e`: "", `a.l[5]`: "", `a.d{x:5}`: "", `{q:1}`: "", `a.d.e.f`: `a.d.e`, `a.b[4].c`: `a.b[4]`, `a.d[].c`: `a.d[]`, `a{q:1}.b`: `a{q:1}`, `{q:1}.a.b`: `{q:1}`,
+		`a.d.e`: "", `a.l[5]`: "", `a.d{x:5}`: "", `{q:1}`: "", `a.d.e.f`: `a.d.e`, `a.b[4].c`: `a.b[4]`, `a.d[].c`: `a.d[]`, `a{q:1}.b`: `a{q:1}`, `{q:1}.a.b`: `{q:1}`, `a.d[][]`: `a.d[][]`, `a.d[].x[].y`: `a.d[].x[]`, `a.d[0].x[0]`: `a.d[0]`,
 	} {
 		_, _, err := path(t, full).Change(data, free, func(any) (any, error) { return int32(7), nil })
 		if err == nil && want != "" || err != nil && fmt.Sprint(err.(*Error).Args...) != want {
@@ -407,6 +407,7 @@ func TestUntil(t *testing.T) {
 	for full, want := range map[string]string{
 		`a.b.c.d`: `a.b.c`, `a.x.y`: `a.x`, `a.b[0].c.e.f`: `a.b[0].c.e`, `a.b[3].c`: `a.b[3]`, `a.b[].x.y`: `a.b[].x.y`, `a.b[{c:2}].c`: `a.b[{c:2}]`, `a{d:4}.b`: `a{d:4}`,
 		`"y z".q.r`: `"y z".q`, `{n:1}.a`: `{n:1}`, `a.none`: `a.none`,
+		`a[].b[]`: `a[].b[]`, `a[].b.c[].d`: `a[].b.c[]`, `a[][][0]`: `a[][]`, `a[].b.c`: `a[]`, `a.b[].c[].d[]`: `a.b[].c[].d[]`, `a.x[][]`: `a.x`, `a.b[9][][]`: `a.b[9]`, `a.b[0][0]`: `a.b[0][0]`, `a[{}][{}]`: `a[{}]`,
 	} {
 		equal(t, full, path(t, full).Until(data), want)
 	}

@@ -147,6 +147,8 @@ func TestModifyStopsHalfway(t *testing.T) {
 		{`{b:1}`, `a.b[0].c merge value {x:1}`, `arguments.nbtpath.nothing_found(a.b[0])`, `{b:1,a:{b:[]}}`},
 		{`{b:1}`, `a merge value 5`, `commands.data.modify.expected_object(5)`, `{b:1}`},
 		{`{b:1}`, `b.c set value 1`, missing, `{b:1}`},
+		{`{b:1}`, `a{x:9}[] set value 1`, missing, `{b:1,a:{x:9}}`},
+		{`{b:1}`, `a{x:9}[][] set value 1`, `arguments.nbtpath.nothing_found(a{x:9}[][])`, `{b:1,a:{x:9}}`},
 		{`{a:[{x:1}]}`, `a[{x:9}] insert 0 value 1`, `commands.data.modify.expected_list({x:9})`, `{a:[{x:1},{x:9}]}`},
 		{`{b:1}`, `a{x:9} append value 1`, `commands.data.modify.expected_list({x:9})`, `{b:1,a:{x:9}}`},
 		{`{}`, `a insert 1 value 5`, `commands.data.modify.invalid_index(1)`, `{}`},
