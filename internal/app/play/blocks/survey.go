@@ -189,12 +189,7 @@ func (j *job) compute(l *level, f *flow) {
 	}
 	switch j.kind {
 	case checkFire:
-		for _, src := range fireSources {
-			d := src.at
-			if l.b.burns(l.get(block.Add(j.at, d.X, d.Y, d.Z))) {
-				j.spots |= src.spots
-			}
-		}
+		j.spots = l.fireCandidates(j.at)
 	case checkSculk:
 		for i := range 27 {
 			if _, open, hungry := l.sculkStep(j.at, i); open {

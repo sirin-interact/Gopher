@@ -304,13 +304,15 @@ func TestIgnitionChangesLaterFuel(t *testing.T) {
 		p, fire := p3(8, 4, 8), s.state("fire")
 		s.raw(p, "fire")
 		s.raw(block.Add(p, -2, -1, -1), "oak_planks")
+		s.l.askRegion(p, fire, checkFire, 2)
+		j := &s.b.survey.jobs[0]
 		if plan {
-			s.l.askRegion(p, fire, checkFire, 2)
-			j := &s.b.survey.jobs[0]
 			j.compute(s.l, nil)
 			if j.spots != 1 {
 				t.Fatalf("expected only the first spot to have fuel, got %b", j.spots)
 			}
+		} else {
+			j.spots = ^uint64(0) // compare with checking every spot
 		}
 		for i := 0; i < 2000 && len(f.calls) == 0; i++ {
 			s.l.spreadFire(p, fire, 0, false)

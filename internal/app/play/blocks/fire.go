@@ -154,6 +154,16 @@ type fireSource struct {
 	spots uint64
 }
 
+func (l *level) fireCandidates(p pos) (spots uint64) {
+	for _, src := range fireSources {
+		d := src.at
+		if l.b.burns(l.get(block.Add(p, d.X, d.Y, d.Z))) {
+			spots |= src.spots
+		}
+	}
+	return spots
+}
+
 func (l *level) fireFuel(at pos) (state, int) {
 	old, loaded := l.world.Get(at)
 	if !loaded || !l.b.rates[old].air {
@@ -169,12 +179,14 @@ func (l *level) fireFuel(at pos) (state, int) {
 
 func (l *level) spreadFire(p pos, s state, age int, humid bool) {
 	t, r := l.b.table, l.b.rand
-	spots := ^uint64(0)
+	var spots uint64
 	if j := l.surveyed(p, s, checkFire); j != nil {
 		spots = j.spots
-		if spots == 0 {
-			return
-		}
+	} else {
+		spots = l.fireCandidates(p)
+	}
+	if spots == 0 {
+		return
 	}
 	for i, d := range &fireSpots {
 		if spots>>i&1 == 0 {

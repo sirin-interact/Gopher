@@ -80,6 +80,41 @@ func TestFlowAcrossAFlatFloor(t *testing.T) {
 	}
 }
 
+func TestSingleDrainPaths(t *testing.T) {
+	s := newScene(t).floor()
+	p := p3(-1, 1, 15)
+	stone, w := s.state("stone"), s.l.world
+	for _, kind := range []block.Liquid{block.Water, block.Lava} {
+		n := s.l.nature(kind)
+		fluid := s.l.source(kind)
+		w.Set(p, fluid)
+		// Give every candidate the only drain. Obstacles can block the
+		// straight path and change which first steps tie.
+		reach := int32(n.search) + 1
+		for x := -reach; x <= reach; x++ {
+			width := reach - max(x, -x)
+			for z := -width; z <= width; z++ {
+				gap := block.Add(p, x, -1, z)
+				w.Set(gap, block.Air)
+				check := func() {
+					got, want := s.l.ways(p, fluid, &n), s.l.waysPlainly(p, fluid, &n)
+					if got != want {
+						t.Fatalf("fluid %d with drain at %v took %04b, want %04b", kind, gap, got, want)
+					}
+				}
+				check()
+				for _, side := range block.Sides {
+					wall := block.Far(p, side, 2)
+					w.Set(wall, stone)
+					check()
+					w.Set(wall, block.Air)
+				}
+				w.Set(gap, stone)
+			}
+		}
+	}
+}
+
 func TestFluidsFindTheSameWays(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		var found [16]int
