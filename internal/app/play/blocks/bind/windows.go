@@ -267,6 +267,7 @@ func (s *Screens) storage(p *entities.Player, screen *container.Screen, st conta
 		if e == nil {
 			continue
 		}
+		there, half := st.Valid, e.Pos
 		d, ok := e.Data.(*blocks.Storage)
 		if !ok {
 			return nil
@@ -276,6 +277,7 @@ func (s *Screens) storage(p *entities.Player, screen *container.Screen, st conta
 			return nil
 		}
 		parts = append(parts, v)
+		st.Valid = func() bool { return there() && s.Blocks.Held(at.Level, half) == blocks.Inventory(v) } // chunks come back with everything anew
 	}
 	if len(parts) == 0 {
 		return nil
