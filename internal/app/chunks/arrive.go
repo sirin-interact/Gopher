@@ -104,11 +104,16 @@ func (s *Service) receive() {
 	}
 }
 
-func (s *Service) start(lv *level, c *chunk, rank int, by *Ticket) {
+// ask makes a request that the loader does not know yet.
+func (s *Service) ask(lv *level, c *chunk) {
 	c.state = loading
-	c.request = &request{level: lv, chunk: c, rank: rank, by: by, create: c.creators > 0}
+	c.request = &request{level: lv, chunk: c, create: c.creators > 0}
 	s.loading++
-	s.loads.add(c.request)
+}
+
+func (s *Service) start(lv *level, c *chunk, rank int) {
+	s.ask(lv, c)
+	s.loads.want(c.request, c.request.create, rank)
 }
 
 // arrive ends a request. The tick goroutine may have done so before it came out of the inbox.
@@ -142,7 +147,7 @@ func (s *Service) arrive(r *request) {
 	switch {
 	case errors.Is(err, ErrAbsent):
 		if c.creators > 0 { // since the job looked
-			s.start(lv, c, 0, nil)
+			s.start(lv, c, 0)
 		} else if c.loads == 0 {
 			delete(lv.chunks, c.pos)
 		}
@@ -237,7 +242,7 @@ func (s *Service) retryFailed() {
 		}
 		at := s.failed.pop()
 		if c := at.level.chunks[at.pos]; c != nil && c.state == failed && c.loads > 0 {
-			s.start(at.level, c, behind, nil)
+			s.start(at.level, c, behind)
 		}
 	}
 }
@@ -284,7 +289,9 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 		return nil, ErrClosed
 	}
 	c := lv.get(p)
-	s.hold(lv, c, create, 0, nil)
+	if s.hold(lv, c, create) {
+		s.loads.want(c.request, create, 0)
+	}
 	defer s.release(lv, c, create)
 	if c.state != loaded {
 		since := s.opt.Clock()
@@ -297,7 +304,7 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 		var done <-chan struct{}
 		switch c.state {
 		case failed:
-			s.start(lv, c, 0, nil)
+			s.start(lv, c, 0)
 			continue
 		case leaving:
 			if s.fails(lv, p) {
@@ -336,7 +343,9 @@ func (s *Service) Request(l *tick.Level, p geom.ChunkPos, create bool, done func
 		done(nil)
 		return
 	}
-	s.hold(lv, c, create, 0, nil)
+	if s.hold(lv, c, create) {
+		s.loads.want(c.request, create, 0)
+	}
 	c.waiting = append(c.waiting, waiter{create, done})
 }
 

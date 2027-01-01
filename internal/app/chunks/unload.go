@@ -81,7 +81,7 @@ func (s *Service) unload(at spot) {
 		s.writes.hasten(c.last, usual)
 	default:
 		lv.chunks[c.pos] = c
-		s.start(lv, c, 0, nil)
+		s.start(lv, c, 0)
 	}
 }
 

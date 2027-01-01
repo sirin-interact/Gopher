@@ -3,6 +3,7 @@ package chunks
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,34 @@ func TestAroundVisitsEachChunkOnceFromTheMiddle(t *testing.T) {
 		})
 		if side := int(2*radius + 1); len(seen) != max(side, 0)*max(side, 0) {
 			t.Fatalf("radius %d has %d chunks", radius, len(seen))
+		}
+	}
+}
+
+func TestOutsideVisitsWhatOnlyTheFirstPlaceHas(t *testing.T) {
+	r := seeded(5, 5)
+	corners := []geom.ChunkPos{at(0, 0), at(-7, 3), at(math.MaxInt32, math.MinInt32), at(math.MinInt32+2, math.MaxInt32-1)}
+	for range 20000 {
+		from := corners[r.IntN(len(corners))]
+		old := at(from.X+r.Int32N(17)-8, from.Z+r.Int32N(17)-8)
+		if r.IntN(10) == 0 {
+			old = corners[r.IntN(len(corners))]
+		}
+		radius, except := r.Int32N(6)-1, r.Int32N(6)-1
+		want := map[geom.ChunkPos]bool{}
+		around(from, radius, func(p geom.ChunkPos, _ int) {
+			if !within(p, old, except) {
+				want[p] = true
+			}
+		})
+		outside(from, radius, old, except, func(p geom.ChunkPos) {
+			if !want[p] {
+				t.Fatalf("%v is visited twice or wrong: %v with %d, but not %v with %d", p, from, radius, old, except)
+			}
+			delete(want, p)
+		})
+		if len(want) > 0 {
+			t.Fatalf("%v with %d, but not %v with %d: %d are missing", from, radius, old, except, len(want))
 		}
 	}
 }
