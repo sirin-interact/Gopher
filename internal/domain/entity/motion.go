@@ -15,6 +15,7 @@ type Traits struct {
 	Drag    float32 // share of the speed that is left after a tick in the air
 	Step    float32 // highest edge it climbs without a jump
 	Bounce  float64
+	Easy    float64 // share of what soft ground takes from the speed that it does not lose
 	Living  bool
 }
 
@@ -63,6 +64,7 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 	}
 	s.rebound(b, &c, got, t)
 	if f := float64(s.slowdown(b, &c, t.Living)); f != 1 {
+		f += (1 - f) * t.Easy
 		b.Vel.X, b.Vel.Z = b.Vel.X*f, b.Vel.Z*f
 	}
 	if !t.Living {

@@ -41,6 +41,7 @@ type known struct {
 	safeFall, fallDamage, oxygen, speed                    registry.ID
 	blockReach, entityReach                                registry.ID
 	gravity, stepHeight, jumpStrength                      registry.ID
+	easy, wading, bounces, slides, drags                   registry.ID // None in versions without them
 	followRange, temptRange                                registry.ID
 	airspeed                                               registry.ID // of those that fly, no potion changes it
 	attackDamage, attackPush, attackSpeed                  registry.ID
@@ -172,6 +173,8 @@ func (s *Entities) findKnown() (known, error) {
 	}
 	k.sweeping, k.burning = s.data.ID(attributes, "minecraft:sweeping_damage_ratio"), s.data.ID(attributes, "minecraft:burning_time")
 	k.waypoints, k.airspeed = s.data.ID(attributes, "minecraft:waypoint_transmit_range"), s.data.ID(attributes, "minecraft:flying_speed")
+	k.easy, k.wading = s.data.ID(attributes, "minecraft:movement_efficiency"), s.data.ID(attributes, "minecraft:water_movement_efficiency")
+	k.bounces, k.slides, k.drags = s.data.ID(attributes, "minecraft:bounciness"), s.data.ID(attributes, "minecraft:friction_modifier"), s.data.ID(attributes, "minecraft:air_drag_modifier")
 	k.dirt = s.plainState("minecraft:dirt")
 	return k, errors.Join(problems...)
 }
