@@ -118,8 +118,21 @@ func TestVanishedChests(t *testing.T) {
 		if list, err := core.InvAll(view.Held); err != nil || list[4] != r.stones(2) || !v.Get(4).Empty() {
 			t.Errorf("a plugin sees %v, %v", list, err)
 		}
+		gone := view.Held
 		if view, err = core.BlockView(0, at); err != nil || view.Held != 0 {
 			t.Errorf("the block without a chest has the inventory %d, %v", view.Held, err)
+		}
+		later := uint64(sweepEvery * (shelfLife/sweepEvery + 2))
+		r.api.shelves.sweep(later)
+		if it, err := core.InvGet(gone, 4); err != nil || it != r.stones(2) {
+			t.Errorf("after a while a plugin sees %v, %v", it, err)
+		}
+		if err := core.InvSet(gone, 4, item.Stack{}); err != nil {
+			t.Error(err)
+		}
+		r.api.shelves.sweep(2 * later)
+		if _, err := core.InvGet(gone, 4); err != ErrGone {
+			t.Errorf("a vanished chest with nothing in it: %v", err)
 		}
 	})
 }
