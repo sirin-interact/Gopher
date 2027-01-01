@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // around counts the blocks of a type in the chunk of the spawn of a world.
@@ -78,6 +81,52 @@ func TestBonusChestsOfPlugins(t *testing.T) {
 			}
 			r.stop(server.ExitOK)
 		}
+	}
+}
+
+// cavern makes rock with a hollow from 5 to 31 and a roof above it.
+type cavern struct{ guide }
+
+func (s *cavern) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	c, mobs, err := s.guide.Generate(ctx, d, p)
+	if err != nil {
+		return c, mobs, err
+	}
+	var roof [world.Volume]uint16
+	for i := range roof {
+		roof[i] = uint16(s.bedrock)
+	}
+	err = c.Fill(3, &roof)
+	c.BuildHeights()
+	return c, mobs, err
+}
+
+// TestBonusChestUnderARoof: nobody gets to the top of worlds like the nether.
+func TestBonusChestUnderARoof(t *testing.T) {
+	for _, roof := range []bool{false, true} {
+		d := newDisk(testData())
+		d.data.Reg["minecraft:dimension_type"].Values[d.data.ID("minecraft:dimension_type", theNether)].PutBool("has_ceiling", roof)
+		a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+		s := &cavern{guide{bedrock: stateOf(d.data, "minecraft:stone")}}
+		r := start(t, d, func(o *Options) { o.Levels, o.Terrain = a, s })
+		l := r.create(plugapi.NewWorld{Key: "minecraft:embers", Name: "embers", Env: 1, Gen: "normal"})
+		r.do(func() {
+			if _, err := r.chunks.Load(t.Context(), l, geom.ChunkPos{}, true); err != nil {
+				t.Error(err)
+			}
+			r.putBonusChest(l, geom.BlockPos{X: 8, Y: 9, Z: 8})
+			var found []int32
+			for i := range int32(256 * 64) {
+				p := geom.BlockPos{X: i & 15, Y: i >> 8, Z: i >> 4 & 15}
+				if s, _ := l.Blocks.Get(p); r.data.BlockOf(s).Key == "minecraft:chest" {
+					found = append(found, p.Y)
+				}
+			}
+			if len(found) != 1 || (found[0] < 32) != roof {
+				t.Errorf("with a roof %t: chests at the heights %d", roof, found)
+			}
+		})
+		r.stop(server.ExitOK)
 	}
 }
 

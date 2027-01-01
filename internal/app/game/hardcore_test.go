@@ -11,10 +11,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -260,31 +264,109 @@ func TestThrownOutInHardcore(t *testing.T) {
 	})
 }
 
-func TestHardcoreLeavesAddedWorldsAlone(t *testing.T) {
-	d := newDisk(testData())
+func startWithWorlds(t *testing.T, data *registry.Data) (*rig, *atlas, *host) {
+	d, h := newDisk(data), &host{own: "greet"}
 	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
-	h := &host{own: "greet"}
-	r := startWithHost(t, d, h, func(o *Options) { o.Levels = a })
+	return startWithHost(t, d, h, func(o *Options) { o.Levels = a }), a, h
+}
+
+// TestEveryAddedWorldIsHardcoreByItself, and those of the level are together.
+func TestEveryAddedWorldIsHardcoreByItself(t *testing.T) {
+	r, a, h := startWithWorlds(t, testData())
 	l := r.create(arena(stoneFloor))
+	wild := arena(stoneFloor)
+	wild.Key, wild.Name, wild.Hardcore = "minecraft:wild", "Wild", true
+	w := r.create(wild)
 	r.do(func() {
-		both := rules{r.Game}
-		same := func(what string, main, added uint8) {
+		both, main := rules{r.Game}, r.main().level
+		same := func(what string, first, added uint8) {
 			t.Helper()
-			if m, n := both.Difficulty(r.main().level), both.Difficulty(l); m != main || n != added || both.difficultyOf(l).Level != added {
+			if m, n := both.Difficulty(main), both.Difficulty(l); m != first || n != added || both.difficultyOf(l).Level != added {
 				t.Errorf("%s the world has difficulty %d and the added one %d", what, m, n)
 			}
 		}
-		set := func(on int8) {
+		set := func(l *tick.Level, on int8) {
+			t.Helper()
 			if err := h.core.WorldSet(int32(l.Index), "hardcore", on); err != nil {
 				t.Error(err)
 			}
+			if now, err := h.core.WorldGet(int32(l.Index), "hardcore"); now != on || err != nil {
+				t.Errorf("hardcore is %v, %v", now, err)
+			}
 		}
-		set(1)
+		set(main, 1)
 		same("with hardcore", hard, easy)
+		if now, _ := h.core.WorldGet(1, "hardcore"); now != int8(1) {
+			t.Error("the nether of the level is not hardcore")
+		}
 		both.SetDifficulty(l, 0)
-		both.SetDifficulty(r.main().level, easy)
+		both.SetDifficulty(main, easy)
 		same("after a change", hard, 0)
-		set(0)
+		set(main, 0)
 		same("without hardcore", hard, 0)
+		both.SetDifficulty(main, easy)
+		set(l, 1)
+		same("when the added one is hardcore", easy, hard)
+		both.SetDifficulty(l, 0)
+		same("after a change of that", easy, hard)
+		if now, _ := h.core.WorldGet(0, "hardcore"); now != int8(0) {
+			t.Error("the first world is hardcore as well")
+		}
+		if now, _ := h.core.WorldGet(int32(w.Index), "hardcore"); now != int8(1) || both.Difficulty(w) != hard {
+			t.Errorf("a world that is made for it is hardcore: %v, with difficulty %d", now, both.Difficulty(w))
+		}
 	})
+	r.stop(server.ExitOK)
+	if one, two := a.worlds["minecraft:arena"].State, a.worlds["minecraft:wild"].State; !one.Hardcore || one.Difficulty != hard || !two.Hardcore {
+		t.Errorf("the worlds are saved as %+v and %+v", one, two)
+	}
+}
+
+// TestDeathInHardcore ends the game where a world is hardcore, and everywhere on a server that is. In the versions before 26.2 spectators make
+// no new land there from then on.
+func TestDeathInHardcore(t *testing.T) {
+	const explores key.Key = "minecraft:spectators_generate_chunks"
+	for _, c := range []struct {
+		server, world, there bool // hardcore, and whether the death is in the world of the plugin
+		want                 entities.Mode
+	}{
+		{false, false, true, entities.Survival}, {false, true, true, entities.Spectator}, {false, true, false, entities.Survival},
+		{true, false, true, entities.Spectator}, {true, false, false, entities.Spectator},
+	} {
+		data := testData()
+		names := data.Reg[ruleRegistry]
+		names.ByKey[explores], names.Keys = registry.ID(len(names.Keys)), append(names.Keys, explores)
+		data.GameRules = append(data.GameRules, registry.GameRule{Switch: true, Default: 1, Max: 1})
+		data.Version.Protocol = protocol26_1
+		r, _, _ := startWithWorlds(t, data)
+		w := arena(stoneFloor)
+		w.Hardcore = c.world
+		l, a := r.create(w), r.join("Alice")
+		who := a.person()
+		r.do(func() {
+			r.levels.info.Hardcore = c.server
+			if _, err := r.chunks.Load(t.Context(), l, geom.ChunkPos{}, true); err != nil {
+				t.Error(err)
+			}
+			if c.there && !who.session.Teleport(session.Place{Level: l, Pos: geom.Vec3{X: 8, Y: 10, Z: 8}}, "PLUGIN") {
+				t.Error("Alice stays at home")
+			}
+			r.entities.Kill(who.body.Entity)
+			if who.alive() {
+				t.Error("Alice does not die")
+			}
+		})
+		a.push(in.Respawn{})
+		r.until("the next life of Alice", func() bool { return r.lives(who) })
+		if who.body.Mode != c.want {
+			t.Errorf("%+v: Alice comes back in mode %d", c, who.body.Mode)
+		}
+		r.do(func() {
+			all := rules{r.Game}
+			if first, added := all.on(r.main().level, explores), all.on(l, explores); first == c.server || added == (c.want == entities.Spectator) {
+				t.Errorf("%+v: spectators make new land in the first world: %t, in the added one: %t", c, first, added)
+			}
+		})
+		r.stop(server.ExitOK)
+	}
 }

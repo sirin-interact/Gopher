@@ -56,7 +56,7 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	}
 	s := a.worlds[w.Key]
 	if s == nil {
-		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty},
+		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty, Hardcore: w.Hardcore},
 			Structures: w.Structures, BonusChest: w.BonusChest}
 		a.worlds[w.Key] = s
 	}

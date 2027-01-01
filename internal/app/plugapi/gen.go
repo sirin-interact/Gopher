@@ -81,6 +81,8 @@ type NewWorld struct {
 	Gen        string
 	Structures bool
 	BonusChest bool
+	Hardcore   bool
+	Spawn      *Loc
 }
 
 type Objective struct {

@@ -405,13 +405,14 @@ func (l *Level) readApart(i *port.LevelInfo) error {
 		if err != nil {
 			return err
 		}
-		s := port.WorldState{Difficulty: i.Difficulty, Locked: i.Locked}
+		difficulty, hardcore, locked := l.difficultyIn(data)
+		s := port.WorldState{Difficulty: i.Difficulty, Hardcore: hardcore, Locked: i.Locked}
 		s.Begun, _ = data.Bool("initialized")
 		if s.Spawn, s.SpawnRot = spawnIn(data); s.Spawn == (geom.BlockPos{}) {
 			s.Begun = false // the first versions of Gopher said so, and Paper then chooses none
 		}
 		if data.Has("Difficulty") || data.Has("difficulty_settings") {
-			if s.Difficulty, _, s.Locked = l.difficultyIn(data); l.o.Difficulty != nil {
+			if s.Difficulty, s.Locked = difficulty, locked; l.o.Difficulty != nil {
 				s.Difficulty = i.Difficulty
 			}
 		}

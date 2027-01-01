@@ -197,7 +197,8 @@ func TestCreepersAndWhoIsGone(t *testing.T) {
 		}{
 			{"nothing", func() {}, false, true},
 			{"creative", func() { b.SetMode(p, Creative) }, false, true}, {"spectator", func() { b.SetMode(p, Spectator) }, false, true},
-			{"death", dies, false, blind}, {"a return to somewhere else", back(40.5), false, false}, {"a return to a place 4 blocks away", back(-1.5), false, blind},
+			{"death", dies, false, blind}, {"a death without a body", func() { dies(); b.exit(p.Entity, entity.Killed) }, false, blind},
+			{"a return to somewhere else", back(40.5), false, false}, {"a return to a place 4 blocks away", back(-1.5), false, blind},
 			{"a way", func() { b.Move(p.Entity, to(40.5)) }, false, false}, {"a way from a cow", func() { b.Move(p.Entity, to(40.5)) }, true, false},
 			{"a death beside a cow", dies, true, blind}, {"a cow", func() {}, true, true},
 		} {
