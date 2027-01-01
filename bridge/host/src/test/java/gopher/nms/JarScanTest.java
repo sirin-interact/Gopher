@@ -123,6 +123,33 @@ class JarScanTest {
         assertEquals(Set.of("hidden()V", "countI"), scan("name: New", child).calls);
     }
 
+    /** So does another class of the plugin that calls it. */
+    @Test
+    void findsCallsThroughClassesOfThePlugin() throws IOException {
+        ClassDesc box = ClassDesc.of("Box");
+        ClassDesc small = ClassDesc.of("SmallBox");
+        ClassDesc other = ClassDesc.of("Other");
+        Path file = folder.resolve("boxes.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new JarEntry("plugin.yml"));
+            jar.write("name: Boxes".getBytes(StandardCharsets.UTF_8));
+            jar.putNextEntry(new JarEntry("Main.class"));
+            jar.write(ClassFile.of().build(ClassDesc.of("Main"), type -> type.withMethodBody("run",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, small, other), ClassFile.ACC_STATIC, code -> code
+                            .aload(0).invokevirtual(small, "hidden", ConstantDescs.MTD_void)
+                            .aload(0).invokevirtual(small, "mine", ConstantDescs.MTD_void)
+                            .aload(1).invokevirtual(other, "foreign", ConstantDescs.MTD_void).return_())));
+            jar.putNextEntry(new JarEntry("SmallBox.class"));
+            jar.write(ClassFile.of().build(small, type -> type.withSuperclass(box)));
+            jar.putNextEntry(new JarEntry("Box.class"));
+            jar.write(ClassFile.of().build(box, type -> type.withSuperclass(PLAYER)
+                    .withMethodBody("mine", ConstantDescs.MTD_void, 0, code -> code.return_())));
+            jar.putNextEntry(new JarEntry("Other.class"));
+            jar.write(ClassFile.of().build(other, type -> type.withSuperclass(ClassDesc.of("org.elsewhere.Base"))));
+        }
+        assertEquals(Set.of("hidden()V"), JarScan.of(file, new InternalsList()).calls);
+    }
+
     /** Some plugins only have a loader outside, and everything else in a jar inside. */
     @Test
     void looksIntoJarsInside() throws IOException {
