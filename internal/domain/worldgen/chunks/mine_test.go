@@ -101,9 +101,9 @@ func TestManyStarts(t *testing.T) {
 	}
 }
 
-// TestCollectedStarts compares the structures that begin in the collected worlds. COLLECTED names them as for TestCollected, such as
+// TestCollectedMines compares the structures that begin in the collected worlds. COLLECTED names them as for TestCollected, such as
 // stronghold-s201.
-func TestCollectedStarts(t *testing.T) {
+func TestCollectedMines(t *testing.T) {
 	data(t)
 	wanted := os.Getenv("COLLECTED")
 	if wanted == "" {
