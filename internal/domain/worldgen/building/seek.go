@@ -101,7 +101,11 @@ func (p *Planner) firstInRing(land Land, q *Quest, s *set, r int32) (f Find, ok 
 // The middle of their chunks counts.
 func (p *Planner) nearestInRings(land Land, q *Quest, s *set, r *rings) (best Find, ok bool) {
 	least := int64(math.MaxInt64)
-	for _, c := range r.order {
+	for i := range r.all {
+		if r.all[i].least(q.X, q.Z) >= least {
+			continue
+		}
+		c := r.place(int32(i))
 		x, z := int64(c[0])<<4+8-int64(q.X), int64(c[1])<<4+8-int64(q.Z)
 		if far := x*x + z*z; far < least {
 			if f, found := p.found(land, q, s, c[0], c[1]); found {

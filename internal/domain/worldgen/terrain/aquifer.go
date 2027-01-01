@@ -241,6 +241,63 @@ func (f *fluids) gather(c *corner, gx, gy, gz int32) {
 	}
 }
 
+// even writes what a box of blocks that is not calm has at each height where there is no ground, if that is the same everywhere and there are no walls, whatever the density is.
+func (f *fluids) even(out []uint16, x, y, z, wide, deep int32) bool {
+	tall := int32(len(out))
+	var all fluid
+	some := false
+	for gx := (x - 5) >> 4; gx <= (x+wide-6)>>4; gx++ {
+		for gz := (z - 5) >> 4; gz <= (z+deep-6)>>4; gz++ {
+			for gy := f.cells[y-f.w.Bottom]; gy <= f.cells[y+tall-1-f.w.Bottom]; gy++ {
+				c := &f.corners[(gx&1<<1|gz&1)*f.tall+gy-f.low]
+				if c.turn != f.turn {
+					f.gather(c, gx, gy, gz)
+				}
+				if c.same {
+					if some && c.fluid != all {
+						return false
+					}
+					all, some = c.fluid, true
+					continue
+				}
+				// The second spot counts for a block when it is less than similar farther than the nearest, and the third when it is less than that farther than the second. And for no
+				// block is the nearest farther than the least of the most.
+				var least [12]int32
+				limit := int32(math.MaxInt32)
+				for i, s := range &c.spots {
+					xl, xm := apart(s.x, x, wide)
+					yl, ym := apart(s.y, y, tall)
+					zl, zm := apart(s.z, z, deep)
+					least[i] = xl*xl + yl*yl + zl*zl
+					limit = min(limit, xm*xm+ym*ym+zm*zm)
+				}
+				for i, d := range &least {
+					if d >= limit+2*similar {
+						continue
+					}
+					if s := f.fluid(c.spots[i]); !some {
+						all, some = s, true
+					} else if s != all {
+						return false
+					}
+				}
+			}
+		}
+	}
+	for i := range out {
+		if out[i] = all.at(y+int32(i), f.w.Air); f.seaOf[y-f.w.Bottom+int32(i)] == f.w.Lava {
+			out[i] = f.w.Lava // whatever the spots have
+		}
+	}
+	return true
+}
+
+// apart returns how far the nearest and the farthest of some blocks in a row are from a place.
+func apart(at, from, count int32) (least, most int32) {
+	a, b := from-at, at-(from+count-1)
+	return max(a, b, 0), max(-a, -b)
+}
+
 // calm is what calmOf answers for a height where no spot decides.
 const calm = 2
 

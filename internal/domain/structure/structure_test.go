@@ -80,6 +80,9 @@ func TestFiles(t *testing.T) {
 		if got, err := Read(d, c); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%d: %+v, %v", version, got, err)
 		}
+		if got, err := Load(d, file); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("loaded at once, %d: %+v, %v", version, got, err)
+		}
 	}
 }
 
@@ -99,10 +102,37 @@ func TestDamagedFiles(t *testing.T) {
 		if _, err := Read(d, c); err == nil || !strings.Contains(err.Error(), strings.TrimSpace(name)) {
 			t.Errorf("%s: %v", name, err)
 		}
+		if _, err := Load(d, nbt.Encode(nil, "", c)); err == nil || !strings.Contains(err.Error(), strings.TrimSpace(name)) {
+			t.Errorf("loaded at once, %s: %v", name, err)
+		}
 	}
 	for _, file := range [][]byte{nil, {0x1F, 0x8B, 1}, []byte("no file")} {
 		if _, err := Unpack(file); err == nil {
 			t.Errorf("%q was read", file)
+		}
+		if _, err := Load(d, file); err == nil {
+			t.Errorf("%q was loaded", file)
+		}
+	}
+	// Blocks that are written in another way, and files that end anywhere: Load says the same as Read.
+	block := func() *nbt.Compound {
+		return nbt.NewCompound().Put("pos", nbt.NewList(nbt.Int, int32(0), int32(0), int32(0))).Put("state", int32(0))
+	}
+	for _, one := range []*nbt.Compound{
+		block(), block().Put("pos", []int32{0, 0, 0}), block().Put("pos", nbt.NewList(nbt.Short, int16(0), int16(0), int16(0))), block().Put("pos", nbt.NewList(nbt.Int, int32(0))),
+		block().Put("state", int8(0)), block().Put("state", "none"), block().Put("nbt", "none"), block().Put("nbt", nbt.NewCompound().Put("a", int8(1))), block().Put("more", int8(1)), nbt.NewCompound(),
+	} {
+		file := nbt.Encode(nil, "", nbt.NewCompound().Put("size", size).Put("palette", palette).Put("blocks", nbt.NewList(nbt.CompoundKind, block(), one)).Put("DataVersion", int32(1)))
+		for end := len(file); end >= 0; end-- {
+			var want *Structure
+			c, err := Unpack(file[:end])
+			if err == nil {
+				want, err = Read(d, c)
+			}
+			got, wrong := Load(d, file[:end])
+			if (err == nil) != (wrong == nil) || err != nil && err.Error() != wrong.Error() || !reflect.DeepEqual(got, want) {
+				t.Errorf("%v, %d of %d bytes: %+v, %v; want %+v, %v", one, end, len(file), got, wrong, want, err)
+			}
 		}
 	}
 	if s, err := Read(d, nbt.NewCompound().Put("size", size).Put("palette", nbt.NewList(nbt.String, "minecraft:chain")).Put("blocks", cell(0))); err != nil || s.Unknown != 1 {
@@ -126,7 +156,7 @@ func TestStructuresOfTheGame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, blocks := 0, 0
+		n, blocks, slow := 0, 0, 0
 		for _, path := range d.Dir("data/minecraft/structure/") {
 			file, _ := d.Files(path)
 			c, err := Unpack(file)
@@ -138,6 +168,12 @@ func TestStructuresOfTheGame(t *testing.T) {
 				t.Errorf("%s %s: %v, %d unknown", d.Version.Name, path, err, s.Unknown)
 				continue
 			}
+			if quick, err := Load(d, file); err != nil || !reflect.DeepEqual(quick, s) {
+				t.Errorf("%s %s is another one when it is loaded at once: %v", d.Version.Name, path, err)
+			}
+			if _, _, plain := plainCells(unpacked(t, file)); !plain {
+				slow++
+			}
 			again, err := Read(d, Write(d, s, ""))
 			if err != nil || len(again.Cells) != len(s.Cells) || !reflect.DeepEqual(again.Palettes, s.Palettes) {
 				t.Errorf("%s changes when it is written: %v", path, err)
@@ -145,8 +181,20 @@ func TestStructuresOfTheGame(t *testing.T) {
 			n, blocks = n+1, blocks+len(s.Cells)
 		}
 		t.Logf("%s: %d structures with %d blocks", d.Version.Name, n, blocks)
+		if slow > 0 {
+			t.Errorf("%s: %d structures have blocks in another form than expected", d.Version.Name, slow)
+		}
 		if n < 1000 {
 			t.Errorf("%s has only %d structures", d.Version.Name, n)
 		}
 	}
+}
+
+func unpacked(t *testing.T, file []byte) []byte {
+	t.Helper()
+	plain, err := gunzip(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plain
 }

@@ -1,6 +1,8 @@
 package chunks_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -206,5 +208,32 @@ func TestWriteSeals(t *testing.T) {
 		t.Errorf("%s takes %d bytes, want less than %d", name, info.Size(), 100<<10)
 	} else {
 		t.Logf("%s takes %d bytes", name, info.Size())
+	}
+}
+
+// TestPacksLikeFolders compares the files of the version packs with those of the folders, which tests read either way. Packs have JSON without spaces.
+func TestPacksLikeFolders(t *testing.T) {
+	root := oracle.Dir(t)
+	for _, v := range append([]string{version}, olderVersions[:]...) {
+		d, n := sealedPack(t, v), 0
+		for _, folder := range []string{"data/minecraft/worldgen/", "data/minecraft/structure/"} {
+			if folder == "data/minecraft/structure/" && !*strict {
+				continue // there are more than a thousand, and they come from the same file of the game
+			}
+			for _, path := range d.Dir(folder) {
+				want, _ := d.Files(path)
+				got, err := os.ReadFile(filepath.Join(root, v, filepath.FromSlash(path)))
+				if strings.HasSuffix(path, ".json") {
+					var a, b bytes.Buffer
+					err = errors.Join(err, json.Compact(&a, got), json.Compact(&b, want))
+					got, want = a.Bytes(), b.Bytes()
+				}
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("%s: %s is another one: %v", v, path, err)
+				}
+				n++
+			}
+		}
+		t.Logf("%s: %d files", v, n)
 	}
 }

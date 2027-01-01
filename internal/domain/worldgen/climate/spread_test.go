@@ -3,6 +3,8 @@ package climate
 import (
 	"math/rand/v2"
 	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 )
 
 // TestSpread compares whole chunks with single blocks, where every cell has another biome and where many have the same.
@@ -38,6 +40,36 @@ func TestSpread(t *testing.T) {
 			if n := testing.AllocsPerRun(2, func() { o.Spread(at[0], at[1], bottom, height, cells, out) }); n > 0 {
 				t.Errorf("%v allocations", n)
 			}
+		}
+	}
+}
+
+// TestEndCells compares the cells of chunks of the end with single ones, near the middle and far away.
+func TestEndCells(t *testing.T) {
+	b := density.NewBuilder(density.Config{Seed: 1234, Legacy: true})
+	for _, f := range []string{`{"type":"minecraft:end_outer_islands"}`, `{"type":"minecraft:add","left":{"type":"minecraft:gradient","axis":"y","from_coordinate":0,"to_coordinate":256,"from_value":-0.5,"to_value":0.5},"right":0.0}`} {
+		erosion, err := b.Function([]byte(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &End{Erosion: erosion, Middle: 1, Highlands: 2, Midlands: 3, Small: 4, Barrens: 5}
+		out, seen := make([]uint16, Size(256)), map[uint16]bool{}
+		for _, at := range [][2]int32{{0, 0}, {-3, 2}, {64, 0}, {45, 45}, {-64, 1}, {300, -511}, {-1000, 77}, {2000, 2000}} {
+			e.Cells(nil, at[0], at[1], 0, 256, out)
+			for x := range int32(wide) {
+				for z := range int32(wide) {
+					for y := range int32(64) {
+						got := out[Index(x, y, z, 256)]
+						if want := e.At(at[0]*4-Around+x, y, at[1]*4-Around+z); got != want {
+							t.Fatalf("%d at %d %d %d of chunk %v, want %d", got, x, y, z, at, want)
+						}
+						seen[got] = true
+					}
+				}
+			}
+		}
+		if len(seen) < 4 {
+			t.Errorf("only the biomes %v", seen)
 		}
 	}
 }

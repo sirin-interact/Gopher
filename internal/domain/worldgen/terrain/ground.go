@@ -57,6 +57,7 @@ type Maker struct {
 	top     int32   // heights, from the lowest block on, that may have something else than air
 	calm    []uint8 // of each height: 1 when only the density can tell what is there, 2 when that is known, with the state in open
 	open    []uint16
+	room    []uint16   // for what one cell has in place of open
 	level   [256]int32 // the preliminary surface, by z and x
 	cells   []uint16
 	zoomer  climate.Zoomer
@@ -75,7 +76,7 @@ type Maker struct {
 func (d *Dimension) NewMaker() (*Maker, error) {
 	size := int(d.Top-d.Bottom) << 8
 	m := &Maker{
-		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
+		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), room: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
 		zoomer: climate.NewZoomer(d.Seed), digger: d.newDigger(),
 	}
 	if d.turfOnly {
@@ -159,7 +160,7 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 			}
 		}
 	}
-	g.BeginBelow(&m.context, v, ground)
+	g.BeginBelow(&m.context, v, min((ground+3)&^3, all)) // rounded up, so that more neighbours can use the same corners
 	stone := d.rules.stone
 	for x := range g.SX {
 		for z := range g.SZ {
@@ -183,13 +184,22 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 				if d.near > 0 {
 					m.settle(values, g, cx<<4+x*g.X, d.Bottom+y*g.Y, cz<<4+z*g.Z)
 				}
+				// Often a height has the same everywhere in the cell where there is no ground.
+				open := m.open[y*g.Y:][:g.Y]
+				even := m.isOpen(y*g.Y, g.Y)
+				if !even {
+					open = m.room[:g.Y]
+					even = water.even(open, cx<<4+x*g.X, d.Bottom+y*g.Y, cz<<4+z*g.Z, g.X, g.Z)
+				}
 				for i := range g.X {
 					for k := range g.Z {
 						for j, v := range values[:g.Y] {
 							s := stone
 							if v <= 0 {
 								var ground bool
-								if s, ground = water.at(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v); ground {
+								if even {
+									s = open[j]
+								} else if s, ground = water.at(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v); ground {
 									s = stone
 								}
 							}

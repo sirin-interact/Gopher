@@ -69,7 +69,7 @@ func (p *painter) prepare(c *density.Context, cx, cz int32, plain bool) {
 // veinMap knows how dense a vein is in the cells of a chunk that have some of it.
 type veinMap struct {
 	blocks *density.Blocks
-	where  []int32 // of each cell, the place of its values, or -1
+	where  []int32 // of each cell, the place of its values. Where it has nothing of the vein, -1 less the lowest cell from which on there is nothing up to here
 	values []float32
 	column int32 // the first cell of the current column
 	inside int32 // the column in its cell
@@ -77,14 +77,18 @@ type veinMap struct {
 
 func (m *veinMap) fill(c *density.Context, v noise.Volume) {
 	b := m.blocks
-	b.Begin(c, v)
+	b.BeginBelow(c, v, b.Open(c, v)) // veins end far below the top
 	m.where, m.values = m.where[:0], m.values[:0]
 	for x := range b.SX {
 		for z := range b.SZ {
 			for y := range b.SY {
 				b.Go(x, y, z)
 				if _, high := b.Bounds(); high <= 0 {
-					m.where = append(m.where, -1)
+					from := y
+					if y > 0 && m.where[len(m.where)-1] < 0 {
+						from = -1 - m.where[len(m.where)-1]
+					}
+					m.where = append(m.where, -1-from)
 					continue
 				}
 				m.where = append(m.where, int32(len(m.values)))
@@ -107,7 +111,7 @@ func (m *veinMap) at(p *painter) (d float32, low int32) {
 	cell := y / m.blocks.Y
 	at := m.where[m.column+cell]
 	if at < 0 {
-		return 0, p.w.Bottom + cell*m.blocks.Y
+		return 0, p.w.Bottom + (-1-at)*m.blocks.Y
 	}
 	values := m.values[at+m.inside:][:m.blocks.Y]
 	i := y - cell*m.blocks.Y

@@ -32,8 +32,9 @@ type Files interface {
 type Land interface {
 	// Biome returns the biome of a cell of four blocks.
 	Biome(x, y, z int32) uint16
-	// Walk returns Biome for a search that looks at one cell after the other.
-	Walk() func(x, y, z int32) uint16
+	// Squares returns what writes the biomes of a square of cells at the height 0 from a corner on, by z and then x, as a search finds them that looks at one cell after the other. It has
+	// memory of its own, so that several goroutines can have one each.
+	Squares() func(x, z, wide int32, out []uint16)
 	// Free returns the first height above the ground of a column. With floor water counts as nothing.
 	Free(x, z int32, floor bool) int32
 	// At returns what will be at a place before the surface and the caves are made.
@@ -149,7 +150,7 @@ type kind struct {
 	biomes []bool // where it may be
 	step   string
 	adapts string // how the land fits itself to it
-	layout layout
+	layout layout // nil when it is in none of the biomes of the dimension
 }
 
 // layout finds the pieces of one type of structure.
@@ -203,18 +204,14 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 		for _, e := range f.Structures {
 			k := kinds[e.Structure]
 			if k == nil {
-				if k, err = p.kind(e.Structure); err != nil {
+				if k, err = p.kind(e.Structure, false); err != nil {
 					return nil, err
 				}
 				kinds[e.Structure] = k
 			}
 			s.entries = append(s.entries, setEntry{k, e.Weight})
 			s.total += e.Weight
-			here := false
-			for b, in := range k.biomes {
-				here = here || in && o.Biomes(uint16(b))
-			}
-			if here {
+			if k.layout != nil {
 				ids, somewhere = append(ids, k.id), true
 			}
 		}
@@ -240,15 +237,15 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 // Structure reads one file of a structure and gives the biomes that it may be in, by number in the registry of the biomes of the data.
 // An error that wraps ErrUnsupported says what this package does not know about it.
 func (p *Planner) Structure(id string) ([]bool, error) {
-	k, err := p.kind(id)
+	k, err := p.kind(id, true)
 	if err != nil {
 		return nil, err
 	}
 	return k.biomes, nil
 }
 
-// kind reads the file of a structure.
-func (p *Planner) kind(id string) (*kind, error) {
+// kind reads the file of a structure. What it is made of, which may be hundreds of files, is left out when no biome of the dimension has it and nobody wants it anyway.
+func (p *Planner) kind(id string, anyway bool) (*kind, error) {
 	raw, err := p.Files.JSON("structure", id)
 	if err != nil {
 		return nil, err
@@ -265,6 +262,13 @@ func (p *Planner) kind(id string) (*kind, error) {
 	k := &kind{id: id, step: f.Step, adapts: f.Adapts}
 	if k.biomes, err = p.biomes(f.Biomes); err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	here := anyway
+	for b, in := range k.biomes {
+		here = here || in && p.Options.Biomes(uint16(b))
+	}
+	if !here {
+		return k, nil
 	}
 	read := layouts[strings.TrimPrefix(f.Type, "minecraft:")]
 	if read == nil {
@@ -396,6 +400,9 @@ func (p *Planner) choose(s *set, x, z int32, fits func(*kind) bool) {
 
 // fits returns what makes the pieces of a structure when it may begin in a chunk.
 func (p *Planner) fits(k *kind, land Land, x, z int32) (build func() []Piece, ok bool) {
+	if k.layout == nil {
+		return nil, false
+	}
 	s := &site{Planner: p, land: land, r: random.NewWorldGen(random.NewLegacy(0)), x: x, z: z}
 	s.r.SetLargeFeatureSeed(p.seed, x, z)
 	at, build, ok := k.layout.find(s)
@@ -455,11 +462,7 @@ func (p *Planner) template(id string) (*template, error) {
 	if err != nil {
 		return nil, err
 	}
-	tag, err := structure.Unpack(raw)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", id, err)
-	}
-	s, err := structure.Read(p.Data, tag)
+	s, err := structure.Load(p.Data, raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}

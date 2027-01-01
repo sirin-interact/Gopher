@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -102,30 +103,68 @@ type rings struct {
 	seed                    int64
 	distance, spread, count int32
 	preferred               []bool // by biome
-	at                      map[[2]int32]bool
-	order                   [][2]int32 // the same, from the middle outwards
+
+	squares func() func(x, z, wide int32, out []uint16) // the biomes of the land
+	all     []ringPlace                                 // from the middle outwards
+	near    map[[2]int32][]int32                        // by squares of 16 chunks, those that may lie in one
 }
 
-func (r *rings) begins(x, z int32) bool { return r.at[[2]int32{x, z}] }
+// ringPlace is one of the places. A biome that is preferred moves it up to seven chunks away. To find that takes longer than making a chunk, and most of them are never come near to.
+// So it is found when somebody asks for a chunk or a way that it may have to do with.
+type ringPlace struct {
+	from [2]int32 // the chunk before
+	dice random.Source
+	once sync.Once
+	at   [2]int32 // the chunk in the end
+}
 
-// measure finds the chunks. A biome that is preferred moves one up to seven chunks away.
-func (r *rings) measure(land Land) {
-	r.at, r.order = map[[2]int32]bool{}, nil
-	if r.count == 0 {
-		return
+// least returns how far from a block the middle of the chunk is at least, squared, before anybody has looked at the biomes.
+func (h *ringPlace) least(x, z int32) int64 {
+	far := func(chunk, from int32) int64 {
+		d := int64(chunk)<<4 + 8 - int64(from)
+		return max(max(d, -d)-ringMoves*16, 0)
 	}
+	dx, dz := far(h.from[0], x), far(h.from[1], z)
+	return dx*dx + dz*dz
+}
+
+const (
+	ringReach = 112 >> 2 // cells in each direction that are looked at
+	ringWide  = 2*ringReach + 1
+	ringMoves = 7 // chunks
+)
+
+func (r *rings) begins(x, z int32) bool {
+	for _, i := range r.near[[2]int32{x >> 4, z >> 4}] {
+		if r.place(i) == [2]int32{x, z} {
+			return true
+		}
+	}
+	return false
+}
+
+// place returns the chunk of one of them.
+func (r *rings) place(i int32) [2]int32 {
+	h := &r.all[i]
+	h.once.Do(func() {
+		h.at = h.from
+		if x, z, ok := r.prefer(h.from[0]<<4+8, h.from[1]<<4+8, h.dice); ok {
+			h.at = [2]int32{x >> 4, z >> 4}
+		}
+	})
+	return h.at
+}
+
+// measure finds the chunks around which the structures lie.
+func (r *rings) measure(land Land) {
+	r.all, r.near, r.squares = make([]ringPlace, max(r.count, 0)), map[[2]int32][]int32{}, land.Squares
 	d := random.NewLegacy(r.seed)
 	angle := d.Double() * math.Pi * 2
 	on, inRing, wide := int32(0), int32(0), r.spread
 	for i := range r.count {
 		far := float64(4*r.distance+r.distance*on*6) + float64((d.Double()-0.5)*(float64(r.distance)*2.5))
 		x, z := int32(math.Floor(random.Cosine(angle)*far+0.5)), int32(math.Floor(random.Sine(angle)*far+0.5))
-		fork := d.Fork()
-		if bx, bz, ok := r.prefer(land, x<<4+8, z<<4+8, fork); ok {
-			x, z = bx>>4, bz>>4
-		}
-		r.at[[2]int32{x, z}] = true
-		r.order = append(r.order, [2]int32{x, z})
+		r.put(i, x, z, d.Fork())
 		angle += math.Pi * 2 / float64(wide)
 		if inRing++; inRing == wide {
 			on++
@@ -137,21 +176,30 @@ func (r *rings) measure(land Land) {
 	}
 }
 
-// prefer looks for a biome within 112 blocks, each found one taking the place of the last with a chance that gets smaller.
-func (r *rings) prefer(land Land, x, z int32, d random.Source) (fx, fz int32, ok bool) {
-	const reach = 112 >> 2
-	found, biome := int32(0), land.Walk()
-	for k := int32(-reach); k <= reach; k++ {
-		for i := int32(-reach); i <= reach; i++ {
-			qx, qz := x>>2+i, z>>2+k
-			if !r.preferred[biome(qx, 0, qz)] {
-				continue
-			}
-			if !ok || d.IntN(found+1) == 0 {
-				fx, fz, ok = qx<<2, qz<<2, true
-			}
-			found++
+// put says around which chunk one lies.
+func (r *rings) put(i, x, z int32, dice random.Source) {
+	r.all[i].from, r.all[i].dice = [2]int32{x, z}, dice
+	for a := (x - ringMoves) >> 4; a <= (x+ringMoves)>>4; a++ {
+		for b := (z - ringMoves) >> 4; b <= (z+ringMoves)>>4; b++ {
+			r.near[[2]int32{a, b}] = append(r.near[[2]int32{a, b}], i)
 		}
+	}
+}
+
+// prefer looks for a biome within 112 blocks, each found one taking the place of the last with a chance that gets smaller.
+func (r *rings) prefer(x, z int32, d random.Source) (fx, fz int32, ok bool) {
+	square := make([]uint16, ringWide*ringWide)
+	x, z = x>>2-ringReach, z>>2-ringReach
+	r.squares()(x, z, ringWide, square)
+	found := int32(0)
+	for i, b := range square {
+		if !r.preferred[b] {
+			continue
+		}
+		if !ok || d.IntN(found+1) == 0 {
+			fx, fz, ok = (x+int32(i)%ringWide)<<2, (z+int32(i)/ringWide)<<2, true
+		}
+		found++
 	}
 	return fx, fz, ok
 }
