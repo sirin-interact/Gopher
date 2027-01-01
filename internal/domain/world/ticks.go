@@ -12,8 +12,12 @@ import (
 // loadedFirst puts the ticks of a chunk that was just loaded before the ones scheduled since.
 const loadedFirst = 1 << 30
 
-// indexFrom is the queue length of a chunk from which a set replaces the search for duplicates.
-const indexFrom = 24
+// A short sorted run benefits from a FIFO well before a map of its
+// positions pays for itself.
+const (
+	fifoFrom  = 4
+	indexFrom = 48
+)
 
 type tickKey struct {
 	pos    geom.BlockPos
@@ -158,18 +162,23 @@ func (q *TickQueue) detach(c *Column) {
 
 func (q *TickQueue) index(c *Column) {
 	list := *c.tickList(q.kind)
-	if c.queued[q.kind] != nil || len(list) < indexFrom {
+	if len(list) < fifoFrom {
 		return
 	}
-	set := make(map[tickKey]struct{}, 2*len(list))
-	for i := range list {
-		set[tickKey{list[i].Pos, list[i].Target}] = struct{}{}
+	index := c.queued[q.kind]
+	if index == nil {
+		index = &tickIndex{}
+		c.queued[q.kind] = index
+		if slices.IsSortedFunc(list, byTime) {
+			index.buffer = list[:0]
+		}
 	}
-	index := &tickIndex{waiting: set}
-	if slices.IsSortedFunc(list, byTime) {
-		index.buffer = list[:0]
+	if len(list) >= indexFrom {
+		index.waiting = make(map[tickKey]struct{}, 2*len(list))
+		for i := range list {
+			index.waiting[tickKey{list[i].Pos, list[i].Target}] = struct{}{}
+		}
 	}
-	c.queued[q.kind] = index
 }
 
 // setTime maintains the minimum over each half of the list of chunks.
@@ -261,7 +270,9 @@ func addTick(list []ScheduledTick, index *tickIndex, t ScheduledTick) ([]Schedul
 
 func popTick(list []ScheduledTick, index *tickIndex) []ScheduledTick {
 	if index != nil {
-		delete(index.waiting, tickKey{list[0].Pos, list[0].Target})
+		if index.waiting != nil {
+			delete(index.waiting, tickKey{list[0].Pos, list[0].Target})
+		}
 		if len(list) == 1 {
 			if index.buffer == nil {
 				index.buffer = list[:0]
@@ -290,9 +301,9 @@ func (q *TickQueue) Schedule(p geom.BlockPos, target registry.ID, delay int32, p
 	list, index := c.tickList(q.kind), c.queued[q.kind]
 	var first bool
 	*list, first = addTick(*list, index, t)
-	if index != nil {
+	if index != nil && index.waiting != nil {
 		index.waiting[tickKey{p, target}] = struct{}{}
-	} else {
+	} else if len(*list) == fifoFrom || len(*list) == indexFrom {
 		q.index(c)
 	}
 	if first {
@@ -303,11 +314,17 @@ func (q *TickQueue) Schedule(p geom.BlockPos, target registry.ID, delay int32, p
 }
 
 func (q *TickQueue) waits(c *Column, p geom.BlockPos, target registry.ID) bool {
-	if index := c.queued[q.kind]; index != nil {
+	if index := c.queued[q.kind]; index != nil && index.waiting != nil {
 		_, ok := index.waiting[tickKey{p, target}]
 		return ok
 	}
-	return slices.ContainsFunc(*c.tickList(q.kind), func(t ScheduledTick) bool { return t.Pos == p && t.Target == target })
+	list := *c.tickList(q.kind)
+	for i := range list {
+		if list[i].Pos == p && list[i].Target == target {
+			return true
+		}
+	}
+	return false
 }
 
 // Waiting reports whether target is scheduled at p for a later run.
@@ -343,19 +360,57 @@ func (q *TickQueue) Run(limit int, active func(*Column) bool, f func(ScheduledTi
 
 // find skips whole subtrees whose earliest tick is in the future. Due but
 // inactive chunks stay put and can run immediately after becoming active.
-func (q *TickQueue) find(i int, now int64, active func(*Column) bool) {
+func (q *TickQueue) find(i int, now int64, active, visit func(*Column) bool) bool {
 	if q.times[i] > now {
-		return
+		return true
 	}
 	if base := len(q.times) / 2; i < base {
-		q.find(2*i, now, active)
-		q.find(2*i+1, now, active)
+		return q.find(2*i, now, active, visit) && q.find(2*i+1, now, active, visit)
 	} else if i -= base; i < len(q.due) {
 		if c := q.due[i]; c.Status == Full && active(c) {
-			q.ready = append(q.ready, c)
-			q.push(c)
+			return visit(c)
 		}
 	}
+	return true
+}
+
+// Preview shows up to limit candidates, in no particular order, without
+// taking any out of the queue. Run still decides which ticks get a turn.
+// This lets work in later dimensions be prepared without changing what a
+// listener in an earlier dimension can see, cancel or schedule.
+func (q *TickQueue) Preview(limit int, active func(*Column) bool, visit func(ScheduledTick)) {
+	now := q.world.Time
+	if limit <= 0 || len(q.due) == 0 || q.times[1] > now {
+		return
+	}
+	q.find(1, now, active, func(c *Column) bool {
+		list := *c.tickList(q.kind)
+		if idx := c.queued[q.kind]; idx != nil && idx.buffer != nil {
+			for _, t := range list {
+				if t.At > now {
+					break
+				}
+				visit(t)
+				limit--
+				if limit == 0 {
+					return false
+				}
+			}
+			return true
+		}
+		return preview(list, 0, now, &limit, visit)
+	})
+}
+
+func preview(list []ScheduledTick, i int, now int64, left *int, visit func(ScheduledTick)) bool {
+	if list[i].At > now {
+		return true
+	}
+	visit(list[i])
+	*left--
+	child := 2*i + 1
+	return *left != 0 && (child >= len(list) || preview(list, child, now, left, visit)) &&
+		(child+1 >= len(list) || preview(list, child+1, now, left, visit))
 }
 
 func (q *TickQueue) collect(limit int, active func(*Column) bool) {
@@ -363,12 +418,21 @@ func (q *TickQueue) collect(limit int, active func(*Column) bool) {
 	if limit <= 0 || len(q.due) == 0 || q.times[1] > now {
 		return
 	}
-	q.find(1, now, active)
+	q.find(1, now, active, func(c *Column) bool {
+		q.ready = append(q.ready, c)
+		q.push(c)
+		return true
+	})
 	for len(q.heads) > 0 && len(q.batch) < limit {
 		c := q.heads[0]
 		list := c.tickList(q.kind)
-		q.batch = append(q.batch, (*list)[0])
-		*list = popTick(*list, c.queued[q.kind])
+		index := c.queued[q.kind]
+		if index != nil && index.buffer != nil && len(*list) > 1 {
+			*list = q.takeRun(*list, index, limit-len(q.batch), now)
+		} else {
+			q.batch = append(q.batch, (*list)[0])
+			*list = popTick(*list, index)
+		}
 		c.Dirty = true
 		if len(*list) != 0 && (*list)[0].At <= now {
 			q.sink(0)
@@ -388,6 +452,42 @@ func (q *TickQueue) collect(limit int, active func(*Column) bool) {
 	clear(q.ready)
 	clear(q.heads)
 	q.ready, q.heads = q.ready[:0], q.heads[:0]
+}
+
+// While the same chunk wins, its only competitors are the two children
+// of the root. On a tie sink would leave the root in place.
+func (q *TickQueue) takeRun(list []ScheduledTick, index *tickIndex, left int, now int64) []ScheduledTick {
+	n := min(left, len(list))
+	if len(q.heads) == 1 {
+		for i := 1; i < n; i++ {
+			if list[i].At > now {
+				n = i
+				break
+			}
+		}
+	} else {
+		c := q.heads[1]
+		if len(q.heads) > 2 && q.before(q.heads[2], c) {
+			c = q.heads[2]
+		}
+		other := (*c.tickList(q.kind))[0]
+		for i := 1; i < n; i++ {
+			if list[i].At > now || byPriority(other, list[i]) < 0 {
+				n = i
+				break
+			}
+		}
+	}
+	q.batch = append(q.batch, list[:n]...)
+	if index.waiting != nil {
+		for _, t := range list[:n] {
+			delete(index.waiting, tickKey{t.Pos, t.Target})
+		}
+	}
+	if n == len(list) {
+		return index.buffer
+	}
+	return list[n:]
 }
 
 func (q *TickQueue) before(a, b *Column) bool {
