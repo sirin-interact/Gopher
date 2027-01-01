@@ -224,7 +224,11 @@ func TestPlaceConditions(t *testing.T) {
 		{"as @e[type=pig] positioned 1.2 2 6.0", being(`passenger:{type:"zombie",distance:{z:3}}`), 1},
 		{"as @e[type=pig] positioned 1.2 2 6.0", being(`passenger:{type:"zombie",distance:{z:0}}`), 0},
 		{"as @e[type=pig] positioned 9 2 6", being("location:{position:{x:{max:1.3}}}"), 1},
-		{"as @e[type=pig] in the_nether", being(`location:{dimension:"overworld"}`), 1},
+		{"as @e[type=pig] in overworld", being(`location:{dimension:"overworld"}`), 1},
+		{"as @e[type=pig] in the_nether", being(`location:{dimension:"the_nether"}`), 1},
+		{"as @e[type=pig] in the_nether", being(`location:{dimension:"overworld"}`), 0},
+		{"as @e[type=pig] in the_nether", being(`passenger:{location:{dimension:"the_nether"}}`), 1},
+		{"as @e[type=cow] in the_nether", being(`vehicle:{location:{dimension:"the_nether"}}`), 1},
 	} {
 		line := "execute " + x.where + " if predicate " + x.predicate
 		if n, _ := c.Run(c.ConsoleSource(true), line); n != x.want {

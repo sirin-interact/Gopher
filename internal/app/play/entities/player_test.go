@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -1653,4 +1654,35 @@ func TestFallsFromTheEndOfLadders(t *testing.T) {
 		equal(t, name, 100-m.Health, lost)
 		b.exit(e, entity.Discarded)
 	}
+}
+
+// TestPlayersShareNoRow lets so many entities appear between two players that the second one would get the row of the first.
+func TestPlayersShareNoRow(t *testing.T) {
+	b := newLab(t, nil)
+	row := func(p *Player) entity.ID { return p.ID % port.PlayerRows }
+	first, _ := b.join("First", 0, 64, 0)
+	second, _ := b.join("Second", 0, 64, 0)
+	equal(t, "the id of the second", second.ID, first.ID+1)
+	b.last = first.ID + port.PlayerRows - 1
+	third, _ := b.join("Third", 0, 64, 0)
+	equal(t, "the id of the third", third.ID, first.ID+port.PlayerRows+2)
+	b.Leave(first)
+	b.last = first.ID + 2*port.PlayerRows - 1
+	again, _ := b.join("First", 0, 64, 0)
+	equal(t, "the row of who came back", row(again), row(first))
+}
+
+// TestMorePlayersThanRows wants everybody in, also when somebody has to share.
+func TestMorePlayersThanRows(t *testing.T) {
+	b := newLab(t, nil)
+	rows := map[entity.ID]bool{}
+	for range port.PlayerRows {
+		b.last += 7 // other entities
+		p := b.NewPlayer(b.newUUID(), "Guest", nil, Survival)
+		b.players = append(b.players, p)
+		rows[p.ID%port.PlayerRows] = true
+	}
+	equal(t, "rows in use", len(rows), port.PlayerRows)
+	last := b.last
+	equal(t, "the id of one more", b.NewPlayer(b.newUUID(), "Guest", nil, Survival).ID, last+1)
 }

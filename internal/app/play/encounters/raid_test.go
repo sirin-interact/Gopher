@@ -83,7 +83,7 @@ func TestRaidFromStartToVictory(t *testing.T) {
 				for _, e := range b.all("villager") {
 					b.ents.Erase(e, entities.Erased)
 				}
-				b.ears.calls, b.stats = nil, map[string]int{}
+				b.ears.calls, b.deeds, b.stats = nil, nil, map[string]int{}
 				p, r := raidHere(b, level)
 				b.ents.ClearEffects(p.Entity, entities.ByUnknown)
 				if r.id <= last {
@@ -117,8 +117,8 @@ func TestRaidFromStartToVictory(t *testing.T) {
 					raidKills(b, p, list[:1])
 				}
 				calm := b.until("victory", raidCalm+1, func() bool { return r.status == raidWon })
-				if calm < raidCalm-1 || r.after != 0 || p.Effect(b.s.known.hero) != level || raidHonors(b) != 1 || b.stats["Anna minecraft:raid_trigger"] != 1 {
-					b.t.Errorf("a hero of level %d after a raid of level %d: %v", p.Effect(b.s.known.hero), level, b.stats)
+				if calm < raidCalm-1 || r.after != 0 || p.Effect(b.s.known.hero) != level || raidHonors(b) != 1 || b.stats["Anna minecraft:raid_trigger"] != 1 || !slices.Equal(b.deeds, []string{"Anna minecraft:voluntary_exile", "Anna minecraft:hero_of_the_village"}) {
+					b.t.Errorf("a hero of level %d after a raid of level %d: %v, %v", p.Effect(b.s.known.hero), level, b.stats, b.deeds)
 				}
 				if b.pass(raidTells - 1); strings.Contains(raidTitle(b.bars(p)[0]), "victory") {
 					b.t.Error("the bar tells of the victory before the heroes know")

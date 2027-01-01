@@ -32,6 +32,31 @@ func TestEndlessPauses(t *testing.T) {
 	equal(t, "throws during a pause", b.UseItem(p, false), false)
 }
 
+// TestPausesBetweenClicks feeds and rides with what cools down. Since 26.4 the hand that holds it does nothing.
+func TestPausesBetweenClicks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		works := !b.has("minecraft:frostbite")
+		cow, m := b.put("cow", 1.5, 64, 0.5)
+		pig, _ := b.tamely("pig", 0.5, 1.5)
+		b.hold(p, "ender_pearl", 5)
+		p.Inventory.Set(inventorySlots[OffHand], b.stack("wheat", 5))
+		b.SetCooldown(p, "minecraft:ender_pearl", 20)
+		b.Interact(p, cow, Touch{Off: true})
+		equal(t, "eats out of the other hand", m.Love > 0, true)
+		b.Interact(p, pig, Touch{})
+		equal(t, "rides with a pearl in the hand", p.Vehicle == pig.ID, works)
+		b.Dismount(p.Entity)
+		m.Love = 0
+		b.SetCooldown(p, "minecraft:wheat", 20)
+		b.Interact(p, cow, Touch{Off: true})
+		equal(t, "eats what cools down", m.Love > 0, works)
+		b.pass(20)
+		b.Interact(p, pig, Touch{})
+		equal(t, "rides later", p.Vehicle == pig.ID, true)
+	})
+}
+
 func TestTheDeadLetGoOfTheirItem(t *testing.T) {
 	b := newMeadow(t, nil)
 	b.rules.off["keep"] = true

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -516,6 +517,7 @@ func (s *Service) beginRaid(l *land, p *entities.Player, at geom.BlockPos, level
 	x.add(r)
 	s.holdRaid(l, r)
 	s.env.Count(p, "minecraft:raid_trigger")
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:voluntary_exile"})
 }
 
 // raiderHurt is called for beings of a raid before they lose health, which the bar shows with the next blow.

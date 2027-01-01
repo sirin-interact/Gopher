@@ -1300,7 +1300,7 @@ func TestDolphinEats(t *testing.T) {
 	for _, v := range versions {
 		b, p := seaLab(t, v)
 		e, m := b.put("dolphin", 0.5, 60, 0.5)
-		for _, food := range []string{"cod", "salmon", "tropical_fish", "pufferfish", "cooked_cod"} {
+		for _, food := range []string{"cod", "salmon", "tropical_fish", "pufferfish", "cooked_cod", "cooked_salmon"} {
 			m.Nature.(*Dolphin).GotFish = false
 			b.hold(p, food, 2)
 			b.seaGo(p.Entity, 0.5, 60, 2)
@@ -1309,9 +1309,9 @@ func TestDolphinEats(t *testing.T) {
 			equal(t, "left", p.Inventory.Get(p.Held).Count, int32(1))
 			equal(t, "shows it", e.Meta[b.Types.Of(e.Type, "Dolphin", "GOT_FISH")], any(true))
 		}
-		b.hold(p, "cooked_salmon", 2)
+		b.hold(p, "kelp", 2)
 		b.Interact(p, e, Touch{})
-		equal(t, v+": left of cooked fish", p.Inventory.Get(p.Held).Count, int32(2))
+		equal(t, v+": left of kelp", p.Inventory.Get(p.Held).Count, int32(2))
 		b.SetGrowth(e, -childhood)
 		m.Nature.(*Dolphin).GotFish = false
 		b.hold(p, "cod", 2)

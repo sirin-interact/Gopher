@@ -65,9 +65,11 @@ func (g *Game) addPlugins() listeners {
 
 // PluginsLost gives the players back what they have put into inventories that nobody knows any more.
 func (g *Game) PluginsLost() {
-	for _, p := range g.people {
-		p.screen.Reclaim()
+	screens := make([]*container.Screen, len(g.people))
+	for i, p := range g.people {
+		screens[i] = p.screen
 	}
+	container.Reclaim(screens...)
 }
 
 // API is what the plugin host talks to, nil without one.
@@ -79,6 +81,7 @@ func (g *Game) attachPlugins() {
 		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, PostEffects: g.showPostEffects, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged, Progress: g.progress, Encounters: g.encounters,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Mount:   g.letOpenMount,
+		Sleep:   g.sleep,
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},

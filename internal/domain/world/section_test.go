@@ -218,6 +218,49 @@ func TestBiomeWritesAgainstModel(t *testing.T) {
 	}
 }
 
+// TestCompactAfterWrites builds something of many blocks and takes it away again.
+func TestCompactAfterWrites(t *testing.T) {
+	w, slots := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	before := slots.inUse()
+	for i := range int32(40) {
+		c.Set(i&15, 32+i>>4, 3, registry.State(i+1))
+	}
+	if c.Sec[7].Kind != eightBit {
+		t.Fatalf("the section has kind %d", c.Sec[7].Kind)
+	}
+	for i := range int32(40) {
+		c.Set(i&15, 32+i>>4, 3, air)
+	}
+	if c.Compact(); c.Sec[7].Kind != uniform || slots.inUse() != before {
+		t.Fatalf("kind %d, %d slots more than before", c.Sec[7].Kind, slots.inUse()-before)
+	}
+	c.Set(1, 33, 3, stone)
+	at := c.Sec[7].Blocks
+	c.Compact()
+	if c.Set(1, 33, 3, stone); c.changes.worn.Any() || c.Sec[7].Blocks != at {
+		t.Fatal("a section that is as small as it can be has to stay where it is")
+	}
+	checkColumn(t, c)
+}
+
+// BenchmarkCompact is for a chunk in which nothing was written, one with an edited section, and one that was edited everywhere.
+func BenchmarkCompact(b *testing.B) {
+	for _, edited := range []int{0, 1, 10} {
+		b.Run(fmt.Sprint(edited), func(b *testing.B) {
+			w, _ := benchWorld(b)
+			c := w.Column(geom.ChunkPos{})
+			b.ReportAllocs()
+			for b.Loop() {
+				for i := range edited {
+					c.changes.worn.Add(i + 1)
+				}
+				c.Compact()
+			}
+		})
+	}
+}
+
 func BenchmarkSectionSet(b *testing.B) {
 	for _, span := range []int{10, 30, 200, 2000} {
 		b.Run(fmt.Sprint(span), func(b *testing.B) {

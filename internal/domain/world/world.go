@@ -175,7 +175,6 @@ func (w *World) Add(c *Column) error {
 	*e = entry{key, c, &c.Sec[0]}
 	c.changes.world = w
 	c.changes.index = len(w.list)
-	c.changes.marks = make([]*marks, len(c.Sec))
 	w.list = append(w.list, c)
 	if c.LightValid && w.Dim.SkyLight && c.completeSky() != nil {
 		c.LightValid = false

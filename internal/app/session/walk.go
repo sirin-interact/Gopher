@@ -293,8 +293,12 @@ func (p *Player) announce(to *entity.Body) bool {
 	case p.gone || w.last != before:
 		return false // a plugin has teleported the player meanwhile
 	case !accepted:
-		w.told, w.toldAngle = from.Pos, from.Rot
-		p.place(from.Pos, from.Rot, 0)
+		back := Place{Level: p.level, Pos: from.Pos, Rot: from.Rot}
+		if at != wanted && at.Level == p.level {
+			back = at
+		}
+		w.told, w.toldAngle = back.Pos, back.Rot
+		p.place(back.Pos, back.Rot, 0)
 		return false
 	case at != wanted:
 		p.Teleport(at, "PLUGIN")

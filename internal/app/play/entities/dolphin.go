@@ -530,15 +530,9 @@ func dolphinThrowsAway(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.shedAfter(e, s.Level(e), s.mouth(e), geom.Vec3{X: -sin * dolphinThrows, Y: dolphinThrows / 3, Z: cos * dolphinThrows}, st, dolphinToyRest)
 }
 
-var dolphinFood = [...]key.Key{"minecraft:cod", "minecraft:cooked_cod", "minecraft:salmon", "minecraft:tropical_fish", "minecraft:pufferfish"}
-
 // dolphinEats lets a player feed a dolphin. It is a uses hook.
 func dolphinEats(s *Entities, c *click) (done, swings bool) {
-	eats := false
-	for _, name := range dolphinFood {
-		eats = eats || s.isItem(c.st, name)
-	}
-	if !eats || c.m.Baby() && s.locked(c.e) {
+	if !s.data.Tagged(itemTypes, "minecraft:fishes", c.st.Item) || c.m.Baby() && s.locked(c.e) {
 		return false, false
 	}
 	if !s.takeOne(c) {
