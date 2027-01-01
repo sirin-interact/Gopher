@@ -32,7 +32,9 @@ class LiveTest {
 
     @ParameterizedTest
     @MethodSource("versions")
-    void objectsBehaveLikeThoseOfAServer(String version) {
+    void objectsBehaveLikeThoseOfAServer(String version) throws IOException {
+        Files.write(folder.resolve("server.properties"), List.of("max-world-size=5000", "initial-enabled-packs=vanilla, my pack",
+                "initial-disabled-packs=other", "status-contact-details=admin@example.org"));
         HostRun run = HostRun.start(version, folder, "live", SCHEMA.normalize().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),

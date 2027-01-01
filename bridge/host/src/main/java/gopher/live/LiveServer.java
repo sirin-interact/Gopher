@@ -720,7 +720,23 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public int getMaxWorldSize() {
-        return FARTHEST;
+        return Math.clamp(ServerFile.number("max-world-size", FARTHEST), 1, FARTHEST);
+    }
+
+    @Override
+    public List<String> getInitialEnabledPacks() {
+        return ServerFile.list("initial-enabled-packs", "vanilla");
+    }
+
+    @Override
+    public List<String> getInitialDisabledPacks() {
+        return ServerFile.list("initial-disabled-packs", "");
+    }
+
+    @Override
+    public String getContact() {
+        String contact = ServerFile.text("status-contact-details");
+        return contact.isEmpty() ? null : contact;
     }
 
     @Override
@@ -984,6 +1000,9 @@ public abstract class LiveServer extends ValueServer {
     /** Every change is sent at once. */
     @Override
     public void updateRecipes() {}
+
+    @Override
+    public void updateResources() {}
 
     /** The recipe with a name that the core has told. */
     public Recipe crafted(String recipe) {

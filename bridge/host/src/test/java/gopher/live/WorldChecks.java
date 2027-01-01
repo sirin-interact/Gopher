@@ -507,4 +507,13 @@ final class WorldChecks {
         same(1, world().getNearbyEntities(place, 3, 3, 3).size());
         same(0, world().getNearbyEntities(place.clone().add(50, 0, 0), 3, 3, 3).size());
     }
+
+    /** LiveTest has written the file. */
+    public static void theServerRepeatsItsSettings() {
+        LiveServer server = (LiveServer) Bukkit.getServer();
+        same(5000, server.getMaxWorldSize());
+        same(List.of("vanilla", "my pack"), server.getInitialEnabledPacks());
+        same(List.of("other"), server.getInitialDisabledPacks());
+        same("admin@example.org", server.getContact());
+    }
 }
