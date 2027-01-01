@@ -67,11 +67,12 @@ type powers struct {
 	known                                 bool
 	rev                                   uint32
 	gravity, step, speed, sight, airspeed float64
+	losses                                losses
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0, m.losses(k)}
 		if k.airspeed != registry.None {
 			p.airspeed = m.Value(k.airspeed)
 		}
@@ -163,6 +164,12 @@ func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }
 func (t *thought) hurt(name key.Key, amount float32) {
 	t.m.rest.hurts = true
 	t.dst = append(t.dst, hurtLater(t.e.ID, t.w.s.Damage(name).Type, amount))
+}
+
+// touched is hurt for a block.
+func (t *thought) touched(block geom.BlockPos, name key.Key, amount float32) {
+	t.m.rest.hurts = true
+	t.dst = append(t.dst, touchedLater(t.e.ID, t.w.s.Damage(name).Type, amount, block))
 }
 
 func (m *Mob) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -407,9 +414,12 @@ func (t *thought) land(f *felt) {
 		if t.w.s.hears&Landings != 0 {
 			m.dropped = fell
 			t.plan(deed{do: comesToGround, at: below})
-		} else if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
-			m.dropped = fell
-			t.hurt(damage, points)
+		} else if damage, points, on := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
+			if m.dropped = fell; damage == stalagmite {
+				t.touched(on, damage, points)
+			} else {
+				t.hurt(damage, points)
+			}
 		} else if fell.dust > 0 {
 			t.plan(deed{do: raisesDust, n: float32(fell.dust)})
 		}
@@ -480,17 +490,17 @@ func (t *thought) bear(f *felt) {
 			t.hurt(inFire, f.flame)
 		}
 		if f.embers > 0 {
-			t.hurt(campfire, f.embers)
+			t.touched(f.ember, campfire, f.embers)
 		}
 		if t.heat > 0 {
-			t.hurt(hotFloor, t.heat)
+			t.touched(soleAt(b.Pos), hotFloor, t.heat)
 		}
 	}
 	if f.spines > 0 {
-		t.hurt(cactus, f.spines)
+		t.touched(f.spine, cactus, f.spines)
 	}
 	if f.thorns > 0 && max(math.Abs(b.Pos.X-t.e.Body.Pos.X), math.Abs(b.Pos.Z-t.e.Body.Pos.Z)) >= scratches {
-		t.hurt(berryBush, f.thorns)
+		t.touched(f.thorn, berryBush, f.thorns)
 	}
 	if t.douses(f.wet || f.snowed) && f.snowed {
 		t.plan(deed{do: meltsSnow, at: middle(f.snow)})
@@ -508,6 +518,10 @@ func (t *thought) douses(wet bool) bool {
 }
 
 const sole = 0.2 // how far below the feet the block is that carries somebody
+
+func soleAt(feet geom.Vec3) geom.BlockPos {
+	return blockAt(geom.Vec3{X: feet.X, Y: feet.Y - sole, Z: feet.Z})
+}
 
 const (
 	sunFire     = 8 * 20

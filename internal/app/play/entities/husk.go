@@ -49,8 +49,8 @@ func huskBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 func huskBringsCamel(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	r := s.roomOf(e)
 	mount := s.newMob(s.Types.ID("minecraft:camel_husk"), e.Body.Pos)
-	s.finish(mount, r.Level, Jockey)
-	if !s.appear(mount, r.Level, Jockey) || !s.still(r, e, m) || !s.in(r, mount) {
+	s.finish(mount, r.Level, Mounted)
+	if !s.appear(mount, r.Level, Mounted) || !s.still(r, e, m) || !s.in(r, mount) {
 		return
 	}
 	s.Seat(e, mount)

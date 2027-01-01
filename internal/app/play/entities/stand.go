@@ -39,6 +39,8 @@ type stands struct {
 	poses [6]entity.Slot
 }
 
+const standsVanish = 775 // protocol of the first version in which stands keep to the curse of vanishing
+
 // Bits of the flags of armor stands.
 const (
 	standSmall  = 1
@@ -165,7 +167,11 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	b.Vel = halted(b.Vel)
 	x.leap(s, w.space, b, &x.ground, wadesAt(x.eyes), 0)
 	speed, d := b.Vel, drift{grip: x.grip, fallen: x.Fallen}
-	contact, ok := w.travel(b, &d, &entity.Traits{Gravity: standWeight, Drag: float32(e.Keeps(airDrag)), Living: true})
+	stood, loses := b.OnGround, x.losses(&s.known)
+	_, up := loses.keeps(1)
+	up = e.Keeps(up)
+	traits := entity.Traits{Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
+	contact, ok := w.travel(b, &d, &traits)
 	if !ok {
 		e.Next = e.Body
 		return dst
@@ -177,19 +183,21 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	x.grip = s.clutch(&x.Living, &f, false)
 	switch {
 	case x.fluids.Water > 0:
-		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
+		_, side := loses.wades(0, swimDrag, stood)
+		b.Vel = overlay(b.Vel, side, swimDrag, side)
 		b.Vel.Y = sinking(b.Vel.Y, standWeight, speed.Y <= 0)
 	case x.fluids.Lava > 0:
 		b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
 		b.Vel.Y -= standWeight / 4
 	default:
 		slip := float32(1)
-		if e.Body.OnGround {
+		if stood {
 			slip = w.space.Slip(b, &x.ground)
 		}
+		side, _ := loses.keeps(slip)
+		side = e.Keeps(side)
 		b.Vel.Y -= standWeight
-		drag := e.Keeps(float64(slip * legDrag))
-		b.Vel = overlay(b.Vel, drag, e.Keeps(airDrag), drag)
+		b.Vel = overlay(b.Vel, side, up, side)
 	}
 	f.brake(b)
 	switch {
@@ -200,7 +208,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	case f.flame > 0:
 		dst = append(dst, hurtLater(e.ID, s.Damage(inFire).Type, f.flame))
 	case f.embers > 0:
-		dst = append(dst, hurtLater(e.ID, s.Damage(campfire).Type, f.embers))
+		dst = append(dst, touchedLater(e.ID, s.Damage(campfire).Type, f.embers, f.ember))
 	}
 	if f.noticed {
 		l, id := w.room.Level, e.ID
@@ -292,7 +300,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	if creative {
 		s.play(e, "minecraft:entity.armor_stand.break", 1, 1, true)
 		s.splinter(e)
-		s.breaks(e, src.By)
+		s.breakStand(e, src.By)
 		return true
 	}
 	if s.clock >= x.shaken && !kills {
@@ -325,13 +333,21 @@ func (s *Entities) shatterStand(e *entity.Entity, x *Stand, src Source) {
 	s.fell(e, x, src, []item.Stack{})
 }
 
+// breakStand takes a stand away. Catalysts feel the death of a being that is worth nothing.
+func (s *Entities) breakStand(e, by *entity.Entity) {
+	l, at := s.Level(e), e.Body.Pos
+	if s.breaks(e, by); !alive(e) && s.feeling != nil {
+		s.feeling.Dies(l, at, 0)
+	}
+}
+
 // fell ends a stand. It leaves drops and what it wears, or nothing at all when drops is nil.
 func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Stack) {
 	l, at := s.Level(e), blockAt(e.Body.Pos)
 	d := Death{Source: src, Drops: drops}
 	if drops != nil {
 		for _, st := range x.Gear {
-			if st.Count > 0 {
+			if st.Count > 0 && (s.data.Version.Protocol < standsVanish || !s.env.Spells.Vanishes(st)) {
 				d.Drops = append(d.Drops, st)
 			}
 		}
@@ -344,7 +360,7 @@ func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Sta
 		s.splinter(e)
 	}
 	if alive(e) {
-		s.breaks(e, src.By)
+		s.breakStand(e, src.By)
 	}
 	for _, st := range d.Drops {
 		if st.Count > 0 {
@@ -430,10 +446,10 @@ func (s *Entities) useStand(p *Player, e *entity.Entity, x *Stand, t Touch) bool
 		if gear = s.touched(e, x, t.At.Y); disabled>>disabledBits[gear]&1 != 0 {
 			gear = MainHand
 		}
-		if x.Gear[gear].Count <= 0 {
+		if x.Gear[gear].Count <= 0 || gear == OffHand && !s.like(e, standArms) {
 			return false
 		}
-	} else if disabled>>disabledBits[gear]&1 != 0 || gear == MainHand && !s.like(e, standArms) {
+	} else if disabled>>disabledBits[gear]&1 != 0 || (gear == MainHand || gear == OffHand) && !s.like(e, standArms) {
 		return false
 	}
 	old := x.Gear[gear]

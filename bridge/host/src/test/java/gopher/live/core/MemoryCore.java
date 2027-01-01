@@ -161,7 +161,7 @@ public final class MemoryCore implements Link {
         settings.putAll(Map.of("onlineMode", (byte) 0, "maxPlayers", 20, "port", 25565, "viewDistance", 10,
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));
-        settings.put("spawnProtection", 16);
+        settings.putAll(Map.of("spawnProtection", 16, "respawnWorld", 0, "ticking", (byte) 0));
         settings.putAll(Map.of("idleTimeout", 0, "pauseWhenEmpty", 0));
         for (String off : List.of("paused", "proxyOnlineMode", "velocity", "bungee", "hardcore", "whitelist", "enforceWhitelist",
                 "allowFlight", "allowNether", "allowEnd", "secureChat")) {
@@ -517,6 +517,11 @@ public final class MemoryCore implements Link {
                         .put("lastPlayed", 2L).build()).build());
         remove(id, Why.QUIT);
         inventories.values().removeIf(inventory -> inventory.info.holder() == id);
+    }
+
+    /** It goes into land that is just being made. */
+    void forget(int id) {
+        entities.remove(id);
     }
 
     private void remove(int id, Why why) {
@@ -1854,9 +1859,11 @@ public final class MemoryCore implements Link {
                 in.bool();
             }
             case 309 -> {
-                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool(), in.bool());
+                NewWorld world = new NewWorld(in.str(), in.str(), in.u8(), in.i64(), in.str(), in.bool(), in.bool(), in.bool(), in.opt(MemoryCore::readLoc));
+                Loc spawn = world.spawn();
                 tell("world " + world.name() + " is " + world.gen() + (world.structures() ? "" : " without structures")
-                        + (world.bonusChest() ? " with a chest" : ""));
+                        + (world.bonusChest() ? " with a chest" : "") + (world.hardcore() ? " and hardcore" : "")
+                        + (spawn == null ? "" : " at " + spawn.x() + ' ' + spawn.y() + ' ' + spawn.z() + ' ' + spawn.yaw() + ' ' + spawn.pitch()));
                 out.opt(addWorld(world.key(), world.name(), world.env()), MemoryCore::writeWorld);
             }
             case 310 -> {

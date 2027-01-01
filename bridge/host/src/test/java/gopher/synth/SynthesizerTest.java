@@ -44,6 +44,13 @@ class SynthesizerTest {
         assertTrue(reports.getFirst().contains(ANIMAL + "#name()Ljava/lang/String; [host] -> neutral"), reports::toString);
     }
 
+    @Test
+    void whatShouldMakeSomethingDoesNotAnswerNothing() {
+        Missing.Method method = new Missing.Method(
+                new MethodRef("test.Maker", "createMap", MethodType.methodType(Object.class)), true);
+        assertThrows(UnsupportedOperationException.class, method::call);
+    }
+
     /** Looking for the caller is slow, so it stays the exception, however long the server runs. */
     @Test
     void callsAreStillSampledWhenTheirCounterOverflows() {

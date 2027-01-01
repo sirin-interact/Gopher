@@ -71,6 +71,9 @@ func (o ops) WorldCreate(w NewWorld) (*WorldInfo, error) {
 	if namespace, path, ok := strings.Cut(w.Key, ":"); !ok || namespace == "" || path == "" || w.Name == "" {
 		return nil, fmt.Errorf("%w: a world cannot have the key %q", ErrArgument, w.Key)
 	}
+	if at := w.Spawn; at != nil && !finite(at.X, at.Y, at.Z, float64(at.Yaw), float64(at.Pitch)) {
+		return nil, fmt.Errorf("%w: a world cannot begin at %v", ErrArgument, *at)
+	}
 	if a.levelNamed(key.Key(w.Key)) != nil {
 		return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
 	}

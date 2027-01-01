@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -75,9 +76,18 @@ func (o ops) DataPacks(look bool) ([]PackInfo, error) {
 		if about.Value == nil {
 			about = text.Plain("")
 		}
-		list = append(list, PackInfo{Name: p.Name, About: about, Own: p.Source == port.OfGame, Enabled: p.Enabled, Problem: p.Problem, Source: uint8(p.Source)})
+		list = append(list, PackInfo{Name: p.Name, About: about, Own: p.Source == port.OfGame, Enabled: p.Enabled, Problem: p.Problem, Source: uint8(p.Source), Features: Names(p.Features)})
 	}
 	return list, nil
+}
+
+// Names are keys as the plugin host gets them.
+func Names(keys []key.Key) []string {
+	list := make([]string, len(keys))
+	for i, k := range keys {
+		list[i] = string(k)
+	}
+	return list
 }
 
 func (o ops) DataEnable(name string, on bool) error {

@@ -84,6 +84,7 @@ import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageByBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -786,6 +787,43 @@ final class EventChecks {
         alice.setAbsorptionAmount(absorption);
     }
 
+    /** A handler hears which block hurts. Only an explosion has a place where it comes from. */
+    public static void blocksHurt() {
+        int cow = world().spawn(new Location(world(), 40, 64, 40), Cow.class).getEntityId();
+        List<String> heard = new ArrayList<>();
+        Consumer<Event> look = event -> {
+            if (event instanceof EntityDamageByBlockEvent hit) {
+                Block block = hit.getDamager();
+                heard.add(hit.getCause() + " " + block.getX() + ' ' + block.getY() + ' ' + block.getZ() + ' '
+                        + hit.getDamagerBlockState().getType() + ' ' + (hit.getDamageSource().getDamageLocation() != null));
+            }
+        };
+        world().getBlockAt(41, 64, 40).setType(Material.STONE);
+        listening(look, () -> {
+            for (String cause : List.of("CONTACT", "CAMPFIRE", "BLOCK_EXPLOSION")) {
+                hurt(cow, cause, new Pos(41, 64, 40), new double[0]);
+            }
+            hurt(cow, "CONTACT", new Pos(0, Integer.MIN_VALUE, 0), new double[0]);
+        });
+        world().getBlockAt(41, 64, 40).setType(Material.AIR);
+        same(List.of("CONTACT 41 64 40 STONE false", "CAMPFIRE 41 64 40 STONE false", "BLOCK_EXPLOSION 41 64 40 STONE true"), heard);
+    }
+
+    private static MemoryCore.Answer hurt(int victim, String cause, Pos block, double[] parts) {
+        return core.fire(Events.EntityDamage.NUMBER, out -> {
+            out.i32(victim);
+            out.str(cause);
+            out.i32(0);
+            out.i32(-1);
+            out.i32(-1);
+            out.pos(block);
+            out.bool(false);
+            out.bool(false);
+            out.f64(parts.length == 0 ? 4 : parts[0]);
+            out.doubles(parts);
+        });
+    }
+
     private static String struck(int victim, double[] parts, Consumer<EntityDamageEvent> change) {
         StringBuilder seen = new StringBuilder();
         MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
@@ -796,18 +834,7 @@ final class EventChecks {
                         .append(hit.isApplicable(DamageModifier.BLOCKING)).append(", ");
             }
         };
-        listening(look, () -> answer[0] = core.fire(Events.EntityDamage.NUMBER, out -> {
-            out.i32(victim);
-            out.str("CONTACT");
-            out.i32(0);
-            out.i32(-1);
-            out.i32(-1);
-            out.pos(new Pos(0, Integer.MIN_VALUE, 0));
-            out.bool(false);
-            out.bool(false);
-            out.f64(parts.length == 0 ? 4 : parts[0]);
-            out.doubles(parts);
-        }));
+        listening(look, () -> answer[0] = hurt(victim, "CONTACT", new Pos(0, Integer.MIN_VALUE, 0), parts));
         if (answer[0].has(0)) {
             seen.append(answer[0].changed().f64());
         }
