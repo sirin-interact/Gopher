@@ -22,9 +22,11 @@ type tile struct {
 	values [tileWide * tileWide]float32 // by x and z
 }
 
-// onGrid reports whether all places of a volume are such for which tiles have values.
+// onGrid reports whether all places of a volume are such for which tiles have values. Places that are farther apart than tiles are wide are not
+// worth it, as all of a tile is computed for each of them.
 func onGrid(v *noise.Volume) bool {
-	return v.SY == 1 && v.X&3 == 0 && v.Z&3 == 0 && (v.SX == 1 || v.DX&3 == 0) && (v.SZ == 1 || v.DZ&3 == 0)
+	near := func(n, step int32) bool { return n == 1 || step&3 == 0 && step < tileWide<<2 }
+	return v.SY == 1 && v.X&3 == 0 && v.Z&3 == 0 && near(v.SX, v.DX) && near(v.SZ, v.DZ)
 }
 
 // keeps reports whether the values of a node are worth a grid. root is the node that a function begins with.

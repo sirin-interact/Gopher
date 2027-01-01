@@ -78,63 +78,6 @@ func (b *Book) givesWay() *Set {
 	return b.merge(b.Tag("minecraft:replaceable"), liquid, func(p, q uint64) uint64 { return p &^ q })
 }
 
-// mossCarpet is pale moss, which climbs up at the sides that are solid, and sometimes as high as two blocks.
-type mossCarpet struct {
-	block        registry.ID
-	lower, upper [3][3][3][3]State // by side, from the north on: 0 for none, 1 for low, 2 for tall
-	gives        *Set
-}
-
-func (b *Book) mossCarpet() *mossCarpet {
-	s, err := b.Parse("minecraft:pale_moss_carpet")
-	if err != nil {
-		return nil // versions without it
-	}
-	m := &mossCarpet{block: b.Block(s), gives: b.givesWay()}
-	heights := [3]string{"none", "low", "tall"}
-	for n := range 3 {
-		for e := range 3 {
-			for so := range 3 {
-				for w := range 3 {
-					s := b.With(b.With(b.With(b.With(s, "north", heights[n]), "east", heights[e]), "south", heights[so]), "west", heights[w])
-					m.lower[n][e][so][w], m.upper[n][e][so][w] = b.With(s, "bottom", "true"), b.With(s, "bottom", "false")
-				}
-			}
-		}
-	}
-	return m
-}
-
-// put lets moss climb at each side by a coin.
-//
-// not measured: whose coin it is. In the game it does not come from the numbers of the feature, and what stream it does come from is not
-// known. Here the place alone decides, so that the land does not depend on the order of its chunks: about every second side that could be
-// tall differs from the game.
-func (m *mossCarpet) put(a *Area, x, y, z int32) {
-	var low, up [4]int
-	some := false
-	above := m.gives.Has(a.Get(x, y+1, z))
-	for i, side := range block.Sides {
-		if !a.holds(x, y, z, side, block.Full) {
-			continue
-		}
-		low[i] = 1
-		if above && a.holds(x, y+1, z, side, block.Full) && mossCoin(x, y, z, uint32(i)) {
-			low[i], up[i], some = 2, 1, true
-		}
-	}
-	a.Set(x, y, z, m.lower[low[0]][low[1]][low[2]][low[3]])
-	if some {
-		a.Set(x, y+1, z, m.upper[up[0]][up[1]][up[2]][up[3]])
-	}
-}
-
-func mossCoin(x, y, z int32, side uint32) bool {
-	h := uint32(x)*0x9E3779B1 ^ uint32(y)*0x85EBCA77 ^ uint32(z)*0xC2B2AE3D ^ side*0x27D4EB2F
-	h = (h ^ h>>15) * 0x2C1B3C6D
-	return (h^h>>13)>>31 != 0
-}
-
 // fireStays says that fire needs solid ground or something beside it that burns.
 func (f *Facts) fireStays(top *Set) need {
 	burns := f.Where(func(s *registry.StateInfo) bool { return f.Data.Blocks[s.Block].IgniteOdds > 0 })

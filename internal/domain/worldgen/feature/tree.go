@@ -82,6 +82,7 @@ type grown struct {
 	crown, wide  int32      // height and radius of the leaves
 	roots, arm   [][3]int32
 	patch        [][3]int32
+	mossy        [][3]int32 // the logs in the order in which moss gets to them
 	dressed      [][3]int32 // what came besides wood and leaves
 	own          []uint64   // a bit for each place in the box around the tree, for those that are part of it
 	seen         []uint64   // the same for the leaves that were counted

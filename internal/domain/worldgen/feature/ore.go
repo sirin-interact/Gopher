@@ -22,7 +22,9 @@ type ore struct {
 	size    int32
 	discard float32 // the chance that a block beside air is left out
 	targets []oreTarget
+	picky   bool  // a target tells kinds of air apart
 	table   table // by state, the state that a target leaves for it; nil when a target is not a plain set of states
+	angles  angle.Way
 }
 
 // table gives the state that a target leaves for every state of the blocks that it holds, or none. It is made when the JSON is read.
@@ -35,6 +37,9 @@ type oreTarget struct {
 
 // cheap reports whether every target is a plain set of states, so that the table by state answers all of them.
 func (f *ore) cheap() bool {
+	if f.picky {
+		return false
+	}
 	for i := range f.targets {
 		if _, ok := f.targets[i].holds.(stateRule); !ok {
 			return false
@@ -77,10 +82,11 @@ func (a *Area) besideAir(x, y, z int32) bool {
 }
 
 func (b *Book) ore(o *object) (Feature, error) {
-	f := &ore{size: o.integer("size"), discard: float32(o.number("discard_chance_on_air_exposure"))}
+	f := &ore{angles: b.angles, size: o.integer("size"), discard: float32(o.number("discard_chance_on_air_exposure"))}
 	for _, raw := range o.list("targets") {
 		t := open(raw, "")
 		f.targets = append(f.targets, oreTarget{b.ruleOf(t, "target"), b.stateOf(t, "state")})
+		f.picky = f.picky || b.tellsAirs(f.targets[len(f.targets)-1].holds)
 		o.fail(t.end())
 	}
 	if f.size < 0 || f.size > maxOre {
@@ -176,7 +182,7 @@ func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	xa, xb, za, zb := int32(oreWide), int32(-1), int32(oreWide), int32(-1) // the columns that have something
 	for k := range n {
 		t := float32(k) / float32(n)
-		thick := float64(angle.Sin(float64(float32(math.Pi)*t))+1) * r.Double() * float64(f.size) / 16
+		thick := float64(f.angles.Sin(float64(float32(math.Pi)*t))+1) * r.Double() * float64(f.size) / 16
 		c := ball{float64(x) + dx - 2*dx*float64(t), y0 + (y1-y0)*float64(t), float64(z) + dz - 2*dz*float64(t), (thick + 1) / 2}
 		pa, pb := int32(math.Floor(c.x-c.r))-x0, int32(math.Floor(c.x+c.r))-x0
 		qa, qb := int32(math.Floor(c.z-c.r))-z0, int32(math.Floor(c.z+c.r))-z0
@@ -239,6 +245,11 @@ func inside(h int32, flat, y, r float64) bool {
 // put replaces a block by the first target that fits it.
 func (f *ore) put(a *Area, r random.Source, x, y, z int32) bool {
 	s := a.Get(x, y, z)
+	blank := false
+	if f.picky {
+		seen := a.seen(s, x, y, z)
+		blank, s = seen != s, seen
+	}
 	for i := range f.targets {
 		t := &f.targets[i]
 		if !t.holds.matches(a, s, y, r) {
@@ -247,7 +258,9 @@ func (f *ore) put(a *Area, r random.Source, x, y, z int32) bool {
 		if f.discard > 0 && (f.discard >= 1 || r.Float() < f.discard) && a.besideAir(x, y, z) {
 			continue
 		}
-		a.Set(x, y, z, t.state)
+		if !blank || t.state != a.Air {
+			a.Set(x, y, z, t.state)
+		}
 		return true
 	}
 	return false

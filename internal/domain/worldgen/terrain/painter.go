@@ -15,10 +15,11 @@ import (
 type painter struct {
 	*Rules
 	x, y, z      int32
-	above, below int32 // blocks of ground from here to the next open place, with this one
-	water        int32 // the height of the water above, or none
-	depth        int32 // of the surface here
-	secondary    float32
+	above, below int32   // blocks of ground from here to the next open place, with this one
+	water        int32   // the height of the water above, or none
+	depth        int32   // of the surface here
+	secondary    float32 // use second
+	hasSecond    bool
 	level        int32 // the preliminary surface
 	until        int32 // the lowest block of the same ground for which the rules say the same
 	steep        bool
@@ -27,15 +28,17 @@ type painter struct {
 	band         int32
 	hasBand      bool
 	biomes       []uint16     // of the blocks of the chunk by y, z and x
+	caves        *caves       // that are dug later
 	floor        int32        // no rule asks for a biome below
 	dice         random.Place // the stream of the place that a rule asks for now
 	here         uint16       // the biome from known to knownTo
 	known        int32
 	knownTo      int32
+	plain        bool // the whole chunk has one biome
 }
 
-func (r *Rules) newPainter() *painter {
-	p := &painter{Rules: r, slots: make([]uint8, r.slots)}
+func (r *Rules) newPainter(c *caves) *painter {
+	p := &painter{Rules: r, caves: c, slots: make([]uint8, r.slots)}
 	for _, v := range r.veins {
 		p.veins = append(p.veins, veinMap{blocks: v.density.Blocks()})
 	}
@@ -54,8 +57,9 @@ func (p *painter) over(y, least int32) bool {
 	return true
 }
 
-// prepare computes what the rules ask for in many blocks of a chunk.
-func (p *painter) prepare(c *density.Context, cx, cz int32) {
+// prepare computes what the rules ask for in many blocks of a chunk. plain says that all of them have the same biome.
+func (p *painter) prepare(c *density.Context, cx, cz int32, plain bool) {
+	p.plain = plain
 	v := noise.Volume{X: cx << 4, Y: p.w.Bottom, Z: cz << 4, SX: 16, SY: p.w.Top - p.w.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1}
 	for i := range p.veins {
 		p.veins[i].fill(c, v)
@@ -147,13 +151,23 @@ func (p *painter) column(cx, cz, x, z int32, height, level *[256]int32) {
 	if p.floor = p.w.Bottom; !p.sides[0].asks {
 		p.floor = max(p.floor, p.level)
 	}
-	p.secondary = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z))
 	clear(p.slots)
-	p.hasBand = false
+	p.hasBand, p.hasSecond = false, false
 	p.known, p.knownTo = math.MaxInt32, math.MinInt32
+	if p.plain {
+		p.here, p.known, p.knownTo = p.biomes[0], math.MinInt32, math.MaxInt32
+	}
 	for i := range p.veins {
 		p.veins[i].move(x, z)
 	}
+}
+
+// second returns the noise that makes the ground below the surface deeper in some columns. Few rules ask for it.
+func (p *painter) second() float32 {
+	if !p.hasSecond {
+		p.secondary, p.hasSecond = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z)), true
+	}
+	return p.secondary
 }
 
 // paint lays the surface of a chunk. blocks holds stone, fluids and air by y, z and x. height grows where pillars do. biomes holds
@@ -186,7 +200,7 @@ func (p *painter) paint(cx, cz int32, blocks, biomes []uint16, height, level *[2
 					last--
 				}
 				end := last
-				if last == w.Bottom { // what is below the world counts as ground without an end
+				if last == w.Bottom && w.endless {
 					end = math.MinInt32 / 2
 				}
 				for y >= last {
@@ -273,7 +287,11 @@ func (b *bands) at(p *painter) (uint16, bool) {
 	p.only(p.y)
 	if !p.hasBand {
 		p.hasBand = true
-		p.band = int32(math.Floor(float64(float64(b.offset.Get(float64(p.x), 0, float64(p.z)))*4) + 0.5))
+		v := float64(float64(b.offset.Get(float64(p.x), 0, float64(p.z)))*4) + 0.5
+		if p.w.near > 0 && math.Abs(v-math.Round(v)) < 1e-4 {
+			v = b.offset.Precise(float64(p.x), 0, float64(p.z))*4 + 0.5
+		}
+		p.band = int32(math.Floor(v))
 	}
 	const n = int32(len(b.layers))
 	return b.layers[((p.y+p.band)%n+n)%n], true
@@ -309,17 +327,29 @@ func (r *Rules) newBadlands() (*badlands, error) {
 	return &badlands{r.biome("minecraft:eroded_badlands"), n}, err
 }
 
-// tower returns how strong the noise of a pillar is and how high its roof may be.
-func tower(n *[3]*noise.Normal, x, z int32, scale, roof float64) (strength, height float64) {
+// tower returns how strong the noise of a pillar is, if that is more than the least that counts, and how high its roof may be. Versions that compute with doubles get them here too, as
+// the heights are cut to whole blocks: an iceberg of 26.2 was one block too high and had all its random numbers shifted.
+func (w *World) tower(n *[3]*noise.Normal, x, z int32, scale, roof, least float64) (strength, height float64, ok bool) {
 	fx, fz := float64(x), float64(z)
-	strength = min(math.Abs(float64(float64(n[0].Get(fx, 0, fz))*8.25)), float64(float64(n[1].Get(fx*scale, 0, fz*scale))*15))
-	return strength, math.Abs(float64(float64(n[2].Get(fx*roof, 0, fz*roof)) * 1.5))
+	strong := func(a, b float64) float64 { return min(math.Abs(float64(a*8.25)), float64(b*15)) }
+	strength = strong(float64(n[0].Get(fx, 0, fz)), float64(n[1].Get(fx*scale, 0, fz*scale)))
+	if w.near == 0 {
+		if strength <= least {
+			return 0, 0, false
+		}
+		return strength, math.Abs(float64(float64(n[2].Get(fx*roof, 0, fz*roof)) * 1.5)), true
+	}
+	if strength <= least-0.01 {
+		return 0, 0, false
+	}
+	strength = strong(n[0].Precise(fx, 0, fz), n[1].Precise(fx*scale, 0, fz*scale))
+	return strength, math.Abs(n[2].Precise(fx*roof, 0, fz*roof) * 1.5), strength > least
 }
 
 func (b *badlands) raise(p *painter, x, z, column int32, blocks []uint16, height *[256]int32) {
 	w := p.w
-	strength, roof := tower(&b.n, x, z, 0.2, 0.75)
-	if strength <= 0 {
+	strength, roof, ok := w.tower(&b.n, x, z, 0.2, 0.75, 0)
+	if !ok {
 		return
 	}
 	top := int32(math.Floor(64 + min(float64(strength*strength*2.5), math.Ceil(roof*50)+24)))
@@ -340,7 +370,8 @@ func (b *badlands) raise(p *painter, x, z, column int32, blocks []uint16, height
 	height[column] = max(height[column], top+1)
 }
 
-// icebergs puts ice into the frozen oceans.
+// icebergs puts ice into the frozen oceans. They meet the land as the caves leave it, so air and water in a cave take their numbers too, and then the caves take the
+// ice out again. 89,020 blocks of 3,671 columns agree with that, and 149 of them do not when the caves come later alone (src/measure/wat_ice8.py).
 type icebergs struct {
 	warmth    map[uint16]float32 // of the biomes that have some
 	n         [3]*noise.Normal   // surface, pillar, roof
@@ -359,8 +390,8 @@ func (r *Rules) newIcebergs() (*icebergs, error) {
 
 func (b *icebergs) put(p *painter, column int32, warmth float32, blocks []uint16, height int32) {
 	w := p.w
-	strength, roof := tower(&b.n, p.x, p.z, 1.28, 1.17)
-	if strength <= 1.8 {
+	strength, roof, ok := w.tower(&b.n, p.x, p.z, 1.28, 1.17, 1.8)
+	if !ok {
 		return
 	}
 	sea := float64(w.SeaLevel)
@@ -382,7 +413,11 @@ func (b *icebergs) put(p *painter, column int32, warmth float32, blocks []uint16
 			continue
 		}
 		at := (y-w.Bottom)<<8 | column
-		switch s := blocks[at]; {
+		s := blocks[at]
+		if !w.turfOnly && p.caves.has(int(at)) {
+			s = p.caves.open(int(at), s)
+		}
+		switch {
 		case s == w.Air && y < int32(tall) && r.Double() > 0.01:
 		case s == w.Water && y > int32(low) && y < w.SeaLevel && low != 0 && r.Double() > 0.15:
 		default:

@@ -104,6 +104,9 @@ func (a *Area) refit(x, y, z int32, side geom.Face) {
 	if own := a.steps.of[s]; own > 0 && own != a.stepsOf(a.near(x, y, z, side))+1 { // those that have their distance from that side know it
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
+	if a.heart.Has(s) { // 3247 hearts with something else at one side or more wake up, 785 with their own tree on all sides do not (pale_heart4.py)
+		a.Later(x, y, z, false, a.Block(s), 0)
+	}
 	if a.Fluid(s).Amount > 0 {
 		a.wakeUp(x, y, z, s)
 	}

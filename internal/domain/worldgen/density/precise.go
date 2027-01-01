@@ -2,6 +2,7 @@ package density
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -93,6 +94,45 @@ func (b *Builder) precise(raw json.RawMessage, active map[string]bool) (Precise,
 		if p = in; do != nil {
 			p = func(x, y, z int32) float64 { return do(in(x, y, z)) }
 		}
+	case "interval_select":
+		in := of("input")
+		var limits []float64
+		var all []json.RawMessage
+		if wrong := errors.Join(json.Unmarshal(f["thresholds"], &limits), json.Unmarshal(f["functions"], &all)); wrong != nil || len(all) != len(limits)+1 {
+			return nil, fmt.Errorf("%w: an interval_select with %d functions", ErrUnsupported, len(all))
+		}
+		functions := make([]Precise, len(all))
+		for i, one := range all {
+			p, wrong := b.precise(one, active)
+			if wrong != nil {
+				return nil, wrong
+			}
+			functions[i] = p
+		}
+		p = func(x, y, z int32) float64 {
+			v, k := in(x, y, z), 0
+			for k < len(limits) && !(v < limits[k]) {
+				k++
+			}
+			return functions[k](x, y, z)
+		}
+	case "find_top_surface":
+		in, high, low, step := of("density"), of("upper_bound"), of("lower_bound"), num("cell_height")
+		p = func(x, y, z int32) float64 {
+			bottom := low(x, y, z)
+			for at := math.Floor(high(x, y, z)/step) * step; at >= bottom; at -= step {
+				if in(x, int32(at), z) > 0 {
+					return at
+				}
+			}
+			return bottom
+		}
+	case "spline":
+		s, wrong := b.preciseSpline(f["spline"], active)
+		if wrong != nil {
+			return nil, wrong
+		}
+		p = func(x, y, z int32) float64 { return float64(s(x, y, z)) }
 	case "clamp":
 		in, low, high := of("input"), num("min"), num("max")
 		p = func(x, y, z int32) float64 { return clampF(in(x, y, z), low, high) }
@@ -159,6 +199,39 @@ func (b *Builder) precise(raw json.RawMessage, active map[string]bool) (Precise,
 		return nil, fmt.Errorf("%w: the type %q with doubles", ErrUnsupported, kind)
 	}
 	return p, err
+}
+
+// preciseSpline reads a spline, which all versions compute with floats. Only its coordinates are doubles, until the spline takes them.
+func (b *Builder) preciseSpline(raw json.RawMessage, active map[string]bool) (func(x, y, z int32) float32, error) {
+	var v float64
+	if json.Unmarshal(raw, &v) == nil {
+		return func(_, _, _ int32) float32 { return float32(v) }, nil
+	}
+	var o struct {
+		Coordinate json.RawMessage
+		Points     []struct {
+			Location, Derivative float32
+			Value                json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(raw, &o); err != nil || len(o.Points) == 0 {
+		return nil, fmt.Errorf("%w: a spline of %d points: %v", ErrUnsupported, len(o.Points), err)
+	}
+	in, err := b.precise(o.Coordinate, active)
+	if err != nil {
+		return nil, err
+	}
+	s, values := &spline{}, map[*spline]func(x, y, z int32) float32{}
+	for _, p := range o.Points {
+		value := &spline{}
+		if values[value], err = b.preciseSpline(p.Value, active); err != nil {
+			return nil, err
+		}
+		s.points = append(s.points, splinePoint{p.Location, p.Derivative, value})
+	}
+	return func(x, y, z int32) float32 {
+		return s.mix(float32(in(x, y, z)), func(p *spline) float32 { return values[p](x, y, z) })
+	}, nil
 }
 
 // lessen takes a part of a value below 0.

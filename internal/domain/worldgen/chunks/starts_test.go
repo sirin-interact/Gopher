@@ -69,6 +69,8 @@ func init() {
 // text writes a tag with its keys in order.
 func text(v any) string {
 	switch v := nbt.Unwrap(v).(type) {
+	case nil:
+		return "nothing"
 	case *nbt.Compound:
 		var l []string
 		for k, one := range v.All() {

@@ -23,6 +23,9 @@ func column(d *world.Dimension, data *registry.Data, c *feature.Chunk) (*world.C
 		return nil, nil, err
 	}
 	col.Extra = nbt.NewCompound()
+	if c.Ruins != nil { // mobs of structures appear by this, and searches of players and plugins look here
+		col.Extra.Put("structures", c.Ruins)
+	}
 	col.BuildHeights()
 	dress(d, data, col, c)
 	return col, c.Beings, nil

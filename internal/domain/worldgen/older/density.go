@@ -50,8 +50,8 @@ func (f *files) density(v any) (any, error) {
 		o["type"] = "minecraft:reciprocal"
 		return m, o.moved("argument", "input")
 	case "minecraft:cache_2d", "minecraft:cache_once", "minecraft:flat_cache":
-		// not measured: a flat_cache between the corners of its squares of four blocks, where the oldest form may have the value of the corner. The
-		// ground and the biomes ask at the corners only.
+		// A flat_cache has the value of the corner for all of its square of four blocks, but only near the chunk that is made. The ground and the biomes ask at the corners anyway, and
+		// the fluids below the ground see to it themselves (terrain.fluids.excluded).
 		o["type"] = "minecraft:cache"
 		return m, o.moved("argument", "input")
 	case "minecraft:y_clamped_gradient":
@@ -78,9 +78,37 @@ func (f *files) density(v any) (any, error) {
 		var v any
 		return v, json.Unmarshal([]byte(islands), &v)
 	case "minecraft:weird_scaled_sampler":
-		return nil, fmt.Errorf("%w: %s", ErrUnsupported, kind)
+		return sampler(o)
 	}
 	return m, nil
+}
+
+// sizes are what the two kinds of a sampler do: below the first limit the noise is so many times as large and as strong as the first number says, then up to the second limit
+// as the second one, and so on. The files of 26.2 have them where those of 26.1.2 have a sampler.
+var sizes = map[any]struct{ limits, sizes []float64 }{
+	"type_1": {[]float64{-0.5, 0, 0.5}, []float64{0.75, 1, 1.5, 2}},
+	"type_2": {[]float64{-0.75, -0.5, 0.5, 0.75}, []float64{0.5, 0.75, 1, 2, 3}},
+}
+
+func sampler(o object) (any, error) {
+	of, ok := sizes[o.take("rarity_value_mapper")]
+	if !ok {
+		return nil, fmt.Errorf("%w: %v of an unknown kind", ErrUnsupported, o["type"])
+	}
+	noise, err := o.must("noise")
+	if err != nil {
+		return nil, err
+	}
+	input, err := o.must("input")
+	if err != nil {
+		return nil, err
+	}
+	var all []any
+	for _, size := range of.sizes {
+		all = append(all, map[string]any{"type": "minecraft:mul", "left": map[string]any{"type": "minecraft:noise", "noise": noise, "xz_scale": 1 / size, "y_scale": 1 / size}, "right": size})
+	}
+	chosen := map[string]any{"type": "minecraft:interval_select", "input": input, "thresholds": of.limits, "functions": all}
+	return map[string]any{"type": "minecraft:abs", "input": chosen}, o.left()
 }
 
 // interpolated mixes the values at the corners of cells. Their size was a field of the function in 26.3, and one of the whole dimension before.
@@ -99,9 +127,14 @@ func (f *files) interpolated(o object) (any, error) {
 			return nil, err
 		}
 	}
-	o["type"] = "minecraft:upscale"
+	return upscaled(o["input"], wide, tall), nil
+}
+
+// upscaled mixes the values of a function between the corners of cells of a size.
+func upscaled(input, wide, tall any) any {
+	o := map[string]any{"type": "minecraft:upscale", "input": input}
 	for axis, size := range map[string]any{"x": wide, "y": tall, "z": wide} {
 		o[axis] = map[string]any{"cell_size": size, "mode": "interpolate_linear"}
 	}
-	return map[string]any(o), nil
+	return o
 }
