@@ -273,6 +273,7 @@ func copperGolemTouched(s *Entities, c *click) (done, swings bool) {
 		s.noise(c.e, noise.Action)
 	case s.isItem(c.st, "minecraft:honeycomb") && x.Older != copperGolemWaxed && s.takeOne(c):
 		x.Older = copperGolemWaxed
+		s.waves(c.p, c.slot)
 		if _, ok := s.data.LevelEvents[copperGolemWaxHeard]; ok {
 			s.happen(s.Level(c.e), blockAt(c.e.Body.Pos), copperGolemWaxHeard, 0)
 		} else {
