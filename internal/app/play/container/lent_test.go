@@ -49,7 +49,7 @@ func TestReclaim(t *testing.T) {
 			x.clicks(p, v)
 			p.Reclaim()
 			p.Reclaim()
-			p.Close(Disconnected)
+			p.Leave()
 			got := map[string]int32{}
 			for _, s := range append(p.Inv.All(), p.dropped...) {
 				if !s.Empty() {

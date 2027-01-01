@@ -417,5 +417,5 @@ func TestHooks(t *testing.T) {
 	s.expect(p, "coal from a furnace", "cooked")
 	s.Service.Leave(p.Player)
 	h.Brewed(s.bottle("water"))
-	p.screen.Close(container.Disconnected)
+	p.screen.Leave()
 }

@@ -202,17 +202,17 @@ func (c crowd) Joined(p *session.Player, message *text.Text) {
 // closes behind the quit.
 func (c crowd) Left(p *session.Player, message *text.Text) {
 	x, screen := c.meet(p), c.game.Screen(bodyOf(p))
-	screen.Close(container.Disconnected)
+	screen.Leave()
 	noteVisit(bodyOf(p), x.login, time.Now())
 	if x.leave != nil {
 		*message = *x.leave
 	}
 	if c.bus.Wants(event.KindPlayerQuit) {
 		reason := QuitReasonDisconnected
-		switch translationOf(p.Fate()) {
-		case "disconnect.timeout":
+		switch fate := translationOf(p.Fate()); {
+		case fate == "disconnect.timeout":
 			reason = QuitReasonTimedOut
-		case "disconnect.packetError":
+		case fate == "disconnect.packetError", p.Cut():
 			reason = QuitReasonErroneousState
 		}
 		if x.kicked {

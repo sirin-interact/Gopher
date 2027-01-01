@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func near(a, b geom.Vec3) bool { return a.Minus(b).Squared() < 1e-12 }
@@ -259,6 +260,43 @@ func TestBadMovesEndTheSession(t *testing.T) {
 	}
 	if r.step(); c.Gone() {
 		t.Errorf("five client ticks at once end the session: %q", c.ended())
+	}
+}
+
+// TestForgivenMovesToNoNumber: a plugin may let somebody stay who sends such a move, but nobody goes there.
+func TestForgivenMovesToNoNumber(t *testing.T) {
+	for _, follows := range []bool{false, true} {
+		r := newRig(t, nil)
+		c := r.ready("Steve")
+		before, asked := c.Body().Body, 0
+		r.plugin.kicking = func(_ *Player, why *text.Text) bool { asked++; return plainText(*why) != badMove }
+		if follows {
+			r.plugin.moving = func(_ *Player, to *Place) bool {
+				if !finite(to.Pos.X, to.Pos.Y, to.Pos.Z, float64(to.Rot.Yaw), float64(to.Rot.Pitch)) {
+					t.Errorf("plugins hear of a move to %+v", to)
+				}
+				return true
+			}
+		}
+		for _, m := range []in.Move{
+			{Pos: geom.Vec3{X: math.NaN(), Y: 64, Z: 8}, HasPos: true, OnGround: true},
+			{Pos: geom.Vec3{X: 8, Y: math.Inf(1), Z: 8}, HasPos: true},
+			{Rot: geom.Rot{Yaw: float32(math.NaN())}, HasRot: true, OnGround: true},
+			{Pos: geom.Vec3{X: 8, Y: 64, Z: 8}, Rot: geom.Rot{Pitch: float32(math.Inf(-1))}, HasPos: true, HasRot: true, OnGround: true},
+		} {
+			if err := c.PushMove(m); err != nil {
+				t.Fatal(err)
+			}
+			c.push(in.TickEnd{})
+			r.step()
+		}
+		if now := c.Body().Body; c.Gone() || asked != 4 || now.Pos != before.Pos || now.Rot != before.Rot {
+			t.Errorf("gone %v after %d questions, at %v with %v", c.Gone(), asked, now.Pos, now.Rot)
+		}
+		c.moveTo(9, 64, 8)
+		if r.step(); c.pos() != (geom.Vec3{X: 9, Y: 64, Z: 8}) {
+			t.Errorf("afterwards the player stays at %v", c.pos())
+		}
 	}
 }
 

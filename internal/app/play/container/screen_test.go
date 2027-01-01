@@ -385,6 +385,25 @@ func TestCursorSetByAnOpeningWindowIsKept(t *testing.T) {
 	}
 }
 
+// TestClosedForAnyReason: a plugin may name the end of the connection while it closes a window of somebody who stays.
+func TestClosedForAnyReason(t *testing.T) {
+	p := newTest(t)
+	_, w := p.chest(Station{})
+	p.open(w)
+	p.Close(Disconnected)
+	if rest := p.Inv.Give(p.of("stone", 7), p.Held()); !rest.Empty() {
+		t.Errorf("who stays cannot take %+v", rest)
+	}
+	_, w = p.chest(Station{})
+	if p.open(w); p.Window() != w {
+		t.Error("who stays cannot open a window")
+	}
+	p.Leave()
+	if rest := p.Inv.Give(p.of("stone", 7), p.Held()); !item.Equal(rest, p.of("stone", 7)) {
+		t.Errorf("who has left takes some of it, and %+v is left", rest)
+	}
+}
+
 func TestListenerForbids(t *testing.T) {
 	p, j := newJudged(t)
 	v, w := p.chest(Station{})

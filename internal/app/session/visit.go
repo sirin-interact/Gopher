@@ -176,7 +176,7 @@ func (v *Visitor) prepare(ctx context.Context, who port.Player, given pass) erro
 			return ctx.Err()
 		}
 	}
-	if err := s.evictFrom(ctx, id); err != nil {
+	if err := s.awaitEnd(ctx, id); err != nil {
 		return err
 	}
 	loan, saved, err := s.borrow(ctx, who.Profile)
@@ -301,22 +301,23 @@ func (v *Visitor) enters() {
 	}
 }
 
-const evictPause = 10 * time.Millisecond
+const endPause = 10 * time.Millisecond
 
-// evictFrom ends the session of somebody who is in the game and comes in again, and waits for that. It refuses him when a plugin objects.
-func (s *Service) evictFrom(ctx context.Context, id [16]byte) error {
+// awaitEnd waits until the former session of somebody who comes in again is over. A session that stays has begun since he was let in, so
+// that another connection was quicker, and he is refused.
+func (s *Service) awaitEnd(ctx context.Context, id [16]byte) error {
 	for slices.ContainsFunc(s.Players(), func(p *Player) bool { return p.profile.ID == id }) {
-		gone := false
-		if err := s.opt.Loop.Ask(ctx, func() { gone = s.evict(id) }); err != nil {
+		stays := false
+		if err := s.opt.Loop.Ask(ctx, func() { stays = s.staying(id) != nil }); err != nil {
 			return err
 		}
-		if !gone {
-			return refusal("a plugin keeps the session that this player has", sameName)
+		if stays {
+			return refusal("the player is in the game on another connection", sameName)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(evictPause):
+		case <-time.After(endPause):
 		}
 	}
 	return nil

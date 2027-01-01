@@ -119,8 +119,11 @@ type Visit interface {
 
 type Inbox interface {
 	Push(in.Message) error // error: session over, stop reading
-	Closed(err error)
+	Closed(err error)      // why the connection is over
 }
+
+// ErrReset means that the client has broken its connection off instead of ending it.
+var ErrReset = errors.New("the client has broken the connection off")
 
 // Notary asks the service that knows the accounts of players which keys belong to them. Any goroutine may call it.
 type Notary interface {

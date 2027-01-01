@@ -124,7 +124,7 @@ func (b *barn) leads() int32 {
 	n := b.all("lead")
 	for _, r := range b.rooms {
 		for e := range r.ents.All() {
-			if b.HolderOf(e) != nil {
+			if r.leadOf(e) != nil { // also one that waits for its holder in another level
 				n++
 			}
 		}

@@ -32,7 +32,7 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 		return nil, err
 	}
 	defer s.passes.done(id)
-	if err := s.evictFrom(ctx, id); err != nil {
+	if err := s.awaitEnd(ctx, id); err != nil {
 		return nil, err
 	}
 	data, bring, err := s.belongings(ctx, who.Profile, given.visitor)

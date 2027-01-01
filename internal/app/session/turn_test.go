@@ -66,7 +66,6 @@ func TestPluginsJudgeEveryKick(t *testing.T) {
 	}{
 		"an illegal line":     {func(_ *rig, c *client) { c.push(in.RunCommand{Line: "say \x7f"}) }, "illegal_characters"},
 		"a move to no number": {func(_ *rig, c *client) { c.push(in.Move{Pos: geom.Vec3{X: math.NaN()}, HasPos: true}) }, "invalid_player_movement"},
-		"the same name again": {func(r *rig, c *client) { r.admit(r.attempt("Steve")) }, "duplicate_login"},
 	} {
 		for _, stays := range []bool{false, true} {
 			r := newRig(t, nil)

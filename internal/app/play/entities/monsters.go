@@ -754,11 +754,14 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// jumped shows that somebody has teleported away from a block. Older versions have no trail.
+// jumped shows that somebody has teleported away from a block. Older versions have no trail, and it only tells of short ways.
 func (s *Entities) jumped(e *entity.Entity, l *tick.Level, from geom.BlockPos, trail string) {
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
 	at := blockAt(e.Body.Pos)
-	s.happen(l, from, trail, (at.X-from.X+127)<<16|(at.Y-from.Y+127)<<8|(at.Z-from.Z+127))
+	x, y, z := at.X-from.X+127, at.Y-from.Y+127, at.Z-from.Z+127
+	if s.Level(e) == l && (x|y|z)>>8 == 0 { // a plugin may have sent it elsewhere
+		s.happen(l, from, trail, x<<16|y<<8|z)
+	}
 }
 
 // picksUp lets an enderman take a block.
