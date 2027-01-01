@@ -346,7 +346,7 @@ func (p *minePiece) Save() *nbt.Compound {
 		}
 		c.Put("Entrances", l)
 	case mineCorridor:
-		c.Put("Num", int32(p.fives)).Put("hr", bit(p.rails)).Put("sc", bit(p.webs)).Put("hps", bit(p.nest.Load()))
+		c.Put("Num", int32(p.fives)).Put("hr", bit(p.rails)).Put("sc", bit(p.webs)).Put("hps", bit(p.nest.is()))
 	case mineCrossing:
 		c.Put("D", p.way).Put("tf", bit(p.high))
 	}

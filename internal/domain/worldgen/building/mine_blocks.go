@@ -2,7 +2,8 @@ package building
 
 import (
 	"encoding/json"
-	"sync/atomic"
+	"slices"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -27,8 +28,45 @@ const (
 // minePiece is a part of a mineshaft at its place.
 type minePiece struct {
 	minePart
-	// nest says that the cage of the spiders is there. A corridor has one in all its chunks, and the one that is made first gets it.
-	nest atomic.Bool
+	nest nest
+}
+
+// nest is the cage of the spiders. A corridor has one in all its chunks, and the first that has a place for it gets it. A chunk that is made again, because it was
+// forgotten in between, finds everything as it was the first time.
+type nest struct {
+	sync.Mutex
+	there  bool
+	in     [2]int32   // the chunk
+	looked [][2]int32 // the chunks that were made before it was there
+}
+
+// open reports whether a chunk looks for a place.
+func (n *nest) open(chunk [2]int32) bool {
+	n.Lock()
+	defer n.Unlock()
+	if slices.Contains(n.looked, chunk) {
+		return true
+	}
+	if !n.there {
+		n.looked = append(n.looked, chunk)
+	}
+	return !n.there
+}
+
+// take reports whether the chunk that has found a place gets the cage.
+func (n *nest) take(chunk [2]int32) bool {
+	n.Lock()
+	defer n.Unlock()
+	if !n.there {
+		n.there, n.in = true, chunk
+	}
+	return n.in == chunk
+}
+
+func (n *nest) is() bool {
+	n.Lock()
+	defer n.Unlock()
+	return n.there
 }
 
 // mineWood is what a mineshaft is built of.
@@ -320,6 +358,8 @@ func (d *miner) corridor(p *minePiece) {
 			}
 		}
 	}
+	here := [2]int32{d.a.X, d.a.Z}
+	cage := p.webs && p.nest.open(here)
 	for frame := int32(2); frame < long; frame += five {
 		d.frame(frame)
 		for i := range mineWebs {
@@ -330,9 +370,12 @@ func (d *miner) corridor(p *minePiece) {
 		}
 		d.cart(d.at(2, 0, frame-1))
 		d.cart(d.at(0, 0, frame+1))
-		if p.webs && !p.nest.Load() {
-			if x, y, z := d.at(1, 0, frame-1+r.IntN(3)); d.roofed(x, y, z) && p.nest.CompareAndSwap(false, true) {
-				d.spawner(x, y, z, "cave_spider")
+		if cage {
+			if x, y, z := d.at(1, 0, frame-1+r.IntN(3)); d.roofed(x, y, z) {
+				cage = false // one is enough, or another chunk was faster
+				if p.nest.take(here) {
+					d.spawner(x, y, z, "cave_spider")
+				}
 			}
 		}
 	}
