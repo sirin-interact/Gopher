@@ -7,6 +7,7 @@ import gopher.gen.Item;
 import gopher.gen.Loc;
 import gopher.gen.Out;
 import gopher.gen.PaceChange;
+import gopher.gen.PackInfo;
 import gopher.gen.Pos;
 import gopher.gen.Tree;
 import gopher.value.item.Stacks;
@@ -47,6 +48,9 @@ public final class CoreExtras {
     public final List<Stroke> strokes = new java.util.ArrayList<>();
     /** What beings, blocks and worlds say to an order from now on. */
     public final Map<String, Object> answers = new HashMap<>();
+    /** What came with the last order of each name. */
+    public final Map<String, Object> orders = new HashMap<>();
+    public List<PackInfo> packs = List.of();
     private float rate = 20;
     private boolean frozen;
     private int power;
@@ -267,8 +271,24 @@ public final class CoreExtras {
                     default -> MemoryCore.readLoc(in);
                 }
                 String what = in.str();
-                in.bytes();
+                orders.put(what, MemoryCore.nbt(in.bytes()));
                 out.bytes(NbtWriter.network(answers.getOrDefault(what, Compound.EMPTY)));
+            }
+            case 847 -> {
+                core.forget(in.i32());
+                out.bytes(NbtWriter.network(Compound.EMPTY));
+            }
+            case 704 -> {
+                in.bool();
+                out.list(packs, (o, pack) -> {
+                    o.str(pack.name());
+                    o.bytes(pack.about());
+                    o.bool(pack.own());
+                    o.bool(pack.enabled());
+                    o.str(pack.problem());
+                    o.u8(pack.source());
+                    o.list(pack.features(), Out::str);
+                });
             }
             case 844 -> {
                 out.bool(true);

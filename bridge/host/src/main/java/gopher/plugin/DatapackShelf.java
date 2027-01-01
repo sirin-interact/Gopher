@@ -1,8 +1,10 @@
 package gopher.plugin;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import gopher.boot.FeatureFlags;
 import gopher.gen.FoundPack;
 import gopher.gen.PackInfo;
 import gopher.value.nbt.NbtJson;
@@ -21,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +32,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.FeatureFlag;
 
@@ -48,7 +52,7 @@ public final class DatapackShelf {
         this.logger = logger;
         for (PackInfo pack : known) {
             packs.put(pack.name(), new Entry(pack.name(), Component.text(pack.name()), Texts.fromBytes(pack.about()),
-                    pack.own(), source(pack.source())));
+                    pack.own(), source(pack.source()), FeatureFlags.named(pack.features())));
         }
     }
 
@@ -75,15 +79,10 @@ public final class DatapackShelf {
     }
 
     public record Entry(String getName, Component getTitle, Component getDescription, boolean isRequired,
-            DatapackSource getSource) implements DiscoveredDatapack {
+            DatapackSource getSource, Set<FeatureFlag> getRequiredFeatures) implements DiscoveredDatapack {
         @Override
         public Datapack.Compatibility getCompatibility() {
             return Datapack.Compatibility.COMPATIBLE;
-        }
-
-        @Override
-        public Set<FeatureFlag> getRequiredFeatures() {
-            return Set.of();
         }
     }
 
@@ -204,23 +203,33 @@ public final class DatapackShelf {
 
     private DiscoveredDatapack add(String name, Place place, Wishes wishes, String id) {
         Component description;
+        Set<FeatureFlag> features;
         try {
-            description = description(place.meta());
+            JsonObject meta = JsonParser.parseString(place.meta()).getAsJsonObject();
+            description = description(meta);
+            features = features(meta);
         } catch (IOException | RuntimeException e) {
             logger.warning("The datapack " + name + " stays out, because its " + META + " cannot be read: " + e);
             return null;
         }
         Component title = wishes.title == null ? Component.text(id) : wishes.title;
-        DiscoveredDatapack pack = new Entry(name, title, description, false, DatapackSource.PLUGIN);
+        DiscoveredDatapack pack = new Entry(name, title, description, false, DatapackSource.PLUGIN, features);
         TITLES.put(name, title);
         packs.put(name, pack);
         added.put(name, new FoundPack(name, place.file.toString(), place.inside, wishes.always, wishes.bottom, wishes.fixed));
         return pack;
     }
 
-    private static Component description(String meta) {
-        JsonObject pack = JsonParser.parseString(meta).getAsJsonObject().getAsJsonObject("pack");
-        JsonElement description = pack.get("description");
+    private static Component description(JsonObject meta) {
+        JsonElement description = meta.getAsJsonObject("pack").get("description");
         return description == null ? Component.empty() : Texts.fromNbt(NbtJson.fromJson(description));
+    }
+
+    private static Set<FeatureFlag> features(JsonObject meta) {
+        Set<String> names = new HashSet<>();
+        if (meta.get("features") instanceof JsonObject features && features.get("enabled") instanceof JsonArray enabled) {
+            enabled.forEach(name -> names.add(Key.key(name.getAsString()).asString()));
+        }
+        return FeatureFlags.named(names);
     }
 }

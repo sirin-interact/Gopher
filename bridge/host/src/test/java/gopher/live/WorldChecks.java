@@ -10,6 +10,7 @@ import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import gopher.gen.Events;
+import gopher.gen.PackInfo;
 import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
 import gopher.live.entity.HostEntity;
@@ -17,6 +18,9 @@ import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
 import gopher.testing.PackWriter;
 import gopher.value.nbt.Compound;
+import gopher.value.text.Texts;
+import io.papermc.paper.entity.poi.PoiType;
+import io.papermc.paper.entity.poi.PoiTypes;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
@@ -28,6 +32,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
@@ -221,6 +226,41 @@ final class WorldChecks {
             same(GameEvent.STEP, Registries.GAME_EVENTS.get(posted.integer("event", -1)));
         }
         cow.remove();
+    }
+
+    public static void workplacesAreFreeOrTaken() {
+        if (Arrays.stream(World.class.getMethods()).anyMatch(method -> method.getName().equals("locateNearestPoi"))) {
+            Workplaces.check(world());
+        }
+    }
+
+    /** Only for versions that have names for them. */
+    private static final class Workplaces {
+        private static String askedFor(World world, PoiType.Occupancy occupancy) {
+            same(new Location(world, 3, 64, 3), world.locateNearestPoi(new Location(world, 1, 64, 1), PoiTypes.FARMER, 8, occupancy));
+            return ((Compound) core.extras().orders.get("interests")).string("occupancy");
+        }
+
+        static void check(World world) {
+            core.extras().answers.put("interests",
+                    List.of(Compound.builder().put("name", "minecraft:farmer").put("pos", new int[] {3, 64, 3}).build()));
+            try {
+                same("", askedFor(world, PoiType.Occupancy.ANY));
+                same("free", askedFor(world, PoiType.Occupancy.HAS_SPACE));
+                same("taken", askedFor(world, PoiType.Occupancy.IS_OCCUPIED));
+            } finally {
+                core.extras().answers.remove("interests");
+            }
+        }
+    }
+
+    public static void datapacksNameTheirExperiments() {
+        byte[] about = Texts.toBytes(Component.text("fast"));
+        core.extras().packs = List.of(new PackInfo("vanilla", about, true, true, "", 0, List.of()),
+                new PackInfo("file/carts", about, false, false, "", 2, List.of("minecraft:minecart_improvements", "my:own")));
+        same(Set.of(), Bukkit.getDatapackManager().getPack("vanilla").getRequiredFeatures());
+        same(Set.of(FeatureFlag.MINECART_IMPROVEMENTS), Bukkit.getDatapackManager().getPack("file/carts").getRequiredFeatures());
+        core.extras().packs = List.of();
     }
 
     public static void clocksAreReadAndSet() {

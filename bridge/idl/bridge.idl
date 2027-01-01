@@ -581,7 +581,8 @@ op 840 world.blast(at Loc, power f32, fire bool, breaks bool, source entity, hur
 // Rare things that an entity or a block does at once. what is a name that the core knows, v and the answer depend on it. Nothing stands for no.
 op 841 entity.order(id entity, what str, v nbt) -> nbt main T3;
 op 842 block.order(w world, p pos, what str, v nbt) -> nbt main loads T3;
-// Looks for something around a place, such as a biome or a structure.
+// Looks for something around a place, such as a biome or a structure. With the occupancy free or taken, interests leaves out the places that no villager
+// can take any more, or that none has.
 op 843 world.find(at Loc, what str, v nbt) -> nbt main T3;
 // Runs a line with the rights of the console and answers what whoever asked was told.
 struct Heard { ok bool; texts list<text>; }
@@ -608,8 +609,8 @@ op 702 structure.renew(ticket i64, file bytes) -> Renewal sync T3;
 // ---- datapacks -------------------------------------------------------------------------------------------------------
 // Reads the datapacks again, in the same way. The file is empty when that worked, and says why it did not otherwise.
 op 703 data.renew(ticket i64) -> Renewal sync T3;
-// source: 0 comes with the game, 1 an experiment of the game, 2 of the world, 3 of a plugin.
-struct PackInfo { name str; about text; own bool; enabled bool; problem str; source u8; }
+// source: 0 comes with the game, 1 an experiment of the game, 2 of the world, 3 of a plugin. features are the names of the experiments that it needs.
+struct PackInfo { name str; about text; own bool; enabled bool; problem str; source u8; features list<str>; }
 // With look, the server looks at the disk again before it answers.
 op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.

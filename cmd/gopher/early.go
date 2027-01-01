@@ -72,7 +72,7 @@ func (s *site) askEarly(ctx context.Context) error {
 		if p.Description.Value == nil {
 			p.Description = text.Plain("")
 		}
-		known[i] = plugapi.PackInfo{Name: p.Name, About: p.Description, Own: p.Source == port.OfGame, Problem: p.Problem, Source: uint8(p.Source)}
+		known[i] = plugapi.PackInfo{Name: p.Name, About: p.Description, Own: p.Source == port.OfGame, Problem: p.Problem, Source: uint8(p.Source), Features: plugapi.Names(p.Features)}
 	}
 	changes, err := s.host.Begin(ctx, boot, known, func(d plugapi.Discovery) ([]byte, error) {
 		if s.shelf.plugins, s.shelf.gone = d.Packs, d.Gone; len(d.Packs)+len(d.Gone) > 0 {
