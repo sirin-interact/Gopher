@@ -14,6 +14,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/chunks"
 )
 
+// Files gives the files of a version pack, as the readers of worldgen ask for them.
+func Files(data *registry.Data) chunks.Files { return packFiles{data} }
+
 // structureSets is the registry of the sets of structures.
 const structureSets key.Key = "minecraft:worldgen/structure_set"
 

@@ -47,6 +47,10 @@ type reader struct {
 	reading    map[string]bool
 }
 
+// Rules returns the rules of the material rule of the world for these biomes, as NewDimension gives them to the ground. An error that
+// wraps density.ErrUnsupported says what this package cannot read yet.
+func (w *World) Rules(biomes []string) (*Rules, error) { return w.rules(biomes) }
+
 // rules reads the rules of the world. The number of a biome is its place in the list.
 func (w *World) rules(biomes []string) (*Rules, error) {
 	r := &Rules{w: w, columns: w.root(), biomes: map[string]uint16{}}

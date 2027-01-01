@@ -72,8 +72,8 @@ type biomeFile struct {
 	Features    []json.RawMessage `json:"features"`
 }
 
-// names reads one name or a list of them.
-func names(raw json.RawMessage) ([]string, error) {
+// Names reads one name or a list of them, as the files of a data pack give the names of features and of carvers.
+func Names(raw json.RawMessage) ([]string, error) {
 	var one string
 	if len(raw) == 0 {
 		return nil, nil
@@ -86,10 +86,10 @@ func names(raw json.RawMessage) ([]string, error) {
 	return all, err
 }
 
-// palette finds block states for the terrain.
-type palette struct{ *feature.Facts }
+// Palette finds block states for the readers of the terrain: a name like minecraft:stone stands for the usual state of the block.
+type Palette struct{ *feature.Facts }
 
-func (p palette) State(name string, properties map[string]string) (uint16, bool) {
+func (p Palette) State(name string, properties map[string]string) (uint16, bool) {
 	s, err := p.Parse(name)
 	if err != nil {
 		return 0, false
@@ -111,7 +111,7 @@ func New(o Options) (*Generator, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := terrain.Open(o.Seed, o.Settings, o.Files, palette{facts})
+	w, err := terrain.Open(o.Seed, o.Settings, o.Files, Palette{facts})
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func New(o Options) (*Generator, error) {
 		}
 		b := &g.biomes[id]
 		b.warmth, b.freezes = f.Temperature, f.Modifier == "frozen"
-		digging, err := names(f.Carvers)
+		digging, err := Names(f.Carvers)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", all[id], err)
 		}
@@ -154,7 +154,7 @@ func New(o Options) (*Generator, error) {
 		}
 		list := feature.BiomeFeatures{Biome: id}
 		for _, step := range f.Features {
-			l, err := names(step)
+			l, err := Names(step)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", all[id], err)
 			}
@@ -215,43 +215,65 @@ func (g *Generator) warmth(b uint16, x, y, z int32) float32 {
 	return climate.Warmth(g.biomes[b].warmth, g.biomes[b].freezes, x, y, z, g.ground.SeaLevel)
 }
 
-// source returns where biomes are and which there are, in the order of the game.
-func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
+// Biomes returns the biomes of the dimension that o names, in the order of the game: every one of them in the first result and each one
+// only once in the second, both by number in the registry of the biomes of the data. It needs the data alone, not the noise settings.
+func Biomes(o Options) (all, used []uint16, err error) {
 	reg := o.Data.Reg[biomes]
-	id := func(name string) uint16 { return uint16(reg.ID(key.Key(name))) }
 	switch preset := strings.TrimPrefix(o.Biomes, "minecraft:"); preset {
 	case "overworld", "nether":
 		list := o.Data.Climates[preset]
 		if len(list) == 0 {
 			return nil, nil, errors.New("the version pack has no climates for " + preset)
 		}
-		points := make([]climate.Point, len(list))
 		seen := map[uint16]bool{}
-		var used, of []uint16
-		for i, c := range list {
-			for k := range c.Min {
-				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])
-			}
-			points[i].Min[6], points[i].Max[6] = int64(c.Offset), int64(c.Offset)
+		for _, c := range list {
 			b := uint16(c.Biome)
-			of = append(of, b)
+			all = append(all, b)
 			if !seen[b] {
 				seen[b] = true
 				used = append(used, b)
 			}
 		}
-		return climate.NewPoints(w.Climate, points, of), used, nil
+		return all, used, nil
 	case "the_end":
+		for _, name := range [5]string{"minecraft:the_end", "minecraft:end_highlands", "minecraft:end_midlands", "minecraft:small_end_islands", "minecraft:end_barrens"} {
+			b := uint16(reg.ID(key.Key(name)))
+			all, used = append(all, b), append(used, b)
+		}
+		return all, used, nil
+	}
+	if b := reg.ID(key.Key(o.Biomes)); b != registry.None {
+		return []uint16{uint16(b)}, []uint16{uint16(b)}, nil
+	}
+	return nil, nil, fmt.Errorf("there is no biome %q", o.Biomes)
+}
+
+// source returns where biomes are and which there are, in the order of the game.
+func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
+	all, used, err := Biomes(*o)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch preset := strings.TrimPrefix(o.Biomes, "minecraft:"); preset {
+	case "overworld", "nether":
+		list := o.Data.Climates[preset]
+		points := make([]climate.Point, len(list))
+		for i, c := range list {
+			for k := range c.Min {
+				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])
+			}
+			points[i].Min[6], points[i].Max[6] = int64(c.Offset), int64(c.Offset)
+		}
+		return climate.NewPoints(w.Climate, points, all), used, nil
+	case "the_end":
+		id := func(name string) uint16 { return uint16(o.Data.Reg[biomes].ID(key.Key(name))) }
 		e := &climate.End{
 			Erosion: w.Climate[3], Middle: id("minecraft:the_end"), Highlands: id("minecraft:end_highlands"), Midlands: id("minecraft:end_midlands"),
 			Small: id("minecraft:small_end_islands"), Barrens: id("minecraft:end_barrens"),
 		}
-		return e, []uint16{e.Middle, e.Highlands, e.Midlands, e.Small, e.Barrens}, nil
+		return e, used, nil
 	}
-	if b := reg.ID(key.Key(o.Biomes)); b != registry.None {
-		return climate.Fixed(b), []uint16{uint16(b)}, nil
-	}
-	return nil, nil, fmt.Errorf("there is no biome %q", o.Biomes)
+	return climate.Fixed(all[0]), all, nil
 }
 
 // Maker makes chunks for one goroutine.

@@ -210,6 +210,16 @@ func NewPlanner(o Options, sets []string) (*Planner, error) {
 	return p, nil
 }
 
+// Structure reads one file of a structure and gives the biomes that it may be in, by number in the registry of the biomes of the data.
+// An error that wraps ErrUnsupported says what this package does not know about it.
+func (p *Planner) Structure(id string) ([]bool, error) {
+	k, err := p.kind(id)
+	if err != nil {
+		return nil, err
+	}
+	return k.biomes, nil
+}
+
 // kind reads the file of a structure.
 func (p *Planner) kind(id string) (*kind, error) {
 	raw, err := p.Files.JSON("structure", id)
