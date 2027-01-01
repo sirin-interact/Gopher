@@ -44,15 +44,24 @@ func (x pace) Speed(e *entity.Entity) (geom.Vec3, float64) {
 
 func (b *lab) spelled(name, spell string, level int32) item.Stack {
 	b.t.Helper()
+	return b.spelledWith(name, map[string]int32{spell: level})
+}
+
+func (b *lab) spelledWith(name string, spells map[string]int32) item.Stack {
+	b.t.Helper()
 	table, err := enchant.Load(b.env.Items.(*item.Catalog))
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	id := b.data.ID(enchant.Registry, key.MC(spell))
-	if id == registry.None {
-		b.t.Fatalf("no enchantment %s", spell)
+	var list []enchant.Level
+	for spell, level := range spells {
+		id := b.data.ID(enchant.Registry, key.MC(spell))
+		if id == registry.None {
+			b.t.Fatalf("no enchantment %s", spell)
+		}
+		list = append(list, enchant.Level{ID: id, Level: level})
 	}
-	return table.With(b.stack(name, 1), []enchant.Level{{ID: id, Level: level}})
+	return table.With(b.stack(name, 1), list)
 }
 
 func (b *lab) blockAt(x, y, z int32) key.Key {
