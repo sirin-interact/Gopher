@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"math/rand/v2"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -401,17 +402,17 @@ func TestMobsLoadTheirListsOnce(t *testing.T) {
 // villageBlocks counts how often somebody asks for a block.
 type villageBlocks struct {
 	world.Blocks
-	asked int
+	asked atomic.Int32
 }
 
 func (c *villageBlocks) Get(p geom.BlockPos) (registry.State, bool) {
-	c.asked++
+	c.asked.Add(1)
 	return c.Blocks.Get(p)
 }
 
 // TestGolemsIgnoreGossipAboutTheAbsent has a golem in a hall of villagers who have traded with players that are far away.
 func TestGolemsIgnoreGossipAboutTheAbsent(t *testing.T) {
-	asked := func(rumors bool) int {
+	asked := func(rumors bool) int32 {
 		b := newPackLab(t, "26.4.1", &testSky{day: 2500})
 		p, _ := b.join("Anna", 40.5, 64, 0.5)
 		_, m := b.put("iron_golem", 0.5, 64, 0.5)
@@ -426,7 +427,7 @@ func TestGolemsIgnoreGossipAboutTheAbsent(t *testing.T) {
 		c := &villageBlocks{Blocks: b.level.Blocks}
 		b.level.Blocks = c
 		b.pass(20)
-		return c.asked
+		return c.asked.Load()
 	}
 	if with, without := asked(true), asked(false); with > without {
 		t.Errorf("%d blocks looked at with rumors, %d without", with, without)
