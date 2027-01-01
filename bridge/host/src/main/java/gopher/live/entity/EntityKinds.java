@@ -147,6 +147,7 @@ public final class EntityKinds {
         TRAITS.put("bukkit.entity.Mob", BeingTraits.OfMobs.class);
         TRAITS.put("bukkit.entity.LivingEntity", BeingTraits.OfLiving.class);
         TRAITS.put("bukkit.entity.Entity", BeingTraits.OfAll.class);
+        TRAITS.put("entity.Entity", NewerBeing.class);
         TRAITS.put("Lootable", LootTraits.Hidden.class);
         TRAITS.put("LootableInventory", LootTraits.Refilled.class);
     }

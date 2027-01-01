@@ -576,7 +576,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
-		if o == e || o.ID == x.sent || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) && !slices.ContainsFunc(obstacles, w.s.Types.Info(o.Type).Is) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
+		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !x.stopsAt(w.s, o) {
 			return true
 		}
 		if t, ok := Meets(o, from, to, margin); ok && t < share {
@@ -585,6 +585,11 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 		return true
 	})
 	return victim, share
+}
+
+// stopsAt reports whether a projectile does not fly through an entity that it meets.
+func (x *Projectile) stopsAt(s *Entities, o *entity.Entity) bool {
+	return o.ID != x.sent && (hittable(o) || slices.ContainsFunc(obstacles, s.Types.Info(o.Type).Is)) && !x.flight.clears(o) && !slices.Contains(x.struck, o.ID)
 }
 
 // obstacles are the classes that stop projectiles besides beings and vehicles.

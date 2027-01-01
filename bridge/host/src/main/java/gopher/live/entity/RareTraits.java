@@ -383,8 +383,17 @@ public final class RareTraits {
     public static final class OfFallingBlock {
         private static final String BLOCK = "BlockState";
         private static final String INSIDE = "TileEntityData";
+        private static final String LASTS = "Gopher.Lasts";
 
         private OfFallingBlock() {}
+
+        public static boolean doesAutoExpire(HostEntity self) {
+            return !self.flag(LASTS, false);
+        }
+
+        public static void shouldAutoExpire(HostEntity self, boolean expires) {
+            self.field(LASTS, expires ? Compound.EMPTY : Nbt.flag(true));
+        }
 
         public static BlockState getBlockState(HostEntity self) {
             BlockData block = ((FallingBlock) self).getBlockData();
