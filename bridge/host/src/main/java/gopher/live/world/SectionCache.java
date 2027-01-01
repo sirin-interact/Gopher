@@ -254,10 +254,13 @@ final class SectionCache {
         Section section = section(world, x >> 4, y >> 4, z >> 4);
         int lastChanged = section.lastChanged;
         section.lastChanged = NEVER; // until this one has not failed
+        int before = section.revision;
+        boolean known = section.fetched;
         int revision = physics ? Live.core().blockSet(world, x, y, z, state, true)
                 : overtaking(() -> Live.core().blockSet(world, x, y, z, state, false));
         section.lastChanged = lastChanged;
-        if (section.fetched && revision == section.revision + 1) {
+        // Plugins that were asked meanwhile may have made a newer copy, which does not have what came after them.
+        if (known && section.revision == before && revision == before + 1) {
             section.set(Sections.index(x, y, z), state);
             section.revision = revision;
         }
