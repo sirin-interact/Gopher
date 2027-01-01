@@ -130,6 +130,7 @@ type Area struct {
 	Oldest      bool                                      // the world draws its numbers from the oldest generator, as the nether and the end do
 	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
 	Scrambled   int64                                     // what climate.Scramble makes of the seed, for versions whose chunks keep biomes of cubes
+	Older       bool                                      // the version is one before 26.4
 	Bright      bool                                      // every place counts as lit by the sky while the land is made, also in caves: in the overworld before 26.4
 
 	visits []*visit // that nobody uses now

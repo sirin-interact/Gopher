@@ -32,7 +32,10 @@ func (g *grown) mark() {
 	words := (int(g.size[0])*int(g.size[1])*int(g.size[2]) + 63) >> 6
 	g.own = slices.Grow(g.own[:0], words)[:words]
 	clear(g.own)
-	for _, l := range g.parts() {
+	for k, l := range g.parts() {
+		if g.old && k == 1 {
+			continue // settle adds those that were counted: leaves that the count does not reach are no part of an older tree (287 leaves in old_twob, 345 in old_soil of the oracle)
+		}
 		for _, p := range l {
 			i := g.at(p[0], p[1], p[2])
 			g.own[i>>6] |= 1 << (i & 63)
@@ -109,7 +112,9 @@ func (a *Area) refit(x, y, z int32, side geom.Face) {
 			s = to
 		}
 	}
-	if own := a.steps.of[s]; own > 0 && own != a.stepsOf(a.near(x, y, z, side))+1 { // those that have their distance from that side know it
+	// Leaves that have their distance from that side know it. Before 26.4 that holds beside wood only: with the rule of 26.4 the lab old_twob of 26.2 misses 279 leaves and
+	// ten places of 26.3 miss 364, and none with this one. The same ten places of 26.4.1 have 82 too many with it (old_tick3.py of the oracle).
+	if own := a.steps.of[s]; own > 0 && (own != a.stepsOf(a.near(x, y, z, side))+1 || a.Older && own > 1) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.heart.Has(s) { // 3247 hearts with something else at one side or more wake up, 785 with their own tree on all sides do not (pale_heart4.py)
@@ -120,7 +125,7 @@ func (a *Area) refit(x, y, z int32, side geom.Face) {
 	if a.falls.Has(s) || side == geom.Up && a.paths.Has(s) && a.Is(a.near(x, y, z, side), registry.FullCollision) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
-	if a.Fluid(s).Amount > 0 {
+	if a.Fluid(s).Amount > 0 && !a.forms.sunken.Has(s) {
 		a.wakeUp(x, y, z, s)
 	}
 }

@@ -124,3 +124,40 @@ func TestCocoaMindsOneSide(t *testing.T) {
 		}
 	}
 }
+
+// TestOlderLeavesWake asks leaves that know their distance from a neighbour, and settles a tree whose leaves the count does not reach.
+func TestOlderLeavesWake(t *testing.T) {
+	_, a, parse := grove(t)
+	ticks := func() int { return len(a.chunk(8, 8).Ticks) }
+	for _, c := range []struct {
+		own, near string
+		now, old  int
+	}{{"1", "oak_log", 0, 0}, {"3", "oak_leaves[distance=2]", 0, 1}, {"3", "oak_leaves[distance=3]", 1, 1}, {"1", "air", 1, 1}, {"7", "oak_leaves[distance=6]", 0, 1}} {
+		a.Set(8, 75, 8, parse("oak_leaves[distance="+c.own+"]"))
+		a.Set(7, 75, 8, parse(c.near))
+		for _, a.Older = range []bool{false, true} {
+			want, before := c.now, ticks()
+			if a.Older {
+				want = c.old
+			}
+			if a.refit(8, 75, 8, geom.West); ticks()-before != want {
+				t.Errorf("leaves %s away beside %s wake %d times, want %d (older: %v)", c.own, c.near, ticks()-before, want, a.Older)
+			}
+		}
+	}
+	a.grown.clear()
+	a.Set(8, 80, 8, parse("oak_leaves[distance=7]"))
+	a.grown.leaves = append(a.grown.leaves, [3]int32{8, 80, 8})
+	for _, a.grown.old = range []bool{true, false} {
+		before := ticks()
+		a.grown.mark()
+		if a.grown.old {
+			a.recount()
+		} else {
+			a.countLeaves()
+		}
+		if a.settle(); (ticks() > before) == a.grown.old {
+			t.Errorf("leaves without wood wake %d times (older: %v)", ticks()-before, a.grown.old)
+		}
+	}
+}

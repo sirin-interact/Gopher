@@ -66,9 +66,9 @@ func (f *Facts) reaches(s, beside State, side geom.Face) bool {
 	return k.walls.Has(beside) || k.panes.Has(beside) || f.joins(beside, side)
 }
 
-// without returns what is left when a block goes: the water that it stood in, or air.
+// without returns what is left when a block goes: the water that it stood in, or air. Tall seagrass leaves a hole in the water (src/measure/old_drown.py of the oracle).
 func (a *Area) without(s State) State {
-	if f := a.Fluid(s); f.Amount > 0 {
+	if f := a.Fluid(s); f.Amount > 0 && !a.forms.sunken.Has(s) {
 		return State(f.Block)
 	}
 	return a.Air
@@ -77,9 +77,6 @@ func (a *Area) without(s State) State {
 // FitSide returns the form of a block after something at one of its sides has changed.
 func (a *Area) FitSide(s State, x, y, z int32, side geom.Face) State {
 	if n := a.needs[a.Block(s)]; n != nil && !n(a, s, x, y, z) {
-		if a.forms.sunken.Has(s) {
-			return a.Air // four of four whose lower half a root of a mangrove took left a hole in the water (swamps of 26.3, src/measure/old_trace.py of the oracle)
-		}
 		return a.without(s)
 	}
 	k := &a.forms
