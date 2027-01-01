@@ -9,12 +9,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.util.IllegalReferenceCountException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -142,6 +147,41 @@ class SharedPacketTest {
             assertArrayEquals(new byte[original.length], original);
         } finally {
             packet.release();
+        }
+    }
+
+    /** Plugins may look at an ordinary buffer on several threads as long as nobody writes. Most ways to read it ask for its array. */
+    @Test
+    void severalThreadsReadAtOnce() throws Exception {
+        byte[] bytes = new byte[600];
+        Arrays.fill(bytes, (byte) 19);
+        int threads = 3;
+        try (var readers = Executors.newFixedThreadPool(threads)) {
+            for (int round = 0; round < 300; round++) {
+                SharedPacket packet = new SharedPacket(ByteBufAllocator.DEFAULT, bytes);
+                AtomicInteger missing = new AtomicInteger(threads);
+                List<Future<?>> reading = new ArrayList<>();
+                for (int i = 0; i < threads; i++) {
+                    ByteBuf view = packet.retainedDuplicate();
+                    reading.add(readers.submit(() -> {
+                        missing.decrementAndGet();
+                        while (missing.get() > 0) {
+                            Thread.onSpinWait();
+                        }
+                        try {
+                            assertEquals(0x1313131313131313L, view.getLong(8));
+                            assertArrayEquals(bytes, ByteBufUtil.getBytes(view));
+                            assertEquals(0x1313131313131313L, view.getLong(16));
+                        } finally {
+                            view.release();
+                        }
+                    }));
+                }
+                for (Future<?> reader : reading) {
+                    reader.get();
+                }
+                assertTrue(packet.release());
+            }
         }
     }
 }
