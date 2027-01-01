@@ -371,6 +371,16 @@ func (q *TickQueue) Preview(limit int, active func(*Column) bool, visit func(*Co
 				visit(c, t)
 				limit--
 			}
+		} else if len(list) < indexFrom {
+			for _, t := range list {
+				if t.At <= now {
+					visit(c, t)
+					limit--
+					if limit == 0 {
+						break
+					}
+				}
+			}
 		} else {
 			limit = previewHeap(c, list, 0, limit, now, visit)
 		}

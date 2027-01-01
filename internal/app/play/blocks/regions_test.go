@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -54,6 +55,65 @@ func TestRegionComponents(t *testing.T) {
 	a.clear()
 	if other.surveyed(at, 0, checkLeaves) != nil {
 		t.Fatal("retained a result across turns")
+	}
+}
+
+func TestChangingLayers(t *testing.T) {
+	s := newScene(t)
+	l := s.l
+	p := p3(-17, -1, -17)
+	plot, beam := block.Add(p, 0, 8, 0), block.Add(p, 0, 16, 0)
+	l.askRegion(p, 0, checkFluid, 5)
+	l.askRegion(plot, 0, checkWater, waterReach)
+	l.askRegion(beam, 0, checkBeacon, beaconLayers)
+	if l.planned.len != 3 {
+		t.Fatal("missing searches")
+	}
+	stone := s.state("stone")
+	// The change is across a chunk boundary and crosses from bit 63 to 0.
+	l.set(block.Add(p, 1, 1, 0), stone, rigid)
+	if l.plannedAt(p) != nil || l.plannedAt(plot) == nil || l.plannedAt(beam) != nil {
+		t.Fatal("missed a neighbouring layer or invalidated an independent one")
+	}
+	l.world.Set(block.Add(p, 1, 4, 0), stone)
+	l.set(block.Add(p, 1, 3, 0), stone, rigid)
+	if l.plannedAt(plot) != nil {
+		t.Fatal("an ordinary block change concealed a direct world edit")
+	}
+}
+
+func TestStructureTurns(t *testing.T) {
+	s := newScene(t)
+	l := s.l
+	for i := range int32(160) {
+		p := p3(4+i%8-32*(i/64%2), 5+2*(i/128), 4+i/8%8)
+		s.put(p, [...]string{"conduit", "beacon", "furnace"}[i%3])
+	}
+	// Remove slots from two groups while the first group stays put.
+	for _, i := range []int{66, 88, 100, 125, 145} {
+		s.put(l.tickers[i].at, "air")
+	}
+	l.world.Time++
+	l.runTickers()
+	if len(l.tickers) != 155 {
+		t.Fatal("did not compact the ticker list")
+	}
+	for now := int64(-40); now <= 40; now++ {
+		l.world.Time = now
+		l.surveyEntities()
+		for _, x := range l.tickers {
+			want := false
+			switch x.entity.Data.(type) {
+			case *beacon:
+				want = now%beaconEvery == 0
+			case *conduit:
+				want = (now+int64(x.at.X)+int64(x.at.Z))%conduitEvery == 0
+			}
+			if (l.plannedAt(x.at) != nil) != want {
+				t.Fatalf("wrong turn for %v at %d", x.at, now)
+			}
+		}
+		s.b.survey.clear()
 	}
 }
 
@@ -179,6 +239,51 @@ func TestSurveyedFlowOrder(t *testing.T) {
 	}
 }
 
+type addFuel struct {
+	Quiet
+	s     *scene
+	calls []pos
+}
+
+func (f *addFuel) Igniting(at Place, _ Spark, _ *entity.Entity, from pos) bool {
+	// Cancel the first ignition but put fuel beside a later candidate.
+	if len(f.calls) == 0 {
+		f.s.raw(block.Add(from, 2, -1, 1), "oak_planks")
+	}
+	f.calls = append(f.calls, at.Pos)
+	return false
+}
+
+func TestIgnitionChangesLaterFuel(t *testing.T) {
+	run := func(plan bool) ([]pos, uint64) {
+		f := &addFuel{}
+		s := newScene(t, func(e *Env) { e.Listener = f })
+		f.s = s
+		p, fire := p3(8, 4, 8), s.state("fire")
+		s.raw(p, "fire")
+		s.raw(block.Add(p, -2, -1, -1), "oak_planks")
+		if plan {
+			s.l.askRegion(p, fire, checkFire, 2)
+			j := &s.b.survey.jobs[0]
+			j.compute(s.l, nil)
+			if j.spots != 1 {
+				t.Fatalf("expected only the first spot to have fuel, got %b", j.spots)
+			}
+		}
+		for i := 0; i < 2000 && len(f.calls) == 0; i++ {
+			s.l.spreadFire(p, fire, 0, false)
+		}
+		if len(f.calls) == 0 {
+			t.Fatal("no ignition")
+		}
+		return f.calls, s.b.rand.Uint64()
+	}
+	calls, next := run(false)
+	if got, draw := run(true); !slices.Equal(calls, got) || draw != next {
+		t.Fatal("skipped the fuel added by a listener")
+	}
+}
+
 type jamFirst struct {
 	Quiet
 	s       *scene
@@ -193,6 +298,53 @@ func (x *jamFirst) Moving(at Place, facing geom.Face, extend bool, _ []pos) bool
 		x.strokes = append(x.strokes, at.Pos)
 	}
 	return true
+}
+
+// Run the installed systems as a whole, including the worker budget and
+// the barriers between fluids, redstone, random ticks and hopper transfers.
+func TestRegionalEngine(t *testing.T) {
+	type result struct {
+		world, next           uint64
+		items, blocks, fluids int
+	}
+	var want result
+	for _, workers := range []int{1, 2, 4, 8} {
+		s := newScene(t).busy()
+		w := s.l.world
+		s.rules["minecraft:random_tick_speed"] = 30
+		for c := range w.All() {
+			p := p3(c.Pos.X*16+8, 24, c.Pos.Z*16+8)
+			if c.Pos.X&1 == 0 {
+				s.raw(block.Next(p, geom.Down), "stone")
+			}
+			for i, name := range []string{"water", "lava", "water[level=8]", "lava[level=2]"} {
+				at := block.Add(p, int32(i)-1, 0, 0)
+				st := s.state(name)
+				w.Set(at, st)
+				w.FluidTicks.Schedule(at, s.b.table.Fluid(st).Fluid, 1, int8(i%3)-1)
+			}
+		}
+		s.put(p3(5, 1, 5), "redstone_block")
+		s.put(p3(6, 1, 5), "piston[facing=east]")
+		e := s.engine(workers)
+		e.AddEnd(&counter{10, e.Stop})
+		if err := e.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if workers > 1 && cap(s.b.survey.parts) == 0 {
+			t.Fatal("engine did not prepare independent turns")
+		}
+		s.expect(p3(7, 1, 5), "piston_head")
+		got := result{s.hash(), s.b.rand.Uint64(), int(s.count(p3(1, 2, 10))), w.BlockTicks.Len(), w.FluidTicks.Len()}
+		if workers == 1 {
+			if got.items == 0 || got.fluids == 0 {
+				t.Fatal("inactive test world", got)
+			}
+			want = got
+		} else if got != want {
+			t.Errorf("%d workers got %+v, want %+v", workers, got, want)
+		}
+	}
 }
 
 // Run the same changing world with and without workers. Check the end
@@ -253,11 +405,17 @@ func regionalTurns(t *testing.T, data *registry.Data) {
 				s.raw(at, "fire_coral_block")
 				w.BlockTicks.Schedule(at, b.table.Block(l.get(at)), 0, 0)
 			}
+			flame := block.Add(p, -2, 67, 0)
+			s.raw(block.Next(flame, geom.Down), "netherrack")
+			s.raw(flame, "fire[age=15]")
+			w.BlockTicks.Schedule(flame, b.table.Block(l.get(flame)), 0, -1)
 			for y := int32(0); y < 8; y++ {
-				at := block.Add(p, 0, y*3, 0)
-				w.Set(at, leaf)
-				s.raw(block.Next(at, geom.East), "oak_log")
-				w.BlockTicks.Schedule(at, b.table.Block(leaf), 0, 0)
+				for x := int32(-6); x <= 3; x += 3 {
+					at := block.Add(p, x, y*3, 0)
+					w.Set(at, leaf)
+					s.raw(block.Next(at, geom.East), "oak_log")
+					w.BlockTicks.Schedule(at, b.table.Block(leaf), 0, 0)
+				}
 			}
 			soil := block.Add(p, 0, 25, 0)
 			wheat := block.Next(soil, geom.Up)
@@ -323,7 +481,7 @@ func regionalTurns(t *testing.T, data *registry.Data) {
 		if workers > 1 {
 			for kind, present := range map[query]bool{
 				checkScaffold: scaffolds, checkCoral: corals, checkConduit: conduits, checkSculk: catalysts,
-				checkPiston: true, checkBeacon: true, checkLeaves: true, checkWater: true, checkCrop: true,
+				checkPiston: true, checkBeacon: true, checkLeaves: true, checkWater: true, checkCrop: true, checkFire: true,
 			} {
 				if present && !computed[kind] {
 					t.Errorf("missing worker query %d", kind)

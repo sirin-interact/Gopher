@@ -180,6 +180,9 @@ func (l *level) put(p pos, s state, how change, depth int, bring func()) bool {
 	if !ok || old == s {
 		return false
 	}
+	if l.planned.len != 0 {
+		l.wrote(p)
+	}
 	l.wakeAt(p)
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)

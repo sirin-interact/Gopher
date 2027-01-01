@@ -109,44 +109,69 @@ func (l *level) fadeFire(p pos, s state) {
 	l.turn(p, s, block.Air, Fades, p)
 }
 
-// spreadFire looks for new places to burn, up to four blocks above.
-func (l *level) spreadFire(p pos, s state, age int, humid bool) {
-	t, r := l.b.table, l.b.rand
+// Fire visits these offsets in order, from one block below to four above.
+var fireSpots = func() (spots [3*3*6 - 1]pos) {
+	i := 0
 	for x := int32(-1); x <= 1; x++ {
 		for z := int32(-1); z <= 1; z++ {
 			for y := int32(-1); y <= 4; y++ {
-				if x == 0 && y == 0 && z == 0 {
-					continue
-				}
-				at := block.Add(p, x, y, z)
-				old, loaded := l.world.Get(at)
-				if !loaded || !l.b.rates[old].air {
-					continue
-				}
-				fuel := 0
-				for side := geom.Down; side <= geom.East; side++ {
-					ignite := l.b.rates[l.get(block.Next(at, side))].ignite
-					fuel = max(fuel, int(ignite))
-				}
-				if fuel == 0 {
-					continue
-				}
-				against := 100
-				if y > 1 {
-					against += int(y-1) * 100
-				}
-				odds := (fuel + 40 + int(l.b.env.Rules.Difficulty(l.Level))*7) / (age + 30)
-				if humid {
-					odds /= 2
-				}
-				if odds <= 0 || r.IntN(against) > odds || l.rainsNear(at) {
-					continue
-				}
-				next := t.With(l.fireAt(at), block.Age, min(15, age+r.IntN(5)/4))
-				if l.b.env.Listener.Igniting(l.place(at, old), BySpread, nil, p) && l.get(at) == old {
-					l.turn(at, old, next, Spreads, p)
+				if x != 0 || y != 0 || z != 0 {
+					spots[i] = pos{X: x, Y: y, Z: z}
+					i++
 				}
 			}
+		}
+	}
+	return spots
+}()
+
+func (l *level) fireFuel(at pos) (state, int) {
+	old, loaded := l.world.Get(at)
+	if !loaded || !l.b.rates[old].air {
+		return old, 0
+	}
+	fuel := 0
+	for side := geom.Down; side <= geom.East; side++ {
+		ignite := l.b.rates[l.get(block.Next(at, side))].ignite
+		fuel = max(fuel, int(ignite))
+	}
+	return old, fuel
+}
+
+func (l *level) spreadFire(p pos, s state, age int, humid bool) {
+	t, r := l.b.table, l.b.rand
+	spots := ^uint64(0)
+	if j := l.surveyed(p, s, checkFire); j != nil {
+		spots = j.spots
+		if spots == 0 {
+			return
+		}
+	}
+	for i, d := range &fireSpots {
+		if spots>>i&1 == 0 {
+			continue
+		}
+		at := block.Add(p, d.X, d.Y, d.Z)
+		old, fuel := l.fireFuel(at)
+		if fuel == 0 {
+			continue
+		}
+		against := 100
+		if d.Y > 1 {
+			against += int(d.Y-1) * 100
+		}
+		odds := (fuel + 40 + int(l.b.env.Rules.Difficulty(l.Level))*7) / (age + 30)
+		if humid {
+			odds /= 2
+		}
+		if odds <= 0 || r.IntN(against) > odds || l.rainsNear(at) {
+			continue
+		}
+		next := t.With(l.fireAt(at), block.Age, min(15, age+r.IntN(5)/4))
+		// The listener can add fuel at any later spot, even if it cancels.
+		spots = ^uint64(0)
+		if l.b.env.Listener.Igniting(l.place(at, old), BySpread, nil, p) && l.get(at) == old {
+			l.turn(at, old, next, Spreads, p)
 		}
 	}
 }

@@ -24,7 +24,7 @@ var (
 	bars      = behavior{place: placeSettled, shape: shapePane, traits: pane}
 	bulb      = behavior{placed: placedBulb, update: updateBulb, measure: bulbMeasure}
 	rod       = behavior{place: placeRod, power: whenPowered, strong: rodStrong, tick: tickRod}
-	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
+	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, tickRead: checkLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
 	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, shape: shapeFaces}
 	cluster   = behavior{place: placeOut, stands: onWall}
@@ -136,7 +136,7 @@ var classes = map[string]behavior{
 	"LanternBlock":   lamp,
 	"EndRodBlock":    facing(placeRod),
 	"ScaffoldingBlock": {
-		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, traits: scaffold,
+		place: placeScaffold, stands: scaffoldStands, slow: true, placed: placedScaffold, shape: shapeScaffold, tick: tickScaffold, tickRead: checkScaffold, traits: scaffold,
 	},
 
 	// Soil.
@@ -214,7 +214,7 @@ var classes = map[string]behavior{
 	"BaseCoralPlantBlock": coral, "BaseCoralFanBlock": coral, "CoralPlantBlock": living, "CoralFanBlock": living,
 	"BaseCoralWallFanBlock": {place: placeAtWall, stands: onWall, traits: onWallForm},
 	"CoralWallFanBlock":     {place: placeAtWall, stands: onWall, placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: onWallForm},
-	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: reef},
+	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, tickRead: checkCoral, traits: reef},
 
 	// Crystals and spikes.
 	"AmethystClusterBlock": with(cluster, func(b *behavior) { b.struck = struckAmethyst }), "BuddingAmethystBlock": {random: randomAmethyst, struck: struckAmethyst},
@@ -227,7 +227,7 @@ var classes = map[string]behavior{
 	"IceBlock":          {random: randomIce, dug: dugIce},
 	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost, traits: frosted},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
-	"FireBlock":         with(flame, func(b *behavior) { b.tick = tickFire }),
+	"FireBlock":         with(flame, func(b *behavior) { b.tick, b.tickRead = tickFire, checkFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},

@@ -12,6 +12,7 @@ const (
 	checkLeaves
 	checkScaffold
 	checkCoral
+	checkFire
 	checkFluid
 	checkCrop
 	checkWater
@@ -61,24 +62,30 @@ func (l *level) surveyPistons() {
 	}
 }
 
+func conduitPhase(n int64) int64 {
+	if n %= conduitEvery; n < 0 {
+		n += conduitEvery
+	}
+	return n
+}
+
 func (l *level) surveyEntities() {
 	if l.settings.StillEntities || l.b.hot&(Works|Updates) != 0 {
 		return
 	}
-	now := l.world.Time
-	for _, i := range l.turns.scans {
-		t := l.tickers[i]
-		p := t.at
-		switch t.entity.Data.(type) {
-		case *beacon:
-			if now%beaconEvery == 0 {
-				l.askRegion(p, l.get(p), checkBeacon, beaconLayers)
-			}
-		case *conduit:
-			if (now+int64(p.X)+int64(p.Z))%conduitEvery == 0 {
-				l.askRegion(p, l.get(p), checkConduit, 2)
+	scan := func(slots []int, what query, radius int32) {
+		for _, i := range slots {
+			p := l.tickers[i].at
+			if l.ends.Holds(p) && l.b.active(l.Level, p.Chunk()) {
+				l.askRegion(p, l.get(p), what, radius)
 			}
 		}
+	}
+	if l.world.Time%beaconEvery == 0 {
+		scan(l.turns.beacons, checkBeacon, beaconLayers)
+	}
+	if a := l.turns.conduits; a != nil {
+		scan(a[conduitPhase(l.world.Time)], checkConduit, 2)
 	}
 }
 
@@ -118,30 +125,30 @@ func (b *Blocks) surveyPlants() {
 
 func (l *level) surveyBlocks() {
 	// Checking six neighbours is cheap. Only batch substantial runs.
-	if l.b.hot&Updates != 0 || min(l.world.BlockTicks.Len(), l.settings.BlockTicks) < 256 {
+	if l.b.hot&Updates != 0 || min(l.world.BlockTicks.Len(), l.settings.BlockTicks) < 1024 {
 		return
 	}
-	l.world.BlockTicks.Preview(l.settings.BlockTicks, l.ticks, func(c *world.Column, t world.ScheduledTick) {
+	var fireChecked, spread bool
+	l.world.BlockTicks.Preview(l.settings.BlockTicks, l.ticks, func(_ *world.Column, t world.ScheduledTick) {
 		p := t.Pos
 		if uint(t.Target) >= uint(len(l.b.kinds)) {
 			return
 		}
 		k := &l.b.kinds[t.Target]
-		if k.tick == nil || !k.is(leaves|scaffold|reef) || k.slow && !k.is(scaffold) {
+		if k.tickRead == noQuery || k.tick == nil {
 			return
 		}
-		s := c.Get(p.X, p.Y, p.Z)
-		if l.kind(s) != k {
-			return
+		radius := int32(1)
+		if k.tickRead == checkFire {
+			if !fireChecked {
+				fireChecked, spread = true, l.rule("minecraft:fire_spread_radius_around_player") < 0
+			}
+			if !spread {
+				return
+			}
+			radius = 2
 		}
-		switch {
-		case k.is(leaves):
-			l.askRegion(p, s, checkLeaves, 1)
-		case k.is(scaffold):
-			l.askRegion(p, s, checkScaffold, 1)
-		case k.is(reef):
-			l.askRegion(p, s, checkCoral, 1)
-		}
+		l.askRegion(p, k.base, k.tickRead, radius)
 	})
 }
 
@@ -171,12 +178,29 @@ func (l *level) surveyFluids() {
 // goroutine. No listener, random source or shared scratch space here.
 func (j *job) compute(l *level, f *flow) {
 	switch j.kind {
+	case checkLeaves, checkScaffold, checkCoral, checkFire:
+		// The queue names a block, not its state. Read the latter on
+		// the worker, after the region has been assigned.
+		s := l.get(j.at)
+		if l.kind(s) != l.kind(j.state) {
+			j.kind = noQuery
+			return
+		}
+		j.state = s
+	}
+	switch j.kind {
+	case checkFire:
+		for i, d := range &fireSpots {
+			if _, fuel := l.fireFuel(block.Add(j.at, d.X, d.Y, d.Z)); fuel != 0 {
+				j.spots |= 1 << i
+			}
+		}
 	case checkSculk:
 		for i := range 27 {
 			if _, open, hungry := l.sculkStep(j.at, i); open {
 				j.value |= 1 << i
 				if hungry {
-					j.hungry |= 1 << i
+					j.spots |= 1 << i
 				}
 			}
 		}

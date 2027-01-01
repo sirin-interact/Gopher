@@ -26,7 +26,8 @@ type survey struct {
 type region struct {
 	l       *level
 	columns [16]*world.Column
-	revs    [16]uint32
+	revs    [16]uint32 // expected revisions after our own writes
+	written [16]uint64 // touched heights modulo 64, one mask per column
 	joins   [16]uint16
 	heads   [16]int32 // one-based job numbers
 	used    uint16
@@ -45,9 +46,9 @@ type job struct {
 	state  state
 	kind   query
 	value  int32
+	spots  uint64 // possible spread of fire or preferred directions of sculk
 	route  route
-	hungry uint32 // preferred directions of a sculk charge
-	water  pos    // one water block within reach of farmland
+	water  pos // one water block within reach of farmland
 }
 
 // surveyed uses the engine's normal worker budget and barrier. As with
@@ -124,16 +125,33 @@ func (a *survey) split() {
 
 const regionSide = 1 << tick.RegionShift
 
+func (l *level) regionKey(at geom.ChunkPos) pos {
+	return pos{X: at.X >> tick.RegionShift, Y: int32(l.Index), Z: at.Z >> tick.RegionShift}
+}
+
+func regionSlot(x, z int32) int32 {
+	return (z&(regionSide-1))*regionSide + x&(regionSide-1)
+}
+
 // askRegion leaves a turn on the tick goroutine if any read could cross a
 // region edge or touch an unloaded chunk. Vertical reads stay in a column.
 func (l *level) askRegion(p pos, s state, what query, radius int32) {
 	first := geom.ChunkPos{X: (p.X - radius) >> 4, Z: (p.Z - radius) >> 4}
 	last := geom.ChunkPos{X: (p.X + radius) >> 4, Z: (p.Z + radius) >> 4}
-	key := pos{X: first.X >> tick.RegionShift, Y: int32(l.Index), Z: first.Z >> tick.RegionShift}
+	key := l.regionKey(first)
 	if key.X != last.X>>tick.RegionShift || key.Z != last.Z>>tick.RegionShift || l.fits {
 		return
 	}
 	a := &l.b.survey
+	// Scheduled ticks are previewed a column at a time. Reuse the
+	// preceding job's component for more reads confined to that column.
+	if first == last && len(a.jobs) != 0 {
+		prev := &a.jobs[len(a.jobs)-1]
+		if prev.reads&(prev.reads-1) == 0 && prev.at.Chunk() == first && a.regions[prev.region].l == l {
+			a.queue(prev.region, prev.reads, p, s, what)
+			return
+		}
+	}
 	i := a.at.find(key)
 	if i < 0 {
 		i = int32(len(a.regions))
@@ -142,7 +160,7 @@ func (l *level) askRegion(p pos, s state, what query, radius int32) {
 	}
 	r := &a.regions[i]
 	if first == last {
-		slot := (first.Z&(regionSide-1))*regionSide + first.X&(regionSide-1)
+		slot := regionSlot(first.X, first.Z)
 		bit := uint16(1) << slot
 		if r.used&bit != 0 {
 			a.queue(i, bit, p, s, what)
@@ -152,7 +170,7 @@ func (l *level) askRegion(p pos, s state, what query, radius int32) {
 	var reads, joined uint16
 	for z := first.Z; z <= last.Z; z++ {
 		for x := first.X; x <= last.X; x++ {
-			slot := (z&(regionSide-1))*regionSide + x&(regionSide-1)
+			slot := regionSlot(x, z)
 			if r.columns[slot] == nil {
 				c := l.world.Column(geom.ChunkPos{X: x, Z: z})
 				if c == nil || c.Status != world.Full {
@@ -204,11 +222,40 @@ func (l *level) plannedAt(p pos) *job {
 	return j
 }
 
+// A successful change through put advances the column revision once.
+// Count only these changes. A direct write, for instance by a listener,
+// leaves the revision ahead of our count and invalidates the entire column.
+func (l *level) wrote(p pos) {
+	a := &l.b.survey
+	at := p.Chunk()
+	i := a.at.find(l.regionKey(at))
+	if i < 0 {
+		return
+	}
+	r := &a.regions[i]
+	k := regionSlot(at.X, at.Z)
+	r.revs[k]++
+	r.written[k] |= 1 << (p.Y & 63)
+}
+
+func (j *job) overlaps(written uint64) bool {
+	switch j.kind {
+	case checkLeaves, checkScaffold, checkCoral, checkFluid, checkCrop, checkWater:
+		// These read at most one block above or below. Heights 64
+		// apart can alias, which only leads to another check.
+		return written&bits.RotateLeft64(7, int(j.at.Y)-1) != 0
+	}
+	return true
+}
+
 func (l *level) valid(j *job) bool {
 	r := &l.b.survey.regions[j.region]
 	for mask := j.reads; mask != 0; mask &= mask - 1 {
 		k := bits.TrailingZeros16(mask)
 		if c := r.columns[k]; c.Dim == nil || c.Rev != r.revs[k] || c.Status != world.Full {
+			return false
+		}
+		if r.written[k] != 0 && j.overlaps(r.written[k]) {
 			return false
 		}
 	}

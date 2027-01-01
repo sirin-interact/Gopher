@@ -361,7 +361,7 @@ func (l *level) nextSculk(p pos) (best pos, found bool) {
 		var open, hungry bool
 		if j != nil && j.kind == checkSculk {
 			at = sculkAt(p, i)
-			open, hungry = j.value&(1<<i) != 0, j.hungry&(1<<i) != 0
+			open, hungry = j.value&(1<<i) != 0, j.spots&(1<<i) != 0
 		} else {
 			at, open, hungry = l.sculkStep(p, i)
 		}

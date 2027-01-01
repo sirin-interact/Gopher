@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
@@ -34,7 +35,7 @@ func stillPonds(s *scene, layers int) []pos {
 }
 
 func BenchmarkRegionTicks(b *testing.B) {
-	for _, name := range []string{"fluid", "farmland", "irrigate", "leaves", "beacons"} {
+	for _, name := range []string{"fluid", "spill", "farmland", "irrigate", "leaves", "canopy", "fire", "beacons"} {
 		for _, workers := range []int{1, 4, 8} {
 			b.Run(fmt.Sprintf("%s/workers=%d", name, workers), func(b *testing.B) {
 				s := newScene(b)
@@ -45,11 +46,20 @@ func BenchmarkRegionTicks(b *testing.B) {
 				var sys surveyed
 				var start func()
 				switch name {
-				case "fluid":
+				case "fluid", "spill":
 					sys = surveyed{system{name, s.b.runFluidTicks}, s.b, perLevel((*level).surveyFluids)}
 					all := stillPonds(s, 4)
 					target := s.b.table.Fluid(s.state("water")).Fluid
 					start = func() {
+						if name == "spill" {
+							// Drain the wakes from the preceding spill, then
+							// make each source fill one empty cell.
+							w.Time += 5
+							w.FluidTicks.Run(1<<16, s.l.ticks, func(world.ScheduledTick) {})
+							for _, p := range all {
+								w.Set(block.Add(p, 1, 0, 0), block.Air)
+							}
+						}
 						for _, p := range all {
 							w.FluidTicks.Schedule(p, target, 0, 0)
 						}
@@ -81,16 +91,22 @@ func BenchmarkRegionTicks(b *testing.B) {
 						}
 						s.b.picks[0] = all
 					}
-				case "leaves":
+				case "leaves", "canopy":
 					sys = surveyed{system{name, s.b.runBlockTicks}, s.b, perLevel((*level).surveyBlocks)}
 					leaf := s.state("oak_leaves[distance=7]")
 					id := s.b.table.Block(leaf)
 					var all []pos
+					rows := int32(1)
+					if name == "canopy" {
+						rows = 4
+					}
 					for c := range w.All() {
 						for y := range int32(16) {
-							p := p3(c.Pos.X*16+8, y*3, c.Pos.Z*16+8)
-							w.Set(p, leaf)
-							all = append(all, p)
+							for row := range rows {
+								p := p3(c.Pos.X*16+4+3*row, y*3, c.Pos.Z*16+8)
+								w.Set(p, leaf)
+								all = append(all, p)
+							}
 						}
 					}
 					start = func() {
@@ -98,6 +114,18 @@ func BenchmarkRegionTicks(b *testing.B) {
 							w.BlockTicks.Schedule(p, id, 0, 0)
 						}
 					}
+				case "fire":
+					sys = surveyed{system{name, s.b.runBlockTicks}, s.b, perLevel((*level).surveyBlocks)}
+					fire, rock := s.state("fire[age=15]"), s.state("netherrack")
+					for c := range w.All() {
+						for i := range int32(32) {
+							p := p3(c.Pos.X*16+3+3*(i%4), 1+8*(i/4), c.Pos.Z*16+8)
+							w.Set(block.Add(p, 0, -1, 0), rock)
+							w.Set(p, fire)
+							w.BlockTicks.Schedule(p, s.b.table.Block(fire), 1, 0)
+						}
+					}
+					start = func() { w.Time += 64 }
 				case "beacons":
 					sys = surveyed{system{name, s.b.runBlockEntities}, s.b, perLevel((*level).surveyEntities)}
 					for c := range w.All() {
@@ -116,11 +144,20 @@ func BenchmarkRegionTicks(b *testing.B) {
 				do := func(w, i int) { sys.Ahead(step, w, i) }
 				start()
 				n := sys.Items(step)
-				if workers > 1 && n < 2 {
+				if name == "leaves" && n != 0 {
+					b.Fatal("small leaf batch woke workers")
+				}
+				if workers > 1 && name != "leaves" && n < 2 {
 					b.Fatal("no independent work")
 				}
 				pool.Do(n, workers, do)
 				sys.Run(step)
+				if name == "fire" && w.BlockTicks.Len() < 1024 {
+					b.Fatal("fire went out")
+				}
+				if name == "spill" && s.l.get(p3(9, 1, 8)) == block.Air {
+					b.Fatal("water did not spread")
+				}
 				b.ReportAllocs()
 				for b.Loop() {
 					start()

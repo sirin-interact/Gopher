@@ -27,11 +27,12 @@ type ticker struct {
 // each turn includes later blocks woken or added by that turn. Blocks
 // already passed cannot run twice.
 type turns struct {
-	groups  []tickerGroup
-	scans   []int // slots of beacons and conduits, in order
-	last    int64
-	cursor  int
-	looking int
+	groups   []tickerGroup
+	beacons  []int // slots, always in ticker order
+	conduits *[conduitEvery][]int
+	last     int64
+	cursor   int
+	looking  int
 }
 
 type tickerGroup struct {
@@ -52,8 +53,14 @@ func (a *turns) add(t *ticker) {
 func (a *turns) track(t *ticker) {
 	a.wake(t.slot)
 	switch t.entity.Data.(type) {
-	case *beacon, *conduit:
-		a.scans = append(a.scans, t.slot)
+	case *beacon:
+		a.beacons = append(a.beacons, t.slot)
+	case *conduit:
+		if a.conduits == nil {
+			a.conduits = new([conduitEvery][]int)
+		}
+		i := conduitPhase(-int64(t.at.X) - int64(t.at.Z))
+		a.conduits[i] = append(a.conduits[i], t.slot)
 	}
 }
 
@@ -219,8 +226,15 @@ func (l *level) compactTickers(base int) {
 	})
 	l.tickers = l.tickers[:base+len(left)]
 	a := &l.turns
-	for len(a.scans) > 0 && a.scans[len(a.scans)-1] >= base {
-		a.scans = a.scans[:len(a.scans)-1]
+	keep := func(slots []int) []int {
+		i, _ := slices.BinarySearch(slots, base)
+		return slots[:i]
+	}
+	a.beacons = keep(a.beacons)
+	if a.conduits != nil {
+		for i, slots := range a.conduits {
+			a.conduits[i] = keep(slots)
+		}
 	}
 	for i := base / 64; i < len(a.groups); i++ {
 		g := &a.groups[i]
