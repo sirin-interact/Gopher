@@ -17,13 +17,13 @@ func (g *Game) mayTouch(p *entities.Player, at geom.BlockPos) bool {
 	return l != nil && g.land(l).holds(at) && !g.protects(l, p, at)
 }
 
-// protects is for the spawn of the first world. Without operators nobody could change anything there, so it stays open then.
+// protects is for the spawn of the level. Without operators nobody could change anything there, so it stays open then.
 func (g *Game) protects(l *tick.Level, p *entities.Player, at geom.BlockPos) bool {
 	radius := int64(g.opt.SpawnProtection)
-	if radius <= 0 || g.land(l) != g.main() {
+	if radius <= 0 || g.land(l) != g.spawnLand() {
 		return false
 	}
-	spawn := g.levels.info.Spawn
+	spawn, _ := g.spawnIn(g.land(l))
 	if max(distance(at.X, spawn.X), distance(at.Z, spawn.Z)) > radius {
 		return false
 	}

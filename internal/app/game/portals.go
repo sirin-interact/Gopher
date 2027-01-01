@@ -191,6 +191,8 @@ func (g *Game) otherSide(l *tick.Level, nether bool) *land {
 		to = theNether
 	case !nether && from != theEnd:
 		to = theEnd
+	case !nether:
+		return g.spawnLand()
 	}
 	for other := range g.all() {
 		if other.dim.Key == to && other.level != nil {
@@ -636,15 +638,20 @@ func (g *Game) arrived(now *entity.Entity, l *tick.Level, x *passage) {
 	g.portals.by[now.ID] = x
 }
 
+// leadsHome reports whether the portal of the End between two dimensions is the way out, which may end in the End as well.
+func (g *Game) leadsHome(from, to *tick.Level) bool {
+	return to.Dim.Key != theEnd || g.land(from).kind == theEnd
+}
+
 // throughEnd leads to the platform in the End, and from there back home.
 func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
-	middle := block.At(geom.Vec3{X: 100, Y: 49})
-	if to.dim.Key != theEnd {
-		middle = g.levels.info.Spawn
-	}
 	from := g.entities.Level(e)
+	middle, back := block.At(geom.Vec3{X: 100, Y: 49}), g.leadsHome(from, to.level)
+	if back {
+		middle, _ = g.spawnIn(to)
+	}
 	g.follow(e, to.level, middle, entities.ThroughEnd, stay, func(e *entity.Entity) entities.Place {
-		if to.dim.Key == theEnd {
+		if !back {
 			if _, falls := e.Logic.(*blocks.Falling); falls && g.opt.DoublingPortals {
 				g.leaveTwin(e, from)
 			}
@@ -658,16 +665,15 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			return entities.Place{Level: to.level, Pos: at, Rot: geom.Rot{Yaw: arrivalYaw, Pitch: e.Body.Rot.Pitch}}
 		}
 		p, player := e.Logic.(*entities.Player)
-		if player {
-			if home, ok, _ := g.home(p); ok {
-				return home
-			}
-		}
-		home := g.start()
 		if !player {
+			home := g.roofAt()
 			home.Rot = geom.Rot{Yaw: e.Body.Rot.Yaw + home.Rot.Yaw, Pitch: min(max(e.Body.Rot.Pitch+home.Rot.Pitch, -90), 90)}
+			return home
 		}
-		return home
+		if home, ok, _ := g.home(p); ok {
+			return home
+		}
+		return g.start()
 	})
 }
 
@@ -788,7 +794,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 	}
 	g.within(g.limits.passage, func(done func(error)) {
 		g.withChunks(to, middle.Chunk(), 1, func(err error) {
-			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
+			if err == nil && played && cause == entities.ThroughEnd && g.leadsHome(from, to) {
 				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
 				return
 			}

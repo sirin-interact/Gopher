@@ -52,7 +52,7 @@ func (g *Game) wild() entities.Wild {
 		Start: func(l *tick.Level) (geom.BlockPos, bool) {
 			place := g.land(l)
 			at, _ := g.spawnIn(place)
-			return at, place.own != nil || place == g.main()
+			return at, place.own != nil || place == g.spawnLand()
 		},
 	}
 }

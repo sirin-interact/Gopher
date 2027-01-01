@@ -222,10 +222,10 @@ func (r realm) settled(place *land, at geom.BlockPos, err error) {
 	}
 }
 
-// seekSpawn looks for the spawn of the Nether or the End when somebody asks for it. As on Paper, it is not that of the first world.
+// seekSpawn looks for the spawn of a dimension where players do not begin when somebody asks for it. As on Paper, it is not that of the level.
 func (g *Game) seekSpawn(l *land) {
 	chosen := func() bool { return l.begins != nil || l.apart != nil && l.apart.Begun }
-	if l.own != nil || l == g.main() || l.level == nil || l.search != nil || l.closed || l.nowhere || chosen() || !g.chunks.Ready() {
+	if l.own != nil || l.level == nil || l == g.spawnLand() || l.search != nil || l.closed || l.nowhere || chosen() || !g.chunks.Ready() {
 		return
 	}
 	l.search = g.chunks.SearchSpawn(l.level, geom.BlockPos{}, false, func(at geom.BlockPos, err error) {
@@ -234,7 +234,7 @@ func (g *Game) seekSpawn(l *land) {
 			return
 		case err != nil:
 			l.nowhere = true
-			g.log.Warnf("%s has the spawn of %s until its chunks can be made: %v", l.name, g.main().name, err)
+			g.log.Warnf("%s has the spawn of %s until its chunks can be made: %v", l.name, g.spawnLand().name, err)
 		case l.apart != nil:
 			l.apart.Spawn, l.apart.SpawnRot, l.apart.Begun = at, geom.Rot{}, true
 			g.levels.saveLater(g.levels.complain)
@@ -563,6 +563,17 @@ func typeOf(generator *nbt.Compound) string {
 		}
 	}
 	return "normal"
+}
+
+// spawnLand is the dimension of the level where players begin: the first one while that with the spawn is closed.
+func (g *Game) spawnLand() *land {
+	dim := g.levels.spawnDimension()
+	for l := range g.all() {
+		if l.own == nil && l.level != nil && l.dim.Key == dim {
+			return l
+		}
+	}
+	return g.main()
 }
 
 func (g *Game) spawnIn(l *land) (geom.BlockPos, geom.Rot) {
