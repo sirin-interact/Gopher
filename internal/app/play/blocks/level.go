@@ -39,9 +39,9 @@ type level struct {
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
-	audience  map[geom.ChunkPos]bool   // buffer
-	stirred   []*ear                   // that something is on its way to
-	calm      []*ear                   // buffer
+	audience  audience
+	stirred   []*ear // that something is on its way to
+	calm      []*ear // buffer
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow

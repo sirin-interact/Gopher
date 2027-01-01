@@ -86,6 +86,7 @@ type ear struct {
 func (l *level) hearsAt(e *world.BlockEntity, k *kind) {
 	if k.hears > 0 {
 		at := e.Pos.Chunk()
+		l.audience.old = l.audience.old || len(l.ears[at]) == 0
 		l.ears[at] = append(l.ears[at], &ear{at: e.Pos, reach: float64(k.hears), entity: e})
 		if d, ok := e.Data.(*catalyst); ok {
 			l.seethe(e.Pos, e, d)
@@ -153,6 +154,7 @@ func (l *level) forgetEars(chunk geom.ChunkPos) {
 	left := slices.DeleteFunc(slices.Clone(l.ears[chunk]), func(e *ear) bool { return !l.listens(e) })
 	if len(left) == 0 {
 		delete(l.ears, chunk)
+		l.audience.old = true
 	} else {
 		l.ears[chunk] = left
 	}
@@ -512,19 +514,50 @@ func (b *Blocks) Within(l *tick.Level, f func(geom.ChunkPos)) (all bool) {
 	if b.hot&Noises != 0 {
 		return true
 	}
-	clear(lvl.audience)
-	lvl.keenAround()
-	for at := range lvl.ears {
-		for x := at.X - 1; x <= at.X+1; x++ {
-			for z := at.Z - 1; z <= at.Z+1; z++ {
-				if p := (geom.ChunkPos{X: x, Z: z}); !lvl.audience[p] {
-					lvl.audience[p] = true
-				}
-			}
-		}
-	}
-	for p := range lvl.audience {
+	for _, p := range lvl.heardIn() {
 		f(p)
 	}
 	return false
+}
+
+// audience remembers the chunks around everything that hears noises, which nearly always are those of the last tick.
+type audience struct {
+	chunks []geom.ChunkPos
+	old    bool            // there are ears in another chunk than before, or in one less
+	keen   []geom.ChunkPos // where the beings were that hear
+	was    []geom.ChunkPos // buffer
+	known  map[geom.ChunkPos]bool
+}
+
+func (l *level) heardIn() []geom.ChunkPos {
+	a := &l.audience
+	a.keen, a.was = a.was[:0], a.keen
+	for _, e := range l.b.env.Beings.Keen(l.Level) {
+		a.keen = append(a.keen, block.At(e.Body.Pos).Chunk())
+	}
+	if !a.old && slices.Equal(a.keen, a.was) {
+		return a.chunks
+	}
+	if a.old, a.chunks = false, a.chunks[:0]; a.known == nil {
+		a.known = map[geom.ChunkPos]bool{}
+	}
+	clear(a.known)
+	for at := range l.ears {
+		a.surround(at)
+	}
+	for _, at := range a.keen {
+		a.surround(at)
+	}
+	return a.chunks
+}
+
+func (a *audience) surround(at geom.ChunkPos) {
+	for x := at.X - 1; x <= at.X+1; x++ {
+		for z := at.Z - 1; z <= at.Z+1; z++ {
+			if p := (geom.ChunkPos{X: x, Z: z}); !a.known[p] {
+				a.known[p] = true
+				a.chunks = append(a.chunks, p)
+			}
+		}
+	}
 }
