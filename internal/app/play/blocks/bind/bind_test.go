@@ -594,6 +594,23 @@ func TestShotsOfMobsSpareBlocks(t *testing.T) {
 	})
 }
 
+func TestFeetMayTouchWhatHandsMay(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		beings, p, at := g.hands.Beings, g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), geom.BlockPos{X: 3}
+		if !beings.MayTouch(p.Entity, at) {
+			t.Error("without a rule a player may not touch a block")
+		}
+		g.hands.Allows = func(_ *entities.Player, at geom.BlockPos) bool { return at.X != 3 }
+		if beings.MayTouch(p.Entity, at) || !beings.MayTouch(p.Entity, geom.BlockPos{}) {
+			t.Error("the rule for hands is not the one for feet")
+		}
+		if cow := g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), geom.Vec3{Y: 1}, "COMMAND"); cow == nil || !beings.MayTouch(cow, at) {
+			t.Error("the rule holds a cow back")
+		}
+	})
+}
+
 // carvings has the same for every table.
 type carvings struct {
 	blocks.Spoils

@@ -43,11 +43,13 @@ type Hands struct {
 func NewHands(t *block.Table, b *Beings, w Windows) *Hands {
 	d := t.Data
 	attribute := func(name string) registry.ID { return d.ID("minecraft:attribute", key.MC(name)) }
-	return &Hands{
+	h := &Hands{
 		Beings: b, Windows: w, reach: attribute("block_interaction_range"), efficiency: attribute("mining_efficiency"),
 		speed: attribute("block_break_speed"), submerged: attribute("submerged_mining_speed"), shapes: entity.NewShapes(d), spaces: map[*tick.Level]*entity.Space{},
 		table: t, masters: t.Class("CommandBlock", "JigsawBlock", "StructureBlock", "TestBlock", "TestInstanceBlock"),
 	}
+	b.hands = h
+	return h
 }
 
 // Of returns the player as blocks see it.

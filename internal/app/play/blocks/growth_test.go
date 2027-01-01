@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -58,6 +59,37 @@ func TestDrySoilTurnsToDirt(t *testing.T) {
 	s.expect(at, "farmland")
 	s.b.Land(s.l.Level, at, cow, 2)
 	s.expect(at, "dirt")
+}
+
+// TestFeetObeyTheSpawnProtection: since 26.3 who may not touch a block does not trample it, but beyond the border he does.
+func TestFeetObeyTheSpawnProtection(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			who           string
+			guest, beyond bool
+		}{{"player", false, false}, {"player", true, false}, {"player", true, true}, {"cow", false, false}} {
+			for _, soil := range []string{"farmland", "turtle_egg[eggs=4]"} {
+				s, at := sceneOf(t, d, "minecraft:overworld"), p3(0, 1, 0)
+				s.raw(p3(0, 0, 0), "sand")
+				s.raw(at, soil)
+				e := s.crowd.add(c.who, geom.Vec3{X: .5, Y: 2, Z: .5})
+				if c.guest {
+					s.crowd.guests = append(s.crowd.guests, e)
+				}
+				if c.beyond {
+					s.l.ends = entity.Border{West: 100, North: 100, East: 200, South: 200}
+				}
+				for range 50 {
+					s.b.Land(s.l.Level, at, e, 4)
+					s.b.Step(s.l.Level, at, e)
+				}
+				want := c.guest && !c.beyond && d.Version.Protocol >= 777
+				if got := s.l.get(at) == s.state(soil); got != want {
+					t.Errorf("%s below a %s, guest %v, beyond the border %v, is left: %v", soil, c.who, c.guest, c.beyond, got)
+				}
+			}
+		}
+	})
 }
 
 func TestCropsNeedLightAndSoil(t *testing.T) {
