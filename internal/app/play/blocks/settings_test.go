@@ -335,7 +335,7 @@ func TestSettingsOfPortals(t *testing.T) {
 	for reach, there := range map[int32]bool{16: true, 4: false} {
 		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.PortalReach = reach }) })
 		s.fill(p3(7, 20, -4), p3(14, 20, 4), "stone")
-		at, ok := s.b.MakePortal(s.l.Level, p3(0, 21, 0), 0, s.b.PortalReach(s.l.Level))
+		at, ok := s.b.MakePortal(s.l.Level, p3(0, 21, 0), 0, s.b.PortalReach(s.l.Level), nil)
 		if !ok || (at.Y == 21 && at.X >= 7) != there {
 			t.Errorf("with a reach of %d the portal is at %v, %v", reach, at, ok)
 		}

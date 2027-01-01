@@ -117,7 +117,7 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 	if _, ok := s.b.FindPortal(s.l.Level, p3(0, 1, 0), 128); ok {
 		t.Error("a portal where there is none")
 	}
-	first, ok := s.b.MakePortal(s.l.Level, p3(0, 1, 0), 0, 16)
+	first, ok := s.b.MakePortal(s.l.Level, p3(0, 1, 0), 0, 16, nil)
 	if !ok || first.Y != 1 {
 		t.Fatalf("portal at %v", first)
 	}
@@ -140,7 +140,7 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 		t.Error("nobody noticed the portal")
 	}
 	void := newScene(t)
-	if at, ok := void.b.MakePortal(void.l.Level, p3(5, 20, 5), 2, 16); !ok || at.Y != 70 {
+	if at, ok := void.b.MakePortal(void.l.Level, p3(5, 20, 5), 2, 16, nil); !ok || at.Y != 70 {
 		t.Errorf("a portal in the void at %v", at)
 	} else {
 		void.expect(at, "nether_portal[axis=z]")
@@ -171,7 +171,7 @@ func TestPortalsStayBelowTheRoof(t *testing.T) {
 		if c.floor >= 0 {
 			s.fill(p3(-40, c.floor, -40), p3(40, c.floor, 40), "stone")
 		}
-		if at, ok := s.b.MakePortal(s.l.Level, p3(0, c.from, 0), 0, 16); !ok || at.Y != c.want {
+		if at, ok := s.b.MakePortal(s.l.Level, p3(0, c.from, 0), 0, 16, nil); !ok || at.Y != c.want {
 			t.Errorf("from %d with ground at %d: portal at %v", c.from, c.floor, at)
 		}
 	}

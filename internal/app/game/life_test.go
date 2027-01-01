@@ -345,7 +345,7 @@ func TestForgottenPortals(t *testing.T) {
 			way := wayTo(nether, geom.Vec3{X: 4.5, Y: 5, Z: 4.5}, 128)
 			r.seekPortal(way, func(at *geom.BlockPos, err error) {
 				found, failure, done = at, err, true
-				if _, ok := r.blocks.MakePortal(nether, block.At(way.To.Pos), block.AxisX, 16); !ok {
+				if _, ok := r.blocks.MakePortal(nether, block.At(way.To.Pos), block.AxisX, 16, nil); !ok {
 					t.Error("there is no land for a new portal")
 				}
 			})
