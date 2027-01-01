@@ -24,32 +24,45 @@ import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.plugin.Plugin;
 
 /** Shows one root node of the Brigadier tree in the Bukkit command map. */
-public final class BrigadierCommand extends Command implements PluginIdentifiableCommand {
+public class BrigadierCommand extends Command {
     private static final int SHOWN_CONTEXT = 10;
     private static final long LONGEST_WAIT_MILLIS = 100;
     private static final Suggestions NO_SUGGESTIONS = new Suggestions(StringRange.at(0), List.of());
 
     private final CommandDispatcher<CommandSourceStack> dispatcher;
     private final CommandNode<CommandSourceStack> node;
-    private final PluginMeta owner;
 
-    BrigadierCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node,
+    /** One that a plugin has registered. Plugins ask all others of this kind whom they belong to, and expect an answer. */
+    private static final class Owned extends BrigadierCommand implements PluginIdentifiableCommand {
+        private final PluginMeta owner;
+
+        Owned(CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node, PluginMeta owner,
+                String description) {
+            super(dispatcher, node, description);
+            this.owner = owner;
+        }
+
+        @Override
+        public Plugin getPlugin() {
+            return Bukkit.getPluginManager().getPlugin(owner.getName());
+        }
+    }
+
+    static BrigadierCommand of(CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node,
             PluginMeta owner, String description) {
+        return owner == null ? new BrigadierCommand(dispatcher, node, description) : new Owned(dispatcher, node, owner, description);
+    }
+
+    private BrigadierCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node, String description) {
         super(node.getName());
         this.dispatcher = dispatcher;
         this.node = node;
-        this.owner = owner;
         setDescription(description == null ? "" : description);
         setUsage("/" + node.getName());
     }
 
     CommandNode<CommandSourceStack> node() {
         return node;
-    }
-
-    @Override
-    public Plugin getPlugin() {
-        return owner == null ? null : Bukkit.getPluginManager().getPlugin(owner.getName());
     }
 
     @Override
