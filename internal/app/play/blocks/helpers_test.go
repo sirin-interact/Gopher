@@ -285,6 +285,7 @@ type news struct {
 	sources []uint8     // of each of the sounds
 	deaf    []entity.ID // who does not get each of them
 	hushed  []geom.BlockPos
+	specks  []out.Particles
 }
 
 func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
@@ -300,6 +301,8 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m
 		n.happens = append(n.happens, *m)
 	case *out.BreakProgress:
 		n.cracks = append(n.cracks, m.Stage)
+	case *out.Particles:
+		n.specks = append(n.specks, *m)
 	}
 }
 
