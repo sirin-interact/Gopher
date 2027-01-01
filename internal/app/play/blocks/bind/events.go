@@ -32,12 +32,14 @@ var _ blocks.Listener = Events{}
 // Numbers of the plugin API.
 const (
 	rightClickBlock = 1
+	physical        = 4
 
 	resultDeny  = 0
 	resultPlay  = 1
 	resultAllow = 2
 
 	nobody = -1
+	none   = 255 // neither a hand nor a side
 )
 
 func hand(off bool) uint8 {
@@ -370,12 +372,24 @@ func (l Events) Touching(by *entity.Entity, at blocks.Place, to registry.State) 
 }
 
 func (l Events) Triggering(by *entity.Entity, at blocks.Place) bool {
+	if _, ok := by.Logic.(*entities.Player); ok {
+		return l.treading(by, at)
+	}
 	if !l.Bus.Wants(event.KindEntityInteract) {
 		return true
 	}
 	e := event.EntityInteract{ID: idOf(by), W: int32(at.Level.Index), Block: at.Pos}
 	l.Bus.Fire(&e)
 	return !e.Cancelled
+}
+
+// treading is Triggering for players.
+func (l Events) treading(by *entity.Entity, at blocks.Place) bool {
+	if !l.Bus.Wants(event.KindPlayerInteract) {
+		return true
+	}
+	e := event.PlayerInteract{P: idOf(by), Action: physical, Hand: none, Block: at.Pos, Face: none, UseBlock: resultAllow, UseItem: resultPlay}
+	return l.asks(&e, by) && !e.Cancelled && e.UseBlock != resultDeny
 }
 
 func (l Events) Dispensing(at blocks.Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool {
