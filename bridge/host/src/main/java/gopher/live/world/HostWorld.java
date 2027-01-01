@@ -49,6 +49,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.identity.Identity;
@@ -498,7 +499,7 @@ public abstract class HostWorld implements World {
             return;
         }
         Live.pending().start(token -> Live.core().worldChunkAsync(id(), x, z, generate, token))
-                .whenComplete((loaded, failure) -> then.accept(Boolean.TRUE.equals(loaded) ? chunk(x, z) : null));
+                .whenComplete((loaded, failure) -> call(() -> then.accept(Boolean.TRUE.equals(loaded) ? chunk(x, z) : null)));
     }
 
     @Override
@@ -513,7 +514,16 @@ public abstract class HostWorld implements World {
             }
         }
         CompletableFuture.allOf(all.toArray(CompletableFuture[]::new))
-                .thenRun(then);
+                .thenRun(() -> call(then));
+    }
+
+    /** The future would keep to itself what a plugin throws in it. */
+    private void call(Runnable then) {
+        try {
+            then.run();
+        } catch (Throwable e) {
+            Live.logger().log(Level.SEVERE, "A plugin that waited for chunks of " + getName() + " failed when they came", e);
+        }
     }
 
     @Override

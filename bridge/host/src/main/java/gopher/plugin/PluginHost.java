@@ -399,7 +399,7 @@ public final class PluginHost implements DependencyContext {
         try {
             JavaPlugin plugin = new PluginClassLoader(sight(entry), description, dataFolder(entry).toFile(),
                     entry.file.toFile(), libraries, jar, this).getPlugin();
-            Adapters.install(plugin.getClass().getClassLoader(), logger);
+            Adapters.install(plugin.getClass().getClassLoader(), plugin.getLogger());
             return plugin;
         } catch (Throwable e) {
             jar.close();

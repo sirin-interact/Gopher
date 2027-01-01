@@ -34,6 +34,8 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -468,6 +470,45 @@ final class WorldChecks {
         holds(!chunk.isLoaded(), "gone");
         same(Material.SAND, chunk.getBlock(1, GROUND, 1).getType());
         holds(chunk.isLoaded(), "back");
+    }
+
+    /** In land that is loaded a plugin gets its own mistake back at once. */
+    public static void whatFailsWhenChunksComeIsLogged() {
+        List<Throwable> heard = new ArrayList<>();
+        Handler ear = new Handler() {
+            @Override
+            public void publish(LogRecord line) {
+                if (line.getThrown() != null) {
+                    heard.add(line.getThrown());
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        IllegalStateException one = new IllegalStateException("with one chunk");
+        IllegalStateException many = new IllegalStateException("with many chunks");
+        World world = world();
+        Live.logger().addHandler(ear);
+        try {
+            world.getChunkAtAsync(80, 80, true, false, chunk -> {
+                throw one;
+            });
+            world.getChunksAtAsync(81, 80, 81, 81, false, () -> {
+                throw many;
+            });
+            ticks(1);
+        } finally {
+            Live.logger().removeHandler(ear);
+        }
+        same(List.of(one, many), heard);
+        world.unloadChunk(80, 80);
+        world.unloadChunk(81, 80);
+        world.unloadChunk(81, 81);
+        ticks(1);
     }
 
     /** Plugins that look at the packets of chunks ask about the neighbours of every one, while the packets of all players wait. */
