@@ -539,6 +539,33 @@ func (s *Entities) isInside(l *tick.Level, id entity.ID) {
 	}
 }
 
+// standsOn tells the block that carries a thing of it. Mobs and players do that by themselves.
+func (s *Entities) standsOn(l *tick.Level, id entity.ID) {
+	e := l.Ents.ByID(id)
+	if !alive(e) || !e.Body.OnGround || s.feeling == nil {
+		return
+	}
+	at := soleAt(e.Body.Pos)
+	if state, _ := l.Blocks.Get(at); s.touches[s.data.States[state].Block].under {
+		s.feeling.Step(l, at, e)
+	}
+}
+
+// treads reports whether the block that carries a thing wants to hear of it.
+func (w *worker) treads(b *entity.Body) bool {
+	if !b.OnGround {
+		return false
+	}
+	state, _ := w.space.Blocks.Get(soleAt(b.Pos))
+	return w.s.touches[w.s.data.States[state].Block].under
+}
+
+// weighsOn is isInside and standsOn.
+func (s *Entities) weighsOn(l *tick.Level, id entity.ID) {
+	s.isInside(l, id)
+	s.standsOn(l, id)
+}
+
 // flewBy tells the strings between two places that an entity went through them in this tick. A listener may have sent it elsewhere since.
 func (s *Entities) flewBy(l *tick.Level, id entity.ID, from, to, speed geom.Vec3) {
 	e := l.Ents.ByID(id)

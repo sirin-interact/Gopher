@@ -74,7 +74,7 @@ func piglins(lore *netherLore) *species {
 	k.nature = func() nature { return &Piglin{} }
 	k.act = func(t *thought) { livesAsPiglin(t, lore) }
 	k.hooks = hooks{
-		spawns: netherGround(netherLamps), born: piglinBorn, hurry: piglinBabySpeed, wilful: true, uses: piglinUses, wounded: piglinWounded,
+		spawns: netherGround(netherLamps), born: piglinBorn, hurry: piglinBabySpeed, wilful: true, choosy: true, uses: piglinUses, wounded: piglinWounded,
 		spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Piglin).runs > 0 },
 		picks:  func(t *thought) { piglinPicks(t, lore) },
 		pays:   func(*Entities, *Mob) int32 { return piglinWorth },

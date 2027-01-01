@@ -2,6 +2,7 @@ package entities
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -12,8 +13,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// TestUndeadPickUp offers things to beings that already have something. Each line was seen on the official server.
-func TestUndeadPickUp(t *testing.T) {
+// TestWhatMobsPickUp offers things to beings that already have something. Each line was seen on the official server.
+func TestWhatMobsPickUp(t *testing.T) {
 	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.env.Spells = undeadBinds{}
 		spells := func(name string, all ...string) item.Stack {
@@ -70,11 +71,21 @@ func TestUndeadPickUp(t *testing.T) {
 			{"zombie", Head, one(""), one("chainmail_helmet"), Head}, {"zombie", MainHand, one("dirt"), one("nautilus_shell"), nowhere}, {"wither_skeleton", MainHand, one("bow"), one("stone_sword"), MainHand},
 			{"zombified_piglin", MainHand, one("golden_sword"), one("golden_spear"), nowhere}, {"zombified_piglin", MainHand, one("golden_sword"), one("gold_ingot"), nowhere},
 			{"zombified_piglin", MainHand, one("golden_sword"), one("iron_sword"), MainHand},
+			{"cow", Head, one("leather_helmet"), one("iron_helmet"), Head}, {"cow", Head, one("iron_helmet"), one("leather_helmet"), MainHand}, {"cow", MainHand, one("stick"), one("bow"), nowhere},
+			{"cow", MainHand, one(""), one("glow_ink_sac"), MainHand}, {"vindicator", MainHand, one(""), one("iron_spear"), MainHand}, {"cow", MainHand, one(""), one("saddle"), nowhere},
+			{"cow", MainHand, one(""), one("white_carpet"), nowhere}, {"cow", MainHand, one(""), one("iron_horse_armor"), nowhere}, {"ghast", MainHand, one(""), one("white_harness"), nowhere},
+			{"pig", MainHand, one(""), one("saddle"), Saddle}, {"strider", MainHand, one(""), one("saddle"), Saddle}, {"horse", MainHand, one(""), one("saddle"), Saddle}, {"horse", Saddle, one("saddle"), one("saddle"), nowhere},
+			{"skeleton_horse", MainHand, one(""), one("saddle"), Saddle}, {"llama", MainHand, one(""), one("saddle"), nowhere}, {"happy_ghast", MainHand, one(""), one("saddle"), nowhere},
+			{"horse", MainHand, one(""), one("iron_horse_armor"), BodyArmor}, {"horse", BodyArmor, one("iron_horse_armor"), one("diamond_horse_armor"), BodyArmor},
+			{"horse", BodyArmor, one("diamond_horse_armor"), one("iron_horse_armor"), MainHand}, {"zombie_horse", MainHand, one(""), one("iron_horse_armor"), BodyArmor},
+			{"skeleton_horse", MainHand, one(""), one("iron_horse_armor"), nowhere}, {"llama", MainHand, one(""), one("white_carpet"), BodyArmor}, {"llama", BodyArmor, one("white_carpet"), one("red_carpet"), MainHand},
+			{"happy_ghast", MainHand, one(""), one("white_harness"), BodyArmor}, {"wolf", MainHand, one(""), one("wolf_armor"), BodyArmor},
+			{"nautilus", MainHand, one(""), one("saddle"), nowhere}, {"nautilus", MainHand, one(""), one("iron_nautilus_armor"), nowhere},
 		} {
 			e, m := b.put(x.mob, 0.5, 64, 0.5)
 			e.Extra.PutBool(mayGather, true)
 			m.Gear[x.slot] = x.has
-			slot, ok := b.undeadPlace(e, m, x.finds)
+			slot, ok := b.gearPlace(e, m, x.finds)
 			if !ok {
 				slot = nowhere
 			}
@@ -82,7 +93,7 @@ func TestUndeadPickUp(t *testing.T) {
 				t.Errorf("a %s with %s in place %d takes %s to %d, want %d", x.mob, b.nameOf(x.has), x.slot, b.nameOf(x.finds), slot, x.to)
 			}
 			e.Extra.PutBool(mayGather, false)
-			_, ok = b.undeadPlace(e, m, x.finds)
+			_, ok = b.gearPlace(e, m, x.finds)
 			equal(t, "one that picks nothing up", ok, false)
 			b.exit(e, entity.Discarded)
 		}
@@ -152,13 +163,72 @@ func TestZombiesKeepWhatTheyFind(t *testing.T) {
 			}
 			b.SetGrowth(e, forever)
 			e.Extra.PutBool(mayGather, true)
-			_, on := b.undeadPlace(e, e.Logic.(*Mob), b.stack("brown_egg", 1))
+			_, on := b.gearPlace(e, e.Logic.(*Mob), b.stack("brown_egg", 1))
 			chicken, _ := b.put("chicken", 0.5, 64, 0.5)
 			b.Seat(e, chicken)
-			_, off := b.undeadPlace(e, e.Logic.(*Mob), b.stack("brown_egg", 1))
+			_, off := b.gearPlace(e, e.Logic.(*Mob), b.stack("brown_egg", 1))
 			equal(t, name+": takes eggs, and on a chicken", [2]bool{on, off}, [2]bool{true, false})
 			b.exit(e, entity.Discarded)
 			b.exit(chicken, entity.Discarded)
+		}
+	})
+}
+
+// TestAnybodyPicksThingsUp: all that is within reach at once, babies and those without a will of their own, too. Some never do it in this way.
+func TestAnybodyPicksThingsUp(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		gear := []string{"iron_sword", "shield", "iron_boots", "iron_leggings", "iron_chestplate", "iron_helmet"}
+		for _, x := range []struct {
+			mob   string
+			still bool
+			age   int32
+			takes int
+		}{
+			{"cow", false, 0, 6}, {"cow", true, 0, 6}, {"cow", false, -childhood, 6}, {"creeper", false, 0, 6}, {"iron_golem", false, 0, 6}, {"bat", false, 0, 6}, {"zombie", true, 0, 6},
+			{"skeleton", false, 0, 6}, {"evoker", false, 0, 6}, {"villager", false, 0, 0}, {"pillager", false, 0, 0}, {"panda", false, 0, 0}, {"allay", false, 0, 0}, {"piglin_brute", false, 0, 0},
+		} {
+			e, m := b.put(x.mob, 0.5, 64, 0.5)
+			if m.Still = x.still; x.age < 0 {
+				b.SetGrowth(e, x.age)
+			}
+			m.Gear = [gearSlots]item.Stack{}
+			for _, name := range gear {
+				b.drop(name, 1, 0.5, 64, 0.5)
+			}
+			b.pass(1)
+			equal(t, x.mob+": things that one takes that may not", m.Gear, [gearSlots]item.Stack{})
+			e.Extra.PutBool(mayGather, true)
+			b.pass(1)
+			var got int
+			for i, name := range gear {
+				if m.Gear[[...]uint8{MainHand, OffHand, Feet, Legs, Chest, Head}[i]] == b.stack(name, 1) {
+					got++
+				}
+			}
+			equal(t, x.mob+": things that it takes", got, x.takes)
+			for _, o := range b.of("item") {
+				b.exit(o, entity.Discarded)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestWhoPutsOnSaddles offers them to those who take them only when they are tame or grown up.
+func TestWhoPutsOnSaddles(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, x := range []struct {
+			mob, more string
+			value     any
+			takes     bool
+		}{
+			{"donkey", "Tame", int8(0), false}, {"donkey", "Tame", int8(1), true}, {"mule", "Tame", int8(0), false}, {"mule", "Tame", int8(1), true}, {"horse", "Tame", int8(0), true},
+			{"horse", "Age", int32(-childhood), true}, {"pig", "Age", int32(-childhood), false}, {"camel", "Tame", int8(0), true},
+		} {
+			e := b.load(t, x.mob, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, x.more, x.value, mayGather, int8(1))
+			_, ok := b.gearPlace(e, e.Logic.(*Mob), b.stack("saddle", 1))
+			equal(t, fmt.Sprint(x.mob, " with ", x.more, " ", x.value), ok, x.takes)
+			b.exit(e, entity.Discarded)
 		}
 	})
 }

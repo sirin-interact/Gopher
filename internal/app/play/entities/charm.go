@@ -208,7 +208,7 @@ func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
 	middle := blockAt(at)
 	middle = geom.BlockPos{X: middle.X + g.Offset.X, Y: middle.Y + g.Offset.Y, Z: middle.Z + g.Offset.Z}
 	put := func(p geom.BlockPos) {
-		if state, ok := g.At(s.data, r, p); ok {
+		if state, ok := g.At(s.rand, r, p); ok {
 			s.env.Ground.Form(r.Level, p, state, e, g.Event)
 		}
 	}
@@ -216,7 +216,7 @@ func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
 		put(middle)
 		return
 	}
-	for dy := range max(g.Height, 1) {
+	for dy := range max(2-g.Height, 1) {
 		for dx := -g.Radius; dx <= g.Radius; dx++ {
 			for dz := -g.Radius; dz <= g.Radius; dz++ {
 				p := geom.BlockPos{X: middle.X + dx, Y: middle.Y - dy, Z: middle.Z + dz}

@@ -624,7 +624,8 @@ func (h *hoard) tidy() {
 			}
 			if m, ok := e.Logic.(*Mob); ok {
 				m.Stays = true
-				e.Extra.PutBool("CanPickUpLoot", true)
+				_, witch := m.Nature.(*Witch)
+				e.Extra.PutBool("CanPickUpLoot", !witch) // what they hold is gone once they drink
 				if mobs++; mobs > 90 {
 					h.removes(e)
 				}

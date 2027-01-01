@@ -110,6 +110,7 @@ func (t *thought) settleDown() {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
 		m.rest.here, _ = t.w.room.Blocks.Get(blockAt(b.Pos))
+		m.rest.now = !t.w.treads(b)
 	}
 }
 
@@ -278,8 +279,10 @@ func (t *thought) live() {
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
 	}
-	if m.kind.ever != nil && !m.Dead() && !t.sleeps {
-		m.kind.ever(t)
+	if !m.Dead() && !t.sleeps {
+		if t.takesGear(); m.kind.ever != nil {
+			m.kind.ever(t)
+		}
 	}
 	switch {
 	case t.sleeps:

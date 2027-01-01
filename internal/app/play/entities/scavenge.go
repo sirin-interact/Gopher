@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -23,31 +24,33 @@ func skeletonGains(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
 	s.scavenges(e, b, s.rooms[b.level.Index].set.BonesTake)
 }
 
-func skeletonActs(t *thought) { t.undeadGathers() }
-
-// undeadGathers looks now and then for what lies at the feet of a being.
-func (t *thought) undeadGathers() {
-	if (t.e.Age+int32(t.e.ID))%lookForItems != 0 {
+// takesGear looks for what lies at the feet of a being that may pick things up. Those that are choosy do so in their own ways.
+func (t *thought) takesGear() {
+	m := t.m
+	if m.kind.choosy || m.Dull || !t.w.room.griefs || t.w.room.ents.Count(t.w.s.known.item) == 0 {
 		return
 	}
-	if may, _ := t.e.Extra.Bool(mayGather); may {
-		t.takesUp(undeadPicksUp, undeadWants)
+	if may, _ := t.e.Extra.Bool(mayGather); !may {
+		return
 	}
+	t.w.items(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity, it *Item) bool {
+		if it.forMobs(o) {
+			if _, ok := t.w.s.gearPlace(t.e, m, it.Stack); ok {
+				t.plan(deed{do: takesGear, other: o.ID})
+			}
+		}
+		return true
+	})
 }
 
-func undeadWants(t *thought, st item.Stack) bool {
-	_, ok := t.w.s.undeadPlace(t.e, t.m, st)
-	return ok
-}
-
-// undeadPicksUp takes something off the ground that a being can use better than what it has.
-func undeadPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+// takesGear takes something off the ground that a being can use better than what it has, even if it does nothing else by itself.
+func takesGear(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	it, ok := entityLogic[*Item](o)
 	if !ok || !alive(o) {
 		return
 	}
-	slot, ok := s.undeadPlace(e, m, it.Stack)
+	slot, ok := s.gearPlace(e, m, it.Stack)
 	if !ok {
 		return
 	}
@@ -55,14 +58,14 @@ func undeadPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if slot == MainHand {
 		count = it.Stack.Count
 	}
-	if got := s.grab(e, m, o, it, count); got.Count > 0 {
+	if got := s.snatch(e, m, o, it, count); got.Count > 0 {
 		s.equip(e, m, slot, got)
 	}
 }
 
-// undeadPlace returns where a being would put something on. It takes armor that is no better than its own into its hand.
-func (s *Entities) undeadPlace(e *entity.Entity, m *Mob, st item.Stack) (slot uint8, ok bool) {
-	if may, _ := e.Extra.Bool(mayGather); !may || st.Count <= 0 || s.undeadScorns(e, m, st) {
+// gearPlace returns where a being would put something on. It takes armor that is no better than its own into its hand.
+func (s *Entities) gearPlace(e *entity.Entity, m *Mob, st item.Stack) (slot uint8, ok bool) {
+	if may, _ := e.Extra.Bool(mayGather); !may || st.Count <= 0 || s.scorns(e, m, st) {
 		return 0, false
 	}
 	if part := s.compoundPart(st, wornPart); part != nil {
@@ -70,6 +73,14 @@ func (s *Entities) undeadPlace(e *entity.Entity, m *Mob, st item.Stack) (slot ui
 		switch name {
 		case gearNames[OffHand]:
 			return OffHand, m.Gear[OffHand].Count <= 0
+		case gearNames[Saddle]:
+			return Saddle, m.Gear[Saddle].Count <= 0 && s.suits(e, m, Saddle, part)
+		case gearNames[BodyArmor]:
+			if !s.suits(e, m, BodyArmor, part) {
+				return 0, false
+			} else if s.outdoes(m, BodyArmor, st) {
+				return BodyArmor, true
+			}
 		case gearNames[Feet], gearNames[Legs], gearNames[Chest], gearNames[Head]:
 			for slot := Feet; slot <= Head; slot++ {
 				if gearNames[slot] == name && s.outdoes(m, slot, st) {
@@ -83,14 +94,27 @@ func (s *Entities) undeadPlace(e *entity.Entity, m *Mob, st item.Stack) (slot ui
 	return MainHand, s.outdoes(m, MainHand, st)
 }
 
-// undeadScorns reports whether a being never takes something.
-func (s *Entities) undeadScorns(e *entity.Entity, m *Mob, st item.Stack) bool {
+// suits reports whether an animal puts on by itself what is made for its back. Only donkeys, mules and nautiluses must be tame for that.
+func (s *Entities) suits(e *entity.Entity, m *Mob, slot uint8, about *nbt.Compound) bool {
+	kind := &s.data.Entities[e.Type]
+	shy := kind.Is("AbstractNautilus") || slot == Saddle && kind.Is("AbstractChestedHorse")
+	if !s.fitsOn(about, e) {
+		return false
+	}
+	if shy {
+		return m.wears(slot)
+	}
+	return !m.Baby() || slot != Saddle || m.puts(slot)
+}
+
+// scorns reports whether a being never takes something.
+func (s *Entities) scorns(e *entity.Entity, m *Mob, st item.Stack) bool {
 	in := func(tag key.Key) bool { return s.data.Tagged(itemTypes, tag, st.Item) }
 	about := &s.data.Entities[e.Type]
 	switch {
 	case about.Is("AbstractSkeleton"):
 		return in("minecraft:spears") || about.Class == "WitherSkeleton" && in("minecraft:wither_skeleton_disliked_weapons")
-	case about.Class == "Drowned" && in("minecraft:spears"), about.Class != "ZombifiedPiglin" && s.isItem(st, "minecraft:glow_ink_sac"):
+	case about.Class == "Drowned" && in("minecraft:spears"), about.Is("Zombie") && about.Class != "ZombifiedPiglin" && s.isItem(st, "minecraft:glow_ink_sac"):
 		return true
 	}
 	return m.Baby() && e.Vehicle != 0 && in("minecraft:eggs")

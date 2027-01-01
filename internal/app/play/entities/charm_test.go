@@ -174,6 +174,48 @@ func TestExplosionsOfEnchantments(t *testing.T) {
 	}
 }
 
+// Official servers fill one layer with a height of 1 or more, and one more underneath for each step below that.
+func TestBlocksPutByEnchantments(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	d := b.data
+	sword := b.spelled("iron_sword", "sharpness", 1)
+	e, _ := b.put("cow", 0.5, 80, 0.5)
+	was := d.Files
+	t.Cleanup(func() { d.Files = was })
+	puts := func(effect string) (layers []int32) {
+		t.Helper()
+		d.Files = func(path string) ([]byte, bool) {
+			if path == "data/minecraft/enchantment/sharpness.json" {
+				return []byte(`{"slots":["any"],"effects":{"minecraft:tick":[{"effect":` + effect + `}]}}`), true
+			}
+			return was(path)
+		}
+		spells, err := b.env.Loot.(*loot.Tables).Spells()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.blocks.Fill(-2, 70, -2, 2, 90, 2, "air")
+		for _, deed := range spells.Ticked(nil, "mainhand", sword, b.context(e, Occasion{})) {
+			b.enact(b.roomOf(e), e, &deedOf{Deed: deed, owner: e})
+		}
+		gold, _ := d.ParseState("gold_block")
+		for y := int32(70); y <= 90; y++ {
+			if s, _ := b.level.Blocks.Get(geom.BlockPos{Y: y}); s == gold {
+				layers = append(layers, y)
+			}
+		}
+		return layers
+	}
+	disk := func(height int, predicate string) string {
+		return fmt.Sprintf(`{"type":"replace_disk","offset":[0,-1,0],"radius":1,"height":%d,"block_state":{"id":"gold_block"},"predicate":%s}`, height, predicate)
+	}
+	for height, want := range map[int][]int32{3: {79}, 1: {79}, 0: {78, 79}, -2: {76, 77, 78, 79}} {
+		if got := puts(disk(height, `{"type":"true"}`)); !reflect.DeepEqual(got, want) {
+			t.Errorf("the height %d fills %v, want %v", height, got, want)
+		}
+	}
+}
+
 func TestSmashes(t *testing.T) {
 	for _, version := range ends {
 		t.Run(version, func(t *testing.T) {
