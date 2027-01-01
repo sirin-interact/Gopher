@@ -446,7 +446,7 @@ func (e *emitter) resolve(k *call) {
 				k.how = callSlow
 				return
 			}
-			virtual := k.m.Intrinsic == linkToVirtual && vm.Int(name, w.MemberVIndex) >= 0
+			virtual := k.m.Intrinsic == linkToVirtual && vm.Int(name, w.MemberVIndex) >= 0 && (m.Access|m.Class.Access)&AccFinal == 0
 			iface := k.m.Intrinsic == linkToInterface && m.Class.IsInterface() && m.Access&AccPrivate == 0
 			if k.m.Intrinsic == linkToInterface && !iface {
 				k.how = callSlow

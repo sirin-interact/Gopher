@@ -459,7 +459,7 @@ func callerClass(t *vm.Thread, _ vm.Args) uint64 {
 		if n <= 2 { // this native method and who asks
 			return true
 		}
-		if x.IsHidden() || x.Class.Name == "java/lang/reflect/Method" && x.Name == "invoke" || x.Class.Package() == "jdk/internal/reflect" && x.Class.Loader.Object == 0 {
+		if x.Between() {
 			return true
 		}
 		r = x.Class.Mirror

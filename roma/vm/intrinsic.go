@@ -3,6 +3,7 @@ package vm
 import (
 	"strings"
 
+	"github.com/sirin-interact/gopher/roma/heap"
 	w "github.com/sirin-interact/gopher/roma/wasm"
 )
 
@@ -80,6 +81,110 @@ func init() {
 		e.barrier(func() { c.Get(e.t[1]) }) // somebody has it from now on
 		c.Get(e.t[1])
 		return true
+	}
+	i["java/lang/Object.clone()Ljava/lang/Object;"] = func(e *emitter, b *block, n int32, base int) bool {
+		c := e.c
+		o := e.operand(base, kindRef)
+		class, shift, place, cell, size := e.t[0], e.t[2], e.t[3], e.t[1], c.Local(w.I32)
+		r := c.Local(w.I32)
+		// A short array comes from the run for its size, as in array. Everything else is left to Go.
+		c.Int(0)
+		c.Set(r)
+		c.Get(o)
+		c.Mem(w.I32Load, 0)
+		c.Tee(class)
+		c.Mem(w.I32Load8U, arraysAt)
+		c.Tee(shift)
+		c.Begin(w.If, w.Void)
+		c.Get(o)
+		c.Mem(w.I32Load, 8)
+		c.Int(1000)
+		c.Op(w.I32LtU)
+		c.Begin(w.If, w.Void)
+		c.Get(o)
+		c.Mem(w.I32Load, 8)
+		c.Get(shift)
+		c.Int(15)
+		c.Op(w.I32And)
+		c.Tee(shift)
+		c.Op(w.I32Shl)
+		c.Int(16)
+		c.Int(12)
+		c.Get(shift)
+		c.Int(3)
+		c.Op(w.I32Eq, w.Select, w.I32Add)
+		c.Tee(size)
+		c.Int(7)
+		c.Op(w.I32Add)
+		c.Int(3)
+		c.Op(w.I32ShrU)
+		c.Int(2)
+		c.Op(w.I32Shl)
+		c.Mem(w.I32Load, sizesAt)
+		c.Tee(cell)
+		c.Int(0xffff)
+		c.Op(w.I32And)
+		c.Get(tpArg)
+		c.Op(w.I32Add)
+		c.Tee(place)
+		c.Mem(w.I32Load, tpCache)
+		c.Tee(r)
+		c.Get(cell)
+		c.Int(16)
+		c.Op(w.I32ShrU, w.I32Add)
+		c.Tee(cell)
+		c.Get(place)
+		c.Mem(w.I32Load, tpCache+heap.CacheEnds)
+		c.Op(w.I32LeU)
+		c.Begin(w.If, w.Void)
+		c.Get(place)
+		c.Get(cell)
+		c.Mem(w.I32Store, tpCache)
+		c.Get(r)
+		c.Int(8)
+		c.Op(w.I32Add)
+		c.Get(o)
+		c.Int(8)
+		c.Op(w.I32Add)
+		c.Get(size)
+		c.Int(8)
+		c.Op(w.I32Sub)
+		c.Copy()
+		c.Get(r)
+		c.Get(class)
+		c.Mem(w.I32Store, 0)
+		c.Op(w.Else)
+		c.Int(0)
+		c.Set(r)
+		c.Op(w.End, w.End, w.End)
+		c.Get(r)
+		c.Op(w.I32Eqz)
+		e.branchIf(func() {
+			e.aside(n, base)
+			e.put(e.fp, e.end(), o, kindRef)
+			c.Get(tpArg)
+			c.Int(int32(e.vm.Well.Object.FindMethod("clone", "()Ljava/lang/Object;").ID))
+			c.Get(e.fp)
+			c.Int(int32(e.end()))
+			c.Op(w.I32Add)
+			c.With(w.Call, hostCall)
+			c.Get(e.fp)
+			c.Mem(w.I32Load, e.end())
+			c.Set(r)
+			e.close()
+			e.check(b)
+		})
+		c.Get(r)
+		return true
+	}
+	i["jdk/internal/reflect/Reflection.getCallerClass()Ljava/lang/Class;"] = func(e *emitter, _ *block, _ int32, _ int) bool {
+		for p := e.parent; p != nil; p = p.parent {
+			if !p.m.Between() {
+				e.c.Int(int32(p.m.Class.Mirror))
+				return true
+			}
+		}
+		return false // only the stack tells
 	}
 	i["java/lang/Class.isAssignableFrom(Ljava/lang/Class;)Z"] = func(e *emitter, b *block, n int32, base int) bool {
 		c := e.c

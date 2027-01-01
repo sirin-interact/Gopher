@@ -203,6 +203,11 @@ func (m *Method) IsHidden() bool {
 	return m.Info != nil && m.Info.Hidden || m.Class.Hidden && m.Class.Loader.Object == 0 && m.Class.Package() == "java/lang/invoke"
 }
 
+// Between reports whether a method is no caller for Reflection.getCallerClass: frames of reflection and of method handles are left out.
+func (m *Method) Between() bool {
+	return m.IsHidden() || m.Class.Name == "java/lang/reflect/Method" && m.Name == "invoke" || m.Class.Package() == "jdk/internal/reflect" && m.Class.Loader.Object == 0
+}
+
 // NoTrace is the empty array with which a Throwable says that its trace is not ready.
 func (vm *VM) NoTrace(t *Thread) Ref {
 	f := vm.Well.Throwable.FindField("UNASSIGNED_STACK", "[Ljava/lang/StackTraceElement;")
