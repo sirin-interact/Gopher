@@ -19,6 +19,8 @@ type flaw struct {
 // kinds: every other one that is wrong fails, and so does one of these that is right, because it has to leave the list then.
 var unfinished = map[string]flaw{
 	"minecraft:ocean_ruin_warm": {"a drowned that rides a zombie nautilus in the game comes alone, which no sample of the cold ones shows", true},
+	// It stands in a dense forest, but all of this is inside of the house, so the land around it is right.
+	"minecraft:mansion": {"some double chests are single in the game, other loot seeds, two levers, no allays", true},
 }
 
 // Unfinished returns the kinds that are not the same as in the game yet, with what is wrong.

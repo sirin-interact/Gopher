@@ -219,7 +219,7 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 }
 
 // tumbled is a block that lies along an axis, which comes from one of the six directions: 5,182 bales of hay in piles (jig49.py).
-type tumbled struct{ along [6]State }
+type tumbled struct{ along []State }
 
 // tumbled reads the provider rotated without a direction. Not measured: blocks that look to a side instead.
 func (b *Book) tumbled(o *object) (provider, error) {
@@ -232,16 +232,22 @@ func (b *Book) tumbled(o *object) (provider, error) {
 		return nil, o.unknown("source of rotated")
 	}
 	t := tumbled{}
-	for side, axis := range [6]string{"y", "y", "z", "z", "x", "x"} {
-		if t.along[side] = b.With(State(one), "axis", axis); b.Value(t.along[side], "axis") != axis {
+	axes := []string{"y", "y", "z", "z", "x", "x"}
+	if b.coded {
+		axes = []string{"x", "y", "z"} // 259 of 259 blocks of hay in villages of 26.2 (ost_hay.py)
+	}
+	for _, axis := range axes {
+		s := b.With(State(one), "axis", axis)
+		if b.Value(s, "axis") != axis {
 			return nil, fmt.Errorf("rotated: a block without an axis: %w", ErrUnsupported)
 		}
+		t.along = append(t.along, s)
 	}
 	return t, o.end()
 }
 
 func (t tumbled) at(_ *Area, r random.Source, _, _, _ int32) (State, bool) {
-	return t.along[r.IntN(6)], true
+	return t.along[r.IntN(int32(len(t.along)))], true
 }
 
 // providerOf takes a field with a provider.

@@ -352,8 +352,12 @@ func (r *drawing) line(word, rest string) (err error) {
 		if r.when == nil {
 			return fmt.Errorf("a place without a condition")
 		}
-		if name == "air" {
+		switch name {
+		case "air":
 			r.spot(&r.when.places, x, y, z, r.p.book.Air)
+			return nil
+		case "~":
+			r.spot(&r.when.places, x, y, z, feature.Hollow)
 			return nil
 		}
 		state, err := r.p.book.Parse("minecraft:" + name)
@@ -379,11 +383,14 @@ func (r *drawing) spot(l *[4][]spotted, x, y, z int32, state uint16) {
 		if way&1 != 0 {
 			wide, deep = deep, wide
 		}
-		c := spotted{x: px, y: y, z: pz, cell: -1, state: uint16(poses[way].State(&r.p.Data.Turns, registry.State(state)))}
+		c := spotted{x: px, y: y, z: pz, cell: -1, state: state}
+		if state < unknown {
+			c.state = uint16(poses[way].State(&r.p.Data.Turns, registry.State(state)))
+		}
 		if px >= 0 && px < wide && pz >= 0 && pz < deep && y >= 0 && y < s.tall {
 			c.cell = (y*deep+pz)*wide + px
 		}
-		c.fit, c.wet = r.p.unsure.Has(c.state), r.p.book.Fluid(c.state).Amount > 0
+		c.fit, c.wet = state < unknown && r.p.unsure.Has(c.state), state < unknown && r.p.book.Fluid(c.state).Amount > 0
 		l[way] = append(l[way], c)
 	}
 }

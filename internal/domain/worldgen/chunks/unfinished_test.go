@@ -80,13 +80,16 @@ func (r *rough) add(wrong map[string]int, kind string) {
 	}
 }
 
+// shownElsewhere are the kinds on the list that are right in the samples of TestStructures, with the test whose samples show what is wrong.
+var shownElsewhere = map[string]string{"minecraft:mansion": "TestCollectedStructures"}
+
 // judge looks for kinds on the list that are finished, once all samples were compared.
 func (r *rough) judge(t *testing.T, all int) {
 	r.Lock()
 	defer r.Unlock()
 	for id := range building.Unfinished() {
 		switch {
-		case r.wrong[id] > 0:
+		case r.wrong[id] > 0, shownElsewhere[id] != "":
 		case len(r.samples) == all && r.samples[id]:
 			t.Errorf("%s is the same as in the game in all samples now: take it off the list in building/unfinished.go", id)
 		case len(r.samples) == all:

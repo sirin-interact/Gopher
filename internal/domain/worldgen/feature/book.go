@@ -47,6 +47,9 @@ func NewBook(f *Facts, files Files) *Book {
 	return b
 }
 
+// Coded reports whether the files are of a version before 26.3. Much of what later files say was code then, and some of it did other things.
+func (b *Book) Coded() bool { return b.coded }
+
 // name returns the id in a JSON string, with its namespace, and whether it is one.
 func name(raw json.RawMessage) (string, bool) {
 	var id string

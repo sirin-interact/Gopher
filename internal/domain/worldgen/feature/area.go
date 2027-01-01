@@ -48,6 +48,7 @@ type Chunk struct {
 	late     uint8 // the maps of the ground that nobody has asked for yet, in a chunk of a living world
 	alive    bool  // the maps that follow changes are made
 	biomesIn *Set  // of the biomes of the chunk, made on first use
+	firm     int   // where in the states a block was that is no air, which hollow asks first
 }
 
 // biomeSet returns a set of the biomes that occur in the chunk. It is made once.
@@ -298,6 +299,9 @@ func (a *Area) Set(x, y, z int32, s State) bool {
 	column := z&15<<4 | x&15
 	at := &c.States[(y-a.Bottom)<<8|column]
 	before := *at
+	if s == a.Air && before != s && a.IsAir(before) && a.hollow(c, int(y-a.Bottom)>>4) {
+		return true
+	}
 	*at = s
 	if (a.Tall[before] || a.Tall[s]) && a.Block(before) != a.Block(s) {
 		c.dropTile(x, y, z)
@@ -318,6 +322,21 @@ func (a *Area) Set(x, y, z int32, s State) bool {
 			}
 			a.Beyond = a.Beyond || h < a.Bottom
 			*top = h + 1
+		}
+	}
+	return true
+}
+
+// hollow reports whether a section of a chunk holds nothing but air of any kind. Then the usual air does not replace another kind: at a bastion of 26.2 two cells stay cave_air below the air
+// of a template, which puts ice there when it has that in place of air (ost_two.py). The air of caves comes in such a section too (49 cells of a mineshaft).
+func (a *Area) hollow(c *Chunk, section int) bool {
+	if c.firm>>12 == section && !a.IsAir(c.States[c.firm]) {
+		return false
+	}
+	for i, s := range c.States[section<<12 : min((section+1)<<12, len(c.States))] {
+		if !a.IsAir(s) {
+			c.firm = section<<12 | i
+			return false
 		}
 	}
 	return true

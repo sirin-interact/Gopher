@@ -300,10 +300,10 @@ func (j *job) body(b *structure.Body, how posture, at geom.BlockPos) {
 	j.a.PutBody(x, z, data)
 }
 
-// fit lets blocks look at their neighbours, such as fences and stairs at the edge of a template, and those around the template at it. The
-// bits say where a block of the template came and is in the chunk, so the neighbours of those are the only ones that see an edge.
+// fit lets blocks look at their neighbours, such as fences and stairs at the edge of a template, and those around the template at it, and wakes those that want it, as settle does for a
+// sheet. The bits say where a block of the template came and is in the chunk, so the neighbours of those are the only ones that see an edge.
 func (j *job) fit() {
-	s := &j.scratch
+	s, a, restless := &j.scratch, j.a, j.p.restless
 	for i := range s.pieces {
 		at := s.pieces[i].at
 		if !s.in(at) {
@@ -314,19 +314,18 @@ func (j *job) fit() {
 			if s.in(n) {
 				continue
 			}
-			k := j.a.Get(at.X, at.Y, at.Z)
-			if f := j.a.FitSide(k, at.X, at.Y, at.Z, side); f != k {
-				j.a.Set(at.X, at.Y, at.Z, f)
+			if restless.Stirs(a.Get(at.X, at.Y, at.Z)) {
+				a.Nudge(at.X, at.Y, at.Z, side, restless)
 			}
-			k = j.a.Get(n.X, n.Y, n.Z)
-			if f := j.a.FitSide(k, n.X, n.Y, n.Z, block.Opposite(side)); f != k {
-				j.a.Set(n.X, n.Y, n.Z, f)
+			if restless.Stirs(a.Get(n.X, n.Y, n.Z)) {
+				a.Nudge(n.X, n.Y, n.Z, block.Opposite(side), restless)
 			}
 		}
 	}
 	for i := range s.pieces {
-		if at := s.pieces[i].at; s.in(at) {
-			j.a.Fit(at.X, at.Y, at.Z)
+		if at := s.pieces[i].at; s.in(at) && restless.Stirs(a.Get(at.X, at.Y, at.Z)) {
+			a.Fit(at.X, at.Y, at.Z)
+			a.Wake(at.X, at.Y, at.Z, restless)
 		}
 	}
 }

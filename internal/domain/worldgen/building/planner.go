@@ -497,13 +497,21 @@ func (p *Planner) jigsawsOf(s *structure.Structure) []jigsawCell {
 		}
 		one := jigsawCell{cell: int32(i), state: p.book.Facts.Air}
 		if name, ok := c.Data.String("final_state"); ok {
-			if k, err := p.book.Parse(name); err == nil {
+			if k, err := p.finalState(name); err == nil {
 				one.state = k
 			}
 		}
 		l = append(l, one)
 	}
 	return l
+}
+
+// finalState reads what a jigsaw block puts in its place. The game does not look behind the first ]: a lamp of savannas has two of them up to 26.2, and the fence comes (7 of 7).
+func (p *Planner) finalState(text string) (uint16, error) {
+	if i := strings.IndexByte(text, ']'); i >= 0 {
+		text = text[:i+1]
+	}
+	return p.book.Parse(text)
 }
 
 // marksOf finds the cells of a template that hold a name of something else, such as a chest or a mob.

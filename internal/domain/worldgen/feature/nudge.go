@@ -14,6 +14,7 @@ type Restless struct {
 	falls   *Set // when nothing is below them
 	leaves  *Set // they count how far a log is
 	bubbles *Set // below water, which then rises or sinks
+	below   bool // not the water above them waits but they do themselves, as in 1.21.11: 11 blocks of magma in the sea, where later versions have 11 of water
 	stirs   *Set // all that may change or be looked at again. Nothing has to be asked about the others
 }
 
@@ -22,12 +23,13 @@ func (f *Facts) Restless() *Restless {
 	r := &Restless{
 		falls:   f.Classes("SandBlock", "ColoredFallingBlock", "ConcretePowderBlock", "AnvilBlock", "DragonEggBlock", "BrushableBlock"),
 		leaves:  f.Tag("minecraft:leaves"),
+		below:   f.Data.Version.Name == "1.21.11",
 		bubbles: f.merge(f.group("enables_bubble_column_drag_down", "magma_block"), f.group("enables_bubble_column_push_up", "soul_sand"), func(a, b uint64) uint64 { return a | b }),
 	}
 	r.stirs = f.Blocks(nil)
 	for i := range f.Data.States {
 		s := State(i)
-		if f.needs[f.Block(s)] != nil || f.forms.some.Has(s) || f.steps.of[s] > 0 || f.Fluid(s).Amount > 0 || r.falls.Has(s) || r.leaves.Has(s) {
+		if f.needs[f.Block(s)] != nil || f.forms.some.Has(s) || f.steps.of[s] > 0 || f.Fluid(s).Amount > 0 || r.falls.Has(s) || r.leaves.Has(s) || r.below && r.bubbles.Has(s) {
 			r.stirs.words[i>>6] |= 1 << (i & 63)
 		}
 	}
@@ -42,7 +44,7 @@ func (r *Restless) Stirs(s State) bool { return r.stirs.Has(s) }
 func (a *Area) Nudge(x, y, z int32, side geom.Face, r *Restless) {
 	a.refit(x, y, z, side)
 	s := a.Get(x, y, z)
-	if r.falls.Has(s) || side == geom.Down && a.stirred(x, y, z, s, r) {
+	if r.falls.Has(s) || (side == geom.Up) == r.below && side <= geom.Up && a.stirred(x, y, z, s, r) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 }
@@ -53,15 +55,33 @@ func (a *Area) Wake(x, y, z int32, r *Restless) {
 	if r.falls.Has(s) || r.leaves.Has(s) || a.stirred(x, y, z, s, r) {
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
-	if f := a.Fluid(s); f.Amount > 0 {
-		a.Later(x, y, z, true, f.Fluid, 0)
+	if a.Fluid(s).Amount > 0 {
+		a.wakeUp(x, y, z, s)
 	}
 }
 
-// stirred reports whether a block is water that will bubble, because of what lies below it.
+// fed reports whether a source of the same fluid lies beside a block.
+func (a *Area) fed(x, y, z int32, s State) bool {
+	kind := a.Table.Liquid(registry.State(s))
+	for side := geom.Down; side <= geom.East; side++ {
+		n := a.near(x, y, z, side)
+		if a.Fluid(n).Source && a.Table.Liquid(registry.State(n)) == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// stirred reports whether a block is water that will bubble, because of what lies below it, or what lies below such water where that is what waits. Not measured: soul sand in 1.21.11.
 func (a *Area) stirred(x, y, z int32, s State, r *Restless) bool {
-	f := a.Fluid(s)
-	return f.Source && State(f.Block) == s && a.Table.Liquid(f.Block) == block.Water && r.bubbles.Has(a.Get(x, y-1, z))
+	water := s
+	if r.below {
+		water = a.Get(x, y+1, z)
+	} else {
+		s = a.Get(x, y-1, z)
+	}
+	f := a.Fluid(water)
+	return f.Source && State(f.Block) == water && a.Table.Liquid(f.Block) == block.Water && r.bubbles.Has(s)
 }
 
 // Clings reports whether the vines of old portals find a hold at a side of a place: only on a side that is full to bump into, which leaves have
