@@ -83,18 +83,10 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	m.levels(cx, cz)
 	var height [256]int32
 	d.measure(blocks, &height)
-	biome := func(x, y, z int32) (uint16, int32) {
-		i := (min(max(y, d.Bottom), d.Bottom+d.Height-1)-d.Bottom)<<8 | z&15<<4 | x&15
-		b := g.Biomes[i]
-		for i -= 256; i >= 0 && g.Biomes[i] == b; i -= 256 {
-			y--
-		}
-		return b, y
-	}
 	copy(m.before, blocks)
 	m.painter.prepare(&m.context, cx, cz)
-	m.painter.paint(cx, cz, blocks, &height, &m.level, biome)
-	m.dig(cx, cz, blocks, &height, biome)
+	m.painter.paint(cx, cz, blocks, g.Biomes, &height, &m.level)
+	m.dig(cx, cz, blocks, g.Biomes, &height)
 	return g
 }
 
@@ -222,7 +214,7 @@ func (m *Maker) carvers(x, z int32) []*Carver {
 const lavaRises = 8
 
 // dig takes the caves out. Where one opens the ground, the dirt that is on top now becomes the surface.
-func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome func(x, y, z int32) (uint16, int32)) {
+func (m *Maker) dig(cx, cz int32, blocks, biomes []uint16, height *[256]int32) {
 	d := m.d
 	caves := m.digger.dig(cx, cz, m.carvers)
 	for w, word := range caves.bits { // the places of a cave only, in the order of the blocks
@@ -241,13 +233,13 @@ func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome fun
 		}
 	}
 	for i := range 256 {
-		m.cover(cx, cz, i, blocks, height, caves, biome)
+		m.cover(cx, cz, i, blocks, biomes, height, caves)
 	}
 }
 
 // cover looks at one column from above for dirt that a cave has uncovered from the top of the ground. Ground and water count as they were
 // before the surface was painted: ground goes on through fluids, and the water that a swamp has instead of grass is ground.
-func (m *Maker) cover(cx, cz int32, column int, blocks []uint16, height *[256]int32, caves *mask, biome func(x, y, z int32) (uint16, int32)) {
+func (m *Maker) cover(cx, cz int32, column int, blocks, biomes []uint16, height *[256]int32, caves *mask) {
 	d := m.d
 	above, water, fresh := 0, int32(none), false
 	for i := len(blocks) - 256 + column; i >= 0; i -= 256 {
@@ -272,7 +264,7 @@ func (m *Maker) cover(cx, cz int32, column int, blocks []uint16, height *[256]in
 			for k := i - 256; k >= 0 && d.solid(m.before[k]); k -= 256 {
 				below++
 			}
-			if s, ok := m.painter.top(cx, cz, int32(column&15), d.Bottom+int32(i>>8), int32(column>>4), below, water, height, &m.level, biome); ok {
+			if s, ok := m.painter.top(cx, cz, int32(column&15), d.Bottom+int32(i>>8), int32(column>>4), below, water, biomes, height, &m.level); ok {
 				blocks[i] = s
 			}
 		}

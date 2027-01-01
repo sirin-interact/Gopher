@@ -26,7 +26,8 @@ type painter struct {
 	veins        []veinMap
 	band         int32
 	hasBand      bool
-	ask          func(x, y, z int32) (biome uint16, until int32)
+	biomes       []uint16     // of the blocks of the chunk by y, z and x
+	floor        int32        // no rule asks for a biome below
 	dice         random.Place // the stream of the place that a rule asks for now
 	here         uint16       // the biome from known to knownTo
 	known        int32
@@ -104,26 +105,43 @@ func (m *veinMap) at(p *painter) (d float32, low int32) {
 	if at < 0 {
 		return 0, p.w.Bottom + cell*m.blocks.Y
 	}
-	return m.values[at+m.inside+y-cell*m.blocks.Y], p.y
+	values := m.values[at+m.inside:][:m.blocks.Y]
+	i := y - cell*m.blocks.Y
+	if d = values[i]; d > 0 {
+		return d, p.y
+	}
+	for i > 0 && values[i-1] <= 0 {
+		i--
+	}
+	return 0, p.w.Bottom + cell*m.blocks.Y + i
 }
 
+// biome returns the biome here, and remembers how far down it goes.
 func (p *painter) biome() uint16 {
 	if p.y < p.known || p.y > p.knownTo {
-		p.here, p.known = p.ask(p.x, p.y, p.z)
-		p.knownTo = p.y
+		i := (p.y-p.w.Bottom)<<8 | p.z&15<<4 | p.x&15
+		p.here, p.known, p.knownTo = p.biomes[i], p.y, p.y
+		for p.known > p.floor && p.biomes[i-256] == p.here {
+			i -= 256
+			p.known--
+		}
 	}
 	p.only(p.known)
 	return p.here
 }
 
-// column goes to a column of the chunk. height is the first air above each.
-func (p *painter) column(cx, cz, x, z int32, height *[256]int32) {
+// column goes to a column of the chunk. height is the first air above each, and level the preliminary surface.
+func (p *painter) column(cx, cz, x, z int32, height, level *[256]int32) {
 	p.x, p.z = cx<<4+x, cz<<4+z
 	h := func(x, z int32) int32 { return height[min(max(z, 0), 15)<<4|min(max(x, 0), 15)] }
 	p.steep = h(x, z+1) >= h(x, z-1)+4 || h(x-1, z) >= h(x+1, z)+4
 	d := float64(p.surface.Get(float64(p.x), 0, float64(p.z)))
 	p.dice = p.columns.Place(p.x, 0, p.z)
 	p.depth = int32(float64(d*2.75) + 3 + float64(p.dice.Double()*0.25))
+	p.level = level[z<<4|x] + p.depth - 8
+	if p.floor = p.w.Bottom; !p.sides[0].asks {
+		p.floor = max(p.floor, p.level)
+	}
 	p.secondary = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z))
 	clear(p.slots)
 	p.hasBand = false
@@ -133,20 +151,19 @@ func (p *painter) column(cx, cz, x, z int32, height *[256]int32) {
 	}
 }
 
-// paint lays the surface of a chunk. blocks holds stone, fluids and air by y, z and x. height grows where pillars do. biome returns the biome
-// of a block and down to where it is the same.
-func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level *[256]int32, biome func(x, y, z int32) (uint16, int32)) {
+// paint lays the surface of a chunk. blocks holds stone, fluids and air by y, z and x. height grows where pillars do. biomes holds
+// those of the blocks in the same order, and may go on above them.
+func (p *painter) paint(cx, cz int32, blocks, biomes []uint16, height, level *[256]int32) {
 	w := p.w
-	p.ask = biome
+	p.biomes = biomes
 	for x := range int32(16) {
 		for z := range int32(16) {
 			i := z<<4 | x
-			top, _ := biome(cx<<4+x, height[i], cz<<4+z)
+			top := biomes[min((height[i]-w.Bottom)<<8, int32(len(biomes))-256)|i]
 			if top == p.badlands.biome {
 				p.badlands.raise(p, cx<<4+x, cz<<4+z, i, blocks, height)
 			}
-			p.column(cx, cz, x, z, height)
-			p.level = level[i] + p.depth - 8
+			p.column(cx, cz, x, z, height, level)
 			above, water := int32(0), int32(none) // ground counts on through fluids, but not through air
 			for y := height[i] - 1; y >= w.Bottom; y-- {
 				switch b := blocks[(y-w.Bottom)<<8|i]; {
@@ -169,7 +186,7 @@ func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level
 				}
 				for y >= last {
 					p.y, p.above, p.below, p.water, p.until = y, first-y+1, y-end+1, water, last
-					s, ok := p.first.at(p)
+					s, ok := p.answer()
 					if !ok {
 						y = p.until - 1
 						continue
@@ -188,12 +205,11 @@ func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level
 }
 
 // top returns what the rules make of a block that has nothing on it but water.
-func (p *painter) top(cx, cz, x, y, z, below, water int32, height *[256]int32, level *[256]int32, biome func(x, y, z int32) (uint16, int32)) (uint16, bool) {
-	p.ask = biome
-	p.column(cx, cz, x, z, height)
-	p.level = level[z<<4|x] + p.depth - 8
+func (p *painter) top(cx, cz, x, y, z, below, water int32, biomes []uint16, height, level *[256]int32) (uint16, bool) {
+	p.biomes = biomes
+	p.column(cx, cz, x, z, height, level)
 	p.y, p.above, p.below, p.water, p.until = y, 1, below, water, y
-	return p.first.at(p)
+	return p.answer()
 }
 
 // bands are the layers of clay in the badlands.

@@ -28,7 +28,8 @@ type condition interface{ holds(p *painter) bool }
 type Rules struct {
 	w                    *World
 	first                rule
-	slots                int // conditions that are the same for a whole column
+	sides                [2]trees // first, made smaller for the ground below and above the preliminary surface
+	slots                int      // conditions that are the same for a whole column
 	veins                []*vein
 	stone, bedrock, dirt uint16
 	columns              random.Places
@@ -78,8 +79,11 @@ func (w *World) rules(biomes []string) (*Rules, error) {
 		return nil, err
 	}
 	read := &reader{r, map[string]rule{}, map[string]condition{}, map[string]bool{}}
-	r.first, err = read.rule(w.material)
-	return r, err
+	if r.first, err = read.rule(w.material); err != nil {
+		return nil, err
+	}
+	r.grow()
+	return r, nil
 }
 
 // refer reads a file once.
