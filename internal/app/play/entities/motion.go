@@ -42,9 +42,10 @@ type worker struct {
 
 	around, close []flock // players near the region and the chunk where beings appear
 
-	turns  int32    // of the beings of the chunk at hand that look for a way
+	day    uint64   // the tick in which it worked the last time
+	turns  int32    // of the beings at hand, a chunk or a part of a full one, that look for a way
 	toll   int32    // places that the last one of them looked at
-	looked int      // paths.Looked when the chunk began
+	looked int      // paths.Looked when they began
 	_      [64]byte // keeps the workers out of each other's cache lines
 }
 
@@ -81,28 +82,60 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		if len(list) == 0 || !m.s.active(r, p) {
 			continue
 		}
-		w.turns, w.looked = max(m.s.turns, queue(list)), w.paths.Looked
-		for _, e := range list {
-			if r.ages != nil && e.Age >= r.ages[e.Type] {
-				dst = append(dst, removeLater(e.ID, Despawned))
-				continue
-			}
-			before := len(dst)
-			if a, ok := e.Logic.(actor); ok && !e.Still {
-				dst = a.act(w, e, dst)
-				// Neither metadata field is set on most living beings.
-				fields := &m.s.known
-				if int(fields.arrows) < len(e.Meta) && e.Meta[fields.arrows] != nil ||
-					int(fields.stingers) < len(e.Meta) && e.Meta[fields.stingers] != nil {
-					if l := LivingOf(e); l != nil && !l.Dead() {
-						dst = m.s.pluckLater(r, e, l, dst)
-					}
+		for from := 0; from < len(list); from += partSize {
+			dst = m.part(w, r, list, from, dst)
+		}
+	}
+	return dst
+}
+
+// partSize is how many beings of a chunk one worker moves at a time when the chunk is so full that several share it. Each
+// part looks for ways on its own account, as if it were a chunk, so that it comes out the same whether the chunk was
+// shared or not. What all beings together may look at in a tick still limits a crowd.
+const partSize = 32
+
+func partsOf(beings int) int { return (beings + partSize - 1) / partSize }
+
+// Parts lets the workers share a chunk with a crowd in it, as a farm has.
+func (m motion) Parts(_ *tick.Tick, k tick.RegionKey, p geom.ChunkPos) int {
+	return partsOf(len(m.s.rooms[k.Dim].ents.InChunk(p)))
+}
+
+func (m motion) ComputePart(_ *tick.Tick, n int, k tick.RegionKey, p geom.ChunkPos, part int, dst []tick.Intent) []tick.Intent {
+	w, r := &m.s.workers[n], m.s.rooms[k.Dim]
+	list := r.ents.InChunk(p)
+	if part*partSize >= len(list) || !m.s.active(r, p) {
+		return dst
+	}
+	w.enter(m.s, r)
+	w.gather(k)
+	return m.part(w, r, list, part*partSize, dst)
+}
+
+// part moves the beings of a chunk from one of them on that belong to the same part.
+func (m motion) part(w *worker, r *room, list []*entity.Entity, from int, dst []tick.Intent) []tick.Intent {
+	some := list[from:min(from+partSize, len(list))]
+	w.turns, w.looked = max(m.s.turns, queue(some)), w.paths.Looked
+	for _, e := range some {
+		if r.ages != nil && e.Age >= r.ages[e.Type] {
+			dst = append(dst, removeLater(e.ID, Despawned))
+			continue
+		}
+		before := len(dst)
+		if a, ok := e.Logic.(actor); ok && !e.Still {
+			dst = a.act(w, e, dst)
+			// Neither metadata field is set on most living beings.
+			fields := &m.s.known
+			if int(fields.arrows) < len(e.Meta) && e.Meta[fields.arrows] != nil ||
+				int(fields.stingers) < len(e.Meta) && e.Meta[fields.stingers] != nil {
+				if l := LivingOf(e); l != nil && !l.Dead() {
+					dst = m.s.pluckLater(r, e, l, dst)
 				}
 			}
-			// Those that move get older with it, and players in their own turn.
-			if (before == len(dst) || dst[before].Kind != tick.MoveEntity) && !isPlayer(e) {
-				e.Age++
-			}
+		}
+		// Those that move get older with it, and players in their own turn.
+		if (before == len(dst) || dst[before].Kind != tick.MoveEntity) && !isPlayer(e) {
+			e.Age++
 		}
 	}
 	return dst
@@ -135,6 +168,10 @@ func (w *worker) enter(s *Entities, r *room) {
 	if w.space == nil {
 		w.s, w.space, w.paths = s, s.shapes.Space(r.Blocks), s.terrain.Finder(r.Blocks, r.Dim.MinY)
 	}
+	if w.day != s.clock {
+		w.day = s.clock
+		w.paths.Forget() // or it would hold on to chunks that are gone
+	}
 	w.room, w.space.Blocks, w.space.Beings, w.paths.Blocks, w.paths.Lowest, w.every = r, r.Blocks, r.ents, r.Blocks, r.Dim.MinY, true
 	w.space.Border = &r.ends
 }
@@ -161,6 +198,7 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 		return false
 	}
 	s.settle(e)
+	s.rooms[l.Index].ents.Stir() // it has moved, and nobody has told the store where to
 	return true
 }
 

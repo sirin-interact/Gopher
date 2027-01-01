@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -887,4 +888,48 @@ func TestExplosionsCountTheAirToo(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Explosions remember how much they see of a box, and look again as soon as a block has changed, however it did.
+func TestExplosionsSeeWhatIsThere(t *testing.T) {
+	s := newScene(t).floor()
+	r := rand.New(rand.NewPCG(8, 9))
+	from := []geom.Vec3{{X: 0.5, Y: 1.5, Z: 0.5}, {X: 2.25, Y: 1.0625, Z: -1.5}, {X: -3.5, Y: 2.5, Z: 0.5}}
+	var boxes []geom.AABB
+	for range 12 {
+		at := geom.Vec3{X: math.Round(r.Float64()*40-20) / 4, Y: 1 + math.Round(r.Float64()*8)/4, Z: math.Round(r.Float64()*40-20) / 4}
+		w, h := []float64{0.49, 0.3, 0.125}[r.IntN(3)], []float64{0.98, 1.8, 0.25}[r.IntN(3)]
+		boxes = append(boxes, geom.AABB{Min: geom.Vec3{X: at.X - w, Y: at.Y, Z: at.Z - w}, Max: geom.Vec3{X: at.X + w, Y: at.Y + h, Z: at.Z + w}})
+	}
+	shares := map[float64]int{}
+	remembered := 0
+	for round := range 300 {
+		for range 40 {
+			f, b := from[r.IntN(len(from))], boxes[r.IntN(len(boxes))]
+			if _, ok := s.l.views.seen[vantage{f, b}]; ok && s.l.views.edits == s.l.world.Edits() {
+				remembered++
+			}
+			got, want := s.l.exposure(f, b), s.l.uncovered(f, b)
+			if got != want {
+				t.Fatalf("round %d: an explosion at %v sees %v of %v, a fresh look %v", round, f, got, b, want)
+			}
+			shares[got]++
+		}
+		p := p3(r.Int32N(9)-4, 1+r.Int32N(3), r.Int32N(9)-4)
+		wall := []string{"stone", "air", "oak_slab", "air", "oak_fence"}[r.IntN(5)]
+		switch round % 3 {
+		case 0:
+			s.put(p, wall)
+		case 1:
+			s.raw(p, wall) // as a plugin does it, past everything that blocks do
+		case 2:
+			s.l.set(p, s.state(wall), 0)
+		}
+	}
+	if len(shares) < 6 || remembered < 1000 {
+		t.Errorf("%d different shares were seen, %d looks were remembered: that is no good test", len(shares), remembered)
+	}
+	if len(s.l.views.seen) > mostViews {
+		t.Errorf("%d views are remembered, more than %d", len(s.l.views.seen), mostViews)
+	}
 }

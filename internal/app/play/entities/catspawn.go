@@ -12,6 +12,7 @@ const (
 	catsFar    = 32
 	catsReach  = 2 // sections from a village
 	catsSide   = 48
+	catsHut    = 16 // how far from each other those of huts are, at least
 	catsUp     = 8
 	catsBeds   = 5 // claimed ones around them, at least
 	catsAtMost = 5 // others around them that keep them away
@@ -35,15 +36,17 @@ func (s *Entities) catsCome(r *room) {
 	}
 	low := at.Corner()
 	here := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
-	others := 0
-	r.ents.InBox(entity.Grow(here, catsSide, catsUp, catsSide), func(e *entity.Entity) bool {
-		if e.Type == kind {
-			others++
-		}
-		return true
-	})
+	others := func(side float64) (count int) {
+		r.ents.InBox(entity.Grow(here, side, catsUp, side), func(e *entity.Entity) bool {
+			if e.Type == kind {
+				count++
+			}
+			return true
+		})
+		return count
+	}
 	village := r.places.Village(at, catsReach) && r.places.Count(at, catsSide, s.claimed[homeClaim], true) >= catsBeds
-	if village && others < catsAtMost || others == 0 && s.within(r.Level, at, s.data.TagsOf(structures)[catsHuts]) {
+	if village && others(catsSide) < catsAtMost || others(catsHut) == 0 && s.within(r.Level, at, s.data.TagsOf(structures)[catsHuts]) {
 		s.Spawn(r.Level, kind, spot, Naturally)
 	}
 }

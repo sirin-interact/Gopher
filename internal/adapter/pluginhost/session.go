@@ -20,8 +20,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/shm"
 )
 
-// doorPatience is how long the other side may leave hundreds of doorbell bytes unread.
-const doorPatience = 3 * time.Second
+const (
+	doorPatience = 3 * time.Second // for the other side, which leaves hundreds of doorbell bytes unread
+	lastMoment   = time.Second     // for a host that has closed its connections, to end by itself and say why
+)
 
 var (
 	// ErrLost is wrapped by every error that means the plugin host is gone.
@@ -29,6 +31,7 @@ var (
 
 	errStopped = fmt.Errorf("%w: stopped", ErrLost)
 	errKilled  = fmt.Errorf("%w: killed on request", ErrLost)
+	errHungUp  = errors.New("connection closed")
 	bell       = []byte{1}
 )
 
@@ -42,7 +45,7 @@ func hungUp(err error) error {
 	if errors.As(err, &op) {
 		err = op.Err
 	}
-	return fmt.Errorf("%w: connection closed: %w", ErrLost, err)
+	return fmt.Errorf("%w: %w: %w", ErrLost, errHungUp, err)
 }
 
 // session is one run of the plugin host, from the handshake to its end.
@@ -169,6 +172,12 @@ func (s *session) report(err error) {
 func (s *session) kill() bool {
 	if s.child == nil {
 		return true
+	}
+	if errors.Is(s.err(), errHungUp) {
+		select {
+		case <-s.child.Done():
+		case <-time.After(lastMoment):
+		}
 	}
 	err := s.child.Kill()
 	if err != nil {

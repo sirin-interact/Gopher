@@ -1011,7 +1011,7 @@ func TestHorsesIdle(t *testing.T) {
 				}
 				return seen&steedGrazes != 0 && seen&steedRears != 0
 			}
-			b.until(name+" grazes and rears", 6000, look)
+			b.until(name+" grazes and rears", 24000, look) // one of them rears about every 800 ticks
 			b.blocks.Fill(-12, 63, -12, 12, 63, 12, "stone")
 			for _, e := range all {
 				b.SetGrowth(e, -childhood)
@@ -2479,7 +2479,14 @@ func TestWhereMountsAppear(t *testing.T) {
 			equal(t, name+" on grass and on sand", [2]bool{fits(name, 8, 64), fits(name, 24, 64)}, [2]bool{true, false})
 		}
 		equal(t, "camels on grass and on sand", [2]bool{fits("camel", 8, 64), fits("camel", 24, 64)}, [2]bool{false, true})
-		equal(t, "striders in lava, below and on land", [3]bool{fits("strider", 40, 63), fits("strider", 40, 61), fits("strider", 8, 64)}, [3]bool{true, false, false})
+		equal(t, "striders in lava, below and on land", [3]bool{fits("strider", 40, 63), fits("strider", 40, 61), fits("strider", 8, 64)}, [3]bool{true, true, false})
+		b.blocks.Fill(38, 65, 6, 42, 65, 10, "stone")
+		equal(t, "striders in lava with one block of air below a roof", fits("strider", 40, 61), true)
+		b.blocks.Fill(38, 64, 6, 42, 64, 10, "stone")
+		equal(t, "striders in lava below stone", [2]bool{fits("strider", 40, 63), fits("strider", 40, 61)}, [2]bool{false, false})
+		b.blocks.Fill(38, 64, 6, 42, 65, 10, "air")
+		b.blocks.Fill(38, 62, 6, 42, 62, 10, "glass_pane")
+		equal(t, "striders in lava above and below panes", [2]bool{fits("strider", 40, 63), fits("strider", 40, 60)}, [2]bool{true, false})
 		equal(t, "zombie horses by day", fits("zombie_horse", 8, 64), false)
 		for name, k := range map[string]bool{"mule": true, "skeleton_horse": true, "trader_llama": true, "camel_husk": true, "horse": false, "zombie_horse": false, "strider": false} {
 			equal(t, name+" lurks", b.kinds[b.Types.ID(key.MC(name))].lurks, k)

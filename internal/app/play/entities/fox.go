@@ -106,11 +106,18 @@ func newFox(f *petFinds) *species {
 
 func foxOf(m *Mob) *Fox { return m.Nature.(*Fox) }
 
-// unhurtBy reports whether a bush does not harm a type, which may appear in it then. Versions before 26.2 have no tags for that.
+// unhurtBy reports whether a bush, powder snow or a wither rose does not harm a type, which may appear in it then. Versions before 26.2
+// have no tags for that.
 func (s *Entities) unhurtBy(kind, block registry.ID) bool {
-	info := &s.data.Entities[kind]
-	if safe, ok := s.data.TagsOf(blocks)[info.Key+"_immune_to"]; ok {
-		return contains(safe, block)
+	info, tags := &s.data.Entities[kind], s.data.TagsOf(blocks)
+	if _, ok := tags["minecraft:default_immune_to"]; ok {
+		return contains(tags[info.Key+"_immune_to"], block)
+	}
+	switch s.touches[block].kind {
+	case snow:
+		return s.warmed[kind]
+	case wilts:
+		return info.Class == "WitherSkeleton"
 	}
 	return info.Class == "Fox"
 }

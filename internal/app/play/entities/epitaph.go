@@ -44,14 +44,8 @@ func (s *Entities) clutches(b world.Blocks, l *Living, at geom.Vec3, wet bool) {
 	}
 	p := blockAt(at)
 	state, _ := b.Get(p)
-	switch t := &s.touches[s.data.States[state].Block]; {
-	case t.kind == hold:
+	if s.touches[s.data.States[state].Block].kind == hold || s.goesOn(b, p, state) {
 		l.clung = cling{p, true}
-	case t.lid:
-		below, _ := b.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
-		if s.property(state, "open") == "true" && s.data.BlockOf(below).Class == "LadderBlock" && s.property(below, "facing") == s.property(state, "facing") {
-			l.clung = cling{p, true}
-		}
 	}
 }
 

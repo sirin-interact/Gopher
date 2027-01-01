@@ -280,7 +280,7 @@ func (s *Entities) Hatch(l *tick.Level, costs *price, st item.Stack, at geom.Vec
 	if !s.bring(costs, e, l, why) {
 		return nil
 	}
-	if m, ok := e.Logic.(*Mob); ok && (why == Dispensed || why == FromBucket) && alive(e) && m.kind != nil && m.kind.calls > 0 {
+	if m, ok := e.Logic.(*Mob); ok && (why == Hatched || why == Dispensed || why == FromBucket) && alive(e) && m.kind != nil && m.kind.calls > 0 {
 		s.call(e, "ambient")
 	}
 	return e

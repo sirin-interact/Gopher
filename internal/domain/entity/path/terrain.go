@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Kind is what a block means to somebody who walks.
@@ -22,7 +23,8 @@ const (
 	Leaves
 	Rail
 	Sticky
-	Snow // powder
+	Snow   // powder
+	OnSnow // on top of it
 	Water
 	Lava
 	Fire
@@ -38,7 +40,7 @@ type Costs [Kinds]float32
 
 // Plain are the costs of most beings.
 var Plain = Costs{
-	Blocked: -1, Fence: -1, WoodenDoor: -1, IronDoor: -1, Leaves: -1, Sticky: 8, Snow: -1, Water: 8, Lava: -1, Fire: 16, Thorns: -1,
+	Blocked: -1, Fence: -1, WoodenDoor: -1, IronDoor: -1, Leaves: -1, Rail: -1, Sticky: 8, Snow: -1, Water: 8, Lava: -1, Fire: 16, Thorns: -1,
 	NearWater: 8, NearFire: 8, NearThorns: 8,
 }
 
@@ -140,6 +142,20 @@ func (t *Terrain) plain(s registry.State) Kind {
 		return Open
 	}
 	return Blocked
+}
+
+// kindsIn returns the kinds of the states that a section has room for in its palette, or all kinds when it has none.
+func (t *Terrain) kindsIn(blocks world.Packed) (kinds uint32) {
+	switch {
+	case blocks.Bits == 0:
+		return 1 << t.kinds[blocks.Single]
+	case blocks.Palette == nil:
+		return anyKind
+	}
+	for _, s := range blocks.Palette {
+		kinds |= 1 << t.kinds[s]
+	}
+	return kinds
 }
 
 // Kind returns what a state alone means. Whether one can stand somewhere depends on the block below as well.

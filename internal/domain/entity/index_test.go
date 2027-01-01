@@ -421,3 +421,156 @@ func TestWideEntitiesAreForgotten(t *testing.T) {
 func blockBox(px, py, pz float64) geom.AABB {
 	return geom.AABB{Min: geom.Vec3{X: px, Y: py, Z: pz}, Max: geom.Vec3{X: px + 1, Y: py + 1, Z: pz + 1}}
 }
+
+// TestWithinVisitsTheSame compares Within with InBox, entity by entity and in their order, while things come, move and go between
+// the questions as they do in the second half of a tick. Around has to stay right through all of that as well.
+func TestWithinVisitsTheSame(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 8))
+	x := NewIndex("a")
+	random := func() geom.Vec3 {
+		return geom.Vec3{X: r.NormFloat64()*10 - 8, Y: r.Float64() * 4, Z: r.NormFloat64()*10 - 8}
+	}
+	visited := func(search func(geom.AABB, func(*Entity) bool), box geom.AABB, most int) (out []ID) {
+		search(box, func(e *Entity) bool {
+			out = append(out, e.ID)
+			return len(out) < most
+		})
+		return out
+	}
+	var list []*Entity
+	next := ID(1)
+	add := func() {
+		p := random()
+		e := at(next, p.X, p.Y, p.Z, float32(r.IntN(30))/10)
+		next++
+		x.Add(e)
+		list = append(list, e)
+	}
+	remove := func() {
+		i := r.IntN(len(list))
+		x.Remove(list[i].ID, Killed)
+		list = slices.Delete(list, i, i+1)
+	}
+	found, stopped, crowded, stirred := 0, 0, 0, 0
+	for step := range 400 {
+		silent := false // somebody has moved as workers move them, which Around does not see
+		for range 40 * (1 - step%100/60) {
+			add()
+		}
+		if step%100 >= 80 {
+			for range len(list) / 12 {
+				remove()
+			}
+		}
+		for _, e := range list {
+			e.Body.Pos = random()
+			if !x.Shifted(e) {
+				x.Moved(e)
+			}
+		}
+		if step%3 > 0 {
+			x.Arrange()
+		}
+		for ask := range 60 {
+			switch r.IntN(8) { // what hoppers, pistons and beings do between two looks
+			case 0:
+				remove()
+			case 1:
+				add()
+			case 2:
+				e := list[r.IntN(len(list))]
+				if e.Body.Pos = random(); r.IntN(2) == 0 {
+					e.Body.Size = Size{float32(r.IntN(40)) / 10, 1}
+				}
+				x.Moved(e)
+			case 3:
+				e := list[r.IntN(len(list))]
+				e.Body.Pos.X += r.Float64() - 0.5
+				if !x.Shifted(e) {
+					x.Moved(e)
+				}
+			case 4: // what workers do with the beings of their regions: they stay in their chunks, and the store hears of it once
+				for range 1 + r.IntN(30) {
+					e := list[r.IntN(len(list))]
+					was := e.Body.Pos
+					e.Body.Pos.X += r.Float64()*6 - 3
+					e.Body.Pos.Z += r.Float64()*6 - 3
+					if ChunkAt(e.Body.Pos) != ChunkAt(was) {
+						e.Body.Pos = was
+					}
+				}
+				x.Stir()
+				silent = true
+				stirred++
+			}
+			p := random()
+			box := Grow(geom.AABB{Min: p, Max: p}, r.Float64()*6, r.Float64()*2, r.Float64()*6)
+			if ask%20 == 0 {
+				box = Grow(box, 200, 0, 200)
+			}
+			most := 1 << 20
+			if r.IntN(3) == 0 {
+				most = 1 + r.IntN(4)
+			}
+			want := visited(x.InBox, box, most)
+			if got := visited(x.Within, box, most); !slices.Equal(got, want) {
+				t.Fatalf("step %d: Within visits %v in %v, InBox %v", step, got, box, want)
+			}
+			if len(want) == most {
+				stopped++
+			}
+			found += len(want)
+			all := visited(x.InBox, box, 1<<20)
+			slices.Sort(all)
+			near := visited(x.Around, box, 1<<20)
+			if slices.Sort(near); !slices.Equal(near, all) && !silent {
+				t.Fatalf("step %d: Around finds %v in %v, InBox %v", step, near, box, all)
+			}
+		}
+		for c := range x.Chunks() {
+			if len(x.InChunk(c)) >= crowd {
+				crowded++
+			}
+		}
+	}
+	if found < 10000 || stopped < 1000 || crowded < 1000 || stirred < 1000 {
+		t.Errorf("%d entities were found, %d searches were stopped, %d chunks had a crowd and %d times workers moved some: that is no good test", found, stopped, crowded, stirred)
+	}
+	// A visit may look around itself.
+	var inner, outer []ID
+	whole := geom.AABB{Min: geom.Vec3{X: -16, Y: -9, Z: -16}, Max: geom.Vec3{X: 0, Y: 9, Z: 0}}
+	x.Within(whole, func(e *Entity) bool {
+		outer = append(outer, e.ID)
+		if len(outer) == 3 {
+			inner = visited(x.Within, e.Body.Box(), 1<<20)
+		}
+		return true
+	})
+	if want := visited(x.InBox, whole, 1<<20); !slices.Equal(outer, want) || len(inner) == 0 {
+		t.Errorf("with a look around in between Within visits %d entities and %d around one, InBox %d", len(outer), len(inner), len(want))
+	}
+}
+
+// A look into one corner of a full chunk does not take longer with everybody else in it, also after a few have gone.
+func BenchmarkWithin(b *testing.B) {
+	for name, search := range map[string]func(*Index, geom.AABB, func(*Entity) bool){"within": (*Index).Within, "in box": (*Index).InBox} {
+		b.Run(name, func(b *testing.B) {
+			r := rand.New(rand.NewPCG(1, 1))
+			x := NewIndex("a")
+			for i := range 2000 {
+				x.Add(at(ID(i+1), r.Float64()*16, 64, r.Float64()*16, 0.25))
+			}
+			box := geom.AABB{Min: geom.Vec3{X: 3, Y: 64, Z: 3}, Max: geom.Vec3{X: 4, Y: 65, Z: 4}}
+			n := 0
+			visit := func(*Entity) bool { n++; return true }
+			gone := ID(1)
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				if search(x, box, visit); i%8 == 0 && gone < 1500 {
+					x.Remove(gone, Discarded)
+					gone++
+				}
+			}
+		})
+	}
+}

@@ -40,6 +40,7 @@ const (
 	hot     // under the feet
 	honey   // slows down what falls along it
 	bubbles // carry up or down
+	wilts   // whoever appears there would wither
 )
 
 // How much of its way a thing gets on inside of a block. It stops afterwards.
@@ -81,6 +82,8 @@ func (s *Entities) readTouches() {
 			t.gate, t.flat = true, b.Class == "EndPortalBlock"
 		case "MagmaBlock":
 			t.kind, t.damage = hot, 1
+		case "WitherRoseBlock":
+			t.kind = wilts
 		default:
 			if s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)) {
 				t.kind = hold

@@ -704,9 +704,14 @@ func (t *thought) jumpAway(to *entity.Entity, from Scare) bool {
 }
 
 // landing goes down by whole blocks from a place to the first ground, and returns false when that is wet or the being has no room there.
-// It may end up a bit above the ground.
+// It may end up a bit above the ground. From 26.3 on a place outside of the border becomes the closest one inside, and later the body has to
+// fit in as well.
 func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
-	d, p := s.data, blockAt(at)
+	d := s.data
+	if d.Version.Data >= version263 {
+		at = r.ends.Nearest(at)
+	}
+	p := blockAt(at)
 	above := at.Y - math.Floor(at.Y)
 	ground, named := d.TagsOf(blocks)[landable]
 	for p.Y = min(p.Y-1, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
@@ -720,7 +725,7 @@ func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.
 		}
 		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1 + above, Z: at.Z}
 		box := size.At(spot)
-		return spot, d.Fluids[info.Fluid].Amount == 0 && sp.Free(box, entity.Stance{}) && !s.flooded(sp, box)
+		return spot, d.Fluids[info.Fluid].Amount == 0 && sp.Free(box, entity.Stance{}) && !s.flooded(sp, box) && (d.Version.Data <= version263 || !r.ends.Reaches(box))
 	}
 	return at, false
 }

@@ -57,7 +57,7 @@ func endermiteFollows(s *Entities, e *entity.Entity, x *Projectile, victim *enti
 		at = p.Body.Pos
 	}
 	carries(s, e, x, victim)
-	if thrown && p.Body.Pos != at && s.rand.Float64() < endermiteOdds && s.rule(l, "minecraft:spawn_monsters") {
+	if thrown && p.Body.Pos != at && s.rand.Float64() < endermiteOdds && s.rule(l, "minecraft:spawn_mobs") && s.rule(l, "minecraft:spawn_monsters") {
 		s.Spawn(l, s.Types.ID("minecraft:endermite"), at, FromPearl)
 	}
 }
