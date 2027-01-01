@@ -289,7 +289,8 @@ func (l *level) runFalling(e being, f *Falling) {
 	t := l.b.table
 	f.Ticks++
 	l.drag(e)
-	was := e.Body.Pos.Y
+	from := e.Body.Pos
+	was := from.Y
 	if f.Lasts && was < float64(l.Dim.MinY-endOfFall) {
 		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
 		return
@@ -299,6 +300,7 @@ func (l *level) runFalling(e being, f *Falling) {
 		return
 	}
 	at := e.Body.Pos
+	l.b.Through(l.Level, e, from, at)
 	if f.grip = l.feel(e); e.Removed != entity.Alive || e.Body.Pos != at {
 		return
 	}

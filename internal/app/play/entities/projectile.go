@@ -298,6 +298,9 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	if f.noticed { // such as a plate, or a cauldron that puts it out
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 	}
+	if f.strung || w.slants(b.Size, e.Body.Pos, b.Pos) {
+		dst = append(dst, w.flies(e, speed))
+	}
 	dst = x.heats(w, e, &f, dst)
 	x.fades()
 	if x.flight.arrow {

@@ -223,6 +223,9 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		l, id := w.room.Level, e.ID
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
 	}
+	if f.strung {
+		dst = append(dst, w.flies(e, speed))
+	}
 	x.settleDown(w, e)
 	return dst
 }
