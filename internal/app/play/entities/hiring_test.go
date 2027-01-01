@@ -373,3 +373,86 @@ func TestJoblessVillagersAskNobody(t *testing.T) {
 		t.Errorf("%v allocations in a look for work", n)
 	}
 }
+
+// TestThoseOfTheTradeComeFirst puts a composter next to a villager without a job, and has another one further away.
+func TestThoseOfTheTradeComeFirst(t *testing.T) {
+	for _, c := range []struct {
+		name, job string
+		x         float64
+		locked    bool
+		still     bool
+		first     bool // the other one
+	}{
+		{"a farmer", farmer, 14.5, false, false, true}, {"a farmer far away", farmer, 30.5, false, false, false},
+		{"a butcher", "minecraft:butcher", 14.5, false, false, false}, {"a farmer behind walls", farmer, 14.5, true, false, false},
+		{"a farmer without a mind", farmer, 14.5, false, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+				b.followPlaces()
+				if c.locked {
+					b.place(13, 64, 1, 15, 66, 3, "stone")
+					b.place(14, 64, 2, 14, 65, 2, "air")
+				}
+				e, m, x := b.villager(2.5, 2.5)
+				o, n, y := b.villager(c.x, 2.5)
+				b.SetJob(o, b.data.ID(professions, key.Key(c.job)), 1)
+				y.Trader.XP = 5
+				b.still(m)
+				b.still(n)
+				n.Still = c.still
+				b.pass(50)
+				y.search.next[hopeClaim] = o.Age + 1000 // it does not find that itself
+				b.place(3, 64, 2, 3, 64, 2, "composter")
+				b.until("somebody wants it", 300, func() bool { return y.Mind.Hope.Dim != "" || x.Mind.Site.Dim != "" })
+				equal(t, "the other one is first", y.Mind.Hope.Dim != "", c.first)
+				b.pass(100)
+				equal(t, "work for the one without a job", b.jobless(villagerOf(e)), c.first)
+			})
+		})
+	}
+}
+
+// TestHopeIsLeftToTheTrade has a villager on its way to work when a farmer comes along.
+func TestHopeIsLeftToTheTrade(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.followPlaces()
+		at := geom.BlockPos{X: 10, Y: 64, Z: 2}
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "composter")
+		e, m, x := b.villager(2.5, 2.5)
+		b.still(m)
+		b.takes(e, x, hopeClaim, at)
+		o, _, y := b.villager(4.5, 2.5)
+		b.SetJob(o, b.data.ID(professions, farmer), 1)
+		y.Trader.XP = 5
+		b.until("the farmer has it", 100, func() bool { return y.Mind.Hope.Pos == at || y.Mind.Site.Pos == at })
+		equal(t, "hope", x.Mind.Hope, Spot{})
+	})
+}
+
+// TestChanceDecidesWhoGetsWork lets two of the same kind wait for a composter, again and again.
+func TestChanceDecidesWhoGetsWork(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.followPlaces()
+		first := 0
+		for range 40 {
+			e, m, x := b.villager(2.5, 2.5)
+			o, n, y := b.villager(2.5, 4.5)
+			b.still(m)
+			b.still(n)
+			b.pass(50)
+			b.place(3, 64, 3, 3, 64, 3, "composter")
+			b.until("one wants it", 3*claimEvery, func() bool { return !b.jobless(x) || !b.jobless(y) })
+			if !b.jobless(x) {
+				first++
+			}
+			b.place(3, 64, 3, 3, 64, 3, "air")
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+			b.pass(1)
+		}
+		if first < 5 || first > 35 {
+			t.Errorf("the one that came first gets it %d of 40 times", first)
+		}
+	})
+}
