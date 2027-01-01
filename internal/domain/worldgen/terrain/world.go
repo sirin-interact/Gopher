@@ -36,6 +36,9 @@ type World struct {
 	Surface *density.Function    // the height below which the rules of the surface do not hold
 	Climate [6]*density.Function // temperature, vegetation, continents, erosion, depth, ridges
 
+	precise density.Precise // Ground with doubles, or nil for a version that has none. It decides
+	near    float32         // where Ground is not farther from 0 than this
+
 	files    Files
 	palette  Palette
 	legacy   bool
@@ -94,8 +97,17 @@ func Open(seed int64, id string, files Files, palette Palette) (*World, error) {
 			return nil, fmt.Errorf("%s: %s: %w", id, name, err)
 		}
 	}
+	if d, ok := files.(interface{ Doubles() bool }); ok && d.Doubles() {
+		if w.precise, err = w.Builder.Precise(s.Router["final_density"]); err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
+		w.near = nearGround
+	}
 	return w, nil
 }
+
+// nearGround is so much more than what rounding changes in the density of the ground, which is below 1e-6, that the rest is sure.
+const nearGround = 2e-5
 
 // state reads a block state, which is a name or an object with the name and the properties.
 func (w *World) state(data json.RawMessage) (uint16, error) {

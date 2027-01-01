@@ -104,19 +104,22 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 				g.Go(x, y, z)
 				at := (y*g.Y)<<8 | (z*g.Z)<<4 | x*g.X
 				low, high := g.Bounds()
-				if low > 0 {
+				if low > d.near {
 					for j := range g.Y {
 						d.layer(blocks[at+j<<8:], g.X, g.Z, stone)
 					}
 					continue
 				}
-				if high <= 0 && m.isOpen(y*g.Y, g.Y) {
+				if high <= -d.near && m.isOpen(y*g.Y, g.Y) {
 					for j := range g.Y {
 						d.layer(blocks[at+j<<8:], g.X, g.Z, m.open[y*g.Y+j])
 					}
 					continue
 				}
 				values := g.Values()
+				if d.near > 0 {
+					d.settle(values, g, cx<<4+x*g.X, d.Bottom+y*g.Y, cz<<4+z*g.Z)
+				}
 				for i := range g.X {
 					for k := range g.Z {
 						for j, v := range values[:g.Y] {
@@ -133,6 +136,16 @@ func (m *Maker) stone(cx, cz int32, blocks []uint16) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// settle computes those values of the cell at a place again with doubles that are too close to 0 to tell ground from air.
+func (w *World) settle(values []float32, g *density.Blocks, x, y, z int32) {
+	for i, v := range values {
+		if v < w.near && v > -w.near {
+			i := int32(i)
+			values[i] = float32(w.precise(x+i/(g.Y*g.Z), y+i%g.Y, z+i/g.Y%g.Z))
 		}
 	}
 }

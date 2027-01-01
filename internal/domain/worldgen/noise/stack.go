@@ -67,7 +67,10 @@ type layer struct {
 }
 
 // Normal adds up two stacks of octaves, which makes its values about normally distributed.
-type Normal struct{ layers []layer }
+type Normal struct {
+	layers  []layer
+	weights []float64 // the amplitudes of the layers before they were rounded
+}
 
 // NewNormal draws the octaves by their names.
 func NewNormal(r random.Source, p Params) *Normal {
@@ -86,7 +89,9 @@ func NewNormal(r random.Source, p Params) *Normal {
 			continue
 		}
 		name := "octave_" + strconv.Itoa(p.BaseOctave+i)
-		frequency, amplitude := math.Ldexp(1, p.BaseOctave+i), float32(factor*m*math.Ldexp(1, -i))
+		frequency, weight := math.Ldexp(1, p.BaseOctave+i), factor*m*math.Ldexp(1, -i)
+		amplitude := float32(weight)
+		n.weights = append(n.weights, weight, weight)
 		n.layers = append(n.layers, layer{NewPerlin(a.FromHashOf(name)), frequency, amplitude}, layer{NewPerlin(b.FromHashOf(name)), frequency * second, amplitude})
 	}
 	return n
@@ -128,6 +133,7 @@ func NewNetherClimate(r random.Source, p Params) *Normal {
 				frequency *= second
 			}
 			n.layers = append(n.layers, layer{made[i], frequency, float32(float32(m*math.Ldexp(1, -i)/all) * factor)})
+			n.weights = append(n.weights, m*math.Ldexp(1, -i)/all/6/(0.1*(1+1/float64(last-first+1))))
 		}
 	}
 	return n
