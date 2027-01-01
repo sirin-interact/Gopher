@@ -277,6 +277,13 @@ final class Rummage {
         expect("The tick", Bukkit.getCurrentTick(), server.getField("currentTick").get(null));
         Object numbers = Class.forName(CRAFT + "util.CraftMagicNumbers").getField("INSTANCE").get(null);
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
+        if (List.of("1.21.11", "26.1.2", "26.2").contains(Bukkit.getMinecraftVersion())) { // later ones only have CraftItemStack
+            ItemStack apples = new ItemStack(Material.APPLE, 3);
+            Object official = invoke("net.minecraft.world.item.ItemStack", "fromBukkitCopy", apples);
+            for (String way : new String[] {"asBukkitCopy", "asBukkitMirror", "getBukkitStack"}) {
+                expect("The item by " + way, apples, invoke(official, way));
+            }
+        }
         if (List.of("1.21.11", "26.1.2").contains(Bukkit.getMinecraftVersion())) { // later ones read items in another way
             Object saved = invoke("net.minecraft.nbt.TagParser", "parseCompoundFully", "{id:\"minecraft:apple\",count:3,DataVersion:"
                     + Bukkit.getUnsafe().getDataVersion() + "}");
