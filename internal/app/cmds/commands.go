@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
@@ -115,7 +116,8 @@ type Commands struct {
 	bars barShelf
 
 	stopwatches stopwatches
-	aliasRuns   int // since the source typed the line
+	since       time.Time // the server runs
+	aliasRuns   int       // since the source typed the line
 	budget
 	trace    *trace // of the line that runs, nil for nearly all
 	body     body   // of the command that has just begun
@@ -132,7 +134,7 @@ type Commands struct {
 
 // New registers every command whose parts are there.
 func New(env Env) *Commands {
-	c := &Commands{env: env, root: command.Root(), spaced: command.Root(), storages: storages{}, files: map[string][]key.Key{}, kinds: make([]string, len(env.Data.Entities))}
+	c := &Commands{env: env, root: command.Root(), spaced: command.Root(), storages: storages{}, files: map[string][]key.Key{}, kinds: make([]string, len(env.Data.Entities)), since: time.Now()}
 	c.root.Spaced = c.spaced
 	if env.Bars == nil && env.Display != nil {
 		c.env.Bars = barsOf{c}

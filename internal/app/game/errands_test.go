@@ -101,6 +101,16 @@ func TestStopwatchesRunOn(t *testing.T) {
 	if saved, _ := d.saved("minecraft:stopwatches").Compound("stopwatches"); !saved.Has("test:run") {
 		t.Fatalf("the file has %v", d.saved("minecraft:stopwatches"))
 	}
+	ran := func() int64 {
+		saved, _ := d.saved("minecraft:stopwatches").Compound("stopwatches")
+		n, _ := saved.Int64("test:run")
+		return n
+	}
+	before := ran()
+	start(t, d, nil).stop(server.ExitOK) // nobody asks for it meanwhile
+	if after := ran(); after <= before {
+		t.Errorf("the stopwatch stands at %d and then at %d", before, after)
+	}
 	r = start(t, d, nil)
 	if said := r.run("stopwatch create test:run"); !strings.Contains(said, "already_exists") && !strings.Contains(said, "already exists") {
 		t.Errorf("the stopwatch is gone: %s", said)
