@@ -24,6 +24,9 @@ func (w *Writer) Tags(data *registry.Data, tags map[key.Key]map[key.Key][]regist
 		for _, tag := range slices.Sorted(maps.Keys(tags[name])) {
 			put(tag)
 			ids := tags[name][tag]
+			if listed := data.InOrder(name, tag); len(listed) == len(ids) {
+				ids = listed
+			}
 			w.VarInt(int32(len(ids)))
 			for _, id := range ids {
 				w.VarInt(int32(id))
