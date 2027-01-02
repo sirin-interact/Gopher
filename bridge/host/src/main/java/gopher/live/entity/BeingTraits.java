@@ -141,6 +141,9 @@ public final class BeingTraits {
         }
 
         public static boolean isAlliedTo(HostEntity self, Entity other) {
+            if (self.allies().values().stream().anyMatch(rule -> rule.test(other))) {
+                return true;
+            }
             Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntityTeam(self);
             return team != null && team.equals(Bukkit.getScoreboardManager().getMainScoreboard().getEntityTeam(other));
         }

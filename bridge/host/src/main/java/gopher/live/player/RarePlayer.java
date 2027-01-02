@@ -22,6 +22,7 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EnderPearl;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
@@ -75,6 +76,14 @@ public final class RarePlayer {
     /** The API says that players never have any. */
     public static float getUpwardsMovement(HostEntity self) {
         return 0;
+    }
+
+    public static boolean canCriticalAttack(HostEntity self, Entity target) {
+        return self.did("crits", target.getEntityId());
+    }
+
+    public static void resetFlyingTicks(HostEntity self) {
+        self.order("lands", Compound.EMPTY);
     }
 
     public static FishHook getFishHook(HostEntity self) {

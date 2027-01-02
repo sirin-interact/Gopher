@@ -314,6 +314,7 @@ type API struct {
 	discarded    []sectionKey     // the lowest sections of chunks that leave without being saved
 	era          int              // counts the plugin hosts
 	rights       map[string]string
+	farewells    farewells
 	chores       chores
 	readings     map[int64]rereading
 	search       *Search // of which plugins are hearing

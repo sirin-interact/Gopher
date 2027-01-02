@@ -454,6 +454,12 @@ func TestFloatingEndsTheSession(t *testing.T) {
 	if c.Gone() {
 		t.Errorf("somebody who died in the air is kicked: %q", c.ended())
 	}
+	r, c = start(func(*rig) {})
+	float(r, c, longestFloat-2)
+	c.Lands() // as plugins do
+	if float(r, c, longestFloat-2); c.Gone() {
+		t.Error("the time has not begun again")
+	}
 	r, c = start(func(r *rig) { r.game.floats = true })
 	if float(r, c, 100); c.Gone() {
 		t.Error("somebody who can fly was kicked")

@@ -224,15 +224,20 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	if x.runs && x.strong {
 		x.push++
 	}
-	set := &s.roomOf(p.Entity).set
-	x.crit = !set.NoCrits && x.strong && !x.runs && p.Fallen > 0 && !p.Body.OnGround && p.Vehicle == 0 && p.fluids.Water <= 0 && !p.Abilities.Flying &&
-		p.Effect(s.known.blindness) == 0 && LivingOf(e) != nil
+	x.crit = x.strong && s.CanCrit(p, e)
 	if x.src.Critical = x.crit; x.crit {
 		x.damage *= critical
 	}
 	x.damage += extra * x.force
 	x.magic = extra*x.force > 0
 	return x
+}
+
+// CanCrit reports whether a blow on somebody would be a critical one, if it is strong enough.
+func (s *Entities) CanCrit(p *Player, e *entity.Entity) bool {
+	set := &s.roomOf(p.Entity).set
+	return !set.NoCrits && !p.Flag(s.known.flags, flagSprinting) && p.Fallen > 0 && !p.Body.OnGround && p.Vehicle == 0 && p.fluids.Water <= 0 &&
+		!p.Abilities.Flying && p.Effect(s.known.blindness) == 0 && LivingOf(e) != nil
 }
 
 // smashing reports whether somebody hits with a mace who has fallen far enough for a smash.
