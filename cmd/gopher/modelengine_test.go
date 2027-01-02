@@ -53,8 +53,18 @@ func testModelEngine(t *testing.T, version string) {
 	alice.until("custom wand", func() bool { return alice.carries("minecraft:paper") == 2 })
 	r.command("op Alice")
 	r.says("Made Alice a server operator")
+	r.command("fill -6 99 -6 6 99 6 minecraft:stone")
+	r.command("tp Alice 0.5 100 2.5 180 0")
+	alice.until("on the platform", func() bool { return alice.feet() == (geom.BlockPos{Y: 100, Z: 2}) })
 	alice.runs("meg summon internal_fire pig")
 	checkTrackedModel(r, alice)
+
+	// Clicking the client-only hitbox must reach the server's pig.
+	hitbox := alice.sees("minecraft:interaction")
+	alice.must("use the hitbox", alice.Meet(hitbox.ID))
+	alice.must("hit the model", alice.Attack(hitbox.ID))
+	alice.runs("data get entity @e[type=pig,limit=1] Health")
+	alice.hears("9.0f")
 	r.stop()
 
 	// Restore the saved pig without another summon. The plugin sets its

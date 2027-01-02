@@ -26,6 +26,27 @@ public final class Clicks {
         return PlayerUseUnknownEntityEvent.getHandlerList().getRegisteredListeners().length > 0;
     }
 
+    /** A model engine can route a hit on a display to the entity behind it. The
+     * codec accepts the original packet class, with the target chosen by the plugin. */
+    static Object relayed(Object packet) {
+        Class<?> wrapper = packet.getClass();
+        if (wrapper.getClassLoader() == INTERACT.getClassLoader() || !Official.hasMethod(wrapper, "getRelayedId", 0)
+                || !Official.hasMethod(wrapper, "getOriginal", 0)) {
+            return packet;
+        }
+        Object original = call(packet, "getOriginal");
+        if (ATTACK != null && ATTACK.isInstance(original)) {
+            return Official.create(ATTACK, call(packet, "getRelayedId"));
+        }
+        if (!INTERACT.isInstance(original)) {
+            return packet;
+        }
+        Object id = call(packet, "getRelayedId");
+        Object secondary = Official.get(original, "usingSecondaryAction");
+        return ATTACK == null ? Official.create(INTERACT, id, secondary, Official.get(original, "action"))
+                : Official.create(INTERACT, id, Official.get(original, "hand"), Official.get(original, "location"), secondary);
+    }
+
     static void look(PlayerConnection connection, Object packet) {
         boolean separate = ATTACK != null && ATTACK.isInstance(packet);
         if (!separate && !INTERACT.isInstance(packet) || connection.player() == null || !areWanted()) {

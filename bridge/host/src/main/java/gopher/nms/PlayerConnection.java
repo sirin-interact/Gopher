@@ -252,6 +252,9 @@ final class PlayerConnection implements PlayerChannel.Wire {
     /** What the client sent has reached the end of the pipeline. */
     void received(Object packet) {
         Protocols.Phase phase = inbound;
+        if (phase == connections.protocols().play) {
+            packet = Clicks.relayed(packet);
+        }
         if (Menus.takes(player, packet)) {
             return;
         }
