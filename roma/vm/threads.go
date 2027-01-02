@@ -20,7 +20,8 @@ type threads struct {
 	sync.Mutex
 	all    []*Thread // by Number, with holes
 	stacks map[uint32][]uint32
-	next   uint32 // where the next new stack begins
+	cold   map[uint32][]uint32 // the same, without memory
+	next   uint32              // where the next new stack begins
 
 	world   sync.Mutex    // held by who lets the world stand still
 	arrived chan struct{} // somebody has stopped running
@@ -33,14 +34,20 @@ func (vm *VM) NewThread(stack uint32) (*Thread, error) {
 	h.Lock()
 	defer h.Unlock()
 	if h.going == nil {
-		h.stacks, h.next, h.all = map[uint32][]uint32{}, stacksAt, []*Thread{nil}
+		h.stacks, h.cold, h.next, h.all = map[uint32][]uint32{}, map[uint32][]uint32{}, stacksAt, []*Thread{nil}
 		h.arrived, h.going = make(chan struct{}, 1), sync.NewCond(&h.Mutex)
 	}
-	stack = (max(stack, 4*unit) + unit - 1) &^ (unit - 1)
+	stack = (max(stack, 2*unit) + unit - 1) &^ (unit - 1)
 	var base uint32
 	if l := h.stacks[stack]; len(l) > 0 {
 		base = l[len(l)-1]
 		h.stacks[stack] = l[:len(l)-1]
+	} else if l := h.cold[stack]; len(l) > 0 {
+		base = l[len(l)-1]
+		if err := vm.Space.Commit(base, stack); err != nil {
+			return nil, err
+		}
+		h.cold[stack] = l[:len(l)-1]
 	} else {
 		if stack > nativeAt-h.next {
 			return nil, fmt.Errorf("no room for the stack of another thread, there are %d", len(h.all)-1)
@@ -80,14 +87,25 @@ func (vm *VM) NewThread(stack uint32) (*Thread, error) {
 // Enter is called by the goroutine of a thread before it touches anything of the VM.
 func (t *Thread) Enter() { t.back() }
 
+// warmStacks is how many stacks of a size keep their memory when their threads have ended.
+const warmStacks = 16
+
 // End gives back what the thread has. It must not run any more.
 func (t *Thread) End() {
 	t.VM.Heap.Flush(t.Cache)
 	t.leaveWorld()
 	h := &t.VM.threads
+	still := h.world.TryLock() // otherwise somebody may just be reading this stack
+	if still {
+		defer h.world.Unlock()
+	}
 	h.Lock()
 	h.all[t.Number] = nil
-	h.stacks[t.stack] = append(h.stacks[t.stack], t.tp)
+	if still && len(h.stacks[t.stack]) >= warmStacks && t.VM.Space.Decommit(t.tp, t.stack) == nil {
+		h.cold[t.stack] = append(h.cold[t.stack], t.tp)
+	} else {
+		h.stacks[t.stack] = append(h.stacks[t.stack], t.tp)
+	}
 	h.Unlock()
 }
 

@@ -297,6 +297,8 @@ func (j *jit) hostFuncs() []hostFunc {
 	}}
 	l[hostMultiArray] = hostFunc{"arrays", "iiii", "i", func(_ context.Context, _ api.Module, s []uint64) {
 		t, n, at := enter(s[0]), uint32(s[2]), uint32(s[3])
+		t.sp = at + n*8 // the sizes are needed until the end
+		t.frames[len(t.frames)-1].SP = t.sp
 		for k := range n {
 			if x := int32(*vm.slot(at + k*8)); x < 0 {
 				t.Throw("java/lang/NegativeArraySizeException", fmt.Sprint(x))

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/roma/vm"
@@ -150,7 +151,11 @@ func startThread(t *vm.Thread, a vm.Args) uint64 {
 	if stack <= 0 {
 		stack = 1 << 20
 	}
-	n, err := m.NewThread(uint32(min(max(stack, 256<<10), 64<<20)))
+	least := int64(256 << 10)
+	if strings.HasPrefix(m.ClassOf(o).Name, "java/lang/ThreadBuilders$BoundVirtualThread") {
+		stack, least = 128<<10, 128<<10 // virtual threads come in thousands
+	}
+	n, err := m.NewThread(uint32(min(max(stack, least), 64<<20)))
 	if err != nil {
 		t.Throw("java/lang/OutOfMemoryError", "unable to create native thread: possibly out of memory or process/resource limits reached")
 		return 0

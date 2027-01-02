@@ -201,6 +201,27 @@ func (c *Class) typeNameOf() string {
 	return c.External()
 }
 
+// holdAll holds the objects among arguments.
+func (t *Thread) holdAll(args []uint64) {
+	for _, a := range args {
+		if r := t.VM.Heap.Find(a); r != 0 {
+			t.held = append(t.held, r)
+		}
+	}
+}
+
+// initWith initialises a class and keeps the objects among arguments that are in no frame yet meanwhile.
+func (t *Thread) initWith(c *Class, args []uint64) bool {
+	if c.state.Load() == Initialised {
+		return true
+	}
+	n := len(t.held)
+	t.holdAll(args)
+	ok := t.Init(c)
+	t.held = t.held[:n]
+	return ok
+}
+
 // Call runs a static method of a class, which is initialised first. The caller checks for an exception.
 func (t *Thread) Call(c *Class, name, desc string, args ...uint64) uint64 {
 	m := c.FindMethod(name, desc)
@@ -208,7 +229,7 @@ func (t *Thread) Call(c *Class, name, desc string, args ...uint64) uint64 {
 		t.Throw("java/lang/NoSuchMethodError", c.External()+"."+name+desc)
 		return 0
 	}
-	if !t.Init(m.Class) {
+	if !t.initWith(m.Class, args) {
 		return 0
 	}
 	return t.Invoke(m, args...)
@@ -227,7 +248,7 @@ func (t *Thread) CallVirtual(r Ref, name, desc string, args ...uint64) uint64 {
 
 // Construct makes an object and calls a constructor.
 func (t *Thread) Construct(c *Class, desc string, args ...uint64) Ref {
-	if !t.Init(c) {
+	if !t.initWith(c, args) {
 		return 0
 	}
 	m := c.Declared("<init>", desc)
@@ -235,11 +256,13 @@ func (t *Thread) Construct(c *Class, desc string, args ...uint64) Ref {
 		t.Throw("java/lang/NoSuchMethodError", c.External()+".<init>"+desc)
 		return 0
 	}
+	n := len(t.held)
+	t.holdAll(args)
 	r := t.New(c)
+	t.held = t.held[:n]
 	if r == 0 {
 		return 0
 	}
-	n := len(t.held)
 	t.held = append(t.held, r)
 	var a [8]uint64
 	t.Invoke(m, append(append(a[:0], uint64(r)), args...)...)

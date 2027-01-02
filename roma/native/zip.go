@@ -434,6 +434,9 @@ func (x *deflater) run(in, out []byte, flush, params int32) (used, written int) 
 		} else {
 			x.level, x.strategy = level, strategy
 		}
+		if !x.started { // zlib notes the new values and does nothing else in this call
+			return 0, 0
+		}
 	}
 	if !x.started {
 		if len(in) == 0 && flush == 0 {
