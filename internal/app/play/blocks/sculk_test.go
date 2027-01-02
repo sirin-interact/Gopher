@@ -581,6 +581,10 @@ func TestHooksAreHeard(t *testing.T) {
 		s.run(25)
 		hears("no cow any more", noise.BlockDeactivate)
 		s.put(p3(0, 1, 5), "air")
+		if d.Version.Protocol >= hooksQuit {
+			hears("a lost hook")
+			return
+		}
 		hears("a lost hook", noise.BlockDetach)
 	})
 }

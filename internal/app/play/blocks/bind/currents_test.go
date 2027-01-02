@@ -3,6 +3,7 @@ package bind
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -81,6 +82,78 @@ func TestPluginsHearOfHooksAndSensors(t *testing.T) {
 			}
 			if !slices.Equal(heard, c.heard) {
 				t.Errorf("%s with %v: plugins hear of %v, want %v", c.block, c.to, heard, c.heard)
+			}
+		}
+	})
+}
+
+// A hook that may not turn stays tied or loose as it is, and plugins hear of one that is broken, too. Paper 1.21.11 and 26.4.1 say so.
+func TestPluginsKeepHooksAsTheyAre(t *testing.T) {
+	const (
+		nobody        = -1
+		loose1, live1 = "tripwire_hook[facing=east]", "tripwire_hook[attached=true,powered=true,facing=east]"
+		loose3, live3 = "tripwire_hook[facing=west]", "tripwire_hook[attached=true,powered=true,facing=west]"
+		pressed       = "tripwire[powered=true]"
+	)
+	off, on := []string{"3 15->0", "1 15->0"}, []string{"3 0->15", "1 0->15"}
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:tripwire_hook") == registry.None {
+			t.Skip("no hooks")
+		}
+		for _, c := range []struct {
+			was           string // between the hooks
+			x             int32
+			becomes       string
+			kept          int32 // the hook that a plugin does not let turn
+			heard         []string
+			first, second string // hooks in the end
+		}{
+			{pressed, 1, "air", nobody, off, "air", loose3},
+			{pressed, 1, "air", 3, off, "air", live3},
+			{pressed, 2, "air", nobody, off, loose1, loose3},
+			{pressed, 2, "air", 1, off, live1, loose3},
+			{"air", 2, pressed, nobody, on, live1, live3},
+			{"air", 2, pressed, 1, on, loose1, live3},
+		} {
+			g := newGame(t, d)
+			place := func(x int32) geom.BlockPos { return geom.BlockPos{X: x, Y: 1, Z: 2} }
+			for x := range int32(5) {
+				g.put(geom.BlockPos{X: x, Y: 0, Z: 2}, "stone")
+			}
+			for _, x := range [...]int32{0, 4, 1, 3, 2} { // what the hooks hang on comes first
+				g.put(place(x), [...]string{"stone", loose1, c.was, loose3, "stone"}[x])
+			}
+			var heard []string
+			g.bus.On(event.KindBlockRedstone, func(e event.Event) {
+				x := e.(*event.BlockRedstone)
+				if heard = append(heard, fmt.Sprintf("%d %d->%d", x.Block.X, x.Old, x.Now)); x.Block.X == c.kept {
+					x.Now = x.Old
+				}
+			})
+			g.tick() // in which the blocks learn who listens
+			g.put(place(c.x), c.becomes)
+			for range 5 {
+				g.tick()
+			}
+			if c.becomes == "air" {
+				for range 10 { // until the hooks look again
+					g.tick()
+				}
+			}
+			want := c.heard
+			if d.Version.Protocol >= 775 && c.x == 1 && c.kept == nobody {
+				want = want[:1] // the broken one is no longer asked about
+			}
+			if !slices.Equal(heard, want) {
+				t.Errorf("%+v: plugins hear of %v, want %v", c, heard, want)
+			}
+			if now, _ := g.world.Get(place(2)); c.x == 1 && strings.Contains(string(d.AppendState(nil, now)), "attached=true") != (len(want) == 1) {
+				t.Errorf("%+v: the string is %s", c, d.AppendState(nil, now))
+			}
+			for x, want := range map[int32]string{1: c.first, 3: c.second} {
+				if now, _ := g.world.Get(place(x)); now != g.state(want) {
+					t.Errorf("%+v: the hook at %d is %s", c, x, d.AppendState(nil, now))
+				}
 			}
 		}
 	})
