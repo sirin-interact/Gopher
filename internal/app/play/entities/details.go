@@ -59,7 +59,8 @@ type Details interface {
 	// Afflicting is asked before an effect begins, changes or ends. was or now have no ticks without one. replace says whether
 	// the new effect counts instead of the old one.
 	Afflicting(e *entity.Entity, was, now Effect, x Affliction, replace bool) (replaces, ok bool)
-	Lingering(potion, cloud, victim *entity.Entity) bool
+	// Lingering is asked before a thrown potion leaves a cloud. bare says whether the cloud stays without any effects.
+	Lingering(potion, cloud, victim *entity.Entity, bare *bool) bool
 	Clouding(cloud *entity.Entity, near []*entity.Entity) []*entity.Entity
 
 	Merging(e, into *entity.Entity) bool
@@ -168,7 +169,7 @@ func (Quiet) Levelled(*Player, int32)                                  {}
 func (Quiet) Afflicting(_ *entity.Entity, _, _ Effect, _ Affliction, replace bool) (bool, bool) {
 	return replace, true
 }
-func (Quiet) Lingering(_, _, _ *entity.Entity) bool                             { return true }
+func (Quiet) Lingering(_, _, _ *entity.Entity, _ *bool) bool                    { return true }
 func (Quiet) Clouding(_ *entity.Entity, near []*entity.Entity) []*entity.Entity { return near }
 func (Quiet) Merging(_, _ *entity.Entity) bool                                  { return true }
 func (Quiet) Vanishing(*entity.Entity) bool                                     { return true }
