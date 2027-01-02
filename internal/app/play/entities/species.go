@@ -47,6 +47,7 @@ type species struct {
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
+	sinks    bool // its ways lead along the ground of water
 
 	hooks
 }
@@ -139,6 +140,7 @@ func (s *Entities) readKinds() {
 			if info.Is("Animal") && k.costs[path.Fire] > 0 {
 				k.costs[path.Fire] = -1
 			}
+			k.sinks = slices.ContainsFunc(sinkers[:], info.Is)
 			s.kinds[i] = k
 		}
 		if slotsOn(info) > 0 {
