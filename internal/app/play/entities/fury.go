@@ -13,6 +13,12 @@ type Fury struct {
 
 const calm int64 = -1
 
+const (
+	rage     = 400 // ticks that iron golems and polar bears are angry, at least
+	rageMore = 380
+	sulks    = 4671 // the last version of data in which they stay angry at a player who turns creative
+)
+
 // rages makes a being angry at somebody for some ticks.
 func (x *Fury) rages(now int64, ticks int32, o *entity.Entity) {
 	x.Until, x.At = now+int64(ticks), o.UUID
@@ -25,6 +31,18 @@ func (x *Fury) ragesOn(t *thought, now int64, ticks int32, o *entity.Entity) {
 		x.rages(now, ticks, o)
 	} else {
 		t.plan(deed{do: getsAngry, other: o.ID, n: float32(ticks)})
+	}
+}
+
+// fumes draws anew in every tick how long an iron golem or a polar bear is angry at its target.
+func (x *Fury) fumes(t *thought) {
+	if x.Until != calm && t.w.s.data.Version.Data > sulks {
+		if p, ok := t.w.s.playerOf(t.w.room.ents.ByUUID(x.At)); ok && !p.Dead() && (p.Abilities.Invulnerable || p.Mode == Spectator) {
+			x.calmsDown()
+		}
+	}
+	if o := t.prey(); o != nil {
+		x.ragesOn(t, t.w.s.now(t.w.room.Level, t.e), rage+t.m.mind.dice.below(rageMore+1), o)
 	}
 }
 
@@ -56,7 +74,7 @@ func (x *Fury) load(s *Entities, c *nbt.Compound) {
 }
 
 func (x *Fury) save(c *nbt.Compound) {
-	note(c, "anger_end_time", x.Until, x.Until == calm)
+	c.Put("anger_end_time", x.Until)
 	if x.At != (entity.UUID{}) {
 		c.Put("angry_at", uuidInts(x.At))
 	} else {
