@@ -478,6 +478,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if s.wounded(e, &hit); alive(e) && !hit.Unseen {
 		s.tells(e, l, &hit)
 	}
+	e = s.followed(e) // a plugin may have sent it into another world
 	if !alive(e) || l.Dead() && !ends {
 		return true // what the hit has set off has ended it already
 	}
