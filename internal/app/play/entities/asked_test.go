@@ -235,3 +235,46 @@ func TestWhoBreathesWater(t *testing.T) {
 		}
 	})
 }
+
+// TestIgniter: whoever has lit a creeper is known as long as it burns.
+func TestIgniter(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("creeper", 2.5, 64, 0.5)
+		m.Still = true
+		cow, _ := b.put("cow", 4.5, 64, 0.5)
+		equal(t, "nobody", b.Igniter(e), nil)
+		b.hold(p, "flint_and_steel", 1)
+		equal(t, "lights it", b.Interact(p, e, Touch{}), true)
+		equal(t, "the player", b.Igniter(e), p.Entity)
+		equal(t, "a plugin", SetIgniter(e, cow), true)
+		equal(t, "the cow", b.Igniter(e), cow)
+		m.Nature.(*Creeper).Lit = false
+		equal(t, "it is out", b.Igniter(e), nil)
+		equal(t, "a cow", [2]any{b.Igniter(cow), SetIgniter(cow, e)}, [2]any{(*entity.Entity)(nil), false})
+	})
+}
+
+// TestInSnowFor counts on while the snow turns a skeleton into a stray.
+func TestInSnowFor(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-1, 64, -1, 1, 66, 1, "powder_snow")
+		e, m := b.put("skeleton", 0.5, 64, 0.5)
+		m.Dull = true
+		b.pass(100)
+		was, ok := InSnowFor(e)
+		if !ok || was < 95 || was > 100 {
+			t.Errorf("after 100 ticks: %d, %t", was, ok)
+		}
+		b.pass(100)
+		if now, _ := InSnowFor(e); now < was+98 || now > was+100 {
+			t.Errorf("after 100 ticks more: %d, before it was %d", now, was)
+		}
+		b.setPlace(e, geom.Vec3{X: 8.5, Y: 64, Z: 0.5}, geom.Rot{})
+		b.pass(2)
+		equal(t, "outside", first(InSnowFor(e)), int32(0))
+		cow, _ := b.put("cow", 20.5, 64, 0.5)
+		_, ok = InSnowFor(cow)
+		equal(t, "a cow counts", ok, false)
+	})
+}
