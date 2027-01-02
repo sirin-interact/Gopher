@@ -490,11 +490,13 @@ func (z *zoo) returns(g guest) {
 	}
 }
 
-// seated takes the places of riders out of a saved form: they get their seats anew.
+// seated takes the places of riders out of a saved form: they get their seats anew. Who hurt somebody leaves before the rest is saved.
 func seated(c *nbt.Compound, rides bool) *nbt.Compound {
 	if rides {
 		c.Delete("Pos")
 	}
+	c.Delete(savedHurtBy)
+	c.Delete(savedHurtFor)
 	list, _ := c.List(passengers)
 	for rider := range compounds(list) {
 		seated(rider, true)

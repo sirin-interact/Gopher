@@ -99,7 +99,8 @@ type Player struct {
 	bed         Bed // while it sleeps
 	sleeps      bool
 	slept       int32
-	dreams      bool // slept long enough once
+	rose        int32 // its age when it got up, 0 before the first sleep
+	dreams      bool  // slept long enough once
 	pauses      []pause
 	seeks       bool      // the way for an eye of ender
 	weary       bool      // for lack of sleep, as noteSleepers found
