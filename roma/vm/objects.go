@@ -1,6 +1,9 @@
 package vm
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // New allocates an instance. 0 when an exception is pending.
 func (t *Thread) New(c *Class) Ref {
@@ -24,8 +27,13 @@ func (t *Thread) NewArray(c *Class, n int) Ref {
 		return 0
 	}
 	size := uint64(c.First) + uint64(n)<<c.Shift
-	if size > 1<<31 {
+	if n >= math.MaxInt32-1 {
 		t.Throw("java/lang/OutOfMemoryError", "Requested array size exceeds VM limit")
+		return 0
+	}
+	if size > 1<<31 { // more than any heap has
+		t.VM.Collect(t, true)
+		t.Throw("java/lang/OutOfMemoryError", "Java heap space")
 		return 0
 	}
 	r := t.VM.Heap.Alloc(t.Cache, c.Index, uint32(size))

@@ -712,7 +712,8 @@ func portRange(i int) uint64 {
 	return vm.Int(-1)
 }
 
-// forkAndExec starts a program. Texts end with zeros. Where fds has -1, the program gets a pipe, whose other end takes that place.
+// forkAndExec starts a program. Texts end with zeros. Where fds has -1, the program gets a pipe, whose other end takes that place. The others
+// become -1, as the library closes what it finds there.
 func forkAndExec(t *vm.Thread, a vm.Args) uint64 {
 	m := t.VM
 	text := func(r vm.Ref) string {
@@ -748,7 +749,7 @@ func forkAndExec(t *vm.Thread, a vm.Args) uint64 {
 	}
 	for i := range files {
 		if fds[i] != -1 {
-			files[i] = uintptr(fds[i])
+			files[i], fds[i] = uintptr(fds[i]), -1
 			continue
 		}
 		if i == 2 && a.Bool(10) {

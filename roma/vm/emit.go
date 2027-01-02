@@ -33,6 +33,7 @@ const (
 	hostThrow             // tp, what, a, b
 	hostAthrow            // tp, exception
 	hostMatch             // tp, method ID, context: which handler takes the exception, -1 if none. It is then in tpCaught
+	hostBack              // tp, method ID, word, number of operands: the code of a loop ends, and the interpreter goes on
 	hostResume            // tp, method ID, word, number of operands, address of the locals
 	hostIs                // class index, class index
 	hostPre               // reference that is overwritten
@@ -522,9 +523,16 @@ func (e *emitter) resume(i int32, thrown bool) {
 		p.aside(e.site.i, e.site.base)
 		e.setSP(e.base)
 	}
+	// A frame for the interpreter begins where this one does. A loop goes back to the frame that it has come from instead: otherwise each
+	// round of it could leave one more.
+	back := e.osr && e.parent == nil
+	at := e.fp
+	if back {
+		at = 1
+	}
 	for k, x := range e.s.locals {
 		if _, ok := wasmTypes[x]; ok {
-			e.put(e.fp, e.base+uint32(k)*8, e.local(k, x), x)
+			e.put(at, e.base+uint32(k)*8, e.local(k, x), x)
 		}
 	}
 	depth := int32(len(e.s.stack))
@@ -533,11 +541,21 @@ func (e *emitter) resume(i int32, thrown bool) {
 	}
 	for d, x := range e.s.stack[:max(0, depth)] {
 		if _, ok := wasmTypes[x]; ok {
-			e.put(e.fp, e.base+uint32(int(e.m.Locals)+d)*8, e.operand(d, x), x)
+			e.put(at, e.base+uint32(int(e.m.Locals)+d)*8, e.operand(d, x), x)
 		}
 	}
 	if e.parent == nil {
 		e.setSP(0)
+	}
+	if back {
+		c.Get(tpArg)
+		c.Int(int32(e.m.ID))
+		c.Int(i)
+		c.Int(depth)
+		c.With(w.Call, hostBack)
+		c.Op(w.Return)
+		e.dead = true
+		return
 	}
 	c.Get(tpArg)
 	c.Int(int32(e.m.ID))
@@ -572,12 +590,7 @@ func (e *emitter) resume(i int32, thrown bool) {
 		c.With(w.Br, e.depth(leaveNode, false))
 		return
 	}
-	if e.osr {
-		c.Get(1)
-		c.Get(e.fp)
-		c.Mem(w.I64Load, 0)
-		c.Mem(w.I64Store, 0)
-	} else if e.ret != kindNone {
+	if e.ret != kindNone {
 		c.Get(e.fp)
 		c.Mem(loads[e.ret], 0)
 	}

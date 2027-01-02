@@ -167,7 +167,7 @@ func (j *jit) start(vm *VM) error {
 			f.f = func(ctx context.Context, m api.Module, s []uint64) {
 				key := f.name
 				switch i {
-				case hostCall, hostResume:
+				case hostCall, hostResume, hostBack:
 					m := vm.Method(uint32(s[1]))
 					key += " " + m.String()
 					if k := m.Intrinsic; i == hostCall && k >= linkToStatic && k <= linkToInterface {
@@ -371,6 +371,14 @@ func (j *jit) hostFuncs() []hostFunc {
 		}
 		*t.top32() = old
 	}}
+	l[hostBack] = hostFunc{"back", "iiii", "", func(_ context.Context, _ api.Module, s []uint64) {
+		t, word, depth := enter(s[0]), int32(s[2]), int32(s[3])
+		if depth >= 0 {
+			vm.jit.back(vm.Method(uint32(s[1])))
+			word--
+		}
+		t.left, t.backPC, t.backDepth = true, word, uint32(max(0, depth))
+	}}
 	l[hostIs] = hostFunc{"is", "ii", "i", func(_ context.Context, _ api.Module, s []uint64) {
 		a, b := uint32(s[0]), uint32(s[1])
 		d := vm.Class(b &^ (1 << 31))
@@ -400,6 +408,19 @@ func (j *jit) hostFuncs() []hostFunc {
 	l[hostMod] = hostFunc{"mod", "dd", "d", func(_ context.Context, _ api.Module, s []uint64) {
 		s[0] = math.Float64bits(rem(math.Float64frombits(s[0]), math.Float64frombits(s[1])))
 	}}
+	for i := range l {
+		switch i {
+		case hostSlot, hostIs, hostPre, hostMod:
+			continue
+		}
+		f := l[i].f
+		l[i].f = func(c context.Context, m api.Module, s []uint64) { // objects are held for native methods, and compiled code has no frame that says it is none
+			t := vm.threadAt(s[0])
+			n := len(t.held)
+			f(c, m, s)
+			t.held = t.held[:n]
+		}
+	}
 	return l
 }
 
@@ -806,8 +827,9 @@ const (
 	hotLoops  = 3000
 )
 
-// loop looks for compiled code that goes on at the loop that begins at a word. It reports whether the method has ended there.
-func (t *Thread) loop(f *Frame, word int32) bool {
+// loop looks for compiled code that goes on at the loop that begins at a word. It reports whether it has run, and whether the method has ended
+// there. Otherwise its frame is where the code could not go on.
+func (t *Thread) loop(f *Frame, word int32) (ran, ended bool) {
 	m := f.M
 	if u := m.tuned.Load(); u != nil && u.loops.Load() != nil && t.nest < maxNest {
 		o := u.loops.Load()
@@ -815,14 +837,20 @@ func (t *Thread) loop(f *Frame, word int32) bool {
 			k := *f
 			t.frames = t.frames[:len(t.frames)-1]
 			t.compiled(t.VM.jit.onloop, slot, k.Locals, k.Locals+(uint32(m.Locals)+uint32(m.Stack))*8, k.Locked)
+			if t.left {
+				t.left = false
+				k.PC, k.SP = t.backPC, k.Locals+(uint32(m.Locals)+t.backDepth)*8
+				t.frames = append(t.frames, k)
+				return true, false
+			}
 			if k.Locked != 0 {
 				t.Unlock(k.Locked)
 			}
-			return true
+			return true, true
 		}
 	}
 	t.VM.jit.want(m, word)
-	return false
+	return false, false
 }
 
 // Counts says how often compiled code has asked Go for something, when Options.Count is set.
