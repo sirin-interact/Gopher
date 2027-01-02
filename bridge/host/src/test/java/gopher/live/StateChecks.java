@@ -5,6 +5,7 @@ import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.patch;
@@ -595,6 +596,37 @@ final class StateChecks {
         cart.setName(null);
         same("@", cart.getName());
         cart.remove();
+        block.setType(Material.AIR);
+    }
+
+    public static void spawnersWaitForPlayers() {
+        needsPack();
+        Location at = player("Alice").getLocation();
+        Block block = at.getBlock().getRelative(0, 5, 0);
+        block.setType(Material.SPAWNER);
+        CreatureSpawner spawner = (CreatureSpawner) block.getState();
+        spawner.setRequiredPlayerRange(6);
+        holds(spawner.isActivated(), "somebody is near");
+        spawner.setRequiredPlayerRange(3);
+        holds(!spawner.isActivated(), "nobody is near enough");
+        spawner.setRequiredPlayerRange(-1);
+        holds(spawner.isActivated(), "somebody is in the world");
+        spawner.setRequiredPlayerRange(0);
+        holds(!spawner.isActivated(), "nobody will do");
+        CreatureSpawner nowhere = (CreatureSpawner) Material.SPAWNER.createBlockData().createBlockState();
+        fails(IllegalStateException.class, nowhere::isActivated);
+        fails(IllegalStateException.class, nowhere::resetTimer);
+        spawner.setRequiredPlayerRange(6);
+        player("Alice").setAffectsSpawning(false);
+        holds(!spawner.isActivated(), "nobody counts");
+        player("Alice").setAffectsSpawning(true);
+        spawner.setMaxSpawnDelay(51);
+        spawner.setMinSpawnDelay(50);
+        int before = ((CreatureSpawner) block.getState()).getDelay();
+        spawner.resetTimer();
+        same(List.of(50, before), List.of(spawner.getDelay(), ((CreatureSpawner) block.getState()).getDelay()));
+        spawner.update();
+        same(50, ((CreatureSpawner) block.getState()).getDelay());
         block.setType(Material.AIR);
     }
 
