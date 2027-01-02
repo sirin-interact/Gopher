@@ -44,6 +44,10 @@ func testSurveyor(t *testing.T, k *kit) {
 	r.command("data get block 10 -60 8 LastOutput")
 	r.says(`has the following block data: "well"`)
 
+	surveys("Conduits", 14, -57, 14, "conduit asleep=false false 42 42 0 true", "conduit=true true 42 42 96 true -8.0,-8.0,-8.0 9.0,9.0,9.0",
+		"target=false null true false true true true", "no target=true false false", "conduit with a hole=true false 41 41 80 true",
+		"conduit gone=false false 0 0 0 true false false 0 0 0 true")
+
 	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE WEST back pushed STICKY_PISTON WEST back head")
 	r.command("stop")
 	r.wantEnd(exitOK)

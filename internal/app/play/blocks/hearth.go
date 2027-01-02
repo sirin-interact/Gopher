@@ -419,7 +419,7 @@ func runConduit(l *level, p pos, s state, e *world.BlockEntity) {
 		l.waitForCheck(conduitEvery, int64(p.X)+int64(p.Z))
 		return
 	}
-	r := float64(frame / 7 * 16)
+	r := float64(conduitReach(frame))
 	middle := block.Middle(p)
 	l.visit(geom.AABB{
 		Min: geom.Vec3{X: middle.X - r, Y: middle.Y - r, Z: middle.Z - r}, Max: geom.Vec3{X: middle.X + r, Y: middle.Y + r, Z: middle.Z + r},
@@ -429,6 +429,9 @@ func runConduit(l *level, p pos, s state, e *world.BlockEntity) {
 		}
 	})
 }
+
+// conduitReach is how many blocks away a conduit helps with so many blocks around it.
+func conduitReach(frame int32) int32 { return frame / 7 * 16 }
 
 // conduitFrame counts the blocks of the frame of a conduit that is in water on all sides.
 func (l *level) conduitFrame(p pos) (n int32) {
@@ -441,17 +444,33 @@ func (l *level) conduitFrame(p pos) (n int32) {
 			}
 		}
 	}
+	l.framing(p, func(pos) { n++ })
+	return n
+}
+
+// about tells plugins what a conduit does. It counts its frame even when water is missing.
+func (l *level) about(p pos, d *conduit) *nbt.Compound {
+	frame := []int32{}
+	l.framing(p, func(at pos) { frame = append(frame, at.X, at.Y, at.Z) })
+	n, reach := int32(len(frame)/3), int32(0)
+	if d.awake {
+		reach = conduitReach(n)
+	}
+	return nbt.NewCompound().Put("frame", frame).Put("range", reach).PutBool("active", d.awake).PutBool("hunting", d.awake && n >= conduitWhole)
+}
+
+// framing calls f with every block of the frame of a conduit.
+func (l *level) framing(p pos, f func(pos)) {
 	for x := int32(-2); x <= 2; x++ {
 		for y := int32(-2); y <= 2; y++ {
 			for z := int32(-2); z <= 2; z++ {
 				ring := x == 0 && max(y, -y, z, -z) == 2 || y == 0 && max(x, -x, z, -z) == 2 || z == 0 && max(x, -x, y, -y) == 2
-				if ring && l.b.table.In(l.get(block.Add(p, x, y, z)), l.b.tags.ConduitFrame) {
-					n++
+				if at := block.Add(p, x, y, z); ring && l.b.table.In(l.get(at), l.b.tags.ConduitFrame) {
+					f(at)
 				}
 			}
 		}
 	}
-	return n
 }
 
 // fight hurts one monster near a whole conduit, always the same until it is dead or gone. Only then it looks for another one.

@@ -364,6 +364,41 @@ func TestConduitsWake(t *testing.T) {
 	})
 }
 
+func TestConduitsTellOfTheirFrame(t *testing.T) {
+	whereKnown(t, "minecraft:conduit", func(t *testing.T, s *scene) {
+		at := s.conduit()
+		tells := func(what string, blocks, reach int32, active, hunting bool) {
+			t.Helper()
+			answer, _ := s.b.Order(s.l.Level, at, "conduit", nil)
+			about, _ := answer.(*nbt.Compound)
+			frame, _ := about.Get("frame")
+			list, _ := frame.([]int32)
+			far, _ := about.Int32("range")
+			on, _ := about.Bool("active")
+			hunts, _ := about.Bool("hunting")
+			if int32(len(list)) != blocks*3 || far != reach || on != active || hunts != hunting {
+				t.Errorf("%s: %s, want %d blocks, a range of %d, %v, %v", what, nbt.Format(about), blocks, reach, active, hunting)
+			}
+			for i := 0; i+2 < len(list); i += 3 {
+				if p := p3(list[i], list[i+1], list[i+2]); !s.l.b.table.In(s.l.get(p), s.b.tags.ConduitFrame) {
+					t.Errorf("%s: %s is no frame", what, s.text(p))
+				}
+			}
+		}
+		tells("not yet awake", 42, 0, false, false)
+		s.run(2 * conduitEvery)
+		tells("a whole frame", 42, 96, true, true)
+		s.raw(p3(0, 1, 0), "water")
+		tells("one block less", 41, 80, true, false)
+		s.put(p3(1, 3, 0), "stone")
+		s.run(2 * conduitEvery)
+		tells("without water", 41, 0, false, false)
+		if _, ok := s.b.Order(s.l.Level, p3(0, 1, 0), "conduit", nil); ok {
+			t.Error("water is a conduit")
+		}
+	})
+}
+
 // Nobody of the crowd is always the target of a new conduit.
 func TestConduitsChooseAnybody(t *testing.T) {
 	whereKnown(t, "minecraft:conduit", func(t *testing.T, s *scene) {

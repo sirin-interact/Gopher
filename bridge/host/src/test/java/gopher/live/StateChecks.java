@@ -42,6 +42,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.CommandBlock;
+import org.bukkit.block.Conduit;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
@@ -53,6 +54,7 @@ import org.bukkit.block.data.Lightable;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Zombie;
 import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -496,6 +498,26 @@ final class StateChecks {
         TileState state = (TileState) block.getState();
         same("Alice", state.getPersistentDataContainer().get(key, PersistentDataType.STRING));
         same(Material.AIR, world().getBlockAt(8, 80, -40).getType());
+    }
+
+    /** What a conduit does now is asked of the world, and one that is in no world does nothing. */
+    public static void conduitsKnowTheirFrame() {
+        needsPack();
+        Block block = fresh(6, Material.CONDUIT);
+        Conduit conduit = (Conduit) block.getState();
+        holds(!conduit.isActive() && !conduit.isHunting() && conduit.getRange() == 0 && conduit.getFrameBlocks().isEmpty(), "asleep");
+        core.extras().answers.put("conduit", Compound.of("active", (byte) 1).with("range", 32).with("frame", new int[] {6, 82, -40, 6, 78, -40}));
+        same(List.of(true, false, 32, 2), List.of(conduit.isActive(), conduit.isHunting(), conduit.getRange(), conduit.getFrameBlockCount()));
+        same(List.of(block.getRelative(0, 2, 0), block.getRelative(0, -2, 0)), List.copyOf(conduit.getFrameBlocks()));
+        same(0, ((Conduit) Material.CONDUIT.createBlockData().createBlockState()).getFrameBlockCount());
+        core.extras().answers.clear();
+        Zombie zombie = world().spawn(block.getLocation(), Zombie.class);
+        holds(conduit.setTarget(zombie) && !conduit.setTarget(zombie) && conduit.hasTarget(), "it has a target");
+        same(zombie, ((Conduit) block.getState()).getTarget());
+        zombie.remove();
+        holds(!conduit.hasTarget() && conduit.setTarget(null) && !conduit.setTarget(null), "it has none");
+        holds(!core.tile(0, 6, 80, -40).has("Target"), "the world has none either");
+        block.setType(Material.AIR);
     }
 
     public static void spawnersAndBannersAreChanged() {
