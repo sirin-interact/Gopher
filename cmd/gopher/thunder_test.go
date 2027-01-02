@@ -139,8 +139,8 @@ func (x *eavesdropper) sculk() {
 	x.sets(stone, "stone")
 	x.alice.seesBlock(stone, "minecraft:stone")
 	x.alice.must("break the stone", x.alice.Dig(soon(x.T), stone, geom.Up))
-	x.hears("Heard BlockReceiveGameEvent block_destroy at SCULK_SENSOR by Alice", "Heard GenericGameEvent block_destroy by Alice within 16",
-		"Heard GenericGameEvent sculk_sensor_tendrils_clicking by Alice within 16")
+	x.hears("Heard BlockReceiveGameEvent block_destroy at SCULK_SENSOR by Alice", "Heard GenericGameEvent block_destroy by Alice within 16 of a block",
+		"Heard GenericGameEvent sculk_sensor_tendrils_clicking by Alice within 16 of a block")
 	x.sets(sensor, "air")
 
 	catalyst := x.at(4, 0, 0)
