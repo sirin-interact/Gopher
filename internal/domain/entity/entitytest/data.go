@@ -388,6 +388,7 @@ func addDamage(d *registry.Data) {
 	tag(d, kind, "is_drowning", "drown")
 	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither", "generic")
 	tag(d, kind, "bypasses_resistance", "out_of_world", "generic_kill")
+	tag(d, kind, "always_most_significant_fall", "out_of_world")
 	tag(d, kind, "bypasses_effects", "starve")
 	tag(d, kind, "bypasses_invulnerability", "out_of_world", "generic_kill")
 	tag(d, kind, "bypasses_cooldown", "generic_kill")

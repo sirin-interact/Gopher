@@ -180,6 +180,7 @@ type Entities struct {
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items
 	touches   []touch      // by block
+	chokes    []bool       // by state: eyes in it suffocate
 	kinds     []*species   // by entity type, nil for those that only stand there
 	herds     []Herd       // by entity type
 	flights   []*flight    // by entity type, nil for those that do not fly
@@ -387,9 +388,9 @@ func (s *Entities) Renew() {
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)
 	}
-	for _, k := range s.kinds {
+	for i, k := range s.kinds {
 		if k != nil {
-			k.food = s.data.TagsOf(itemTypes)[k.diet]
+			k.food, k.light = s.data.TagsOf(itemTypes)[k.diet], s.data.Tagged(entityTypes, treadsSnow, registry.ID(i))
 		}
 	}
 	s.learn()

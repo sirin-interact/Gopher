@@ -50,7 +50,7 @@ func (s *Entities) clutches(b world.Blocks, l *Living, at geom.Vec3, wet bool) {
 // climbable returns what is known of a block that somebody with the feet in it can climb, or nil.
 func (s *Entities) climbable(b world.Blocks, p geom.BlockPos) *touch {
 	state, _ := b.Get(p)
-	if t := &s.touches[s.data.States[state].Block]; t.kind == hold || s.goesOn(b, p, state) {
+	if t := &s.touches[s.data.States[state].Block]; t.climbs || s.goesOn(b, p, state) {
 		return t
 	}
 	return nil
@@ -85,7 +85,7 @@ func (s *Entities) fallsFrom(e *entity.Entity, l *Living) string {
 // depth is how far a hit tells of a fall, below 0 for all that has nothing to do with one. The void is deeper than any fall.
 func (s *Entities) depth(p *Pain) float64 {
 	switch {
-	case p.Type == s.Damage(belowWorld).Type:
+	case s.hurtOf(p.Type).deepest:
 		return math.Inf(1)
 	case s.hurtOf(p.Type).fall:
 		return float64(p.Fallen)

@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -133,7 +134,14 @@ func TestSpearCountsWhomItTouches(t *testing.T) {
 	p, c := b.join("Anna", 0.5, 64, 0.5)
 	b.hold(p, "iron_spear", 1)
 	b.Look(p.Entity, geom.Rot{Pitch: 8})
-	// run meets a horse of its own, or the last one again, at full speed.
+	marker, err := b.Load(nbt.NewCompound().Put("id", "minecraft:interaction").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: -5})))
+	if err == nil {
+		err = b.Enter(marker, b.level)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// run meets a horse of its own, or the last one again, at full speed. An interaction at the same place does not count.
 	var horse *entity.Entity
 	run := func(another bool) {
 		if another {
@@ -151,6 +159,8 @@ func TestSpearCountsWhomItTouches(t *testing.T) {
 			horse.Body.Pos = geom.Vec3{X: 0.5, Y: 64, Z: p.Body.Pos.Z + 3}
 			horse.Next.Pos = horse.Body.Pos
 			b.level.Ents.(*entity.Index).Moved(horse)
+			marker.Body.Pos, marker.Next.Pos = horse.Body.Pos, horse.Body.Pos
+			b.level.Ents.(*entity.Index).Moved(marker)
 			if b.pass(1); len(got) > n {
 				return
 			}

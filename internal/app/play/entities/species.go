@@ -130,7 +130,7 @@ func (s *Entities) readKinds() {
 		info := &s.data.Entities[i]
 		s.flights[i] = flights[info.Class]
 		if k := known[info.Class]; k != nil {
-			k.food = s.data.TagsOf(itemTypes)[k.diet]
+			k.food, k.light = s.data.TagsOf(itemTypes)[k.diet], s.data.Tagged(entityTypes, treadsSnow, registry.ID(i))
 			if info.Is("Animal") && k.costs[path.Fire] > 0 {
 				k.costs[path.Fire] = -1
 			}

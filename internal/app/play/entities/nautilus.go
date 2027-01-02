@@ -339,17 +339,18 @@ func nautilusLeaps(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float
 
 // --- what players do with it --------------------------------------------------------------------------------------------
 
-// nautilusMeals are what heals it. Fish also comes in buckets.
-var nautilusMeals = [...]struct {
+type nautilusMeal struct {
 	name  key.Key
 	heals float32
-	tames bool
 	water bool // leaves a bucket of water
-}{
-	{"minecraft:pufferfish", 2, true, false}, {"minecraft:pufferfish_bucket", 2, true, true}, {"minecraft:tropical_fish", 2, false, false},
-	{"minecraft:tropical_fish_bucket", 2, false, true}, {"minecraft:cod", 4, false, false}, {"minecraft:cod_bucket", 4, false, true},
-	{"minecraft:salmon", 4, false, false}, {"minecraft:salmon_bucket", 4, false, true}, {"minecraft:cooked_cod", 10, false, false},
-	{"minecraft:cooked_salmon", 12, false, false},
+}
+
+// nautilusMeals are what heals it. Fish also comes in buckets.
+var nautilusMeals = []nautilusMeal{
+	{"minecraft:pufferfish", 2, false}, {"minecraft:pufferfish_bucket", 2, true}, {"minecraft:tropical_fish", 2, false},
+	{"minecraft:tropical_fish_bucket", 2, true}, {"minecraft:cod", 4, false}, {"minecraft:cod_bucket", 4, true},
+	{"minecraft:salmon", 4, false}, {"minecraft:salmon_bucket", 4, true}, {"minecraft:cooked_cod", 10, false},
+	{"minecraft:cooked_salmon", 12, false},
 }
 
 // nautilusUses is a uses hook.
@@ -360,6 +361,19 @@ func nautilusUses(s *Entities, c *click) (done, swings bool) {
 	}
 	if s.ownEgg(c) {
 		return !m.kind.breeds, false // its own egg makes a small one, where there are any
+	}
+	if !m.Baby() && !x.owned() && s.data.Tagged(itemTypes, "minecraft:nautilus_taming_items", c.st.Item) {
+		water := slices.ContainsFunc(nautilusMeals, func(meal nautilusMeal) bool { return meal.water && s.isItem(c.st, meal.name) })
+		if !s.nautilusFed(c, water) {
+			return true, false
+		}
+		if s.rand.IntN(nautilusTames) != 0 || !s.befriend(c.e, m, c.p) {
+			s.emit(c.e, "TAMING_FAILED")
+		} else {
+			x = c.e.Logic.(*Mob).Nature.(*Nautilus) // which may have been rewritten
+			x.home, x.homed = c.e.Body.Pos, true
+		}
+		return true, true
 	}
 	for i := range nautilusMeals {
 		meal := &nautilusMeals[i]
@@ -375,15 +389,6 @@ func nautilusUses(s *Entities, c *click) (done, swings bool) {
 			s.emit(c.e, "VILLAGER_HAPPY")
 			return true, true
 		case !x.owned():
-			if meal.tames && s.nautilusFed(c, meal.water) {
-				if s.rand.IntN(nautilusTames) != 0 || !s.befriend(c.e, m, c.p) {
-					s.emit(c.e, "TAMING_FAILED")
-				} else {
-					x = c.e.Logic.(*Mob).Nature.(*Nautilus) // which may have been rewritten
-					x.home, x.homed = c.e.Body.Pos, true
-				}
-				return true, true
-			}
 			return true, false
 		case m.Health < most:
 			if !s.nautilusFed(c, meal.water) {

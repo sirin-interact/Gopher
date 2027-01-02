@@ -21,6 +21,14 @@ const (
 	frostSlows = float32(-0.05) // blocks per tick for somebody who is frozen
 )
 
+// treadsSnow are the beings that powder snow carries.
+const treadsSnow key.Key = "minecraft:powder_snow_walkable_mobs"
+
+// rules reports whether a tag that only some versions have names something. In the others a pack may use the name for anything.
+func (s *Entities) rules(registry, tag key.Key, id registry.ID) bool {
+	return s.data.Knows(registry, tag) && s.data.Tagged(registry, tag, id)
+}
+
 func (s *Entities) readFrost() {
 	s.warmed = make([]bool, len(s.data.Entities))
 	for i := range s.warmed {

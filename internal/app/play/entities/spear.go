@@ -42,7 +42,7 @@ func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*e
 	}
 	box := entity.Grow(geom.AABB{Min: from, Max: from}, margin, margin, margin)
 	r.ents.InBox(sweptBox(box, geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), func(o *entity.Entity) bool {
-		if o == p.Entity || !hittable(o) || o.ID == p.Vehicle || o.Vehicle != 0 && o.Vehicle == p.Vehicle {
+		if o == p.Entity || !hittable(o) && !s.reacts(o) || o.ID == p.Vehicle || o.Vehicle != 0 && o.Vehicle == p.Vehicle {
 			return true
 		}
 		if pierces(o.Body.Box(), margin, from, to) {
@@ -110,18 +110,31 @@ func (s *Entities) spears(p *Player, o *entity.Entity, st item.Stack, damage, fo
 	src := Source{Type: s.damageOf(st, playerAttack), By: p.Entity}
 	damage += (s.sharpened(st, o, src, damage) - damage) * force
 	if !(damage > 0) || !s.Hurt(o, src, damage) {
+		if unseats && s.in(r, o) && s.reacts(o) {
+			s.unseats(o)
+		}
 		return false
 	}
 	if s.in(r, o) && pushes {
 		s.shove(o, p.Entity, s.punch(st, o, src, float32(p.Value(s.known.attackPush))))
 	}
-	if s.in(r, o) && unseats && o.Vehicle != 0 {
-		s.Dismount(o)
+	if s.in(r, o) && unseats {
+		s.unseats(o)
 	}
 	if s.in(r, o) {
 		s.aftermath(o, src, st)
 	}
 	return true
+}
+
+// reacts reports whether something is an interaction, which spears reach although they do not hurt it.
+func (s *Entities) reacts(o *entity.Entity) bool { return s.Types.Info(o.Type).Class == "Interaction" }
+
+// unseats throws a rider off with a spear.
+func (s *Entities) unseats(o *entity.Entity) {
+	if o.Vehicle != 0 && !s.rules(entityTypes, "minecraft:cannot_be_dismounted_by_item_usage", o.Type) {
+		s.Dismount(o)
+	}
 }
 
 // charge lets a spear hit that its player holds out. ticks is for how long.
@@ -151,7 +164,7 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 		}
 		hurts, pushes, unseats := meets("damage_conditions"), meets("knockback_conditions"), meets("dismount_conditions")
 		hits := hurts || pushes || unseats
-		if p.touched[o.ID] = (contact{ticks + number(about, "contact_cooldown_ticks", 10), hits || p.touched[o.ID].hit}); !hits { // too slow a touch counts, too
+		if p.touched[o.ID] = (contact{ticks + number(about, "contact_cooldown_ticks", 10), hits && !s.reacts(o) || p.touched[o.ID].hit}); !hits { // too slow a touch counts, too
 			continue
 		}
 		damage := float32(0)

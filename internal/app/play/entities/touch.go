@@ -25,6 +25,8 @@ type touch struct {
 	lid  bool // a trapdoor, which goes on where a ladder ends
 	airy bool // one can climb it, but also glide through it
 
+	climbs bool // it is no mere end of a fall
+
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
 
@@ -55,7 +57,12 @@ var (
 )
 
 func (s *Entities) readTouches() {
-	s.touches = make([]touch, len(s.data.Blocks))
+	s.touches, s.chokes = make([]touch, len(s.data.Blocks)), make([]bool, len(s.data.States))
+	chokes := s.data.Knows(blocks, "minecraft:causes_suffocation")
+	for i := range s.data.States {
+		info := &s.data.States[i]
+		s.chokes[i] = info.Flags&registry.Suffocates != 0 && (!chokes || s.data.Tagged(blocks, "minecraft:causes_suffocation", info.Block))
+	}
 	for i := range s.touches {
 		b := &s.data.Blocks[i]
 		t := touch{only: -1}
@@ -91,7 +98,7 @@ func (s *Entities) readTouches() {
 		case "TripWireBlock":
 			t.kind, t.only = twine, b.Property("powered")
 		default:
-			if s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)) {
+			if t.climbs = s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)); t.climbs || s.data.Tagged(blocks, "minecraft:fall_damage_resetting", registry.ID(i)) {
 				t.kind, t.airy = hold, s.data.Tagged(blocks, "minecraft:can_glide_through", registry.ID(i))
 			}
 		}

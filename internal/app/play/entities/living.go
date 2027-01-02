@@ -319,7 +319,7 @@ func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
 	box.Max.Y += wallMargin
 	for p := range cellsIn(box).all() {
 		state, ok := sp.Blocks.Get(p)
-		if ok && s.data.States[state].Flags&registry.Suffocates != 0 && sp.Touches(box, p) {
+		if ok && s.chokes[state] && sp.Touches(box, p) {
 			return true
 		}
 	}
@@ -534,13 +534,16 @@ func (s *Entities) show(e *entity.Entity, m out.Message) {
 func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*0.2 + 1 }
 
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
-	s.call(e, "hurt")
+	silent := s.rules(damageTypes, "minecraft:no_hurt_sound", damage)
+	if !silent {
+		s.call(e, "hurt")
+	}
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
 		if m.mind.quiet = -m.kind.calls; m.kind.cries != nil {
 			m.kind.cries(s, e, m)
 		}
 	}
-	if _, ok := e.Logic.(*Player); ok {
+	if _, ok := e.Logic.(*Player); ok && !silent {
 		name := key.Key("minecraft:entity.player.hurt")
 		if more := s.hurtOf(damage).sound; more != "" {
 			name = more

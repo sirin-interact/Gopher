@@ -235,8 +235,8 @@ func (s *Entities) lances(e *entity.Entity, m *Mob, o *entity.Entity, damage flo
 	if s.in(r, o) && s.in(r, e) && pushes { // the harm of spears itself pushes nobody
 		s.shove(o, e, float32(hitPush/pushShare)+s.punch(st, o, src, float32(m.Value(s.known.attackPush))))
 	}
-	if s.in(r, o) && unseats && o.Vehicle != 0 {
-		s.Dismount(o)
+	if s.in(r, o) && unseats {
+		s.unseats(o)
 	}
 	if s.in(r, o) {
 		s.aftermath(o, src, st)
