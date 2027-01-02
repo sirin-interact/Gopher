@@ -594,6 +594,11 @@ const (
 	slimePushesPlayers = 777 // protocol of 26.3, from which on slime moves players on the server, too
 )
 
+// budged is somebody who notices that a piston has moved him.
+type budged interface {
+	Budged(*entity.Entity, *entity.Space)
+}
+
 // carry moves the beings in the way of a moving block, and those that stick to it.
 func (l *level) carry(p pos, m *movingData, next float64) {
 	step, way, launch := next-m.progress, m.way(), l.b.is(m.state, l.b.known.slime)
@@ -678,6 +683,9 @@ func (l *level) haulBy(e being, way face, far float64) {
 	if e.Type != l.b.known.player { // whose client knows that
 		e.Body.OnGround = c.Y && by.Y < 0
 		e.Next.OnGround = e.Body.OnGround
+	}
+	if x, ok := e.Logic.(budged); ok {
+		x.Budged(e, l.space)
 	}
 }
 

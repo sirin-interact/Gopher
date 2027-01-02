@@ -543,6 +543,21 @@ func (s *scene) landing(x, y float64) float64 {
 	return y + d.Y
 }
 
+type nudged struct{ at []float64 }
+
+func (n *nudged) Budged(e *entity.Entity, _ *entity.Space) { n.at = append(n.at, e.Body.Pos.Y) }
+
+func TestPistonsTellWhomTheyMove(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "piston[facing=up]")
+	mite, n := s.crowd.mite(1, 2), &nudged{}
+	mite.Logic = n
+	s.put(p3(0, 1, 0), "redstone_block")
+	if s.run(3); len(n.at) != 2 || math.Abs(n.at[1]-3.01) > 1e-6 {
+		t.Errorf("it heard of a push at %v", n.at)
+	}
+}
+
 func TestPistonPushesAsFarAsItReaches(t *testing.T) {
 	for _, c := range []struct {
 		block string
