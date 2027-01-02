@@ -934,6 +934,27 @@ func TestComparatorsReadChestsThatAreShutAsEmpty(t *testing.T) {
 	}
 }
 
+// Measured in 1.21.11 and 26.4.1.
+func TestEnderChestsOpenBelowCats(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:ender_chest") == registry.None {
+			t.Skip("no ender chest")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		s.put(at, "ender_chest")
+		s.crowd.cats = map[pos]bool{at: true}
+		for i, above := range []string{"air", "oak_slab[type=bottom]", "glass", "stone", "oak_slab[type=double]"} {
+			s.put(p3(0, 2, 0), above)
+			b := s.player()
+			useEnderChest(s.l, at, s.l.get(at), &Click{By: b})
+			if opens := len(b.windows) == 1; opens != (i < 3) {
+				t.Errorf("below a cat and %s it opens: %v", above, opens)
+			}
+		}
+	})
+}
+
 func TestComparatorsReadEmptyCauldronsAsEmpty(t *testing.T) {
 	s := newScene(t).floor()
 	s.put(p3(0, 1, 0), "comparator[facing=east]")

@@ -144,6 +144,9 @@ func (l *link) Trail() (passed func() bool) {
 func (l *link) ID() uint32             { return l.id }
 func (l *link) Remote() netip.AddrPort { return l.remote }
 
+// Balancer makes it a port.Balanced.
+func (l *link) Balancer() netip.AddrPort { return port.BalancerOf(l.ctx) }
+
 // Queue copies the bytes. Some callers reuse the frame immediately.
 func (l *link) Queue(f *buf.Frame) { l.QueueOwn(f.B) }
 

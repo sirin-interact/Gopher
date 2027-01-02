@@ -35,7 +35,10 @@ func TestEachWorldHasItsOwnValues(t *testing.T) {
 					main.Put(valuesOfOthers, snbt(t, `{"minecraft:the_nether":{BukkitValues:{"a:old":1,"a:both":"old"}},"minecraft:the_end":{BukkitValues:{"a:end":2}}}`))
 				}
 				main.Put("BukkitValues", snbt(t, `{"a:over":3}`))
-				must(t, l.writeLevel(o.Dir, main))
+				done := l.change()
+				err := l.writeLevel(o.Dir, main)
+				done()
+				must(t, err)
 				must(t, l.Close())
 				want := map[key.Key]string{overworld: `{"a:over":3}`, nether: `{"a:both":"nether","a:new":"nether","a:old":1}`, end: `{"a:end":2}`}
 				if vanilla && version < NewFolders { // there the values stay where they are

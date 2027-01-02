@@ -64,6 +64,13 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 		return ok, nil
 	},
 	"target_location": (*API).pointEye,
+	"sendViewDistance": func(a *API, e *entity.Entity, v any) (bool, error) {
+		n, ok := sendable(v)
+		if s := a.sessionOf(e); ok && s != nil {
+			s.SetSends(n)
+		}
+		return ok, nil
+	},
 	"sleepingIgnored": func(_ *API, e *entity.Entity, v any) (bool, error) {
 		n, ok := nbt.AsInt64(v)
 		if p, isPlayer := e.Logic.(*entities.Player); isPlayer && ok {
@@ -95,7 +102,9 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"mods":               func(_ *entities.Player, s *session.Player, _ *API) any { return modsForm(s.Mods()) },
+	balancer:             func(_ *entities.Player, s *session.Player, _ *API) any { return balancerOf(s.Link()) },
 	"host":               func(_ *entities.Player, s *session.Player, _ *API) any { return s.Host() },
+	"sendViewDistance":   func(_ *entities.Player, s *session.Player, _ *API) any { return s.Sends() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
 		return a.game.Screen(p).Window().Name()

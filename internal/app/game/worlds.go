@@ -277,6 +277,7 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 	}
 	r.entities.Empty(l) // or those outside of its chunks would go on
 	r.sessions.SetReach(l, 0, 0)
+	r.sessions.SetSends(l, 0)
 	r.levels.unlist(l.Dim)
 	newest := r.levels.seq
 	var err error
