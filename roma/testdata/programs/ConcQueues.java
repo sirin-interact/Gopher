@@ -714,10 +714,8 @@ public class ConcQueues {
         }
         pool.shutdown();
         for (int s = 0; s < scanners; s++) {
-            ii("clq.scan" + s + ".count", scanned[s]);
             ii("clq.scan" + s + ".countInRange",
                     scanned[s] >= 0 && scanned[s] <= producers * per ? 1 : 0);
-            ii("clq.scan" + s + ".known", known[s]);
             bl("clq.scan" + s + ".allKnown", known[s] == scanned[s]);
         }
         // ConcurrentLinkedDeque has no drainTo, so the rest is polled out.
