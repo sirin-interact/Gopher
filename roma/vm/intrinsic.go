@@ -363,7 +363,62 @@ func init() {
 		return true
 	}
 
+	i["java/lang/reflect/Array.getLength(Ljava/lang/Object;)I"] = func(e *emitter, b *block, n int32, base int) bool {
+		c := e.c
+		e.null(b, n, base)
+		c.Get(e.operand(base, kindRef))
+		c.Mem(w.I32Load, 0)
+		c.Mem(w.I32Load8U, arraysAt)
+		c.Op(w.I32Eqz)
+		e.branchIf(func() { e.resume(n, false); e.dead = false }) // it throws
+		c.Get(e.operand(base, kindRef))
+		c.Mem(w.I32Load, 8)
+		return true
+	}
+
 	const u = "jdk/internal/misc/Unsafe."
+	i[u+"copyMemory0(Ljava/lang/Object;JLjava/lang/Object;JJ)V"] = func(e *emitter, b *block, n int32, base int) bool {
+		c := e.c
+		self := e.vm.Boot.Loaded("jdk/internal/misc/Unsafe").Declared("copyMemory0", "(Ljava/lang/Object;JLjava/lang/Object;JJ)V")
+		from, to, size := c.Local(w.I64), c.Local(w.I64), e.operand(base+7, kindLong)
+		e.absolute(base + 1)
+		c.Set(from)
+		e.absolute(base + 4)
+		c.Set(to)
+		c.Get(size)
+		c.Long(4096)
+		c.Op(w.I64LeU)
+		c.Get(to)
+		c.Get(from)
+		c.Op(w.I64Sub)
+		c.Get(size)
+		c.Op(w.I64GeU, w.I32And) // otherwise the end of the source would be overwritten before it is read
+		c.Begin(w.If, w.Void)
+		e.labels = append(e.labels, label{nil, 0, false})
+		c.Get(from)
+		c.Get(to)
+		c.Get(size)
+		c.Op(w.I32WrapI64)
+		c.Int(slotCopy)
+		c.Indirect(e.mod.Type([]byte{w.I64, w.I64, w.I32}))
+		c.Op(w.Else)
+		e.aside(n, base)
+		for k, x := range []byte{kindRef, kindRef, kindLong, 0, kindRef, kindLong, 0, kindLong} {
+			if x != 0 {
+				e.put(e.fp, e.end()+uint32(k)*8, e.operand(base+k, x), x)
+			}
+		}
+		c.Get(tpArg)
+		c.Int(int32(self.ID))
+		c.Get(e.fp)
+		c.Int(int32(e.end()))
+		c.Op(w.I32Add)
+		c.With(w.Call, hostCall)
+		e.close()
+		e.labels = e.labels[:len(e.labels)-1]
+		c.Op(w.End)
+		return true
+	}
 	for _, t := range []struct {
 		name, desc  string
 		kind        byte
@@ -530,6 +585,7 @@ func (e *emitter) absolute(d int) {
 // Slots of functions that all code may use.
 const (
 	slotEqual  = iota + 1 // (address, address, number of bytes): 1 when they are equal
+	slotCopy              // (process address, process address, number of bytes)
 	slotsTaken            // of the table
 )
 
@@ -602,4 +658,51 @@ func library(mod *w.Module) {
 	c.Op(w.End)
 	c.Int(0)
 	mod.Elem(slotEqual, mod.Func(mod.Type([]byte{w.I32, w.I32, w.I32}, w.I32), c))
+
+	c = w.NewCode(3)
+	c.Begin(w.Block, w.Void)
+	c.Get(n)
+	c.Int(8)
+	c.Op(w.I32LtU)
+	c.With(w.BrIf, 0)
+	c.Begin(w.Loop, w.Void)
+	c.Get(b)
+	c.Get(a)
+	c.Mem(w.I64Load, 0)
+	c.Mem(w.I64Store, 0)
+	for _, v := range []uint32{a, b} {
+		c.Get(v)
+		c.Long(8)
+		c.Op(w.I64Add)
+		c.Set(v)
+	}
+	c.Get(n)
+	c.Int(8)
+	c.Op(w.I32Sub)
+	c.Tee(n)
+	c.Int(8)
+	c.Op(w.I32GeU)
+	c.With(w.BrIf, 0)
+	c.Op(w.End, w.End)
+	for _, x := range []struct {
+		size        int32
+		load, store byte
+	}{{4, w.I32Load, w.I32Store}, {2, w.I32Load16U, w.I32Store16}, {1, w.I32Load8U, w.I32Store8}} {
+		c.Get(n)
+		c.Int(x.size)
+		c.Op(w.I32And)
+		c.Begin(w.If, w.Void)
+		c.Get(b)
+		c.Get(a)
+		c.Mem(x.load, 0)
+		c.Mem(x.store, 0)
+		for _, v := range []uint32{a, b} {
+			c.Get(v)
+			c.Long(int64(x.size))
+			c.Op(w.I64Add)
+			c.Set(v)
+		}
+		c.Op(w.End)
+	}
+	mod.Elem(slotCopy, mod.Func(mod.Type([]byte{w.I64, w.I64, w.I32}), c))
 }

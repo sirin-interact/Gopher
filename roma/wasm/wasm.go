@@ -66,6 +66,8 @@ const (
 	I32LeU byte = 0x4d
 	I32GeS byte = 0x4e
 	I32GeU byte = 0x4f
+	I64LeU byte = 0x58
+	I64GeU byte = 0x5a
 	I64Eqz byte = 0x50
 	I64Eq  byte = 0x51
 	I64Ne  byte = 0x52

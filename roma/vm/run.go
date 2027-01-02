@@ -820,8 +820,16 @@ func (vm *VM) Counts() map[string]int {
 	return maps.Clone(vm.jit.counts)
 }
 
-// Sample stops all threads for a moment and calls f with the method that each was running, and whether its code was compiled.
-func (vm *VM) Sample(f func(m *Method, compiled bool)) {
+// ResetCounts lets Counts begin again.
+func (vm *VM) ResetCounts() {
+	vm.jit.mu.Lock()
+	defer vm.jit.mu.Unlock()
+	clear(vm.jit.counts)
+}
+
+// Sample stops all threads for a moment and calls f for each that was running: with its name, its methods from the last one on, and whether
+// the code of the last one was compiled.
+func (vm *VM) Sample(f func(thread string, stack []*Method, compiled bool)) {
 	var l []*Thread
 	vm.Threads(func(t *Thread) {
 		if t.state.Load() == running {
@@ -835,10 +843,17 @@ func (vm *VM) Sample(f func(m *Method, compiled bool)) {
 	defer vm.StartWorld()
 	for _, t := range l {
 		n := len(t.frames)
+		if n == 0 {
+			continue
+		}
+		var stack []*Method
 		t.Frames(func(m *Method, _ int32) bool {
-			f(m, t.frames[n-1].M == nil)
-			return false
+			stack = append(stack, m)
+			return len(stack) < 60
 		})
+		if len(stack) > 0 {
+			f(t.Name(), stack, t.frames[n-1].M == nil)
+		}
 	}
 }
 

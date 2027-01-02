@@ -165,7 +165,7 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 		}
 	}
 	if m.Info.ForceInline {
-		most = inlineForm
+		most, budget = inlineForm, e.forms
 	}
 	why = fmt.Sprintf("size %d of %d, budget %d, depth %d", n, most, budget, e.depthOf())
 	if n > most || budget < n || e.depthOf() >= inlineDepth {
@@ -205,7 +205,7 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 // embed writes the code of a method in place of a call, with its result. It reports whether the method ever returns.
 func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) bool {
 	c := e.c
-	if n := len(k.m.Info.Bytecode()); k.m.form() {
+	if n := len(k.m.Info.Bytecode()); k.m.form() || k.m.Info.ForceInline {
 		e.forms -= n
 	} else {
 		e.budget -= n
