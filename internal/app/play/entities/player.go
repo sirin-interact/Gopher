@@ -116,6 +116,8 @@ type Player struct {
 	line        line  // of its fishing rod
 	level       int32 // tick of the last sound of a new level
 	shown       status
+	lent        bool // its pose is one that a plugin gave it until its next tick
+	lending     bool // others still see such a pose instead of its own
 	combat      combat
 	data        *nbt.Compound // keys nobody models, saved unchanged
 }
@@ -496,7 +498,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		return
 	}
 	if p.Dead() {
-		s.rot(e, &p.Living)
+		if s.rot(e, &p.Living); alive(e) {
+			s.stand(s.roomOf(e), p)
+		}
 	} else {
 		p.wear(s)
 		s.enchant(r, e, &p.Living)

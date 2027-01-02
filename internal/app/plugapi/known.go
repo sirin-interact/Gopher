@@ -8,7 +8,6 @@ import (
 // known are the numbers that this version gives to what the ops talk about. Fields that a version lacks are entity.NoSlot.
 type known struct {
 	flags, name, nameShown, silent, noGravity, frozen, orb, mainHand entity.Slot
-	sleeping                                                         uint8
 	maxHealth, speed                                                 registry.ID
 	kinds                                                            []kind // by entity type
 }
@@ -26,7 +25,7 @@ func (a *API) findKnown() known {
 		flags: t.Slot("Entity", "DATA_SHARED_FLAGS_ID"), name: t.Slot("Entity", "DATA_CUSTOM_NAME"),
 		nameShown: t.Slot("Entity", "DATA_CUSTOM_NAME_VISIBLE"), silent: t.Slot("Entity", "DATA_SILENT"),
 		noGravity: t.Slot("Entity", "DATA_NO_GRAVITY"), frozen: t.Slot("Entity", "DATA_TICKS_FROZEN"),
-		orb: t.Slot("ExperienceOrb", "DATA_VALUE"), sleeping: t.Pose("sleeping"),
+		orb:       t.Slot("ExperienceOrb", "DATA_VALUE"),
 		maxHealth: a.data.ID("minecraft:attribute", "minecraft:max_health"), speed: a.data.ID("minecraft:attribute", "minecraft:movement_speed"),
 		kinds: make([]kind, len(a.data.Entities)), mainHand: t.Slot("Avatar", "DATA_PLAYER_MAIN_HAND"),
 	}

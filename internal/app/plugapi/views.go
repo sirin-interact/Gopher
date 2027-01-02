@@ -394,15 +394,12 @@ func setRoams(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 	return ok && entities.SetRoams(e, on)
 }
 
-// stanceView is the pose of a living being, and whether it keeps it.
+// stanceView is the pose of anything, and whether it keeps it.
 func stanceView(_ *API, e *entity.Entity) any {
-	if entities.LivingOf(e) == nil {
-		return nil
-	}
-	return nbt.NewCompound().Put("pose", int32(e.Body.Pose)).PutBool("fixed", entities.Posed(e))
+	return nbt.NewCompound().Put("pose", int32(e.Body.Pose)).PutBool("fixed", e.Posed)
 }
 
-// setStance gives a being a pose. Without one it stands as the game wants again.
+// setStance gives something a pose. Without one a player stands as the game wants again.
 func setStance(a *API, e *entity.Entity, v *nbt.Compound) bool {
 	if v.Len() == 0 {
 		a.game.Entities.Unpose(e)
@@ -413,7 +410,7 @@ func setStance(a *API, e *entity.Entity, v *nbt.Compound) bool {
 	if !ok || pose < 0 || pose > 0xFF {
 		return false
 	}
-	a.game.Entities.Pose(e, uint8(pose), fixed) // the dead lie as they are
+	a.game.Entities.Pose(e, uint8(pose), fixed)
 	return true
 }
 

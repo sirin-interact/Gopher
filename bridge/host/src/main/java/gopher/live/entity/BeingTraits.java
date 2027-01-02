@@ -24,6 +24,7 @@ import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.memory.MemoryKey;
@@ -114,11 +115,13 @@ public final class BeingTraits {
         }
 
         public static void setPose(HostEntity self, Pose pose, boolean fixed) {
-            if (self instanceof LivingEntity) {
-                self.field(STANCE, Compound.of("pose", pose.ordinal()).with("fixed", Nbt.flag(fixed)));
-            } else {
-                self.field("DATA_POSE", pose.ordinal());
+            if (pose == null) {
+                throw new IllegalArgumentException("no pose");
             }
+            if (self instanceof Mannequin && !Mannequin.validPoses().contains(pose)) {
+                throw new IllegalArgumentException("a mannequin has no pose " + pose);
+            }
+            self.field(STANCE, Compound.of("pose", pose.ordinal()).with("fixed", Nbt.flag(fixed)));
         }
 
         public static boolean hasFixedPose(HostEntity self) {

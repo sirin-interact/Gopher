@@ -29,6 +29,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.inventory.ItemStack;
@@ -143,11 +144,11 @@ public final class WildTraits {
         }
 
         public static boolean isSitting(HostEntity self) {
-            return since(self) < 0;
+            return self.getPose() == Pose.SITTING;
         }
 
         public static void setSitting(HostEntity self, boolean sitting) {
-            if (sitting != isSitting(self)) {
+            if (sitting != since(self) < 0) {
                 long now = Math.max(self.getWorld().getGameTime(), 1);
                 self.field(SINCE, sitting ? -now : now);
             }

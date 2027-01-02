@@ -37,7 +37,6 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
-	posed              bool                  // a plugin holds it in its pose
 	excepted           map[entity.UUID]bool  // for whom the opposite is true
 	Shrugs             func(*Hit)            // hears of hits that come too soon after another one to hurt, may be nil
 	charms             *charms               // nil when no enchantment does anything by itself
@@ -571,10 +570,9 @@ func (s *Entities) lastCry(e *entity.Entity) Cry {
 func (s *Entities) Fall(e *entity.Entity, c Cry) {
 	s.cryOut(e, c)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
-	if l := LivingOf(e); l != nil {
-		l.posed = false
+	if !isPlayer(e) { // whose clients let it fall over by themselves
+		s.setPose(e, s.known.dying)
 	}
-	s.setPose(e, s.known.dying)
 }
 
 func (s *Entities) cryOut(e *entity.Entity, c Cry) {

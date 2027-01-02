@@ -256,7 +256,7 @@ func TestPosesAreFixed(t *testing.T) {
 	c := r.join("Steve")
 	r.do(func() {
 		core := r.api.Core()
-		cow := r.spawnCow(r.here(3, 1, 3))
+		cow, lies := r.spawnCow(r.here(3, 1, 3)), int32(r.api.game.Entities.Types.Pose("sleeping"))
 		for _, id := range []int32{c.id, cow} {
 			is := func(what string, pose int32, fixed bool) {
 				t.Helper()
@@ -271,10 +271,10 @@ func TestPosesAreFixed(t *testing.T) {
 				}
 			}
 			is("at first", 0, false)
-			set(nbt.NewCompound().Put("pose", int32(r.api.known.sleeping)).PutBool("fixed", true))
-			is("fixed", int32(r.api.known.sleeping), true)
-			if e, err := r.api.entity(id); err != nil || r.api.flagsOf(e)&(1<<FlagSleeping) != 0 != (id == cow) {
-				t.Errorf("the cow does not sleep, or the player does: %v", err)
+			set(nbt.NewCompound().Put("pose", lies).PutBool("fixed", true))
+			is("fixed", lies, true)
+			if e, err := r.api.entity(id); err != nil || r.api.flagsOf(e)&(1<<FlagSleeping) != 0 {
+				t.Errorf("%d sleeps in its pose: %v", id, err)
 			}
 			set(nbt.NewCompound())
 		}

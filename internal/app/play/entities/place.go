@@ -284,6 +284,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		if f, ok := e.Filed.(*filed); ok {
 			f.who = e
 		}
+		s.loosens(e)
 	}
 	s.setPlace(e, to.Pos, to.Rot)
 	s.enterAs(e, was, to.Level)
@@ -294,6 +295,28 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		}
 	}
 	return e
+}
+
+// loosens gives an entity that comes into another level the pose that it would have after a restart. Nobody has seen it there yet.
+func (s *Entities) loosens(e *entity.Entity) {
+	e.Posed = false
+	if _, ok := e.Logic.(*Mannequin); ok || e.Body.Pose == s.known.standing { // the file of a mannequin says its pose
+		return
+	}
+	edit(e, func(b *entity.Body) { b.Pose = s.known.standing })
+	e.Set(s.known.pose, s.known.standing)
+	s.reshape(e)
+	s.ownPose(e)
+}
+
+// ownPose shows the pose that comes from what a mob does.
+func (s *Entities) ownPose(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		switch m.Nature.(type) {
+		case *Villager, *Camel, *Warden: // who sleep, sit or dig
+			m.Nature.show(s, e)
+		}
+	}
 }
 
 // Teleport is Move after asking plugins. It returns nil when they refuse or e is gone.

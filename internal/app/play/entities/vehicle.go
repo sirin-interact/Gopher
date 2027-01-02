@@ -1021,10 +1021,14 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 	}
 	kind := s.Types.Info(rider.Type)
 	grip, scale := kind.Grip, float64(1)
-	if kind.Height > 0 {
+	if kind.Is("Avatar") {
+		scale = float64(s.factor(rider)) // those that sneak sit no higher
+	} else if kind.Height > 0 {
 		scale = float64(rider.Body.Size.Height / kind.Height)
 	}
-	grip.Y *= scale
+	if grip.Y *= scale; s.lying(rider) {
+		grip = geom.Vec3{}
+	}
 	_, rolls := v.Logic.(*Cart)
 	switch {
 	case rolls && kind.Is("AbstractVillager"):
@@ -1037,6 +1041,15 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 	}
 	sin, cos := math.Sincos(float64(v.Body.Rot.Yaw) * math.Pi / 180)
 	return geom.Vec3{X: v.Body.Pos.X + seat.X*cos - seat.Z*sin, Y: v.Body.Pos.Y + seat.Y - grip.Y, Z: v.Body.Pos.Z + seat.Z*cos + seat.X*sin}
+}
+
+// lying reports whether a rider lies on its seat instead of sitting in it.
+func (s *Entities) lying(rider *entity.Entity) bool {
+	k, pose := &s.known, rider.Body.Pose
+	if pose == k.standing || LivingOf(rider) == nil {
+		return false
+	}
+	return s.prone(rider, pose) || (pose == k.swimming || pose == k.gliding || pose == k.spinning) && s.Types.Info(rider.Type).Is("Avatar")
 }
 
 // Bits of what a client says its player wants to do.

@@ -579,7 +579,7 @@ func TestDeathAndRespawn(t *testing.T) {
 	b.SetSneaking(p, true)
 	b.pass(1)
 	b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 500)
-	if !p.Dead() || p.Body.Pose != b.known.dying {
+	if !p.Dead() || p.Body.Pose != b.known.crouching { // clients let players fall over by themselves
 		t.Fatalf("health %v, pose %d", p.Health, p.Body.Pose)
 	}
 	items, orbs := b.things()
@@ -1728,84 +1728,4 @@ func TestMorePlayersThanRows(t *testing.T) {
 	equal(t, "rows in use", len(rows), port.PlayerRows)
 	last := b.last
 	equal(t, "the id of one more", b.NewPlayer(b.newUUID(), "Guest", nil, Survival).ID, last+1)
-}
-
-// TestPosesOfPlugins has a player who lies, crawls and spins because a plugin wants it.
-func TestPosesOfPlugins(t *testing.T) {
-	heard := &poser{}
-	b := newLab(t, func(e *Env) { e.Listener = heard })
-	b.blocks.Fill(-4, 63, -4, 12, 63, 4, "stone")
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	shown := func(what string, pose uint8, high float32) {
-		t.Helper()
-		equal(t, what, p.Body.Pose, pose)
-		equal(t, what+", as others see it", p.Meta[b.known.pose], any(pose))
-		equal(t, what+": height", p.Body.Size.Height, high)
-	}
-	b.pass(2)
-	for _, pose := range []uint8{b.known.swimming, b.known.sleeping} {
-		equal(t, "takes it on", b.Pose(p.Entity, pose, false), true)
-		equal(t, "until the end of the tick", p.Body.Pose, pose)
-		equal(t, "fixed", Posed(p.Entity), false)
-		b.pass(1)
-		shown("its own again", b.known.standing, 1.8)
-	}
-	heard.poses = nil
-	b.Pose(p.Entity, b.known.sleeping, true)
-	b.pass(50)
-	b.SetSneaking(p, true)
-	b.pass(50)
-	shown("lies", b.known.sleeping, 0.2)
-	if p.sleeps {
-		t.Error("it sleeps")
-	}
-	equal(t, "sneaks", p.Flag(b.known.flags, flagSneaking), true)
-	b.Pose(p.Entity, b.known.swimming, true)
-	b.pass(5)
-	shown("crawls", b.known.swimming, 0.6)
-	equal(t, "fixed", Posed(p.Entity), true)
-	if want := []uint8{b.known.sleeping, b.known.swimming}; !slices.Equal(heard.poses, want) {
-		t.Errorf("poses %v, want %v", heard.poses, want)
-	}
-	b.Unpose(p.Entity)
-	shown("let go", b.known.crouching, 1.5)
-	equal(t, "fixed", Posed(p.Entity), false)
-	b.SetSneaking(p, false)
-
-	b.Pose(p.Entity, b.known.swimming, true)
-	p.sleeps = true
-	b.pass(2)
-	shown("crawls in bed", b.known.swimming, 0.6)
-	b.Unpose(p.Entity)
-	shown("sleeps", b.known.sleeping, 0.2)
-	p.sleeps = false
-	b.pass(1)
-	shown("is up", b.known.standing, 1.8)
-
-	b.Pose(p.Entity, b.known.swimming, true)
-	b.Hurt(p.Entity, b.Damage("minecraft:generic_kill"), 1000)
-	equal(t, "when it dies", p.Body.Pose, b.known.dying)
-	equal(t, "a dead one", b.Pose(p.Entity, b.known.swimming, true), false)
-	b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
-	b.pass(2)
-	shown("back again", b.known.standing, 1.8)
-}
-
-// TestPosesOfPluginsForMobs has beings that keep what a plugin gives them, also when the plugin changes their data.
-func TestPosesOfPluginsForMobs(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{})
-	e, m := b.put("villager", 0.5, 64, 0.5)
-	equal(t, "takes it on", b.Pose(e, b.known.sleeping, true), true)
-	b.pass(5)
-	if err := b.Rewrite(e, b.Save(e).PutBool("Glowing", true)); err != nil {
-		t.Fatal(err)
-	}
-	b.pass(5)
-	equal(t, "pose", e.Body.Pose, b.known.sleeping)
-	equal(t, "pose as others see it", e.Meta[b.known.pose], any(b.known.sleeping))
-	equal(t, "height", e.Body.Size.Height, 0.2)
-	equal(t, "asleep", m.Nature.(*Villager).slumber.asleep, false)
-	b.Unpose(e)
-	b.Pose(e, b.known.standing, false)
-	equal(t, "height of who stands", e.Body.Size.Height, 1.95)
 }

@@ -31,6 +31,9 @@ func (s *Entities) factor(e *entity.Entity) float32 {
 func (s *Entities) built(e *entity.Entity, pose uint8, baby bool) (entity.Size, float32) {
 	size, eyes := s.Types.Size(e.Type, pose, baby)
 	f := s.factor(e)
+	if s.prone(e, pose) {
+		f = 1
+	}
 	return entity.Size{Width: size.Width * f, Height: size.Height * f}, eyes * f
 }
 
@@ -43,10 +46,29 @@ func (s *Entities) misfits(e *entity.Entity, l *Living) bool {
 	return s.factor(e) != cmp.Or(l.scaled, 1)
 }
 
+// prone reports whether a pose has the same size for everybody: that of who sleeps, and of a player who dies.
+func (s *Entities) prone(e *entity.Entity, pose uint8) bool {
+	return s.known.sleeping != 0 && (pose == s.known.sleeping || pose == s.known.dying && s.Types.Info(e.Type).Is("Avatar"))
+}
+
 // refit gives a being the size that its scale says.
 func (s *Entities) refit(e *entity.Entity) {
 	l := LivingOf(e)
 	l.scaled, l.fitted = s.factor(e), l.rev
+	m, was := bodyOf(e), e.Body.Size
+	if m != nil {
+		m.rest.now = false
+	}
+	if s.reshape(e); m != nil {
+		s.spreads(e, m, was)
+		if x, ok := m.Nature.(*Shulker); ok {
+			x.resize(s, e)
+		}
+	}
+}
+
+// reshape gives a living being the size of its pose.
+func (s *Entities) reshape(e *entity.Entity) {
 	switch x := e.Logic.(type) {
 	case *Player:
 		size, _ := s.built(e, e.Body.Pose, false)
@@ -58,13 +80,7 @@ func (s *Entities) refit(e *entity.Entity) {
 		s.shape(e, x)
 	default:
 		if m := bodyOf(e); m != nil {
-			m.rest.now = false
-			was := e.Body.Size
 			s.resize(e, m)
-			s.spreads(e, m, was)
-			if x, ok := m.Nature.(*Shulker); ok {
-				x.resize(s, e)
-			}
 		}
 	}
 }
