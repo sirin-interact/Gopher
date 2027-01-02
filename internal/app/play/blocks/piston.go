@@ -566,6 +566,10 @@ func sweep(b geom.AABB, way face, step float64) geom.AABB {
 	return b
 }
 
+func holds(b geom.AABB, p geom.Vec3) bool {
+	return p.X >= b.Min.X && p.X <= b.Max.X && p.Y >= b.Min.Y && p.Y <= b.Max.Y && p.Z >= b.Min.Z && p.Z <= b.Max.Z
+}
+
 // wayOut returns how far a box has to go to get out of a room at the far end.
 func wayOut(room, b geom.AABB, way face) float64 {
 	return [6]float64{
@@ -581,9 +585,13 @@ type shoved struct {
 }
 
 const (
-	shoveMargin = 0.01 // blocks that a piston pushes farther than it gets
-	mostShoved  = 0.51 // blocks that all pistons together push somebody along an axis in a tick
-	rounding    = 1e-6
+	shoveMargin  = 0.01   // blocks that a piston pushes farther than it gets
+	mostShoved   = 0.51   // blocks that all pistons together push somebody along an axis in a tick
+	honeyHolds   = 0.9375 // blocks above its lower side from which on honey takes along who stands there
+	honeyCarries = 1.5    // up to which, such as somebody on a slab on the honey
+	rounding     = 1e-6
+
+	slimePushesPlayers = 777 // protocol of 26.3, from which on slime moves players on the server, too
 )
 
 // carry moves the beings in the way of a moving block, and those that stick to it.
@@ -591,9 +599,18 @@ func (l *level) carry(p pos, m *movingData, next float64) {
 	step, way, launch := next-m.progress, m.way(), l.b.is(m.state, l.b.known.slime)
 	var hit []shoved
 	for _, b := range l.wallsOf(m) {
-		room, before := sweep(m.behind(b, p), way, step), hit
-		l.Ents.InBox(room, func(e being) bool {
-			far := min(wayOut(room, e.Body.Box(), way), step) + shoveMargin
+		at, before := m.behind(b, p), hit
+		room := sweep(at, way, step)
+		reach := room
+		if launch { // also whom it only surrounds
+			to := block.Toward(way)
+			reach = block.Stretch(at, to.X*step, to.Y*step, to.Z*step)
+		}
+		l.Ents.InBox(reach, func(e being) bool {
+			far := 0.0
+			if box := e.Body.Box(); entity.Overlap(room, box) {
+				far = min(wayOut(room, box, way), step) + shoveMargin
+			}
 			if i := slices.IndexFunc(before, func(h shoved) bool { return h.who == e }); i < 0 {
 				hit = append(hit, shoved{e, far})
 			} else {
@@ -608,8 +625,10 @@ func (l *level) carry(p pos, m *movingData, next float64) {
 		if !l.has(h.who) {
 			continue
 		}
-		if launch {
+		if launch && h.who.Type != l.b.known.player { // clients of players do that on their own
 			l.fling(h.who, way)
+		} else if launch && l.b.data.Version.Protocol < slimePushesPlayers {
+			continue
 		}
 		was := wayOut(block.Placed(block.Cube, p), h.who.Body.Box(), m.facing)
 		if l.haulBy(h.who, way, h.far); m.source && !m.extending {
@@ -617,9 +636,10 @@ func (l *level) carry(p pos, m *movingData, next float64) {
 		}
 	}
 	if l.b.is(m.state, l.b.known.honey) && block.Horizontal(way) {
-		top := m.behind(geom.AABB{Min: geom.Vec3{Y: 0.9375}, Max: geom.Vec3{X: 1, Y: 1.5, Z: 1}}, p)
-		pushed := func(e being) bool { return slices.ContainsFunc(hit, func(h shoved) bool { return h.who == e }) }
-		l.visit(top, func(e being) bool { return e.Body.OnGround && !pushed(e) }, func(e being) { l.haulBy(e, way, step) })
+		at := m.behind(block.Cube, p)
+		at.Min.Y, at.Max.Y = at.Min.Y+honeyHolds, at.Min.Y+honeyCarries
+		at = entity.Grow(at, rounding, rounding, rounding)
+		l.visit(at, func(e being) bool { return e.Body.OnGround && holds(at, e.Body.Pos) }, func(e being) { l.haulBy(e, way, step) })
 	}
 }
 
