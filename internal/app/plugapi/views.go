@@ -23,6 +23,7 @@ type view struct {
 var views = map[string]view{
 	"hook":     {(*API).hookView, (*API).setHook},
 	"client":   {get: (*API).clientView},
+	"harm":     {get: (*API).harmView},
 	"keys":     {get: keysView},
 	"stuckIn":  {get: stuckView},
 	"pushed":   {get: pushedView},
@@ -235,6 +236,19 @@ func (a *API) clientView(e *entity.Entity) any {
 	x := s.Settings()
 	return nbt.NewCompound().Put("chat", int32(x.ChatMode)).PutBool("colors", x.ChatColors).Put("skin", int32(x.SkinParts)).PutBool("filter", x.Filter).
 		PutBool("listed", x.Listed).Put("particles", int32(x.Particles))
+}
+
+// harmView is what hurts somebody at this moment. Its direct entity is nobody when the one to blame has hit by himself.
+func (a *API) harmView(e *entity.Entity) any {
+	src, ok := a.game.Entities.Harming(e)
+	if !ok {
+		return nil
+	}
+	c := nbt.NewCompound().Put("type", int32(src.Type)).Put("by", idOf(src.By)).Put("direct", idOf(src.Direct))
+	if at := src.At; at != nil {
+		c.Put("at", nbt.NewList(nbt.Double, at.X, at.Y, at.Z))
+	}
+	return c
 }
 
 func keysView(_ *API, e *entity.Entity) any {

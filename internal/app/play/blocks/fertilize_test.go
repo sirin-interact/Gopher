@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -270,7 +271,76 @@ func TestSpeciesOfFeatures(t *testing.T) {
 	})
 }
 
-// Bamboo that bone meal lets grow looks like bamboo that grew by itself.
+// How bamboo looked on Paper 26.4.1 after each step in which it grew, from the ground up: whether it is thick, and its leaves (small, Large, or - for none).
+// The same in all of 256 plants.
+func TestBambooGetsThick(t *testing.T) {
+	for _, from := range []string{"bamboo", "bamboo_sapling"} {
+		s, ground := newScene(t).floor(), p3(0, 1, 0)
+		s.raw(p3(0, 0, 0), "dirt")
+		s.put(ground, from)
+		for _, want := range []string{"0- 0s", "0- 0s 0s", "0- 0s 1s 1L", "0- 0- 1s 1L 1L", "1- 1- 1- 1s 1L 1L", "1- 1- 1- 1- 1s 1L 1L"} {
+			for before := s.stalk(ground); s.stalk(ground) == before; {
+				for top := ground; ; top = block.Next(top, geom.Up) {
+					if up := block.Next(top, geom.Up); s.l.air(up) {
+						k := s.l.kind(s.l.get(top))
+						k.random(s.l, top, s.l.get(top))
+						break
+					}
+				}
+			}
+			if got := s.stalk(ground); got != want {
+				t.Fatalf("from %s: it is %q, want %q", from, got, want)
+			}
+		}
+	}
+}
+
+// The same with bone meal, which lets it grow by one block or by two. Then the third block from above keeps what it was before.
+func TestBambooGetsThickByBoneMeal(t *testing.T) {
+	type step struct{ to, heard string }
+	known := map[string][]step{ // what Paper 26.4.1 made of it, and the order in which plugins heard of the blocks
+		"0-":             {{"0- 0s", "1"}, {"0- 0s 0s", "1 2"}},
+		"0- 0s":          {{"0- 0s 0s", "2"}, {"0- 0s 1s 1L", "2 3 1 0"}},
+		"0- 0s 0s":       {{"0- 0s 1s 1L", "3 1 0"}, {"0- 0- 0s 1L 1L", "3 1 0 4 2"}},
+		"0- 0s 1s 1L":    {{"0- 0- 1s 1L 1L", "4 2 1"}, {"1- 0- 1- 1s 1L 1L", "4 2 1 5 3"}},
+		"0- 0- 0s 1L 1L": {{"1- 1- 0- 1s 1L 1L", "5 3 2"}, {"1- 1- 0- 1- 1s 1L 1L", "5 3 2 6 4"}},
+		"0- 0- 1s 1L 1L": {{"1- 1- 1- 1s 1L 1L", "5 3 2"}, {"1- 1- 1- 1- 1s 1L 1L", "5 3 2 6 4"}},
+	}
+	seen := map[string]bool{}
+	for range 60 {
+		r := &ranger{}
+		s, ground := newScene(t, func(e *Env) { e.Listener = r }).floor(), p3(0, 1, 0)
+		s.b.rand = rand.New(rand.NewPCG(uint64(len(seen)), rand.Uint64()))
+		s.raw(p3(0, 0, 0), "dirt")
+		s.put(ground, "bamboo")
+		for at := "0-"; known[at] != nil; at = s.stalk(ground) {
+			s.b.Fertilize(s.l.Level, ground)
+			var heard []string
+			for _, c := range r.changes {
+				heard = append(heard, fmt.Sprint(c.Pos.Y-ground.Y))
+			}
+			now := step{s.stalk(ground), strings.Join(heard, " ")}
+			if !slices.Contains(known[at], now) {
+				t.Fatalf("%q becomes %q", at, now)
+			}
+			seen[at+">"+now.to] = true
+		}
+	}
+	if len(seen) != 2*len(known) {
+		t.Errorf("only %d steps seen: %v", len(seen), seen)
+	}
+}
+
+func (s *scene) stalk(at pos) string {
+	var parts []string
+	for ; s.name(at) == "bamboo"; at = block.Next(at, geom.Up) {
+		is := s.l.get(at)
+		parts = append(parts, fmt.Sprint(s.b.table.Get(is, block.Age), string("-sL"[s.b.table.Get(is, block.Leaves)])))
+	}
+	return strings.Join(parts, " ")
+}
+
+// Bamboo that bone meal lets grow has the leaves of bamboo that grew by itself. How thick it is differs, see above.
 func TestBambooKeepsItsLeaves(t *testing.T) {
 	r := &ranger{}
 	s := newScene(t, func(e *Env) { e.Listener = r }).floor()
@@ -284,11 +354,11 @@ func TestBambooKeepsItsLeaves(t *testing.T) {
 		}
 		top := s.l.column(at, s.l.get(at), geom.Up, 20)
 		for y := range top + 1 {
-			want := "bamboo[age=1,leaves=none]"
+			want := "bamboo[leaves=none]"
 			if y >= top-1 {
-				want = "bamboo[age=1,leaves=large]"
+				want = "bamboo[leaves=large]"
 			} else if y == top-2 {
-				want = "bamboo[age=1,leaves=small]"
+				want = "bamboo[leaves=small]"
 			}
 			s.expect(block.Far(at, geom.Up, y), want)
 		}

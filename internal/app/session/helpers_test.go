@@ -352,7 +352,7 @@ func (e *events) PreLogin(_ context.Context, a port.LoginAttempt, v *port.Admiss
 	}
 	return e.preLogin(a, v)
 }
-func (e *events) Login(a port.LoginAttempt, v *port.Admission) {
+func (e *events) Login(_ context.Context, a port.LoginAttempt, v *port.Admission) {
 	if e.login != nil {
 		e.login(a, v)
 	}
@@ -400,12 +400,12 @@ func (e *events) Completing(ctx context.Context, _ *Player, line string, c *Comp
 }
 
 type tickets struct {
-	open  map[uint32]bool
-	alive int32 // what was asked for last
+	open          map[uint32]bool
+	loaded, alive int32 // what was asked for last
 }
 
-func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _, alive int32, _ bool) {
-	t.open[id], t.alive = true, alive
+func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, loaded, alive int32, _ bool) {
+	t.open[id], t.loaded, t.alive = true, loaded, alive
 }
 func (t *tickets) Forget(id uint32) { delete(t.open, id) }
 

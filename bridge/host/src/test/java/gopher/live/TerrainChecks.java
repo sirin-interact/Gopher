@@ -17,6 +17,7 @@ import gopher.live.world.Sections;
 import gopher.live.world.Worlds;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
+import io.papermc.paper.block.fluid.FluidData;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -449,6 +450,41 @@ final class TerrainChecks {
         same(first, summary(make(world, 0, 0)));
         holds(runs.size() > 21, "the first ones are made again");
         Bukkit.unloadWorld(world, false);
+    }
+
+    /** Nobody may ask the world while its land is made. */
+    public static void populatorsSeeFluidsAndAhead() {
+        needsPack();
+        List<Object> seen = new ArrayList<>();
+        World made = create("springs", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                if (x != 0 || z != 0) {
+                    return;
+                }
+                region.setBlockData(18, 12, 3, Material.WATER.createBlockData("[level=3]"));
+                region.setBlockData(18, 13, 3, Material.OAK_FENCE.createBlockData("[waterlogged=true]"));
+                region.setType(18, 14, 3, Material.LAVA);
+                for (int y = 11; y <= 14; y++) {
+                    FluidData fluid = region.getFluidData(18, y, 3);
+                    String kind = fluid.getFluidType().getKey().getKey();
+                    seen.add(kind.replace("flowing_", "") + " " + fluid.getLevel() + " " + fluid.isSource()); // 26.4 has no other name for what flows
+                }
+                Location from = new Location(null, 2.5, 13.5, 3.5);
+                seen.add(region.lineOfSightExists(from, new Location(null, 18.1, 13.5, 3.5)));
+                seen.add(region.lineOfSightExists(from, new Location(null, 20.5, 13.5, 3.5)));
+                seen.add(region.lineOfSightExists(from, new Location(null, 20.5, 14.5, 3.5)));
+                seen.add(region.lineOfSightExists(from, from));
+                seen.add(region.lineOfSightExists(from, new Location(null, -3, 8.5, -3)));
+                fails(IllegalArgumentException.class, () -> region.lineOfSightExists(from, new Location(null, 40, 13, 3)));
+                fails(IllegalArgumentException.class, () -> region.getFluidData(40, 13, 3));
+            }
+        }));
+        List<Integer> ops = core.record();
+        make(made, 0, 0);
+        same(List.of("empty 0 false", "water 5 false", "water 8 true", "lava 8 true", true, false, true, true, false), seen);
+        same(List.of(), ops);
+        Bukkit.unloadWorld(made, false);
     }
 
     public static void oldPopulatorsWorkInTheWorld() {

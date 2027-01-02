@@ -261,6 +261,34 @@ func TestPotionsOfBeings(t *testing.T) {
 	}
 }
 
+// TestSpellingsOfComponents: some components may be written in a short way, and mean the same then.
+func TestSpellingsOfComponents(t *testing.T) {
+	l, _ := hills(t)
+	kinds := l.items.Data.Reg[componentTypes]
+	for name := range shortForms {
+		if _, ok := kinds.ByKey[name]; !ok {
+			kinds.ByKey[name], kinds.Keys = registry.ID(len(kinds.Keys)), append(kinds.Keys, name)
+		}
+	}
+	of := func(name key.Key, v any) mob { return mob{components: map[key.Key]any{name: v}} }
+	named := nbt.NewCompound().Put("name", "Eve")
+	block := nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1))
+	for _, c := range []struct {
+		have mob
+		doc  string
+		want bool
+	}{
+		{of("minecraft:custom_name", "Eve"), `{"custom_name":{"text":"Eve"}}`, true}, {of("minecraft:custom_name", nbt.NewCompound().Put("text", "Eve")), `{"custom_name":"Eve"}`, true},
+		{of("minecraft:custom_name", "Eve"), `{"custom_name":{"text":"Eve","bold":true}}`, false}, {of("minecraft:profile", named), `{"profile":"Eve"}`, true}, {of("minecraft:profile", named), `{"profile":"Eva"}`, false},
+		{of("minecraft:sulfur_cube_content", block), `{"sulfur_cube_content":{"id":"minecraft:stone"}}`, true}, {of("minecraft:sulfur_cube_content", block), `{"sulfur_cube_content":{"id":"minecraft:stone","count":2}}`, false},
+	} {
+		n := parse(t, `{"components":`+c.doc+`}`)
+		if got := l.Entity(n)(c.have); n.Err() != nil || got != c.want {
+			t.Errorf("%s: %v (%v)", c.doc, got, n.Err())
+		}
+	}
+}
+
 // Files with mistakes are reported, also where something is missing that would be a crash or be met by everything.
 func TestMistakes(t *testing.T) {
 	l, _ := hills(t)

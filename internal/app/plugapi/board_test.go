@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -269,6 +270,26 @@ func TestPersonalSettings(t *testing.T) {
 		}
 		if v, _ := core.EntityGetNumber(c.id, uint16(NumViewDistance)); v != 2 || last[*out.ViewDistance](c).Chunks != 2 {
 			t.Errorf("Steve sees %v chunks", v)
+		}
+		sent := func() any {
+			v, err := core.EntityMeta(c.id, "sendViewDistance")
+			if err != nil {
+				t.Error(err)
+			}
+			return v
+		}
+		if err := errors.Join(core.EntitySetNumber(c.id, uint16(NumViewDistance), 3), core.EntitySetMeta(c.id, "sendViewDistance", int32(2))); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := core.EntityGetNumber(c.id, uint16(NumViewDistance)); v != 3 || sent() != any(int32(2)) || last[*out.ViewDistance](c).Chunks != 2 {
+			t.Errorf("Steve sees %v chunks and gets %v", v, sent())
+		}
+		for _, n := range []int32{-2, 0, 1, 33} {
+			r.wantErr("a distance that nobody can have", core.EntitySetMeta(c.id, "sendViewDistance", n), ErrArgument)
+			r.wantErr("a distance that no world can have", core.WorldSet(0, "sendViewDistance", n), ErrArgument)
+		}
+		if err := core.EntitySetMeta(c.id, "sendViewDistance", int32(-1)); err != nil || sent() != any(int32(3)) || last[*out.ViewDistance](c).Chunks != 3 {
+			t.Errorf("Steve gets %v chunks: %v", sent(), err)
 		}
 		if err := core.EntitySetNumber(c.id, uint16(NumSimulationDistance), 5); err != nil {
 			t.Fatal(err)

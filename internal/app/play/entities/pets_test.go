@@ -1499,7 +1499,7 @@ func TestLooksByTheMoonInDatapacks(t *testing.T) {
 			}
 			for day := range int64(8) {
 				look := nbt.NewCompound()
-				b.rooms[b.level.Index].moon = moon(day * 24000)
+				b.rooms[b.level.Index].moon = float64(entity.Moon(day * 24000))
 				b.pickBreed(b.Types.ID("minecraft:cat"), 0, b.level, geom.BlockPos{Y: 64}, look)
 				name, _ := look.String("variant")
 				equal(t, fmt.Sprintf("%s: black on day %d", x.limit, day), name == string(catBlack), slices.Contains(x.days, day))

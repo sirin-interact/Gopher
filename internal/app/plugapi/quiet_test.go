@@ -110,7 +110,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"prelogin":   func() { _ = crowd.PreLogin(ctx, attempt, &verdict) },
 			"chat":       func() { _ = crowd.Chatting(ctx, s, &said) },
 			"completion": func() { _ = crowd.Completing(ctx, s, "", &words) },
-			"login":      func() { crowd.Login(attempt, &verdict) },
+			"login":      func() { crowd.Login(ctx, attempt, &verdict) },
 			"join":       func() { crowd.Joined(s, &message) },
 			"world":      func() { crowd.Changed(s, r.levels[0]) },
 			"kick":       func() { crowd.Kicking(s, &message) },
