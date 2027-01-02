@@ -567,6 +567,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
+    public InetSocketAddress getHAProxyAddress() {
+        return Addresses.balancer(field(Addresses.BALANCER));
+    }
+
+    @Override
     public double getHealthScale() {
         return healthScale;
     }
