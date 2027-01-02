@@ -552,22 +552,28 @@ func (l *level) endRing(p pos) (pos, bool) {
 
 // --- small things ---------------------------------------------------------------------------------------------------
 
-func lightOre(l *level, p pos, s state) {
-	if !l.b.table.Is(s, block.Lit) {
-		l.set(p, l.b.table.Put(s, block.Lit, true), notify)
+func lightOre(l *level, p pos, s state, by being) {
+	lit := l.b.table.Put(s, block.Lit, true)
+	if lit != s && l.mayBecome(p, s, lit, by) {
+		l.set(p, lit, notify)
 	}
 }
 
-func attackOre(l *level, p pos, s state, _ Player) { lightOre(l, p, s) }
+// mayBecome asks whether somebody may change a block. Who has gone meanwhile is not asked about.
+func (l *level) mayBecome(p pos, s, to state, by being) bool {
+	return (by == nil || !l.has(by) || l.b.env.Listener.Touching(by, l.place(p, s), to)) && l.get(p) == s
+}
+
+func attackOre(l *level, p pos, s state, by Player) { lightOre(l, p, s, by.Body()) }
 
 func steppedOre(l *level, p pos, s state, e being) {
-	if !l.b.table.Is(s, block.Lit) && !l.b.env.Beings.Describe(e).Sneaking && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
-		lightOre(l, p, s)
+	if !l.b.env.Beings.Describe(e).Sneaking && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
+		lightOre(l, p, s, e)
 	}
 }
 
 func useOre(l *level, p pos, s state, c *Click) result {
-	lightOre(l, p, s)
+	lightOre(l, p, s, c.By.Body())
 	return passed
 }
 
@@ -760,8 +766,14 @@ func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int
 	}
 }
 
-func struckDripleaf(l *level, p pos, s state, _ being, _ face, _ geom.Vec3) {
-	tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+func struckDripleaf(l *level, p pos, s state, e being, _ face, _ geom.Vec3) {
+	if l.mayTilt(p, s, block.TiltFull, e) {
+		tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+	}
+}
+
+func (l *level) mayTilt(p pos, s state, to int, e being) bool {
+	return l.mayBecome(p, s, l.b.table.With(s, block.Tilt, to), e)
 }
 
 func struckAmethyst(l *level, p pos, _ state, _ being, _ face, _ geom.Vec3) {
@@ -775,7 +787,7 @@ func insideDripleaf(l *level, p pos, s state, e being) {
 	if t.Get(s, block.Tilt) != block.TiltNone || l.powered(p) || !e.Body.OnGround || e.Body.Pos.Y <= float64(p.Y)+11./16 {
 		return
 	}
-	if l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
+	if l.mayTread(p, s, e) && l.get(p) == s && l.mayTilt(p, s, block.TiltUnstable, e) {
 		tiltDripleaf(l, p, s, block.TiltUnstable, registry.None, 10)
 	}
 }
@@ -805,12 +817,9 @@ func updateDripleaf(l *level, p pos, s state, _ registry.ID, _ bool) {
 }
 
 func insidePlate(l *level, p pos, s state, e being) {
-	if plateStrength(l, p, s) == 0 {
-		delete(l.treaders, p) // of one that was here before
+	if plateStrength(l, p, s) == 0 && !l.refused(p, e) {
 		l.weigh(p, s)
-		return
 	}
-	l.treads(p, s, plateArea, l.takesAll(s), e)
 }
 
 func insideLily(l *level, p pos, s state, e being) {
