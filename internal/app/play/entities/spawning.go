@@ -508,6 +508,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		r.zone.move(r)
 		r.dwell(t.Number)
 		if r.census.open = 0; len(r.zone.homes) == 0 || r.set.NoArrivals || !s.rule(r.Level, "minecraft:spawn_mobs") {
+			r.census.total = nil // many may be gone when it goes on
 			continue
 		}
 		s.lookForStart(r)
@@ -604,7 +605,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 			at.Z += d.below(spawnSide) - d.below(spawnSide)
 			spot := middle(at)
 			far := r.zone.distance(w.close, spot, leastFar*leastFar)
-			if far <= leastFar*leastFar || far > eyesight*eyesight || r.begins && between(r.start, spot) < leastFar*leastFar {
+			if far <= leastFar*leastFar || far > eyesight*eyesight || r.begins && between(r.start, spot) < leastFar*leastFar || at.Chunk() != p && !s.active(r, at.Chunk()) {
 				continue
 			}
 			h := s.habitat(r, at)
