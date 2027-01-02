@@ -237,3 +237,70 @@ func TestWhomPlatesAskAbout(t *testing.T) {
 		}
 	})
 }
+
+// A step counts also when a listener kills the player or takes the mob away. The block comes up again, and of those who are gone nobody hears.
+func TestStepsOfThoseWhoGo(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			block string
+			act   func(g *game, at geom.BlockPos, e *entity.Entity)
+			up    bool
+		}{{"oak_pressure_plate", within, true}, {"light_weighted_pressure_plate", within, true}, {"tripwire[attached=true]", within, true}, {"redstone_ore", underfoot, false}, {"farmland", treads[3].act, false}} {
+			if name, _, _ := strings.Cut(c.block, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			for _, who := range []string{"player", "entity"} {
+				g, x := newGame(t, d), &footsteps{}
+				x.listen(t, g)
+				at, spot := geom.BlockPos{X: 1, Y: 1, Z: 2}, geom.Vec3{X: 1.5, Y: 1, Z: 2.5}
+				g.put(at, c.block)
+				free, _ := g.world.Get(at)
+				var e *entity.Entity
+				if who == "player" {
+					e = g.join(spot).Entity
+				} else {
+					e = g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), spot, "COMMAND")
+				}
+				g.bus.On(event.KindPlayerInteract, func(event.Event) { g.ents.SetHealth(e, 0) })
+				g.bus.On(event.KindEntityInteract, func(event.Event) { g.ents.Dismiss(e) })
+				c.act(g, at, e)
+				if now, _ := g.world.Get(at); now == free || x.heard[0] != who || who == "entity" && len(x.heard) > 1 {
+					t.Errorf("%s on %s: plugins hear of %v, and it is %s", who, c.block, x.heard, g.name(at))
+				}
+				if who == "player" {
+					g.ents.Teleport(e, entities.Place{Level: g.level, Pos: geom.Vec3{X: 9.5, Y: 1, Z: 9.5}}, "PLUGIN")
+				}
+				for range 25 {
+					g.tick()
+				}
+				if now, _ := g.world.Get(at); c.up && now != free {
+					t.Errorf("%s on %s: it is %s long after", who, c.block, g.name(at))
+				}
+			}
+		}
+	})
+}
+
+// A sensor hears the step of somebody whom a listener sends far away, and not one that comes from there.
+func TestSensorsHearWhoIsSentAway(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:sculk_sensor") == registry.None {
+			t.Skip("no sculk")
+		}
+		g := newGame(t, d)
+		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
+		g.put(at, "sculk_sensor")
+		cow := g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), geom.Vec3{X: 1.5, Y: 1.5, Z: 2.5}, "COMMAND")
+		g.bus.On(event.KindEntityInteract, func(event.Event) {
+			g.ents.Teleport(cow, entities.Place{Level: g.level, Pos: geom.Vec3{X: 30.5, Y: 1, Z: 30.5}}, "PLUGIN")
+		})
+		underfoot(g, at, cow)
+		for range 5 {
+			g.tick()
+		}
+		now, _ := g.world.Get(at)
+		if name := string(d.AppendState(nil, now)); !strings.Contains(name, "sculk_sensor_phase=active") {
+			t.Errorf("it is %s", name)
+		}
+	})
+}

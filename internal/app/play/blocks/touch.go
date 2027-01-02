@@ -226,7 +226,7 @@ func (l *level) loadOn(p pos, s state, area geom.AABB, everything, all, asks boo
 		return true
 	})
 	for _, e := range on {
-		if asks && !(l.has(e) && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.has(e)) {
+		if asks && !(l.has(e) && l.b.env.Listener.Triggering(e, l.place(p, s))) {
 			continue
 		}
 		if n++; !all {

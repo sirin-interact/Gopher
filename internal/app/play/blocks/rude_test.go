@@ -916,8 +916,12 @@ func nobodyIsMeant(t *testing.T, d *registry.Data, self, level bool) {
 		} else if gone.Body.Vel != speed {
 			t.Errorf("%s: it is pushed although it has gone", name)
 		}
-		if name == "plate" && s.power(p3(0, 1, 0)) != 1 {
-			t.Errorf("one being weighs %d", s.power(p3(0, 1, 0)))
+		want := 1
+		if self { // who goes while listeners are asked about it has stepped on the plate all the same, as on Paper
+			want = 2
+		}
+		if name == "plate" && s.power(p3(0, 1, 0)) != want {
+			t.Errorf("a plate has power %d, want %d", s.power(p3(0, 1, 0)), want)
 		}
 	}
 }

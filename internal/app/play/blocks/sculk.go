@@ -391,6 +391,7 @@ func removedSensor(l *level, p pos, s state, _ bool) {
 
 // steppedSensor hears everybody who stands on it, also those who sneak.
 func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
+	at := e.Body.Pos // a listener may send it elsewhere
 	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
 		return
 	}
@@ -399,7 +400,7 @@ func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
 		return
 	}
 	d, ok := l.dataAt(p).(*sculk)
-	v := vibration{what: what, frequency: l.b.data.GameEvents[what].Frequency, at: e.Body.Pos, tick: l.world.Time, by: e.ID}
+	v := vibration{what: what, frequency: l.b.data.GameEvents[what].Frequency, at: at, tick: l.world.Time, by: e.ID}
 	i := slices.IndexFunc(l.ears[p.Chunk()], func(x *ear) bool { return x.at == p && l.listens(x) })
 	if !ok || d.comes != nil || i < 0 || !l.wants(p, s, v.frequency) {
 		return
