@@ -47,7 +47,7 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 
 | Plugin | |
 |---|---|
-| CraftEngine | Version 26.12.3 registered 2,000 blocks and loaded 48 recipes on all five versions. A bot placed a chessboard that survived a restart. We disabled pack delivery for the bot. The engine used timed chunk caching. |
+| CraftEngine | Version 26.12.3 registered 2,000 blocks and loaded 48 recipes on all five versions. A bot placed a chessboard that survived both a server restart and replacement of the plugin JVM. We disabled pack delivery for the bot. The engine used timed chunk caching. |
 | CrateReloaded | Only on 1.21.11 |
 | DeluxeHub | Scoreboard and swear filter fail by a mistake of the plugin, on Paper too |
 | DupePlus | Does not start on 26.4.1, on Paper too, because its command library looks for a class that is gone |
@@ -55,7 +55,7 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 | FoxAddition | Works on 1.21.11, does not recognise 26.1.2 |
 | Inventory Rollback Plus | Works up to 26.3, does not recognise 26.4.1, on Paper too |
 | LagFixer | Slowing down the AI of mobs has no effect |
-| ModelEngine | R4.1.1 generated a resource pack, displayed a model, relayed a hit to its base entity and restored a [saved model](plugins.md#custom-blocks-and-items) after server and JVM restarts on 1.21.11, 26.1.2, 26.2 and 26.3. We disabled eager skin generation for the offline bot. The plugin rejects 26.4.1. |
+| ModelEngine | R4.1.1 generated a resource pack, displayed a model, relayed a hit to its base entity and restored a [saved model](plugins.md#custom-blocks-and-items) after server and JVM restarts on 1.21.11, 26.1.2, 26.2 and 26.3. We tested the default settings with a local skin and disabled eager skin generation for a bot without one. The plugin rejects 26.4.1. |
 | NoChatReports | Works on 26.1.2 to 26.3. It misreads 1.21.11 and does not know 26.4.1 |
 | PurpurExtras | What needs Purpur is off |
 | SetSpawn | Version 3.1 works. Version 3.2 needs Java 26 |
