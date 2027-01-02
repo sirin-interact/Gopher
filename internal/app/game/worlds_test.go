@@ -1340,12 +1340,18 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 				if t.Failed() {
 					return
 				}
-				if gone {
-					a = r.join("Alice")
-					who = a.person()
+				for range 20 {
+					if gone {
+						a = r.join("Alice")
+						who = a.person()
+					}
+					r.do(func() { r.respawn(who) })
+					if a.wait(2); r.lives(who) {
+						break
+					}
+					r.do(func() { gone = who.session.Gone() }) // a late kick
 				}
-				r.do(func() { r.respawn(who) })
-				if a.wait(2); !r.lives(who) {
+				if !r.lives(who) {
 					t.Fatalf("%s: it stays dead", where())
 				}
 				if enough {
