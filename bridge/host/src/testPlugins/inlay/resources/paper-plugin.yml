@@ -3,3 +3,14 @@ version: "1.0"
 main: inlay.Inlay
 bootstrapper: inlay.Bootstrap
 api-version: "1.21.11"
+dependencies:
+  bootstrap:
+    CraftEngine:
+      load: AFTER
+      required: false
+      join-classpath: false
+  server:
+    CraftEngine:
+      load: AFTER
+      required: false
+      join-classpath: false
