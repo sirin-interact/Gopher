@@ -13,6 +13,9 @@ import java.util.Map;
  * The jars of the game are on the class path; nothing of it is needed to compile this program.
  */
 public final class Main {
+    /** When it is set, the answer to the end of a configuration has every item of the creative inventory. */
+    private static final String MENU = "CONFORMANCE_MENU";
+
     private final Client client;
     private final Values values = new Values();
     private final Codecs codecs = new Codecs();
@@ -83,6 +86,9 @@ public final class Main {
                 case "finish_configuration" -> {
                     out.put("registries", client.load());
                     codecs.bindPlay(client.registries());
+                    if (System.getenv(MENU) != null) {
+                        out.put("menu", codecs.menu(client.registries()));
+                    }
                     chunks = new Chunks(client.registries());
                 }
                 default -> {
