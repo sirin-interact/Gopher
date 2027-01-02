@@ -119,12 +119,16 @@ func (b *Blocks) keep(s registry.State, want command.Block) registry.State {
 	return s
 }
 
-// Finish does what the generator of a chunk has left to do at some places: fluids flow, and other blocks fit to their neighbours.
+// Finish does what the generator of a chunk has left to do at some places: fluids flow, water above magma bubbles at once (all of 42 places in new land on Paper 26.4.1; not measured: soul
+// sand), and other blocks fit to their neighbours.
 func (b *Blocks) Finish(l *tick.Level, places []geom.BlockPos) {
 	lvl := b.of(l)
 	for _, p := range places {
 		if s := lvl.get(p); b.table.Fluid(s).Amount > 0 {
 			lvl.spreadFluid(p, s)
+			if bubblesStand(lvl, p, s) {
+				lvl.bubble(p, lvl.get(block.Next(p, geom.Down)))
+			}
 		}
 		if s := lvl.get(p); !lvl.kind(s).is(liquid) {
 			lvl.set(p, lvl.settle(p, s), rigid|unplaced|sealed)
