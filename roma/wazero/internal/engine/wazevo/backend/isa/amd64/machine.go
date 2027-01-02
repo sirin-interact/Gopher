@@ -67,6 +67,7 @@ type (
 		currentLabelPos *labelPosition
 		// orderedSSABlockLabelPos is the ordered list of labelPosition in the generated code for each ssa.BasicBlock.
 		orderedSSABlockLabelPos []*labelPosition
+		layout                  []*labelPosition // the same in the order of the code
 		// returnLabelPos is the labelPosition for the return block.
 		returnLabelPos labelPosition
 		// perBlockHead and perBlockEnd are the head and tail of the instruction list per currently-compiled ssa.BasicBlock.
@@ -204,6 +205,7 @@ func (m *machine) Reset() {
 	m.perBlockHead, m.perBlockEnd, m.rootInstr = nil, nil, nil
 	m.pendingInstructions = m.pendingInstructions[:0]
 	m.orderedSSABlockLabelPos = m.orderedSSABlockLabelPos[:0]
+	m.layout = m.layout[:0]
 
 	m.amodePool.Reset()
 	m.jmpTableTargetsNext = 0
@@ -231,6 +233,18 @@ func (m *machine) StartLoweringFunction(maxBlockID ssa.BasicBlockID) {
 func (m *machine) LinkAdjacentBlocks(prev, next ssa.BasicBlock) {
 	prevPos, nextPos := m.getOrAllocateSSABlockLabelPosition(prev), m.getOrAllocateSSABlockLabelPosition(next)
 	prevPos.end.next = nextPos.begin
+	if len(m.layout) == 0 {
+		m.layout = append(m.layout, prevPos)
+	}
+	m.layout = append(m.layout, nextPos)
+}
+
+// inLayout returns the blocks in the order of the code.
+func (m *machine) inLayout() []*labelPosition {
+	if len(m.layout) == 0 {
+		return m.orderedSSABlockLabelPos
+	}
+	return m.layout
 }
 
 // StartBlock implements backend.Machine.
@@ -2176,7 +2190,7 @@ func (m *machine) Encode(ctx context.Context) (err error) {
 	}
 
 	m.labelResolutionPends = m.labelResolutionPends[:0]
-	for _, pos := range m.orderedSSABlockLabelPos {
+	for _, pos := range m.inLayout() {
 		offset := int64(len(*bufPtr))
 		pos.binaryOffset = offset
 		for cur := pos.begin; cur != pos.end.next; cur = cur.next {

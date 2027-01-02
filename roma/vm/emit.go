@@ -99,10 +99,13 @@ type emitter struct {
 	gives    []given          // values that the instruction puts somewhere
 	s        state
 	live     [][]uint64
-	now      int32  // the word that is being written
-	low      int    // the first operand that the instruction takes, -1 when nobody has said
-	dead     bool   // the rest of the block cannot be reached
-	locked   uint32 // a local with the object whose monitor the method has, 0 when there is none
+	now      int32           // the word that is being written
+	low      int             // the first operand that the instruction takes, -1 when nobody has said
+	dead     bool            // the rest of the block cannot be reached
+	nodeNow  int32           // of nodes, which is being written
+	compared func(how uint8) // pushes the answer of an If that comes behind a comparison, when that one has written nothing
+	fuse     *fuse           // what comes behind the call, when that is an If that looks at the result
+	locked   uint32          // a local with the object whose monitor the method has, 0 when there is none
 }
 
 type label struct {
@@ -111,7 +114,11 @@ type label struct {
 	loop bool
 }
 
-const leaveNode = -1 // the end of a method that is a part of another
+const (
+	leaveNode = -1 // the end of a method that is a part of another
+	takenNode = -2 // where the If behind a call jumps to, see fuse.go
+	otherNode = -3 // and where it goes otherwise
+)
 
 func frameSize(m *Method) uint32 {
 	n := uint32(m.Locals) + uint32(m.Stack)
@@ -218,6 +225,7 @@ func (e *emitter) prologue(params []byte) {
 	c.Mem(w.I32Load, tpLimit)
 	c.Op(w.I32GtU)
 	c.Begin(w.If, w.Void) // the stack is full, or somebody wants the thread to stop
+	c.Seldom()
 	i := 0
 	for _, k := range params {
 		if k == kindRef && !e.osr {
@@ -232,6 +240,7 @@ func (e *emitter) prologue(params []byte) {
 	c.Get(tpArg)
 	c.Mem(w.I32Load, tpExc)
 	c.Begin(w.If, w.Void)
+	c.Seldom()
 	e.leave()
 	c.Op(w.End, w.End)
 	e.enterMonitor()
@@ -345,6 +354,7 @@ func (e *emitter) jump(from, to int32) {
 
 func (e *emitter) branchIf(f func()) { // the condition is on the stack
 	e.c.Begin(w.If, w.Void)
+	e.c.Seldom()
 	e.labels = append(e.labels, label{nil, 0, false})
 	f()
 	e.labels = e.labels[:len(e.labels)-1]
@@ -357,6 +367,7 @@ func (e *emitter) safepoint(to int32) {
 	c.Get(tpArg)
 	c.Mem(w.I32Load, tpFlag)
 	c.Begin(w.If, w.Void)
+	c.Seldom()
 	live := e.nodes[to].live
 	for i, k := range e.s.locals {
 		if k == kindRef && live[i/64]>>(i%64)&1 != 0 {
@@ -552,6 +563,10 @@ func (e *emitter) resume(i int32, thrown bool) {
 		p.check(e.site.b)
 		e.fs.of = maps.Clone(p.fs.of) // what it does now is not known, but what was known before is still right
 		e.fs.pairs = maps.Clone(p.fs.pairs)
+		if e.fuse != nil {
+			e.answer(func() { c.Get(p.operand(e.site.base, e.ret)) }, fact{})
+			return
+		}
 		e.leaves(e.fresh())
 		c.With(w.Br, e.depth(leaveNode, false))
 		return
@@ -573,6 +588,11 @@ func (e *emitter) done(d int, k byte) {
 	c := e.c
 	e.leaveMonitor()
 	if p := e.parent; p != nil {
+		if e.fuse != nil {
+			e.answer(func() { e.get(d) }, e.about(d))
+			e.dead = true
+			return
+		}
 		if k != kindNone {
 			e.get(d)
 			c.Set(p.operand(e.site.base, k))
@@ -619,7 +639,7 @@ var conditions = map[uint8]byte{
 
 func (e *emitter) instruction(n int32, b *block, i int32) {
 	c, in, s := e.c, &e.f.insts[i], &e.s
-	e.now = i
+	e.now, e.nodeNow = i, n
 	word := e.f.code.Words[i]
 	arg := int32(word >> 32)
 	d := len(s.stack)
@@ -841,6 +861,9 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		c.With(w.Call, hostMod)
 		set(d-4, kindDouble)
 	case op.Lcmp:
+		if e.compare(b, i, d-4, d-2, kindLong) {
+			return
+		}
 		e.get(d - 4)
 		e.get(d - 2)
 		c.Op(w.I64GtS)
@@ -852,6 +875,9 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		x, y, gt, ge, lt, le := d-2, d-1, w.F32Gt, w.F32Ge, w.F32Lt, w.F32Le
 		if o == op.Dcmpl || o == op.Dcmpg {
 			x, y, gt, ge, lt, le = d-4, d-2, w.F64Gt, w.F64Ge, w.F64Lt, w.F64Le
+		}
+		if k := s.stack[x]; e.compare(b, i, x, y, k) {
+			return
 		}
 		pair := func(o byte) { e.get(x); e.get(y); c.Op(o) }
 		if o == op.Fcmpl || o == op.Dcmpl { // greater + not less - 1
@@ -893,14 +919,19 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			f.nonnull = true
 			other.of[v] = f
 		}
-		if fixed[o][1] == '>' {
-			e.get(d - 1)
-			c.Int(0)
+		if e.compared != nil {
+			e.compared(o - op.Ifeq)
+			e.compared = nil
 		} else {
-			e.get(d - 2)
-			e.get(d - 1)
+			if fixed[o][1] == '>' {
+				e.get(d - 1)
+				c.Int(0)
+			} else {
+				e.get(d - 2)
+				e.get(d - 1)
+			}
+			c.Op(conditions[o])
 		}
-		c.Op(conditions[o])
 		e.f.effect(i, s)
 		after := s.clone()
 		c.Begin(w.If, w.Void)
@@ -1321,6 +1352,7 @@ func (e *emitter) barrier(old func()) {
 	c.Int(0)
 	c.Mem(w.I32Load, markingAt)
 	c.Begin(w.If, w.Void)
+	c.Seldom()
 	old()
 	c.Begin(w.If, w.Void) // mostly it is null
 	old()                 // when it is another one by now, whoever has written that has recorded the first
@@ -1413,6 +1445,7 @@ func (e *emitter) allocate(k *Class, i int32, keep int) {
 	c.Mem(w.I32Store, 0)
 	c.Get(e.t[0])
 	c.Op(w.Else)
+	c.Seldom()
 	slow()
 	c.Op(w.End)
 }
@@ -1470,6 +1503,7 @@ func (e *emitter) array(k *Class, i int32, d int) {
 	c.Tee(e.t[0])
 	c.Op(w.I32Eqz)
 	c.Begin(w.If, w.I32)
+	c.Seldom()
 	e.aside(i, d)
 	c.Get(tpArg)
 	c.Int(int32(k.Index))

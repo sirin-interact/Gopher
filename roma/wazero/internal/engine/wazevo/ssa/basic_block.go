@@ -111,6 +111,9 @@ type (
 		// This is used in builder.LayoutBlocks.
 		reversePostOrder int32
 
+		// cold blocks seldom run.
+		cold bool
+
 		// visited is used during various traversals.
 		visited int32
 
@@ -274,6 +277,7 @@ func resetBasicBlock(bb *basicBlock) {
 	bb.unknownValues = bb.unknownValues[:0]
 	bb.lastDefinitions = wazevoapi.ResetMap(bb.lastDefinitions)
 	bb.reversePostOrder = -1
+	bb.cold = false
 	bb.visited = 0
 	bb.loopNestingForestChildren = basicBlockVarLengthNil
 	bb.loopHeader = false

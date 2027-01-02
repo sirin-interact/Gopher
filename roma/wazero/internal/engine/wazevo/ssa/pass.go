@@ -48,7 +48,9 @@ func (b *builder) runBlockLayoutPass() {
 	if !b.donePreBlockLayoutPasses {
 		panic("runBlockLayoutPass must be called after all pre passes are done")
 	}
+	passCold(b)
 	passLayoutBlocks(b)
+	passLayout(b)
 	b.doneBlockLayout = true
 }
 

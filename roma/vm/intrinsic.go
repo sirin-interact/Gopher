@@ -350,6 +350,7 @@ func init() {
 		c.Op(w.I32Shl)
 		c.Copy()
 		c.Op(w.Else)
+		c.Seldom()
 		e.aside(n, base)
 		c.Get(tpArg)
 		for k, x := range []byte{kindRef, kindInt, kindRef, kindInt, kindInt} {
@@ -402,6 +403,7 @@ func init() {
 		c.Int(slotCopy)
 		c.Indirect(e.mod.Type([]byte{w.I64, w.I64, w.I32}))
 		c.Op(w.Else)
+		c.Seldom()
 		e.aside(n, base)
 		for k, x := range []byte{kindRef, kindRef, kindLong, 0, kindRef, kindLong, 0, kindLong} {
 			if x != 0 {

@@ -153,11 +153,11 @@ func passLayoutBlocks(b *builder) {
 
 // markFallthroughJumps finds the fallthrough jumps and marks them as such.
 func (b *builder) markFallthroughJumps() {
-	l := len(b.reversePostOrderedBasicBlocks) - 1
-	for i, blk := range b.reversePostOrderedBasicBlocks {
+	l := len(b.layout) - 1
+	for i, blk := range b.layout {
 		if i < l {
 			cur := blk.currentInstr
-			if cur.opcode == OpcodeJump && BasicBlockID(cur.rValue) == b.reversePostOrderedBasicBlocks[i+1].id {
+			if cur.opcode == OpcodeJump && BasicBlockID(cur.rValue) == b.layout[i+1].id {
 				cur.AsFallthroughJump()
 			}
 		}
@@ -200,6 +200,13 @@ func maybeInvertBranches(b *builder, now *basicBlock, nextInRPO *basicBlock) boo
 		// On the other hand, if the condBranch's target is loopHeader, we invert the condition of the branch
 		// so that we could get the fallthrough to the trampoline block.
 		goto invert
+	}
+
+	if fallthroughTarget.cold != condTarget.cold { // the cold one is jumped to
+		if fallthroughTarget.cold {
+			goto invert
+		}
+		return false
 	}
 
 	if fallthroughTarget == nextInRPO {
@@ -310,6 +317,7 @@ func (b *builder) splitCriticalEdge(pred, succ *basicBlock, predInfo *basicBlock
 
 	// Assign the same order as the original block so that this will be placed before the actual destination.
 	trampoline.reversePostOrder = pred.reversePostOrder
+	trampoline.cold = pred.cold || succ.cold
 	return trampoline
 }
 

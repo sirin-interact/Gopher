@@ -1374,6 +1374,9 @@ func (c *Compiler) lowerCurrentOpcode() {
 
 		v := state.pop()
 		thenBlk, elseBlk, followingBlk := builder.AllocateBasicBlock(), builder.AllocateBasicBlock(), builder.AllocateBasicBlock()
+		if c.wasmFunctionBody[state.pc+1] == wasm.OpcodeNop {
+			builder.MarkCold(thenBlk)
+		}
 
 		// We do not make the Wasm-level block parameters as SSA-level block params for if-else blocks
 		// since they won't be PHI and the definition is unique.
@@ -1434,6 +1437,9 @@ func (c *Compiler) lowerCurrentOpcode() {
 		}
 
 		builder.SetCurrentBlock(elseBlk)
+		if c.wasmFunctionBody[state.pc+1] == wasm.OpcodeNop {
+			builder.MarkCold(elseBlk)
+		}
 
 	case wasm.OpcodeEnd:
 		if state.unreachableDepth > 0 {

@@ -31,6 +31,7 @@ type (
 		currentLabelPos *labelPosition
 		// orderedSSABlockLabelPos is the ordered list of labelPosition in the generated code for each ssa.BasicBlock.
 		orderedSSABlockLabelPos []*labelPosition
+		layout                  []*labelPosition // the same in the order of the code
 		// returnLabelPos is the labelPosition for the return block.
 		returnLabelPos labelPosition
 		// perBlockHead and perBlockEnd are the head and tail of the instruction list per currently-compiled ssa.BasicBlock.
@@ -189,6 +190,18 @@ func (m *machine) getOrAllocateSSABlockLabelPosition(sb ssa.BasicBlock) *labelPo
 func (m *machine) LinkAdjacentBlocks(prev, next ssa.BasicBlock) {
 	prevPos, nextPos := m.getOrAllocateSSABlockLabelPosition(prev), m.getOrAllocateSSABlockLabelPosition(next)
 	prevPos.end.next = nextPos.begin
+	if len(m.layout) == 0 {
+		m.layout = append(m.layout, prevPos)
+	}
+	m.layout = append(m.layout, nextPos)
+}
+
+// inLayout returns the blocks in the order of the code.
+func (m *machine) inLayout() []*labelPosition {
+	if len(m.layout) == 0 {
+		return m.orderedSSABlockLabelPos
+	}
+	return m.layout
 }
 
 // StartBlock implements backend.Machine.
@@ -267,6 +280,7 @@ func (m *machine) Reset() {
 	m.pendingInstructions = m.pendingInstructions[:0]
 	m.perBlockHead, m.perBlockEnd, m.rootInstr = nil, nil, nil
 	m.orderedSSABlockLabelPos = m.orderedSSABlockLabelPos[:0]
+	m.layout = m.layout[:0]
 }
 
 // StartLoweringFunction implements backend.Machine StartLoweringFunction.
@@ -396,7 +410,7 @@ func (m *machine) resolveRelativeAddresses(ctx context.Context) {
 
 		// Next, in order to determine the offsets of relative jumps, we have to calculate the size of each label.
 		var offset int64
-		for i, pos := range m.orderedSSABlockLabelPos {
+		for i, pos := range m.inLayout() {
 			pos.binaryOffset = offset
 			var size int64
 			for cur := pos.begin; ; cur = cur.next {
@@ -409,10 +423,10 @@ func (m *machine) resolveRelativeAddresses(ctx context.Context) {
 				case condBr:
 					if !cur.condBrOffsetResolved() {
 						var nextLabel label
-						if i < len(m.orderedSSABlockLabelPos)-1 {
+						if i < len(m.inLayout())-1 {
 							// Note: this is only used when the block ends with fallthrough,
 							// therefore can be safely assumed that the next block exists when it's needed.
-							nextLabel = ssaBlockLabel(m.orderedSSABlockLabelPos[i+1].sb)
+							nextLabel = ssaBlockLabel(m.inLayout()[i+1].sb)
 						}
 						m.condBrRelocs = append(m.condBrRelocs, condBrReloc{
 							cbr: cur, currentLabelPos: pos, offset: offset + size,

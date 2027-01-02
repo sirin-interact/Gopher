@@ -22,7 +22,7 @@ func (c *compiler) lowerBlocks() {
 
 	// After lowering all blocks, we need to link adjacent blocks to layout one single instruction list.
 	var prev ssa.BasicBlock
-	for next := builder.BlockIteratorReversePostOrderBegin(); next != nil; next = builder.BlockIteratorReversePostOrderNext() {
+	for i, next := 1, builder.Layout(0); next != nil; i, next = i+1, builder.Layout(i) {
 		if prev != nil {
 			c.mach.LinkAdjacentBlocks(prev, next)
 		}

@@ -66,7 +66,9 @@ const (
 	I32LeU byte = 0x4d
 	I32GeS byte = 0x4e
 	I32GeU byte = 0x4f
+	I64LeS byte = 0x57
 	I64LeU byte = 0x58
+	I64GeS byte = 0x59
 	I64GeU byte = 0x5a
 	I64Eqz byte = 0x50
 	I64Eq  byte = 0x51
@@ -168,6 +170,9 @@ func (c *Code) Local(typ byte) uint32 {
 
 // Op writes instructions without operands.
 func (c *Code) Op(ops ...byte) { c.B = append(c.B, ops...) }
+
+// Seldom says at the beginning of an If or an Else that the code seldom goes there. The compiler puts it elsewhere.
+func (c *Code) Seldom() { c.Op(0x01) }
 
 func (c *Code) u(v uint32) { c.B = binary.AppendUvarint(c.B, uint64(v)) }
 

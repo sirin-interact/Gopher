@@ -13,5 +13,6 @@ This is a part of [wazero](https://github.com/tetratelabs/wazero) v1.12.0, which
 - Modules without exports forget their sections when they are instantiated.
 - The memory of the compiler is used again for the next module, and only modules with exports can be entered from Go.
 - Install adds a function to the table without a module instance of its own.
+- A nop at the beginning of an if or an else says that it seldom runs, and its code goes to the end of the function.
 
 So only run WebAssembly that Roma has made.

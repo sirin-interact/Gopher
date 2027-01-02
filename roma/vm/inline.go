@@ -237,6 +237,9 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) b
 	k.tree(k.f.entry)
 	e.labels = e.labels[:len(e.labels)-1]
 	c.Op(w.Unreachable, w.End)
+	if k.fuse != nil { // each way has gone on already
+		return false
+	}
 	if k.exit == nil { // it always throws
 		c.Op(w.Unreachable)
 		return false
@@ -499,6 +502,13 @@ func (e *emitter) call(b *block, i int32, k *call) {
 			}
 		}
 		if p := e.plan(k.m, k); p != nil {
+			if e.fusable(b, i, k) {
+				e.fused(b, i, func(f *fuse) {
+					p.fuse = f
+					e.embed(p, b, i, k.base, k.appendix)
+				})
+				return
+			}
 			e.dead = !e.embed(p, b, i, k.base, k.appendix)
 			return
 		}
@@ -526,9 +536,21 @@ func (e *emitter) call(b *block, i int32, k *call) {
 			// Who inherits the method runs it as well: then its code is compared, otherwise the class.
 			slot, slotless := k.guess.slot.Load(), true
 			if k.how == callVirtual && slot != 0 && (k.class == nil || k.class != k.guess.Class) {
+				if k.class != nil { // most often it is this one, which is less to look at
+					c.Get(e.operand(k.base, kindRef))
+					c.Mem(w.I32Load, 0)
+					c.Int(int32(k.class.Index))
+					c.Op(w.I32Eq)
+					c.Begin(w.If, w.I32)
+					c.Int(1)
+					c.Op(w.Else)
+				}
 				e.vslot(k)
 				c.Int(int32(slot))
 				c.Op(w.I32Eq)
+				if k.class != nil {
+					c.Op(w.End)
+				}
 				slotless = false
 			} else if k.class != nil {
 				c.Get(e.operand(k.base, kindRef))
@@ -537,6 +559,31 @@ func (e *emitter) call(b *block, i int32, k *call) {
 				c.Op(w.I32Eq)
 			} else {
 				e.real(b, i, k, false)
+				return
+			}
+			if e.fusable(b, i, k) {
+				guard := c.Local(w.I32)
+				c.Set(guard)
+				e.fused(b, i, func(f *fuse) {
+					c.Get(guard)
+					c.Begin(w.If, w.Void)
+					e.labels = append(e.labels, label{nil, 0, false})
+					other := e.copied()
+					if k.class != nil && slotless {
+						e.learn(k.base, func(f *fact) { f.class = k.class })
+						p.fs.of = maps.Clone(e.fs.of)
+					}
+					p.fuse = f
+					e.embed(p, b, i, k.base, k.appendix)
+					c.Op(w.Else)
+					e.fs, e.gives = other, nil
+					e.real(b, i, k, true)
+					at := e.place(k.base)
+					e.fs.vals[at], e.fs.slots[at] = e.fresh(), 0
+					f.add(e, e, func() { c.Get(e.operand(k.base, kindInt)) }, fact{})
+					e.labels = e.labels[:len(e.labels)-1]
+					c.Op(w.End)
+				})
 				return
 			}
 			c.Begin(w.If, w.Void)
@@ -668,6 +715,7 @@ func (e *emitter) real(b *block, i int32, k *call, aside bool) {
 		c.Indirect(typ)
 		set()
 		c.Op(w.Else)
+		c.Seldom()
 		slow()
 		c.Op(w.End)
 	}

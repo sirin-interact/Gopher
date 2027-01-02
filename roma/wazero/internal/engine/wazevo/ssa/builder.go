@@ -102,6 +102,12 @@ type Builder interface {
 	// This is available after RunPasses is run.
 	BlockIteratorReversePostOrderBegin() BasicBlock
 
+	// MarkCold says that a block seldom runs.
+	MarkCold(BasicBlock)
+
+	// Layout has the blocks in the order of the code: that of BlockIteratorReversePostOrderNext, but cold ones at the end.
+	Layout(i int) BasicBlock
+
 	// BlockIteratorReversePostOrderNext is almost the same as BlockIteratorPostOrderNext except it returns the BasicBlock in the reverse post-order.
 	// This is available after RunPasses is run.
 	BlockIteratorReversePostOrderNext() BasicBlock
@@ -160,6 +166,7 @@ type builder struct {
 
 	// reversePostOrderedBasicBlocks are the BasicBlock(s) ordered in the reverse post-order after passCalculateImmediateDominators.
 	reversePostOrderedBasicBlocks []*basicBlock
+	layout                        []*basicBlock
 	currentBB                     *basicBlock
 	returnBlk                     *basicBlock
 
@@ -649,6 +656,46 @@ func (b *builder) BlockIteratorBegin() BasicBlock {
 func (b *builder) blockIteratorBegin() *basicBlock {
 	b.blockIterCur = 0
 	return b.blockIteratorNext()
+}
+
+// MarkCold implements Builder.MarkCold.
+func (b *builder) MarkCold(blk BasicBlock) { blk.(*basicBlock).cold = true }
+
+// Layout implements Builder.Layout.
+func (b *builder) Layout(i int) BasicBlock {
+	if i >= len(b.layout) {
+		return nil
+	}
+	return b.layout[i]
+}
+
+// passCold finds what is only reached through cold blocks.
+func passCold(b *builder) {
+	for _, blk := range b.reversePostOrderedBasicBlocks {
+		if blk.cold || len(blk.preds) == 0 {
+			continue
+		}
+		cold := true
+		for i := range blk.preds {
+			if p := blk.preds[i].blk; p.reversePostOrder < blk.reversePostOrder && !p.cold {
+				cold = false
+				break
+			}
+		}
+		blk.cold = cold
+	}
+}
+
+// passLayout puts the cold blocks at the end.
+func passLayout(b *builder) {
+	b.layout = b.layout[:0]
+	for _, cold := range [2]bool{false, true} {
+		for _, blk := range b.reversePostOrderedBasicBlocks {
+			if blk.cold == cold {
+				b.layout = append(b.layout, blk)
+			}
+		}
+	}
 }
 
 // BlockIteratorReversePostOrderBegin implements Builder.BlockIteratorReversePostOrderBegin.
