@@ -203,7 +203,7 @@ public class LibHttp {
         HttpClient quick = client(HttpClient.newBuilder()
                 .connectTimeout(java.time.Duration.ofSeconds(20)));
         HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/slow"))
-                .timeout(java.time.Duration.ofMillis(300))
+                .timeout(java.time.Duration.ofMillis(600))
                 .GET()
                 .build();
         try {
@@ -424,7 +424,7 @@ public class LibHttp {
                     send(ex, 302, "text/plain", "loop".getBytes(StandardCharsets.UTF_8));
                 } else if (path.equals("/slow")) {
                     try {
-                        Thread.sleep(250);
+                        Thread.sleep(3000);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }

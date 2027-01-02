@@ -40,6 +40,7 @@ func registerIO(m *vm.VM) {
 	registerFileSystem(m)
 	registerDispatch(m)
 	registerMisc(m)
+	registerNIO(m)
 }
 
 // winCall runs a call of the system that may wait while the collector does not wait for the thread.
@@ -534,28 +535,49 @@ func findName(d *windows.Win32finddata) string {
 	return s
 }
 
+// canonical makes a path absolute, without dots, and with the names as the file system has them, as far as there are such files.
+func canonical(p string) (string, error) {
+	full, err := windows.FullPath(strings.ReplaceAll(p, "/", `\`))
+	if err != nil {
+		return "", err
+	}
+	root := filepath.VolumeName(full)
+	if len(root) == 2 {
+		root = strings.ToUpper(root)
+	}
+	out, rest, found := root+`\`, strings.Trim(full[len(root):], `\`), true
+	for _, name := range strings.Split(rest, `\`) {
+		if name == "" {
+			continue
+		}
+		next := strings.TrimSuffix(out, `\`) + `\` + name
+		if found {
+			var d windows.Win32finddata
+			w, err := sysPath(next)
+			if err != nil {
+				return "", err
+			}
+			h, err := windows.FindFirstFile(w, &d)
+			if found = err == nil; found {
+				windows.FindClose(h)
+				next = strings.TrimSuffix(out, `\`) + `\` + windows.UTF16ToString(d.FileName[:])
+			}
+		}
+		out = next
+	}
+	return out, nil
+}
+
 func registerFileSystem(m *vm.VM) {
 	for n, f := range map[string]vm.Native{
 		"java/io/WinNTFileSystem.canonicalize0(Ljava/lang/String;)Ljava/lang/String;": func(t *vm.Thread, a vm.Args) uint64 {
-			w, err := sysPath(t.VM.Text(a.Ref(1)))
-			if err != nil {
-				return 0
+			p, c := t.VM.Text(a.Ref(1)), ""
+			if err := winCall(t, func() (e error) { c, e = canonical(p); return e }); err != nil {
+				return failed(t, err)
 			}
-			buf := make([]uint16, 1<<14)
-			ok := false
-			err = winCall(t, func() error {
-				r, _, e := pathCanonicalize.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(w)))
-				ok = r != 0
-				if !ok {
-					return e
-				}
-				return nil
-			})
-			if err != nil || !ok {
-				return 0
-			}
-			return uint64(t.NewString(windows.UTF16ToString(buf)))
+			return uint64(t.NewString(c))
 		},
+
 		"java/io/WinNTFileSystem.checkAccess0(Ljava/io/File;I)Z": func(t *vm.Thread, a vm.Args) uint64 {
 			// The bits of java.io.File: 4 to read, 2 to write, 1 to run or to enter.
 			p, mode := pathOf(t, a.Ref(1)), a.Int(2)
@@ -673,7 +695,11 @@ func registerFileSystem(m *vm.VM) {
 			if err != nil || count == 0 {
 				return 0
 			}
-			s := strings.TrimPrefix(windows.UTF16ToString(buf[:count]), `\\?\`)
+			s := windows.UTF16ToString(buf[:count])
+			if u, ok := strings.CutPrefix(s, `\\?\UNC\`); ok {
+				s = `\\` + u
+			}
+			s = strings.TrimPrefix(s, `\\?\`)
 			return uint64(t.NewString(s))
 		},
 		"java/io/WinNTFileSystem.getLastModifiedTime0(Ljava/io/File;)J": func(t *vm.Thread, a vm.Args) uint64 {
@@ -1118,6 +1144,7 @@ func registerDispatch(m *vm.VM) {
 			mappings.Store(mapped, mh) // unmap0 closes it
 			return vm.Long(int64(mapped))
 		},
+		d + "allocationGranularity0()J": func(*vm.Thread, vm.Args) uint64 { return vm.Long(int64(allocationGranularity())) },
 		d + "maxDirectTransferSize0()I": func(*vm.Thread, vm.Args) uint64 { return vm.Int(1<<31 - 1) },
 		d + "pread0(Ljava/io/FileDescriptor;JIJ)I": func(t *vm.Thread, a vm.Args) uint64 {
 			b := memory(t, 0, a.Long(1), int64(a.Int(3)))

@@ -1,0 +1,48 @@
+//go:build unix
+
+package native
+
+import (
+	"os"
+	"os/user"
+	"runtime"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+const bootLibraries = "lib"
+
+func libraryPath() string { return "/usr/lib" }
+
+// systemProperties adds what depends on the system, and returns the language and the country of the user.
+func systemProperties(l map[int]string) (lang, country string) {
+	l[propUserHome], l[propUserName] = "?", "?"
+	if u, err := user.Current(); err == nil {
+		l[propUserHome], l[propUserName] = u.HomeDir, u.Username
+	} else if h, err := os.UserHomeDir(); err == nil {
+		l[propUserHome] = h
+	}
+	l[propTmpdir], l[propLineSeparator], l[propNativeEncoding], l[propJnuEncoding], l[propOS] = "/tmp", "\n", "UTF-8", "UTF-8", "Linux"
+	var u unix.Utsname
+	if unix.Uname(&u) == nil {
+		l[propOSVersion] = unix.ByteSliceToString(u.Release[:])
+	}
+	if runtime.GOOS == "darwin" {
+		l[propOS], l[propTmpdir] = "Mac OS X", os.TempDir()
+		if v, err := unix.Sysctl("kern.osproductversion"); err == nil {
+			l[propOSVersion] = v
+		}
+	}
+	lang = "en"
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			v, _, _ = strings.Cut(v, ".")
+			if a, b, ok := strings.Cut(v, "_"); ok && len(a) == 2 && len(b) >= 2 {
+				lang, country = a, b[:2]
+			}
+			break
+		}
+	}
+	return lang, country
+}

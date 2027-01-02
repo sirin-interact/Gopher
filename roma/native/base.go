@@ -2,7 +2,7 @@ package native
 
 import (
 	"os"
-	"os/user"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -29,7 +29,7 @@ func registerBase(m *vm.VM) {
 				t.Throw("java/lang/NullPointerException", "")
 				return 0
 			}
-			return uint64(t.NewString("lib" + t.VM.Text(a.Ref(0)) + ".so"))
+			return uint64(t.NewString(libraryName(t.VM.Text(a.Ref(0)))))
 		},
 
 		"java/lang/Runtime.availableProcessors()I": func(t *vm.Thread, _ vm.Args) uint64 { return processors(t) },
@@ -226,8 +226,10 @@ func newStrings(t *vm.Thread, l []string) vm.Ref {
 
 // Places in the array of platformProperties, from the constants of SystemProps.Raw.
 const (
+	propDisplayCountry  = 0
 	propDisplayLanguage = 1
 	propFileSeparator   = 4
+	propFormatCountry   = 5
 	propFormatLanguage  = 6
 	propTmpdir          = 17
 	propLineSeparator   = 18
@@ -236,10 +238,15 @@ const (
 	propOS              = 21
 	propOSVersion       = 22
 	propPathSeparator   = 23
+	propStderrEncoding  = 27
+	propStdinEncoding   = 28
+	propStdoutEncoding  = 29
 	propDataModel       = 31
+	propISAList         = 33
 	propEndian          = 32
 	propUnicode         = 34
 	propJnuEncoding     = 35
+	propPatchLevel      = 36
 	propUserDir         = 37
 	propUserHome        = 38
 	propUserName        = 39
@@ -248,35 +255,16 @@ const (
 
 func platformProperties(t *vm.Thread, _ vm.Args) uint64 {
 	dir, _ := os.Getwd()
-	home, name := "?", "?"
-	if u, err := user.Current(); err == nil {
-		home, name = u.HomeDir, u.Username
-	} else if h, err := os.UserHomeDir(); err == nil {
-		home = h
-	}
-	version := ""
-	if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
-		version = strings.TrimSpace(string(b))
-	}
 	arch := map[string]string{"arm64": "aarch64"}[runtime.GOARCH]
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
-	lang, country := "en", ""
-	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if v := os.Getenv(k); v != "" {
-			v, _, _ = strings.Cut(v, ".")
-			if l, c, ok := strings.Cut(v, "_"); ok && len(l) == 2 && len(c) >= 2 {
-				lang, country = l, c[:2]
-			}
-			break
-		}
-	}
-	l := map[int]string{propDisplayLanguage: lang, propFormatLanguage: lang, propFileSeparator: "/", propTmpdir: "/tmp", propLineSeparator: "\n",
-		propNativeEncoding: "UTF-8", propArch: arch, propOS: "Linux", propOSVersion: version, propPathSeparator: ":", propDataModel: "64", propEndian: "little",
-		propUnicode: "UnicodeLittle", propJnuEncoding: "UTF-8", propUserDir: dir, propUserHome: home, propUserName: name}
+	l := map[int]string{propFileSeparator: string(filepath.Separator), propPathSeparator: string(filepath.ListSeparator), propArch: arch, propDataModel: "64", propEndian: "little",
+		propUnicode: "UnicodeLittle", propUserDir: dir}
+	lang, country := systemProperties(l)
+	l[propDisplayLanguage], l[propFormatLanguage] = lang, lang
 	if country != "" {
-		l[0], l[5] = country, country
+		l[propDisplayCountry], l[propFormatCountry] = country, country
 	}
 	r := t.NewArray(t.VM.ArrayOf(t.VM.Well.String), propCount)
 	if r == 0 {
@@ -298,8 +286,8 @@ func vmProperties(t *vm.Thread, _ vm.Args) uint64 {
 	l := []string{
 		"java.home", o.JavaHome, "java.class.path", o.ClassPath, "java.vm.specification.name", "Java Virtual Machine Specification",
 		"java.vm.specification.vendor", "Oracle Corporation", "java.vm.specification.version", "25", "java.vm.name", "Roma", "java.vm.vendor", "Gopher",
-		"java.vm.version", "1", "java.vm.info", "mixed mode", "java.library.path", "/usr/lib", "jdk.debug", "release",
-		"sun.nio.MaxDirectMemorySize", "-1", "sun.boot.library.path", o.JavaHome + "/lib", "java.vm.compressedOopsMode", "32-bit",
+		"java.vm.version", "1", "java.vm.info", "mixed mode", "java.library.path", libraryPath(), "jdk.debug", "release",
+		"sun.nio.MaxDirectMemorySize", "-1", "sun.boot.library.path", filepath.Join(o.JavaHome, bootLibraries), "java.vm.compressedOopsMode", "32-bit",
 	}
 	given := map[string]bool{}
 	for _, p := range o.Properties {
@@ -367,4 +355,14 @@ func zone() string {
 		}
 	}
 	return ""
+}
+
+func libraryName(name string) string {
+	switch runtime.GOOS {
+	case "windows":
+		return name + ".dll"
+	case "darwin":
+		return "lib" + name + ".dylib"
+	}
+	return "lib" + name + ".so"
 }
