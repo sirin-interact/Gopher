@@ -24,7 +24,7 @@ func undead() batch {
 			}
 			kinds["Spider"].hunts = append(kinds["Spider"].hunts, onlyWhen(dim, hunts(3, "IronGolem", nil)))
 			zombie.goals = append(zombie.goals, battersAtOnce(1))
-			zombie.born, zombie.wounded, zombie.act = zombieGains, zombieCallsAnother, zombieActs
+			zombie.born, zombie.lands, zombie.wounded, zombie.act = zombieGains, zombieRides, zombieCallsAnother, zombieActs
 			skeleton.born, skeleton.likes = skeletonGains, skeletonLikes
 			zombie.nature = func() nature { return newTurning(true, "FrostbiteConversionTime") }
 			skeleton.nature = func() nature { return newTurning(false, "StrayConversionTime") }

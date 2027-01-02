@@ -2503,17 +2503,17 @@ func TestStridersBringRiders(t *testing.T) {
 		child := b.Spawn(b.level, b.Types.ID("minecraft:strider"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Hatched)
 		child.Logic.(*Mob).Nature.(*Strider).brings = striderBringsPiglin
 		b.SetGrowth(child, -childhood)
-		b.pass(2)
+		b.landed(child)
 		equal(t, "riders of a baby", len(child.Riders), 0)
 	})
 }
 
-// TestStridersKeepWhatTheyGetFirst saddles and mounts a new strider before its own rider comes, as plugins do when they make one.
+// TestStridersKeepWhatTheyGetFirst saddles and mounts a new strider before its own rider comes, as plugins may.
 func TestStridersKeepWhatTheyGetFirst(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		saddle := b.env.Items.With(b.stack("saddle", 1), b.data.ID(components, "minecraft:custom_name"), "Alice's")
-		for _, brings := range []func(*Entities, *entity.Entity, *Mob, *deed){striderBringsPiglin, striderBringsBaby} {
+		for _, brings := range []func(*Entities, *entity.Entity, *Mob){striderBringsPiglin, striderBringsBaby} {
 			for _, rides := range []bool{false, true} {
 				e, m := b.put("strider", 1.5, 64, 0.5)
 				m.Nature.(*Strider).brings = brings
@@ -2522,7 +2522,7 @@ func TestStridersKeepWhatTheyGetFirst(t *testing.T) {
 					equal(t, "gets on", b.Seat(p.Entity, e), true)
 				}
 				was := b.level.Ents.(*entity.Index).Len()
-				b.pass(3)
+				b.landed(e)
 				equal(t, "its saddle is the same", item.Equal(m.Gear[Saddle], saddle), true)
 				equal(t, "riders", len(e.Riders), 1)
 				if rides {
@@ -2538,7 +2538,6 @@ func TestStridersKeepWhatTheyGetFirst(t *testing.T) {
 func (b *lab) ridersOfStriders(why Reason, births int) (babies, piglins int) {
 	for range births {
 		e := b.Spawn(b.level, b.Types.ID("minecraft:strider"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, why)
-		b.pass(1)
 		saddled := e.Logic.(*Mob).Gear[Saddle].Count > 0
 		if len(e.Riders) == 0 {
 			equal(b.t, "a saddle without a rider", saddled, false)
