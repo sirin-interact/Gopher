@@ -42,6 +42,7 @@ func registerIO(m *vm.VM) {
 	registerMisc(m)
 	registerNIO(m)
 	registerProcess(m)
+	registerScreens(m)
 }
 
 // winCall runs a call of the system that may wait while the collector does not wait for the thread.
@@ -1152,9 +1153,7 @@ func registerDispatch(m *vm.VM) {
 			copy(t.VM.Ints(a.Ref(1)), []int32{int32(i.VolumeSerialNumber), int32(i.FileIndexHigh), int32(i.FileIndexLow)})
 			return 0
 		},
-		// There is no window of ours, so programs are headless unless they say otherwise.
-		"sun/awt/PlatformGraphicsInfo.hasDisplays0()Z": func(*vm.Thread, vm.Args) uint64 { return 0 },
-		d + "maxDirectTransferSize0()I":                func(*vm.Thread, vm.Args) uint64 { return vm.Int(1<<31 - 1) },
+		d + "maxDirectTransferSize0()I": func(*vm.Thread, vm.Args) uint64 { return vm.Int(1<<31 - 1) },
 		d + "pread0(Ljava/io/FileDescriptor;JIJ)I": func(t *vm.Thread, a vm.Args) uint64 {
 			b := memory(t, 0, a.Long(1), int64(a.Int(3)))
 			n, err := readAt(t, rawHandle(t, a.Ref(0)), a.Long(4), b)

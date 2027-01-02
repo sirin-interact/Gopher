@@ -29,6 +29,7 @@ type Options struct {
 	Eager      bool              // compile nearly everything, for tests
 	CodeMap    func(line string) // gets the address, the size, the name and the bytes of everything that is compiled
 	Count      bool              // what compiled code asks Go for, see Counts
+	Collected  func(line string) // gets what each collection has done
 	CodeCache  string            // a folder for machine code, "" for none
 }
 

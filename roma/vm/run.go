@@ -72,6 +72,8 @@ type jit struct {
 
 	first atomic.Pointer[api.Module] // the module of the first method, which the code of all others shares
 
+	regular regular
+
 	Compiled, Refused atomic.Int64
 }
 
@@ -126,6 +128,9 @@ func (j *jit) tick() {
 				given = compiled
 				go debug.FreeOSMemory()
 			}
+		}
+		if time.Since(j.regular.looked) > regularEvery {
+			j.lookForRegular()
 		}
 		busy := j.vm.nudge()
 		if d = min(2*d, rarely); busy {

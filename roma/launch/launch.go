@@ -157,6 +157,12 @@ func Parse(args []string) (*Command, error) {
 				c.CodeCache = v
 			case "gc":
 				c.Stress = v == "stress"
+			case "gclog":
+				f, err := os.Create(v)
+				if err != nil {
+					return nil, err
+				}
+				c.Collected = func(l string) { io.WriteString(f, l) }
 			default:
 				return nil, fmt.Errorf("unknown option %s", a)
 			}

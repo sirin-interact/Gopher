@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"runtime"
 	"sync"
 	"time"
@@ -103,6 +104,7 @@ func (vm *VM) cycle(soft bool) {
 
 	begin := time.Now()
 	vm.StopWorld(nil)
+	still := time.Since(begin)
 	vm.Threads(func(t *Thread) { h.Flush(t.Cache) })
 	h.StartMark(soft)
 	vm.Threads(vm.stackRoots)
@@ -127,9 +129,11 @@ func (vm *VM) cycle(soft bool) {
 	c.mu.Unlock()
 	h.Roots(l)
 	h.Mark(workers)
+	marked := time.Since(begin)
 
 	begin = time.Now()
 	vm.StopWorld(nil)
+	still2 := time.Since(begin)
 	vm.Threads(func(t *Thread) { h.Flush(t.Cache) }) // while marking is on, so that what nobody has used does not stay marked
 	pending := h.FinishMark(workers)
 	vm.deflate(func(r Ref) bool { return !h.Marked(r) })
@@ -147,6 +151,11 @@ func (vm *VM) cycle(soft bool) {
 	c.Total += c.First + c.Second
 	c.mu.Unlock()
 	h.Sweep()
+	if f := vm.Options.Collected; f != nil {
+		s := h.Stats()
+		f(fmt.Sprintf("%s pauses %v (stop %v) and %v (stop %v), marked for %v, done after %v: %d KiB alive of %d KiB\n", time.Now().Format("15:04:05.000"), c.First, still, c.Second, still2, marked,
+			time.Since(begin)+marked, s.Live>>10, s.Committed>>10))
+	}
 }
 
 // stackRoots marks what a thread holds. Slots of its stack may be anything, so only what is surely an object counts.
