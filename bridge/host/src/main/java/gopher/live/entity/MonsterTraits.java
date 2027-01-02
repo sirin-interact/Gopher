@@ -195,6 +195,20 @@ public final class MonsterTraits {
         }
     }
 
+    public static final class OfWither {
+        private static final String TRAVELS = "Gopher.Travels";
+
+        private OfWither() {}
+
+        public static boolean canTravelThroughPortals(HostEntity self) {
+            return self.flag(TRAVELS, false);
+        }
+
+        public static void setCanTravelThroughPortals(HostEntity self, boolean travels) {
+            self.field(TRAVELS, Nbt.flag(travels));
+        }
+    }
+
     public static final class Boss {
         private Boss() {}
 
