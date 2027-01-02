@@ -79,7 +79,8 @@ type mind struct {
 	wreck    geom.BlockPos // upper half of the door that it hits
 	battered int32         // ticks since it began to
 
-	rule *rule // of plugins, or nil
+	rule    *rule    // of plugins, or nil
+	passage *Passage // in place of the usual one, or nil
 
 	quiet int32 // ticks since its last call, from below 0 on
 	pout  int32 // ticks that it still shakes its head
@@ -497,6 +498,9 @@ func (t *thought) walker() *path.Walker {
 	w.Rails = t.m.mind.railed
 	if f := t.treads().tolls; f != nil {
 		w.Costs = f(t.m)
+	}
+	if x := t.m.mind.passage; x != nil {
+		x.changes(w, &t.w.tolls)
 	}
 	return w
 }
