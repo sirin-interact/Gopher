@@ -216,6 +216,27 @@ func TestBreeding(t *testing.T) {
 	equal(t, "still shown as a baby", calf.Meta[b.babies[calf.Type]], any(false))
 }
 
+// TestBlowsEndLove: on the official servers animals of every kind stop looking for a partner when something hurts them, also when that
+// does no damage.
+func TestBlowsEndLove(t *testing.T) {
+	b := newMeadow(t, nil)
+	for _, c := range []struct {
+		name, damage string
+		amount       float32
+		immune       bool
+		left         int32
+	}{
+		{"cow", "player_attack", 1, false, 0}, {"cow", "starve", 1, false, 0}, {"cow", "player_attack", 0, false, 0},
+		{"pig", "fall", 1, false, 0}, {"sheep", "magic", 1, false, 0}, {"cow", "player_attack", 1, true, 600},
+	} {
+		e, m := b.put(c.name, 0.5, 64, 0.5)
+		m.Love, m.Invulnerable = 600, c.immune
+		b.Hurt(e, b.Damage(key.MC(c.damage)), c.amount)
+		equal(t, fmt.Sprintf("love of a %s after %v of %s", c.name, c.amount, c.damage), m.Love, c.left)
+		b.exit(e, entity.Discarded)
+	}
+}
+
 func TestBabiesFollow(t *testing.T) {
 	b := newMeadow(t, nil)
 	mother, _ := b.put("sheep", 6.5, 64, 0.5)
