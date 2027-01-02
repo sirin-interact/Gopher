@@ -12,7 +12,8 @@ import (
 )
 
 // profile writes where Go spends its time for a minute to a file, and to a second one which methods were seen running most often. It begins
-// after as many seconds as ROMA_PROFILE_AFTER says.
+// after as many seconds as ROMA_PROFILE_AFTER says. With the name of a thread in ROMA_PROFILE_BURSTS it looks more often, and a third file has
+// what this thread did when it was busy for the longest time.
 func profile(m *vm.VM, file string) (stop func(), err error) {
 	f, err := os.Create(file)
 	if err != nil {
@@ -22,6 +23,10 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 	seen, all := map[string]int{}, 0
 	slow := map[string]int{}                                         // samples in the interpreter by thread
 	threads, within := map[string]int{}, map[string]map[string]int{} // samples of each thread, and of the methods that were on its stack
+	busy, every := bursts{thread: os.Getenv("ROMA_PROFILE_BURSTS")}, 3*time.Millisecond
+	if busy.thread != "" {
+		every = 300 * time.Microsecond
+	}
 	end, done := make(chan struct{}), make(chan struct{})
 	write := func() {
 		out, err := os.Create(file + ".txt")
@@ -29,6 +34,12 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 			return
 		}
 		defer out.Close()
+		if busy.thread != "" {
+			if b, err := os.Create(file + ".bursts"); err == nil {
+				busy.write(b)
+				b.Close()
+			}
+		}
 		fmt.Fprintln(out, all, "samples")
 		table := func(l map[string]int, all, most int) {
 			for i, k := range slices.SortedFunc(maps.Keys(l), func(a, b string) int { return l[b] - l[a] }) {
@@ -76,9 +87,12 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 			select {
 			case <-end:
 				return
-			case <-time.After(3 * time.Millisecond):
+			case <-time.After(every):
 			}
 			m.Sample(func(thread string, stack []*vm.Method, compiled bool) {
+				if thread == busy.thread {
+					busy.sample(stack, compiled)
+				}
 				name := stack[0].String()
 				if !compiled {
 					name += " (interpreted)"
@@ -95,6 +109,7 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 					}
 				}
 			})
+			busy.idle()
 			if time.Since(last) > 3*time.Second { // the program may be killed
 				write()
 				last = time.Now()
