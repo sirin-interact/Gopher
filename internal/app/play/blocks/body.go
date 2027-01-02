@@ -396,7 +396,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 	b, t := l.b, l.b.table
 	s, k := f.State, l.kind(f.State)
 	c := &placing{at: p, side: geom.Up}
-	fits := t.Any(here, registry.Replaceable|registry.Air) || l.givesWay(p, c)
+	fits := t.Any(here, registry.Air) || l.givesWay(p, c) // not in snow of more than one layer
 	under := l.get(block.Next(p, geom.Down))
 	hangs := l.fallsThrough(under) && !(k.is(concretePowder) && l.touchesWater(p))
 	stays := (k.stands == nil || k.stands(l, p, s)) && !hangs && !(k.is(spike) && !spikeStands(l, p, s))
