@@ -317,10 +317,13 @@ final class DetailEvents {
         ItemStack item = carried(player, e.slot(), e.it());
         if (e.orb() != Entities.NOBODY) {
             if (EventBridge.hasListener(PlayerItemMendEvent.getHandlerList())) {
-                PlayerItemMendEvent event = new PlayerItemMendEvent(player, item, GEAR[e.slot()],
-                        e.orb() == GIVEN ? player.givenOrb() : Wire.entity(e.orb(), ExperienceOrb.class), e.points(), e.usual());
+                ExperienceOrb orb = e.orb() == GIVEN ? player.givenOrb() : Wire.entity(e.orb(), ExperienceOrb.class);
+                PlayerItemMendEvent event = new PlayerItemMendEvent(player, item, GEAR[e.slot()], orb, e.points(), e.usual());
                 if (EventBridge.call(e, event) && event.getRepairAmount() != e.points()) {
                     e.points(event.getRepairAmount());
+                }
+                if (e.orb() == GIVEN) {
+                    orb.remove();
                 }
             }
             return;
