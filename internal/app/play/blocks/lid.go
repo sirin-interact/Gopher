@@ -22,7 +22,7 @@ type lid struct {
 }
 
 func (l *level) watchLid(p pos) {
-	if e := l.entity(p); !slices.ContainsFunc(l.boxes, func(x lid) bool { return x.box == e }) {
+	if e := l.entity(p); e != nil && !slices.ContainsFunc(l.boxes, func(x lid) bool { return x.box == e }) {
 		l.boxes = append(l.boxes, lid{at: p, box: e})
 	}
 }

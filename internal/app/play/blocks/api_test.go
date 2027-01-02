@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -290,4 +292,32 @@ func TestPluginsHoldLargeChests(t *testing.T) {
 	if s.b.LidHeld(s.l.Level, p3(0, 0, 0)) {
 		t.Error("stone is open")
 	}
+}
+
+// interloper takes a box away while it hears that somebody opens it.
+type interloper struct {
+	Quiet
+	takes func()
+}
+
+func (*interloper) Wants() Frequent { return Noises }
+
+func (x *interloper) Noising(*tick.Level, registry.ID, geom.Vec3, *entity.Entity, *int32) bool {
+	takes := x.takes
+	x.takes = func() {}
+	takes()
+	return true
+}
+
+func TestShulkerBoxGoesWhileItOpens(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, at := sculkScene(t, d), p3(4, 1, 4)
+		s.put(at, "shulker_box")
+		s.b.env.Listener, s.b.hot = &interloper{takes: func() { s.put(at, "air") }}, Noises
+		s.b.Opened(s.l.Level, at)
+		if s.l.entity(at) != nil {
+			t.Fatal("the box is still there")
+		}
+		s.run(2)
+	})
 }
