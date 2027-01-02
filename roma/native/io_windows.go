@@ -815,37 +815,41 @@ func registerFileSystem(m *vm.VM) {
 			return vm.Bool(winCall(t, func() error { return windows.SetFileTime(h, nil, nil, &ft) }) == nil)
 		},
 
+		// The system knows only files that nobody may write to. Everybody may read and run them, which cannot be taken away.
 		"java/io/WinNTFileSystem.setPermission0(Ljava/io/File;IZZ)Z": func(t *vm.Thread, a vm.Args) uint64 {
-			// The system knows the read-only attribute only, so the write permission is it.
-			w, err := sysPath(pathOf(t, a.Ref(1)))
-			if err != nil {
-				return 0
+			const write = 2
+			if a.Int(2)&write == 0 {
+				return vm.Bool(a.Bool(3))
 			}
-			attrs, err := windows.GetFileAttributes(w)
-			if err != nil {
-				return 0
-			}
-			if a.Int(2)&2 != 0 {
-				attrs &^= windows.FILE_ATTRIBUTE_READONLY
-			} else {
-				attrs |= windows.FILE_ATTRIBUTE_READONLY
-			}
-			return vm.Bool(winCall(t, func() error { return windows.SetFileAttributes(w, attrs) }) == nil)
+			return vm.Bool(readOnly(t, pathOf(t, a.Ref(1)), !a.Bool(3)))
 		},
 		"java/io/WinNTFileSystem.setReadOnly0(Ljava/io/File;)Z": func(t *vm.Thread, a vm.Args) uint64 {
-			w, err := sysPath(pathOf(t, a.Ref(1)))
-			if err != nil {
-				return 0
-			}
-			attrs, err := windows.GetFileAttributes(w)
-			if err != nil {
-				return 0
-			}
-			return vm.Bool(winCall(t, func() error { return windows.SetFileAttributes(w, attrs&^windows.FILE_ATTRIBUTE_READONLY) }) == nil)
+			return vm.Bool(readOnly(t, pathOf(t, a.Ref(1)), true))
 		},
 	} {
 		m.Register(n, f)
 	}
+}
+
+// readOnly sets or clears the attribute of a file. Folders have another meaning for it.
+func readOnly(t *vm.Thread, path string, on bool) bool {
+	w, err := sysPath(path)
+	if err != nil {
+		return false
+	}
+	return winCall(t, func() error {
+		x, err := windows.GetFileAttributes(w)
+		if err != nil {
+			return err
+		}
+		if x&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+			return windows.ERROR_ACCESS_DENIED
+		}
+		if x &^= windows.FILE_ATTRIBUTE_READONLY; on {
+			x |= windows.FILE_ATTRIBUTE_READONLY
+		}
+		return windows.SetFileAttributes(w, x)
+	}) == nil
 }
 
 func registerMisc(m *vm.VM) {
