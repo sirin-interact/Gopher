@@ -234,6 +234,9 @@ const (
 	AtomicI32Store6 byte = 0x1a
 )
 
+// Pause tells the processor that a loop waits. It is a fence in the format, which the compiler takes for this.
+func (c *Code) Pause() { c.Op(0xfe, 3, 0) }
+
 func (c *Code) Atomic(op byte, offset uint32) {
 	align := byte(2)
 	switch op {

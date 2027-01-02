@@ -15,6 +15,18 @@ func registerScreens(m *vm.VM) {
 		"sun/awt/Win32GraphicsEnvironment.getXResolution()I":   value(96),
 		"sun/awt/Win32GraphicsEnvironment.getYResolution()I":   value(96),
 		"sun/awt/Win32GraphicsEnvironment.isVistaOS()Z":        value(1),
+
+		"sun/awt/windows/WToolkit.startToolkitThread(Ljava/lang/Runnable;Ljava/lang/ThreadGroup;)Z": value(0), // so the library starts one
+		"sun/awt/windows/WToolkit.init()Z": value(1),
+		"sun/awt/windows/WToolkit.eventLoop()V": func(t *vm.Thread, _ vm.Args) uint64 { // no window ever gets an event, and the thread is a daemon
+			t.Block(func() { select {} })
+			return 0
+		},
+		"sun/awt/windows/WToolkit.shutdown()V":                           value(0),
+		"sun/awt/windows/WToolkit.setDynamicLayoutNative(Z)V":            value(0),
+		"sun/awt/windows/WToolkit.isDynamicLayoutSupportedNative()Z":     value(0),
+		"sun/awt/windows/WToolkit.setExtraMouseButtonsEnabledNative(Z)V": value(0),
+		"sun/awt/windows/WToolkit.postDispose()V":                        value(0),
 	} {
 		m.Register(n, f)
 	}

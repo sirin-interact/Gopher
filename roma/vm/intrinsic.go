@@ -36,6 +36,10 @@ func init() {
 	i["java/lang/Double.longBitsToDouble(J)D"] = unary(kindLong, w.F64FromI64)
 	i["java/lang/Float.floatToRawIntBits(F)I"] = unary(kindFloat, w.I32FromF32)
 	i["java/lang/Float.intBitsToFloat(I)F"] = unary(kindInt, w.F32FromI32)
+	i["java/lang/Thread.onSpinWait()V"] = func(e *emitter, _ *block, _ int32, _ int) bool {
+		e.c.Pause()
+		return true
+	}
 	i["java/lang/Integer.numberOfLeadingZeros(I)I"] = unary(kindInt, w.I32Clz)
 	i["java/lang/Integer.numberOfTrailingZeros(I)I"] = unary(kindInt, w.I32Ctz)
 	i["java/lang/Integer.bitCount(I)I"] = unary(kindInt, w.I32Pop)

@@ -1399,10 +1399,9 @@ func (i *instruction) encode(c backend.Compiler) (needsLabelResolution bool) {
 		i.encode(c)
 
 	case mfence:
-		// https://www.felixcloutier.com/x86/mfence
-		c.EmitByte(0x0f)
-		c.EmitByte(0xae)
-		c.EmitByte(0xf0)
+		// https://www.felixcloutier.com/x86/pause instead: a fence stands for the hint of a loop that waits
+		c.EmitByte(0xf3)
+		c.EmitByte(0x90)
 
 	default:
 		panic(fmt.Sprintf("TODO: %v", i.kind))
