@@ -1,11 +1,14 @@
 package blocks
 
 import (
+	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -185,7 +188,7 @@ func TestPistonCarriesEntities(t *testing.T) {
 	cow := s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 0.5})
 	s.put(p3(-1, 1, 0), "redstone_block")
 	s.run(3)
-	if x := cow.Body.Pos.X; x < 2.49 || x > 2.6 {
+	if x := cow.Body.Box().Min.X; x < 2 || x > 2.02 {
 		t.Errorf("the cow stands at %v", x)
 	}
 }
@@ -508,4 +511,122 @@ func TestRailsLandWithWhatCarriesThem(t *testing.T) {
 			}
 		}
 	})
+}
+
+// mite is a small being with its feet at y over the middle of the block x.
+func (c *crowd) mite(x, y float64) *entity.Entity {
+	e := c.add("cow", geom.Vec3{X: x + 0.5, Y: y, Z: 0.5})
+	e.Body.Size.Width, e.Body.Size.Height = 0.4, 0.3
+	e.Next = e.Body
+	c.store.Moved(e)
+	return e
+}
+
+// path runs until a being has been somewhere in each of the ticks and compares how high or far it was.
+func (s *scene) path(what string, at func() float64, want ...float64) {
+	s.t.Helper()
+	for i, w := range want {
+		if s.run(1); math.Abs(at()-w) > 1e-6 {
+			s.t.Errorf("%s: at %.4f in tick %d, want %v", what, at(), i+1, w)
+		}
+	}
+}
+
+// landing returns where something small ends that falls from y.
+func (s *scene) landing(x, y float64) float64 {
+	s.t.Helper()
+	box := entity.Size{Width: 0.1, Height: 0.1}.At(geom.Vec3{X: x, Y: y, Z: 0.5})
+	d, ok := s.l.space.Slide(box, geom.Vec3{Y: -8}, 0, false, entity.Stance{})
+	if !ok {
+		s.t.Fatal("no land")
+	}
+	return y + d.Y
+}
+
+func TestPistonPushesAsFarAsItReaches(t *testing.T) {
+	for _, c := range []struct {
+		block string
+		from  float64
+		want  []float64
+	}{
+		{"stone", 3.1, []float64{3.51, 4.01, 4.01}},
+		{"stone", 3.4, []float64{3.51, 4.01, 4.01}},
+		{"stone", 3.6, []float64{3.6, 4.01, 4.01}},
+		{"stone", 4.1, []float64{4.1, 4.1, 4.1}},
+		{"honey_block", 3, []float64{3.4475, 3.9475, 3.9475}},
+	} {
+		s := newScene(t).floor()
+		s.put(p3(1, 1, 0), "piston[facing=up]")
+		s.put(p3(1, 2, 0), c.block)
+		mite := s.crowd.mite(1, c.from)
+		s.put(p3(0, 1, 0), "redstone_block")
+		s.path(fmt.Sprintf("%s below %v", c.block, c.from), func() float64 { return mite.Body.Pos.Y }, c.want...)
+	}
+}
+
+func TestBlocksOnTheirWayHoldBeings(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "sticky_piston[facing=up]")
+	s.put(p3(1, 2, 0), "stone")
+	s.put(p3(0, 1, 0), "redstone_block")
+	s.path("onto stone that goes up", func() float64 { return s.landing(1.5, 6) }, 3.5, 4, 4)
+	s.put(p3(0, 1, 0), "air")
+	s.path("onto stone that goes down", func() float64 { return s.landing(1.5, 6) }, 3.5, 3, 3)
+	s.put(p3(1, 2, 0), "air")
+	s.put(p3(0, 1, 0), "redstone_block")
+	s.run(3)
+	s.put(p3(0, 1, 0), "air")
+	s.path("onto the head that comes back", func() float64 { return s.landing(1.1, 6) }, 2.5, 2, 2)
+}
+
+func TestPistonsTogetherPushNoFartherThanOne(t *testing.T) {
+	s := newScene(t).floor()
+	for x := int32(1); x < 3; x++ {
+		s.put(p3(x, 1, 0), "piston[facing=up]")
+		s.put(p3(x, 2, 0), "stone")
+	}
+	mite := s.crowd.mite(1.5, 3)
+	s.put(p3(0, 1, 0), "redstone_block")
+	s.put(p3(3, 1, 0), "redstone_block")
+	s.path("over two pistons", func() float64 { return mite.Body.Pos.Y }, 3.51, 4.01, 4.01)
+}
+
+func TestPushedBeingsStopAtWhatHasArrived(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "piston[facing=up]")
+	s.put(p3(1, 2, 0), "stone")
+	mite := s.crowd.mite(1, 2.1)
+	mite.Body.Vel.Y, mite.Body.OnGround = 0.1, true
+	s.put(p3(0, 1, 0), "redstone_block")
+	s.path("between the head and the stone", func() float64 { return mite.Body.Pos.Y }, 2.51, 2.7, 2.7)
+	if mite.Body.Vel.Y != 0 || mite.Body.OnGround {
+		t.Errorf("it goes on with %v, on the ground: %v", mite.Body.Vel.Y, mite.Body.OnGround)
+	}
+}
+
+func TestHoneyCarriesPlayersAllTheWay(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 2, 1), "piston[facing=east]")
+	s.fill(p3(1, 2, 0), p3(1, 2, 1), "honey_block")
+	p := s.player()
+	p.body.Body.Pos, p.body.Body.OnGround = geom.Vec3{X: 1.5, Y: 2.9375, Z: 0.5}, true
+	s.crowd.store.Moved(p.body)
+	s.put(p3(0, 3, 1), "redstone_block")
+	s.path("a player whose client is silent", func() float64 { return p.body.Body.Pos.X }, 2, 2.5, 2.5)
+}
+
+func TestRetractingPistonThrowsOutWhoIsInIt(t *testing.T) {
+	const front = 5
+	for _, c := range []struct{ from, first, last float64 }{ // all above the front
+		{0.8, 0.8, 0.8}, {0.7, 0.19, 0.02}, {0.4, 0.02, 0.02}, {0, 0.02, 0.02}, {-0.2, -0.2, 0.02}, {-0.3, 0.01, 0.02},
+		{-0.5, 0.01, 0.02}, {-0.7, -0.24, 0.02}, {-0.9, -1.06, -1.31}, {-1.1, -1.1, -1.31},
+	} {
+		s := newScene(t).floor()
+		s.put(p3(1, front-1, 0), "piston[facing=up]")
+		s.put(p3(0, front-1, 0), "redstone_block")
+		s.run(4)
+		mite := s.crowd.mite(1, front+c.from)
+		s.put(p3(0, front-1, 0), "air")
+		s.path(fmt.Sprintf("from %v", c.from), func() float64 { return mite.Body.Pos.Y - front }, c.first, c.last, c.last)
+	}
 }

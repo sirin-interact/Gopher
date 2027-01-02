@@ -252,6 +252,13 @@ func form(name string, v words) ([]geom.AABB, registry.StateFlag) {
 			"up": box(0, 0, 0, 16, 16-depth, 16), "down": box(0, depth, 0, 16, 16, 16),
 		}[side]
 	}
+	along := func(side string, from, to, rim float64) geom.AABB {
+		return map[string]geom.AABB{
+			"north": box(rim, rim, 16-to, 16-rim, 16-rim, 16-from), "south": box(rim, rim, from, 16-rim, 16-rim, to),
+			"west": box(16-to, rim, rim, 16-from, 16-rim, 16-rim), "east": box(from, rim, rim, to, 16-rim, 16-rim),
+			"up": box(rim, from, rim, 16-rim, to, 16-rim), "down": box(rim, 16-to, rim, 16-rim, 16-from, 16-rim),
+		}[side]
+	}
 	switch name {
 	case "air":
 		return nil, registry.Air | registry.Replaceable
@@ -323,13 +330,15 @@ func form(name string, v words) ([]geom.AABB, registry.StateFlag) {
 		return rim, solid
 	case "piston":
 		if v["extended"] == "true" {
-			return []geom.AABB{toward(v["facing"], 4)}, solid
+			return []geom.AABB{along(v["facing"], 0, 12, 0)}, solid
 		}
 		return []geom.AABB{whole}, solid | registry.FullCollision
 	case "head":
-		opposite := map[string]string{"north": "south", "south": "north", "west": "east", "east": "west", "up": "down", "down": "up"}
-		plate := toward(opposite[v["facing"]], 12)
-		return []geom.AABB{plate, box(6, 6, 6, 10, 10, 10)}, solid
+		arm := along(v["facing"], -4, 12, 6)
+		if v["short"] == "true" {
+			arm = along(v["facing"], 0, 12, 6)
+		}
+		return []geom.AABB{along(v["facing"], 12, 16, 0), arm}, solid
 	}
 	panic("blocktest: no form " + name)
 }
