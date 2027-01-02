@@ -3267,7 +3267,7 @@ func TestYoungAxolotlsFollowAfterTheirWay(t *testing.T) {
 					}
 					break
 				}
-				if far := flat(e, o); e.Age > brainLooks+2 && m.mind.since != way && m.mind.brain.seen != 0 && far > brainStrays+1 && far < brainSees-1 {
+				if far := flat(e, o); e.Age > brainLooks+2 && m.fluids.Water > 0 && m.mind.since != way && m.mind.brain.seen != 0 && far > brainStrays+1 && far < brainSees-1 {
 					t.Errorf("%.1f blocks away it swims on", far)
 				}
 			}

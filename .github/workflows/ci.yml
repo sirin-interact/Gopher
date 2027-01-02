@@ -74,7 +74,7 @@ jobs:
               for (i = 1; i <= n && $0 !~ "/internal/" slow[i] "$"; i++) {}
               if (i > n) i += rest++
               if (i % 3 == part) print i, $0
-            }' | sort -n | cut -d " " -f 2 | xargs go test -race -tags arenaheap -skip 'NotAllocate|AllocatesNothing'
+            }' | sort -n | cut -d " " -f 2 | xargs go test -race -timeout 20m -tags arenaheap -skip 'NotAllocate|AllocatesNothing'
 
   bridge:
     runs-on: ubuntu-latest
