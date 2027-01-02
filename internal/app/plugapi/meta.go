@@ -99,10 +99,8 @@ func (a *API) syncedView(e *entity.Entity) any {
 
 // EntityMeta returns an empty compound for what the entity does not have.
 func (o ops) EntityMeta(id int32, name string) (any, error) {
-	if name == "mods" {
-		if v := o.api.visitors.find(id); v != nil {
-			return modsForm(v.Player().Mods), nil
-		}
+	if v := o.api.visitors.about(id, name); v != nil {
+		return v, nil
 	}
 	e, err := o.api.entity(id)
 	if err != nil {
@@ -134,6 +132,13 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	}
 	if slot, ok := strings.CutPrefix(name, chanceField); ok {
 		return chanceOf(e, slot), nil
+	}
+	if part, ok := strings.CutPrefix(name, partField); ok {
+		all := nbt.NewCompound() // a component may be empty, too
+		if v := o.api.game.Entities.About(e).Component(key.Key(part)); v != nil {
+			all.Put("value", v)
+		}
+		return all, nil
 	}
 	switch {
 	case isPlayer && told[name] != nil:

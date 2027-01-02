@@ -101,6 +101,48 @@ func TestTridentsLandOnce(t *testing.T) {
 	}
 }
 
+// Measured: an arrow sounds as its file says until it is in the ground, and a trident that hits somebody has a sound for that besides.
+func TestArrowsHaveTheirOwnSound(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		const moo, arrow = "entity.cow.ambient", "entity.arrow.hit"
+		for _, c := range []struct {
+			what, own, weapon string
+			somebody          bool
+			want              []string
+		}{
+			{"arrow", "", "", false, []string{arrow}}, {"arrow", "", "crossbow", false, []string{arrow}}, {"arrow", moo, "", false, []string{moo}}, {"arrow", moo, "crossbow", true, []string{moo}},
+			{"arrow", "no.such", "", true, []string{arrow}}, {"trident", "", "", false, []string{"item.trident.hit_ground"}}, {"trident", moo, "", true, []string{"item.trident.hit", moo}},
+		} {
+			more := []any{"Motion", doubles(geom.Vec3{Y: -1})}
+			if c.own != "" {
+				more = append(more, savedThud, "minecraft:"+c.own)
+			}
+			if c.weapon != "" {
+				more = append(more, "weapon", b.env.Items.Encode(b.stack(c.weapon, 1)))
+			}
+			if c.somebody {
+				b.put("armor_stand", 0.5, 64, 0.5)
+			}
+			e := b.load(t, c.what, geom.Vec3{X: 0.5, Y: 68, Z: 0.5}, more...)
+			b.audience.near = nil
+			b.pass(30)
+			var heard []string
+			for _, name := range b.sounds() {
+				heard = append(heard, strings.TrimPrefix(string(name), "minecraft:"))
+			}
+			heard = slices.DeleteFunc(heard, func(name string) bool { return strings.Contains(name, "armor_stand") })
+			if !slices.Equal(heard, c.want) {
+				t.Errorf("%+v: %v", c, heard)
+			}
+			if alive(e) {
+				name, _ := b.Save(e).String(savedThud)
+				equal(t, c.what+": sound of the next time", name, "minecraft:"+arrow)
+			}
+			b.clearNether()
+		}
+	})
+}
+
 func TestOminousBottlesShowNoParticles(t *testing.T) {
 	for _, version := range ends {
 		t.Run(version, func(t *testing.T) {

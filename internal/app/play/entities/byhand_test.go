@@ -67,6 +67,7 @@ func (x *busybody) Tires() bool                                         { return
 func (x *busybody) Rolls() bool                                         { return false }
 
 func (x *busybody) Dressed(*entity.Entity, []uint8, []item.Stack, []item.Stack) { x.hear("Dressed") }
+func (x *busybody) Hurling(_ *Player, v geom.Vec3) (geom.Vec3, bool)            { return v, x.hear("Hurling") }
 
 func (x *busybody) Bucketing(*Player, *entity.Entity, item.Stack, *item.Stack, bool) bool {
 	return x.hear("Bucketing")

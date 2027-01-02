@@ -79,6 +79,56 @@ func TestSpawnProtection(t *testing.T) {
 	}
 }
 
+// TestWhyNobodyBuildsThere has a player click and hit blocks that it may not touch, before and since the game says why.
+func TestWhyNobodyBuildsThere(t *testing.T) {
+	for _, protocol := range []int32{protocol26_1 - 1, protocol26_1} {
+		data := testData()
+		data.Version.Protocol = protocol
+		r := start(t, newDisk(data), func(o *Options) { o.SpawnProtection = 1 })
+		alice, bob := r.join("Alice"), r.join("Bob")
+		for _, line := range []string{"op Bob", "setworldspawn 8 4 8", "worldborder center 8 8", "worldborder set 8", "gamemode creative Alice", "gamemode creative Bob", "tp Alice 10.5 4 8.5", "tp Bob 10.5 4 8.5"} {
+			r.run(line)
+		}
+		alice.confirm()
+		bob.confirm()
+		protected, beyond, free := geom.BlockPos{X: 9, Y: 3, Z: 8}, geom.BlockPos{X: 13, Y: 3, Z: 8}, geom.BlockPos{X: 10, Y: 3, Z: 10}
+		near, far := `{translate:"build.spawn_protection",color:"red",with:["9, 3, 8"]}`, `{translate:"build.tooHigh",color:"red",with:[63]}`
+		for _, c := range []struct {
+			who  *client
+			at   geom.BlockPos
+			digs bool
+			says string
+		}{
+			{alice, protected, false, near}, {alice, protected, true, near},
+			{alice, beyond, false, far}, {alice, beyond, true, ""}, {alice, free, false, ""},
+			{bob, beyond, false, far}, {bob, protected, false, ""},
+		} {
+			if protocol < protocol26_1 {
+				c.says = ""
+			}
+			c.who.read()
+			c.who.got = nil
+			if c.digs {
+				c.who.digs(c.at)
+			} else {
+				c.who.builds(c.at)
+			}
+			var said []string
+			for _, m := range c.who.read() {
+				if m, ok := m.(*out.SystemChat); ok && m.ActionBar {
+					said = append(said, plain(m.Text))
+				}
+			}
+			if got := strings.Join(said, " "); got != c.says {
+				t.Errorf("%d, %v, digs: %v: reads %s instead of %s", protocol, c.at, c.digs, got, c.says)
+			}
+			if shown := has(c.who, func(m *out.BlockChange) bool { return m.Pos == c.at }); c.digs && shown != (c.says == "") {
+				t.Errorf("%d, %v: the block that stays is shown again: %v", protocol, c.at, shown)
+			}
+		}
+	}
+}
+
 func TestSignsNearTheSpawn(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		alice := r.join("Alice")

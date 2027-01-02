@@ -466,6 +466,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		if l.Fire = min(l.Fire, 0); !isMob { // the body of a mob is seen burning on
 			s.flame(e, false)
 		}
+		if isMob {
+			leavesBed(s, e, m, nil)
+		}
 		if d.Unseen {
 			s.cryOut(e, d.Cry)
 		} else {
@@ -574,7 +577,9 @@ func (s *Entities) lastCry(e *entity.Entity) Cry {
 func (s *Entities) Fall(e *entity.Entity, c Cry) {
 	s.cryOut(e, c)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
-	s.setPose(e, s.known.dying)
+	if !isPlayer(e) { // whose clients let it fall over by themselves
+		s.setPose(e, s.known.dying)
+	}
 }
 
 func (s *Entities) cryOut(e *entity.Entity, c Cry) {

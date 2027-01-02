@@ -473,6 +473,11 @@ public abstract class HostWorld implements World {
     }
 
     @Override
+    public int getTickableTileEntityCount() {
+        return (int) number("tickingBlocks");
+    }
+
+    @Override
     public void loadChunk(Chunk chunk) {
         loadChunk(chunk.getX(), chunk.getZ(), true);
     }
@@ -879,9 +884,14 @@ public abstract class HostWorld implements World {
         return blocks == null ? Set.of() : blocks.getValues();
     }
 
+    /**
+     * Where worlds have clocks, one without days always has a full moon, although a clock goes on in the end. Before that
+     * its time counted.
+     */
     @Override
     public MoonPhase getMoonPhase() {
-        return MoonPhase.getPhase(getFullTime() / DAY);
+        return isFixedTime() && field("defaultClock") instanceof String
+                ? MoonPhase.FULL_MOON : MoonPhase.getPhase(getFullTime() / DAY);
     }
 
     @Override
@@ -901,7 +911,7 @@ public abstract class HostWorld implements World {
             if (filter == null || filter.test(block)) {
                 return new RayTraceResult(at, block, Places.face(hit.face()));
             }
-            double through = Rays.leaves(at, step, block);
+            double through = Rays.leaves(at, step, block.getX(), block.getY(), block.getZ());
             left -= from.distance(at) + through;
             from = at.add(step.clone().multiply(through));
         }
@@ -1119,7 +1129,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getSendViewDistance() {
-        return getViewDistance();
+        return (int) number("sendViewDistance");
     }
 
     @Override

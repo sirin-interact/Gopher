@@ -134,7 +134,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.refresh()
 	s.opt.Game.Configure(p.body, p.settings)
 	p.active = s.now
-	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.View())
+	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.Sends())
 	p.viewer.SetSpectator(p.mode == spectator)
 	p.viewer.SetReading(p.reading())
 	if s.checksChat() {
@@ -378,5 +378,5 @@ func (p *Player) remove() {
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()
-	p.dropBatch()
+	s.delist(p)
 }

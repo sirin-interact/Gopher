@@ -3,6 +3,10 @@ package entities
 import (
 	"fmt"
 	"math"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -52,6 +56,68 @@ func TestFarmMergesInBatches(t *testing.T) {
 		}
 		equal(t, "stones", stones.Logic.(*Item).Stack.Count, 2+n)
 		equal(t, "orbs", orb.Logic.(*Orb).Count, 1+n)
+	}
+}
+
+type mergers struct {
+	Quiet
+	heap map[*entity.Entity]int
+	got  []string
+}
+
+func (m *mergers) Merging(from, to *entity.Entity) bool {
+	m.got = append(m.got, fmt.Sprintf("merge %d %d", m.heap[from], m.heap[to]))
+	return true
+}
+
+// TestHeapsFlowTogetherAsOnPaper drops the heaps of a recording and wants the same merges in the same order: for stacks of all sizes, for things that differ in their damage,
+// name, owner or who threw them, and across the border of a chunk.
+func TestHeapsFlowTogetherAsOnPaper(t *testing.T) {
+	file, err := os.ReadFile("testdata/merges.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, heap := range strings.Split(string(file), "\nheap ")[1:] {
+		name, lines, _ := strings.Cut(strings.TrimSpace(heap), "\n")
+		m := &mergers{heap: map[*entity.Entity]int{}}
+		b := newLab(t, func(env *Env) { env.Listener = m })
+		b.blocks.Fill(0, 63, 0, 31, 63, 15, "stone")
+		var want []string
+		number := func(s string) float64 {
+			n, err := strconv.ParseFloat(s, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		for line := range strings.Lines(lines) {
+			w := strings.Fields(line)
+			if w[0] == "merge" {
+				want = append(want, strings.TrimSpace(line))
+				continue
+			}
+			alike := map[string]string{"dirt": "stone", "bow": "leather_boots"} // the lab has no dirt, and its bows stack
+			st := b.stack(alike[w[1]], int32(number(w[2])))
+			if n := int32(number(w[5])); n > 0 {
+				st = b.with(st, "minecraft:damage", n)
+			}
+			if w[6] != "-" {
+				st = b.with(st, "minecraft:custom_name", w[6])
+			}
+			e := b.DropItem(b.level, geom.Vec3{X: number(w[3]), Y: 64, Z: number(w[4])}, geom.Vec3{}, st, 10)
+			it := e.Logic.(*Item)
+			if w[7] != "-" {
+				it.Owner = entity.UUID{15: byte(number(w[7]))}
+			}
+			if w[8] != "-" {
+				it.Thrower = entity.UUID{15: byte(number(w[8]))}
+			}
+			m.heap[e] = len(m.heap)
+		}
+		b.pass(60)
+		if len(want) == 0 || !slices.Equal(m.got, want) {
+			t.Errorf("%s: of %d things flow together\n%v, want\n%v", name, len(m.heap), m.got, want)
+		}
 	}
 }
 

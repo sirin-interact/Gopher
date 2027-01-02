@@ -182,7 +182,8 @@ func (s *Entities) look(r *room) {
 	r.cartPace = float64(cmp.Or(s.env.Rules.Rule(r.Level, paceOfTheGame), usualPace)) / ticksPerSecond
 	r.darkness, r.raining, r.moon = 0, false, 1
 	if s.env.Sky != nil {
-		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), moon(s.env.Sky.DayTime(r.Level))
+		_, moon := s.age(r.Level)
+		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), float64(moon)
 		r.storms = r.raining && s.env.Sky.Thundering(r.Level)
 	}
 	r.learnNow(s)

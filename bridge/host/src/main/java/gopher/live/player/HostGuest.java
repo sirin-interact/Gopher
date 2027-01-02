@@ -52,10 +52,11 @@ public abstract class HostGuest implements PlayerConnection {
     private String host;
     private boolean transferred;
     private volatile Component refusal;
+    int id;
 
     /** It lives as long as the event that shows it. */
-    public static Login login(PlayerProfile profile, String address, String host, boolean transferred) {
-        Login connection = login(0, profile, address, host, transferred);
+    public static Login login(HostPlayer player, String address, String host) {
+        Login connection = login(player.getEntityId(), player.getPlayerProfile(), address, host, false);
         connection.over = true;
         return connection;
     }
@@ -123,12 +124,21 @@ public abstract class HostGuest implements PlayerConnection {
 
     @Override
     public InetSocketAddress getHAProxyAddress() {
-        return null;
+        return Addresses.balancer(told(Addresses.BALANCER));
+    }
+
+    /** What the core says about the connection while it lasts. */
+    Object told(String field) {
+        try {
+            return NbtReader.network(Live.core().entityMeta(id, field));
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return Compound.EMPTY;
+        }
     }
 
     /** While the server decides who may join. */
     public abstract static class Login extends HostGuest implements PlayerLoginConnection {
-        private int id;
         private volatile boolean over;
 
         /** The server has decided. */
@@ -166,7 +176,6 @@ public abstract class HostGuest implements PlayerConnection {
 
         private final Set<String> channels = ConcurrentHashMap.newKeySet();
         private final Map<UUID, ResourcePackCallback> packs = new ConcurrentHashMap<>();
-        private int id;
         private volatile String brand;
         private volatile String locale;
         private volatile MainHand hand;
@@ -226,17 +235,10 @@ public abstract class HostGuest implements PlayerConnection {
         }
 
         /** What the core knows of the mods of the client, also when it is in the game already. */
-        Object mods() {
+        @Override
+        Object told(String field) {
             HostPlayer player = joined ? Live.players().byUuid(uniqueId()) : null;
-            if (player != null) {
-                return player.field(NewerPlayer.MODS);
-            }
-            try {
-                return NbtReader.network(Live.core().entityMeta(id, NewerPlayer.MODS));
-            } catch (OpException e) {
-                Live.requireGone(e);
-                return Compound.EMPTY;
-            }
+            return player != null ? player.field(field) : super.told(field);
         }
 
         @Override

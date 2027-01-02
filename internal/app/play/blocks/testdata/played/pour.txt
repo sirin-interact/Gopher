@@ -1,0 +1,1486 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+scene pour_0 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 water
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 stone
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 water[level=3]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 water[level=8]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 glass
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 oak_slab[type=top]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 air
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 oak_slab[type=top,waterlogged=true]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 water
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 10 3 9 10 3 9 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=8]
+is 5 6 3 2 6 3 2 water[level=8]
+is 5 10 3 2 10 3 2 water[level=8]
+is 5 2 3 6 2 3 6 water[level=8]
+is 5 6 3 6 6 3 6 water[level=8]
+is 5 10 3 6 10 3 6 water[level=8]
+is 5 2 3 10 2 3 10 water[level=8]
+is 5 6 3 10 6 3 10 water[level=8]
+is 5 10 3 10 10 3 10 water[level=8]
+is 10 10 2 2 10 2 2 water[level=8]
+is 10 2 2 10 2 2 10 water[level=8]
+scene pour_1 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 stone
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 2 3 1 2 3 1 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 water[level=3]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 6 3 1 6 3 1 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 water[level=8]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 10 3 1 10 3 1 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 glass
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 2 3 5 2 3 5 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 oak_slab[type=top]
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 6 3 5 6 3 5 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 air
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 10 3 5 10 3 5 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 oak_slab[type=top,waterlogged=true]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 2 3 9 2 3 9 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 water
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 6 3 9 6 3 9 water
+set 6 3 11 6 3 11 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 stone
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 10 3 9 10 3 9 water
+set 10 3 11 10 3 11 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=8]
+is 5 6 3 2 6 3 2 water[level=8]
+is 5 10 3 2 10 3 2 water[level=8]
+is 5 2 3 6 2 3 6 water[level=8]
+is 5 6 3 6 6 3 6 water[level=8]
+is 5 10 3 6 10 3 6 water[level=8]
+is 5 2 3 10 2 3 10 water[level=8]
+is 5 6 3 10 6 3 10 water[level=0]
+is 5 10 3 10 10 3 10 water[level=0]
+is 10 6 2 2 6 2 2 water[level=8]
+is 10 10 2 6 10 2 6 water[level=8]
+scene pour_2 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 water[level=3]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 2 3 1 2 3 1 water
+set 2 3 3 2 3 3 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 water[level=8]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 6 3 1 6 3 1 water
+set 6 3 3 6 3 3 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 glass
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 10 3 1 10 3 1 water
+set 10 3 3 10 3 3 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 oak_slab[type=top]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 2 3 5 2 3 5 water
+set 2 3 7 2 3 7 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 air
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 6 3 5 6 3 5 water
+set 6 3 7 6 3 7 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 oak_slab[type=top,waterlogged=true]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 10 3 5 10 3 5 water
+set 10 3 7 10 3 7 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 water
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 1 3 10 1 3 10 water
+set 3 3 10 3 3 10 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 stone
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 5 3 10 5 3 10 water
+set 7 3 10 7 3 10 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 water[level=3]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 9 3 10 9 3 10 water
+set 11 3 10 11 3 10 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=8]
+is 5 6 3 2 6 3 2 water[level=8]
+is 5 10 3 2 10 3 2 water[level=0]
+is 5 2 3 6 2 3 6 water[level=0]
+is 5 6 3 6 6 3 6 water[level=8]
+is 5 10 3 6 10 3 6 water[level=0]
+is 5 2 3 10 2 3 10 water[level=0]
+is 5 6 3 10 6 3 10 water[level=0]
+is 5 10 3 10 10 3 10 water[level=8]
+is 10 2 2 2 2 2 2 water[level=8]
+is 10 6 2 6 6 2 6 water[level=8]
+is 10 10 2 10 10 2 10 water[level=8]
+scene pour_3 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 water[level=8]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 1 3 2 1 3 2 water
+set 3 3 2 3 3 2 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 glass
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 5 3 2 5 3 2 water
+set 7 3 2 7 3 2 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 oak_slab[type=top]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 9 3 2 9 3 2 water
+set 11 3 2 11 3 2 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 air
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 1 3 6 1 3 6 water
+set 3 3 6 3 3 6 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 oak_slab[type=top,waterlogged=true]
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 5 3 6 5 3 6 water
+set 7 3 6 7 3 6 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 water
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 10 3 5 10 3 5 water
+set 9 3 6 9 3 6 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 stone
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 2 3 9 2 3 9 water
+set 1 3 10 1 3 10 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 water[level=3]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 6 3 9 6 3 9 water
+set 5 3 10 5 3 10 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 water[level=8]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 10 3 9 10 3 9 water
+set 9 3 10 9 3 10 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=8]
+is 5 6 3 2 6 3 2 water[level=0]
+is 5 10 3 2 10 3 2 water[level=0]
+is 5 2 3 6 2 3 6 water[level=8]
+is 5 6 3 6 6 3 6 water[level=0]
+is 5 10 3 6 10 3 6 water[level=0]
+is 5 2 3 10 2 3 10 water[level=0]
+is 5 6 3 10 6 3 10 water[level=8]
+is 5 10 3 10 10 3 10 water[level=8]
+is 10 2 2 6 2 2 6 water[level=8]
+is 10 6 2 10 6 2 10 water[level=8]
+scene pour_4 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 glass
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 2 3 1 2 3 1 water
+set 1 3 2 1 3 2 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 oak_slab[type=top]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 6 3 1 6 3 1 water
+set 5 3 2 5 3 2 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 air
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 10 3 1 10 3 1 water
+set 9 3 2 9 3 2 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 oak_slab[type=top,waterlogged=true]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 2 3 5 2 3 5 water
+set 1 3 6 1 3 6 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 water
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 6 3 7 6 3 7 water
+set 7 3 6 7 3 6 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 stone
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 10 3 7 10 3 7 water
+set 11 3 6 11 3 6 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 water[level=3]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 2 3 11 2 3 11 water
+set 3 3 10 3 3 10 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 water[level=8]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 6 3 11 6 3 11 water
+set 7 3 10 7 3 10 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 glass
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 10 3 11 10 3 11 water
+set 11 3 10 11 3 10 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=0]
+is 5 6 3 2 6 3 2 water[level=0]
+is 5 10 3 2 10 3 2 water[level=8]
+is 5 2 3 6 2 3 6 water[level=0]
+is 5 6 3 6 6 3 6 water[level=0]
+is 5 10 3 6 10 3 6 water[level=0]
+is 5 2 3 10 2 3 10 water[level=8]
+is 5 6 3 10 6 3 10 water[level=8]
+is 5 10 3 10 10 3 10 water[level=0]
+is 10 10 2 2 10 2 2 water[level=8]
+is 10 2 2 10 2 2 10 water[level=8]
+scene pour_5 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 oak_slab[type=top]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 2 3 3 2 3 3 water
+set 3 3 2 3 3 2 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 air
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 6 3 3 6 3 3 water
+set 7 3 2 7 3 2 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 oak_slab[type=top,waterlogged=true]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 10 3 3 10 3 3 water
+set 11 3 2 11 3 2 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 water
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 2 3 5 2 3 5 water
+set 2 3 7 2 3 7 water
+set 1 3 6 1 3 6 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 stone
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 6 3 5 6 3 5 water
+set 6 3 7 6 3 7 water
+set 5 3 6 5 3 6 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 water[level=3]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 10 3 5 10 3 5 water
+set 10 3 7 10 3 7 water
+set 9 3 6 9 3 6 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 water[level=8]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 2 3 9 2 3 9 water
+set 2 3 11 2 3 11 water
+set 1 3 10 1 3 10 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 glass
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 6 3 9 6 3 9 water
+set 6 3 11 6 3 11 water
+set 5 3 10 5 3 10 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 oak_slab[type=top]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 10 3 9 10 3 9 water
+set 10 3 11 10 3 11 water
+set 9 3 10 9 3 10 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=0]
+is 5 6 3 2 6 3 2 water[level=8]
+is 5 10 3 2 10 3 2 water[level=0]
+is 5 2 3 6 2 3 6 water[level=0]
+is 5 6 3 6 6 3 6 water[level=0]
+is 5 10 3 6 10 3 6 water[level=8]
+is 5 2 3 10 2 3 10 water[level=8]
+is 5 6 3 10 6 3 10 water[level=0]
+is 5 10 3 10 10 3 10 water[level=0]
+is 10 6 2 2 6 2 2 water[level=8]
+is 10 10 2 6 10 2 6 water[level=8]
+scene pour_6 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 air
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 2 3 1 2 3 1 water
+set 2 3 3 2 3 3 water
+set 1 3 2 1 3 2 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 oak_slab[type=top,waterlogged=true]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 water
+set 6 3 1 6 3 1 water
+set 6 3 3 6 3 3 water
+set 5 3 2 5 3 2 water
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 water
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 water
+set 10 3 1 10 3 1 water
+set 10 3 3 10 3 3 water
+set 9 3 2 9 3 2 water
+set 11 3 2 11 3 2 water
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 stone
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 water
+set 2 3 5 2 3 5 water
+set 2 3 7 2 3 7 water
+set 1 3 6 1 3 6 water
+set 3 3 6 3 3 6 water
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 water[level=3]
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 water
+set 6 3 5 6 3 5 water
+set 6 3 7 6 3 7 water
+set 5 3 6 5 3 6 water
+set 7 3 6 7 3 6 water
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 water[level=8]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 water
+set 10 3 5 10 3 5 water
+set 10 3 7 10 3 7 water
+set 9 3 6 9 3 6 water
+set 11 3 6 11 3 6 water
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 glass
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 water
+set 2 3 9 2 3 9 water
+set 2 3 11 2 3 11 water
+set 1 3 10 1 3 10 water
+set 3 3 10 3 3 10 water
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 oak_slab[type=top]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 water
+set 6 3 9 6 3 9 water
+set 6 3 11 6 3 11 water
+set 5 3 10 5 3 10 water
+set 7 3 10 7 3 10 water
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 air
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 water
+set 10 3 9 10 3 9 water
+set 10 3 11 10 3 11 water
+set 9 3 10 9 3 10 water
+set 11 3 10 11 3 10 water
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=8]
+is 5 6 3 2 6 3 2 water[level=0]
+is 5 10 3 2 10 3 2 water[level=0]
+is 5 2 3 6 2 3 6 water[level=0]
+is 5 6 3 6 6 3 6 water[level=8]
+is 5 10 3 6 10 3 6 water[level=8]
+is 5 2 3 10 2 3 10 water[level=0]
+is 5 6 3 10 6 3 10 water[level=0]
+is 5 10 3 10 10 3 10 water[level=8]
+is 10 2 2 2 2 2 2 water[level=8]
+is 10 6 2 6 6 2 6 water[level=8]
+is 10 10 2 10 10 2 10 water[level=8]
+scene pour_7 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 oak_slab[type=top,waterlogged=true]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 water
+set 2 3 1 2 3 1 water
+set 2 3 3 2 3 3 water
+set 1 3 2 1 3 2 water
+set 3 3 2 3 3 2 water
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 lava
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 stone
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 lava[level=3]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 lava[level=8]
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 glass
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 oak_slab[type=top]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 air
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 oak_slab[type=top,waterlogged=true]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 5 2 3 2 2 3 2 water[level=0]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 2 2 6 2 2 6 lava[level=8]
+is 60 6 2 10 6 2 10 lava[level=8]
+scene pour_8 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 lava
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 2 3 1 2 3 1 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 stone
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 6 3 1 6 3 1 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 lava[level=3]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 10 3 1 10 3 1 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 lava[level=8]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 2 3 5 2 3 5 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 glass
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 6 3 5 6 3 5 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 oak_slab[type=top]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 10 3 5 10 3 5 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 air
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 2 3 9 2 3 9 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 oak_slab[type=top,waterlogged=true]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 6 3 9 6 3 9 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 lava
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+set 10 3 9 10 3 9 lava
+set 10 3 11 10 3 11 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 10 2 2 10 2 2 lava[level=8]
+is 60 2 2 10 2 2 10 lava[level=8]
+scene pour_9 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 stone
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 2 3 1 2 3 1 lava
+set 2 3 3 2 3 3 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 lava[level=3]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 6 3 1 6 3 1 lava
+set 6 3 3 6 3 3 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 lava[level=8]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 10 3 1 10 3 1 lava
+set 10 3 3 10 3 3 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 glass
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 2 3 5 2 3 5 lava
+set 2 3 7 2 3 7 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 oak_slab[type=top]
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 6 3 5 6 3 5 lava
+set 6 3 7 6 3 7 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 air
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 10 3 5 10 3 5 lava
+set 10 3 7 10 3 7 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 oak_slab[type=top,waterlogged=true]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 2 3 9 2 3 9 lava
+set 2 3 11 2 3 11 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 lava
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 5 3 10 5 3 10 lava
+set 7 3 10 7 3 10 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 stone
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+set 9 3 10 9 3 10 lava
+set 11 3 10 11 3 10 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 6 2 2 6 2 2 lava[level=8]
+is 60 10 2 6 10 2 6 lava[level=8]
+scene pour_10 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 lava[level=3]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 1 3 2 1 3 2 lava
+set 3 3 2 3 3 2 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 lava[level=8]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 5 3 2 5 3 2 lava
+set 7 3 2 7 3 2 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 glass
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 9 3 2 9 3 2 lava
+set 11 3 2 11 3 2 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 oak_slab[type=top]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 1 3 6 1 3 6 lava
+set 3 3 6 3 3 6 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 air
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 5 3 6 5 3 6 lava
+set 7 3 6 7 3 6 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 oak_slab[type=top,waterlogged=true]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 9 3 6 9 3 6 lava
+set 11 3 6 11 3 6 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 lava
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 2 3 9 2 3 9 lava
+set 1 3 10 1 3 10 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 stone
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 6 3 9 6 3 9 lava
+set 5 3 10 5 3 10 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 lava[level=3]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+set 10 3 9 10 3 9 lava
+set 9 3 10 9 3 10 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 2 2 2 2 2 2 lava[level=8]
+is 60 6 2 6 6 2 6 lava[level=8]
+is 60 10 2 10 10 2 10 lava[level=8]
+scene pour_11 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 lava[level=8]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 2 3 1 2 3 1 lava
+set 1 3 2 1 3 2 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 glass
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 6 3 1 6 3 1 lava
+set 5 3 2 5 3 2 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 oak_slab[type=top]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 10 3 1 10 3 1 lava
+set 9 3 2 9 3 2 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 air
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 2 3 5 2 3 5 lava
+set 1 3 6 1 3 6 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 oak_slab[type=top,waterlogged=true]
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 6 3 5 6 3 5 lava
+set 5 3 6 5 3 6 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 lava
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 10 3 7 10 3 7 lava
+set 11 3 6 11 3 6 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 stone
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 2 3 11 2 3 11 lava
+set 3 3 10 3 3 10 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 lava[level=3]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 6 3 11 6 3 11 lava
+set 7 3 10 7 3 10 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 lava[level=8]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+set 10 3 11 10 3 11 lava
+set 11 3 10 11 3 10 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 2 2 6 2 2 6 lava[level=8]
+is 60 6 2 10 6 2 10 lava[level=8]
+scene pour_12 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 glass
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 2 3 3 2 3 3 lava
+set 3 3 2 3 3 2 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 oak_slab[type=top]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 6 3 3 6 3 3 lava
+set 7 3 2 7 3 2 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 air
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 10 3 3 10 3 3 lava
+set 11 3 2 11 3 2 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 oak_slab[type=top,waterlogged=true]
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 2 3 7 2 3 7 lava
+set 3 3 6 3 3 6 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 lava
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 6 3 5 6 3 5 lava
+set 6 3 7 6 3 7 lava
+set 5 3 6 5 3 6 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 stone
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 10 3 5 10 3 5 lava
+set 10 3 7 10 3 7 lava
+set 9 3 6 9 3 6 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 lava[level=3]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 2 3 9 2 3 9 lava
+set 2 3 11 2 3 11 lava
+set 1 3 10 1 3 10 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 lava[level=8]
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 6 3 9 6 3 9 lava
+set 6 3 11 6 3 11 lava
+set 5 3 10 5 3 10 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 glass
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+set 10 3 9 10 3 9 lava
+set 10 3 11 10 3 11 lava
+set 9 3 10 9 3 10 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 10 2 2 10 2 2 lava[level=8]
+is 60 2 2 10 2 2 10 lava[level=8]
+scene pour_13 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 oak_slab[type=top]
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 2 3 1 2 3 1 lava
+set 2 3 3 2 3 3 lava
+set 1 3 2 1 3 2 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 air
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 6 3 1 6 3 1 lava
+set 6 3 3 6 3 3 lava
+set 5 3 2 5 3 2 lava
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 oak_slab[type=top,waterlogged=true]
+set 10 3 2 10 3 2 stone
+set 10 4 2 10 4 2 lava
+set 10 3 1 10 3 1 lava
+set 10 3 3 10 3 3 lava
+set 9 3 2 9 3 2 lava
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 lava
+set 2 3 6 2 3 6 stone
+set 2 4 6 2 4 6 lava
+set 2 3 5 2 3 5 lava
+set 2 3 7 2 3 7 lava
+set 1 3 6 1 3 6 lava
+set 3 3 6 3 3 6 lava
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 stone
+set 6 3 6 6 3 6 stone
+set 6 4 6 6 4 6 lava
+set 6 3 5 6 3 5 lava
+set 6 3 7 6 3 7 lava
+set 5 3 6 5 3 6 lava
+set 7 3 6 7 3 6 lava
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 lava[level=3]
+set 10 3 6 10 3 6 stone
+set 10 4 6 10 4 6 lava
+set 10 3 5 10 3 5 lava
+set 10 3 7 10 3 7 lava
+set 9 3 6 9 3 6 lava
+set 11 3 6 11 3 6 lava
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 lava[level=8]
+set 2 3 10 2 3 10 stone
+set 2 4 10 2 4 10 lava
+set 2 3 9 2 3 9 lava
+set 2 3 11 2 3 11 lava
+set 1 3 10 1 3 10 lava
+set 3 3 10 3 3 10 lava
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 glass
+set 6 3 10 6 3 10 stone
+set 6 4 10 6 4 10 lava
+set 6 3 9 6 3 9 lava
+set 6 3 11 6 3 11 lava
+set 5 3 10 5 3 10 lava
+set 7 3 10 7 3 10 lava
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 oak_slab[type=top]
+set 10 3 10 10 3 10 stone
+set 10 4 10 10 4 10 lava
+set 10 3 9 10 3 9 lava
+set 10 3 11 10 3 11 lava
+set 9 3 10 9 3 10 lava
+set 11 3 10 11 3 10 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+quiet 10 3 2 10 3 2 air
+set 10 5 2 10 5 2 glass
+quiet 2 3 6 2 3 6 air
+set 2 5 6 2 5 6 glass
+quiet 6 3 6 6 3 6 air
+set 6 5 6 6 5 6 glass
+quiet 10 3 6 10 3 6 air
+set 10 5 6 10 5 6 glass
+quiet 2 3 10 2 3 10 air
+set 2 5 10 2 5 10 glass
+quiet 6 3 10 6 3 10 air
+set 6 5 10 6 5 10 glass
+quiet 10 3 10 10 3 10 air
+set 10 5 10 10 5 10 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 0 10 3 2 10 3 2 air
+is 0 10 5 2 10 5 2 glass
+is 0 2 3 6 2 3 6 air
+is 0 2 5 6 2 5 6 glass
+is 0 6 3 6 6 3 6 air
+is 0 6 5 6 6 5 6 glass
+is 0 10 3 6 10 3 6 air
+is 0 10 5 6 10 5 6 glass
+is 0 2 3 10 2 3 10 air
+is 0 2 5 10 2 5 10 glass
+is 0 6 3 10 6 3 10 air
+is 0 6 5 10 6 5 10 glass
+is 0 10 3 10 10 3 10 air
+is 0 10 5 10 10 5 10 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 30 10 3 2 10 3 2 lava[level=8]
+is 30 2 3 6 2 3 6 lava[level=8]
+is 30 6 3 6 6 3 6 lava[level=8]
+is 30 10 3 6 10 3 6 lava[level=8]
+is 30 2 3 10 2 3 10 lava[level=8]
+is 30 6 3 10 6 3 10 lava[level=8]
+is 30 10 3 10 10 3 10 lava[level=8]
+is 60 6 2 2 6 2 2 lava[level=8]
+is 60 10 2 6 10 2 6 lava[level=8]
+scene pour_14 70
+set 1 1 1 14 5 14 stone
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 air
+set 2 3 2 2 3 2 stone
+set 2 4 2 2 4 2 lava
+set 2 3 1 2 3 1 lava
+set 2 3 3 2 3 3 lava
+set 1 3 2 1 3 2 lava
+set 3 3 2 3 3 2 lava
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 oak_slab[type=top,waterlogged=true]
+set 6 3 2 6 3 2 stone
+set 6 4 2 6 4 2 lava
+set 6 3 1 6 3 1 lava
+set 6 3 3 6 3 3 lava
+set 5 3 2 5 3 2 lava
+set 7 3 2 7 3 2 lava
+at 0
+quiet 2 3 2 2 3 2 air
+set 2 5 2 2 5 2 glass
+quiet 6 3 2 6 3 2 air
+set 6 5 2 6 5 2 glass
+is 0 2 3 2 2 3 2 air
+is 0 2 5 2 2 5 2 glass
+is 0 6 3 2 6 3 2 air
+is 0 6 5 2 6 5 2 glass
+is 30 2 3 2 2 3 2 lava[level=8]
+is 30 6 3 2 6 3 2 lava[level=8]
+is 60 2 2 2 2 2 2 lava[level=8]

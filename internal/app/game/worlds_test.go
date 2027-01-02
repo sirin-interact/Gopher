@@ -1265,7 +1265,7 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 			continue // in every tick
 		}
 		h.On(kind, func(e event.Event) {
-			if at < 0 || !r.server.Engine().OnTick() || !isAbout(e) {
+			if !r.server.Engine().OnTick() || at < 0 || !isAbout(e) { // new land is announced on other goroutines
 				return
 			}
 			name := reflect.TypeOf(e).Elem().Name()
@@ -1340,12 +1340,18 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 				if t.Failed() {
 					return
 				}
-				if gone {
-					a = r.join("Alice")
-					who = a.person()
+				for range 20 {
+					if gone {
+						a = r.join("Alice")
+						who = a.person()
+					}
+					r.do(func() { r.respawn(who) })
+					if a.wait(2); r.lives(who) {
+						break
+					}
+					r.do(func() { gone = who.session.Gone() }) // a late kick
 				}
-				r.do(func() { r.respawn(who) })
-				if a.wait(2); !r.lives(who) {
+				if !r.lives(who) {
 					t.Fatalf("%s: it stays dead", where())
 				}
 				if enough {

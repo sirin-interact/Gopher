@@ -54,6 +54,7 @@ type Entity struct {
 	Seen     bool // its id crossed the bridge, so the JVM must be told when it goes
 	Still    bool // a plugin moves it, so its logic rests
 	Alight   bool // it looks as if it was on fire
+	Posed    bool // it stays in its pose, whatever it does
 	Friction Verdict
 	Removed  Removal
 }

@@ -768,6 +768,7 @@ func TestSnowballsPushPlayers(t *testing.T) {
 		equal(t, "health", p.Health, was)
 
 		b.Hurt(p.Entity, b.Damage(anything), 1)
+		b.pass(1)
 		client.got = nil
 		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:snowball"), At: geom.Vec3{X: 1.5, Y: 65, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5})
 		b.until("another one lands", 9, func() bool { return len(b.of("snowball")) == 0 })

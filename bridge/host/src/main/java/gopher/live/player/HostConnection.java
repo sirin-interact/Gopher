@@ -68,6 +68,11 @@ public abstract class HostConnection implements PlayerGameConnection {
     }
 
     @Override
+    public InetSocketAddress getHAProxyAddress() {
+        return player.getHAProxyAddress();
+    }
+
+    @Override
     public String getClientBrandName() {
         return player.getClientBrandName();
     }

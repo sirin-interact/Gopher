@@ -291,7 +291,7 @@ public abstract class HostServer implements Server {
 
     @Override
     public Warning.WarningState getWarningState() {
-        return Warning.WarningState.DEFAULT;
+        return HostSettings.DEPRECATED;
     }
 
     @Override

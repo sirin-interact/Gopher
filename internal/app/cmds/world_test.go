@@ -42,7 +42,8 @@ type game struct {
 	level   uint8
 	save    func(error)
 	auto    bool
-	refuse  bool // every change is turned down
+	refuse  bool      // every change is turned down
+	excuse  text.Text // what those hear who want another game mode then
 	failure error
 	known   map[string][16]byte
 	later   []func()
@@ -272,13 +273,13 @@ func (g *game) Only(p Player, l Line) {
 	p.(*player).heard = append(p.(*player).heard, strings.TrimPrefix(string(l.Type), vanillaSpace)+" "+lang.Plain(l.From.Name())+": "+lang.Plain(l.shown()))
 }
 
-func (g *game) SetMode(p Player, mode uint8) bool {
+func (g *game) SetMode(p Player, mode uint8) (bool, text.Text) {
 	q := p.(*player)
 	if g.refuse || q.mode == mode {
-		return false
+		return false, g.excuse
 	}
 	q.mode = mode
-	return true
+	return true, text.Text{}
 }
 
 func (g *game) Look(e *entity.Entity, to geom.Rot) {

@@ -134,6 +134,23 @@ func distance(simulation bool) worldField {
 	})
 }
 
+var sendDistance = worldField{
+	func(a *API, l *tick.Level) any { return a.game.Sessions.Sends(l) },
+	func(a *API, l *tick.Level, v any) bool {
+		n, ok := sendable(v)
+		if ok {
+			a.game.Sessions.SetSends(l, n)
+		}
+		return ok
+	},
+}
+
+// sendable reads how many chunks away players get them, where -1 stands for as far as they see and becomes 0.
+func sendable(v any) (int32, bool) {
+	n, ok := nbt.AsInt32(v)
+	return max(n, 0), ok && (n == -1 || n >= 2 && n <= farthest)
+}
+
 func decimalField(part func(*entities.Settings) *float64) worldField {
 	return worldField{
 		func(a *API, l *tick.Level) any { return *part(a.game.Entities.Decided(l)) },
@@ -256,6 +273,8 @@ func (a *API) worldField(name string) worldField {
 	return worldFields[name]
 }
 
+const lootField = "lootValues:" // with the name of a loot table behind it
+
 const barField = "bossBar:" // with the name of the bar behind it
 
 func (a *API) barNames(*tick.Level) any {
@@ -319,13 +338,16 @@ var worldFields = map[string]worldField{
 	"clearTicks":         skyTicks(func(w *Weather) *int32 { return &w.ClearFor }),
 	"viewDistance":       distance(false),
 	"simulationDistance": distance(true),
+	"sendViewDistance":   sendDistance,
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"begun":              flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Begun }, nil),
+	"natural":            flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Natural }, nil),
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},
 	"loadedChunks":       {get: loadedChunks},
 	"blockEntities":      {get: blockEntities},
+	"tickingBlocks":      {get: tickingBlocks},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 	"bossBars":           {get: (*API).barNames},
@@ -434,6 +456,44 @@ func blockEntities(_ *API, l *tick.Level) any {
 	if w, ok := l.Blocks.(*world.World); ok {
 		for c := range w.All() {
 			n += len(c.Entities)
+		}
+	}
+	return int32(n)
+}
+
+// Measured: block entities of these types have something to do in every tick, those with a state only as long as their block has it.
+var tickingTypes = map[key.Key]struct{ property, value, except string }{
+	"minecraft:beacon": {}, "minecraft:beehive": {}, "minecraft:bell": {}, "minecraft:blast_furnace": {}, "minecraft:brewing_stand": {},
+	"minecraft:calibrated_sculk_sensor": {}, "minecraft:campfire": {}, "minecraft:conduit": {}, "minecraft:crafter": {}, "minecraft:end_gateway": {},
+	"minecraft:furnace": {}, "minecraft:hanging_sign": {}, "minecraft:hopper": {}, "minecraft:mob_spawner": {}, "minecraft:piston": {},
+	"minecraft:sculk_catalyst": {}, "minecraft:sculk_sensor": {}, "minecraft:sculk_shrieker": {}, "minecraft:shulker_box": {}, "minecraft:sign": {},
+	"minecraft:smoker": {}, "minecraft:trial_spawner": {}, "minecraft:vault": {},
+	"minecraft:jukebox":        {property: "has_record", value: "true"},
+	"minecraft:creaking_heart": {property: "creaking_heart_state", except: "uprooted"},
+	"minecraft:potent_sulfur":  {property: "potent_sulfur_state", except: "dry"},
+}
+
+func tickingBlocks(a *API, l *tick.Level) any {
+	n := 0
+	w, ok := l.Blocks.(*world.World)
+	if !ok {
+		return int32(0)
+	}
+	for c := range w.All() {
+		for _, e := range c.Entities {
+			kind := a.data.Reg["minecraft:block_entity_type"].Key(e.Type)
+			when, ticks := tickingTypes[kind]
+			if kind == "minecraft:daylight_detector" {
+				ticks = l.Dim.SkyLight
+			}
+			if ticks && when.property != "" {
+				s, _ := w.Get(e.Pos)
+				now, _ := a.data.BlockOf(s).Value(s, when.property)
+				ticks = now != when.except && (when.value == "" || now == when.value)
+			}
+			if ticks {
+				n++
+			}
 		}
 	}
 	return int32(n)
@@ -614,6 +674,17 @@ func (o ops) ServerSettings() (ServerSettings, error) {
 }
 
 func (o ops) ServerGet(field string) (any, error) {
+	if table, ok := strings.CutPrefix(field, lootField); ok && o.api.game.Works != nil {
+		values, known := o.api.game.Works.LootValues(key.Key(table))
+		if !known {
+			return nbt.NewCompound(), nil
+		}
+		list := nbt.NewList(nbt.String)
+		for _, name := range values {
+			list.Append(name)
+		}
+		return list, nil
+	}
 	get := serverFields[field].get
 	if get == nil {
 		return nil, fmt.Errorf("%w: the server has no field %q", ErrUnsupported, field)

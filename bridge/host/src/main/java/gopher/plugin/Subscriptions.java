@@ -3,6 +3,7 @@ package gopher.plugin;
 import gopher.gen.Layout;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.RegisteredListener;
@@ -35,7 +36,7 @@ public final class Subscriptions {
     private static final class Entry {
         private final int coreEvent;
         private final List<Feed> feeds = new ArrayList<>();
-        private boolean always;
+        private BooleanSupplier needed = () -> false;
         private boolean wanted;
 
         Entry(int coreEvent) {
@@ -43,7 +44,7 @@ public final class Subscriptions {
         }
 
         boolean hasListener() {
-            if (always) {
+            if (needed.getAsBoolean()) {
                 return true;
             }
             for (int i = 0; i < feeds.size(); i++) {
@@ -84,7 +85,12 @@ public final class Subscriptions {
 
     /** Asks for a core event even while no plugin listens, because the host has work of its own then. */
     public void always(int coreEvent) {
-        entry(coreEvent).always = true;
+        when(coreEvent, () -> true);
+    }
+
+    /** The same for as long as the host has such work. It is asked once per tick, too. */
+    public void when(int coreEvent, BooleanSupplier needed) {
+        entry(coreEvent).needed = needed;
     }
 
     /** Server thread only. */

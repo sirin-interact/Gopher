@@ -39,11 +39,23 @@ func (d *drafts) find(path string) *draft {
 
 func (d *drafts) forget(gone func(draft) bool) { d.set(slices.DeleteFunc(d.list, gone)) }
 
-// put replaces a file like replaceFile, or keeps its content while a world is being opened. The caller holds mu.
+// replace is replaceFile without mu, so that others can read meanwhile. Who asks for this file gets what is on its way. The caller holds
+// saving and mu.
+func (l *Level) replace(path, old string, content []byte) error {
+	l.onWay = &draft{path: path, content: content}
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		l.onWay = nil
+	}()
+	return l.write(path, old, content)
+}
+
+// put replaces a file, or keeps its content while a world is being opened. The caller holds saving and mu.
 func (l *Level) put(path, old string, content []byte) error {
 	d := &l.drafts
 	if d.of == "" {
-		err := replaceFile(path, old, content)
+		err := l.replace(path, old, content)
 		if err == nil && len(d.list) > 0 {
 			d.forget(func(x draft) bool { return x.path == path })
 		}
@@ -65,15 +77,18 @@ func (l *Level) putNBT(path, old string, root *nbt.Compound) error {
 	return l.put(path, old, content)
 }
 
-// readNBT also finds drafts. The caller holds mu.
+// readNBT also finds what is on its way to the disk, and drafts. The caller holds mu.
 func (l *Level) readNBT(path, need string) (*nbt.Compound, error) {
+	if d := l.onWay; d != nil && d.path == path {
+		return parseNBT(d.content)
+	}
 	if d := l.drafts.find(path); d != nil {
 		return parseNBT(d.content)
 	}
 	return readNBT(path, need)
 }
 
-// settle writes the drafts of a world. Those that cannot be written stay, and so do all after them. The caller holds mu.
+// settle writes the drafts of a world. Those that cannot be written stay, and so do all after them. The caller holds saving and mu.
 func (l *Level) settle(dim key.Key) error {
 	for {
 		i := slices.IndexFunc(l.drafts.list, func(x draft) bool { return x.dim == dim })
@@ -81,7 +96,7 @@ func (l *Level) settle(dim key.Key) error {
 			return nil
 		}
 		d := l.drafts.list[i]
-		if err := replaceFile(d.path, d.old, d.content); err != nil {
+		if err := l.replace(d.path, d.old, d.content); err != nil {
 			return fmt.Errorf("new world %s: %w", dim, err)
 		}
 		l.drafts.set(slices.Delete(l.drafts.list, i, i+1))
@@ -110,8 +125,7 @@ func (l *Level) Settle(dim key.Key) error {
 	if l.drafts.count.Load() == 0 {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	return l.settle(dim)
 }
 

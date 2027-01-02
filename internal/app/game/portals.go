@@ -213,7 +213,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	}
 	e := at.Level.Ents.ByID(id)
 	if e != nil {
-		if p, ok := e.Logic.(*entities.Player); ok {
+		if p, ok := e.Logic.(*entities.Player); ok && !clicksPortals(e) {
 			g.progress.Happened(p, "minecraft:enter_block", progress.Happening{At: &at.Pos, State: &at.State})
 		}
 	}
@@ -237,6 +237,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		}
 	}
 	if e == nil || to == nil || nether && to.dim.Key == theNether && !(rules{g}).on(at.Level, "minecraft:allow_entering_nether_using_portals") {
+		if e != nil {
+			leadsNowhere(e)
+		}
 		stay()
 		return
 	}
@@ -277,6 +280,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		if x.away = false; e == nil || err != nil || found == nil && !way.Create {
 			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
+			}
+			if e != nil && err == nil {
+				leadsNowhere(e)
 			}
 			if e != nil && x.last+leftPortal >= g.thisTick() {
 				g.refuse(e, err)
@@ -705,6 +711,7 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	exit, _ := v.([]int32)
 	if len(exit) != 3 {
 		if at.Level.Dim.Key != theEnd {
+			leadsNowhere(e)
 			stay()
 			return
 		}

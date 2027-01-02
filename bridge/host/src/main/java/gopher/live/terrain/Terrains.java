@@ -5,6 +5,7 @@ import gopher.gen.NewWorld;
 import gopher.gen.WorldInfo;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
+import gopher.plugin.PluginHost;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.HashMap;
@@ -88,19 +89,30 @@ public final class Terrains {
         if (terrain.generator() != null) {
             world.getPopulators().addAll(terrain.generator().getDefaultPopulators(world));
         }
-        watch(world);
+        PluginHost.current().subscriptions().refresh();
     }
 
-    private static void watch(HostWorld world) {
-        if (!world.getPopulators().isEmpty()) {
-            Populating.begin();
-        }
+    /** Whether the core has to ask for new chunks. Plugins may bring populators at any time. */
+    public static boolean makeLand() {
+        return worlds().anyMatch(world -> world.terrain() != null && world.terrain().hasWork());
+    }
+
+    /** Whether the core has to tell about new chunks although no plugin listens. */
+    public static boolean populate() {
+        return worlds().anyMatch(world -> !world.getPopulators().isEmpty());
+    }
+
+    private static Stream<HostWorld> worlds() {
+        return Live.worlds().all().stream().map(HostWorld.class::cast);
     }
 
     public static void added(HostWorld world) {
         Terrain terrain = COMING.remove(world.getKey().toString());
         boolean begins = terrain != null && terrain.generator() != null
                 && world.field("begun") instanceof Number begun && begun.intValue() == 0;
+        if (terrain == null && world.field("natural") instanceof Number natural && natural.intValue() != 0) {
+            terrain = Terrain.ofTheGame();
+        }
         if (terrain != null) {
             begin(world, terrain);
         }
@@ -111,7 +123,7 @@ public final class Terrains {
                 world.setSpawnLocation(spawn);
             }
         }
-        watch(world);
+        PluginHost.current().subscriptions().refresh();
     }
 
     /** The generator that the settings of the server name, as Plugin or Plugin:id. Answers what belongs underneath, or null. */

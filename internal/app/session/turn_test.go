@@ -457,6 +457,39 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+// TestChunksThatAreSent: a plugin may send fewer than stay loaded around a player.
+func TestChunksThatAreSent(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.View = 6 })
+	c := r.ready("Steve")
+	c.push(in.Settings{ViewDistance: 5})
+	r.step()
+	level := c.level
+	for _, x := range []struct {
+		what              string
+		do                func()
+		told, sent, loads int32 // told is 0 when the client hears nothing
+	}{
+		{"fewer in this level", func() { r.SetSends(level, 4) }, 4, 4, 5},
+		{"even fewer for this player", func() { c.SetSends(2) }, 2, 2, 5},
+		{"the player before the level", func() { r.SetSends(level, 3) }, 0, 2, 5},
+		{"more than the player sees", func() { c.SetSends(20) }, 6, 5, 5},
+		{"a level that shows less", func() { r.SetReach(level, 4, 0) }, 4, 4, 4},
+		{"as in the level again", func() { c.SetSends(0) }, 3, 3, 4},
+		{"as far as the player sees again", func() { r.SetSends(level, 0) }, 4, 4, 4},
+	} {
+		c.read()
+		x.do()
+		r.step()
+		told := int32(0)
+		if list := pick[*out.ViewDistance](c.read()); len(list) > 0 {
+			told = list[len(list)-1].Chunks
+		}
+		if told != x.told || c.Sends() != x.sent || r.tickets.loaded != x.loads {
+			t.Errorf("%s: the client hears %d and gets %d chunks of %d, want %d, %d of %d", x.what, told, c.Sends(), r.tickets.loaded, x.told, x.sent, x.loads)
+		}
+	}
+}
+
 // TestChunksThatRunForOnePlayer: a plugin may change how many do, the client may not.
 func TestChunksThatRunForOnePlayer(t *testing.T) {
 	r := newRig(t, nil)
@@ -833,9 +866,9 @@ func TestLatencyAndPing(t *testing.T) {
 	}
 }
 
-// Everybody hears of exactly those on the own list, and who has the same players hidden shares what is encoded.
+// Everybody hears once in a round of exactly those on the own list, and who has the same players hidden shares what is encoded.
 func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
-	for _, players := range []int{6, mostLists + 8} {
+	for players, want := range map[int]int{6: 3, tabGroupSize + 8: tabGroupSize + 7} {
 		encoded := 0
 		r := newRig(t, func(o *Options) { o.Settings.Max = 1000 })
 		var all []*client
@@ -848,12 +881,10 @@ func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
 		all[2].Hide(all[0].Body())
 		all[3].Hide(all[0].Body())
 		all[3].Hide(all[4].Body())
-		want := 3
 		if players > 6 {
 			for i := 5; i < players; i++ {
 				all[i].Hide(all[i-1].Body())
 			}
-			want = players - 2 // nobody else shares
 		}
 		for _, c := range all {
 			c.read()
@@ -865,19 +896,17 @@ func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
 			return nil
 		}
 		r.tick.Number = latencyEvery - 1
-		r.step()
+		r.steps(latencyEvery)
 		for i, c := range all {
-			list := pick[*out.PlayerInfo](c.read())
-			if len(list) != 1 {
-				t.Fatalf("player %d of %d gets %d lists", i, players, len(list))
-			}
-			got := map[[16]byte]bool{}
-			for _, e := range list[0].Entries {
-				got[e.ID] = true
+			got := map[[16]byte]int{}
+			for _, m := range pick[*out.PlayerInfo](c.read()) {
+				for _, e := range m.Entries {
+					got[e.ID]++
+				}
 			}
 			for n, other := range all {
-				if got[other.profile.ID] == c.viewer.Hides(other.profile.ID) {
-					t.Errorf("player %d of %d: %d is on the list: %t", i, players, n, got[other.profile.ID])
+				if hides := c.viewer.Hides(other.profile.ID); got[other.profile.ID] != map[bool]int{false: 1}[hides] {
+					t.Errorf("player %d of %d hears %d times of %d", i, players, got[other.profile.ID], n)
 				}
 			}
 		}
@@ -887,7 +916,7 @@ func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
 	}
 }
 
-// BenchmarkLatencies is the tick in which everybody hears of everybody, while a plugin hides one of 300 players from the others.
+// BenchmarkLatencies is the round in which everybody hears of everybody, while a plugin hides one of 300 players from the others.
 func BenchmarkLatencies(b *testing.B) {
 	for _, hidden := range []bool{false, true} {
 		b.Run(fmt.Sprintf("hidden=%v", hidden), func(b *testing.B) {
@@ -900,7 +929,10 @@ func BenchmarkLatencies(b *testing.B) {
 				}
 			}
 			for b.Loop() {
-				r.sendLatencies()
+				for range latencyEvery {
+					r.now++
+					r.sendPings()
+				}
 				b.StopTimer()
 				for _, c := range all {
 					c.link.Take()

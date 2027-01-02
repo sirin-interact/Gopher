@@ -279,7 +279,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	for i, v := range fresh.Meta {
-		if v == nil && (e.Meta[i] == nil || (mob || isVessel(e)) && s.unsaid[e.Type][i]) {
+		if v == nil && (e.Meta[i] == nil || (mob || isVessel(e)) && s.unsaid[e.Type][i]) || entity.Slot(i) == s.known.pose {
 			continue
 		}
 		if was, ok := e.Meta[i].(int8); ok && mob && entity.Slot(i) == s.known.flags {
@@ -346,23 +346,20 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	edit(e, func(b *entity.Body) {
-		if _, ok := e.Logic.(*Mannequin); ok {
-			b.Pose = fresh.Body.Pose
-		}
 		b.Size, b.Hold = fresh.Body.Size, fresh.Body.Hold
 		if b.Hold != nil && LivingOf(e) == nil {
 			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw
 		}
 	})
-	if m, ok := e.Logic.(*Mob); ok {
-		if e.Body.Pose != fresh.Body.Pose {
-			s.resize(e, m)
-		}
-		switch m.Nature.(type) {
-		case *Villager, *Camel, *Warden: // who sleep, sit or dig
-			m.Nature.show(s, e)
+	if e.Body.Pose != fresh.Body.Pose {
+		s.reshape(e)
+	}
+	if x, ok := e.Logic.(*Mannequin); ok {
+		if x.stand(s, e, x.pose); e.Posed {
+			x.pose = e.Body.Pose
 		}
 	}
+	s.ownPose(e)
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
 		l.Ents.Moved(e)
 		if b := LivingOf(e); b != nil && len(b.ailments) > 0 {

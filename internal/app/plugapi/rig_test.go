@@ -515,11 +515,11 @@ func (x *ether) Of(e *entity.Entity) (cmds.Player, bool) {
 	p := x.people[e.ID]
 	return player{p}, p != nil
 }
-func (x *ether) SetMode(p cmds.Player, mode uint8) bool {
+func (x *ether) SetMode(p cmds.Player, mode uint8) (bool, text.Text) {
 	who := p.(player).person
 	ok := x.entities.SetMode(who.body, entities.Mode(mode))
 	who.session.SetMode(uint8(who.body.Mode))
-	return ok
+	return ok, who.body.ModeNote
 }
 func (x *ether) Rules() []cmds.Rule {
 	return []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}, {Name: "minecraft:respawn_radius", Max: 100}}

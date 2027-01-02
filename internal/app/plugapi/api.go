@@ -97,10 +97,12 @@ type Game struct {
 	Worlds Worlds
 	Sea    func(*tick.Level) int32
 	// Seek looks for the nearest structure or biome, on any goroutine. It returns nil when there is none. nil when nobody can.
-	Seek    func(ctx context.Context, l *tick.Level, s port.Search) (*port.Spot, error)
-	Players port.PlayerStore
-	Access  session.Access
-	OpLevel int
+	Seek func(ctx context.Context, l *tick.Level, s port.Search) (*port.Spot, error)
+	// Treasure is Seek for structures with a tag, and also paints the land around what it finds.
+	Treasure func(ctx context.Context, l *tick.Level, w port.Treasure) (*port.Found, error)
+	Players  port.PlayerStore
+	Access   session.Access
+	OpLevel  int
 	// Known finds a player who has been here, by name or id, without waiting.
 	Known      func(nameOrID string) (port.Profile, bool)
 	Properties func() Properties
@@ -172,6 +174,7 @@ type About struct {
 
 	Structures, BonusChest bool // whether new land gets them
 	Begun                  bool // the spawn has been chosen
+	Natural                bool // the game makes the land, and no plugin
 }
 
 // Properties are settings of the server that nothing else in the game knows.
@@ -311,6 +314,7 @@ type API struct {
 	rights       map[string]string
 	chores       chores
 	readings     map[int64]rereading
+	search       *Search // of which plugins are hearing
 	lastReading  int64
 	motd         *string          // that a plugin has set
 	ambience     *ambience.Reader // nil until a plugin asks what a world is like

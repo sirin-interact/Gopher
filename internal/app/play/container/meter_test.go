@@ -2,6 +2,8 @@ package container
 
 import (
 	"errors"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -83,6 +85,61 @@ func TestBrewingStandsUseUpFuelWithoutUses(t *testing.T) {
 	b.Meter = func(item.Stack) (int32, float32, bool) { return 1, 1, true }
 	if b.Tick(); b.Slots.Get(brewFuel).Item != p.of("bucket", 1).Item {
 		t.Error("the bucket of a fuel is gone")
+	}
+}
+
+// mixer changes how long something brews, as plugins do.
+type mixer struct {
+	Worker
+	stand       *Brewing
+	left, whole int32
+}
+
+func (m mixer) Mixing(_ item.Stack, usual int32) int32 {
+	m.stand.needed = m.whole
+	return m.left
+}
+
+// TestBrewingStandsShowTheTimeOfAPlugin: older clients know only the usual time, of which they show a share.
+func TestBrewingStandsShowTheTimeOfAPlugin(t *testing.T) {
+	for protocol, want := range map[int32][]int16{fuelHasSpeed - 1: {100, 19}, fuelHasSpeed: {50, 19, 200, 20}} {
+		p := newTest(t)
+		p.c.Data.Version.Protocol = protocol
+		b := NewBrewing(p.book)
+		b.Meter = func(s item.Stack) (int32, float32, bool) { return 20, 1, s.Item == p.of("blaze_powder", 1).Item }
+		b.Slots.Set(0, p.potion("potion", "water"))
+		b.Slots.Set(brewReagent, p.of("nether_wart", 1))
+		b.Slots.Set(brewFuel, p.of("blaze_powder", 1))
+		b.Tick()
+		b.left, b.fuel, b.Listener = 0, 20, mixer{stand: b, left: 50, whole: 200}
+		b.Slots.Set(brewReagent, p.of("nether_wart", 2))
+		b.Tick()
+		p.open(p.BrewingStand(Station{}, b))
+		var shown properties
+		if p.Window().props(&shown); !slices.Equal(shown.values[:shown.n], want) {
+			t.Errorf("protocol %d: the window shows %v, want %v", protocol, shown.values[:shown.n], want)
+		}
+		ticks := 0
+		for b.Listener = nil; b.left > 0; ticks++ {
+			b.Tick()
+		}
+		if ticks != 50 || !item.Equal(b.Slots.Get(0), p.potion("potion", "awkward")) {
+			t.Errorf("protocol %d: %v after %d ticks", protocol, b.Slots.Get(0), ticks)
+		}
+	}
+}
+
+// TestOddBrewingTimes: a saved world or a plugin may name times that make no sense.
+func TestOddBrewingTimes(t *testing.T) {
+	p := newTest(t)
+	b := NewBrewing(p.book)
+	for _, x := range []struct {
+		left, whole int32
+		want        int16
+	}{{400, 400, 400}, {399, 400, 399}, {1, 400, 1}, {600, 800, 300}, {200, 0, 200}, {30000, 1, math.MaxInt16}} {
+		if b.left, b.needed = x.left, x.whole; b.share() != x.want {
+			t.Errorf("%d of %d: older clients see %d, want %d", x.left, x.whole, b.share(), x.want)
+		}
 	}
 }
 

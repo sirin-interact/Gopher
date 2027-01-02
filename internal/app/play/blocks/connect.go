@@ -58,16 +58,25 @@ func placeSettled(l *level, c *placing, s state) (state, bool) {
 	return s, true
 }
 
-func shapeWall(l *level, p pos, s state, side face, _ state) state {
+// shapeWall joins a wall to what has changed at one of its sides, or lets go of it. The other sides stay joined as they are, also where that does not
+// fit. But what lies above decides anew how high all of them reach, and whether there is a post.
+func shapeWall(l *level, p pos, s state, side face, beside state) state {
 	if side == geom.Down {
 		return s
 	}
 	t := l.b.table
-	up := l.get(block.Next(p, geom.Up))
+	up := beside
+	if side != geom.Up {
+		up = l.get(block.Next(p, geom.Up))
+	}
 	lid := t.Info(up).Collision
 	for _, d := range block.Sides {
+		joined := t.Get(s, block.SideProperty(d)) != block.WallNone
+		if d == side {
+			joined = l.wallJoins(s, beside, d)
+		}
 		height := block.WallNone
-		if l.wallJoins(s, l.get(block.Next(p, d)), d) {
+		if joined {
 			height = block.WallLow
 			if t.Hides(lid, geom.Down, &wallArms[d]) {
 				height = block.WallTall

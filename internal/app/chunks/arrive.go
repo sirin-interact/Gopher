@@ -215,7 +215,7 @@ func (s *Service) report(lv *level, r *request, err error) {
 	var no refused
 	var down port.Unavailable
 	switch {
-	case errors.Is(err, ErrStorage), errors.Is(err, context.Canceled), errors.Is(err, port.ErrStops):
+	case errors.Is(err, ErrStorage), errors.Is(err, context.Canceled), errors.Is(err, port.ErrStops), errors.Is(err, port.ErrHostGone):
 	case errors.As(err, &down):
 		if s.refused = max(s.refused, r.answered); !s.stalled && r.asked >= s.worked { // others may have had an answer since
 			s.stalled = true

@@ -1,6 +1,13 @@
 package blocks
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+)
 
 // A tick in a built-up area, including the occasional checks of sleeping blocks.
 func BenchmarkIdleBlocks(b *testing.B) {
@@ -68,4 +75,52 @@ func BenchmarkSpreadFire(b *testing.B) {
 	for b.Loop() {
 		s.l.spreadFire(p, fire, 2, false)
 	}
+}
+
+// BenchmarkRandomTicksOnFlatLand has the random ticks of 10,000 chunks of grass on dirt, in which nothing is left to do.
+func BenchmarkRandomTicksOnFlatLand(b *testing.B) {
+	s := newScene(b)
+	w, d := s.l.world, s.l.Dim
+	const wide = 100
+	for x := range int32(wide) {
+		for z := range int32(wide) {
+			p := geom.ChunkPos{X: x - wide/2, Z: z - wide/2}
+			if w.Column(p) == nil {
+				c := d.NewColumn(p)
+				c.LightValid = true
+				for i := range c.Sec {
+					if err := c.SetLevels(world.Sky, i, world.Uniform(true)); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if err := w.Add(c); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	}
+	s.fill(p3(-8*wide, 0, -8*wide), p3(8*wide-1, 0, 8*wide-1), "bedrock")
+	s.fill(p3(-8*wide, 1, -8*wide), p3(8*wide-1, 2, 8*wide-1), "dirt")
+	s.fill(p3(-8*wide, 3, -8*wide), p3(8*wide-1, 3, 8*wide-1), "grass_block")
+	r, tk := randomTicks{s.b}, &tick.Tick{}
+	var all []geom.ChunkPos
+	for c := range w.All() {
+		all = append(all, c.Pos)
+	}
+	r.Regions(tk, nil)
+	var search, rest time.Duration
+	picked := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		tk.Number++
+		began := time.Now()
+		r.Compute(tk, 0, tick.RegionKey{}, all, nil)
+		picked += len(s.b.picks[0].list)
+		found := time.Now()
+		s.b.runRandomTicks(tk)
+		search, rest = search+found.Sub(began), rest+time.Since(found)
+	}
+	b.ReportMetric(float64(search.Microseconds())/float64(b.N), "µs-search/op")
+	b.ReportMetric(float64(rest.Microseconds())/float64(b.N), "µs-rest/op")
+	b.ReportMetric(float64(picked)/float64(b.N), "picks/op")
 }

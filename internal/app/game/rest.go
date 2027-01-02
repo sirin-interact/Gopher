@@ -65,7 +65,7 @@ type Obituaries struct{ Named, Villagers bool }
 // mourn writes down that a being with a name or a villager has died, for those who want to know who killed it.
 func (g *Game) mourn(e *entity.Entity, named bool, why func() text.Text) {
 	about := &g.data.Entities[e.Type]
-	villager := about.Key == "minecraft:villager" || about.Key == "minecraft:zombie_villager"
+	villager := about.Key == "minecraft:villager"
 	if !(named && g.opt.Obituaries.Named) && !(villager && g.opt.Obituaries.Villagers) {
 		return
 	}

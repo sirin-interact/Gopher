@@ -99,6 +99,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 			}
 		}
 	}
+	if p.Thud = p.usualThud(); s.isItem(x.Weapon, crossbow) {
+		p.Thud = "minecraft:item.crossbow.hit"
+	}
 	if p.flight.kept {
 		p.loyalty = s.loyalty(p.Item)
 	}
@@ -481,6 +484,7 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		x.flight.kept && x.Owner != (entity.UUID{}) && x.Owner != p.UUID {
 		return
 	}
+	s.unseen = nil
 	if x.Pickup == Anybody && !p.Abilities.Instabuild {
 		if p.room(s, x.Item) <= 0 {
 			return
@@ -649,7 +653,7 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		return
 	}
 	c.Put("damage", x.Damage).Put("pickup", int8(x.Pickup)).Put("life", short(x.life)).PutBool("inGround", x.stuck).PutBool("crit", x.Crit)
-	c.Put("shake", int8(x.shake)).Put("PierceLevel", x.Pierce)
+	c.Put("shake", int8(x.shake)).Put("PierceLevel", x.Pierce).Put(savedThud, string(x.Thud))
 	if x.flight.kept {
 		c.PutBool("DealtDamage", x.dealt)
 		if c.Delete(savedTrident); x.Damage != tridentDamage {
@@ -663,6 +667,8 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		c.Put("weapon", s.env.Items.Encode(x.Weapon))
 	}
 }
+
+const savedThud = "SoundEvent"
 
 func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	x := &Projectile{flight: s.flights[e.Type], dice: dice(s.rand.Uint64())}
@@ -681,7 +687,10 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		x.Crit, _ = c.Bool("crit")
 		x.shake, x.Pierce = number(c, "shake", 0), int8(min(max(number(c, "PierceLevel", 0), 0), math.MaxInt8))
 		x.in, x.held = blockAt(e.Body.Pos), unknownState
-		x.Weapon = s.savedStack(c, "weapon")
+		x.Weapon, x.Thud = s.savedStack(c, "weapon"), x.usualThud()
+		if name, ok := c.String(savedThud); ok && s.data.ID(sounds, key.Full(name)) >= 0 {
+			x.Thud = key.Full(name)
+		}
 	}
 	push := x.flight.push
 	if x.flight.gusts {
