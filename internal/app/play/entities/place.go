@@ -151,7 +151,7 @@ func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 				s.freeKnot(r, t.holder)
 			}
 		default:
-			s.untie(r, e, !t.lost)
+			s.untie(r, e, !t.lost && !t.taken)
 		}
 	}
 	if p, ok := e.Logic.(*Player); ok {

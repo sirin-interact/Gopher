@@ -26,6 +26,7 @@ type lead struct {
 	spin      float64        // degrees that it turns the being in this tick
 	taut      bool           // whether it pulls
 	lost      bool           // whether it leaves no item when its being goes
+	taken     bool           // whether a plugin takes it away with its being, of which nobody hears
 	saved     any            // its saved form between two beings
 }
 
@@ -48,6 +49,8 @@ const (
 	ByRocket   Untying = "FIREWORK"
 	LedGone    Untying = "LEASHED_GONE" // nobody can keep the lead on then
 )
+
+const saysLedGone = 775 // protocol of the first version in which those who hear of it are told that the one on the lead is gone
 
 const (
 	savedLead   = "leash"
@@ -196,8 +199,14 @@ func (s *Entities) untie(r *room, e *entity.Entity, drops bool) {
 
 // leavesLead asks whether the lead of an entity that is gone leaves an item.
 func (s *Entities) leavesLead(r *room, t *lead) {
-	drops := LivingOf(t.e) == nil || s.rule(r.Level, "minecraft:entity_drops")
-	s.env.Listener.Untying(t.e, nil, LedGone, false, &drops)
+	drops, why := LivingOf(t.e) == nil || s.rule(r.Level, "minecraft:entity_drops"), LedGone
+	t.lost = !drops // also when somebody takes the entity away now
+	if s.data.Version.Protocol < saysLedGone {
+		if why = ByHand; LivingOf(t.e) == nil {
+			return // nobody hears of boats
+		}
+	}
+	s.env.Listener.Untying(t.e, nil, why, false, &drops)
 	t.lost = !drops
 }
 
@@ -217,14 +226,21 @@ func (s *Entities) giveLead(r *room, t *lead, to *entity.Entity) {
 	if t == nil {
 		return
 	}
+	if !s.in(r, to) || r.leadOf(to) != nil { // it has gone, or somebody has tied it meanwhile
+		if t.holder != nil {
+			s.freeKnot(r, t.holder)
+		}
+		if st := s.one("minecraft:lead"); st.Count > 0 && s.rule(r.Level, "minecraft:entity_drops") {
+			s.shed(to, r.Level, to.Body.Pos, s.hopping(), st)
+		}
+		return
+	}
 	t.e = to
 	if to.Extra == nil {
 		to.Extra = nbt.NewCompound()
 	}
 	to.Extra.Put(savedLead, t.saved)
-	if r.addLead(t); !s.in(r, to) {
-		s.untie(r, to, s.rule(r.Level, "minecraft:entity_drops"))
-	}
+	r.addLead(t)
 }
 
 // loosen is untie after asking whether somebody objects.

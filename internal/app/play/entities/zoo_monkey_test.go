@@ -131,6 +131,20 @@ func (h *hoard) Loading(_ *entity.Entity, _ item.Stack, _ bool, uses *bool) bool
 	return h.answer()
 }
 
+func (h *hoard) Bucketing(_ *Player, e *entity.Entity, _ item.Stack, _ *item.Stack, _ bool) bool {
+	return h.swallows(e)
+}
+
+func (h *hoard) Hiding(e *entity.Entity, _ geom.BlockPos) bool { return h.swallows(e) }
+
+// swallows takes down what is gone when somebody goes into a bucket or into stone. Cubes and bees keep what they have.
+func (h *hoard) swallows(e *entity.Entity) bool {
+	if about := h.data.Entities[e.Type]; !about.Is("AbstractCubeMob") && !about.Is("Bee") {
+		h.destroys(LivingOf(e).Gear[:]...)
+	}
+	return true
+}
+
 func (h *hoard) Shedding(_, dropped *entity.Entity) bool {
 	st := dropped.Logic.(*Item).Stack
 	if h.answer() {
@@ -213,6 +227,9 @@ func (h *hoard) removes(e *entity.Entity) {
 		return // it stays in its file
 	}
 	held := h.holds(e)
+	if r := h.roomOf(e); LivingOf(e) != nil && r != nil && r.leadOf(e) != nil {
+		h.items[0].gone++ // its lead goes with it
+	}
 	if h.Vanish(e); !alive(e) {
 		h.look(held, func(number int, n int32) { h.items[number].n -= n })
 	}
@@ -625,10 +642,7 @@ func (h *hoard) tidy() {
 			if m, ok := e.Logic.(*Mob); ok {
 				m.Stays = true
 				_, witch := m.Nature.(*Witch)
-				_, scooped := h.buckets[e.Type]
-				scooped = scooped && !h.data.Entities[e.Type].Is("AbstractCubeMob")
-				hides := e.Type == h.data.ID("minecraft:entity_type", "minecraft:silverfish")
-				e.Extra.PutBool("CanPickUpLoot", !witch && !hides && !scooped) // what they hold is gone once they drink, go into stone or into a bucket
+				e.Extra.PutBool("CanPickUpLoot", !witch) // what they hold is gone once they drink
 				if mobs++; mobs > 90 {
 					h.removes(e)
 				}
