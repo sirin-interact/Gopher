@@ -198,7 +198,7 @@ public final class RarePlayer {
 
     public static Set<Chunk> getSentChunks(HostEntity self) {
         Set<Chunk> sent = new HashSet<>();
-        getSentChunkKeys(self).forEach(key -> sent.add(self.getWorld().getChunkAt((int) (long) key, (int) (key >> 32))));
+        getSentChunkKeys(self).forEach(key -> sent.add(self.getWorld().getChunkAt((int) (long) key, (int) (key >> 32), false)));
         return sent;
     }
 

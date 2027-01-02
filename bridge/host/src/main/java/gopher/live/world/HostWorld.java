@@ -414,9 +414,12 @@ public abstract class HostWorld implements World {
         return field(name) instanceof long[] chunks ? chunks : new long[0];
     }
 
-    /** Like a block, the object only names a place. Nothing is loaded before somebody looks inside. */
+    /** As on Paper the chunk is loaded at once. To other threads the object only names a place. */
     @Override
     public HostChunk getChunkAt(int x, int z) {
+        if (Live.onServerThread() && !isChunkLoaded(x, z)) {
+            loadChunk(x, z, true);
+        }
         return chunk(x, z);
     }
 
@@ -430,7 +433,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public HostChunk getChunkAt(Block block) {
-        return chunk(block.getX() >> 4, block.getZ() >> 4);
+        return getChunkAt(block.getX() >> 4, block.getZ() >> 4);
     }
 
     @Override

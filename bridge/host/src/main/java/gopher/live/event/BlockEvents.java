@@ -231,14 +231,14 @@ final class BlockEvents {
 
     private static void chunkLoaded(Events.ChunkLoad e) {
         HostWorld world = Wire.world(e.w());
-        Chunk chunk = world.getChunkAt(e.x(), e.z());
+        Chunk chunk = world.getChunkAt(e.x(), e.z(), false);
         EventBridge.call(e, new ChunkLoadEvent(chunk, e.fresh()));
+        if (EventBridge.hasListener(EntitiesLoadEvent.getHandlerList())) {
+            EventBridge.call(e, new EntitiesLoadEvent(chunk, Arrays.asList(chunk.getEntities())));
+        }
         if (e.fresh()) {
             Populating.populate(world, chunk);
             EventBridge.call(e, new ChunkPopulateEvent(chunk));
-        }
-        if (EventBridge.hasListener(EntitiesLoadEvent.getHandlerList())) {
-            EventBridge.call(e, new EntitiesLoadEvent(chunk, Arrays.asList(chunk.getEntities())));
         }
     }
 
@@ -252,7 +252,7 @@ final class BlockEvents {
     }
 
     private static void chunkUnloaded(Events.ChunkUnload e) {
-        Chunk chunk = Wire.world(e.w()).getChunkAt(e.x(), e.z());
+        Chunk chunk = Wire.world(e.w()).getChunkAt(e.x(), e.z(), false);
         if (EventBridge.hasListener(EntitiesUnloadEvent.getHandlerList())) {
             EventBridge.call(e, new EntitiesUnloadEvent(chunk, Arrays.asList(chunk.getEntities())));
         }

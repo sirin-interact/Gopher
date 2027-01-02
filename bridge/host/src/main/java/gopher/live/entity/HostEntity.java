@@ -517,6 +517,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void remove() {
+        if (outside && !Live.onServerThread()) {
+            change(core -> core.landTake(id));
+            return;
+        }
         change(core -> core.entityRemove(id));
     }
 
@@ -618,6 +622,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void setRotation(float yaw, float pitch) {
+        if (outside && !Live.onServerThread()) { // in land that is still being made
+            field("turn", List.of(yaw, pitch));
+            return;
+        }
         turn(yaw, pitch, Teleports.TURN);
     }
 

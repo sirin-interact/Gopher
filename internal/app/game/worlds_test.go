@@ -599,7 +599,7 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 	})
 }
 
-// TestBiomeProvidersThatTheSettingsName reach the plugins for every world that no plugin has made completely.
+// TestBiomeProvidersThatTheSettingsName reach the plugins for every world, whoever makes its land.
 func TestBiomeProvidersThatTheSettingsName(t *testing.T) {
 	named := func(o *Options) {
 		world := o.World
@@ -617,7 +617,7 @@ func TestBiomeProvidersThatTheSettingsName(t *testing.T) {
 		named(o)
 	})
 	r.do(func() {
-		for kind, want := range map[string][2]any{stoneFloor: {"Plots:dry", int8(1)}, "plugin": {"", int8(0)}} {
+		for kind, want := range map[string][2]any{stoneFloor: {"Plots:dry", int8(1)}, "plugin": {"Plots:dry", int8(0)}} {
 			order := arena(kind)
 			made, err := h.core.WorldCreate(order)
 			if err != nil {

@@ -243,9 +243,13 @@ func TestNewLand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := core.EntitySetMeta(id, "turn", nbt.NewList(nbt.Float, float32(90), float32(0))); err != nil {
+			t.Fatal(err)
+		}
 		saved, err := core.LandTake(id)
 		c, _ := saved.(*nbt.Compound)
-		if name, _ := c.String("id"); err != nil || name != "minecraft:cow" || number(c, "Age") != -5 {
+		look, _ := c.List("Rotation")
+		if name, _ := c.String("id"); err != nil || name != "minecraft:cow" || number(c, "Age") != -5 || look.Len() != 2 || look.Items[0] != float32(90) {
 			t.Errorf("a cow in new land is saved as %v, %v", c, err)
 		}
 		_, err = core.LandTake(id)

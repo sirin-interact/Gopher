@@ -85,6 +85,13 @@ func TestSpawnIsOnDryLand(t *testing.T) {
 				c.Set(106<<4, -50, -7<<4, stone)
 			}
 		}, geom.BlockPos{X: 100<<4 + 8, Y: -50, Z: -7<<4 + 8}},
+		"nothing at all": {func(c *world.Column) { // at -520 64 72 on Paper, in the middle of the chunk -33 4
+			for i := range 16 * 16 {
+				for y := c.Dim.MinY; y < 0; y++ {
+					c.Set(c.Pos.X<<4+int32(i&15), y, c.Pos.Z<<4+int32(i>>4), 0)
+				}
+			}
+		}, geom.BlockPos{X: 100<<4 + 8, Y: 64, Z: -7<<4 + 8}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, func(f *fixture) { f.generator = &islands{Generator: f.generator, origin: origin, shape: c.shape} })

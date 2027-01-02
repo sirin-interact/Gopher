@@ -166,6 +166,9 @@ final class EditorNature {
     // ---- new land ----
 
     static boolean regenerate(HostWorld world, Object region, Object extent, Object options) {
+        if (world.getGenerator() != null) {
+            return refused(world);
+        }
         try {
             OptionalLong seed = (OptionalLong) SEED.invokeExact(options);
             boolean biomes = (boolean) WITH_BIOMES.invokeExact(options);
@@ -182,11 +185,15 @@ final class EditorNature {
             if (e.code != Err.UNSUPPORTED) {
                 throw e;
             }
-            Live.logger().warning("The land of " + world.getName() + " comes from a plugin, so the server cannot make it once more");
-            return false;
+            return refused(world);
         } catch (Throwable e) {
             throw EditorNature.<RuntimeException>passed(e);
         }
+    }
+
+    private static boolean refused(HostWorld world) {
+        Live.logger().warning("The land of " + world.getName() + " comes from a plugin, so the server cannot make it once more");
+        return false;
     }
 
     private static void lay(World world, NewChunk chunk, Object region, Object extent, boolean withBiomes) throws Throwable {

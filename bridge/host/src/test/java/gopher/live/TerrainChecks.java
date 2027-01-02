@@ -1,6 +1,7 @@
 package gopher.live;
 
 import static gopher.live.LiveChecks.core;
+import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
@@ -12,9 +13,11 @@ import gopher.gen.Events;
 import gopher.gen.NewChunk;
 import gopher.gen.OpException;
 import gopher.live.core.MemoryCore;
+import gopher.live.entity.HostEntity;
 import gopher.live.terrain.Terrains;
 import gopher.live.world.Sections;
 import gopher.live.world.Worlds;
+import gopher.value.Values;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.block.fluid.FluidData;
@@ -23,6 +26,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -36,12 +41,20 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkPopulateEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
 
 /** Worlds whose chunks come from plugins. */
@@ -143,6 +156,95 @@ final class TerrainChecks {
         World made = create("begun", new Floor());
         same(0, made.getSpawnLocation().getBlockX());
         Bukkit.unloadWorld(made, false);
+    }
+
+    /** The numbers are those of Paper 26.4.1 and 1.21.11 in worlds with the seed 1234. */
+    public static void randomNumbersAreThoseOfPaper() {
+        List<String> seen = new ArrayList<>();
+        BlockPopulator newer = new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                if (x == 60 && z == 61) { // beside the chunk that is made
+                    seen.add("new " + random.nextLong());
+                }
+            }
+        };
+        BlockPopulator older = new BlockPopulator() {
+            @Override
+            public void populate(World world, Random random, Chunk chunk) {
+                seen.add("old " + random.nextLong());
+            }
+        };
+        core.seed = 1234;
+        World made = create("lots", new ChunkGenerator() {
+            private void note(String what, Random random, int x, int z) {
+                if (x == 60 && z == 60) {
+                    seen.add(what + ' ' + random.nextLong());
+                }
+            }
+
+            @Override
+            public void generateNoise(WorldInfo info, Random random, int x, int z, ChunkData chunk) {
+                note("noise", random, x, z);
+            }
+
+            @Override
+            public void generateBedrock(WorldInfo info, Random random, int x, int z, ChunkData chunk) {
+                note("bedrock", random, x, z);
+            }
+
+            @Override
+            public void generateCaves(WorldInfo info, Random random, int x, int z, ChunkData chunk) {
+                note("caves", random, x, z);
+            }
+
+            @Override
+            public List<BlockPopulator> getDefaultPopulators(World world) {
+                return List.of(newer, older, newer, older);
+            }
+        });
+        core.seed = 42;
+        make(made, 60, 60);
+        core.begin(id(made), 60, 61);
+        same(List.of("noise -102303747603961379", "bedrock -102303747603961379", "caves -6519408338692630574", "new 2710267785444478050",
+                "new 2710267785444478050", "old 2710267785444478050", "old 3031441094299173437"), seen);
+        Bukkit.unloadWorld(made, false);
+    }
+
+    private static BiomeProvider provider(Supplier<List<Biome>> list) {
+        return new BiomeProvider() {
+            @Override
+            public Biome getBiome(WorldInfo world, int x, int y, int z) {
+                return Biome.DESERT;
+            }
+
+            @Override
+            public List<Biome> getBiomes(WorldInfo world) {
+                return list.get();
+            }
+        };
+    }
+
+    /** Paper asks once, before the world is there, and makes no world when that fails. */
+    public static void providersListTheirBiomesFirst() {
+        int[] asked = new int[1];
+        BiomeProvider dry = provider(() -> {
+            asked[0]++;
+            return List.of(Biome.DESERT);
+        });
+        World made = new WorldCreator("dunes").biomeProvider(dry).createWorld();
+        same("world dunes is normal", core.sent().getLast()); // the settings of the server may name a generator for it
+        same(dry, made.getBiomeProvider());
+        same(1, asked[0]);
+        Bukkit.unloadWorld(made, false);
+        core.natural.add("shore");
+        core.addWorld("minecraft:shore", "shore", 0); // the plugins have started anew
+        World kept = new WorldCreator("shore").biomeProvider(dry).createWorld();
+        same(dry, kept.getBiomeProvider());
+        Bukkit.unloadWorld(kept, false);
+        fails(NullPointerException.class, () -> new WorldCreator("dunes").biomeProvider(provider(() -> null)).createWorld());
+        fails(IllegalArgumentException.class, () -> new WorldCreator("dunes").biomeProvider(provider(() -> List.of(Biome.CUSTOM))).createWorld());
+        same(null, Bukkit.getWorld("dunes"));
     }
 
     /** Generators from before 1.17. */
@@ -413,7 +515,7 @@ final class TerrainChecks {
                 seen.add(((Chest) region.getBlockState(17, 12, 3)).customName());
                 seen.add(chest.update());
                 seen.add(((Chest) region.getBlockState(17, 12, 3)).customName());
-                seen.add(List.of(chest.getX(), chest.getY(), chest.getZ()));
+                seen.add(List.of(chest.getX(), chest.getY(), chest.getZ(), chest.isPlaced(), chest.getWorld().getName(), chest.getLocation().getWorld().getName()));
                 BlockState other = region.getBlockState(17, 12, 3);
                 other.setType(Material.BARREL);
                 seen.add(other.update());
@@ -423,7 +525,99 @@ final class TerrainChecks {
             }
         }));
         make(world, 0, 0);
-        same(Arrays.asList(null, true, Component.text("loot"), List.of(17, 12, 3), false, Material.CHEST, true, Material.BARREL), seen);
+        same(Arrays.asList(null, true, Component.text("loot"), List.of(17, 12, 3, true, "moor", "moor"), false, Material.CHEST, true, Material.BARREL), seen);
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** As on Paper, where the items of a block there need no update, and an update puts back those of the copy. */
+    public static void populatorsFillChests() {
+        needsPack();
+        List<Object> seen = new ArrayList<>();
+        ItemStack gem = new ItemStack(Material.DIAMOND);
+        World world = create("vault", new Floor(new BlockPopulator() {
+            private Chest chest(LimitedRegion region, int x) {
+                return (Chest) region.getBlockState(x, 12, 3);
+            }
+
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                if (x != 0 || z != 0) {
+                    return;
+                }
+                for (int at = 1; at < 6; at += 2) {
+                    region.setType(at, 12, 3, Material.CHEST);
+                }
+                chest(region, 1).getInventory().setItem(1, gem);
+                seen.add(chest(region, 1).getInventory().getItem(1));
+                seen.add(chest(region, 1).getSnapshotInventory().getItem(1));
+                chest(region, 3).getSnapshotInventory().setItem(1, gem);
+                seen.add(chest(region, 3).getInventory().getItem(1));
+                Chest mixed = chest(region, 5);
+                mixed.getInventory().setItem(1, gem);
+                seen.add(mixed.update());
+                seen.add(mixed.getInventory().getItem(1));
+            }
+        }));
+        make(world, 0, 0);
+        same(Arrays.asList(gem, gem, null, true, null), seen);
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** Recorded on Paper: one more than in a world, and two maps do not know what populators change. */
+    public static void populatorsMeasureTheLand() {
+        needsPack();
+        List<Object> seen = new ArrayList<>();
+        World world = create("gauge", new ChunkGenerator() {
+            @Override
+            public List<BlockPopulator> getDefaultPopulators(World world) {
+                return List.of(new BlockPopulator() {
+                    @Override
+                    public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                        if (x != 0 || z != 0) {
+                            return;
+                        }
+                        for (Material top : List.of(Material.AIR, Material.SHORT_GRASS, Material.OAK_LEAVES, Material.WATER)) {
+                            region.setType(1, 258, 3, top == Material.AIR ? Material.AIR : Material.STONE);
+                            region.setType(1, 259, 3, top);
+                            seen.add(Stream.of(HeightMap.values()).map(map -> region.getHighestBlockYAt(1, 3, map)).toList());
+                            seen.add(region.getHighestBlockYAt(1, 3));
+                        }
+                        region.setBiome(5, 201, 6, Biome.DESERT);
+                        seen.add(region.getBiome(5, 201, 6) == Biome.DESERT);
+                        seen.add(region.getBiome(4, 200, 4) == Biome.DESERT);
+                        seen.add(region.getBiome(8, 201, 6) == Biome.DESERT);
+                    }
+                });
+            }
+        });
+        make(world, 0, 0);
+        boolean cells = Values.current().dataVersion() < 5116; // since 26.4 each block has a biome of its own
+        same(List.of(List.of(-64, -64, -64, -64, -64, -64), -64, List.of(259, 259, 259, -64, 260, -64), 259, List.of(260, 259, 260, -64, 260, -64), 260,
+                List.of(260, 260, 259, -64, 260, -64), 260, true, cells, false), seen);
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** Populators never run on the server thread. */
+    public static void populatorsChangeBeingsOnTheirThread() throws InterruptedException {
+        List<Object> seen = new ArrayList<>();
+        World world = create("pasture", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                if (x == 7 && z == 7) {
+                    Location at = new Location(null, x << 4, 12, z << 4);
+                    Entity gone = region.spawnEntity(at, EntityType.SHEEP, false);
+                    gone.remove();
+                    seen.add(gone.isDead());
+                    Entity pig = region.spawnEntity(at, EntityType.PIG, false);
+                    pig.setRotation(90, 0);
+                    seen.add(((HostEntity) pig).field("turn"));
+                }
+            }
+        }));
+        Events.ChunkGenerate[] chunk = new Events.ChunkGenerate[1];
+        elsewhere(() -> chunk[0] = make(world, 7, 7));
+        same(List.of(true, List.of(90F, 0F)), seen);
+        same(1, chunk[0].entities().size());
         Bukkit.unloadWorld(world, false);
     }
 
@@ -496,8 +690,31 @@ final class TerrainChecks {
                 chunk.getBlock(1, 30, 1).setType(Material.SAND);
             }
         }));
-        core.begin(id(made), 4, 5);
-        same(List.of("populated 4 5"), seen);
+        Listener listener = new Listener() {
+            @EventHandler
+            public void on(ChunkLoadEvent event) {
+                seen.add("loaded, new " + event.isNewChunk());
+            }
+
+            @EventHandler
+            public void on(EntitiesLoadEvent event) {
+                seen.add("with its beings");
+            }
+
+            @EventHandler
+            public void on(ChunkPopulateEvent event) {
+                seen.add("done");
+            }
+        };
+        made.loadChunk(4, 5);
+        seen.clear();
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        try {
+            core.begin(id(made), 4, 5);
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("loaded, new true", "with its beings", "populated 4 5", "done"), seen); // the order of Paper
         same(Material.SAND, made.getType(65, 30, 81));
         holds(Terrains.populate(), "the core has to tell about new chunks");
         Bukkit.unloadWorld(made, false);
@@ -519,11 +736,20 @@ final class TerrainChecks {
         });
         same("world layered is plugin;normal", core.sent().getLast());
         needsPack();
-        Events.ChunkGenerate chunk = core.generate(id(made), 0, 0,
-                List.of(Sections.bytes(new char[] {(char) MemoryCore.state(Material.STONE)})));
+        List<byte[]> stone = List.of(Sections.bytes(new char[] {(char) MemoryCore.state(Material.STONE)}));
+        Events.ChunkGenerate chunk = core.generate(id(made), 0, 0, stone);
         same(MemoryCore.state(Material.STONE), at(chunk, 5, BOTTOM + 3, 5));
         same(MemoryCore.state(Material.STONE), at(chunk, 0, 0, 0));
         same(MemoryCore.state(Material.AIR), at(chunk, 1, 0, 0));
+        core.extras().wild = (x, z) -> new NewChunk(x, z, stone, List.of(), NbtWriter.file(Compound.of("tiles", List.of())));
+        made.getPopulators().add(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                same(Material.STONE, region.getType((x << 4) + 21, BOTTOM + 3, z << 4)); // the land of the game beside it
+                same(Material.STONE, region.getType((x << 4) + 16, 0, z << 4)); // with what the generator changes there
+            }
+        });
+        same(MemoryCore.state(Material.STONE), at(core.generate(id(made), 9, 9, stone), 0, 0, 0));
         Bukkit.unloadWorld(made, false);
     }
 

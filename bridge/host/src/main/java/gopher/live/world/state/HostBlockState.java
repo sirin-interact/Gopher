@@ -13,7 +13,6 @@ import gopher.value.persistent.DataContainer;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
@@ -35,11 +34,24 @@ import org.bukkit.plugin.Plugin;
 public abstract class HostBlockState implements BlockState, Fields {
     private static final int[] NOWHERE = new int[3];
 
+    /** Land that is still being made, seen from one of its blocks. */
+    public interface Home {
+        HostWorld world();
+
+        /** What an update of the state does. */
+        boolean update(boolean force);
+
+        /** What is inside of the block now, or null. */
+        Compound tile();
+
+        void tile(Compound now);
+    }
+
     /** Null when the block is in no world. */
     private Block block;
     private int[] offset = NOWHERE;
-    /** What an update does while the block is in land that is not in the world yet, or null. */
-    private Predicate<Boolean> home;
+    /** The land of the block while it is not in the world yet, or null. */
+    private Home home;
     private BlockData data;
     private Compound tile;
     private UnaryOperator<Compound> twin;
@@ -79,8 +91,12 @@ public abstract class HostBlockState implements BlockState, Fields {
         offset = new int[] {x, y, z};
     }
 
-    public final void home(Predicate<Boolean> home) {
+    public final void home(Home home) {
         this.home = home;
+    }
+
+    final Home home() {
+        return home;
     }
 
     /** What the block entity saves, or null for a block without one. */
@@ -159,7 +175,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     }
 
     /** Whether there is a world behind this copy. */
-    final boolean hasPlace() {
+    public final boolean hasPlace() {
         return block != null;
     }
 
@@ -228,7 +244,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public HostWorld getWorld() {
-        return (HostWorld) place().getWorld();
+        return block == null && home != null ? home.world() : (HostWorld) place().getWorld();
     }
 
     @Override
@@ -253,7 +269,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public Location getLocation() {
-        return block == null ? new Location(null, getX(), getY(), getZ()) : block.getLocation();
+        return block == null ? new Location(home == null ? null : home.world(), getX(), getY(), getZ()) : block.getLocation();
     }
 
     @Override
@@ -263,7 +279,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public boolean isPlaced() {
-        return block != null;
+        return block != null || home != null;
     }
 
     @Override
@@ -346,7 +362,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     @Override
     public boolean update(boolean force, boolean physics) {
         if (block == null) {
-            return home == null || home.test(force);
+            return home == null || home.update(force);
         }
         BlockData now = block.getBlockData();
         if (now.getMaterial() != getType() && !force) {

@@ -99,12 +99,27 @@ func (s *Entities) Built(of []geom.BlockPos, do func()) {
 func Arrived(e *entity.Entity, why Reason) {
 	if e.Extra != nil {
 		e.Extra.Put(savedReason, string(why))
-		if !e.Extra.Has(savedOrigin) {
-			e.Extra.Put(savedOrigin, doubles(e.Body.Pos))
-		}
+		began(e)
 	}
 	if m, ok := e.Logic.(*Mob); ok {
 		m.wild = appears(why)
+	}
+}
+
+func began(e *entity.Entity) {
+	if !e.Extra.Has(savedOrigin) {
+		e.Extra.Put(savedOrigin, doubles(e.Body.Pos))
+	}
+}
+
+// Settled takes down what nobody has said about something that came with its chunk. Animals have appeared by themselves, unless somebody keeps them.
+func (s *Entities) Settled(e *entity.Entity) {
+	if e.Extra == nil {
+		return
+	}
+	began(e)
+	if m, ok := e.Logic.(*Mob); ok && !m.Stays && !e.Extra.Has(savedReason) && s.Types.Info(e.Type).Is("Animal") {
+		e.Extra.Put(savedReason, string(Naturally))
 	}
 }
 

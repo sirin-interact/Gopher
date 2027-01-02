@@ -107,6 +107,8 @@ public final class MemoryCore implements Link {
     public final Set<String> begun = new HashSet<>();
     /** The names of worlds whose land the game makes. */
     public final Set<String> natural = new HashSet<>();
+    /** That of the next worlds. */
+    public long seed = 42;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -428,7 +430,7 @@ public final class MemoryCore implements Link {
     }
 
     public WorldInfo addWorld(String key, String name, int env) {
-        CoreWorld world = new CoreWorld(++lastWorld, key, name, env, new CoreWorld.States(state(Material.AIR),
+        CoreWorld world = new CoreWorld(++lastWorld, key, name, env, seed, new CoreWorld.States(state(Material.AIR),
                 state(Material.BEDROCK), state(Material.DIRT), state(Material.GRASS_BLOCK)));
         world.fields.put("begun", (byte) (begun.contains(name) ? 1 : 0));
         world.fields.put("natural", (byte) (natural.contains(name) ? 1 : 0));

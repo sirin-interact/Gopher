@@ -1,6 +1,7 @@
 package gopher.live.terrain;
 
 import gopher.gen.Events;
+import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.world.HostWorld;
 import java.util.ArrayList;
@@ -16,12 +17,14 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.bukkit.World;
 import org.bukkit.block.Biome;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.WorldInfo;
 
 /**
  * What a plugin makes of a world. Chunks are made on threads of their own. Populators may change the chunks around theirs, so what
@@ -47,28 +50,36 @@ public final class Terrain {
     private final Turns naming = new Turns();
     private final Map<Long, FutureTask<Draft>> bare = kept(KEPT);
     private final Map<Long, FutureTask<Decoration[]>> decorated;
-    /** Only where the game makes the land. */
+    /** Only where the game makes the land underneath. */
     private Wild wild;
     private BiomeProvider biomes;
+    private boolean listed;
     private HostWorld world;
     private int defaultBiome;
     private volatile boolean old = true;
 
-    /** One of both may be null. */
+    /** Each may be null. Without both plugins only add something to the world. */
     Terrain(ChunkGenerator generator, BiomeProvider biomes) {
-        this(generator, biomes, false);
-    }
-
-    private Terrain(ChunkGenerator generator, BiomeProvider biomes, boolean natural) {
         this.generator = generator;
         this.biomes = biomes;
-        this.natural = natural;
+        natural = generator == null || generator.shouldGenerateNoise();
         decorated = kept(natural ? WILD_KEPT : KEPT);
     }
 
-    /** That of a world to which plugins only add something, and whose biomes they may choose. */
-    static Terrain ofTheGame(BiomeProvider biomes) {
-        return new Terrain(null, biomes, true);
+    Terrain with(ChunkGenerator other) {
+        Terrain changed = new Terrain(other, biomes);
+        changed.listed = listed;
+        return changed;
+    }
+
+    /** Asks for the biomes that there may be, once and before the first of them is wanted. Some providers only begin to work then. */
+    void list(WorldInfo info) {
+        if (biomes != null && !listed) {
+            if (biomes.getBiomes(info).contains(Biome.CUSTOM)) {
+                throw new IllegalArgumentException("Cannot use the biome " + Biome.CUSTOM);
+            }
+            listed = true;
+        }
     }
 
     static <T> Map<Long, T> kept(int most) {
@@ -107,13 +118,19 @@ public final class Terrain {
         if (biomes == null && generator != null) {
             biomes = generator.getDefaultBiomeProvider(world);
         }
+        try {
+            list(world);
+        } catch (RuntimeException | LinkageError e) {
+            Live.logger().log(Level.SEVERE, "The world " + world.getName() + " keeps its usual biomes, because its biome provider failed", e);
+            biomes = null;
+        }
         if (natural) {
-            wild = new Wild(world, this::rename);
+            wild = new Wild(world, this::change);
         }
     }
 
     boolean hasWork() {
-        return !natural || biomes != null || !Populating.inRegions(world.getPopulators()).isEmpty();
+        return generator != null || biomes != null || !Populating.inRegions(world.getPopulators()).isEmpty();
     }
 
     /** Drops the chunks that were kept for their neighbours. Plugins may hold a world long after it is gone. */
@@ -187,15 +204,20 @@ public final class Terrain {
         e.fluidTicks(draft.fluidTicks);
     }
 
-    /** What plugins add to a chunk of the game, which stays as it is when that is nothing. */
+    /** What plugins change in a chunk of the game and add to it, which stays as it is when that is nothing. */
     private void add(Events.ChunkGenerate e) {
         List<BlockPopulator> populators = Populating.inRegions(world.getPopulators());
-        if (biomes == null && populators.isEmpty()) {
+        boolean changes = generator != null || biomes != null;
+        if (!changes && populators.isEmpty()) {
             return;
         }
-        Draft draft = new Draft(height(), defaultBiome);
-        draft.take(e.sections(), e.biomes(), e.tiles(), e.entities(), world.getMinHeight());
-        rename(draft, e.x(), e.z());
+        // A generator may have been asked for this chunk already, because of one beside it.
+        Draft draft = generator == null ? null : wild.known(place(e.x(), e.z()));
+        if (draft == null) {
+            draft = new Draft(height(), defaultBiome);
+            draft.take(e.sections(), e.biomes(), e.tiles(), e.entities(), world.getMinHeight());
+            change(draft, e.x(), e.z());
+        }
         if (!populators.isEmpty()) {
             Draft own = draft;
             wild.keep(place(e.x(), e.z()), own);
@@ -206,16 +228,16 @@ public final class Terrain {
             } finally {
                 turns.done();
             }
-            if (biomes == null && draft == own) {
+            if (!changes && draft == own) {
                 return;
             }
         }
         write(e, draft);
     }
 
-    /** Gives land of the game the biomes of a plugin. */
-    private void rename(Draft draft, int x, int z) {
-        if (biomes == null) {
+    /** Gives land of the game the biomes of a plugin, and has its generator change it. */
+    private void change(Draft draft, int x, int z) {
+        if (generator == null && biomes == null) {
             return;
         }
         naming.takeSoon(PATIENCE_SECONDS);
@@ -241,16 +263,7 @@ public final class Terrain {
     }
 
     private Draft finished(Events.ChunkGenerate e) {
-        List<BlockPopulator> populators = world.getPopulators();
-        if (!e.sections().isEmpty()) {
-            Draft draft = new Draft(height(), defaultBiome);
-            draft.take(e.sections(), e.biomes(), e.tiles(), e.entities(), world.getMinHeight());
-            build(draft, e.x(), e.z());
-            if (!populators.isEmpty()) {
-                alone(draft, e.x(), e.z(), populators);
-            }
-            return draft;
-        }
+        List<BlockPopulator> populators = Populating.inRegions(world.getPopulators());
         if (populators.isEmpty()) {
             Draft draft = new Draft(height(), defaultBiome);
             build(draft, e.x(), e.z());
@@ -298,13 +311,6 @@ public final class Terrain {
         return world.getMaxHeight() - world.getMinHeight();
     }
 
-    /** The core only knows what is underneath of this chunk, so the populators find nothing around it. */
-    private void alone(Draft draft, int x, int z, List<BlockPopulator> populators) {
-        int center = HostRegion.CHUNKS / 2;
-        Draft own = draft.copy();
-        populate(x, z, chunk -> chunk == center ? own : new Draft(height(), defaultBiome), populators)[center].applyTo(draft);
-    }
-
     private Draft bareAt(int x, int z) {
         if (natural) {
             return wild.at(List.of(place(x, z))).getFirst();
@@ -318,13 +324,12 @@ public final class Terrain {
 
     private Decoration[] populate(int x, int z, IntFunction<Draft> land, List<BlockPopulator> populators) {
         HostRegion region = HostRegion.around(world, x, z, land);
-        Random random = decorating(world.getSeed(), x, z);
         try {
             for (BlockPopulator populator : populators) {
                 Runnable back = region.mark();
                 try {
-                    populator.populate(world, random, x, z, region);
-                } catch (RuntimeException | LinkageError e) {
+                    populator.populate(world, decorating(world.getSeed(), x, z), x, z, region);
+                } catch (Throwable e) {
                     back.run();
                     Populating.failed(populator, world, x, z, e);
                 }
@@ -387,7 +392,7 @@ public final class Terrain {
         generator.generateNoise(world, random(x, z), x, z, data);
         generator.generateSurface(world, random(x, z), x, z, data);
         generator.generateBedrock(world, random(x, z), x, z, data);
-        generator.generateCaves(world, random(x, z), x, z, data);
+        generator.generateCaves(world, new Random(world.getSeed()), x, z, data); // the same in each chunk, as on Paper
         if (old) {
             buildAtOnce(draft, x, z);
         }

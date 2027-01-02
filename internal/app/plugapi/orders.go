@@ -42,6 +42,13 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 		}
 		return isPlayer, nil
 	},
+	"turn": func(a *API, e *entity.Entity, v any) (bool, error) { // also for other threads, unlike a teleport
+		look, ok := readFloats(v, 2)
+		if ok {
+			a.game.Entities.Look(e, geom.Rot{Yaw: look[0], Pitch: look[1]})
+		}
+		return ok, nil
+	},
 	"effect":  (*API).playEffect,
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,

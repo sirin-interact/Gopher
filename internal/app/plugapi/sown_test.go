@@ -155,4 +155,20 @@ func TestLandForPluginsIsFarAwayAsBefore(t *testing.T) {
 	}
 }
 
+// TestSpawnOfWorldsOfPlugins is looked for around 0 0 when the generator names no place, as on Paper since 26.3. Before, Paper asked the climate of the game.
+func TestSpawnOfWorldsOfPlugins(t *testing.T) {
+	r := newRig(t)
+	for _, x := range []struct {
+		data  int32
+		under port.Generator
+		want  int32
+	}{{5023, distantLand{}, 0}, {5023, nil, 0}, {4903, distantLand{}, 5}, {4903, fake.GeneratorFunc(nil), 0}, {4903, nil, 0}} {
+		r.data.Version.Data = x.data
+		at, err := r.api.Maker(0, x.under).(chunks.Seeker).Origin(t.Context(), nil)
+		if at != (geom.ChunkPos{X: x.want}) || err != nil {
+			t.Errorf("version %d over %T: %v, %v", x.data, x.under, at, err)
+		}
+	}
+}
+
 var _ port.Generator = (*sown)(nil)

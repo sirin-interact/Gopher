@@ -59,7 +59,7 @@ public final class TileAccess {
     /** The official form of what a state of the API stands for: what is in the world, or the content of the copy. */
     public static Object ofState(Object state) {
         HostBlockState host = (HostBlockState) state;
-        return host.isPlaced() ? at(Handles.level(host.getWorld()), Spots.position(host)) : ofCopy(host);
+        return host.hasPlace() ? at(Handles.level(host.getWorld()), Spots.position(host)) : ofCopy(host);
     }
 
     public static Object ofCopy(Object state) {

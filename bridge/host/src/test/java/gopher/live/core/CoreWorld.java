@@ -33,9 +33,9 @@ final class CoreWorld {
     /** The numbers of the few blocks that the terrain has. */
     record States(int air, int bedrock, int dirt, int grass) {}
 
-    CoreWorld(int id, String key, String name, int env, States states) {
+    CoreWorld(int id, String key, String name, int env, long seed, States states) {
         info = new WorldInfo(id, key, name, UUID.nameUUIDFromBytes(name.getBytes()), env,
-                env == 0 ? -64 : 0, env == 0 ? 320 : 256, 42, GROUND);
+                env == 0 ? -64 : 0, env == 0 ? 320 : 256, seed, GROUND);
         this.states = states;
         spawn = new Loc(id, 0.5, GROUND + 1, 0.5, 0, 0);
         fields.put("difficulty", 2);

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -24,6 +25,8 @@ const (
 	biomeCells    = 64
 	tileRegistry  = "minecraft:block_entity_type"
 	biomeRegistry = "minecraft:worldgen/biome"
+
+	originSince = 5023 // version of the data of 26.3, since which worlds of plugins have their spawn around 0 0
 )
 
 var errNoMaker = errors.New("the plugin that makes the chunks is not there")
@@ -38,7 +41,19 @@ type maker struct {
 
 // Maker returns the generator of a world whose chunks come from a plugin.
 func (a *API) Maker(w int32, under port.Generator) port.Generator {
-	return &maker{a, w, under, makerPatience}
+	m := &maker{a, w, under, makerPatience}
+	if under != nil {
+		m.patience = sownPatience
+	}
+	return m
+}
+
+// Origin implements chunks.Seeker, for generators that name no spawn. Before 26.3 the climate of the game decided.
+func (m *maker) Origin(ctx context.Context, d *world.Dimension) (at geom.ChunkPos, err error) {
+	if seeker, ok := m.under.(chunks.Seeker); ok && m.api.data.Version.Data < originSince {
+		return seeker.Origin(ctx, d)
+	}
+	return at, nil
 }
 
 func (m *maker) Parallel() int { return madeAtOnce }

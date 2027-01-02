@@ -35,6 +35,14 @@ final class Wild {
         }
     }
 
+    /** Null unless the land is there. */
+    Draft known(long place) {
+        synchronized (lands) {
+            CompletableFuture<Draft> land = lands.get(place);
+            return land == null || land.isCompletedExceptionally() ? null : land.getNow(null);
+        }
+    }
+
     void forget() {
         synchronized (lands) {
             lands.clear();
