@@ -117,8 +117,13 @@ func (v *Viewer) SetAlive(chunks int32) {
 // Revive says again which chunks around the player are alive, after that has changed for its level.
 func (v *Viewer) Revive() {
 	if v.level != nil && v.centered {
-		v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius, v.alive, !v.idle)
+		v.ask()
 	}
+}
+
+// ask has the chunks loaded that the viewer is to see.
+func (v *Viewer) ask() {
+	v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius, v.alive, !v.idle)
 }
 
 // Enter moves the viewer to a level, after its client was told to forget everything. The chunks come again from the next publish on.
@@ -268,7 +273,7 @@ func (v *Viewer) follow() {
 	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
 		if v.idle != idle {
-			v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, v.alive, !v.idle)
+			v.ask()
 		}
 		return
 	}
@@ -317,7 +322,7 @@ func (v *Viewer) follow() {
 	if len(w.out) > 0 {
 		v.queueOwn(w.out)
 	}
-	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, v.alive, !v.idle)
+	v.p.moved = append(v.p.moved, v)
 }
 
 // fetched forgets that a chunk had to come again.

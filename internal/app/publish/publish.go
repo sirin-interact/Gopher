@@ -26,8 +26,8 @@ type Looks interface {
 	Details(e *entity.Entity, dst []out.Message) []out.Message
 }
 
-// Chunks keeps the surroundings of players loaded. The tick goroutine calls it during the publish phase, so it must not add or remove
-// chunks before it returns.
+// Chunks keeps the surroundings of players loaded. It is called during the publish phase, by one goroutine at a time but not always that
+// of the tick, so it must not add or remove chunks before it returns.
 type Chunks interface {
 	// View replaces what this viewer asked for before. alive is how many chunks around the center run, 0 for as many as in the level.
 	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool)
@@ -92,6 +92,7 @@ type Publisher struct {
 	open     []*level // those that are left
 	byDim    map[key.Key]*level
 	viewers  []*Viewer
+	moved    []*Viewer // in this tick, whose new chunks nobody has asked for yet
 	bodies   map[entity.ID]*Viewer
 	hidden   map[entity.UUID]int // for how many viewers
 	orders   [maxView + 1][]geom.ChunkPos
@@ -237,13 +238,25 @@ func (p *Publisher) prepare(*tick.Tick) int {
 	p.refresh()
 	p.signal()
 	p.handedOut = p.unsharedBefore + uint64(len(p.shared))
-	return p.viewerItems()
+	return min(len(p.moved), 1) + p.viewerItems()
 }
 
 func (p *Publisher) viewerItems() int { return (len(p.viewers) + viewersPerItem - 1) / viewersPerItem }
 
 // send serves some viewers. It begins with others in every tick, so that all get their share of the chunks a tick has time for.
+// The first item, which may take long, is the chunks for those who have moved. Nothing else in this phase has to do with who asks for what.
 func (p *Publisher) send(worker, item int) {
+	if len(p.moved) > 0 {
+		if item == 0 {
+			for _, v := range p.moved {
+				if v.level != nil && v.centered { // or a plugin has taken it away since
+					v.ask()
+				}
+			}
+			return
+		}
+		item--
+	}
 	w := &p.workers[worker]
 	first := (item + int(p.now)) % p.viewerItems() * viewersPerItem
 	for _, v := range p.viewers[first:min(first+viewersPerItem, len(p.viewers))] {
@@ -259,6 +272,8 @@ func (p *Publisher) send(worker, item int) {
 func (p *Publisher) finish(*tick.Tick) int {
 	p.network.Dispatch()
 	p.unshare()
+	clear(p.moved)
+	p.moved = p.moved[:0]
 	for i := range p.workers {
 		w := &p.workers[i]
 		for _, t := range w.made {

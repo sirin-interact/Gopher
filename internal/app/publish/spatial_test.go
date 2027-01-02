@@ -50,6 +50,46 @@ func TestCellIndexMatchesView(t *testing.T) {
 	}
 }
 
+// Plugins may send players away or elsewhere after it is clear which chunks they need, and before somebody asks for these.
+func TestChunksOfThoseWhoLeaveMeanwhile(t *testing.T) {
+	r := newRig(t, 4, nil)
+	l, other := r.addLevel(1), r.addLevel(1)
+	r.loadAround(l, 12)
+	r.loadAround(other, 12)
+	a, b, c := r.join(l, 0, 0, 3), r.join(l, 0, 0, 3), r.join(l, 0, 0, 3)
+	r.settled()
+	wanted := r.chunks.(tickets)
+	for i := range len(r.steps) - 1 {
+		for _, x := range []*client{a, b, c} {
+			r.moveTo(l, x.body, 40, 0)
+			r.step()
+			if want := (area{geom.ChunkPos{X: 2}, 3}); wanted[x.link.ID()] != want {
+				t.Fatalf("asked for %v, want %v", wanted[x.link.ID()], want)
+			}
+			r.moveTo(l, x.body, 80, 0)
+		}
+		r.between = func(step int) {
+			if step == i {
+				r.leave(b)
+				c.travel(other)
+			}
+		}
+		r.step()
+		r.between = nil
+		r.step()
+		if _, left := wanted[b.link.ID()]; left {
+			t.Errorf("somebody who left after step %d still has chunks", i)
+		}
+		if want := (area{geom.ChunkPos{X: 5}, 3}); wanted[a.link.ID()] != want || wanted[c.link.ID()] != want {
+			t.Errorf("step %d: asked for %v and %v, want %v", i, wanted[a.link.ID()], wanted[c.link.ID()], want)
+		}
+		r.settled()
+		c.travel(l)
+		b = r.join(l, 0, 0, 3)
+		r.settled()
+	}
+}
+
 func TestWatchersFollowThePublishedView(t *testing.T) {
 	r := newRig(t, 4, nil)
 	l, other := r.addLevel(1), r.addLevel(1)
