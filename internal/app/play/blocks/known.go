@@ -142,7 +142,7 @@ type tags struct {
 	Leaves, Flowers, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                       block.Set
 	WarmsEggs, BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser, Rods, Muffles, StopsNoise, Resonates, FeedsSculk                block.Set
 	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
-	PortalFrame, Washes, HoldsSpawn, HoldsPropagule, BesideCane, NoKelp, NoSeagrass, HoldsMelt, CrowdsSculk                                      block.Set
+	PortalFrame, Washes, HoldsSpawn, HoldsPropagule, BesideCane, NoKelp, NoSeagrass, HoldsMelt, CrowdsSculk, Soaks                               block.Set
 }
 
 // tagSources names the tag of every group, and what stands for it in versions without the tag: other tags with #, classes
@@ -175,7 +175,7 @@ var tagSources = map[string][]string{
 	"FeedsSculk": {"sculk_replaceable"}, "CrowdsSculk": {"sculk_growth_inhibitors", "@SculkSensorBlock/SculkShriekerBlock"},
 	"PortalFrame": {"nether_portal_frame", "obsidian"}, "Washes": {"washed_away_by_fluids"}, "HoldsMelt": {"ice_melts_when_destroyed_above", "!solid", "-cobweb"},
 	"HoldsSpawn": {"supports_frogspawn"}, "HoldsPropagule": {"supports_hanging_mangrove_propagule", "mangrove_leaves"}, "BesideCane": {"supports_sugar_cane_adjacently", "@FrostedIceBlock"},
-	"NoKelp": {"cannot_support_kelp", "@MagmaBlock"}, "NoSeagrass": {"cannot_support_seagrass", "@MagmaBlock"},
+	"NoKelp": {"cannot_support_kelp", "@MagmaBlock"}, "NoSeagrass": {"cannot_support_seagrass", "@MagmaBlock"}, "Soaks": {"convertible_to_mud", "#convertable_to_mud"},
 }
 
 func (b *Blocks) findTags() {

@@ -262,3 +262,52 @@ func TestPacksChooseWhatIceMeltsOver(t *testing.T) {
 		check(t, s, map[string]bool{"gold_block": true, "short_grass": true, "water": true, "stone": false, "glass": false, "oak_slab[type=bottom]": false, "torch": false})
 	})
 }
+
+// Each version asks for its own name of the tag only, also after a pack has changed.
+func TestPacksChooseWhatTurnsToMud(t *testing.T) {
+	eachPacked(t, map[string]string{"block/convertable_to_mud": "stone", "block/convertible_to_mud": "gravel"}, func(t *testing.T, s *scene, protocol int32) {
+		at, p := p3(0, 1, 2), s.player()
+		check := func(names map[string]bool) {
+			t.Helper()
+			for name, soaks := range names {
+				s.put(at, name)
+				p.hold("potion", 1)
+				p.click(at, geom.Up)
+				if got := s.name(at) == "mud"; got != soaks {
+					t.Errorf("%s: %s becomes mud: %v, expected %v", s.data.Version.Name, name, got, soaks)
+				}
+			}
+		}
+		check(map[string]bool{"stone": protocol < since263, "gravel": protocol >= since263, "dirt": false})
+		s.data.Renew(&registry.Fresh{Tags: packed(s.data, map[string]string{"block/convertable_to_mud": "glass", "block/convertible_to_mud": "glass"}).AllTags(), File: s.data.Files, List: s.data.Dir})
+		s.b.Renew()
+		check(map[string]bool{"stone": false, "gravel": false, "glass": true})
+	})
+}
+
+// A tag that a pack hides, or spoils with a name that is not there, is an empty one. No plant goes back to the rules of older versions.
+func TestHiddenTagsHoldNothing(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for plant, field := range map[string]string{"melon_stem": "stemSupportBlocks", "pumpkin_stem": "fruitSupportBlocks"} {
+			id := d.ID(blockTags, key.MC(plant))
+			if id == registry.None {
+				continue
+			}
+			tag, _ := d.Blocks[id].Extra[field].(string)
+			if !d.Knows(blockTags, registryKey(tag)) {
+				continue
+			}
+			all := maps.Clone(d.AllTags())
+			all[blockTags] = maps.Clone(all[blockTags])
+			delete(all[blockTags], registryKey(tag))
+			s := sceneOf(t, d.With(&registry.Fresh{Tags: all, File: d.Files, List: d.Dir}), "minecraft:overworld")
+			set := s.b.kinds[id].support
+			if field == "fruitSupportBlocks" {
+				set = s.b.kinds[id].soil
+			}
+			if slices.ContainsFunc(set, func(word uint64) bool { return word != 0 }) {
+				t.Errorf("%s: %s has a place without %s", d.Version.Name, plant, tag)
+			}
+		}
+	})
+}
