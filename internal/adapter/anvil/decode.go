@@ -578,8 +578,9 @@ func (u *unpacker) unpack(data nbt.Raw, atLeast, n int) error {
 	cells := u.cells[:n]
 	width := bitsFor(len(u.palette), atLeast)
 	if width == 0 {
-		for i := range cells {
-			cells[i] = u.palette[0]
+		cells[0] = u.palette[0]
+		for k := 1; k < n; k *= 2 {
+			copy(cells[k:], cells[:k])
 		}
 		return nil
 	}
@@ -589,9 +590,15 @@ func (u *unpacker) unpack(data nbt.Raw, atLeast, n int) error {
 		return damaged("%d words for %d cells of %d bits", len(u.words), n, width)
 	}
 	per, mask := 64/width, uint64(1)<<width-1
+	same, before := ^u.words[0], []uint16(nil)
 	for _, w := range u.words {
 		part := cells[:min(per, len(cells))]
 		cells = cells[len(part):]
+		if w == same { // as most words of a section of land
+			copy(part, before)
+			continue
+		}
+		same, before = w, part
 		for i := range part {
 			v := w & mask
 			w >>= uint(width)

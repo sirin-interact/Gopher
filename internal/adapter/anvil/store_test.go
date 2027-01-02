@@ -292,6 +292,107 @@ func TestPalettesHaveTheExactWidth(t *testing.T) {
 	}
 }
 
+// TestPackerAgainstSlow has sections in every form that they have in memory: long stretches and blocks thrown by dice, palettes with entries that no block has any more and in another order than on the
+// disk. What it writes is compared with a plain walk over all cells.
+func TestPackerAgainstSlow(t *testing.T) {
+	rng := rand.New(rand.NewPCG(11, 3))
+	p := packers.Get().(*packer)
+	defer packers.Put(p)
+	for round := range 3000 {
+		bits := []int{2, 4, 8, 16}[round%4]
+		n := []int{world.Volume, 64}[rng.IntN(2)]
+		kinds := 1 + rng.IntN(min(1<<bits, []int{3, 16, 40, 256, 5000}[rng.IntN(5)]))
+		stored := world.Packed{Bits: uint8(bits), Words: make([]uint64, n*bits/64)}
+		if bits < 16 {
+			for _, v := range rng.Perm(1 << 15)[:kinds] {
+				stored.Palette = append(stored.Palette, uint16(v))
+			}
+		}
+		used := 1 + rng.IntN(kinds)
+		long := []int{1, 5, 100, 2000}[rng.IntN(4)]
+		for i, v, left := 0, 0, 0; i < n; i++ {
+			if left == 0 {
+				v, left = rng.IntN(used), 1+rng.IntN(long)
+			}
+			left--
+			stored.Words[i*bits/64] |= uint64(v) << (i * bits % 64)
+		}
+		cells := make([]uint16, n)
+		stored.Unpack(cells)
+		var palette []uint16
+		for _, v := range cells {
+			if !slices.Contains(palette, v) {
+				palette = append(palette, v)
+			}
+		}
+		atLeast := 1 + rng.IntN(4)
+		want := []byte{}
+		if width := bitsFor(len(palette), atLeast); width > 0 {
+			words := make([]int64, wordsFor(n, width))
+			for i, v := range cells {
+				words[i/(64/width)] |= int64(slices.Index(palette, v)) << (i % (64 / width) * width)
+			}
+			want = appendEntry(want, "data", words)
+		}
+		p.open(stored)
+		got := p.appendData([]byte{}, n, atLeast)
+		for i, v := range palette {
+			if i >= len(p.palette) || p.value(i) != v {
+				t.Fatalf("round %d: another palette than %v", round, palette)
+			}
+		}
+		if len(p.palette) != len(palette) || !bytes.Equal(got, want) {
+			t.Fatalf("round %d: %d kinds in %d bits are written in another way", round, len(palette), bits)
+		}
+		p.close()
+		if slices.ContainsFunc(p.index[:], func(v uint16) bool { return v != 0 }) {
+			t.Fatalf("round %d: the packer remembers something", round)
+		}
+	}
+}
+
+// TestUnpackerAgainstSlow reads the cells of sections with palettes of every size, in long stretches and thrown by dice, and some that refer to an entry that is not there.
+func TestUnpackerAgainstSlow(t *testing.T) {
+	rng := rand.New(rand.NewPCG(12, 3))
+	u := new(unpacker)
+	for round := range 3000 {
+		n := []int{world.Volume, 64}[rng.IntN(2)]
+		u.palette = u.palette[:0]
+		for range 1 + rng.IntN([]int{1, 2, 16, 40, 300, 4096}[rng.IntN(6)]) {
+			u.palette = append(u.palette, uint16(rng.Uint32()))
+		}
+		atLeast := 1 + rng.IntN(4)
+		width := bitsFor(len(u.palette), atLeast)
+		want, words := make([]uint16, n), make([]int64, wordsFor(n, width))
+		long, broken := []int{1, 5, 100, 2000}[rng.IntN(4)], false
+		for i, v, left := 0, 0, 0; i < n; i++ {
+			if left == 0 {
+				v, left = rng.IntN(len(u.palette)), 1+rng.IntN(long)
+				if width > 0 && 1<<width > len(u.palette) && rng.IntN(20000) == 0 {
+					v, broken = len(u.palette), true
+				}
+			}
+			left--
+			if v < len(u.palette) {
+				want[i] = u.palette[v]
+			}
+			if width > 0 {
+				words[i/(64/width)] |= int64(v) << (i % (64 / width) * width)
+			}
+		}
+		for i := range u.cells {
+			u.cells[i] = 0xABCD // of the section before
+		}
+		err := u.unpack(nbt.Raw{Kind: nbt.LongArray, Data: nbt.AppendValue(nil, words)}, atLeast, n)
+		if (err != nil) != broken || err == nil && !slices.Equal(u.cells[:n], want) {
+			t.Fatalf("round %d: %d cells of %d kinds come back as others, or the error %v", round, n, len(u.palette), err)
+		}
+		if n < world.Volume && u.cells[n] != 0xABCD {
+			t.Fatalf("round %d: more than %d cells were written", round, n)
+		}
+	}
+}
+
 func TestStatesAreSpelledLikeVanilla(t *testing.T) {
 	log := registry.State(1) // axis x, the default is y
 	for _, c := range []struct {
