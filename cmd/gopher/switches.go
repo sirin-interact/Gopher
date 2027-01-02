@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -22,6 +23,8 @@ func watchdog(limit time.Duration) server.Watchdog {
 }
 
 func sessionClient(usual *http.Client) *http.Client { return usual }
+
+func mayEnd(*pluginhost.Host) {}
 
 func watchLand(h *helper.Helper) port.Generator { return h }
 

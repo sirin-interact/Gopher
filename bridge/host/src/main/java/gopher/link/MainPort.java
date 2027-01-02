@@ -223,6 +223,10 @@ final class MainPort extends Port {
 
     /** Sleeps at once: where cores are few, spinning would only keep the core from making room. */
     private void awaitRoom(int length) throws IOException {
+        if (Handover.USED) {
+            Handover.give();
+            return;
+        }
         up.waitForRoom(true);
         if (!up.hasRoom(length)) {
             interrupted |= doorbell.await();
@@ -260,6 +264,10 @@ final class MainPort extends Port {
     }
 
     private void awaitRecord() throws IOException {
+        if (Handover.USED) {
+            Handover.give();
+            return;
+        }
         if (spin()) {
             return;
         }

@@ -24,6 +24,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
+	"github.com/sirin-interact/gopher/roma/vm"
 )
 
 const (
@@ -94,6 +95,12 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err != nil {
 		return nil, err
 	}
+	c, _ := child.(*inside)
+	if c != nil { // it connects when it gets its turn for the first time, which it gives back behind its greeting
+		stop := context.AfterFunc(ctx, func() { child.Kill() })
+		c.hand.Resume()
+		stop()
+	}
 	doors, err := lobby.connect(ctx, child)
 	if err != nil {
 		return nil, errors.Join(err, child.Kill())
@@ -109,6 +116,10 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	table.Component = h.o.Component
 	s = newSession(region, doors, table, h.game, h.o.Log)
 	s.mem, s.child, s.lobby = mem, child, lobby
+	if c != nil {
+		s.main.hand = c.hand
+		c.hand.SetWork(&vm.Work{Pending: s.loop.Pending, Signal: s.loop.Signal(), Serve: s.main.servePlugins})
+	}
 	s.run()
 	s.tasks.Go(func() { h.farewell(s) })
 	s.tasks.Go(func() { s.welcome(h.o.Packets) })

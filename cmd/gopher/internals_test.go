@@ -319,13 +319,7 @@ func TestLostInsiders(t *testing.T) {
 	k, jars := insiderFolder(t, newest())
 	e := &insider{running: k.start(t, k.pluginFolder(t, "", jars("packetevents")...))}
 	e.begin()
-	host, err := os.FindProcess(javaBelow(e.cmd.Process.Pid))
-	if err == nil {
-		err = host.Kill()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	e.endPlugins()
 	for _, b := range []bot{e.alice, e.bob} {
 		select {
 		case <-b.Done():

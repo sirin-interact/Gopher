@@ -50,6 +50,8 @@ type Config struct {
 	Env            []string
 	Stdin          io.ReadCloser // closed at the end, so that nobody waits in it
 	Stdout, Stderr io.Writer
+	Handover       *vm.Handover         // for a thread that runs on behalf of a goroutine of the caller, or nil
+	Natives        map[string]vm.Native // of the program itself, by class.name and descriptor
 }
 
 // Start begins to run what the program java would.
@@ -70,6 +72,7 @@ func Start(o Config) (*Machine, error) {
 	if err := c.findLibrary(); err != nil {
 		return nil, err
 	}
+	c.Handover = o.Handover
 	c.Inside, c.Env, c.Stdout, c.Stderr = true, o.Env, o.Stdout, o.Stderr
 	x := &Machine{done: make(chan struct{})}
 	if o.Stdin != nil {
@@ -80,6 +83,9 @@ func Start(o Config) (*Machine, error) {
 		return nil, err
 	}
 	native.Register(x.VM)
+	for n, f := range o.Natives {
+		x.VM.Register(n, f)
+	}
 	go func() {
 		code := 1
 		if x.VM.Main().Run(func() { code = c.main(x.VM) }) {

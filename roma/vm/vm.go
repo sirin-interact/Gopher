@@ -22,6 +22,7 @@ type Options struct {
 	MaxHeap    int64
 	Processors int       // what the program is told, 0 for what there is
 	Inside     bool      // the VM runs in a program that goes on without it, so nothing of the process may change
+	Handover   *Handover // a thread that runs on behalf of somebody else, or nil
 	Env        []string  // the environment that the program sees, nil for that of the process
 	Stdin      io.Reader // nil for that of the process
 	Stdout     io.Writer

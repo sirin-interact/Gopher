@@ -38,6 +38,9 @@ func New(o Options) (*VM, error) {
 	}
 	vm := &VM{Base: space.Base(), Space: space, Options: o, Image: image, natives: map[string]Native{}}
 	vm.ending.signal = make(chan struct{})
+	if o.Handover != nil {
+		o.Handover.vm = vm
+	}
 	if err := vm.boot(); err != nil {
 		vm.Close()
 		return nil, err

@@ -155,13 +155,7 @@ func testSceptic(t *testing.T, version string) {
 	doubt := fmt.Sprintf("sceptic %d 4 %s", rounds, os.Getenv("GOPHER_DEED"))
 	r.command(doubt)
 	verdict()
-	host, err := os.FindProcess(javaBelow(r.cmd.Process.Pid)) // the next one knows nothing of what is in the worlds
-	if err == nil {
-		err = host.Kill()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	r.endPlugins() // the next ones know nothing of what is in the worlds
 	r.expect(regexp.MustCompile(`The plugins are back after`), startLimit)
 	r.command(doubt)
 	verdict()

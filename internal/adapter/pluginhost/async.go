@@ -83,6 +83,8 @@ func (a *async) handle(rec ring.Record, release func()) error {
 	if !a.s.loop.TryReenter(r.run) {
 		a.reply(op, rec.Header, &r.res, fmt.Errorf("%w: too many calls are waiting", plugapi.ErrInternal))
 		r.recycle()
+	} else if h := a.s.main.hand; h != nil {
+		h.Poke()
 	}
 	return nil
 }

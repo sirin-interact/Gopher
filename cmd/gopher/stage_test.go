@@ -24,13 +24,7 @@ func TestStage(t *testing.T) {
 // stageFallsDown ends the process of the plugins. The world stays and gets its generator back when the new plugins ask for it.
 func (r *running) stageFallsDown(alice bot) bot {
 	r.Helper()
-	p, err := os.FindProcess(javaBelow(r.cmd.Process.Pid))
-	if err == nil {
-		err = p.Kill()
-	}
-	if err != nil {
-		r.Fatal(err)
-	}
+	r.endPlugins()
 	r.expect(regexp.MustCompile(`The plugins are back after \d+\.\d+ seconds`), startLimit)
 	<-alice.Done()
 	alice = r.join(client.Options{Name: "Alice"})

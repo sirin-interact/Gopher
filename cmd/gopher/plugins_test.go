@@ -524,19 +524,7 @@ func TestLostPlugins(t *testing.T) {
 	_, err := e.alice.Ping(soon(t))
 	e.alice.must("ping", err)
 	time.Sleep(2 * time.Second) // the database of LuckPerms writes once in a second
-	lose(func() {
-		pid := javaBelow(e.cmd.Process.Pid)
-		if pid == 0 {
-			t.Fatal("there is no process for the plugins")
-		}
-		p, err := os.FindProcess(pid)
-		if err == nil {
-			err = p.Kill()
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}, `The plugin host is gone\. Saving the world`)
+	lose(e.endPlugins, `The plugin host is gone\. Saving the world`)
 	lose(func() { e.alice.runs("hang") }, `RudePlugin in command has not returned for \d+ seconds\. Ending the plugin host`)
 
 	e.command("collapse")
@@ -546,6 +534,28 @@ func TestLostPlugins(t *testing.T) {
 }
 
 // javaBelow returns the process of the plugin host of a server with a flat world, or 0.
+// endPlugins ends the host of the plugins from outside: its process, or what is in its place in that of the server.
+func (r *running) endPlugins() {
+	r.Helper()
+	if os.Getenv("GOPHER_ROMA") != "" {
+		if err := os.WriteFile(filepath.Join(r.cmd.Dir, "end-the-plugins"), nil, 0o644); err != nil {
+			r.Fatal(err)
+		}
+		return
+	}
+	pid := javaBelow(r.cmd.Process.Pid)
+	if pid == 0 {
+		r.Fatal("there is no process for the plugins")
+	}
+	p, err := os.FindProcess(pid)
+	if err == nil {
+		err = p.Kill()
+	}
+	if err != nil {
+		r.Fatal(err)
+	}
+}
+
 func javaBelow(pid int) int {
 	if all := javasBelow(pid); len(all) > 0 {
 		return all[0]

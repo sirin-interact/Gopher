@@ -32,7 +32,7 @@ const serverList = "server-jars.txt"
 func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
 	orders := s.hearsLog
 	worlds, size := s.arena.File()
-	return pluginhost.New(pluginhost.Options{
+	h := pluginhost.New(pluginhost.Options{
 		Main:      pluginhost.Main,
 		Data:      s.hostData,
 		Component: s.component,
@@ -42,6 +42,8 @@ func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
 		Packets:   packets,
 		Worlds:    worlds, WorldsSize: size,
 	})
+	mayEnd(h)
+	return h
 }
 
 // hearsLog lets the filters and appenders of plugins have a say in the log of the server.

@@ -179,7 +179,7 @@ func (t *Thread) lock(mu *sync.Mutex) {
 	}
 	t.leaveWorld()
 	t.locking.Store(true)
-	mu.Lock()
+	t.outside(mu.Lock)
 	t.locking.Store(false)
 	if !t.enterWorld() {
 		mu.Unlock()

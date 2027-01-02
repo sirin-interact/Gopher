@@ -1390,7 +1390,9 @@ load: // the last frame goes on, or begins
 			t.safepoint()
 		}
 		if t.spins < 0 { // this loop may be a hot one
-			t.spins = spins
+			if t.spins = spins; t.hand != nil {
+				t.serve()
+			}
 			c := f.Code
 			c.turns++
 			if f.SP == f.Locals+uint32(f.M.Locals)*8 && vm.jit.on {

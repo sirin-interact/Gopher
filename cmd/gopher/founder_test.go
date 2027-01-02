@@ -93,9 +93,7 @@ func testFounder(t *testing.T, k *kit) {
 	seen(alice)
 	r.command("hold Alice")
 	r.says("CHECK held={SWIFT=3}")
-	if p, err := os.FindProcess(javaBelow(r.cmd.Process.Pid)); err != nil || p.Kill() != nil {
-		t.Fatal("there is no process for the plugins")
-	}
+	r.endPlugins()
 	r.says("The plugins are back after")
 	seen(r.join(client.Options{Name: "Bob"}))
 	r.command("stop")

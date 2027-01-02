@@ -51,6 +51,7 @@ type Thread struct {
 	interrupt   chan struct{} // has an element when somebody has called Interrupt
 	interrupted atomic.Bool   // only for threads without an object in Java
 	timer       *time.Timer
+	hand        *Handover     // when it runs on behalf of another goroutine
 	locking     atomic.Bool   // it waits for a mutex
 	wants       atomic.Uint32 // the object whose monitor or notification it waits for
 	spins       int32         // until the next look at hot loops

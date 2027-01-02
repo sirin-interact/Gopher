@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/roma/vm"
 )
 
 const (
@@ -31,6 +32,7 @@ type mainline struct {
 	in   *ring.Consumer
 	wake chan struct{}
 	spin spinner
+	hand *vm.Handover // instead of both when the host runs in this process, or nil
 
 	args    msg.Reader
 	res     msg.Writer
@@ -88,6 +90,12 @@ func (m *mainline) wait(room int) error {
 		}
 		if err := m.s.err(); err != nil {
 			return err
+		}
+		if m.hand != nil {
+			if !m.hand.Resume() {
+				<-m.s.ended
+			}
+			continue
 		}
 		if m.spin.until(func() bool { return m.ready(room) || m.s.failure.Load() != nil }) {
 			continue
@@ -390,7 +398,7 @@ func (m *mainline) Note(number uint16) error {
 }
 
 func (m *mainline) prewake() {
-	if m.usable() == nil && m.put(ring.Header{Kind: ring.Prewake}, nil) == nil {
+	if m.hand == nil && m.usable() == nil && m.put(ring.Header{Kind: ring.Prewake}, nil) == nil {
 		m.flush()
 	}
 }

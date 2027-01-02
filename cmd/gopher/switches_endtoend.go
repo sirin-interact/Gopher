@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
@@ -79,6 +80,19 @@ func (d *diary) Generate(ctx context.Context, dim *world.Dimension, p geom.Chunk
 		time.Sleep(slowLand)
 	}
 	return d.Helper.Generate(ctx, dim, p)
+}
+
+// endFile in the server folder ends the plugins, as ending their process does where they have one.
+const endFile = "end-the-plugins"
+
+func mayEnd(h *pluginhost.Host) {
+	go func() {
+		for range time.Tick(50 * time.Millisecond) {
+			if os.Remove(endFile) == nil {
+				h.Kill()
+			}
+		}
+	}()
 }
 
 func watchLand(h *helper.Helper) port.Generator {

@@ -124,7 +124,7 @@ func (vm *VM) Threads(f func(*Thread)) {
 // Block runs f, which may wait and must not touch objects, while the collector does not wait for this thread.
 func (t *Thread) Block(f func()) {
 	t.leaveWorld()
-	f()
+	t.outside(f)
 	t.back()
 }
 
@@ -234,6 +234,9 @@ func (t *Thread) safepoint() {
 func (t *Thread) Poll() {
 	if t.VM.stop.Load() {
 		t.safepoint()
+	}
+	if t.hand != nil {
+		t.serve()
 	}
 }
 

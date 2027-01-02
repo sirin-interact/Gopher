@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/roma/launch"
+	"github.com/sirin-interact/gopher/roma/vm"
 )
 
 // child is what runs the plugins: a process with Java, or Roma inside of this one.
@@ -24,22 +25,29 @@ type child interface {
 type inside struct {
 	machine *launch.Machine
 	input   *io.PipeWriter
+	hand    *vm.Handover // the server thread of Java is a coroutine of the tick goroutine
 }
+
+const serverThread = "Server thread"
 
 // startInside runs the same program as a process would, with its arguments and its environment.
 func startInside(home, dir string, args, env []string, output io.Writer) (child, error) {
-	if here, err := os.Getwd(); err != nil || !same(here, dir) {
+	if here, err := os.Getwd(); err != nil || !sameFolder(here, dir) {
 		return nil, fmt.Errorf("plugins run in the process of the server, which has to be started in %s", dir)
 	}
 	r, w := io.Pipe()
-	m, err := launch.Start(launch.Config{Args: args, Home: home, Env: env, Stdin: r, Stdout: output, Stderr: output})
+	hand := vm.NewHandover(serverThread)
+	m, err := launch.Start(launch.Config{Args: args, Home: home, Env: env, Stdin: r, Stdout: output, Stderr: output, Handover: hand, Natives: map[string]vm.Native{
+		"gopher/link/Handover.used()Z": func(*vm.Thread, vm.Args) uint64 { return 1 },
+		"gopher/link/Handover.give()V": func(t *vm.Thread, _ vm.Args) uint64 { t.Give(); return 0 },
+	}})
 	if err != nil {
 		return nil, fmt.Errorf("start the virtual machine: %w", err)
 	}
-	return &inside{m, w}, nil
+	return &inside{m, w, hand}, nil
 }
 
-func same(a, b string) bool {
+func sameFolder(a, b string) bool {
 	x, err := os.Stat(a)
 	y, other := os.Stat(b)
 	return err == nil && other == nil && os.SameFile(x, y)
