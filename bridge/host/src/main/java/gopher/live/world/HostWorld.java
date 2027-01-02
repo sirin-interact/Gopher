@@ -19,6 +19,7 @@ import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.Spawner;
 import gopher.live.terrain.Terrain;
+import gopher.live.terrain.UsualBiomes;
 import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
@@ -132,6 +133,7 @@ public abstract class HostWorld implements World {
     private final List<BlockPopulator> populators = new CopyOnWriteArrayList<>();
     /** Null when no plugin makes the chunks. */
     private volatile Terrain terrain;
+    private UsualBiomes usualBiomes;
     private volatile Compound dimension;
     /** The tick in the upper half, and how dark it is then. Threads of plugins may ask, too. */
     private volatile long darkness = -1L << 32;
@@ -1319,6 +1321,14 @@ public abstract class HostWorld implements World {
     @Override
     public BiomeProvider getBiomeProvider() {
         return terrain == null ? null : terrain.biomes();
+    }
+
+    @Override
+    public synchronized UsualBiomes vanillaBiomeProvider() {
+        if (usualBiomes == null) {
+            usualBiomes = new UsualBiomes(this);
+        }
+        return usualBiomes;
     }
 
     @Override

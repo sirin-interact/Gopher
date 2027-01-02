@@ -60,6 +60,21 @@ final class Draft {
         put(tile.integer("x", 0) & 15, tile.integer("y", 0) - minY, tile.integer("z", 0) & 15, tile);
     }
 
+    /** Leaves nothing but the biomes. */
+    void clear() {
+        Arrays.fill(states, new char[] {(char) Values.current().blocks().of(Material.AIR).defaultState()});
+        tiles.clear();
+        entities.clear();
+    }
+
+    Draft biomesAlone() {
+        Draft copy = new Draft(sections << 4, 0);
+        for (int i = 0; i < sections; i++) {
+            copy.biomes[i] = biomes[i].clone();
+        }
+        return copy;
+    }
+
     Draft copy() {
         Draft copy = new Draft(sections << 4, 0);
         for (int i = 0; i < sections; i++) {

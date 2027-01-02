@@ -126,6 +126,7 @@ public final class Terrain {
         if (wild != null) {
             wild.forget();
         }
+        world.vanillaBiomeProvider().forget();
     }
 
     public ChunkGenerator generator() {
@@ -218,6 +219,7 @@ public final class Terrain {
         if (biomes == null) {
             return;
         }
+        world.vanillaBiomeProvider().keep(place(x, z), draft);
         naming.takeSoon(PATIENCE_SECONDS);
         try {
             build(draft, x, z);
@@ -245,6 +247,7 @@ public final class Terrain {
         if (!e.sections().isEmpty()) {
             Draft draft = new Draft(height(), defaultBiome);
             draft.take(e.sections(), e.biomes(), e.tiles(), e.entities(), world.getMinHeight());
+            world.vanillaBiomeProvider().keep(place(e.x(), e.z()), draft);
             build(draft, e.x(), e.z());
             if (!populators.isEmpty()) {
                 alone(draft, e.x(), e.z(), populators);
