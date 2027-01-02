@@ -54,7 +54,7 @@ func newWolf(f *petFinds) *species {
 			leapsAt(4, 0.4), fightsOn(5, 1, nil), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
 		hunts: []goal{
-			wolfGuards(1), onlyWhen(wolfStrikes, strikesBack(2, true)), wolfRages(3), huntsPlayers(3, wolfHatesAll),
+			wolfGuards(1), habit("owner_hurt", aims), onlyWhen(wolfStrikes, strikesBack(2, true)), wolfRages(3), huntsPlayers(3, wolfHatesAll),
 			onlyWhen(petStray, whileSeen(huntsAny(5, huntOdds, &f.wolfPrey, f.petBabies))), remembers(huntsAny(6, huntOdds, &f.bones, nil)),
 		},
 		costs: path.Plain, act: wolfLives, voice: "wolf", loud: wolfVolume, calls: 120, worth: 1, diet: "minecraft:wolf_food", grazes: true, breeds: true,

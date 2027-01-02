@@ -58,7 +58,7 @@ func orphaned(t *thought) bool {
 
 // fetchesBanner lets a raider run to the banner of a dead captain that lies in its sight.
 func (x *illagerKit) fetchesBanner(rank int8, pace float64) goal {
-	return farmRarely(10, goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return farmRarely(10, goal{name: "raider_obtain_raid_leader_banner", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if !orphaned(t) || !t.mayLook() {
 			return false
 		}

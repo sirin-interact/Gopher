@@ -70,6 +70,7 @@ func (x *Squid) show(s *Entities, e *entity.Entity) {
 
 func squid(voice string) *species {
 	return &species{
+		goals: []goal{habit("squid_random_movement", walks), habit("squid_flee", walks)},
 		voice: voice, loud: squidLoud, calls: 120, worth: 1, heels: -1, nature: func() nature { return &Squid{} }, act: squidActs,
 		hooks: hooks{
 			roams: swims, airs: dries, moves: squidMoves, spawns: seaUsual,
@@ -159,9 +160,9 @@ func (x *Squid) turns(t *thought) {
 		}
 	}
 	switch away, flees := t.squidFlees(); {
-	case flees:
+	case flees && t.may("squid_flee"):
 		x.way = away
-	case t.m.mind.idle >= squidIdle:
+	case t.m.mind.idle >= squidIdle || !t.may("squid_random_movement"):
 		x.way = geom.Vec3{}
 	case x.way == (geom.Vec3{}) || d.below(squidTurns) == 0:
 		sin, cos := math.Sincos(2 * math.Pi * d.share())

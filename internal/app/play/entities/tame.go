@@ -236,7 +236,7 @@ func guards(rank int8) goal {
 		}
 		l, x := LivingOf(o), t.m.Nature.(pet).pet()
 		by, at, why := l.attacker, l.blamedAt, ForOwner
-		if l.struckAt > at {
+		if l.struckAt > at && t.may("owner_hurt") {
 			by, at, why = l.struck, l.struckAt, WithOwner
 		}
 		if by == 0 || at == x.heard || o.Age-at > blameTicks {

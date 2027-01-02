@@ -26,6 +26,7 @@ const (
 
 // evokerSpell is one kind of magic of evokers and illusioners. The times are in ticks, the pause counts from the start.
 type evokerSpell struct {
+	name               string
 	code               int8 // as clients know it
 	warms, lasts, rest int32
 	sound              key.Key
@@ -77,9 +78,9 @@ func (x *Caster) show(s *Entities, e *entity.Entity) {
 }
 
 var (
-	evokerSummons = evokerSpell{code: 1, warms: 18, lasts: 100, rest: 340, sound: "minecraft:entity.evoker.prepare_summon", seeks: evokerWantsVexes, works: evokerCallsVexes}
-	evokerFangs   = evokerSpell{code: 2, warms: 18, lasts: 40, rest: 100, sound: "minecraft:entity.evoker.prepare_attack", seeks: evokerPrey, works: evokerPlantsFangs}
-	evokerDyes    = evokerSpell{code: 3, warms: 38, lasts: 60, rest: 140, calm: true, sound: "minecraft:entity.evoker.prepare_wololo", seeks: evokerSheep, allows: evokerMayDye, works: evokerDyesRed}
+	evokerSummons = evokerSpell{name: "evoker_summon_spell", code: 1, warms: 18, lasts: 100, rest: 340, sound: "minecraft:entity.evoker.prepare_summon", seeks: evokerWantsVexes, works: evokerCallsVexes}
+	evokerFangs   = evokerSpell{name: "evoker_attack_spell", code: 2, warms: 18, lasts: 40, rest: 100, sound: "minecraft:entity.evoker.prepare_attack", seeks: evokerPrey, works: evokerPlantsFangs}
+	evokerDyes    = evokerSpell{name: "evoker_wololo_spell", code: 3, warms: 38, lasts: 60, rest: 140, calm: true, sound: "minecraft:entity.evoker.prepare_wololo", seeks: evokerSheep, allows: evokerMayDye, works: evokerDyesRed}
 
 	evokerSpells = [evokerCodes]*evokerSpell{1: &evokerSummons, 2: &evokerFangs, 3: &evokerDyes, 4: &illusionerMirrors, 5: &illusionerBlinds}
 )
@@ -107,7 +108,7 @@ func evokerHunts() []goal {
 
 // evokerBegins starts a spell now and then. It needs no part of the body: evokerCasts keeps the caster still.
 func evokerBegins(rank int8, p *evokerSpell) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: p.name, rank: rank, begin: func(t *thought) bool {
 		x := t.caster()
 		if x.Ticks > 0 || t.e.Age < x.from[p.code] {
 			return false
