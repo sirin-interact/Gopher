@@ -58,8 +58,10 @@ final class ChunkForm {
     }
 
     /** The chunk as the game would save it, but with its entities. */
-    byte[] file(Finished finished) {
-        return Nbt.write(finished(finished, data(finished)));
+    byte[] file(Finished finished, Fixers.Retained retained) {
+        Object chunk = finished(finished, data(finished));
+        retained.restore(chunk);
+        return Nbt.write(chunk);
     }
 
     /** The chunk as the game saves it one step before it is finished. */

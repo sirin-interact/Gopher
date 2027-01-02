@@ -9,6 +9,9 @@ import static gopher.helper.Reflect.type;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -204,5 +207,41 @@ final class Fixers {
             }
         }
         return false;
+    }
+
+    /** The generator cannot see plugin registries or persistent data. Keep only the tags needed after it runs. */
+    static Retained retain(Object chunk) {
+        Object values = Nbt.compound(chunk, "ChunkBukkitValues");
+        Object again = Nbt.compound(chunk, "retrogen");
+        if (again == null || !(call(again, "get", "statuses_to_rerun") instanceof List<?> steps)
+                || steps.size() != 1 || !textOf(steps.getFirst()).equals("minecraft:biomes")) {
+            return new Retained(values, Map.of());
+        }
+        // 26.4 needs finer biomes. The data fixer already upgraded the block palettes,
+        // including custom states that would turn into air if read by the generator.
+        Map<Integer, Object> blocks = new HashMap<>();
+        for (Object section : (List<?>) call(chunk, "getListOrEmpty", "sections")) {
+            Object states = Nbt.compound(section, "block_states");
+            if (states != null) {
+                blocks.put((Integer) call(section, "getIntOr", "Y", 0), states);
+            }
+        }
+        return new Retained(values, blocks);
+    }
+
+    record Retained(Object values, Map<Integer, Object> blocks) {
+        void restore(Object chunk) {
+            if (values != null) {
+                call(chunk, "put", "ChunkBukkitValues", values);
+            }
+            if (!blocks.isEmpty()) {
+                for (Object section : (List<?>) call(chunk, "getListOrEmpty", "sections")) {
+                    Object states = blocks.get(call(section, "getIntOr", "Y", 0));
+                    if (states != null) {
+                        call(section, "put", "block_states", states);
+                    }
+                }
+            }
+        }
     }
 }

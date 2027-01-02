@@ -245,7 +245,9 @@ public final class Main {
         }
         int x = (Integer) call(chunk, "getIntOr", "xPos", 0);
         int z = (Integer) call(chunk, "getIntOr", "zPos", 0);
-        return place.land.ask(terrain -> terrain.chunk(place.dimension, x, z, true)).thenApplyAsync(made -> made.dimension().form.file(made.chunk()), workers);
+        Fixers.Retained retained = Fixers.retain(chunk);
+        return place.land.ask(terrain -> terrain.chunk(place.dimension, x, z, true))
+                .thenApplyAsync(made -> made.dimension().form.file(made.chunk(), retained), workers);
     }
 
     /** Names what chunks refer to by number: how many block states there are, and the biomes. */

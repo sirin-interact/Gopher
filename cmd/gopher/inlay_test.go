@@ -23,24 +23,58 @@ func inlayJar(t *testing.T) string {
 func TestInlayTerrain(t *testing.T) {
 	jar := inlayJar(t)
 	oneByOne(t, func(t *testing.T, k *kit) {
-		own := *k
-		own.args = hostOptions
-		dir := own.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar)
-		r := own.startLand(t, dir)
-		// Inlay expects the origin to be loaded and clear before the first join.
-		r.command("forceload add 0 0")
-		r.loads(0, 0, landLimit)
-		r.command("setblock 0 100 0 minecraft:air")
-		r.command("setworldspawn 0 102 0")
-		alice := r.join(client.Options{Name: "Alice", View: 3})
-		r.says("CHECK block=inlay:pillar[axis=z] wand=true")
-		alice.seesBlock(geom.BlockPos{Y: 100}, "minecraft:stone")
-		alice.seesBlock(geom.BlockPos{Y: -64}, "minecraft:bedrock")
+		_, r := newInlayTerrain(t, k, jar)
 		r.stop()
-		if !strings.Contains(r.output(), helperWord) {
-			t.Fatal("the world did not use the terrain helper")
-		}
 	})
+}
+
+func newInlayTerrain(t *testing.T, k *kit, jar string) (string, *running) {
+	t.Helper()
+	own := *k
+	own.args = hostOptions
+	dir := own.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar)
+	r := own.startLand(t, dir)
+	// Inlay expects the origin to be loaded and clear before the first join.
+	r.command("forceload add 0 0")
+	r.loads(0, 0, landLimit)
+	r.command("setblock 0 100 0 minecraft:air")
+	r.command("setworldspawn 0 102 0")
+	alice := r.join(client.Options{Name: "Alice", View: 3})
+	r.says("CHECK block=inlay:pillar[axis=z] wand=true")
+	alice.seesBlock(geom.BlockPos{Y: 100}, "minecraft:stone")
+	alice.seesBlock(geom.BlockPos{Y: -64}, "minecraft:bedrock")
+	if !strings.Contains(r.output(), helperWord) {
+		t.Fatal("the world did not use the terrain helper")
+	}
+	return dir, r
+}
+
+// 26.4 generates finer biomes for finished chunks. Its terrain JVM does not
+// know the pillar, so re-encoding the blocks there would turn it into air.
+func TestInlayUpgrade(t *testing.T) {
+	jar := inlayJar(t)
+	dir, r := newInlayTerrain(t, endToEnd(t, "26.3"), jar)
+	r.command("setblock 0 100 0 inlay:pillar[axis=x]")
+	r.says("Changed the block at 0, 100, 0")
+	r.command("setblock 0 -32 0 inlay:pillar[axis=y]")
+	r.says("Changed the block at 0, -32, 0")
+	r.stop()
+
+	next := *endToEnd(t, "26.4.1")
+	next.args = hostOptions
+	next.copyPack(t, dir)
+	r = next.startLand(t, dir)
+	r.loads(0, 0, landLimit)
+	// Check before the first join, when the plugin would replace a missing block.
+	r.command("execute if block 0 100 0 inlay:pillar[axis=x] if block 0 -32 0 inlay:pillar[axis=y] run say upgraded pillars")
+	r.says("upgraded pillars")
+	alice := r.join(client.Options{Name: "Alice", View: 3})
+	r.says("CHECK block=inlay:pillar[axis=x] wand=true")
+	alice.seesBlock(geom.BlockPos{Y: 100}, "minecraft:stone")
+	alice.until("original inventory", func() bool {
+		return alice.carries("minecraft:paper") == 2 && alice.carries("minecraft:stone") == 1
+	})
+	r.stop()
 }
 
 // TestInlay runs a bootstrapper that appends real block states and items to the official
