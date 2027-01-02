@@ -199,7 +199,7 @@ func (x *eavesdropper) walks() {
 	x.hears("A pig finds true true true, goes true true true", "The pig is there",
 		"The errand of a COW begins, runs 1", "The errand of a COW ends true", "It has 0 errands", "The sheep runs false", "Heard EntityPathfindEvent PIG after nobody")
 	x.command("ranger goals")
-	x.hears("A pig had its goals true, lost one true, got it back true, is blind true, has 0")
+	x.hears("A pig had its goals true, lost one true, got it back true, is blind true, follows true, does not any more true, has 0")
 	x.field()
 }
 

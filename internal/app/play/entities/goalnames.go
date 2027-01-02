@@ -14,7 +14,9 @@ const anyRank int8 = -1
 // titles hold the closest class first.
 var titles = [...]title{
 	{"Drowned", "melee_attack", anyRank, "drowned_attack"},
+	{"Drowned", "water_avoiding_random_stroll", anyRank, "random_stroll"},
 	{"Frostbite", "melee_attack", anyRank, "zombie_ranged_zombie_melee_attack"},
+	{"Frostbite", "water_avoiding_random_stroll", anyRank, "random_stroll"},
 	{"Zombie", "melee_attack", anyRank, "zombie_attack"},
 	{"AbstractSkeleton", "melee_attack", anyRank, "skeleton_melee"},
 	{"Spider", "melee_attack", anyRank, "spider_attack"},
@@ -23,6 +25,7 @@ var titles = [...]title{
 	{"Shulker", "nearest_attackable", 2, "shulker_nearest_attack"},
 	{"Shulker", "nearest_attackable", 3, "shulker_defense_attack"},
 
+	{"AbstractIllager", "water_avoiding_random_stroll", anyRank, "random_stroll"},
 	{"Evoker", "spellcaster_casting_spell", anyRank, "evoker_casting_spell"},
 	{"Vindicator", "break_door", anyRank, "vindicator_break_door"},
 	{"Vindicator", "open_door", anyRank, "raider_open_door"},
@@ -52,8 +55,12 @@ var titles = [...]title{
 	{"Rabbit", "avoid_entity", anyRank, "rabbit_avoid_entity"},
 	{"Turtle", "breed", anyRank, "turtle_breed"},
 	{"Turtle", "water_avoiding_random_stroll", anyRank, "turtle_random_stroll"},
+	{"PolarBear", "hurt_by", anyRank, "polar_bear_hurt_by"},
+	{"PolarBear", "water_avoiding_random_stroll", anyRank, "random_stroll"},
 	{"Llama", "hurt_by", anyRank, "llama_hurt_by"},
+	{"Llama", "horse_mount_panic", anyRank, "panic"},
 	{"Strider", "horse_mount_panic", anyRank, "panic"},
+	{"Strider", "water_avoiding_random_stroll", anyRank, "random_stroll"},
 	{"HappyGhast", "float", anyRank, "happy_ghast_float"},
 	{"AbstractFish", "water_avoiding_random_stroll", anyRank, "fish_swim"},
 	{"Dolphin", "water_avoiding_random_stroll", anyRank, "random_swimming"},

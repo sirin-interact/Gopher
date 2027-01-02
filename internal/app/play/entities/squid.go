@@ -70,7 +70,7 @@ func (x *Squid) show(s *Entities, e *entity.Entity) {
 
 func squid(voice string) *species {
 	return &species{
-		goals: []goal{habit("squid_random_movement", walks), habit("squid_flee", walks)},
+		goals: []goal{habit("squid_random_movement", 0), habit("squid_flee", 0)},
 		voice: voice, loud: squidLoud, calls: 120, worth: 1, heels: -1, nature: func() nature { return &Squid{} }, act: squidActs,
 		hooks: hooks{
 			roams: swims, airs: dries, moves: squidMoves, spawns: seaUsual,
@@ -113,7 +113,7 @@ func glowSquidShines(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.
 // squidMoves lets a squid drift in pushes. On land it lies still, whoever hits it.
 func squidMoves(t *thought, _ gait) bool {
 	m, b, x := t.m, t.b, t.m.Nature.(*Squid)
-	idle := t.sleeps || m.Dull || m.mind.rule.lame()
+	idle := t.sleeps || m.Dull || !t.may("squid_random_movement") && !t.may("squid_flee")
 	if !idle {
 		x.turns(t)
 	}

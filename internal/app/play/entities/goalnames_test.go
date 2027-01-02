@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -11,14 +12,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// TestGoalNames compares the names of goals with the keys that the documentation of the plugin API lists for a kind of beings.
+// TestGoalNames compares the names of goals with those that Paper 1.21.11 and 26.4.1 have for a kind of beings.
 func TestGoalNames(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		for kind, want := range map[string]string{
 			"zombie":           "zombie_attack water_avoiding_random_stroll look_at_player nearest_attackable",
 			"zombified_piglin": "zombie_attack",
-			"drowned":          "drowned_attack drowned_trident_attack",
-			"frostbite":        "ranged_zombie_ranged_attack zombie_ranged_zombie_melee_attack",
+			"drowned":          "drowned_attack drowned_trident_attack random_stroll",
+			"frostbite":        "ranged_zombie_ranged_attack zombie_ranged_zombie_melee_attack random_stroll",
 			"skeleton":         "skeleton_melee ranged_bow_attack restrict_sun flee_sun",
 			"spider":           "spider_attack spider leap_at",
 			"cat":              "cat_avoid_entity cat_tempt non_tame_random tamable_animal_panic",
@@ -28,8 +29,8 @@ func TestGoalNames(t *testing.T) {
 			"panda":            "panda_attack panda_avoid panda_hurt_by panda_look_at_player panda_panic",
 			"rabbit":           "rabbit_panic rabbit_avoid_entity",
 			"turtle":           "turtle_breed turtle_random_stroll",
-			"llama":            "llama_hurt_by llama_attack_wolf",
-			"trader_llama":     "llama_attack_wolf nearest_attackable",
+			"llama":            "llama_hurt_by llama_attack_wolf panic",
+			"trader_llama":     "llama_attack_wolf nearest_attackable panic",
 			"dolphin":          "random_swimming follow_player_ridden_entity",
 			"cod":              "fish_swim panic",
 			"pufferfish":       "fish_swim pufferfish_puff",
@@ -38,9 +39,11 @@ func TestGoalNames(t *testing.T) {
 			"evoker":           "evoker_casting_spell evoker_summon_spell evoker_attack_spell evoker_wololo_spell",
 			"illusioner":       "spellcaster_casting_spell illusioner_mirror_spell illusioner_blindness_spell",
 			"shulker":          "shulker_nearest_attack shulker_defense_attack",
-			"strider":          "panic",
+			"strider":          "panic random_stroll",
 			"happy_ghast":      "happy_ghast_float",
-			"iron_golem":       "move_towards",
+			"iron_golem":       "move_towards iron_golem_defend_village nearest_attackable hurt_by",
+			"pillager":         "random_stroll ranged_crossbow_attack",
+			"polar_bear":       "polar_bear_hurt_by polar_bear_attack_players polar_bear_melee_attack nearest_attackable random_stroll",
 			"pig":              "tempt",
 			"ghast":            "random_float_around ghast_look ghast_shoot_fireball",
 			"slime":            "cube_mob_float cube_mob_attack cube_mob_random_direction cube_mob_keep_on_jumping",
@@ -78,6 +81,39 @@ func TestGoalNames(t *testing.T) {
 			b.exit(e, entity.Discarded)
 		}
 	})
+}
+
+// TestWolvesHaveTwoReasons: each of the two goals about the owner of a wolf works without the other one.
+func TestWolvesHaveTwoReasons(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.place(-32, 63, -32, 32, 63, 32, "stone")
+	p, _ := b.join("Anna", 2, 64, 2)
+	for _, c := range []struct {
+		taken          string
+		hurts, strikes bool
+	}{{"", true, true}, {"owner_hurt", true, false}, {"owner_hurt_by", false, true}} {
+		for _, strikes := range []bool{false, true} {
+			e, m := b.put("wolf", 0.5, 64, 0.5)
+			m.Nature.(*Wolf).Owner = p.UUID
+			if c.taken != "" {
+				b.Take(e, c.taken, true, true)
+			}
+			b.pass(2)
+			cow, _ := b.put("cow", 3.5, 64, 3.5)
+			p.attacker, p.struck = 0, 0
+			want := c.hurts
+			if strikes {
+				p.struck, p.struckAt, want = cow.ID, p.Age, c.strikes
+			} else {
+				p.attacker, p.blamedAt = cow.ID, p.Age
+			}
+			b.pass(2)
+			equal(t, fmt.Sprintf("without %q, owner strikes %v: hunts", c.taken, strikes), m.mind.target == cow.ID, want)
+			b.exit(e, entity.Discarded)
+			b.exit(cow, entity.Discarded)
+			b.pass(1)
+		}
+	}
 }
 
 func TestGoalsKeepTheirCommonName(t *testing.T) {

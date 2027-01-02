@@ -112,8 +112,12 @@ final class Shepherd {
         boolean back = goals.hasGoal(pig, panic);
         goals.removeAllGoals(pig, GoalType.LOOK);
         boolean blind = goals.getAllGoals(pig, GoalType.LOOK).isEmpty() && goals.hasGoal(pig, panic);
+        boolean follows = goals.getAllGoals(pig, GoalType.UNKNOWN_BEHAVIOR).stream().anyMatch(goal -> goal.getKey().equals(VanillaGoal.FOLLOW_PARENT));
+        goals.removeAllGoals(pig, GoalType.UNKNOWN_BEHAVIOR);
+        boolean alone = !goals.hasGoal(pig, VanillaGoal.FOLLOW_PARENT) && goals.hasGoal(pig, panic);
         goals.removeAllGoals(pig);
-        say("A pig had its goals " + had + ", lost one " + gone + ", got it back " + back + ", is blind " + blind + ", has "
+        say("A pig had its goals " + had + ", lost one " + gone + ", got it back " + back + ", is blind " + blind
+                + ", follows " + follows + ", does not any more " + alone + ", has "
                 + goals.getAllGoals(pig).size());
         pig.remove();
     }
