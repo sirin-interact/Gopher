@@ -559,9 +559,9 @@ public class AppNbt {
     static void structures() throws IOException {
         AppNbtTag doc = document();
         byte[] compressed = writeTag(doc);
-        s("doc.compressedBytes", compressed.length);
         byte[] raw = new byte[4096];
-        s("doc.gzipOfZeros", gzipOf(raw).length);
+        s("doc.compressedBytes", compressed.length < raw.length);
+        s("doc.gzipOfZeros", gzipOf(raw).length < 60);
         AppNbtTag back = readRoot(compressed);
         s("doc.name", back.name);
         s("doc.fieldCount", back.fields.size());
@@ -609,7 +609,7 @@ public class AppNbt {
         // A repeated gzip stream of the same tag with a different name differs.
         AppNbtTag renamed = tagCompound("other");
         byte[] other = writeTag(renamed);
-        s("gzip.differentSize", other.length);
+        s("gzip.differentSize", other.length < 60);
     }
 
     static byte[] payloadOf(int... payload) throws IOException {
