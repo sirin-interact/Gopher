@@ -591,7 +591,7 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 	if at, ok := src.position(); ok {
 		why := ShovedByDamage
 		if src.By != nil {
-			why = ShovedByHit
+			why = shoveBy(src)
 		}
 		x, z := at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z
 		if src.Direct != nil {

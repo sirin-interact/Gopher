@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -19,6 +20,13 @@ type listensToAll struct {
 	Quiet
 	hits map[entity.ID][]hitNote
 	born map[entity.ID]Reason
+
+	pushes map[entity.ID][]Shove
+}
+
+func (x *listensToAll) Shoving(e, _ *entity.Entity, why Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	x.pushes[e.ID] = append(x.pushes[e.ID], why)
+	return push, true
 }
 
 func (x *listensToAll) Hurting(e *entity.Entity, h *Hit) bool {
@@ -32,7 +40,7 @@ func (x *listensToAll) Spawning(e *entity.Entity, _ *tick.Level, why Reason) boo
 }
 
 func listens(b *lab) *listensToAll {
-	x := &listensToAll{hits: map[entity.ID][]hitNote{}, born: map[entity.ID]Reason{}}
+	x := &listensToAll{hits: map[entity.ID][]hitNote{}, born: map[entity.ID]Reason{}, pushes: map[entity.ID][]Shove{}}
 	b.env.Listener = x
 	return x
 }
@@ -58,6 +66,8 @@ func TestHitsTellTheirManner(t *testing.T) {
 	equal(t, "Anna hits", b.Attack(p, e), true)
 	equal(t, "a blow", x.first(b, "the blow", e), hitNote{})
 	equal(t, "its sweep", x.first(b, "the sweep", beside), hitNote{manner: Swept})
+	equal(t, "pushes by the blow", slices.Equal(x.pushes[e.ID], []Shove{ShovedByHit}), true)
+	equal(t, "pushes by the sweep", slices.Equal(x.pushes[beside.ID], []Shove{ShovedBySweep, ShovedBySweep}), true)
 
 	sick, _ := b.put("cow", 20.5, 64, 0.5)
 	b.afflict(sick, "poison", 0, 30)
@@ -100,4 +110,25 @@ func TestMountsSayWhatTheyAre(t *testing.T) {
 		t.Fatal("it does not get a chicken")
 	}
 	equal(t, "the chicken comes", x.born[e.Vehicle], Mounted)
+}
+
+// TestSweepsLaunchCubes: a cube with a block in it flies because of a sweep, too.
+func TestSweepsLaunchCubes(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.place(-16, 63, -16, 16, 63, 16, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "diamond_sword", 1)
+	cow, n := b.put("cow", 2.5, 64, 0.5)
+	cube, m := b.put("sulfur_cube", 2.5, 64, 1.7)
+	n.Still, m.Still = true, true
+	b.SetGrowth(cube, 0)
+	b.sulfurSwallows(cube, m, b.stack("stone", 1))
+	x := listens(b)
+	b.pass(3)
+	clear(x.pushes)
+	p.swung, p.Fallen, p.Body.OnGround = 100, 0, true
+	equal(t, "Anna hits", b.Attack(p, cow), true)
+	if why := x.pushes[cube.ID]; len(why) == 0 || slices.Contains(why, ShovedByHit) {
+		t.Errorf("the cube is pushed by %v", why)
+	}
 }

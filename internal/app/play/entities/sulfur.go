@@ -207,7 +207,7 @@ func sulfurWards(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool {
 
 // sulfurFlies launches a cube, the farther the more a hit would have hurt it. What nobody does, and what does no harm, only pushes it.
 func (s *Entities) sulfurFlies(e *entity.Entity, m *Mob, h *Hit) {
-	trait, by, why := m.Nature.(*SulfurCube).trait, h.By, ShovedByHit
+	trait, by, why := m.Nature.(*SulfurCube).trait, h.By, shoveBy(&h.Source)
 	if trait.hit != "" {
 		s.play(e, trait.hit, 1, 1, true)
 	}

@@ -399,7 +399,9 @@ func (s *Entities) finishMeal(p *Player) {
 // digestMeal lets what somebody has consumed work.
 func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	if food := s.compoundPart(st, foodPart); food != nil {
+		p.Meal = st
 		s.Feed(p, number(food, "nutrition", 0), float32(decimal(food, "saturation", 0)))
+		p.Meal = item.Stack{}
 		s.swallow(p, st)
 	}
 	list, _ := s.potionIn(st, 1)
