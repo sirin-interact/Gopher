@@ -329,14 +329,15 @@ func Bound(e *entity.Entity) bool {
 	return ok && x.Home != nil
 }
 
-// CreakingHolds reports whether a creaking can stay with its heart, which looks after it from time to time.
-func (s *Entities) CreakingHolds(e *entity.Entity, night bool) bool {
+// CreakingHolds reports whether a creaking can stay with a heart, which looks after it from time to time. A plugin may have given one to it that has
+// no home.
+func (s *Entities) CreakingHolds(e *entity.Entity, heart geom.BlockPos, night bool) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok {
 		return false
 	}
 	x, ok := m.Nature.(*Creaking)
-	return ok && x.Home != nil && x.stuck <= creakingSqueezed && between(e.Body.Pos, middle(*x.Home)) <= creakingLost*creakingLost && (night || m.Stays)
+	return ok && x.stuck <= creakingSqueezed && between(e.Body.Pos, middle(heart)) <= creakingLost*creakingLost && (night || m.Stays)
 }
 
 func creakingStiffens(s *Entities, e *entity.Entity, m *Mob, d *deed) {
@@ -478,7 +479,7 @@ func (s *Entities) CreakingAt(l *tick.Level, heart geom.BlockPos) *entity.Entity
 			m := e.Logic.(*Mob)
 			m.Nature.(*Creaking).Home = &heart
 			s.finish(e, l, Naturally)
-			if !s.appear(e, l, Naturally) {
+			if !s.appear(e, l, ByDefault) { // measured on Paper
 				return nil
 			}
 			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})

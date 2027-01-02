@@ -27,7 +27,9 @@ func (c *crowd) CreakingAt(*tick.Level, geom.BlockPos) *entity.Entity {
 	}
 	return c.add("creaking", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})
 }
-func (c *crowd) CreakingHolds(_ *entity.Entity, night bool) bool { return night && !c.creaks.strays }
+func (c *crowd) CreakingHolds(_ *entity.Entity, _ geom.BlockPos, night bool) bool {
+	return night && !c.creaks.strays
+}
 func (c *crowd) CreakingFalls(e *entity.Entity) {
 	c.creaks.fell++
 	c.store.Remove(e.ID, entity.Discarded)
@@ -302,6 +304,74 @@ func switched(on bool) int {
 		return 1
 	}
 	return 0
+}
+
+// crier is a listener that counts what it hears.
+type crier struct {
+	Quiet
+	asked, noises int
+}
+
+func (c *crier) Becoming(Place, state, Reason, pos) bool {
+	c.asked++
+	return true
+}
+
+func (c *crier) Noising(*tick.Level, registry.ID, geom.Vec3, being, *int32) bool {
+	c.noises++
+	return true
+}
+
+func TestHeartsTakeOrders(t *testing.T) {
+	heartScenes(t, func(t *testing.T, s *scene, n *heartNews) {
+		at := p3(0, 5, 0)
+		d := s.heart(at)
+		asks := func(what string) any {
+			t.Helper()
+			answer, ok := s.b.Order(s.l.Level, at, what, nil)
+			if !ok {
+				t.Errorf("a heart knows nothing of %q", what)
+			}
+			return answer
+		}
+		s.crowd.creaks.crowded = true
+		if got := asks("creaking"); got != nil || s.creakings() != 0 {
+			t.Errorf("without room: %v", got)
+		}
+		s.crowd.creaks.crowded = false
+		id, _ := asks("creaking").(int32)
+		e := s.l.Ents.ByID(entity.ID(id))
+		if e == nil || d.creaking != e.UUID || len(n.sounds) != 1 {
+			t.Fatalf("number %d came, the heart knows %v, with %d sounds", id, d.creaking, len(n.sounds))
+		}
+		id, _ = asks("creaking").(int32) // measured on Paper: it takes the new one, and the old one falls apart
+		if again := s.l.Ents.ByID(entity.ID(id)); again == nil || again == e || d.creaking != again.UUID || s.b.Beats(s.l.Level, at, e) {
+			t.Errorf("number %d came, the heart knows %v", id, d.creaking)
+		}
+
+		x := &crier{}
+		s.b.env.Listener, s.b.hot = x, Noises
+		clumps := func() (n int) {
+			for x := int32(-4); x <= 4; x++ {
+				for y := int32(0); y <= 10; y++ {
+					for z := int32(-4); z <= 4; z++ {
+						n += switched(s.name(p3(x, y, z)) == "resin_clump")
+					}
+				}
+			}
+			return n
+		}
+		got, _ := asks("resin").([]int32)
+		if len(got) != 3 || clumps() != 1 || s.name(p3(got[0], got[1], got[2])) != "resin_clump" {
+			t.Errorf("%d clumps, one should be at %v", clumps(), got)
+		}
+		if x.asked != 0 || x.noises != 0 { // measured on Paper
+			t.Errorf("plugins are asked %d times and hear %d noises", x.asked, x.noises)
+		}
+		if _, ok := s.b.Order(s.l.Level, p3(0, 6, 0), "resin", nil); ok {
+			t.Error("a log is a heart")
+		}
+	})
 }
 
 func TestHeartResin(t *testing.T) {
