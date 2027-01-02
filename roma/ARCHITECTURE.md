@@ -105,7 +105,7 @@ Class files, and the code for the interpreter, are in an arena outside of the he
 
 ## Threads and safepoints
 
-States: running, blocked (inside `Block`), stopped. To stop all, the VM sets `VM.stop` and waits until no thread is running. The interpreter looks at it at backward branches, calls and allocation slow paths. Compiled code looks at a flag of its own thread where a loop begins again, and at the limit of the stack where a method begins; both are set to stop it, and every 2 ms while a thread runs, because Go cannot interrupt such code and others would wait. A thread that leaves `Block` while the VM is stopping waits.
+States: running, blocked (inside `Block`), stopped. To stop all, the VM sets `VM.stop` and waits until no thread is running. The interpreter looks at it at backward branches, calls and allocation slow paths. Compiled code looks at a flag of its own thread where a loop begins again, and at the limit of the stack where a method begins; both are set to stop it, and every 2 ms while a thread runs, because Go cannot interrupt such code and others would wait. Loops also look at the mark that Go writes into a goroutine before it stops the world (`Wanted` in the package wasm): from then on no other goroutine runs that could set the flag, and a loop that waits for another thread would never end. A thread that leaves `Block` while the VM is stopping waits.
 
 ## Heap
 
