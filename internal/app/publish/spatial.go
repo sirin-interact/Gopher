@@ -12,8 +12,10 @@ import (
 // cellIndex visits the populated part of a view in the same order as
 // area.each. A long row of settlements costs one X search per viewer.
 type cellIndex struct {
-	cells []*cell
-	rows  []row
+	cells  []*cell
+	rows   []row
+	spare  []*cell
+	starts []int32
 }
 
 type row struct {
@@ -24,9 +26,11 @@ type row struct {
 func (s *cellIndex) add(c *cell) { s.cells = append(s.cells, c) }
 
 func (s *cellIndex) build() {
-	slices.SortFunc(s.cells, func(a, b *cell) int {
-		return cmp.Or(cmp.Compare(a.pos.Z, b.pos.Z), cmp.Compare(a.pos.X, b.pos.X))
-	})
+	if !s.count() {
+		slices.SortFunc(s.cells, func(a, b *cell) int {
+			return cmp.Or(cmp.Compare(a.pos.Z, b.pos.Z), cmp.Compare(a.pos.X, b.pos.X))
+		})
+	}
 	for i, c := range s.cells {
 		n := len(s.rows)
 		if n == 0 || s.rows[n-1].z != c.pos.Z {
@@ -34,6 +38,45 @@ func (s *cellIndex) build() {
 		} else {
 			s.rows[n-1].end++
 		}
+	}
+}
+
+// count sorts by the number of cells in each column and then in each row. That takes a crowd much less time than to compare them. It
+// reports false when they are few or far apart.
+func (s *cellIndex) count() bool {
+	if len(s.cells) < 64 {
+		return false
+	}
+	lo, hi := s.cells[0].pos, s.cells[0].pos
+	for _, c := range s.cells {
+		lo.X, lo.Z, hi.X, hi.Z = min(lo.X, c.pos.X), min(lo.Z, c.pos.Z), max(hi.X, c.pos.X), max(hi.Z, c.pos.Z)
+	}
+	width, depth, most := int64(hi.X)-int64(lo.X)+1, int64(hi.Z)-int64(lo.Z)+1, int64(8*len(s.cells))
+	if width > most || depth > most {
+		return false
+	}
+	s.spare = append(s.spare[:0], s.cells...)
+	s.pass(s.spare, s.cells, width, func(c *cell) int32 { return c.pos.X - lo.X })
+	s.pass(s.cells, s.spare, depth, func(c *cell) int32 { return c.pos.Z - lo.Z })
+	clear(s.spare)
+	return true
+}
+
+// pass keeps the order of cells that are in the same place.
+func (s *cellIndex) pass(dst, src []*cell, size int64, place func(*cell) int32) {
+	s.starts = slices.Grow(s.starts[:0], int(size))[:size]
+	clear(s.starts)
+	for _, c := range src {
+		s.starts[place(c)]++
+	}
+	sum := int32(0)
+	for i, n := range s.starts {
+		s.starts[i], sum = sum, sum+n
+	}
+	for _, c := range src {
+		i := place(c)
+		dst[s.starts[i]] = c
+		s.starts[i]++
 	}
 }
 

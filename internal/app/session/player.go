@@ -508,11 +508,15 @@ func (p *Player) measure(sent int64) {
 	r := &p.s.reports
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if old := p.latency.Load(); old != 0 {
+	old := p.latency.Load()
+	if old != 0 {
 		took = (3*int64(old) + took) / 4
 	}
 	ms := int32(max(took, 1))
 	p.latency.Store(ms)
+	if g := p.tab.group.Load(); g != nil && ms != old {
+		g.moved.Store(true)
+	}
 	if r.Latency != nil && p.reportID != 0 {
 		r.Latency(p.reportID, ms)
 	}
@@ -576,7 +580,7 @@ type tab struct {
 	name  string // that a plugin has chosen, or nothing
 	shown *text.Text
 	order int32
-	hat   bool      // what the other clients know
-	batch *tabBatch // shared with the other players in the same list update
-	ready bool      // the join event is over, in which plugins may hide players from each other
+	hat   bool                     // what the other clients know
+	group atomic.Pointer[tabGroup] // nil while the player is not on the list
+	ready bool                     // the join event is over, in which plugins may hide players from each other
 }
