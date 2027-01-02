@@ -203,6 +203,7 @@ type Options struct {
 type Service struct {
 	opt      Options
 	reaches  map[*tick.Level]reach // of the levels that have their own
+	sends    map[*tick.Level]int32 // chunks, for those that get fewer than they see
 	log      tick.Logger
 	events   Events
 	settings atomic.Pointer[Settings]
@@ -360,6 +361,27 @@ func (s *Service) SetReach(l *tick.Level, view, simulation int32) {
 		if p.level == l {
 			p.reach(false)
 			p.viewer.Revive()
+		}
+	}
+}
+
+// Sends returns how many chunks away players in a level get what they see.
+func (s *Service) Sends(l *tick.Level) int32 {
+	view, _ := s.Reach(l)
+	return min(view, cmp.Or(s.sends[l], view))
+}
+
+// SetSends sends the players in a level fewer chunks than they could see, 0 for all of them.
+func (s *Service) SetSends(l *tick.Level, chunks int32) {
+	if s.sends == nil {
+		s.sends = map[*tick.Level]int32{}
+	}
+	if s.sends[l] = chunks; chunks == 0 {
+		delete(s.sends, l)
+	}
+	for _, p := range s.players {
+		if p.level == l {
+			p.reach(false)
 		}
 	}
 }

@@ -402,6 +402,16 @@ public final class Herder extends JavaPlugin {
         int alive = other.getSimulationDistance();
         world.setViewDistance(view + 1);
         world.setSimulationDistance(alive + 1);
+        world.setSendViewDistance(view - 1);
+        Player alice = Bukkit.getPlayer("Alice");
+        check(world.getSendViewDistance() == view - 1 && world.getViewDistance() == view + 1, "chunks that are sent");
+        same(view - 1, alice.getSendViewDistance(), "what Alice gets");
+        alice.setSendViewDistance(2);
+        check(alice.getSendViewDistance() == 2 && alice.getViewDistance() > 2, "fewer for Alice");
+        alice.setSendViewDistance(-1);
+        world.setSendViewDistance(-1);
+        same(alice.getViewDistance(), alice.getSendViewDistance(), "all for Alice again");
+        same(view + 1, world.getSendViewDistance(), "all chunks again");
         world.setAutoSave(false);
         same(List.of(view + 1, alive + 1, false), List.of(world.getViewDistance(), world.getSimulationDistance(), world.isAutoSave()), "the first world");
         same(List.of(view, alive, true), List.of(other.getViewDistance(), other.getSimulationDistance(), other.isAutoSave()), "the other world");
