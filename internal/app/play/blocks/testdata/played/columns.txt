@@ -1,0 +1,1034 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+shift 8
+scene high_soul 120
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 60
+set 7 1 7 7 1 7 stone
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 61 7 1 7 7 1 7 stone
+is 65 7 2 7 7 61 7 water[level=0]
+scene high_soul_cut 160
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 30 7 7 30 7 stone
+at 80
+set 7 30 7 7 30 7 water
+at 120
+set 7 30 7 7 30 7 air
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 30 7 7 30 7 stone
+is 45 7 31 7 7 61 7 water[level=0]
+is 81 7 30 7 7 30 7 water[level=0]
+is 85 7 30 7 7 61 7 bubble_column[drag=false]
+is 121 7 30 7 7 30 7 air
+is 125 7 30 7 7 30 7 water[level=8]
+is 125 7 31 7 7 61 7 water[level=0]
+scene high_soul_fast 400
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 1 7 7 1 7 soul_sand
+at 0
+set 7 2 7 7 2 7 water
+at 3
+set 7 3 7 7 3 7 water
+at 6
+set 7 4 7 7 4 7 water
+at 9
+set 7 5 7 7 5 7 water
+at 12
+set 7 6 7 7 6 7 water
+at 15
+set 7 7 7 7 7 7 water
+at 18
+set 7 8 7 7 8 7 water
+at 21
+set 7 9 7 7 9 7 water
+at 24
+set 7 10 7 7 10 7 water
+at 27
+set 7 11 7 7 11 7 water
+at 30
+set 7 12 7 7 12 7 water
+at 33
+set 7 13 7 7 13 7 water
+at 36
+set 7 14 7 7 14 7 water
+at 39
+set 7 15 7 7 15 7 water
+at 42
+set 7 16 7 7 16 7 water
+at 45
+set 7 17 7 7 17 7 water
+at 48
+set 7 18 7 7 18 7 water
+at 51
+set 7 19 7 7 19 7 water
+at 54
+set 7 20 7 7 20 7 water
+at 57
+set 7 21 7 7 21 7 water
+at 60
+set 7 22 7 7 22 7 water
+at 63
+set 7 23 7 7 23 7 water
+at 66
+set 7 24 7 7 24 7 water
+at 69
+set 7 25 7 7 25 7 water
+at 72
+set 7 26 7 7 26 7 water
+at 75
+set 7 27 7 7 27 7 water
+at 78
+set 7 28 7 7 28 7 water
+at 81
+set 7 29 7 7 29 7 water
+at 84
+set 7 30 7 7 30 7 water
+at 87
+set 7 31 7 7 31 7 water
+at 90
+set 7 32 7 7 32 7 water
+at 93
+set 7 33 7 7 33 7 water
+at 96
+set 7 34 7 7 34 7 water
+at 99
+set 7 35 7 7 35 7 water
+at 102
+set 7 36 7 7 36 7 water
+at 105
+set 7 37 7 7 37 7 water
+at 108
+set 7 38 7 7 38 7 water
+at 111
+set 7 39 7 7 39 7 water
+at 114
+set 7 40 7 7 40 7 water
+at 117
+set 7 41 7 7 41 7 water
+at 120
+set 7 42 7 7 42 7 water
+at 123
+set 7 43 7 7 43 7 water
+at 126
+set 7 44 7 7 44 7 water
+at 129
+set 7 45 7 7 45 7 water
+at 132
+set 7 46 7 7 46 7 water
+at 135
+set 7 47 7 7 47 7 water
+at 138
+set 7 48 7 7 48 7 water
+at 141
+set 7 49 7 7 49 7 water
+at 144
+set 7 50 7 7 50 7 water
+at 147
+set 7 51 7 7 51 7 water
+at 150
+set 7 52 7 7 52 7 water
+at 153
+set 7 53 7 7 53 7 water
+at 156
+set 7 54 7 7 54 7 water
+at 159
+set 7 55 7 7 55 7 water
+at 162
+set 7 56 7 7 56 7 water
+at 165
+set 7 57 7 7 57 7 water
+at 168
+set 7 58 7 7 58 7 water
+at 171
+set 7 59 7 7 59 7 water
+at 174
+set 7 60 7 7 60 7 water
+at 177
+set 7 61 7 7 61 7 water
+is 0 7 2 7 7 2 7 water[level=0]
+is 4 7 3 7 7 3 7 water[level=0]
+is 7 7 4 7 7 4 7 water[level=0]
+is 10 7 5 7 7 5 7 water[level=0]
+is 13 7 6 7 7 6 7 water[level=0]
+is 16 7 7 7 7 7 7 water[level=0]
+is 19 7 8 7 7 8 7 water[level=0]
+is 20 7 2 7 7 8 7 bubble_column[drag=false]
+is 22 7 9 7 7 9 7 water[level=0]
+is 25 7 10 7 7 10 7 water[level=0]
+is 26 7 9 7 7 10 7 bubble_column[drag=false]
+is 28 7 11 7 7 11 7 water[level=0]
+is 31 7 12 7 7 12 7 water[level=0]
+is 32 7 11 7 7 12 7 bubble_column[drag=false]
+is 34 7 13 7 7 13 7 water[level=0]
+is 37 7 14 7 7 14 7 water[level=0]
+is 38 7 13 7 7 14 7 bubble_column[drag=false]
+is 40 7 15 7 7 15 7 water[level=0]
+is 43 7 16 7 7 16 7 water[level=0]
+is 44 7 15 7 7 16 7 bubble_column[drag=false]
+is 46 7 17 7 7 17 7 water[level=0]
+is 49 7 18 7 7 18 7 water[level=0]
+is 50 7 17 7 7 18 7 bubble_column[drag=false]
+is 52 7 19 7 7 19 7 water[level=0]
+is 55 7 20 7 7 20 7 water[level=0]
+is 56 7 19 7 7 20 7 bubble_column[drag=false]
+is 58 7 21 7 7 21 7 water[level=0]
+is 61 7 22 7 7 22 7 water[level=0]
+is 62 7 21 7 7 22 7 bubble_column[drag=false]
+is 64 7 23 7 7 23 7 water[level=0]
+is 67 7 24 7 7 24 7 water[level=0]
+is 68 7 23 7 7 24 7 bubble_column[drag=false]
+is 70 7 25 7 7 25 7 water[level=0]
+is 73 7 26 7 7 26 7 water[level=0]
+is 74 7 25 7 7 26 7 bubble_column[drag=false]
+is 76 7 27 7 7 27 7 water[level=0]
+is 79 7 28 7 7 28 7 water[level=0]
+is 80 7 27 7 7 28 7 bubble_column[drag=false]
+is 82 7 29 7 7 29 7 water[level=0]
+is 85 7 30 7 7 30 7 water[level=0]
+is 86 7 29 7 7 30 7 bubble_column[drag=false]
+is 88 7 31 7 7 31 7 water[level=0]
+is 91 7 32 7 7 32 7 water[level=0]
+is 92 7 31 7 7 32 7 bubble_column[drag=false]
+is 94 7 33 7 7 33 7 water[level=0]
+is 97 7 34 7 7 34 7 water[level=0]
+is 98 7 33 7 7 34 7 bubble_column[drag=false]
+is 100 7 35 7 7 35 7 water[level=0]
+is 103 7 36 7 7 36 7 water[level=0]
+is 104 7 35 7 7 36 7 bubble_column[drag=false]
+is 106 7 37 7 7 37 7 water[level=0]
+is 109 7 38 7 7 38 7 water[level=0]
+is 110 7 37 7 7 38 7 bubble_column[drag=false]
+is 112 7 39 7 7 39 7 water[level=0]
+is 115 7 40 7 7 40 7 water[level=0]
+is 116 7 39 7 7 40 7 bubble_column[drag=false]
+is 118 7 41 7 7 41 7 water[level=0]
+is 121 7 42 7 7 42 7 water[level=0]
+is 122 7 41 7 7 42 7 bubble_column[drag=false]
+is 124 7 43 7 7 43 7 water[level=0]
+is 127 7 44 7 7 44 7 water[level=0]
+is 128 7 43 7 7 44 7 bubble_column[drag=false]
+is 130 7 45 7 7 45 7 water[level=0]
+is 133 7 46 7 7 46 7 water[level=0]
+is 134 7 45 7 7 46 7 bubble_column[drag=false]
+is 136 7 47 7 7 47 7 water[level=0]
+is 139 7 48 7 7 48 7 water[level=0]
+is 140 7 47 7 7 48 7 bubble_column[drag=false]
+is 142 7 49 7 7 49 7 water[level=0]
+is 145 7 50 7 7 50 7 water[level=0]
+is 146 7 49 7 7 50 7 bubble_column[drag=false]
+is 148 7 51 7 7 51 7 water[level=0]
+is 151 7 52 7 7 52 7 water[level=0]
+is 152 7 51 7 7 52 7 bubble_column[drag=false]
+is 154 7 53 7 7 53 7 water[level=0]
+is 157 7 54 7 7 54 7 water[level=0]
+is 158 7 53 7 7 54 7 bubble_column[drag=false]
+is 160 7 55 7 7 55 7 water[level=0]
+is 163 7 56 7 7 56 7 water[level=0]
+is 164 7 55 7 7 56 7 bubble_column[drag=false]
+is 166 7 57 7 7 57 7 water[level=0]
+is 169 7 58 7 7 58 7 water[level=0]
+is 170 7 57 7 7 58 7 bubble_column[drag=false]
+is 172 7 59 7 7 59 7 water[level=0]
+is 175 7 60 7 7 60 7 water[level=0]
+is 176 7 59 7 7 60 7 bubble_column[drag=false]
+is 178 7 61 7 7 61 7 water[level=0]
+is 182 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_air 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 air
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 air
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_stone 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 stone
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 stone
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_oak_slab 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 oak_slab[waterlogged=true]
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 oak_slab[type=bottom,waterlogged=true]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_ice 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 ice
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 ice
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_sand 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 sand
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 sand
+is 42 7 61 7 7 61 7 air
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_oak_leaves 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 oak_leaves[persistent=true,waterlogged=true]
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 oak_leaves[distance=7,persistent=true,waterlogged=true]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_kelp 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 kelp
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 kelp[age=0]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_lily_pad 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 lily_pad
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 lily_pad
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_water_3 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 water[level=3]
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 water[level=3]
+is 45 7 61 7 7 61 7 air
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene top_soul_lava 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 61 7 7 61 7 lava
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 61 7 7 61 7 lava[level=0]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=false]
+scene over_soul 200
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 62 7 7 62 7 water
+at 80
+set 7 63 7 7 63 7 water[level=2]
+at 120
+set 7 62 7 7 62 7 air
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 62 7 7 62 7 water[level=0]
+is 45 7 62 7 7 62 7 bubble_column[drag=false]
+is 81 7 63 7 7 63 7 water[level=2]
+is 85 7 63 7 7 63 7 air
+is 121 7 62 7 7 62 7 air
+scene side_soul 300
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+set 8 9 6 10 12 8 glass
+set 8 10 7 9 11 7 water
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 10 7 7 10 7 stone
+at 80
+set 7 10 7 7 10 7 air
+at 140
+set 7 11 7 7 11 7 air
+at 200
+set 8 10 7 8 10 7 air
+at 240
+set 8 10 7 8 10 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 61 7 bubble_column[drag=false]
+is 41 7 10 7 7 10 7 stone
+is 45 7 11 7 7 61 7 water[level=0]
+is 81 7 10 7 7 10 7 air
+is 85 7 10 7 7 10 7 water[level=8]
+is 141 7 11 7 7 11 7 air
+is 145 7 11 7 7 11 7 water[level=8]
+is 201 8 10 7 8 10 7 air
+is 205 8 10 7 8 10 7 water[level=8]
+is 241 8 10 7 8 10 7 water[level=0]
+scene lake_soul 300
+set 3 1 3 12 1 12 stone
+set 3 2 3 12 8 12 stone
+set 4 2 4 11 8 11 water
+at 0
+set 7 1 7 7 1 7 soul_sand
+set 8 1 8 8 1 8 soul_sand
+at 40
+set 7 5 7 7 5 7 stone
+set 8 2 8 8 2 8 stone
+at 80
+set 7 5 7 7 5 7 air
+set 8 2 8 8 2 8 air
+at 140
+set 7 1 7 7 1 7 air
+at 180
+set 7 1 7 7 1 7 soul_sand
+is 0 7 1 7 7 1 7 soul_sand
+is 0 8 1 8 8 1 8 soul_sand
+is 20 7 2 7 7 8 7 bubble_column[drag=false]
+is 20 8 2 8 8 8 8 bubble_column[drag=false]
+is 41 7 5 7 7 5 7 stone
+is 41 8 2 8 8 2 8 stone
+is 45 7 6 7 7 8 7 water[level=0]
+is 45 8 3 8 8 8 8 water[level=0]
+is 81 7 5 7 7 5 7 air
+is 81 8 2 8 8 2 8 air
+is 85 7 5 7 7 5 7 water[level=0]
+is 85 8 2 8 8 2 8 water[level=0]
+is 90 7 5 7 7 8 7 bubble_column[drag=false]
+is 105 8 2 8 8 8 8 bubble_column[drag=false]
+is 141 7 1 7 7 1 7 air
+is 145 7 1 7 7 1 7 water[level=8]
+is 145 7 2 7 7 8 7 water[level=0]
+is 181 7 1 7 7 1 7 soul_sand
+is 200 7 2 7 7 8 7 bubble_column[drag=false]
+scene lake_soul_wide 200
+set 3 1 3 12 1 12 stone
+set 3 2 3 12 8 12 stone
+set 4 2 4 11 8 11 water
+at 0
+set 6 1 6 9 1 9 soul_sand
+at 40
+set 6 4 6 9 4 9 stone
+at 80
+set 6 4 6 9 4 9 air
+at 140
+set 6 1 6 9 1 9 stone
+is 0 6 1 6 9 1 9 soul_sand
+is 20 6 2 6 9 8 9 bubble_column[drag=false]
+is 41 6 4 6 9 4 9 stone
+is 45 6 5 6 9 8 9 water[level=0]
+is 81 6 4 6 9 4 9 air
+is 85 6 4 6 9 4 9 water[level=0]
+is 90 6 4 6 9 8 9 bubble_column[drag=false]
+is 141 6 1 6 9 1 9 stone
+is 145 6 2 6 9 8 9 water[level=0]
+scene high_magma 120
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 60
+set 7 1 7 7 1 7 stone
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 61 7 1 7 7 1 7 stone
+is 65 7 2 7 7 61 7 water[level=0]
+scene high_magma_cut 160
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 30 7 7 30 7 stone
+at 80
+set 7 30 7 7 30 7 water
+at 120
+set 7 30 7 7 30 7 air
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 30 7 7 30 7 stone
+is 45 7 31 7 7 61 7 water[level=0]
+is 81 7 30 7 7 30 7 water[level=0]
+is 85 7 30 7 7 61 7 bubble_column[drag=true]
+is 121 7 30 7 7 30 7 air
+is 125 7 30 7 7 30 7 water[level=8]
+is 125 7 31 7 7 61 7 water[level=0]
+scene high_magma_fast 400
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 1 7 7 1 7 magma_block
+at 0
+set 7 2 7 7 2 7 water
+at 3
+set 7 3 7 7 3 7 water
+at 6
+set 7 4 7 7 4 7 water
+at 9
+set 7 5 7 7 5 7 water
+at 12
+set 7 6 7 7 6 7 water
+at 15
+set 7 7 7 7 7 7 water
+at 18
+set 7 8 7 7 8 7 water
+at 21
+set 7 9 7 7 9 7 water
+at 24
+set 7 10 7 7 10 7 water
+at 27
+set 7 11 7 7 11 7 water
+at 30
+set 7 12 7 7 12 7 water
+at 33
+set 7 13 7 7 13 7 water
+at 36
+set 7 14 7 7 14 7 water
+at 39
+set 7 15 7 7 15 7 water
+at 42
+set 7 16 7 7 16 7 water
+at 45
+set 7 17 7 7 17 7 water
+at 48
+set 7 18 7 7 18 7 water
+at 51
+set 7 19 7 7 19 7 water
+at 54
+set 7 20 7 7 20 7 water
+at 57
+set 7 21 7 7 21 7 water
+at 60
+set 7 22 7 7 22 7 water
+at 63
+set 7 23 7 7 23 7 water
+at 66
+set 7 24 7 7 24 7 water
+at 69
+set 7 25 7 7 25 7 water
+at 72
+set 7 26 7 7 26 7 water
+at 75
+set 7 27 7 7 27 7 water
+at 78
+set 7 28 7 7 28 7 water
+at 81
+set 7 29 7 7 29 7 water
+at 84
+set 7 30 7 7 30 7 water
+at 87
+set 7 31 7 7 31 7 water
+at 90
+set 7 32 7 7 32 7 water
+at 93
+set 7 33 7 7 33 7 water
+at 96
+set 7 34 7 7 34 7 water
+at 99
+set 7 35 7 7 35 7 water
+at 102
+set 7 36 7 7 36 7 water
+at 105
+set 7 37 7 7 37 7 water
+at 108
+set 7 38 7 7 38 7 water
+at 111
+set 7 39 7 7 39 7 water
+at 114
+set 7 40 7 7 40 7 water
+at 117
+set 7 41 7 7 41 7 water
+at 120
+set 7 42 7 7 42 7 water
+at 123
+set 7 43 7 7 43 7 water
+at 126
+set 7 44 7 7 44 7 water
+at 129
+set 7 45 7 7 45 7 water
+at 132
+set 7 46 7 7 46 7 water
+at 135
+set 7 47 7 7 47 7 water
+at 138
+set 7 48 7 7 48 7 water
+at 141
+set 7 49 7 7 49 7 water
+at 144
+set 7 50 7 7 50 7 water
+at 147
+set 7 51 7 7 51 7 water
+at 150
+set 7 52 7 7 52 7 water
+at 153
+set 7 53 7 7 53 7 water
+at 156
+set 7 54 7 7 54 7 water
+at 159
+set 7 55 7 7 55 7 water
+at 162
+set 7 56 7 7 56 7 water
+at 165
+set 7 57 7 7 57 7 water
+at 168
+set 7 58 7 7 58 7 water
+at 171
+set 7 59 7 7 59 7 water
+at 174
+set 7 60 7 7 60 7 water
+at 177
+set 7 61 7 7 61 7 water
+is 0 7 2 7 7 2 7 water[level=0]
+is 4 7 3 7 7 3 7 water[level=0]
+is 7 7 4 7 7 4 7 water[level=0]
+is 10 7 5 7 7 5 7 water[level=0]
+is 13 7 6 7 7 6 7 water[level=0]
+is 16 7 7 7 7 7 7 water[level=0]
+is 19 7 8 7 7 8 7 water[level=0]
+is 20 7 2 7 7 8 7 bubble_column[drag=true]
+is 22 7 9 7 7 9 7 water[level=0]
+is 25 7 10 7 7 10 7 water[level=0]
+is 26 7 9 7 7 10 7 bubble_column[drag=true]
+is 28 7 11 7 7 11 7 water[level=0]
+is 31 7 12 7 7 12 7 water[level=0]
+is 32 7 11 7 7 12 7 bubble_column[drag=true]
+is 34 7 13 7 7 13 7 water[level=0]
+is 37 7 14 7 7 14 7 water[level=0]
+is 38 7 13 7 7 14 7 bubble_column[drag=true]
+is 40 7 15 7 7 15 7 water[level=0]
+is 43 7 16 7 7 16 7 water[level=0]
+is 44 7 15 7 7 16 7 bubble_column[drag=true]
+is 46 7 17 7 7 17 7 water[level=0]
+is 49 7 18 7 7 18 7 water[level=0]
+is 50 7 17 7 7 18 7 bubble_column[drag=true]
+is 52 7 19 7 7 19 7 water[level=0]
+is 55 7 20 7 7 20 7 water[level=0]
+is 56 7 19 7 7 20 7 bubble_column[drag=true]
+is 58 7 21 7 7 21 7 water[level=0]
+is 61 7 22 7 7 22 7 water[level=0]
+is 62 7 21 7 7 22 7 bubble_column[drag=true]
+is 64 7 23 7 7 23 7 water[level=0]
+is 67 7 24 7 7 24 7 water[level=0]
+is 68 7 23 7 7 24 7 bubble_column[drag=true]
+is 70 7 25 7 7 25 7 water[level=0]
+is 73 7 26 7 7 26 7 water[level=0]
+is 74 7 25 7 7 26 7 bubble_column[drag=true]
+is 76 7 27 7 7 27 7 water[level=0]
+is 79 7 28 7 7 28 7 water[level=0]
+is 80 7 27 7 7 28 7 bubble_column[drag=true]
+is 82 7 29 7 7 29 7 water[level=0]
+is 85 7 30 7 7 30 7 water[level=0]
+is 86 7 29 7 7 30 7 bubble_column[drag=true]
+is 88 7 31 7 7 31 7 water[level=0]
+is 91 7 32 7 7 32 7 water[level=0]
+is 92 7 31 7 7 32 7 bubble_column[drag=true]
+is 94 7 33 7 7 33 7 water[level=0]
+is 97 7 34 7 7 34 7 water[level=0]
+is 98 7 33 7 7 34 7 bubble_column[drag=true]
+is 100 7 35 7 7 35 7 water[level=0]
+is 103 7 36 7 7 36 7 water[level=0]
+is 104 7 35 7 7 36 7 bubble_column[drag=true]
+is 106 7 37 7 7 37 7 water[level=0]
+is 109 7 38 7 7 38 7 water[level=0]
+is 110 7 37 7 7 38 7 bubble_column[drag=true]
+is 112 7 39 7 7 39 7 water[level=0]
+is 115 7 40 7 7 40 7 water[level=0]
+is 116 7 39 7 7 40 7 bubble_column[drag=true]
+is 118 7 41 7 7 41 7 water[level=0]
+is 121 7 42 7 7 42 7 water[level=0]
+is 122 7 41 7 7 42 7 bubble_column[drag=true]
+is 124 7 43 7 7 43 7 water[level=0]
+is 127 7 44 7 7 44 7 water[level=0]
+is 128 7 43 7 7 44 7 bubble_column[drag=true]
+is 130 7 45 7 7 45 7 water[level=0]
+is 133 7 46 7 7 46 7 water[level=0]
+is 134 7 45 7 7 46 7 bubble_column[drag=true]
+is 136 7 47 7 7 47 7 water[level=0]
+is 139 7 48 7 7 48 7 water[level=0]
+is 140 7 47 7 7 48 7 bubble_column[drag=true]
+is 142 7 49 7 7 49 7 water[level=0]
+is 145 7 50 7 7 50 7 water[level=0]
+is 146 7 49 7 7 50 7 bubble_column[drag=true]
+is 148 7 51 7 7 51 7 water[level=0]
+is 151 7 52 7 7 52 7 water[level=0]
+is 152 7 51 7 7 52 7 bubble_column[drag=true]
+is 154 7 53 7 7 53 7 water[level=0]
+is 157 7 54 7 7 54 7 water[level=0]
+is 158 7 53 7 7 54 7 bubble_column[drag=true]
+is 160 7 55 7 7 55 7 water[level=0]
+is 163 7 56 7 7 56 7 water[level=0]
+is 164 7 55 7 7 56 7 bubble_column[drag=true]
+is 166 7 57 7 7 57 7 water[level=0]
+is 169 7 58 7 7 58 7 water[level=0]
+is 170 7 57 7 7 58 7 bubble_column[drag=true]
+is 172 7 59 7 7 59 7 water[level=0]
+is 175 7 60 7 7 60 7 water[level=0]
+is 176 7 59 7 7 60 7 bubble_column[drag=true]
+is 178 7 61 7 7 61 7 water[level=0]
+is 182 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_air 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 air
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 air
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_stone 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 stone
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 stone
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_oak_slab 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 oak_slab[waterlogged=true]
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 oak_slab[type=bottom,waterlogged=true]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_ice 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 ice
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 ice
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_sand 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 sand
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 sand
+is 42 7 61 7 7 61 7 air
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_oak_leaves 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 oak_leaves[persistent=true,waterlogged=true]
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 oak_leaves[distance=7,persistent=true,waterlogged=true]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_kelp 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 kelp
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 kelp[age=0]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_lily_pad 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 lily_pad
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 lily_pad
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_water_3 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 water[level=3]
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 water[level=3]
+is 45 7 61 7 7 61 7 air
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene top_magma_lava 140
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 61 7 7 61 7 lava
+at 90
+set 7 61 7 7 61 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 61 7 7 61 7 lava[level=0]
+is 91 7 61 7 7 61 7 water[level=0]
+is 95 7 61 7 7 61 7 bubble_column[drag=true]
+scene over_magma 200
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 62 7 7 62 7 water
+at 80
+set 7 63 7 7 63 7 water[level=2]
+at 120
+set 7 62 7 7 62 7 air
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 62 7 7 62 7 water[level=0]
+is 45 7 62 7 7 62 7 bubble_column[drag=true]
+is 81 7 63 7 7 63 7 water[level=2]
+is 85 7 63 7 7 63 7 air
+is 121 7 62 7 7 62 7 air
+scene side_magma 300
+set 6 1 6 8 63 8 glass
+set 7 1 7 7 63 7 air
+set 7 2 7 7 61 7 water
+set 7 1 7 7 1 7 stone
+set 8 9 6 10 12 8 glass
+set 8 10 7 9 11 7 water
+at 0
+set 7 1 7 7 1 7 magma_block
+at 40
+set 7 10 7 7 10 7 stone
+at 80
+set 7 10 7 7 10 7 air
+at 140
+set 7 11 7 7 11 7 air
+at 200
+set 8 10 7 8 10 7 air
+at 240
+set 8 10 7 8 10 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 61 7 bubble_column[drag=true]
+is 41 7 10 7 7 10 7 stone
+is 45 7 11 7 7 61 7 water[level=0]
+is 81 7 10 7 7 10 7 air
+is 85 7 10 7 7 10 7 water[level=8]
+is 141 7 11 7 7 11 7 air
+is 145 7 11 7 7 11 7 water[level=8]
+is 201 8 10 7 8 10 7 air
+is 205 8 10 7 8 10 7 water[level=8]
+is 241 8 10 7 8 10 7 water[level=0]
+scene lake_magma 300
+set 3 1 3 12 1 12 stone
+set 3 2 3 12 8 12 stone
+set 4 2 4 11 8 11 water
+at 0
+set 7 1 7 7 1 7 magma_block
+set 8 1 8 8 1 8 magma_block
+at 40
+set 7 5 7 7 5 7 stone
+set 8 2 8 8 2 8 stone
+at 80
+set 7 5 7 7 5 7 air
+set 8 2 8 8 2 8 air
+at 140
+set 7 1 7 7 1 7 air
+at 180
+set 7 1 7 7 1 7 magma_block
+is 0 7 1 7 7 1 7 magma_block
+is 0 8 1 8 8 1 8 magma_block
+is 20 7 2 7 7 8 7 bubble_column[drag=true]
+is 20 8 2 8 8 8 8 bubble_column[drag=true]
+is 41 7 5 7 7 5 7 stone
+is 41 8 2 8 8 2 8 stone
+is 45 7 6 7 7 8 7 water[level=0]
+is 45 8 3 8 8 8 8 water[level=0]
+is 81 7 5 7 7 5 7 air
+is 81 8 2 8 8 2 8 air
+is 85 7 5 7 7 5 7 water[level=0]
+is 85 8 2 8 8 2 8 water[level=0]
+is 90 7 5 7 7 8 7 bubble_column[drag=true]
+is 105 8 2 8 8 8 8 bubble_column[drag=true]
+is 141 7 1 7 7 1 7 air
+is 145 7 1 7 7 1 7 water[level=8]
+is 145 7 2 7 7 8 7 water[level=0]
+is 181 7 1 7 7 1 7 magma_block
+is 200 7 2 7 7 8 7 bubble_column[drag=true]
+scene lake_magma_wide 200
+set 3 1 3 12 1 12 stone
+set 3 2 3 12 8 12 stone
+set 4 2 4 11 8 11 water
+at 0
+set 6 1 6 9 1 9 magma_block
+at 40
+set 6 4 6 9 4 9 stone
+at 80
+set 6 4 6 9 4 9 air
+at 140
+set 6 1 6 9 1 9 stone
+is 0 6 1 6 9 1 9 magma_block
+is 20 6 2 6 9 8 9 bubble_column[drag=true]
+is 41 6 4 6 9 4 9 stone
+is 45 6 5 6 9 8 9 water[level=0]
+is 81 6 4 6 9 4 9 air
+is 85 6 4 6 9 4 9 water[level=0]
+is 90 6 4 6 9 8 9 bubble_column[drag=true]
+is 141 6 1 6 9 1 9 stone
+is 145 6 2 6 9 8 9 water[level=0]
