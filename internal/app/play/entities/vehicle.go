@@ -827,7 +827,9 @@ func (s *Entities) Free(e *entity.Entity) {
 		return
 	}
 	if v := r.ents.ByID(e.Vehicle); v != nil {
-		s.getsOff(r, e, v)
+		if s.getsOff(r, e, v); !s.in(r, e) {
+			return // it has come to sit somewhere else
+		}
 		s.unseat(r, e)
 	}
 	for _, id := range e.Riders {

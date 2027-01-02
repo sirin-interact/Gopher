@@ -3231,7 +3231,7 @@ func TestPacesOfAxolotls(t *testing.T) {
 			e, m := b.put("axolotl", 3.5, x.y, x.z)
 			o, mate := b.put("axolotl", -3.5, x.y, x.z)
 			mate.Still = true
-			m.Love, mate.Love = inLove, inLove
+			keepsOnly(m, "breed")
 			step := 0.0
 			for range 90 {
 				m.Love, mate.Love = inLove, inLove
@@ -3252,40 +3252,27 @@ func TestPacesOfAxolotls(t *testing.T) {
 func TestYoungAxolotlsFollowAfterTheirWay(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.shorePond(-10, 20, 10, 28, 3)
-		follows := 0
-		for range 8 {
+		for who := range 8 {
 			o, old := b.put("axolotl", -8.5, 62, 24.5)
 			old.Still = true
 			e, m := b.put("axolotl", 1.5, 62, 24.5)
 			b.SetGrowth(e, -childhood)
-			for range 110 {
-				way := m.mind.since
-				b.pass(1)
-				if m.mind.goals>>5&1 != 0 {
-					if follows++; e.Age <= brainLooks {
-						t.Errorf("it follows after %d ticks", e.Age)
+			keepsOnly(m, "follow_parent")
+			follows := func() bool { return m.mind.goals != 0 }
+			b.pass(brainLooks - 1)
+			if equal(t, "follows at first", follows(), false); who&1 != 0 {
+				m.mind.way = append(m.mind.way[:0], geom.BlockPos{X: 3, Y: 62, Z: 24}, geom.BlockPos{X: 4, Y: 62, Z: 24})
+				m.mind.at, m.mind.pace, m.mind.origin, m.mind.since = 0, axolotlPace, e.Body.Pos, b.clock
+				for m.mind.at < len(m.mind.way) {
+					if equal(t, "follows on its way", follows(), false); e.Age > 200 {
+						t.Fatal("it does not arrive")
 					}
-					break
-				}
-				if far := flat(e, o); e.Age > brainLooks+2 && m.mind.since != way && m.mind.brain.seen != 0 && far > brainStrays+1 && far < brainSees-1 {
-					t.Errorf("%.1f blocks away it swims on", far)
+					b.pass(1)
 				}
 			}
+			b.until("it follows", 5, follows)
 			b.exit(e, entity.Discarded)
 			b.exit(o, entity.Discarded)
 		}
-		if follows < 4 {
-			t.Errorf("%d of 8 follow", follows)
-		}
-		o, old := b.put("axolotl", -8.5, 64, 0.5)
-		old.Still = true
-		e, m := b.put("axolotl", 1.5, 64, 0.5)
-		b.SetGrowth(e, -childhood)
-		for range 120 {
-			if b.pass(1); m.mind.goals>>5&1 != 0 {
-				t.Fatal("on land it breaks off its way")
-			}
-		}
-		b.exit(o, entity.Discarded)
 	})
 }

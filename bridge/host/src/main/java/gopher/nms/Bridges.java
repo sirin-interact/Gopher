@@ -7,6 +7,7 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
 import com.google.gson.JsonElement;
+import gopher.live.Live;
 import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
@@ -25,6 +26,10 @@ import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -45,6 +50,8 @@ public final class Bridges {
     private static final MethodHandle OFFICIAL_PROFILE = here("profileOf", ItemMeta.class);
     private static final MethodHandle HEAD_PROFILE = here("profileOf", BlockState.class);
     private static final String PROFILE = "profile";
+    /** Components about which somebody has been told. */
+    private static final Set<String> UNREADABLE = ConcurrentHashMap.newKeySet();
     private static volatile Ops ops;
 
     private Bridges() {}
@@ -101,16 +108,54 @@ public final class Bridges {
     }
 
     public static Object toOfficial(ItemStack stack) {
+        return read(stack).official();
+    }
+
+    /** What the game makes of a stack, and the components that it cannot read, such as a cooldown of no time in a saved item. */
+    record Reading(Object official, Compound hidden) {}
+
+    static Reading read(ItemStack stack) {
         Class<?> stackType = type("world.item.ItemStack");
         if (stack == null || stack.isEmpty()) {
-            return constant(stackType, "EMPTY");
+            return new Reading(constant(stackType, "EMPTY"), Compound.EMPTY);
         }
         HostStack host = Stacks.unwrap(stack);
+        Compound components = host.patch();
+        Compound hidden = Compound.EMPTY;
+        Object patch;
+        try {
+            patch = patchOf(components);
+        } catch (RuntimeException e) {
+            hidden = unreadable(components);
+            for (String name : hidden.entries().keySet()) {
+                components = components.without(name);
+            }
+            patch = patchOf(components);
+        }
         Object kind = call(constant(type("core.registries.BuiltInRegistries"), "ITEM"), "byId", host.kind().id());
+        return new Reading(create(stackType, call(kind, "builtInRegistryHolder"), host.getAmount(), patch), hidden);
+    }
+
+    private static Object patchOf(Compound components) {
         Class<?> patches = type("core.component.DataComponentPatch");
-        Object patch = host.patch().isEmpty()
-                ? constant(patches, "EMPTY") : parse(constant(patches, "CODEC"), toTag(host.patch()));
-        return create(stackType, call(kind, "builtInRegistryHolder"), host.getAmount(), patch);
+        return components.isEmpty() ? constant(patches, "EMPTY") : parse(constant(patches, "CODEC"), toTag(components));
+    }
+
+    /** Asks the game about each component alone. */
+    private static Compound unreadable(Compound components) {
+        Compound.Builder found = Compound.builder();
+        components.forEach((name, value) -> {
+            try {
+                patchOf(Compound.of(name, value));
+            } catch (RuntimeException e) {
+                found.put(name, value);
+                if (UNREADABLE.add(name)) {
+                    Live.logger().log(Level.WARNING, "An item has a " + name + " that the code of Minecraft refuses (" + e.getMessage()
+                            + "). The item keeps it, but plugins that look into the server see the item without it");
+                }
+            }
+        });
+        return found.build();
     }
 
     public static ItemMeta metaOf(Object stack) {
@@ -163,7 +208,7 @@ public final class Bridges {
         if (host.twin() instanceof StackTwin twin) {
             return twin.official;
         }
-        return host.isEmpty() ? toOfficial(host) : StackTwin.of(host, toOfficial(host)).official;
+        return host.isEmpty() ? toOfficial(host) : StackTwin.of(host, read(host)).official;
     }
 
     /** Reads a field, unless it is one that would hold the official form of something. */
@@ -185,7 +230,7 @@ public final class Bridges {
     public static HostStack mirror(Object official) {
         HostStack stack = fromOfficial(official);
         if (!stack.isEmpty()) {
-            StackTwin.of(stack, official);
+            StackTwin.of(stack, new Reading(official, Compound.EMPTY));
         }
         return stack;
     }
@@ -196,13 +241,24 @@ public final class Bridges {
     }
 
     public static HostStack fromOfficial(Object stack) {
+        return fromOfficial(stack, Compound.EMPTY);
+    }
+
+    /** Puts back what the game could not read, unless somebody has given the stack another value for it. */
+    static HostStack fromOfficial(Object stack, Compound hidden) {
         if ((boolean) call(stack, "isEmpty")) {
             return Stacks.empty();
         }
         int id = (int) call(constant(type("core.registries.BuiltInRegistries"), "ITEM"), "getId", call(stack, "getItem"));
         Object patch = call(stack, "getComponentsPatch");
-        return Stacks.of(id, (int) call(stack, "getCount"), (boolean) call(patch, "isEmpty")
-                ? Compound.EMPTY : fromTag(store(constant(type("core.component.DataComponentPatch"), "CODEC"), patch)));
+        Compound components = (boolean) call(patch, "isEmpty")
+                ? Compound.EMPTY : fromTag(store(constant(type("core.component.DataComponentPatch"), "CODEC"), patch));
+        for (Map.Entry<String, Object> lost : hidden.entries().entrySet()) {
+            if (!components.has(lost.getKey()) && !components.has('!' + lost.getKey())) {
+                components = components.with(lost.getKey(), lost.getValue());
+            }
+        }
+        return Stacks.of(id, (int) call(stack, "getCount"), components);
     }
 
     private static Object textCodec() {

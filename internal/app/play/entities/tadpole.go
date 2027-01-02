@@ -32,7 +32,7 @@ func newTadpole(x *shoreline) *species {
 		costs: path.Wet, voice: "tadpole", loud: 1, diet: "minecraft:frog_food",
 		act: func(t *thought) { tadpoleLives(t, x) }, nature: func() nature { return &Tadpole{} },
 		hooks: hooks{
-			roams: swims, cruise: tadpoleCruise, strict: true, nudges: true, turns: shoreTurn, moves: tadpoleMoves, sound: tadpoleSound, mute: true, airs: dries, lurks: true,
+			roams: swims, cruise: tadpoleCruise, strict: true, nudges: true, turns: shoreTurn, moves: tadpoleMoves, sound: tadpoleSound, mute: true, airs: dries, lurks: true, eases: true,
 			uses: func(s *Entities, c *click) (done, swings bool) { return tadpoleUses(s, c, x) },
 		},
 	}

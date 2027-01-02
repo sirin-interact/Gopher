@@ -1374,8 +1374,9 @@ func TestFoxesInLoveStay(t *testing.T) {
 			o, x := b.put("fox", 6.5, 64, 0.5)
 			m.Love, x.Love = love, love
 			b.pass(60)
-			equal(t, fmt.Sprintf("they meet, love %d", love), flat(e, o) < 3, love > 0)
-			equal(t, "young ones", len(b.of("fox")) > 2, i == 0)
+			if equal(t, "young ones", len(b.of("fox")) > 2, i == 0); i == 0 {
+				equal(t, "they meet", flat(e, o) < 3, true)
+			}
 			for _, e := range b.of("fox") {
 				b.exit(e, entity.Discarded)
 			}

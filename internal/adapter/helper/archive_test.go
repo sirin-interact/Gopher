@@ -392,12 +392,11 @@ func TestNobodyWaitsForAnArchive(t *testing.T) {
 			defer close(done)
 			s.rest()
 		}()
-		for end := time.Now().Add(time.Minute); !exists(mark); time.Sleep(time.Millisecond) {
+		for end := time.Now().Add(time.Minute); os.Remove(mark) != nil; time.Sleep(time.Millisecond) { // Windows keeps what is still open
 			if time.Now().After(end) {
 				t.Fatal("nobody makes an archive")
 			}
 		}
-		must(t, os.Remove(mark))
 		return done
 	}
 	done := begin()

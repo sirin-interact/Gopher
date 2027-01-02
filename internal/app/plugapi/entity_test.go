@@ -1042,3 +1042,22 @@ func TestTicksAsleep(t *testing.T) {
 	})
 	r.until("some sleep", func() bool { return slept() > 2 })
 }
+
+// TestPlacesTellWhereMobsLook has a cow whose body stands another way than its head.
+func TestPlacesTellWhereMobsLook(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		for _, n := range []Num{NumHeadYaw, NumBodyYaw} {
+			if err := core.EntitySetNumber(cow, uint16(n), map[Num]float64{NumHeadYaw: 20, NumBodyYaw: 50}[n]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at, err := core.EntityLoc(cow)
+		body, _ := core.EntityGetNumber(cow, uint16(NumBodyYaw))
+		if at.Yaw != 20 || body != 50 || err != nil {
+			t.Errorf("it looks to %v and stands to %v, %v", at.Yaw, body, err)
+		}
+	})
+}

@@ -109,6 +109,11 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			}
 			return ""
 		},
+		NoLand: func() {
+			if s.helper != nil {
+				go func() { _ = s.helper.Close() }() // whoever closes the level waits for it
+			}
+		},
 		Listen: func(ctx context.Context) error {
 			if s.chatKeys != nil {
 				s.chatKeys.Await(ctx)

@@ -63,6 +63,17 @@ final class Insides {
         return invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", item);
     }
 
+    /** The official stack inside one of the API. */
+    static Object inside(ItemStack item) {
+        try {
+            Field handle = Class.forName(CRAFT + "inventory.CraftItemStack").getDeclaredField("handle");
+            handle.setAccessible(true);
+            return handle.get(item);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static ItemStack item(Object official) {
         return (ItemStack) invoke(CRAFT + "inventory.CraftItemStack", "asBukkitCopy", official);
     }

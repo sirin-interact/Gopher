@@ -58,11 +58,11 @@ func firesCrossbow(rank int8, pace, within float64, sure int32, keeps bool) goal
 				m.strafe = unloaded
 				t.plan(deed{do: cranks})
 			} else if m.aiming > 0 {
-				if m.aiming--; m.aiming == 0 {
+				m.aiming--
+				t.plan(deed{do: strains})
+				if m.aiming == 0 {
 					m.strafe, m.rest = ready, crossbowWait+1+m.dice.below(crossbowWait)
 					t.plan(deed{do: loadsBolt})
-				} else {
-					t.plan(deed{do: strains})
 				}
 			}
 		case ready:
@@ -95,21 +95,10 @@ func cranks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// strains lets everybody hear how a crossbow is drawn. All mobs share what has been heard, so several that load at once can be heard more often.
 func strains(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	st := m.Gear[MainHand]
-	total := s.loadTime(st)
-	gone := float32(total - m.mind.aiming - 1)
-	if !s.isItem(st, crossbow) {
-		return
-	}
-	for n, share := range [...]float32{windStart, windMiddle} {
-		if from := share * float32(total); gone < windStart*float32(total) {
-			s.strained[n] = false
-		} else if gone >= from && !s.strained[n] {
-			s.strained[n] = true
-			s.creaks(e, st, n)
-		}
+	if st := m.Gear[MainHand]; s.isItem(st, crossbow) {
+		total := s.loadTime(st)
+		s.strain(e, st, total-m.mind.aiming-1, total)
 	}
 }
 

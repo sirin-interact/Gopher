@@ -153,6 +153,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             case "arena" -> arena(player);
             case "command" -> byCommand(player);
             case "follow" -> follow(player);
+            case "odd" -> odd(player);
             case "emigrate" -> emigrate(player);
             case "window" -> window(player);
             case "beside" -> beside(Integer.parseInt(arguments[1]));
@@ -229,6 +230,22 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             expect("The later one of two places", cow.getLocation().getX(), home.getX() + 5);
             cow.remove();
             getLogger().info("The official ones follow");
+        }, 2);
+    }
+
+    /** The first item has a value that the code of Minecraft refuses. Plugins see it without the value, which outlasts what they change. */
+    private void odd(Player player) {
+        expect("The odd item", Insides.carried(player, 0), new ItemStack(Material.STONE, 3));
+        expect("The item beside it", Insides.carried(player, 1), new ItemStack(Material.DIRT, 7));
+        Insides.resize(player, 0, 5);
+        Insides.mark(player, 0, "odd");
+        player.updateCommands();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            ItemStack item = player.getInventory().getItem(0);
+            expect("The size after a change", item.getAmount(), 5);
+            Insides.invoke(Insides.inside(item), "setCount", 6);
+            expect("The size after a change of the stack itself", player.getInventory().getItem(0).getAmount(), 6);
+            getLogger().info("The odd item is seen");
         }, 2);
     }
 

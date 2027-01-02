@@ -536,6 +536,14 @@ func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 	faces(e)
 }
 
+// TurnBody turns a mob below its head, which follows in its own time, and everybody else as a whole.
+func (s *Entities) TurnBody(e *entity.Entity, yaw float32) {
+	head := e.Body.HeadYaw
+	if s.Look(e, geom.Rot{Yaw: yaw, Pitch: e.Body.Rot.Pitch}); bodyOf(e) != nil {
+		edit(e, func(b *entity.Body) { b.HeadYaw = head })
+	}
+}
+
 // Walk takes over where a client says its player is now. The caller has checked that it may be there. It returns false
 // when the player is dead, gone or in another place afterwards.
 func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {

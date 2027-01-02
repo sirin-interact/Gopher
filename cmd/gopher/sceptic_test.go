@@ -103,6 +103,27 @@ func TestNobodyStays(t *testing.T) {
 	}
 }
 
+// TestOddItems: the code of Minecraft refuses some values that saved items may have. Plugins that look into the server go on beside them,
+// and the items keep the values.
+func TestOddItems(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) {
+			r := sceptical(t, version)
+			r.orders("setblock 0 -50 0 chest", "forceload add 0 0")
+			r.orders(`data modify block 0 -50 0 Items append value {Slot:0b,id:"minecraft:stone",count:3,components:{"minecraft:use_cooldown":{seconds:0f}}}`)
+			alice := r.join(client.Options{Name: "Alice", View: 2, Lenient: true})
+			r.orders("item replace entity Alice hotbar.0 from block 0 -50 0 container.0", "item replace entity Alice hotbar.1 with dirt 7")
+			alice.until("the odd item", func() bool { return alice.carries("minecraft:stone") == 3 })
+			r.command("sceptic odd Alice")
+			r.says("The odd item is seen")
+			if now := r.asks("data get entity Alice Inventory[0]")[0]; !strings.Contains(now, "seconds: 0.0f") || !strings.Contains(now, `word: "odd"`) || !strings.Contains(now, "count: 6") {
+				t.Errorf("the item has become %s", now)
+			}
+			r.dismiss()
+		})
+	}
+}
+
 func testSceptic(t *testing.T, version string) {
 	r := sceptical(t, version)
 	alice := r.join(client.Options{Name: "Alice", View: 4})

@@ -4,6 +4,7 @@ import static gopher.nms.Official.call;
 import static gopher.nms.Official.type;
 
 import gopher.value.item.HostStack;
+import gopher.value.nbt.Compound;
 import java.lang.reflect.Field;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -20,15 +21,17 @@ final class StackTwin implements HostStack.Twin {
 
     final Object official;
     private final Footprint print = new Footprint();
+    private Compound hidden;
     private boolean depleted;
 
-    private StackTwin(Object official) {
-        this.official = official;
+    private StackTwin(Bridges.Reading reading) {
+        official = reading.official();
+        hidden = reading.hidden();
         print.follow(official);
     }
 
-    static StackTwin of(HostStack stack, Object official) {
-        StackTwin twin = new StackTwin(official);
+    static StackTwin of(HostStack stack, Bridges.Reading reading) {
+        StackTwin twin = new StackTwin(reading);
         stack.twin(twin);
         if (stack.isMirror()) {
             // The plugin can detach its wrapper before we settle the original handle.
@@ -55,7 +58,7 @@ final class StackTwin implements HostStack.Twin {
     @Override
     public void pull(HostStack stack) {
         if (print.follow(official)) {
-            HostStack fresh = Bridges.fromOfficial(official);
+            HostStack fresh = Bridges.fromOfficial(official, hidden);
             int count = (int) Official.read(COUNT, official);
             depleted = count <= 0;
             stack.replace(fresh.kind(), count, fresh.patch());
@@ -82,7 +85,9 @@ final class StackTwin implements HostStack.Twin {
     public void push(HostStack stack) {
         stack.twin(null);
         try {
-            Object fresh = Bridges.toOfficial(stack);
+            Bridges.Reading reading = Bridges.read(stack);
+            Object fresh = reading.official();
+            hidden = reading.hidden();
             if (!(boolean) call(fresh, "isEmpty")) {
                 Official.write(ITEM, official, Official.read(ITEM, fresh));
                 Official.write(COMPONENTS, official, Official.read(COMPONENTS, fresh));
