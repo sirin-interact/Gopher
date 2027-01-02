@@ -18,8 +18,8 @@ import (
 type Hearts interface {
 	// CreakingAt lets a creaking appear that belongs to a heart. It returns nil when there is no room, or somebody objects.
 	CreakingAt(l *tick.Level, heart geom.BlockPos) *entity.Entity
-	// CreakingHolds reports whether a creaking can stay with its heart.
-	CreakingHolds(e *entity.Entity, night bool) bool
+	// CreakingHolds reports whether a creaking can stay with a heart.
+	CreakingHolds(e *entity.Entity, heart geom.BlockPos, night bool) bool
 	// CreakingFalls takes a creaking away. CreakingBreaks does that slowly, because somebody has broken its heart.
 	CreakingFalls(e *entity.Entity)
 	CreakingBreaks(e, by *entity.Entity)
@@ -152,7 +152,7 @@ func runHeart(l *level, p pos, s state, e *world.BlockEntity) {
 		return
 	}
 	d.wait = heartEvery + int32(l.b.rand.IntN(heartLag))
-	falls := being != nil && !l.b.env.Beings.CreakingHolds(being, l.creaks(p))
+	falls := being != nil && !l.b.env.Beings.CreakingHolds(being, p, l.creaks(p))
 	if falls {
 		l.link(p, d, entity.UUID{})
 		l.b.env.Beings.CreakingFalls(being)
@@ -179,14 +179,12 @@ func (l *level) callCreaking(p pos, d *heart) *entity.Entity {
 }
 
 // orderHeart does what a plugin wants. It answers the number of the new creaking, or the place where resin has come out.
+// A creaking that the heart had before falls apart by itself.
 func (l *level) orderHeart(p pos, d *heart, what string) any {
 	if what == "resin" {
-		if at, found := l.ooze(p, 1, true); found {
+		if at, found := l.ooze(p, 1); found {
 			return []int32{at.X, at.Y, at.Z}
 		}
-		return nil
-	}
-	if being := l.Ents.ByUUID(d.creaking); being != nil && being.Removed == entity.Alive {
 		return nil
 	}
 	if being := l.callCreaking(p, d); being != nil {
@@ -283,11 +281,10 @@ func (b *Blocks) Bleed(l *tick.Level, at geom.BlockPos, e *entity.Entity) {
 }
 
 // resin runs out of the logs around a heart.
-func (l *level) resin(from pos) { l.ooze(from, 2+l.b.rand.IntN(2), false) }
+func (l *level) resin(from pos) { l.ooze(from, 2+l.b.rand.IntN(2)) }
 
-// ooze lets some clumps of resin come out of the logs around a heart, out of the closest first, and returns the place of the last one. With asks,
-// listeners may refuse each of them.
-func (l *level) ooze(from pos, left int, asks bool) (last pos, found bool) {
+// ooze lets some clumps of resin come out of the logs around a heart, out of the closest first, and returns the place of the last one.
+func (l *level) ooze(from pos, left int) (last pos, found bool) {
 	type log struct {
 		at  pos
 		far int
@@ -298,7 +295,7 @@ func (l *level) ooze(from pos, left int, asks bool) (last pos, found bool) {
 		x := logs[i]
 		for _, side := range shuffled(l.b.rand, sides[:]) {
 			at := block.Next(x.at, face(side))
-			if x.far > 0 && l.clump(at, block.Opposite(face(side)), from, asks) {
+			if x.far > 0 && l.clump(at, block.Opposite(face(side))) {
 				last, found = at, true
 				if left--; left == 0 {
 					return last, found
@@ -314,7 +311,7 @@ func (l *level) ooze(from pos, left int, asks bool) (last pos, found bool) {
 }
 
 // clump puts resin on one side of a place that is empty, or that has some already.
-func (l *level) clump(p pos, side face, heart pos, asks bool) bool {
+func (l *level) clump(p pos, side face) bool {
 	t, there := l.b.table, l.get(p)
 	s := t.Default(l.b.data.ID("minecraft:block", resinClump))
 	switch {
@@ -328,11 +325,7 @@ func (l *level) clump(p pos, side face, heart pos, asks bool) bool {
 		return false
 	}
 	s = t.Put(s, block.SideProperty(side), true)
-	if !asks {
-		l.set(p, s, notify)
-	} else if !l.turn(p, there, s, Spreads, heart) {
-		return false
-	}
+	l.set(p, s, notify)
 	l.sound(p, l.b.data.ID("minecraft:sound_event", "minecraft:block.resin.place"), 1, 1, 0)
 	l.noiseAt(noise.BlockPlace, p, nil, s)
 	return true

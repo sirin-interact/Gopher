@@ -1586,6 +1586,8 @@ func TestCreakingHoldsOn(t *testing.T) {
 			{"35 blocks", func(e *entity.Entity, _ *Player) {
 				b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 35.5, Y: 64, Z: 5.5}})
 			}, 1, true, false},
+			{"no home, since a plugin has given it to the heart", func(e *entity.Entity, _ *Player) { e.Logic.(*Mob).Nature.(*Creaking).Home = nil }, 1, true, true},
+			{"no home by day", func(e *entity.Entity, _ *Player) { e.Logic.(*Mob).Nature.(*Creaking).Home = nil }, 1, false, false},
 			{"a player in its place", func(e *entity.Entity, p *Player) {
 				b.Move(p.Entity, Place{Level: b.level, Pos: e.Body.Pos, Rot: geom.Rot{Pitch: -90}})
 			}, creakingSqueezed, true, true},
@@ -1598,7 +1600,7 @@ func TestCreakingHoldsOn(t *testing.T) {
 			e, _, _ := b.creaking(0.5, 0.5, heart)
 			c.does(e, p)
 			b.pass(c.ticks)
-			equal(t, c.what+", holds", b.CreakingHolds(e, c.night), c.holds)
+			equal(t, c.what+", holds", b.CreakingHolds(e, *heart, c.night), c.holds)
 			equal(t, c.what+", is there", alive(e), true)
 			b.exit(e, entity.Discarded)
 			b.exit(p.Entity, entity.Quit)
@@ -1894,6 +1896,8 @@ func TestCreakingOfAHeart(t *testing.T) {
 			}
 			equal(t, "home", *b.deepShown(e, "Creaking", "HOME_POS").(*geom.BlockPos), heart)
 			saved := b.Save(e)
+			why, _ := saved.String(savedReason)
+			equal(t, "why it is there", why, "DEFAULT")
 			again, err := b.Load(saved.Clone())
 			if err != nil {
 				t.Fatal(err)

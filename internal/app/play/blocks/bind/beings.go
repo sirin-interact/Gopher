@@ -398,8 +398,8 @@ func (b *Beings) Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *enti
 func (b *Beings) CreakingAt(l *tick.Level, heart geom.BlockPos) *entity.Entity {
 	return b.Ents.CreakingAt(l, heart)
 }
-func (b *Beings) CreakingHolds(e *entity.Entity, night bool) bool {
-	return b.Ents.CreakingHolds(e, night)
+func (b *Beings) CreakingHolds(e *entity.Entity, heart geom.BlockPos, night bool) bool {
+	return b.Ents.CreakingHolds(e, heart, night)
 }
 func (b *Beings) CreakingFalls(e *entity.Entity)      { b.Ents.CreakingFalls(e) }
 func (b *Beings) CreakingBreaks(e, by *entity.Entity) { b.Ents.CreakingBreaks(e, by) }

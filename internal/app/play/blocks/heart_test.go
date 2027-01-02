@@ -27,7 +27,9 @@ func (c *crowd) CreakingAt(*tick.Level, geom.BlockPos) *entity.Entity {
 	}
 	return c.add("creaking", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})
 }
-func (c *crowd) CreakingHolds(_ *entity.Entity, night bool) bool { return night && !c.creaks.strays }
+func (c *crowd) CreakingHolds(_ *entity.Entity, _ geom.BlockPos, night bool) bool {
+	return night && !c.creaks.strays
+}
 func (c *crowd) CreakingFalls(e *entity.Entity) {
 	c.creaks.fell++
 	c.store.Remove(e.ID, entity.Discarded)
@@ -326,12 +328,12 @@ func TestHeartsTakeOrders(t *testing.T) {
 		if e == nil || d.creaking != e.UUID || len(n.sounds) != 1 {
 			t.Fatalf("number %d came, the heart knows %v, with %d sounds", id, d.creaking, len(n.sounds))
 		}
-		if got := asks("creaking"); got != nil || s.creakings() != 1 {
-			t.Errorf("%d creakings, the second one is %v", s.creakings(), got)
+		id, _ = asks("creaking").(int32) // measured on Paper: it takes the new one, and the old one falls apart
+		if again := s.l.Ents.ByID(entity.ID(id)); again == nil || again == e || d.creaking != again.UUID || s.b.Beats(s.l.Level, at, e) {
+			t.Errorf("number %d came, the heart knows %v", id, d.creaking)
 		}
 
-		x := &ranger{}
-		s.b.env.Listener = x
+		s.b.env.Listener = &ranger{no: "become"} // measured on Paper: nobody is asked
 		clumps := func() (n int) {
 			for x := int32(-4); x <= 4; x++ {
 				for y := int32(0); y <= 10; y++ {
@@ -342,11 +344,6 @@ func TestHeartsTakeOrders(t *testing.T) {
 			}
 			return n
 		}
-		x.no = "become"
-		if got := asks("resin"); got != nil || clumps() != 0 {
-			t.Errorf("refused, and yet there are %d clumps, one at %v", clumps(), got)
-		}
-		x.no = ""
 		got, _ := asks("resin").([]int32)
 		if len(got) != 3 || clumps() != 1 || s.name(p3(got[0], got[1], got[2])) != "resin_clump" {
 			t.Errorf("%d clumps, one should be at %v", clumps(), got)
