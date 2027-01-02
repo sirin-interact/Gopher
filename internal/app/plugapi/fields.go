@@ -326,6 +326,7 @@ var worldFields = map[string]worldField{
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},
 	"loadedChunks":       {get: loadedChunks},
 	"blockEntities":      {get: blockEntities},
+	"tickingBlocks":      {get: tickingBlocks},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 	"bossBars":           {get: (*API).barNames},
@@ -434,6 +435,44 @@ func blockEntities(_ *API, l *tick.Level) any {
 	if w, ok := l.Blocks.(*world.World); ok {
 		for c := range w.All() {
 			n += len(c.Entities)
+		}
+	}
+	return int32(n)
+}
+
+// Measured: block entities of these types have something to do in every tick, those with a state only as long as their block has it.
+var tickingTypes = map[key.Key]struct{ property, value, except string }{
+	"minecraft:beacon": {}, "minecraft:beehive": {}, "minecraft:bell": {}, "minecraft:blast_furnace": {}, "minecraft:brewing_stand": {},
+	"minecraft:calibrated_sculk_sensor": {}, "minecraft:campfire": {}, "minecraft:conduit": {}, "minecraft:crafter": {}, "minecraft:end_gateway": {},
+	"minecraft:furnace": {}, "minecraft:hanging_sign": {}, "minecraft:hopper": {}, "minecraft:mob_spawner": {}, "minecraft:piston": {},
+	"minecraft:sculk_catalyst": {}, "minecraft:sculk_sensor": {}, "minecraft:sculk_shrieker": {}, "minecraft:shulker_box": {}, "minecraft:sign": {},
+	"minecraft:smoker": {}, "minecraft:trial_spawner": {}, "minecraft:vault": {},
+	"minecraft:jukebox":        {property: "has_record", value: "true"},
+	"minecraft:creaking_heart": {property: "creaking_heart_state", except: "uprooted"},
+	"minecraft:potent_sulfur":  {property: "potent_sulfur_state", except: "dry"},
+}
+
+func tickingBlocks(a *API, l *tick.Level) any {
+	n := 0
+	w, ok := l.Blocks.(*world.World)
+	if !ok {
+		return int32(0)
+	}
+	for c := range w.All() {
+		for _, e := range c.Entities {
+			kind := a.data.Reg["minecraft:block_entity_type"].Key(e.Type)
+			when, ticks := tickingTypes[kind]
+			if kind == "minecraft:daylight_detector" {
+				ticks = l.Dim.SkyLight
+			}
+			if ticks && when.property != "" {
+				s, _ := w.Get(e.Pos)
+				now, _ := a.data.BlockOf(s).Value(s, when.property)
+				ticks = now != when.except && (when.value == "" || now == when.value)
+			}
+			if ticks {
+				n++
+			}
 		}
 	}
 	return int32(n)

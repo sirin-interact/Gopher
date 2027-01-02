@@ -67,7 +67,8 @@ public final class Gauge extends JavaPlugin implements Listener {
             case "machine" -> machine();
             case "world" -> {
                 World world = getServer().getWorlds().getFirst();
-                getLogger().info("world " + world.getTileEntityCount() + " " + world.getGameRuleDefault(GameRule.RANDOM_TICK_SPEED)
+                getLogger().info("world " + world.getTileEntityCount() + " " + world.getTickableTileEntityCount()
+                        + " " + world.getGameRuleDefault(GameRule.RANDOM_TICK_SPEED)
                         + " " + world.getGameRuleDefault(GameRule.KEEP_INVENTORY) + " " + world.getGameRuleDefault(GameRule.MOB_GRIEFING));
             }
             case "slow" -> {
