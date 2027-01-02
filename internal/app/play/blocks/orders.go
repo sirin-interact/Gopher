@@ -59,6 +59,23 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 			return nil, false
 		}
 		x.turned(at)
+	case "shriek":
+		d, ok := x.dataAt(at).(*sculk)
+		if !ok || d.ear {
+			return nil, false
+		}
+		by, _ := v.Int32("by")
+		x.shriek(at, s, d, l.Ents.ByID(entity.ID(by)))
+	case "bloom":
+		e := x.earAt(at)
+		if _, ok := x.dataAt(at).(*catalyst); !ok || e == nil {
+			return nil, false
+		}
+		to, _ := v.Get("at")
+		p, _ := to.([]int32)
+		if points, _ := v.Int32("charge"); len(p) == 3 {
+			x.bloom(e, pos{X: p[0], Y: p[1], Z: p[2]}, points)
+		}
 	case "wobble":
 		if class != "DecoratedPotBlock" {
 			return nil, false

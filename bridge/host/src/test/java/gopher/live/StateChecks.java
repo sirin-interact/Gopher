@@ -23,6 +23,7 @@ import io.papermc.paper.block.TileStateInventoryHolder;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.block.fluid.type.FallingFluidData;
 import io.papermc.paper.block.fluid.type.FlowingFluidData;
+import io.papermc.paper.math.Position;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,9 @@ import org.bukkit.block.EnderChest;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
 import org.bukkit.block.Lectern;
+import org.bukkit.block.SculkCatalyst;
+import org.bukkit.block.SculkSensor;
+import org.bukkit.block.SculkShrieker;
 import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
 import org.bukkit.block.TileState;
@@ -536,6 +540,33 @@ final class StateChecks {
         Banner banner = (Banner) fresh(5, Material.WHITE_BANNER).getState();
         same(DyeColor.WHITE, banner.getBaseColor());
         same(List.of(), banner.getPatterns());
+    }
+
+    public static void sculkIsTold() {
+        needsPack();
+        Block block = fresh(9, Material.CALIBRATED_SCULK_SENSOR);
+        SculkSensor sensor = (SculkSensor) block.getState();
+        same(16, sensor.getListenerRange());
+        fails(IllegalArgumentException.class, () -> sensor.setListenerRange(0));
+        sensor.setListenerRange(3);
+        same(16, ((SculkSensor) block.getState()).getListenerRange());
+        sensor.update();
+        same(3, ((SculkSensor) block.getState()).getListenerRange());
+        same(3, core.tile(0, 9, 80, -40).get("Paper.ListenerRange"));
+        sensor.setListenerRange(16);
+        sensor.update();
+        holds(!core.tile(0, 9, 80, -40).has("Paper.ListenerRange"), "the usual range is not saved");
+        block.setType(Material.SCULK_SHRIEKER);
+        ((SculkShrieker) block.getState()).tryShriek(player("Alice"));
+        same(Compound.of("by", player("Alice").getEntityId()), core.extras().orders.get("shriek"));
+        block.setType(Material.SCULK_CATALYST);
+        SculkCatalyst catalyst = (SculkCatalyst) block.getState();
+        catalyst.bloom(block.getRelative(1, 0, 0), 7);
+        same(Compound.of("at", new int[] {10, 80, -40}).with("charge", 7), core.extras().orders.get("bloom"));
+        catalyst.bloom(Position.fine(-0.5, 63.9, 2), 5);
+        same(Compound.of("at", new int[] {-1, 63, 2}).with("charge", 5), core.extras().orders.get("bloom"));
+        fails(IllegalArgumentException.class, () -> catalyst.bloom(block, 0));
+        block.setType(Material.AIR);
     }
 
     /** The core counts from the moment it began. */

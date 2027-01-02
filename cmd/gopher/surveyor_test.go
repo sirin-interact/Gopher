@@ -42,6 +42,8 @@ func testSurveyor(t *testing.T, k *kit) {
 	surveys("Spawners", 12, -60, 8, "spawner=true false true true false true", "spawner gone=STONE null", "spawner minecart=true false true true")
 	r.command("data get block 10 -60 8 SuccessCount")
 	r.says("has the following block data: 7")
+	surveys("Sculk", 8, -60, -6, "shrieker=false true", "catalyst=true", "sculk of a block=true", "sculk of a place=true", "range=8 16 refused 12",
+		"from 11 blocks=true", "from 6 blocks=false")
 	r.command("data get block 10 -60 8 LastOutput")
 	r.says(`has the following block data: "well"`)
 
