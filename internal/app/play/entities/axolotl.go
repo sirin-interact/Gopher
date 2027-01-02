@@ -35,7 +35,9 @@ const (
 	axolotlCruise = 0.1
 	axolotlCrawl  = 0.15 // share of its speed that it has on land
 	axolotlPace   = 0.5
-	axolotlEager  = 0.6  // pace towards what it hunts
+	axolotlEager  = 0.6  // pace towards what it hunts, and of a young one towards a grown one
+	axolotlCourts = 0.2  // pace towards its mate, and
+	axolotlStalks = 0.5  // the share that it has of that on land
 	axolotlFar    = 10.0 // blocks that it swims in one go
 	axolotlFamily = 16.0 // blocks around one of a group that has just appeared
 
@@ -62,7 +64,7 @@ type Axolotl struct {
 func newAxolotl(x *shoreline) *species {
 	k := animal("axolotl", 1, 1, 1, "minecraft:axolotl_food")
 	k.goals = []goal{
-		axolotlLies(0), breeds(1, axolotlPace), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes, ready: true}), tempted(3, axolotlPace), axolotlSeeksWater(4), followsParent(4, axolotlPace),
+		axolotlLies(0), brainBreeds(1, axolotlCourts, 2), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes, ready: true}), brainTempted(3, axolotlPace, temptedNear), axolotlSeeksWater(4), brainFollows(4, axolotlEager, true),
 		shoreRoams(5, axolotlRoams), watches(6, 6),
 	}
 	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Axolotl).shoreEyes }, x.axolotlFinds, keeps)}
@@ -75,7 +77,7 @@ func newAxolotl(x *shoreline) *species {
 		}
 	}
 	k.hooks = hooks{
-		roams: wades, cruise: axolotlCruise, strict: true, nudges: true, halts: true, turns: shoreTurn, legs: shoreLegs(axolotlCrawl), moves: axolotlMoves, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
+		roams: wades, cruise: axolotlCruise, strict: true, nudges: true, halts: true, turns: shoreTurn, legs: axolotlLegs, moves: axolotlMoves, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
 			return w.wet(at) && w.stands(at, "minecraft:axolotls_spawnable_on")
 		},
@@ -90,6 +92,14 @@ func newAxolotl(x *shoreline) *species {
 		},
 	}
 	return k
+}
+
+// axolotlLegs leaves an axolotl a share of its speed on land, more of it on the way to its mate.
+func axolotlLegs(t *thought, speed float64) float64 {
+	if t.pursues("breed") {
+		return speed * axolotlStalks
+	}
+	return speed * axolotlCrawl
 }
 
 // axolotlRoams swims ten blocks towards one of the blocks around its feet, or up to what is in the way, and stays off the ground.
