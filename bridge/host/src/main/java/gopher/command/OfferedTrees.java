@@ -34,6 +34,19 @@ final class OfferedTrees {
 
     /** Runs a command of the command map from a node. */
     public record Delegate(Command command, String label) implements BukkitBrigadierCommand<BukkitBrigadierCommandSource> {
+        /** The command without its arguments. */
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        LiteralCommandNode<CommandSourceStack> literal() {
+            return (LiteralCommandNode) LiteralArgumentBuilder.<BukkitBrigadierCommandSource>literal(label).requires(this).executes(this).build();
+        }
+
+        /** Takes any text. */
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCommandNode<CommandSourceStack, String> arguments() {
+            return (ArgumentCommandNode) RequiredArgumentBuilder.<BukkitBrigadierCommandSource, String>argument(
+                    "args", StringArgumentType.greedyString()).suggests(this).executes(this).build();
+        }
+
         @Override
         public int run(CommandContext<BukkitBrigadierCommandSource> context) {
             return Bukkit.dispatchCommand(context.getSource().getBukkitSender(), context.getRange().get(context.getInput())) ? 1 : 0;
@@ -75,11 +88,9 @@ final class OfferedTrees {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void ask(String label, Command command) {
         Delegate delegate = new Delegate(command, label);
-        ArgumentCommandNode<BukkitBrigadierCommandSource, String> arguments =
-                RequiredArgumentBuilder.<BukkitBrigadierCommandSource, String>argument("args", StringArgumentType.greedyString())
-                        .suggests(delegate).executes(delegate).build();
-        LiteralCommandNode<BukkitBrigadierCommandSource> usual = LiteralArgumentBuilder.<BukkitBrigadierCommandSource>literal(label)
-                .requires(delegate).executes(delegate).then(arguments).build();
+        ArgumentCommandNode<BukkitBrigadierCommandSource, String> arguments = (ArgumentCommandNode) delegate.arguments();
+        LiteralCommandNode<BukkitBrigadierCommandSource> usual = (LiteralCommandNode) delegate.literal();
+        usual.addChild(arguments);
         CommandRegisteredEvent<BukkitBrigadierCommandSource> event = new CommandRegisteredEvent<>(
                 label, delegate, command, new RootCommandNode<>(), usual, arguments);
         Bukkit.getPluginManager().callEvent(event);
@@ -91,7 +102,7 @@ final class OfferedTrees {
         }
     }
 
-    private static boolean isUsual(CommandNode<?> node, CommandNode<?> arguments) {
+    static boolean isUsual(CommandNode<?> node, CommandNode<?> arguments) {
         return node.getChildren().size() == 1 && node.getChildren().iterator().next() == arguments && arguments.getChildren().isEmpty();
     }
 

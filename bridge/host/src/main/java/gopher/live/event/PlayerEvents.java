@@ -1,11 +1,8 @@
 package gopher.live.event;
 
-import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.boot.HostSettings;
 import gopher.gen.Action;
 import gopher.gen.BedResult;
@@ -31,7 +28,6 @@ import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import io.papermc.paper.block.bed.BedEnterAction;
-import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -124,7 +120,7 @@ final class PlayerEvents {
         bridge.on(Events.FoodLevelChange.NUMBER, PlayerEvents::food, FoodLevelChangeEvent.class);
         bridge.on(Events.PlayerBucket.NUMBER, PlayerEvents::bucket, PlayerBucketFillEvent.class,
                 PlayerBucketEmptyEvent.class);
-        bridge.on(Events.PlayerCommandSend.NUMBER, PlayerEvents::commands, PlayerCommandSendEvent.class, AsyncPlayerSendCommandsEvent.class);
+        bridge.on(Events.PlayerCommandSend.NUMBER, PlayerEvents::commands, PlayerCommandSendEvent.class);
         bridge.on(Events.PlayerItemHeld.NUMBER, PlayerEvents::held, PlayerItemHeldEvent.class);
         bridge.on(Events.PlayerSwapHands.NUMBER, PlayerEvents::swap, PlayerSwapHandItemsEvent.class);
         bridge.on(Events.PluginMessage.NUMBER, PlayerEvents::message);
@@ -383,21 +379,10 @@ final class PlayerEvents {
 
     private static void commands(Events.PlayerCommandSend e) {
         List<String> names = new ArrayList<>(e.names());
-        if (EventBridge.hasListener(AsyncPlayerSendCommandsEvent.getHandlerList())) {
-            offer(e, names);
-        }
         EventBridge.call(e, new PlayerCommandSendEvent(Wire.player(e.p()), names));
         if (!names.equals(e.names())) {
             e.names(names);
         }
-    }
-
-    /** The core has the tree of the commands, so plugins can only take whole commands out of this one. */
-    private static void offer(Events.PlayerCommandSend e, List<String> names) {
-        RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
-        names.forEach(name -> root.addChild(LiteralArgumentBuilder.<CommandSourceStack>literal(name).build()));
-        EventBridge.call(e, new AsyncPlayerSendCommandsEvent<>(Wire.player(e.p()), root, false));
-        names.removeIf(name -> root.getChild(name) == null);
     }
 
     private static void drop(Events.PlayerDropItem e) {

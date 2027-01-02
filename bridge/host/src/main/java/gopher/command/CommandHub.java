@@ -79,6 +79,7 @@ public final class CommandHub {
     private boolean treeChanged;
     /** Null when plugins have to be asked again. */
     private OfferedTrees offered;
+    private boolean unreadable;
 
     public CommandHub(HostServer server, HostContext context) {
         this.server = server;
@@ -392,12 +393,23 @@ public final class CommandHub {
         if (offered == null) {
             offered = OfferedTrees.wanted() ? OfferedTrees.collect(known, this::isOwn) : new OfferedTrees();
         }
+        if (TreeDraft.wanted() && sender instanceof Player player) {
+            try {
+                return new TreeDraft(player, new TreeWriter(player, this::reportBroken), known, offered).finish();
+            } catch (RuntimeException e) {
+                if (!unreadable) {
+                    unreadable = true;
+                    logger.log(Level.SEVERE, "What plugins have made of the commands of " + player.getName()
+                            + " cannot be shown, so their changes do not count", e);
+                }
+            }
+        }
         try {
-            return TreeWriter.write(sender, known, offered, this::reportBroken);
+            return new TreeWriter(sender, this::reportBroken).write(known, offered);
         } catch (RuntimeException e) {
             logger.log(Level.SEVERE, "A plugin offers a tree of commands that cannot be shown, so clients get none from it", e);
             offered = new OfferedTrees();
-            return TreeWriter.write(sender, known, offered, this::reportBroken);
+            return new TreeWriter(sender, this::reportBroken).write(known, offered);
         }
     }
 

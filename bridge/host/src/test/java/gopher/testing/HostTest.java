@@ -5,14 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import gopher.command.TreeNode;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -247,6 +252,65 @@ class HostTest {
                 () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("name=secret,") || node.contains("eyeplugin:eye")),
                         run::toString),
                 () -> assertFalse(run.logged("could not run the command"), run::toString));
+    }
+
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginsChangeWhatClientsSeeOfCommands(String version) throws IOException {
+        install("usher");
+        HostRun run = HostRun.start(version, folder, "plugins", script("core trigger", "core me", "join Guest", "tree Guest",
+                "as Guest hall keys 3", "join Knot", "tree Knot").toString());
+        List<String> usual = List.of("usher:bell args", "bell args", "usher:again args", "again args");
+        List<String> core = List.of("minecraft:trigger args", "trigger args", "minecraft:me args", "me args");
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("async false, before false, beside false, hall [open, keys, back]"), run.checks("Guest"), run::toString),
+                () -> assertEquals(List.of("keys 3"), run.checks("hall"), "what is hidden works as before"),
+                () -> assertTrue(run.logged("have made of the commands of Knot"), run::toString),
+                () -> assertEquals(Stream.of(
+                        List.of("/", "usher:again args", "again args", "hall*128 open", "hall*128 back ->0", "usher:hall*128 open",
+                                "usher:hall*128 keys count", "usher:hall*128 back ->0", "trigger*192 party", "minecraft:me args", "map*128 north0",
+                                "map*128 south", "me*128 tea", "usher:bell*64", "bell*64", "minecraft:trigger*64"),
+                        List.of("/"), usual, hall(""), core).flatMap(List::stream).toList(),
+                        shown(run.results("node")), run::toString),
+                () -> assertFalse(run.logged("Could not pass event"), run::toString));
+    }
+
+    private static List<String> hall(String mark) {
+        return Stream.of("hall", "usher:hall").flatMap(label -> Stream.of("open", "keys count", "back ->0").map(way -> label + mark + ' ' + way)).toList();
+    }
+
+    /** Every way through the trees that has an end, with the mark of its first word, but for the commands of the API. Each tree begins with "/". */
+    private static List<String> shown(List<String> nodes) {
+        Pattern form = Pattern.compile("TreeNode\\[kind=(\\d), name=(.*), flags=(\\d+), children=\\[(.*)], redirect=(-?\\d+), parser=.*");
+        List<String> ways = new ArrayList<>();
+        int start = 0;
+        for (int i = 1; i <= nodes.size(); i++) {
+            if (i == nodes.size() || nodes.get(i).startsWith("TreeNode[kind=0")) {
+                ways.add("/");
+                walk(nodes.subList(start, i).stream().map(node -> {
+                    Matcher parts = form.matcher(node);
+                    assertTrue(parts.matches(), node);
+                    return parts;
+                }).toList(), 0, "", ways);
+                start = i;
+            }
+        }
+        ways.removeIf(way -> way.matches("(bukkit:)?(plugins|pl|version|ver|about|help|\\?) args"));
+        return ways;
+    }
+
+    private static void walk(List<Matcher> nodes, int at, String way, List<String> ways) {
+        Matcher node = nodes.get(at);
+        if (node.group(4).isEmpty()) {
+            ways.add(way + (node.group(5).equals("-1") ? "" : " ->" + node.group(5)));
+            return;
+        }
+        for (String child : node.group(4).split(", ")) {
+            Matcher next = nodes.get(Integer.parseInt(child));
+            int mark = at == 0 ? Integer.parseInt(next.group(3)) & TreeNode.ON_TOP : 0;
+            walk(nodes, Integer.parseInt(child), (way + ' ' + next.group(2)).strip() + (mark == 0 ? "" : "*" + mark), ways);
+        }
     }
 
     /** Plugins that make commands while the server runs ask for a reload of the data to have them registered. */

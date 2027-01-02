@@ -1,0 +1,9 @@
+name: Usher
+version: "1.0"
+main: usher.Usher
+api-version: "1.21"
+commands:
+  bell:
+    description: Rings
+  again:
+    description: Sends the commands of a player anew, twice
