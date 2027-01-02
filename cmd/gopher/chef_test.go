@@ -71,7 +71,7 @@ func testChef(t *testing.T, k *kit) {
 	r.command("scoreboard players set Alice n 1")
 	ask("execute as Alice unless predicate chef:rich run say poor", "poor")
 	r.command(`data merge storage chef:menu {title:"Soup"}`)
-	ask("item modify entity Alice hotbar.0 chef:name", "Modified")
+	ask("execute as Alice run item modify entity Alice hotbar.0 chef:name", "Modified")
 	ask("data get entity Alice Inventory[0].components.minecraft:custom_name", `Soup`)
 	r.command(`tellraw Alice ["You cooked ",{"score":{"name":"#dishes","objective":"n"}}," of ",{"nbt":"title","storage":"chef:menu"}]`)
 	soup := `"Soup"`
