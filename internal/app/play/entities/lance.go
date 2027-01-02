@@ -187,7 +187,7 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	var victims []*entity.Entity
 	r.ents.InBox(entity.Grow(geom.AABB{Min: eyes, Max: eyes}, most+margin, most+margin, most+margin), func(o *entity.Entity) bool {
-		if o != e && hittable(o) && o.ID != e.Vehicle && o.Vehicle != e.ID && (o.Vehicle == 0 || o.Vehicle != e.Vehicle) && !x.spares(o.ID) && pierces(o.Body.Box(), margin, from, to) {
+		if o != e && (hittable(o) || s.reacts(o)) && o.ID != e.Vehicle && o.Vehicle != e.ID && (o.Vehicle == 0 || o.Vehicle != e.Vehicle) && !x.spares(o.ID) && pierces(o.Body.Box(), margin, from, to) {
 			victims = append(victims, o)
 		}
 		return true
@@ -230,6 +230,9 @@ func (s *Entities) lances(e *entity.Entity, m *Mob, o *entity.Entity, damage flo
 		src.Type = s.Damage("minecraft:mob_attack").Type
 	}
 	if damage = s.sharpened(st, o, src, damage); !(damage > 0) || !s.Hurt(o, src, damage) {
+		if unseats && s.in(r, o) && s.reacts(o) {
+			s.unseats(o)
+		}
 		return false
 	}
 	if s.in(r, o) && s.in(r, e) && pushes { // the harm of spears itself pushes nobody

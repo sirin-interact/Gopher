@@ -207,16 +207,17 @@ func TestPacksChooseWhatTamesNautiluses(t *testing.T) {
 	}
 }
 
-// Measured: spears throw everybody off who is not in the tag, and before 26.3 also interactions.
+// Measured: spears throw everybody off who is not in the tag, and before 26.3 also interactions, but only those that respond.
 func TestPacksChooseWhoStaysOnItsMount(t *testing.T) {
 	for _, pack := range []map[string]string{nil, {"entity_type/cannot_be_dismounted_by_item_usage": "husk"}} {
 		eachPacked(t, pack, func(t *testing.T, b *lab) {
 			p, _ := b.join("Anna", 0.5, 64, 3.5)
 			b.Look(p.Entity, geom.Rot{Yaw: 180})
 			spear := b.with(b.stack("stick", 1), "minecraft:piercing_weapon", nbt.NewCompound().Put("deals_knockback", int8(0)).Put("dismounts", int8(1)))
-			for _, kind := range []string{"husk", "zombie", "interaction"} {
+			for _, kind := range []string{"husk", "zombie", "interaction", "silent interaction"} {
 				pig, _ := b.put("pig", 0.5, 64, 0.5)
-				e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+kind).Put("Pos", doubles(pig.Body.Pos)))
+				name, silent := strings.CutPrefix(kind, "silent ")
+				e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(pig.Body.Pos)).PutBool("response", !silent))
 				if err == nil {
 					err = b.Enter(e, b.level)
 				}
@@ -224,13 +225,44 @@ func TestPacksChooseWhoStaysOnItsMount(t *testing.T) {
 					t.Fatal(err)
 				}
 				equal(t, kind+" gets on", b.Mount(e, pig), true)
-				stays := b.data.Version.Data >= version263 && kind == map[bool]string{true: "interaction", false: "husk"}[pack == nil]
+				stays := silent || b.data.Version.Data >= version263 && kind == map[bool]string{true: "interaction", false: "husk"}[pack == nil]
 				p.Inventory.Set(p.Held, spear)
 				p.swung = 100
 				equal(t, "stabs", b.Stab(p), true)
 				equal(t, kind+" stays", e.Vehicle == pig.ID, stays)
+				_, noted := e.Extra.Compound("attack")
+				equal(t, kind+" notes the blow", noted, name == "interaction")
 				b.exit(e, entity.Discarded)
 				b.exit(pig, entity.Discarded)
+			}
+		})
+	}
+}
+
+// Measured with zombies that charge at somebody who sits beside an interaction.
+func TestPacksChooseWhomMobsThrowOff(t *testing.T) {
+	for _, pack := range []map[string]string{nil, {"entity_type/cannot_be_dismounted_by_item_usage": "villager"}} {
+		eachPacked(t, pack, func(t *testing.T, b *lab) {
+			free := nbt.NewCompound().Put("max_duration_ticks", int32(2000))
+			spear := b.with(b.stack("iron_spear", 1), "minecraft:kinetic_weapon", nbt.NewCompound().Put("damage_conditions", free).Put("dismount_conditions", free))
+			for _, kind := range []string{"villager", "interaction"} {
+				pig, _ := b.put("pig", 0.5, 64, 2.2)
+				o, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+kind).Put("Pos", doubles(pig.Body.Pos)))
+				if err == nil {
+					err = b.Enter(o, b.level)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				equal(t, kind+" gets on", b.Mount(o, pig), true)
+				e, m := b.put("zombie", 0.5, 64, 0.5)
+				m.Gear[MainHand] = spear
+				lanceHits(b.Entities, e, m, &deed{n: 5})
+				stays := b.data.Version.Data >= version263 && kind == map[bool]string{true: "interaction", false: "villager"}[pack == nil]
+				equal(t, kind+" stays", o.Vehicle == pig.ID, stays)
+				for _, x := range []*entity.Entity{o, pig, e} {
+					b.exit(x, entity.Discarded)
+				}
 			}
 		})
 	}
