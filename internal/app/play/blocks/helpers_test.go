@@ -579,7 +579,9 @@ func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.
 func (c *crowd) MayTouch(e *entity.Entity, _ geom.BlockPos) bool {
 	return !slices.Contains(c.guests, e)
 }
-func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
+func (c *crowd) PlayerNear(_ *tick.Level, _ geom.Vec3, _ float64, draws bool) bool {
+	return !c.creaks.alone && !(draws && c.creaks.ignored)
+}
 func (c *crowd) PlayerAround(_ *tick.Level, x, z, distance float64) bool {
 	return c.far == nil || math.Hypot(c.far.X-x, c.far.Z-z) < distance
 }

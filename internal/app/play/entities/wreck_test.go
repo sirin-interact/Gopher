@@ -466,6 +466,17 @@ func TestSpawnerCarts(t *testing.T) {
 	x.cage.Players = -1 // measured: everybody counts then
 	b.pass(2)
 	equal(t, "waits no longer", delay(), 3)
+	x.cage.Players = 5 // measured on Paper: blocks count from the middle of the one it is in
+	b.Move(p.Entity, at(b, 0.5, 69.4, 0.5))
+	b.pass(1)
+	equal(t, "somebody is above", delay(), 2)
+	p.Unnoticed = true
+	b.pass(2)
+	equal(t, "somebody does not count", delay(), 2)
+	p.Unnoticed = false
+	b.Move(p.Entity, at(b, 0.5, 69.6, 0.5))
+	b.pass(2)
+	equal(t, "somebody is too far above", delay(), 2)
 	x.cage = cage.Read(data)
 	b.Move(p.Entity, at(b, 10.5, 64, 0.5))
 	b.SetMode(p, Spectator)

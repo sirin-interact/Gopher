@@ -16,9 +16,9 @@ import (
 
 // creaks is what a crowd knows of creakings.
 type creaks struct {
-	alone, crowded, strays bool // no player is near, there is no room for one, it has gone too far
-	fell, broke            int
-	by                     *entity.Entity
+	alone, ignored, crowded, strays bool // no player is near, or none who counts, there is no room for one, it has gone too far
+	fell, broke                     int
+	by                              *entity.Entity
 }
 
 func (c *crowd) CreakingAt(*tick.Level, geom.BlockPos) *entity.Entity {
@@ -154,7 +154,7 @@ func TestHeartCalls(t *testing.T) {
 			has  func(yes int32)
 		}{
 			{"danger", func(yes int32) { s.rules["peaceful"] = 1 - yes }}, {"mobs", func(yes int32) { s.rules["minecraft:spawn_mobs"] = yes }}, {"monsters", func(yes int32) { s.rules["minecraft:spawn_monsters"] = yes }},
-			{"players", func(yes int32) { s.crowd.creaks.alone = yes == 0 }}, {"night", func(yes int32) { s.sky.time = 6000 + int64(yes)*12000 }},
+			{"players", func(yes int32) { s.crowd.creaks.alone = yes == 0 }}, {"players who count", func(yes int32) { s.crowd.creaks.ignored = yes == 0 }}, {"night", func(yes int32) { s.sky.time = 6000 + int64(yes)*12000 }},
 		} {
 			gone()
 			c.has(0)
