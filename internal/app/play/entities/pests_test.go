@@ -2821,6 +2821,21 @@ func TestSulfurCubesOfDatapacks(t *testing.T) {
 		b.pass(1)
 		counts("calls for the block and the place at once", 9, 5)
 		near(t, "health after both at once", m.Value(b.known.maxHealth), higher)
+		b.Vanish(e)
+
+		clear(called)
+		b.env.Call = func(e *entity.Entity, name key.Key) {
+			called[name]++
+			if err := b.Rewrite(e, b.Save(e).Put("equipment", nbt.NewCompound().Put("body", b.env.Items.Encode(b.stack("dirt", 1))))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e, _, _ = cube("bookshelf", 1.2)
+		b.pass(3)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+		b.pass(3)
+		counts("calls of a block that the first one replaces", 1, 0)
+		near(t, "health with what the function gave it", e.Logic.(*Mob).Value(b.known.maxHealth), 8)
 	}, "sulfur_cube")
 }
 
