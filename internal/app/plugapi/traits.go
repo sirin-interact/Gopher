@@ -371,11 +371,7 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 		}
 		return float64(m.Growth), true
 	case NumUsedFor, NumUseLeft:
-		p, ok := e.Logic.(*entities.Player)
-		if !ok {
-			return 0, true
-		}
-		_, ticks, left := p.Using()
+		ticks, left := a.game.Entities.InUse(e)
 		if n == NumUseLeft {
 			return float64(left), true
 		}
