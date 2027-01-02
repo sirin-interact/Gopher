@@ -379,7 +379,7 @@ func (j *jit) hostFuncs() []hostFunc {
 		f(t, Args{vm.at(t.sp)})
 	}}
 	l[hostMod] = hostFunc{"mod", "dd", "d", func(_ context.Context, _ api.Module, s []uint64) {
-		s[0] = math.Float64bits(math.Mod(math.Float64frombits(s[0]), math.Float64frombits(s[1])))
+		s[0] = math.Float64bits(rem(math.Float64frombits(s[0]), math.Float64frombits(s[1])))
 	}}
 	return l
 }

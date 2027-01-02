@@ -257,14 +257,14 @@ load: // the last frame goes on, or begins
 			{
 				p := (*float32)(unsafe.Add(sp, -8))
 				a, b := *p, *(*float32)(sp)
-				*p = float32(math.Mod(float64(a), float64(b)))
+				*p = float32(rem(float64(a), float64(b)))
 			}
 		case op.Drem:
 			sp = unsafe.Add(sp, -16)
 			{
 				p := (*float64)(unsafe.Add(sp, -16))
 				a, b := *p, *(*float64)(sp)
-				*p = math.Mod(a, b)
+				*p = rem(a, b)
 			}
 		case op.Irem:
 			if *(*int32)(unsafe.Add(sp, -8)) == 0 {
@@ -1541,4 +1541,16 @@ func (s *Switch) find(k int32) int {
 		return int(s.Targets[lo])
 	}
 	return int(s.Default)
+}
+
+// rem is the operator %. NaN has the same bits as on a real machine, which nobody promises but some print.
+func rem(a, b float64) float64 {
+	if a != a || b != b {
+		return math.Float64frombits(0x7ff8000000000000)
+	}
+	if math.IsInf(a, 0) || b == 0 {
+		zero := b - b
+		return zero / zero
+	}
+	return math.Mod(a, b)
 }
