@@ -55,7 +55,7 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 | FoxAddition | Works on 1.21.11, does not recognise 26.1.2 |
 | Inventory Rollback Plus | Works up to 26.3, does not recognise 26.4.1, on Paper too |
 | LagFixer | Slowing down the AI of mobs has no effect |
-| ModelEngine | R4.1.1 generated a resource pack, displayed a model, relayed a hit to its base entity and restored the model after a restart on 1.21.11, 26.1.2, 26.2 and 26.3. We disabled eager skin generation for the offline bot. The plugin rejects 26.4.1. |
+| ModelEngine | R4.1.1 generated a resource pack, displayed a model, relayed a hit to its base entity and restored a [saved model](plugins.md#custom-blocks-and-items) after server and JVM restarts on 1.21.11, 26.1.2, 26.2 and 26.3. We disabled eager skin generation for the offline bot. The plugin rejects 26.4.1. |
 | NoChatReports | Works on 26.1.2 to 26.3. It misreads 1.21.11 and does not know 26.4.1 |
 | PurpurExtras | What needs Purpur is off |
 | SetSpawn | Version 3.1 works. Version 3.2 needs Java 26 |

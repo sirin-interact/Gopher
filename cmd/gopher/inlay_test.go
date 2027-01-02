@@ -47,8 +47,12 @@ func testInlay(t *testing.T, k *kit) {
 			continue
 		}
 		placeInlay(t, r, alice)
-		r.clean()
-		restartInlay(t, r)
+		replaceInlayHost(t, r)
+		alice = r.join(client.Options{Name: "Alice"})
+		r.says("CHECK block=inlay:pillar[axis=x] wand=true")
+		alice.seesBlock(geom.BlockPos{Y: 101}, "minecraft:stone")
+		alice.until("saved wands after JVM restart", func() bool { return alice.carries("minecraft:paper") == 10 })
+		stopAfterReplacement(r)
 	}
 }
 
@@ -72,8 +76,9 @@ func placeInlay(t *testing.T, r *running, alice bot) {
 	})
 }
 
-func restartInlay(t *testing.T, r *running) {
+func replaceInlayHost(t *testing.T, r *running) {
 	t.Helper()
+	r.clean()
 	// Only this test server's plugin process goes away. The game keeps
 	// its original tables and the new host must register the same ids.
 	pid := javaBelow(r.cmd.Process.Pid)
@@ -88,10 +93,17 @@ func restartInlay(t *testing.T, r *running) {
 		t.Fatal(err)
 	}
 	r.says("The plugins are back after")
-	alice := r.join(client.Options{Name: "Alice"})
-	r.says("CHECK block=inlay:pillar[axis=x] wand=true")
-	alice.seesBlock(geom.BlockPos{Y: 101}, "minecraft:stone")
-	alice.until("saved wands after JVM restart", func() bool { return alice.carries("minecraft:paper") == 10 })
+}
+
+func stopAfterReplacement(r *running) {
+	r.Helper()
 	r.command("stop")
 	r.wantEnd(exitOK)
+	for line := range strings.Lines(r.output()) {
+		switch {
+		case strings.Contains(line, "The plugin host is gone"), strings.Contains(line, "plugin host lost:"):
+		case strings.Contains(line, " ERROR]: "), strings.Contains(line, "Exception"), strings.Contains(line, "moved wrongly"):
+			r.Errorf("the server said %s", line)
+		}
+	}
 }

@@ -73,7 +73,16 @@ func testModelEngine(t *testing.T, version string) {
 	alice = r.join(client.Options{Name: "Alice", Lenient: true})
 	r.says("CHECK block=inlay:pillar[axis=z] wand=true")
 	checkTrackedModel(r, alice)
-	r.stop()
+
+	// The chunk stays in the core. The new JVM must hear about its saved
+	// entities even though the chunk is never read from disk again.
+	replaceInlayHost(t, r)
+	alice = r.join(client.Options{Name: "Alice", Lenient: true})
+	r.says("CHECK block=inlay:pillar[axis=z] wand=true")
+	alice.runs("data get entity @e[type=pig,limit=1] Health")
+	alice.hears("9.0f")
+	checkTrackedModel(r, alice)
+	stopAfterReplacement(r)
 }
 
 func checkModelPack(t *testing.T, cfg string) {

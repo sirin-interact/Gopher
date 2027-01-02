@@ -860,6 +860,30 @@ func TestSpawning(t *testing.T) {
 	})
 }
 
+func TestEntitiesOfANewHost(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		id, err := core.WorldSpawn(r.here(3, 1, 3), r.typeOf("cow"), nil, "CUSTOM")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		check := func(fresh int) {
+			t.Helper()
+			list, err := core.WorldEntities(0, nil)
+			if err != nil || len(list.All) != 1 || list.All[0] != id || len(list.Fresh) != fresh ||
+				fresh != 0 && list.Fresh[0].ID != id {
+				t.Errorf("want cow %d, fresh count %d, got %+v, %v", id, fresh, list, err)
+			}
+		}
+		check(0)
+		r.api.Lands().WorldAdded(r.levels[0])
+		check(1)
+		check(0)
+	})
+}
+
 // TestEntitiesOfAChunk compares with a look into the box of the chunk that leaves out what stands beside it, in the same order.
 func TestEntitiesOfAChunk(t *testing.T) {
 	r := newRig(t)

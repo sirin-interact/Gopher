@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -66,6 +67,13 @@ func (l Lands) WorldAdded(w *tick.Level) {
 		levels[w.Index] = w
 		a.levels.Store(&levels)
 		a.countWrites(w)
+	} else {
+		// Only the previous JVM knows these IDs. Send their descriptions in
+		// the first query again, without a separate request per entity.
+		w.Ents.InBox(geom.AABB{Min: everywhere.Min, Max: everywhere.Max}, func(e *entity.Entity) bool {
+			e.Seen = false
+			return true
+		})
 	}
 	a.reportCounts(w)
 	info := a.worldInfo(w)

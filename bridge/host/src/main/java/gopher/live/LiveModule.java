@@ -55,15 +55,19 @@ import gopher.value.text.English;
 import gopher.value.text.Texts;
 import io.papermc.paper.configuration.GlobalConfiguration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.world.EntitiesLoadEvent;
 
 /** Everything that exists in the core and not here: worlds, entities, players and inventories. */
 public final class LiveModule implements LiveObjects {
@@ -222,7 +226,35 @@ public final class LiveModule implements LiveObjects {
     public void worldAdded(WorldInfo info) {
         HostWorld world = Live.worlds().add(info);
         Internals.worldAdded(world);
+        var present = existingEntities(world);
         Terrains.added(world);
+        present.forEach((chunk, group) -> {
+            group.removeIf(entity -> !entity.isInWorld());
+            if (!group.isEmpty()) {
+                Bukkit.getPluginManager().callEvent(new EntitiesLoadEvent(chunk, group));
+            }
+        });
+    }
+
+    /**
+     * A new world has no chunks yet. A replacement JVM joins a running world whose
+     * entities will not get another chunk load. Take one snapshot before WorldInit
+     * handlers can add more, and use the positions in it without remote lookups.
+     */
+    private static Map<Chunk, List<Entity>> existingEntities(HostWorld world) {
+        if (EntitiesLoadEvent.getHandlerList().getRegisteredListeners().length == 0 || world.getEntityCount() == 0) {
+            return Map.of();
+        }
+        Map<Chunk, List<Entity>> present = new LinkedHashMap<>();
+        for (EntityInfo info : Live.core().worldEntities(world.id(), null).fresh()) {
+            Entity entity = Live.entities().of(info);
+            if (entity != null && !(entity instanceof Player)) {
+                var at = info.at();
+                Chunk chunk = world.getChunkAt((int) Math.floor(at.x()) >> 4, (int) Math.floor(at.z()) >> 4);
+                present.computeIfAbsent(chunk, ignored -> new ArrayList<>()).add(entity);
+            }
+        }
+        return present;
     }
 
     @Override
