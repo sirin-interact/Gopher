@@ -173,6 +173,9 @@ var barnDeeds = map[string]func(b *barn){
 			for _, st := range m.Gear {
 				b.lost[st.Item] += st.Count
 			}
+			if b.roomOf(e).leadOf(e) != nil {
+				b.lost[b.stack("lead", 1).Item]++
+			}
 			b.Vanish(e)
 		}
 	},

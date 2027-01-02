@@ -18,9 +18,6 @@ const (
 	ironGolemGiftTicks = 400
 	ironGolemGiftSide  = 6
 	ironGolemGiftUp    = 2
-	ironGolemSulks     = 4671 // the last version of data in which it stays angry at a player who turns creative
-	ironGolemRage      = 400  // ticks, at least
-	ironGolemRageMore  = 380
 	ironGolemOdds      = 3    // one of so many looks for a monster, two ticks apart
 	ironGolemBuilt     = 1    // bit of its flags
 	ironGolemSide      = 10.0 // blocks in which it looks after villagers and hunts their enemies
@@ -60,7 +57,6 @@ func (x *IronGolem) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *IronGolem) save(_ *Entities, c *nbt.Compound) {
 	x.Fury.save(c)
-	c.Put("anger_end_time", x.Until) // calm ones have it too
 	c.PutBool("PlayerCreated", x.Built)
 }
 
@@ -92,14 +88,7 @@ func ironGolemActs(prey *[]registry.ID) func(*thought) {
 	return func(t *thought) {
 		x, m := t.m.Nature.(*IronGolem), &t.m.mind
 		x.cracks = ironGolemCracks(t.w.s, t.m)
-		if x.Until != calm && t.w.s.data.Version.Data > ironGolemSulks {
-			if p, ok := t.w.s.playerOf(t.w.room.ents.ByUUID(x.At)); ok && !p.Dead() && (p.Abilities.Invulnerable || p.Mode == Spectator) {
-				x.calmsDown()
-			}
-		}
-		if o := t.prey(); o != nil {
-			x.ragesOn(t, t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
-		}
+		x.fumes(t)
 		if m.target != 0 || m.dice.below(ironGolemBumpOdds) != 0 {
 			return
 		}
@@ -193,7 +182,7 @@ func ironGolemNears(rank int8, pace float64) goal {
 
 // ironGolemRages makes an iron golem hunt again whom it is still angry at.
 func ironGolemRages(rank int8) goal {
-	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x, l := t.m.Nature.(*IronGolem), t.w.room.Level
 		if x.Until == calm {
 			return false

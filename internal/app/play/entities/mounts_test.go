@@ -705,6 +705,54 @@ func TestMealsOfMounts(t *testing.T) {
 	})
 }
 
+func TestMealsOfMountsThatCarry(t *testing.T) {
+	meals := []struct {
+		mob, food string
+		love      bool
+		heals     float32
+		ages      int32 // what one meal takes off the time of a foal
+	}{
+		{"horse", "sugar", true, 0, 2400}, {"horse", "golden_carrot", true, 0, 2400}, {"donkey", "wheat", true, 0, 2400}, {"mule", "apple", true, 0, 2400},
+		{"llama", "wheat", true, 0, 2400}, {"llama", "hay_block", true, 0, 2400}, {"trader_llama", "wheat", true, 0, 2400},
+		{"skeleton_horse", "wheat", true, 0, 2400}, {"zombie_horse", "red_mushroom", false, 0, 2400}, {"camel", "cactus", true, 2, 200},
+	}
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, c := range meals {
+			for _, rides := range []bool{true, false} {
+				name := fmt.Sprint(c.mob, " with ", c.food, ", under the player: ", rides)
+				p, _ := b.join("Anna", 0.5, 64, 0.5)
+				e, m := b.put(c.mob, 1.5, 64, 0.5)
+				rider := p.Entity
+				if !rides {
+					rider, _ = b.put("chicken", 1.5, 64, 0.5)
+				}
+				b.Mount(rider, e)
+				equal(t, name+": carries", rider.Vehicle, e.ID)
+				b.SetHealth(e, 5)
+				left := b.offers(p, e, c.food, 1, false)
+				equal(t, name+": love, and what is left", [2]bool{m.Love > 0, left == 0}, [2]bool{c.love, c.love})
+				equal(t, name+": health and temper", [2]float32{m.Health, float32(steedOf(m).Temper)}, [2]float32{5 + c.heals, 0})
+				equal(t, name+": still carries", rider.Vehicle, e.ID)
+				b.SetHealth(e, float32(m.Value(b.known.maxHealth)))
+				equal(t, name+": left by one in love", b.offers(p, e, c.food, 1, false), 1)
+				m.Love = 0
+				b.SetGrowth(e, -24000)
+				ages := c.ages
+				if (c.mob == "skeleton_horse" || c.mob == "zombie_horse") && b.modernMounts(e) {
+					ages = 0
+				}
+				b.offers(p, e, c.food, 1, false)
+				equal(t, name+": growth", m.Growth, -24000+ages)
+				b.exit(e, entity.Discarded)
+				if !rides {
+					b.exit(rider, entity.Discarded)
+				}
+				b.Leave(p)
+			}
+		}
+	})
+}
+
 // taker removes an animal that a player wants to feed.
 type taker struct {
 	Quiet
@@ -986,19 +1034,21 @@ func TestFamiliesOfMounts(t *testing.T) {
 			}
 			b.exit(child, entity.Discarded)
 		}
-		for _, name := range []string{"skeleton_horse", "zombie_horse", "camel_husk"} {
+		for _, name := range []string{"zombie_horse", "camel_husk"} {
 			e, _ := b.tamely(name, 1.5, 0.5)
 			equal(t, name+" looks for a partner", b.Breed(e), false)
 			b.exit(e, entity.Discarded)
 		}
-		for x := range 2 {
-			e, _ := b.tamely("mule", float64(2*x)+0.5, 0.5)
-			equal(t, "mules fall in love", b.Breed(e), true)
-		}
-		b.pass(100)
-		equal(t, "mules, which have no young", len(b.of("mule")), 2)
-		for _, o := range b.of("mule") {
-			b.exit(o, entity.Discarded)
+		for _, name := range []string{"mule", "skeleton_horse"} {
+			for x := range 2 {
+				e, _ := b.tamely(name, float64(2*x)+0.5, 0.5)
+				equal(t, name+" falls in love", b.Breed(e), true)
+			}
+			b.pass(100)
+			equal(t, name+", which has no young", len(b.of(name)), 2)
+			for _, o := range b.of(name) {
+				b.exit(o, entity.Discarded)
+			}
 		}
 		egg := func(name string) int {
 			p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -2503,17 +2553,17 @@ func TestStridersBringRiders(t *testing.T) {
 		child := b.Spawn(b.level, b.Types.ID("minecraft:strider"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Hatched)
 		child.Logic.(*Mob).Nature.(*Strider).brings = striderBringsPiglin
 		b.SetGrowth(child, -childhood)
-		b.pass(2)
+		b.landed(child)
 		equal(t, "riders of a baby", len(child.Riders), 0)
 	})
 }
 
-// TestStridersKeepWhatTheyGetFirst saddles and mounts a new strider before its own rider comes, as plugins do when they make one.
+// TestStridersKeepWhatTheyGetFirst saddles and mounts a new strider before its own rider comes, as plugins may.
 func TestStridersKeepWhatTheyGetFirst(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		saddle := b.env.Items.With(b.stack("saddle", 1), b.data.ID(components, "minecraft:custom_name"), "Alice's")
-		for _, brings := range []func(*Entities, *entity.Entity, *Mob, *deed){striderBringsPiglin, striderBringsBaby} {
+		for _, brings := range []func(*Entities, *entity.Entity, *Mob){striderBringsPiglin, striderBringsBaby} {
 			for _, rides := range []bool{false, true} {
 				e, m := b.put("strider", 1.5, 64, 0.5)
 				m.Nature.(*Strider).brings = brings
@@ -2522,7 +2572,7 @@ func TestStridersKeepWhatTheyGetFirst(t *testing.T) {
 					equal(t, "gets on", b.Seat(p.Entity, e), true)
 				}
 				was := b.level.Ents.(*entity.Index).Len()
-				b.pass(3)
+				b.landed(e)
 				equal(t, "its saddle is the same", item.Equal(m.Gear[Saddle], saddle), true)
 				equal(t, "riders", len(e.Riders), 1)
 				if rides {
@@ -2538,7 +2588,6 @@ func TestStridersKeepWhatTheyGetFirst(t *testing.T) {
 func (b *lab) ridersOfStriders(why Reason, births int) (babies, piglins int) {
 	for range births {
 		e := b.Spawn(b.level, b.Types.ID("minecraft:strider"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, why)
-		b.pass(1)
 		saddled := e.Logic.(*Mob).Gear[Saddle].Count > 0
 		if len(e.Riders) == 0 {
 			equal(b.t, "a saddle without a rider", saddled, false)

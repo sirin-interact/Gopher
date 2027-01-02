@@ -124,6 +124,7 @@ func (h *hoard) Breathing(*entity.Entity, *int32) bool            { return h.oft
 func (h *hoard) Lodging(*entity.Entity, int32, *int32, bool) bool { return h.answer() }
 func (h *hoard) Offering(*entity.Entity, *item.Offer, bool) bool  { return h.answer() }
 func (h *hoard) Hiring(*entity.Entity, *registry.ID) bool         { return h.answer() }
+func (h *hoard) Igniting(*entity.Entity, *int32) bool             { return h.answer() }
 
 func (h *hoard) Loading(_ *entity.Entity, _ item.Stack, _ bool, uses *bool) bool {
 	*uses = *uses && h.r.IntN(3) > 0
@@ -233,6 +234,9 @@ func (h *hoard) removes(e *entity.Entity) {
 		return // it stays in its file
 	}
 	held := h.holds(e)
+	if r := h.roomOf(e); LivingOf(e) != nil && r != nil && r.leadOf(e) != nil {
+		h.items[0].gone++ // its lead goes with it
+	}
 	if h.Vanish(e); !alive(e) {
 		h.look(held, func(number int, n int32) { h.items[number].n -= n })
 	}

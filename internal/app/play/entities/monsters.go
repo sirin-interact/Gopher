@@ -360,7 +360,7 @@ func (x *hopper) lands(b *entity.Body) bool {
 func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 	m, b, looks := &t.m.mind, t.b, x.looks(t)
 	if looks {
-		x.floats = swimming(t)
+		x.floats = swimming(t) && t.may("cube_mob_float")
 	}
 	idles := x.Homely && !somewhere
 	if idles {
@@ -371,7 +371,7 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 	x.begun = true
 	_, slime := t.m.Nature.(*Slime)
 	asks := slime && t.w.s.hears&Bounces != 0
-	if looks && !somewhere && !idles && (b.OnGround || x.floats) {
+	if looks && !somewhere && !idles && (b.OnGround || x.floats) && t.may("cube_mob_random_direction") {
 		if x.turning--; x.turning <= 0 {
 			x.turning = (hopStraight + m.dice.below(hopsStraight) + 1) / 2
 			if heading := float32(m.dice.below(360)); asks {
@@ -394,7 +394,7 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 	} else if !looks && !x.free {
 		return false
 	}
-	if idles {
+	if idles || !x.floats && !t.may("cube_mob_keep_on_jumping") {
 		return false
 	}
 	if t.gait.pace = float32(speed); x.floats || !b.OnGround {
@@ -421,6 +421,9 @@ func hops(t *thought) {
 	x, o, pause := t.m.Nature.(*Slime), t.prey(), int32(1)
 	if t.m.mind.rule.lame() {
 		return
+	}
+	if !t.may("cube_mob_attack") {
+		o = nil
 	}
 	if o != nil {
 		x.turnsTo(t, o.Body.Pos)
@@ -792,7 +795,7 @@ func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.
 	}
 	p := blockAt(at)
 	above := at.Y - math.Floor(at.Y)
-	ground, named := d.TagsOf(blocks)[landable]
+	ground, named := d.TagsOf(blocks)[landable], d.Knows(blocks, landable)
 	for p.Y = min(p.Y-1, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {

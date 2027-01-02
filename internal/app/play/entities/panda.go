@@ -221,7 +221,7 @@ func pandaShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 // pandaMinds lets babies sneeze, adults pick up food, and counts.
 func pandaMinds(t *thought) {
 	x, d := t.m.Nature.(*Panda), &t.m.mind.dice
-	t.farmForgives()
+	t.forgives()
 	x.sulks, x.rests, x.wakes = max(x.sulks-1, 0), max(x.rests-1, 0), max(x.wakes-1, 0)
 	if x.shakes > 0 {
 		x.shakes--
@@ -581,9 +581,8 @@ func pandaDrops(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // pandaStops ends a fight after one hit, unless the panda is an aggressive one.
 func pandaStops(s *Entities, e *entity.Entity, m *Mob, _ *entity.Entity) {
-	if s.play(e, "minecraft:entity.panda.bite", 1, 1, true); m.Nature.(*Panda).gene != pandaAggressive && m.mind.target != 0 {
-		m.mind.target, m.mind.lost = 0, 0
-		forgetsTarget(s, e, m, nil)
+	if s.play(e, "minecraft:entity.panda.bite", 1, 1, true); m.Nature.(*Panda).gene != pandaAggressive {
+		s.forgets(e, m)
 	}
 }
 

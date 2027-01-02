@@ -29,6 +29,7 @@ type worker struct {
 	lucid  lucid
 	paths  *path.Finder
 	who    path.Walker
+	tolls  path.Costs // of a being for which somebody else decides
 	now    thought
 	guards []geom.Vec3 // players who keep what is in the region at hand awake
 	near   []human     // players around that region

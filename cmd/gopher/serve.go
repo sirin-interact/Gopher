@@ -185,7 +185,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		o.Host = s.host
 		o.Prepare = append(o.Prepare, func(ctx context.Context) error { return s.prepareHost(ctx, packed) })
 	}
-	defer func() { s.manager.end() }()
+	defer func() { s.manager.end(code == server.ExitOK) }()
 	s.server = server.New(o)
 	quit := make(chan struct{})
 	defer close(quit)

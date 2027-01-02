@@ -44,8 +44,8 @@ func TestIronGolemHuntsAsOftenAsMeasured(t *testing.T) {
 	for name, odds := range map[string]int{"iron_golem": 3} {
 		e, m := b.put(name, 0.5, 64, 0.5)
 		b.pass(3)
-		i := slices.IndexFunc(m.kind.hunts, func(g goal) bool { return g.name == "nearest_attackable" })
-		if i < 0 {
+		i := len(m.kind.hunts) - 1 // those before it are about whoever has made it angry
+		if m.kind.hunts[i].name != "nearest_attackable" {
 			t.Fatalf("%s hunts nobody", name)
 		}
 		const looks = 6000

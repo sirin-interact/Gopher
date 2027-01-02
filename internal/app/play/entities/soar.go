@@ -14,6 +14,7 @@ type wings struct {
 	feet  bool    // on the ground it pushes itself off like those that walk
 	lands bool    // falls while it goes nowhere
 	light bool    // never falls
+	wary  bool    // looks for its way also where nothing is in between, and keeps off plants
 }
 
 const (
@@ -86,7 +87,7 @@ func takesOff(s *Entities, e *entity.Entity, _ *Mob, d *deed) { e.Switch(s.known
 // line is the way to a place from which nothing separates a being, block by block. It keeps off the ground in between.
 // It returns false when a place on it is one of those that the being never enters.
 func (t *thought) line(to geom.BlockPos) bool {
-	m, f, from := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
+	m, f, from, costs := &t.m.mind, t.w.paths, blockAt(t.b.Pos), t.minds()
 	if away := middle(from); max(math.Abs(float64(to.X)-away.X), math.Abs(float64(to.Y)-away.Y), math.Abs(float64(to.Z)-away.Z)) > wingFar {
 		m.way = append(m.way, to)
 		return true
@@ -103,7 +104,7 @@ func (t *thought) line(to geom.BlockPos) bool {
 		if above := (geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); i > 0 && i < last && f.Kind(p) == path.Walkable && f.Kind(above) == path.Open {
 			p = above
 		}
-		if on := f.Kind(p); i > 0 && t.m.kind.costs[on] < 0 && !(on == path.Rail && t.onRails()) {
+		if on := f.Kind(p); i > 0 && costs[on] < 0 && !(on == path.Rail && t.onRails()) {
 			return false
 		}
 		m.way = append(m.way, p)

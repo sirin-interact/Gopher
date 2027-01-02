@@ -274,6 +274,7 @@ const (
 	KindStriderShivers          Kind = 528
 	KindMobHops                 Kind = 534
 	KindCreeperLit              Kind = 535
+	KindFuseLit                 Kind = 538
 	KindTrapSprings             Kind = 536
 	KindGolemVisits             Kind = 537
 	KindMobPath                 Kind = 540
@@ -3044,6 +3045,14 @@ type CreeperLit struct { // event 535
 }
 
 func (*CreeperLit) Kind() Kind { return KindCreeperLit }
+
+type FuseLit struct { // event 538
+	Cancel
+	ID   int32
+	Fuse int32 // mut
+}
+
+func (*FuseLit) Kind() Kind { return KindFuseLit }
 
 type TrapSprings struct { // event 536
 	Cancel

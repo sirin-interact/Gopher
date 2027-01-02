@@ -145,6 +145,8 @@ func TestPanel(t *testing.T) {
 			t.Errorf("got %s", got)
 		}
 		p.reads("notification/server/stopping")
+		p.reads("notification/server/saving")
+		p.reads("notification/server/saved")
 		r.wantEnd(0)
 	})
 }

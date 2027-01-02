@@ -60,6 +60,7 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
+	hearsay  bool        // hurtBy is from a file, and the other one may come later
 	slayer   entity.UUID // the last player who hurt it, or whose wolf did
 	slainAt  int32
 	clung    cling    // what it might fall from

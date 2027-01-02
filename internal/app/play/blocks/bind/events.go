@@ -416,7 +416,8 @@ func (l Events) treading(by *entity.Entity, at blocks.Place) bool {
 		return true
 	}
 	e := event.PlayerInteract{P: idOf(by), Action: physical, Hand: none, Block: at.Pos, Face: none, UseBlock: resultAllow, UseItem: resultPlay}
-	return l.asks(&e, by) && !e.Cancelled && e.UseBlock != resultDeny
+	l.Bus.Fire(&e)
+	return !e.Cancelled && e.UseBlock != resultDeny
 }
 
 func (l Events) Dispensing(at blocks.Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool {
