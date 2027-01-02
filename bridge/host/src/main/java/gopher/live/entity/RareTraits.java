@@ -205,6 +205,20 @@ public final class RareTraits {
     }
 
     /** The core reads how a minecart moves from its saved form. */
+    public static final class OfCommandMinecart {
+        private OfCommandMinecart() {}
+
+        /** Another command has not worked yet. */
+        public static void setCommand(HostEntity self, String command) {
+            self.field("DATA_ID_COMMAND_NAME", command == null ? "" : command);
+            self.field("SuccessCount", 0);
+        }
+
+        public static void setName(HostEntity self, String name) {
+            self.setCustomName(name);
+        }
+    }
+
     public static final class OfMinecart {
         private static final String DERAILED = "derailedVelocity";
         private static final String FLYING = "flyingVelocity";

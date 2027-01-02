@@ -221,7 +221,7 @@ func (l *Living) succeeds(was *Living) {
 	l.Aloof, l.excepted, l.Lungs, l.Shock, l.Shrugs = was.Aloof, was.excepted, was.Lungs, was.Shock, was.Shrugs
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
-	l.keepsFall, l.felt = was.keepsFall, was.felt
+	l.keepsFall, l.felt, l.HurtFrom, l.acted = was.keepsFall, was.felt, was.HurtFrom, was.acted
 	l.passOn(&was.Attributes)
 	l.goOn(was)
 }
@@ -231,7 +231,7 @@ func (m *Mob) resumes(s *Entities, was *Mob) {
 	m.mind, m.clings, m.seated, m.reins, m.swung, m.grasped = was.mind, was.clings, was.seated, was.reins, was.swung, was.grasped
 	m.fed, m.meal, m.thriving, m.dusted = was.fed, was.meal, was.thriving, was.dusted
 	m.ground, m.grip, m.inhaled, m.jumpNext, m.hopped = was.ground, was.grip, was.inhaled, was.jumpNext, was.hopped
-	m.went, m.dry, m.dives, m.Calm, m.Parts = was.went, was.dry, was.dives, was.Calm, was.Parts
+	m.went, m.dry, m.dives, m.Calm, m.Parts, m.strode = was.went, was.dry, was.dives, was.Calm, was.Parts, was.strode
 	m.limb = was.limb
 	if !s.has("minecraft:frostbite") {
 		m.dash = was.dash

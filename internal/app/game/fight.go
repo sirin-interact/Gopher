@@ -34,6 +34,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Runs: g.runsAround, Settings: func(l *tick.Level) entities.Settings { return g.land(l).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn, Title: g.titled,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
 		Edges:   func(l *tick.Level) (west, north, east, south float64) { return g.land(l).edges() },
+		Touches: g.mayTouch,
 		NewMode: func() entities.Mode { return entities.Mode(g.opt.Mode) },
 		Call: func(e *entity.Entity, function key.Key) {
 			if l := g.entities.Level(e); l != nil && g.commands != nil {

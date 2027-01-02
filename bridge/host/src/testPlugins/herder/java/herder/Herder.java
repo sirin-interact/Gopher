@@ -76,6 +76,7 @@ import org.bukkit.entity.Slime;
 import org.bukkit.entity.SpawnCategory;
 import org.bukkit.entity.TropicalFish;
 import org.bukkit.entity.Villager;
+import org.bukkit.entity.Wither;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.entity.memory.MemoryKey;
@@ -188,7 +189,8 @@ public final class Herder extends JavaPlugin {
                         enderman -> enderman.getCarriedBlock() == null ? null : enderman.getCarriedBlock().getMaterial()),
                 look(Minecart.class, "block", Material.TNT, (cart, block) -> cart.setDisplayBlockData(block.createBlockData()),
                         cart -> cart.getDisplayBlockData().getMaterial()),
-                look(Arrow.class, "sound", Sound.ENTITY_COW_AMBIENT, Arrow::setHitSound, Arrow::getHitSound));
+                look(Arrow.class, "sound", Sound.ENTITY_COW_AMBIENT, Arrow::setHitSound, Arrow::getHitSound),
+                look(Wither.class, "travels", true, Wither::setCanTravelThroughPortals, Wither::canTravelThroughPortals));
     }
 
     /** Gives one entity of each kind every look, then changes something else about it. */

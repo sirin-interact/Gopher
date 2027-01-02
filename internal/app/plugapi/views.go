@@ -67,7 +67,10 @@ var views = map[string]view{
 		n, ok := v.Int32(theValue)
 		return ok && entities.SetSips(e, n)
 	}},
-	"roams": {roamsView, setRoams},
+	"roams":     {roamsView, setRoams},
+	"igniter":   {(*API).igniterView, (*API).setIgniter},
+	"sways":     {get: (*API).swaysView},
+	"snowedFor": {get: func(_ *API, e *entity.Entity) any { return ticksIn(entities.InSnowFor(e)) }},
 	// Where its ways may lead.
 	"passage": {func(a *API, e *entity.Entity) any {
 		x := a.game.Entities.PassageOf(e)
@@ -96,6 +99,8 @@ var views = map[string]view{
 		}
 		return nbt.NewCompound().Put("target", idOf(o))
 	}},
+	"podium": {podiumView, setPodium},
+	"limbs":  {get: limbsView},
 	"walks": {get: func(a *API, e *entity.Entity) any {
 		if !a.game.Entities.Walks(e) {
 			return nil
@@ -123,10 +128,9 @@ var views = map[string]view{
 	"tridentDamage": {tridentView, setTrident},
 	"weight":        {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
 	"gills":         {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
-	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.LeftAlone(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
-		n, ok := v.Int32(theValue)
-		return ok && entities.SetLeftAlone(e, n)
-	}},
+	"alone":         {(*API).aloneView, (*API).setAlone},
+	"heading":       {get: headingView},
+	"hurtDirection": {hurtView, setHurt},
 	"stungFor": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.SinceSting(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
 		return ok && entities.SetSinceSting(e, n)
@@ -882,6 +886,15 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			return nil, err
 		}
 		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
+	},
+	"worth": func(a *API, e *entity.Entity, _ any) (any, error) {
+		if points, ok := a.game.Entities.MayPay(e); ok {
+			return points, nil
+		}
+		return nil, nil
+	},
+	"dance": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.LetDance(e, number(v, theValue)))
 	},
 	// Whether the beam of a guardian shines now as it should.
 	"shine": func(a *API, e *entity.Entity, v any) (any, error) {

@@ -90,6 +90,18 @@ final class SharedChecks {
             same((byte) 5, block.getLightFromBlocks());
             same((byte) 12, block.getLightLevel());
             same((byte) 0, here().getBlockAt(AT, 16, AT).getLightLevel());
+            here().field("darkness", 4);
+            same((byte) 12, block.getLightLevel()); // until the next tick
+            ticks(1);
+            same((byte) 8, block.getLightLevel());
+            same((byte) 12, block.getLightFromSky());
+            here().field("darkness", 11);
+            ticks(1);
+            same((byte) 5, block.getLightLevel());
+            same((byte) 12, block.getLightFromSky());
+            same((byte) 5, block.getLightFromBlocks());
+            here().field("darkness", 0);
+            ticks(1);
             holds(here().isChunkLoaded(AT >> 4, AT >> 4), "the chunk is loaded");
             ChunkSnapshot snapshot = here().getChunkAt(AT >> 4, AT >> 4, false).getChunkSnapshot(true, true, false);
             same(Material.STONE, snapshot.getBlockType(3, 16 + 5, 7));

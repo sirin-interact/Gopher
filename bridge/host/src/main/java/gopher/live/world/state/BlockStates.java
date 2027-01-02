@@ -32,7 +32,7 @@ public final class BlockStates {
     private static final String PLAIN = "BlockState";
     /** Where the API calls a block entity something else than the game does. */
     private static final Map<String, String> RENAMED = Map.of("mob_spawner", "CreatureSpawner",
-            "trapped_chest", "Chest", "structure_block", "Structure", "piston", "MovingPiston");
+            "trapped_chest", "Chest", "structure_block", "Structure", "piston", "io.papermc.paper.block.MovingPiston");
     private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
     /** The same for what is asked for less often. These win. */
     private static final Map<String, Class<?>> RARE = Map.ofEntries(
@@ -47,7 +47,8 @@ public final class BlockStates {
             Map.entry("org.bukkit.block.Jukebox", RareStates.OfJukebox.class),
             Map.entry("org.bukkit.block.Beehive", RareStates.OfHive.class),
             Map.entry("org.bukkit.block.TrialSpawner", RareStates.OfTrials.class),
-            Map.entry("org.bukkit.block.Vault", RareStates.OfVault.class));
+            Map.entry("org.bukkit.block.Vault", RareStates.OfVault.class),
+            Map.entry("io.papermc.paper.block.MovingPiston", PistonTraits.class));
     private static final Map<String, Supplier<HostBlockState>> FACTORIES = new ConcurrentHashMap<>();
 
     static {
@@ -138,7 +139,12 @@ public final class BlockStates {
             }
             known = name.toString();
         }
-        return HostContext.current().synthesizer().exists(API + known) ? known : "TileState";
+        return HostContext.current().synthesizer().exists(api(known)) ? known : "TileState";
+    }
+
+    /** A few interfaces are in another package than most. */
+    private static String api(String kind) {
+        return kind.indexOf('.') < 0 ? API + kind : kind;
     }
 
     public static void prepare() {
@@ -217,11 +223,11 @@ public final class BlockStates {
     static String register(Synthesizer synthesizer, String kind) {
         // Plugins know CraftBlockState as the parent of all others.
         boolean isOfficial = kind.equals(HEAD) && Metas.hasInternals();
-        String className = isOfficial ? OFFICIAL_HEAD : PREFIX + (kind.equals(PLAIN) ? "PlainState" : kind);
+        String className = isOfficial ? OFFICIAL_HEAD : PREFIX + (kind.equals(PLAIN) ? "PlainState" : kind.substring(kind.lastIndexOf('.') + 1));
         ClassSpec spec = ClassSpec.named(className)
                 .extending((kind.equals(PLAIN) ? HostBlockState.class : HostTileState.class).getName());
         if (!kind.equals(PLAIN)) {
-            Class<?> api = synthesizer.load(API + kind);
+            Class<?> api = synthesizer.load(api(kind));
             List<String> traits = new ArrayList<>();
             for (Map<String, Class<?>> known : List.of(RARE, TRAITS)) {
                 known.forEach((name, trait) -> {
@@ -230,7 +236,7 @@ public final class BlockStates {
                     }
                 });
             }
-            spec.implementing(API + kind).traits(traits.toArray(String[]::new))
+            spec.implementing(api(kind)).traits(traits.toArray(String[]::new))
                     .genericBody(TileProperties.class.getName());
         }
         return synthesizer.register(isOfficial ? spec.field(TileTraits.OfSkull.FIELD, Metas.PROFILE) : spec);

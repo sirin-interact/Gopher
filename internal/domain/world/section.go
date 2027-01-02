@@ -164,6 +164,23 @@ func (p *slot4) live() (mask uint16) {
 	return mask
 }
 
+// layersWith has a bit for each layer in which entry k of the palette is used, the lowest layer first.
+func (p *slot4) layersWith(k int) (layers uint16) {
+	const ones = 0x1111111111111111
+	words := (*[16][16]uint64)(unsafe.Pointer(&p.data))
+	for y := range words {
+		found := uint64(0) // the highest bit of a cell, where the entry is
+		for _, w := range &words[y] {
+			w ^= uint64(k) * ones
+			found |= (w - ones) &^ w
+		}
+		if found&(ones<<3) != 0 {
+			layers |= 1 << y
+		}
+	}
+	return layers
+}
+
 func (p *slot8) live(seen *[256]uint8) (n int) {
 	for _, k := range p.data {
 		seen[k] = 1

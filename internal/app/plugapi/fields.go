@@ -312,6 +312,12 @@ var worldFields = map[string]worldField{
 			a.game.Difficulty.SetDifficulty(l, uint8(v))
 		}),
 	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
+	"darkness": {get: func(a *API, l *tick.Level) any {
+		if a.game.Sky == nil {
+			return int32(0)
+		}
+		return int32(a.game.Sky.Darkness(l))
+	}},
 	"hardcore": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.Hardcore(l) },
 		func(a *API, l *tick.Level, on bool) { a.game.Worlds.SetHardcore(l, on) }),
 	"pvp": flagField(func(a *API, l *tick.Level) bool { return a.game.Rules.Rule(l, rulePVP) != 0 },
@@ -342,6 +348,7 @@ var worldFields = map[string]worldField{
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"begun":              flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Begun }, nil),
 	"natural":            flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Natural }, nil),
+	"biomeProvider":      {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).BiomeProvider }},
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},

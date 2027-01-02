@@ -63,3 +63,33 @@ func TestPlanter(t *testing.T) {
 		r.wantEnd(exitOK)
 	})
 }
+
+// TestBiomeProviders names plugins in the settings that choose the biomes of the first world, of one with a generator, and of none.
+func TestBiomeProviders(t *testing.T) {
+	jar := planterJar(t)
+	stage := filepath.Join(filepath.Dir(jar), "stage.jar")
+	oneByOne(t, func(t *testing.T, kit *kit) {
+		k := *kit
+		k.args = hostOptions
+		for _, generator := range []string{"", "    generator: StagePlugin:main\n"} {
+			dir := k.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar, stage)
+			settings := "worlds:\n  world:\n    biome-provider: Planter:stripes\n" + generator +
+				"  world_nether:\n    biome-provider: Nobody\n  world_the_end:\n    biome-provider: Planter\n"
+			if err := os.WriteFile(filepath.Join(dir, "bukkit.yml"), []byte(settings), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := k.startLand(t, dir)
+			for _, line := range []string{
+				"The biome provider Nobody of the world world_nether cannot be used: the plugin is not there",
+				"The biome provider Planter of the world world_the_end cannot be used: the plugin has no biome provider for it",
+			} {
+				if !strings.Contains(r.output(), line) {
+					t.Errorf("nobody says %q", line)
+				}
+			}
+			r.plants("stripes 40 40")
+			r.command("stop")
+			r.wantEnd(exitOK)
+		}
+	})
+}

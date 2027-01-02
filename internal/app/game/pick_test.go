@@ -168,6 +168,53 @@ func TestPickOfEveryVersion(t *testing.T) {
 	})
 }
 
+// TestOperatorsPickProfiles: with its data, players and mannequins give what /fetchprofile says about them.
+func TestOperatorsPickProfiles(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		alice, bob := r.join("Alice"), r.join("Bob")
+		r.must("op Alice")
+		r.must("gamemode creative Alice")
+		r.must("tp Alice 5 4 5")
+		r.must("tp Bob 7 4 5")
+		r.must("summon minecraft:mannequin 5 4 7 {profile:{name:\"Alex\"}}")
+		r.must("summon minecraft:cow 3 4 5 {NoAI:1b}")
+		alice.confirm()
+		ids := map[string]int32{"Bob": int32(bob.person().body.ID)}
+		r.do(func() {
+			for e := range r.main().level.Ents.(*entity.Index).All() {
+				ids[string(r.data.Entities[e.Type].Class)] = int32(e.ID)
+			}
+		})
+		news := r.data.Version.Protocol >= protocol26_1
+		picks := func(what, whom string, data, told bool) {
+			t.Helper()
+			alice.read()
+			alice.got = nil
+			alice.push(in.PickEntity{Entity: ids[whom], Data: data})
+			if alice.settle(); alice.hears("commands.fetchprofile.entity.success") != (told && news) {
+				t.Errorf("%s: a pick of %s says %v", what, whom, !told)
+			}
+		}
+		picks("with its data", "Bob", true, true)
+		if news {
+			if said := plain(last[*out.SystemChat](alice).Text); !strings.Contains(said, `player:{name:"Bob"`) {
+				t.Errorf("the profile of Bob is %s", said)
+			}
+		}
+		picks("with its data", "Mannequin", true, true)
+		picks("with its data", "Cow", true, false)
+		picks("without its data", "Bob", false, false)
+		r.must("gamerule send_command_feedback false")
+		picks("without feedback", "Bob", true, false)
+		r.must("gamerule send_command_feedback true")
+		r.must("gamemode survival Alice")
+		picks("in survival", "Bob", true, false)
+		r.must("gamemode creative Alice")
+		r.must("deop Alice")
+		picks("without rights", "Bob", true, false)
+	})
+}
+
 func TestPluginsAndBooksOfEveryVersion(t *testing.T) {
 	inHaste(t, 4, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")

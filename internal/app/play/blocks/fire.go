@@ -54,7 +54,7 @@ func (l *level) fireSpreads(p pos) bool {
 	case radius == 0:
 		return false
 	default:
-		return l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(radius))
+		return l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(radius), false)
 	}
 }
 

@@ -76,10 +76,10 @@ type search struct {
 
 // InPortal is told in every tick in which an entity touches a portal.
 func (o others) InPortal(e *entity.Entity, at blocks.Place) {
-	if e.Vehicle != 0 || e.Removed != entity.Alive {
+	g := o.Game
+	if e.Vehicle != 0 || e.Removed != entity.Alive || g.encounters.Stays(e) {
 		return
 	}
-	g := o.Game
 	if g.portals.by == nil {
 		g.portals.by = map[entity.ID]*passage{}
 	}
@@ -315,9 +315,6 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 
 // admits asks plugins before a portal takes somebody, or something, away.
 func (g *Game) admits(e *entity.Entity, way *plugapi.Passage, cause string) bool {
-	if g.encounters.Stays(e) {
-		return false
-	}
 	if g.api == nil {
 		return true
 	}

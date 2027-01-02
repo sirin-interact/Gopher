@@ -357,6 +357,12 @@ const (
 	snowFills = 0.1
 )
 
+// isPot reports whether rain or snow can fill a block.
+func (b *Blocks) isPot(s state) bool {
+	k := &b.known
+	return b.is(s, k.cauldron) || b.is(s, k.waterCauldron) || b.is(s, k.snowyPot)
+}
+
 // fillFromSky lets rain or snow into a cauldron.
 func (l *level) fillFromSky(p pos, snows bool) {
 	k, t := &l.b.known, l.b.table
