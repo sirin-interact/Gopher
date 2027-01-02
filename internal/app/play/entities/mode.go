@@ -225,9 +225,10 @@ func (s *Entities) stand(r *room, p *Player) {
 	}
 	pose := k.standing
 	switch {
+	case e.Vehicle != 0:
 	case e.Flag(k.flags, flagSwimming):
 		pose = k.swimming
-	case p.spin.left > 0:
+	case e.Flag(k.living, spinsFlag):
 		pose = k.spinning
 	case e.Flag(k.flags, flagGliding):
 		pose = k.gliding
@@ -236,7 +237,7 @@ func (s *Entities) stand(r *room, p *Player) {
 	}
 	// Swimming takes the least room, so that it fits wherever another pose does.
 	if chooses := p.Mode != Spectator && e.Vehicle == 0; !chooses || !s.fits(r.space, p, pose) {
-		if !s.fits(r.space, p, k.swimming) {
+		if e.Vehicle == 0 && !s.fits(r.space, p, k.swimming) {
 			return
 		}
 		if chooses {

@@ -3,18 +3,22 @@ package gopher.live.entity;
 import com.destroystokyo.paper.entity.Pathfinder;
 import gopher.gen.Flag;
 import gopher.gen.Num;
+import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
-import org.bukkit.util.Vector;
 
 /** A creature that decides for itself. */
 public abstract class HostMob extends HostLiving implements Mob {
     private static final int HEAD_SPEED = 10;
+    private static final int QUICK_SPEED = 25;
+    private static final int QUICKEST_SPEED = 35;
     private static final int HEAD_PITCH = 40;
+    private static final int MOST_PITCH = 180;
 
     private Pathfinder pathfinder;
 
@@ -78,12 +82,21 @@ public abstract class HostMob extends HostLiving implements Mob {
 
     @Override
     public int getHeadRotationSpeed() {
-        return HEAD_SPEED;
+        return switch (getType().name()) {
+            case "BREEZE" -> QUICK_SPEED;
+            case "FROG" -> QUICKEST_SPEED;
+            default -> HEAD_SPEED;
+        };
     }
 
     @Override
     public int getMaxHeadPitch() {
-        return HEAD_PITCH;
+        return switch (getType().name()) {
+            case "SLIME", "MAGMA_CUBE", "SULFUR_CUBE" -> 0;
+            case "AXOLOTL", "DOLPHIN" -> 1;
+            case "GUARDIAN", "ELDER_GUARDIAN", "SHULKER" -> MOST_PITCH;
+            default -> HEAD_PITCH;
+        };
     }
 
     @Override
@@ -91,15 +104,20 @@ public abstract class HostMob extends HostLiving implements Mob {
         return Voices.of(getType(), "ambient");
     }
 
-    /** The head is there at once, whatever the speed. */
     @Override
     public void lookAt(Location at, float speed, float mostPitch) {
-        lookAt(at);
+        lookAt(at.getX(), at.getY(), at.getZ(), speed, mostPitch);
     }
 
     @Override
     public void lookAt(Entity at, float speed, float mostPitch) {
-        lookAt(at);
+        lookAt(at instanceof LivingEntity living ? living.getEyeLocation() : at.getLocation(), speed, mostPitch);
+    }
+
+    /** Turns the head for the next ticks, as goals do that say so again and again. */
+    @Override
+    public void lookAt(double x, double y, double z, float speed, float mostPitch) {
+        order("gaze", Compound.of("to", List.of(x, y, z)).with("turn", (double) speed).with("lift", (double) mostPitch));
     }
 
     @Override
@@ -114,9 +132,7 @@ public abstract class HostMob extends HostLiving implements Mob {
 
     @Override
     public void lookAt(double x, double y, double z) {
-        Location eyes = getEyeLocation();
-        eyes.setDirection(new Vector(x - eyes.getX(), y - eyes.getY(), z - eyes.getZ()));
-        setRotation(eyes.getYaw(), eyes.getPitch());
+        lookAt(x, y, z, getHeadRotationSpeed(), getMaxHeadPitch());
     }
 
     @Override

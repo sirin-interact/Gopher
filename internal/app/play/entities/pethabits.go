@@ -317,6 +317,14 @@ func (x *posture) ahead(b *entity.Body, went float64, firm float32) float32 {
 	return x.body
 }
 
+// BodyYaw returns how the body of somebody stands. That of a mob follows its head, of which clients know without being told.
+func BodyYaw(e *entity.Entity) float32 {
+	if m, ok := e.Logic.(*Mob); ok && m.mind.posture.stands && m.mind.posture.yaw == e.Body.Rot.Yaw {
+		return m.mind.posture.body
+	}
+	return e.Body.Rot.Yaw
+}
+
 const fallKeeps = 0.33 // of its full health, which a being that hunts does not risk when it jumps down
 
 // fallSpares are the points of health that it does not risk either, by difficulty.
