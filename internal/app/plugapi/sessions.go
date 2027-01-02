@@ -240,7 +240,8 @@ func (c crowd) Changed(p *session.Player, from *tick.Level) {
 
 // kickCauses names the reasons of the server by the message that players get.
 var kickCauses = map[string]KickCause{
-	"multiplayer.disconnect.idling": KickCauseIdling, "disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
+	"multiplayer.disconnect.idling": KickCauseIdling, "multiplayer.disconnect.invalid_entity_attacked": KickCauseInvalidEntityAttacked,
+	"disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
 	"multiplayer.disconnect.kicked": KickCauseKickCommand, "multiplayer.disconnect.banned": KickCauseBanned,
 	"multiplayer.disconnect.banned.reason": KickCauseBanned, "multiplayer.disconnect.banned_ip.reason": KickCauseIpBanned,
 	"multiplayer.disconnect.ip_banned": KickCauseIpBanned, "multiplayer.disconnect.not_whitelisted": KickCauseWhitelist,

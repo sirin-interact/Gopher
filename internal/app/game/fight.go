@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -215,13 +216,21 @@ func (g *Game) part(p *entities.Player) {
 	}
 }
 
+// watchesApart is the first protocol in which spectators do not attack what they want to look through.
+const watchesApart = 775
+
 func (g *Game) attack(p *person, m in.Attack) {
 	p.busy = g.thisTick()
+	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
+	if e != nil && g.entities.Unstrikable(p.body, e) && (!p.Spectator() || g.data.Version.Protocol < watchesApart) {
+		g.log.Warnf("Player %s tried to attack an invalid entity", p.body.Name)
+		p.session.Kick(command.Translate("multiplayer.disconnect.invalid_entity_attacked"))
+		return
+	}
 	if p.Spectator() {
 		g.spectate(p, in.Spectate{Entity: m.Entity, Named: true})
 		return
 	}
-	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
 	if e == nil {
 		g.encounters.Attack(p.body, entity.ID(m.Entity)) // perhaps a part of a dragon
 	} else if !p.session.Viewer().Ignores(e.UUID) && !g.spares(p, e) {

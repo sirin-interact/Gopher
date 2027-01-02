@@ -223,6 +223,64 @@ func (c *client) wait(ticks uint64) {
 	c.r.until("some ticks", func() bool { return c.r.server.Engine().Stats().Ticks >= from+ticks })
 }
 
+// TestAttacksOfNoClient throws out who hits what a client does not let it hit, as far as it can reach.
+func TestAttacksOfNoClient(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	kicks := hear[event.PlayerKick](h, nil)
+	stone := item.Stack{Item: r.items.Item("minecraft:stone"), Count: 1}
+	for _, x := range []struct {
+		name  string
+		what  func(a *client) *entity.Entity
+		stays bool
+	}{
+		{"Item", func(a *client) (e *entity.Entity) {
+			at := plusX(a.at(), 1)
+			r.do(func() { e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked) })
+			return e
+		}, false},
+		{"Far", func(a *client) (e *entity.Entity) {
+			at := plusX(a.at(), 9)
+			r.do(func() { e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked) })
+			return e
+		}, true},
+		{"Self", func(a *client) *entity.Entity { return a.person().body.Entity }, false},
+	} {
+		a := r.join(x.name)
+		*kicks = nil
+		a.push(in.Attack{Entity: int32(x.what(a).ID)})
+		a.settle()
+		var here bool
+		r.do(func() { here = r.sessions.ByName(x.name) != nil })
+		if here != x.stays || len(*kicks) != 0 == x.stays || !here && plugapi.KickCause((*kicks)[0].Cause) != plugapi.KickCauseInvalidEntityAttacked {
+			t.Errorf("%s: here %v, and the plugins heard of %+v", x.name, here, *kicks)
+		}
+	}
+}
+
+// TestSpectatorsAttackItems: they are thrown out, too, until the version in which they only look through what they click.
+func TestSpectatorsAttackItems(t *testing.T) {
+	for protocol, stays := range map[int32]bool{watchesApart - 1: false, watchesApart: true} {
+		data := testData()
+		data.Version.Protocol = protocol
+		r := start(t, newDisk(data), nil)
+		a := r.join("Anna")
+		anna, at := a.person(), plusX(a.at(), 1)
+		var e *entity.Entity
+		r.do(func() {
+			r.entities.SetMode(anna.body, entities.Spectator)
+			stone := item.Stack{Item: r.items.Item("minecraft:stone"), Count: 1}
+			e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked)
+		})
+		a.push(in.Attack{Entity: int32(e.ID)})
+		a.settle()
+		r.do(func() {
+			if here := r.sessions.ByName("Anna") != nil; here != stays {
+				t.Errorf("protocol %d: here %v, want %v", protocol, here, stays)
+			}
+		})
+	}
+}
+
 // TestSignsThatAreNowhere lets a plugin ask for a text with a sign that only the client has.
 func TestSignsThatAreNowhere(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
