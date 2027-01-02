@@ -529,9 +529,49 @@ public final class Herder extends JavaPlugin {
         check(alice.listPlayer(bob) && alice.isListed(bob), "Alice does not list Bob again");
     }
 
+    /** Since 26.4 tables say what they need. */
+    private void loot() throws ReflectiveOperationException {
+        java.lang.reflect.Method valid;
+        try {
+            valid = org.bukkit.loot.LootTable.class.getMethod("isValidContext", org.bukkit.loot.LootContext.class);
+        } catch (NoSuchMethodException older) {
+            return;
+        }
+        Map<String, Object> keys = new java.util.TreeMap<>();
+        for (java.lang.reflect.Field field : Class.forName("io.papermc.paper.loot.LootContextKeys").getFields()) {
+            keys.put(field.getName(), field.get(null));
+        }
+        Function<String, Set<Object>> named = names -> {
+            Set<Object> all = new HashSet<>();
+            for (String name : names.split(" ")) {
+                all.add(keys.get(name));
+            }
+            return all;
+        };
+        var chest = org.bukkit.loot.LootTables.SIMPLE_DUNGEON.getLootTable();
+        var zombie = org.bukkit.loot.LootTables.ZOMBIE.getLootTable();
+        var barter = org.bukkit.loot.LootTables.PIGLIN_BARTERING.getLootTable();
+        java.lang.reflect.Method required = org.bukkit.loot.LootTable.class.getMethod("requiredContextKeys");
+        java.lang.reflect.Method allowed = org.bukkit.loot.LootTable.class.getMethod("allowedContextKeys");
+        same(named.apply("ORIGIN"), required.invoke(chest), "what a chest needs");
+        same(named.apply("ORIGIN THIS_ENTITY"), allowed.invoke(chest), "what a chest may ask for");
+        same(named.apply("ORIGIN THIS_ENTITY DAMAGE_SOURCE"), required.invoke(zombie), "what a zombie needs");
+        same(named.apply("ORIGIN THIS_ENTITY DAMAGE_SOURCE ATTACKING_ENTITY DIRECT_ATTACKING_ENTITY LAST_DAMAGE_PLAYER"), allowed.invoke(zombie), "what a zombie may ask for");
+        var place = new org.bukkit.loot.LootContext.Builder(field(20.5)).build();
+        same(List.of(true, false, false), List.of(valid.invoke(chest, place), valid.invoke(zombie, place), valid.invoke(barter, place)), "where a place is enough");
+        Object builder = org.bukkit.loot.LootContext.class.getMethod("builder", World.class).invoke(null, world());
+        builder = builder.getClass().getMethod("with", Class.forName("io.papermc.paper.loot.LootContextKey$Valued"), Object.class)
+                .invoke(builder, keys.get("THIS_ENTITY"), getServer().getPlayer("Alice"));
+        var trader = (org.bukkit.loot.LootContext) builder.getClass().getMethod("build").invoke(builder);
+        same(List.of(false, true), List.of(valid.invoke(chest, trader), valid.invoke(barter, trader)), "where somebody is enough");
+        Object traded = org.bukkit.loot.LootTable.class.getMethod("populateLoot", org.bukkit.loot.LootContext.class).invoke(barter, trader);
+        check(!((java.util.Collection<?>) traded).isEmpty(), "a piglin gives nothing for gold");
+    }
+
     /** Methods that few plugins call. */
     @SuppressWarnings("removal")
     private void rare() throws ReflectiveOperationException {
+        loot();
         World world = world();
         Player alice = getServer().getPlayer("Alice");
         ItemStack[] full = new ItemStack[36];
