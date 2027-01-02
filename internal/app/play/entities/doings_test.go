@@ -456,35 +456,43 @@ func TestAskedAboutEfforts(t *testing.T) {
 	}
 }
 
-// dines notes what a player eats while its food level changes.
+// dines notes what a player eats while its food level changes, and what that gives.
 type dines struct {
 	Quiet
 	b     *lab
 	meals []string
 }
 
-func (x *dines) FoodChanging(p *Player, _ *int32) bool {
+func (x *dines) FoodChanging(p *Player, level *int32) bool {
 	name := "nothing"
 	if p.Meal.Count > 0 {
 		name = string(x.b.data.Items[p.Meal.Item].Key)
 	}
-	x.meals = append(x.meals, name)
+	x.meals = append(x.meals, fmt.Sprintf("%d %s to %d", p.Meal.Count, name, *level))
 	return true
 }
 
+// As on Paper: the item has all that are in the hand, and the level may be more than the player can have.
 func TestMealsAreKnown(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.place(-8, 63, -8, 8, 63, 8, "stone")
 		x := &dines{b: b}
 		b.env.Listener = x
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
-		p.Food.Level = 5
-		b.hold(p, "bread", 2)
-		b.UseItem(p, false)
-		b.until("a meal", 60, func() bool { return p.Food.Level == 10 })
-		b.Feed(p, 2, 0.1) // a slice of a cake
-		if want := []string{"minecraft:bread", "nothing"}; !slices.Equal(x.meals, want) {
-			t.Errorf("ate %v, want %v", x.meals, want)
+		eat := func(name string, count int32) {
+			b.hold(p, name, count)
+			b.UseItem(p, false)
+			b.until("a meal", 60, func() bool { return p.Inventory.Get(p.Held).Count < count })
 		}
+		p.Food.Level = 5
+		eat("bread", 3)
+		b.Feed(p, 2, 0.4) // a slice of a cake
+		p.Food.Level = 19
+		eat("bread", 2)
+		eat("golden_apple", 1)
+		if want := []string{"3 minecraft:bread to 10", "0 nothing to 12", "2 minecraft:bread to 24", "1 minecraft:golden_apple to 24"}; !slices.Equal(x.meals, want) {
+			t.Errorf("ate %q, want %q", x.meals, want)
+		}
+		equal(t, "food", p.Food.Level, int32(20))
 	})
 }

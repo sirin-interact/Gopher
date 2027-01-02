@@ -72,9 +72,10 @@ func (s *Entities) SetFood(p *Player, level int32) bool {
 	return true
 }
 
-// Feed is what a meal does.
+// Feed is what a meal does. Listeners hear of all that it gives, even if less has room.
 func (s *Entities) Feed(p *Player, points int32, saturation float32) {
-	if s.SetFood(p, p.Food.Level+points) {
+	if level := p.Food.Level + points; s.env.Listener.FoodChanging(p, &level) {
+		p.Food.Level = min(max(level, 0), fullFood)
 		p.Food.Saturation = min(max(p.Food.Saturation+saturation, 0), float32(p.Food.Level))
 	}
 }
