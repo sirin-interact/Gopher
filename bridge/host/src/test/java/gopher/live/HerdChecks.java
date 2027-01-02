@@ -80,6 +80,19 @@ final class HerdChecks {
         same(50, pig.getCurrentBoostTicks());
     }
 
+    public static void mobsUseWhatIsInAHand() {
+        Cod cod = world().spawn(place(), Cod.class);
+        for (EquipmentSlot hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+            core.extras().orders.remove("use");
+            cod.startUsingItem(hand);
+            holds(core.extras().orders.containsKey("use"), "the core hears of it");
+        }
+        fails(IllegalArgumentException.class, () -> cod.startUsingItem(EquipmentSlot.HEAD));
+        fails(IllegalArgumentException.class, () -> cod.setActiveItemRemainingTime(-1));
+        fails(IllegalArgumentException.class, () -> cod.setActiveItemRemainingTime(1));
+        cod.setActiveItemRemainingTime(0);
+    }
+
     public static void mobsAreSentSomewhere() {
         Location there = new Location(world(), 3, 70, -4);
         Bat bat = world().spawn(place(), Bat.class);
@@ -97,19 +110,6 @@ final class HerdChecks {
         holds(!trader.canDrinkMilk() && trader.canDrinkPotion(), "no milk");
         trader.setCanDrinkPotion(false);
         holds(!trader.canDrinkPotion(), "no potions");
-    }
-
-    public static void mobsUseWhatIsInAHand() {
-        Cod cod = world().spawn(place(), Cod.class);
-        for (EquipmentSlot hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
-            core.extras().orders.remove("use");
-            cod.startUsingItem(hand);
-            holds(core.extras().orders.containsKey("use"), "the core hears of it");
-        }
-        fails(IllegalArgumentException.class, () -> cod.startUsingItem(EquipmentSlot.HEAD));
-        fails(IllegalArgumentException.class, () -> cod.setActiveItemRemainingTime(-1));
-        fails(IllegalArgumentException.class, () -> cod.setActiveItemRemainingTime(1));
-        cod.setActiveItemRemainingTime(0);
     }
 
     public static void monstersGetOrders() {

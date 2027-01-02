@@ -203,7 +203,7 @@ func (l *Living) Fluids() entity.Immersion { return l.fluids }
 
 // succeeds takes over what no file has from the state that a being had before.
 func (l *Living) succeeds(was *Living) {
-	l.pause, l.lastHurt, l.scared = was.pause, was.lastHurt, was.scared
+	l.pause, l.lastHurt, l.scared, l.handles = was.pause, was.lastHurt, was.scared, was.handles
 	l.attacker, l.byPlayer, l.blamedAt = was.attacker, was.byPlayer, was.blamedAt
 	l.hurtBy, l.hurtAt, l.struck, l.struckAt = was.hurtBy, was.hurtAt, was.struck, was.struckAt
 	l.slayer, l.slainAt = was.slayer, was.slainAt
@@ -212,7 +212,6 @@ func (l *Living) succeeds(was *Living) {
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
 	l.keepsFall, l.felt = was.keepsFall, was.felt
-	l.handles = was.handles
 	l.passOn(&was.Attributes)
 	l.goOn(was)
 }
