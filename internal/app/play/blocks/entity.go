@@ -409,7 +409,7 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	switch now := e.Data.(type) { // what the block works out for itself
 	case *conduit:
 		if was, ok := before.(*conduit); ok {
-			now.awake, now.loaded, now.murmurs = was.awake, was.loaded, was.murmurs
+			now.awake, now.loaded, now.murmurs, now.frame = was.awake, was.loaded, was.murmurs, was.frame
 		}
 	case *beacon:
 		if was, ok := before.(*beacon); ok {

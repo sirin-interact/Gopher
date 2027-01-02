@@ -49,6 +49,11 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 		}
 		tickDispenser(x, at, s)
 		return true, true
+	case "conduit":
+		if d, ok := x.dataAt(at).(*conduit); ok {
+			return d.about(at), true
+		}
+		return nil, false
 	case "drop":
 		if class != "DropperBlock" {
 			return nil, false
