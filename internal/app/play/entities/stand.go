@@ -179,7 +179,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	stood, loses := b.OnGround, x.losses(&s.known)
 	_, up := loses.keeps(1)
 	up = e.Keeps(up)
-	traits := entity.Traits{Stance: entity.Stance{Snow: s.lightFooted(x.Gear[Feet])}, Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
+	traits := entity.Traits{Stance: entity.Stance{Snow: s.Treads(e) || s.lightFooted(x.Gear[Feet])}, Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
 	contact, ok := w.travel(b, &d, &traits)
 	if !ok {
 		e.Next = e.Body

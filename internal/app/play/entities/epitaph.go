@@ -69,7 +69,7 @@ func (s *Entities) fallsFrom(e *entity.Entity, l *Living) string {
 		return ""
 	}
 	state, _ := s.roomOf(e).Blocks.Get(l.clung.at) // it may be another block by now
-	if t := &s.touches[s.data.States[state].Block]; t.lid && t.kind != hold {
+	if t := &s.touches[s.data.States[state].Block]; t.lid && !t.climbs {
 		return "ladder"
 	}
 	name := strings.TrimSuffix(strings.TrimPrefix(string(s.data.BlockOf(state).Key), "minecraft:"), "_plant")

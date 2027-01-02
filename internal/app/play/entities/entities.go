@@ -194,6 +194,7 @@ type Entities struct {
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
+	snowfeet  []bool                   // powder snow carries them, by entity type
 	lawn      []bool                   // grass, by block
 	pasture   []bool                   // and mycelium
 	fodder    []bool                   // what sheep eat, by block
@@ -388,9 +389,9 @@ func (s *Entities) Renew() {
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)
 	}
-	for i, k := range s.kinds {
+	for _, k := range s.kinds {
 		if k != nil {
-			k.food, k.light = s.data.TagsOf(itemTypes)[k.diet], s.data.Tagged(entityTypes, treadsSnow, registry.ID(i))
+			k.food = s.data.TagsOf(itemTypes)[k.diet]
 		}
 	}
 	s.learn()

@@ -43,17 +43,84 @@ func eachPacked(t *testing.T, tags map[string]string, f func(t *testing.T, b *la
 
 // Measured with falls of 11 blocks through one of them, 3 blocks above the ground.
 func TestPacksChooseWhatEndsFalls(t *testing.T) {
-	eachPacked(t, map[string]string{"block/fall_damage_resetting": "short_grass"}, func(t *testing.T, b *lab) {
+	eachPacked(t, map[string]string{"block/fall_damage_resetting": "short_grass tripwire wither_rose"}, func(t *testing.T, b *lab) {
 		for i, x := range []struct {
 			block string
 			hurt  bool
-		}{{"fern", true}, {"short_grass", false}, {"vine", false}} {
+		}{{"fern", true}, {"short_grass", false}, {"vine", false}, {"tripwire", false}, {"wither_rose", false}} {
 			at := int32(4*i - 8)
 			b.place(at, 66, 0, at, 66, 0, x.block)
 			e, m := b.put("husk", float64(at)+0.5, 74, 0.5)
 			b.until("it lands", 400, func() bool { return e.Body.OnGround })
 			b.pass(2)
 			equal(t, "hurt by a fall through "+x.block, m.Health < 20, x.hurt)
+		}
+	})
+}
+
+// Measured with husks on the official servers and on Paper, which goes its own way in 26.4.1: blocks in the tag also end slow falls there.
+// Some fall so fast that no tick ends inside of the block.
+func TestWhatEndsDeepFalls(t *testing.T) {
+	for _, pack := range []map[string]string{nil, {"block/fall_damage_resetting": "short_grass"}} {
+		eachPacked(t, pack, func(t *testing.T, b *lab) {
+			for i, x := range []struct {
+				block        string
+				high         float64
+				lost, packed float32
+			}{
+				{"ladder", 1, 4, 4}, {"ladder", 25, 4, 4}, {"ladder", 40, 5, 45}, {"vine", 40, 5, 45},
+				{"short_grass", 1, 6, 6}, {"short_grass", 6, 11, 11}, {"short_grass", 7, 12, 4}, {"short_grass", 40, 45, 5},
+			} {
+				at := int32(2*i - 8)
+				b.place(at, 71, 0, at, 71, 0, x.block)
+				e, m := b.put("husk", float64(at)+0.5, 72+x.high, 0.5)
+				m.SetBase(b.known.maxHealth, 500)
+				m.Health = 500
+				b.until("it lands", 400, func() bool { return e.Body.OnGround })
+				b.pass(2)
+				if pack != nil {
+					x.lost = x.packed
+				}
+				if pack != nil && x.block == "short_grass" && x.high < 7 && b.has("minecraft:frostbite") {
+					x.lost = 4
+				}
+				equal(t, fmt.Sprintf("lost by a fall from %v above %s", x.high, x.block), 500-m.Health, x.lost)
+				b.exit(e, entity.Discarded)
+			}
+		})
+	}
+}
+
+// Measured: a trapdoor that ends falls by itself still belongs to the ladder below it.
+func TestPacksLeaveTrapdoorsToLadders(t *testing.T) {
+	eachPacked(t, map[string]string{"block/fall_damage_resetting": "oak_trapdoor"}, func(t *testing.T, b *lab) {
+		b.blocks.Put(0, 80, 0, "oak_trapdoor[open=true,facing=north]")
+		b.blocks.Put(0, 79, 0, "ladder[facing=north]")
+		p, _ := b.join("Anna", 0.5, 81, 0.5)
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 80.5, Z: 0.5}, false)
+		equal(t, "it falls from", b.fallsFrom(p.Entity, &p.Living), "ladder")
+	})
+}
+
+// Measured with cushions whose whole height is inside of blocks.
+func TestPacksChooseWhereCushionsLie(t *testing.T) {
+	eachPacked(t, map[string]string{"block/causes_suffocation": "gold_block"}, func(t *testing.T, b *lab) {
+		if b.data.ID(entityTypes, "minecraft:cushion") == registry.None {
+			t.Skip("no cushions")
+		}
+		for block, lies := range map[string]bool{"stone": true, "gold_block": false} {
+			b.place(0, 64, 0, 0, 65, 0, block)
+			e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:cushion").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
+			if err == nil {
+				err = b.Enter(e, b.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.pass(230)
+			if equal(t, "one in "+block+" stays", alive(e), lies); alive(e) {
+				b.Vanish(e)
+			}
 		}
 	})
 }
@@ -76,7 +143,7 @@ func TestPacksChooseWhatSuffocates(t *testing.T) {
 }
 
 func TestPacksChooseWhoWalksOnSnow(t *testing.T) {
-	eachPacked(t, map[string]string{"entity_type/powder_snow_walkable_mobs": "pig"}, func(t *testing.T, b *lab) {
+	eachPacked(t, map[string]string{"entity_type/powder_snow_walkable_mobs": "pig armor_stand"}, func(t *testing.T, b *lab) {
 		b.place(-3, 64, -3, 3, 65, 3, "powder_snow")
 		for kind, treads := range map[string]bool{"pig": true, "rabbit": false, "fox": false, "silverfish": false, "endermite": false} {
 			e, _ := b.put(kind, 0.5, 67, 0.5)
@@ -84,6 +151,9 @@ func TestPacksChooseWhoWalksOnSnow(t *testing.T) {
 			equal(t, kind+" stays on top", e.Body.Pos.Y > 65.9, treads)
 			b.exit(e, entity.Discarded)
 		}
+		e, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 67, Z: 0.5})
+		b.pass(25)
+		equal(t, "a stand stays on top", e.Body.Pos.Y > 65.9, true)
 	})
 }
 
@@ -191,6 +261,21 @@ func TestPacksChooseWhereNobodyGetsUp(t *testing.T) {
 			equal(t, "it is the free one", blockAt(at) == geom.BlockPos{X: -1, Y: 64, Z: 1}, pack != nil)
 		})
 	}
+}
+
+// Measured with tame llamas: food keeps a player on the ground, also when it does nothing. What is no food is like a stick.
+func TestPacksChooseWhoGetsOnALlama(t *testing.T) {
+	eachPacked(t, map[string]string{"item/llama_food": "bread hay_block"}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		for item, rides := range map[string]bool{"wheat": true, "stick": true, "bread": false, "hay_block": false} {
+			e, _ := b.tamely("llama", 0.5, 0.5)
+			b.hold(p, item, 5)
+			b.Interact(p, e, Touch{})
+			equal(t, "a player with "+item+" gets on", p.Vehicle == e.ID, rides)
+			b.Dismount(p.Entity)
+			b.exit(e, entity.Discarded)
+		}
+	})
 }
 
 // Measured: what is no meal by itself does nothing in the tag either.

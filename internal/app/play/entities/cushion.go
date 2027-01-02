@@ -124,7 +124,7 @@ func (s *Entities) lies(r *room, b *entity.Body) bool {
 	in := blockAt(b.Pos)
 	chokes := func(p geom.BlockPos) bool {
 		state, ok := r.Blocks.Get(p)
-		return ok && s.data.States[state].Flags&registry.Suffocates != 0
+		return ok && s.chokes[state]
 	}
 	if chokes(in) && chokes(blockAt(geom.Vec3{X: b.Pos.X, Y: b.Box().Max.Y - wallMargin, Z: b.Pos.Z})) {
 		return false

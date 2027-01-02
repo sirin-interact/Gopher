@@ -30,13 +30,17 @@ func (s *Entities) rules(registry, tag key.Key, id registry.ID) bool {
 }
 
 func (s *Entities) readFrost() {
-	s.warmed = make([]bool, len(s.data.Entities))
+	s.warmed, s.snowfeet = make([]bool, len(s.data.Entities)), make([]bool, len(s.data.Entities))
 	for i := range s.warmed {
+		s.snowfeet[i] = s.data.Tagged(entityTypes, treadsSnow, registry.ID(i))
 		for _, tag := range [...]key.Key{"minecraft:immune_to_freezing", "minecraft:freeze_immune_entity_types"} {
 			s.warmed[i] = s.warmed[i] || s.data.Tagged(entityTypes, tag, registry.ID(i))
 		}
 	}
 }
+
+// Treads reports whether powder snow carries a being because of its kind.
+func (s *Entities) Treads(e *entity.Entity) bool { return s.snowfeet[e.Type] }
 
 // freezes reports whether a being can freeze: some never do, and leather keeps the others warm.
 func (s *Entities) freezes(e *entity.Entity, l *Living) bool {
