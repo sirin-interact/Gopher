@@ -257,8 +257,10 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if s.Level(e) == to.Level {
 		r := s.roomOf(e)
 		s.unseat(r, e)
+		was := e.Body.Rot.Yaw
 		s.setPlace(e, to.Pos, to.Rot)
 		r.ents.Moved(e)
+		s.turnRiders(r, e, e.Body.Rot.Yaw-was)
 		s.sit(r, e)
 		return e
 	}

@@ -166,11 +166,25 @@ func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {
 	} else if face != nil {
 		to.Rot = lookAt(e.Body.Pos, *face)
 	}
-	if e = c.env.Mover.Teleport(e, to); e == nil {
+	if c.turns(e, to.Rot) {
+	} else if e = c.env.Mover.Teleport(e, to); e == nil {
 		return 0, command.Fail("command.failed")
 	}
 	c.report(src, "commands.rotate.success", c.nameFor(src, e))
 	return 1, nil
+}
+
+// turns lets a being look elsewhere without a teleport, which would end its ride and turn those who ride on it. It returns false for those who
+// have to be told or hung anew.
+func (c *Commands) turns(e *entity.Entity, to geom.Rot) bool {
+	x, ok := c.env.Drops.(interface {
+		Look(e *entity.Entity, to geom.Rot)
+	})
+	if _, plays := c.env.Players.Of(e); !ok || plays || c.env.Data.Entities[e.Type].Is("BlockAttachedEntity") {
+		return false
+	}
+	x.Look(e, to)
+	return true
 }
 
 const allMoves = 1 | 2 | 4 | 32 | 64 | 128 // of Place.Relative

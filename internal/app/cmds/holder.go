@@ -242,7 +242,7 @@ func (c *Commands) rewrite(e *entity.Entity, old, data *nbt.Compound) error {
 		}
 		c.env.Rewriter.SetVelocity(e, geom.Vec3{X: speed[0], Y: speed[1], Z: speed[2]})
 	}
-	if goes {
+	if goes && (moved || !c.turns(e, to.Rot)) {
 		c.env.Mover.Teleport(e, to)
 	}
 	return nil

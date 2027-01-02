@@ -620,6 +620,10 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	}
 	s.unseat(s.roomOf(rider), rider) // who changes vehicles while somebody is asked whether it may get off is still on the old one
 	s.mount(rider, vehicle)
+	if m, ok := vehicle.Logic.(*Mob); ok && isSteed(m) && !isPlayer(rider) {
+		edit(rider, func(b *entity.Body) { b.Rot.Yaw, b.HeadYaw = vehicle.Body.Rot.Yaw, vehicle.Body.Rot.Yaw })
+		faces(rider)
+	}
 	s.sit(s.roomOf(vehicle), vehicle)
 	s.noise(rider, noise.Mount)
 	return true
@@ -979,7 +983,22 @@ func (s *Entities) tickRiders(*tick.Tick) {
 	}
 }
 
+// turnRiders turns those along who do not look where they want to.
+func (s *Entities) turnRiders(r *room, v *entity.Entity, by float32) {
+	for _, id := range v.Riders {
+		o := r.ents.ByID(id)
+		if o == nil || o.Vehicle != v.ID || by == 0 || isPlayer(o) {
+			continue
+		}
+		if m, ok := o.Logic.(*Mob); !ok || m.Still {
+			edit(o, func(b *entity.Body) { b.Rot.Yaw, b.HeadYaw = between180(b.Rot.Yaw+by), between180(b.HeadYaw+by) })
+			faces(o)
+		}
+	}
+}
+
 func (s *Entities) sit(r *room, v *entity.Entity) {
+	_, sails := v.Logic.(*Boat)
 	for i, id := range v.Riders {
 		o := r.ents.ByID(id)
 		if o == nil || o.Vehicle != v.ID {
@@ -987,10 +1006,14 @@ func (s *Entities) sit(r *room, v *entity.Entity) {
 		}
 		at := s.seatOf(v, o, i)
 		turn := v.Body.Rot.Yaw - v.Next.Rot.Yaw
+		_, looks := o.Logic.(*Mob) // at the bow by itself
 		edit(o, func(b *entity.Body) {
 			b.Pos, b.Vel, b.OnGround = at, geom.Vec3{}, false
 			if !isPlayer(o) && turn != 0 {
 				b.Rot.Yaw = between180(b.Rot.Yaw + turn)
+			}
+			if sails && !looks && !isPlayer(o) {
+				b.Rot.Yaw = nearYaw(b.Rot.Yaw, v.Body.Rot.Yaw, boatTurn)
 			}
 		})
 		if l := LivingOf(o); l != nil {
