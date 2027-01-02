@@ -427,12 +427,23 @@ func TestKick(t *testing.T) {
 func TestRespawn(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
+	spares := false
 	r.host.On(event.KindPlayerDeath, func(e event.Event) {
 		x := e.(*event.PlayerDeath)
+		if x.Cancelled = spares; spares {
+			if err := r.api.Core().PlayerRespawn(c.id); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		x.Drops = append(x.Drops, r.stones(1))
 		x.NewXP = 20
 	})
-	r.host.On(event.KindPlayerRespawn, func(e event.Event) { e.(*event.PlayerRespawn).At.X = 12.5 })
+	var why []string
+	r.host.On(event.KindPlayerRespawn, func(e event.Event) {
+		x := e.(*event.PlayerRespawn)
+		x.At.X, why = 12.5, append(why, x.Reason)
+	})
 	r.do(func() {
 		core := r.api.Core()
 		_ = core.PlayerSetInvItem(c.id, 0, r.stones(5))
@@ -452,6 +463,29 @@ func TestRespawn(t *testing.T) {
 		}
 		if err := core.PlayerRespawn(c.id); err != nil {
 			t.Error(err)
+		}
+		dies := func() { _ = core.EntitySetNumber(c.id, uint16(NumHealth), 0) }
+		back := func() {
+			if _, ok := r.entities.Respawn(body, r.homeOf()); !ok {
+				t.Error("nobody is dead")
+			}
+		}
+		dies()
+		if err := core.PlayerRespawn(c.id); err != nil {
+			t.Error(err)
+		}
+		back()
+		dies()
+		back()
+		spares = true
+		if dies(); body.Dead() {
+			t.Error("a death that a plugin has cancelled")
+		}
+		spares = false
+		dies()
+		back()
+		if want := []string{"DEATH", "PLUGIN", "DEATH", "DEATH"}; !slices.Equal(why, want) {
+			t.Errorf("respawns because of %v, want %v", why, want)
 		}
 	})
 }

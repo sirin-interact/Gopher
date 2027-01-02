@@ -314,8 +314,14 @@ func (o ops) PlayerRespawn(id int32) error {
 	if err != nil {
 		return err
 	}
-	if p.Dead() && s.Push(in.Respawn{}) != nil {
+	if !p.Dead() {
+		return nil
+	}
+	if s.Push(in.Respawn{}) != nil {
 		return ErrGone // it is about to leave
+	}
+	if x := o.api.peers.find(id); x != nil {
+		x.raised = true
 	}
 	return nil
 }

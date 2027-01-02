@@ -110,6 +110,9 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	kind := event.KindEntityDeath
 	if _, ok := e.Logic.(*entities.Player); ok {
 		kind = event.KindPlayerDeath
+		if x := b.peers.find(int32(e.ID)); x != nil {
+			x.raised = false // a plugin may have wanted that for somebody who did not die after all
+		}
 	}
 	if !b.bus.Wants(kind) {
 		return true
@@ -301,10 +304,24 @@ func (b beings) settling(e *entity.Entity, to *entities.Place, cause string) boo
 }
 
 func (b beings) Respawning(p *entities.Player, to *entities.Place, lost bool) {
+	why := "DEATH"
+	if x := b.peers.find(int32(p.ID)); x != nil && x.raised {
+		why, x.raised = "PLUGIN", false
+	}
+	b.returning(p, to, lost, why)
+}
+
+// ComesHome is asked where a player who leaves the End gets to. lost says that its bed or anchor is gone. It fails when somebody closes that world.
+func (a *API) ComesHome(p *entities.Player, to *entities.Place, lost bool) bool {
+	beings{API: a}.returning(p, to, lost, entities.ThroughEnd)
+	return a.open(to.Level)
+}
+
+func (b beings) returning(p *entities.Player, to *entities.Place, lost bool, why string) {
 	if !b.bus.Wants(event.KindPlayerRespawn) || to.Level == nil {
 		return
 	}
-	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Missing: lost, Reason: "DEATH"}
+	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Missing: lost, Reason: why}
 	if !lost {
 		x.Bed, x.Anchor = b.homeOf(p, to)
 	}

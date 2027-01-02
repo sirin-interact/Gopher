@@ -787,6 +787,13 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			stay()
 			return
 		}
+		if p, ok := e.Logic.(*entities.Player); ok && cause == entities.ThroughEnd && g.leadsHome(from, to) && g.api != nil {
+			_, _, lost := g.home(p)
+			if !g.api.ComesHome(p, &way.To, lost) || e.Removed != entity.Alive || played && !who.session.Held() {
+				stay()
+				return
+			}
+		}
 		there := entity.ChunkAt(way.To.Pos)
 		if !played && way.To == usual || way.To.Level.Blocks.Column(there) != nil {
 			g.chunks.Passed(way.To.Level, there)
