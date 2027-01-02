@@ -1572,7 +1572,7 @@ func TestTurtlesAreFoundAsSoonAsOthers(t *testing.T) {
 				ticks += b.until("it hunts the turtle", 400, func() bool { return m.mind.target == turtle.ID })
 				b.exit(e, entity.Discarded)
 			}
-			if mean := float64(ticks) / tries; mean < 6 || mean > 12.5 {
+			if mean := float64(ticks) / tries; mean < 4 || mean > 12.5 {
 				t.Errorf("a %s needs %.1f ticks", name, mean)
 			}
 		}

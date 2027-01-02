@@ -793,6 +793,18 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"use": func(a *API, e *entity.Entity, v any) (any, error) {
 		return did(a.game.Entities.Begins(e, number(v, theValue) != 0))
 	},
+	// {ticks, strength, item} of a spin like that of a trident.
+	"spin": func(a *API, e *entity.Entity, v any) (any, error) {
+		with, _ := asked(v).Get("item")
+		st, err := a.stackIn(with)
+		strength, _ := asked(v).Float64("strength")
+		p := playerIn(e)
+		if err != nil || p == nil || number(v, "ticks") <= 0 || !finite(strength) {
+			return did(false)
+		}
+		a.game.Entities.Spin(p, number(v, "ticks"), float32(strength), st)
+		return did(true)
+	},
 	"flit": func(a *API, e *entity.Entity, v any) (any, error) {
 		to, err := a.optional(number(v, theValue))
 		if err != nil {
@@ -923,11 +935,12 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return nil, nil
 	},
-	// {to, turn} of a place to look at, turn in degrees per tick.
+	// {to, turn, lift} of a place to look at, turn in degrees per tick and lift in degrees up or down.
 	"gaze": func(a *API, e *entity.Entity, v any) (any, error) {
 		turn, _ := asked(v).Float64("turn")
-		if to, ok := spotIn(v); ok && finite(turn) {
-			a.game.Entities.Gaze(e, to, float32(turn))
+		lift, _ := asked(v).Float64("lift")
+		if to, ok := spotIn(v); ok && finite(turn) && finite(lift) {
+			a.game.Entities.Gaze(e, to, float32(turn), float32(lift))
 		}
 		return nil, nil
 	},

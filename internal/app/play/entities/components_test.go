@@ -489,7 +489,8 @@ func TestSpinsDoNotAskTheMainHand(t *testing.T) {
 				b.wield(p, c.st)
 				edit(cow, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 1.1} })
 				m.pause, m.Health, p.swung = 0, 10, 2
-				p.spin = twirl{spinLasts, b.stack("trident", 1)}
+				p.spin = twirl{left: spinLasts, with: b.stack("trident", 1), hurts: spinHurts}
+				p.SetFlag(b.known.living, spinsFlag, true)
 				b.pass(1)
 				if m.Health >= 10 {
 					t.Errorf("a spin with %s in the main hand does not hurt", c.name)
@@ -498,4 +499,68 @@ func TestSpinsDoNotAskTheMainHand(t *testing.T) {
 			}
 		})
 	}
+}
+
+// wearer hears which item wears off.
+type wearer struct {
+	Quiet
+	worn []item.Stack
+}
+
+func (x *wearer) Wearing(_ *Player, st item.Stack, _ uint8, _, points int32) int32 {
+	x.worn = append(x.worn, st)
+	return points
+}
+
+// TestSpinsOfPlugins has spins with a time, a strength and an item of their own, which the player need not hold.
+func TestSpinsOfPlugins(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	heard := &wearer{}
+	b.env.Listener = heard
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, m := b.put("cow", 0.5, 64, 4.5)
+	m.Still = true
+	sharp := b.spelled("iron_sword", "sharpness", 5)
+	b.wield(p, sharp)
+	spins := func() bool { return p.Flag(b.known.living, spinsFlag) && p.Body.Pose == b.known.spinning }
+	b.Spin(p, 4, 3, item.Stack{})
+	b.pass(3)
+	equal(t, "spins", spins(), true)
+	b.pass(1)
+	equal(t, "is over", [2]any{p.Flag(b.known.living, spinsFlag), p.Body.Pose}, [2]any{false, b.known.standing})
+	for _, c := range []struct {
+		name  string
+		held  item.Stack
+		with  item.Stack
+		alone bool // somebody has taken the sign of the spin away
+		want  float32
+		worn  []item.Stack
+	}{
+		{"with nothing", sharp, item.Stack{}, false, 7, nil},
+		{"with a stick", sharp, b.stack("stick", 1), false, 7, nil},
+		{"with a sword that nobody holds", b.stack("stick", 1), sharp, false, 4, []item.Stack{sharp}},
+		{"with the bare hand", item.Stack{}, sharp, true, 9, nil},
+	} {
+		b.wield(p, c.held)
+		b.pass(20)
+		edit(cow, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 1.1} })
+		m.pause, m.Health, heard.worn = 0, 10, nil
+		b.Spin(p, 4, 3, c.with)
+		p.SetFlag(b.known.living, spinsFlag, !c.alone)
+		b.pass(1)
+		equal(t, c.name, m.Health, c.want)
+		if !slices.Equal(heard.worn, c.worn) {
+			t.Errorf("%s: %v wear off", c.name, heard.worn)
+		}
+		edit(cow, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 9.5} })
+		b.pass(5)
+	}
+
+	p.SetFlag(b.known.living, spinsFlag, true)
+	b.pass(1)
+	equal(t, "the sign alone is enough for the pose", p.Body.Pose, b.known.spinning)
+	cart, _ := b.put("minecart", 0.5, 64, 0.5)
+	b.Ride(p.Entity, cart)
+	b.pass(1)
+	equal(t, "pose of a rider", p.Body.Pose, b.known.standing)
 }

@@ -42,7 +42,6 @@ type using struct {
 	ticks int32
 	lasts int32
 	ready int32 // ticks until a shield protects
-	wound int   // sounds of a crossbow so far
 }
 
 const (
@@ -102,7 +101,11 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 			return s.shootCrossbow(p, off, st), false
 		}
 		_, found := s.ammunition(p, st)
-		return (found || p.Abilities.Instabuild) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver}), false
+		if !found && !p.Abilities.Instabuild {
+			return false, false
+		}
+		s.strained = [2]bool{}
+		return s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver}), false
 	case name == trident:
 		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver}), false
 	case s.part(st, shieldPart) != nil:
@@ -664,17 +667,22 @@ const (
 
 // winds lets everybody hear how a crossbow is drawn, and loads it as soon as that is done.
 func (s *Entities) winds(p *Player, u *using) {
-	if s.loaded(u.st) {
-		return
-	}
-	part := float32(u.ticks) / float32(max(s.loadTime(u.st), 1))
-	if part >= 1 {
+	total := max(s.loadTime(u.st), 1)
+	s.strain(p.Entity, u.st, u.ticks, total)
+	if u.ticks >= total && !s.loaded(u.st) {
 		s.load(p, u.off, u.st)
-		return
 	}
-	if part >= windStart && u.wound == 0 || part >= windMiddle && u.wound == 1 {
-		s.creaks(p.Entity, u.st, u.wound)
-		u.wound++
+}
+
+// strain is heard at the start and in the middle of drawing a crossbow. Measured: all who draw one share what has been heard.
+func (s *Entities) strain(e *entity.Entity, st item.Stack, gone, total int32) {
+	for n, share := range [...]float32{windStart, windMiddle} {
+		if gone := float32(gone); gone < windStart*float32(total) {
+			s.strained[n] = false
+		} else if gone >= share*float32(total) && !s.strained[n] {
+			s.strained[n] = true
+			s.creaks(e, st, n)
+		}
 	}
 }
 

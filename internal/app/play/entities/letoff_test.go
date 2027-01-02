@@ -227,6 +227,27 @@ func TestListenersActWhileSomebodyGetsOff(t *testing.T) {
 	alike(t, "sits where it sat", []any{boat.Riders, p.Vehicle, x.told}, []any{riders, boat.ID, []string{"leaves"}})
 }
 
+// TestSeatsInTheOtherWorld puts a player onto something in another world while it gets off because it goes there.
+func TestSeatsInTheOtherWorld(t *testing.T) {
+	x := &settling{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	below := b.addLevel("minecraft:the_nether", 1)
+	p, _ := b.join("Anna", 2.5, 64, 2.5)
+	pig, _ := b.put("pig", 2.5, 64, 2.5)
+	cow := b.Spawn(below, b.Types.ID("minecraft:cow"), geom.Vec3{X: 2.5, Y: 64, Z: 2.5}, Summoned)
+	b.Seat(p.Entity, pig)
+	x.leaves = func(rider, _ *entity.Entity) bool {
+		x.leaves = nil
+		b.Move(rider, Place{Level: below, Pos: cow.Body.Pos})
+		equal(t, "sits on the cow", b.Seat(rider, cow), true)
+		return true
+	}
+	b.Move(p.Entity, Place{Level: below, Pos: geom.Vec3{X: 8.5, Y: 64, Z: 8.5}})
+	equal(t, "is in the other world", b.Level(p.Entity) == below, true)
+	equal(t, "sits as the cow says", p.Vehicle == cow.ID, slices.Contains(cow.Riders, p.ID))
+	equal(t, "the pig carries", len(pig.Riders), 0)
+}
+
 func TestHeldKeysAskAgain(t *testing.T) {
 	x := &settling{}
 	b := newMeadow(t, func(e *Env) { e.Listener = x })

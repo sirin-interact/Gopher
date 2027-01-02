@@ -221,7 +221,13 @@ func (h *hoard) Hiding(e *entity.Entity, _ geom.BlockPos) bool { return h.answer
 func (h *hoard) Priming(e *entity.Entity, _ *float32, _ *bool) bool { return h.answer() && h.takes(e) }
 
 func (h *hoard) Bucketing(_ *Player, e *entity.Entity, _ item.Stack, _ *item.Stack, _ bool) bool {
-	return h.answer() && h.takes(e)
+	if !h.answer() {
+		return false
+	}
+	if r := h.roomOf(e); h.data.Version.Protocol < bucketsKeepLeads && r != nil && r.leadOf(e) != nil {
+		h.items[0].gone++
+	}
+	return h.takes(e)
 }
 
 func (h *hoard) Potioning(e, _ *entity.Entity, how Potioning, _ *item.Stack) bool {
@@ -778,5 +784,28 @@ func TestWhatGoesWithItsOwner(t *testing.T) {
 				h.removes(e)
 			}
 		}
+	})
+}
+
+// TestLeadsOfTheCaught has a fish on a lead go into a bucket. Before 26.2 the lead goes with it.
+func TestLeadsOfTheCaught(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		h := newHoard(t, v, 1)
+		h.depth = deepestDeed
+		p, at := h.players[0], geom.Vec3{X: -15, Y: 60, Z: -15}
+		h.Move(p.Entity, Place{Level: h.level, Pos: at})
+		e, _ := h.put("pufferfish", at.X, at.Y, at.Z)
+		for try := 0; try < 100 && h.leads() == 0; try++ {
+			h.Lead(e, p.Entity)
+		}
+		h.items[0].n += h.leads()
+		equal(t, "on a lead", h.items[0].n, 1)
+		h.audit(0)
+		p.Inventory.Set(p.Held, h.stack("water_bucket", 1))
+		for try := 0; try < 100 && alive(e); try++ {
+			h.Interact(p, e, Touch{})
+		}
+		equal(t, "caught", alive(e), false)
+		h.audit(1)
 	})
 }

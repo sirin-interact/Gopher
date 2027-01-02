@@ -272,7 +272,7 @@ func (a *API) bodyNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumHeadYaw:
 		return float64(e.Body.HeadYaw), true
 	case NumBodyYaw:
-		return float64(e.Body.Rot.Yaw), true
+		return float64(entities.BodyYaw(e)), true
 	case NumPose:
 		return float64(e.Body.Pose), true
 	case NumVehicle:
@@ -558,7 +558,10 @@ func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 			kept(e).Put(savedCooldown, ticks)
 		}
 		return true, err
-	case NumHeadYaw, NumBodyYaw:
+	case NumBodyYaw:
+		a.game.Entities.TurnBody(e, float32(v))
+		return true, nil
+	case NumHeadYaw:
 		a.game.Entities.Look(e, geom.Rot{Yaw: float32(v), Pitch: e.Body.Rot.Pitch})
 		return true, nil
 	}
