@@ -44,7 +44,7 @@ type mind struct {
 	look    geom.Vec3
 	looking int32 // ticks
 	turn    float32
-	lift    float32 // how far up or down its head goes
+	lift    float32 // how far up or down its head goes, below 0 for the usual
 	posture posture
 	went    float64 // blocks that it has got on over the ground since its head turned last
 
@@ -376,13 +376,13 @@ func towards(from, to, most float32) float32 {
 const (
 	headTurn     = 10
 	headLift     = 40 // up or down
-	straightUp   = 90
 	mostHeadTurn = 75 // away from the body
 	lookFor      = 2  // ticks
+	usualLift    = -1
 )
 
 func (t *thought) lookAt(at geom.Vec3, turn float32) {
-	t.m.mind.look, t.m.mind.looking, t.m.mind.turn, t.m.mind.lift = at, lookFor, turn, straightUp
+	t.m.mind.look, t.m.mind.looking, t.m.mind.turn, t.m.mind.lift = at, lookFor, turn, usualLift
 }
 
 func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
@@ -404,10 +404,16 @@ func (t *thought) turnHead() {
 		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
 			b.HeadYaw = towards(b.HeadYaw, yawTo(d), m.mind.turn)
 		}
-		if b.Rot.Pitch = pitchTo(d); m.kind.nods == 0 {
-			b.Rot.Pitch = min(max(b.Rot.Pitch, -headLift), headLift)
+		switch pitch, lift := pitchTo(d), m.mind.lift; {
+		case lift >= 0 && m.kind.eases:
+			b.Rot.Pitch = towards(b.Rot.Pitch, pitch, lift)
+		case lift >= 0:
+			b.Rot.Pitch = min(max(pitch, -lift), lift)
+		case m.kind.nods == 0:
+			b.Rot.Pitch = min(max(pitch, -headLift), headLift)
+		default:
+			b.Rot.Pitch = pitch
 		}
-		b.Rot.Pitch = min(max(b.Rot.Pitch, -m.mind.lift), m.mind.lift)
 	} else {
 		b.HeadYaw = towards(b.HeadYaw, ahead, headTurn)
 		if m.kind.nods > 0 {

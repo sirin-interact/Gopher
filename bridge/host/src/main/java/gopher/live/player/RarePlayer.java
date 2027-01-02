@@ -156,6 +156,12 @@ public final class RarePlayer {
     }
 
     public static void startRiptideAttack(HostEntity self, int duration, float strength, ItemStack item) {
+        if (duration <= 0) {
+            throw new IllegalArgumentException("Duration must be greater than 0");
+        }
+        if (!(strength >= 0)) {
+            throw new IllegalArgumentException("Damage must not be negative");
+        }
         self.order("spin", Compound.of("ticks", duration).with("strength", (double) strength)
                 .with("item", FieldTable.stored(item)));
     }

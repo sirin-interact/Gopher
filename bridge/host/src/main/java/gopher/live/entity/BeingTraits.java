@@ -334,10 +334,6 @@ public final class BeingTraits {
         public static boolean shouldDespawnInPeaceful(HostMob self) {
             return self.flag("leavesPeace", false);
         }
-
-        public static void lookAt(HostMob self, double x, double y, double z, float speed, float mostPitch) {
-            self.lookAt(x, y, z);
-        }
     }
 
     static Location block(HostEntity self, int[] at) {

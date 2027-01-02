@@ -110,7 +110,7 @@ func nautilusLike(voice string, charge float64) *species {
 			nautilusActs(t)
 		},
 		hooks: hooks{
-			roams: swims, cruise: nautilusCruise, strict: true, nods: headLift, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
+			roams: swims, cruise: nautilusCruise, strict: true, nods: headLift, eases: true, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
 			strokes: func(m *Mob) key.Key {
 				if m.Baby() {
 					return small

@@ -281,6 +281,16 @@ final class PlayerChecks {
         core.extras().answers.clear();
     }
 
+    public static void spinsNeedATimeAndAStrength() {
+        Player alice = player("Alice");
+        alice.startRiptideAttack(20, 3, null);
+        Compound spin = (Compound) core.extras().orders.get("spin");
+        same(List.of(20, 3.0), List.of(spin.integer("ticks", 0), spin.decimal("strength", 0)));
+        fails(IllegalArgumentException.class, () -> alice.startRiptideAttack(0, 3, null));
+        fails(IllegalArgumentException.class, () -> alice.startRiptideAttack(20, -1, null));
+        alice.startRiptideAttack(1, 0, new ItemStack(Material.STICK));
+    }
+
     /** With the official code on board, CraftPlayer asks the stand-in. */
     public static void playersWhoAreHereAreSavedForPlugins() {
         for (Runnable save : List.<Runnable>of(() -> gopher.nms.StandIns.saveData(player("Alice")), Bukkit::savePlayers)) {

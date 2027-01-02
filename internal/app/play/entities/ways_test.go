@@ -172,7 +172,7 @@ func TestOthersLeadMobsByHand(t *testing.T) {
 		t.Errorf("a way that comes later does not count: from %v to %v", at, e.Body.Pos)
 	}
 	b.Stay(e)
-	b.Gaze(e, geom.Vec3{X: e.Body.Pos.X - 10, Y: 65, Z: e.Body.Pos.Z}, 180)
+	b.Gaze(e, geom.Vec3{X: e.Body.Pos.X - 10, Y: 65, Z: e.Body.Pos.Z}, 180, headLift)
 	b.pass(1)
 	if yaw := between180(e.Body.HeadYaw - 90); yaw > 1 || yaw < -1 {
 		t.Errorf("it looks to %v", e.Body.HeadYaw)
@@ -193,17 +193,32 @@ func TestHeadsTurnAsPluginsSay(t *testing.T) {
 	b.Mute(e, 0, true)
 	b.pass(2)
 	e.Body.Rot, e.Body.HeadYaw = geom.Rot{}, 0
+	to := geom.Vec3{X: -2.5, Y: 90, Z: 0.5}
 	for i := range 4 {
-		b.GazeWithin(e, geom.Vec3{X: -2.5, Y: 90, Z: 0.5}, 7, 15)
+		b.Gaze(e, to, 7, 15)
 		b.pass(1)
 		equal(t, "yaw and pitch", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{7 * float32(i+1), -15})
 	}
-	b.GazeWithin(e, geom.Vec3{X: -2.5, Y: 90, Z: 0.5}, 0, 0)
+	for _, most := range []float32{0, -5} {
+		b.Gaze(e, to, most, most)
+		b.pass(1)
+		equal(t, "neither turns nor lifts it", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{28, 0})
+	}
+	b.Gaze(e, to, 180, 90)
 	b.pass(1)
-	equal(t, "neither turns nor lifts it", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{28, 0})
-	b.Gaze(e, geom.Vec3{X: -2.5, Y: 90, Z: 0.5}, 180)
-	b.pass(1)
-	equal(t, "without a limit", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{90, -headLift})
+	if yaw, pitch := e.Body.HeadYaw, e.Body.Rot.Pitch; yaw != 90 || pitch > -80 {
+		t.Errorf("without a limit it looks to %v, %v", yaw, pitch)
+	}
+
+	e, _ = b.put("dolphin", 0.5, 64, 0.5)
+	b.Mute(e, 0, true)
+	b.pass(2)
+	e.Body.Rot.Pitch = 0
+	for i := range 4 {
+		b.Gaze(e, to, 7, 15)
+		b.pass(1)
+		equal(t, "pitch of a dolphin", e.Body.Rot.Pitch, -15*float32(i+1))
+	}
 }
 
 // TestOthersLeadMobsForLong: each way that others give a being has its own time, however long it has been led before.

@@ -29,7 +29,7 @@ func TestPlayersSpin(t *testing.T) {
 			}
 		}
 		to := nbt.NewCompound().Put("to", nbt.NewList(nbt.Double, 1.0, 2.0, 3.0)).Put("turn", 5.0)
-		for _, v := range []any{to, to.Clone().Put("lift", 10.0), nbt.NewCompound()} {
+		for _, v := range []any{to.Clone().Put("lift", 10.0), nbt.NewCompound()} {
 			if _, err := core.EntityOrder(cow, "gaze", v); err != nil {
 				t.Errorf("gaze %v: %v", v, err)
 			}

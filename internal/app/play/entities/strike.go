@@ -199,16 +199,15 @@ type blow struct {
 	crit   bool
 	smash  bool // a mace after a fall
 	magic  bool // an enchantment adds to the damage
+	lent   bool // nobody holds the weapon
 }
 
 func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: s.Force(p), src: Source{By: p.Entity}}
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
-	if p.spin.left > 0 {
-		if usual = p.spin.hurts; p.spin.with.Count > 0 {
-			x.weapon = p.spin.with
-		}
+	if s.whirls(p) {
+		x.weapon, usual, x.lent = p.spin.with, p.spin.hurts, p.spin.lent
 	}
 	usualType := playerAttack
 	if x.smash = s.smashing(p.Entity, e, x.weapon, p.Fallen); x.smash {
@@ -334,7 +333,8 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {
 		s.SetSprinting(p, false)
 	}
-	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && p.stride < sweepPace*p.Value(s.known.speed) && x.weapon.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", x.weapon.Item)
+	held := p.equipment(MainHand)
+	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && p.stride < sweepPace*p.Value(s.known.speed) && held.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", held.Item)
 	switch {
 	case sweeps:
 		s.sweepAside(p, e, &x)
@@ -356,8 +356,14 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		p.Fallen = 0
 	}
 	if LivingOf(e) != nil && alive(p.Entity) {
-		if points := s.attackWear(x.weapon); points > 0 {
+		switch points := s.attackWear(x.weapon); {
+		case points <= 0:
+		case !x.lent:
 			s.blunt(p, x.slot, x.weapon, points)
+		case !p.Abilities.Instabuild:
+			if lost := s.wearOf(x.weapon, points); lost > 0 {
+				s.env.Listener.Wearing(p, x.weapon, MainHand, points, lost)
+			}
 		}
 	}
 	s.Tire(p, s.hunger(p).Hit, Hitting)

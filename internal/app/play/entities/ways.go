@@ -159,7 +159,7 @@ type rule struct {
 	heads *steering
 	gaze  *geom.Vec3
 	turn  float32 // how fast it looks there
-	lift  float32 // how far up or down
+	lift  float32 // how far up or down, see Gaze
 }
 
 // Rule tells a being which of its limbs goals of plugins use now, and how important those are. Its own goals leave them alone unless they are more important.
@@ -274,16 +274,12 @@ func (s *Entities) Head(e *entity.Entity, to geom.Vec3, pace float64) {
 	}
 }
 
-// Gaze lets a being turn its head to a place, by no more than so many degrees per tick.
-func (s *Entities) Gaze(e *entity.Entity, at geom.Vec3, turn float32) {
-	s.GazeWithin(e, at, turn, straightUp)
-}
-
-// GazeWithin is Gaze for a head that goes up and down by no more than lift degrees. None goes farther than it always does.
-func (s *Entities) GazeWithin(e *entity.Entity, at geom.Vec3, turn, lift float32) {
+// Gaze lets a being turn its head to a place, by no more than turn degrees per tick, and up or down by no more than lift. Some swimmers lift it by
+// that many degrees per tick instead, however far that is.
+func (s *Entities) Gaze(e *entity.Entity, at geom.Vec3, turn, lift float32) {
 	if m, ok := e.Logic.(*Mob); ok {
 		x := m.ruled()
-		x.gaze, x.turn, x.lift = &at, turn, max(lift, 0)
+		x.gaze, x.turn, x.lift = &at, max(turn, 0), max(lift, 0)
 	}
 }
 
