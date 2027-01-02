@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	savesAtOnce = 8 // most of the time goes into waiting for the disk
+	savesAtOnce = 8  // most of the time goes into waiting for the disk
+	savesInRush = 32 // while somebody waits for all
 	retryAfter  = 10 * time.Second
 )
 
@@ -90,7 +91,11 @@ func (s *saver) flush(done func(error)) {
 }
 
 func (s *saver) start() {
-	for len(s.queue) > 0 && len(s.writing) < savesAtOnce {
+	most := savesAtOnce
+	if len(s.flushes) > 0 {
+		most = savesInRush
+	}
+	for len(s.queue) > 0 && len(s.writing) < most {
 		id := s.queue[0]
 		s.queue = s.queue[1:]
 		if data, waits := s.pending[id]; waits {

@@ -2,6 +2,8 @@ package chunks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -28,31 +30,82 @@ func (s *Service) Save(done func(error)) {
 	s.settleLight(s.open...)
 	s.follow(f, nil)
 	s.requeue(nil, f)
-	for _, lv := range s.open {
-		for _, c := range lv.loaded {
+	for files := s.byFile(); len(files) > 0; {
+		more := files[:0]
+		for _, chunks := range files {
 			if s.writes.full() {
-				_ = s.engine.Wait(context.Background(), s.writes.below(s.writes.most/2))
+				_ = s.engine.Wait(context.Background(), s.writes.below(s.writes.most*3/4))
 				s.collect()
 			}
-			if err := s.trySave(lv, c, f); err != nil {
-				f.fail(err)
+			if chunks = s.saveLot(chunks, f); len(chunks) > 0 {
+				more = append(more, chunks)
 			}
 		}
+		files = more
 	}
 	f.finish(nil)
 }
 
-// trySave keeps one broken chunk from stopping the others, which matters after a crash.
-func (s *Service) trySave(lv *level, c *chunk, f *flush) (err error) {
+// byFile lists the loaded chunks of each region file.
+func (s *Service) byFile() (files [][]spot) {
+	places := map[fileKey]int{}
+	for _, lv := range s.open {
+		for _, c := range lv.loaded {
+			key := fileOf(lv, c.pos)
+			i, known := places[key]
+			if !known {
+				i = len(files)
+				places[key], files = i, append(files, nil)
+			}
+			files[i] = append(files[i], spot{lv, c.pos})
+		}
+	}
+	return files
+}
+
+// saveLot saves as many chunks of a region file as go there together, and returns those that are left.
+func (s *Service) saveLot(chunks []spot, f *flush) []spot {
+	var lot []*write
+	room := s.writes.most - s.writes.bytes.Load()
+	for len(chunks) > 0 && len(lot) < imagesInRush && (len(lot) == 0 || room > 0) {
+		at := chunks[0]
+		chunks = chunks[1:]
+		c := at.level.chunks[at.pos]
+		if c == nil || c.state != loaded {
+			continue
+		}
+		switch w, err := s.tryImage(at.level, c, f); {
+		case err != nil:
+			f.fail(err)
+		case w != nil:
+			lot = append(lot, w)
+			room -= w.size()
+		}
+	}
+	s.writes.add(lot...)
+	return chunks
+}
+
+// trySave is save for a chunk that may be as it was.
+func (s *Service) trySave(lv *level, c *chunk, f *flush) error {
+	w, err := s.tryImage(lv, c, f)
+	if w != nil {
+		s.writes.add(w)
+	}
+	return err
+}
+
+// tryImage keeps one broken chunk from stopping the others, which matters after a crash.
+func (s *Service) tryImage(lv *level, c *chunk, f *flush) (w *write, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("copy chunk %d %d of %s: %v\n%s", c.pos.X, c.pos.Z, lv.Dim.Key, v, debug.Stack())
 		}
 	}()
 	if s.changed(lv, c) {
-		s.save(lv, c, f)
+		w = s.image(lv, c, s.opt.Entities.Freeze(lv.Level, c.pos), f)
 	}
-	return nil
+	return w, nil
 }
 
 func (s *Service) collect() {
@@ -68,28 +121,52 @@ func (s *Service) follow(f *flush, lv *level) {
 	}
 }
 
-// changed reports whether a chunk may differ from its file. Entities move without a trace, so chunks with entities always may.
+// changed reports whether a chunk may differ from its file. Entities move without a trace, so chunks with entities always may, and only
+// image finds out.
 func (s *Service) changed(lv *level, c *chunk) bool {
 	return c.column.Status == world.Full && (c.column.Dirty || c.mobs || len(lv.Ents.InChunk(c.pos)) > 0)
 }
 
-// save makes an image for the disk.
-func (s *Service) save(lv *level, c *chunk, flushes ...*flush) {
-	s.write(lv, c, s.opt.Entities.Freeze(lv.Level, c.pos), flushes...)
+// save writes a chunk, and returns false when its file has all of it.
+func (s *Service) save(lv *level, c *chunk) bool {
+	return s.write(lv, c, s.opt.Entities.Freeze(lv.Level, c.pos))
 }
 
-// write is save with the entities as they are to be saved. All saving that is under way waits for it, because the chunk counts as unchanged
-// from now on.
-func (s *Service) write(lv *level, c *chunk, mobs []*nbt.Compound, flushes ...*flush) {
+// write is save with the entities as they are to be saved.
+func (s *Service) write(lv *level, c *chunk, mobs []*nbt.Compound) bool {
+	w := s.image(lv, c, mobs)
+	if w != nil {
+		s.writes.add(w)
+	}
+	return w != nil
+}
+
+// image copies a chunk for the disk, or returns nil when that has all of it or is about to. All saving that is under way waits for the copy,
+// because the chunk counts as unchanged from now on.
+func (s *Service) image(lv *level, c *chunk, mobs []*nbt.Compound, flushes ...*flush) *write {
+	herd := s.herd(c, mobs)
+	c.stale = false
+	if !c.column.Dirty && c.herd == herd {
+		return nil
+	}
 	flushes = slices.Concat(s.flushes, flushes)
 	w := &write{level: lv, chunk: c, image: s.opt.Store.Freeze(c.column, mobs), flushes: flushes}
-	c.mobs, c.stale = len(mobs) > 0, false
+	c.mobs, c.herd = len(mobs) > 0, herd
 	c.column.Dirty = false
 	c.last = w
 	for _, f := range flushes {
 		f.open.Add(1)
 	}
-	s.writes.add(w)
+	return w
+}
+
+// herd returns what stands for these entities, also when there are none, and for how long players have been near.
+func (s *Service) herd(c *chunk, mobs []*nbt.Compound) [sha256.Size]byte {
+	s.scratch = binary.BigEndian.AppendUint64(s.scratch[:0], uint64(c.column.Inhabited))
+	for _, m := range mobs {
+		s.scratch = nbt.AppendValue(s.scratch, m)
+	}
+	return sha256.Sum256(s.scratch)
 }
 
 // written follows up on an image that has been handed to the disk. The tick goroutine may have done so before it came out of the inbox.
@@ -171,8 +248,7 @@ func (s *Service) probe() {
 	for _, lv := range s.open {
 		for _, c := range lv.loaded {
 			if f := fileOf(lv, c.pos); s.failing[f] && !tried[f] && s.changed(lv, c) {
-				tried[f] = true
-				s.save(lv, c)
+				tried[f] = s.save(lv, c)
 			}
 		}
 	}

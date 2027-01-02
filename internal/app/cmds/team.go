@@ -259,7 +259,9 @@ func (c *Commands) join(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	c.board().Join(t, namesOf(list))
+	names := namesOf(list)
+	c.board().Leave(t, names) // members join anew, as in the game
+	c.board().Join(t, names)
 	key, who := c.aboutOwners(src, "commands.team.join.success", list)
 	c.report(src, key, who, labelFor(c, src, teamLabel, t))
 	return len(list), nil

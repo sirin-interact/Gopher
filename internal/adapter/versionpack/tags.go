@@ -127,7 +127,8 @@ type tagResolver struct {
 	reg    *registry.Registry
 	files  map[key.Key][]tagFile
 	state  map[key.Key]uint8
-	out    map[key.Key][]registry.ID
+	out    map[key.Key][]registry.ID // sorted
+	listed map[key.Key][]registry.ID // those that are in another order in the files
 	broken func(tag, entry key.Key)
 }
 
@@ -151,6 +152,9 @@ func (r *tagResolver) resolve(name key.Key) ([]registry.ID, bool) {
 				if !ok && !e.optional {
 					return r.fail(name, "#"+e.id)
 				}
+				if listed := r.listed[e.id]; listed != nil {
+					inner = listed
+				}
 				ids = append(ids, inner...)
 			} else if id := r.reg.ID(e.id); id != registry.None {
 				ids = append(ids, id)
@@ -159,10 +163,38 @@ func (r *tagResolver) resolve(name key.Key) ([]registry.ID, bool) {
 			}
 		}
 	}
-	slices.Sort(ids)
-	ids = slices.Clip(slices.Compact(ids))
+	if !ascends(ids) {
+		ids = unique(ids)
+		if !ascends(ids) {
+			r.listed[name] = ids
+			ids = slices.Sorted(slices.Values(ids))
+		}
+	}
+	ids = slices.Clip(ids)
 	r.state[name], r.out[name] = tagDone, ids
 	return ids, true
+}
+
+// ascends reports whether ids are sorted and each of them is there once.
+func ascends(ids []registry.ID) bool {
+	for i := 1; i < len(ids); i++ {
+		if ids[i] <= ids[i-1] {
+			return false
+		}
+	}
+	return true
+}
+
+// unique keeps the first of equal ids.
+func unique(ids []registry.ID) []registry.ID {
+	seen, kept := make(map[registry.ID]bool, len(ids)), make([]registry.ID, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 func (r *tagResolver) fail(tag, entry key.Key) ([]registry.ID, bool) {
@@ -173,8 +205,9 @@ func (r *tagResolver) fail(tag, entry key.Key) ([]registry.ID, bool) {
 
 func byName(a, b *registry.Registry) int { return strings.Compare(string(a.Name), string(b.Name)) }
 
-// resolveTags turns the tag files into ids. A tag with a missing entry is left out and reported, as vanilla does.
-func resolveTags(files map[string][]tagFile, reg map[key.Key]*registry.Registry, report func(error)) map[key.Key]map[key.Key][]registry.ID {
+// resolveTags turns the tag files into ids: sorted, and in the order of the files where that is another one. A tag with a missing entry is
+// left out and reported, as vanilla does.
+func resolveTags(files map[string][]tagFile, reg map[key.Key]*registry.Registry, report func(error)) (sorted, listed map[key.Key]map[key.Key][]registry.ID) {
 	byRegistry := map[*registry.Registry]map[key.Key][]tagFile{}
 	for path, layers := range files {
 		namespace, rest := splitPath(path)
@@ -187,17 +220,17 @@ func resolveTags(files map[string][]tagFile, reg map[key.Key]*registry.Registry,
 		}
 		byRegistry[owner][key.Key(namespace+":"+strings.TrimSuffix(name, ".json"))] = layers
 	}
-	out := make(map[key.Key]map[key.Key][]registry.ID, len(byRegistry))
+	sorted, listed = make(map[key.Key]map[key.Key][]registry.ID, len(byRegistry)), map[key.Key]map[key.Key][]registry.ID{}
 	for _, owner := range slices.SortedFunc(maps.Keys(byRegistry), byName) {
 		tags := byRegistry[owner]
-		r := tagResolver{reg: owner, files: tags, state: map[key.Key]uint8{}, out: make(map[key.Key][]registry.ID, len(tags))}
+		r := tagResolver{reg: owner, files: tags, state: map[key.Key]uint8{}, out: make(map[key.Key][]registry.ID, len(tags)), listed: map[key.Key][]registry.ID{}}
 		r.broken = func(tag, entry key.Key) {
 			report(fmt.Errorf("tag %s of %s: missing entry %s", tag, owner.Name, entry))
 		}
 		for _, name := range slices.Sorted(maps.Keys(tags)) {
 			r.resolve(name)
 		}
-		out[owner.Name] = r.out
+		sorted[owner.Name], listed[owner.Name] = r.out, r.listed
 	}
-	return out
+	return sorted, listed
 }

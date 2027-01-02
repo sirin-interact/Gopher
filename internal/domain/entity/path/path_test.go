@@ -1,6 +1,7 @@
 package path_test
 
 import (
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
@@ -614,5 +616,41 @@ func TestSectionsOfManyChunks(t *testing.T) {
 	}
 	if wet < 1000 || dry < 1000 {
 		t.Errorf("%d places beside water and %d on dry land were looked at, that is no good test", wet, dry)
+	}
+}
+
+// Measured with husks that had to choose between two holes in a wall.
+func TestTagsTellKinds(t *testing.T) {
+	d := entitytest.New()
+	names := [...]key.Key{"powder_snow", "damaging", "sticky", "rails"}
+	members := map[key.Key][]registry.ID{}
+	for i, name := range []string{"oak_leaves", "short_grass", "stone", "ladder"} {
+		id := d.ID("minecraft:block", key.MC(name))
+		if id == registry.None {
+			t.Fatal(name)
+		}
+		members["minecraft:pathfinding/"+names[i]] = []registry.ID{id}
+	}
+	for _, own := range []bool{true, false} {
+		d := entitytest.New()
+		all := maps.Clone(d.Tags)
+		all["minecraft:block"] = maps.Clone(all["minecraft:block"])
+		maps.Copy(all["minecraft:block"], members)
+		if own {
+			d.Tags = all
+		}
+		terrain := path.NewTerrain(d.With(&registry.Fresh{Tags: all}))
+		for name, want := range map[string][2]path.Kind{
+			"oak_leaves": {path.Leaves, path.Snow}, "short_grass": {path.Open, path.Thorns}, "stone": {path.Blocked, path.Sticky}, "ladder": {path.Open, path.Rail},
+			"powder_snow": {path.Snow, path.Open}, "cactus": {path.Thorns, path.Blocked}, "honey_block": {path.Sticky, path.Open}, "rail": {path.Rail, path.Open},
+		} {
+			s, err := d.ParseState(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := terrain.Kind(s), want[map[bool]int{true: 1}[own]]; got != want {
+				t.Errorf("the version has the tags: %v, %s is %d, want %d", own, name, got, want)
+			}
+		}
 	}
 }

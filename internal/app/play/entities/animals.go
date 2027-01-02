@@ -142,7 +142,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x, ok := o.Logic.(*Mob)
-	if !ok || x.Dead() || !m.ready() || !x.ready() {
+	if !ok || x.Dead() || m.Growth != 0 || !x.ready() {
 		return
 	}
 	var child *entity.Entity
@@ -360,6 +360,9 @@ func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
 	}
 }
 
+// woolDyes are what colours sheep since 26.4.
+const woolDyes key.Key = "minecraft:sheep_wool_dyes"
+
 // dyeWool gives a sheep another color. costs is nil when no player pays for it.
 func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 	m, ok := e.Logic.(*Mob)
@@ -514,7 +517,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		}
 		s.blunt(p, slot, st, 1)
 		return true
-	case s.data.Items[st.Item].Dye != registry.None:
+	case s.data.Items[st.Item].Dye != registry.None && (!s.data.Knows(itemTypes, woolDyes) || s.data.Tagged(itemTypes, woolDyes, st.Item)):
 		if s.dyeWool(e, costs, uint8(s.data.Items[st.Item].Dye)) {
 			return true
 		}
@@ -561,7 +564,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 
 func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	switch {
-	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
+	case m.Growth == 0 && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, -m.Growth/perSecond/mealShare)
 		if m.thriving == 0 {

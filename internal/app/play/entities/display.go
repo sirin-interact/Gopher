@@ -97,6 +97,18 @@ func (s *Entities) shows(kind registry.ID) bool {
 	return info.Class == "Interaction" || info.Is("Display")
 }
 
+// spread gives an interaction the size that it shows.
+func (s *Entities) spread(e *entity.Entity) {
+	size := entity.Size{Width: 1, Height: 1}
+	if v, ok := e.Meta[s.Types.Of(e.Type, "Interaction", "DATA_WIDTH_ID")].(float32); ok {
+		size.Width = min(max(v, 0), widestTarget)
+	}
+	if v, ok := e.Meta[s.Types.Of(e.Type, "Interaction", "DATA_HEIGHT_ID")].(float32); ok {
+		size.Height = min(max(v, 0), widestTarget)
+	}
+	edit(e, func(b *entity.Body) { b.Size = size })
+}
+
 func (s *Entities) loadDisplay(e *entity.Entity, c *nbt.Compound) {
 	for i := range traits {
 		x := &traits[i]
@@ -108,15 +120,8 @@ func (s *Entities) loadDisplay(e *entity.Entity, c *nbt.Compound) {
 			}
 		}
 	}
-	if slot := s.Types.Of(e.Type, "Interaction", "DATA_WIDTH_ID"); slot != entity.NoSlot {
-		size := entity.Size{Width: 1, Height: 1}
-		if v, ok := e.Meta[slot].(float32); ok {
-			size.Width = min(max(v, 0), widestTarget)
-		}
-		if v, ok := e.Meta[s.Types.Of(e.Type, "Interaction", "DATA_HEIGHT_ID")].(float32); ok {
-			size.Height = min(max(v, 0), widestTarget)
-		}
-		edit(e, func(b *entity.Body) { b.Size = size })
+	if s.reacts(e) {
+		s.spread(e)
 		return
 	}
 	if slot := s.Types.Of(e.Type, textDisplay, "DATA_STYLE_FLAGS_ID"); slot != entity.NoSlot {

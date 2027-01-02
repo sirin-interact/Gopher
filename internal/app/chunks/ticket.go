@@ -2,6 +2,7 @@ package chunks
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"slices"
 	"time"
 
@@ -39,7 +40,8 @@ type chunk struct {
 	leaves   uint64 // tick at which it goes if nobody has come back
 	column   *world.Column
 	request  *request
-	last     *write // its newest image, until it is on disk
+	last     *write            // its newest image, until it is on disk
+	herd     [sha256.Size]byte // stands for the entities in its file or on their way there, all zero while nobody knows
 	waiting  []waiter
 }
 

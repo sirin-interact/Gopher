@@ -788,13 +788,10 @@ func TestSmallHooks(t *testing.T) {
 		}
 		return usually
 	}
-	k.light = true
 	k.mild = func(m *Mob) bool { return m.Fire > 0 }
 	b.teach("rabbit", k)
 	e, m := b.put("rabbit", 2.5, 64, 0.5)
 	b.SetGrowth(e, -childhood)
-	snow, _ := walksOn(e)
-	equal(t, "light", snow, true)
 	equal(t, "harmless", m.harmless(), false)
 	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 100)
 	b.pass(25)
@@ -954,8 +951,8 @@ func TestFliersFollowOnALead(t *testing.T) {
 	b.until("it is with the player", 200, func() bool { return flat(e, p.Entity) < 2.5 })
 	pig := b.turnInto(e, m, b.Types.ID("minecraft:pig"), Turned)
 	b.pass(2)
-	equal(t, "holder afterwards", b.HolderOf(pig) == nil, true)
-	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(1))
+	equal(t, "holder afterwards", b.HolderOf(pig), p.Entity)
+	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(0))
 }
 
 func TestTradersWithoutAJob(t *testing.T) {

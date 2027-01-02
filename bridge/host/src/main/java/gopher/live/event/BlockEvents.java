@@ -331,8 +331,9 @@ final class BlockEvents {
     private static void powered(Events.BlockRedstone e) {
         BlockRedstoneEvent event = new BlockRedstoneEvent(Wire.block(e.w(), e.block()), e.old(), e.now());
         EventBridge.call(e, event);
-        if (event.getNewCurrent() != e.now()) {
-            e.now(event.getNewCurrent());
+        int now = Math.clamp(event.getNewCurrent(), 0, 15);
+        if (now != e.now()) {
+            e.now(now);
         }
     }
 }

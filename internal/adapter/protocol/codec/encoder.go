@@ -26,6 +26,7 @@ type Encoder struct {
 	parts    int // packets in the batch so far
 	part     int
 	strict   bool // refuse persistent values that a client might fail to parse
+	limits   bool // refuse numbers that the game does not take from clients and commands
 	checking bool // validate a shape inside a value that is sent whole
 }
 

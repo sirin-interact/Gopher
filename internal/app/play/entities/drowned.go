@@ -51,9 +51,9 @@ type drownedLife struct {
 
 func newDrowned(x *shoreline) *species {
 	k := monster("drowned", []goal{
-		strikesBack(1, true), drownedHuntsPlayers(2), onlyWhen(fierce, remembers(huntsAny(3, 5, &x.folk, nil))),
-		huntsAny(3, 5, &x.golems, nil), hunts(3, "Axolotl", nil),
-		huntsAny(5, 10, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool { return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) }),
+		strikesBack(1, true), drownedHuntsPlayers(2), onlyWhen(fierce, remembers(huntsAny(3, huntOdds, &x.folk, nil))),
+		huntsAny(3, huntOdds, &x.golems, nil), hunts(3, "Axolotl", nil),
+		huntsAny(5, huntOdds, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool { return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) }),
 	}, []goal{drownedThrows(1), swipes(2, drownedCloses, strikePause), drownedSeeksWater(3), drownedSurfaces(6), strolls(7, 1, drownedRests), battersAtOnce(1)})
 	k.gills, k.burns, k.hit, k.act = true, true, kindles, drownedLives
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
@@ -61,6 +61,13 @@ func newDrowned(x *shoreline) *species {
 	k.hooks = hooks{
 		roams: wades, cruise: drownedCruise, strict: true, tamely: true, moves: drownedMoves, drifts: true, hurry: babySpeed, spawns: drownedAppears, born: drownedBorn, sound: drownedSound,
 		wounded: zombieCallsAnother, likes: drownedLikes,
+		lands: func(s *Entities, e *entity.Entity, m *Mob) {
+			if x := m.Nature.(*drownedLife); x.rides && alive(e) {
+				x.rides = false
+				drownedMounts(s, e, m)
+			}
+			zombieRides(s, e, m)
+		},
 		spares: func(t *thought, o *entity.Entity) bool { return o.Type == x.drowned || t.w.s.playsDead(o) },
 	}
 	breaksThrough(k)
@@ -107,7 +114,7 @@ func drownedBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 }
 
 // drownedMounts gives a new one a zombie nautilus to ride on.
-func drownedMounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+func drownedMounts(s *Entities, e *entity.Entity, m *Mob) {
 	r, kind := s.roomOf(e), s.Types.ID("minecraft:zombie_nautilus")
 	if kind == registry.None || e.Vehicle != 0 || !s.isMob(kind) {
 		return
@@ -179,10 +186,6 @@ func drownedHurls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 func drownedLives(t *thought) {
 	x := t.m.Nature.(*drownedLife)
-	if x.rides {
-		x.rides = false
-		t.plan(deed{do: drownedMounts})
-	}
 	zombieActs(t)
 	if swims := t.strict(); swims != x.swims {
 		x.swims = swims

@@ -53,9 +53,11 @@ func TestBrittleIceCracksBelowFeet(t *testing.T) {
 		s.expect(p3(1, 5, 0), "brittle_ice[age=0]")
 		s.raw(p3(2, 5, 0), "brittle_ice[age=3]")
 		s.raw(p3(-1, 5, 0), "brittle_ice[age=3]")
+		s.raw(p3(-2, 5, 0), "brittle_ice[age=3]")
 		s.run(crackEvery)
 		s.expect(at, "air")
 		s.expect(p3(-1, 5, 0), "air")
+		s.expect(p3(-2, 5, 0), "brittle_ice[age=3]") // measured: only what is beside the block below somebody breaks with it
 		s.expect(p3(1, 5, 0), "brittle_ice[age=1]")
 		s.expect(p3(2, 5, 0), "brittle_ice[age=3]")
 	})

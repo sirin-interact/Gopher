@@ -351,11 +351,14 @@ type tired struct {
 	Quiet
 	points map[Effort]float32
 	halves bool
+	walks  float32
 }
 
 func (x *tired) Tiring(_ *Player, why Effort, points float32) float32 {
 	x.points[why] += points
 	switch {
+	case why == Walking || why == Crouching:
+		return x.walks
 	case why == Jumping:
 		return 0
 	case x.halves:
@@ -390,10 +393,12 @@ func TestStrolls(t *testing.T) {
 	b.env.Listener = x
 	stroll(false)
 	b.SetSprinting(p, false)
-	stroll(true)
+	stroll(false)
 	if len(x.points) != 0 {
 		t.Errorf("a worker has asked about %v", x.points)
 	}
+	b.env.Listener = Quiet{}
+	stroll(true)
 	to := geom.Vec3{X: p.Body.Pos.X + 16, Y: 64, Z: 0.5}
 	if ok, crosses := b.Stroll(p, to, p.Body.Rot); !ok || !crosses {
 		t.Errorf("into another chunk: %v, crosses %v", ok, crosses)
@@ -402,6 +407,30 @@ func TestStrolls(t *testing.T) {
 		InChunk(geom.ChunkPos) []*entity.Entity
 	}).InChunk(geom.ChunkPos{X: 1})) != 1 {
 		t.Error("nobody is in the other chunk")
+	}
+}
+
+// TestWalksAreAskedAbout: plugins hear of ways that cost nothing, and may let them cost something.
+func TestWalksAreAskedAbout(t *testing.T) {
+	b := newMeadow(t, nil)
+	x := &tired{points: map[Effort]float32{}, walks: 0.5}
+	b.env.Listener = x
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.pass(1)
+	for _, c := range []struct {
+		why    Effort
+		ground bool
+		way    float64
+		heard  int
+	}{{Walking, true, 0.25, 1}, {Walking, true, 0.004, 0}, {Walking, false, 0.25, 0}, {Crouching, true, 0.25, 1}, {Crouching, false, 0.25, 0}} {
+		b.SetSneaking(p, c.why == Crouching)
+		p.Body.OnGround, p.Food.Exhaustion = c.ground, 0
+		clear(x.points)
+		p.tread(b.Entities, geom.Vec3{X: c.way})
+		_, heard := x.points[c.why]
+		if heard != (c.heard > 0) || len(x.points) != c.heard || p.Food.Exhaustion != 0.5*float32(c.heard) {
+			t.Errorf("%+v: heard %v, exhaustion %v", c, x.points, p.Food.Exhaustion)
+		}
 	}
 }
 
@@ -425,4 +454,45 @@ func TestAskedAboutEfforts(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { b.Tire(p, 0.01, Sprinting) }); n != 0 {
 		t.Errorf("an effort allocates %v times", n)
 	}
+}
+
+// dines notes what a player eats while its food level changes, and what that gives.
+type dines struct {
+	Quiet
+	b     *lab
+	meals []string
+}
+
+func (x *dines) FoodChanging(p *Player, level *int32) bool {
+	name := "nothing"
+	if p.Meal.Count > 0 {
+		name = string(x.b.data.Items[p.Meal.Item].Key)
+	}
+	x.meals = append(x.meals, fmt.Sprintf("%d %s to %d", p.Meal.Count, name, *level))
+	return true
+}
+
+// As on Paper: the item has all that are in the hand, and the level may be more than the player can have.
+func TestMealsAreKnown(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.place(-8, 63, -8, 8, 63, 8, "stone")
+		x := &dines{b: b}
+		b.env.Listener = x
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		eat := func(name string, count int32) {
+			b.hold(p, name, count)
+			b.UseItem(p, false)
+			b.until("a meal", 60, func() bool { return p.Inventory.Get(p.Held).Count < count })
+		}
+		p.Food.Level = 5
+		eat("bread", 3)
+		b.Feed(p, 2, 0.4) // a slice of a cake
+		p.Food.Level = 19
+		eat("bread", 2)
+		eat("golden_apple", 1)
+		if want := []string{"3 minecraft:bread to 10", "0 nothing to 12", "2 minecraft:bread to 24", "1 minecraft:golden_apple to 24"}; !slices.Equal(x.meals, want) {
+			t.Errorf("ate %q, want %q", x.meals, want)
+		}
+		equal(t, "food", p.Food.Level, int32(20))
+	})
 }

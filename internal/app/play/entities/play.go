@@ -46,7 +46,7 @@ func playing() villagerPart {
 }
 
 func learnBeds(s *Entities) {
-	_, told := s.data.TagsOf(blocks)[playsOnBed]
+	told := s.data.Knows(blocks, playsOnBed)
 	s.village.beds = s.statesOf(func(b *registry.Block, id registry.ID) bool {
 		return !told && b.Class == "BedBlock" || told && s.data.Tagged(blocks, playsOnBed, id)
 	})

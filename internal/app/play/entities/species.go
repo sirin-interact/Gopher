@@ -28,12 +28,14 @@ type species struct {
 	loud         float32
 	calls        int32   // ticks between two calls, at least
 	heels        float64 // pace on a lead, 0 for 1, below that it goes its own ways until the lead pulls
+	rejoins      float64 // pace at which a child goes back to a grown one between two runs from what has hurt it, 0 for never
 	worth        int32   // experience for whoever kills it
 	neck         float32 // degrees that its head may be away from its body on the move, 0 for the usual
 	firm         float32 // degrees up to which its body never follows its head, 0 for one that always does after a while
 	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
+	bait         key.Key // what else it follows, "" for nothing
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
@@ -47,6 +49,7 @@ type species struct {
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
+	senses   bool // notices others only now and then
 	sinks    bool // its ways lead along the ground of water
 
 	hooks
@@ -100,7 +103,7 @@ func newKinds() map[string]*species {
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{
 		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4),
-		fightsWith(4, 1, stubborn, fighting{pause: strikePause, hit: strikes, stays: true, afar: true}), stroll(5, 0.8),
+		fightsOn(4, 1, stubborn), stroll(5, 0.8),
 	})
 	spider.act = clings
 

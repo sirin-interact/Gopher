@@ -68,3 +68,27 @@ func TestTagsAreThoseOfTheLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestTagsAreSentAsTheirFilesListThem(t *testing.T) {
+	const reg, a, b key.Key = "minecraft:item", "x:a", "x:b"
+	data := &registry.Data{Reg: map[key.Key]*registry.Registry{reg: {}}, Tags: map[key.Key]map[key.Key][]registry.ID{reg: {a: {1, 2, 3}, b: {1, 2}}}}
+	data.Renew(&registry.Fresh{Order: map[key.Key]map[key.Key][]registry.ID{reg: {a: {3, 1, 2}}}})
+	var got, want Writer
+	got.Tags(data, data.AllTags(), func(name key.Key) { got.String(string(name)) })
+	want.VarInt(1)
+	want.String(string(reg))
+	want.VarInt(2)
+	for _, tag := range []struct {
+		name key.Key
+		ids  []int32
+	}{{a, []int32{3, 1, 2}}, {b, []int32{1, 2}}} {
+		want.String(string(tag.name))
+		want.VarInt(int32(len(tag.ids)))
+		for _, id := range tag.ids {
+			want.VarInt(id)
+		}
+	}
+	if !bytes.Equal(got.B, want.B) {
+		t.Errorf("tags are %x, want %x", got.B, want.B)
+	}
+}

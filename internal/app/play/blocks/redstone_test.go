@@ -433,7 +433,7 @@ func TestTripwireHooksDoNotComeBack(t *testing.T) {
 func TestStringsStayAwayWhenAListenerTakesThem(t *testing.T) {
 	s, x := rudely(t, usualVersion(t))
 	at := p3(1, 1, 1)
-	s.put(at, "tripwire[powered=false]")
+	s.put(at, "tripwire[attached=true]")
 	cow := s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 1.5})
 	asked := false
 	x.do = func(what string, p Place, _ *entity.Entity) {
@@ -446,6 +446,37 @@ func TestStringsStayAwayWhenAListenerTakesThem(t *testing.T) {
 	if s.expect(at, rock); !asked {
 		t.Fatal("nobody was asked")
 	}
+}
+
+// A listener that presses what it is asked about does not keep it down for good.
+func TestPlatesComeUpWhenAListenerPressesThem(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for free, pressed := range map[string]string{
+			"oak_pressure_plate": "oak_pressure_plate[powered=true]", "light_weighted_pressure_plate": "light_weighted_pressure_plate[power=7]",
+			"tripwire[attached=true]": "tripwire[attached=true,powered=true]",
+		} {
+			if name, _, _ := strings.Cut(free, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			s, x := rudely(t, d)
+			at := p3(1, 1, 1)
+			s.put(at, free)
+			was, cow := s.l.get(at), s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 1, Z: 1.5})
+			x.do = func(what string, _ Place, _ *entity.Entity) {
+				if what == "Triggering" {
+					s.raw(at, pressed)
+				}
+			}
+			s.b.Inside(s.l.Level, cow)
+			if s.l.get(at) == was {
+				t.Errorf("%s is not pressed", free)
+			}
+			s.crowd.Remove(s.l.Level, cow)
+			if s.run(25); s.l.get(at) != was {
+				t.Errorf("%s stays down as %s", free, s.text(at))
+			}
+		}
+	})
 }
 
 func TestTripwire(t *testing.T) {

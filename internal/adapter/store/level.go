@@ -60,6 +60,8 @@ type Options struct {
 	Log      log.Logger
 	// Scarce, when it is there, hears that a save found the disk almost full. Any goroutine.
 	Scarce func()
+	// Ending, when it is there, reports whether the server stops. Its last saves do not look at the disk.
+	Ending func() bool
 }
 
 // Level implements port.LevelStore. Saved data has the names and form of 26.x also on 1.21.11, which keeps part of it in level.dat.
@@ -428,9 +430,9 @@ func (l *Level) readApart(i *port.LevelInfo) error {
 	return nil
 }
 
-// noteSpace warns since 26.1, as the game does whenever it saves.
+// noteSpace warns since 26.1, as the game does whenever it saves and does not stop.
 func (l *Level) noteSpace() {
-	if l.version < NewFolders {
+	if l.version < NewFolders || l.o.Ending != nil && l.o.Ending() {
 		return
 	}
 	if free, err := l.free(l.o.Dir); err == nil && free < scarce {

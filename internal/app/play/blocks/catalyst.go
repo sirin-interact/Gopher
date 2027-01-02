@@ -441,7 +441,7 @@ func (l *level) crowdedSculk(p pos) bool {
 	for x := int32(-growthRoom); x <= growthRoom; x++ {
 		for z := int32(-growthRoom); z <= growthRoom; z++ {
 			for y := int32(0); y <= 2; y++ {
-				if class := l.b.data.BlockOf(l.get(block.Add(p, x, y, z))).Class; class == "SculkSensorBlock" || class == "SculkShriekerBlock" {
+				if l.b.table.In(l.get(block.Add(p, x, y, z)), l.b.tags.CrowdsSculk) {
 					if n++; n > 2 {
 						return true
 					}

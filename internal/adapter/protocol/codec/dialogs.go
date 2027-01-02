@@ -148,8 +148,12 @@ func checkDialogs(e *Encoder, v any) {
 
 // checkDialog also takes a whole dialog from the server.
 func checkDialog(e *Encoder, v any) {
-	if _, ok := v.(*nbt.Compound); !ok || e.strict {
+	if _, ok := v.(*nbt.Compound); !ok {
 		ID("minecraft:dialog").Write(e, v)
+		return
+	}
+	if e.strict {
+		e.Fail(errUnchecked)
 		return
 	}
 	e.check(kindOf(&dialogs), v)

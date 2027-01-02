@@ -27,7 +27,7 @@ func (x *Endermite) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Endermite
 
 func newEndermite() *species {
 	k := monster("endermite", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{staysAfloat(1), fights(2, 1, nil), stroll(3, 1)})
-	k.worth, k.light, k.act, k.firm = 3, true, endermiteAges, 180
+	k.worth, k.act, k.firm = 3, endermiteAges, 180
 	k.nature = func() nature { return &Endermite{} }
 	return k
 }
@@ -54,7 +54,6 @@ func endermiteFollows(s *Entities, e *entity.Entity, x *Projectile, victim *enti
 	l, at := s.Level(e), geom.Vec3{}
 	p, thrown := s.playerOf(s.shooterOf(e, x))
 	if thrown {
-		s.Dismount(p.Entity) // else its way out of a vehicle looks like a jump
 		at = p.Body.Pos
 	}
 	carries(s, e, x, victim)
