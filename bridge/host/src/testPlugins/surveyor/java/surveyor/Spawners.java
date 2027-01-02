@@ -30,7 +30,9 @@ final class Spawners extends Part {
         ((CreatureSpawner) copy).update();
         boolean anywhere = copy.isActivated() && ((Spawner) block.getState()).getRequiredPlayerRange() == -1;
         copy.resetTimer();
-        say("spawner", near, far, anywhere, isBetween(copy.getDelay()), isBetween(((Spawner) block.getState(false)).getDelay()));
+        boolean before = isBetween(((Spawner) block.getState()).getDelay());
+        ((CreatureSpawner) copy).update();
+        say("spawner", near, far, anywhere, isBetween(copy.getDelay()), before, isBetween(((Spawner) block.getState(false)).getDelay()));
         block.setType(Material.STONE);
         copy.resetTimer();
         say("spawner gone", block.getType(), copy.getSpawnedType());
@@ -39,8 +41,10 @@ final class Spawners extends Part {
         cart.setSpawnedType(EntityType.PIG);
         near = cart.isActivated();
         cart.setRequiredPlayerRange(1);
+        far = cart.isActivated();
+        cart.setRequiredPlayerRange(-1);
         cart.resetTimer();
-        say("spawner minecart", near, cart.isActivated(), isBetween(cart.getDelay()));
+        say("spawner minecart", near, far, cart.isActivated(), isBetween(cart.getDelay()));
         cart.remove();
     }
 }

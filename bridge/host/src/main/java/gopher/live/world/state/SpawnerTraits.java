@@ -17,6 +17,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.block.Block;
 import org.bukkit.block.spawner.SpawnRule;
 import org.bukkit.block.spawner.SpawnerEntry;
 import org.bukkit.entity.Entity;
@@ -67,30 +68,23 @@ public final class SpawnerTraits {
 
     // ---- when it works ----
 
-    private static Location middle(Fields self) {
-        if (self instanceof Entity cart) {
-            return cart.getLocation();
-        }
-        return self instanceof HostBlockState block && block.hasPlace() ? block.getLocation().toCenterLocation() : null;
+    private static Block block(Fields self) {
+        return self instanceof Entity cart ? cart.getLocation().getBlock() : ((HostBlockState) self).getBlock();
     }
 
     /** As the core looks: with a range below 0 anybody in the world will do, with 0 nobody. */
     public static boolean isActivated(Fields self) {
-        Location middle = middle(self);
+        Location middle = block(self).getLocation().toCenterLocation();
         double range = ((Spawner) self).getRequiredPlayerRange();
-        return middle != null && middle.getWorld().getPlayers().stream().anyMatch(player -> player.getGameMode() != GameMode.SPECTATOR
+        return middle.getWorld().getPlayers().stream().anyMatch(player -> player.getGameMode() != GameMode.SPECTATOR && player.getAffectsSpawning()
                 && (range < 0 || player.getLocation().distanceSquared(middle) < range * range));
     }
 
-    /** At once in the world, and for a copy of a block there as well. */
     public static void resetTimer(Fields self) {
+        block(self); // a spawner that is nowhere refuses
         Spawner spawner = (Spawner) self;
         int least = spawner.getMinSpawnDelay();
-        int delay = least + ThreadLocalRandom.current().nextInt(Math.max(spawner.getMaxSpawnDelay() - least, 1));
-        if (self instanceof HostBlockState copy && BlockStates.inWorld(copy) instanceof Spawner real) {
-            real.setDelay(delay);
-        }
-        spawner.setDelay(delay);
+        spawner.setDelay(least + ThreadLocalRandom.current().nextInt(Math.max(spawner.getMaxSpawnDelay() - least, 1)));
     }
 
     // ---- what it chooses from ----
