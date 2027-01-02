@@ -115,23 +115,6 @@ func (v *Viewer) SetLoaded(chunks int32) {
 	}
 }
 
-// Narrow lets nobody see more than so many chunks in each direction, or everybody what he wants with 0. It is for a server that has no memory for more.
-func (p *Publisher) Narrow(chunks int32) {
-	if p.most = chunks; chunks > 0 {
-		p.most = max(chunks, minView)
-	}
-	for _, v := range p.viewers {
-		v.Revive() // the chunks that run around him follow as well
-	}
-}
-
-func (v *Viewer) sees() int32 {
-	if v.p.most > 0 {
-		return min(v.view, v.p.most)
-	}
-	return v.view
-}
-
 // SetAlive changes how many chunks around the player run, 0 for as many as the level has.
 func (v *Viewer) SetAlive(chunks int32) {
 	if v.alive != chunks {
@@ -288,7 +271,7 @@ func (v *Viewer) follow() {
 	if v.level == nil {
 		return
 	}
-	old, to, idle := v.area, area{v.body.Body.Pos.Chunk(), v.sees()}, v.idle
+	old, to, idle := v.area, area{v.body.Body.Pos.Chunk(), v.view}, v.idle
 	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
 		if v.idle != idle {

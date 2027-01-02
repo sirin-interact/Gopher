@@ -23,7 +23,7 @@ func (g sight) String() string {
 	if g.most == 0 {
 		return ""
 	}
-	return fmt.Sprintf(", and nobody sees more than %d chunks far until there is room", g.most)
+	return fmt.Sprintf(". Until there is room nobody sees more than %d chunks far, and mobs, farms and machines farther away stand still", g.most)
 }
 
 // narrow lets everybody see one chunk less, unless that was done just now.
@@ -64,13 +64,14 @@ func (s *Service) widen() {
 	s.opt.Narrow(g.most)
 }
 
-// land has the nine chunks around a player come although loading waits for memory. They take half a MiB, and without them somebody who joins or is sent elsewhere would stand nowhere until others have lost theirs.
+// land has the chunks around a player come that he keeps in any case, although loading waits for memory. They take less than 3 MiB, and without them somebody who joins or is sent elsewhere would stand
+// nowhere until others have lost theirs.
 func (s *Service) land(t *Ticket) {
 	if !s.pressed || s.empty || t.level.closed.Load() {
 		return
 	}
 	for _, c := range t.waits {
-		if c.request != nil && within(c.pos, t.at, 1) {
+		if c.request != nil && within(c.pos, t.at, leastSight) {
 			s.loads.hurry(c.request)
 		}
 	}

@@ -256,7 +256,7 @@ func (p *Player) SetSimulation(chunks int32) {
 // alive is how many chunks around the player run when that is not as in its level, otherwise 0. What its client wants to see does not
 // matter.
 func (p *Player) alive() int32 {
-	if p.own == (reach{}) {
+	if p.own == (reach{}) && p.s.most == 0 {
 		return 0
 	}
 	all, _ := p.Runs()
@@ -272,7 +272,11 @@ func (p *Player) Runs() (all, spawn int32) {
 
 func (p *Player) reaches() reach {
 	view, simulation := p.s.Reach(p.level)
-	return reach{cmp.Or(p.own.view, view), cmp.Or(p.own.simulation, simulation)}
+	now := reach{cmp.Or(p.own.view, view), cmp.Or(p.own.simulation, simulation)}
+	if most := p.s.most; most > 0 {
+		now = reach{min(now.view, most), min(now.simulation, most)}
+	}
+	return now
 }
 
 // reach tells the client how far it sees when that is news, or all of it when the client has just learned about the level.

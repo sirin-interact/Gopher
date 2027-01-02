@@ -308,7 +308,7 @@ func New(o Options) (*Game, error) {
 		Linger:   func(d *world.Dimension) int { return g.landOf(d).settings.Linger },
 		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
 		Blame:    o.Blame,
-		Narrow:   func(view int32) { g.publisher.Narrow(view) },
+		Narrow:   func(view int32) { g.sessions.Narrow(view) },
 	}); err != nil {
 		return nil, err
 	}

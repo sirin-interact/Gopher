@@ -139,7 +139,7 @@ func (s *Service) warnMemory() {
 		n += len(lv.loaded)
 	}
 	used, limit := s.opt.Memory()
-	s.log.Warnf("The memory for chunks is nearly full (%d of %d MiB for %d chunks), so other chunks have to wait%s. A lower view distance or more memory helps",
+	s.log.Warnf("The memory for chunks is nearly full (%d of %d MiB for %d chunks), so other chunks have to wait%s. More memory or a lower view-distance and simulation-distance helps",
 		used>>20, limit>>20, n, s.sight)
 }
 

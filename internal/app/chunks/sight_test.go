@@ -91,19 +91,25 @@ func TestFullServerWithoutViews(t *testing.T) {
 	}
 }
 
-// TestFullServerTakesSomebodyIn has no memory for views, and somebody joins. He gets the nine chunks around him and nothing else, and nobody gets any when there is really none left.
+// TestFullServerTakesSomebodyIn has no memory for views, and somebody joins. He gets the chunks around him that everybody keeps and nothing else, and nobody gets any when there is really none left.
 func TestFullServerTakesSomebodyIn(t *testing.T) {
 	f := open(t)
 	l := f.level(0)
 	v := f.Viewers(func(*tick.Level) int { return 0 })
+	f.until("nothing is under way", func() bool { // a job that has begun already takes one more
+		f.loads.mu.Lock()
+		defer f.loads.mu.Unlock()
+		return f.loads.running == 0
+	})
 	f.used.Store(92)
 	f.tick()
 	plugin := f.Ticket(l, at(500, 0), 1, -1)
 	v.View(1, l, at(100, 0), 6, 0, true)
-	f.until("he stands on land", func() bool { return f.allIn(at(100, 0), 1) })
+	f.until("he stands on land", func() bool { return f.allIn(at(100, 0), leastSight) })
+	f.until("the spawn has gone", func() bool { return !f.in(at(1000, 1000)) })
 	f.ticks(300)
-	if n := len(f.levels[0].loaded); n != 9 { // what nobody holds has gone, as its place is needed
-		t.Errorf("%d chunks are loaded for somebody who joins a full server, want 9", n)
+	if n := len(f.levels[0].loaded); n != (2*leastSight+1)*(2*leastSight+1) {
+		t.Errorf("%d chunks are loaded for somebody who joins a full server, want %d", n, (2*leastSight+1)*(2*leastSight+1))
 	}
 	f.used.Store(98)
 	f.tick()

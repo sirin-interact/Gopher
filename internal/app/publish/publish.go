@@ -92,7 +92,6 @@ type Publisher struct {
 	open     []*level // those that are left
 	byDim    map[key.Key]*level
 	viewers  []*Viewer
-	most     int32 // chunks that anybody sees, or 0 for as many as he wants, see Narrow
 	bodies   map[entity.ID]*Viewer
 	orders   [maxView + 1][]geom.ChunkPos
 
