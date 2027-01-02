@@ -20,7 +20,7 @@ func undead() batch {
 		alters: func(s *Entities, kinds map[string]*species) {
 			zombie, skeleton := kinds["Zombie"], kinds["Skeleton"]
 			for _, k := range [...]*species{zombie, skeleton} {
-				k.hunts = append(k.hunts, hunts(3, "IronGolem", nil), huntsAny(5, 10, &turtles, onLand))
+				k.hunts = append(k.hunts, hunts(3, "IronGolem", nil), huntsAny(5, huntOdds, &turtles, onLand))
 			}
 			kinds["Spider"].hunts = append(kinds["Spider"].hunts, onlyWhen(dim, hunts(3, "IronGolem", nil)))
 			zombie.goals = append(zombie.goals, battersAtOnce(1))
