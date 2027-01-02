@@ -73,8 +73,9 @@ func zombieActs(t *thought) {
 		m.mounts = false
 		t.plan(deed{do: zombieRides})
 	}
-	if m.breaks, _ = t.e.Extra.Bool(mayBreak); m.breaks {
-		m.breaks = t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<hard)
+	if breaks, _ := t.e.Extra.Bool(mayBreak); breaks != m.breaks {
+		m.breaks = breaks
+		t.decides(breaks)
 	}
 }
 
@@ -125,7 +126,9 @@ func breaksThrough(k *species) {
 
 // battersAtOnce is batters for zombies, which hit every door in their way.
 func battersAtOnce(rank int8) goal {
-	may := func(t *thought) bool { return t.m.mind.breaks }
+	may := func(t *thought) bool {
+		return t.m.mind.breaks && t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<hard)
+	}
 	g := batters(rank, may)
 	stay := g.stay
 	g.begin = func(t *thought) bool {

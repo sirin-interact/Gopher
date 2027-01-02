@@ -30,6 +30,7 @@ func testRanger(t *testing.T, version string) {
 	x.tempers()
 	x.changelings()
 	x.walks()
+	x.doors()
 	x.workers()
 	x.raids()
 	x.dragon()
@@ -225,6 +226,12 @@ func (x *eavesdropper) walks() {
 	x.command("ranger goals")
 	x.hears("A pig had its goals true, lost one true, got it back true, is blind true, follows true, does not any more true, has 0")
 	x.field()
+}
+
+func (x *eavesdropper) doors() {
+	x.Helper()
+	x.command("ranger doors")
+	x.hears("A cow goes through doors false true true, then true true false, then false")
 }
 
 func (x *eavesdropper) workers() {
