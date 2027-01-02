@@ -836,12 +836,12 @@ public abstract class HostWorld implements World {
 
     @Override
     public double getTemperature(int x, int z) {
-        return getTemperature(x, getSeaLevel(), z);
+        return getTemperature(x, 0, z); // that height, also where the sea is elsewhere
     }
 
     @Override
     public double getTemperature(int x, int y, int z) {
-        return Weathers.temperature(getBiome(x, y, z));
+        return ask(() -> (double) Live.core().blockWarmth(id(), x, y, z), Weathers.USUAL);
     }
 
     @Override

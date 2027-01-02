@@ -9,7 +9,7 @@ import org.bukkit.block.Biome;
 /** How warm and wet biomes are. */
 final class Weathers {
     private static final String REGISTRY = "worldgen/biome";
-    private static final double USUAL = 0.5;
+    static final double USUAL = 0.5;
 
     private record Weather(double temperature, double humidity) {}
 

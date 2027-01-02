@@ -226,6 +226,8 @@ op 111 block.view(w world, p pos) -> BlockView sync loads T0;
 op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
 op 113 block.light(w world, x i32, y i32, z i32) -> bytes sync loads T2;
 op 114 block.biomes(w world, x i32, y i32, z i32) -> bytes sync loads T2;
+// How warm it is at a place, with its height: below 0.15 it snows.
+op 116 block.warmth(w world, p pos) -> f32 sync loads T2;
 op 120 entity.info(id entity) -> EntityInfo sync pure T0;
 op 121 entity.loc(id entity) -> Loc sync pure T0;
 op 122 player.message(p player, m text, bar bool) free oneway T0;

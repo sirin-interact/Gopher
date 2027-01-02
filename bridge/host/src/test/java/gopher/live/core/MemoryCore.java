@@ -1197,6 +1197,10 @@ public final class MemoryCore implements Link {
                 in.pos();
                 out.bytes(op == 113 ? new byte[] {(byte) 0xF0} : new byte[2]);
             }
+            case 116 -> {
+                world(in.i32());
+                out.f32(2 - in.pos().y());
+            }
             case 120 -> writeEntity(out, entity(in.i32()).info());
             case 121 -> writeLoc(out, entity(in.i32()).at);
             case 122 -> {
