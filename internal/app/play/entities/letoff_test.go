@@ -346,3 +346,26 @@ func TestSleepersAreNotStifled(t *testing.T) {
 	_, asleep := p.Asleep()
 	alike(t, "sleeps, and its health", []any{asleep, p.Health}, []any{true, float32(20)})
 }
+
+// A chunk may go while plugins hear that an item gets off something because a player has taken it.
+func TestNoFileGetsWhatIsTaken(t *testing.T) {
+	x := &settling{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 2.5, 64, 2.5)
+	e := b.DropItem(b.level, geom.Vec3{X: 2.5, Y: 64, Z: 2.5}, geom.Vec3{}, b.stack("stone", 1), 1000)
+	b.Ride(e, b.launch("minecart", 2.5, 64, 2.5))
+	x.forget()
+	var files int
+	x.leaves = func(rider, _ *entity.Entity) bool {
+		for _, c := range b.UnloadChunk(b.level, entity.ChunkAt(rider.Body.Pos)) {
+			if id, _ := c.String("id"); id == "minecraft:item" {
+				files++
+			}
+		}
+		return true
+	}
+	it := e.Logic.(*Item)
+	it.Delay = 0
+	b.pick(p, e, it)
+	alike(t, "asked, in files, is there", []any{x.told, files, alive(e)}, []any{[]string{"leaves"}, 0, false})
+}
