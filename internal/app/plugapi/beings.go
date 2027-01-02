@@ -234,14 +234,17 @@ func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
 	return b.appearing(dropped, st)
 }
 
-// Teleporting is not about players, who are the business of the sessions. It refuses a world that somebody closes meanwhile.
+// Teleporting is only about players who get off a vehicle or out of a bed. The rest of them is the business of the sessions. It refuses a world that somebody closes meanwhile.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
 	return b.sending(e, to, cause) && b.open(to.Level)
 }
 
 // sending also comes for those who go through a portal, when it is known where they come out. Plugins have heard of the portal in Sending.
 func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
-	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
+	if _, ok := e.Logic.(*entities.Player); ok {
+		return cause != entities.OffVehicle && cause != entities.OutOfBed || b.settling(e, to, cause)
+	}
+	if !b.bus.Wants(event.KindEntityPortal) {
 		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Gateway: cause == entities.ThroughGateway}
@@ -255,6 +258,25 @@ func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool
 		return false
 	}
 	if _, _, err := b.chunk(x.To.W, blockAt(pos).Chunk()); err != nil {
+		return false
+	}
+	to.Level, to.Pos, to.Rot = l, pos, rot
+	return true
+}
+
+// settling is asked before a player is put beside what it leaves.
+func (b beings) settling(e *entity.Entity, to *entities.Place, cause string) bool {
+	if !b.bus.Wants(event.KindPlayerTeleport) {
+		return true
+	}
+	x := event.PlayerTeleport{P: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Cause: cause}
+	before := x.To
+	b.bus.Fire(&x)
+	if x.Cancelled || x.To == before {
+		return !x.Cancelled
+	}
+	l, pos, rot, err := b.place(x.To)
+	if err != nil {
 		return false
 	}
 	to.Level, to.Pos, to.Rot = l, pos, rot
