@@ -263,10 +263,14 @@ func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
 
-const eatsCake = "minecraft:eat_cake_slice"
+const (
+	eatsCake       = "minecraft:eat_cake_slice"
+	cakeFood       = 2 // of each slice
+	cakeSaturation = 0.4
+)
 
 func useCake(l *level, p pos, s state, c *Click) result {
-	if !c.By.Feed(2, 0.1) {
+	if !c.By.Feed(cakeFood, cakeSaturation) {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
@@ -304,7 +308,7 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 		}
 	}
 	cake := l.b.known.cake
-	if cake == block.Air || !c.By.Feed(2, 0.1) {
+	if cake == block.Air || !c.By.Feed(cakeFood, cakeSaturation) {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)

@@ -504,8 +504,8 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 		return false, false
 	}
 	d := geom.Vec3{X: to.X - from.Pos.X, Z: to.Z - from.Pos.Z}
-	cost, _ := p.effort(s, d)
-	if cost != 0 && s.env.Listener.Tires() {
+	cost, why := p.effort(s, d)
+	if why != "" && s.env.Listener.Tires() {
 		return false, false
 	}
 	if rot != from.Rot {
@@ -534,15 +534,17 @@ func (p *Player) jump(s *Entities) {
 // tread is the effort of a way.
 func (p *Player) tread(s *Entities, d geom.Vec3) {
 	if p.Vehicle == 0 {
-		cost, why := p.effort(s, d)
-		s.Tire(p, cost, why)
+		if cost, why := p.effort(s, d); why != "" {
+			s.Tire(p, cost, why)
+		}
 	}
 }
 
+// effort returns why a way makes a player tired, "" when it does not.
 func (p *Player) effort(s *Entities, d geom.Vec3) (exhaustion float32, why Effort) {
 	flat := math.Hypot(d.X, d.Z)
 	h := s.hunger(p)
-	cost, way, why := float32(0), flat, Walking
+	cost, way := float32(0), flat
 	switch {
 	case p.Flag(s.known.flags, flagSwimming):
 		cost, way, why = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y), Swims
@@ -552,8 +554,14 @@ func (p *Player) effort(s *Entities, d geom.Vec3) (exhaustion float32, why Effor
 		cost, why = h.Swim, Wades
 	case p.Body.OnGround && p.Flag(s.known.flags, flagSprinting):
 		cost, why = h.Sprint, Sprinting
+	case p.Body.OnGround && p.Flag(s.known.flags, flagSneaking):
+		cost, why = h.Walk, Crouching
 	case p.Body.OnGround:
-		cost = h.Walk
+		cost, why = h.Walk, Walking
 	}
-	return cost * float32(math.Round(way*100)) * 0.01, why
+	cm := math.Round(way * 100)
+	if cm <= 0 {
+		return 0, ""
+	}
+	return cost * float32(cm) * 0.01, why
 }

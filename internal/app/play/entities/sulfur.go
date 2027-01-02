@@ -249,9 +249,11 @@ func (s *Entities) sulfurFlies(e *entity.Entity, m *Mob, h *Hit) {
 		s.Knock(e, &m.Living, h.By, why, hitPush, at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z)
 		return
 	}
-	punch := float64(s.punch(weaponOf(&h.Source), e, h.Source, 0))
-	if l := LivingOf(by); l != nil {
-		punch += l.Value(s.known.attackPush)
+	punch := 0.0
+	if h.Manner != Swept {
+		if punch = float64(s.punch(weaponOf(&h.Source), e, h.Source, 0)); LivingOf(by) != nil {
+			punch += LivingOf(by).Value(s.known.attackPush)
+		}
 	}
 	force := hitPush * math.Sqrt(float64(h.Amount)) * (1 + punch*sulfurPunch) * (1 - m.Value(s.known.steadiness))
 	if force <= 0 {
@@ -265,13 +267,19 @@ func (s *Entities) sulfurFlies(e *entity.Entity, m *Mob, h *Hit) {
 		}
 	}
 	ahead, up := trait.launch(&e.Body, &by.Body, float64(s.eye(by)))
-	push := geom.Vec3{Y: up * force}
-	if way != (geom.Vec3{}) {
-		sin, cos := math.Sincos((float64(yawTo(way)) - turn) * math.Pi / 180)
-		push.X, push.Z = -sin*ahead*force, cos*ahead*force
+	flies := func(why Shove, yaw float32) {
+		push := geom.Vec3{Y: up * force}
+		if way != (geom.Vec3{}) {
+			sin, cos := math.Sincos((float64(yaw) - turn) * math.Pi / 180)
+			push.X, push.Z = -sin*ahead*force, cos*ahead*force
+		}
+		if push, ok := s.env.Listener.Shoving(e, h.By, why, hitPush, push); ok && alive(e) {
+			s.SetVelocity(e, plus(e.Body.Vel, push))
+		}
 	}
-	if push, ok := s.env.Listener.Shoving(e, h.By, why, trait.ahead*force, push); ok && alive(e) {
-		s.SetVelocity(e, plus(e.Body.Vel, push))
+	flies(why, yawTo(way))
+	if h.Manner == Swept && alive(e) && alive(by) { // a sweep pushes twice, the second time from where somebody looks
+		flies(ShovedBySweep, by.Body.Rot.Yaw)
 	}
 }
 

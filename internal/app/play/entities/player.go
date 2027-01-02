@@ -60,6 +60,7 @@ type Player struct {
 	ModeWhy   ModeCause // while listeners are asked about another mode
 	Abilities Abilities
 	Food      Food
+	Meal      item.Stack // what it eats while listeners are asked about its food level
 	XP        Experience
 	Score     int32
 	LastDeath *Spot // nil when it never died
