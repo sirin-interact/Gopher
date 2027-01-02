@@ -472,6 +472,11 @@ public abstract class HostWorld implements World {
     }
 
     @Override
+    public int getTickableTileEntityCount() {
+        return (int) number("tickingBlocks");
+    }
+
+    @Override
     public void loadChunk(Chunk chunk) {
         loadChunk(chunk.getX(), chunk.getZ(), true);
     }
@@ -900,7 +905,7 @@ public abstract class HostWorld implements World {
             if (filter == null || filter.test(block)) {
                 return new RayTraceResult(at, block, Places.face(hit.face()));
             }
-            double through = Rays.leaves(at, step, block);
+            double through = Rays.leaves(at, step, block.getX(), block.getY(), block.getZ());
             left -= from.distance(at) + through;
             from = at.add(step.clone().multiply(through));
         }
