@@ -1,7 +1,9 @@
 package publish
 
 import (
+	"cmp"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -47,6 +49,38 @@ func TestCellIndexMatchesView(t *testing.T) {
 			}
 		}
 		s.reset()
+	}
+}
+
+func TestCellIndexIsInOrder(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	var s cellIndex
+	for _, n := range []int{0, 1, 63, 64, 65, 700, 64} {
+		for _, span := range []int64{1 << 8, 1 << 12, 1 << 32} {
+			at := map[geom.ChunkPos]bool{}
+			for len(at) < n {
+				at[geom.ChunkPos{X: int32(random.Int64N(span) - span/2), Z: int32(random.Int64N(span) - span/2)}] = true
+			}
+			if n > 2 {
+				at[geom.ChunkPos{X: int32(-span / 2), Z: int32(span/2 - 1)}], at[geom.ChunkPos{X: int32(span/2 - 1), Z: int32(-span / 2)}] = true, true
+			}
+			for p := range at {
+				s.add(&cell{pos: p})
+			}
+			s.build()
+			if len(s.cells) != len(at) || !slices.IsSortedFunc(s.cells, func(a, b *cell) int {
+				return cmp.Or(cmp.Compare(a.pos.Z, b.pos.Z), cmp.Compare(a.pos.X, b.pos.X))
+			}) {
+				t.Fatalf("%d of %d cells within %d, or in the wrong order", len(s.cells), len(at), span)
+			}
+			for _, c := range s.cells {
+				if !at[c.pos] {
+					t.Fatalf("%v is there twice", c.pos)
+				}
+				delete(at, c.pos)
+			}
+			s.reset()
+		}
 	}
 }
 
