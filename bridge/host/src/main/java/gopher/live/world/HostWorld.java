@@ -104,6 +104,8 @@ import org.bukkit.util.Vector;
 /** A loaded world. Only what never changes is kept here. */
 public abstract class HostWorld implements World {
     private static final int DAY = 24000;
+    /** The darkness from which on it is no longer day. */
+    private static final int DUSK = 4;
     private static final double SCATTER = 0.0075;
     private static final int ON_SERVER_CLOCK = -1;
     private static final int OPEN_SKY = 0xF0;
@@ -1003,10 +1005,10 @@ public abstract class HostWorld implements World {
         return number("gameTime");
     }
 
+    /** Rain makes the day a little shorter, and a thunderstorm is none. What somebody has just set counts from the next tick on. */
     @Override
     public boolean isDayTime() {
-        long time = getTime();
-        return !isFixedTime() && (time < 12542 || time > 23459) && !isThundering();
+        return !isFixedTime() && darkness() < DUSK;
     }
 
     @Override

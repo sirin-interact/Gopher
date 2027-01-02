@@ -558,7 +558,14 @@ final class WorldChecks {
         same(world, Bukkit.getWorld(world.getUID()));
         world.setTime(18000);
         same(18000L, world.getTime());
+        ((HostWorld) world).field("darkness", 11);
+        ticks(1);
         holds(!world.isDayTime(), "night");
+        ((HostWorld) world).field("darkness", 3); // as in rain at noon
+        ticks(1);
+        holds(world.isDayTime(), "day");
+        ((HostWorld) world).field("darkness", 0);
+        ticks(1);
         world.setDifficulty(Difficulty.HARD);
         same(Difficulty.HARD, world.getDifficulty());
         world.setGameRule(GameRule.KEEP_INVENTORY, false);
