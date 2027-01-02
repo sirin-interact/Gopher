@@ -19,8 +19,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.server.ServerLoadEvent;
-import org.bukkit.generator.structure.StructureType;
-import org.bukkit.map.MapCursor;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** An ordinary plugin with a plugin.yml. */
@@ -52,15 +50,15 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
         getLogger().info("CHECK package=" + Bukkit.getServer().getClass().getPackage().getName());
         getLogger().info("CHECK provider=" + JavaPlugin.getProvidingPlugin(PlainPlugin.class).getName());
         getLogger().info("CHECK commandMap=" + commandMapField());
-        getLogger().info("CHECK map=" + treasureMap());
+        getLogger().info("CHECK biomes=" + biomes());
         getLogger().info("CHECK resolved=" + resolved());
         getLogger().info("CHECK broken serializers=" + brokenSerializers());
     }
 
     /** The host does not have this method yet. */
-    private static String treasureMap() {
+    private static String biomes() {
         try {
-            return "a map " + Bukkit.getServer().createExplorerMap(null, null, (StructureType) null, (MapCursor.Type) null, 1, false);
+            return "those of " + Bukkit.getWorlds().getFirst().vanillaBiomeProvider();
         } catch (UnsupportedOperationException e) {
             return "refused";
         }

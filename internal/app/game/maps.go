@@ -287,6 +287,21 @@ func (g *Game) askTerrain() func(context.Context, *tick.Level, port.Search) (*po
 	}
 }
 
+// askTreasure is askTerrain for maps.
+func (g *Game) askTreasure() func(context.Context, *tick.Level, port.Treasure) (*port.Found, error) {
+	t, ok := g.opt.Terrain.(port.Treasurer)
+	if !ok {
+		return nil
+	}
+	s := seekers{Game: g}
+	return func(ctx context.Context, l *tick.Level, w port.Treasure) (*port.Found, error) {
+		if !s.has(l, false) {
+			return nil, nil
+		}
+		return t.Treasure(ctx, l.Dim, w)
+	}
+}
+
 // asked is what comes of a question about a search for structures.
 type asked struct {
 	names   []string // to look for
