@@ -210,6 +210,36 @@ func TestPluginsGetLimitedTimeToShutDown(t *testing.T) {
 	}
 }
 
+func TestLandIsGivenUpWhenThePluginsAreGone(t *testing.T) {
+	for name, c := range map[string]struct {
+		plugins bool
+		before  string
+	}{"with plugins": {true, "host closed"}, "without": {false, ""}} {
+		t.Run(name, func(t *testing.T) {
+			var r *rig
+			r = newRig(t, func(o *Options) {
+				assemble := o.Assemble
+				o.Assemble = func(ctx context.Context, s *Server) (*Game, error) {
+					g, err := assemble(ctx, s)
+					g.NoLand = func() { r.add("no land") }
+					return g, err
+				}
+				if !c.plugins {
+					o.Host = nil
+				}
+			})
+			r.runUntilDone()
+			r.Stop(Command)
+			r.wantCode(ExitOK)
+			list := r.foreground()
+			i := slices.Index(list, "no land")
+			if i < 1 || c.before != "" && list[i-1] != c.before || !slices.Contains(list[i:], "save worlds") {
+				t.Errorf("journal: %q", list)
+			}
+		})
+	}
+}
+
 func TestOperatorsHearWhatTheStopWaitsFor(t *testing.T) {
 	r := newRig(t, nil)
 	r.limits.pluginWord = time.Millisecond

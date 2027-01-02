@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
+
+const adoptedAtOnce = 16 // region files, which mostly wait for the disk
 
 // statusLast is the last step before a chunk is finished. Chunks from 1.12 that are finished can have it as well, and players were in those.
 const statusLast = "minecraft:spawn"
@@ -53,18 +56,25 @@ func (s *Store) Adopt(ctx context.Context, d key.Key, from string) (moved int, e
 	if err := s.nothingAside(d); err != nil {
 		return 0, err
 	}
-	again := &Store{
-		dialect: s.dialect, folder: s.folder, compress: s.compress, log: s.log,
-		files: files{disk: s.files.disk, durable: s.files.durable, limit: mostOpen, open: map[regionKey]*openFile{}},
-	}
-	var errs []error
-	for at := range found {
-		n, err := again.adopt(ctx, d, from, at[0], at[1])
-		if moved += n; err != nil {
-			errs = append(errs, fmt.Errorf("move chunks of %s: %w", filepath.Join(from, found[at]), err))
+	all := slices.Collect(maps.Keys(found))
+	counts, errs := make([]int, len(all)), make([]error, len(all)+1)
+	errs[len(all)] = work.Each(ctx, adoptedAtOnce, len(all), func(i int) error {
+		again := &Store{ // for each file, so that nobody else hears that its device has failed
+			dialect: s.dialect, folder: s.folder, compress: s.compress, log: s.log,
+			files: files{disk: s.files.disk, durable: s.files.durable, limit: mostOpen, open: map[regionKey]*openFile{}},
 		}
+		at := all[i]
+		n, err := again.adopt(ctx, d, from, at[0], at[1])
+		if counts[i] = n; err != nil {
+			err = fmt.Errorf("move chunks of %s: %w", filepath.Join(from, found[at]), err)
+		}
+		errs[i] = errors.Join(err, again.files.close())
+		return nil
+	})
+	for _, n := range counts {
+		moved += n
 	}
-	return moved, errors.Join(append(errs, again.files.close())...)
+	return moved, errors.Join(errs...)
 }
 
 // adopt empties a region file as far as it can, and removes it when nothing is left.
