@@ -73,7 +73,10 @@ type Phantom struct {
 
 func phantomKind() *species {
 	k := monster("phantom", []goal{phantomHunts(1)}, nil)
-	k.goals, k.costs, k.act, k.moves = nil, path.Airy, phantomActs, phantomGlides
+	k.goals = []goal{
+		habit("phantom_attack_strategy", 0), habit("phantom_sweep_attack", walks), habit("phantom_circle_around_anchor", walks),
+	}
+	k.costs, k.act, k.moves = path.Airy, phantomActs, phantomGlides
 	k.gills, k.burns = true, true
 	k.nature = func() nature { return &Phantom{looks: phantomFirst} }
 	k.roams, k.born, k.blow = flies, phantomBorn, phantomBlow
@@ -186,10 +189,10 @@ func phantomActs(t *thought) {
 		x.hunts, x.swoops, x.rest = true, false, phantomWaits
 		t.phantomRises(x, o)
 	}
-	if x.dives = o != nil && (x.dives || x.swoops); x.dives {
+	if x.dives = o != nil && (x.dives || x.swoops) && t.may("phantom_sweep_attack"); x.dives {
 		x.circles = false
 	}
-	if x.hunts && !x.swoops && o != nil {
+	if x.hunts && !x.swoops && o != nil && t.may("phantom_attack_strategy") {
 		if x.rest -= 2; x.rest <= 0 {
 			x.swoops, x.shies = true, 0
 			t.phantomRises(x, o)
@@ -198,7 +201,7 @@ func phantomActs(t *thought) {
 	}
 	if x.dives {
 		t.phantomDives(x, o)
-	} else {
+	} else if t.may("phantom_circle_around_anchor") {
 		t.phantomCircles(x)
 	}
 }

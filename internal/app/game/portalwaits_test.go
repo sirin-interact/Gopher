@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -90,6 +91,36 @@ func TestWhoRidesThroughAPortalNeedNotWait(t *testing.T) {
 			}
 			if x := r.portals.by[cows[0].ID]; x != nil && x.rests > r.thisTick() {
 				t.Errorf("the cow waits %d ticks", x.rests-r.thisTick())
+			}
+		})
+	})
+}
+
+// TestRidersHearOnceOfPortals: plugins are asked once about a player on a cart, and only about its teleport.
+func TestRidersHearOnceOfPortals(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who := a.person()
+		passages, teleports := hear[event.PlayerPortal](h, nil), hear[event.PlayerTeleport](h, nil)
+		end := r.landNamed(theEnd).level
+		r.must("execute in minecraft:the_end run forceload add 96 -16 111 15")
+		r.must("summon minecraft:minecart 4.5 10 4.5 {NoGravity:1b}")
+		r.must("ride Alice mount @e[type=minecart,limit=1]")
+		r.must("setblock 4 10 4 minecraft:end_portal")
+		r.until("the End", func() (there bool) {
+			r.do(func() { there = r.entities.Level(who.body.Entity) == end })
+			return there
+		})
+		a.settle()
+		r.do(func() {
+			asked := 0
+			for _, x := range *teleports {
+				if x.Cause == entities.ThroughEnd && x.To.W == int32(end.Index) {
+					asked++
+				}
+			}
+			if asked != 1 || len(*passages) != 0 || who.body.Vehicle == 0 {
+				t.Errorf("plugins hear of the teleports %+v and of %d portals, Alice rides on %d", *teleports, len(*passages), who.body.Vehicle)
 			}
 		})
 	})

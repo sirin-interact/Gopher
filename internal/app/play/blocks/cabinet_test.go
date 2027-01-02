@@ -425,3 +425,61 @@ func TestConduits(t *testing.T) {
 		}
 	})
 }
+
+// Measured with the command for block data in two versions.
+func TestNamesInBlockData(t *testing.T) {
+	c := func(pairs ...any) *nbt.Compound {
+		c := nbt.NewCompound()
+		for i := 0; i < len(pairs); i += 2 {
+			c.Put(pairs[i].(string), pairs[i+1])
+		}
+		return c
+	}
+	list := func(x ...any) *nbt.List { return nbt.NewList(nbt.CompoundKind, x...) }
+	whereKnown(t, "minecraft:trial_spawner", func(t *testing.T, s *scene) {
+		at := p3(0, 1, 0)
+		for _, x := range []struct {
+			block     string
+			set, want *nbt.Compound
+		}{
+			{"barrel", c("LootTable", "chests/igloo_chest"), c("LootTable", "minecraft:chests/igloo_chest")},
+			{"hopper", c("LootTable", "x:y"), c("LootTable", "x:y")},
+			{"dispenser", c("LootTable", "A b"), c()},
+			{"skeleton_skull", c("note_block_sound", "block.stone.break"), c("note_block_sound", "minecraft:block.stone.break")},
+			{"beacon", c("primary_effect", "speed", "secondary_effect", "regeneration"), c("primary_effect", "minecraft:speed", "secondary_effect", "minecraft:regeneration")},
+			{
+				"spawner", c("SpawnData", c("entity", c("id", "pig", "Passengers", list(c("id", "cow"))), "equipment", c("loot_table", "equipment/trial_chamber"))),
+				c("SpawnData", c("entity", c("id", "minecraft:pig", "Passengers", list(c("id", "cow"))), "equipment", c("loot_table", "minecraft:equipment/trial_chamber"))),
+			},
+			{"spawner", c("SpawnData", c("entity", c("id", "Pig"))), c("SpawnData", c("entity", c()))},
+			{"spawner", c("SpawnPotentials", list(c("weight", int32(1), "data", c("entity", c("id", "pig"))))), c("SpawnPotentials", list(c("weight", int32(1), "data", c("entity", c("id", "minecraft:pig")))))},
+			{"trial_spawner", c("normal_config", "trial_chamber/breeze/normal"), c("normal_config", "minecraft:trial_chamber/breeze/normal")},
+			{
+				"trial_spawner", c("normal_config", c("loot_tables_to_eject", list(c("data", "chests/igloo_chest", "weight", int32(1))))),
+				c("normal_config", c("loot_tables_to_eject", list(c("data", "minecraft:chests/igloo_chest", "weight", int32(1))))),
+			},
+			{"vault", c("config", c("loot_table", "chests/igloo_chest")), c("config", c("loot_table", "minecraft:chests/igloo_chest"))},
+			{"white_banner", c("patterns", list(c("pattern", "creeper", "color", "red"))), c("patterns", list(c("pattern", "minecraft:creeper", "color", "red")))},
+		} {
+			if s.data.ID("minecraft:block", key.MC(x.block)) == registry.None {
+				continue // of the facts made by hand
+			}
+			s.put(at, "air")
+			s.put(at, x.block)
+			before := x.set.Clone()
+			s.b.SetEntityData(s.l.Level, at, x.set)
+			saved := s.b.EntityData(s.l.Level, at)
+			for name, want := range x.want.All() {
+				if got, _ := saved.Get(name); !nbt.Equal(got, want) {
+					t.Errorf("%s: %s is %v, want %v", x.block, name, got, want)
+				}
+			}
+			if x.want.Len() == 0 && saved.Has("LootTable") {
+				t.Errorf("%s: %v", x.block, saved)
+			}
+			if !nbt.Equal(before, x.set) {
+				t.Errorf("%s: the data of the command have changed", x.block)
+			}
+		}
+	})
+}

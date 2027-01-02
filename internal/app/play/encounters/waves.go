@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -151,8 +150,9 @@ func (s *Service) sendWave(l *land, r *raid) {
 	r.spawned, r.started, r.site, r.cooldown, r.total = r.spawned+1, true, nil, 0, 0
 	s.blowRaidHorn(l, r, from)
 	ents, w, led := s.env.Entities(), s.nextWave(s.difficulty(l), r.groups, r.spawned), false
+	harsh := ents.Harshness(l.Level, block.At(from))
 	send := func(name key.Key) *entity.Entity {
-		e := ents.Recruit(l.Level, ents.Types.ID(name), from, entities.Recruit{Raid: r.id, Wave: r.spawned, Leads: !led, Arm: s.raidArm(r, name)})
+		e := ents.Recruit(l.Level, ents.Types.ID(name), from, entities.Recruit{Raid: r.id, Wave: r.spawned, Leads: !led, Arm: s.raidArm(r, name, harsh)})
 		if e != nil {
 			led = true
 			s.joinRaid(e, r)
@@ -180,20 +180,26 @@ func (s *Service) sendWave(l *land, r *raid) {
 // raidSpells is the share of the weapons that are enchanted, by the level of a raid.
 var raidSpells = [raidWorst + 1]float32{2: 0.1, 3: 0.25, 4: 0.5, 5: 0.75}
 
+// The files that say how weapons are enchanted, in early and late waves.
+var (
+	raidAxes = [2]string{"raid/vindicator", "raid/vindicator_post_wave_5"}
+	raidBows = [2]string{"raid/pillager_post_wave_3", "raid/pillager_post_wave_5"}
+)
+
 // raidArm returns the weapon that a raider brings instead of its usual one, or none.
-func (s *Service) raidArm(r *raid, name key.Key) item.Stack {
-	k, lucky, better := &s.known, s.rand.Float32() < raidSpells[r.level], int32(1)
+func (s *Service) raidArm(r *raid, name key.Key, harsh float32) item.Stack {
+	k, lucky, late := &s.known, s.rand.Float32() < raidSpells[r.level], 0
 	if r.spawned > 5 {
-		better = 2
+		late = 1
 	}
 	switch {
-	case min(k.ironAxe, k.sharpness, k.crossbow, k.quickCharge) == registry.None:
+	case min(k.ironAxe, k.crossbow) == registry.None:
 	case name == raidVindicator && lucky:
-		return s.spells.Enchant(item.Stack{Item: k.ironAxe, Count: 1}, []enchant.Level{{ID: k.sharpness, Level: better}})
+		return s.smith.Enchant(s.rand, raidAxes[late], item.Stack{Item: k.ironAxe, Count: 1}, harsh)
 	case name == raidVindicator:
 		return item.Stack{Item: k.ironAxe, Count: 1}
 	case name == raidPillager && lucky && r.spawned > 3:
-		return s.spells.Enchant(item.Stack{Item: k.crossbow, Count: 1}, []enchant.Level{{ID: k.quickCharge, Level: better}})
+		return s.smith.Enchant(s.rand, raidBows[late], item.Stack{Item: k.crossbow, Count: 1}, harsh)
 	}
 	return item.Stack{}
 }

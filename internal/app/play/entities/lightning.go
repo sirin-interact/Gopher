@@ -232,8 +232,8 @@ func (s *Entities) saddleUp(r *room, horse *entity.Entity) {
 	if m.Gear[Head].Count <= 0 {
 		m.Gear[Head] = s.one("minecraft:iron_helmet")
 	}
-	hard := s.harshness(r.Level, blockAt(horse.Body.Pos))
-	m.Gear[Head], m.Gear[MainHand] = s.imbue(m.Gear[Head], hard), s.imbue(m.Gear[MainHand], hard)
+	hard := s.Harshness(r.Level, blockAt(horse.Body.Pos))
+	m.Gear[Head], m.Gear[MainHand] = s.imbue(ofMonster, m.Gear[Head], hard), s.imbue(ofMonster, m.Gear[MainHand], hard)
 	s.present(rider, m)
 	if s.appear(rider, r.Level, "JOCKEY") && s.in(r, horse) {
 		s.Seat(rider, horse)
@@ -470,9 +470,14 @@ func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, of item.St
 		if err != nil {
 			return
 		}
-		if came, err := s.Introduce(e, l, ByEnchantment); came && err == nil && d.Joins && s.env.Join != nil {
+		s.Vary(e, l, ByEnchantment)
+		if came, err := s.Introduce(e, l, ByEnchantment); !came || err != nil {
+			return
+		}
+		if d.Joins && s.env.Join != nil {
 			s.env.Join(e, on)
 		}
+		s.greets(e)
 	case loot.Sounds:
 		if !s.isSilent(on) {
 			s.tone(l, at, d.Sound, s.sourceOf(on), d.Amount, d.Pitch, nil)

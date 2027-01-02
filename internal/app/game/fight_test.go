@@ -396,7 +396,7 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=foot,facing=east] strict", foot.X, foot.Y, foot.Z))
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
 		use := in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}}
-		tries := hear[event.PlayerBedEnter](h, nil)
+		tries, fails := hear[event.PlayerBedEnter](h, nil), hear[event.BedFail](h, nil)
 		homes := hear(h, func(x *event.PlayerHome) {
 			if x.At != nil && *x.At != (plugapi.Loc{X: float64(foot.X + 1), Y: float64(foot.Y), Z: float64(foot.Z), Yaw: x.At.Yaw, Pitch: x.At.Pitch}) || x.Tells != (x.Note != nil) {
 				t.Errorf("the plugins hear of the home %+v", x)
@@ -410,8 +410,11 @@ func TestBedsOfEveryVersion(t *testing.T) {
 				t.Errorf("by day the bed becomes the home %+v, the plugins heard %+v", who.body.Home, *homes)
 			}
 		})
-		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) {
+		if _, asleep := who.body.Asleep(); asleep || len(*tries) != 1 || (*tries)[0].Result != uint8(entities.NotNow) || !(*tries)[0].Light {
 			t.Fatalf("Alice sleeps %v at noon, the plugins heard of %+v", asleep, *tries)
+		}
+		if len(*fails) != 1 || !(*fails)[0].Light {
+			t.Errorf("at noon the plugins hear of %+v", *fails)
 		}
 		if !has(a, func(m *out.SystemChat) bool { return m.ActionBar && strings.Contains(plain(m.Text), "no_sleep") }) {
 			t.Error("nobody tells Alice why she cannot sleep")
@@ -426,6 +429,9 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		}
 		if !sleeps(who) {
 			t.Fatalf("Alice does not sleep at midnight: %+v", *tries)
+		}
+		if last := (*tries)[len(*tries)-1]; last.Light {
+			t.Errorf("at midnight the plugins hear of %+v", last)
 		}
 		b.push(use)
 		b.settle()
@@ -643,6 +649,11 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		a := r.join("Alice")
 		who := a.person()
 		passages := hear[event.PlayerPortal](h, nil)
+		teleports := hear(h, func(e *event.PlayerTeleport) {
+			if e.Cause == "NETHER_PORTAL" && len(*passages) == 0 {
+				t.Error("the teleport comes before the portal")
+			}
+		})
 		x, y, z := int32(4), int32(4), int32(4)
 		r.must(fmt.Sprintf("fill %d %d %d %d %d %d minecraft:obsidian", x, y, z, x+3, y+4, z))
 		r.must(fmt.Sprintf("fill %d %d %d %d %d %d minecraft:air", x+1, y+1, z, x+2, y+3, z))
@@ -667,6 +678,11 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		if len(*passages) != 1 || (*passages)[0].Cause != "NETHER_PORTAL" || !(*passages)[0].Create || (*passages)[0].Search != 128/netherScale {
 			t.Errorf("the plugins heard of %+v", *passages)
 		}
+		r.do(func() {
+			if x := (*teleports)[len(*teleports)-1]; x.Cause != "NETHER_PORTAL" || x.To.W == x.From.W || (geom.Vec3{X: x.To.X, Y: x.To.Y, Z: x.To.Z}) != who.body.Body.Pos {
+				t.Errorf("the plugins heard of the teleport %+v, and Alice is at %v", x, who.body.Body.Pos)
+			}
+		})
 		r.until("the pig", func() (found bool) {
 			r.do(func() {
 				nether := r.entities.Level(who.body.Entity)
@@ -698,8 +714,9 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
 		who := a.person()
-		refuse := true
+		refuse, keep := true, false
 		passages := hear(h, func(e *event.PlayerPortal) { e.Cancelled = refuse })
+		teleports := hear(h, func(e *event.PlayerTeleport) { e.Cancelled = keep && e.Cause == "END_PORTAL" })
 		r.must("spawnpoint Alice 9 4 9")
 		level := func() (name key.Key) {
 			r.do(func() { name = r.entities.Level(who.body.Entity).Dim.Key })
@@ -717,9 +734,28 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 			t.Fatal("Alice left although a plugin forbids it")
 		}
 		a.confirm()
-		r.do(func() { refuse = false })
-		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
-		a.wait(110)
+		stepOut := func() {
+			a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 6.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+			a.wait(110)
+		}
+		r.do(func() {
+			if refuse, keep = false, true; (*teleports)[len(*teleports)-1].Cause == "END_PORTAL" {
+				t.Error("plugins hear of a teleport that the portal refuses")
+			}
+		})
+		stepOut()
+		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+		r.until("the question about the teleport", func() (asked bool) {
+			r.do(func() { asked = (*teleports)[len(*teleports)-1].Cause == "END_PORTAL" })
+			return asked
+		})
+		a.wait(5)
+		if level() != overworld {
+			t.Fatal("Alice left although a plugin forbids the teleport")
+		}
+		a.confirm()
+		r.do(func() { keep = false })
+		stepOut()
 		a.push(in.Move{Pos: geom.Vec3{X: 4.5, Y: 4, Z: 4.5}, Rot: geom.Rot{Yaw: 10, Pitch: 20}, HasPos: true, HasRot: true, OnGround: true}, in.TickEnd{})
 		r.until("the End", func() bool { return level() == theEnd })
 		if got := who.body.Body.Rot; got != (geom.Rot{Yaw: 90, Pitch: 20}) {

@@ -13,8 +13,8 @@ const (
 )
 
 var (
-	illusionerMirrors = evokerSpell{code: 4, warms: 18, lasts: 20, rest: 340, sound: "minecraft:entity.illusioner.prepare_mirror", seeks: illusionerWantsMirror, works: illusionerHides}
-	illusionerBlinds  = evokerSpell{code: 5, warms: 18, lasts: 20, rest: 180, sound: "minecraft:entity.illusioner.prepare_blindness", seeks: illusionerWantsNight, allows: illusionerMayBlind, works: illusionerBlindsOne}
+	illusionerMirrors = evokerSpell{name: "illusioner_mirror_spell", code: 4, warms: 18, lasts: 20, rest: 340, sound: "minecraft:entity.illusioner.prepare_mirror", seeks: illusionerWantsMirror, works: illusionerHides}
+	illusionerBlinds  = evokerSpell{name: "illusioner_blindness_spell", code: 5, warms: 18, lasts: 20, rest: 180, sound: "minecraft:entity.illusioner.prepare_blindness", seeks: illusionerWantsNight, allows: illusionerMayBlind, works: illusionerBlindsOne}
 )
 
 func illusionerSpecies(x *illagerKit) *species {

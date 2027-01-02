@@ -1,5 +1,6 @@
 package gopher.live.entity;
 
+import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
 import gopher.gen.Flag;
 import gopher.live.FieldTable;
 import gopher.live.Live;
@@ -11,6 +12,7 @@ import gopher.value.nbt.Nbt;
 import java.util.UUID;
 import org.bukkit.block.BlockFace;
 import org.bukkit.boss.BossBar;
+import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.Vector;
@@ -78,6 +80,8 @@ public final class MonsterTraits {
     }
 
     public static final class OfCreeper {
+        private static final String LIT = "DATA_IS_IGNITED";
+
         private OfCreeper() {}
 
         public static void explode(HostEntity self) {
@@ -85,7 +89,17 @@ public final class MonsterTraits {
         }
 
         public static void ignite(HostEntity self) {
-            self.field("DATA_IS_IGNITED", Nbt.flag(true));
+            setIgnited(self, true);
+        }
+
+        public static void setIgnited(HostEntity self, boolean ignited) {
+            if (self.flag(LIT, false) == ignited) {
+                return;
+            }
+            CreeperIgniteEvent event = new CreeperIgniteEvent((Creeper) self, ignited);
+            if (event.callEvent()) {
+                self.field(LIT, Nbt.flag(event.isIgnited()));
+            }
         }
 
         public static void ignite(HostEntity self, Entity igniter) {

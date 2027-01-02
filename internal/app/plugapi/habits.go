@@ -115,6 +115,16 @@ func (b beings) Kindling(e *entity.Entity) bool {
 	return !x.Cancelled && x.Lit
 }
 
+func (b beings) Igniting(e *entity.Entity, fuse *int32) bool {
+	if !b.bus.Wants(event.KindFuseLit) {
+		return true
+	}
+	x := event.FuseLit{ID: idOf(e), Fuse: *fuse}
+	b.bus.Fire(&x)
+	*fuse = x.Fuse
+	return !x.Cancelled
+}
+
 func (b beings) Springing(e *entity.Entity, near []*entities.Player) bool {
 	if !b.bus.Wants(event.KindTrapSprings) {
 		return true

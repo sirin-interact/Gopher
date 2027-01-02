@@ -32,14 +32,14 @@ func (t *thought) reins() {
 // bridles finds the mob that a being steers.
 func (t *thought) bridles() {
 	if v, x := t.mob(t.e.Vehicle); x != nil && slices.Index(v.Riders, t.e.ID) == 0 && t.w.s.obeysMob(x, t.e) {
-		t.mount, t.under = &v.Body, x.kind
+		t.mount, t.under = &v.Body, x
 	}
 }
 
 // treads returns the species that says where the legs of a being may go. On something that walks on lava it is that one.
 func (t *thought) treads() *species {
-	if t.mount != nil && t.under.skims {
-		return t.under
+	if t.mount != nil && t.under.kind.skims {
+		return t.under.kind
 	}
 	return t.m.kind
 }

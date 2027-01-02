@@ -553,6 +553,18 @@ func TestLootWithoutACorpse(t *testing.T) {
 	}
 }
 
+// TestChancesGoWithTheGear gives something to a being while it turns into another one.
+func TestChancesGoWithTheGear(t *testing.T) {
+	x := &intruder{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = x
+	e, m := b.put("piglin", 0.5, 64, 0.5)
+	x.transforming = func(e *entity.Entity) { b.equip(e, m, MainHand, b.stack("stone", 1)) }
+	to := b.turnInto(e, m, b.Types.ID("minecraft:zombified_piglin"), Zombified)
+	equal(t, "holds", to.Logic.(*Mob).Gear[MainHand], b.stack("stone", 1))
+	equal(t, "drops it", DropChance(to, MainHand), float32(alwaysDropped))
+}
+
 // sorter takes a being away when it is about to fall into smaller ones.
 type sorter struct {
 	Quiet

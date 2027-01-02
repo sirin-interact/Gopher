@@ -3,6 +3,7 @@ package entities
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -1164,7 +1165,7 @@ func TestSulfurTraits(t *testing.T) {
 			t.Fatal(err)
 		}
 		cold := b.has("minecraft:frostbite")
-		files := b.data.Dir(sulfurFolder)
+		files := b.data.Dir("data/minecraft" + sulfurFolder)
 		equal(t, "archetypes", len(all.list), len(files))
 		equal(t, "archetypes", len(files), map[bool]int{false: 12, true: 13}[cold])
 		type numbers struct {
@@ -1194,8 +1195,9 @@ func TestSulfurTraits(t *testing.T) {
 			near(t, "friction without "+block, m.Value(b.known.slides), 1)
 			b.Vanish(e)
 		}
-		equal(t, "blue ice freezes", all.of(b.data, b.stack("blue_ice", 1)).freezes, map[bool]float64{false: 0, true: 3}[cold])
-		equal(t, "packed ice freezes", all.of(b.data, b.stack("packed_ice", 1)).freezes, 0.0)
+		for block, acts := range map[string]bool{"blue_ice": cold, "packed_ice": false, "magma_block": true} {
+			equal(t, block+" has habits", len(all.of(b.data, b.stack(block, 1)).habits) > 0, acts)
+		}
 		for _, id := range b.data.Tags[itemTypes][sulfurMeals] {
 			x := all.of(b.data, item.Stack{Item: id, Count: 1})
 			if x == sulfurPlain {
@@ -1204,6 +1206,38 @@ func TestSulfurTraits(t *testing.T) {
 			if b.data.ID(sounds, x.hit) == registry.None || b.data.ID(sounds, x.push) == registry.None || x.pause <= 0 || x.loud <= 0 {
 				t.Errorf("%s sounds like %+v", b.data.Items[id].Key, x)
 			}
+		}
+	}, "sulfur_cube")
+}
+
+// TestSulfurCubesWithOtherData has new data with another block, and new data in the tick in which a cube gets its block.
+func TestSulfurCubesWithOtherData(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		rewrite := func(e *entity.Entity, c *nbt.Compound) *Mob {
+			t.Helper()
+			if err := b.Rewrite(e, c); err != nil {
+				t.Fatal(err)
+			}
+			b.pass(2)
+			return e.Logic.(*Mob)
+		}
+		of := func(m *Mob) string {
+			k := &b.known
+			return fmt.Sprint(m.Value(k.steadiness), m.Value(k.bounces), m.Value(k.slides), m.Value(k.drags), len(m.charms.habits))
+		}
+		for _, c := range [][2]string{{"packed_ice", "iron_block"}, {"blue_ice", "dirt"}, {"stone", "blue_ice"}, {"tnt", "barrier"}} {
+			_, want, _ := b.sulfur(c[1], 9.5, 64, 0.5)
+			e, _, x := b.sulfur(c[0], 0.5, 64, 0.5)
+			b.pass(2)
+			m := rewrite(e, b.Save(e).Put("equipment", nbt.NewCompound().Put("body", b.env.Items.Encode(b.stack(c[1], 1)))))
+			equal(t, fmt.Sprintf("%s in place of %s", c[1], c[0]), of(m), of(want))
+			equal(t, "fits", x.fits(m), true)
+
+			e, m, _ = b.sulfur("", 5.5, 64, 0.5)
+			b.pass(2)
+			b.equip(e, m, BodyArmor, b.stack(c[1], 1))
+			equal(t, c[1]+" and new data at once", of(rewrite(e, b.Save(e).PutBool("Silent", true))), of(want))
+			b.visitorsLeave()
 		}
 	}, "sulfur_cube")
 }
@@ -2394,6 +2428,7 @@ func TestSoundsOfSulfurCubes(t *testing.T) {
 			if got := one(c.sound); latest {
 				between(c.sound, got, 1, 0.8, 1.2)
 				equal(t, "source of "+c.sound, got.Source, map[string]uint8{"flint_and_steel": sourcePlayers, "fire_charge": sourceBlocks}[c.item])
+				equal(t, "place of "+c.sound, got.At, geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5})
 			} else {
 				equal(t, c.sound+" before 26.4", got == nil, true)
 			}
@@ -2557,9 +2592,24 @@ func TestSulfurCubeBurnsOthers(t *testing.T) {
 	}, "sulfur_cube")
 }
 
+// icyGround asks somebody about each block that a being forms.
+type icyGround struct {
+	testGround
+	asked int
+	ask   func(by *entity.Entity)
+}
+
+func (g *icyGround) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, _ key.Key) bool {
+	if g.asked++; g.ask != nil {
+		g.ask(by)
+	}
+	return g.Change(l, at, to)
+}
+
 func TestSulfurCubeFreezes(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
-		cold := b.has("minecraft:frostbite")
+		cold, ground := b.has("minecraft:frostbite"), &icyGround{}
+		b.env.Ground = ground
 		for _, c := range []struct {
 			name, block, water string
 			griefs, freezes    bool
@@ -2570,8 +2620,8 @@ func TestSulfurCubeFreezes(t *testing.T) {
 			b.rules.off["minecraft:mob_griefing"] = !c.griefs
 			cow, x := b.put("cow", -1.5, 63, 0.5)
 			x.Still = true
-			e, _, _ := b.sulfur(c.block, 0.5, 64, 0.5)
-			b.pass(3)
+			e, _, _ := b.sulfur(c.block, 0.5, 64.3, 0.5)
+			b.pass(8)
 			n := 0
 			for x := int32(-6); x <= 6; x++ {
 				for z := int32(-6); z <= 6; z++ {
@@ -2600,15 +2650,22 @@ func TestSulfurCubeFreezes(t *testing.T) {
 		frozen := func(e *entity.Entity) bool {
 			b.blocks.Fill(-6, 63, -6, 6, 63, 6, "water[level=0]")
 			b.blocks.Put(0, 63, 0, "stone")
-			b.pass(3)
+			b.pass(8)
 			defer b.Vanish(e)
 			return b.blockIn(1, 63, 0) != "water[level=0]"
 		}
-		e, _, _ := b.sulfur("blue_ice", 0.5, 64, 0.5)
-		equal(t, "where it gets to", frozen(e), true)
+		e, _, _ := b.sulfur("blue_ice", 0.5, 64.3, 0.5)
+		equal(t, "where it lands", frozen(e), true)
 		e, _, _ = b.sulfur("blue_ice", 0.5, 64, 0.5)
+		equal(t, "below one that has always been there", frozen(e), false) // measured: nobody asks before it moves
+		b.blocks.Fill(0, 63, 0, 1, 63, 0, "stone")
+		e, _, _ = b.sulfur("blue_ice", 1.2, 64, 0.5)
 		b.pass(3)
-		equal(t, "again below one that lies there", frozen(e), false)
+		equal(t, "before it moves", b.blockIn(0, 63, 1), "water[level=0]")
+		b.SetVelocity(e, geom.Vec3{X: -0.4})
+		b.pass(8)
+		equal(t, "in the next block", b.blockIn(0, 63, 1), "frosted_ice[age=0]")
+		b.Vanish(e)
 		e, _, _ = b.sulfur("blue_ice", 0.5, 64.8, 0.5)
 		e.Set(b.known.noGravity, true)
 		equal(t, "below one in the air", frozen(e), false)
@@ -2616,14 +2673,170 @@ func TestSulfurCubeFreezes(t *testing.T) {
 		boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 0)
 		equal(t, "sits", b.Seat(e, boat), true)
 		equal(t, "below one in a boat", frozen(e), false)
-		x := &pestMeddler{does: func(e *entity.Entity) bool {
-			b.Vanish(e)
-			return true
-		}}
-		b.env.Listener = x
-		e, _, _ = b.sulfur("blue_ice", 0.5, 64, 0.5)
+		ground.asked, ground.ask = 0, b.Vanish
+		e, _, _ = b.sulfur("blue_ice", 0.5, 64.3, 0.5)
 		frozen(e)
-		equal(t, "questions about one that goes with the first", x.asked, 1)
+		equal(t, "questions about one that goes with the first", ground.asked, 1)
+	}, "sulfur_cube")
+}
+
+// TestSulfurCubesOfDatapacks has archetypes that the official 26.2 and 26.4.1 were asked about.
+func TestSulfurCubesOfDatapacks(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		files := map[string]string{}
+		file := func(name, items, mod, more string) {
+			if mod != "" {
+				mod = `{"attribute":"max_health","id":"` + mod + `","amount":5,"operation":"add_value"}`
+			}
+			files["data/"+strings.Replace(name, ":", sulfurFolder, 1)+".json"] = `{"items":` + items + `,"attribute_modifiers":[` + mod + `],"knockback_modifiers":{"horizontal_power":0.4,"vertical_power":0.1},
+				"sound_settings":{"hit_sound":{"sound_id":"minecraft:entity.sulfur_cube.regular.hit","range":9},"push_sound":"entity.sulfur_cube.regular.push","push_sound_cooldown":1,"push_sound_impulse_threshold":0.1}` + more + `}`
+		}
+		harm := func(amount string, own bool) string {
+			return fmt.Sprintf(`,"contact_damage":{"amount":%s,"damage_type":"minecraft:cactus","attribute_to_source":%t}`, amount, own)
+		}
+		const ground = `{"condition":"entity_properties","type":"entity_properties","entity":"this","predicate":{"flags":{"is_on_ground":true}}}`
+		file("aa:low", `["minecraft:glass","gold_block"]`, "aa:low", harm("1.0", true))
+		file("pk:high", `"minecraft:gold_block"`, "pk:high", harm(`{"type":"minecraft:uniform","min_inclusive":3,"max_exclusive":5}`, false)+`,"explosion":{"causes_fire":true,"fuse":30,"power":2}`)
+		file("pk:tagged", `"#minecraft:wool"`, "pk:tagged", "")
+		file("zz:last", `"gold_block"`, "zz:last", `,"explosion":{"causes_fire":false,"fuse":90,"power":7}`)
+		file("pk:broken", `"bricks"`, "", `,"contact_damage":{"amount":1,"damage_type":"pk:nothing","attribute_to_source":false}`)
+		file("pk:places", `"bookshelf"`, "", `,"location_based_effects":[
+			{"effect":{"type":"attribute","id":"pk:here","attribute":"max_health","amount":{"type":"linear","base":5,"per_level_above_first":100},"operation":"add_value"},"requirements":`+ground+`},
+			{"effect":{"type":"run_function","function":"pk:any"}}, {"effect":{"type":"run_function","function":"pk:ground"},"requirements":`+ground+`}]`)
+		read, dir := b.data.Files, b.data.Dir
+		t.Cleanup(func() { b.data.Files, b.data.Dir = read, dir })
+		b.data.Files = func(path string) ([]byte, bool) {
+			if text, ok := files[path]; ok {
+				return []byte(text), true
+			}
+			return read(path)
+		}
+		b.data.Dir = func(prefix string) []string { return slices.Sorted(maps.Keys(files)) }
+		all, err := b.readSulfurTraits()
+		if err == nil || !strings.Contains(err.Error(), "data/pk/sulfur_cube_archetype/broken.json") {
+			t.Errorf("warns with %v", err)
+		}
+		called := map[key.Key]int{}
+		b.env.Call = func(_ *entity.Entity, name key.Key) { called[name]++ }
+		cube := func(block string, x float64) (*entity.Entity, *Mob, *SulfurCube) {
+			e, m, c := b.sulfur("", x, 64, 0.5)
+			c.all = all
+			b.sulfurSwallows(e, m, b.stack(block, 1))
+			return e, m, c
+		}
+
+		for block, want := range map[string]float64{"glass": 13, "red_wool": 13, "gold_block": 23, "bricks": 8, "dirt": 8} {
+			e, m, x := cube(block, 0.5)
+			near(t, "health with "+block, m.Value(b.known.maxHealth), want)
+			if block == "gold_block" {
+				equal(t, "explosion", [3]any{x.trait.fuse, x.trait.power, x.trait.fire}, [3]any{int32(30), float32(2), true})
+			}
+			b.sulfurSpits(e, m)
+			b.pass(1)
+			near(t, "health after "+block, m.Value(b.known.maxHealth), 8)
+			b.Vanish(e)
+		}
+
+		for block, least := range map[string]float32{"glass": 1, "gold_block": 3} {
+			cow, x := b.put("cow", 0.9, 64, 0.5)
+			e, m, _ := cube(block, 0.5)
+			x.Still, m.Still = true, true
+			b.pass(3)
+			if lost := 10 - x.Health; lost < least || lost >= least+2 || block == "glass" && lost != 1 {
+				t.Errorf("a cow loses %v to %s", lost, block)
+			}
+			equal(t, block+" is who did it", x.attacker == e.ID, true)
+			m.Health, x.Health, x.pause = 0, 10, 0
+			b.pass(3)
+			equal(t, block+" hurts while the cube dies", x.Health <= 10-least, true)
+			b.Vanish(cow)
+			b.Vanish(e)
+		}
+
+		e, m, x := cube("gold_block", 0.5)
+		m.Still, x.Fuse = true, 30
+		b.pass(5)
+		equal(t, "ticks left without a will of its own", x.Fuse, int32(25))
+		m.Health = 0
+		b.pass(5)
+		equal(t, "ticks left while it dies", x.Fuse, int32(20))
+		b.Vanish(e)
+		x.divide(b.Entities, e)
+		equal(t, "parts of one that was about to explode", len(b.of("sulfur_cube")), 0)
+
+		e, m, _ = cube("bookshelf", 1.2)
+		counts := func(about string, all, ground int) {
+			t.Helper()
+			if !b.has("minecraft:frostbite") { // the official servers before 26.4 do not know these effects
+				all, ground = 0, 0
+			}
+			equal(t, about, [2]int{called["pk:any"], called["pk:ground"]}, [2]int{all, ground})
+		}
+		b.pass(3)
+		counts("calls of one that stands", 2, 0)
+		b.SetVelocity(e, geom.Vec3{X: -0.4, Y: -0.08})
+		b.pass(2)
+		counts("calls in the next block", 3, 1)
+		higher := map[bool]float64{true: 13, false: 8}[b.has("minecraft:frostbite")]
+		near(t, "health there", m.Value(b.known.maxHealth), higher)
+		b.SetVelocity(e, geom.Vec3{Y: -0.08})
+		if err := b.Rewrite(e, b.Save(e).PutBool("Silent", true)); err != nil {
+			t.Fatal(err)
+		}
+		m = e.Logic.(*Mob)
+		b.pass(2)
+		counts("calls after a change of the data", 3, 1)
+		near(t, "health after a change of the data", m.Value(b.known.maxHealth), higher)
+		b.equip(e, m, BodyArmor, b.env.Items.With(b.stack("bookshelf", 1), b.data.ID(components, "minecraft:custom_name"), "Novels"))
+		b.pass(1)
+		counts("calls after another block of the same kind", 3, 1)
+		near(t, "health with that", m.Value(b.known.maxHealth), 8) // measured: what it has got goes until somebody asks anew
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 1.2, Y: 64, Z: 0.5}})
+		b.SetVelocity(e, geom.Vec3{Y: -0.08})
+		b.pass(2)
+		counts("calls in the first block", 4, 2)
+		near(t, "health there again", m.Value(b.known.maxHealth), higher)
+		b.sulfurSpits(e, m)
+		b.pass(1)
+		near(t, "health without the block", m.Value(b.known.maxHealth), 8)
+		b.pass(20)
+		counts("calls without the block", 4, 2)
+		b.Vanish(e)
+
+		e, m, _ = cube("bookshelf", 1.2)
+		b.pass(3)
+		b.equip(e, m, BodyArmor, b.stack("dirt", 1))
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+		b.pass(2)
+		counts("calls after it got to the next block with another one", 6, 2)
+		near(t, "health there with another block", m.Value(b.known.maxHealth), 8)
+		b.equip(e, m, BodyArmor, b.stack("bookshelf", 1)) // as commands do it
+		b.pass(1)
+		counts("calls in the first tick with the block again", 7, 3)
+		near(t, "health with the block again", m.Value(b.known.maxHealth), higher)
+		b.equip(e, m, BodyArmor, b.stack("dirt", 1))
+		b.pass(1)
+		near(t, "health without it", m.Value(b.known.maxHealth), 8)
+		b.equip(e, m, BodyArmor, b.stack("bookshelf", 1))
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 1.2, Y: 64, Z: 0.5}})
+		b.pass(1)
+		counts("calls for the block and the place at once", 9, 5)
+		near(t, "health after both at once", m.Value(b.known.maxHealth), higher)
+		b.Vanish(e)
+
+		clear(called)
+		b.env.Call = func(e *entity.Entity, name key.Key) {
+			called[name]++
+			if err := b.Rewrite(e, b.Save(e).Put("equipment", nbt.NewCompound().Put("body", b.env.Items.Encode(b.stack("dirt", 1))))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e, _, _ = cube("bookshelf", 1.2)
+		b.pass(3)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+		b.pass(3)
+		counts("calls of a block that the first one replaces", 1, 0)
+		near(t, "health with what the function gave it", e.Logic.(*Mob).Value(b.known.maxHealth), 8)
 	}, "sulfur_cube")
 }
 

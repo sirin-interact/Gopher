@@ -275,6 +275,7 @@ public final class Events {
             case 528 -> new StriderShivers(in);
             case 534 -> new MobHops(in);
             case 535 -> new CreeperLit(in);
+            case 538 -> new FuseLit(in);
             case 536 -> new TrapSprings(in);
             case 537 -> new GolemVisits(in);
             case 540 -> new MobPath(in);
@@ -3777,6 +3778,7 @@ public final class Events {
         private final int p;
         private final Pos bed;
         private final int result;
+        private final boolean light;
         private int use;
 
         PlayerBedEnter(In in) {
@@ -3784,6 +3786,7 @@ public final class Events {
             this.p = in.i32();
             this.bed = in.pos();
             this.result = in.u8();
+            this.light = in.bool();
             this.use = in.u8();
         }
 
@@ -3797,6 +3800,10 @@ public final class Events {
 
         public int result() {
             return this.result;
+        }
+
+        public boolean light() {
+            return this.light;
         }
 
         public int use() {
@@ -10617,6 +10624,7 @@ public final class Events {
         private final int p;
         private final Pos bed;
         private final int result;
+        private final boolean light;
         private boolean explodes;
         private byte[] note;
 
@@ -10625,6 +10633,7 @@ public final class Events {
             this.p = in.i32();
             this.bed = in.pos();
             this.result = in.u8();
+            this.light = in.bool();
             this.explodes = in.bool();
             this.note = in.opt(In::bytes);
         }
@@ -10639,6 +10648,10 @@ public final class Events {
 
         public int result() {
             return this.result;
+        }
+
+        public boolean light() {
+            return this.light;
         }
 
         public boolean explodes() {
@@ -12078,6 +12091,38 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.bool(this.lit);
+            }
+        }
+    }
+
+    public static final class FuseLit extends Event {
+        public static final int NUMBER = 538;
+        private final int id;
+        private int fuse;
+
+        FuseLit(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.fuse = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int fuse() {
+            return this.fuse;
+        }
+
+        public void fuse(int v) {
+            this.fuse = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.fuse);
             }
         }
     }

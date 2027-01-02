@@ -90,6 +90,33 @@ func TestWays(t *testing.T) {
 	}
 }
 
+// TestSinking has the ways of an iron golem and a zombie on Paper through water that is two blocks deep, on stone and above a cave.
+func TestSinking(t *testing.T) {
+	for _, who := range []path.Walker{path.Walks(1.4, 2.7), path.Walks(0.6, 1.95)} {
+		for _, below := range []string{"stone", "air"} {
+			for _, swims := range []bool{true, false} {
+				s := newScene()
+				s.Fill(-20, 60, -20, 20, 62, 20, "stone")
+				s.Fill(2, 62, -20, 8, 63, 20, "water")
+				s.Fill(2, 61, -20, 8, 61, 20, below)
+				deep, want := at(5, 62, 0), int32(62)
+				if who.Swims = swims; swims {
+					deep, want = at(5, 63, 0), 63
+				}
+				way, found := s.finder.Find(nil, &who, at(0, 64, 0), deep, 0, 60, 4000)
+				if !found || len(way) != 5 || way[3].Y != want || way[4].Y != want {
+					t.Errorf("one that swims %v, above %s: found %v %v", swims, below, found, way)
+				}
+				for from, to := range map[geom.BlockPos]geom.BlockPos{at(5, 63, 0): at(5, 62, 0), at(5, 62, 0): at(5, 62, 0), at(0, 64, 0): at(0, 64, 0)} {
+					if bed := s.finder.Bed(from); bed != to {
+						t.Errorf("below %v is %v", from, bed)
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestPowderSnow: most walk onto powder snow as onto any ground, but nobody climbs it, and some stay away.
 func TestPowderSnow(t *testing.T) {
 	who := path.Walks(0.6, 1.95)
