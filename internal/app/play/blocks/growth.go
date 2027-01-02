@@ -269,28 +269,25 @@ func (l *level) after(changes []Change, p pos) state {
 	return l.get(p)
 }
 
-// tallerBamboo adds to some changes those that let bamboo grow by one block from its top p, from the ground up.
+// tallerBamboo adds to some changes those that let bamboo grow by one block from its top p. Paper 26.4.1 names them to plugins in this order, and the
+// order shows: the new block makes all below it thick, and then those further down are written as they were before. So bamboo is thick from its
+// fourth block on, and all of it when it has six.
 func (l *level) tallerBamboo(changes []Change, p pos, s state, height int32) []Change {
 	t := l.b.table
 	put := func(at pos, s state) {
-		i, taken := slices.BinarySearchFunc(changes, at.Y, func(c Change, y int32) int { return int(c.Pos.Y - y) })
-		if !taken {
-			changes = slices.Insert(changes, i, Change{Pos: at})
+		if i := slices.IndexFunc(changes, func(c Change) bool { return c.Pos == at }); i >= 0 {
+			changes[i].State = s
+		} else {
+			changes = append(changes, Change{Pos: at, State: s})
 		}
-		changes[i].State = s
 	}
 	under := block.Next(p, geom.Down)
 	below, lower := l.after(changes, under), l.after(changes, block.Next(under, geom.Down))
 	leaf := block.BambooBare
 	if height >= 1 {
+		leaf = block.BambooLarge
 		if l.kind(below) != l.kind(s) || t.Get(below, block.Leaves) == block.BambooBare {
 			leaf = block.BambooSmall
-		} else {
-			leaf = block.BambooLarge
-			if l.kind(lower) == l.kind(s) {
-				put(under, t.With(below, block.Leaves, block.BambooSmall))
-				put(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare))
-			}
 		}
 	}
 	thick := t.Get(s, block.Age)
@@ -302,6 +299,10 @@ func (l *level) tallerBamboo(changes []Change, p pos, s state, height int32) []C
 		stage = doneGrowing
 	}
 	put(block.Next(p, geom.Up), t.With(t.With(t.With(t.Default(t.Block(s)), block.Age, thick), block.Leaves, leaf), block.Stage, stage))
+	if leaf == block.BambooLarge && l.kind(lower) == l.kind(s) {
+		put(under, t.With(below, block.Leaves, block.BambooSmall))
+		put(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare))
+	}
 	return changes
 }
 
