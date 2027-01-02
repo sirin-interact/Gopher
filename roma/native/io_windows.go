@@ -711,7 +711,7 @@ func registerFileSystem(m *vm.VM) {
 			var wt windows.Filetime
 			err = winCall(t, func() error {
 				e := windows.GetFileTime(h, nil, nil, &wt)
-				winCall(t, func() error { return windows.CloseHandle(h) })
+				windows.CloseHandle(h)
 				return e
 			})
 			if err != nil {
@@ -809,18 +809,15 @@ func registerFileSystem(m *vm.VM) {
 			return vm.Bool(winCall(t, func() error { return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING) }) == nil)
 		},
 		"java/io/WinNTFileSystem.setLastModifiedTime0(Ljava/io/File;J)Z": func(t *vm.Thread, a vm.Args) uint64 {
-			h, err := openQuery(t, pathOf(t, a.Ref(1)))
+			h, err := create(t, pathOf(t, a.Ref(1)), windows.FILE_WRITE_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS)
 			if err != nil {
 				return 0
 			}
+			defer windows.CloseHandle(h)
 			ft := millisToFiletime(a.Long(2))
-			err = winCall(t, func() error {
-				e := windows.SetFileTime(h, nil, nil, &ft)
-				winCall(t, func() error { return windows.CloseHandle(h) })
-				return e
-			})
-			return vm.Bool(err == nil)
+			return vm.Bool(winCall(t, func() error { return windows.SetFileTime(h, nil, nil, &ft) }) == nil)
 		},
+
 		"java/io/WinNTFileSystem.setPermission0(Ljava/io/File;IZZ)Z": func(t *vm.Thread, a vm.Args) uint64 {
 			// The system knows the read-only attribute only, so the write permission is it.
 			w, err := sysPath(pathOf(t, a.Ref(1)))
@@ -1146,7 +1143,18 @@ func registerDispatch(m *vm.VM) {
 			return vm.Long(int64(mapped))
 		},
 		d + "allocationGranularity0()J": func(*vm.Thread, vm.Args) uint64 { return vm.Long(int64(allocationGranularity())) },
-		d + "maxDirectTransferSize0()I": func(*vm.Thread, vm.Args) uint64 { return vm.Int(1<<31 - 1) },
+		"sun/nio/ch/FileKey.init(Ljava/io/FileDescriptor;[I)V": func(t *vm.Thread, a vm.Args) uint64 {
+			h := rawHandle(t, a.Ref(0))
+			var i windows.ByHandleFileInformation
+			if err := winCall(t, func() error { return windows.GetFileInformationByHandle(h, &i) }); err != nil {
+				return failed(t, err)
+			}
+			copy(t.VM.Ints(a.Ref(1)), []int32{int32(i.VolumeSerialNumber), int32(i.FileIndexHigh), int32(i.FileIndexLow)})
+			return 0
+		},
+		// There is no window of ours, so programs are headless unless they say otherwise.
+		"sun/awt/PlatformGraphicsInfo.hasDisplays0()Z": func(*vm.Thread, vm.Args) uint64 { return 0 },
+		d + "maxDirectTransferSize0()I":                func(*vm.Thread, vm.Args) uint64 { return vm.Int(1<<31 - 1) },
 		d + "pread0(Ljava/io/FileDescriptor;JIJ)I": func(t *vm.Thread, a vm.Args) uint64 {
 			b := memory(t, 0, a.Long(1), int64(a.Int(3)))
 			n, err := readAt(t, rawHandle(t, a.Ref(0)), a.Long(4), b)

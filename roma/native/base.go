@@ -114,7 +114,7 @@ func registerBase(m *vm.VM) {
 		"java/lang/ProcessEnvironment.environ()[[B":                                                   environ,
 		"jdk/internal/jimage/NativeImageBuffer.getNativeMap(Ljava/lang/String;)Ljava/nio/ByteBuffer;": zero, // the library maps the file itself then
 		"java/util/TimeZone.getSystemTimeZoneID(Ljava/lang/String;)Ljava/lang/String;": func(t *vm.Thread, _ vm.Args) uint64 {
-			if z := zone(); z != "" {
+			if z := zone(t.VM.Options.JavaHome); z != "" {
 				return uint64(t.NewString(z))
 			}
 			return 0
@@ -337,24 +337,6 @@ func environ(t *vm.Thread, _ vm.Args) uint64 {
 		t.VM.SetElem(r, i, b)
 	}
 	return uint64(r)
-}
-
-// zone is the name of the time zone of the system, such as Europe/Berlin.
-func zone() string {
-	if z := strings.TrimPrefix(os.Getenv("TZ"), ":"); z != "" {
-		return z
-	}
-	if b, err := os.ReadFile("/etc/timezone"); err == nil {
-		if z := strings.TrimSpace(string(b)); z != "" {
-			return z
-		}
-	}
-	if p, err := os.Readlink("/etc/localtime"); err == nil {
-		if _, z, ok := strings.Cut(p, "zoneinfo/"); ok {
-			return z
-		}
-	}
-	return ""
 }
 
 func libraryName(name string) string {

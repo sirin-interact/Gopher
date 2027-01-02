@@ -40,3 +40,21 @@ func systemProperties(l map[int]string) (lang, country string) {
 	}
 	return lang, country
 }
+
+// zone is the name of the time zone of the system, such as Europe/Berlin.
+func zone(string) string {
+	if z := strings.TrimPrefix(os.Getenv("TZ"), ":"); z != "" {
+		return z
+	}
+	if b, err := os.ReadFile("/etc/timezone"); err == nil {
+		if z := strings.TrimSpace(string(b)); z != "" {
+			return z
+		}
+	}
+	if p, err := os.Readlink("/etc/localtime"); err == nil {
+		if _, z, ok := strings.Cut(p, "zoneinfo/"); ok {
+			return z
+		}
+	}
+	return ""
+}

@@ -87,3 +87,30 @@ func edition(v *windows.OsVersionInfoEx) string {
 	}
 	return "Windows Server 2016"
 }
+
+// zone is the name of the time zone of the system, such as Europe/Berlin. The library has a table with the names that Windows uses.
+func zone(home string) string {
+	if z := os.Getenv("TZ"); z != "" {
+		return z
+	}
+	var d struct {
+		bias                     int32
+		standard, daylight       [84]byte
+		key                      [128]uint16
+		daylightDisabled, unused uint8
+	}
+	kernel32.NewProc("GetDynamicTimeZoneInformation").Call(uintptr(unsafe.Pointer(&d)))
+	key := windows.UTF16ToString(d.key[:])
+	b, err := os.ReadFile(filepath.Join(home, "lib", "tzmappings"))
+	if key == "" || err != nil {
+		return ""
+	}
+	found := ""
+	_, country := systemProperties(map[int]string{})
+	for _, l := range strings.Split(string(b), "\n") {
+		if p := strings.Split(strings.TrimSpace(l), ":"); len(p) >= 3 && p[0] == key && (p[1] == country || p[1] == "001" && found == "") {
+			found = p[2]
+		}
+	}
+	return found
+}
