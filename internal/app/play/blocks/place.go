@@ -21,6 +21,7 @@ type placing struct {
 	stack     item.Stack
 	replacing bool // the clicked block itself gives way
 	sneaking  bool
+	extends   bool        // the scaffolding that was clicked, which also goes on where it has to fall
 	inside    blockEntity // of the new block with what its item brings, or nil
 	climbs    state       // the upper part that a moss carpet is going to get, or air
 }
@@ -64,7 +65,7 @@ func (l *level) fitting(c *placing, id registry.ID) (state, bool) {
 			return block.Air, false
 		}
 	}
-	if fit := l.kind(s); fit.stands != nil && !fit.stands(l, c.at, s) {
+	if fit := l.kind(s); fit.stands != nil && !c.extends && !fit.stands(l, c.at, s) {
 		return s, false
 	}
 	return s, true

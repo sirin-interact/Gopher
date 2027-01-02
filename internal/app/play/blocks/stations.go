@@ -719,7 +719,7 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 func feedRooted(l *level, p pos, _ state, by Player) bool {
 	down := block.Next(p, geom.Down)
 	roots, ok := l.b.table.Find("minecraft:hanging_roots")
-	return ok && l.air(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
+	return ok && l.air(down) && l.reachable(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
 }
 
 // rolled returns what a loot table gives for a block that stays.
