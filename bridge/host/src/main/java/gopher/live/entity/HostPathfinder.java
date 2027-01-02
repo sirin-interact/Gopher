@@ -124,8 +124,8 @@ public abstract class HostPathfinder implements Pathfinder {
         return mob.did("walk", to(target.getLocation(), BESIDE).with("pace", speed));
     }
 
-    private boolean may(String where) {
-        return mob.field(PASSAGE) instanceof Compound passage && passage.flag(where, false);
+    private boolean may(String where, boolean usually) {
+        return mob.field(PASSAGE) instanceof Compound passage ? passage.flag(where, usually) : usually;
     }
 
     private void let(String where, boolean may) {
@@ -133,7 +133,7 @@ public abstract class HostPathfinder implements Pathfinder {
     }
 
     public boolean canOpenDoors() {
-        return may(CLOSED);
+        return may(CLOSED, false);
     }
 
     public void setCanOpenDoors(boolean may) {
@@ -141,7 +141,7 @@ public abstract class HostPathfinder implements Pathfinder {
     }
 
     public boolean canPassDoors() {
-        return may(OPEN);
+        return may(OPEN, true);
     }
 
     public void setCanPassDoors(boolean may) {
@@ -149,7 +149,7 @@ public abstract class HostPathfinder implements Pathfinder {
     }
 
     public boolean canFloat() {
-        return may(FLOATS);
+        return may(FLOATS, true);
     }
 
     public void setCanFloat(boolean may) {
