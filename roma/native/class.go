@@ -304,7 +304,7 @@ func registerClass(m *vm.VM) {
 
 // builtin are the libraries of the JDK itself. Their native methods are in this package.
 var builtin = map[string]bool{"java": true, "nio": true, "net": true, "zip": true, "verify": true, "jimage": true, "management": true, "management_ext": true,
-	"extnet": true, "prefs": true, "instrument": true, "jaas": true, "syslookup": true, "rmi": true}
+	"extnet": true, "prefs": true, "instrument": true, "jaas": true, "syslookup": true, "rmi": true, "awt": true, "awt_headless": true, "java2d": true, "javajpeg": true, "lcms": true, "mlib_image": true}
 
 func inner(k *vm.Class) *classfile.Inner {
 	if k.File != nil {

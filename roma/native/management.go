@@ -47,6 +47,11 @@ func registerManagement(m *vm.VM) {
 					t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 0)
 				}
 			}
+			for _, n := range []string{"objectMonitorUsageSupport", "synchronizerUsageSupport"} { // dumps have no locks, but come
+				if f := c.FindField(n, "Z"); f != nil {
+					t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 1)
+				}
+			}
 			return 0
 		},
 		"getVmArguments0()[Ljava/lang/String;": func(t *vm.Thread, _ vm.Args) uint64 { return uint64(newStrings(t, t.VM.Options.Arguments)) },

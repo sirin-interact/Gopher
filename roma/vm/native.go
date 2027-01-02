@@ -1,5 +1,7 @@
 package vm
 
+import "strings"
+
 // Register names a function for a native method, such as java/lang/Object.hashCode()I. All have to be there before Java code runs.
 func (vm *VM) Register(name string, f Native) {
 	vm.natives[name] = f
@@ -23,7 +25,7 @@ func (t *Thread) bind(m *Method) *Native {
 	}
 	f := t.VM.natives[m.Class.Name+"."+m.Name+m.Desc]
 	if f == nil {
-		if (m.Name != "registerNatives" && m.Name != "initIDs" && m.Name != "initNative") || m.Desc != "()V" {
+		if !strings.HasSuffix(m.Desc, ")V") || m.Name != "registerNatives" && m.Name != "registerNativeLoops" && m.Name != "initNative" && !(strings.HasPrefix(m.Name, "init") && strings.HasSuffix(m.Name, "IDs")) {
 			t.Throw("java/lang/UnsatisfiedLinkError", "'"+m.signature(true)+"'")
 			return nil
 		}
