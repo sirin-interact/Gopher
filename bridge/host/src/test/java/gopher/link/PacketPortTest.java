@@ -1,6 +1,7 @@
 package gopher.link;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.gen.In;
@@ -13,6 +14,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -60,6 +63,69 @@ class PacketPortTest {
             assertTrue(read > 1 && read < 256);
             assertEquals(1, port.receive((method, id, body, more) -> {}, 256));
             assertEquals(port.sent(), port.received());
+        } finally {
+            for (Doorbell bell : bells) {
+                bell.close();
+            }
+        }
+    }
+
+    @Test
+    void aBlockedProducerCannotHoldUpAnotherLane() throws Exception {
+        Region region = TestRegion.create();
+        Doorbell[] a = FakeCore.pair();
+        Doorbell[] b = FakeCore.pair();
+        int first = Layout.PACKET_CHANNEL;
+        int last = first + Layout.THREADS - 1;
+        try {
+            PacketPort slow = new PacketPort(region, a[0], first);
+            PacketPort other = new PacketPort(region, b[0], last);
+            FakeCore.Side one = new FakeCore.Side(region, first, a[1]);
+            FakeCore.Side two = new FakeCore.Side(region, last, b[1]);
+            Ring waiting = region.ring(first, true);
+            FutureTask<Void> blocked = new FutureTask<>(() -> {
+                slow.send(Layout.PACKET_OUT, 0, ByteBuffer.allocate(160_000));
+                return null;
+            });
+            Thread.ofPlatform().daemon().start(blocked);
+            while (!waiting.hasRecord() && !blocked.isDone()) {
+                Thread.sleep(1);
+            }
+            assertFalse(blocked.isDone());
+            other.send(Layout.PACKET_MARK, -1, ByteBuffer.wrap(new byte[] {37}));
+            assertEquals(37, two.read().u8());
+            assertEquals(-1, two.id);
+            assertEquals(Layout.PACKET_MARK, two.method);
+            assertFalse(blocked.isDone());
+            assertEquals(160_000, one.read().remaining());
+            blocked.get(5, TimeUnit.SECONDS);
+        } finally {
+            for (Doorbell bell : List.of(a[0], a[1], b[0], b[1])) {
+                bell.close();
+            }
+        }
+    }
+
+    @Test
+    void versionsAndTaskCountsAreSharedAcrossLanes() throws Exception {
+        Region region = TestRegion.create();
+        Doorbell[] bells = FakeCore.pair();
+        try {
+            PacketPort first = new PacketPort(region, bells[0], Layout.PACKET_CHANNEL);
+            PacketPort last = new PacketPort(region, bells[1], Layout.PACKET_CHANNEL + Layout.THREADS - 1);
+            first.invalidate(-1);
+            assertEquals(1, last.pipeline(-1));
+            assertEquals(1, last.pipeline(Layout.PLAYER_SLOTS - 1));
+            assertEquals(0, last.pipeline(1));
+            last.invalidateAll();
+            assertEquals(1, first.epoch());
+            last.tasks(7, 1);
+            last.tasks(7, 1);
+            last.tasks(7, -1);
+            long place = Layout.OFF_THREADS + 7L * Layout.THREAD_STRIDE + Layout.THREAD_TASKS;
+            assertEquals(1, (int) Region.INTS.getVolatile(region.memory, place));
+            last.tasks(7, -1);
+            assertEquals(0, (int) Region.INTS.getVolatile(region.memory, place));
         } finally {
             for (Doorbell bell : bells) {
                 bell.close();

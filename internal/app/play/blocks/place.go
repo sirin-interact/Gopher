@@ -22,6 +22,7 @@ type placing struct {
 	replacing bool // the clicked block itself gives way
 	sneaking  bool
 	inside    blockEntity // of the new block with what its item brings, or nil
+	climbs    state       // the upper part that a moss carpet is going to get, or air
 }
 
 // nearest returns the direction the player looks at most.

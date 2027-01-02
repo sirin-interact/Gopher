@@ -22,7 +22,7 @@ type way uint8
 
 const (
 	direct   way = iota
-	diverted     // plugins see everything
+	diverted     // plugins see everything until they publish PLAY subscriptions
 )
 
 const (
@@ -67,24 +67,31 @@ type Conn struct {
 	socket  socket
 	frames  *frame.Reader
 
-	mu         sync.Mutex // guards the rest
-	way        way
-	legacy     bool
-	threshold  int  // of the frames between the server and here
-	plain      bool // client framing differs from the server
-	references bool // the host understands chunk definitions
-	grant      [12]byte
-	split      frame.Splitter // cuts what the server writes
-	marks      []mark         // on their way through the plugins
-	unmarked   int            // bytes for the plugins since the last mark
-	note       [markSize]byte
-	ended      error // why nothing comes from the client any more
-	admitted   []byte
-	begun      bool
-	speaks     int32
-	left       bool // the plugins know or were told that the connection is over
-	kept       bool // the plugins must not hear that now
-	leaves     bool // but have to afterwards
+	mu                sync.Mutex // guards the rest
+	way               way
+	legacy            bool
+	threshold         int  // of the frames between the server and here
+	plain             bool // client framing differs from the server
+	references        bool // the host understands chunk definitions
+	tickets           bool // the host understands compressed frame offers
+	sequence          uint32
+	grant             [12]byte
+	split             frame.Splitter // cuts what the server writes
+	interest          *interest
+	bundle, switching bool
+	held              int    // direct bytes waiting for earlier plugin output
+	marks             []mark // on their way through the plugins
+	unmarked          int    // bytes for the plugins since the last mark
+	note              [markSize]byte
+	serial            uint32 // most recently issued mark; only the head may be acknowledged
+	shownOut          uint32 // the mark behind what plugins got last for the client
+	ended             error  // why nothing comes from the client any more
+	admitted          []byte
+	begun             bool
+	speaks            int32
+	left              bool // the plugins know or were told that the connection is over
+	kept              bool // the plugins must not hear that now
+	leaves            bool // but have to afterwards
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -109,6 +116,7 @@ func (c *Conn) start() {
 func (c *Conn) answer(flags byte) {
 	c.once.Do(func() {
 		c.references = flags&ring.AnswerChunks != 0
+		c.tickets = flags&ring.AnswerFrames != 0
 		if flags&ring.AnswerDivert != 0 {
 			c.way = diverted
 		}
@@ -146,6 +154,8 @@ func (c *Conn) straighten() {
 
 func (c *Conn) straight() {
 	c.way = direct
+	c.interest = nil
+	c.unmarked = 0
 	for _, m := range c.marks {
 		c.apply(m)
 	}
@@ -267,11 +277,14 @@ func (c *Conn) arrive(packet []byte, last bool) error {
 		c.begun = true
 		c.speaks, _ = announced(packet)
 	}
-	if c.show(ring.PacketIn, packet, reserved) {
+	if c.bypassIn(packet) {
+		countBypass(true, false)
+	} else if c.show(ring.PacketIn, packet, reserved) {
 		if c.inject == nil && last {
 			c.in.expect(1)
 			c.mark(mark{kind: packetPassed})
 		}
+		c.pursue()
 		c.mu.Unlock()
 		return nil
 	}
@@ -292,6 +305,9 @@ func (c *Conn) show(method uint16, packet []byte, counted int) bool {
 		c.straight()
 		return false
 	}
+	if method == ring.PacketOut {
+		c.shownOut = c.serial + 1
+	}
 	if c.unmarked += len(packet) + packetCost; c.unmarked >= markEvery {
 		c.hub.flow.add(c, c.unmarked-counted)
 		c.mark(mark{kind: bytesPassed, value: int32(c.unmarked)})
@@ -303,13 +319,17 @@ func (c *Conn) show(method uint16, packet []byte, counted int) bool {
 // deliver frames a packet for the server, which accepts one without compression whatever its size.
 func (c *Conn) deliver(patient bool, packet []byte, threshold int) error {
 	return c.in.put(patient, func(to []byte) ([]byte, error) {
-		if threshold < 0 {
-			to = wire.AppendVarInt(to, int32(len(packet)))
-		} else {
-			to = append(wire.AppendVarInt(to, int32(len(packet)+1)), 0)
-		}
-		return append(to, packet...), nil
+		return appendInput(to, packet, threshold), nil
 	})
+}
+
+func appendInput(to, packet []byte, threshold int) []byte {
+	if threshold < 0 {
+		to = wire.AppendVarInt(to, int32(len(packet)))
+	} else {
+		to = append(wire.AppendVarInt(to, int32(len(packet)+1)), 0)
+	}
+	return append(to, packet...)
 }
 
 func (c *Conn) toServer(packet []byte) {
@@ -352,17 +372,67 @@ func (c *Conn) Queue(frames []byte) error {
 }
 
 func (c *Conn) queuePackets(frames []byte) error {
+	// Keep a contiguous run of bypassed frames together, including their
+	// original length prefixes and compression headers.
+	run := frames
 	for len(frames) > 0 {
-		packet, rest, err := c.split.Next(frames, c.threshold)
+		body, rest, err := frame.Cut(frames)
+		var original, packet []byte
+		compressed := err == nil && c.threshold >= 0 && body[0] != 0
+		if err == nil {
+			original = frames[:len(frames)-len(rest)]
+			packet, err = c.forHost(original, body, compressed)
+			if err == nil && packet == nil {
+				frames = rest
+				continue
+			}
+		}
+		if len(run) > len(frames) {
+			c.bypassFrames(run[:len(run)-len(frames)])
+		}
 		if err != nil {
 			return err
+		}
+		frames, run = rest, rest
+		if compressed && c.offerFrame(original, packet) {
+			continue
 		}
 		if !c.show(ring.PacketOut, packet, 0) {
 			c.out.add(plainPacket, packet)
 		}
-		frames = rest
 	}
+	if len(run) > 0 {
+		c.bypassFrames(run)
+	}
+	c.pursue()
 	return nil
+}
+
+// forHost returns nil for a frame that can travel unchanged. Each ID
+// advances the bundle state exactly once, including an index hit that
+// still needs to be decoded for a listener.
+func (c *Conn) forHost(original, body []byte, compressed bool) ([]byte, error) {
+	id := int32(-1)
+	if compressed && c.interest != nil {
+		id = c.hub.index.Lookup(original, c.threshold)
+	}
+	var packet []byte
+	if id < 0 {
+		var err error
+		packet, err = c.split.Decode(body, c.threshold)
+		if err != nil {
+			return nil, err
+		}
+		id = frame.PacketID(packet)
+	}
+	if c.bypassOut(id) {
+		countBypass(false, packet == nil)
+		return nil, nil
+	}
+	if packet == nil {
+		return c.split.Decode(body, c.threshold)
+	}
+	return packet, nil
 }
 
 // Eager reports whether frames should be queued at once, so that plugins see them before what happens next.
@@ -462,8 +532,9 @@ type mark struct {
 	kind   recordKind
 	value  int32
 	ticket uint64 // until this mark the host may echo this frame
-	chunk  *buf.Frame
+	frame  *buf.Frame
 	done   *atomic.Bool // of a trail
+	out    []byte       // bypassed packets, after everything before this mark
 }
 
 func (c *Conn) apply(m mark) {
@@ -471,8 +542,8 @@ func (c *Conn) apply(m mark) {
 	case packetPassed:
 		c.in.expect(-1)
 	case bytesPassed:
-		if m.chunk != nil {
-			c.hub.chunks.release(m.chunk, int(m.value))
+		if m.frame != nil {
+			c.hub.chunks.release(m.frame, int(m.value))
 		}
 		c.hub.flow.add(c, -int(m.value))
 	case inputEnd:
@@ -482,6 +553,7 @@ func (c *Conn) apply(m mark) {
 	default:
 		c.out.add(m.kind, binary.LittleEndian.AppendUint32(nil, uint32(m.value)))
 	}
+	c.releaseHeld(m)
 }
 
 func (c *Conn) follow(m mark) {
@@ -498,17 +570,25 @@ func (c *Conn) mark(m mark) {
 	}
 	c.marks = append(c.marks, m)
 	c.note[0] = byte(m.kind)
-	binary.LittleEndian.PutUint32(c.note[1:], uint32(m.value))
+	c.serial++
+	if m.frame != nil {
+		c.shownOut = c.serial
+	}
+	binary.LittleEndian.PutUint32(c.note[1:], c.serial)
 	if !c.hub.tell(ring.PacketMark, c.id, c.note[:]) {
 		c.straight()
 	}
 }
 
-func (c *Conn) passed(body []byte) {
+func (c *Conn) passed(body []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.marks) == 0 {
-		return
+		return nil // detach can settle a final reply
+	}
+	next := c.serial - uint32(len(c.marks)) + 1
+	if recordKind(body[0]) != c.marks[0].kind || binary.LittleEndian.Uint32(body[1:]) != next {
+		return errors.New("rawpipe: out-of-order packet mark")
 	}
 	c.apply(c.marks[0])
 	c.marks[0] = mark{}
@@ -517,6 +597,8 @@ func (c *Conn) passed(body []byte) {
 	} else {
 		c.marks = c.marks[1:]
 	}
+	c.pursue()
+	return nil
 }
 
 // Retire ends the connection for the plugins behind everything so far, and waits a little until their handlers are gone. On a real

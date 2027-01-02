@@ -66,8 +66,13 @@ func TestBlocks(t *testing.T) {
 		if v, err := core.BlockView(0, p); err != nil || v.S != stone || v.Data.(*nbt.Compound).Len() != 1 {
 			t.Errorf("view: %+v, %v", v, err)
 		}
-		if err := core.BlockSetEntity(0, p, nbt.NewCompound()); err != nil {
-			t.Error(err)
+		writer := entity.UUID{1}
+		r.blocks.Lend(nil, p, writer)
+		if v, _ := core.BlockView(0, p); !nbt.Equal(v.Data, r.blocks.saved[p].Clone().Put("allowed_editor", writer.String())) || r.blocks.saved[p].Has("allowed_editor") {
+			t.Errorf("who may write on a sign: %v", v.Data)
+		}
+		if err := core.BlockSetEntity(0, p, nbt.NewCompound()); err != nil || r.blocks.writers[p] != (entity.UUID{}) {
+			t.Errorf("%v, %v may still write", err, r.blocks.writers[p])
 		}
 		r.wantErr("data without a block entity", core.BlockSetEntity(0, geom.BlockPos{X: 1, Y: 1, Z: 1}, nbt.NewCompound()), ErrState)
 		if drops, err := core.BlockDrops(0, p, item.Stack{}, true, nobody); len(drops) != 1 || err != nil {

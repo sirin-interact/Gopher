@@ -1,13 +1,11 @@
 package gopher.live.event;
 
 import gopher.gen.Events;
-import io.papermc.paper.event.entity.EntityIgniteEvent;
 import io.papermc.paper.event.entity.EntityLungeEvent;
 import io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 
-/** Events about mobs, spears and fuses that older versions do not have. */
+/** Events about mobs and spears that older versions do not have. */
 final class NewerMobEvents {
     private NewerMobEvents() {}
 
@@ -17,17 +15,6 @@ final class NewerMobEvents {
 
     static void ageLocks(EventBridge bridge) {
         bridge.on(Events.AgeLock.NUMBER, NewerMobEvents::locked, PlayerToggleEntityAgeLockEvent.class);
-    }
-
-    static void fuses(EventBridge bridge) {
-        bridge.on(Events.FuseLit.NUMBER, NewerMobEvents::lit, EntityIgniteEvent.class);
-    }
-
-    private static void lit(Events.FuseLit e) {
-        EntityIgniteEvent event = new EntityIgniteEvent(Wire.entity(e.id(), Entity.class), e.fuse());
-        if (EventBridge.call(e, event) && event.getFuseTime() != e.fuse()) {
-            e.fuse(event.getFuseTime());
-        }
     }
 
     private static void lunged(Events.Lunge e) {

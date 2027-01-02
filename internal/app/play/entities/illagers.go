@@ -7,7 +7,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -37,7 +36,6 @@ const (
 
 // illagerKit is what the start finds out for all illagers.
 type illagerKit struct {
-	pierce  registry.ID
 	victims []registry.ID // of a vindicator that rages
 	banner  item.Stack    // of a captain
 	plants  []uint8       // by block, what a ravager breaks
@@ -57,7 +55,6 @@ func (x *illagerKit) learn(s *Entities) {
 		return k.Is("Mob") && k.Class != "Ghast" || k.Class == "Mannequin"
 	})
 	x.plants, x.banner = ravagerPlants(s), s.OminousBanner()
-	x.pierce = s.data.ID(enchant.Registry, "minecraft:piercing")
 	s.smith.learn(s)
 }
 
@@ -66,7 +63,7 @@ func forge(s *Entities, st item.Stack, harsh float32) item.Stack {
 	if s.rand.Float32() >= illagerMagic*harsh {
 		return st
 	}
-	return s.imbue(st, harsh)
+	return s.imbue(ofMonster, st, harsh)
 }
 
 // illagerSpecies is what those have in common who have crossed arms.
