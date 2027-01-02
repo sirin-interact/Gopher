@@ -2394,6 +2394,7 @@ func TestSoundsOfSulfurCubes(t *testing.T) {
 			if got := one(c.sound); latest {
 				between(c.sound, got, 1, 0.8, 1.2)
 				equal(t, "source of "+c.sound, got.Source, map[string]uint8{"flint_and_steel": sourcePlayers, "fire_charge": sourceBlocks}[c.item])
+				equal(t, "place of "+c.sound, got.At, geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5})
 			} else {
 				equal(t, c.sound+" before 26.4", got == nil, true)
 			}

@@ -1149,6 +1149,8 @@ event 528 StriderShivers main cancel E2 { id entity; on bool; }
 event 534 MobHops main cancel E2 { id entity; }
 // A player lights a creeper.
 event 535 CreeperLit main cancel E2 { id entity; mut lit bool; }
+// The TNT on a minecart or in a sulfur cube is about to burn for so many ticks.
+event 538 FuseLit main cancel E2 { id entity; mut fuse i32; }
 // A skeleton horse brings lightning and skeletons, because these players are close.
 event 536 TrapSprings main cancel E2 { id entity; near list<player>; }
 // A copper golem is about to open a chest.

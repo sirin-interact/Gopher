@@ -128,6 +128,7 @@ final class EventChecks {
             Map.entry("HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent"),
             Map.entry("PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent"),
             Map.entry("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent"),
+            Map.entry("FuseLit", "io.papermc.paper.event.entity.EntityIgniteEvent"),
             Map.entry("AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent"),
             Map.entry("BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent"),
             Map.entry("AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent"),

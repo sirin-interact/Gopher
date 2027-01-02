@@ -12,6 +12,7 @@ import org.bukkit.plugin.Plugin;
 final class Fuses {
     private static final String EVENT = "io.papermc.paper.event.entity.EntityIgniteEvent";
     private static final int LONG = 300;
+    private static boolean own;
 
     private Fuses() {}
 
@@ -23,8 +24,8 @@ final class Fuses {
         }
     }
 
-    /** Burns because a plugin wants it. */
-    static void creeper(Plugin plugin) {
+    /** They burn because a plugin wants it. */
+    static void light(Plugin plugin) {
         Location there = Bukkit.getOnlinePlayers().iterator().next().getLocation().add(4, 0, 4);
         Creeper creeper = there.getWorld().spawn(there, Creeper.class);
         creeper.ignite();
@@ -32,6 +33,12 @@ final class Fuses {
         creeper.setIgnited(false);
         plugin.getLogger().info("A creeper burns " + burns + ' ' + creeper.isIgnited());
         creeper.remove();
+        ExplosiveMinecart cart = there.getWorld().spawn(there, ExplosiveMinecart.class);
+        own = true;
+        cart.ignite();
+        own = false;
+        plugin.getLogger().info("A minecart burns " + cart.isIgnited() + ' ' + cart.getFuseTicks());
+        cart.remove();
     }
 
     static String longer(Plugin plugin, Event event) {
@@ -43,9 +50,13 @@ final class Fuses {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+        boolean burns = false;
         if (lit.getEntity() instanceof ExplosiveMinecart cart) {
-            Bukkit.getScheduler().runTask(plugin, () -> plugin.getLogger().info("It burns long " + (cart.getFuseTicks() > LONG / 2)));
+            burns = cart.isIgnited();
+            if (!own) {
+                Bukkit.getScheduler().runTask(plugin, () -> plugin.getLogger().info("It burns long " + (cart.getFuseTicks() > LONG / 2)));
+            }
         }
-        return lit.getEntity().getType() + " " + fuse;
+        return lit.getEntity().getType() + " " + fuse + " " + burns;
     }
 }

@@ -57,8 +57,6 @@ final class MobEvents {
     private static final Constructor<?> SWIM = SlimeSwimEvent.class.getConstructors()[0];
     private static final Constructor<?> TURNS = SlimeChangeDirectionEvent.class.getConstructors()[0];
 
-    private static final boolean ANY_FUSE = EventBridge.exists("io.papermc.paper.event.entity.EntityIgniteEvent");
-
     private MobEvents() {}
 
     static void register(EventBridge bridge) {
@@ -81,8 +79,8 @@ final class MobEvents {
         bridge.on(Events.SlimeHops.NUMBER, MobEvents::bounced, SlimePathfindEvent.class);
         bridge.on(Events.PhantomPlan.NUMBER, MobEvents::haunted, PhantomPreSpawnEvent.class);
         bridge.on(Events.EndermanDares.NUMBER, MobEvents::stared, EndermanAttackPlayerEvent.class);
-        if (ANY_FUSE) {
-            NewerFuseEvents.register(bridge);
+        if (EventBridge.exists("io.papermc.paper.event.entity.EntityIgniteEvent")) {
+            NewerMobEvents.fuses(bridge);
         }
         if (EventBridge.exists("io.papermc.paper.event.entity.EntityLungeEvent")) {
             NewerMobEvents.lunges(bridge);
@@ -184,15 +182,8 @@ final class MobEvents {
         EventBridge.call(e, new EntityJumpEvent(Wire.entity(e.id(), LivingEntity.class)));
     }
 
-    /** All that have a fuse. Older versions only have an event for creepers. */
-    static void lit(Events.CreeperLit e) {
-        if (!(Wire.entity(e.id(), Entity.class) instanceof Creeper creeper)) {
-            if (ANY_FUSE) {
-                NewerFuseEvents.lit(e);
-            }
-            return;
-        }
-        CreeperIgniteEvent event = new CreeperIgniteEvent(creeper, e.lit());
+    private static void lit(Events.CreeperLit e) {
+        CreeperIgniteEvent event = new CreeperIgniteEvent(Wire.entity(e.id(), Creeper.class), e.lit());
         if (EventBridge.call(e, event) && event.isIgnited() != e.lit()) {
             e.lit(event.isIgnited());
         }

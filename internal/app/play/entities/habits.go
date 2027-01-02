@@ -30,7 +30,7 @@ type Habits interface {
 	Hopping(e *entity.Entity) bool
 	// Kindling is asked before a player lights a creeper, Springing before a skeleton horse springs its trap because of these players.
 	Kindling(e *entity.Entity) bool
-	// Igniting is asked when the TNT on a minecart or in a sulfur cube is about to burn. Its fuse has that many ticks already, and may get others.
+	// Igniting is asked before the TNT on a minecart or in a sulfur cube burns for so many ticks, which it may change.
 	Igniting(e *entity.Entity, fuse *int32) bool
 	Springing(e *entity.Entity, near []*Player) bool
 	// Visiting is asked before a copper golem opens a chest.

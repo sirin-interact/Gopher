@@ -274,12 +274,15 @@ func (s *Entities) sulfurLights(e *entity.Entity, x *SulfurCube, fuse int32) boo
 	if !s.rule(s.Level(e), "minecraft:tnt_explodes") {
 		return false
 	}
-	x.Fuse, x.most = fuse, fuse
-	if !s.env.Listener.Igniting(e, &x.Fuse) || !alive(e) || LivingOf(e).Dead() || x.trait == nil {
-		x.Fuse = -1
+	lights := s.env.Listener.Igniting(e, &fuse)
+	if !alive(e) || LivingOf(e).Dead() {
 		return false
 	}
-	x.Fuse = max(x.Fuse, 0)
+	x.fit(s, e, e.Logic.(*Mob)) // somebody may have changed its block
+	if !lights || x.trait == nil || x.trait.fuse <= 0 {
+		return false
+	}
+	x.Fuse = max(fuse, 0)
 	x.most = x.Fuse
 	x.show(s, e)
 	s.play(e, "minecraft:entity.tnt.primed", sulfurLoud*sulfurLarge, s.voice(), true)

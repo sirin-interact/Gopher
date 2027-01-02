@@ -109,6 +109,16 @@ func (s *Entities) Detonate(e *entity.Entity, power float64) bool {
 	return true
 }
 
+// Light lets the TNT on a minecart burn for so many ticks, unless somebody objects.
+func (s *Entities) Light(e *entity.Entity, ticks int32) bool {
+	x, ok := e.Logic.(*Cart)
+	if !ok || x.bomb == nil {
+		return false
+	}
+	s.light(e, x, ticks)
+	return true
+}
+
 // noteClick keeps who has clicked an interaction last. Files have it, too.
 func (s *Entities) noteClick(p *Player, e *entity.Entity, how string) {
 	if s.Types.Info(e.Type).Class != "Interaction" {

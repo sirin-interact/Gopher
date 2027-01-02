@@ -184,6 +184,11 @@ func (x *eavesdropper) fuses(version string) {
 	x.Helper()
 	x.command("ranger fuses")
 	x.hears("Heard CreeperIgniteEvent CREEPER true", "A creeper burns true false", "Heard CreeperIgniteEvent CREEPER false")
+	if version == "1.21.11" {
+		x.hears("A minecart burns true 80")
+	} else {
+		x.hears("Heard EntityIgniteEvent TNT_MINECART 80 false", "A minecart burns true 300")
+	}
 	rail, under := x.at(3, 0, 0), x.at(3, -1, 0)
 	x.sets(under, "minecraft:redstone_block")
 	x.sets(rail, "minecraft:activator_rail")
@@ -191,7 +196,7 @@ func (x *eavesdropper) fuses(version string) {
 	if version == "1.21.11" { // its plugin API has no event for that
 		x.tells("@e[type=tnt_minecart,nbt=!{fuse:-1}]", "a minecart that burns")
 	} else {
-		x.hears("Heard EntityIgniteEvent TNT_MINECART 80", "It burns long true")
+		x.hears("Heard EntityIgniteEvent TNT_MINECART 80 false", "It burns long true")
 	}
 	x.sets(rail, "minecraft:air")
 	x.sets(under, "minecraft:stone")

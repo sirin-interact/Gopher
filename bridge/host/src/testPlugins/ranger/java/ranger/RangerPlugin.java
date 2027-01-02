@@ -159,7 +159,7 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
             case "refuse" -> refused.add(arguments[1]);
             case "allow" -> refused.remove(arguments[1]);
             case "fuses" -> {
-                Fuses.creeper(this);
+                Fuses.light(this);
                 return true;
             }
             case "raid" -> {
