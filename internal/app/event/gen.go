@@ -1495,6 +1495,7 @@ type Cloud struct { // event 171
 	Block  geom.BlockPos
 	Face   uint8
 	Near   []int32 // mut
+	Bare   bool    // mut
 }
 
 func (*Cloud) Kind() Kind { return KindCloud }

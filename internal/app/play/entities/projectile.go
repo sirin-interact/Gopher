@@ -112,7 +112,6 @@ type flight struct {
 	fallback               key.Key                                                     // item when the saved form names none
 	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
-	wets                   func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity // whom water in it saves from drying up; may be nil
 
 	course
 }

@@ -181,7 +181,7 @@ func (s *Entities) reached(r *room, e, victim *entity.Entity) (wet []Splash) {
 }
 
 // soaks is what a bottle does besides its effects. Water does it all, unless it has effects of its own.
-type soaks struct{ fires, burning, sore bool }
+type soaks struct{ fires, burning, sore, parched bool }
 
 func (s *Entities) soaks(st item.Stack, effects []Effect) soaks {
 	id := s.potionOf(st)
@@ -194,15 +194,14 @@ func (s *Entities) soaks(st item.Stack, effects []Effect) soaks {
 		}
 		return id == s.data.ID(potions, "minecraft:water")
 	}
-	return soaks{can("minecraft:douses_fire"), can("minecraft:extinguishes_entities"), can("minecraft:hurts_water_sensitive_entities")}
+	return soaks{can("minecraft:douses_fire"), can("minecraft:extinguishes_entities"), can("minecraft:hurts_water_sensitive_entities"), can("minecraft:rehydrates_axolotls")}
 }
 
 // splashes breaks a thrown potion over everybody around.
 func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-	r, by := s.roomOf(e), s.shooterOf(e, x)
+	r, by, at := s.roomOf(e), s.shooterOf(e, x), e.Body.Pos
 	list, tint := s.potionIn(x.Item, 1)
 	src := Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}
-	wet, soak := s.reached(r, e, victim), s.soaks(x.Item, list)
 	atOnce := false
 	for _, x := range list {
 		atOnce = atOnce || s.data.Effects[x.ID].Instant
@@ -211,23 +210,18 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 	if atOnce {
 		event = "PARTICLES_INSTANT_POTION_SPLASH"
 	}
-	at := e.Body.Pos
-	if len(list) == 0 || soak != (soaks{}) {
-		s.douse(r, e, x, wet, src, soak)
-	}
-	if soak.fires {
-		s.dampen(r, e, x)
-	}
-	if (len(list) > 0 || soak == soaks{}) && s.env.Listener.Splashing(e, wet) {
-		s.doser = e
-		for _, w := range wet {
-			for _, x := range list {
-				if s.in(r, w.Entity) && w.Share > 0 {
-					s.dose(w.Entity, x, w.Share, src, BySplash)
+	if s.douse(r, e, x, src, s.soaks(x.Item, list)) {
+		if wet := s.reached(r, e, victim); s.env.Listener.Splashing(e, wet) {
+			s.doser = e
+			for _, w := range wet {
+				for _, x := range list {
+					if s.in(r, w.Entity) && w.Share > 0 {
+						s.dose(w.Entity, x, w.Share, src, BySplash)
+					}
 				}
 			}
+			s.doser = nil
 		}
-		s.doser = nil
 	}
 	s.happen(r.Level, blockAt(at), event, tint)
 	s.happen(r.Level, blockAt(at), strings.Replace(event, "PARTICLES", "SOUND", 1), 0) // versions that lack it play the sound themselves
@@ -251,28 +245,46 @@ func (s *Entities) dampen(r *room, e *entity.Entity, x *Projectile) {
 	hit := x.deeds[len(x.deeds)-1].hit
 	at := beside(hit.Block, hit.Face)
 	for _, p := range [...]geom.BlockPos{at, hit.Block, beside(at, geom.North), beside(at, geom.South), beside(at, geom.West), beside(at, geom.East)} {
-		if s.in(r, e) {
-			s.feeling.Douse(r.Level, p, e)
-		}
+		s.feeling.Douse(r.Level, p, e)
 	}
 }
 
-// douse is what water does, and what other bottles do like it.
-func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, wet []Splash, src Source, soak soaks) {
+// douse lets a bottle do what it does besides its effects, unless listeners refuse. Up to 26.2 they hear of water alone, which has put out the
+// fire before. It reports whether the effects follow.
+func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, src Source, soak soaks) bool {
+	every := s.data.Version.Data >= version263
+	if !every && soak == (soaks{}) {
+		return true
+	}
+	if !every && soak.fires {
+		s.dampen(r, bottle, x)
+	}
 	var d Drench
-	for _, w := range wet {
-		if soak.sore && slices.Contains(hatesWater, s.Types.Info(w.Entity.Type).Class) {
-			d.Hurts = append(d.Hurts, w.Entity)
-		}
-		if soak.burning && LivingOf(w.Entity).Fire > 0 {
-			d.Quenches = append(d.Quenches, w.Entity)
-		}
+	if soak != (soaks{}) {
+		r.ents.InBox(entity.Grow(bottle.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
+			l := LivingOf(o)
+			if l == nil || l.Dead() || !hittable(o) || between(o.Body.Pos, bottle.Body.Pos) >= splashReach {
+				return true
+			}
+			if soak.sore && slices.Contains(hatesWater, s.Types.Info(o.Type).Class) {
+				d.Hurts = append(d.Hurts, o)
+			}
+			if soak.burning && l.Fire > 0 {
+				d.Quenches = append(d.Quenches, o)
+			}
+			if m, ok := o.Logic.(*Mob); ok && soak.parched {
+				if _, ok := m.Nature.(*Axolotl); ok {
+					d.Wets = append(d.Wets, o)
+				}
+			}
+			return true
+		})
 	}
-	if x.flight.wets != nil {
-		d.Wets = x.flight.wets(s, bottle, x)
+	if !s.env.Listener.Drenching(bottle, &d) {
+		return every
 	}
-	if soak == (soaks{}) && len(d.Wets) == 0 || !s.env.Listener.Drenching(bottle, &d) {
-		return
+	if every && soak.fires {
+		s.dampen(r, bottle, x)
 	}
 	for _, o := range d.Hurts {
 		if s.in(r, o) {
@@ -285,6 +297,7 @@ func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, wet []Sp
 		}
 	}
 	s.axolotlsDrink(r, d.Wets)
+	return every
 }
 
 // poisons is what a dipped arrow does.
@@ -330,15 +343,9 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	if victim != nil && s.data.Version.Data >= version263 {
 		at = victim.Body.Pos
 	}
+	goesOn := s.douse(r, e, x, Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}, s.soaks(x.Item, c.list))
 	kind := s.Types.ID("minecraft:area_effect_cloud")
-	soak := s.soaks(x.Item, c.list)
-	if soak != (soaks{}) {
-		s.douse(r, e, x, s.reached(r, e, victim), Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}, soak)
-	}
-	if soak.fires {
-		s.dampen(r, e, x)
-	}
-	if len(c.list) == 0 || kind == registry.None || !s.in(r, e) {
+	if !goesOn || kind == registry.None {
 		return
 	}
 	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)
@@ -350,7 +357,8 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	cloud.Logic = c
 	c.show(s, cloud)
 	cloud.Dim = r.Level.Dim.Key
-	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) && s.welcome(cloud, r.Level, ByDefault) {
+	bare := false // whether it stays without effects
+	if s.env.Listener.Lingering(e, cloud, victim, &bare) && (bare || len(c.list) > 0) && alive(cloud) && s.welcome(cloud, r.Level, ByDefault) {
 		s.enter(cloud, r.Level)
 	}
 }

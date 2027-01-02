@@ -854,7 +854,7 @@ event 169 PlayerExperience main cancel E2 { p player; what u8; orb entity; was i
 struct EffectState { type i32; ticks i32; amp i32; flags u8; }
 event 170 EntityEffect main cancel E2 { id entity; was opt<EffectState>; now opt<EffectState>; how u8; cause str; by entity; mut replace bool; }
 // With a potion the cloud is new, without one it is about to touch those near.
-event 171 Cloud main cancel E2 { id entity; potion entity; hit entity; block pos; face u8; mut near list<entity>; }
+event 171 Cloud main cancel E2 { id entity; potion entity; hit entity; block pos; face u8; mut near list<entity>; mut bare bool; }
 event 172 Weather main cancel E2 { w world; thunder bool; on bool; cause str; }
 event 173 PrepareResult main E2 { p player; view i32; mut result item; repair bool; }
 struct EnchantOffer { enchant i32; level i32; cost i32; }

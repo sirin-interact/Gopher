@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xff2ff0994364b72c
+const Schema uint64 = 0xd56a18e0c711c374
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -8192,15 +8192,19 @@ func eventCloud(res *msg.Writer, ev event.Event) bool {
 	res.Pos(e.Block)
 	res.U8(e.Face)
 	writeList(res, e.Near, (*msg.Writer).I32)
+	res.Bool(e.Bare)
 	return true
 }
 
 func answerCloud(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000001)
+	changed := args.Mask(0x80000003)
 	e := ev.(*event.Cloud)
 	next := *e
 	if changed&0x1 != 0 {
 		next.Near = readList(args, 4, (*msg.Reader).I32)
+	}
+	if changed&0x2 != 0 {
+		next.Bare = args.Bool()
 	}
 	err := args.End()
 	if err == nil {

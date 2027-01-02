@@ -12,7 +12,6 @@ import (
 // shoreline is what the beings at the water look for. It is filled once at the start.
 type shoreline struct {
 	hostile, prey []registry.ID // of axolotls
-	quench        []registry.ID // potions that give axolotls air
 	young         entity.Slot   // whether a tadpole stays one
 	snacks        []registry.ID // of frogs
 	seats         []bool        // by block state, where frogs like to jump
@@ -28,8 +27,7 @@ func shore() batch {
 		kinds: map[string]*species{
 			"Axolotl": newAxolotl(x), "Turtle": newTurtle(), "Frog": newFrog(x), "Tadpole": newTadpole(x), "Drowned": newDrowned(x),
 		},
-		flights: axolotlBottles(x),
-		learns:  x.find,
+		learns: x.find,
 		alters: func(_ *Entities, kinds map[string]*species) {
 			for _, class := range stompers {
 				kinds[class].goals = append(kinds[class].goals, stompsEggs(4, &x.eggs))
@@ -41,10 +39,6 @@ func shore() batch {
 func (x *shoreline) find(s *Entities) {
 	kinds := s.data.TagsOf(entityTypes)
 	x.hostile, x.prey, x.snacks = kinds["minecraft:axolotl_always_hostiles"], kinds["minecraft:axolotl_hunt_targets"], kinds["minecraft:frog_food"]
-	var tagged bool
-	if x.quench, tagged = s.data.TagsOf(potions)["minecraft:rehydrates_axolotls"]; !tagged {
-		x.quench = []registry.ID{s.data.ID(potions, "minecraft:water")}
-	}
 	x.seats = make([]bool, len(s.data.States))
 	for _, state := range s.statesOf(func(_ *registry.Block, id registry.ID) bool {
 		return s.data.Tagged(blocks, "minecraft:frog_prefer_jump_to", id)

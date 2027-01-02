@@ -5282,6 +5282,7 @@ public final class Events {
         private final Pos block;
         private final int face;
         private int[] near;
+        private boolean bare;
 
         Cloud(In in) {
             super(NUMBER, true);
@@ -5291,6 +5292,7 @@ public final class Events {
             this.block = in.pos();
             this.face = in.u8();
             this.near = in.ints();
+            this.bare = in.bool();
         }
 
         public int id() {
@@ -5322,10 +5324,22 @@ public final class Events {
             changed |= 0x1;
         }
 
+        public boolean bare() {
+            return this.bare;
+        }
+
+        public void bare(boolean v) {
+            this.bare = v;
+            changed |= 0x2;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.ints(this.near);
+            }
+            if ((changed & 0x2) != 0) {
+                out.bool(this.bare);
             }
         }
     }

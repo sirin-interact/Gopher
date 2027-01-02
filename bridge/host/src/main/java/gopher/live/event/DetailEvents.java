@@ -399,8 +399,11 @@ final class DetailEvents {
         if (e.potion() != Entities.NOBODY) {
             if (EventBridge.hasListener(LingeringPotionSplashEvent.getHandlerList())) {
                 ThrownPotion potion = Wire.entity(e.potion(), ThrownPotion.class);
-                EventBridge.call(e, new LingeringPotionSplashEvent(potion, Wire.entity(e.hit()),
-                        Wire.block(potion, e.block()), Wire.face(e.face()), cloud));
+                LingeringPotionSplashEvent event = new LingeringPotionSplashEvent(potion, Wire.entity(e.hit()),
+                        Wire.block(potion, e.block()), Wire.face(e.face()), cloud);
+                if (EventBridge.call(e, event) && event.allowsEmptyCreation()) {
+                    e.bare(true);
+                }
             }
             return;
         }

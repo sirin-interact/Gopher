@@ -225,7 +225,7 @@ func (b beings) Afflicting(e *entity.Entity, was, now entities.Effect, x entitie
 	return v.Replace, !v.Cancelled
 }
 
-func (b beings) Lingering(potion, cloud, victim *entity.Entity) bool {
+func (b beings) Lingering(potion, cloud, victim *entity.Entity, bare *bool) bool {
 	if !b.bus.Wants(event.KindCloud) {
 		return true
 	}
@@ -233,6 +233,7 @@ func (b beings) Lingering(potion, cloud, victim *entity.Entity) bool {
 		_, at, face := landing(potion)
 		x := event.Cloud{ID: idOf(cloud), Potion: idOf(potion), Hit: idOf(victim), Block: at, Face: face}
 		b.bus.Fire(&x)
+		*bare = *bare || x.Bare
 		return !x.Cancelled
 	})
 }
