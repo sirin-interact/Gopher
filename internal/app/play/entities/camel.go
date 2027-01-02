@@ -60,7 +60,7 @@ func camelKind() *species {
 			s.camelRises(e, m, true)
 		}
 	}
-	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true})
+	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true, same: true})
 	k.sound = mountSound("camel", "", horseLoud)
 	k.spawns, k.stiff, k.firm = onBlocks("minecraft:camels_spawnable_on"), true, camelNeck
 	return k
@@ -71,7 +71,7 @@ func camelHuskKind() *species {
 	k.voice, k.diet, k.breeds, k.gills, k.spawns = "camel_husk", "minecraft:camel_husk_food", false, true, nil // husks bring it
 	k.rush = 4
 	k.clings = true
-	k.uses = steedUses(steedWays{meals: camelHuskMeals[:], wild: true, bars: func(*Entities, *entity.Entity) bool { return true }})
+	k.uses = steedUses(steedWays{meals: camelHuskMeals[:], wild: true, same: true, bars: func(*Entities, *entity.Entity) bool { return true }})
 	k.sound, k.balks = mountSound("camel_husk", "", horseLoud), monsterRides
 	k.pairs = func(_, _ *entity.Entity) bool { return false } // not even when its data say that it is in love
 	return k
