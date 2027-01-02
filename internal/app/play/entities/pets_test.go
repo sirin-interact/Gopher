@@ -970,7 +970,7 @@ func TestAngryWolves(t *testing.T) {
 		}
 		b.exit(tame, entity.Discarded) // it would help the player
 		x := m.Nature.(*Wolf)
-		if left := x.Until - now; m.mind.target != p.ID || left < wolfCalmest || left > 800 || x.At != p.UUID {
+		if left := x.Until - now; m.mind.target != p.ID || left < wolfCalmest || left >= wolfCalmest+wolfMadder || x.At != p.UUID {
 			t.Errorf("the wolf hunts %d for %d ticks", m.mind.target, left)
 		}
 		equal(t, "end of its anger", b.metaOf(e, "Wolf", "DATA_ANGER_END_TIME"), any(x.Until))
