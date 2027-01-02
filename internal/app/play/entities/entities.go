@@ -55,8 +55,9 @@ type Env struct {
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
 	Active func(*tick.Level, geom.ChunkPos) bool
-	// Runs returns how many chunks around a player run. Nil stands for as many as those in which beings appear.
-	Runs func(*Player) int32
+	// Runs returns how many chunks around a player run, and in how many of them beings appear. Nil stands for as many as those in
+	// which beings appear usually.
+	Runs func(*Player) (all, spawn int32)
 	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
 	Travel func(p *Player, to Place, cause string) bool
 	// Call runs a function for an entity. It may be nil.

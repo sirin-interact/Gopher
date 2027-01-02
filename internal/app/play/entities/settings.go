@@ -44,7 +44,7 @@ type Settings struct {
 	CrampedClimbers bool  // and those that hold on to a ladder
 	FreeVessels     bool  // boats and minecarts obey OnlyPlayersPush too
 
-	SpawnReach int32 // chunks around a player in which beings appear
+	SpawnReach int32 // beings appear up to so many times 16 blocks from a player, where its surroundings run
 	Shared     bool  // all players share one limit instead of having their own
 	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
 	Groups     map[string]Group
@@ -200,6 +200,7 @@ func (s *Entities) Reconfigure() {
 // settle takes over the settings of a level.
 func (r *room) settle(s *Entities, set Settings) {
 	r.set = set
+	r.set.SpawnReach = min(set.SpawnReach, spawnReach) // nothing appears further away
 	if set.SpawnLight >= 0 {
 		r.gloom.blocks = uint8(min(set.SpawnLight, 15))
 	}
@@ -344,7 +345,7 @@ func (s *Entities) requote(l *tick.Level, category string, change func(r *room, 
 	return true
 }
 
-// attempts is how often a category has its turn in the ticks that a region makes up for.
+// attempts is how often a category has its turn in the ticks that a chunk makes up for.
 func (r *room) attempts(group int, now uint64) (n int) {
 	every := uint64(r.every[group])
 	if every == 0 {
