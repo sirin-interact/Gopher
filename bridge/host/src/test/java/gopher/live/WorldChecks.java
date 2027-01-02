@@ -24,6 +24,7 @@ import gopher.value.text.Texts;
 import io.papermc.paper.entity.poi.PoiType;
 import io.papermc.paper.entity.poi.PoiTypes;
 import io.papermc.paper.math.Position;
+import io.papermc.paper.world.MoonPhase;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
 import java.lang.ref.WeakReference;
@@ -279,6 +280,7 @@ final class WorldChecks {
     /** Only for versions whose worlds have several clocks. */
     private static final class Clocks {
         private static final String FIELD = "clock:minecraft:overworld";
+        private static final long NEW_MOON = 4 * 24000;
 
         static void check(HostWorld world) {
             WorldClock clock = WorldClocks.OVERWORLD;
@@ -298,6 +300,13 @@ final class WorldChecks {
             fails(IllegalArgumentException.class, () -> world.setFullTime(clock, -1));
             fails(IllegalArgumentException.class, () -> world.setClockRate(clock, 0));
             fails(IllegalArgumentException.class, () -> world.setClockRate(clock, Float.NaN));
+            HostWorld end = (HostWorld) Bukkit.getWorld(core.addWorld("minecraft:the_end", "world_the_end", 2).uuid());
+            end.field("defaultClock", "minecraft:the_end");
+            end.setFullTime(NEW_MOON);
+            world.setFullTime(NEW_MOON);
+            same(MoonPhase.NEW_MOON, world.getMoonPhase());
+            same(MoonPhase.FULL_MOON, end.getMoonPhase());
+            holds(Bukkit.unloadWorld(end, false), "unloaded");
         }
     }
 

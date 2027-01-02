@@ -352,7 +352,7 @@ func (e *events) PreLogin(_ context.Context, a port.LoginAttempt, v *port.Admiss
 	}
 	return e.preLogin(a, v)
 }
-func (e *events) Login(a port.LoginAttempt, v *port.Admission) {
+func (e *events) Login(_ context.Context, a port.LoginAttempt, v *port.Admission) {
 	if e.login != nil {
 		e.login(a, v)
 	}

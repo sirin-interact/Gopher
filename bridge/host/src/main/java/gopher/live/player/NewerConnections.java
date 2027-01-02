@@ -18,7 +18,7 @@ public final class NewerConnections {
         private OfGuest() {}
 
         public static ModList getModList(HostGuest.Configuration self) {
-            return Mods.of(self.mods());
+            return Mods.of(self.told(NewerPlayer.MODS));
         }
     }
 }

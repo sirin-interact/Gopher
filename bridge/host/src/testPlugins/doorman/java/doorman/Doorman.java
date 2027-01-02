@@ -5,6 +5,7 @@ import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.profile.ProfileWhitelistVerifyEvent;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
@@ -15,6 +16,7 @@ import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
 import java.lang.reflect.Method;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
@@ -47,6 +49,14 @@ public final class Doorman extends JavaPlugin implements Listener {
         getLogger().info(text + (getServer().isPrimaryThread() ? "" : " aside"));
     }
 
+    /** A proxy in front of the server speaks for the clients behind it. */
+    private void through(String step, PlayerConnection connection) {
+        InetSocketAddress proxy = connection.getHAProxyAddress();
+        if (proxy != null) {
+            say(step + " through " + proxy.getHostString() + ":" + proxy.getPort() + " for " + connection.getClientAddress().getHostString());
+        }
+    }
+
     @EventHandler
     public void onWhitelist(ProfileWhitelistVerifyEvent event) {
         if ("Friend".equals(event.getPlayerProfile().getName())) {
@@ -75,6 +85,7 @@ public final class Doorman extends JavaPlugin implements Listener {
     /** A client that was sent here from elsewhere may bring something along. */
     @EventHandler
     public void onKnock(AsyncPlayerPreLoginEvent event) throws Exception {
+        through("early", event.getConnection());
         if (event.getName().equals("Traveller")) {
             byte[] seal = ((PlayerLoginConnection) event.getConnection()).retrieveCookie(new NamespacedKey(this, "seal")).get(1, TimeUnit.MINUTES);
             say("Traveller shows " + (seal == null ? "nothing" : new String(seal, StandardCharsets.UTF_8)));
@@ -84,6 +95,7 @@ public final class Doorman extends JavaPlugin implements Listener {
     @EventHandler
     public void onLogin(PlayerConnectionValidateLoginEvent event) {
         PlayerLoginConnection connection = (PlayerLoginConnection) event.getConnection();
+        through("late", connection);
         String name = connection.getAuthenticatedProfile().getName();
         say(name + " knocks from " + connection.getClientAddress().getHostString() + " at " + connection.getVirtualHost().getHostString()
                 + ", allowed: " + event.isAllowed());
@@ -94,6 +106,7 @@ public final class Doorman extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onConfigure(AsyncPlayerConnectionConfigureEvent event) throws InterruptedException {
+        through("guest", event.getConnection());
         String name = event.getConnection().getProfile().getName();
         say(name + " gets ready, speaks " + event.getConnection().getClientOption(ClientOption.LOCALE));
         if (name.equals("Slow")) {
@@ -174,6 +187,7 @@ public final class Doorman extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
+        through("player", event.getPlayer().getConnection());
         if (event.getPlayer().getName().equals("Traveller")) {
             say("Traveller listens in the game to " + event.getPlayer().getListeningPluginChannels());
         }

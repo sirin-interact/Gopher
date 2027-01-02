@@ -136,8 +136,9 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 		case "components":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
-				name, want := p.component(kind, wanted[k]), wanted[k].NBT()
-				tests = append(tests, func(e Entity) bool { return sameValue(e.Component(name), want) })
+				name := p.component(kind, wanted[k])
+				want := inShort(name, wanted[k].NBT())
+				tests = append(tests, func(e Entity) bool { return sameValue(inShort(name, e.Component(name)), want) })
 			}
 		case "location", "stepping_on":
 			test, lower := p.placeTest(v), 0.0
@@ -318,6 +319,26 @@ func (p *parser) component(name string, n datafile.Node) key.Key {
 		n.Failf("unknown component")
 	}
 	return k
+}
+
+// shortForms names the part that may stand for all of a component.
+var shortForms = map[key.Key]string{"minecraft:custom_name": "text", "minecraft:profile": "name", "minecraft:sulfur_cube_content": "id"}
+
+// inShort writes a component in the shortest way.
+func inShort(kind key.Key, v any) any {
+	c, ok := v.(*nbt.Compound)
+	short := shortForms[kind]
+	if !ok || short == "" {
+		return v
+	}
+	parts := c.Len()
+	if count, ok := c.Int32("count"); ok && count == 1 && short == "id" {
+		parts--
+	}
+	if text, ok := c.String(short); ok && parts == 1 {
+		return text
+	}
+	return v
 }
 
 func sameValue(have, want any) bool {

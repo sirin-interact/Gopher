@@ -66,10 +66,11 @@ func (rules) Difficulty(*tick.Level) uint8             { return 2 }
 
 type sky struct{}
 
-func (sky) Raining(*tick.Level) bool    { return false }
-func (sky) Thundering(*tick.Level) bool { return false }
-func (sky) DayTime(*tick.Level) int64   { return 6000 }
-func (sky) Darkness(*tick.Level) uint8  { return 0 }
+func (sky) Raining(*tick.Level) bool         { return false }
+func (sky) Thundering(*tick.Level) bool      { return false }
+func (sky) DayTime(*tick.Level) int64        { return 6000 }
+func (sky) Clock(*tick.Level, key.Key) int64 { return 6000 }
+func (sky) Darkness(*tick.Level) uint8       { return 0 }
 
 type stacks struct{}
 
