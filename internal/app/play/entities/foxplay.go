@@ -165,7 +165,7 @@ func foxRests(rank int8) goal {
 
 // foxVisits takes a fox by night a few steps closer to a village, or around in it.
 func foxVisits(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "fox_stroll_through_village", rank: rank, uses: walks, begin: func(t *thought) bool {
 		d, here := &t.m.mind.dice, t.b.Pos
 		if t.w.room.darkness < sunset || !foxIdles(t) || d.below(foxVisitOdds) != 0 || !t.mayLook() {
 			return false

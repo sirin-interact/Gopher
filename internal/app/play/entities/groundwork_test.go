@@ -128,7 +128,7 @@ func TestPets(t *testing.T) {
 		b := newPackLab(t, v, &testSky{})
 		k := animal("wolf", 1.5, 1, 1, "")
 		k.goals = []goal{staysAfloat(0), sits(1), fights(3, 1, nil), follows(4, 1, 2, 10), stroll(6, 1)}
-		k.hunts, k.spares = []goal{guards(1), strikesBack(2, false)}, sparesOwn
+		k.hunts, k.spares = []goal{guards(1), assists(1), strikesBack(2, false)}, sparesOwn
 		k.nature = func() nature { return &testDog{} }
 		k.uses = func(s *Entities, c *click) (bool, bool) { return true, s.tame(c, 1) }
 		b.teach("wolf", k)

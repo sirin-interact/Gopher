@@ -626,7 +626,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 // endsAtTheSun makes the way of one that stays in the shade end there. It reports whether all of the way is left.
 func (t *thought) endsAtTheSun(b *entity.Body) bool {
 	m := &t.m.mind
-	if !t.m.kind.shelters || t.mount != nil || !t.w.room.sunny || t.m.Gear[Head].Count > 0 || t.w.room.Open(blockAt(b.Pos)) {
+	if !t.m.kind.shelters || t.mount != nil || !t.w.room.sunny || !t.may("restrict_sun") || t.m.Gear[Head].Count > 0 || t.w.room.Open(blockAt(b.Pos)) {
 		return true
 	}
 	i := slices.IndexFunc(m.way, t.w.room.Open)
