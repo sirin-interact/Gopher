@@ -252,7 +252,7 @@ func (w *recipeWriter) shownStack(s item.Stack) {
 	w.stack(w.Encoder, s)
 }
 
-// choice makes the client show every item that fits, one after the other. Tags look different in every version and are not needed.
+// choice makes the client show every item that fits, one after the other and as tags list them. Their own form differs in every version.
 func (w *recipeWriter) choice(c *recipe.Choice) {
 	switch n := len(c.Items) + len(c.Exact); n {
 	case 0:
@@ -262,7 +262,11 @@ func (w *recipeWriter) choice(c *recipe.Choice) {
 		w.VarInt(w.composite)
 		w.VarInt(int32(n))
 	}
-	for _, id := range c.Items {
+	shown := []registry.ID(c.Items)
+	if len(c.Listed) == len(shown) {
+		shown = c.Listed
+	}
+	for _, id := range shown {
 		w.VarInt(w.item)
 		w.id(id)
 	}

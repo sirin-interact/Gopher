@@ -253,6 +253,56 @@ func TestAddedViews(t *testing.T) {
 	}
 }
 
+// Measured at official servers: clients go through a tag in the order of its files, and through a list as it is written.
+func TestViewsListIngredientsAsTheirFiles(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "dirt"}, itemtest.Spec{Name: "apple"}, itemtest.Spec{Name: "bread"})
+	itemtest.Tag(d, "item", "some", "dirt", "apple", "bread")
+	id := func(name string) registry.ID { return d.ID(itemRegistry, key.MC(name)) }
+	d.Renew(&registry.Fresh{Order: map[key.Key]map[key.Key][]registry.ID{itemRegistry: {"minecraft:some": {id("bread"), id("dirt"), id("apple")}}}})
+	itemtest.Files(d, map[string]string{
+		"data/my/recipe/a.json": `{"type":"crafting_shapeless","ingredients":["#some","stone"],"result":"stone"}`,
+		"data/my/recipe/b.json": `{"type":"crafting_shaped","key":{"#":["bread","stone","apple"]},"pattern":["##"],"result":"stone"}`,
+		"data/my/recipe/c.json": `{"type":"smelting","ingredient":["stone","dirt"],"result":"stone"}`,
+		"data/my/recipe/d.json": `{"type":"stonecutting","ingredient":"#some","result":{"id":"stone"}}`,
+	})
+	b, err := load(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[key.Key]string{"my:a": "bread dirt apple, ", "my:b": "bread stone apple, bread stone apple, ", "my:c": ", ", "my:d": "bread dirt apple, "}
+	fresh, err := load(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := b.Views(Labels(d))
+	b.Renew(fresh)
+	views = append(views, b.Views(Labels(d))...)
+	seen := 0
+	for _, v := range views {
+		got := ""
+		for _, c := range v.Inputs {
+			if !slices.IsSorted(c.Items) {
+				t.Errorf("%s looks for %v, which is not sorted", v.Name, c.Items)
+			}
+			var names []string
+			for _, id := range c.Listed {
+				names = append(names, strings.TrimPrefix(string(b.Items.Name(itemRegistry, id)), "minecraft:"))
+			}
+			got += strings.Join(names, " ") + ", "
+		}
+		if v.Name == "my:a" {
+			got = strings.TrimSuffix(got, ", ") // the stone
+		}
+		if got != want[v.Name] {
+			t.Errorf("%s lists %q, want %q", v.Name, got, want[v.Name])
+		}
+		seen++
+	}
+	if seen != 2*len(want) {
+		t.Errorf("%d views, want %d", seen, 2*len(want))
+	}
+}
+
 func TestPackViews(t *testing.T) {
 	shown := map[string]int{"1.21.11": 1458, "26.1.2": 1491, "26.2": 1561, "26.3": 1739, "26.4.1": 1791}
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
