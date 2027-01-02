@@ -288,8 +288,15 @@ func (s *Entities) Hatch(l *tick.Level, costs *price, st item.Stack, at geom.Vec
 	if !s.bring(costs, e, l, why) {
 		return nil
 	}
-	if m, ok := e.Logic.(*Mob); ok && (why == Hatched || why == Dispensed || why == FromBucket) && alive(e) && m.kind != nil && m.kind.calls > 0 {
-		s.call(e, "ambient")
+	if why == Hatched || why == Dispensed || why == FromBucket {
+		s.greets(e)
 	}
 	return e
+}
+
+// greets lets a being that is new to the world call at once.
+func (s *Entities) greets(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok && alive(e) && m.kind != nil && m.kind.calls > 0 {
+		s.call(e, "ambient")
+	}
 }

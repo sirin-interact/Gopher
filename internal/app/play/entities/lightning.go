@@ -470,9 +470,14 @@ func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, of item.St
 		if err != nil {
 			return
 		}
-		if came, err := s.Introduce(e, l, ByEnchantment); came && err == nil && d.Joins && s.env.Join != nil {
+		s.Vary(e, l, ByEnchantment)
+		if came, err := s.Introduce(e, l, ByEnchantment); !came || err != nil {
+			return
+		}
+		if d.Joins && s.env.Join != nil {
 			s.env.Join(e, on)
 		}
+		s.greets(e)
 	case loot.Sounds:
 		if !s.isSilent(on) {
 			s.tone(l, at, d.Sound, s.sourceOf(on), d.Amount, d.Pitch, nil)
