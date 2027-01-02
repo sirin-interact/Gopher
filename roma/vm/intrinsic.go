@@ -82,6 +82,74 @@ func init() {
 		c.Get(e.t[1])
 		return true
 	}
+	hash := func(e *emitter, o uint32) { // as HashOf does
+		c, h := e.c, e.t[0]
+		mix := func(shift, factor int32) {
+			c.Get(h)
+			c.Get(h)
+			c.Int(shift)
+			c.Op(w.I32ShrU, w.I32Xor)
+			if factor != 0 {
+				c.Int(factor)
+				c.Op(w.I32Mul)
+			}
+			c.Set(h)
+		}
+		c.Get(o)
+		c.Int(3)
+		c.Op(w.I32ShrU)
+		c.Set(h)
+		mix(15, 0x2c1b3c6d)
+		mix(12, 0x297a2d39)
+		mix(15, 0)
+		c.Get(h)
+		c.Int(0x7fffffff)
+		c.Op(w.I32And)
+		c.Tee(h)
+		c.Int(1)
+		c.Get(h)
+		c.Op(w.Select)
+	}
+	i["java/lang/Object.hashCode()I"] = func(e *emitter, b *block, n int32, base int) bool {
+		e.null(b, n, base)
+		hash(e, e.operand(base, kindRef))
+		return true
+	}
+	i["java/lang/System.identityHashCode(Ljava/lang/Object;)I"] = func(e *emitter, _ *block, _ int32, base int) bool {
+		c, o := e.c, e.operand(base, kindRef)
+		c.Get(o)
+		c.Begin(w.If, w.I32)
+		hash(e, o)
+		c.Op(w.Else)
+		c.Int(0)
+		c.Op(w.End)
+		return true
+	}
+	i["java/lang/StringLatin1.equals([B[B)Z"] = func(e *emitter, b *block, n int32, base int) bool {
+		e.null(b, n, base)
+		e.null(b, n, base+1)
+		c, x, y := e.c, e.operand(base, kindRef), e.operand(base+1, kindRef)
+		c.Get(x)
+		c.Mem(w.I32Load, 8)
+		c.Tee(e.t[0])
+		c.Get(y)
+		c.Mem(w.I32Load, 8)
+		c.Op(w.I32Eq)
+		c.Begin(w.If, w.I32)
+		c.Get(x)
+		c.Int(12)
+		c.Op(w.I32Add)
+		c.Get(y)
+		c.Int(12)
+		c.Op(w.I32Add)
+		c.Get(e.t[0])
+		c.Int(slotEqual)
+		c.Indirect(e.mod.Type([]byte{w.I32, w.I32, w.I32}, w.I32))
+		c.Op(w.Else)
+		c.Int(0)
+		c.Op(w.End)
+		return true
+	}
 	i["java/lang/Object.clone()Ljava/lang/Object;"] = func(e *emitter, b *block, n int32, base int) bool {
 		c := e.c
 		o := e.operand(base, kindRef)
@@ -457,4 +525,81 @@ func (e *emitter) absolute(d int) {
 	c.Get(e.tl)
 	c.Long(32)
 	c.Op(w.I64ShrU, w.I32WrapI64, w.Select, w.I64Add)
+}
+
+// Slots of functions that all code may use.
+const (
+	slotEqual  = iota + 1 // (address, address, number of bytes): 1 when they are equal
+	slotsTaken            // of the table
+)
+
+// library writes these functions.
+func library(mod *w.Module) {
+	c := w.NewCode(3)
+	const a, b, n = 0, 1, 2
+	// Eight at a time, and at the end eight that may overlap, or one at a time when there are fewer.
+	c.Begin(w.Block, w.Void)
+	c.Get(n)
+	c.Int(8)
+	c.Op(w.I32LtU)
+	c.With(w.BrIf, 0)
+	c.Begin(w.Loop, w.Void)
+	c.Get(a)
+	c.Mem(w.I64Load, 0)
+	c.Get(b)
+	c.Mem(w.I64Load, 0)
+	c.Op(w.I64Ne)
+	c.Begin(w.If, w.Void)
+	c.Int(0)
+	c.Op(w.Return, w.End)
+	for _, v := range []uint32{a, b} {
+		c.Get(v)
+		c.Int(8)
+		c.Op(w.I32Add)
+		c.Set(v)
+	}
+	c.Get(n)
+	c.Int(8)
+	c.Op(w.I32Sub)
+	c.Tee(n)
+	c.Int(8)
+	c.Op(w.I32GeU)
+	c.With(w.BrIf, 0)
+	c.Op(w.End)
+	c.Get(a) // the bytes before are equal, so looking at them again does no harm
+	c.Get(n)
+	c.Op(w.I32Add)
+	c.Int(8)
+	c.Op(w.I32Sub)
+	c.Mem(w.I64Load, 0)
+	c.Get(b)
+	c.Get(n)
+	c.Op(w.I32Add)
+	c.Int(8)
+	c.Op(w.I32Sub)
+	c.Mem(w.I64Load, 0)
+	c.Op(w.I64Eq, w.Return, w.End)
+	c.Begin(w.Loop, w.Void)
+	c.Get(n)
+	c.Op(w.I32Eqz)
+	c.Begin(w.If, w.Void)
+	c.Int(1)
+	c.Op(w.Return, w.End)
+	c.Get(n)
+	c.Int(1)
+	c.Op(w.I32Sub)
+	c.Set(n)
+	c.Get(a)
+	c.Get(n)
+	c.Op(w.I32Add)
+	c.Mem(w.I32Load8U, 0)
+	c.Get(b)
+	c.Get(n)
+	c.Op(w.I32Add)
+	c.Mem(w.I32Load8U, 0)
+	c.Op(w.I32Eq)
+	c.With(w.BrIf, 0)
+	c.Op(w.End)
+	c.Int(0)
+	mod.Elem(slotEqual, mod.Func(mod.Type([]byte{w.I32, w.I32, w.I32}, w.I32), c))
 }

@@ -73,8 +73,9 @@ type jit struct {
 }
 
 type job struct {
-	m   *Method
-	osr int32
+	m     *Method
+	osr   int32
+	again bool // the code that there is has to give up too often
 }
 
 // threads give compiled code only their address
@@ -126,7 +127,7 @@ func (s space) Reallocate(n uint64) []byte { return unsafe.Slice((*byte)(s.vm.Ba
 func (s space) Free()                      {}
 
 func (j *jit) start(vm *VM) error {
-	j.vm, j.changed, j.stubs, j.next, j.counts = vm, sync.NewCond(&j.mu), map[string]uint32{}, 1, map[string]int{}
+	j.vm, j.changed, j.stubs, j.next, j.counts = vm, sync.NewCond(&j.mu), map[string]uint32{}, slotsTaken, map[string]int{}
 	j.warm, j.hot, j.loops = warmCalls, hotCalls, hotLoops
 	if vm.Options.Eager {
 		j.warm, j.hot, j.loops = 1, 3, 1
@@ -184,6 +185,13 @@ func (j *jit) start(vm *VM) error {
 	}
 	for i, x := range heap.Sizes() {
 		*(*uint32)(vm.at(sizesAt + uint32(i)*4)) = x
+	}
+	lib := &w.Module{}
+	lib.ImportMemory("roma", "memory", memPages, memPages)
+	lib.ImportTable("roma", "table", tableSize, tableSize)
+	library(lib)
+	if err := j.load(j.ctx, lib); err != nil {
+		return fmt.Errorf("start the compiler: %w", err)
 	}
 	if err := j.gate(); err != nil {
 		return fmt.Errorf("start the compiler: %w", err)
@@ -418,7 +426,7 @@ func (j *jit) want(m *Method, osr int32) {
 	now := false
 	defer func() {
 		if now { // so that the next call runs it
-			j.try(job{m, osr})
+			j.try(job{m, osr, false})
 		}
 	}()
 	j.mu.Lock()
@@ -438,7 +446,7 @@ func (j *jit) want(m *Method, osr int32) {
 		m.osr[osr] = 0
 	}
 	if now = j.vm.Options.Eager; !now {
-		j.queue = append(j.queue, job{m, osr})
+		j.queue = append(j.queue, job{m, osr, false})
 		j.changed.Signal()
 	}
 }
@@ -453,11 +461,28 @@ func (j *jit) work() {
 			j.mu.Unlock()
 			return
 		}
-		k := j.queue[0]
-		j.queue = j.queue[1:]
+		k := j.pick()
 		j.mu.Unlock()
 		j.try(k)
 	}
+}
+
+// pick takes the method out of the queue that was called most often while it waited.
+func (j *jit) pick() job {
+	best := 0
+	for i, k := range j.queue[:min(len(j.queue), 2000)] {
+		if k.again || k.osr >= 0 { // each call of the one costs time, and the other may not be called any more
+			best = i
+			break
+		}
+		if k.m.calls > j.queue[best].m.calls {
+			best = i
+		}
+	}
+	k := j.queue[best]
+	j.queue[best] = j.queue[0]
+	j.queue = j.queue[1:]
+	return k
 }
 
 func (j *jit) try(k job) {
@@ -808,11 +833,11 @@ func (j *jit) back(m *Method) {
 	defer j.mu.Unlock()
 	var l []job
 	if m.slot.Load() != 0 {
-		l = append(l, job{m, -1})
+		l = append(l, job{m, -1, true})
 	}
 	for k, slot := range m.osr {
 		if slot != 0 {
-			l = append(l, job{m, k})
+			l = append(l, job{m, k, true})
 		}
 	}
 	j.queue = append(l, j.queue...) // it costs time at each call, so the others wait

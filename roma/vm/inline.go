@@ -16,14 +16,16 @@ import (
 // throws. Everywhere else tpSP is the end of the frame of the outermost method.
 
 const (
-	inlineBytes  = 60   // of bytecode, for a method that is put into others
 	inlineForm   = 400  // for the code of method handles, most of which goes away
-	inlineBudget = 2000 // for everything in one function
+	inlineBudget = 3000 // for everything in one function
 	inlineForms  = 3000 // the same for the code of method handles
 	inlineDepth  = 9    // without that code
 	inlineAgain  = 12   // times that the same code of method handles may be inside of itself
 	inlineFrame  = 8192 // bytes of frames in one function. Less than reserve, as only the outermost method looks at the limit
 )
+
+// inlineBytes is how much bytecode a method may have to be put into others, by the number of methods around it.
+var inlineBytes = [...]int{160, 120, 90, 60}
 
 // function is what the emitters of one function of WebAssembly share.
 type function struct {
@@ -143,7 +145,10 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 	if c == nil || !compilable(m) {
 		return nil
 	}
-	n, most, budget := len(m.Info.Code.Bytes), inlineBytes, e.budget
+	n, most, budget := len(m.Info.Code.Bytes), 50, e.budget
+	if d := e.depthOf(); d < len(inlineBytes) {
+		most = inlineBytes[d]
+	}
 	if m.form() {
 		budget = e.forms
 		handle := k.appendix != 0
@@ -491,6 +496,22 @@ func (e *emitter) call(b *block, i int32, k *call) {
 		}
 		e.real(b, i, k, false)
 		return
+	}
+	if g := k.guess; g != nil && g.Access&AccNative != 0 && k.class != nil && g.Class.Loader.Object == 0 {
+		if f := intrinsics["java/lang/Object.hashCode()I"]; g.Name == "hashCode" && g.Class.Name == "java/lang/Object" {
+			c.Get(e.operand(k.base, kindRef))
+			c.Mem(w.I32Load, 0)
+			c.Int(int32(k.class.Index))
+			c.Op(w.I32Eq)
+			c.Begin(w.If, w.Void)
+			e.labels = append(e.labels, label{nil, 0, false})
+			e.expand(f, b, i, k)
+			c.Op(w.Else)
+			e.real(b, i, k, true)
+			e.labels = e.labels[:len(e.labels)-1]
+			c.Op(w.End)
+			return
+		}
 	}
 	if k.guess != nil && k.guess.Access&(AccAbstract|AccNative) == 0 {
 		if p := e.plan(k.guess, k); p != nil {

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sirin-interact/gopher/roma/native"
 	"github.com/sirin-interact/gopher/roma/vm"
@@ -264,8 +265,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	c.Stdout, c.Stderr = stdout, stderr
-	if os.Getenv("GOGC") == "" { // the heap of Go has little garbage once the program is warm
-		debug.SetGCPercent(50)
+	if os.Getenv("GOGC") == "" { // it has much garbage while the program starts, and little afterwards
+		debug.SetGCPercent(200)
+		time.AfterFunc(30*time.Second, func() { debug.SetGCPercent(50) })
 	}
 	exit := make(chan int, 1)
 	c.Exit = func(code int) {
