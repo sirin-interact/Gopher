@@ -409,7 +409,7 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	switch now := e.Data.(type) { // what the block works out for itself
 	case *conduit:
 		if was, ok := before.(*conduit); ok {
-			now.awake, now.loaded, now.murmurs = was.awake, was.loaded, was.murmurs
+			now.awake, now.loaded, now.murmurs, now.frame = was.awake, was.loaded, was.murmurs, was.frame
 		}
 	case *beacon:
 		if was, ok := before.(*beacon); ok {
@@ -419,8 +419,11 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 		l.seethe(at, e, now)
 	case *sculk:
 		if was, ok := before.(*sculk); ok { // stays, because what it hears is on its way to it
-			was.frequency, was.warning = now.frequency, now.warning
+			was.frequency, was.warning, was.reach = now.frequency, now.warning, now.reach
 			e.Data = was
+		}
+		if x := l.earAt(at); x != nil {
+			x.stretch(e.Data.(*sculk), l.kind(l.get(at)))
 		}
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered && !(ran != nil && ran.always) {

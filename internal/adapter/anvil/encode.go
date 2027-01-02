@@ -166,7 +166,7 @@ func (c *dialect) appendBlockEntities(b []byte, col *world.Column) []byte {
 type packer struct {
 	index   [1 << 16]uint16 // by value or by place in the palette in memory: 1 + place in the palette on disk
 	palette []uint16
-	cells   [world.Volume]uint16
+	cells   [world.Volume]uint16 // for appendData
 	stored  world.Packed
 	sorted  bool // cells already have the numbers they get on disk
 }
@@ -180,27 +180,31 @@ var identity = func() (p [256]uint16) {
 	return p
 }()
 
-// open lists the values of n cells in the order in which they appear. It must be followed by close.
-func (p *packer) open(stored world.Packed, n int) {
+// open lists the values of the cells in the order in which they appear. It must be followed by close.
+func (p *packer) open(stored world.Packed) {
 	p.stored, p.sorted, p.palette = stored, false, p.palette[:0]
 	if stored.Bits == 0 {
 		p.palette = append(p.palette, stored.Single)
 		return
 	}
-	cells := p.cells[:n]
-	view := stored
-	if stored.Palette != nil {
-		view.Palette = identity[:]
-	}
-	view.Unpack(cells)
-	last := cells[0] + 1
-	for _, v := range cells {
-		if v == last {
+	width := uint(stored.Bits)
+	mask := uint64(1)<<width - 1
+	same := ^stored.Words[0]
+	last := uint16(stored.Words[0]&mask) + 1
+	for _, w := range stored.Words {
+		if w == same { // as most words of a section of land, so that nothing new is in it
 			continue
 		}
-		if last = v; p.index[v] == 0 {
-			p.palette = append(p.palette, v)
-			p.index[v] = uint16(len(p.palette))
+		same = w
+		for range 64 / width {
+			v := uint16(w & mask)
+			if w >>= width; v == last {
+				continue
+			}
+			if last = v; p.index[v] == 0 {
+				p.palette = append(p.palette, v)
+				p.index[v] = uint16(len(p.palette))
+			}
 		}
 	}
 	if stored.Palette == nil {
@@ -238,6 +242,11 @@ func (p *packer) appendData(b []byte, n, atLeast int) []byte {
 	if p.sorted && width == int(p.stored.Bits) {
 		return nbt.AppendLongs(b, p.stored.Words)
 	}
+	view := p.stored
+	if view.Palette != nil {
+		view.Palette = identity[:]
+	}
+	view.Unpack(p.cells[:n])
 	b = nbt.AppendInt(b, int32(wordsFor(n, width)))
 	per, cells := 64/width, p.cells[:n]
 	for len(cells) > 0 {
@@ -253,7 +262,7 @@ func (p *packer) appendData(b []byte, n, atLeast int) []byte {
 }
 
 func (c *dialect) appendBlocks(b []byte, p *packer, stored world.Packed) []byte {
-	p.open(stored, world.Volume)
+	p.open(stored)
 	defer p.close()
 	b = nbt.AppendHeader(b, nbt.CompoundKind, keyBlocks)
 	list := nbt.String
@@ -271,7 +280,7 @@ func (c *dialect) appendBlocks(b []byte, p *packer, stored world.Packed) []byte 
 }
 
 func (c *dialect) appendBiomes(b []byte, p *packer, stored world.Packed) []byte {
-	p.open(stored, c.data.BiomeSize)
+	p.open(stored)
 	defer p.close()
 	b = nbt.AppendHeader(b, nbt.CompoundKind, keyBiomes)
 	b = nbt.AppendListHeader(nbt.AppendHeader(b, nbt.ListKind, "palette"), nbt.String, len(p.palette))

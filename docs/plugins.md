@@ -47,7 +47,7 @@ When your plugin loads, the log says how it fits:
 A method of the API that Gopher does not have yet is named at the first call from each class:
 
 ```
-[12:00:00 WARN]: [missing] org.bukkit.World#getTickableTileEntityCount()I [MyPlugin at com.example.MyPlugin] -> neutral
+[12:00:00 WARN]: [missing] org.bukkit.entity.Boat#getMaxSpeed()D [MyPlugin at com.example.MyPlugin] -> neutral
 ```
 
 | End of the line | What the call did |

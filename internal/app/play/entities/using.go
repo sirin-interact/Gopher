@@ -130,7 +130,7 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 		return done, done
 	case s.data.Hatches(st.Item) != registry.None:
 		at, ok := s.pondAhead(p)
-		done := ok && s.Hatch(s.roomOf(p.Entity).Level, &price{p, slot, st}, st, middle(at), Hatched) != nil
+		done := ok && (s.env.Touches == nil || s.env.Touches(p, at)) && s.Hatch(s.roomOf(p.Entity).Level, &price{p, slot, st}, st, middle(at), Hatched) != nil
 		return done, done
 	case name == eyeItem:
 		done := s.throwEye(p, off, st)

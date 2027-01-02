@@ -76,6 +76,8 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Edges returns where the border of a level is. Nil stands for levels without one.
 	Edges func(*tick.Level) (west, north, east, south float64)
+	// Touches reports whether a player may use a block, which it may not near the spawn and beyond the border. Nil stands for yes.
+	Touches func(p *Player, at geom.BlockPos) bool
 	// NewMode returns the game mode in which new players start. Nil stands for survival.
 	NewMode func() Mode
 	// Feats hears of what players do that advancements ask for.
@@ -105,6 +107,8 @@ type Sky interface {
 	Raining(*tick.Level) bool
 	Thundering(*tick.Level) bool
 	DayTime(*tick.Level) int64
+	// Clock is what a clock shows in a level. Each level has all of them for itself, as on Paper.
+	Clock(l *tick.Level, name key.Key) int64
 	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
 	Darkness(*tick.Level) uint8
 }
@@ -171,6 +175,7 @@ type Entities struct {
 	visits    visits
 	smith     smith
 	mimics    mimicry
+	harm      harm
 	strained  [2]bool // which sounds of crossbows that somebody draws have been heard
 	lore      []batch
 	says      environmentRules
@@ -179,6 +184,7 @@ type Entities struct {
 	data      *registry.Data
 	shapes    *entity.Shapes
 	terrain   *path.Terrain
+	unseen    *entity.Entity // does not fly to whoever takes it now
 	known     known
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items
@@ -259,8 +265,8 @@ type Entities struct {
 	frozen   bool   // only players move in this tick
 	listened uint64 // the same without those in which time stood still
 	rand     *rand.Rand
-	striking bool             // a player hits somebody right now
-	struck   []*entity.Entity // players who were pushed by it and hear of it at the end
+	striking bool // a player hits somebody right now
+	amid     bool // in a tick, after the plugins' turn
 	last     entity.ID
 	frame    []geom.BlockPos // of what is about to appear
 	kit      *nbt.Compound   // the loot table for what a spawner is about to let out
@@ -509,7 +515,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.noteSpawn})
-	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
+	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears, s.amid = s.env.Listener.Wants(), true }})
 	e.AddSerial(system{"borders", s.findEnds})
 	e.AddSerial(tick.Resting(system{"lures", s.askLures}))
 	e.AddSerial(tick.Resting(system{"leads", s.tickLeads}))
@@ -539,6 +545,7 @@ func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (s *Entities) sweep(*tick.Tick) {
 	s.clock++
+	s.amid = false
 	for _, r := range s.rooms {
 		if r == nil {
 			continue

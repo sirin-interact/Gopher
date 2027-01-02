@@ -284,7 +284,7 @@ func (lv *level) refresh(c *chunk) {
 	if active == c.active {
 		return
 	}
-	c.active = active
+	c.active, c.column.Awake = active, active
 	k := tick.RegionKey{Dim: lv.Index, X: c.pos.X >> tick.RegionShift, Z: c.pos.Z >> tick.RegionShift}
 	r := lv.regions[k]
 	if active {

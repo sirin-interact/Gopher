@@ -711,9 +711,13 @@ func (l *level) throwOut(p pos, m *movingData, e being, was float64) {
 
 // Save implements the saved form of a moving block.
 func (m *movingData) Save(into *nbt.Compound) {
-	into.Put("blockState", m.table.Data.SaveState(m.state)).Put("facing", int32(m.facing)).Put("progress", float32(m.before)).
+	into.Put("blockState", m.table.Data.SaveState(m.state)).Put("facing", int8(m.facing)).Put("progress", float32(m.before)).
 		PutBool("extending", m.extending).PutBool("source", m.source)
 }
+
+// Untold keeps the data from those who have the chunk and have seen the piston begin. Recorded on Paper 26.4.1 and 1.21.11: they get the block and the event, and none of the
+// data. Who gets the chunk on the way finds the data of all moving blocks in it.
+func (*movingData) Untold() {}
 
 func (m *movingData) ClientData() *nbt.Compound {
 	c := nbt.NewCompound()

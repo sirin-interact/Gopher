@@ -23,12 +23,14 @@ type view struct {
 var views = map[string]view{
 	"hook":     {(*API).hookView, (*API).setHook},
 	"client":   {get: (*API).clientView},
+	"harm":     {get: (*API).harmView},
 	"keys":     {get: keysView},
 	"stuckIn":  {get: stuckView},
 	"pushed":   {get: pushedView},
 	"afloat":   {get: afloatView},
 	"caravan":  {get: (*API).caravanView},
 	"hunger":   {hungerView, setHunger},
+	"swell":    {swellView, setSwell},
 	"dread":    {dreadView, setDread},
 	"orbPause": {orbView, setOrb},
 	"score":    {scoreView, (*API).setScore},
@@ -39,6 +41,7 @@ var views = map[string]view{
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
 	"friction": {frictionView, setFriction},
+	"stance":   {stanceView, setStance},
 	"exempt":   {get: exemptView},
 	"inPeace":  {inPeaceView, setInPeace},
 	"rolls": {func(_ *API, e *entity.Entity) any {
@@ -58,12 +61,16 @@ var views = map[string]view{
 	"drinks":   {drinksView, setDrinks},
 	"treasure": {treasureView, setTreasure},
 	"explored": {get: exploredView},
+	"unseen":   {func(*API, *entity.Entity) any { return nil }, setUnseen},
 	"wool":     {woolView, (*API).setWool},
 	"sips": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Sips(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
 		return ok && entities.SetSips(e, n)
 	}},
-	"roams": {roamsView, setRoams},
+	"roams":     {roamsView, setRoams},
+	"igniter":   {(*API).igniterView, (*API).setIgniter},
+	"sways":     {get: (*API).swaysView},
+	"snowedFor": {get: func(_ *API, e *entity.Entity) any { return ticksIn(entities.InSnowFor(e)) }},
 	// Where its ways may lead.
 	"passage": {func(a *API, e *entity.Entity) any {
 		x := a.game.Entities.PassageOf(e)
@@ -92,6 +99,8 @@ var views = map[string]view{
 		}
 		return nbt.NewCompound().Put("target", idOf(o))
 	}},
+	"podium": {podiumView, setPodium},
+	"limbs":  {get: limbsView},
 	"walks": {get: func(a *API, e *entity.Entity) any {
 		if !a.game.Entities.Walks(e) {
 			return nil
@@ -110,6 +119,7 @@ var views = map[string]view{
 		}
 		return nbt.NewCompound().Put("list", list)
 	}},
+	"airDrag": {get: func(a *API, e *entity.Entity) any { return float32(a.game.Entities.AirDrag(e)) }},
 	"leavesPeace": {get: func(a *API, e *entity.Entity) any {
 		if _, ok := e.Logic.(*entities.Mob); !ok {
 			return nil
@@ -119,10 +129,9 @@ var views = map[string]view{
 	"tridentDamage": {tridentView, setTrident},
 	"weight":        {get: func(a *API, e *entity.Entity) any { return a.game.Entities.Weight(e) }},
 	"gills":         {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.BreathesWater(e)) }},
-	"alone": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.LeftAlone(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
-		n, ok := v.Int32(theValue)
-		return ok && entities.SetLeftAlone(e, n)
-	}},
+	"alone":         {(*API).aloneView, (*API).setAlone},
+	"heading":       {get: headingView},
+	"hurtDirection": {hurtView, setHurt},
 	"stungFor": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.SinceSting(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
 		return ok && entities.SetSinceSting(e, n)
@@ -234,6 +243,19 @@ func (a *API) clientView(e *entity.Entity) any {
 		PutBool("listed", x.Listed).Put("particles", int32(x.Particles))
 }
 
+// harmView is what hurts somebody at this moment. Its direct entity is nobody when the one to blame has hit by himself.
+func (a *API) harmView(e *entity.Entity) any {
+	src, ok := a.game.Entities.Harming(e)
+	if !ok {
+		return nil
+	}
+	c := nbt.NewCompound().Put("type", int32(src.Type)).Put("by", idOf(src.By)).Put("direct", idOf(src.Direct))
+	if at := src.At; at != nil {
+		c.Put("at", nbt.NewList(nbt.Double, at.X, at.Y, at.Z))
+	}
+	return c
+}
+
 func keysView(_ *API, e *entity.Entity) any {
 	if p := playerIn(e); p != nil {
 		return int32(p.Keys)
@@ -247,6 +269,12 @@ func stuckView(_ *API, e *entity.Entity) any {
 		return []int32{at.X, at.Y, at.Z}
 	}
 	return nil
+}
+
+func setUnseen(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	a.game.Entities.TakeUnseen(e, on)
+	return ok
 }
 
 // pushedView is what a piston does to an entity if it does not move it.
@@ -414,6 +442,26 @@ func roamsView(_ *API, e *entity.Entity) any {
 func setRoams(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 	on, ok := v.Bool(theValue)
 	return ok && entities.SetRoams(e, on)
+}
+
+// stanceView is the pose of anything, and whether it keeps it.
+func stanceView(_ *API, e *entity.Entity) any {
+	return nbt.NewCompound().Put("pose", int32(e.Body.Pose)).PutBool("fixed", e.Posed)
+}
+
+// setStance gives something a pose. Without one a player stands as the game wants again.
+func setStance(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	if v.Len() == 0 {
+		a.game.Entities.Unpose(e)
+		return true
+	}
+	pose, ok := v.Int32("pose")
+	fixed, _ := v.Bool("fixed")
+	if !ok || pose < 0 || pose > 0xFF {
+		return false
+	}
+	a.game.Entities.Pose(e, uint8(pose), fixed)
+	return true
 }
 
 func hungerView(_ *API, e *entity.Entity) any {
@@ -730,6 +778,24 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return nil, nil
 	},
+	"crits": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.entity(number(v, theValue))
+		p := playerIn(e)
+		if p == nil || err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.CanCrit(p, o))
+	},
+	"swingAs": func(a *API, e *entity.Entity, v any) (any, error) {
+		a.game.Publisher.Entity(e, &out.ArmSwing{ID: int32(e.ID), Off: number(v, "off") != 0, Kind: uint8(number(v, "kind")), Ticks: number(v, "ticks")}, true)
+		return nil, nil
+	},
+	"lands": func(a *API, e *entity.Entity, _ any) (any, error) {
+		if s := a.sessionOf(e); s != nil {
+			s.Lands()
+		}
+		return nil, nil
+	},
 	"tilt": func(a *API, e *entity.Entity, v any) (any, error) {
 		yaw, _ := asked(v).Float64("yaw")
 		if to, ok := asked(v).Int32("to"); ok {
@@ -839,6 +905,15 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			return nil, err
 		}
 		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
+	},
+	"worth": func(a *API, e *entity.Entity, _ any) (any, error) {
+		if points, ok := a.game.Entities.MayPay(e); ok {
+			return points, nil
+		}
+		return nil, nil
+	},
+	"dance": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.LetDance(e, number(v, theValue)))
 	},
 	// Whether the beam of a guardian shines now as it should.
 	"shine": func(a *API, e *entity.Entity, v any) (any, error) {
@@ -1073,6 +1148,32 @@ func (a *API) stackIn(v any) (item.Stack, error) {
 		return item.Stack{}, fmt.Errorf("%w: %w", ErrArgument, err)
 	}
 	return st, nil
+}
+
+// swellView is for how many ticks the fuse of a creeper has burnt.
+func swellView(_ *API, e *entity.Entity) any {
+	if x := creeperIn(e); x != nil {
+		return x.Swell
+	}
+	return nil
+}
+
+func setSwell(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32(theValue)
+	x := creeperIn(e)
+	if x == nil || !ok {
+		return false
+	}
+	x.Swell = max(min(n, x.Fuse), 0)
+	return true
+}
+
+func creeperIn(e *entity.Entity) *entities.Creeper {
+	if m, ok := e.Logic.(*entities.Mob); ok {
+		x, _ := m.Nature.(*entities.Creeper)
+		return x
+	}
+	return nil
 }
 
 func (a *API) sessionOf(e *entity.Entity) *session.Player {

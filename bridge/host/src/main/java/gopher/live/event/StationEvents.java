@@ -131,7 +131,9 @@ final class StationEvents {
         if (given.isEmpty()) {
             return;
         }
-        Map.Entry<Enchantment, Integer> hint = given.entrySet().iterator().next();
+        EnchantmentOffer shown = ((EnchantmentView) view).getOffers()[e.button()];
+        Map.Entry<Enchantment, Integer> hint = shown == null ? given.entrySet().iterator().next()
+                : Map.entry(shown.getEnchantment(), shown.getEnchantmentLevel());
         EnchantItemEvent event = new EnchantItemEvent(player, view, table, Wire.item(e.it()), e.cost(),
                 new LinkedHashMap<>(given), hint.getKey(), hint.getValue(), e.button());
         if (!EventBridge.call(e, event)) {

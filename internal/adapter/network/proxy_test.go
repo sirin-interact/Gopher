@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -11,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/port"
 )
 
 func binaryHeader(command, family byte, body ...byte) string {
@@ -141,6 +144,55 @@ func TestGate(t *testing.T) {
 			}
 			if !bytes.Equal(got, append(bytes.Clone(c.handshake), hello...)) || (asked == 1) != c.asked || failed != (c.asked && err != nil) {
 				t.Errorf("%s: read %x, asked %d times, failed %v", name, got, asked, failed)
+			}
+		}
+	}
+}
+
+// porter notes through which proxy somebody comes at each step of a login.
+type porter struct {
+	*door
+	steps chan netip.AddrPort
+}
+
+func (p porter) Admit(ctx context.Context, a port.LoginAttempt) (port.Admission, error) {
+	p.steps <- port.BalancerOf(ctx)
+	return p.door.Admit(ctx, a)
+}
+
+func (p porter) Receive(g port.Guest, again bool) port.Visit {
+	p.steps <- g.(port.Balanced).Balancer()
+	return p.door.Receive(g, again)
+}
+
+// TestProxyIsKnown has players who come straight here and some who come through a proxy, whose address is that of the socket.
+func TestProxyIsKnown(t *testing.T) {
+	for _, through := range []bool{false, true} {
+		o := options(t, false)
+		o.ProxyProtocol = through
+		n, d := newNetwork(t, o), porter{newDoor(), make(chan netip.AddrPort, 2)}
+		start(t, n, d)
+		c, err := dial(n.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.conn.Close() })
+		remote := c.conn.LocalAddr().(*net.TCPAddr).AddrPort()
+		var want netip.AddrPort
+		if through {
+			want, remote = remote, netip.MustParseAddrPort("198.51.100.1:5000")
+			io.WriteString(c.conn, "PROXY TCP4 198.51.100.1 192.0.2.1 5000 25565\r\n")
+		}
+		if err := c.join("Steve", false); err != nil {
+			t.Fatal(err)
+		}
+		l := receive(t, d.joined, "join").link
+		if got := l.(port.Balanced).Balancer(); got != want || l.Remote() != remote {
+			t.Errorf("through a proxy %t: the player comes from %v through %v", through, l.Remote(), got)
+		}
+		for _, step := range []string{"login", "configuration"} {
+			if got := receive(t, d.steps, step); got != want {
+				t.Errorf("through a proxy %t: at the %s the proxy is %v, not %v", through, step, got, want)
 			}
 		}
 	}

@@ -76,6 +76,14 @@ public final class AnimalTraits {
         }
     }
 
+    public static final class OfParrot {
+        private OfParrot() {}
+
+        public static boolean isDancing(HostEntity self) {
+            return self.flag("sways", false);
+        }
+    }
+
     public static final class Love {
         private Love() {}
 

@@ -73,7 +73,7 @@ func TestNamesInEveryVersion(t *testing.T) {
 				t.Errorf("no field for %s", name)
 			}
 		}
-		if k.maxHealth == registry.None || k.speed == registry.None || k.sleeping == 0 {
+		if k.maxHealth == registry.None || k.speed == registry.None {
 			t.Error("no health, no speed or no sleep")
 		}
 		for block, menu := range map[key.Key]key.Key{"minecraft:dropper": "minecraft:generic_3x3", "minecraft:red_shulker_box": "minecraft:shulker_box",

@@ -79,6 +79,56 @@ func TestSpawnProtection(t *testing.T) {
 	}
 }
 
+// TestWhyNobodyBuildsThere has a player click and hit blocks that it may not touch, before and since the game says why.
+func TestWhyNobodyBuildsThere(t *testing.T) {
+	for _, protocol := range []int32{protocol26_1 - 1, protocol26_1} {
+		data := testData()
+		data.Version.Protocol = protocol
+		r := start(t, newDisk(data), func(o *Options) { o.SpawnProtection = 1 })
+		alice, bob := r.join("Alice"), r.join("Bob")
+		for _, line := range []string{"op Bob", "setworldspawn 8 4 8", "worldborder center 8 8", "worldborder set 8", "gamemode creative Alice", "gamemode creative Bob", "tp Alice 10.5 4 8.5", "tp Bob 10.5 4 8.5"} {
+			r.run(line)
+		}
+		alice.confirm()
+		bob.confirm()
+		protected, beyond, free := geom.BlockPos{X: 9, Y: 3, Z: 8}, geom.BlockPos{X: 13, Y: 3, Z: 8}, geom.BlockPos{X: 10, Y: 3, Z: 10}
+		near, far := `{translate:"build.spawn_protection",color:"red",with:["9, 3, 8"]}`, `{translate:"build.tooHigh",color:"red",with:[63]}`
+		for _, c := range []struct {
+			who  *client
+			at   geom.BlockPos
+			digs bool
+			says string
+		}{
+			{alice, protected, false, near}, {alice, protected, true, near},
+			{alice, beyond, false, far}, {alice, beyond, true, ""}, {alice, free, false, ""},
+			{bob, beyond, false, far}, {bob, protected, false, ""},
+		} {
+			if protocol < protocol26_1 {
+				c.says = ""
+			}
+			c.who.read()
+			c.who.got = nil
+			if c.digs {
+				c.who.digs(c.at)
+			} else {
+				c.who.builds(c.at)
+			}
+			var said []string
+			for _, m := range c.who.read() {
+				if m, ok := m.(*out.SystemChat); ok && m.ActionBar {
+					said = append(said, plain(m.Text))
+				}
+			}
+			if got := strings.Join(said, " "); got != c.says {
+				t.Errorf("%d, %v, digs: %v: reads %s instead of %s", protocol, c.at, c.digs, got, c.says)
+			}
+			if shown := has(c.who, func(m *out.BlockChange) bool { return m.Pos == c.at }); c.digs && shown != (c.says == "") {
+				t.Errorf("%d, %v: the block that stays is shown again: %v", protocol, c.at, shown)
+			}
+		}
+	}
+}
+
 func TestSignsNearTheSpawn(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		alice := r.join("Alice")
@@ -371,4 +421,94 @@ func TestSummonedBlocks(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestOnlyTheClickedBlockIsGuarded builds from open blocks to where a player may not touch anything, and the other way round.
+func TestOnlyTheClickedBlockIsGuarded(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		alice := r.join("Alice")
+		who := alice.person()
+		r.join("Bob")
+		r.do(func() { r.opt.SpawnProtection = 1 })
+		for _, line := range []string{"op Bob", "setworldspawn 8 4 8", "worldborder center 8 8", "worldborder set 7", "fill 4 3 4 14 3 12 stone", "fill 4 4 4 14 8 12 air", "gamemode creative Alice"} {
+			r.must(line)
+		}
+		// The protection reaches from 7 to 9, the land from 5 to 11.
+		for _, c := range []struct {
+			what, block, item, stands, looks string
+			on                               geom.BlockPos // clicked instead of looked at
+			side                             geom.Face
+			then                             string
+			done                             bool
+		}{
+			{"a stone", "10 5 8 glass", "stone", "8.5 4 8.5", "-90 5", geom.BlockPos{X: 10, Y: 5, Z: 8}, geom.West, "if block 9 5 8 stone", true},
+			{"fire", "10 5 8 oak_planks", "flint_and_steel", "8.5 4 8.5", "-90 5", geom.BlockPos{X: 10, Y: 5, Z: 8}, geom.West, "if block 9 5 8 fire", true},
+			{"water", "10 5 8 glass", "water_bucket", "8.5 4 8.5", "-90 5", geom.BlockPos{}, 0, "if block 9 5 8 water", true},
+			{"water from a guarded block", "9 5 8 glass", "water_bucket", "11.5 4 8.5", "90 5", geom.BlockPos{}, 0, "if block 10 5 8 water", false},
+			{"a lily pad", "8 3 8 water", "lily_pad", "10.5 4 8.5", "90 41", geom.BlockPos{}, 0, "if block 8 4 8 lily_pad", true},
+			{"an egg", "8 3 8 water", "cow_spawn_egg", "10.5 4 8.5", "90 41", geom.BlockPos{}, 0, "if entity @e[type=cow]", false},
+			{"a bottle", "8 3 8 water", "glass_bottle", "10.5 4 8.5", "90 41", geom.BlockPos{}, 0, "if items entity Alice container.* potion", false},
+			{"a stone beyond the border", "11 5 8 glass", "stone", "9.5 4 8.5", "-90 5", geom.BlockPos{X: 11, Y: 5, Z: 8}, geom.East, "if block 12 5 8 stone", true},
+			{"a stand beyond the border", "11 5 8 glass", "armor_stand", "9.5 4 8.5", "-90 5", geom.BlockPos{X: 11, Y: 5, Z: 8}, geom.East, "if entity @e[type=armor_stand]", true},
+			{"a painting beyond the border", "11 5 8 glass", "painting", "9.5 4 8.5", "-90 5", geom.BlockPos{X: 11, Y: 5, Z: 8}, geom.East, "if entity @e[type=painting]", false},
+			{"a painting inside", "11 5 8 glass", "painting", "9.5 4 8.5", "-90 5", geom.BlockPos{X: 11, Y: 5, Z: 8}, geom.West, "if entity @e[type=painting]", true},
+			{"a bed with its head beyond the border", "11 3 8 stone", "red_bed", "9.5 4 8.5", "-90 40", geom.BlockPos{X: 11, Y: 3, Z: 8}, geom.Up, "if block 11 4 8 red_bed", false},
+			{"a boat", "10 3 8 stone", "oak_boat", "8.5 4 8.5", "-90 45", geom.BlockPos{}, 0, "if entity @e[type=oak_boat]", true},
+			{"a boat that reaches beyond the border", "11 3 8 stone", "oak_boat", "9.5 4 8.5", "-90 40", geom.BlockPos{}, 0, "if entity @e[type=oak_boat]", false},
+			{"a lily pad beyond the border", "12 3 8 water", "lily_pad", "10.5 4 8.5", "-90 41", geom.BlockPos{}, 0, "if block 12 4 8 lily_pad", false},
+		} {
+			r.must("setblock " + c.block)
+			r.must("item replace entity Alice weapon.mainhand with " + c.item)
+			r.must("tp Alice " + c.stands + " " + c.looks)
+			alice.confirm()
+			if c.on != (geom.BlockPos{}) {
+				alice.push(in.UseOn{Pos: c.on, Face: c.side, Cursor: [3]float32{0.5, 0.5, 0.5}})
+			} else {
+				var look geom.Rot
+				r.do(func() { look = who.body.Body.Rot })
+				alice.push(in.Use{Rot: look})
+			}
+			alice.settle()
+			if got := strings.Contains(r.run("execute "+c.then), "Test passed"); got != c.done {
+				t.Errorf("%s: %v", c.what, got)
+			}
+			r.run("kill @e[type=!player]")
+			r.run("clear Alice")
+			r.must("fill 4 3 4 14 3 12 stone")
+			r.must("fill 4 4 4 14 8 12 air")
+		}
+	})
+}
+
+func TestASpawnBeyondTheBorder(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.SpawnProtection = 1 })
+	alice := r.join("Alice")
+	r.join("Bob")
+	for _, line := range []string{"op Bob", "gamemode creative Alice", "setworldspawn 200 9 200", "worldborder center -7.5 3.2", "worldborder set 20", "tp Alice -6.5 4 3.5", "setblock -8 6 3 stone"} {
+		r.run(line)
+	}
+	alice.confirm()
+	who := alice.person()
+	r.do(func() {
+		for x, protected := range map[int32]bool{-10: false, -9: true, -7: true, -6: false} {
+			if may := r.mayTouch(who.body, geom.BlockPos{X: x, Y: 3, Z: 3}); may == protected {
+				t.Errorf("x %d: Alice may touch it: %v", x, may)
+			}
+		}
+		if at := r.start().Pos; at.X < 180 {
+			t.Errorf("new players appear at %v", at)
+		}
+	})
+	if at := last[*out.SpawnPoint](r.join("Carol")).Pos; at != (geom.BlockPos{X: -8, Y: 7, Z: 3}) {
+		t.Errorf("compasses point to %v", at)
+	}
+	r.run("worldborder center 5000 5000")
+	if at := last[*out.SpawnPoint](r.join("Erin")).Pos; at != (geom.BlockPos{X: 5000, Y: r.main().dim.MinY, Z: 5000}) {
+		t.Errorf("compasses point to %v where no land is loaded", at)
+	}
+	r.run("worldborder center 0 0")
+	r.run("worldborder set 1000")
+	if at := last[*out.SpawnPoint](r.join("Dave")).Pos; at != (geom.BlockPos{X: 200, Y: 9, Z: 200}) {
+		t.Errorf("compasses point to %v in a large world", at)
+	}
 }

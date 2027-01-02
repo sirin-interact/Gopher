@@ -87,7 +87,7 @@ func (g *Game) attachPlugins() {
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
-		Seek:    g.askTerrain(),
+		Seek:    g.askTerrain(), Treasure: g.askTreasure(),
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: g.enforce, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) }, Protect: func(blocks int) { o.SpawnProtection = blocks }, PauseAfter: func(seconds int) { g.rest.after = seconds }, Awake: func(on bool) { g.rest.awake = on },
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Lang: g.lang, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
@@ -240,6 +240,13 @@ func (w works) BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack, suit
 func (w works) Lid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	return w.blocks.HoldLid(l, at, open)
 }
+func (w works) Look(l *tick.Level, at geom.BlockPos, begins bool) {
+	if begins {
+		w.blocks.Opened(l, at)
+	} else {
+		w.blocks.Closed(l, at)
+	}
+}
 func (w works) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (any, bool) {
 	return w.blocks.Order(l, at, what, v)
 }
@@ -271,6 +278,10 @@ func (w works) HasLoot(table key.Key) bool {
 	return err == nil
 }
 
+func (w works) LootValues(table key.Key) (values []string, known bool) {
+	return w.goods.Loot.Values(table)
+}
+
 func (w works) Loot(l *tick.Level, at geom.BlockPos, table key.Key, o plugapi.LootOf) ([]item.Stack, error) {
 	x := loot.Context{Luck: o.Luck}
 	if o.Looted != nil {
@@ -290,6 +301,8 @@ func (w skies) Weather(l *tick.Level) plugapi.Weather {
 	s := &w.land(l).sky
 	return plugapi.Weather{Raining: s.raining, Thundering: s.thundering, RainFor: s.rain, ThunderFor: s.thunder, ClearFor: s.clear}
 }
+
+func (w skies) Darkness(l *tick.Level) uint8 { return w.land(l).sky.darkness }
 
 func (w skies) SetWeather(l *tick.Level, to plugapi.Weather) {
 	at := w.land(l)

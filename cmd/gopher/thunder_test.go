@@ -139,8 +139,8 @@ func (x *eavesdropper) sculk() {
 	x.sets(stone, "stone")
 	x.alice.seesBlock(stone, "minecraft:stone")
 	x.alice.must("break the stone", x.alice.Dig(soon(x.T), stone, geom.Up))
-	x.hears("Heard BlockReceiveGameEvent block_destroy at SCULK_SENSOR by Alice", "Heard GenericGameEvent block_destroy by Alice within 16",
-		"Heard GenericGameEvent sculk_sensor_tendrils_clicking by Alice within 16")
+	x.hears("Heard BlockReceiveGameEvent block_destroy at SCULK_SENSOR by Alice", "Heard GenericGameEvent block_destroy by Alice within 16 of a block",
+		"Heard GenericGameEvent sculk_sensor_tendrils_clicking by Alice within 16 of a block")
 	x.sets(sensor, "air")
 
 	catalyst := x.at(4, 0, 0)
@@ -148,7 +148,7 @@ func (x *eavesdropper) sculk() {
 	x.order("summon minecraft:cow %d %d %d {NoAI:1b}", catalyst.X+2, catalyst.Y, catalyst.Z)
 	x.alice.sees("minecraft:cow")
 	x.order("kill @e[type=cow]")
-	x.hears("Heard SculkBloomEvent at SCULK_CATALYST")
+	x.hears("Heard SculkBloomEvent at AIR")
 	x.alice.until("sculk veins", func() bool {
 		name := fmt.Sprint(x.alice.block(geom.BlockPos{X: catalyst.X + 2, Y: catalyst.Y, Z: catalyst.Z}))
 		return strings.Contains(name, "sculk") || strings.Contains(fmt.Sprint(x.alice.block(geom.BlockPos{X: catalyst.X + 2, Y: catalyst.Y - 1, Z: catalyst.Z})), "sculk")

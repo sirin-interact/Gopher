@@ -617,7 +617,7 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	r, at := s.roomOf(p.Entity), beside(on, side)
 	frame := s.Types.Info(kind).Is("ItemFrame")
-	if !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
+	if !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() || !r.ends.Holds(at) {
 		return false
 	}
 	c := nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z})

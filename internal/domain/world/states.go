@@ -73,7 +73,7 @@ func traitsOf(d *registry.Data, info *registry.StateInfo) (t uint8) {
 	if info.Flags&registry.Air == 0 {
 		t = info.Heightmaps&heightTypes | notAir
 	}
-	if info.Flags&registry.TicksRandomly != 0 {
+	if info.Flags&(registry.TicksRandomly|registry.FluidTicksRandomly) != 0 {
 		t |= ticks
 	}
 	if int(info.Fluid) < len(d.Fluids) && d.Fluids[info.Fluid].Amount > 0 {

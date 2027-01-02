@@ -107,11 +107,21 @@ func (b *Blocks) Dies(l *tick.Level, at geom.Vec3, points int32) bool {
 
 func (l *level) bloom(e *ear, from pos, points int32) {
 	s := l.get(e.at)
-	if points > 0 && l.b.env.Listener.Blooming(l.place(e.at, s), &points) && l.entity(e.at) == e.entity {
-		if d, ok := e.entity.Data.(*catalyst); ok { // as the listener has left it
-			for ; points > 0 && len(d.charges) < mostCharges; points -= mostCharge {
-				d.charges = append(d.charges, charge{at: from, points: min(points, mostCharge), fades: 1})
-			}
+	for i := 0; i < mostCharges && points > 0; i++ {
+		d, ok := e.entity.Data.(*catalyst)
+		if !ok || len(d.charges) >= mostCharges {
+			break
+		}
+		n := min(points, mostCharge)
+		points -= n
+		if !l.b.env.Listener.Blooming(l.place(from, l.get(from)), &n) || n <= 0 {
+			continue
+		}
+		if l.entity(e.at) != e.entity {
+			return
+		}
+		if d, ok = e.entity.Data.(*catalyst); ok { // as the listener has left it
+			d.charges = append(d.charges, charge{at: from, points: min(n, mostCharge), fades: 1})
 			l.seethe(e.at, e.entity, d)
 			l.touched(e.at)
 		}
@@ -211,7 +221,7 @@ func (l *level) moveCharge(d *catalyst, c *charge) {
 	s := l.get(c.at)
 	switch {
 	case l.isVein(s):
-		if !l.sinkIn(c.at, s, c) && r.IntN(chargeFades) == 0 {
+		if !l.sinkIn(d.at, s, c) && r.IntN(chargeFades) == 0 {
 			c.points /= 2
 		}
 	case l.isSculk(s):
@@ -219,14 +229,14 @@ func (l *level) moveCharge(d *catalyst, c *charge) {
 			break
 		}
 		calm := gap(c.at, d.at) <= calmRadius*calmRadius
-		if !calm && l.growsSculk(c) {
+		if !calm && l.growsSculk(d.at, c) {
 			break
 		}
 		if !calm {
 			c.points -= 1 + c.points/20
 		}
 	default:
-		if !l.veins(c.at) {
+		if !l.veins(d.at, c.at) {
 			if c.fades--; c.fades < 0 {
 				c.points = 0
 			}
@@ -256,9 +266,9 @@ func (l *level) showCharge(c *charge) {
 	l.happen(c.at, "PARTICLES_SCULK_CHARGE", (int32(math.Log1p(float64(c.points))*2.3)+1)<<6|faces, 0)
 }
 
-// sinkIn turns the ground under a vein into sculk, for one point.
-func (l *level) sinkIn(p pos, s state, c *charge) bool {
-	t := l.b.table
+// sinkIn turns the ground under a vein into sculk, for one point of the charge of a catalyst.
+func (l *level) sinkIn(by pos, s state, c *charge) bool {
+	t, p := l.b.table, c.at
 	sculk, ok := t.Find("minecraft:sculk")
 	if !ok {
 		return false
@@ -267,10 +277,10 @@ func (l *level) sinkIn(p pos, s state, c *charge) bool {
 	for _, i := range shuffled(l.b.rand, sides[:]) {
 		side := geom.Face(i)
 		ground := block.Next(p, side)
-		if was := l.get(ground); t.Is(s, block.SideProperty(side)) && t.In(was, l.b.tags.FeedsSculk) && l.turn(ground, was, sculk, Spreads, p) {
+		if was := l.get(ground); t.Is(s, block.SideProperty(side)) && t.In(was, l.b.tags.FeedsSculk) && l.turn(ground, was, sculk, Spreads, by) {
 			c.points--
 			l.ownSound(ground, sculk, placeSound, 0)
-			l.fringe(ground)
+			l.fringe(by, ground)
 			l.loosen(p)
 			return true
 		}
@@ -301,22 +311,22 @@ func (l *level) loosen(p pos) {
 }
 
 // fringe lets veins creep from a new sculk block over what is beside it.
-func (l *level) fringe(p pos) {
+func (l *level) fringe(by, p pos) {
 	for out := geom.Down; out <= geom.East; out++ {
 		for side := geom.Down; side <= geom.East; side++ {
 			if side == out || side == block.Opposite(out) {
 				continue
 			}
 			beside := block.Next(p, out)
-			if !l.creep(beside, side) {
-				l.creep(block.Next(beside, side), block.Opposite(out))
+			if !l.creep(by, beside, side) {
+				l.creep(by, block.Next(beside, side), block.Opposite(out))
 			}
 		}
 	}
 }
 
 // creep adds a vein at a side of a place when something is there to hold it.
-func (l *level) creep(p pos, side face) bool {
+func (l *level) creep(by, p pos, side face) bool {
 	t := l.b.table
 	vein, ok := t.Find("minecraft:sculk_vein")
 	if !ok {
@@ -341,13 +351,13 @@ func (l *level) creep(p pos, side face) bool {
 	if t.Is(s, block.SideProperty(side)) {
 		return false
 	}
-	return l.turn(p, was, t.Put(s, block.SideProperty(side), true), Spreads, p)
+	return l.turn(p, was, t.Put(s, block.SideProperty(side), true), Spreads, by)
 }
 
 // veins covers every side of a place that holds a vein.
-func (l *level) veins(p pos) (any bool) {
+func (l *level) veins(by, p pos) (any bool) {
 	for side := geom.Down; side <= geom.East; side++ {
-		any = l.creep(p, side) || any
+		any = l.creep(by, p, side) || any
 	}
 	return any || l.isVein(l.get(p))
 }
@@ -415,7 +425,7 @@ func (l *level) open(from, to pos) bool {
 }
 
 // growsSculk puts a sensor or shrieker on top of sculk.
-func (l *level) growsSculk(c *charge) bool {
+func (l *level) growsSculk(by pos, c *charge) bool {
 	top := block.Next(c.at, geom.Up)
 	was := l.get(top)
 	water := l.b.is(was, l.b.known.water) && l.b.table.Fluid(was).Source
@@ -428,7 +438,7 @@ func (l *level) growsSculk(c *charge) bool {
 		name = "minecraft:sculk_shrieker"
 	}
 	grown, ok := l.b.table.Find(key.Key(name))
-	if !ok || !l.turn(top, was, l.b.table.Put(grown, block.Waterlogged, water), Spreads, c.at) {
+	if !ok || !l.turn(top, was, l.b.table.Put(grown, block.Waterlogged, water), Spreads, by) {
 		return false
 	}
 	c.points -= growthCost

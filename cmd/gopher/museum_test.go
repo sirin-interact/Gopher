@@ -192,7 +192,7 @@ func (r *running) asks(lines ...string) (answers []string) {
 		r.command(fmt.Sprintf("minecraft:data get storage asked:%d-%d-", asked, i))
 	}
 	r.expect(regexp.MustCompile(fmt.Sprintf(`asked:%d-%d-.*\n`, asked, len(lines)-1)), 2*time.Minute)
-	said := r.output()[from:]
+	said := busy.ReplaceAllString(r.output()[from:], "")
 	for i := range lines {
 		answer, rest, _ := strings.Cut(said, fmt.Sprintf("asked:%d-%d-", asked, i))
 		_, said, _ = strings.Cut(rest, "\n")
@@ -200,6 +200,9 @@ func (r *running) asks(lines ...string) (answers []string) {
 	}
 	return answers
 }
+
+// busy is what the server says by itself on a slow machine.
+var busy = regexp.MustCompile(`(?m)^.*A tick took .*\n`)
 
 var refused = regexp.MustCompile(`<--\[HERE]|(?i)unable to|could not|invalid|failed|unknown|not loaded|not a valid|expected|malformed|unhandled|error|no entity was found`)
 

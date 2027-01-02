@@ -18,7 +18,6 @@ import gopher.live.player.Clients;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
-import gopher.value.damage.DamageSources;
 import io.papermc.paper.event.entity.EntityDyeEvent;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import io.papermc.paper.event.entity.EntityKnockbackEvent;
@@ -38,7 +37,6 @@ import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.damage.DamageSource;
-import org.bukkit.damage.DamageType;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.AreaEffectCloud;
@@ -167,8 +165,15 @@ final class DetailEvents {
     /** Instead of the usual event for items. The item is only there for the handlers. */
     @SuppressWarnings("deprecation")
     static void arrowTaken(Events.EntityPickupItem e) {
-        EventBridge.call(e, new PlayerPickupArrowEvent(Wire.player(e.id()),
-                Wire.entity(e.it(), org.bukkit.entity.Item.class), Wire.entity(e.arrow(), AbstractArrow.class)));
+        Player player = Wire.player(e.id());
+        AbstractArrow arrow = Wire.entity(e.arrow(), AbstractArrow.class);
+        PlayerPickupArrowEvent event = new PlayerPickupArrowEvent(player, Wire.entity(e.it(), org.bukkit.entity.Item.class), arrow);
+        boolean taken = EventBridge.call(e, event);
+        if (taken && !event.getFlyAtPlayer()) {
+            Pickups.vanish(arrow);
+        } else if (!taken && event.getFlyAtPlayer()) {
+            Pickups.fly(player, arrow, 1);
+        }
     }
 
     private static void burst(Events.Shatter e) {
@@ -292,10 +297,10 @@ final class DetailEvents {
 
     private static void destroyed(Events.VehicleDestroy e) {
         Entity by = Wire.entity(e.by());
+        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
         VehicleDestroyEvent event;
         try {
-            event = (VehicleDestroyEvent) DESTROYED.invokeExact(Wire.entity(e.id(), Vehicle.class),
-                    DamageSources.of(DamageType.GENERIC, by, by, null), by);
+            event = (VehicleDestroyEvent) DESTROYED.invokeExact(vehicle, Wire.harm(vehicle, by), by);
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -35,7 +36,8 @@ const sessionVariable = "GOPHER_SESSION_SERVICE"
 // watchdogVariable is how long a plugin may take before its host is ended.
 const watchdogVariable = "GOPHER_WATCHDOG"
 
-func watchdog(limit time.Duration) server.Watchdog {
+func watchdog(c config.Global) server.Watchdog {
+	limit := c.Timeout
 	if own, err := time.ParseDuration(os.Getenv(watchdogVariable)); err == nil {
 		limit = own
 	}

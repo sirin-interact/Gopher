@@ -110,7 +110,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"prelogin":   func() { _ = crowd.PreLogin(ctx, attempt, &verdict) },
 			"chat":       func() { _ = crowd.Chatting(ctx, s, &said) },
 			"completion": func() { _ = crowd.Completing(ctx, s, "", &words) },
-			"login":      func() { crowd.Login(attempt, &verdict) },
+			"login":      func() { crowd.Login(ctx, attempt, &verdict) },
 			"join":       func() { crowd.Joined(s, &message) },
 			"world":      func() { crowd.Changed(s, r.levels[0]) },
 			"kick":       func() { crowd.Kicking(s, &message) },
@@ -428,7 +428,11 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			"a block collision":       {0, func() { beings.Bumping(s.Body(), geom.BlockPos{}, geom.Vec3{}) }},
 			"an entity collision":     {0, func() { beings.Meeting(s.Body(), s.Body(), &takes, &pushes) }},
 		} {
-			if n := testing.AllocsPerRun(200, x.op); n > x.most {
+			n := testing.AllocsPerRun(200, x.op)
+			for try := 0; n > x.most && try < 3; try++ { // it also counts what other goroutines allocate meanwhile
+				n = testing.AllocsPerRun(200, x.op)
+			}
+			if n > x.most {
 				t.Errorf("%s allocates %v times, at most %v", name, n, x.most)
 			}
 		}

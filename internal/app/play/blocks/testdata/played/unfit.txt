@@ -1,0 +1,1865 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+scene unfit_stone_0 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_fence
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 nether_brick_fence
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 cobblestone_wall
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 iron_bars
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 glass_pane
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 copper_bars
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 redstone_wire
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 tripwire
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 oak_stairs[facing=north]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_stairs[facing=east,half=top]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 oak_fence_gate[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 chorus_plant
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 vine[north=true]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 glow_lichen[north=true,west=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 rail
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 powered_rail
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 stone
+set 5 2 1 5 2 1 stone
+set 8 2 1 8 2 1 stone
+set 11 2 1 11 2 1 stone
+set 2 2 4 2 2 4 stone
+set 5 2 4 5 2 4 stone
+set 8 2 4 8 2 4 stone
+set 11 2 4 11 2 4 stone
+set 2 2 7 2 2 7 stone
+set 5 2 7 5 2 7 stone
+set 8 2 7 8 2 7 stone
+set 11 2 7 11 2 7 stone
+set 2 2 10 2 2 10 stone
+set 5 2 10 5 2 10 stone
+set 8 2 10 8 2 10 stone
+set 11 2 10 11 2 10 stone
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 3 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 3 air
+is 11 2 2 6 2 2 6 air
+is 11 5 2 6 5 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 11 2 8 11 2 9 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 11 11 2 12 11 2 12 air
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 3 8 11 3 8 stone
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass
+scene unfit_stone_1 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_trapdoor[facing=north]
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 brown_mushroom_block
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 grass_block
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 mycelium
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 podzol
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 tripwire_hook[facing=north]
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 oak_sign
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 white_bed[facing=north,part=foot]
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 chest[facing=north,type=left]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_door[half=lower]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 repeater[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 note_block
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 farmland[moisture=3]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 pale_moss_carpet[bottom=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 fire
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 soul_fire
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 stone
+set 5 2 1 5 2 1 stone
+set 8 2 1 8 2 1 stone
+set 11 2 1 11 2 1 stone
+set 2 2 4 2 2 4 stone
+set 5 2 4 5 2 4 stone
+set 8 2 4 8 2 4 stone
+set 11 2 4 11 2 4 stone
+set 2 2 7 2 2 7 stone
+set 5 2 7 5 2 7 stone
+set 8 2 7 8 2 7 stone
+set 11 2 7 11 2 7 stone
+set 2 2 10 2 2 10 stone
+set 5 2 10 5 2 10 stone
+set 8 2 10 8 2 10 stone
+set 11 2 10 11 2 10 stone
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 3 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 3 air
+is 11 5 2 5 5 2 6 air
+is 11 2 2 6 2 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 11 2 9 11 2 9 air
+is 11 5 2 11 5 2 11 pale_moss_carpet[bottom=true,east=none,north=low,south=none,west=low]
+is 11 11 2 11 11 2 12 air
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 2 8 5 2 8 air
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 2 8 11 2 8 note_block[instrument=basedrum,note=0,powered=false]
+is 21 11 3 8 11 3 8 stone
+is 21 2 2 11 2 2 11 dirt
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 11 2 8 11 2 8 note_block[instrument=hat,note=0,powered=false]
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass
+scene unfit_same_1 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_trapdoor[facing=north]
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 brown_mushroom_block
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 grass_block
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 mycelium
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 podzol
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 tripwire_hook[facing=north]
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 oak_sign
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 white_bed[facing=north,part=foot]
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 chest[facing=north,type=left]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_door[half=lower]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 repeater[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 note_block
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 farmland[moisture=3]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 pale_moss_carpet[bottom=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 fire
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 soul_fire
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 oak_trapdoor[facing=north]
+set 5 2 1 5 2 1 brown_mushroom_block
+set 8 2 1 8 2 1 grass_block
+set 11 2 1 11 2 1 mycelium
+set 2 2 4 2 2 4 podzol
+set 5 2 4 5 2 4 tripwire_hook[facing=north]
+set 8 2 4 8 2 4 oak_sign
+set 11 2 4 11 2 4 white_bed[facing=north,part=foot]
+set 2 2 7 2 2 7 chest[facing=north,type=left]
+set 5 2 7 5 2 7 oak_door[half=lower]
+set 8 2 7 8 2 7 repeater[facing=north]
+set 11 2 7 11 2 7 note_block
+set 2 2 10 2 2 10 farmland[moisture=3]
+set 5 2 10 5 2 10 pale_moss_carpet[bottom=true]
+set 8 2 10 8 2 10 fire
+set 11 2 10 11 2 10 soul_fire
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 0 2 2 1 2 2 1 oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]
+is 0 5 2 1 5 2 1 brown_mushroom_block[down=true,east=true,north=true,south=false,up=true,west=true]
+is 0 8 2 1 8 2 1 grass_block[snowy=false]
+is 0 11 2 1 11 2 1 mycelium[snowy=false]
+is 0 5 2 2 5 2 2 brown_mushroom_block[down=true,east=true,north=false,south=true,up=true,west=true]
+is 0 2 2 4 2 2 4 podzol[snowy=false]
+is 0 5 2 4 5 2 4 tripwire_hook[attached=false,facing=north,powered=false]
+is 0 8 2 4 8 2 4 oak_sign[rotation=8,waterlogged=false]
+is 0 11 2 4 11 2 4 white_bed[facing=north,occupied=false,part=foot]
+is 0 11 2 5 11 2 5 air
+is 0 2 2 7 2 2 7 chest[facing=north,type=left,waterlogged=false]
+is 0 5 2 7 5 2 7 oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]
+is 0 8 2 7 8 2 7 repeater[delay=1,facing=north,locked=false,powered=false]
+is 0 11 2 7 11 2 7 note_block[instrument=harp,note=0,powered=false]
+is 0 2 2 10 2 2 10 farmland[moisture=3]
+is 0 5 2 10 5 2 10 pale_moss_carpet[bottom=true,east=none,north=low,south=none,west=none]
+is 0 8 2 10 8 2 10 fire[age=0,east=false,north=false,south=false,up=false,west=false]
+is 0 11 2 10 11 2 11 air
+is 0 5 2 11 5 2 11 pale_moss_carpet[bottom=true,east=none,north=none,south=low,west=low]
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 6 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 4 air
+is 11 2 2 6 2 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 11 2 9 11 2 9 air
+is 11 5 2 10 5 2 10 pale_moss_carpet[bottom=true,east=none,north=none,south=none,west=none]
+is 11 5 2 11 5 2 11 pale_moss_carpet[bottom=true,east=none,north=none,south=none,west=low]
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 11 11 2 12 11 2 12 air
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 2 8 5 2 8 air
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 2 8 11 2 8 note_block[instrument=basedrum,note=0,powered=false]
+is 21 11 3 8 11 3 8 stone
+is 21 2 2 11 2 2 11 dirt
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 11 2 8 11 2 8 note_block[instrument=hat,note=0,powered=false]
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass
+scene unfit_water_0 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_fence
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 nether_brick_fence
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 cobblestone_wall
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 iron_bars
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 glass_pane
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 copper_bars
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 redstone_wire
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 tripwire
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 oak_stairs[facing=north]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_stairs[facing=east,half=top]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 oak_fence_gate[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 chorus_plant
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 vine[north=true]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 glow_lichen[north=true,west=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 rail
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 powered_rail
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 water
+set 5 2 1 5 2 1 water
+set 8 2 1 8 2 1 water
+set 11 2 1 11 2 1 water
+set 2 2 4 2 2 4 water
+set 5 2 4 5 2 4 water
+set 8 2 4 8 2 4 water
+set 11 2 4 11 2 4 water
+set 2 2 7 2 2 7 water
+set 5 2 7 5 2 7 water
+set 8 2 7 8 2 7 water
+set 11 2 7 11 2 7 water
+set 2 2 10 2 2 10 water
+set 5 2 10 5 2 10 water
+set 8 2 10 8 2 10 water
+set 11 2 10 11 2 10 water
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 0 2 2 1 2 2 1 water[level=0]
+is 0 5 2 1 5 2 1 water[level=0]
+is 0 8 2 1 8 2 1 water[level=0]
+is 0 11 2 1 11 2 1 water[level=0]
+is 0 2 2 4 2 2 4 water[level=0]
+is 0 5 2 4 5 2 4 water[level=0]
+is 0 8 2 4 8 2 4 water[level=0]
+is 0 11 2 4 11 2 4 water[level=0]
+is 0 2 2 7 2 2 7 water[level=0]
+is 0 5 2 7 5 2 7 water[level=0]
+is 0 8 2 7 8 2 7 water[level=0]
+is 0 11 2 7 11 2 7 water[level=0]
+is 0 2 2 10 2 2 10 water[level=0]
+is 0 5 2 10 5 2 10 water[level=0]
+is 0 8 2 10 8 2 10 water[level=0]
+is 0 11 2 10 11 2 10 water[level=0]
+is 0 2 2 11 2 2 11 air
+is 0 5 2 11 5 2 11 glow_lichen[down=false,east=false,north=false,south=false,up=false,waterlogged=false,west=true]
+is 1 11 2 8 11 2 8 air
+is 5 1 2 1 1 2 1 water[level=1]
+is 5 3 2 1 4 2 1 water[level=1]
+is 5 6 2 1 7 2 1 water[level=1]
+is 5 9 2 1 10 2 1 water[level=1]
+is 5 12 2 1 12 2 1 water[level=1]
+is 5 1 2 4 1 2 4 water[level=1]
+is 5 3 2 4 4 2 4 water[level=1]
+is 5 6 2 4 7 2 4 water[level=1]
+is 5 9 2 4 10 2 4 water[level=1]
+is 5 12 2 4 12 2 4 water[level=1]
+is 5 8 2 5 8 2 5 water[level=1]
+is 5 11 2 5 11 2 5 water[level=1]
+is 5 1 2 7 1 2 7 water[level=1]
+is 5 3 2 7 4 2 7 water[level=1]
+is 5 6 2 7 7 2 7 water[level=1]
+is 5 9 2 7 10 2 7 water[level=1]
+is 5 12 2 7 12 2 7 water[level=1]
+is 5 11 2 8 11 2 8 water[level=1]
+is 5 1 2 10 1 2 10 water[level=1]
+is 5 3 2 10 4 2 10 water[level=1]
+is 5 6 2 10 7 2 10 water[level=1]
+is 5 9 2 10 10 2 10 water[level=1]
+is 5 12 2 10 12 2 10 water[level=1]
+is 5 2 2 11 2 2 11 water[level=1]
+is 10 13 2 1 13 2 1 water[level=2]
+is 10 3 2 2 3 2 3 water[level=2]
+is 10 6 2 2 6 2 3 water[level=2]
+is 10 9 2 2 9 2 3 water[level=2]
+is 10 12 2 2 12 2 3 water[level=2]
+is 10 1 2 3 1 2 3 water[level=2]
+is 10 4 2 3 4 2 3 water[level=2]
+is 10 7 2 3 7 2 3 water[level=2]
+is 10 10 2 3 10 2 3 water[level=2]
+is 10 13 2 4 13 2 4 water[level=2]
+is 10 3 2 5 3 2 6 water[level=2]
+is 10 6 2 5 6 2 6 water[level=2]
+is 10 9 2 5 9 2 6 water[level=2]
+is 10 12 2 5 12 2 6 water[level=2]
+is 10 1 2 6 1 2 6 water[level=2]
+is 10 4 2 6 4 2 6 water[level=2]
+is 10 7 2 6 7 2 6 water[level=2]
+is 10 10 2 6 10 2 6 water[level=2]
+is 10 13 2 7 13 2 7 water[level=2]
+is 10 3 2 8 3 2 9 water[level=2]
+is 10 6 2 8 6 2 9 water[level=2]
+is 10 9 2 8 9 2 9 water[level=2]
+is 10 12 2 8 12 2 9 water[level=2]
+is 10 1 2 9 1 2 9 water[level=2]
+is 10 4 2 9 4 2 9 water[level=2]
+is 10 7 2 9 7 2 9 water[level=2]
+is 10 10 2 9 10 2 9 water[level=2]
+is 10 13 2 10 13 2 10 water[level=2]
+is 10 3 2 11 3 2 11 water[level=2]
+is 10 6 2 11 6 2 11 water[level=2]
+is 10 9 2 11 9 2 11 water[level=2]
+is 10 12 2 11 12 2 11 water[level=2]
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 3 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 3 air
+is 11 2 2 6 2 2 6 air
+is 11 5 2 6 5 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 11 2 9 11 2 9 air
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 11 11 2 12 11 2 12 air
+is 15 14 2 1 14 2 1 water[level=3]
+is 15 13 2 2 13 2 3 water[level=3]
+is 15 2 2 3 2 2 3 water[level=1]
+is 15 5 2 3 5 2 3 water[level=1]
+is 15 8 2 3 8 2 3 water[level=1]
+is 15 11 2 3 11 2 3 water[level=1]
+is 15 14 2 4 14 2 4 water[level=3]
+is 15 13 2 5 13 2 6 water[level=3]
+is 15 2 2 6 2 2 6 water[level=1]
+is 15 5 2 6 5 2 6 water[level=1]
+is 15 8 2 6 8 2 6 water[level=1]
+is 15 11 2 6 11 2 6 water[level=1]
+is 15 14 2 7 14 2 7 water[level=3]
+is 15 13 2 8 13 2 9 water[level=3]
+is 15 2 2 9 2 2 9 water[level=1]
+is 15 5 2 9 5 2 9 water[level=1]
+is 15 8 2 9 8 2 9 water[level=1]
+is 15 11 2 9 11 2 9 water[level=1]
+is 15 14 2 10 14 2 10 water[level=3]
+is 15 13 2 11 13 2 11 water[level=3]
+is 15 2 2 12 2 2 12 water[level=2]
+is 15 3 2 12 3 2 12 water[level=3]
+is 15 6 2 12 6 2 12 water[level=3]
+is 15 9 2 12 9 2 12 water[level=3]
+is 15 12 2 12 12 2 12 water[level=3]
+is 20 14 2 2 14 2 3 water[level=4]
+is 20 14 2 5 14 2 6 water[level=4]
+is 20 14 2 8 14 2 9 water[level=4]
+is 20 14 2 11 14 2 11 water[level=4]
+is 20 1 2 12 1 2 12 water[level=3]
+is 20 4 2 12 5 2 12 water[level=4]
+is 20 7 2 12 8 2 12 water[level=4]
+is 20 10 2 12 11 2 12 water[level=4]
+is 20 13 2 12 13 2 12 water[level=4]
+is 20 2 2 13 2 2 13 water[level=3]
+is 20 3 2 13 3 2 13 water[level=4]
+is 20 6 2 13 6 2 13 water[level=4]
+is 20 9 2 13 9 2 13 water[level=4]
+is 20 12 2 13 12 2 13 water[level=4]
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 3 8 11 3 8 stone
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 25 14 2 12 14 2 12 water[level=5]
+is 25 1 2 13 1 2 13 water[level=4]
+is 25 4 2 13 5 2 13 water[level=5]
+is 25 7 2 13 8 2 13 water[level=5]
+is 25 10 2 13 11 2 13 water[level=5]
+is 25 13 2 13 13 2 13 water[level=5]
+is 25 2 2 14 2 2 14 water[level=4]
+is 25 3 2 14 3 2 14 water[level=5]
+is 25 6 2 14 6 2 14 water[level=5]
+is 25 9 2 14 9 2 14 water[level=5]
+is 25 12 2 14 12 2 14 water[level=5]
+is 30 14 2 13 14 2 13 water[level=6]
+is 30 1 2 14 1 2 14 water[level=5]
+is 30 4 2 14 5 2 14 water[level=6]
+is 30 7 2 14 8 2 14 water[level=6]
+is 30 10 2 14 11 2 14 water[level=6]
+is 30 13 2 14 13 2 14 water[level=6]
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 35 14 2 14 14 2 14 water[level=7]
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass
+scene unfit_water_1 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_trapdoor[facing=north]
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 brown_mushroom_block
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 grass_block
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 mycelium
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 podzol
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 tripwire_hook[facing=north]
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 oak_sign
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 white_bed[facing=north,part=foot]
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 chest[facing=north,type=left]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_door[half=lower]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 repeater[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 note_block
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 farmland[moisture=3]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 pale_moss_carpet[bottom=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 fire
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 soul_fire
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 water
+set 5 2 1 5 2 1 water
+set 8 2 1 8 2 1 water
+set 11 2 1 11 2 1 water
+set 2 2 4 2 2 4 water
+set 5 2 4 5 2 4 water
+set 8 2 4 8 2 4 water
+set 11 2 4 11 2 4 water
+set 2 2 7 2 2 7 water
+set 5 2 7 5 2 7 water
+set 8 2 7 8 2 7 water
+set 11 2 7 11 2 7 water
+set 2 2 10 2 2 10 water
+set 5 2 10 5 2 10 water
+set 8 2 10 8 2 10 water
+set 11 2 10 11 2 10 water
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 0 2 2 1 2 2 1 water[level=0]
+is 0 5 2 1 5 2 1 water[level=0]
+is 0 8 2 1 8 2 1 water[level=0]
+is 0 11 2 1 11 2 1 water[level=0]
+is 0 2 2 4 2 2 4 water[level=0]
+is 0 5 2 4 5 2 4 water[level=0]
+is 0 8 2 4 8 2 4 water[level=0]
+is 0 11 2 4 11 2 4 water[level=0]
+is 0 11 2 5 11 2 5 air
+is 0 2 2 7 2 2 7 water[level=0]
+is 0 5 2 7 5 2 7 water[level=0]
+is 0 8 2 7 8 2 7 water[level=0]
+is 0 11 2 7 11 2 7 water[level=0]
+is 0 2 2 10 2 2 10 water[level=0]
+is 0 5 2 10 5 2 10 water[level=0]
+is 0 8 2 10 8 2 10 water[level=0]
+is 0 11 2 10 11 2 10 water[level=0]
+is 0 5 2 11 5 2 11 pale_moss_carpet[bottom=true,east=none,north=none,south=low,west=low]
+is 0 11 2 11 11 2 11 air
+is 5 1 2 1 1 2 1 water[level=1]
+is 5 3 2 1 4 2 1 water[level=1]
+is 5 6 2 1 7 2 1 water[level=1]
+is 5 9 2 1 10 2 1 water[level=1]
+is 5 12 2 1 12 2 1 water[level=1]
+is 5 1 2 4 1 2 4 water[level=1]
+is 5 3 2 4 4 2 4 water[level=1]
+is 5 6 2 4 7 2 4 water[level=1]
+is 5 9 2 4 10 2 4 water[level=1]
+is 5 12 2 4 12 2 4 water[level=1]
+is 5 5 2 5 5 2 5 water[level=1]
+is 5 11 2 5 11 2 5 water[level=1]
+is 5 1 2 7 1 2 7 water[level=1]
+is 5 3 2 7 4 2 7 water[level=1]
+is 5 6 2 7 7 2 7 water[level=1]
+is 5 9 2 7 10 2 7 water[level=1]
+is 5 12 2 7 12 2 7 water[level=1]
+is 5 8 2 8 8 2 8 water[level=1]
+is 5 1 2 10 1 2 10 water[level=1]
+is 5 3 2 10 4 2 10 water[level=1]
+is 5 6 2 10 7 2 10 water[level=1]
+is 5 9 2 10 10 2 10 water[level=1]
+is 5 12 2 10 12 2 10 water[level=1]
+is 5 5 2 11 5 2 11 water[level=1]
+is 5 8 2 11 8 2 11 water[level=1]
+is 5 11 2 11 11 2 11 water[level=1]
+is 10 13 2 1 13 2 1 water[level=2]
+is 10 3 2 2 3 2 3 water[level=2]
+is 10 6 2 2 6 2 3 water[level=2]
+is 10 9 2 2 9 2 3 water[level=2]
+is 10 12 2 2 12 2 3 water[level=2]
+is 10 1 2 3 1 2 3 water[level=2]
+is 10 4 2 3 4 2 3 water[level=2]
+is 10 7 2 3 7 2 3 water[level=2]
+is 10 10 2 3 10 2 3 water[level=2]
+is 10 13 2 4 13 2 4 water[level=2]
+is 10 3 2 5 3 2 6 water[level=2]
+is 10 6 2 5 6 2 6 water[level=2]
+is 10 9 2 5 9 2 6 water[level=2]
+is 10 12 2 5 12 2 6 water[level=2]
+is 10 1 2 6 1 2 6 water[level=2]
+is 10 4 2 6 4 2 6 water[level=2]
+is 10 7 2 6 7 2 6 water[level=2]
+is 10 10 2 6 10 2 6 water[level=2]
+is 10 13 2 7 13 2 7 water[level=2]
+is 10 2 2 8 2 2 8 chest[facing=north,type=single,waterlogged=false]
+is 10 3 2 8 3 2 9 water[level=2]
+is 10 6 2 8 6 2 9 water[level=2]
+is 10 9 2 8 9 2 9 water[level=2]
+is 10 12 2 8 12 2 9 water[level=2]
+is 10 1 2 9 1 2 9 water[level=2]
+is 10 4 2 9 4 2 9 water[level=2]
+is 10 7 2 9 7 2 9 water[level=2]
+is 10 10 2 9 10 2 9 water[level=2]
+is 10 13 2 10 13 2 10 water[level=2]
+is 10 3 2 11 3 2 11 water[level=2]
+is 10 6 2 11 6 2 11 water[level=2]
+is 10 9 2 11 9 2 11 water[level=2]
+is 10 12 2 11 12 2 11 water[level=2]
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 3 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 3 air
+is 11 2 2 6 2 2 6 air
+is 11 5 2 6 5 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 11 2 9 11 2 9 air
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 11 11 2 12 11 2 12 air
+is 15 14 2 1 14 2 1 water[level=3]
+is 15 13 2 2 13 2 3 water[level=3]
+is 15 2 2 3 2 2 3 water[level=1]
+is 15 5 2 3 5 2 3 water[level=1]
+is 15 8 2 3 8 2 3 water[level=1]
+is 15 11 2 3 11 2 3 water[level=1]
+is 15 14 2 4 14 2 4 water[level=3]
+is 15 13 2 5 13 2 6 water[level=3]
+is 15 2 2 6 2 2 6 water[level=1]
+is 15 5 2 6 5 2 6 water[level=1]
+is 15 8 2 6 8 2 6 water[level=1]
+is 15 11 2 6 11 2 6 water[level=1]
+is 15 14 2 7 14 2 7 water[level=3]
+is 15 13 2 8 13 2 9 water[level=3]
+is 15 2 2 9 2 2 9 water[level=1]
+is 15 5 2 9 5 2 9 water[level=1]
+is 15 8 2 9 8 2 9 water[level=1]
+is 15 11 2 9 11 2 9 water[level=1]
+is 15 14 2 10 14 2 10 water[level=3]
+is 15 13 2 11 13 2 11 water[level=3]
+is 15 3 2 12 3 2 12 water[level=3]
+is 15 5 2 12 5 2 12 water[level=2]
+is 15 6 2 12 6 2 12 water[level=3]
+is 15 8 2 12 8 2 12 water[level=2]
+is 15 9 2 12 9 2 12 water[level=3]
+is 15 11 2 12 11 2 12 water[level=2]
+is 15 12 2 12 12 2 12 water[level=3]
+is 20 14 2 2 14 2 3 water[level=4]
+is 20 14 2 5 14 2 6 water[level=4]
+is 20 14 2 8 14 2 9 water[level=4]
+is 20 14 2 11 14 2 11 water[level=4]
+is 20 2 2 12 2 2 12 water[level=4]
+is 20 4 2 12 4 2 12 water[level=3]
+is 20 7 2 12 7 2 12 water[level=3]
+is 20 10 2 12 10 2 12 water[level=3]
+is 20 13 2 12 13 2 12 water[level=4]
+is 20 3 2 13 3 2 13 water[level=4]
+is 20 5 2 13 5 2 13 water[level=3]
+is 20 6 2 13 6 2 13 water[level=4]
+is 20 8 2 13 8 2 13 water[level=3]
+is 20 9 2 13 9 2 13 water[level=4]
+is 20 11 2 13 11 2 13 water[level=3]
+is 20 12 2 13 12 2 13 water[level=4]
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 2 8 5 2 8 air
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 2 8 11 2 8 note_block[instrument=basedrum,note=0,powered=false]
+is 21 11 3 8 11 3 8 stone
+is 21 2 2 11 2 2 11 dirt
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 25 5 2 8 5 2 8 water[level=1]
+is 25 1 2 12 1 2 12 water[level=5]
+is 25 14 2 12 14 2 12 water[level=5]
+is 25 2 2 13 2 2 13 water[level=5]
+is 25 4 2 13 4 2 13 water[level=4]
+is 25 7 2 13 7 2 13 water[level=4]
+is 25 10 2 13 10 2 13 water[level=4]
+is 25 13 2 13 13 2 13 water[level=5]
+is 25 3 2 14 3 2 14 water[level=5]
+is 25 5 2 14 5 2 14 water[level=4]
+is 25 6 2 14 6 2 14 water[level=5]
+is 25 8 2 14 8 2 14 water[level=4]
+is 25 9 2 14 9 2 14 water[level=5]
+is 25 11 2 14 11 2 14 water[level=4]
+is 25 12 2 14 12 2 14 water[level=5]
+is 30 1 2 13 1 2 13 water[level=6]
+is 30 14 2 13 14 2 13 water[level=6]
+is 30 2 2 14 2 2 14 water[level=6]
+is 30 4 2 14 4 2 14 water[level=5]
+is 30 7 2 14 7 2 14 water[level=5]
+is 30 10 2 14 10 2 14 water[level=5]
+is 30 13 2 14 13 2 14 water[level=6]
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 35 1 2 14 1 2 14 water[level=7]
+is 35 14 2 14 14 2 14 water[level=7]
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 11 2 8 11 2 8 note_block[instrument=hat,note=0,powered=false]
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass
+scene unfit_sand_0 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_fence
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 nether_brick_fence
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 cobblestone_wall
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 iron_bars
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 glass_pane
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 copper_bars
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 redstone_wire
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 tripwire
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 oak_stairs[facing=north]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_stairs[facing=east,half=top]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 oak_fence_gate[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 chorus_plant
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 vine[north=true]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 glow_lichen[north=true,west=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 rail
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 powered_rail
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 sand
+set 5 2 1 5 2 1 sand
+set 8 2 1 8 2 1 sand
+set 11 2 1 11 2 1 sand
+set 2 2 4 2 2 4 sand
+set 5 2 4 5 2 4 sand
+set 8 2 4 8 2 4 sand
+set 11 2 4 11 2 4 sand
+set 2 2 7 2 2 7 sand
+set 5 2 7 5 2 7 sand
+set 8 2 7 8 2 7 sand
+set 11 2 7 11 2 7 sand
+set 2 2 10 2 2 10 sand
+set 5 2 10 5 2 10 sand
+set 8 2 10 8 2 10 sand
+set 11 2 10 11 2 10 sand
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 0 2 2 1 2 2 1 sand
+is 0 5 2 1 5 2 1 sand
+is 0 8 2 1 8 2 1 sand
+is 0 11 2 1 11 2 1 sand
+is 0 2 2 2 2 2 2 oak_fence[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 5 2 2 5 2 2 nether_brick_fence[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 8 2 2 8 2 2 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 11 2 2 11 2 2 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 4 2 2 4 sand
+is 0 5 2 4 5 2 4 sand
+is 0 8 2 4 8 2 4 sand
+is 0 11 2 4 11 2 4 sand
+is 0 2 2 5 2 2 5 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 5 2 5 5 2 5 copper_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 7 2 2 7 sand
+is 0 5 2 7 5 2 7 sand
+is 0 8 2 7 8 2 7 sand
+is 0 11 2 7 11 2 7 sand
+is 0 2 2 10 2 2 10 sand
+is 0 5 2 10 5 2 10 sand
+is 0 8 2 10 8 2 10 sand
+is 0 11 2 10 11 2 10 sand
+is 1 11 2 8 11 2 8 air
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 3 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 3 air
+is 11 2 2 6 2 2 6 air
+is 11 5 2 6 5 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 11 2 9 11 2 9 air
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 11 11 2 12 11 2 12 air
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 2 2 8 2 2 cobblestone_wall[east=none,north=tall,south=none,up=true,waterlogged=false,west=none]
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 3 8 11 3 8 stone
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 2 2 8 2 2 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass
+scene unfit_sand_1 60 real
+set 1 1 1 14 1 14 stone
+set 2 2 2 2 2 2 oak_trapdoor[facing=north]
+set 2 2 1 2 2 1 stone
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 5 2 2 5 2 2 brown_mushroom_block
+set 5 2 1 5 2 1 stone
+set 5 2 3 5 2 3 stone
+set 4 2 2 4 2 2 stone
+set 8 2 2 8 2 2 grass_block
+set 8 2 1 8 2 1 stone
+set 8 2 3 8 2 3 stone
+set 7 2 2 7 2 2 stone
+set 11 2 2 11 2 2 mycelium
+set 11 2 1 11 2 1 stone
+set 11 2 3 11 2 3 stone
+set 10 2 2 10 2 2 stone
+set 2 2 5 2 2 5 podzol
+set 2 2 4 2 2 4 stone
+set 2 2 6 2 2 6 stone
+set 1 2 5 1 2 5 stone
+set 5 2 5 5 2 5 tripwire_hook[facing=north]
+set 5 2 4 5 2 4 stone
+set 5 2 6 5 2 6 stone
+set 4 2 5 4 2 5 stone
+set 8 2 5 8 2 5 oak_sign
+set 8 2 4 8 2 4 stone
+set 8 2 6 8 2 6 stone
+set 7 2 5 7 2 5 stone
+set 11 2 5 11 2 5 white_bed[facing=north,part=foot]
+set 11 2 4 11 2 4 stone
+set 11 2 6 11 2 6 stone
+set 10 2 5 10 2 5 stone
+set 2 2 8 2 2 8 chest[facing=north,type=left]
+set 2 2 7 2 2 7 stone
+set 2 2 9 2 2 9 stone
+set 1 2 8 1 2 8 stone
+set 5 2 8 5 2 8 oak_door[half=lower]
+set 5 2 7 5 2 7 stone
+set 5 2 9 5 2 9 stone
+set 4 2 8 4 2 8 stone
+set 8 2 8 8 2 8 repeater[facing=north]
+set 8 2 7 8 2 7 stone
+set 8 2 9 8 2 9 stone
+set 7 2 8 7 2 8 stone
+set 11 2 8 11 2 8 note_block
+set 11 2 7 11 2 7 stone
+set 11 2 9 11 2 9 stone
+set 10 2 8 10 2 8 stone
+set 2 2 11 2 2 11 farmland[moisture=3]
+set 2 2 10 2 2 10 stone
+set 2 2 12 2 2 12 stone
+set 1 2 11 1 2 11 stone
+set 5 2 11 5 2 11 pale_moss_carpet[bottom=true]
+set 5 2 10 5 2 10 stone
+set 5 2 12 5 2 12 stone
+set 4 2 11 4 2 11 stone
+set 8 2 11 8 2 11 fire
+set 8 2 10 8 2 10 stone
+set 8 2 12 8 2 12 stone
+set 7 2 11 7 2 11 stone
+set 11 2 11 11 2 11 soul_fire
+set 11 2 10 11 2 10 stone
+set 11 2 12 11 2 12 stone
+set 10 2 11 10 2 11 stone
+at 0
+set 2 2 1 2 2 1 sand
+set 5 2 1 5 2 1 sand
+set 8 2 1 8 2 1 sand
+set 11 2 1 11 2 1 sand
+set 2 2 4 2 2 4 sand
+set 5 2 4 5 2 4 sand
+set 8 2 4 8 2 4 sand
+set 11 2 4 11 2 4 sand
+set 2 2 7 2 2 7 sand
+set 5 2 7 5 2 7 sand
+set 8 2 7 8 2 7 sand
+set 11 2 7 11 2 7 sand
+set 2 2 10 2 2 10 sand
+set 5 2 10 5 2 10 sand
+set 8 2 10 8 2 10 sand
+set 11 2 10 11 2 10 sand
+at 10
+set 2 2 3 2 2 3 air
+set 5 2 3 5 2 3 air
+set 8 2 3 8 2 3 air
+set 11 2 3 11 2 3 air
+set 2 2 6 2 2 6 air
+set 5 2 6 5 2 6 air
+set 8 2 6 8 2 6 air
+set 11 2 6 11 2 6 air
+set 2 2 9 2 2 9 air
+set 5 2 9 5 2 9 air
+set 8 2 9 8 2 9 air
+set 11 2 9 11 2 9 air
+set 2 2 12 2 2 12 air
+set 5 2 12 5 2 12 air
+set 8 2 12 8 2 12 air
+set 11 2 12 11 2 12 air
+at 20
+set 2 3 2 2 3 2 stone
+set 5 3 2 5 3 2 stone
+set 8 3 2 8 3 2 stone
+set 11 3 2 11 3 2 stone
+set 2 3 5 2 3 5 stone
+set 5 3 5 5 3 5 stone
+set 8 3 5 8 3 5 stone
+set 11 3 5 11 3 5 stone
+set 2 3 8 2 3 8 stone
+set 5 3 8 5 3 8 stone
+set 8 3 8 8 3 8 stone
+set 11 3 8 11 3 8 stone
+set 2 3 11 2 3 11 stone
+set 5 3 11 5 3 11 stone
+set 8 3 11 8 3 11 stone
+set 11 3 11 11 3 11 stone
+at 30
+set 2 3 2 2 3 2 air
+set 5 3 2 5 3 2 air
+set 8 3 2 8 3 2 air
+set 11 3 2 11 3 2 air
+set 2 3 5 2 3 5 air
+set 5 3 5 5 3 5 air
+set 8 3 5 8 3 5 air
+set 11 3 5 11 3 5 air
+set 2 3 8 2 3 8 air
+set 5 3 8 5 3 8 air
+set 8 3 8 8 3 8 air
+set 11 3 8 11 3 8 air
+set 2 3 11 2 3 11 air
+set 5 3 11 5 3 11 air
+set 8 3 11 8 3 11 air
+set 11 3 11 11 3 11 air
+at 40
+set 2 1 2 2 1 2 glass
+set 5 1 2 5 1 2 glass
+set 8 1 2 8 1 2 glass
+set 11 1 2 11 1 2 glass
+set 2 1 5 2 1 5 glass
+set 5 1 5 5 1 5 glass
+set 8 1 5 8 1 5 glass
+set 11 1 5 11 1 5 glass
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 glass
+set 8 1 8 8 1 8 glass
+set 11 1 8 11 1 8 glass
+set 2 1 11 2 1 11 glass
+set 5 1 11 5 1 11 glass
+set 8 1 11 8 1 11 glass
+set 11 1 11 11 1 11 glass
+is 0 2 2 1 2 2 1 sand
+is 0 5 2 1 5 2 1 sand
+is 0 8 2 1 8 2 1 sand
+is 0 11 2 1 11 2 1 sand
+is 0 2 2 4 2 2 4 sand
+is 0 5 2 4 5 2 4 sand
+is 0 8 2 4 8 2 4 sand
+is 0 11 2 4 11 2 4 sand
+is 0 11 2 5 11 2 5 air
+is 0 2 2 7 2 2 7 sand
+is 0 5 2 7 5 2 7 sand
+is 0 8 2 7 8 2 7 sand
+is 0 11 2 7 11 2 7 sand
+is 0 2 2 10 2 2 10 sand
+is 0 5 2 10 5 2 10 sand
+is 0 8 2 10 8 2 10 sand
+is 0 11 2 10 11 2 10 sand
+is 0 5 2 11 5 2 11 pale_moss_carpet[bottom=true,east=none,north=low,south=low,west=low]
+is 0 11 2 11 11 2 11 air
+is 11 2 2 3 2 2 3 air
+is 11 5 2 3 5 2 3 air
+is 11 8 2 3 8 2 3 air
+is 11 11 2 3 11 2 3 air
+is 11 5 2 5 5 2 6 air
+is 11 2 2 6 2 2 6 air
+is 11 8 2 6 8 2 6 air
+is 11 11 2 6 11 2 6 air
+is 11 2 2 9 2 2 9 air
+is 11 5 2 9 5 2 9 air
+is 11 8 2 9 8 2 9 air
+is 11 11 2 9 11 2 9 air
+is 11 5 2 11 5 2 11 pale_moss_carpet[bottom=true,east=none,north=low,south=none,west=low]
+is 11 2 2 12 2 2 12 air
+is 11 5 2 12 5 2 12 air
+is 11 8 2 12 8 2 12 air
+is 11 11 2 12 11 2 12 air
+is 21 2 3 2 2 3 2 stone
+is 21 5 3 2 5 3 2 stone
+is 21 8 3 2 8 3 2 stone
+is 21 11 3 2 11 3 2 stone
+is 21 2 3 5 2 3 5 stone
+is 21 5 3 5 5 3 5 stone
+is 21 8 3 5 8 3 5 stone
+is 21 11 3 5 11 3 5 stone
+is 21 2 3 8 2 3 8 stone
+is 21 5 2 8 5 2 8 air
+is 21 5 3 8 5 3 8 stone
+is 21 8 3 8 8 3 8 stone
+is 21 11 2 8 11 2 8 note_block[instrument=basedrum,note=0,powered=false]
+is 21 11 3 8 11 3 8 stone
+is 21 2 2 11 2 2 11 dirt
+is 21 2 3 11 2 3 11 stone
+is 21 5 3 11 5 3 11 stone
+is 21 8 3 11 8 3 11 stone
+is 21 11 3 11 11 3 11 stone
+is 31 2 3 2 2 3 2 air
+is 31 5 3 2 5 3 2 air
+is 31 8 3 2 8 3 2 air
+is 31 11 3 2 11 3 2 air
+is 31 2 3 5 2 3 5 air
+is 31 5 3 5 5 3 5 air
+is 31 8 3 5 8 3 5 air
+is 31 11 3 5 11 3 5 air
+is 31 2 3 8 2 3 8 air
+is 31 5 3 8 5 3 8 air
+is 31 8 3 8 8 3 8 air
+is 31 11 3 8 11 3 8 air
+is 31 2 3 11 2 3 11 air
+is 31 5 3 11 5 3 11 air
+is 31 8 3 11 8 3 11 air
+is 31 11 3 11 11 3 11 air
+is 41 2 1 2 2 1 2 glass
+is 41 5 1 2 5 1 2 glass
+is 41 8 1 2 8 1 2 glass
+is 41 11 1 2 11 1 2 glass
+is 41 2 1 5 2 1 5 glass
+is 41 5 1 5 5 1 5 glass
+is 41 8 1 5 8 1 5 glass
+is 41 11 1 5 11 1 5 glass
+is 41 2 1 8 2 1 8 glass
+is 41 5 1 8 5 1 8 glass
+is 41 8 1 8 8 1 8 glass
+is 41 11 1 8 11 1 8 glass
+is 41 11 2 8 11 2 8 note_block[instrument=hat,note=0,powered=false]
+is 41 2 1 11 2 1 11 glass
+is 41 5 1 11 5 1 11 glass
+is 41 8 1 11 8 1 11 glass
+is 41 11 1 11 11 1 11 glass

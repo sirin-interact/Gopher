@@ -2,6 +2,8 @@ package game
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -122,23 +125,26 @@ func TestFlatBedrock(t *testing.T) {
 				return w
 			}
 		})
+		var l *tick.Level
+		var maker port.Generator
+		var remake func(context.Context, *int64, geom.ChunkPos) (*world.Column, error)
 		r.do(func() {
-			l := r.lands[1].level
+			l = r.lands[1].level
 			if r.lands[1].structures = true; c.layers {
 				r.lands[1].generator = villages
 			}
-			maker, err := r.levels.maker(l.Dim)
-			if err != nil {
-				t.Fatal(err)
-			}
-			made, _, err := maker.Generate(t.Context(), l.Dim, geom.ChunkPos{X: 99})
-			if err != nil {
-				t.Fatal(err)
-			}
-			again, err := nature{r.Game}.Remaker(l)(t.Context(), nil, geom.ChunkPos{X: 99})
-			if err != nil {
-				t.Fatal(err)
-			}
+			maker, _ = r.levels.maker(l.Dim)
+			remake = nature{r.Game}.Remaker(l)
+		})
+		made, _, err := maker.Generate(t.Context(), l.Dim, geom.ChunkPos{X: 99})
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := remake(t.Context(), nil, geom.ChunkPos{X: 99})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.do(func() {
 			for name, column := range map[string]*world.Column{"new": made, "made again for a plugin": again} {
 				rough := 0
 				for i := 256; i < world.Volume; i++ {
@@ -154,6 +160,61 @@ func TestFlatBedrock(t *testing.T) {
 		})
 		r.stop(server.ExitOK)
 	}
+}
+
+// scribe notes how it has been asked for land, and refuses what somebody has already.
+type scribe struct {
+	guide
+	known geom.ChunkPos
+	asked []string
+}
+
+func (s *scribe) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if s.asked = append(s.asked, fmt.Sprint("new ", p.X)); p == s.known {
+		return nil, nil, errors.New("it is finished already")
+	}
+	return s.guide.Generate(ctx, d, p)
+}
+
+func (s *scribe) Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error) {
+	s.asked = append(s.asked, fmt.Sprint("again ", p.X))
+	return s.guide.Remake(ctx, d, seed, p)
+}
+
+// TestLandForPluginsIsMadeOnce lets the game keep what it made for a plugin, unless the world has the chunk already.
+func TestLandForPluginsIsMadeOnce(t *testing.T) {
+	land := &scribe{known: geom.ChunkPos{X: 98}}
+	r := start(t, newDisk(testData()), func(o *Options) { o.Terrain = land })
+	var l *tick.Level
+	var remake func(context.Context, *int64, geom.ChunkPos) (*world.Column, error)
+	r.do(func() {
+		l = r.lands[1].level
+		r.lands[1].structures = true
+		remake = nature{r.Game}.Remaker(l)
+	})
+	r.do(func() {
+		if _, err := r.chunks.Load(t.Context(), l, geom.ChunkPos{X: 97}, true); err != nil {
+			t.Fatal(err)
+		}
+		land.asked = nil
+	})
+	seed := int64(5)
+	for _, x := range []struct {
+		at   int32
+		seed *int64
+		want string
+	}{{99, nil, "[new 99]"}, {98, nil, "[new 98 again 98]"}, {97, nil, "[again 97]"}, {99, &seed, "[again 99]"}} {
+		c, err := remake(t.Context(), x.seed, geom.ChunkPos{X: x.at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Release()
+		if got := fmt.Sprint(land.asked); got != x.want {
+			t.Errorf("chunk %d is asked for as %s, want %s", x.at, got, x.want)
+		}
+		land.asked = nil
+	}
+	r.stop(server.ExitOK)
 }
 
 // settler is a guide in another process, which knows where players begin.

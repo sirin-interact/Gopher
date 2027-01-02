@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Cat;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.DoubleChestInventory;
@@ -25,6 +26,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.projectiles.BlockProjectileSource;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
 /** Blocks with items in them. In the world plugins see the real content, elsewhere what the copy has saved. */
@@ -145,9 +147,18 @@ public final class ContainerTraits {
             return inventory(self, false);
         }
 
-        /** Something solid keeps the lid down. */
+        /** Something solid keeps the lid down, or a cat that sits on it. */
         public static boolean isBlocked(HostBlockState self) {
-            return self.hasPlace() && self.getBlock().getRelative(0, 1, 0).getType().isOccluding();
+            return OfEnderChest.isBlocked(self) || self.hasPlace() && !self.getWorld().getNearbyEntities(
+                    BoundingBox.of(self.getBlock().getRelative(0, 1, 0)), being -> being instanceof Cat cat && cat.isSitting()).isEmpty();
+        }
+    }
+
+    public static final class OfEnderChest {
+        private OfEnderChest() {}
+
+        public static boolean isBlocked(HostBlockState self) {
+            return self.hasPlace() && self.getBlock().getRelative(0, 1, 0).getBlockData().isOccluding();
         }
     }
 
@@ -279,9 +290,13 @@ public final class ContainerTraits {
 
         private Lid() {}
 
+        /** Whether a plugin holds it open. Those who look into it do not count, as on Paper. */
         public static boolean isOpen(HostBlockState self) {
-            return self.hasPlace() && HELD.contains(self.getBlock())
-                    || self instanceof InventoryHolder holder && !holder.getInventory().getViewers().isEmpty();
+            if (!self.hasPlace() || !Live.onServerThread()) {
+                return self.hasPlace() && HELD.contains(self.getBlock());
+            }
+            return self.getWorld().isChunkLoaded(self.getX() >> 4, self.getZ() >> 4)
+                    && RareStates.order(self.getBlock(), "open", Compound.EMPTY) instanceof Number open && open.intValue() != 0;
         }
 
         public static void open(HostBlockState self) {

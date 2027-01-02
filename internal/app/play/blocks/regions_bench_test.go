@@ -84,7 +84,7 @@ func BenchmarkRegionTicks(b *testing.B) {
 							p := p3(c.Pos.X*16+8, y*3, c.Pos.Z*16+8)
 							w.Set(p, soil)
 							w.Set(block.Add(p, 4, 1, 4), water)
-							all.list = append(all.list, pick{pickBlock, p, soil})
+							all.list = append(all.list, pick{kind: pickBlock, at: p, state: soil})
 						}
 						all.chunks = append(all.chunks, picked{0, c.Pos, 0, from, len(all.list)})
 					}

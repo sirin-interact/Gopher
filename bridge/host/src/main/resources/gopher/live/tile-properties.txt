@@ -7,8 +7,8 @@ BrewingStand FuelLevel Fuel number
 BrushableBlock Item item item
 ChiseledBookshelf LastInteractedSlot last_interacted_slot number
 CommandBlock Command Command string
-CommandBlock LastOutput LastOutput text
-CommandBlock SuccessCount SuccessCount number
+CommandBlockHolder LastOutput LastOutput text
+CommandBlockHolder SuccessCount SuccessCount number
 Crafter CraftingTicks crafting_ticks_remaining number
 Crafter Triggered triggered flag
 EndGateway Age Age number
@@ -18,6 +18,8 @@ Furnace CookTime cooking_time_spent number
 Furnace CookTimeTotal cooking_total_time number
 Hopper TransferCooldown TransferCooldown number
 Jukebox Record RecordItem item
+MovingPiston Extending extending flag
+MovingPiston PistonHead source flag
 SculkSensor LastVibrationFrequency last_vibration_frequency number
 SculkShrieker WarningLevel warning_level number
 Sign OperatorFeaturesAllowed allow_op_features flag

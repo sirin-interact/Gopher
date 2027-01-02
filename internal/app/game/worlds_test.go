@@ -599,6 +599,47 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 	})
 }
 
+// TestBiomeProvidersThatTheSettingsName reach the plugins for every world that no plugin has made completely.
+func TestBiomeProvidersThatTheSettingsName(t *testing.T) {
+	named := func(o *Options) {
+		world := o.World
+		o.World = func(k key.Key, name string) World {
+			w := world(k, name)
+			w.BiomeProvider = "Plots:dry"
+			return w
+		}
+	}
+	d, under := newDisk(testData()), ""
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{under: &under}
+	r := startWithHost(t, d, h, func(o *Options) {
+		o.Levels = worlds
+		named(o)
+	})
+	r.do(func() {
+		for kind, want := range map[string][2]any{stoneFloor: {"Plots:dry", int8(1)}, "plugin": {"", int8(0)}} {
+			order := arena(kind)
+			made, err := h.core.WorldCreate(order)
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider, err := h.core.WorldGet(made.W, "biomeProvider")
+			natural, err2 := h.core.WorldGet(made.W, "natural")
+			if got := [2]any{provider, natural}; got != want || errors.Join(err, err2) != nil {
+				t.Errorf("a world of %s has %v, %v", kind, got, errors.Join(err, err2))
+			}
+			if _, err := h.core.WorldUnload(made.W, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	r.stop(server.ExitOK)
+	r = start(t, newDisk(d.data), named)
+	if n := r.log.count("keeps its usual biomes, because its biome provider Plots:dry is a plugin"); n == 0 {
+		t.Errorf("without plugins: %q", r.log.lines)
+	}
+}
+
 // TestGeneratorsChooseTheSpawnOnce: a plugin that makes the chunks says where players begin, but only in a new world.
 func TestGeneratorsChooseTheSpawnOnce(t *testing.T) {
 	d, under, asked := newDisk(testData()), "", 0
@@ -1265,7 +1306,7 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 			continue // in every tick
 		}
 		h.On(kind, func(e event.Event) {
-			if at < 0 || !r.server.Engine().OnTick() || !isAbout(e) {
+			if !r.server.Engine().OnTick() || at < 0 || !isAbout(e) { // new land is announced on other goroutines
 				return
 			}
 			name := reflect.TypeOf(e).Elem().Name()
@@ -1340,12 +1381,18 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 				if t.Failed() {
 					return
 				}
-				if gone {
-					a = r.join("Alice")
-					who = a.person()
+				for range 20 {
+					if gone {
+						a = r.join("Alice")
+						who = a.person()
+					}
+					r.do(func() { r.respawn(who) })
+					if a.wait(2); r.lives(who) {
+						break
+					}
+					r.do(func() { gone = who.session.Gone() }) // a late kick
 				}
-				r.do(func() { r.respawn(who) })
-				if a.wait(2); !r.lives(who) {
+				if !r.lives(who) {
 					t.Fatalf("%s: it stays dead", where())
 				}
 				if enough {

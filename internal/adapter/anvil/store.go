@@ -261,11 +261,11 @@ func (s *Store) load(d *world.Dimension, p geom.ChunkPos, b *buffers) (*world.Co
 // errOld marks data that nobody here can upgrade.
 var errOld = errors.New("saved by an older version")
 
-// inspect reads NBT and tells whether it is from an older version.
+// inspect reads NBT and tells whether it needs an upgrade, because an older version saved it or because its upgrade is only half done.
 func (s *Store) inspect(raw []byte) (t *tree, old bool, err error) {
 	t, err = readTree(raw)
 	switch {
-	case err != nil || t.version == s.dialect.version:
+	case err != nil || t.version == s.dialect.version && !t.halfway():
 		return t, false, err
 	case t.version > s.dialect.version:
 		return nil, false, damaged("saved by a newer version, data version %d", t.version)

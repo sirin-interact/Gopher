@@ -4,11 +4,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -74,5 +77,40 @@ func TestMapsOfVillagers(t *testing.T) {
 				t.Errorf("maps %s: in vain %v", c.name, vain)
 			}
 		})
+	}
+}
+
+// digger tells how far and for what it is to look.
+type digger struct {
+	guide
+	asked chan port.Treasure
+}
+
+func (d *digger) Treasure(_ context.Context, _ *world.Dimension, w port.Treasure) (*port.Found, error) {
+	d.asked <- w
+	return nil, nil
+}
+
+func TestPluginsNarrowSearchesOfMaps(t *testing.T) {
+	d, h := &digger{asked: make(chan port.Treasure, 1)}, &host{}
+	r := startWithHost(t, newDisk(testData()), h, func(o *Options) { o.Terrain = d })
+	var radius int32
+	hear(h, func(*event.StructureSearch) {
+		bounds := nbt.NewCompound().Put("radius", radius).PutBool("fresh", false)
+		if _, err := r.API().Core().WorldFind(plugapi.Loc{W: 1}, "bounds", bounds); err != nil {
+			t.Error(err)
+		}
+	})
+	for wanted, want := range map[int32]int32{3: 3, 80: 80, 1 << 30: farSearch} {
+		r.do(func() {
+			radius = wanted
+			l := r.lands[1]
+			l.structures = true
+			empty := item.Stack{Item: r.items.Item("minecraft:map"), Count: 1}
+			r.wild().Chart(l.level, geom.BlockPos{X: 5}, empty, loot.Treasure{Destination: "a", Radius: 50, Fresh: true})
+		})
+		if got := <-d.asked; got.Radius != want || got.Fresh {
+			t.Errorf("a plugin wants %d chunks: the search goes %d chunks far, only new land %v", wanted, got.Radius, got.Fresh)
+		}
 	}
 }

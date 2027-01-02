@@ -94,6 +94,36 @@ func TestShotsFarAbove(t *testing.T) {
 	})
 }
 
+// robber is a plugin that takes whatever explodes out of the world.
+type robber struct {
+	b    *lab
+	ball *entity.Entity
+}
+
+func (x *robber) Explode(*tick.Level, Blast) { x.b.Dismiss(x.ball) }
+
+// TestShotsLeaveOnce has a plugin take one away while it bursts far above the level. Nobody hears of its end a second time.
+func TestShotsLeaveOnce(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 0.5, 340, 0.5)
+		left := 0
+		b.env.Listener = &doorman{goes: func(*entity.Entity, Exit) { left++ }}
+		for _, takes := range []bool{false, true} {
+			log := &robber{b: b}
+			if left = 0; takes {
+				b.env.Blasts = log
+			} else {
+				b.bursts()
+			}
+			log.ball = b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:wind_charge"), At: geom.Vec3{X: 4.5, Y: 348.5, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: 1})
+			log.ball.Logic.(*Projectile).Power = 1
+			b.pass(4)
+			equal(t, fmt.Sprintf("taken %v: it is there", takes), alive(log.ball), false)
+			equal(t, fmt.Sprintf("taken %v: so often it leaves", takes), left, 1)
+		}
+	})
+}
+
 func TestBulletsVanishInLava(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		b.join("Anna", 40.5, 64, 40.5)

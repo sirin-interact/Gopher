@@ -347,6 +347,159 @@ func TestCalibratedSensorsChoose(t *testing.T) {
 	})
 }
 
+// sporer is a listener that hears of sculk that grows.
+type sporer struct {
+	Quiet
+	blooms []geom.BlockPos
+	sizes  []int32
+	from   map[pos]bool
+	takes  int32 // what it makes of a charge
+	no     bool
+}
+
+func (g *sporer) Blooming(at Place, n *int32) bool {
+	g.blooms, g.sizes = append(g.blooms, at.Pos), append(g.sizes, *n)
+	if g.takes > 0 {
+		*n = g.takes
+	}
+	return !g.no
+}
+
+func (g *sporer) Becoming(_ Place, _ state, why Reason, from pos) bool {
+	if why == Spreads {
+		g.from[from] = true
+	}
+	return true
+}
+
+// Measured on Paper: each charge is asked for by itself, at the place where it begins, and what spreads comes from the catalyst.
+func TestPluginsHearWhereSculkGrows(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := &sporer{from: map[pos]bool{}}
+		s, at, to := sculkScene(t, d), p3(0, 1, 0), p3(3, 1, 0)
+		s.b.env.Listener = g
+		s.put(at, "sculk_catalyst")
+		charges := func() (sizes []int32) {
+			for _, c := range s.l.dataAt(at).(*catalyst).charges {
+				sizes = append(sizes, c.points)
+			}
+			return sizes
+		}
+		bloom := func(n int32) {
+			s.b.Order(s.l.Level, at, "bloom", nbt.NewCompound().Put("at", []int32{to.X, to.Y, to.Z}).Put("charge", n))
+		}
+		g.no = true
+		if bloom(20); charges() != nil || !s.is(at, block.Bloom) {
+			t.Errorf("refused, and there are %v at %s", charges(), s.text(at))
+		}
+		g.no, g.blooms, g.sizes = false, nil, nil
+		if bloom(2500); !slices.Equal(g.sizes, []int32{1000, 1000, 500}) || !slices.Equal(g.blooms, []pos{to, to, to}) || !slices.Equal(charges(), g.sizes) {
+			t.Errorf("heard of %v at %v, there are %v", g.sizes, g.blooms, charges())
+		}
+		g.blooms = nil
+		if bloom(100000); len(g.blooms) != mostCharges-3 || len(charges()) != mostCharges {
+			t.Errorf("heard of %d, there are %d", len(g.blooms), len(charges()))
+		}
+		s.put(at, "air")
+		s.put(at, "sculk_catalyst")
+		g.takes, g.blooms = 30, nil
+		s.b.Dies(s.l.Level, geom.Vec3{X: 3.5, Y: 1.7, Z: 0.5}, 5)
+		if want := p3(3, 2, 0); !slices.Equal(g.blooms, []pos{want}) || !slices.Equal(charges(), []int32{30}) {
+			t.Errorf("a death is heard at %v, there are %v", g.blooms, charges())
+		}
+		bloom(5)
+		if s.run(20); len(g.from) != 1 || !g.from[at] {
+			t.Errorf("it spreads from %v", g.from)
+		}
+	})
+}
+
+func TestSculkTakesOrders(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		shrieker, source := p3(0, 1, 0), p3(6, 1, 0)
+		s.put(shrieker, "sculk_shrieker[can_summon=true]")
+		s.put(source, "sculk_catalyst")
+		orders := func(at pos, what string, v *nbt.Compound) {
+			t.Helper()
+			if _, ok := s.b.Order(s.l.Level, at, what, v); !ok {
+				t.Errorf("%s knows nothing of %q", s.text(at), what)
+			}
+		}
+		player := s.crowd.add("player", geom.Vec3{X: 20.5, Y: 1, Z: 3.5})
+		orders(shrieker, "shriek", nbt.NewCompound().Put("by", int32(-1)))
+		if s.is(shrieker, block.Shrieking) {
+			t.Error("it shrieks for nobody")
+		}
+		orders(shrieker, "shriek", nbt.NewCompound().Put("by", int32(player.ID)))
+		if !s.is(shrieker, block.Shrieking) || s.crowd.warned != 1 {
+			t.Errorf("it is %s after %d warnings", s.text(shrieker), s.crowd.warned)
+		}
+		orders(source, "bloom", nbt.NewCompound().Put("at", []int32{9, 1, 2}).Put("charge", int32(2500)))
+		charges := s.l.dataAt(source).(*catalyst).charges
+		if at := p3(9, 1, 2); !s.is(source, block.Bloom) || !slices.EqualFunc(charges, []int32{1000, 1000, 500}, func(c charge, n int32) bool { return c.at == at && c.points == n }) {
+			t.Errorf("%s with %+v", s.text(source), charges)
+		}
+		for _, what := range []string{"shriek", "bloom"} {
+			if _, ok := s.b.Order(s.l.Level, p3(0, 0, 0), what, nbt.NewCompound()); ok {
+				t.Errorf("the ground knows %q", what)
+			}
+		}
+	})
+}
+
+// A sensor hears as far as a plugin has written into it, and as usual once that is gone.
+func TestSensorsHearAsFarAsTheyAreTold(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, at := sculkScene(t, d), p3(0, 1, 0)
+		s.put(at, "sculk_sensor")
+		hears := func(what string, far int32, want int) {
+			t.Helper()
+			s.hears(noise.BlockOpen, p3(far, 1, 0), nil, "")
+			power := 0
+			for range 40 {
+				if s.run(1); s.power(at) > 0 {
+					power = s.power(at)
+					break
+				}
+			}
+			if power != want {
+				t.Errorf("%s: the power is %d from %d blocks away, want %d", what, power, far, want)
+			}
+			s.run(50)
+		}
+		write := func(reach int32) {
+			data := s.b.Saved(s.l.Level, at)
+			if data.Delete(savedEar); reach != 0 {
+				data.Put(savedEar, reach)
+			}
+			s.b.SetEntityData(s.l.Level, at, data)
+		}
+		hears("usual", 8, 1)
+		hears("usual", 9, 0)
+		write(12)
+		hears("twelve", 12, 1)
+		hears("twelve", 13, 0)
+		hears("twelve", 6, 8) // 15 - 15/12*6
+		saved := s.b.Saved(s.l.Level, at)
+		if n, _ := saved.Int32(savedEar); n != 12 {
+			t.Errorf("saved as %s", nbt.Format(saved))
+		}
+		e := s.l.entity(at)
+		e.Data, s.l.ears = readSensor(s.b, saved), map[geom.ChunkPos][]*ear{}
+		s.l.hearsAt(e, s.l.kind(s.l.get(at)))
+		hears("loaded again", 12, 1)
+		write(40)
+		for far, want := range map[int32]int{20: 8, 31: 4, 32: 0, -17: 0} { // measured on Paper: a noise reaches whole sections within 16 blocks
+			hears("forty", far, want)
+		}
+		write(3)
+		hears("three", 4, 0)
+		write(0)
+		hears("usual again", 8, 1)
+	})
+}
+
 // Measured: a sensor under the feet hears those who sneak as well, but a calibrated one only when it is set to steps.
 func TestSensorsFeelFeet(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {

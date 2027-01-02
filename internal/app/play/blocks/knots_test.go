@@ -57,6 +57,7 @@ func (s *scene) meddle(seed uint64) {
 			l.set(at, s.state(part), how)
 		}
 	}
+	s.b.learnReactions() // now they answer
 }
 
 // waiting lists all scheduled ticks and block events in their order.
@@ -229,7 +230,7 @@ func TestWiresNoticeSmallChanges(t *testing.T) {
 		s.put(p3(1, 1, 0), "trapped_chest")
 		d := s.l.storageAt(p3(1, 1, 0))
 		for _, viewers := range []int{1, 3, 0} {
-			s.l.moveLid(p3(1, 1, 0), s.l.get(p3(1, 1, 0)), d, viewers-d.viewers, false)
+			s.l.moveLid(p3(1, 1, 0), s.l.get(p3(1, 1, 0)), d, viewers-d.viewers, false, false)
 			power(viewers)
 		}
 	})

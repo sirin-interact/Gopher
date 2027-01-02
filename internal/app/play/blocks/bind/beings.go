@@ -299,9 +299,9 @@ func (b *Beings) Scald(e *entity.Entity, block geom.BlockPos) { b.Ents.Scald(e, 
 
 func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 
-func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
+func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64, draws bool) bool {
 	for _, p := range b.Ents.Players() {
-		if between(p.Entity.Body.Pos, at) < distance*distance && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key {
+		if (distance < 0 || between(p.Entity.Body.Pos, at) < distance*distance) && p.Mode != entities.Spectator && !(draws && p.Unnoticed) && p.Entity.Dim == l.Dim.Key {
 			return true
 		}
 	}
@@ -398,8 +398,8 @@ func (b *Beings) Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *enti
 func (b *Beings) CreakingAt(l *tick.Level, heart geom.BlockPos) *entity.Entity {
 	return b.Ents.CreakingAt(l, heart)
 }
-func (b *Beings) CreakingHolds(e *entity.Entity, night bool) bool {
-	return b.Ents.CreakingHolds(e, night)
+func (b *Beings) CreakingHolds(e *entity.Entity, heart geom.BlockPos, night bool) bool {
+	return b.Ents.CreakingHolds(e, heart, night)
 }
 func (b *Beings) CreakingFalls(e *entity.Entity)      { b.Ents.CreakingFalls(e) }
 func (b *Beings) CreakingBreaks(e, by *entity.Entity) { b.Ents.CreakingBreaks(e, by) }
