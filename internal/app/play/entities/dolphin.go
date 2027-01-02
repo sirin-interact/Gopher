@@ -125,7 +125,7 @@ func dolphin() *species {
 			s.play(e, "minecraft:entity.dolphin.attack", 1, 1, true)
 		},
 		hooks: hooks{
-			roams: swims, cruise: dolphinCruise, strict: true, nods: headLift, airy: true, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
+			roams: swims, cruise: dolphinCruise, strict: true, nods: headLift, eases: true, airy: true, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
 			spawns: seaUsual, strokes: func(*Mob) key.Key { return "minecraft:entity.dolphin.swim" },
 			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true, robed: robedNever, choosy: true,
 			born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
@@ -177,6 +177,10 @@ func dolphinActs(t *thought) {
 // dolphinAirs is how dolphins breathe: they need air from above the water, and a wet skin. It is an airs hook.
 func dolphinAirs(t *thought) bool {
 	m, x, w := t.m, t.m.Nature.(*Dolphin), t.w
+	if m.Still {
+		m.Air = m.MostAir()
+		return true
+	}
 	switch {
 	case !m.fluids.EyesWet || m.breathesWater(&w.s.known) || t.dolphinInBubbles():
 		m.Air = m.MostAir()
@@ -216,7 +220,7 @@ func dolphinMoves(t *thought, g gait) bool {
 		if x.jumping {
 			b.Rot.Pitch = towards(b.Rot.Pitch, 0, seaTilt)
 		} else {
-			b.Rot = turned(geom.Rot{Yaw: b.Rot.Yaw + x.spin})
+			b.Rot = turned(geom.Rot{Yaw: b.Rot.Yaw + x.spin, Pitch: b.Rot.Pitch})
 			b.HeadYaw = b.Rot.Yaw
 		}
 		return t.stride(gait{}, &t.drift)

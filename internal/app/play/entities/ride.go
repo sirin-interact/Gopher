@@ -262,8 +262,8 @@ func dropsRider(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 }
 
 // steedExit finds a place for who gets off a horse, a llama or a camel: on the side of its main hand, or else on the other one. Which
-// side that is depends on where the rider looks, only llamas go by their own look. A
-// player bends down where it has to. Without a place it stays where the mount is.
+// side that is depends on where the mount looks, which turns with a player who steers it. A player bends down where it has to. Without a
+// place it stays where the mount is.
 func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
 	b, sizes := &mount.Body, []entity.Size{rider.Body.Size}
 	if isPlayer(rider) {
@@ -272,15 +272,12 @@ func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
 			sizes = append(sizes, low)
 		}
 	}
-	side, look := 90.0, rider.Body.Rot.Yaw
+	side := 90.0
 	if s.leftHanded(rider) {
 		side = -side
 	}
-	if s.data.Entities[mount.Type].Is("Llama") {
-		look = b.Rot.Yaw
-	}
 	for _, turn := range [...]float64{side, -side} {
-		sin, cos := math.Sincos((float64(look) + turn) * math.Pi / 180)
+		sin, cos := math.Sincos((float64(b.Rot.Yaw) + turn) * math.Pi / 180)
 		gap := (float64(b.Size.Width+rider.Body.Size.Width)/2 + exitGap) / max(math.Abs(sin), math.Abs(cos))
 		x, z, top := b.Pos.X-sin*gap, b.Pos.Z+cos*gap, b.Pos.Y+float64(b.Size.Height)+exitHigher
 		for _, size := range sizes {

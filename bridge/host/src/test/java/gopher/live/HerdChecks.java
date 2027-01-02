@@ -112,6 +112,30 @@ final class HerdChecks {
         holds(!trader.canDrinkPotion(), "no potions");
     }
 
+    private static List<Double> turned(Runnable look) {
+        core.extras().orders.remove("gaze");
+        look.run();
+        Compound way = (Compound) core.extras().orders.get("gaze");
+        return way == null ? null : List.of(way.decimal("turn", -1), way.decimal("lift", -1));
+    }
+
+    /** Without numbers a head moves as its kind does. */
+    public static void headsTurnAtTheSpeedOfPlugins() {
+        Location there = new Location(world(), 3, 70, -4);
+        Cod cod = world().spawn(place(), Cod.class);
+        Frog frog = world().spawn(place(), Frog.class);
+        for (Runnable look : List.<Runnable>of(() -> cod.lookAt(there, 7, 15), () -> cod.lookAt(frog, 7, 15), () -> cod.lookAt(3, 70, -4, 7, 15))) {
+            same(List.of(7.0, 15.0), turned(look));
+        }
+        for (Runnable look : List.<Runnable>of(() -> cod.lookAt(there), () -> cod.lookAt(frog), () -> cod.lookAt(3, 70, -4))) {
+            same(List.of(10.0, 40.0), turned(look));
+        }
+        same(List.of(35.0, 40.0), turned(() -> frog.lookAt(there)));
+        Dolphin dolphin = world().spawn(place(), Dolphin.class);
+        Slime slime = world().spawn(place(), Slime.class);
+        same(List.of(1, 0, 40), List.of(dolphin.getMaxHeadPitch(), slime.getMaxHeadPitch(), frog.getMaxHeadPitch()));
+    }
+
     public static void monstersGetOrders() {
         Creaking creaking = world().spawn(place(), Creaking.class);
         Warden warden = world().spawn(place(), Warden.class);

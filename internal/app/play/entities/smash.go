@@ -32,8 +32,10 @@ const (
 
 // twirl is what somebody hits with while a trident pulls it along.
 type twirl struct {
-	left int32 // ticks
-	with item.Stack
+	left  int32 // ticks
+	with  item.Stack
+	hurts float32
+	lent  bool // a plugin has given the item, which nobody holds
 }
 
 // smashes ends the fall of a player who hits a being with a mace. Its client hears of that at once, and Paper asks nobody.
@@ -143,12 +145,27 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 		p.restY, p.sway.vel = 0, v
 		edit(p.Entity, func(b *entity.Body) { b.Vel = v })
 	}
-	p.spin = twirl{spinLasts, st}
-	p.SetFlag(s.known.living, spinsFlag, true)
+	s.spin(p, twirl{left: spinLasts, with: st, hurts: spinHurts})
 	if sound := s.ownVoice(loot.SpinSound, st, "minecraft:item.trident.throw"); sound.Name != "" && !s.isSilent(p.Entity) {
 		s.soundAlong(p.Entity, sound, sourcePlayers, 1, 1, nil)
 	}
 	s.blunt(p, slot, st, 1)
+}
+
+// Spin lets a player spin for some ticks and hit the first being in its way with an item that it does not have to hold. Without one only the
+// strength counts.
+func (s *Entities) Spin(p *Player, ticks int32, hurts float32, with item.Stack) {
+	s.spin(p, twirl{left: ticks, with: with, hurts: hurts, lent: true})
+}
+
+func (s *Entities) spin(p *Player, x twirl) {
+	p.spin = x
+	p.SetFlag(s.known.living, spinsFlag, true)
+}
+
+// whirls reports whether a player hits with its spin, and not only as it always does. Others can end that alone.
+func (s *Entities) whirls(p *Player) bool {
+	return p.spin.left > 0 && p.Flag(s.known.living, spinsFlag)
 }
 
 // spins hits whom a player runs into while it spins.
@@ -171,7 +188,9 @@ func (s *Entities) spins(r *room, p *Player) {
 		if s.env.Listener.Spinning(p.Entity, victim) && s.in(r, victim) && s.in(r, p.Entity) {
 			s.Strike(p, victim) // whatever the main hand holds, they touch
 			if s.in(r, p.Entity) {
-				s.SetVelocity(p.Entity, scaled(p.pace, geom.Vec3{X: 1, Y: 1, Z: 1}, spinBounce))
+				v := scaled(p.pace, geom.Vec3{X: 1, Y: 1, Z: 1}, spinBounce) // the client bounces by itself and is told nothing
+				p.restY, p.sway.vel = 0, v
+				edit(p.Entity, func(b *entity.Body) { b.Vel = v })
 			}
 		}
 	}

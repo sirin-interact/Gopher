@@ -13,7 +13,6 @@ type handling struct {
 	off   bool
 	ticks int32 // so far
 	lasts int32 // 0 for one that never ends by itself
-	wound int   // sounds of a crossbow so far
 }
 
 // handler is somebody in the list of those whose handling goes on in each tick.
@@ -243,12 +242,9 @@ func (s *Entities) handle(e *entity.Entity, l *Living, h *handling) {
 
 // cocks lets everybody hear how a crossbow is drawn, and loads it as soon as that is done. Who uses it goes on all the same.
 func (s *Entities) cocks(e *entity.Entity, l *Living, h *handling) {
-	part := float32(h.ticks) / float32(max(s.loadTime(h.st), 1))
-	if part >= windStart && h.wound == 0 || part >= windMiddle && h.wound == 1 {
-		s.creaks(e, h.st, h.wound)
-		h.wound++
-	}
-	if part >= 1 && !s.loaded(h.st) {
+	total := max(s.loadTime(h.st), 1)
+	s.strain(e, h.st, h.ticks, total)
+	if h.ticks >= total && !s.loaded(h.st) {
 		s.arms(e, l, h.off)
 	}
 }

@@ -89,6 +89,7 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) { s.enterAs(e, e, l) }
 func (s *Entities) enterAs(e, was *entity.Entity, l *tick.Level) {
 	r := s.rooms[l.Index]
 	r.ents.Add(e)
+	s.recount(r, e, 1)
 	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
 		s.listAiling(e, b)
 	}
@@ -139,6 +140,7 @@ func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	if why == entity.Killed || why == entity.Discarded || why == entity.Unloaded && Fleeting(e) {
 		s.folkParts(e, false)
 	}
+	s.recount(r, e, -1)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
 	if l := LivingOf(e); l != nil && why != entity.ChangedWorld {
@@ -550,6 +552,14 @@ func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 	r = turned(r)
 	edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
 	faces(e)
+}
+
+// TurnBody turns a mob below its head, which follows in its own time, and everybody else as a whole.
+func (s *Entities) TurnBody(e *entity.Entity, yaw float32) {
+	head := e.Body.HeadYaw
+	if s.Look(e, geom.Rot{Yaw: yaw, Pitch: e.Body.Rot.Pitch}); bodyOf(e) != nil {
+		edit(e, func(b *entity.Body) { b.HeadYaw = head })
+	}
 }
 
 // Walk takes over where a client says its player is now. The caller has checked that it may be there. It returns false

@@ -367,6 +367,24 @@ func TestSettingsOfWorlds(t *testing.T) {
 	}
 }
 
+// TestReachOfSpawns: a short simulation distance leaves no chunk out that runs, whatever its distance, and no setting covers the whole world.
+func TestReachOfSpawns(t *testing.T) {
+	c := load(t, map[string]string{})
+	w, err := c.World("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		runs, reach int
+		want        int32
+	}{{4, 8, 8}, {4, 3, 3}, {10, 8, 8}, {10, 1 << 30, 10}, {2, 1 << 30, 8}} {
+		w.SimulationDistance, w.Spawning.Range = x.runs, x.reach
+		if got := beingsOf(&w, c, overworld).SpawnReach; got != x.want {
+			t.Errorf("%d chunks run, mob-spawn-range %d: beings appear within %d chunks, want %d", x.runs, x.reach, got, x.want)
+		}
+	}
+}
+
 func TestTimesOfVisitors(t *testing.T) {
 	c := load(t, map[string]string{"config/paper-world-defaults.yml": "entities:\n  behavior:\n    phantoms-spawn-attempt-min-seconds: 1\n    phantoms-spawn-attempt-max-seconds: 2\n    player-insomnia-start-ticks: 3\n" +
 		"    pillager-patrols: {spawn-chance: 0.4, spawn-delay: {per-player: true, ticks: 5}, start: {day: 6, per-player: true}}\n" +

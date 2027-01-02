@@ -159,6 +159,7 @@ type rule struct {
 	heads *steering
 	gaze  *geom.Vec3
 	turn  float32 // how fast it looks there
+	lift  float32 // how far up or down, see Gaze
 }
 
 // Rule tells a being which of its limbs goals of plugins use now, and how important those are. Its own goals leave them alone unless they are more important.
@@ -285,11 +286,21 @@ func (s *Entities) Head(e *entity.Entity, to geom.Vec3, pace float64) {
 	}
 }
 
-// Gaze lets a being turn its head to a place, by no more than so many degrees per tick.
-func (s *Entities) Gaze(e *entity.Entity, at geom.Vec3, turn float32) {
-	if m, ok := e.Logic.(*Mob); ok {
-		x := m.ruled()
-		x.gaze, x.turn = &at, turn
+// Gaze lets a being turn its head to a place, by no more than turn degrees per tick, and up or down by no more than lift. Some swimmers lift it by
+// that many degrees per tick instead, however far that is.
+func (s *Entities) Gaze(e *entity.Entity, at geom.Vec3, turn, lift float32) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return
+	}
+	turn, lift = max(turn, 0), max(lift, 0)
+	if x := m.ruled(); m.kind != nil {
+		x.gaze, x.turn, x.lift = &at, turn, lift
+	} else if !m.Still && !m.Dead() && !s.Types.Info(e.Type).Is("EnderDragon") { // it never thinks
+		d := geom.Vec3{X: at.X - e.Body.Pos.X, Y: at.Y - e.Body.Pos.Y - float64(s.eye(e)), Z: at.Z - e.Body.Pos.Z}
+		edit(e, func(b *entity.Body) {
+			b.HeadYaw, b.Rot.Pitch = towards(b.HeadYaw, yawTo(d), turn), min(max(pitchTo(d), -lift), lift)
+		})
 	}
 }
 
@@ -308,6 +319,7 @@ func (t *thought) bends(x *rule) {
 	}
 	if x.gaze != nil {
 		t.lookAt(*x.gaze, x.turn)
+		t.m.mind.lift = x.lift
 		x.gaze = nil
 	}
 	if x.hops {

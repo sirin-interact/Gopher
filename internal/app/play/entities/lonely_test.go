@@ -77,13 +77,10 @@ func TestMonstersAppearInACircle(t *testing.T) {
 	b.place(-192, 60, -192, 191, 63, 191, "stone")
 	b.light(64)
 	b.join("Anna", 0.5, 64, 0.5)
-	x := spawning{b.Entities}
 	for p, want := range map[geom.ChunkPos]bool{{X: 7, Z: 1}: true, {X: -8, Z: -2}: true, {X: 5, Z: 5}: true, {X: 7, Z: 7}: false, {X: -8, Z: 5}: false, {X: 8, Z: 0}: false} {
 		found := false
 		for n := range uint64(2000) {
-			tk, k := &tick.Tick{Number: n}, tick.RegionKey{X: p.X >> tick.RegionShift, Z: p.Z >> tick.RegionShift}
-			x.Regions(tk, nil)
-			found = found || len(x.Compute(tk, 0, k, []geom.ChunkPos{p}, nil)) > 0
+			found = found || len(b.comersOf(n, p)) > 0
 		}
 		equal(t, fmt.Sprint("somebody appears around ", p), found, want)
 	}

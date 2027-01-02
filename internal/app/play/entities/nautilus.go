@@ -79,7 +79,12 @@ func nautilus(prey *[]registry.ID) *species {
 	k.hunts = append(k.hunts, nautilusHunts(2, prey))
 	k.goals = append(k.goals, brainBreeds(3, nautilusLazy, 2), followsParent(6, nautilusLazy))
 	k.breeds = true
-	k.airs = func(t *thought) bool { return t.gaspsAshore(driedOut) }
+	k.airs = func(t *thought) bool {
+		if t.m.Still {
+			return t.restsLungs(t.m.MostAir())
+		}
+		return t.gaspsAshore(driedOut)
+	}
 	k.spawns = seaBetween(nautilusBottom, nautilusTop)
 	k.bears = func(_ *Entities, child, a, _ *entity.Entity) {
 		child.Logic.(*Mob).Nature.(*Nautilus).Owner = a.Logic.(*Mob).Nature.(*Nautilus).Owner
@@ -110,7 +115,7 @@ func nautilusLike(voice string, charge float64) *species {
 			nautilusActs(t)
 		},
 		hooks: hooks{
-			roams: swims, cruise: nautilusCruise, strict: true, nods: headLift, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
+			roams: swims, cruise: nautilusCruise, strict: true, nods: headLift, eases: true, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
 			strokes: func(m *Mob) key.Key {
 				if m.Baby() {
 					return small

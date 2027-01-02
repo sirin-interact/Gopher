@@ -174,7 +174,13 @@ func at(w int32, p geom.Vec3, r geom.Rot) Loc {
 	return Loc{W: w, X: p.X, Y: p.Y, Z: p.Z, Yaw: r.Yaw, Pitch: r.Pitch}
 }
 
-func (a *API) locOf(e *entity.Entity) Loc { return at(a.worldOf(e), e.Body.Pos, e.Body.Rot) }
+func (a *API) locOf(e *entity.Entity) Loc {
+	rot := e.Body.Rot
+	if entities.LivingOf(e) != nil && playerIn(e) == nil { // where it looks, as its body may stand another way
+		rot.Yaw = e.Body.HeadYaw
+	}
+	return at(a.worldOf(e), e.Body.Pos, rot)
+}
 
 // place turns a location into one of the game. Numbers that are none are refused.
 func (a *API) place(l Loc) (*tick.Level, geom.Vec3, geom.Rot, error) {

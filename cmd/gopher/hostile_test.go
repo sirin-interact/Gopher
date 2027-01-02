@@ -445,18 +445,26 @@ func TestHostileClients(t *testing.T) {
 			})
 			t.Run("thieves", func(t *testing.T) { testThieves(t, k) })
 			t.Run("files", func(t *testing.T) { testSpoiltFiles(t, k) })
-			if jars := os.Getenv("GOPHER_PLUGINS"); jars != "" && hostProgram() != "" {
-				t.Run("plugins", func(t *testing.T) {
-					with := *k
-					with.args = hostOptions
-					var others []string // these look closely at items and at what players do
-					for _, name := range []string{"protocollib", "coreprotect", "worldedit", "essentialsx", "worldguard"} {
-						if name != "worldguard" || version != oldest { // for which there is another file
-							others = append(others, filepath.Join(jars, name+".jar"))
-						}
-					}
+			jars, insiders := os.Getenv("GOPHER_PLUGINS"), os.Getenv("GOPHER_INSIDERS")
+			if jars == "" || hostProgram() == "" {
+				return
+			}
+			with := *k
+			with.args = hostOptions
+			var others []string // these look closely at items and at what players do
+			for _, name := range []string{"coreprotect", "worldedit", "essentialsx", "worldguard"} {
+				if name != "worldguard" || version != oldest { // for which there is another file
+					others = append(others, filepath.Join(jars, name+".jar"))
+				}
+			}
+			// One has the game read each packet again, the other one looks at items with the classes of the game.
+			for name, jar := range map[string]string{"plugins": filepath.Join(jars, "protocollib.jar"), "insiders": filepath.Join(insiders, "nbtapi.jar")} {
+				if name == "insiders" && insiders == "" {
+					continue
+				}
+				t.Run(name, func(t *testing.T) {
 					slowEveryTime(t, func() map[int]string {
-						dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", others...)
+						dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", append(slices.Clip(others), jar)...)
 						stats := filepath.Join(dir, "plugins", "bStats")
 						if err := errors.Join(os.MkdirAll(stats, 0o755), os.WriteFile(filepath.Join(stats, "config.yml"), []byte("enabled: false\n"), 0o644)); err != nil {
 							t.Fatal(err)

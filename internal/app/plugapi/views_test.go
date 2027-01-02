@@ -15,6 +15,28 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+// TestPlayersSpin lets a player spin, and no cow.
+func TestPlayersSpin(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		spin := nbt.NewCompound().Put("ticks", int32(5)).Put("strength", 3.0).Put("item", nbt.NewCompound())
+		for id, want := range map[int32]int8{c.id: 1, cow: 0} {
+			if v, err := core.EntityOrder(id, "spin", spin); v != want || err != nil {
+				t.Errorf("%v, %v, want %d", v, err, want)
+			}
+		}
+		to := nbt.NewCompound().Put("to", nbt.NewList(nbt.Double, 1.0, 2.0, 3.0)).Put("turn", 5.0)
+		for _, v := range []any{to.Clone().Put("lift", 10.0), nbt.NewCompound()} {
+			if _, err := core.EntityOrder(cow, "gaze", v); err != nil {
+				t.Errorf("gaze %v: %v", v, err)
+			}
+		}
+	})
+}
+
 // TestFieldsOfTheGame reads and changes what belongs to the game and not to a file.
 func TestFieldsOfTheGame(t *testing.T) {
 	r := newRig(t)

@@ -242,13 +242,15 @@ func (p *Player) alive() int32 {
 	if p.own == (reach{}) {
 		return 0
 	}
-	return p.Runs()
+	all, _ := p.Runs()
+	return all
 }
 
-// Runs returns how many chunks around the player run, whatever its client wants to see.
-func (p *Player) Runs() int32 {
+// Runs returns how many chunks around the player run, whatever its client wants to see, and in how many of them mobs appear: not in
+// the outermost ones that it sees.
+func (p *Player) Runs() (all, spawn int32) {
 	now := p.reaches()
-	return min(now.view, now.simulation)
+	return min(now.view, now.simulation), min(now.view-1, now.simulation)
 }
 
 func (p *Player) reaches() reach {
