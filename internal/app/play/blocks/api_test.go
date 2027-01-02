@@ -1,12 +1,16 @@
 package blocks
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -195,5 +199,125 @@ func TestLidsOfEnderChestsForPlugins(t *testing.T) {
 		}
 		s.b.Attach(s.l.Level, c)
 		fresh("a chunk that came back")
+	})
+}
+
+// What Paper 1.21.11 and 26.4.1 do when a plugin opens and shuts a lid into which players look.
+func TestPluginsMoveLids(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"trapped_chest", "barrel", "shulker_box", "ender_chest"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			s, at := sceneOf(t, d, "minecraft:overworld").floor(), p3(4, 1, 4)
+			s.put(at, name)
+			s.put(p3(5, 1, 4), "redstone_wire")
+			seen, stays := s.news.events, name == "barrel" || name == "shulker_box"
+			// held is what a plugin is told, and clients see the lid up or down in the end.
+			shows := func(what string, held, up bool, sounds, power int) {
+				t.Helper()
+				s.run(1)
+				told, _ := s.b.Order(s.l.Level, at, "open", nil)
+				if s.b.sounds.ChestOpen == registry.None {
+					sounds = 0 // in the made up data
+				}
+				if told != held || len(s.news.sounds) != sounds || name == "barrel" && s.is(at, block.Open) != up {
+					t.Errorf("%s, %s: open is %v, want %v, with %d sounds, want %d", name, what, told, held, len(s.news.sounds), sounds)
+				}
+				if n := len(s.news.events); name != "barrel" && n > 0 && s.news.events[n-1].B > 0 != up {
+					t.Errorf("%s, %s: clients see %+v", name, what, s.news.events)
+				}
+				if name == "trapped_chest" {
+					s.expect(p3(5, 1, 4), fmt.Sprintf("redstone_wire[power=%d]", power))
+				}
+				seen, s.news.events, s.news.sounds = s.news.events, nil, nil
+			}
+			hold := func(open bool) { s.b.HoldLid(s.l.Level, at, open) }
+			hold(false)
+			shows("shut before anybody came", false, false, 0, 0)
+			s.b.Opened(s.l.Level, at)
+			shows("somebody looks in", false, true, 1, 1)
+			hold(false)
+			shows("a plugin shuts what it did not open", false, true, 0, 1)
+			hold(true)
+			hold(true)
+			shows("it opens it", true, true, 1, 2)
+			hold(false)
+			shows("it shuts it", false, !stays, 1, 1)
+			if n := len(seen); !stays && (n < 2 || seen[n-2].B != 0) {
+				t.Errorf("%s: nobody sees the lid fall: %+v", name, seen)
+			}
+			s.b.Opened(s.l.Level, at)
+			shows("one more looks in", false, name != "barrel", map[bool]int{true: 1}[name == "shulker_box"], 2)
+			s.b.Closed(s.l.Level, at)
+			s.news.sounds = nil
+			s.b.Closed(s.l.Level, at)
+			shows("both are gone", false, false, map[bool]int{true: 1}[name != "barrel"], 0)
+			hold(true)
+			shows("held alone", true, true, 1, 0)
+			s.b.Opened(s.l.Level, at)
+			s.b.Closed(s.l.Level, at)
+			s.news.sounds = nil
+			shows("held, and somebody has looked in", true, true, 0, 1)
+			hold(false)
+			shows("shut at the end", false, false, 1, 0)
+			if d := s.l.peek(at); len(s.l.lids) != 0 || d != nil && (d.viewers != 0 || d.held || d.pressed) {
+				t.Errorf("%s: %v and %+v are left", name, s.l.lids, d)
+			}
+		}
+	})
+}
+
+// Plugins hold each half of a large chest on its own, although both have one lid.
+func TestPluginsHoldLargeChests(t *testing.T) {
+	s, left, right := newScene(t).floor(), p3(4, 1, 4), p3(5, 1, 4)
+	s.put(left, "trapped_chest[facing=north,type=left]")
+	s.put(right, "trapped_chest[facing=north,type=right]")
+	held := func(what string, a, b bool, count int) {
+		t.Helper()
+		if s.b.LidHeld(s.l.Level, left) != a || s.b.LidHeld(s.l.Level, right) != b || s.l.peek(left).lid != count || s.l.peek(right).lid != count {
+			t.Errorf("%s: %+v and %+v", what, s.l.peek(left), s.l.peek(right))
+		}
+	}
+	s.b.Opened(s.l.Level, left)
+	held("somebody looks in", false, false, 1)
+	s.b.HoldLid(s.l.Level, right, true)
+	held("one half is held", false, true, 2)
+	s.b.HoldLid(s.l.Level, left, false)
+	held("the other one is shut", false, true, 2)
+	s.b.HoldLid(s.l.Level, right, false)
+	held("the same one is shut", false, false, 1)
+	s.b.Closed(s.l.Level, right)
+	held("nobody looks in", false, false, 0)
+	if s.b.LidHeld(s.l.Level, p3(0, 0, 0)) {
+		t.Error("stone is open")
+	}
+}
+
+// interloper takes a box away while it hears that somebody opens it.
+type interloper struct {
+	Quiet
+	takes func()
+}
+
+func (*interloper) Wants() Frequent { return Noises }
+
+func (x *interloper) Noising(*tick.Level, registry.ID, geom.Vec3, *entity.Entity, *int32) bool {
+	takes := x.takes
+	x.takes = func() {}
+	takes()
+	return true
+}
+
+func TestShulkerBoxGoesWhileItOpens(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, at := sculkScene(t, d), p3(4, 1, 4)
+		s.put(at, "shulker_box")
+		s.b.env.Listener, s.b.hot = &interloper{takes: func() { s.put(at, "air") }}, Noises
+		s.b.Opened(s.l.Level, at)
+		if s.l.entity(at) != nil {
+			t.Fatal("the box is still there")
+		}
+		s.run(2)
 	})
 }

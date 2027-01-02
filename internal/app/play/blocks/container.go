@@ -109,6 +109,8 @@ type Storage struct {
 	refill   *loot.Refill // nil when there will be no other loot
 	viewers  int
 	held     bool  // open for a plugin
+	pressed  bool  // shut by a plugin, whoever looks in
+	lid      int   // the viewers that the lid shows
 	user     being // that has opened it and is no player
 	cooldown int32 // of a hopper
 	ticked   int64
@@ -403,7 +405,7 @@ func (l *level) splitLid(p pos, old state) {
 		n--
 	}
 	if left.user = nil; n > 0 {
-		l.moveLid(other, there, left, -n, true)
+		l.moveLid(other, there, left, -n, true, false)
 	}
 }
 
@@ -497,10 +499,11 @@ func openStorage(l *level, p pos, s state, c *Click) result {
 
 // Opened counts the players who look into a container, so that its lid moves. The caller tells when a window that was
 // shown by Player.Open was really opened, and calls Closed for every one of them.
-func (b *Blocks) Opened(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, 1) }
-func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1) }
+func (b *Blocks) Opened(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, 1, false) }
+func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1, false) }
 
-func (l *level) look(p pos, by int) {
+// look is firm when a plugin moves the lid, which everybody hears.
+func (l *level) look(p pos, by int, firm bool) {
 	s := l.get(p)
 	if x, open := l.lids[p]; open || l.b.table.In(s, l.b.enders) {
 		l.moveEnderLid(p, s, x, enderLid{max(x.viewers+by, 0), x.held})
@@ -512,15 +515,24 @@ func (l *level) look(p pos, by int) {
 			break
 		}
 		if d := l.storageAt(at); d != nil {
-			l.moveLid(at, l.get(at), d, by, at == first)
+			l.moveLid(at, l.get(at), d, by, at == first, firm)
 		}
 	}
 }
 
-func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
-	was := d.viewers
-	d.viewers = max(0, d.viewers+by)
+func (l *level) moveLid(p pos, s state, d *Storage, by int, loud, firm bool) {
 	k := l.kind(s)
+	was, looked := d.lid, d.viewers
+	d.viewers = max(0, looked+by)
+	if firm {
+		d.pressed = by < 0 && !k.is(chest)
+	} else if by > 0 && k.is(shulkerBox) {
+		d.pressed = false
+	}
+	d.pressed = d.pressed && d.viewers > 0
+	if d.lid = d.viewers; d.pressed {
+		d.lid = 0
+	}
 	x := &l.b.sounds
 	open, shut := x.ChestOpen, x.ChestClose
 	switch {
@@ -534,9 +546,9 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	if k.lidOpen != registry.None {
 		open, shut = k.lidOpen, k.lidShut
 	}
-	if (was == 0) != (d.viewers == 0) {
+	if firm || (was == 0) != (d.lid == 0) {
 		sound, what := shut, noise.ContainerClose
-		if d.viewers > 0 {
+		if by > 0 {
 			sound, what = open, noise.ContainerOpen
 		}
 		l.noiseAt(what, p, l.b.deed.by, s)
@@ -544,16 +556,19 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}
 		if l.b.table.Has(s, block.Open) {
-			l.swap(p, s, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
+			l.swap(p, s, l.b.table.Put(s, block.Open, d.lid > 0), notify)
 		}
 	}
 	if !l.b.table.Has(s, block.Open) {
-		l.announce(p, s, 1, uint8(min(d.viewers, 255)))
+		if firm && by < 0 && d.lid > 0 {
+			l.announce(p, s, 1, 0)
+		}
+		l.announce(p, s, 1, uint8(min(d.lid, 255)))
 	}
-	if k.power != nil && was != d.viewers {
+	if k.power != nil && looked != d.viewers && !(firm && looked == 0) { // Paper does not tell of a lid alone
 		aroundWithBelow(l, p, s)
 	}
-	if k.is(shulkerBox) && was == 0 && d.viewers > 0 {
+	if k.is(shulkerBox) && was == 0 && d.lid > 0 {
 		l.gape(p, s)
 		l.watchLid(p)
 	}
@@ -590,13 +605,16 @@ func (l *level) moveEnderLid(p pos, s state, from, to enderLid) {
 		}
 		l.lids[p] = to
 	}
-	if (was == 0) != (now == 0) {
+	if from.held != to.held || (was == 0) != (now == 0) {
 		sound, what := l.b.sounds.EnderClose, noise.ContainerClose
-		if now > 0 {
+		if now > was {
 			sound, what = l.b.sounds.EnderOpen, noise.ContainerOpen
 		}
 		l.noiseAt(what, p, l.b.deed.by, s)
 		l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
+	}
+	if from.held && !to.held && now > 0 {
+		l.announce(p, s, 1, 0)
 	}
 	l.announce(p, s, 1, uint8(min(now, 255)))
 }

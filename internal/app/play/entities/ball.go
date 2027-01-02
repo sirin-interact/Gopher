@@ -93,7 +93,7 @@ func (s *Entities) bursts(e *entity.Entity, x *Projectile) {
 	if s.Types.Info(e.Type).Class != "SmallFireball" {
 		x.flight.lands(s, e, x, nil)
 	}
-	s.exit(e, entity.Discarded)
+	s.Dismiss(e) // unless a plugin has done so during the explosion
 }
 
 // Burns reports whether something is on fire. What only looks like that is not.

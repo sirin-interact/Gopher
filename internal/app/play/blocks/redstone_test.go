@@ -8,10 +8,12 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -720,4 +722,31 @@ func TestDetectorRailsLookForCartsWhereTheyLand(t *testing.T) {
 			s.expect(to, "detector_rail[powered=false]")
 		}
 	}
+}
+
+// TestDetectorsWhereTheSunStands has a clock that goes on in the end, where no sun follows it. On Paper 26.4.1 a detector under the open sky of the end gives 15 at every time of both of its clocks, and one in the overworld what stands here.
+func TestDetectorsWhereTheSunStands(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:dimension_type", "minecraft:the_end") == registry.None { // the version made by hand has no end
+			blocktest.Register(d, "dimension_type", "overworld", "the_nether", "the_end")
+			d.Reg["minecraft:dimension_type"].Values = []*nbt.Compound{nil, nil, nbt.NewCompound().PutBool("has_fixed_time", true)}
+		}
+		for dimension, want := range map[key.Key]map[int64]string{"minecraft:overworld": {3000: "13", 0: "7"}, "minecraft:the_end": {3000: "15", 0: "15", 18000: "15"}} {
+			s := sceneOf(t, d, dimension)
+			for time, power := range want {
+				s.sky.time = time
+				s.put(p3(0, 1, 0), "stone")
+				s.put(p3(0, 1, 0), "daylight_detector")
+				s.run(21)
+				if got := s.text(p3(0, 1, 0)); !strings.Contains(got, "power="+power+"]") {
+					t.Errorf("%s at %d: %s, want a power of %s", dimension, time, got, power)
+				}
+			}
+			s.put(p3(0, 1, 0), "daylight_detector[inverted=true]")
+			s.run(21)
+			if got := s.text(p3(0, 1, 0)); !strings.Contains(got, "power=0]") {
+				t.Errorf("%s: the other way round it is %s", dimension, got)
+			}
+		}
+	})
 }

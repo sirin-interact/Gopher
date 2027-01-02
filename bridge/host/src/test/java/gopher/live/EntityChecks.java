@@ -66,10 +66,12 @@ import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Llama;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Mule;
 import org.bukkit.entity.Pig;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.ShulkerBullet;
@@ -852,6 +854,22 @@ final class EntityChecks {
         }
         ((HostEntity) zombie).field("leavesPeace", (byte) 1);
         holds(zombie.shouldDespawnInPeaceful(), "the core decides");
+    }
+
+    public static void pluginsFixPoses() {
+        for (Entity each : List.of(world().spawn(place(), Zombie.class), world().dropItem(place(), new ItemStack(Material.STONE)),
+                player("Alice"))) {
+            holds(!each.hasFixedPose(), "free at first");
+            each.setPose(Pose.SLEEPING, true);
+            holds(each.hasFixedPose(), "fixed");
+            each.setPose(Pose.STANDING);
+            holds(!each.hasFixedPose(), "free again");
+            fails(IllegalArgumentException.class, () -> each.setPose(null, true));
+        }
+        Mannequin doll = world().spawn(place(), Mannequin.class);
+        doll.setPose(Pose.SNEAKING, true);
+        fails(IllegalArgumentException.class, () -> doll.setPose(Pose.SITTING, true));
+        same(1.62, player("Alice").getEyeHeight(true));
     }
 
     public static void animalsHaveOwners() {

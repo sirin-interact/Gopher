@@ -300,12 +300,13 @@ func (c chat) Only(p cmds.Player, l cmds.Line) {
 
 type modes struct{ *Game }
 
-func (m modes) SetMode(p cmds.Player, mode uint8) bool {
-	why := entities.ModeByCommand
+func (m modes) SetMode(p cmds.Player, mode uint8) (changed bool, why text.Text) {
+	cause, who := entities.ModeByCommand, personIn(p)
 	if m.keyed {
-		why = entities.ModeByKeys
+		cause = entities.ModeByKeys
 	}
-	return m.setMode(personIn(p), entities.Mode(mode), why)
+	changed = m.setMode(who, entities.Mode(mode), cause)
+	return changed, who.body.ModeNote
 }
 
 func (g *Game) setMode(p *person, m entities.Mode, why entities.ModeCause) bool {

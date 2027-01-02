@@ -30,7 +30,7 @@ type Listener interface {
 	Updating(at Place, from geom.BlockPos) bool
 	// Noising is asked about everything that sculk may hear, when Wants has Noises. It may change how many blocks away it is heard.
 	Noising(l *tick.Level, what registry.ID, at geom.Vec3, by *entity.Entity, radius *int32) bool
-	// Hearing is asked before a sculk block takes up a noise, Blooming before a catalyst spreads sculk.
+	// Hearing is asked before a sculk block takes up a noise, Blooming for each charge with which a catalyst begins to spread sculk, where that begins.
 	Hearing(at Place, what registry.ID, by *entity.Entity) bool
 	Blooming(at Place, charge *int32) bool
 	// Refilling is asked when a player opens a container that it is time to fill again. allowed is what the settings say about this player.

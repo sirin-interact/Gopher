@@ -104,6 +104,8 @@ import org.bukkit.util.Vector;
 /** A loaded world. Only what never changes is kept here. */
 public abstract class HostWorld implements World {
     private static final int DAY = 24000;
+    /** The darkness from which on it is no longer day. */
+    private static final int DUSK = 4;
     private static final double SCATTER = 0.0075;
     private static final int ON_SERVER_CLOCK = -1;
     private static final int OPEN_SKY = 0xF0;
@@ -131,6 +133,8 @@ public abstract class HostWorld implements World {
     /** Null when no plugin makes the chunks. */
     private volatile Terrain terrain;
     private volatile Compound dimension;
+    /** The tick in the upper half, and how dark it is then. Threads of plugins may ask, too. */
+    private volatile long darkness = -1L << 32;
     /** What stands for it on the side of the server internals. It lasts as long as this object. */
     private volatile Object official;
 
@@ -275,7 +279,8 @@ public abstract class HostWorld implements World {
     public void setState(int x, int y, int z, int state, boolean physics) {
         if (y >= info.minY() && y < info.maxY()) {
             try {
-                SectionCache.current().set(info.w(), x, y, z, state, physics);
+                SectionCache blocks = SectionCache.current();
+                blocks.set(info.w(), x, y, z, state, physics && !blocks.isUnnoticed(info, x, y, z, state));
             } catch (OpException e) {
                 Live.requireGone(e);
             }
@@ -335,6 +340,17 @@ public abstract class HostWorld implements World {
             return known;
         }
         return ask(() -> Live.core().blockView(id(), x, y, z).light(), hasSkyLight() ? OPEN_SKY : 0);
+    }
+
+    /** What night and weather take away from the light of the sky in this tick. Plugins ask for the light of many blocks at once. */
+    int darkness() {
+        int tick = Live.tick();
+        long known = darkness;
+        if ((int) (known >> 32) != tick) {
+            known = (long) tick << 32 | number("darkness");
+            darkness = known;
+        }
+        return (int) known;
     }
 
     @Override
@@ -469,6 +485,11 @@ public abstract class HostWorld implements World {
     @Override
     public int getTileEntityCount() {
         return (int) number("blockEntities");
+    }
+
+    @Override
+    public int getTickableTileEntityCount() {
+        return (int) number("tickingBlocks");
     }
 
     @Override
@@ -878,9 +899,14 @@ public abstract class HostWorld implements World {
         return blocks == null ? Set.of() : blocks.getValues();
     }
 
+    /**
+     * Where worlds have clocks, one without days always has a full moon, although a clock goes on in the end. Before that
+     * its time counted.
+     */
     @Override
     public MoonPhase getMoonPhase() {
-        return MoonPhase.getPhase(getFullTime() / DAY);
+        return isFixedTime() && field("defaultClock") instanceof String
+                ? MoonPhase.FULL_MOON : MoonPhase.getPhase(getFullTime() / DAY);
     }
 
     @Override
@@ -900,7 +926,7 @@ public abstract class HostWorld implements World {
             if (filter == null || filter.test(block)) {
                 return new RayTraceResult(at, block, Places.face(hit.face()));
             }
-            double through = Rays.leaves(at, step, block);
+            double through = Rays.leaves(at, step, block.getX(), block.getY(), block.getZ());
             left -= from.distance(at) + through;
             from = at.add(step.clone().multiply(through));
         }
@@ -990,10 +1016,10 @@ public abstract class HostWorld implements World {
         return number("gameTime");
     }
 
+    /** Rain makes the day a little shorter, and a thunderstorm is none. What somebody has just set counts from the next tick on. */
     @Override
     public boolean isDayTime() {
-        long time = getTime();
-        return !isFixedTime() && (time < 12542 || time > 23459) && !isThundering();
+        return !isFixedTime() && darkness() < DUSK;
     }
 
     @Override
@@ -1118,7 +1144,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getSendViewDistance() {
-        return getViewDistance();
+        return (int) number("sendViewDistance");
     }
 
     @Override

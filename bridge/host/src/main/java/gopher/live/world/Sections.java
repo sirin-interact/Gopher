@@ -27,9 +27,34 @@ public final class Sections {
 
     /** The states of the blocks of a section, or a single one where the core has no more. */
     public static char[] states(int world, int x, int y, int z) {
+        return Live.onServerThread() ? copied(world, x, y, z) : SectionCache.complete(world, x, y, z, () -> copied(world, x, y, z));
+    }
+
+    private static char[] copied(int world, int x, int y, int z) {
         SharedSection shared = shared(world, x, y, z);
         char[] states = shared == null ? null : shared.states();
         return states == null ? chars(Live.core().blockSection(world, x, y, z)) : states;
+    }
+
+    /**
+     * As long as this stays the same, a copy of the blocks of a section is right that was made after somebody has asked for it. It counts the changes that the core
+     * knows of, and in the lower half those that wait for it.
+     */
+    public static long revision(int world, int x, int y, int z) {
+        return (long) Live.region().sectionRevision(world, x, y, z) << Integer.SIZE | SectionCache.changesOf(world, x, y, z);
+    }
+
+    /** The same for somebody who is about to make a copy, before which the core gets what waits for it. */
+    public static long revisionForCopy(int world, int x, int y, int z) {
+        if (Live.onServerThread()) {
+            Edits.flush();
+        }
+        return revision(world, x, y, z);
+    }
+
+    /** Whether not more than one block has changed in between. */
+    public static boolean isOneStep(long before, long after) {
+        return after - before >= 0 && after - before <= 1 || after - before == 1L << Integer.SIZE;
     }
 
     /** The biomes of a section, see {@link #biomeIndex}. */

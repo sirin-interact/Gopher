@@ -27,40 +27,76 @@ var shoulders = [...]struct{ saved, field string }{
 	{"ShoulderEntityLeft", "DATA_SHOULDER_PARROT_LEFT"}, {"ShoulderEntityRight", "DATA_SHOULDER_PARROT_RIGHT"},
 }
 
-// tickShoulders lets parrots fly off the shoulders of players, and stingers fall out of them.
-func (s *Entities) tickShoulders(*tick.Tick) {
-	var slots [len(shoulders)]entity.Slot
-	for i, x := range shoulders {
-		slots[i] = s.Types.Slot("Player", x.field)
+// perches is the system that lets parrots fly off the shoulders of players, and stingers fall out of them. The workers find out who has
+// neither.
+type perches struct{ s *Entities }
+
+func (perches) Name() string { return "shoulders" }
+
+func (x perches) Items(*tick.Tick) int {
+	for i, side := range shoulders {
+		x.s.perched[i] = x.s.Types.Slot("Player", side.field)
 	}
-	turn := append(s.turn[:0], s.players...)
-	for _, p := range turn {
-		if !alive(p.Entity) {
+	return x.s.shareTurns()
+}
+
+func (x perches) Ahead(_ *tick.Tick, _, item int) {
+	s := x.s
+	for i, to := s.turnsOf(item); i < to; i++ {
+		s.quiet[i] = s.bare(s.turn[i])
+	}
+}
+
+func (x perches) Run(*tick.Tick) {
+	s, asked := x.s, false
+	for i, p := range s.turn {
+		if s.quiet[i] && !asked || !alive(p.Entity) {
 			continue
 		}
-		beeHeals(p, s.known.stingers)
-		for i, x := range shoulders {
-			c, _ := p.data.Compound(x.saved)
-			if c.Len() > 0 && (p.Dead() || p.Cooldown(shoulderPause) == 0) && s.shoulderShakes(s.roomOf(p.Entity), p) {
-				if s.shoulderFrees(p, x.saved) != nil {
-					c = nil
-				} else {
-					p.shoulderWaits()
-				}
+		asked = s.tickShoulders(p) || asked // whoever was asked may have put something on other shoulders
+	}
+	clear(s.turn)
+}
+
+// bare reports whether there is nothing on the shoulders of a player, or known to be there, and no stinger in it. It runs on the workers.
+func (s *Entities) bare(p *Player) bool {
+	if beeStingers(p.Entity, s.known.stingers) > 0 {
+		return false
+	}
+	for i, x := range shoulders {
+		if c, _ := p.data.Compound(x.saved); c.Len() > 0 {
+			return false
+		}
+		if at := int(s.perched[i]); at < len(p.Meta) && p.Meta[at] != any(int32(-1)) {
+			return false
+		}
+	}
+	return true
+}
+
+// tickShoulders reports whether plugins may have heard of something.
+func (s *Entities) tickShoulders(p *Player) (asked bool) {
+	beeHeals(p, s.known.stingers)
+	for i, x := range shoulders {
+		c, _ := p.data.Compound(x.saved)
+		if c.Len() > 0 && (p.Dead() || p.Cooldown(shoulderPause) == 0) && s.shoulderShakes(s.roomOf(p.Entity), p) {
+			if asked = true; s.shoulderFrees(p, x.saved) != nil {
+				c = nil
+			} else {
+				p.shoulderWaits()
 			}
-			look := int32(-1)
-			if name, _ := c.String("id"); key.Full(name) == "minecraft:parrot" {
-				look = number(c, parrotLook, 0)
-			}
-			if p.SetInt(slots[i], look); look >= 0 && s.rand.Int32N(shoulderCalls) == 0 {
-				if quiet, _ := c.Bool("Silent"); !quiet {
-					s.shoulderSings(p)
-				}
+		}
+		look := int32(-1)
+		if name, _ := c.String("id"); key.Full(name) == "minecraft:parrot" {
+			look = number(c, parrotLook, 0)
+		}
+		if p.SetInt(s.perched[i], look); look >= 0 && s.rand.Int32N(shoulderCalls) == 0 {
+			if quiet, _ := c.Bool("Silent"); !quiet {
+				s.shoulderSings(p)
 			}
 		}
 	}
-	clear(turn)
-	s.turn = turn[:0]
+	return asked
 }
 
 // shoulderSings lets a player and those around it hear a parrot that sits on it. Half of the calls are those of monsters close by.

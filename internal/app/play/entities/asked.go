@@ -202,21 +202,40 @@ func (s *Entities) BreathesWater(e *entity.Entity) bool {
 	return LivingOf(e) != nil && s.data.Tagged(entityTypes, "minecraft:can_breathe_under_water", e.Type)
 }
 
-// LeftAlone returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. ok is false for what is no mob.
+// LeftAlone returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. What has no mind counts from
+// its first tick. ok is false for what does not live.
 func LeftAlone(e *entity.Entity) (ticks int32, ok bool) {
-	m, ok := e.Logic.(*Mob)
-	if !ok {
+	if m, ok := e.Logic.(*Mob); ok {
+		return m.mind.idle, true
+	}
+	l := LivingOf(e)
+	if l == nil {
 		return 0, false
 	}
-	return m.mind.idle, true
+	return int32(min(max(int64(e.Age)-int64(l.acted), 0), math.MaxInt32)), true
 }
 
 func SetLeftAlone(e *entity.Entity, ticks int32) bool {
-	m, ok := e.Logic.(*Mob)
-	if ok {
+	if m, ok := e.Logic.(*Mob); ok {
 		m.mind.idle = max(ticks, 0)
+		return true
 	}
-	return ok
+	l := LivingOf(e)
+	if l != nil {
+		l.acted = e.Age - max(ticks, 0)
+	}
+	return l != nil
+}
+
+// Heading returns where a mob wanted to go in the last tick, as shares of its pace: ahead, to its left and up. Those with a way of their own to swim
+// or fly want to go nowhere.
+func Heading(e *entity.Entity) (ahead, left, up float32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok || m.strode.pace <= 0 {
+		return 0, 0, 0, ok
+	}
+	share := func(speed float64) float32 { return float32(min(max(speed/float64(m.strode.pace), -1), 1)) }
+	return share(m.strode.ahead), share(m.strode.side), share(m.strode.rise), true
 }
 
 // natureIn returns what a mob knows of its own kind.
@@ -283,6 +302,51 @@ func DancesTo(e *entity.Entity) (at geom.BlockPos, ok bool) {
 	return at, false
 }
 
+// ParrotDances reports whether a parrot dances to a jukebox.
+func (s *Entities) ParrotDances(e *entity.Entity) (dances, ok bool) {
+	x, ok := natureIn[*Parrot](e)
+	if !ok || !x.dances {
+		return false, ok
+	}
+	box, music := s.feeling.(jukeboxes)
+	return music && between(middle(x.music), e.Body.Pos) <= parrotMusic*parrotMusic && box.Plays(s.Level(e), x.music), true
+}
+
+// Igniter returns who has lit a creeper, nil if nobody has or that one is not here.
+func (s *Entities) Igniter(e *entity.Entity) *entity.Entity {
+	if x, ok := natureIn[*Creeper](e); ok && x.Lit {
+		return s.anyone(x.igniter)
+	}
+	return nil
+}
+
+// SetIgniter says who has lit a creeper, nil for nobody.
+func SetIgniter(e, by *entity.Entity) bool {
+	x, ok := natureIn[*Creeper](e)
+	if ok {
+		if x.igniter = (entity.UUID{}); by != nil {
+			x.igniter = by.UUID
+		}
+	}
+	return ok
+}
+
+// InSnowFor returns for how many ticks a being has been in powder snow that can change it, also those since it has begun to turn.
+func InSnowFor(e *entity.Entity) (ticks int32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return 0, false
+	}
+	x := turningOf(m)
+	switch {
+	case x == nil:
+		return 0, false
+	case x.Turns >= 0:
+		return turnIces + max(turnLasts-x.Turns, 0), true
+	}
+	return x.Iced, true
+}
+
 // SinceSting returns the ticks since a bee has stung. The more there are, the sooner it dies.
 func SinceSting(e *entity.Entity) (ticks int32, ok bool) {
 	x, ok := natureIn[*Bee](e)
@@ -298,4 +362,30 @@ func SetSinceSting(e *entity.Entity, ticks int32) bool {
 		x.stung = max(ticks, 0)
 	}
 	return ok
+}
+
+// AirDrag returns the share of its speed up and down that an entity keeps in each tick in the air.
+func (s *Entities) AirDrag(e *entity.Entity) float64 {
+	if l := LivingOf(e); l != nil {
+		able := l.losses(&s.known)
+		_, up := able.keeps(1)
+		return up
+	}
+	switch x := e.Logic.(type) {
+	case *Projectile:
+		if x.Drag > 0 {
+			return x.Drag
+		}
+		return x.flight.drag
+	case *Cart:
+		return flyDrag
+	case *Bobber:
+		return bobberDrag
+	case *Item, *Orb:
+		return float64(thingDrag)
+	}
+	if class := s.Types.Info(e.Type).Class; class == "PrimedTnt" || class == "FallingBlockEntity" {
+		return float64(thingDrag)
+	}
+	return 1
 }

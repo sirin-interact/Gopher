@@ -98,10 +98,12 @@ type Game struct {
 	Worlds Worlds
 	Sea    func(*tick.Level) int32
 	// Seek looks for the nearest structure or biome, on any goroutine. It returns nil when there is none. nil when nobody can.
-	Seek    func(ctx context.Context, l *tick.Level, s port.Search) (*port.Spot, error)
-	Players port.PlayerStore
-	Access  session.Access
-	OpLevel int
+	Seek func(ctx context.Context, l *tick.Level, s port.Search) (*port.Spot, error)
+	// Treasure is Seek for structures with a tag, and also paints the land around what it finds.
+	Treasure func(ctx context.Context, l *tick.Level, w port.Treasure) (*port.Found, error)
+	Players  port.PlayerStore
+	Access   session.Access
+	OpLevel  int
 	// Known finds a player who has been here, by name or id, without waiting.
 	Known      func(nameOrID string) (port.Profile, bool)
 	Properties func() Properties
@@ -173,6 +175,9 @@ type About struct {
 
 	Structures, BonusChest bool // whether new land gets them
 	Begun                  bool // the spawn has been chosen
+	Natural                bool // the game makes the land, and no plugin
+
+	BiomeProvider string // the plugin that the settings name for the biomes, empty for none
 }
 
 // Properties are settings of the server that nothing else in the game knows.
@@ -216,6 +221,10 @@ type Blocks interface {
 	Edit(l *tick.Level, c *world.Column, section int, cells *[world.Volume]uint16) bool
 	// React lets the new blocks settle and their neighbours answer after an edit of these cells, which had the states olds.
 	React(l *tick.Level, c *world.Column, section int, cells *world.Cells, olds *[world.Volume]uint16, settle, neighbours bool)
+	// Notices lists for each state whether it answers to changes next to it (1) and does something itself when it comes or goes (2).
+	Notices() []byte
+	// Unsettled reports whether updates of blocks wait their turn, which reach what a plugin changes meanwhile.
+	Unsettled() bool
 	// Fit returns what a block turns into at a place because of its neighbours.
 	Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State
 	// Saved returns the data of the block entity at a place, or nil. SetSaved reports false when there is none.
@@ -269,6 +278,8 @@ type Rules interface {
 type Sky interface {
 	Weather(*tick.Level) Weather
 	SetWeather(*tick.Level, Weather)
+	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
+	Darkness(*tick.Level) uint8
 }
 
 // PrivateSky shows a player another sky than the one of its world.
@@ -308,8 +319,10 @@ type API struct {
 	discarded    []sectionKey     // the lowest sections of chunks that leave without being saved
 	era          int              // counts the plugin hosts
 	rights       map[string]string
+	farewells    farewells
 	chores       chores
 	readings     map[int64]rereading
+	search       *Search // of which plugins are hearing
 	lastReading  int64
 	motd         *string          // that a plugin has set
 	ambience     *ambience.Reader // nil until a plugin asks what a world is like

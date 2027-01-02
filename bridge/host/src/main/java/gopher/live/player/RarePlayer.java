@@ -22,9 +22,11 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EnderPearl;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerExpCooldownChangeEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.FireworkMeta;
@@ -74,6 +76,14 @@ public final class RarePlayer {
     /** The API says that players never have any. */
     public static float getUpwardsMovement(HostEntity self) {
         return 0;
+    }
+
+    public static boolean canCriticalAttack(HostEntity self, Entity target) {
+        return self.did("crits", target.getEntityId());
+    }
+
+    public static void resetFlyingTicks(HostEntity self) {
+        self.order("lands", Compound.EMPTY);
     }
 
     public static FishHook getFishHook(HostEntity self) {
@@ -228,6 +238,12 @@ public final class RarePlayer {
     }
 
     public static void setExpCooldown(HostEntity self, int ticks) {
+        if (Bukkit.isPrimaryThread()) {
+            PlayerExpCooldownChangeEvent event = new PlayerExpCooldownChangeEvent(
+                    (Player) self, ticks, PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
+            event.callEvent();
+            ticks = event.getNewCooldown();
+        }
         self.field("orbPause", ticks);
     }
 

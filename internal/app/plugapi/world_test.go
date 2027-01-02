@@ -524,7 +524,7 @@ func TestWorldFields(t *testing.T) {
 		core := r.api.Core()
 		for field, v := range map[string]any{
 			"difficulty": int32(2), "hardcore": int8(1), "pvp": int8(1), "autoSave": int8(1), "rain": int8(1), "thunder": int8(1), "rainTicks": int32(100),
-			"thunderTicks": int32(200), "clearTicks": int32(300), "viewDistance": int32(5), "simulationDistance": int32(4),
+			"thunderTicks": int32(200), "clearTicks": int32(300), "viewDistance": int32(5), "sendViewDistance": int32(2), "simulationDistance": int32(4),
 			"spawn": nbt.NewCompound().Put("pos", []int32{1, 2, 3}).Put("yaw", float32(4)).Put("pitch", float32(5)), "data": nbt.NewCompound().Put("a", "b"),
 		} {
 			if err := core.WorldSet(0, field, v); err != nil {
@@ -536,7 +536,7 @@ func TestWorldFields(t *testing.T) {
 		}
 		usual := map[string]any{}
 		for field, v := range map[string]any{"viewDistance": int32(4), "simulationDistance": int32(6), "autoSave": int8(0), "animals": int8(0), "voidEnabled": int8(0),
-			"voidDepth": 12.5, "voidDamage": float32(9), "spawnLimit:monster": int32(33), "spawnPace:monster": int32(7), "spawnLimit:creature": int32(0)} {
+			"sendViewDistance": int32(2), "voidDepth": 12.5, "voidDamage": float32(9), "spawnLimit:monster": int32(33), "spawnPace:monster": int32(7), "spawnLimit:creature": int32(0)} {
 			before, err := core.WorldGet(1, field)
 			if err != nil {
 				t.Errorf("%s: %v", field, err)
@@ -568,7 +568,8 @@ func TestWorldFields(t *testing.T) {
 		if v, err := core.WorldGet(0, "usualRule:minecraft:nonsense"); err != nil || v.(*nbt.Compound).Len() != 0 {
 			t.Errorf("the usual value of no rule is %v, %v", v, err)
 		}
-		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat"} {
+		r.ether.dark = 11
+		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat", "darkness": int32(11)} {
 			if got, err := core.WorldGet(0, field); err != nil || got != v {
 				t.Errorf("%s: %v, %v", field, got, err)
 			}

@@ -52,6 +52,9 @@ Other differences:
 - `misc.below-zero-generation-in-existing-chunks`: with `false`, chunks from before Minecraft 1.18 end at the height 0 as before. Chunks that have been converted already stay as they are.
 - `entities.spawning.iron-golems-can-spawn-in-air`: villagers then also call iron golems to places where the block below does not bear them, such as slabs.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
+- `watchdog.early-warning-delay` below 2000 counts as 2000. With -1 or 0 there, or for `watchdog.early-warning-every`, nothing warns before `watchdog.timeout-seconds`. Only plugins that hang are named again after `early-warning-every`, the server itself once.
+- `settings.warn-on-overload` counts as long as `bukkit.yml` is read. The files of Paper 26.4 have no place for it.
+- `misc.deprecated-verbose` is only what plugins are told. Gopher itself does not write about deprecated events.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
 - `enforce-secure-profile` in `server.properties` counts only with `online-mode=true`, as in the game, so nobody behind a proxy has to sign the chat. `[Not Secure]` before a line of chat in the log says that no signature proves who has said it.

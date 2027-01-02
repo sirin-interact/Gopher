@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -44,6 +45,34 @@ func TestAllaysDanceToDiscs(t *testing.T) {
 		s.click(at)
 		if s.ticks(25); !dances() {
 			t.Error("does not dance to a disc")
+		}
+	})
+}
+
+// TestParrotsDanceToNewDiscs: those who come while it plays do not.
+func TestParrotsDanceToNewDiscs(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		kind := s.d.ID("minecraft:entity_type", "minecraft:parrot")
+		if kind == registry.None {
+			t.Skip("no parrots")
+		}
+		s.ents.SetFeeling(s.blocks)
+		s.put(at, "jukebox")
+		parrot := func() *entity.Entity {
+			e := s.ents.Spawn(s.level, kind, geom.Vec3{X: float64(at.X) + 1.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, "COMMAND")
+			s.ents.Mute(e, 0, true)
+			return e
+		}
+		dances := func(e *entity.Entity) bool { now, _ := s.ents.ParrotDances(e); return now }
+		first := parrot()
+		if s.ticks(5); dances(first) {
+			t.Error("dances without a disc")
+		}
+		s.hold("music_disc_13")
+		s.click(at)
+		second := parrot()
+		if s.ticks(25); !dances(first) || dances(second) {
+			t.Errorf("one that was there dances: %t, one that came later: %t", dances(first), dances(second))
 		}
 	})
 }

@@ -11,7 +11,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -21,14 +23,16 @@ import (
 // searches are what world.find knows. All take a radius in blocks, and answer with one {name, pos} or a list of them.
 var searches = map[string]func(a *API, l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, error){
 	"structure": func(a *API, l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, error) {
-		return a.seek(l, at, v, false)
+		return spotted(a.seek(l, at, v, false))
 	},
 	"biome": func(a *API, l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, error) {
-		return a.seek(l, at, v, true)
+		return spotted(a.seek(l, at, v, true))
 	},
+	"treasure":  (*API).treasure,
 	"ruins":     (*API).ruins,
 	"interests": (*API).interests,
 	"rod":       (*API).rodNear,
+	"bounds":    (*API).bounds,
 }
 
 // longestSearch is how long the server waits for one search of a plugin.
@@ -50,8 +54,15 @@ func spotAt(at geom.BlockPos, name string) *nbt.Compound {
 	return nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).Put("name", name)
 }
 
+func spotted(s *port.Spot, err error) (any, error) {
+	if s == nil || err != nil {
+		return nil, err
+	}
+	return spotAt(s.At, string(s.Name)), nil
+}
+
 // seek asks the generator, which takes a while. The tick waits for it, as plugins expect.
-func (a *API) seek(l *tick.Level, at geom.BlockPos, v *nbt.Compound, biome bool) (any, error) {
+func (a *API) seek(l *tick.Level, at geom.BlockPos, v *nbt.Compound, biome bool) (*port.Spot, error) {
 	if a.game.Seek == nil {
 		return nil, nil
 	}
@@ -60,7 +71,7 @@ func (a *API) seek(l *tick.Level, at geom.BlockPos, v *nbt.Compound, biome bool)
 		reach = math.MaxInt32
 	}
 	a.awaitLand(l)
-	spot, err := aside(a, "a search in the land", func(ctx context.Context) (best *port.Spot, err error) {
+	return aside(a, "a search in the land", func(ctx context.Context) (best *port.Spot, err error) {
 		ctx, cancel := context.WithTimeout(ctx, longestSearch)
 		defer cancel()
 		nearest := reach
@@ -80,10 +91,67 @@ func (a *API) seek(l *tick.Level, at geom.BlockPos, v *nbt.Compound, biome bool)
 		}
 		return best, nil
 	})
-	if spot == nil || err != nil {
-		return nil, err
+}
+
+const structureTypes = "minecraft:worldgen/structure"
+
+// tagOf returns a tag that stands for just these structures, or "".
+func (a *API) tagOf(names []string) (best string) {
+	wanted := map[registry.ID]bool{}
+	for _, name := range names {
+		wanted[a.data.ID(structureTypes, key.Named(name))] = true
 	}
-	return spotAt(spot.At, string(spot.Name)), nil
+	for tag, ids := range a.data.TagsOf(structureTypes) {
+		same := len(ids) > 0 && len(ids) == len(wanted) && !slices.ContainsFunc(ids, func(id registry.ID) bool { return !wanted[id] })
+		if name := string(tag); same && (best == "" || name < best) {
+			best = name
+		}
+	}
+	return best
+}
+
+// treasure answers with an explorer map to the nearest of some structures, or to pos. The radius is in chunks. Only the search for a tag
+// knows where somebody has been and what the land looks like.
+func (a *API) treasure(l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, error) {
+	blank := a.game.Items.Item("minecraft:map")
+	if a.game.Atlas == nil || blank == registry.None {
+		return nil, nil
+	}
+	q := chart.Quest{From: at}
+	q.Decoration, _ = v.String("decoration")
+	q.Radius, _ = v.Int32("radius")
+	q.Fresh, _ = v.Bool("fresh")
+	zoom, _ := v.Int32("zoom")
+	found := &port.Found{}
+	if to, ok := v.Get("pos"); ok {
+		at, _ := to.([]int32)
+		if len(at) != 3 {
+			return nil, fmt.Errorf("%w: a treasure at %v", ErrArgument, to)
+		}
+		found.At.X, found.At.Z = at[0], at[2]
+	} else if q.Destination = a.tagOf(namesIn(v)); q.Destination != "" && a.game.Treasure != nil {
+		a.awaitLand(l)
+		var err error
+		found, err = aside(a, "a search for a treasure", func(ctx context.Context) (*port.Found, error) {
+			ctx, cancel := context.WithTimeout(ctx, longestSearch)
+			defer cancel()
+			f, err := a.game.Treasure(ctx, l, port.Treasure{From: at, Destination: q.Destination, Radius: q.Radius, Fresh: q.Fresh, Zoom: uint8(zoom)})
+			if errors.Is(err, context.DeadlineExceeded) {
+				return nil, nil
+			}
+			return f, err
+		})
+		if found == nil || err != nil {
+			return nil, err
+		}
+	} else {
+		spot, err := a.seek(l, at, v.Clone().Put("radius", float64(q.Radius)*16), false)
+		if spot == nil || err != nil {
+			return nil, err
+		}
+		found.At.X, found.At.Z = spot.At.X, spot.At.Z
+	}
+	return a.game.Items.Encode(a.game.Atlas.Reveal(item.Stack{Item: blank, Count: 1}, l.Dim.Key, uint8(zoom), q, *found)), nil
 }
 
 // ruins returns the structures at a place, or those that begin in or reach into its chunk with chunk.
@@ -233,6 +301,17 @@ type Search struct {
 	What   key.Key // the structure there
 }
 
+// bounds takes over how far and for what the search goes of which plugins are hearing at this moment.
+func (a *API) bounds(_ *tick.Level, _ geom.BlockPos, v *nbt.Compound) (any, error) {
+	radius, ok := v.Int32("radius")
+	fresh, _ := v.Bool("fresh")
+	if a.search == nil || !ok {
+		return nil, ErrArgument
+	}
+	a.search.Radius, a.search.Fresh = radius, fresh
+	return nil, nil
+}
+
 // Searches reports whether anybody wants to hear of searches for structures.
 func (a *API) Searches() bool { return a.bus.Wants(event.KindStructureSearch) }
 
@@ -242,7 +321,10 @@ func (a *API) Searching(l *tick.Level, from geom.BlockPos, s *Search) bool {
 		return true
 	}
 	x := event.StructureSearch{W: int32(l.Index), From: from, Names: s.Names, Radius: s.Radius, Fresh: s.Fresh}
+	was := a.search
+	a.search = s
 	a.bus.Fire(&x)
+	a.search = was
 	s.Names, s.Found, s.What = x.Names, x.Found, key.Key(x.What)
 	return !x.Cancelled
 }

@@ -10,11 +10,13 @@ import gopher.live.world.Places;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import java.util.UUID;
+import org.bukkit.Bukkit;
 import org.bukkit.block.BlockFace;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.event.entity.CreeperPowerEvent;
 import org.bukkit.util.Vector;
 
 /** Creatures that attack. */
@@ -80,7 +82,9 @@ public final class MonsterTraits {
     }
 
     public static final class OfCreeper {
+        private static final String IGNITER = "igniter";
         private static final String LIT = "DATA_IS_IGNITED";
+        private static final String POWERED = "DATA_IS_POWERED";
 
         private OfCreeper() {}
 
@@ -89,26 +93,49 @@ public final class MonsterTraits {
         }
 
         public static void ignite(HostEntity self) {
-            setIgnited(self, true);
+            light(self, true, null);
+        }
+
+        public static void ignite(HostEntity self, Entity igniter) {
+            light(self, true, igniter);
         }
 
         public static void setIgnited(HostEntity self, boolean ignited) {
+            light(self, ignited, null);
+        }
+
+        private static void light(HostEntity self, boolean ignited, Entity igniter) {
             if (self.flag(LIT, false) == ignited) {
                 return;
             }
             CreeperIgniteEvent event = new CreeperIgniteEvent((Creeper) self, ignited);
             if (event.callEvent()) {
                 self.field(LIT, Nbt.flag(event.isIgnited()));
+                self.field(IGNITER, Entities.idOf(igniter));
             }
         }
 
-        public static void ignite(HostEntity self, Entity igniter) {
-            ignite(self);
+        public static void setPowered(HostEntity self, boolean powered) {
+            if (self.flag(POWERED, false) == powered) {
+                return;
+            }
+            if (Bukkit.isPrimaryThread() && !new CreeperPowerEvent((Creeper) self,
+                    powered ? CreeperPowerEvent.PowerCause.SET_ON : CreeperPowerEvent.PowerCause.SET_OFF).callEvent()) {
+                return;
+            }
+            self.field(POWERED, Nbt.flag(powered));
         }
 
-        /** The core does not remember who it was. */
         public static Entity getIgniter(HostEntity self) {
-            return null;
+            return Live.entities().byId(self.integer(IGNITER, Entities.NOBODY));
+        }
+    }
+
+    public static final class OfSkeleton {
+        private OfSkeleton() {}
+
+        public static int inPowderedSnowTime(HostEntity self) {
+            return self.integer("snowedFor", 0);
         }
     }
 
@@ -178,6 +205,20 @@ public final class MonsterTraits {
 
         public static UUID getSpawningEntity(HostEntity self) {
             return FieldTable.uuid(self.field("Paper.SpawningEntity"));
+        }
+    }
+
+    public static final class OfWither {
+        private static final String TRAVELS = "Gopher.Travels";
+
+        private OfWither() {}
+
+        public static boolean canTravelThroughPortals(HostEntity self) {
+            return self.flag(TRAVELS, false);
+        }
+
+        public static void setCanTravelThroughPortals(HostEntity self, boolean travels) {
+            self.field(TRAVELS, Nbt.flag(travels));
         }
     }
 

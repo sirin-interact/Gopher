@@ -214,6 +214,7 @@ func (a *API) add(e *entity.Entity, ask func() bool) (bool, error) {
 		return false, nil
 	}
 	a.unborn = remove(a.unborn, e)
+	e.Stored = false
 	if err := a.game.Entities.Enter(e, l); err != nil {
 		a.abort(e)
 		return false, fmt.Errorf("%w: %w", ErrState, err)

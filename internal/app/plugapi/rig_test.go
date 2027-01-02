@@ -324,6 +324,10 @@ func (m *masonry) React(_ *tick.Level, _ *world.Column, _ int, cells *world.Cell
 	cells.Each(func(i int) { m.reactions = append(m.reactions, registry.State(olds[i])) })
 }
 
+func (m *masonry) Notices() []byte { return make([]byte, len(m.r.data.States)) }
+
+func (m *masonry) Unsettled() bool { return false }
+
 func (m *masonry) Fit(_ *tick.Level, _ geom.BlockPos, s registry.State) registry.State { return s }
 
 func (m *masonry) Saved(_ *tick.Level, at geom.BlockPos) *nbt.Compound { return m.saved[at] }
@@ -493,6 +497,7 @@ type ether struct {
 	rules      map[key.Key]int32
 	clocks     map[registry.ID]cmds.Clock
 	weather    Weather
+	dark       uint8
 	border     cmds.Border
 	auto       bool
 	spawn      geom.BlockPos
@@ -513,11 +518,11 @@ func (x *ether) Of(e *entity.Entity) (cmds.Player, bool) {
 	p := x.people[e.ID]
 	return player{p}, p != nil
 }
-func (x *ether) SetMode(p cmds.Player, mode uint8) bool {
+func (x *ether) SetMode(p cmds.Player, mode uint8) (bool, text.Text) {
 	who := p.(player).person
 	ok := x.entities.SetMode(who.body, entities.Mode(mode))
 	who.session.SetMode(uint8(who.body.Mode))
-	return ok
+	return ok, who.body.ModeNote
 }
 func (x *ether) Rules() []cmds.Rule {
 	return []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}, {Name: "minecraft:respawn_radius", Max: 100}}
@@ -539,6 +544,7 @@ func (x *ether) Clock(_ *tick.Level, id registry.ID) cmds.Clock       { return x
 func (x *ether) SetClock(_ *tick.Level, id registry.ID, c cmds.Clock) { x.clocks[id] = c }
 func (x *ether) Weather(*tick.Level) Weather                          { return x.weather }
 func (x *ether) SetWeather(_ *tick.Level, w Weather)                  { x.weather = w }
+func (x *ether) Darkness(*tick.Level) uint8                           { return x.dark }
 func (x *ether) Border(*tick.Level) cmds.Border                       { return x.border }
 func (x *ether) SetBorder(_ *tick.Level, b cmds.Border)               { x.border = b }
 func (x *ether) AutoSave() bool                                       { return x.auto }

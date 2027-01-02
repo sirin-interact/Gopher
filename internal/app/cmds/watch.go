@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -112,6 +113,8 @@ func (c *Commands) addDialog() {
 		command.Word("clear").Then(targets().Do(show(func(*command.Context) out.Dialog { return out.Dialog{ID: registry.None} }, "commands.dialog.clear")))))
 }
 
+const entityProfile = "commands.fetchprofile.entity.success"
+
 func (c *Commands) addFetchProfile() {
 	if c.env.Access == nil || c.env.Access.Profiles == nil || !c.env.Lang.Has("commands.fetchprofile.name.success") {
 		return
@@ -125,7 +128,7 @@ func (c *Commands) addFetchProfile() {
 						if !ok {
 							return 0, command.Fail("commands.fetchprofile."+kind+".failure", who)
 						}
-						c.answer(src, "commands.fetchprofile."+kind+".success", who, c.profileLinks(p))
+						c.answer(src, "commands.fetchprofile."+kind+".success", who, profileLinks(p))
 						return 1, nil
 					})
 				})
@@ -135,29 +138,44 @@ func (c *Commands) addFetchProfile() {
 	node := builtin("fetchprofile", command.Gamemaster).Then(
 		command.Word("name").Then(command.Arg("name", command.Rest()).Do(find("name", func(line *command.Context) string { return command.Value[string](line, "name") }))),
 		command.Word("id").Then(command.Arg("id", command.UUID()).Do(find("id", func(line *command.Context) string { return entity.UUID(command.Value[[16]byte](line, "id")).String() }))))
-	if c.env.Lang.Has("commands.fetchprofile.entity.success") {
+	if c.env.Lang.Has(entityProfile) {
 		node.Then(command.Word("entity").Then(command.Arg("entity", command.Entity(c.env.Data)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
 			e, err := c.entity(src, line, "entity")
 			if err != nil {
 				return 0, err
 			}
-			p, ok := c.env.Players.Of(e)
-			if !ok {
-				if profile, ok := c.mannequin(e); ok {
-					c.answer(src, "commands.fetchprofile.entity.success", c.nameOf(e), command.Join(c.linksOf(profile)...))
-					return 1, nil
-				}
+			if !c.withProfile(e, func(t text.Text) { c.answer(src, entityProfile, c.nameOf(e), t) }) {
 				return 0, command.Fail("commands.fetchprofile.no_profile", c.nameOf(e))
 			}
-			c.env.Access.Profiles.Find(p.Login(), func(x port.Profile, ok bool) { // who is there is known at once
-				if ok {
-					c.answer(src, "commands.fetchprofile.entity.success", c.nameOf(e), c.profileLinks(x))
-				}
-			})
 			return 1, nil
 		}))))
 	}
 	c.add(node)
+}
+
+// ShowProfile tells a player the profile of a being, as if it had asked with /fetchprofile.
+func (c *Commands) ShowProfile(p Player, l *tick.Level, e *entity.Entity) {
+	if c.env.Access != nil && c.env.Access.Profiles != nil && c.env.Lang.Has(entityProfile) {
+		c.withProfile(e, func(t text.Text) { c.answer(PlayerSource(p, l), entityProfile, c.nameOf(e), t) })
+	}
+}
+
+// withProfile hands over the links to the profile of a player or a mannequin. It reports false for all others, who have none.
+func (c *Commands) withProfile(e *entity.Entity, tell func(text.Text)) bool {
+	p, ok := c.env.Players.Of(e)
+	if !ok {
+		profile, ok := c.mannequin(e)
+		if ok {
+			tell(linksOf(profile))
+		}
+		return ok
+	}
+	c.env.Access.Profiles.Find(p.Login(), func(x port.Profile, ok bool) { // who is there is known at once
+		if ok {
+			tell(profileLinks(x))
+		}
+	})
+	return true
 }
 
 // mannequin returns the profile that a mannequin looks like.
@@ -171,7 +189,7 @@ func (c *Commands) mannequin(e *entity.Entity) (*nbt.Compound, bool) {
 	return nbt.NewCompound(), true
 }
 
-func (c *Commands) profileLinks(p port.Profile) text.Text {
+func profileLinks(p port.Profile) text.Text {
 	saved := nbt.NewCompound().Put("name", p.Name).Put("id", entity.UUID(p.ID).Ints())
 	list := nbt.NewList(nbt.CompoundKind)
 	for _, x := range p.Properties {
@@ -184,22 +202,24 @@ func (c *Commands) profileLinks(p port.Profile) text.Text {
 	if list.Len() > 0 {
 		saved.Put("properties", list)
 	}
-	return command.Join(append([]text.Text{text.Plain(p.Name), text.Plain(" ")}, c.linksOf(saved)...)...)
+	return linksOf(saved)
 }
 
 // linksOf offers what somebody may want to do with a profile.
-func (c *Commands) linksOf(profile *nbt.Compound) []text.Text {
+func linksOf(profile *nbt.Compound) text.Text {
 	form := nbt.Format(profile)
-	link := func(label, action, field, value string) text.Text {
-		t := command.Translate("chat.square_brackets", command.Translate(label))
+	link := func(action, field, value, label string, with ...any) text.Text {
+		t := command.Translate(label, with...)
 		if tree, ok := t.Value.(*nbt.Compound); ok {
 			tree.Put("color", "green").Put("click_event", nbt.NewCompound().Put("action", action).Put(field, value))
 		}
-		return t
+		return command.Translate("chat.square_brackets", t)
 	}
-	return []text.Text{
-		link("commands.fetchprofile.copy_component", "copy_to_clipboard", "value", form), text.Plain(" "),
-		link("commands.fetchprofile.give_item", "run_command", "command", "give @s minecraft:player_head[minecraft:profile="+form+"]"), text.Plain(" "),
-		link("commands.fetchprofile.summon_mannequin", "run_command", "command", "summon minecraft:mannequin ~ ~ ~ {profile:"+form+"}"),
-	}
+	head := text.Text{Value: nbt.NewCompound().Put("player", profile).Put("color", "white")}
+	return command.Join(
+		link("copy_to_clipboard", "value", form, "commands.fetchprofile.copy_component"), text.Plain(" "),
+		link("run_command", "command", "give @s minecraft:player_head[profile="+form+"]", "commands.fetchprofile.give_item"), text.Plain(" "),
+		link("run_command", "command", "summon minecraft:mannequin ~ ~ ~ {profile:"+form+"}", "commands.fetchprofile.summon_mannequin"), text.Plain(" "),
+		link("copy_to_clipboard", "value", "{player:"+form+"}", "commands.fetchprofile.copy_text", head),
+	)
 }

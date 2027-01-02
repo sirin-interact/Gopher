@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head, off hand, body and saddle.
@@ -58,6 +59,7 @@ type Player struct {
 	Mode      Mode
 	Previous  Mode      // NoMode when it never changed
 	ModeWhy   ModeCause // while listeners are asked about another mode
+	ModeNote  text.Text // what one that has refused the last one says to who wanted it
 	Abilities Abilities
 	Food      Food
 	Meal      item.Stack // what it eats while listeners are asked about its food level
@@ -81,6 +83,7 @@ type Player struct {
 	strode      bool             // in this tick
 	coasting    bool             // still moving from a jump or a plugin's push
 	velocityDue bool             // the client has not been told yet
+	late        bool             // that is because of something during the tick
 	restY       float64          // downward speed between turns on the ground
 	sway        sway             // what the server alone knows of its speed
 	touched     touched          // by its spear
@@ -120,6 +123,8 @@ type Player struct {
 	line        line  // of its fishing rod
 	level       int32 // tick of the last sound of a new level
 	shown       status
+	lent        bool // its pose is one that a plugin gave it until its next tick
+	lending     bool // others still see such a pose instead of its own
 	combat      combat
 	data        *nbt.Compound // keys nobody models, saved unchanged
 }
@@ -459,7 +464,7 @@ func (p *Player) stepMotion(s *Entities, r *room) {
 func (p *Player) Faced() float32 { return p.facing }
 
 func (s *Entities) tickPlayer(r *room, p *Player) {
-	e := p.Entity
+	e, due := p.Entity, p.velocityDue
 	e.Age++
 	p.recovers()
 	if p.orbPause > 0 {
@@ -489,8 +494,8 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	p.pace, p.went, p.facing = p.went, geom.Vec3{}, e.Body.Rot.Yaw
 	p.rests()
 	p.swung++
-	if p.velocityDue {
-		p.sendVelocity(s, r)
+	if p.velocityDue && (due || e.Body.Vel != (geom.Vec3{})) { // what has just hurt it counts in the next turn
+		p.sendVelocity(s)
 		if !s.in(r, e) {
 			return
 		}
@@ -502,6 +507,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if p.Dead() {
 		if s.StopUsing(p); p.Dead() {
 			s.rot(e, &p.Living)
+		}
+		if alive(e) {
+			s.stand(s.roomOf(e), p)
 		}
 	} else {
 		p.wear(s)
@@ -523,23 +531,33 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 				}
 			}
 		}
-		// Every step may ask a listener, who may send the player to another level.
-		if !ghost {
-			s.digest(s.roomOf(e), p)
-			if !p.gone() { // or its body would take what it has just dropped
-				s.gather(s.roomOf(e), p)
-			}
-		}
-		if alive(e) {
-			s.stand(s.roomOf(e), p)
-		}
-		if alive(e) && !ghost && !s.frozen { // who does not move would gather all pushes
-			s.sways(s.roomOf(e), p)
-		}
-		if alive(e) {
-			s.cramp(s.roomOf(e), p)
+		s.fares(p, ghost)
+	}
+	s.news(p)
+}
+
+// fares is what food and everything around do to a player in its turn. Every step may ask a listener, who may send it to another level.
+func (s *Entities) fares(p *Player, ghost bool) {
+	e := p.Entity
+	if !ghost {
+		s.digest(s.roomOf(e), p)
+		if !p.gone() { // or its body would take what it has just dropped
+			s.gather(s.roomOf(e), p)
 		}
 	}
+	if alive(e) {
+		s.stand(s.roomOf(e), p)
+	}
+	if alive(e) && !ghost && !s.frozen { // who does not move would gather all pushes
+		s.sways(s.roomOf(e), p)
+	}
+	if alive(e) {
+		s.cramp(s.roomOf(e), p)
+	}
+}
+
+// news ends the turn of a player.
+func (s *Entities) news(p *Player) {
 	if !p.levelTold.known {
 		p.levelTold.known, p.levelTold.level = true, p.XP.Level
 	} else if was := p.levelTold.level; was != p.XP.Level {
@@ -654,7 +672,7 @@ func gathers(e *entity.Entity) bool {
 // gather lets a player take the items and one of the orbs it touches.
 func (s *Entities) gather(r *room, p *Player) {
 	s.near = s.near[:0]
-	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
+	r.ents.OthersWithin(r.grasp(p), func(e *entity.Entity) bool {
 		if gathers(e) {
 			s.near = append(s.near, e)
 		}

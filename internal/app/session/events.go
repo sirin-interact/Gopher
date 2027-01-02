@@ -38,7 +38,7 @@ type Events interface {
 	Departed(v *Visitor, joined bool)
 
 	// Login may turn the verdict of the access lists around.
-	Login(port.LoginAttempt, *port.Admission)
+	Login(context.Context, port.LoginAttempt, *port.Admission)
 	Joined(p *Player, message *text.Text)
 	Left(p *Player, message *text.Text)
 	// Changed is called when the player is in another level than before.
@@ -116,7 +116,7 @@ func (NoEvents) PreLogin(context.Context, port.LoginAttempt, *port.Admission) er
 func (NoEvents) Chatting(context.Context, *Player, *Said) error                     { return nil }
 func (NoEvents) Completing(context.Context, *Player, string, *Completion) error     { return nil }
 func (NoEvents) Suggesting(*Player, string, *out.Suggestions) bool                  { return true }
-func (NoEvents) Login(port.LoginAttempt, *port.Admission)                           {}
+func (NoEvents) Login(context.Context, port.LoginAttempt, *port.Admission)          {}
 func (NoEvents) Joined(*Player, *text.Text)                                         {}
 func (NoEvents) Left(*Player, *text.Text)                                           {}
 func (NoEvents) Changed(*Player, *tick.Level)                                       {}

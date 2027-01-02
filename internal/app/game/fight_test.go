@@ -1074,12 +1074,35 @@ func TestSpectatorsClickPortals(t *testing.T) {
 		}
 		r.must("tp Alice 5 5 6.5")
 		a.confirm()
+		vain := func(what string) {
+			t.Helper()
+			a.settle()
+			if r.data.Version.Protocol >= protocol26_3 {
+				if said := last[*out.SystemChat](a); !said.ActionBar || plain(said.Text) != `{translate:"spectator.cannot_teleport",color:"red"}` {
+					t.Errorf("%s: Alice reads %s", what, plain(said.Text))
+				}
+			} else if a.hears("cannot_teleport") {
+				t.Errorf("%s: this version has no words for it", what)
+			}
+			a.read()
+			a.got = nil
+		}
 		click(4, 5, 4)
 		a.wait(5)
 		r.until("the end of the search", func() (over bool) {
 			r.do(func() { x := r.portals.by[alice.body.ID]; over = x == nil || !x.away })
 			return over
 		})
+		vain("no portal on the other side")
+		r.must("gamerule minecraft:allow_entering_nether_using_portals false")
+		click(4, 5, 4)
+		a.wait(5)
+		vain("a closed nether")
+		r.must("gamerule minecraft:allow_entering_nether_using_portals true")
+		r.must("setblock 5 5 4 minecraft:end_gateway")
+		click(5, 5, 4)
+		a.wait(5)
+		vain("a gateway without an exit")
 		nether := r.landNamed(theNether).level
 		r.do(func() {
 			if _, ok := r.blocks.FindPortal(nether, geom.BlockPos{Y: 5}, 128); ok {

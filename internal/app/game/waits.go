@@ -158,6 +158,13 @@ func (g *Game) refuse(e *entity.Entity, err error) {
 	}
 }
 
+// leadsNowhere tells spectators, who travel by a click, that there is no other side.
+func leadsNowhere(e *entity.Entity) {
+	if clicksPortals(e) {
+		e.Logic.(*entities.Player).Tell(refusal("spectator.cannot_teleport", nil), true)
+	}
+}
+
 const sentBack = "UNKNOWN" // the API has no word for it
 
 // putBack lets go of somebody who has waited in a portal, on firm ground because there may be lava below it.

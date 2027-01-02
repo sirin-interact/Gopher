@@ -181,7 +181,8 @@ public final class EarPlugin extends JavaPlugin implements Listener {
             case CreeperPowerEvent e -> name(e.getEntity()) + ' ' + e.getCause() + " by " + name(e.getLightning());
             case EntityZapEvent e -> name(e.getEntity()) + " into " + name(e.getReplacementEntity()) + " by " + name(e.getBolt())
                     + (e instanceof PigZapEvent ? " as a pig" : "");
-            case GenericGameEvent e -> e.getEvent().getKey().getKey() + " by " + name(e.getEntity()) + " within " + e.getRadius();
+            case GenericGameEvent e -> e.getEvent().getKey().getKey() + " by " + name(e.getEntity()) + " within " + e.getRadius()
+                    + (e.getLocation().equals(e.getLocation().getBlock().getLocation()) ? " of a block" : "");
             case LightningStrikeEvent e -> e.getCause() + (e.getLightning().isEffect() ? " for show" : "")
                     + (e.getLightning().getFlashes() > 0 ? "" : " without a flash");
             case SculkBloomEvent e -> {

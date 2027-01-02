@@ -4,8 +4,8 @@ package main
 
 import (
 	"net/http"
-	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
@@ -16,9 +16,9 @@ import (
 // needsEULA has no other value in a server for operators.
 const needsEULA = true
 
-// watchdog ends a server that hangs for longer than limit, 0 for never.
-func watchdog(limit time.Duration) server.Watchdog {
-	return server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: limit}
+// watchdog ends a server that hangs for too long.
+func watchdog(c config.Global) server.Watchdog {
+	return server.Watchdog{Warn: c.WarnAfter, Every: c.WarnEvery, Timeout: c.Timeout}
 }
 
 func sessionClient(usual *http.Client) *http.Client { return usual }

@@ -88,6 +88,9 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) { s.enterAs(e, e, l) }
 // enterAs is enter for what was somebody else until now.
 func (s *Entities) enterAs(e, was *entity.Entity, l *tick.Level) {
 	r := s.rooms[l.Index]
+	if was == e && !e.Stored {
+		e.Origin = e.Body.Pos
+	}
 	r.ents.Add(e)
 	s.recount(r, e, 1)
 	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
@@ -246,7 +249,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		p.put = false
 	}
 	if p, ok := e.Logic.(*Player); ok {
-		p.flew, p.sway = geom.Vec3{}, sway{}
+		p.flew, p.went, p.pace, p.sway = geom.Vec3{}, geom.Vec3{}, geom.Vec3{}, sway{} // or its client would fall on
 	}
 	if t := treadOf(e); t != nil {
 		t.last = bounded(to.Pos) // nobody has walked there
@@ -294,6 +297,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		if f, ok := e.Filed.(*filed); ok {
 			f.who = e
 		}
+		s.loosens(e)
 		if m, ok := e.Logic.(*Mob); ok {
 			m.mind.target = 0 // it forgets whom it hunted in the other level, and nobody hears of that
 		}
@@ -307,6 +311,28 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		}
 	}
 	return e
+}
+
+// loosens gives an entity that comes into another level the pose that it would have after a restart. Nobody has seen it there yet.
+func (s *Entities) loosens(e *entity.Entity) {
+	e.Posed = false
+	if _, ok := e.Logic.(*Mannequin); ok || e.Body.Pose == s.known.standing { // the file of a mannequin says its pose
+		return
+	}
+	edit(e, func(b *entity.Body) { b.Pose = s.known.standing })
+	e.Set(s.known.pose, s.known.standing)
+	s.reshape(e)
+	s.ownPose(e)
+}
+
+// ownPose shows the pose that comes from what a mob does.
+func (s *Entities) ownPose(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		switch m.Nature.(type) {
+		case *Villager, *Camel, *Warden: // who sleep, sit or dig
+			m.Nature.show(s, e)
+		}
+	}
 }
 
 // Teleport is Move after asking plugins. It returns nil when they refuse or e is gone. Riders come along, but into another level not through
@@ -415,6 +441,14 @@ func VelocityOf(e *entity.Entity) geom.Vec3 {
 	return v
 }
 
+// SpeedOf is VelocityOf with the fall or the flight of a player whose client moves it.
+func (s *Entities) SpeedOf(e *entity.Entity) geom.Vec3 {
+	if isPlayer(e) && !e.Body.OnGround {
+		return s.paceOf(e)
+	}
+	return VelocityOf(e)
+}
+
 // OfferVelocity applies a plugin's change at once. The last change before
 // the player's turn is the one to ask listeners about and send to the client.
 func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
@@ -424,8 +458,9 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 		return
 	}
 	if v, ok := limited(v); ok {
-		p.velocityDue, p.coasting, p.restY, p.sway.vel = true, true, 0, v
+		p.coasting, p.restY, p.sway.vel = true, 0, v
 		edit(e, func(b *entity.Body) { b.Vel = v })
+		s.owe(p)
 	}
 }
 
@@ -462,32 +497,70 @@ func (s *Entities) Brake(e *entity.Entity, x, y, z bool) {
 	}
 }
 
-func (p *Player) sendVelocity(s *Entities, r *room) {
-	p.velocityDue = false
-	was := VelocityOf(p.Entity)
-	v, send := s.env.Listener.Hurling(p, was)
-	if !s.in(r, p.Entity) {
-		return
-	}
-	if !send {
-		p.velocityDue = true
-		return
-	}
-	if v, ok := limited(v); ok {
-		if v != was {
-			p.coasting, p.restY, p.sway.vel = true, 0, v
-			edit(p.Entity, func(b *entity.Body) { b.Vel = v })
-		} else if p.velocityDue {
-			// A listener called setVelocity on the player and left the event alone.
-			v = VelocityOf(p.Entity)
+// owe lets the client of a player hear of its speed in its next turn.
+func (s *Entities) owe(p *Player) { p.velocityDue, p.late = true, p.late || s.amid }
+
+// sendVelocity tells the client of a player its speed. Up to 26.3 whoever was pushed during a tick has taken a step before that. Since then a
+// vehicle has carried its riders on, who stay in their seats.
+func (p *Player) sendVelocity(s *Entities) {
+	v, old := s.paceOf(p.Entity), s.data.Version.Data <= version263
+	switch {
+	case p.Vehicle != 0 && !old:
+		v = geom.Vec3{}
+	case p.Body.Vel != (geom.Vec3{}):
+		if !p.coasting { // explosions change nothing else
+			p.sway.vel = p.Body.Vel
 		}
-		p.velocityDue = false
-		p.send(&out.EntityVelocity{ID: int32(p.ID), Vel: v})
+		if p.late && old {
+			v = s.slowed(p, v)
+		}
 	}
+	s.tellSpeed(p, v, v)
 }
 
-// SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
-func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e, v, v) }
+// tellSpeed asks listeners first, who hear of the speed shown. When they refuse they are asked again in the next turn, as on Paper.
+func (s *Entities) tellSpeed(p *Player, v, shown geom.Vec3) bool {
+	r := s.roomOf(p.Entity)
+	p.velocityDue = false
+	now, ok := s.env.Listener.Hurling(p, shown)
+	if !s.in(r, p.Entity) {
+		return false
+	}
+	if !ok {
+		if !p.velocityDue && p.Body.Vel != (geom.Vec3{}) {
+			p.coasting = true
+			edit(p.Entity, func(b *entity.Body) { b.Vel = v })
+		}
+		p.velocityDue, p.late = true, false
+		return false
+	}
+	if now, ok = limited(now); !ok {
+		return false
+	}
+	if now != shown {
+		v = now
+		p.coasting, p.restY, p.sway.vel = true, 0, v
+		edit(p.Entity, func(b *entity.Body) { b.Vel = v })
+	} else if p.velocityDue { // a listener has set another one and left the question alone
+		v = s.paceOf(p.Entity)
+	}
+	p.velocityDue, p.late = false, false
+	p.send(&out.EntityVelocity{ID: int32(p.ID), Vel: v})
+	return true
+}
+
+// SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it only until its client was told.
+func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) {
+	v, ok := limited(v)
+	if !ok || isShulker(e) { // which holds on
+		return
+	}
+	edit(e, func(b *entity.Body) { b.Vel = v })
+	if p, ok := e.Logic.(*Player); ok {
+		p.restY, p.coasting, p.sway.vel = 0, false, v
+		s.owe(p)
+	}
+}
 
 // Fling adds to the speed of somebody whom another being pushes, if nobody objects.
 func (s *Entities) Fling(e, by *entity.Entity, why Shove, strength float64, push geom.Vec3) {
@@ -497,36 +570,6 @@ func (s *Entities) Fling(e, by *entity.Entity, why Shove, strength float64, push
 	l := s.Level(e)
 	if push, ok := s.env.Listener.Shoving(e, by, why, strength, push); ok && alive(e) && s.Level(e) == l {
 		s.SetVelocity(e, plus(e.Body.Vel, push))
-	}
-}
-
-// setVelocity tells the client of a player another speed than the one that later pushes add to.
-func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
-	v, ok := limited(v)
-	if !ok || isShulker(e) { // which holds on
-		return
-	}
-	p, ok := e.Logic.(*Player)
-	if ok {
-		if told, ok = limited(told); !ok {
-			return
-		}
-		was := told
-		if told, ok = s.env.Listener.Hurling(p, told); !ok || !alive(e) {
-			return
-		}
-		if told, ok = limited(told); !ok {
-			return
-		}
-		if told != was {
-			v = told
-		}
-	}
-	edit(e, func(b *entity.Body) { b.Vel = v })
-	if p != nil {
-		p.restY, p.velocityDue, p.coasting = 0, false, false
-		p.sway.vel = v
-		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: told})
 	}
 }
 

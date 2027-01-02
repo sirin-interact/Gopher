@@ -207,7 +207,7 @@ func (j *job) compute(l *level, f *flow) {
 			j.value = l.pyramid(j.at)
 		}
 	case checkConduit:
-		j.value = l.conduitFrame(j.at)
+		j.spots = l.conduitFrame(j.at)
 	case checkCrop:
 		j.value = int32(25/l.fertility(j.at, j.state)) + 1
 	case checkWater:

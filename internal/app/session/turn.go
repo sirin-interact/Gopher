@@ -111,7 +111,9 @@ func (p *Player) handle(m in.Message) {
 		p.move(m)
 		return
 	case in.TickEnd:
-		p.walk.steps = 0
+		if p.walk.steps = 0; !p.s.tickEnds {
+			return
+		}
 		if p.s.events.ClientTick(p); !p.gone {
 			p.pass(m)
 		}
@@ -224,6 +226,23 @@ func (p *Player) SetView(chunks int32) {
 	p.reach(false)
 }
 
+// Sends returns how many chunks away the player gets what it sees. Those behind that stay loaded.
+func (p *Player) Sends() int32 { return min(int32(p.settings.ViewDistance), p.sent()) }
+
+// SetSends sends a player fewer chunks than the others, 0 for as many.
+func (p *Player) SetSends(chunks int32) {
+	if p.gone || p.sends == chunks {
+		return
+	}
+	p.sends = chunks
+	p.reach(false)
+}
+
+func (p *Player) sent() int32 {
+	view := p.reaches().view
+	return min(view, cmp.Or(p.sends, p.s.sends[p.level], view))
+}
+
 // Simulation returns how many chunks around the player are alive.
 func (p *Player) Simulation() int32 { return p.reaches().simulation }
 
@@ -261,6 +280,7 @@ func (p *Player) reaches() reach {
 // reach tells the client how far it sees when that is news, or all of it when the client has just learned about the level.
 func (p *Player) reach(all bool) {
 	now := p.reaches()
+	now.view = p.sent()
 	if now.view != p.told.view && !all {
 		p.viewer.Send(&out.ViewDistance{Chunks: now.view})
 	}
@@ -268,8 +288,13 @@ func (p *Player) reach(all bool) {
 		p.viewer.Send(&out.SimulationDistance{Chunks: now.simulation})
 	}
 	p.told = now
-	p.viewer.SetView(p.View())
+	p.look()
 	p.viewer.SetAlive(p.alive())
+}
+
+func (p *Player) look() {
+	p.viewer.SetView(p.Sends())
+	p.viewer.SetLoaded(p.View())
 }
 
 func (p *Player) configure(m in.Settings) {
@@ -281,7 +306,7 @@ func (p *Player) configure(m in.Settings) {
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
 	p.viewer.SetReading(p.reading())
-	p.viewer.SetView(p.View())
+	p.look()
 	p.s.opt.Game.Configure(p.body, m)
 	p.pass(m)
 }

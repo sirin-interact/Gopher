@@ -15,6 +15,7 @@ import gopher.link.TestRegion;
 import gopher.live.boss.HostRaid;
 import gopher.live.core.MemoryCore;
 import gopher.live.entity.HostEntity;
+import gopher.live.world.Edits;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
 import gopher.testing.PackWriter;
@@ -24,6 +25,7 @@ import gopher.value.text.Texts;
 import io.papermc.paper.entity.poi.PoiType;
 import io.papermc.paper.entity.poi.PoiTypes;
 import io.papermc.paper.math.Position;
+import io.papermc.paper.world.MoonPhase;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
 import java.lang.ref.WeakReference;
@@ -279,6 +281,7 @@ final class WorldChecks {
     /** Only for versions whose worlds have several clocks. */
     private static final class Clocks {
         private static final String FIELD = "clock:minecraft:overworld";
+        private static final long NEW_MOON = 4 * 24000;
 
         static void check(HostWorld world) {
             WorldClock clock = WorldClocks.OVERWORLD;
@@ -298,6 +301,13 @@ final class WorldChecks {
             fails(IllegalArgumentException.class, () -> world.setFullTime(clock, -1));
             fails(IllegalArgumentException.class, () -> world.setClockRate(clock, 0));
             fails(IllegalArgumentException.class, () -> world.setClockRate(clock, Float.NaN));
+            HostWorld end = (HostWorld) Bukkit.getWorld(core.addWorld("minecraft:the_end", "world_the_end", 2).uuid());
+            end.field("defaultClock", "minecraft:the_end");
+            end.setFullTime(NEW_MOON);
+            world.setFullTime(NEW_MOON);
+            same(MoonPhase.NEW_MOON, world.getMoonPhase());
+            same(MoonPhase.FULL_MOON, end.getMoonPhase());
+            holds(Bukkit.unloadWorld(end, false), "unloaded");
         }
     }
 
@@ -401,6 +411,13 @@ final class WorldChecks {
         same(Material.SAND, second.getType());
     }
 
+    /** What the server thread does before the core works again. */
+    private static void handOver() {
+        if (Bukkit.isPrimaryThread()) {
+            Edits.flush();
+        }
+    }
+
     /** Changes come from plugins and from the core. Sections 16 chunks apart share a counter. */
     public static void copiesAreNeverOld() throws InterruptedException {
         Random random = new Random(20);
@@ -411,7 +428,10 @@ final class WorldChecks {
                 int y = 40 + random.nextInt(2);
                 int state = MemoryCore.state(materials[random.nextInt(materials.length)]);
                 switch (random.nextInt(4)) {
-                    case 0 -> core.setSilently(0, x, y, 1, state);
+                    case 0 -> {
+                        handOver();
+                        core.setSilently(0, x, y, 1, state);
+                    }
                     case 1 -> {
                         if (Bukkit.isPrimaryThread()) {
                             world().getBlockAt(x, y, 1).setType(materials[random.nextInt(materials.length)]);
@@ -419,8 +439,9 @@ final class WorldChecks {
                     }
                     default -> { }
                 }
-                int expected = core.blockAt(0, x, y, 1);
-                same(expected, MemoryCore.state(world().getType(x, y, 1)));
+                int seen = MemoryCore.state(world().getType(x, y, 1));
+                handOver();
+                same(core.blockAt(0, x, y, 1), seen);
             }
         };
         mixed.run();
@@ -558,7 +579,14 @@ final class WorldChecks {
         same(world, Bukkit.getWorld(world.getUID()));
         world.setTime(18000);
         same(18000L, world.getTime());
+        ((HostWorld) world).field("darkness", 11);
+        ticks(1);
         holds(!world.isDayTime(), "night");
+        ((HostWorld) world).field("darkness", 3); // as in rain at noon
+        ticks(1);
+        holds(world.isDayTime(), "day");
+        ((HostWorld) world).field("darkness", 0);
+        ticks(1);
         world.setDifficulty(Difficulty.HARD);
         same(Difficulty.HARD, world.getDifficulty());
         world.setGameRule(GameRule.KEEP_INVENTORY, false);

@@ -15,7 +15,8 @@ import (
 func TestTattler(t *testing.T) {
 	for _, version := range []string{"1.21.11", newest()} {
 		t.Run(version, func(t *testing.T) {
-			x := eavesdrop(t, version, "tattler")
+			seen := &trace{}
+			x := eavesdrop(t, version, "tattler", seen)
 			x.settles()
 			x.order("gamerule minecraft:mob_griefing true")
 			x.order("effect give Alice minecraft:resistance infinite 4 true")
@@ -29,8 +30,15 @@ func TestTattler(t *testing.T) {
 			x.families()
 			x.casts()
 			x.pangs()
+			x.creepers()
+			x.hints()
+			x.harms(version)
 			x.splashes()
 			x.searches()
+			x.modes(version)
+			x.brews(seen)
+			x.riders()
+			x.takes(seen)
 			if version == newest() {
 				x.builds()
 				x.swallows()
@@ -40,6 +48,7 @@ func TestTattler(t *testing.T) {
 				x.rises()
 				x.rules()
 			}
+			x.losesSomebody()
 			if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
 				t.Error("an event did not work")
 			}
@@ -320,6 +329,14 @@ func (x *eavesdropper) searches() {
 	x.refuses("StructuresLocateEvent")
 	x.order("locate structure #minecraft:village")
 	x.expect(regexp.MustCompile("Refused StructuresLocateEvent .*radius=100 result=nothing .*findunexplored=false"), patience)
+	x.allows("StructuresLocateEvent")
+	x.alters("StructuresLocateEvent", "setRadius", "3")
+	x.order("locate structure #minecraft:village")
+	x.expect(regexp.MustCompile("Changed StructuresLocateEvent .*radius=3 result=nothing .*findunexplored=false"), patience)
+	x.allows("StructuresLocateEvent")
+	x.alters("StructuresLocateEvent", "setFindUnexplored", "true")
+	x.order("locate structure #minecraft:village")
+	x.expect(regexp.MustCompile("Changed StructuresLocateEvent .*radius=100 result=nothing .*findunexplored=true"), patience)
 	x.allows("StructuresLocateEvent")
 	x.command("tattler locate")
 	x.expect(regexp.MustCompile("Heard StructuresLocateEvent .*radius=7 result=nothing .*findunexplored=true"), patience)

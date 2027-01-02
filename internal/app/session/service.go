@@ -203,6 +203,7 @@ type Options struct {
 type Service struct {
 	opt      Options
 	reaches  map[*tick.Level]reach // of the levels that have their own
+	sends    map[*tick.Level]int32 // chunks, for those that get fewer than they see
 	log      tick.Logger
 	events   Events
 	settings atomic.Pointer[Settings]
@@ -224,6 +225,8 @@ type Service struct {
 	began     time.Duration             // the tick, on the clock of opt.Now
 	elapsed   int                       // ticks of the clients since the one before
 	players   []*Player                 // in the order they joined
+	groups    []*tabGroup               // in the same order, without those who are not on the list yet
+	told      int                       // how many of them have sent their pings in this round
 	tabList   out.PlayerInfo            // scratch for initial lists and latency updates
 	dismissed []*Player                 // who leave as soon as what goes on is over
 	byLevel   map[*tick.Level][]*Player // in the order they entered each level
@@ -234,7 +237,7 @@ type Service struct {
 	turns     []*Player
 	strolls   []stroll // by turn
 	follows   bool     // the workers leave moves that reach the event threshold to Run
-	tickEnds  bool     // likewise for the end of a client's tick
+	tickEnds  bool     // somebody wants to hear of the end of a client's tick
 	static    []*buf.Frame
 	said      said
 }
@@ -364,6 +367,27 @@ func (s *Service) SetReach(l *tick.Level, view, simulation int32) {
 	}
 }
 
+// Sends returns how many chunks away players in a level get what they see.
+func (s *Service) Sends(l *tick.Level) int32 {
+	view, _ := s.Reach(l)
+	return min(view, cmp.Or(s.sends[l], view))
+}
+
+// SetSends sends the players in a level fewer chunks than they could see, 0 for all of them.
+func (s *Service) SetSends(l *tick.Level, chunks int32) {
+	if s.sends == nil {
+		s.sends = map[*tick.Level]int32{}
+	}
+	if s.sends[l] = chunks; chunks == 0 {
+		delete(s.sends, l)
+	}
+	for _, p := range s.players {
+		if p.level == l {
+			p.reach(false)
+		}
+	}
+}
+
 // Accept opens or closes the server for logins. Closing also refuses everybody who was admitted but is not in the game yet.
 func (s *Service) Accept(open bool) {
 	if s.gate.set(open); !open {
@@ -468,11 +492,11 @@ func (s *Service) Items(t *tick.Tick) int {
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	s.strolls = append(s.strolls[:0], make([]stroll, len(s.turns))...)
+	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	if !s.opt.Game.Strolls() {
 		return 0
 	}
 	s.follows = s.events.Follows()
-	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	return (len(s.turns) + playersPerItem - 1) / playersPerItem
 }
 
@@ -483,14 +507,12 @@ func (s *Service) Run(*tick.Tick) {
 		}
 	}
 	for i, p := range s.turns {
-		if !p.gone && !s.strolls[i].done {
+		if !s.strolls[i].done && !p.gone {
 			p.turn()
 		}
 	}
 	clear(s.turns)
-	if s.now%latencyEvery == 0 {
-		s.sendLatencies()
-	}
+	s.sendPings()
 }
 
 func (s *Service) list() {

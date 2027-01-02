@@ -18,8 +18,8 @@ import (
 type Hearts interface {
 	// CreakingAt lets a creaking appear that belongs to a heart. It returns nil when there is no room, or somebody objects.
 	CreakingAt(l *tick.Level, heart geom.BlockPos) *entity.Entity
-	// CreakingHolds reports whether a creaking can stay with its heart.
-	CreakingHolds(e *entity.Entity, night bool) bool
+	// CreakingHolds reports whether a creaking can stay with a heart.
+	CreakingHolds(e *entity.Entity, heart geom.BlockPos, night bool) bool
 	// CreakingFalls takes a creaking away. CreakingBreaks does that slowly, because somebody has broken its heart.
 	CreakingFalls(e *entity.Entity)
 	CreakingBreaks(e, by *entity.Entity)
@@ -152,7 +152,7 @@ func runHeart(l *level, p pos, s state, e *world.BlockEntity) {
 		return
 	}
 	d.wait = heartEvery + int32(l.b.rand.IntN(heartLag))
-	falls := being != nil && !l.b.env.Beings.CreakingHolds(being, l.creaks(p))
+	falls := being != nil && !l.b.env.Beings.CreakingHolds(being, p, l.creaks(p))
 	if falls {
 		l.link(p, d, entity.UUID{})
 		l.b.env.Beings.CreakingFalls(being)
@@ -162,13 +162,35 @@ func runHeart(l *level, p pos, s state, e *world.BlockEntity) {
 		l.set(p, s, notify)
 	}
 	if falls || d.creaking != (entity.UUID{}) || !l.heartIs(s, awake) || l.b.env.Rules.Difficulty(l.Level) == 0 ||
-		!l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") || !l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), heartCalls) {
+		!l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") || !l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), heartCalls, true) {
 		return
 	}
-	if being = l.b.env.Beings.CreakingAt(l.Level, p); being != nil {
+	l.callCreaking(p, d)
+}
+
+// callCreaking lets a creaking appear for a heart. It is nil when there is no room for one.
+func (l *level) callCreaking(p pos, d *heart) *entity.Entity {
+	being := l.b.env.Beings.CreakingAt(l.Level, p)
+	if being != nil {
 		l.link(p, d, being.UUID)
 		l.sound(p, l.b.data.ID("minecraft:sound_event", "minecraft:block.creaking_heart.spawn"), 1, 1, 0)
 	}
+	return being
+}
+
+// orderHeart does what a plugin wants. It answers the number of the new creaking, or the place where resin has come out.
+// A creaking that the heart had before falls apart by itself.
+func (l *level) orderHeart(p pos, d *heart, what string) any {
+	if what == "resin" {
+		if at, found := l.ooze(p, 1, false); found { // measured on Paper: sculk hears nothing of it
+			return []int32{at.X, at.Y, at.Z}
+		}
+		return nil
+	}
+	if being := l.callCreaking(p, d); being != nil {
+		return int32(being.ID)
+	}
+	return nil
 }
 
 func (l *level) link(p pos, d *heart, creaking entity.UUID) {
@@ -258,21 +280,27 @@ func (b *Blocks) Bleed(l *tick.Level, at geom.BlockPos, e *entity.Entity) {
 	}
 }
 
-// resin runs out of the logs around a heart, out of the closest first.
-func (l *level) resin(from pos) {
+// resin runs out of the logs around a heart.
+func (l *level) resin(from pos) { l.ooze(from, 2+l.b.rand.IntN(2), true) }
+
+// ooze lets some clumps of resin come out of the logs around a heart, out of the closest first, and returns the place of the last one.
+func (l *level) ooze(from pos, left int, heard bool) (last pos, found bool) {
 	type log struct {
 		at  pos
 		far int
 	}
-	left, logs, seen := 2+l.b.rand.IntN(2), []log{{at: from}}, map[pos]bool{from: true}
+	logs, seen := []log{{at: from}}, map[pos]bool{from: true}
 	var sides [6]int
 	for i := 0; i < len(logs); i++ {
 		x := logs[i]
 		for _, side := range shuffled(l.b.rand, sides[:]) {
 			at := block.Next(x.at, face(side))
 			if x.far > 0 && l.clump(at, block.Opposite(face(side))) {
+				if last, found = at, true; heard {
+					l.noiseAt(noise.BlockPlace, at, nil, l.get(at))
+				}
 				if left--; left == 0 {
-					return
+					return last, found
 				}
 			}
 			if x.far < heartRoots && !seen[at] && l.paleLog(l.get(at)) {
@@ -281,6 +309,7 @@ func (l *level) resin(from pos) {
 			}
 		}
 	}
+	return last, found
 }
 
 // clump puts resin on one side of a place that is empty, or that has some already.
@@ -300,7 +329,6 @@ func (l *level) clump(p pos, side face) bool {
 	s = t.Put(s, block.SideProperty(side), true)
 	l.set(p, s, notify)
 	l.sound(p, l.b.data.ID("minecraft:sound_event", "minecraft:block.resin.place"), 1, 1, 0)
-	l.noiseAt(noise.BlockPlace, p, nil, s)
 	return true
 }
 

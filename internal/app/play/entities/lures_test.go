@@ -17,6 +17,8 @@ type decoy struct {
 	asked  map[string]int
 }
 
+func (*decoy) Wants() Frequent { return Arrivals }
+
 func (d *decoy) Luring(p *Player, reach *int32) bool {
 	if d.asked == nil {
 		d.asked = map[string]int{}
@@ -28,7 +30,7 @@ func (d *decoy) Luring(p *Player, reach *int32) bool {
 // newNight is a dark plain full of monsters to come.
 func newNight(t *testing.T, d *decoy) *lab {
 	b := newWild(t, oldBiome, &testSky{darkness: night})
-	b.env.Listener = d
+	b.env.Listener, b.Entities.hears = d, d.Wants()
 	b.place(-192, 63, -192, 191, 63, 191, "stone")
 	b.light(64)
 	return b
@@ -257,7 +259,7 @@ func TestLuresOfEveryVersion(t *testing.T) {
 			z.overrun()
 			may := false
 			d := &decoy{luring: func(*Player, *int32) bool { return may }}
-			z.env.Listener = d
+			z.env.Listener, z.Entities.hears = d, d.Wants()
 			z.join("Anna", 64.5, 64, 64.5)
 			others := func() (n int) {
 				for _, e := range z.all() {

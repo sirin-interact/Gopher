@@ -71,7 +71,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	if err != nil {
 		t.Fatal(err)
 	}
-	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	arena, err := offheap.New[world.Class, world.Ref](512<<20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func (r rules) Difficulty(*tick.Level) uint8           { return 2 * uint8(1-r["p
 
 type sky struct {
 	rain, thunder bool
-	time          int64
+	time, over    int64
 	dark          uint8
 }
 
@@ -264,6 +264,14 @@ func (s *sky) Raining(*tick.Level) bool    { return s.rain }
 func (s *sky) Thundering(*tick.Level) bool { return s.thunder }
 func (s *sky) DayTime(*tick.Level) int64   { return s.time }
 func (s *sky) Darkness(*tick.Level) uint8  { return s.dark }
+
+// Clock is the time everywhere, but for an overworld beside the level of the test.
+func (s *sky) Clock(l *tick.Level, _ key.Key) int64 {
+	if l.Index > 0 {
+		return s.over
+	}
+	return s.time
+}
 
 type logs struct {
 	t     testing.TB
@@ -365,6 +373,7 @@ type crowd struct {
 	heard     []registry.ID
 	notes     int
 	music     int
+	songs     int
 	angered   int
 	cats      map[pos]bool // that sit on chests
 	walled    bool         // no bee gets out
@@ -387,6 +396,7 @@ func (c *crowd) LandArrives(*tick.Level, *world.Column)     { c.arrived++ }
 func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) WorldSeed(*tick.Level) int64                { return c.seed }
 func (c *crowd) HearMusic(*tick.Level, geom.BlockPos)       { c.music++ }
+func (c *crowd) HearSong(*tick.Level, geom.BlockPos)        { c.songs++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
 
@@ -579,7 +589,9 @@ func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.
 func (c *crowd) MayTouch(e *entity.Entity, _ geom.BlockPos) bool {
 	return !slices.Contains(c.guests, e)
 }
-func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
+func (c *crowd) PlayerNear(_ *tick.Level, _ geom.Vec3, _ float64, draws bool) bool {
+	return !c.creaks.alone && !(draws && c.creaks.ignored)
+}
 func (c *crowd) PlayerAround(_ *tick.Level, x, z, distance float64) bool {
 	return c.far == nil || math.Hypot(c.far.X-x, c.far.Z-z) < distance
 }
@@ -870,6 +882,8 @@ func (*builder) Reach() float64             { return 4.5 }
 func (b *builder) Faced() float32           { return b.faced }
 func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
 func (b *builder) Allowed(pos, state) bool  { return !b.barred }
+func (b *builder) Puts(pos, state) bool     { return !b.barred }
+func (b *builder) Touches(pos) bool         { return !b.barred }
 func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
 func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) }
 func (b *builder) Creative() bool           { return b.creative }

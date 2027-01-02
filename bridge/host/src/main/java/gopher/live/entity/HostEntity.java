@@ -19,6 +19,7 @@ import gopher.live.world.Places;
 import gopher.nms.Handles;
 import gopher.synth.Missing;
 import gopher.value.UnsafeMethods;
+import gopher.value.data.DataComponents;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtReader;
@@ -26,17 +27,21 @@ import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
+import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.identity.Identity;
@@ -89,6 +94,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private volatile EntityInfo last;
     /** Where it was in the end, also when that world is closed by now. */
     private volatile World lastWorld;
+    /** Null as long as it is there. */
+    private volatile Why ended;
+    /** What plugins call friends of this entity besides its team. Each change makes a new map. */
+    private volatile Map<Key, Predicate<Entity>> allies = Map.of();
     private boolean outside;
     private PermissibleBase permissions;
     private DataContainer data;
@@ -116,6 +125,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         this.type = type;
         first = info;
         last = null;
+        ended = null;
         glance = null;
     }
 
@@ -150,6 +160,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     /** Called when the core has no such entity any more. */
     protected void gone(EntityInfo last, Why why) {
+        ended = why;
         this.last = last;
         lastWorld = Live.worlds().byId(last.at().w());
         glance = null;
@@ -158,6 +169,21 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         if (pending != null) {
             pending.retire();
         }
+    }
+
+    /** Why it is gone, null while it is there. */
+    final Why ended() {
+        return isDead() ? ended : null;
+    }
+
+    final Map<Key, Predicate<Entity>> allies() {
+        return allies;
+    }
+
+    final synchronized void allies(Consumer<Map<Key, Predicate<Entity>>> change) {
+        Map<Key, Predicate<Entity>> changed = new HashMap<>(allies);
+        change.accept(changed);
+        allies = Map.copyOf(changed);
     }
 
     /** Whether the entity is still being prepared and nobody but a plugin knows of it. */
@@ -404,6 +430,29 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     public final void field(String name, Object value) {
         byte[] written = NbtWriter.network(value);
         change(core -> core.entitySetMeta(id, name, written));
+    }
+
+    private Object component(String name) {
+        return ((Compound) field("component:" + name)).get("value");
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getData(DataComponentType.Valued<T> type) {
+        String name = DataComponents.name(type);
+        Object stored = component(name);
+        return stored == null ? null : (T) DataComponents.read(name, stored);
+    }
+
+    @Override
+    public <T> T getDataOrDefault(DataComponentType.Valued<? extends T> type, T fallback) {
+        T value = getData(type);
+        return value == null ? fallback : value;
+    }
+
+    @Override
+    public boolean hasData(DataComponentType type) {
+        return component(DataComponents.name(type)) != null;
     }
 
     /** Lets the entity do something at once. The answer is an empty compound for nothing. */
