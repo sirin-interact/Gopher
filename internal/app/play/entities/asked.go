@@ -363,3 +363,29 @@ func SetSinceSting(e *entity.Entity, ticks int32) bool {
 	}
 	return ok
 }
+
+// AirDrag returns the share of its speed up and down that an entity keeps in each tick in the air.
+func (s *Entities) AirDrag(e *entity.Entity) float64 {
+	if l := LivingOf(e); l != nil {
+		able := l.losses(&s.known)
+		_, up := able.keeps(1)
+		return up
+	}
+	switch x := e.Logic.(type) {
+	case *Projectile:
+		if x.Drag > 0 {
+			return x.Drag
+		}
+		return x.flight.drag
+	case *Cart:
+		return flyDrag
+	case *Bobber:
+		return bobberDrag
+	case *Item, *Orb:
+		return float64(thingDrag)
+	}
+	if class := s.Types.Info(e.Type).Class; class == "PrimedTnt" || class == "FallingBlockEntity" {
+		return float64(thingDrag)
+	}
+	return 1
+}

@@ -119,6 +119,7 @@ var views = map[string]view{
 		}
 		return nbt.NewCompound().Put("list", list)
 	}},
+	"airDrag": {get: func(a *API, e *entity.Entity) any { return float32(a.game.Entities.AirDrag(e)) }},
 	"leavesPeace": {get: func(a *API, e *entity.Entity) any {
 		if _, ok := e.Logic.(*entities.Mob); !ok {
 			return nil
@@ -774,6 +775,24 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"pick": func(a *API, e *entity.Entity, _ any) (any, error) {
 		if st := a.game.Entities.Pick(e); !st.Empty() {
 			return a.game.Items.Encode(st), nil
+		}
+		return nil, nil
+	},
+	"crits": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.entity(number(v, theValue))
+		p := playerIn(e)
+		if p == nil || err != nil {
+			return nil, err
+		}
+		return did(a.game.Entities.CanCrit(p, o))
+	},
+	"swingAs": func(a *API, e *entity.Entity, v any) (any, error) {
+		a.game.Publisher.Entity(e, &out.ArmSwing{ID: int32(e.ID), Off: number(v, "off") != 0, Kind: uint8(number(v, "kind")), Ticks: number(v, "ticks")}, true)
+		return nil, nil
+	},
+	"lands": func(a *API, e *entity.Entity, _ any) (any, error) {
+		if s := a.sessionOf(e); s != nil {
+			s.Lands()
 		}
 		return nil, nil
 	},

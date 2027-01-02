@@ -102,6 +102,9 @@ func (p *Player) Rest(ticks uint32) { p.active = p.s.now - uint64(ticks) }
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }
 
+// Lands lets the time begin again after which the server throws out somebody who floats.
+func (p *Player) Lands() { p.walk.airborne = 0 }
+
 // Host returns the host:port that the player typed to get here.
 func (p *Player) Host() string { return p.given.host }
 

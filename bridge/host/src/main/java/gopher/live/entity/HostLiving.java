@@ -19,6 +19,7 @@ import gopher.value.attribute.HostAttribute;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.registry.ElementKinds;
+import io.papermc.paper.datacomponent.item.SwingAnimation;
 import io.papermc.paper.world.damagesource.CombatTracker;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -824,6 +825,14 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public void swingOffHand() {
         field("swing", EquipmentSlot.OFF_HAND.ordinal());
+    }
+
+    /** Newer versions have it. Clients before 26.3 show the usual swing. */
+    public void swingHand(EquipmentSlot hand, SwingAnimation animation) {
+        if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) {
+            throw new IllegalArgumentException("nobody swings with " + hand);
+        }
+        order("swingAs", Compound.of("off", Nbt.flag(hand == EquipmentSlot.OFF_HAND)).with("kind", animation.type().ordinal()).with("ticks", animation.duration()));
     }
 
     /** Wears a tool or a piece of armour like its use does. A broken one leaves an empty stack. */
