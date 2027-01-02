@@ -130,7 +130,7 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 	_, k.wholeNeck = d.LevelEvents["PARTICLES_DRAGON_EGG_TELEPORT"]
 	old := types.Slot("AgeableMob", "AGE_LOCKED") == entity.NoSlot
 	k.shares, k.stays, k.drifts, k.holdsOn = old, old, old, !old && types.ID("minecraft:sulfur_cube") == registry.None
-	if _, k.dives = d.TagsOf(damageTypes)["minecraft:cannot_hurt_perching_ender_dragon"]; k.dives {
+	if k.dives = d.Knows(damageTypes, "minecraft:cannot_hurt_perching_ender_dragon"); k.dives {
 		k.sparesPerched = f.tag(damageTypes, "cannot_hurt_perching_ender_dragon")
 	}
 	k.loud = d.Version.Data <= version263

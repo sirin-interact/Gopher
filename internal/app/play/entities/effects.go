@@ -131,10 +131,10 @@ func (s *Entities) readEffects() {
 		s.remedies[id].spares = tags[key.MC("immune_to_"+name)]
 	}
 	// Up to 26.3 the undead have one tag for both, and spiders none.
-	if undead, ok := tags["minecraft:ignores_poison_and_regen"]; ok {
+	if undead := key.Key("minecraft:ignores_poison_and_regen"); s.data.Knows(entityTypes, undead) {
 		for _, id := range [...]registry.ID{s.known.poison, s.known.regeneration} {
 			if s.isEffect(id) {
-				s.remedies[id].spares = undead
+				s.remedies[id].spares = tags[undead]
 			}
 		}
 	}

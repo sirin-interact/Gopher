@@ -59,16 +59,12 @@ func (b *Blocks) learnSupport() {
 			k.support = known[own[0]]
 		}
 		for _, name := range [...]string{"supportBlocks", "stemSupportBlocks"} {
-			if tag, ok := info.Extra[name].(string); ok {
-				if set, ok := b.table.Tag(registryKey(tag)); ok {
-					k.support = set
-				}
+			if tag, ok := info.Extra[name].(string); ok && b.data.Knows(blockTags, registryKey(tag)) {
+				k.support, _ = b.table.Tag(registryKey(tag))
 			}
 		}
-		if tag, ok := info.Extra["fruitSupportBlocks"].(string); ok {
-			if set, ok := b.table.Tag(registryKey(tag)); ok {
-				k.soil = set
-			}
+		if tag, ok := info.Extra["fruitSupportBlocks"].(string); ok && b.data.Knows(blockTags, registryKey(tag)) {
+			k.soil, _ = b.table.Tag(registryKey(tag))
 		}
 	}
 }

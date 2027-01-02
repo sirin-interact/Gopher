@@ -88,8 +88,8 @@ func NewShapes(d *registry.Data) *Shapes {
 			slime:   b.Class == "SlimeBlock",
 		}
 	}
-	_, s.settle = d.TagsOf(blocks)["minecraft:suppresses_bounce"]
-	_, named := d.TagsOf(blocks)["minecraft:blocks_fluid_flow"]
+	s.settle = d.Knows(blocks, "minecraft:suppresses_bounce")
+	named := d.Knows(blocks, "minecraft:blocks_fluid_flow")
 	s.thin = true
 	for i := range d.States {
 		info := &d.States[i]
