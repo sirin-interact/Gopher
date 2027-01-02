@@ -234,6 +234,9 @@ func (h *hoard) removes(e *entity.Entity) {
 		return // it stays in its file
 	}
 	held := h.holds(e)
+	if r := h.roomOf(e); LivingOf(e) != nil && r != nil && r.leadOf(e) != nil {
+		h.items[0].gone++ // its lead goes with it
+	}
 	if h.Vanish(e); !alive(e) {
 		h.look(held, func(number int, n int32) { h.items[number].n -= n })
 	}
