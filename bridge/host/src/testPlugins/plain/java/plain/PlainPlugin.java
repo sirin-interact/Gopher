@@ -48,6 +48,7 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Failing(), this);
         Bukkit.getScheduler().runTaskTimer(this, () -> ticks++, 1, 1);
         Bukkit.getServicesManager().register(Runnable.class, () -> { }, this, org.bukkit.plugin.ServicePriority.Normal);
+        getLogger().info("CHECK warnings=" + Bukkit.getWarningState());
         getLogger().info("CHECK package=" + Bukkit.getServer().getClass().getPackage().getName());
         getLogger().info("CHECK provider=" + JavaPlugin.getProvidingPlugin(PlainPlugin.class).getName());
         getLogger().info("CHECK commandMap=" + commandMapField());

@@ -64,6 +64,10 @@ type Global struct {
 	ForcedStats   map[string]int     // custom statistics that never change
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
+	WarnAfter     time.Duration      // of a hang, negative for never
+	WarnEvery     time.Duration
+	QuietOverload bool   // nobody hears that ticks come late
+	Deprecated    string // whether plugins shall warn of what is deprecated: DEFAULT, ON or OFF
 	RestartScript string
 	// RestartOnCrash also runs the script when the server has crashed or hung.
 	RestartOnCrash bool
@@ -154,6 +158,7 @@ type Forwarding struct {
 }
 
 func (s *settings) global(version string) Global {
+	warnAfter, warnEvery := s.earlyWarning()
 	g := Global{
 		MovedTooQuickly:  s.decimal("anticheat.moved-too-quickly-multiplier", 10),
 		MovedWrongly:     s.decimal("anticheat.moved-wrongly-threshold", 0.0625),
@@ -183,6 +188,10 @@ func (s *settings) global(version string) Global {
 
 		Highest:       s.highest(),
 		Timeout:       time.Duration(max(0, s.number("watchdog.timeout-seconds", 60, -1, math.MaxInt32))) * time.Second,
+		WarnAfter:     warnAfter,
+		WarnEvery:     warnEvery,
+		QuietOverload: !s.flagElsewhere(overloadWarning, true),
+		Deprecated:    []string{"DEFAULT", "ON", "OFF"}[s.choice("misc.deprecated-verbose", 0, byGame, "true", "false")],
 		RestartScript: s.free("watchdog.restart-script", "./start.sh"), RestartOnCrash: s.flag("watchdog.restart-on-crash", true),
 
 		AutoSaveInterval:   s.number("misc.auto-save-interval", 6000, 0, math.MaxInt32),
@@ -288,7 +297,20 @@ func (s *settings) global(version string) Global {
 	return g
 }
 
-const recipeClick = "minecraft:place_recipe"
+const (
+	recipeClick = "minecraft:place_recipe"
+	leastHang   = 2 * time.Second // the rest between two ticks at the slowest rate is shorter
+)
+
+// earlyWarning returns when a server that hangs says so and how often. Without a time between two warnings there are none.
+func (s *settings) earlyWarning() (after, every time.Duration) {
+	every = time.Duration(s.number("watchdog.early-warning-every", 5000, -1, math.MaxInt32)) * time.Millisecond
+	after = time.Duration(s.number("watchdog.early-warning-delay", 10000, -1, math.MaxInt32)) * time.Millisecond
+	if after <= 0 || every <= 0 {
+		return -1, 0
+	}
+	return max(after, leastHang), every
+}
 
 func (s *settings) packetRules(key string) map[string]PacketRule {
 	second := float64(time.Second)
