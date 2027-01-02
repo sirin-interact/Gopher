@@ -571,9 +571,7 @@ func useOre(l *level, p pos, s state, c *Click) result {
 	return passed
 }
 
-func randomOre(l *level, p pos, s state) {
-	l.set(p, l.b.table.Put(s, block.Lit, false), notify)
-}
+func randomOre(l *level, p pos, s state) { l.turn(p, s, l.b.table.Put(s, block.Lit, false), Fades, p) }
 
 func idleUnlit(l *level, _ pos, s state) bool { return !l.b.table.Is(s, block.Lit) }
 
