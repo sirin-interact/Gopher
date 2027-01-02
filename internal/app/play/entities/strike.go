@@ -267,6 +267,20 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	return s.Hits(p, e) && s.Strike(p, e)
 }
 
+// Unstrikable reports whether p attacks something in its reach that no client lets it attack: an item or an arrow.
+func (s *Entities) Unstrikable(p *Player, e *entity.Entity) bool {
+	if !alive(p.Entity) || !alive(e) || s.roomOf(e) != s.roomOf(p.Entity) || !s.Hits(p, e) {
+		return false
+	}
+	switch x := e.Logic.(type) {
+	case *Item:
+		return true
+	case *Projectile:
+		return x.flight.arrow
+	}
+	return false
+}
+
 // Strike is Attack for an entity that may be out of reach.
 func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) {

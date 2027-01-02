@@ -242,9 +242,13 @@ func (c crowd) Changed(p *session.Player, from *tick.Level) {
 	}
 }
 
+// WithSelf is what Paper says to those who hit or click themselves. It is no text of the game.
+var WithSelf = text.Plain("Cannot interact with self!")
+
 // kickCauses names the reasons of the server by the message that players get.
 var kickCauses = map[string]KickCause{
-	"multiplayer.disconnect.idling": KickCauseIdling, "disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
+	"multiplayer.disconnect.idling": KickCauseIdling, "multiplayer.disconnect.invalid_entity_attacked": KickCauseInvalidEntityAttacked,
+	"disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
 	"multiplayer.disconnect.kicked": KickCauseKickCommand, "multiplayer.disconnect.banned": KickCauseBanned,
 	"multiplayer.disconnect.banned.reason": KickCauseBanned, "multiplayer.disconnect.banned_ip.reason": KickCauseIpBanned,
 	"multiplayer.disconnect.ip_banned": KickCauseIpBanned, "multiplayer.disconnect.not_whitelisted": KickCauseWhitelist,
@@ -262,6 +266,8 @@ func (c crowd) causeOf(p *session.Player, reason text.Text) KickCause {
 		return KickCausePlugin
 	case reason.Value != nil && (reason == set.Flying || reason == set.FlyingVehicle):
 		cause = KickCauseFlyingPlayer
+	case reason == WithSelf:
+		return KickCauseSelfInteraction
 	case !known && p.Fate().Value == nil && !strings.Contains(translationOf(reason), "disconnect."): // the words of an operator
 		return KickCauseKickCommand
 	case !known:
