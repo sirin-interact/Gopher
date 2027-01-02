@@ -450,6 +450,7 @@ type fixture struct {
 	levelStore port.LevelStore
 	interval   int
 	used       atomic.Int64 // of 100 bytes of memory
+	narrow     func(int32)  // see Options
 	info       port.LevelInfo
 	panics     atomic.Int32
 	mayPanic   atomic.Int32
@@ -493,7 +494,7 @@ func newFixture(t testing.TB, prepare ...func(*fixture)) *fixture {
 		Memory: func() (int64, int64) { return f.used.Load(), 100 },
 		Store:  f.store, Levels: f.levelStore, Entities: f.mobs, Listener: f.heard,
 		Generator: func(*world.Dimension) (port.Generator, error) { return f.generator, f.refusal },
-		AutoSave:  func(*world.Dimension) int { return f.interval },
+		AutoSave:  func(*world.Dimension) int { return f.interval }, Narrow: f.narrow,
 	})
 	must(t, err)
 	f.post = func(do func()) {

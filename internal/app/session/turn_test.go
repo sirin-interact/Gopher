@@ -457,6 +457,54 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+// TestFullServerTellsItsPlayers: the client hears of a shorter view as when a plugin sets one, and plugins get the distances that count.
+func TestFullServerTellsItsPlayers(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.View, o.Settings.Simulation = 6, 5 })
+	c := r.ready("Steve")
+	c.push(in.Settings{ViewDistance: 12})
+	for range 5 {
+		c.push(in.BatchDone{ChunksPerTick: 200})
+		r.step()
+	}
+	for _, x := range []struct {
+		what                      string
+		do                        func()
+		view, run                 int32 // that the client hears, 0 for nothing
+		sees, simulates, alive, n int32 // n chunks are sent: the square without some at its corners
+	}{
+		{"short of memory", func() { r.Narrow(5) }, 5, 0, 5, 5, 5, 109},
+		{"even shorter", func() { r.Narrow(3) }, 3, 3, 3, 3, 3, 7 * 7},
+		{"a plugin wants more", func() { c.SetView(8) }, 0, 0, 3, 3, 3, 7 * 7},
+		{"a plugin wants less", func() { c.SetView(2) }, 2, 0, 2, 3, 2, 5 * 5},
+		{"as before", func() { c.SetView(0) }, 3, 0, 3, 3, 3, 7 * 7},
+		{"room again", func() { r.Narrow(0) }, 6, 5, 6, 5, 5, 157},
+	} {
+		c.read()
+		x.do()
+		var list []any
+		for range 5 {
+			c.push(in.BatchDone{ChunksPerTick: 200})
+			r.step()
+			for _, m := range c.read() {
+				list = append(list, m)
+			}
+		}
+		view, run := int32(0), int32(0)
+		for _, m := range list {
+			switch m := m.(type) {
+			case *out.ViewDistance:
+				view = m.Chunks
+			case *out.SimulationDistance:
+				run = m.Chunks
+			}
+		}
+		alive, _ := c.Runs()
+		if view != x.view || run != x.run || c.View() != x.sees || c.Simulation() != x.simulates || alive != x.alive || int32(len(c.Viewer().Sent())) != x.n {
+			t.Errorf("%s: the client hears %d and %d, plugins read %d and %d, %d run, %d chunks are there; want %d and %d, %d and %d, %d, %d", x.what, view, run, c.View(), c.Simulation(), alive, len(c.Viewer().Sent()), x.view, x.run, x.sees, x.simulates, x.alive, x.n)
+		}
+	}
+}
+
 // TestChunksThatAreSent: a plugin may send fewer than stay loaded around a player.
 func TestChunksThatAreSent(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.View = 6 })

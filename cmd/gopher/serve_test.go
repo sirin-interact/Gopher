@@ -245,26 +245,42 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
+// TestFreedMemoryDoesNotCount fills the arena and empties it again. What counts is the arena or the whole process, whichever is closer to its limit: an empty arena never is, and a full one is although the
+// process has room.
 func TestFreedMemoryDoesNotCount(t *testing.T) {
-	arena, err := offheap.New[world.Class, world.Ref](512<<20, nil)
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(-1))
+	shares := mem.WithoutPlugins(1 << 30).Share(1 << 30)
+	arena, err := offheap.New[world.Class, world.Ref](512<<20, shares.ArenaResized)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer arena.Close()
-	defer debug.SetMemoryLimit(debug.SetMemoryLimit(-1))
-	s := &site{arena: arena, shares: mem.WithoutPlugins(1 << 30).Share(1 << 30)}
-	slot := arena.Alloc(0)
-	if used, limit := s.memory(); used == 0 || limit != 512<<20 {
-		t.Errorf("%d of %d bytes with a slot", used, limit)
+	s := &site{arena: arena, shares: shares}
+	if used, limit := s.memory(); used == 0 || limit != shares.Core() {
+		t.Errorf("%d of %d bytes with an empty arena, want the whole process with %d", used, limit, shares.Core())
 	}
-	s.shares.HelperRuns(true)
-	if _, limit := s.memory(); limit != 64<<20 {
-		t.Errorf("%d bytes beside a helper", limit)
+	shares.HelperRuns(true)
+	if _, limit := s.memory(); limit != shares.Core()-shares.HelperSize() {
+		t.Errorf("%d bytes beside a helper with an empty arena, want what it leaves the process", limit)
 	}
-	s.shares.HelperRuns(false)
-	arena.Free(slot)
+	const room = 64 << 20 // for worlds beside a helper
+	var slots []world.Ref
+	for arena.Stats().Used < room*7/8 {
+		slots = append(slots, arena.Alloc(3))
+	}
+	full, limit := s.memory()
+	if full < room*7/8 || limit != room {
+		t.Errorf("%d of %d bytes with a full arena beside a helper, want %d of %d", full, limit, room*7/8, room)
+	}
+	for _, slot := range slots {
+		arena.Free(slot)
+	}
 	arena.Reclaim()
-	if used, _ := s.memory(); used != 0 || arena.Stats().Committed == 0 {
-		t.Errorf("%d bytes without a slot, and %d from the system", used, arena.Stats().Committed)
+	if used, limit := s.memory(); used*100/limit > full*100/room/2+10 || arena.Stats().Committed == 0 {
+		t.Errorf("%d of %d bytes without a slot, and %d from the system", used, limit, arena.Stats().Committed)
+	}
+	shares.HelperRuns(false)
+	if _, limit := s.memory(); limit != shares.Core() {
+		t.Errorf("%d bytes when the helper has ended", limit)
 	}
 }

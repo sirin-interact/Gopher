@@ -105,7 +105,7 @@ func (s *Service) nextJoins() {
 // watchMemory pauses loading before blocks that change during a tick could find no memory.
 func (s *Service) watchMemory() {
 	used, limit := s.opt.Memory()
-	percent := used * 100 / limit
+	percent, open := used*100/limit, s.pressed && !s.empty
 	switch {
 	case !s.pressed && percent >= 90:
 		s.pressed = true
@@ -114,8 +114,18 @@ func (s *Service) watchMemory() {
 		s.pressed = false
 		s.loads.pause(false)
 	}
-	if s.pressed && s.loading > 0 {
+	if s.empty = percent >= 97; s.pressed && !s.empty && !open {
+		for _, v := range s.viewers {
+			for _, t := range v.tickets {
+				s.land(t)
+			}
+		}
+	}
+	if s.pressed && (s.loading > 0 || percent >= 95) {
+		s.narrow()
 		s.warnMemory()
+	} else if !s.pressed && percent < 70 {
+		s.widen()
 	}
 }
 
@@ -129,8 +139,8 @@ func (s *Service) warnMemory() {
 		n += len(lv.loaded)
 	}
 	used, limit := s.opt.Memory()
-	s.log.Warnf("The memory for chunks is nearly full (%d of %d MiB for %d chunks), so other chunks have to wait. A lower view distance or more memory helps",
-		used>>20, limit>>20, n)
+	s.log.Warnf("The memory for chunks is nearly full (%d of %d MiB for %d chunks), so other chunks have to wait%s. More memory or a lower view-distance and simulation-distance helps",
+		used>>20, limit>>20, n, s.sight)
 }
 
 // lighting shares islands and strips of large islands among the workers.

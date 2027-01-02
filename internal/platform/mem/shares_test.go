@@ -1,6 +1,7 @@
 package mem
 
 import (
+	"runtime"
 	"runtime/debug"
 	"testing"
 )
@@ -73,5 +74,31 @@ func TestShares(t *testing.T) {
 		if s.WorldLimit() != p.ArenaLimit() || debug.SetMemoryLimit(-1) != p.HeapLimit(arena) {
 			t.Error("the memory did not come back")
 		}
+	}
+}
+
+// TestTakenCountsWhatLives has a server whose arena is below its own limit, and the heap of this test is alive beside it.
+func TestTakenCountsWhatLives(t *testing.T) {
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(-1))
+	s := WithoutPlugins(1024 * mib).Share(1024 * mib)
+	s.ArenaResized(100 * mib)
+	runtime.GC() // what other tests have let go does not count
+	before, limit := s.Taken()
+	if limit != s.Core() || before < 100*mib {
+		t.Fatalf("%d of %d MiB are taken with 100 of chunks", before/mib, limit/mib)
+	}
+	much := make([]byte, 200*mib)
+	for i := range len(much) / 4096 {
+		much[i*4096] = 1
+	}
+	runtime.GC()
+	after, _ := s.Taken()
+	runtime.KeepAlive(much)
+	if more := after - before; more < 200*mib || more > 300*mib {
+		t.Errorf("200 MiB more are alive, and %d more are taken", more/mib)
+	}
+	s.HelperRuns(true)
+	if _, limit := s.Taken(); limit != s.Core()-s.HelperSize() {
+		t.Errorf("%d MiB are there while the helper runs", limit/mib)
 	}
 }

@@ -193,15 +193,22 @@ type Viewers struct {
 
 // Viewers returns a set of tickets whose chunks run up to the simulation distance of their level, unless a viewer has its own.
 func (s *Service) Viewers(simulation func(*tick.Level) int) *Viewers {
-	return &Viewers{s: s, simulation: simulation, tickets: map[uint32]*Ticket{}}
+	v := &Viewers{s: s, simulation: simulation, tickets: map[uint32]*Ticket{}}
+	s.viewers = append(s.viewers, v)
+	return v
 }
 
 // View replaces what a player asked for before. It never adds or removes chunks at once. With makes unset only those come that
 // have been made before. Who sees only a few still keeps as many running.
 func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool) {
 	old, active := v.tickets[viewer], cmp.Or(int(alive), v.simulation(l))
+	v.s.sight.asked = max(v.s.sight.asked, radius, int32(active))
+	if most := v.s.sight.most; most > 0 {
+		radius, active = min(radius, most), min(active, int(most))
+	}
 	if old != nil && old.level.Level == l && old.modest != makes {
 		old.set(area{center, radius, int32(active)})
+		v.s.land(old)
 		return
 	}
 	t := &Ticket{s: v.s, level: v.s.of(l), area: area{at: center, radius: -1, active: -1}, metered: true, modest: !makes}
@@ -210,6 +217,7 @@ func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radiu
 	if old != nil {
 		old.Release()
 	}
+	v.s.land(t)
 }
 
 func (v *Viewers) Forget(viewer uint32) {

@@ -204,6 +204,7 @@ type Service struct {
 	opt      Options
 	reaches  map[*tick.Level]reach // of the levels that have their own
 	sends    map[*tick.Level]int32 // chunks, for those that get fewer than they see
+	most     int32                 // chunks that anybody sees and that run around him, or 0, see Narrow
 	log      tick.Logger
 	events   Events
 	settings atomic.Pointer[Settings]
@@ -349,6 +350,15 @@ type reach struct{ view, simulation int32 }
 func (s *Service) Reach(l *tick.Level) (view, simulation int32) {
 	set, own := s.Settings(), s.reaches[l]
 	return cmp.Or(own.view, set.View), cmp.Or(own.simulation, set.Simulation)
+}
+
+// Narrow lets nobody see more than so many chunks away, nor have more of them run around him, or everybody as before with 0. It is for a server without memory for more. Clients and plugins hear of it as if
+// a plugin had set the distances of each player.
+func (s *Service) Narrow(chunks int32) {
+	s.most = chunks
+	for _, p := range s.players {
+		p.reach(false)
+	}
 }
 
 // SetReach gives a level distances of its own, 0 for those of the settings.

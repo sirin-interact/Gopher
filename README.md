@@ -158,7 +158,7 @@ All five versions share one codec. A layout is registered under the first protoc
 | `kill -9` or power loss | Every chunk has its old or its new blocks. What changed since the last autosave is lost. For power loss this needs `sync-chunk-writes=true`, the default. |
 | The disk fails | Chunks that cannot be written stay in memory and are tried again every ten seconds. Until that works no new land is made. |
 | A chunk is damaged | Players see a gap there. It is never saved, so its data stays as it was. |
-| Memory runs short | Above 90 % of the memory for chunks no more are loaded, except those a plugin waits for, and chunks that nobody needs leave at once. |
+| Memory runs short | Above 90 % no more chunks are loaded, except the 49 around each player and those a plugin waits for. Chunks that nobody needs leave at once, and while somebody waits the view of all gets shorter step by step, down to 3 chunks. When there is room again it grows back. |
 
 ### Code
 
