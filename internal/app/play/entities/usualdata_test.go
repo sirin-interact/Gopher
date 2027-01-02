@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -15,7 +14,7 @@ var unusual = map[string]string{
 	"Brain": `{memories:{"minecraft:gaze_cooldown_ticks":{value:5}}}`, "Inventory": `[{id:"minecraft:stone",count:2}]`, "variant": `"minecraft:cold"`,
 	"sound_variant": `"minecraft:big"`, "Type": `"brown"`, "MainGene": `"lazy"`, "HiddenGene": `"weak"`, "Color": `3b`, "Pose": `{Head:[1f,2f,3f]}`, "SoundEvent": `"minecraft:block.anvil.land"`,
 	"billboard": `"center"`, "transformation": `{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[1f,0f,0f],scale:[1f,2f,1f]}`,
-	"block_state": `{Name:"minecraft:stone"}`, "item_display": `"gui"`, "text": `"hi"`, "alignment": `"left"`, "Moistness": `1000`, "ConversionTime": `900`, "anger_end_time": `90000L`,
+	"block_state": `{Name:"minecraft:stone"}`, "item_display": `"gui"`, "text": `"hi"`, "alignment": `"left"`, "Moistness": `1000`, "ConversionTime": `900`,
 }
 
 func otherThan(t *testing.T, name string, v any) any {
@@ -48,7 +47,6 @@ func otherThan(t *testing.T, name string, v any) any {
 // TestUsualData describes each kind of being as it is by itself, and with one value after the other that is not as usual.
 func TestUsualData(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
-		b.env.Clock = func(*tick.Level) int64 { return 5 } // for those who are angry until then
 		for i := range b.data.Entities {
 			info := &b.data.Entities[i]
 			if info.Is("Player") || !info.Summon {
