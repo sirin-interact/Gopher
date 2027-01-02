@@ -141,3 +141,42 @@ HotSpot is the oracle. `roma/testdata/programs/NAME.java` are run on both, and t
 6. Cache of machine code, snapshot of the booted heap, long runs, default.
 
 Known gaps: classes are never unloaded, so each reload of a plugin keeps what the old one had (a few MiB); gray images are drawn through their colors, where a real JVM copies the gray values; compiled frames keep references that are dead until the method returns (the collector reads all places of a frame); handles of native libraries exist only for what is in `roma/lib`; the class verifier is that of the library for the code it makes, not for classes from outside.
+
+## In the process of the server
+
+The plugins of Gopher run in the process of the server itself. There is no second process, no shared memory with rings, and nobody has to be woken: the goroutine of the tick calls Java, and Java calls Go.
+
+**The tick thread.** The server thread of Java has no goroutine of its own. The goroutine of the tick is that thread while it is in Java (`Thread.Invoke`), and leaves the world of the VM (`Block`) for the rest of the tick, so that a collection never waits for it. An event is a call of a Java method; an op of a plugin is a native method. Events inside of ops inside of events are recursion, as they are now.
+
+**What stays.** The messages of `bridge/idl` with their readers and writers, so that both sides keep their generated code. They are written into memory that both see. A later step may leave them out for the events that come most often.
+
+**What belongs to the process, and not to a VM any more:**
+
+| Thing | Rule |
+|---|---|
+| `System.exit`, `Runtime.halt` | end the VM. The server sees a lost plugin host, as it does when a process ends |
+| signals, SIGQUIT | belong to the server, which asks the VM for a dump |
+| standard output, standard error, working folder, environment | are given to the VM by options. A native method never uses those of the process |
+| settings of Go's collector, limits of memory | are set by the server alone |
+| files, sockets, processes that Java has opened | are known to the VM, which closes them when it ends |
+| state in package variables of `roma/native` | moves into the VM, as there are several VMs one after the other |
+
+**When something goes wrong.** A process could be killed. A VM has to be able to end itself whatever its threads do:
+
+1. `VM.Kill` makes every thread throw an error that Java code cannot catch, at its next safepoint: compiled loops look at the guard of their goroutine, the interpreter at `VM.stop`, and everything that waits in `Block` has a channel that wakes it.
+2. A Go panic or a fault in compiled code ends the VM and not the server. Each goroutine that runs Java recovers, writes a report, and kills its VM. Faults become panics by `debug.SetPanicOnFault`.
+3. Nothing of the server may be reached through the memory of the VM: compiled code can only touch the 4 GiB of its own space, as every address in it has 32 bits. Worlds are given out as copies or read-only views.
+4. What cannot be recovered is known and has a test that shows it: fatal errors of Go (concurrent map writes, no memory, a deadlock inside of the runtime).
+
+**What has to pass before this is used.** All of it in one run with the same binary, and with the numbers in the report:
+
+| Check | Passes when |
+|---|---|
+| programs against a real JVM | all the same, on Linux and Windows |
+| both stress modes | all the same |
+| plugins together, and each plugin test of `cmd/gopher` | all pass, with the VM in the process |
+| hunt: 50 starts with bots | no hang, no start above twice the median |
+| long run: 8 hours with 50 bots and 12 plugins | no hang, no growth of memory in the last 6 hours, no tick above 50 ms that the VM causes |
+| faults: endless loop, deadlock, `System.exit`, stack overflow, no memory, panic in a native method, fault in compiled code, at each of start, event, op, asynchronous task and stop | the server goes on, the world is saved, the plugins start again, and after 100 rounds no goroutine, file or memory is left |
+| race detector | programs and plugin tests without a report, interpreted |
+| ticks and memory, 5 rounds in turns with HotSpot | written down, not guessed |
