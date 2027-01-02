@@ -1009,6 +1009,7 @@ final class EntityChecks {
         same(new Location(world(), 1, 65, 2), allay.getJukebox());
         Vindicator raider = world().spawn(place(), Vindicator.class);
         raider.setTicksOutsideRaid(12);
+        same(List.of(0, 20), List.of(raider.getMaxFireTicks(), LiveChecks.player("Alice").getMaxFireTicks()));
         same(12, raider.getTicksOutsideRaid());
 
         Guardian guardian = world().spawn(place(), Guardian.class);
