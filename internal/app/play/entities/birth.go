@@ -324,7 +324,7 @@ func (s *Entities) age(l *tick.Level) (day int64, moon float32) {
 	if s.env.Sky == nil {
 		return 0, 1
 	}
-	day = s.env.Sky.Clock(l, Days)
+	day = s.DayTime(l, Days)
 	if r := s.byName[Days]; r != nil && r.Dim.Type != l.Dim.Type {
 		return day, 1
 	}

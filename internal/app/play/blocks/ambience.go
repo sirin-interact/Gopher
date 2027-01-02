@@ -67,15 +67,8 @@ func (l *level) fastLava() bool {
 	return l.b.says.fastLava.Is(&ambience.Scene{Dimension: l.Dim.Type, Biome: registry.None, Clock: l.clock})
 }
 
-// timeOf returns the time of a clock, which has the name of the level that shows it. Levels of the same type have one of their own.
-func (l *level) timeOf(clock key.Key) int64 {
-	for _, o := range l.b.levels {
-		if o != nil && o.Dim.Key == clock && o.Dim.Type != l.Dim.Type {
-			return l.b.env.Sky.DayTime(o.Level)
-		}
-	}
-	return l.b.env.Sky.DayTime(l.Level)
-}
+// timeOf returns what a clock shows in a level, which has all of them for itself.
+func (l *level) timeOf(clock key.Key) int64 { return l.b.env.Sky.Clock(l.Level, clock) }
 
 func readBedRule(said any) BedRule {
 	r := BedRule{Home: Always}
