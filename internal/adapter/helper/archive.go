@@ -162,6 +162,9 @@ func checksum(path string) (string, error) {
 	return fmt.Sprintf("%08x", sum.Sum32()), nil
 }
 
+// partName says since when somebody works on a file, because that of a jar looks as old as the one that it is made of.
+func partName(since time.Time) string { return strconv.FormatInt(since.Unix(), 10) + "-*" + partSuffix }
+
 // publish gives a finished file the name that the others look for.
 func publish(part, name string) (string, error) {
 	sum, err := checksum(part)
@@ -195,9 +198,13 @@ func (h *Helper) spurnLocked(a *archive, why string) {
 	h.o.Log.Warn("Minecraft's own code starts as slowly as before, because what was prepared for it does not work", "error", why)
 }
 
-// blame leaves out the archive of a JVM that did not get far with it, unless memory was short. Nobody else may hold what guards the session.
+// blame leaves out the archive of a JVM that did not get far with it, unless memory was short or somebody else has ended it. Nobody else may
+// hold what guards the session.
 func (h *Helper) blame(s *session, err error) bool {
-	if s.archive == nil || s.child == nil || s.dismissed || s.child.Exit().OutOfMemory() || strings.Contains(s.tail.last(), noMemory) || s.speaks && !s.tail.crashed() {
+	if s.archive == nil || s.child == nil || s.dismissed || s.speaks && !s.tail.crashed() {
+		return false
+	}
+	if exit := s.child.Exit(); exit.Asked() || exit.OutOfMemory() || strings.Contains(s.tail.last(), noMemory) {
 		return false
 	}
 	h.spurnLocked(s.archive, err.Error())
@@ -221,6 +228,9 @@ func (h *Helper) hearRefusal(s *session) {
 
 // refusedArchive is what a JVM says that goes on without the archive.
 var refusedArchive = regexp.MustCompile(`\[error *\]\[(aot|cds)\b.*`)
+
+// errAsked says nothing about the archive, so the next run of the server tries again.
+var errAsked = errors.New("somebody has ended Java")
 
 // prepare makes an archive while nobody needs the JVM, because that takes as much memory.
 func (h *Helper) prepare() {
@@ -300,7 +310,7 @@ func (h *Helper) rehearse(ctx context.Context, level *opened) error {
 	h.o.Log.Info("Preparing Minecraft's own code in the background, so that it starts faster from now on. This happens once after an update")
 	began := time.Now()
 	if err := h.makeArchive(ctx, r, level, dir, stage, helper); err != nil {
-		if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if !errors.Is(err, errAsked) && !errors.Is(ctx.Err(), context.Canceled) {
 			_ = os.WriteFile(filepath.Join(dir, failureFile), []byte(err.Error()+"\n"), 0o644)
 		}
 		return err
@@ -315,7 +325,7 @@ func (h *Helper) makeArchive(ctx context.Context, r Runtime, level *opened, dir,
 	if a.classPath, err = layOut(dir, r, helper); err != nil {
 		return err
 	}
-	part, err := os.CreateTemp(dir, "*"+partSuffix)
+	part, err := os.CreateTemp(dir, partName(time.Now()))
 	if err != nil {
 		return err
 	}
@@ -350,7 +360,7 @@ func (h *Helper) makeArchive(ctx context.Context, r Runtime, level *opened, dir,
 // layOut returns the class path of an archive, for which it copies some jars.
 func layOut(dir string, r Runtime, helper []byte) ([]string, error) {
 	put := func(name string, write func(io.Writer) error, like time.Time) (string, error) {
-		f, err := os.CreateTemp(dir, "*"+partSuffix)
+		f, err := os.CreateTemp(dir, partName(time.Now()))
 		if err != nil {
 			return "", err
 		}
@@ -456,7 +466,11 @@ func (h *Helper) play(ctx context.Context, dir string, level *opened, a *archive
 	p.mu.Lock()
 	s := p.session
 	p.mu.Unlock()
-	if err := errors.Join(err, p.Close(), ctx.Err()); err != nil {
+	err = errors.Join(err, p.Close(), ctx.Err())
+	if p.asked || s != nil && s.child != nil && s.child.Exit().Asked() {
+		return errAsked
+	}
+	if err != nil {
 		return err
 	}
 	if why := s.tail.refusal(); why != "" {
@@ -499,7 +513,7 @@ func (h *Helper) playIn(ctx context.Context, level *opened, around int32) error 
 func (h *Helper) kill() {
 	h.mu.Lock()
 	h.closed = true
-	s := h.session
+	s := cmp.Or(h.session, h.leaving) // which may take its time to end
 	h.mu.Unlock()
 	if s == nil {
 		return
@@ -508,6 +522,7 @@ func (h *Helper) kill() {
 	<-s.ready
 	if s.conn != nil {
 		s.close(ErrClosed)
+		_ = s.child.Kill() // it may have hung up by itself and still write down what it has used
 	}
 }
 
@@ -522,7 +537,8 @@ func (h *Helper) tidyArchives(own string) {
 	}
 	parts, _ := filepath.Glob(filepath.Join(h.o.Cache, own, "*"+partSuffix))
 	for _, part := range parts {
-		if about, err := os.Stat(part); err == nil && time.Since(about.ModTime()) > partRest {
+		text, _, _ := strings.Cut(filepath.Base(part), "-")
+		if since, err := strconv.ParseInt(text, 10, 64); err == nil && time.Since(time.Unix(since, 0)) > partRest {
 			_ = os.Remove(part)
 		}
 	}
@@ -552,6 +568,9 @@ func (h *Helper) assemble(ctx context.Context, r Runtime, a *archive, dir, notes
 	exit := child.Exit()
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
+	}
+	if exit.Asked() {
+		return errAsked
 	}
 	if _, err := os.Stat(to); err != nil || exit.Code != 0 {
 		return fmt.Errorf("Java makes no archive, %s: %s", exit, said.last())

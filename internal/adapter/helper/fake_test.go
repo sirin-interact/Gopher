@@ -47,6 +47,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+const leavingFile = "leaving" // the stand-in writes it where it runs, before it takes long to end
+
 // pretend answers like the JVM until the connection ends. What it does depends on the text in the request.
 func pretend(port string) error {
 	stranger, err := net.Dial("tcp4", "127.0.0.1:"+port)
@@ -95,6 +97,12 @@ func pretend(port string) error {
 				}
 			}
 			writes, _ := time.ParseDuration(os.Getenv("GOPHER_TEST_FAREWELL"))
+			if writes > 0 {
+				if argument("-XX:AOTMode") == "record" { // what it notes comes after it has hung up
+					_ = c.Close()
+				}
+				_ = os.WriteFile(leavingFile, nil, 0o600)
+			}
 			time.Sleep(max(writes, 50*time.Millisecond))
 			return errors.Join(noteClasses(), os.Remove(lock))
 		} else if err != nil {

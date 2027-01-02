@@ -37,6 +37,9 @@ func argument(name string) string {
 // pretendArchive does what a JVM does about archives before it runs anything, and reports whether that is all.
 func pretendArchive() bool {
 	how, mode, file := os.Getenv(archiveVariable), argument("-XX:AOTMode"), argument("-XX:AOTCache")
+	if when, ok := strings.CutPrefix(how, "told to end "); ok && when == cmp.Or(mode, map[bool]string{true: "use"}[file != ""]) {
+		os.Exit(143) // as after SIGTERM
+	}
 	switch {
 	case mode == "create":
 		notes, err := os.ReadFile(argument("-XX:AOTConfiguration"))
@@ -325,8 +328,11 @@ func TestArchiveThatStopsWorking(t *testing.T) {
 				t.Errorf("the process that answers starts with %s", all)
 			}
 			if how != "damaged" {
-				if len(w.archives()) != 0 || s.said.count("does not work") != 1 {
-					t.Errorf("archives: %q", w.archives())
+				must(t, s.Close()) // what the process says may come after its answer
+				for end := time.Now().Add(time.Minute); len(w.archives()) != 0 || s.said.count("does not work") != 1; time.Sleep(time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatalf("archives: %q", w.archives())
+					}
 				}
 				return
 			}
@@ -391,6 +397,66 @@ func TestNobodyWaitsForAnArchive(t *testing.T) {
 	w.arguments(s)
 	if s.rest(); len(w.archives()) != 1 {
 		t.Errorf("there is no archive, only %q", w.left("*"))
+	}
+}
+
+// TestNobodyWaitsForTheNotes is the same for a process that has done its work and writes down which classes it has used.
+func TestNobodyWaitsForTheNotes(t *testing.T) {
+	w := newWorkshop(t)
+	for _, what := range []string{"asking", "closing"} {
+		s := w.server()
+		w.arguments(s)
+		t.Setenv("GOPHER_TEST_FAREWELL", "1h")
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.rest()
+		}()
+		for end := time.Now().Add(time.Minute); !exists(filepath.Join(s.o.Dir, rehearsalFolder, "first", leavingFile)); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("nobody notes anything")
+			}
+		}
+		t.Setenv("GOPHER_TEST_FAREWELL", "")
+		soon(t, what, func() {
+			if what == "asking" {
+				w.arguments(s)
+			} else {
+				must(t, s.Close())
+			}
+		})
+		<-done
+		if len(w.left(failureFile)) != 0 {
+			t.Errorf("there are %q", w.left("*"))
+		}
+	}
+}
+
+// TestShutdownIsNotTheFaultOfTheArchive has somebody end all processes, such as a machine that shuts down, before the server knows about it.
+func TestShutdownIsNotTheFaultOfTheArchive(t *testing.T) {
+	w := newWorkshop(t)
+	for _, mode := range []string{"record", "create", "use"} {
+		t.Setenv(archiveVariable, "told to end "+mode)
+		s := w.server()
+		w.arguments(s)
+		if s.rest(); len(w.archives()) != 0 || len(w.left(failureFile)) != 0 {
+			t.Errorf("%s: there are %q", mode, w.left("*"))
+		}
+		must(t, s.Close())
+	}
+	t.Setenv(archiveVariable, "")
+	s := w.server()
+	w.arguments(s)
+	if s.rest(); len(w.archives()) != 1 {
+		t.Fatalf("there is no archive, only %q", w.left("*"))
+	}
+	t.Setenv(archiveVariable, "told to end use")
+	if _, err := order(t, s.Helper, "arguments"); err == nil {
+		t.Error("a process that was told to end has answered")
+	}
+	t.Setenv(archiveVariable, "")
+	if all := w.arguments(w.server()); !strings.Contains(all, "AOT") || len(w.archives()) != 1 {
+		t.Errorf("the next process starts with %s", all)
 	}
 }
 
@@ -460,15 +526,18 @@ func TestOldArchivesGo(t *testing.T) {
 	}
 	dir := filepath.Dir(w.archives()[0])
 	must(t, os.Chtimes(dir, long, long))
-	part := filepath.Join(dir, "1"+partSuffix)
-	must(t, os.WriteFile(part, nil, 0o644))
-	must(t, os.Chtimes(part, long, long))
+	part := func(since time.Time) string { // a jar that looks old, as others have it while they work
+		name := filepath.Join(dir, strings.ReplaceAll(partName(since), "*", "1"))
+		must(t, cmp.Or(os.WriteFile(name, nil, 0o644), os.Chtimes(name, long, long)))
+		return name
+	}
+	abandoned, fresh := part(long), part(time.Now())
 	s = w.server()
 	w.arguments(s)
 	if about, err := os.Stat(dir); err != nil || time.Since(about.ModTime()) > time.Hour {
 		t.Errorf("one that is in use looks old: %v", err)
 	}
-	if s.rest(); exists(part) || len(w.archives()) != 1 {
+	if s.rest(); exists(abandoned) || !exists(fresh) || len(w.archives()) != 1 {
 		t.Errorf("there are %q", w.left("*"))
 	}
 }

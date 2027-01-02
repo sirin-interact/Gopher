@@ -133,6 +133,7 @@ type Helper struct {
 	rehearsal *rehearsal
 	prepared  bool // or there is no use in trying
 	spurned   bool // the archive does not work
+	asked     bool // somebody else has ended a JVM
 	first     *time.Timer
 
 	hungry  bool // the last run of the server has made land
@@ -729,6 +730,7 @@ func (h *Helper) bury(s *session) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h.blame(s, s.err)
+	h.asked = h.asked || s.child != nil && s.child.Exit().Asked()
 	switch {
 	case s.useful:
 		h.useless = 0
