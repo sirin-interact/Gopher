@@ -142,7 +142,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x, ok := o.Logic.(*Mob)
-	if !ok || x.Dead() || !m.ready() || !x.ready() {
+	if !ok || x.Dead() || m.Growth != 0 || !x.ready() {
 		return
 	}
 	var child *entity.Entity
@@ -561,7 +561,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 
 func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	switch {
-	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
+	case m.Growth == 0 && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, -m.Growth/perSecond/mealShare)
 		if m.thriving == 0 {

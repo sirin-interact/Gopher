@@ -266,11 +266,14 @@ func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.boots != x.Gear[Feet] || x.floats != x.weightless(w.s, e) {
 		return false
 	}
-	if x.nap--; x.floats || x.nap > 0 {
+	if x.floats {
 		return true
 	}
-	x.nap = restingGap
 	base, _ := w.room.Blocks.Get(x.ground.Support)
+	if x.nap--; x.nap > 0 {
+		return base == r.base
+	}
+	x.nap = restingGap
 	here, _ := w.room.Blocks.Get(blockAt(e.Body.Pos))
 	return base == r.base && here == r.here
 }
@@ -285,7 +288,7 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 	r.now = b.OnGround && x.ground.Supported && !x.ground.Sprung && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && x.fluids.Water <= 0 && x.fluids.Lava <= 0 && x.grip == (geom.Vec3{})
 	r.base, _ = w.room.Blocks.Get(x.ground.Support)
 	r.here, _ = w.room.Blocks.Get(blockAt(b.Pos))
-	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside || w.treads(b) {
+	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside || w.treads(b) || w.space.Drives(x.ground.Support) {
 		r.now = false
 	}
 }

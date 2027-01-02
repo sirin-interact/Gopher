@@ -98,14 +98,6 @@ func (s *Entities) farmAlarm(e *entity.Entity, h *Hit, side, up float64, fits fu
 	}
 }
 
-// farmForgives makes a being that others have called forget somebody whom it cannot hunt any more.
-func (t *thought) farmForgives() {
-	if t.m.mind.target != 0 && t.m.mind.hunts == 0 && t.prey() == nil {
-		t.m.mind.target = 0
-		t.plan(deed{do: forgetsTarget})
-	}
-}
-
 // farmBlames reports whether whoever dealt a being a hit can be hunted for it.
 func (s *Entities) farmBlames(e *entity.Entity, h *Hit) bool {
 	if !alive(h.By) || !s.angers(e, h.Type) {

@@ -190,8 +190,9 @@ type Entities struct {
 	locks     []entity.Slot // of babies that never grow up
 	tames     []entity.Slot // of the flags of pets
 	dances    []entity.Slot
-	feigns    []entity.Slot // of who can play dead
-	unsaid    [][]bool      // the metadata of each type that no file has
+	feigns    []entity.Slot   // of who can play dead
+	unsaid    [][]bool        // the metadata of each type that no file has
+	usual     []*nbt.Compound // by entity type, see readUsual
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
@@ -201,6 +202,9 @@ type Entities struct {
 	tracks    []*track                 // by state
 	glides    bool                     // the experiment for minecarts is on
 	living    entity.Kinds             // types of all that can push a minecart then
+	buoys     bool                     // beings float in water
+	swims     bool                     // players swim in it
+	lures     bool                     // axolotls look for it
 	villagers entity.Kinds
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
@@ -359,8 +363,12 @@ func New(env Env) (*Entities, error) {
 	s.readHerds()
 	s.readEffects()
 	s.readLooks()
+	if err := s.readUsual(); err != nil {
+		return nil, err
+	}
 	s.readHangings()
 	s.readStands()
+	s.readFluids()
 	s.readMannequins()
 	s.readTracks()
 	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
@@ -386,6 +394,7 @@ func (s *Entities) Renew() {
 	s.readTouches()
 	s.readFrost()
 	s.readEffects()
+	s.readFluids()
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)
 	}

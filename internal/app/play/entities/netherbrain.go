@@ -123,8 +123,14 @@ func (x *netherBrain) hunts(t *thought, finds func(*thought) (*entity.Entity, Ai
 		over = !stays(t)
 	}
 	if over {
+		tired := Aim("")
+		if x.stuck > netherPatience {
+			tired = Forgotten
+		}
 		x.chosen, x.stuck, x.answers, m.failed = 0, 0, 0, 0
-		gives(t)
+		if !t.aimed {
+			t.forgetsAs(tired)
+		}
 		t.plan(deed{do: threatens})
 	}
 }

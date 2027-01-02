@@ -40,6 +40,19 @@ func TestCamelsStopBeforeFood(t *testing.T) {
 	}
 }
 
+// TestCamelCalvesComeCloser: on the official servers a calf stops 2.2 blocks from a player with food, a grown one 3.2.
+func TestCamelCalvesComeCloser(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 7.5, 64, 0.5)
+		b.hold(p, "cactus", 1)
+		e, _ := b.put("camel", 0.5, 64, 0.5)
+		b.SetGrowth(e, -childhood)
+		if b.pass(150); flat(p.Entity, e) < 2 || flat(p.Entity, e) > 2.5 {
+			t.Errorf("it stands %.2f blocks away", flat(p.Entity, e))
+		}
+	})
+}
+
 // TestCamelsInLoveSitDown counts those that lie down within 100 ticks: 53 % on the official server.
 func TestCamelsInLoveSitDown(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})

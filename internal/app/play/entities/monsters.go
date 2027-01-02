@@ -795,7 +795,7 @@ func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.
 	}
 	p := blockAt(at)
 	above := at.Y - math.Floor(at.Y)
-	ground, named := d.TagsOf(blocks)[landable]
+	ground, named := d.TagsOf(blocks)[landable], d.Knows(blocks, landable)
 	for p.Y = min(p.Y-1, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {

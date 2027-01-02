@@ -47,7 +47,7 @@ func (c cells) tooMany() bool {
 }
 
 // search calls visit with every state whose shape may reach into area until visit returns false. It fails when one of
-// the blocks inside of area is not loaded.
+// the blocks inside of area is not loaded, or on its way while nobody knows where it is.
 func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State) bool) (loaded bool) {
 	c := cellsAround(area)
 	if c.tooMany() {
@@ -76,8 +76,13 @@ func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State)
 						if at == c.from.X || at == c.to.X {
 							sides++
 						}
-						if s.shapes.states[state].reach > sides && !visit(geom.BlockPos{X: at, Y: y, Z: z}, state) {
-							return true
+						if o := s.shapes.states[state]; o.reach > sides {
+							if o.kind == moving && !s.tracks() {
+								return false
+							}
+							if !visit(geom.BlockPos{X: at, Y: y, Z: z}, state) {
+								return true
+							}
 						}
 					}
 				}
@@ -127,12 +132,27 @@ func (s *Space) append(area geom.AABB, p geom.BlockPos, state registry.State, fe
 		return
 	}
 	s.odd = true
-	s.spare = s.shapes.appendBoxes(s.spare[:0], state, p, feet, st)
+	if s.spare = s.spare[:0]; s.shapes.states[state].kind == moving {
+		s.spare = s.onTheMove(s.spare, p)
+	} else {
+		s.spare = s.shapes.appendBoxes(s.spare, state, p, feet, st)
+	}
 	for _, b := range s.spare {
 		if collide(area, b) {
 			s.found = append(s.found, b)
 		}
 	}
+}
+
+// tracks reports whether somebody knows where blocks are that pistons move.
+func (s *Space) tracks() bool { return s.Beings != nil && s.Beings.Moving != nil }
+
+// onTheMove adds the boxes of a block that a piston moves through p.
+func (s *Space) onTheMove(dst []geom.AABB, p geom.BlockPos) []geom.AABB {
+	if !s.tracks() {
+		return dst
+	}
+	return s.Beings.Moving(dst, p)
 }
 
 // fence adds the walls of the border to found.
@@ -371,8 +391,22 @@ func (s *Space) Touches(box geom.AABB, p geom.BlockPos) bool {
 	return s.carries(box, p, box.Min.Y, Stance{})
 }
 
+// Drives reports whether the block at p is on its way to somewhere else, so that nobody can rely on it.
+func (s *Space) Drives(p geom.BlockPos) bool {
+	state, ok := s.Blocks.Get(p)
+	return ok && s.shapes.states[state].kind == moving
+}
+
 // Solid reports whether the block at p fills its whole space.
 func (s *Space) Solid(p geom.BlockPos) bool {
 	state, ok := s.Blocks.Get(p)
-	return ok && s.shapes.states[state].kind == cube
+	if !ok {
+		return false
+	}
+	if s.shapes.states[state].kind == moving {
+		whole := block.Placed(block.Cube, p)
+		s.spare = s.onTheMove(s.spare[:0], p)
+		return slices.Contains(s.spare, whole)
+	}
+	return s.shapes.states[state].kind == cube
 }

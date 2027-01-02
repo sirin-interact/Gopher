@@ -239,6 +239,9 @@ func (h *hoard) removes(e *entity.Entity) {
 		return all
 	}
 	before := has()
+	if r := h.roomOf(e); LivingOf(e) != nil && r != nil && r.leadOf(e) != nil {
+		h.items[0].gone++ // its lead goes with it
+	}
 	if h.Vanish(e); alive(e) {
 		return
 	}

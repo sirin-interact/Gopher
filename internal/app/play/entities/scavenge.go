@@ -27,7 +27,7 @@ func skeletonGains(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
 // takesGear looks for what lies at the feet of a being that may pick things up. Those that are choosy do so in their own ways.
 func (t *thought) takesGear() {
 	m := t.m
-	if m.kind.choosy || m.Dull || !t.w.room.griefs || t.w.room.ents.Count(t.w.s.known.item) == 0 {
+	if m.kind != nil && m.kind.choosy || m.Dull || !t.w.room.griefs || t.w.room.ents.Count(t.w.s.known.item) == 0 {
 		return
 	}
 	if may, _ := t.e.Extra.Bool(mayGather); !may {
@@ -128,7 +128,8 @@ func (s *Entities) outdoes(m *Mob, slot uint8, st item.Stack) bool {
 	}
 	worth := [...]registry.ID{s.known.armor, s.known.toughness}
 	if slot == MainHand {
-		if a, b := s.data.Tagged(itemTypes, m.kind.likes, st.Item), s.data.Tagged(itemTypes, m.kind.likes, was.Item); a != b {
+		if m.kind == nil { // as of withers
+		} else if a, b := s.data.Tagged(itemTypes, m.kind.likes, st.Item), s.data.Tagged(itemTypes, m.kind.likes, was.Item); a != b {
 			return a
 		}
 		worth = [...]registry.ID{s.known.attackDamage, registry.None}

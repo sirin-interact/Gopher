@@ -213,7 +213,7 @@ func TestFoxesDoNotCreepUpToThoseBelow(t *testing.T) {
 			o, prey := b.put("chicken", 10.5, 64-float64(low), 0.5)
 			e, m := b.put("fox", 0.5, 64, 0.5)
 			k := *m.kind
-			k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 5 })
+			k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 6 })
 			m.kind = &k
 			b.aimAt(m, o)
 			crouches := false
@@ -1361,6 +1361,24 @@ func TestWhichSeatCatsLikeBest(t *testing.T) {
 			equal(t, fmt.Sprintf("of %v and %v below %q it finds", x.best, x.other, x.on), *at, x.best)
 			b.exit(e, entity.Discarded)
 			b.place(-6, 64, -6, 6, 65, 6, "air")
+		}
+	})
+}
+
+// TestFoxesInLoveStay: on the official servers foxes in love went to each other in spite of a player, a wolf or a chicken close by.
+func TestFoxesInLoveStay(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", -3.5, 64, 0.5)
+		for i, love := range []int32{600, 0} {
+			e, m := b.put("fox", 0.5, 64, 0.5)
+			o, x := b.put("fox", 6.5, 64, 0.5)
+			m.Love, x.Love = love, love
+			b.pass(60)
+			equal(t, fmt.Sprintf("they meet, love %d", love), flat(e, o) < 3, love > 0)
+			equal(t, "young ones", len(b.of("fox")) > 2, i == 0)
+			for _, e := range b.of("fox") {
+				b.exit(e, entity.Discarded)
+			}
 		}
 	})
 }

@@ -50,7 +50,7 @@ func skeletonHorseKind() *species {
 	k := undeadHorseKind("skeleton_horse", "", steedWays{nurses: "minecraft:horse_food"})
 	k.goals[0].begin = func(*thought) bool { return false } // it sinks
 	k.nature = func() nature { return &SkeletonHorse{} }
-	k.sleek = true
+	k.sleek, k.woos = true, true
 	usual := mountSound("skeleton_horse", "", horseLoud)
 	k.sound = func(m *Mob, sound string) (key.Key, float32, float32) {
 		if sound == "ambient" && m.fluids.EyesWet {

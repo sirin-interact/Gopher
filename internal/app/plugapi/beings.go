@@ -171,6 +171,10 @@ func (b beings) FoodChanging(p *entities.Player, level *int32) bool {
 		return true
 	}
 	x := event.FoodLevelChange{P: idOf(p.Entity), Food: *level}
+	if p.Meal.Count > 0 {
+		meal := p.Meal
+		x.It = &meal
+	}
 	b.bus.Fire(&x)
 	*level = x.Food
 	return !x.Cancelled

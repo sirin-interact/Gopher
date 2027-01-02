@@ -671,12 +671,25 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 			s.l.ensureEntity(at, s.l.get(at))
 			tickBrushable(s.l, at, s.l.get(at))
 		}},
-		"string that an arrow flies through": {"tripwire", "Triggering", func(s *scene, _ *builder, _ *rude) {
+		"string that an arrow flies through": {"tripwire[attached=true]", "Triggering", func(s *scene, _ *builder, _ *rude) {
 			arrow := s.crowd.add("arrow", geom.Vec3{X: float64(at.X) + 3, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5})
 			s.b.Through(s.l.Level, arrow, geom.Vec3{X: float64(at.X) - 2, Y: float64(at.Y) + 0.1, Z: float64(at.Z) + 0.5}, arrow.Body.Pos)
 		}},
+		"ore that somebody lights": {"redstone_ore", "Touching", func(s *scene, _ *builder, _ *rude) {
+			s.b.Step(s.l.Level, at, s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 4, Z: 0.5}))
+		}},
+		"leaf that an arrow hits": {"big_dripleaf", "Touching", func(s *scene, _ *builder, _ *rude) {
+			struckDripleaf(s.l, at, s.l.get(at), s.crowd.add("arrow", geom.Vec3{X: 0.5, Y: 4, Z: 0.5}), geom.Up, geom.Vec3{})
+		}},
 		"torch in a bucket of water": {"torch", "Wrecking", func(s *scene, p *builder, _ *rude) { s.l.pourInto(at, s.state("water"), 0, p, nil) }},
 		"button":                     {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
+		"hook that is free":          {"tripwire_hook[attached=true,powered=true,facing=east]", "Powering", func(s *scene, _ *builder, _ *rude) { tickHook(s.l, at, s.l.get(at)) }},
+		"sensor that hears":          {"sculk_sensor", "Powering", func(s *scene, _ *builder, _ *rude) { s.l.activate(at, s.l.get(at), 5, 1, nil) }},
+		"sensor that calms down":     {"sculk_sensor[sculk_sensor_phase=active,power=5]", "Powering", func(s *scene, _ *builder, _ *rude) { tickSensor(s.l, at, s.l.get(at)) }},
+		"ore that goes out":          {"redstone_ore[lit=true]", "Becoming", func(s *scene, _ *builder, _ *rude) { randomOre(s.l, at, s.l.get(at)) }},
+		"ice that cracks": {"brittle_ice", "Becoming", func(s *scene, _ *builder, _ *rude) {
+			s.l.crack(at, s.l.get(at), s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 4, Z: 0.5}))
+		}},
 		"heart of a creaking": {"creaking_heart", "CreakingBreaks", func(s *scene, _ *builder, _ *rude) {
 			s.ownHeart(at)
 			s.b.Explode(s.l.Level, Explosion{At: block.Middle(block.Next(at, geom.Up)), Power: 4})
@@ -910,8 +923,12 @@ func nobodyIsMeant(t *testing.T, d *registry.Data, self, level bool) {
 		} else if gone.Body.Vel != speed {
 			t.Errorf("%s: it is pushed although it has gone", name)
 		}
-		if name == "plate" && s.power(p3(0, 1, 0)) != 1 {
-			t.Errorf("one being weighs %d", s.power(p3(0, 1, 0)))
+		want := 1
+		if self { // who goes while listeners are asked about it has stepped on the plate all the same, as on Paper
+			want = 2
+		}
+		if name == "plate" && s.power(p3(0, 1, 0)) != want {
+			t.Errorf("a plate has power %d, want %d", s.power(p3(0, 1, 0)), want)
 		}
 	}
 }

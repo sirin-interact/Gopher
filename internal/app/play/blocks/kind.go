@@ -87,7 +87,6 @@ const (
 	observer
 	liquid // nothing but a fluid
 	fire
-	frosted
 	snowLayer
 	movingPiston
 	pistonBase
