@@ -108,6 +108,7 @@ func (x *Mannequin) stand(s *Entities, e *entity.Entity, pose uint8) {
 
 func (x *Mannequin) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.keep(s, c)
+	s.saveWronged(e, &x.Living, c)
 	note(c, "DeathTime", short(x.DeadFor), x.DeadFor == 0)
 	pose := mannequinPoses[0]
 	for _, name := range mannequinPoses {

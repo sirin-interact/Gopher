@@ -580,9 +580,21 @@ func (s *Entities) saveEffects(l *Living, c *nbt.Compound) {
 	c.Put(savedList, list)
 }
 
+// saveEffect leaves out what is as usual, as the game does.
 func (s *Entities) saveEffect(x *ailment) *nbt.Compound {
-	c := nbt.NewCompound().Put("amplifier", int8(x.Level)).Put("duration", x.Ticks).
-		PutBool("ambient", x.Flags&Ambient != 0).PutBool("show_particles", x.Flags&Visible != 0).PutBool("show_icon", x.Flags&Icon != 0)
+	c := nbt.NewCompound().PutBool("show_icon", x.Flags&Icon != 0)
+	if x.Level != 0 {
+		c.Put("amplifier", int8(x.Level))
+	}
+	if x.Ticks != 0 {
+		c.Put("duration", x.Ticks)
+	}
+	if x.Flags&Ambient != 0 {
+		c.PutBool("ambient", true)
+	}
+	if x.Flags&Visible == 0 {
+		c.PutBool("show_particles", false)
+	}
 	if x.behind != nil {
 		c.Put(savedHidden, s.saveEffect(x.behind))
 	}

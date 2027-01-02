@@ -60,6 +60,7 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
+	hearsay  bool        // hurtBy is from a file, and the other one may come later
 	slayer   entity.UUID // the last player who hurt it, or whose wolf did
 	slainAt  int32
 	clung    cling    // what it might fall from
@@ -296,7 +297,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 		s.flame(e, false)
 		return
 	}
-	if s.stifled(r.space, &e.Body, eye) {
+	if p, ok := e.Logic.(*Player); !(ok && p.sleeps) && s.stifled(r.space, &e.Body, eye) {
 		s.Hurt(e, s.Damage(inWall), 1)
 	}
 	if s.in(r, e) {

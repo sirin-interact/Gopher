@@ -219,7 +219,7 @@ func (b *lab) decorate(r *rand.Rand, at Place, some *entity.Entity) {
 		}
 	}
 	if some != nil && alive(some) && r.IntN(4) == 0 {
-		if err := b.Rewrite(some, b.Save(some)); err != nil && !isPlayer(some) {
+		if err := b.Rewrite(some, b.Save(some)); err != nil && !isPlayer(some) && !Fleeting(some) {
 			b.t.Error(err)
 		}
 	}

@@ -57,6 +57,12 @@ func (e Exit) String() string {
 // OutOfMemory reports an exit that looks like the work of the kernel's memory killer.
 func (e Exit) OutOfMemory() bool { return !e.Killed && e.Code == 137 }
 
+// Asked reports an exit that somebody has asked for with a signal, such as a machine that shuts down. Java ends with these codes then.
+func (e Exit) Asked() bool {
+	const signalled, hangup, interrupt, terminate = 128, 1, 2, 15
+	return !e.Killed && (e.Code == signalled+hangup || e.Code == signalled+interrupt || e.Code == signalled+terminate)
+}
+
 // Start runs c in a process group of its own, so that Ctrl+C reaches only this process.
 func Start(c Command) (*Process, error) {
 	p := &Process{done: make(chan struct{})}

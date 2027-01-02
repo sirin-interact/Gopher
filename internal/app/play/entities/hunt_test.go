@@ -572,7 +572,7 @@ func TestTargetsAreAskedFor(t *testing.T) {
 	x.heard, x.spare = nil, p.ID
 	b.pass(200)
 	equal(t, "target that somebody protects", m.mind.target, 0)
-	equal(t, "first news", x.heard[0], "FORGOT_TARGET")
+	equal(t, "first news", x.heard[0], "TARGET_INVALID")
 
 	cow, _ := b.put("cow", 0.5, 64, 3.5)
 	x.other = cow

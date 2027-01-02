@@ -183,7 +183,7 @@ func TestMobsOfSpawnersWithoutWill(t *testing.T) {
 	b.pass(200)
 	equal(t, "place of a zombie near a player", e.Body.Pos, at)
 	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: b.Players()[0].Entity}, 1)
-	b.shove(e, b.Players()[0].Entity, 1)
+	b.shove(e, b.Players()[0].Entity, 1, ShovedByHit)
 	b.pass(20)
 	equal(t, "it can be pushed", e.Body.Pos != at, true)
 	back, err := b.Load(b.Save(e))

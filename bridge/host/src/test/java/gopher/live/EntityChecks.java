@@ -93,6 +93,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -606,7 +607,20 @@ final class EntityChecks {
         same(List.of(rider), cow.getPassengers());
         same(cow, rider.getVehicle());
         fails(IllegalArgumentException.class, () -> cow.addPassenger(cow));
+        Listener keeper = new Listener() {
+            @EventHandler
+            void on(EntityDismountEvent event) {
+                event.setCancelled(event.getEntity() == rider);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(keeper, Anybody.PLUGIN);
+        try {
+            holds(rider.leaveVehicle() && !cow.isEmpty(), "kept, which Paper does not tell either");
+        } finally {
+            HandlerList.unregisterAll(keeper);
+        }
         holds(rider.leaveVehicle() && cow.isEmpty(), "dismounted");
+        holds(!rider.leaveVehicle(), "rides on nothing");
     }
 
     /** In another world the core gives an entity another number. Plugins that hold it need not know. */

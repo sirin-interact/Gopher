@@ -221,6 +221,18 @@ func TestChildDiesWithItsParent(t *testing.T) {
 	<-parent.Done()
 }
 
+// TestAsked tells a shutdown from a crash, of which 134 is that of Java, and from the memory killer.
+func TestAsked(t *testing.T) {
+	for code, want := range map[int]bool{0: false, 1: false, 129: true, 130: true, 134: false, 137: false, 143: true} {
+		if got := (Exit{Code: code}).Asked(); got != want {
+			t.Errorf("%d: got %v", code, got)
+		}
+	}
+	if (Exit{Code: 143, Killed: true}).Asked() {
+		t.Error("nobody else has asked for an end by Kill")
+	}
+}
+
 func TestOutOfMemory(t *testing.T) {
 	if e := (Exit{Code: 137, Signal: "killed"}); !e.OutOfMemory() || !strings.Contains(e.String(), "memory") {
 		t.Fatal(e)

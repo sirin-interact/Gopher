@@ -58,8 +58,12 @@ func (g *Game) endTurn(p *person) {
 	if p.session != nil && !p.session.Gone() {
 		g.turnCamera(p)
 	}
-	if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
-		p.session.Put()
+	if free := p.body.LooksFreely(); p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
+		if free {
+			p.session.PutFreely()
+		} else {
+			p.session.Put()
+		}
 	}
 	if g.progress.Turn(p.body, g.now); !p.session.Gone() {
 		every := uint64(max(g.land(p.session.Level()).settings.WindowPause, 1))

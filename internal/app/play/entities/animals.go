@@ -146,7 +146,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x, ok := o.Logic.(*Mob)
-	if !ok || x.Dead() || !m.ready() || !x.ready() {
+	if !ok || x.Dead() || m.Growth != 0 || !x.ready() {
 		return
 	}
 	var child *entity.Entity

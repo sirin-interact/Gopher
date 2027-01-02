@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -32,7 +33,8 @@ import (
 var classes embed.FS
 
 const (
-	mainClass = "gopher.helper.Main"
+	mainClass  = "gopher.helper.Main"
+	jarPattern = "helper-*.jar"
 
 	envDoor  = "GOPHER_DOOR"  // port on the loopback interface
 	envToken = "GOPHER_TOKEN" // hex, sent first
@@ -41,9 +43,11 @@ const (
 	startLimit = 2 * time.Minute
 	greetLimit = 10 * time.Second
 	oomScore   = 1000 // it can be started again at any time
+	firstHeap  = 128  // MiB
 
 	// noFinalFields is the major version from which on Java wants to be told that final fields are changed.
 	noFinalFields = 26
+	warnsOnly     = 27 // the last one that is known to do no more than warn about it otherwise
 )
 
 // start returns at once. The session gets ready, or ends, later.
@@ -53,17 +57,27 @@ func (h *Helper) start() *session {
 	s.lacks = h.lacks
 	var ctx context.Context
 	ctx, s.abort = context.WithCancelCause(context.Background())
-	before := h.leaving
+	before, work := h.leaving, h.rehearsal
 	h.leaving = nil
+	if work != nil {
+		work.stop()
+	}
 	go func() {
 		defer close(s.ready)
 		defer s.abort(nil)
 		if before != nil {
 			<-before.ended // both use the same files
 		}
+		if work != nil {
+			<-work.done
+		}
 		ctx, cancel := context.WithTimeoutCause(ctx, startLimit, fmt.Errorf("no sign of life within %v", startLimit))
 		defer cancel()
-		if err := h.launch(ctx, s); err != nil {
+		err := h.launch(ctx, s)
+		if err != nil && !errors.Is(context.Cause(ctx), ErrClosed) && h.blameStart(s, err) {
+			err = h.launch(ctx, s)
+		}
+		if err != nil {
 			if err = cmp.Or(context.Cause(ctx), err); !errors.Is(err, ErrClosed) {
 				err = port.Unavailable{Reason: err}
 			}
@@ -93,11 +107,23 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	if err := os.RemoveAll(filepath.Join(dir, "logs")); err != nil { // the game starts a new file each time
 		h.o.Log.Warn("Cannot remove the last logs of the helper", "error", err)
 	}
-	jar, err := writeJar(dir)
-	if err != nil {
-		return fmt.Errorf("write the helper: %w", err)
+	a, jar := h.fixed, ""
+	if a == nil {
+		a = h.findArchive(r)
+		s.archive = a
 	}
-	args, err := h.arguments(r, dir, jar)
+	var flags []string
+	if a == nil {
+		if jar, err = writeJar(dir); err != nil {
+			return fmt.Errorf("write the helper: %w", err)
+		}
+	} else if jar, r.ClassPath = a.classPath[0], a.classPath[1:]; a.file != "" {
+		flags = append(flags, archiveFlag+shortest(dir, a.file))
+	}
+	if h.flags != nil {
+		flags = append(flags, h.flags(dir)...)
+	}
+	args, err := h.arguments(r, dir, jar, flags...)
 	if err != nil {
 		return err
 	}
@@ -140,23 +166,31 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 		h.o.Log.Warn("The helper runs with less care than usual", "error", careless)
 	}
 	s.conn = c.(*net.TCPConn)
+	h.hearRefusal(s)
 	return nil
 }
 
-func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
-	// Windows limits the length of a command line, and Java cannot decode every character of absolute paths there.
+// shortest is for Windows, which limits the length of a command line, and where Java cannot decode every character of absolute paths.
+func shortest(dir, path string) string {
+	if short, err := filepath.Rel(dir, path); err == nil {
+		return short
+	}
+	return path
+}
+
+func (h *Helper) arguments(r Runtime, dir, jar string, more ...string) ([]string, error) {
 	entries := make([]string, 0, len(r.ClassPath)+1)
 	for _, path := range append([]string{jar}, r.ClassPath...) {
-		if short, err := filepath.Rel(dir, path); err == nil {
-			path = short
-		}
+		path = shortest(dir, path)
 		if strings.ContainsRune(path, os.PathListSeparator) {
 			return nil, fmt.Errorf("the path %s contains %q, which Java cannot handle", path, os.PathListSeparator)
 		}
 		entries = append(entries, path)
 	}
+	heap := h.o.Heap() >> 20
 	args := []string{
-		"-Xmx" + strconv.FormatInt(h.o.Heap()>>20, 10) + "m",
+		"-Xmx" + strconv.FormatInt(heap, 10) + "m",
+		"-Xms" + strconv.FormatInt(min(heap, firstHeap), 10) + "m", // otherwise it takes a part of all memory of the machine at once
 		"-Dmax.bg.threads=" + strconv.Itoa(h.o.Threads),
 		"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Djava.awt.headless=true",
 		"-XX:+ExitOnOutOfMemoryError",
@@ -166,14 +200,17 @@ func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
 	} else {
 		args = append(args, "-XX:+UseG1GC", "-XX:ConcGCThreads=1", "-XX:ParallelGCThreads="+strconv.Itoa(h.o.Threads))
 	}
-	if r.Major >= noFinalFields {
+	switch {
+	case r.Major > warnsOnly:
 		args = append(args, "--enable-final-field-mutation=ALL-UNNAMED")
+	case r.Major >= noFinalFields: // the other flag takes half of the archive away in Java 26, and all of it in 27
+		args = append(args, "--illegal-final-field-mutation=allow")
 	}
-	return append(args, "-cp", strings.Join(entries, string(os.PathListSeparator)), mainClass), nil
+	return append(append(args, more...), "-cp", strings.Join(entries, string(os.PathListSeparator)), mainClass), nil
 }
 
-// writeJar puts our classes into a file whose name changes with its content.
-func writeJar(dir string) (string, error) {
+// helperJar holds our classes.
+var helperJar = sync.OnceValues(func() ([]byte, error) {
 	var content bytes.Buffer
 	w := zip.NewWriter(&content)
 	err := fs.WalkDir(classes, "gen/classes", func(path string, entry fs.DirEntry, err error) error {
@@ -190,19 +227,26 @@ func writeJar(dir string) (string, error) {
 		}
 		return err
 	})
-	if err = errors.Join(err, w.Close()); err != nil {
+	err = errors.Join(err, w.Close())
+	return content.Bytes(), err
+})
+
+// writeJar puts our classes into a file whose name changes with its content.
+func writeJar(dir string) (string, error) {
+	content, err := helperJar()
+	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(content.Bytes())
+	sum := sha256.Sum256(content)
 	name := filepath.Join(dir, fmt.Sprintf("helper-%x.jar", sum[:6]))
-	if old, err := os.ReadFile(name); err == nil && bytes.Equal(old, content.Bytes()) {
+	if old, err := os.ReadFile(name); err == nil && bytes.Equal(old, content) {
 		return name, nil
 	}
-	old, _ := filepath.Glob(filepath.Join(dir, "helper-*.jar"))
+	old, _ := filepath.Glob(filepath.Join(dir, jarPattern))
 	for _, path := range old {
 		_ = os.Remove(path)
 	}
-	return name, os.WriteFile(name, content.Bytes(), 0o644)
+	return name, os.WriteFile(name, content, 0o644)
 }
 
 // accept waits for the JVM. Anybody on this machine may be able to connect, so it has to show the token.

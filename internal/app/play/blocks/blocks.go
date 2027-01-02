@@ -392,7 +392,8 @@ type Blocks struct {
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
 	survey   survey
-	hot      Frequent // events somebody waits for
+	hot      Frequent             // events somebody waits for
+	spurned  map[footing]struct{} // whom listeners have refused in this tick
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -500,7 +501,9 @@ func (b *Blocks) Renew() {
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}}
-	lvl.space.Beings, _ = l.Ents.(*entity.Index)
+	if lvl.space.Beings, _ = l.Ents.(*entity.Index); lvl.space.Beings != nil {
+		lvl.space.Beings.Moving = lvl.appendMoving
+	}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.works, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
@@ -588,7 +591,6 @@ func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
 	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
-	maps.DeleteFunc(lvl.treaders, func(p pos, _ []entity.ID) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))
 	for at := range c.Entities {
 		places = append(places, at)

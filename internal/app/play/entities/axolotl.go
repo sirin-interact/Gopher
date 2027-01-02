@@ -28,9 +28,9 @@ const (
 	axolotlMostHelp  = 2400
 	axolotlBlue      = 4
 	axolotlBlueOdds  = 1200
-	axolotlCommon    = 4  // colors that appear by themselves
-	axolotlFinds     = 5  // blocks from which it finds back to the water
-	axolotlLookOdds  = 10 // of so many tries to look for water, because it looks at many blocks
+	axolotlCommon    = 4 // colors that appear by themselves
+	axolotlFinds     = 6 // blocks from which it finds back to the water
+	axolotlLooks     = 5 // tries until it looks for water again while it stands, because it looks at many blocks
 
 	axolotlCruise = 0.1
 	axolotlCrawl  = 0.15 // share of its speed that it has on land
@@ -225,45 +225,13 @@ func axolotlBreathes(t *thought) bool {
 	return true
 }
 
-// axolotlBottles are the bottles that give axolotls air when they break.
-func axolotlBottles(about *shoreline) map[string]*flight {
-	all, some := newFlights(), map[string]*flight{}
-	parched := func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity {
-		if id := s.axolotlPotion(x.Item); id != registry.None && contains(about.quench, id) {
-			return s.axolotlsNear(e)
-		}
-		return nil
-	}
-	splash, lingering := all["ThrownSplashPotion"], all["ThrownLingeringPotion"]
-	splash.wets = parched
-	lands := lingering.lands
-	lingering.lands = func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-		s.axolotlsDrink(s.roomOf(e), parched(s, e, x))
-		lands(s, e, x, victim)
-	}
-	some["ThrownSplashPotion"], some["ThrownLingeringPotion"] = splash, lingering
-	return some
-}
-
-func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
+func (s *Entities) potionOf(st item.Stack) registry.ID {
 	saved := s.part(st, potionPart)
 	name, _ := saved.(string)
 	if c, ok := saved.(*nbt.Compound); ok {
 		name, _ = c.String("potion")
 	}
 	return s.data.ID(potions, key.Full(name))
-}
-
-func (s *Entities) axolotlsNear(bottle *entity.Entity) (list []*entity.Entity) {
-	s.roomOf(bottle).ents.InBox(entity.Grow(bottle.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
-		if m, ok := o.Logic.(*Mob); ok && !m.Dead() && between(o.Body.Pos, bottle.Body.Pos) < splashReach {
-			if _, ok := m.Nature.(*Axolotl); ok {
-				list = append(list, o)
-			}
-		}
-		return true
-	})
-	return list
 }
 
 func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
@@ -279,10 +247,16 @@ func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
 func axolotlSeeksWater(rank int8) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if t.m.fluids.Water > 0 || m.dice.below(axolotlLookOdds) != 0 || !t.mayLook() {
+		if !t.w.s.lures || t.m.fluids.Water > 0 || !t.b.OnGround { // no way begins in the air
+			return false
+		} else if t.walking() { // it ends its stroll first
+			m.retry = 0
+			return false
+		} else if m.retry--; m.retry > 0 || !t.mayLook() {
 			return false
 		}
-		at, ok := shoreFind(t, axolotlFinds, -4, 2, shoreDeep)
+		m.retry = axolotlLooks
+		at, ok := shoreFind(t, axolotlFinds, -4, 2, turtleWater)
 		return ok && t.leave(middle(at), axolotlPace)
 	}, stay: walking, end: halts}
 }

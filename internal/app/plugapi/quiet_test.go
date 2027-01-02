@@ -176,7 +176,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"effect": func() {
 				beings.Afflicting(it, entities.Effect{}, entities.Effect{Ticks: 1}, entities.Affliction{}, true)
 			},
-			"new cloud":   func() { beings.Lingering(it, it, nil) },
+			"new cloud":   func() { beings.Lingering(it, it, nil, new(bool)) },
 			"cloud":       func() { beings.Clouding(it, nil) },
 			"merging":     func() { beings.Merging(it, it) },
 			"vanishing":   func() { beings.Vanishing(it) },
