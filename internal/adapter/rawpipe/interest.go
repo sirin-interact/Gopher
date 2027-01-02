@@ -102,20 +102,30 @@ func (c *Conn) heard(serial uint32) bool {
 }
 
 // A listener may begin to look at the packets right behind the one that it
-// gets, so those have to follow it. pursue finds out when it is done.
+// gets, so those have to follow it. pursue finds out when it is done. What
+// a client sends waits for listeners in both directions.
 func (c *Conn) pursue() {
 	w := c.interest
-	if w != nil && c.unmarked != 0 && len(c.marks) == 0 && (w.skipIn && !c.heard(c.shownIn) || w.skipOut && !c.heard(c.shownOut)) && c.current() {
+	if w != nil && c.unmarked != 0 && len(c.marks) == 0 && (w.skipIn || w.skipOut && !c.heard(c.shownOut)) && c.current() {
 		c.fence()
 	}
 }
 
+// Input may pass only while the plugins have nothing at all. It cannot wait
+// for a mark, which the host keeps behind a packet on the server thread while
+// later input goes on.
 func (c *Conn) bypassIn(packet []byte) bool {
-	if c.interest == nil || c.plain || c.left || c.switching {
+	if c.interest == nil || c.plain || c.left || c.switching || c.unmarked != 0 || len(c.marks) != 0 {
 		return false
 	}
 	id := frame.PacketID(packet)
-	return id < c.hub.play.in && !c.hub.play.required.has(id) && !c.interest.in.has(id) && c.heard(c.shownIn) && c.current()
+	return id < c.hub.play.in && !c.hub.play.required.has(id) && !c.interest.in.has(id) && c.current() && !c.busy()
+}
+
+// busy reports whether the worker still has something that plugins want to send.
+func (c *Conn) busy() bool {
+	r := c.hub.send.Load()
+	return r != nil && r.region != nil && r.region.PacketBusy(ring.PacketLane(c.id, len(r.lanes)))
 }
 
 // Even when the subscription changes in the middle of a batch, every
@@ -144,8 +154,7 @@ func (c *Conn) bypassOut(id int32) bool {
 // an outstanding mark whenever possible. A pending external write may have
 // arrived after that mark, in which case we need a new FIFO barrier.
 func (c *Conn) fence() *mark {
-	r := c.hub.send.Load()
-	if c.unmarked != 0 || r != nil && r.region != nil && r.region.PacketBusy(ring.PacketLane(c.id, len(r.lanes))) {
+	if c.unmarked != 0 || c.busy() {
 		n := max(c.unmarked, packetCost) // charge even a barrier with no earlier body
 		c.unmarked = 0
 		c.hub.flow.add(c, n)
@@ -172,36 +181,12 @@ func (c *Conn) bypassFrames(frames []byte) {
 	c.hub.flow.add(c, len(frames))
 }
 
-// The client reader has already inflated the packet for the game's decoder.
-// Keep the game's normal uncompressed framing when it must wait for a mark.
-func (c *Conn) holdInput(packet []byte, reserved int) bool {
-	m := c.fence()
-	if m == nil {
-		return false
-	}
-	before := len(m.in)
-	m.in = appendInput(m.in, packet, c.threshold)
-	n := len(m.in) - before
-	c.held += n
-	c.hub.flow.add(c, n-reserved)
-	return true
-}
-
 func (c *Conn) releaseHeld(m mark) {
-	n := len(m.in) + len(m.out)
+	n := len(m.out)
 	if n == 0 {
 		return
 	}
-	if len(m.out) > 0 {
-		c.out.add(wholeFrames, m.out)
-	}
-	if len(m.in) > 0 {
-		if err := c.in.put(false, func(to []byte) ([]byte, error) {
-			return append(to, m.in...), nil
-		}); errors.Is(err, errFlood) {
-			c.fail(err)
-		}
-	}
+	c.out.add(wholeFrames, m.out)
 	c.held -= n
 	c.hub.flow.add(c, -n)
 }

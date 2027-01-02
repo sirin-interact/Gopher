@@ -174,7 +174,7 @@ func TestDirectWaitsForAnExternalTask(t *testing.T) {
 	d.empty()
 }
 
-func TestDirectInputWaitsForMark(t *testing.T) {
+func TestInputPassesOnlyAnIdleHost(t *testing.T) {
 	d, _ := selectiveDesk(t)
 	arrive := func(packet []byte) {
 		if err := d.arrive(packet, true); err != nil {
@@ -190,8 +190,14 @@ func TestDirectInputWaitsForMark(t *testing.T) {
 	}
 	d.reply(ring.PacketIn, []byte{2, 7})
 	d.reply(ring.PacketMark, d.next(ring.PacketMark))
+	d.reply(ring.PacketIn, d.next(ring.PacketIn))
+	m := d.next(ring.PacketMark)
+	d.reply(ring.PacketIn, d.next(ring.PacketIn))
+	d.reply(ring.PacketMark, m)
+	d.reply(ring.PacketMark, d.next(ring.PacketMark))
+	arrive([]byte{1})
 	want := appendInput(d.framed(2, 7), a, 256)
-	want = append(want, d.framed(3)...)
+	want = append(append(want, d.framed(3)...), d.framed(1)...)
 	if !bytes.Equal(d.in.b, want) {
 		t.Fatal("input framing or order")
 	}
@@ -200,7 +206,7 @@ func TestDirectInputWaitsForMark(t *testing.T) {
 	if !bytes.Equal(d.next(ring.PacketIn), []byte{2}) {
 		t.Fatal("input skipped its handler")
 	}
-	m := d.next(ring.PacketMark)
+	m = d.next(ring.PacketMark)
 	if !bytes.Equal(d.next(ring.PacketIn), []byte{3}) {
 		t.Fatal("input overtook a handler that could ask for it")
 	}
@@ -278,7 +284,7 @@ func TestSubscribeMidBundleAndLeavePlay(t *testing.T) {
 func TestDuplicateOrReorderedMarksCannotReleaseLaterFrames(t *testing.T) {
 	d, _ := selectiveDesk(t)
 	d.serial = ^uint32(0) - 1
-	d.shownIn, d.shownOut = d.serial, d.serial
+	d.shownOut = d.serial
 	a := d.framed(1)
 	for range 2 {
 		if err := d.arrive([]byte{2}, true); err != nil {

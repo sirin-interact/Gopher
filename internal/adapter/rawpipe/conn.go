@@ -84,7 +84,7 @@ type Conn struct {
 	unmarked          int    // bytes for the plugins since the last mark
 	note              [markSize]byte
 	serial            uint32 // most recently issued mark; only the head may be acknowledged
-	shownIn, shownOut uint32 // the marks behind what plugins got last
+	shownOut          uint32 // the mark behind what plugins got last for the client
 	ended             error  // why nothing comes from the client any more
 	admitted          []byte
 	begun             bool
@@ -279,10 +279,6 @@ func (c *Conn) arrive(packet []byte, last bool) error {
 	}
 	if c.bypassIn(packet) {
 		countBypass(true, false)
-		if c.holdInput(packet, reserved) {
-			c.mu.Unlock()
-			return nil
-		}
 	} else if c.show(ring.PacketIn, packet, reserved) {
 		if c.inject == nil && last {
 			c.in.expect(1)
@@ -309,9 +305,7 @@ func (c *Conn) show(method uint16, packet []byte, counted int) bool {
 		c.straight()
 		return false
 	}
-	if method == ring.PacketIn {
-		c.shownIn = c.serial + 1
-	} else {
+	if method == ring.PacketOut {
 		c.shownOut = c.serial + 1
 	}
 	if c.unmarked += len(packet) + packetCost; c.unmarked >= markEvery {
@@ -535,12 +529,12 @@ const markSize = 5
 
 // mark is something that has to happen between two packets.
 type mark struct {
-	kind    recordKind
-	value   int32
-	ticket  uint64 // until this mark the host may echo this frame
-	frame   *buf.Frame
-	done    *atomic.Bool // of a trail
-	in, out []byte       // bypassed packets, after everything before this mark
+	kind   recordKind
+	value  int32
+	ticket uint64 // until this mark the host may echo this frame
+	frame  *buf.Frame
+	done   *atomic.Bool // of a trail
+	out    []byte       // bypassed packets, after everything before this mark
 }
 
 func (c *Conn) apply(m mark) {
