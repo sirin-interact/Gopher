@@ -296,37 +296,43 @@ func (c *dialect) appendChunk(b []byte, im *world.Image) []byte {
 	b = appendInt(b, keyY, lowest)
 	b = appendInt(b, keyZ, im.Pos.Z)
 	b = nbt.AppendString(nbt.AppendHeader(b, nbt.String, c.status), statusFull)
-	if im.LightValid {
+	// Heights and light computed for air would be wrong when the saved
+	// palette becomes readable again. Keep unrelated height maps intact.
+	unknown, _ := im.NBT.Compound(frozenSections)
+	missing := missingBlocks(unknown)
+	lit := im.LightValid && !missing
+	if lit {
 		b = append(nbt.AppendHeader(b, nbt.Byte, keyLit), 1)
 	}
 	b = nbt.AppendHeader(b, nbt.CompoundKind, keyHeights)
-	for _, kind := range heightKinds {
-		b = nbt.AppendLongs(nbt.AppendHeader(b, nbt.LongArray, heightNames[kind]), im.HeightWords(kind))
+	if !missing {
+		for _, kind := range heightKinds {
+			b = nbt.AppendLongs(nbt.AppendHeader(b, nbt.LongArray, heightNames[kind]), im.HeightWords(kind))
+		}
 	}
 	heights, _ := im.NBT.Compound(frozenHeights)
 	for name, v := range heights.All() {
 		b = appendEntry(b, name, v)
 	}
 	b = append(b, byte(nbt.End))
-	b = c.appendSections(b, p, im, lowest)
+	b = c.appendSections(b, p, im, lowest, unknown, lit)
 	rest, _ := im.NBT.Get(frozenRest)
 	b = append(b, rest.(nbt.Raw).Data...)
 	return append(b, byte(nbt.End))
 }
 
-func (c *dialect) appendSections(b []byte, p *packer, im *world.Image, lowest int32) []byte {
+func (c *dialect) appendSections(b []byte, p *packer, im *world.Image, lowest int32, unknown *nbt.Compound, lit bool) []byte {
 	b = append(nbt.AppendHeader(b, nbt.ListKind, keySections), compoundTag)
 	at, n := len(b), 0
 	b = nbt.AppendInt(b, 0)
-	unknown, _ := im.NBT.Compound(frozenSections)
 	written := 0
 	for i := range im.Sections() {
 		y := strconv.Itoa(int(lowest) + i - 1)
 		more, _ := unknown.Compound(y)
 		s := im.Section(i)
 		blocks := i > 0 && i < im.Sections()-1
-		sky := im.LightValid && s.LightKind(world.Sky) != world.LightNone
-		glow := im.LightValid && s.LightKind(world.Glow) != world.LightNone
+		sky := lit && s.LightKind(world.Sky) != world.LightNone
+		glow := lit && s.LightKind(world.Glow) != world.LightNone
 		if more != nil {
 			written++
 		}

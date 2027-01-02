@@ -204,10 +204,28 @@ func (c *dialect) fill(col *world.Column, t *tree) (legacy []*nbt.Compound, err 
 			return nil, err
 		}
 	}
+	extra, _ := col.Extra.Compound(keySections)
+	if missingBlocks(extra) {
+		// These blocks are air until their engine returns.
+		complete, col.LightValid = false, false
+	}
 	if !complete {
 		col.BuildHeights()
 	}
 	return legacy, nil
+}
+
+// readSection keeps an unresolved block palette as raw NBT. Sections outside
+// the dimension are ordinary compounds and have no effect on the terrain.
+func missingBlocks(sections *nbt.Compound) bool {
+	for _, v := range sections.All() {
+		s, _ := v.(*nbt.Compound)
+		blocks, _ := s.Get(keyBlocks)
+		if _, kept := blocks.(nbt.Raw); kept {
+			return true
+		}
+	}
+	return false
 }
 
 func position(t *nbt.Compound) (p geom.BlockPos, ok bool) {

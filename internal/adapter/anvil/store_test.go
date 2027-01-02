@@ -478,6 +478,16 @@ func TestBlocksOfMods(t *testing.T) {
 		data[3] = 0x10
 		blocks := snbt(t, palette).Put("data", data)
 		want := edited(t, f, func(_, s *nbt.Compound) { s.Put("block_states", blocks) })
+		// Only the derived maps and light must go away.
+		want.Delete(keyLit)
+		want.Put(keyHeights, nbt.NewCompound())
+		sections, _ := want.List(keySections)
+		sections.Items = slices.DeleteFunc(sections.Items, func(v any) bool {
+			s := v.(*nbt.Compound)
+			s.Delete("SkyLight")
+			s.Delete("BlockLight")
+			return s.Len() == 1 // an empty light section has only Y
+		})
 		c, _ := f.load(t, geom.ChunkPos{})
 		if c.Status != world.Full {
 			t.Fatalf("%d: status is %v", version, c.Status)
@@ -495,6 +505,45 @@ func TestBlocksOfMods(t *testing.T) {
 		if c, _ = f.load(t, geom.ChunkPos{}); c.Get(1, y, 1) != 1 {
 			t.Errorf("%d: the new block is lost", version)
 		}
+		must(t, f.Close())
+	}
+}
+
+// An engine may be missing on one start and register its blocks again on the next.
+func TestHeightAndLightOfMissingBlocks(t *testing.T) {
+	for _, version := range versions {
+		f := newFixture(t, version, nil)
+		p := geom.ChunkPos{}
+		c := f.dim.NewColumn(p)
+		c.Set(0, 100, 0, 3) // oak log, axis z
+		c.Set(0, 50, 0, 4)  // a known block underneath
+		f.save(t, c)
+		c.Release()
+		root := f.tree(t, regionDir, p)
+		root.PutBool(keyLit, true)
+		heights, _ := root.Compound(keyHeights)
+		heights.Put("OTHER", []int64{1, 2})
+		f.write(t, regionDir, p, root)
+
+		delete(f.dialect.blocks.ByKey, "minecraft:oak_log")
+		c, _ = f.load(t, p)
+		if c.LightValid || c.Get(0, 100, 0) != 0 || c.Height(world.WorldSurface, 0, 0) != 51 {
+			t.Errorf("%d: absent block has height %d, light valid %v", version, c.Height(world.WorldSurface, 0, 0), c.LightValid)
+		}
+		c.BuildHeights()
+		c.LightValid = true // the game has lit the chunk without the log
+		f.save(t, c)
+		c.Release()
+
+		f.dialect.blocks.ByKey["minecraft:oak_log"] = 1
+		c, _ = f.load(t, p)
+		if c.LightValid || c.Get(0, 100, 0) != 3 || c.Height(world.WorldSurface, 0, 0) != 101 {
+			t.Errorf("%d: restored block has height %d, light valid %v", version, c.Height(world.WorldSurface, 0, 0), c.LightValid)
+		}
+		if extra, _ := c.Extra.Compound(keyHeights); !extra.Has("OTHER") {
+			t.Errorf("%d: lost the unknown height map", version)
+		}
+		c.Release()
 		must(t, f.Close())
 	}
 }
