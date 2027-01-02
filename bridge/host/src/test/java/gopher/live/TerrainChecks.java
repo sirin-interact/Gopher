@@ -21,6 +21,7 @@ import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.block.fluid.FluidData;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -574,6 +575,24 @@ final class TerrainChecks {
             same(Map.of("all", 1 | 4 | 32, "each", 1 | 8, "none", 0).get(name), ((HostWorld) made).field("parts"));
             Bukkit.unloadWorld(made, false);
         });
+    }
+
+    /** A generator that wants nobody at the usual place is asked about those around it. */
+    public static void generatorsChooseWherePlayersBegin() {
+        for (boolean anywhere : new boolean[] {true, false}) {
+            List<String> asked = new ArrayList<>();
+            World made = create("begins" + anywhere, new ChunkGenerator() {
+                @Override
+                public boolean canSpawn(World world, int x, int z) {
+                    asked.add(x + " " + z);
+                    return anywhere || x == -3 && z == 2;
+                }
+            });
+            Location spawn = made.getSpawnLocation();
+            same(new HashSet<>(asked).size(), asked.size());
+            same(anywhere ? List.of("0 0") : "-3 2", anywhere ? asked : spawn.getBlockX() + " " + spawn.getBlockZ());
+            Bukkit.unloadWorld(made, false);
+        }
     }
 
     /** The core keeps its worlds when the plugins start anew. */
