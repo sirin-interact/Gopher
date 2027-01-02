@@ -67,15 +67,7 @@ func zombieHorseKind() *species {
 	k.sound = mountSound("zombie_horse", "", horseLoud)
 	k.nature = func() nature { return &ZombieHorse{} }
 	k.rush = 1.4
-	lives := k.act
-	k.act = func(t *thought) {
-		if x := t.m.Nature.(*ZombieHorse); x.brings {
-			x.brings = false
-			t.plan(deed{do: zombieHorseBringsZombie})
-		}
-		lives(t)
-	}
-	k.clings = true
+	k.lands, k.clings = zombieHorseBringsZombie, true
 	k.spawns = func(w *worker, d dice, at geom.BlockPos) bool {
 		return w.stands(at, "minecraft:animals_spawnable_on") && inTheDark(w, d, at)
 	}
@@ -107,8 +99,11 @@ func undeadHorseBorn(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
 	}
 }
 
-func zombieHorseBringsZombie(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.bringRider(e, "minecraft:zombie", s.one(ironSpear))
+func zombieHorseBringsZombie(s *Entities, e *entity.Entity, m *Mob) {
+	if x := m.Nature.(*ZombieHorse); x.brings && alive(e) {
+		x.brings = false
+		s.bringRider(e, "minecraft:zombie", s.one(ironSpear))
+	}
 }
 
 const ironSpear key.Key = "minecraft:iron_spear"
@@ -121,8 +116,10 @@ func (s *Entities) bringRider(mount *entity.Entity, kind key.Key, holds item.Sta
 	}
 	rider := s.newMob(id, mount.Body.Pos)
 	s.finish(rider, r.Level, Jockey)
+	m := rider.Logic.(*Mob)
+	m.mind.mounts = false // a small one needs no chicken
 	if holds.Count > 0 {
-		s.rearm(rider, rider.Logic.(*Mob), MainHand, holds)
+		s.rearm(rider, m, MainHand, holds)
 	}
 	if s.appear(rider, r.Level, Jockey) && s.in(r, mount) && s.in(r, rider) {
 		s.Seat(rider, mount)

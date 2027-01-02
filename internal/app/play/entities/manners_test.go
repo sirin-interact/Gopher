@@ -92,7 +92,8 @@ func TestMountsSayWhatTheyAre(t *testing.T) {
 	e, m := b.put("zombie", 0.5, 64, 0.5)
 	b.SetGrowth(e, -childhood)
 	for range 10_000 {
-		if zombieRides(b.Entities, e, m, nil); e.Vehicle != 0 {
+		m.mind.mounts = true
+		if zombieRides(b.Entities, e, m); e.Vehicle != 0 {
 			break
 		}
 	}
