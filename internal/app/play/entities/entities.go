@@ -219,6 +219,7 @@ type Entities struct {
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
 	ailing    []*entity.Entity // that have effects, in the order they got the first one
+	handlers  []handler        // that use something because of a plugin
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	opened    uint32                // levels
@@ -505,6 +506,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
+	e.AddCommit(tick.Entities, tick.Resting(system{"handling", s.tickHandling}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
 	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})

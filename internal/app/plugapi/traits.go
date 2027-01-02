@@ -663,6 +663,12 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 		}
 		a.game.Entities.SetAbsorption(e, float32(v))
 		return true, nil
+	case NumUseLeft:
+		ticks, err := whole(v, 0, math.MaxInt32)
+		if err == nil {
+			a.game.Entities.SetLeft(e, ticks)
+		}
+		return true, err
 	case NumAir:
 		ticks, err := whole(v, math.MinInt16, math.MaxInt16)
 		if err == nil {

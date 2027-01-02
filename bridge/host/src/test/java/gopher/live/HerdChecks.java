@@ -32,6 +32,7 @@ import org.bukkit.entity.WanderingTrader;
 import org.bukkit.entity.Warden;
 import org.bukkit.entity.Witch;
 import org.bukkit.entity.ZombieVillager;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 /** What plugins tell single kinds of mobs to do. */
@@ -96,6 +97,19 @@ final class HerdChecks {
         holds(!trader.canDrinkMilk() && trader.canDrinkPotion(), "no milk");
         trader.setCanDrinkPotion(false);
         holds(!trader.canDrinkPotion(), "no potions");
+    }
+
+    public static void mobsUseWhatIsInAHand() {
+        Cod cod = world().spawn(place(), Cod.class);
+        for (EquipmentSlot hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+            core.extras().orders.remove("use");
+            cod.startUsingItem(hand);
+            holds(core.extras().orders.containsKey("use"), "the core hears of it");
+        }
+        fails(IllegalArgumentException.class, () -> cod.startUsingItem(EquipmentSlot.HEAD));
+        fails(IllegalArgumentException.class, () -> cod.setActiveItemRemainingTime(-1));
+        fails(IllegalArgumentException.class, () -> cod.setActiveItemRemainingTime(1));
+        cod.setActiveItemRemainingTime(0);
     }
 
     public static void monstersGetOrders() {

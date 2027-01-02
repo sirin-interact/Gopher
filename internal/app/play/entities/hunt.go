@@ -516,27 +516,36 @@ func shoots(rank int8, pace float64) goal {
 			t.face(o)
 		}
 		t.lookAtEntity(o, 30)
-		switch {
-		case m.aiming > 0:
+		switch used := t.usesFor(); {
+		case used >= 0:
 			if !seen && m.sighted < -60 {
-				m.aiming = 0
 				t.plan(deed{do: draws})
-			} else if m.aiming++; seen && m.aiming > bowDrawn {
-				t.plan(deed{do: shootsArrow, other: o.ID, n: drawn(m.aiming - 1)})
+			} else if used++; seen && used >= bowDrawn {
+				t.plan(deed{do: shootsArrow, other: o.ID, n: drawn(used)})
 				t.plan(deed{do: draws})
-				m.aiming, m.rest = 0, t.reload()-1 // it draws again in the tick after the rest
+				m.rest = t.reload() - 1 // it draws again in the tick after the rest
 			}
 		case m.rest > 0:
 			m.rest--
 		case m.sighted >= -60:
-			m.aiming = 1
 			t.plan(deed{do: draws, n: 1})
 		}
 	}, end: func(t *thought) {
-		t.m.mind.sighted, t.m.mind.aiming, t.m.mind.strafe = 0, 0, 0
+		t.m.mind.sighted, t.m.mind.strafe = 0, 0
 		t.plan(deed{do: draws})
 		standsDown(t)
 	}}
+}
+
+// usesFor returns for how many ticks a being has used what it holds, below 0 for one that does not.
+func (t *thought) usesFor() int32 {
+	switch {
+	case !t.e.Flag(t.w.s.known.living, usesItem):
+		return -1
+	case t.m.handles != nil:
+		return t.m.handles.ticks
+	}
+	return t.e.Age - t.m.grasped
 }
 
 // drawn returns the share of the full force a bow has after some ticks.

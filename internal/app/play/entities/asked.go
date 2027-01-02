@@ -32,8 +32,10 @@ func (s *Entities) Stream(l *tick.Level, f uint16, p geom.BlockPos) (height floa
 
 // Finish ends the use of an item as if its time was over.
 func (s *Entities) Finish(p *Player) {
-	if p.using.what != idle {
-		p.using.ticks = max(p.using.ticks, p.using.lasts-1)
+	if p.using.what == consumes {
+		s.finishMeal(p)
+	} else {
+		s.StopUsing(p)
 	}
 }
 

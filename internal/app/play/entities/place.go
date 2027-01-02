@@ -262,6 +262,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		s.sit(r, e)
 		return e
 	}
+	if l := LivingOf(e); l != nil && l.handles != nil {
+		s.Ends(e)
+	}
 	if s.tellExit(e, s.Level(e), entity.ChangedWorld, usualExit(entity.ChangedWorld)) {
 		if r := s.rooms[to.Level.Index]; r == nil || r.shut { // whoever has heard of it has closed the other level
 			if !isPlayer(e) { // who has been sent elsewhere before, or the level would not be closed

@@ -212,12 +212,13 @@ func (l *Living) succeeds(was *Living) {
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
 	l.keepsFall, l.felt = was.keepsFall, was.felt
+	l.handles = was.handles
 	l.passOn(&was.Attributes)
 }
 
 // resumes is succeeds for what only mobs have. Their nature stays, as windows, goals and others hold on to it.
 func (m *Mob) resumes(s *Entities, was *Mob) {
-	m.mind, m.clings, m.seated, m.reins, m.swung, m.grasped, m.loosens = was.mind, was.clings, was.seated, was.reins, was.swung, was.grasped, was.loosens
+	m.mind, m.clings, m.seated, m.reins, m.swung, m.grasped = was.mind, was.clings, was.seated, was.reins, was.swung, was.grasped
 	m.fed, m.meal, m.thriving, m.dusted = was.fed, was.meal, was.thriving, was.dusted
 	m.ground, m.grip, m.inhaled, m.jumpNext, m.hopped = was.ground, was.grip, was.inhaled, was.jumpNext, was.hopped
 	m.went, m.dry, m.dives, m.Calm, m.Parts = was.went, was.dry, was.dives, was.Calm, was.Parts

@@ -18,7 +18,7 @@ func (s *Entities) Fires(e, at *entity.Entity, force float32) bool {
 			continue
 		}
 		d := deed{other: at.ID}
-		if s.archer(e) {
+		if class == "AbstractSkeleton" || class == "Illusioner" {
 			d.n = min(max(force, 0), 1)
 		}
 		shoots(s, e, m, &d)
