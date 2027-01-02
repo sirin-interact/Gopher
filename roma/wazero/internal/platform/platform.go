@@ -45,6 +45,9 @@ func MmapCodeSegment(size int) ([]byte, error) {
 	if size == 0 {
 		panic("BUG: MmapCodeSegment with zero length")
 	}
+	if b := codes.alloc(size); b != nil {
+		return b, nil
+	}
 	return mmapCodeSegment(size)
 }
 
@@ -52,6 +55,9 @@ func MmapCodeSegment(size int) ([]byte, error) {
 func MunmapCodeSegment(code []byte) error {
 	if len(code) == 0 {
 		panic("BUG: MunmapCodeSegment with zero length")
+	}
+	if codes.release(code) {
+		return nil
 	}
 	return munmapCodeSegment(code)
 }

@@ -9,6 +9,8 @@ import (
 
 var errUnsupported = fmt.Errorf("mmap unsupported on GOOS=%s. Use interpreter instead.", runtime.GOOS)
 
+func mmapWritableCode(size int) ([]byte, error) { return nil, errUnsupported }
+
 func munmapCodeSegment(code []byte) error {
 	panic(errUnsupported)
 }

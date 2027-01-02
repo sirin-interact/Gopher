@@ -23,9 +23,20 @@ func mmapCodeSegment(size int) ([]byte, error) {
 	return unsafe.Slice((*byte)(unsafe.Pointer(p)), size), nil
 }
 
+func mmapWritableCode(size int) ([]byte, error) {
+	p, err := windows.VirtualAlloc(0, uintptr(size), windows.MEM_COMMIT|windows.MEM_RESERVE, windows.PAGE_EXECUTE_READWRITE)
+	if err != nil {
+		return nil, err
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(p)), size), nil
+}
+
 var old = uint32(windows.PAGE_READWRITE)
 
 func MprotectCodeSegment(b []byte) (err error) {
+	if codes.has(b) {
+		return nil
+	}
 	address := unsafe.Pointer(&b[0])
 	return windows.VirtualProtect(uintptr(address), uintptr(len(b)), windows.PAGE_EXECUTE_READ, &old)
 }
