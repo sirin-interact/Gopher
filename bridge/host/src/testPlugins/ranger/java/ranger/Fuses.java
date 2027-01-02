@@ -7,6 +7,7 @@ import org.bukkit.entity.minecart.ExplosiveMinecart;
 import org.bukkit.event.Event;
 import org.bukkit.event.entity.EntityEvent;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitRunnable;
 
 /** Makes fuses longer, in versions that have an event for them. */
 final class Fuses {
@@ -33,12 +34,36 @@ final class Fuses {
         creeper.setIgnited(false);
         plugin.getLogger().info("A creeper burns " + burns + ' ' + creeper.isIgnited());
         creeper.remove();
+        shorten(plugin, there);
         ExplosiveMinecart cart = there.getWorld().spawn(there, ExplosiveMinecart.class);
         own = true;
         cart.ignite();
         own = false;
         plugin.getLogger().info("A minecart burns " + cart.isIgnited() + ' ' + cart.getFuseTicks());
         cart.remove();
+    }
+
+    /** The fuse of a creeper goes on from where a plugin puts it. */
+    private static void shorten(Plugin plugin, Location there) {
+        Creeper creeper = there.getWorld().spawn(there, Creeper.class);
+        creeper.setExplosionRadius(0);
+        creeper.setMaxFuseTicks(LONG);
+        creeper.setFuseTicks(LONG - 5);
+        creeper.ignite();
+        plugin.getLogger().info("The fuse of a creeper has burnt for " + creeper.getFuseTicks());
+        new BukkitRunnable() {
+            private int ticks;
+
+            @Override
+            public void run() {
+                ticks++;
+                if (!creeper.isValid() || ticks == LONG / 2) {
+                    plugin.getLogger().info("The rest of it burns long " + creeper.isValid());
+                    creeper.remove();
+                    cancel();
+                }
+            }
+        }.runTaskTimer(plugin, 1, 1);
     }
 
     static String longer(Plugin plugin, Event event) {
