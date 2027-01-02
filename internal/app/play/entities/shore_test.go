@@ -1037,7 +1037,7 @@ func TestAxolotlAir(t *testing.T) {
 		sky := b.env.Sky.(*shoreSky)
 		e := b.Spawn(b.level, b.Types.ID("minecraft:axolotl"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
 		m := e.Logic.(*Mob)
-		m.Still = true
+		m.SetBase(b.known.speed, 0) // one without a will of its own would lose no air
 		equal(t, "air", m.Air, int32(axolotlAir))
 		b.pass(100)
 		equal(t, "air on land", m.Air, int32(axolotlAir-100))
@@ -1052,13 +1052,13 @@ func TestAxolotlAir(t *testing.T) {
 		}
 		far, other := b.put("axolotl", 5.5, 64, 0.5)
 		m.Air, other.Air = 100, 100
-		other.Still = true
+		other.SetBase(b.known.speed, 0)
 		b.throwBottle("splash_potion", e)
 		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:splash_potion"), Item: b.potion("splash_potion", "swiftness"), At: far.Body.Pos, Way: geom.Vec3{Y: -1}, Force: 0.5})
 		b.pass(10)
 		equal(t, "one far away drinks, or anything but water", other.Air < 100, true)
 		b.exit(far, entity.Discarded)
-		m.Air, m.Still = 1, false
+		m.Air = 1
 		b.shoreRain()
 		b.pass(100)
 		equal(t, "air in the rain", m.Air, int32(axolotlAir))

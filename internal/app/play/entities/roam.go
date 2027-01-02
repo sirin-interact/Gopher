@@ -225,4 +225,10 @@ func (t *thought) gaspsAshore(harm key.Key) bool {
 	return true
 }
 
+// restsLungs gives air back to those that only lose it with a will of their own, wherever they are.
+func (t *thought) restsLungs(most int32) bool {
+	t.m.Air = min(t.m.Air+breath, most)
+	return true
+}
+
 const driedOut key.Key = "minecraft:dry_out"

@@ -177,6 +177,10 @@ func dolphinActs(t *thought) {
 // dolphinAirs is how dolphins breathe: they need air from above the water, and a wet skin. It is an airs hook.
 func dolphinAirs(t *thought) bool {
 	m, x, w := t.m, t.m.Nature.(*Dolphin), t.w
+	if m.Still {
+		m.Air = m.MostAir()
+		return true
+	}
 	switch {
 	case !m.fluids.EyesWet || m.breathesWater(&w.s.known) || t.dolphinInBubbles():
 		m.Air = m.MostAir()

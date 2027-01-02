@@ -214,6 +214,9 @@ func axolotlMostAir(m *Mob) int32 {
 
 func axolotlBreathes(t *thought) bool {
 	m := t.m
+	if m.Still {
+		return t.restsLungs(axolotlMostAir(m))
+	}
 	if m.fluids.Water > 0 || t.w.s.rained(t.w.room, blockAt(t.b.Pos)) {
 		m.Air = axolotlMostAir(m)
 		return true

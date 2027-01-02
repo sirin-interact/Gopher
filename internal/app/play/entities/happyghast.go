@@ -80,7 +80,7 @@ func happyKind() *species {
 	k := &species{
 		goals: []goal{staysAfloat(0), happyTempted(2, 1), happyJoins(4, happyChase), happyRoams(5, 1)},
 		costs: path.Airy, voice: "happy_ghast", loud: happyLoud, calls: 120, heels: -1, worth: 1, diet: "minecraft:happy_ghast_food",
-		nature: func() nature { return &HappyGhast{} }, act: happyActs,
+		nature: func() nature { return &HappyGhast{} }, act: happyActs, ever: mindless(func(t *thought) { t.happyNotices() }),
 	}
 	k.roams, k.wings, k.moves, k.airs = flies, &wings{push: ghastPush * happyUsual, light: true}, happyMoves, happyAirs
 	k.uses, k.wounded, k.sound = happyUses, happyFalls, happySounds
@@ -154,15 +154,11 @@ func happyFalls(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
 // --- what it does -------------------------------------------------------------------------------------------------------
 
 func happyActs(t *thought) {
-	x, w, b := t.m.Nature.(*HappyGhast), t.w.room, t.b
-	riders, worn, tied := len(t.e.Riders), t.w.s.happyHarnessed(t.m), w.leads[t.e.ID] != nil
-	if x.seen && (riders == 0) != (x.riders == 0) {
-		t.plan(deed{do: happyGoggles, n: float32(riders)})
-	}
-	if !x.Lives || x.seen && (riders < x.riders || worn != x.worn || x.tied && !tied) || t.happyAstray() > happyMoved {
+	x, b := t.m.Nature.(*HappyGhast), t.b
+	if parted := t.happyNotices(); !x.Lives || parted || t.happyAstray() > happyMoved {
 		t.happySettles()
 	}
-	x.riders, x.worn, x.tied, x.seen, x.reach = riders, worn, tied, true, int32(t.happyReach())
+	x.reach = int32(t.happyReach())
 
 	was := x.Still > 0
 	if x.Still = max(x.Still-1, 0); t.happyCarries() {
@@ -189,6 +185,18 @@ func happyActs(t *thought) {
 			t.plan(deed{do: mends})
 		}
 	}
+}
+
+// happyNotices moves the goggles when the first one gets on or the last one off, and reports whether something has changed that makes it settle anew.
+func (t *thought) happyNotices() (parted bool) {
+	x := t.m.Nature.(*HappyGhast)
+	riders, worn, tied := len(t.e.Riders), t.w.s.happyHarnessed(t.m), t.w.room.leads[t.e.ID] != nil
+	if x.seen && (riders == 0) != (x.riders == 0) {
+		t.plan(deed{do: happyGoggles, n: float32(riders)})
+	}
+	parted = x.seen && (riders < x.riders || worn != x.worn || x.tied && !tied)
+	x.riders, x.worn, x.tied, x.seen = riders, worn, tied, true
+	return parted
 }
 
 func happyHardens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
