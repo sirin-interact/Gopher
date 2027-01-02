@@ -40,7 +40,7 @@ func (l *level) stretchLids() {
 		x := &l.boxes[i]
 		way, was := l.b.table.Facing(l.get(x.at)), x.open
 		front := block.Next(x.at, way)
-		if x.box.Data.(*Storage).viewers > 0 {
+		if x.box.Data.(*Storage).lid > 0 {
 			x.open = min(was+lidPace, 1)
 		} else {
 			x.open = max(was-lidPace, 0)

@@ -279,7 +279,12 @@ public final class ContainerTraits {
 
         private Lid() {}
 
+        /** As the lid shows itself. Another thread gets to know less: somebody may have shut it in spite of those who look in. */
         public static boolean isOpen(HostBlockState self) {
+            if (self.hasPlace() && Live.onServerThread()) {
+                return self.getWorld().isChunkLoaded(self.getX() >> 4, self.getZ() >> 4)
+                        && RareStates.order(self.getBlock(), "open", Compound.EMPTY) instanceof Number open && open.intValue() != 0;
+            }
             return self.hasPlace() && HELD.contains(self.getBlock())
                     || self instanceof InventoryHolder holder && !holder.getInventory().getViewers().isEmpty();
         }

@@ -109,6 +109,8 @@ type Storage struct {
 	refill   *loot.Refill // nil when there will be no other loot
 	viewers  int
 	held     bool  // open for a plugin
+	pressed  bool  // shut by a plugin, whoever looks in, until the next one does
+	lid      int   // the viewers that the lid shows
 	user     being // that has opened it and is no player
 	cooldown int32 // of a hopper
 	ticked   int64
@@ -503,7 +505,7 @@ func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1) 
 func (l *level) look(p pos, by int) {
 	s := l.get(p)
 	if x, open := l.lids[p]; open || l.b.table.In(s, l.b.enders) {
-		l.moveEnderLid(p, s, x, enderLid{max(x.viewers+by, 0), x.held})
+		l.moveEnderLid(p, s, x, enderLid{max(x.viewers+by, 0), x.held, x.pressed && by <= 0})
 		return
 	}
 	first, second, double := l.halves(p, s)
@@ -518,8 +520,13 @@ func (l *level) look(p pos, by int) {
 }
 
 func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
-	was := d.viewers
-	d.viewers = max(0, d.viewers+by)
+	was, looked := d.lid, d.viewers
+	d.viewers = max(0, looked+by)
+	d.pressed = d.pressed && by <= 0 && d.viewers > 0
+	d.lid = d.viewers
+	if d.pressed {
+		d.lid = 0
+	}
 	k := l.kind(s)
 	x := &l.b.sounds
 	open, shut := x.ChestOpen, x.ChestClose
@@ -534,9 +541,9 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	if k.lidOpen != registry.None {
 		open, shut = k.lidOpen, k.lidShut
 	}
-	if (was == 0) != (d.viewers == 0) {
+	if (was == 0) != (d.lid == 0) {
 		sound, what := shut, noise.ContainerClose
-		if d.viewers > 0 {
+		if d.lid > 0 {
 			sound, what = open, noise.ContainerOpen
 		}
 		l.noiseAt(what, p, l.b.deed.by, s)
@@ -544,28 +551,32 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}
 		if l.b.table.Has(s, block.Open) {
-			l.swap(p, s, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
+			l.swap(p, s, l.b.table.Put(s, block.Open, d.lid > 0), notify)
 		}
 	}
 	if !l.b.table.Has(s, block.Open) {
-		l.announce(p, s, 1, uint8(min(d.viewers, 255)))
+		l.announce(p, s, 1, uint8(min(d.lid, 255)))
 	}
-	if k.power != nil && was != d.viewers {
+	if k.power != nil && looked != d.viewers {
 		aroundWithBelow(l, p, s)
 	}
-	if k.is(shulkerBox) && was == 0 && d.viewers > 0 {
+	if k.is(shulkerBox) && was == 0 && d.lid > 0 {
 		l.gape(p, s)
 		l.watchLid(p)
 	}
 }
 
-// enderLid is what keeps an ender chest open: players who look into it, and a plugin.
+// enderLid is what keeps an ender chest open: players who look into it, and a plugin. Another one may have pressed it shut.
 type enderLid struct {
 	viewers int
 	held    bool
+	pressed bool
 }
 
 func (x enderLid) count() int {
+	if x.pressed {
+		return 0
+	}
 	if x.held {
 		return x.viewers + 1
 	}
@@ -573,8 +584,9 @@ func (x enderLid) count() int {
 }
 
 func (l *level) holdEnderLid(p pos, s state, open bool) {
-	if x := l.lids[p]; x.held != open {
-		l.moveEnderLid(p, s, x, enderLid{x.viewers, open})
+	x := l.lids[p]
+	if to := (enderLid{x.viewers, open, !open && x.viewers > 0}); to != x {
+		l.moveEnderLid(p, s, x, to)
 	}
 }
 
@@ -584,7 +596,7 @@ func (l *level) moveEnderLid(p pos, s state, from, to enderLid) {
 		return
 	}
 	was, now := from.count(), to.count()
-	if now > 0 {
+	if to.viewers > 0 || to.held {
 		if l.lids == nil {
 			l.lids = map[pos]enderLid{}
 		}

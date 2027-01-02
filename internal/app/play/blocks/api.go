@@ -242,7 +242,8 @@ func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong b
 	return 0
 }
 
-// HoldLid keeps a container open without anybody looking into it, until it is let go. It is false for a block without a lid.
+// HoldLid keeps a container open without anybody looking into it, until it is let go. Then it is shut, also for those who look into it, until
+// somebody else does. It is false for a block without a lid.
 func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	lvl := b.of(l)
 	s := lvl.get(at)
@@ -250,19 +251,51 @@ func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
 		lvl.holdEnderLid(at, s, open)
 		return true
 	}
-	k, d := lvl.kind(s), lvl.peek(at)
-	if d == nil || !k.is(chest) && !k.is(shulkerBox) && !b.table.Has(s, block.Open) {
+	d := lvl.peek(at)
+	if d == nil || !lvl.hasLid(s) {
 		return false
 	}
-	if d.held != open {
-		d.held = open
-		by := -1
-		if open {
-			by = 1
+	halves, by, held := []*Storage{d}, 0, false
+	if first, second, double := lvl.halves(at, s); double {
+		for _, half := range [2]pos{first, second} {
+			if other := lvl.peek(half); half != at && other != nil {
+				halves = append(halves, other)
+			}
+		}
+	}
+	for _, half := range halves {
+		if half.held && !open {
+			half.held, by = false, -1
+		}
+		held = held || half.held
+	}
+	if open && !held {
+		d.held, by = true, 1
+	}
+	if by != 0 || !open && d.lid > 0 {
+		for _, half := range halves {
+			half.pressed = !open
 		}
 		lvl.look(at, by)
 	}
 	return true
+}
+
+// hasLid is true for what opens when somebody looks into it. Doors open, too, but hold nothing.
+func (l *level) hasLid(s state) bool {
+	k := l.kind(s)
+	return k.is(chest) || k.is(shulkerBox) || l.b.table.Has(s, block.Open)
+}
+
+// LidOpen reports whether a container shows itself open.
+func (b *Blocks) LidOpen(l *tick.Level, at geom.BlockPos) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if b.table.In(s, b.enders) {
+		return lvl.lids[at].count() > 0
+	}
+	d := lvl.peek(at)
+	return d != nil && lvl.hasLid(s) && d.lid > 0
 }
 
 // Fertilize uses bone meal on a block. It reports false when that does nothing there.

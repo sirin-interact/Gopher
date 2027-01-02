@@ -106,7 +106,7 @@ func (l *level) gapes(p pos, s state, f face) bool {
 		return false
 	}
 	d := l.peek(p)
-	return d != nil && d.viewers > 0
+	return d != nil && d.lid > 0
 }
 
 // clings reports whether vines and lichen find a hold at a side. Leaves hold them, but nothing else.

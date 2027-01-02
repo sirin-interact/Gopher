@@ -38,6 +38,13 @@ func testSurveyor(t *testing.T, k *kit) {
 		}
 	}
 
+	chest := geom.BlockPos{X: 8, Y: -60, Z: 10}
+	r.command("setblock 8 -60 10 chest")
+	alice.seesBlock(chest, "minecraft:chest")
+	alice.must("open the chest", alice.Open(soon(t), chest, geom.Up))
+	surveys("Lids", 8, -60, 10, "lid=true false 1", "lid again=true false")
+	alice.must("close the chest", alice.CloseWindow())
+
 	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "command minecart= 0 fine 3", "no output= 3")
 	r.command("data get block 10 -60 8 SuccessCount")
 	r.says("has the following block data: 7")

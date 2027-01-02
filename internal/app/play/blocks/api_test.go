@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -196,4 +197,95 @@ func TestLidsOfEnderChestsForPlugins(t *testing.T) {
 		s.b.Attach(s.l.Level, c)
 		fresh("a chunk that came back")
 	})
+}
+
+// A plugin shuts a lid while somebody looks in. It stays shut when that one goes and opens for the next one.
+func TestPluginsShutLids(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"trapped_chest", "barrel", "shulker_box", "ender_chest"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			s, at := sceneOf(t, d, "minecraft:overworld").floor(), p3(4, 1, 4)
+			s.put(at, name)
+			s.put(p3(5, 1, 4), "redstone_wire")
+			shows := func(what string, open bool, sounds int) {
+				t.Helper()
+				s.run(1)
+				shown, _ := s.b.Order(s.l.Level, at, "open", nil)
+				if s.b.sounds.ChestOpen == registry.None {
+					sounds = 0 // in the made up data
+				}
+				if open != shown || name == "barrel" && s.is(at, block.Open) != open || len(s.news.sounds) != sounds {
+					t.Errorf("%s, %s: open is %v, want %v, with %d sounds, want %d", name, what, shown, open, len(s.news.sounds), sounds)
+				}
+				if n := len(s.news.events); name != "barrel" && n > 0 && s.news.events[n-1].B > 0 != open {
+					t.Errorf("%s, %s: clients see %+v", name, what, s.news.events)
+				}
+				s.news.events, s.news.sounds = nil, nil
+			}
+			hold := func(open bool) { s.b.HoldLid(s.l.Level, at, open) }
+			shows("new", false, 0)
+			hold(false)
+			shows("shut before anybody came", false, 0)
+			s.b.Opened(s.l.Level, at)
+			shows("somebody looks in", true, 1)
+			hold(false)
+			hold(false)
+			shows("a plugin shuts it", false, 1)
+			if name == "trapped_chest" {
+				s.expect(p3(5, 1, 4), "redstone_wire[power=1]")
+			}
+			s.b.Opened(s.l.Level, at)
+			shows("one more looks in", true, 1)
+			hold(false)
+			s.b.Closed(s.l.Level, at)
+			shows("shut, and one goes", false, 1)
+			s.b.Closed(s.l.Level, at)
+			shows("both are gone", false, 0)
+			s.b.Opened(s.l.Level, at)
+			hold(true)
+			shows("held, and somebody looks in", true, 1)
+			hold(false)
+			shows("no longer held", false, 1)
+			hold(true)
+			shows("held again", true, 1)
+			s.b.Closed(s.l.Level, at)
+			shows("held alone", true, 0)
+			hold(false)
+			shows("shut at the end", false, 1)
+			if d := s.l.peek(at); len(s.l.lids) != 0 || d != nil && (d.viewers != 0 || d.held || d.pressed) {
+				t.Errorf("%s: %v and %+v are left", name, s.l.lids, d)
+			}
+		}
+	})
+}
+
+// Both halves of a large chest have one lid.
+func TestPluginsShutLargeChests(t *testing.T) {
+	s, left, right := newScene(t).floor(), p3(4, 1, 4), p3(5, 1, 4)
+	s.put(left, "trapped_chest[facing=north,type=left]")
+	s.put(right, "trapped_chest[facing=north,type=right]")
+	open := func(what string, want bool) {
+		t.Helper()
+		if a, b := s.b.LidOpen(s.l.Level, left), s.b.LidOpen(s.l.Level, right); a != want || b != want {
+			t.Errorf("%s: %v and %v", what, a, b)
+		}
+	}
+	s.b.Opened(s.l.Level, left)
+	open("somebody looks in", true)
+	s.b.HoldLid(s.l.Level, right, false)
+	open("shut by the other half", false)
+	s.b.HoldLid(s.l.Level, left, true)
+	open("held by one half", true)
+	s.b.HoldLid(s.l.Level, right, true)
+	s.b.HoldLid(s.l.Level, right, false)
+	open("let go by the other one", false)
+	s.b.Closed(s.l.Level, right)
+	if a, b := s.l.peek(left), s.l.peek(right); a.viewers != 0 || b.viewers != 0 || a.held || b.held {
+		t.Errorf("left: %+v and %+v", a, b)
+	}
+	if s.b.LidOpen(s.l.Level, p3(0, 0, 0)) {
+		t.Error("stone is open")
+	}
 }
