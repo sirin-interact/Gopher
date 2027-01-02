@@ -1,0 +1,8 @@
+name: Planter
+version: "1.0"
+main: planter.PlanterPlugin
+api-version: "1.21"
+load: STARTUP
+commands:
+  planter:
+    description: Looks for what the plugin has put into new chunks

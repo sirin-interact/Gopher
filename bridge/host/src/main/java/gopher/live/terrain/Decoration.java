@@ -27,6 +27,10 @@ final class Decoration {
         return copy;
     }
 
+    int size() {
+        return states.size() + biomes.size() + tiles.size() + entities.size() + blockTicks.size() + fluidTicks.size();
+    }
+
     static int key(int x, int y, int z) {
         return y << 8 | (z & 15) << 4 | x & 15;
     }
