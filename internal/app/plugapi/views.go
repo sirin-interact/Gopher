@@ -29,6 +29,7 @@ var views = map[string]view{
 	"afloat":   {get: afloatView},
 	"caravan":  {get: (*API).caravanView},
 	"hunger":   {hungerView, setHunger},
+	"swell":    {swellView, setSwell},
 	"dread":    {dreadView, setDread},
 	"orbPause": {orbView, setOrb},
 	"score":    {scoreView, (*API).setScore},
@@ -1094,6 +1095,32 @@ func (a *API) stackIn(v any) (item.Stack, error) {
 		return item.Stack{}, fmt.Errorf("%w: %w", ErrArgument, err)
 	}
 	return st, nil
+}
+
+// swellView is for how many ticks the fuse of a creeper has burnt.
+func swellView(_ *API, e *entity.Entity) any {
+	if x := creeperIn(e); x != nil {
+		return x.Swell
+	}
+	return nil
+}
+
+func setSwell(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32(theValue)
+	x := creeperIn(e)
+	if x == nil || !ok {
+		return false
+	}
+	x.Swell = max(min(n, x.Fuse), 0)
+	return true
+}
+
+func creeperIn(e *entity.Entity) *entities.Creeper {
+	if m, ok := e.Logic.(*entities.Mob); ok {
+		x, _ := m.Nature.(*entities.Creeper)
+		return x
+	}
+	return nil
 }
 
 func (a *API) sessionOf(e *entity.Entity) *session.Player {

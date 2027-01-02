@@ -37,6 +37,31 @@ func TestPlayersSpin(t *testing.T) {
 	})
 }
 
+// TestFuseOfCreepers sets for how long the fuse of a creeper has burnt, and no longer than it can.
+func TestFuseOfCreepers(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		creeper, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("creeper"), nil, "CUSTOM")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for set, want := range map[int32]int32{12: 12, -3: 0, 9999: 30} {
+			if err := core.EntitySetMeta(creeper, "swell", set); err != nil {
+				t.Error(err)
+			}
+			if v, err := core.EntityMeta(creeper, "swell"); v != want || err != nil {
+				t.Errorf("a fuse set to %d has burnt for %v ticks, %v", set, v, err)
+			}
+		}
+		_ = core.EntitySetMeta(creeper, "Fuse", int16(-5))
+		_ = core.EntitySetMeta(creeper, "swell", int32(1))
+		if v, _ := core.EntityMeta(creeper, "swell"); v != int32(0) {
+			t.Errorf("a fuse without a length has burnt for %v ticks", v)
+		}
+	})
+}
+
 // TestFieldsOfTheGame reads and changes what belongs to the game and not to a file.
 func TestFieldsOfTheGame(t *testing.T) {
 	r := newRig(t)
