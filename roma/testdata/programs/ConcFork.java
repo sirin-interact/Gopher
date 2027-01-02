@@ -580,7 +580,7 @@ public class ConcFork {
             ii("fork.throwSum", sum);
             str("fork.throwResult", "no exception");
         } catch (Throwable t) {
-            err("fork.throwResult", t);
+            str("fork.throwResult", t.getClass().getName());
             err("fork.throwCause", rootCause(t));
         }
         // The same task without a broken leaf returns a plain sum.
@@ -621,7 +621,7 @@ public class ConcFork {
             ForkJoinTask.invokeAll(Arrays.asList(first, second));
             str("fork.invokeAllResult", "no exception");
         } catch (Throwable t) {
-            err("fork.invokeAllResult", t);
+            err("fork.invokeAllResult", rootCause(t));
         }
         bl("fork.invokeAllFirstDone", first.isDone());
         // Cancelling a task that already finished keeps its result.

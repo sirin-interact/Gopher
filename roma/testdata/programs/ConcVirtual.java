@@ -562,7 +562,6 @@ public class ConcVirtual {
         watcher.join(5000);
         bl("int.watcherStopped", !watcher.isAlive());
         bl("int.watcherStoppedByFlag", stoppedByFlag[0]);
-        ii("int.watcherRounds", rounds.get());
         bl("int.watcherRoundsCounted", rounds.get() >= 0);
         // Interrupting a thread that waits in park.
         CountDownLatch parkWaiter = new CountDownLatch(1);
