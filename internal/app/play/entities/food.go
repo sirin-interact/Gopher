@@ -80,6 +80,20 @@ func (s *Entities) Feed(p *Player, points int32, saturation float32) {
 	}
 }
 
+// digestion returns how many ticks pass until food heals or the lack of it hurts, 0 when neither happens, and whether it heals quickly.
+func (s *Entities) digestion(p *Player, regenerates bool) (wait int32, quick bool) {
+	f, hurt := &p.Food, p.Health > 0 && p.Health < float32(p.Value(s.known.maxHealth))
+	switch {
+	case regenerates && hurt && f.Saturation > 0 && f.Level >= fullFood:
+		return cmp.Or(f.Quick, quickHealTicks), true
+	case regenerates && hurt && f.Level >= healLevel:
+		return cmp.Or(f.Slow, healTicks), false
+	case f.Level <= 0:
+		return cmp.Or(f.Starve, healTicks), false
+	}
+	return 0, false
+}
+
 func (s *Entities) digest(r *room, p *Player) {
 	f, difficulty := &p.Food, s.env.Rules.Difficulty(r.Level)
 	regenerates := s.rule(r.Level, regeneration)
@@ -100,15 +114,8 @@ func (s *Entities) digest(r *room, p *Player) {
 			s.SetFood(p, f.Level-1)
 		}
 	}
-	hurt := p.Health > 0 && p.Health < float32(p.Value(s.known.maxHealth))
-	wait, quick := cmp.Or(f.Slow, healTicks), false
-	switch {
-	case regenerates && hurt && f.Saturation > 0 && f.Level >= fullFood:
-		wait, quick = cmp.Or(f.Quick, quickHealTicks), true
-	case regenerates && hurt && f.Level >= healLevel:
-	case f.Level <= 0:
-		wait = cmp.Or(f.Starve, healTicks)
-	default:
+	wait, quick := s.digestion(p, regenerates)
+	if wait == 0 {
 		f.timer = 0
 		return
 	}

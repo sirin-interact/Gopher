@@ -715,6 +715,8 @@ op 901 server.ruleDefault(name str) -> str sync T3;
 op 910 server.words() -> list<str> free T3;
 // How wide and high every kind of entity is when it stands, and where its eyes are, three numbers each.
 op 950 server.sizes() -> list<f64> free T3;
+// A byte for each state of a block: bit 0 when it answers to changes next to it, bit 1 when it does something itself as it comes or goes with physics.
+op 951 server.notices() -> bytes free T3;
 
 // ---- what beings remember --------------------------------------------------------------------------------------------
 // The hits that something alive took, until nothing has hurt it for a while. fighting says whether another being has hit it, ticks since when it is so. last is its age at the last hit.

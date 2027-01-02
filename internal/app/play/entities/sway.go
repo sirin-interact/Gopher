@@ -41,28 +41,12 @@ func (s *Entities) sways(r *room, p *Player) {
 		return
 	}
 	s.jostlers(r, p, b, func(o *entity.Entity) { x.vel = plus(x.vel, apart(b.Pos, o.Body.Pos, shove)) })
-	if x.vel = halted(x.vel); x.vel == (geom.Vec3{}) {
-		x.aloft = false
+	next, way, moves := s.leans(r.space, p, *x)
+	if *x = next; !moves {
 		return
-	}
-	stands := b.OnGround && !x.aloft
-	way, _ := r.space.Slide(b.Box(), x.vel, 0, stands, s.feet(p.Entity, &p.Living))
-	next, drag := geom.Vec3{}, flatDrag
-	if stands {
-		drag *= s.slipUnder(p.Entity)
-	}
-	if way.X == x.vel.X {
-		next.X = way.X * drag
-	}
-	if way.Z == x.vel.Z {
-		next.Z = way.Z * drag
-	}
-	if x.aloft = x.vel.Y > 0 || x.aloft && way.Y == x.vel.Y; x.aloft {
-		next.Y = (way.Y - fallSpeed) * airDrag
 	}
 	leans := *b
 	leans.Pos = plus(b.Pos, way)
-	x.vel = next
 	var met []*entity.Entity
 	s.jostlers(r, p, &leans, func(o *entity.Entity) { met = append(met, o) })
 	for _, o := range met {
@@ -83,13 +67,46 @@ func (s *Entities) sways(r *room, p *Player) {
 	}
 }
 
-// jostled reports whether a player touches somebody, or has not come to rest since.
-func (s *Entities) jostled(r *room, p *Player) (yes bool) {
-	if p.sway != (sway{}) {
-		return true
+// leans returns how a sway goes on after a tick, and how far the body gets out of its place in it. moves is false for one that has ended.
+func (s *Entities) leans(sp *entity.Space, p *Player, x sway) (next sway, way geom.Vec3, moves bool) {
+	b, v := &p.Body, halted(x.vel)
+	if v == (geom.Vec3{}) {
+		return sway{}, v, false
 	}
-	s.jostlers(r, p, &p.Body, func(*entity.Entity) { yes = true })
-	return yes
+	stands := b.OnGround && !x.aloft
+	way, _ = sp.Slide(b.Box(), v, 0, stands, s.feet(p.Entity, &p.Living))
+	drag := flatDrag
+	if stands {
+		drag *= s.slipUnder(p.Entity)
+	}
+	if way.X == v.X {
+		next.vel.X = way.X * drag
+	}
+	if way.Z == v.Z {
+		next.vel.Z = way.Z * drag
+	}
+	if next.aloft = v.Y > 0 || x.aloft && way.Y == v.Y; next.aloft {
+		next.vel.Y = (way.Y - fallSpeed) * airDrag
+	}
+	return next, way, true
+}
+
+// swaysAlone is sways for somebody who touches nobody in this tick. It reports false for all others, and changes nothing. Workers ask it.
+func (s *Entities) swaysAlone(sp *entity.Space, r *room, p *Player) (next sway, ok bool) {
+	if s.frozen { // nothing pushes, and no push goes on
+		return p.sway, true
+	}
+	alone, leans := true, p.Body
+	meets := func(*entity.Entity) { alone = false }
+	if s.jostlers(r, p, &leans, meets); !alone || p.sway == (sway{}) {
+		return sway{}, alone
+	}
+	next, way, moves := s.leans(sp, p, p.sway)
+	if moves {
+		leans.Pos = plus(leans.Pos, way)
+		s.jostlers(r, p, &leans, meets)
+	}
+	return next, alone
 }
 
 // jostlers finds those who push a player with such a body in a tick.

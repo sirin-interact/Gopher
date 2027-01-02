@@ -3302,6 +3302,14 @@ public final class Core {
         return ans.doubles();
     }
 
+    /** Op 951, free. */
+    public byte[] serverNotices() {
+        Stack.check(951);
+        Port port = link.port(Link.FREE);
+        In ans = port.call(951);
+        return ans.bytes();
+    }
+
     /** Op 960, main. */
     public Fight entityFight(int id) {
         Stack.check(960);

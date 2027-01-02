@@ -42,7 +42,6 @@ public final class LevelChunks {
     private static final int KEPT = 2048;
     private static final int KEPT_MINUTES = 1;
     private static final int SIDE = 16;
-    private static final int NEVER = -1;
     private static final int BIOMES = 64;
 
     private static final Class<?> CHUNK = type("world.level.chunk.LevelChunk");
@@ -65,8 +64,25 @@ public final class LevelChunks {
 
     private record Spot(World world, int x, int z) {}
 
-    /** Where a section belongs, and how often it had changed when it was copied. */
-    private record Place(HostWorld world, int x, int y, int z, int revision) {}
+    /** Where a section belongs, and which changes its copy has. */
+    private static final class Place {
+        private final HostWorld world;
+        private final int x;
+        private final int y;
+        private final int z;
+        private volatile long copied;
+
+        Place(HostWorld world, int x, int y, int z) {
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        long revision() {
+            return Sections.revision(world.id(), x, y, z);
+        }
+    }
 
     private LevelChunks() {}
 
@@ -354,11 +370,10 @@ public final class LevelChunks {
             if (place == null) {
                 Object position = call(chunk, "getPos");
                 place = new Place(world, (int) call(position, "getMinBlockX") >> 4, (world.getMinHeight() >> 4) + index,
-                        (int) call(position, "getMinBlockZ") >> 4, NEVER);
+                        (int) call(position, "getMinBlockZ") >> 4);
             }
-            int revision = Live.region().sectionRevision(world.id(), place.x, place.y, place.z);
-            if (known == null || revision != known.revision) {
-                sections[index] = copy(new Place(world, place.x, place.y, place.z, revision));
+            if (known == null || known.revision() != known.copied) {
+                sections[index] = copy(new Place(world, place.x, place.y, place.z));
             }
         } catch (Throwable e) {
             throw Official.rethrow(e);
@@ -367,6 +382,7 @@ public final class LevelChunks {
 
     private static Object copy(Place place) throws Throwable {
         Object section = create(SECTION, Internals.hollow().levels().containers());
+        place.copied = Sections.revisionForCopy(place.world.id(), place.x, place.y, place.z);
         char[] states = Sections.states(place.world.id(), place.x, place.y, place.z);
         for (int i = 0; i < Sections.VOLUME; i++) {
             char state = states[states.length == 1 ? 0 : i];
@@ -388,11 +404,18 @@ public final class LevelChunks {
     public static Object put(Object section, int x, int y, int z, Object state, boolean locks) {
         try {
             Place place = (Place) (Object) PLACE.invokeExact(section);
-            if (place != null) {
-                place.world.getBlockAt(place.x * SIDE + (x & 15), place.y * SIDE + (y & 15), place.z * SIDE + (z & 15))
-                        .setBlockData(Bridges.fromOfficialState(state), false);
+            if (place == null) {
+                return (Object) PUT.invokeExact(section, x, y, z, state, locks);
             }
-            return (Object) PUT.invokeExact(section, x, y, z, state, locks);
+            long before = place.revision();
+            place.world.getBlockAt(place.x * SIDE + (x & 15), place.y * SIDE + (y & 15), place.z * SIDE + (z & 15))
+                    .setBlockData(Bridges.fromOfficialState(state), false);
+            Object old = (Object) PUT.invokeExact(section, x, y, z, state, locks);
+            long after = place.revision();
+            if (place.copied == before && Sections.isOneStep(before, after)) {
+                place.copied = after; // the copy has this change, too
+            }
+            return old;
         } catch (Throwable e) {
             throw Official.rethrow(e);
         }

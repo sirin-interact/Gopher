@@ -25,6 +25,9 @@ const (
 // More marks every fragment of a message except the last one.
 const More = 1
 
+// Unsettled marks what the core says in the middle of a chain of updates of blocks.
+const Unsettled = 2
+
 // HeaderSize is the number of bytes in front of every payload.
 const HeaderSize = 16
 

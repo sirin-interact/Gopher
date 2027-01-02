@@ -43,6 +43,7 @@ public final class TimedTasks implements AsyncScheduler {
     /** Start tick-based timers on the same management thread as wall-clock timers.
      * The tick queue alone sets the next due tick, even while this run is busy. */
     void dispatch(Task task) {
+        Workers.handOver();
         try {
             clock.execute(() -> {
                 if (!task.isCancelled()) {

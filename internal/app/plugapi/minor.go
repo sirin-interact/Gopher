@@ -31,6 +31,7 @@ func (b beings) Wants() (f entities.Frequent) {
 		{event.KindLands, entities.Landings},
 		{event.KindEffectWorks, entities.Pangs},
 		{event.KindEntityTarget, entities.Lures},
+		{event.KindPlayerLures, entities.Arrivals},
 	} {
 		if b.bus.Wants(x.kind) {
 			f |= x.bit

@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -91,6 +92,27 @@ func TestPickup(t *testing.T) {
 	equal(t, "item", e.Removed, entity.Killed)
 	if m, _ := last[*out.Pickup](b.audience.watchers); m == nil || *m != (out.Pickup{Item: int32(e.ID), By: int32(p.ID), Count: 5}) {
 		t.Errorf("clients heard %+v", m)
+	}
+}
+
+func TestWhatNoClientAttacks(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	flying := func(name key.Key) *entity.Entity {
+		return b.Shoot(b.level, Shot{Kind: b.Types.ID(name), At: geom.Vec3{X: 1.5, Y: 65, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: 0.1})
+	}
+	for what, x := range map[string]struct {
+		e    *entity.Entity
+		want bool
+	}{
+		"item": {b.drop("stone", 1, 1.5, 64, 0.5), true}, "far item": {b.drop("stone", 1, 12.5, 64, 0.5), false}, "self": {p.Entity, false},
+		"arrow": {flying("minecraft:arrow"), true}, "trident": {flying("minecraft:trident"), true}, "snowball": {flying("minecraft:snowball"), false},
+		"cow": {b.cow(1.5, 64, 1.5), false},
+	} {
+		if got := b.Unstrikable(p, x.e); got != x.want {
+			t.Errorf("%s: %v, want %v", what, got, x.want)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -160,6 +161,9 @@ func (s *Entities) Spin(p *Player, ticks int32, hurts float32, with item.Stack) 
 
 func (s *Entities) spin(p *Player, x twirl) {
 	p.spin = x
+	if !slices.ContainsFunc(s.whirling, func(w whirling) bool { return w.p == p }) {
+		s.whirling = append(s.whirling, whirling{p: p})
+	}
 	p.SetFlag(s.known.living, spinsFlag, true)
 }
 
