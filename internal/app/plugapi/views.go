@@ -60,6 +60,7 @@ var views = map[string]view{
 	"drinks":   {drinksView, setDrinks},
 	"treasure": {treasureView, setTreasure},
 	"explored": {get: exploredView},
+	"unseen":   {func(*API, *entity.Entity) any { return nil }, setUnseen},
 	"wool":     {woolView, (*API).setWool},
 	"sips": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Sips(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
@@ -249,6 +250,12 @@ func stuckView(_ *API, e *entity.Entity) any {
 		return []int32{at.X, at.Y, at.Z}
 	}
 	return nil
+}
+
+func setUnseen(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	a.game.Entities.TakeUnseen(e, on)
+	return ok
 }
 
 // pushedView is what a piston does to an entity if it does not move it.

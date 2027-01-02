@@ -179,6 +179,7 @@ type Entities struct {
 	data      *registry.Data
 	shapes    *entity.Shapes
 	terrain   *path.Terrain
+	unseen    *entity.Entity // does not fly to whoever takes it now
 	known     known
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items

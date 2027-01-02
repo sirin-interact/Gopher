@@ -167,8 +167,15 @@ final class DetailEvents {
     /** Instead of the usual event for items. The item is only there for the handlers. */
     @SuppressWarnings("deprecation")
     static void arrowTaken(Events.EntityPickupItem e) {
-        EventBridge.call(e, new PlayerPickupArrowEvent(Wire.player(e.id()),
-                Wire.entity(e.it(), org.bukkit.entity.Item.class), Wire.entity(e.arrow(), AbstractArrow.class)));
+        Player player = Wire.player(e.id());
+        AbstractArrow arrow = Wire.entity(e.arrow(), AbstractArrow.class);
+        PlayerPickupArrowEvent event = new PlayerPickupArrowEvent(player, Wire.entity(e.it(), org.bukkit.entity.Item.class), arrow);
+        boolean taken = EventBridge.call(e, event);
+        if (taken && !event.getFlyAtPlayer()) {
+            Pickups.vanish(arrow);
+        } else if (!taken && event.getFlyAtPlayer()) {
+            Pickups.fly(player, arrow, 1);
+        }
     }
 
     private static void burst(Events.Shatter e) {

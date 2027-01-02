@@ -95,6 +95,15 @@ func TestFeedback(t *testing.T) {
 	c.Run(src, "gamemode nonsense")
 	same(t, "failures are always shown", alice.said(), "argument.gamemode.invalid", "...e nonsensecommand.context.here")
 
+	g.refuse = true
+	c.Run(src, "gamemode creative Carl")
+	same(t, "refused without a word", append(alice.said(), carl.said()...))
+	g.excuse = text.Plain("not in this world")
+	c.Run(src, "gamemode creative Carl")
+	same(t, "refused with a reason", alice.said(), "not in this world")
+	same(t, "who keeps the mode", carl.said())
+	g.refuse, g.excuse = false, text.Text{}
+
 	g.rules[feedbackRule] = 1
 	c.Run(c.ConsoleSource(true), "kill Carl")
 	same(t, "quiet console", bob.said())

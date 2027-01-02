@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head, off hand, body and saddle.
@@ -58,6 +59,7 @@ type Player struct {
 	Mode      Mode
 	Previous  Mode      // NoMode when it never changed
 	ModeWhy   ModeCause // while listeners are asked about another mode
+	ModeNote  text.Text // what one that has refused the last one says to who wanted it
 	Abilities Abilities
 	Food      Food
 	Meal      item.Stack // what it eats while listeners are asked about its food level

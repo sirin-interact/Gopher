@@ -259,8 +259,6 @@ final class EntityEvents {
         EventBridge.call(e, breaksDoor ? new EntityBreakDoorEvent((LivingEntity) entity, block, to) : new EntityChangeBlockEvent(entity, block, to));
     }
 
-    /** Old plugins listen to events that only know players. */
-    @SuppressWarnings("deprecation")
     private static void pickedUp(Events.EntityPickupItem e) {
         if (e.arrow() != Entities.NOBODY) {
             DetailEvents.arrowTaken(e);
@@ -269,10 +267,8 @@ final class EntityEvents {
         LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);
         Item item = Wire.entity(e.it(), Item.class);
         if (entity instanceof Player player) {
-            if (!EventBridge.call(e, new PlayerAttemptPickupItemEvent(player, item, e.left()))
-                    || !EventBridge.call(e, new PlayerPickupItemEvent(player, item, e.left()))) {
-                return;
-            }
+            Pickups.item(e, player, item);
+            return;
         }
         EventBridge.call(e, new EntityPickupItemEvent(entity, item, e.left()));
     }
