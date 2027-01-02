@@ -77,7 +77,7 @@ func (s *Service) wantsDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 			return dragonLands
 		}
 	case dragonLands:
-		if m.goal = s.dragonLanding(l); apart(at, m.goal) < dragonTouches {
+		if m.goal = s.dragonPerch(l, m); apart(at, m.goal) < dragonTouches {
 			m.breaths = 0
 			return dragonLooks
 		}
@@ -87,7 +87,7 @@ func (s *Service) wantsDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 	case dragonTakesOff:
 		if m.timer == 1 {
 			s.dragonLeaves(l, e, m)
-		} else if apart(at, s.dragonLanding(l)) > dragonAt || m.timer >= dragonGivesUp {
+		} else if apart(at, s.dragonPerch(l, m)) > dragonAt || m.timer >= dragonGivesUp {
 			return dragonCircles
 		}
 	case dragonCharges:
@@ -111,7 +111,7 @@ func (s *Service) wantsDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 			m.passed++
 		}
 	case dragonDying:
-		m.goal = s.dragonLanding(l)
+		m.goal = s.dragonPerch(l, m)
 		if far := apart(at, m.goal); far < dragonAt || far > dragonSees || m.timer >= dragonDiesAfter {
 			s.finishDragon(l, e)
 		}
@@ -123,6 +123,14 @@ func (s *Service) wantsDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 		return s.sitDragon(l, e, m, phase)
 	}
 	return phase
+}
+
+// dragonPerch returns where a dragon lands, which a plugin may have chosen.
+func (s *Service) dragonPerch(l *land, m *dragonMind) geom.Vec3 {
+	if m.podium != nil {
+		return *m.podium
+	}
+	return s.dragonLanding(l)
 }
 
 // dragonLanding returns where a dragon comes down, outside of the End in the middle of the world.
@@ -178,7 +186,7 @@ func (s *Service) circleDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
 		if s.rand.IntN(3+crystals) == 0 {
 			return dragonApproaches
 		}
-		if prey := s.dragonFood(l, s.dragonLanding(l), dragonSees); len(prey) > 0 && s.wantsPrey(l, prey[0], crystals) {
+		if prey := s.dragonFood(l, s.dragonPerch(l, m), dragonSees); len(prey) > 0 && s.wantsPrey(l, m, prey[0], crystals) {
 			m.target = prey[0].ID
 			return dragonStrafes
 		}
@@ -188,8 +196,8 @@ func (s *Service) circleDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
 }
 
 // wantsPrey reports whether a dragon hunts somebody. The closer they are to where it lands the more often it does.
-func (s *Service) wantsPrey(l *land, p *entities.Player, crystals int) bool {
-	return s.rand.IntN(2+crystals) == 0 || apart(p.Body.Pos, s.dragonLanding(l)) < dragonNotices && s.rand.IntN(2) == 0
+func (s *Service) wantsPrey(l *land, m *dragonMind, p *entities.Player, crystals int) bool {
+	return s.rand.IntN(2+crystals) == 0 || apart(p.Body.Pos, s.dragonPerch(l, m)) < dragonNotices && s.rand.IntN(2) == 0
 }
 
 func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
@@ -225,7 +233,7 @@ func (s *Service) dragonPrey(l *land, p *entities.Player) bool {
 
 // dragonApproach leads a dragon to where its landing starts, on the side that is away from the closest player.
 func (s *Service) dragonApproach(l *land, e *entity.Entity, m *dragonMind) {
-	ring, perch := s.dragonRing(l), s.dragonLanding(l)
+	ring, perch := s.dragonRing(l), s.dragonPerch(l, m)
 	to := 0
 	if ring.first > 0 {
 		to = dragonOuter + dragonInner
@@ -242,7 +250,7 @@ func (s *Service) dragonApproach(l *land, e *entity.Entity, m *dragonMind) {
 
 // dragonLeaves lets a dragon take off to where its head looks.
 func (s *Service) dragonLeaves(l *land, e *entity.Entity, m *dragonMind) {
-	ring, perch := s.dragonRing(l), s.dragonLanding(l)
+	ring, perch := s.dragonRing(l), s.dragonPerch(l, m)
 	x, z := dragonAhead(e.Body.HeadYaw)
 	to := ring.closest(geom.Vec3{X: perch.X + x*dragonLooksTo, Y: dragonLooksUp, Z: perch.Z + z*dragonLooksTo})
 	m.way = ring.way(ring.closest(e.Body.Pos), to)

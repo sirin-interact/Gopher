@@ -151,7 +151,10 @@ func (l *level) advances(p pos, s state, d, above *Storage, slot int) bool {
 
 // play lets others hear and see what a jukebox did.
 func (l *level) play(p pos, s state, d *Storage, work Work) {
-	if l.showWork(p, s, d, work); work.Power {
+	if l.showWork(p, s, d, work); work.Event != "" && d.song() != registry.None {
+		l.b.env.Beings.HearSong(l.Level, p)
+	}
+	if work.Power {
 		l.around(p, l.b.table.Block(s), noFace)
 	}
 }

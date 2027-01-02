@@ -14,7 +14,8 @@ import (
 
 // World holds the loaded chunks of one dimension.
 type World struct {
-	Dim *Dimension
+	Dim   *Dimension
+	Fixed bool // nobody can change a block
 	// Time is the game time in ticks. The tick engine advances it before anything is scheduled or run.
 	Time int64
 
@@ -115,10 +116,10 @@ func (w *World) Get(p geom.BlockPos) (registry.State, bool) {
 	return registry.State(s.get(&w.mem, cell(p.X, int32(rel), p.Z))), true
 }
 
-// Set changes one block. It fails when the chunk is not loaded, p is outside the build height, v is unknown or memory runs out.
+// Set changes one block. It fails when the world is fixed, the chunk is not loaded, p is outside the build height, v is unknown or memory runs out.
 func (w *World) Set(p geom.BlockPos, v registry.State) (old registry.State, ok bool) {
 	c := w.lookup(tableKey(geom.ChunkPos{X: p.X >> 4, Z: p.Z >> 4})).col
-	if c == nil {
+	if c == nil || w.Fixed {
 		return 0, false
 	}
 	return c.Set(p.X, p.Y, p.Z, v)

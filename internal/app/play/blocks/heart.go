@@ -162,7 +162,7 @@ func runHeart(l *level, p pos, s state, e *world.BlockEntity) {
 		l.set(p, s, notify)
 	}
 	if falls || d.creaking != (entity.UUID{}) || !l.heartIs(s, awake) || l.b.env.Rules.Difficulty(l.Level) == 0 ||
-		!l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") || !l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), heartCalls) {
+		!l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") || !l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), heartCalls, true) {
 		return
 	}
 	if being = l.b.env.Beings.CreakingAt(l.Level, p); being != nil {

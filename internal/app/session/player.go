@@ -93,8 +93,11 @@ func (p *Player) Mods() []port.Mod        { return p.mods }
 func (p *Player) Channels() []string { return p.channels }
 
 // Idle returns for how many ticks the player has done nothing, and Wake begins to count again.
-func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }
+func (p *Player) Idle() uint64 { return uint64(max(int64(p.s.now-p.active), 0)) }
 func (p *Player) Wake()        { p.active = p.s.now }
+
+// Rest makes it look as if the player had done nothing for some ticks, even for more than there have been.
+func (p *Player) Rest(ticks uint32) { p.active = p.s.now - uint64(ticks) }
 
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }

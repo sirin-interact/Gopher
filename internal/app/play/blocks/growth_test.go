@@ -137,6 +137,9 @@ func TestTallPlants(t *testing.T) {
 	s.put(p3(5, 1, 5), "cactus")
 	s.put(p3(9, 1, 9), "bamboo_sapling")
 	s.until(200000, "cane, cactus and bamboo", func() bool {
+		if s.name(p3(5, 2, 5)) == "cactus_flower" { // one in ten cacti ends with it
+			s.raw(p3(5, 2, 5), "air")
+		}
 		return s.name(p3(0, 3, 0)) == "sugar_cane" && s.name(p3(5, 2, 5)) == "cactus" && s.name(p3(9, 10, 9)) == "bamboo"
 	})
 	s.expect(p3(0, 4, 0), "air")
@@ -299,12 +302,15 @@ func TestDropsOfWhatIsGone(t *testing.T) {
 }
 
 // snowy makes the first chunk so cold that water freezes there.
-func (s *scene) snowy() {
-	c, snowy := s.l.world.Column(geom.ChunkPos{}), s.data.ID("minecraft:worldgen/biome", "minecraft:snowy_plains")
-	for x := int32(0); x < 16; x++ {
-		for z := int32(0); z < 16; z++ {
+func (s *scene) snowy() { s.climate(geom.ChunkPos{}, "minecraft:snowy_plains") }
+
+// climate gives a chunk another biome.
+func (s *scene) climate(at geom.ChunkPos, name key.Key) {
+	c, biome := s.l.world.Column(at), s.data.ID("minecraft:worldgen/biome", name)
+	for x := range int32(16) {
+		for z := range int32(16) {
 			for y := int32(-16); y < 80; y++ {
-				c.SetBiome(x, y, z, snowy)
+				c.SetBiome(at.X<<4|x, y, at.Z<<4|z, biome)
 			}
 		}
 	}
@@ -407,7 +413,7 @@ func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
 		s.fill(p3(4, 0, 4), p3(6, 0, 6), "farmland")
 		s.fill(p3(4, 1, 4), p3(6, 1, 6), "wheat[age=6]")
 		s.fill(p3(-6, 1, -6), p3(-4, 1, -4), "oak_leaves[distance=7]")
-		s.run(300)
+		s.run(600)
 		var all string
 		for x := int32(-12); x <= 12; x++ {
 			for z := int32(-12); z <= 12; z++ {
@@ -438,13 +444,13 @@ func (x *stubborn) Becoming(Place, state, Reason, pos) bool {
 	return false
 }
 
-// TestIdleGrassDoesNothing: workers skip grass, mycelium and nylium on rough land just where a random tick can change nothing.
-func TestIdleGrassDoesNothing(t *testing.T) {
+// TestIdleBlocksDoNothing: workers skip these blocks on rough land just where a random tick can change nothing.
+func TestIdleBlocksDoNothing(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		x := &stubborn{}
 		s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Listener = x })
 		r, low, high := dice(5), s.l.Dim.MinY, s.l.Dim.MinY+s.l.Dim.Height()-1
-		ground := []string{"dirt", "dirt", "dirt", "stone", "grass_block", "mycelium", "crimson_nylium"}
+		ground := []string{"dirt", "dirt", "dirt", "stone", "grass_block", "mycelium", "crimson_nylium", "farmland[moisture=7]", "ice", "snow[layers=1]"}
 		cover := []string{"air", "air", "glass", "stone", "water", "water[level=3]", "lava", "snow[layers=1]", "snow[layers=2]", "snow_block", "farmland", "oak_slab[type=bottom]", "oak_slab[type=top]", "oak_slab[type=top,waterlogged=true]"}
 		idle, busy := map[string]int{}, map[string]int{}
 		for round := range 6 {
@@ -458,6 +464,17 @@ func TestIdleGrassDoesNothing(t *testing.T) {
 						list = cover
 					}
 					s.raw(p3(x, y, z), list[r.IntN(len(list))])
+				}
+			}
+			for _, at := range []pos{from, block.Add(from, 0, 0, 16)} {
+				for i := range s.l.world.Column(at.Chunk()).Sec {
+					var lamps world.Levels
+					for n := range world.Volume {
+						lamps.Set(n, uint8(r.IntN(16)))
+					}
+					if err := s.l.world.Column(at.Chunk()).SetLevels(world.Glow, i, &lamps); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			for _, s.sky.dark = range []uint8{15 - plantLight, 16 - plantLight} {
@@ -482,7 +499,7 @@ func TestIdleGrassDoesNothing(t *testing.T) {
 				}
 			}
 		}
-		for _, name := range []string{"grass_block", "mycelium", "crimson_nylium"} {
+		for _, name := range []string{"grass_block", "mycelium", "crimson_nylium", "farmland", "ice", "snow"} {
 			if idle[name] < 50 || busy[name] < 50 {
 				t.Errorf("%s: %d idle places and %d others", name, idle[name], busy[name])
 			}
@@ -490,12 +507,13 @@ func TestIdleGrassDoesNothing(t *testing.T) {
 	})
 }
 
-// TestFairWeatherChangesNothing lets the weather work where the workers do not look for it.
+// TestFairWeatherChangesNothing lets the weather work where the workers do not look for it. Where they do, it changes something.
 func TestFairWeatherChangesNothing(t *testing.T) {
 	for _, noFrost := range []bool{false, true} {
 		for _, rain := range []bool{false, true} {
 			s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.NoFrost = noFrost }) }).floor()
 			s.snowy()
+			s.climate(geom.ChunkPos{X: -1}, "minecraft:plains")
 			s.sky.rain = rain
 			s.fill(p3(-8, 0, 0), p3(8, 0, 8), "water")
 			s.fill(p3(-8, 0, 9), p3(8, 0, 9), "cauldron")
@@ -505,6 +523,15 @@ func TestFairWeatherChangesNothing(t *testing.T) {
 					top := p3(x, s.l.world.Column(p3(x, 0, z).Chunk()).Height(world.MotionBlocking, x, z), z)
 					if !s.l.fairWeather(top) {
 						foul++
+						under := block.Next(top, geom.Down)
+						was, below := s.l.get(top), s.l.get(under)
+						for tries := 0; s.l.get(top) == was && s.l.get(under) == below; tries++ {
+							if s.l.weather(top); tries > 1000 {
+								t.Fatalf("foul weather does nothing to %s, rain %v", s.name(under), rain)
+							}
+						}
+						s.l.world.Set(top, was)
+						s.l.world.Set(under, below)
 						continue
 					}
 					fair++
@@ -516,9 +543,9 @@ func TestFairWeatherChangesNothing(t *testing.T) {
 			if s.hash() != before {
 				t.Errorf("fair weather changes the world, rain %v, no frost %v", rain, noFrost)
 			}
-			// Half of the places are in the cold.
-			if want := map[bool]int{false: 256, true: 0}[noFrost || rain]; !rain && foul != want || rain && fair != 0 {
-				t.Errorf("%d fair and %d foul places, rain %v, no frost %v", fair, foul, rain, noFrost)
+			// The shore freezes, rain fills cauldrons, and snow lies on the stone in the cold.
+			if want := map[[2]bool]int{{false, false}: 25, {false, true}: 0, {true, false}: 208, {true, true}: 17}[[2]bool{rain, noFrost}]; foul != want {
+				t.Errorf("%d fair and %d foul places, rain %v, no frost %v, want %d", fair, foul, rain, noFrost, want)
 			}
 		}
 	}

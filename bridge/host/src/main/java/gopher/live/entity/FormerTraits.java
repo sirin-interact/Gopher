@@ -4,6 +4,10 @@ import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.world.OldData;
 import gopher.value.data.Potions;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
@@ -13,6 +17,7 @@ import org.bukkit.entity.Boat;
 import org.bukkit.entity.Bogged;
 import org.bukkit.entity.Camel;
 import org.bukkit.entity.Donkey;
+import org.bukkit.entity.ElderGuardian;
 import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Evoker;
 import org.bukkit.entity.Horse;
@@ -103,7 +108,57 @@ public final class FormerTraits {
     }
 
     public static final class OfBoat {
+        /** Clients steer boats by themselves, so these values only stay what a plugin makes them as long as the boat is there. */
+        private static final Map<HostEntity, Map<String, Double>> VALUES = Collections.synchronizedMap(new WeakHashMap<>());
+        private static final String SPEED = "speed";
+        private static final String FULL = "full";
+        private static final String EMPTY = "empty";
+        private static final String LAND = "land";
+
         private OfBoat() {}
+
+        private static double value(HostEntity self, String name, double usual) {
+            Map<String, Double> values = VALUES.get(self);
+            return values == null ? usual : values.getOrDefault(name, usual);
+        }
+
+        private static void keep(HostEntity self, String name, double value) {
+            VALUES.computeIfAbsent(self, boat -> new ConcurrentHashMap<>()).put(name, value);
+        }
+
+        public static double getMaxSpeed(HostEntity self) {
+            return value(self, SPEED, 0.4);
+        }
+
+        public static void setMaxSpeed(HostEntity self, double speed) {
+            if (speed >= 0) {
+                keep(self, SPEED, speed);
+            }
+        }
+
+        public static double getOccupiedDeceleration(HostEntity self) {
+            return value(self, FULL, 0.2);
+        }
+
+        public static void setOccupiedDeceleration(HostEntity self, double rate) {
+            keep(self, FULL, rate);
+        }
+
+        public static double getUnoccupiedDeceleration(HostEntity self) {
+            return value(self, EMPTY, -1);
+        }
+
+        public static void setUnoccupiedDeceleration(HostEntity self, double rate) {
+            keep(self, EMPTY, rate);
+        }
+
+        public static boolean getWorkOnLand(HostEntity self) {
+            return value(self, LAND, 0) != 0;
+        }
+
+        public static void setWorkOnLand(HostEntity self, boolean works) {
+            keep(self, LAND, works ? 1 : 0);
+        }
 
         public static Boat.Type getBoatType(HostEntity self) {
             String wood = self.getType().name().replace("_CHEST_", "_").replace("_BOAT", "").replace("_RAFT", "");
@@ -112,6 +167,20 @@ public final class FormerTraits {
 
         public static void setBoatType(HostEntity self, Boat.Type type) {
             if (type != getBoatType(self)) {
+                throw anotherKind(self);
+            }
+        }
+    }
+
+    public static final class OfGuardian {
+        private OfGuardian() {}
+
+        public static boolean isElder(HostEntity self) {
+            return self instanceof ElderGuardian;
+        }
+
+        public static void setElder(HostEntity self, boolean elder) {
+            if (elder != isElder(self)) {
                 throw anotherKind(self);
             }
         }

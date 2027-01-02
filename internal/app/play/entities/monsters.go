@@ -51,6 +51,7 @@ type Creeper struct {
 	who             *entity.Entity // whom the fuse burns for, who was its prey when it began
 	died            bool           // that one has
 	seen            geom.Vec3      // where that one was last
+	igniter         entity.UUID    // who has lit it
 }
 
 const (

@@ -50,7 +50,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Works is the same for what needs no entities and no luck: scheduled ticks, block events and block entities. Nil stands for Active.
 	Works func(*tick.Level, geom.ChunkPos) bool
-	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
+	// Regions appends the regions that have active chunks, so that nobody has to go through all of them. It may be nil. Otherwise those
+	// chunks are Awake, too.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
@@ -186,7 +187,9 @@ type Beings interface {
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 	// Wearer returns who would get a piece of armor from a dispenser, or nil.
 	Wearer(at Place, way geom.Face, s item.Stack) *entity.Entity
-	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// PlayerNear is true for anybody in the level who is no spectator when the distance is below 0. With draws those do not count because of whom
+	// a plugin wants no mobs.
+	PlayerNear(l *tick.Level, at geom.Vec3, distance float64, draws bool) bool
 	// PlayerAround is PlayerNear for players at any height.
 	PlayerAround(l *tick.Level, x, z, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
@@ -228,8 +231,9 @@ type Wildlife interface {
 	// AngerBees turns the bees around a hive against the players near it.
 	AngerBees(l *tick.Level, at geom.BlockPos)
 	HearNote(l *tick.Level, at geom.BlockPos)
-	// HearMusic comes every second from a jukebox that plays.
+	// HearMusic comes every second from a jukebox that plays, HearSong when a song begins.
 	HearMusic(l *tick.Level, at geom.BlockPos)
+	HearSong(l *tick.Level, at geom.BlockPos)
 	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
 	LandArrives(l *tick.Level, c *world.Column)
 	WorldSeed(l *tick.Level) int64

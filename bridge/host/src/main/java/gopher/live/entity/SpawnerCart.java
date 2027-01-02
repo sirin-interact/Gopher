@@ -4,8 +4,9 @@ import java.util.Map;
 
 /** The numbers of a spawner in a minecart. What the file does not say is as in every new spawner. */
 public final class SpawnerCart {
+    private static final String RANGE = "RequiredPlayerRange";
     private static final Map<String, Integer> USUAL = Map.of("Delay", 20, "MinSpawnDelay", 200, "MaxSpawnDelay", 800,
-            "SpawnCount", 4, "MaxNearbyEntities", 6, "RequiredPlayerRange", 16, "SpawnRange", 4);
+            "SpawnCount", 4, "MaxNearbyEntities", 6, RANGE, 16, "SpawnRange", 4);
 
     private SpawnerCart() {}
 
@@ -14,7 +15,7 @@ public final class SpawnerCart {
     }
 
     private static void number(HostEntity self, String name, int value) {
-        if (value < 0 && !name.equals("Delay")) {
+        if (value < 0 && !name.equals("Delay") && !name.equals(RANGE)) {
             throw new IllegalArgumentException(name + " cannot be " + value);
         }
         self.field(name, (short) value);
@@ -61,11 +62,11 @@ public final class SpawnerCart {
     }
 
     public static int getRequiredPlayerRange(HostEntity self) {
-        return number(self, "RequiredPlayerRange");
+        return number(self, RANGE);
     }
 
     public static void setRequiredPlayerRange(HostEntity self, int blocks) {
-        number(self, "RequiredPlayerRange", blocks);
+        number(self, RANGE, blocks);
     }
 
     public static int getSpawnRange(HostEntity self) {
