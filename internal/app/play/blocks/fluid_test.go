@@ -239,9 +239,18 @@ func TestFinish(t *testing.T) {
 	s.raw(p3(5, 1, 5), "oak_fence")
 	s.raw(p3(6, 1, 5), "oak_fence")
 	s.raw(p3(8, 5, 8), "torch")
+	s.fill(p3(3, 1, -5), p3(5, 4, -3), "stone")
+	s.raw(p3(4, 1, -4), "magma_block")
+	for y := range int32(3) {
+		s.raw(p3(4, 2+y, -4), "water")
+	}
 	s.run(20)
 	s.expect(p3(0, 1, 0), "air")
-	s.b.Finish(s.l.Level, []pos{p3(-1, 2, 0), p3(5, 1, 5), p3(6, 1, 5), p3(8, 5, 8)})
+	s.expect(p3(4, 2, -4), "water[level=0]")
+	s.b.Finish(s.l.Level, []pos{p3(-1, 2, 0), p3(5, 1, 5), p3(6, 1, 5), p3(8, 5, 8), p3(4, 2, -4)})
+	for y := range int32(3) { // the whole column at once
+		s.expect(p3(4, 2+y, -4), "bubble_column[drag=true]")
+	}
 	s.run(20)
 	s.expect(p3(-1, 2, 0), "water[level=0]")
 	s.expect(p3(0, 1, 0), "water")
