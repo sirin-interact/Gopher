@@ -28,11 +28,24 @@ type Command struct {
 	Heap    string
 	vm.Options
 	Main    string
-	Jar     bool
+	mode    uint64
 	Args    []string
 	Version bool
 	Trace   bool
 	Stack   int64
+}
+
+// What Main is, in the numbers of the launcher of the library.
+const (
+	modeClass = iota + 1
+	modeJar
+	modeModule // module/class
+	modeSource // the same, and the first argument is a file to compile
+)
+
+func isFile(name string) bool {
+	s, err := os.Stat(name)
+	return err == nil && s.Mode().IsRegular()
 }
 
 // Parse reads the arguments of java. Options that only tune HotSpot are accepted and have no effect.
@@ -52,7 +65,9 @@ func Parse(args []string) (*Command, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !strings.HasPrefix(a, "-") || a == "-" {
-			c.Main, c.Args = a, args[i+1:]
+			if c.Main, c.Args = a, args[i+1:]; strings.HasSuffix(a, ".java") && isFile(a) {
+				c.mode, c.Main, c.Args = modeSource, "jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher", args[i:]
+			}
 			break
 		}
 		name, value, has := strings.Cut(a, "=")
@@ -75,7 +90,13 @@ func Parse(args []string) (*Command, error) {
 			if v, err = next(); err != nil {
 				return nil, err
 			}
-			c.ClassPath, c.Main, c.Jar, c.Args = v, v, true, args[i+1:]
+			c.ClassPath, c.Main, c.mode, c.Args = v, v, modeJar, args[i+1:]
+			i = len(args)
+		case a == "-m" || name == "--module":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			c.Main, c.mode, c.Args = v, modeModule, args[i+1:]
 			i = len(args)
 		case name == "--add-opens", name == "--add-exports", name == "--add-reads":
 			if v, err = next(); err != nil {
@@ -97,8 +118,18 @@ func Parse(args []string) (*Command, error) {
 				return nil, err
 			}
 			property("sun.misc.unsafe.memory.access", v)
-		case name == "--module-path" || a == "-p" || name == "--module" || a == "-m" || name == "--upgrade-module-path" || name == "--limit-modules":
-			return nil, fmt.Errorf("%s is not supported", name)
+		case a == "-p" || name == "--module-path" || name == "--upgrade-module-path" || name == "--limit-modules":
+			if v, err = next(); err != nil {
+				return nil, err
+			}
+			k := "jdk.module.path"
+			switch name {
+			case "--upgrade-module-path":
+				k = "jdk.module.upgrade.path"
+			case "--limit-modules":
+				k = "jdk.module.limitmods"
+			}
+			property(k, v)
 		case a == "--enable-preview":
 			property("jdk.internal.preview", "true")
 		case a == "-version" || a == "--version":
@@ -151,7 +182,12 @@ func Parse(args []string) (*Command, error) {
 			return nil, fmt.Errorf("unrecognized option: %s", a)
 		}
 	}
-	if c.ClassPath == "" {
+	if c.mode == modeModule || c.mode == modeSource {
+		main, class, ok := strings.Cut(c.Main, "/")
+		if property("jdk.module.main", main); ok {
+			property("jdk.module.main.class", strings.ReplaceAll(class, ".", "/"))
+		}
+	} else if c.ClassPath == "" {
 		c.ClassPath = "."
 	}
 	return c, nil
@@ -185,7 +221,7 @@ func expand(args []string, depth int) ([]string, error) {
 }
 
 func takesValue(a string) bool {
-	return a == "-cp" || a == "-classpath" || a == "-jar" || strings.HasPrefix(a, "--") && !strings.Contains(a, "=")
+	return a == "-cp" || a == "-classpath" || a == "-jar" || a == "-m" || a == "-p" || strings.HasPrefix(a, "--") && !strings.Contains(a, "=")
 }
 
 // fields splits a line at spaces outside of quotes.
@@ -398,11 +434,7 @@ func (c *Command) main(m *vm.VM) int {
 	if helper == nil {
 		return c.uncaught(t)
 	}
-	mode := uint64(1)
-	if c.Jar {
-		mode = 2
-	}
-	k := vm.Ref(t.Call(helper, "checkAndLoadMain", "(ZILjava/lang/String;)Ljava/lang/Class;", 1, mode, uint64(t.NewString(c.Main))))
+	k := vm.Ref(t.Call(helper, "checkAndLoadMain", "(ZILjava/lang/String;)Ljava/lang/Class;", 1, max(c.mode, modeClass), uint64(t.NewString(c.Main))))
 	if t.Exception() != 0 {
 		return c.uncaught(t)
 	}
@@ -472,9 +504,11 @@ func Boot(m *vm.VM) error {
 	if err := native.SetConstants(t); err != nil {
 		return err
 	}
-	// The library expects that the VM has initialised this one before.
-	if f := t.LoadClass(m.Boot, "java/lang/ref/Finalizer"); f == nil || !t.Init(f) {
-		return step("Finalizer")
+	// The library expects that the VM has initialised these before.
+	for _, n := range []string{"java/lang/Module", "java/lang/reflect/Method", "java/lang/ref/Finalizer"} {
+		if c := t.LoadClass(m.Boot, n); c == nil || !t.Init(c) {
+			return step(n)
+		}
 	}
 	system := t.LoadClass(m.Boot, "java/lang/System")
 	if system == nil {
