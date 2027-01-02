@@ -181,6 +181,45 @@ func TestMoreInTheWay(t *testing.T) {
 	}
 }
 
+func TestBlocksOnTheirWayAreInTheWay(t *testing.T) {
+	d := entitytest.New()
+	blocks := entitytest.NewBlocks(d, 2)
+	p := geom.BlockPos{X: 3, Y: 64}
+	blocks.Put(3, 64, 0, "moving_piston")
+	space := entity.NewShapes(d).Space(blocks)
+	from, to := geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, geom.Vec3{X: 6.5, Y: 64.5, Z: 0.5}
+	check := func(what string, x float64, clear, solid bool) {
+		t.Helper()
+		body := entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Size: entity.Size{Width: 1, Height: 1}, Vel: geom.Vec3{X: 6}}
+		if _, ok := space.Move(&body, &entity.Traits{Drag: 1}); !ok || math.Abs(body.Pos.X-x) > 1e-6 {
+			t.Errorf("%s stops it at %v, want %v", what, body.Pos.X, x)
+		}
+		if got := space.Clear(from, to); got != clear {
+			t.Errorf("%s: a free view: %v", what, got)
+		}
+		if got := space.Solid(p); got != solid {
+			t.Errorf("%s: solid: %v", what, got)
+		}
+	}
+	if _, ok := space.Slide(entity.Size{Width: 1, Height: 1}.At(geom.Vec3{X: 0.5, Y: 64, Z: 0.5}), geom.Vec3{X: 6}, 0, false, entity.Stance{}); ok {
+		t.Error("something gets through what nobody knows the place of")
+	}
+	off := -0.5
+	space.Beings = entity.NewIndex("minecraft:overworld")
+	space.Beings.Moving = func(dst []geom.AABB, at geom.BlockPos) []geom.AABB {
+		if at != p {
+			t.Errorf("asked for %v", at)
+		}
+		return append(dst, geom.AABB{Min: geom.Vec3{X: 3 + off, Y: 64}, Max: geom.Vec3{X: 4 + off, Y: 65, Z: 1}})
+	}
+	check("half of the way", 2, false, false)
+	off = 0
+	check("the end of the way", 2.5, false, true)
+	if !space.Drives(p) || space.Drives(geom.BlockPos{X: 4, Y: 64}) {
+		t.Error("nobody knows what is on its way")
+	}
+}
+
 func TestMoveWaitsForChunks(t *testing.T) {
 	d := entitytest.New()
 	b := entitytest.NewBlocks(d, 1)

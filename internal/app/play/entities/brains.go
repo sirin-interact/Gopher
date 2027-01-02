@@ -53,6 +53,7 @@ func (k *species) brained(odds float64, rests bool, sated float64, gap int32) {
 			*g = brainTempted(g.rank, 1.25, sated)
 		case "follow_parent":
 			*g = brainFollows(g.rank, 1.25)
+			k.rejoins = 1.25
 		case "water_avoiding_random_stroll":
 			*g = brainStrolls(g.rank, 1, rests, func(t *thought) bool { return t.m.mind.dice.share() < odds })
 		}
@@ -78,16 +79,35 @@ func (t *thought) brainFrightened() bool {
 	return x.fears > 0
 }
 
-// brainFears makes a being run without a rest for a while from what hurts it.
+// brainFears makes a being run without a rest for a while from what hurts it. Between two runs a child goes back to a grown one.
 func brainFears(rank int8, pace float64) goal {
 	alarmed := (*thought).brainFrightened
 	return goal{name: "panic", rank: rank, uses: walks, begin: func(t *thought) bool {
 		return alarmed(t) && t.bolts(pace)
 	}, stay: func(t *thought) bool { return alarmed(t) || t.walking() }, run: func(t *thought) {
-		if !t.walking() {
+		if !t.walking() && !(t.m.Baby() && t.m.kind.rejoins > 0 && t.joins(t.brainElder(), t.m.kind.rejoins)) {
 			t.bolts(pace)
 		}
 	}, end: halts}
+}
+
+// brainElder finds the closest grown one of its kind.
+func (t *thought) brainElder() *entity.Entity {
+	return t.closest(brainSees, brainSees, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && !m.Baby() })
+}
+
+// joins sends a child to a grown one that is too far away, but not out of sight.
+func (t *thought) joins(o *entity.Entity, pace float64) bool {
+	if o == nil {
+		return false
+	}
+	if far := between(o.Body.Pos, t.b.Pos); far < brainStrays*brainStrays || far > brainSees*brainSees || !t.mayLook() {
+		return false
+	}
+	t.after = o.ID
+	t.walk(o.Body.Pos, pace, brainReach)
+	t.after = 0
+	return t.looked && t.walking()
 }
 
 // brainBreeds brings two of a kind together. The first one that looks around chooses for both.
@@ -159,7 +179,7 @@ func brainFollows(rank int8, pace float64) goal {
 		}
 		if t.brainLook() {
 			x.seen = 0
-			if o := t.closest(brainSees, brainSees, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && !m.Baby() }); o != nil {
+			if o := t.brainElder(); o != nil {
 				x.seen = o.ID
 			}
 		}
@@ -168,16 +188,7 @@ func brainFollows(rank int8, pace float64) goal {
 			return false
 		}
 		o, _ := t.mob(x.seen)
-		if o == nil {
-			return false
-		}
-		if far := between(o.Body.Pos, t.b.Pos); far < brainStrays*brainStrays || far > brainSees*brainSees || !t.mayLook() {
-			return false
-		}
-		t.after = o.ID
-		t.walk(o.Body.Pos, pace, brainReach)
-		t.after = 0
-		return t.looked && t.walking()
+		return t.joins(o, pace)
 	}, stay: walking, end: halts}
 }
 

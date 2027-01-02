@@ -110,7 +110,7 @@ func (t *thought) settleDown() {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
 		m.rest.here, _ = t.w.room.Blocks.Get(blockAt(b.Pos))
-		m.rest.now = !t.w.treads(b)
+		m.rest.now = !t.w.treads(b) && !t.w.space.Drives(m.ground.Support)
 	}
 }
 

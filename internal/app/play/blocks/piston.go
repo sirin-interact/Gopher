@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -505,47 +506,179 @@ func (l *level) finishMoving(p pos) {
 	l.tell(p, l.b.table.Block(s), p)
 }
 
+// longArm is the progress up to which the arm of a head that comes back reaches into the piston.
+const longArm = 0.25
+
+// wallsOf returns the boxes of a block on its way, as if it stood at the end of it. Of a piston that retracts that is the head.
+func (l *level) wallsOf(m *movingData) []geom.AABB {
+	if m.source && !m.extending {
+		head := l.b.table.Turn(l.b.known.pistonHead, m.facing)
+		if m.progress > longArm {
+			head = l.b.table.With(head, block.Short, 1)
+		}
+		return l.b.table.Walls(head)
+	}
+	return l.b.table.Walls(m.state)
+}
+
+// behind returns a box of a block that is on its way to p, where that is now.
+func (m *movingData) behind(b geom.AABB, p pos) geom.AABB {
+	way, left := block.Toward(m.way()), m.progress-1
+	return block.Shift(block.Placed(b, p), way.X*left, way.Y*left, way.Z*left)
+}
+
+// appendMoving adds what the block on its way to p puts in the way. Who is pushed goes through all blocks that are on the same way.
+func (l *level) appendMoving(dst []geom.AABB, p pos) []geom.AABB {
+	m := l.movingAt(p)
+	if m == nil {
+		return dst
+	}
+	if m.source && !m.extending {
+		for _, b := range l.b.table.Walls(l.b.table.Put(m.state, block.Extended, true)) {
+			dst = append(dst, block.Placed(b, p))
+		}
+	}
+	if m == l.mover || l.mover != nil && m.way() == l.haul && m.progress < 1 {
+		return dst
+	}
+	for _, b := range l.wallsOf(m) {
+		dst = append(dst, m.behind(b, p))
+	}
+	return dst
+}
+
+// sweep returns the room that a box goes through on the next part of its way.
+func sweep(b geom.AABB, way face, step float64) geom.AABB {
+	switch way {
+	case geom.Down:
+		b.Min.Y, b.Max.Y = b.Min.Y-step, b.Min.Y
+	case geom.Up:
+		b.Min.Y, b.Max.Y = b.Max.Y, b.Max.Y+step
+	case geom.North:
+		b.Min.Z, b.Max.Z = b.Min.Z-step, b.Min.Z
+	case geom.South:
+		b.Min.Z, b.Max.Z = b.Max.Z, b.Max.Z+step
+	case geom.West:
+		b.Min.X, b.Max.X = b.Min.X-step, b.Min.X
+	case geom.East:
+		b.Min.X, b.Max.X = b.Max.X, b.Max.X+step
+	}
+	return b
+}
+
+// wayOut returns how far a box has to go to get out of a room at the far end.
+func wayOut(room, b geom.AABB, way face) float64 {
+	return [6]float64{
+		geom.Down: b.Max.Y - room.Min.Y, geom.Up: room.Max.Y - b.Min.Y, geom.North: b.Max.Z - room.Min.Z,
+		geom.South: room.Max.Z - b.Min.Z, geom.West: b.Max.X - room.Min.X, geom.East: room.Max.X - b.Min.X,
+	}[way]
+}
+
+// shoved is somebody in the way of a moving block, and how far he has to go.
+type shoved struct {
+	who being
+	far float64
+}
+
+const (
+	shoveMargin = 0.01 // blocks that a piston pushes farther than it gets
+	mostShoved  = 0.51 // blocks that all pistons together push somebody along an axis in a tick
+	rounding    = 1e-6
+)
+
 // carry moves the beings in the way of a moving block, and those that stick to it.
 func (l *level) carry(p pos, m *movingData, next float64) {
-	t := l.b.table
-	step := next - m.progress
-	shape := t.Walls(m.state)
-	if m.source && !m.extending {
-		shape = t.Walls(t.With(t.Turn(l.b.known.pistonHead, m.facing), block.Short, 1))
-	}
-	if len(shape) == 0 {
-		return
-	}
-	way := block.Toward(m.way())
-	// The block starts one place behind.
-	off := m.progress - 1
-	launch := l.b.is(m.state, l.b.known.slime)
-	var hit []being
-	for _, b := range shape {
-		at := block.Shift(block.Placed(b, p), way.X*off, way.Y*off, way.Z*off)
-		at = block.Stretch(at, way.X*step, way.Y*step, way.Z*step)
-		l.Ents.InBox(at, func(e being) bool {
-			if !slices.Contains(hit, e) {
-				hit = append(hit, e)
+	step, way, launch := next-m.progress, m.way(), l.b.is(m.state, l.b.known.slime)
+	var hit []shoved
+	for _, b := range l.wallsOf(m) {
+		room, before := sweep(m.behind(b, p), way, step), hit
+		l.Ents.InBox(room, func(e being) bool {
+			far := min(wayOut(room, e.Body.Box(), way), step) + shoveMargin
+			if i := slices.IndexFunc(before, func(h shoved) bool { return h.who == e }); i < 0 {
+				hit = append(hit, shoved{e, far})
+			} else {
+				hit[i].far = max(hit[i].far, far)
 			}
 			return true
 		})
 	}
-	const extra = 0.01
-	for _, e := range hit {
-		if launch {
-			l.fling(e, m.way())
+	l.mover = m
+	defer func() { l.mover = nil }()
+	for _, h := range hit {
+		if !l.has(h.who) {
+			continue
 		}
-		d := step + extra
-		l.shove(e, geom.Vec3{X: way.X * d, Y: way.Y * d, Z: way.Z * d})
+		if launch {
+			l.fling(h.who, way)
+		}
+		was := wayOut(block.Placed(block.Cube, p), h.who.Body.Box(), m.facing)
+		if l.haulBy(h.who, way, h.far); m.source && !m.extending {
+			l.throwOut(p, m, h.who, was)
+		}
 	}
-	if l.b.is(m.state, l.b.known.honey) && block.Horizontal(m.way()) {
-		top := geom.AABB{Min: geom.Vec3{Y: 0.9375}, Max: geom.Vec3{X: 1, Y: 1.5, Z: 1}}
-		at := block.Shift(block.Placed(top, p), way.X*off, 0, way.Z*off)
-		l.visit(at, func(e being) bool { return e.Body.OnGround && !slices.Contains(hit, e) }, func(e being) {
-			l.shove(e, geom.Vec3{X: way.X * step, Z: way.Z * step})
-		})
+	if l.b.is(m.state, l.b.known.honey) && block.Horizontal(way) {
+		top := m.behind(geom.AABB{Min: geom.Vec3{Y: 0.9375}, Max: geom.Vec3{X: 1, Y: 1.5, Z: 1}}, p)
+		pushed := func(e being) bool { return slices.ContainsFunc(hit, func(h shoved) bool { return h.who == e }) }
+		l.visit(top, func(e being) bool { return e.Body.OnGround && !pushed(e) }, func(e being) { l.haulBy(e, way, step) })
 	}
+}
+
+// haulBy pushes somebody, but not farther than all pistons together may in a tick. He keeps his speed unless he hits something.
+func (l *level) haulBy(e being, way face, far float64) {
+	if l.hauled == nil {
+		l.hauled = map[entity.ID]geom.Vec3{}
+	}
+	if now := l.world.Time; l.hauledAt != now {
+		clear(l.hauled)
+		l.hauledAt = now
+	}
+	done, to := l.hauled[e.ID], block.Toward(way)
+	part := func(done, by float64) float64 { return min(max(done+by, -mostShoved), mostShoved) - done }
+	by := geom.Vec3{X: part(done.X, to.X*far), Y: part(done.Y, to.Y*far), Z: part(done.Z, to.Z*far)}
+	if by == (geom.Vec3{}) {
+		return
+	}
+	l.hauled[e.ID] = done.Plus(by)
+	l.haul = way
+	c, ok := l.shove(e, by)
+	if !ok {
+		return
+	}
+	v := e.Body.Vel
+	if c.X {
+		v.X = 0
+	}
+	if c.Y {
+		v.Y = 0
+	}
+	if c.Z {
+		v.Z = 0
+	}
+	l.setSpeed(e, v)
+	if e.Type != l.b.known.player { // whose client knows that
+		e.Body.OnGround = c.Y && by.Y < 0
+		e.Next.OnGround = e.Body.OnGround
+	}
+}
+
+// throwOut pushes somebody out of a piston that retracts, after its head has pushed him in. was is how deep he was in it before.
+func (l *level) throwOut(p pos, m *movingData, e being, was float64) {
+	room := block.Placed(block.Cube, p)
+	if !l.has(e) || !entity.Overlap(room, e.Body.Box()) {
+		return
+	}
+	far := wayOut(room, e.Body.Box(), m.facing)
+	switch was -= rounding; { // all measured
+	case was <= 0.25:
+		far += 2 * shoveMargin
+	case was <= 0.5:
+		far += shoveMargin
+	case was <= 0.75:
+		far = max(far-0.25+shoveMargin, mostShoved)
+	default:
+		return
+	}
+	l.haulBy(e, m.facing, far)
 }
 
 // Save implements the saved form of a moving block.

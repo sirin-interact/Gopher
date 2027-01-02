@@ -237,7 +237,7 @@ func TestIronGolemAnger(t *testing.T) {
 				equal(t, "hunts the wolf", TargetOf(e), wolf.ID)
 				continue
 			}
-			if x.Until < now+ironGolemRage || x.Until > now+ironGolemRage+ironGolemRageMore {
+			if x.Until < now+rage || x.Until > now+rage+rageMore {
 				t.Errorf("angry until %d", x.Until)
 			}
 			saved := b.again(e)
@@ -378,7 +378,7 @@ func TestIronGolemsStayAngry(t *testing.T) {
 	now += 1000
 	b.pass(1)
 	equal(t, "at whom", x.At, husk.UUID)
-	if x.Until < now+ironGolemRage || x.Until > now+ironGolemRage+ironGolemRageMore {
+	if x.Until < now+rage || x.Until > now+rage+rageMore {
 		t.Errorf("angry until %d at %d", x.Until, now)
 	}
 	b.Kill(husk)
@@ -644,7 +644,7 @@ func TestSnowGolemMelts(t *testing.T) {
 		equal(t, "the heat", heard.first(warm, "the heat", melting), hitNote{manner: Melted})
 		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
 		e, m := b.put("snow_golem", 0.5, 64, 0.5)
-		b.douse(b.rooms[0], e, &Projectile{flight: &flight{}}, []Splash{{Entity: e}}, b.Damage(magic))
+		b.douse(b.rooms[0], e, &Projectile{}, b.Damage(magic), soaks{sore: true})
 		equal(t, "a splash of water hurts", m.Health < 4, true)
 		m.pause = 0
 		b.SetHealth(e, 4)

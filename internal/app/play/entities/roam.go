@@ -71,13 +71,14 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 		if k.wings == nil || b.Size.Width > bulky {
 			m.way = append(m.way, goal)
 			return true
-		} else if t.line(goal) {
+		} else if !k.wings.wary && t.line(goal) {
 			return true
 		}
 		m.way = m.way[:0]
 	}
 	who, f, limit := t.walker(), t.w.paths, t.sight()
 	who.Free, who.Slants, who.Dives, who.Surfaces = true, k.wings != nil, k.slack, k.airy
+	who.Brushes = k.wings != nil && k.wings.wary
 	if k.roams != flies {
 		who.Costs = &path.Wet
 	}

@@ -102,6 +102,10 @@ func (s *Space) solids(state registry.State, p geom.BlockPos) []geom.AABB {
 		at = at.Plus(block.OffsetAt(s.shapes.data.BlockOf(state), p))
 	}
 	s.spare = s.spare[:0]
+	if o.kind == moving {
+		s.spare = s.onTheMove(s.spare, p)
+		return s.spare
+	}
 	for _, b := range s.shapes.data.Shapes[o.shape] {
 		s.spare = append(s.spare, block.Shift(b, at.X, at.Y, at.Z))
 	}
