@@ -347,8 +347,8 @@ func TestCalibratedSensorsChoose(t *testing.T) {
 	})
 }
 
-// gardener is a listener that hears of sculk that grows.
-type gardener struct {
+// sporer is a listener that hears of sculk that grows.
+type sporer struct {
 	Quiet
 	blooms []geom.BlockPos
 	sizes  []int32
@@ -357,7 +357,7 @@ type gardener struct {
 	no     bool
 }
 
-func (g *gardener) Blooming(at Place, n *int32) bool {
+func (g *sporer) Blooming(at Place, n *int32) bool {
 	g.blooms, g.sizes = append(g.blooms, at.Pos), append(g.sizes, *n)
 	if g.takes > 0 {
 		*n = g.takes
@@ -365,7 +365,7 @@ func (g *gardener) Blooming(at Place, n *int32) bool {
 	return !g.no
 }
 
-func (g *gardener) Becoming(_ Place, _ state, why Reason, from pos) bool {
+func (g *sporer) Becoming(_ Place, _ state, why Reason, from pos) bool {
 	if why == Spreads {
 		g.from[from] = true
 	}
@@ -375,7 +375,7 @@ func (g *gardener) Becoming(_ Place, _ state, why Reason, from pos) bool {
 // Measured on Paper: each charge is asked for by itself, at the place where it begins, and what spreads comes from the catalyst.
 func TestPluginsHearWhereSculkGrows(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		g := &gardener{from: map[pos]bool{}}
+		g := &sporer{from: map[pos]bool{}}
 		s, at, to := sculkScene(t, d), p3(0, 1, 0), p3(3, 1, 0)
 		s.b.env.Listener = g
 		s.put(at, "sculk_catalyst")

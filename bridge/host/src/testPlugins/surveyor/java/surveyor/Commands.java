@@ -23,13 +23,17 @@ final class Commands extends Part {
         String before = about((CommandBlockHolder) block.getState());
         ((CommandBlock) copy).update();
         say("command block", fresh, before, about((CommandBlockHolder) block.getState(false)));
+        copy.setCommand("say hi");
+        say("another command", copy.getCommand(), copy.getSuccessCount());
         CommandMinecart cart = world.spawn(block.getLocation().add(0.5, 1, 0.5), CommandMinecart.class);
         fresh = about(cart);
         cart.lastOutput(Component.text("fine"));
         cart.setSuccessCount(3);
         say("command minecart", fresh, about(cart));
         cart.lastOutput(null);
-        say("no output", about(cart));
+        cart.setCommand("say hi");
+        cart.setName("Ann");
+        say("no output", about(cart), cart.getCommand(), cart.getName());
         cart.remove();
     }
 }
