@@ -954,8 +954,8 @@ func TestFliersFollowOnALead(t *testing.T) {
 	b.until("it is with the player", 200, func() bool { return flat(e, p.Entity) < 2.5 })
 	pig := b.turnInto(e, m, b.Types.ID("minecraft:pig"), Turned)
 	b.pass(2)
-	equal(t, "holder afterwards", b.HolderOf(pig) == nil, true)
-	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(1))
+	equal(t, "holder afterwards", b.HolderOf(pig), p.Entity)
+	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(0))
 }
 
 func TestTradersWithoutAJob(t *testing.T) {

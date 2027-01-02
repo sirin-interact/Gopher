@@ -151,7 +151,7 @@ func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 				s.freeKnot(r, t.holder)
 			}
 		default:
-			s.untie(r, e, s.rule(r.Level, "minecraft:entity_drops"))
+			s.untie(r, e, !t.lost)
 		}
 	}
 	if p, ok := e.Logic.(*Player); ok {

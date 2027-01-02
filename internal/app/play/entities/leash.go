@@ -25,6 +25,8 @@ type lead struct {
 	waits     int32          // ticks that it has been looked for
 	spin      float64        // degrees that it turns the being in this tick
 	taut      bool           // whether it pulls
+	lost      bool           // whether it leaves no item when its being goes
+	saved     any            // its saved form between two beings
 }
 
 // Knot is the logic of a knot on a fence. It goes with its last lead, but one that never had a lead stays.
@@ -44,6 +46,7 @@ const (
 	ByShears   Untying = "SHEAR"
 	ByRiding   Untying = "UNKNOWN" // the API has no word for it
 	ByRocket   Untying = "FIREWORK"
+	LedGone    Untying = "LEASHED_GONE" // nobody can keep the lead on then
 )
 
 const (
@@ -84,6 +87,12 @@ func (s *Entities) canLead(kind registry.ID) bool {
 
 func (r *room) leadOf(e *entity.Entity) *lead { return r.leads[e.ID] }
 
+// mayBeTied reports whether an entity can hang on a lead, which for most beings a player cannot bring about.
+func (s *Entities) mayBeTied(e *entity.Entity) bool {
+	_, ok := e.Logic.(*Mob)
+	return ok || s.canLead(e.Type)
+}
+
 // by returns who holds a lead, in whatever level, or nil.
 func (t *lead) by() *entity.Entity { return cmp.Or(t.holder, t.away) }
 
@@ -107,7 +116,7 @@ func (s *Entities) HolderOf(e *entity.Entity) *entity.Entity {
 
 // remindLead looks for the lead in the saved form of an entity that enters a level.
 func (s *Entities) remindLead(r *room, e *entity.Entity) {
-	if _, ok := e.Extra.Get(savedLead); ok && s.canLead(e.Type) {
+	if _, ok := e.Extra.Get(savedLead); ok && s.mayBeTied(e) {
 		r.addLead(&lead{e: e})
 	}
 }
@@ -128,7 +137,7 @@ func (r *room) cutLead(e *entity.Entity) {
 // Lead ties an entity to a holder, for which it gets off what it rides. Nil unties it. It returns false when that cannot be.
 func (s *Entities) Lead(e, holder *entity.Entity) bool {
 	r := s.roomOf(e)
-	if r == nil || !s.in(r, e) || r.ents.ByID(e.ID) != e || !s.canLead(e.Type) {
+	if r == nil || !s.in(r, e) || r.ents.ByID(e.ID) != e || !s.mayBeTied(e) {
 		return false
 	}
 	if holder == nil {
@@ -182,6 +191,39 @@ func (s *Entities) untie(r *room, e *entity.Entity, drops bool) {
 	}
 	if st := s.one("minecraft:lead"); drops && st.Count > 0 {
 		s.shed(e, r.Level, e.Body.Pos, s.hopping(), st)
+	}
+}
+
+// leavesLead asks whether the lead of an entity that is gone leaves an item.
+func (s *Entities) leavesLead(r *room, t *lead) {
+	drops := LivingOf(t.e) == nil || s.rule(r.Level, "minecraft:entity_drops")
+	s.env.Listener.Untying(t.e, nil, LedGone, false, &drops)
+	t.lost = !drops
+}
+
+// takeLead takes the lead off a being that becomes another one, which gets it from giveLead.
+func (r *room) takeLead(e *entity.Entity) *lead {
+	t := r.leadOf(e)
+	if t != nil {
+		r.cutLead(e)
+		v, _ := e.Extra.Get(savedLead)
+		e.Extra.Delete(savedLead)
+		t.saved = v
+	}
+	return t
+}
+
+func (s *Entities) giveLead(r *room, t *lead, to *entity.Entity) {
+	if t == nil {
+		return
+	}
+	t.e = to
+	if to.Extra == nil {
+		to.Extra = nbt.NewCompound()
+	}
+	to.Extra.Put(savedLead, t.saved)
+	if r.addLead(t); !s.in(r, to) {
+		s.untie(r, to, s.rule(r.Level, "minecraft:entity_drops"))
 	}
 }
 
@@ -257,6 +299,12 @@ func (s *Entities) tug(r *room, t *lead) {
 			r.cutLead(e) // it comes back with its chunk
 		} else {
 			s.untie(r, e, drops)
+		}
+		return
+	}
+	if l := LivingOf(e); l != nil && l.Dead() {
+		if s.leavesLead(r, t); r.leads[e.ID] == t {
+			s.untie(r, e, !t.lost)
 		}
 		return
 	}
