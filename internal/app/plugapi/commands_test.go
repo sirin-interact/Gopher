@@ -92,6 +92,51 @@ func TestCommandTree(t *testing.T) {
 	}
 }
 
+// Plugins may hide commands, give them other arguments and add some to those of the core.
+func TestChangedCommands(t *testing.T) {
+	r := newRig(t)
+	marked := func(mark uint8, n Node) Node { n.Flags |= mark; return n }
+	r.host.tree = func(int32) []Node {
+		return []Node{
+			{Kind: 0, Children: []int32{1, 2, 3, 4, 5, 6, 7}, Redirect: -1},
+			marked(nodeAsItIs, literal("time", 8)), marked(nodeHidden, literal("minecraft:time")),
+			marked(nodeOnTop, literal("random", 8)), marked(nodeHidden, literal("minecraft:random")),
+			marked(nodeOnTop, literal("gamemode", 9)), literal("minecraft:gamemode", 8), marked(nodeAsItIs, literal("map", 8)),
+			literal("tea"), {Kind: 2, Name: "gamemode", Redirect: -1, Parser: "minecraft:word"},
+		}
+	}
+	tree := last[*out.Commands](r.join("Steve"))
+	below := func(name string) (list []string) {
+		n, ok := child(tree, 0, name)
+		if !ok {
+			return []string{"is not there"}
+		}
+		for _, i := range n.Children {
+			list = append(list, tree.Nodes[i].Name+" "+string(tree.Nodes[i].Parser.Type))
+		}
+		return list
+	}
+	for name, want := range map[string][]string{
+		"time": {"tea "}, "minecraft:time": {"is not there"}, "minecraft:random": {"is not there"}, "map": {"tea "},
+		"gamemode": {"gamemode minecraft:word"}, "minecraft:gamemode": {"gamemode minecraft:gamemode"},
+		"random": {"reset ", "roll ", "tea ", "value "},
+	} {
+		got := below(name)
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Errorf("below %s are %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestWidenAlias(t *testing.T) {
+	tree := &out.Commands{Nodes: []out.CommandNode{{Children: []int32{1, 2}, Redirect: -1}, {Name: "msg", Children: []int32{3}, Redirect: -1},
+		{Name: "tell", Redirect: 1}, {Name: "targets", Redirect: -1}, {Name: "nobody", Redirect: -1}}}
+	widen(tree, 2, []int32{4})
+	if n := tree.Nodes[2]; n.Redirect != -1 || !slices.Equal(n.Children, []int32{3, 4}) || !slices.Equal(tree.Nodes[1].Children, []int32{3}) {
+		t.Errorf("the alias is %+v and its command %+v", n, tree.Nodes[1])
+	}
+}
+
 func TestDispatch(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
