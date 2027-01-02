@@ -105,7 +105,7 @@ func TestEntityData(t *testing.T) {
 		t.Error(err)
 	}
 	equal(t, "speed of two numbers", cow.Body.Vel, geom.Vec3{})
-	g.did(t, "teleport 1 relative 0", "teleport 1 relative 0", "teleport 1 relative 0", "teleport 1 relative 0")
+	g.did(t, "look 1 0 0", "teleport 1 relative 0", "teleport 1 relative 0", "teleport 1 relative 0")
 
 	cow.Tags = []string{"cow", "zeta", "alpha", "m1"}
 	has(t, h, `{Tags:["zeta","m1","alpha","cow"]}`)

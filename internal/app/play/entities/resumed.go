@@ -82,6 +82,7 @@ func (x *Cart) resumes(was *Cart) {
 func (x *Boat) resumes(was *Boat) {
 	x.Hull.resumes(&was.Hull)
 	x.reins, x.place, x.storm, x.sunken, x.alight = was.reins, was.place, was.storm, was.sunken, was.alight
+	x.shifted, x.left = was.shifted, was.left
 }
 
 func (h *Hanging) resumes(was *Hanging) { h.wait, h.fall = was.wait, was.fall }
