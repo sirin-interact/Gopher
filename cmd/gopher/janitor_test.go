@@ -37,6 +37,23 @@ func withComeback(t *testing.T, dir string) (script string, came func() bool) {
 	}
 }
 
+// Under a service manager or in a container the server restarts in place.
+func (r *running) wantComeback(came func() bool) {
+	r.Helper()
+	r.says("Everything is saved")
+	if proc.TakesAllAlong() {
+		r.says("it would end together with this service or container")
+		r.expect(ready, startLimit)
+		r.command("stop")
+		r.wantEnd(exitOK)
+		return
+	}
+	r.wantEnd(exitOK)
+	if !came() {
+		r.Error("the server does not come back")
+	}
+}
+
 func testJanitor(t *testing.T, k *kit) {
 	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "janitor.jar")
 	if _, err := os.Stat(jar); hostProgram() == "" || err != nil {
@@ -70,17 +87,7 @@ func testJanitor(t *testing.T, k *kit) {
 	defer log.Close()
 	r.command("janitor switches")
 	r.command("janitor restart")
-	r.says("Everything is saved")
-	inPlace := proc.TakesAllAlong()
-	if inPlace {
-		r.says("it would end together with this service or container")
-		r.expect(ready, startLimit)
-		r.command("stop")
-	}
-	r.wantEnd(exitOK)
-	if !inPlace && !came() {
-		t.Error("the server does not come back")
-	}
+	r.wantComeback(came)
 	properties, err := os.ReadFile(filepath.Join(dir, "server.properties"))
 	if err != nil {
 		t.Fatal(err)

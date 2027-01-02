@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -95,19 +94,11 @@ func TestSettingsOfPlayers(t *testing.T) { oldestAndNewest(t, testSettingsOfPlay
 
 func testSettingsOfPlayers(t *testing.T, k *kit) {
 	dir := k.folder(t, "text-filtering-version=1\nspawn-protection=5\nplayer-idle-timeout=1\nhide-online-players=true\nmax-world-size=40\ngamemode=creative\nenable-query=true\n")
-	script, mark := "again.sh", filepath.Join(dir, "again")
-	content := "#!/bin/sh\necho again > again\n"
-	if runtime.GOOS == "windows" {
-		script, content = "again.bat", "@echo again> \""+mark+"\"\r\n@exit\r\n"
-	}
-	for name, text := range map[string]string{
-		script: content,
-		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
-			"world-settings:\n  default:\n    item-despawn-rate: 100\n",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	script, came := withComeback(t, dir)
+	settings := "settings:\n  restart-script: " + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
+		"world-settings:\n  default:\n    item-despawn-rate: 100\n"
+	if err := os.WriteFile(filepath.Join(dir, "spigot.yml"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	r := k.start(t, dir)
 	if want := "These changed settings have no effect in Gopher: text-filtering-version in server.properties\n"; !strings.Contains(r.output(), want) {
@@ -188,15 +179,7 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 	}
 	r.command("restart")
 	r.expelled(bob, patience, "Back in a minute")
-	r.wantEnd(0)
-	for end := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
-		if _, err := os.Stat(mark); err == nil {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the script for a restart does not run")
-		}
-	}
+	r.wantComeback(came)
 }
 
 // TestMessagesWithPlugins: plugins refuse and miss commands before the server does, and have to use the same words.
