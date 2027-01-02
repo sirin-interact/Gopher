@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -43,8 +44,9 @@ type land struct {
 	timed      bool         // false where time stands still
 	clocks     []worldClock // by registry id, or the time of day alone
 
-	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
-	asked                    bool // whether a plugin does, with refusal as the answer when it cannot
+	byPlugin, named, layered bool                       // a plugin makes the chunks, because the settings say so, and changes those of generator
+	parts                    atomic.Pointer[port.Parts] // that the game makes for the plugin, nil until the plugin has said so
+	asked                    bool                       // whether a plugin does, with refusal as the answer when it cannot
 	refusal                  error
 
 	structures, bonusChest bool // as its settings say

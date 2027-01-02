@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -152,6 +153,10 @@ func (h *Helper) describe(w World) (*opened, error) {
 	if structures, ok := settings.Get("generate_structures"); ok {
 		settings.Put("generate_features", structures) // its name up to 1.21.11
 	}
+	begun := settings
+	if w.Without&port.Structures != 0 {
+		settings = settings.Clone().PutBool("generate_structures", false).PutBool("generate_features", false)
+	}
 	level := nbt.NewCompound()
 	for _, name := range [...]string{"DataPacks", "enabled_features"} {
 		if v, ok := w.Level.Get(name); ok && !(h.o.Plain && name == "DataPacks") {
@@ -183,23 +188,28 @@ func (h *Helper) describe(w World) (*opened, error) {
 		added = func() error { return h.keepAdded(all, own, name, fresh) }
 		root = own
 	}
-	begun := begunChunks(root, from, settings)
+	scratch := begunChunks(root, from, begun)
 	made.tidy = func() error {
 		if err := added(); err != nil {
 			return err
 		}
-		return h.dropOthers(root, begun)
+		return h.dropOthers(root, scratch)
+	}
+	if w.Without&inDatapacks != 0 {
+		tidy, all := made.tidy, packs
+		packs = filepath.Join(root, trimFolder)
+		made.tidy = func() error { return errors.Join(tidy(), h.trimmed(packs, all, w.Without)) }
 	}
 	request := appendCompound(nil, settings)
 	request = appendCompound(request, level)
 	request = appendCompound(request, seeds)
 	request = appendText(request, packs)
-	request = appendText(request, begun)
+	request = appendText(request, scratch)
 	request = binary.BigEndian.AppendUint32(request, uint32(len(folders)))
 	for dimension, folder := range folders {
 		request = appendText(appendText(request, dimension), folder)
 	}
-	made.request, made.begun, made.level = request, root, filepath.Join(begun, gameFolder)
+	made.request, made.begun, made.level = request, root, filepath.Join(scratch, gameFolder)
 	return made, nil
 }
 

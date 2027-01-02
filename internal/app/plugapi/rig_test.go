@@ -663,6 +663,7 @@ func (r *rig) held(p geom.ChunkPos) bool {
 type atlas struct {
 	*rig
 	values map[*tick.Level]*nbt.Compound
+	parts  port.Parts // that somebody has asked for last
 	fail   error
 	haven  *tick.Level
 }
@@ -695,6 +696,8 @@ func (x *atlas) Save(*tick.Level, bool) error {
 	x.ether.saves++
 	return x.fail
 }
+
+func (x *atlas) SetParts(_ *tick.Level, parts port.Parts) { x.parts = parts }
 
 func (x *atlas) Haven() *tick.Level     { return x.haven }
 func (x *atlas) SetHaven(l *tick.Level) { x.haven = l }

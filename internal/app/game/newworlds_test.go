@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -239,6 +240,64 @@ func TestGeneratorsAskForTheSpawn(t *testing.T) {
 		if n := r.log.count("is in the air"); n > 0 || !a.worlds["minecraft:arena"].State.Begun {
 			t.Errorf("%s: %d warnings, and the state is %+v", gen, n, a.worlds["minecraft:arena"].State)
 		}
+	}
+}
+
+// gardener makes land that can do without some of its parts.
+type gardener struct {
+	latecomer
+	made    atomic.Int32
+	without atomic.Uint32
+}
+
+func (g *gardener) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	g.made.Add(1)
+	return g.latecomer.Generate(ctx, d, p)
+}
+
+func (g *gardener) Trim(_ key.Key, without port.Parts) error {
+	g.without.Store(uint32(without))
+	return nil
+}
+
+// TestPluginsChooseThePartsOfTheGame after their world is there, but before its first chunk.
+func TestPluginsChooseThePartsOfTheGame(t *testing.T) {
+	for _, x := range []struct {
+		gen     string
+		parts   any // nil for a plugin that says nothing
+		asked   bool
+		without port.Parts
+	}{
+		{"plugin", nil, false, 0},
+		{"plugin;normal", nil, true, 0},
+		{"plugin;normal", int32(port.Noise | port.Mobs), true, port.AllParts &^ (port.Noise | port.Mobs)},
+		{"plugin;normal", int32(port.AllParts &^ port.Noise), false, 0},
+		{"plugin;" + stoneFloor, int32(port.Noise), false, 0},
+	} {
+		d := newDisk(testData())
+		a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+		g, h := &gardener{latecomer: latecomer{guide{bedrock: stateOf(d.data, "minecraft:stone")}, make(chan struct{})}}, &host{}
+		close(g.gate)
+		r := startWithHost(t, d, h, func(o *Options) { o.Levels, o.Terrain = a, g })
+		h.On(event.KindChunkGenerate, func(event.Event) {})
+		var before int32
+		h.added = func(string) {
+			if before = g.made.Load(); x.parts != nil {
+				if err := h.core.WorldSet(int32(len(r.lands)-1), "parts", x.parts); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		l := r.create(arena(x.gen))
+		r.do(func() {
+			if _, err := h.core.BlockGet(int32(l.Index), geom.BlockPos{X: 1000, Y: 1, Z: 1000}); err != nil {
+				t.Errorf("%s: %v", x.gen, err)
+			}
+		})
+		if asked := g.made.Load() > before; asked != x.asked || port.Parts(g.without.Load()) != x.without {
+			t.Errorf("%s with the parts %v: the game makes land is %v, without %b", x.gen, x.parts, asked, g.without.Load())
+		}
+		r.stop(server.ExitOK)
 	}
 }
 

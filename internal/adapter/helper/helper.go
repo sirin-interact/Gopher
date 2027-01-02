@@ -92,6 +92,8 @@ type World struct {
 	Shallow  func(key.Key) bool   // whether chunks from before 1.18 stay as high as they were, may be nil
 	Changed  func(key.Key) bool   // whether somebody changes what Generate has made for a dimension, may be nil
 
+	Without port.Parts // what its new land does not get
+
 	// Name is empty for the level itself. Any other world has one dimension, which the server calls so, and Kind is its name in Settings.
 	Name, Kind key.Key
 }
@@ -112,6 +114,7 @@ type Helper struct {
 	filling  chan struct{} // holds a value while somebody fills room
 	names    *names
 	twins    twins
+	trims    sync.Mutex                // held while a world is opened again with other parts
 	fixed    *archive                  // to be used in any case
 	flags    func(dir string) []string // more of them for the JVM, which runs in dir
 
@@ -185,12 +188,15 @@ func (h *Helper) Renew(d *registry.Data, packs string) { h.o.Data, h.packs = d, 
 
 // Open lets Generate and Chunk work for a world. Only for the level it waits until everything is ready. For all others the calls that need
 // the world do so, because whoever makes a world may hold up the whole server.
-func (h *Helper) Open(w World) error {
+func (h *Helper) Open(w World) error { return h.open(w, nil) }
+
+// open may put a world in the place of another one.
+func (h *Helper) open(w World, instead *opened) error {
 	made, err := h.describe(w)
 	if err != nil {
 		return fmt.Errorf("open world %s for the helper: %w", w.Dir, err)
 	}
-	before, err := h.register(made)
+	before, err := h.register(made, instead)
 	if err != nil {
 		return err
 	}
@@ -240,18 +246,21 @@ func (h *Helper) Expect() {
 }
 
 // register returns what is closed when the world before this one is ready, nil for the first one.
-func (h *Helper) register(made *opened) (before <-chan struct{}, err error) {
+func (h *Helper) register(made, instead *opened) (before <-chan struct{}, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return nil, ErrClosed
 	}
 	for name := range made.names {
-		if h.places[name] != nil {
+		if now := h.places[name]; now == nil && instead != nil { // somebody has closed it meanwhile
+			return nil, ErrNoWorld
+		} else if now != instead {
 			return nil, fmt.Errorf("the helper has the world %s already", name)
 		}
 	}
 	for name := range made.names {
+		h.drop(name)
 		h.places[name] = made
 	}
 	before, h.last = h.last, made.ready
@@ -262,6 +271,10 @@ func (h *Helper) register(made *opened) (before <-chan struct{}, err error) {
 func (h *Helper) Drop(name key.Key) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.drop(name)
+}
+
+func (h *Helper) drop(name key.Key) {
 	w := h.places[name]
 	if w == nil {
 		return

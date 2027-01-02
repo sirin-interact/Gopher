@@ -1,0 +1,99 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"testing"
+)
+
+func diggerJar(t *testing.T) string {
+	t.Helper()
+	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "digger.jar")
+	if _, err := os.Stat(jar); hostProgram() == "" || err != nil {
+		t.Skip("the test plugins are not built")
+	}
+	return jar
+}
+
+// digs opens a world of which the game makes some parts, and counts what 36 chunks of it hold.
+func (r *running) digs(world, parts string, x, z int) map[string]int {
+	r.Helper()
+	r.command("digger open " + world + " " + parts)
+	r.expect(regexp.MustCompile("opened "+world), landLimit)
+	return r.counts(world, x, z)
+}
+
+func (r *running) counts(world string, x, z int) map[string]int {
+	r.Helper()
+	r.command(fmt.Sprintf("digger look %s %d %d", world, x, z))
+	said := regexp.MustCompile("in " + world + ` are \{(.*)\} done`)
+	r.expect(said, landLimit)
+	all := said.FindAllStringSubmatch(r.output(), -1)
+	found := map[string]int{}
+	for _, one := range regexp.MustCompile(`(\w+)=(\d+)`).FindAllStringSubmatch(all[len(all)-1][1], -1) {
+		found[one[1]], _ = strconv.Atoi(one[2])
+	}
+	r.Logf("%s: %v", world, found)
+	return found
+}
+
+// TestPartsOfTheGame has generators of plugins take the ground of the game without some of what belongs on it.
+func TestPartsOfTheGame(t *testing.T) {
+	jar := diggerJar(t)
+	oneByOne(t, func(t *testing.T, kit *kit) {
+		k := *kit
+		k.args = hostOptions
+		dir := k.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar)
+		bare := []string{"bedrock", "grass_block", "leaves", "coal", "animals", "rails", "structures"}
+		if err := os.WriteFile(filepath.Join(dir, "bukkit.yml"), []byte("worlds:\n  world:\n    generator: Digger:noise\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := k.startLand(t, dir)
+		const x, z = 4, 4
+		r.misses("the level", r.counts("world", x, z), bare[:5]...) // its seed is another one
+		all := r.digs("all", "noise,surface,caves,decorations,mobs,structures", x, z)
+		for _, kind := range bare {
+			if all[kind] == 0 {
+				t.Errorf("there is no %s at all", kind)
+			}
+		}
+		for i, c := range []struct {
+			parts   string
+			missing []string
+		}{
+			{"noise,caves,decorations,mobs,structures", []string{"bedrock", "grass_block"}},
+			{"noise,surface,caves,mobs,structures", []string{"leaves", "coal"}},
+			{"noise,surface,caves,decorations,structures", []string{"animals"}},
+			{"noise,surface,caves,decorations,mobs", []string{"structures", "rails"}},
+			{"chunkwise,noise,surface", []string{"leaves", "coal", "animals", "structures", "rails"}},
+			{"noise", bare},
+		} {
+			found := r.digs(fmt.Sprint("part", i), c.parts, x, z)
+			r.misses(c.parts, found, c.missing...)
+			for _, kind := range bare {
+				if !slices.Contains(c.missing, kind) && found[kind] == 0 && !(kind == "animals" && found["grass_block"] == 0) { // they want grass
+					t.Errorf("with %s there is no %s", c.parts, kind)
+				}
+			}
+		}
+		solid := r.digs("solid", "noise,surface,decorations,mobs,structures", x, z)
+		if solid["rest"] <= all["rest"] {
+			t.Errorf("without caves there are %d blocks, and %d with them", solid["rest"], all["rest"])
+		}
+		r.command("stop")
+		r.wantEnd(exitOK)
+	})
+}
+
+func (r *running) misses(what string, found map[string]int, kinds ...string) {
+	r.Helper()
+	for _, kind := range kinds {
+		if found[kind] > 0 {
+			r.Errorf("%s has %d of %s", what, found[kind], kind)
+		}
+	}
+}
