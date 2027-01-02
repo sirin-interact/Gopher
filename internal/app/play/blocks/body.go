@@ -358,11 +358,8 @@ func (l *level) runFalling(e being, f *Falling) {
 		step = float64(float32(step)) // which decides about a whole block
 	}
 	f.fallen += step
-	if grounded && was > e.Body.Pos.Y { // only once, for it may lie there for some ticks
-		l.noise(noise.HitGround, e.Body.Pos, e, l.get(block.Next(block.At(e.Body.Pos), geom.Down)))
-		if e.Removed != entity.Alive {
-			return
-		}
+	if grounded && !l.thuds(e, was) {
+		return
 	}
 	p := block.At(e.Body.Pos)
 	here := l.get(p)
@@ -550,13 +547,26 @@ func (b *Blocks) showFuse(e being, p *Primed) {
 	}
 }
 
+const quietSand = 779 // first protocol in which falling blocks land under water in silence, as lit TNT does in all
+
+// thuds tells of somebody on the ground that was higher before, and reports whether it is still there then.
+func (l *level) thuds(e being, was float64) bool {
+	if at := block.At(e.Body.Pos); was > e.Body.Pos.Y {
+		if wet := l.b.table.Liquid(l.get(at)) == block.Water; !wet || e.Type == l.b.known.falling && l.b.data.Version.Protocol < quietSand {
+			l.noise(noise.HitGround, e.Body.Pos, e, l.get(block.Next(at, geom.Down)))
+		}
+	}
+	return e.Removed == entity.Alive
+}
+
 func (l *level) runPrimed(e being, p *Primed) {
+	was := e.Body.Pos.Y
 	l.drag(e)
 	grounded, ok := l.move(e, &p.grip)
 	if !ok {
 		return
 	}
-	if p.grip = l.feel(e); e.Removed != entity.Alive || grounded && !l.trodden(e) {
+	if p.grip = l.feel(e); e.Removed != entity.Alive || grounded && (!l.trodden(e) || !l.thuds(e, was)) {
 		return
 	}
 	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
