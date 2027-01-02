@@ -81,6 +81,7 @@ type Player struct {
 	strode      bool             // in this tick
 	coasting    bool             // still moving from a jump or a plugin's push
 	velocityDue bool             // the client has not been told yet
+	late        bool             // that is because of something during the tick
 	restY       float64          // downward speed between turns on the ground
 	sway        sway             // what the server alone knows of its speed
 	touched     touched          // by its spear
@@ -461,7 +462,7 @@ func (p *Player) stepMotion(s *Entities, r *room) {
 func (p *Player) Faced() float32 { return p.facing }
 
 func (s *Entities) tickPlayer(r *room, p *Player) {
-	e := p.Entity
+	e, due := p.Entity, p.velocityDue
 	e.Age++
 	p.recovers()
 	if p.orbPause > 0 {
@@ -491,8 +492,8 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	p.pace, p.went, p.facing = p.went, geom.Vec3{}, e.Body.Rot.Yaw
 	p.rests()
 	p.swung++
-	if p.velocityDue {
-		p.sendVelocity(s, r)
+	if p.velocityDue && (due || e.Body.Vel != (geom.Vec3{})) { // what has just hurt it counts in the next turn
+		p.sendVelocity(s)
 		if !s.in(r, e) {
 			return
 		}
