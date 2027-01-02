@@ -888,7 +888,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		now = t.Put(s, block.Lit, true)
 	} else {
 		target = block.Next(at, c.Side)
-		if !l.inside(target) || !l.air(target) {
+		if !l.air(target) || !l.inside(target) && !l.sparksOut(target) {
 			return passed
 		}
 		now = l.fireAt(target)
@@ -896,8 +896,14 @@ func (l *level) kindle(at pos, c *Click) result {
 			return passed
 		}
 	}
+	if !c.By.Allowed(target, now) {
+		return refused
+	}
+	if !l.inside(target) {
+		return l.sparks(target, spark, c)
+	}
 	old := l.get(target)
-	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
+	if !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
 		return refused
 	}
 	if spark == ByFireball && !l.spend(c) {
@@ -912,6 +918,22 @@ func (l *level) kindle(at pos, c *Click) result {
 		l.noiseAt(noise.BlockPlace, target, c.By.Body(), now)
 	}
 	if spark == ByFlint {
+		l.wearOut(c, 1)
+	}
+	return done
+}
+
+// sparksOut reports whether a lighter works right above the world. It did before players were told that nothing burns there.
+func (l *level) sparksOut(at pos) bool {
+	return l.b.data.Version.Protocol < warnsOfFire && at.Y >= l.Dim.MinY+l.Dim.Height()
+}
+
+// sparks uses a lighter up where no fire can be.
+func (l *level) sparks(at pos, spark Spark, c *Click) result {
+	if spark == ByFireball && !l.spend(c) {
+		return refused
+	}
+	if l.strikes(at, spark, c.By); spark == ByFlint {
 		l.wearOut(c, 1)
 	}
 	return done
