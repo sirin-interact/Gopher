@@ -284,7 +284,7 @@ func (s *Entities) Gaze(e *entity.Entity, at geom.Vec3, turn, lift float32) {
 	turn, lift = max(turn, 0), max(lift, 0)
 	if x := m.ruled(); m.kind != nil {
 		x.gaze, x.turn, x.lift = &at, turn, lift
-	} else if !m.Still && !m.Dead() { // it never thinks
+	} else if !m.Still && !m.Dead() && !s.Types.Info(e.Type).Is("EnderDragon") { // it never thinks
 		d := geom.Vec3{X: at.X - e.Body.Pos.X, Y: at.Y - e.Body.Pos.Y - float64(s.eye(e)), Z: at.Z - e.Body.Pos.Z}
 		edit(e, func(b *entity.Body) {
 			b.HeadYaw, b.Rot.Pitch = towards(b.HeadYaw, yawTo(d), turn), min(max(pitchTo(d), -lift), lift)
