@@ -7,6 +7,9 @@ TEXT ·entrypoint(SB), NOSPLIT|NOFRAME, $0-48
 	MOVQ functionExectuable+8(FP), R14
 	MOVQ executionContextPtr+16(FP), AX       // First argument is passed in AX.
 	MOVQ moduleContextPtr+24(FP), BX          // Second argument is passed in BX.
+	MOVQ TLS, CX
+	MOVQ 0(CX)(TLS*1), CX
+	MOVQ CX, 1240(AX) // 1240 == ExecutionContextOffsetGoroutine
 	MOVQ paramResultSlicePtr+32(FP), R12
 	MOVQ goAllocatedStackSlicePtr+40(FP), R13
 	JMP  R11

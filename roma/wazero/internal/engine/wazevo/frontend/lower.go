@@ -1131,32 +1131,15 @@ func (c *Compiler) lowerCurrentOpcode() {
 			break
 		}
 
-		var memSizeInBytes ssa.Value
-		if c.offset.LocalMemoryBegin < 0 {
-			memInstPtr := builder.AllocateInstruction().
-				AsLoad(c.moduleCtxPtrValue, c.offset.ImportedMemoryBegin.U32(), ssa.TypeI64).
-				Insert(builder).
-				Return()
-
-			memSizeInBytes = builder.AllocateInstruction().
-				AsLoad(memInstPtr, memoryInstanceBufSizeOffset, ssa.TypeI32).
-				Insert(builder).
-				Return()
-		} else {
-			memSizeInBytes = builder.AllocateInstruction().
-				AsLoad(c.moduleCtxPtrValue, c.offset.LocalMemoryLen().U32(), ssa.TypeI32).
-				Insert(builder).
-				Return()
-		}
-
-		amount := builder.AllocateInstruction()
-		amount.AsIconst32(uint32(wasm.MemoryPageSizeInBits))
-		builder.InsertInstruction(amount)
-		memSize := builder.AllocateInstruction().
-			AsUshr(memSizeInBytes, amount.Return()).
+		// Not the size of the memory, but whether Go wants this goroutine to stop: its field stackguard0 is stackPreempt then.
+		const stackguard0, stackPreempt = 16, 0xfffffade
+		goroutine := builder.AllocateInstruction().
+			AsLoad(c.execCtxPtrValue, wazevoapi.ExecutionContextOffsetGoroutine.U32(), ssa.TypeI64).
 			Insert(builder).
 			Return()
-		state.push(memSize)
+		guard := builder.AllocateInstruction().AsLoad(goroutine, stackguard0, ssa.TypeI32).Insert(builder).Return()
+		mark := builder.AllocateInstruction().AsIconst32(stackPreempt).Insert(builder).Return()
+		state.push(builder.AllocateInstruction().AsIcmp(guard, mark, ssa.IntegerCmpCondEqual).Insert(builder).Return())
 
 	case wasm.OpcodeMemoryGrow:
 		state.pc++ // skips the memory index.

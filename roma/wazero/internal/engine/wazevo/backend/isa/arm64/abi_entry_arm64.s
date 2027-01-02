@@ -8,6 +8,7 @@ TEXT ·entrypoint(SB), NOSPLIT|NOFRAME, $0-48
 	MOVD preambleExecutable+0(FP), R27
 	MOVD functionExectuable+8(FP), R24
 	MOVD executionContextPtr+16(FP), R0
+	MOVD g, 1240(R0) // 1240 == ExecutionContextOffsetGoroutine
 	MOVD moduleContextPtr+24(FP), R1
 	MOVD paramResultSlicePtr+32(FP), R19
 	MOVD goAllocatedStackSlicePtr+40(FP), R26

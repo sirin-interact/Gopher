@@ -363,11 +363,14 @@ func (e *emitter) branchIf(f func()) { // the condition is on the stack
 	e.c.Op(w.End)
 }
 
-// safepoint lets the thread stop from time to time where a loop begins again.
+// safepoint lets the thread stop where a loop begins again, when the VM or Go wants that. Go has to be asked as well: once it has begun to stop
+// the world, nobody is left who could set the flag, and the loop may wait for a thread that stands still already.
 func (e *emitter) safepoint(to int32) {
 	c := e.c
 	c.Get(tpArg)
 	c.Mem(w.I32Load, tpFlag)
+	c.Wanted()
+	c.Op(w.I32Or)
 	c.Begin(w.If, w.Void)
 	c.Seldom()
 	live := e.nodes[to].live

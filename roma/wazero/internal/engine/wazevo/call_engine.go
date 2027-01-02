@@ -136,6 +136,8 @@ type (
 		// when an exception is caught. Compiled code loads this from execCtx
 		// after the trampoline call to decide which handler to dispatch to.
 		caughtExceptionClauseIdx int64
+		// goroutine is the address of the goroutine that runs the code. It is written by the entry.
+		goroutine uintptr
 	}
 )
 

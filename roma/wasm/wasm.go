@@ -237,6 +237,9 @@ const (
 // Pause tells the processor that a loop waits. It is a fence in the format, which the compiler takes for this.
 func (c *Code) Pause() { c.Op(0xfe, 3, 0) }
 
+// Wanted pushes whether Go wants the goroutine to stop. It is memory.size in the format, which the compiler takes for this.
+func (c *Code) Wanted() { c.Op(0x3f, 0) }
+
 func (c *Code) Atomic(op byte, offset uint32) {
 	align := byte(2)
 	switch op {
