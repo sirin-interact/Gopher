@@ -448,10 +448,14 @@ func (s *site) rules(f *archive, c *config.Config, before *cmds.Permissions) (ga
 	return o, nil
 }
 
-// memory leaves out what the arena has from the system but does not need at the moment.
+// memory says how full the arena is, or the whole process when that is closer to its limit. Of the arena it leaves out what that has from the system but does not need at the moment.
 func (s *site) memory() (used, limit int64) {
 	m := s.arena.Stats()
-	return m.Used, min(m.Limit, s.shares.WorldLimit())
+	used, limit = m.Used, min(m.Limit, s.shares.WorldLimit())
+	if all, most := s.shares.Taken(); float64(all)/float64(most) > float64(used)/float64(limit) {
+		return all, most
+	}
+	return used, limit
 }
 
 func (s *site) icon() []byte {

@@ -184,6 +184,34 @@ func TestWalkingMovesTheArea(t *testing.T) {
 	}
 }
 
+// TestNarrowCutsTheLongestViews lets a full server show less. Who sees little anyway keeps all of it, and everybody gets back what he had.
+func TestNarrowCutsTheLongestViews(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 30)
+	far, near := r.join(l, 0, 0, 7), r.join(l, 0, 0, 3)
+	sees := func(what string, a, b int32) {
+		t.Helper()
+		r.settled()
+		far.check()
+		near.check()
+		if len(far.chunks) != len(inOrder(a)) || len(near.chunks) != len(inOrder(b)) {
+			t.Errorf("%s: %d and %d chunks, want %d and %d", what, len(far.chunks), len(near.chunks), len(inOrder(a)), len(inOrder(b)))
+		}
+	}
+	sees("at first", 7, 3)
+	r.Narrow(5)
+	sees("a full server", 5, 3)
+	r.moveTo(l, far.body, 100, 0)
+	sees("who walks", 5, 3)
+	far.SetView(9)
+	sees("who wants to see more", 5, 3)
+	r.Narrow(1)
+	sees("with no room at all", minView, minView)
+	r.Narrow(0)
+	sees("with room again", 9, 3)
+}
+
 func TestBlockChanges(t *testing.T) {
 	r := newRig(t, 2, nil)
 	l := r.addLevel(2)

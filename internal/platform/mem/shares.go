@@ -6,6 +6,12 @@ import (
 )
 
 const (
+	leastGarbage = 25       // percent of what is alive that may come up between two rounds of the collector. With less it would do nothing but collect
+	neither      = 64 * mib // is what the process takes beside arena and heap. Seen were 42 to 44 MiB with 1 GB and 20 players and with 600 MB and 5
+	short        = 80       // percent of all memory, from which on it is worth a round of the collector to know what has gone
+)
+
+const (
 	smallestHelper = 384 * mib // makes the terrain of Minecraft, but at half the speed
 	usualHelper    = 768 * mib // enough for eight threads and land in a few places
 	largestHelper  = 3 * gib   // keeps the surroundings of 20 players who are far from each other
@@ -94,6 +100,17 @@ func (s *Shares) WorldLimit() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.left().ArenaLimit()
+}
+
+// Taken returns how much of the memory of the core is in use: what the arena has, what lives in the Go heap with some garbage beside it, and the rest of the process. The limit of the Go heap is only
+// what the arena leaves over. When more than that is alive the collector runs all the time and frees nothing, and in the end the system has no memory left and the process dies.
+func (s *Shares) Taken() (used, limit int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if used, limit = s.arena+living.alive()*(100+leastGarbage)/100+neither, s.left().Core; used > limit*short/100 {
+		living.refresh()
+	}
+	return used, limit
 }
 
 func (s *Shares) left() Plan {

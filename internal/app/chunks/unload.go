@@ -12,7 +12,11 @@ const unloadDelay = 200 // ticks
 
 // linger unloads a chunk later, unless somebody comes back for it.
 func (s *Service) linger(lv *level, c *chunk) {
-	if leaves := s.now + uint64(max(0, s.opt.Linger(lv.Dim))); c.leaves != leaves {
+	stays := uint64(max(0, s.opt.Linger(lv.Dim)))
+	if s.pressed {
+		stays = 0 // others wait for its place
+	}
+	if leaves := s.now + stays; c.leaves != leaves {
 		c.leaves = leaves
 		lv.leaving.push(deadline{spot{lv, c.pos}, leaves})
 	}

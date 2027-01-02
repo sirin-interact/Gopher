@@ -60,6 +60,8 @@ type Options struct {
 	// Memory is what the slots in use take, and their limit. Counting what Slots has from the system would keep loading paused long
 	// after chunks have gone. Nil for no limit.
 	Memory func() (used, limit int64)
+	// Narrow is told how far anybody may see from now on, or 0 when that is for everybody to choose again. Nil keeps the views as they are when memory is short.
+	Narrow func(view int32)
 	Store  port.ChunkStore
 	Levels port.LevelStore
 	// Generator returns what makes the new chunks of a dimension, or why it gets none.
@@ -116,6 +118,9 @@ type Service struct {
 	arrival   *arrival   // of the spawn area, nil when it is there
 	ready     bool       // the first world has its spawn
 	pressed   bool       // memory is nearly full
+	empty     bool       // there is none left at all
+	viewers   []*Viewers // whose tickets get a place to stand on all the same
+	sight     sight      // how far anybody may see since it was
 	overdue   [2]bool    // the last one who waited for a chunk of the disk, or of another process, has given up
 	warned    uint64
 	stuck     []*write         // images of unloaded chunks that could not be written
