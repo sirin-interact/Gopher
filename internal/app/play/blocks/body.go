@@ -253,18 +253,10 @@ func (l *level) fallsThrough(s state) bool {
 // fall turns the block at p into one that falls.
 func (l *level) fall(p pos, s state) *Falling {
 	b, t := l.b, l.b.table
-	at := p.Foot()
 	f := &Falling{State: t.Put(s, block.Waterlogged, false), Most: 40, table: t}
 	was := l.get(p)
-	if !b.env.Listener.Touching(nil, l.place(p, was), l.remains(was)) || l.get(p) != was {
-		return nil
-	}
-	e := b.env.Beings.Spawn(l.Level, b.known.falling, at, geom.Vec3{}, f)
-	if l.get(p) != was { // or there would be two of it
-		l.takeBack(e)
-		return nil
-	}
-	if l.remove(p, notify); e == nil { // somebody has refused what the block was to become
+	e := b.env.Beings.Fall(l.place(p, was), b.known.falling, l.remains(was), f, func() { l.remove(p, notify) })
+	if e == nil {
 		return nil
 	}
 	l.bodies = append(l.bodies, e)
