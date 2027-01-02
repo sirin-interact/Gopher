@@ -273,6 +273,12 @@ public final class StationTraits {
 
         private OfCommands() {}
 
+        /** Another command has not worked yet. */
+        public static void setCommand(HostBlockState self, String command) {
+            self.field("Command", command == null ? "" : command);
+            self.field("SuccessCount", 0);
+        }
+
         public static Component name(HostBlockState self) {
             return TileTraits.textOf(self, NAME, USUAL);
         }
