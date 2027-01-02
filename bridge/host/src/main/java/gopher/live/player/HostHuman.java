@@ -58,6 +58,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 public abstract class HostHuman extends HostLiving implements HumanEntity {
     private static final int ENDER_CHEST = 1;
     private static final int LONG_SLEEP = 100;
+    private static final double EYES = 1.62;
 
     private static final AtomicReferenceFieldUpdater<HostHuman, HostPlayerInventory> INVENTORY =
             AtomicReferenceFieldUpdater.newUpdater(HostHuman.class, HostPlayerInventory.class, "inventory");
@@ -512,6 +513,11 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @Override
     public int getSleepTicks() {
         return integer(Num.SLEPTFOR);
+    }
+
+    @Override
+    public double getEyeHeight(boolean ignorePose) {
+        return ignorePose ? EYES : getEyeHeight();
     }
 
     @Override

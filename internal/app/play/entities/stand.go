@@ -87,8 +87,9 @@ func (s *Entities) like(e *entity.Entity, bit uint8) bool { return e.Flag(s.stan
 
 // shape brings the size of a stand in line with its flags.
 func (s *Entities) shape(e *entity.Entity, x *Stand) {
-	size, eyes := s.built(e, 0, false)
+	size, eyes := s.built(e, e.Body.Pose, false)
 	switch {
+	case s.prone(e, e.Body.Pose):
 	case s.like(e, standMarker):
 		size, eyes = entity.Size{}, 0
 	case s.like(e, standSmall):

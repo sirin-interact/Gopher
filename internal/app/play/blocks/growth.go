@@ -269,28 +269,25 @@ func (l *level) after(changes []Change, p pos) state {
 	return l.get(p)
 }
 
-// tallerBamboo adds to some changes those that let bamboo grow by one block from its top p, from the ground up.
+// tallerBamboo adds to some changes those that let bamboo grow by one block from its top p. Paper 26.4.1 names them to plugins in this order, and the
+// order shows: the new block makes all below it thick, and then those further down are written as they were before. So bamboo is thick from its
+// fourth block on, and all of it when it has six.
 func (l *level) tallerBamboo(changes []Change, p pos, s state, height int32) []Change {
 	t := l.b.table
 	put := func(at pos, s state) {
-		i, taken := slices.BinarySearchFunc(changes, at.Y, func(c Change, y int32) int { return int(c.Pos.Y - y) })
-		if !taken {
-			changes = slices.Insert(changes, i, Change{Pos: at})
+		if i := slices.IndexFunc(changes, func(c Change) bool { return c.Pos == at }); i >= 0 {
+			changes[i].State = s
+		} else {
+			changes = append(changes, Change{Pos: at, State: s})
 		}
-		changes[i].State = s
 	}
 	under := block.Next(p, geom.Down)
 	below, lower := l.after(changes, under), l.after(changes, block.Next(under, geom.Down))
 	leaf := block.BambooBare
 	if height >= 1 {
+		leaf = block.BambooLarge
 		if l.kind(below) != l.kind(s) || t.Get(below, block.Leaves) == block.BambooBare {
 			leaf = block.BambooSmall
-		} else {
-			leaf = block.BambooLarge
-			if l.kind(lower) == l.kind(s) {
-				put(under, t.With(below, block.Leaves, block.BambooSmall))
-				put(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare))
-			}
 		}
 	}
 	thick := t.Get(s, block.Age)
@@ -302,6 +299,10 @@ func (l *level) tallerBamboo(changes []Change, p pos, s state, height int32) []C
 		stage = doneGrowing
 	}
 	put(block.Next(p, geom.Up), t.With(t.With(t.With(t.Default(t.Block(s)), block.Age, thick), block.Leaves, leaf), block.Stage, stage))
+	if leaf == block.BambooLarge && l.kind(lower) == l.kind(s) {
+		put(under, t.With(below, block.Leaves, block.BambooSmall))
+		put(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare))
+	}
 	return changes
 }
 
@@ -647,10 +648,9 @@ func (l *level) growTree(fed pos, places []pos, s state, features []key.Key, by 
 
 // --- soil -----------------------------------------------------------------------------------------------------------
 
-func (l *level) grassLives(p pos) bool {
+// grassLives reports whether grass can be below a block.
+func (l *level) grassLives(above state) bool {
 	t := l.b.table
-	up := block.Next(p, geom.Up)
-	above := l.get(up)
 	switch {
 	case l.kind(above).is(snowLayer) && t.Get(above, block.Layers) == 1:
 		return true
@@ -660,42 +660,52 @@ func (l *level) grassLives(p pos) bool {
 	return l.lightPasses(above)
 }
 
+// takesGrass reports whether grass can come to a block. There is less room for it than where it lives.
+func (l *level) takesGrass(there, above state, soil registry.ID) bool {
+	return l.b.table.Block(there) == soil && l.grassLives(above) && l.b.table.Liquid(above) != block.Water
+}
+
 func randomGrass(l *level, p pos, s state) {
 	t, r := l.b.table, l.b.rand
-	if !l.grassLives(p) {
+	up := block.Next(p, geom.Up)
+	if !l.grassLives(l.get(up)) {
 		l.turn(p, s, l.kind(s).into, Fades, p)
 		return
 	}
-	if l.light(block.Next(p, geom.Up)) < plantLight {
+	if l.light(up) < plantLight {
 		return
 	}
 	soil := t.Block(l.kind(s).into)
 	for range 4 {
 		at := block.Add(p, r.Int32N(3)-1, r.Int32N(5)-3, r.Int32N(3)-1)
 		there, ok := l.world.Get(at)
-		if !ok || t.Block(there) != soil || !l.grassLives(at) || t.Liquid(l.get(block.Next(at, geom.Up))) == block.Water {
+		above := l.get(block.Next(at, geom.Up))
+		if !ok || !l.takesGrass(there, above, soil) {
 			continue
 		}
-		next := shapeSnowy(l, at, t.Default(t.Block(s)), geom.Up, l.get(block.Next(at, geom.Up)))
-		l.turn(at, there, next, Spreads, p)
+		l.turn(at, there, shapeSnowy(l, at, t.Default(t.Block(s)), geom.Up, above), Spreads, p)
 	}
 }
 
-// idleGrass lets workers skip the many places that are too dark for grass to spread or have no plain soil near.
+// idleGrass lets workers skip the many places that are too dark for grass to spread or have no soil near that it could take.
 func idleGrass(l *level, p pos, s state) bool {
-	if !l.grassLives(p) {
+	up := block.Next(p, geom.Up)
+	if !l.grassLives(l.get(up)) {
 		return false
 	}
-	if l.light(block.Next(p, geom.Up)) < plantLight {
+	if l.light(up) < plantLight {
 		return true
 	}
 	soil := l.b.table.Block(l.kind(s).into)
 	for x := int32(-1); x <= 1; x++ {
 		for z := int32(-1); z <= 1; z++ {
-			for y := int32(-3); y <= 1; y++ {
-				if l.b.table.Block(l.get(block.Add(p, x, y, z))) == soil {
+			above := l.get(block.Add(p, x, 2, z))
+			for y := int32(1); y >= -3; y-- {
+				there := l.get(block.Add(p, x, y, z))
+				if l.takesGrass(there, above, soil) {
 					return false
 				}
+				above = there
 			}
 		}
 	}
@@ -710,9 +720,13 @@ func (l *level) lightPasses(above state) bool {
 }
 
 func randomNylium(l *level, p pos, s state) {
-	if !l.lightPasses(l.get(block.Next(p, geom.Up))) && l.b.known.netherrack != block.Air {
+	if !idleNylium(l, p, s) {
 		l.turn(p, s, l.b.known.netherrack, Fades, p)
 	}
+}
+
+func idleNylium(l *level, p pos, _ state) bool {
+	return l.b.known.netherrack == block.Air || l.lightPasses(l.get(block.Next(p, geom.Up)))
 }
 
 const waterReach = 4

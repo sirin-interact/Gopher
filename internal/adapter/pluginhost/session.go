@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
@@ -27,13 +28,18 @@ const (
 
 var (
 	// ErrLost is wrapped by every error that means the plugin host is gone.
-	ErrLost = errors.New("plugin host lost")
+	ErrLost error = hostLost{}
 
 	errStopped = fmt.Errorf("%w: stopped", ErrLost)
 	errKilled  = fmt.Errorf("%w: killed on request", ErrLost)
 	errHungUp  = errors.New("connection closed")
 	bell       = []byte{1}
 )
+
+type hostLost struct{}
+
+func (hostLost) Error() string        { return "plugin host lost" }
+func (hostLost) Is(target error) bool { return target == port.ErrHostGone }
 
 func violation(format string, args ...any) error {
 	return fmt.Errorf("%w: protocol violation: %w", ErrLost, fmt.Errorf(format, args...))

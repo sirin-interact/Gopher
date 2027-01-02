@@ -71,13 +71,17 @@ func (s *Entities) girth(e *entity.Entity, m *Mob) float64 {
 // resize follows a change of the age or size of a being.
 func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	size, eyes := s.built(e, e.Body.Pose, m.Baby())
-	if x, ok := m.Nature.(*Slime); ok {
-		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
+	if !s.prone(e, e.Body.Pose) {
+		if x, ok := m.Nature.(*Slime); ok {
+			size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
+		}
+		size, eyes = m.scaled(size, eyes)
 	}
-	size, eyes = m.scaled(size, eyes)
 	m.eyes = eyes
 	edit(e, func(b *entity.Body) { b.Size = size })
-	e.Set(s.babies[e.Type], m.Baby())
+	if slot := s.babies[e.Type]; m.Baby() || int(slot) < len(e.Meta) && e.Meta[slot] != nil {
+		e.Set(slot, m.Baby())
+	}
 	s.hurries(m, s.roomOf(e))
 	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
 		r.ents.Moved(e)

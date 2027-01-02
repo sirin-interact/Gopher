@@ -24,6 +24,7 @@ import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.memory.MemoryKey;
@@ -37,6 +38,7 @@ public final class BeingTraits {
     private BeingTraits() {}
 
     public static final class OfAll {
+        private static final String STANCE = "stance";
         private static final String LOCKED = "Paper.FreezeLock";
         private static final String FRICTION = "friction";
         private static final int FROM_FEET = 0;
@@ -112,15 +114,22 @@ public final class BeingTraits {
             return self.field("pushed") instanceof String how ? PistonMoveReaction.valueOf(how) : PistonMoveReaction.MOVE;
         }
 
-        /** The game works out the pose of players itself. */
         public static void setPose(HostEntity self, Pose pose, boolean fixed) {
-            if (!(self instanceof Player)) {
-                self.field("DATA_POSE", pose.ordinal());
+            if (pose == null) {
+                throw new IllegalArgumentException("no pose");
             }
+            if (self instanceof Mannequin && !Mannequin.validPoses().contains(pose)) {
+                throw new IllegalArgumentException("a mannequin has no pose " + pose);
+            }
+            self.field(STANCE, Compound.of("pose", pose.ordinal()).with("fixed", Nbt.flag(fixed)));
         }
 
         public static boolean hasFixedPose(HostEntity self) {
-            return !(self instanceof Player) && self.getPose() != Pose.STANDING;
+            return self.field(STANCE) instanceof Compound stance && stance.flag("fixed", false);
+        }
+
+        public static void unsetFixedPose(HostEntity self) {
+            self.field(STANCE, Compound.EMPTY);
         }
 
         public static boolean isFreezeTickingLocked(HostEntity self) {

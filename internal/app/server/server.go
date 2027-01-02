@@ -81,7 +81,8 @@ type Options struct {
 	CrashDir string
 	Exit     func(code int) // used when the tick goroutine is stuck and Run cannot return
 	Watchdog Watchdog
-	CatchUp  int // see tick.Options
+	CatchUp  int  // see tick.Options
+	Quiet    bool // see tick.Options
 	// StopWhenHostLost ends the process instead of restarting a lost plugin host.
 	StopWhenHostLost bool
 	// Closed and Restarted are what players read when the server ends or is about to come back. Empty ones stand for the
@@ -154,6 +155,7 @@ func New(o Options) *Server {
 		Online:  s.online,
 		Log:     o.Log,
 		CatchUp: o.CatchUp,
+		Quiet:   o.Quiet,
 	})
 	s.guard.engine = s.engine
 	s.starting, s.stopStart = context.WithCancel(context.Background())

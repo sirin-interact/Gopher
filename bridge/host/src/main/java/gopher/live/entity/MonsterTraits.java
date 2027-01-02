@@ -10,11 +10,13 @@ import gopher.live.world.Places;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import java.util.UUID;
+import org.bukkit.Bukkit;
 import org.bukkit.block.BlockFace;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.event.entity.CreeperPowerEvent;
 import org.bukkit.util.Vector;
 
 /** Creatures that attack. */
@@ -81,6 +83,7 @@ public final class MonsterTraits {
 
     public static final class OfCreeper {
         private static final String LIT = "DATA_IS_IGNITED";
+        private static final String POWERED = "DATA_IS_POWERED";
 
         private OfCreeper() {}
 
@@ -100,6 +103,17 @@ public final class MonsterTraits {
             if (event.callEvent()) {
                 self.field(LIT, Nbt.flag(event.isIgnited()));
             }
+        }
+
+        public static void setPowered(HostEntity self, boolean powered) {
+            if (self.flag(POWERED, false) == powered) {
+                return;
+            }
+            if (Bukkit.isPrimaryThread() && !new CreeperPowerEvent((Creeper) self,
+                    powered ? CreeperPowerEvent.PowerCause.SET_ON : CreeperPowerEvent.PowerCause.SET_OFF).callEvent()) {
+                return;
+            }
+            self.field(POWERED, Nbt.flag(powered));
         }
 
         public static void ignite(HostEntity self, Entity igniter) {
@@ -178,6 +192,20 @@ public final class MonsterTraits {
 
         public static UUID getSpawningEntity(HostEntity self) {
             return FieldTable.uuid(self.field("Paper.SpawningEntity"));
+        }
+    }
+
+    public static final class OfWither {
+        private static final String TRAVELS = "Gopher.Travels";
+
+        private OfWither() {}
+
+        public static boolean canTravelThroughPortals(HostEntity self) {
+            return self.flag(TRAVELS, false);
+        }
+
+        public static void setCanTravelThroughPortals(HostEntity self, boolean travels) {
+            self.field(TRAVELS, Nbt.flag(travels));
         }
     }
 

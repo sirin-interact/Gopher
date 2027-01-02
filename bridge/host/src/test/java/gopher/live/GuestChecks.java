@@ -14,6 +14,8 @@ import gopher.value.Check;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.connection.PlayerConnection;
+import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
@@ -41,6 +43,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 
 /** Players whose client is still being configured. */
 final class GuestChecks {
@@ -89,7 +92,9 @@ final class GuestChecks {
 
         @EventHandler
         public void on(PlayerConnectionCloseEvent event) {
-            heard.add(event.getPlayerName() + " is gone");
+            if (event.getPlayerName().equals("Gwen")) { // what an earlier check has thrown out may still go
+                heard.add("Gwen is gone");
+            }
         }
     }
 
@@ -225,6 +230,56 @@ final class GuestChecks {
         ((HostEntity) alice).field("host", "play.example:25570");
         same("play.example", alice.getConnection().getVirtualHost().getHostString());
         same(25570, alice.getConnection().getVirtualHost().getPort());
+    }
+
+    /** Who comes through a proxy in front of the server. */
+    private static final class Gate implements Listener {
+        final List<String> balancers = new ArrayList<>();
+
+        void hear(String what, PlayerConnection connection) {
+            balancers.add(what + ' ' + connection.getHAProxyAddress() + ' ' + connection.getClientAddress().getPort());
+        }
+
+        @EventHandler
+        public void on(AsyncPlayerPreLoginEvent event) {
+            hear("early", event.getConnection());
+        }
+
+        @EventHandler
+        public void on(PlayerConnectionValidateLoginEvent event) {
+            hear("late", event.getConnection());
+        }
+
+        @EventHandler
+        public void on(PlayerConnectionInitialConfigureEvent event) {
+            hear("guest", event.getConnection());
+        }
+    }
+
+    public static void connectionsKnowTheProxyInFront() throws InterruptedException {
+        final int id = -23;
+        Player alice = LiveChecks.player("Alice");
+        same(null, alice.getHAProxyAddress());
+        ((HostEntity) alice).field("balancer", "192.0.2.9:41000");
+        same("/192.0.2.9:41000", alice.getHAProxyAddress().toString());
+        same("/192.0.2.9:41000", alice.getConnection().getHAProxyAddress().toString());
+        ((HostEntity) alice).field("balancer", "");
+        Gate gate = new Gate();
+        Bukkit.getPluginManager().registerEvents(gate, Anybody.PLUGIN);
+        try {
+            for (String balancer : List.of("", "[2001:db8::1]:9")) {
+                core.guests.put("balancer", balancer);
+                core.join("Balanced");
+                Bukkit.getPlayer("Balanced").kick();
+                arrives(id, false);
+                leaves(id);
+            }
+        } finally {
+            core.guests.clear();
+            HandlerList.unregisterAll(gate);
+        }
+        String seen = "/[2001:db8:0:0:0:0:0:1]:9 50000";
+        same(List.of("early null 50000", "late null 50000", "guest null 50000", "early " + seen, "late " + seen, "guest " + seen), gate.balancers);
     }
 
     public static void clientsNameTheirMods() throws InterruptedException {

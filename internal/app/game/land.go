@@ -628,8 +628,24 @@ func (g *Game) spawnMessage(l *land) *out.SpawnPoint {
 	if l.own == nil {
 		l = g.spawnLand()
 	}
-	at, look := g.spawnIn(l)
+	at, look := g.heartOf(l)
 	return &out.SpawnPoint{World: l.dim.Key, Pos: at, Rot: look}
+}
+
+// heartOf is the spawn of a land for its protection and for compasses: the ground in the middle of the border while the spawn is beyond it, or the
+// bottom of the world where no land is loaded. Players appear at the spawn all the same.
+func (g *Game) heartOf(l *land) (geom.BlockPos, geom.Rot) {
+	at, look := g.spawnIn(l)
+	if l.holds(at) {
+		return at, look
+	}
+	at = geom.BlockPos{X: int32(math.Floor(l.border.X)), Y: l.dim.MinY, Z: int32(math.Floor(l.border.Z))}
+	if l.level != nil {
+		if c := l.level.Blocks.Column(at.Chunk()); c != nil && c.Status == world.Full {
+			at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
+		}
+	}
+	return at, look
 }
 
 const loudReach = 32 // blocks from a player at which it hears what is farther away

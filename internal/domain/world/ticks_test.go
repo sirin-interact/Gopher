@@ -407,3 +407,61 @@ func TestRunning(t *testing.T) {
 		}
 	}
 }
+
+// TestTicksOfNewLand lets land wait, and finds out what waits only when somebody asks, in every state that the queue of a chunk can be in by then.
+func TestTicksOfNewLand(t *testing.T) {
+	for _, n := range []int32{1, indexFrom - 1, indexFrom, 120, 300} {
+		for _, ordered := range []bool{true, false} {
+			for _, run := range []int{0, 1, 30} {
+				w, _ := testWorld(t, 2)
+				c := w.Dim.NewColumn(geom.ChunkPos{})
+				newLand(c, n)
+				if !ordered {
+					for i := range c.BlockTicks {
+						c.BlockTicks[i].At = int64(i * 7 % 5)
+					}
+				}
+				want := map[geom.BlockPos]bool{}
+				for _, x := range c.BlockTicks {
+					want[x.Pos] = true
+				}
+				must(t, w.Add(c))
+				q := &w.BlockTicks
+				if free := cap(c.BlockTicks) - len(c.BlockTicks); free > 8+len(c.BlockTicks)/4 {
+					t.Errorf("%d ticks have room for %d more", n, free)
+				}
+				w.Time = 10
+				q.Run(run, always, func(x ScheduledTick) { delete(want, x.Pos) })
+				if x := c.queued[0]; x != nil && x.keys != nil {
+					t.Errorf("%d ticks are listed although nobody has asked for one", n)
+				}
+				if len(want) != max(int(n)-run, 0) || q.Len() != len(want) {
+					t.Fatalf("%d of %d ticks wait after %d have run, and the queue says %d", len(want), n, run, q.Len())
+				}
+				for i := range n {
+					p := geom.BlockPos{X: i & 15, Y: i >> 8, Z: i >> 4 & 15}
+					if got := q.Waiting(p, 1); got != want[p] {
+						t.Fatalf("%d ticks, %d have run: the one at %v waits: %v, want %v", n, run, p, got, want[p])
+					}
+					if q.Waiting(p, 2) {
+						t.Fatalf("another block waits at %v", p)
+					}
+					if got := q.Schedule(p, 1, 3, 0); got == want[p] {
+						t.Fatalf("%d ticks, %d have run: one more at %v is taken: %v", n, run, p, got)
+					}
+				}
+				w.Time = 13
+				ran := map[geom.BlockPos]int{}
+				q.Run(1<<16, always, func(x ScheduledTick) { ran[x.Pos]++ })
+				for p, times := range ran {
+					if times != 1 {
+						t.Fatalf("the tick at %v runs %d times", p, times)
+					}
+				}
+				if len(ran) != int(n) || q.Len() != 0 {
+					t.Fatalf("%d of %d ticks run, and %d are left", len(ran), n, q.Len())
+				}
+			}
+		}
+	}
+}

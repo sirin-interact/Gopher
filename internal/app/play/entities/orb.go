@@ -126,7 +126,7 @@ func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 func (s *Entities) growOrb(l *tick.Level, at geom.Vec3, value int32) bool {
 	groups, grown := max(s.rooms[l.Index].set.OrbGroups, 1), false
 	group := s.rand.Int32N(groups)
-	s.rooms[l.Index].ents.Others(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
+	s.rooms[l.Index].ents.OthersWithin(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
 		if o, ok := e.Logic.(*Orb); ok && o.Value == value && o.Count > 0 && o.Count < math.MaxInt32 && int32(e.ID)%groups == group {
 			o.Count++
 			o.age, o.next.age, grown = 0, 0, true
@@ -299,7 +299,7 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 	}
 	var candidates [mostCompared]*entity.Entity
 	near := candidates[:0]
-	r.ents.Others(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+	r.ents.OthersWithin(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
 		if other, ok := r.twins(e, o, x); ok && other.Count > 0 && other.Count <= math.MaxInt32-o.Count {
 			near = append(near, x)
 		}

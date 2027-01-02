@@ -24,8 +24,8 @@ type tickKey struct {
 // Pop those from the front. A sorted slice is also a heap, so the first
 // out-of-order insertion can switch to heap operations immediately.
 type tickIndex struct {
-	keys    map[tickKey]struct{}
-	base    []ScheduledTick // spare space in front of the live ticks
+	keys    map[tickKey]struct{} // nil until somebody asks what waits, which nobody does for most chunks: new land comes with many ticks that wait until a player is near
+	base    []ScheduledTick      // spare space in front of the live ticks
 	ordered bool
 }
 
@@ -43,6 +43,7 @@ type TickQueue struct {
 	batch   []ScheduledTick
 	next    int
 	pending pending
+	loaded  pending // finds twins in the list of one chunk, and is used again for the next one
 }
 
 // pending finds the ticks of a batch by what they are for. Entries of earlier batches stay and do not count.
@@ -68,7 +69,8 @@ func (p *pending) slot(k tickKey) *pendingTick {
 }
 
 // learn takes in what is left of a batch from its tick number next on.
-func (p *pending) learn(batch []ScheduledTick, next int) {
+// learn reports whether two of the ticks are for the same.
+func (p *pending) learn(batch []ScheduledTick, next int) (twins bool) {
 	if size := 2 * len(batch); size > len(p.slots) {
 		p.slots, p.batch = make([]pendingTick, 1<<bits.Len(uint(size))), 0
 	}
@@ -80,9 +82,12 @@ func (p *pending) learn(batch []ScheduledTick, next int) {
 		k := tickKey{batch[i].Pos, batch[i].Target}
 		if x := p.slot(k); x.batch != p.batch {
 			*x = pendingTick{k, p.batch, int32(i)}
+		} else {
+			twins = true
 		}
 	}
 	p.known = true
+	return twins
 }
 
 type dueColumn struct {
@@ -123,6 +128,10 @@ func byPriority(a, b ScheduledTick) int {
 
 func (q *TickQueue) attach(c *Column) {
 	list := *c.tickList(q.kind)
+	if cap(list)-len(list) > len(list)/8 { // whoever filled it did not know how many there would be, and most chunks get no more
+		list = slices.Clone(list)
+		*c.tickList(q.kind) = list
+	}
 	q.waiting += len(list)
 	for i := range list {
 		t := &list[i]
@@ -149,11 +158,18 @@ func (q *TickQueue) index(c *Column) {
 	if c.queued[q.kind] != nil || len(list) < indexFrom {
 		return
 	}
-	set := make(map[tickKey]struct{}, 2*len(list))
-	for i := range list {
-		set[tickKey{list[i].Pos, list[i].Target}] = struct{}{}
+	x := &tickIndex{ordered: slices.IsSortedFunc(list, byTime)}
+	if q.loaded.learn(list, 0) { // the second one does not count as waiting any more when the first has run, and later nobody would know that there was one
+		x.learn(list)
 	}
-	c.queued[q.kind] = &tickIndex{keys: set, ordered: slices.IsSortedFunc(list, byTime)}
+	c.queued[q.kind] = x
+}
+
+func (x *tickIndex) learn(list []ScheduledTick) {
+	x.keys = make(map[tickKey]struct{}, 2*len(list))
+	for i := range list {
+		x.keys[tickKey{list[i].Pos, list[i].Target}] = struct{}{}
+	}
 }
 
 // reschedule keeps the entry of c in the list of columns with waiting ticks.
@@ -281,16 +297,20 @@ func (q *TickQueue) insert(c *Column, t ScheduledTick) bool {
 		}
 		(*list)[i] = t
 	}
-	if index != nil {
-		index.keys[tickKey{t.Pos, t.Target}] = struct{}{}
-	} else {
+	switch {
+	case index == nil:
 		q.index(c)
+	case index.keys != nil:
+		index.keys[tickKey{t.Pos, t.Target}] = struct{}{}
 	}
 	return i == 0
 }
 
 func (q *TickQueue) waits(c *Column, p geom.BlockPos, target registry.ID) bool {
 	if index := c.queued[q.kind]; index != nil {
+		if index.keys == nil {
+			index.learn(*c.tickList(q.kind))
+		}
 		_, ok := index.keys[tickKey{p, target}]
 		return ok
 	}

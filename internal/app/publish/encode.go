@@ -337,7 +337,8 @@ func (c *cell) told(section int) *world.Cells {
 
 var noData = nbt.NewCompound()
 
-// blocks appends w.cells, which belong to the section y of col, with the data of their block entities.
+// blocks appends w.cells, which belong to the section y of col, with the data of their block entities. Untold marks data that clients work out by themselves from what
+// they have and the event of a block. Only who gets the chunk now has to be told.
 func (w *worker) blocks(dst []byte, col *world.Column, y int32) []byte {
 	if len(w.cells) == 1 {
 		w.block = out.BlockChange{Pos: blockAt(col.Pos, y, w.cells[0].Index), State: w.cells[0].State}
@@ -352,6 +353,9 @@ func (w *worker) blocks(dst []byte, col *world.Column, y int32) []byte {
 	for _, changed := range w.cells {
 		b := col.Entity(blockAt(col.Pos, y, changed.Index))
 		if b == nil {
+			continue
+		}
+		if _, ok := b.Data.(interface{ Untold() }); ok {
 			continue
 		}
 		w.special = out.BlockEntityData{Pos: b.Pos, Type: b.Type}

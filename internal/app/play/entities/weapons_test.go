@@ -3,6 +3,7 @@ package entities
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -458,6 +459,30 @@ func TestVariantsForLoot(t *testing.T) {
 				{"cat", `{variant:"minecraft:tabby"}`, "cat/variant", "minecraft:tabby"}, {"cat", "{CollarColor:3b}", "cat/collar", "light_blue"}, {"sheep", "{Color:14b}", "sheep/color", "red"},
 				{"frog", "{}", "frog/variant", "minecraft:temperate"}, {"wolf", `{variant:"minecraft:ashen"}`, "cat/variant", "<nil>"}, {"horse", "{Variant:2}", "llama/variant", "<nil>"},
 			}
+			for _, usual := range []string{"parrot red_blue", "rabbit brown", "mooshroom red", "horse white", "llama creamy", "cow minecraft:temperate", "pig minecraft:temperate", "cat minecraft:black", "wolf minecraft:pale"} {
+				kind, look, _ := strings.Cut(usual, " ")
+				cases = append(cases, struct{ kind, data, part, want string }{kind, "{}", kind + "/variant", look})
+			}
+			voice := "<nil>"
+			if b.data.Version.Protocol >= protocol26_1 {
+				voice = "minecraft:classic"
+			}
+			cases = append(cases, struct{ kind, data, part, want string }{"wolf", "{}", "wolf/sound_variant", "minecraft:classic"})
+			for _, kind := range []string{"cow", "pig", "chicken", "cat"} {
+				cases = append(cases, struct{ kind, data, part, want string }{kind, "{}", kind + "/sound_variant", voice})
+			}
+			cases = append(cases, []struct{ kind, data, part, want string }{
+				{"parrot", "{Variant:9}", "parrot/variant", "gray"}, {"parrot", "{Variant:-1}", "parrot/variant", "red_blue"}, {"llama", "{Variant:7}", "llama/variant", "gray"},
+				{"axolotl", "{Variant:9}", "axolotl/variant", "lucy"}, {"axolotl", "{Variant:257}", "axolotl/variant", "lucy"}, {"rabbit", "{RabbitType:9}", "rabbit/variant", "brown"},
+				{"horse", "{Variant:9}", "horse/variant", "chestnut"}, {"trader_llama", "{Variant:3}", "llama/variant", "gray"}, {"zombie_villager", `{VillagerData:{type:"minecraft:desert"}}`, "villager/variant", "minecraft:desert"},
+				{"sheep", "{Color:14b}", "shulker/color", "<nil>"}, {"shulker", "{Color:16b}", "shulker/color", "<nil>"}, {"shulker", "{Color:0b}", "shulker/color", "white"},
+				{"pig", "{}", "custom_data", "{}"}, {"pig", "{data:{a:1}}", "custom_data", "{a:1}"}, {"armor_stand", "{}", "custom_data", "{}"}, {"area_effect_cloud", "{}", "potion_contents", "{}"}, {"pig", "{}", "potion_contents", "<nil>"},
+				{"mannequin", "{}", "profile", "{}"}, {"mannequin", `{profile:"Eve"}`, "profile", `{name:"Eve"}`}, {"pig", "{}", "profile", "<nil>"},
+			}...)
+			if b.Types.ID("minecraft:sulfur_cube") != registry.None {
+				cases = append(cases, []struct{ kind, data, part, want string }{{"sulfur_cube", "{}", "sulfur_cube_content", "<nil>"},
+					{"sulfur_cube", `{equipment:{body:{id:"minecraft:stone",count:1}}}`, "sulfur_cube_content", `{id:"minecraft:stone",count:1}`}}...)
+			}
 			if b.Types.ID("minecraft:cushion") != registry.None {
 				cases = append(cases, []struct{ kind, data, part, want string }{{"cushion", `{color:"red"}`, "cushion/color", "red"}, {"cushion", "{}", "cushion/color", "white"}}...)
 			}
@@ -470,9 +495,32 @@ func TestVariantsForLoot(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				equal(t, c.kind+c.data+" "+c.part, fmt.Sprint(b.About(e).Component(key.MC(c.part))), c.want)
+				got := b.About(e).Component(key.MC(c.part))
+				if part, ok := got.(*nbt.Compound); ok {
+					got = nbt.Format(part)
+				}
+				equal(t, c.kind+c.data+" "+c.part, fmt.Sprint(got), c.want)
 			}
 		})
+	}
+}
+
+// TestNumbersOfVariantsAreSettled: what no variant has becomes the number of the one that counts for it, except for horses.
+func TestNumbersOfVariantsAreSettled(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for _, c := range []struct {
+		kind, name string
+		said, want int32
+	}{
+		{"parrot", "Variant", 9, 4}, {"parrot", "Variant", -1, 0}, {"parrot", "Variant", 3, 3}, {"llama", "Variant", 7, 3}, {"llama", "Variant", -3, 0}, {"trader_llama", "Variant", 7, 3},
+		{"axolotl", "Variant", 9, 0}, {"axolotl", "Variant", 257, 0}, {"rabbit", "RabbitType", 9, 0}, {"rabbit", "RabbitType", -1, 0}, {"rabbit", "RabbitType", 99, 99}, {"horse", "Variant", 9, 9}, {"horse", "Variant", -1, -1},
+	} {
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+c.kind).Put("Pos", doubles(geom.Vec3{Y: 64})).Put(c.name, c.said))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := b.Describe(e).Int32(c.name)
+		equal(t, fmt.Sprint(c.kind, " ", c.said), got, c.want)
 	}
 }
 

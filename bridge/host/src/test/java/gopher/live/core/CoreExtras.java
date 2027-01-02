@@ -1,10 +1,13 @@
 package gopher.live.core;
 
+import static gopher.value.Check.same;
+
 import gopher.gen.BlockSet;
 import gopher.gen.Err;
 import gopher.gen.In;
 import gopher.gen.Item;
 import gopher.gen.Loc;
+import gopher.gen.NewChunk;
 import gopher.gen.Out;
 import gopher.gen.PaceChange;
 import gopher.gen.PackInfo;
@@ -22,6 +25,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
+import java.util.stream.IntStream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
@@ -52,6 +58,9 @@ public final class CoreExtras {
     /** What came with the last order of each name. */
     public final Map<String, Object> orders = new HashMap<>();
     public List<PackInfo> packs = List.of();
+    /** Makes the land of the game, and how many chunks it was asked for at once. */
+    public BiFunction<Integer, Integer, NewChunk> wild;
+    public final List<Integer> wilds = new CopyOnWriteArrayList<>();
     private float rate = 20;
     private boolean frozen;
     private int power;
@@ -260,6 +269,11 @@ public final class CoreExtras {
                 out.bool(ticket == 3);
                 out.bytes(new byte[0]);
             }
+            case 832 -> {
+                in.i32();
+                in.i32();
+                out.ints(new int[0]);
+            }
             case 840 -> out.bool(true);
             // Nobody does anything at once here, and nobody finds anything.
             case 841, 842, 843 -> {
@@ -274,6 +288,20 @@ public final class CoreExtras {
                 String what = in.str();
                 orders.put(what, MemoryCore.nbt(in.bytes()));
                 out.bytes(NbtWriter.network(answers.getOrDefault(what, Compound.EMPTY)));
+            }
+            case 892 -> {
+                in.i32();
+                same(null, in.opt(In::i64));
+                int[] x = in.ints();
+                int[] z = in.ints();
+                wilds.add(x.length);
+                out.list(IntStream.range(0, x.length).mapToObj(i -> wild.apply(x[i], z[i])).toList(), (o, made) -> {
+                    o.i32(made.x());
+                    o.i32(made.z());
+                    o.list(made.blocks(), Out::bytes);
+                    o.list(made.biomes(), Out::bytes);
+                    o.bytes(made.tiles());
+                });
             }
             case 847 -> {
                 core.forget(in.i32());

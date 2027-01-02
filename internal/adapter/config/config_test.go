@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 461 || count["silent"] != 61 {
+	if count["honoured"] != 466 || count["silent"] != 58 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	n := 0
@@ -163,6 +163,26 @@ func TestLimitsOfTexts(t *testing.T) {
 	c, log = files{"server.properties": "white-list=false\n", globalPath: "item-validation: {lore-line: -1}\n"}.load(t)
 	if want := item.UsualTexts; c.Texts.Line != 1 || c.Texts.Name != want.Name || len(log.warn) != 1 {
 		t.Errorf("a negative length: %+v, %q", c.Texts, log.warn)
+	}
+}
+
+func TestWarningsThatAreSwitchedOff(t *testing.T) {
+	const ms = time.Millisecond
+	for _, x := range []struct {
+		key, value   string
+		after, every time.Duration
+	}{
+		{"timeout-seconds", "60", 10000 * ms, 5000 * ms}, {"early-warning-delay", "20000", 20000 * ms, 5000 * ms}, {"early-warning-every", "1000", 10000 * ms, 1000 * ms},
+		{"early-warning-delay", "-1", -1, 0}, {"early-warning-delay", "50", 2000 * ms, 5000 * ms}, {"early-warning-every", "0", -1, 0},
+	} {
+		if got, log := one(t, "global", "watchdog."+x.key, x.value); got.WarnAfter != x.after || got.WarnEvery != x.every || got.Timeout != time.Minute || len(log.warn) != 0 {
+			t.Errorf("%s %s: after %v, every %v, %q", x.key, x.value, got.WarnAfter, got.WarnEvery, log.warn)
+		}
+	}
+	for value, quiet := range map[string]bool{"true": false, "false": true} {
+		if got, log := one(t, "bukkit", "settings.warn-on-overload", value); got.QuietOverload != quiet || len(log.warn) != 0 {
+			t.Errorf("warn-on-overload %s: %v, %q", value, got.QuietOverload, log.warn)
+		}
 	}
 }
 
@@ -199,7 +219,8 @@ func TestOldFilesMeanTheSameAsConvertedOnes(t *testing.T) {
 	converted, _ := files{globalPath: read("paper-global.yml"), worldPath: read("paper-world-defaults.yml")}.load(t)
 	got, want := seen(t, old), seen(t, converted)
 	got.FreeCommands = want.FreeCommands // the converter forgets that the list is empty
-	got.Unknown = want.Unknown           // and has no place for this
+	got.Unknown = want.Unknown           // and has no place for this and the next one
+	got.QuietOverload = want.QuietOverload
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got.Global, want.Global)
 		t.Errorf("old files:\n%+v\nconverted files:\n%+v", got.World, want.World)

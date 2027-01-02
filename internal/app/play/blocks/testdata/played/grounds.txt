@@ -1,0 +1,468 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+scene ground_sea_pickle_0 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 sea_pickle
+set 5 2 2 5 2 2 sea_pickle
+set 8 2 2 8 2 2 sea_pickle
+set 11 2 2 11 2 2 sea_pickle
+set 2 2 5 2 2 5 sea_pickle
+set 5 2 5 5 2 5 sea_pickle
+set 8 2 5 8 2 5 sea_pickle
+set 11 2 5 11 2 5 sea_pickle
+set 2 2 8 2 2 8 sea_pickle
+set 5 2 8 5 2 8 sea_pickle
+set 8 2 8 8 2 8 sea_pickle
+set 11 2 8 11 2 8 sea_pickle
+set 2 2 11 2 2 11 sea_pickle
+set 5 2 11 5 2 11 sea_pickle
+set 8 2 11 8 2 11 sea_pickle
+set 11 2 11 11 2 11 sea_pickle
+at 0
+set 2 1 2 2 1 2 soul_sand
+set 5 1 2 5 1 2 soul_soil
+set 8 1 2 8 1 2 sand
+set 11 1 2 11 1 2 gravel
+set 2 1 5 2 1 5 mud
+set 5 1 5 5 1 5 magma_block
+set 8 1 5 8 1 5 farmland
+set 11 1 5 11 1 5 dirt_path
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 ice
+set 8 1 8 8 1 8 oak_slab
+set 11 1 8 11 1 8 oak_slab[type=top]
+set 2 1 11 2 1 11 oak_stairs
+set 5 1 11 5 1 11 oak_leaves[persistent=true]
+set 8 1 11 8 1 11 honey_block
+set 11 1 11 11 1 11 slime_block
+is 0 2 1 2 2 1 2 soul_sand
+is 0 5 1 2 5 1 2 soul_soil
+is 0 8 1 2 8 1 2 sand
+is 0 11 1 2 11 1 2 gravel
+is 0 2 1 5 2 1 5 mud
+is 0 5 1 5 5 1 5 magma_block
+is 0 8 1 5 8 1 5 farmland[moisture=0]
+is 0 8 2 5 8 2 5 water[level=0]
+is 0 11 1 5 11 1 5 dirt_path
+is 0 11 2 5 11 2 5 water[level=0]
+is 0 2 1 8 2 1 8 glass
+is 0 5 1 8 5 1 8 ice
+is 0 8 1 8 8 1 8 oak_slab[type=bottom,waterlogged=false]
+is 0 8 2 8 8 2 8 water[level=0]
+is 0 11 1 8 11 1 8 oak_slab[type=top,waterlogged=false]
+is 0 2 1 11 2 1 11 oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+is 0 5 1 11 5 1 11 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 8 1 11 8 1 11 honey_block
+is 0 11 1 11 11 1 11 slime_block
+scene ground_sea_pickle_1 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 sea_pickle
+set 5 2 2 5 2 2 sea_pickle
+set 8 2 2 8 2 2 sea_pickle
+set 11 2 2 11 2 2 sea_pickle
+set 2 2 5 2 2 5 sea_pickle
+set 5 2 5 5 2 5 sea_pickle
+set 8 2 5 8 2 5 sea_pickle
+set 11 2 5 11 2 5 sea_pickle
+set 2 2 8 2 2 8 sea_pickle
+set 5 2 8 5 2 8 sea_pickle
+set 8 2 8 8 2 8 sea_pickle
+set 11 2 8 11 2 8 sea_pickle
+set 2 2 11 2 2 11 sea_pickle
+set 5 2 11 5 2 11 sea_pickle
+at 0
+set 2 1 2 2 1 2 stone
+set 5 1 2 5 1 2 dirt
+set 8 1 2 8 1 2 hopper
+set 11 1 2 11 1 2 oak_fence
+set 2 1 5 2 1 5 chest
+set 5 1 5 5 1 5 oak_trapdoor[half=top]
+set 8 1 5 8 1 5 packed_ice
+set 11 1 5 11 1 5 scaffolding[distance=0]
+set 2 1 8 2 1 8 snow[layers=8]
+set 5 1 8 5 1 8 cactus
+set 8 1 8 8 1 8 moss_block
+set 11 1 8 11 1 8 clay
+set 2 1 11 2 1 11 end_rod
+set 5 1 11 5 1 11 cauldron
+is 0 5 1 2 5 1 2 dirt
+is 0 8 1 2 8 1 2 hopper[enabled=true,facing=down]
+is 0 11 1 2 11 1 2 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 2 1 5 2 1 5 chest[facing=north,type=single,waterlogged=false]
+is 0 2 2 5 2 2 5 water[level=0]
+is 0 5 1 5 5 1 5 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 8 1 5 8 1 5 packed_ice
+is 0 11 1 5 11 1 5 scaffolding[bottom=false,distance=0,waterlogged=false]
+is 0 2 1 8 2 1 8 snow[layers=8]
+is 0 5 1 8 5 1 8 cactus[age=0]
+is 0 5 2 8 5 2 8 water[level=0]
+is 0 8 1 8 8 1 8 moss_block
+is 0 11 1 8 11 1 8 clay
+is 0 2 1 11 2 1 11 end_rod[facing=up]
+is 0 5 1 11 5 1 11 cauldron
+is 1 5 1 8 5 1 8 air
+is 5 2 1 8 2 1 8 water[level=8]
+is 5 2 2 8 2 2 8 water[level=0]
+is 5 5 1 8 5 1 8 water[level=8]
+is 5 2 1 11 2 1 11 water[level=8]
+is 5 2 2 11 2 2 11 water[level=0]
+scene ground_seagrass_0 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 seagrass
+set 5 2 2 5 2 2 seagrass
+set 8 2 2 8 2 2 seagrass
+set 11 2 2 11 2 2 seagrass
+set 2 2 5 2 2 5 seagrass
+set 5 2 5 5 2 5 seagrass
+set 8 2 5 8 2 5 seagrass
+set 11 2 5 11 2 5 seagrass
+set 2 2 8 2 2 8 seagrass
+set 5 2 8 5 2 8 seagrass
+set 8 2 8 8 2 8 seagrass
+set 11 2 8 11 2 8 seagrass
+set 2 2 11 2 2 11 seagrass
+set 5 2 11 5 2 11 seagrass
+set 8 2 11 8 2 11 seagrass
+set 11 2 11 11 2 11 seagrass
+at 0
+set 2 1 2 2 1 2 soul_sand
+set 5 1 2 5 1 2 soul_soil
+set 8 1 2 8 1 2 sand
+set 11 1 2 11 1 2 gravel
+set 2 1 5 2 1 5 mud
+set 5 1 5 5 1 5 magma_block
+set 8 1 5 8 1 5 farmland
+set 11 1 5 11 1 5 dirt_path
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 ice
+set 8 1 8 8 1 8 oak_slab
+set 11 1 8 11 1 8 oak_slab[type=top]
+set 2 1 11 2 1 11 oak_stairs
+set 5 1 11 5 1 11 oak_leaves[persistent=true]
+set 8 1 11 8 1 11 honey_block
+set 11 1 11 11 1 11 slime_block
+is 0 2 1 2 2 1 2 soul_sand
+is 0 5 1 2 5 1 2 soul_soil
+is 0 8 1 2 8 1 2 sand
+is 0 11 1 2 11 1 2 gravel
+is 0 2 1 5 2 1 5 mud
+is 0 5 1 5 5 1 5 magma_block
+is 0 5 2 5 5 2 5 water[level=0]
+is 0 8 1 5 8 1 5 farmland[moisture=0]
+is 0 8 2 5 8 2 5 water[level=0]
+is 0 11 1 5 11 1 5 dirt_path
+is 0 11 2 5 11 2 5 water[level=0]
+is 0 2 1 8 2 1 8 glass
+is 0 5 1 8 5 1 8 ice
+is 0 8 1 8 8 1 8 oak_slab[type=bottom,waterlogged=false]
+is 0 8 2 8 8 2 8 water[level=0]
+is 0 11 1 8 11 1 8 oak_slab[type=top,waterlogged=false]
+is 0 2 1 11 2 1 11 oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+is 0 2 2 11 2 2 11 water[level=0]
+is 0 5 1 11 5 1 11 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 5 2 11 5 2 11 water[level=0]
+is 0 8 1 11 8 1 11 honey_block
+is 0 11 1 11 11 1 11 slime_block
+is 20 5 2 5 5 6 5 bubble_column[drag=true]
+scene ground_seagrass_1 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 seagrass
+set 5 2 2 5 2 2 seagrass
+set 8 2 2 8 2 2 seagrass
+set 11 2 2 11 2 2 seagrass
+set 2 2 5 2 2 5 seagrass
+set 5 2 5 5 2 5 seagrass
+set 8 2 5 8 2 5 seagrass
+set 11 2 5 11 2 5 seagrass
+set 2 2 8 2 2 8 seagrass
+set 5 2 8 5 2 8 seagrass
+set 8 2 8 8 2 8 seagrass
+set 11 2 8 11 2 8 seagrass
+set 2 2 11 2 2 11 seagrass
+set 5 2 11 5 2 11 seagrass
+at 0
+set 2 1 2 2 1 2 stone
+set 5 1 2 5 1 2 dirt
+set 8 1 2 8 1 2 hopper
+set 11 1 2 11 1 2 oak_fence
+set 2 1 5 2 1 5 chest
+set 5 1 5 5 1 5 oak_trapdoor[half=top]
+set 8 1 5 8 1 5 packed_ice
+set 11 1 5 11 1 5 scaffolding[distance=0]
+set 2 1 8 2 1 8 snow[layers=8]
+set 5 1 8 5 1 8 cactus
+set 8 1 8 8 1 8 moss_block
+set 11 1 8 11 1 8 clay
+set 2 1 11 2 1 11 end_rod
+set 5 1 11 5 1 11 cauldron
+is 0 5 1 2 5 1 2 dirt
+is 0 8 1 2 8 1 2 hopper[enabled=true,facing=down]
+is 0 8 2 2 8 2 2 water[level=0]
+is 0 11 1 2 11 1 2 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 11 2 2 11 2 2 water[level=0]
+is 0 2 1 5 2 1 5 chest[facing=north,type=single,waterlogged=false]
+is 0 2 2 5 2 2 5 water[level=0]
+is 0 5 1 5 5 1 5 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 8 1 5 8 1 5 packed_ice
+is 0 11 1 5 11 1 5 scaffolding[bottom=false,distance=0,waterlogged=false]
+is 0 2 1 8 2 1 8 snow[layers=8]
+is 0 5 1 8 5 1 8 cactus[age=0]
+is 0 5 2 8 5 2 8 water[level=0]
+is 0 8 1 8 8 1 8 moss_block
+is 0 11 1 8 11 1 8 clay
+is 0 2 1 11 2 1 11 end_rod[facing=up]
+is 0 2 2 11 2 2 11 water[level=0]
+is 0 5 1 11 5 1 11 cauldron
+is 0 5 2 11 5 2 11 water[level=0]
+is 1 5 1 8 5 1 8 air
+is 5 2 1 8 2 1 8 water[level=8]
+is 5 2 2 8 2 2 8 water[level=0]
+is 5 5 1 8 5 1 8 water[level=8]
+is 5 2 1 11 2 1 11 water[level=8]
+scene ground_kelp_1 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 kelp
+set 5 2 2 5 2 2 kelp
+set 8 2 2 8 2 2 kelp
+set 11 2 2 11 2 2 kelp
+set 2 2 5 2 2 5 kelp
+set 5 2 5 5 2 5 kelp
+set 8 2 5 8 2 5 kelp
+set 11 2 5 11 2 5 kelp
+set 2 2 8 2 2 8 kelp
+set 5 2 8 5 2 8 kelp
+set 8 2 8 8 2 8 kelp
+set 11 2 8 11 2 8 kelp
+set 2 2 11 2 2 11 kelp
+set 5 2 11 5 2 11 kelp
+at 0
+set 2 1 2 2 1 2 stone
+set 5 1 2 5 1 2 dirt
+set 8 1 2 8 1 2 hopper
+set 11 1 2 11 1 2 oak_fence
+set 2 1 5 2 1 5 chest
+set 5 1 5 5 1 5 oak_trapdoor[half=top]
+set 8 1 5 8 1 5 packed_ice
+set 11 1 5 11 1 5 scaffolding[distance=0]
+set 2 1 8 2 1 8 snow[layers=8]
+set 5 1 8 5 1 8 cactus
+set 8 1 8 8 1 8 moss_block
+set 11 1 8 11 1 8 clay
+set 2 1 11 2 1 11 end_rod
+set 5 1 11 5 1 11 cauldron
+is 0 5 1 2 5 1 2 dirt
+is 0 8 1 2 8 1 2 hopper[enabled=true,facing=down]
+is 0 11 1 2 11 1 2 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 2 1 5 2 1 5 chest[facing=north,type=single,waterlogged=false]
+is 0 5 1 5 5 1 5 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 8 1 5 8 1 5 packed_ice
+is 0 11 1 5 11 1 5 scaffolding[bottom=false,distance=0,waterlogged=false]
+is 0 2 1 8 2 1 8 snow[layers=8]
+is 0 5 1 8 5 1 8 cactus[age=0]
+is 0 8 1 8 8 1 8 moss_block
+is 0 11 1 8 11 1 8 clay
+is 0 2 1 11 2 1 11 end_rod[facing=up]
+is 0 5 1 11 5 1 11 cauldron
+is 1 8 2 2 8 2 2 water[level=0]
+is 1 11 2 2 11 2 2 water[level=0]
+is 1 2 2 5 2 2 5 water[level=0]
+is 1 5 2 8 5 2 8 water[level=0]
+is 1 2 2 11 2 2 11 water[level=0]
+is 1 5 2 11 5 2 11 water[level=0]
+is 2 5 1 8 5 1 8 air
+is 5 2 1 8 2 1 8 water[level=8]
+is 5 5 1 8 5 1 8 water[level=8]
+is 5 2 1 11 2 1 11 water[level=8]
+is 6 2 2 8 2 2 8 water[level=0]
+scene ground_tube_coral_0 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 tube_coral
+set 5 2 2 5 2 2 tube_coral
+set 8 2 2 8 2 2 tube_coral
+set 11 2 2 11 2 2 tube_coral
+set 2 2 5 2 2 5 tube_coral
+set 5 2 5 5 2 5 tube_coral
+set 8 2 5 8 2 5 tube_coral
+set 11 2 5 11 2 5 tube_coral
+set 2 2 8 2 2 8 tube_coral
+set 5 2 8 5 2 8 tube_coral
+set 8 2 8 8 2 8 tube_coral
+set 11 2 8 11 2 8 tube_coral
+set 2 2 11 2 2 11 tube_coral
+set 5 2 11 5 2 11 tube_coral
+set 8 2 11 8 2 11 tube_coral
+set 11 2 11 11 2 11 tube_coral
+at 0
+set 2 1 2 2 1 2 soul_sand
+set 5 1 2 5 1 2 soul_soil
+set 8 1 2 8 1 2 sand
+set 11 1 2 11 1 2 gravel
+set 2 1 5 2 1 5 mud
+set 5 1 5 5 1 5 magma_block
+set 8 1 5 8 1 5 farmland
+set 11 1 5 11 1 5 dirt_path
+set 2 1 8 2 1 8 glass
+set 5 1 8 5 1 8 ice
+set 8 1 8 8 1 8 oak_slab
+set 11 1 8 11 1 8 oak_slab[type=top]
+set 2 1 11 2 1 11 oak_stairs
+set 5 1 11 5 1 11 oak_leaves[persistent=true]
+set 8 1 11 8 1 11 honey_block
+set 11 1 11 11 1 11 slime_block
+is 0 2 1 2 2 1 2 soul_sand
+is 0 5 1 2 5 1 2 soul_soil
+is 0 8 1 2 8 1 2 sand
+is 0 11 1 2 11 1 2 gravel
+is 0 2 1 5 2 1 5 mud
+is 0 5 1 5 5 1 5 magma_block
+is 0 8 1 5 8 1 5 farmland[moisture=0]
+is 0 8 2 5 8 2 5 water[level=0]
+is 0 11 1 5 11 1 5 dirt_path
+is 0 11 2 5 11 2 5 water[level=0]
+is 0 2 1 8 2 1 8 glass
+is 0 5 1 8 5 1 8 ice
+is 0 8 1 8 8 1 8 oak_slab[type=bottom,waterlogged=false]
+is 0 8 2 8 8 2 8 water[level=0]
+is 0 11 1 8 11 1 8 oak_slab[type=top,waterlogged=false]
+is 0 2 1 11 2 1 11 oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+is 0 2 2 11 2 2 11 water[level=0]
+is 0 5 1 11 5 1 11 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 5 2 11 5 2 11 water[level=0]
+is 0 8 1 11 8 1 11 honey_block
+is 0 11 1 11 11 1 11 slime_block
+scene ground_tube_coral_1 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 tube_coral
+set 5 2 2 5 2 2 tube_coral
+set 8 2 2 8 2 2 tube_coral
+set 11 2 2 11 2 2 tube_coral
+set 2 2 5 2 2 5 tube_coral
+set 5 2 5 5 2 5 tube_coral
+set 8 2 5 8 2 5 tube_coral
+set 11 2 5 11 2 5 tube_coral
+set 2 2 8 2 2 8 tube_coral
+set 5 2 8 5 2 8 tube_coral
+set 8 2 8 8 2 8 tube_coral
+set 11 2 8 11 2 8 tube_coral
+set 2 2 11 2 2 11 tube_coral
+set 5 2 11 5 2 11 tube_coral
+at 0
+set 2 1 2 2 1 2 stone
+set 5 1 2 5 1 2 dirt
+set 8 1 2 8 1 2 hopper
+set 11 1 2 11 1 2 oak_fence
+set 2 1 5 2 1 5 chest
+set 5 1 5 5 1 5 oak_trapdoor[half=top]
+set 8 1 5 8 1 5 packed_ice
+set 11 1 5 11 1 5 scaffolding[distance=0]
+set 2 1 8 2 1 8 snow[layers=8]
+set 5 1 8 5 1 8 cactus
+set 8 1 8 8 1 8 moss_block
+set 11 1 8 11 1 8 clay
+set 2 1 11 2 1 11 end_rod
+set 5 1 11 5 1 11 cauldron
+is 0 5 1 2 5 1 2 dirt
+is 0 8 1 2 8 1 2 hopper[enabled=true,facing=down]
+is 0 8 2 2 8 2 2 water[level=0]
+is 0 11 1 2 11 1 2 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 11 2 2 11 2 2 water[level=0]
+is 0 2 1 5 2 1 5 chest[facing=north,type=single,waterlogged=false]
+is 0 2 2 5 2 2 5 water[level=0]
+is 0 5 1 5 5 1 5 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 8 1 5 8 1 5 packed_ice
+is 0 11 1 5 11 1 5 scaffolding[bottom=false,distance=0,waterlogged=false]
+is 0 2 1 8 2 1 8 snow[layers=8]
+is 0 5 1 8 5 1 8 cactus[age=0]
+is 0 5 2 8 5 2 8 water[level=0]
+is 0 8 1 8 8 1 8 moss_block
+is 0 11 1 8 11 1 8 clay
+is 0 2 1 11 2 1 11 end_rod[facing=up]
+is 0 2 2 11 2 2 11 water[level=0]
+is 0 5 1 11 5 1 11 cauldron
+is 0 5 2 11 5 2 11 water[level=0]
+is 1 5 1 8 5 1 8 air
+is 5 2 1 8 2 1 8 water[level=8]
+is 5 2 2 8 2 2 8 water[level=0]
+is 5 5 1 8 5 1 8 water[level=8]
+is 5 2 1 11 2 1 11 water[level=8]
+scene ground_lily_pad_1 30 real
+set 1 1 1 14 1 14 stone
+set 1 2 1 14 6 14 water
+set 2 2 2 2 2 2 lily_pad
+set 5 2 2 5 2 2 lily_pad
+set 8 2 2 8 2 2 lily_pad
+set 11 2 2 11 2 2 lily_pad
+set 2 2 5 2 2 5 lily_pad
+set 5 2 5 5 2 5 lily_pad
+set 8 2 5 8 2 5 lily_pad
+set 11 2 5 11 2 5 lily_pad
+set 2 2 8 2 2 8 lily_pad
+set 5 2 8 5 2 8 lily_pad
+set 8 2 8 8 2 8 lily_pad
+set 11 2 8 11 2 8 lily_pad
+set 2 2 11 2 2 11 lily_pad
+set 5 2 11 5 2 11 lily_pad
+at 0
+set 2 1 2 2 1 2 stone
+set 5 1 2 5 1 2 dirt
+set 8 1 2 8 1 2 hopper
+set 11 1 2 11 1 2 oak_fence
+set 2 1 5 2 1 5 chest
+set 5 1 5 5 1 5 oak_trapdoor[half=top]
+set 8 1 5 8 1 5 packed_ice
+set 11 1 5 11 1 5 scaffolding[distance=0]
+set 2 1 8 2 1 8 snow[layers=8]
+set 5 1 8 5 1 8 cactus
+set 8 1 8 8 1 8 moss_block
+set 11 1 8 11 1 8 clay
+set 2 1 11 2 1 11 end_rod
+set 5 1 11 5 1 11 cauldron
+is 0 5 1 2 5 1 2 dirt
+is 0 5 2 2 5 2 2 air
+is 0 8 1 2 8 1 2 hopper[enabled=true,facing=down]
+is 0 8 2 2 8 2 2 air
+is 0 11 1 2 11 1 2 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 11 2 2 11 2 2 air
+is 0 2 1 5 2 1 5 chest[facing=north,type=single,waterlogged=false]
+is 0 2 2 5 2 2 5 air
+is 0 5 1 5 5 1 5 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 5 2 5 5 2 5 air
+is 0 8 1 5 8 1 5 packed_ice
+is 0 8 2 5 8 2 5 air
+is 0 11 1 5 11 1 5 scaffolding[bottom=false,distance=0,waterlogged=false]
+is 0 11 2 5 11 2 5 air
+is 0 2 1 8 2 1 8 snow[layers=8]
+is 0 2 2 8 2 2 8 air
+is 0 5 1 8 5 1 8 cactus[age=0]
+is 0 5 2 8 5 2 8 air
+is 0 8 1 8 8 1 8 moss_block
+is 0 8 2 8 8 2 8 air
+is 0 11 1 8 11 1 8 clay
+is 0 11 2 8 11 2 8 air
+is 0 2 1 11 2 1 11 end_rod[facing=up]
+is 0 2 2 11 2 2 11 air
+is 0 5 1 11 5 1 11 cauldron
+is 0 5 2 11 5 2 11 air
+is 1 5 1 8 5 1 8 air
+is 5 5 2 2 5 2 2 water[level=0]
+is 5 8 2 2 8 2 2 water[level=0]
+is 5 11 2 2 11 2 2 water[level=0]
+is 5 2 2 5 2 2 5 water[level=0]
+is 5 5 2 5 5 2 5 water[level=0]
+is 5 8 2 5 8 2 5 water[level=0]
+is 5 11 2 5 11 2 5 water[level=8]
+is 5 2 2 8 2 2 8 water[level=8]
+is 5 5 2 8 5 2 8 water[level=8]
+is 5 8 2 8 8 2 8 water[level=0]
+is 5 11 2 8 11 2 8 water[level=0]
+is 5 2 2 11 2 2 11 water[level=8]
+is 5 5 2 11 5 2 11 water[level=0]
+is 10 2 1 8 2 1 8 water[level=8]
+is 10 5 1 8 5 1 8 water[level=8]
+is 10 2 1 11 2 1 11 water[level=8]

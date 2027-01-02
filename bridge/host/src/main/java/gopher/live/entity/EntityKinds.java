@@ -74,6 +74,7 @@ public final class EntityKinds {
         TRAITS.put("bukkit.entity.Hoglin", RareTraits.OfHoglin.class);
         TRAITS.put("bukkit.entity.Shulker", RareTraits.OfShulker.class);
         TRAITS.put("bukkit.entity.Mannequin", RareTraits.OfMannequin.class);
+        TRAITS.put("bukkit.entity.Piglin", PiglinTraits.class);
         TRAITS.put("bukkit.entity.FishHook", HookTraits.class);
         TRAITS.put("paper.entity.Shearable", RareTraits.Wool.class);
         TRAITS.put("paper.entity.Bucketable", RareTraits.Bucketed.class);
@@ -129,6 +130,7 @@ public final class EntityKinds {
         TRAITS.put("ShulkerBullet", MonsterTraits.OfBullet.class);
         TRAITS.put("Goat", MonsterTraits.OfGoat.class);
         TRAITS.put("Phantom", MonsterTraits.OfPhantom.class);
+        TRAITS.put("entity.Wither", MonsterTraits.OfWither.class);
         TRAITS.put("Enderman", FormerTraits.OfEnderman.class);
         TRAITS.put("entity.Arrow", FormerTraits.OfArrow.class);
         TRAITS.put("entity.AreaEffectCloud", FormerTraits.OfCloud.class);

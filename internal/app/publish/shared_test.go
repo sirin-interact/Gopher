@@ -248,3 +248,21 @@ func TestSharedMessagesBetweenTheStepsAreNotLost(t *testing.T) {
 		}
 	}
 }
+
+func TestHiddenFromSomebody(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	a, b, cow := r.join(l, 0, 0, 2), r.join(l, 0, 0, 2), entity.UUID{9}
+	for i, x := range []struct {
+		do   func()
+		want bool
+	}{
+		{func() {}, false}, {func() { a.Show(cow) }, false}, {func() { a.Hide(cow) }, true}, {func() { a.Hide(cow); b.Hide(cow) }, true},
+		{func() { a.Show(cow); a.Show(cow) }, true}, {func() { r.leave(b) }, false}, {func() { b.Hide(cow); b.Show(cow); b.Show(cow) }, false},
+		{func() { a.Hide(cow) }, true}, {func() { a.Show(cow) }, false},
+	} {
+		if x.do(); r.Hidden(cow) != x.want {
+			t.Errorf("step %d: hidden %t", i, !x.want)
+		}
+	}
+}

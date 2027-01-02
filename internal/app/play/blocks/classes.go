@@ -143,7 +143,7 @@ var classes = map[string]behavior{
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
 	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, fieldRead: checkWater, landed: landedFarmland},
-	"NyliumBlock":                    {random: randomNylium, fertilize: feedNylium, traits: nylium},
+	"NyliumBlock":                    {random: randomNylium, idle: idleNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
 	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
 

@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Cancellable;
@@ -70,6 +71,10 @@ public final class EventBridge {
     /** For events that the host itself needs. */
     void always(int number) {
         subscriptions.always(number);
+    }
+
+    void when(int number, BooleanSupplier needed) {
+        subscriptions.when(number, needed);
     }
 
     @SuppressWarnings("unchecked")

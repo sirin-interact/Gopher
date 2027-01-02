@@ -195,7 +195,7 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 		s.log.Infof("UUID of player %s is %s", verdict.Profile.Name, entity.UUID(verdict.Profile.ID).String())
 		a.Profile = verdict.Profile
 		var kept *Player
-		if err := s.opt.Loop.Ask(ctx, func() { kept = s.admit(a, &verdict, opening) }); err != nil {
+		if err := s.opt.Loop.Ask(ctx, func() { kept = s.admit(ctx, a, &verdict, opening) }); err != nil {
 			return port.Admission{}, err
 		}
 		if kept != nil {
@@ -218,14 +218,14 @@ func (s *Service) turnedAway(a port.LoginAttempt, why text.Text) {
 }
 
 // admit returns the former session of the player when a plugin keeps it. Then the next one has to wait for its end.
-func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) (kept *Player) {
+func (s *Service) admit(ctx context.Context, a port.LoginAttempt, v *port.Admission, opening uint64) (kept *Player) {
 	if !s.gate.stillOpen(opening) {
 		deny(v, s.closed().message)
 		return nil
 	}
 	s.judge(a, v)
 	refused := !v.OK
-	s.events.Login(a, v)
+	s.events.Login(ctx, a, v)
 	switch {
 	case !v.OK:
 	case !s.gate.stillOpen(opening):
@@ -271,6 +271,9 @@ func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
 	}
 	if ban, ok := active(lists.AddressBans, port.AddressID(a.Remote.Addr())); ok {
 		deny(v, banned(ban, "multiplayer.disconnect.banned_ip"))
+		return
+	}
+	if len(s.players) < set.Max {
 		return
 	}
 	staying := 0
