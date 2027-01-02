@@ -254,16 +254,23 @@ func chat(ctx context.Context, p *player) error {
 // ground finds a block near the player that has room above it and does nothing when somebody clicks on it.
 func (p *player) ground() (at geom.BlockPos, state registry.State, ok bool) {
 	sides := [...]geom.BlockPos{{X: 2}, {X: -2}, {Z: 2}, {Z: -2}}
-	side, here, d := sides[p.random.IntN(len(sides))], p.Position(), p.swarm.data
-	at = geom.BlockPos{X: int32(math.Floor(here.X)) + side.X, Y: int32(math.Floor(here.Y)) + 1, Z: int32(math.Floor(here.Z)) + side.Z}
-	above, _ := p.Block(at)
-	for range 4 {
-		at.Y--
-		state, _ = p.Block(at)
-		if d.States[above].Flags&registry.Air != 0 && len(d.Shapes[d.States[state].Collision]) > 0 {
-			return at, state, d.BlockOf(state).Entity == registry.None
+	first, here, d := p.random.IntN(len(sides)), p.Position(), p.swarm.data
+	for i := range sides {
+		side := sides[(first+i)%len(sides)]
+		at = geom.BlockPos{X: int32(math.Floor(here.X)) + side.X, Y: int32(math.Floor(here.Y)) + 1, Z: int32(math.Floor(here.Z)) + side.Z}
+		above, _ := p.Block(at)
+		for range 4 {
+			at.Y--
+			state, _ = p.Block(at)
+			if d.States[above].Flags&registry.Air != 0 && len(d.Shapes[d.States[state].Collision]) > 0 {
+				// Near a ledge the top face may be below reach. Try another side.
+				if d.BlockOf(state).Entity == registry.None && p.CanReach(at, geom.Up) {
+					return at, state, true
+				}
+				break
+			}
+			above = state
 		}
-		above = state
 	}
 	return at, state, false
 }

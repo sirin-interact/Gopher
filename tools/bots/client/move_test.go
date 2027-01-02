@@ -10,6 +10,22 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/mini"
 )
 
+func TestBlockReachFromALedge(t *testing.T) {
+	b := &Bot{}
+	b.body.pos = geom.Vec3{Y: 0.25, Z: 0.5}
+	below := geom.BlockPos{X: 2, Y: -3}
+	if b.CanReach(below, geom.Up) || b.lookAt(center(below, geom.Up)) == nil {
+		t.Fatal("the face is more than 4.5 blocks from the bot's eyes")
+	}
+	if !b.CanReach(geom.BlockPos{X: 2, Y: -2}, geom.Up) {
+		t.Fatal("the closer face is within reach")
+	}
+	b.instantBuild = true
+	if !b.CanReach(below, geom.Up) {
+		t.Fatal("the same face is less than 5 blocks away in creative mode")
+	}
+}
+
 // Servers disconnect players who send two positions between two ticks.
 func TestLookingSendsNoPosition(t *testing.T) {
 	d := mini.Data(mini.Newest)

@@ -77,20 +77,33 @@ func normal(face geom.Face) geom.Vec3 {
 	return [...]geom.Vec3{{Y: -1}, {Y: 1}, {Z: -1}, {Z: 1}, {X: -1}, {X: 1}}[face]
 }
 
-// lookAt turns to a point and tells the server at once, because the next action depends on it.
-func (b *Bot) lookAt(to geom.Vec3) error {
+// CanReach checks the same point as digging and placing without turning or sending a packet.
+func (b *Bot) CanReach(p geom.BlockPos, face geom.Face) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, _, away, limit := b.sight(center(p, face))
+	return away <= limit
+}
+
+func (b *Bot) sight(to geom.Vec3) (direction geom.Vec3, horizontal, distance, limit float64) {
 	a := &b.body
 	from := geom.Vec3{X: a.pos.X, Y: a.pos.Y + eyeHeight, Z: a.pos.Z}
 	d := geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
 	flat := math.Hypot(d.X, d.Z)
-	limit := reach
+	limit = reach
 	if b.instantBuild {
 		limit = creativeReach
 	}
-	if away := math.Hypot(flat, d.Y); away > limit {
+	return d, flat, math.Hypot(flat, d.Y), limit
+}
+
+// lookAt turns to a point and tells the server at once, because the next action depends on it.
+func (b *Bot) lookAt(to geom.Vec3) error {
+	d, flat, away, limit := b.sight(to)
+	if away > limit {
 		return fmt.Errorf("%w: %.1f blocks", ErrReach, away)
 	}
-	a.rot = geom.Rot{Yaw: float32(math.Atan2(-d.X, d.Z) * 180 / math.Pi), Pitch: float32(-math.Atan2(d.Y, flat) * 180 / math.Pi)}
+	b.body.rot = geom.Rot{Yaw: float32(math.Atan2(-d.X, d.Z) * 180 / math.Pi), Pitch: float32(-math.Atan2(d.Y, flat) * 180 / math.Pi)}
 	b.reportTurn()
 	return nil
 }
