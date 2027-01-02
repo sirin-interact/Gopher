@@ -96,6 +96,53 @@ func TestWhoRidesThroughAPortalNeedNotWait(t *testing.T) {
 	})
 }
 
+// TestBossesRideThroughPortals: as measured, a wither or a dragon goes through no portal by itself, but along with what it rides on. A plugin can
+// let a wither pass.
+func TestBossesRideThroughPortals(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		alice := r.join("Alice")
+		r.must("setblock 8 20 8 minecraft:end_portal")
+		r.must("execute in minecraft:the_end run forceload add 100 0")
+		for _, c := range []struct {
+			boss, mount key.Key
+			more        string
+			goes        bool
+		}{
+			{"minecraft:wither", "minecraft:minecart", "", true}, {"minecraft:wither", "", "", false}, {"minecraft:wither", "", `,"Gopher.Travels":1b`, true},
+			{"minecraft:ender_dragon", "minecraft:minecart", "", true}, {"minecraft:ender_dragon", "", "", false}, {"minecraft:ender_dragon", "", `,"Gopher.Travels":1b`, false},
+		} {
+			what, one := string(c.boss)+" on "+string(c.mount)+c.more, "summon "+string(c.boss)+" 8.5 20 8.5 {NoAI:1b,NoGravity:1b"+c.more+"}"
+			if c.mount != "" {
+				one = "summon " + string(c.mount) + ` 8.5 20 8.5 {NoGravity:1b,Passengers:[{id:"` + string(c.boss) + `",NoAI:1b}]}`
+			}
+			r.must(one)
+			all := func() (here, there []*entity.Entity) {
+				return r.kinds(r.main(), c.boss), r.kinds(r.landNamed(theEnd), c.boss)
+			}
+			if c.goes {
+				r.until(what+" in the End", func() (arrived bool) {
+					r.do(func() { _, there := all(); arrived = len(there) == 1 })
+					return arrived
+				})
+			} else {
+				alice.wait(20)
+			}
+			r.do(func() {
+				here, there := all()
+				if (len(here) == 0) != c.goes || (len(there) == 1) != c.goes {
+					t.Errorf("%s: %d stay and %d arrive", what, len(here), len(there))
+				}
+				if on := r.kinds(r.landNamed(theEnd), c.mount); c.mount != "" && (len(on) != 1 || len(there) != 1 || there[0].Vehicle != on[0].ID) {
+					t.Errorf("%s: %d arrive, but not one on the other", what, len(on))
+				}
+				for _, e := range append(append(here, there...), r.kinds(r.landNamed(theEnd), "minecraft:minecart")...) {
+					r.entities.Vanish(e)
+				}
+			})
+		}
+	})
+}
+
 // TestRidersHearOnceOfPortals: plugins are asked once about a player on a cart, and only about its teleport.
 func TestRidersHearOnceOfPortals(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
