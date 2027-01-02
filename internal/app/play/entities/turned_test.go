@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -18,11 +19,11 @@ func TestRidersTurnAlong(t *testing.T) {
 				}
 				at := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
 				v := b.load(t, in, at, "NoAI", int8(1))
-				b.setPlace(v, at, geom.Rot{Yaw: 30})
+				b.setPlace(v, at, geom.Rot{Yaw: 30, Pitch: 15})
 				e := b.load(t, who, at, "NoAI", int8(1))
-				e.Body.Rot.Yaw, e.Body.HeadYaw = 10, 10
+				e.Body.Rot, e.Body.HeadYaw = geom.Rot{Yaw: 10, Pitch: 20}, 10
 				b.Mount(e, v)
-				equal(t, who+" gets on "+in, e.Body.Rot.Yaw, map[bool]float32{true: 30, false: 10}[in == "horse"])
+				equal(t, who+" gets on "+in, e.Body.Rot, map[bool]geom.Rot{true: {Yaw: 30, Pitch: 15}, false: {Yaw: 10, Pitch: 20}}[in == "horse"])
 				b.Look(e, geom.Rot{Yaw: 10})
 				b.pass(2)
 				equal(t, who+" in "+in, e.Body.Rot.Yaw, float32(10))
@@ -42,6 +43,50 @@ func TestRidersTurnAlong(t *testing.T) {
 				b.exit(e, entity.Discarded)
 				b.exit(v, entity.Discarded)
 			}
+		}
+	})
+}
+
+type wake struct {
+	Quiet
+	ways [][2]geom.Vec3 // the places and the yaws before and after
+}
+
+func (x *wake) Rolls() bool { return true }
+
+func (x *wake) Rolled(e *entity.Entity, from entity.Body) {
+	x.ways = append(x.ways, [2]geom.Vec3{{X: from.Pos.X, Y: float64(from.Rot.Yaw)}, {X: e.Body.Pos.X, Y: float64(e.Body.Rot.Yaw)}})
+}
+
+// TestPluginsHearOfTurnedBoats: a boat that somebody puts or turns has gone that way for plugins. Minecarts have not.
+func TestPluginsHearOfTurnedBoats(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		x := &wake{}
+		b.env.Listener = x
+		for _, kind := range []string{"oak_boat", "minecart"} {
+			e := b.load(t, kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			b.pass(5)
+			told := func(what string, want ...[2]geom.Vec3) {
+				t.Helper()
+				for range 3 {
+					b.pass(1)
+					b.tickVehicles(nil)
+				}
+				if kind == "minecart" {
+					want = nil
+				}
+				if !slices.Equal(x.ways, want) {
+					t.Errorf("%s %s: %v, want %v", kind, what, x.ways, want)
+				}
+				x.ways = nil
+			}
+			told("rests")
+			b.Look(e, geom.Rot{Yaw: 50})
+			b.Look(e, geom.Rot{Yaw: 120})
+			told("turned", [2]geom.Vec3{{X: 0.5}, {X: 0.5, Y: 120}})
+			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, Rot: geom.Rot{Yaw: 120}})
+			told("put elsewhere", [2]geom.Vec3{{X: 0.5, Y: 120}, {X: 1.5, Y: 120}})
+			b.exit(e, entity.Discarded)
 		}
 	})
 }

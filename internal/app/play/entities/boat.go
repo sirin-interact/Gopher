@@ -22,6 +22,9 @@ type Boat struct {
 	storm  storm
 	sunken int32 // ticks since it is under water
 	alight bool  // it looks as if it burns
+
+	shifted bool        // somebody has put or turned it, of which plugins have not heard yet
+	left    entity.Body // before that
 }
 
 // storm is what a bubble column does to a boat: it rocks for some time, and then sinks or flies up.
@@ -99,6 +102,13 @@ func (x *Boat) seat(e *entity.Entity, place int, _ bool) geom.Vec3 {
 		at.Z = float64(float32(-0.6))
 	}
 	return at
+}
+
+// shifts remembers how a boat was before somebody else puts or turns it. Plugins hear of that as of its own moves.
+func (s *Entities) shifts(e *entity.Entity) {
+	if x, ok := e.Logic.(*Boat); ok && !x.shifted && s.env.Listener.Rolls() {
+		x.shifted, x.left = true, e.Body
+	}
 }
 
 func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {

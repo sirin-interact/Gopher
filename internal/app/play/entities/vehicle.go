@@ -621,7 +621,7 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	s.unseat(s.roomOf(rider), rider) // who changes vehicles while somebody is asked whether it may get off is still on the old one
 	s.mount(rider, vehicle)
 	if m, ok := vehicle.Logic.(*Mob); ok && isSteed(m) && !isPlayer(rider) {
-		edit(rider, func(b *entity.Body) { b.Rot.Yaw, b.HeadYaw = vehicle.Body.Rot.Yaw, vehicle.Body.Rot.Yaw })
+		edit(rider, func(b *entity.Body) { b.Rot, b.HeadYaw = vehicle.Body.Rot, vehicle.Body.Rot.Yaw })
 		faces(rider)
 	}
 	s.sit(s.roomOf(vehicle), vehicle)
@@ -1237,7 +1237,11 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 				s.env.Listener.Ticked(e)
 			}
 			if ok && all && alive(e) {
-				s.tellWay(e, v.hull().was)
+				from := v.hull().was
+				if x, ok := v.(*Boat); ok && x.shifted {
+					x.shifted, from = false, x.left
+				}
+				s.tellWay(e, from)
 			}
 			if ok && bumps && alive(e) {
 				s.tellBumps(r.Level, e, v.hull())

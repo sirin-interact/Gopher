@@ -258,6 +258,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		r := s.roomOf(e)
 		s.unseat(r, e)
 		was := e.Body.Rot.Yaw
+		s.shifts(e)
 		s.setPlace(e, to.Pos, to.Rot)
 		r.ents.Moved(e)
 		s.turnRiders(r, e, e.Body.Rot.Yaw-was)
@@ -454,8 +455,9 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	}
 }
 
-// Look turns an entity.
+// Look turns an entity. It asks nobody, and turns nobody along.
 func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
+	s.shifts(e)
 	r = turned(r)
 	edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
 	faces(e)
