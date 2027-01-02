@@ -16,6 +16,17 @@ final class Decoration {
     final List<Pos> blockTicks = new ArrayList<>();
     final List<Pos> fluidTicks = new ArrayList<>();
 
+    Decoration copy() {
+        Decoration copy = new Decoration();
+        copy.states.putAll(states);
+        copy.biomes.putAll(biomes);
+        copy.tiles.putAll(tiles);
+        copy.entities.addAll(entities);
+        copy.blockTicks.addAll(blockTicks);
+        copy.fluidTicks.addAll(fluidTicks);
+        return copy;
+    }
+
     static int key(int x, int y, int z) {
         return y << 8 | (z & 15) << 4 | x & 15;
     }

@@ -5,6 +5,7 @@ import gopher.gen.NewWorld;
 import gopher.gen.WorldInfo;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
+import gopher.plugin.PluginHost;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.HashMap;
@@ -88,13 +89,16 @@ public final class Terrains {
         if (terrain.generator() != null) {
             world.getPopulators().addAll(terrain.generator().getDefaultPopulators(world));
         }
-        watch(world);
+        PluginHost.current().subscriptions().refresh();
     }
 
-    private static void watch(HostWorld world) {
-        if (!world.getPopulators().isEmpty()) {
-            Populating.begin();
-        }
+    /** Whether the core has to tell about new chunks although no plugin listens. */
+    public static boolean populate() {
+        return worlds().anyMatch(world -> !world.getPopulators().isEmpty());
+    }
+
+    private static Stream<HostWorld> worlds() {
+        return Live.worlds().all().stream().map(HostWorld.class::cast);
     }
 
     public static void added(HostWorld world) {
@@ -111,7 +115,7 @@ public final class Terrains {
                 world.setSpawnLocation(spawn);
             }
         }
-        watch(world);
+        PluginHost.current().subscriptions().refresh();
     }
 
     /** The generator that the settings of the server name, as Plugin or Plugin:id. Answers what belongs underneath, or null. */

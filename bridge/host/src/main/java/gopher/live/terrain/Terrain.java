@@ -173,7 +173,13 @@ public final class Terrain {
         Random random = decorating(world.getSeed(), x, z);
         try {
             for (BlockPopulator populator : populators) {
-                populator.populate(world, random, x, z, region);
+                Runnable back = region.mark();
+                try {
+                    populator.populate(world, random, x, z, region);
+                } catch (RuntimeException | LinkageError e) {
+                    back.run();
+                    Populating.failed(populator, world, x, z, e);
+                }
             }
         } finally {
             region.settle();
