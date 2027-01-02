@@ -224,6 +224,19 @@ func TestWithersChooseTheirTarget(t *testing.T) {
 		if b.pass(11); m().heads[0].target != p.ID || b.ears.count("Targeting wither CLOSEST_PLAYER") == 0 {
 			b.t.Errorf("it does not hunt a player: %v", b.ears.calls)
 		}
+		b.ears.refuse = only("Launching", "Hurting", "Targeting wither FORGOT_TARGET", "Targeting wither CLOSEST_PLAYER")
+		entities.LivingOf(e).Attributes.SetBase(b.s.known.followRange, 2)
+		if b.pass(3); m().heads[0].target != p.ID || b.ears.count("Targeting wither FORGOT_TARGET") < 3 {
+			b.t.Errorf("it gives up a target although somebody objects: %v", b.ears.calls)
+		}
+		b.ents.SetMode(p, entities.Creative)
+		if b.pass(1); m().heads[0].target != 0 || b.ears.count("Targeting wither TARGET_INVALID") != 1 {
+			b.t.Errorf("it hunts somebody in creative mode: %v", b.ears.calls)
+		}
+		b.ents.SetMode(p, entities.Survival)
+		entities.LivingOf(e).Attributes.SetBase(b.s.known.followRange, 40)
+		b.ears.refuse = only("Launching", "Hurting")
+		b.pass(11)
 		b.leave(p)
 		if b.pass(1); m().heads[0].target != 0 || e.Meta[b.s.known.followed[0]] != int32(0) {
 			b.t.Error("it hunts a player who has left")

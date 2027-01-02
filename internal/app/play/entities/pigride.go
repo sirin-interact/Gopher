@@ -61,8 +61,14 @@ func pigLured(rank int8, pace float64) goal {
 		}
 		return p
 	}
-	holds := func(t *thought) bool { return holder(t) != nil }
-	return goal{rank: rank, uses: walks | looks, begin: holds, stay: holds, run: func(t *thought) {
+	begins := lured(func(t *thought) bool {
+		p := holder(t)
+		if p != nil {
+			t.m.mind.feeder = p.ID
+		}
+		return p != nil
+	})
+	return goal{name: "tempt", rank: rank, uses: walks | looks, begin: begins, stay: func(t *thought) bool { return holder(t) != nil && t.m.mind.feeder != 0 }, run: func(t *thought) {
 		p := holder(t)
 		t.lookAtEntity(p.Entity, mostHeadTurn+20)
 		if between(p.Body.Pos, t.b.Pos) < near*near {

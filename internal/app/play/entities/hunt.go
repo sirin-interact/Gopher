@@ -137,9 +137,15 @@ func keepsLong(t *thought) bool {
 }
 
 func gives(t *thought) {
-	if t.m.mind.target != 0 && !t.aimed { // a goal that begins may have found another target
+	if !t.aimed { // a goal that begins may have found another target
+		t.forgets()
+	}
+}
+
+func (t *thought) forgets() {
+	if was := t.m.mind.target; was != 0 {
 		t.m.mind.target, t.m.mind.lost = 0, 0
-		t.plan(deed{do: forgetsTarget})
+		t.plan(deed{do: forgetsTarget, other: was})
 	}
 }
 
@@ -170,11 +176,52 @@ func asksForTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	m.mind.target = to.ID
 }
 
-func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+// forgetsTarget asks about a target that a being does not hunt any more. It goes on hunting it when somebody objects and it still may.
+func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	r := s.roomOf(e)
+	if r == nil {
+		return
+	}
 	var to *entity.Entity
-	if s.env.Listener.Targeting(e, &to, Forgotten); alive(to) && to != e {
+	was, why := s.Loses(e, d.other, func(o *entity.Entity) bool {
+		_, stand := o.Logic.(*Stand)
+		return stand || r.mayBeHunted(o, m.kind.ghasts)
+	})
+	if !s.env.Listener.Targeting(e, &to, why) {
+		to = was
+	}
+	if alive(e) && alive(to) && to != e {
 		m.hunt(to)
 	}
+}
+
+// forgets is for what happens to a being outside of its thoughts.
+func (s *Entities) forgets(e *entity.Entity, m *Mob) {
+	if was := m.mind.target; was != 0 {
+		m.mind.target = 0
+		forgetsTarget(s, e, m, &deed{other: was})
+	}
+}
+
+// Loses says why a being does not hunt somebody any more, and returns whom if it still may.
+func (s *Entities) Loses(e *entity.Entity, id entity.ID, may func(o *entity.Entity) bool) (*entity.Entity, Aim) {
+	here := s.roomOf(e)
+	o := here.ents.ByID(id)
+	if o == nil {
+		for _, r := range s.rooms {
+			if r != nil && r != here && r.ents.ByID(id) != nil {
+				return nil, TargetElsewhere
+			}
+		}
+		return nil, Forgotten
+	}
+	if l := LivingOf(o); l != nil && l.Dead() {
+		return nil, TargetDied
+	}
+	if !may(o) {
+		return nil, TargetBarred
+	}
+	return o, Forgotten
 }
 
 // hunt makes a being hunt somebody whom none of its goals has chosen. One that never hunts does not.
@@ -183,7 +230,9 @@ func (m *Mob) hunt(o *entity.Entity) bool {
 		return false
 	}
 	m.mind.target, m.mind.lost, m.mind.called = o.ID, 0, false
-	m.mind.hunts |= 1
+	if x := m.mind.rule; x == nil || x.hunts&1 == 0 && x.allows(&m.kind.hunts[0]) {
+		m.mind.hunts |= 1
+	}
 	return true
 }
 

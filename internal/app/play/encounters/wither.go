@@ -192,10 +192,14 @@ func (s *Service) isWitherPrey(l *land, o *entity.Entity) bool {
 
 // aimWither gives a head a target unless somebody objects. o is nil for none.
 func (s *Service) aimWither(l *land, e *entity.Entity, m *witherMind, head int, o *entity.Entity, why entities.Aim) {
-	if !s.ears.Targeting(e, &o, why) && why != entities.Forgotten || !s.here(l, e) {
+	h, was, keeps := &m.heads[head], m.heads[head].target, true
+	if why == entities.Forgotten {
+		o, why = s.env.Entities().Loses(e, was, func(o *entity.Entity) bool { return s.isWitherPrey(l, o) })
+		o, keeps = nil, o != nil
+	}
+	if !s.ears.Targeting(e, &o, why) && keeps || !s.here(l, e) {
 		return
 	}
-	h, was := &m.heads[head], m.heads[head].target
 	if h.target = 0; s.isWitherPrey(l, o) {
 		h.target = o.ID
 	}

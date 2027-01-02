@@ -209,7 +209,7 @@ func tempts(rank int8, pace, near float64) goal {
 		noticed := max(reach*t.visible(p), min(reach, leastSight))
 		return (t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])) && far < noticed*noticed
 	}
-	return goal{name: "tempt", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "tempt", rank: rank, uses: walks | looks, begin: lured(func(t *thought) bool {
 		m := &t.m.mind
 		if m.calm > 0 {
 			m.calm--
@@ -230,7 +230,7 @@ func tempts(rank int8, pace, near float64) goal {
 			}
 		}
 		return found
-	}, stay: func(t *thought) bool {
+	}), stay: func(t *thought) bool {
 		p, reach := t.player(t.m.mind.feeder), t.m.Value(t.w.s.known.temptRange)
 		return p != nil && lures(t, p, between(p.Body.Pos, t.b.Pos), reach)
 	}, run: func(t *thought) {
@@ -251,6 +251,40 @@ func tempts(rank int8, pace, near float64) goal {
 		t.m.mind.calm = calm
 		t.halt()
 	}}
+}
+
+const shunsLures = 100 // ticks without a second look at food after somebody did not want a being to follow it
+
+// lured lets others object to the player whose food a being is about to follow.
+func lured(begin func(*thought) bool) func(*thought) bool {
+	return func(t *thought) bool {
+		m := &t.m.mind
+		if t.e.Age < m.unmoved || !begin(t) {
+			return false
+		}
+		t.plan(deed{do: asksForLure, other: m.feeder})
+		return true
+	}
+}
+
+func asksForLure(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if o == nil || m.mind.feeder != d.other {
+		return
+	}
+	to := o
+	if !s.env.Listener.Targeting(e, &to, AtFood) {
+		to = nil
+	}
+	if to == o || m.mind.feeder != d.other {
+		return
+	}
+	if m.mind.feeder = 0; isPlayerEntity(to) {
+		m.mind.feeder = to.ID
+		return
+	}
+	m.mind.unmoved = e.Age + shunsLures
+	s.Stay(e)
 }
 
 // closest finds the nearest being around that fits.

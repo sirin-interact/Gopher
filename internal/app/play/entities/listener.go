@@ -57,7 +57,7 @@ type Listener interface {
 	Boarding(rider, vehicle *entity.Entity) bool
 	Leaving(rider, vehicle *entity.Entity) bool
 
-	// Targeting is asked before a being hunts somebody. to becomes nil when it gives up, or is somebody else.
+	// Targeting is asked before a being hunts somebody or follows its food. to is nil when it gives up, and may become somebody else.
 	Targeting(e *entity.Entity, to **entity.Entity, why Aim) bool
 	// Bending is asked before an arrow leaves a bow or crossbow.
 	Bending(by, arrow *entity.Entity, x *BowShot) bool
@@ -101,9 +101,14 @@ const (
 	AtPrey      Aim = "CLOSEST_ENTITY"
 	AtAttacker  Aim = "TARGET_ATTACKED_ENTITY"
 	ForOthers   Aim = "TARGET_ATTACKED_NEARBY_ENTITY"
-	Forgotten   Aim = "FORGOT_TARGET"
 	AtFood      Aim = "TEMPT"
 	AimByPlugin Aim = "CUSTOM"
+
+	// Why it does not any more.
+	Forgotten       Aim = "FORGOT_TARGET"
+	TargetDied      Aim = "TARGET_DIED"
+	TargetBarred    Aim = "TARGET_INVALID" // nobody may hunt it, such as somebody in creative mode
+	TargetElsewhere Aim = "TARGET_OTHER_LEVEL"
 )
 
 // BedResult is what comes of going to bed.

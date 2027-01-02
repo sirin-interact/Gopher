@@ -297,7 +297,7 @@ func happyTempted(rank int8, pace float64) goal {
 		reach := t.m.Value(t.w.s.known.temptRange)
 		return p != nil && !p.Dead() && p.Mode != Spectator && between(p.Body.Pos, t.b.Pos) < reach*reach && (likes(t, p.Gear[MainHand]) || likes(t, p.Gear[OffHand]))
 	}
-	return goal{name: "tempt_for_non_pathfinders", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "tempt_for_non_pathfinders", rank: rank, uses: walks | looks, begin: lured(func(t *thought) bool {
 		best := math.Inf(1)
 		if _, far := t.nearest(); far > sq(temptSight) {
 			return false
@@ -310,7 +310,7 @@ func happyTempted(rank int8, pace float64) goal {
 			}
 		}
 		return !math.IsInf(best, 1)
-	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.feeder)) }, run: func(t *thought) {
+	}), stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.feeder)) }, run: func(t *thought) {
 		p := t.player(t.m.mind.feeder)
 		near := happyPulls
 		if t.m.Baby() {
