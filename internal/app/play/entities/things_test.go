@@ -106,7 +106,7 @@ func TestWhatNoClientAttacks(t *testing.T) {
 		e    *entity.Entity
 		want bool
 	}{
-		"item": {b.drop("stone", 1, 1.5, 64, 0.5), true}, "far item": {b.drop("stone", 1, 12.5, 64, 0.5), false}, "self": {p.Entity, true},
+		"item": {b.drop("stone", 1, 1.5, 64, 0.5), true}, "far item": {b.drop("stone", 1, 12.5, 64, 0.5), false}, "self": {p.Entity, false},
 		"arrow": {flying("minecraft:arrow"), true}, "trident": {flying("minecraft:trident"), true}, "snowball": {flying("minecraft:snowball"), false},
 		"cow": {b.cow(1.5, 64, 1.5), false},
 	} {

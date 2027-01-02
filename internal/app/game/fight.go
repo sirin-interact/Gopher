@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	heard "github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -222,6 +223,9 @@ const watchesApart = 775
 func (g *Game) attack(p *person, m in.Attack) {
 	p.busy = g.thisTick()
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
+	if g.meetsItself(p, e) {
+		return
+	}
 	if e != nil && g.entities.Unstrikable(p.body, e) && (!p.Spectator() || g.data.Version.Protocol < watchesApart) {
 		g.log.Warnf("Player %s tried to attack an invalid entity", p.body.Name)
 		p.session.Kick(command.Translate("multiplayer.disconnect.invalid_entity_attacked"))
@@ -238,10 +242,19 @@ func (g *Game) attack(p *person, m in.Attack) {
 	}
 }
 
+// meetsItself throws out who hits or clicks itself, which no client does.
+func (g *Game) meetsItself(p *person, e *entity.Entity) bool {
+	if e != p.body.Entity || p.Spectator() {
+		return false
+	}
+	p.session.Kick(plugapi.WithSelf)
+	return true
+}
+
 // meet lets a player use an entity, once the plugins have had their say.
 func (g *Game) meet(p *person, m in.Interact) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() && !entities.Carries(e) || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
+	if p.busy = g.thisTick(); g.meetsItself(p, e) || e == nil || e == p.body.Entity || p.Spectator() && !entities.Carries(e) || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
 	held := p.hand.Held(m.Off)

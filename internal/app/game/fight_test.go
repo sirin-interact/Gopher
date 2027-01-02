@@ -228,30 +228,37 @@ func TestAttacksOfNoClient(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	kicks := hear[event.PlayerKick](h, nil)
 	stone := item.Stack{Item: r.items.Item("minecraft:stone"), Count: 1}
+	invalid, self := plugapi.KickCauseInvalidEntityAttacked, plugapi.KickCauseSelfInteraction
 	for _, x := range []struct {
 		name  string
 		what  func(a *client) *entity.Entity
 		stays bool
+		cause plugapi.KickCause
 	}{
 		{"Item", func(a *client) (e *entity.Entity) {
 			at := plusX(a.at(), 1)
 			r.do(func() { e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked) })
 			return e
-		}, false},
+		}, false, invalid},
 		{"Far", func(a *client) (e *entity.Entity) {
 			at := plusX(a.at(), 9)
 			r.do(func() { e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked) })
 			return e
-		}, true},
-		{"Self", func(a *client) *entity.Entity { return a.person().body.Entity }, false},
+		}, true, 0},
+		{"Self", func(a *client) *entity.Entity { return a.person().body.Entity }, false, self},
+		{"Clicker", func(a *client) *entity.Entity { return a.person().body.Entity }, false, self},
 	} {
 		a := r.join(x.name)
 		*kicks = nil
-		a.push(in.Attack{Entity: int32(x.what(a).ID)})
+		if id := int32(x.what(a).ID); x.name == "Clicker" {
+			a.push(in.Interact{Entity: id})
+		} else {
+			a.push(in.Attack{Entity: id})
+		}
 		a.settle()
 		var here bool
 		r.do(func() { here = r.sessions.ByName(x.name) != nil })
-		if here != x.stays || len(*kicks) != 0 == x.stays || !here && plugapi.KickCause((*kicks)[0].Cause) != plugapi.KickCauseInvalidEntityAttacked {
+		if here != x.stays || len(*kicks) != 0 == x.stays || !here && plugapi.KickCause((*kicks)[0].Cause) != x.cause {
 			t.Errorf("%s: here %v, and the plugins heard of %+v", x.name, here, *kicks)
 		}
 	}
@@ -270,6 +277,13 @@ func TestSpectatorsAttackItems(t *testing.T) {
 			r.entities.SetMode(anna.body, entities.Spectator)
 			stone := item.Stack{Item: r.items.Item("minecraft:stone"), Count: 1}
 			e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked)
+		})
+		a.push(in.Attack{Entity: int32(anna.body.ID)}, in.Interact{Entity: int32(anna.body.ID)})
+		a.settle()
+		r.do(func() {
+			if r.sessions.ByName("Anna") == nil {
+				t.Errorf("protocol %d: thrown out for a click on itself", protocol)
+			}
 		})
 		a.push(in.Attack{Entity: int32(e.ID)})
 		a.settle()
