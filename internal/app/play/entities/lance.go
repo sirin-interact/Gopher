@@ -99,7 +99,7 @@ func charges(rank int8, tires bool) goal {
 				if left && !x.leaves {
 					t.halt()
 				}
-			} else if x.held > from {
+			} else if x.held > from && t.usesFor() >= 0 { // a plugin may have let it sink
 				t.plan(deed{do: lanceHits, n: float32(x.held)})
 			}
 		} else if x.rests > 0 {

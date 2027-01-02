@@ -29,6 +29,12 @@ var (
 	ErrKey       = errors.New("malformed identifier")
 )
 
+// leftOut reports whether an item of a client only loses a component for this, because the game allows it: what nobody here can check,
+// and what would be too much for the clients that see it. Whatever else is wrong ends the connection, as in the game.
+func leftOut(err error) bool {
+	return errors.Is(err, errUnchecked) || errors.Is(err, ErrNotFinite) || errors.Is(err, ErrMemory) || errors.Is(err, ErrDepth)
+}
+
 // Decoder reads one packet. The first error sticks and later reads return zero values.
 type Decoder struct {
 	wire.Reader
@@ -36,6 +42,7 @@ type Decoder struct {
 	depth     int
 	memory    int
 	untrusted bool // the values will be shown to other clients
+	limits    bool // refuse what the game does not take from clients
 	scratch   Encoder
 	move      in.Move
 }
@@ -53,9 +60,24 @@ func (d *Decoder) spend(n int) {
 }
 
 func (d *Decoder) NBT() any {
-	v, size := d.SizedNBT(min(nbt.MaxSize, maxMemory-d.memory))
+	left := maxMemory - d.memory
+	v, size := d.SizedNBT(min(nbt.MaxSize, left))
+	if left < nbt.MaxSize && errors.Is(d.Err(), nbt.ErrSize) { // alone it might be small enough
+		d.Reset(nil)
+		d.Fail(ErrMemory)
+	}
 	d.spend(size)
 	return v
+}
+
+// elements reads the length of a list for which the game sets no limit.
+func (d *Decoder) elements(minSize int) int {
+	n := d.Count(math.MaxInt32, minSize)
+	if n > maxElements {
+		d.Fail(ErrMemory)
+		return 0
+	}
+	return n
 }
 
 func (d *Decoder) enter() bool {
@@ -73,7 +95,7 @@ func (d *Decoder) fits(s Shape, v any) {
 	if d.Err() != nil {
 		return
 	}
-	d.scratch = Encoder{Writer: wire.Writer{B: d.scratch.B[:0]}, codec: d.codec, strict: true}
+	d.scratch = Encoder{Writer: wire.Writer{B: d.scratch.B[:0]}, codec: d.codec, strict: true, limits: d.limits}
 	if s.Write(&d.scratch, v); d.scratch.err != nil {
 		d.Fail(d.scratch.err)
 	}

@@ -25,7 +25,7 @@ func TestRefusedTargetsMakeNobodyAngry(t *testing.T) {
 			name  string
 			lasts int
 		}{
-			{"enderman", endermanRage + endermanRageMore}, {"iron_golem", ironGolemRage + ironGolemRageMore}, {"zombified_piglin", deadPiglinRage + deadPiglinRageMore},
+			{"enderman", endermanRage + endermanRageMore}, {"iron_golem", rage + rageMore}, {"polar_bear", rage + rageMore}, {"zombified_piglin", deadPiglinRage + deadPiglinRageMore},
 		} {
 			x := &jealous{spare: p.ID}
 			b.env.Listener = x

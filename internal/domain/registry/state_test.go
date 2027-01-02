@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,32 @@ func TestLookups(t *testing.T) {
 	if !d.Tagged("minecraft:block", "minecraft:some", 2) || d.Tagged("minecraft:block", "minecraft:some", 1) || d.Tagged("a:b", "a:b", 0) {
 		t.Error("wrong tags")
 	}
+}
+
+func TestFreshTags(t *testing.T) {
+	d := testData()
+	is := func(when string, sorted, listed []ID) {
+		t.Helper()
+		if got := d.TagsOf("minecraft:block")["minecraft:some"]; !slices.Equal(got, sorted) {
+			t.Errorf("%s the tag holds %v, want %v", when, got, sorted)
+		}
+		if got := d.InOrder("minecraft:block", "minecraft:some"); !slices.Equal(got, listed) {
+			t.Errorf("%s the tag lists %v, want %v", when, got, listed)
+		}
+	}
+	is("at first", []ID{0, 2}, []ID{0, 2})
+	tags := func(ids ...ID) map[key.Key]map[key.Key][]ID {
+		return map[key.Key]map[key.Key][]ID{"minecraft:block": {"minecraft:some": ids}}
+	}
+	d.Renew(&Fresh{Order: tags(2, 0)})
+	is("with an order", []ID{0, 2}, []ID{2, 0})
+	d.Renew(&Fresh{Tags: tags(1, 2, 3), Order: tags(3, 1, 2)})
+	is("read again", []ID{1, 2, 3}, []ID{3, 1, 2})
+	if !d.Tagged("minecraft:block", "minecraft:some", 3) || d.Tagged("minecraft:block", "minecraft:some", 0) {
+		t.Error("the wrong blocks are tagged")
+	}
+	d.Renew(&Fresh{Tags: tags(1, 3)})
+	is("sorted in its files", []ID{1, 3}, []ID{1, 3})
 }
 
 func TestDefaultClock(t *testing.T) {

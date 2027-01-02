@@ -1593,6 +1593,38 @@ func TestGoatStaysInItsPen(t *testing.T) {
 	})
 }
 
+// TestHurtKidsComeBack: on the official servers a kid or a calf of a camel that something has hurt runs, walks back to a grown one, and
+// runs again.
+func TestHurtKidsComeBack(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, name := range []string{"goat", "camel", "armadillo", "sniffer"} {
+			back, blow := name != "sniffer", key.Key("minecraft:player_attack")
+			if name == "armadillo" {
+				blow = "minecraft:hot_floor" // it rolls up where somebody hits it
+			}
+			mother, m := b.put(name, 9.5, 64, 0.5)
+			m.Still = true
+			comes := 0
+			for range 6 {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				b.SetGrowth(e, -childhood)
+				b.Hurt(e, b.Damage(blow), 1)
+				for range 90 {
+					if b.pass(1); between(m.mind.goal, mother.Body.Pos) < 0.01 && m.mind.brain.fears > 0 {
+						comes++
+						break
+					}
+				}
+				b.exit(e, entity.Discarded)
+			}
+			if back != (comes >= 5) || !back && comes > 0 {
+				t.Errorf("%d of 6 young ones of a %s come back", comes, name)
+			}
+			b.exit(mother, entity.Discarded)
+		}
+	})
+}
+
 func TestGoatPicksItsVictims(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 6.5, 64, 0.5)
@@ -2703,7 +2735,7 @@ func TestBearStaysAngry(t *testing.T) {
 		b.pass(2)
 		saved := b.again(e)
 		b.exit(e, entity.Discarded)
-		for wait, angry := range map[int64]bool{10: true, bearAnger + 10: false} {
+		for wait, angry := range map[int64]bool{10: true, rage + rageMore + 10: false} {
 			now = 1000 + wait
 			fresh, err := b.Load(saved.Clone())
 			if err != nil {
@@ -2716,6 +2748,49 @@ func TestBearStaysAngry(t *testing.T) {
 			equal(t, "it hunts whom it hated", fresh.Logic.(*Mob).mind.target == p.ID, angry)
 			equal(t, "it is angry", fresh.Logic.(*Mob).Nature.(*PolarBear).Until != calm, angry)
 			b.exit(fresh, entity.Discarded)
+		}
+	})
+}
+
+// TestBearsFume sets a bear on a fox and has a player hit another one, and looks how long they are angry.
+func TestBearsFume(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newPackLab(t, v, &testSky{})
+		now := int64(1000)
+		b.env.Clock = func(*tick.Level) int64 { return now }
+		p, _ := b.join("Anna", 40.5, 64, 0.5)
+		for _, who := range []string{"fox", "player"} {
+			e, m := b.put("polar_bear", 0.5, 64, 0.5)
+			foe := p.Entity
+			if who == "fox" {
+				o, x := b.put("fox", 6.5, 64, 0.5)
+				foe, x.Still = o, true
+			} else {
+				b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 64, Z: 0.5}})
+				b.farmHit(p, e, 1)
+			}
+			b.until("it hunts the "+who, 600, func() bool { return m.mind.target == foe.ID })
+			b.pass(2)
+			x, ends := m.Nature.(*PolarBear), map[int64]bool{}
+			equal(t, "angry at the "+who, x.At, foe.UUID)
+			for range 40 {
+				now++
+				b.pass(1)
+				if ends[x.Until] = true; x.Until < now+rage || x.Until > now+rage+rageMore {
+					t.Errorf("angry at the %s for %d ticks", who, x.Until-now)
+				}
+			}
+			if len(ends) < 30 {
+				t.Errorf("the end of the anger at the %s moves %d times", who, len(ends))
+			}
+			if who == "player" {
+				b.SetMode(p, Creative)
+				b.pass(3)
+				equal(t, "angry at one in creative", x.raging(now), v == "1.21.11")
+			} else {
+				b.exit(foe, entity.Discarded)
+			}
+			b.exit(e, entity.Discarded)
 		}
 	})
 }

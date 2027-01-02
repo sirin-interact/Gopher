@@ -67,11 +67,12 @@ type Living struct {
 	cushion  *cushion // after a push by a wind charge, or a hit with a mace
 	dropped  drop     // the fall of a mob whose damage is on its way
 	fight    *fight
-	leaving  bool   // while the listener hears of its death
-	life     int32  // grows whenever a player comes back to life
-	hisses   uint64 // tick from which on flames on it are heard again when they go out
-	scared   int32  // age until which it runs from what hurt it
-	afoot    uint64 // from which on vessels take it along again after it has got off one, by the clock that stands still with the world
+	leaving  bool      // while the listener hears of its death
+	life     int32     // grows whenever a player comes back to life
+	hisses   uint64    // tick from which on flames on it are heard again when they go out
+	scared   int32     // age until which it runs from what hurt it
+	handles  *handling // what a plugin lets it use
+	afoot    uint64    // from which on vessels take it along again after it has got off one, by the clock that stands still with the world
 }
 
 type being interface{ living() *Living }
@@ -297,7 +298,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 		s.flame(e, false)
 		return
 	}
-	if s.stifled(r.space, &e.Body, eye) {
+	if p, ok := e.Logic.(*Player); !(ok && p.sleeps) && s.stifled(r.space, &e.Body, eye) {
 		s.Hurt(e, s.Damage(inWall), 1)
 	}
 	if s.in(r, e) {

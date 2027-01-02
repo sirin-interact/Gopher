@@ -139,6 +139,31 @@ func (c *Catalog) Set(reg key.Key, v any) ([]registry.ID, error) {
 	return slices.Compact(all), nil
 }
 
+// Listed returns what Set does in the order in which clients show it: a tag as its files have it, and a list as it is written.
+func (c *Catalog) Listed(reg key.Key, v any) ([]registry.ID, error) {
+	ids, err := c.Set(reg, v)
+	if err != nil {
+		return nil, err
+	}
+	if name, ok := v.(string); ok {
+		if tag, ok := strings.CutPrefix(name, "#"); ok {
+			ids = c.Data.InOrder(reg, key.Key(Canonical(tag)))
+		}
+		return ids, nil
+	}
+	listed := make([]registry.ID, 0, len(ids))
+	for i := range Length(v) {
+		name, _ := Element(v, i).(string)
+		more, _ := c.Entries(reg, name)
+		for _, id := range more {
+			if !slices.Contains(listed, id) {
+				listed = append(listed, id)
+			}
+		}
+	}
+	return listed, nil
+}
+
 func (c *Catalog) known(id registry.ID) bool {
 	return id >= 0 && int(id) < len(c.defaults) && id != c.air
 }

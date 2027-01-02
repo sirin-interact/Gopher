@@ -98,6 +98,29 @@ func TestKilledByTheWayDiesOnce(t *testing.T) {
 	equal(t, "alive", alive(e), false)
 }
 
+// TestDiesInAnotherWorld sends a being away in the middle of the hit that kills it.
+func TestDiesInAnotherWorld(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	below := b.addLevel("minecraft:the_nether", 1)
+	p, _ := b.join("Anna", 2.5, 64, 0.5)
+	e, m := b.put("zombie", 0.5, 64, 0.5)
+	b.equip(e, m, OffHand, b.stack("emerald", 1))
+	x.shoving = func(e *entity.Entity) { b.Teleport(e, Place{Level: below, Pos: e.Body.Pos}, "PLUGIN") }
+	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 1000)
+	emeralds := 0
+	for o := range b.rooms[1].ents.All() {
+		if it, ok := o.Logic.(*Item); ok && it.Stack == b.stack("emerald", 1) {
+			emeralds++
+		}
+	}
+	equal(t, "emeralds in the other world", emeralds, 1)
+	b.pass(deathLasts + 2)
+	for o := range b.rooms[1].ents.All() {
+		equal(t, "a body that stays", o.Type == e.Type, false)
+	}
+}
+
 func TestNewGearFallsWithWhoeverDiesOfIt(t *testing.T) {
 	x := &intruder{}
 	b := newMeadow(t, func(e *Env) { e.Listener = x })

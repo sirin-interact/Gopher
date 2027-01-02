@@ -370,6 +370,7 @@ func (b *lab) pass(n int) {
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
 		b.tickEffects(tk)
+		b.tickHandling(tk)
 		b.tickNoises(tk)
 		b.tickTraps(tk)
 		b.sweep(tk)

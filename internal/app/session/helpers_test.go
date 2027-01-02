@@ -227,6 +227,10 @@ func (g *game) Move(e *entity.Entity, to Place) *tick.Level {
 
 func (g *game) Leave(e *entity.Entity) { g.levelOf(e).Ents.Remove(e.ID, entity.Quit) }
 
+func (g *game) Rouse(*entity.Entity) {}
+
+func (g *game) Departs(e *entity.Entity) bool { g.Free(e); return true }
+
 func (g *game) Free(e *entity.Entity) {
 	ents := g.levelOf(e).Ents
 	if v := ents.ByID(e.Vehicle); v != nil {

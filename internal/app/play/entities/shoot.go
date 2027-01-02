@@ -562,8 +562,10 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 		return
 	}
 	at := x.start
-	if s.Dismount(by); !alive(by) {
-		return
+	if !isPlayer(by) { // plugins decide first whether a player goes there
+		if s.Dismount(by); !alive(by) {
+			return
+		}
 	}
 	if by = s.Teleport(by, Place{Level: l, Pos: at, Rot: by.Body.Rot}, "ENDER_PEARL"); by == nil {
 		return

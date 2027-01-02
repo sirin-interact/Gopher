@@ -33,6 +33,9 @@ const (
 // helperDir also holds chunks that are only begun, so it stays with the world.
 var helperDir = filepath.Join(".gopher", "helper")
 
+// startDir holds what lets Minecraft's own code start faster.
+var startDir = filepath.Join(".gopher", "cache", "start")
+
 // newHelper prepares the JVM that runs Minecraft's own code. It does not start before the first call.
 func (s *site) newHelper() *helper.Helper {
 	rest := usualRest
@@ -50,6 +53,8 @@ func (s *site) newHelper() *helper.Helper {
 		Small:        s.shares.Cramped(),
 		Idle:         rest,
 		Log:          slog.New(records{logger: s.log}),
+		Cache:        startDir,
+		Preparing:    s.shares.HelperRuns,
 		Running: func(on bool) {
 			first.Do(s.introduceHelper)
 			s.shares.HelperRuns(on)

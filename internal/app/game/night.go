@@ -150,7 +150,7 @@ type berth struct {
 	at    geom.BlockPos
 }
 
-// turnNight frees the beds of those who got up, wakes everybody whose bed is gone, and ends the night when enough people sleep.
+// turnNight frees the beds of those who got up, wakes everybody whose bed is gone and the dead, and ends the night when enough people sleep.
 func (g *Game) turnNight(*tick.Tick) {
 	for _, p := range g.people {
 		if p.bed == nil {
@@ -158,11 +158,18 @@ func (g *Game) turnNight(*tick.Tick) {
 		}
 		if _, asleep := p.body.Asleep(); asleep && g.entities.Level(p.body.Entity) == p.bed.level {
 			bed, ok := g.blocks.BedAt(p.bed.level, p.bed.at)
-			if ok && bed.Taken && bed.Rule.Sleep.Now(g.land(p.bed.level).dark()) {
+			if ok && bed.Taken && bed.Rule.Sleep.Now(g.land(p.bed.level).dark()) && !p.body.Dead() && !p.Spectator() {
 				p.tally.slept(g.now)
 				continue
 			}
-			g.entities.WakeUp(p.body)
+			if ok {
+				g.entities.WakeUp(p.body)
+			} else {
+				g.entities.LosesBed(p.body)
+			}
+			if _, asleep = p.body.Asleep(); asleep { // a plugin wants it so, and is asked again
+				continue
+			}
 		}
 		g.leaveBed(p)
 	}

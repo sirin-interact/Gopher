@@ -55,14 +55,17 @@ func init() {
 	}
 	contents = []content{
 		{"text", String, nil},
-		{"translate", String, map[string]Shape{"fallback": String, "with": {Write: checkArguments}}},
+		{"translate", String, map[string]Shape{"fallback": {Write: checkFallback}, "with": {Write: checkArguments}}},
 		{"keybind", String, nil},
 		{"score", Record(Req("name", String), Req("objective", String)), nil},
-		{"sprite", Identifier, map[string]Shape{"atlas": Identifier, "object": only("atlas"), "fallback": Text}},
-		{"player", profile, map[string]Shape{"hat": Bool, "object": only("player"), "fallback": Text}},
+		{"sprite", Identifier, map[string]Shape{"atlas": Identifier, "object": only("atlas"), "fallback": {Write: checkStandIn}}},
+		{"player", profile, map[string]Shape{"hat": Bool, "object": only("player"), "fallback": {Write: checkStandIn}}},
 	}
 	makeDialogs()
 }
+
+// strictTexts is the first protocol that looks at the count of an item in a hint and at the text in the place of a picture.
+const strictTexts = 775
 
 // content is one of the things a text can consist of: the field that makes it one, and those that may accompany it.
 type content struct {
@@ -97,6 +100,9 @@ func checkText(e *Encoder, v any) {
 		}
 		i := slices.IndexFunc(contents, func(c content) bool { return v.Has(c.field) })
 		if i < 0 {
+			if !v.Has("selector") && !v.Has("nbt") {
+				e.want("text", v)
+			}
 			e.Fail(errUnchecked)
 			return
 		}
@@ -183,7 +189,10 @@ func checkShownItem(e *Encoder, v any) {
 	id, _ := c.Get("id")
 	itemID.Write(e, id)
 	if count, ok := c.Get("count"); ok {
-		Between(1, 99).Write(e, count)
+		if n, _ := nbt.AsInt32(count); e.strict && (n < 1 || n > largestStack) && e.codec.data.Version.Protocol < strictTexts {
+			e.Fail(errUnchecked)
+		}
+		Between(1, largestStack).Write(e, count)
 	}
 	components, ok := c.Get("components")
 	if e.strict && (ok || id == "air" || id == air) {
@@ -197,14 +206,30 @@ func checkShownItem(e *Encoder, v any) {
 	e.persistentPatch(patch)
 }
 
-// checkUUID also takes text from the server.
+// checkUUID also takes text.
 func checkUUID(e *Encoder, v any) {
-	if s, ok := v.(string); ok && !e.strict {
+	if s, ok := v.(string); ok {
 		if _, ok := command.ParseUUID(s); ok {
 			return
 		}
 	}
 	UUID.Write(e, v)
+}
+
+// checkFallback leaves the decision to the game, which does without a fallback that is no text.
+func checkFallback(e *Encoder, v any) {
+	if _, ok := v.(string); !ok && e.strict {
+		e.Fail(errUnchecked)
+	}
+	String.Write(e, v)
+}
+
+// checkStandIn is for the text in the place of a picture.
+func checkStandIn(e *Encoder, v any) {
+	if e.strict && e.codec.data.Version.Protocol < strictTexts {
+		e.Fail(errUnchecked)
+	}
+	Text.Write(e, v)
 }
 
 func checkWord(e *Encoder, v any) {
@@ -224,6 +249,8 @@ func only(s string) Shape {
 func checkShadow(e *Encoder, v any) {
 	if l, ok := v.(*nbt.List); ok && l.Len() != 4 {
 		e.want("four parts of a colour", v)
+	} else if !ok && item.Length(v) >= 0 && e.strict { // the game also takes an array of four
+		e.Fail(errUnchecked)
 	}
 	Color.Write(e, v)
 }
@@ -231,7 +258,7 @@ func checkShadow(e *Encoder, v any) {
 func checkColor(e *Encoder, v any) {
 	s, _ := v.(string)
 	if hex, ok := strings.CutPrefix(s, "#"); ok {
-		if _, err := strconv.ParseUint(hex, 16, 24); err == nil {
+		if n, err := strconv.ParseInt(hex, 16, 32); err == nil && n >= 0 && n <= 0xFFFFFF {
 			return
 		}
 	}

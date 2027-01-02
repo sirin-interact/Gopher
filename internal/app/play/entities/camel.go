@@ -50,10 +50,10 @@ const (
 func camelKind() *species {
 	k := mountable(animal("camel", camelFlees, camelFollows, camelFollows, "minecraft:camel_food"), &riding{seats: 2, seat: camelSeat, holds: steedHolds, pace: camelPace, leaps: camelDashes})
 	k.goals = []goal{
-		camelFloats(0), mountFears(brainFears(1, camelFlees)), brainBreeds(2, 1, 2), camelComes(3), brainFollows(4, camelFollows), brainStrolls(5, camelStrolls, true, camelChooses), camelWaits(6),
+		camelFloats(0), mountFears(brainFears(1, camelFlees)), brainBreeds(2, 1, 2), camelComes(3), brainFollows(4, camelFollows, false), brainStrolls(5, camelStrolls, true, camelChooses), camelWaits(6),
 		gazes(7, gaze{player: 0.5, aside: 0.4, most: camelNeck}),
 	}
-	k.costs[path.NearThorns], k.wilful, k.born = 0, true, camelBorn
+	k.costs[path.NearThorns], k.wilful, k.born, k.rejoins = 0, true, camelBorn, camelFollows
 	k.nature, k.act = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives
 	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		if alive(e) && !m.Dead() {

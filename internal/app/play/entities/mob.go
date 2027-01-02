@@ -57,6 +57,7 @@ type Mob struct {
 	dry      bool           // it was out of the water in the last tick
 	dives    float32        // how loud its last move is if it has ended in water
 	clings   bool           // to a wall
+	grasped  int32          // age at which it began to use what it holds
 	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
 	work     func(*tick.Tick) // carries out the deeds
@@ -110,7 +111,7 @@ func (t *thought) settleDown() {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
 		m.rest.here, _ = t.w.room.Blocks.Get(blockAt(b.Pos))
-		m.rest.now = !t.w.treads(b)
+		m.rest.now = !t.w.treads(b) && !t.w.space.Drives(m.ground.Support)
 	}
 }
 

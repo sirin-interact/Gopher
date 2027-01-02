@@ -80,7 +80,7 @@ type Allay struct {
 func allayKind() *species {
 	k := &species{
 		goals: []goal{
-			staysAfloat(0), panics(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
+			staysAfloat(0), brainFears(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
 		},
 		costs: path.Airy, voice: "allay", loud: allayLoud, calls: 80, heels: -1,
 		nature: func() nature { return &Allay{} }, act: allayActs,

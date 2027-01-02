@@ -111,12 +111,24 @@ func (s *Entities) lurking(r *room, p *Player, bed geom.BlockPos) (found bool) {
 }
 
 // WakeUp ends the sleep of a player, who then stands beside its bed.
-func (s *Entities) WakeUp(p *Player) {
+func (s *Entities) WakeUp(p *Player) { s.getsUp(p, upBeside) }
+
+// LosesBed is WakeUp for somebody whose bed is gone. It stays where it lies.
+func (s *Entities) LosesBed(p *Player) { s.getsUp(p, upThere) }
+
+// What comes after the sleep.
+const (
+	upBeside    = iota // beside the bed, if listeners agree
+	upElsewhere        // to another place at once
+	upThere
+)
+
+func (s *Entities) getsUp(p *Player, then int) {
 	if !p.sleeps {
 		return
 	}
 	bed := p.bed
-	if alive(p.Entity) && !p.Dead() && !s.env.Listener.Rising(p, bed.Head) || !p.sleeps {
+	if alive(p.Entity) && !s.env.Listener.Rising(p, bed.Head) && !p.Dead() || !p.sleeps {
 		return
 	}
 	p.sleeps, p.slept, p.rose = false, 0, p.Age
@@ -125,17 +137,24 @@ func (s *Entities) WakeUp(p *Player) {
 		return
 	}
 	s.show(p.Entity, &out.Animation{ID: int32(p.ID), Code: out.WakeUp})
-	if p.Dead() {
+	r := s.roomOf(p.Entity)
+	if !p.Dead() {
+		s.setPose(p.Entity, s.known.standing)
+	}
+	if then == upThere {
+		p.put = true
 		return
 	}
-	s.setPose(p.Entity, s.known.standing)
-	r := s.roomOf(p.Entity)
 	at, rot, ok := s.BesideBed(r.Index, bed, p.Body.Rot.Yaw)
 	if !ok {
 		at, rot = middle(bed.Head), geom.Rot{Yaw: -90}
 		at.Y += squeezed
 	}
-	edit(p.Entity, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = at, geom.Vec3{}, rot })
+	edit(p.Entity, func(b *entity.Body) { b.Pos, b.Vel = at, geom.Vec3{} })
 	r.ents.Moved(p.Entity)
-	p.put = true
+	if then == upBeside {
+		s.setsDown(p, at, rot, OutOfBed)
+	} else {
+		edit(p.Entity, func(b *entity.Body) { b.Rot = rot })
+	}
 }

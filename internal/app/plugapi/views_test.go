@@ -318,6 +318,28 @@ func TestDeeds(t *testing.T) {
 	}
 }
 
+// TestMobsUseWhatTheyHold lets a cow use its empty hands, which it cannot.
+func TestMobsUseWhatTheyHold(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		if v, err := core.EntityOrder(cow, "use", int32(0)); v != int8(0) || err != nil {
+			t.Errorf("a cow with empty hands uses something: %v, %v", v, err)
+		}
+		for _, what := range []string{"finishUsing", "stopUsing"} {
+			if _, err := core.EntityOrder(cow, what, nil); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		for _, n := range []Num{NumUsedFor, NumUseLeft} {
+			if v, err := core.EntityGetNumber(cow, uint16(n)); v != 0 || err != nil {
+				t.Errorf("a cow has used it for %v, %v", v, err)
+			}
+		}
+	})
+}
+
 // TestPluginsExemptFromCollisions notes somebody with whom a cow does not collide.
 func TestPluginsExemptFromCollisions(t *testing.T) {
 	r := newRig(t)

@@ -297,6 +297,9 @@ func (t *thought) steer() {
 			most = m.kind.turns
 		}
 		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), most)}).Yaw
+		if m.kind.turns > 0 && m.kind.legs != nil && !t.free() {
+			speed *= shoreEases(between180(yawTo(d) - b.Rot.Yaw))
+		}
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		if t.gait.heads = true; m.kind.wings != nil {
 			// Never level: at the right height it sinks.
@@ -630,8 +633,8 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 		}
 		return t.glide(to, pace, reach)
 	}
-	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && (t.e.Vehicle == 0 || t.mount != nil) {
-		return false // nobody turns around in the air
+	if t.aloft() {
+		return false
 	}
 	if t.mount != nil && t.m.kind.skims && t.under.kind.skims && f.Kind(blockAt(b.Pos)) == path.Lava {
 		return false // striders on the back of others only know their way on land
@@ -669,6 +672,11 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	}
 	m.pursuit.climbs, m.pursuit.up = true, blockAt(to)
 	return found
+}
+
+// aloft reports whether a being is in the air, where nobody turns around.
+func (t *thought) aloft() bool {
+	return !t.legs().OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && (t.e.Vehicle == 0 || t.mount != nil)
 }
 
 // endsAtTheSun makes the way of one that stays in the shade end there. It reports whether all of the way is left.
