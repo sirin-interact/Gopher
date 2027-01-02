@@ -127,7 +127,7 @@ func TestGogglesWithoutAI(t *testing.T) {
 	})
 }
 
-// TestGettingOffWithoutAI: whoever gets off a mount that cannot turn goes to the right of its look, not of the own one.
+// TestGettingOffWithoutAI: whoever does not steer a mount gets off to the right of its look, not of the own one.
 func TestGettingOffWithoutAI(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		b.place(-4, 62, -4, 4, 63, 4, "stone")
@@ -139,19 +139,21 @@ func TestGettingOffWithoutAI(t *testing.T) {
 			{"horse", 90, geom.Vec3{Z: -0.998245}}, {"horse", 0, geom.Vec3{X: -0.998245}}, {"horse", 115, geom.Vec3{X: 0.465489, Z: -0.998245}},
 			{"donkey", 180, geom.Vec3{X: 0.998245}}, {"llama", -90, geom.Vec3{Z: 0.75001}}, {"camel", 90, geom.Vec3{Z: -1.15001}},
 		} {
-			e, m := b.put(x.kind, 0.5, 64, 0.5)
-			m.Still = true
-			b.setPlace(e, e.Body.Pos, geom.Rot{Yaw: x.yaw})
-			rider, r := b.put("zombie", 3.5, 64, 3.5)
-			r.Still = true
-			b.Mount(rider, e)
-			rider.Body.Rot.Yaw = x.yaw + 70
-			b.Dismount(rider)
-			if got := rider.Body.Pos.Minus(e.Body.Pos); got.Minus(x.side).Squared() > 1e-5 {
-				t.Errorf("off a %s that looks to %v: %v, want %v", x.kind, x.yaw, got, x.side)
+			for _, still := range []bool{true, false} {
+				e, m := b.put(x.kind, 0.5, 64, 0.5)
+				m.Still = still
+				b.setPlace(e, e.Body.Pos, geom.Rot{Yaw: x.yaw})
+				rider, r := b.put("zombie", 3.5, 64, 3.5)
+				r.Still = true
+				b.Mount(rider, e)
+				rider.Body.Rot.Yaw = x.yaw + 70
+				b.Dismount(rider)
+				if got := rider.Body.Pos.Minus(e.Body.Pos); got.Minus(x.side).Squared() > 1e-5 {
+					t.Errorf("off a %s that looks to %v: %v, want %v", x.kind, x.yaw, got, x.side)
+				}
+				b.exit(e, entity.Discarded)
+				b.exit(rider, entity.Discarded)
 			}
-			b.exit(e, entity.Discarded)
-			b.exit(rider, entity.Discarded)
 		}
 	})
 }
