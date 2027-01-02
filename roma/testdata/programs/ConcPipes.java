@@ -468,8 +468,9 @@ public class ConcPipes {
         ScheduledFuture<?>[] holder = new ScheduledFuture<?>[1];
         holder[0] = fixed.scheduleWithFixedDelay(() -> {
             if (counted.incrementAndGet() == 3) {
-                third.countDown();
+                while (holder[0] == null) Thread.onSpinWait(); // the other thread may not have it yet
                 holder[0].cancel(false);
+                third.countDown();
             }
         }, 0L, 2L, TimeUnit.MILLISECONDS);
         third.await();
