@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -37,10 +38,13 @@ type twirl struct {
 	lent  bool // a plugin has given the item, which nobody holds
 }
 
-// smashes ends the fall of a player who hits a being with a mace.
+// smashes ends the fall of a player who hits a being with a mace. Its client hears of that at once, and Paper asks nobody.
 func (s *Entities) smashes(p *Player, e *entity.Entity) {
 	v := s.flow(p.Entity)
-	s.SetVelocity(p.Entity, geom.Vec3{X: v.X, Y: smashStops, Z: v.Z})
+	v.Y = smashStops
+	p.restY, p.coasting, p.sway.vel = 0, false, v
+	edit(p.Entity, func(b *entity.Body) { b.Vel = v })
+	p.send(&out.EntityVelocity{ID: int32(p.ID), Vel: v})
 	height := p.Body.Pos.Y
 	if p.cushion != nil {
 		height = min(height, p.cushion.height)
@@ -103,7 +107,7 @@ func (s *Entities) quakes(by, e *entity.Entity, deep bool) {
 		}
 		push := geom.Vec3{X: way.X / max(far, tiny) * force, Y: waveUp, Z: way.Z / max(far, tiny) * force}
 		if push, ok := s.env.Listener.Shoving(o, by, ShovedAside, force, push); ok && alive(o) {
-			s.hurl(o, plus(s.paceOf(o), push))
+			s.SetVelocity(o, plus(s.paceOf(o), push))
 		}
 	}
 }

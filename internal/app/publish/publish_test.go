@@ -321,6 +321,36 @@ func TestNewBlocksWithoutDataAreTold(t *testing.T) {
 	}
 }
 
+type untold struct{ sign }
+
+func (untold) Untold() {}
+
+// TestUntoldDataStaysInTheChunk: whoever has the chunk gets the block alone.
+func TestUntoldDataStaysInTheChunk(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	for x, data := range []any{untold{sign{"moving"}}, sign{"hi"}} {
+		at := geom.BlockPos{X: int32(x), Y: 2, Z: 3}
+		l.Blocks.Set(at, 5)
+		l.Blocks.Column(geom.ChunkPos{}).PutEntity(&world.BlockEntity{Pos: at, Type: 7, Data: data})
+	}
+	r.step()
+	for x := range int32(2) {
+		if got := c.chunks[geom.ChunkPos{}][geom.BlockPos{X: x, Y: 2, Z: 3}]; got != 5 {
+			t.Errorf("the client has %d at %d, want the new block", got, x)
+		}
+	}
+	if len(c.other) != 1 {
+		t.Fatalf("got %d messages about data, want that of the sign alone", len(c.other))
+	}
+	if m := c.other[0].(*out.BlockEntityData); m.Pos.X != 1 {
+		t.Errorf("got %+v", m)
+	}
+}
+
 // TestDataOfANewBlockComesOnce has a plugin that places a sign and writes on it at once.
 func TestDataOfANewBlockComesOnce(t *testing.T) {
 	r := newRig(t, 1, nil)

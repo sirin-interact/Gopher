@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -287,6 +288,107 @@ func TestPalettesHaveTheExactWidth(t *testing.T) {
 					t.Errorf("version %d: %s with %d entries has %d words, want %d", version, name, palette.Len(), len(words), want)
 				}
 			}
+		}
+	}
+}
+
+// TestPackerAgainstSlow has sections in every form that they have in memory: long stretches and blocks thrown by dice, palettes with entries that no block has any more and in another order than on the
+// disk. What it writes is compared with a plain walk over all cells.
+func TestPackerAgainstSlow(t *testing.T) {
+	rng := rand.New(rand.NewPCG(11, 3))
+	p := packers.Get().(*packer)
+	defer packers.Put(p)
+	for round := range 3000 {
+		bits := []int{2, 4, 8, 16}[round%4]
+		n := []int{world.Volume, 64}[rng.IntN(2)]
+		kinds := 1 + rng.IntN(min(1<<bits, []int{3, 16, 40, 256, 5000}[rng.IntN(5)]))
+		stored := world.Packed{Bits: uint8(bits), Words: make([]uint64, n*bits/64)}
+		if bits < 16 {
+			for _, v := range rng.Perm(1 << 15)[:kinds] {
+				stored.Palette = append(stored.Palette, uint16(v))
+			}
+		}
+		used := 1 + rng.IntN(kinds)
+		long := []int{1, 5, 100, 2000}[rng.IntN(4)]
+		for i, v, left := 0, 0, 0; i < n; i++ {
+			if left == 0 {
+				v, left = rng.IntN(used), 1+rng.IntN(long)
+			}
+			left--
+			stored.Words[i*bits/64] |= uint64(v) << (i * bits % 64)
+		}
+		cells := make([]uint16, n)
+		stored.Unpack(cells)
+		var palette []uint16
+		for _, v := range cells {
+			if !slices.Contains(palette, v) {
+				palette = append(palette, v)
+			}
+		}
+		atLeast := 1 + rng.IntN(4)
+		want := []byte{}
+		if width := bitsFor(len(palette), atLeast); width > 0 {
+			words := make([]int64, wordsFor(n, width))
+			for i, v := range cells {
+				words[i/(64/width)] |= int64(slices.Index(palette, v)) << (i % (64 / width) * width)
+			}
+			want = appendEntry(want, "data", words)
+		}
+		p.open(stored)
+		got := p.appendData([]byte{}, n, atLeast)
+		for i, v := range palette {
+			if i >= len(p.palette) || p.value(i) != v {
+				t.Fatalf("round %d: another palette than %v", round, palette)
+			}
+		}
+		if len(p.palette) != len(palette) || !bytes.Equal(got, want) {
+			t.Fatalf("round %d: %d kinds in %d bits are written in another way", round, len(palette), bits)
+		}
+		p.close()
+		if slices.ContainsFunc(p.index[:], func(v uint16) bool { return v != 0 }) {
+			t.Fatalf("round %d: the packer remembers something", round)
+		}
+	}
+}
+
+// TestUnpackerAgainstSlow reads the cells of sections with palettes of every size, in long stretches and thrown by dice, and some that refer to an entry that is not there.
+func TestUnpackerAgainstSlow(t *testing.T) {
+	rng := rand.New(rand.NewPCG(12, 3))
+	u := new(unpacker)
+	for round := range 3000 {
+		n := []int{world.Volume, 64}[rng.IntN(2)]
+		u.palette = u.palette[:0]
+		for range 1 + rng.IntN([]int{1, 2, 16, 40, 300, 4096}[rng.IntN(6)]) {
+			u.palette = append(u.palette, uint16(rng.Uint32()))
+		}
+		atLeast := 1 + rng.IntN(4)
+		width := bitsFor(len(u.palette), atLeast)
+		want, words := make([]uint16, n), make([]int64, wordsFor(n, width))
+		long, broken := []int{1, 5, 100, 2000}[rng.IntN(4)], false
+		for i, v, left := 0, 0, 0; i < n; i++ {
+			if left == 0 {
+				v, left = rng.IntN(len(u.palette)), 1+rng.IntN(long)
+				if width > 0 && 1<<width > len(u.palette) && rng.IntN(20000) == 0 {
+					v, broken = len(u.palette), true
+				}
+			}
+			left--
+			if v < len(u.palette) {
+				want[i] = u.palette[v]
+			}
+			if width > 0 {
+				words[i/(64/width)] |= int64(v) << (i % (64 / width) * width)
+			}
+		}
+		for i := range u.cells {
+			u.cells[i] = 0xABCD // of the section before
+		}
+		err := u.unpack(nbt.Raw{Kind: nbt.LongArray, Data: nbt.AppendValue(nil, words)}, atLeast, n)
+		if (err != nil) != broken || err == nil && !slices.Equal(u.cells[:n], want) {
+			t.Fatalf("round %d: %d cells of %d kinds come back as others, or the error %v", round, n, len(u.palette), err)
+		}
+		if n < world.Volume && u.cells[n] != 0xABCD {
+			t.Fatalf("round %d: more than %d cells were written", round, n)
 		}
 	}
 }
@@ -776,6 +878,13 @@ func (u entityUpgrader) Entities(_ context.Context, from int32, data []byte) ([]
 	return u.change(from, data, func(c *nbt.Compound) {})
 }
 
+// forgetful drops what it does not know, as the generator does.
+type forgetful struct{ entityUpgrader }
+
+func (u forgetful) Chunk(_ context.Context, _ key.Key, from int32, data []byte) ([]byte, error) {
+	return u.change(from, data, func(c *nbt.Compound) { c.Delete(keyPluginValues) })
+}
+
 func TestUpgrade(t *testing.T) {
 	prepare := func(t *testing.T, f *fixture) {
 		edited(t, f, func(root, _ *nbt.Compound) { root.Put("DataVersion", int32(4000)) })
@@ -793,6 +902,21 @@ func TestUpgrade(t *testing.T) {
 			t.Errorf("entities are %v", entities)
 		}
 	})
+	t.Run("data of plugins", func(t *testing.T) {
+		const mine = `{"plugin:owner":"me","plugin:list":[I;1,2]}`
+		for name, u := range map[string]port.Upgrader{"kept": entityUpgrader{}, "dropped": forgetful{}} {
+			f := newFixture(t, 5141, func(o *Options) { o.Upgrader = u })
+			edited(t, f, func(root, _ *nbt.Compound) { root.Put("DataVersion", int32(4000)).Put(keyPluginValues, snbt(t, mine)) })
+			c, _ := f.load(t, geom.ChunkPos{})
+			if v, _ := c.Extra.Compound(keyPluginValues); !nbt.Equal(v, snbt(t, mine)) {
+				t.Errorf("%s: other data is %s", name, nbt.Format(c.Extra))
+			}
+			f.save(t, c)
+			if v, _ := f.tree(t, regionDir, geom.ChunkPos{}).Compound(keyPluginValues); !nbt.Equal(v, snbt(t, mine)) {
+				t.Errorf("%s: saved as %v", name, v)
+			}
+		}
+	})
 	t.Run("without entities", func(t *testing.T) {
 		f := newFixture(t, 5141, func(o *Options) { o.Upgrader = upgrader{} })
 		prepare(t, f)
@@ -808,6 +932,63 @@ func TestUpgrade(t *testing.T) {
 			t.Errorf("error is %v", err)
 		}
 	})
+}
+
+// finisher is a generator that finishes chunks and drops what it does not know.
+type finisher struct{ entityUpgrader }
+
+func (u finisher) Chunk(_ context.Context, _ key.Key, from int32, data []byte) ([]byte, error) {
+	return u.change(from, data, func(c *nbt.Compound) {
+		for _, name := range []string{"status", "Status", "retrogen", "below_zero_retrogen", keyPluginValues} {
+			c.Delete(name)
+		}
+		c.Put("DataVersion", from).Put("status", statusFull)
+	})
+}
+
+// TestHalfUpgradedChunks: Paper leaves finished chunks of older versions in the middle of their upgrade, with the number of its own version.
+func TestHalfUpgradedChunks(t *testing.T) {
+	const mine = `{"plugin:owner":"me"}`
+	for name, c := range map[string]struct {
+		version int32
+		left    string
+		whole   bool
+	}{
+		"finished":         {5141, `{status:"minecraft:noise_biomes",retrogen:{statuses_to_rerun:["minecraft:biomes"],target_status:"minecraft:full"}}`, true},
+		"finished in 1.12": {5141, `{status:"minecraft:noise_biomes",retrogen:{target_status:"minecraft:spawn"}}`, true},
+		"finished in 1.17": {4671, `{Status:"minecraft:noise",below_zero_retrogen:{target_status:"minecraft:full"}}`, true},
+		"begun before":     {5141, `{status:"minecraft:noise_biomes",retrogen:{target_status:"minecraft:features"}}`, false},
+		"begun":            {5141, `{status:"minecraft:noise_biomes"}`, false},
+		"begun in 1.21":    {4671, `{Status:"minecraft:noise"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, p := newFixture(t, c.version, func(o *Options) { o.Upgrader = finisher{} }), geom.ChunkPos{}
+			edited(t, f, func(root, _ *nbt.Compound) {
+				for name, v := range snbt(t, c.left).All() {
+					root.Put(name, v)
+				}
+				root.Put(keyPluginValues, snbt(t, mine))
+			})
+			f.write(t, entityDir, p, snbt(t, fmt.Sprintf(`{DataVersion:%d,Position:[I;0,0],Entities:[{id:"minecraft:villager"}]}`, c.version)))
+			got, entities := f.load(t, p)
+			if !c.whole {
+				if got.Status != world.Partial || !got.Extra.Has("status") || len(entities) != 0 {
+					t.Errorf("nobody would finish the chunk: %+v with %d entities", got, len(entities))
+				}
+				return
+			}
+			if got.Status != world.Full || len(entities) != 1 || got.Inhabited != 12345 {
+				t.Fatalf("%+v with %d entities", got, len(entities))
+			}
+			f.save(t, got, entities...)
+			if v, _ := f.tree(t, regionDir, p).Compound(keyPluginValues); !nbt.Equal(v, snbt(t, mine)) {
+				t.Errorf("data of plugins is saved as %v", v)
+			}
+			if list, _ := f.tree(t, entityDir, p).List("Entities"); list.Len() != 1 {
+				t.Errorf("%d entities are saved", list.Len())
+			}
+		})
+	}
 }
 
 // TestAStageAtATime: whoever begins does not wait, and whoever waits needs nothing that others could need.

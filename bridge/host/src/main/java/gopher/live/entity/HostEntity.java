@@ -19,6 +19,7 @@ import gopher.live.world.Places;
 import gopher.nms.Handles;
 import gopher.synth.Missing;
 import gopher.value.UnsafeMethods;
+import gopher.value.data.DataComponents;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtReader;
@@ -26,6 +27,7 @@ import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
+import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -404,6 +406,29 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     public final void field(String name, Object value) {
         byte[] written = NbtWriter.network(value);
         change(core -> core.entitySetMeta(id, name, written));
+    }
+
+    private Object component(String name) {
+        return ((Compound) field("component:" + name)).get("value");
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getData(DataComponentType.Valued<T> type) {
+        String name = DataComponents.name(type);
+        Object stored = component(name);
+        return stored == null ? null : (T) DataComponents.read(name, stored);
+    }
+
+    @Override
+    public <T> T getDataOrDefault(DataComponentType.Valued<? extends T> type, T fallback) {
+        T value = getData(type);
+        return value == null ? fallback : value;
+    }
+
+    @Override
+    public boolean hasData(DataComponentType type) {
+        return component(DataComponents.name(type)) != null;
     }
 
     /** Lets the entity do something at once. The answer is an empty compound for nothing. */

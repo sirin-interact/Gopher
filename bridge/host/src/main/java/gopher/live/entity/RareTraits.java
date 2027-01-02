@@ -313,6 +313,7 @@ public final class RareTraits {
 
     public static final class OfAnyArrow {
         private static final String WEAPON = "weapon";
+        private static final String SOUND = "SoundEvent";
 
         private OfAnyArrow() {}
 
@@ -357,7 +358,13 @@ public final class RareTraits {
         }
 
         public static Sound getHitSound(HostEntity self) {
-            return Sound.ENTITY_ARROW_HIT;
+            NamespacedKey name = self.field(SOUND) instanceof String text ? NamespacedKey.fromString(text) : null;
+            Sound sound = name == null ? null : Registry.SOUND_EVENT.get(name);
+            return sound == null ? Sound.ENTITY_ARROW_HIT : sound;
+        }
+
+        public static void setHitSound(HostEntity self, Sound sound) {
+            self.field(SOUND, Registry.SOUND_EVENT.getKeyOrThrow(sound).toString());
         }
     }
 

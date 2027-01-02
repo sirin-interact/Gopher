@@ -68,7 +68,7 @@ type configuration struct {
 // configure leaves the connection to the play state when it returns nil.
 func (a *attempt) configure(ctx context.Context, player *port.Player, again bool) (err error) {
 	g := &configuration{attempt: a, player: player}
-	g.guest = &guest{Server: a.Server, remote: a.remote, threshold: a.threshold, wake: func() { a.raw.SetReadDeadline(past) }}
+	g.guest = &guest{Server: a.Server, remote: a.remote, balancer: port.BalancerOf(ctx), threshold: a.threshold, wake: func() { a.raw.SetReadDeadline(past) }}
 	a.stream.guest.Store(g.guest)
 	g.ctx, g.visit.cancel = context.WithCancel(ctx)
 	g.visit.Visit = a.door.Receive(g.guest, again)

@@ -253,7 +253,10 @@ func (l *level) wrote(p pos) {
 
 func (j *job) overlaps(written uint64) bool {
 	switch j.kind {
-	case checkScaffold, checkCoral, checkFluid, checkCrop, checkWater:
+	case checkFluid:
+		// What falls asks for the ground of the place where it lands.
+		return written&bits.RotateLeft64(15, int(j.at.Y)-2) != 0
+	case checkScaffold, checkCoral, checkCrop, checkWater:
 		// These read at most one block above or below. Heights 64
 		// apart can alias, which only leads to another check.
 		return written&bits.RotateLeft64(7, int(j.at.Y)-1) != 0

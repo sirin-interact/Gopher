@@ -119,7 +119,7 @@ func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admiss
 	if !c.bus.Wants(event.KindAsyncPlayerPreLogin) {
 		return nil
 	}
-	id, leave := c.visitors.knock(a.Cookie)
+	id, leave := c.visitors.knock(caller{a.Cookie, port.BalancerOf(ctx)})
 	defer leave()
 	e := event.AsyncPlayerPreLogin{Profile: profileOf(v.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred, ID: id}
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
@@ -168,7 +168,7 @@ func translationOf(t text.Text) string {
 }
 
 // Login asks before the player has an entity, so its number is nobody.
-func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
+func (c crowd) Login(ctx context.Context, a port.LoginAttempt, v *port.Admission) {
 	if !c.bus.Wants(event.KindPlayerLogin) {
 		return
 	}
@@ -177,6 +177,7 @@ func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
 			Name: v.Profile.Name, Profile: profileOf(v.Profile), Address: a.Remote.String()},
 		Host: a.Host, Result: uint8(c.verdict(v)), Kick: v.Reason,
 	}
+	defer c.visitors.enter(nobody, caller{balancer: port.BalancerOf(ctx)})()
 	c.bus.Fire(&e)
 	if v.OK = e.Result == uint8(AdmissionAllowed); !v.OK {
 		v.Reason = e.Kick
@@ -206,6 +207,9 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 	noteVisit(bodyOf(p), x.login, time.Now())
 	if x.leave != nil {
 		*message = *x.leave
+	}
+	if !x.kicked {
+		c.lost(p, x.id, message)
 	}
 	if c.bus.Wants(event.KindPlayerQuit) {
 		reason := QuitReasonDisconnected
@@ -247,7 +251,7 @@ var kickCauses = map[string]KickCause{
 	"multiplayer.disconnect.duplicate_login": KickCauseDuplicateLogin, "multiplayer.disconnect.illegal_characters": KickCauseIllegalCharacters,
 	"multiplayer.disconnect.invalid_player_movement": KickCauseInvalidPlayerMovement, "multiplayer.disconnect.invalid_vehicle_movement": KickCauseInvalidVehicleMovement,
 	"multiplayer.disconnect.chat_validation_failed": KickCauseChatValidationFailed, "multiplayer.disconnect.too_many_pending_chats": KickCauseTooManyPendingChats,
-	"multiplayer.disconnect.invalid_public_key_signature": KickCauseInvalidPublicKeySignature,
+	"multiplayer.disconnect.invalid_public_key_signature": KickCauseInvalidPublicKeySignature, "disconnect.timeout": KickCauseTimeout,
 }
 
 func (c crowd) causeOf(p *session.Player, reason text.Text) KickCause {
@@ -258,13 +262,26 @@ func (c crowd) causeOf(p *session.Player, reason text.Text) KickCause {
 		return KickCausePlugin
 	case reason.Value != nil && (reason == set.Flying || reason == set.FlyingVehicle):
 		cause = KickCauseFlyingPlayer
-	case !known: // the server has no other words of its own, so they are those of an operator
+	case !known && p.Fate().Value == nil && !strings.Contains(translationOf(reason), "disconnect."): // the words of an operator
 		return KickCauseKickCommand
+	case !known:
+		return KickCauseUnknown
 	}
 	if cause == KickCauseFlyingPlayer && p.Body().Vehicle != 0 {
 		return KickCauseFlyingVehicle
 	}
 	return cause
+}
+
+// lost tells of a connection that the server has ended by itself. It is over already, so nobody can keep the player.
+func (c crowd) lost(p *session.Player, id int32, message *text.Text) {
+	why := p.Fate()
+	if why.Value == nil || translationOf(why) == "multiplayer.disconnect.server_shutdown" || !c.bus.Wants(event.KindPlayerKick) {
+		return
+	}
+	e := event.PlayerKick{P: id, Reason: why, Leave: *message, Cause: uint8(c.causeOf(p, why))}
+	c.bus.Fire(&e)
+	*message = e.Leave
 }
 
 func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {

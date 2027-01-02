@@ -235,7 +235,12 @@ func TestSlotsOfEntities(t *testing.T) {
 			{"mannequin", "armor.legs", "diamond_leggings", true}, {"mannequin", "armor.feet", "diamond_boots", true}, {"mannequin", "armor.feet", "diamond_leggings", false}, {"mannequin", "saddle", "saddle", true}, {"mannequin", "saddle", "stone", false},
 			{"mannequin", "armor.body", "iron_horse_armor", true}, {"mannequin", "armor.body", "white_carpet", true}, {"mannequin", "armor.body", "wolf_armor", true}, {"mannequin", "armor.body", "stone", false}, {"mannequin", "contents", "stone", false},
 			{"mannequin", "inventory.0", "stone", false}, {`mannequin {equipment:{saddle:{id:"saddle"}}`, "saddle", "air", true}, {"chest_minecart", "container.26", "stone", true}, {"hopper_minecart", "container.5", "stone", false}, {"painting", "contents", "stone", false},
+			{"sulfur_cube", "armor.body", "dirt", true}, {"sulfur_cube", "armor.body", "oak_planks", true}, {"sulfur_cube", "armor.body", "wolf_armor", true}, {"sulfur_cube", "armor.body", "stick", false}, {"sulfur_cube", "armor.body", "bookshelf", false},
+			{"sulfur_cube", "armor.head", "dirt", true}, {"sulfur_cube", "saddle", "dirt", false}, {"cow", "armor.body", "dirt", false}, {"slime", "armor.body", "dirt", false},
 		} {
+			if x.who == "sulfur_cube" && r.data.ID("minecraft:entity_type", "minecraft:sulfur_cube") < 0 {
+				continue
+			}
 			run("kill @e[tag=v]")
 			run("tag @e remove v")
 			kind, data, _ := strings.Cut(x.who, " {")

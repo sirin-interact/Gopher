@@ -123,20 +123,15 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	return true
 }
 
-// Stays reports whether something is a boss, which no portal takes out of its land.
-func (s *Service) Stays(e *entity.Entity) bool {
-	return e.Type == s.known.wither || e.Type == s.known.dragon
-}
+const savedTravels = "Gopher.Travels"
 
-// Teleporting keeps the bosses in their land. Plugins and commands may still move them.
-func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
-	if b.s.Stays(e) {
-		switch cause {
-		case entities.ThroughNether, entities.ThroughEnd, entities.ThroughGateway:
-			return false
-		}
+// Stays reports whether something is a boss, which portals do not work for. They take it along as a rider, and plugins can let a wither pass.
+func (s *Service) Stays(e *entity.Entity) bool {
+	if e.Type != s.known.wither {
+		return e.Type == s.known.dragon
 	}
-	return b.Listener.Teleporting(e, to, cause)
+	travels, _ := e.Extra.Bool(savedTravels)
+	return !travels
 }
 
 func (b beings) Appearing(e *entity.Entity, st item.Stack) bool {

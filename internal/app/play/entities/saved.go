@@ -67,7 +67,15 @@ func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
 		}
 	}
 	s.savePassengers(e, c)
+	if at, ok := OriginOf(e); ok && !c.Has(savedOrigin) {
+		c.Put(savedOrigin, doubles(at))
+	}
 	return c
+}
+
+// OriginOf returns where something that is no being came into the world. It is false for players, whom that is not asked of, and for what comes from a file, where it may stand.
+func OriginOf(e *entity.Entity) (geom.Vec3, bool) {
+	return e.Origin, !e.Stored && !isPlayer(e)
 }
 
 // saver is logic that has a saved form.
@@ -147,7 +155,7 @@ func (s *Entities) revive(c *nbt.Compound) (*entity.Entity, error) {
 		id = s.newUUID()
 	}
 	e := s.Types.New(s.NewID(), id, kind)
-	e.Extra = c
+	e.Extra, e.Stored = c, true
 	e.Body.Pos = bounded(pos)
 	s.loadBody(e, c)
 	var err error
@@ -380,6 +388,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 		c = nbt.NewCompound()
 	}
 	s.saveBody(p.Entity, c)
+	c.Put("Motion", doubles(s.paceOf(p.Entity)))
 	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
 	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", p.hurtTime())
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)

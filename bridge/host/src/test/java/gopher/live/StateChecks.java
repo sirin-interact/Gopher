@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
@@ -44,6 +45,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.CommandBlock;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.EnderChest;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
 import org.bukkit.block.Lectern;
@@ -52,6 +54,7 @@ import org.bukkit.block.Skull;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.Lightable;
 import org.bukkit.block.sign.Side;
+import org.bukkit.entity.Cat;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.CommandMinecart;
@@ -221,6 +224,28 @@ final class StateChecks {
         same(null, chest.getInventory().getItem(4));
         same(27, chest.getInventory().getSize());
         same(block.getLocation(), chest.getInventory().getLocation());
+    }
+
+    public static void somethingAboveKeepsLidsShut() {
+        needsPack();
+        for (Material kind : List.of(Material.CHEST, Material.ENDER_CHEST)) {
+            Block block = fresh(7, kind);
+            Supplier<Boolean> shut = () -> block.getState() instanceof Chest chest ? chest.isBlocked() : ((EnderChest) block.getState()).isBlocked();
+            Block above = block.getRelative(0, 1, 0);
+            above.setType(Material.STONE);
+            holds(shut.get(), kind + " below a stone");
+            above.setBlockData(Material.OAK_SLAB.createBlockData("[type=double]"));
+            holds(shut.get(), kind + " below two slabs");
+            for (Material open : List.of(Material.GLASS, Material.OAK_SLAB, Material.AIR)) {
+                above.setType(open);
+                holds(!shut.get(), kind + " below " + open);
+            }
+            Cat cat = world().spawn(above.getLocation().add(0.5, 0, 0.5), Cat.class);
+            holds(!shut.get(), kind + " below a cat that stands");
+            cat.setSitting(true);
+            same(kind == Material.CHEST, shut.get());
+            cat.remove();
+        }
     }
 
     public static void statesKeepDataOfPlugins() {

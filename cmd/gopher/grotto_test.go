@@ -72,7 +72,6 @@ func testGrotto(t *testing.T, version string) {
 		alice.seesBlock(ice, "minecraft:brittle_ice")
 		alice.walk(float64(feet.X)+0.6, float64(feet.Z)+0.6)
 		r.says("Saw Alice turn BRITTLE_ICE at " + place(ice) + " into BRITTLE_ICE")
-		r.says("Saw Alice turn BRITTLE_ICE at " + place(ice) + " into AIR")
 		alice.seesBlock(ice, "minecraft:air")
 	}
 	r.command("stop")

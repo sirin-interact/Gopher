@@ -112,7 +112,9 @@ func (g *Game) treasure(l *tick.Level, at geom.BlockPos, st item.Stack, want loo
 		return st
 	}
 	q := chart.Quest{From: at, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !old}
-	switch a := g.asks(l, at, tagged(want.Destination), want.Radius, q.Fresh); {
+	a := g.asks(l, at, tagged(want.Destination), want.Radius, q.Fresh)
+	q.Radius, q.Fresh = min(a.radius, max(want.Radius, farSearch)), a.fresh // a search without end would keep the generator busy
+	switch {
 	case a.at != nil:
 		return g.atlas.Point(st, l.Dim.Key, want.Zoom, q, *a.at)
 	case a.decided:
@@ -221,12 +223,12 @@ func (g *Game) seek(l *tick.Level, from geom.BlockPos, tag key.Key, done func(*g
 		done(a.at)
 		return
 	}
-	seekers{g, finder}.searchFor(l, from, false, a.names, func(at *geom.BlockPos, _ key.Key) {
+	seekers{g, finder}.searchFor(l, from, false, a.names, a.within(from, func(at *geom.BlockPos, _ key.Key) {
 		if at != nil && !a.other {
 			g.sought = sought{l, from.Chunk(), tag, at}
 		}
 		done(at)
-	})
+	}))
 }
 
 func (g *Game) locator() cmds.Locator {
@@ -285,10 +287,28 @@ func (g *Game) askTerrain() func(context.Context, *tick.Level, port.Search) (*po
 	}
 }
 
+// askTreasure is askTerrain for maps.
+func (g *Game) askTreasure() func(context.Context, *tick.Level, port.Treasure) (*port.Found, error) {
+	t, ok := g.opt.Terrain.(port.Treasurer)
+	if !ok {
+		return nil
+	}
+	s := seekers{Game: g}
+	return func(ctx context.Context, l *tick.Level, w port.Treasure) (*port.Found, error) {
+		if !s.has(l, false) {
+			return nil, nil
+		}
+		return t.Treasure(ctx, l.Dim, w)
+	}
+}
+
 // asked is what comes of a question about a search for structures.
 type asked struct {
 	names   []string // to look for
 	other   bool     // that somebody else has chosen
+	nearer  bool     // no farther than radius, which somebody else has chosen
+	radius  int32    // chunks
+	fresh   bool     // only where nobody has been, as far as the search knows that
 	decided bool     // there is no search, and at is its result
 	at      *geom.BlockPos
 	what    key.Key
@@ -299,9 +319,22 @@ const (
 	quickSearch = 50
 )
 
+// within forgets what is farther away than somebody wants it. The search itself goes as far as always.
+func (a *asked) within(from geom.BlockPos, done func(*geom.BlockPos, key.Key)) func(*geom.BlockPos, key.Key) {
+	if !a.nearer {
+		return done
+	}
+	return func(at *geom.BlockPos, what key.Key) {
+		if at != nil && apartFrom(from, *at) > 16*float64(a.radius) {
+			at, what = nil, ""
+		}
+		done(at, what)
+	}
+}
+
 // asks lets plugins decide about a search for structures by their name or tag.
 func (g *Game) asks(l *tick.Level, from geom.BlockPos, name string, radius int32, fresh bool) asked {
-	usual := asked{names: []string{name}}
+	usual := asked{names: []string{name}, radius: radius, fresh: fresh}
 	if g.api == nil || !g.api.Searches() {
 		return usual
 	}
@@ -319,10 +352,11 @@ func (g *Game) asks(l *tick.Level, from geom.BlockPos, name string, radius int32
 	if x.Found != nil {
 		return asked{decided: true, at: x.Found, what: x.What}
 	}
+	nearer := x.Radius != radius
 	if slices.Equal(x.Names, names) {
-		return usual
+		x.Names = usual.names
 	}
-	return asked{names: x.Names, other: true}
+	return asked{names: x.Names, other: nearer || !slices.Equal(x.Names, usual.names), nearer: nearer, radius: x.Radius, fresh: x.Fresh}
 }
 
 const structures = "minecraft:worldgen/structure"
@@ -336,7 +370,7 @@ func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name stri
 		done(a.at, a.what)
 		return
 	}
-	s.searchFor(l, from, biome, a.names, done)
+	s.searchFor(l, from, biome, a.names, a.within(from, done))
 }
 
 // searchFor finds nothing in worlds that the game does not make, except the biome of those made of layers.

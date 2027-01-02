@@ -45,7 +45,7 @@ func TestPlayersLeanIntoMobs(t *testing.T) {
 	at := e.Body.Pos
 	b.pass(5)
 	equal(t, "nobody touches it", e.Body.Pos, at)
-	b.setVelocity(p.Entity, geom.Vec3{X: 0.5}, geom.Vec3{X: 0.5})
+	b.SetVelocity(p.Entity, geom.Vec3{X: 0.5})
 	b.pass(3)
 	if went := e.Body.Pos.X - at.X; went < 0.02 {
 		t.Errorf("the cow went %v blocks", went)

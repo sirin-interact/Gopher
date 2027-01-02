@@ -57,6 +57,7 @@ func (s *scene) meddle(seed uint64) {
 			l.set(at, s.state(part), how)
 		}
 	}
+	s.b.learnReactions() // now they answer
 }
 
 // waiting lists all scheduled ticks and block events in their order.

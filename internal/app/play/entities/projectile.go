@@ -35,6 +35,7 @@ type Projectile struct {
 	Pickup Pickup
 	Pierce int8       // beings that an arrow goes through
 	Weapon item.Stack // it was shot with
+	Thud   key.Key    // the sound of an arrow when it hits something
 	Fire   int32      // ticks it still burns
 	Power  float32    // of the explosion of a fireball
 	Kindle bool       // that explosion leaves fire
@@ -52,7 +53,6 @@ type Projectile struct {
 	start     geom.Vec3 // of its last move
 	wet       bool
 	stuck     bool
-	landed    bool // once, which is heard differently from the next times
 	dealt     bool // it has hit, and hurts nobody any more
 	loyalty   int32
 	returning bool           // to its owner, through everything
@@ -880,7 +880,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		}
 		if flat, push := math.Hypot(speed.X, speed.Z), s.punch(x.Weapon, o, src, 0); push > 0 && flat > 0 && !s.Rooted(o) {
 			f := float64(push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
-			s.hurl(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
+			s.SetVelocity(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
 		}
 		if p, ok := s.playerOf(by); ok && isPlayer(o) && o != by {
 			p.send(&out.Event{Code: eventArrowHit})
@@ -907,17 +907,23 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 }
 
-// thud is the sound of an arrow that hits something.
+// thud is the sound of an arrow that hits something. On the ground it gets the usual one for the next time, whatever it had before.
 func (s *Entities) thud(r *room, e *entity.Entity, x *Projectile, ground bool) {
-	name := key.Key("minecraft:entity.arrow.hit")
-	switch {
-	case x.flight.kept && ground && !x.landed:
-		name = "minecraft:item.trident.hit_ground"
-	case s.isItem(x.Weapon, crossbow):
-		name = "minecraft:item.crossbow.hit"
+	name := x.Thud
+	if ground {
+		x.Thud = arrowThud
 	}
-	x.landed = x.landed || ground
 	s.sound(r.Level, e.Body.Pos, name, sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+}
+
+const arrowThud key.Key = "minecraft:entity.arrow.hit"
+
+// usualThud is the sound of an arrow of which nobody has said how it sounds.
+func (x *Projectile) usualThud() key.Key {
+	if x.flight.kept {
+		return "minecraft:item.trident.hit_ground"
+	}
+	return arrowThud
 }
 
 // LandingOf returns what a projectile has hit last.

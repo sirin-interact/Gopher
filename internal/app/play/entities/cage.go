@@ -96,7 +96,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 		return nil, false
 	}
 	if LivingOf(e) == nil {
-		if s.Enter(e, l) != nil || !alive(e) {
+		if e.Stored = false; s.Enter(e, l) != nil || !alive(e) {
 			return nil, false
 		}
 	} else if !s.appear(e, l, c.Why) {

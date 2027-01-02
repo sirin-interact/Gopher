@@ -38,9 +38,9 @@ func testGauge(t *testing.T, k *kit) {
 	if strings.Contains(r.output(), "listens to events that this server does not have yet") {
 		t.Error("the server says that it does not tell when ticks begin and end")
 	}
-	r.command("setblock 0 -50 0 minecraft:chest")
+	r.command("setblock 0 -50 0 minecraft:furnace")
 	r.command("gauge world")
-	r.says("world 1 3 false true")
+	r.says("world 1 1 3 false true")
 
 	r.command("gauge slow 6 0")
 	r.command("gopher report 3")
@@ -56,7 +56,7 @@ func testGauge(t *testing.T, k *kit) {
 	if took, ok := listedBefore(report, ", "); !ok || took < 5.9 {
 		t.Errorf("the most expensive part takes %v ms", took)
 	}
-	for _, want := range []string{"task Gauge$1 9", "chunks, entities: ", "block entities: 1 (1 chest)", "threads busy with the server", "MiB of memory for worlds and players"} {
+	for _, want := range []string{"task Gauge$1 9", "chunks, entities: ", "block entities: 1 (1 furnace)", "threads busy with the server", "MiB of memory for worlds and players"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report has no %q", want)
 		}

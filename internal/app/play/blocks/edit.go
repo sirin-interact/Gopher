@@ -144,6 +144,12 @@ func (l *level) answered(p pos) bool {
 	return false
 }
 
+// quiet reports whether no block next to p takes notice of a change there, so that they need not be asked one after the other. Plugins that listen hear of each of them all the
+// same, and while other updates wait their turn nobody knows yet what will be there by then.
+func (l *level) quiet(p pos) bool {
+	return l.b.hot&Updates == 0 && l.updates.count == 0 && !l.answered(p)
+}
+
 // Fit returns what a block turns into at a place because of its neighbours.
 func (b *Blocks) Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State {
 	return b.of(l).settle(at, s)

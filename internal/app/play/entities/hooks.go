@@ -308,17 +308,17 @@ func (s *Entities) voiced(e *entity.Entity, m *Mob, sound string, pitch float32)
 	return true
 }
 
-// poses is setPose for a being whose size depends on more than that. One that is in no level yet asks nobody.
+// poses is setPose for a mob. One that is in no level yet asks nobody.
 func (s *Entities) poses(e *entity.Entity, m *Mob, pose uint8) {
-	if e.Body.Pose == pose {
+	if e.Body.Pose == pose || e.Posed {
 		return
 	}
 	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
 		s.setPose(e, pose)
-	} else {
-		edit(e, func(b *entity.Body) { b.Pose = pose })
-		e.Set(s.known.pose, pose)
+		return
 	}
+	edit(e, func(b *entity.Body) { b.Pose = pose })
+	e.Set(s.known.pose, pose)
 	s.resize(e, m)
 }
 

@@ -36,6 +36,21 @@ func presets() *registry.Data {
 	return d
 }
 
+// TestDimensionsOfDebugWorlds: up to 26.3 all of them show the blocks, whatever the file says.
+func TestDimensionsOfDebugWorlds(t *testing.T) {
+	d := presets()
+	d.Files = func(string) ([]byte, bool) {
+		return []byte(`{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:debug"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","settings":"minecraft:nether"}}}}`), true
+	}
+	for protocol, want := range map[int32]string{debugOverworld - 1: `{type:"minecraft:the_nether",generator:{type:"minecraft:debug"}}`, debugOverworld: `{type:"minecraft:the_nether",generator:{type:"minecraft:noise",settings:"minecraft:nether"}}`} {
+		d.Version.Protocol = protocol
+		dim, _ := dimensionsOf(d, debugWorld, "", t.Errorf).Compound(string(nether))
+		if got := nbt.Format(dim); got != want {
+			t.Errorf("%d: the nether is %s", protocol, got)
+		}
+	}
+}
+
 func TestTypesOfWorlds(t *testing.T) {
 	d := presets()
 	const usual = `{biome:"minecraft:plains",lakes:0b,layers:[{block:"minecraft:sand",height:1}],structure_overrides:["minecraft:villages"]}`
