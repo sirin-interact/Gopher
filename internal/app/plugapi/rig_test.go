@@ -663,6 +663,7 @@ func (r *rig) held(p geom.ChunkPos) bool {
 type atlas struct {
 	*rig
 	values map[*tick.Level]*nbt.Compound
+	parts  port.Parts // that somebody has asked for last
 	fail   error
 	haven  *tick.Level
 }
@@ -695,6 +696,8 @@ func (x *atlas) Save(*tick.Level, bool) error {
 	x.ether.saves++
 	return x.fail
 }
+
+func (x *atlas) SetParts(_ *tick.Level, parts port.Parts) { x.parts = parts }
 
 func (x *atlas) Haven() *tick.Level     { return x.haven }
 func (x *atlas) SetHaven(l *tick.Level) { x.haven = l }
@@ -775,6 +778,7 @@ func newRigOn(t testing.TB, arena *offheap.Arena[world.Class, world.Ref], listed
 	r.api.Attach(Game{
 		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
+		Revive: func(p *entities.Player) { r.entities.Respawn(p, r.homeOf()) },
 		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
 			if who == "Stranger" {

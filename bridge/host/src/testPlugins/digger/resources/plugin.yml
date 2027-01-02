@@ -1,0 +1,8 @@
+name: Digger
+version: "1.0"
+main: digger.DiggerPlugin
+api-version: "1.21"
+load: STARTUP
+commands:
+  digger:
+    description: Makes worlds of which the game makes some parts, and counts what is in them

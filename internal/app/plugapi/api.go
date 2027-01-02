@@ -71,6 +71,7 @@ type Game struct {
 	Mount       func(p *entities.Player, mount *entity.Entity, title text.Text) bool // opens the window of an animal; may be nil
 	Sleep       func(p *entities.Player, bed geom.BlockPos, forced bool) bool        // may be nil
 	Home        func(p *entities.Player) (entities.Place, bool)                      // where a player would come back now, false for no such place
+	Revive      func(p *entities.Player)                                             // brings somebody back from the dead at once, as far as the land is there
 	Entered     func(*tick.Level, *entity.Entity)                                    // hears of entities that plugins have put into a level; may be nil
 	Statistic   func(p *entities.Player, kind, name key.Key) int32
 	// SetStatistic reports false for a statistic that the version does not have.
@@ -162,6 +163,8 @@ type Worlds interface {
 	// Hardcore is a setting of each world that a plugin has made, and one for all worlds of the level.
 	Hardcore(*tick.Level) bool
 	SetHardcore(l *tick.Level, on bool)
+	// SetParts says what the generator of a plugin leaves to the game. It comes before the first chunk.
+	SetParts(l *tick.Level, parts port.Parts)
 }
 
 type About struct {

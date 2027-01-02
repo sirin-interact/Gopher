@@ -150,6 +150,22 @@ func TestAWorldWithPlayersStays(t *testing.T) {
 	})
 }
 
+// TestPartsOfNewLand come from the plugin that makes the chunks.
+func TestPartsOfNewLand(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core, worlds := r.api.Core(), r.api.game.Worlds.(*atlas)
+		for _, parts := range []port.Parts{port.Noise | port.Mobs, 0, port.AllParts} {
+			if err := core.WorldSet(0, "parts", int32(parts)); err != nil || worlds.parts != parts {
+				t.Errorf("%b has become %b, %v", parts, worlds.parts, err)
+			}
+		}
+		for _, v := range []any{int32(-1), int32(port.AllParts) + 1, "all"} {
+			r.wantErr("parts that nobody knows", core.WorldSet(0, "parts", v), ErrArgument)
+		}
+	})
+}
+
 // numbers is the form of a section or its biomes on the way to a plugin.
 func numbers(list ...uint16) (b []byte) {
 	for _, v := range list {
@@ -165,7 +181,7 @@ func TestChunksOfPlugins(t *testing.T) {
 	cells := make([]uint16, world.Volume)
 	cells[5<<8|4<<4|3] = chest
 	var seen *event.ChunkGenerate
-	m := r.api.Maker(7, nil)
+	m := r.api.Maker(7, func() (port.Generator, error) { return nil, nil })
 	if _, _, err := m.Generate(t.Context(), dim, at); !errors.Is(err, errNoMaker) {
 		t.Errorf("without a plugin: %v", err)
 	}
@@ -203,13 +219,14 @@ func TestChunksOfPlugins(t *testing.T) {
 	under := fake.GeneratorFunc(func(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 		c := d.NewColumn(p)
 		c.FluidTicks = []world.ScheduledTick{{Pos: geom.BlockPos{X: -30, Y: 5, Z: 52}}}
+		c.Extra = nbt.NewCompound().Put("structures", nbt.NewCompound())
 		cells := [world.Volume]uint16(cells)
 		return c, []*nbt.Compound{nbt.NewCompound()}, c.Fill(2, &cells)
 	})
 	var given int
 	answer = func(e *event.ChunkGenerate) { given = len(e.Sections[1]) }
-	c, mobs, err = r.api.Maker(7, under).Generate(t.Context(), dim, at)
-	if err != nil || given != stateBytes*world.Volume || uint16(c.Get(-29, 5, 52)) != chest || len(mobs) != 1 || len(c.FluidTicks) != 1 {
+	c, mobs, err = r.api.Maker(7, func() (port.Generator, error) { return under, nil }).Generate(t.Context(), dim, at)
+	if err != nil || given != stateBytes*world.Volume || uint16(c.Get(-29, 5, 52)) != chest || len(mobs) != 1 || len(c.FluidTicks) != 1 || !c.Extra.Has("structures") {
 		t.Errorf("what is underneath got lost: %d bytes, %v", given, err)
 	}
 	c.Release()
@@ -280,7 +297,8 @@ func (deaf) FireAsync(ctx context.Context, _ event.Event) error {
 
 func TestAGeneratorThatHangs(t *testing.T) {
 	r := newRig(t)
-	m := &maker{api: &API{bus: deaf{}, data: r.data}, patience: 20 * time.Millisecond}
+	alone := func() (port.Generator, error) { return nil, nil }
+	m := &maker{api: &API{bus: deaf{}, data: r.data}, under: alone, patience: 20 * time.Millisecond}
 	if _, _, err := m.Generate(t.Context(), r.levels[0].Dim, geom.ChunkPos{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("got %v", err)
 	}

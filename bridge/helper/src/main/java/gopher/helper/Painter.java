@@ -219,8 +219,9 @@ final class Painter {
                 copy(x, z);
             }
         }
-        for (int x = fromX; x <= toX; x++) {
-            for (int z = fromZ; z <= toZ; z++) {
+        // Random numbers are drawn on the way, so the order counts. Commands of the game go along x first.
+        for (int z = fromZ; z <= toZ; z++) {
+            for (int x = fromX; x <= toX; x++) {
                 Object part = construct(game("world.level.levelgen.structure.BoundingBox"), x << 4, low, z << 4, (x << 4) + SIDE - 1, high, (z << 4) + SIDE - 1);
                 call(start, "placeInChunk", region, call(level, "structureManager"), generator(), random, part, construct(game("world.level.ChunkPos"), x, z));
             }

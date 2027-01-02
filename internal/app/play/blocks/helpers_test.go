@@ -71,7 +71,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	if err != nil {
 		t.Fatal(err)
 	}
-	arena, err := offheap.New[world.Class, world.Ref](512<<20, nil)
+	arena, err := offheap.New[world.Class, world.Ref](16<<20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

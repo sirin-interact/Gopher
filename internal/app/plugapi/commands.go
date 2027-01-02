@@ -298,6 +298,14 @@ const (
 	nodeRestricted = 32
 )
 
+// The bits that the wire leaves free say what plugins have done to a command.
+const (
+	nodeMarks  = nodeHidden | nodeAsItIs
+	nodeHidden = 64                      // it is not shown
+	nodeAsItIs = 128                     // its arguments are those of the plugins, also when it is one of the core
+	nodeOnTop  = nodeHidden | nodeAsItIs // what is below it comes on top of what the core knows
+)
+
 // treeFor returns all commands a player may use, or nil when the plugins do not answer. The plugins know a command of the
 // core only by name, so that its arguments come from here.
 func (a *API) treeFor(p *peer) *out.Commands {
@@ -314,8 +322,10 @@ func (a *API) treeFor(p *peer) *out.Commands {
 		tree.Nodes[i] = nodeOf(n)
 	}
 	p.core = coreNames(tree)
+	marks := func(i int32) uint8 { return nodes[i].Flags & nodeMarks }
+	tree.Nodes[0].Children = slices.DeleteFunc(tree.Nodes[0].Children, func(i int32) bool { return marks(i) == nodeHidden })
 	if _, ok := a.game.Crowd.Of(p.Body()); ok {
-		graft(tree, a.game.Commands.Whole(), p.core)
+		graft(tree, a.game.Commands.Whole(), p.core, marks)
 	}
 	tree.Nodes[0].Children = a.offered(p, tree, tree.Nodes[0].Children)
 	return pruned(tree)
@@ -395,8 +405,8 @@ func coreNames(tree *out.Commands) map[string]bool {
 	return names
 }
 
-// graft gives the commands of the core in a tree the arguments they have in the tree of the core.
-func graft(tree, own *out.Commands, core map[string]bool) {
+// graft gives the commands of the core in a tree the arguments they have in the tree of the core, as far as plugins leave that open.
+func graft(tree, own *out.Commands, core map[string]bool, marks func(int32) uint8) {
 	at := map[string]int32{}
 	for _, i := range own.Nodes[0].Children {
 		at[own.Nodes[i].Name] = i
@@ -424,13 +434,27 @@ func graft(tree, own *out.Commands, core map[string]bool) {
 	children := make([]int32, len(tree.Nodes[0].Children))
 	for k, i := range tree.Nodes[0].Children {
 		children[k] = i
-		if name := tree.Nodes[i].Name; core[name] {
+		if name := tree.Nodes[i].Name; core[name] && marks(i) != nodeAsItIs {
 			if from, ok := at[name]; ok {
-				children[k] = move(from)
+				if children[k] = move(from); marks(i) == nodeOnTop {
+					widen(tree, children[k], tree.Nodes[i].Children)
+				}
 			}
 		}
 	}
 	tree.Nodes[0].Children = children
+}
+
+// widen puts more below a node, in place of what has the same name there.
+func widen(tree *out.Commands, at int32, more []int32) {
+	n := &tree.Nodes[at]
+	below := n.Children
+	if n.Redirect >= 0 { // no node has both
+		below, n.Redirect = tree.Nodes[n.Redirect].Children, -1
+	}
+	n.Children = slices.Concat(slices.DeleteFunc(slices.Clone(below), func(i int32) bool {
+		return slices.ContainsFunc(more, func(k int32) bool { return tree.Nodes[k].Name == tree.Nodes[i].Name })
+	}), more)
 }
 
 // offered lets plugins take commands out of what a client is told.

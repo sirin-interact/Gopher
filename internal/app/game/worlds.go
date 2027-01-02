@@ -109,6 +109,8 @@ func (r realm) SetHardcore(l *tick.Level, on bool) {
 	all.SetDifficulty(l, all.Difficulty(l)) // it may be hard from now on, which clients have to know
 }
 
+func (r realm) SetParts(l *tick.Level, parts port.Parts) { r.land(l).parts.Store(&parts) }
+
 // Create opens the folder of a world, or makes it, and chooses the spawn of a new one unless a plugin has done so.
 func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	store, ok := r.opt.Levels.(port.WorldStore)
@@ -437,14 +439,37 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 		}
 		return s.game.api.Sown(w, made), nil
 	}
-	var under port.Generator
-	if l.layered {
-		var err error
-		if under, err = s.ground(d); err != nil {
-			return nil, fmt.Errorf("a plugin wants to change land that is missing: %w", err)
+	under, err := s.ground(d)
+	if err != nil {
+		if err = fmt.Errorf("a plugin wants to change land that is missing: %w", err); l.layered {
+			return nil, err
 		}
 	}
-	return s.game.api.Maker(w, under), nil
+	made, _ := s.generator(d)
+	trimmer, trims := made.(port.Trimmer) // layers have only one part
+	return s.game.api.Maker(w, func() (port.Generator, error) {
+		parts := l.wanted()
+		switch {
+		case parts&port.Noise == 0:
+			return nil, nil
+		case err != nil:
+			return nil, err
+		case trims:
+			return under, trimmer.Trim(d.Key, port.AllParts&^parts)
+		}
+		return under, nil
+	}), nil
+}
+
+// wanted are the parts of its land that the game makes for a plugin.
+func (l *land) wanted() port.Parts {
+	switch said := l.parts.Load(); {
+	case said != nil:
+		return *said
+	case l.layered:
+		return port.AllParts
+	}
+	return 0
 }
 
 // ground is generator with the bedrock and the snow that the owner wants.

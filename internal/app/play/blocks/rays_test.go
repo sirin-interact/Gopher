@@ -58,6 +58,20 @@ func (l *level) castPlainly(x *explosion) {
 	}
 }
 
+// places are those that the rays have reached, one bit each, wherever they were noted down.
+func (x *explosion) places() []uint64 {
+	if x.crater == nil {
+		return x.seen
+	}
+	seen := make([]uint64, (len(x.crater.spots)+63)/64)
+	for i := range x.crater.spots {
+		if x.crater.spots[i].found == x.crater.found {
+			seen[i>>6] |= 1 << (i & 63)
+		}
+	}
+	return seen
+}
+
 // rough fills the world with patches of all kinds of blocks, among them the heads of pistons on their way.
 func (s *scene) rough(r *rand.Rand) {
 	names := []string{"stone", "dirt", "sand", "obsidian", "water", "bedrock", "oak_leaves", "glass", "oak_slab[waterlogged=true]", "tnt", "air", "air", "air"}
@@ -110,7 +124,7 @@ func TestRaysBreakTheSameAsWithALookAtEveryStep(t *testing.T) {
 			if s.b.rand.Uint64() != next {
 				t.Fatalf("round %d, explosion %d draws other numbers", round, n)
 			}
-			if !slices.Equal(x.broken, want.broken) || x.reached != want.reached || !slices.Equal(x.seen, want.seen) {
+			if !slices.Equal(x.broken, want.broken) || x.reached != want.reached || !slices.Equal(x.places(), want.seen) {
 				t.Fatalf("round %d, explosion %d of %v at %v breaks %d blocks of %d places, want %d of %d", round, n, x.power, x.at, len(x.broken), x.reached, len(want.broken), want.reached)
 			}
 			broken += len(x.broken)
@@ -123,6 +137,66 @@ func TestRaysBreakTheSameAsWithALookAtEveryStep(t *testing.T) {
 	}
 	if broken < 10000 || headless < 10 {
 		t.Errorf("only %d blocks break and %d pistons lose their head", broken, headless)
+	}
+}
+
+// Explosions in the same place find what is there now, whether a block has changed since the last one or not.
+func TestRaysFollowEveryChange(t *testing.T) {
+	s := newScene(t)
+	r := dice(8)
+	s.rough(r)
+	places := []geom.Vec3{{X: 0.5, Y: 4.0625, Z: 0.5}, {X: 1.25, Y: 4.0625, Z: 0.5}, {X: -20.5, Y: 9, Z: 3.75}}
+	kept, broken := 0, 0
+	for n := range 1500 {
+		x := explosion{at: places[n/10%len(places)], power: []float32{4, 4, 6, 3}[n/10%4], fire: n%7 == 0}
+		if n/10%len(places) == 0 {
+			x.at.X += r.Float64()/2 - 0.25
+		}
+		if r.IntN(3) == 0 {
+			p := block.Add(block.At(x.at), r.Int32N(13)-6, r.Int32N(13)-6, r.Int32N(13)-6)
+			s.raw(p, []string{"stone", "air", "dirt", "obsidian", "water"}[r.IntN(5)])
+		}
+		want, far := x, x
+		s.b.rand = dice(uint64(n))
+		s.l.castPlainly(&want)
+		s.b.rand = dice(uint64(n))
+		far.corner, far.side = want.corner, want.side
+		s.l.castFar(&far, nil)
+		if c := &s.l.crater; c.edits == s.l.world.Edits() && c.corner == want.corner && c.side == want.side {
+			kept++
+		}
+		s.b.rand = dice(uint64(n))
+		s.l.findBroken(&x)
+		if !slices.Equal(x.broken, want.broken) || x.reached != want.reached || !slices.Equal(x.places(), want.seen) {
+			t.Fatalf("explosion %d at %v breaks %d blocks of %d places, want %d of %d", n, x.at, len(x.broken), x.reached, len(want.broken), want.reached)
+		}
+		if broken += len(x.broken); !slices.Equal(x.empty, far.empty) || !slices.Equal(x.broken, far.broken) || x.fire == (len(x.empty) == 0) {
+			t.Fatalf("explosion %d: fire may burn at %d places, want %d", n, len(x.empty), len(far.empty))
+		}
+	}
+	if kept < 200 || broken < 10000 {
+		t.Errorf("only %d of 1500 explosions could use what was kept, and %d blocks break: that is no good test", kept, broken)
+	}
+}
+
+// BenchmarkHeapOfTnt is one of the hundred explosions of a tick in which many lie close together, in the air and on the ground.
+func BenchmarkHeapOfTnt(b *testing.B) {
+	for _, where := range []string{"air", "ground"} {
+		b.Run(where, func(b *testing.B) {
+			s := newScene(b).floor()
+			y := 20.0
+			if where == "ground" {
+				y = 1
+			}
+			r := dice(5)
+			for range 400 {
+				e := s.crowd.add("tnt", geom.Vec3{X: r.Float64()*4 - 2, Y: y + r.Float64(), Z: r.Float64()*4 - 2})
+				e.Logic = &Primed{Fuse: 80}
+			}
+			for n := 0; b.Loop(); n++ {
+				s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: float64(n%40)/10 - 2, Y: y + 0.0625, Z: float64(n%7)/4 - 1}, Power: 4, Spares: true})
+			}
+		})
 	}
 }
 

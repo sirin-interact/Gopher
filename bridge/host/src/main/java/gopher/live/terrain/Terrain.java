@@ -393,7 +393,7 @@ public final class Terrain {
         }
     }
 
-    private static Random random(int x, int z) {
+    static Random random(int x, int z) {
         return new Random(x * SEED_X + z * SEED_Z);
     }
 

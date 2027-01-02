@@ -101,6 +101,7 @@ val testPlugins = mapOf(
     "mason" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "owl" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "doorman" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "usher" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "tickets" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "lurker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
@@ -124,6 +125,7 @@ val testPlugins = mapOf(
     "steward" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "planter" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "zookeeper" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "digger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
     "middle" to "com.destroystokyo.paper:paper-api:1.16.5-R0.1-20211218.082619-371",
 )

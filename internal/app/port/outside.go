@@ -135,6 +135,25 @@ type Remaker interface {
 	Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error)
 }
 
+// Parts are those of the land that the game makes.
+type Parts uint8
+
+const (
+	Noise Parts = 1 << iota // the ground itself
+	Surface
+	Caves // without those that are a part of the ground
+	Decorations
+	Mobs // that new land begins with, without those of structures
+	Structures
+	AllParts = Noise | Surface | Caves | Decorations | Mobs | Structures
+)
+
+// Trimmer leaves parts out of new land. A Generator may implement it.
+type Trimmer interface {
+	// Trim counts for the chunks of a dimension that are made from now on.
+	Trim(dim key.Key, without Parts) error
+}
+
 // Painter puts features and structures of the game into a world. A Generator may implement it. It may take minutes.
 type Painter interface {
 	// Paint tells what would be different then, or returns nil when there is no way to do it. The chunks have to be on the disk;
