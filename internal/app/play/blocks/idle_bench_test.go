@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -77,8 +78,16 @@ func BenchmarkSpreadFire(b *testing.B) {
 	}
 }
 
-// BenchmarkRandomTicksOnFlatLand has the random ticks of 92,416 chunks of grass on dirt, in which nothing is left to do.
+// BenchmarkRandomTicksOnFlatLand has the random ticks of chunks of grass on dirt, in which nothing is left to do: around one player, and
+// around thousands.
 func BenchmarkRandomTicksOnFlatLand(b *testing.B) {
+	for _, wide := range []int32{20, 304} {
+		b.Run(strconv.Itoa(int(wide*wide)), func(b *testing.B) { flatLand(b, wide/4) })
+	}
+}
+
+// flatLand has wide regions to each side.
+func flatLand(b *testing.B, wide int32) {
 	s := newScene(b)
 	d := s.l.Dim
 	var cells [world.Volume]uint16
@@ -88,8 +97,8 @@ func BenchmarkRandomTicksOnFlatLand(b *testing.B) {
 		}
 	}
 	var all []geom.ChunkPos // by region, as the engine hands them out
-	for i := range int32(304 * 304) {
-		c := d.NewColumn(geom.ChunkPos{X: 400 + i>>4%76<<2 + i&3, Z: i>>4/76<<2 + i>>2&3})
+	for i := range 16 * wide * wide {
+		c := d.NewColumn(geom.ChunkPos{X: 400 + i>>4%wide<<2 + i&3, Z: i>>4/wide<<2 + i>>2&3})
 		c.LightValid = true
 		for i := range c.Sec {
 			if err := c.SetLevels(world.Sky, i, world.Uniform(true)); err != nil {

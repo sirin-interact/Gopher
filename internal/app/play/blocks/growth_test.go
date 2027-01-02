@@ -302,12 +302,15 @@ func TestDropsOfWhatIsGone(t *testing.T) {
 }
 
 // snowy makes the first chunk so cold that water freezes there.
-func (s *scene) snowy() {
-	c, snowy := s.l.world.Column(geom.ChunkPos{}), s.data.ID("minecraft:worldgen/biome", "minecraft:snowy_plains")
-	for x := int32(0); x < 16; x++ {
-		for z := int32(0); z < 16; z++ {
+func (s *scene) snowy() { s.climate(geom.ChunkPos{}, "minecraft:snowy_plains") }
+
+// climate gives a chunk another biome.
+func (s *scene) climate(at geom.ChunkPos, name key.Key) {
+	c, biome := s.l.world.Column(at), s.data.ID("minecraft:worldgen/biome", name)
+	for x := range int32(16) {
+		for z := range int32(16) {
 			for y := int32(-16); y < 80; y++ {
-				c.SetBiome(x, y, z, snowy)
+				c.SetBiome(at.X<<4|x, y, at.Z<<4|z, biome)
 			}
 		}
 	}
