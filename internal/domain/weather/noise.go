@@ -32,7 +32,9 @@ func (n *numbers) below(bound int32) int32 {
 	}
 }
 
-// noise is a simplex noise of two dimensions.
+// noise is the simplex noise of two dimensions that S. Gustavson describes in "Simplex noise demystified" (2005). Only how the numbers make its
+// table is not in the paper: each place from the front on is exchanged with one that is not behind it. Of eight ways only this one gives the
+// 10,000 values of the game that were asked.
 type noise [256]uint8
 
 func newNoise(r *numbers) *noise {
