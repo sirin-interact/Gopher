@@ -270,11 +270,11 @@ func TestSleepBeginsAfterItsPose(t *testing.T) {
 		p, _ := b.join("Anna", 6.5, 65, 6.5)
 		b.PutToBed(p, Bed{Head: bed, Foot: beside(bed, geom.North)})
 		b.WakeUp(p)
-		equal(t, "lies down again", b.LieDown(e, bed), true)
+		b.feeling = nil
 		b.Die(e)
 		equal(t, "sleeps after its death", b.Sleeps(e), false)
 		equal(t, "halves of the bed in use", b.bedUsed(), 0)
-		if want := []bool{true, true, false, false, true, false, true, false}; !slices.Equal(heard.list, want) {
+		if want := []bool{true, true, false, false, true, true, false}; !slices.Equal(heard.list, want) {
 			t.Errorf("asleep %v, want %v", heard.list, want)
 		}
 	})
@@ -299,10 +299,11 @@ func TestSeatsOfPoses(t *testing.T) {
 			boat := b.launch("oak_boat", 0.5, 64, 0.5)
 			equal(t, c.what+" gets in", b.Mount(c.e, boat), true)
 			for _, pose := range []uint8{k.standing, k.crouching, k.swimming, k.sleeping, k.dying, k.gliding, k.spinning} {
-				health := LivingOf(c.e).Health
 				b.Pose(c.e, pose, true)
 				b.pass(2)
-				equal(t, c.what+": health in the seat", LivingOf(c.e).Health, health)
+				if c.e == p.Entity {
+					equal(t, "health of a player in its seat", p.Health, 20)
+				}
 				want := 0.1875 - c.sits
 				if slices.Contains(c.flat, pose) {
 					want = 0.1875

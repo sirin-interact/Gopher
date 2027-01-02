@@ -291,13 +291,13 @@ func (s *Entities) Pose(e *entity.Entity, pose uint8, fixed bool) {
 			x.lending = false
 			e.Set(s.known.pose, e.Body.Pose)
 		}
+		if r := s.roomOf(e); e.Vehicle != 0 && r != nil { // or its eyes would be in the ground in its next turn
+			if v := r.ents.ByID(e.Vehicle); v != nil {
+				s.sit(r, v)
+			}
+		}
 	case *Mannequin:
 		x.pose = pose
-	}
-	if r := s.roomOf(e); e.Vehicle != 0 && r != nil { // or its eyes would be in the seat
-		if v := r.ents.ByID(e.Vehicle); v != nil {
-			s.sit(r, v)
-		}
 	}
 }
 
