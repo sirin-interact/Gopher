@@ -451,7 +451,7 @@ func (l *level) build(at pos, c *Click) result {
 	p := c.By
 	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, faced: p.Faced(), by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
 	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
-		if !l.extend(w) {
+		if w.extends = true; !l.extend(w) {
 			return passed
 		}
 	} else if !l.givesWay(at, w) {
