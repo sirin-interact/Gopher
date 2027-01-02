@@ -233,7 +233,7 @@ func TestNamesExist(t *testing.T) {
 		if d.Version.Name == "test" {
 			return
 		}
-		newer := map[string]key.Key{"IceCrack": "minecraft:brittle_ice", "GeyserErupts": "minecraft:potent_sulfur", "BucketEmptyCube": "minecraft:potent_sulfur"}
+		newer := map[string]key.Key{"IceCrack": "minecraft:brittle_ice", "GeyserErupts": "minecraft:potent_sulfur", "BucketEmptyCube": "minecraft:potent_sulfur", "MushroomBounces": "minecraft:shelf_mushroom"}
 		for field, name := range soundNames {
 			if with, ok := newer[field]; ok && d.ID("minecraft:block", with) == registry.None {
 				continue

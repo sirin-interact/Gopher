@@ -3,7 +3,6 @@ package blocks
 import (
 	"math"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -235,8 +234,7 @@ func (l *level) weep(p pos, being *entity.Entity, n int, color int32) {
 	}
 	for range n {
 		at, target := within(from), within(to)
-		way := nbt.NewCompound().Put("target", nbt.NewList(nbt.Double, target.X, target.Y, target.Z)).Put("color", color).Put("duration", 10+l.b.rand.Int32N(40))
-		l.b.env.Audience.Nearby(l.Level, at, heartShows, 0, &out.Particles{Type: l.b.data.ID("minecraft:particle_type", "minecraft:trail"), Options: way, Force: true, Always: true, At: at, Count: 1})
+		l.flies(at, target, color, 10+l.b.rand.Int32N(40), heartShows, true)
 	}
 }
 

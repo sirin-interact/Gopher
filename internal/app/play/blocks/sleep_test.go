@@ -405,6 +405,138 @@ func TestVisitorsDuringBlockEntityTurns(t *testing.T) {
 	}
 }
 
+// hall is a big floor of hoppers with beings of all sizes between and above them.
+type hall struct {
+	*scene
+	r      *rand.Rand
+	low    int32
+	beings []*entity.Entity
+}
+
+func newHall(t *testing.T, seed uint64) *hall {
+	h := &hall{scene: newScene(t).floor(), r: rand.New(rand.NewPCG(seed, 5)), low: int32(seed%2) * 15} // every other one begins with a section
+	h.crowd.cargo = map[*entity.Entity]Inventory{}
+	h.l.kind(h.state("furnace")).run = func(*level, pos, state, blockEntity) {
+		if h.r.IntN(3) == 0 {
+			h.happen()
+		}
+	}
+	for i := range int32(200) {
+		if i%67 == 5 {
+			h.put(p3(i%15*2-15, h.low+7, i/15*2-14), "furnace")
+		}
+		p := p3(i%15*2-15, h.low+1+h.r.Int32N(3)*2, i/15*2-14)
+		h.put(p, "hopper[facing="+[]string{"down", "east", "north", "west", "south"}[h.r.IntN(5)]+"]")
+		if h.r.IntN(3) == 0 {
+			h.stock(p, h.r.IntN(5), "dirt", 1+h.r.Int32N(9))
+		}
+	}
+	return h
+}
+
+func (h *hall) somewhere() geom.Vec3 {
+	return geom.Vec3{X: h.r.Float64()*40 - 21, Y: float64(h.low) + h.r.Float64()*9, Z: h.r.Float64()*40 - 21}
+}
+
+// happen lets somebody come, go, grow or move, in each of the ways in which the store hears of it.
+func (h *hall) happen() {
+	x := h.crowd.store
+	h.beings = slices.DeleteFunc(h.beings, func(e *entity.Entity) bool { return e.Removed != entity.Alive })
+	n := h.r.IntN(12)
+	if len(h.beings) == 0 {
+		n = 0
+	}
+	switch {
+	case n < 4:
+		kind := h.data.ID("minecraft:entity_type", "minecraft:item")
+		h.beings = append(h.beings, h.crowd.Spawn(nil, kind, h.somewhere(), geom.Vec3{}, &lying{h.item("stone", 1+h.r.Int32N(3))}))
+		return
+	case n == 4:
+		e := h.crowd.add("cow", h.somewhere()) // which stands in for a cart with a chest
+		v := goods{}.Inventory(3)
+		v.Set(0, h.item("book", h.r.Int32N(9)))
+		h.beings, h.crowd.cargo[e] = append(h.beings, e), v
+		return
+	}
+	e := h.beings[h.r.IntN(len(h.beings))]
+	switch n {
+	case 5:
+		if len(h.beings) > 60 {
+			x.Remove(e.ID, entity.Discarded)
+		}
+	case 6:
+		e.Body.Size.Width = []float32{0.25, 3, 11, 30, 40}[h.r.IntN(5)]
+		x.Moved(e)
+	case 7:
+		e.Body.Size.Width = 0.5
+		x.Moved(e)
+	case 8:
+		e.Body.Pos = h.somewhere()
+		x.Moved(e)
+	default: // a step
+		to := geom.Vec3{X: e.Body.Pos.X + h.r.Float64()*2 - 1, Y: float64(h.low) + h.r.Float64()*6, Z: e.Body.Pos.Z + h.r.Float64()*2 - 1}
+		same := entity.ChunkAt(to) == entity.ChunkAt(e.Body.Pos)
+		if e.Body.Pos = to; same && n == 9 {
+			x.Stir()
+		} else if !same || !x.Shifted(e) {
+			x.Moved(e)
+		}
+	}
+}
+
+func (h *hall) tell() string {
+	var b strings.Builder
+	for _, k := range h.l.tickers {
+		if d := h.l.peek(k.at); d != nil && d.Machine == nil {
+			fmt.Fprint(&b, k.at, d.cooldown)
+			for i := range d.Inventory.Len() {
+				fmt.Fprint(&b, " ", d.Inventory.Get(i).Item, "x", d.Inventory.Get(i).Count)
+			}
+			b.WriteString("\n")
+		}
+	}
+	for _, e := range h.beings {
+		fmt.Fprint(&b, e.ID, e.Removed, h.crowd.Stack(e))
+		if v := h.crowd.cargo[e]; v != nil {
+			fmt.Fprint(&b, v.Get(0), v.Get(1), v.Get(2))
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// TestVisitorsAreFoundFromBothSides lets the same things happen in two halls. In one of them each hopper searches on its own.
+func TestVisitorsAreFoundFromBothSides(t *testing.T) {
+	rounds := uint64(4)
+	if testing.Short() || race.Enabled {
+		rounds = 2
+	}
+	looked, turns := 0, 0
+	for round := range rounds {
+		a, b := newHall(t, round), newHall(t, round)
+		for i := range 400 {
+			for _, h := range []*hall{a, b} {
+				for range h.r.IntN(3) {
+					h.happen()
+				}
+			}
+			b.l.turns.crowded = 2
+			a.run(1)
+			b.run(1)
+			if turns++; a.l.turns.crowded == 0 {
+				looked++
+			}
+			if got, want := a.tell(), b.tell(); got != want {
+				t.Fatalf("round %d, tick %d:\n%s", round, i, differences(got, want))
+			}
+		}
+	}
+	t.Logf("looked for beds in %d of %d ticks", looked, turns)
+	if looked < turns/4 {
+		t.Error("this proves little")
+	}
+}
+
 // TestHopperThatHadNoTurn wakes a hopper whose chunk was at rest when its turn came. It waits like one that has not had a turn.
 func TestHopperThatHadNoTurn(t *testing.T) {
 	resting := false
@@ -428,6 +560,63 @@ func TestHopperThatHadNoTurn(t *testing.T) {
 	s.run(1)
 	if d := s.l.peek(sleeper); s.count(sleeper) != 1 || d.cooldown != s.l.settings.HopperPause {
 		t.Fatalf("holds %d, waits for %d ticks", s.count(sleeper), d.cooldown)
+	}
+}
+
+// TestWaitingHoppersAskOnce counts how often full hoppers want to know whether their chunk works, and stops it in the middle of a tick.
+func TestWaitingHoppersAskOnce(t *testing.T) {
+	asked, resting := 0, false
+	s := newScene(t, func(e *Env) {
+		e.Active = func(*tick.Level, geom.ChunkPos) bool { asked++; return !resting }
+	}).floor()
+	var all []pos
+	for i := range int32(40) {
+		p := p3(i%8*2, 2, i/8*2)
+		if i == 20 {
+			s.put(p, "furnace")
+			continue
+		}
+		s.put(p3(p.X, 1, p.Z), "dropper")
+		s.put(p, "hopper[facing=down]")
+		for slot := range 9 {
+			s.stock(p3(p.X, 1, p.Z), slot, "dirt", 64)
+			s.stock(p, slot%5, "stone", 64)
+		}
+		all = append(all, p)
+	}
+	stop := false
+	s.l.kind(s.state("furnace")).run = func(*level, pos, state, blockEntity) { resting = resting || stop }
+	s.run(80)
+	s.until(sureEvery, "all of them wait for some ticks more", func() bool {
+		asked = 0
+		for _, k := range s.l.tickers {
+			if d := s.l.peek(k.at); d.Machine == nil && (!k.asleep || d.cooldown < 3 || (s.l.world.Time+2+int64(k.slot))%sureEvery < 2) {
+				return false
+			}
+		}
+		return true
+	})
+	cooldowns := func() (list []int32) {
+		for _, p := range all {
+			list = append(list, s.l.peek(p).cooldown)
+		}
+		return list
+	}
+	before := cooldowns()
+	s.run(1)
+	if asked > 10 {
+		t.Errorf("39 hoppers in one chunk ask %d times", asked)
+	}
+	stop = true
+	s.run(1)
+	for i, left := range cooldowns() {
+		want := before[i] - 2
+		if i >= 20 {
+			want++
+		}
+		if left != want {
+			t.Errorf("hopper %d waits for %d ticks, want %d", i, left, want)
+		}
 	}
 }
 
@@ -477,7 +666,10 @@ func TestSleepersOfChunksThatAreGone(t *testing.T) {
 
 // BenchmarkSleepers has hoppers as in storage rooms and farms, where they are idle.
 func BenchmarkSleepers(b *testing.B) {
-	for _, c := range []struct{ name, above, below string }{{"open", "", ""}, {"between chests", "chest", "barrel"}, {"below stone", "stone", "barrel"}} {
+	for _, c := range []struct {
+		name, above, below string
+		others             int
+	}{{"open", "", "", 20}, {"open below a herd", "", "", 600}, {"between chests", "chest", "barrel", 20}, {"below stone", "stone", "barrel", 20}} {
 		b.Run(c.name, func(b *testing.B) {
 			s := newScene(b).floor()
 			for x := int32(-40); x < 40; x += 2 {
@@ -491,10 +683,11 @@ func BenchmarkSleepers(b *testing.B) {
 					}
 				}
 			}
-			for x := range int32(20) { // others are around
-				s.crowd.add("cow", geom.Vec3{X: float64(x*4 - 39), Y: 1, Z: 1.5})
+			for i := range c.others { // others are around
+				s.crowd.add("cow", geom.Vec3{X: float64(i%20*4 - 39), Y: float64(1 + i/20%3*9), Z: 1.5 - float64(i/60*4)})
 			}
 			for b.Loop() {
+				s.crowd.store.Stir() // everybody walks
 				s.l.world.Time++
 				s.b.runBlockEntities(nil)
 			}

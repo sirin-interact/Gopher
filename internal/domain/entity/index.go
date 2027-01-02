@@ -127,6 +127,9 @@ func NewIndex(dim key.Key) *Index {
 
 func (x *Index) Len() int { return len(x.ids) }
 
+// Reach is the most by which a body may stick out of the column of its position.
+func (x *Index) Reach() float64 { return x.reach }
+
 // WatchSize reports additions and removals after the index is up to date.
 func (x *Index) WatchSize(resized func()) { x.resized = resized }
 
@@ -298,7 +301,7 @@ func (x *Index) Stir() {
 	}
 }
 
-// PositionVersion changes after an addition, removal or movement. Read it
+// PositionVersion changes after an addition or movement. Read it
 // on the tick goroutine between worker phases, like Within. A single bit
 // suffices for all the moves in a worker phase.
 func (x *Index) PositionVersion() uint64 {
@@ -838,7 +841,6 @@ func (x *Index) newCell(pos geom.ChunkPos) *cell {
 const mostSpareCells = 256
 
 func (x *Index) take(p place) {
-	x.noteMove()
 	c := p.cell
 	x.turn(c)
 	c.ents, c.order = without(c.ents, p.ent), 0

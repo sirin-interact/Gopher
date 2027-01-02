@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -27,12 +28,16 @@ type ticker struct {
 // each turn includes later blocks woken or added by that turn. Blocks
 // already passed cannot run twice.
 type turns struct {
+	chunk    geom.ChunkPos // whether it works was asked last
+	works    bool
+	asked    bool // since the last real turn, in which anything can change
 	groups   []tickerGroup
 	beacons  []int // slots, always in ticker order
 	conduits *[conduitEvery][]int
 	last     int64
 	cursor   int
 	looking  int
+	crowded  int // turns until bodies are counted again
 }
 
 type tickerGroup struct {
@@ -100,42 +105,59 @@ func (a *turns) wait(t *ticker, now int64) {
 	g.active &^= bit
 }
 
-// When hoppers outnumber visitors, look up the beds touched by each
-// body instead of searching for bodies at every bed. Both blocks of
-// the suction box and the destination of a push are beds. The regular
-// overlap test still decides whether a visitor is really in reach.
+// Look up the beds touched by each body near a hopper instead of
+// searching for bodies at every bed. Both blocks of the suction box and
+// the destination of a push are beds. The regular overlap test still
+// decides whether a visitor is really in reach.
 func (l *level) visitors(x *entity.Index) bool {
-	a := &l.turns
-	if a.looking < 64 || x.Len() > a.looking/16 {
+	a, z := &l.turns, &l.sleepers
+	if a.looking < 64 || x.Reach() > 16 {
+		return false
+	}
+	if a.crowded > 0 {
+		a.crowded--
 		return false
 	}
 	for i := range a.groups {
 		a.groups[i].visitors = 0
 	}
-	budget := int64(a.looking)
-	for e := range x.All() {
-		b := e.Body.Box()
-		lo, hi := b.Min.Block(), b.Max.Block()
-		dx, dy, dz := int64(hi.X)-int64(lo.X), int64(hi.Y)-int64(lo.Y), int64(hi.Z)-int64(lo.Z)
-		if uint64(dx) > 16 || uint64(dy) > 16 || uint64(dz) > 16 {
+	a.crowded = sureEvery // unless the budget lasts
+	budget := 4 * int64(a.looking)
+	for at := range x.Chunks() {
+		if budget--; budget < 0 {
 			return false
 		}
-		if budget -= (dx + 1) * (dy + 1) * (dz + 1); budget < 0 {
-			return false
+		if z.lands[land(at.X, at.Z)] == 0 {
+			continue
 		}
-		for x := range int32(dx + 1) {
-			for y := range int32(dy + 1) {
-				for z := range int32(dz + 1) {
-					p := pos{X: lo.X + x, Y: lo.Y + y, Z: lo.Z + z}
-					if l.sleepers.near(p) {
-						for _, t := range l.sleepers.at[p] {
-							a.groups[t.slot/64].visitors |= 1 << (t.slot % 64)
+		for _, e := range x.InChunk(at) {
+			b := e.Body.Box()
+			lo, hi := b.Min.Block(), b.Max.Block()
+			if lo.Chunk() == hi.Chunk() && lo.Y>>4 == hi.Y>>4 && !z.near(lo) {
+				continue
+			}
+			dx, dy, dz := int64(hi.X)-int64(lo.X), int64(hi.Y)-int64(lo.Y), int64(hi.Z)-int64(lo.Z)
+			if uint64(dx) > 16 || uint64(dy) > 16 || uint64(dz) > 16 {
+				return false
+			}
+			if budget -= (dx + 1) * (dy + 1) * (dz + 1); budget < 0 {
+				return false
+			}
+			for x := range int32(dx + 1) {
+				for y := range int32(dy + 1) {
+					for z := range int32(dz + 1) {
+						p := pos{X: lo.X + x, Y: lo.Y + y, Z: lo.Z + z}
+						if l.sleepers.near(p) {
+							for _, t := range l.sleepers.at[p] {
+								a.groups[t.slot/64].visitors |= 1 << (t.slot % 64)
+							}
 						}
 					}
 				}
 			}
 		}
 	}
+	a.crowded = 0
 	return true
 }
 
@@ -144,6 +166,7 @@ func (l *level) runTickers() {
 		return
 	}
 	now, a := l.world.Time, &l.turns
+	a.asked = false
 	jump := now != a.last+1
 	x := l.space.Beings
 	if x == nil {
@@ -151,6 +174,7 @@ func (l *level) runTickers() {
 	}
 	sparse := x != nil && !jump && l.b.hot&Searches == 0 && l.visitors(x)
 	var version uint64
+	again := false
 	if sparse {
 		version = x.PositionVersion()
 	}
@@ -206,7 +230,9 @@ func (l *level) runTickers() {
 			}
 			l.runTicker(t)
 			if sparse && x.PositionVersion() != version {
-				sparse = false // an earlier block may have dropped an item
+				// An earlier block may have dropped an item.
+				sparse = !again && l.visitors(x)
+				again, version = true, x.PositionVersion()
 			}
 			if t.gone && firstGone < 0 {
 				firstGone = base
@@ -283,6 +309,7 @@ func (t *ticker) column(l *level) *world.Column {
 }
 
 func (l *level) runTicker(t *ticker) {
+	l.turns.asked = false
 	c := t.column(l)
 	if t.gone = c == nil; t.gone || !l.ends.Holds(t.at) || !l.works(c) {
 		return

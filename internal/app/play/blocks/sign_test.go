@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -212,5 +213,62 @@ func TestSignsHaveFourLines(t *testing.T) {
 		if got, _ := side.List("messages"); nbt.Format(got) != want {
 			t.Errorf("%s is %s", text, nbt.Format(got))
 		}
+	}
+}
+
+// TestPensOfSigns has who may write on a sign: who has its window open and stays near, or whom a plugin has chosen.
+func TestPensOfSigns(t *testing.T) {
+	s := newScene(t).floor()
+	p, other := s.player(), s.player()
+	at := p3(0, 1, 2)
+	s.put(at, "oak_sign[rotation=8]")
+	says := func() any { lines, _, _ := s.sign(at, "front_text"); return lines[0] }
+	write := func(p *builder, line string) any {
+		s.b.Write(p, &in.SignText{Pos: at, Front: true, Lines: [4]string{line}})
+		return says()
+	}
+	p.click(at, geom.North)
+	s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).PutBool("is_waxed", false))
+	if write(p, "one") != "one" {
+		t.Error("new data take the pen away")
+	}
+	p.click(at, geom.North)
+	s.run(1)
+	if other.click(at, geom.North); len(other.windows) != 0 || write(other, "other") != "one" {
+		t.Error("two write at the same time")
+	}
+	p.body.Body.Pos.Z = 2 - 8.47
+	if s.run(1); s.b.Writer(s.l.Level, at) != p.body.UUID {
+		t.Error("the pen is lost within reach")
+	}
+	p.body.Body.Pos.Z = 2 - 8.48
+	s.run(1)
+	p.body.Body.Pos.Z = 0.5
+	if write(p, "back") != "one" {
+		t.Error("a player writes who was far away in between")
+	}
+	if other.click(at, geom.North); len(other.windows) != 1 || write(other, "two") != "two" {
+		t.Error("nobody else writes when the first is gone")
+	}
+
+	give := func(name string) bool {
+		return s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).Put(signPen, name))
+	}
+	if !give(p.body.UUID.String()) || s.b.Writer(s.l.Level, at) != p.body.UUID || s.b.EntityData(s.l.Level, at).Has(signPen) {
+		t.Error("a plugin cannot choose who writes")
+	}
+	if write(other, "no") != "two" || write(p, "chosen") != "chosen" {
+		t.Errorf("the sign says %v", says())
+	}
+	give(p.body.UUID.String())
+	if !s.b.Lend(s.l.Level, at, entity.UUID{}) || write(p, "late") != "chosen" {
+		t.Error("the pen cannot be taken back")
+	}
+	if s.b.Lend(s.l.Level, p3(3, 1, 3), p.body.UUID) || len(s.l.pens) != 0 {
+		t.Error("the air has a pen")
+	}
+	give(p.body.UUID.String())
+	if s.put(at, "air"); len(s.l.pens) != 0 {
+		t.Error("the pen of a sign that is gone is kept")
 	}
 }

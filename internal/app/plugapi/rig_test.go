@@ -294,6 +294,7 @@ type masonry struct {
 	blasts int
 	blown  func() // hears of explosions
 
+	writers   map[geom.BlockPos]entity.UUID // of signs
 	reactions []registry.State
 }
 
@@ -326,6 +327,13 @@ func (m *masonry) React(_ *tick.Level, _ *world.Column, _ int, cells *world.Cell
 func (m *masonry) Fit(_ *tick.Level, _ geom.BlockPos, s registry.State) registry.State { return s }
 
 func (m *masonry) Saved(_ *tick.Level, at geom.BlockPos) *nbt.Compound { return m.saved[at] }
+
+func (m *masonry) Writer(_ *tick.Level, at geom.BlockPos) entity.UUID { return m.writers[at] }
+
+func (m *masonry) Lend(_ *tick.Level, at geom.BlockPos, who entity.UUID) bool {
+	m.writers = map[geom.BlockPos]entity.UUID{at: who}
+	return true
+}
 
 func (m *masonry) SetSaved(_ *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	if m.saved[at] == nil {

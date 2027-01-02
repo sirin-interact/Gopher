@@ -171,3 +171,73 @@ func TestBounceOfEverybody(t *testing.T) {
 		near(t, "speed upwards", up, 0.20132)
 	})
 }
+
+// A being that falls slowly loses speed as fast as others in the tick in which it bounces, and as slowly as in its fall once it has hit its head.
+func TestSlowFallingAfterABounceOrACeiling(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-2, 63, -2, 2, 63, 2, "slime_block")
+		b.blocks.Fill(8, 63, -2, 12, 63, 2, "stone")
+		b.blocks.Fill(8, 67, -2, 12, 67, 2, "stone")
+		falls, m := b.put("cow", 0.5, 67, 0.5)
+		rises, n := b.put("cow", 10.5, 64, 0.5)
+		m.Dull, n.Dull = true, true
+		for _, e := range []*entity.Entity{falls, rises} {
+			b.AddEffect(e, Effect{ID: b.effect("slow_falling"), Ticks: 200}, ByUnknown, nil)
+		}
+		b.SetVelocity(rises, geom.Vec3{Y: 0.9})
+		b.pass(2)
+		near(t, "below the ceiling", rises.Body.Vel.Y, -0.0098)
+		b.until("it bounces", 60, func() bool { return falls.Body.Vel.Y >= 0 })
+		if want := map[string]float64{"1.21.11": 0.12349, "26.4.1": 0.12544}[b.data.Version.Name]; want != 0 {
+			near(t, "after the bounce", falls.Body.Vel.Y, want)
+		}
+		if b.data.ID(blocks, "minecraft:shelf_mushroom") == registry.None {
+			return
+		}
+		b.blocks.Fill(8, 63, -2, 12, 63, 2, "shelf_mushroom")
+		b.pass(60)
+		b.audience.near = nil
+		b.pass(20)
+		equal(t, "bounces that one hears while it lies there", len(b.soundsOf("block.shelf_mushroom.bounce")), 20)
+	})
+}
+
+// Since 26.2 what is left of the way counts when slime or a bed throws something back, and who is hardly faster than its gravity stays down.
+func TestBouncesOfEachVersion(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			ground, kind string
+			old, now     float64 // the first speed upwards after a fall of three blocks
+			lies, rests  float64 // the speed at rest, if it was measured
+		}{
+			{"slime_block", "cow", 0.56027, 0.59069, 0, 0}, {"red_bed", "cow", 0.38540, 0.45477, -0.04761, -0.0784},
+			{"slime_block", "item", 0.36217, 0.36725, 0, 0}, {"red_bed", "item", 0.25495, 0.29234, 0, 0},
+			{"slime_block", "minecart", 0.31146, 0.32619, 0.01143, 0}, {"slime_block", "oak_boat", 0.384, 0.408, 0, 0},
+		} {
+			b.blocks.Fill(-2, 63, -2, 2, 63, 2, c.ground)
+			var e *entity.Entity
+			switch c.kind {
+			case "item":
+				e = b.drop("stone", 1, 0.5, 67, 0.5)
+				b.SetVelocity(e, geom.Vec3{})
+			case "cow":
+				var m *Mob
+				e, m = b.put("cow", 0.5, 67, 0.5)
+				m.Dull = true
+			default:
+				e = b.launch(c.kind, 0.5, 67, 0.5)
+			}
+			up, rest := c.old, c.lies
+			if name := b.data.Version.Name; name != "1.21.11" && name != "26.1.2" {
+				up, rest = c.now, c.rests
+			}
+			b.until("it bounces", 60, func() bool { return e.Body.Vel.Y > 0 })
+			near(t, c.kind+" on "+c.ground, e.Body.Vel.Y, up)
+			if c.lies != 0 {
+				b.pass(200)
+				near(t, c.kind+" at rest on "+c.ground, e.Body.Vel.Y, rest)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
