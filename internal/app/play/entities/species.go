@@ -34,6 +34,7 @@ type species struct {
 	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
+	bait         key.Key // what else it follows, "" for nothing
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
@@ -47,6 +48,7 @@ type species struct {
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
+	senses   bool // notices others only now and then
 	sinks    bool // its ways lead along the ground of water
 
 	hooks

@@ -333,7 +333,6 @@ func placedString(l *level, p pos, s, old state, _ bool) {
 }
 
 func removedString(l *level, p pos, s state, moved bool) {
-	delete(l.treaders, p)
 	if !moved {
 		l.tug(p, l.b.table.Put(s, block.Powered, true))
 	}
@@ -361,17 +360,26 @@ func (l *level) tug(p pos, s state) {
 
 func tickString(l *level, p pos, s state) {
 	if l.b.table.Is(s, block.Powered) {
-		l.stepString(p, s)
+		l.pressString(p, s, l.loadOn(p, s, l.stringArea(p, s), true, false, false) > 0)
 	}
 }
 
+// insideString asks about somebody who touches a string between hooks. Any other string is of no use, so nobody asks.
 func insideString(l *level, p pos, s state, e being) {
-	if !l.b.table.Is(s, block.Powered) {
-		delete(l.treaders, p)
-		l.stepString(p, s)
+	t := l.b.table
+	if t.Is(s, block.Powered) || !entity.Overlap(block.Placed(l.stringArea(p, s), p), e.Body.Box()) || !l.b.env.Beings.Describe(e).Weighs {
 		return
 	}
-	l.treads(p, s, l.stringArea(p, s), true, e)
+	if !t.Is(s, block.Attached) || l.mayTread(p, s, e) {
+		l.pluckString(p)
+	}
+}
+
+// pluckString presses a string that a listener may have pressed or taken away since.
+func (l *level) pluckString(p pos) {
+	if s := l.get(p); l.kind(s).is(tripwire) {
+		l.pressString(p, l.b.table.Put(s, block.Powered, false), true)
+	}
 }
 
 // stringArea is where a string feels somebody. A tied one lies lower than a loose one.
@@ -380,14 +388,6 @@ func (l *level) stringArea(p pos, s state) geom.AABB {
 		return drawn[0]
 	}
 	return plateArea
-}
-
-func (l *level) stepString(p pos, s state) {
-	on := l.loadOn(p, s, l.stringArea(p, s), true) > 0
-	if l.get(p) != s { // a listener has changed it
-		return
-	}
-	l.pressString(p, s, on)
 }
 
 const graze = 1e-5
@@ -404,8 +404,8 @@ func (l *level) pluck(p pos, e being, from, to geom.Vec3) {
 		return
 	}
 	at := l.place(p, s)
-	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && hears.Triggering(e, at) && l.get(p) == s {
-		l.pressString(p, s, true)
+	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && (!l.b.table.Is(s, block.Attached) || l.mayTread(p, s, e)) {
+		l.pluckString(p)
 	}
 }
 
@@ -419,6 +419,8 @@ func (l *level) pressString(p pos, s state, on bool) {
 		l.schedule(p, s, stringDelay)
 	}
 }
+
+const hooksQuit = 775 // protocol from which on a hook that is broken only lets go of the other one, without a sound, and leaves the string as it is
 
 // tighten finds out whether a hook is connected to another one, and whether something is on the string between them.
 // at and cut stand for a string that is about to change, when at is positive.
@@ -455,14 +457,31 @@ func (l *level) tighten(p pos, s state, gone, again bool, at int32, cut state) {
 	attached = attached && length > 1
 	on = on && attached
 	next := t.Put(t.Put(t.With(t.Default(t.Block(s)), block.Facing, int(way)), block.Attached, attached), block.Powered, on)
-	if length > 0 {
-		other := block.Far(p, way, length)
+	asks := on != wasOn && l.b.hot&Currents != 0
+	if other := block.Far(p, way, length); length > 0 && (!asks || l.hookTurns(other, l.get(other), on)) {
+		if asks && !l.kind(l.get(other)).is(tripwireHook) { // a listener has taken it away
+			return
+		}
 		l.set(other, t.Turn(next, block.Opposite(way)), notify)
 		l.aroundHook(other, next, block.Opposite(way))
+		if gone && l.b.data.Version.Protocol >= hooksQuit {
+			return
+		}
 		l.hookSound(other, attached, on, was, wasOn)
 	}
-	l.hookSound(p, attached, on, was, wasOn)
-	if !gone && (l.settings.LooseHooks || l.kind(l.get(p)).is(tripwireHook)) {
+	turns := true
+	if asks {
+		if !gone && l.get(p) != s {
+			return
+		}
+		if turns = l.hookTurns(p, s, on); !gone && l.get(p) != s {
+			return
+		}
+	}
+	if turns {
+		l.hookSound(p, attached, on, was, wasOn)
+	}
+	if !gone && turns && (l.settings.LooseHooks || l.kind(l.get(p)).is(tripwireHook)) {
 		l.set(p, next, notify)
 		if again {
 			l.aroundHook(p, next, way)
@@ -478,6 +497,15 @@ func (l *level) tighten(p pos, s state, gone, again bool, at int32, cut state) {
 			}
 		}
 	}
+}
+
+// hookTurns asks whether a hook turns on or off. With any other answer it stays as it is, tied or loose, and makes no sound.
+func (l *level) hookTurns(p pos, s state, on bool) bool {
+	old, now := fullPower, 0
+	if on {
+		old, now = now, old
+	}
+	return l.current(p, s, old, now) == now
 }
 
 func (l *level) hookSound(p pos, attached, on, was, wasOn bool) {

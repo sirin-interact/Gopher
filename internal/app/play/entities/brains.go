@@ -145,10 +145,8 @@ func brainPairs(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func brainTempted(rank int8, pace, near float64) goal {
 	g := tempts(rank, pace, near)
 	begin, stay := g.begin, g.stay
-	g.begin = func(t *thought) bool { return (t.m.mind.calm > 0 || t.brainLook()) && begin(t) }
-	g.stay = func(t *thought) bool {
-		return t.player(t.m.mind.feeder) != nil && (!t.brainLook() || stay(t))
-	}
+	g.begin = func(t *thought) bool { return (t.m.mind.calm > 0 || t.brainLook() || t.allowed()) && begin(t) }
+	g.stay = func(t *thought) bool { return t.feeder() != nil && (!t.brainLook() || stay(t)) }
 	return g
 }
 

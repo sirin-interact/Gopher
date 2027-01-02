@@ -141,6 +141,20 @@ func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 	}
 }
 
+// Commands may leave the namespace of a block out, in every spelling.
+func TestBlocksWithoutNamespace(t *testing.T) {
+	s := newScene(t)
+	for _, said := range []string{`{x:{Name:anvil}}`, `{x:{id:anvil}}`, `{x:anvil}`, `{x:{Name:"minecraft:anvil"}}`} {
+		v, err := nbt.Parse(said)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := readState(s.b.table, v.(*nbt.Compound), "x"); got != s.state("anvil") {
+			t.Errorf("%s is %v", said, got)
+		}
+	}
+}
+
 // TestFallingBlocksThatLast lets one hover for longer than others stay, and fall out of the world after that.
 func TestFallingBlocksThatLast(t *testing.T) {
 	for _, lasts := range []bool{false, true} {

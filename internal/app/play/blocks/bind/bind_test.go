@@ -343,6 +343,7 @@ func (g *game) tick() {
 			x.Run(t)
 		}
 	}
+	g.blocks.EndTick()
 }
 
 func (g *game) items() iter.Seq[*entity.Entity] {

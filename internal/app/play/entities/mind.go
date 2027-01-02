@@ -48,17 +48,19 @@ type mind struct {
 	went    float64 // blocks that it has got on over the ground since its head turned last
 
 	// Whom it has to do with.
-	target entity.ID
-	lost   int32     // ticks since it saw its target, below 0 when it has not seen it yet
-	called bool      // others have asked it to hunt its target
-	noted  int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
-	grudge entity.ID // who hurt it before a hit that makes nobody angry
-	mate   entity.ID
-	feeder entity.ID // the player whose food it follows
-	parent entity.ID
-	feared entity.ID
-	watch  entity.ID
-	glance geom.Vec3 // direction
+	target  entity.ID
+	lost    int32     // ticks since it saw its target, below 0 when it has not seen it yet
+	called  bool      // others have asked it to hunt its target
+	kept    bool      // somebody did not want it to give its target up
+	noted   int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
+	grudge  entity.ID // who hurt it before a hit that makes nobody angry
+	mate    entity.ID
+	feeder  entity.ID // whom it follows for food, 0 when somebody objects
+	allowed int32     // its age when others were asked about that
+	parent  entity.ID
+	feared  entity.ID
+	watch   entity.ID
+	glance  geom.Vec3 // direction
 
 	mounts bool // a small zombie that has just appeared, and may ride on a chicken
 	breaks bool // a zombie that goes through closed doors now
@@ -238,6 +240,9 @@ func (t *thought) think() {
 		m.kind.picks(t)
 	}
 	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
+	if m.mind.rule != nil || m.mind.kept {
+		t.forgives()
+	}
 	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
 	if m.kind.act != nil {

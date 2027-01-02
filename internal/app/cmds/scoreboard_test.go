@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 // kills is how messages name the objective in these tests.
@@ -182,6 +184,31 @@ func TestTeamCommand(t *testing.T) {
 		t.Errorf("members %v", r.Members())
 	}
 	g.says(t, c, "team remove red", "commands.team.remove.success("+red+")")
+}
+
+type fan struct{ told []string }
+
+func (f *fan) Queue(*buf.Frame) {}
+
+func (f *fan) Send(m out.Message) {
+	if m, ok := m.(*out.Team); ok && m.Op > 2 {
+		f.told = append(f.told, fmt.Sprintf("%s %d %v", m.Name, m.Op, m.Members))
+	}
+}
+
+// Whoever joins his own team leaves it first, as the official server tells.
+func TestJoiningTheSameTeam(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	var f fan
+	g.boards.Show(&f, g.boards.Main())
+	g.says(t, c, "team add red", "commands.team.add.success(chat.square_brackets(red))")
+	for _, want := range [][]string{{"red 3 [x]"}, {"red 4 [x]", "red 3 [x]"}} {
+		f.told = nil
+		if g.says(t, c, "team join red x", "commands.team.join.success.single(x, chat.square_brackets(red))"); !slices.Equal(f.told, want) {
+			t.Errorf("told %q, want %q", f.told, want)
+		}
+	}
 }
 
 // Since 26.3 the answer is about those whose trigger was not enabled yet.

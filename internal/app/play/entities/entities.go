@@ -201,6 +201,9 @@ type Entities struct {
 	tracks    []*track                 // by state
 	glides    bool                     // the experiment for minecarts is on
 	living    entity.Kinds             // types of all that can push a minecart then
+	buoys     bool                     // beings float in water
+	swims     bool                     // players swim in it
+	lures     bool                     // axolotls look for it
 	villagers entity.Kinds
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
@@ -361,6 +364,7 @@ func New(env Env) (*Entities, error) {
 	s.readLooks()
 	s.readHangings()
 	s.readStands()
+	s.readFluids()
 	s.readMannequins()
 	s.readTracks()
 	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
@@ -386,6 +390,7 @@ func (s *Entities) Renew() {
 	s.readTouches()
 	s.readFrost()
 	s.readEffects()
+	s.readFluids()
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)
 	}

@@ -66,7 +66,7 @@ func TestWritingStopsNothing(t *testing.T) {
 
 	e, m = b.put("zombie", 4.5, 64, 4.5)
 	x.about = e
-	drownedMounts(b.Entities, e, m, nil)
+	drownedMounts(b.Entities, e, m)
 	equal(t, "sits on its mount", e.Vehicle != 0, true)
 
 	e, _ = b.stand(t, geom.Vec3{X: -2.5, Y: 64, Z: 0.5})

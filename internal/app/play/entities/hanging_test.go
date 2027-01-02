@@ -757,7 +757,7 @@ func TestLeadsBreak(t *testing.T) {
 	equal(t, "leads", b.dropped()["minecraft:lead"], 2)
 	equal(t, "ties", len(b.rooms[0].tied), 0)
 	zombie := b.Spawn(b.level, b.Types.ID("minecraft:zombie"), geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, ByPlugin)
-	equal(t, "zombies", b.Lead(zombie, p.Entity), false)
+	equal(t, "zombies, which a plugin may tie", b.Lead(zombie, p.Entity), true)
 }
 
 func TestAnimalsWalkOnALead(t *testing.T) {
