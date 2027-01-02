@@ -1,6 +1,9 @@
 package entities
 
 import (
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -163,17 +166,75 @@ func (g *dousedGround) Douse(_ *tick.Level, at geom.BlockPos, _ *entity.Entity) 
 	g.list = append(g.list, at)
 }
 
+// A plugin that spares the beings around does not spare the fire.
 func TestWaterBottlesPutOutFires(t *testing.T) {
 	b := newPackLab(t, "1.21.11", &testSky{})
-	ground := &dousedGround{}
-	b.SetFeeling(ground)
-	bottle := b.env.Items.With(b.stack("splash_potion", 1), b.data.ID(components, "minecraft:potion_contents"), nbt.NewCompound().Put("potion", "minecraft:water"))
-	b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:splash_potion"), Item: bottle, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
-	b.pass(5)
-	equal(t, "places", len(ground.list), 6)
-	if len(ground.list) == 6 && (ground.list[0] != geom.BlockPos{Y: 64} || ground.list[1] != geom.BlockPos{Y: 63}) {
-		t.Errorf("douses %v", ground.list)
+	for _, kind := range []string{"splash_potion", "lingering_potion"} {
+		for _, refuse := range []bool{false, true} {
+			ground := &dousedGround{}
+			b.SetFeeling(ground)
+			b.env.Listener = &ranger{refuse: refuse}
+			bottle := b.env.Items.With(b.stack(kind, 1), b.data.ID(components, "minecraft:potion_contents"), nbt.NewCompound().Put("potion", "minecraft:water"))
+			b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), Item: bottle, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+			b.pass(5)
+			equal(t, "places", len(ground.list), 6)
+			if len(ground.list) == 6 && (ground.list[0] != geom.BlockPos{Y: 64} || ground.list[1] != geom.BlockPos{Y: 63}) {
+				t.Errorf("douses %v", ground.list)
+			}
+		}
 	}
+}
+
+// Measured: only water does anything besides its effects, and since 26.3 what the tags name.
+func TestPacksChooseWhatBottlesDo(t *testing.T) {
+	type does struct{ fires, burning, sore bool }
+	bottles := []string{"water", "thick", "mundane", "awkward", "swiftness", "strength", "leaping", "nothing", "water with an effect"}
+	check := func(t *testing.T, b *lab, want map[string]does) {
+		ground := &dousedGround{}
+		b.SetFeeling(ground)
+		_, hot := b.put("blaze", 0.5, 64, 1.5)
+		_, burning := b.put("husk", 1.5, 64, 0.5)
+		hot.Still, burning.Still = true, true
+		for _, kind := range []string{"splash_potion", "lingering_potion"} {
+			for _, name := range bottles {
+				hot.Health, hot.pause, burning.Fire, ground.list = 20, 0, 200, nil
+				contents := nbt.NewCompound()
+				if name != "nothing" {
+					contents.Put("potion", "minecraft:"+strings.Fields(name)[0])
+				}
+				if strings.Contains(name, " with ") {
+					effects := nbt.NewList(nbt.CompoundKind)
+					effects.Append(nbt.NewCompound().Put("id", "minecraft:speed").Put("duration", int32(200)))
+					contents.Put("custom_effects", effects)
+				}
+				bottle := b.env.Items.With(b.stack(kind, 1), b.data.ID(components, "minecraft:potion_contents"), contents)
+				b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), Item: bottle, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+				b.pass(5)
+				equal(t, kind+" of "+name, does{len(ground.list) > 0, burning.Fire <= 0, hot.Health < 20}, want[name])
+			}
+		}
+	}
+	usual := map[string]does{"water": {true, true, true}}
+	everyVersion(t, func(t *testing.T, b *lab) { check(t, b, usual) })
+	everyVersion(t, func(t *testing.T, was *lab) {
+		d := was.data
+		all, tags := maps.Clone(d.AllTags()), map[key.Key][]registry.ID{}
+		for tag, names := range map[key.Key][2]key.Key{
+			"minecraft:douses_fire": {"minecraft:thick", "minecraft:swiftness"}, "minecraft:extinguishes_entities": {"minecraft:mundane", "minecraft:strength"},
+			"minecraft:hurts_water_sensitive_entities": {"minecraft:awkward", "minecraft:leaping"},
+		} {
+			tags[tag] = []registry.ID{d.ID(potions, names[0]), d.ID(potions, names[1])}
+			slices.Sort(tags[tag])
+		}
+		all[potions] = tags
+		b := newLabWith(t, d.With(&registry.Fresh{Tags: all, File: d.Files, List: d.Dir}), nil)
+		b.place(-12, 63, -12, 12, 63, 12, "stone")
+		want := map[string]does{"thick": {fires: true}, "swiftness": {fires: true}, "mundane": {burning: true}, "strength": {burning: true}, "awkward": {sore: true}, "leaping": {sore: true}}
+		if b.data.Version.Data < version263 {
+			want = usual
+		}
+		check(t, b, want)
+	})
 }
 
 // TestLockedFrost has beings whose frost a plugin holds where it is, in snow and outside, and others beside them.

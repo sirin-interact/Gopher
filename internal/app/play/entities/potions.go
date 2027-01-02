@@ -161,12 +161,8 @@ func gapBetween(a, b geom.AABB) float64 {
 	return d.Squared()
 }
 
-// splashes breaks a thrown potion over everybody around. How much of it reaches somebody depends on how far the two boxes are apart.
-func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-	r, by := s.roomOf(e), s.shooterOf(e, x)
-	list, tint := s.potionIn(x.Item, 1)
-	src := Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}
-	var wet []Splash
+// reached finds who is near to a bottle that breaks. How much of it somebody gets depends on how far the two boxes are apart.
+func (s *Entities) reached(r *room, e, victim *entity.Entity) (wet []Splash) {
 	margin := hitMargin(e.Age - 1) // it is a tick older than when it hit
 	reach := entity.Grow(e.Body.Box(), margin, margin, margin)
 	r.ents.InBox(entity.Grow(e.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
@@ -181,6 +177,32 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 		wet = append(wet, Splash{o, share})
 		return true
 	})
+	return wet
+}
+
+// soaks is what a bottle does besides its effects. Water does it all, unless it has effects of its own.
+type soaks struct{ fires, burning, sore bool }
+
+func (s *Entities) soaks(st item.Stack, effects []Effect) soaks {
+	id := s.potionOf(st)
+	if id < 0 || int(id) >= len(s.data.Potions) || len(effects) > len(s.data.Potions[id]) {
+		return soaks{}
+	}
+	can := func(tag key.Key) bool {
+		if s.data.Knows(potions, tag) {
+			return s.data.Tagged(potions, tag, id)
+		}
+		return id == s.data.ID(potions, "minecraft:water")
+	}
+	return soaks{can("minecraft:douses_fire"), can("minecraft:extinguishes_entities"), can("minecraft:hurts_water_sensitive_entities")}
+}
+
+// splashes breaks a thrown potion over everybody around.
+func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+	r, by := s.roomOf(e), s.shooterOf(e, x)
+	list, tint := s.potionIn(x.Item, 1)
+	src := Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}
+	wet, soak := s.reached(r, e, victim), s.soaks(x.Item, list)
 	atOnce := false
 	for _, x := range list {
 		atOnce = atOnce || s.data.Effects[x.ID].Instant
@@ -190,10 +212,13 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 		event = "PARTICLES_INSTANT_POTION_SPLASH"
 	}
 	at := e.Body.Pos
-	if len(list) == 0 {
-		s.douse(r, e, x, wet, src)
+	if len(list) == 0 || soak != (soaks{}) {
+		s.douse(r, e, x, wet, src, soak)
+	}
+	if soak.fires {
 		s.dampen(r, e, x)
-	} else if s.env.Listener.Splashing(e, wet) {
+	}
+	if (len(list) > 0 || soak == soaks{}) && s.env.Listener.Splashing(e, wet) {
 		s.doser = e
 		for _, w := range wet {
 			for _, x := range list {
@@ -218,7 +243,7 @@ func (s *Entities) happen(l *tick.Level, at geom.BlockPos, name string, data int
 
 var hatesWater = []string{"EnderMan", "Enderman", "Blaze", "Strider", "SnowGolem"}
 
-// dampen puts out what burns where a bottle of water breaks.
+// dampen puts out the fire where a bottle breaks.
 func (s *Entities) dampen(r *room, e *entity.Entity, x *Projectile) {
 	if len(x.deeds) == 0 || x.deeds[len(x.deeds)-1].other != 0 || s.feeling == nil {
 		return
@@ -232,21 +257,21 @@ func (s *Entities) dampen(r *room, e *entity.Entity, x *Projectile) {
 	}
 }
 
-// douse is what plain water does.
-func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, wet []Splash, src Source) {
+// douse is what water does, and what other bottles do like it.
+func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, wet []Splash, src Source, soak soaks) {
 	var d Drench
 	for _, w := range wet {
-		if slices.Contains(hatesWater, s.Types.Info(w.Entity.Type).Class) {
+		if soak.sore && slices.Contains(hatesWater, s.Types.Info(w.Entity.Type).Class) {
 			d.Hurts = append(d.Hurts, w.Entity)
 		}
-		if LivingOf(w.Entity).Fire > 0 {
+		if soak.burning && LivingOf(w.Entity).Fire > 0 {
 			d.Quenches = append(d.Quenches, w.Entity)
 		}
 	}
 	if x.flight.wets != nil {
 		d.Wets = x.flight.wets(s, bottle, x)
 	}
-	if !s.env.Listener.Drenching(bottle, &d) {
+	if soak == (soaks{}) && len(d.Wets) == 0 || !s.env.Listener.Drenching(bottle, &d) {
 		return
 	}
 	for _, o := range d.Hurts {
@@ -306,8 +331,14 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 		at = victim.Body.Pos
 	}
 	kind := s.Types.ID("minecraft:area_effect_cloud")
-	if len(c.list) == 0 || kind == registry.None {
+	soak := s.soaks(x.Item, c.list)
+	if soak != (soaks{}) {
+		s.douse(r, e, x, s.reached(r, e, victim), Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}, soak)
+	}
+	if soak.fires {
 		s.dampen(r, e, x)
+	}
+	if len(c.list) == 0 || kind == registry.None || !s.in(r, e) {
 		return
 	}
 	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)

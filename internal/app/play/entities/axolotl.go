@@ -229,7 +229,7 @@ func axolotlBreathes(t *thought) bool {
 func axolotlBottles(about *shoreline) map[string]*flight {
 	all, some := newFlights(), map[string]*flight{}
 	parched := func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity {
-		if id := s.axolotlPotion(x.Item); id != registry.None && contains(about.quench, id) {
+		if id := s.potionOf(x.Item); id != registry.None && contains(about.quench, id) {
 			return s.axolotlsNear(e)
 		}
 		return nil
@@ -245,7 +245,7 @@ func axolotlBottles(about *shoreline) map[string]*flight {
 	return some
 }
 
-func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
+func (s *Entities) potionOf(st item.Stack) registry.ID {
 	saved := s.part(st, potionPart)
 	name, _ := saved.(string)
 	if c, ok := saved.(*nbt.Compound); ok {
