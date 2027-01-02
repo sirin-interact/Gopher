@@ -97,13 +97,19 @@ func (c *Column) followTicks(section, at int, now uint8) {
 
 // findTicks is followTicks for a section that was filled.
 func (c *Column) findTicks(section int, cells *[Volume]uint16) {
-	traits, layers := &c.Dim.mem.states.traits, uint16(0)
-	for y := 0; y < 16 && c.Sec[section].Ticking != 0; y++ {
-		for _, v := range cells[y<<8 : (y+1)<<8] {
+	s, m, layers := &c.Sec[section], &c.Dim.mem, uint16(0)
+	switch traits := &m.states.traits; {
+	case s.Ticking == 0:
+	case s.Kind == fourBit:
+		p := (*slot4)(m.at(s.Blocks))
+		for k, v := range p.pal[:s.Single] {
 			if traits[v]&ticks != 0 {
-				layers |= 1 << y
-				break
+				layers |= p.layersWith(k)
 			}
+		}
+	default:
+		for i, v := range cells {
+			layers |= uint16(traits[v]/ticks&1) << (i >> 8)
 		}
 	}
 	c.ticking[section] = layers

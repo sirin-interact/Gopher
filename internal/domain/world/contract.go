@@ -90,7 +90,7 @@ type Column struct {
 	Status     Status
 	Dirty      bool
 	LightValid bool
-	Awake      bool // its blocks and entities run, as whoever keeps the chunks says
+	Awake      bool // its blocks and entities run unless the whole level rests, as whoever keeps the chunks says
 	Rev        uint32
 	Sec        []Section
 	ticking    []uint16                // see Ticking
