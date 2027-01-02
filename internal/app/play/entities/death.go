@@ -21,10 +21,7 @@ func (s *Entities) Die(e *entity.Entity) {
 	if !alive(e) || l == nil || l.Dead() || s.leaves(e) {
 		return
 	}
-	switch x := e.Logic.(type) {
-	case *Player:
-		s.WakeUp(x)
-	case *Stand:
+	if x, ok := e.Logic.(*Stand); ok {
 		s.fell(e, x, s.Damage(anything), nil)
 		return
 	}
@@ -127,6 +124,7 @@ func (s *Entities) comesBack(p *Player, to Place, lost bool) (Place, bool) {
 	if !p.Dead() || !here() {
 		return to, false
 	}
+	s.WakeUp(p)
 	if alive(p.Entity) {
 		s.exit(p.Entity, entity.Killed)
 	}

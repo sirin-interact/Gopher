@@ -113,6 +113,7 @@ type Book struct {
 	brews      map[registry.ID][]brew // by reagent
 	mixes      []Mix
 	bottles    Ingredient
+	listed     map[*registry.ID][]registry.ID // ingredients by their first item, those whose files have another order
 	brewsFiled bool
 	rev        uint64
 }
@@ -126,6 +127,7 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	b := &Book{
 		Items: c, Enchantments: enchantments,
 		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{}, cooked: map[key.Key]*Cooking{},
+		listed: map[*registry.ID][]registry.ID{},
 	}
 	var problems []error
 	for _, path := range c.Data.List("data/") {

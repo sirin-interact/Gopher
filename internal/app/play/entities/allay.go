@@ -80,7 +80,7 @@ type Allay struct {
 func allayKind() *species {
 	k := &species{
 		goals: []goal{
-			staysAfloat(0), panics(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
+			staysAfloat(0), brainFears(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
 		},
 		costs: path.Airy, voice: "allay", loud: allayLoud, calls: 80, heels: -1,
 		nature: func() nature { return &Allay{} }, act: allayActs,
@@ -256,6 +256,9 @@ func (s *Entities) HearMusic(l *tick.Level, at geom.BlockPos) {
 // HearNote tells the allays around a note block that it has just played. One to which a note is on its way hears no other, but of those that
 // play in one tick it hears the nearest.
 func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
+	if !s.data.Tagged(gameEvents, "minecraft:allay_can_listen", s.data.ID(gameEvents, "minecraft:note_block_play")) {
+		return
+	}
 	r, from := s.rooms[l.Index], middle(at)
 	from.Y += 0.5
 	spot := Spot{l.Dim.Key, at}

@@ -182,6 +182,7 @@ type Entities struct {
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items
 	touches   []touch      // by block
+	chokes    []bool       // by state: eyes in it suffocate
 	kinds     []*species   // by entity type, nil for those that only stand there
 	herds     []Herd       // by entity type
 	flights   []*flight    // by entity type, nil for those that do not fly
@@ -196,6 +197,7 @@ type Entities struct {
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
+	snowfeet  []bool                   // powder snow carries them, by entity type
 	lawn      []bool                   // grass, by block
 	pasture   []bool                   // and mycelium
 	fodder    []bool                   // what sheep eat, by block
@@ -225,12 +227,12 @@ type Entities struct {
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
 	ailing    []*entity.Entity // that have effects, in the order they got the first one
+	handlers  []handler        // that use something because of a plugin
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	opened    uint32                // levels
 	met       map[entity.UUID]visit // villagers who have been in any level
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64
@@ -516,6 +518,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
+	e.AddCommit(tick.Entities, tick.Resting(system{"handling", s.tickHandling}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
 	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})

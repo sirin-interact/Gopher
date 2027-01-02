@@ -89,6 +89,8 @@ type Player struct {
 	waving      uint64           // clock from which on its arm shows again
 	wants       uint8            // what its client wants a vehicle to do
 	put         bool             // moved by the server without a teleport
+	eyesFree    bool             // and its client may go on looking where it looks
+	pressed     bool             // has just asked to get off
 	mounted     bool             // its file has the vehicle that it left the game with
 	thrown      []*entity.Entity // ender pearls that nobody has asked for yet
 	levelTold   struct {
@@ -498,7 +500,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		return
 	}
 	if p.Dead() {
-		s.rot(e, &p.Living)
+		if s.StopUsing(p); p.Dead() {
+			s.rot(e, &p.Living)
+		}
 	} else {
 		p.wear(s)
 		s.enchant(r, e, &p.Living)

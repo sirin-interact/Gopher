@@ -28,6 +28,7 @@ type brain struct {
 	muses  int32 // until it chooses what to do next
 	blinks int32 // until it chooses where to look next
 	fears  int32 // until it stops running
+	blow   int32 // Mob.scared of the last hit that it has noticed
 	bears  int32 // until it gives up on its child, which comes brainCourtsUp before that, or 0 without a partner
 	asks   bool  // it has chosen its partner, and brings the child
 	walks  int8  // tries to find a way for a walk that are left
@@ -52,7 +53,7 @@ func (k *species) brained(odds float64, rests bool, sated float64, gap int32) {
 		case "tempt":
 			*g = brainTempted(g.rank, 1.25, sated)
 		case "follow_parent":
-			*g = brainFollows(g.rank, 1.25)
+			*g = brainFollows(g.rank, 1.25, false)
 			k.rejoins = 1.25
 		case "water_avoiding_random_stroll":
 			*g = brainStrolls(g.rank, 1, rests, func(t *thought) bool { return t.m.mind.dice.share() < odds })
@@ -70,11 +71,11 @@ func (t *thought) brainTurn() int32 {
 
 func (t *thought) brainPause() int32 { return brainMuses + t.m.mind.dice.below(brainMuses+1) }
 
-// brainFrightened reports whether a being panics. It notices that something has hurt it when it looks around.
+// brainFrightened reports whether a being panics. It notices that something has hurt it when it looks around, and each blow once.
 func (t *thought) brainFrightened() bool {
 	x := &t.m.mind.brain
-	if t.brainLook() && (t.e.Age < t.m.scared || t.m.Fire > 0) {
-		x.fears = brainFear + t.m.mind.dice.below(brainFearMore+1)
+	if t.brainLook() && (t.e.Age < t.m.scared && x.blow != t.m.scared || t.m.Fire > 0) {
+		x.fears, x.blow = brainFear+t.m.mind.dice.below(brainFearMore+1), t.m.scared
 	}
 	return x.fears > 0
 }
@@ -170,8 +171,8 @@ func brainTempted(rank int8, pace, near float64) goal {
 	return g
 }
 
-// brainFollows makes a child go to the closest grown one when that is too far away.
-func brainFollows(rank int8, pace float64) goal {
+// brainFollows makes a child go to the closest grown one when that is too far away. Some do so as soon as their way has ended, but roam first.
+func brainFollows(rank int8, pace float64, soon bool) goal {
 	return goal{name: "follow_parent", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := &t.m.mind.brain
 		if !t.m.Baby() {
@@ -183,8 +184,9 @@ func brainFollows(rank int8, pace float64) goal {
 				x.seen = o.ID
 			}
 		}
-		// It thinks of whom it has seen at a time of its own.
-		if x.seen == 0 || (t.brainTurn()+2*(int32(t.e.ID)%(brainLooks/2)))%brainLooks != 0 || t.walking() {
+		// The others think of whom they have seen at a time of their own.
+		late := (t.brainTurn() + 2*(int32(t.e.ID)%(brainLooks/2))) % brainLooks
+		if x.seen == 0 || soon && t.e.Age <= brainLooks || !soon && late != 0 || t.walking() {
 			return false
 		}
 		o, _ := t.mob(x.seen)

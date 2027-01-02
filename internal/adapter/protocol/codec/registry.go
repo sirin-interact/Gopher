@@ -1,13 +1,12 @@
 package codec
 
 import (
-	"cmp"
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // ID is a registry entry. The persistent form is its name.
@@ -22,6 +21,43 @@ func ID(reg key.Key) Shape {
 			e.Named(reg, name)
 		},
 		func(d *Decoder) any { return d.Name(reg) },
+	}
+}
+
+// Defaulted is ID for a registry that has an entry for unknown numbers.
+func Defaulted(reg key.Key, usual string) Shape {
+	return Shape{ID(reg).Write, func(d *Decoder) any {
+		n, r := registry.ID(d.VarInt()), d.codec.data.Reg[reg]
+		if r == nil || d.Err() != nil {
+			d.Fail(ErrID)
+			return ""
+		}
+		if n < 0 || int(n) >= len(r.Keys) {
+			return usual
+		}
+		return string(r.Keys[n])
+	}}
+}
+
+// Known is a Holder that the game only takes from clients when it is an entry.
+func Known(reg key.Key, inline Shape) Shape {
+	s := Holder(reg, inline)
+	return Shape{
+		func(e *Encoder, v any) {
+			if _, ok := v.(string); !ok && e.limits {
+				e.want("a name from "+string(reg), v)
+			}
+			s.Write(e, v)
+		},
+		func(d *Decoder) any {
+			start := d.Reader
+			if d.limits && d.VarInt() == 0 {
+				d.Failf("a value of its own instead of an entry of %s", reg)
+				return nil
+			}
+			d.Reader = start
+			return s.Read(d)
+		},
 	}
 }
 
@@ -91,8 +127,12 @@ func Set(reg key.Key) Shape {
 				}
 				return "#" + string(tag)
 			}
-			if n < 0 || int(n)-1 > min(d.Remaining(), maxElements) {
+			if n < 0 || int(n)-1 > d.Remaining() {
 				d.Failf("%d entries of %s", n-1, reg)
+				return nil
+			}
+			if n > maxElements {
+				d.Fail(ErrMemory)
 				return nil
 			}
 			d.spend(int(n) * elementMemory)
@@ -178,14 +218,4 @@ func Tagged(reg key.Key, layouts map[string]Shape) Shape {
 			return c.Put("type", name)
 		},
 	}
-}
-
-func sortUnique[T any, K cmp.Ordered](s []T, key func(T) K) bool {
-	slices.SortStableFunc(s, func(a, b T) int { return cmp.Compare(key(a), key(b)) })
-	for i := 1; i < len(s); i++ {
-		if key(s[i]) == key(s[i-1]) {
-			return false
-		}
-	}
-	return true
 }

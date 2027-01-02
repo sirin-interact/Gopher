@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -76,6 +77,63 @@ func TestThrustsReach(t *testing.T) {
 	}
 }
 
+// Measured on Paper: a push of 0.4 blocks per tick, unless the spear does without.
+func TestThrustsPush(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, pushes := range []bool{true, false} {
+			e, m := b.put("cow", 0.5, 64, 3.5)
+			m.Still, p.swung = true, 100
+			p.Inventory.Set(p.Held, b.with(b.stack("iron_spear", 1), "minecraft:piercing_weapon", nbt.NewCompound().PutBool("deals_knockback", pushes)))
+			b.Look(p.Entity, geom.Rot{Pitch: 8})
+			equal(t, "stabs", b.Stab(p), true)
+			near(t, fmt.Sprintf("speed after a blow that pushes: %v", pushes), e.Body.Vel.Z, map[bool]float64{true: hitPush}[pushes])
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// Measured on Paper: whoever looks on hears both sounds of a blow that hits.
+func TestThrustsSound(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.hold(p, "iron_spear", 1)
+		b.Look(p.Entity, geom.Rot{Pitch: 8})
+		for i, hits := range []int{0, 1} {
+			if hits > 0 {
+				_, m := b.put("cow", 0.5, 64, 3.5)
+				m.Still = true
+			}
+			p.swung = 100
+			equal(t, "stabs", b.Stab(p), true)
+			equal(t, "sounds of blows", b.heard("minecraft:item.spear.attack"), i+1)
+			equal(t, "sounds of hits", b.heard("minecraft:item.spear.hit"), hits)
+		}
+	})
+}
+
+func TestInteractionsGrow(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.hold(p, "iron_spear", 1)
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:interaction").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 3.5})))
+		if err == nil {
+			err = b.Enter(e, b.level)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, high := range []float32{1, 2} {
+			b.Show(e, b.Types.Slot("Interaction", "DATA_HEIGHT_ID"), high)
+			equal(t, "size", e.Body.Size, entity.Size{Width: 1, Height: high})
+			p.swung = 100
+			equal(t, "stabs", b.Stab(p), true)
+			_, noted := e.Extra.Compound("attack")
+			equal(t, fmt.Sprintf("a spear at the height of the eyes reaches one of %v blocks", high), noted, high > 1)
+		}
+	})
+}
+
 // TestSpearsHitWithSpeed lets a player run at a cow.
 func TestSpearsHitWithSpeed(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
@@ -133,7 +191,14 @@ func TestSpearCountsWhomItTouches(t *testing.T) {
 	p, c := b.join("Anna", 0.5, 64, 0.5)
 	b.hold(p, "iron_spear", 1)
 	b.Look(p.Entity, geom.Rot{Pitch: 8})
-	// run meets a horse of its own, or the last one again, at full speed.
+	marker, err := b.Load(nbt.NewCompound().Put("id", "minecraft:interaction").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: -5})))
+	if err == nil {
+		err = b.Enter(marker, b.level)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// run meets a horse of its own, or the last one again, at full speed. An interaction at the same place does not count.
 	var horse *entity.Entity
 	run := func(another bool) {
 		if another {
@@ -151,6 +216,8 @@ func TestSpearCountsWhomItTouches(t *testing.T) {
 			horse.Body.Pos = geom.Vec3{X: 0.5, Y: 64, Z: p.Body.Pos.Z + 3}
 			horse.Next.Pos = horse.Body.Pos
 			b.level.Ents.(*entity.Index).Moved(horse)
+			marker.Body.Pos, marker.Next.Pos = horse.Body.Pos, horse.Body.Pos
+			b.level.Ents.(*entity.Index).Moved(marker)
 			if b.pass(1); len(got) > n {
 				return
 			}
