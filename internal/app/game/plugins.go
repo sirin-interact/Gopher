@@ -295,6 +295,8 @@ func (w skies) Weather(l *tick.Level) plugapi.Weather {
 	return plugapi.Weather{Raining: s.raining, Thundering: s.thundering, RainFor: s.rain, ThunderFor: s.thunder, ClearFor: s.clear}
 }
 
+func (w skies) Darkness(l *tick.Level) uint8 { return w.land(l).sky.darkness }
+
 func (w skies) SetWeather(l *tick.Level, to plugapi.Weather) {
 	at := w.land(l)
 	s, was := &at.sky, at.sky

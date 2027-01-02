@@ -271,6 +271,8 @@ type Rules interface {
 type Sky interface {
 	Weather(*tick.Level) Weather
 	SetWeather(*tick.Level, Weather)
+	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
+	Darkness(*tick.Level) uint8
 }
 
 // PrivateSky shows a player another sky than the one of its world.

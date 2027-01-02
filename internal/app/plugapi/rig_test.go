@@ -493,6 +493,7 @@ type ether struct {
 	rules      map[key.Key]int32
 	clocks     map[registry.ID]cmds.Clock
 	weather    Weather
+	dark       uint8
 	border     cmds.Border
 	auto       bool
 	spawn      geom.BlockPos
@@ -539,6 +540,7 @@ func (x *ether) Clock(_ *tick.Level, id registry.ID) cmds.Clock       { return x
 func (x *ether) SetClock(_ *tick.Level, id registry.ID, c cmds.Clock) { x.clocks[id] = c }
 func (x *ether) Weather(*tick.Level) Weather                          { return x.weather }
 func (x *ether) SetWeather(_ *tick.Level, w Weather)                  { x.weather = w }
+func (x *ether) Darkness(*tick.Level) uint8                           { return x.dark }
 func (x *ether) Border(*tick.Level) cmds.Border                       { return x.border }
 func (x *ether) SetBorder(_ *tick.Level, b cmds.Border)               { x.border = b }
 func (x *ether) AutoSave() bool                                       { return x.auto }

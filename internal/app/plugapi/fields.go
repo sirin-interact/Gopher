@@ -312,6 +312,12 @@ var worldFields = map[string]worldField{
 			a.game.Difficulty.SetDifficulty(l, uint8(v))
 		}),
 	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
+	"darkness": {get: func(a *API, l *tick.Level) any {
+		if a.game.Sky == nil {
+			return int32(0)
+		}
+		return int32(a.game.Sky.Darkness(l))
+	}},
 	"hardcore": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.Hardcore(l) },
 		func(a *API, l *tick.Level, on bool) { a.game.Worlds.SetHardcore(l, on) }),
 	"pvp": flagField(func(a *API, l *tick.Level) bool { return a.game.Rules.Rule(l, rulePVP) != 0 },
