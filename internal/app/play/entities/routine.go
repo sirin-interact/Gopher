@@ -22,7 +22,7 @@ const (
 	Play
 )
 
-// Days is the clock that villagers live by in every dimension.
+// Days is the clock that villagers live by in every dimension, each by that of their own world.
 const Days key.Key = "minecraft:overworld"
 
 const (
@@ -278,13 +278,10 @@ func onDuty(d Duty, g goal) goal {
 // resting reports whether it is the time of the day in which villagers do nothing.
 func (s *Entities) resting(l *tick.Level) bool { return s.duty(l, false) == Rest }
 
-// DayTime returns the time of a clock, which has the name of the level that shows it. Levels of the same type have one of their own.
+// DayTime returns what a clock shows in a level, which has all of them for itself.
 func (s *Entities) DayTime(l *tick.Level, clock key.Key) int64 {
 	if s.env.Sky == nil {
 		return 0
 	}
-	if r := s.byName[clock]; r != nil && r.Dim.Type != l.Dim.Type {
-		l = r.Level
-	}
-	return s.env.Sky.DayTime(l)
+	return s.env.Sky.Clock(l, clock)
 }

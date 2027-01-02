@@ -256,7 +256,7 @@ func (r rules) Difficulty(*tick.Level) uint8           { return 2 * uint8(1-r["p
 
 type sky struct {
 	rain, thunder bool
-	time          int64
+	time, over    int64
 	dark          uint8
 }
 
@@ -264,6 +264,14 @@ func (s *sky) Raining(*tick.Level) bool    { return s.rain }
 func (s *sky) Thundering(*tick.Level) bool { return s.thunder }
 func (s *sky) DayTime(*tick.Level) int64   { return s.time }
 func (s *sky) Darkness(*tick.Level) uint8  { return s.dark }
+
+// Clock is the time everywhere, but for an overworld beside the level of the test.
+func (s *sky) Clock(l *tick.Level, _ key.Key) int64 {
+	if l.Index > 0 {
+		return s.over
+	}
+	return s.time
+}
 
 type logs struct {
 	t     testing.TB

@@ -12,23 +12,32 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// villageSky has a day only in the overworld.
-type villageSky struct{ *testSky }
+// ownSky has half a day more on the clocks of the overworld than on those of all other worlds, which go on although no day follows them.
+type ownSky struct{ *testSky }
 
-func (s villageSky) DayTime(l *tick.Level) int64 {
+func (s ownSky) DayTime(l *tick.Level) int64 {
 	if l.Dim.Key != "minecraft:overworld" {
 		return 0
 	}
-	return s.day
+	return s.Clock(l, Days)
 }
 
-func TestVillagersLiveByTheOverworld(t *testing.T) {
+func (s ownSky) Clock(l *tick.Level, _ key.Key) int64 {
+	if l.Dim.Key != "minecraft:overworld" {
+		return s.day
+	}
+	return s.day + 12000
+}
+
+// TestVillagersLiveByTheirOwnWorld has villagers in the nether and in the end. On Paper 1.21.11, 26.3 and 26.4.1 they sleep and work by the clock of their own world that has the name of the overworld: with that at 18000
+// and the clocks of the overworld itself at 3000 they sleep, and the other way round they do not.
+func TestVillagersLiveByTheirOwnWorld(t *testing.T) {
 	for _, v := range versions {
 		for i, dimension := range []key.Key{"minecraft:the_nether", "minecraft:the_end"} {
 			t.Run(v+" "+string(dimension), func(t *testing.T) {
 				sky := &testSky{day: 14000}
 				b := newPackLab(t, v, sky)
-				b.env.Sky = villageSky{sky}
+				b.env.Sky = ownSky{sky}
 				b.landOf(dimension, int16(i+1), 2)
 				e, m, x := b.villager(5.75, 5.5)
 				b.env.Clock = func(*tick.Level) int64 { return sky.day }
@@ -51,8 +60,11 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 					equal(t, "uses of an offer at "+strconv.FormatInt(c.day, 10), x.Trader.Offers[0].Uses, c.want)
 				}
 
-				world := &tick.Level{Dim: &world.Dimension{Key: "test:world", Type: b.data.ID("minecraft:dimension_type", "minecraft:overworld")}}
-				equal(t, "rest in another world with days", b.resting(world), true)
+				sky.day = 14000
+				for name, rests := range map[key.Key]bool{dimension: true, "test:world": true, "minecraft:overworld": false} {
+					l := &tick.Level{Dim: &world.Dimension{Key: name, Type: b.data.ID("minecraft:dimension_type", "minecraft:overworld")}}
+					equal(t, "rest in "+string(name), b.resting(l), rests)
+				}
 			})
 		}
 	}
