@@ -3,6 +3,7 @@ package gopher.scenario;
 import gopher.boot.HostRuntime;
 import gopher.boot.HostSender;
 import gopher.command.CommandHub;
+import gopher.command.TreeNode;
 import gopher.live.Live;
 import gopher.live.core.MemoryCore;
 import gopher.value.nbt.NbtReader;
@@ -96,7 +97,13 @@ final class PluginScript {
             case "unload" -> unload(Bukkit.getPluginManager().getPlugin(words[1]));
             case "sees" -> Scenario.result("sees", sees(Bukkit.getPluginManager().getPlugin(words[1]), words[2]));
             case "complete" -> Scenario.result("complete", runtime.commands().complete(player(words[1]), words[2]));
-            case "tree" -> runtime.commands().tree(player(words[1])).forEach(node -> Scenario.result("node", node));
+            case "tree" -> {
+                List<TreeNode> nodes = runtime.commands().tree(player(words[1]));
+                for (; nodes == TreeNode.LATER; nodes = runtime.commands().tree(player(words[1]))) {
+                    ticks(1);
+                }
+                nodes.forEach(node -> Scenario.result("node", node));
+            }
             case "wait" -> ticks(Integer.parseInt(words[1]));
             case "core" -> runtime.commands().addCoreCommands(
                     List.of(new CommandHub.CoreCommand(words[1], "A command of the core", "")),

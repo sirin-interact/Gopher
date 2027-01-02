@@ -26,6 +26,9 @@ type peer struct {
 	login  time.Time
 	core   map[string]bool // commands in its tree that are not from plugins
 
+	drafting bool // plugins change its commands, and have to be asked for the result. peers guards it, and changed
+	changed  bool // meanwhile, so that there has to be another round
+
 	leavesItems bool // where they are, because a plugin wants it so
 	leavesWorld bool // for good, so that it is in none any more, although it is still online
 
@@ -79,9 +82,30 @@ func (p *peers) remove(id int32) {
 func (p *peers) outdate(id int32) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.list[id] != nil && !slices.Contains(p.stale, id) {
+	if o := p.list[id]; o != nil {
+		o.changed = o.drafting
+		p.queue(id)
+	}
+}
+
+func (p *peers) queue(id int32) {
+	if !slices.Contains(p.stale, id) {
 		p.stale = append(p.stale, id)
 	}
+}
+
+// drafts keeps in mind whether plugins are still at the commands that somebody was asked for just now.
+func (p *peers) drafts(id int32, still bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	o := p.list[id]
+	if o == nil {
+		return
+	}
+	if o.drafting = still; still || o.changed {
+		p.queue(id)
+	}
+	o.changed = o.changed && still
 }
 
 func (p *peers) outdated() []int32 {

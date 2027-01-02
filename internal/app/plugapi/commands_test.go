@@ -137,6 +137,43 @@ func TestWidenAlias(t *testing.T) {
 	}
 }
 
+// TestCommandsTakeTheirTime: plugins change the commands beside the ticks, and what happens meanwhile takes another round.
+func TestCommandsTakeTheirTime(t *testing.T) {
+	r := newRig(t)
+	busy, asked := true, 0
+	r.host.tree = func(p int32) []Node {
+		if asked++; busy {
+			return []Node{{Flags: nodeHidden, Redirect: -1}}
+		}
+		return pluginTree(p)
+	}
+	c := r.join("Steve")
+	r.ticks(3)
+	if n := count[*out.Commands](c); n != 0 || asked < 4 {
+		t.Fatalf("the commands came %d times and were asked for %d times", n, asked)
+	}
+	again := func() {
+		if err := r.api.Core().PlayerSendCommands(c.id); err != nil {
+			t.Error(err)
+		}
+	}
+	r.do(func() { busy = false })
+	r.until("the commands", func() bool { return count[*out.Commands](c) == 1 })
+	r.ticks(2)
+	for i, change := range []func(){again, func() { r.sessions.ByName("Steve").Promoted() }} {
+		r.do(func() { busy = true; again() })
+		r.ticks(2)
+		r.do(func() { change(); busy, asked = false, 0 })
+		r.until("the commands twice", func() bool { return count[*out.Commands](c) == 3+2*i })
+		r.ticks(3)
+		r.do(func() {
+			if n := count[*out.Commands](c); asked != 2 || n != 3+2*i {
+				t.Errorf("change %d: asked %d times, and the commands came %d times", i, asked, n)
+			}
+		})
+	}
+}
+
 func TestDispatch(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

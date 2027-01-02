@@ -18,9 +18,13 @@ import org.bukkit.command.Command;
 import org.bukkit.entity.Player;
 
 /**
- * The commands of a player while plugins may change what his client sees of them. All nodes are copies, so the commands themselves stay as they are.
+ * The commands of a player while plugins may change what his client sees of them, first beside the server thread and then on it.
+ * All nodes are copies, so the commands themselves stay as they are.
  */
 final class TreeDraft {
+    /** How often the core asks, once in each tick, before the player gets his commands without the plugins. */
+    private static final int PATIENCE = 600;
+
     /** A command as the plugins get it. One without a tree has arguments that take any text, but for those of the core, whose arguments only the core knows. */
     private record Entry(CommandNode<CommandSourceStack> node, boolean plain, CommandNode<CommandSourceStack> arguments) {
         boolean isOfCore() {
@@ -38,6 +42,8 @@ final class TreeDraft {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private final Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies = new IdentityHashMap<>();
     private final Deque<CommandNode<CommandSourceStack>> pending = new ArrayDeque<>();
+    private volatile boolean ready;
+    private int asked;
 
     static boolean wanted() {
         return AsyncPlayerSendCommandsEvent.getHandlerList().getRegisteredListeners().length > 0;
@@ -51,12 +57,34 @@ final class TreeDraft {
             CommandNode<CommandSourceStack> node = pending.removeFirst();
             addChildren(copies.get(node), node);
         }
+        Thread.ofVirtual().name("Commands of " + player.getName()).start(() -> {
+            try {
+                fire(false);
+            } finally {
+                ready = true;
+            }
+        });
     }
 
-    /** Asks the plugins and returns what is left for the client. */
+    boolean isReady() {
+        return ready;
+    }
+
+    boolean takesTooLong() {
+        return ++asked >= PATIENCE;
+    }
+
+    /** Asks the plugins once more, now on the server thread, and returns what is left for the client. */
     List<TreeNode> finish() {
-        Bukkit.getPluginManager().callEvent(new AsyncPlayerSendCommandsEvent<>(player, root, false));
+        if (!ready) {
+            throw new IllegalStateException("they were not done after " + PATIENCE + " ticks");
+        }
+        fire(true);
         return writer.write(this);
+    }
+
+    private void fire(boolean firedBeside) {
+        Bukkit.getPluginManager().callEvent(new AsyncPlayerSendCommandsEvent<>(player, root, firedBeside));
     }
 
     private void add(String label, Command command, CommandNode<CommandSourceStack> tree) {
