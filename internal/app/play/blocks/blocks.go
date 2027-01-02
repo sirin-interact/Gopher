@@ -371,7 +371,6 @@ type Blocks struct {
 	buds                 [4]state  // of amethyst, the smallest first
 	meadow               []state   // flowers that sprout from bone meal
 	tips                 block.Set // of vines and kelp
-	soaks                block.Set // soil that water turns into mud
 	webs                 block.Set
 	enders               block.Set // ender chests
 	unsung               block.Set // blocks that count items put into them in their own way

@@ -273,7 +273,7 @@ func (l *level) trim(at pos, c *Click) result {
 // muddy lets water soak into soil. It is false for all other blocks.
 func (l *level) muddy(at pos, by being, costs price) bool {
 	s := l.get(at)
-	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s || !costs.paid() {
+	if !l.b.table.In(s, l.b.tags.Soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s || !costs.paid() {
 		return false
 	}
 	if by != nil {
