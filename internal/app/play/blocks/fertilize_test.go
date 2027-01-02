@@ -2,9 +2,11 @@ package blocks
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -333,4 +335,98 @@ func TestListenerHearsOfFireFromExplosions(t *testing.T) {
 	if blow(); fires() == 0 || fires() != len(r.fires) {
 		t.Errorf("%d fires, the listener hears of %d", fires(), len(r.fires))
 	}
+}
+
+// carpets lets pale moss carpets sprout in a row, like the patch of the terrain.
+type carpets struct{ carpet state }
+
+func (carpets) Flower(*tick.Level, geom.BlockPos, *rand.Rand) (registry.State, bool) { return 0, false }
+
+func (carpets) Knows(key.Key) bool { return true }
+
+func (c carpets) Grow(_ *tick.Level, _ key.Key, at geom.BlockPos, _ *rand.Rand) (list []Change, ok bool) {
+	for x := int32(-3); x <= 3; x++ {
+		list = append(list, Change{block.Add(at, x, 0, 0), c.carpet})
+	}
+	return list, true
+}
+
+// carpetWatch notes what comes with the blocks that are placed and fed.
+type carpetWatch struct {
+	tailor
+	fed []Change
+}
+
+func (x *carpetWatch) Fertilizing(_ Player, _ Place, changes *[]Change) bool {
+	x.fed = slices.Clone(*changes)
+	return true
+}
+
+// A moss carpet rolls the dice for the walls it climbs before the listener is asked, who hears of its upper part exactly when one comes.
+func TestListenersHearOfClimbingMoss(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		carpet, err := d.ParseState("minecraft:pale_moss_carpet")
+		if err != nil {
+			t.Skip("no pale moss")
+		}
+		x := &carpetWatch{}
+		s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Listener, e.Flora = x, carpets{carpet} }).floor()
+		clean := func() {
+			s.fill(p3(-4, 1, 0), p3(4, 3, 0), "air")
+			s.fill(p3(-4, 1, -1), p3(4, 2, -1), "stone")
+		}
+		upper := func(p pos) state { return s.l.get(block.Next(p, geom.Up)) }
+		p := s.player()
+		p.stand(0.5, 1, 3.5, 180, 40)
+		at, met := p3(0, 1, 0), map[bool]int{}
+		for range 64 {
+			clean()
+			p.hold("pale_moss_carpet", 1)
+			p.click(p3(0, 0, 0), geom.Up)
+			climbs := upper(at) != block.Air
+			met[climbs]++
+			switch {
+			case !climbs:
+				s.expect(at, "pale_moss_carpet[bottom=true,north=low]")
+			default:
+				s.expect(at, "pale_moss_carpet[bottom=true,north=tall]")
+				s.expect(block.Next(at, geom.Up), "pale_moss_carpet[bottom=false,north=low,south=none]")
+			}
+			if heard := len(x.more) == 1 && x.more[0] == (Change{block.Next(at, geom.Up), block.Air}); heard != climbs || !climbs && x.more != nil {
+				t.Fatalf("a carpet climbs: %t, and the listener hears of %v", climbs, x.more)
+			}
+		}
+		if met[true] == 0 || met[false] == 0 {
+			t.Errorf("of 64 carpets %d climb", met[true])
+		}
+
+		met = map[bool]int{}
+		for range 16 {
+			clean()
+			s.put(p3(0, 0, 0), "pale_moss_block")
+			before := s.around()
+			p.hold("bone_meal", 1)
+			p.click(p3(0, 0, 0), geom.Up)
+			changed := 0
+			for i, now := range s.around() {
+				if now != before[i] {
+					changed++
+				}
+			}
+			for _, c := range x.fed {
+				if s.l.isMossCarpet(c.State) {
+					met[upper(c.Pos) != block.Air]++
+				}
+				if s.l.get(c.Pos) != c.State {
+					t.Errorf("the part at %v is %s, not %s", c.Pos, s.text(c.Pos), d.AppendState(nil, c.State))
+				}
+			}
+			if changed != len(x.fed) || changed < 7 {
+				t.Errorf("%d blocks change, and the listener hears of %d", changed, len(x.fed))
+			}
+		}
+		if met[true] == 0 || met[false] == 0 {
+			t.Errorf("of the carpets that sprout %d climb and %d do not", met[true], met[false])
+		}
+	})
 }

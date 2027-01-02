@@ -167,6 +167,12 @@ func (y yard) Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.St
 
 func (y yard) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return y.blocks.Saved(l, at) }
 
+func (y yard) Writer(l *tick.Level, at geom.BlockPos) entity.UUID { return y.blocks.Writer(l, at) }
+
+func (y yard) Lend(l *tick.Level, at geom.BlockPos, who entity.UUID) bool {
+	return y.blocks.Lend(l, at, who)
+}
+
 func (y yard) SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	return y.blocks.SetEntityData(l, at, data)
 }

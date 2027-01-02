@@ -111,6 +111,7 @@ import org.bukkit.conversations.Conversation;
 import org.bukkit.conversations.ConversationAbandonedEvent;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
@@ -172,6 +173,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private Component listHeader;
     private Component listFooter;
     private int listOrder = DEFAULT_ORDER;
+    private int mending;
     private double healthScale = USUAL_HEALTH;
     private boolean healthScaled;
     private boolean sleepingIgnored;
@@ -1969,7 +1971,20 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public int applyMending(int points) {
-        return order("mend", points) instanceof Number left ? left.intValue() : points;
+        int before = mending;
+        mending = points;
+        try {
+            return order("mend", points) instanceof Number left ? left.intValue() : points;
+        } finally {
+            mending = before;
+        }
+    }
+
+    /** What plugins see while this player gets experience that no orb has brought. It is in no world. */
+    public ExperienceOrb givenOrb() {
+        ExperienceOrb orb = getWorld().createEntity(getLocation(), ExperienceOrb.class);
+        orb.setExperience(mending);
+        return orb;
     }
 
     @Override

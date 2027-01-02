@@ -32,11 +32,7 @@ type Datapack struct {
 const (
 	experiments = "data/minecraft/datapacks/"
 	metaFile    = "pack.mcmeta"
-	vanilla     = "minecraft:vanilla"
 )
-
-// carriedOut are the features that the server has.
-var carriedOut = []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements", "minecraft:redstone_experiments"}
 
 // Experiment is a datapack that comes with the game but is off as long as nobody asks for it.
 func Experiment(name string) Datapack { return Datapack{Name: name, experiment: true} }
@@ -197,11 +193,37 @@ func (o *overlay) applies(v formatVersion) bool {
 	return o.Formats != nil && o.Formats.min <= v.major && v.major <= o.Formats.max
 }
 
+// turnOn gives the world features, and returns those that nobody knows.
+func (s *static) turnOn(features []key.Key) (unknown []key.Key) {
+	for _, feature := range features {
+		switch {
+		case feature == registry.Vanilla || slices.Contains(s.data.Features, feature):
+		case slices.Contains(registry.Experiments, feature):
+			s.data.Features = append(s.data.Features, feature)
+		default:
+			unknown = append(unknown, feature)
+		}
+	}
+	return unknown
+}
+
+// missing returns the features without which a datapack stays out. A new world gets what its datapacks need.
+func (s *static) missing(needs []key.Key, newWorld bool) []key.Key {
+	if s.live != nil {
+		return s.live.Lacks(needs)
+	}
+	missing := s.data.Lacks(needs)
+	if !newWorld || slices.ContainsFunc(missing, func(name key.Key) bool { return !slices.Contains(registry.Experiments, name) }) {
+		return missing
+	}
+	return s.turnOn(missing)
+}
+
 // addDatapacks lays the datapacks over the vanilla files. Entries they add to registries get ids after the vanilla ones,
 // because the component data of the pack refers to vanilla ids.
-func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)) error {
-	added, vanilla := map[string]string{}, map[string][]byte{}
-	for _, p := range packs {
+func (s *static) addDatapacks(files *fileSet, o Options, warn func(error)) error {
+	added, vanilla, own := map[string]string{}, map[string][]byte{}, map[string]bool{}
+	for _, p := range o.Datapacks {
 		report := func(err error) { warn(fmt.Errorf("datapack %s: %w", p.Name, err)) }
 		docs := p.files
 		if p.experiment {
@@ -217,12 +239,8 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 					docs[rest] = file
 				}
 			}
-			for _, feature := range FeaturesOf(doc) {
-				if slices.Contains(carriedOut, feature) {
-					s.features = append(s.features, feature)
-				} else {
-					report(fmt.Errorf("Gopher does not have the feature %s yet, so it changes nothing", feature))
-				}
+			for _, feature := range s.turnOn(FeaturesOf(doc)) {
+				report(fmt.Errorf("Gopher does not have the feature %s yet, so it changes nothing", feature))
 			}
 		}
 		if docs == nil {
@@ -238,10 +256,14 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 				report(fmt.Errorf("skipped, pack.mcmeta: %w", err))
 				continue
 			}
-			s.hide(files, &meta, report)
+			if missing := s.missing(meta.features(), o.Features == nil); len(missing) > 0 {
+				report(fmt.Errorf("skipped, it needs features that this world does not have: %v", missing))
+				continue
+			}
 			if docs, err = readDatapack(p.FS, &meta, s.packFormat, report); err != nil {
 				return fmt.Errorf("datapack %s: %w", p.Name, err)
 			}
+			s.hide(files, &meta, own, docs, report)
 		}
 		for name, doc := range docs {
 			if isTag(name) {
@@ -258,6 +280,7 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 			if _, rest := splitPath(name); strings.HasPrefix(rest, soundSets) && added[name] == "" && files.files[name] != nil {
 				vanilla[name] = files.files[name]
 			}
+			own[name] = own[name] || files.files[name] == nil
 			files.files[name] = doc
 			added[name] = p.Name
 		}
@@ -268,6 +291,9 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 		return nil
 	}
 	for _, name := range slices.Sorted(maps.Keys(added)) {
+		if files.files[name] == nil { // the filter of a later one took it away
+			continue
+		}
 		if err := s.addEntry(name, files.files[name]); err != nil {
 			return fmt.Errorf("datapack %s: %s: %w", added[name], name, err)
 		}
@@ -294,8 +320,9 @@ func (s *static) reportEntries(files *fileSet, added map[string]string, warn fun
 	}
 }
 
-// hide removes the files of lower datapacks that the filter of a datapack blocks.
-func (s *static) hide(files *fileSet, meta *packMeta, report func(error)) {
+// hide removes the files of lower datapacks that the filter of a datapack blocks. Of the registries it leaves the entries of the
+// game, without which the official server does not even start, and removes only what own says comes from datapacks alone.
+func (s *static) hide(files *fileSet, meta *packMeta, own map[string]bool, docs map[string][]byte, report func(error)) {
 	for _, rule := range meta.Filter.Block {
 		namespace, errN := regexp.Compile(rule.Namespace)
 		rest, errP := regexp.Compile(rule.Path)
@@ -309,8 +336,10 @@ func (s *static) hide(files *fileSet, meta *packMeta, report func(error)) {
 			if ns == "" || !namespace.MatchString(ns) || !rest.MatchString(sub) {
 				continue
 			}
-			if owner, _ := ownerOf(s.data.Reg, sub); owner != nil && s.dynamic[owner] {
-				kept++
+			if owner, _ := ownerOf(s.data.Reg, sub); owner != nil && s.dynamic[owner] && !own[name] {
+				if docs[name] == nil {
+					kept++
+				}
 				continue
 			}
 			files.remove(name)

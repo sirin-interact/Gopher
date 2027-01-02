@@ -7,8 +7,10 @@ import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
 import gopher.live.Live;
+import gopher.live.LiveServer;
 import gopher.live.player.HostPlayer;
 import gopher.live.player.RarePlayer;
+import gopher.value.Values;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
@@ -24,6 +26,7 @@ import org.bukkit.World;
 
 /** Players who are away, for whom plugins make an official player and its counterpart in the API to look at their files. */
 public final class StandIns {
+    private static final int PLAYERS_APART = 775;
     private static final String STATISTICS = "stats";
     private static final String RECIPES = "recipeBook";
     /** What an official player held right after its file was read. */
@@ -58,11 +61,12 @@ public final class StandIns {
         return world.getEnvironment() != World.Environment.NORMAL && Files.isDirectory(below) ? below : folder;
     }
 
-    /** The folder is known as soon as there are worlds. */
+    /** Since 26.1 it is not in the folder of a world any more. It is there before the first player has come, as plugins list what is in it. */
     public static File folder(Object storage) {
-        File world = Bukkit.getWorlds().getFirst().getWorldFolder();
-        File today = new File(world, "players/data");
-        return today.isDirectory() ? today : new File(world, "playerdata");
+        String below = Values.current().protocol() < PLAYERS_APART ? "playerdata" : "players/data";
+        File folder = ((LiveServer) Bukkit.getServer()).getLevelDirectory().resolve(below).toFile();
+        folder.mkdirs();
+        return folder;
     }
 
     private static Compound file(UUID id) {

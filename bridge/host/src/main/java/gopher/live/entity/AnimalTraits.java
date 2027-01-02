@@ -8,6 +8,7 @@ import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import java.util.UUID;
+import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
@@ -273,8 +274,18 @@ public final class AnimalTraits {
     public static final class OfBee {
         private static final String ANGER = "DATA_ANGER_END_TIME";
         private static final String STUNG_FOR = "stungFor";
+        private static final String ROLLS = "rolls";
 
         private OfBee() {}
+
+        /** The core keeps both in the order of TriState. */
+        public static TriState getRollingOverride(HostEntity self) {
+            return TriState.values()[self.integer(ROLLS, 0)];
+        }
+
+        public static void setRollingOverride(HostEntity self, TriState state) {
+            self.field(ROLLS, state.ordinal());
+        }
 
         public static int getAnger(HostEntity self) {
             return angerOf(self, ANGER);

@@ -185,12 +185,12 @@ func (b beings) Tiring(p *entities.Player, why entities.Effort, points float32) 
 	return x.Points
 }
 
-// Restless asks before a player hears why it does not sleep. note is nil when there is nothing to say.
-func (a *API) Restless(p *entities.Player, bed geom.BlockPos, how entities.BedResult, note **text.Text) bool {
+// Restless asks before a player hears why it does not sleep, with light while nobody may. note is nil when there is nothing to say.
+func (a *API) Restless(p *entities.Player, bed geom.BlockPos, how entities.BedResult, light bool, note **text.Text) bool {
 	if !a.bus.Wants(event.KindBedFail) {
 		return true
 	}
-	x := event.BedFail{P: idOf(p.Entity), Bed: bed, Result: uint8(how), Explodes: how == entities.BedExplodes, Note: *note}
+	x := event.BedFail{P: idOf(p.Entity), Bed: bed, Result: uint8(how), Light: light, Explodes: how == entities.BedExplodes, Note: *note}
 	a.bus.Fire(&x)
 	*note = x.Note
 	return !x.Cancelled

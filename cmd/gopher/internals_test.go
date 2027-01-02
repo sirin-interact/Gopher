@@ -227,6 +227,9 @@ func TestInsidersAlone(t *testing.T) {
 					e.begin()
 					p.try(e)
 					e.end()
+					if p.name == "ProtocolLib" || p.name == "ViaVersion" || p.name == "TAB" {
+						e.checkPacketPaths(p.name)
+					}
 					if p.name == "ProtocolLib" {
 						e.checkChunkReuse()
 					}
