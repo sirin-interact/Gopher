@@ -1068,7 +1068,7 @@ event 430 AttackReset main cancel E2 { p player; id entity; force f32; }
 struct ClientSettings { locale str; distance i32; chat u8; colors bool; skin u8; left bool; filter bool; listed bool; particles u8; }
 event 431 ClientOptions main E2 { p player; now ClientSettings; }
 // result is what PlayerBedEnter has ended with.
-event 432 BedFail main cancel E2 { p player; bed pos; result u8; mut explodes bool; mut note opt<text>; }
+event 432 BedFail main cancel E2 { p player; bed pos; result u8; light bool; mut explodes bool; mut note opt<text>; }
 // Something falls out of a block that stays, such as berries.
 event 433 Harvest main cancel E2 { p player; block pos; hand u8; mut drops list<item>; }
 event 434 FlowerPot main cancel E2 { p player; block pos; it item; places bool; }

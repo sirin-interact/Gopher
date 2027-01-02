@@ -8,10 +8,6 @@ import org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult;
 
 /** What stands in the way of a sleep. */
 public record BedActions(BedRuleResult canSleep, BedRuleResult canSetSpawn, BedEnterProblem problem, Component errorMessage) implements BedEnterAction {
-    static BedEnterAction of(BedEnterResult result) {
-        return of(result, result == BedEnterResult.NOT_POSSIBLE_NOW);
-    }
-
     /** With light nobody may sleep, also when a plugin puts somebody to bed. Nothing speaks against that one. */
     static BedEnterAction of(BedEnterResult result, boolean light) {
         BedRuleResult sleep = light ? BedRuleResult.TOO_MUCH_LIGHT : BedRuleResult.ALLOWED;

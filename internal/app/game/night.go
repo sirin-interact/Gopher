@@ -114,7 +114,7 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos, forced bool) bool {
 				note = &m
 			}
 		}
-		if (g.api == nil || g.api.Restless(p, bed.Head, how, &note)) && note != nil {
+		if (g.api == nil || g.api.Restless(p, bed.Head, how, spot.Light, &note)) && note != nil {
 			p.Tell(*note, true)
 		}
 		return false

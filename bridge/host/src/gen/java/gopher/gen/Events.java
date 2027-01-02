@@ -10623,6 +10623,7 @@ public final class Events {
         private final int p;
         private final Pos bed;
         private final int result;
+        private final boolean light;
         private boolean explodes;
         private byte[] note;
 
@@ -10631,6 +10632,7 @@ public final class Events {
             this.p = in.i32();
             this.bed = in.pos();
             this.result = in.u8();
+            this.light = in.bool();
             this.explodes = in.bool();
             this.note = in.opt(In::bytes);
         }
@@ -10645,6 +10647,10 @@ public final class Events {
 
         public int result() {
             return this.result;
+        }
+
+        public boolean light() {
+            return this.light;
         }
 
         public boolean explodes() {

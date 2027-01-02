@@ -200,7 +200,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"dream":       func() { beings.Dreaming(p) },
 			"sated":       func() { beings.Sated(p, 1) },
 			"effort":      func() { beings.Tiring(p, entities.Sprinting, 1) },
-			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, &note) },
+			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, true, &note) },
 			"decoration":  func() { r.api.Decorated(p, message) },
 			"sights":      func() { r.api.tellSights() },
 			"keys":        func() { r.api.Pressing(p, 1) },

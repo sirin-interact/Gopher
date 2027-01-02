@@ -58,6 +58,7 @@ import gopher.testing.PackWriter;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.StonecuttingRecipe;
+import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.util.Map;
 import java.util.List;
@@ -814,6 +815,28 @@ final class EventChecks {
             }));
             same(List.of(true), before);
             same(refuses, answer[0].cancelled());
+        }
+    }
+
+    /** By day the light speaks against a sleep that fails for another reason, too. */
+    public static void failedSleepsKnowOfTheLight() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean light : new boolean[] {false, true}) {
+            List<Boolean> seen = new ArrayList<>();
+            Consumer<Event> look = event -> {
+                if (event instanceof PlayerBedFailEnterEvent bed) {
+                    seen.add(bed.enterAction().canSleep().success());
+                }
+            };
+            listening(look, () -> core.fire(Events.BedFail.NUMBER, out -> {
+                out.i32(alice);
+                out.pos(new Pos(30, 64, 30));
+                out.u8(BedResult.OBSTRUCTED.ordinal());
+                out.bool(light);
+                out.bool(false);
+                out.opt(null, Out::bytes);
+            }));
+            same(List.of(!light), seen);
         }
     }
 
