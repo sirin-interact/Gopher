@@ -118,6 +118,20 @@ func NewFrontendCompiler(m *wasm.Module, ssaBuilder ssa.Builder, offset *wazevoa
 	return c
 }
 
+// Reuse takes the memory of the compiler of an earlier module, which is not used any more.
+func (c *Compiler) Reuse(old *Compiler) {
+	if old == nil {
+		return
+	}
+	old.clearSafeBounds()
+	c.knownSafeBounds, c.knownSafeBoundsSet = old.knownSafeBounds, old.knownSafeBoundsSet
+	c.knownSafeBoundsAtTheEndOfBlocks = old.knownSafeBoundsAtTheEndOfBlocks[:0]
+	c.varLengthKnownSafeBoundWithIDPool = old.varLengthKnownSafeBoundWithIDPool
+	c.wasmLocalToVariable = old.wasmLocalToVariable[:0]
+	c.pointers, c.bounds = old.pointers[:0], old.bounds[:0]
+	old.m, old.signatures, old.wasmFunctionBody, old.wasmFunctionTyp, old.wasmFunctionLocalTypes = nil, nil, nil, nil, nil
+}
+
 // catchClauseTable accumulates catch clause entries during compilation.
 type catchClauseTable interface {
 	Append(clauses []wazevoapi.CatchClauseInstance) int

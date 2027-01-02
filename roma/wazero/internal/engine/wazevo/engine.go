@@ -225,6 +225,45 @@ func (exec *executables) compileEntryPreambles(m *wasm.Module, machine backend.M
 	}
 }
 
+// reused are the parts of the compiler that the next module can use again.
+type reused struct {
+	machine backend.Machine
+	builder ssa.Builder
+	be      backend.Compiler
+	fe      *frontend.Compiler
+}
+
+// spares are those that nobody uses.
+type spares struct {
+	mu sync.Mutex
+	l  []*reused
+}
+
+var spare spares
+
+func (s *spares) take() (r *reused) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := len(s.l) - 1; n >= 0 {
+		r, s.l = s.l[n], s.l[:n]
+	}
+	return r
+}
+
+func (s *spares) put(r *reused) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.l = append(s.l, r)
+}
+
+func init() {
+	experimental.DropSpares = func() {
+		spare.mu.Lock()
+		defer spare.mu.Unlock()
+		spare.l = nil
+	}
+}
+
 func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listeners []experimental.FunctionListener, ensureTermination bool) (*compiledModule, error) {
 	if module.IsHostModule {
 		return e.compileHostModule(ctx, module, listeners)
@@ -242,7 +281,12 @@ func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listene
 		return cm, nil
 	}
 
-	machine := newMachine()
+	parts := spare.take()
+	if parts == nil {
+		parts = &reused{machine: newMachine(), builder: ssa.NewBuilder()}
+		parts.be = backend.NewCompiler(ctx, parts.machine, parts.builder)
+	}
+	machine, ssaBuilder, be := parts.machine, parts.builder, parts.be
 	relocator, err := newEngineRelocator(machine, importedFns, localFns)
 	if err != nil {
 		return nil, err
@@ -250,9 +294,9 @@ func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listene
 
 	needSourceInfo := module.DWARFLines != nil
 
-	ssaBuilder := ssa.NewBuilder()
-	be := backend.NewCompiler(ctx, machine, ssaBuilder)
-	cm.executables.compileEntryPreambles(module, machine, be)
+	if len(module.Exports) > 0 {
+		cm.executables.compileEntryPreambles(module, machine, be)
+	}
 	cm.functionOffsets = make([]int, localFns)
 
 	var indexes []int
@@ -264,6 +308,8 @@ func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listene
 	if workers := experimental.GetCompilationWorkers(ctx); workers <= 1 {
 		// Compile with a single goroutine.
 		fe := frontend.NewFrontendCompiler(module, ssaBuilder, &cm.offsets, ensureTermination, withListener, needSourceInfo)
+		fe.Reuse(parts.fe)
+		parts.fe = fe
 
 		for i := range module.CodeSection {
 			if wazevoapi.DeterministicCompilationVerifierEnabled {
@@ -391,6 +437,9 @@ func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listene
 	}
 
 	relocator.resolveRelocations(machine, executable, importedFns)
+	if be.Forget(); relocator.totalSize < 64<<10 { // after a large function it has too much
+		spare.put(parts) // not after an error or a panic
+	}
 
 	if err = platform.MprotectCodeSegment(executable); err != nil {
 		return nil, err

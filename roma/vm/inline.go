@@ -243,7 +243,8 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) b
 
 // leaves notes what is known when a method inside of another returns a value.
 func (e *emitter) leaves(v int32) {
-	f := &facts{[]int32{v}, []int32{0}, maps.Clone(e.fs.of), maps.Clone(e.fs.pairs)}
+	f := e.known([]int32{v})
+	f.vals, f.slots = []int32{v}, []int32{0}
 	if e.exit == nil {
 		e.exit = f
 	} else {
@@ -533,7 +534,7 @@ func (e *emitter) call(b *block, i int32, k *call) {
 			}
 			c.Begin(w.If, w.Void)
 			e.labels = append(e.labels, label{nil, 0, false})
-			other := e.fs.clone()
+			other := e.copied()
 			at := e.place(k.base)
 			var guessed *facts
 			if k.class != nil && slotless {

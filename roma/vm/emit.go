@@ -338,7 +338,7 @@ func (e *emitter) jump(from, to int32) {
 		e.reach(to)
 		e.c.With(w.Br, e.depth(to, false))
 	default:
-		e.incoming[to] = e.fs.clone()
+		e.incoming[to] = e.copied()
 		e.tree(to)
 	}
 }
@@ -884,7 +884,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			e.dead = true
 			return
 		}
-		other := e.fs.clone()
+		other := e.copied()
 		if o == op.Ifnonnull {
 			e.learn(d-1, func(f *fact) { f.nonnull = true })
 		} else if o == op.Ifnull {

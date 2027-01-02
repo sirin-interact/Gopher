@@ -62,6 +62,9 @@ type Compiler interface {
 	// Format returns the debug string of the current state of the compiler.
 	Format() string
 
+	// Forget is for the next module, whose signatures have other numbers.
+	Forget()
+
 	// Init initializes the internal state of the compiler for the next compilation.
 	Init()
 
@@ -399,4 +402,11 @@ func (c *compiler) GetFunctionABI(sig *ssa.Signature) *FunctionABI {
 
 	abi.Init(sig, c.argResultInts, c.argResultFloats)
 	return abi
+}
+
+// Forget implements Compiler.Forget.
+func (c *compiler) Forget() {
+	c.Init()
+	clear(c.abis[:cap(c.abis)])
+	c.abis = c.abis[:0]
 }

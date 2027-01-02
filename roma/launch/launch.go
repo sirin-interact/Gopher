@@ -302,8 +302,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	c.Stdout, c.Stderr = stdout, stderr
 	if os.Getenv("GOGC") == "" { // it has much garbage while the program starts, and little afterwards
-		debug.SetGCPercent(200)
-		time.AfterFunc(30*time.Second, func() { debug.SetGCPercent(50) })
+		debug.SetGCPercent(100)
+		time.AfterFunc(30*time.Second, func() {
+			debug.SetGCPercent(50)
+			debug.FreeOSMemory()
+		})
 	}
 	exit := make(chan int, 1)
 	c.Exit = func(code int) {

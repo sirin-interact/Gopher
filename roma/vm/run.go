@@ -107,11 +107,18 @@ func (j *jit) tick() {
 	d := often
 	w := time.NewTimer(d)
 	defer w.Stop()
+	compiled, last := int64(0), time.Now() // how many methods, and when that changed
 	for {
 		select {
 		case <-j.stop:
 			return
 		case <-w.C:
+		}
+		if n := int64(j.Compiled.Load()); n != compiled {
+			compiled, last = n, time.Now()
+		} else if !last.IsZero() && time.Since(last) > 2*time.Second {
+			experimental.DropSpares()
+			last = time.Time{}
 		}
 		busy := j.vm.nudge()
 		if d = min(2*d, rarely); busy {

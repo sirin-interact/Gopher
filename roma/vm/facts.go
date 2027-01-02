@@ -32,8 +32,44 @@ func (e *emitter) fresh() int32 {
 	return e.values
 }
 
-func (f *facts) clone() *facts {
-	return &facts{slices.Clone(f.vals), slices.Clone(f.slots), maps.Clone(f.of), maps.Clone(f.pairs)}
+// copied is a copy of what is known here.
+func (e *emitter) copied() *facts {
+	f := e.known(e.fs.vals)
+	f.vals, f.slots = slices.Clone(e.fs.vals), slices.Clone(e.fs.slots)
+	return f
+}
+
+// known copies what is known about values that are in use: these, and those of the methods around this one.
+func (e *emitter) known(vals []int32) *facts {
+	f := &facts{of: make(map[int32]fact, min(len(vals)*2, len(e.fs.of))), pairs: map[[2]int32]bool{}}
+	use := func(v int32) bool {
+		if slices.Contains(vals, v) {
+			return true
+		}
+		for p := e.parent; p != nil; p = p.parent {
+			if slices.Contains(p.fs.vals, v) {
+				return true
+			}
+		}
+		return false
+	}
+	add := func(l []int32) {
+		for _, v := range l {
+			if a, ok := e.fs.of[v]; ok {
+				f.of[v] = a
+			}
+		}
+	}
+	add(vals)
+	for p := e.parent; p != nil; p = p.parent {
+		add(p.fs.vals)
+	}
+	for p := range e.fs.pairs {
+		if use(p[0]) && use(p[1]) {
+			f.pairs[p] = true
+		}
+	}
+	return f
 }
 
 // newFacts makes the beginning of a method.
@@ -101,7 +137,7 @@ func (e *emitter) meet(f, o *facts) {
 // reach says that the code goes from here to a node with a label.
 func (e *emitter) reach(n int32) {
 	if f := e.incoming[n]; f == nil {
-		e.incoming[n] = e.fs.clone()
+		e.incoming[n] = e.copied()
 	} else {
 		e.meet(f, e.fs)
 	}
