@@ -51,9 +51,9 @@ type drownedLife struct {
 
 func newDrowned(x *shoreline) *species {
 	k := monster("drowned", []goal{
-		strikesBack(1, true), drownedHuntsPlayers(2), onlyWhen(fierce, remembers(huntsAny(3, 5, &x.folk, nil))),
-		huntsAny(3, 5, &x.golems, nil), hunts(3, "Axolotl", nil),
-		huntsAny(5, 10, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool { return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) }),
+		strikesBack(1, true), drownedHuntsPlayers(2), onlyWhen(fierce, remembers(huntsAny(3, huntOdds, &x.folk, nil))),
+		huntsAny(3, huntOdds, &x.golems, nil), hunts(3, "Axolotl", nil),
+		huntsAny(5, huntOdds, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool { return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) }),
 	}, []goal{drownedThrows(1), swipes(2, drownedCloses, strikePause), drownedSeeksWater(3), drownedSurfaces(6), strolls(7, 1, drownedRests), battersAtOnce(1)})
 	k.gills, k.burns, k.hit, k.act = true, true, kindles, drownedLives
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0

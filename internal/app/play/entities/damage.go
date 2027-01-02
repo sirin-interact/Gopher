@@ -459,7 +459,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		l.scared = e.Age + fright
 	}
 	if mob {
-		m.mind.idle = 0
+		m.mind.idle, m.Love = 0, 0
 	}
 	if src.kindles > 0 { // before it dies, or its meat would be raw
 		spark := Spark{By: src.By}

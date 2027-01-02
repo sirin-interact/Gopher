@@ -27,13 +27,11 @@ const (
 	bearGlides  = 0.98 // of its speed is left after a tick in water
 )
 
-// Estimates.
 const (
 	bearRuns    = 1.25
 	bearWarns   = 40 // ticks between two warnings
 	bearStrikes = 20 // ticks between two hits
 	bearRises   = 10 // ticks before a hit
-	bearAnger   = 600
 )
 
 func bearKind(f *farmFinds) *species {
@@ -45,7 +43,7 @@ func bearKind(f *farmFinds) *species {
 	}
 	k.hunts = []goal{
 		onlyWhen(farmGrown, strikesBack(1, false)), onlyWhen(farmGrown, bearGuardsCub(2)), onlyWhen(farmGrown, bearRemembers(3)),
-		huntsAny(4, 10, &f.foxes, func(t *thought, _ *entity.Entity, _ *Mob) bool {
+		huntsAny(4, huntOdds, &f.foxes, func(t *thought, _ *entity.Entity, _ *Mob) bool {
 			return !t.m.Baby() || t.w.s.locks[t.e.Type] == entity.NoSlot
 		}),
 	}
@@ -162,6 +160,7 @@ func bearMinds(t *thought) {
 	x := t.m.Nature.(*PolarBear)
 	t.forgives()
 	x.warns = max(x.warns-1, 0)
+	x.fumes(t)
 	if x.Until != calm && !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 		x.calmsDown()
 	}
@@ -190,8 +189,6 @@ func bearCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 			m.scared = e.Age + fright
 		}
 		s.farmAlarm(e, h, bearCubSide, bearCallUp, func(o *Mob) bool { return !o.Baby() })
-	} else if m.mind.noted != e.Age && s.farmBlames(e, h) { // one that has just appeared is not angry
-		m.Nature.(*PolarBear).rages(s.now(s.Level(e), e), bearAnger, h.By)
 	}
 }
 

@@ -213,7 +213,10 @@ const temptedNear = 2.5 // blocks from the food at which most beings stop
 // tempts is tempted for a being that stops at some distance.
 func tempts(rank int8, pace, near float64) goal {
 	return lured(goal{name: "tempt", rank: rank, run: func(t *thought) {
-		o := t.feeder()
+		o, near := t.feeder(), near
+		if t.m.Baby() {
+			near = temptedNear
+		}
 		t.lookAtEntity(o, mostHeadTurn+20)
 		if t.m.kind.nudges && t.free() {
 			t.chase(o, pace, 0)
@@ -344,6 +347,16 @@ func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool
 	return best
 }
 
+// pursues reports whether a being has begun a goal of that name.
+func (t *thought) pursues(name string) bool {
+	for i := range t.m.kind.goals {
+		if t.m.mind.goals>>i&1 != 0 && t.m.kind.goals[i].name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // closestOf is closest for beings of some types.
 func (t *thought) closestOf(kinds []registry.ID, side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
 	if t.w.room.has(kinds) {
@@ -367,9 +380,10 @@ func (t *thought) closer(best **entity.Entity, fits func(*entity.Entity, *Mob) b
 // ready reports whether a being looks for a partner.
 func (m *Mob) ready() bool { return m.Love > 0 && m.Growth == 0 }
 
-// breeds brings two of a kind together.
+// breeds brings two of a kind together. One goes on without love of its own for as long as the other one is in love, and both choose again when
+// it takes too long.
 func breeds(rank int8, pace float64) goal {
-	const reach, near, needed = 8, 9, 30
+	const reach, near, needed, most = 8, 9, 30, 60
 	return goal{name: "breed", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		if !t.m.ready() {
 			return false
@@ -382,7 +396,7 @@ func breeds(rank int8, pace float64) goal {
 		return true
 	}, stay: func(t *thought) bool {
 		_, m := t.mob(t.m.mind.mate)
-		return m != nil && m.ready() && t.m.ready() // after that time it only has to come close
+		return m != nil && m.ready() && t.m.Growth == 0 && t.m.mind.courting < most
 	}, run: func(t *thought) {
 		o, _ := t.mob(t.m.mind.mate)
 		t.lookAtEntity(o, headTurn)
@@ -392,7 +406,7 @@ func breeds(rank int8, pace float64) goal {
 		}
 		// Those who have met stand still, also when they have pushed each other a bit apart.
 		same := blockAt(t.m.mind.goal) == blockAt(to) && (t.walking() || t.m.mind.from == blockAt(t.b.Pos) && between(o.Body.Pos, t.b.Pos) < near)
-		if (t.b.OnGround || t.m.fluids.Water > 0) && !same && t.mayLook() {
+		if (t.b.OnGround || t.m.fluids.Water > 0 || t.m.kind.wings != nil) && !same && t.mayLook() {
 			t.after = o.ID
 			t.walk(to, pace, 1)
 			t.centers()
@@ -404,17 +418,7 @@ func breeds(rank int8, pace float64) goal {
 	}, end: halts}
 }
 
-// errs reports whether a being is on its way because of a goal that is more important than one with this rank, such as food.
-func (t *thought) errs(rank int8) bool {
-	for i := range t.m.kind.goals {
-		if g := &t.m.kind.goals[i]; t.m.mind.goals>>i&1 != 0 && g.rank < rank && g.uses&walks != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// followsParent keeps babies close to somebody grown up.
+// followsParent keeps babies close to somebody grown up, now and then also while they run from a blow or go to their food.
 func followsParent(rank int8, pace float64) goal {
 	const side, up, near, far = 8, 4, 9, 256
 	return goal{name: "follow_parent", rank: rank, begin: func(t *thought) bool {
@@ -435,9 +439,6 @@ func followsParent(rank int8, pace float64) goal {
 		d := between(o.Body.Pos, t.b.Pos)
 		return d >= near && d <= far
 	}, run: func(t *thought) {
-		if t.errs(rank) {
-			return
-		}
 		if t.m.mind.retry--; t.m.mind.retry <= 0 && t.mayLook() {
 			t.m.mind.retry = 5
 			o, _ := t.mob(t.m.mind.parent)

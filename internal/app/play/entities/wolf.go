@@ -31,7 +31,7 @@ const (
 	wolfOdds       = 3  // one of so many bones tames
 	wolfMeal       = 2  // health for each point of nutrition
 	wolfCalmest    = 400
-	wolfMadder     = 401 // ticks more, at random
+	wolfMadder     = 381 // ticks more, at random
 	wolfFearsLlama = 24
 	wolfGrudgeSide = 32 // blocks within which a dead player is forgiven
 	wolfGrudgeUp   = 10
@@ -80,9 +80,7 @@ func (x *Wolf) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Wolf) save(_ *Entities, c *nbt.Compound) {
 	x.Pet.save(c)
-	if x.Fury.save(c); !c.Has("anger_end_time") {
-		c.Put("anger_end_time", x.Until)
-	}
+	x.Fury.save(c)
 }
 
 func (x *Wolf) rereads(s *Entities, fresh nature) {
