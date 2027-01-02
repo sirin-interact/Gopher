@@ -133,13 +133,6 @@ func kindles(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
 	}
 }
 
-func shoveBy(src *Source) Shove {
-	if src.Manner == Swept {
-		return ShovedBySweep
-	}
-	return ShovedByHit
-}
-
 // shove pushes a being the way its attacker looks.
 func (s *Entities) shove(o, by *entity.Entity, points float32, why Shove) {
 	l := LivingOf(o)

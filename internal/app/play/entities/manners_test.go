@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -67,7 +68,7 @@ func TestHitsTellTheirManner(t *testing.T) {
 	equal(t, "a blow", x.first(b, "the blow", e), hitNote{})
 	equal(t, "its sweep", x.first(b, "the sweep", beside), hitNote{manner: Swept})
 	equal(t, "pushes by the blow", slices.Equal(x.pushes[e.ID], []Shove{ShovedByHit}), true)
-	equal(t, "pushes by the sweep", slices.Equal(x.pushes[beside.ID], []Shove{ShovedBySweep, ShovedBySweep}), true)
+	equal(t, "pushes by the sweep", slices.Equal(x.pushes[beside.ID], []Shove{ShovedByHit, ShovedBySweep}), true)
 
 	sick, _ := b.put("cow", 20.5, 64, 0.5)
 	b.afflict(sick, "poison", 0, 30)
@@ -112,23 +113,57 @@ func TestMountsSayWhatTheyAre(t *testing.T) {
 	equal(t, "the chicken comes", x.born[e.Vehicle], Mounted)
 }
 
-// TestSweepsLaunchCubes: a cube with a block in it flies because of a sweep, too.
+// launches writes down how beings are pushed.
+type launches struct {
+	Quiet
+	why  []Shove
+	push []geom.Vec3
+}
+
+func (x *launches) Shoving(e, _ *entity.Entity, why Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	if _, ok := e.Logic.(*Mob).Nature.(*SulfurCube); ok {
+		x.why, x.push = append(x.why, why), append(x.push, push)
+	}
+	return push, true
+}
+
+// TestSweepsLaunchCubes: a cube with a block in it flies because of a sweep, too. Measured on Paper.
 func TestSweepsLaunchCubes(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{})
-	b.place(-16, 63, -16, 16, 63, 16, "stone")
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	b.hold(p, "diamond_sword", 1)
-	cow, n := b.put("cow", 2.5, 64, 0.5)
-	cube, m := b.put("sulfur_cube", 2.5, 64, 1.7)
-	n.Still, m.Still = true, true
-	b.SetGrowth(cube, 0)
-	b.sulfurSwallows(cube, m, b.stack("stone", 1))
-	x := listens(b)
-	b.pass(3)
-	clear(x.pushes)
-	p.swung, p.Fallen, p.Body.OnGround = 100, 0, true
-	equal(t, "Anna hits", b.Attack(p, cow), true)
-	if why := x.pushes[cube.ID]; len(why) == 0 || slices.Contains(why, ShovedByHit) {
-		t.Errorf("the cube is pushed by %v", why)
+	for _, v := range []string{"26.3", "26.4.1"} {
+		b, _ := newSpellLab(t, v)
+		b.place(-16, 63, -16, 16, 63, 16, "stone")
+		for _, c := range []struct {
+			yaw  float32
+			push []geom.Vec3
+		}{
+			{0, []geom.Vec3{{X: 0.09764, Y: 0.0576, Z: 0.01633}, {X: 0.07533, Y: 0.0576, Z: 0.06424}}},
+			{20, []geom.Vec3{{X: 0.09146, Y: 0.0576, Z: -0.03789}, {X: 0.08704, Y: 0.0576, Z: 0.04718}}},
+		} {
+			b.env.Listener = Quiet{}
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			p.Inventory.Set(p.Held, b.with(b.stack("diamond_sword", 1), "minecraft:enchantments", nbt.NewCompound().Put("minecraft:knockback", int32(2)))) // counts for the victim alone
+			cow, n := b.put("cow", 0.5, 64, 2.5)
+			cube, m := b.put("sulfur_cube", 1.7, 64, 2.5)
+			n.Still, m.Still = true, true
+			b.SetGrowth(cube, 0)
+			b.sulfurSwallows(cube, m, b.stack("stone", 1))
+			b.pass(3)
+			x := &launches{}
+			b.env.Listener = x
+			b.Look(p.Entity, geom.Rot{Yaw: c.yaw})
+			p.swung, p.Fallen, p.Body.OnGround = 100, 0, true
+			equal(t, "Anna hits", b.Attack(p, cow), true)
+			if !slices.Equal(x.why, []Shove{ShovedByHit, ShovedBySweep}) {
+				t.Fatalf("%s: the cube is pushed by %v", v, x.why)
+			}
+			for i, want := range c.push {
+				if got := x.push[i]; between(got, want) > 1e-8 {
+					t.Errorf("%s, yaw %v: push %d is %v, want %v", v, c.yaw, i, got, want)
+				}
+			}
+			for _, e := range []*entity.Entity{cow, cube, p.Entity} {
+				b.exit(e, entity.Discarded)
+			}
+		}
 	}
 }

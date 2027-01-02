@@ -129,7 +129,7 @@ type Shove string
 
 const (
 	ShovedByHit    Shove = "ENTITY_ATTACK"
-	ShovedBySweep  Shove = "SWEEP_ATTACK"
+	ShovedBySweep  Shove = "SWEEP_ATTACK" // after the push of the hit itself
 	ShovedByDamage Shove = "DAMAGE"
 )
 
