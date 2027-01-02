@@ -320,6 +320,9 @@ net.minecraft.nbt.CompoundTag saveWithoutMetadata(net.minecraft.core.HolderGette
 in net.minecraft.world.level.block.Block
 int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.experience
 
+in DedicatedServer
+boolean isUnderSpawnProtection(net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, net.minecraft.world.entity.player.Player) = LevelAccess.protectedAt
+
 in MinecraftServer
 boolean hasStopped() = Additions.stopping
 net.minecraft.server.packs.repository.PackRepository getPackRepository() = Handles.packs
@@ -336,6 +339,7 @@ void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
 net.minecraft.commands.Commands getCommands() = Handles.commands
 net.minecraft.server.level.ServerLevel overworld() = Handles.overworld
+net.minecraft.world.level.storage.LevelData$RespawnData getRespawnData() = LevelAccess.mainSpawn
 net.minecraft.server.level.ServerLevel getLevel(net.minecraft.resources.ResourceKey) = Handles.levelOf
 java.lang.Iterable getAllLevels() = Handles.levels
 
@@ -438,6 +442,7 @@ boolean removeBlock(net.minecraft.core.BlockPos, boolean) = LevelAccess.removeBl
 boolean isLoaded(net.minecraft.core.BlockPos) = LevelAccess.isLoaded
 void blockEntityChanged(net.minecraft.core.BlockPos) = TileAccess.changed
 net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelChunks.loadedIn
+ChunkAccess getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 org.bukkit.craftbukkit.CraftWorld bukkitWorld
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
@@ -459,7 +464,6 @@ java.util.List players() = Handles.playersIn
 org.bukkit.entity.Entity[] getChunkEntities(int, int) = LevelEntities.inChunk
 LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
 LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
-ChunkAccess getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
 void gameEvent(net.minecraft.core.Holder, net.minecraft.world.phys.Vec3, net.minecraft.world.level.gameevent.GameEvent$Context) = Newcomers.nothing
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add

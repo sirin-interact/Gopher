@@ -16,6 +16,7 @@ import gopher.live.entity.Entities;
 import gopher.live.entity.HostMob;
 import gopher.live.world.Effects;
 import gopher.live.world.Places;
+import gopher.nms.Internals;
 import gopher.synth.Constructors;
 import gopher.value.block.BlockForms;
 import gopher.value.damage.DamageSources;
@@ -265,6 +266,8 @@ final class EntityEvents {
         }
         LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);
         Item item = Wire.entity(e.it(), Item.class);
+        Internals.forEvent(entity);
+        Internals.forEvent(item);
         if (entity instanceof Player player) {
             if (!EventBridge.call(e, new PlayerAttemptPickupItemEvent(player, item, e.left()))
                     || !EventBridge.call(e, new PlayerPickupItemEvent(player, item, e.left()))) {

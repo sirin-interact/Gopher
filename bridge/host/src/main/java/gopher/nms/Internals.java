@@ -6,6 +6,7 @@ import gopher.gen.MapInfo;
 import gopher.link.Region;
 import gopher.live.Lent;
 import gopher.live.Live;
+import gopher.live.entity.HostEntity;
 import gopher.live.player.HostHuman;
 import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
@@ -313,6 +314,13 @@ public final class Internals {
         // A plugin may read the raw player field in its join handler.
         if (current != null && areReady()) {
             hollow().playerOf(player);
+        }
+    }
+
+    /** Some listeners read CraftEntity.entity directly from an event, without calling getHandle. */
+    public static void forEvent(Entity entity) {
+        if (current != null && entity instanceof HostEntity host && host.official() == null && areReady()) {
+            Handles.entity(host);
         }
     }
 

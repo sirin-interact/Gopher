@@ -75,6 +75,7 @@ public final class Inlay extends JavaPlugin implements Listener {
         Chunk chunk = block.getChunk();
         var saved = new NamespacedKey("inlay", "saved");
         var direct = chunkData(chunk);
+        checkLevel(chunk, handle, player.isOp());
         if (block.isEmpty()) {
             direct.set(saved, PersistentDataType.INTEGER, 7);
             block.setBlockData(Bukkit.createBlockData("inlay:pillar[axis=z]"));
@@ -130,6 +131,29 @@ public final class Inlay extends JavaPlugin implements Listener {
         if (instance != get.invoke(map, step) || !changed.contains(instance)
                 || (double) type.getMethod("getBaseValue", holder).invoke(map, step) != 1.25) {
             throw new AssertionError("lost a registered attribute or its change notification");
+        }
+    }
+
+    /** Model culling calls Level directly. A block engine also checks protection before digging. */
+    private static void checkLevel(Chunk chunk, Object player, boolean operator) throws ReflectiveOperationException {
+        Object level = chunk.getClass().getField("level").get(chunk);
+        var loaded = Class.forName("net.minecraft.world.level.Level")
+                .getMethod("getChunkIfLoadedImmediately", int.class, int.class);
+        if (loaded.invoke(level, chunk.getX(), chunk.getZ()) == null) {
+            throw new AssertionError("missing loaded chunk");
+        }
+        Object server = level.getClass().getMethod("getServer").invoke(level);
+        Class<?> position = Class.forName("net.minecraft.core.BlockPos");
+        var check = server.getClass().getMethod("isUnderSpawnProtection",
+                Class.forName("net.minecraft.server.level.ServerLevel"), position,
+                Class.forName("net.minecraft.world.entity.player.Player"));
+        var spawn = chunk.getWorld().getSpawnLocation();
+        Object at = position.getConstructor(int.class, int.class, int.class)
+                .newInstance(spawn.getBlockX(), spawn.getBlockY(), spawn.getBlockZ());
+        boolean protect = Bukkit.getSpawnRadius() > 0 && !operator && !Bukkit.getOperators().isEmpty();
+        if (server.getClass().getMethod("getRespawnData").invoke(server) == null
+                || (boolean) check.invoke(server, level, at, player) != protect) {
+            throw new AssertionError("wrong spawn protection");
         }
     }
 

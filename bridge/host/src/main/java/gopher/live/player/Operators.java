@@ -22,6 +22,10 @@ public final class Operators {
         return Set.copyOf(members);
     }
 
+    public boolean isEmpty() {
+        return members.isEmpty();
+    }
+
     public boolean contains(UUID player) {
         return members.contains(player);
     }

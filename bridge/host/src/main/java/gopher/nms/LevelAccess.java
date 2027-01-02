@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
 import gopher.boot.registry.Element;
+import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.live.world.state.HostBlockState;
 import java.lang.invoke.MethodHandle;
@@ -221,6 +222,26 @@ public final class LevelAccess {
     public static Object respawn(Object data) {
         Object level = get(data, "level");
         return level == null ? call(data, Grafts.REPLACED + "getRespawnData") : spawn(level);
+    }
+
+    public static Object mainSpawn(Object server) {
+        return spawn(Handles.overworld(server));
+    }
+
+    /** A hollow server has no operator list of its own. Match the core's spawn protection. */
+    public static boolean protectedAt(Object server, Object level, Object position, Object player) {
+        int radius = Bukkit.getSpawnRadius();
+        if (radius <= 0 || Live.operators().isEmpty()) {
+            return false;
+        }
+        World world = world(level);
+        if (world != Bukkit.getWorlds().getFirst()) {
+            return false;
+        }
+        Location spawn = world.getSpawnLocation();
+        return Math.abs((long) x(position) - spawn.getBlockX()) <= radius
+                && Math.abs((long) z(position) - spawn.getBlockZ()) <= radius
+                && (player == null || !(Handles.entityOf(player) instanceof Player p && p.isOp()));
     }
 
     static Object spawn(Object level) {

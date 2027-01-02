@@ -3,6 +3,7 @@ package gopher.live.event;
 import com.destroystokyo.paper.event.entity.EntityZapEvent;
 import gopher.gen.Events;
 import gopher.live.Registries;
+import gopher.nms.Internals;
 import org.bukkit.GameEvent;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
@@ -41,7 +42,9 @@ final class NoiseEvents {
         if (what == null) {
             return;
         }
-        GenericGameEvent event = new GenericGameEvent(what, Wire.location(e.at()), Wire.entity(e.by()), e.radius(), false);
+        Entity source = Wire.entity(e.by());
+        Internals.forEvent(source);
+        GenericGameEvent event = new GenericGameEvent(what, Wire.location(e.at()), source, e.radius(), false);
         EventBridge.call(e, event);
         if (event.getRadius() != e.radius()) {
             e.radius(event.getRadius());
