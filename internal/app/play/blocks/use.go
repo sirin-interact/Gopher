@@ -219,6 +219,9 @@ func (l *level) apply(at pos, c *Click) result {
 		list = nil
 	}
 	if id == k.snowBucket || places > 0 {
+		if !c.By.Touches(at) { // only to open a sign
+			return refused
+		}
 		r := l.build(at, c)
 		if r == passed {
 			r = l.transform(at, c, list)
@@ -464,7 +467,7 @@ func (l *level) build(at pos, c *Click) result {
 	if s == block.Air {
 		return passed
 	}
-	if s = l.b.marked(s, c.Stack); !p.Allowed(w.at, s) {
+	if s = l.b.marked(s, c.Stack); !p.Puts(w.at, s) {
 		return refused
 	}
 	old, fits := l.get(w.at), ok && l.free(w.at, s)
@@ -671,7 +674,7 @@ func (l *level) useInAir(c *Click) bool {
 		return l.fillBottle(c)
 	case b.data.Items[id].Block > 0 && b.kinds[b.data.Items[id].Block].is(floating):
 		at, side, ok := l.aim(p, true)
-		if !ok || !p.Fits(off, at) {
+		if !ok || !p.Fits(off, at) || !l.ends.Holds(at) { // the protection of the spawn does not stop such plants
 			return false
 		}
 		c.Side = side
@@ -765,7 +768,7 @@ func (l *level) scoop(c *Click) bool {
 
 func (l *level) pour(c *Click, fluid state) bool {
 	at, side, ok := l.aim(c.By, false)
-	if !ok || !c.By.Fits(c.Off, at) {
+	if !ok || !c.By.Fits(c.Off, at) || !c.By.Touches(at) {
 		return false
 	}
 	clicked, left := at, one(l.b.known.bucket)
@@ -773,7 +776,7 @@ func (l *level) pour(c *Click, fluid state) bool {
 		at = block.Next(at, side)
 	}
 	s, ok := l.world.Get(at)
-	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), clicked, side, false, c.Off, &left) || l.get(at) != s {
+	if !ok || !l.inside(at) || !c.By.Puts(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), clicked, side, false, c.Off, &left) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -864,7 +867,7 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, by Player, costs 
 
 func (l *level) fillBottle(c *Click) bool {
 	at, _, ok := l.aim(c.By, true)
-	if !ok || l.b.table.Liquid(l.get(at)) != block.Water {
+	if !ok || l.b.table.Liquid(l.get(at)) != block.Water || !c.By.Touches(at) {
 		return false
 	}
 	if !l.swapFor(c, l.b.env.Items.Bottled()) {
@@ -896,7 +899,7 @@ func (l *level) kindle(at pos, c *Click) result {
 			return passed
 		}
 	}
-	if !c.By.Allowed(target, now) {
+	if !c.By.Touches(at) || !c.By.Puts(target, now) {
 		return refused
 	}
 	if !l.inside(target) {

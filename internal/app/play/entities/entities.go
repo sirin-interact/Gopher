@@ -76,6 +76,8 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Edges returns where the border of a level is. Nil stands for levels without one.
 	Edges func(*tick.Level) (west, north, east, south float64)
+	// Touches reports whether a player may use a block, which it may not near the spawn and beyond the border. Nil stands for yes.
+	Touches func(p *Player, at geom.BlockPos) bool
 	// NewMode returns the game mode in which new players start. Nil stands for survival.
 	NewMode func() Mode
 	// Feats hears of what players do that advancements ask for.

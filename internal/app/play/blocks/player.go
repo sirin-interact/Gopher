@@ -21,7 +21,11 @@ type Player interface {
 	Reach() float64
 	// Faced is the yaw that the player had at the end of the last tick.
 	Faced() float32
-	// Allowed is false where the player may change nothing, whatever it holds.
+	// Touches is false for blocks near the spawn and beyond the border, which the player may neither click nor dig.
+	Touches(at geom.BlockPos) bool
+	// Puts is false for blocks that only operators may place or replace. Nobody guards what is beside a block that the player touches.
+	Puts(at geom.BlockPos, s registry.State) bool
+	// Allowed is Touches and Puts.
 	Allowed(at geom.BlockPos, s registry.State) bool
 	// Builds is Allowed for everybody but spectators and adventurers.
 	Builds(at geom.BlockPos, s registry.State) bool
