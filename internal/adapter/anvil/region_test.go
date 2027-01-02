@@ -171,7 +171,11 @@ func randomSaves(t *testing.T, d *logDisk, durable bool, rounds int) (saves []sa
 	for range rounds {
 		s := save{before: maps.Clone(content), first: len(d.log)}
 		var records []record
-		for _, i := range rng.Perm(chunksInUse)[:1+rng.IntN(6)] {
+		some := 1 + rng.IntN(6)
+		if rng.IntN(6) == 0 {
+			some = chunksInUse // a large lot, as when the server stops
+		}
+		for _, i := range rng.Perm(chunksInUse)[:some] {
 			size := 1 + rng.IntN(5*sector)
 			switch rng.IntN(12) {
 			case 0:
@@ -222,12 +226,17 @@ func TestFileIsCompleteAfterEveryWrite(t *testing.T) {
 		t.Run(fmt.Sprintf("durable=%v", durable), func(t *testing.T) {
 			d := newLogDisk()
 			saves := randomSaves(t, d, durable, 60)
+			rng := rand.New(rand.NewPCG(5, 6))
 			files := map[string][]byte{}
 			for n, s := range saves {
 				for i := s.first; i < s.last; i++ {
 					c := d.log[i]
 					if len(c.data) > 0 && !c.replace {
-						for _, cut := range []int{1, len(c.data) / 2, len(c.data) - 1, len(c.data) &^ 511} {
+						cuts := []int{1, len(c.data) / 2, len(c.data) - 1, len(c.data) &^ 511}
+						for range min(len(c.data)/sector, 8) { // and between its sectors
+							cuts = append(cuts, rng.IntN(len(c.data)/sector)*sector)
+						}
+						for _, cut := range cuts {
 							torn := maps.Clone(files)
 							part := c
 							part.data = c.data[:min(cut&^3, len(c.data))] // a process dies between two calls, a table entry is never half written
