@@ -650,7 +650,13 @@ func shapeBubbles(l *level, p pos, s state, side face, beside state) state {
 	return s
 }
 
-func tickBubbles(l *level, p pos, _ state) { l.bubble(p, l.get(block.Next(p, geom.Down))) }
+// tickBubbles corrects a block of a column. When it is right already, water has come to lie above it, and the bubbles go on into that.
+func tickBubbles(l *level, p pos, _ state) {
+	l.bubble(p, l.get(block.Next(p, geom.Down)))
+	if s := l.get(p); l.kind(s).is(bubbles) {
+		l.bubble(block.Next(p, geom.Up), s)
+	}
+}
 
 const (
 	spongeReach = 6
