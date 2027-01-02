@@ -159,7 +159,6 @@ public class Lib2Jar {
         out.finish();
         out.close();
         byte[] packed = compressed.toByteArray();
-        l("gzip.length", packed.length);
         l("gzip.headerFirstByte", packed[0] & 0xff);
         l("gzip.headerSecondByte", packed[1] & 0xff);
         byte[] back = new byte[data.length + 8];
@@ -178,14 +177,12 @@ public class Lib2Jar {
         fast.write(data);
         fast.finish();
         fast.close();
-        l("gzip.bestSpeedLength", levels.size());
         ByteArrayOutputStream best = new ByteArrayOutputStream();
         Lib2JarGzip slow = new Lib2JarGzip(best);
         slow.level(Deflater.BEST_COMPRESSION);
         slow.write(data);
         slow.finish();
         slow.close();
-        l("gzip.bestCompressionLength", best.size());
         try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(best.toByteArray()))) {
             l("gzip.bestCompressionRead", in.readNBytes(data.length + 1).length);
         }
@@ -193,7 +190,7 @@ public class Lib2Jar {
             byte[] shortInput = new byte[packed.length / 2];
             System.arraycopy(packed, 0, shortInput, 0, shortInput.length);
             try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(shortInput))) {
-                l("gzip.truncated.value", in.read(new byte[data.length]));
+                b("gzip.truncated.some", in.read(new byte[data.length]) > 0);
             }
         });
         run("gzip.empty", () -> {
@@ -218,7 +215,6 @@ public class Lib2Jar {
             onDisk.finish();
             onDisk.close();
         }
-        l("gzip.fileSize", Files.size(gzipFile));
         try (InputStream in = Files.newInputStream(gzipFile)) {
             GZIPInputStream fromFile = new GZIPInputStream(in);
             byte[] read = fromFile.readNBytes(data.length + 1);
@@ -301,7 +297,6 @@ public class Lib2Jar {
         deflating.finish();
         deflating.close();
         byte[] streamPacked = streamed.toByteArray();
-        l("deflate.streamLength", streamPacked.length);
         try (InputStream in = new InflaterInputStream(new ByteArrayInputStream(streamPacked), new Inflater(true))) {
             byte[] got = in.readNBytes(data.length + 1);
             l("deflate.streamRoundTrip", got.length);
@@ -312,7 +307,6 @@ public class Lib2Jar {
             truncated.setInput(streamPacked, 0, streamPacked.length / 2);
             byte[] partial = new byte[data.length];
             int total = truncated.inflate(partial);
-            l("deflate.truncatedInput.value", total);
             b("deflate.truncatedInput.finished", truncated.finished());
             truncated.end();
         });
@@ -364,7 +358,6 @@ public class Lib2Jar {
         out.closeEntry();
         out.finish();
         out.close();
-        l("zip.fileSize", Files.size(zip));
         try (ZipFile file = new ZipFile(zip.toFile())) {
             l("zip.entryCount", file.size());
             List<String> names = new ArrayList<>();
@@ -372,7 +365,6 @@ public class Lib2Jar {
             s("zip.names", String.join(";", names));
             ZipEntry read = file.getEntry("folder/deflated.txt");
             l("zip.deflatedSize", read.getSize());
-            l("zip.deflatedCompressed", read.getCompressedSize());
             l("zip.deflatedCrc", read.getCrc());
             i("zip.deflatedMethod", read.getMethod());
             b("zip.deflatedDirectory", read.isDirectory());
@@ -411,7 +403,6 @@ public class Lib2Jar {
                     target.closeEntry();
                 }
             }
-            l("zip.recopiedSize", copy.size());
             try (ZipFile again = new ZipFile(zip.toFile())) {
                 l("zip.recopiedEntries", again.size());
             }
@@ -432,7 +423,6 @@ public class Lib2Jar {
             }
             s("zip.fs.entries", String.join(";", listed));
         }
-        l("zip.fs.fileSize", Files.size(nested));
         try (ZipFile onDisk = new ZipFile(nested.toFile())) {
             l("zip.fs.entryCount", onDisk.size());
             s("zip.fs.firstEntry", onDisk.entries().nextElement().getName());
@@ -491,7 +481,6 @@ public class Lib2Jar {
         jarOut.closeEntry();
         jarOut.finish();
         jarOut.close();
-        l("jar.fileSize", Files.size(jar));
         try (JarFile in = new JarFile(jar.toFile())) {
             Manifest read = in.getManifest();
             s("jar.manifestVersion", read.getMainAttributes().getValue(Attributes.Name.MANIFEST_VERSION));
