@@ -111,6 +111,13 @@ var saplings = map[key.Key]trees{
 	"poplar_sapling":     {alone: []key.Key{"minecraft:red_poplar", "minecraft:orange_poplar", "minecraft:yellow_poplar"}},
 }
 
+// treeRoom is how many blocks above themselves plants need within the world to take bone meal, whatever becomes of them. Mangroves
+// and saplings that grow in squares only do not ask.
+var treeRoom = map[string]int32{
+	"crimson_fungus": 1, "warped_fungus": 1, "oak_sapling": 4, "jungle_sapling": 4, "spruce_sapling": 5, "birch_sapling": 5, "acacia_sapling": 5,
+	"azalea": 6, "flowering_azalea": 6, "red_mushroom": 6, "brown_mushroom": 7, "cherry_sapling": 7, "poplar_sapling": 7,
+}
+
 // Species are the features of the trees that plugins can grow, in the order of the plugin API. Where versions differ, there are several.
 var Species = [...][]key.Key{
 	{"oak"}, {"fancy_oak"}, {"spruce"}, {"pine"}, {"birch"}, {"mega_jungle_tree"}, {"jungle_tree_no_vine"}, {"jungle_tree"}, {"jungle_bush"},

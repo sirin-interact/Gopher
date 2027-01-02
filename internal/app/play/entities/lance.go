@@ -236,7 +236,7 @@ func (s *Entities) lances(e *entity.Entity, m *Mob, o *entity.Entity, damage flo
 		return false
 	}
 	if s.in(r, o) && s.in(r, e) && pushes { // the harm of spears itself pushes nobody
-		s.shove(o, e, float32(hitPush/pushShare)+s.punch(st, o, src, float32(m.Value(s.known.attackPush))))
+		s.shove(o, e, float32(hitPush/pushShare)+s.punch(st, o, src, float32(m.Value(s.known.attackPush))), ShovedByHit)
 	}
 	if s.in(r, o) && unseats {
 		s.unseats(o)

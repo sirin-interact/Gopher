@@ -175,17 +175,31 @@ func (s *Server) tell(notices []notice) {
 	}
 }
 
-// farewell is the last thing that clients hear.
-func (s *Server) farewell() {
+// farewell is the last thing that clients hear. stops is false when only the connections end, for there is no last save then.
+func (s *Server) farewell(stops bool) {
+	s.say("server/stopping")
+	if stops && s.Final != nil {
+		if s.say("server/saving"); s.Final() {
+			s.say("server/saved")
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	message := encode(told("server/stopping"))
+	for c := range s.clients {
+		c.cancel()
+	}
+}
+
+// say tells all clients something and returns once they have it. One that does not read keeps nobody waiting for long.
+func (s *Server) say(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	message := encode(told(name))
 	var all sync.WaitGroup
 	for c := range s.clients {
 		all.Go(func() {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(endTimeout))
 			_ = c.send(frameText, message, endTimeout)
-			c.cancel()
 		})
 	}
 	all.Wait()

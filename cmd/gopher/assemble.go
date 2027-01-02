@@ -125,14 +125,9 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			if far != nil {
 				go far.serve(ctx, s.log)
 			}
-			var last sync.WaitGroup
-			defer last.Wait()
 			if s.manager != nil {
 				go s.manager.Start(ctx, office{g.Office(), s, links.network})
-				last.Go(func() {
-					<-ctx.Done()
-					s.manager.end()
-				})
+				context.AfterFunc(ctx, s.manager.stop)
 			}
 			go s.lookForUpdates(ctx)
 			if s.chatKeys != nil {
@@ -158,7 +153,7 @@ type archive struct {
 func (s *site) openFiles() (*archive, error) {
 	c := s.settings
 	dir := levelDir(c)
-	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Links: s.allowed, Log: s.log, Scarce: func() {
+	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Links: s.allowed, Log: s.log, Ending: func() bool { return s.server.Stopping() }, Scarce: func() {
 		s.server.Engine().Post(func() {
 			if s.game != nil {
 				s.game.Office().NearlyFull()
@@ -252,6 +247,12 @@ func (s *site) openLinks() (l *links, err error) {
 	if l.encoder, err = frame.NewEncoder(level); err != nil {
 		return nil, err
 	}
+	if s.packets != nil {
+		s.packets.ConfigurePlay(s.data.Packets["play.serverbound"], s.data.Packets["play.clientbound"])
+	}
+	index := s.packets.PacketIndex()
+	l.framer.TrackPackets(index)
+	l.encoder.TrackPackets(index)
 	o := s.loginOptions()
 	o.Codec = l.codec
 	door, err := login.New(o)
@@ -266,7 +267,7 @@ func (s *site) openLinks() (l *links, err error) {
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Writers: writers, Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, Rules: s.packetRules(), ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
-		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), PacketIndex: index, Log: s.log,
 	})
 	return l, err
 }

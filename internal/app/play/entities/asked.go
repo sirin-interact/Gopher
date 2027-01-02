@@ -109,6 +109,16 @@ func (s *Entities) Detonate(e *entity.Entity, power float64) bool {
 	return true
 }
 
+// Light lets the TNT on a minecart burn for so many ticks, unless somebody objects.
+func (s *Entities) Light(e *entity.Entity, ticks int32) bool {
+	x, ok := e.Logic.(*Cart)
+	if !ok || x.bomb == nil {
+		return false
+	}
+	s.light(e, x, ticks)
+	return true
+}
+
 // noteClick keeps who has clicked an interaction last. Files have it, too.
 func (s *Entities) noteClick(p *Player, e *entity.Entity, how string) {
 	if s.Types.Info(e.Type).Class != "Interaction" {
@@ -224,7 +234,27 @@ func (s *Entities) Beam(e *entity.Entity) (ticks, lasts int32, ok bool) {
 	if lasts = guardianCharge; s.Types.Info(e.Type).Class == "ElderGuardian" {
 		lasts = elderCharge
 	}
+	if x.aims == 0 && x.whom == 0 { // it has never aimed
+		return 0, lasts, true
+	}
 	return lasts - x.aims, lasts, true
+}
+
+// ShowBeam lets the beam of a guardian shine at its prey, or go out. It reports false without prey.
+func (s *Entities) ShowBeam(e *entity.Entity, on bool) bool {
+	x, ok := natureIn[*Guardian](e)
+	if !ok {
+		return false
+	}
+	var at int32
+	if on {
+		if at = int32(TargetOf(e)); at == 0 {
+			return false
+		}
+	}
+	x.lit = on
+	s.mark(e, "Guardian", "DATA_ID_ATTACK_TARGET", at)
+	return true
 }
 
 // SetBeam changes for how long a guardian has aimed. Its beam hurts in the next tick when that is long enough.

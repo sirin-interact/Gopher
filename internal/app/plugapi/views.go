@@ -41,6 +41,15 @@ var views = map[string]view{
 	"friction": {frictionView, setFriction},
 	"exempt":   {get: exemptView},
 	"inPeace":  {inPeaceView, setInPeace},
+	"rolls": {func(_ *API, e *entity.Entity) any {
+		if v, ok := entities.Rolling(e); ok {
+			return int32(v)
+		}
+		return nil
+	}, func(a *API, e *entity.Entity, v *nbt.Compound) bool {
+		x, ok := verdictOf(v)
+		return ok && a.game.Entities.SetRolling(e, x)
+	}},
 	"synced":   {get: (*API).syncedView},
 	"boost":    {(*API).boostView, (*API).setBoost},
 	"school":   {get: (*API).schoolView},
@@ -55,6 +64,20 @@ var views = map[string]view{
 		return ok && entities.SetSips(e, n)
 	}},
 	"roams": {roamsView, setRoams},
+	// Where its ways may lead.
+	"passage": {func(a *API, e *entity.Entity) any {
+		x := a.game.Entities.PassageOf(e)
+		return nbt.NewCompound().PutBool("closed", x.Closed).PutBool("open", x.Open).PutBool("floats", x.Floats)
+	}, func(a *API, e *entity.Entity, v *nbt.Compound) bool {
+		x := a.game.Entities.PassageOf(e)
+		for name, to := range map[string]*bool{"closed": &x.Closed, "open": &x.Open, "floats": &x.Floats} {
+			if on, ok := v.Bool(name); ok {
+				*to = on
+			}
+		}
+		a.game.Entities.SetPassage(e, x)
+		return true
+	}},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {
@@ -810,6 +833,10 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
 	},
+	// Whether the beam of a guardian shines now as it should.
+	"shine": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.ShowBeam(e, number(v, theValue) != 0))
+	},
 	// Whether a cube explodes with what it has swallowed. 1 lights it.
 	"explosive": func(a *API, e *entity.Entity, v any) (any, error) {
 		return did(a.game.Entities.Explosive(e, number(v, theValue) != 0))
@@ -974,6 +1001,9 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	},
 	"shear": func(a *API, e *entity.Entity, _ any) (any, error) {
 		return did(a.game.Entities.Shear(e, &entities.Shears{}))
+	},
+	"light": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.Light(e, number(v, theValue)))
 	},
 	"detonate": func(a *API, e *entity.Entity, v any) (any, error) {
 		power, _ := asked(v).Float64(theValue)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,4 +38,37 @@ func testExperiments(t *testing.T, k *kit) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestDatapackWithExperiment puts a datapack that needs an experiment into a new world and into one that was made without it.
+func TestDatapackWithExperiment(t *testing.T) { eachVersion(t, testDatapackWithExperiment) }
+
+func testDatapackWithExperiment(t *testing.T, k *kit) {
+	put := func(dir string) {
+		pack := filepath.Join(dir, "world", "datapacks", "carts")
+		if err := errors.Join(os.MkdirAll(pack, 0o755), os.WriteFile(filepath.Join(pack, packFile), []byte(`{"features":{"enabled":["minecart_improvements"]}}`), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visit := func(dir string, commands ...string) {
+		r := k.start(t, dir)
+		r.join(client.Options{Name: "Alice"})
+		for i := 0; i < len(commands); i += 2 {
+			r.command(commands[i])
+			r.says(commands[i+1])
+		}
+		r.command("stop")
+		r.wantEnd(exitOK)
+	}
+	const refused = "Pack 'file/carts' cannot be enabled, since required flags are not enabled in this world: minecraft:minecart_improvements!"
+	dir := k.folder(t, "")
+	put(dir)
+	visit(dir, "datapack list enabled", "[file/carts (world)]", "datapack list available", "[minecart_improvements (feature)]", `datapack disable "file/carts"`, "were read again")
+	// The world keeps what it was made with.
+	visit(dir, "datapack list available", "[file/carts (world)]", `datapack enable "file/carts"`, "Enabling")
+
+	dir = k.folder(t, "")
+	visit(dir)
+	put(dir)
+	visit(dir, "datapack list available", "There are no more data packs available", `datapack enable "file/carts"`, refused)
 }

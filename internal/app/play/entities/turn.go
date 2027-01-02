@@ -53,15 +53,18 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	m = e.Logic.(*Mob)             // which may have been rewritten
 	for slot, st := range m.Gear { // what it has taken off or put on since then is there only once
 		if had := gear[slot]; st != had && LivingOf(to).Gear[slot] == had {
+			SetDropChance(to, uint8(slot), DropChance(e, uint8(slot)))
 			s.Wear(to, uint8(slot), st)
 		}
 	}
 	vehicle, riders, held := r.ents.ByID(e.Vehicle), e.Riders, s.holdings(e, m)
 	s.unpacks(e)
 	clear(m.Gear[:]) // or somebody who hears that it goes takes off what the other one wears already
+	tied := r.takeLead(e)
 	s.exitAs(e, entity.Discarded, Transformed)
 	s.moveIn(to)
 	s.enter(to, r.Level)
+	s.giveLead(r, tied, to)
 	for _, st := range held {
 		s.shedAfter(to, r.Level, to.Body.Pos, s.hopping(), st, throwDelay)
 	}

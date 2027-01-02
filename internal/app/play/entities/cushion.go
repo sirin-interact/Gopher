@@ -59,11 +59,8 @@ func colored(s *Entities, v any) any {
 }
 
 func uncolored(s *Entities, v any) any {
-	names := s.data.Enums["DyeColor"]
-	if i, ok := v.(uint8); ok && int(i) < len(names) {
-		return strings.ToLower(names[i])
-	}
-	return nil
+	color, _ := v.(uint8)
+	return s.dye(color)
 }
 
 func (x *Cushion) bind(s *Entities, l *tick.Level, id entity.ID) {

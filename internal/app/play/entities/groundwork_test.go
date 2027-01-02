@@ -128,7 +128,7 @@ func TestPets(t *testing.T) {
 		b := newPackLab(t, v, &testSky{})
 		k := animal("wolf", 1.5, 1, 1, "")
 		k.goals = []goal{staysAfloat(0), sits(1), fights(3, 1, nil), follows(4, 1, 2, 10), stroll(6, 1)}
-		k.hunts, k.spares = []goal{guards(1), strikesBack(2, false)}, sparesOwn
+		k.hunts, k.spares = []goal{guards(1), assists(1), strikesBack(2, false)}, sparesOwn
 		k.nature = func() nature { return &testDog{} }
 		k.uses = func(s *Entities, c *click) (bool, bool) { return true, s.tame(c, 1) }
 		b.teach("wolf", k)
@@ -951,8 +951,8 @@ func TestFliersFollowOnALead(t *testing.T) {
 	b.until("it is with the player", 200, func() bool { return flat(e, p.Entity) < 2.5 })
 	pig := b.turnInto(e, m, b.Types.ID("minecraft:pig"), Turned)
 	b.pass(2)
-	equal(t, "holder afterwards", b.HolderOf(pig) == nil, true)
-	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(1))
+	equal(t, "holder afterwards", b.HolderOf(pig), p.Entity)
+	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(0))
 }
 
 func TestTradersWithoutAJob(t *testing.T) {

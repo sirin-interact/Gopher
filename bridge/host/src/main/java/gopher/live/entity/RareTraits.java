@@ -274,9 +274,7 @@ public final class RareTraits {
         }
 
         public static void ignite(HostEntity self) {
-            if (!isIgnited(self)) {
-                self.field(FUSE, USUAL_FUSE);
-            }
+            self.order("light", USUAL_FUSE);
         }
 
         public static void explode(HostEntity self) {

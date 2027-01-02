@@ -330,7 +330,7 @@ var (
 func (s *Entities) steedEats(c *click, meal *steedMeal) bool {
 	e, m, x := c.e, c.m, steedOf(c.m)
 	heals := meal.heals > 0 && m.Health < float32(m.Value(s.known.maxHealth))
-	grows := meal.grows > 0 && m.Baby() && !s.locked(e) && (m.kind.breeds || m.kind.woos || !s.modernMounts(e)) // undead ones stopped with it in 26.1
+	grows := meal.grows > 0 && m.Baby() && s.steedGrows(e)
 	loves := meal.allure && x.tame() && s.court(e, c.price())
 	calms := meal.calms > 0 && x.Temper < s.steedLimit(e) && (!x.tame() || heals || grows || loves)
 	if !heals && !grows && !calms && !loves || !s.still(s.roomOf(c.p.Entity), e, m) || !loves && !s.takeOne(c) {
@@ -355,6 +355,11 @@ func (s *Entities) steedEats(c *click, meal *steedMeal) bool {
 	return true
 }
 
+// steedGrows reports whether meals let a foal grow. Undead ones stopped with it in 26.1.
+func (s *Entities) steedGrows(e *entity.Entity) bool {
+	return !s.locked(e) && !(s.modernMounts(e) && s.data.Tagged(entityTypes, "minecraft:undead", e.Type))
+}
+
 // --- clicks -------------------------------------------------------------------------------------------------------------
 
 // steedWays are how mounts differ when a player uses its hand on them.
@@ -364,14 +369,26 @@ type steedWays struct {
 	wild   bool                                                        // one can get on before it is tame
 	bars   func(s *Entities, e *entity.Entity) bool                    // its egg is a thing like any other to it; may be nil
 	nurses key.Key                                                     // tag of what its foals eat in 1.21.11
+	same   bool                                                        // it eats alike with and without a rider
 	stays  func(s *Entities, e *entity.Entity, m *Mob, p *Player) bool // it lets nobody get on now; may be nil
 }
 
 func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 	return func(s *Entities, c *click) (done, swings bool) {
 		e, m, x := c.e, c.m, steedOf(c.m)
-		if c.p.Vehicle == e.ID {
-			return true, false
+		i := slices.IndexFunc(ways.meals, func(meal steedMeal) bool { return s.isItem(c.st, meal.item) })
+		likes := i >= 0
+		if ways.among != "" {
+			if likes = s.data.Tagged(itemTypes, ways.among, c.st.Item); !likes {
+				i = -1
+			}
+		}
+		rides := c.p.Vehicle == e.ID
+		if food := i >= 0 || ways.nurses != "" && c.st.Count > 0 && s.data.Tagged(itemTypes, ways.nurses, c.st.Item); food && len(e.Riders) > 0 && !ways.same && (rides || !c.Sneaks) {
+			return true, (!m.Baby() || s.steedGrows(e)) && s.feed(e, m, c.price()) // as any other animal eats
+		}
+		if rides {
+			return true, ways.same && i >= 0 && s.steedEats(c, &ways.meals[i])
 		}
 		if s.ownEgg(c) && (ways.bars == nil || !ways.bars(s, e)) {
 			return false, false
@@ -383,12 +400,7 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 		if x.tame() && !m.Baby() && c.Sneaks && s.env.Saddle != nil {
 			return true, s.env.Saddle(c.p, e, s.Bag(e))
 		}
-		i := slices.IndexFunc(ways.meals, func(meal steedMeal) bool { return s.isItem(c.st, meal.item) })
-		food := i >= 0
-		if ways.among != "" {
-			food = s.data.Tagged(itemTypes, ways.among, c.st.Item)
-		}
-		if food && i >= 0 && s.steedEats(c, &ways.meals[i]) {
+		if i >= 0 && s.steedEats(c, &ways.meals[i]) {
 			return true, true
 		}
 		slot, fits := s.mountSlot(c)
@@ -408,11 +420,11 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 		if s.mountShorn(c) {
 			return false, false // unharness knows how
 		}
-		if c.st.Count > 0 && !food && !x.tame() {
+		if c.st.Count > 0 && !likes && !x.tame() {
 			s.steedRages(e, m)
 			return true, true
 		}
-		if c.Sneaks || food || m.Baby() || ways.stays != nil && ways.stays(s, e, m, c.p) {
+		if c.Sneaks || likes || m.Baby() || ways.stays != nil && ways.stays(s, e, m, c.p) {
 			return true, false
 		}
 		return true, s.Mount(c.p.Entity, e)

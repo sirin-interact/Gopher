@@ -56,7 +56,7 @@ func frostThrows(t *thought) bool {
 
 // frostThrowsAt makes a being run to its target and throw what it holds.
 func frostThrowsAt(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ranged_zombie_ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !frostThrows(t) {
 			return false
 		}

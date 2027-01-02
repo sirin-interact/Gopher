@@ -83,7 +83,7 @@ func bearGuardsCub(rank int8) goal {
 
 // bearRemembers makes a bear go on hunting whoever it was angry at when it was saved.
 func bearRemembers(rank int8) goal {
-	return goal{name: "polar_bear_hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*PolarBear)
 		if x.Until == calm || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 			return false
@@ -160,7 +160,7 @@ func bearStands(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 func bearMinds(t *thought) {
 	x := t.m.Nature.(*PolarBear)
-	t.farmForgives()
+	t.forgives()
 	x.warns = max(x.warns-1, 0)
 	if x.Until != calm && !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 		x.calmsDown()

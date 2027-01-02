@@ -72,7 +72,8 @@ type Bee struct {
 	Barred        int32 // ticks until it may enter a hive
 	Grown         int32 // plants that it has fed with its nectar
 	Flower, Hive  geom.BlockPos
-	Likes, Lives  bool // it knows a flower, a hive
+	Likes, Lives  bool           // it knows a flower, a hive
+	Rolls         entity.Verdict // what a plugin decides instead of the bee
 
 	foe     entity.ID // of the last look
 	any     bool      // it is angry at every player
@@ -319,7 +320,7 @@ func beeStings(rank int8, pace float64) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if close := between(o.Body.Pos, t.b.Pos) < beeRolls*beeRolls; close != x.rolls {
+		if close := between(o.Body.Pos, t.b.Pos) < beeRolls*beeRolls; close != x.rolls && x.Rolls == entity.Unsaid {
 			t.plan(deed{do: beeTurns, n: float32(switched(close))})
 		}
 		t.chase(o, pace, 0)
@@ -329,7 +330,7 @@ func beeStings(rank int8, pace float64) goal {
 		}
 	}, end: func(t *thought) {
 		standsDown(t)
-		if t.m.Nature.(*Bee).rolls {
+		if x := t.m.Nature.(*Bee); x.rolls && x.Rolls == entity.Unsaid {
 			t.plan(deed{do: beeTurns})
 		}
 	}}
@@ -339,6 +340,28 @@ func beeTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x := m.Nature.(*Bee)
 	x.rolls = d.n > 0
 	x.show(s, e)
+}
+
+// SetRolling decides whether a bee rolls, whatever it does. It reports false for what is no bee.
+func (s *Entities) SetRolling(e *entity.Entity, v entity.Verdict) bool {
+	x := beeOf(e)
+	if x == nil {
+		return false
+	}
+	if x.Rolls = v; v != entity.Unsaid {
+		x.rolls = v == entity.Always
+		x.show(s, e)
+	}
+	return true
+}
+
+// Rolling returns what SetRolling has decided.
+func Rolling(e *entity.Entity) (v entity.Verdict, ok bool) {
+	x := beeOf(e)
+	if x == nil {
+		return v, false
+	}
+	return x.Rolls, true
 }
 
 // beeStrikes is the only hit of a bee. One that a shield takes does not count.
@@ -352,7 +375,7 @@ func beeStrikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.Hurt(o, Source{Type: s.Damage(beeSting).Type, By: e}, s.hitsFor(e, m, o)) {
 		return
 	}
-	x.Stung, x.rolls, x.stung, m.mind.target = true, false, 0, 0
+	x.Stung, x.rolls, x.stung, m.mind.target = true, x.Rolls == entity.Always, 0, 0
 	x.calmsDown()
 	x.show(s, e)
 	if s.in(r, e) {
@@ -417,6 +440,9 @@ func beeActs(lore *beeLore) func(*thought) {
 				t.hurt(anything, t.m.Health)
 			}
 		}
+		if x.rolls && x.Rolls == entity.Unsaid && (x.Stung || t.prey() == nil) { // a plugin has let it go
+			t.plan(deed{do: beeTurns})
+		}
 		if x.Until != calm {
 			if t.m.mind.target != 0 && t.w.s.data.Version.Data <= beeFierce && t.e.Age%perSecond == 0 {
 				t.plan(deed{do: beeInsists})
@@ -458,8 +484,9 @@ func beeCalms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x.calmsDown()
-	x.any, m.mind.target = false, 0
+	x.any = false
 	x.show(s, e)
+	s.forgets(e, m)
 }
 
 func (t *thought) beeFeeds() {

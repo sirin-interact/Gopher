@@ -451,7 +451,7 @@ func (l *level) build(at pos, c *Click) result {
 	p := c.By
 	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, faced: p.Faced(), by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
 	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
-		if !l.extend(w) {
+		if w.extends = true; !l.extend(w) {
 			return passed
 		}
 	} else if !l.givesWay(at, w) {
@@ -562,6 +562,10 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
+	} else if l.isMossCarpet(s) {
+		if top, ok := l.drape(w.at, s, l.halfOfThem); ok {
+			w.climbs, more = top.State, []Change{{top.Pos, l.get(top.Pos)}}
+		}
 	}
 	allowed = l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
 	if now = l.get(w.at); now != s && (w.inside == nil || l.entity(w.at) != w.inside) {
@@ -884,7 +888,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		now = t.Put(s, block.Lit, true)
 	} else {
 		target = block.Next(at, c.Side)
-		if !l.inside(target) || !l.air(target) {
+		if !l.air(target) || !l.inside(target) && !l.sparksOut(target) {
 			return passed
 		}
 		now = l.fireAt(target)
@@ -892,8 +896,14 @@ func (l *level) kindle(at pos, c *Click) result {
 			return passed
 		}
 	}
+	if !c.By.Allowed(target, now) {
+		return refused
+	}
+	if !l.inside(target) {
+		return l.sparks(target, spark, c)
+	}
 	old := l.get(target)
-	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
+	if !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
 		return refused
 	}
 	if spark == ByFireball && !l.spend(c) {
@@ -908,6 +918,22 @@ func (l *level) kindle(at pos, c *Click) result {
 		l.noiseAt(noise.BlockPlace, target, c.By.Body(), now)
 	}
 	if spark == ByFlint {
+		l.wearOut(c, 1)
+	}
+	return done
+}
+
+// sparksOut reports whether a lighter works right above the world. It did before players were told that nothing burns there.
+func (l *level) sparksOut(at pos) bool {
+	return l.b.data.Version.Protocol < warnsOfFire && at.Y >= l.Dim.MinY+l.Dim.Height()
+}
+
+// sparks uses a lighter up where no fire can be.
+func (l *level) sparks(at pos, spark Spark, c *Click) result {
+	if spark == ByFireball && !l.spend(c) {
+		return refused
+	}
+	if l.strikes(at, spark, c.By); spark == ByFlint {
 		l.wearOut(c, 1)
 	}
 	return done

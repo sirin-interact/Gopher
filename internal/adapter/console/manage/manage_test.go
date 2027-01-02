@@ -479,6 +479,41 @@ func TestNotifications(t *testing.T) {
 	g.hear("server/stopping")
 }
 
+// TestTheLastSave looks at clients that stay until the world is on the disk, as the official server lets them.
+func TestTheLastSave(t *testing.T) {
+	for _, good := range []bool{true, false} {
+		over := make(chan struct{})
+		r := start(t, func(s *Server) { s.Final = func() bool { <-over; return good } })
+		g := r.enter()
+		g.call("server/status", "")
+		ended := make(chan struct{})
+		go func() { r.stop(); close(ended) }()
+		g.hear("server/stopping")
+		g.hear("server/saving")
+		close(over)
+		if good {
+			g.hear("server/saved")
+		}
+		if kind, body := g.read(); kind != frameClose {
+			t.Errorf("saved %v: the last message is %x %s", good, kind, body)
+		}
+		<-ended
+	}
+}
+
+// TestNoLastSaveWithoutAStop loses the listener while the game goes on, so there is no save to wait for.
+func TestNoLastSaveWithoutAStop(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	s := &Server{Secret: secret, Backend: &town{}, Warnf: t.Logf, Final: func() bool { t.Error("it waits for the last save"); return true }}
+	if s.Serve(t.Context(), l) == nil {
+		t.Error("no error")
+	}
+}
+
 // early is a server whose clients come before the game runs.
 func early(t *testing.T, protocol int32) (*rig, *Server) {
 	var s *Server

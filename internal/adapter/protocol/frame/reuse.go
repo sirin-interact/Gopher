@@ -10,6 +10,7 @@ import (
 // require zlib use it. The threshold then has no effect on their bytes.
 // Retained payload is bounded by 256*8 KiB + 16*128 KiB per table.
 type compressedFrames struct {
+	ids   *PacketIndex
 	seed  maphash.Seed
 	small [256]frameSlot
 	large [16]frameSlot

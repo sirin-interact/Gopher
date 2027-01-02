@@ -966,7 +966,7 @@ func TestScaffoldingGrowsAtItsEnd(t *testing.T) {
 		p.click(foot, geom.North)
 	}
 	s.expect(p3(0, 4, 2), "scaffolding[distance=0,bottom=false]")
-	for range 8 {
+	for range 6 {
 		p.click(p3(0, 4, 2), geom.Up)
 	}
 	s.expect(p3(0, 4, 8), "scaffolding[distance=6,bottom=true]")
@@ -982,6 +982,46 @@ func TestScaffoldingGrowsAtItsEnd(t *testing.T) {
 	s.put(foot, "air")
 	s.run(20)
 	s.expect(p3(0, 4, 8), "air")
+}
+
+// Measured: the seventh ahead of its foot is placed and falls a tick later, also when the end of the arm itself is clicked. Ten in a row get no longer.
+func TestScaffoldingFallsBeyondItsReach(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, sneaks := range []bool{false, true} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			p, clicked, side := s.player(), p3(0, 3, 2), geom.Up
+			p.stand(0.5, 1, 0.5, south, 20)
+			if p.hold("scaffolding", 64); sneaks {
+				p.sneaking, clicked, side = true, p3(0, 3, 8), geom.South
+				p.stand(0.5, 1, 6.5, south, 20)
+			}
+			s.fill(p3(0, 1, 2), p3(0, 3, 2), "scaffolding[distance=0]")
+			for i := range int32(6) {
+				s.raw(p3(0, 3, 3+i), fmt.Sprintf("scaffolding[distance=%d,bottom=true]", i+1))
+			}
+			p.click(clicked, side)
+			s.expect(p3(0, 3, 9), "scaffolding[distance=7,bottom=true]")
+			if p.holds() != "63 scaffolding" {
+				t.Errorf("sneaks %t: %s left", sneaks, p.holds())
+			}
+			if s.run(2); len(s.l.bodies) != 1 {
+				t.Errorf("sneaks %t: %d blocks fall", sneaks, len(s.l.bodies))
+			}
+			s.expect(p3(0, 3, 9), "air")
+			s.run(40)
+			s.expect(p3(0, 1, 9), "scaffolding[distance=0,bottom=false]")
+			if !sneaks {
+				s.fill(p3(0, 3, 3), p3(0, 3, 12), "scaffolding[distance=1]")
+				p.click(clicked, side)
+			}
+			s.raw(p3(5, 3, 3), "stone")
+			p.stand(5.5, 1, 1.5, south, 20)
+			p.click(p3(5, 3, 3), geom.North)
+			if s.expect(p3(5, 3, 2), "air"); p.holds() != "63 scaffolding" {
+				t.Errorf("sneaks %t: %s left where none may be", sneaks, p.holds())
+			}
+		}
+	})
 }
 
 // Scaffolding that knows that it is too far from its foot falls as a block. All other loose scaffolding turns into an item at once.

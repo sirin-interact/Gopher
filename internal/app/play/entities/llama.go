@@ -262,6 +262,7 @@ func llamaHuntsWolves(rank int8, wolves *[]registry.ID) goal {
 		x, ok := m.Nature.(pet)
 		return near(t, o) && (!ok || !x.pet().owned())
 	})
+	g.name = "llama_attack_wolf"
 	stay := g.stay
 	g.stay = func(t *thought) bool {
 		o := t.prey()

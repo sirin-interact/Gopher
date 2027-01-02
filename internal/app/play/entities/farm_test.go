@@ -3335,3 +3335,75 @@ func TestMemoriesAreWrittenAsBefore(t *testing.T) {
 		}
 	}
 }
+
+// TestWhenTheChildComes: on the official servers a child comes 60 ticks after the choice or as soon as both are closer than three blocks after
+// that, and those who need more than 120 ticks begin anew.
+func TestWhenTheChildComes(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, x := range []struct {
+			kind        string
+			far         float64
+			least, most int
+		}{{"turtle", 4, 57, 60}, {"turtle", 5, 97, 101}, {"turtle", 6, 177, 180}, {"turtle", 6.5, 177, 180}, {"cow", 5, 57, 60}} {
+			e, m := b.put(x.kind, 0.5, 64, 0.5)
+			o, y := b.put(x.kind, 0.5+x.far, 64, 0.5)
+			m.Love, y.Love = inLove, inLove
+			after := b.until("the child comes", 400, func() bool { return m.Growth > 0 && y.Growth > 0 })
+			if after < x.least || after > x.most {
+				t.Errorf("%ss %v blocks apart have their child after %d ticks", x.kind, x.far, after)
+			}
+			for _, e := range append(b.of(x.kind), e, o) {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestOneInLoveIsEnough: on the official servers the child still comes when one of the two loses its love on the way, but not when both do.
+// Hoglins, goats and nautiluses need the love of both.
+func TestOneInLoveIsEnough(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-4, 16, 6, 24, 3)
+		for kind, enough := range map[string]bool{"cow": true, "chicken": true, "bee": true, "strider": true, "hoglin": false, "goat": false, "nautilus": false} {
+			at := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
+			if kind == "nautilus" {
+				at = geom.Vec3{X: 0.5, Y: 62, Z: 20.5}
+			}
+			for who := range 4 {
+				e, m := b.put(kind, at.X, at.Y, at.Z)
+				o, x := b.put(kind, at.X+2, at.Y, at.Z)
+				if kind == "hoglin" {
+					m.Nature.(*Hoglin).Immune, x.Nature.(*Hoglin).Immune = true, true
+				}
+				m.Love, x.Love = inLove, inLove
+				b.pass(30)
+				if who&1 != 0 {
+					b.Hurt(e, b.Damage("minecraft:starve"), 1)
+				}
+				if who&2 != 0 {
+					b.Hurt(o, b.Damage("minecraft:starve"), 1)
+				}
+				b.pass(150)
+				equal(t, fmt.Sprintf("a young %s, case %d", kind, who), m.Growth > 0, who == 0 || who != 3 && enough)
+				for _, e := range b.of(kind) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+// TestBeesInLoveStayTogether: on the official server two of them stay within about a block from tick 6 on.
+func TestBeesInLoveStayTogether(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("bee", 0.5, 64, 0.5)
+		o, x := b.put("bee", 2.5, 64, 0.5)
+		m.Love, x.Love = inLove, inLove
+		b.pass(5)
+		for i := range 52 {
+			if b.pass(1); flat(e, o) > 3 {
+				t.Fatalf("they are %.2f blocks apart after %d ticks", flat(e, o), i+6)
+			}
+		}
+	})
+}

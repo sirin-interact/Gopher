@@ -166,5 +166,5 @@ func silverfishMerges(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	s.emit(e, "SILVERFISH_MERGE_ANIM")
-	s.Vanish(e)
+	s.exitAs(e, entity.Discarded, Erased)
 }

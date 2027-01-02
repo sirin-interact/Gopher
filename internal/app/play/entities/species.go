@@ -21,6 +21,7 @@ type species struct {
 	least        float64                                                            // blocks per tick below which it gives up a way in any case
 	act          func(*thought)                                                     // in every tick, after the goals; may be nil
 	ever         func(*thought)                                                     // in every tick, also of those without a will of their own; may be nil
+	undying      bool                                                               // ever goes on while it dies
 	hit          func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) // after each blow; may be nil
 	nature       func() nature                                                      // nil when there is nothing special about it
 	voice        string                                                             // its sounds are called entity.<voice>.hurt and so on, "" for silence
@@ -33,6 +34,7 @@ type species struct {
 	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
+	bait         key.Key // what else it follows, "" for nothing
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
@@ -46,6 +48,8 @@ type species struct {
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
+	senses   bool // notices others only now and then
+	sinks    bool // its ways lead along the ground of water
 
 	hooks
 }
@@ -86,7 +90,7 @@ func newKinds() map[string]*species {
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
-		hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
+		habit("restrict_sun", 0), hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
 	})
 	skeleton.gills, skeleton.burns, skeleton.shelters = true, true, true
 
@@ -98,11 +102,15 @@ func newKinds() map[string]*species {
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{
 		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4),
-		fightsWith(4, 1, stubborn, fighting{pause: strikePause, hit: strikes, stays: true, afar: true}), stroll(5, 0.8),
+		fightsOn(4, 1, stubborn), stroll(5, 0.8),
 	})
 	spider.act = clings
 
 	slime := &species{
+		goals: []goal{
+			habit("cube_mob_float", walks|jumps), habit("cube_mob_keep_on_jumping", walks|jumps),
+			habit("cube_mob_attack", looks), habit("cube_mob_random_direction", looks),
+		},
 		hunts: []goal{huntsPlayers(1, level)}, costs: path.Plain, act: hops, voice: "slime", loud: 0.4, prowls: true,
 		nature: func() nature { return &Slime{Size: 1} },
 	}
@@ -134,6 +142,7 @@ func (s *Entities) readKinds() {
 			if info.Is("Animal") && k.costs[path.Fire] > 0 {
 				k.costs[path.Fire] = -1
 			}
+			k.sinks = slices.ContainsFunc(sinkers[:], info.Is)
 			s.kinds[i] = k
 		}
 		if slotsOn(info) > 0 {

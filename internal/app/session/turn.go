@@ -242,6 +242,11 @@ func (p *Player) alive() int32 {
 	if p.own == (reach{}) {
 		return 0
 	}
+	return p.Runs()
+}
+
+// Runs returns how many chunks around the player run, whatever its client wants to see.
+func (p *Player) Runs() int32 {
 	now := p.reaches()
 	return min(now.view, now.simulation)
 }

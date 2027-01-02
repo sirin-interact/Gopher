@@ -16,12 +16,14 @@ const (
 	pillow      = 0.6875 // height of a sleeper above its bed
 	squeezed    = 1.1    // the same of somebody who finds no room to get up
 	DeeplyAfter = 100    // ticks until a sleeper counts for the end of the night
+	brightens   = 10     // ticks after it
 )
 
 // Bed is where somebody sleeps. Way leads from the foot to the head.
 type Bed struct {
 	Head, Foot geom.BlockPos
 	Way        geom.Face
+	Light      bool // nobody may sleep in it now
 }
 
 // Asleep returns the bed of a player who sleeps.
@@ -29,6 +31,14 @@ func (p *Player) Asleep() (Bed, bool) { return p.bed, p.sleeps }
 
 // Slept returns for how many ticks a player has been asleep.
 func (p *Player) Slept() int32 { return max(p.slept, 0) }
+
+// sleepTimer is what the data of a player say about its sleep. It runs on for a moment in which the client gets bright again.
+func (p *Player) sleepTimer() int32 {
+	if n := p.Age - p.rose; !p.sleeps && p.rose != 0 && n >= 0 && n < brightens { // its age begins anew when it dies
+		return DeeplyAfter + n
+	}
+	return p.Slept()
+}
 
 // GoToBed lets a player lie down. how is what speaks against it, seen from the world and the bed. It returns what has come of it.
 func (s *Entities) GoToBed(p *Player, bed Bed, how BedResult) BedResult {
@@ -59,7 +69,7 @@ func (s *Entities) PutToBed(p *Player, bed Bed) BedResult {
 
 func (s *Entities) tucksIn(p *Player, bed Bed, how BedResult) BedResult {
 	r := s.roomOf(p.Entity)
-	if how = s.env.Listener.Resting(p, bed.Head, how); how != Sleeps || !s.in(r, p.Entity) || p.Dead() {
+	if how = s.env.Listener.Resting(p, bed.Head, how, bed.Light); how != Sleeps || !s.in(r, p.Entity) || p.Dead() {
 		return how
 	}
 	if p.Vehicle != 0 && !s.Dismount(p.Entity) {
@@ -109,7 +119,7 @@ func (s *Entities) WakeUp(p *Player) {
 	if alive(p.Entity) && !p.Dead() && !s.env.Listener.Rising(p, bed.Head) || !p.sleeps {
 		return
 	}
-	p.sleeps, p.slept = false, 0
+	p.sleeps, p.slept, p.rose = false, 0, p.Age
 	p.Entity.Set(s.known.sleepsAt, nil)
 	if !alive(p.Entity) {
 		return

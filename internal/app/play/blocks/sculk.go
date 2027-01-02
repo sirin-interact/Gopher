@@ -333,6 +333,9 @@ func (l *level) sense(e *ear, s state, d *sculk, v *vibration, by being) {
 
 func (l *level) activate(p pos, s state, power int, frequency uint8, by being) {
 	t := l.b.table
+	if power = l.current(p, s, t.Get(s, block.Power), power); power == 0 || l.get(p) != s {
+		return
+	}
 	s = t.With(t.With(s, block.Phase, block.PhaseActive), block.Power, power)
 	l.set(p, s, notify)
 	lasts := int32(sensorActive)
@@ -364,6 +367,15 @@ func tickSensor(l *level, p pos, s state) {
 	t := l.b.table
 	switch t.Get(s, block.Phase) {
 	case block.PhaseActive:
+		now := l.current(p, s, t.Get(s, block.Power), 0)
+		if l.get(p) != s {
+			return
+		}
+		if now > 0 { // it stays active for good
+			l.set(p, t.With(s, block.Power, now), notify)
+			aroundWithBelow(l, p, s)
+			return
+		}
 		s = t.With(t.With(s, block.Phase, block.PhaseCooldown), block.Power, 0)
 		l.set(p, s, notify)
 		l.schedule(p, s, sensorCooling)
@@ -391,12 +403,16 @@ func removedSensor(l *level, p pos, s state, _ bool) {
 
 // steppedSensor hears everybody who stands on it, also those who sneak.
 func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
+	at := e.Body.Pos // a listener may send it elsewhere
+	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
+		return
+	}
 	what := l.b.noises[noise.Step]
-	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || what == registry.None || !l.b.env.Beings.Describe(e).Noisy {
+	if what == registry.None || !l.b.env.Beings.Describe(e).Noisy {
 		return
 	}
 	d, ok := l.dataAt(p).(*sculk)
-	v := vibration{what: what, frequency: l.b.data.GameEvents[what].Frequency, at: e.Body.Pos, tick: l.world.Time, by: e.ID}
+	v := vibration{what: what, frequency: l.b.data.GameEvents[what].Frequency, at: at, tick: l.world.Time, by: e.ID}
 	i := slices.IndexFunc(l.ears[p.Chunk()], func(x *ear) bool { return x.at == p && l.listens(x) })
 	if !ok || d.comes != nil || i < 0 || !l.wants(p, s, v.frequency) {
 		return
@@ -488,8 +504,12 @@ func (l *level) answer(p pos, s state, e *world.BlockEntity) {
 func dugShrieker(l *level, p pos, s state, broken *Broken, _ Player) { l.answer(p, s, broken.Entity) }
 
 func steppedShrieker(l *level, p pos, s state, e *entity.Entity) {
+	who := l.Ents.ByID(l.b.env.Beings.PlayerBehind(e))
+	if who == nil || !l.b.env.Listener.Triggering(who, l.place(p, s)) || l.get(p) != s {
+		return
+	}
 	if d, ok := l.dataAt(p).(*sculk); ok {
-		l.shriek(p, s, d, l.Ents.ByID(l.b.env.Beings.PlayerBehind(e)))
+		l.shriek(p, s, d, who)
 	}
 }
 

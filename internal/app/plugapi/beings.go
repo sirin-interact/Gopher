@@ -171,6 +171,10 @@ func (b beings) FoodChanging(p *entities.Player, level *int32) bool {
 		return true
 	}
 	x := event.FoodLevelChange{P: idOf(p.Entity), Food: *level}
+	if p.Meal.Count > 0 {
+		meal := p.Meal
+		x.It = &meal
+	}
 	b.bus.Fire(&x)
 	*level = x.Food
 	return !x.Cancelled
@@ -488,11 +492,11 @@ func (b beings) Rolled(e *entity.Entity, from entity.Body) {
 	b.bus.Fire(x)
 }
 
-func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult) entities.BedResult {
+func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult, light bool) entities.BedResult {
 	if !b.bus.Wants(event.KindPlayerBedEnter) {
 		return how
 	}
-	x := event.PlayerBedEnter{P: idOf(p.Entity), Bed: bed, Result: uint8(how), Use: uint8(ResultDefault)}
+	x := event.PlayerBedEnter{P: idOf(p.Entity), Bed: bed, Result: uint8(how), Light: light, Use: uint8(ResultDefault)}
 	b.bus.Fire(&x)
 	switch {
 	case x.Cancelled || x.Use == uint8(ResultDeny):

@@ -343,6 +343,7 @@ func (g *game) tick() {
 			x.Run(t)
 		}
 	}
+	g.blocks.EndTick()
 }
 
 func (g *game) items() iter.Seq[*entity.Entity] {
@@ -705,6 +706,33 @@ func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 		hurts := d.ID("minecraft:damage_type", "minecraft:explosion") != registry.None
 		if !pushed || hurts && p.Health >= 20 {
 			t.Errorf("explosion seen: %t, health %v", pushed, p.Health)
+		}
+	})
+}
+
+// Measured by hand with somebody in the place of the block.
+func TestWhoIsInTheWayOfBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		me := g.hands.Of(g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5}))
+		at := geom.BlockPos{X: 0, Y: 1, Z: 3}
+		for _, c := range []struct {
+			kind string
+			firm bool
+		}{{"cow", true}, {"armor_stand", true}, {"tnt", true}, {"minecart", true}, {"end_crystal", true}, {"falling_block", false}, {"arrow", false}} {
+			if d.ID("minecraft:entity_type", key.MC(c.kind)) == registry.None {
+				continue
+			}
+			e := g.load(nbt.NewCompound().Put("id", "minecraft:"+c.kind).Put("NoGravity", int8(1)).Put("Pos", nbt.NewList(nbt.Double, 0.5, 1.0, 3.5)))
+			for _, block := range []string{"stone", "scaffolding"} {
+				me.SetHeld(false, item.Stack{Item: d.ID("minecraft:item", key.MC(block)), Count: 2})
+				g.blocks.UseOn(me, &in.UseOn{Pos: geom.BlockPos{Z: 3}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+				if placed := g.name(at) == "minecraft:"+block; placed != (block == "scaffolding" || !c.firm) {
+					t.Errorf("%s where a %s is: placed %t", block, c.kind, placed)
+				}
+				g.put(at, "air")
+			}
+			g.ents.Erase(e, entities.Taken)
 		}
 	})
 }

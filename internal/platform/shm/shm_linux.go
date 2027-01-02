@@ -13,9 +13,8 @@ func create(_ string, size int) (*Region, error) {
 		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), "gopher")
-	// Reserving the pages now turns a lack of memory into an error instead of a bus error later.
 	for err = unix.EINTR; err == unix.EINTR; {
-		err = unix.Fallocate(fd, 0, 0, int64(size))
+		err = unix.Ftruncate(fd, int64(size))
 	}
 	if err != nil {
 		return nil, errors.Join(err, f.Close())
@@ -30,6 +29,12 @@ func create(_ string, size int) (*Region, error) {
 		mem:   mem,
 		name:  "/proc/self/fd/3",
 		files: []*os.File{f},
-		free:  func() error { return errors.Join(unix.Munmap(mem), f.Close()) },
+		claim: func(offset, size int) (err error) {
+			for err = unix.EINTR; err == unix.EINTR; {
+				err = unix.Fallocate(fd, 0, int64(offset), int64(size))
+			}
+			return err
+		},
+		free: func() error { return errors.Join(unix.Munmap(mem), f.Close()) },
 	}, nil
 }

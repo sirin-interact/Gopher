@@ -63,8 +63,7 @@ type level struct {
 	resting   map[pos]int64    // until when gateways lead nobody away
 	portals   world.BlockIndex
 
-	treaders map[pos][]entity.ID // who stands on a plate or a string that is pressed, in order
-	pens     map[pos]entity.UUID // who may write on a sign now
+	pens map[pos]entity.UUID // who may write on a sign now
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
@@ -487,8 +486,11 @@ const (
 
 func chill(y int32) float32 { return max(0, float32(y-hillside)*0.05/40) }
 
-// free reports whether no being stands in the way of a new block.
+// free reports whether no being stands in the way of a new block. Of scaffolding nobody does.
 func (l *level) free(p pos, s state) bool {
+	if l.kind(s).is(scaffold) {
+		return true
+	}
 	open := true
 	for _, w := range l.b.table.Walls(s) {
 		l.Ents.InBox(block.Placed(w, p), func(e *entity.Entity) bool {

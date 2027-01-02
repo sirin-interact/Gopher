@@ -1,6 +1,7 @@
 package path_test
 
 import (
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
@@ -85,6 +87,33 @@ func TestWays(t *testing.T) {
 			}
 			s.check(t, &c.who, at(0, 64, 0), way)
 		})
+	}
+}
+
+// TestSinking has the ways of an iron golem and a zombie on Paper through water that is two blocks deep, on stone and above a cave.
+func TestSinking(t *testing.T) {
+	for _, who := range []path.Walker{path.Walks(1.4, 2.7), path.Walks(0.6, 1.95)} {
+		for _, below := range []string{"stone", "air"} {
+			for _, swims := range []bool{true, false} {
+				s := newScene()
+				s.Fill(-20, 60, -20, 20, 62, 20, "stone")
+				s.Fill(2, 62, -20, 8, 63, 20, "water")
+				s.Fill(2, 61, -20, 8, 61, 20, below)
+				deep, want := at(5, 62, 0), int32(62)
+				if who.Swims = swims; swims {
+					deep, want = at(5, 63, 0), 63
+				}
+				way, found := s.finder.Find(nil, &who, at(0, 64, 0), deep, 0, 60, 4000)
+				if !found || len(way) != 5 || way[3].Y != want || way[4].Y != want {
+					t.Errorf("one that swims %v, above %s: found %v %v", swims, below, found, way)
+				}
+				for from, to := range map[geom.BlockPos]geom.BlockPos{at(5, 63, 0): at(5, 62, 0), at(5, 62, 0): at(5, 62, 0), at(0, 64, 0): at(0, 64, 0)} {
+					if bed := s.finder.Bed(from); bed != to {
+						t.Errorf("below %v is %v", from, bed)
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -587,5 +616,41 @@ func TestSectionsOfManyChunks(t *testing.T) {
 	}
 	if wet < 1000 || dry < 1000 {
 		t.Errorf("%d places beside water and %d on dry land were looked at, that is no good test", wet, dry)
+	}
+}
+
+// Measured with husks that had to choose between two holes in a wall.
+func TestTagsTellKinds(t *testing.T) {
+	d := entitytest.New()
+	names := [...]key.Key{"powder_snow", "damaging", "sticky", "rails"}
+	members := map[key.Key][]registry.ID{}
+	for i, name := range []string{"oak_leaves", "short_grass", "stone", "ladder"} {
+		id := d.ID("minecraft:block", key.MC(name))
+		if id == registry.None {
+			t.Fatal(name)
+		}
+		members["minecraft:pathfinding/"+names[i]] = []registry.ID{id}
+	}
+	for _, own := range []bool{true, false} {
+		d := entitytest.New()
+		all := maps.Clone(d.Tags)
+		all["minecraft:block"] = maps.Clone(all["minecraft:block"])
+		maps.Copy(all["minecraft:block"], members)
+		if own {
+			d.Tags = all
+		}
+		terrain := path.NewTerrain(d.With(&registry.Fresh{Tags: all}))
+		for name, want := range map[string][2]path.Kind{
+			"oak_leaves": {path.Leaves, path.Snow}, "short_grass": {path.Open, path.Thorns}, "stone": {path.Blocked, path.Sticky}, "ladder": {path.Open, path.Rail},
+			"powder_snow": {path.Snow, path.Open}, "cactus": {path.Thorns, path.Blocked}, "honey_block": {path.Sticky, path.Open}, "rail": {path.Rail, path.Open},
+		} {
+			s, err := d.ParseState(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := terrain.Kind(s), want[map[bool]int{true: 1}[own]]; got != want {
+				t.Errorf("the version has the tags: %v, %s is %d, want %d", own, name, got, want)
+			}
+		}
 	}
 }
