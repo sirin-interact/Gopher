@@ -173,6 +173,8 @@ type About struct {
 	Structures, BonusChest bool // whether new land gets them
 	Begun                  bool // the spawn has been chosen
 	Natural                bool // the game makes the land, and no plugin
+
+	BiomeProvider string // the plugin that the settings name for the biomes, empty for none
 }
 
 // Properties are settings of the server that nothing else in the game knows.

@@ -43,11 +43,10 @@ public final class Terrain {
 
     private final ChunkGenerator generator;
     private final boolean natural;
-    private final Semaphore turns = new Semaphore(AT_ONCE);
+    private final Turns turns = new Turns();
+    private final Turns naming = new Turns();
     private final Map<Long, FutureTask<Draft>> bare = kept(KEPT);
     private final Map<Long, FutureTask<Decoration[]>> decorated;
-    /** Nobody has had a turn for as long as somebody waits for one. */
-    private volatile boolean hung;
     /** Only where the game makes the land. */
     private Wild wild;
     private BiomeProvider biomes;
@@ -67,9 +66,9 @@ public final class Terrain {
         decorated = kept(natural ? WILD_KEPT : KEPT);
     }
 
-    /** That of a world to which plugins only add something. */
-    static Terrain ofTheGame() {
-        return new Terrain(null, null, true);
+    /** That of a world to which plugins only add something, and whose biomes they may choose. */
+    static Terrain ofTheGame(BiomeProvider biomes) {
+        return new Terrain(null, biomes, true);
     }
 
     static <T> Map<Long, T> kept(int most) {
@@ -109,7 +108,7 @@ public final class Terrain {
             biomes = generator.getDefaultBiomeProvider(world);
         }
         if (natural) {
-            wild = new Wild(world, this::build);
+            wild = new Wild(world, this::rename);
         }
     }
 
@@ -137,29 +136,45 @@ public final class Terrain {
         return biomes;
     }
 
-    /** Never on the server thread. A plugin that hangs keeps no more than a few threads. */
+    /** Never on the server thread. */
     public void make(Events.ChunkGenerate e) {
         if (natural) {
             add(e);
             return;
         }
-        enter(PATIENCE_SECONDS);
+        turns.take(PATIENCE_SECONDS);
         try {
             write(e, finished(e));
         } finally {
-            turns.release();
+            turns.done();
         }
     }
 
-    private void enter(long seconds) {
-        try {
-            hung = !turns.tryAcquire(seconds, TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(interrupted);
+    /** So that a plugin that hangs keeps no more than a few threads. */
+    private final class Turns {
+        private final Semaphore free = new Semaphore(AT_ONCE);
+        /** Nobody has had a turn for as long as somebody waits for one. */
+        private volatile boolean hung;
+
+        void take(long seconds) {
+            try {
+                hung = !free.tryAcquire(seconds, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+            if (hung) {
+                throw new IllegalStateException("What makes the chunks of " + world.getName() + " has hung up on other chunks");
+            }
         }
-        if (hung) {
-            throw new IllegalStateException("What makes the chunks of " + world.getName() + " has hung up on other chunks");
+
+        /** Of those who have waited in vain only the first one does so. */
+        void takeSoon(long seconds) {
+            take(hung ? 0 : seconds);
+        }
+
+        void done() {
+            free.release();
         }
     }
 
@@ -180,22 +195,35 @@ public final class Terrain {
         }
         Draft draft = new Draft(height(), defaultBiome);
         draft.take(e.sections(), e.biomes(), e.tiles(), e.entities(), world.getMinHeight());
-        build(draft, e.x(), e.z());
+        rename(draft, e.x(), e.z());
         if (!populators.isEmpty()) {
             Draft own = draft;
             wild.keep(place(e.x(), e.z()), own);
             wild.at(undecorated(e.x(), e.z())); // before the turn, because it takes its time
-            enter(hung ? 0 : WILD_PATIENCE);
+            turns.takeSoon(WILD_PATIENCE);
             try {
                 draft = decorated(own, e.x(), e.z(), populators);
             } finally {
-                turns.release();
+                turns.done();
             }
             if (biomes == null && draft == own) {
                 return;
             }
         }
         write(e, draft);
+    }
+
+    /** Gives land of the game the biomes of a plugin. */
+    private void rename(Draft draft, int x, int z) {
+        if (biomes == null) {
+            return;
+        }
+        naming.takeSoon(PATIENCE_SECONDS);
+        try {
+            build(draft, x, z);
+        } finally {
+            naming.done();
+        }
     }
 
     /** The chunks around whose populators have not run yet. */

@@ -12,12 +12,15 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.BiFunction;
+import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.event.world.WorldInitEvent;
+import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.Plugin;
 
@@ -110,8 +113,11 @@ public final class Terrains {
         Terrain terrain = COMING.remove(world.getKey().toString());
         boolean begins = terrain != null && terrain.generator() != null
                 && world.field("begun") instanceof Number begun && begun.intValue() == 0;
+        BiomeProvider provider = provider(world);
         if (terrain == null && world.field("natural") instanceof Number natural && natural.intValue() != 0) {
-            terrain = Terrain.ofTheGame();
+            terrain = Terrain.ofTheGame(provider);
+        } else if (terrain != null && provider != null) {
+            terrain = new Terrain(terrain.generator(), provider);
         }
         if (terrain != null) {
             begin(world, terrain);
@@ -128,26 +134,43 @@ public final class Terrains {
 
     /** The generator that the settings of the server name, as Plugin or Plugin:id. Answers what belongs underneath, or null. */
     public static String wanted(String key, String name, String wanted) {
-        String[] parts = wanted.split(":", 2);
-        Plugin plugin = Bukkit.getPluginManager().getPlugin(parts[0]);
-        String problem = null;
-        if (plugin == null) {
-            problem = "is not there";
-        } else if (!plugin.isEnabled()) {
-            problem = "is not enabled yet. It has to be loaded at STARTUP";
-        }
-        ChunkGenerator generator = null;
-        if (problem == null) {
-            generator = plugin.getDefaultWorldGenerator(name, parts.length > 1 ? parts[1] : null);
-            if (generator == null) {
-                problem = "has no generator for it";
-            }
-        }
-        if (problem != null) {
-            Live.logger().severe("The generator " + wanted + " of the world " + name + " cannot be used: the plugin " + problem);
+        ChunkGenerator generator = ask("generator", name, wanted, (plugin, id) -> plugin.getDefaultWorldGenerator(name, id));
+        if (generator == null) {
             return null;
         }
         COMING.put(key, new Terrain(generator, null));
         return under(generator, "normal");
+    }
+
+    /** Who chooses the biomes of a world because the settings of the server say so, or null. */
+    private static BiomeProvider provider(HostWorld world) {
+        if (!(world.field("biomeProvider") instanceof String wanted) || wanted.isEmpty()) {
+            return null;
+        }
+        try {
+            return ask("biome provider", world.getName(), wanted, (plugin, id) -> plugin.getDefaultBiomeProvider(world.getName(), id));
+        } catch (RuntimeException | LinkageError e) {
+            Live.logger().log(Level.SEVERE, "The world " + world.getName() + " keeps its usual biomes, because " + wanted + " failed", e);
+            return null;
+        }
+    }
+
+    private static <T> T ask(String what, String world, String wanted, BiFunction<Plugin, String, T> question) {
+        String[] parts = wanted.split(":", 2);
+        Plugin plugin = Bukkit.getPluginManager().getPlugin(parts[0]);
+        String problem;
+        if (plugin == null) {
+            problem = "is not there";
+        } else if (!plugin.isEnabled()) {
+            problem = "is not enabled yet. It has to be loaded at STARTUP";
+        } else {
+            T answer = question.apply(plugin, parts.length > 1 ? parts[1] : null);
+            if (answer != null) {
+                return answer;
+            }
+            problem = "has no " + what + " for it";
+        }
+        Live.logger().severe("The " + what + " " + wanted + " of the world " + world + " cannot be used: the plugin " + problem);
+        return null;
     }
 }
