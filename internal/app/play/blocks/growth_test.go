@@ -513,6 +513,7 @@ func TestFairWeatherChangesNothing(t *testing.T) {
 		for _, rain := range []bool{false, true} {
 			s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.NoFrost = noFrost }) }).floor()
 			s.snowy()
+			s.climate(geom.ChunkPos{X: -1}, "minecraft:plains")
 			s.sky.rain = rain
 			s.fill(p3(-8, 0, 0), p3(8, 0, 8), "water")
 			s.fill(p3(-8, 0, 9), p3(8, 0, 9), "cauldron")
