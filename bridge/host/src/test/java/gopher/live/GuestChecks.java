@@ -92,7 +92,9 @@ final class GuestChecks {
 
         @EventHandler
         public void on(PlayerConnectionCloseEvent event) {
-            heard.add(event.getPlayerName() + " is gone");
+            if (event.getPlayerName().equals("Gwen")) { // what an earlier check has thrown out may still go
+                heard.add("Gwen is gone");
+            }
         }
     }
 
