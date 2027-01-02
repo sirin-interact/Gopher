@@ -39,6 +39,14 @@ func beesIn(e blockEntity) []any {
 	return nil
 }
 
+// roomIn is how many bees a hive takes in, which plugins can change.
+func roomIn(e blockEntity) int {
+	if room, ok := e.Extra.Int32("Gopher.MaxEntities"); ok {
+		return int(room)
+	}
+	return hiveRoom
+}
+
 // beesFly reports whether bees leave the hive at p by themselves now.
 func (l *level) beesFly(p pos) bool { return !l.grants(l.b.says.hives, p) }
 
@@ -59,7 +67,7 @@ func (b *Blocks) EnterHive(l *tick.Level, at geom.BlockPos, bee *nbt.Compound, s
 	lvl.ensureEntity(at, s)
 	e := lvl.entity(at)
 	bees := beesIn(e)
-	if e == nil || len(bees) >= hiveRoom {
+	if e == nil || len(bees) >= roomIn(e) {
 		return false
 	}
 	bee = bee.Clone()
@@ -122,7 +130,7 @@ func (l *level) letOut(p pos, e blockEntity, inside *nbt.Compound, worked bool, 
 	setBees(e, slices.DeleteFunc(slices.Clone(beesIn(e)), func(x any) bool { return x == any(inside) }))
 	bee, _ := inside.Compound("entity_data")
 	name, _ := bee.String("id")
-	if !l.b.data.Tagged("minecraft:entity_type", "minecraft:beehive_inhabitors", l.b.entityNamed(key.Key(name))) {
+	if !l.b.data.Tagged("minecraft:entity_type", "minecraft:beehive_inhabitors", l.b.entityNamed(key.Full(name))) {
 		return true // items can hold anything
 	}
 	bee = l.outOf(p, e, inside, bee)
