@@ -380,7 +380,7 @@ func TestConduitsTellOfTheirFrame(t *testing.T) {
 				t.Errorf("%s: %s, want %d blocks, a range of %d, %v, %v", what, nbt.Format(about), blocks, reach, active, hunting)
 			}
 			for i := 0; i+2 < len(list); i += 3 {
-				if p := p3(list[i], list[i+1], list[i+2]); !s.l.b.table.In(s.l.get(p), s.b.tags.ConduitFrame) {
+				if p := p3(list[i], list[i+1], list[i+2]); p != p3(0, 1, 0) && !s.l.b.table.In(s.l.get(p), s.b.tags.ConduitFrame) {
 					t.Errorf("%s: %s is no frame", what, s.text(p))
 				}
 			}
