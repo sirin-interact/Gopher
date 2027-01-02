@@ -84,6 +84,7 @@ type hooks struct {
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
 	nods   float32   // degrees per tick by which its head gets level again, of those that look straight up and down
+	eases  bool      // lifts its head by so many degrees per tick when plugins want it to, and not only so far
 	rides  *riding   // nil: nobody rides it by hand
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
 	wares  []key.Key // sets of offers of one that trades without a job
