@@ -3,6 +3,7 @@ package anvil
 import (
 	"bytes"
 	"context"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -49,7 +50,24 @@ func (s *Store) renew(raw []byte, upgrade func(from int32, raw []byte) ([]byte, 
 		return raw, false, err
 	}
 	now, err = upgrade(t.version, raw)
+	if kept := t.find(keyPluginValues); err == nil && kept != nil {
+		now, err = putBack(now, kept)
+	}
 	return now, true, err
+}
+
+// keyPluginValues is what plugins keep with a chunk. Some old chunks go through the generator of Mojang, which drops it.
+const keyPluginValues = "ChunkBukkitValues"
+
+// putBack adds something to a saved compound that has lost it.
+func putBack(saved []byte, lost *entry) ([]byte, error) {
+	t, err := readTree(saved)
+	if err != nil || t.find(string(lost.name)) != nil {
+		return saved, err
+	}
+	end := len(saved) - 1
+	head := nbt.AppendHeader(nil, lost.raw.Kind, string(lost.name))
+	return slices.Concat(saved[:end], head, lost.raw.Data, saved[end:]), nil
 }
 
 // finish builds the chunk, which is saved in its new form as soon as the world is.
