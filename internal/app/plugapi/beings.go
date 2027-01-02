@@ -333,9 +333,16 @@ func (b beings) Changing(e *entity.Entity, at geom.BlockPos, to registry.State) 
 	if !b.bus.Wants(event.KindEntityChangeBlock) {
 		return true
 	}
-	x := event.EntityChangeBlock{ID: idOf(e), W: int32(b.game.Entities.Level(e).Index), Block: at, To: to}
-	b.bus.Fire(&x)
-	return !x.Cancelled
+	l := b.game.Entities.Level(e)
+	ask := func() bool {
+		x := event.EntityChangeBlock{ID: idOf(e), W: int32(l.Index), Block: at, To: to}
+		b.bus.Fire(&x)
+		return !x.Cancelled
+	}
+	if l.Ents.ByID(e.ID) != e { // a block that begins to fall
+		return b.introducing(e, ask)
+	}
+	return ask()
 }
 
 func (b beings) Trampling(e *entity.Entity, at geom.BlockPos) bool {
