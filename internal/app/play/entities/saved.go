@@ -380,7 +380,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 		c = nbt.NewCompound()
 	}
 	s.saveBody(p.Entity, c)
-	c.Put("Motion", doubles(s.believed(p)))
+	c.Put("Motion", doubles(s.paceOf(p.Entity)))
 	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
 	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", p.hurtTime())
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)

@@ -880,7 +880,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		}
 		if flat, push := math.Hypot(speed.X, speed.Z), s.punch(x.Weapon, o, src, 0); push > 0 && flat > 0 && !s.Rooted(o) {
 			f := float64(push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
-			s.hurl(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
+			s.SetVelocity(o, plus(o.Body.Vel, geom.Vec3{X: speed.X * f, Y: 0.1, Z: speed.Z * f}))
 		}
 		if p, ok := s.playerOf(by); ok && isPlayer(o) && o != by {
 			p.send(&out.Event{Code: eventArrowHit})

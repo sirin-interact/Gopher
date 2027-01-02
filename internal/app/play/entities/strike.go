@@ -299,8 +299,12 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !s.in(r, p.Entity) || !s.in(r, e) || p.Dead() {
 		return false
 	}
+	hurt, struck := false, s.struck(e)
 	s.striking = true
-	defer s.struckAll()
+	defer func() {
+		s.striking = false
+		struck(hurt)
+	}()
 	if x.damage <= 0 {
 		s.exhaust(p, e, x.force)
 		return false
@@ -312,7 +316,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if victim != nil {
 		before = victim.Health
 	}
-	hurt := s.Hurt(e, x.src, x.damage)
+	hurt = s.Hurt(e, x.src, x.damage)
 	if s.exhaust(p, e, x.force); !s.in(r, p.Entity) {
 		return hurt
 	}
@@ -377,18 +381,19 @@ func tenths(damage float32) int64 {
 	return int64(math.Round(float64(damage) * 10))
 }
 
-// struckAll ends a strike and tells players how far it pushed them, once for all that pushed.
-func (s *Entities) struckAll() {
-	list := s.struck
-	s.striking, s.struck = false, nil
-	for _, e := range list {
-		if alive(e) {
-			s.SetVelocity(e, e.Body.Vel)
-		}
+// struck returns what ends the strike of a player. The client of another one that was hit hears of its speed at once, and the server forgets that
+// again. Listeners are told of the speed before the strike, as on Paper.
+func (s *Entities) struck(e *entity.Entity) (end func(hurt bool)) {
+	p, ok := e.Logic.(*Player)
+	if !ok {
+		return func(bool) {}
 	}
-	clear(list)
-	if s.struck == nil {
-		s.struck = list[:0]
+	was, shown, coasts, sway := e.Body.Vel, s.paceOf(e), p.coasting, p.sway
+	return func(hurt bool) {
+		if hurt && p.velocityDue && alive(e) && s.tellSpeed(p, s.paceOf(e), shown) {
+			p.coasting, p.sway = coasts, sway
+			edit(e, func(b *entity.Body) { b.Vel = was })
+		}
 	}
 }
 

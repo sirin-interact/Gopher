@@ -2,7 +2,6 @@ package entities
 
 import (
 	"math"
-	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -205,7 +204,14 @@ func (s *Entities) Blow(e *entity.Entity, src Source, amount float32) bool {
 	}
 	s.protected = nil
 	s.Hurt(e, src, amount)
-	return s.protected != e
+	if s.protected == e {
+		return false
+	}
+	if isPlayer(e) && alive(e) { // the push adds to that
+		v := s.paceOf(e)
+		edit(e, func(b *entity.Body) { b.Vel = v })
+	}
+	return true
 }
 
 func (s *Entities) permits(e *entity.Entity, h *Hit) bool {
@@ -589,8 +595,8 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 	}
 	s.show(e, &m)
 	p, player := e.Logic.(*Player)
-	if player {
-		p.jolted = p.jolted || !h.noImpact
+	if player && !h.noImpact {
+		s.owe(p)
 	}
 	if h.noKnockback {
 		return
@@ -632,7 +638,7 @@ func (s *Entities) Knock(e *entity.Entity, l *Living, by *entity.Entity, why Sho
 		v.Y = min(0.4, v.Y/2+strength)
 	}
 	if push, ok := s.env.Listener.Shoving(e, by, why, strength, geom.Vec3{X: v.X - was.X, Y: v.Y - was.Y, Z: v.Z - was.Z}); ok && alive(e) {
-		s.hurl(e, plus(was, push))
+		s.SetVelocity(e, plus(was, push))
 	}
 }
 
@@ -642,34 +648,31 @@ const (
 	footing   = 0.5 // blocks below the feet where the ground slows a being down
 )
 
-// paceOf is the speed that a being has before a push. A player in the air has that of its last step, and the ground holds the others.
+// paceOf is the speed that a being has for the server. A player that its client moves has that of its last step, and the ground holds it.
 func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 	v := e.Body.Vel
 	p, ok := e.Logic.(*Player)
 	switch {
-	case !ok || v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 || p.fluids.Water > 0:
+	case !ok || v != (geom.Vec3{}) || p.coasting || p.Abilities.Flying:
 		return v
+	case p.Vehicle != 0:
+		return geom.Vec3{Y: -p.gravity(&s.known, true) * airDrag}
 	case p.Flag(s.known.flags, flagGliding):
-		if p.went != (geom.Vec3{}) {
-			return p.went
-		}
-		return p.pace
+		return s.flow(e)
 	}
-	return s.paceAfoot(p)
-}
-
-func (s *Entities) paceAfoot(p *Player) geom.Vec3 {
-	g := p.gravity(&s.known, true)
-	y := -g * airDrag
+	g, y, wet := p.gravity(&s.known, true), s.flow(e).Y, p.fluids.Water > 0
+	if p.Body.OnGround {
+		y = 0
+	}
 	switch {
-	case p.fluids.Water > 0:
-		y = -g / 16
+	case wet && p.Flag(s.known.flags, flagSwimming):
+		y = 0
+	case wet:
+		y = min(y, -g/16)
 	case p.fluids.Lava > 0:
-		y = -g / 4
-	case !p.Body.OnGround:
-		if y = p.went.Y; y == 0 {
-			y = p.pace.Y
-		}
+		y = min(y, -g/4)
+	case p.Body.OnGround:
+		y = -g * airDrag
 	}
 	return geom.Vec3{X: p.sway.vel.X, Y: y, Z: p.sway.vel.Z}
 }
@@ -684,58 +687,25 @@ func (s *Entities) slipUnder(e *entity.Entity) float64 {
 	return 1
 }
 
-// believed is the speed of a player as its data name it.
-func (s *Entities) believed(p *Player) geom.Vec3 {
-	if v := s.paceOf(p.Entity); v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 {
-		return v
+// slowed is what a step leaves of the speed of a player.
+func (s *Entities) slowed(p *Player, v geom.Vec3) geom.Vec3 {
+	falling, drag := v.Y <= 0, flatDrag
+	if p.Body.OnGround {
+		drag *= s.slipUnder(p.Entity)
+		v.Y = max(v.Y, 0)
 	}
-	return s.paceAfoot(p)
-}
-
-// stops tells the client of a player that was hurt how fast it is for the server, which does not know how it runs: it stops for a moment.
-func (s *Entities) stops(p *Player) {
-	p.jolted = false
-	v := p.Body.Vel
-	if p.Dead() || p.sleeps || p.Abilities.Flying || p.Vehicle != 0 || p.Flag(s.known.flags, flagGliding) { // the client knows better
-		return
+	g := p.gravity(&s.known, falling)
+	switch {
+	case p.fluids.Water > 0:
+		v = overlay(v, swimDrag, swimDrag, swimDrag)
+		v.Y = sinking(v.Y, g, falling)
+	case p.fluids.Lava > 0:
+		v = overlay(v, 0.5, 0.5, 0.5)
+		v.Y -= g / 4
+	default:
+		v = geom.Vec3{X: v.X * drag, Y: (v.Y - g) * airDrag, Z: v.Z * drag}
 	}
-	if p.coasting && v != (geom.Vec3{}) {
-		s.tellSpeed(p, v)
-		return
-	}
-	pace := s.paceAfoot(p)
-	if v != (geom.Vec3{}) { // an explosion has pushed it as well
-		s.hurl(p.Entity, plus(pace, v))
-		return
-	}
-	s.tellSpeed(p, pace)
-}
-
-// hurl pushes a being. Up to 26.3 a player that is hit during a tick has slowed down once before its client hears of it, unlike one that
-// another player strikes between the ticks.
-func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
-	if _, ok := e.Logic.(*Player); !ok {
-		s.SetVelocity(e, v)
-		return
-	}
-	if s.striking {
-		if v, ok := limited(v); ok {
-			edit(e, func(b *entity.Body) { b.Vel = v })
-			if !slices.Contains(s.struck, e) {
-				s.struck = append(s.struck, e)
-			}
-		}
-		return
-	}
-	if s.data.Version.Data > version263 {
-		s.SetVelocity(e, v)
-		return
-	}
-	drag := flatDrag
-	if e.Body.OnGround {
-		drag *= s.slipUnder(e)
-	}
-	s.setVelocity(e, v, geom.Vec3{X: v.X * drag, Y: (v.Y - fallSpeed) * airDrag, Z: v.Z * drag})
+	return v
 }
 
 const tiny = float64(float32(1e-5))

@@ -245,13 +245,14 @@ func TestMobJumpRequestLastsOneTurn(t *testing.T) {
 type velocityListener struct {
 	Quiet
 	seen    []geom.Vec3
+	shown   []geom.Vec3
 	during  func(*Player)
 	replace bool
 	cancel  bool
 }
 
 func (l *velocityListener) Hurling(p *Player, v geom.Vec3) (geom.Vec3, bool) {
-	l.seen = append(l.seen, VelocityOf(p.Entity))
+	l.seen, l.shown = append(l.seen, VelocityOf(p.Entity)), append(l.shown, v)
 	if l.during != nil {
 		l.during(p)
 	}
@@ -392,7 +393,11 @@ func knockback(t *testing.T, version int32, push geom.Vec3) {
 	b.data.Version.Data = version
 	p, c := b.join("Anna", 0.5, 64, 0.5)
 	q, _ := b.join("Bela", 2.5, 64, 0.5)
+	b.amid = true
 	b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1)
+	near(t, "speed", p.Body.Vel.X, -0.4)
+	equal(t, "next speed", p.Next.Vel, p.Body.Vel)
+	b.pass(1)
 	v, _ := last[*out.EntityVelocity](c.got)
 	if v == nil {
 		t.Fatal("no push")
@@ -400,8 +405,6 @@ func knockback(t *testing.T, version int32, push geom.Vec3) {
 	near(t, "x", v.Vel.X, push.X)
 	near(t, "y", v.Vel.Y, push.Y)
 	near(t, "z", v.Vel.Z, 0)
-	near(t, "speed", p.Body.Vel.X, -0.4)
-	equal(t, "next speed", p.Next.Vel, p.Body.Vel)
 	hit, _ := last[*out.Hurt](c.got)
 	equal(t, "cause", hit.Cause, int32(q.ID))
 	b.rules.off["minecraft:pvp"] = true
@@ -1777,6 +1780,7 @@ func TestHurtPlayersStop(t *testing.T) {
 			{name: "in a fall", kind: "starve", fall: -0.4475, want: geom.Vec3{Y: -0.4475}},
 			{name: "in water", kind: "cactus", in: "water", want: geom.Vec3{Y: -0.005}},
 			{name: "in lava", kind: "lava", in: "lava", want: geom.Vec3{Y: -0.02}},
+			{name: "from TNT in water", kind: "explosion", in: "water", push: geom.Vec3{X: -0.5, Y: 0.405}, want: map[bool]geom.Vec3{true: {X: -0.4, Y: 0.315}, false: {X: -0.5, Y: 0.4}}[data == version263]},
 			{name: "from TNT", kind: "explosion", push: geom.Vec3{X: -0.5915, Y: 0.461}, want: map[bool]geom.Vec3{true: {X: -0.323, Y: 0.2965}, false: {X: -0.5915, Y: 0.3826}}[data == version263]},
 		} {
 			if x.in != "" {
@@ -1791,9 +1795,12 @@ func TestHurtPlayersStop(t *testing.T) {
 				edit(p.Entity, func(b *entity.Body) { b.OnGround = false })
 				p.went.Y = x.fall
 			}
-			b.Hurt(p.Entity, b.Damage(key.MC(x.kind)), 0.5)
-			if x.push != (geom.Vec3{}) {
-				edit(p.Entity, func(b *entity.Body) { b.Vel = x.push })
+			b.amid = true
+			if x.push == (geom.Vec3{}) {
+				b.Hurt(p.Entity, b.Damage(key.MC(x.kind)), 0.5)
+			} else {
+				b.Blow(p.Entity, b.Damage(key.MC(x.kind)), 0.5)
+				edit(p.Entity, func(b *entity.Body) { b.Vel = plus(b.Vel, x.push) })
 			}
 			b.pass(3)
 			equal(t, x.name+", speeds told", count[*out.EntityVelocity](c.got), map[bool]int{false: 1}[x.silent])
@@ -1808,27 +1815,177 @@ func TestHurtPlayersStop(t *testing.T) {
 	}
 }
 
-// TestPluginsDecideHowTheHurtMove lets one refuse the speed that a client is told after a hit, and choose another.
+// TestPluginsDecideHowTheHurtMove asks them as Paper does: once for each hit, again in each tick while they refuse, and in the next
+// one about what hurts a player in its own turn.
 func TestPluginsDecideHowTheHurtMove(t *testing.T) {
-	l := &velocityListener{cancel: true}
+	l := &velocityListener{}
 	b := newLab(t, func(e *Env) { e.Listener = l })
+	b.data.Version.Data = version263 + 1
 	b.blocks.Fill(-3, 63, -3, 3, 63, 3, "stone")
 	p, c := b.join("Sue", 0.5, 64, 0.5)
 	b.pass(3)
-	hit := func() {
-		p.pause, c.got = 0, nil
-		b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 0.5)
-		b.pass(1)
+	rest, thrown := geom.Vec3{Y: -0.0784}, geom.Vec3{X: -0.4, Y: 0.3608}
+	hit := func(kind key.Key, by *entity.Entity) {
+		b.pass(hurtPause)
+		p.Health, p.sway, l.seen, l.shown, c.got = 20, sway{}, nil, nil, nil
+		b.Hurt(p.Entity, Source{Type: b.Damage(kind).Type, By: by}, 0.5)
 	}
-	hit()
-	equal(t, "asked", len(l.seen), 1)
+	same := func(name string, got, want geom.Vec3) {
+		t.Helper()
+		if minus(got, want).Squared() > 1e-7 {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+	told := func() geom.Vec3 {
+		t.Helper()
+		equal(t, "speeds told", count[*out.EntityVelocity](c.got), 1)
+		if v, ok := last[*out.EntityVelocity](c.got); ok {
+			return v.Vel
+		}
+		return geom.Vec3{}
+	}
+	q, _ := b.join("Bela", 2.5, 64, 0.5)
+
+	hit("minecraft:cactus", nil)
+	equal(t, "asked at once", len(l.shown), 0)
+	b.pass(3)
+	equal(t, "asked", len(l.shown), 1)
+	same("harmed", told(), rest)
+
+	hit(mobAttack, q.Entity)
+	same("its speed before that", VelocityOf(p.Entity), thrown)
+	b.pass(3)
+	equal(t, "asked", len(l.shown), 1)
+	same("heard", l.seen[0], thrown)
+	same("thrown", told(), thrown)
+
+	l.cancel = true
+	hit(mobAttack, q.Entity)
+	b.pass(3)
+	equal(t, "asked until they agree", len(l.shown), 3)
+	same("a tick later", l.shown[1], geom.Vec3{X: -0.4 * 0.6 * 0.91, Y: (0.3608 - 0.08) * 0.98})
 	equal(t, "told", count[*out.EntityVelocity](c.got), 0)
-	l.cancel, l.replace = false, true
-	hit()
-	if v, _ := last[*out.EntityVelocity](c.got); v == nil || v.Vel.Y != 0.17 {
-		t.Errorf("told %+v", v)
-	}
+	l.cancel = false
+	b.pass(3)
+	equal(t, "asked once more", len(l.shown), 4)
+	same("told in the end", told(), l.shown[3])
+
+	l.cancel = true
+	hit("minecraft:cactus", nil)
+	b.pass(3)
+	equal(t, "asked until they agree", len(l.shown), 3)
+	l.cancel = false
+	b.pass(3)
+	same("told in the end", told(), rest)
+
+	l.replace = true
+	hit("minecraft:cactus", nil)
+	b.pass(1)
+	same("their own speed", told(), geom.Vec3{Y: 0.17})
 	near(t, "it rises", VelocityOf(p.Entity).Y, (0.17-fallSpeed)*airDrag)
+	l.replace = false
+	b.pass(hurtPause)
+
+	p.Health, p.Fire, l.shown, c.got = 20, 50, nil, nil
+	b.until("it burns", 50, func() bool { return p.Health < 20 })
+	equal(t, "asked in its own turn", len(l.shown), 0)
+	p.Fire = 0
+	b.pass(1)
+	equal(t, "asked", len(l.shown), 1)
+	same("burnt", told(), rest)
+}
+
+// TestStrikesAreForgotten: Paper asks about the speed before the strike of another player, tells the client of the one after it at once, and
+// goes on with the old one, so that the next strike throws no farther.
+func TestStrikesAreForgotten(t *testing.T) {
+	for _, data := range []int32{version263, version263 + 1} {
+		l := &velocityListener{}
+		b := newLab(t, func(e *Env) { e.Listener = l })
+		b.data.Version.Data = data
+		b.blocks.Fill(-3, 63, -3, 3, 63, 3, "stone")
+		p, c := b.join("Anna", 0.5, 64, 0.5)
+		q, _ := b.join("Bela", 2.5, 64, 0.5)
+		b.pass(3)
+		strike := func() {
+			p.pause, q.swung, l.seen, l.shown, c.got = 0, 100, nil, nil, nil
+			equal(t, "hits", b.Attack(q, p.Entity), true)
+		}
+		for range 3 {
+			strike()
+			if equal(t, "asked", len(l.shown), 1); len(l.shown) != 1 {
+				return
+			}
+			near(t, "before", l.shown[0].Y, -0.0784)
+			near(t, "its speed meanwhile", l.seen[0].X, -0.4)
+			v, _ := last[*out.EntityVelocity](c.got)
+			near(t, "x", v.Vel.X, -0.4)
+			near(t, "y", v.Vel.Y, 0.3608)
+			equal(t, "sways", p.sway, sway{})
+			b.pass(2)
+			equal(t, "asked again", len(l.shown), 1)
+			near(t, "afterwards", VelocityOf(p.Entity).Y, -0.0784)
+			near(t, "aside", VelocityOf(p.Entity).X, 0)
+		}
+		l.cancel = true
+		strike()
+		l.cancel = false
+		b.pass(1)
+		if equal(t, "asked after a refusal", len(l.shown), 2); len(l.shown) == 2 {
+			near(t, "thrown after all", l.shown[1].X, -0.4)
+		}
+	}
+}
+
+// TestHurtRidersAndFliers: what Paper tells them, whom nothing pushes up to 26.3 but from the side.
+func TestHurtRidersAndFliers(t *testing.T) {
+	for data, want := range map[int32][3]geom.Vec3{version263: {{Y: -0.0784}, {X: -0.4, Y: -0.0784}, {}}, version263 + 1: {}} {
+		b := newLab(t, nil)
+		b.data.Version.Data = data
+		b.blocks.Fill(-3, 63, -3, 3, 63, 3, "stone")
+		p, c := b.join("Anna", 0.5, 64, 0.5)
+		q, _ := b.join("Bela", 2.5, 64, 0.5)
+		pig, _ := b.put("pig", 0.5, 64, 0.5)
+		pig.Logic.(*Mob).Dull = true
+		b.pass(3)
+		b.Mount(p.Entity, pig)
+		edit(p.Entity, func(b *entity.Body) { b.OnGround = false })
+		for i, x := range []struct {
+			kind key.Key
+			by   *entity.Entity
+			fly  bool
+		}{{"minecraft:cactus", nil, false}, {mobAttack, q.Entity, false}, {"minecraft:cactus", nil, true}} {
+			if x.fly {
+				b.Dismount(p.Entity)
+				p.Abilities.Flying = true
+			}
+			b.pass(hurtPause)
+			c.got = nil
+			b.Hurt(p.Entity, Source{Type: b.Damage(x.kind).Type, By: x.by}, 0.5)
+			b.pass(2)
+			equal(t, "speeds told", count[*out.EntityVelocity](c.got), 1)
+			if v, ok := last[*out.EntityVelocity](c.got); ok && minus(v.Vel, want[i]).Squared() > 1e-7 {
+				t.Errorf("version %d, hit %d: told %v, want %v", data, i, v.Vel, want[i])
+			}
+		}
+	}
+}
+
+// TestRescuedPlayersFallNoLonger: a plugin sends somebody elsewhere who is hurt in a fall.
+func TestRescuedPlayersFallNoLonger(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Fill(-3, 63, -3, 3, 63, 3, "stone")
+	p, c := b.join("Anna", 0.5, 90, 0.5)
+	b.pass(3)
+	edit(p.Entity, func(b *entity.Body) { b.OnGround = false })
+	p.went.Y = -2
+	b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 1)
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}})
+	b.Brake(p.Entity, false, false, false)
+	c.got = nil
+	b.pass(1)
+	if m, ok := last[*out.EntityVelocity](c.got); !ok || m.Vel != (geom.Vec3{}) {
+		t.Errorf("told %+v", m)
+	}
 }
 
 // TestDataNameTheSpeed of a player whose client moves it: that which it has for the server.
@@ -1841,6 +1998,7 @@ func TestDataNameTheSpeed(t *testing.T) {
 		t.Helper()
 		v, _ := vector(b.SavePlayer(p), "Motion")
 		near(t, name, v.Y, want)
+		near(t, name+", for plugins", b.SpeedOf(p.Entity).Y, want)
 	}
 	at("on the ground", -0.0784)
 	edit(p.Entity, func(b *entity.Body) { b.OnGround = false })
@@ -1861,6 +2019,7 @@ func TestGlidersKeepFlying(t *testing.T) {
 	src := b.Damage(playerAttack)
 	src.At = &geom.Vec3{X: 0.5, Y: 90, Z: 3.5}
 	b.Hurt(p.Entity, src, 1)
+	b.pass(1)
 	if m, ok := last[*out.EntityVelocity](c.got); !ok || minus(m.Vel, geom.Vec3{X: -0.4, Y: -0.16, Z: -0.4}).Squared() > 1e-7 {
 		t.Errorf("told %+v", m)
 	}
