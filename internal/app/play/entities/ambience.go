@@ -12,7 +12,7 @@ import (
 
 // environmentRules are the attributes of the surroundings that beings ask for.
 type environmentRules struct {
-	fastLava, burns, hives, zombify, melts, patrols, slimes, gifts, villagers, children *ambience.Attribute
+	fastLava, burns, hives, zombify, melts, patrols, slimes, gifts, villagers, children, spawns *ambience.Attribute
 
 	still []bool // by dimension type, where it is never day nor night
 }
@@ -23,6 +23,7 @@ func (s *Entities) findAttributes() {
 		"fast_lava": &s.says.fastLava, "monsters_burn": &s.says.burns, "bees_stay_in_hive": &s.says.hives, "piglins_zombify": &s.says.zombify,
 		"snow_golem_melts": &s.says.melts, "can_pillager_patrol_spawn": &s.says.patrols, "surface_slime_spawn_chance": &s.says.slimes,
 		"cat_waking_up_gift_chance": &s.says.gifts, "villager_activity": &s.says.villagers, "baby_villager_activity": &s.says.children,
+		"natural_mob_spawns": &s.says.spawns,
 	} {
 		*to = r.Attribute("minecraft:gameplay/" + name)
 	}
@@ -89,6 +90,7 @@ func (r *room) learnNow(s *Entities) {
 			r.now.Thunder = 1
 		}
 	}
+	s.inhabit(r)
 	r.fastLava = s.says.fastLava.Is(&r.now)
 	r.sunny = r.darkness < sunset && (r.Dim.Type < 0 || int(r.Dim.Type) >= len(s.says.still) || !s.says.still[r.Dim.Type])
 	if r.scorch = 0; r.darkness < sunset {

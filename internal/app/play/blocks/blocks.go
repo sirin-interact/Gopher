@@ -114,6 +114,8 @@ type Audience interface {
 type Beings interface {
 	Hearts
 	Describe(*entity.Entity) Being
+	// PlayerOf returns a player as blocks see it, or nil for everybody else.
+	PlayerOf(*entity.Entity) Player
 	// ShotMayGrief reports whether a shot may change blocks. What a mob has shot may only do so under a rule. It is not for mobs themselves.
 	ShotMayGrief(*entity.Entity) bool
 	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.

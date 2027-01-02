@@ -115,6 +115,154 @@ func TestBootsThatWorkByThemselves(t *testing.T) {
 	}
 }
 
+// groundedSpells count how often the boots of a mob ask, and how often it stands on the ground then.
+type groundedSpells struct {
+	noSpells
+	all, ground *int
+}
+
+func (groundedSpells) Lives(slot string, _ item.Stack) (moves, ticks bool) {
+	return slot == "feet", false
+}
+
+func (x groundedSpells) Moved(dst []loot.Deed, _ string, _ item.Stack, c *loot.Context, _ []loot.Active) ([]loot.Deed, []loot.Active) {
+	*x.all++
+	if c.This.Flag("is_on_ground") {
+		*x.ground++
+	}
+	return dst, nil
+}
+
+// TestWhenBootsOfMobsAsk has what a zombie did on the official 1.21.11 and 26.4.1, tick by tick.
+func TestWhenBootsOfMobsAsk(t *testing.T) {
+	all, ground := 0, 0
+	b := newMeadow(t, func(e *Env) { e.Spells = groundedSpells{all: &all, ground: &ground} })
+	e, m := b.put("zombie", 8.5, 64, 0.5)
+	m.SetBase(b.known.speed, 0)
+	b.equip(e, m, Feet, b.enchanted("iron_boots"))
+	for _, c := range []struct {
+		about string
+		d     geom.Vec3
+		want  [][2]int // calls so far after each tick, all of them and those on the ground
+	}{
+		{"born", geom.Vec3{}, [][2]int{{2, 0}, {2, 0}, {2, 0}}},
+		{"in the same block", geom.Vec3{X: 0.3}, [][2]int{{2, 0}, {2, 0}, {2, 0}}},
+		{"next block", geom.Vec3{X: 1}, [][2]int{{3, 1}, {3, 1}, {3, 1}}},
+		{"a little up", geom.Vec3{Y: 0.4}, [][2]int{{3, 1}, {3, 1}, {3, 1}, {4, 2}, {4, 2}}},
+		{"up", geom.Vec3{Y: 2}, [][2]int{{5, 3}, {5, 3}, {6, 3}, {6, 3}, {6, 3}, {6, 3}, {7, 3}, {8, 4}, {8, 4}}},
+	} {
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, c.d)})
+		b.SetVelocity(e, geom.Vec3{})
+		for i, want := range c.want {
+			b.pass(1)
+			equal(t, fmt.Sprintf("%s, tick %d", c.about, i+1), [2]int{all, ground}, want)
+		}
+	}
+	for _, c := range []struct {
+		about string
+		data  *nbt.Compound
+		want  [2]int
+	}{
+		{"new data", b.Save(e).PutBool("Silent", true), [2]int{8, 4}},
+		{"new data with other boots", b.Save(e).Put("equipment", nbt.NewCompound().Put("feet", b.env.Items.Encode(b.enchanted("leather_boots")))), [2]int{9, 5}},
+	} {
+		if err := b.Rewrite(e, c.data); err != nil {
+			t.Fatal(err)
+		}
+		b.pass(2)
+		equal(t, c.about, [2]int{all, ground}, c.want)
+	}
+}
+
+// rewritingSpells let what is in the hand of a mob call a function where the mob goes, and its boots remember that they work.
+type rewritingSpells struct {
+	noSpells
+	had *[]int // how much of the boots worked already, each time that they were asked
+}
+
+func (rewritingSpells) Lives(slot string, st item.Stack) (moves, ticks bool) {
+	return st.Count > 0 && (slot == "mainhand" || slot == "feet"), false
+}
+
+func (x rewritingSpells) Moved(dst []loot.Deed, slot string, _ item.Stack, _ *loot.Context, active []loot.Active) ([]loot.Deed, []loot.Active) {
+	if slot == "mainhand" {
+		return append(dst, loot.Deed{Kind: loot.Calls, Name: "test:rewrites"}), nil
+	}
+	*x.had = append(*x.had, len(active))
+	return dst, []loot.Active{{}}
+}
+
+// TestFunctionsThatRewriteWhoCallsThem has boots that go on working while a function of another thing gives their owner new data.
+func TestFunctionsThatRewriteWhoCallsThem(t *testing.T) {
+	var b *lab
+	var had []int
+	calls := func(e *entity.Entity) {
+		if err := b.Rewrite(e, b.Save(e).PutBool("Silent", true)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b = newMeadow(t, func(e *Env) {
+		e.Spells, e.Call = rewritingSpells{had: &had}, func(e *entity.Entity, _ key.Key) { calls(e) }
+	})
+	e, m := b.put("zombie", 8.5, 64, 0.5)
+	m.SetBase(b.known.speed, 0)
+	sword, boots := b.enchanted("iron_sword"), b.enchanted("iron_boots")
+	b.equip(e, m, MainHand, sword)
+	b.equip(e, m, Feet, boots)
+	b.pass(3)
+	equal(t, "asked as they come into the world", fmt.Sprint(had), "[0 1]")
+	b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: 1})})
+	b.pass(3)
+	equal(t, "asked in the next block", fmt.Sprint(had), "[0 1 1]")
+
+	calls = func(e *entity.Entity) {
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{Y: 3})})
+		e.Body.OnGround = true
+	}
+	e.Body.OnGround = false
+	enchants(b.Entities, e, m, &deed{at: plus(e.Body.Pos, geom.Vec3{X: 1})})
+	equal(t, "on the ground that a function says", e.Body.OnGround, true)
+
+	calls = func(*entity.Entity) {}
+	b.equip(e, m, MainHand, item.Stack{})
+	b.equip(e, m, Feet, item.Stack{})
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}})
+	b.pass(2)
+	had = nil
+	if err := b.Rewrite(e, b.Save(e).Put("equipment", nbt.NewCompound().Put("feet", b.env.Items.Encode(boots)))); err != nil {
+		t.Fatal(err)
+	}
+	b.pass(3)
+	equal(t, "asked when data bring the first boots", fmt.Sprint(had), "[0]")
+}
+
+// TestFrostWalkersWithoutGriefing has what zombies did on the official servers of all five versions.
+func TestFrostWalkersWithoutGriefing(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			b.blocks.Fill(-8, 63, -8, 8, 63, 8, "water")
+			b.blocks.Put(0, 63, 0, "stone")
+			freezes := func(e *entity.Entity) bool {
+				b.pass(12)
+				froze := b.blockAt(1, 63, 0) == "minecraft:frosted_ice"
+				b.exit(e, entity.Discarded)
+				b.blocks.Fill(1, 63, -8, 8, 63, 8, "water")
+				return froze
+			}
+			for _, rule := range []bool{true, false} {
+				b.rules.off["minecraft:mob_griefing"] = !rule
+				e, m := b.put("zombie", 0.5, 65, 0.5)
+				b.equip(e, m, Feet, b.spelled("iron_boots", "frost_walker", 2))
+				equal(t, fmt.Sprintf("ice below a zombie with mob_griefing %v", rule), freezes(e), rule || !b.has("minecraft:frostbite"))
+			}
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			p.Inventory.Set(inventorySlots[Feet], b.spelled("iron_boots", "frost_walker", 2))
+			equal(t, "ice below a player without mob_griefing", freezes(p.Entity), true)
+		})
+	}
+}
+
 func at(b *lab, x, y, z float64) Place {
 	return Place{Level: b.level, Pos: geom.Vec3{X: x, Y: y, Z: z}}
 }

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -107,6 +108,38 @@ func TestOnlySomeProjectilesSmash(t *testing.T) {
 			s.expect(at, "air")
 		})
 	}
+}
+
+// A comparator reads a shelf only at its back, also through a block.
+func TestComparatorsReadShelvesAtTheBack(t *testing.T) {
+	whereKnown(t, "minecraft:oak_shelf", func(t *testing.T, s *scene) {
+		at, names := p3(0, 1, 0), [...]string{geom.North: "north", geom.South: "south", geom.West: "west", geom.East: "east"}
+		for _, facing := range block.Sides {
+			s.put(at, "oak_shelf[facing="+names[facing]+"]")
+			s.stock(at, 0, "stone", 1)
+			s.stock(at, 2, "stone", 1)
+			for _, side := range block.Sides {
+				want := 0
+				if side == block.Opposite(facing) {
+					want = 5
+				}
+				beside, behind := block.Next(at, side), block.Far(at, side, 2)
+				look := "comparator[facing=" + names[block.Opposite(side)] + "]"
+				s.put(beside, look)
+				if n, _ := s.l.measuredInput(beside, s.l.get(beside)); n != want {
+					t.Errorf("a shelf that faces %s gives %d to the %s, not %d", names[facing], n, names[side], want)
+				}
+				s.put(beside, "stone")
+				s.put(behind, look)
+				if n, _ := s.l.measuredInput(behind, s.l.get(behind)); n != want {
+					t.Errorf("a shelf that faces %s gives %d through the stone to the %s, not %d", names[facing], n, names[side], want)
+				}
+				for _, p := range []pos{behind, beside} {
+					s.put(p, "air")
+				}
+			}
+		}
+	})
 }
 
 func TestShelves(t *testing.T) {

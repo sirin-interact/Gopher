@@ -52,16 +52,22 @@ func (t *track) on(v value, now int64) value {
 	return c.on(v)
 }
 
-// now returns what holds at a time. Before the first keyframe that is the last one of the period before, or the first one if there is none.
-func (t *track) now(now int64) change {
-	last := len(t.frames) - 1
+// reached returns the time in the period and the last keyframe before it, or -1.
+func (t *track) reached(now int64) (int64, int) {
 	if t.period > 0 {
 		now = (now%t.period + t.period) % t.period
 	}
 	at := -1
-	for at < last && t.frames[at+1].ticks <= now {
+	for at+1 < len(t.frames) && t.frames[at+1].ticks <= now {
 		at++
 	}
+	return now, at
+}
+
+// now returns what holds at a time. Before the first keyframe that is the last one of the period before, or the first one if there is none.
+func (t *track) now(now int64) change {
+	last := len(t.frames) - 1
+	now, at := t.reached(now)
 	next, wait := at+1, int64(0)
 	switch {
 	case t.period > 0 && at < 0:

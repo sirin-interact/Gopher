@@ -88,6 +88,25 @@ func TestBeesMakeHoney(t *testing.T) {
 	})
 }
 
+// TestRoomInHives has hives that a plugin made smaller and larger, and bees whose kind is written without its namespace.
+func TestRoomInHives(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		room := func(n int32) {
+			s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).Put("Gopher.MaxEntities", n))
+		}
+		enter := func() bool { return s.b.EnterHive(s.l.Level, at, nbt.NewCompound().Put("id", "bee"), 20) }
+		if room(1); !enter() || enter() {
+			t.Error("a hive for one bee does not take exactly one")
+		}
+		if room(5); !enter() || !enter() || !enter() || !enter() || enter() {
+			t.Error("a hive for five bees does not take exactly five")
+		}
+		if s.run(25); len(s.crowd.flown) != 5 {
+			t.Errorf("%d of five bees flew out", len(s.crowd.flown))
+		}
+	})
+}
+
 func TestRobbedAndBrokenHives(t *testing.T) {
 	eachHive(t, func(t *testing.T, s *scene, at pos) {
 		p := s.player()

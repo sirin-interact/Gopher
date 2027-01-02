@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -12,6 +14,8 @@ import (
 
 const (
 	bloomSpread = 3 // blocks
+	openGlow    = 16545810
+	closedGlow  = 6250335
 )
 
 // flowering tells whether eyeblossoms are open now at a place. Where nothing is said about it they stay as they are.
@@ -32,25 +36,40 @@ const (
 	closedBloom
 )
 
-// changeBlossom opens or closes a flower, and those around follow.
+// changeBlossom opens or closes a flower, and those around follow. What grows in a pot neither tells others nor hears of them.
 func (l *level) changeBlossom(p pos, s state) bool {
 	k := l.kind(s)
 	open, known := l.flowering(p)
 	if !known || k.bloom == noBloom || k.second == block.Air || open == (k.bloom == openBloom) || !l.turn(p, s, k.second, Forms, p) {
 		return false
 	}
+	if l.glow(p, k.bloom == closedBloom); k.tick == nil {
+		return true
+	}
 	for x := int32(-bloomSpread); x <= bloomSpread; x++ {
 		for y := int32(-bloomSpread + 1); y < bloomSpread; y++ {
 			for z := int32(-bloomSpread); z <= bloomSpread; z++ {
 				at := block.Add(p, x, y, z)
 				if other := l.get(at); l.kind(other) == k && !l.waits(at, other) {
-					far := max(x, -x) + max(y, -y) + max(z, -z)
-					l.schedule(at, other, far*5+l.b.rand.Int32N(5)+1)
+					far := math.Sqrt(float64(x*x + y*y + z*z))
+					least, most := int32(5*far), int32(10*far)
+					l.schedule(at, other, least+l.b.rand.Int32N(most-least+1))
 				}
 			}
 		}
 	}
 	return true
+}
+
+// glow shows a spark that rises from a flower that opens or closes.
+func (l *level) glow(p pos, opens bool) {
+	r, at, color := l.b.rand, block.Middle(p), int32(closedGlow)
+	if opens {
+		color = openGlow
+	}
+	far := 0.5 + r.Float64()
+	to := geom.Vec3{X: at.X + (r.Float64()-0.5)*far, Y: at.Y + (r.Float64()+1)*far, Z: at.Z + (r.Float64()-0.5)*far}
+	l.flies(at, to, color, int32(20*far), 32, false)
 }
 
 func randomBlossom(l *level, p pos, s state) {
@@ -104,6 +123,7 @@ func (l *level) scheduleSniffer(p pos, s state) {
 	wait := l.settings.Hatch
 	if l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.WarmsEggs) {
 		wait = l.settings.WarmHatch
+		l.happen(p, "PARTICLES_EGG_CRACK", 0, 0)
 	}
 	l.schedule(p, s, wait/snifferSteps+l.b.rand.Int32N(snifferLate))
 }

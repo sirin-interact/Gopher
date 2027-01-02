@@ -80,6 +80,12 @@ type spawnAttribute struct {
 
 const spawnsAttribute = "minecraft:gameplay/natural_mob_spawns"
 
+// season is a dimension type at a time of its timelines.
+type season struct {
+	dimension registry.ID
+	hour      int
+}
+
 // readHabitats reads which beings appear in each biome. Only those that behave are kept: the others would stand around
 // forever.
 func (s *Entities) readHabitats() error {
@@ -101,6 +107,40 @@ func (s *Entities) readHabitats() error {
 		s.habitats[i] = h
 	}
 	return nil
+}
+
+// inhabit finds out who appears in the biomes of a level now, if not only the biomes say so.
+func (s *Entities) inhabit(r *room) {
+	said := s.says.spawns
+	if r.habitats = nil; len(s.habitats) == 0 || !said.Beyond(r.Dim.Type) {
+		return
+	}
+	now := season{r.Dim.Type, said.Hour(&r.now)}
+	list, ok := s.seasons[now]
+	if !ok {
+		list = make([]habitat, len(s.habitats))
+		for i := range list {
+			x := r.now
+			x.Biome = registry.ID(i)
+			var err error
+			if list[i], err = s.habitatNow(said.Value(&x)); err != nil {
+				s.warn(fmt.Errorf("beings of %s: %w", s.data.Reg[biomes].Key(x.Biome), err))
+			}
+		}
+		if s.seasons == nil {
+			s.seasons = map[season][]habitat{}
+		}
+		s.seasons[now] = list
+	}
+	r.habitats = list
+}
+
+func (s *Entities) habitatNow(said any) (h habitat, err error) {
+	b, err := json.Marshal(map[string]any{"attributes": map[string]any{spawnsAttribute: said}})
+	if err != nil {
+		return h, err
+	}
+	return s.readHabitat(b)
 }
 
 func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
