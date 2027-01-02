@@ -198,6 +198,17 @@ func (h heavens) DayTime(l *tick.Level) int64 {
 	return 0
 }
 
+// Clock is what a clock of a level shows, or 0 when the version has none of that name.
+func (h heavens) Clock(l *tick.Level, name key.Key) int64 {
+	at := h.land(l)
+	for i, n := range h.clockNames() {
+		if n == name && i < len(at.clocks) {
+			return at.clocks[i].Ticks
+		}
+	}
+	return 0
+}
+
 // thisTick is for the input phase, which comes before the simulation counts the tick.
 func (g *Game) thisTick() uint64 { return g.now + 1 }
 
@@ -230,6 +241,10 @@ func (g *Game) dig(p *person, m in.Dig) {
 		if g.pokes(p, false, m.Pos, false) {
 			g.blocks.StopDigging(p.hand)
 			g.showBlock(p, m.Pos)
+			return
+		}
+		if g.undiggable(p, m.Pos) {
+			g.blocks.StopDigging(p.hand)
 			return
 		}
 		g.blocks.Dig(p.hand, &m)

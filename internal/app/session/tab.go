@@ -2,9 +2,10 @@ package session
 
 import (
 	"cmp"
-	"encoding/binary"
 	"math"
+	"math/bits"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -34,7 +35,7 @@ func (p *Player) entry(now int64) out.InfoEntry {
 	if s := p.proof.session; s != nil && !p.proof.expired {
 		if s.Expired(now) {
 			p.proof.expired = true
-			p.dropBatch()
+			p.changed()
 		} else {
 			e.Session = s
 		}
@@ -44,99 +45,167 @@ func (p *Player) entry(now int64) out.InfoEntry {
 
 func (p *Player) hat() bool { return p.settings.SkinParts&hatLayer != 0 }
 
-const tabBatchSize = 32
-
-// A full batch holds one reference, released when any member changes or leaves.
-// The last, growing part of the list and filtered batches are never cached.
-type tabBatch struct {
-	frame   *buf.Frame
-	expires int64 // earliest expiry of a chat session in the batch
+// tabGroup is some players who follow each other on the list. It keeps what newcomers get about them until that changes, so somebody
+// who comes, leaves or changes costs no more than the own group. Two neighbours hold more than tabGroupSize together.
+type tabGroup struct {
+	members []*Player
+	lines   *buf.Frame // everything about them, nil when it has to be made again
+	expires int64      // earliest expiry of a chat session in lines
+	pings   *buf.Frame
+	moved   atomic.Bool // a ping is another one than in pings
 }
 
-func (p *Player) dropBatch() {
-	if b := p.tab.batch; b != nil && b.frame != nil {
-		b.frame.Release()
-		b.frame = nil
-	}
-	p.tab.batch = nil
-}
+const tabGroupSize = 32
 
-func (b *tabBatch) fits(group []*Player, to *Player, now int64) bool {
-	if b == nil || b.frame == nil || now > b.expires || len(group) != tabBatchSize {
-		return false
-	}
-	for _, p := range group {
-		if p.tab.batch != b || !p.listedFor(to) {
-			return false
+// drop gives up frames that are out of date.
+func drop(frames ...**buf.Frame) {
+	for _, f := range frames {
+		if *f != nil {
+			(*f).Release()
+			*f = nil
 		}
 	}
-	return true
+}
+
+// enlist puts a player at the end of the list.
+func (s *Service) enlist(p *Player) {
+	last := len(s.groups) - 1
+	if last < 0 || len(s.groups[last].members) == tabGroupSize {
+		if last++; last == 0 {
+			s.told = 1 // in this round, because the newcomer brings the only news
+		}
+		s.groups = append(s.groups, &tabGroup{})
+	}
+	p.joinGroup(s.groups[last])
+}
+
+func (p *Player) joinGroup(g *tabGroup) {
+	g.members = append(g.members, p)
+	p.tab.group.Store(g)
+	drop(&g.lines, &g.pings)
+}
+
+func (s *Service) delist(p *Player) {
+	g := p.tab.group.Swap(nil)
+	if g == nil {
+		return
+	}
+	g.members = slices.DeleteFunc(g.members, func(o *Player) bool { return o == p })
+	drop(&g.lines, &g.pings)
+	i := slices.Index(s.groups, g)
+	if len(g.members) == 0 {
+		s.dropGroup(i)
+		return
+	}
+	for _, i := range [...]int{i, i - 1} {
+		if i < 0 || i+1 == len(s.groups) || len(s.groups[i].members)+len(s.groups[i+1].members) > tabGroupSize {
+			continue
+		}
+		for _, o := range s.groups[i+1].members {
+			o.joinGroup(s.groups[i])
+		}
+		if s.told == i+1 {
+			s.told = i // half of them have yet to be told
+		}
+		s.dropGroup(i + 1)
+		return
+	}
+}
+
+func (s *Service) dropGroup(i int) {
+	g := s.groups[i]
+	drop(&g.lines, &g.pings)
+	if s.groups = slices.Delete(s.groups, i, i+1); s.told > i {
+		s.told--
+	}
+}
+
+// changed makes the next newcomer get another line about p.
+func (p *Player) changed() {
+	if g := p.tab.group.Load(); g != nil {
+		drop(&g.lines)
+	}
 }
 
 func (p *Player) joinList() {
 	now := time.Now().UnixMilli()
+	p.s.enlist(p)
 	// Only the clients already listed get this announcement. The new one
 	// learns of itself exactly once, in the initial list below.
 	p.tell(&out.PlayerInfo{Mask: tabAll, Entries: []out.InfoEntry{p.entry(now)}})
 	p.viewer.SetListed()
 	p.sendList(now)
-	// Latency changes independently of the cached frames.
-	p.viewer.Send(p.s.latencies(p))
 }
 
-// The publisher encodes the message synchronously. Only the encoded bytes
-// survive the next call, even for viewers that take a shared frame later.
-func (s *Service) listMessage(mask uint8, size int) *out.PlayerInfo {
+// listMessage is for what is encoded before the next call.
+func (s *Service) listMessage(mask uint8) *out.PlayerInfo {
 	m := &s.tabList
-	m.Mask = mask
-	m.Entries = slices.Grow(m.Entries[:0], size)
+	m.Mask, m.Entries = mask, m.Entries[:0]
 	return m
 }
 
+// sendList tells p of everybody it may know. The lines may have older pings, so these follow.
 func (p *Player) sendList(now int64) {
-	n := min(tabBatchSize, len(p.s.players))
-	m := p.s.listMessage(tabAll, n)
-	defer clear(m.Entries[:n]) // skins and keys belong to their players
-	for group := range slices.Chunk(p.s.players, tabBatchSize) {
-		if b := group[0].tab.batch; b.fits(group, p, now) {
-			p.viewer.Queue(b.frame)
+	s := p.s
+	for _, g := range s.groups {
+		if p.hidesIn(g) {
+			if m := s.linesOf(g, p, now); len(m.Entries) > 0 {
+				f := s.opt.Publisher.Frame(m)
+				p.queueLines(f, m)
+				drop(&f)
+			}
 			continue
 		}
-		m.Entries = m.Entries[:0]
-		expires := int64(math.MaxInt64)
-		for _, other := range group {
-			if other.listedFor(p) {
-				e := other.entry(now)
-				m.Entries = append(m.Entries, e)
+		if g.lines == nil || now > g.expires {
+			drop(&g.lines)
+			m := s.linesOf(g, nil, now)
+			g.lines, g.expires = s.opt.Publisher.Frame(m), math.MaxInt64
+			for _, e := range m.Entries {
 				if e.Session != nil {
-					expires = min(expires, e.Session.Expires)
+					g.expires = min(g.expires, e.Session.Expires)
 				}
 			}
 		}
-		if len(m.Entries) == 0 {
-			continue
-		}
-		f := p.s.opt.Publisher.Frame(m)
-		if f == nil {
-			// An oversized batch or one bad profile must not hide the rest.
-			if len(m.Entries) > 1 {
-				for i := range m.Entries {
-					p.viewer.Send(&out.PlayerInfo{Mask: tabAll, Entries: m.Entries[i : i+1]})
-				}
+		p.queueLines(g.lines, &s.tabList)
+	}
+	clear(s.tabList.Entries[:cap(s.tabList.Entries)]) // skins and keys belong to their players
+	for _, g := range s.groups {
+		if p.hidesIn(g) {
+			if m := s.pingsOf(g, p); len(m.Entries) > 0 {
+				p.viewer.Send(m)
 			}
-			continue
-		}
-		p.viewer.Queue(f)
-		if len(m.Entries) < tabBatchSize {
-			f.Release()
-			continue
-		}
-		b := &tabBatch{frame: f, expires: expires}
-		for _, other := range group {
-			other.dropBatch() // a departure may have shifted the groups
-			other.tab.batch = b
+		} else if f := s.pings(g); f != nil {
+			p.viewer.Queue(f)
 		}
 	}
+}
+
+// queueLines sends what f should have been when there is no f: an oversized message or one bad profile must not hide the rest.
+func (p *Player) queueLines(f *buf.Frame, m *out.PlayerInfo) {
+	if f != nil {
+		p.viewer.Queue(f)
+	} else if len(m.Entries) > 1 {
+		for i := range m.Entries {
+			p.viewer.Send(&out.PlayerInfo{Mask: tabAll, Entries: m.Entries[i : i+1]})
+		}
+	}
+}
+
+func (p *Player) hides(other *Player) bool { return p.viewer.Hides(other.profile.ID) }
+
+func (p *Player) hidesIn(g *tabGroup) bool {
+	return p.viewer.HidesAnybody() && slices.ContainsFunc(g.members, p.hides)
+}
+
+// linesOf leaves out whom to does not see. It may be nil.
+func (s *Service) linesOf(g *tabGroup, to *Player, now int64) *out.PlayerInfo {
+	m := s.listMessage(tabAll)
+	for _, p := range g.members {
+		if to == nil || !to.hides(p) {
+			m.Entries = append(m.Entries, p.entry(now))
+		}
+	}
+	return m
 }
 
 // listedFor reports whether p belongs on the list of another client.
@@ -149,7 +218,7 @@ func (p *Player) tabChanged(parts uint8) {
 	if p.gone {
 		return
 	}
-	p.dropBatch()
+	p.changed()
 	p.tell(&out.PlayerInfo{Mask: parts, Entries: []out.InfoEntry{p.entry(time.Now().UnixMilli())}})
 }
 
@@ -178,7 +247,7 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 		return
 	}
 	p.tab.name, p.profile.Properties = name, properties
-	p.dropBatch()
+	p.changed()
 	if !p.tab.ready { // nobody has seen the player yet
 		return
 	}
@@ -201,56 +270,81 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 	}
 }
 
-// latencies leaves out the players that to does not see.
-func (s *Service) latencies(to *Player) *out.PlayerInfo {
-	m := s.listMessage(tabLatency, len(s.players))
-	for _, p := range s.players {
-		if p.tab.ready && !to.viewer.Hides(p.profile.ID) {
+// pingsOf is linesOf for the pings alone.
+func (s *Service) pingsOf(g *tabGroup, to *Player) *out.PlayerInfo {
+	m := s.listMessage(tabLatency)
+	for _, p := range g.members {
+		if to == nil || !to.hides(p) {
 			m.Entries = append(m.Entries, out.InfoEntry{ID: p.profile.ID, Latency: p.latency.Load()})
 		}
 	}
 	return m
 }
 
-// mostLists is how many different lists are kept at once to be shared.
-const mostLists = 32
+// pings returns a frame with the pings of a group as they are now, which stays its own.
+func (s *Service) pings(g *tabGroup) *buf.Frame {
+	if g.moved.Swap(false) {
+		drop(&g.pings)
+	}
+	if g.pings == nil {
+		g.pings = s.opt.Publisher.Frame(s.pingsOf(g, nil))
+	}
+	return g.pings
+}
 
-// sendLatencies brings the lists of everybody up to date. Those who have the same players hidden share a frame, because a plugin usually
-// hides somebody from nearly everybody.
-func (s *Service) sendLatencies() {
-	lists := map[string]*buf.Frame{} // by the ids of who is hidden
-	var hidden []entity.ID
-	var name []byte
-	for _, p := range s.players {
-		name = name[:0]
-		if p.viewer.HidesAnybody() {
-			hidden = hidden[:0]
-			for id := range p.viewer.Hidden() {
-				if other := s.byID[id]; other != nil {
-					hidden = append(hidden, other.body.ID)
-				}
-			}
-			slices.Sort(hidden)
-			for _, id := range hidden {
-				name = binary.LittleEndian.AppendUint32(name, uint32(id))
-			}
-		}
-		list, known := lists[string(name)]
-		if !known {
-			if len(lists) == mostLists {
-				p.viewer.Send(s.latencies(p))
-				continue
-			}
-			list = s.opt.Publisher.Frame(s.latencies(p))
-			lists[string(name)] = list
-		}
-		if list != nil {
-			p.viewer.Queue(list)
+// sendPings brings the lists of everybody up to date, each group once in latencyEvery ticks.
+func (s *Service) sendPings() {
+	round := int(s.now % latencyEvery)
+	if round == 0 {
+		s.told = 0
+	}
+	for ; s.told < len(s.groups) && s.told*latencyEvery < (round+1)*len(s.groups); s.told++ {
+		s.tellPings(s.groups[s.told])
+	}
+}
+
+// tellPings makes one frame for all who have the same members of the group hidden, because a plugin usually hides somebody from nearly
+// everybody.
+func (s *Service) tellPings(g *tabGroup) {
+	var secret uint32 // who is not on all lists
+	for i, p := range g.members {
+		if s.opt.Publisher.Hidden(p.profile.ID) {
+			secret |= 1 << i
 		}
 	}
-	for _, list := range lists {
-		if list != nil {
-			list.Release()
+	if secret == 0 {
+		if f := s.pings(g); f != nil {
+			s.opt.Publisher.Listed(f)
+		}
+		return
+	}
+	frames := map[uint32]*buf.Frame{} // by who is hidden
+	for _, p := range s.players {
+		if !p.tab.ready {
+			continue
+		}
+		var hidden uint32
+		if p.viewer.HidesAnybody() {
+			for left := secret; left != 0; left &= left - 1 {
+				if i := bits.TrailingZeros32(left); p.hides(g.members[i]) {
+					hidden |= 1 << i
+				}
+			}
+		}
+		f, known := frames[hidden]
+		if !known {
+			if m := s.pingsOf(g, p); len(m.Entries) > 0 {
+				f = s.opt.Publisher.Frame(m)
+			}
+			frames[hidden] = f
+		}
+		if f != nil {
+			p.viewer.Queue(f)
+		}
+	}
+	for _, f := range frames {
+		if f != nil {
+			f.Release()
 		}
 	}
 }

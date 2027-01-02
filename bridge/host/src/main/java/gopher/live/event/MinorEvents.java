@@ -245,10 +245,13 @@ final class MinorEvents {
     private static void begun(Events.WorkBegins e) {
         Block block = Wire.block(e.w(), e.block());
         int ticks;
-        if (e.recipe().isEmpty() && block.getState(false) instanceof BrewingStand) {
+        if (e.recipe().isEmpty() && block.getState(false) instanceof BrewingStand stand) {
             BrewingStartEvent event = new BrewingStartEvent(block, Wire.item(e.it()), e.ticks());
             EventBridge.call(e, event);
             ticks = event.getBrewingTime();
+            if (event.getRecipeBrewTime() != e.ticks()) {
+                stand.setRecipeBrewTime(event.getRecipeBrewTime());
+            }
         } else if (Bukkit.getRecipe(NamespacedKey.fromString(e.recipe())) instanceof CampfireRecipe recipe) {
             CampfireStartEvent event = new CampfireStartEvent(block, Wire.item(e.it()), recipe);
             event.setTotalCookTime(e.ticks());

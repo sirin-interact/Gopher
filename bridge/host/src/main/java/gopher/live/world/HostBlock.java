@@ -177,7 +177,9 @@ public abstract class HostBlock implements Block {
     @Override
     public byte getLightLevel() {
         int light = world.lightAt(x, y, z);
-        return (byte) Math.max(light % LIGHT_LEVELS, light / LIGHT_LEVELS);
+        int ofBlocks = light % LIGHT_LEVELS;
+        int ofSky = light / LIGHT_LEVELS;
+        return (byte) (ofSky > ofBlocks ? Math.max(ofSky - world.darkness(), ofBlocks) : ofBlocks);
     }
 
     @Override

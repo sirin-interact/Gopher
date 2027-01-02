@@ -189,6 +189,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 		return false, nil
 	}
 	s.moveIn(e)
+	e.Stored = false
 	if err := s.Enter(e, l); err != nil {
 		return true, err
 	}
@@ -305,39 +306,30 @@ func (s *Entities) one(name key.Key) item.Stack {
 
 // Harshness returns how much a place favours strong monsters, from 0 to 1.
 func (s *Entities) Harshness(l *tick.Level, at geom.BlockPos) float32 {
-	return min(max((s.adversity(l, at)-2)/2, 0), 1)
+	return entity.Harshness(s.adversity(l, at))
 }
 
 // adversity is the difficulty of a place. It grows with the age of the world and the time that players spent there.
 func (s *Entities) adversity(l *tick.Level, at geom.BlockPos) float32 {
-	const month, start, slow = 1440000, 72000, 3600000
-	difficulty := s.env.Rules.Difficulty(l)
-	if difficulty == peaceful {
-		return 0
-	}
-	share := func(v, most float64) float64 { return min(max(v/most, 0), 1) }
-	var day int64
-	if s.env.Sky != nil {
-		day = s.env.Sky.DayTime(l)
-	}
-	old := share(float64(day-start), month) * 0.25
-	lived := 0.0
+	lived := int64(0)
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
-		lived = share(float64(s.Lived(l, c)), slow)
+		lived = s.Lived(l, c)
 	}
-	if difficulty != hard {
-		lived *= 0.75
-	}
-	lived += min(moon(day)*0.25, old)
-	if difficulty == easy {
-		lived /= 2
-	}
-	return float32(float64(difficulty) * (0.75 + old + lived))
+	day, moon := s.age(l)
+	return entity.Adversity(s.env.Rules.Difficulty(l), day, lived, moon)
 }
 
-// moon returns how much of the moon is visible at a time.
-func moon(day int64) float64 {
-	return [...]float64{1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75}[uint64(day/24000)%8]
+// age returns how old a level is and how much of the moon is visible there. In every dimension its own clock with the name of the overworld counts, which goes on also where no day and night follow it: on Paper
+// new zombies of the nether and of the end are strong when this clock of theirs is late, and not when that of the overworld or that of the end is. Other dimensions always have a full moon there.
+func (s *Entities) age(l *tick.Level) (day int64, moon float32) {
+	if s.env.Sky == nil {
+		return 0, 1
+	}
+	day = s.DayTime(l, Days)
+	if r := s.byName[Days]; r != nil && r.Dim.Type != l.Dim.Type {
+		return day, 1
+	}
+	return day, entity.Moon(day)
 }
 
 var tiers = [...]string{"leather", "copper", "golden", "chainmail", "iron", "diamond"}
@@ -450,6 +442,43 @@ func (s *Entities) battered(st item.Stack) item.Stack {
 	return s.env.Items.WithDamage(st, most-left)
 }
 
+// worth returns the points that a mob is worth, with worn of them for its gear. For most animals it is drawn by lot.
+func (s *Entities) worth(e *entity.Entity, m *Mob, worn int32) int32 {
+	if m.kind != nil && m.kind.pays != nil {
+		if own := m.kind.pays(s, m); own != usually {
+			return own
+		}
+	}
+	if x, ok := m.Nature.(*Slime); ok {
+		return x.Size
+	}
+	if m.kind == nil || m.kind.worth <= 0 || m.Baby() && !s.Types.Info(e.Type).Is("Monster") {
+		return 0
+	}
+	points := m.kind.worth
+	if points == 1 {
+		points += s.rand.Int32N(3)
+	} else if m.Baby() {
+		points = points * 5 / 2
+	}
+	return points + worn
+}
+
+// MayPay draws the points that a mob leaves when a player kills it while nothing of its gear falls that need not.
+func (s *Entities) MayPay(e *entity.Entity) (points int32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return 0, false
+	}
+	worn := int32(0)
+	for slot, st := range m.Gear[:BodyArmor] {
+		if st.Count > 0 && (DropChance(e, uint8(slot)) <= 1 || s.env.Spells.Vanishes(st)) {
+			worn += 1 + s.rand.Int32N(gearPoints)
+		}
+	}
+	return s.worth(e, m, worn), true
+}
+
 // leave fills in what a dead being that is no player leaves behind.
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
@@ -458,10 +487,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	if !s.rule(l, "minecraft:mob_drops") {
 		return
 	}
-	young, own := m.Baby() && !info.Is("Monster"), int32(usually)
-	if m.kind != nil && m.kind.pays != nil {
-		own = m.kind.pays(s, m)
-	}
+	young := m.Baby() && !info.Is("Monster")
 	table := info.Loot
 	if own, ok := e.Extra.String("DeathLootTable"); ok {
 		table = key.Full(own)
@@ -496,20 +522,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}
 	}
-	if x, ok := m.Nature.(*Slime); own != usually {
-		d.worth = own
-	} else if ok {
-		d.worth = x.Size
-	} else if m.kind != nil && !young {
-		if d.worth = m.kind.worth; m.kind.worth == 1 {
-			d.worth += s.rand.Int32N(3)
-		} else if m.Baby() {
-			d.worth = d.worth * 5 / 2
-		}
-		if d.worth > 0 {
-			d.worth += worn
-		}
-	}
+	d.worth = s.worth(e, m, worn)
 	if byPlayer {
 		d.Experience = d.worth
 		if tool.Patch != nil {

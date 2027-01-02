@@ -4,8 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // patched is a version with a datapack that replaces files of data/minecraft.
@@ -119,6 +121,20 @@ func TestFlowersOfTheEnd(t *testing.T) {
 			s.raw(p3(0, 1, 0), "closed_eyeblossom")
 			randomBlossom(s.l, p3(0, 1, 0), s.l.get(p3(0, 1, 0)))
 			s.expect(p3(0, 1, 0), "closed_eyeblossom")
+		}
+	})
+}
+
+// TestTimelinesOfOtherWorlds has another time in the overworld. What a timeline decides in the nether goes by the clocks of the nether, as on Paper.
+func TestTimelinesOfOtherWorlds(t *testing.T) {
+	const day = `{"period_ticks":1000,"tracks":{"minecraft:gameplay/fast_lava":{"keyframes":[{"ticks":100,"value":true},{"ticks":300,"value":false}]}}}`
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, patched(d, map[string]string{"dimension_type/the_nether": `{"infiniburn":"#minecraft:infiniburn_nether","timelines":"minecraft:day"}`, "timeline/day": day}), "minecraft:the_nether")
+		over := &tick.Level{Index: 1, Dim: &world.Dimension{Key: "minecraft:overworld", Type: d.ID("minecraft:dimension_type", "minecraft:overworld"), Sections: 6}, Blocks: s.l.Blocks, Ents: s.crowd.store}
+		s.b.AddLevel(over, s.l.world)
+		s.sky.time, s.sky.over = 100, 300
+		if !s.l.fastLava() {
+			t.Error("the nether goes by the clock of the overworld")
 		}
 	})
 }

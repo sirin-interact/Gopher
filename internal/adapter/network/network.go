@@ -279,8 +279,7 @@ func (n *Network) serve(ctx, attempt context.Context, tcp Socket, door port.Door
 		}
 	}()
 	err := n.protected(func() (err error) {
-		ctx := attempt
-		remote, err := n.origin(ctx, tcp)
+		remote, balancer, err := n.origin(attempt, tcp)
 		if errors.Is(err, errProxyHeader) {
 			n.warnSeldom("Nobody can join without a proxy, because proxies.proxy-protocol in paper-global.yml is on: %v", err)
 		}
@@ -291,15 +290,17 @@ func (n *Network) serve(ctx, attempt context.Context, tcp Socket, door port.Door
 			return err
 		}
 		defer n.quota.leave(remote.Addr())
+		ctx = port.WithBalancer(ctx, balancer)
+		attempt := port.WithBalancer(attempt, balancer)
 		if n.Tunnel != nil {
 			var broken error
-			if tunnel, broken = n.Tunnel(ctx, tcp, remote); broken != nil && ctx.Err() == nil {
+			if tunnel, broken = n.Tunnel(attempt, tcp, remote); broken != nil && attempt.Err() == nil {
 				n.warnSeldom("Nobody can join at the moment, because the plugins that look at packets do not answer: %v", broken)
-				_, err = n.accept(ctx, tcp, nil, remote, door, who.Known, func() error { return because("multiplayer.disconnect.slow_login", broken) })
+				_, err = n.accept(attempt, tcp, nil, remote, door, who.Known, func() error { return because("multiplayer.disconnect.slow_login", broken) })
 				return err
 			}
 		}
-		session, err = n.logIn(ctx, tcp, tunnel, remote, door, who.Known)
+		session, err = n.logIn(attempt, tcp, tunnel, remote, door, who.Known)
 		return err
 	})
 	who.free()

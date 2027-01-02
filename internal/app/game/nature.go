@@ -2,7 +2,9 @@ package game
 
 import (
 	"context"
+	"errors"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -50,6 +52,19 @@ func (n nature) Remaker(l *tick.Level) func(context.Context, *int64, geom.ChunkP
 	}
 	finish := n.levels.finish(dim)
 	return func(ctx context.Context, seed *int64, p geom.ChunkPos) (*world.Column, error) {
+		if seed == nil && n.isNew(ctx, l, p) { // then the world itself can have it, which needs it soon
+			if c, _, err := maker.Generate(ctx, dim, p); err == nil {
+				return finish.work(c, nil)
+			}
+		}
 		return finish.work(r.Remake(ctx, dim, seed, p))
 	}
+}
+
+func (n nature) isNew(ctx context.Context, l *tick.Level, p geom.ChunkPos) bool {
+	c, err := n.chunks.Peek(ctx, l, p, false)
+	if err == nil {
+		c.Release()
+	}
+	return errors.Is(err, chunks.ErrAbsent)
 }

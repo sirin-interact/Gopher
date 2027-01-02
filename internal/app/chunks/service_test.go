@@ -319,6 +319,9 @@ func TestBlocksRunOneChunkFarther(t *testing.T) {
 				if active, works, in := f.Active(l, p), f.Works(l, p), f.in(p); active != (d <= runs) || works != (d <= runs+1) || in != (d <= runs+2) {
 					t.Errorf("%s, %d chunks away: everything runs %v, blocks run %v, loaded %v", what, d, active, works, in)
 				}
+				if c := l.Blocks.Column(p); c != nil && c.Awake != (d <= runs) {
+					t.Errorf("%s, %d chunks away: awake %v", what, d, c.Awake)
+				}
 			}
 		}
 	}

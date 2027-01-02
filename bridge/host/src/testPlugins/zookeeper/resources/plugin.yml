@@ -1,0 +1,7 @@
+name: ZooKeeper
+version: "1.0"
+main: zookeeper.ZooKeeper
+api-version: "1.21"
+commands:
+  zookeeper:
+    description: Asks beings what hardly anybody asks, and tells whether the answers are right.

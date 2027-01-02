@@ -50,7 +50,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Works is the same for what needs no entities and no luck: scheduled ticks, block events and block entities. Nil stands for Active.
 	Works func(*tick.Level, geom.ChunkPos) bool
-	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
+	// Regions appends the regions that have active chunks, so that nobody has to go through all of them. It may be nil. Otherwise those
+	// chunks are Awake, too.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
@@ -98,6 +99,8 @@ type Sky interface {
 	Raining(*tick.Level) bool
 	Thundering(*tick.Level) bool
 	DayTime(*tick.Level) int64
+	// Clock is what a clock shows in a level. Each level has all of them for itself, as on Paper.
+	Clock(l *tick.Level, name key.Key) int64
 	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
 	Darkness(*tick.Level) uint8
 }
@@ -226,8 +229,9 @@ type Wildlife interface {
 	// AngerBees turns the bees around a hive against the players near it.
 	AngerBees(l *tick.Level, at geom.BlockPos)
 	HearNote(l *tick.Level, at geom.BlockPos)
-	// HearMusic comes every second from a jukebox that plays.
+	// HearMusic comes every second from a jukebox that plays, HearSong when a song begins.
 	HearMusic(l *tick.Level, at geom.BlockPos)
+	HearSong(l *tick.Level, at geom.BlockPos)
 	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
 	LandArrives(l *tick.Level, c *world.Column)
 	WorldSeed(l *tick.Level) int64

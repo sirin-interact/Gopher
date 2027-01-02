@@ -365,7 +365,8 @@ func (k gear) fits(e *entity.Entity, n int, s item.Stack) bool {
 		return true
 	}
 	if k.items.EquipmentSlot(s) != place {
-		return false
+		// A sulfur cube also takes the blocks that it swallows.
+		return n == command.SlotBody && k.kind(e) == "minecraft:sulfur_cube" && k.data.Tagged("minecraft:item", "minecraft:sulfur_cube_swallowable", s.Item)
 	}
 	switch k.kind(e) {
 	case "minecraft:armor_stand":

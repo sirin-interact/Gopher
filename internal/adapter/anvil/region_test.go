@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // logDisk keeps files in memory and remembers every change.
@@ -171,7 +172,11 @@ func randomSaves(t *testing.T, d *logDisk, durable bool, rounds int) (saves []sa
 	for range rounds {
 		s := save{before: maps.Clone(content), first: len(d.log)}
 		var records []record
-		for _, i := range rng.Perm(chunksInUse)[:1+rng.IntN(6)] {
+		some := 1 + rng.IntN(6)
+		if rng.IntN(6) == 0 {
+			some = chunksInUse // a large lot, as when the server stops
+		}
+		for _, i := range rng.Perm(chunksInUse)[:some] {
 			size := 1 + rng.IntN(5*sector)
 			switch rng.IntN(12) {
 			case 0:
@@ -222,12 +227,17 @@ func TestFileIsCompleteAfterEveryWrite(t *testing.T) {
 		t.Run(fmt.Sprintf("durable=%v", durable), func(t *testing.T) {
 			d := newLogDisk()
 			saves := randomSaves(t, d, durable, 60)
+			rng := rand.New(rand.NewPCG(5, 6))
 			files := map[string][]byte{}
 			for n, s := range saves {
 				for i := s.first; i < s.last; i++ {
 					c := d.log[i]
 					if len(c.data) > 0 && !c.replace {
-						for _, cut := range []int{1, len(c.data) / 2, len(c.data) - 1, len(c.data) &^ 511} {
+						cuts := []int{1, len(c.data) / 2, len(c.data) - 1, len(c.data) &^ 511}
+						for range min(len(c.data)/sector, 8) { // and between its sectors
+							cuts = append(cuts, rng.IntN(len(c.data)/sector)*sector)
+						}
+						for _, cut := range cuts {
 							torn := maps.Clone(files)
 							part := c
 							part.data = c.data[:min(cut&^3, len(c.data))] // a process dies between two calls, a table entry is never half written
@@ -491,4 +501,95 @@ func FuzzRegionFile(f *testing.F) {
 			t.Fatalf("%q, %v", got, err)
 		}
 	})
+}
+
+// tableDisk lets no write into one of the two tables of a file until it is released.
+type tableDisk struct {
+	*logDisk
+	table         int64 // where it begins, or -1
+	held, release chan struct{}
+}
+
+type tableFile struct {
+	file
+	disk *tableDisk
+}
+
+func (d *tableDisk) open(name string, create bool) (file, int64, error) {
+	f, size, err := d.logDisk.open(name, create)
+	return tableFile{f, d}, size, err
+}
+
+func (f tableFile) WriteAt(p []byte, at int64) (int, error) {
+	if f.disk.table >= 0 && at/sector == f.disk.table/sector {
+		f.disk.held <- struct{}{}
+		<-f.disk.release
+	}
+	return f.file.WriteAt(p, at)
+}
+
+// TestReadersDoNotWaitForATable reads chunks while the disk takes its time with the table of their file. They are as before until the new ones are in the table.
+func TestReadersDoNotWaitForATable(t *testing.T) {
+	for _, table := range []int64{0, sector} {
+		d := &tableDisk{newLogDisk(), -1, make(chan struct{}), make(chan struct{})}
+		r, err := openRegion(d, "region", 0, 0, false, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := func(b byte) []byte { return append(make([]byte, recordHead), bytes.Repeat([]byte{b}, 3*sector)...) }
+		if err := r.put([]record{{index: 1, kind: byte(None), data: content(1)}, {index: 2, kind: byte(None), data: content(2)}}); err != nil {
+			t.Fatal(err)
+		}
+		d.table = table
+		put := make(chan error, 1)
+		go func() {
+			put <- r.put([]record{{index: 1, kind: byte(None), data: content(3)}, {index: 3, kind: byte(None), data: content(4)}})
+		}()
+		<-d.held
+		look := func(when string, want ...byte) {
+			t.Helper()
+			got := make(chan string, 1)
+			go func() {
+				s := ""
+				for i := range want {
+					var buf []byte
+					_, b, err := r.read(i+1, &buf)
+					if err != nil {
+						s += err.Error()
+					} else if b == nil {
+						s += "nothing "
+					} else {
+						s += fmt.Sprint(b[0], len(b), " ")
+					}
+				}
+				got <- s
+			}()
+			is := ""
+			for _, b := range want {
+				if b == 0 {
+					is += "nothing "
+				} else {
+					is += fmt.Sprint(b, 3*sector, " ")
+				}
+			}
+			select {
+			case s := <-got:
+				if s != is {
+					t.Errorf("table at %d, %s: %s, not %s", table, when, s, is)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("table at %d, %s: readers wait for the disk", table, when)
+			}
+		}
+		if table == 0 {
+			look("while it is written", 1, 2, 0)
+		} else { // that only says when chunks were saved
+			look("while it is written", 3, 2, 4)
+		}
+		close(d.release)
+		if err := <-put; err != nil {
+			t.Fatal(err)
+		}
+		look("afterwards", 3, 2, 4)
+	}
 }

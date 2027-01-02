@@ -49,7 +49,7 @@ type Index struct {
 	moved     atomic.Bool
 	positions uint64
 	found     []*Entity // buffer
-	checking  bool      // Within is comparing itself with InBox
+	checking  bool      // a fast search is comparing itself with the plain one
 
 	// Chunks that somebody has entered or left since the last call of Turnover, and whether anybody has called it yet.
 	turned  []geom.ChunkPos
@@ -106,6 +106,7 @@ type cell struct {
 	stamp uint64 // 0 since somebody came or moved
 	spots [tiles*tiles + 1]int32
 	now   []laid
+	asked int // entities that visitHeap has looked at without that order since the last one
 }
 
 // laid has the box of an entity next to it, so that a search does not load all those it passes by.
@@ -335,31 +336,113 @@ func (x *Index) settle() {
 func (x *Index) Within(box geom.AABB, visit func(*Entity) bool) {
 	x.settle()
 	if checked && !x.checking {
-		x.check(box)
+		x.check(box, x.InBox, x.Within)
 	}
+	x.within(box, false, visit)
+}
+
+// OthersWithin is Within without the entities of the common type. visit may neither ask nor change the store, and the search stops as soon as it does. So a heap of items does not
+// go through all of itself for every item that looks for others.
+func (x *Index) OthersWithin(box geom.AABB, visit func(*Entity) bool) {
+	x.settle()
+	if checked && !x.checking {
+		x.check(box, x.Others, x.OthersWithin)
+	}
+	x.within(box, true, visit)
+}
+
+func (x *Index) within(box geom.AABB, rest bool, visit func(*Entity) bool) {
 	from := ChunkAt(geom.Vec3{X: box.Min.X - x.reach, Z: box.Min.Z - x.reach})
 	to := ChunkAt(geom.Vec3{X: box.Max.X + x.reach, Z: box.Max.Z + x.reach})
 	if to.X < from.X || to.Z < from.Z {
 		return
 	}
 	if width, depth, all := int64(to.X)-int64(from.X)+1, int64(to.Z)-int64(from.Z)+1, int64(len(x.list)); width > all || depth > all || width*depth > all {
-		x.InBox(box, visit)
+		x.search(box, rest, visit) // in the order of the list
 		return
 	}
 	for dz := range to.Z - from.Z + 1 {
 		for dx := range to.X - from.X + 1 {
-			c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]
+			c, on := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}], true
 			switch {
 			case c == nil:
-			case len(c.ents) < crowd:
-				if !c.visit(box, false, visit) {
-					return
-				}
-			case !x.visitCrowd(c, box, visit):
+			case rest && len(c.rest) >= crowd:
+				on = x.visitHeap(c, box, visit)
+			case rest || len(c.ents) < crowd:
+				on = c.visit(box, rest, visit)
+			default:
+				on = x.visitCrowd(c, box, visit)
+			}
+			if !on {
 				return
 			}
 		}
 	}
+}
+
+// patience is how many times visitHeap has to have looked at everybody in a crowd before it arranges their chunk. That takes about as long as looking at all of them twice, so
+// it costs little where somebody moves before every search and the order never gets used.
+const patience = 8
+
+// mostRuns is how many tiles visitHeap goes through side by side.
+const mostRuns = 16
+
+// visitHeap is cell.visit for those that are not of the common type, by way of the tiles. In each tile they lie by rising id, so the lowest of all tiles is always the next.
+func (x *Index) visitHeap(c *cell, box geom.AABB, visit func(*Entity) bool) bool {
+	if c.stamp != x.stamp && c.asked < patience*len(c.rest) {
+		for i, e := range c.rest {
+			if Overlap(e.Body.Box(), box) && !visit(e) {
+				c.asked += i + 1
+				return false
+			}
+		}
+		c.asked += len(c.rest)
+		return true
+	}
+	if c.stamp != x.stamp {
+		c.stamp, c.asked = x.stamp, 0
+		c.now = c.lay(&c.spots, c.now)
+	}
+	var runs [mostRuns][]laid
+	n := 0
+	left, right := c.tile(box.Min.X-x.reach, c.pos.X), c.tile(box.Max.X+x.reach, c.pos.X)
+	for z := c.tile(box.Min.Z-x.reach, c.pos.Z); z <= c.tile(box.Max.Z+x.reach, c.pos.Z); z++ {
+		for tile := z*tiles + left; tile <= z*tiles+right; tile++ {
+			in := x.onward(c.now[c.spots[tile]:c.spots[tile+1]], box)
+			if len(in) == 0 {
+				continue
+			}
+			if n == mostRuns {
+				return c.visit(box, true, visit)
+			}
+			runs[n] = in
+			n++
+		}
+	}
+	for n > 0 {
+		next := 0
+		for i := 1; i < n; i++ {
+			if runs[i][0].ent.ID < runs[next][0].ent.ID {
+				next = i
+			}
+		}
+		if !visit(runs[next][0].ent) {
+			return false
+		}
+		if runs[next] = x.onward(runs[next][1:], box); len(runs[next]) == 0 {
+			n--
+			runs[next] = runs[n]
+		}
+	}
+	return true
+}
+
+// onward leaves out the first ones of a tile that the box does not overlap or that are of the common type.
+func (x *Index) onward(in []laid, box geom.AABB) []laid {
+	for len(in) > 0 && (in[0].kind == x.Common || !Overlap(in[0].box, box)) {
+		in = in[1:]
+	}
+	return in
 }
 
 // askers is how many of the common type have to be in a crowded chunk for Ready to pay off.
@@ -448,22 +531,22 @@ func (x *Index) checkNear(from, to geom.ChunkPos, box geom.AABB, rest bool) {
 	}
 }
 
-// check panics when Within would not visit what InBox visits. It is part of the builds that look for races only, which run all
+// check panics when the fast search would not visit what the plain one visits. It is part of the builds that look for races only, which run all
 // tests.
-func (x *Index) check(box geom.AABB) {
+func (x *Index) check(box geom.AABB, plain, fast func(geom.AABB, func(*Entity) bool)) {
 	var want, got []ID
-	x.InBox(box, func(e *Entity) bool {
+	plain(box, func(e *Entity) bool {
 		want = append(want, e.ID)
 		return true
 	})
 	x.checking = true // or it would ask itself for ever
-	x.Within(box, func(e *Entity) bool {
+	fast(box, func(e *Entity) bool {
 		got = append(got, e.ID)
 		return true
 	})
 	x.checking = false
 	if !slices.Equal(got, want) {
-		panic(fmt.Sprintf("entity: Within visits %v in %v, InBox %v", got, box, want))
+		panic(fmt.Sprintf("entity: the fast search visits %v in %v, the plain one %v", got, box, want))
 	}
 }
 

@@ -16,7 +16,10 @@ func (s *Entities) HangItem(l *tick.Level, at geom.Vec3, st item.Stack, after in
 		c.Put("item", v)
 	}
 	e, err := s.Load(c)
-	if err != nil || s.Enter(e, l) != nil {
+	if err != nil {
+		return nil
+	}
+	if e.Stored = false; s.Enter(e, l) != nil {
 		return nil
 	}
 	return e

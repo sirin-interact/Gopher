@@ -344,11 +344,11 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		return
 	}
 	// Take a bounded snapshot before calling listeners, which may change the index.
-	// Others skips players and keeps the same order as InBox.
+	// OthersWithin skips players and keeps the same order as InBox.
 	var candidates [mostCompared]*entity.Entity
 	near := candidates[:0]
 	r := s.rooms[l.Index]
-	r.ents.Others(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
+	r.ents.OthersWithin(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(s) {
 			near = append(near, o)
 		}
@@ -448,8 +448,19 @@ func (s *Entities) takeBack(p *Player, st item.Stack) {
 	}
 }
 
+// TakeUnseen lets e vanish instead of flying to whoever takes it at this moment. Listeners call it when they are asked about that.
+func (s *Entities) TakeUnseen(e *entity.Entity, on bool) {
+	if s.unseen = nil; on {
+		s.unseen = e
+	}
+}
+
 // taken shows how something flies to whoever picks it up.
 func (s *Entities) taken(e, by *entity.Entity, count int32) {
+	if s.unseen == e {
+		s.unseen = nil
+		return
+	}
 	s.env.Audience.Watchers(e, &out.Pickup{Item: int32(e.ID), By: int32(by.ID), Count: count})
 }
 
@@ -463,6 +474,7 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 		return
 	}
 	before := it.Stack
+	s.unseen = nil
 	if !s.env.Listener.Picking(p.Entity, e, max(before.Count-room, 0)) || !alive(e) || e.Logic != it || p.gone() || it.Stack.Count <= 0 {
 		return
 	}

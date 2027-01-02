@@ -25,6 +25,7 @@ import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerExpCooldownChangeEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.FireworkMeta;
@@ -228,6 +229,12 @@ public final class RarePlayer {
     }
 
     public static void setExpCooldown(HostEntity self, int ticks) {
+        if (Bukkit.isPrimaryThread()) {
+            PlayerExpCooldownChangeEvent event = new PlayerExpCooldownChangeEvent(
+                    (Player) self, ticks, PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
+            event.callEvent();
+            ticks = event.getNewCooldown();
+        }
         self.field("orbPause", ticks);
     }
 

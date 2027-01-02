@@ -766,3 +766,44 @@ func TestDimensionsAndTimelinesDecideWhoAppears(t *testing.T) {
 		equal(t, "lists made for the hours", len(b.seasons), 4)
 	}
 }
+
+// clockSky has a clock for each level, as on Paper.
+type clockSky struct {
+	*testSky
+	ticks map[key.Key]int64
+}
+
+func (s clockSky) Clock(l *tick.Level, _ key.Key) int64 { return s.ticks[l.Dim.Key] }
+
+// TestStrengthGoesByTheClockOfTheWorld sets the clocks of two worlds on hard. New monsters are as strong in each as its own clock says. On Paper 191 of 400 zombies of the nether take things when only its clock is
+// at day 64, and 35 when only that of the overworld is.
+func TestStrengthGoesByTheClockOfTheWorld(t *testing.T) {
+	b := newLab(t, nil)
+	b.rules.difficulty = hard
+	sky := clockSky{&testSky{}, map[key.Key]int64{}}
+	b.env.Sky = sky
+	over, nether := b.level, b.addLevel("minecraft:the_nether", 1)
+	const old, newMoon = 1536000, 1632000
+	for _, c := range []struct {
+		over, nether  int64
+		here, beneath float32
+	}{{0, 0, 0.125, 0.125}, {old, 0, 0.875, 0.125}, {0, old, 0.125, 0.875}, {old, old, 0.875, 0.875}, {newMoon, newMoon, 0.5, 0.875}} { // it is always full in the nether
+		sky.ticks[over.Dim.Key], sky.ticks[nether.Dim.Key] = c.over, c.nether
+		for l, want := range map[*tick.Level]float32{over: c.here, nether: c.beneath} {
+			name := fmt.Sprintf("%s with the clocks at %d and %d", l.Dim.Key, c.over, c.nether)
+			equal(t, "harshness in "+name, b.Harshness(l, geom.BlockPos{Y: 64}), want)
+			const all = 2000
+			n := 0
+			for range all {
+				e := b.newMob(b.Types.ID("minecraft:zombie"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+				b.finish(e, l, Naturally)
+				if takes, _ := e.Extra.Bool(mayGather); takes {
+					n++
+				}
+			}
+			if part := scavengers * want * all; float32(n) < part*0.75-10 || float32(n) > part*1.25+10 {
+				t.Errorf("%d of %d zombies take things in %s, want about %v", n, all, name, part)
+			}
+		}
+	}
+}

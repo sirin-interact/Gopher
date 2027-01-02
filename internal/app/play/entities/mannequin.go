@@ -103,7 +103,7 @@ func (x *Mannequin) stand(s *Entities, e *entity.Entity, pose uint8) {
 		pose = s.known.dying
 	}
 	s.poses(e, &x.Mob, pose)
-	_, x.eyes = s.built(e, pose, false)
+	_, x.eyes = s.built(e, e.Body.Pose, false)
 }
 
 func (x *Mannequin) save(s *Entities, e *entity.Entity, c *nbt.Compound) {

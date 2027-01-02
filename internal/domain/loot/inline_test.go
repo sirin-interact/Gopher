@@ -699,6 +699,34 @@ func TestTablesOfTheWrongKind(t *testing.T) {
 	}
 }
 
+// TestValuesOfTables: the official 26.4.1 names them when a table asks for something else.
+func TestValuesOfTables(t *testing.T) {
+	for _, x := range []struct {
+		kind     string
+		protocol int32
+		want     string
+		known    bool
+	}{
+		{"chest", 779, "!origin this_entity", true}, {"entity", 774, "!origin !this_entity attacking_entity direct_attacking_entity !damage_source last_damage_player", true},
+		{"empty", 779, "", true}, {"villager_trade", 779, "!origin !this_entity !additional_cost_component_allowed", true}, {"villager_trade", 774, "", false},
+		{"command", 777, "!origin this_entity", true}, {"command", 779, "", false}, {"generic", 779, "", false}, {"", 779, "", false}, {"other:kind", 779, "", false},
+	} {
+		l := inlineTables(t)
+		l.items.Data.Version.Protocol = x.protocol
+		itemtest.Files(l.items.Data, map[string]string{"data/a/loot_table/one.json": `{"type":"` + x.kind + `"}`, "data/a/loot_table/none.json": `{}`})
+		name := key.Key("a:one")
+		if x.kind == "" {
+			name = "a:none"
+		}
+		if got, known := l.Values(name); known != x.known || strings.Join(got, " ") != x.want {
+			t.Errorf("%s in %d: %q, %v, want %q, %v", x.kind, x.protocol, got, known, x.want, x.known)
+		}
+	}
+	if got, known := inlineTables(t).Values("a:missing"); known || got != nil {
+		t.Errorf("a table that does not exist needs %q", got)
+	}
+}
+
 // A document may only ask for what is given, except where a condition cannot hold without it. The official 26.4.1 decides the same.
 func TestWhatIsGiven(t *testing.T) {
 	const (

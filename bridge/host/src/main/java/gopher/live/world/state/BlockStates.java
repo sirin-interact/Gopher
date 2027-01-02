@@ -70,6 +70,7 @@ public final class BlockStates {
         TRAITS.put("org.bukkit.block.Bed", TileTraits.Colored.class);
         TRAITS.put("org.bukkit.block.ShulkerBox", TileTraits.Colored.class);
         TRAITS.put("org.bukkit.block.Chest", ContainerTraits.OfChest.class);
+        TRAITS.put("org.bukkit.block.EnderChest", ContainerTraits.OfEnderChest.class);
         TRAITS.put("org.bukkit.block.Jukebox", ContainerTraits.OfJukebox.class);
         TRAITS.put("org.bukkit.block.Campfire", ContainerTraits.OfCampfire.class);
         TRAITS.put("org.bukkit.block.Dispenser", ContainerTraits.OfDispenser.class);

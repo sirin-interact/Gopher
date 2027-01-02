@@ -92,10 +92,12 @@ func (b *Brewing) Tick() Brewed {
 		if b.speed > 0 {
 			b.needed = int32(math.Ceil(float64(brewTicks / b.speed)))
 		}
-		if b.Listener != nil {
-			b.needed = max(b.Listener.Mixing(reagent, b.needed), 1)
+		b.left = b.needed
+		if b.Listener != nil { // which may also change needed, of which left is a share
+			ticks := max(b.Listener.Mixing(reagent, b.needed), 1)
+			b.left, b.needed = ticks, max(b.needed, 1)
 		}
-		b.left, b.reagent = b.needed, reagent.Item
+		b.reagent = reagent.Item
 	default:
 		if b.fuel > 0 || !b.book.Heats(b.Slots.Get(brewFuel)) {
 			b.idle = b.Slots.Rev()
@@ -207,6 +209,15 @@ func (s *Screen) brewed(x item.Stack) bool {
 	return contents && s.book.Items.Data.Version.Protocol >= anyPotion || s.book.Potion(x) != ""
 }
 
+// share returns what is left of the usual time, the only one that older clients know.
+func (b *Brewing) share() int16 {
+	whole := float64(b.needed)
+	if whole <= 0 { // a saved world may say so
+		whole = brewTicks
+	}
+	return int16(min(math.Ceil(float64(b.left)*brewTicks/whole), math.MaxInt16))
+}
+
 // BrewingStand returns the window of a brewing stand.
 func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 	w := newWindow(s, "brewing_stand", st)
@@ -235,10 +246,11 @@ func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 	}
 	fourNumbers := s.book.Items.Data.Version.Protocol >= fuelHasSpeed
 	w.props = func(p *properties) {
-		p.add(int16(b.left), int16(b.fuel))
 		if fourNumbers {
-			p.add(int16(b.needed), int16(b.full))
+			p.add(int16(b.left), int16(b.fuel), int16(b.needed), int16(b.full))
+			return
 		}
+		p.add(b.share(), int16(b.fuel))
 	}
 	w.numbers = func() []int32 { return []int32{b.left, b.fuel, b.needed, b.full} }
 	w.tune = func(what int, v int32) bool { return tuned(b.Slots, what, v, &b.left, &b.fuel, &b.needed, &b.full) }
