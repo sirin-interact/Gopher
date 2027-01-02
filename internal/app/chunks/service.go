@@ -127,6 +127,7 @@ type Service struct {
 	flushes   []*flush
 	orders    uint64 // for the store to put what it has kept aside into the files
 	waits     []Wait
+	scratch   []byte
 	cancelAll context.CancelFunc
 }
 

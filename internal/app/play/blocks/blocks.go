@@ -120,6 +120,9 @@ type Beings interface {
 	ShotMayGrief(*entity.Entity) bool
 	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
+	// Fall makes a block that leaves its place an entity. Plugins see it while they are asked whether the block may become to. leave takes the block away then, before they are
+	// asked whether the entity may appear. So the block is gone when they only refuse that. It returns nil when nothing falls.
+	Fall(at Place, kind registry.ID, to registry.State, logic any, leave func()) *entity.Entity
 	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
 	// Build is Hatch for a being that is made of blocks, also of those that have to be empty.

@@ -97,8 +97,10 @@ func readProfile(d *Decoder) any {
 			put(c, "id", UUID.Read(d))
 		}
 	}
-	if list := properties.Read(d); !same(list, empty) {
-		put(c, "properties", list)
+	start := d.Reader
+	if d.VarInt() > 0 {
+		d.Reader = start
+		put(c, "properties", properties.Read(d))
 	}
 	overrides, _ := skin.Read(d).(*nbt.Compound)
 	for name, v := range overrides.All() {

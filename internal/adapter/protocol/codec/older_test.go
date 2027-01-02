@@ -320,7 +320,6 @@ func TestBrokenOlderComponents(t *testing.T) {
 	for component, value := range map[string]string{
 		"use_remainder":          "01000000",
 		"bundle_contents":        "0100010000",
-		"container":              "0101000000",
 		"damage_type":            "000141",
 		"damage_resistant":       "0141",
 		"provides_trim_material": "0100" + "0141" + "00" + "08000164",

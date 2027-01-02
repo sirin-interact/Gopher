@@ -249,8 +249,8 @@ func TestInvalidPackets(t *testing.T) {
 		"unknown item":        {"39 0024 01 9e0d 00 00", ErrID},
 		"negative item":       {"39 0024 01 ffffffff0f 00 00", ErrID},
 		"unknown component":   {"39 0024 01 01 01 00 7b 00", ErrID},
-		"repeated component":  {"39 0024 01 01 02 00 03 01 05 03 01 05", nil},
-		"set and removed":     {"39 0024 01 01 01 01 03 01 05 03", nil},
+		"too many items":      {"39 0024 64 01 00 00", nil},
+		"impossible damage":   {"39 0024 01 01 01 00 03 05 ffffffff0f", nil},
 		"too many hashes":     {"12 00 00 0000 00 00 00 01 01 01 8102" + strings.Repeat("0000000000", 257) + "00", wire.ErrTooLong},
 		"long chat":           {"09 8102" + strings.Repeat("61", 257) + strings.Repeat("00", 22), wire.ErrTooLong},
 		"bad channel":         {"16 03 41 3a 62", ErrKey},
@@ -282,6 +282,16 @@ func TestMovesToNoNumber(t *testing.T) {
 
 func creative(tb testing.TB, c *Codec, component string, value []byte) in.CreativeSlot {
 	tb.Helper()
+	m, err := take(tb, c, component, value)
+	if err != nil {
+		tb.Fatalf("%s: %v", component, err)
+	}
+	return m
+}
+
+// take reads one stone with a component as a client in creative mode sends it.
+func take(tb testing.TB, c *Codec, component string, value []byte) (in.CreativeSlot, error) {
+	tb.Helper()
 	id, ok := c.lookup(componentTypes, component)
 	if !ok {
 		tb.Fatal(component)
@@ -291,103 +301,109 @@ func creative(tb testing.TB, c *Codec, component string, value []byte) in.Creati
 	b = wire.AppendVarInt(b, int32(id))
 	b = append(wire.AppendVarInt(b, int32(len(value))), value...)
 	m, err := c.Decode(b)
-	if err != nil {
-		tb.Fatalf("%s: %v", component, err)
-	}
-	return m.(in.CreativeSlot)
+	s, _ := m.(in.CreativeSlot)
+	return s, err
 }
 
-// Items from the creative inventory are shown to other players, whose clients disconnect when a value is malformed.
+// What becomes of an item from the creative inventory. Others see it, and their clients disconnect when a value is malformed.
+const (
+	kept    = iota
+	dropped // the item comes without the component, because nobody here can tell whether all clients can read it
+	refused // the connection ends, as in the game
+)
+
 func TestCreativeItemsAreChecked(t *testing.T) {
 	c := small(t)
 	for _, v := range []struct {
 		component, value string
-		ok               bool
+		want             int
 	}{
-		{"custom_name", `"plain"`, true},
-		{"custom_name", `{text:"a",color:"#12ab9F",bold:1b,extra:["b",{translate:"c",with:[1,"d",{text:"e"}]}]}`, true},
-		{"custom_name", `["a",{keybind:"key.jump",font:"minecraft:alt",shadow_color:[1f,1f,1f,1f]}]`, true},
-		{"custom_name", `{sprite:"block/stone",object:"atlas"}`, true},
-		{"custom_name", `{text:"a",click_event:{action:"open_url",url:"https://example.com/a?b=1"}}`, true},
-		{"custom_name", `{text:"a",click_event:{action:"run_command",command:"/help"},hover_event:{action:"show_text",value:{text:"b"}}}`, true},
-		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",count:3}}`, true},
-		{"custom_name", `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:[I;1,2,3,4],name:"x"}}`, true},
-		{"custom_name", `{score:{name:"@s",objective:"x"}}`, true},
-		{"custom_name", "5", false},
-		{"custom_name", "[]", false},
-		{"custom_name", "{}", false},
-		{"custom_name", "{text:5}", false},
-		{"custom_name", `{text:"a",color:"#1234567"}`, false},
-		{"custom_name", `{text:"a",color:"mauve"}`, false},
-		{"custom_name", `{text:"a",bold:"yes"}`, false},
-		{"custom_name", `{text:"a",extra:[]}`, false},
-		{"custom_name", `{text:"a",extra:[{}]}`, false},
-		{"custom_name", `{text:"a",font:"Not A Font"}`, false},
-		{"custom_name", `{text:"a",click_event:{action:"open_url",url:"javascript:x"}}`, false},
-		{"custom_name", `{text:"a",click_event:{action:"open_file",path:"x"}}`, false},
-		{"custom_name", `{text:"a",click_event:{action:"run_command",command:"\n"}}`, false},
-		{"custom_name", `{text:"a",click_event:{action:"change_page",page:0}}`, false},
-		{"custom_name", `{text:"a",click_event:{action:"show_dialog",dialog:{type:"notice",title:"b"}}}`, false},
-		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"nonsense"}}`, false},
-		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",components:{damage:1}}}`, false},
-		{"custom_name", `{selector:"@"}`, false},
-		{"custom_name", `{translate:"c",fallback:"f"}`, true},
-		{"custom_name", `{sprite:"block/stone",atlas:"blocks",fallback:{text:"a"}}`, true},
-		{"custom_name", `{player:"Steve",hat:1b}`, true},
-		{"custom_name", `{text:"a",type:"translatable"}`, false},
-		{"custom_name", `{text:"a",nbt:"["}`, false},
-		{"custom_name", `{text:"a",shadow_color:[1f,1f,1f]}`, false},
-		{"custom_name", `{sprite:"block/stone",object:"player"}`, false},
-		{"custom_name", `{sprite:"block/stone",atlas:"Not A Key"}`, false},
-		{"custom_name", `{player:"Steve",hat:"x"}`, false},
-		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"air"}}`, false},
-		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",count:"x"}}`, false},
-		{"custom_name", `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:["a","b","c","d"]}}`, false},
-		{"recipes", `["a:b"]`, true},
-		{"recipes", "[1]", false},
-		{"map_decorations", "{a:{x:1d}}", false},
-		{"lock", `{items:"stone"}`, true},
-		{"lock", `{items:"stone",predicates:{damage:{}}}`, false},
-		{"lock", `{items:"#logs"}`, true},
-		{"lock", `{items:"#nonsense"}`, false},
-		{"debug_stick_state", `{lamp:"lit"}`, true},
-		{"debug_stick_state", `{lamp:"facing"}`, false},
-		{"container_loot", `{loot_table:"a:b",seed:5L}`, true},
-		{"container_loot", "{seed:5L}", false},
-		{"custom_data", `{anything:[1,2]}`, true},
+		{"custom_name", `"plain"`, kept},
+		{"custom_name", `{text:"a",color:"#12ab9F",bold:1b,extra:["b",{translate:"c",with:[1,"d",{text:"e"}]}]}`, kept},
+		{"custom_name", `["a",{keybind:"key.jump",font:"minecraft:alt",shadow_color:[1f,1f,1f,1f]}]`, kept},
+		{"custom_name", `{sprite:"block/stone",object:"atlas"}`, kept},
+		{"custom_name", `{text:"a",click_event:{action:"open_url",url:"https://example.com/a?b=1"}}`, kept},
+		{"custom_name", `{text:"a",click_event:{action:"run_command",command:"/help"},hover_event:{action:"show_text",value:{text:"b"}}}`, kept},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",count:3}}`, kept},
+		{"custom_name", `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:[I;1,2,3,4],name:"x"}}`, kept},
+		{"custom_name", `{score:{name:"@s",objective:"x"}}`, kept},
+		{"custom_name", "5", refused},
+		{"custom_name", "[]", refused},
+		{"custom_name", "{}", refused},
+		{"custom_name", "{text:5}", refused},
+		{"custom_name", `{text:"a",color:"#1234567"}`, refused},
+		{"custom_name", `{text:"a",color:"mauve"}`, refused},
+		{"custom_name", `{text:"a",bold:"yes"}`, refused},
+		{"custom_name", `{text:"a",extra:[]}`, refused},
+		{"custom_name", `{text:"a",extra:[{}]}`, refused},
+		{"custom_name", `{text:"a",font:"Not A Font"}`, refused},
+		{"custom_name", `{text:"a",click_event:{action:"open_url",url:"javascript:x"}}`, dropped},
+		{"custom_name", `{text:"a",click_event:{action:"open_file",path:"x"}}`, refused},
+		{"custom_name", `{text:"a",click_event:{action:"run_command",command:"\n"}}`, refused},
+		{"custom_name", `{text:"a",click_event:{action:"change_page",page:0}}`, refused},
+		{"custom_name", `{text:"a",click_event:{action:"show_dialog",dialog:{type:"notice",title:"b"}}}`, dropped},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"nonsense"}}`, refused},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",components:{damage:1}}}`, dropped},
+		{"custom_name", `{selector:"@"}`, dropped},
+		{"custom_name", `{translate:"c",fallback:"f"}`, kept},
+		{"custom_name", `{sprite:"block/stone",atlas:"blocks",fallback:{text:"a"}}`, kept},
+		{"custom_name", `{player:"Steve",hat:1b}`, kept},
+		{"custom_name", `{text:"a",type:"translatable"}`, dropped},
+		{"custom_name", `{text:"a",nbt:"["}`, dropped},
+		{"custom_name", `{text:"a",shadow_color:[1f,1f,1f]}`, refused},
+		{"custom_name", `{sprite:"block/stone",object:"player"}`, refused},
+		{"custom_name", `{sprite:"block/stone",atlas:"Not A Key"}`, refused},
+		{"custom_name", `{player:"Steve",hat:"x"}`, refused},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"air"}}`, dropped},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",count:"x"}}`, refused},
+		{"custom_name", `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:["a","b","c","d"]}}`, refused},
+		{"recipes", `["a:b"]`, kept},
+		{"recipes", "[1]", refused},
+		{"map_decorations", "{a:{x:1d}}", refused},
+		{"lock", `{items:"stone"}`, kept},
+		{"lock", `{items:"stone",predicates:{damage:{}}}`, dropped},
+		{"lock", `{items:"#logs"}`, kept},
+		{"lock", `{items:"#nonsense"}`, refused},
+		{"debug_stick_state", `{lamp:"lit"}`, kept},
+		{"debug_stick_state", `{lamp:"facing"}`, refused},
+		{"container_loot", `{loot_table:"a:b",seed:5L}`, kept},
+		{"container_loot", "{seed:5L}", refused},
+		{"custom_data", `{anything:[1,2]}`, kept},
 	} {
 		x, err := nbt.Parse(v.value)
 		if err != nil {
 			t.Fatal(v.value, err)
 		}
-		slot := creative(t, c, v.component, nbt.EncodeNetwork(nil, x))
-		if got := slot.Item.Patch != nil; got != v.ok || slot.Item.Count != 1 {
-			t.Errorf("%s %s: kept %v", v.component, v.value, got)
-		}
-		if v.ok && !nbt.Equal(slot.Item.Patch.Set[0].Data, x) {
+		slot, got := outcome(t, c, v.component, nbt.EncodeNetwork(nil, x))
+		if got != v.want {
+			t.Errorf("%s %s: outcome %d, want %d", v.component, v.value, got, v.want)
+		} else if got == kept && !nbt.Equal(slot.Item.Patch.Set[0].Data, x) {
 			t.Errorf("%s: %v became %v", v.component, v.value, slot.Item.Patch.Set[0].Data)
 		}
 	}
-	for component, value := range map[string]string{
-		"enchantments":         "01218002",
-		"written_book_content": "00000000040000",
-		"use_remainder":        "00010000",
-		"can_break":            "01000000" + "00" + "01" + "0100" + "0a00",
-		"damage":               "",
-		"food":                 "05" + "7fc00000" + "00",
-		"use_cooldown":         "7f800000" + "00",
-		"attribute_modifiers":  "01" + "00" + "03613a62" + "7ff8000000000000" + "000000",
-		"rarity":               "0000",
-		"item_model":           "0141",
-		"profile":              "00010120000000000000",
-		"lore":                 "0100",
-		"enchantable":          "00",
-		"damage_resistant":     "00" + "03613a62",
-		"bundle_contents":      "01" + "01010101" + "0305" + "03",
-		"tool":                 "0100" + "03613a62" + "0000" + "3f800000" + "01" + "01",
+	for _, v := range []struct {
+		component, value string
+		want             int
+	}{
+		{"enchantments", "01218002", refused},
+		{"written_book_content", "00000000040000", refused},
+		{"use_remainder", "00010000", refused},
+		{"can_break", "01000000" + "00" + "01" + "0100" + "0a00", dropped},
+		{"damage", "", refused},
+		{"food", "05" + "7fc00000" + "00", dropped},
+		{"use_cooldown", "7f800000" + "00", refused},
+		{"attribute_modifiers", "01" + "00" + "03613a62" + "7ff8000000000000" + "000000", dropped},
+		{"rarity", "0000", kept},
+		{"item_model", "0141", refused},
+		{"profile", "00010120000000000000", refused},
+		{"lore", "0100", refused},
+		{"enchantable", "00", refused},
+		{"damage_resistant", "00" + "03613a62", refused},
+		{"bundle_contents", "01" + "01010101" + "0305" + "03", kept},
+		{"tool", "0100" + "03613a62" + "0000" + "3f800000" + "01" + "01", refused},
 	} {
-		if slot := creative(t, c, component, unhex(t, value)); slot.Item.Patch != nil {
-			t.Errorf("%s %s was kept: %+v", component, value, slot.Item.Patch.Set)
+		if _, got := outcome(t, c, v.component, unhex(t, v.value)); got != v.want {
+			t.Errorf("%s %s: outcome %d, want %d", v.component, v.value, got, v.want)
 		}
 	}
 	deep := []byte{}
@@ -401,6 +417,20 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 	if err != nil || m != (in.Message)(in.CreativeSlot{Slot: 36}) {
 		t.Errorf("air became %+v, %v", m, err)
 	}
+}
+
+func outcome(tb testing.TB, c *Codec, component string, value []byte) (in.CreativeSlot, int) {
+	tb.Helper()
+	slot, err := take(tb, c, component, value)
+	switch {
+	case err != nil:
+		return slot, refused
+	case slot.Item.Count != 1:
+		tb.Errorf("%s %x: the item is gone", component, value)
+	case slot.Item.Patch == nil:
+		return slot, dropped
+	}
+	return slot, kept
 }
 
 // TestGoldenComponentsFromClients makes sure that the checks refuse nothing a real client sends, apart from predicates.

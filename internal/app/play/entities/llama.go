@@ -79,7 +79,7 @@ func llamaKind(flees goal, wolves *[]registry.ID) *species {
 	k.hunts, k.heels = []goal{llamaStrikesBack(1), llamaHuntsWolves(2, wolves)}, llamaHeels
 	k.nature, k.act = func() nature { return &Llama{} }, llamaLives
 	k.born, k.begets, k.bears, k.pairs = llamaBorn, llamaBegets, llamaBears, llamaPairs
-	k.uses = steedUses(steedWays{meals: llamaMeals[:], wild: true, stays: llamaStays})
+	k.uses = steedUses(steedWays{meals: llamaMeals[:], among: "minecraft:llama_food", wild: true, stays: llamaStays})
 	k.sound, k.spawns = mountSound("llama", "", horseLoud), onBlocks("minecraft:animals_spawnable_on")
 	k.fussy, k.stiff = true, true
 	return k

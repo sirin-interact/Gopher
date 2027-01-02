@@ -256,6 +256,9 @@ func (s *Entities) HearMusic(l *tick.Level, at geom.BlockPos) {
 // HearNote tells the allays around a note block that it has just played. One to which a note is on its way hears no other, but of those that
 // play in one tick it hears the nearest.
 func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
+	if !s.data.Tagged(gameEvents, "minecraft:allay_can_listen", s.data.ID(gameEvents, "minecraft:note_block_play")) {
+		return
+	}
 	r, from := s.rooms[l.Index], middle(at)
 	from.Y += 0.5
 	spot := Spot{l.Dim.Key, at}

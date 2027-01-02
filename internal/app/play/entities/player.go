@@ -500,7 +500,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		return
 	}
 	if p.Dead() {
-		s.rot(e, &p.Living)
+		if s.StopUsing(p); p.Dead() {
+			s.rot(e, &p.Living)
+		}
 	} else {
 		p.wear(s)
 		s.enchant(r, e, &p.Living)
