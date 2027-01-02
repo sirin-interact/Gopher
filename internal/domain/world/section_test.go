@@ -297,6 +297,32 @@ func BenchmarkFill(b *testing.B) {
 	}
 }
 
+// BenchmarkColumnFill is BenchmarkFill for a chunk, which also finds out where random ticks have something to do.
+func BenchmarkColumnFill(b *testing.B) {
+	for _, kind := range []struct {
+		name string
+		at   func(layer, i int) uint16
+	}{
+		{"stone", func(int, int) uint16 { return stone }},
+		{"field", func(layer, _ int) uint16 { return []uint16{stone, crop, air}[min(layer/8, 1)+min(layer/9, 1)] }},
+		{"leaves", func(_, i int) uint16 { return []uint16{air, air, leaves}[i%3] }},
+	} {
+		b.Run(kind.name, func(b *testing.B) {
+			w, slots := testWorld(b, 24)
+			c := w.Dim.NewColumn(geom.ChunkPos{})
+			var cells [Volume]uint16
+			for i := range cells {
+				cells[i] = kind.at(i>>8, i)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				must(b, c.Fill(3, &cells))
+				slots.Reclaim()
+			}
+		})
+	}
+}
+
 // BenchmarkSetBiome gives the cells of a column one of two biomes after the other, as plugins do that paint land.
 func BenchmarkSetBiome(b *testing.B) {
 	w, _ := testWorld(b, 24)

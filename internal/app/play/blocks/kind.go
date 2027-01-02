@@ -38,6 +38,8 @@ type behavior struct {
 	fieldRead query // neighbourhood read made by a random tick
 	// idle tells that a random tick changes nothing. Workers call it while the world does not change.
 	idle func(l *level, p pos, s state) bool
+	// scout is random for workers: it adds only what n, a number drawn by lot, lets the block do.
+	scout func(l *level, p pos, s state, n uint64, list []pick) []pick
 
 	use       func(l *level, p pos, s state, c *Click) result
 	useWith   func(l *level, p pos, s state, c *Click) result // with the item in the hand
