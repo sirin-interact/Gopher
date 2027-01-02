@@ -788,13 +788,10 @@ func TestSmallHooks(t *testing.T) {
 		}
 		return usually
 	}
-	k.light = true
 	k.mild = func(m *Mob) bool { return m.Fire > 0 }
 	b.teach("rabbit", k)
 	e, m := b.put("rabbit", 2.5, 64, 0.5)
 	b.SetGrowth(e, -childhood)
-	snow, _ := walksOn(e)
-	equal(t, "light", snow, true)
 	equal(t, "harmless", m.harmless(), false)
 	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 100)
 	b.pass(25)

@@ -59,7 +59,7 @@ func newSilverfish(homes *silverfishHomes) *species {
 	k.goals = []goal{
 		staysAfloat(1), silverfishWakes(3), fights(4, 1, nil), silverfishHides(5),
 	}
-	k.light, k.unmoved = true, true
+	k.unmoved = true
 	k.nature = func() nature { return &Silverfish{homes: homes} }
 	k.wounded = silverfishHurts
 	k.spawns = func(w *worker, d dice, at geom.BlockPos) bool {

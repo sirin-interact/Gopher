@@ -25,6 +25,10 @@ type touch struct {
 	lid  bool // a trapdoor, which goes on where a ladder ends
 	airy bool // one can climb it, but also glide through it
 
+	climbs bool // it holds who stands in it
+	stops  bool // it ends the fall of who rushes through
+	always bool // it does so at any speed, as on Paper since 26.4
+
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
 
@@ -55,7 +59,12 @@ var (
 )
 
 func (s *Entities) readTouches() {
-	s.touches = make([]touch, len(s.data.Blocks))
+	s.touches, s.chokes = make([]touch, len(s.data.Blocks)), make([]bool, len(s.data.States))
+	chokes := s.data.Knows(blocks, "minecraft:causes_suffocation")
+	for i := range s.data.States {
+		info := &s.data.States[i]
+		s.chokes[i] = info.Flags&registry.Suffocates != 0 && (!chokes || s.data.Tagged(blocks, "minecraft:causes_suffocation", info.Block))
+	}
 	for i := range s.touches {
 		b := &s.data.Blocks[i]
 		t := touch{only: -1}
@@ -91,10 +100,12 @@ func (s *Entities) readTouches() {
 		case "TripWireBlock":
 			t.kind, t.only = twine, b.Property("powered")
 		default:
-			if s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)) {
+			if t.climbs = s.data.Tagged(blocks, "minecraft:climbable", registry.ID(i)); t.climbs {
 				t.kind, t.airy = hold, s.data.Tagged(blocks, "minecraft:can_glide_through", registry.ID(i))
 			}
 		}
+		t.stops = s.data.Tagged(blocks, "minecraft:fall_damage_resetting", registry.ID(i))
+		t.always = s.data.Version.Protocol >= protocol26_4
 		t.lid = b.Class == "TrapDoorBlock" || b.Class == "WeatheringCopperTrapDoorBlock"
 		s.touches[i] = t
 	}
@@ -234,6 +245,15 @@ func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
 	return w
 }
 
+// rushes reports whether the way is at least a block long.
+func (w *way) rushes() bool { return between(w.from, w.to) >= 1 }
+
+// passes reports whether the feet go through a block.
+func (w *way) passes(p geom.BlockPos) bool {
+	from, to := blockAt(w.from), blockAt(w.to)
+	return p.Y >= min(from.Y, to.Y) && p.Y <= max(from.Y, to.Y) && (p.X == to.X && p.Z == to.Z || p.X == from.X && p.Z == from.Z)
+}
+
 // Crossed yields every block that something is in on its way to a place, that place included.
 func Crossed(size entity.Size, from, to geom.Vec3) iter.Seq[geom.BlockPos] {
 	return func(yield func(geom.BlockPos) bool) {
@@ -286,6 +306,9 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.noticed, f.sinks, f.portal = true, true, p.Y
 	}
 	f.noticed = f.noticed || t.inside && !t.flat
+	if t.stops && (t.always || w.rushes()) && w.passes(p) {
+		f.caught = true
+	}
 	switch t.kind {
 	case web:
 		f.grip, f.caught, f.held = webGrip, true, true

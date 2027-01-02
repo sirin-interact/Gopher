@@ -182,6 +182,7 @@ type Entities struct {
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items
 	touches   []touch      // by block
+	chokes    []bool       // by state: eyes in it suffocate
 	kinds     []*species   // by entity type, nil for those that only stand there
 	herds     []Herd       // by entity type
 	flights   []*flight    // by entity type, nil for those that do not fly
@@ -196,6 +197,7 @@ type Entities struct {
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
+	snowfeet  []bool                   // powder snow carries them, by entity type
 	lawn      []bool                   // grass, by block
 	pasture   []bool                   // and mycelium
 	fodder    []bool                   // what sheep eat, by block
