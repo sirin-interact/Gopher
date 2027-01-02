@@ -18,11 +18,20 @@ const playersPerItem = 32
 type leftovers uint8
 
 const (
-	mustEat    leftovers = 1 << iota // digest
+	mustEat    leftovers = 1 << iota // fares
 	mustSway                         // sways
 	mustTell                         // news
 	everything leftovers = 0xFF
 )
+
+// whirling is where others may feel the spin of a player in this tick.
+type whirling struct {
+	p   *Player
+	r   *room
+	box geom.AABB
+}
+
+const spinFelt = 8.0 // blocks around a spin in which the blow of any weapon does something
 
 func (turns) Name() string { return "players" }
 
@@ -35,6 +44,15 @@ func (x turns) Items(t *tick.Tick) int {
 			r.feasts = r.heals && s.env.Rules.Difficulty(r.Level) == peaceful
 			r.ents.Ready()
 		}
+	}
+	s.whirling = slices.DeleteFunc(s.whirling, func(w whirling) bool { return w.p.spin.left <= 0 || w.p.left })
+	for i := range s.whirling {
+		w := &s.whirling[i]
+		if w.r = s.roomOf(w.p.Entity); w.p.Dead() {
+			w.r = nil
+		}
+		back := geom.Vec3{X: -w.p.went.X, Y: -w.p.went.Y, Z: -w.p.went.Z}
+		w.box = entity.Grow(sweptBox(w.p.Body.Box(), back), spinFelt, spinFelt, spinFelt)
 	}
 	n := s.shareTurns()
 	s.left = append(s.left[:0], make([]leftovers, len(s.turn))...)
@@ -78,15 +96,18 @@ func (x turns) Run(*tick.Tick) {
 
 // complete does what a worker has left over, in the order of tickPlayer.
 func (s *Entities) complete(p *Player, left leftovers) {
-	if left == everything {
-		s.tickPlayer(s.roomOf(p.Entity), p)
+	r := s.roomOf(p.Entity)
+	switch {
+	case left == everything:
+		s.tickPlayer(r, p)
 		return
-	}
-	if left&mustEat != 0 {
-		s.digest(s.roomOf(p.Entity), p)
-	}
-	if left&mustSway != 0 && alive(p.Entity) {
-		s.sways(s.roomOf(p.Entity), p)
+	case p.Dead(): // since the worker has looked
+	case left&mustEat != 0:
+		s.fares(p, p.Mode == Spectator)
+	case left&mustSway != 0:
+		if s.sways(r, p); s.hears&Clashes != 0 && alive(p.Entity) { // whoever was asked may have put it among others
+			s.cramp(s.roomOf(p.Entity), p)
+		}
 	}
 	s.news(p)
 }
@@ -109,7 +130,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) (left leftovers) 
 	if slices.ContainsFunc(p.pauses, func(x pause) bool { return x.until <= now }) {
 		return everything
 	}
-	if p.combat.ends(now) || p.lent || p.lending {
+	if p.combat.ends(now) || p.lent || p.lending || slices.ContainsFunc(s.whirling, func(w whirling) bool { return w.r == r && entity.Overlap(w.box, e.Body.Box()) }) {
 		return everything
 	}
 	sneaks := e.Flag(k.flags, flagSneaking)
@@ -138,8 +159,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) (left leftovers) 
 	}
 	if wait != 0 && digested >= wait || tired && food.Saturation <= 1 || r.feasts && now%peacefulFeed == 0 {
 		left |= mustEat
-	}
-	if next, alone := s.swaysAlone(sp, r, p); alone {
+	} else if next, alone := s.swaysAlone(sp, r, p); alone {
 		p.sway = next
 	} else {
 		left |= mustSway

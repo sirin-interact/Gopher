@@ -268,6 +268,7 @@ type Entities struct {
 	turn     []*Player                   // buffer
 	quiet    []bool                      // by turn, the players to whom nothing happens
 	left     []leftovers                 // by turn, what workers leave over
+	whirling []whirling                  // who spins with a trident
 	perched  [len(shoulders)]entity.Slot // what clients know of their shoulders
 	vehicles []*entity.Entity            // in the order in which plugins hear of them
 	near     []*entity.Entity            // buffer

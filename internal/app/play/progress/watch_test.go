@@ -2,6 +2,7 @@ package progress
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -239,6 +241,77 @@ func TestIdleLooksAtPlaces(t *testing.T) {
 			s.expect(p, about)
 		}
 	}
+}
+
+// Whatever happens to somebody, a turn that a worker has taken is one in which there was nothing to do. The scene compares each of them.
+func TestPackIdleAtRandom(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		r, works := rand.New(rand.NewPCG(1, 1)), map[registry.ID]Effect{}
+		s := sceneOf(t, d, func(e *Env) {
+			e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
+			e.Ailing = func(*entities.Player) int { return len(works) }
+		})
+		here := land{s.blocks, s.level.Dim.NewColumn(geom.ChunkPos{})}
+		starts, references := nbt.NewCompound(), nbt.NewCompound()
+		for i, name := range []string{"minecraft:fortress", "minecraft:end_city", "minecraft:stronghold", "minecraft:trial_chambers"} {
+			piece := nbt.NewCompound().Put("id", "minecraft:jigsaw").Put("BB", []int32{int32(4 * i), 60, 0, int32(4*i + 1), 70, 5})
+			starts.Put(name, nbt.NewCompound().Put("id", name).Put("Children", nbt.NewList(nbt.CompoundKind, piece)))
+			references.Put(name, []int64{0})
+		}
+		here.column.Extra = nbt.NewCompound().Put("structures", nbt.NewCompound().Put("starts", starts).Put("References", references))
+		s.level.Blocks = here
+		depths := &tick.Level{Index: 1, Dim: &world.Dimension{Key: "minecraft:the_nether", Sections: 16}, Blocks: here}
+		s.beings.AddLevel(depths)
+		p, at, dead := s.join("Alice", nil), s.level, 0
+		for range 5000 {
+			for id, x := range works {
+				if x.Ticks == 1 {
+					delete(works, id)
+				} else if x.Ticks > 0 {
+					x.Ticks--
+					works[id] = x
+				}
+			}
+			switch r.IntN(40) {
+			case 0:
+				here.become(registry.ID(r.IntN(len(d.Reg["minecraft:worldgen/biome"].Keys))))
+			case 1, 2, 3:
+				s.move(p, at, r.Float64()*16, 60+float64(r.IntN(8)), r.Float64()*8)
+			case 4:
+				at = either(r.IntN(4) == 0, depths, s.level)
+				s.move(p, at, 3, 64, 3)
+			case 5:
+				works[registry.ID(r.IntN(len(d.Reg[effectTypes].Keys)))] = Effect{Ticks: []int32{-1, 5, 50, 650, 1300}[r.IntN(5)], Amplifier: r.Int32N(2)}
+			case 6:
+				clear(works)
+			case 7:
+				p.Gear[entities.Feet] = s.stack([]string{"leather_boots", "golden_boots", "stone"}[r.IntN(3)], 1)
+			case 8:
+				p.inv.Set(r.IntN(inventory.PlayerSize), s.stack("stone", 1))
+			case 9:
+				s.beings.SetHealth(p.Entity, 0)
+			case 10, 11:
+				s.beings.SetHealth(p.Entity, 20)
+			case 12:
+				p.Fallen = float64(r.IntN(3))
+			case 13:
+				s.blocks.Put(r.Int32N(16), 60+r.Int32N(8), r.Int32N(8), []string{"water", "stone", "air", "powder_snow"}[r.IntN(4)])
+			case 14:
+				p.Body.OnGround = !p.Body.OnGround
+			case 15:
+				st := s.players[p.ID]
+				st.watch.givers, st.watch.cleared = append(st.watch.givers, nil), r.IntN(2) == 0
+			case 16:
+				s.noticed(p)
+			}
+			if s.turns(1, p); p.Dead() {
+				dead++
+			}
+		}
+		if s.idle < 3000 || s.idle > 4900 || dead < 500 {
+			t.Errorf("%d of 5000 turns were idle, in %d it was dead", s.idle, dead)
+		}
+	})
 }
 
 func (s *scene) savedEntrance(p *person) []any {

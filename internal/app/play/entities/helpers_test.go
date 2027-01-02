@@ -241,14 +241,15 @@ func noWait() tick.Clock {
 
 // lab is a flat test world with everything in reach.
 type lab struct {
-	workless bool // no worker helps with the turns of players
 	*Entities
-	t        testing.TB
-	data     *registry.Data
-	blocks   *entitytest.Blocks
-	level    *tick.Level
-	rules    *testRules
-	audience *testAudience
+	turning    func(*tick.Tick) // the turns of players, tickPlayers for nil
+	frozenTime bool             // entities rest, players do not
+	t          testing.TB
+	data       *registry.Data
+	blocks     *entitytest.Blocks
+	level      *tick.Level
+	rules      *testRules
+	audience   *testAudience
 }
 
 // lawnArena is the memory of all flat worlds, which need next to none.
@@ -330,7 +331,7 @@ func (b *lab) computeApart(k tick.RegionKey, chunks []geom.ChunkPos) []tick.Inte
 // pass runs what one tick does with entities, the way the engine orders it.
 func (b *lab) pass(n int) {
 	b.t.Helper()
-	tk := &tick.Tick{}
+	tk := &tick.Tick{Still: b.frozenTime}
 	type job struct {
 		level   *tick.Level
 		intents []tick.Intent
@@ -369,8 +370,8 @@ func (b *lab) pass(n int) {
 				b.commit(tk, j.level, &j.intents[i])
 			}
 		}
-		if b.workless {
-			b.turnAlone(tk)
+		if b.turning != nil {
+			b.turning(tk)
 		} else {
 			b.tickPlayers(tk)
 		}
