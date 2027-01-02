@@ -61,10 +61,12 @@ public final class StandIns {
         return world.getEnvironment() != World.Environment.NORMAL && Files.isDirectory(below) ? below : folder;
     }
 
-    /** Since 26.1 it is not in the folder of a world any more. */
+    /** Since 26.1 it is not in the folder of a world any more. It is there before the first player has come, as plugins list what is in it. */
     public static File folder(Object storage) {
         String below = Values.current().protocol() < PLAYERS_APART ? "playerdata" : "players/data";
-        return ((LiveServer) Bukkit.getServer()).getLevelDirectory().resolve(below).toFile();
+        File folder = ((LiveServer) Bukkit.getServer()).getLevelDirectory().resolve(below).toFile();
+        folder.mkdirs();
+        return folder;
     }
 
     private static Compound file(UUID id) {

@@ -38,6 +38,8 @@ import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
@@ -292,6 +294,7 @@ final class PlayerChecks {
         String folder = gopher.nms.StandIns.folder(null).toPath().toString().replace('\\', '/');
         String want = Values.current().protocol() < 775 ? "/playerdata" : "/players/data";
         holds(folder.endsWith(want) && !folder.contains("dimensions"), folder);
+        holds(Files.isDirectory(Path.of(folder)), folder + " is there");
     }
 
     /** The core knows whoever sends a command from outside by a number below that of the console. */
