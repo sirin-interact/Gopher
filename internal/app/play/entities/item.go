@@ -344,11 +344,11 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		return
 	}
 	// Take a bounded snapshot before calling listeners, which may change the index.
-	// Others skips players and keeps the same order as InBox.
+	// OthersWithin skips players and keeps the same order as InBox.
 	var candidates [mostCompared]*entity.Entity
 	near := candidates[:0]
 	r := s.rooms[l.Index]
-	r.ents.Others(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
+	r.ents.OthersWithin(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(s) {
 			near = append(near, o)
 		}

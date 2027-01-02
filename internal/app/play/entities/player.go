@@ -654,7 +654,7 @@ func gathers(e *entity.Entity) bool {
 // gather lets a player take the items and one of the orbs it touches.
 func (s *Entities) gather(r *room, p *Player) {
 	s.near = s.near[:0]
-	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
+	r.ents.OthersWithin(r.grasp(p), func(e *entity.Entity) bool {
 		if gathers(e) {
 			s.near = append(s.near, e)
 		}
