@@ -45,13 +45,13 @@ func testSurveyor(t *testing.T, k *kit) {
 	surveys("Lids", 8, -60, 10, "lid=false false 1", "lid again=true false")
 	alice.must("close the chest", alice.CloseWindow())
 
-	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "command minecart= 0 fine 3", "no output= 3")
+	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "another command=say hi 0", "command minecart= 0 fine 3", "no output= 0 say hi Ann")
 	r.command("data get block 10 -60 8 SuccessCount")
 	r.says("has the following block data: 7")
 	r.command("data get block 10 -60 8 LastOutput")
 	r.says(`has the following block data: "well"`)
 
-	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE WEST back pushed STICKY_PISTON WEST back head")
+	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE EAST back pushed STICKY_PISTON EAST back head")
 	r.command("stop")
 	r.wantEnd(exitOK)
 }

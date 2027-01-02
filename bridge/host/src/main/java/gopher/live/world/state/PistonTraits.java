@@ -17,9 +17,8 @@ public final class PistonTraits {
                 : BlockForms.of(BlockForms.stateOf(BlockForms.saved(saved)));
     }
 
-    /** What is kept is the face of the piston. It pulls the other way. */
+    /** The face of the piston, also when it pulls. */
     public static BlockFace getDirection(HostBlockState self) {
-        BlockFace face = Places.face(self.integer("facing", 0));
-        return self.flag("extending", false) ? face : face.getOppositeFace();
+        return Places.face(self.integer("facing", 0));
     }
 }
