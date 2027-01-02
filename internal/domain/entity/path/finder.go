@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -16,6 +17,7 @@ type Walker struct {
 	Swims         bool // stays at the surface of water
 	Free          bool // needs no ground
 	Slants        bool // goes up and down while it goes to a side, when it is free
+	Brushes       bool // stays as far above plants as above the ground
 	Dives         bool // rather goes up or down than to a side when both are as good, only with Free
 	Surfaces      bool // also gets into the air right above water
 	Rails         bool // stands on rails, and does not mind others then
@@ -200,7 +202,9 @@ func (f *Finder) judge(p geom.BlockPos) (Kind, float32) {
 			for dy := range f.who.Height {
 				k := f.stand(geom.BlockPos{X: p.X + dx, Y: p.Y + dy, Z: p.Z + dz}, dy == 0)
 				c := costs[k]
-				if k == Open && c < 0 && f.who.Surfaces && f.kindAt(up(p, -1)) == Water {
+				if k == Open && dy == 0 && f.who.Brushes && f.grows(up(p, -1)) {
+					k, c = Walkable, costs[Walkable]
+				} else if k == Open && c < 0 && f.who.Surfaces && f.kindAt(up(p, -1)) == Water {
 					c = surfacing
 				} else if k == Rail && f.who.Rails {
 					c = 0
@@ -215,6 +219,12 @@ func (f *Finder) judge(p geom.BlockPos) (Kind, float32) {
 		}
 	}
 	return kind, worst
+}
+
+// grows reports whether a plant or the like is in a block, through which everybody walks.
+func (f *Finder) grows(p geom.BlockPos) bool {
+	s, ok := f.Blocks.Get(p)
+	return ok && f.terrain.kinds[s] == Open && f.terrain.data.States[s].Flags&registry.Air == 0
 }
 
 // stand is kindAt with a look at what is below and, for feet, around.
