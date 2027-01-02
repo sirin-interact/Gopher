@@ -214,6 +214,7 @@ func (l *Living) succeeds(was *Living) {
 	l.keepsFall, l.felt = was.keepsFall, was.felt
 	l.handles = was.handles
 	l.passOn(&was.Attributes)
+	l.goOn(was)
 }
 
 // resumes is succeeds for what only mobs have. Their nature stays, as windows, goals and others hold on to it.

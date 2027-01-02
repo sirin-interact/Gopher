@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 8
+	Version = 9
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -21,8 +21,10 @@ const (
 	OffSession  = 0x20
 	OffSpin     = 0x28 // u32 nanoseconds, how long the host may spin
 
-	OffTable    = 0x40
-	TableStride = 0x20
+	OffPacketLanes = 0x2c  // u32, number of packet channels the host will open
+	OffPacketEpoch = 0x30  // u64, changes before a plugin edits its global subscriptions
+	OffTable       = 0x500 // behind the event bitmap
+	TableStride    = 0x20
 	// Offsets inside one entry of the channel table. "Down" is core to host.
 	TableControl  = 0x00
 	TableDownLog2 = 0x04 // u8
@@ -44,6 +46,7 @@ const (
 	ThreadStride = 0x40
 	ThreadGiven  = 0x00 // u32
 	ThreadDone   = 0x04 // u32
+	ThreadTasks  = 0x08 // u32, external work queued for this packet worker
 
 	OffWanted  = 0x400
 	WantedBits = 2048
@@ -54,11 +57,12 @@ const (
 	OffControls   = 0x1000
 	ControlStride = 0x200
 	CtlTail       = 0x000
+	CtlIssued     = 0x008 // packet lane: whole messages accepted, including backlog
 	CtlHead       = 0x080
 	CtlConsumer   = 0x100 // consumer waiting
 	CtlProducer   = 0x180 // producer waiting
 
-	OffSections  = 0x2000
+	OffSections  = 0x4000
 	Sections     = 4096
 	SectionMix   = 0x9e3779b1
 	SectionShift = 20
@@ -71,7 +75,10 @@ const (
 
 	OffInputs     = OffInventories + PlayerSlots*8
 	OffAttributes = OffInputs + PlayerSlots*8
-	OffData       = OffAttributes + PlayerSlots*8
+	OffPipelines  = OffAttributes + PlayerSlots*8
+	OffData       = OffPipelines + PlayerSlots*8
+
+	PacketIDs = 256 // PLAY packet IDs per direction, others always go to the host
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -88,36 +95,55 @@ const (
 const (
 	MainChannel = iota
 	AsyncChannel
-	PacketChannel // the host opens its door only for plugins that look at packets, until then its memory is never touched
-	Channels
+	PacketChannel // first of up to Threads packet lanes, opened only when needed
+	Channels      = PacketChannel + Threads
 )
 
-var capacities = [Channels][2]int{{20, 20}, {20, 22}, {22, 22}} // log2 of bytes, down and up
+const packetLog2 = 20
 
-// Size is the number of bytes of a region.
-const Size = OffData + 1<<20 + 1<<20 + 1<<20 + 1<<22 + 1<<22 + 1<<22
+var capacities = func() (c [Channels][2]int) {
+	c[MainChannel], c[AsyncChannel] = [2]int{20, 20}, [2]int{20, 22}
+	for i := PacketChannel; i < Channels; i++ {
+		c[i] = [2]int{packetLog2, packetLog2}
+	}
+	return c
+}()
+
+const (
+	OffPackets = OffData + 3<<20 + 1<<22 // the rings of the packet lanes, one lane behind the other
+	LaneSize   = 2 << packetLog2
+
+	// Size is the number of bytes of a region. Unused lanes never touch their pages.
+	Size = OffPackets + Threads*LaneSize
+)
+
+// PacketLane maps the entire lifetime of a connection to one worker.
+func PacketLane(connection uint32, lanes int) int { return int(connection % uint32(lanes)) }
 
 // PacketAnswer flags.
 const (
 	AnswerDivert = 1 << iota
 	AnswerChunks
+	AnswerFrames
 )
 
 // Methods of the records in the packet channel. They are one-way, and use the connection number as ID except for PacketDefine.
 const (
-	PacketOpen    = 1 + iota // down: somebody connects, payload: his address
-	PacketAnswer             // up: u8, bit 0 diverts, bit 1 supports chunk references
-	PacketIn                 // from the client: down before the plugins, up after them
-	PacketOut                // to the client: down before the plugins, up after them
-	PacketInject             // up: from a plugin that has not seen what the server sent before, so it goes behind that
-	PacketMark               // comes back when everything before it has passed
-	PacketDivert             // up: from now on plugins want to see this connection
-	PacketPlaying            // down: the login is over, payload: uuid of the player
-	PacketClose              // either side ends the connection. Up: the handlers of the plugins are gone
-	PacketAdmit              // up: a plugin vouches for a player, payload: his profile and address. The packet with his name comes next
-	PacketDefine             // down: ID = length << 8 | slot, payload = one unframed chunk
-	PacketChunk              // down: u32 definition ID, u64 grant, immediately followed on this connection by a mark
-	PacketEcho               // up: u64 grant, one unchanged output before the mark
+	PacketOpen     = 1 + iota // down: somebody connects, payload: his address
+	PacketAnswer              // up: u8, Answer flags
+	PacketIn                  // from the client: down before the plugins, up after them
+	PacketOut                 // to the client: down before the plugins, up after them
+	PacketInject              // up: from a plugin that has not seen what the server sent before, so it goes behind that
+	PacketMark                // comes back when everything before it has passed
+	PacketDivert              // up: from now on plugins want to see this connection
+	PacketPlaying             // down: the login is over, payload: uuid of the player
+	PacketClose               // either side ends the connection. Up: the handlers of the plugins are gone
+	PacketAdmit               // up: a plugin vouches for a player, payload: his profile and address. The packet with his name comes next
+	PacketDefine              // down: ID = length << 8 | slot, payload = one unframed chunk
+	PacketChunk               // down: u32 definition ID, u64 grant, immediately followed on this connection by a mark
+	PacketEcho                // up: u64 grant, one unchanged output before the mark
+	PacketFrame               // down: compressed frame offered as a plain packet, ticket by order
+	PacketInterest            // up: the PLAY packets needed by the handlers of a connection
 )
 
 var errAlign = errors.New("ring: memory is not aligned")
@@ -167,6 +193,7 @@ func (r *Region) end(channel int, up bool) end {
 	}
 	return end{
 		tail:     at[atomic.Uint64](r, control+CtlTail),
+		issued:   at[atomic.Uint64](r, control+CtlIssued),
 		head:     at[atomic.Uint64](r, control+CtlHead),
 		consumer: at[atomic.Uint32](r, control+CtlConsumer),
 		producer: at[atomic.Uint32](r, control+CtlProducer),
@@ -178,6 +205,29 @@ func (r *Region) end(channel int, up bool) end {
 // Down returns the ends of the ring that carries records from the core to the host, Up those of the other one.
 func (r *Region) Down(channel int) (*Producer, *Consumer) { return r.end(channel, false).split() }
 func (r *Region) Up(channel int) (*Producer, *Consumer)   { return r.end(channel, true).split() }
+
+// PacketLanes is published before the first packet doorbell connects.
+func (r *Region) PacketLanes() int { return int(at[atomic.Uint32](r, OffPacketLanes).Load()) }
+
+// Subscribed rejects stale interest records, even if the worker is behind.
+// A slot collision can only disable a fast path, never enable one.
+func (r *Region) Subscribed(connection uint32, epoch, pipeline uint64) bool {
+	return at[atomic.Uint64](r, OffPacketEpoch).Load() == epoch &&
+		at[atomic.Uint64](r, OffPipelines+uintptr(connection%PlayerSlots)*8).Load() == pipeline
+}
+
+// PacketTasks reports whether external tasks wait for their turn on the worker.
+func (r *Region) PacketTasks(lane int) bool {
+	return at[atomic.Uint32](r, OffThreads+uintptr(lane)*ThreadStride+ThreadTasks).Load() != 0
+}
+
+// PacketBusy covers both an external task waiting for its turn on the
+// worker and its replies that have not reached the core yet.
+func (r *Region) PacketBusy(lane int) bool {
+	off := uintptr(OffControls + (2*(PacketChannel+lane)+1)*ControlStride)
+	return r.PacketTasks(lane) ||
+		at[atomic.Uint64](r, off+CtlHead).Load() != at[atomic.Uint64](r, off+CtlTail).Load()
+}
 
 // Wanted reports whether the host has a handler for an event.
 func (r *Region) Wanted(kind uint16) bool {

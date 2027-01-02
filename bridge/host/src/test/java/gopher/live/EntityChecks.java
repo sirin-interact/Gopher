@@ -1003,12 +1003,16 @@ final class EntityChecks {
         bee.setTimeSinceSting(30);
         same(30, bee.getTimeSinceSting());
         fails(IllegalArgumentException.class, () -> bee.setTimeSinceSting(-1));
+        same(TriState.NOT_SET, bee.getRollingOverride());
+        bee.setRollingOverride(TriState.TRUE);
+        same(TriState.TRUE, bee.getRollingOverride());
         Allay allay = world().spawn(place(), Allay.class);
         same(null, allay.getJukebox());
         ((HostEntity) allay).field("jukebox", new int[] {1, 65, 2});
         same(new Location(world(), 1, 65, 2), allay.getJukebox());
         Vindicator raider = world().spawn(place(), Vindicator.class);
         raider.setTicksOutsideRaid(12);
+        same(List.of(0, 20), List.of(raider.getMaxFireTicks(), LiveChecks.player("Alice").getMaxFireTicks()));
         same(12, raider.getTicksOutsideRaid());
 
         Guardian guardian = world().spawn(place(), Guardian.class);

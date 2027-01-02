@@ -20,11 +20,6 @@ const (
 	cookingFinish
 )
 
-const (
-	portalByFire = iota
-	portalPaired
-)
-
 func (l Events) Wearing(p blocks.Player, off bool, usual, points int32) int32 {
 	if !l.Bus.Wants(event.KindItemWear) {
 		return points
@@ -107,14 +102,11 @@ func (l Events) Potting(p blocks.Player, at blocks.Place, plant item.Stack, in b
 	return !e.Cancelled
 }
 
-func (l Events) Opening(w *tick.Level, by *entity.Entity, paired bool, changes *[]blocks.Change) bool {
+func (l Events) Opening(w *tick.Level, by *entity.Entity, what blocks.Doorway, changes *[]blocks.Change) bool {
 	if !l.Bus.Wants(event.KindPortalCreate) {
 		return true
 	}
-	e := event.PortalCreate{W: int32(w.Index), By: idOf(by), Reason: portalByFire, Blocks: toSets(*changes)}
-	if paired {
-		e.Reason = portalPaired
-	}
+	e := event.PortalCreate{W: int32(w.Index), By: idOf(by), Reason: uint8(what), Blocks: toSets(*changes)}
 	before := slices.Clone(e.Blocks)
 	l.Bus.Fire(&e)
 	if !slices.Equal(before, e.Blocks) {

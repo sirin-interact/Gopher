@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.gen.Layout;
 import gopher.link.TestRegion;
+import io.netty.buffer.ByteBuf;
 import io.netty.util.concurrent.EventExecutor;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -38,7 +39,8 @@ class PacketCrewTest {
         Desk(int count) throws Exception {
             wire = TestRegion.wire();
             reader = new PacketLoop(wire.port, this, Logger.getAnonymousLogger());
-            crew = new PacketCrew(count, reader, Logger.getAnonymousLogger());
+            PacketLoop[] readers = Collections.nCopies(count, reader).toArray(PacketLoop[]::new);
+            crew = new PacketCrew(readers, Logger.getAnonymousLogger());
             for (EventExecutor thread : crew) {
                 threads.add((PacketWorker) thread);
             }
@@ -64,12 +66,187 @@ class PacketCrewTest {
             return Thread.currentThread() == server;
         }
 
+        void close() throws Exception {
+            crew.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            reader.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            wire.close();
+        }
+
         void until(BooleanSupplier reached) throws InterruptedException {
             long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS);
             while (!reached.getAsBoolean() && System.nanoTime() < end) {
                 Thread.sleep(1);
             }
             assertTrue(reached.getAsBoolean(), () -> "done: " + done);
+        }
+    }
+
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void everyReaderHasItsOwnWorkerAndPreservesUnsignedConnectionOrder() throws Exception {
+        var region = TestRegion.create();
+        var logger = Logger.getAnonymousLogger();
+        var readers = new PacketLoop[Layout.THREADS];
+        var wires = new TestRegion.Wire[Layout.THREADS];
+        CountDownLatch stopped = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        CountDownLatch passed = new CountDownLatch((Layout.THREADS - 1) * 64);
+        class Lane implements PacketLoop.Sorter {
+            PacketWorker worker;
+            final List<Integer> outputs = new ArrayList<>();
+
+            @Override
+            public void record(int method, int id, ByteBuffer body, boolean more) {
+                int value = body.get() & 255;
+                worker.take(() -> {
+                    if (id == Integer.MIN_VALUE && value == 0) {
+                        stopped.countDown();
+                        await(resume);
+                    }
+                    outputs.add(value);
+                    if (worker.number() != 0) {
+                        passed.countDown();
+                    }
+                });
+            }
+
+            @Override
+            public void handOver() {
+                worker.handOver(() -> {});
+            }
+
+            @Override
+            public boolean settle() {
+                return false;
+            }
+        }
+        var lanes = new Lane[Layout.THREADS];
+        for (int i = 0; i < readers.length; i++) {
+            wires[i] = new TestRegion.Wire(region, i);
+            lanes[i] = new Lane();
+            readers[i] = new PacketLoop(wires[i].port, lanes[i], logger);
+        }
+        var crew = new PacketCrew(readers, logger);
+        try {
+            for (int i = 0; i < lanes.length; i++) {
+                lanes[i].worker = crew.worker(Integer.MIN_VALUE + i);
+                assertEquals(i, lanes[i].worker.number());
+                readers[i].open();
+            }
+            assertEquals(Layout.THREADS - 1, crew.worker(-1).number());
+            for (int n = 0; n < 64; n++) {
+                for (int i = 0; i < lanes.length; i++) {
+                    wires[i].send(Layout.PACKET_OUT, Integer.MIN_VALUE + i, n);
+                }
+            }
+            assertTrue(stopped.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            assertTrue(passed.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            assertFalse(crew.drain(10, TimeUnit.MILLISECONDS));
+            resume.countDown();
+            assertTrue(crew.drain(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            for (Lane lane : lanes) {
+                assertEquals(IntStream.range(0, 64).boxed().toList(), lane.outputs);
+            }
+        } finally {
+            resume.countDown();
+            crew.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            for (int i = 0; i < readers.length; i++) {
+                readers[i].shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+                wires[i].close();
+            }
+        }
+    }
+
+    private static PlayerChannel player(PacketWorker thread) throws Exception {
+        PlayerChannel channel = new PlayerChannel(null, null, null, new PlayerChannel.Wire() {
+            @Override
+            public void packet(ByteBuf packet) {}
+
+            @Override
+            public void closed() {}
+
+            @Override
+            public void gone() {}
+        });
+        thread.register(channel).sync();
+        return channel;
+    }
+
+    /** The packet of the place has to leave before the mark that came behind it. */
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aPlaceTakesOnlyWorkForItsOwnThread() throws Exception {
+        Desk desk = new Desk(2);
+        CountDownLatch busy = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        try {
+            PacketWorker own = desk.threads.getFirst();
+            PacketLine line = new PacketLine(player(own));
+            PacketLine.Place place = own.submit(line::reserve).get();
+            place.take(() -> desk.threads.getLast().execute(() -> {
+                busy.countDown();
+                await(resume);
+            }));
+            await(busy);
+            own.submit(() -> line.add(() -> desk.done.add("mark"))).get();
+            place.take(() -> own.execute(() -> line.add(() -> desk.done.add("packet"))));
+            place.pass();
+            own.submit(() -> {}).get();
+            assertEquals(List.of("packet", "mark"), desk.done);
+        } finally {
+            resume.countDown();
+            desk.close();
+        }
+    }
+
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void serverWorkWaitsForARecordStillInTheCoreBacklog() throws Exception {
+        Desk desk = new Desk(1);
+        try {
+            desk.wire.announce(); // accepted, but no bytes in the ring yet
+            var sent = new CountDownLatch(1);
+            desk.threads.getFirst().execute(() -> {
+                desk.done.add("injection");
+                sent.countDown();
+            });
+            assertFalse(sent.await(30, TimeUnit.MILLISECONDS));
+            desk.wire.publish(Layout.PACKET_OUT, 0, 1);
+            desk.wire.send(Layout.PACKET_MARK, 0, 2);
+            assertTrue(desk.crew.drain(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            assertEquals(List.of("0:1", "injection", "0:2"), desk.done);
+        } finally {
+            desk.crew.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            desk.reader.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            desk.wire.close();
+        }
+    }
+
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aHandlerCanDeferAnInjectionPastItsOwnMark() throws Exception {
+        Desk desk = new Desk(1);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        try {
+            var worker = desk.threads.getFirst();
+            desk.first.put(1, () -> worker.execute(() -> {
+                started.countDown();
+                await(resume);
+                desk.done.add("injection");
+            }));
+            desk.wire.send(Layout.PACKET_MARK, 0, 1);
+            assertTrue(started.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            assertEquals(0, desk.wire.waiting(0));
+            assertEquals(1, desk.wire.tasks(0));
+            resume.countDown();
+            desk.until(() -> desk.wire.tasks(0) == 0);
+            assertEquals(List.of("0:1", "injection"), desk.done);
+        } finally {
+            resume.countDown();
+            desk.crew.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            desk.reader.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            desk.wire.close();
         }
     }
 

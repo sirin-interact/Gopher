@@ -243,8 +243,13 @@ func (t *thought) live() {
 	if m.kind == nil {
 		return
 	}
-	if m.charms.due(b.Pos) && !m.Dead() {
-		t.plan(deed{do: enchants})
+	swaps := !m.Dead() && t.refills()
+	if (swaps || m.charms.due(b.Pos)) && !m.Dead() {
+		stood := float32(0)
+		if b.OnGround {
+			stood = 1
+		}
+		t.plan(deed{do: enchants, at: b.Pos, n: stood})
 	}
 	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
@@ -281,9 +286,10 @@ func (t *thought) live() {
 		t.plan(deed{do: tellsTraits})
 	}
 	if !m.Dead() && !t.sleeps {
-		if t.takesGear(); m.kind.ever != nil {
-			m.kind.ever(t)
-		}
+		t.takesGear()
+	}
+	if m.kind.ever != nil && (!m.Dead() || m.kind.undying) && !t.sleeps {
+		m.kind.ever(t)
 	}
 	switch {
 	case t.sleeps:
@@ -406,8 +412,8 @@ func (t *thought) land(f *felt) {
 	if !b.OnGround {
 		return
 	}
-	if m.Fallen > 0 {
-		m.charms.again()
+	if m.Fallen > 0 && m.charms.walks() {
+		t.plan(deed{do: enchantsLanding})
 	}
 	if m.cushion != nil {
 		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil
@@ -591,8 +597,6 @@ func (t *thought) speak() {
 		}
 	}
 }
-
-func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.roomOf(e), e, &m.Living) }
 
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
 
