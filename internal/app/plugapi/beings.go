@@ -243,7 +243,7 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 // sending also comes for those who go through a portal, when it is known where they come out. Plugins have heard of the portal in Sending.
 func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
 	if _, ok := e.Logic.(*entities.Player); ok {
-		return b.Following(e, to, cause)
+		return b.settling(e, to, cause)
 	}
 	if !b.bus.Wants(event.KindEntityPortal) {
 		return true
@@ -268,25 +268,28 @@ func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool
 // offVehicle is what the client of a player keeps who gets off something.
 const offVehicle = 1<<KeepVelocityX | 1<<KeepVelocityY | 1<<KeepVelocityZ | 1<<KeepTurnVelocity
 
-// Following is asked before a player is put beside what it leaves, or comes along on something that goes elsewhere.
-func (a *API) Following(e *entity.Entity, to *entities.Place, cause string) bool {
-	if !a.bus.Wants(event.KindPlayerTeleport) {
+// settling is asked before a player is put beside what it leaves, or comes along on something that goes elsewhere.
+func (b beings) settling(e *entity.Entity, to *entities.Place, cause string) bool {
+	if !b.bus.Wants(event.KindPlayerTeleport) {
 		return true
 	}
-	x := event.PlayerTeleport{P: idOf(e), From: a.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Cause: cause}
+	x := event.PlayerTeleport{P: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot), Cause: cause}
 	if cause == entities.OffVehicle {
 		x.Flags = offVehicle
 	}
 	before := x.To
-	a.bus.Fire(&x)
+	b.bus.Fire(&x)
 	if x.Cancelled || x.To == before {
 		return !x.Cancelled
 	}
 	if cause == entities.OffVehicle || cause == entities.OutOfBed {
 		x.To.W = before.W // it stays in its world
 	}
-	l, pos, rot, err := a.place(x.To)
+	l, pos, rot, err := b.place(x.To)
 	if err != nil {
+		return false
+	}
+	if _, _, err := b.chunk(x.To.W, blockAt(pos).Chunk()); err != nil {
 		return false
 	}
 	to.Level, to.Pos, to.Rot = l, pos, rot

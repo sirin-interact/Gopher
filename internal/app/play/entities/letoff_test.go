@@ -334,3 +334,15 @@ func TestPlayersSitAlikeInEveryPose(t *testing.T) {
 		}
 	})
 }
+
+// Somebody can be put on a vehicle while it sleeps, with its head in the ground.
+func TestSleepersAreNotStifled(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 2.5, 64, 2.5)
+	intoTheBed(b, p)
+	at := blockAt(p.Body.Pos)
+	b.blocks.Fill(at.X, at.Y, at.Z, at.X, at.Y+1, at.Z, "stone")
+	b.pass(20)
+	_, asleep := p.Asleep()
+	alike(t, "sleeps, and its health", []any{asleep, p.Health}, []any{true, float32(20)})
+}

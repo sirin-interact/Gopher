@@ -96,6 +96,31 @@ func TestPlayersGetOffAndUpAsOnPaper(t *testing.T) {
 		a.settle()
 		r.must("execute in minecraft:the_nether run kill @e[type=!minecraft:player]")
 
+		end := r.landNamed(theEnd).level
+		r.must("execute in minecraft:the_end run forceload add 96 -16 111 15")
+		r.must("summon minecraft:minecart 9.5 10 9.5 {NoGravity:1b}")
+		hears("a cart goes into a portal", func() {
+			r.must("ride Alice mount @e[type=minecraft:minecart,limit=1]")
+			r.must("setblock 9 10 9 minecraft:end_portal")
+			r.until("the End", func() (there bool) {
+				r.do(func() { there = r.entities.Level(who.body.Entity) == end })
+				return there
+			})
+		}, "on", "off", "DISMOUNT", "END_PORTAL", "on")
+		through := places["END_PORTAL"]
+		if off := places["DISMOUNT"]; through.From != off.To || through.To.Yaw != off.To.Yaw+90 {
+			t.Errorf("goes through the portal from %+v to %+v after %+v", through.From, through.To, off)
+		}
+		r.do(func() {
+			if who.body.Vehicle == 0 || who.body.Body.Rot.Yaw != through.To.Yaw {
+				t.Errorf("comes out on %d and looks along %v", who.body.Vehicle, who.body.Body.Rot)
+			}
+		})
+		r.must("setblock 9 10 9 minecraft:air")
+		r.must("execute in minecraft:overworld run tp Alice 2.5 4 2.5 45 0")
+		a.settle()
+		r.must("execute in minecraft:the_end run kill @e[type=minecraft:minecart]")
+
 		// In bed
 		foot := geom.BlockPos{X: 4, Y: 4, Z: 2}
 		sleeps := func() {

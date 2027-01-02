@@ -515,6 +515,10 @@ func TestTeleportKeeps(t *testing.T) {
 				there = append(there, int32(e.ID), int32(id))
 			}
 		}
+		if len(there) != 2 {
+			t.Errorf("vehicles and riders in the other world: %v", there)
+			return
+		}
 		if riders, err := core.EntityRiders(there[0]); err != nil || !slices.Equal(riders, there[1:]) {
 			t.Errorf("there %v ride: %v, %v", there, riders, err)
 		}

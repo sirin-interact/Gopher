@@ -598,8 +598,7 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		seat := g.entities.Along(r.Entity, before[r.On], on)
 		// A plugin may keep a rider back, but not send it elsewhere than its mount.
 		way := plugapi.Passage{To: seat}
-		if cause != entities.ThroughGateway && !isPlayer(r.Entity) && !g.admits(r.Entity, &way, cause) ||
-			isPlayer(r.Entity) && g.api != nil && !g.api.Following(r.Entity, &seat, cause) {
+		if cause != entities.ThroughGateway && !isPlayer(r.Entity) && !g.admits(r.Entity, &way, cause) {
 			continue
 		}
 		came := g.entities.Teleport(r.Entity, seat, cause)
