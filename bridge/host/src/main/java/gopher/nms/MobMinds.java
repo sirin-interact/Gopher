@@ -644,7 +644,7 @@ public final class MobMinds {
         if (mind == null) {
             call(control, Grafts.REPLACED + "setLookAt", x, y, z, turn, lift);
         } else {
-            mind.mob.order("gaze", Compound.of("to", List.of(x, y, z)).with("turn", (double) turn));
+            mind.mob.order("gaze", Compound.of("to", List.of(x, y, z)).with("turn", (double) turn).with("lift", (double) lift));
         }
     }
 

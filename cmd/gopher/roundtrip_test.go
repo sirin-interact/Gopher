@@ -296,6 +296,35 @@ func (r *running) sprints(ticks int) {
 	r.expect(regexp.MustCompile(`(?i)sprint completed`), 5*time.Minute)
 }
 
+// landLives waits until all chunks run that are near enough to players in these ones. Time that is made to run fast does not wait for land.
+// What comes late still has its water to spread and its plants to lose when everything is saved.
+func (r *running) landLives(around ...geom.ChunkPos) {
+	r.Helper()
+	const far = 5 // as the settings of all tests have it
+	var missing []string
+	for _, p := range around {
+		for x := p.X - far; x <= p.X+far; x++ {
+			for z := p.Z - far; z <= p.Z+far; z++ {
+				missing = append(missing, fmt.Sprintf("execute if loaded %d %d %d", x*16, museumHeight, z*16))
+			}
+		}
+	}
+	for end := time.Now().Add(landLimit); ; time.Sleep(200 * time.Millisecond) {
+		still := missing[:0]
+		for i, answer := range r.asks(missing...) {
+			if !strings.Contains(answer, "Test passed") {
+				still = append(still, missing[i])
+			}
+		}
+		if missing = still; len(missing) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			r.Fatalf("%d chunks do not run: %s", len(missing), missing[0])
+		}
+	}
+}
+
 // settles gives villagers homes and work, begins a raid and meets the dragon.
 func (m *museum) settles(r *running, v guestbook) {
 	r.Helper()
@@ -305,6 +334,7 @@ func (m *museum) settles(r *running, v guestbook) {
 	r.orders("forceload add 400 0 440 40", "gamerule spawn_mobs false")
 	r.orders(strings.Split(fmt.Sprintf(camp, museumHeight-1, museumHeight), "|")...)
 	r.orders("tp Eve 420 180 18", "gamemode creative Eve")
+	r.landLives(geom.ChunkPos{X: 0, Z: 3}, geom.ChunkPos{X: 5, Z: 3}, geom.ChunkPos{X: 26, Z: 1}) // around Alice, Dora and Eve
 	r.sprints(1500)
 	r.orders("effect give Eve bad_omen 6000 1")
 	r.sprints(1000)
