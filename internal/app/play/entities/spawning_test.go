@@ -106,6 +106,19 @@ func (b *lab) appearFrom(start, ticks int) {
 	}
 }
 
+// comersOf returns who wants to come because of a chunk in a tick.
+func (b *lab) comersOf(now uint64, p geom.ChunkPos) []tick.Intent {
+	x, tk := spawning{b.Entities}, &tick.Tick{Number: now}
+	for _, k := range x.Regions(tk, nil) {
+		for i := range int32(16) {
+			if c := (geom.ChunkPos{X: k.X<<2 + i&3, Z: k.Z<<2 + i>>2}); inTurn(k, c, now) == p {
+				return x.Compute(tk, 0, k, []geom.ChunkPos{c}, nil)
+			}
+		}
+	}
+	return nil
+}
+
 // overfull is how far beyond a limit an attempt may go that has begun below it: it ends with its fourth being.
 const overfull = mostInGroup - 1
 
@@ -240,14 +253,8 @@ func TestNobodyStartsAboveTheGround(t *testing.T) {
 	b.light(-64)
 	b.join("Anna", 8.5, -61, 8.5)
 	from := func(p geom.ChunkPos) (came int) {
-		x := spawning{b.Entities}
-		for n := range 8000 {
-			tk := &tick.Tick{Number: uint64(n)}
-			for _, k := range x.Regions(tk, nil) {
-				if k.X == p.X>>tick.RegionShift && k.Z == p.Z>>tick.RegionShift {
-					came += len(x.Compute(tk, 0, k, []geom.ChunkPos{p}, nil))
-				}
-			}
+		for n := range uint64(8000) {
+			came += len(b.comersOf(n, p))
 		}
 		return came
 	}
@@ -350,7 +357,7 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 	chunk := func() geom.ChunkPos { return geom.ChunkPos{X: r.Int32N(80) - 40, Z: r.Int32N(80) - 40} }
 	for round := range 50 {
 		shared, reach := round%2 == 0, 1+r.Int32N(12)
-		c := census{shared: shared, reach: spawnReach, wide: max(reach, spawnReach)}
+		c := census{shared: shared, reach: spawnReach, wide: max(reach, spawnReach), total: make([]int32, 2)}
 		for range r.IntN(40) {
 			home := chunk()
 			at := geom.Vec3{X: float64(home.X<<4) + 16*r.Float64(), Z: float64(home.Z<<4) + 16*r.Float64()}
@@ -363,7 +370,7 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 			p := chunk()
 			many := int32(1)
 			if n%2 == 0 {
-				c.add(p, 1)
+				c.add(p, 1, 1)
 			} else { // a whole chunk at once, with beings of another category among them
 				many = 1 + r.Int32N(5)
 				c.here = c.here[:0]
@@ -445,6 +452,19 @@ func TestZoneFollowsPlayers(t *testing.T) {
 		for k, n := range regions {
 			if r.zone.regions[k] != n {
 				t.Fatalf("step %d: %d chunks in %v, want %d", step, r.zone.regions[k], k, n)
+			}
+		}
+		turns := map[geom.ChunkPos]int{}
+		for now := range uint64(spawnTurns) {
+			for _, k := range r.zone.blocks {
+				for i := range int32(16) {
+					turns[inTurn(k, geom.ChunkPos{X: k.X<<2 + i&3, Z: k.Z<<2 + i>>2}, uint64(step)+now)]++
+				}
+			}
+		}
+		for c := range want {
+			if turns[c] != 1 {
+				t.Fatalf("step %d: chunk %v has %d turns in %d ticks", step, c, turns[c], spawnTurns)
 			}
 		}
 	}

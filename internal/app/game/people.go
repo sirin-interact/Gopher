@@ -89,12 +89,12 @@ func (g *Game) personOf(e *entity.Entity) *person {
 	return nil
 }
 
-// runsAround returns how many chunks around a player run.
-func (g *Game) runsAround(p *entities.Player) int32 {
+// runsAround returns how many chunks around a player run, and in how many of them mobs appear.
+func (g *Game) runsAround(p *entities.Player) (all, spawn int32) {
 	if x := g.personOf(p.Entity); x != nil {
 		return x.session.Runs()
 	}
-	return 0
+	return 0, 0
 }
 
 // bodies owns the entities of players for the sessions.

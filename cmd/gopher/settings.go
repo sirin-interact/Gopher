@@ -32,7 +32,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 			Sprint: float32(w.Hunger.Sprint), Swim: float32(w.Hunger.Swim), Walk: float32(w.Hunger.Other),
 		},
 		VoidDamage: float32(w.VoidDamage), VoidDepth: -w.VoidDamageOffset, Pushes: int32(w.MaxEntityCollisions),
-		SpawnReach: int32(min(w.Spawning.Range, w.SimulationDistance)), Shared: !w.Spawning.PerPlayer, SpawnLight: int32(orElse(w.Spawning.MaxLight, -1)),
+		SpawnReach: int32(min(w.Spawning.Range, max(w.SimulationDistance, 8))), Shared: !w.Spawning.PerPlayer, SpawnLight: int32(orElse(w.Spawning.MaxLight, -1)),
 		Groups: map[string]entities.Group{},
 	}
 	how := &w.Behavior
