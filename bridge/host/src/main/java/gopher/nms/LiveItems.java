@@ -3,6 +3,7 @@ package gopher.nms;
 import static gopher.nms.Official.type;
 
 import gopher.live.Live;
+import gopher.value.nbt.Compound;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,6 +38,8 @@ final class LiveItems extends AbstractList<Object> {
     private final Footprint[] prints;
     /** What the core has. */
     private final ItemStack[] known;
+    /** What the game cannot read of it. */
+    private final Compound[] hidden;
     private int seen = -1;
     private long moment;
     private boolean used;
@@ -47,6 +50,8 @@ final class LiveItems extends AbstractList<Object> {
         lent = new Object[size];
         prints = new Footprint[size];
         known = new ItemStack[size];
+        hidden = new Compound[size];
+        Arrays.fill(hidden, Compound.EMPTY);
         Arrays.fill(lent, EMPTY);
         for (int i = 0; i < size; i++) {
             prints[i] = new Footprint();
@@ -80,6 +85,9 @@ final class LiveItems extends AbstractList<Object> {
         look();
         Object former = lent[slot];
         lent[slot] = stack;
+        if (stack != former) {
+            hidden[slot] = Compound.EMPTY;
+        }
         return former;
     }
 
@@ -132,7 +140,9 @@ final class LiveItems extends AbstractList<Object> {
 
     private void adopt(int slot, ItemStack item) {
         know(slot, item);
-        lent[slot] = Bridges.toOfficial(item);
+        Bridges.Reading reading = Bridges.read(item);
+        lent[slot] = reading.official();
+        hidden[slot] = reading.hidden();
         prints[slot].follow(lent[slot]);
     }
 
@@ -152,7 +162,7 @@ final class LiveItems extends AbstractList<Object> {
                 all = inventory.getContents();
             }
             if (isKnown(i, all[first + i])) {
-                ItemStack item = Bridges.fromOfficial(lent[i]);
+                ItemStack item = Bridges.fromOfficial(lent[i], hidden[i]);
                 inventory.setItem(first + i, item);
                 ItemStack now = inventory.getItem(first + i);
                 if (now == null ? item.isEmpty() : now.getType() == item.getType() && now.getAmount() == item.getAmount()) {
