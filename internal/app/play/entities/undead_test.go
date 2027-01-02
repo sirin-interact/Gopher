@@ -343,6 +343,54 @@ func TestSpidersGoToTheCorner(t *testing.T) {
 	}
 }
 
+// TestSpidersStopAtTheirPrey has one with a home that ends each fight at once, as its prey is outside of it.
+func TestSpidersStopAtTheirPrey(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 12.5)
+		_, x := b.put("iron_golem", 12.5, 64, 0.5)
+		x.Still = true
+		e := b.load(t, "spider", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, homed(4, 0, 64, 0)...)
+		farthest := 0.0
+		for range 300 {
+			b.pass(1)
+			farthest = max(farthest, e.Body.Pos.X-0.5)
+		}
+		if farthest < 10.5 || farthest > 11.7 {
+			t.Errorf("it goes %.2f blocks, want 11.1", farthest)
+		}
+	})
+}
+
+// TestSpidersPushInTheAir measures leaps in parts of 1/200 blocks. Wolves do not push in theirs.
+func TestSpidersPushInTheAir(t *testing.T) {
+	for kind, want := range map[string][3]float64{"spider": {102, 57, 53}, "wolf": {84, 46, 42}} {
+		b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+		b.raidWatcher(0.5, 12.5)
+		prey, x := b.put(map[string]string{"spider": "iron_golem", "wolf": "sheep"}[kind], 9.5, 64, 0.5)
+		x.Still = true
+		e, m := b.put(kind, 0.5, 64, 0.5)
+		m.mind.target = prey.ID
+		went := func() float64 {
+			was := e.Body.Pos
+			b.pass(1)
+			return math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z)
+		}
+		leaps := false
+		for last, tries := 0.0, 0; !leaps && tries < 3000; tries++ {
+			if e.Body.OnGround && prey.Body.Pos.X-e.Body.Pos.X < 2.2 {
+				b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			}
+			high := e.Body.Pos.Y
+			now := went()
+			if leaps = e.Body.Pos.Y-high > 0.3 && last > 0.19 && last < 0.2; leaps {
+				equal(t, kind+": how far it gets in each tick of its leap", [3]float64{math.Round(now * 200), math.Round(went() * 200), math.Round(went() * 200)}, want)
+			}
+			last = now
+		}
+		equal(t, kind+" leaps at full speed", leaps, true)
+	}
+}
+
 func TestSpidersHuntGolemsInTheDark(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 12.5)
