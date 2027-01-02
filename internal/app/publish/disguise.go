@@ -115,11 +115,9 @@ func (w *worker) disguise(v *veil, c *cell, col *world.Column) (shown, spare *wo
 	return shown, spare, nil
 }
 
-// copyOf returns a column that shares all memory with col.
+// copyOf returns a column that shares all memory with col. It has only what clients get, as others may write to the rest meanwhile.
 func (h *hiding) copyOf(col *world.Column) *world.Column {
-	sections := append(h.shadow.Sec[:0], col.Sec...)
-	h.shadow = *col
-	h.shadow.Sec = sections
+	h.shadow = world.Column{Pos: col.Pos, Dim: col.Dim, Status: col.Status, Sec: append(h.shadow.Sec[:0], col.Sec...), Heights: col.Heights, Entities: col.Entities}
 	return &h.shadow
 }
 
