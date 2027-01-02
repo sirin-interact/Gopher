@@ -762,20 +762,15 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		return nil, nil
 	},
 	"stopUsing": func(a *API, e *entity.Entity, _ any) (any, error) {
-		if p := playerIn(e); p != nil {
-			a.game.Entities.StopUsing(p)
-		}
+		a.game.Entities.Ends(e)
 		return nil, nil
 	},
 	"finishUsing": func(a *API, e *entity.Entity, _ any) (any, error) {
-		if p := playerIn(e); p != nil {
-			a.game.Entities.Finish(p)
-		}
+		a.game.Entities.Completes(e)
 		return nil, nil
 	},
 	"use": func(a *API, e *entity.Entity, v any) (any, error) {
-		p := playerIn(e)
-		return did(p != nil && a.game.Entities.UseItem(p, number(v, theValue) != 0))
+		return did(a.game.Entities.Begins(e, number(v, theValue) != 0))
 	},
 	"flit": func(a *API, e *entity.Entity, v any) (any, error) {
 		to, err := a.optional(number(v, theValue))
