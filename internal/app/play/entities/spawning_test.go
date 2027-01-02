@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -192,8 +193,7 @@ func TestNaturalSpawning(t *testing.T) {
 	b.light(64)
 	b.join("Anna", 0.5, 64, 0.5)
 	b.appearFor(4000)
-	zone := len(b.rooms[0].zone.chunks)
-	equal(t, "chunks of the zone", zone, 289)
+	equal(t, "chunks of the zone", b.rooms[0].zone.chunks, 289)
 	zombies, spiders, cows := b.of("zombie"), b.of("spider"), b.of("cow")
 	if n, _ := b.crowds(b.Players()[0]); n < 55 || n > 70+overfull || len(zombies) == 0 || len(spiders) <= len(zombies) {
 		t.Errorf("%d zombies and %d spiders", len(zombies), len(spiders))
@@ -349,7 +349,7 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	b.Leave(q)
 	b.Leave(b.Players()[0])
 	b.appearFor(4)
-	equal(t, "chunks without players", [2]int{len(b.rooms[0].zone.chunks), len(b.rooms[0].zone.regions)}, [2]int{})
+	equal(t, "chunks without players", [2]int{int(b.rooms[0].zone.chunks), len(b.rooms[0].zone.areas)}, [2]int{})
 }
 
 func TestCensusCountsForEverybodyAround(t *testing.T) {
@@ -364,22 +364,16 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 			c.homes = append(c.homes, flock{home: home, box: geom.AABB{Min: at, Max: at}, runs: reach})
 			c.at = append(c.at, make([]int32, 2))
 		}
-		slices.SortFunc(c.homes, func(a, b flock) int { return byPlace(a.home, b.home) })
+		slices.SortFunc(c.homes, func(a, b flock) int { return byPatch(a.home, b.home) })
+		for _, f := range c.homes {
+			c.patches = c.patches.add(f.home)
+		}
 		want := make([]int32, len(c.homes))
-		for n := range 200 {
+		for range 200 {
 			p := chunk()
-			many := int32(1)
-			if n%2 == 0 {
-				c.add(p, 1, 1)
-			} else { // a whole chunk at once, with beings of another category among them
-				many = 1 + r.Int32N(5)
-				c.here = c.here[:0]
-				for range many {
-					c.meet(0)
-					c.meet(1)
-				}
-				c.addAll(p)
-			}
+			many := 1 + r.Int32N(5)
+			c.add(p, 0, 1)
+			c.add(p, 1, many)
 			for i, f := range c.homes {
 				near := math.Hypot(float64(p.X*16+8)-f.box.Min.X, float64(p.Z*16+8)-f.box.Min.Z) < 128
 				if !shared {
@@ -419,6 +413,19 @@ func TestSlimeChunks(t *testing.T) {
 	}
 }
 
+// near returns how many homes are close to each chunk of the zone.
+func (z *zone) near() map[geom.ChunkPos]int32 {
+	all := map[geom.ChunkPos]int32{}
+	for i, k := range z.blocks {
+		for n := range int32(64) {
+			if p := (geom.ChunkPos{X: k.X<<2 + n&7, Z: k.Z<<2 + n>>3}); z.list[i].near[spotIn(p)] != 0 {
+				all[p] = z.list[i].near[spotIn(p)]
+			}
+		}
+	}
+	return all
+}
+
 func TestZoneFollowsPlayers(t *testing.T) {
 	b := newWild(t, oldBiome, &testSky{})
 	r := b.rooms[0]
@@ -433,26 +440,25 @@ func TestZoneFollowsPlayers(t *testing.T) {
 			b.Move(p.Entity, Place{Level: b.level, Pos: at})
 		}
 		r.zone.move(r)
-		want := map[geom.ChunkPos]bool{}
-		regions := map[tick.RegionKey]int32{}
+		want, areas := map[geom.ChunkPos]int32{}, map[tick.RegionKey]bool{}
+		homes := map[geom.ChunkPos]bool{}
 		for _, p := range b.Players() {
 			home := entity.ChunkAt(p.Body.Pos)
-			for dx := int32(-8); dx <= 8; dx++ {
-				for dz := int32(-8); dz <= 8; dz++ {
-					if c := (geom.ChunkPos{X: home.X + dx, Z: home.Z + dz}); !want[c] {
-						want[c] = true
-						regions[tick.RegionKey{X: c.X >> 2, Z: c.Z >> 2}]++
-					}
-				}
+			if homes[home] {
+				continue
+			}
+			homes[home] = true
+			for i := range int32(17 * 17) {
+				c := geom.ChunkPos{X: home.X + i%17 - 8, Z: home.Z + i/17 - 8}
+				want[c]++
+				areas[tick.RegionKey{X: c.X >> 3 << 1, Z: c.Z >> 3 << 1}] = true
 			}
 		}
-		if len(want) != len(r.zone.chunks) || len(regions) != len(r.zone.regions) || len(regions) != len(r.zone.list) {
-			t.Fatalf("step %d: %d chunks in %d regions, want %d in %d", step, len(r.zone.chunks), len(r.zone.regions), len(want), len(regions))
+		if got := r.zone.near(); !maps.Equal(got, want) || int(r.zone.chunks) != len(want) {
+			t.Fatalf("step %d: %d chunks, %d of them near players, want %d", step, r.zone.chunks, len(got), len(want))
 		}
-		for k, n := range regions {
-			if r.zone.regions[k] != n {
-				t.Fatalf("step %d: %d chunks in %v, want %d", step, r.zone.regions[k], k, n)
-			}
+		if got := slices.Collect(maps.Keys(areas)); len(got) != len(r.zone.blocks) || slices.ContainsFunc(got, func(k tick.RegionKey) bool { return !slices.Contains(r.zone.blocks, k) }) {
+			t.Fatalf("step %d: areas %v, want %v", step, r.zone.blocks, got)
 		}
 		turns := map[geom.ChunkPos]int{}
 		for now := range uint64(spawnTurns) {
@@ -526,7 +532,9 @@ func TestNearestPlayerOfZone(t *testing.T) {
 			}
 			players = append(players, p)
 		}
-		z.gather(players)
+		var by whereabouts
+		by.follow(players)
+		z.gather(players, &by)
 		for range 50 {
 			at, want, near := geom.Vec3{X: r.Float64()*600 - 300, Y: r.Float64()*100 - 50, Z: r.Float64()*600 - 300}, math.Inf(1), false
 			for _, p := range players {

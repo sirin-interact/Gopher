@@ -409,6 +409,38 @@ func TestBatchesSettleBeforePluginsCall(t *testing.T) {
 	}
 }
 
+// TestSystemsShareTheirPreparation has a system that needs the workers before it can tell its regions.
+func TestSystemsShareTheirPreparation(t *testing.T) {
+	e := newEngine(t, 4)
+	e.AddLevel(&Level{Blocks: newGrid(8)})
+	items, done, ready := 100, atomic.Int32{}, int32(0)
+	prepare := e.Together(batchFunc{"parts", func(*Tick) int { return items }, func(t *Tick, _, item int) {
+		if t.Number == 0 || item >= items {
+			panic("nobody asked for that")
+		}
+		done.Add(1)
+	}})
+	e.AddParallel(Entities, parallelFunc{"system", func(t *Tick, dst []RegionKey) []RegionKey {
+		prepare()
+		ready = done.Load()
+		return newGrid(8).regions(t, dst)
+	}, func(_ *Tick, _ int, _ RegionKey, _ []geom.ChunkPos, dst []Intent) []Intent {
+		if ready != done.Load() {
+			t.Error("somebody prepares something while the system works")
+		}
+		return dst
+	}})
+	for i, want := range []int32{100, 200, 200, 300} {
+		items = 100
+		if i == 2 {
+			items = 0
+		}
+		if e.step(); ready != want {
+			t.Errorf("tick %d: %d parts are ready, want %d", i, ready, want)
+		}
+	}
+}
+
 func TestWorkerPanicEndsTheLoop(t *testing.T) {
 	e := newEngine(t, 4)
 	e.AddPublish(batchFunc{"broken", func(*Tick) int { return 100 }, func(_ *Tick, _, item int) {

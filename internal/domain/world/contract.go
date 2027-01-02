@@ -93,6 +93,7 @@ type Column struct {
 	Awake      bool // its blocks and entities run unless the whole level rests, as whoever keeps the chunks says
 	Rev        uint32
 	Sec        []Section
+	lives      uint64                  // see BiomeBits, 0 while nobody knows
 	ticking    []uint16                // see Ticking
 	few        [28]uint16              // behind ticking, unless there are more sections
 	Heights    [4][wordsPerMap]uint64  // see HeightMap

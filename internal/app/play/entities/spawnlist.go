@@ -166,6 +166,7 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 	for name, c := range costs {
 		if kind := s.Types.ID(key.Full(name)); kind != registry.None {
 			h.costs[kind] = spawnCost{c.Charge, c.Budget}
+			s.spaced[kind] = true
 		}
 	}
 	return h, nil

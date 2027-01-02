@@ -24,6 +24,7 @@ type touch struct {
 	flat bool // it is an end portal, which does not fill its block
 	lid  bool // a trapdoor, which goes on where a ladder ends
 	airy bool // one can climb it, but also glide through it
+	bars bool // no being appears in it by itself
 
 	climbs bool // it holds who stands in it
 	stops  bool // it ends the fall of who rushes through
@@ -106,6 +107,7 @@ func (s *Entities) readTouches() {
 		}
 		t.stops = s.data.Tagged(blocks, "minecraft:fall_damage_resetting", registry.ID(i))
 		t.always = s.data.Version.Protocol >= protocol26_4
+		t.bars = s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", registry.ID(i))
 		t.lid = b.Class == "TrapDoorBlock" || b.Class == "WeatheringCopperTrapDoorBlock"
 		s.touches[i] = t
 	}

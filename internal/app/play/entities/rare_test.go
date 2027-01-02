@@ -57,7 +57,9 @@ func TestNothingAppearsBecauseOfTheUnnoticed(t *testing.T) {
 	q, _ := b.join("Bela", 5.5, 64, 0.5)
 	q.Unnoticed = true
 	var z zone
-	z.gather([]*Player{p, q})
+	var by whereabouts
+	by.follow([]*Player{p, q})
+	z.gather([]*Player{p, q}, &by)
 	equal(t, "players that count", len(z.feet), 1)
 }
 

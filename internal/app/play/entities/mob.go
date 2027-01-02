@@ -753,8 +753,10 @@ func sq(v int32) float64 { return float64(v) * float64(v) }
 func (t *thought) nearest() (*Player, float64) {
 	if !t.asked {
 		t.asked, t.far = true, math.Inf(1)
-		if t.meets(t.w.humans(nearSight)); t.far > nearSight*nearSight {
-			t.meets(t.w.room.humans)
+		for _, reach := range [...]float64{nearSight, wideSight, math.Inf(1)} {
+			if t.meets(t.w.humans(reach)); t.far <= reach*reach {
+				break
+			}
 		}
 	}
 	return t.near, t.far
