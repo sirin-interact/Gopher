@@ -470,7 +470,7 @@ func (s *Store) takeBack(at area) error {
 	}
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
-	for some := range slices.Chunk(all, 4*batch) {
+	for some := range slices.Chunk(all, 2*batch) {
 		var records [len(kinds)][]record
 		for _, i := range some {
 			for k, kind := range kinds {
