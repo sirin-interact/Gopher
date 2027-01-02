@@ -281,7 +281,7 @@ public final class CoreExtras {
                     case 841 -> in.i32();
                     case 842 -> {
                         in.i32();
-                        in.pos();
+                        answers.put("open", (byte) (lids.contains(in.pos()) ? 1 : 0));
                     }
                     default -> MemoryCore.readLoc(in);
                 }

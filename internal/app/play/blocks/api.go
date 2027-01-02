@@ -242,7 +242,8 @@ func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong b
 	return 0
 }
 
-// HoldLid keeps a container open without anybody looking into it, until it is let go. It is false for a block without a lid.
+// HoldLid keeps a container open without anybody looking into it, until it is let go. Then it is shut, as on Paper also for those who look into it:
+// chests show themselves open again right afterwards, others stay shut for them. It is false for a block without a lid.
 func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	lvl := b.of(l)
 	s := lvl.get(at)
@@ -260,9 +261,18 @@ func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
 		if open {
 			by = 1
 		}
-		lvl.look(at, by)
+		lvl.look(at, by, true)
 	}
 	return true
+}
+
+// LidHeld reports whether HoldLid keeps a container open. Those who look into it do not count, as on Paper.
+func (b *Blocks) LidHeld(l *tick.Level, at geom.BlockPos) bool {
+	lvl := b.of(l)
+	if d := lvl.peek(at); d != nil {
+		return d.held
+	}
+	return lvl.lids[at].held
 }
 
 // Fertilize uses bone meal on a block. It reports false when that does nothing there.

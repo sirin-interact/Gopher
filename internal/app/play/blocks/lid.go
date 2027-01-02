@@ -22,7 +22,7 @@ type lid struct {
 }
 
 func (l *level) watchLid(p pos) {
-	if e := l.entity(p); !slices.ContainsFunc(l.boxes, func(x lid) bool { return x.box == e }) {
+	if e := l.entity(p); e != nil && !slices.ContainsFunc(l.boxes, func(x lid) bool { return x.box == e }) {
 		l.boxes = append(l.boxes, lid{at: p, box: e})
 	}
 }
@@ -40,7 +40,7 @@ func (l *level) stretchLids() {
 		x := &l.boxes[i]
 		way, was := l.b.table.Facing(l.get(x.at)), x.open
 		front := block.Next(x.at, way)
-		if x.box.Data.(*Storage).viewers > 0 {
+		if x.box.Data.(*Storage).lid > 0 {
 			x.open = min(was+lidPace, 1)
 		} else {
 			x.open = max(was-lidPace, 0)

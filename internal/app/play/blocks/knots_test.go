@@ -230,7 +230,7 @@ func TestWiresNoticeSmallChanges(t *testing.T) {
 		s.put(p3(1, 1, 0), "trapped_chest")
 		d := s.l.storageAt(p3(1, 1, 0))
 		for _, viewers := range []int{1, 3, 0} {
-			s.l.moveLid(p3(1, 1, 0), s.l.get(p3(1, 1, 0)), d, viewers-d.viewers, false)
+			s.l.moveLid(p3(1, 1, 0), s.l.get(p3(1, 1, 0)), d, viewers-d.viewers, false, false)
 			power(viewers)
 		}
 	})

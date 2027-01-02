@@ -54,6 +54,7 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		parts = append(parts[:1:1], inventory.New(a.game.Items, 5*row-x.len()))
 	}
 	screen, station := a.game.Screen(p), container.Station{Valid: a.lasts(x), Lent: x.made}
+	look := a.looks(p, x, &station)
 	var w *container.Window
 	switch x.kind {
 	case kindShulker:
@@ -74,7 +75,29 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		a.forgetWindow(w)
 		return noView, nil
 	}
+	look()
 	return w.ID(), nil
+}
+
+// looks lets the lid of a container move for somebody who looks into it, once the returned call says that the window is open.
+func (a *API) looks(p *entities.Player, x *shelf, station *container.Station) (begin func()) {
+	if len(x.berths) == 0 || x.at == nil || p.Mode == entities.Spectator || a.game.Works == nil {
+		return func() {}
+	}
+	l, err := a.level(x.at.W)
+	if err != nil {
+		return func() {}
+	}
+	at, open := x.berths[0].at, false
+	station.Closed = func() {
+		if open {
+			a.game.Works.Look(l, at, false)
+		}
+	}
+	return func() {
+		open = true
+		a.game.Works.Look(l, at, true)
+	}
 }
 
 // lectern returns the window over a book on a lectern, which need not have a block, or nil when there is nothing to read.
@@ -264,6 +287,9 @@ func (a *API) topOf(p *entities.Player, w *container.Window) int32 {
 		x.parts = partsOf(w.Slots[:n])
 	}
 	if x.parts != nil {
+		if len(x.parts) == 1 && p.Ender == entities.Inventory(x.parts[0]) {
+			x.kind, x.menu, x.holder = kindEnder, registry.None, idOf(p.Entity) // as for EntityInventory
+		}
 		return a.shelve(x)
 	}
 	x.window, x.key = w, content{w, n}
