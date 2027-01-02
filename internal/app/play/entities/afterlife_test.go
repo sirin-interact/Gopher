@@ -314,22 +314,93 @@ func TestMending(t *testing.T) {
 	p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 10))
 	p.Inventory.Set(inventorySlots[Feet], b.env.Items.WithDamage(b.enchanted("iron_boots"), 4))
 	p.Inventory.Set(1, b.env.Items.WithDamage(b.enchanted("iron_axe"), 10)) // not in a hand
-	equal(t, "points left of a few", b.mend(p, nil, 3), 0)
+	orb := b.load(t, "experience_orb", geom.Vec3{X: -40, Y: 64, Z: 0.5}, "Value", int32(5))
+	equal(t, "points left of a few", b.mend(p, orb, 3), 0)
 	equal(t, "wear after a few points", worn(0)+worn(inventorySlots[Feet]), 8)
-	equal(t, "points left of many", b.mend(p, nil, 10), 6)
+	equal(t, "points left of many", b.mend(p, orb, 10), 6)
 	equal(t, "wear after many points", worn(0)+worn(inventorySlots[Feet]), 0)
 	equal(t, "wear of what lies in the bag", worn(1), 10)
 	b.Award(b.level, p.Body.Pos, 7)
 	b.until("the experience", 100, func() bool { return p.XP.Total == 7 })
 }
 
+// TestPluginsGiveExperience has the numbers of Paper, where 10 points repair 20: what they cost does not follow what a listener makes of it.
+func TestPluginsGiveExperience(t *testing.T) {
+	x := &jeweller{}
+	b := newMeadow(t, func(e *Env) { e.Spells, e.Listener = mending{}, x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, c := range []struct {
+		name                     string
+		says                     func(*int32) bool
+		few, wear, many, wornOff int32 // left of 10 points, the wear then, left of 50 more points, the wear then
+	}{
+		{"as it is", func(*int32) bool { return true }, 0, 10, 45, 0},
+		{"refused", func(*int32) bool { return false }, 10, 30, 50, 30},
+		{"more", func(n *int32) bool { *n = 25; return true }, 0, 5, 48, 0},
+		{"less", func(n *int32) bool { *n = 3; return true }, 0, 27, 37, 24},
+	} {
+		x.says, x.asked = c.says, 0
+		p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 30))
+		wear := func() int32 { return b.env.Items.Damage(p.Inventory.Get(0)) }
+		equal(t, c.name+": left of a few points", b.Mend(p, 10), c.few)
+		equal(t, c.name+": wear then", wear(), c.wear)
+		equal(t, c.name+": left of many points", b.Mend(p, 50), c.many)
+		equal(t, c.name+": wear in the end", wear(), c.wornOff)
+		equal(t, c.name+": questions", x.asked, 2)
+	}
+	p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 4))
+	p.Inventory.Set(inventorySlots[Feet], b.env.Items.WithDamage(b.enchanted("iron_boots"), 4))
+	x.says = nil
+	equal(t, "left with two worn things", b.Mend(p, 100), 98)
+}
+
+// TestPluginsChangeWhatMends has the numbers of Paper, where a listener changes the thing that 10 points are about to repair by 20.
+func TestPluginsChangeWhatMends(t *testing.T) {
+	x := &jeweller{}
+	b := newMeadow(t, func(e *Env) { e.Spells, e.Listener = mending{}, x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	sword := func(wear int32) item.Stack { return b.env.Items.WithDamage(b.enchanted("iron_sword"), wear) }
+	for _, c := range []struct {
+		name string
+		to   item.Stack
+		wear int32
+	}{
+		{"written on", sword(30), 10},
+		{"worn less", sword(25), 5},
+		{"almost whole", sword(4), 0},
+		{"taken away", item.Stack{}, 0},
+		{"something else", b.env.Items.WithDamage(b.enchanted("iron_axe"), 20), 20},
+	} {
+		p.Inventory.Set(0, sword(30))
+		x.says = func(*int32) bool { p.Inventory.Set(0, c.to); return true }
+		equal(t, c.name+": points left", b.Mend(p, 10), 0)
+		now := p.Inventory.Get(0)
+		equal(t, c.name+": what it is", now.Item, c.to.Item)
+		equal(t, c.name+": wear", b.env.Items.Damage(now), c.wear)
+	}
+
+	orb := b.load(t, "experience_orb", geom.Vec3{X: -40, Y: 64, Z: 0.5}, "Value", int32(5))
+	x.says = func(points *int32) bool { p.Inventory.Set(0, sword(30)); *points = 1; return x.asked < 9 }
+	x.asked, x.hears = 0, true
+	p.Inventory.Set(0, sword(30))
+	equal(t, "points left when it never gets whole", b.mend(p, orb, 10), 10)
+	equal(t, "questions then", x.asked, 1)
+}
+
 // jeweller looks at the orbs that players learn from.
 type jeweller struct {
 	Quiet
 	looks []bool
+	says  func(points *int32) bool
+	asked int  // without an orb
+	hears bool // also with one
 }
 
-func (x *jeweller) Mending(_ *Player, orb *entity.Entity, _ item.Stack, _ uint8, _ int32, _ *int32) bool {
+func (x *jeweller) Mending(_ *Player, orb *entity.Entity, _ item.Stack, _ uint8, _ int32, points *int32) bool {
+	if orb == nil || x.hears {
+		x.asked++
+		return x.says == nil || x.says(points)
+	}
 	x.looks = append(x.looks, alive(orb))
 	return true
 }
