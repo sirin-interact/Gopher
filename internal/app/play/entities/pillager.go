@@ -3,12 +3,11 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 )
 
 const (
 	pillagerLoads  = 8.0 // blocks to its target
-	pillagerPierce = 300 // one of so many crossbows goes through several
+	pillagerPierce = 300 // one of so many crossbows has a charm of its own, that usually lets it go through several
 	pillagerLight  = 8   // the most light of blocks where they appear
 )
 
@@ -22,8 +21,8 @@ func pillagerSpecies(x *illagerKit) *species {
 	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.lamps(at) <= pillagerLight }
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		st := forge(s, m.Gear[MainHand], b.hard)
-		if spells := s.smith.spells; spells != nil && s.rand.IntN(pillagerPierce) == 0 {
-			st = spells.Enchant(st, []enchant.Level{{ID: x.pierce, Level: 1}})
+		if s.rand.IntN(pillagerPierce) == 0 {
+			st = s.imbue(ofPillager, st, b.hard)
 		}
 		m.Gear[MainHand] = st
 		raiderBorn(s, e, b, Naturally, Hatched, Dispensed, FromCage, FromTrial, Summoned)

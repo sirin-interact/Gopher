@@ -232,8 +232,8 @@ func (s *Entities) saddleUp(r *room, horse *entity.Entity) {
 	if m.Gear[Head].Count <= 0 {
 		m.Gear[Head] = s.one("minecraft:iron_helmet")
 	}
-	hard := s.harshness(r.Level, blockAt(horse.Body.Pos))
-	m.Gear[Head], m.Gear[MainHand] = s.imbue(m.Gear[Head], hard), s.imbue(m.Gear[MainHand], hard)
+	hard := s.Harshness(r.Level, blockAt(horse.Body.Pos))
+	m.Gear[Head], m.Gear[MainHand] = s.imbue(ofMonster, m.Gear[Head], hard), s.imbue(ofMonster, m.Gear[MainHand], hard)
 	s.present(rider, m)
 	if s.appear(rider, r.Level, "JOCKEY") && s.in(r, horse) {
 		s.Seat(rider, horse)

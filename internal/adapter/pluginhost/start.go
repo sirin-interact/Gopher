@@ -66,6 +66,9 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 			err = errors.Join(err, mem.Close())
 		}
 	}()
+	if err := mem.Reserve(0, ring.OffPackets); err != nil {
+		return nil, err
+	}
 	var token [tokenSize]byte
 	var id [8]byte
 	rand.Read(token[:])

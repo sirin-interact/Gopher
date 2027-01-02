@@ -53,6 +53,7 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	m = e.Logic.(*Mob)             // which may have been rewritten
 	for slot, st := range m.Gear { // what it has taken off or put on since then is there only once
 		if had := gear[slot]; st != had && LivingOf(to).Gear[slot] == had {
+			SetDropChance(to, uint8(slot), DropChance(e, uint8(slot)))
 			s.Wear(to, uint8(slot), st)
 		}
 	}

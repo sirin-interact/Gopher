@@ -109,7 +109,6 @@ func (h *hoard) Courting(*entity.Entity, *Player, *int32) bool                { 
 func (h *hoard) Dividing(*entity.Entity, *int32) bool                         { return h.answer() }
 func (h *hoard) Vanishing(*entity.Entity) bool                                { return h.answer() }
 func (h *hoard) Merging(_, _ *entity.Entity) bool                             { return h.answer() }
-func (h *hoard) Priming(*entity.Entity, *float32, *bool) bool                 { return h.answer() }
 func (h *hoard) Going(*entity.Entity, *tick.Level, Exit)                      { h.answer() }
 func (h *hoard) Regrowing(*entity.Entity) bool                                { return h.answer() }
 func (h *hoard) Reviving(*entity.Entity, uint8) bool                          { return h.answer() }
@@ -129,20 +128,6 @@ func (h *hoard) Hiring(*entity.Entity, *registry.ID) bool         { return h.ans
 func (h *hoard) Loading(_ *entity.Entity, _ item.Stack, _ bool, uses *bool) bool {
 	*uses = *uses && h.r.IntN(3) > 0
 	return h.answer()
-}
-
-func (h *hoard) Bucketing(_ *Player, e *entity.Entity, _ item.Stack, _ *item.Stack, _ bool) bool {
-	return h.swallows(e)
-}
-
-func (h *hoard) Hiding(e *entity.Entity, _ geom.BlockPos) bool { return h.swallows(e) }
-
-// swallows takes down what is gone when somebody goes into a bucket or into stone. Cubes and bees keep what they have.
-func (h *hoard) swallows(e *entity.Entity) bool {
-	if about := h.data.Entities[e.Type]; !about.Is("AbstractCubeMob") && !about.Is("Bee") {
-		h.destroys(LivingOf(e).Gear[:]...)
-	}
-	return true
 }
 
 func (h *hoard) Shedding(_, dropped *entity.Entity) bool {
@@ -219,6 +204,27 @@ func (h *hoard) destroys(list ...item.Stack) {
 			h.look(h.env.Items.Encode(st), func(number int, n int32) { h.items[number].gone += n })
 		}
 	}
+}
+
+// takes counts what a being has in its hand as gone. On the official server, too, silverfish take it into their blocks, fish into a bucket,
+// creepers into their explosion, and a witch has it no more once she drinks.
+func (h *hoard) takes(e *entity.Entity) bool {
+	if l := LivingOf(e); l != nil {
+		h.destroys(l.Gear[MainHand])
+	}
+	return true
+}
+
+func (h *hoard) Hiding(e *entity.Entity, _ geom.BlockPos) bool { return h.answer() && h.takes(e) }
+
+func (h *hoard) Priming(e *entity.Entity, _ *float32, _ *bool) bool { return h.answer() && h.takes(e) }
+
+func (h *hoard) Bucketing(_ *Player, e *entity.Entity, _ item.Stack, _ *item.Stack, _ bool) bool {
+	return h.answer() && h.takes(e)
+}
+
+func (h *hoard) Potioning(e, _ *entity.Entity, how Potioning, _ *item.Stack) bool {
+	return h.answer() && (how != Uncorks || h.takes(e))
 }
 
 // removes lets an entity vanish with everything it has, unless it goes already.
@@ -641,8 +647,7 @@ func (h *hoard) tidy() {
 			}
 			if m, ok := e.Logic.(*Mob); ok {
 				m.Stays = true
-				_, witch := m.Nature.(*Witch)
-				e.Extra.PutBool("CanPickUpLoot", !witch) // what they hold is gone once they drink
+				e.Extra.PutBool("CanPickUpLoot", true)
 				if mobs++; mobs > 90 {
 					h.removes(e)
 				}
@@ -695,4 +700,48 @@ func TestNothingIsLostOrDoubled(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWhatGoesWithItsOwner has beings that hold something leave in ways in which nothing falls down, as on the official server.
+func TestWhatGoesWithItsOwner(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		h := newHoard(t, v, 1)
+		h.depth = deepestDeed
+		p := h.players[0]
+		for step, x := range []struct {
+			name  string
+			at    geom.Vec3
+			leave func(e *entity.Entity, m *Mob)
+		}{
+			{"pufferfish", geom.Vec3{X: -15, Y: 60, Z: -15}, func(e *entity.Entity, _ *Mob) {
+				h.Move(p.Entity, Place{Level: h.level, Pos: e.Body.Pos})
+				p.Inventory.Set(p.Held, h.stack("water_bucket", 1))
+				h.Interact(p, e, Touch{})
+			}},
+			{"silverfish", geom.Vec3{X: 5.5, Y: 64, Z: 5.5}, func(e *entity.Entity, m *Mob) {
+				silverfishMerges(h.Entities, e, m, &deed{at: geom.Vec3{X: 5.5, Y: 63.5, Z: 5.5}})
+			}},
+			{"creeper", geom.Vec3{X: 5.5, Y: 64, Z: 5.5}, func(e *entity.Entity, _ *Mob) { h.BlowUp(e) }},
+			{"witch", geom.Vec3{X: 5.5, Y: 64, Z: 5.5}, func(e *entity.Entity, m *Mob) {
+				witchDrinks(h.Entities, e, m, &deed{name: "minecraft:healing"})
+			}},
+		} {
+			e, m := h.put(x.name, x.at.X, x.at.Y, x.at.Z)
+			h.equip(e, m, MainHand, h.issue("redstone", 3))
+			h.audit(2 * step)
+			for try := 0; try < 100 && alive(e) && h.isItem(m.Gear[MainHand], "minecraft:redstone"); try++ {
+				x.leave(e, m)
+			}
+			if alive(e) && h.isItem(m.Gear[MainHand], "minecraft:redstone") {
+				t.Errorf("a %s keeps its redstone", x.name)
+			}
+			h.audit(2*step + 1)
+			if n := h.items[len(h.items)-1].n; n != 0 {
+				t.Errorf("%d redstone of a %s are still there", n, x.name)
+			}
+			if alive(e) {
+				h.removes(e)
+			}
+		}
+	})
 }

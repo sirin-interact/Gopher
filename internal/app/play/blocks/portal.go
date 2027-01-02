@@ -140,11 +140,11 @@ func (l *level) lightPortal(p pos) bool {
 			changes = append(changes, Change{Pos: block.Far(block.Add(f.corner, 0, y, 0), f.along, i), State: s})
 		}
 	}
-	return l.openPortal(changes, false)
+	return l.openPortal(changes, LitFrame, nil)
 }
 
-func (l *level) openPortal(changes []Change, paired bool) bool {
-	if !l.b.env.Listener.Opening(l.Level, nil, paired, &changes) {
+func (l *level) openPortal(changes []Change, what Doorway, by being) bool {
+	if !l.b.env.Listener.Opening(l.Level, by, what, &changes) {
 		return false
 	}
 	for _, c := range changes {
@@ -372,7 +372,7 @@ func (b *Blocks) PortalReach(l *tick.Level) int32 { return b.of(l).settings.Port
 
 // MakePortal builds a nether portal near a place: on free ground within reach, or on a platform of its own when there is none. It
 // returns the lowest block of the portal.
-func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach int32) (geom.BlockPos, bool) {
+func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach int32, by being) (geom.BlockPos, bool) {
 	lvl := b.of(l)
 	if b.known.portal == block.Air || b.known.obsidian == block.Air {
 		return near, false
@@ -420,7 +420,7 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach i
 			put(block.Add(block.Far(site, along, i), 0, y, 0), s)
 		}
 	}
-	return site, lvl.openPortal(changes, true)
+	return site, lvl.openPortal(changes, PairedPortal, by)
 }
 
 // portalSite looks for the closest ground with room for a portal, and rather one where a player can also step out.
@@ -471,17 +471,30 @@ func (l *level) portalRoom(p pos, along face, side int32) bool {
 }
 
 // EndPlatform clears the place where everybody arrives in the End and puts obsidian below it.
-func (b *Blocks) EndPlatform(l *tick.Level) geom.BlockPos {
+func (b *Blocks) EndPlatform(l *tick.Level, by being) geom.BlockPos {
 	lvl := b.of(l)
 	middle := pos{X: 100, Y: 49, Z: 0}
+	var changes []Change // also when there are none, listeners are asked
 	for x := int32(-2); x <= 2; x++ {
 		for z := int32(-2); z <= 2; z++ {
-			lvl.set(block.Add(middle, x, -1, z), b.known.obsidian, notify)
+			if at := block.Add(middle, x, -1, z); lvl.get(at) != b.known.obsidian {
+				changes = append(changes, Change{Pos: at, State: b.known.obsidian})
+			}
 			for y := range int32(3) {
 				if at := block.Add(middle, x, y, z); !lvl.air(at) {
-					lvl.destroy(at, true)
+					changes = append(changes, Change{Pos: at, State: block.Air})
 				}
 			}
+		}
+	}
+	if !b.env.Listener.Opening(l, by, Platform, &changes) {
+		return middle
+	}
+	for _, c := range changes {
+		if c.State == block.Air {
+			lvl.destroy(c.Pos, true)
+		} else {
+			lvl.set(c.Pos, c.State, notify)
 		}
 	}
 	return middle

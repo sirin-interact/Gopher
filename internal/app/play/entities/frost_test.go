@@ -175,3 +175,28 @@ func TestWaterBottlesPutOutFires(t *testing.T) {
 		t.Errorf("douses %v", ground.list)
 	}
 }
+
+// TestLockedFrost has beings whose frost a plugin holds where it is, in snow and outside, and others beside them.
+func TestLockedFrost(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	b.place(0, 64, 0, 0, 65, 0, "powder_snow")
+	ticks := func(e *entity.Entity) int32 { n, _ := e.Meta[b.known.frozen].(int32); return n }
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Kept().PutBool(frostLock, true)
+	q, _ := b.join("Bela", 6.5, 64, 0.5)
+	q.Kept().PutBool(frostLock, true)
+	q.SetInt(b.known.frozen, frozenAt)
+	cow, m := b.put("cow", 12.5, 64, 0.5)
+	m.Still = true
+	if err := b.Rewrite(cow, b.Save(cow).PutBool(frostLock, true).Put("TicksFrozen", int32(30))); err != nil {
+		t.Fatal(err)
+	}
+	b.pass(50)
+	equal(t, "in snow, frozen and a little cold", [3]int32{ticks(p.Entity), ticks(q.Entity), ticks(cow)}, [3]int32{0, frozenAt, 30})
+	equal(t, "the cow is slower", m.Value(b.known.speed), 0.18928571697324514) // as on the official server with these ticks
+	equal(t, "who is frozen gets hurt, the others not", [3]bool{p.Health < 20, q.Health < 20, m.Health < 10}, [3]bool{false, true, false})
+	q.Kept().Delete(frostLock)
+	p.Kept().Delete(frostLock)
+	b.pass(10)
+	equal(t, "let go", [2]int32{ticks(p.Entity), ticks(q.Entity)}, [2]int32{10, frozenAt - 20})
+}
