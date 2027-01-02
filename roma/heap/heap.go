@@ -5,6 +5,7 @@ import (
 	"math/bits"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/mem"
@@ -120,6 +121,8 @@ type Heap struct {
 
 	// Referent is the offset of the field in java.lang.ref.Reference.
 	Referent uint32
+
+	collected time.Time // when the last collection was
 
 	marker marker
 }

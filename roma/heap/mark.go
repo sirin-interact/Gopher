@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const bufferSize = 512
@@ -251,7 +252,17 @@ func (h *Heap) StartSweep() {
 	n := h.marker.bytes.Load()
 	h.liveBytes.Store(n)
 	h.fresh.Store(0)
-	h.trigger.Store(max(min(minTrigger, int64(h.count)*BlockSize/4), min(n, (int64(h.count)*BlockSize-n)/2)))
+	// While there is much garbage, the heap may become twice as large until the next time. When collections are rare, they cost nothing, and the
+	// memory is better for others.
+	room, now := n, time.Now()
+	switch since := now.Sub(h.collected); {
+	case since > 5*time.Second:
+		room = n / 4
+	case since > time.Second:
+		room = n / 2
+	}
+	h.collected = now
+	h.trigger.Store(max(min(minTrigger, int64(h.count)*BlockSize/4), min(room, (int64(h.count)*BlockSize-n)/2)))
 	h.marker.cycles.Add(1)
 }
 
