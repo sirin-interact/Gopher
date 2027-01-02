@@ -215,7 +215,7 @@ func TestMobsGoOnWithNewData(t *testing.T) {
 
 // TestThingsGoOnWithNewData is the same for what is no being. Whoever finds a field here adds it to save, if files have it, and to resumes.
 func TestThingsGoOnWithNewData(t *testing.T) {
-	arrows := []string{"Damage", "Crit", "Pickup", "Pierce", "life", "shake", "stuck", "in", "held"}
+	arrows := []string{"Damage", "Crit", "Pickup", "Pierce", "Thud", "life", "shake", "stuck", "in", "held"}
 	bullets, balls := []string{"turns", "wish", "side", "sided"}, []string{"Power", "Kindle", "Push"}
 	but := func(lists ...[]string) []string { return slices.Concat(append(lists, []string{"rocket"})...) }
 	logic := func(e *entity.Entity) any { return e.Logic }

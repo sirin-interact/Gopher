@@ -24,6 +24,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
@@ -41,6 +42,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Allay;
 import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Axolotl;
 import org.bukkit.entity.Bee;
 import org.bukkit.entity.Cat;
@@ -185,7 +187,8 @@ public final class Herder extends JavaPlugin {
                 look(Enderman.class, "block", Material.DIRT, (enderman, block) -> enderman.setCarriedBlock(block.createBlockData()),
                         enderman -> enderman.getCarriedBlock() == null ? null : enderman.getCarriedBlock().getMaterial()),
                 look(Minecart.class, "block", Material.TNT, (cart, block) -> cart.setDisplayBlockData(block.createBlockData()),
-                        cart -> cart.getDisplayBlockData().getMaterial()));
+                        cart -> cart.getDisplayBlockData().getMaterial()),
+                look(Arrow.class, "sound", Sound.ENTITY_COW_AMBIENT, Arrow::setHitSound, Arrow::getHitSound));
     }
 
     /** Gives one entity of each kind every look, then changes something else about it. */
