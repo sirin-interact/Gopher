@@ -57,12 +57,18 @@ func (l *level) climbing(changes []Change, planned map[pos]state) []Change {
 			continue
 		}
 		c.State = l.draped(c.Pos, c.State, true)
-		all = append(all, c)
 		if _, taken := planned[block.Next(c.Pos, geom.Up)]; !taken {
 			if top, ok := l.drape(c.Pos, c.State, l.halfOfThem); ok {
-				all = append(all, top)
+				for _, side := range block.Sides {
+					if name := block.SideProperty(side); l.b.table.Get(top.State, name) != block.WallNone {
+						c.State = l.b.table.With(c.State, name, block.WallTall)
+					}
+				}
+				all = append(all, c, top)
+				continue
 			}
 		}
+		all = append(all, c)
 	}
 	return all
 }

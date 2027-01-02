@@ -414,10 +414,11 @@ func TestListenersHearOfClimbingMoss(t *testing.T) {
 				}
 			}
 			for _, c := range x.fed {
-				if now := s.l.get(c.Pos); s.l.isMossCarpet(c.State) {
+				if s.l.isMossCarpet(c.State) {
 					met[upper(c.Pos) != block.Air]++
-				} else if now != c.State {
-					t.Errorf("the upper part at %v is %s, not %s", c.Pos, s.text(c.Pos), d.AppendState(nil, c.State))
+				}
+				if s.l.get(c.Pos) != c.State {
+					t.Errorf("the part at %v is %s, not %s", c.Pos, s.text(c.Pos), d.AppendState(nil, c.State))
 				}
 			}
 			if changed != len(x.fed) || changed < 7 {
