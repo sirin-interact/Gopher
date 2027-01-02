@@ -30,6 +30,7 @@ import gopher.gen.Pos;
 import gopher.gen.Vec;
 import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
+import gopher.live.entity.HostEntity;
 import gopher.live.event.EventBridge;
 import gopher.plugin.Silence;
 import gopher.value.Check;
@@ -103,6 +104,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemMendEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
@@ -419,6 +421,30 @@ final class EventChecks {
         block.setType(Material.STONE);
         same(List.of("ZOMBIE OAK_DOOR to AIR: true", "WITHER OAK_DOOR to AIR: false", "ZOMBIE OAK_DOOR to DIRT: false", "WITHER OAK_DOOR to DIRT: false",
                 "ZOMBIE STONE to AIR: false", "WITHER STONE to AIR: false", "ZOMBIE STONE to DIRT: false", "WITHER STONE to DIRT: false"), heard);
+    }
+
+    /** The orb of experience that a plugin gives is only there for the event. */
+    public static void givenOrbsDoNotStay() {
+        List<Entity> made = new ArrayList<>();
+        listening(event -> {
+            if (event instanceof PlayerItemMendEvent mend) {
+                made.add(mend.getExperienceOrb());
+                made.add(mend.getPlayer().getWorld().createEntity(mend.getPlayer().getLocation(), Cow.class));
+                mend.setRepairAmount(3);
+            }
+        }, () -> {
+            MemoryCore.Answer answer = core.fire(Events.ItemWear.NUMBER, out -> {
+                out.i32(LiveChecks.player("Alice").getEntityId());
+                out.item(Item.EMPTY);
+                out.u8(0);
+                out.i32(-2);
+                out.i32(5);
+                out.i32(10);
+            });
+            same(3, answer.changed().i32());
+        });
+        same(List.of(true, false), made.stream().map(entity -> ((HostEntity) entity).isGone()).toList());
+        made.getLast().remove();
     }
 
     public static void handlersChangeWhatHappens() {

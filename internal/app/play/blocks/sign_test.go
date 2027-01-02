@@ -3,12 +3,15 @@ package blocks
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -214,6 +217,41 @@ func TestSignsHaveFourLines(t *testing.T) {
 			t.Errorf("%s is %s", text, nbt.Format(got))
 		}
 	}
+}
+
+// Measured in all versions: x and z count from the middle of the sign.
+func TestSidesOfSigns(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld")
+		at := p3(7, 1, -3)
+		for _, c := range []struct {
+			sign  string
+			x, z  float64
+			front bool
+		}{
+			{"oak_sign[rotation=0]", 1.5, 0, true}, {"oak_sign[rotation=0]", -1.5, 0, true}, {"oak_sign[rotation=0]", 1.25, 1e-6, true}, {"oak_sign[rotation=0]", 1.25, -1e-6, false}, {"oak_sign[rotation=0]", 1.25, -1e-8, true},
+			{"oak_sign[rotation=4]", 0, 1.5, false}, {"oak_sign[rotation=4]", 0, -1.5, true}, {"oak_sign[rotation=4]", -1e-6, 1.25, true}, {"oak_sign[rotation=4]", 1e-6, -1.25, false}, {"oak_sign[rotation=4]", -1e-8, 1.25, false},
+			{"oak_sign[rotation=8]", 1.5, 0, true}, {"oak_sign[rotation=8]", -1.5, 0, true}, {"oak_sign[rotation=8]", 0, 1.5, false}, {"oak_sign[rotation=8]", -1.25, 1e-6, false},
+			{"oak_sign[rotation=12]", 0, 1.5, true}, {"oak_sign[rotation=12]", 0, -1.5, true}, {"oak_sign[rotation=12]", -1e-6, 1.25, false},
+			{"oak_sign[rotation=2]", -1.5, 1.5, true}, {"oak_sign[rotation=6]", 1.5, 1.5, false}, {"oak_sign[rotation=10]", 1.5, 1.5, true}, {"oak_sign[rotation=14]", -1.5, 1.5, true},
+			{"oak_sign[rotation=3]", 1.5, 0, false}, {"oak_sign[rotation=13]", 0, 1.5, true},
+			{"oak_wall_sign[facing=north]", 1.5, 0, true}, {"oak_wall_sign[facing=north]", 1.5, 0.43, true}, {"oak_wall_sign[facing=north]", 1.5, 0.4374, true}, {"oak_wall_sign[facing=north]", 1.5, 0.4376, false},
+			{"oak_wall_sign[facing=north]", 1.5, 0.4375, true}, {"oak_wall_sign[facing=north]", -1.5, 0.4375, false}, {"oak_wall_sign[facing=south]", -1.5, -0.4375, true}, {"oak_wall_sign[facing=south]", 1.5, -0.44, false},
+			{"oak_wall_sign[facing=west]", 0.4, 1.5, true}, {"oak_wall_sign[facing=west]", 0.4375, 1.5, false}, {"oak_wall_sign[facing=west]", 0.4375, -1.5, true}, {"oak_wall_sign[facing=east]", -0.4375, 1.5, true}, {"oak_wall_sign[facing=east]", -0.45, 1.5, false},
+			{"oak_hanging_sign[rotation=8]", -1.5, 0, true}, {"oak_hanging_sign[rotation=8,attached=true]", -1.5, 0, true}, {"oak_hanging_sign[rotation=4]", 0, 1.5, false}, {"oak_hanging_sign[rotation=12]", 0, -1.5, true},
+			{"oak_wall_hanging_sign[facing=north]", 1.5, 0, true}, {"oak_wall_hanging_sign[facing=north]", -1.5, 0, false}, {"oak_wall_hanging_sign[facing=north]", 1.25, 1e-6, false}, {"oak_wall_hanging_sign[facing=south]", -1.5, 0, true},
+			{"oak_wall_hanging_sign[facing=east]", 0, -1.5, true}, {"oak_wall_hanging_sign[facing=west]", 0, 1.5, false}, {"oak_wall_hanging_sign[facing=west]", 0, -1.5, true},
+		} {
+			if name, _, _ := strings.Cut(c.sign, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue // of the facts made by hand
+			}
+			who := block.Middle(at)
+			who.X, who.Z = who.X+c.x, who.Z+c.z
+			if s.l.facingFront(at, s.state(c.sign), who) != c.front {
+				t.Errorf("%s from %g, %g: front is not %t", c.sign, c.x, c.z, c.front)
+			}
+		}
+	})
 }
 
 // TestPensOfSigns has who may write on a sign: who has its window open and stays near, or whom a plugin has chosen.

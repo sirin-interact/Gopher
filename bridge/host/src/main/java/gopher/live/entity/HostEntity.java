@@ -807,7 +807,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public int getMaxFireTicks() {
-        return MAX_FIRE_TICKS;
+        return this instanceof Player ? MAX_FIRE_TICKS : 0;
     }
 
     @Override

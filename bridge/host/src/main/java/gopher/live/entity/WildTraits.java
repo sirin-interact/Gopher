@@ -416,6 +416,10 @@ public final class WildTraits {
             return self.field(BEAM) instanceof Compound beam ? beam.integer(what, 0) : 0;
         }
 
+        public static boolean setLaser(HostEntity self, boolean on) {
+            return self.order("shine", on ? 1 : 0) instanceof Number done && done.intValue() != 0;
+        }
+
         public static boolean hasLaser(HostEntity self) {
             return self.integer("DATA_ID_ATTACK_TARGET", 0) != 0;
         }

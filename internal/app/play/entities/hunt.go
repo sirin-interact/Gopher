@@ -195,6 +195,7 @@ func (s *Entities) SetTarget(e, o *entity.Entity, why Aim) bool {
 	}
 	if o == nil {
 		m.mind.target = 0
+		s.ShowBeam(e, false)
 		return true
 	}
 	return s.roomOf(o) == s.roomOf(e) && LivingOf(o) != nil && m.hunt(o)
