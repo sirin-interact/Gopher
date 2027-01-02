@@ -219,6 +219,31 @@ func TestHeadsTurnAsPluginsSay(t *testing.T) {
 		b.pass(1)
 		equal(t, "pitch of a dolphin", e.Body.Rot.Pitch, -15*float32(i+1))
 	}
+
+	e, _ = b.put("wither", 0.5, 64, 0.5)
+	for range 3 {
+		b.Gaze(e, to, 7, 15)
+		b.pass(1)
+	}
+	equal(t, "yaw and pitch of one that never thinks", [2]float32{e.Body.HeadYaw, e.Body.Rot.Pitch}, [2]float32{21, -15})
+}
+
+// TestPluginsKnowHowBodiesStand has what plugins are told of a cow that looks behind itself.
+func TestPluginsKnowHowBodiesStand(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	b.join("Anna", 0.5, 64, 8.5)
+	e, _ := b.put("cow", 0.5, 64, 0.5)
+	b.Mute(e, 0, true)
+	b.Look(e, geom.Rot{})
+	for range 20 {
+		b.Gaze(e, geom.Vec3{X: -2.5, Y: 65, Z: 0.5}, 30, 40)
+		b.pass(1)
+	}
+	if yaw := BodyYaw(e); e.Body.HeadYaw != 90 || yaw < 15 || yaw > 90 {
+		t.Errorf("its head is turned to %v and its body to %v", e.Body.HeadYaw, yaw)
+	}
+	b.TurnBody(e, -20)
+	equal(t, "turned by somebody else", [2]float32{BodyYaw(e), e.Body.HeadYaw}, [2]float32{-20, 90})
 }
 
 // TestOthersLeadMobsForLong: each way that others give a being has its own time, however long it has been led before.
