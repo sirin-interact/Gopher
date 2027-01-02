@@ -66,6 +66,7 @@ const (
 	Clashes
 	Landings
 	Pangs
+	Lures
 
 	Bumps = BlockBumps | EntityBumps
 )

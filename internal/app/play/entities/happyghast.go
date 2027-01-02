@@ -293,31 +293,27 @@ func happyTempted(rank int8, pace float64) goal {
 		food := t.m.kind.eats(st)
 		return food || st.Count > 0 && !t.m.Baby() && !t.w.s.happyHarnessed(t.m) && t.w.s.data.Tagged(itemTypes, "minecraft:happy_ghast_tempt_items", st.Item)
 	}
-	holds := func(t *thought, p *Player) bool {
-		reach := t.m.Value(t.w.s.known.temptRange)
-		return p != nil && !p.Dead() && p.Mode != Spectator && between(p.Body.Pos, t.b.Pos) < reach*reach && (likes(t, p.Gear[MainHand]) || likes(t, p.Gear[OffHand]))
-	}
-	return goal{name: "tempt_for_non_pathfinders", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		best := math.Inf(1)
-		if _, far := t.nearest(); far > sq(temptSight) {
-			return false
-		}
-		for _, g := range t.w.room.humans {
-			if far := between(g.at, t.b.Pos); far < best {
-				if p := t.w.room.players[g.who]; holds(t, p) {
-					t.m.mind.feeder, best = p.ID, far
-				}
-			}
-		}
-		return !math.IsInf(best, 1)
-	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.feeder)) }, run: func(t *thought) {
-		p := t.player(t.m.mind.feeder)
+	return lured(goal{name: "tempt_for_non_pathfinders", rank: rank, run: func(t *thought) {
 		near := happyPulls
 		if t.m.Baby() {
 			near = happyLures
 		}
-		t.happyGoes(p.Entity, near, pace)
-	}, end: happyLeaves}
+		t.happyGoes(t.feeder(), near, pace)
+	}, end: happyLeaves}, func(t *thought) (best *Player) {
+		if _, far := t.nearest(); far > sq(temptSight) {
+			return nil
+		}
+		reach := t.m.Value(t.w.s.known.temptRange)
+		most := reach * reach
+		for _, g := range t.w.room.humans {
+			if far := between(g.at, t.b.Pos); far < most {
+				if p := t.w.room.players[g.who]; likes(t, p.Gear[MainHand]) || likes(t, p.Gear[OffHand]) {
+					best, most = p, far
+				}
+			}
+		}
+		return best
+	})
 }
 
 // happyGoes brings a happy ghast closer to somebody.
