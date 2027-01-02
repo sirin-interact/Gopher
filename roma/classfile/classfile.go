@@ -79,16 +79,20 @@ type Inner struct {
 	Access             uint16
 }
 
-// Parse reads a class file. It accepts whatever keeps later stages safe and is not a verifier. Nobody may write to data afterwards.
+// Parse reads a class file. It accepts whatever keeps later stages safe and is not a verifier. Nobody may write to data afterwards. Its errors
+// are in the words of a real JVM where programs may have seen them, with a zero in place of the name by which the class was asked for.
 func Parse(data []byte) (*File, error) {
 	r := &reader{b: data}
 	f := &File{}
 	if r.u4() != 0xcafebabe {
-		r.fail("no class file")
+		if len(data) >= 8 { // shorter ones are cut off
+			r.fail("Incompatible magic value %d in class file \x00", binary.BigEndian.Uint32(data))
+		}
+		r.fail("Truncated class file")
 	}
 	f.Minor, f.Major = r.u2(), r.u2()
 	if r.err == nil && (f.Major < 45 || f.Major > 400) {
-		r.fail("version %d.%d", f.Major, f.Minor)
+		return nil, &ErrVersion{"", f.Major, f.Minor}
 	}
 	newer := f.Major > MaxMajor
 	f.Pool = r.pool(data)
@@ -166,13 +170,10 @@ func Parse(data []byte) (*File, error) {
 		}
 	}
 	if r.err == nil && len(r.b) > 0 {
-		r.fail("%d bytes too many", len(r.b))
+		r.fail("Extra bytes at the end of class file \x00")
 	}
 	if r.err != nil {
-		if f.Name != "" {
-			return nil, fmt.Errorf("read class %s: %w", f.Name, r.err)
-		}
-		return nil, fmt.Errorf("read class: %w", r.err)
+		return nil, r.err
 	}
 	return f, nil
 }

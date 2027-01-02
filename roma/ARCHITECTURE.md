@@ -140,4 +140,4 @@ HotSpot is the oracle. `roma/testdata/programs/NAME.java` are run on both, and t
 5. Native libraries of plugins in Go, server internals, `java.desktop`, extractor and helper.
 6. Cache of machine code, snapshot of the booted heap, long runs, default.
 
-Known gaps: gray images are drawn through their colors, where a real JVM copies the gray values; compiled frames keep references that are dead until the method returns (the collector reads all places of a frame); handles of native libraries exist only for what is in `roma/lib`; the class verifier is that of the library for the code it makes, not for classes from outside.
+Known gaps: classes are never unloaded, so each reload of a plugin keeps what the old one had (a few MiB); gray images are drawn through their colors, where a real JVM copies the gray values; compiled frames keep references that are dead until the method returns (the collector reads all places of a frame); handles of native libraries exist only for what is in `roma/lib`; the class verifier is that of the library for the code it makes, not for classes from outside.

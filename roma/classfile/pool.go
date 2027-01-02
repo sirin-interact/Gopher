@@ -170,7 +170,7 @@ func (r *reader) pool(data []byte) Pool {
 		case TagMethodHandle:
 			r.take(3)
 		default:
-			r.fail("constant %d has the unknown tag %d", i, tag)
+			r.fail("Unknown constant tag %d in class file \x00", tag)
 		}
 	}
 	for i := 1; i < n && r.err == nil; i++ {
@@ -217,7 +217,7 @@ func (r *reader) fail(format string, a ...any) {
 
 func (r *reader) take(n int) []byte {
 	if n < 0 || n > len(r.b) {
-		r.fail("the file ends too early")
+		r.fail("Truncated class file")
 		return nil
 	}
 	b := r.b[:n:n]

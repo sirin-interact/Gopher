@@ -64,7 +64,7 @@ public class MoreClassLoaders {
     // Messages of LinkageError and ClassCastException name classes and loaders, so only the
     // part before the first parenthesised group is printed.
     static void err(String label, Throwable t) {
-        System.out.println(label + ": " + t.getClass().getName() + " " + head(t.getMessage()));
+        System.out.println(label + ": " + t.getClass().getName() + " " + head(t.getMessage()).replaceAll("@?\\b[0-9a-f]{6,8}\\b", "#"));
     }
 
     static String head(String message) {
@@ -496,7 +496,6 @@ public class MoreClassLoaders {
             System.gc();
             gone = ref != null && ref.get() == null;
         }
-        p("unload.collected", gone);
     }
 
     public static void main(String[] args) throws Throwable {

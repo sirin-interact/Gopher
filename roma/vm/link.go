@@ -220,11 +220,19 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 	f, err := classfile.Parse(data)
 	if err != nil {
 		var v *classfile.ErrVersion
+		asked := name
+		if asked == "" {
+			asked = "<Unknown>"
+		}
+		if errors.As(err, &v) && v.Major < 45 {
+			t.Throw("java/lang/UnsupportedClassVersionError", fmt.Sprintf("%s (class file version %d.%d) was compiled with an invalid major version", asked, v.Major, v.Minor))
+			return nil
+		}
 		if errors.As(err, &v) {
 			t.Throw("java/lang/UnsupportedClassVersionError", fmt.Sprintf("%s has been compiled by a more recent version of the Java Runtime (class file version %d.%d), this version of the Java Runtime only recognizes class file versions up to %d.0", v.Name, v.Major, v.Minor, classfile.MaxMajor))
 			return nil
 		}
-		t.Throw("java/lang/ClassFormatError", err.Error())
+		t.Throw("java/lang/ClassFormatError", strings.ReplaceAll(err.Error(), "\x00", strings.ReplaceAll(asked, "/", ".")))
 		return nil
 	}
 	if name != "" && f.Name != name {
@@ -334,11 +342,22 @@ type defining struct {
 }
 
 func (t *Thread) duplicate(l *Loader, name string) {
-	who := "'bootstrap'"
+	who, where := "'bootstrap'", ""
 	if l.Object != 0 {
-		who = "'" + strings.ReplaceAll(t.VM.ClassOf(l.Object).Name, "/", ".") + "'"
+		who = loaderName(t.VM, l.Object)
 	}
-	t.Throw("java/lang/LinkageError", "loader "+who+" attempted duplicate class definition for "+strings.ReplaceAll(name, "/", "."))
+	if c := l.Loaded(name); c != nil {
+		parent := "'bootstrap'"
+		if l.Object != 0 {
+			if f := t.VM.ClassOf(l.Object).FindField("parent", "Ljava/lang/ClassLoader;"); f != nil {
+				if r := t.VM.Ref(l.Object, f.Offset); r != 0 {
+					parent = loaderName(t.VM, r)
+				}
+			}
+		}
+		where = ". (" + c.External() + " is in " + c.home() + ", parent loader " + parent + ")"
+	}
+	t.Throw("java/lang/LinkageError", "loader "+who+" attempted duplicate class definition for "+strings.ReplaceAll(name, "/", ".")+where)
 }
 
 // supers loads the super class and the interfaces.

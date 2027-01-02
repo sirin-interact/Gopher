@@ -52,7 +52,7 @@ public class MoreInvoke {
     }
 
     static void err(String label, Throwable t) {
-        System.out.println(label + ": " + t.getClass().getName() + " " + head(t.getMessage()));
+        System.out.println(label + ": " + t.getClass().getName() + " " + head(t.getMessage()).replaceAll("@?\\b[0-9a-f]{6,8}\\b", "#"));
     }
 
     static String head(String message) {
