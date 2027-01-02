@@ -19,15 +19,19 @@ func checkColumn(t *testing.T, c *Column) {
 	t.Helper()
 	traits := &c.Dim.mem.states.traits
 	for i := 1; i < len(c.Sec)-1; i++ {
-		var nonAir, fluid, ticking uint16
+		var nonAir, fluid, ticking, layers uint16
 		for n := range Volume {
 			tr := traits[c.StateAt(i, n)]
+			layers |= uint16(tr>>2&1) << (n >> 8)
 			nonAir += uint16(tr >> WorldSurface & 1)
 			fluid += uint16(tr & hasFluid)
 			ticking += uint16(tr >> 2 & 1)
 		}
 		if s := &c.Sec[i]; s.NonAir != nonAir || s.WithFluid != fluid || s.Ticking != ticking {
 			t.Fatalf("section %d counts %d %d %d, want %d %d %d", i, s.NonAir, s.WithFluid, s.Ticking, nonAir, fluid, ticking)
+		}
+		if got := c.Ticking()[i]; layers&^got != 0 || ticking == 0 && got != 0 {
+			t.Fatalf("section %d has something for random ticks in layers %b, but tells %b", i, layers, got)
 		}
 	}
 	for _, kind := range kept {

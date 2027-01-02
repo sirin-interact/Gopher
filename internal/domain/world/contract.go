@@ -90,8 +90,11 @@ type Column struct {
 	Status     Status
 	Dirty      bool
 	LightValid bool
+	Awake      bool // its blocks and entities run, as whoever keeps the chunks says
 	Rev        uint32
 	Sec        []Section
+	ticking    []uint16                // see Ticking
+	few        [28]uint16              // behind ticking, unless there are more sections
 	Heights    [4][wordsPerMap]uint64  // see HeightMap
 	Entities   map[uint32]*BlockEntity // y<<8 | z<<4 | x, y relative to MinY
 	BlockTicks []ScheduledTick

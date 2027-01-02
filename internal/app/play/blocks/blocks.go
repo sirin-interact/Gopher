@@ -50,7 +50,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Works is the same for what needs no entities and no luck: scheduled ticks, block events and block entities. Nil stands for Active.
 	Works func(*tick.Level, geom.ChunkPos) bool
-	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
+	// Regions appends the regions that have active chunks, so that nobody has to go through all of them. It may be nil. Otherwise those
+	// chunks are Awake, too.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings

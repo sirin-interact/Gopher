@@ -11,7 +11,12 @@ func cell(x, y, z int32) int { return int(y&15)<<8 | int(z&15)<<4 | int(x&15) }
 
 // NewColumn returns a finished, empty chunk without light.
 func (d *Dimension) NewColumn(p geom.ChunkPos) *Column {
-	return &Column{Pos: p, Dim: d, Status: Full, Sec: make([]Section, d.Sections+2)}
+	c := &Column{Pos: p, Dim: d, Status: Full, Sec: make([]Section, d.Sections+2)}
+	if c.ticking = c.few[:]; len(c.Sec) > len(c.few) {
+		c.ticking = make([]uint16, len(c.Sec))
+	}
+	c.ticking = c.ticking[:len(c.Sec)]
+	return c
 }
 
 // Get returns the state at a block of this chunk, air outside the build height.
@@ -33,6 +38,10 @@ func (c *Column) Spot(section, i int) geom.BlockPos {
 func (c *Column) StateAt(section, i int) registry.State {
 	return registry.State(c.Sec[section].get(&c.Dim.mem, i&(Volume-1)))
 }
+
+// Ticking has a bit for each layer of each section in which there may be something for random ticks, the lowest layer first.
+// Where there is none, nobody has to look at the blocks.
+func (c *Column) Ticking() []uint16 { return c.ticking }
 
 // Set changes one block and keeps counters, height maps and the record of changes up to date.
 func (c *Column) Set(x, y, z int32, v registry.State) (old registry.State, ok bool) {
@@ -72,8 +81,32 @@ func (c *Column) put(i, at int, v uint16) (before uint16, ok bool) {
 		s.count(now&^was, 1)
 		s.count(was&^now, ^uint16(0))
 		c.followHeights(i, at, was, now)
+		c.followTicks(i, at, now)
 	}
 	return before, true
+}
+
+func (c *Column) followTicks(section, at int, now uint8) {
+	switch {
+	case c.Sec[section].Ticking == 0:
+		c.ticking[section] = 0
+	case now&ticks != 0:
+		c.ticking[section] |= 1 << (at >> 8)
+	}
+}
+
+// findTicks is followTicks for a section that was filled.
+func (c *Column) findTicks(section int, cells *[Volume]uint16) {
+	traits, layers := &c.Dim.mem.states.traits, uint16(0)
+	for y := 0; y < 16 && c.Sec[section].Ticking != 0; y++ {
+		for _, v := range cells[y<<8 : (y+1)<<8] {
+			if traits[v]&ticks != 0 {
+				layers |= 1 << y
+				break
+			}
+		}
+	}
+	c.ticking[section] = layers
 }
 
 func (c *Column) followHeights(section, at int, was, now uint8) {
@@ -132,6 +165,7 @@ func (c *Column) Replace(i int, cells *[Volume]uint16) (n int, ok bool) {
 		}
 		c.seen(i) // before the blocks are, so that nobody takes an older copy for right after having seen them
 		r.changed(&c.Sec[i])
+		c.findTicks(i, cells)
 		differ.Each(func(at int) { c.followHeights(i, at, m.states.traits[old[at]], m.states.traits[cells[at]]) })
 	}
 	c.Sec[i].Rev++
@@ -151,7 +185,11 @@ func (c *Column) Fill(i int, cells *[Volume]uint16) error {
 	if err := c.fillable(i); err != nil {
 		return err
 	}
-	return c.Sec[i].fill(&c.Dim.mem, nil, cells)
+	if err := c.Sec[i].fill(&c.Dim.mem, nil, cells); err != nil {
+		return err
+	}
+	c.findTicks(i, cells)
+	return nil
 }
 
 func (c *Column) fillable(i int) error {
@@ -205,7 +243,7 @@ func (c *Column) Release() {
 		s.freeLight(m, Sky)
 		s.freeLight(m, Glow)
 	}
-	c.Dim, c.Sec, c.changes = nil, nil, changes{}
+	c.Dim, c.Sec, c.ticking, c.changes = nil, nil, nil, changes{}
 }
 
 // Time is the game time that At of scheduled ticks refers to, 0 before the column is added to a world.
