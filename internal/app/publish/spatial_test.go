@@ -124,6 +124,97 @@ func TestChunksOfThoseWhoLeaveMeanwhile(t *testing.T) {
 	}
 }
 
+// asked is what every viewer has asked for last.
+type asked map[uint32]ask
+
+type ask struct {
+	level         *tick.Level
+	center        geom.ChunkPos
+	radius, alive int32
+	makes         bool
+}
+
+func (a asked) View(id uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool) {
+	a[id] = ask{l, center, radius, alive, makes}
+}
+func (a asked) Forget(id uint32) { delete(a, id) }
+
+// Whatever plugins do between the steps, every viewer ends up with the chunks that it would have if it asked while it is moved.
+func TestEverybodyAsksForTheOwnChunks(t *testing.T) {
+	got := asked{}
+	r := newRig(t, 4, func(o *Options) {
+		o.Chunks, o.Explores = got, func(l *tick.Level) bool { return l.Index == 0 }
+	})
+	levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
+	want := func(c *client) ask {
+		return ask{c.Viewer.level.Level, c.area.center, max(c.area.radius, min(c.loaded, maxView)), c.alive, !c.idle}
+	}
+	elsewhere := map[*client]bool{} // since it is clear who needs which chunks
+	act := func() {
+		at := func() float64 { return r.rand.Float64()*160 - 80 }
+		if n := len(r.clients); n < 3 || n < 30 && r.rand.IntN(8) == 0 {
+			elsewhere[r.join(levels[r.rand.IntN(2)], at(), at(), 2+r.rand.Int32N(5))] = true
+			return
+		}
+		switch c := r.clients[r.rand.IntN(len(r.clients))]; r.rand.IntN(12) {
+		case 0:
+			r.leave(c)
+			if _, left := got[c.link.ID()]; left {
+				t.Fatal("somebody who has left still has chunks")
+			}
+		case 1, 2:
+			c.travel(levels[r.rand.IntN(2)])
+			elsewhere[c] = true
+		case 3:
+			c.SetView(2 + r.rand.Int32N(5))
+		case 4:
+			c.SetLoaded(r.rand.Int32N(9))
+		case 5:
+			c.SetAlive(r.rand.Int32N(5))
+		case 6:
+			c.SetSpectator(r.rand.IntN(2) == 0)
+		default:
+			r.moveTo(c.level, c.body, at(), at())
+		}
+	}
+	rounds := 3000
+	if raceEnabled {
+		rounds = 500
+	}
+	for round := range rounds {
+		for range 5 {
+			act()
+		}
+		if r.rand.IntN(2) == 0 {
+			r.between = func(int) {
+				for range r.rand.IntN(4) {
+					act()
+				}
+			}
+		}
+		clear(elsewhere)
+		r.publish()
+		r.between = nil
+		for quiet := range 2 {
+			for _, c := range r.clients {
+				now, asks := got[c.link.ID()]
+				if !elsewhere[c] && now != want(c) {
+					t.Fatalf("round %d, %t: asked for %v, want %v", round, quiet > 0, now, want(c))
+				}
+				if asks && now.radius < minView {
+					t.Fatalf("round %d: somebody who is nowhere has asked for %v", round, now)
+				}
+				c.link.Take()
+			}
+			clear(elsewhere)
+			r.publish()
+		}
+		if len(got) != len(r.clients) {
+			t.Fatalf("%d viewers have chunks, want %d", len(got), len(r.clients))
+		}
+	}
+}
+
 func TestWatchersFollowThePublishedView(t *testing.T) {
 	r := newRig(t, 4, nil)
 	l, other := r.addLevel(1), r.addLevel(1)

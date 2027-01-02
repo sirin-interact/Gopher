@@ -172,7 +172,7 @@ func TestWalkers(t *testing.T) {
 
 // BenchmarkWalkers is the publish phase of a crowd that is far from each other.
 func BenchmarkWalkers(b *testing.B) {
-	for _, players := range []int{400, 3000} {
+	for _, players := range []int{20, 400, 3000} {
 		w := newWalkers(b, players, 12)
 		for range 200 {
 			w.step(true)
