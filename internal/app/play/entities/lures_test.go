@@ -239,8 +239,8 @@ func TestZoneFollowsTheSettings(t *testing.T) {
 		for range 2 {
 			r.zone.move(r)
 			home, side := entity.ChunkAt(p.Body.Pos), 2*reach+1
-			equal(t, "chunks of the zone", len(r.zone.chunks), int(side*side))
-			for c, n := range r.zone.chunks {
+			equal(t, "chunks of the zone", r.zone.chunks, side*side)
+			for c, n := range r.zone.near() {
 				if n != 1 || max(abs(c.X-home.X), abs(c.Z-home.Z)) > reach {
 					t.Fatalf("chunk %v counts %d times with a range of %d around %v", c, n, reach, home)
 				}

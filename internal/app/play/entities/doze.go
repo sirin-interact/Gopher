@@ -73,35 +73,49 @@ type human struct {
 	who int // index in room.players
 }
 
-const nearSight = 64 // blocks around a region in which its beings know all players
+const (
+	nearSight = 64  // blocks around a region in which its beings know all players
+	wideSight = 160 // and up to which they ask for those around the region only
+)
 
 // humans returns the players of whom some may be up to reach blocks away from a being, in their usual order.
 func (w *worker) humans(reach float64) []human {
-	if w.every || !(reach <= nearSight) {
+	switch {
+	case w.every || !(reach <= wideSight):
 		return w.room.humans
+	case reach <= nearSight:
+		return w.near
 	}
-	return w.near
+	if !w.wide.ready {
+		w.wide.ready = true
+		x, z := heartOf(w.wide.region)
+		w.wide.near = w.room.humansAround(w.wide.near[:0], x, z, halfRegion+wideSight)
+	}
+	return w.wide.near
+}
+
+const halfRegion = 8 << tick.RegionShift // blocks
+
+func heartOf(k tick.RegionKey) (x, z float64) {
+	return float64(k.X)*2*halfRegion + halfRegion, float64(k.Z)*2*halfRegion + halfRegion
 }
 
 // gather finds the players around a region, and those who keep what is in it awake.
 func (w *worker) gather(k tick.RegionKey) {
-	w.orbs.ready = false
-	w.guards, w.near, w.every = w.guards[:0], w.near[:0], false
+	w.orbs.ready, w.wide.ready, w.wide.region = false, false, k
+	w.guards, w.every = w.guards[:0], false
 	w.said.forget()
 	r := w.room
-	const half = 8 << tick.RegionShift
-	x, z := float64(k.X)*2*half+half, float64(k.Z)*2*half+half
-	for _, g := range r.humans {
-		if max(math.Abs(g.at.X-x), math.Abs(g.at.Z-z)) <= half+nearSight {
-			w.near = append(w.near, g)
-		}
-	}
+	x, z := heartOf(k)
+	w.near = r.humansAround(w.near[:0], x, z, halfRegion+nearSight)
 	if r.doze <= 0 {
 		return
 	}
-	for _, p := range r.players {
-		if at := p.Body.Pos; max(math.Abs(at.X-x), math.Abs(at.Z-z)) < half+r.doze && (p.Mode != Spectator || !r.set.Unseen) {
-			w.guards = append(w.guards, at)
+	for from, to := range r.where.patches.near(square(x, z, halfRegion+r.doze)) {
+		for _, p := range r.where.list[from:to] {
+			if max(math.Abs(p.at.X-x), math.Abs(p.at.Z-z)) < halfRegion+r.doze && (p.seen || !r.set.Unseen) {
+				w.guards = append(w.guards, p.at)
+			}
 		}
 	}
 }

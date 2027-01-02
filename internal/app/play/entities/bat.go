@@ -48,7 +48,7 @@ func batKind() *species {
 		costs: path.Airy, voice: "bat", loud: 0.1, calls: 80, act: batActs,
 		nature: func() nature { return &Bat{} },
 		hooks: hooks{
-			roams: flies, drifts: true, moves: batMoves, spawns: batAppears, sound: batSounds, wounded: batStirs, eludes: true,
+			roams: flies, drifts: true, moves: batMoves, spawns: batAppears, hides: true, sound: batSounds, wounded: batStirs, eludes: true,
 		},
 	}
 }

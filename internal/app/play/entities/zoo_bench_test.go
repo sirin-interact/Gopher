@@ -72,7 +72,7 @@ func newZooPark(t testing.TB, version string, regions geom.ChunkPos, flooded boo
 		e.Clock = func(*tick.Level) int64 { return z.now }
 		e.Warn = func(err error) { t.Error(err) }
 	})
-	arena, err := offheap.New[world.Class, world.Ref](256<<20, nil)
+	arena, err := offheap.New[world.Class, world.Ref](2<<30, nil)
 	must(err)
 	t.Cleanup(func() { arena.Close() })
 	states, err := world.NewStates(d)

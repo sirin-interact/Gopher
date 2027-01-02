@@ -89,9 +89,11 @@ func (s *Entities) floats(r *room, kind registry.ID, at geom.BlockPos) bool {
 	default:
 		return false
 	}
-	state, _ := r.Blocks.Get(at)
+	if state, _ := r.Blocks.Get(at); !fits(state) {
+		return false
+	}
 	above, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
-	return fits(state) && s.data.States[above].Flags&registry.FullCollision == 0
+	return s.data.States[above].Flags&registry.FullCollision == 0
 }
 
 // strewn is a place next to a being for others that come with it.

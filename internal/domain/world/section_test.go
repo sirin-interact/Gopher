@@ -195,6 +195,11 @@ func TestBiomeWritesAgainstModel(t *testing.T) {
 				if c.Biomes(1).Unpack(got); !slices.Equal(got, model) {
 					t.Fatalf("size %d, %d biomes: cells differ", size, span)
 				}
+				for _, bits := range []uint64{c.BiomeBits(), c.findBiomes()} {
+					if i := slices.IndexFunc(model, func(id uint16) bool { return bits>>(id&63)&1 == 0 }); i >= 0 {
+						t.Fatalf("size %d, %d biomes: nobody knows of %d", size, span, model[i])
+					}
+				}
 			}
 			check()
 			if n := len(slots.queued); n > 20 {

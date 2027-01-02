@@ -227,6 +227,9 @@ type Entities struct {
 	doser     *entity.Entity    // the cloud, potion or arrow that gives effects at the moment
 	siegeHour int64             // tick of a day at which sieges are drawn, or -1
 	largest   int32             // most beings of a kind that appear together
+	spaced    []bool            // by type, whether any biome wants them to keep away from each other
+	counted   *room             // whose beings the workers count
+	headcount func()            // lets them do so, nil without an engine
 	shoal     shoal             // those who appear together now
 	rolling   loot.Context
 	parts     [][]any          // components of the plain items, by item and part
@@ -284,7 +287,8 @@ type room struct {
 	ends     entity.Border
 	players  []*Player
 	beacons  beacons
-	humans   []human     // those of them whom beings notice, in this tick
+	where    whereabouts // all of them by place, in this tick
+	humans   []human     // those of them whom beings notice
 	unseen   []geom.Vec3 // where the others are
 	set      Settings
 	seed     int64                 // of the terrain
@@ -322,6 +326,7 @@ type room struct {
 	tied          []*lead // the same in the order they came
 	gloom         gloom
 	habitats      []habitat // by biome, when not only those have a say
+	habited       []uint64  // by category, as findHabited says
 	zone          zone
 	census        census
 	comers        []tick.Intent // who wants to appear in this tick
@@ -348,6 +353,7 @@ func New(env Env) (*Entities, error) {
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
 		byName: map[key.Key]*room{}, met: map[entity.UUID]visit{}, byBody: map[entity.ID]*Player{}, byProfile: map[entity.UUID]*Player{},
 		files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		spaced: make([]bool, len(env.Data.Entities)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
@@ -516,6 +522,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddSerial(system{"borders", s.findEnds})
 	e.AddSerial(tick.Resting(system{"lures", s.askLures}))
 	e.AddSerial(tick.Resting(system{"leads", s.tickLeads}))
+	s.headcount = e.Together(counting{s})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddCommit(tick.RandomTicks, tick.Resting(system{"newcomers", s.settleSpawns}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))

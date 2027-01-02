@@ -327,6 +327,12 @@ func (e *Engine) runBatches(list []*batch, t *Tick) {
 	}
 }
 
+// Together returns what a system calls in Run or Regions to let the workers do the items of b before it goes on.
+func (e *Engine) Together(b Batch) func() {
+	x := newBatch(e, b)
+	return func() { e.runBatch(x, &e.tick) }
+}
+
 func (e *Engine) runBatch(b *batch, t *Tick) {
 	e.expect(&b.shared)
 	if n := b.sys.Items(t); n > 0 {

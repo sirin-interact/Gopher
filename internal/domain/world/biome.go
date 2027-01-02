@@ -165,6 +165,41 @@ func (c *Column) Biome(x, y, z int32) registry.ID {
 	return registry.ID(c.Sec[rel>>4+1].biomeAt(&c.Dim.mem, cell(x, rel, z)))
 }
 
+// BiomeBits returns the biomes that may be in a loaded column, one bit for each id modulo 64. A biome that is not among them is
+// nowhere in it, and one that has been replaced may still be.
+func (c *Column) BiomeBits() uint64 {
+	if c.lives == 0 {
+		return ^uint64(0)
+	}
+	return c.lives
+}
+
+func (c *Column) findBiomes() (bits uint64) {
+	m := &c.Dim.mem
+	for i := range c.Sec[1 : len(c.Sec)-1] {
+		s := &c.Sec[i+1]
+		var some []uint16
+		switch s.biomeKind() {
+		case biomeTwo:
+			some = (*slot2)(m.at(s.Biomes)).pal[:s.Biome]
+		case biomeFour:
+			some = (*slot4)(m.at(s.Biomes)).pal[:s.Biome]
+		case biomeEight:
+			some = (*slot8)(m.at(s.Biomes)).pal[:s.Biome]
+		case biomeDirect:
+			some = (*slot16)(m.at(s.Biomes))[:]
+		case biomeNoise:
+			some = (*slotNoise)(m.at(s.Biomes))[:]
+		default:
+			bits |= 1 << (s.Biome & 63)
+		}
+		for _, id := range some {
+			bits |= 1 << (id & 63)
+		}
+	}
+	return bits
+}
+
 // SetBiome changes the biome at a block, or of its 4x4x4 cell in versions that store no more than that.
 func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 	rel := y - c.Dim.MinY
@@ -193,6 +228,9 @@ func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 		}
 	}
 	r.changed(s)
+	if c.lives != 0 {
+		c.lives |= 1 << (id & 63)
+	}
 	c.changes.worn.Add(int(rel>>4 + 1))
 	c.touch()
 	return true

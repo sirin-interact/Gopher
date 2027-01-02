@@ -2,8 +2,11 @@ package entities
 
 import (
 	"cmp"
+	"iter"
 	"math"
+	"math/bits"
 	"slices"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -35,7 +38,7 @@ const (
 type flock struct {
 	home     geom.ChunkPos
 	box      geom.AABB // around their feet
-	from, to int       // in zone.feet
+	from, to int32     // in zone.feet
 	reach    int32     // beings appear up to so many times 16 blocks from them, 0 for never
 	runs     int32     // chunks around them that run
 	spawn    int32     // and that are far enough inside for beings to appear
@@ -58,29 +61,31 @@ func (f *flock) within(p geom.ChunkPos, chunks int32) bool {
 // draws reports whether beings appear in a chunk because of the players.
 func (f *flock) draws(p geom.ChunkPos) bool { return f.within(p, f.spawn) && f.reaches(p, f.reach) }
 
-// foot is where a player is.
-type foot struct {
-	home               geom.ChunkPos
-	at                 geom.Vec3
-	reach, runs, spawn int32
-}
-
 // ring is the chunks around a home.
 type ring struct {
 	home  geom.ChunkPos
 	reach int32
 }
 
+// area is 2 x 2 regions of a zone. Its key is that of the first one.
+type area struct {
+	at     int // in zone.list
+	chunks int32
+	near   [1 << (2 * patchShift)]int32 // for each chunk, by rows, how many homes are close
+}
+
 // zone is the part of a level in which beings appear by themselves.
 type zone struct {
-	feet    []foot // of all players but spectators, by home
+	feet    []geom.Vec3 // of all players but spectators, by home
 	flocks  []flock
+	patches patches                  // of the flocks
 	homes   []ring                   // of players, each one once
-	chunks  map[geom.ChunkPos]int32  // number of homes that are close
-	regions map[tick.RegionKey]int32 // number of its chunks in the zone
-	list    []tick.RegionKey
-	blocks  []tick.RegionKey // of 2 x 2 regions, by their first one
-	next    []ring           // buffer
+	chunks  int32                    // that belong to it
+	areas   map[tick.RegionKey]*area // those with any of them
+	list    []*area
+	blocks  []tick.RegionKey // of the same ones
+	spare   []*area
+	next    []ring // buffer
 
 	around int32             // chunks up to spawnReach away from players, as of the last survey
 	reach  int32             // chunks around a player in which beings appear
@@ -88,32 +93,33 @@ type zone struct {
 	runs   func(*Player) (all, spawn int32)
 }
 
-func (z *zone) gather(players []*Player) {
-	z.feet, z.flocks = z.feet[:0], z.flocks[:0]
-	for _, p := range players {
-		if p.Mode != Spectator && !p.Unnoticed {
-			reach, ok := z.own[p]
-			if !ok {
-				reach = z.reach
-			}
-			runs, spawn := int32(spawnReach), int32(spawnReach)
-			if z.runs != nil {
-				runs, spawn = z.runs(p)
-			}
-			z.feet = append(z.feet, foot{entity.ChunkAt(p.Body.Pos), p.Body.Pos, reach, runs, spawn})
+func (z *zone) gather(players []*Player, by *whereabouts) {
+	z.feet, z.flocks, z.patches = z.feet[:0], z.flocks[:0], z.patches[:0]
+	for i := range by.list {
+		x := &by.list[i]
+		p := players[x.who]
+		if !x.seen || p.Unnoticed {
+			continue
 		}
-	}
-	slices.SortFunc(z.feet, func(a, b foot) int { return byPlace(a.home, b.home) })
-	for i, f := range z.feet {
-		if i == 0 || f.home != z.feet[i-1].home {
-			z.flocks = append(z.flocks, flock{home: f.home, box: geom.AABB{Min: f.at, Max: f.at}, from: i})
+		reach, ok := z.own[p]
+		if !ok {
+			reach = z.reach
 		}
+		runs, spawn := int32(spawnReach), int32(spawnReach)
+		if z.runs != nil {
+			runs, spawn = z.runs(p)
+		}
+		if n := len(z.flocks); n == 0 || z.flocks[n-1].home != x.home {
+			z.flocks = append(z.flocks, flock{home: x.home, box: geom.AABB{Min: x.at, Max: x.at}, from: int32(len(z.feet))})
+			z.patches = z.patches.add(x.home)
+		}
+		z.feet = append(z.feet, x.at)
 		k := &z.flocks[len(z.flocks)-1]
 		k.box, k.to = geom.AABB{
-			Min: geom.Vec3{X: min(k.box.Min.X, f.at.X), Y: min(k.box.Min.Y, f.at.Y), Z: min(k.box.Min.Z, f.at.Z)},
-			Max: geom.Vec3{X: max(k.box.Max.X, f.at.X), Y: max(k.box.Max.Y, f.at.Y), Z: max(k.box.Max.Z, f.at.Z)},
-		}, i+1
-		k.reach, k.runs, k.spawn = max(k.reach, f.reach), max(k.runs, f.runs), max(k.spawn, f.spawn)
+			Min: geom.Vec3{X: min(k.box.Min.X, x.at.X), Y: min(k.box.Min.Y, x.at.Y), Z: min(k.box.Min.Z, x.at.Z)},
+			Max: geom.Vec3{X: max(k.box.Max.X, x.at.X), Y: max(k.box.Max.Y, x.at.Y), Z: max(k.box.Max.Z, x.at.Z)},
+		}, int32(len(z.feet))
+		k.reach, k.runs, k.spawn = max(k.reach, reach), max(k.runs, runs), max(k.spawn, spawn)
 	}
 }
 
@@ -137,7 +143,7 @@ func (z *zone) distance(flocks []flock, at geom.Vec3, enough float64) float64 {
 			continue
 		}
 		for _, p := range z.feet[f.from:f.to] {
-			far = min(far, between(p.at, at))
+			far = min(far, between(p, at))
 		}
 		if far <= enough {
 			return far
@@ -146,10 +152,33 @@ func (z *zone) distance(flocks []flock, at geom.Vec3, enough float64) float64 {
 	return far
 }
 
+// gauge knows how far the nearest of some players is from one place, and that says enough about most places around it.
+type gauge struct {
+	*zone
+	flocks []flock
+	from   geom.Vec3
+	far    float64
+
+	at          geom.Vec3 // the place in question
+	least, most float64   // from there
+}
+
+func (g *gauge) ask(at geom.Vec3) {
+	const unsure = 1e-3
+	way := math.Sqrt(between(at, g.from)) + unsure
+	g.at, g.least, g.most = at, g.far-way, g.far+way
+}
+
+// beyond reports whether all of them are more than some blocks away.
+func (g *gauge) beyond(blocks float64) bool {
+	return g.least > blocks || g.most > blocks && g.distance(g.flocks, g.at, blocks*blocks) > blocks*blocks
+}
+
 // move follows the players.
 func (z *zone) move(r *room) {
 	z.reach = r.set.SpawnReach
-	z.gather(r.players)
+	r.where.follow(r.players)
+	z.gather(r.players, &r.where)
 	z.next = z.next[:0]
 	for _, f := range z.flocks {
 		z.next = append(z.next, ring{f.home, min(max(f.reach, z.reach), f.runs)})
@@ -157,27 +186,29 @@ func (z *zone) move(r *room) {
 	if slices.Equal(z.next, z.homes) {
 		return
 	}
-	if z.chunks == nil {
-		z.chunks, z.regions = map[geom.ChunkPos]int32{}, map[tick.RegionKey]int32{}
-	}
-	for _, x := range z.next {
-		if _, ok := slices.BinarySearchFunc(z.homes, x, byRing); !ok {
-			z.cover(r, x, 1)
+	for i, j := 0, 0; i < len(z.next) || j < len(z.homes); {
+		order := 0
+		switch {
+		case j == len(z.homes):
+			order = -1
+		case i == len(z.next):
+			order = 1
+		default:
+			order = byRing(z.next[i], z.homes[j])
 		}
-	}
-	for _, x := range z.homes {
-		if _, ok := slices.BinarySearchFunc(z.next, x, byRing); !ok {
-			z.cover(r, x, -1)
+		if order < 0 {
+			z.cover(r, z.next[i], 1)
+		} else if order > 0 {
+			z.cover(r, z.homes[j], -1)
+		}
+		if order <= 0 {
+			i++
+		}
+		if order >= 0 {
+			j++
 		}
 	}
 	z.homes = append(z.homes[:0], z.next...)
-	z.list, z.blocks = z.list[:0], z.blocks[:0]
-	for k := range z.regions {
-		z.list = append(z.list, k)
-		z.blocks = append(z.blocks, tick.RegionKey{Dim: k.Dim, X: k.X &^ 1, Z: k.Z &^ 1})
-	}
-	slices.SortFunc(z.blocks, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
-	z.blocks = slices.Compact(z.blocks)
 }
 
 const (
@@ -190,22 +221,35 @@ func (r *room) dwell(now uint64) {
 	if r.set.Lived >= 0 {
 		return
 	}
-	for _, k := range r.zone.list {
-		if (uint64(uint32(k.X*31+k.Z))+now)%dwellsEvery != 0 {
-			continue
-		}
-		for i := range int32(16) {
-			p := geom.ChunkPos{X: k.X<<tick.RegionShift + i&3, Z: k.Z<<tick.RegionShift + i>>2}
-			if r.zone.chunks[p] == 0 {
-				continue
-			}
-			if c := r.Blocks.Column(p); c != nil {
-				before := c.Inhabited / worthSaving
-				c.Inhabited += dwellsEvery
-				c.Dirty = c.Dirty || c.Inhabited/worthSaving != before
+	for i, k := range r.zone.blocks {
+		for n := range int32(4) {
+			x, z := k.X+n&1, k.Z+n>>1
+			if (uint64(uint32(x*31+z))+now)%dwellsEvery == 0 {
+				r.dwellIn(r.zone.list[i], geom.ChunkPos{X: x << tick.RegionShift, Z: z << tick.RegionShift})
 			}
 		}
 	}
+}
+
+// dwellIn lets the chunks of a region grow older that belong to the zone.
+func (r *room) dwellIn(a *area, first geom.ChunkPos) {
+	for i := range int32(16) {
+		p := geom.ChunkPos{X: first.X + i&3, Z: first.Z + i>>2}
+		if a.near[spotIn(p)] == 0 {
+			continue
+		}
+		if c := r.Blocks.Column(p); c != nil {
+			before := c.Inhabited / worthSaving
+			c.Inhabited += dwellsEvery
+			c.Dirty = c.Dirty || c.Inhabited/worthSaving != before
+		}
+	}
+}
+
+// spotIn is the place of a chunk in its patch, by rows.
+func spotIn(p geom.ChunkPos) int32 {
+	const last = 1<<patchShift - 1
+	return p.Z&last<<patchShift | p.X&last
 }
 
 // Lived returns how many ticks players have spent near a chunk.
@@ -230,41 +274,84 @@ func byPlace(a, b geom.ChunkPos) int {
 	return int(a.X) - int(b.X)
 }
 
-func byRing(a, b ring) int { return cmp.Or(byPlace(a.home, b.home), cmp.Compare(a.reach, b.reach)) }
+func byRing(a, b ring) int { return cmp.Or(byPatch(a.home, b.home), cmp.Compare(a.reach, b.reach)) }
 
+// cover counts a home for the chunks around it, or no longer.
 func (z *zone) cover(r *room, c ring, by int32) {
-	for x := c.home.X - c.reach; x <= c.home.X+c.reach; x++ {
-		for y := c.home.Z - c.reach; y <= c.home.Z+c.reach; y++ {
-			p, k := geom.ChunkPos{X: x, Z: y}, tick.RegionKey{Dim: r.Index, X: x >> tick.RegionShift, Z: y >> tick.RegionShift}
-			n := z.chunks[p] + by
-			switch {
-			case n == 0:
-				delete(z.chunks, p)
-				if z.regions[k]--; z.regions[k] == 0 {
-					delete(z.regions, k)
+	if z.areas == nil {
+		z.areas = map[tick.RegionKey]*area{}
+	}
+	const side = 1 << patchShift
+	west, north, east, south := c.home.X-c.reach, c.home.Z-c.reach, c.home.X+c.reach, c.home.Z+c.reach
+	for v := north &^ (side - 1); v <= south; v += side {
+		for u := west &^ (side - 1); u <= east; u += side {
+			k := tick.RegionKey{Dim: r.Index, X: u >> tick.RegionShift, Z: v >> tick.RegionShift}
+			a := z.area(k)
+			for y := max(v, north); y <= min(v+side-1, south); y++ {
+				for x := max(u, west); x <= min(u+side-1, east); x++ {
+					n := &a.near[spotIn(geom.ChunkPos{X: x, Z: y})]
+					if *n += by; *n == 0 {
+						a.chunks--
+						z.chunks--
+					} else if *n == 1 && by > 0 {
+						a.chunks++
+						z.chunks++
+					}
 				}
-			case n == 1 && by > 0:
-				z.chunks[p] = n
-				z.regions[k]++
-			default:
-				z.chunks[p] = n
+			}
+			if a.chunks == 0 {
+				z.drop(k, a)
 			}
 		}
 	}
 }
 
+// area returns the one of a key, which may be new.
+func (z *zone) area(k tick.RegionKey) *area {
+	a := z.areas[k]
+	if a == nil {
+		if n := len(z.spare); n > 0 {
+			a, z.spare = z.spare[n-1], z.spare[:n-1]
+		} else {
+			a = &area{}
+		}
+		a.at, z.areas[k] = len(z.list), a
+		z.list, z.blocks = append(z.list, a), append(z.blocks, k)
+	}
+	return a
+}
+
+// drop takes an area without chunks away.
+func (z *zone) drop(k tick.RegionKey, a *area) {
+	last := len(z.list) - 1
+	z.list[a.at], z.blocks[a.at] = z.list[last], z.blocks[last]
+	z.list[a.at].at = a.at
+	z.list[last] = nil
+	z.list, z.blocks = z.list[:last], z.blocks[:last]
+	delete(z.areas, k)
+	z.spare = append(z.spare, a)
+}
+
 // census counts the beings that share the limits of their category.
 type census struct {
 	total   []int32   // by category
-	homes   []flock   // the players when it was taken, by row
+	homes   []flock   // the players when it was taken
+	patches patches   // of them
 	at      [][]int32 // by home and category
 	charges []charge
-	here    []tally // the beings of the chunk that is being counted
-	shared  bool    // the limit of all players together matters, too
-	reach   int32   // then the chunks around a home that count for it, unless it has more of its own
-	wide    int32   // the most chunks around any home that count for it
-	open    uint64  // categories with room for more, one bit each
-	stale   bool    // it must be taken again at once
+	parts   []headcount
+	shared  bool   // the limit of all players together matters, too
+	reach   int32  // then the chunks around a home that count for it, unless it has more of its own
+	wide    int32  // the most chunks around any home that count for it
+	open    uint64 // categories with room for more, one bit each
+	stale   bool   // it must be taken again at once
+}
+
+// headcount is what one worker counts in some of the chunks.
+type headcount struct {
+	total   []int32
+	charges []charge
+	here    []tally // the beings of the chunk at hand
 }
 
 // charge is a being that keeps others at a distance.
@@ -273,11 +360,15 @@ type charge struct {
 	amount float64
 }
 
-func (s *Entities) count(r *room) {
+// count takes the census of a level anew.
+func (s *Entities) count(r *room) { s.countBy(r, nil) }
+
+// countBy is count with the help of the workers, if somebody can call them.
+func (s *Entities) countBy(r *room, together func()) {
 	c := &r.census
 	c.shared, c.reach, c.wide = r.set.Shared, r.set.SpawnReach, 0
 	c.total = append(c.total[:0], make([]int32, len(s.data.Categories))...)
-	c.homes = append(c.homes[:0], r.zone.flocks...)
+	c.homes, c.patches = append(c.homes[:0], r.zone.flocks...), append(c.patches[:0], r.zone.patches...)
 	c.at = slices.Grow(c.at[:0], len(c.homes))[:len(c.homes)]
 	for i := range c.at {
 		if f := &c.homes[i]; c.shared {
@@ -288,22 +379,63 @@ func (s *Entities) count(r *room) {
 		c.at[i] = append(c.at[i][:0], make([]int32, len(s.data.Categories))...)
 	}
 	c.charges, c.stale = c.charges[:0], false
-	for p := range r.ents.Chunks() {
-		c.here = c.here[:0]
-		for _, e := range r.ents.InChunk(p) {
+	const most = 256 // parts, each of at least as many chunks
+	c.parts = slices.Grow(c.parts[:0], most)[:min(r.ents.Occupied()/most+1, most)]
+	if s.counted = r; together != nil {
+		together()
+	} else {
+		for i := range c.parts {
+			s.countPart(r, i)
+		}
+	}
+	for i := range c.parts {
+		for group, n := range c.parts[i].total {
+			c.total[group] += n
+		}
+		c.charges = append(c.charges, c.parts[i].charges...)
+	}
+}
+
+// counting lets the workers take a census together.
+type counting struct{ s *Entities }
+
+func (counting) Name() string { return "spawning" }
+
+func (x counting) Items(*tick.Tick) int { return len(x.s.counted.census.parts) }
+
+func (x counting) Run(_ *tick.Tick, _, item int) { x.s.countPart(x.s.counted, item) }
+
+func (s *Entities) countPart(r *room, part int) {
+	c := &r.census
+	x := &c.parts[part]
+	x.total, x.charges = append(x.total[:0], make([]int32, len(c.total))...), x.charges[:0]
+	for p, list := range r.ents.Part(part, len(c.parts)) {
+		x.here = x.here[:0]
+		for _, e := range list {
 			if !r.counts(e) {
 				continue
 			}
-			group := s.data.Entities[e.Type].Category
-			c.total[group]++
-			c.meet(group)
-			if h := s.habitat(r, blockAt(e.Body.Pos)); h != nil && len(h.costs) > 0 {
+			x.meet(s.data.Entities[e.Type].Category)
+			if !s.spaced[e.Type] {
+				continue
+			}
+			if h := s.habitat(r, blockAt(e.Body.Pos)); h != nil {
 				if cost, ok := h.costs[e.Type]; ok {
-					c.charges = append(c.charges, charge{e.Body.Pos, cost.charge})
+					x.charges = append(x.charges, charge{e.Body.Pos, cost.charge})
 				}
 			}
 		}
-		c.addAll(p)
+		if len(x.here) == 0 {
+			continue
+		}
+		for _, t := range x.here {
+			x.total[t.group] += t.n
+		}
+		for i := range c.holders(p) {
+			for _, t := range x.here {
+				atomic.AddInt32(&c.at[i][t.group], t.n) // others may count for the same home
+			}
+		}
 	}
 }
 
@@ -320,9 +452,11 @@ func (s *Entities) recount(r *room, e *entity.Entity, by int32) {
 		return
 	}
 	c.add(entity.ChunkAt(e.Body.Pos), s.data.Entities[e.Type].Category, by)
-	if h := s.habitat(r, blockAt(e.Body.Pos)); by < 0 && h != nil {
-		_, charged := h.costs[e.Type]
-		c.stale = c.stale || charged
+	if by < 0 && s.spaced[e.Type] {
+		if h := s.habitat(r, blockAt(e.Body.Pos)); h != nil {
+			_, charged := h.costs[e.Type]
+			c.stale = c.stale || charged
+		}
 	}
 }
 
@@ -337,10 +471,8 @@ func (c *census) holds(f *flock, p geom.ChunkPos) bool {
 // add counts more beings of a category for everybody who lives around a chunk.
 func (c *census) add(p geom.ChunkPos, group uint8, n int32) {
 	c.total[group] += n
-	for i, end := c.rows(p); i < end; i++ {
-		if c.holds(&c.homes[i], p) {
-			c.at[i][group] += n
-		}
+	for i := range c.holders(p) {
+		c.at[i][group] += n
 	}
 }
 
@@ -351,63 +483,75 @@ type tally struct {
 }
 
 // meet counts one more being of a category in the chunk at hand.
-func (c *census) meet(group uint8) {
-	for i := range c.here {
-		if c.here[i].group == group {
-			c.here[i].n++
+func (x *headcount) meet(group uint8) {
+	for i := range x.here {
+		if x.here[i].group == group {
+			x.here[i].n++
 			return
 		}
 	}
-	c.here = append(c.here, tally{group, 1})
+	x.here = append(x.here, tally{group, 1})
 }
 
-// addAll counts the beings of a chunk for everybody who lives around it. It looks for them once for the chunk and not for each
-// being, of which a farm has hundreds.
-func (c *census) addAll(p geom.ChunkPos) {
-	if len(c.here) == 0 {
-		return
+// follows reports whether as many chunks run and draw beings around the homes as when the census was taken.
+func (c *census) follows(flocks []flock) bool {
+	i := 0
+	for n := range c.homes {
+		h := &c.homes[n]
+		for i < len(flocks) && byPatch(flocks[i].home, h.home) < 0 {
+			i++
+		}
+		if i == len(flocks) {
+			break
+		}
+		if f := &flocks[i]; f.home == h.home && (f.reach != h.reach || f.runs != h.runs || f.spawn != h.spawn) {
+			return false
+		}
 	}
-	for i, end := c.rows(p); i < end; i++ {
-		if c.holds(&c.homes[i], p) {
-			for _, t := range c.here {
-				c.at[i][t.group] += t.n
+	return true
+}
+
+// holders yields the homes whose limits are filled by what lives in a chunk.
+func (c *census) holders(p geom.ChunkPos) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for from, to := range c.patches.near(geom.ChunkPos{X: p.X - c.wide, Z: p.Z - c.wide}, geom.ChunkPos{X: p.X + c.wide, Z: p.Z + c.wide}) {
+			for i := from; i < to; i++ {
+				if c.holds(&c.homes[i], p) && !yield(i) {
+					return
+				}
 			}
 		}
 	}
 }
 
-// follows reports whether as many chunks run and draw beings around the homes as when the census was taken.
-func (c *census) follows(flocks []flock) bool {
-	return !slices.ContainsFunc(c.homes, func(h flock) bool {
-		i, ok := slices.BinarySearchFunc(flocks, h.home, func(f flock, p geom.ChunkPos) int { return byPlace(f.home, p) })
-		return ok && (flocks[i].reach != h.reach || flocks[i].runs != h.runs || flocks[i].spawn != h.spawn)
-	})
-}
-
-// rows returns the range of the homes in the rows around a chunk.
-func (c *census) rows(p geom.ChunkPos) (first, end int) {
-	before := func(f flock, z int32) int { return int(f.home.Z) - int(z) }
-	first, _ = slices.BinarySearchFunc(c.homes, p.Z-c.wide, before)
-	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+c.wide+1, before)
-	return first, first + n
-}
-
 func abs(v int32) int32 { return max(v, -v) }
 
 func (s *Entities) habitat(r *room, p geom.BlockPos) *habitat {
-	list := s.habitats
-	if r.habitats != nil {
-		list = r.habitats
+	return s.habitatIn(r, r.Blocks.Column(p.Chunk()), p)
+}
+
+// habitatIn is habitat for somebody who has the chunk at hand, or nil.
+func (s *Entities) habitatIn(r *room, c *world.Column, p geom.BlockPos) *habitat {
+	list := s.habitatsOf(r)
+	if c == nil || !r.Inside(p.Y) {
+		return nil
 	}
-	if id := r.Biome(p); id >= 0 && int(id) < len(list) {
+	if id := c.Biome(p.X, p.Y, p.Z); int(id) < len(list) {
 		return &list[id]
 	}
 	return nil
 }
 
+func (s *Entities) habitatsOf(r *room) []habitat {
+	if r.habitats != nil {
+		return r.habitats
+	}
+	return s.habitats
+}
+
 // survey counts the chunks up to spawnReach away from players, whether they run or not.
 func (z *zone) survey() {
-	if z.around = int32(len(z.chunks)); z.reach == spawnReach && !slices.ContainsFunc(z.flocks, func(f flock) bool { return f.runs < spawnReach }) {
+	if z.around = z.chunks; z.reach == spawnReach && !slices.ContainsFunc(z.flocks, func(f flock) bool { return f.runs < spawnReach }) {
 		return
 	}
 	near := map[geom.ChunkPos]struct{}{}
@@ -439,21 +583,63 @@ func (r *room) full(group int) bool {
 // them. When all players share a limit, one of them is enough, and a group that begins below it is carried through.
 func (s *Entities) vacancies(r *room, group uint8, p geom.ChunkPos) (left int64) {
 	c, limit := &r.census, int64(r.groups[group].Cap)
-	for i, end := c.rows(p); i < end; i++ {
-		f := &c.homes[i]
-		if !c.holds(f, p) {
-			continue
-		}
+	for i := range c.holders(p) {
 		switch room := limit - int64(c.at[i][group]); {
 		case !c.shared && room <= 0:
 			return 0
 		case !c.shared && (left == 0 || room < left):
 			left = room
-		case c.shared && room > 0 && f.draws(p):
+		case c.shared && room > 0 && c.homes[i].draws(p):
 			return math.MaxInt64
 		}
 	}
 	return left
+}
+
+// tenant is a home near some regions, with the categories that have filled its limits, one bit each.
+type tenant struct {
+	home *flock
+	full uint64
+}
+
+// tenants finds the homes whose limits matter in 2 x 2 regions, and the categories for which any of them has room.
+func (w *worker) tenants(k tick.RegionKey) (open uint64) {
+	const last = 2<<tick.RegionShift - 1
+	r, c, x, z := w.room, &w.room.census, k.X<<tick.RegionShift, k.Z<<tick.RegionShift
+	w.homes = w.homes[:0]
+	for from, to := range c.patches.near(geom.ChunkPos{X: x - c.wide, Z: z - c.wide}, geom.ChunkPos{X: x + last + c.wide, Z: z + last + c.wide}) {
+		for i := from; i < to; i++ {
+			full := uint64(0)
+			for left := c.open; left != 0; left &= left - 1 {
+				if group := bits.TrailingZeros64(left); c.at[i][group] >= r.groups[group].Cap {
+					full |= 1 << group
+				}
+			}
+			open |= c.open &^ full
+			w.homes = append(w.homes, tenant{&c.homes[i], full})
+		}
+	}
+	return open
+}
+
+// roomIn returns those of some categories for which vacancies finds any in a chunk.
+func (w *worker) roomIn(p geom.ChunkPos, open uint64) (room uint64) {
+	c, held := &w.room.census, false
+	for _, x := range w.homes {
+		switch {
+		case !c.holds(x.home, p):
+		case !c.shared:
+			if held, open = true, open&^x.full; open == 0 {
+				return 0
+			}
+		case x.home.draws(p):
+			room |= open &^ x.full
+		}
+	}
+	if held {
+		return open
+	}
+	return room
 }
 
 // Share is how much of a limit a category of beings has used up.
@@ -519,7 +705,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 			r.zone.survey()
 		}
 		if t.Number%countEvery == 0 || r.census.stale || r.census.total == nil || !r.census.follows(r.zone.flocks) {
-			s.count(r)
+			s.countBy(r, s.headcount)
 		}
 		monsters := (r.difficulty != peaceful || s.gentle()) && s.rule(r.Level, "minecraft:spawn_monsters")
 		for i := range r.groups {
@@ -534,6 +720,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		if r.census.open == 0 {
 			continue
 		}
+		s.findHabited(r)
 		dst = append(dst, r.zone.blocks...)
 	}
 	return dst
@@ -558,28 +745,121 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 	s := x.s
 	w, r := &s.workers[n], s.rooms[k.Dim]
 	w.enter(s, r)
-	const half = 16 << tick.RegionShift // of two regions
-	middle := geom.Vec3{X: float64(k.X)*half + half, Z: float64(k.Z)*half + half}
-	if w.around = inReach(w.around[:0], r.zone.flocks, middle, half+s.spawnSight()); len(w.around) == 0 {
+	open := w.tenants(k)
+	if open == 0 {
 		return dst
+	}
+	w.biomes.known = false
+	const half = 16 << tick.RegionShift // of two regions
+	at, sight := geom.Vec3{X: float64(k.X)*half + half, Z: float64(k.Z)*half + half}, half+s.spawnSight()
+	w.around = w.around[:0]
+	for from, to := range r.zone.patches.near(square(at.X, at.Z, sight)) {
+		w.around = inReach(w.around, r.zone.flocks[from:to], at, sight)
 	}
 	for _, p := range chunks {
 		p = inTurn(k, p, t.Number)
-		if !slices.ContainsFunc(w.around, func(f flock) bool { return f.draws(p) }) || !s.active(r, p) {
+		if !slices.ContainsFunc(w.around, func(f flock) bool { return f.draws(p) }) {
 			continue
 		}
-		d := dice(s.env.Seed ^ t.Number*0x9E3779B97F4A7C15 ^ uint64(uint32(p.X))<<32 ^ uint64(uint32(p.Z)) ^ uint64(k.Dim)<<60)
-		d = dice(d.next()) // otherwise the numbers of one tick are those of the last one, moved by a place
-		for group := range s.data.Categories {
-			if r.census.open>>group&1 == 0 || s.vacancies(r, uint8(group), p) <= 0 {
-				continue
-			}
+		some := w.native(k, p, w.roomIn(p, open))
+		if some == 0 {
+			continue
+		}
+		w.lands.first, w.lands.list = geom.ChunkPos{X: p.X - strays, Z: p.Z - strays}, [len(w.lands.list)]land{}
+		if !w.land(p).runs {
+			continue
+		}
+		seed := s.env.Seed ^ t.Number*0x9E3779B97F4A7C15 ^ uint64(uint32(p.X))<<32 ^ uint64(uint32(p.Z)) ^ uint64(k.Dim)<<60
+		const middle = 8
+		w.close = inReach(w.close[:0], w.around, geom.Vec3{X: float64(p.X<<4 + middle), Z: float64(p.Z<<4 + middle)}, middle+s.spawnSight())
+		for ; some != 0; some &= some - 1 {
+			group := bits.TrailingZeros64(some)
+			d := dice(seed ^ uint64(group)<<54)
+			d = dice(d.next()) // otherwise the numbers of one tick are those of the last one, moved by a place
 			for range r.attempts(group, t.Number) {
 				dst = w.attempt(&d, p, uint8(group), dst)
 			}
 		}
 	}
+	w.lands.list, w.lands.other = [len(w.lands.list)]land{}, land{} // or it would hold on to chunks that are gone
 	return dst
+}
+
+// strays is how many chunks a group gets away from the one where it begins, as long as it is not an unusually large one.
+const strays = 2
+
+// land is what those who look for a place have to know about a chunk.
+type land struct {
+	*world.Column
+	known, runs bool
+	ruins       bool // structures reach into it
+}
+
+// land returns a chunk around the one at hand, of which each is looked up once.
+func (w *worker) land(p geom.ChunkPos) *land {
+	l := &w.lands.other
+	if x, z := uint32(p.X-w.lands.first.X), uint32(p.Z-w.lands.first.Z); x <= 2*strays && z <= 2*strays {
+		if l = &w.lands.list[z*(2*strays+1)+x]; l.known {
+			return l
+		}
+	}
+	*l = land{known: true, runs: w.s.active(w.room, p), Column: w.room.Blocks.Column(p)}
+	if l.runs {
+		saved, _ := l.Extra.Compound("structures")
+		near, _ := saved.Compound("References")
+		l.ruins = near.Len() > 0
+	}
+	return l
+}
+
+// native returns those of some categories of which any appear in the biomes around a chunk of 2 x 2 regions.
+func (w *worker) native(k tick.RegionKey, p geom.ChunkPos, some uint64) uint64 {
+	const side = 1<<patchShift + 2*strays
+	r, first := w.room, geom.ChunkPos{X: k.X<<tick.RegionShift - strays, Z: k.Z<<tick.RegionShift - strays}
+	if some == 0 {
+		return 0
+	}
+	if !w.biomes.known {
+		w.biomes.known = true
+		for i := range int32(side * side) {
+			w.biomes.list[i] = 0
+			if c := r.Blocks.Column(geom.ChunkPos{X: first.X + i%side, Z: first.Z + i/side}); c != nil {
+				w.biomes.list[i] = c.BiomeBits()
+			}
+		}
+	}
+	found := uint64(0)
+	for z := range int32(2*strays + 1) {
+		at := (p.Z-first.Z-strays+z)*side + p.X - first.X - strays
+		for _, some := range w.biomes.list[at:][:2*strays+1] {
+			found |= some
+		}
+	}
+	for left := some; left != 0; left &= left - 1 {
+		if group := bits.TrailingZeros64(left); r.habited[group]&found == 0 {
+			some &^= 1 << group
+		}
+	}
+	return some
+}
+
+// findHabited finds out in which biomes each category appears, as BiomeBits has them.
+func (s *Entities) findHabited(r *room) {
+	r.habited = append(r.habited[:0], make([]uint64, len(s.data.Categories))...)
+	for i, h := range s.habitatsOf(r) {
+		for group, n := range h.totals {
+			if n > 0 {
+				r.habited[group] |= 1 << (i & 63)
+			}
+		}
+	}
+	for _, h := range s.haunts { // nobody knows yet where those are
+		for group, n := range h.totals {
+			if n > 0 {
+				r.habited[group] = ^uint64(0)
+			}
+		}
+	}
 }
 
 // spawnSight is how far from a chunk players matter for what appears there. A group may stray from the chunk where it begins.
@@ -590,14 +870,16 @@ func (s *Entities) spawnSight() float64 {
 // attempt tries to let a few beings of a category appear around a random place of a chunk.
 func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Intent) []tick.Intent {
 	r, s := w.room, w.s
-	c := r.Blocks.Column(p)
 	x, z := p.X<<4+d.below(16), p.Z<<4+d.below(16)
-	y := r.Dim.MinY + d.below(c.Height(world.WorldSurface, x, z)-r.Dim.MinY+1)
-	if state, _ := r.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z}); y <= r.Dim.MinY || s.data.States[state].Flags&registry.Conducts != 0 {
+	y := r.Dim.MinY + d.below(w.land(p).Height(world.WorldSurface, x, z)-r.Dim.MinY+1)
+	if y <= r.Dim.MinY {
 		return dst
 	}
-	const half = 8
-	w.close = inReach(w.close[:0], w.around, geom.Vec3{X: float64(p.X<<4 + half), Z: float64(p.Z<<4 + half)}, half+s.spawnSight())
+	if state, _ := r.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z}); s.data.States[state].Flags&registry.Conducts != 0 {
+		return dst
+	}
+	near := gauge{zone: &r.zone, flocks: w.close, from: middle(geom.BlockPos{X: x, Y: y, Z: z})}
+	near.far = math.Sqrt(near.distance(near.flocks, near.from, 0))
 	made, order := 0, d.share()
 	for range spawnGroups {
 		var pick *spawn
@@ -607,22 +889,34 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 			at.X += d.below(spawnSide) - d.below(spawnSide)
 			at.Z += d.below(spawnSide) - d.below(spawnSide)
 			spot := middle(at)
-			far := r.zone.distance(w.close, spot, leastFar*leastFar)
-			if far <= leastFar*leastFar || far > eyesight*eyesight || r.begins && between(r.start, spot) < leastFar*leastFar || at.Chunk() != p && !s.active(r, at.Chunk()) {
+			if near.ask(spot); !near.beyond(leastFar) || near.beyond(eyesight) || r.begins && between(r.start, spot) < leastFar*leastFar {
 				continue
 			}
-			h := s.habitat(r, at)
+			l := w.land(at.Chunk())
+			if !l.runs {
+				continue
+			}
+			h := s.habitatIn(r, l.Column, at)
 			if h == nil {
 				continue
 			}
-			lives := s.haunted(r, h, group, at)
+			lives := h
+			if l.ruins {
+				lives = s.haunted(r, h, group, at)
+			}
 			if pick == nil {
 				if pick = lives.pick(d, group); pick == nil {
 					break
 				}
 				size = pick.least + d.below(pick.most-pick.least+1)
 			}
-			if pick.kind == registry.None || !lives.has(group, pick.kind) || !w.suits(d, pick.kind, at, far) || !s.affords(r, h, pick.kind, spot) {
+			if pick.kind == registry.None || !lives.has(group, pick.kind) {
+				continue
+			}
+			if info := &s.data.Entities[pick.kind]; !info.SpawnsFar && near.beyond(float64(r.groups[info.Category].Vanish)) {
+				continue
+			}
+			if !w.suits(d, pick.kind, at, 0) || !s.affords(r, h, pick.kind, spot) {
 				continue
 			}
 			dst = append(dst, tick.Intent{Kind: tick.SpawnEntity, Pos: at, State: registry.State(pick.kind), Amount: lot, Vec: geom.Vec3{X: order, Y: float64(p.X), Z: float64(p.Z)}})
@@ -674,7 +968,8 @@ func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64)
 	s, r := w.s, w.room
 	info := &s.data.Entities[kind]
 	about, k := &r.groups[info.Category], s.kinds[kind]
-	if !r.ends.Holds(at) || !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) || r.difficulty == peaceful && !about.Friendly && (k == nil || !k.gentle) {
+	if !r.ends.Holds(at) || !info.SpawnsFar && far > sq(about.Vanish) || k != nil && k.hides && r.Open(at) || !s.roomy(r, kind, at) ||
+		r.difficulty == peaceful && !about.Friendly && (k == nil || !k.gentle) {
 		return false
 	}
 	switch {
@@ -719,7 +1014,7 @@ func (s *Entities) roomy(r *room, kind registry.ID, at geom.BlockPos) bool {
 	for up := range int32(2) {
 		state, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + up, Z: at.Z})
 		info := &s.data.States[state]
-		if info.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Fluids[info.Fluid].Amount > 0 || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", info.Block) {
+		if info.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Fluids[info.Fluid].Amount > 0 || s.touches[info.Block].bars {
 			return false
 		}
 		switch s.touches[info.Block].kind {

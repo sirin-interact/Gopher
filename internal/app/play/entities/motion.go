@@ -33,7 +33,12 @@ type worker struct {
 	now    thought
 	guards []geom.Vec3 // players who keep what is in the region at hand awake
 	near   []human     // players around that region
-	orbs   struct {
+	wide   struct {    // those up to wideSight away, as soon as somebody asks
+		region tick.RegionKey
+		near   []human
+		ready  bool
+	}
+	orbs struct {
 		chunk geom.ChunkPos
 		near  []human
 		ready bool
@@ -52,6 +57,16 @@ type worker struct {
 	gone   []geom.BlockPos  // the way that somebody has just gone to its end
 
 	around, close []flock // players near the region and the chunk where beings appear
+	homes         []tenant
+	biomes        struct { // of the chunks around the regions, as BiomeBits
+		known bool
+		list  [(1<<patchShift + 2*strays) * (1<<patchShift + 2*strays)]uint64
+	}
+	lands struct { // around the chunk
+		first geom.ChunkPos
+		list  [(2*strays + 1) * (2*strays + 1)]land
+		other land
+	}
 
 	day    uint64   // the tick in which it worked the last time
 	turns  int32    // of the beings at hand, a chunk or a part of a full one, that look for a way

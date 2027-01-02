@@ -92,6 +92,7 @@ type Column struct {
 	LightValid bool
 	Rev        uint32
 	Sec        []Section
+	lives      uint64                  // see BiomeBits, 0 while nobody knows
 	Heights    [4][wordsPerMap]uint64  // see HeightMap
 	Entities   map[uint32]*BlockEntity // y<<8 | z<<4 | x, y relative to MinY
 	BlockTicks []ScheduledTick

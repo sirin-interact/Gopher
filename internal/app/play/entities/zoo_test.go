@@ -913,7 +913,8 @@ func TestZooDoesNotAllocate(t *testing.T) {
 		tk.Number++
 		regions, intents = x.Regions(tk, regions[:0]), intents[:0]
 		for _, k := range regions {
-			intents = x.Compute(tk, 0, k, chunks, intents)
+			land := parkChunks(k)
+			intents = x.Compute(tk, 0, k, land[:], intents)
 		}
 	}
 	for range 200 {

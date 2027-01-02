@@ -156,11 +156,13 @@ func TestNobodyAppearsWherePlayersBegin(t *testing.T) {
 		for n := range tries {
 			tk := &tick.Tick{Number: n}
 			x.Regions(tk, nil)
-			var chunks []geom.ChunkPos
-			for i := range int32(16) {
-				chunks = append(chunks, geom.ChunkPos{X: i&3 - 2, Z: i>>2 - 2})
+			var came []tick.Intent
+			for i := range int32(4) { // those that meet there
+				k := tick.RegionKey{X: i&1*2 - 2, Z: i>>1*2 - 2}
+				chunks := parkChunks(k)
+				came = x.Compute(tk, 0, k, chunks[:], came)
 			}
-			for _, in := range x.Compute(tk, 0, tick.RegionKey{}, chunks, nil) {
+			for _, in := range came {
 				if at := middle(in.Pos); between(at, geom.Vec3{X: 0.5, Y: 81.5, Z: 0.5}) < 24*24 {
 					inside++
 				} else if math.Hypot(at.X-0.5, at.Z-0.5) < 20 {

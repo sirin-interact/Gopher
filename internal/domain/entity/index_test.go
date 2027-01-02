@@ -182,8 +182,21 @@ func TestIndexModel(t *testing.T) {
 			t.Fatalf("chunk %v has %v, want %v", p, got, want)
 		}
 	}
-	if all != len(model) || seen != len(chunks) {
+	if all != len(model) || seen != len(chunks) || x.Occupied() != seen {
 		t.Fatalf("%d entities in %d chunks, want %d in %d", all, seen, len(model), len(chunks))
+	}
+	for _, of := range []int{1, 3, 1000} {
+		var got []geom.ChunkPos
+		for n := range of {
+			for p, list := range x.Part(n, of) {
+				if got = append(got, p); !slices.Equal(list, x.InChunk(p)) {
+					t.Fatalf("part %d of %d has %v in %v", n, of, ids(list), p)
+				}
+			}
+		}
+		if want := slices.Collect(x.Chunks()); !slices.Equal(got, want) {
+			t.Fatalf("%d parts have the chunks %v, want %v", of, got, want)
+		}
 	}
 	x.Sweep()
 	if len(x.Gone()) != 0 {

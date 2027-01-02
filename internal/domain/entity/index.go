@@ -254,6 +254,20 @@ func (x *Index) Chunks() iter.Seq[geom.ChunkPos] {
 	}
 }
 
+// Occupied returns how many chunks have entities.
+func (x *Index) Occupied() int { return len(x.list) }
+
+// Part yields the chunks that have entities, with those, for one of several goroutines that share them.
+func (x *Index) Part(n, of int) iter.Seq2[geom.ChunkPos, []*Entity] {
+	return func(yield func(geom.ChunkPos, []*Entity) bool) {
+		for _, c := range x.list[n*len(x.list)/of : (n+1)*len(x.list)/of] {
+			if !yield(c.pos, c.ents) {
+				return
+			}
+		}
+	}
+}
+
 // All yields every entity. The store must not change meanwhile.
 func (x *Index) All() iter.Seq[*Entity] {
 	return func(yield func(*Entity) bool) {

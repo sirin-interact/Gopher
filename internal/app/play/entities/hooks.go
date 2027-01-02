@@ -17,6 +17,7 @@ import (
 type hooks struct {
 	// On a worker.
 	spawns func(w *worker, d dice, at geom.BlockPos) bool // in place of the rule of its class
+	hides  bool                                           // and never under the open sky, which is faster to find out than the rest
 	moves  func(t *thought, g gait) bool                  // in place of stride; the drift is in t.drift
 	legs   func(t *thought, speed float64) float64        // the speed that is left to one that wades while it is on land
 	airs   func(t *thought) bool                          // true when it has breathed in its own way

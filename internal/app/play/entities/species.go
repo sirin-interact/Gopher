@@ -195,6 +195,7 @@ func (s *Entities) look(r *room) {
 			r.unseen = append(r.unseen, p.Body.Pos)
 		}
 	}
+	r.where.follow(r.players)
 	r.border = border{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
 	if s.env.Edges != nil {
 		r.border.west, r.border.north, r.border.east, r.border.south = s.env.Edges(r.Level)
