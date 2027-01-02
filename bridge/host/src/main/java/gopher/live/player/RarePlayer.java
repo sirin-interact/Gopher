@@ -3,6 +3,7 @@ package gopher.live.player;
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import gopher.gen.Num;
+import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.data.Locations;
@@ -152,6 +153,11 @@ public final class RarePlayer {
 
     public static void setEnchantmentSeed(HostEntity self, int seed) {
         self.field("luck", seed);
+    }
+
+    public static void startRiptideAttack(HostEntity self, int duration, float strength, ItemStack item) {
+        self.order("spin", Compound.of("ticks", duration).with("strength", (double) strength)
+                .with("item", FieldTable.stored(item)));
     }
 
     public static void saveData(HostEntity self) {

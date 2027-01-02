@@ -3,7 +3,9 @@ package gopher.live.entity;
 import com.destroystokyo.paper.entity.Pathfinder;
 import gopher.gen.Flag;
 import gopher.gen.Num;
+import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
@@ -91,15 +93,20 @@ public abstract class HostMob extends HostLiving implements Mob {
         return Voices.of(getType(), "ambient");
     }
 
-    /** The head is there at once, whatever the speed. */
     @Override
     public void lookAt(Location at, float speed, float mostPitch) {
-        lookAt(at);
+        lookAt(at.getX(), at.getY(), at.getZ(), speed, mostPitch);
     }
 
     @Override
     public void lookAt(Entity at, float speed, float mostPitch) {
-        lookAt(at);
+        lookAt(at instanceof LivingEntity living ? living.getEyeLocation() : at.getLocation(), speed, mostPitch);
+    }
+
+    /** Turns the head for the next ticks, as goals do that say so again and again. */
+    @Override
+    public void lookAt(double x, double y, double z, float speed, float mostPitch) {
+        order("gaze", Compound.of("to", List.of(x, y, z)).with("turn", (double) speed).with("lift", (double) mostPitch));
     }
 
     @Override
