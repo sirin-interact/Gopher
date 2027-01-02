@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -776,6 +777,13 @@ func (u entityUpgrader) Entities(_ context.Context, from int32, data []byte) ([]
 	return u.change(from, data, func(c *nbt.Compound) {})
 }
 
+// forgetful drops what it does not know, as the generator does.
+type forgetful struct{ entityUpgrader }
+
+func (u forgetful) Chunk(_ context.Context, _ key.Key, from int32, data []byte) ([]byte, error) {
+	return u.change(from, data, func(c *nbt.Compound) { c.Delete(keyPluginValues) })
+}
+
 func TestUpgrade(t *testing.T) {
 	prepare := func(t *testing.T, f *fixture) {
 		edited(t, f, func(root, _ *nbt.Compound) { root.Put("DataVersion", int32(4000)) })
@@ -791,6 +799,21 @@ func TestUpgrade(t *testing.T) {
 		want := snbt(t, `{id:"a",equipment:{},Passengers:[{id:"b",attributes:[]}]}`)
 		if len(entities) != 1 || !nbt.Equal(entities[0], want) {
 			t.Errorf("entities are %v", entities)
+		}
+	})
+	t.Run("data of plugins", func(t *testing.T) {
+		const mine = `{"plugin:owner":"me","plugin:list":[I;1,2]}`
+		for name, u := range map[string]port.Upgrader{"kept": entityUpgrader{}, "dropped": forgetful{}} {
+			f := newFixture(t, 5141, func(o *Options) { o.Upgrader = u })
+			edited(t, f, func(root, _ *nbt.Compound) { root.Put("DataVersion", int32(4000)).Put(keyPluginValues, snbt(t, mine)) })
+			c, _ := f.load(t, geom.ChunkPos{})
+			if v, _ := c.Extra.Compound(keyPluginValues); !nbt.Equal(v, snbt(t, mine)) {
+				t.Errorf("%s: other data is %s", name, nbt.Format(c.Extra))
+			}
+			f.save(t, c)
+			if v, _ := f.tree(t, regionDir, geom.ChunkPos{}).Compound(keyPluginValues); !nbt.Equal(v, snbt(t, mine)) {
+				t.Errorf("%s: saved as %v", name, v)
+			}
 		}
 	})
 	t.Run("without entities", func(t *testing.T) {
