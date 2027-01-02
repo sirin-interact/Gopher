@@ -63,6 +63,8 @@ type level struct {
 	resting   map[pos]int64    // until when gateways lead nobody away
 	portals   world.BlockIndex
 
+	pens map[pos]entity.UUID // who may write on a sign now
+
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
 	tickBlock func(world.ScheduledTick)
