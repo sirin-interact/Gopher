@@ -4,6 +4,8 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -102,6 +104,32 @@ func (s *Entities) comesDown(r *room, e *entity.Entity) noise.Event {
 		}
 	}
 	return noise.HitGround
+}
+
+// resounds reports whether one hears who bounces on a block: shelf mushrooms only, no slime and no beds.
+func (s *Entities) resounds(r *room, at geom.BlockPos) bool {
+	on, _ := r.Blocks.Get(at)
+	return s.data.BlockOf(on).Class == "ShelfMushroomBlock"
+}
+
+func (s *Entities) bounceLater(r *room, e *entity.Entity, at geom.BlockPos, dst []tick.Intent) []tick.Intent {
+	if _, silent := e.Logic.(*Item); silent {
+		return dst
+	}
+	return append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.bounceHeard(r, at) }})
+}
+
+func (s *Entities) bounceHeard(r *room, at geom.BlockPos) {
+	s.soundExcept(r.Level, block.Middle(at), "minecraft:block.shelf_mushroom.bounce", sourceBlocks, 1, 1, nil)
+}
+
+const leastDrop = 2 * 0.08 * 0.98 // blocks: who falls no farther is not yet faster than gravity alone makes it, and stays down
+
+// springs lets one hear a player bounce that has fallen some blocks. Its client does not tell how fast it is.
+func (s *Entities) springs(r *room, e *entity.Entity, fallen float64) {
+	if at := trodden(e.Body.Pos); fallen > leastDrop && !e.Flag(s.known.flags, flagSneaking) && s.resounds(r, at) {
+		s.bounceHeard(r, at)
+	}
 }
 
 // trodden is the block that somebody stands on.

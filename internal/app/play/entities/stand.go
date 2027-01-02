@@ -282,7 +282,7 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 		r.now = true
 		return
 	}
-	r.now = b.OnGround && x.ground.Supported && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && x.fluids.Water <= 0 && x.fluids.Lava <= 0 && x.grip == (geom.Vec3{})
+	r.now = b.OnGround && x.ground.Supported && !x.ground.Sprung && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && x.fluids.Water <= 0 && x.fluids.Lava <= 0 && x.grip == (geom.Vec3{})
 	r.base, _ = w.room.Blocks.Get(x.ground.Support)
 	r.here, _ = w.room.Blocks.Get(blockAt(b.Pos))
 	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside || w.treads(b) {
