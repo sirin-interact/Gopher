@@ -60,7 +60,7 @@ var everyEvent = []event.Event{
 	&event.DifficultyChange{}, &event.RuleChange{}, &event.BorderMove{}, &event.BorderRest{}, &event.BorderCenter{},
 	&event.SlotChange{}, &event.TradeDone{}, &event.TradeSelect{}, &event.VillagerOffer{}, &event.VillagerJob{}, &event.Tame{}, &event.Barter{}, &event.MountJump{},
 	&event.GoesInside{}, &event.SpellCast{}, &event.PiglinRage{}, &event.WardenRage{}, &event.BatSleeps{}, &event.StriderShivers{}, &event.DragonPhase{},
-	&event.MobHops{}, &event.CreeperLit{}, &event.TrapSprings{}, &event.GolemVisits{},
+	&event.MobHops{}, &event.CreeperLit{}, &event.FuseLit{}, &event.TrapSprings{}, &event.GolemVisits{},
 	&event.EndermanEscapes{}, &event.TurtleGoes{}, &event.TurtleDigs{}, &event.TurtleLays{}, &event.WitchPotion{}, &event.FishPuffs{},
 	&event.DragonSpits{}, &event.DragonBallHits{}, &event.DragonBreathes{}, &event.ElderAppears{}, &event.ShulkerSplits{}, &event.CubeSwallows{},
 	&event.EggFertilized{}, &event.SitsDown{}, &event.HookState{}, &event.PetMourned{}, &event.BeingBuilt{}, &event.GolemSorts{}, &event.BellHums{},

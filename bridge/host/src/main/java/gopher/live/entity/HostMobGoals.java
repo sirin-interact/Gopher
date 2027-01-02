@@ -111,6 +111,9 @@ public final class HostMobGoals implements MobGoals {
                     types.add(LIMBS[limb]);
                 }
             }
+            if (types.isEmpty()) {
+                types.add(GoalType.UNKNOWN_BEHAVIOR);
+            }
             return types;
         }
     }
@@ -193,6 +196,8 @@ public final class HostMobGoals implements MobGoals {
         int limb = Arrays.asList(LIMBS).indexOf(type);
         if (limb >= 0) {
             ((HostMob) mob).order("mute", Compound.of("limbs", 1 << limb));
+        } else {
+            own((HostMob) mob, false).stream().filter(goal -> goal.getTypes().contains(type)).forEach(goal -> goal.take(true));
         }
     }
 

@@ -487,8 +487,11 @@ const (
 
 func chill(y int32) float32 { return max(0, float32(y-hillside)*0.05/40) }
 
-// free reports whether no being stands in the way of a new block.
+// free reports whether no being stands in the way of a new block. Of scaffolding nobody does.
 func (l *level) free(p pos, s state) bool {
+	if l.kind(s).is(scaffold) {
+		return true
+	}
 	open := true
 	for _, w := range l.b.table.Walls(s) {
 		l.Ents.InBox(block.Placed(w, p), func(e *entity.Entity) bool {

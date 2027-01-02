@@ -15,7 +15,7 @@ import (
 // Strider is what only striders know. Others read whether it is cold, so only a deed changes that.
 type Strider struct {
 	cold   bool
-	brings func(s *Entities, e *entity.Entity, m *Mob, d *deed) // who will ride on it
+	brings func(s *Entities, e *entity.Entity, m *Mob) // who will ride on it
 }
 
 const (
@@ -46,7 +46,7 @@ func striderKind(warm *[]registry.State) *species {
 	k.skims, k.costs[path.Lava], k.costs[path.Water], k.costs[path.Fire], k.costs[path.NearFire] = true, 0, -1, 0, 0
 	k.nature, k.uses, k.sound = func() nature { return &Strider{} }, striderUses, striderSound
 	k.act, k.moves = func(t *thought) { striderLives(t, *warm) }, striderMoves
-	k.born = striderBorn
+	k.born, k.lands = striderBorn, striderLands
 	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.airOverLava(at) }
 	return k
 }
@@ -98,10 +98,6 @@ func striderMood(m *Mob) (call string, every int32) {
 
 func striderLives(t *thought, warm []registry.State) {
 	x := t.m.Nature.(*Strider)
-	if x.brings != nil {
-		t.plan(deed{do: x.brings})
-		x.brings = nil
-	}
 	if t.striderFreezes(warm) != x.cold {
 		t.plan(deed{do: striderFeels})
 	}
@@ -178,7 +174,15 @@ func striderBorn(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
 	}
 }
 
-func striderBringsPiglin(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+func striderLands(s *Entities, e *entity.Entity, m *Mob) {
+	if x := m.Nature.(*Strider); x.brings != nil && alive(e) {
+		bring := x.brings
+		x.brings = nil
+		bring(s, e, m)
+	}
+}
+
+func striderBringsPiglin(s *Entities, e *entity.Entity, m *Mob) {
 	if m.Baby() || len(e.Riders) > 0 {
 		return
 	}
@@ -188,7 +192,7 @@ func striderBringsPiglin(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.bringRider(e, "minecraft:zombified_piglin", s.one("minecraft:warped_fungus_on_a_stick"))
 }
 
-func striderBringsBaby(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+func striderBringsBaby(s *Entities, e *entity.Entity, m *Mob) {
 	if m.Baby() || len(e.Riders) > 0 {
 		return
 	}

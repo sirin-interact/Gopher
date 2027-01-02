@@ -135,7 +135,7 @@ func (s *Entities) bring(costs *price, e *entity.Entity, l *tick.Level, why Reas
 	return alive(e)
 }
 
-// landed does what has to wait until a new being is in a level.
+// landed does what has to wait until a new being is in a level. For one that was saved there is nothing left to do.
 func (s *Entities) landed(e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.lands != nil {
 		m.kind.lands(s, e, m)
@@ -181,7 +181,6 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if err := s.Enter(e, l); err != nil {
 		return true, err
 	}
-	s.landed(e)
 	return true, nil
 }
 

@@ -2604,11 +2604,6 @@ func TestDrownedRiders(t *testing.T) {
 					continue
 				}
 				b.appear(e, b.level, x.why)
-				if m.Nature.(*drownedLife).rides {
-					drownedMounts(b.Entities, e, m, nil)
-				} else if m.mind.mounts {
-					zombieRides(b.Entities, e, m, nil)
-				}
 				mount := b.level.Ents.ByID(e.Vehicle)
 				switch {
 				case m.Baby():
@@ -2639,13 +2634,13 @@ func TestDrownedRiders(t *testing.T) {
 	})
 }
 
-func TestDrownedMountsByItself(t *testing.T) {
+func TestDrownedComeWithTheirMount(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
 	b.mindless("zombie_nautilus")
 	b.shorePond(-4, -4, 4, 4, 4)
-	e, m := b.put("drowned", 0.5, 61, 0.5)
-	m.Nature.(*drownedLife).rides = true
-	b.pass(2)
+	e := b.newMob(b.Types.ID("minecraft:drowned"), geom.Vec3{X: 0.5, Y: 61, Z: 0.5})
+	e.Logic.(*Mob).Nature.(*drownedLife).rides = true
+	b.appear(e, b.level, Naturally)
 	equal(t, "rides", e.Vehicle != 0, true)
 	equal(t, "mounts", len(b.of("zombie_nautilus")), 1)
 	b.pass(20)

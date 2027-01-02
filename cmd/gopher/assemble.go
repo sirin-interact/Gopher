@@ -125,14 +125,9 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			if far != nil {
 				go far.serve(ctx, s.log)
 			}
-			var last sync.WaitGroup
-			defer last.Wait()
 			if s.manager != nil {
 				go s.manager.Start(ctx, office{g.Office(), s, links.network})
-				last.Go(func() {
-					<-ctx.Done()
-					s.manager.end()
-				})
+				context.AfterFunc(ctx, s.manager.stop)
 			}
 			go s.lookForUpdates(ctx)
 			if s.chatKeys != nil {
@@ -158,7 +153,7 @@ type archive struct {
 func (s *site) openFiles() (*archive, error) {
 	c := s.settings
 	dir := levelDir(c)
-	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Links: s.allowed, Log: s.log, Scarce: func() {
+	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Links: s.allowed, Log: s.log, Ending: func() bool { return s.server.Stopping() }, Scarce: func() {
 		s.server.Engine().Post(func() {
 			if s.game != nil {
 				s.game.Office().NearlyFull()

@@ -677,6 +677,13 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 		}},
 		"torch in a bucket of water": {"torch", "Wrecking", func(s *scene, p *builder, _ *rude) { s.l.pourInto(at, s.state("water"), 0, p, nil) }},
 		"button":                     {"oak_button[powered=true,face=floor]", "Powering", func(s *scene, _ *builder, _ *rude) { tickButton(s.l, at, s.l.get(at)) }},
+		"hook that is free":          {"tripwire_hook[attached=true,powered=true,facing=east]", "Powering", func(s *scene, _ *builder, _ *rude) { tickHook(s.l, at, s.l.get(at)) }},
+		"sensor that hears":          {"sculk_sensor", "Powering", func(s *scene, _ *builder, _ *rude) { s.l.activate(at, s.l.get(at), 5, 1, nil) }},
+		"sensor that calms down":     {"sculk_sensor[sculk_sensor_phase=active,power=5]", "Powering", func(s *scene, _ *builder, _ *rude) { tickSensor(s.l, at, s.l.get(at)) }},
+		"ore that goes out":          {"redstone_ore[lit=true]", "Becoming", func(s *scene, _ *builder, _ *rude) { randomOre(s.l, at, s.l.get(at)) }},
+		"ice that cracks": {"brittle_ice", "Becoming", func(s *scene, _ *builder, _ *rude) {
+			s.l.crack(at, s.l.get(at), s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 4, Z: 0.5}))
+		}},
 		"heart of a creaking": {"creaking_heart", "CreakingBreaks", func(s *scene, _ *builder, _ *rude) {
 			s.ownHeart(at)
 			s.b.Explode(s.l.Level, Explosion{At: block.Middle(block.Next(at, geom.Up)), Power: 4})

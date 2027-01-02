@@ -571,9 +571,7 @@ func useOre(l *level, p pos, s state, c *Click) result {
 	return passed
 }
 
-func randomOre(l *level, p pos, s state) {
-	l.set(p, l.b.table.Put(s, block.Lit, false), notify)
-}
+func randomOre(l *level, p pos, s state) { l.turn(p, s, l.b.table.Put(s, block.Lit, false), Fades, p) }
 
 func idleUnlit(l *level, _ pos, s state) bool { return !l.b.table.Is(s, block.Lit) }
 
@@ -719,7 +717,7 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 func feedRooted(l *level, p pos, _ state, by Player) bool {
 	down := block.Next(p, geom.Down)
 	roots, ok := l.b.table.Find("minecraft:hanging_roots")
-	return ok && l.air(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
+	return ok && l.air(down) && l.reachable(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
 }
 
 // rolled returns what a loot table gives for a block that stays.

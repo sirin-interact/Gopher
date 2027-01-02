@@ -478,6 +478,9 @@ func TestChunksThatRunForOnePlayer(t *testing.T) {
 		if r.step(); r.tickets.alive != x.alive {
 			t.Errorf("%s: %d chunks, want %d", x.what, r.tickets.alive, x.alive)
 		}
+		if x.alive != 0 && c.Runs() != x.alive {
+			t.Errorf("%s: %d chunks run, want %d", x.what, c.Runs(), x.alive)
+		}
 	}
 }
 
