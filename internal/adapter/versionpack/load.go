@@ -45,6 +45,10 @@ func Load(o Options) (*registry.Data, error) {
 	d.Features = append([]key.Key{vanilla}, s.features...)
 	s.showRules()
 	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
+	if len(o.Datapacks) > 0 {
+		d.Renew(&registry.Fresh{Tags: d.Tags, File: d.Files, List: d.Dir, Altered: d.Altered})
+		d.Tags = s.own
+	}
 	return d, nil
 }
 
@@ -105,6 +109,7 @@ func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Regist
 	if len(broken) > 0 {
 		return nil, fmt.Errorf("data bundle %s: %w", o.Bundle, errors.Join(broken...))
 	}
+	s.own = tags
 	if len(o.Datapacks) > 0 || s.live != nil {
 		warn := o.Warn
 		if warn == nil {
@@ -123,7 +128,8 @@ func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Regist
 type static struct {
 	*pack
 	data       *registry.Data
-	dynamic    map[*registry.Registry]bool // registries that datapacks may extend
+	own        map[key.Key]map[key.Key][]registry.ID // tags without those of datapacks
+	dynamic    map[*registry.Registry]bool           // registries that datapacks may extend
 	documents  map[string][]byte
 	packFormat formatVersion
 	live       *registry.Data // that is in use already, nil at the start

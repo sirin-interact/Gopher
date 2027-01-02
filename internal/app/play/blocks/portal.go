@@ -25,7 +25,7 @@ type portalFrame struct {
 	filled        int // places that are a portal already
 }
 
-func (l *level) framed(p pos) bool { return l.b.is(l.get(p), l.b.known.obsidian) }
+func (l *level) framed(p pos) bool { return l.b.table.In(l.get(p), l.b.tags.PortalFrame) }
 
 func (l *level) fillable(s state) bool {
 	return l.b.table.Any(s, registry.Air) || l.kind(s).is(fire|portal)

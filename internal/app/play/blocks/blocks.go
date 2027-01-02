@@ -342,6 +342,9 @@ type Blocks struct {
 	kinds             []kind       // by block
 	rates             []blockRates // by state
 	tags              tags
+	spawnFluids       []bool // by fluid: frogs lay on it
+	caneFluids        []bool // cane stands beside it
+	bubbleFluids      []bool // bubbles rise in it
 	known             known
 	portals           *world.BlockSet
 	says              attributes
@@ -349,7 +352,7 @@ type Blocks struct {
 	deed              deed
 	noises            noise.IDs       // game events
 	audible, stealthy []bool          // game events that sensors hear, and those that sneaking avoids
-	alarming          []bool          // game events that wardens hear
+	alarming, shrill  []bool          // game events that wardens and shriekers hear
 	echoes            [15]registry.ID // of amethyst, by frequency
 	sounds            sounds
 	levels            []*level // by level index
@@ -452,7 +455,7 @@ func (b *Blocks) learnRates() {
 	for i := range b.rates {
 		s, r := state(i), &b.rates[i]
 		r.air = t.Any(s, registry.Air)
-		r.dam = t.Liquid(s) == block.Dry && t.In(s, b.tags.FluidDams)
+		r.dam = t.Liquid(s) == block.Dry && !t.In(s, b.tags.Washes)
 		switch {
 		case t.In(s, b.tags.StopsLeafDecay):
 			r.distance = 0
