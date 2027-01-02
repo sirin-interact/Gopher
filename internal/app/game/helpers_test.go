@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/netip"
@@ -79,6 +80,8 @@ type disk struct {
 	data    *registry.Data
 	end     bool // it has the End
 	haste   int  // how many times as fast as usual ticks follow each other, 0 for 1
+	workers int  // 0 for 2
+	arena   int  // MiB for chunks, 0 for 64
 	levels  fake.Levels
 	chunks  chunkStore
 	players fake.Players
@@ -220,7 +223,8 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 func startWith(t *testing.T, d *disk, change func(*Options), made func(*Game)) *rig {
 	t.Helper()
 	r := &rig{T: t, disk: d, tape: &publishtest.Tape{Protocol: 779}, log: &testLog{}, ended: make(chan int, 1)}
-	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	workers := cmp.Or(d.workers, 2)
+	arena, err := offheap.New[world.Class, world.Ref](int64(cmp.Or(d.arena, 64))<<20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,13 +233,13 @@ func startWith(t *testing.T, d *disk, change func(*Options), made func(*Game)) *
 		d.levels.Info.Dimensions = append(d.levels.Info.Dimensions, d.dimension(theEnd))
 	}
 	crashes := filepath.Join(t.TempDir(), "crash")
-	pool, background := work.NewPool(2), work.NewBackground(2, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
+	pool, background := work.NewPool(workers), work.NewBackground(workers, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
 	r.server = server.New(server.Options{
 		Clock: tick.Clock{Now: func() time.Duration { return clock.Now() * time.Duration(max(d.haste, 1)) }, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
 		CrashDir: crashes, Exit: func(int) { t.Error("the server gave up") },
 		Assemble: func(_ context.Context, srv *server.Server) (*server.Game, error) {
 			o := Options{
-				Engine: srv.Engine(), Stop: func() { srv.Stop(server.Command) }, Clock: clock.Now, Pool: pool, Background: background, Workers: 2,
+				Engine: srv.Engine(), Stop: func() { srv.Stop(server.Command) }, Clock: clock.Now, Pool: pool, Background: background, Workers: workers,
 				Slots: arena, Memory: func() (int64, int64) { return 0, 1 }, Log: r.log, Version: "test", Data: d.data,
 				Codec: r.tape, Framer: publishtest.Plain{}, Network: network{}, Encode: func(m out.Message) ([]byte, error) { return r.tape.Append(nil, m) },
 				Levels: &d.levels, Chunks: &d.chunks, Players: &d.players, Lists: d.lists,

@@ -421,7 +421,7 @@ func placeHopper(l *level, c *placing, s state) (state, bool) {
 
 func placeBed(l *level, c *placing, s state) (state, bool) {
 	head := block.Next(c.at, c.ahead())
-	return l.b.table.Turn(s, c.ahead()), l.loaded(head) && l.givesWay(head, c)
+	return l.b.table.Turn(s, c.ahead()), l.loaded(head) && l.ends.Holds(head) && l.givesWay(head, c)
 }
 
 func followBed(l *level, p pos, s state, c *placing) {

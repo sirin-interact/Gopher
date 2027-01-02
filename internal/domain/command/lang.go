@@ -216,6 +216,30 @@ func (p *printer) writeContent(c *nbt.Compound) {
 			return
 		}
 	}
+	p.writePicture(c)
+}
+
+// writePicture names what only a client can draw, in the words of its author if there are any.
+func (p *printer) writePicture(c *nbt.Compound) {
+	if instead, ok := c.Get("fallback"); ok && (c.Has("sprite") || c.Has("player")) {
+		p.write(instead)
+	} else if sprite, ok := c.String("sprite"); ok {
+		sprite = strings.TrimPrefix(sprite, "minecraft:")
+		atlas, _ := c.String("atlas")
+		if atlas = strings.TrimPrefix(atlas, "minecraft:"); atlas != "" && atlas != "blocks" {
+			sprite += "@" + atlas
+		}
+		p.WriteString("[" + sprite + "]")
+	} else if head, ok := c.Get("player"); ok {
+		name, _ := head.(string)
+		if profile, whole := head.(*nbt.Compound); whole {
+			name, _ = profile.String("name")
+		}
+		if name == "" {
+			name = "unknown player"
+		}
+		p.WriteString("[" + name + " head]")
+	}
 }
 
 func (p *printer) writePattern(pattern string, with *nbt.List) {

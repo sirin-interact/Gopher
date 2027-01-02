@@ -141,6 +141,9 @@ public final class BeingTraits {
         }
 
         public static boolean isAlliedTo(HostEntity self, Entity other) {
+            if (self.allies().values().stream().anyMatch(rule -> rule.test(other))) {
+                return true;
+            }
             Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntityTeam(self);
             return team != null && team.equals(Bukkit.getScoreboardManager().getMainScoreboard().getEntityTeam(other));
         }
@@ -323,16 +326,11 @@ public final class BeingTraits {
 
     public static final class OfMobs {
         private static final String IN_PEACE = "inPeace";
-        private static final String ALONE = "alone";
 
         private OfMobs() {}
 
-        public static int getNoActionTicks(HostMob self) {
-            return self.integer(ALONE, 0);
-        }
-
-        public static void setNoActionTicks(HostMob self, int ticks) {
-            self.field(ALONE, ticks);
+        public static int getPossibleExperienceReward(HostMob self) {
+            return self.order("worth", Compound.EMPTY) instanceof Number points ? points.intValue() : 0;
         }
 
         public static TriState getDespawnInPeacefulOverride(HostMob self) {

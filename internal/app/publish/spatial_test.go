@@ -1,7 +1,9 @@
 package publish
 
 import (
+	"cmp"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -47,6 +49,169 @@ func TestCellIndexMatchesView(t *testing.T) {
 			}
 		}
 		s.reset()
+	}
+}
+
+func TestCellIndexIsInOrder(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	var s cellIndex
+	for _, n := range []int{0, 1, 63, 64, 65, 700, 64} {
+		for _, span := range []int64{1 << 8, 1 << 12, 1 << 32} {
+			at := map[geom.ChunkPos]bool{}
+			for len(at) < n {
+				at[geom.ChunkPos{X: int32(random.Int64N(span) - span/2), Z: int32(random.Int64N(span) - span/2)}] = true
+			}
+			if n > 2 {
+				at[geom.ChunkPos{X: int32(-span / 2), Z: int32(span/2 - 1)}], at[geom.ChunkPos{X: int32(span/2 - 1), Z: int32(-span / 2)}] = true, true
+			}
+			for p := range at {
+				s.add(&cell{pos: p})
+			}
+			s.build()
+			if len(s.cells) != len(at) || !slices.IsSortedFunc(s.cells, func(a, b *cell) int {
+				return cmp.Or(cmp.Compare(a.pos.Z, b.pos.Z), cmp.Compare(a.pos.X, b.pos.X))
+			}) {
+				t.Fatalf("%d of %d cells within %d, or in the wrong order", len(s.cells), len(at), span)
+			}
+			for _, c := range s.cells {
+				if !at[c.pos] {
+					t.Fatalf("%v is there twice", c.pos)
+				}
+				delete(at, c.pos)
+			}
+			s.reset()
+		}
+	}
+}
+
+// Plugins may send players away or elsewhere after it is clear which chunks they need, and before somebody asks for these.
+func TestChunksOfThoseWhoLeaveMeanwhile(t *testing.T) {
+	r := newRig(t, 4, nil)
+	l, other := r.addLevel(1), r.addLevel(1)
+	r.loadAround(l, 12)
+	r.loadAround(other, 12)
+	a, b, c := r.join(l, 0, 0, 3), r.join(l, 0, 0, 3), r.join(l, 0, 0, 3)
+	r.settled()
+	wanted := r.chunks.(tickets)
+	for i := range len(r.steps) - 1 {
+		for _, x := range []*client{a, b, c} {
+			r.moveTo(l, x.body, 40, 0)
+			r.step()
+			if want := (area{geom.ChunkPos{X: 2}, 3}); wanted[x.link.ID()] != want {
+				t.Fatalf("asked for %v, want %v", wanted[x.link.ID()], want)
+			}
+			r.moveTo(l, x.body, 80, 0)
+		}
+		r.between = func(step int) {
+			if step == i {
+				r.leave(b)
+				c.travel(other)
+			}
+		}
+		r.step()
+		r.between = nil
+		r.step()
+		if _, left := wanted[b.link.ID()]; left {
+			t.Errorf("somebody who left after step %d still has chunks", i)
+		}
+		if want := (area{geom.ChunkPos{X: 5}, 3}); wanted[a.link.ID()] != want || wanted[c.link.ID()] != want {
+			t.Errorf("step %d: asked for %v and %v, want %v", i, wanted[a.link.ID()], wanted[c.link.ID()], want)
+		}
+		r.settled()
+		c.travel(l)
+		b = r.join(l, 0, 0, 3)
+		r.settled()
+	}
+}
+
+// asked is what every viewer has asked for last.
+type asked map[uint32]ask
+
+type ask struct {
+	level         *tick.Level
+	center        geom.ChunkPos
+	radius, alive int32
+	makes         bool
+}
+
+func (a asked) View(id uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool) {
+	a[id] = ask{l, center, radius, alive, makes}
+}
+func (a asked) Forget(id uint32) { delete(a, id) }
+
+// Whatever plugins do between the steps, every viewer ends up with the chunks that it would have if it asked while it is moved.
+func TestEverybodyAsksForTheOwnChunks(t *testing.T) {
+	got := asked{}
+	r := newRig(t, 4, func(o *Options) {
+		o.Chunks, o.Explores = got, func(l *tick.Level) bool { return l.Index == 0 }
+	})
+	levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
+	want := func(c *client) ask {
+		return ask{c.Viewer.level.Level, c.area.center, max(c.area.radius, min(c.loaded, maxView)), c.alive, !c.idle}
+	}
+	elsewhere := map[*client]bool{} // since it is clear who needs which chunks
+	act := func() {
+		at := func() float64 { return r.rand.Float64()*160 - 80 }
+		if n := len(r.clients); n < 3 || n < 30 && r.rand.IntN(8) == 0 {
+			elsewhere[r.join(levels[r.rand.IntN(2)], at(), at(), 2+r.rand.Int32N(5))] = true
+			return
+		}
+		switch c := r.clients[r.rand.IntN(len(r.clients))]; r.rand.IntN(12) {
+		case 0:
+			r.leave(c)
+			if _, left := got[c.link.ID()]; left {
+				t.Fatal("somebody who has left still has chunks")
+			}
+		case 1, 2:
+			c.travel(levels[r.rand.IntN(2)])
+			elsewhere[c] = true
+		case 3:
+			c.SetView(2 + r.rand.Int32N(5))
+		case 4:
+			c.SetLoaded(r.rand.Int32N(9))
+		case 5:
+			c.SetAlive(r.rand.Int32N(5))
+		case 6:
+			c.SetSpectator(r.rand.IntN(2) == 0)
+		default:
+			r.moveTo(c.level, c.body, at(), at())
+		}
+	}
+	rounds := 3000
+	if raceEnabled {
+		rounds = 500
+	}
+	for round := range rounds {
+		for range 5 {
+			act()
+		}
+		if r.rand.IntN(2) == 0 {
+			r.between = func(int) {
+				for range r.rand.IntN(4) {
+					act()
+				}
+			}
+		}
+		clear(elsewhere)
+		r.publish()
+		r.between = nil
+		for quiet := range 2 {
+			for _, c := range r.clients {
+				now, asks := got[c.link.ID()]
+				if !elsewhere[c] && now != want(c) {
+					t.Fatalf("round %d, %t: asked for %v, want %v", round, quiet > 0, now, want(c))
+				}
+				if asks && now.radius < minView {
+					t.Fatalf("round %d: somebody who is nowhere has asked for %v", round, now)
+				}
+				c.link.Take()
+			}
+			clear(elsewhere)
+			r.publish()
+		}
+		if len(got) != len(r.clients) {
+			t.Fatalf("%d viewers have chunks, want %d", len(got), len(r.clients))
+		}
 	}
 }
 

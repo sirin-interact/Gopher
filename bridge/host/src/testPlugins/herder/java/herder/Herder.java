@@ -2,6 +2,8 @@ package herder;
 
 import com.destroystokyo.paper.entity.villager.Reputation;
 import com.destroystokyo.paper.entity.villager.ReputationType;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.text.PaperComponents;
 import java.util.ArrayList;
@@ -22,6 +24,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
@@ -39,6 +42,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Allay;
 import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Axolotl;
 import org.bukkit.entity.Bee;
 import org.bukkit.entity.Cat;
@@ -72,6 +76,7 @@ import org.bukkit.entity.Slime;
 import org.bukkit.entity.SpawnCategory;
 import org.bukkit.entity.TropicalFish;
 import org.bukkit.entity.Villager;
+import org.bukkit.entity.Wither;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.entity.memory.MemoryKey;
@@ -85,6 +90,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
 import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.meta.MapMeta;
@@ -182,7 +188,9 @@ public final class Herder extends JavaPlugin {
                 look(Enderman.class, "block", Material.DIRT, (enderman, block) -> enderman.setCarriedBlock(block.createBlockData()),
                         enderman -> enderman.getCarriedBlock() == null ? null : enderman.getCarriedBlock().getMaterial()),
                 look(Minecart.class, "block", Material.TNT, (cart, block) -> cart.setDisplayBlockData(block.createBlockData()),
-                        cart -> cart.getDisplayBlockData().getMaterial()));
+                        cart -> cart.getDisplayBlockData().getMaterial()),
+                look(Arrow.class, "sound", Sound.ENTITY_COW_AMBIENT, Arrow::setHitSound, Arrow::getHitSound),
+                look(Wither.class, "travels", true, Wither::setCanTravelThroughPortals, Wither::canTravelThroughPortals));
     }
 
     /** Gives one entity of each kind every look, then changes something else about it. */
@@ -265,6 +273,61 @@ public final class Herder extends JavaPlugin {
             same(1.5f, bare.getEquipment().getItemInMainHandDropChance(), "the chance of a drop");
             same(0.085f, bare.getEquipment().getBootsDropChance(), "the usual chance of a drop");
         }).remove();
+        components();
+    }
+
+    /** What beings say of themselves with the components that items have. */
+    private void components() {
+        tells(EntityType.CAT, being -> ((Cat) being).setCatType(Cat.Type.TABBY), DataComponentTypes.CAT_VARIANT, Cat.Type.TABBY);
+        tells(EntityType.CAT, being -> ((Cat) being).setCollarColor(DyeColor.LIME), DataComponentTypes.CAT_COLLAR, DyeColor.LIME);
+        tells(EntityType.PARROT, being -> ((Parrot) being).setVariant(Parrot.Variant.GREEN), DataComponentTypes.PARROT_VARIANT, Parrot.Variant.GREEN);
+        tells(EntityType.FOX, being -> ((Fox) being).setFoxType(Fox.Type.SNOW), DataComponentTypes.FOX_VARIANT, Fox.Type.SNOW);
+        tells(EntityType.SHEEP, being -> ((Sheep) being).setColor(DyeColor.PINK), DataComponentTypes.SHEEP_COLOR, DyeColor.PINK);
+        tells(EntityType.HORSE, being -> ((Horse) being).setColor(Horse.Color.BLACK), DataComponentTypes.HORSE_VARIANT, Horse.Color.BLACK);
+        tells(EntityType.TRADER_LLAMA, being -> ((Llama) being).setColor(Llama.Color.GRAY), DataComponentTypes.LLAMA_VARIANT, Llama.Color.GRAY);
+        tells(EntityType.ZOMBIE_VILLAGER, being -> ((ZombieVillager) being).setVillagerType(Villager.Type.SNOW), DataComponentTypes.VILLAGER_VARIANT, Villager.Type.SNOW);
+        tells(EntityType.TROPICAL_FISH, being -> ((TropicalFish) being).setPattern(TropicalFish.Pattern.BETTY), DataComponentTypes.TROPICAL_FISH_PATTERN, TropicalFish.Pattern.BETTY);
+        tells(EntityType.WOLF, being -> ((Wolf) being).setVariant(Wolf.Variant.ASHEN), DataComponentTypes.WOLF_VARIANT, Wolf.Variant.ASHEN);
+        tells(EntityType.ARMOR_STAND, being -> being.customName(Component.text("Bob")), DataComponentTypes.CUSTOM_NAME, Component.text("Bob"));
+        AreaEffectCloud cloud = world().spawn(field(20.5), AreaEffectCloud.class);
+        check(cloud.hasData(DataComponentTypes.POTION_CONTENTS) && cloud.getData(DataComponentTypes.POTION_CONTENTS).potion() == null, "a cloud of nothing");
+        cloud.setBasePotionType(PotionType.POISON);
+        same(PotionType.POISON, cloud.getData(DataComponentTypes.POTION_CONTENTS).potion(), "what a cloud has in it");
+        cloud.remove();
+        Mannequin alex = world().spawn(field(20.5), Mannequin.class);
+        check(alex.hasData(DataComponentTypes.PROFILE), "nobody in the place of a mannequin");
+        alex.setProfile(ResolvableProfile.resolvableProfile().name("Alex").build());
+        same("Alex", alex.getData(DataComponentTypes.PROFILE).name(), "whom a mannequin looks like");
+        alex.remove();
+        var inside = (DataComponentType.Valued<?>) org.bukkit.Registry.DATA_COMPONENT_TYPE.get(NamespacedKey.minecraft("sulfur_cube_content"));
+        if (inside != null) { // since 26.2
+            LivingEntity cube = (LivingEntity) world().spawnEntity(field(20.5), EntityType.valueOf("SULFUR_CUBE"));
+            check(!cube.hasData(inside) && cube.getData(inside) == null, "an empty cube has something in it");
+            cube.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(Material.STONE));
+            try {
+                Object stone = Class.forName("io.papermc.paper.datacomponent.item.SulfurCubeContent").getMethod("absorbedItem").invoke(cube.getData(inside));
+                same(new ItemStack(Material.STONE), stone, "what a cube has in it");
+            } catch (ReflectiveOperationException e) {
+                check(false, "a cube tells nothing: " + e);
+            }
+            cube.remove();
+        }
+        Player alice = getServer().getPlayer("Alice");
+        check(!alice.hasData(DataComponentTypes.CUSTOM_NAME) && !alice.hasData(DataComponentTypes.PROFILE), "components of Alice");
+        Item drop = world().dropItem(field(20.5), new ItemStack(Material.DIAMOND_SWORD));
+        check(!drop.hasData(DataComponentTypes.MAX_DAMAGE) && drop.getData(DataComponentTypes.MAX_DAMAGE) == null, "an item that lies there has those of its stack");
+        drop.remove();
+    }
+
+    private <T> void tells(EntityType type, Consumer<Entity> change, DataComponentType.Valued<T> part, T want) {
+        Entity being = world().spawnEntity(field(20.5), type);
+        change.accept(being);
+        same(want, being.getData(part), "the " + part.getKey() + " of a " + type);
+        check(being.hasData(part) && want.equals(being.getDataOrDefault(part, null)), "a " + type + " has no " + part.getKey());
+        being.remove();
+        Entity cow = world().spawnEntity(field(20.5), EntityType.COW);
+        check(!cow.hasData(part) && cow.getData(part) == null && cow.getDataOrDefault(part, want) == want, "a cow has " + part.getKey());
+        cow.remove();
     }
 
     /** Inventories of beings, and what they leave. */
@@ -542,9 +605,49 @@ public final class Herder extends JavaPlugin {
         check(alice.listPlayer(bob) && alice.isListed(bob), "Alice does not list Bob again");
     }
 
+    /** Since 26.4 tables say what they need. */
+    private void loot() throws ReflectiveOperationException {
+        java.lang.reflect.Method valid;
+        try {
+            valid = org.bukkit.loot.LootTable.class.getMethod("isValidContext", org.bukkit.loot.LootContext.class);
+        } catch (NoSuchMethodException older) {
+            return;
+        }
+        Map<String, Object> keys = new java.util.TreeMap<>();
+        for (java.lang.reflect.Field field : Class.forName("io.papermc.paper.loot.LootContextKeys").getFields()) {
+            keys.put(field.getName(), field.get(null));
+        }
+        Function<String, Set<Object>> named = names -> {
+            Set<Object> all = new HashSet<>();
+            for (String name : names.split(" ")) {
+                all.add(keys.get(name));
+            }
+            return all;
+        };
+        var chest = org.bukkit.loot.LootTables.SIMPLE_DUNGEON.getLootTable();
+        var zombie = org.bukkit.loot.LootTables.ZOMBIE.getLootTable();
+        var barter = org.bukkit.loot.LootTables.PIGLIN_BARTERING.getLootTable();
+        java.lang.reflect.Method required = org.bukkit.loot.LootTable.class.getMethod("requiredContextKeys");
+        java.lang.reflect.Method allowed = org.bukkit.loot.LootTable.class.getMethod("allowedContextKeys");
+        same(named.apply("ORIGIN"), required.invoke(chest), "what a chest needs");
+        same(named.apply("ORIGIN THIS_ENTITY"), allowed.invoke(chest), "what a chest may ask for");
+        same(named.apply("ORIGIN THIS_ENTITY DAMAGE_SOURCE"), required.invoke(zombie), "what a zombie needs");
+        same(named.apply("ORIGIN THIS_ENTITY DAMAGE_SOURCE ATTACKING_ENTITY DIRECT_ATTACKING_ENTITY LAST_DAMAGE_PLAYER"), allowed.invoke(zombie), "what a zombie may ask for");
+        var place = new org.bukkit.loot.LootContext.Builder(field(20.5)).build();
+        same(List.of(true, false, false), List.of(valid.invoke(chest, place), valid.invoke(zombie, place), valid.invoke(barter, place)), "where a place is enough");
+        Object builder = org.bukkit.loot.LootContext.class.getMethod("builder", World.class).invoke(null, world());
+        builder = builder.getClass().getMethod("with", Class.forName("io.papermc.paper.loot.LootContextKey$Valued"), Object.class)
+                .invoke(builder, keys.get("THIS_ENTITY"), getServer().getPlayer("Alice"));
+        var trader = (org.bukkit.loot.LootContext) builder.getClass().getMethod("build").invoke(builder);
+        same(List.of(false, true), List.of(valid.invoke(chest, trader), valid.invoke(barter, trader)), "where somebody is enough");
+        Object traded = org.bukkit.loot.LootTable.class.getMethod("populateLoot", org.bukkit.loot.LootContext.class).invoke(barter, trader);
+        check(!((java.util.Collection<?>) traded).isEmpty(), "a piglin gives nothing for gold");
+    }
+
     /** Methods that few plugins call. */
     @SuppressWarnings("removal")
     private void rare() throws ReflectiveOperationException {
+        loot();
         World world = world();
         Player alice = getServer().getPlayer("Alice");
         ItemStack[] full = new ItemStack[36];

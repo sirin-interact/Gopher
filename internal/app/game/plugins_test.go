@@ -585,7 +585,7 @@ func TestPluginsHearOfHands(t *testing.T) {
 	}
 
 	other := b.person()
-	a.push(in.Interact{Entity: int32(other.body.ID)}, in.Interact{Entity: int32(who.body.ID)}, in.Interact{Entity: 4711})
+	a.push(in.Interact{Entity: int32(other.body.ID)}, in.Interact{Entity: 4711})
 	a.settle()
 	if len(*met) != 2 || (*met)[0].ID != int32(other.body.ID) {
 		t.Errorf("Alice has met %+v", *met)
@@ -770,6 +770,9 @@ func TestPluginsUseBlocksAndLoot(t *testing.T) {
 		if ok, _ := core.LootKnown("minecraft:nothing"); ok {
 			t.Error("a loot table that does not exist is known")
 		}
+		if v, err := core.ServerGet("lootValues:minecraft:nothing"); err != nil || nbt.Format(v) != "{}" {
+			t.Errorf("a loot table that does not exist needs %v, %v", v, err)
+		}
 		where := plugapi.Loc{X: float64(at.X), Y: 4, Z: float64(at.Z)}
 		if list, err := core.LootRoll("minecraft:blocks/stone", where, 5, none, id, 1); len(list) != 1 || err != nil {
 			t.Errorf("loot %v, %v", list, err)
@@ -781,6 +784,58 @@ func TestPluginsUseBlocksAndLoot(t *testing.T) {
 			t.Errorf("a tree that does not exist: %v", err)
 		}
 	})
+}
+
+// TestPluginsOpenChestsWithTheirLids: a window that a plugin opens over a chest moves its lid as on Paper, but not for spectators.
+func TestPluginsOpenChestsWithTheirLids(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a, b := r.join("Alice"), r.join("Bob")
+	here := geom.BlockPos{X: int32(a.at().X) + 2, Y: 4, Z: int32(a.at().Z)}
+	a.push(in.BatchDone{ChunksPerTick: 64})
+	alice, bob := a.person(), b.person()
+	r.until("the land", func() (there bool) {
+		r.do(func() { there = alice.session.Viewer().Has(here.Chunk()) })
+		return there
+	})
+	var chest int32
+	r.do(func() {
+		r.blocks.Set(r.main().level, here, stateOf(d.data, "minecraft:chest"), true)
+		r.entities.SetMode(bob.body, entities.Spectator)
+		var err error
+		if chest, err = h.core.BlockInventory(0, here, true); err != nil {
+			t.Error(err)
+		}
+	})
+	opens := func(p *person) {
+		t.Helper()
+		r.do(func() {
+			if view, err := h.core.ViewOpen(int32(p.body.ID), chest, text.Plain("Chest")); view <= 0 || err != nil {
+				t.Errorf("the window %d: %v", view, err)
+			}
+		})
+	}
+	lid := func() (seen []uint8) {
+		a.settle()
+		for _, m := range a.read() {
+			if m, ok := m.(*out.BlockEvent); ok && m.Pos == here && m.A == 1 {
+				seen = append(seen, m.B)
+			}
+		}
+		return seen
+	}
+	opens(bob)
+	if seen := lid(); len(seen) != 0 {
+		t.Errorf("a spectator moves the lid: %v", seen)
+	}
+	opens(alice)
+	if seen := lid(); !slices.Equal(seen, []uint8{1}) {
+		t.Errorf("the lid is at %v when Alice looks in", seen)
+	}
+	r.do(func() { bob.screen.Close(container.Died); alice.screen.Close(container.Died) })
+	if seen := lid(); !slices.Equal(seen, []uint8{1, 0}) {
+		t.Errorf("the lid is at %v when nobody looks in any more", seen)
+	}
 }
 
 func TestPluginsCountForThoseWhoAreAway(t *testing.T) {

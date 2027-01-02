@@ -3,6 +3,7 @@ package plugapi
 import (
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +14,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -452,12 +455,23 @@ func TestKick(t *testing.T) {
 func TestRespawn(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
+	spares, hurries := false, false
 	r.host.On(event.KindPlayerDeath, func(e event.Event) {
 		x := e.(*event.PlayerDeath)
+		if x.Cancelled = spares; spares || hurries {
+			if err := r.api.Core().PlayerRespawn(c.id); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		x.Drops = append(x.Drops, r.stones(1))
 		x.NewXP = 20
 	})
-	r.host.On(event.KindPlayerRespawn, func(e event.Event) { e.(*event.PlayerRespawn).At.X = 12.5 })
+	var why []string
+	r.host.On(event.KindPlayerRespawn, func(e event.Event) {
+		x := e.(*event.PlayerRespawn)
+		x.At.X, why = 12.5, append(why, x.Reason)
+	})
 	r.do(func() {
 		core := r.api.Core()
 		_ = core.PlayerSetInvItem(c.id, 0, r.stones(5))
@@ -477,6 +491,35 @@ func TestRespawn(t *testing.T) {
 		}
 		if err := core.PlayerRespawn(c.id); err != nil {
 			t.Error(err)
+		}
+		dies := func() { _ = core.EntitySetNumber(c.id, uint16(NumHealth), 0) }
+		back := func() {
+			if _, ok := r.entities.Respawn(body, r.homeOf()); !ok {
+				t.Error("nobody is dead")
+			}
+		}
+		dies()
+		if err := core.PlayerRespawn(c.id); err != nil || body.Dead() {
+			t.Errorf("a plugin revives a player, which is dead afterwards: %v, %v", body.Dead(), err)
+		}
+		dies()
+		back()
+		hurries = true
+		if dies(); body.Dead() {
+			t.Error("a plugin revives a player during its death in vain")
+		}
+		hurries = false
+		dies()
+		back()
+		spares = true
+		if dies(); body.Dead() {
+			t.Error("a death that a plugin has cancelled")
+		}
+		spares = false
+		dies()
+		back()
+		if want := []string{"DEATH", "PLUGIN", "DEATH", "PLUGIN", "DEATH", "DEATH"}; !slices.Equal(why, want) {
+			t.Errorf("respawns because of %v, want %v", why, want)
 		}
 	})
 }
@@ -644,6 +687,56 @@ func TestCookiesAtTheDoor(t *testing.T) {
 		t.Errorf("%+v, %v", a, err)
 	}
 	r.wantErr("somebody whose login is over", r.api.Core().WhoAskCookie(number, "a:ticket"), ErrGone)
+}
+
+// balanced is the connection of somebody who comes through a proxy in front of the server.
+type balanced struct{ *fake.Link }
+
+func (balanced) Balancer() netip.AddrPort { return proxyInFront }
+
+type balancedWalker struct{ walker }
+
+func (balancedWalker) Balancer() netip.AddrPort { return proxyInFront }
+
+var proxyInFront = netip.MustParseAddrPort("198.51.100.9:41000")
+
+// TestProxyInFront asks for the address of a proxy from the login on.
+func TestProxyInFront(t *testing.T) {
+	for _, through := range []bool{false, true} {
+		r := newRig(t)
+		want, ctx := "", r.Context()
+		if through {
+			want, ctx = proxyInFront.String(), port.WithBalancer(ctx, proxyInFront)
+		}
+		var early int32
+		ask := func(when string, id int32) {
+			t.Helper()
+			if got, err := r.api.Core().EntityMeta(id, "balancer"); got != want || err != nil {
+				t.Errorf("%s, through a proxy %t: %v, %v", when, through, got, err)
+			}
+		}
+		r.host.On(event.KindAsyncPlayerPreLogin, func(e event.Event) { early = e.(*event.AsyncPlayerPreLogin).ID; ask("before the login", early) })
+		r.host.On(event.KindPlayerLogin, func(e event.Event) { ask("at the login", e.(*event.PlayerLogin).Info.Base.ID) })
+		at := netip.MustParseAddrPort("192.0.2.1:7")
+		who := port.Player{Profile: port.Profile{ID: idFor("Steve"), Name: "Steve"}}
+		if a, err := r.sessions.Admit(ctx, port.LoginAttempt{Profile: who.Profile, Remote: at}); err != nil || !a.OK {
+			t.Fatalf("%+v, %v", a, err)
+		}
+		var guest port.Guest = walker{at}
+		var link port.Link = &fake.Link{Num: 1, Addr: at}
+		if through {
+			guest, link = balancedWalker{walker{at}}, balanced{&fake.Link{Num: 1, Addr: at}}
+		}
+		ask("while the client gets its data", r.api.visitors.meet(r.sessions.Receive(guest, false).(*session.Visitor)))
+		if _, err := r.sessions.Join(r.Context(), link, who); err != nil {
+			t.Fatal(err)
+		}
+		r.do(func() { ask("in the game", int32(r.sessions.ByName("Steve").Body().ID)) })
+		for _, id := range []int32{early, nobody} {
+			_, err := r.api.Core().EntityMeta(id, "balancer")
+			r.wantErr("somebody whose login is over", err, ErrGone)
+		}
+	}
 }
 
 func TestLogin(t *testing.T) {

@@ -21,6 +21,14 @@ type hint struct {
 	take func(s *Entities, v any) any
 }
 
+// hintOf returns what tells of a part of a species, or nil.
+func hintOf(part key.Key) *hint {
+	if i := slices.IndexFunc(hints, func(h hint) bool { return h.part == part }); i >= 0 {
+		return &hints[i]
+	}
+	return nil
+}
+
 func replaced(_ *Entities, v, _ any) any { return v }
 
 // spoken is for what both have as a name.
@@ -28,23 +36,29 @@ func spoken(part key.Key, name string) hint {
 	return hint{"minecraft:" + part, name, replaced, same}
 }
 
-// numbered is for what a being has as a number from shift on, with some bits.
-func numbered(part key.Key, name string, shift, mask int32, names ...string) hint {
+// numbered is for what a being has as a number. astray says which of the names stands for one that is too low or too high.
+func numbered(part key.Key, name string, astray func(n, names int) int, names ...string) hint {
 	return hint{"minecraft:" + part, name, func(_ *Entities, v, was any) any {
 		text, _ := v.(string)
-		old, _ := nbt.AsInt32(was)
 		if i := slices.Index(names, text); i >= 0 {
-			return old&^(mask<<shift) | int32(i)<<shift
+			return int32(i)
 		}
+		old, _ := nbt.AsInt32(was)
 		return old
 	}, func(_ *Entities, v any) any {
-		n, ok := nbt.AsInt32(v)
-		if i := int(n >> shift & mask); ok && i < len(names) {
-			return names[i]
+		n, _ := nbt.AsInt32(v)
+		if n < 0 || int(n) >= len(names) {
+			return names[astray(int(n), len(names))]
 		}
-		return nil
+		return names[n]
 	}}
 }
+
+func firstOf(int, int) int       { return 0 }
+func nearestOf(n, names int) int { return min(max(n, 0), names-1) }
+
+// coats are those of horses. What is above the lowest byte are their markings.
+var coats = []string{"white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"}
 
 // dyed is for a color, which a being has as a number from shift on.
 func dyed(part key.Key, name string, shift int32, small bool) hint {
@@ -76,10 +90,20 @@ var hints = []hint{
 	spoken("chicken/sound_variant", "sound_variant"), spoken("wolf/sound_variant", "sound_variant"),
 	spoken("fox/variant", "Type"), spoken("mooshroom/variant", "Type"), spoken("salmon/size", "type"),
 	dyed("cat/collar", "CollarColor", 0, true), dyed("wolf/collar", "CollarColor", 0, true), dyed("sheep/color", "Color", 0, true), dyed("shulker/color", "Color", 0, true),
-	numbered("axolotl/variant", "Variant", 0, 0xFF, "lucy", "wild", "gold", "cyan", "blue"),
-	numbered("horse/variant", "Variant", 0, 0xFF, "white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"),
-	numbered("llama/variant", "Variant", 0, 0xFF, "creamy", "white", "brown", "gray"),
-	numbered("parrot/variant", "Variant", 0, 0xFF, "red_blue", "blue", "green", "yellow_blue", "gray"),
+	numbered("axolotl/variant", "Variant", firstOf, "lucy", "wild", "gold", "cyan", "blue"),
+	{"minecraft:horse/variant", "Variant", func(_ *Entities, v, was any) any {
+		text, _ := v.(string)
+		old, _ := nbt.AsInt32(was)
+		if i := slices.Index(coats, text); i >= 0 {
+			return old&^0xFF | int32(i)
+		}
+		return old
+	}, func(_ *Entities, v any) any {
+		n, _ := nbt.AsInt32(v)
+		return coats[int(n&0xFF)%len(coats)]
+	}},
+	numbered("llama/variant", "Variant", nearestOf, "creamy", "white", "brown", "gray"),
+	numbered("parrot/variant", "Variant", nearestOf, "red_blue", "blue", "green", "yellow_blue", "gray"),
 	{"minecraft:rabbit/variant", "RabbitType", putsRabbit, takesRabbit},
 	{"minecraft:tropical_fish/pattern", "Variant", putsPattern, takesPattern},
 	dyed("tropical_fish/base_color", "Variant", 16, false), dyed("tropical_fish/pattern_color", "Variant", 24, false),
@@ -113,6 +137,22 @@ var hints = []hint{
 	}},
 }
 
+// numberedCoats are the numbers that animals cannot keep when no variant has them.
+var numberedCoats = map[string]string{"axolotl": "Variant", "llama": "Variant", "parrot": "Variant", "rabbit": "RabbitType"}
+
+func (s *Entities) settleCoat(kind registry.ID, c *nbt.Compound) {
+	species := s.species(kind)
+	name := numberedCoats[species]
+	was, ok := c.Int32(name)
+	if !ok {
+		return
+	}
+	h := hintOf(key.Key("minecraft:" + species + "/variant"))
+	if now := h.put(s, h.take(s, was), was); now != any(was) {
+		c.Put(name, now)
+	}
+}
+
 const evilRabbit = 99
 
 var rabbits = []string{"brown", "white", "black", "white_splotched", "gold", "salt"}
@@ -135,7 +175,7 @@ func takesRabbit(_ *Entities, v any) any {
 	case ok && n >= 0 && int(n) < len(rabbits):
 		return rabbits[n]
 	}
-	return nil
+	return rabbits[0]
 }
 
 // patterns are those of small tropical fish, and then those of large ones.
@@ -189,7 +229,7 @@ func (s *Entities) told(r *room, st item.Stack, kind registry.ID, was func() *nb
 	if name := s.own(st, "minecraft:custom_name"); name != nil {
 		begin().Put("CustomName", name)
 	}
-	of := strings.TrimPrefix(string(s.Types.Info(kind).Key), "minecraft:")
+	of := s.species(kind)
 	for i := range hints {
 		t := &hints[i]
 		if about, _, _ := strings.Cut(string(t.part)[len("minecraft:"):], "/"); about != of && about != of+"_content" {

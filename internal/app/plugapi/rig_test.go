@@ -324,6 +324,10 @@ func (m *masonry) React(_ *tick.Level, _ *world.Column, _ int, cells *world.Cell
 	cells.Each(func(i int) { m.reactions = append(m.reactions, registry.State(olds[i])) })
 }
 
+func (m *masonry) Notices() []byte { return make([]byte, len(m.r.data.States)) }
+
+func (m *masonry) Unsettled() bool { return false }
+
 func (m *masonry) Fit(_ *tick.Level, _ geom.BlockPos, s registry.State) registry.State { return s }
 
 func (m *masonry) Saved(_ *tick.Level, at geom.BlockPos) *nbt.Compound { return m.saved[at] }
@@ -493,6 +497,7 @@ type ether struct {
 	rules      map[key.Key]int32
 	clocks     map[registry.ID]cmds.Clock
 	weather    Weather
+	dark       uint8
 	border     cmds.Border
 	auto       bool
 	spawn      geom.BlockPos
@@ -539,6 +544,7 @@ func (x *ether) Clock(_ *tick.Level, id registry.ID) cmds.Clock       { return x
 func (x *ether) SetClock(_ *tick.Level, id registry.ID, c cmds.Clock) { x.clocks[id] = c }
 func (x *ether) Weather(*tick.Level) Weather                          { return x.weather }
 func (x *ether) SetWeather(_ *tick.Level, w Weather)                  { x.weather = w }
+func (x *ether) Darkness(*tick.Level) uint8                           { return x.dark }
 func (x *ether) Border(*tick.Level) cmds.Border                       { return x.border }
 func (x *ether) SetBorder(_ *tick.Level, b cmds.Border)               { x.border = b }
 func (x *ether) AutoSave() bool                                       { return x.auto }
@@ -769,6 +775,7 @@ func newRigOn(t testing.TB, arena *offheap.Arena[world.Class, world.Ref], listed
 	r.api.Attach(Game{
 		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
+		Revive: func(p *entities.Player) { r.entities.Respawn(p, r.homeOf()) },
 		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
 			if who == "Stranger" {

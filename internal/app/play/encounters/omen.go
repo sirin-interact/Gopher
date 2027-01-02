@@ -14,7 +14,7 @@ const (
 // runOmens turns bad omens into raid omens in villages, and those into raids.
 func (s *Service) runOmens(l *land) {
 	for _, p := range l.players {
-		if !s.here(l, p.Entity) || p.Dead() || p.Mode == entities.Spectator {
+		if !p.Ailing() || !s.here(l, p.Entity) || p.Dead() || p.Mode == entities.Spectator {
 			continue
 		}
 		if p.Effect(s.known.raidOmen) > 0 && s.omenIsOver(p) {

@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 // turnPlayers is the system as the engine runs it.
@@ -28,23 +29,62 @@ func (s *Entities) tickPlayers(tk *tick.Tick) {
 	x := turns{s}
 	x.Items(tk)
 	for i, p := range s.turn {
-		if s.quiet[i] = alive(p.Entity) && s.idlesLikeAll(p); s.quiet[i] {
+		if s.left[i] = everything; !alive(p.Entity) {
+			continue
+		}
+		if s.left[i] = s.idlesLikeAll(p); s.left[i] == 0 {
 			quietTurns++
+		} else if s.left[i] != everything {
+			sharedTurns++
 		}
 	}
 	x.Run(tk)
 }
 
-var quietTurns int
+// turnAlone is turnPlayers without the workers.
+func (s *Entities) turnAlone(tk *tick.Tick) {
+	x := turns{s}
+	x.Items(tk)
+	for i := range s.left {
+		s.left[i] = everything
+	}
+	x.Run(tk)
+}
 
-func (s *Entities) idlesLikeAll(p *Player) bool {
+// turnShoulders is the system as the engine runs it. It checks that nobody is left out to whom something happens.
+func (s *Entities) turnShoulders() {
+	x := perches{s}
+	for i := range x.Items(nil) {
+		x.Ahead(nil, 0, i)
+	}
+	for i, p := range s.turn {
+		if !s.quiet[i] || !alive(p.Entity) {
+			continue
+		}
+		dirt, wait := p.MetaDirt, p.StingerCooldown
+		p.MetaDirt = 0
+		if s.tickShoulders(p) || p.MetaDirt != 0 || p.StingerCooldown != wait {
+			panic("something happens on shoulders that seemed to be bare")
+		}
+		p.MetaDirt = dirt
+	}
+	x.Run(nil)
+}
+
+var quietTurns, sharedTurns int
+
+// idlesLikeAll is idles. What a worker does alone is compared with tickPlayer, and it must do nothing when it leaves everything.
+func (s *Entities) idlesLikeAll(p *Player) leftovers {
 	e, r, w := p.Entity, s.roomOf(p.Entity), &s.workers[0]
 	w.enter(s, r)
 	player, body, meta := *p, *e, slices.Clone(e.Meta)
 	client, _ := p.Client.(*testClient)
-	quiet := s.idles(w.space, r, p)
+	left := s.idles(w.space, r, p)
+	if left != 0 && left != everything {
+		return left
+	}
 	quietPlayer, quietBody, quietMeta := *p, *e, slices.Clone(e.Meta)
-	if quiet {
+	if left == 0 {
 		*p, *e = player, body
 		copy(e.Meta, meta)
 		heard := 0
@@ -59,7 +99,151 @@ func (s *Entities) idlesLikeAll(p *Player) bool {
 	if !reflect.DeepEqual(quietPlayer, *p) || !reflect.DeepEqual(quietBody, *e) || !reflect.DeepEqual(quietMeta, e.Meta) {
 		panic("a quiet turn does not do the same as every other")
 	}
-	return quiet
+	return left
+}
+
+// moody notes what it hears of players, and sometimes changes them because of it.
+type moody struct {
+	Quiet
+	b     *lab
+	dice  *rand.Rand // nil for one that only listens
+	heard []string
+}
+
+func (m *moody) hears(p *Player, what string, about ...any) bool {
+	if m.heard = append(m.heard, fmt.Sprint(p.Name, " ", what, about)); m.dice == nil {
+		return true
+	}
+	switch m.dice.IntN(12) {
+	case 0:
+		m.b.SetVelocity(p.Entity, geom.Vec3{X: m.dice.Float64() - 0.5, Z: m.dice.Float64() - 0.5})
+	case 1:
+		p.Food.Level, p.Food.Exhaustion = m.dice.Int32N(fullFood+1), m.dice.Float32()*8
+	case 2:
+		m.b.AddLevels(p, 1)
+	case 3:
+		return false
+	}
+	return true
+}
+
+func (m *moody) Healing(e *entity.Entity, points *float32, _ Heal) bool {
+	p, ok := e.Logic.(*Player)
+	return !ok || m.hears(p, "heals", *points)
+}
+
+func (m *moody) Hurting(e *entity.Entity, h *Hit) bool {
+	p, ok := e.Logic.(*Player)
+	return !ok || m.hears(p, "hurts", h.Amount)
+}
+
+func (m *moody) Clashing(e, _ *entity.Entity) bool {
+	p, ok := e.Logic.(*Player)
+	return !ok || m.hears(p, "clashes")
+}
+
+func (m *moody) FoodChanging(p *Player, level *int32) bool { return m.hears(p, "eats", *level) }
+func (m *moody) Levelled(p *Player, was int32)             { m.hears(p, "learns", was) }
+
+// TestSharedTurns plays the same once with and once without workers, which must not make a difference to anybody.
+func TestSharedTurns(t *testing.T) {
+	play := func(workless bool, seed uint64, spins, plugin bool) (lines []string) {
+		b := newMeadow(t, nil)
+		if workless {
+			b.turning = b.turnAlone
+		}
+		r, m := rand.New(rand.NewPCG(seed, 5)), &moody{b: b}
+		if plugin {
+			m.dice, b.Entities.hears = rand.New(rand.NewPCG(seed, 6)), Clashes
+		}
+		b.env.Listener = m
+		var clients []*testClient
+		for i := range 6 {
+			p, c := b.join(fmt.Sprint(i), 0.5+float64(i%3), 64, 0.5+float64(i/3))
+			p.Food.Saturation = float32(i)
+			clients = append(clients, c)
+		}
+		for range 10 {
+			b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{X: r.Float64() * 5, Y: 64, Z: r.Float64() * 5}, Summoned)
+		}
+		for range 400 {
+			p := b.players[r.IntN(len(b.players))]
+			switch r.IntN(13) {
+			case 0:
+				b.Hurt(p.Entity, b.Damage(cactus), r.Float32()*4)
+			case 1:
+				p.Food.Exhaustion += r.Float32() * 8
+			case 2:
+				p.Food.Level, p.Food.Saturation = r.Int32N(fullFood+1), r.Float32()*5
+			case 3:
+				b.AddLevels(p, r.Int32N(3)-1)
+			case 4:
+				b.SetHealth(p.Entity, 20)
+			case 5:
+				p.sway.vel = geom.Vec3{X: r.Float64() - 0.5, Z: r.Float64() - 0.5}
+			case 6, 7, 8:
+				b.Walk(p, plus(p.Body.Pos, geom.Vec3{X: r.Float64()*0.4 - 0.2, Z: r.Float64()*0.4 - 0.2}), true)
+			case 9:
+				if spins {
+					b.Spin(p, 20, 4, item.Stack{})
+				}
+			}
+			b.pass(1)
+			line := fmt.Sprintln(m.heard)
+			m.heard = nil
+			for i, p := range b.players {
+				line += fmt.Sprintln(p.Name, p.Age, p.Health, p.pause, p.combat, p.Food, p.sway, p.velocityDue, p.Body, p.XP, p.pace, p.stride, len(clients[i].got))
+			}
+			for _, e := range b.of("cow") {
+				line += fmt.Sprintln(e.ID, e.Body)
+			}
+			lines = append(lines, line)
+		}
+		return lines
+	}
+	for name, x := range map[string]struct{ spins, plugin bool }{"nobody in the way": {}, "spins": {spins: true}, "a plugin that changes whom it hears of": {plugin: true}} {
+		t.Run(name, func(t *testing.T) {
+			quietTurns, sharedTurns = 0, 0
+			for seed := range uint64(5) {
+				got, want := play(false, seed, x.spins, x.plugin), play(true, seed, x.spins, x.plugin)
+				for i := range want {
+					if got[i] != want[i] {
+						t.Fatalf("seed %d, tick %d:\n%s\nwithout workers:\n%s", seed, i, got[i], want[i])
+					}
+				}
+			}
+			if quietTurns < 1000 || sharedTurns < 200 {
+				t.Errorf("workers did %d turns alone and a part of %d others", quietTurns, sharedTurns)
+			}
+		})
+	}
+}
+
+// Somebody whom a plugin sends away while it heals takes what lies there in the same tick.
+func TestHealsElsewhere(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	there := geom.Vec3{X: 20.5, Y: 64, Z: 0.5}
+	e := b.DropItem(b.level, there, geom.Vec3{}, b.stack("stone", 1), 0)
+	b.pass(20)
+	p.Health, p.Food.Level, p.Food.Saturation = 10, fullFood, 0
+	b.env.Listener = ferry{b: b, to: there}
+	sharedTurns = 0
+	b.until("it heals", healTicks+5, func() bool { return p.Health > 10 })
+	equal(t, "turns that a worker has begun", sharedTurns > 0, true)
+	equal(t, "the stone still lies there", alive(e), false)
+}
+
+// ferry sends away whoever heals.
+type ferry struct {
+	Quiet
+	b  *lab
+	to geom.Vec3
+}
+
+func (x ferry) Healing(e *entity.Entity, _ *float32, _ Heal) bool {
+	x.b.Move(e, Place{Level: x.b.level, Pos: x.to})
+	return true
 }
 
 func TestNothingHappensToMostPlayers(t *testing.T) {
@@ -84,6 +268,21 @@ func TestNothingHappensToMostPlayers(t *testing.T) {
 	quiet("sneaking on", true, nil)
 	quiet("getting up", false, func() { b.SetSneaking(p, false) })
 	quiet("a wound", false, func() { b.Hurt(p.Entity, b.Damage(cactus), 3) })
+	quiet("a wound that heals later", true, nil)
+	p.Food.Saturation = 5
+	quiet("tired after a good meal", true, func() { p.Food.Exhaustion = hungerStep + 0.5 })
+	equal(t, "food after that", [2]float32{p.Food.Exhaustion, p.Food.Saturation}, [2]float32{0.5, 4})
+	p.Food.Saturation = 1
+	quiet("tired and hungry", false, func() { p.Food.Exhaustion = hungerStep + 0.5 })
+	p.Food = fed
+	quiet("a push that nobody else feels", true, func() { p.sway.vel = geom.Vec3{X: 0.2} })
+	if x := p.sway.vel.X; x <= 0 || x >= 0.2 {
+		t.Errorf("the push goes on with %v", x)
+	}
+	cow := b.Spawn(b.level, b.Types.ID("minecraft:cow"), plus(p.Body.Pos, geom.Vec3{X: 0.9}), Summoned)
+	bodyOf(cow).Still = true
+	quiet("a push towards a cow", false, func() { p.sway.vel = geom.Vec3{X: 0.4} })
+	b.exit(cow, entity.Discarded)
 	quiet("a thing at its feet", false, func() {
 		b.pass(400)
 		b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, b.stack("stone", 1), 0)

@@ -226,6 +226,8 @@ type Service struct {
 	began     time.Duration             // the tick, on the clock of opt.Now
 	elapsed   int                       // ticks of the clients since the one before
 	players   []*Player                 // in the order they joined
+	groups    []*tabGroup               // in the same order, without those who are not on the list yet
+	told      int                       // how many of them have sent their pings in this round
 	tabList   out.PlayerInfo            // scratch for initial lists and latency updates
 	dismissed []*Player                 // who leave as soon as what goes on is over
 	byLevel   map[*tick.Level][]*Player // in the order they entered each level
@@ -236,7 +238,7 @@ type Service struct {
 	turns     []*Player
 	strolls   []stroll // by turn
 	follows   bool     // the workers leave moves that reach the event threshold to Run
-	tickEnds  bool     // likewise for the end of a client's tick
+	tickEnds  bool     // somebody wants to hear of the end of a client's tick
 	static    []*buf.Frame
 	said      said
 }
@@ -500,11 +502,11 @@ func (s *Service) Items(t *tick.Tick) int {
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	s.strolls = append(s.strolls[:0], make([]stroll, len(s.turns))...)
+	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	if !s.opt.Game.Strolls() {
 		return 0
 	}
 	s.follows = s.events.Follows()
-	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	return (len(s.turns) + playersPerItem - 1) / playersPerItem
 }
 
@@ -515,14 +517,12 @@ func (s *Service) Run(*tick.Tick) {
 		}
 	}
 	for i, p := range s.turns {
-		if !p.gone && !s.strolls[i].done {
+		if !s.strolls[i].done && !p.gone {
 			p.turn()
 		}
 	}
 	clear(s.turns)
-	if s.now%latencyEvery == 0 {
-		s.sendLatencies()
-	}
+	s.sendPings()
 }
 
 func (s *Service) list() {

@@ -4,6 +4,7 @@ import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
 import gopher.value.Factories;
 import gopher.value.Values;
+import gopher.value.nbt.Compound;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -64,6 +65,25 @@ public final class BlockForms {
         }
         return text == null || text.isEmpty() ? of(material)
                 : parse(((HostBlockData) of(material)).kind().name() + text);
+    }
+
+    /** A name, or a name with properties. Their keys have changed. A list with both has names in compounds as well. */
+    public static BlockData saved(Object stored) {
+        if (stored instanceof String name) {
+            return parse(name);
+        }
+        Compound form = (Compound) stored;
+        if (form.string("") != null) {
+            return parse(form.string(""));
+        }
+        String name = form.string("Name") == null ? form.string("id") : form.string("Name");
+        Compound properties = form.compound("Properties") == null ? form.compound("properties") : form.compound("Properties");
+        if (properties == null) {
+            return parse(name);
+        }
+        List<String> pairs = new ArrayList<>();
+        properties.forEach((key, value) -> pairs.add(key + "=" + value));
+        return parse(name + "[" + String.join(",", pairs) + "]");
     }
 
     public static BlockData parse(String text) {

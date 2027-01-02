@@ -225,7 +225,7 @@ func (s *schema) javaLayout() []byte {
 		{"ANSWER_DIVERT", ring.AnswerDivert}, {"ANSWER_CHUNKS", ring.AnswerChunks}, {"ANSWER_FRAMES", ring.AnswerFrames},
 		{"CHUNK_SLOTS", ring.ChunkSlots}, {"MAX_CHUNK_BODY", ring.MaxChunkBody},
 		{"CALL", int(ring.Call)}, {"RETURN", int(ring.Return)}, {"ONEWAY", int(ring.Oneway)}, {"PAD", int(ring.Pad)}, {"ERROR", int(ring.Error)},
-		{"EVENT", int(ring.Event)}, {"PREWAKE", int(ring.Prewake)}, {"HELLO", int(ring.Hello)}, {"MORE", ring.More}, {"HEADER", ring.HeaderSize},
+		{"EVENT", int(ring.Event)}, {"PREWAKE", int(ring.Prewake)}, {"HELLO", int(ring.Hello)}, {"MORE", ring.More}, {"UNSETTLED", ring.Unsettled}, {"HEADER", ring.HeaderSize},
 	} {
 		g.p("    public static final int %s = %#x;", c.name, c.value)
 	}

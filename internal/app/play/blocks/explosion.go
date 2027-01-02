@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Explosion says how something explodes.
@@ -64,6 +65,7 @@ type explosion struct {
 	empty      []pos    // places in the air that the rays get to, for the fire
 	reached    int32    // places that the rays get to, with those in the air
 	seen       []uint64 // places the rays reached, one bit each
+	crater     *crater  // which has them instead
 	corner     pos
 	side       int32 // of the cube of places in seen
 	yield      float32
@@ -128,19 +130,10 @@ func (l *level) leaveFire(x *explosion, places []pos) {
 	}
 }
 
-// findBroken sends rays in all directions. Each block takes away some of their force.
-func (l *level) findBroken(x *explosion) {
-	r := l.b.rand
+// rays are the steps of all rays of an explosion, which go from its middle to the points on the surface of a cube.
+var rays = func() (list [raySide*raySide*raySide - (raySide-2)*(raySide-2)*(raySide-2)]geom.Vec3) {
 	const last = raySide - 1
-	reach := int32(x.power*1.3/rayLoss*rayStep) + 2
-	x.corner, x.side = block.Add(block.At(x.at), -reach, -reach, -reach), 2*reach+1
-	words := int(x.side*x.side*x.side+63) / 64
-	if cap(l.b.reached) < words {
-		l.b.reached = make([]uint64, words)
-	}
-	x.seen = l.b.reached[:words]
-	clear(x.seen)
-	spared := l.spared(x)
+	n := 0
 	for i := range raySide {
 		for j := range raySide {
 			for k := range raySide {
@@ -148,51 +141,168 @@ func (l *level) findBroken(x *explosion) {
 					continue
 				}
 				dx, dy, dz := float64(i)/last*2-1, float64(j)/last*2-1, float64(k)/last*2-1
-				n := math.Sqrt(dx*dx + dy*dy + dz*dz)
-				step := geom.Vec3{X: dx / n * rayStep, Y: dy / n * rayStep, Z: dz / n * rayStep}
-				at, last := x.at, Nowhere
-				var air, holds bool
-				var firm float32
-				for force := x.power * (0.7 + r.Float32()*0.6); force > 0; force -= rayLoss {
-					p := block.At(at)
-					enters := p != last // about every other step stays in the block of the one before
-					if enters {
-						s, ok := l.world.Get(p)
-						if !ok || !l.inside(p) {
-							break
-						}
-						last, air, holds = p, l.b.table.Any(s, registry.Air), false
-						if x.walls != nil {
-							if slices.Contains(x.walls, l.b.table.Block(s)) {
-								force = 0
-							}
-						} else if holds = !air; holds {
-							if firm = l.toughness(s); x.resists != nil {
-								firm = x.resists(s, firm)
-							}
-							if spared != nil && spared(p) {
-								firm = 0
-							}
-						}
-					}
-					if holds {
-						force -= (firm + 0.3) * 0.3
-					}
-					if enters && force > 0 && x.reach(p) {
-						if x.reached++; !air {
-							x.broken = append(x.broken, p)
-							l.behead(x, p)
-						} else if x.fire {
-							x.empty = append(x.empty, p)
-						}
-					}
-					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
-				}
+				far := math.Sqrt(dx*dx + dy*dy + dz*dz)
+				list[n] = geom.Vec3{X: dx / far * rayStep, Y: dy / far * rayStep, Z: dz / far * rayStep}
+				n++
 			}
 		}
 	}
+	return list
+}()
+
+// findBroken sends rays in all directions. Each block takes away some of their force.
+func (l *level) findBroken(x *explosion) {
+	reach := int32(x.power*1.3/rayLoss*rayStep) + 2
+	x.corner, x.side = block.Add(block.At(x.at), -reach, -reach, -reach), 2*reach+1
+	spared := l.spared(x)
+	if x.side <= widestCrater && x.walls == nil && x.resists == nil && spared == nil {
+		l.castNear(x)
+		return
+	}
+	l.castFar(x, spared)
 	if spared != nil {
 		x.broken = slices.DeleteFunc(x.broken, spared)
+	}
+}
+
+// castFar is for explosions whose surroundings are too large to keep, or that treat blocks in a way of their own.
+func (l *level) castFar(x *explosion, spared func(pos) bool) {
+	r := l.b.rand
+	words := int(x.side*x.side*x.side+63) / 64
+	if cap(l.b.reached) < words {
+		l.b.reached = make([]uint64, words)
+	}
+	x.seen = l.b.reached[:words]
+	clear(x.seen)
+	for _, step := range &rays {
+		at, last := x.at, Nowhere
+		var air, holds bool
+		var firm float32
+		for force := x.power * (0.7 + r.Float32()*0.6); force > 0; force -= rayLoss {
+			p := block.At(at)
+			enters := p != last // about every other step stays in the block of the one before
+			if enters {
+				s, ok := l.world.Get(p)
+				if !ok || !l.inside(p) {
+					break
+				}
+				last, air, holds = p, l.b.table.Any(s, registry.Air), false
+				if x.walls != nil {
+					if slices.Contains(x.walls, l.b.table.Block(s)) {
+						force = 0
+					}
+				} else if holds = !air; holds {
+					if firm = l.toughness(s); x.resists != nil {
+						firm = x.resists(s, firm)
+					}
+					if spared != nil && spared(p) {
+						firm = 0
+					}
+				}
+			}
+			if holds {
+				force -= (firm + 0.3) * 0.3
+			}
+			if enters && force > 0 && x.reach(p) {
+				if x.reached++; !air {
+					x.broken = append(x.broken, p)
+					l.behead(x, p)
+				} else if x.fire {
+					x.empty = append(x.empty, p)
+				}
+			}
+			at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
+		}
+	}
+}
+
+// widestCrater is the side of the largest cube of blocks that is kept for the next explosion, for a bit more than double the power of TNT.
+const widestCrater = 37
+
+// rubble is what the rays have to know of a block.
+type rubble struct {
+	known uint32  // number of the crater that it was looked up for
+	found uint32  // number of the last explosion that got there
+	loss  float32 // what it takes from a ray with every step
+	kind  rubbleKind
+}
+
+type rubbleKind uint8
+
+const (
+	thinAir rubbleKind = iota
+	brittle
+	beyond // rays do not get out of the world or into chunks that are not loaded
+)
+
+// crater keeps the blocks around an explosion for the next one. In one tick hundreds may explode close to each other, and as long as no block changes they all find the same.
+type crater struct {
+	spots  []rubble
+	corner pos
+	side   int32
+	edits  uint64
+	known  uint32
+	found  uint32
+}
+
+// at makes the crater that of an explosion.
+func (c *crater) at(x *explosion, edits uint64) {
+	size := int(x.side * x.side * x.side)
+	c.found++
+	if len(c.spots) == size && c.corner == x.corner && c.side == x.side && c.edits == edits && c.found != 0 {
+		return
+	}
+	if c.known++; c.known == 0 || c.found == 0 || cap(c.spots) < size { // after four thousand million explosions the numbers begin anew
+		c.spots, c.known, c.found = make([]rubble, max(size, cap(c.spots))), 1, 1
+	}
+	c.spots, c.corner, c.side, c.edits = c.spots[:size], x.corner, x.side, edits
+}
+
+func (l *level) castNear(x *explosion) {
+	c, r := &l.crater, l.b.rand
+	c.at(x, l.world.Edits())
+	x.crater = c
+	spots, corner, side := c.spots, c.corner, int(c.side)
+	for i := range rays {
+		step, at, last := &rays[i], x.at, -1
+		var here *rubble
+		for force := x.power * (0.7 + r.Float32()*0.6); force > 0; force -= rayLoss {
+			p := block.At(at)
+			if i := (int(p.X-corner.X)*side+int(p.Y-corner.Y))*side + int(p.Z-corner.Z); i != last { // about every other step stays in the block of the one before
+				last, here = i, &spots[i]
+				if here.known != c.known {
+					l.survey(here, p)
+					here.known = c.known
+				}
+				if here.kind == beyond {
+					break
+				}
+				if force -= here.loss; force > 0 && here.found != c.found {
+					here.found = c.found
+					if x.reached++; here.kind == brittle {
+						x.broken = append(x.broken, p)
+						l.behead(x, p)
+					} else if x.fire {
+						x.empty = append(x.empty, p)
+					}
+				}
+			} else {
+				force -= here.loss
+			}
+			at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
+		}
+	}
+}
+
+func (l *level) survey(to *rubble, p pos) {
+	s, ok := l.world.Get(p)
+	switch {
+	case !ok || !l.inside(p):
+		to.kind, to.loss = beyond, 0
+	case l.b.table.Any(s, registry.Air):
+		to.kind, to.loss = thinAir, 0
+	default:
+		to.kind, to.loss = brittle, (l.toughness(s)+0.3)*0.3
 	}
 }
 
@@ -243,6 +353,11 @@ func (x *explosion) near(p pos) bool {
 // reach marks a place and reports whether it is new.
 func (x *explosion) reach(p pos) bool {
 	i := uint32((p.X-x.corner.X)*x.side+p.Y-x.corner.Y)*uint32(x.side) + uint32(p.Z-x.corner.Z)
+	if c := x.crater; c != nil {
+		first := c.spots[i].found != c.found
+		c.spots[i].found = c.found
+		return first
+	}
 	word, bit := &x.seen[i>>6], uint64(1)<<(i&63)
 	if *word&bit != 0 {
 		return false
@@ -268,7 +383,12 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		Min: geom.Vec3{X: math.Floor(x.at.X - reach - 1), Y: math.Floor(x.at.Y - reach - 1), Z: math.Floor(x.at.Z - reach - 1)},
 		Max: geom.Vec3{X: math.Floor(x.at.X + reach + 1), Y: math.Floor(x.at.Y + reach + 1), Z: math.Floor(x.at.Z + reach + 1)},
 	}
-	var near []being
+	near := l.b.nearby[:0]
+	l.b.nearby = nil // a listener may let something else explode
+	defer func() {
+		clear(near)
+		l.b.nearby = near[:0]
+	}()
 	wet := x.source != nil && l.b.data.Entities[x.source.Type].Class != "EndCrystal" && l.space.Immerse(&x.source.Body, 0).Water > 0
 	l.Ents.InBox(box, func(e being) bool {
 		if e != x.source || x.hurts {
@@ -276,7 +396,10 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		}
 		return true
 	})
-	pushed := map[entity.ID]geom.Vec3{}
+	pushed := l.b.pushed // showBlast gives it back
+	if l.b.pushed = nil; pushed == nil {
+		pushed = map[entity.ID]geom.Vec3{}
+	}
 	var last geom.AABB
 	seen := -1.0 // how much of last the blast can see, below 0 when blocks may have changed since
 	for _, e := range near {
@@ -446,6 +569,9 @@ const mostViews = 1 << 12
 
 // exposure returns how much of a being the blast can see.
 func (l *level) exposure(from geom.Vec3, b geom.AABB) float64 {
+	if l.unhidden(from, b) {
+		return 1
+	}
 	v := &l.views
 	if edits := l.world.Edits(); edits != v.edits || len(v.seen) >= mostViews || v.seen == nil {
 		if v.edits = edits; v.seen == nil {
@@ -484,6 +610,47 @@ func (l *level) uncovered(from geom.Vec3, b geom.AABB) float64 {
 	}
 	return float64(seen) / float64(all)
 }
+
+// unhidden reports whether nothing solid is anywhere around the lines of uncovered. That is so for most of what is close to an explosion, and takes a fraction of the time of all the
+// lines.
+func (l *level) unhidden(to geom.Vec3, b geom.AABB) bool {
+	dx, dy, dz := (b.Max.X-b.Min.X)*2+1, (b.Max.Y-b.Min.Y)*2+1, (b.Max.Z-b.Min.Z)*2+1
+	if !(dx > 0 && dy > 0 && dz > 0) {
+		return false
+	}
+	b.Max.X, b.Max.Z = b.Max.X+0.5/dx, b.Max.Z+0.5/dz // so far beside the box the lines may begin
+	end := to                                         // a line that ends on the border of two blocks touches the one behind it as well
+	for _, v := range []*float64{&end.X, &end.Y, &end.Z} {
+		if *v == math.Floor(*v) {
+			*v--
+		}
+	}
+	low := block.At(geom.Vec3{X: min(end.X, b.Min.X), Y: min(end.Y, b.Min.Y), Z: min(end.Z, b.Min.Z)})
+	high := block.At(geom.Vec3{X: max(to.X, b.Max.X), Y: max(to.Y, b.Max.Y), Z: max(to.Z, b.Max.Z)})
+	if high.X-low.X > farthestLook || high.Y-low.Y > farthestLook || high.Z-low.Z > farthestLook {
+		return false
+	}
+	blocks := world.ReaderOf(l.world)
+	var states [16]registry.State
+	for y := low.Y; y <= high.Y; y++ {
+		for z := low.Z; z <= high.Z; z++ {
+			for x := low.X; x <= high.X; {
+				n, found := blocks.Row(pos{X: x, Y: y, Z: z}, high.X-x+1, &states)
+				if x += n; found != world.Filled {
+					continue
+				}
+				for _, s := range states[:n] {
+					if len(l.b.table.Walls(s)) > 0 {
+						return false
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+const farthestLook = 24 // blocks
 
 // blocked reports whether something solid lies between two points.
 func (l *level) blocked(from, to geom.Vec3) (hit bool) {
@@ -605,4 +772,6 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 		}
 	}
 	l.b.env.Beings.Blasted(l.Level, m, x.source, pushed)
+	clear(pushed)
+	l.b.pushed = pushed
 }

@@ -146,6 +146,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
         Num.EXHAUSTION, Num.MODE, Num.LEVEL, Num.LEVELBAR, Num.TOTALEXPERIENCE, Num.FLYSPEED, Num.WALKSPEED,
         Num.HELDSLOT, Num.AGE, Num.FIRE, Num.FALLEN};
     private static final double USUAL_HEALTH = 20;
+    private static final int LONGEST_WAY = 4800;
 
     private final Conversations conversations = new Conversations();
     /** Entities that this player sees although others do not, or the other way round, and who wants it so. */
@@ -184,6 +185,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private boolean timeRelative = true;
     /** Null for the one of the server. */
     private HostScoreboard board;
+    /** What plugins have still to hear of its respawn. */
+    private Runnable returned;
 
     Set<UUID> unlisted() {
         return unlisted;
@@ -564,6 +567,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public InetSocketAddress getVirtualHost() {
         return field("host") instanceof String host ? Addresses.typed(host) : null;
+    }
+
+    @Override
+    public InetSocketAddress getHAProxyAddress() {
+        return Addresses.balancer(field(Addresses.BALANCER));
     }
 
     @Override
@@ -991,6 +999,32 @@ public abstract class HostPlayer extends HostHuman implements Player {
         send(BungeeTexts.fromBungee(message), position == ChatMessageType.ACTION_BAR);
     }
 
+    /** Runs news once the player is in the world to which it comes back, for which the land may be missing, or its respawn() is over. */
+    public void comesBack(World to, Runnable news) {
+        returned = news;
+        awaits(to, LONGEST_WAY);
+    }
+
+    private void awaits(World to, int ticks) {
+        Live.nextTick(() -> {
+            if (!isOnline() || ticks == 0) {
+                returned = null;
+            } else if (getWorld().equals(to)) {
+                isBack();
+            } else {
+                awaits(to, ticks - 1);
+            }
+        });
+    }
+
+    private void isBack() {
+        Runnable news = returned;
+        returned = null;
+        if (news != null) {
+            news.run();
+        }
+    }
+
     @Override
     public Player.Spigot spigot() {
         return new Player.Spigot() {
@@ -1002,6 +1036,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
             @Override
             public void respawn() {
                 change(core -> core.playerRespawn(getEntityId()));
+                if (!isDead()) {
+                    isBack();
+                }
             }
 
             @Override

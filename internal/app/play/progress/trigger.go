@@ -53,6 +53,7 @@ type test struct {
 	names     []key.Key
 	inventory *inventoryTest
 	enter     func(registry.State) bool // needs only the block being entered
+	looks     bool                      // it is a location that looksOnly is true for
 }
 
 // An inventoryTest needs neither a description of the player nor the world.
@@ -156,6 +157,7 @@ func (r *reader) conditions(kind key.Key, n datafile.Node) test {
 		}
 		return true
 	}
+	t.looks = kind == placeTrigger && n.Err() == nil && looksOnly(n)
 	if n.Field("parent").Present() || n.Field("partner").Present() {
 		either := t.meets
 		t.meets = func(x *occasion) bool {
@@ -168,6 +170,66 @@ func (r *reader) conditions(kind key.Key, n datafile.Node) test {
 		}
 	}
 	return t
+}
+
+// looksOnly reports whether conditions ask for nothing but where a player is, what it stands on and what it wears. They draw no random
+// numbers and need nobody else, so several goroutines may test them at once.
+func looksOnly(n datafile.Node) bool {
+	return onlyOf(n, func(name string, v datafile.Node) bool { return name == "player" && looksAtPlayer(v) })
+}
+
+func looksAtPlayer(n datafile.Node) bool {
+	kind := n.Field("condition", "type")
+	switch {
+	case n.IsList():
+		return !slices.ContainsFunc(n.List(), func(one datafile.Node) bool { return !looksAtPlayer(one) })
+	case !kind.IsText():
+		return false
+	}
+	switch kind.Name() {
+	case "minecraft:all_of", "minecraft:any_of":
+		return looksAtPlayer(n.Field("terms"))
+	case "minecraft:inverted":
+		return looksAtPlayer(n.Field("term"))
+	case "minecraft:entity_properties":
+		who := n.Field("entity")
+		return who.IsText() && who.Text() == "this" && onlyOf(n.Field("predicate"), looksAtPart)
+	}
+	return false
+}
+
+func looksAtPart(name string, v datafile.Node) bool {
+	switch strings.TrimPrefix(name, "minecraft:") {
+	case "location", "stepping_on":
+		return onlyOf(v, func(name string, v datafile.Node) bool {
+			switch name {
+			case "biomes", "structures", "dimension", "position":
+				return true
+			case "block":
+				return onlyOf(v, func(name string, _ datafile.Node) bool { return name == "blocks" || name == "state" })
+			}
+			return false
+		})
+	case "equipment":
+		return onlyOf(v, func(_ string, v datafile.Node) bool {
+			return onlyOf(v, func(name string, _ datafile.Node) bool { return name == "items" })
+		})
+	}
+	return false
+}
+
+// onlyOf reports whether all fields of an object, if there is any, are allowed.
+func onlyOf(n datafile.Node, allowed func(name string, v datafile.Node) bool) bool {
+	if n.Present() && !n.IsObject() {
+		return false
+	}
+	names, values := n.Fields()
+	for i, name := range names {
+		if !allowed(name, values[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *reader) field(kind key.Key, name string, v datafile.Node) check {

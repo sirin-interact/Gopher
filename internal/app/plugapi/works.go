@@ -27,6 +27,8 @@ type Works interface {
 	Power(l *tick.Level, at geom.BlockPos, side uint8, strong bool) int32
 	// Lid is false for a block without one.
 	Lid(l *tick.Level, at geom.BlockPos, open bool) bool
+	// Look tells a container that somebody begins or ends to look into it.
+	Look(l *tick.Level, at geom.BlockPos, begins bool)
 	Fertilize(l *tick.Level, at geom.BlockPos) bool
 	// Order lets a block do something at once. It is false when it cannot.
 	Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (answer any, ok bool)
@@ -43,6 +45,8 @@ type Works interface {
 	Lectern(l *tick.Level, at geom.BlockPos) *container.Lectern
 
 	HasLoot(table key.Key) bool
+	// LootValues is what a table may ask for, with an exclamation mark in front of what has to be there. known is false for anything.
+	LootValues(table key.Key) (values []string, known bool)
 	Loot(l *tick.Level, at geom.BlockPos, table key.Key, o LootOf) ([]item.Stack, error)
 }
 

@@ -119,7 +119,7 @@ func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admiss
 	if !c.bus.Wants(event.KindAsyncPlayerPreLogin) {
 		return nil
 	}
-	id, leave := c.visitors.knock(a.Cookie)
+	id, leave := c.visitors.knock(caller{a.Cookie, port.BalancerOf(ctx)})
 	defer leave()
 	e := event.AsyncPlayerPreLogin{Profile: profileOf(v.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred, ID: id}
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
@@ -168,7 +168,7 @@ func translationOf(t text.Text) string {
 }
 
 // Login asks before the player has an entity, so its number is nobody.
-func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
+func (c crowd) Login(ctx context.Context, a port.LoginAttempt, v *port.Admission) {
 	if !c.bus.Wants(event.KindPlayerLogin) {
 		return
 	}
@@ -177,6 +177,7 @@ func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
 			Name: v.Profile.Name, Profile: profileOf(v.Profile), Address: a.Remote.String()},
 		Host: a.Host, Result: uint8(c.verdict(v)), Kick: v.Reason,
 	}
+	defer c.visitors.enter(nobody, caller{balancer: port.BalancerOf(ctx)})()
 	c.bus.Fire(&e)
 	if v.OK = e.Result == uint8(AdmissionAllowed); !v.OK {
 		v.Reason = e.Kick
@@ -241,9 +242,13 @@ func (c crowd) Changed(p *session.Player, from *tick.Level) {
 	}
 }
 
+// WithSelf is what Paper says to those who hit or click themselves. It is no text of the game.
+var WithSelf = text.Plain("Cannot interact with self!")
+
 // kickCauses names the reasons of the server by the message that players get.
 var kickCauses = map[string]KickCause{
-	"multiplayer.disconnect.idling": KickCauseIdling, "disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
+	"multiplayer.disconnect.idling": KickCauseIdling, "multiplayer.disconnect.invalid_entity_attacked": KickCauseInvalidEntityAttacked,
+	"disconnect.spam": KickCauseSpam, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
 	"multiplayer.disconnect.kicked": KickCauseKickCommand, "multiplayer.disconnect.banned": KickCauseBanned,
 	"multiplayer.disconnect.banned.reason": KickCauseBanned, "multiplayer.disconnect.banned_ip.reason": KickCauseIpBanned,
 	"multiplayer.disconnect.ip_banned": KickCauseIpBanned, "multiplayer.disconnect.not_whitelisted": KickCauseWhitelist,
@@ -261,6 +266,8 @@ func (c crowd) causeOf(p *session.Player, reason text.Text) KickCause {
 		return KickCausePlugin
 	case reason.Value != nil && (reason == set.Flying || reason == set.FlyingVehicle):
 		cause = KickCauseFlyingPlayer
+	case reason == WithSelf:
+		return KickCauseSelfInteraction
 	case !known && p.Fate().Value == nil && !strings.Contains(translationOf(reason), "disconnect."): // the words of an operator
 		return KickCauseKickCommand
 	case !known:

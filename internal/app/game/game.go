@@ -49,6 +49,8 @@ type World struct {
 	RestsAlone bool   // nothing runs while no player is there
 	Linger     int    // ticks that a chunk stays when nobody needs it any more
 	Generator  string // the plugin that makes the chunks, empty for none
+	// BiomeProvider is the plugin that chooses the biomes, empty for none.
+	BiomeProvider string
 	// PortalSearch is how many blocks away a nether portal belongs to another one.
 	PortalSearch int
 	// Reach returns how many chunks away an entity type is visible.

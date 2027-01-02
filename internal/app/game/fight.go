@@ -10,9 +10,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	heard "github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -34,6 +36,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Runs: g.runsAround, Settings: func(l *tick.Level) entities.Settings { return g.land(l).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn, Title: g.titled,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
 		Edges:   func(l *tick.Level) (west, north, east, south float64) { return g.land(l).edges() },
+		Touches: g.mayTouch,
 		NewMode: func() entities.Mode { return entities.Mode(g.opt.Mode) },
 		Call: func(e *entity.Entity, function key.Key) {
 			if l := g.entities.Level(e); l != nil && g.commands != nil {
@@ -215,13 +218,24 @@ func (g *Game) part(p *entities.Player) {
 	}
 }
 
+// watchesApart is the first protocol in which spectators do not attack what they want to look through.
+const watchesApart = 775
+
 func (g *Game) attack(p *person, m in.Attack) {
 	p.busy = g.thisTick()
+	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
+	if g.meetsItself(p, e) {
+		return
+	}
+	if e != nil && g.entities.Unstrikable(p.body, e) && (!p.Spectator() || g.data.Version.Protocol < watchesApart) {
+		g.log.Warnf("Player %s tried to attack an invalid entity", p.body.Name)
+		p.session.Kick(command.Translate("multiplayer.disconnect.invalid_entity_attacked"))
+		return
+	}
 	if p.Spectator() {
 		g.spectate(p, in.Spectate{Entity: m.Entity, Named: true})
 		return
 	}
-	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
 	if e == nil {
 		g.encounters.Attack(p.body, entity.ID(m.Entity)) // perhaps a part of a dragon
 	} else if !p.session.Viewer().Ignores(e.UUID) && !g.spares(p, e) {
@@ -229,10 +243,19 @@ func (g *Game) attack(p *person, m in.Attack) {
 	}
 }
 
+// meetsItself throws out who hits or clicks itself, which no client does.
+func (g *Game) meetsItself(p *person, e *entity.Entity) bool {
+	if e != p.body.Entity || p.Spectator() {
+		return false
+	}
+	p.session.Kick(plugapi.WithSelf)
+	return true
+}
+
 // meet lets a player use an entity, once the plugins have had their say.
 func (g *Game) meet(p *person, m in.Interact) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() && !entities.Carries(e) || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
+	if p.busy = g.thisTick(); g.meetsItself(p, e) || e == nil || e == p.body.Entity || p.Spectator() && !entities.Carries(e) || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
 	held := p.hand.Held(m.Off)

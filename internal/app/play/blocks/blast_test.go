@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -116,6 +117,28 @@ func TestSuspiciousBlocksBreakWhenTheyLand(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// On Paper 26.4.1 a falling block takes the place of one layer of snow. In deeper snow it breaks into its item, and the snow stays.
+func TestFallingBlocksInSnow(t *testing.T) {
+	for _, what := range []string{"sand", "anvil"} {
+		for layers := 1; layers <= 8; layers++ {
+			s := newScene(t).floor()
+			snow, at := fmt.Sprintf("snow[layers=%d]", layers), p3(0, 1, 0)
+			s.raw(at, snow)
+			s.put(p3(0, 3, 0), what) // from so low that an anvil stays whole
+			s.run(40)
+			items := int32(1)
+			if layers == 1 {
+				snow, items = what, 0
+			}
+			s.expect(at, snow)
+			s.expect(p3(0, 2, 0), "air")
+			if got := s.crowd.dropped[what]; got != items {
+				t.Errorf("%s in %d layers of snow leaves %d items, want %d", what, layers, got, items)
+			}
+		}
 	}
 }
 
@@ -1339,6 +1362,65 @@ func TestExplosionsCountTheAirToo(t *testing.T) {
 			}
 		}
 	})
+}
+
+// lookPlainly is uncovered without the look whether anything is there at all.
+func (l *level) lookPlainly(from geom.Vec3, b geom.AABB) float64 {
+	dx, dy, dz := 1/((b.Max.X-b.Min.X)*2+1), 1/((b.Max.Y-b.Min.Y)*2+1), 1/((b.Max.Z-b.Min.Z)*2+1)
+	ox, oz := (1-math.Floor(1/dx)*dx)/2, (1-math.Floor(1/dz)*dz)/2
+	seen, all := 0, 0
+	for i := 0.0; i <= 1; i += dx {
+		for j := 0.0; j <= 1; j += dy {
+			for k := 0.0; k <= 1; k += dz {
+				if !l.blocked(geom.Vec3{X: b.Min.X + (b.Max.X-b.Min.X)*i + ox, Y: b.Min.Y + (b.Max.Y-b.Min.Y)*j, Z: b.Min.Z + (b.Max.Z-b.Min.Z)*k + oz}, from) {
+					seen++
+				}
+				all++
+			}
+		}
+	}
+	return float64(seen) / float64(all)
+}
+
+// Where nothing solid is near the lines, nobody has to follow them. Places and boxes often lie exactly on the borders of blocks, where a line touches what is beside it.
+func TestOpenPlacesAreSeenWhole(t *testing.T) {
+	s := newScene(t).floor()
+	r := dice(12)
+	for range 60 {
+		s.put(p3(r.Int32N(17)-8, 1+r.Int32N(6), r.Int32N(17)-8), []string{"stone", "oak_slab", "oak_fence", "oak_slab[type=top]", "ladder[facing=north]", "short_grass"}[r.IntN(6)])
+	}
+	number := func(low, high float64) float64 {
+		v := low + r.Float64()*(high-low)
+		switch r.IntN(4) {
+		case 0:
+			return math.Floor(v)
+		case 1:
+			return math.Floor(v*16) / 16
+		case 2:
+			return math.Nextafter(math.Floor(v), []float64{-99, 99}[r.IntN(2)])
+		}
+		return v
+	}
+	open, whole := 0, 0
+	for range 60000 {
+		from := geom.Vec3{X: number(-8, 8), Y: number(0, 9), Z: number(-8, 8)}
+		w, h := []float64{0.98, 0.25, 0.6, 1.9, 0.01, 1}[r.IntN(6)], []float64{0.98, 0.25, 1.8, 3, 0.5, 1}[r.IntN(6)]
+		at := geom.Vec3{X: number(-8, 8), Y: number(0, 9), Z: number(-8, 8)}
+		b := geom.AABB{Min: at, Max: geom.Vec3{X: at.X + w, Y: at.Y + h, Z: at.Z + w}}
+		want := s.l.lookPlainly(from, b)
+		if got, lines := s.l.exposure(from, b), s.l.uncovered(from, b); got != want || lines != want {
+			t.Fatalf("from %v %v of %v is seen, want %v", from, got, b, want)
+		}
+		if want == 1 {
+			whole++
+		}
+		if s.l.unhidden(from, b) {
+			open++
+		}
+	}
+	if open < 5000 || open > whole || whole > 50000 {
+		t.Errorf("%d of 60000 boxes are seen whole, and %d of them have nothing around the lines: that is no good test", whole, open)
+	}
 }
 
 // Explosions remember how much they see of a box, and look again as soon as a block has changed, however it did.

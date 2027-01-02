@@ -23,7 +23,8 @@ type Living struct {
 	Attributes
 	Health, Absorption float32
 	Invulnerable       bool
-	Jumping            bool // a request to jump, independent of the keys the client reports
+	Jumping            bool    // a request to jump, independent of the keys the client reports
+	HurtFrom           float32 // degrees from where a player looks to the side from which the last hit came
 	jumpWait           uint8
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
@@ -60,6 +61,7 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
+	acted    int32       // age from which on it has done nothing, as far as plugins can tell, for what is no mob
 	hearsay  bool        // hurtBy is from a file, and the other one may come later
 	slayer   entity.UUID // the last player who hurt it, or whose wolf did
 	slainAt  int32

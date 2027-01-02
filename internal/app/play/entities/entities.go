@@ -76,6 +76,8 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Edges returns where the border of a level is. Nil stands for levels without one.
 	Edges func(*tick.Level) (west, north, east, south float64)
+	// Touches reports whether a player may use a block, which it may not near the spawn and beyond the border. Nil stands for yes.
+	Touches func(p *Player, at geom.BlockPos) bool
 	// NewMode returns the game mode in which new players start. Nil stands for survival.
 	NewMode func() Mode
 	// Feats hears of what players do that advancements ask for.
@@ -269,11 +271,14 @@ type Entities struct {
 	frame    []geom.BlockPos // of what is about to appear
 	kit      *nbt.Compound   // the loot table for what a spawner is about to let out
 	withheld withheld
-	turn     []*Player        // buffer
-	quiet    []bool           // by turn, the players that a worker has dealt with
-	vehicles []*entity.Entity // in the order in which plugins hear of them
-	near     []*entity.Entity // buffer
-	asked    []*Player        // buffer
+	turn     []*Player                   // buffer
+	quiet    []bool                      // by turn, the players to whom nothing happens
+	left     []leftovers                 // by turn, what workers leave over
+	whirling []whirling                  // who spins with a trident
+	perched  [len(shoulders)]entity.Slot // what clients know of their shoulders
+	vehicles []*entity.Entity            // in the order in which plugins hear of them
+	near     []*entity.Entity            // buffer
+	asked    []*Player                   // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -299,6 +304,7 @@ type room struct {
 	ages     []int32               // that an entity of a type reaches, nil when none has a limit
 	banned   []*command.Path       // what items say nothing about
 	fastLava bool
+	heals    bool  // food heals players
 	feasts   bool  // players get healthy and fed without doing anything
 	around   int32 // as mostAround says in this tick
 
@@ -526,7 +532,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, tick.Resting(system{"handling", s.tickHandling}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
-	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})
+	e.AddCommit(tick.Entities, perches{s})
 	e.AddCommit(tick.Entities, tick.Resting(system{"visitors", s.tickVisitors}))
 	e.AddCommit(tick.Entities, system{"owed places", s.tickOwed})
 	e.AddEnd(system{"removed entities", s.sweep})

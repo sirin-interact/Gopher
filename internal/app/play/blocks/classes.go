@@ -25,7 +25,7 @@ var (
 	bulb      = behavior{placed: placedBulb, update: updateBulb, measure: bulbMeasure}
 	rod       = behavior{place: placeRod, placed: placedRod, power: whenPowered, strong: rodStrong, tick: tickRod}
 	leafy     = behavior{place: placeLeaves, shape: shapeLeaves, tick: tickLeaves, random: randomLeaves, idle: idleLeaves, traits: leaves}
-	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass}
+	grass     = behavior{place: placeSettledSnowy, shape: shapeSnowy, random: randomGrass, idle: idleGrass, scout: scoutGrass}
 	lichen    = behavior{place: placeFaces, merges: mergeFaces, stands: facesHold, needs: nowhere, shape: shapeFaces}
 	cluster   = behavior{place: placeOut, stands: onWall, leans: behind}
 	speleo    = behavior{place: placeSpike, shape: shapeSpike, tick: tickSpike, random: randomSpike, struck: struckSpike, traits: spike}
@@ -142,7 +142,7 @@ var classes = map[string]behavior{
 	// Soil.
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
-	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, fieldRead: checkWater, landed: landedFarmland},
+	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, idle: idleFarmland, fieldRead: checkWater, landed: landedFarmland},
 	"NyliumBlock":                    {random: randomNylium, idle: idleNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
 	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
@@ -224,9 +224,9 @@ var classes = map[string]behavior{
 
 	// Ice, snow, fire and fluids.
 	"BrittleIceBlock":   {stepOn: steppedBrittle, tick: tickBrittle},
-	"IceBlock":          {random: randomIce, dug: dugIce},
+	"IceBlock":          {random: randomIce, idle: idleIce, dug: dugIce},
 	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost},
-	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
+	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, idle: idleSnow, traits: snowLayer},
 	"FireBlock":         with(flame, func(b *behavior) { b.tick, b.tickRead = tickFire, checkFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},

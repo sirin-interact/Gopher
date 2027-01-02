@@ -914,9 +914,9 @@ func TestLatencyAndPing(t *testing.T) {
 	}
 }
 
-// Everybody hears of exactly those on the own list, and who has the same players hidden shares what is encoded.
+// Everybody hears once in a round of exactly those on the own list, and who has the same players hidden shares what is encoded.
 func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
-	for _, players := range []int{6, mostLists + 8} {
+	for players, want := range map[int]int{6: 3, tabGroupSize + 8: tabGroupSize + 7} {
 		encoded := 0
 		r := newRig(t, func(o *Options) { o.Settings.Max = 1000 })
 		var all []*client
@@ -929,12 +929,10 @@ func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
 		all[2].Hide(all[0].Body())
 		all[3].Hide(all[0].Body())
 		all[3].Hide(all[4].Body())
-		want := 3
 		if players > 6 {
 			for i := 5; i < players; i++ {
 				all[i].Hide(all[i-1].Body())
 			}
-			want = players - 2 // nobody else shares
 		}
 		for _, c := range all {
 			c.read()
@@ -946,19 +944,17 @@ func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
 			return nil
 		}
 		r.tick.Number = latencyEvery - 1
-		r.step()
+		r.steps(latencyEvery)
 		for i, c := range all {
-			list := pick[*out.PlayerInfo](c.read())
-			if len(list) != 1 {
-				t.Fatalf("player %d of %d gets %d lists", i, players, len(list))
-			}
-			got := map[[16]byte]bool{}
-			for _, e := range list[0].Entries {
-				got[e.ID] = true
+			got := map[[16]byte]int{}
+			for _, m := range pick[*out.PlayerInfo](c.read()) {
+				for _, e := range m.Entries {
+					got[e.ID]++
+				}
 			}
 			for n, other := range all {
-				if got[other.profile.ID] == c.viewer.Hides(other.profile.ID) {
-					t.Errorf("player %d of %d: %d is on the list: %t", i, players, n, got[other.profile.ID])
+				if hides := c.viewer.Hides(other.profile.ID); got[other.profile.ID] != map[bool]int{false: 1}[hides] {
+					t.Errorf("player %d of %d hears %d times of %d", i, players, got[other.profile.ID], n)
 				}
 			}
 		}
@@ -968,7 +964,7 @@ func TestLatenciesLeaveOutWhoIsHidden(t *testing.T) {
 	}
 }
 
-// BenchmarkLatencies is the tick in which everybody hears of everybody, while a plugin hides one of 300 players from the others.
+// BenchmarkLatencies is the round in which everybody hears of everybody, while a plugin hides one of 300 players from the others.
 func BenchmarkLatencies(b *testing.B) {
 	for _, hidden := range []bool{false, true} {
 		b.Run(fmt.Sprintf("hidden=%v", hidden), func(b *testing.B) {
@@ -981,7 +977,10 @@ func BenchmarkLatencies(b *testing.B) {
 				}
 			}
 			for b.Loop() {
-				r.sendLatencies()
+				for range latencyEvery {
+					r.now++
+					r.sendPings()
+				}
 				b.StopTimer()
 				for _, c := range all {
 					c.link.Take()

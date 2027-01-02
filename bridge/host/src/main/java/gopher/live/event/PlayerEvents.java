@@ -309,9 +309,9 @@ final class PlayerEvents {
         PlayerRespawnEvent event = new PlayerRespawnEvent(player, at, e.bed(), e.anchor(), e.missing(), reason);
         EventBridge.call(e, event);
         moved(at, event.getRespawnLocation(), e.at(), e::at);
-        if (EventBridge.hasListener(PlayerPostRespawnEvent.getHandlerList())) {
+        if (e.told() && EventBridge.hasListener(PlayerPostRespawnEvent.getHandlerList())) {
             Location chosen = event.getRespawnLocation();
-            Live.nextTick(() -> Bukkit.getPluginManager().callEvent(
+            player.comesBack(chosen.getWorld(), () -> Bukkit.getPluginManager().callEvent(
                     new PlayerPostRespawnEvent(player, chosen, e.bed(), e.anchor(), e.missing(), reason)));
         }
     }

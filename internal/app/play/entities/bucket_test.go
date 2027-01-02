@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -75,6 +76,22 @@ func TestBuckets(t *testing.T) {
 				b.exit(out, entity.Discarded)
 			}
 		})
+	}
+}
+
+// TestEggsOfRelatives: the llama of a trader and a zombie villager take what the component of their relatives says.
+func TestEggsOfRelatives(t *testing.T) {
+	for _, version := range ends {
+		b := newPackLab(t, version, &testSky{})
+		for _, x := range []struct{ kind, part, look string }{{"trader_llama", "minecraft:llama/variant", "gray"}, {"zombie_villager", "minecraft:villager/variant", "minecraft:desert"}} {
+			egg := b.env.Items.With(b.stack(x.kind+"_spawn_egg", 1), b.data.ID(components, key.Key(x.part)), x.look)
+			e := b.Hatch(b.level, nil, egg, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, FromBucket)
+			if e == nil {
+				t.Fatalf("no %s comes out", x.kind)
+			}
+			equal(t, version+" "+x.kind, b.About(e).Component(key.Key(x.part)), any(x.look))
+			b.exit(e, entity.Discarded)
+		}
 	}
 }
 

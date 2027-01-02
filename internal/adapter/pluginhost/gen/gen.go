@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xbc4ba3204c7b118e
+const Schema uint64 = 0x693a9bfddd391052
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1501,6 +1501,7 @@ var ops = [962]Op{
 	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
 	910: {Name: "server.words", Thread: Free, Oneway: false, run: opServerWords},
 	950: {Name: "server.sizes", Thread: Free, Oneway: false, run: opServerSizes},
+	951: {Name: "server.notices", Thread: Free, Oneway: false, run: opServerNotices},
 	960: {Name: "entity.fight", Thread: Main, Oneway: false, run: opEntityFight},
 	961: {Name: "entity.setFight", Thread: Main, Oneway: false, run: opEntitySetFight},
 }
@@ -5074,6 +5075,19 @@ func opServerSizes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opServerNotices(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerNotices()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bytes(ret)
+	return nil
+}
+
 func opEntityFight(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	id := args.I32()
 	if err := args.End(); err != nil {
@@ -6126,6 +6140,7 @@ func eventPlayerRespawn(res *msg.Writer, ev event.Event) bool {
 	res.Bool(e.Anchor)
 	res.Bool(e.Missing)
 	res.Str(e.Reason)
+	res.Bool(e.Told)
 	return true
 }
 

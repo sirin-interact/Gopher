@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -49,6 +50,9 @@ type passage struct {
 	came  int32  // its age in the first tick on this side, which may be long after it has come, when the land does not run yet
 	away  bool   // somebody looks for the other side
 	since uint64 // the tick in which that began
+
+	homeward bool // out of the End to where a player lives, which is no portal for plugins
+	credits  bool // it has just seen them
 }
 
 type portals struct {
@@ -76,10 +80,10 @@ type search struct {
 
 // InPortal is told in every tick in which an entity touches a portal.
 func (o others) InPortal(e *entity.Entity, at blocks.Place) {
-	if e.Vehicle != 0 || e.Removed != entity.Alive {
+	g := o.Game
+	if e.Vehicle != 0 || e.Removed != entity.Alive || g.encounters.Stays(e) {
 		return
 	}
-	g := o.Game
 	if g.portals.by == nil {
 		g.portals.by = map[entity.ID]*passage{}
 	}
@@ -211,9 +215,12 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			x.away, x.rests = false, g.thisTick()+retryPortal
 		}
 	}
+	if x != nil {
+		x.homeward, x.credits = false, false
+	}
 	e := at.Level.Ents.ByID(id)
 	if e != nil {
-		if p, ok := e.Logic.(*entities.Player); ok {
+		if p, ok := e.Logic.(*entities.Player); ok && !clicksPortals(e) {
 			g.progress.Happened(p, "minecraft:enter_block", progress.Happening{At: &at.Pos, State: &at.State})
 		}
 	}
@@ -237,6 +244,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		}
 	}
 	if e == nil || to == nil || nether && to.dim.Key == theNether && !(rules{g}).on(at.Level, "minecraft:allow_entering_nether_using_portals") {
+		if e != nil {
+			leadsNowhere(e)
+		}
 		stay()
 		return
 	}
@@ -246,7 +256,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 				g.throughEnd(e, to, stay)
 			}
 		}
-		if clicksPortals(e) || !g.rolls(e, at.Level, home) {
+		if clicksPortals(e) || !g.rolls(e, at.Level, func() { x.credits = true; home() }) {
 			home()
 		}
 		return
@@ -277,6 +287,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		if x.away = false; e == nil || err != nil || found == nil && !way.Create {
 			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
+			}
+			if e != nil && err == nil {
+				leadsNowhere(e)
 			}
 			if e != nil && x.last+leftPortal >= g.thisTick() {
 				g.refuse(e, err)
@@ -309,9 +322,6 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 
 // admits asks plugins before a portal takes somebody, or something, away.
 func (g *Game) admits(e *entity.Entity, way *plugapi.Passage, cause string) bool {
-	if g.encounters.Stays(e) {
-		return false
-	}
 	if g.api == nil {
 		return true
 	}
@@ -560,13 +570,43 @@ func turned(v geom.Vec3, yaw, pitch float32) geom.Vec3 {
 	return v
 }
 
+// passOn puts an entity on the other side. Who leaves the End comes back like somebody who was dead, as plugins for Paper know it.
+func (g *Game) passOn(e *entity.Entity, to entities.Place, cause string, x *passage) *entity.Entity {
+	who := g.personOf(e)
+	if !x.homeward || who == nil || who.session == nil {
+		return g.entities.Teleport(e, to, cause)
+	}
+	if !x.credits {
+		return g.entities.Teleport(e, to, sentBack)
+	}
+	if who.session.Respawn(session.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, session.KeepAttributes|session.KeepMetadata); who.session.Gone() {
+		return nil
+	}
+	return e
+}
+
+// comesHome asks plugins where a player who leaves the End gets to.
+func (g *Game) comesHome(p *entities.Player, to *entities.Place, credits bool) bool {
+	_, _, lost := g.home(p)
+	if g.api != nil && !g.api.ComesHome(p, to, lost, credits) || p.Removed != entity.Alive {
+		return false
+	}
+	if who := g.personOf(p.Entity); lost && who != nil {
+		who.Send(&out.Event{Code: eventNoReturn})
+		if credits {
+			g.entities.SetHome(p, nil, entities.HomeIsGone)
+		}
+	}
+	return p.Removed == entity.Alive
+}
+
 // arrive lets an entity appear on the other side, with everybody who rides it. Everything but a player is a new entity there.
 func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *passage) {
 	id, party, was := e.ID, g.entities.Party(e), *e
 	delete(g.portals.by, id)
 	from, speed := e.Body, e.Body.Vel
 	home := g.entities.Level(e)
-	now := g.entities.Teleport(e, to, cause)
+	now := g.passOn(e, to, cause, x)
 	if now == nil {
 		if x.rests = g.thisTick() + retryPortal; e.Removed == entity.Alive {
 			g.portals.by[id] = x
@@ -705,6 +745,7 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	exit, _ := v.([]int32)
 	if len(exit) != 3 {
 		if at.Level.Dim.Key != theEnd {
+			leadsNowhere(e)
 			stay()
 			return
 		}
@@ -783,7 +824,17 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			return
 		}
 		usual := way.To
-		if cause == entities.ThroughEnd && (!g.admits(e, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X)) {
+		p, _ := e.Logic.(*entities.Player)
+		if x.homeward = p != nil && cause == entities.ThroughEnd && g.leadsHome(from, to); x.homeward {
+			if !g.comesHome(p, &way.To, x.credits) {
+				stay()
+				return
+			}
+			if played && !who.session.Held() { // a plugin has sent it elsewhere meanwhile, where portals work
+				delete(g.portals.by, id)
+				return
+			}
+		} else if cause == entities.ThroughEnd && (!g.admits(e, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X)) {
 			stay()
 			return
 		}

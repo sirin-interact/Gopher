@@ -1,9 +1,11 @@
 package juggler;
 
 import com.destroystokyo.paper.event.entity.EntityTeleportEndGatewayEvent;
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent;
 import io.papermc.paper.event.entity.EntityAttemptSmashAttackEvent;
 import io.papermc.paper.event.entity.EntityAttemptSpinAttackEvent;
+import io.papermc.paper.event.player.AbstractRespawnEvent;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -34,6 +36,7 @@ import org.bukkit.event.entity.EntityPlaceEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketEntityEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerRiptideEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
@@ -46,7 +49,7 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             CreatureSpawnEvent.class, EntityAttemptSmashAttackEvent.class, EntityAttemptSpinAttackEvent.class,
             PlayerRiptideEvent.class, EntityPlaceEvent.class, ExplosionPrimeEvent.class, EntityExplodeEvent.class,
             EntityBlockFormEvent.class, EntityDamageEvent.class, PlayerTeleportEndGatewayEvent.class,
-            EntityTeleportEndGatewayEvent.class, BlockPlaceEvent.class);
+            EntityTeleportEndGatewayEvent.class, BlockPlaceEvent.class, PlayerRespawnEvent.class, PlayerPostRespawnEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -93,6 +96,7 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             case EntityDamageEvent e -> name(e.getEntity()) + " by " + e.getCause();
             case EntityTeleportEndGatewayEvent e -> name(e.getEntity()) + ' ' + e.getGateway().getType() + ' ' + e.getTo().getBlockZ();
             case PlayerTeleportEndGatewayEvent e -> name(e.getPlayer()) + ' ' + e.getCause() + ' ' + e.getGateway().getType();
+            case AbstractRespawnEvent e -> name(e.getPlayer()) + " by " + e.getRespawnReason();
             case BlockPlaceEvent e -> e.getBlock().getState(false) instanceof Container box ? "with " + fill(box) : e.getBlock().getType().name();
             default -> "";
         };
@@ -109,7 +113,7 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
         if (command.getName().equals("juggle")) {
-            return juggle();
+            return arguments.length > 0 ? revive() : juggle();
         }
         if (arguments[0].equals("refuse")) {
             refused.add(arguments[1]);
@@ -117,6 +121,14 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             refused.remove(arguments[1]);
         }
         getLogger().info("Now to " + arguments[0] + ' ' + arguments[1]);
+        return true;
+    }
+
+    /** Kills a player and brings it back before its client can ask for that. */
+    private boolean revive() {
+        Player player = getServer().getOnlinePlayers().iterator().next();
+        player.setHealth(0);
+        player.spigot().respawn();
         return true;
     }
 

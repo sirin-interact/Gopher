@@ -19,6 +19,7 @@ import gopher.value.attribute.HostAttribute;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.registry.ElementKinds;
+import io.papermc.paper.datacomponent.item.SwingAnimation;
 import io.papermc.paper.world.damagesource.CombatTracker;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -66,6 +67,8 @@ import org.bukkit.util.Vector;
 public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final double MOST_LIFT = 0.4;
     private static final int BYTES_PER_EFFECT = 13;
+    private static final String ALONE = "alone";
+    private static final String HURT_FROM = "hurtDirection";
     private static final String ICON = "locator_bar_icon";
     private static final Key USUAL_STYLE = Key.key("minecraft", "default");
 
@@ -364,6 +367,45 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public void setBeeStingerCooldown(int ticks) {
         setAttached(Num.STINGERCOOLDOWN, ticks);
+    }
+
+    @Override
+    public int getNoActionTicks() {
+        return integer(ALONE, 0);
+    }
+
+    @Override
+    public void setNoActionTicks(int ticks) {
+        field(ALONE, ticks);
+    }
+
+    private float heading(String way) {
+        return field("heading") instanceof Compound now ? (float) now.decimal(way, 0) : 0;
+    }
+
+    @Override
+    public float getForwardsMovement() {
+        return heading("ahead");
+    }
+
+    @Override
+    public float getSidewaysMovement() {
+        return heading("left");
+    }
+
+    @Override
+    public float getUpwardsMovement() {
+        return heading("up");
+    }
+
+    @Override
+    public float getHurtDirection() {
+        return (float) decimal(HURT_FROM, 0);
+    }
+
+    @Override
+    public void setHurtDirection(float direction) {
+        field(HURT_FROM, direction);
     }
 
     @Override
@@ -783,6 +825,14 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public void swingOffHand() {
         field("swing", EquipmentSlot.OFF_HAND.ordinal());
+    }
+
+    /** Newer versions have it. Clients before 26.3 show the usual swing. */
+    public void swingHand(EquipmentSlot hand, SwingAnimation animation) {
+        if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) {
+            throw new IllegalArgumentException("nobody swings with " + hand);
+        }
+        order("swingAs", Compound.of("off", Nbt.flag(hand == EquipmentSlot.OFF_HAND)).with("kind", animation.type().ordinal()).with("ticks", animation.duration()));
     }
 
     /** Wears a tool or a piece of armour like its use does. A broken one leaves an empty stack. */

@@ -106,6 +106,30 @@ func (g *Game) reachHome(p *entities.Player, done func(error)) {
 	done(nil)
 }
 
+// raise is respawn for a plugin, which goes on with somebody who is back. So it waits for the land.
+func (g *Game) raise(p *entities.Player) {
+	l, at := g.haven.land, geom.ChunkPos{}
+	if home := p.Home; home != nil {
+		l = nil
+		for x := range g.all() {
+			if x.dim.Key == home.Dim {
+				l, at = x, home.Pos.Chunk()
+			}
+		}
+	} else if l != nil {
+		spawn, _ := g.spawnIn(l)
+		at = spawn.Chunk()
+	}
+	if l != nil && l.level != nil && l.search == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), g.limits.command)
+		_, _ = g.chunks.Load(ctx, l.level, at, p.Home == nil || p.Home.Forced)
+		cancel()
+	}
+	if who := g.personOf(p.Entity); who != nil && who.session != nil {
+		g.respawn(who)
+	}
+}
+
 // comfort tells those who wait for land that it is on its way.
 func (g *Game) comfort() {
 	if len(g.returning) == 0 && len(g.portals.by) == 0 {
@@ -131,6 +155,13 @@ func (g *Game) refuse(e *entity.Entity, err error) {
 		p.Tell(lateLand, true)
 	default:
 		p.Tell(noLand, true)
+	}
+}
+
+// leadsNowhere tells spectators, who travel by a click, that there is no other side.
+func leadsNowhere(e *entity.Entity) {
+	if clicksPortals(e) {
+		e.Logic.(*entities.Player).Tell(refusal("spectator.cannot_teleport", nil), true)
 	}
 }
 

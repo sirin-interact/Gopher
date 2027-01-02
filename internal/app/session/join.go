@@ -378,5 +378,5 @@ func (p *Player) remove() {
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()
-	p.dropBatch()
+	s.delist(p)
 }

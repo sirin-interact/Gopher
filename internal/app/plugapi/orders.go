@@ -102,6 +102,7 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"mods":               func(_ *entities.Player, s *session.Player, _ *API) any { return modsForm(s.Mods()) },
+	balancer:             func(_ *entities.Player, s *session.Player, _ *API) any { return balancerOf(s.Link()) },
 	"host":               func(_ *entities.Player, s *session.Player, _ *API) any { return s.Host() },
 	"sendViewDistance":   func(_ *entities.Player, s *session.Player, _ *API) any { return s.Sends() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
@@ -111,17 +112,12 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 }
 
 // undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.
-func undone(name string) bool {
-	switch name {
-	case "hurtDirection":
-		return true
-	}
-	return strings.HasPrefix(name, cooldownField)
-}
+func undone(name string) bool { return strings.HasPrefix(name, cooldownField) }
 
 const (
 	cooldownField = "cooldown:"
 	chanceField   = "drop_chances:" // with the number of the slot behind it
+	partField     = "component:"    // with its name behind it
 )
 
 // chanceOf returns the chance that a mob drops a piece of its equipment. Everybody else drops all of it.

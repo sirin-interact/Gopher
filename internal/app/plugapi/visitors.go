@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -27,7 +28,12 @@ type visitors struct {
 	last int32
 	by   map[int32]*session.Visitor
 	ids  map[*session.Visitor]int32
-	jars map[int32]func(key.Key) ([]byte, error) // of those whose login goes on
+	new  map[int32]caller // those whose login goes on
+}
+
+type caller struct {
+	jar      func(key.Key) ([]byte, error)
+	balancer netip.AddrPort
 }
 
 func (l *visitors) meet(v *session.Visitor) int32 {
@@ -53,25 +59,66 @@ func (l *visitors) number() int32 {
 }
 
 // knock gives a number to somebody who logs in. leave ends its use.
-func (l *visitors) knock(jar func(key.Key) ([]byte, error)) (id int32, leave func()) {
+func (l *visitors) knock(c caller) (id int32, leave func()) {
+	l.mu.Lock()
+	id = l.number()
+	l.mu.Unlock()
+	return id, l.enter(id, c)
+}
+
+func (l *visitors) enter(id int32, c caller) (leave func()) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.jars == nil {
-		l.jars = map[int32]func(key.Key) ([]byte, error){}
+	if l.new == nil {
+		l.new = map[int32]caller{}
 	}
-	id = l.number()
-	l.jars[id] = jar
-	return id, func() {
+	l.new[id] = c
+	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		delete(l.jars, id)
+		delete(l.new, id)
 	}
 }
 
-func (l *visitors) jar(id int32) func(key.Key) ([]byte, error) {
+func (l *visitors) caller(id int32) (c caller, known bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.jars[id]
+	c, known = l.new[id]
+	return c, known
+}
+
+// about is entity.meta for those who are no beings yet. Whoever is about to join has the number of nobody.
+func (l *visitors) about(id int32, what string) any {
+	if id > nobody || what != "mods" && what != balancer {
+		return nil
+	}
+	if v := l.find(id); v != nil {
+		if what == balancer {
+			return balancerOf(v.Guest)
+		}
+		return modsForm(v.Player().Mods)
+	}
+	if c, logsIn := l.caller(id); logsIn && what == balancer {
+		return addressForm(c.balancer)
+	}
+	return nil
+}
+
+const balancer = "balancer"
+
+// balancerOf tells through which proxy a link or a guest comes, "" for none.
+func balancerOf(who any) string {
+	if b, ok := who.(port.Balanced); ok {
+		return addressForm(b.Balancer())
+	}
+	return ""
+}
+
+func addressForm(a netip.AddrPort) string {
+	if !a.IsValid() {
+		return ""
+	}
+	return a.String()
 }
 
 func (l *visitors) find(id int32) *session.Visitor {
@@ -260,9 +307,9 @@ func (v voice) WhoStoreCookie(who int32, name string, data []byte) error {
 }
 
 func (v voice) WhoAskCookie(who int32, name string) error {
-	if jar := v.api.visitors.jar(who); jar != nil {
+	if c, known := v.api.visitors.caller(who); known && c.jar != nil {
 		go func() {
-			if data, err := jar(key.Key(name)); err == nil {
+			if data, err := c.jar(key.Key(name)); err == nil {
 				v.api.later(func() { v.api.baked(who, in.CookieReply{Key: key.Key(name), Data: data}) })
 			}
 		}()

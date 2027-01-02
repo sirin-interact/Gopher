@@ -1452,6 +1452,8 @@ func TestTilts(t *testing.T) {
 		b.Hurt(p.Entity, src, 1)
 		if tilt, ok := last[*out.HurtTilt](c.got); ok != x.tilts || ok && math.Abs(float64(tilt.Yaw)-x.yaw) > 1e-4 {
 			t.Errorf("%+v: got %+v", x, tilt)
+		} else if ok {
+			equal(t, "what plugins hear", p.HurtFrom, tilt.Yaw)
 		}
 		equal(t, "hurts", count[*out.Hurt](c.got), 1)
 	}

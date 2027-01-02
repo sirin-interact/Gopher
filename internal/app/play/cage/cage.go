@@ -31,7 +31,7 @@ func inmateOf(data *nbt.Compound) (x Inmate) {
 
 // Cage is the data of a spawner.
 type Cage struct {
-	Players, Reach int32 // blocks
+	Players, Reach int32 // blocks. Players below 0 is anybody in the level, 0 nobody
 	Crowd          int32 // so many of a kind around it are enough
 
 	wait        int32
@@ -85,7 +85,7 @@ func Read(saved *nbt.Compound) *Cage {
 	c := New()
 	c.wait, c.least, c.most = number("Delay", c.wait, -1, long), number("MinSpawnDelay", c.least, 0, long), number("MaxSpawnDelay", c.most, 0, long)
 	c.count, c.Crowd = number("SpawnCount", c.count, 0, mostBrood), number("MaxNearbyEntities", c.Crowd, 0, long)
-	c.Players, c.Reach = number("RequiredPlayerRange", c.Players, 0, long), number("SpawnRange", c.Reach, 0, mostSpread)
+	c.Players, c.Reach = number("RequiredPlayerRange", c.Players, -long, long), number("SpawnRange", c.Reach, 0, mostSpread)
 	data, ok := saved.Compound("SpawnData")
 	if ok {
 		c.take(data)

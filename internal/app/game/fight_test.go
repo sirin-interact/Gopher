@@ -223,6 +223,78 @@ func (c *client) wait(ticks uint64) {
 	c.r.until("some ticks", func() bool { return c.r.server.Engine().Stats().Ticks >= from+ticks })
 }
 
+// TestAttacksOfNoClient throws out who hits what a client does not let it hit, as far as it can reach.
+func TestAttacksOfNoClient(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	kicks := hear[event.PlayerKick](h, nil)
+	stone := item.Stack{Item: r.items.Item("minecraft:stone"), Count: 1}
+	invalid, self := plugapi.KickCauseInvalidEntityAttacked, plugapi.KickCauseSelfInteraction
+	for _, x := range []struct {
+		name  string
+		what  func(a *client) *entity.Entity
+		stays bool
+		cause plugapi.KickCause
+	}{
+		{"Item", func(a *client) (e *entity.Entity) {
+			at := plusX(a.at(), 1)
+			r.do(func() { e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked) })
+			return e
+		}, false, invalid},
+		{"Far", func(a *client) (e *entity.Entity) {
+			at := plusX(a.at(), 9)
+			r.do(func() { e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked) })
+			return e
+		}, true, 0},
+		{"Self", func(a *client) *entity.Entity { return a.person().body.Entity }, false, self},
+		{"Clicker", func(a *client) *entity.Entity { return a.person().body.Entity }, false, self},
+	} {
+		a := r.join(x.name)
+		*kicks = nil
+		if id := int32(x.what(a).ID); x.name == "Clicker" {
+			a.push(in.Interact{Entity: id})
+		} else {
+			a.push(in.Attack{Entity: id})
+		}
+		a.settle()
+		var here bool
+		r.do(func() { here = r.sessions.ByName(x.name) != nil })
+		if here != x.stays || len(*kicks) != 0 == x.stays || !here && plugapi.KickCause((*kicks)[0].Cause) != x.cause {
+			t.Errorf("%s: here %v, and the plugins heard of %+v", x.name, here, *kicks)
+		}
+	}
+}
+
+// TestSpectatorsAttackItems: they are thrown out, too, until the version in which they only look through what they click.
+func TestSpectatorsAttackItems(t *testing.T) {
+	for protocol, stays := range map[int32]bool{watchesApart - 1: false, watchesApart: true} {
+		data := testData()
+		data.Version.Protocol = protocol
+		r := start(t, newDisk(data), nil)
+		a := r.join("Anna")
+		anna, at := a.person(), plusX(a.at(), 1)
+		var e *entity.Entity
+		r.do(func() {
+			r.entities.SetMode(anna.body, entities.Spectator)
+			stone := item.Stack{Item: r.items.Item("minecraft:stone"), Count: 1}
+			e = r.entities.DropItem(r.main().level, at, geom.Vec3{}, stone, entities.NeverPicked)
+		})
+		a.push(in.Attack{Entity: int32(anna.body.ID)}, in.Interact{Entity: int32(anna.body.ID)})
+		a.settle()
+		r.do(func() {
+			if r.sessions.ByName("Anna") == nil {
+				t.Errorf("protocol %d: thrown out for a click on itself", protocol)
+			}
+		})
+		a.push(in.Attack{Entity: int32(e.ID)})
+		a.settle()
+		r.do(func() {
+			if here := r.sessions.ByName("Anna") != nil; here != stays {
+				t.Errorf("protocol %d: here %v, want %v", protocol, here, stays)
+			}
+		})
+	}
+}
+
 // TestSignsThatAreNowhere lets a plugin ask for a text with a sign that only the client has.
 func TestSignsThatAreNowhere(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
@@ -497,8 +569,11 @@ func TestBedsOfEveryVersion(t *testing.T) {
 			heard(false)
 			told := 0
 			for _, m := range a.read() {
-				if m, ok := m.(*out.SystemChat); ok && strings.Contains(plain(m.Text), "spawn.not_valid") {
+				if e, ok := m.(*out.Event); ok && e.Code == eventNoReturn {
 					told++
+				}
+				if c, ok := m.(*out.SystemChat); ok && strings.Contains(plain(c.Text), "spawn.not_valid") {
+					t.Errorf("after %s Alice reads twice that her bed is gone", spoils)
 				}
 			}
 			if told != i+1 {
@@ -825,10 +900,16 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 		if level() != theEnd {
 			t.Error("Alice is home before the credits end")
 		}
+		var home plugapi.Loc
+		r.do(func() { *passages = nil })
+		lives := hear(h, func(x *event.PlayerRespawn) { home, x.At.X = x.At, 20.5 })
 		a.push(in.Respawn{})
 		r.until("the way home", func() bool { return level() == overworld })
-		if at := a.at(); at.X < 8 || at.X > 11 || at.Z < 8 || at.Z > 11 {
-			t.Errorf("Alice comes home to %+v", at)
+		if len(*lives) != 1 || (*lives)[0].Reason != "END_PORTAL" || (*lives)[0].Missing || home.X < 8 || home.X > 11 || home.Z < 8 || home.Z > 11 {
+			t.Errorf("the plugins hear that Alice comes home to %+v: %+v", home, *lives)
+		}
+		if at := a.at(); at.X != 20.5 || at.Z != home.Z || len(*passages) != 0 {
+			t.Errorf("Alice comes home to %+v although a plugin sends her elsewhere, through %+v", at, *passages)
 		}
 	})
 }
@@ -1065,12 +1146,35 @@ func TestSpectatorsClickPortals(t *testing.T) {
 		}
 		r.must("tp Alice 5 5 6.5")
 		a.confirm()
+		vain := func(what string) {
+			t.Helper()
+			a.settle()
+			if r.data.Version.Protocol >= protocol26_3 {
+				if said := last[*out.SystemChat](a); !said.ActionBar || plain(said.Text) != `{translate:"spectator.cannot_teleport",color:"red"}` {
+					t.Errorf("%s: Alice reads %s", what, plain(said.Text))
+				}
+			} else if a.hears("cannot_teleport") {
+				t.Errorf("%s: this version has no words for it", what)
+			}
+			a.read()
+			a.got = nil
+		}
 		click(4, 5, 4)
 		a.wait(5)
 		r.until("the end of the search", func() (over bool) {
 			r.do(func() { x := r.portals.by[alice.body.ID]; over = x == nil || !x.away })
 			return over
 		})
+		vain("no portal on the other side")
+		r.must("gamerule minecraft:allow_entering_nether_using_portals false")
+		click(4, 5, 4)
+		a.wait(5)
+		vain("a closed nether")
+		r.must("gamerule minecraft:allow_entering_nether_using_portals true")
+		r.must("setblock 5 5 4 minecraft:end_gateway")
+		click(5, 5, 4)
+		a.wait(5)
+		vain("a gateway without an exit")
 		nether := r.landNamed(theNether).level
 		r.do(func() {
 			if _, ok := r.blocks.FindPortal(nether, geom.BlockPos{Y: 5}, 128); ok {

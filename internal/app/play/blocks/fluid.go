@@ -305,7 +305,7 @@ func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 	var all, best uint8
 	for i, side := range flowSides {
 		at := block.Next(p, side)
-		x := f.spotAt(l, p, at, n.liquid)
+		x := f.placeAt(l, p, at, n.liquid)
 		if x.open && l.passes(s, x.state, side) || x.loaded && l.soaks(s, at, x.state, side, n) {
 			all |= 1 << i
 			best |= f.arrive(l, at, x, 0, 1<<i, n.liquid)
@@ -329,7 +329,7 @@ func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 				if step == 1 && to == p { // where it came from
 					continue
 				}
-				if x := f.spotAt(l, p, to, n.liquid); x.open && x.matters(step, a.ways) && l.passes(here, x.state, side) {
+				if x := f.placeAt(l, p, to, n.liquid); x.open && x.matters(step, a.ways) && l.passes(here, x.state, side) {
 					best |= f.arrive(l, to, x, step, a.ways, n.liquid)
 				}
 			}
@@ -369,7 +369,7 @@ func (f *flow) acrossFloor(l *level, p pos, n *nature, all uint8) uint8 {
 		if all>>i&1 == 0 || (at.X-p.X)*(gap.X-p.X)+(at.Z-p.Z)*(gap.Z-p.Z) <= 0 {
 			continue
 		}
-		here := f.spotAt(l, p, at, n.liquid).state
+		here := f.placeAt(l, p, at, n.liquid).state
 		for at != gap {
 			switch {
 			case gap.X-at.X > 0:
@@ -382,7 +382,7 @@ func (f *flow) acrossFloor(l *level, p pos, n *nature, all uint8) uint8 {
 				side = geom.North
 			}
 			at = block.Next(at, side)
-			x := f.spotAt(l, p, at, n.liquid)
+			x := f.placeAt(l, p, at, n.liquid)
 			if !x.open || !l.passes(here, x.state, side) {
 				return 0
 			}
@@ -396,8 +396,8 @@ func (f *flow) acrossFloor(l *level, p pos, n *nature, all uint8) uint8 {
 	return best
 }
 
-// spotAt looks at a place once in every search.
-func (f *flow) spotAt(l *level, from, at pos, kind block.Liquid) *spot {
+// placeAt looks at a place once in every search.
+func (f *flow) placeAt(l *level, from, at pos, kind block.Liquid) *spot {
 	x := &f.spots[(at.X-from.X+farthestHole+1)*searchSize+at.Z-from.Z+farthestHole+1]
 	if x.search != f.search {
 		x.inspect(l, at, kind, f.search)
@@ -547,43 +547,47 @@ func (l *level) hardens(p pos, s state) bool {
 	return false
 }
 
-// randomLava sets things above lava on fire.
-func randomLava(l *level, p pos, _ state) {
-	if l.b.table.Liquid(l.get(p)) != block.Lava || !l.fireSpreads(p) {
-		return
-	}
-	r := l.b.rand
-	ignite := func(at pos) {
-		if fire := l.fireAt(at); l.b.env.Listener.Igniting(l.place(at, l.get(at)), ByLava, nil, p) && l.air(at) {
-			l.set(at, fire, notify)
-		}
-	}
-	if up := r.IntN(3); up > 0 {
-		at := p
-		for range up {
-			at = block.Add(at, r.Int32N(3)-1, 1, r.Int32N(3)-1)
-			s, ok := l.world.Get(at)
+// scoutLava finds what lava sets on fire.
+func (l *level) scoutLava(p pos, s state, n uint64, list []pick) []pick {
+	if up := lot(&n, 3); up > 0 {
+		x, z := int32(0), int32(0)
+		for y := range up {
+			x, z = x+lot(&n, 3)-1, z+lot(&n, 3)-1
+			at := block.Add(p, x, y+1, z)
+			there, ok := l.world.Get(at)
 			switch {
 			case !ok:
-				return
-			case l.b.table.Any(s, registry.Air):
+				return list
+			case l.b.table.Any(there, registry.Air):
 				if l.lavaIgnites(at) {
-					ignite(at)
-					return
+					return append(list, pick{pickFire, strideTo(x, y+1, z), p, s})
 				}
-			case l.b.table.In(s, l.b.tags.StopsLavaFire):
-				return
+			case l.b.table.In(there, l.b.tags.StopsLavaFire):
+				return list
 			}
 		}
-		return
+		return list
 	}
 	for range 3 {
-		at := block.Add(p, r.Int32N(3)-1, 0, r.Int32N(3)-1)
-		if s, ok := l.world.Get(at); !ok {
-			return
-		} else if above := block.Next(at, geom.Up); l.air(above) && l.b.table.Any(s, registry.IgnitedByLava) {
-			ignite(above)
+		x, z := lot(&n, 3)-1, lot(&n, 3)-1
+		there, ok := l.world.Get(block.Add(p, x, 0, z))
+		if !ok {
+			return list
 		}
+		if l.b.table.Any(there, registry.IgnitedByLava) && l.air(block.Add(p, x, 1, z)) {
+			list = append(list, pick{pickFire, strideTo(x, 1, z), p, s})
+		}
+	}
+	return list
+}
+
+// scorch lets lava at p set a place on fire.
+func (l *level) scorch(p, at pos) {
+	if !l.air(at) || !l.lavaIgnites(at) || !l.fireSpreads(p) {
+		return
+	}
+	if fire := l.fireAt(at); l.b.env.Listener.Igniting(l.place(at, l.get(at)), ByLava, nil, p) && l.air(at) {
+		l.set(at, fire, notify)
 	}
 }
 

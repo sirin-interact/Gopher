@@ -5,6 +5,7 @@ import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.patch;
@@ -17,10 +18,12 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
+import io.papermc.paper.block.MovingPiston;
 import io.papermc.paper.block.TileStateInventoryHolder;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.block.fluid.type.FallingFluidData;
 import io.papermc.paper.block.fluid.type.FlowingFluidData;
+import io.papermc.paper.math.Position;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,13 +41,19 @@ import org.bukkit.block.Banner;
 import org.bukkit.block.Barrel;
 import org.bukkit.block.Bell;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.CommandBlock;
+import org.bukkit.block.Conduit;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.EnderChest;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
 import org.bukkit.block.Lectern;
+import org.bukkit.block.SculkCatalyst;
+import org.bukkit.block.SculkSensor;
+import org.bukkit.block.SculkShrieker;
 import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
 import org.bukkit.block.TileState;
@@ -53,6 +62,8 @@ import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Cat;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Zombie;
+import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
@@ -519,6 +530,34 @@ final class StateChecks {
         same(Material.AIR, world().getBlockAt(8, 80, -40).getType());
     }
 
+    /** What a conduit does now is asked of the world, and one that is in no world does nothing. */
+    public static void conduitsKnowTheirFrame() {
+        needsPack();
+        Block block = fresh(6, Material.CONDUIT);
+        Conduit conduit = (Conduit) block.getState();
+        holds(!conduit.isActive() && !conduit.isHunting() && conduit.getRange() == 0 && conduit.getFrameBlocks().isEmpty(), "asleep");
+        core.extras().answers.put("conduit", Compound.of("active", (byte) 1).with("range", 32).with("frame", new int[] {6, 82, -40, 6, 78, -40}));
+        same(List.of(true, false, 32, 2), List.of(conduit.isActive(), conduit.isHunting(), conduit.getRange(), conduit.getFrameBlockCount()));
+        same(List.of(block.getRelative(0, 2, 0), block.getRelative(0, -2, 0)), List.copyOf(conduit.getFrameBlocks()));
+        Conduit nowhere = (Conduit) Material.CONDUIT.createBlockData().createBlockState();
+        fails(IllegalStateException.class, nowhere::getFrameBlockCount);
+        fails(IllegalStateException.class, nowhere::getTarget);
+        core.extras().answers.clear();
+        Zombie zombie = world().spawn(block.getLocation(), Zombie.class);
+        holds(conduit.setTarget(zombie) && !conduit.setTarget(zombie) && conduit.hasTarget(), "it has a target");
+        same(zombie, ((Conduit) block.getState()).getTarget());
+        holds(conduit.setTarget(null) && !conduit.setTarget(null) && !conduit.hasTarget(), "it has none");
+        zombie.teleport(block.getLocation().add(7, 0, 0));
+        holds(conduit.setTarget(zombie) && conduit.hasTarget(), "it reaches 7 blocks");
+        zombie.teleport(block.getLocation().add(8, 0, 0));
+        conduit.setTarget(null);
+        holds(conduit.setTarget(zombie) && !conduit.hasTarget(), "it does not reach 8");
+        zombie.remove();
+        holds(!core.tile(0, 6, 80, -40).has("Target"), "the world has none either");
+        block.setType(Material.AIR);
+        holds(!conduit.setTarget(null) && conduit.getTarget() == null, "it is gone");
+    }
+
     public static void spawnersAndBannersAreChanged() {
         needsPack();
         Block block = fresh(4, Material.SPAWNER);
@@ -533,6 +572,33 @@ final class StateChecks {
         same(List.of(), banner.getPatterns());
     }
 
+    public static void sculkIsTold() {
+        needsPack();
+        Block block = fresh(9, Material.CALIBRATED_SCULK_SENSOR);
+        SculkSensor sensor = (SculkSensor) block.getState();
+        same(16, sensor.getListenerRange());
+        fails(IllegalArgumentException.class, () -> sensor.setListenerRange(0));
+        sensor.setListenerRange(3);
+        same(16, ((SculkSensor) block.getState()).getListenerRange());
+        sensor.update();
+        same(3, ((SculkSensor) block.getState()).getListenerRange());
+        same(3, core.tile(0, 9, 80, -40).get("Paper.ListenerRange"));
+        sensor.setListenerRange(16);
+        sensor.update();
+        holds(!core.tile(0, 9, 80, -40).has("Paper.ListenerRange"), "the usual range is not saved");
+        block.setType(Material.SCULK_SHRIEKER);
+        ((SculkShrieker) block.getState()).tryShriek(player("Alice"));
+        same(Compound.of("by", player("Alice").getEntityId()), core.extras().orders.get("shriek"));
+        block.setType(Material.SCULK_CATALYST);
+        SculkCatalyst catalyst = (SculkCatalyst) block.getState();
+        catalyst.bloom(block.getRelative(1, 0, 0), 7);
+        same(Compound.of("at", new int[] {10, 80, -40}).with("charge", 7), core.extras().orders.get("bloom"));
+        catalyst.bloom(Position.fine(-0.5, 63.9, 2), 5);
+        same(Compound.of("at", new int[] {-1, 63, 2}).with("charge", 5), core.extras().orders.get("bloom"));
+        fails(IllegalArgumentException.class, () -> catalyst.bloom(block, 0));
+        block.setType(Material.AIR);
+    }
+
     /** The core counts from the moment it began. */
     public static void bellsSwingAndHum() {
         needsPack();
@@ -545,6 +611,83 @@ final class StateChecks {
         core.extras().answers.putAll(Map.of("swings", 12L, "hums", 6L));
         same(List.of(true, 12, true, 6), List.of(bell.isShaking(), bell.getShakingTicks(), bell.isResonating(), bell.getResonatingTicks()));
         core.extras().answers.clear();
+        block.setType(Material.AIR);
+    }
+
+    /** Measured on Paper: the face is that of the piston, also when it pulls. What moves is saved in different forms. */
+    public static void movingBlocksAreNamed() {
+        needsPack();
+        Compound stairs = Compound.of("Properties", Compound.of("facing", "west")).with("Name", "minecraft:oak_stairs");
+        for (Object saved : List.of("minecraft:stone", stairs, Compound.of("id", "minecraft:oak_stairs").with("properties", stairs.get("Properties")))) {
+            MovingPiston out = moving(Compound.of("blockState", saved).with("facing", (byte) 5).with("extending", (byte) 1));
+            same(saved instanceof String ? Material.STONE.createBlockData() : Bukkit.createBlockData("oak_stairs[facing=west]"), out.getMovingBlock());
+            same(List.of(BlockFace.EAST, true, false), List.of(out.getDirection(), out.isExtending(), out.isPistonHead()));
+        }
+        MovingPiston back = moving(Compound.of("facing", (byte) 1).with("source", (byte) 1));
+        same(List.of(Material.AIR, BlockFace.UP, false, true),
+                List.of(back.getMovingBlock().getMaterial(), back.getDirection(), back.isExtending(), back.isPistonHead()));
+    }
+
+    private static MovingPiston moving(Compound inside) {
+        return (MovingPiston) BlockStates.loose(Material.MOVING_PISTON.createBlockData(), inside);
+    }
+
+    public static void commandBlocksKnowTheirResult() {
+        needsPack();
+        Block block = fresh(10, Material.COMMAND_BLOCK);
+        CommandBlock state = (CommandBlock) block.getState();
+        same(Component.empty(), state.lastOutput());
+        state.lastOutput(Component.text("done"));
+        state.setSuccessCount(4);
+        state.update();
+        CommandBlock now = (CommandBlock) block.getState();
+        same(List.of(Component.text("done"), 4), List.of(now.lastOutput(), now.getSuccessCount()));
+        now.setCommand("say hi");
+        same(List.of("say hi", 0), List.of(now.getCommand(), now.getSuccessCount()));
+        now.setCommand(null);
+        same("", now.getCommand());
+        CommandMinecart cart = world().spawn(block.getLocation(), CommandMinecart.class);
+        cart.lastOutput(Component.text("done"));
+        cart.setSuccessCount(4);
+        same(List.of(Component.text("done"), 4), List.of(cart.lastOutput(), cart.getSuccessCount()));
+        cart.setCommand("say hi");
+        same(List.of("say hi", 0), List.of(cart.getCommand(), cart.getSuccessCount()));
+        cart.setName("Ann");
+        same("Ann", cart.getName());
+        cart.setName(null);
+        same("@", cart.getName());
+        cart.remove();
+        block.setType(Material.AIR);
+    }
+
+    public static void spawnersWaitForPlayers() {
+        needsPack();
+        Location at = player("Alice").getLocation();
+        Block block = at.getBlock().getRelative(0, 5, 0);
+        block.setType(Material.SPAWNER);
+        CreatureSpawner spawner = (CreatureSpawner) block.getState();
+        spawner.setRequiredPlayerRange(6);
+        holds(spawner.isActivated(), "somebody is near");
+        spawner.setRequiredPlayerRange(3);
+        holds(!spawner.isActivated(), "nobody is near enough");
+        spawner.setRequiredPlayerRange(-1);
+        holds(spawner.isActivated(), "somebody is in the world");
+        spawner.setRequiredPlayerRange(0);
+        holds(!spawner.isActivated(), "nobody will do");
+        CreatureSpawner nowhere = (CreatureSpawner) Material.SPAWNER.createBlockData().createBlockState();
+        fails(IllegalStateException.class, nowhere::isActivated);
+        fails(IllegalStateException.class, nowhere::resetTimer);
+        spawner.setRequiredPlayerRange(6);
+        player("Alice").setAffectsSpawning(false);
+        holds(!spawner.isActivated(), "nobody counts");
+        player("Alice").setAffectsSpawning(true);
+        spawner.setMaxSpawnDelay(51);
+        spawner.setMinSpawnDelay(50);
+        int before = ((CreatureSpawner) block.getState()).getDelay();
+        spawner.resetTimer();
+        same(List.of(50, before), List.of(spawner.getDelay(), ((CreatureSpawner) block.getState()).getDelay()));
+        spawner.update();
+        same(50, ((CreatureSpawner) block.getState()).getDelay());
         block.setType(Material.AIR);
     }
 
