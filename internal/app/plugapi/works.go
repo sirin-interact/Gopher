@@ -27,6 +27,8 @@ type Works interface {
 	Power(l *tick.Level, at geom.BlockPos, side uint8, strong bool) int32
 	// Lid is false for a block without one.
 	Lid(l *tick.Level, at geom.BlockPos, open bool) bool
+	// Look tells a container that somebody begins or ends to look into it.
+	Look(l *tick.Level, at geom.BlockPos, begins bool)
 	Fertilize(l *tick.Level, at geom.BlockPos) bool
 	// Order lets a block do something at once. It is false when it cannot.
 	Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (answer any, ok bool)
