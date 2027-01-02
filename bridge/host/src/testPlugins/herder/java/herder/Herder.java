@@ -87,6 +87,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.inventory.MainHand;
+import org.bukkit.inventory.meta.MapMeta;
+import org.bukkit.map.MapCursor;
+import org.bukkit.map.MapView;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
@@ -782,6 +785,7 @@ public final class Herder extends JavaPlugin {
             }
         }
         same(null, wild.locateNearestStructure(from, Structure.FORTRESS, 5, false), "a fortress in the overworld");
+        explorerMaps(wild, from);
         var forest = wild.locateNearestBiome(from, 2000, Biome.FOREST, Biome.PLAINS);
         check(forest != null && Set.of(Biome.FOREST, Biome.PLAINS).contains(forest.getBiome()), "there is no forest and no field");
         world().getBlockAt(3, -60, 3).setType(Material.COMPOSTER);
@@ -794,6 +798,36 @@ public final class Herder extends JavaPlugin {
             // The oldest version has no such type.
         }
         world().getBlockAt(3, -60, 3).setType(Material.AIR);
+    }
+
+    /** Maps lead to what the world itself finds. Those to structures with a tag of their own also show the land. */
+    @SuppressWarnings({"deprecation", "removal"})
+    private void explorerMaps(World wild, Location from) throws ReflectiveOperationException {
+        var ship = wild.locateNearestStructure(from, StructureType.SHIPWRECK, 100, false).getLocation();
+        leads(getServer().createExplorerMap(wild, from, StructureType.SHIPWRECK, MapCursor.Type.RED_X, 100, false), ship, MapCursor.Type.RED_X);
+        leads(getServer().createExplorerMap(wild, from, org.bukkit.StructureType.SHIPWRECK, 100, false), ship, MapCursor.Type.RED_X);
+        var igloo = wild.locateNearestStructure(from, Structure.IGLOO, 100, false).getLocation();
+        leads(getServer().createExplorerMap(wild, from, StructureType.IGLOO, MapCursor.Type.MANSION), igloo, MapCursor.Type.MANSION);
+        same(null, getServer().createExplorerMap(wild, from, StructureType.FORTRESS, MapCursor.Type.RED_X, 5, false), "a map to a fortress in the overworld");
+        same(Material.MAP, getServer().createExplorerMap(wild, from, org.bukkit.StructureType.END_CITY, 5, false).getType(), "the map to a city of the end");
+        try {
+            leads((ItemStack) org.bukkit.Server.class.getMethod("createExplorerMap", World.class, Location.class, Structure.class, MapCursor.Type.class)
+                    .invoke(getServer(), wild, from, Structure.IGLOO, MapCursor.Type.RED_X), igloo, MapCursor.Type.RED_X);
+        } catch (NoSuchMethodException old) {
+            // Only since 26.3.
+        }
+    }
+
+    private void leads(ItemStack map, Location to, MapCursor.Type icon) {
+        if (map == null || !(map.getItemMeta() instanceof MapMeta about) || about.getMapView() == null) {
+            check(false, "the map to " + to + " is " + map);
+            return;
+        }
+        var view = about.getMapView();
+        check(view.getWorld().equals(to.getWorld()) && view.getScale() == MapView.Scale.NORMAL && view.isUnlimitedTracking(), "the map shows " + view.getWorld());
+        check(Math.abs(view.getCenterX() - to.getBlockX()) <= 256 && Math.abs(view.getCenterZ() - to.getBlockZ()) <= 256, "the map is about " + view.getCenterX());
+        var marks = map.getData(io.papermc.paper.datacomponent.DataComponentTypes.MAP_DECORATIONS).decorations().values();
+        check(marks.stream().anyMatch(mark -> mark.type() == icon && mark.x() == to.getBlockX() && mark.z() == to.getBlockZ()), "the map has " + marks);
     }
 
     private void tell(String done) {
