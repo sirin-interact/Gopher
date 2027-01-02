@@ -99,10 +99,8 @@ func (a *API) syncedView(e *entity.Entity) any {
 
 // EntityMeta returns an empty compound for what the entity does not have.
 func (o ops) EntityMeta(id int32, name string) (any, error) {
-	if name == "mods" {
-		if v := o.api.visitors.find(id); v != nil {
-			return modsForm(v.Player().Mods), nil
-		}
+	if v := o.api.visitors.about(id, name); v != nil {
+		return v, nil
 	}
 	e, err := o.api.entity(id)
 	if err != nil {

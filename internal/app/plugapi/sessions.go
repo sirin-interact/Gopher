@@ -119,7 +119,7 @@ func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admiss
 	if !c.bus.Wants(event.KindAsyncPlayerPreLogin) {
 		return nil
 	}
-	id, leave := c.visitors.knock(a.Cookie)
+	id, leave := c.visitors.knock(caller{a.Cookie, port.BalancerOf(ctx)})
 	defer leave()
 	e := event.AsyncPlayerPreLogin{Profile: profileOf(v.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred, ID: id}
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
@@ -168,7 +168,7 @@ func translationOf(t text.Text) string {
 }
 
 // Login asks before the player has an entity, so its number is nobody.
-func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
+func (c crowd) Login(ctx context.Context, a port.LoginAttempt, v *port.Admission) {
 	if !c.bus.Wants(event.KindPlayerLogin) {
 		return
 	}
@@ -177,6 +177,7 @@ func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
 			Name: v.Profile.Name, Profile: profileOf(v.Profile), Address: a.Remote.String()},
 		Host: a.Host, Result: uint8(c.verdict(v)), Kick: v.Reason,
 	}
+	defer c.visitors.enter(nobody, caller{balancer: port.BalancerOf(ctx)})()
 	c.bus.Fire(&e)
 	if v.OK = e.Result == uint8(AdmissionAllowed); !v.OK {
 		v.Reason = e.Kick

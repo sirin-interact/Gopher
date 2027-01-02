@@ -10,7 +10,14 @@ public final class Addresses {
     /** The network card of a local address, which Java only takes when it knows the card under the same name. */
     private static final Pattern ZONE = Pattern.compile("%[^\\]]*");
 
+    /** The field with the address of the proxy through which somebody has come. */
+    static final String BALANCER = "balancer";
+
     private Addresses() {}
+
+    static InetSocketAddress balancer(Object field) {
+        return field instanceof String text && !text.isEmpty() ? parse(text) : null;
+    }
 
     public static InetSocketAddress parse(String text) {
         int colon = text.lastIndexOf(':');
