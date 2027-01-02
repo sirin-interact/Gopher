@@ -234,11 +234,87 @@ func TestSharedBlockDisplay(t *testing.T) {
 			write()
 			r := wire.NewReader(e.B)
 			got := readTestContainer(r, 4096, 4, 8, int(d.StateBits))
+			if len(e.B) != 2053 {
+				t.Fatalf("one edit at %d took %d bytes, want 2053", pos, len(e.B))
+			}
 			if e.err != nil || r.Err() != nil || r.Remaining() != 0 || got[pos] != 42 || got[pos^1] != 513 {
 				t.Fatalf("%d states, lost the block at %d (encode %v, decode %v)", count, pos, e.err, r.Err())
 			}
 			values[pos] = saved
 		}
+	}
+}
+
+func displayWall(tb testing.TB) (*Codec, []uint16) {
+	c := small(tb)
+	d := c.data
+	d.States = make([]registry.StateInfo, 34000)
+	d.StateBits = 15
+	d.DisplayStates = make([]uint16, 2000)
+	for i := range d.DisplayStates {
+		d.DisplayStates[i] = 513
+	}
+	c.chunk = chunkLayoutOf(d)
+	values := make([]uint16, 4096)
+	for i := range values {
+		values[i] = uint16(32000 + i%2000)
+	}
+	return c, values
+}
+
+// Direct storage can have thousands of states, but the client only needs
+// a small palette until enough different blocks have been placed in it.
+func TestEditedBlockDisplay(t *testing.T) {
+	c, values := displayWall(t)
+	want := make([]uint16, len(values))
+	for i := range want {
+		want[i] = 513
+	}
+	for n := 1; n <= 17; n++ {
+		for lane := range 4 {
+			i := 1024 + (n-1)*4 + lane
+			values[i], want[i] = uint16(n-1), uint16(n-1)
+		}
+		cells := packed(values, 4, 8, 16)
+		e := &Encoder{codec: c}
+		write := func() { e.B = e.B[:0]; e.cells(cells, &c.chunk.blocks) }
+		write()
+		width := byte(4)
+		if n >= 16 {
+			width = 15
+		}
+		if e.err != nil || len(e.B) == 0 || e.B[0] != width {
+			t.Fatalf("%d replacements: want width %d, got %d bytes, error %v", n, width, len(e.B), e.err)
+		}
+		r := wire.NewReader(e.B)
+		got := readTestContainer(r, 4096, 4, 8, 15)
+		if r.Err() != nil || r.Remaining() != 0 || !slices.Equal(got, want) {
+			t.Fatalf("%d replacements: wrong display states, remaining %d, error %v", n, r.Remaining(), r.Err())
+		}
+		expectNoAllocs(t, "edited display", write)
+	}
+}
+
+func BenchmarkEditedBlockDisplay(b *testing.B) {
+	for _, test := range []struct {
+		name  string
+		edits int
+	}{{"solid", 0}, {"hole", 1}, {"sparse", 16}, {"mixed", 64}} {
+		b.Run(test.name, func(b *testing.B) {
+			c, values := displayWall(b)
+			for i := range test.edits {
+				values[(2047+i*1113)%len(values)] = uint16(i % 4)
+			}
+			cells := packed(values, 4, 8, 16)
+			e := Encoder{codec: c}
+			e.B = make([]byte, 0, 8193)
+			b.ReportAllocs()
+			for b.Loop() {
+				e.B = e.B[:0]
+				e.cells(cells, &c.chunk.blocks)
+			}
+			b.ReportMetric(float64(len(e.B)), "raw-bytes")
+		})
 	}
 }
 

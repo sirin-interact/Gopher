@@ -137,8 +137,7 @@ func (e *Encoder) cells(c Cells, as *container) {
 	case len(c.Words) != as.cells/64*int(c.Bits):
 		e.Fail(fmt.Errorf("%d words of %d bits for %d cells", len(c.Words), c.Bits, as.cells))
 	case c.Bits == 16:
-		if as.display != nil && as.uniformDirect(c.Words) {
-			e.single(as.display[uint16(c.Words[0])])
+		if as.display != nil && e.compact(c.Words, as) {
 			return
 		}
 		// Clients find out the width themselves, but a small number here would announce a palette.
@@ -167,20 +166,66 @@ func (e *Encoder) single(id uint16) {
 	e.VarInt(int32(id))
 }
 
-// A direct section has no palette to check. Compare the two ends first to
-// avoid scanning most mixed sections twice, then check four cells at a time.
-func (as *container) uniformDirect(words []uint64) bool {
+// A direct section can still have a single visible block. Probe the
+// two ends first so most mixed terrain needs no second pass.
+func (e *Encoder) compact(words []uint64, as *container) bool {
 	display := as.display
-	same := uint64(display[uint16(words[0])]) * 0x0001000100010001
-	last := len(words) - 1
-	if mappedWord(words[last], display, 16) != same {
-		return false
-	}
-	for _, w := range words[:last] {
-		if w != same && mappedWord(w, display, 16) != same {
+	const repeat = 0x0001000100010001
+	same := uint64(display[uint16(words[0])]) * repeat
+	if mappedWord(words[0], display, 16) != same {
+		last := mappedWord(words[len(words)-1], display, 16)
+		same = uint64(uint16(last)) * repeat
+		if last != same {
 			return false
 		}
 	}
+	for i, w := range words {
+		if w != same && mappedWord(w, display, 16) != same {
+			return e.sparse(words, as, same, i)
+		}
+	}
+	e.single(uint16(same))
+	return true
+}
+
+// A few edits to an otherwise uniform display can use a four-bit palette.
+// Bound the search to 16 exceptional words. Don't write anything until the
+// palette fits so a mixed section can fall back to direct encoding.
+func (e *Encoder) sparse(words []uint64, as *container, same uint64, from int) bool {
+	var indices [256]uint64
+	palette := [16]uint16{uint16(same)}
+	n, changed := 1, 0
+	for i := from; i < len(words); i++ {
+		w := mappedWord(words[i], as.display, 16)
+		if w == same {
+			continue
+		}
+		if changed++; changed > 16 {
+			return false
+		}
+		for lane := range 4 {
+			id := uint16(w >> (lane * 16))
+			if id == palette[0] {
+				continue
+			}
+			k := slices.Index(palette[:n], id)
+			if k < 0 {
+				if n == len(palette) {
+					return false
+				}
+				palette[n] = id
+				k = n
+				n++
+			}
+			indices[i/4] |= uint64(k) << (i%4*16 + lane*4)
+		}
+	}
+	e.U8(4)
+	e.VarInt(int32(n))
+	for _, id := range palette[:n] {
+		e.VarInt(int32(id))
+	}
+	e.Words(indices[:])
 	return true
 }
 
