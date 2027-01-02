@@ -78,6 +78,9 @@ func (a *API) free(e *entity.Entity, keep uint32) {
 	}
 }
 
+// justTurns are the flags of Entity.setRotation. Nobody hears of that, and who rides on the entity looks on as before.
+const justTurns = 1<<KeepPassengers | 1<<KeepVehicle | 1<<KeepView | 1<<KeepVelocityX | 1<<KeepVelocityY | 1<<KeepVelocityZ
+
 // EntityTeleport loads the chunk an entity goes to first. In another world everything but a player becomes a new entity, so
 // that nobody can go there together with a vehicle or a rider.
 func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error) {
@@ -96,6 +99,10 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	e, err := a.entity(id)
 	if err != nil {
 		return false, err
+	}
+	if flags&justTurns == justTurns && a.game.Entities.Level(e) == l && p == e.Body.Pos && a.game.Sessions.Of(e.ID) == nil {
+		a.game.Entities.Look(e, r)
+		return true, nil
 	}
 	if l := entities.LivingOf(e); l != nil && l.Dead() {
 		return false, nil
