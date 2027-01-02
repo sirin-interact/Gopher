@@ -249,6 +249,51 @@ func TestNobodyStartsAboveTheGround(t *testing.T) {
 	equal(t, "some begin on the ground itself", from(geom.ChunkPos{X: 3}) > 0, true)
 }
 
+// flatNight is an open plain at midnight, so low that a chunk finds the ground at once, with a player in the middle.
+func flatNight(t *testing.T) *lab {
+	b := newWild(t, oldBiome, &testSky{darkness: night})
+	b.place(-192, -62, -192, 191, -62, 191, "stone")
+	b.light(-64)
+	b.join("Anna", 8.5, -61, 8.5)
+	return b
+}
+
+func TestGroupsStayInTheLandThatRuns(t *testing.T) {
+	b := flatNight(t)
+	const runs = 4
+	b.env.Active = func(_ *tick.Level, p geom.ChunkPos) bool { return max(abs(p.X), abs(p.Z)) <= runs }
+	edge := 0
+	for i := range 100 {
+		b.appearFrom(i*spawnTurns, spawnTurns)
+		for _, e := range slices.Concat(b.of("zombie"), b.of("spider")) {
+			switch p := entity.ChunkAt(e.Body.Pos); max(abs(p.X), abs(p.Z)) {
+			case runs:
+				edge++
+			case runs + 1, runs + 2:
+				t.Fatalf("one appeared in the chunk %v, which stands still", p)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	}
+	equal(t, "some appear at the edge", edge > 0, true)
+}
+
+func TestSpawningGoesOnAtOnce(t *testing.T) {
+	b := flatNight(t)
+	monsters := func() []*entity.Entity { return slices.Concat(b.of("zombie"), b.of("spider")) }
+	b.appearFor(400)
+	equal(t, "the land is full", len(monsters()) >= 65, true)
+	b.rules.off["minecraft:spawn_mobs"] = true
+	for _, e := range monsters() {
+		b.exit(e, entity.Discarded)
+	}
+	b.appearFrom(400, 2)
+	equal(t, "monsters while nothing may appear", len(monsters()), 0)
+	delete(b.rules.off, "minecraft:spawn_mobs")
+	b.appearFrom(402, 1)
+	equal(t, "monsters in the next tick", len(monsters()) > 0, true)
+}
+
 func TestHarmfulBlocksKeepBeingsAway(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		for block, safe := range map[string][]string{
