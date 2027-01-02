@@ -219,7 +219,7 @@ func (s *Entities) runCage(l *tick.Level, e *entity.Entity, x *Cart) {
 // watched reports whether a player is within some blocks of a place.
 func (s *Entities) watched(l *tick.Level, at geom.Vec3, blocks float64) bool {
 	for _, p := range s.rooms[l.Index].players {
-		if p.Mode != Spectator && between(p.Body.Pos, at) < blocks*blocks {
+		if p.Mode != Spectator && (blocks < 0 || between(p.Body.Pos, at) < blocks*blocks) {
 			return true
 		}
 	}

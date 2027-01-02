@@ -460,6 +460,13 @@ func TestSpawnerCarts(t *testing.T) {
 	p, _ := b.join("Anna", 20.5, 64, 0.5)
 	b.pass(20)
 	equal(t, "waits while nobody is near", [2]any{delay(), cows()}, [2]any{int32(5), 0})
+	x.cage.Players = 0
+	b.pass(2)
+	equal(t, "waits for nobody", delay(), 5)
+	x.cage.Players = -1 // measured: everybody counts then
+	b.pass(2)
+	equal(t, "waits no longer", delay(), 3)
+	x.cage = cage.Read(data)
 	b.Move(p.Entity, at(b, 10.5, 64, 0.5))
 	b.SetMode(p, Spectator)
 	b.pass(20)

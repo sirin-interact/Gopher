@@ -563,6 +563,30 @@ final class StateChecks {
         block.setType(Material.AIR);
     }
 
+    public static void spawnersWaitForPlayers() {
+        needsPack();
+        Location at = player("Alice").getLocation();
+        Block block = at.getBlock().getRelative(0, 5, 0);
+        block.setType(Material.SPAWNER);
+        CreatureSpawner spawner = (CreatureSpawner) block.getState();
+        spawner.setRequiredPlayerRange(6);
+        holds(spawner.isActivated(), "somebody is near");
+        spawner.setRequiredPlayerRange(3);
+        holds(!spawner.isActivated(), "nobody is near enough");
+        spawner.setRequiredPlayerRange(-1);
+        holds(spawner.isActivated(), "somebody is in the world");
+        spawner.setRequiredPlayerRange(0);
+        holds(!spawner.isActivated(), "nobody will do");
+        holds(!((CreatureSpawner) Material.SPAWNER.createBlockData().createBlockState()).isActivated(), "it is nowhere");
+        spawner.setMaxSpawnDelay(51);
+        spawner.setMinSpawnDelay(50);
+        spawner.resetTimer();
+        same(List.of(50, 50), List.of(spawner.getDelay(), ((CreatureSpawner) block.getState()).getDelay()));
+        block.setType(Material.AIR);
+        spawner.resetTimer();
+        same(Material.AIR, block.getType());
+    }
+
     /** A fluid is the same everywhere, but where it stands and runs depends on the blocks around. */
     public static void fluidsAreNamed() throws InterruptedException {
         fluid("fluid:1,64,1", Compound.builder().put("id", 3).put("type", "minecraft:water").put("level", 6).put("source", (byte) 0).put("falling", (byte) 1).build());

@@ -12,16 +12,21 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.block.spawner.SpawnRule;
 import org.bukkit.block.spawner.SpawnerEntry;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.spawner.Spawner;
 
-/** What a spawner brings out. */
+/** What a spawner brings out and when. */
 public final class SpawnerTraits {
     private static final String NEXT = "SpawnData";
     private static final String CHOICE = "SpawnPotentials";
@@ -58,6 +63,34 @@ public final class SpawnerTraits {
 
     public static void setSpawnedEntity(Fields self, EntitySnapshot entity) {
         spawn(self, entity == null ? Compound.EMPTY : new Snapshots().stored(entity));
+    }
+
+    // ---- when it works ----
+
+    private static Location middle(Fields self) {
+        if (self instanceof Entity cart) {
+            return cart.getLocation();
+        }
+        return self instanceof HostBlockState block && block.hasPlace() ? block.getLocation().toCenterLocation() : null;
+    }
+
+    /** As the core looks: with a range below 0 anybody in the world will do, with 0 nobody. */
+    public static boolean isActivated(Fields self) {
+        Location middle = middle(self);
+        double range = ((Spawner) self).getRequiredPlayerRange();
+        return middle != null && middle.getWorld().getPlayers().stream().anyMatch(player -> player.getGameMode() != GameMode.SPECTATOR
+                && (range < 0 || player.getLocation().distanceSquared(middle) < range * range));
+    }
+
+    /** At once in the world, and for a copy of a block there as well. */
+    public static void resetTimer(Fields self) {
+        Spawner spawner = (Spawner) self;
+        int least = spawner.getMinSpawnDelay();
+        int delay = least + ThreadLocalRandom.current().nextInt(Math.max(spawner.getMaxSpawnDelay() - least, 1));
+        if (self instanceof HostBlockState copy && BlockStates.inWorld(copy) instanceof Spawner real) {
+            real.setDelay(delay);
+        }
+        spawner.setDelay(delay);
     }
 
     // ---- what it chooses from ----

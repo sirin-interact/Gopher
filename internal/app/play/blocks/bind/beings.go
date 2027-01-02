@@ -301,7 +301,7 @@ func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 
 func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
 	for _, p := range b.Ents.Players() {
-		if between(p.Entity.Body.Pos, at) < distance*distance && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key {
+		if (distance < 0 || between(p.Entity.Body.Pos, at) < distance*distance) && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key {
 			return true
 		}
 	}

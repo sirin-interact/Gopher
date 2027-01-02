@@ -184,6 +184,7 @@ type Beings interface {
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 	// Wearer returns who would get a piece of armor from a dispenser, or nil.
 	Wearer(at Place, way geom.Face, s item.Stack) *entity.Entity
+	// PlayerNear is true for anybody in the level who is no spectator when the distance is below 0.
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// PlayerAround is PlayerNear for players at any height.
 	PlayerAround(l *tick.Level, x, z, distance float64) bool
