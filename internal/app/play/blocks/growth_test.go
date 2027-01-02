@@ -427,6 +427,69 @@ func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
 	}
 }
 
+// stubborn counts what would change, and lets nothing change.
+type stubborn struct {
+	Quiet
+	asked int
+}
+
+func (x *stubborn) Becoming(Place, state, Reason, pos) bool {
+	x.asked++
+	return false
+}
+
+// TestIdleGrassDoesNothing: workers skip grass, mycelium and nylium on rough land just where a random tick can change nothing.
+func TestIdleGrassDoesNothing(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		x := &stubborn{}
+		s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Listener = x })
+		r, low, high := dice(5), s.l.Dim.MinY, s.l.Dim.MinY+s.l.Dim.Height()-1
+		ground := []string{"dirt", "dirt", "dirt", "stone", "grass_block", "mycelium", "crimson_nylium"}
+		cover := []string{"air", "air", "glass", "stone", "water", "water[level=3]", "lava", "snow[layers=1]", "snow[layers=2]", "snow_block", "farmland", "oak_slab[type=bottom]", "oak_slab[type=top]", "oak_slab[type=top,waterlogged=true]"}
+		idle, busy := map[string]int{}, map[string]int{}
+		for round := range 6 {
+			// Two chunks at the border of the loaded ones, from the floor of the world to its ceiling.
+			from := p3(16*size-16, low, 0)
+			for i := range 16 * 32 {
+				x, z := from.X+int32(i&15), from.Z+int32(i>>4)
+				for y := low; y <= high; y++ {
+					list := ground
+					if r.IntN(5) < round {
+						list = cover
+					}
+					s.raw(p3(x, y, z), list[r.IntN(len(list))])
+				}
+			}
+			for _, s.sky.dark = range []uint8{15 - plantLight, 16 - plantLight} {
+				for range 4000 {
+					at := p3(from.X+r.Int32N(16), low+r.Int32N(high-low+1), from.Z+r.Int32N(32))
+					state := s.l.get(at)
+					k := s.l.kind(state)
+					if k.random == nil || k.idle == nil {
+						continue
+					}
+					x.asked = 0
+					for tries := 0; x.asked == 0 && tries < 200; tries++ {
+						k.random(s.l, at, state)
+					}
+					count := busy
+					if k.idle(s.l, at, state) {
+						count = idle
+					}
+					if count[s.name(at)]++; k.idle(s.l, at, state) != (x.asked == 0) {
+						t.Fatalf("round %d, dark %d: %s at %v asks for %d changes", round, s.sky.dark, s.name(at), at, x.asked)
+					}
+				}
+			}
+		}
+		for _, name := range []string{"grass_block", "mycelium", "crimson_nylium"} {
+			if idle[name] < 50 || busy[name] < 50 {
+				t.Errorf("%s: %d idle places and %d others", name, idle[name], busy[name])
+			}
+		}
+	})
+}
+
 // TestFairWeatherChangesNothing lets the weather work where the workers do not look for it.
 func TestFairWeatherChangesNothing(t *testing.T) {
 	for _, noFrost := range []bool{false, true} {
