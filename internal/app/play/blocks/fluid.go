@@ -226,7 +226,7 @@ func (work *flow) route(l *level, p pos, s state, n *nature) route {
 	}
 	down := block.Next(p, geom.Down)
 	under := l.get(down)
-	if l.loaded(down) && l.inside(down) && l.takes(under, n.liquid, geom.Down, false) && l.passes(s, under, geom.Down) {
+	if l.loaded(down) && l.inside(down) && l.takes(under, n.liquid, geom.Down, l.fills(down, under, n)) && l.passes(s, under, geom.Down) {
 		return route{down: true}
 	}
 	if (f.Source || !l.isHole(s, under, n.liquid)) && (f.Falling || int(f.Amount) > n.thins) {
@@ -241,10 +241,20 @@ func (work *flow) route(l *level, p pos, s state, n *nature) route {
 	return route{}
 }
 
+// fills reports whether a fluid that comes from above waterlogs a block. It has to become a source there.
+func (l *level) fills(p pos, s state, n *nature) bool {
+	return l.b.table.Has(s, block.Waterlogged) && l.b.table.Fluid(l.levelAt(p, s, n)).Source
+}
+
 func (l *level) flowFrom(p pos, s state, n *nature, r route) {
 	if r.down {
 		down := block.Next(p, geom.Down)
-		l.flowTo(p, s, down, l.get(down), geom.Down, l.flowing(n.liquid, 8, true), n)
+		under := l.get(down)
+		next := l.levelAt(down, under, n) // a source, when there are two beside
+		if !l.b.table.Fluid(next).Source {
+			next = l.flowing(n.liquid, 8, true)
+		}
+		l.flowTo(p, s, down, under, geom.Down, next, n)
 		// The first flow and its listeners can change every later read.
 		f := l.b.table.Fluid(s)
 		if l.sourcesBeside(p, n.liquid) >= 3 && (f.Falling || int(f.Amount) > n.thins) {
