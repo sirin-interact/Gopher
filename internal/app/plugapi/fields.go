@@ -273,6 +273,8 @@ func (a *API) worldField(name string) worldField {
 	return worldFields[name]
 }
 
+const lootField = "lootValues:" // with the name of a loot table behind it
+
 const barField = "bossBar:" // with the name of the bar behind it
 
 func (a *API) barNames(*tick.Level) any {
@@ -671,6 +673,17 @@ func (o ops) ServerSettings() (ServerSettings, error) {
 }
 
 func (o ops) ServerGet(field string) (any, error) {
+	if table, ok := strings.CutPrefix(field, lootField); ok && o.api.game.Works != nil {
+		values, known := o.api.game.Works.LootValues(key.Key(table))
+		if !known {
+			return nbt.NewCompound(), nil
+		}
+		list := nbt.NewList(nbt.String)
+		for _, name := range values {
+			list.Append(name)
+		}
+		return list, nil
+	}
 	get := serverFields[field].get
 	if get == nil {
 		return nil, fmt.Errorf("%w: the server has no field %q", ErrUnsupported, field)
