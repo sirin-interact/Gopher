@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -82,7 +83,9 @@ func TestSpeedOfGroups(t *testing.T) {
 		t.Skip("GOPHER_PERF or GOPHER_PACK_DIR is not set")
 	}
 	players, _ := strconv.Atoi(os.Getenv("GOPHER_PERF"))
-	players = max(players, 100)
+	if players < 2 {
+		players = 100
+	}
 	pack := packs[len(packs)-1]
 	data, err := versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: codec.Layouts})
 	if err != nil {
@@ -124,7 +127,15 @@ func TestSpeedOfGroups(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	wait(200)
+	for wait(200); ; wait(50) { // until everybody has land below its feet
+		waits := false
+		r.do(func() {
+			waits = slices.ContainsFunc(list, func(m *member) bool { return r.main().level.Blocks.Column(entity.ChunkAt(m.who.body.Body.Pos)) == nil })
+		})
+		if !waits {
+			break
+		}
+	}
 	r.do(func() {
 		level, slime := r.main().level, data.ID("minecraft:entity_type", "minecraft:slime")
 		for i, m := range list {
