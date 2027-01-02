@@ -576,9 +576,9 @@ func TestKilledHelper(t *testing.T) {
 // TestHelperComesWithPlayers starts Minecraft's own code when somebody joins, but only if the last run of the server has needed it for land.
 func TestHelperComesWithPlayers(t *testing.T) {
 	k := endToEnd(t, newest())
-	dir := k.landFolder(t, "")
+	dir := k.landFolder(t, "view-distance=10\n")
 	r := k.startLand(t, dir)
-	alice := r.join(client.Options{Name: "Alice", View: 6})
+	alice := r.join(client.Options{Name: "Alice", View: 10})
 	alice.settles()
 	r.stop()
 	for i, comes := range []bool{true, false} {
@@ -586,7 +586,7 @@ func TestHelperComesWithPlayers(t *testing.T) {
 		if all := javasBelow(r.cmd.Process.Pid); len(all) != 0 {
 			t.Errorf("there are %d helpers before anybody has joined", len(all))
 		}
-		alice := r.join(client.Options{Name: "Alice", View: 6})
+		alice := r.join(client.Options{Name: "Alice", View: 4}) // a stop leaves the land at the edge for later, which she must not need now
 		alice.settles()
 		came := len(javasBelow(r.cmd.Process.Pid)) > 0
 		for end := time.Now().Add(5 * time.Second); !came && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
