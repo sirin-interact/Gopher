@@ -226,7 +226,7 @@ func (l *level) loadOn(p pos, s state, area geom.AABB, everything, all, asks boo
 		return true
 	})
 	for _, e := range on {
-		if asks && !(l.has(e) && l.b.env.Listener.Triggering(e, l.place(p, s))) {
+		if asks && !(l.has(e) && l.mayTread(p, s, e)) {
 			continue
 		}
 		if n++; !all {
@@ -235,6 +235,35 @@ func (l *level) loadOn(p pos, s state, area geom.AABB, everything, all, asks boo
 	}
 	return n
 }
+
+// footing is somebody on a plate, a string or a leaf.
+type footing struct {
+	who entity.ID
+	at  pos
+}
+
+// mayTread asks whether somebody may press a block, but about nobody again in the tick in which a listener has refused.
+func (l *level) mayTread(p pos, s state, e being) bool {
+	if l.refused(p, e) {
+		return false
+	}
+	if l.b.env.Listener.Triggering(e, l.place(p, s)) {
+		return true
+	}
+	if l.b.spurned == nil {
+		l.b.spurned = map[footing]struct{}{}
+	}
+	l.b.spurned[footing{e.ID, p}] = struct{}{}
+	return false
+}
+
+func (l *level) refused(p pos, e being) bool {
+	_, no := l.b.spurned[footing{e.ID, p}]
+	return no
+}
+
+// EndTick lets listeners be asked again about those whom they have refused in this tick.
+func (b *Blocks) EndTick() { clear(b.spurned) }
 
 func (l *level) arrowIn(p pos, s state) bool {
 	hit := false

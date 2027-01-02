@@ -47,6 +47,7 @@ func TestWhatBobbersDoToBlocks(t *testing.T) {
 				g.put(at, name)
 				before, _ := g.world.Get(at)
 				g.blocks.Inside(g.level, bobber)
+				g.blocks.EndTick()
 				if now, _ := g.world.Get(at); (now != before) != (presses && !refused) {
 					t.Errorf("a bobber on %s, refused %t: pressed %t", name, refused, now != before)
 				}

@@ -205,6 +205,7 @@ func (s *scene) run(ticks int) {
 		s.b.runBodies(t)
 		s.b.runBlockEntities(t)
 		s.b.runVibrations(t)
+		s.b.EndTick()
 	}
 }
 

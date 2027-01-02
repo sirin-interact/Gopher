@@ -167,6 +167,7 @@ func (g doorways) Run(*tick.Tick) {
 			g.blocks.Inside(g.entities.Level(p.body.Entity), p.body.Entity)
 		}
 	}
+	g.blocks.EndTick()
 	list := g.leaving
 	g.leaving = nil
 	for _, leave := range list {

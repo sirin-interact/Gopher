@@ -789,7 +789,7 @@ func insideDripleaf(l *level, p pos, s state, e being) {
 	if t.Get(s, block.Tilt) != block.TiltNone || l.powered(p) || !e.Body.OnGround || e.Body.Pos.Y <= float64(p.Y)+11./16 {
 		return
 	}
-	if l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s && l.mayTilt(p, s, block.TiltUnstable, e) {
+	if l.mayTread(p, s, e) && l.get(p) == s && l.mayTilt(p, s, block.TiltUnstable, e) {
 		tiltDripleaf(l, p, s, block.TiltUnstable, registry.None, 10)
 	}
 }
@@ -818,8 +818,8 @@ func updateDripleaf(l *level, p pos, s state, _ registry.ID, _ bool) {
 	}
 }
 
-func insidePlate(l *level, p pos, s state, _ being) {
-	if plateStrength(l, p, s) == 0 {
+func insidePlate(l *level, p pos, s state, e being) {
+	if plateStrength(l, p, s) == 0 && !l.refused(p, e) {
 		l.weigh(p, s)
 	}
 }

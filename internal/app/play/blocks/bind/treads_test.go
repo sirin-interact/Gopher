@@ -102,6 +102,7 @@ func TestPluginsHearOfSteps(t *testing.T) {
 					e.Body.OnGround, x.heard = true, nil
 					for range 3 {
 						c.act(g, at, e)
+						g.blocks.EndTick()
 					}
 					if now, _ := g.world.Get(at); !slices.Equal(x.heard, want) || (now == before) != (x.refuses > 0) {
 						t.Errorf("%s on %s, refused in way %d: plugins hear of %v, want %v, and it is %s", who, c.block, x.refuses, x.heard, want, g.name(at))
@@ -233,6 +234,40 @@ func TestWhomPlatesAskAbout(t *testing.T) {
 			g.ents.Teleport(cows[1], entities.Place{Level: g.level, Pos: geom.Vec3{X: 9.5, Y: 1, Z: 9.5}}, "PLUGIN")
 			if stay(45, cows[0]); pressed() != c.stays {
 				t.Errorf("%s: pressed %t by one that was refused, after another one has left", c.block, pressed())
+			}
+		}
+	})
+}
+
+// Whoever is refused is asked about once in a tick, no matter how often it moves and how many others stand there.
+func TestNobodyIsRefusedTwiceInATick(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, block := range []string{"oak_pressure_plate", "light_weighted_pressure_plate", "tripwire[attached=true]", "big_dripleaf"} {
+			if name, _, _ := strings.Cut(block, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			g, x := newGame(t, d), &footsteps{refuses: cancels}
+			x.listen(t, g)
+			at, spot := geom.BlockPos{X: 1, Y: 1, Z: 2}, geom.Vec3{X: 1.5, Y: 1, Z: 2.5}
+			if g.put(at, block); block == "big_dripleaf" {
+				spot.Y += 15. / 16
+			}
+			all := []*entity.Entity{g.join(spot).Entity}
+			for range 3 {
+				all = append(all, g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), spot, "COMMAND"))
+			}
+			for tick := range 3 {
+				x.heard = nil
+				for range 2 {
+					for _, e := range all {
+						e.Body.OnGround = true
+						g.blocks.Inside(g.level, e)
+					}
+				}
+				if slices.Sort(x.heard); !slices.Equal(x.heard, []string{"entity", "entity", "entity", "player"}) {
+					t.Errorf("%s in tick %d: plugins hear of %v", block, tick, x.heard)
+				}
+				g.tick()
 			}
 		}
 	})

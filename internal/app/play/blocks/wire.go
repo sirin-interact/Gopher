@@ -370,7 +370,7 @@ func insideString(l *level, p pos, s state, e being) {
 	if t.Is(s, block.Powered) || !entity.Overlap(block.Placed(l.stringArea(p, s), p), e.Body.Box()) || !l.b.env.Beings.Describe(e).Weighs {
 		return
 	}
-	if !t.Is(s, block.Attached) || l.b.env.Listener.Triggering(e, l.place(p, s)) {
+	if !t.Is(s, block.Attached) || l.mayTread(p, s, e) {
 		l.pluckString(p)
 	}
 }
@@ -404,7 +404,7 @@ func (l *level) pluck(p pos, e being, from, to geom.Vec3) {
 		return
 	}
 	at := l.place(p, s)
-	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && (!l.b.table.Is(s, block.Attached) || hears.Triggering(e, at)) {
+	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && (!l.b.table.Is(s, block.Attached) || l.mayTread(p, s, e)) {
 		l.pluckString(p)
 	}
 }

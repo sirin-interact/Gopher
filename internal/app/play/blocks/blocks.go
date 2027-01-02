@@ -390,7 +390,8 @@ type Blocks struct {
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
 	survey   survey
-	hot      Frequent // events somebody waits for
+	hot      Frequent             // events somebody waits for
+	spurned  map[footing]struct{} // whom listeners have refused in this tick
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
