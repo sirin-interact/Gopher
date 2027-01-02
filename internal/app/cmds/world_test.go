@@ -281,6 +281,11 @@ func (g *game) SetMode(p Player, mode uint8) bool {
 	return true
 }
 
+func (g *game) Look(e *entity.Entity, to geom.Rot) {
+	g.note("look %d %v %v", e.ID, to.Yaw, to.Pitch)
+	e.Body.Rot = to
+}
+
 func (g *game) Teleport(e *entity.Entity, to Place) *entity.Entity {
 	if g.refuse {
 		return nil

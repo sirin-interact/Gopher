@@ -358,6 +358,30 @@ func TestPlayersCarryOthersWhenTheOwnerWantsIt(t *testing.T) {
 	same(t, "answer", alice.said(), "commands.ride.mount.success(entity.minecraft.cow, Alice)")
 }
 
+// Only players are put where they are, as somebody has to tell them.
+func TestRotatedBeingsStay(t *testing.T) {
+	g, c := stageGame()
+	alice, cow := g.join("Alice", 0, 0, 0, 4), g.spawn(0, 0, 5, 0, 0)
+	src := PlayerSource(alice, g.levels[0])
+	for line, did := range map[string]string{
+		"rotate @e[type=cow,limit=1] 90 10": "look %d 90 10", "rotate @e[type=cow,limit=1] facing 5.0 0 5.0": "look %d 0 0", "data merge entity @e[type=cow,limit=1] {Rotation:[30f,20f]}": "look %d 30 20",
+		"data merge entity @e[type=cow,limit=1] {Rotation:[30f,20f],Pos:[6d,0d,0d]}": "teleport %d relative 0", "tp @e[type=cow,limit=1] 5 0 0 90 10": "teleport %d relative 0",
+	} {
+		cow.Body.Pos, cow.Body.Rot, g.done = geom.Vec3{X: 5}, geom.Rot{}, nil
+		c.Run(src, line)
+		g.did(t, fmt.Sprintf(did, cow.ID))
+	}
+	c.Run(src, "rotate Alice 90 10")
+	g.did(t, fmt.Sprintf("teleport %d relative 231", alice.body.ID))
+
+	g.data.Entities[cow.Type].Classes = []string{"HangingEntity"} // its data says where it looks
+	g.done = nil
+	c.Run(src, "data merge entity @e[type=cow,limit=1] {Rotation:[40f,20f]}")
+	g.did(t)
+	c.Run(src, "rotate @e[type=cow,limit=1] 50 10")
+	g.did(t, fmt.Sprintf("look %d 50 10", cow.ID))
+}
+
 func TestBeings(t *testing.T) {
 	g, c := stageGame()
 	alice, cow := g.join("Alice", 0, 0, 0, 4), g.spawn(0, 0, 5, 0, 0)

@@ -22,6 +22,9 @@ type Boat struct {
 	storm  storm
 	sunken int32 // ticks since it is under water
 	alight bool  // it looks as if it burns
+
+	shifted bool        // somebody has put or turned it, of which plugins have not heard yet
+	left    entity.Body // before that
 }
 
 // storm is what a bubble column does to a boat: it rocks for some time, and then sinks or flies up.
@@ -99,6 +102,13 @@ func (x *Boat) seat(e *entity.Entity, place int, _ bool) geom.Vec3 {
 		at.Z = float64(float32(-0.6))
 	}
 	return at
+}
+
+// shifts remembers how a boat was before somebody else puts or turns it. Plugins hear of that as of its own moves.
+func (s *Entities) shifts(e *entity.Entity) {
+	if x, ok := e.Logic.(*Boat); ok && !x.shifted && s.env.Listener.Rolls() {
+		x.shifted, x.left = true, e.Body
+	}
 }
 
 func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
@@ -381,7 +391,7 @@ const (
 func (t *thought) facesAhead() {
 	v := t.w.room.ents.ByID(t.e.Vehicle)
 	x, ok := entityLogic[*Boat](v)
-	if !ok || t.w.s.data.Tagged(entityTypes, boatTurns, t.e.Type) {
+	if !ok || t.m.kind.lifeless || t.w.s.data.Tagged(entityTypes, boatTurns, t.e.Type) {
 		return
 	}
 	b, bow, across, neck := t.b, v.Body.Rot.Yaw, float32(0), t.m.kind.firm
@@ -391,17 +401,21 @@ func (t *thought) facesAhead() {
 	if t.w.s.Types.Info(t.e.Type).Is("Animal") && len(v.Riders) >= x.seats() {
 		across = 90 - 180*float32(t.e.ID&1)
 	}
-	near := func(yaw, to, most float32) float32 { return between180(to + min(max(between180(yaw-to), -most), most)) }
 	if t.w.s.data.Version.Data >= version263 {
 		if t.walking() {
 			b.HeadYaw, neck = b.Rot.Yaw, boatNeck
 		}
 		b.Rot.Yaw = between180(bow + across)
-		b.HeadYaw = near(b.HeadYaw, b.Rot.Yaw, cmp.Or(neck, mostHeadTurn))
+		b.HeadYaw = nearYaw(b.HeadYaw, b.Rot.Yaw, cmp.Or(neck, mostHeadTurn))
 		return
 	}
-	b.Rot.Yaw = near(b.Rot.Yaw, bow, boatTurn)
+	b.Rot.Yaw = nearYaw(b.Rot.Yaw, bow, boatTurn)
 	if b.HeadYaw = between180(b.Rot.Yaw + across); neck > 0 {
-		b.HeadYaw = near(b.HeadYaw, bow, neck)
+		b.HeadYaw = nearYaw(b.HeadYaw, bow, neck)
 	}
+}
+
+// nearYaw returns the yaw that is at most so many degrees from another one.
+func nearYaw(yaw, to, most float32) float32 {
+	return between180(to + min(max(between180(yaw-to), -most), most))
 }

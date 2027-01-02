@@ -620,6 +620,10 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	}
 	s.unseat(s.roomOf(rider), rider) // from where a listener may have put it
 	s.mount(rider, vehicle)
+	if m, ok := vehicle.Logic.(*Mob); ok && isSteed(m) && !isPlayer(rider) {
+		edit(rider, func(b *entity.Body) { b.Rot, b.HeadYaw = vehicle.Body.Rot, vehicle.Body.Rot.Yaw })
+		faces(rider)
+	}
 	s.sit(s.roomOf(vehicle), vehicle)
 	s.noise(rider, noise.Mount)
 	return true
@@ -1048,7 +1052,26 @@ func (s *Entities) tickRiders(*tick.Tick) {
 	}
 }
 
+// turnRiders turns those along who do not look where they want to, also those who ride on riders.
+func (s *Entities) turnRiders(r *room, v *entity.Entity, by float32) {
+	if by == 0 {
+		return
+	}
+	for _, id := range v.Riders {
+		o := r.ents.ByID(id)
+		if o == nil || o.Vehicle != v.ID {
+			continue
+		}
+		s.turnRiders(r, o, by)
+		if m, ok := o.Logic.(*Mob); !isPlayer(o) && (!ok || m.Still) {
+			edit(o, func(b *entity.Body) { b.Rot.Yaw, b.HeadYaw = between180(b.Rot.Yaw+by), between180(b.HeadYaw+by) })
+			faces(o)
+		}
+	}
+}
+
 func (s *Entities) sit(r *room, v *entity.Entity) {
+	_, sails := v.Logic.(*Boat)
 	for i, id := range v.Riders {
 		o := r.ents.ByID(id)
 		if o == nil || o.Vehicle != v.ID {
@@ -1056,10 +1079,14 @@ func (s *Entities) sit(r *room, v *entity.Entity) {
 		}
 		at := s.seatOf(v, o, i)
 		turn := v.Body.Rot.Yaw - v.Next.Rot.Yaw
+		_, looks := o.Logic.(*Mob) // at the bow by itself
 		edit(o, func(b *entity.Body) {
 			b.Pos, b.Vel, b.OnGround = at, geom.Vec3{}, false
 			if !isPlayer(o) && turn != 0 {
 				b.Rot.Yaw = between180(b.Rot.Yaw + turn)
+			}
+			if sails && !looks && !isPlayer(o) {
+				b.Rot.Yaw = nearYaw(b.Rot.Yaw, v.Body.Rot.Yaw, boatTurn)
 			}
 		})
 		if l := LivingOf(o); l != nil {
@@ -1287,7 +1314,11 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 				s.env.Listener.Ticked(e)
 			}
 			if ok && all && alive(e) {
-				s.tellWay(e, v.hull().was)
+				from := v.hull().was
+				if x, ok := v.(*Boat); ok && x.shifted {
+					x.shifted, from = false, x.left
+				}
+				s.tellWay(e, from)
 			}
 			if ok && bumps && alive(e) {
 				s.tellBumps(r.Level, e, v.hull())

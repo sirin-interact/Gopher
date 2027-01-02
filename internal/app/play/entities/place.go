@@ -261,8 +261,11 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if s.Level(e) == to.Level {
 		r := s.roomOf(e)
 		s.unseat(r, e)
+		was := e.Body.Rot.Yaw
+		s.shifts(e)
 		s.setPlace(e, to.Pos, to.Rot)
 		r.ents.Moved(e)
+		s.turnRiders(r, e, e.Body.Rot.Yaw-was)
 		s.sit(r, e)
 		return e
 	}
@@ -345,9 +348,6 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 // bringsAlong tells of those who ride on something that goes to another place. When that is in another level it returns them, and they have got off.
 func (s *Entities) bringsAlong(e *entity.Entity, to Place, cause string) (off []*entity.Entity) {
 	if s.Level(e) == to.Level {
-		if to.Pos == e.Body.Pos {
-			return nil
-		}
 		there := *e
 		there.Body.Pos, there.Body.Rot = to.Pos, to.Rot
 		for _, x := range s.Party(e) {
@@ -532,6 +532,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 
 // Look turns an entity.
 func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
+	s.shifts(e)
 	r = turned(r)
 	edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
 	faces(e)

@@ -537,6 +537,36 @@ func TestTeleportKeeps(t *testing.T) {
 	})
 }
 
+// TestTurnsAreNoTeleports: nobody hears of Entity.setRotation, and the riders look on as before.
+func TestTurnsAreNoTeleports(t *testing.T) {
+	r := newRig(t)
+	sent := 0
+	r.host.On(event.KindEntityPortal, func(event.Event) { sent++ })
+	r.do(func() {
+		core := r.api.Core()
+		cart, rider := r.spawnCow(r.here(3, 1, 3)), r.spawnCow(r.here(3, 1, 3))
+		_, _ = core.EntityRide(cart, rider, true)
+		_ = core.EntitySetFlags(rider, 1<<FlagNoAi, 1<<FlagNoAi)
+		turn := func(id int32, yaw float32) {
+			t.Helper()
+			to, _ := core.EntityLoc(id)
+			to.Yaw, to.Pitch = yaw, 10
+			ok, err := core.EntityTeleport(id, to, "PLUGIN", justTurns)
+			if at, _ := core.EntityLoc(id); !ok || err != nil || at != to {
+				t.Errorf("it is at %+v, want %+v: %v, %v", at, to, ok, err)
+			}
+		}
+		turn(rider, 20)
+		turn(cart, 90)
+		if at, _ := core.EntityLoc(rider); at.Yaw != 20 {
+			t.Errorf("the rider looks to %v", at.Yaw)
+		}
+		if list, _ := core.EntityRiders(cart); !slices.Equal(list, []int32{rider}) || sent != 0 {
+			t.Errorf("riders %v, %d teleports", list, sent)
+		}
+	})
+}
+
 func TestTeleportClosesTheWindow(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
