@@ -3,7 +3,9 @@ package chunks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -231,6 +233,47 @@ func TestTheEndNeedsNoWorkersAndFewWrites(t *testing.T) {
 	if n := f.dirty(); n > 0 {
 		t.Errorf("%d chunks are not saved", n)
 	}
+}
+
+// narrow has room for few images at once, and cannot do anything with one of them.
+type narrow struct {
+	*disk
+	broken *geom.ChunkPos
+}
+
+func (n *narrow) Save(ctx context.Context, images []*world.Image) error {
+	if n.broken != nil && slices.ContainsFunc(images, func(im *world.Image) bool { return im.Pos == *n.broken }) {
+		panic("broken image")
+	}
+	if len(images) > imagesPerJob {
+		return errors.New("disk full")
+	}
+	return n.disk.Save(ctx, images)
+}
+
+func TestTheEndTriesFewAtATimeWhenManyDoNotFit(t *testing.T) {
+	store := &narrow{}
+	f := open(t, func(f *fixture) { store.disk, f.store = f.disk, store })
+	f.Ticket(f.level(0), at(16, 16), 10, 0)
+	f.until("loaded", func() bool { return f.allIn(at(16, 16), 10) })
+	f.until("unlisted", func() bool { return f.writes.bytes.Load() == 0 })
+	must(t, f.save())
+	if n := f.dirty(); n > 0 {
+		t.Errorf("%d chunks are not saved", n)
+	}
+	for _, c := range f.levels[0].loaded {
+		c.column.Dirty = true
+	}
+	store.broken = &geom.ChunkPos{X: 16, Z: 16}
+	if err := f.save(); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d chunks are not saved", imagesPerJob)) || !strings.Contains(err.Error(), "broken image") {
+		t.Errorf("error %v", err)
+	}
+	f.collect()
+	if n := f.dirty(); n != imagesPerJob {
+		t.Errorf("%d chunks are not saved, want %d", n, imagesPerJob)
+	}
+	store.broken = nil
+	must(t, f.save())
 }
 
 func TestDiskFailure(t *testing.T) {

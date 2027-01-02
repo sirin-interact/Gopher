@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -34,6 +35,8 @@ const (
 	batch = 128
 	// fewChunks are compressed one after the other. More only come together when nothing matters but the disk, and then on all processors.
 	fewChunks = 8
+	// scarce is more than all lots that are written at the same time can take, so that there is room for other files.
+	scarce = 256 << 20 // bytes
 )
 
 type Options struct {
@@ -68,6 +71,7 @@ type Store struct {
 	upgrader port.Upgrader
 	log      log.Logger
 	files    files
+	free     func(dir string) (int64, error)
 	pending  pending
 	aside    aside
 	ruins    ruins
@@ -100,6 +104,7 @@ func newStore(o Options, d disk) (*Store, error) {
 		upgrader: o.Upgrader,
 		log:      o.Log,
 		files:    files{disk: d, durable: o.Durable, limit: mostOpen, open: map[regionKey]*openFile{}},
+		free:     filesys.Free,
 		pending:  pending{chunks: map[chunkKey]*waiting{}},
 		aside:    aside{dir: o.Aside, worldID: o.WorldID, orders: map[key.Key]*orders{}, full: map[area]hoard{}},
 		copied:   map[string]bool{},
@@ -433,7 +438,7 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 				continue
 			}
 		}
-		for part := range slices.Chunk(group, batch) {
+		for part := range slices.Chunk(group, s.together(k.dir, len(group))) {
 			if err := ctx.Err(); err != nil {
 				return errors.Join(append(errs, err)...)
 			}
@@ -443,6 +448,17 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// together returns how many of n chunks go to a region file at once. What they replace needs its room until they are there, so they come in
+// small lots when the disk is almost full.
+func (s *Store) together(dir string, n int) int {
+	if n > fewChunks {
+		if free, err := s.free(dir); err == nil && free < scarce {
+			return fewChunks
+		}
+	}
+	return batch
 }
 
 type packed struct {

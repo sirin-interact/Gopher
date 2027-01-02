@@ -294,13 +294,37 @@ func (w *writer) work(ctx context.Context, _ func()) {
 	if f == nil {
 		return
 	}
-	err := errAborted // stands when the store panics
-	defer func() { w.finish(f, err) }()
-	images := make([]*world.Image, len(f.writing))
-	for i, n := range f.writing {
+	for _, n := range f.writing {
+		n.err = errAborted // stands when the store panics
+	}
+	defer func() { w.finish(f) }()
+	if len(f.writing) <= imagesPerJob {
+		_ = w.save(ctx, f.writing)
+		return
+	}
+	if work.Protected(func() error { return w.save(ctx, f.writing) }) == nil {
+		return
+	}
+	// A few may fit on a full disk where many do not, and what they replace makes room for others.
+	for some := range slices.Chunk(f.writing, imagesPerJob) {
+		if err := work.Protected(func() error { return w.save(ctx, some) }); err != nil {
+			for _, n := range some {
+				n.err = err
+			}
+		}
+	}
+}
+
+func (w *writer) save(ctx context.Context, some []*write) error {
+	images := make([]*world.Image, len(some))
+	for i, n := range some {
 		images[i] = n.image
 	}
-	err = w.store.Save(ctx, images)
+	err := w.store.Save(ctx, images)
+	for _, n := range some {
+		n.err = err
+	}
+	return err
 }
 
 // take returns nil when nothing is left for this job.
@@ -323,7 +347,7 @@ func (w *writer) take() *file {
 	return f
 }
 
-func (w *writer) finish(f *file, err error) {
+func (w *writer) finish(f *file) {
 	w.mu.Lock()
 	written := f.writing
 	f.writing = nil
@@ -337,7 +361,7 @@ func (w *writer) finish(f *file, err error) {
 	}
 	size := int64(0)
 	for _, n := range written {
-		n.over, n.err = true, err
+		n.over = true
 		if n.done != nil {
 			close(n.done)
 		}
@@ -351,7 +375,7 @@ func (w *writer) finish(f *file, err error) {
 	w.mu.Unlock()
 	for _, n := range written {
 		for _, f := range n.flushes {
-			f.finish(err)
+			f.finish(n.err)
 		}
 	}
 }
