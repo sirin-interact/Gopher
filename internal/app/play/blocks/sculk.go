@@ -17,6 +17,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
+// savedEar is how far a plugin lets a sensor hear. Files of the game have no place for it.
+const savedEar = "Gopher.ListenerRange"
+
 const (
 	sensorReach     = 8 // blocks
 	calibratedReach = 16
@@ -41,7 +44,8 @@ type vibration struct {
 
 // sculk is the data of sensors and shriekers.
 type sculk struct {
-	ear       bool // shriekers hear something else
+	ear       bool  // shriekers hear something else
+	reach     int32 // blocks, 0 for the usual ones
 	frequency int32
 	warning   int32
 
@@ -66,7 +70,8 @@ func newShrieker(*level, pos, state) entityData { return &sculk{} }
 
 func readSensor(_ *Blocks, c *nbt.Compound) entityData {
 	n, _ := c.Int32("last_vibration_frequency")
-	return &sculk{ear: true, frequency: n}
+	reach, _ := c.Int32(savedEar)
+	return &sculk{ear: true, frequency: n, reach: max(reach, 0)}
 }
 
 func readShrieker(_ *Blocks, c *nbt.Compound) entityData {
@@ -87,11 +92,31 @@ func (l *level) hearsAt(e *world.BlockEntity, k *kind) {
 	if k.hears > 0 {
 		at := e.Pos.Chunk()
 		l.audience.old = l.audience.old || len(l.ears[at]) == 0
-		l.ears[at] = append(l.ears[at], &ear{at: e.Pos, reach: float64(k.hears), entity: e})
+		x := &ear{at: e.Pos, reach: float64(k.hears), entity: e}
+		if d, ok := e.Data.(*sculk); ok {
+			x.stretch(d, k)
+		}
+		l.ears[at] = append(l.ears[at], x)
 		if d, ok := e.Data.(*catalyst); ok {
 			l.seethe(e.Pos, e, d)
 		}
 	}
+}
+
+func (x *ear) stretch(d *sculk, k *kind) {
+	if x.reach = float64(k.hears); d.reach > 0 {
+		x.reach = float64(d.reach)
+	}
+}
+
+// earAt returns what listens at a place, or nil.
+func (l *level) earAt(p pos) *ear {
+	for _, x := range l.ears[p.Chunk()] {
+		if x.at == p && l.listens(x) {
+			return x
+		}
+	}
+	return nil
 }
 
 // noises answers whether anybody wants to hear of a level at all.
@@ -413,13 +438,13 @@ func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
 	}
 	d, ok := l.dataAt(p).(*sculk)
 	v := vibration{what: what, frequency: l.b.data.GameEvents[what].Frequency, at: at, tick: l.world.Time, by: e.ID}
-	i := slices.IndexFunc(l.ears[p.Chunk()], func(x *ear) bool { return x.at == p && l.listens(x) })
-	if !ok || d.comes != nil || i < 0 || !l.wants(p, s, v.frequency) {
+	x := l.earAt(p)
+	if !ok || d.comes != nil || x == nil || !l.wants(p, s, v.frequency) {
 		return
 	}
 	if v.measure(p); v.beats(d.heard) {
 		v.whole = 0
-		l.arouse(l.ears[p.Chunk()][i], d, v)
+		l.arouse(x, d, v)
 	}
 }
 

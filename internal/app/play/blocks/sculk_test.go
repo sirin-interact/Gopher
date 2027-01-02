@@ -347,6 +347,88 @@ func TestCalibratedSensorsChoose(t *testing.T) {
 	})
 }
 
+func TestSculkTakesOrders(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		shrieker, source := p3(0, 1, 0), p3(6, 1, 0)
+		s.put(shrieker, "sculk_shrieker[can_summon=true]")
+		s.put(source, "sculk_catalyst")
+		orders := func(at pos, what string, v *nbt.Compound) {
+			t.Helper()
+			if _, ok := s.b.Order(s.l.Level, at, what, v); !ok {
+				t.Errorf("%s knows nothing of %q", s.text(at), what)
+			}
+		}
+		player := s.crowd.add("player", geom.Vec3{X: 20.5, Y: 1, Z: 3.5})
+		orders(shrieker, "shriek", nbt.NewCompound().Put("by", int32(-1)))
+		if s.is(shrieker, block.Shrieking) {
+			t.Error("it shrieks for nobody")
+		}
+		orders(shrieker, "shriek", nbt.NewCompound().Put("by", int32(player.ID)))
+		if !s.is(shrieker, block.Shrieking) || s.crowd.warned != 1 {
+			t.Errorf("it is %s after %d warnings", s.text(shrieker), s.crowd.warned)
+		}
+		orders(source, "bloom", nbt.NewCompound().Put("at", []int32{9, 1, 2}).Put("charge", int32(2500)))
+		charges := s.l.dataAt(source).(*catalyst).charges
+		if at := p3(9, 1, 2); !s.is(source, block.Bloom) || !slices.EqualFunc(charges, []int32{1000, 1000, 500}, func(c charge, n int32) bool { return c.at == at && c.points == n }) {
+			t.Errorf("%s with %+v", s.text(source), charges)
+		}
+		for _, what := range []string{"shriek", "bloom"} {
+			if _, ok := s.b.Order(s.l.Level, p3(0, 0, 0), what, nbt.NewCompound()); ok {
+				t.Errorf("the ground knows %q", what)
+			}
+		}
+	})
+}
+
+// A sensor hears as far as a plugin has written into it, and as usual once that is gone.
+func TestSensorsHearAsFarAsTheyAreTold(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s, at := sculkScene(t, d), p3(0, 1, 0)
+		s.put(at, "sculk_sensor")
+		hears := func(what string, far int32, want int) {
+			t.Helper()
+			s.hears(noise.BlockOpen, p3(far, 1, 0), nil, "")
+			power := 0
+			for range 20 {
+				if s.run(1); s.power(at) > 0 {
+					power = s.power(at)
+					break
+				}
+			}
+			if power != want {
+				t.Errorf("%s: the power is %d from %d blocks away, want %d", what, power, far, want)
+			}
+			s.run(50)
+		}
+		write := func(reach int32) {
+			data := s.b.Saved(s.l.Level, at)
+			if data.Delete(savedEar); reach != 0 {
+				data.Put(savedEar, reach)
+			}
+			s.b.SetEntityData(s.l.Level, at, data)
+		}
+		hears("usual", 8, 1)
+		hears("usual", 9, 0)
+		write(12)
+		hears("twelve", 12, 1)
+		hears("twelve", 13, 0)
+		hears("twelve", 6, 8) // 15 - 15/12*6
+		saved := s.b.Saved(s.l.Level, at)
+		if n, _ := saved.Int32(savedEar); n != 12 {
+			t.Errorf("saved as %s", nbt.Format(saved))
+		}
+		e := s.l.entity(at)
+		e.Data, s.l.ears = readSensor(s.b, saved), map[geom.ChunkPos][]*ear{}
+		s.l.hearsAt(e, s.l.kind(s.l.get(at)))
+		hears("loaded again", 12, 1)
+		write(3)
+		hears("three", 4, 0)
+		write(0)
+		hears("usual again", 8, 1)
+	})
+}
+
 // Measured: a sensor under the feet hears those who sneak as well, but a calibrated one only when it is set to steps.
 func TestSensorsFeelFeet(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
