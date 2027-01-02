@@ -170,7 +170,7 @@ func (t *thought) cradle(x *Villager) (at geom.BlockPos, found, sure bool) {
 // cradles reports whether a child can have a bed: nobody lies in it, and there is room to jump on it.
 func (s *Entities) cradles(r *room, at geom.BlockPos) bool {
 	state, taken, ok := s.pillow(r, at)
-	if _, told := s.data.TagsOf(blocks)[sleepsOn]; !ok || taken || told && !s.data.Tagged(blocks, sleepsOn, s.data.States[state].Block) {
+	if !ok || taken || s.data.Knows(blocks, sleepsOn) && !s.data.Tagged(blocks, sleepsOn, s.data.States[state].Block) {
 		return false
 	}
 	for up := int32(1); up <= 2; up++ {

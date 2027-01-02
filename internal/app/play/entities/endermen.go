@@ -21,7 +21,7 @@ const (
 func altersEnderman(s *Entities, k *species) {
 	k.hunts = append(k.hunts, hunts(3, "Endermite", nil))
 	k.recoils, k.sound, k.unmoved = endermanEscapes, endermanSounds, true
-	stubborn := len(s.data.TagsOf(blocks)[endermanShuns]) == 0
+	stubborn := !s.data.Knows(blocks, endermanShuns)
 	if stubborn {
 		k.dodges = endermanInVehicle
 	}

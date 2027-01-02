@@ -21,14 +21,6 @@ func (b *Blocks) learnForms() {
 	b.breath, b.storm = b.data.ID("minecraft:particle_type", "minecraft:gust_emitter_small"), b.data.ID("minecraft:particle_type", "minecraft:gust_emitter_large")
 	b.small, b.large = b.data.ID("minecraft:particle_type", "minecraft:explosion"), b.data.ID("minecraft:particle_type", "minecraft:explosion_emitter")
 	b.tips = b.table.Class("KelpBlock", "CaveVinesBlock", "TwistingVinesBlock", "WeepingVinesBlock")
-	for _, name := range [...]key.Key{"minecraft:convertable_to_mud", "minecraft:convertible_to_mud"} { // the second one since 26.3
-		if set, ok := b.table.Tag(name); ok {
-			b.soaks = set
-		}
-	}
-	if b.soaks == nil {
-		b.soaks = b.table.NewSet()
-	}
 	b.webs = b.table.Class("WebBlock")
 	b.enders = b.table.Class("EnderChestBlock")
 	b.unsung = b.table.Class("FlowerPotBlock", "CampfireBlock", "JukeboxBlock", "RespawnAnchorBlock")

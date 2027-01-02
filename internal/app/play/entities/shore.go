@@ -41,8 +41,8 @@ func shore() batch {
 func (x *shoreline) find(s *Entities) {
 	kinds := s.data.TagsOf(entityTypes)
 	x.hostile, x.prey, x.snacks = kinds["minecraft:axolotl_always_hostiles"], kinds["minecraft:axolotl_hunt_targets"], kinds["minecraft:frog_food"]
-	var tagged bool
-	if x.quench, tagged = s.data.TagsOf(potions)["minecraft:rehydrates_axolotls"]; !tagged {
+	const quenches = "minecraft:rehydrates_axolotls"
+	if x.quench = s.data.TagsOf(potions)[quenches]; !s.data.Knows(potions, quenches) {
 		x.quench = []registry.ID{s.data.ID(potions, "minecraft:water")}
 	}
 	x.seats = make([]bool, len(s.data.States))
