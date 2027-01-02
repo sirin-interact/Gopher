@@ -10,11 +10,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
-// Causes of teleports through portals, in the words of the plugin API.
+// Causes of teleports that begin here, in the words of the plugin API.
 const (
 	ThroughNether  = "NETHER_PORTAL"
 	ThroughEnd     = "END_PORTAL"
 	ThroughGateway = "END_GATEWAY"
+	OffVehicle     = "DISMOUNT"
+	OutOfBed       = "EXIT_BED"
 )
 
 // Place is a spot in a level.
@@ -238,7 +240,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		l.Fallen = 0
 	}
 	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Pos != e.Body.Pos || to.Level != s.Level(e)) { // a client may be sent back into its bed
-		s.WakeUp(p)
+		s.getsUp(p, upElsewhere)
 		p.put = false
 	}
 	if p, ok := e.Logic.(*Player); ok {
@@ -299,7 +301,8 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	return e
 }
 
-// Teleport is Move after asking plugins. It returns nil when they refuse or e is gone.
+// Teleport is Move after asking plugins. It returns nil when they refuse or e is gone. Riders come along, but into another level not through
+// portals, where they follow on their own.
 func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.Entity {
 	if p, ok := e.Logic.(*Player); ok && alive(e) && s.env.Travel != nil && s.byBody[e.ID] == p {
 		if !s.env.Travel(p, to, cause) || !alive(e) {
@@ -310,13 +313,80 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if !alive(e) || s.leaves(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
 		return nil
 	}
+	if !s.Departs(e) {
+		return e
+	}
+	was := e
+	riders := s.bringsAlong(e, to, cause)
+	if !alive(e) {
+		return nil
+	}
 	if e = s.Move(e, to); !alive(e) || s.Level(e) != to.Level {
 		return nil
+	}
+	for _, rider := range riders {
+		if alive(rider) && rider.Vehicle == 0 {
+			if came := s.Teleport(rider, s.Along(rider, was, e), cause); alive(came) {
+				s.Board(came, e)
+			}
+		}
 	}
 	if x, ok := e.Logic.(interface{ Travels() }); ok && !to.Nudge {
 		x.Travels()
 	}
 	return e
+}
+
+// bringsAlong tells of those who ride on something that goes to another place. When that is in another level it returns them, and they have got off.
+func (s *Entities) bringsAlong(e *entity.Entity, to Place, cause string) (off []*entity.Entity) {
+	if s.Level(e) == to.Level {
+		if to.Pos == e.Body.Pos {
+			return nil
+		}
+		there := *e
+		there.Body.Pos, there.Body.Rot = to.Pos, to.Rot
+		for _, x := range s.Party(e) {
+			at := s.along(x.Entity, e, &there, to.Level)
+			s.env.Listener.Teleporting(x.Entity, &at, cause) // it stays on its seat whatever they say
+		}
+		return nil
+	}
+	if cause == ThroughNether || cause == ThroughEnd || cause == ThroughGateway {
+		return nil
+	}
+	for _, id := range e.Riders {
+		if rider := s.roomOf(e).ents.ByID(id); rider != nil && rider.Vehicle == e.ID {
+			s.Dismount(rider)
+			off = append(off, rider)
+		}
+	}
+	return off
+}
+
+// Along is the place beside on for somebody who was beside was, or sat there, before that became on.
+func (s *Entities) Along(e, was, on *entity.Entity) Place { return s.along(e, was, on, s.Level(on)) }
+
+func (s *Entities) along(e, was, on *entity.Entity, l *tick.Level) Place {
+	a, b, c := &e.Body, &was.Body, &on.Body
+	return Place{Level: l, Pos: plus(c.Pos, a.Pos.Minus(b.Pos)), Rot: turned(geom.Rot{Yaw: c.Rot.Yaw + a.Rot.Yaw - b.Rot.Yaw, Pitch: c.Rot.Pitch + a.Rot.Pitch - b.Rot.Pitch})}
+}
+
+// setsDown puts a player beside what it got off or out of. Listeners may choose another place in the same level, whatever level they name.
+// When they object it goes back to where it was, also if they have teleported it meanwhile.
+func (s *Entities) setsDown(p *Player, at geom.Vec3, rot geom.Rot, cause string) {
+	e, here, was, slept := p.Entity, s.Level(p.Entity), p.Body, p.sleeps
+	to := Place{Level: here, Pos: at, Rot: rot}
+	goal := to
+	lets := s.env.Listener.Teleporting(e, &to, cause)
+	if !alive(e) || s.Level(e) != here || e.Vehicle != 0 || p.sleeps && !slept {
+		return
+	}
+	if !lets {
+		to.Pos, to.Rot = was.Pos, was.Rot
+	}
+	edit(e, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = bounded(to.Pos), geom.Vec3{}, turned(to.Rot) })
+	s.roomOf(e).ents.Moved(e)
+	p.put, p.eyesFree = true, lets && to == goal && cause == OffVehicle
 }
 
 const quickest = 50 // blocks per tick in one direction

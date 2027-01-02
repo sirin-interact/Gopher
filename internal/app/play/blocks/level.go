@@ -33,7 +33,11 @@ type level struct {
 	way       face         // in which the power flows that the wire at work gets
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
-	balked    []pos // pistons that a listener has stopped in this tick
+	balked    []pos                   // pistons that a listener has stopped in this tick
+	mover     *movingData             // the block on its way that pushes somebody now
+	haul      face                    // where to
+	hauled    map[entity.ID]geom.Vec3 // how far pistons have pushed somebody in the tick hauledAt
+	hauledAt  int64
 	bodies    []*entity.Entity
 	tickers   []*ticker
 	turns     turns

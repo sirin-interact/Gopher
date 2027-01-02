@@ -2112,19 +2112,13 @@ func TestLlamasOnLeadsStayAngry(t *testing.T) {
 func TestWhatScaresLlamas(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 20.5)
-		for kind, c := range map[string]struct {
-			blows bool
-			pace  float64
-		}{"llama": {false, 1.2}, "trader_llama": {true, 2}} {
-			for cause, want := range map[key.Key]bool{mobAttack: c.blows, "minecraft:cactus": true} {
+		for kind, pace := range map[string]float64{"llama": 1.2, "trader_llama": 2} {
+			for _, cause := range []key.Key{mobAttack, "minecraft:cactus"} {
 				e, m := b.put(kind, 0.5, 64, 0.5)
 				b.pass(3)
 				b.Hurt(e, b.Damage(cause), 1)
-				equal(t, kind+" runs from "+string(cause), m.scared > e.Age, want)
-				if want {
-					b.until("it runs", 40, func() bool { return m.mind.at < len(m.mind.way) })
-					equal(t, "pace of a "+kind, m.mind.pace, c.pace)
-				}
+				b.until(kind+" runs from "+string(cause), 40, func() bool { return m.mind.at < len(m.mind.way) })
+				equal(t, "pace of a "+kind, m.mind.pace, pace)
 				b.exit(e, entity.Discarded)
 			}
 		}

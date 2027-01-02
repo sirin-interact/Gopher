@@ -28,14 +28,16 @@ const (
 	axolotlMostHelp  = 2400
 	axolotlBlue      = 4
 	axolotlBlueOdds  = 1200
-	axolotlCommon    = 4  // colors that appear by themselves
-	axolotlFinds     = 5  // blocks from which it finds back to the water
-	axolotlLookOdds  = 10 // of so many tries to look for water, because it looks at many blocks
+	axolotlCommon    = 4 // colors that appear by themselves
+	axolotlFinds     = 6 // blocks from which it finds back to the water
+	axolotlLooks     = 5 // tries until it looks for water again while it stands, because it looks at many blocks
 
 	axolotlCruise = 0.1
 	axolotlCrawl  = 0.15 // share of its speed that it has on land
 	axolotlPace   = 0.5
-	axolotlEager  = 0.6  // pace towards what it hunts
+	axolotlEager  = 0.6  // pace towards what it hunts, and of a young one towards a grown one
+	axolotlCourts = 0.2  // pace towards its mate, and
+	axolotlStalks = 0.5  // the share that it has of that on land
 	axolotlFar    = 10.0 // blocks that it swims in one go
 	axolotlFamily = 16.0 // blocks around one of a group that has just appeared
 
@@ -62,7 +64,7 @@ type Axolotl struct {
 func newAxolotl(x *shoreline) *species {
 	k := animal("axolotl", 1, 1, 1, "minecraft:axolotl_food")
 	k.goals = []goal{
-		axolotlLies(0), breeds(1, axolotlPace), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes, ready: true}), tempted(3, axolotlPace), axolotlSeeksWater(4), followsParent(4, axolotlPace),
+		axolotlLies(0), brainBreeds(1, axolotlCourts, 2), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes, ready: true}), brainTempted(3, axolotlPace, temptedNear), axolotlSeeksWater(4), brainFollows(4, axolotlEager, true),
 		shoreRoams(5, axolotlRoams), watches(6, 6),
 	}
 	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Axolotl).shoreEyes }, x.axolotlFinds, keeps)}
@@ -75,7 +77,7 @@ func newAxolotl(x *shoreline) *species {
 		}
 	}
 	k.hooks = hooks{
-		roams: wades, cruise: axolotlCruise, strict: true, nudges: true, halts: true, turns: shoreTurn, legs: shoreLegs(axolotlCrawl), moves: axolotlMoves, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
+		roams: wades, cruise: axolotlCruise, strict: true, nudges: true, halts: true, turns: shoreTurn, legs: axolotlLegs, moves: axolotlMoves, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
 			return w.wet(at) && w.stands(at, "minecraft:axolotls_spawnable_on")
 		},
@@ -90,6 +92,14 @@ func newAxolotl(x *shoreline) *species {
 		},
 	}
 	return k
+}
+
+// axolotlLegs leaves an axolotl a share of its speed on land, more of it on the way to its mate.
+func axolotlLegs(t *thought, speed float64) float64 {
+	if t.pursues("breed") {
+		return speed * axolotlStalks
+	}
+	return speed * axolotlCrawl
 }
 
 // axolotlRoams swims ten blocks towards one of the blocks around its feet, or up to what is in the way, and stays off the ground.
@@ -225,45 +235,13 @@ func axolotlBreathes(t *thought) bool {
 	return true
 }
 
-// axolotlBottles are the bottles that give axolotls air when they break.
-func axolotlBottles(about *shoreline) map[string]*flight {
-	all, some := newFlights(), map[string]*flight{}
-	parched := func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity {
-		if id := s.axolotlPotion(x.Item); id != registry.None && contains(about.quench, id) {
-			return s.axolotlsNear(e)
-		}
-		return nil
-	}
-	splash, lingering := all["ThrownSplashPotion"], all["ThrownLingeringPotion"]
-	splash.wets = parched
-	lands := lingering.lands
-	lingering.lands = func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-		s.axolotlsDrink(s.roomOf(e), parched(s, e, x))
-		lands(s, e, x, victim)
-	}
-	some["ThrownSplashPotion"], some["ThrownLingeringPotion"] = splash, lingering
-	return some
-}
-
-func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
+func (s *Entities) potionOf(st item.Stack) registry.ID {
 	saved := s.part(st, potionPart)
 	name, _ := saved.(string)
 	if c, ok := saved.(*nbt.Compound); ok {
 		name, _ = c.String("potion")
 	}
 	return s.data.ID(potions, key.Full(name))
-}
-
-func (s *Entities) axolotlsNear(bottle *entity.Entity) (list []*entity.Entity) {
-	s.roomOf(bottle).ents.InBox(entity.Grow(bottle.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
-		if m, ok := o.Logic.(*Mob); ok && !m.Dead() && between(o.Body.Pos, bottle.Body.Pos) < splashReach {
-			if _, ok := m.Nature.(*Axolotl); ok {
-				list = append(list, o)
-			}
-		}
-		return true
-	})
-	return list
 }
 
 func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
@@ -279,10 +257,16 @@ func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
 func axolotlSeeksWater(rank int8) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if !t.w.s.lures || t.m.fluids.Water > 0 || m.dice.below(axolotlLookOdds) != 0 || !t.mayLook() {
+		if !t.w.s.lures || t.m.fluids.Water > 0 || !t.b.OnGround { // no way begins in the air
+			return false
+		} else if t.walking() { // it ends its stroll first
+			m.retry = 0
+			return false
+		} else if m.retry--; m.retry > 0 || !t.mayLook() {
 			return false
 		}
-		at, ok := shoreFind(t, axolotlFinds, -4, 2, shoreDeep)
+		m.retry = axolotlLooks
+		at, ok := shoreFind(t, axolotlFinds, -4, 2, turtleWater)
 		return ok && t.leave(middle(at), axolotlPace)
 	}, stay: walking, end: halts}
 }

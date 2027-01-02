@@ -112,7 +112,6 @@ type flight struct {
 	fallback               key.Key                                                     // item when the saved form names none
 	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
-	wets                   func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity // whom water in it saves from drying up; may be nil
 
 	course
 }
@@ -472,8 +471,13 @@ func (x *Projectile) loose(w *worker, b *entity.Body) bool {
 	if state, _ := w.room.Blocks.Get(x.in); state == x.held && b.Pos == x.spot {
 		return false
 	}
+	return x.falls(w.space, w.room.ents, b)
+}
+
+// falls lets an arrow lose its hold unless something solid is around it.
+func (x *Projectile) falls(sp *entity.Space, ents *entity.Index, b *entity.Body) bool {
 	box := entity.Grow(geom.AABB{Min: b.Pos, Max: b.Pos}, arrowSlack, arrowSlack, arrowSlack)
-	if !w.space.Free(box, entity.Stance{}) || lidded(w.room, box) {
+	if !sp.Free(box, entity.Stance{}) || lidded(ents, box) {
 		return false
 	}
 	x.stuck, x.life = false, 0
@@ -481,14 +485,21 @@ func (x *Projectile) loose(w *worker, b *entity.Body) bool {
 	return true
 }
 
+// Budged lets an arrow lose its hold where a piston has moved it to.
+func (x *Projectile) Budged(e *entity.Entity, sp *entity.Space) {
+	if x.flight.arrow && x.stuck && x.falls(sp, sp.Beings, &e.Body) {
+		e.Next.Vel = e.Body.Vel
+	}
+}
+
 // lidded reports whether the lid of an open shulker box is in a box.
-func lidded(r *room, box geom.AABB) bool {
-	return slices.ContainsFunc(r.ents.Lids, func(lid geom.AABB) bool { return entity.Overlap(lid, box) })
+func lidded(ents *entity.Index, box geom.AABB) bool {
+	return ents != nil && slices.ContainsFunc(ents.Lids, func(lid geom.AABB) bool { return entity.Overlap(lid, box) })
 }
 
 // buried reports whether a point is inside of something solid.
 func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
-	if lidded(w.room, geom.AABB{Min: p, Max: p}) {
+	if lidded(w.room.ents, geom.AABB{Min: p, Max: p}) {
 		return true
 	}
 	hit, ok := w.space.Trace(p, plus(p, geom.Vec3{Y: 1e-6}))

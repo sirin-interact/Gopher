@@ -128,6 +128,7 @@ var list = []block{
 	{name: "short_grass", class: "TallGrassBlock", flags: registry.Replaceable},
 	{name: "oak_leaves", class: "LeavesBlock", flags: registry.Solid, shape: fixed(cube)},
 	{name: "obsidian", class: "Block", flags: solid, shape: fixed(cube)},
+	{name: "moving_piston", class: "MovingPistonBlock"},
 	{name: "composter", class: "ComposterBlock", flags: registry.Solid, shape: fixed(cube)},
 	{
 		name: "oak_door", class: "DoorBlock", props: []registry.Property{words("open", "true", "false")}, shape: func(v values) []geom.AABB {

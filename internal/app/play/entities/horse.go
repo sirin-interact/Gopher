@@ -111,7 +111,7 @@ func (x *Steed) show(s *Entities, e *entity.Entity) {
 
 func horseKind(voice string) *species {
 	k := mountable(animal(voice, 1.2, 1.25, 1, "minecraft:horse_tempt_items"), &riding{holds: steedHolds, pace: horsePace, leaps: horseLeaps})
-	k.goals[1], k.goals[5] = mountPanics(1, steedHurry), stroll(5, horseStrolls)
+	k.goals[1], k.goals[4], k.goals[5] = mountPanics(1, steedHurry), foalFollows(4, 1), stroll(5, horseStrolls)
 	k.goals = append(slices.Insert(k.goals, 1, steedBucks(1, steedHurry)), horseStirs(6))
 	k.nature, k.act = func() nature { return &Steed{} }, horseLives
 	k.born, k.begets, k.bears, k.pairs = horseBorn, horseBegets, horseBears, horsePairs
@@ -119,6 +119,18 @@ func horseKind(voice string) *species {
 	k.sound, k.spawns, k.flock = mountSound(voice, "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), horseGroup
 	k.rides.early = voice == "horse"
 	return k
+}
+
+// foalFollows is followsParent for foals, which food draws away from the grown ones.
+func foalFollows(rank int8, pace float64) goal {
+	g := followsParent(rank, pace)
+	run := g.run
+	g.run = func(t *thought) {
+		if !t.pursues("tempt") {
+			run(t)
+		}
+	}
+	return g
 }
 
 const (

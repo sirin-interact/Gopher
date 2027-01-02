@@ -308,7 +308,7 @@ func (l *loom) provides(x item.Stack) []registry.ID {
 	if !ok {
 		return nil
 	}
-	ids, err := l.items.Set(patternRegistry, v)
+	ids, err := l.items.Listed(patternRegistry, v)
 	if err != nil {
 		return nil
 	}
@@ -326,7 +326,7 @@ func (l *loom) weave(banner, dye, pattern item.Stack) item.Stack {
 		return item.Stack{}
 	}
 	if pattern.Empty() {
-		l.patterns = l.items.Data.TagsOf(patternRegistry)["minecraft:no_item_required"]
+		l.patterns = l.items.Data.InOrder(patternRegistry, "minecraft:no_item_required")
 	} else {
 		l.patterns = l.provides(pattern)
 	}

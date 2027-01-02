@@ -191,8 +191,9 @@ type Entities struct {
 	locks     []entity.Slot // of babies that never grow up
 	tames     []entity.Slot // of the flags of pets
 	dances    []entity.Slot
-	feigns    []entity.Slot // of who can play dead
-	unsaid    [][]bool      // the metadata of each type that no file has
+	feigns    []entity.Slot   // of who can play dead
+	unsaid    [][]bool        // the metadata of each type that no file has
+	usual     []*nbt.Compound // by entity type, see readUsual
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
@@ -231,7 +232,6 @@ type Entities struct {
 	opened    uint32                // levels
 	met       map[entity.UUID]visit // villagers who have been in any level
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64
@@ -364,6 +364,9 @@ func New(env Env) (*Entities, error) {
 	s.readHerds()
 	s.readEffects()
 	s.readLooks()
+	if err := s.readUsual(); err != nil {
+		return nil, err
+	}
 	s.readHangings()
 	s.readStands()
 	s.readFluids()

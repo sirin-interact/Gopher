@@ -340,6 +340,19 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 		if p.body.Dead() && p.body.Removed != entity.Alive {
 			return e // it stays where it died until it asks for a new life, and the command says nothing of that, as on Paper
 		}
+		if _, asleep := p.body.Asleep(); asleep {
+			was := p.body.Body
+			if m.entities.WakeUp(p.body); !p.alive() {
+				return nil
+			}
+			if _, asleep = p.body.Asleep(); asleep {
+				return e // a plugin keeps it there, and the command says nothing of that, as on Paper
+			}
+			to = shifted(to, &was, &p.body.Body)
+			if p.body.Placed() {
+				p.session.Put()
+			}
+		}
 		if !p.session.Teleport(session.Place(to), byCommand) {
 			return nil
 		}
@@ -350,14 +363,36 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	}
 	if came != e {
 		m.blocks.Track(to.Level, came)
+		for _, x := range m.entities.Party(came) {
+			m.blocks.Track(to.Level, x.Entity)
+		}
 	}
 	// It goes on along the axes that were given as offsets, but it neither rises nor falls. Plugins may name the same cause for theirs.
 	m.entities.Brake(came, to.Relative&keepsSpeedX != 0, false, to.Relative&keepsSpeedZ != 0)
 	return came
 }
 
+// shifted adds to what was given as an offset how somebody has moved since it was worked out.
+func shifted(to cmds.Place, was, now *entity.Body) cmds.Place {
+	by := now.Pos.Minus(was.Pos)
+	for bit, x := range [...]struct{ v, by *float64 }{{&to.Pos.X, &by.X}, {&to.Pos.Y, &by.Y}, {&to.Pos.Z, &by.Z}} {
+		if to.Relative>>bit&1 != 0 {
+			*x.v += *x.by
+		}
+	}
+	if to.Relative&yaws != 0 {
+		to.Rot.Yaw += now.Rot.Yaw - was.Rot.Yaw
+	}
+	if to.Relative&pitches != 0 {
+		to.Rot.Pitch += now.Rot.Pitch - was.Rot.Pitch
+	}
+	return to
+}
+
 // Bits of cmds.Place.Relative.
 const (
+	yaws        = 8
+	pitches     = 16
 	keepsSpeedX = 32
 	keepsSpeedZ = 128
 )

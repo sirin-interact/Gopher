@@ -45,6 +45,7 @@ const (
 	scaffold
 	powder
 	molten // lava that does not flow, which carries some
+	moving // what a piston moves, whose boxes Index.Moving knows
 )
 
 type liquid struct {
@@ -104,6 +105,8 @@ func NewShapes(d *registry.Data) *Shapes {
 			o.kind = scaffold
 		case class == "PowderSnowBlock":
 			o.kind = powder
+		case class == "MovingPistonBlock":
+			o.kind = moving
 		case len(shape) == 0 && s.fluids[info.Fluid].kind == lava && registry.State(i) == d.Blocks[info.Block].Default:
 			o.kind = molten
 		case len(shape) == 0:

@@ -65,6 +65,7 @@ type Allay struct {
 
 	heard  Spot // the note block whose note is on its way to it
 	due    int32
+	far    float64       // blocks from there
 	music  geom.BlockPos // the jukebox to which it dances
 	dances bool
 
@@ -79,7 +80,7 @@ type Allay struct {
 func allayKind() *species {
 	k := &species{
 		goals: []goal{
-			staysAfloat(0), panics(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
+			staysAfloat(0), brainFears(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
 		},
 		costs: path.Airy, voice: "allay", loud: allayLoud, calls: 80, heels: -1,
 		nature: func() nature { return &Allay{} }, act: allayActs,
@@ -252,7 +253,8 @@ func (s *Entities) HearMusic(l *tick.Level, at geom.BlockPos) {
 	})
 }
 
-// HearNote tells the allays around a note block that it has just played. One to which a note is on its way hears no other.
+// HearNote tells the allays around a note block that it has just played. One to which a note is on its way hears no other, but of those that
+// play in one tick it hears the nearest.
 func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
 	if !s.data.Tagged(gameEvents, "minecraft:allay_can_listen", s.data.ID(gameEvents, "minecraft:note_block_play")) {
 		return
@@ -268,8 +270,8 @@ func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
 		x, ok := m.Nature.(*Allay)
 		ears := e.Body.Pos
 		ears.Y += float64(s.eye(e))
-		if far := math.Sqrt(between(ears, from)); ok && x.due <= 0 && far <= allayHears && (x.Heeds <= 0 || x.Block == spot) && !s.allayMuffled(r, from, ears) {
-			x.heard, x.due = spot, max(int32(far), 1)
+		if far := math.Sqrt(between(ears, from)); ok && (x.due <= 0 || x.due == noteTakes(x.far) && far < x.far) && far <= allayHears && (x.Heeds <= 0 || x.Block == spot) && !s.allayMuffled(r, from, ears) {
+			x.heard, x.due, x.far = spot, noteTakes(far), far
 			to := nbt.NewCompound().Put("type", "minecraft:entity").Put("source_entity", int32(e.ID)).Put("y_offset", s.eye(e))
 			s.env.Audience.Near(l, from, allayFollows, nil, &out.Particles{
 				Type:    s.data.ID("minecraft:particle_type", "minecraft:vibration"),
@@ -279,6 +281,9 @@ func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
 		return true
 	})
 }
+
+// noteTakes returns the ticks that a note is on its way over some blocks.
+func noteTakes(far float64) int32 { return max(int32(far), 1) }
 
 // allayMuffled reports whether wool is on the way of a sound.
 func (s *Entities) allayMuffled(r *room, from, to geom.Vec3) bool {
@@ -299,7 +304,7 @@ func allayActs(t *thought) {
 	x := t.m.Nature.(*Allay)
 	x.Heeds, x.rests = max(x.Heeds-1, 0), max(x.rests-1, 0)
 	if x.due > 0 {
-		if x.due--; x.due == 0 && (x.Heeds <= 0 || x.Block == x.heard) {
+		if x.due--; x.due == 0 && (x.Heeds <= 0 || x.Block == x.heard) && t.hasNotes(x.heard.Pos) {
 			x.Block, x.Heeds = x.heard, allayHeeds
 		}
 	}
@@ -328,10 +333,15 @@ func allayListens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // --- items --------------------------------------------------------------------------------------------------------------
 
+func (t *thought) hasNotes(at geom.BlockPos) bool {
+	state, loaded := t.w.room.Blocks.Get(at)
+	return !loaded || t.w.s.data.BlockOf(state).Key == "minecraft:note_block"
+}
+
 // allayHome returns the place that an allay brings items to: the eyes of its player, or above its note block.
 func (t *thought) allayHome(x *Allay) (at geom.Vec3, noted, ok bool) {
 	if x.Heeds > 0 && x.Block.Dim == t.w.room.Dim.Key {
-		if state, loaded := t.w.room.Blocks.Get(x.Block.Pos); !loaded || t.w.s.data.BlockOf(state).Key == "minecraft:note_block" {
+		if t.hasNotes(x.Block.Pos) {
 			return middle(geom.BlockPos{X: x.Block.Pos.X, Y: x.Block.Pos.Y + 1, Z: x.Block.Pos.Z}), true, true
 		}
 		x.Heeds = 0
