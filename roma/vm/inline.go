@@ -228,6 +228,7 @@ func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) b
 		}
 		at, to = at+n, to+n
 	}
+	k.arguments()
 	k.enterMonitor()
 	if k.ret != kindNone {
 		e.operand(base, k.ret)

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/sirin-interact/gopher/roma/classfile"
 	op "github.com/sirin-interact/gopher/roma/opcode"
 )
 
@@ -184,6 +185,34 @@ func (e *emitter) learn(d int, f func(*fact)) {
 	k := e.fs.of[v]
 	f(&k)
 	e.fs.of[v] = k
+}
+
+// declared is what a descriptor says: an array of a primitive type is of exactly this class.
+func (e *emitter) declared(desc string) fact {
+	if len(desc) == 2 && desc[0] == '[' {
+		return fact{class: e.vm.Well.Arrays[desc[1]]}
+	}
+	return fact{}
+}
+
+// arguments learns what the descriptor of the method says about its parameters.
+func (e *emitter) arguments() {
+	params, _ := classfile.Params(e.m.Desc)
+	at := 0
+	if !e.m.Static() {
+		at = 1
+	}
+	for _, p := range params {
+		if f := e.declared(p); f.class != nil {
+			v := e.fs.vals[at]
+			k := e.fs.of[v]
+			k.class = f.class
+			e.fs.of[v] = k
+		}
+		if at++; wide(kindOf(p)) {
+			at++
+		}
+	}
 }
 
 // given is a value that the instruction puts somewhere.

@@ -156,6 +156,9 @@ func (vm *VM) compile(mod *w.Module, m *Method, c *Code, osr int32) (uint32, err
 	if osr < 0 && !m.Static() {
 		e.fs.of[e.fs.vals[0]] = fact{nonnull: true}
 	}
+	if osr < 0 {
+		e.arguments()
+	}
 	typ := shapeType(mod, shape)
 	n := len(params) + 1
 	if e.osr {
@@ -1061,12 +1064,17 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			op.Lastore: {w.I64Store, 3, 2}, op.Dastore: {w.F64Store, 3, 2}}[o]
 		e.element(b, i, d-2-x.size, x.shift)
 		e.get(d - x.size)
-		if o == op.Bastore { // only the lowest bit counts in a boolean[]
+		switch bits := e.vm.Well.Arrays['Z']; {
+		case o != op.Bastore || e.about(d-3).class != nil && e.about(d-3).class != bits:
+		case e.about(d-3).class == bits: // only the lowest bit counts
+			c.Int(1)
+			c.Op(w.I32And)
+		default:
 			c.Int(1)
 			c.Int(-1)
 			e.get(d - 3)
 			c.Mem(w.I32Load, 0)
-			c.Int(int32(e.vm.Well.Arrays['Z'].Index))
+			c.Int(int32(bits.Index))
 			c.Op(w.I32Eq, w.Select, w.I32And)
 		}
 		c.Mem(x.store, first(x.shift))
@@ -1109,6 +1117,9 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.get(d - 1)
 		e.load(q, qGet8, qGetV8, uint32(arg))
 		set(d-1, k)
+		if f := e.declared(e.desc(in)); f.class != nil {
+			e.give(d-1, f)
+		}
 	case op.Putfield:
 		k := kindOf(e.desc(in))
 		size := 1
@@ -1147,6 +1158,9 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		c.Int(0)
 		e.load(uint16(word), qGetStatic8, 0xffff, uint32(arg))
 		set(d, k)
+		if f := e.declared(e.desc(in)); f.class != nil {
+			e.give(d, f)
+		}
 	case op.Putstatic:
 		k := kindOf(e.desc(in))
 		size := 1
