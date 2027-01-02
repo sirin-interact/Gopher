@@ -85,8 +85,8 @@ public final class Inlay extends JavaPlugin implements Listener {
                 throw new AssertionError("same material does not mean same block");
             }
             custom.update(true, false);
-            inventory.setItem(0, wand.createItemStack(2));
-            inventory.setItem(1, pillar.getItemType().createItemStack());
+            // The first visitor to another dimension can already have things in the hotbar.
+            inventory.addItem(wand.createItemStack(2), pillar.getItemType().createItemStack());
         }
         if (direct.getOrDefault(saved, PersistentDataType.INTEGER, 0) != 7
                 || chunk.getPersistentDataContainer().getOrDefault(saved, PersistentDataType.INTEGER, 0) != 7) {
