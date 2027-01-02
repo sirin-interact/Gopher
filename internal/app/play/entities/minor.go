@@ -121,6 +121,9 @@ func (s *Entities) tellExit(e *entity.Entity, l *tick.Level, why entity.Removal,
 	n := len(s.going)
 	s.going = append(s.going, departure{e.ID, why})
 	s.env.Listener.Going(e, l, as)
+	if alive(e) && why != entity.Unloaded {
+		s.Free(e)
+	}
 	s.going = s.going[:n]
 	return alive(e)
 }

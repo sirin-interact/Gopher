@@ -348,6 +348,7 @@ func (s *Service) leave(p *Player, why string, hangUp func()) {
 	}
 	p.leaving = true
 	s.log.Infof("%s lost connection: %s", p.profile.Name, why)
+	s.opt.Game.Rouse(p.body)
 	message := coloured("yellow", "multiplayer.player.left", s.opt.NameOf(p))
 	release := p.keep()
 	s.events.Left(p, &message)

@@ -209,6 +209,10 @@ func (g bodies) Move(e *entity.Entity, to session.Place) *tick.Level {
 
 func (g bodies) Free(e *entity.Entity) { g.entities.Free(e) }
 
+func (g bodies) Departs(e *entity.Entity) bool { return g.entities.Departs(e) }
+
+func (g bodies) Rouse(e *entity.Entity) { g.entities.WakeUp(g.personOf(e).body) }
+
 func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)

@@ -222,7 +222,6 @@ type Entities struct {
 	opened    uint32                // levels
 	met       map[entity.UUID]visit // villagers who have been in any level
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64

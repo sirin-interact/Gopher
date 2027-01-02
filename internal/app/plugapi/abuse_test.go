@@ -494,17 +494,41 @@ func TestTeleportKeeps(t *testing.T) {
 		boat, rider := r.spawnCow(r.here(3, 1, 3)), r.spawnCow(r.here(3, 1, 3))
 		riding := func() bool { list, _ := core.EntityRiders(boat); return slices.Equal(list, []int32{rider}) }
 		_, _ = core.EntityRide(boat, rider, true)
-		if ok, _ := core.EntityTeleport(boat, r.here(5, 1, 5), "PLUGIN", 1<<KeepPassengers); !ok || !riding() {
-			t.Error("the rider fell off a vehicle that should keep it")
+		for _, flags := range []uint32{0, 1 << KeepPassengers} {
+			if ok, _ := core.EntityTeleport(boat, r.here(5, 1, 5), "PLUGIN", flags); !ok || !riding() {
+				t.Errorf("the rider fell off with the flags %#x", flags)
+			}
 		}
 		if ok, _ := core.EntityTeleport(rider, r.here(5, 1, 5), "PLUGIN", 1<<KeepVehicle); !ok || !riding() {
 			t.Error("the rider left a vehicle in which it should stay")
 		}
-		if ok, _ := core.EntityTeleport(boat, Loc{W: 1, X: 5, Y: 1, Z: 5}, "PLUGIN", 1<<KeepPassengers); ok || !riding() {
-			t.Error("a vehicle went to another world with somebody in it")
-		}
-		if ok, _ := core.EntityTeleport(boat, r.here(6, 1, 6), "PLUGIN", 0); !ok || riding() {
+		if ok, _ := core.EntityTeleport(rider, r.here(5, 1, 5), "PLUGIN", 0); !ok || riding() {
 			t.Error("the rider is still there")
+		}
+		_, _ = core.EntityRide(boat, rider, true)
+		if ok, _ := core.EntityTeleport(boat, Loc{W: 1, X: 5, Y: 1, Z: 5}, "PLUGIN", 0); !ok {
+			t.Error("a vehicle does not go to another world with somebody in it")
+		}
+		var there []int32
+		for e := range r.levels[1].Ents.(*entity.Index).All() {
+			for _, id := range e.Riders {
+				there = append(there, int32(e.ID), int32(id))
+			}
+		}
+		if riders, err := core.EntityRiders(there[0]); err != nil || !slices.Equal(riders, there[1:]) {
+			t.Errorf("there %v ride: %v, %v", there, riders, err)
+		}
+
+		cow := r.spawnCow(r.here(3, 1, 3))
+		_, _ = core.EntityRide(c.id, cow, true)
+		if ok, _ := core.EntityTeleport(c.id, Loc{W: 1, X: 5, Y: 1, Z: 5}, "PLUGIN", 0); ok {
+			t.Error("a player went to another world with somebody on it")
+		}
+		if ok, _ := core.EntityTeleport(c.id, r.here(7, 1, 7), "PLUGIN", 0); !ok {
+			t.Error("a player does not go anywhere with somebody on it")
+		}
+		if list, _ := core.EntityRiders(c.id); !slices.Equal(list, []int32{cow}) {
+			t.Errorf("the player carries %v", list)
 		}
 	})
 }

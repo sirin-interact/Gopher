@@ -618,7 +618,7 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	if s.slips(rider); !may(rider, vehicle) {
 		return false
 	}
-	s.unseat(s.roomOf(rider), rider) // who changes vehicles while somebody is asked whether it may get off is still on the old one
+	s.unseat(s.roomOf(rider), rider) // from where a listener may have put it
 	s.mount(rider, vehicle)
 	s.sit(s.roomOf(vehicle), vehicle)
 	s.noise(rider, noise.Mount)
@@ -638,6 +638,11 @@ func (s *Entities) Seat(rider, vehicle *entity.Entity) bool {
 	s.mount(rider, vehicle)
 	s.sit(r, vehicle)
 	return true
+}
+
+// Board is Seat after asking.
+func (s *Entities) Board(rider, vehicle *entity.Entity) bool {
+	return s.rideable(rider, vehicle) && s.env.Listener.Boarding(rider, vehicle) && s.Seat(rider, vehicle)
 }
 
 // Unseat takes a being off what it rides without asking anybody. It stays where it is.
@@ -721,18 +726,18 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 		rider.Vehicle = 0
 		return true
 	}
-	if slices.Contains(s.leaving, rider.ID) {
-		return true // whoever hears of it wants the same
-	}
-	if !s.mayLeave(rider, vehicle) {
+	if !s.getsOff(r, rider, vehicle) {
 		return false
 	}
-	if !alive(rider) || rider.Vehicle != vehicle.ID {
+	p, player := rider.Logic.(*Player)
+	if !s.in(r, rider) || rider.Vehicle != 0 || !alive(vehicle) { // whoever heard of it has done that
+		if player && rider.Vehicle == 0 {
+			p.put = true
+		}
 		return rider.Vehicle == 0
 	}
-	s.unseat(r, rider)
 	at := s.exitOf(r, rider, vehicle)
-	if p, ok := rider.Logic.(*Player); ok {
+	if player {
 		if s.setsDown(p, at, rider.Body.Rot, OffVehicle); !alive(rider) {
 			return true
 		}
@@ -747,11 +752,25 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 	return true
 }
 
-func (s *Entities) mayLeave(rider, vehicle *entity.Entity) bool {
-	n := len(s.leaving)
-	s.leaving = append(s.leaving, rider.ID)
-	defer func() { s.leaving = s.leaving[:n] }()
-	return s.env.Listener.Leaving(rider, vehicle)
+// getsOff takes a rider off unless somebody objects. It sits no more while listeners hear of it.
+func (s *Entities) getsOff(r *room, rider, vehicle *entity.Entity) bool {
+	seats, l := vehicle.Riders, LivingOf(rider)
+	var afoot uint64
+	if l != nil {
+		afoot = l.afoot
+	}
+	s.unseat(r, rider)
+	if s.env.Listener.Leaving(rider, vehicle) {
+		return true
+	}
+	if s.in(r, rider) && rider.Vehicle == 0 && s.rideable(rider, vehicle) {
+		at := min(slices.Index(seats, rider.ID), len(vehicle.Riders))
+		rider.Vehicle, vehicle.Riders = vehicle.ID, slices.Insert(slices.Clone(vehicle.Riders), at, rider.ID)
+		if l != nil {
+			l.afoot = afoot
+		}
+	}
+	return false
 }
 
 func (s *Entities) unseat(r *room, rider *entity.Entity) {
@@ -764,30 +783,68 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	rider.Vehicle = 0
 }
 
-// letGo separates an entity that leaves from its vehicle and its riders.
+// letGo separates an entity that leaves from its vehicle and its riders without asking anybody.
 func (s *Entities) letGo(r *room, e *entity.Entity) {
 	s.unseat(r, e)
 	for _, id := range e.Riders {
 		if rider := r.ents.ByID(id); rider != nil && rider.Vehicle == e.ID {
-			rider.Vehicle = 0
-			if floor := e.Body.Pos.Y; rider.Body.Pos.Y < floor { // the seat was lower than the feet of the vehicle
-				edit(rider, func(b *entity.Body) { b.Pos.Y = floor })
-				r.ents.Moved(rider)
-			}
-			if p, ok := rider.Logic.(*Player); ok {
-				p.put = true
-			}
+			s.setsFree(r, rider, e, false)
 		}
 	}
 	e.Riders = nil
 }
 
-// Free is letGo for somebody who stays or is only about to leave.
-func (s *Entities) Free(e *entity.Entity) {
-	if r := s.roomOf(e); r != nil {
-		s.letGo(r, e)
+// setsFree frees a rider of something that leaves. tells is for listeners, who cannot keep both together.
+func (s *Entities) setsFree(r *room, rider, e *entity.Entity, tells bool) {
+	stays := tells && !s.getsOff(r, rider, e)
+	if !s.in(r, rider) || rider.Vehicle != 0 && rider.Vehicle != e.ID {
+		return
+	}
+	s.unseat(r, rider)
+	p, player := rider.Logic.(*Player)
+	at := rider.Body.Pos
+	if low := at.Y < e.Body.Pos.Y; low && !stays && (alive(e) || !tells) { // the seat was lower than the feet of the vehicle
+		if at.Y = e.Body.Pos.Y; player && tells {
+			s.setsDown(p, at, rider.Body.Rot, OffVehicle)
+			return
+		}
+		edit(rider, func(b *entity.Body) { b.Pos = at })
+		r.ents.Moved(rider)
+	}
+	if player {
+		p.put = true
 	}
 }
+
+// Free is letGo for somebody who stays or is only about to leave. Listeners hear of it.
+func (s *Entities) Free(e *entity.Entity) {
+	r := s.roomOf(e)
+	if r == nil {
+		return
+	}
+	if v := r.ents.ByID(e.Vehicle); v != nil {
+		s.getsOff(r, e, v)
+		s.unseat(r, e)
+	}
+	for _, id := range e.Riders {
+		if rider := r.ents.ByID(id); rider != nil && rider.Vehicle == e.ID {
+			s.setsFree(r, rider, e, true)
+		}
+	}
+}
+
+// Departs takes somebody off its vehicle who goes somewhere else at once. It returns false when somebody objects.
+func (s *Entities) Departs(e *entity.Entity) bool {
+	r := s.roomOf(e)
+	if r == nil || e.Vehicle == 0 {
+		return true
+	}
+	v := r.ents.ByID(e.Vehicle)
+	return v == nil || s.getsOff(r, e, v)
+}
+
+// LooksFreely reports whether the next Placed is about a client that may go on looking and moving as it does.
+func (p *Player) LooksFreely() bool { return p.eyesFree }
 
 // Strays reports whether the next call of Placed will be true.
 func (p *Player) Strays() bool { return p.put }
@@ -796,7 +853,7 @@ func (p *Player) Strays() bool { return p.put }
 // left. Its client has to be told.
 func (p *Player) Placed() bool {
 	put := p.put
-	p.put = false
+	p.put, p.eyesFree = false, false
 	return put
 }
 
@@ -960,7 +1017,7 @@ func (s *Entities) remount(r *room, p *Player) {
 	seat, _ := saved.Get(attached)
 	id, _ := entity.ReadUUID(seat)
 	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
-		s.Seat(p.Entity, v)
+		s.Board(p.Entity, v)
 	}
 }
 
@@ -969,6 +1026,13 @@ func (s *Entities) tickRiders(*tick.Tick) {
 	for _, r := range s.rooms {
 		if r == nil {
 			continue
+		}
+		for i := 0; i < len(r.players); i++ { // listeners may send somebody away
+			p := r.players[i]
+			if p.wants&WantsOff != 0 && p.Vehicle != 0 && !p.pressed && !p.Dead() {
+				s.Dismount(p.Entity)
+			}
+			p.pressed = false
 		}
 		kept := r.ridden[:0]
 		for _, id := range r.ridden {
@@ -1027,6 +1091,9 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 	if kind.Height > 0 {
 		scale = float64(rider.Body.Size.Height / kind.Height)
 	}
+	if size, _ := s.Types.Size(rider.Type, rider.Body.Pose, false); isPlayer(rider) && size.Height > 0 { // it sits alike in every pose
+		scale = float64(rider.Body.Size.Height / size.Height)
+	}
 	grip.Y *= scale
 	_, rolls := v.Logic.(*Cart)
 	switch {
@@ -1059,6 +1126,7 @@ func (s *Entities) Steer(p *Player, wants uint8) {
 		return
 	}
 	if wants&WantsOff != 0 {
+		p.pressed = true
 		s.Dismount(p.Entity)
 		return
 	}
@@ -1411,7 +1479,14 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 // carries another player stays.
 func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
 	var all []*entity.Entity
-	if root, seat := s.stackOf(p); root != nil {
+	root, seat := s.stackOf(p)
+	if p.Vehicle != 0 { // its file says where it has sat
+		was := p.Body
+		s.Dismount(p.Entity)
+		s.Unseat(p.Entity)
+		edit(p.Entity, func(b *entity.Body) { *b = was })
+	}
+	if root != nil && alive(root) {
 		if saved := s.unload(root, &all); saved != nil {
 			file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", saved))
 		}
