@@ -274,6 +274,7 @@ func (s *Entities) seat(e *entity.Entity, depth int) {
 			}
 			continue
 		}
+		rider.Stored = e.Stored
 		s.admit(rider, s.Level(e))
 		s.seat(rider, depth+1)
 		// Otherwise the rider stays where it is, so that no animal of a world is lost. Whoever has heard of it may have moved it or the vehicle.
