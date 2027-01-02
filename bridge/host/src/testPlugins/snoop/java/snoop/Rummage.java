@@ -40,6 +40,7 @@ import org.bukkit.block.Skull;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ProxiedCommandSender;
 import org.bukkit.command.SimpleCommandMap;
@@ -555,6 +556,26 @@ final class Rummage {
         expect("The height of the level", above.getY() + 1, invoke(level, "getHeight", heights, above.getX(), above.getZ()));
         invoke(invoke(level, "getChunkSource"), "blockChanged", place);
         above.setType(Material.AIR);
+        sections(chunk, above.getRelative(0, 5, 0));
+    }
+
+    /** The sections of a chunk are copies, and right in the line after each change all the same. */
+    private void sections(Object chunk, Block free) throws ReflectiveOperationException {
+        int index = (int) invoke(chunk, "getSectionIndex", free.getY());
+        int[] in = {free.getX() & 15, free.getY() & 15, free.getZ() & 15};
+        for (int i = 0; i < 6; i++) {
+            Material kind = i % 2 == 0 ? Material.GLASS : Material.DIRT;
+            free.setType(kind, i < 3);
+            Object section = invoke(chunk, "getSection", index);
+            Object state = invoke(section, "getBlockState", in[0], in[1], in[2]);
+            expect("The block in the section", kind, ((BlockData) invoke(state, "asBlockData")).getMaterial());
+            invoke(section, "setBlockState", in[0], in[1], in[2], invoke(Material.STONE.createBlockData(), "getState"));
+            expect("The block of the section", Material.STONE, free.getType());
+            for (int look = 0; look < 3; look++) { // there is nothing left to do at the last one, so that it makes no copy
+                expectText("The new block in the section", "stone", invoke(invoke(chunk, "getSection", index), "getBlockState", in[0], in[1], in[2]));
+            }
+        }
+        free.setType(Material.AIR);
     }
 
     private void constants() throws ReflectiveOperationException {

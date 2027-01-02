@@ -250,6 +250,7 @@ final class MainPort extends Port {
             int length = (int) header;
             kind = (int) (header >>> 32) & 0xFF;
             more = (header >>> 40 & Layout.MORE) != 0;
+            region.unsettled((header >>> 40 & Layout.UNSETTLED) != 0);
             method = (int) (header >>> 48);
             id = (int) region.memory.get(Region.LONG, record + 8);
             in.add(region.memory, record + Layout.HEADER, length);

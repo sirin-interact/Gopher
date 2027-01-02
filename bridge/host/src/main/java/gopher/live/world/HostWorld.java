@@ -279,7 +279,8 @@ public abstract class HostWorld implements World {
     public void setState(int x, int y, int z, int state, boolean physics) {
         if (y >= info.minY() && y < info.maxY()) {
             try {
-                SectionCache.current().set(info.w(), x, y, z, state, physics);
+                SectionCache blocks = SectionCache.current();
+                blocks.set(info.w(), x, y, z, state, physics && !blocks.isUnnoticed(info, x, y, z, state));
             } catch (OpException e) {
                 Live.requireGone(e);
             }

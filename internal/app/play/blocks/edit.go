@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -148,6 +150,11 @@ func (l *level) answered(p pos) bool {
 // same, and while other updates wait their turn nobody knows yet what will be there by then.
 func (l *level) quiet(p pos) bool {
 	return l.b.hot&Updates == 0 && l.updates.count == 0 && !l.answered(p)
+}
+
+// Unsettled reports whether updates wait their turn, which is so when somebody is asked in the middle of a chain. They will reach what he puts beside them.
+func (b *Blocks) Unsettled() bool {
+	return slices.ContainsFunc(b.levels, func(l *level) bool { return l != nil && l.updates.count > 0 })
 }
 
 // Fit returns what a block turns into at a place because of its neighbours.

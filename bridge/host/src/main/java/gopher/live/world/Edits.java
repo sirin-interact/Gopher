@@ -1,5 +1,7 @@
 package gopher.live.world;
 
+import gopher.gen.Err;
+import gopher.gen.OpException;
 import gopher.live.Live;
 import java.util.logging.Level;
 
@@ -12,15 +14,22 @@ public final class Edits {
         if (SectionCache.overtakes()) {
             return;
         }
-        try {
-            while (SectionCache.isWaiting()) {
-                SectionCache.flushAll();
-            }
-            if (Reactions.isWaiting()) {
+        while (SectionCache.isWaiting()) {
+            SectionCache.flushAll();
+        }
+        if (Reactions.isWaiting()) {
+            try {
                 Reactions.flush();
+            } catch (RuntimeException e) {
+                lost(e);
             }
-        } catch (RuntimeException e) { // it belongs to an earlier change, not to the op that comes next
-            Live.logger().log(Level.WARNING, "Some blocks could not be changed", e);
+        }
+    }
+
+    /** What belongs to an earlier change must not hit the op that comes next. Nobody misses a block in a world that is closed. */
+    static void lost(RuntimeException failure) {
+        if (!(failure instanceof OpException refused) || refused.code != Err.GONE) {
+            Live.logger().log(Level.WARNING, "Some blocks could not be changed", failure);
         }
     }
 }

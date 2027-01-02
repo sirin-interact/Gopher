@@ -62,6 +62,19 @@ func (v voice) ServerSizes() ([]float64, error) {
 	return sizes, nil
 }
 
+func (v voice) ServerNotices() ([]byte, error) {
+	if v.api.game.Blocks == nil {
+		return nil, ErrUnsupported
+	}
+	return v.api.game.Blocks.Notices(), nil
+}
+
+// Unsettled reports whether the plugins are told something in the middle of a chain of updates of blocks.
+func (s serverThread) Unsettled() bool {
+	b := s.ops.api.game.Blocks
+	return b != nil && b.Unsettled()
+}
+
 func (v voice) ServerUsage() (Usage, error) {
 	if v.api.game.Usage == nil {
 		return Usage{}, ErrUnsupported
