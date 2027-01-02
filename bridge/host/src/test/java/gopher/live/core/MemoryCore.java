@@ -525,7 +525,9 @@ public final class MemoryCore implements Link {
 
     /** It goes into land that is just being made. */
     void forget(int id) {
-        entities.remove(id);
+        if (entities.remove(id) == null) {
+            throw error(Err.GONE, "entity " + id);
+        }
     }
 
     private void remove(int id, Why why) {

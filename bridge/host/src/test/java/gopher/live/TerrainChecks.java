@@ -10,11 +10,14 @@ import static gopher.value.Check.same;
 import gopher.gen.Events;
 import gopher.gen.OpException;
 import gopher.live.core.MemoryCore;
+import gopher.live.terrain.Terrains;
 import gopher.live.world.Sections;
 import gopher.live.world.Worlds;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.HeightMap;
@@ -23,6 +26,9 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Biome;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Chest;
+import org.bukkit.entity.Cow;
 import org.bukkit.entity.EntityType;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
@@ -227,6 +233,95 @@ final class TerrainChecks {
         return all.toString();
     }
 
+    /** A populator that fails costs only its own part. */
+    public static void populatorsThatFailLeaveTheChunk() {
+        World world = create("steppe", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                region.setType(x << 4, 10, z << 4, Material.SAND);
+            }
+        }, new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                region.setType(x << 4, 10, z << 4, Material.DIRT);
+                region.setType(x << 4, 11, z << 4, Material.DIRT);
+                region.spawnEntity(new Location(null, (x << 4) + 1, 12, (z << 4) + 1), EntityType.SHEEP, false);
+                throw new IllegalStateException("as the test wants it");
+            }
+        }, new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                same(List.of(), region.getEntities());
+                region.setType(x << 4, 12, z << 4, region.getType(x << 4, 11, z << 4) == Material.AIR ? Material.GRAVEL : Material.DIRT);
+                region.spawnEntity(new Location(null, (x << 4) + 1, 12, (z << 4) + 1), EntityType.PIG, false);
+            }
+        }));
+        Events.ChunkGenerate chunk = make(world, 7, 7);
+        same(MemoryCore.state(Material.SAND), at(chunk, 0, 10, 0));
+        same(MemoryCore.state(Material.AIR), at(chunk, 0, 11, 0));
+        same(MemoryCore.state(Material.GRAVEL), at(chunk, 0, 12, 0));
+        same(1, chunk.entities().size());
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** Some only want to measure a being. */
+    public static void populatorsMayTakeBackBeings() {
+        World world = create("heath", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                region.setType(x << 4, 10, z << 4, Material.SAND);
+                Location at = new Location(null, x << 4, 12, z << 4);
+                region.spawnEntity(at, EntityType.SHEEP, false).remove();
+                region.spawnEntity(at, EntityType.PIG, false);
+            }
+        }, new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                Location at = new Location(null, x << 4, 12, z << 4);
+                region.spawnEntity(at, EntityType.SHEEP, false).remove();
+                region.spawn(at, Cow.class, cow -> {
+                    throw new IllegalStateException("as the test wants it");
+                });
+            }
+        }));
+        int before = core.entityCount();
+        Events.ChunkGenerate chunk = make(world, 7, 7);
+        same(MemoryCore.state(Material.SAND), at(chunk, 0, 10, 0));
+        same(1, chunk.entities().size());
+        same(before, core.entityCount());
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** The copy of a block comes back with an update, as in a world. */
+    public static void populatorsUpdateStatesOfBlocks() {
+        needsPack();
+        List<Object> seen = new ArrayList<>();
+        World world = create("moor", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                if (x != 0 || z != 0) {
+                    return;
+                }
+                region.setType(17, 12, 3, Material.CHEST);
+                Chest chest = (Chest) region.getBlockState(17, 12, 3);
+                chest.customName(Component.text("loot"));
+                seen.add(((Chest) region.getBlockState(17, 12, 3)).customName());
+                seen.add(chest.update());
+                seen.add(((Chest) region.getBlockState(17, 12, 3)).customName());
+                seen.add(List.of(chest.getX(), chest.getY(), chest.getZ()));
+                BlockState other = region.getBlockState(17, 12, 3);
+                other.setType(Material.BARREL);
+                seen.add(other.update());
+                seen.add(region.getType(17, 12, 3));
+                seen.add(other.update(true));
+                seen.add(region.getType(17, 12, 3));
+            }
+        }));
+        make(world, 0, 0);
+        same(Arrays.asList(null, true, Component.text("loot"), List.of(17, 12, 3), false, Material.CHEST, true, Material.BARREL), seen);
+        Bukkit.unloadWorld(world, false);
+    }
+
     public static void oldPopulatorsWorkInTheWorld() {
         List<String> seen = new ArrayList<>();
         World made = create("populated", new Floor(new BlockPopulator() {
@@ -239,6 +334,7 @@ final class TerrainChecks {
         core.begin(id(made), 4, 5);
         same(List.of("populated 4 5"), seen);
         same(Material.SAND, made.getType(65, 30, 81));
+        holds(Terrains.populate(), "the core has to tell about new chunks");
         Bukkit.unloadWorld(made, false);
     }
 

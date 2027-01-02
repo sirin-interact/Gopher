@@ -14,6 +14,7 @@ import gopher.live.entity.Entities;
 import gopher.live.player.HostPlayer;
 import gopher.live.terrain.Populating;
 import gopher.live.terrain.Terrain;
+import gopher.live.terrain.Terrains;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
 import gopher.value.block.BlockForms;
@@ -94,6 +95,7 @@ final class BlockEvents {
                 ChunkPopulateEvent.class, EntitiesLoadEvent.class);
         bridge.on(Events.ChunkGenerate.NUMBER, BlockEvents::generated);
         bridge.always(Events.ChunkGenerate.NUMBER);
+        bridge.when(Events.ChunkLoad.NUMBER, Terrains::populate);
         bridge.on(Events.ChunkUnload.NUMBER, BlockEvents::chunkUnloaded, ChunkUnloadEvent.class,
                 EntitiesUnloadEvent.class);
         bridge.on(Events.StructureGrow.NUMBER, BlockEvents::treeGrown, StructureGrowEvent.class);

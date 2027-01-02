@@ -3,6 +3,7 @@ package gopher.live.terrain;
 import gopher.boot.HostContext;
 import gopher.gen.BlockSet;
 import gopher.gen.Border;
+import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -12,6 +13,7 @@ import gopher.live.world.HostBorder;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Trees;
 import gopher.live.world.state.BlockStates;
+import gopher.live.world.state.HostBlockState;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
@@ -25,6 +27,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.bukkit.FeatureFlag;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -85,6 +88,18 @@ public abstract class HostRegion implements LimitedRegion {
 
     Decoration[] changes() {
         return changes;
+    }
+
+    /** What a populator does later can be taken back by running the answer. */
+    Runnable mark() {
+        Decoration[] before = Stream.of(changes).map(Decoration::copy).toArray(Decoration[]::new);
+        int known = beings.size();
+        return () -> {
+            changes = before;
+            List<Entity> later = beings.subList(Math.min(known, beings.size()), beings.size());
+            later.forEach(HostRegion::taken);
+            later.clear();
+        };
     }
 
     /** What getHandle returns. Only plugins that use server internals set it. */
@@ -183,7 +198,16 @@ public abstract class HostRegion implements LimitedRegion {
         if (tile == null && changes[chunk].state(key) == null) {
             tile = land[chunk].tile(x & 15, y - minY, z & 15);
         }
-        return BlockStates.loose(data, tile);
+        HostBlockState state = (HostBlockState) BlockStates.loose(data, tile);
+        state.at(x, y, z);
+        state.home(force -> {
+            boolean same = force || getType(x, y, z) == state.getType();
+            if (same) {
+                setBlockState(x, y, z, state);
+            }
+            return same;
+        });
+        return state;
     }
 
     @Override
@@ -250,13 +274,23 @@ public abstract class HostRegion implements LimitedRegion {
             atEnd.run();
         }
         for (Entity being : beings) {
-            Compound saved = (Compound) NbtReader.network(Live.core().landTake(being.getEntityId()));
+            Compound saved = taken(being);
             Location at = being.getLocation();
-            if (isInRegion(at)) {
+            if (saved != null && isInRegion(at)) {
                 changes[chunkAt(at.getBlockX(), at.getBlockZ())].entities.add(saved);
             }
         }
         beings.clear();
+    }
+
+    /** Null for one that the populator has removed again. */
+    private static Compound taken(Entity being) {
+        try {
+            return (Compound) NbtReader.network(Live.core().landTake(being.getEntityId()));
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return null;
+        }
     }
 
     private Entity make(Location at, EntityType type, boolean varied) {
@@ -284,11 +318,11 @@ public abstract class HostRegion implements LimitedRegion {
     }
 
     private <T extends Entity> T bring(Location at, Class<T> type, boolean varied, Consumer<? super T> change) {
-        T entity = type.cast(make(at, Spawner.typeOf(type), varied));
+        T entity = addEntity(type.cast(make(at, Spawner.typeOf(type), varied)));
         if (change != null) {
             change.accept(entity);
         }
-        return addEntity(entity);
+        return entity;
     }
 
     @Override
