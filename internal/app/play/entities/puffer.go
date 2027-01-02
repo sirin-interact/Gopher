@@ -47,6 +47,7 @@ func (x *Pufferfish) show(s *Entities, e *entity.Entity) {
 func puffers() *species {
 	k := schoolFish("puffer_fish", func() nature { return &Pufferfish{} })
 	k.calls = 0
+	k.goals = append(k.goals, habit("pufferfish_puff", 0))
 	k.act = pufferActs
 	k.scale = func(m *Mob) float32 { return pufferSizes[m.Nature.(*Pufferfish).Puff] }
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, _ *birth) { s.resize(e, m) }
@@ -82,7 +83,7 @@ func pufferActs(t *thought) {
 			size = 1
 		}
 	}
-	if size != x.Puff {
+	if size != x.Puff && t.may("pufferfish_puff") {
 		t.plan(deed{do: pufferPuffs, n: float32(size)})
 	}
 }

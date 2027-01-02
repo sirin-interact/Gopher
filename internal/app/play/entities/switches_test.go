@@ -18,11 +18,14 @@ func TestOwnersSwitchOffWhatMobsDo(t *testing.T) {
 	b.env.Rested = func(*Player) int64 { return 1 << 50 }
 	b.netherGild(p, "golden_helmet")
 	breaks := func(kind string) bool {
+		b.place(1, 64, 0, 1, 64, 0, "oak_door[facing=west,half=lower]")
+		defer b.place(1, 64, 0, 1, 64, 0, "air")
 		e, m := b.put(kind, 0.5, 64, 0.5)
 		defer b.exit(e, entity.Discarded)
 		e.Extra.PutBool(mayBreak, true)
 		b.pass(2)
-		return m.mind.breaks
+		m.mind.way, m.mind.at = []geom.BlockPos{{X: 1, Y: 64}}, 0
+		return battersAtOnce(1).begin(b.shoreThought(e))
 	}
 	takes := func(kind string) bool {
 		all := true

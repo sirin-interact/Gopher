@@ -193,7 +193,7 @@ func ironGolemNears(rank int8, pace float64) goal {
 
 // ironGolemRages makes an iron golem hunt again whom it is still angry at.
 func ironGolemRages(rank int8) goal {
-	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x, l := t.m.Nature.(*IronGolem), t.w.room.Level
 		if x.Until == calm {
 			return false
