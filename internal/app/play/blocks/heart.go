@@ -182,7 +182,7 @@ func (l *level) callCreaking(p pos, d *heart) *entity.Entity {
 // A creaking that the heart had before falls apart by itself.
 func (l *level) orderHeart(p pos, d *heart, what string) any {
 	if what == "resin" {
-		if at, found := l.ooze(p, 1); found {
+		if at, found := l.ooze(p, 1, false); found { // measured on Paper: sculk hears nothing of it
 			return []int32{at.X, at.Y, at.Z}
 		}
 		return nil
@@ -281,10 +281,10 @@ func (b *Blocks) Bleed(l *tick.Level, at geom.BlockPos, e *entity.Entity) {
 }
 
 // resin runs out of the logs around a heart.
-func (l *level) resin(from pos) { l.ooze(from, 2+l.b.rand.IntN(2)) }
+func (l *level) resin(from pos) { l.ooze(from, 2+l.b.rand.IntN(2), true) }
 
 // ooze lets some clumps of resin come out of the logs around a heart, out of the closest first, and returns the place of the last one.
-func (l *level) ooze(from pos, left int) (last pos, found bool) {
+func (l *level) ooze(from pos, left int, heard bool) (last pos, found bool) {
 	type log struct {
 		at  pos
 		far int
@@ -296,7 +296,9 @@ func (l *level) ooze(from pos, left int) (last pos, found bool) {
 		for _, side := range shuffled(l.b.rand, sides[:]) {
 			at := block.Next(x.at, face(side))
 			if x.far > 0 && l.clump(at, block.Opposite(face(side))) {
-				last, found = at, true
+				if last, found = at, true; heard {
+					l.noiseAt(noise.BlockPlace, at, nil, l.get(at))
+				}
 				if left--; left == 0 {
 					return last, found
 				}
@@ -327,7 +329,6 @@ func (l *level) clump(p pos, side face) bool {
 	s = t.Put(s, block.SideProperty(side), true)
 	l.set(p, s, notify)
 	l.sound(p, l.b.data.ID("minecraft:sound_event", "minecraft:block.resin.place"), 1, 1, 0)
-	l.noiseAt(noise.BlockPlace, p, nil, s)
 	return true
 }
 

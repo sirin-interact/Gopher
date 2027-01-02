@@ -306,6 +306,22 @@ func switched(on bool) int {
 	return 0
 }
 
+// crier is a listener that counts what it hears.
+type crier struct {
+	Quiet
+	asked, noises int
+}
+
+func (c *crier) Becoming(Place, state, Reason, pos) bool {
+	c.asked++
+	return true
+}
+
+func (c *crier) Noising(*tick.Level, registry.ID, geom.Vec3, being, *int32) bool {
+	c.noises++
+	return true
+}
+
 func TestHeartsTakeOrders(t *testing.T) {
 	heartScenes(t, func(t *testing.T, s *scene, n *heartNews) {
 		at := p3(0, 5, 0)
@@ -333,7 +349,8 @@ func TestHeartsTakeOrders(t *testing.T) {
 			t.Errorf("number %d came, the heart knows %v", id, d.creaking)
 		}
 
-		s.b.env.Listener = &ranger{no: "become"} // measured on Paper: nobody is asked
+		x := &crier{}
+		s.b.env.Listener, s.b.hot = x, Noises
 		clumps := func() (n int) {
 			for x := int32(-4); x <= 4; x++ {
 				for y := int32(0); y <= 10; y++ {
@@ -347,6 +364,9 @@ func TestHeartsTakeOrders(t *testing.T) {
 		got, _ := asks("resin").([]int32)
 		if len(got) != 3 || clumps() != 1 || s.name(p3(got[0], got[1], got[2])) != "resin_clump" {
 			t.Errorf("%d clumps, one should be at %v", clumps(), got)
+		}
+		if x.asked != 0 || x.noises != 0 { // measured on Paper
+			t.Errorf("plugins are asked %d times and hear %d noises", x.asked, x.noises)
 		}
 		if _, ok := s.b.Order(s.l.Level, p3(0, 6, 0), "resin", nil); ok {
 			t.Error("a log is a heart")
