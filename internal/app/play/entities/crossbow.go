@@ -54,7 +54,7 @@ func firesCrossbow(rank int8, pace, within float64, sure int32, keeps bool) goal
 				t.plan(deed{do: cranks, n: 1 + float32(switched(keeps))})
 			}
 		case loading:
-			if m.sighted > outOfSight {
+			if m.sighted > outOfSight || m.aiming > 0 && t.usesFor() < 0 { // a plugin may have stopped it
 				m.strafe = unloaded
 				t.plan(deed{do: cranks})
 			} else if m.aiming > 0 {
@@ -136,10 +136,11 @@ func (s *Entities) arms(e *entity.Entity, l *Living, off bool) {
 	if uses {
 		arrow = other.WithCount(1)
 	}
-	if !s.env.Listener.Loading(e, st, off, &uses) || !alive(e) || l.Dead() || l.Gear[gear] != st || l.Gear[beside] != other {
+	takes := true
+	if !s.env.Listener.Loading(e, st, off, &takes) || !alive(e) || l.Dead() || l.Gear[gear] != st || l.Gear[beside] != other {
 		return
 	}
-	if uses && other.Count > 0 {
+	if uses && takes && other.Count > 0 {
 		other = shrunk(other)
 	}
 	count := s.volley(st)

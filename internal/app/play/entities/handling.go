@@ -79,17 +79,10 @@ func (s *Entities) letsGo(e *entity.Entity, l *Living) {
 
 // Ends lets somebody stop to use an item, without any effect.
 func (s *Entities) Ends(e *entity.Entity) {
-	switch x := e.Logic.(type) {
-	case *Player:
-		s.StopUsing(x)
-	case *Mob:
-		if x.mind.strafe == loading && s.isItem(x.Gear[MainHand], crossbow) && e.Flag(s.known.living, usesItem) {
-			x.mind.strafe, x.mind.aiming = unloaded, 0
-			s.cranking(e, false)
-		}
-		s.letsGo(e, &x.Living)
-	case being:
-		s.letsGo(e, x.living())
+	if p, ok := e.Logic.(*Player); ok {
+		s.StopUsing(p)
+	} else if l := LivingOf(e); l != nil {
+		s.letsGo(e, l)
 	}
 }
 
@@ -211,8 +204,13 @@ func (s *Entities) tickHandling(*tick.Tick) {
 	}
 	kept := s.handlers[:0]
 	for _, x := range s.handlers {
-		if l := LivingOf(x.e); l != nil && l.handles == x.h && alive(x.e) {
+		if l := LivingOf(x.e); l == nil || l.handles != x.h {
+			continue
+		} else if alive(x.e) {
 			kept = append(kept, x)
+		} else { // it may come back
+			l.handles = nil
+			x.e.SetFlag(s.known.living, usesItem, false)
 		}
 	}
 	clear(s.handlers[len(kept):])
@@ -228,7 +226,7 @@ func (s *Entities) handle(e *entity.Entity, l *Living, h *handling) {
 	h.st = now
 	switch {
 	case s.part(now, consumablePart) != nil:
-		if chews(h.ticks, h.lasts) {
+		if chewsAt(h.ticks, h.lasts) {
 			s.chew(e, now)
 		}
 	case s.isItem(now, crossbow):

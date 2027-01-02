@@ -264,15 +264,17 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	u.st = now
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:using_item", Item: u.st})
-	if u.what == consumes && chews(u.ticks, u.lasts) {
+	switch {
+	case u.what == consumes && chewsAt(u.ticks, u.lasts):
 		s.chew(p.Entity, u.st)
+	case u.what == loadsCrossbow:
+		if s.winds(p, u); u.what == idle {
+			return
+		}
 	}
 	u.ticks++
 	if u.what == holdsSpear {
 		s.charge(p, u.st, u.ticks)
-	}
-	if u.what == loadsCrossbow {
-		s.winds(p, u)
 	}
 	if u.what == empties && u.ticks > shakeAfter && u.ticks%shakeEvery == 0 {
 		s.shakeOut(p, u.off)
@@ -313,8 +315,8 @@ func (s *Entities) mealtime(st item.Stack) int32 {
 	return int32(decimal(s.compoundPart(st, consumablePart), "consume_seconds", usualMeal) * perSecond)
 }
 
-// chews reports whether others hear a bite after so many ticks of a meal. The last one comes with its end.
-func chews(ticks, lasts int32) bool {
+// chewsAt reports whether others hear a bite after so many ticks of a meal. The last one comes with its end.
+func chewsAt(ticks, lasts int32) bool {
 	return ticks > int32(float64(lasts)*quietShare) && ticks%chewEvery == 0
 }
 

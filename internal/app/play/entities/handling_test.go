@@ -108,7 +108,7 @@ func TestHandlingIsHeard(t *testing.T) {
 	ground := &listeningGround{}
 	b.SetFeeling(ground)
 	e, m := b.put("zombie", 2.5, 64, 2.5)
-	m.Still, m.Gear[MainHand] = true, b.stack("apple", 1)
+	m.Still, m.Gear[MainHand] = true, b.stack("bread", 1)
 	b.pass(2)
 	for _, c := range []struct {
 		name string
@@ -149,9 +149,11 @@ func TestHandlingEndsWithItsBeing(t *testing.T) {
 		b.Begins(e, false)
 		b.pass(5)
 		e = end(e)
-		equal(t, name, name == "removed" || b.useOf(e) == use{}, true)
+		if name != "removed" {
+			equal(t, name, b.useOf(e), use{})
+		}
 		b.pass(1)
-		equal(t, name+", nobody is left", len(b.handlers), 0)
+		equal(t, name+" a tick later", [2]any{b.useOf(e), len(b.handlers)}, [2]any{use{}, 0})
 	}
 }
 
@@ -171,21 +173,35 @@ func TestPlayersBeginWithoutAClick(t *testing.T) {
 			equal(t, "is over", b.useOf(p.Entity), use{})
 		}
 		equal(t, "the apple", p.Inventory.Get(p.Held).Count, int32(0))
+		b.wield(p, b.stack("shield", 1))
+		b.Begins(p.Entity, false)
+		b.Hurt(p.Entity, b.Damage(anything), 1000)
+		b.pass(1)
+		equal(t, "dead", b.useOf(p.Entity), use{})
 	})
 }
 
 // TestGoalsGoOnWithWhatPluginsBegin has mobs that find a target while they already draw.
 func TestGoalsGoOnWithWhatPluginsBegin(t *testing.T) {
 	b, _ := newSpellLab(t, "26.4.1")
-	p, _ := b.join("Anna", 0.5, 64, 8.5)
-	arrows := func() int { return len(b.of("arrow")) }
+	p, _ := b.join("Anna", 0.5, 64, 12.5)
+	b.SetMode(p, Creative)
+	prey, x := b.put("cow", 0.5, 64, 8.5) // which they do not hunt by themselves
+	x.Still, x.Health = true, 1000
+	shots := 0
+	arrows := func() int {
+		for _, a := range b.of("arrow") {
+			b.exit(a, entity.Discarded)
+			shots++
+		}
+		return shots
+	}
 	e, m := b.put("skeleton", 0.5, 64, 0.5)
 	m.Gear[MainHand] = b.stack("bow", 1)
-	b.Mute(e, Aims, false)
 	b.Begins(e, false)
 	b.pass(40)
 	equal(t, "waits for a target", [2]any{b.useOf(e).ticks, arrows()}, [2]any{int32(40), 0})
-	b.SetTarget(e, p.Entity, AtPlayer)
+	b.SetTarget(e, prey, AimByPlugin)
 	b.pass(3)
 	equal(t, "shoots at once", [2]any{b.useOf(e).on, arrows()}, [2]any{false, 1})
 	b.until("it draws again", 60, func() bool { return b.useOf(e).on })
@@ -198,10 +214,9 @@ func TestGoalsGoOnWithWhatPluginsBegin(t *testing.T) {
 
 	e, m = b.put("pillager", 0.5, 64, 0.5)
 	m.Gear[MainHand] = b.stack("crossbow", 1)
-	b.Mute(e, Aims, false)
 	b.Begins(e, false)
 	b.pass(10)
-	b.SetTarget(e, p.Entity, AtPlayer)
+	b.SetTarget(e, prey, AimByPlugin)
 	b.pass(crossbowTime - 11)
 	equal(t, "still loads", [2]any{b.useOf(e).on, b.loaded(m.Gear[MainHand])}, [2]any{true, false})
 	b.pass(1)
