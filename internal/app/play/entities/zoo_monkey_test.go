@@ -233,9 +233,20 @@ func (h *hoard) removes(e *entity.Entity) {
 	if d := h.departs(e); d != nil && d.why == entity.Unloaded {
 		return // it stays in its file
 	}
-	held := h.holds(e)
-	if h.Vanish(e); !alive(e) {
-		h.look(held, func(number int, n int32) { h.items[number].n -= n })
+	has := func() map[int]int32 {
+		all := map[int]int32{}
+		h.look(h.holds(e), func(number int, n int32) { all[number] += n })
+		return all
+	}
+	before := has()
+	if h.Vanish(e); alive(e) {
+		return
+	}
+	for number, n := range has() { // what it has got while it went is gone, too
+		h.items[number].gone += max(n-before[number], 0)
+	}
+	for number, n := range before {
+		h.items[number].n -= n
 	}
 }
 
@@ -698,6 +709,28 @@ func TestNothingIsLostOrDoubled(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lateGift puts something into the hand of whoever leaves the world.
+type lateGift struct {
+	*hoard
+	st item.Stack
+}
+
+func (x lateGift) Going(e *entity.Entity, _ *tick.Level, _ Exit) {
+	x.wear(e, LivingOf(e), MainHand, x.st)
+}
+
+func TestWhatOneGetsAsItGoes(t *testing.T) {
+	h := newHoard(t, "26.4.1", 1)
+	h.depth = deepestDeed
+	e, m := h.put("dolphin", 5.5, 64, 5.5)
+	h.equip(e, m, MainHand, h.issue("stone", 2))
+	h.audit(0)
+	h.env.Listener = lateGift{h, h.issue("redstone", 3)}
+	h.removes(e)
+	equal(t, "gone", alive(e), false)
+	h.audit(1)
 }
 
 // TestWhatGoesWithItsOwner has beings that hold something leave in ways in which nothing falls down, as on the official server.
