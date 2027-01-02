@@ -502,16 +502,20 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 		s.waves(c.p, c.slot)
 		return true, true
 	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
-		if !s.sulfurLights(c.e, x, x.trait.fuse) {
+		l, at := s.Level(c.e), plus(middle(blockAt(c.e.Body.Pos)), geom.Vec3{Y: 0.5})
+		if !s.rule(l, "minecraft:tnt_explodes") {
 			c.p.Tell(text.Text{Value: nbt.NewCompound().Put("translate", "block.minecraft.tnt.disabled")}, true)
+			return false, false
+		}
+		if s.sulfurLights(c.e, x, x.trait.fuse); c.p.gone() || c.p.Inventory.Get(c.slot) != c.st { // also who is refused has used it
 			return false, false
 		}
 		wears, pitch := s.carries(c.st, "minecraft:max_damage"), s.rand.Float32()*0.4+0.8
 		switch heard := s.has("minecraft:frostbite"); { // up to 26.3 one hears only the fuse
 		case heard && wears:
-			s.play(c.p.Entity, "minecraft:item.flintandsteel.use", 1, pitch, true)
+			s.sound(l, at, "minecraft:item.flintandsteel.use", sourcePlayers, 1, pitch)
 		case heard:
-			s.sound(s.Level(c.e), c.e.Body.Pos, "minecraft:item.firecharge.use", sourceBlocks, 1, pitch)
+			s.sound(l, at, "minecraft:item.firecharge.use", sourceBlocks, 1, pitch)
 		}
 		if wears {
 			s.blunt(c.p, c.slot, c.st, 1)

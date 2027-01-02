@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -642,7 +641,9 @@ func (s *Entities) runCart(l *tick.Level, e *entity.Entity, x *Cart) bool {
 		case b.fuse == 0:
 			s.burst(e, x, flatSquare(e.Body.Vel))
 		case x.pulse == railOn:
-			s.light(e, x, bombFuse)
+			if s.light(e, x, bombFuse); x.bomb.fuse > 0 {
+				x.bomb.fuse-- // this tick counts
+			}
 		}
 	case x.sucks:
 		if x.pulse != noRail {
@@ -692,14 +693,19 @@ func (s *Entities) jolt(cart, e *entity.Entity, fallen float64) {
 	}
 }
 
-// light makes the TNT on a minecart burn.
+// light makes the TNT on a minecart burn unless somebody objects.
 func (s *Entities) light(e *entity.Entity, x *Cart, ticks int32) {
 	if !s.rule(s.Level(e), "minecraft:tnt_explodes") {
 		return
 	}
-	x.bomb.fuse = ticks
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.eatGrass}) // the number is the same
-	s.play(e, "minecraft:entity.tnt.primed", 1, 1, true)
+	if !s.env.Listener.Igniting(e, &ticks) || !alive(e) {
+		return
+	}
+	x.bomb.fuse = max(ticks, 0)
+	s.emit(e, "TNT_PRIME")
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet {
+		s.sound(s.Level(e), e.Body.Pos, "minecraft:entity.tnt.primed", sourceBlocks, 1, 1)
+	}
 }
 
 // burst lets the TNT on a minecart explode, stronger the faster it is.

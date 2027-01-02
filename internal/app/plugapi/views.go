@@ -988,6 +988,9 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"shear": func(a *API, e *entity.Entity, _ any) (any, error) {
 		return did(a.game.Entities.Shear(e, &entities.Shears{}))
 	},
+	"light": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.Light(e, number(v, theValue)))
+	},
 	"detonate": func(a *API, e *entity.Entity, v any) (any, error) {
 		power, _ := asked(v).Float64(theValue)
 		return did(finite(power) && a.game.Entities.Detonate(e, power))
