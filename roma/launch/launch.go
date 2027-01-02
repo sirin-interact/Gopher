@@ -354,8 +354,19 @@ func (c *Command) findLibrary() error {
 		if h := os.Getenv("ROMA_JDK"); h != "" {
 			homes = append(homes, h)
 		}
+		var programs []string
+		if filepath.Base(os.Args[0]) != os.Args[0] { // the name by which it was started, which may be a link
+			programs = append(programs, os.Args[0])
+		}
 		if p, err := os.Executable(); err == nil {
-			homes = append(homes, filepath.Dir(p), filepath.Dir(filepath.Dir(p)))
+			programs = append(programs, p)
+		}
+		for _, p := range programs {
+			home := filepath.Dir(filepath.Dir(p))
+			if b, err := os.ReadFile(filepath.Join(home, "lib", "jdk")); err == nil { // the name of another home
+				homes = append(homes, strings.TrimSpace(string(b)))
+			}
+			homes = append(homes, filepath.Dir(p), home)
 		}
 		for _, h := range homes {
 			if p := filepath.Join(h, "lib", "modules"); exists(p) {

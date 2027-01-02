@@ -73,6 +73,7 @@ func provisioner(line cli.Line, agreed bool, logger log.Logger) (*provision.Prov
 	return provision.New(provision.Options{
 		ServerDir:    ".",
 		JavaPath:     line.Java,
+		Roma:         line.Roma || os.Getenv("GOPHER_ROMA") != "",
 		EULAAccepted: agreed,
 		Offline:      line.Offline,
 		Log:          slog.New(records{logger: logger}),

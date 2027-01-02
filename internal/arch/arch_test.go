@@ -28,7 +28,7 @@ var rules = map[string][]string{
 	"internal/adapter/rawpipe":    {"internal/adapter/pluginhost/ring", "internal/adapter/protocol", "internal/domain", "internal/platform"},
 	"internal/adapter/pluginhost": {"internal/app/plugapi", "internal/app/port", "internal/app/event", "internal/domain", "internal/platform"},
 	"internal/adapter/migrate":    {"internal/adapter/anvil", "internal/adapter/store", "internal/adapter/config", "internal/app/port", "internal/domain", "internal/platform"},
-	"cmd/gopher":                  {"internal"},
+	"cmd/gopher":                  {"internal", "roma"},
 }
 
 // only these packages may import unsafe

@@ -35,6 +35,7 @@ type Options struct {
 	ServerDir    string // its cache and libraries folders are searched for files that Paper has downloaded
 	CacheDir     string // default: .gopher/cache in ServerDir
 	JavaPath     string // Java executable or home named by the operator; empty: search
+	Roma         bool   // run Java programs with the virtual machine inside of Gopher
 	EULAAccepted bool   // the operator has accepted the Minecraft EULA; nothing is fetched from Mojang otherwise
 	Offline      bool   // never use the network
 	Log          *slog.Logger

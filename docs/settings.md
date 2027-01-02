@@ -67,6 +67,7 @@ Other differences:
 | `--no-plugins` | Start without plugins and without their Java process |
 | `--no-backup` | Do not copy an existing world before the first change to it |
 | `--java <path>` | Use this Java |
+| `--roma` | Run plugins without Java's own virtual machine, with the one inside of Gopher. Experimental: the class library of a Java 25 is still needed |
 | `--keep-heap` | Never lower the memory for plugins that `-Xmx` sets |
 | `--offline` | Never download anything, see [without internet](files.md#without-internet) |
 | `--noconsole` | Do not read commands from the console |

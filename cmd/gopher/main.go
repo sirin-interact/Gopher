@@ -6,11 +6,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/platform/buildinfo"
+	"github.com/sirin-interact/gopher/roma/launch"
+	_ "github.com/sirin-interact/gopher/roma/lib/sqlite" // for the driver that plugins use
 	_ "golang.org/x/crypto/x509roots/fallback" // for small systems and containers without certificates
 )
 
@@ -19,7 +23,12 @@ const (
 	exitFailed = 1
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	if name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); name == "java" { // see internal/adapter/provision/roma.go
+		os.Exit(launch.Run(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 // stopSignals tell the process to stop. Those that it was started to ignore stay ignored, as with nohup.
 // Windows reports a closed console as SIGTERM.

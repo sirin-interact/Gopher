@@ -27,6 +27,7 @@ type Line struct {
 	Offline   bool     // never download anything
 
 	Java       string   // executable or home
+	Roma       bool     // the virtual machine inside of Gopher instead
 	JVM        []string // options for the JVM that runs the plugins
 	Accounts   Accounts // from options for the JVM
 	KeepHeap   bool

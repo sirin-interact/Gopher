@@ -51,18 +51,29 @@ func (p *Provisioner) javaDir() string { return filepath.Join(p.options.CacheDir
 // Java returns a runtime of the machine that fits, or one that this server has fetched for itself.
 func (p *Provisioner) Java(ctx context.Context) (Java, error) {
 	java, err := p.presentJava(ctx)
-	if !p.mayFetchJava(err) {
+	if p.mayFetchJava(err) {
+		err = p.locked(ctx, func(scratch string) error {
+			java, err = p.fetchedJava(ctx, scratch)
+			return err
+		})
+	}
+	return p.chosen(java, err)
+}
+
+// chosen replaces a Java by Roma when the operator wants that.
+func (p *Provisioner) chosen(java Java, err error) (Java, error) {
+	if err != nil || !p.options.Roma {
 		return java, err
 	}
-	err = p.locked(ctx, func(scratch string) error {
-		java, err = p.java(ctx, scratch)
-		return err
-	})
-	return java, err
+	return p.roma(java)
 }
 
 // java is Java for a caller that holds the lock.
 func (p *Provisioner) java(ctx context.Context, scratch string) (Java, error) {
+	return p.chosen(p.fetchedJava(ctx, scratch))
+}
+
+func (p *Provisioner) fetchedJava(ctx context.Context, scratch string) (Java, error) {
 	java, err := p.presentJava(ctx)
 	if !p.mayFetchJava(err) {
 		return java, err

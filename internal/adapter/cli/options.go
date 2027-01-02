@@ -55,6 +55,7 @@ var options = []option{
 	{names: "--bonusChest", help: "put a chest with a few things near the spawn of a new world", apply: on(func(l *Line) *bool { return &l.BonusChest })},
 	{names: "--initSettings", help: "write missing configuration files and exit", apply: on(func(l *Line) *bool { return &l.InitSettings })},
 	{names: "--java", value: "path", help: "Java executable or home", apply: text(func(l *Line) *string { return &l.Java })},
+	{names: "--roma", help: "run plugins without Java's own virtual machine (experimental)", apply: on(func(l *Line) *bool { return &l.Roma })},
 	{names: "--keep-heap", help: "never lower the plugin heap set by -Xmx", apply: on(func(l *Line) *bool { return &l.KeepHeap })},
 	{names: "--offline", help: "never download anything", apply: on(func(l *Line) *bool { return &l.Offline })},
 	{names: "--nogui", help: "accepted, there is no window", apply: func(*Line, string) error { return nil }},
