@@ -20,9 +20,29 @@ public final class Subscriptions {
 
     // Siblings such as the two vehicle collisions share a HandlerList. A feed may include subclasses
     // (e.g. damage by an entity). Whoever registers directly on the list or brings an executor may want all of it.
-    private record Feed(Class<? extends Event> type, HandlerList handlers) {
+    private static final class Feed {
+        private final Class<? extends Event> type;
+        private final HandlerList handlers;
+        // The list makes a new array whenever it changes, so an answer is good for as long as the array is the same.
+        private RegisteredListener[] seen;
+        private boolean answer;
+
+        Feed(Class<? extends Event> type, HandlerList handlers) {
+            this.type = type;
+            this.handlers = handlers;
+        }
+
         boolean hasListener() {
-            for (RegisteredListener listener : handlers.getRegisteredListeners()) {
+            RegisteredListener[] now = handlers.getRegisteredListeners();
+            if (now != seen) {
+                seen = now;
+                answer = look(now);
+            }
+            return answer;
+        }
+
+        private boolean look(RegisteredListener[] listeners) {
+            for (RegisteredListener listener : listeners) {
                 if (!(listener instanceof HostListener own) || !own.isPicky || own.event.isAssignableFrom(type)
                         || type.isAssignableFrom(own.event)) {
                     return true;
