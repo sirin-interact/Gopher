@@ -79,6 +79,9 @@ final class MobEvents {
         bridge.on(Events.SlimeHops.NUMBER, MobEvents::bounced, SlimePathfindEvent.class);
         bridge.on(Events.PhantomPlan.NUMBER, MobEvents::haunted, PhantomPreSpawnEvent.class);
         bridge.on(Events.EndermanDares.NUMBER, MobEvents::stared, EndermanAttackPlayerEvent.class);
+        if (EventBridge.exists("io.papermc.paper.event.entity.EntityIgniteEvent")) {
+            NewerFuseEvents.register(bridge);
+        }
         if (EventBridge.exists("io.papermc.paper.event.entity.EntityLungeEvent")) {
             NewerMobEvents.lunges(bridge);
         }

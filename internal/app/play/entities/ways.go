@@ -207,7 +207,7 @@ func (s *Entities) Wishes(e *entity.Entity) (list []Wish) {
 		for i := range of.list {
 			if g := &of.list[i]; g.name != "" {
 				list = append(list, Wish{
-					Name: g.name, Rank: g.rank, Uses: Limbs(g.uses), Hunts: of.hunts, Running: *of.running>>i&1 != 0,
+					Name: s.titleOf(e, g), Rank: g.rank, Uses: Limbs(g.uses), Hunts: of.hunts, Running: *of.running>>i&1 != 0,
 					Taken: x.dull || *of.taken>>i&1 != 0 || Limbs(g.uses)&x.muted != 0,
 				})
 			}
@@ -246,8 +246,20 @@ func (s *Entities) Take(e *entity.Entity, name string, hunts, away bool) (count 
 			}
 			count += len(of.list)
 		}
+	}
+	if name == "" {
+		return count
+	}
+	if count = m.takeNamed(x, away, func(g *goal) bool { return s.titleOf(e, g) == name }); count == 0 {
+		count = m.takeNamed(x, away, func(g *goal) bool { return g.name == name }) // what others of its kind would call it
+	}
+	return count
+}
+
+func (m *Mob) takeNamed(x *rule, away bool, fits func(*goal) bool) (count int) {
+	for _, of := range m.wills(x) {
 		for i := range of.list {
-			if name == "" || of.list[i].name != name {
+			if !fits(&of.list[i]) {
 				continue
 			}
 			count++

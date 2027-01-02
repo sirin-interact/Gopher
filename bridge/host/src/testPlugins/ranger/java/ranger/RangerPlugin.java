@@ -7,6 +7,7 @@ import com.destroystokyo.paper.event.entity.EntityPathfindEvent;
 import com.destroystokyo.paper.event.entity.SlimePathfindEvent;
 import com.destroystokyo.paper.event.entity.SlimeTargetLivingEntityEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -65,9 +66,13 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
-        for (Class<? extends Event> event : EVENTS) {
+        List<Class<? extends Event>> events = new ArrayList<>(EVENTS);
+        if (Fuses.event() != null) {
+            events.add(Fuses.event());
+        }
+        for (Class<? extends Event> event : events) {
             getServer().getPluginManager().registerEvent(event, this, EventPriority.NORMAL, (listener, heard) -> {
-                if (event.isInstance(heard)) {
+                if (heard.getClass() == event || event.isInstance(heard) && event != Fuses.event()) {
                     hear(heard);
                 }
             }, this);
@@ -93,7 +98,10 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
                 : who instanceof Entity entity ? entity.getType().name() : ((AnimalTamer) who).getName();
     }
 
-    private static String describe(Event event) {
+    private String describe(Event event) {
+        if (event.getClass() == Fuses.event()) {
+            return Fuses.longer(this, event);
+        }
         return switch (event) {
             case EntityTameEvent e -> name(e.getEntity()) + " by " + name(e.getOwner()) + ' ' + ((Tameable) e.getEntity()).isTamed();
             case PiglinBarterEvent e -> {
@@ -150,6 +158,10 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
         switch (arguments[0]) {
             case "refuse" -> refused.add(arguments[1]);
             case "allow" -> refused.remove(arguments[1]);
+            case "fuses" -> {
+                Fuses.light(this);
+                return true;
+            }
             case "raid" -> {
                 raid();
                 return true;
