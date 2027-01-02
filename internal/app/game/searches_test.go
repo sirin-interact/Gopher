@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -45,6 +47,11 @@ func TestPluginsDecideAboutSearches(t *testing.T) {
 	r := startWithHost(t, newDisk(data), h, func(o *Options) { o.Terrain = s })
 	change := func(*event.StructureSearch) {}
 	heard := hear(h, func(e *event.StructureSearch) { change(e) })
+	bounds := func(radius int32) {
+		if _, err := r.API().Core().WorldFind(plugapi.Loc{W: 1}, "bounds", nbt.NewCompound().Put("radius", radius)); err != nil {
+			t.Error(err)
+		}
+	}
 	for _, c := range []struct {
 		name   string
 		change func(e *event.StructureSearch)
@@ -55,6 +62,8 @@ func TestPluginsDecideAboutSearches(t *testing.T) {
 		{"forbidden", func(e *event.StructureSearch) { e.Cancelled = true }, 0, nil},
 		{"others", func(e *event.StructureSearch) { e.Names = []string{"minecraft:monument", "minecraft:mansion"} }, 60, []string{"minecraft:monument", "minecraft:mansion"}},
 		{"none", func(e *event.StructureSearch) { e.Names = nil }, 0, nil},
+		{"near enough", func(*event.StructureSearch) { bounds(1) }, 10, []string{"#minecraft:rare"}},
+		{"too far", func(*event.StructureSearch) { bounds(0) }, 0, []string{"#minecraft:rare"}},
 		{"known", func(e *event.StructureSearch) { e.Found, e.What = &geom.BlockPos{X: 7}, "minecraft:igloo" }, 7, nil},
 	} {
 		for _, eye := range []bool{false, true} { // which remembers the last answer
@@ -84,7 +93,7 @@ func TestPluginsDecideAboutSearches(t *testing.T) {
 	}
 	r.do(func() {
 		first, second := (*heard)[0], (*heard)[1]
-		if len(*heard) != 10 || first.From.Y != 5 || !slices.Equal(first.Names, []string{"minecraft:mansion", "minecraft:igloo"}) || first.Radius != farSearch || second.Radius != quickSearch {
+		if len(*heard) != 14 || first.From.Y != 5 || !slices.Equal(first.Names, []string{"minecraft:mansion", "minecraft:igloo"}) || first.Radius != farSearch || second.Radius != quickSearch {
 			t.Errorf("%d searches, the first ones are %+v and %+v", len(*heard), first, second)
 		}
 	})

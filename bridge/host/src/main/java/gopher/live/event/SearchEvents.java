@@ -2,6 +2,10 @@ package gopher.live.event;
 
 import gopher.gen.Events;
 import gopher.gen.Pos;
+import gopher.live.world.HostWorld;
+import gopher.live.world.WorldSearches;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import io.papermc.paper.event.world.StructuresLocateEvent;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.registry.RegistryAccess;
@@ -13,7 +17,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
-import org.bukkit.World;
 import org.bukkit.generator.structure.Structure;
 
 /** Searches for structures, whether the core or a plugin begins them. */
@@ -48,7 +51,7 @@ public final class SearchEvents {
     }
 
     private static void searched(Events.StructureSearch e) {
-        World world = Wire.world(e.w());
+        HostWorld world = Wire.world(e.w());
         List<Structure> usual = named(e.names());
         StructuresLocateEvent event = new StructuresLocateEvent(
                 world, new Location(world, e.from().x(), e.from().y(), e.from().z()), usual, e.radius(), e.fresh());
@@ -59,8 +62,14 @@ public final class SearchEvents {
             Position at = event.getResult().pos();
             e.found(new Pos(at.blockX(), at.blockY(), at.blockZ()));
             e.what(names(List.of(event.getResult().structure())).getFirst());
-        } else if (!event.getStructures().equals(usual)) {
+            return;
+        }
+        if (!event.getStructures().equals(usual)) {
             e.names(names(event.getStructures()));
+        }
+        if (event.getRadius() != e.radius() || event.shouldFindUnexplored() != e.fresh()) {
+            WorldSearches.find(world, event.getOrigin(), "bounds", Compound.builder()
+                    .put("radius", event.getRadius()).put("fresh", Nbt.flag(event.shouldFindUnexplored())).build());
         }
     }
 }
