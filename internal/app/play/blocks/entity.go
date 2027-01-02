@@ -92,6 +92,7 @@ func (l *level) takeEntity(p pos) blockEntity {
 		return nil
 	}
 	delete(l.lids, p)
+	delete(l.pens, p)
 	e := c.RemoveEntity(p)
 	if e != nil {
 		l.b.kept++
@@ -333,6 +334,7 @@ func SavedEntity(e *world.BlockEntity) *nbt.Compound {
 // SetEntityData replaces what the block entity at a place knows. A record that is gone from it goes from the block, too.
 func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	lvl := b.of(l)
+	data = lvl.penned(at, data)
 	d := lvl.peek(at)
 	held := d != nil && b.table.Has(lvl.get(at), block.HasRecord) && (d.fired || d.Machine != nil && d.Machine.Working() != 0)
 	if !lvl.describe(at, data) {
