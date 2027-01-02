@@ -199,18 +199,28 @@ func (t *Thread) leaveWorld() {
 }
 
 func (t *Thread) back() {
+	if !t.enterWorld() {
+		panic(killed{})
+	}
+}
+
+// enterWorld is back for who still has something to do when the VM ends, which it reports by false.
+func (t *Thread) enterWorld() bool {
 	for {
 		t.state.Store(running)
 		if !t.VM.stop.Load() {
-			return
+			return true
 		}
 		t.leaveWorld()
 		h := &t.VM.threads
 		h.Lock()
-		for t.VM.stop.Load() {
+		for t.VM.stop.Load() && !t.VM.killed.Load() {
 			h.going.Wait()
 		}
 		h.Unlock()
+		if t.VM.killed.Load() {
+			return false
+		}
 	}
 }
 
@@ -232,7 +242,7 @@ func (vm *VM) StopWorld(by *Thread) {
 	h := &vm.threads
 	if !h.world.TryLock() {
 		if by != nil {
-			by.Block(h.world.Lock)
+			by.lock(&h.world)
 		} else {
 			h.world.Lock()
 		}
@@ -267,7 +277,7 @@ func (vm *VM) StopWorld(by *Thread) {
 func (vm *VM) StartWorld() {
 	h := &vm.threads
 	h.Lock()
-	vm.stop.Store(false)
+	vm.stop.Store(vm.killed.Load())
 	h.going.Broadcast()
 	h.Unlock()
 	h.world.Unlock()

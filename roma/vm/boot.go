@@ -37,6 +37,7 @@ func New(o Options) (*VM, error) {
 		return nil, fmt.Errorf("reserve the space of the VM: %w", err)
 	}
 	vm := &VM{Base: space.Base(), Space: space, Options: o, Image: image, natives: map[string]Native{}}
+	vm.ending.signal = make(chan struct{})
 	if err := vm.boot(); err != nil {
 		vm.Close()
 		return nil, err

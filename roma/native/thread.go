@@ -166,7 +166,7 @@ func startThread(t *vm.Thread, a vm.Args) uint64 {
 	m.SetInt(h, w.HolderStatus, vm.StatusRunnable)
 	n.Daemon = m.Byte(h, w.HolderDaemon) != 0
 	m.Started(n)
-	go func() {
+	go n.Run(func() {
 		n.Enter()
 		run := m.ClassOf(o).FindMethod("run", "()V")
 		n.Invoke(run, uint64(o))
@@ -185,7 +185,7 @@ func startThread(t *vm.Thread, a vm.Args) uint64 {
 		n.Unlock(o)
 		n.Catch()
 		m.Ended(n)
-	}()
+	})
 	return 0
 }
 

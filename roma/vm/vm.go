@@ -51,6 +51,9 @@ type VM struct {
 	natives map[string]Native // "java/lang/Object.hashCode()I"
 
 	stop       atomic.Bool // threads have to stop at the next safepoint
+	killed     atomic.Bool // and never go on
+	ending     ending
+	Natives    any // what the package with the native methods keeps about this VM
 	threads    threads
 	pins       pins
 	preparing  [64]sync.Mutex // for translate, by method ID

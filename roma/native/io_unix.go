@@ -269,7 +269,7 @@ func closeFD(t *vm.Thread, fd int) uint64 {
 		return 0
 	}
 	var err error
-	t.Block(func() { err = unix.Close(fd) })
+	t.Block(func() { err = closeFile(t, fd) })
 	if err != nil && !errors.Is(err, unix.EINTR) {
 		return failed(t, err)
 	}
@@ -322,6 +322,7 @@ func openFile(t *vm.Thread, a vm.Args, flags int) uint64 {
 		t.Throw("java/io/FileNotFoundException", p+" ("+reason(err)+")")
 		return 0
 	}
+	opened(t, fd)
 	m := t.VM
 	d := m.Ref(a.Ref(0), m.ClassOf(a.Ref(0)).FindField("fd", "Ljava/io/FileDescriptor;").Offset)
 	m.SetInt(d, m.ClassOf(d).FindField("fd", "I").Offset, int32(fd))
@@ -336,6 +337,7 @@ func readFD(t *vm.Thread, fd int, b []byte) (n int, err error) {
 		t.Throw("java/io/IOException", "Stream Closed")
 		return 0, unix.EBADF
 	}
+	untilReadable(t, fd)
 	t.Block(func() {
 		for {
 			if n, err = unix.Read(fd, b); err != unix.EINTR {

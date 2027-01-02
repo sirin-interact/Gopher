@@ -22,11 +22,11 @@ const (
 var (
 	signalsMu sync.Mutex
 	arrived   chan os.Signal // made with the first handler
-	handling  = ofVM()
+	handling  = fromStart()
 )
 
-// ofVM has the signals for which a real JVM has a handler from the beginning.
-func ofVM() map[int]uint64 {
+// fromStart has the signals for which a real JVM has a handler from the beginning.
+func fromStart() map[int]uint64 {
 	l := map[int]uint64{}
 	for _, s := range atStart {
 		l[int(s)] = signalHandled

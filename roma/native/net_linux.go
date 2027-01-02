@@ -111,6 +111,9 @@ func registerNet(m *vm.VM) {
 				}
 			}
 		})
+		if err == nil {
+			connected(t, n)
+		}
 		return n, s, err
 	}
 	connect := func(t *vm.Thread, fd int, s unix.Sockaddr) uint64 {
@@ -129,7 +132,7 @@ func registerNet(m *vm.VM) {
 	poll := func(t *vm.Thread, fd int, events int16, ms int64) (int16, error) {
 		p := []unix.PollFd{{Fd: int32(fd), Events: events}}
 		var err error
-		t.Block(func() { _, err = unix.Poll(p, int(min(ms, 1<<31-1))) })
+		_, err = pollAll(t, p, ms)
 		if err == unix.EINTR {
 			return 0, nil
 		}
@@ -165,6 +168,7 @@ func registerNet(m *vm.VM) {
 			if err != nil {
 				return socketError(t, err)
 			}
+			connected(t, s)
 			if v6 {
 				unix.SetsockoptInt(s, unix.IPPROTO_IPV6, unix.IPV6_V6ONLY, 0)
 				if kind == unix.SOCK_DGRAM {
@@ -356,6 +360,7 @@ func registerNet(m *vm.VM) {
 			if err != nil {
 				return failed(t, err)
 			}
+			opened(t, s)
 			return uint64(s)
 		},
 		"sun/nio/ch/EPoll.ctl(IIII)I": func(_ *vm.Thread, a vm.Args) uint64 {
@@ -369,7 +374,10 @@ func registerNet(m *vm.VM) {
 			ev := unsafe.Slice((*unix.EpollEvent)(t.VM.Pointer(a.Long(1))), a.Int(3))
 			var n int
 			var err error
-			t.Block(func() { n, err = unix.EpollWait(int(a.Int(0)), ev, int(a.Int(4))) })
+			waits(t, int64(a.Int(4)), func(ms int) bool {
+				n, err = unix.EpollWait(int(a.Int(0)), ev, ms)
+				return n != 0 || err != nil
+			})
 			if err == unix.EINTR {
 				return vm.Int(ioInterrupted)
 			}
@@ -383,6 +391,7 @@ func registerNet(m *vm.VM) {
 			if err != nil {
 				return failed(t, err)
 			}
+			opened(t, s)
 			return uint64(s)
 		},
 		"sun/nio/ch/EventFD.set0(I)I": func(t *vm.Thread, a vm.Args) uint64 {
@@ -392,7 +401,7 @@ func registerNet(m *vm.VM) {
 			p := unsafe.Slice((*unix.PollFd)(t.VM.Pointer(a.Long(0))), a.Int(2))
 			var n int
 			var err error
-			t.Block(func() { n, err = unix.Poll(p, int(a.Int(3))) })
+			n, err = pollAll(t, p, int64(a.Int(3)))
 			if err == unix.EINTR {
 				return vm.Int(ioInterrupted)
 			}
@@ -493,6 +502,7 @@ func registerNet(m *vm.VM) {
 			if err != nil {
 				return socketError(t, err)
 			}
+			connected(t, s)
 			return uint64(s)
 		},
 		"sun/nio/ch/UnixDomainSockets.bind0(Ljava/io/FileDescriptor;[B)V": check(func(t *vm.Thread, a vm.Args) error {
@@ -559,6 +569,7 @@ func registerNet(m *vm.VM) {
 			if err != nil {
 				return unixError(t, err)
 			}
+			opened(t, s)
 			return uint64(s)
 		},
 		"sun/nio/fs/LinuxWatchService.inotifyAddWatch(IJI)I": func(t *vm.Thread, a vm.Args) uint64 {
@@ -587,13 +598,15 @@ func registerNet(m *vm.VM) {
 			}
 			l := t.VM.Ints(a.Ref(0))
 			l[0], l[1] = int32(p[0]), int32(p[1])
+			connected(t, p[0])
+			connected(t, p[1])
 			return 0
 		},
 		"sun/nio/fs/LinuxWatchService.poll(II)I": func(t *vm.Thread, a vm.Args) uint64 {
 			p := []unix.PollFd{{Fd: a.Int(0), Events: unix.POLLIN}, {Fd: a.Int(1), Events: unix.POLLIN}}
 			var n int
 			var err error
-			t.Block(func() { n, err = unix.Poll(p, -1) })
+			n, err = pollAll(t, p, -1)
 			if err == unix.EINTR {
 				return 0
 			}
@@ -646,6 +659,7 @@ func registerNet(m *vm.VM) {
 			var s unix.WaitStatus
 			pid := int(a.Long(0))
 			err := system(t, func() error { _, err := unix.Wait4(pid, &s, 0, nil); return err })
+			ofVM(t.VM).buries(pid)
 			switch {
 			case err != nil:
 				return vm.Int(-1)
@@ -680,6 +694,7 @@ func putBE(b []byte, v uint32) {
 func readv(t *vm.Thread, a vm.Args) uint64 {
 	fd, l, n := rawFD(t, a.Ref(0)), pieces(t, a.Long(1), a.Int(3)), 0
 	var err error
+	untilReadable(t, fd)
 	t.Block(func() { n, err = unix.Readv(fd, l) })
 	return count(t, n, err, true)
 }
@@ -694,6 +709,7 @@ func writev(t *vm.Thread, a vm.Args) uint64 {
 func datagramRead(t *vm.Thread, a vm.Args) uint64 {
 	fd, b, n := rawFD(t, a.Ref(0)), memory(t, 0, a.Long(1), int64(a.Int(3))), 0
 	var err error
+	untilReadable(t, fd)
 	t.Block(func() { n, err = unix.Read(fd, b) })
 	if err == unix.ECONNREFUSED {
 		t.Throw("java/net/PortUnreachableException", "")
@@ -783,6 +799,9 @@ func forkAndExec(t *vm.Thread, a vm.Args) uint64 {
 	dir := text(a.Ref(8))
 	t.Block(func() {
 		pid, err = syscall.ForkExec(path, args, &syscall.ProcAttr{Dir: dir, Env: env, Files: files[:]})
+		if err == nil && !ofVM(t.VM).starts(pid) {
+			endProcess(pid)
+		}
 	})
 	done(theirs)
 	if err != nil {
@@ -791,6 +810,9 @@ func forkAndExec(t *vm.Thread, a vm.Args) uint64 {
 		errors.As(err, &n)
 		t.Throw("java/io/IOException", "Exec failed, error: "+strconv.Itoa(int(n))+" ("+reason(err)+") ")
 		return 0
+	}
+	for _, f := range ours {
+		piped(t, f)
 	}
 	return uint64(pid)
 }

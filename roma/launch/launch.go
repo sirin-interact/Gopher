@@ -364,7 +364,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	go func() {
-		code := c.main(m)
+		code := 134 // as of a process that has aborted
+		if !m.Main().Run(func() { code = c.main(m) }) {
+			if f, ok := m.Reason().(*vm.Failure); ok {
+				fmt.Fprintf(stderr, "%v\n%s", f, f.Stack)
+			}
+		}
 		c.Exit(code)
 	}()
 	code := <-exit

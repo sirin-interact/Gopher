@@ -70,13 +70,21 @@ func (c *collector) end() {
 	if c.changed == nil {
 		return
 	}
+	c.close()
+	c.wake()
+	c.running.Wait()
+}
+
+// close lets everybody go on who waits for a collection or for its results. There will be no other.
+func (c *collector) close() {
+	if c.changed == nil {
+		return
+	}
 	c.mu.Lock()
 	c.closed = true
 	c.poke.Broadcast()
 	c.changed.Broadcast()
 	c.mu.Unlock()
-	c.wake()
-	c.running.Wait()
 }
 
 // Collect runs a whole cycle and waits for its end.

@@ -107,6 +107,9 @@ func registerNIO(m *vm.VM) {
 	text := func(t *vm.Thread, s string) uint64 { return uint64(newBytes(t, append([]byte{}, s...))) }
 	openat := func(t *vm.Thread, dir int, path string, flags, mode int32) (fd int, err error) {
 		err = system(t, func() (e error) { fd, e = unix.Openat(dir, path, int(flags)|unix.O_CLOEXEC, uint32(mode)); return e })
+		if err == nil {
+			opened(t, fd)
+		}
 		return fd, err
 	}
 	for n, f := range map[string]vm.Native{
@@ -137,9 +140,9 @@ func registerNIO(m *vm.VM) {
 		u + "openat0(IJII)I": number(func(t *vm.Thread, a vm.Args) (int, error) {
 			return openat(t, int(a.Int(0)), cstring(t, a.Long(1)), a.Int(3), a.Int(4))
 		}),
-		u + "close0(I)V": do(func(_ *vm.Thread, a vm.Args) func() error {
+		u + "close0(I)V": do(func(t *vm.Thread, a vm.Args) func() error {
 			fd := int(a.Int(0))
-			return func() error { return unix.Close(fd) }
+			return func() error { return closeFile(t, fd) }
 		}),
 		u + "read0(IJI)I": number(func(t *vm.Thread, a vm.Args) (n int, err error) {
 			b := memory(t, 0, a.Long(1), int64(a.Int(3)))
@@ -479,6 +482,7 @@ func pieces(t *vm.Thread, a int64, n int32) [][]byte {
 func readInto(t *vm.Thread, fd int, b []byte) uint64 {
 	var n int
 	var err error
+	untilReadable(t, fd)
 	t.Block(func() { n, err = unix.Read(fd, b) })
 	return count(t, n, err, len(b) > 0)
 }
@@ -595,7 +599,7 @@ func registerChannels(m *vm.VM) {
 			return unix.FcntlFlock(uintptr(rawFD(t, a.Ref(0))), unix.F_SETLK, &l)
 		}),
 		d + "closeIntFD(I)V": check(func(t *vm.Thread, a vm.Args) error {
-			return system(t, func() error { return unix.Close(int(a.Int(0))) })
+			return system(t, func() error { return closeFile(t, int(a.Int(0))) })
 		}),
 		d + "allocationGranularity0()J":             func(*vm.Thread, vm.Args) uint64 { return uint64(os.Getpagesize()) },
 		d + "setDirect0(Ljava/io/FileDescriptor;)I": func(*vm.Thread, vm.Args) uint64 { return 4096 },
@@ -694,6 +698,8 @@ func registerChannels(m *vm.VM) {
 			if err := unix.Pipe2(p[:], flags); err != nil {
 				return failed(t, err)
 			}
+			piped(t, p[0])
+			piped(t, p[1])
 			return uint64(p[0])<<32 | uint64(p[1])
 		},
 		i + "write1(IB)I": func(t *vm.Thread, a vm.Args) uint64 { return writeFrom(t, int(a.Int(0)), []byte{byte(a.Int(1))}) },

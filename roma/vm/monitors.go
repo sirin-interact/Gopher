@@ -75,6 +75,11 @@ func (vm *VM) inflate(r Ref, w uint32) *monitor {
 	vm.threads.Lock()
 	o := vm.threads.all[w>>wordThread]
 	vm.threads.Unlock()
+	if o == nil { // it has ended with the VM
+		m.mu.Unlock()
+		vm.freeMonitor(m)
+		return nil
+	}
 	m.owner.Store(o)
 	m.count = int(w&wordCount) + 1
 	if atomic.CompareAndSwapUint32(vm.lockWord(r), w, wordFat|m.index) {
@@ -125,6 +130,8 @@ func (t *Thread) lockSlow(r Ref, p *uint32) {
 			} else if atomic.CompareAndSwapUint32(p, w, w+1) {
 				return
 			}
+		case t.VM.killed.Load():
+			panic(killed{})
 		case i >= spinsToLock:
 			if m := t.VM.inflate(r, w); m != nil {
 				t.take(m, r)
@@ -144,7 +151,7 @@ func (t *Thread) take(m *monitor, r Ref) {
 		t.held = append(t.held, r)
 		t.status(statusBlocked)
 		t.wants.Store(uint32(r))
-		t.Block(m.mu.Lock)
+		t.lock(&m.mu)
 		t.status(StatusRunnable)
 		t.held = t.held[:n]
 		m.users.Add(-1)
@@ -294,9 +301,10 @@ func (t *Thread) Wait(r Ref, d time.Duration) bool {
 		case <-w.wake:
 		case <-t.interrupt:
 		case <-end:
+		case <-t.VM.ending.signal:
 		}
-		m.mu.Lock()
 	})
+	t.lock(&m.mu)
 	t.status(StatusRunnable)
 	t.held = t.held[:n]
 	m.users.Add(-1)
@@ -425,6 +433,7 @@ func (t *Thread) Park(d time.Duration) {
 		case <-t.gate:
 		case <-t.interrupt:
 		case <-end:
+		case <-t.VM.ending.signal:
 		}
 	})
 	t.status(StatusRunnable)
@@ -454,6 +463,7 @@ func (t *Thread) Sleep(d time.Duration) bool {
 		select {
 		case <-t.interrupt:
 			woken = true
+		case <-t.VM.ending.signal:
 		case <-t.alarm(d):
 		}
 	})

@@ -278,7 +278,12 @@ func (t *Thread) Init(c *Class) bool {
 		}
 		done := c.initDone
 		c.initLock.Unlock()
-		t.Block(func() { <-done })
+		t.Block(func() {
+			select {
+			case <-done:
+			case <-t.VM.ending.signal:
+			}
+		})
 		c.initLock.Lock()
 	}
 	c.initBy, c.initDone = t, make(chan struct{})

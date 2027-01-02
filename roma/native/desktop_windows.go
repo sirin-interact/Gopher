@@ -19,7 +19,7 @@ func registerScreens(m *vm.VM) {
 		"sun/awt/windows/WToolkit.startToolkitThread(Ljava/lang/Runnable;Ljava/lang/ThreadGroup;)Z": value(0), // so the library starts one
 		"sun/awt/windows/WToolkit.init()Z": value(1),
 		"sun/awt/windows/WToolkit.eventLoop()V": func(t *vm.Thread, _ vm.Args) uint64 { // no window ever gets an event, and the thread is a daemon
-			t.Block(func() { select {} })
+			t.Block(func() { <-t.VM.Killing() })
 			return 0
 		},
 		"sun/awt/windows/WToolkit.shutdown()V":                           value(0),

@@ -45,7 +45,7 @@ func registerBase(m *vm.VM) {
 			code := int(a.Int(0))
 			if f := t.VM.Options.Exit; f != nil {
 				f(code)
-				t.Block(func() { select {} }) // nothing runs behind it
+				t.Block(func() { <-t.VM.Killing() }) // nothing runs behind it
 			}
 			os.Exit(code)
 			return 0
@@ -151,7 +151,7 @@ func registerBase(m *vm.VM) {
 		"java/lang/VirtualThread.notifyJvmtiUnmount(Z)V":                                            zero,
 		"java/lang/VirtualThread.postPinnedEvent(Ljava/lang/String;)V":                              zero,
 		"java/lang/VirtualThread.takeVirtualThreadListToUnblock()Ljava/lang/VirtualThread;": func(t *vm.Thread, _ vm.Args) uint64 {
-			t.Block(func() { select {} }) // nobody is ever in that list
+			t.Block(func() { <-t.VM.Killing() }) // nobody is ever in that list
 			return 0
 		},
 
