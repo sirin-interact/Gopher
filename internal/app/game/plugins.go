@@ -271,6 +271,10 @@ func (w works) HasLoot(table key.Key) bool {
 	return err == nil
 }
 
+func (w works) LootValues(table key.Key) (values []string, known bool) {
+	return w.goods.Loot.Values(table)
+}
+
 func (w works) Loot(l *tick.Level, at geom.BlockPos, table key.Key, o plugapi.LootOf) ([]item.Stack, error) {
 	x := loot.Context{Luck: o.Luck}
 	if o.Looted != nil {

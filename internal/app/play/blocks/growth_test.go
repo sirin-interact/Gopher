@@ -689,6 +689,9 @@ func TestBlocksAtTheEdgeOfTheWorld(t *testing.T) {
 		s.put(block.Next(at, geom.West), "dirt")
 		s.put(block.Next(at, geom.West), "air")
 		s.put(block.Next(at, geom.Up), "dirt")
+		if s.name(at) == "cobblestone_wall" {
+			text = "cobblestone_wall[east=tall,west=none]" // it stays joined, and reaches up to the dirt
+		}
 		s.expect(at, text)
 	}
 	s.fill(p3(edge-2, 0, 35), p3(edge, 4, 35), "obsidian")
