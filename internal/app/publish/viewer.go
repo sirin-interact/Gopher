@@ -200,12 +200,18 @@ func (v *Viewer) Hide(id entity.UUID) {
 	if v.hidden == nil {
 		v.hidden = map[entity.UUID]struct{}{}
 	}
+	if !v.Hides(id) && v.index >= 0 {
+		v.p.hidden[id]++
+	}
 	v.hidden[id] = struct{}{}
 	v.turned = true
 }
 
 func (v *Viewer) Show(id entity.UUID) {
 	v.catchUp()
+	if v.Hides(id) && v.index >= 0 {
+		v.p.unhide(id)
+	}
 	delete(v.hidden, id)
 	v.turned = true
 }

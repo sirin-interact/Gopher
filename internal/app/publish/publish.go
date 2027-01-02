@@ -93,6 +93,7 @@ type Publisher struct {
 	byDim    map[key.Key]*level
 	viewers  []*Viewer
 	bodies   map[entity.ID]*Viewer
+	hidden   map[entity.UUID]int // for how many viewers
 	orders   [maxView + 1][]geom.ChunkPos
 
 	groups []group
@@ -125,7 +126,7 @@ func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, height: o.Height, log: o.Log,
 		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal, beaconsOf: o.Beacons,
-		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
+		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, hidden: map[entity.UUID]int{}, byDim: map[key.Key]*level{},
 	}
 	p.glides = slices.Contains(o.Data.Features, cartFeature)
 	p.SetSendRate(o.SendRate)
@@ -384,6 +385,9 @@ func (p *Publisher) Remove(v *Viewer) {
 	}
 	v.catchUp()
 	p.unwatch(v)
+	for id := range v.hidden {
+		p.unhide(id)
+	}
 	if v.level != nil {
 		v.detach()
 	}
@@ -398,6 +402,15 @@ func (p *Publisher) Remove(v *Viewer) {
 		delete(p.bodies, v.body.ID)
 	}
 }
+
+func (p *Publisher) unhide(id entity.UUID) {
+	if p.hidden[id]--; p.hidden[id] == 0 {
+		delete(p.hidden, id)
+	}
+}
+
+// Hidden reports whether anybody hides an entity.
+func (p *Publisher) Hidden(id entity.UUID) bool { return p.hidden[id] > 0 }
 
 // Everyone sends m to all viewers.
 func (p *Publisher) Everyone(m out.Message) { p.share(shared{frame: p.Frame(m)}) }

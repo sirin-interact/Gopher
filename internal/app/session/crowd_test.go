@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -185,43 +186,112 @@ func (w *walker) tick() {
 	w.player.Push(in.TickEnd{})
 }
 
-// BenchmarkPlayerList sends a joining player the other 999 profiles and its own.
-// The codec and compression threshold are the same as in TestCrowd.
+// sink takes frames like a connection without encryption, but keeps nothing.
+type sink struct {
+	wire
+	space []byte
+	bytes int
+}
+
+func (l *sink) Queue(f *buf.Frame) { l.QueueOwn(f.B) }
+func (l *sink) QueueOwn(b []byte) {
+	l.space = append(l.space[:0], b...)
+	l.bytes += len(b)
+}
+
+type sinks struct{ wires }
+
+func (sinks) Flush(int, []port.Link) {}
+
+type batches []tick.Batch
+
+func (b *batches) AddPublish(x tick.Batch) { *b = append(*b, x) }
+
+// BenchmarkPlayerList is what the list of a full server costs the tick goroutine. In every tick some players answer a keep-alive.
+// The codec and the compression are the real ones, and everybody has a skin.
 func BenchmarkPlayerList(b *testing.B) {
-	c, data := realCodec(b)
-	framer, err := frame.NewFramer(1, 1, 256, buf.Get)
-	if err != nil {
-		b.Fatal(err)
-	}
-	log := &testLog{}
-	pub := publish.New(publish.Options{Data: data, Codec: c, Framer: framer, Log: log})
-	s := &Service{opt: Options{Publisher: pub}}
-	for i := range 1000 {
-		p := &Player{s: s, profile: profile(fmt.Sprint("Bot", i))}
-		p.profile.Properties = []out.Property{{Name: "textures", Value: strings.Repeat(p.Login(), 100)}}
-		p.tab.ready = true
-		s.players = append(s.players, p)
-	}
-	link := &wire{id: 1}
-	to := s.players[len(s.players)-1]
-	to.viewer = pub.Add(link, &entity.Entity{ID: 1}, 10)
-	to.viewer.SetListed()
-	send := func() {
-		link.tick = link.tick[:0]
-		to.sendList(0)
-		to.viewer.Send(s.latencies(to))
-	}
-	send()
-	b.ReportAllocs()
-	for b.Loop() {
-		send()
-	}
-	b.ReportMetric(float64(len(link.tick)), "wire-B/op")
-	for _, p := range s.players {
-		p.dropBatch()
-	}
-	if len(link.tick) == 0 || len(log.lines) != 0 {
-		b.Fatalf("sending list: %v", log.lines)
+	for _, players := range []int{1000, 10_000} {
+		c, data := realCodec(b)
+		framer, err := frame.NewFramer(1, 1, 256, buf.Get)
+		if err != nil {
+			b.Fatal(err)
+		}
+		log, space := &testLog{}, make([]byte, 1<<20)
+		pub := publish.New(publish.Options{Data: data, Codec: c, Framer: framer, Network: sinks{}, Log: log})
+		var publishing batches
+		pub.Attach(&publishing)
+		var now time.Duration
+		s := New(Options{Publisher: pub, Data: data, Now: func() time.Duration { return now }, Log: log})
+		random := rand.New(rand.NewPCG(1, 2))
+		skin := make([]byte, 850)
+		for i := range players {
+			p := &Player{s: s, profile: profile(fmt.Sprint("Bot", i))}
+			for i := range skin {
+				skin[i] = byte(random.Uint32())
+			}
+			p.profile.ID = [16]byte(skin)
+			p.profile.Properties = []out.Property{{Name: "textures", Value: base64.StdEncoding.EncodeToString(skin)}}
+			p.tab.ready = true
+			p.viewer = pub.Add(&sink{wire: wire{id: uint32(i)}, space: space}, &entity.Entity{ID: entity.ID(i + 1)}, 10)
+			p.viewer.SetListed()
+			s.players = append(s.players, p)
+			s.enlist(p)
+		}
+		step := func() {
+			s.now++
+			now += tick.Period
+			for range (players + 299) / 300 {
+				s.players[random.IntN(players)].measure(now.Milliseconds() - random.Int64N(100))
+			}
+		}
+		// again lets somebody come back, who gets the whole list then
+		again := func(i int) {
+			p := s.players[i]
+			s.players = append(slices.Delete(s.players, i, i+1), p)
+			s.delist(p)
+			s.enlist(p)
+			p.sendList(0)
+		}
+		b.Run(fmt.Sprintf("join/%d", players), func(b *testing.B) {
+			again(players - 1)
+			b.ReportAllocs()
+			for b.Loop() {
+				step()
+				again(players - 1)
+			}
+		})
+		b.Run(fmt.Sprintf("leave-and-join/%d", players), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				step()
+				again(random.IntN(players))
+			}
+		})
+		b.Run(fmt.Sprintf("pings/%d", players), func(b *testing.B) {
+			var longest, all time.Duration
+			b.ReportAllocs()
+			for b.Loop() {
+				worst := time.Duration(0)
+				for range latencyEvery {
+					step()
+					begun := time.Now()
+					s.sendPings()
+					took := time.Since(begun)
+					worst, all = max(worst, took), all+took
+					for _, x := range publishing { // on the workers
+						for i := range x.Items(&tick.Tick{Number: s.now}) {
+							x.Run(nil, 0, i)
+						}
+					}
+				}
+				longest += worst
+			}
+			b.ReportMetric(float64(longest.Microseconds())/float64(b.N), "us/longest-tick")
+			b.ReportMetric(float64(all.Microseconds())/float64(b.N), "us/round")
+		})
+		if len(log.lines) != 0 {
+			b.Fatalf("%v", log.lines)
+		}
 	}
 }
 
