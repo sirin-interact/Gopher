@@ -54,6 +54,22 @@ func (d *datapacks) options(packs []versionpack.Datapack, warn func(error)) vers
 	return versionpack.Options{Pack: d.pack.Static, Bundle: d.pack.Datapack, Datapacks: packs, Layouts: codec.Layouts, Warn: warn}
 }
 
+// features returns what the world has, and nothing for one that is still to be made.
+func (d *datapacks) features() []key.Key {
+	level, err := store.ReadLevel(d.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	list := []key.Key{registry.Vanilla}
+	saved, _ := level.List("enabled_features")
+	for i := range saved.Len() {
+		if name, ok := saved.Items[i].(string); ok {
+			list = append(list, key.Full(name))
+		}
+	}
+	return list
+}
+
 // found lists the names of what may be a datapack in the folder of the world.
 func (d *datapacks) found() (names []string, err error) {
 	entries, err := os.ReadDir(filepath.Join(d.dir, "datapacks"))
@@ -242,8 +258,10 @@ func (d *datapacks) load(logger log.Logger) (*registry.Data, error) {
 	}
 	packs, done := d.open(names, warn)
 	defer done()
+	o := d.options(packs, warn)
+	o.Features = d.features()
 	var err error
-	d.data, err = versionpack.Load(d.options(packs, warn))
+	d.data, err = versionpack.Load(o)
 	return d.data, err
 }
 
@@ -369,15 +387,3 @@ func plainTree(v any) any {
 }
 
 func (*datapacks) Bundle(d *registry.Data) []byte { return versionpack.Bundle(d) }
-
-// features returns what experiments turn on, whether or not the server has it.
-func (d *datapacks) features(packs []string) []key.Key {
-	list := []key.Key{"minecraft:vanilla"}
-	names, metas := versionpack.Experiments(d.data)
-	for i, name := range names {
-		if slices.Contains(packs, name) {
-			list = append(list, versionpack.FeaturesOf(metas[i])...)
-		}
-	}
-	return list
-}

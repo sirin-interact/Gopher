@@ -290,6 +290,13 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 			tests = append(tests, func(e Entity) bool { return e.Detail(kind, name) == want })
 		}
 	}
+	if kind == "raider" { // what it does not say has to be false
+		for _, name := range known[kind] {
+			if !slices.Contains(names, name) {
+				tests = append(tests, func(e Entity) bool { return e.Detail(kind, name) == false })
+			}
+		}
+	}
 	return tests
 }
 

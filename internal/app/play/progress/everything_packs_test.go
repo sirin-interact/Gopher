@@ -245,7 +245,7 @@ func (x *diligent) byListening() {
 		x.Beings(nil).Consuming(p.Player, &one, false, &left)
 	}
 	x.Beings(nil).Bending(p.Entity, x.spawn("arrow", 0, 64, 0), &entities.BowShot{Bow: x.stack("crossbow", 1)})
-	x.Beings(nil).Resting(p.Player, at, entities.Sleeps)
+	x.Beings(nil).Resting(p.Player, at, entities.Sleeps, false)
 	for kind := range x.kinds {
 		e, points := x.animal(kind, "", false), int32(1)
 		x.Beings(nil).Breeding(e, e, e, p.Entity, item.Stack{}, &points)

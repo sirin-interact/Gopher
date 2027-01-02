@@ -12,6 +12,7 @@ type Region struct {
 	mem    []byte
 	name   string
 	files  []*os.File
+	claim  func(offset, size int) error // nil where memory cannot be reserved
 	unlink func() error
 	free   func() error
 }
@@ -26,6 +27,17 @@ func Create(dir string, size int) (*Region, error) {
 		return nil, fmt.Errorf("shared memory of %d bytes: %w", size, err)
 	}
 	return r, nil
+}
+
+// Reserve takes the memory for a part now, so that a lack of it is an error instead of a bus error later. The rest takes none until it is touched.
+func (r *Region) Reserve(offset, size int) error {
+	if r.claim == nil {
+		return nil
+	}
+	if err := r.claim(offset, size); err != nil {
+		return fmt.Errorf("reserve %d bytes of shared memory: %w", size, err)
+	}
+	return nil
 }
 
 func (r *Region) Bytes() []byte { return r.mem }

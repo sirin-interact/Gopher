@@ -103,7 +103,7 @@ type Entity interface {
 	Flag(name string) bool
 	// Component reads a variant such as minecraft:sheep/color, or returns nil.
 	Component(name key.Key) any
-	// Detail reads a fact of one kind of entity: sheep sheared, cube_mob size, fishing_hook in_open_water, raider is_captain.
+	// Detail reads a fact of one kind of entity: sheep sheared, cube_mob size, fishing_hook in_open_water, raider has_raid and is_captain.
 	// The result is a bool, a number or nil.
 	Detail(kind, name string) any
 }

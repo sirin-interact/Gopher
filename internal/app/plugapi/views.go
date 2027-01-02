@@ -41,6 +41,15 @@ var views = map[string]view{
 	"friction": {frictionView, setFriction},
 	"exempt":   {get: exemptView},
 	"inPeace":  {inPeaceView, setInPeace},
+	"rolls": {func(_ *API, e *entity.Entity) any {
+		if v, ok := entities.Rolling(e); ok {
+			return int32(v)
+		}
+		return nil
+	}, func(a *API, e *entity.Entity, v *nbt.Compound) bool {
+		x, ok := verdictOf(v)
+		return ok && a.game.Entities.SetRolling(e, x)
+	}},
 	"synced":   {get: (*API).syncedView},
 	"boost":    {(*API).boostView, (*API).setBoost},
 	"school":   {get: (*API).schoolView},
@@ -821,6 +830,10 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			return nil, err
 		}
 		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
+	},
+	// Whether the beam of a guardian shines now as it should.
+	"shine": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.ShowBeam(e, number(v, theValue) != 0))
 	},
 	// Whether a cube explodes with what it has swallowed. 1 lights it.
 	"explosive": func(a *API, e *entity.Entity, v any) (any, error) {

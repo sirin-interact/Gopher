@@ -174,7 +174,7 @@ func connected(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 	return client, accepted
 }
 
-func newHub(t *testing.T) *Hub {
+func newHub(t testing.TB) *Hub {
 	t.Helper()
 	h, err := New(1)
 	if err != nil {
