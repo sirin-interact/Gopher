@@ -114,6 +114,7 @@ func undone(name string) bool {
 const (
 	cooldownField = "cooldown:"
 	chanceField   = "drop_chances:" // with the number of the slot behind it
+	partField     = "component:"    // with its name behind it
 )
 
 // chanceOf returns the chance that a mob drops a piece of its equipment. Everybody else drops all of it.
