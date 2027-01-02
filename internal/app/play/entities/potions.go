@@ -476,6 +476,10 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 	if !ok {
 		return
 	}
+	if len(c.list) == 0 { // it touches nobody
+		clear(c.touched)
+		return
+	}
 	for id, until := range c.touched {
 		if e.Age >= until {
 			delete(c.touched, id)
@@ -484,6 +488,7 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 	r := s.roomOf(e)
 	var near []*entity.Entity
 	some := false // who is in its box. Plugins hear of them even when it touches nobody
+	wide := c.Radius
 	r.ents.InBox(e.Body.Box(), func(o *entity.Entity) bool {
 		if LivingOf(o) == nil || !hittable(o) {
 			return true
@@ -494,8 +499,8 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 		if _, was := c.touched[o.ID]; was {
 			return true
 		}
-		if x, z := o.Body.Pos.X-e.Body.Pos.X, o.Body.Pos.Z-e.Body.Pos.Z; x*x+z*z <= c.Radius*c.Radius {
-			near = append(near, o)
+		if x, z := o.Body.Pos.X-e.Body.Pos.X, o.Body.Pos.Z-e.Body.Pos.Z; wide >= cloudLeast && x*x+z*z <= wide*wide {
+			near, wide = append(near, o), wide+c.OnUse // too small for the next one, maybe
 		}
 		return true
 	})
