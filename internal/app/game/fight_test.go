@@ -497,8 +497,11 @@ func TestBedsOfEveryVersion(t *testing.T) {
 			heard(false)
 			told := 0
 			for _, m := range a.read() {
-				if m, ok := m.(*out.SystemChat); ok && strings.Contains(plain(m.Text), "spawn.not_valid") {
+				if e, ok := m.(*out.Event); ok && e.Code == eventNoReturn {
 					told++
+				}
+				if c, ok := m.(*out.SystemChat); ok && strings.Contains(plain(c.Text), "spawn.not_valid") {
+					t.Errorf("after %s Alice reads twice that her bed is gone", spoils)
 				}
 			}
 			if told != i+1 {

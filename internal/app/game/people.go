@@ -624,8 +624,7 @@ func (g *Game) revive(p *person, had bool) {
 			back = g.entities.RespawnWithoutHome
 		}
 		if to = g.comeback(); lost || had && p.body.Home == nil {
-			p.Send(&out.Event{Code: eventNoReturn})
-			p.body.Tell(translated("block.minecraft.spawn.not_valid"), false)
+			p.Send(&out.Event{Code: eventNoReturn}) // the client has words for it
 		}
 	}
 	if at, ok := back(p.body, to); ok {
