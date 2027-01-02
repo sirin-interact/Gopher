@@ -70,25 +70,30 @@ const (
 // llamaFoes are the classes besides illagers that the llamas of a trader spit at.
 var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager", "Frostbite"}
 
-func llamaKind(flees float64, wolves *[]registry.ID) *species {
+func llamaKind(flees goal, wolves *[]registry.ID) *species {
 	k := mountable(animal("llama", 2, 1.25, 1, "minecraft:llama_tempt_items"), &riding{holds: func(*Entities, *Player, *entity.Entity, *Mob) bool { return false }})
 	k.goals = []goal{
-		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, flees), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), followsParent(6, 1), stroll(7, 0.7),
+		staysAfloat(0), steedBucks(1, steedHurry), flees, llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), followsParent(6, 1), stroll(7, 0.7),
 		watches(8, 6), glances(9),
 	}
 	k.hunts, k.heels = []goal{llamaStrikesBack(1), llamaHuntsWolves(2, wolves)}, llamaHeels
 	k.nature, k.act = func() nature { return &Llama{} }, llamaLives
 	k.born, k.begets, k.bears, k.pairs = llamaBorn, llamaBegets, llamaBears, llamaPairs
 	k.uses = steedUses(steedWays{meals: llamaMeals[:], wild: true, stays: llamaStays})
-	k.sound, k.spawns, k.dreads = mountSound("llama", "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), farmDread
+	k.sound, k.spawns = mountSound("llama", "", horseLoud), onBlocks("minecraft:animals_spawnable_on")
 	k.fussy, k.stiff = true, true
 	return k
 }
 
+// llamaPanics makes one run that has nobody to spit at.
+func llamaPanics(rank int8, pace float64) goal {
+	return petWhen(mountPanics(rank, pace), func(t *thought) bool { return t.prey() == nil && !t.pursues("ranged_attack") })
+}
+
 func traderLlamaKind(wolves, foes *[]registry.ID) *species {
-	k := llamaKind(2, wolves)
+	k := llamaKind(mountPanics(1, 2), wolves) // it runs first, and spits after that
 	k.hunts = []goal{llamaStrikesBack(1), llamaGuards(1), llamaHuntsWolves(2, wolves), huntsUp(2, huntOdds, llamaUp, foes, nil)}
-	k.nature, k.act, k.spawns, k.dreads = func() nature { return &TraderLlama{Leaves: traderLlamaFor} }, traderLlamaLives, nil, usualDread
+	k.nature, k.act, k.spawns = func() nature { return &TraderLlama{Leaves: traderLlamaFor} }, traderLlamaLives, nil
 	return k
 }
 
