@@ -19,6 +19,7 @@ type witherMind struct {
 	heads  [3]witherHead // the middle, the left and the right one
 	breaks int32         // ticks until it breaks the blocks around it, 0 when nothing has hurt it
 	foe    entity.ID     // who hurt it since it looked for somebody the last time
+	kept   entity.ID     // the target that somebody does not let it give up, however far away it is
 	grudge int32         // ticks until it gives up a target that has hurt it and that it does not see, 0 for other targets
 	seen   int32         // ticks since it sees its target
 	way    witherWay
@@ -192,12 +193,19 @@ func (s *Service) isWitherPrey(l *land, o *entity.Entity) bool {
 
 // aimWither gives a head a target unless somebody objects. o is nil for none.
 func (s *Service) aimWither(l *land, e *entity.Entity, m *witherMind, head int, o *entity.Entity, why entities.Aim) {
-	h, was, keeps := &m.heads[head], m.heads[head].target, true
-	if why == entities.Forgotten {
-		o, why = s.env.Entities().Loses(e, was, func(o *entity.Entity) bool { return s.isWitherPrey(l, o) })
-		o, keeps = nil, o != nil
+	h, lost, may := &m.heads[head], why == entities.Forgotten, true
+	was := h.target
+	if lost {
+		var left *entity.Entity
+		left, why = s.env.Entities().Loses(e, was, func(o *entity.Entity) bool { return s.isWitherPrey(l, o) })
+		may = left != nil
 	}
-	if !s.ears.Targeting(e, &o, why) && keeps || !s.here(l, e) {
+	if fine := s.ears.Targeting(e, &o, why); !s.here(l, e) {
+		return
+	} else if !fine && may {
+		if lost {
+			m.kept = was
+		}
 		return
 	}
 	if h.target = 0; s.isWitherPrey(l, o) {
@@ -224,7 +232,7 @@ func (s *Service) witherSeeks(l *land, e *entity.Entity, m *witherMind) {
 	case h.target == 0:
 		h.next = m.age + middleHeadRests
 	case !fair(o):
-		lost = true
+		lost = m.kept != h.target || !s.isWitherPrey(l, o)
 	case m.grudge > 0:
 		if m.grudge--; s.witherSees(l, e, o) {
 			m.grudge = witherGrudge

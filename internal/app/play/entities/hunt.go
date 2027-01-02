@@ -142,15 +142,25 @@ func gives(t *thought) {
 	}
 }
 
-func (t *thought) forgets() {
+func (t *thought) forgets() { t.forgetsAs("") }
+
+// forgetsAs is forgets with a reason of its own for a target that it still may hunt.
+func (t *thought) forgetsAs(why Aim) {
 	if was := t.m.mind.target; was != 0 {
 		t.m.mind.target, t.m.mind.lost = 0, 0
-		t.plan(deed{do: forgetsTarget, other: was})
+		t.plan(deed{do: forgetsTarget, other: was, name: key.Key(why)})
+	}
+}
+
+// forgives makes a being forget a target that no goal of it looks after as soon as it cannot hunt that one any more.
+func (t *thought) forgives() {
+	if t.m.mind.target != 0 && t.m.mind.hunts == 0 && t.prey() == nil {
+		t.forgets()
 	}
 }
 
 func (t *thought) aim(o *entity.Entity, why Aim) {
-	t.m.mind.target, t.m.mind.lost, t.m.mind.called, t.aimed, t.found = o.ID, 0, false, true, o.ID
+	t.m.mind.target, t.m.mind.lost, t.m.mind.called, t.m.mind.kept, t.aimed, t.found = o.ID, 0, false, false, true, o.ID
 	t.plan(deed{do: asksForTarget, other: o.ID, name: key.Key(why)})
 }
 
@@ -187,11 +197,23 @@ func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		_, stand := o.Logic.(*Stand)
 		return stand || r.mayBeHunted(o, m.kind.ghasts)
 	})
+	if was != nil && d.name != "" {
+		why = Aim(d.name)
+	}
+	if m.mind.target == 0 && (was != nil || why == Forgotten || why == TargetElsewhere || s.data.Version.Protocol < saysWhyLost) {
+		m.mind.target = d.other // others still see whom it gives up
+	}
 	if !s.env.Listener.Targeting(e, &to, why) {
 		to = was
 	}
-	if alive(e) && alive(to) && to != e {
-		m.hunt(to)
+	if m.mind.target == d.other {
+		m.mind.target = 0
+	}
+	if !alive(e) || !alive(to) || to == e || !m.hunt(to) {
+		return
+	}
+	if !m.kind.senses { // none of its goals looks whether that one is still close
+		m.mind.hunts, m.mind.kept = 0, true
 	}
 }
 
@@ -199,29 +221,31 @@ func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func (s *Entities) forgets(e *entity.Entity, m *Mob) {
 	if was := m.mind.target; was != 0 {
 		m.mind.target = 0
-		forgetsTarget(s, e, m, &deed{other: was})
+		forgetsTarget(s, e, m, &deed{other: was, name: key.Key(Forgotten)})
 	}
 }
 
-// Loses says why a being does not hunt somebody any more, and returns whom if it still may.
+const saysWhyLost = 775 // protocol of the first version in which goals tell the dead and the barred from those that are far away
+
+// Loses says why a being does not hunt somebody any more, and returns whom if it still may. To those with senses everybody is invalid whom they do
+// not see in their level.
 func (s *Entities) Loses(e *entity.Entity, id entity.ID, may func(o *entity.Entity) bool) (*entity.Entity, Aim) {
-	here := s.roomOf(e)
-	o := here.ents.ByID(id)
-	if o == nil {
-		for _, r := range s.rooms {
-			if r != nil && r != here && r.ents.ByID(id) != nil {
-				return nil, TargetElsewhere
-			}
-		}
-		return nil, Forgotten
+	gone, barred, away, far := TargetDied, TargetBarred, Forgotten, Forgotten
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.senses {
+		gone, away, far = TargetBarred, TargetElsewhere, TargetBarred
+	} else if s.data.Version.Protocol < saysWhyLost {
+		gone, barred = Forgotten, Forgotten
 	}
-	if l := LivingOf(o); l != nil && l.Dead() {
-		return nil, TargetDied
+	o := s.roomOf(e).ents.ByID(id)
+	switch p := s.PlayerByID(id); {
+	case o == nil && p != nil && !p.Dead():
+		return nil, away
+	case o == nil || LivingOf(o) != nil && LivingOf(o).Dead():
+		return nil, gone
+	case !may(o):
+		return nil, barred
 	}
-	if !may(o) {
-		return nil, TargetBarred
-	}
-	return o, Forgotten
+	return o, far
 }
 
 // hunt makes a being hunt somebody whom none of its goals has chosen. One that never hunts does not.
@@ -229,7 +253,7 @@ func (m *Mob) hunt(o *entity.Entity) bool {
 	if m.kind == nil || len(m.kind.hunts) == 0 {
 		return false
 	}
-	m.mind.target, m.mind.lost, m.mind.called = o.ID, 0, false
+	m.mind.target, m.mind.lost, m.mind.called, m.mind.kept = o.ID, 0, false, false
 	if x := m.mind.rule; x == nil || x.hunts&1 == 0 && x.allows(&m.kind.hunts[0]) {
 		m.mind.hunts |= 1
 	}

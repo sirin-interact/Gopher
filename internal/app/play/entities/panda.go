@@ -221,7 +221,7 @@ func pandaShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 // pandaMinds lets babies sneeze, adults pick up food, and counts.
 func pandaMinds(t *thought) {
 	x, d := t.m.Nature.(*Panda), &t.m.mind.dice
-	t.farmForgives()
+	t.forgives()
 	x.sulks, x.rests, x.wakes = max(x.sulks-1, 0), max(x.rests-1, 0), max(x.wakes-1, 0)
 	if x.shakes > 0 {
 		x.shakes--

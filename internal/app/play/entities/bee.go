@@ -458,8 +458,9 @@ func beeCalms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x.calmsDown()
-	x.any, m.mind.target = false, 0
+	x.any = false
 	x.show(s, e)
+	s.forgets(e, m)
 }
 
 func (t *thought) beeFeeds() {

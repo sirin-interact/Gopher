@@ -211,7 +211,7 @@ func camelComes(rank int8) goal {
 	g := brainTempted(rank, camelFollows, camelNear)
 	run := g.run
 	g.each, g.run = true, func(t *thought) {
-		if t.player(t.m.mind.feeder) != nil {
+		if t.feeder() != nil {
 			run(t)
 		}
 	}

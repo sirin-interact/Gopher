@@ -29,6 +29,12 @@ var rovers = [...]string{
 	"Villager", "Warden", "ZombieNautilus", "Zoglin",
 }
 
+// sensing are the classes of those that notice others only now and then, and forget them in a way of their own.
+var sensing = [...]string{
+	"Allay", "Armadillo", "Axolotl", "Breeze", "Camel", "CamelHusk", "CopperGolem", "Creaking", "Frog", "Goat", "Hoglin", "Nautilus", "Piglin", "PiglinBrute", "Sniffer",
+	"Tadpole", "Villager", "Warden", "ZombieNautilus", "Zoglin",
+}
+
 // allKinds returns every species and projectile by class.
 func (s *Entities) allKinds() (map[string]*species, map[string]*flight) {
 	all, kinds, flights := batches(), newKinds(), newFlights()
@@ -47,6 +53,9 @@ func (s *Entities) allKinds() (map[string]*species, map[string]*flight) {
 	}
 	for _, class := range rovers {
 		kinds[class].roves = true
+	}
+	for _, class := range sensing {
+		kinds[class].senses = true
 	}
 	usual := newKinds()
 	for class, k := range kinds {

@@ -51,11 +51,12 @@ type mind struct {
 	target  entity.ID
 	lost    int32     // ticks since it saw its target, below 0 when it has not seen it yet
 	called  bool      // others have asked it to hunt its target
+	kept    bool      // somebody did not want it to give its target up
 	noted   int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
 	grudge  entity.ID // who hurt it before a hit that makes nobody angry
 	mate    entity.ID
-	feeder  entity.ID // the player whose food it follows
-	unmoved int32     // the age until which it follows nobody, because somebody did not want it to
+	feeder  entity.ID // whom it follows for food, 0 when somebody objects
+	allowed int32     // its age when others were asked about that
 	parent  entity.ID
 	feared  entity.ID
 	watch   entity.ID
@@ -237,8 +238,9 @@ func (t *thought) think() {
 	if m.kind.picks != nil {
 		m.kind.picks(t)
 	}
-	if t.choose(m.kind.hunts, &m.mind.hunts, x.hunts); m.mind.rule != nil {
-		t.farmForgives() // a plugin may have taken away the goals that would
+	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
+	if m.mind.rule != nil || m.mind.kept {
+		t.forgives()
 	}
 	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()

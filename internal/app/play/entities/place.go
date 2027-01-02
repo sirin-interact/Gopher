@@ -284,6 +284,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		if f, ok := e.Filed.(*filed); ok {
 			f.who = e
 		}
+		if m, ok := e.Logic.(*Mob); ok {
+			m.mind.target = 0 // it forgets whom it hunted in the other level, and nobody hears of that
+		}
 	}
 	s.setPlace(e, to.Pos, to.Rot)
 	s.enterAs(e, was, to.Level)
