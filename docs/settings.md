@@ -61,7 +61,7 @@ Other differences:
 
 ## Start options
 
-`gopher --help` lists all of them. The options of Paper and the parts of its start line work, among them `--port`, `--world`, `--plugins`, `--add-plugin`, `--forceUpgrade` and `--nogui`. Gopher has these in addition:
+`gopher --help` lists all of them. The options of Paper and the parts of its start line work, among them `--port`, `--world`, `--plugins`, `--add-plugin`, `--forceUpgrade`, `--nogui` and `--safeMode`, which leaves out the datapacks. Gopher has these in addition:
 
 | Option | |
 |---|---|
