@@ -36,6 +36,7 @@ type Viewer struct {
 	member int // in group.members
 
 	view    int32
+	loaded  int32 // chunks around the player that stay loaded, if that is more than it gets
 	alive   int32 // chunks around the player that run, 0 for as many as the level has
 	area    area
 	before  area // at the previous publish
@@ -106,6 +107,14 @@ func (v *Viewer) Send(m out.Message) {
 // SetView changes how many chunks the client gets in each direction.
 func (v *Viewer) SetView(chunks int32) { v.view = min(max(chunks, minView), maxView) }
 
+// SetLoaded changes how many chunks around the player stay loaded. There are never fewer than the client gets.
+func (v *Viewer) SetLoaded(chunks int32) {
+	if v.loaded != chunks {
+		v.loaded = chunks
+		v.Revive()
+	}
+}
+
 // SetAlive changes how many chunks around the player run, 0 for as many as the level has.
 func (v *Viewer) SetAlive(chunks int32) {
 	if v.alive != chunks {
@@ -117,13 +126,13 @@ func (v *Viewer) SetAlive(chunks int32) {
 // Revive says again which chunks around the player are alive, after that has changed for its level.
 func (v *Viewer) Revive() {
 	if v.level != nil && v.centered {
-		v.ask()
+		v.load()
 	}
 }
 
-// ask has the chunks loaded that the viewer is to see.
-func (v *Viewer) ask() {
-	v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius, v.alive, !v.idle)
+// load asks for the chunks around the viewer.
+func (v *Viewer) load() {
+	v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, max(v.area.radius, min(v.loaded, maxView)), v.alive, !v.idle)
 }
 
 // Enter moves the viewer to a level, after its client was told to forget everything. The chunks come again from the next publish on.
@@ -273,7 +282,7 @@ func (v *Viewer) follow() {
 	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
 		if v.idle != idle {
-			v.ask()
+			v.load()
 		}
 		return
 	}

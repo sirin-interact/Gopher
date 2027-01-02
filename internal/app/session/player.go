@@ -49,6 +49,7 @@ type Player struct {
 	viewer   *publish.Viewer
 	settings in.Settings
 	own      reach // instead of that of the level, 0 for the same
+	sends    int32 // chunks, 0 for as many as its level
 	told     reach // what the client knows
 	mode     int8
 	previous int8

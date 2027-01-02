@@ -42,7 +42,6 @@ import org.bukkit.block.TrialSpawner;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Door;
 import org.bukkit.damage.DamageSource;
-import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Boss;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
@@ -259,8 +258,6 @@ final class EntityEvents {
         EventBridge.call(e, breaksDoor ? new EntityBreakDoorEvent((LivingEntity) entity, block, to) : new EntityChangeBlockEvent(entity, block, to));
     }
 
-    /** Old plugins listen to events that only know players. */
-    @SuppressWarnings("deprecation")
     private static void pickedUp(Events.EntityPickupItem e) {
         if (e.arrow() != Entities.NOBODY) {
             DetailEvents.arrowTaken(e);
@@ -269,10 +266,8 @@ final class EntityEvents {
         LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);
         Item item = Wire.entity(e.it(), Item.class);
         if (entity instanceof Player player) {
-            if (!EventBridge.call(e, new PlayerAttemptPickupItemEvent(player, item, e.left()))
-                    || !EventBridge.call(e, new PlayerPickupItemEvent(player, item, e.left()))) {
-                return;
-            }
+            Pickups.item(e, player, item);
+            return;
         }
         EventBridge.call(e, new EntityPickupItemEvent(entity, item, e.left()));
     }
@@ -369,10 +364,11 @@ final class EntityEvents {
 
     private static void vehicleDamaged(Events.VehicleDamage e) {
         Entity by = Wire.entity(e.by());
-        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
+        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
+        DamageSource source = Wire.harm(vehicle, by);
         VehicleDamageEvent event;
         try {
-            event = (VehicleDamageEvent) VEHICLE_DAMAGE.invokeExact(Wire.entity(e.id(), Vehicle.class), source, by, e.damage());
+            event = (VehicleDamageEvent) VEHICLE_DAMAGE.invokeExact(vehicle, source, by, e.damage());
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }

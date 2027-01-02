@@ -481,6 +481,7 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		x.flight.kept && x.Owner != (entity.UUID{}) && x.Owner != p.UUID {
 		return
 	}
+	s.unseen = nil
 	if x.Pickup == Anybody && !p.Abilities.Instabuild {
 		if p.room(s, x.Item) <= 0 {
 			return

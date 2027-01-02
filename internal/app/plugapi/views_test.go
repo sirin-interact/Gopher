@@ -1,14 +1,17 @@
 package plugapi
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/places"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -70,7 +73,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone", "passage", "stance"}, name) { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone", "passage", "stance", "unseen"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -227,6 +230,38 @@ func TestWhatBeingsTell(t *testing.T) {
 		}{{cow, "alone", int32(30)}, {cow, "weight", 0.08}, {cow, "gills", int8(0)}, {c.id, "weight", 0.08}, {c.id, "gills", int8(0)}} {
 			if v, err := core.EntityMeta(x.id, x.field); err != nil || v != x.want {
 				t.Errorf("%s of %d is %v, %v, want %v", x.field, x.id, v, err, x.want)
+			}
+		}
+	})
+}
+
+// TestHarm tells what hurts somebody while plugins are asked about it.
+func TestHarm(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		harm := func(id int32) string {
+			v, err := core.EntityMeta(id, "harm")
+			if err != nil {
+				t.Error(err)
+			}
+			return nbt.Format(v)
+		}
+		heard := ""
+		r.host.On(event.KindEntityDamage, func(e event.Event) { heard = harm(e.(*event.EntityDamage).ID) })
+		kind := r.entities.Damage("minecraft:cactus")
+		for _, x := range []struct {
+			src  entities.Source
+			want string
+		}{
+			{entities.Source{Type: kind.Type, By: r.people[entity.ID(c.id)].body.Entity}, fmt.Sprintf("{type:%d,by:%d,direct:-1}", kind.Type, c.id)},
+			{entities.Source{Type: kind.Type, At: &geom.Vec3{X: 1, Y: 2, Z: 3}}, fmt.Sprintf("{type:%d,by:-1,direct:-1,at:[1.0d,2.0d,3.0d]}", kind.Type)},
+		} {
+			cow := r.spawnCow(r.here(3, 1, 3))
+			r.entities.Hurt(r.levels[0].Ents.ByID(entity.ID(cow)), x.src, 1)
+			if heard != x.want || harm(cow) != "{}" {
+				t.Errorf("harmed by %s, want %s, and %s after it", heard, x.want, harm(cow))
 			}
 		}
 	})

@@ -250,7 +250,7 @@ func (p *Publisher) send(worker, item int) {
 		if item == 0 {
 			for _, v := range p.moved {
 				if v.level != nil && v.centered { // or a plugin has taken it away since
-					v.ask()
+					v.load()
 				}
 			}
 			return

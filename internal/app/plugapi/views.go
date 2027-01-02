@@ -23,6 +23,7 @@ type view struct {
 var views = map[string]view{
 	"hook":     {(*API).hookView, (*API).setHook},
 	"client":   {get: (*API).clientView},
+	"harm":     {get: (*API).harmView},
 	"keys":     {get: keysView},
 	"stuckIn":  {get: stuckView},
 	"pushed":   {get: pushedView},
@@ -60,6 +61,7 @@ var views = map[string]view{
 	"drinks":   {drinksView, setDrinks},
 	"treasure": {treasureView, setTreasure},
 	"explored": {get: exploredView},
+	"unseen":   {func(*API, *entity.Entity) any { return nil }, setUnseen},
 	"wool":     {woolView, (*API).setWool},
 	"sips": {func(_ *API, e *entity.Entity) any { return ticksIn(entities.Sips(e)) }, func(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 		n, ok := v.Int32(theValue)
@@ -236,6 +238,19 @@ func (a *API) clientView(e *entity.Entity) any {
 		PutBool("listed", x.Listed).Put("particles", int32(x.Particles))
 }
 
+// harmView is what hurts somebody at this moment. Its direct entity is nobody when the one to blame has hit by himself.
+func (a *API) harmView(e *entity.Entity) any {
+	src, ok := a.game.Entities.Harming(e)
+	if !ok {
+		return nil
+	}
+	c := nbt.NewCompound().Put("type", int32(src.Type)).Put("by", idOf(src.By)).Put("direct", idOf(src.Direct))
+	if at := src.At; at != nil {
+		c.Put("at", nbt.NewList(nbt.Double, at.X, at.Y, at.Z))
+	}
+	return c
+}
+
 func keysView(_ *API, e *entity.Entity) any {
 	if p := playerIn(e); p != nil {
 		return int32(p.Keys)
@@ -249,6 +264,12 @@ func stuckView(_ *API, e *entity.Entity) any {
 		return []int32{at.X, at.Y, at.Z}
 	}
 	return nil
+}
+
+func setUnseen(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	a.game.Entities.TakeUnseen(e, on)
+	return ok
 }
 
 // pushedView is what a piston does to an entity if it does not move it.

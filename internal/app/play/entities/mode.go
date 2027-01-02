@@ -3,6 +3,7 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Mode is a game mode, numbered as on the wire and on disk.
@@ -99,6 +100,7 @@ func (s *Entities) ForceMode(p *Player, m Mode) bool {
 
 // become changes the mode and what follows from it, and returns the one before.
 func (s *Entities) become(p *Player, m Mode, why ModeCause) (was Mode, ok bool) {
+	p.ModeNote = text.Text{}
 	if !m.Valid() || p.Mode == m || !s.asks(p, m, why) {
 		return p.Mode, false
 	}
