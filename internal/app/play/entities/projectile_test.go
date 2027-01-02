@@ -305,6 +305,24 @@ func TestThrownThings(t *testing.T) {
 	}
 }
 
+func TestArrowsThatPistonsPushComeLooseAtOnce(t *testing.T) {
+	b := newMeadow(t, nil)
+	e := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+	x := e.Logic.(*Projectile)
+	b.until("it is stuck", 20, func() bool { return x.stuck })
+	sp := b.shapes.Space(b.level.Blocks)
+	sp.Beings = b.rooms[0].ents
+	x.Budged(e, sp)
+	equal(t, "on the floor it stays", x.stuck, true)
+	e.Body.Pos.Y += 0.51
+	e.Next.Pos = e.Body.Pos
+	x.Budged(e, sp)
+	equal(t, "pushed up it is loose", x.stuck, false)
+	up := e.Body.Pos.Y
+	b.pass(2)
+	equal(t, "and falls without waiting", e.Body.Pos.Y < up, true)
+}
+
 func TestBurningArrows(t *testing.T) {
 	b := newMeadow(t, nil)
 	_, m := b.put("cow", 3.5, 64, 0.5)
