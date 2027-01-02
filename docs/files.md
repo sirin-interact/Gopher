@@ -23,7 +23,7 @@ Everything that Gopher needs for itself is in `.gopher` in the folder of the ser
 | `crash` | Reports about crashes of the server | yes |
 | `profiles` | What `/gopher profile` has written | yes |
 | `names` | Names of Spigot for old plugins, only if you put them there | |
-| `cache` | Data of Minecraft, libraries, Java. In `start` is Minecraft's own code as Java can load it quickly, about 160 MB. Gopher makes that by itself a while after the first new land, and again after an update | yes, while the server is stopped. The next start downloads it again |
+| `cache` | Data of Minecraft, libraries, Java. In `start` is Minecraft's own code as Java can load it quickly, 123 to 154 MB depending on the version. Gopher makes that by itself a while after the first new land, and again after an update | yes, while the server is stopped. The next start downloads it again |
 | `run` | Files of the running server | it is emptied at every start |
 
 ## Backups

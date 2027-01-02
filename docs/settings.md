@@ -43,7 +43,7 @@ Settings that only tune the inside of Paper pass without a word, because Gopher 
 
 Other differences:
 
-- `item-validation.book.author`, `page` and `title`, `display-name` and `lore-line`: what is too long is cut, on items that players in creative mode make up, in books that players write, and in the names of anvils. Commands and plugins may give longer texts, which stay until a player in creative mode moves the item.
+- `item-validation.book.author`, `page` and `title`, `display-name` and `lore-line`: what is too long is cut, on items that players in creative mode make up, in books that players write, and in the names of anvils. Commands and plugins may give longer texts, which stay until a player in creative mode moves the item. Values that no item can have, such as a stack of 500 or a cooldown of 0 seconds, end the connection of a player in creative mode who sends them, as in the game, and `/give` says what is wrong with them.
 - `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
 - `entities.tracking-range-y`: a group that says `default` has no limit up and down.
 - `environment.generate-flat-bedrock` counts for land that Minecraft's generator makes. What was bedrock above the lowest layer or below the roof becomes deepslate, in the nether netherrack.
@@ -51,6 +51,7 @@ Other differences:
 - `environment.fix-missing-tree-snow` counts for new land of Minecraft's generator. Snow lies on all layers of leaves there and on the ground below them.
 - `misc.below-zero-generation-in-existing-chunks`: with `false`, chunks from before Minecraft 1.18 end at the height 0 as before. Chunks that have been converted already stay as they are.
 - `entities.spawning.iron-golems-can-spawn-in-air`: villagers then also call iron golems to places where the block below does not bear them, such as slabs.
+- `simulation-distance` in `server.properties`: when it is smaller than `view-distance`, the official server also lets mobs appear in the land beyond it, where they stand still. Here all of them appear where the land runs.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).

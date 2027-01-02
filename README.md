@@ -34,7 +34,7 @@ Measured with Minecraft 26.3 and Paper build 278, one server after the other on 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/overview-dark.svg">
-  <img src=".github/assets/overview-light.svg" alt="One Go process holds the network, the tick engine, the world and the storage. The plugin host, a JVM, is connected by three pairs of ring buffers in shared memory. A second JVM, connected by a loopback socket, runs Mojang's terrain generator.">
+  <img src=".github/assets/overview-light.svg" alt="One Go process holds the network, the tick engine, the world and the storage. The plugin host, a JVM, is connected by pairs of ring buffers in shared memory. A second JVM, connected by a loopback socket, runs Mojang's terrain generator.">
 </picture>
 
 Blocks, entities, inventories and players live in the Go process. The JVM with the plugins reads the blocks, biomes and light of the loaded chunks where they are, works with copies of other things and asks for the rest. Without plugins and on finished land, the server is a single process.
@@ -56,7 +56,7 @@ Three quarters of the hardware threads belong to the phases of the tick and one 
 
 **Players join between ticks.** Their chunks and data are read in the background. The join itself, with the handlers of plugins, runs in the time that is left before the next tick. If there is none, somebody still gets in every tick or two.
 
-Redstone, fluids, pistons and hoppers run one after the other, as their order is part of the game. Hoppers, furnaces, campfires and other machines without anything to do sleep until a container or block that they look at changes, or something comes by.
+Redstone, fluids, pistons and hoppers take their turns one after the other, as their order is part of the game. When many blocks are due in a tick, workers look ahead for them: where water and lava flow, what fire can reach, whether farmland has water, what a piston pushes. The tick goroutine checks each answer again when the block has its turn, and makes all changes itself. If a plugin listens to the events of such blocks, it does without this help. Hoppers, furnaces, campfires and other machines without anything to do sleep until a container or block that they look at changes, or something comes by.
 
 ### Memory
 
@@ -92,13 +92,13 @@ A client that does not keep up gets no new chunks above 256 KiB of backlog. As o
   <img src=".github/assets/event-light.svg" alt="A block break travels to a plugin and back: the server checks a bit, writes a record into the ring, the JVM runs the handlers, blocks are read from the memory of the worlds, other calls go back through the ring, and the answer holds only what the plugins have changed.">
 </picture>
 
-Both processes map a region of shared memory with pairs of ring buffers, 23 MiB in all, one ring for each direction:
+Both processes map a region of shared memory. It has a small control area and 23 MiB for pairs of ring buffers, one ring for each direction:
 
 | Channel | Size | Used by |
 |---|---|---|
 | main | 1 MiB each way | the tick goroutine and the server thread of the JVM, without any lock |
 | async | 1 MiB down, 4 MiB up | all other threads of plugins, chat, server list pings |
-| packets | 1 MiB each way per worker, up to eight pairs | packets that plugins read or change. Unused workers leave their rings untouched |
+| packets | 1 MiB each way for each of up to eight threads | packets that plugins read or change, untouched unless a plugin uses server internals |
 
 On the main channel the side that waits first spins, usually for up to 200 µs, and then sleeps. Only a sleeping side is woken through the kernel, with one byte over a socket. While both sides are awake, an event there and back takes 0.2 to 0.4 µs and a call into the server 0.2 µs, measured on the machine above without Bukkit on top.
 
@@ -111,11 +111,13 @@ The calls and events of the bridge, more than 600 together, are declared in [`br
 - **The API comes from Paper.** Plugins link against the `paper-api` jar of your Minecraft version. The classes that connect its interfaces to our code are written as bytecode when they are first used, with the class file API of the JDK, so one plugin host serves five versions of the API. The log names methods and events that a plugin uses and Gopher does not have.
 - **Old plugins are adapted while they load.** Every jar is compared with the API, and calls that no longer fit are rewritten. Plugins from before 1.13 can go on using the old material names. On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
 - **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side.
-- **Packets pass through the JVM only if a plugin hooks into them,** for one connection or for all. Up to eight threads run these hooks, and each player stays on one of them, so a hook that hangs holds up only the players on its thread.
+- **Packets pass through the JVM only if a plugin hooks into them,** for one connection or for all. Listeners of ProtocolLib get only the types of packets that they ask for. A handler that a plugin puts into the Netty pipeline of a player gets every packet in the directions that it handles. Packets that come back unchanged can go out as they were compressed before, and the bytes of a chunk are copied only when a plugin changes them or takes them out as an array. Half as many threads as the machine has, between one and eight, run these hooks. Each player stays on one of them, so a hook that hangs holds up only the players on its thread.
 
 ### New land
 
-New land comes from Mojang's own generator, which runs in a second JVM and is connected by a loopback socket. This process also upgrades chunks that older versions have saved. It starts when there is work, takes 0.7 to 3.4 GiB of memory depending on the size of the server, and ends after a few minutes without work. Chunks that are only begun at the edge of the explored land go into the region files when the server stops, so Minecraft and Paper go on with them.
+New land comes from Mojang's own generator, which runs in a second JVM and is connected by a loopback socket. This process also upgrades chunks that older versions have saved. It starts when there is work, or as soon as a player joins if the last run of the server has made land. It may take 0.7 to 3.4 GiB of memory, depending on the size of the server, and ends after five minutes without work, or after one where memory is short. Chunks that are only begun at the edge of the explored land go into the region files when the server stops, so Minecraft and Paper go on with them.
+
+Some time after the first new land, Gopher has Java write the classes of the generator into a file in the form in which it can load them quickly. With that, a player who teleports into new land right after a start can move after 2.8 s instead of 4.9 s on 26.4.1, and after 3.5 s instead of 5.0 s on 1.21.11. These are medians of three runs on Linux, with 8 threads of a Ryzen 9 9950X that did other work as well.
 
 ### Storage
 
@@ -126,7 +128,7 @@ New land comes from Mojang's own generator, which runs in a second JVM and is co
 
 Worlds stay in the format of Minecraft and Paper, and data that Gopher does not know is written back as it was. There is no tick in which everything is saved: autosave looks at an even share of the chunks in every tick and stops after about 1 ms. The tick only copies a chunk; compression and disk are left to the background.
 
-When the server stops, up to 128 chunks go into a region file at once, compressed on all processors, so it waits for the disk a few hundred times instead of thousands. With less than 256 MB free it is eight at a time, because old chunks keep their room until the new ones are there. Chunks that the disk has as they are, with the same entities, are not written again.
+When the server stops, up to 128 chunks go into a region file at once, compressed on all processors. With 100 players all over a world it then waits for the disk a few hundred times instead of thousands. With less than 256 MiB free it is eight at a time, because old chunks keep their room until the new ones are there. Chunks that the disk has as they are, with the same entities, are not written again.
 
 ### Minecraft versions
 
@@ -134,7 +136,7 @@ Blocks, items, recipes, loot tables and collision shapes are not in this reposit
 
 The pack also holds a fingerprint for the layout of every packet, item component, particle and metadata type, 559 for 26.4.1. At each start they are compared with the ones that the code was written for. A layout that has changed stops the start with its name, instead of disconnecting players later.
 
-All five versions share one codec. A layout is registered under the first protocol that uses it, and later versions add only what is different: 1.21.11 brings 113 encoders and 63 decoders, the four versions after it 28 and 9 more.
+All five versions share one codec. A layout is registered under the first protocol that uses it, and later versions add only what is different: 1.21.11 brings 114 encoders and 63 decoders, the four versions after it 31 and 9 more.
 
 ### When something goes wrong
 

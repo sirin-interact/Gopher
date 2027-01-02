@@ -7,8 +7,8 @@
 <rect x="156" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
 <rect x="156" y="30" width="128" height="5" rx="2" fill="#8fb8c8"/>
 <text x="168" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">Compress</text>
-<text x="168" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">a worker, up to</text>
-<text x="168" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">8 chunks per file</text>
+<text x="168" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">up to 8 per file,</text>
+<text x="168" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">128 at a stop</text>
 <path d="M136 69L154 69" fill="none" stroke="#59636e" stroke-width="1.5" />
 <path d="M154 69L146 73L146 65z" fill="#59636e"/>
 <rect x="304" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />

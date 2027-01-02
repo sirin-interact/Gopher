@@ -104,6 +104,8 @@ management-server-tls-keystore-password=the password of the file
 
 At the first start the server puts a new `management-server-secret` into the file. Programs send it in the header `Authorization: Bearer <secret>`. Web pages use the subprotocol `minecraft-v1` instead, and only those in `management-server-allowed-origins` may connect.
 
+The port opens before the worlds do, and `server/started` says that players can join. At a stop `server/saving` and `server/saved` come before the connection ends. `server/saved` is missing if the save has failed.
+
 Without a keystore the management server stays off, because everybody on the way could read the secret. If all programs run on the same machine, `management-server-tls-enabled=false` is enough. The port must not be open to the internet then.
 
 ## Restarts
