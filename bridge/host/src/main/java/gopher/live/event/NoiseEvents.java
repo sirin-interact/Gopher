@@ -41,7 +41,7 @@ final class NoiseEvents {
         if (what == null) {
             return;
         }
-        GenericGameEvent event = new GenericGameEvent(what, Wire.location(e.at()), Wire.entity(e.by()), e.radius(), false);
+        GenericGameEvent event = new GenericGameEvent(what, Wire.location(e.at()).toBlockLocation(), Wire.entity(e.by()), e.radius(), false);
         EventBridge.call(e, event);
         if (event.getRadius() != e.radius()) {
             e.radius(event.getRadius());

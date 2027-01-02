@@ -66,6 +66,8 @@ import org.bukkit.util.Vector;
 public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final double MOST_LIFT = 0.4;
     private static final int BYTES_PER_EFFECT = 13;
+    private static final String ALONE = "alone";
+    private static final String HURT_FROM = "hurtDirection";
     private static final String ICON = "locator_bar_icon";
     private static final Key USUAL_STYLE = Key.key("minecraft", "default");
 
@@ -364,6 +366,45 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public void setBeeStingerCooldown(int ticks) {
         setAttached(Num.STINGERCOOLDOWN, ticks);
+    }
+
+    @Override
+    public int getNoActionTicks() {
+        return integer(ALONE, 0);
+    }
+
+    @Override
+    public void setNoActionTicks(int ticks) {
+        field(ALONE, ticks);
+    }
+
+    private float heading(String way) {
+        return field("heading") instanceof Compound now ? (float) now.decimal(way, 0) : 0;
+    }
+
+    @Override
+    public float getForwardsMovement() {
+        return heading("ahead");
+    }
+
+    @Override
+    public float getSidewaysMovement() {
+        return heading("left");
+    }
+
+    @Override
+    public float getUpwardsMovement() {
+        return heading("up");
+    }
+
+    @Override
+    public float getHurtDirection() {
+        return (float) decimal(HURT_FROM, 0);
+    }
+
+    @Override
+    public void setHurtDirection(float direction) {
+        field(HURT_FROM, direction);
     }
 
     @Override

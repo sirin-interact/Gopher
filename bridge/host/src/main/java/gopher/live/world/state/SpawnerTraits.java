@@ -12,16 +12,22 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.block.Block;
 import org.bukkit.block.spawner.SpawnRule;
 import org.bukkit.block.spawner.SpawnerEntry;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.spawner.Spawner;
 
-/** What a spawner brings out. */
+/** What a spawner brings out and when. */
 public final class SpawnerTraits {
     private static final String NEXT = "SpawnData";
     private static final String CHOICE = "SpawnPotentials";
@@ -58,6 +64,27 @@ public final class SpawnerTraits {
 
     public static void setSpawnedEntity(Fields self, EntitySnapshot entity) {
         spawn(self, entity == null ? Compound.EMPTY : new Snapshots().stored(entity));
+    }
+
+    // ---- when it works ----
+
+    private static Block block(Fields self) {
+        return self instanceof Entity cart ? cart.getLocation().getBlock() : ((HostBlockState) self).getBlock();
+    }
+
+    /** As the core looks: with a range below 0 anybody in the world will do, with 0 nobody. */
+    public static boolean isActivated(Fields self) {
+        Location middle = block(self).getLocation().toCenterLocation();
+        double range = ((Spawner) self).getRequiredPlayerRange();
+        return middle.getWorld().getPlayers().stream().anyMatch(player -> player.getGameMode() != GameMode.SPECTATOR && player.getAffectsSpawning()
+                && (range < 0 || player.getLocation().distanceSquared(middle) < range * range));
+    }
+
+    public static void resetTimer(Fields self) {
+        block(self); // a spawner that is nowhere refuses
+        Spawner spawner = (Spawner) self;
+        int least = spawner.getMinSpawnDelay();
+        spawner.setDelay(least + ThreadLocalRandom.current().nextInt(Math.max(spawner.getMaxSpawnDelay() - least, 1)));
     }
 
     // ---- what it chooses from ----

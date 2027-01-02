@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -77,36 +78,43 @@ func BenchmarkSpreadFire(b *testing.B) {
 	}
 }
 
-// BenchmarkRandomTicksOnFlatLand has the random ticks of 10,000 chunks of grass on dirt, in which nothing is left to do.
+// BenchmarkRandomTicksOnFlatLand has the random ticks of chunks of grass on dirt, in which nothing is left to do: around one player, and
+// around thousands.
 func BenchmarkRandomTicksOnFlatLand(b *testing.B) {
+	for _, wide := range []int32{20, 304} {
+		b.Run(strconv.Itoa(int(wide*wide)), func(b *testing.B) { flatLand(b, wide/4) })
+	}
+}
+
+// flatLand has wide regions to each side.
+func flatLand(b *testing.B, wide int32) {
 	s := newScene(b)
-	w, d := s.l.world, s.l.Dim
-	const wide = 100
-	for x := range int32(wide) {
-		for z := range int32(wide) {
-			p := geom.ChunkPos{X: x - wide/2, Z: z - wide/2}
-			if w.Column(p) == nil {
-				c := d.NewColumn(p)
-				c.LightValid = true
-				for i := range c.Sec {
-					if err := c.SetLevels(world.Sky, i, world.Uniform(true)); err != nil {
-						b.Fatal(err)
-					}
-				}
-				if err := w.Add(c); err != nil {
-					b.Fatal(err)
-				}
-			}
+	d := s.l.Dim
+	var cells [world.Volume]uint16
+	for y, name := range []string{"bedrock", "dirt", "dirt", "grass_block"} {
+		for i := range 256 {
+			cells[y<<8|i] = uint16(s.state(name))
 		}
 	}
-	s.fill(p3(-8*wide, 0, -8*wide), p3(8*wide-1, 0, 8*wide-1), "bedrock")
-	s.fill(p3(-8*wide, 1, -8*wide), p3(8*wide-1, 2, 8*wide-1), "dirt")
-	s.fill(p3(-8*wide, 3, -8*wide), p3(8*wide-1, 3, 8*wide-1), "grass_block")
-	r, tk := randomTicks{s.b}, &tick.Tick{}
-	var all []geom.ChunkPos
-	for c := range w.All() {
+	var all []geom.ChunkPos // by region, as the engine hands them out
+	for i := range 16 * wide * wide {
+		c := d.NewColumn(geom.ChunkPos{X: 400 + i>>4%wide<<2 + i&3, Z: i>>4/wide<<2 + i>>2&3})
+		c.LightValid = true
+		for i := range c.Sec {
+			if err := c.SetLevels(world.Sky, i, world.Uniform(true)); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err := c.Fill(2, &cells); err != nil {
+			b.Fatal(err)
+		}
+		c.BuildHeights()
+		if err := s.l.world.Add(c); err != nil {
+			b.Fatal(err)
+		}
 		all = append(all, c.Pos)
 	}
+	r, tk := randomTicks{s.b}, &tick.Tick{}
 	r.Regions(tk, nil)
 	var search, rest time.Duration
 	picked := 0
@@ -114,7 +122,9 @@ func BenchmarkRandomTicksOnFlatLand(b *testing.B) {
 	for b.Loop() {
 		tk.Number++
 		began := time.Now()
-		r.Compute(tk, 0, tick.RegionKey{}, all, nil)
+		for i := 0; i < len(all); i += 16 {
+			r.Compute(tk, 0, tick.RegionKey{}, all[i:i+16], nil)
+		}
 		picked += len(s.b.picks[0].list)
 		found := time.Now()
 		s.b.runRandomTicks(tk)

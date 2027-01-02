@@ -13,6 +13,7 @@ import gopher.value.persistent.DataContainer;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
@@ -37,6 +38,8 @@ public abstract class HostBlockState implements BlockState, Fields {
     /** Null when the block is in no world. */
     private Block block;
     private int[] offset = NOWHERE;
+    /** What an update does while the block is in land that is not in the world yet, or null. */
+    private Predicate<Boolean> home;
     private BlockData data;
     private Compound tile;
     private UnaryOperator<Compound> twin;
@@ -74,6 +77,10 @@ public abstract class HostBlockState implements BlockState, Fields {
     /** Where a block is inside of something that is in no world. */
     public final void at(int x, int y, int z) {
         offset = new int[] {x, y, z};
+    }
+
+    public final void home(Predicate<Boolean> home) {
+        this.home = home;
     }
 
     /** What the block entity saves, or null for a block without one. */
@@ -339,7 +346,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     @Override
     public boolean update(boolean force, boolean physics) {
         if (block == null) {
-            return true;
+            return home == null || home.test(force);
         }
         BlockData now = block.getBlockData();
         if (now.getMaterial() != getType() && !force) {

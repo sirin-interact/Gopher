@@ -133,6 +133,13 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if slot, ok := strings.CutPrefix(name, chanceField); ok {
 		return chanceOf(e, slot), nil
 	}
+	if part, ok := strings.CutPrefix(name, partField); ok {
+		all := nbt.NewCompound() // a component may be empty, too
+		if v := o.api.game.Entities.About(e).Component(key.Key(part)); v != nil {
+			all.Put("value", v)
+		}
+		return all, nil
+	}
 	switch {
 	case isPlayer && told[name] != nil:
 		if s := o.api.game.Sessions.Of(e.ID); s != nil {
@@ -152,6 +159,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	case strings.Contains(name, "."): // as in "Paper.SpawnReason", which means nothing to the game
 		if v, ok := saved(e).Get(name); ok {
 			return v, nil
+		}
+		if at, ok := entities.OriginOf(e); ok && name == savedOrigin {
+			return nbt.NewList(nbt.Double, at.X, at.Y, at.Z), nil
 		}
 		return nbt.NewCompound(), nil
 	}
@@ -356,7 +366,10 @@ func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 	return nil
 }
 
-const savedTags = "Tags"
+const (
+	savedTags   = "Tags"
+	savedOrigin = "Paper.Origin"
+)
 
 // setSaved changes a key of the saved form, or all of it. What the game models changes with it, except for players,
 // whose state has ops of its own.

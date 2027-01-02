@@ -93,8 +93,11 @@ func (p *Player) Mods() []port.Mod        { return p.mods }
 func (p *Player) Channels() []string { return p.channels }
 
 // Idle returns for how many ticks the player has done nothing, and Wake begins to count again.
-func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }
+func (p *Player) Idle() uint64 { return uint64(max(int64(p.s.now-p.active), 0)) }
 func (p *Player) Wake()        { p.active = p.s.now }
+
+// Rest makes it look as if the player had done nothing for some ticks, even for more than there have been.
+func (p *Player) Rest(ticks uint32) { p.active = p.s.now - uint64(ticks) }
 
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }
@@ -508,11 +511,15 @@ func (p *Player) measure(sent int64) {
 	r := &p.s.reports
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if old := p.latency.Load(); old != 0 {
+	old := p.latency.Load()
+	if old != 0 {
 		took = (3*int64(old) + took) / 4
 	}
 	ms := int32(max(took, 1))
 	p.latency.Store(ms)
+	if g := p.tab.group.Load(); g != nil && ms != old {
+		g.moved.Store(true)
+	}
 	if r.Latency != nil && p.reportID != 0 {
 		r.Latency(p.reportID, ms)
 	}
@@ -576,7 +583,7 @@ type tab struct {
 	name  string // that a plugin has chosen, or nothing
 	shown *text.Text
 	order int32
-	hat   bool      // what the other clients know
-	batch *tabBatch // shared with the other players in the same list update
-	ready bool      // the join event is over, in which plugins may hide players from each other
+	hat   bool                     // what the other clients know
+	group atomic.Pointer[tabGroup] // nil while the player is not on the list
+	ready bool                     // the join event is over, in which plugins may hide players from each other
 }

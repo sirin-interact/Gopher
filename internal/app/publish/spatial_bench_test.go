@@ -2,11 +2,14 @@ package publish
 
 import (
 	"fmt"
+	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -132,5 +135,28 @@ func BenchmarkHeightLimit(b *testing.B) {
 	for b.Loop() {
 		e.Body.Pos.Y = 64 + float64(c.tick.Number%20)
 		c.publish()
+	}
+}
+
+// BenchmarkCellIndex sorts the chunks that have news around groups of players, 300 blocks apart.
+func BenchmarkCellIndex(b *testing.B) {
+	for _, groups := range []int{5, 50, 500} {
+		b.Run(fmt.Sprint(groups), func(b *testing.B) {
+			random := rand.New(rand.NewPCG(1, 2))
+			side := int32(math.Ceil(math.Sqrt(float64(groups))))
+			var cells []*cell
+			for i := range int32(groups * 16) {
+				g := i / 16
+				cells = append(cells, &cell{pos: geom.ChunkPos{X: g%side*19 + i%4 - 50, Z: g/side*19 + i%16/4 - 50}})
+			}
+			random.Shuffle(len(cells), func(i, j int) { cells[i], cells[j] = cells[j], cells[i] })
+			var s cellIndex
+			b.ReportAllocs()
+			for b.Loop() {
+				s.reset()
+				s.cells = append(s.cells, cells...)
+				s.build()
+			}
+		})
 	}
 }

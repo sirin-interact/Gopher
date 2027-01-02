@@ -711,7 +711,7 @@ func (l *level) throwOut(p pos, m *movingData, e being, was float64) {
 
 // Save implements the saved form of a moving block.
 func (m *movingData) Save(into *nbt.Compound) {
-	into.Put("blockState", m.table.Data.SaveState(m.state)).Put("facing", int32(m.facing)).Put("progress", float32(m.before)).
+	into.Put("blockState", m.table.Data.SaveState(m.state)).Put("facing", int8(m.facing)).Put("progress", float32(m.before)).
 		PutBool("extending", m.extending).PutBool("source", m.source)
 }
 

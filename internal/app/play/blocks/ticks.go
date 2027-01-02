@@ -19,8 +19,15 @@ func (b *Blocks) runBlockTicks(*tick.Tick) {
 	})
 }
 
-func (l *level) active(c *world.Column) bool { return l.b.active(l.Level, c.Pos) }
-func (l *level) works(c *world.Column) bool  { return l.b.works(l.Level, c.Pos) }
+// active saves the workers a look at the list of all chunks.
+func (l *level) active(c *world.Column) bool {
+	if l.b.env.Regions != nil {
+		return c.Awake
+	}
+	return l.b.active(l.Level, c.Pos)
+}
+
+func (l *level) works(c *world.Column) bool { return l.b.works(l.Level, c.Pos) }
 
 func (l *level) runBlock(t world.ScheduledTick) {
 	p := t.Pos
@@ -46,15 +53,34 @@ func (b *Blocks) runFluidTicks(*tick.Tick) {
 
 // picks is what one worker has chosen for random ticks.
 type picks struct {
-	list   []pick
-	chunks []picked
+	list    []pick
+	chunks  []picked
+	columns []*world.Column // of the region at work
 }
 
 // pick is a block that was chosen for a random tick.
 type pick struct {
 	kind  pickKind
+	to    stride // what it acts on, for some kinds
 	at    pos
 	state state
+}
+
+// stride is a place at most two blocks beside another one, from three below it to two above it.
+type stride uint8
+
+func strideTo(x, y, z int32) stride { return stride((y+3)*25 + (z+2)*5 + x + 2) }
+
+func (s stride) from(p pos) pos {
+	n := int32(s)
+	return block.Add(p, n%5-2, n/25-3, n/5%5-2)
+}
+
+// lot takes one of some values out of a number drawn by lot.
+func lot(n *uint64, of uint64) int32 {
+	v := *n % of
+	*n /= of
+	return int32(v)
 }
 
 // picked is where the picks of a chunk are, so that only the chunks have to be put in order.
@@ -68,8 +94,9 @@ type picked struct {
 type pickKind uint8
 
 const (
-	pickBlock pickKind = iota
-	pickFluid
+	pickBlock  pickKind = iota
+	pickSpread          // grass
+	pickFire            // lava
 	pickWeather
 	pickThunder
 )
@@ -80,12 +107,13 @@ func (randomTicks) Name() string { return "random ticks" }
 
 func (r randomTicks) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 	for _, l := range r.b.levels {
-		if l == nil || l.settings.Still {
+		if l == nil || l.settings.Still || l.world.Fixed {
 			continue
 		}
 		if l.speed = min(max(l.rule("minecraft:random_tick_speed"), 0), mostRandom); l.speed == 0 && !l.stormy() {
 			continue
 		}
+		l.kindles = l.rule("minecraft:fire_spread_radius_around_player") != 0
 		if r.b.env.Regions != nil {
 			dst = r.b.env.Regions(l.Level, dst)
 			continue
@@ -111,33 +139,45 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 	l := b.levels[key.Dim]
 	mine := &b.picks[w]
 	picks := mine.list
+	// The chunks come first, so that the memory can bring many of them at once.
+	mine.columns = mine.columns[:0]
 	for _, at := range chunks {
-		c := l.world.Column(at)
-		if c == nil || c.Status != world.Full || !l.active(c) {
-			continue
+		if c := l.world.Column(at); c != nil && c.Status == world.Full && l.active(c) {
+			mine.columns = append(mine.columns, c)
 		}
+	}
+	for _, c := range mine.columns {
+		at := c.Pos
 		first := len(picks)
 		var source rand.PCG
 		source.Seed(b.env.Seed^t.Number*0x9E3779B97F4A7C15, uint64(uint32(at.X))<<32|uint64(uint32(at.Z))^uint64(key.Dim)<<48)
-		for i := int32(1); i <= l.Dim.Sections; i++ {
-			if sec := &c.Sec[i]; sec.Ticking == 0 && sec.WithFluid == 0 {
+		for i, layers := range c.Ticking() {
+			if layers == 0 {
 				continue
 			}
 			for range l.speed {
-				cell := int(source.Uint64() >> 52)
-				s := c.StateAt(int(i), cell)
+				n := source.Uint64()
+				if layers>>(n>>60)&1 == 0 {
+					continue
+				}
+				cell := int(n >> 52)
+				s := c.StateAt(i, cell)
 				flags := b.data.States[s].Flags
 				if flags&(registry.TicksRandomly|registry.FluidTicksRandomly) == 0 {
 					continue
 				}
-				p := c.Spot(int(i), cell)
+				p := c.Spot(i, cell)
 				if flags&registry.TicksRandomly != 0 {
-					if k := &b.kinds[b.table.Block(s)]; k.random != nil && (k.idle == nil || !k.idle(l, p, s)) {
-						picks = append(picks, pick{pickBlock, p, s})
+					switch k := &b.kinds[b.table.Block(s)]; {
+					case k.random == nil:
+					case k.scout != nil && (l.paces == nil || l.paces[k.id] == 1):
+						picks = k.scout(l, p, s, n, picks)
+					case k.idle == nil || !k.idle(l, p, s):
+						picks = append(picks, pick{kind: pickBlock, at: p, state: s})
 					}
 				}
-				if flags&registry.FluidTicksRandomly != 0 {
-					picks = append(picks, pick{pickFluid, p, s})
+				if flags&registry.FluidTicksRandomly != 0 && l.kindles {
+					picks = l.scoutLava(p, s, n, picks)
 				}
 			}
 		}
@@ -198,46 +238,74 @@ func (l *level) runPick(p pick) {
 	if s != p.state {
 		return
 	}
-	if p.kind == pickFluid {
-		randomLava(l, p.at, s)
-	} else {
+	switch p.kind {
+	case pickSpread:
+		l.spreadGrass(p.at, s, p.to.from(p.at))
+	case pickFire:
+		l.scorch(p.at, p.to.from(p.at))
+	default:
 		l.ripen(p.at, s)
 	}
 }
 
 // fairWeather tells that weather changes nothing at the top of a column. Workers call it while the world does not change.
 func (l *level) fairWeather(top pos) bool {
-	return !l.b.env.Sky.Raining(l.Level) && (l.settings.NoFrost || !l.freezes(top))
+	rain, under := l.b.env.Sky.Raining(l.Level), block.Next(top, geom.Down)
+	if rain && l.b.isPot(l.get(under)) {
+		return false
+	}
+	if l.settings.NoFrost || !l.freezes(top) {
+		return true
+	}
+	if rain {
+		if _, deeper := l.snowed(top); deeper {
+			return false
+		}
+	}
+	return !l.icesOver(under, l.get(under))
 }
 
 // weather freezes water and lets snow pile up on the highest block of a column.
 func (l *level) weather(top pos) {
-	t, k := l.b.table, &l.b.known
+	rain, snows := l.b.env.Sky.Raining(l.Level), l.freezes(top)
 	under := block.Next(top, geom.Down)
-	snows := l.freezes(top)
-	if l.b.env.Sky.Raining(l.Level) && (snows || l.rainsOn(top)) {
+	if rain && (snows || l.rainsOn(top)) {
 		l.fillFromSky(under, snows)
 	}
 	if !snows || l.settings.NoFrost {
 		return
 	}
-	if s := l.get(under); l.b.is(s, k.water) && t.Fluid(s).Source && l.lamp(under) < 10 && l.besideShore(under) {
-		l.turn(under, s, k.ice, Forms, under)
+	if s := l.get(under); l.icesOver(under, s) {
+		l.turn(under, s, l.b.known.ice, Forms, under)
 	}
-	if !l.b.env.Sky.Raining(l.Level) || k.snow == block.Air || !l.inside(top) || l.lamp(top) >= 10 {
+	if !rain {
 		return
 	}
-	limit := int(l.rule("minecraft:max_snow_accumulation_height"))
-	s := l.get(top)
-	switch {
-	case limit <= 0:
-	case l.kind(s).is(snowLayer):
-		if n := t.Get(s, block.Layers); n < min(limit, 8) {
-			l.turn(top, s, t.With(s, block.Layers, n+1), Forms, top)
-		}
-	case t.Any(s, registry.Air) && snowLies(l, top, k.snow):
-		l.turn(top, s, k.snow, Forms, top)
+	if next, deeper := l.snowed(top); deeper {
+		l.turn(top, l.get(top), next, Forms, top)
 	}
+}
+
+// icesOver reports whether the block at p is water that freezes in the cold.
+func (l *level) icesOver(p pos, s state) bool {
+	return l.b.is(s, l.b.known.water) && l.b.table.Fluid(s).Source && l.lamp(p) < 10 && l.besideShore(p)
+}
+
+// snowed returns what more snow makes of a place, if it can.
+func (l *level) snowed(p pos) (next state, deeper bool) {
+	t, snow := l.b.table, l.b.known.snow
+	if snow == block.Air || !l.inside(p) || l.lamp(p) >= 10 {
+		return snow, false
+	}
+	limit, s := int(l.rule("minecraft:max_snow_accumulation_height")), l.get(p)
+	if l.kind(s).is(snowLayer) {
+		n := t.Get(s, block.Layers)
+		if n >= min(limit, 8) {
+			return s, false
+		}
+		return t.With(s, block.Layers, n+1), true
+	}
+	return snow, limit > 0 && t.Any(s, registry.Air) && snowLies(l, p, snow)
 }
 
 // besideShore reports whether water has something else than water beside it. Open water freezes from its edge.

@@ -55,7 +55,7 @@ func (x *Piglin) looksForGold(t *thought) {
 	most := math.Inf(1)
 	x.gold = 0
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), netherSight, netherSight, netherSight), func(o *entity.Entity) bool {
-		if l, ok := o.Logic.(*Item); ok && !guarded(o) && t.w.s.piglinLoves(l.Stack) && x.takes(t.w.s, t.e, t.m, l.Stack, t.w.room.difficulty) {
+		if l, ok := o.Logic.(*Item); ok && !guarded(o) && x.loves(t.w.s, l.Stack) && x.takes(t.w.s, t.e, t.m, l.Stack, t.w.room.difficulty) {
 			if d := between(o.Body.Pos, t.b.Pos); d < most && t.sees(o) {
 				x.gold, most = o.ID, d
 			}
@@ -102,7 +102,7 @@ func (x *Piglin) looksAround(t *thought, lore *netherLore) {
 		return true
 	})
 	for _, g := range t.w.humans(netherSight) {
-		if p := t.w.room.players[g.who]; between(g.at, t.b.Pos) <= netherSight*netherSight && (s.piglinLoves(p.Gear[MainHand]) || s.piglinLoves(p.Gear[OffHand])) {
+		if p := t.w.room.players[g.who]; between(g.at, t.b.Pos) <= netherSight*netherSight && (x.loves(s, p.Gear[MainHand]) || x.loves(s, p.Gear[OffHand])) {
 			v.envies = true
 		}
 	}

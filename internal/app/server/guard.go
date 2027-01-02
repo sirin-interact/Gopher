@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"time"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 )
 
-var ErrHostLost = errors.New("the plugin host is gone")
+var ErrHostLost = port.ErrHostGone
 
 const (
 	hostUp         = iota
@@ -41,7 +40,7 @@ func (g *guard) Wants(k event.Kind) bool {
 	case hostRestarting, hostLost:
 		return true
 	}
-	return false
+	return k == event.KindChunkGenerate // or new land would be saved without what plugins add to it
 }
 
 func (g *guard) Fire(e event.Event) {

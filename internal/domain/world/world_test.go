@@ -19,15 +19,19 @@ func checkColumn(t *testing.T, c *Column) {
 	t.Helper()
 	traits := &c.Dim.mem.states.traits
 	for i := 1; i < len(c.Sec)-1; i++ {
-		var nonAir, fluid, ticking uint16
+		var nonAir, fluid, ticking, layers uint16
 		for n := range Volume {
 			tr := traits[c.StateAt(i, n)]
+			layers |= uint16(tr>>2&1) << (n >> 8)
 			nonAir += uint16(tr >> WorldSurface & 1)
 			fluid += uint16(tr & hasFluid)
 			ticking += uint16(tr >> 2 & 1)
 		}
 		if s := &c.Sec[i]; s.NonAir != nonAir || s.WithFluid != fluid || s.Ticking != ticking {
 			t.Fatalf("section %d counts %d %d %d, want %d %d %d", i, s.NonAir, s.WithFluid, s.Ticking, nonAir, fluid, ticking)
+		}
+		if got := c.Ticking()[i]; layers&^got != 0 || ticking == 0 && got != 0 {
+			t.Fatalf("section %d has something for random ticks in layers %b, but tells %b", i, layers, got)
 		}
 	}
 	for _, kind := range kept {
@@ -111,6 +115,36 @@ func TestFillCounts(t *testing.T) {
 	checkColumn(t, c)
 }
 
+// TestFilledLayers: a chunk whose section was filled at once knows exactly in which layers random ticks may have something to do.
+func TestFilledLayers(t *testing.T) {
+	w, _ := testWorld(t, 4)
+	traits, r := &w.Dim.mem.states.traits, seeded(8, 9)
+	for _, kinds := range []int{1, 2, 7, 16, 100, 256, 3000} {
+		for round := range 40 {
+			first, busy := 1+r.IntN(testStates-2*kinds), uint16(r.Uint32()&r.Uint32())
+			var cells [Volume]uint16
+			want := uint16(0)
+			for i := range cells {
+				if cells[i] = uint16(first + r.IntN(kinds)); busy>>(i>>8)&1 == 0 && traits[cells[i]]&ticks != 0 {
+					cells[i] = stone
+				}
+				want |= uint16(traits[cells[i]]/ticks&1) << (i >> 8)
+			}
+			c := w.Dim.NewColumn(geom.ChunkPos{X: int32(kinds), Z: int32(round)})
+			must(t, c.Fill(2, &cells))
+			if got := c.Ticking()[2]; got != want {
+				t.Fatalf("%d states: filled layers %016b, want %016b", kinds, got, want)
+			}
+			must(t, w.Add(c))
+			if _, ok := c.Replace(3, &cells); !ok || c.Ticking()[3] != want {
+				t.Fatalf("%d states: replaced layers %016b, want %016b", kinds, c.Ticking()[3], want)
+			}
+			checkColumn(t, c)
+			w.Remove(c.Pos)
+		}
+	}
+}
+
 func TestOutsideTheWorld(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	addColumn(t, w, 0, 0)
@@ -135,6 +169,10 @@ func TestOutsideTheWorld(t *testing.T) {
 	}
 	if _, ok := w.Set(geom.BlockPos{}, testStates); ok {
 		t.Error("stored an unknown state")
+	}
+	w.Fixed = true
+	if _, ok := w.Set(geom.BlockPos{}, stone); ok {
+		t.Error("changed a fixed world")
 	}
 }
 

@@ -1,10 +1,12 @@
 package plugapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -91,12 +93,32 @@ func describe(e *event.ChunkGenerate, c *world.Column, entities []*nbt.Compound)
 }
 
 // build checks everything, because it comes from a plugin.
-func (a *API) build(c *world.Column, e *event.ChunkGenerate) (entities []*nbt.Compound, err error) {
+func (a *API) build(c *world.Column, e *event.ChunkGenerate) ([]*nbt.Compound, error) {
 	for i := 1; i < len(c.Sec)-1; i++ {
 		if err := a.buildSection(c, i, partOf(e.Sections, i-1), partOf(e.Biomes, i-1)); err != nil {
 			return nil, fmt.Errorf("section %d: %w", i-1, err)
 		}
 	}
+	return a.equip(c, e)
+}
+
+// amend is build for land of the game. It leaves alone what no plugin has changed since was.
+func (a *API) amend(c *world.Column, e, was *event.ChunkGenerate) ([]*nbt.Compound, error) {
+	for i := 1; i < len(c.Sec)-1; i++ {
+		blocks, biomes := partOf(e.Sections, i-1), partOf(e.Biomes, i-1)
+		if bytes.Equal(blocks, partOf(was.Sections, i-1)) && bytes.Equal(biomes, partOf(was.Biomes, i-1)) {
+			continue
+		}
+		maps.DeleteFunc(c.Entities, func(_ uint32, tile *world.BlockEntity) bool { return int(tile.Pos.Y-c.Dim.MinY)>>4+1 == i })
+		if err := a.buildSection(c, i, blocks, biomes); err != nil {
+			return nil, fmt.Errorf("section %d: %w", i-1, err)
+		}
+	}
+	return a.equip(c, e)
+}
+
+// equip adds everything besides blocks and biomes.
+func (a *API) equip(c *world.Column, e *event.ChunkGenerate) (entities []*nbt.Compound, err error) {
 	c.BuildHeights()
 	for _, v := range e.Tiles {
 		tile, _ := v.(*nbt.Compound)

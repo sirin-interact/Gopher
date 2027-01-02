@@ -105,6 +105,8 @@ public final class MemoryCore implements Link {
     public final Map<String, Object> guests = new ConcurrentHashMap<>();
     /** The names of worlds whose spawn has been chosen before they come. */
     public final Set<String> begun = new HashSet<>();
+    /** The names of worlds whose land the game makes. */
+    public final Set<String> natural = new HashSet<>();
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -429,6 +431,7 @@ public final class MemoryCore implements Link {
         CoreWorld world = new CoreWorld(++lastWorld, key, name, env, new CoreWorld.States(state(Material.AIR),
                 state(Material.BEDROCK), state(Material.DIRT), state(Material.GRASS_BLOCK)));
         world.fields.put("begun", (byte) (begun.contains(name) ? 1 : 0));
+        world.fields.put("natural", (byte) (natural.contains(name) ? 1 : 0));
         worlds.put(world.info.w(), world);
         live.worldAdded(world.info);
         fire(Events.WorldLoad.NUMBER, out -> out.i32(world.info.w()));
@@ -525,7 +528,9 @@ public final class MemoryCore implements Link {
 
     /** It goes into land that is just being made. */
     void forget(int id) {
-        entities.remove(id);
+        if (entities.remove(id) == null) {
+            throw error(Err.GONE, "entity " + id);
+        }
     }
 
     private void remove(int id, Why why) {
@@ -594,6 +599,10 @@ public final class MemoryCore implements Link {
 
     /** Asks the plugin of a world for a chunk, on a thread that is not the one of the server. */
     public Events.ChunkGenerate generate(int world, int x, int z, List<byte[]> sections) {
+        return generate(world, x, z, sections, List.of());
+    }
+
+    public Events.ChunkGenerate generate(int world, int x, int z, List<byte[]> sections, List<byte[]> mobs) {
         Out out = new Out();
         out.i32(world);
         out.i32(x);
@@ -601,7 +610,7 @@ public final class MemoryCore implements Link {
         out.list(sections, Out::bytes);
         out.list(List.<byte[]>of(), Out::bytes);
         out.list(List.<byte[]>of(), Out::bytes);
-        out.list(List.<byte[]>of(), Out::bytes);
+        out.list(mobs, Out::bytes);
         out.list(List.<Pos>of(), Out::pos);
         out.list(List.<Pos>of(), Out::pos);
         Events.ChunkGenerate event = (Events.ChunkGenerate) Events.read(Events.ChunkGenerate.NUMBER, TestRegion.carry(out));

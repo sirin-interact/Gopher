@@ -113,7 +113,7 @@ func (x *stampede) meddles(h *host) {
 	often := []event.Kind{event.KindEntityMove, event.KindPlayerMove, event.KindVehicleMove, event.KindBlockPhysics, event.KindInsideBlock, event.KindTracking, event.KindTickEnd, event.KindGameNoise, event.KindEntityInteract, event.KindClientTick, event.KindEntityAirChange, event.KindArrowBodyCount}
 	for kind := range event.Kind(512) {
 		switch kind {
-		case event.KindPlayerLogin, event.KindAsyncPlayerPreLogin, event.KindAsyncChat, event.KindAsyncTabComplete, event.KindServerListPing, event.KindPlayerHandshake, event.KindPlayerConfigured,
+		case event.KindPlayerLogin, event.KindAsyncPlayerPreLogin, event.KindAsyncChat, event.KindAsyncTabComplete, event.KindServerListPing, event.KindPlayerHandshake, event.KindPlayerConfigured, event.KindChunkGenerate,
 			event.KindGuestArrival, event.KindGuestGone, event.KindGuestClick, event.KindGuestMessage, event.KindGuestPack, event.KindGuestSettings:
 			continue
 		}

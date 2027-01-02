@@ -5,6 +5,7 @@ import gopher.live.Live;
 import gopher.live.structure.HostStructure.Body;
 import gopher.live.structure.HostStructure.Cell;
 import gopher.value.Values;
+import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtException;
 import gopher.value.nbt.NbtReader;
@@ -109,29 +110,10 @@ final class StructureFiles {
     /** What this version does not know is air. */
     private static BlockData block(Object stored) {
         try {
-            return known(stored);
+            return BlockForms.saved(stored);
         } catch (IllegalArgumentException e) {
             return Material.AIR.createBlockData();
         }
-    }
-
-    /** A name, or a name with properties. Their keys have changed. A list with both has names in compounds as well. */
-    private static BlockData known(Object stored) {
-        if (stored instanceof String name) {
-            return Bukkit.createBlockData(name);
-        }
-        Compound form = (Compound) stored;
-        if (form.string("") != null) {
-            return Bukkit.createBlockData(form.string(""));
-        }
-        String name = form.string("Name") == null ? form.string("id") : form.string("Name");
-        Compound properties = form.compound("Properties") == null ? form.compound("properties") : form.compound("Properties");
-        if (properties == null) {
-            return Bukkit.createBlockData(name);
-        }
-        List<String> pairs = new ArrayList<>();
-        properties.forEach((key, value) -> pairs.add(key + "=" + value));
-        return Bukkit.createBlockData(name + "[" + String.join(",", pairs) + "]");
     }
 
     private static Object stored(BlockData block, boolean brief) {

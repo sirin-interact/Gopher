@@ -669,6 +669,25 @@ func TestSyncedView(t *testing.T) {
 	})
 }
 
+func TestComponentsOfBeings(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		for name, want := range map[string]string{"cow/variant": `{value:"minecraft:temperate"}`, "pig/variant": "{}", "custom_name": "{}", "custom_data": "{value:{}}"} {
+			if v, err := core.EntityMeta(cow, "component:minecraft:"+name); err != nil || nbt.Format(v) != want {
+				t.Errorf("%s of a cow: %v, %v, want %s", name, v, err, want)
+			}
+		}
+		if err := core.EntitySetMeta(cow, "DATA_CUSTOM_NAME", "Berta"); err != nil {
+			t.Error(err)
+		}
+		if v, err := core.EntityMeta(cow, "component:minecraft:custom_name"); err != nil || nbt.Format(v) != `{value:"Berta"}` {
+			t.Errorf("the name of Berta: %v, %v", v, err)
+		}
+	})
+}
+
 func TestMeta(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {

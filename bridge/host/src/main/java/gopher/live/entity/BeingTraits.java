@@ -323,16 +323,11 @@ public final class BeingTraits {
 
     public static final class OfMobs {
         private static final String IN_PEACE = "inPeace";
-        private static final String ALONE = "alone";
 
         private OfMobs() {}
 
-        public static int getNoActionTicks(HostMob self) {
-            return self.integer(ALONE, 0);
-        }
-
-        public static void setNoActionTicks(HostMob self, int ticks) {
-            self.field(ALONE, ticks);
+        public static int getPossibleExperienceReward(HostMob self) {
+            return self.order("worth", Compound.EMPTY) instanceof Number points ? points.intValue() : 0;
         }
 
         public static TriState getDespawnInPeacefulOverride(HostMob self) {

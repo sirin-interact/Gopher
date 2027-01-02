@@ -271,6 +271,10 @@ func (w works) HasLoot(table key.Key) bool {
 	return err == nil
 }
 
+func (w works) LootValues(table key.Key) (values []string, known bool) {
+	return w.goods.Loot.Values(table)
+}
+
 func (w works) Loot(l *tick.Level, at geom.BlockPos, table key.Key, o plugapi.LootOf) ([]item.Stack, error) {
 	x := loot.Context{Luck: o.Luck}
 	if o.Looted != nil {
@@ -290,6 +294,8 @@ func (w skies) Weather(l *tick.Level) plugapi.Weather {
 	s := &w.land(l).sky
 	return plugapi.Weather{Raining: s.raining, Thundering: s.thundering, RainFor: s.rain, ThunderFor: s.thunder, ClearFor: s.clear}
 }
+
+func (w skies) Darkness(l *tick.Level) uint8 { return w.land(l).sky.darkness }
 
 func (w skies) SetWeather(l *tick.Level, to plugapi.Weather) {
 	at := w.land(l)

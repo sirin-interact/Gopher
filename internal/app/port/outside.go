@@ -120,6 +120,9 @@ const (
 // ErrStops means that something was given up because the server stops.
 var ErrStops = errors.New("the server stops")
 
+// ErrHostGone means that no plugin could see something, because the program that runs them has ended.
+var ErrHostGone = errors.New("the plugin host is gone")
+
 // Fixer brings single things of older versions up to date. A Generator may implement it. It may take seconds.
 type Fixer interface {
 	// Fix gets and returns a text or uncompressed NBT.

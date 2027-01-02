@@ -53,6 +53,7 @@ type Mob struct {
 	grip     geom.Vec3      // of the blocks it was in
 	jumpNext bool           // the next active turn consumes a plugin request
 	hopped   bool           // from the ground, and nobody has been asked yet
+	strode   gait           // how it wanted to move in the last tick
 	went     float64        // steps since the last one that was heard
 	dry      bool           // it was out of the water in the last tick
 	dives    float32        // how loud its last move is if it has ended in water
@@ -322,6 +323,7 @@ func (t *thought) live() {
 	if !m.Dead() {
 		t.takesGear() // after all else that may fill a hand
 	}
+	m.strode = t.gait
 	if e.Vehicle != 0 {
 		t.facesAhead()
 		t.bids()
