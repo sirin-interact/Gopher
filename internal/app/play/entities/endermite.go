@@ -54,7 +54,6 @@ func endermiteFollows(s *Entities, e *entity.Entity, x *Projectile, victim *enti
 	l, at := s.Level(e), geom.Vec3{}
 	p, thrown := s.playerOf(s.shooterOf(e, x))
 	if thrown {
-		s.Dismount(p.Entity) // else its way out of a vehicle looks like a jump
 		at = p.Body.Pos
 	}
 	carries(s, e, x, victim)

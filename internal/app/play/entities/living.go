@@ -297,7 +297,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 		s.flame(e, false)
 		return
 	}
-	if s.stifled(r.space, &e.Body, eye) {
+	if p, ok := e.Logic.(*Player); !(ok && p.sleeps) && s.stifled(r.space, &e.Body, eye) {
 		s.Hurt(e, s.Damage(inWall), 1)
 	}
 	if s.in(r, e) {

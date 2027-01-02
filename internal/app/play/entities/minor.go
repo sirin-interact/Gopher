@@ -122,6 +122,9 @@ func (s *Entities) tellExit(e *entity.Entity, l *tick.Level, why entity.Removal,
 	n := len(s.going)
 	s.going = append(s.going, departure{e.ID, why})
 	s.env.Listener.Going(e, l, as)
+	if alive(e) && why != entity.Unloaded {
+		s.Free(e)
+	}
 	if why == entity.Killed || why == entity.Discarded {
 		if r := s.roomOf(e); alive(e) && r != nil && r.leadOf(e) != nil && !r.leadOf(e).taken {
 			s.leavesLead(r, r.leadOf(e))
