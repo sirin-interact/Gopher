@@ -127,6 +127,7 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 			l.begins = nil // what the level says counts
 		}
 	}
+	g.beginDebug()
 	if g.packs != nil {
 		g.packs.begin()
 	}
@@ -163,6 +164,9 @@ func (g *Game) seaLevel(l *land) int32 {
 	name, _ := settings.(string)
 	if kind == "minecraft:flat" {
 		return flatSeaLevel
+	}
+	if kind == debugLand { // it has none, and clients are told that of usual land
+		name = map[key.Key]string{overworld: "minecraft:overworld", theNether: "minecraft:nether", theEnd: "minecraft:end"}[l.dim.Key]
 	}
 	return g.seas.of(name, g.readSea)
 }
@@ -487,5 +491,6 @@ func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 		}
 		g.levels.saveLater(g.levels.complain)
 	}
+	g.freezeDebug()
 	return nil
 }
