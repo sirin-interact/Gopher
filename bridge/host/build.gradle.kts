@@ -114,6 +114,7 @@ val testPlugins = mapOf(
     "founder" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "herald" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "scribe" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "surveyor" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "stranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "wrecker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "sceptic" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
