@@ -105,6 +105,8 @@ type Sky interface {
 	Raining(*tick.Level) bool
 	Thundering(*tick.Level) bool
 	DayTime(*tick.Level) int64
+	// Clock is what a clock shows in a level. Each level has all of them for itself, as on Paper.
+	Clock(l *tick.Level, name key.Key) int64
 	// Darkness is what night and weather take away from the light of the sky, 0 to 11.
 	Darkness(*tick.Level) uint8
 }

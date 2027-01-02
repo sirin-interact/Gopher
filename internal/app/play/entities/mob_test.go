@@ -36,6 +36,9 @@ func (s *testSky) DayTime(*tick.Level) int64 {
 	return s.day
 }
 
+// Clock goes on in every level, also where nobody sees it.
+func (s *testSky) Clock(l *tick.Level, _ key.Key) int64 { return s.DayTime(l) }
+
 const night = 11
 
 // newMeadow is a lab with grass at the height of 64.

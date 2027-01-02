@@ -69,6 +69,8 @@ func (sky) DayTime(l *tick.Level) int64 {
 	return map[key.Key]int64{overworld: 6000, theEnd: 14000}[l.Dim.Key]
 }
 
+func (s sky) Clock(l *tick.Level, _ key.Key) int64 { return s.DayTime(l) }
+
 // blasts is what entities do to blocks, as the real server has it.
 type blasts struct{ b *lab }
 
