@@ -73,12 +73,17 @@ func TestTeleportsThatOnlyTurn(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		x, at := &gate{to: map[entity.ID]geom.Rot{}}, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
 		b.env.Listener = x
-		v, e := b.load(t, "minecart", at), b.load(t, "armor_stand", at)
+		v, e, top := b.load(t, "minecart", at), b.load(t, "armor_stand", at), b.load(t, "item_display", at)
+		b.Mount(top, e)
 		b.Mount(e, v)
 		b.Look(e, geom.Rot{Yaw: 10})
+		b.Look(top, geom.Rot{Yaw: 50})
 		b.Teleport(v, Place{Level: b.level, Pos: v.Body.Pos, Rot: geom.Rot{Yaw: 90}}, "COMMAND")
-		if len(x.to) != 2 || x.to[v.ID].Yaw != 90 || x.to[e.ID].Yaw != 100 || e.Body.Rot.Yaw != 100 || e.Vehicle != v.ID {
-			t.Errorf("told %v, the rider looks to %v and rides on %d", x.to, e.Body.Rot.Yaw, e.Vehicle)
+		if len(x.to) != 3 || x.to[v.ID].Yaw != 90 || x.to[e.ID].Yaw != 100 || x.to[top.ID].Yaw != 140 {
+			t.Errorf("told %v", x.to)
+		}
+		if e.Body.Rot.Yaw != 100 || e.Vehicle != v.ID || top.Body.Rot.Yaw != 140 || top.Vehicle != e.ID {
+			t.Errorf("the riders look to %v and %v", e.Body.Rot.Yaw, top.Body.Rot.Yaw)
 		}
 	})
 }

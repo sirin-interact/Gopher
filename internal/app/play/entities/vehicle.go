@@ -1050,14 +1050,18 @@ func (s *Entities) tickRiders(*tick.Tick) {
 	}
 }
 
-// turnRiders turns those along who do not look where they want to.
+// turnRiders turns those along who do not look where they want to, also those who ride on riders.
 func (s *Entities) turnRiders(r *room, v *entity.Entity, by float32) {
+	if by == 0 {
+		return
+	}
 	for _, id := range v.Riders {
 		o := r.ents.ByID(id)
-		if o == nil || o.Vehicle != v.ID || by == 0 || isPlayer(o) {
+		if o == nil || o.Vehicle != v.ID {
 			continue
 		}
-		if m, ok := o.Logic.(*Mob); !ok || m.Still {
+		s.turnRiders(r, o, by)
+		if m, ok := o.Logic.(*Mob); !isPlayer(o) && (!ok || m.Still) {
 			edit(o, func(b *entity.Body) { b.Rot.Yaw, b.HeadYaw = between180(b.Rot.Yaw+by), between180(b.HeadYaw+by) })
 			faces(o)
 		}
