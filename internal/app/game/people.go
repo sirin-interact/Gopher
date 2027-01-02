@@ -262,7 +262,7 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 
 func (g *Game) stanceOf(p *person) entity.Stance {
 	boots := &p.body.Gear[entities.Feet]
-	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.crouching, Snow: boots.Count > 0 && boots.Item == g.softBoots}
+	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.crouching, Snow: g.entities.Treads(p.body.Entity) || boots.Count > 0 && boots.Item == g.softBoots}
 }
 
 func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step {

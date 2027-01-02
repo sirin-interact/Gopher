@@ -364,6 +364,9 @@ func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
 	}
 }
 
+// woolDyes are what colours sheep since 26.4.
+const woolDyes key.Key = "minecraft:sheep_wool_dyes"
+
 // dyeWool gives a sheep another color. costs is nil when no player pays for it.
 func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 	m, ok := e.Logic.(*Mob)
@@ -518,7 +521,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		}
 		s.blunt(p, slot, st, 1)
 		return true
-	case s.data.Items[st.Item].Dye != registry.None:
+	case s.data.Items[st.Item].Dye != registry.None && (!s.data.Knows(itemTypes, woolDyes) || s.data.Tagged(itemTypes, woolDyes, st.Item)):
 		if s.dyeWool(e, costs, uint8(s.data.Items[st.Item].Dye)) {
 			return true
 		}

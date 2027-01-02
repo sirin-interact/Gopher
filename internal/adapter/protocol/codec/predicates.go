@@ -53,7 +53,7 @@ func readBlockPredicate(d *Decoder) any {
 	}
 	if d.Bool() {
 		state := nbt.NewCompound()
-		n := d.Count(maxElements, 3)
+		n := d.elements(3)
 		d.spend(2 * n * elementMemory)
 		for i := 0; i < n && d.Err() == nil; i++ {
 			name := d.String(32767)
@@ -62,6 +62,9 @@ func readBlockPredicate(d *Decoder) any {
 			} else {
 				put(state, name, propertyRange.Read(d))
 			}
+		}
+		if d.limits && state.Len() < n {
+			d.Failf("a property appears twice")
 		}
 		c.Put("state", state)
 	}
@@ -101,9 +104,11 @@ func writeMatchers(e *Encoder, c *nbt.Compound) {
 
 func readMatchers(d *Decoder, c *nbt.Compound) {
 	exact := nbt.NewCompound()
-	n := d.Count(maxElements, 1)
+	n := d.elements(1)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		d.component(exact)
+		if d.component(exact) && d.limits {
+			d.Failf("a component appears twice")
+		}
 	}
 	if exact.Len() > 0 {
 		c.Put("components", exact)

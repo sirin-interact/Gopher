@@ -296,6 +296,9 @@ func (t *thought) steer() {
 			most = m.kind.turns
 		}
 		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), most)}).Yaw
+		if m.kind.turns > 0 && m.kind.legs != nil && !t.free() {
+			speed *= shoreEases(between180(yawTo(d) - b.Rot.Yaw))
+		}
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		if t.gait.heads = true; m.kind.wings != nil {
 			// Never level: at the right height it sinks.

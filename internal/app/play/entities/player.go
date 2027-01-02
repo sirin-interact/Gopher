@@ -502,7 +502,10 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		return
 	}
 	if p.Dead() {
-		if s.rot(e, &p.Living); alive(e) {
+		if s.StopUsing(p); p.Dead() {
+			s.rot(e, &p.Living)
+		}
+		if alive(e) {
 			s.stand(s.roomOf(e), p)
 		}
 	} else {

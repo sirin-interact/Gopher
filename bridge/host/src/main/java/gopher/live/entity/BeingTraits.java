@@ -192,6 +192,9 @@ public final class BeingTraits {
         }
 
         public static void startUsingItem(HostEntity self, EquipmentSlot hand) {
+            if (!hand.isHand()) {
+                throw new IllegalArgumentException("EquipmentSlot." + hand + " is not a hand");
+            }
             self.order("use", hand == EquipmentSlot.OFF_HAND ? 1 : 0);
         }
 

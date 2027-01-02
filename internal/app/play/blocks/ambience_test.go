@@ -77,6 +77,20 @@ func TestOddBedRules(t *testing.T) {
 	})
 }
 
+// TestPacksChooseWhatCoversBeds has what was measured on Paper in 1.21.11 and 26.4.1.
+func TestPacksChooseWhatCoversBeds(t *testing.T) {
+	eachPacked(t, map[string]string{"block/causes_suffocation": "gold_block glass"}, func(t *testing.T, s *scene, protocol int32) {
+		s.put(p3(4, 1, 4), "white_bed[part=foot,facing=east]")
+		s.put(p3(5, 1, 4), "white_bed[part=head,facing=east]")
+		for above, covered := range map[string]bool{"air": false, "stone": protocol < since263, "gold_block": true, "glass": false} {
+			s.put(p3(5, 2, 4), above)
+			if bed, ok := s.b.BedAt(s.l.Level, p3(4, 1, 4)); !ok || bed.Covered != covered {
+				t.Errorf("below %s: %t, covered %t", above, ok, bed.Covered)
+			}
+		}
+	})
+}
+
 // TestTimelinesDecideAboutBlocks has a datapack with a day of 1000 ticks.
 func TestTimelinesDecideAboutBlocks(t *testing.T) {
 	const day = `{"period_ticks":1000,"tracks":{"minecraft:gameplay/eyeblossom_open":{"keyframes":[{"ticks":100,"value":true},{"ticks":300,"value":"default"},{"ticks":500,"value":false}]},

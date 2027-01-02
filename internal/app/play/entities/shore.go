@@ -109,10 +109,11 @@ func shoreTravels(t *thought, to geom.Vec3) {
 }
 
 const (
-	shoreTurn = 10    // degrees that their bodies turn in a tick
-	shoreLift = 0.005 // blocks per tick by which water carries frogs up
-	shoreSide = 10    // blocks to each side that they go at a time
-	shoreUp   = 7
+	shoreTurn  = 10    // degrees that their bodies turn in a tick
+	shoreAside = 60    // degrees off their way from which on they only turn on land
+	shoreLift  = 0.005 // blocks per tick by which water carries frogs up
+	shoreSide  = 10    // blocks to each side that they go at a time
+	shoreUp    = 7
 
 	shoreSight = 16 // blocks from which they notice players
 
@@ -151,6 +152,11 @@ func shoreNotices(rank int8, eyes func(m *Mob) *shoreEyes, finds func(t *thought
 		t.aim(o, AtPrey)
 		return true
 	}, stay: stay, end: gives}
+}
+
+// shoreEases returns the share of its speed that one has on land whose nose is so many degrees off its way.
+func shoreEases(off float32) float32 {
+	return min(max((shoreAside-max(off, -off))/(shoreAside-shoreTurn), 0), 1)
 }
 
 // shoreLegs leaves a being a share of its speed on land.

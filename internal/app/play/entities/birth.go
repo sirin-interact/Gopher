@@ -159,6 +159,17 @@ func (p *Player) gone() bool { return p.Dead() || !alive(p.Entity) }
 // Become puts what a block has turned into into a level, unless somebody objects.
 func (s *Entities) Become(e *entity.Entity, l *tick.Level) bool { return s.appear(e, l, ByDefault) }
 
+// Loosen is Become for a block that begins to fall. Before the block leaves its place somebody may object to what it becomes there. Whoever removes the entity at that
+// moment takes the block along.
+func (s *Entities) Loosen(e *entity.Entity, l *tick.Level, from geom.BlockPos, to registry.State, leave func()) bool {
+	e.Dim = l.Dim.Key
+	if !s.env.Listener.Changing(e, from, to) {
+		return false
+	}
+	leave()
+	return alive(e) && s.Become(e, l)
+}
+
 // Introduce is Enter for an entity that is new to the world. It asks whether anybody minds a being, and returns false for that.
 func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool, error) {
 	if l.Ents.ByUUID(e.UUID) != nil {

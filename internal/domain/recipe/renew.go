@@ -13,7 +13,7 @@ func (b *Book) Renew(fresh *Book) {
 	b.rev++
 	was, now := b.first, lists{b.crafting, b.ovens, b.cooked, b.cutting, b.smithing, b.brews}
 	b.crafting, b.ovens, b.cooked, b.cutting, b.smithing = fresh.crafting, fresh.ovens, fresh.cooked, fresh.cutting, fresh.smithing
-	b.brews, b.bottles, b.brewsFiled, b.first = fresh.brews, fresh.bottles, fresh.brewsFiled, nil
+	b.brews, b.bottles, b.brewsFiled, b.first, b.listed = fresh.brews, fresh.bottles, fresh.brewsFiled, nil, fresh.listed
 	if was != nil {
 		b.keep()
 		old, present := was.entries(), now.entries()

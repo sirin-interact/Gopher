@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // TestTemptedAtOnce: on the official servers a pig that comes into the world sets out for food in its third or fourth tick.
@@ -131,6 +132,54 @@ func TestFoodKeepsFoalsFromFollowing(t *testing.T) {
 			b.exit(e, entity.Discarded)
 			b.exit(mare, entity.Discarded)
 			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -5.5, Y: 64, Z: 0.5}})
+		}
+	})
+}
+
+// TestOneBlowOnePanic: on the official servers all of these run for 100 to 120 ticks after a blow, from a tick of their own on.
+func TestOneBlowOnePanic(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, name := range []string{"goat", "armadillo", "sniffer", "camel", "frog", "allay"} {
+			if b.Types.ID(key.Key("minecraft:"+name)) < 0 {
+				continue
+			}
+			e, m := b.put(name, 0.5, 64, 0.5)
+			b.pass(3)
+			b.Hurt(e, b.Damage("minecraft:hot_floor"), 1)
+			b.until(name+" takes fright", brainLooks, func() bool { return m.mind.brain.fears > 0 })
+			if n := b.until(name+" calms down", 200, func() bool { return m.mind.brain.fears == 0 }); n < brainFear-1 || n > brainFear+brainFearMore {
+				t.Errorf("a %s runs for %d ticks", name, n)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestFrogsAndAxolotlsNoticeMatesLate: on the official servers they set out for each other after 4 to 20 ticks, unlike cows.
+func TestFrogsAndAxolotlsNoticeMatesLate(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 40)
+		for name, food := range map[string]string{"frog": "slime_ball", "axolotl": "tropical_fish_bucket"} {
+			late, hungry := 0, 0
+			for range 12 {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				o, x := b.put(name, 5.5, 64, 0.5)
+				m.Love, x.Love = 600, 600
+				n := b.until(name+" has a mate", brainLooks, func() bool { return m.mind.mate != 0 || x.mind.mate != 0 })
+				late += int(switched(n > 4))
+				b.exit(e, entity.Discarded)
+				b.exit(o, entity.Discarded)
+				b.goes(p, -4.5, 64, 0.5)
+				b.hold(p, food, 1)
+				e, m = b.put(name, 0.5, 64, 0.5)
+				n = b.until(name+" has seen the food", brainLooks+2, func() bool { return m.mind.feeder != 0 })
+				hungry += int(switched(n > 4))
+				b.exit(e, entity.Discarded)
+				b.goes(p, 0.5, 64, 40)
+			}
+			if late == 0 || hungry == 0 {
+				t.Errorf("%d of 12 %ss notice a mate late, %d food", late, name, hungry)
+			}
 		}
 	})
 }

@@ -339,6 +339,13 @@ func (s *Entities) Show(e *entity.Entity, slot entity.Slot, v any) bool {
 			h.side, _ = v.(int32)
 		}
 	}
+	if s.reacts(e) {
+		e.Replace(slot, v)
+		if s.spread(e); s.roomOf(e) != nil {
+			s.roomOf(e).ents.Moved(e)
+		}
+		return true
+	}
 	return false
 }
 
