@@ -63,7 +63,10 @@ func (s *Entities) standsAt(r *room, size entity.Size, p geom.BlockPos, hurts bo
 	here, _ := r.Blocks.Get(p)
 	head, _ := r.Blocks.Get(block.Next(p, geom.Up))
 	below, _ := r.Blocks.Get(block.Next(p, geom.Down))
-	if !hurts && s.stings(r, here, p) || s.touchOf(here).flat || s.touchOf(head).flat {
+	bars := func(b registry.State) bool {
+		return s.data.Tagged(blocks, "minecraft:invalid_spawn_inside", s.data.States[b].Block)
+	}
+	if !hurts && s.stings(r, here, p) || bars(here) || bars(head) {
 		return at, false
 	}
 	floor := s.floorOn(here)
@@ -80,7 +83,7 @@ func (s *Entities) touchOf(b registry.State) *touch { return &s.touches[s.data.S
 
 // floorOn is how high somebody stands on a block. Nobody does on what one climbs.
 func (s *Entities) floorOn(b registry.State) float32 {
-	if t := s.touchOf(b); t.kind == hold || t.lid && s.property(b, "open") == "true" {
+	if t := s.touchOf(b); t.climbs || t.lid && s.property(b, "open") == "true" {
 		return 0
 	}
 	return s.terrain.Top(b)

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -49,6 +50,60 @@ func TestBonusChest(t *testing.T) {
 		}
 		if n, _ := r.around(main, "minecraft:torch"); n < 2 {
 			t.Errorf("%d torches", n)
+		}
+	})
+}
+
+// TestBonusChestStandsAsInTheGame covers the land around the spawn with one block. What the game does then was asked with each of its blocks: how high above the
+// block's own place the chest is, and with how many torches.
+func TestBonusChestStandsAsInTheGame(t *testing.T) {
+	const signsLieLow, honeyHolds = 777, 779 // the first protocols in which signs are no ground, and honey holds a torch
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		l, spawn := r.main().level, r.levels.info.Spawn
+		type stand struct {
+			up      int32
+			torches int
+		}
+		cases := map[key.Key]stand{
+			"minecraft:stone": {1, 4}, "minecraft:oak_fence": {1, 4}, "minecraft:glass": {1, 4}, "minecraft:oak_slab": {1, 0}, "minecraft:water": {1, 0}, "minecraft:lava": {1, 0},
+			"minecraft:short_grass": {0, 4}, "minecraft:snow": {0, 4}, "minecraft:oak_sign": {0, 4}, "minecraft:honey_block": {1, 4},
+			"minecraft:oak_leaves": {}, // no ground for a chest, and there is none then
+		}
+		if r.data.Version.Protocol < signsLieLow {
+			cases["minecraft:oak_sign"] = stand{1, 0}
+		}
+		if r.data.Version.Protocol < honeyHolds {
+			cases["minecraft:honey_block"] = stand{1, 0}
+		}
+		for name, want := range cases {
+			r.do(func() {
+				y := spawn.Y + 6
+				cover := func(name key.Key) {
+					s := r.data.Blocks[r.data.ID("minecraft:block", name)].Default
+					for i := range int32(18 * 18) { // a block more on each side, for the torches
+						x, z := spawn.X&^15-1+i%18, spawn.Z&^15-1+i/18
+						for dy, s := range [...]registry.State{stateOf(r.data, "minecraft:stone"), s, 0, 0} {
+							r.blocks.Set(l, geom.BlockPos{X: x, Y: y - 1 + int32(dy), Z: z}, s, false)
+						}
+					}
+				}
+				cover(name)
+				r.putBonusChest(l, spawn)
+				var got stand
+				for i := range int32(18 * 18 * 2) {
+					p := geom.BlockPos{X: spawn.X&^15 - 1 + i%18, Y: y + i/18/18, Z: spawn.Z&^15 - 1 + i/18%18}
+					switch s, _ := l.Blocks.Get(p); r.data.BlockOf(s).Key {
+					case "minecraft:chest":
+						got.up = p.Y - y
+					case "minecraft:torch":
+						got.torches++
+					}
+				}
+				if got != want {
+					t.Errorf("on %s: %+v, want %+v", name, got, want)
+				}
+				cover("minecraft:air")
+			})
 		}
 	})
 }

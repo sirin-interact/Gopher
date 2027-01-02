@@ -42,7 +42,7 @@ func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*e
 	}
 	box := entity.Grow(geom.AABB{Min: from, Max: from}, margin, margin, margin)
 	r.ents.InBox(sweptBox(box, geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), func(o *entity.Entity) bool {
-		if o == p.Entity || !hittable(o) || o.ID == p.Vehicle || o.Vehicle != 0 && o.Vehicle == p.Vehicle {
+		if o == p.Entity || !hittable(o) && !s.reacts(o) || o.ID == p.Vehicle || o.Vehicle != 0 && o.Vehicle == p.Vehicle {
 			return true
 		}
 		if pierces(o.Body.Box(), margin, from, to) {
@@ -74,15 +74,19 @@ func (s *Entities) Stab(p *Player) bool {
 	pushes, known := about.Bool("deals_knockback")
 	unseats, _ := about.Bool("dismounts")
 	base := float32(p.Value(s.known.attackDamage)) * (weakShare + force*force*(1-weakShare))
-	hit := false
+	hit, wears := false, false
 	for _, o := range s.alongSpear(p, st, 0) {
-		hit = s.spears(p, o, st, base, force, pushes || !known, unseats) || hit
+		if s.reacts(o) {
+			hit = s.pokes(p, o, unseats) || hit
+		} else if s.spears(p, o, st, base, force, pushes || !known, unseats) {
+			hit, wears = true, true
+		}
 	}
 	if !alive(p.Entity) {
 		return true
 	}
 	p.swung = 0
-	if points := s.attackWear(st); hit && points > 0 {
+	if points := s.attackWear(st); wears && points > 0 {
 		s.blunt(p, slot, st, points)
 	}
 	s.spearSounds(p, about, hit)
@@ -92,11 +96,10 @@ func (s *Entities) Stab(p *Player) bool {
 }
 
 func (s *Entities) spearSounds(p *Player, about *nbt.Compound, hit bool) {
-	name, ok := soundOf(first(about.Get("sound")))
-	if loud, known := soundOf(first(about.Get("hit_sound"))); hit && known {
-		name, ok = loud, true
+	if name, ok := soundOf(first(about.Get("sound"))); ok {
+		s.play(p.Entity, name, 1, 1, false) // whose client plays it by itself
 	}
-	if ok {
+	if name, ok := soundOf(first(about.Get("hit_sound"))); hit && ok {
 		s.play(p.Entity, name, 1, 1, true)
 	}
 }
@@ -104,7 +107,7 @@ func (s *Entities) spearSounds(p *Player, about *nbt.Compound, hit bool) {
 // spears is one victim of a spear.
 func (s *Entities) spears(p *Player, o *entity.Entity, st item.Stack, damage, force float32, pushes, unseats bool) bool {
 	r := s.roomOf(p.Entity)
-	if !s.in(r, o) || !s.in(r, p.Entity) || p.Dead() {
+	if !s.in(r, o) || !s.in(r, p.Entity) || p.Dead() || !s.env.Listener.Attacking(p, o, true) || !s.in(r, o) || !s.in(r, p.Entity) || p.Dead() {
 		return false
 	}
 	src := Source{Type: s.damageOf(st, playerAttack), By: p.Entity}
@@ -112,16 +115,41 @@ func (s *Entities) spears(p *Player, o *entity.Entity, st item.Stack, damage, fo
 	if !(damage > 0) || !s.Hurt(o, src, damage) {
 		return false
 	}
-	if s.in(r, o) && pushes {
-		s.shove(o, p.Entity, s.punch(st, o, src, float32(p.Value(s.known.attackPush))), ShovedByHit)
+	if s.in(r, o) && pushes { // the harm of spears itself pushes nobody
+		s.shove(o, p.Entity, float32(hitPush/pushShare)+s.punch(st, o, src, float32(p.Value(s.known.attackPush))), ShovedByHit)
 	}
-	if s.in(r, o) && unseats && o.Vehicle != 0 {
-		s.Dismount(o)
+	if s.in(r, o) && unseats {
+		s.unseats(o)
 	}
 	if s.in(r, o) {
 		s.aftermath(o, src, st)
 	}
 	return true
+}
+
+// reacts reports whether something is an interaction, which spears reach although they do not hurt it.
+func (s *Entities) reacts(o *entity.Entity) bool { return s.Types.Info(o.Type).Class == "Interaction" }
+
+// pokes lets a player reach an interaction with a spear, which notes that. It feels it, and may lose its seat, only when it responds.
+func (s *Entities) pokes(p *Player, o *entity.Entity, unseats bool) bool {
+	r := s.roomOf(p.Entity)
+	if !s.in(r, o) || !s.in(r, p.Entity) || p.Dead() || !s.env.Listener.Attacking(p, o, true) || !s.in(r, o) || !s.in(r, p.Entity) {
+		return false
+	}
+	if s.noteClick(p, o, "attack"); s.silent(o) {
+		return false
+	}
+	if unseats {
+		s.unseats(o)
+	}
+	return true
+}
+
+// unseats throws a rider off with a spear.
+func (s *Entities) unseats(o *entity.Entity) {
+	if o.Vehicle != 0 && !s.rules(entityTypes, "minecraft:cannot_be_dismounted_by_item_usage", o.Type) {
+		s.Dismount(o)
+	}
 }
 
 // charge lets a spear hit that its player holds out. ticks is for how long.
@@ -139,7 +167,7 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 		}
 		return (v.X*way.X + v.Y*way.Y + v.Z*way.Z) * perSecond
 	}
-	own, hit := pace(p.Entity), false
+	own, hit, poked := pace(p.Entity), false, false
 	for _, o := range s.alongSpear(p, st, max(own, 0)/perSecond) { // as far as it will be in a tick
 		if !s.in(r, p.Entity) || !s.in(r, o) || p.touched[o.ID].until > ticks {
 			continue
@@ -151,7 +179,11 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 		}
 		hurts, pushes, unseats := meets("damage_conditions"), meets("knockback_conditions"), meets("dismount_conditions")
 		hits := hurts || pushes || unseats
-		if p.touched[o.ID] = (contact{ticks + number(about, "contact_cooldown_ticks", 10), hits || p.touched[o.ID].hit}); !hits { // too slow a touch counts, too
+		if p.touched[o.ID] = (contact{ticks + number(about, "contact_cooldown_ticks", 10), hits && !s.reacts(o) || p.touched[o.ID].hit}); !hits { // too slow a touch counts, too
+			continue
+		}
+		if s.reacts(o) {
+			poked = s.pokes(p, o, unseats) || poked
 			continue
 		}
 		damage := float32(0)
@@ -160,8 +192,10 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 		}
 		hit = s.spears(p, o, st, damage, 1, pushes, unseats) || hit
 	}
-	if hit {
+	if hit || poked {
 		s.show(p.Entity, &out.EntityStatus{ID: int32(p.ID), Code: s.known.speared}) // clients play the sound
+	}
+	if hit {
 		n := 0
 		for _, c := range p.touched {
 			if c.hit {

@@ -808,6 +808,60 @@ func TestNewcomersHaveAWorld(t *testing.T) {
 	}
 }
 
+// TestWhatBeginsToFall: plugins hear of the block first, with an entity that they can look at although it is nowhere yet, and of the entity once the block is gone.
+// Anti-lag plugins remove the entity at either moment.
+func TestWhatBeginsToFall(t *testing.T) {
+	for name, want := range map[string][]string{
+		"nobody minds":      {"change", "leaves", "spawn", "there"},
+		"change refused":    {"change"},
+		"spawn refused":     {"change", "leaves", "spawn"},
+		"removed at change": {"change", "leaves"},
+		"removed at spawn":  {"change", "leaves", "spawn"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			var told []string
+			from := geom.BlockPos{X: 3, Y: 1, Z: 3}
+			hears := func(what string, id int32, cancelled *bool) {
+				if told = append(told, what); name == "removed at "+what {
+					if err := r.api.Core().EntityRemove(id); err != nil {
+						t.Error(err)
+					}
+				}
+				if at, err := r.api.Core().EntityLoc(id); name != "removed at "+what && (err != nil || at.W != 0 || at.X != 3.5 || at.Y != 1) {
+					t.Errorf("%s: it is at %+v, %v", what, at, err)
+				}
+				*cancelled = name == what+" refused"
+			}
+			r.host.On(event.KindEntityChangeBlock, func(e event.Event) {
+				x := e.(*event.EntityChangeBlock)
+				if x.Block != from || x.To != 0 || x.W != 0 {
+					t.Errorf("it changes %v in world %d to %d", x.Block, x.W, x.To)
+				}
+				hears("change", x.ID, &x.Cancelled)
+			})
+			r.host.On(event.KindCreatureSpawn, func(e event.Event) {
+				x := e.(*event.CreatureSpawn)
+				hears("spawn", x.Info.ID, &x.Cancelled)
+			})
+			r.do(func() {
+				e := r.entities.Types.New(r.entities.NewID(), entity.UUID{1}, registry.ID(r.typeOf("cow"))) // the rig has no falling blocks, and any kind will do
+				e.Body.Pos = from.Foot()
+				e.Next = e.Body
+				if r.entities.Loosen(e, r.levels[0], from, 0, func() { told = append(told, "leaves") }) {
+					told = append(told, "there")
+				}
+				if there := r.levels[0].Ents.ByID(e.ID) == e; there != (want[len(want)-1] == "there") {
+					t.Errorf("it is there: %t", there)
+				}
+			})
+			if !slices.Equal(told, want) {
+				t.Errorf("%v, want %v", told, want)
+			}
+		})
+	}
+}
+
 func TestSpawning(t *testing.T) {
 	r := newRig(t)
 	var refuse bool

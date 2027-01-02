@@ -141,6 +141,23 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 func (b *Beings) ShotMayGrief(e *entity.Entity) bool { return b.Ents.Griefs(e) }
 
 func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
+	e := b.embody(kind, at, speed, logic)
+	if e == nil || !b.Ents.Become(e, l) {
+		return nil
+	}
+	return e
+}
+
+func (b *Beings) Fall(at blocks.Place, kind registry.ID, to registry.State, logic any, leave func()) *entity.Entity {
+	e := b.embody(kind, at.Pos.Foot(), geom.Vec3{}, logic)
+	if e == nil || !b.Ents.Loosen(e, at.Level, at.Pos, to, leave) {
+		return nil
+	}
+	return e
+}
+
+// embody makes an entity that is in no level yet, or nil for a kind that the version does not have.
+func (b *Beings) embody(kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	if kind < 0 || int(kind) >= len(b.data.Entities) {
 		return nil
 	}
@@ -153,9 +170,6 @@ func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	e := b.Ents.Types.New(b.Ents.NewID(), id, kind)
 	e.Logic, e.Body.Pos, e.Body.Vel = logic, at, speed
 	e.Next = e.Body
-	if !b.Ents.Become(e, l) {
-		return nil
-	}
 	return e
 }
 
