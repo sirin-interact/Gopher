@@ -19,7 +19,7 @@ final class FakeCore implements AutoCloseable {
     private static final int LOG2 = 16;
     private static final int FRAGMENT = 4096;
     private static final int DATA = Layout.OFF_DATA;
-    private static final int CHANNELS = 3;
+    private static final int CHANNELS = Layout.PACKET_CHANNEL + Layout.THREADS;
 
     /** Answers an op of the host by filling in the result. */
     @FunctionalInterface
@@ -37,14 +37,27 @@ final class FakeCore implements AutoCloseable {
         int method;
         int id;
 
+        private final long issued;
+
         Side(Region region, int channel, Doorbell doorbell) {
             this.region = region;
+            long entry = Layout.OFF_TABLE + (long) channel * Layout.TABLE_STRIDE;
+            issued = region.memory.get(Region.INT, entry + Layout.TABLE_CONTROL) + Layout.CTL_ISSUED;
             this.doorbell = doorbell;
             down = region.ring(channel, false);
             up = region.ring(channel, true);
         }
 
+        void announce() {
+            Region.LONGS.getAndAdd(region.memory, issued, 1L);
+        }
+
         void write(int kind, int method, int id, Out out) throws IOException {
+            announce();
+            publish(kind, method, id, out);
+        }
+
+        void publish(int kind, int method, int id, Out out) throws IOException {
             int from = 0;
             do {
                 int length = Math.min(out.size() - from, FRAGMENT);

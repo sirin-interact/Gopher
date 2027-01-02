@@ -1564,6 +1564,28 @@ func TestTraderDrinks(t *testing.T) {
 	})
 }
 
+// TestTraderLosesNothingToItsDrink: a thirsty trader drinks first and takes what lies there afterwards, as on the official server.
+func TestTraderLosesNothingToItsDrink(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newPackLab(t, v, &testSky{darkness: night})
+		e, m := b.put("wandering_trader", 0.5, 64, 0.5)
+		e.Extra.PutBool(mayGather, true)
+		b.drop("quartz", 3, 0.5, 64, 0.5)
+		b.until("it holds a potion", 5, func() bool { return b.isItem(m.Gear[MainHand], "minecraft:potion") })
+		equal(t, "on the ground", len(b.of("item")), 1)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 9.5, Y: 64, Z: 9.5}})
+		b.pass(2*traderDrinksFor + 5)
+		b.Move(e, Place{Level: b.level, Pos: b.of("item")[0].Body.Pos})
+		b.pass(2)
+		equal(t, "takes it afterwards", m.Gear[MainHand], b.stack("quartz", 3))
+
+		m.Nature.(*Trader).sips = traderDrinksFor
+		traderRaises(b.Entities, e, m, &deed{})
+		equal(t, "got something before it drank", m.Gear[MainHand], b.stack("quartz", 3))
+		equal(t, "drinks nothing", [2]bool{m.Nature.(*Trader).sips >= 0, e.Flag(b.known.living, usesItem)}, [2]bool{})
+	})
+}
+
 func TestTraderFears(t *testing.T) {
 	inEveryVersion(t, func(t *testing.T, v string) {
 		b := newPackLab(t, v, &testSky{})

@@ -212,8 +212,13 @@ func TestChunkLimit(t *testing.T) {
 	c.threshold = 256
 	c.inject = func([]byte) {}
 	var grants, ordinary int
+	var first []byte
 	h.Attach(func(method uint16, _ uint32, b []byte) bool {
 		switch method {
+		case ring.PacketMark:
+			if first == nil {
+				first = bytes.Clone(b)
+			}
 		case ring.PacketChunk:
 			grants++
 		case ring.PacketOut:
@@ -237,7 +242,9 @@ func TestChunkLimit(t *testing.T) {
 	if grants != limit || ordinary != 1 || h.chunks.pinned.Load() != int64(limit*per) {
 		t.Fatalf("grants %d, ordinary %d, pinned %d", grants, ordinary, h.chunks.pinned.Load())
 	}
-	c.passed(nil)
+	if err := c.passed(first); err != nil {
+		t.Fatal(err)
+	}
 	send()
 	if grants != limit+1 || ordinary != 1 {
 		t.Fatal("did not resume")
@@ -270,7 +277,9 @@ func TestConcurrentChunkOffers(t *testing.T) {
 			if err := c.QueueChunk(f, nil); err != nil {
 				t.Error(err)
 			}
-			c.passed(nil)
+			if err := c.passed(c.note[:]); err != nil {
+				t.Error(err)
+			}
 		})
 	}
 	all.Wait()
@@ -350,7 +359,9 @@ func BenchmarkChunkRoundTrip(b *testing.B) {
 					b.Fatal(err)
 				}
 				ipc += markSize
-				c.passed(nil)
+				if err := c.passed(c.note[:]); err != nil {
+					b.Fatal(err)
+				}
 				if err = w.write(c.out.queue); err != nil {
 					b.Fatal(err)
 				}

@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -106,7 +107,7 @@ func TestWhatAnimalsTell(t *testing.T) {
 	equal(t, "looks of its raid with something else changed", witch.Dull, 12)
 	equal(t, "pause of a witch with something else changed", witch.care, 5)
 
-	x := &Guardian{aims: guardianCharge + guardianAims + 1}
+	x := &Guardian{}
 	m.Nature = x
 	beam := func(what string, want int32) {
 		t.Helper()
@@ -114,6 +115,8 @@ func TestWhatAnimalsTell(t *testing.T) {
 			t.Errorf("%s: %d of %d, %v, want %d", what, ticks, lasts, ok, want)
 		}
 	}
+	beam("one that never was", 0)
+	x.whom, x.aims = 1, guardianCharge+guardianAims+1
 	beam("one that begins", -10)
 	for ticks, want := range map[int32]int32{30: 30, -10: -10, -99: -10, guardianCharge: guardianCharge - 1, 1000: guardianCharge - 1} {
 		b.SetBeam(cow, ticks)
@@ -124,6 +127,91 @@ func TestWhatAnimalsTell(t *testing.T) {
 	equal(t, "ticks of a beam with something else changed", x.aims, 30)
 	x.aims = 0
 	beam("one that has hurt", guardianCharge)
+}
+
+// TestPluginsLightBeams has the answers of Paper: without prey no beam shines, and it goes out with the prey.
+func TestPluginsLightBeams(t *testing.T) {
+	for _, v := range versions {
+		b, p := seaLab(t, v)
+		e, _ := b.put("guardian", 0.5, 56, 0.5)
+		shines := func(what string, want entity.ID) {
+			t.Helper()
+			at, _ := e.Meta[b.Types.Of(e.Type, "Guardian", "DATA_ID_ATTACK_TARGET")].(int32)
+			equal(t, v+": "+what, entity.ID(at), want)
+		}
+		equal(t, v+": without prey", b.ShowBeam(e, true), false)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		equal(t, v+": with prey", b.ShowBeam(e, true), true)
+		shines("lit", p.Entity.ID)
+		equal(t, v+": out", b.ShowBeam(e, false), true)
+		shines("out", 0)
+		b.ShowBeam(e, true)
+		b.SetTarget(e, nil, AimByPlugin)
+		shines("without prey any more", 0)
+		equal(t, v+": a player", b.ShowBeam(p.Entity, true), false)
+	}
+}
+
+// A beam that a plugin lights goes out with the prey, also before the guardian has lit it itself.
+func TestLitBeamsGoOut(t *testing.T) {
+	for _, v := range versions {
+		for _, wait := range []int{0, 1, 4, guardianAims + 4} {
+			b, p := seaLab(t, v)
+			e, _ := b.put("guardian", 0.5, 56, 0.5)
+			b.seaGo(p.Entity, 8.5, 56, 0.5)
+			b.SetTarget(e, p.Entity, AimByPlugin)
+			slot := b.Types.Of(e.Type, "Guardian", "DATA_ID_ATTACK_TARGET")
+			equal(t, v+": the beam is lit", b.ShowBeam(e, true), true)
+			b.pass(wait)
+			equal(t, v+": whom it shines at", e.Meta[slot], any(int32(p.ID)))
+			if wait == 0 {
+				b.blocks.Fill(5, 50, -20, 5, 63, 20, "stone")
+				b.pass(3)
+				equal(t, v+": the beam behind a wall", e.Meta[slot], any(int32(0)))
+				continue
+			}
+			p.Mode = Creative
+			p.Abilities.Invulnerable = true
+			b.pass(8)
+			equal(t, v+": whom it hunts then", TargetOf(e), entity.ID(0))
+			equal(t, fmt.Sprintf("%s: the beam, %d ticks later", v, wait), e.Meta[slot], any(int32(0)))
+		}
+	}
+}
+
+// A bee that no plugin keeps rolling any more stops, although it hunts nobody.
+func TestBeesStopToRoll(t *testing.T) {
+	for _, v := range versions {
+		b := newPackLab(t, v, &testSky{})
+		b.blocks.Fill(-8, 63, -8, 8, 63, 8, "grass_block")
+		e, m := b.put("bee", 0.5, 66, 0.5)
+		x := m.Nature.(*Bee)
+		b.SetRolling(e, entity.Always)
+		b.pass(5)
+		equal(t, v+": rolls as it is told", x.rolls, true)
+		b.SetRolling(e, entity.Unsaid)
+		b.pass(2)
+		equal(t, v+": rolls when it may decide", x.rolls, false)
+	}
+}
+
+// TestPluginsRollBees whatever they do, until they may decide again.
+func TestPluginsRollBees(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	x := &Bee{}
+	m.Nature = x
+	for _, c := range []struct {
+		says  entity.Verdict
+		rolls bool
+	}{{entity.Always, true}, {entity.Unsaid, true}, {entity.Never, false}, {entity.Unsaid, false}} {
+		b.SetRolling(e, c.says)
+		says, _ := Rolling(e)
+		equal(t, fmt.Sprintf("what it is told %v", c.says), says, c.says)
+		equal(t, fmt.Sprintf("rolls, told %v", c.says), x.rolls, c.rolls)
+	}
+	m.Nature = nil
+	equal(t, "a cow rolls", b.SetRolling(e, entity.Always), false)
 }
 
 func TestWhoNeverDrowns(t *testing.T) {

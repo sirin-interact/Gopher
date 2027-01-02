@@ -2,8 +2,8 @@ package entities
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -22,7 +23,7 @@ type sulfurTraits struct {
 }
 
 type sulfurTrait struct {
-	tag       key.Key // of its items
+	items     []string // names, and tags with a #
 	mods      []sulfurMod
 	floats    bool
 	ahead, up float64 // force of a hit
@@ -35,12 +36,7 @@ type sulfurTrait struct {
 	power float32
 	fire  bool
 
-	harm   registry.ID // damage type of whoever touches it
-	points float32
-
-	freezes float64 // blocks around that it turns into ice
-	ice     registry.State
-	below   int32
+	habits []*loot.Habits
 }
 
 type sulfurMod struct {
@@ -57,114 +53,145 @@ type sulfurFile struct {
 		Operation string
 	} `json:"attribute_modifiers"`
 	Buoyant   bool
-	Items     string
+	Items     sulfurItems
 	Knockback struct {
 		Ahead float64 `json:"horizontal_power"`
 		Up    float64 `json:"vertical_power"`
 	} `json:"knockback_modifiers"`
 	Sounds struct {
-		Hit   key.Key `json:"hit_sound"`
-		Push  key.Key `json:"push_sound"`
-		Pause float64 `json:"push_sound_cooldown"`
-		Loud  float64 `json:"push_sound_impulse_threshold"`
+		Hit   sulfurSound `json:"hit_sound"`
+		Push  sulfurSound `json:"push_sound"`
+		Pause float64     `json:"push_sound_cooldown"`
+		Loud  float64     `json:"push_sound_impulse_threshold"`
 	} `json:"sound_settings"`
 	Explosion struct {
 		Fire  bool `json:"causes_fire"`
 		Fuse  int32
 		Power float32
 	}
-	Contact struct {
-		Amount float32
-		Type   key.Key `json:"damage_type"`
-	} `json:"contact_damage"`
-	Around []struct {
-		Effect struct {
-			Type   key.Key
-			State  sulfurState `json:"block_state"`
-			Offset [3]int32
-			Radius json.RawMessage // others than disks have other kinds
-		}
-	} `json:"location_based_effects"`
 }
 
-type sulfurState struct {
-	ID         key.Key
-	Properties map[string]string
+// sulfurItems is a name or a list of names.
+type sulfurItems []string
+
+func (x *sulfurItems) UnmarshalJSON(b []byte) error {
+	if b[0] == '[' {
+		return json.Unmarshal(b, (*[]string)(x))
+	}
+	*x = make([]string, 1)
+	return json.Unmarshal(b, &(*x)[0])
 }
 
-const sulfurFolder = "data/minecraft/sulfur_cube_archetype/"
+// sulfurSound is the name of a sound, or an object that has it.
+type sulfurSound key.Key
 
+func (x *sulfurSound) UnmarshalJSON(b []byte) error {
+	var sound struct {
+		Name key.Key `json:"sound_id"`
+	}
+	err := json.Unmarshal(b, &sound.Name)
+	if b[0] == '{' {
+		err = json.Unmarshal(b, &sound)
+	}
+	if sound.Name != "" {
+		*x = sulfurSound(key.Full(string(sound.Name)))
+	}
+	return err
+}
+
+const sulfurFolder = "/sulfur_cube_archetype/"
+
+// readSulfurTraits reads the files of all namespaces. A broken one does not spoil the others.
 func (s *Entities) readSulfurTraits() (*sulfurTraits, error) {
 	d := s.data
 	all := &sulfurTraits{}
-	if d.Dir == nil || d.Files == nil {
+	if d.Dir == nil || d.Files == nil || !s.has("minecraft:sulfur_cube") {
 		return all, nil
 	}
-	for _, file := range d.List(sulfurFolder) {
-		doc, ok := d.File(file)
-		if !ok {
+	var problems []error
+	for _, file := range d.List("data/") {
+		if space, name, ok := strings.Cut(strings.TrimPrefix(file, "data/"), sulfurFolder); !ok || strings.Contains(space, "/") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		var f sulfurFile
-		if err := json.Unmarshal(doc, &f); err != nil {
-			return all, fmt.Errorf("%s: %w", file, err)
+		doc, _ := d.File(file)
+		if x, err := s.newSulfurTrait(doc); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", file, err))
+		} else {
+			all.list = append(all.list, x)
 		}
-		x, err := newSulfurTrait(d, &f)
-		if err != nil {
-			return all, fmt.Errorf("%s: %w", file, err)
-		}
-		all.list = append(all.list, x)
 	}
-	return all, nil
+	return all, errors.Join(problems...)
 }
 
-func newSulfurTrait(d *registry.Data, f *sulfurFile) (*sulfurTrait, error) {
+func (s *Entities) newSulfurTrait(doc []byte) (*sulfurTrait, error) {
+	var f sulfurFile
+	if err := json.Unmarshal(doc, &f); err != nil {
+		return nil, err
+	}
 	x := &sulfurTrait{
-		tag: key.Full(strings.TrimPrefix(f.Items, "#")), floats: f.Buoyant, ahead: f.Knockback.Ahead, up: f.Knockback.Up,
-		hit: f.Sounds.Hit, push: f.Sounds.Push, pause: int32(math.Round(f.Sounds.Pause * perSecond)), loud: f.Sounds.Loud,
+		items: f.Items, floats: f.Buoyant, ahead: f.Knockback.Ahead, up: f.Knockback.Up,
+		hit: key.Key(f.Sounds.Hit), push: key.Key(f.Sounds.Push), pause: int32(math.Round(f.Sounds.Pause * perSecond)), loud: f.Sounds.Loud,
 		fuse: f.Explosion.Fuse, power: f.Explosion.Power, fire: f.Explosion.Fire,
-		harm: d.ID(damageTypes, f.Contact.Type), points: f.Contact.Amount,
 	}
 	for _, m := range f.Modifiers {
-		id, op := d.ID(attributes, m.Attribute), slices.Index(registry.Operations[:], m.Operation)
+		id, op := s.data.ID(attributes, key.Full(string(m.Attribute))), slices.Index(registry.Operations[:], m.Operation)
 		if id == registry.None || op < 0 {
 			return nil, fmt.Errorf("no modifier %s of %s", m.Operation, m.Attribute)
 		}
 		x.mods = append(x.mods, sulfurMod{id, out.Modifier{Key: m.ID, Amount: m.Amount, Op: uint8(op)}})
 	}
-	for _, a := range f.Around {
-		if a.Effect.Type != "minecraft:replace_disk" {
-			continue
-		}
-		var props []string
-		for _, name := range slices.Sorted(maps.Keys(a.Effect.State.Properties)) {
-			props = append(props, name+"="+a.Effect.State.Properties[name])
-		}
-		ice, err := d.ParseState(string(a.Effect.State.ID) + "[" + strings.Join(props, ",") + "]")
+	if tables, ok := s.env.Loot.(*loot.Tables); ok {
+		habits, err := tables.Habits(doc, s.has("minecraft:frostbite"))
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(a.Effect.Radius, &x.freezes); err != nil {
-			return nil, err
+		if habits != nil {
+			x.habits = []*loot.Habits{habits}
 		}
-		x.ice, x.below = ice, a.Effect.Offset[1]
 	}
 	return x, nil
 }
 
 // sulfurPlain is for blocks that only commands put into a cube.
-var sulfurPlain = &sulfurTrait{ahead: 0.33, up: 0.06, harm: registry.None}
+var sulfurPlain = &sulfurTrait{ahead: 0.33, up: 0.06}
 
+func (x *sulfurTrait) has(d *registry.Data, kind registry.ID) bool {
+	return slices.ContainsFunc(x.items, func(name string) bool {
+		if tag, ok := strings.CutPrefix(name, "#"); ok {
+			return d.Tagged(itemTypes, key.Full(tag), kind)
+		}
+		return d.Items[kind].Key == key.Full(name)
+	})
+}
+
+// of returns what a block makes of a cube. Of several files for it all modifiers and habits count, and one of them for everything else.
 func (all *sulfurTraits) of(d *registry.Data, st item.Stack) *sulfurTrait {
 	if st.Count <= 0 {
 		return nil
 	}
+	var found *sulfurTrait
+	several := false
 	for _, x := range all.list {
-		if d.Tagged(itemTypes, x.tag, st.Item) || d.Items[st.Item].Key == x.tag {
-			return x
+		if !x.has(d, st.Item) {
+			continue
+		}
+		if found == nil {
+			found = x
+			continue
+		}
+		if !several {
+			both := *found
+			found, several = &both, true
+		}
+		found.mods, found.habits = slices.Concat(found.mods, x.mods), slices.Concat(found.habits, x.habits)
+		if found.fuse <= 0 {
+			found.fuse, found.power, found.fire = x.fuse, x.power, x.fire
 		}
 	}
-	return sulfurPlain
+	if found == nil {
+		return sulfurPlain
+	}
+	return found
 }
 
 const (
@@ -353,7 +380,7 @@ func sulfurRolls(t *thought, g gait) bool {
 	return true
 }
 
-// sulfurActs is what a cube does with its block in each tick.
+// sulfurActs is what a cube does with its block in each tick. One that dies still hurts others, and explodes if it was about to.
 func (t *thought) sulfurActs(x *SulfurCube) {
 	trait, b := x.trait, t.b
 	if x.Fuse >= 0 {
@@ -361,7 +388,7 @@ func (t *thought) sulfurActs(x *SulfurCube) {
 			t.plan(deed{do: sulfurExplodes})
 			return
 		}
-	} else if trait.fuse > 0 {
+	} else if trait.fuse > 0 && !t.m.Dead() {
 		t.plan(deed{do: sulfurFeels})
 	}
 	if x.quiet > 0 {
@@ -375,52 +402,33 @@ func (t *thought) sulfurActs(x *SulfurCube) {
 			}
 		}
 	}
-	if trait.harm != registry.None {
+	if slices.ContainsFunc(trait.habits, (*loot.Habits).Harms) {
 		t.w.room.ents.Around(b.Box(), func(o *entity.Entity) bool {
 			if o != t.e && LivingOf(o) != nil {
-				t.dst = append(t.dst, hurtLater(o.ID, trait.harm, trait.points))
+				t.plan(deed{do: sulfurTouched, other: o.ID})
 			}
 			return true
 		})
 	}
-	if at := blockAt(b.Pos); trait.freezes > 0 && b.OnGround && at != x.froze {
-		x.froze = at
-		t.plan(deed{do: sulfurFreezes})
-	}
 }
 
-// sulfurFreezes turns the still water below a cube into ice.
-func sulfurFreezes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	r, trait, at := s.roomOf(e), m.Nature.(*SulfurCube).trait, e.Body.Pos
-	if trait == nil || !s.rule(r.Level, "minecraft:mob_griefing") {
+// sulfurTouched hurts whoever a cube touches.
+func sulfurTouched(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	r, trait := s.roomOf(e), m.Nature.(*SulfurCube).trait
+	if trait == nil {
 		return
 	}
-	here, reach := blockAt(at), int32(math.Ceil(trait.freezes))
-	for x := here.X - reach; x <= here.X+reach; x++ {
-		for z := here.Z - reach; z <= here.Z+reach; z++ {
-			p := geom.BlockPos{X: x, Y: here.Y + trait.below, Z: z}
-			if side, front := float64(x)+0.5-at.X, float64(z)+0.5-at.Z; side*side+front*front >= trait.freezes*trait.freezes || !s.sulfurWater(r, p) {
-				continue
+	for _, h := range trait.habits {
+		o := r.ents.ByID(d.other)
+		if o == nil || !s.in(r, e) || e.Logic != m {
+			return
+		}
+		if damage, points, ok := h.Touch(s.rand); ok {
+			src := Source{Type: damage}
+			if h.Owned {
+				src.By = e
 			}
-			if s.change(e, p, trait.ice); !s.still(r, e, m) {
-				return
-			}
+			s.Hurt(o, src, points)
 		}
 	}
-}
-
-// sulfurWater reports whether a block is a source of water with nothing above it and nobody in it.
-func (s *Entities) sulfurWater(r *room, p geom.BlockPos) bool {
-	state, _ := r.Blocks.Get(p)
-	above, _ := r.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z})
-	if fluid := &s.data.Fluids[s.data.States[state].Fluid]; s.data.BlockOf(state).Key != "minecraft:water" || !fluid.Source || !s.data.Tagged(blocks, "minecraft:air", s.data.States[above].Block) {
-		return false
-	}
-	free := true
-	in := p.Corner()
-	r.ents.InBox(geom.AABB{Min: in, Max: plus(in, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(o *entity.Entity) bool {
-		free = LivingOf(o) == nil
-		return free
-	})
-	return free
 }

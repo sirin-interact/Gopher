@@ -252,6 +252,12 @@ func (s *site) openLinks() (l *links, err error) {
 	if l.encoder, err = frame.NewEncoder(level); err != nil {
 		return nil, err
 	}
+	if s.packets != nil {
+		s.packets.ConfigurePlay(s.data.Packets["play.serverbound"], s.data.Packets["play.clientbound"])
+	}
+	index := s.packets.PacketIndex()
+	l.framer.TrackPackets(index)
+	l.encoder.TrackPackets(index)
 	o := s.loginOptions()
 	o.Codec = l.codec
 	door, err := login.New(o)
@@ -266,7 +272,7 @@ func (s *site) openLinks() (l *links, err error) {
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Writers: writers, Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, Rules: s.packetRules(), ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
-		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), PacketIndex: index, Log: s.log,
 	})
 	return l, err
 }

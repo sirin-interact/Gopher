@@ -22,6 +22,11 @@ type charms struct {
 	known        bool
 	landed       bool
 	works        [gearSlots][]loot.Active
+
+	habits []*loot.Habits // of its own, which count for its body
+	block  registry.ID    // in its body, that they are for
+	settle bool           // they have not been asked yet
+	kept   [][]loot.Active
 }
 
 // charm follows a change of what a being wears in a slot.
@@ -37,10 +42,13 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 		l.charms = &charms{}
 	}
 	c, bit := l.charms, uint8(1)<<slot
-	if c.moves|c.ticks == 0 { // nobody has looked where the being is since it wore such a thing last
+	if (moves || ticks) && c.moves|c.ticks == 0 && len(c.habits) == 0 { // nobody has looked where the being is since it wore such a thing last
 		c.known, c.landed = false, false
 	}
 	c.moves, c.ticks, c.fresh, c.works[slot] = c.moves&^bit, c.ticks&^bit, c.fresh&^bit, nil
+	if slot == BodyArmor {
+		clear(c.kept)
+	}
 	if moves {
 		c.moves |= bit
 		c.fresh |= bit
@@ -50,9 +58,62 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 	}
 }
 
+// dwell gives a being the habits of a block instead of those that it had.
+func (l *Living) dwell(block registry.ID, habits []*loot.Habits) {
+	if len(habits) == 0 && (l.charms == nil || len(l.charms.habits) == 0) {
+		return
+	}
+	if l.charms == nil {
+		l.charms = &charms{}
+	}
+	c := l.charms
+	c.habits, c.block, c.settle, c.kept = habits, block, len(habits) > 0, make([][]loot.Active, len(habits))
+}
+
+// goOn lets what a being still wears work as before, when its data have been read anew. A function of an enchantment may have
+// done that, so whoever is busy with the charms keeps hold of them.
+func (l *Living) goOn(was *Living) {
+	old, c := was.charms, l.charms
+	if old == nil {
+		return
+	}
+	if c == nil {
+		c = &charms{}
+	}
+	if old.walks() || old.ticks != 0 { // otherwise nobody has looked where it is since
+		c.at, c.known, c.landed = old.at, old.known, old.landed
+	}
+	for slot := range uint8(gearSlots) {
+		if !item.Same(l.Gear[slot], was.Gear[slot]) {
+			continue
+		}
+		bit := uint8(1) << slot
+		c.works[slot], c.fresh = old.works[slot], c.fresh&^bit|old.fresh&bit
+		if slot == BodyArmor {
+			c.habits, c.block, c.settle, c.kept = old.habits, old.block, old.settle, old.kept
+		}
+		for i := range was.changed {
+			for _, m := range was.changed[i].mods {
+				if m.worn == slot+1 {
+					l.modify(m)
+				}
+			}
+		}
+	}
+	*old = *c
+	l.charms = old
+}
+
 // due reports whether the enchantments of a being have something to do at a place.
 func (c *charms) due(at geom.Vec3) bool {
-	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.moves != 0 && (c.landed || !c.known || c.at != blockAt(at)))
+	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.settle || c.walks() && (c.landed || !c.known || c.at != blockAt(at)))
+}
+
+// stays keeps in mind where a being without any of them is, for those that it gets next.
+func (c *charms) stays(at geom.Vec3) {
+	if !c.walks() && c.ticks == 0 {
+		c.known, c.landed, c.at = true, false, blockAt(at)
+	}
 }
 
 // again lets them ask anew where the being is, which has just come to the ground.
@@ -62,16 +123,41 @@ func (c *charms) again() {
 	}
 }
 
+// walks reports whether any of them work where the being is.
+func (c *charms) walks() bool { return c != nil && (c.moves != 0 || len(c.habits) > 0) }
+
+// enchants does so as a tick of a mob begins. Its body has moved since, but the block and the ground from before count.
+func enchants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	at, now := e.Body.Pos, e.Body.OnGround
+	e.Body.OnGround = d.n > 0
+	s.enchantAt(s.roomOf(e), e, &m.Living, blockAt(d.at))
+	if e.Body.Pos == at { // or a function has put it on other ground
+		e.Body.OnGround = now
+	}
+}
+
+// enchantsLanding does so once more for a mob that comes to the ground.
+func enchantsLanding(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if m.charms.again(); m.charms.walks() {
+		s.enchant(s.roomOf(e), e, &m.Living)
+	}
+}
+
 // enchant lets the enchantments of a being do what they do by themselves.
 func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
+	if l.charms.due(e.Body.Pos) {
+		s.enchantAt(r, e, l, blockAt(e.Body.Pos))
+	}
+}
+
+func (s *Entities) enchantAt(r *room, e *entity.Entity, l *Living, at geom.BlockPos) {
 	c := l.charms
-	if !c.due(e.Body.Pos) || l.Dead() {
+	if c == nil || l.Dead() {
 		return
 	}
-	at := blockAt(e.Body.Pos)
 	came := c.landed || c.known && c.at != at || !c.known && e.Age <= 1 // who puts on its first such thing later has not moved
-	fresh := c.fresh
-	c.known, c.landed, c.at, c.fresh = true, false, at, 0
+	fresh, settles := c.fresh, c.settle
+	c.known, c.landed, c.at, c.fresh, c.settle = true, false, at, 0, false
 	var few [4]loot.Deed
 	for slot := range gearSlots {
 		st, deeds := l.Gear[slot], few[:0]
@@ -89,6 +175,19 @@ func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
 				return
 			}
 			s.enact(r, e, &deedOf{deeds[i], e, slot, st})
+		}
+	}
+	for i := 0; i < len(c.habits) && (came || settles) && l.Gear[BodyArmor].Count > 0 && l.Gear[BodyArmor].Item == c.block; i++ {
+		h, deeds := c.habits[i], few[:0]
+		if came && settles {
+			deeds, c.kept[i] = h.Moved(deeds, s.context(e, Occasion{}), c.kept[i])
+		}
+		deeds, c.kept[i] = h.Moved(deeds, s.context(e, Occasion{}), c.kept[i])
+		for j := range deeds {
+			if !s.in(r, e) || l.Dead() || i >= len(c.habits) || c.habits[i] != h {
+				return
+			}
+			s.enact(r, e, &deedOf{deeds[j], e, BodyArmor, l.Gear[BodyArmor]})
 		}
 	}
 }
@@ -202,7 +301,8 @@ func looksLike(x *loot.Particle, pieces []loot.Piece, alone bool) *out.Look {
 
 // lay changes the blocks around the feet of a being.
 func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
-	if s.env.Ground == nil {
+	// Since 26.4 a disk of a mob asks for this rule, and a single block does not.
+	if _, mob := e.Logic.(*Mob); s.env.Ground == nil || mob && g.Disk && s.has("minecraft:frostbite") && !s.rule(r.Level, "minecraft:mob_griefing") {
 		return
 	}
 	at := e.Body.Pos
@@ -222,7 +322,7 @@ func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
 		for dx := -g.Radius; dx <= g.Radius; dx++ {
 			for dz := -g.Radius; dz <= g.Radius; dz++ {
 				p := geom.BlockPos{X: middle.X + dx, Y: middle.Y - dy, Z: middle.Z + dz}
-				if x, z := float64(p.X)+0.5-at.X, float64(p.Z)+0.5-at.Z; x*x+z*z < float64(g.Radius)*float64(g.Radius) {
+				if x, z := float64(p.X)+0.5-at.X, float64(p.Z)+0.5-at.Z; x*x+z*z < float64(g.Radius)*float64(g.Radius) && s.in(r, e) {
 					put(p)
 				}
 			}

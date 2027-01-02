@@ -46,7 +46,7 @@ func (h Header) word(n int) uint64 {
 // end is one side of a ring. A side that writes one of the counters or flags and then reads one of the other side uses Swap
 // instead of Store, because the race detector makes Store on mapped memory too weak and a doorbell would get lost.
 type end struct {
-	tail, head         *atomic.Uint64
+	tail, head, issued *atomic.Uint64
 	consumer, producer *atomic.Uint32
 	data               *byte
 	size               uint64
@@ -79,6 +79,13 @@ func (p *Producer) free(need uint64) (uint64, error) {
 	p.seen = head
 	return p.size - (p.pos - head), nil
 }
+
+// Issue publishes the sequence of a whole packet message. The writer
+// counts it once even if some or all fragments still wait for ring space.
+func (p *Producer) Issue(n uint64) { p.issued.Store(n) }
+
+// Issued includes complete messages still waiting in the producer backlog.
+func (c *Consumer) Issued() uint64 { return c.issued.Load() }
 
 // Reserve appends a record and returns its payload to fill in. ok is false when the ring is full.
 func (p *Producer) Reserve(h Header, n int) (payload []byte, ok bool, err error) {

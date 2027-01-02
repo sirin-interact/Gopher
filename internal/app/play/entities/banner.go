@@ -37,9 +37,9 @@ func (s *Entities) crown(e *entity.Entity) {
 	}
 }
 
-// captain reports whether a raider counts as one for loot tables. Close to a raid nobody does.
-func (s *Entities) captain(e *entity.Entity, x *Raider) bool {
-	return x.Leads && (s.raided == nil || !s.raided(e))
+// raids reports whether a raider has a raid: its own until it dies, or any close by.
+func (s *Entities) raids(e *entity.Entity, x *Raider) bool {
+	return x.Raid != 0 && !LivingOf(e).Dead() || s.raided != nil && s.raided(e)
 }
 
 // WatchRaids takes who knows whether a raid goes on around a being.

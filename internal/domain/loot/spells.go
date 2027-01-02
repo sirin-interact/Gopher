@@ -702,33 +702,45 @@ func (s *Spells) Moved(dst []Deed, slot string, st item.Stack, x *Context, activ
 		return dst, nil
 	}
 	s.numbered(slot, st, func(id int, m *spell, level int32) {
-		for i := range m.moves {
-			a := &m.moves[i]
-			had := slices.ContainsFunc(active, func(o Active) bool { return o == Active{id, i, level} })
-			if x.level, x.Active = level, &had; a.when != nil && !a.when(x) {
-				continue
-			}
-			works = append(works, Active{id, i, level})
-			for _, f := range a.outcomes {
-				if d := f(x); d.Kind != Boosts || !had {
-					dst = append(dst, d)
-				}
-			}
-		}
+		dst, works = moved(dst, works, m.moves, Active{spell: id, level: level}, x, active)
 	})
 	for _, was := range active {
-		if slices.Contains(works, was) {
+		if !slices.Contains(works, was) {
+			dst = ended(dst, &s.list[was.spell].moves[was.effect], was.level, x)
+		}
+	}
+	return dst, works
+}
+
+// moved asks each of several effects for what it does, and whether it works. of names whose they are.
+func moved(dst []Deed, works []Active, moves []aftermath, of Active, x *Context, active []Active) ([]Deed, []Active) {
+	for i := range moves {
+		a := &moves[i]
+		of.effect = i
+		had := slices.Contains(active, of)
+		if x.level, x.Active = of.level, &had; a.when != nil && !a.when(x) {
 			continue
 		}
-		x.level = was.level
-		for _, f := range s.list[was.spell].moves[was.effect].outcomes {
-			if d := f(x); d.Kind == Boosts {
-				d.Ends = true
+		works = append(works, of)
+		for _, f := range a.outcomes {
+			if d := f(x); d.Kind != Boosts || !had {
 				dst = append(dst, d)
 			}
 		}
 	}
 	return dst, works
+}
+
+// ended takes back what an effect has changed for as long as it works.
+func ended(dst []Deed, a *aftermath, level int32, x *Context) []Deed {
+	x.level = level
+	for _, f := range a.outcomes {
+		if d := f(x); d.Kind == Boosts {
+			d.Ends = true
+			dst = append(dst, d)
+		}
+	}
+	return dst
 }
 
 func aftermaths(dst []Deed, list []aftermath, by Side, level int32, x *Context) []Deed {

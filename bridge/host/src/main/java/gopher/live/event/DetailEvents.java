@@ -101,6 +101,7 @@ final class DetailEvents {
     private static final int HANDS = 2;
     private static final int SAME_HAND = 255;
     private static final int LEFT = 1;
+    private static final int GIVEN = -2;
     /** Newer versions have other beings that fall apart, too. */
     private static final MethodHandle SPLIT = Constructors.of(
             MethodType.methodType(SlimeSplitEvent.class, Entity.class, int.class));
@@ -316,10 +317,13 @@ final class DetailEvents {
         ItemStack item = carried(player, e.slot(), e.it());
         if (e.orb() != Entities.NOBODY) {
             if (EventBridge.hasListener(PlayerItemMendEvent.getHandlerList())) {
-                PlayerItemMendEvent event = new PlayerItemMendEvent(player, item, GEAR[e.slot()],
-                        Wire.entity(e.orb(), ExperienceOrb.class), e.points(), e.usual());
+                ExperienceOrb orb = e.orb() == GIVEN ? player.givenOrb() : Wire.entity(e.orb(), ExperienceOrb.class);
+                PlayerItemMendEvent event = new PlayerItemMendEvent(player, item, GEAR[e.slot()], orb, e.points(), e.usual());
                 if (EventBridge.call(e, event) && event.getRepairAmount() != e.points()) {
                     e.points(event.getRepairAmount());
+                }
+                if (e.orb() == GIVEN) {
+                    orb.remove();
                 }
             }
             return;

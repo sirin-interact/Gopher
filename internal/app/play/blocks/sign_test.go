@@ -3,11 +3,15 @@ package blocks
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -117,7 +121,7 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 	if _, ok := s.b.FindPortal(s.l.Level, p3(0, 1, 0), 128); ok {
 		t.Error("a portal where there is none")
 	}
-	first, ok := s.b.MakePortal(s.l.Level, p3(0, 1, 0), 0, 16)
+	first, ok := s.b.MakePortal(s.l.Level, p3(0, 1, 0), 0, 16, nil)
 	if !ok || first.Y != 1 {
 		t.Fatalf("portal at %v", first)
 	}
@@ -140,7 +144,7 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 		t.Error("nobody noticed the portal")
 	}
 	void := newScene(t)
-	if at, ok := void.b.MakePortal(void.l.Level, p3(5, 20, 5), 2, 16); !ok || at.Y != 70 {
+	if at, ok := void.b.MakePortal(void.l.Level, p3(5, 20, 5), 2, 16, nil); !ok || at.Y != 70 {
 		t.Errorf("a portal in the void at %v", at)
 	} else {
 		void.expect(at, "nether_portal[axis=z]")
@@ -171,7 +175,7 @@ func TestPortalsStayBelowTheRoof(t *testing.T) {
 		if c.floor >= 0 {
 			s.fill(p3(-40, c.floor, -40), p3(40, c.floor, 40), "stone")
 		}
-		if at, ok := s.b.MakePortal(s.l.Level, p3(0, c.from, 0), 0, 16); !ok || at.Y != c.want {
+		if at, ok := s.b.MakePortal(s.l.Level, p3(0, c.from, 0), 0, 16, nil); !ok || at.Y != c.want {
 			t.Errorf("from %d with ground at %d: portal at %v", c.from, c.floor, at)
 		}
 	}
@@ -212,5 +216,97 @@ func TestSignsHaveFourLines(t *testing.T) {
 		if got, _ := side.List("messages"); nbt.Format(got) != want {
 			t.Errorf("%s is %s", text, nbt.Format(got))
 		}
+	}
+}
+
+// Measured in all versions: x and z count from the middle of the sign.
+func TestSidesOfSigns(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld")
+		at := p3(7, 1, -3)
+		for _, c := range []struct {
+			sign  string
+			x, z  float64
+			front bool
+		}{
+			{"oak_sign[rotation=0]", 1.5, 0, true}, {"oak_sign[rotation=0]", -1.5, 0, true}, {"oak_sign[rotation=0]", 1.25, 1e-6, true}, {"oak_sign[rotation=0]", 1.25, -1e-6, false}, {"oak_sign[rotation=0]", 1.25, -1e-8, true},
+			{"oak_sign[rotation=4]", 0, 1.5, false}, {"oak_sign[rotation=4]", 0, -1.5, true}, {"oak_sign[rotation=4]", -1e-6, 1.25, true}, {"oak_sign[rotation=4]", 1e-6, -1.25, false}, {"oak_sign[rotation=4]", -1e-8, 1.25, false},
+			{"oak_sign[rotation=8]", 1.5, 0, true}, {"oak_sign[rotation=8]", -1.5, 0, true}, {"oak_sign[rotation=8]", 0, 1.5, false}, {"oak_sign[rotation=8]", -1.25, 1e-6, false},
+			{"oak_sign[rotation=12]", 0, 1.5, true}, {"oak_sign[rotation=12]", 0, -1.5, true}, {"oak_sign[rotation=12]", -1e-6, 1.25, false},
+			{"oak_sign[rotation=2]", -1.5, 1.5, true}, {"oak_sign[rotation=6]", 1.5, 1.5, false}, {"oak_sign[rotation=10]", 1.5, 1.5, true}, {"oak_sign[rotation=14]", -1.5, 1.5, true},
+			{"oak_sign[rotation=3]", 1.5, 0, false}, {"oak_sign[rotation=13]", 0, 1.5, true},
+			{"oak_wall_sign[facing=north]", 1.5, 0, true}, {"oak_wall_sign[facing=north]", 1.5, 0.43, true}, {"oak_wall_sign[facing=north]", 1.5, 0.4374, true}, {"oak_wall_sign[facing=north]", 1.5, 0.4376, false},
+			{"oak_wall_sign[facing=north]", 1.5, 0.4375, true}, {"oak_wall_sign[facing=north]", -1.5, 0.4375, false}, {"oak_wall_sign[facing=south]", -1.5, -0.4375, true}, {"oak_wall_sign[facing=south]", 1.5, -0.44, false},
+			{"oak_wall_sign[facing=west]", 0.4, 1.5, true}, {"oak_wall_sign[facing=west]", 0.4375, 1.5, false}, {"oak_wall_sign[facing=west]", 0.4375, -1.5, true}, {"oak_wall_sign[facing=east]", -0.4375, 1.5, true}, {"oak_wall_sign[facing=east]", -0.45, 1.5, false},
+			{"oak_hanging_sign[rotation=8]", -1.5, 0, true}, {"oak_hanging_sign[rotation=8,attached=true]", -1.5, 0, true}, {"oak_hanging_sign[rotation=4]", 0, 1.5, false}, {"oak_hanging_sign[rotation=12]", 0, -1.5, true},
+			{"oak_wall_hanging_sign[facing=north]", 1.5, 0, true}, {"oak_wall_hanging_sign[facing=north]", -1.5, 0, false}, {"oak_wall_hanging_sign[facing=north]", 1.25, 1e-6, false}, {"oak_wall_hanging_sign[facing=south]", -1.5, 0, true},
+			{"oak_wall_hanging_sign[facing=east]", 0, -1.5, true}, {"oak_wall_hanging_sign[facing=west]", 0, 1.5, false}, {"oak_wall_hanging_sign[facing=west]", 0, -1.5, true},
+		} {
+			if name, _, _ := strings.Cut(c.sign, "["); d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue // of the facts made by hand
+			}
+			who := block.Middle(at)
+			who.X, who.Z = who.X+c.x, who.Z+c.z
+			if s.l.facingFront(at, s.state(c.sign), who) != c.front {
+				t.Errorf("%s from %g, %g: front is not %t", c.sign, c.x, c.z, c.front)
+			}
+		}
+	})
+}
+
+// TestPensOfSigns has who may write on a sign: who has its window open and stays near, or whom a plugin has chosen.
+func TestPensOfSigns(t *testing.T) {
+	s := newScene(t).floor()
+	p, other := s.player(), s.player()
+	at := p3(0, 1, 2)
+	s.put(at, "oak_sign[rotation=8]")
+	says := func() any { lines, _, _ := s.sign(at, "front_text"); return lines[0] }
+	write := func(p *builder, line string) any {
+		s.b.Write(p, &in.SignText{Pos: at, Front: true, Lines: [4]string{line}})
+		return says()
+	}
+	p.click(at, geom.North)
+	s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).PutBool("is_waxed", false))
+	if write(p, "one") != "one" {
+		t.Error("new data take the pen away")
+	}
+	p.click(at, geom.North)
+	s.run(1)
+	if other.click(at, geom.North); len(other.windows) != 0 || write(other, "other") != "one" {
+		t.Error("two write at the same time")
+	}
+	p.body.Body.Pos.Z = 2 - 8.47
+	if s.run(1); s.b.Writer(s.l.Level, at) != p.body.UUID {
+		t.Error("the pen is lost within reach")
+	}
+	p.body.Body.Pos.Z = 2 - 8.48
+	s.run(1)
+	p.body.Body.Pos.Z = 0.5
+	if write(p, "back") != "one" {
+		t.Error("a player writes who was far away in between")
+	}
+	if other.click(at, geom.North); len(other.windows) != 1 || write(other, "two") != "two" {
+		t.Error("nobody else writes when the first is gone")
+	}
+
+	give := func(name string) bool {
+		return s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at).Put(signPen, name))
+	}
+	if !give(p.body.UUID.String()) || s.b.Writer(s.l.Level, at) != p.body.UUID || s.b.EntityData(s.l.Level, at).Has(signPen) {
+		t.Error("a plugin cannot choose who writes")
+	}
+	if write(other, "no") != "two" || write(p, "chosen") != "chosen" {
+		t.Errorf("the sign says %v", says())
+	}
+	give(p.body.UUID.String())
+	if !s.b.Lend(s.l.Level, at, entity.UUID{}) || write(p, "late") != "chosen" {
+		t.Error("the pen cannot be taken back")
+	}
+	if s.b.Lend(s.l.Level, p3(3, 1, 3), p.body.UUID) || len(s.l.pens) != 0 {
+		t.Error("the air has a pen")
+	}
+	give(p.body.UUID.String())
+	if s.put(at, "air"); len(s.l.pens) != 0 {
+		t.Error("the pen of a sign that is gone is kept")
 	}
 }

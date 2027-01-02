@@ -77,7 +77,7 @@ func TestPluginsChangeFights(t *testing.T) {
 		}{{ResultDefault, entities.Sleeps, entities.Sleeps}, {ResultDefault, entities.NotNow, entities.NotNow}, {ResultDeny, entities.Sleeps, entities.NoReason},
 			{ResultAllow, entities.NotNow, entities.Sleeps}, {ResultAllow, entities.NotHere, entities.NotHere}} {
 			use = uint8(x.use)
-			if got := beings.Resting(p, geom.BlockPos{}, x.how); got != x.want {
+			if got := beings.Resting(p, geom.BlockPos{}, x.how, false); got != x.want {
 				t.Errorf("a bed with %d where the plugin says %d gives %d", x.how, x.use, got)
 			}
 		}

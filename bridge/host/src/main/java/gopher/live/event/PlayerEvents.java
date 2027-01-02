@@ -505,7 +505,7 @@ final class PlayerEvents {
 
     private static void bed(Events.PlayerBedEnter e) {
         HostPlayer player = Wire.player(e.p());
-        BedEnterAction action = BedActions.of(BEDS[e.result()]);
+        BedEnterAction action = BedActions.of(BEDS[e.result()], e.light());
         PlayerBedEnterEvent event = new PlayerBedEnterEvent(player, Wire.block(player, e.bed()), BEDS[e.result()], action);
         event.setUseBed(Wire.result(e.use()));
         Bukkit.getPluginManager().callEvent(event);

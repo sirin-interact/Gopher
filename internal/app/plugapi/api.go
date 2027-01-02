@@ -220,6 +220,9 @@ type Blocks interface {
 	// Saved returns the data of the block entity at a place, or nil. SetSaved reports false when there is none.
 	Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound
 	SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
+	// Writer is who may write on a sign now, and Lend decides it. Both know nobody as zero.
+	Writer(l *tick.Level, at geom.BlockPos) entity.UUID
+	Lend(l *tick.Level, at geom.BlockPos, who entity.UUID) bool
 	// Break destroys a block with the drops a tool gets from it, or one that suits. It is false when the block stays or the tool gets nothing.
 	Break(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) bool
 	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool, by *entity.Entity) []item.Stack

@@ -172,15 +172,16 @@ func traderThirst(t *thought) (potion, milk bool) {
 // traderCups are what the hand of a trader may hold when it wants to drink.
 var traderCups = [...]key.Key{traderMilk, "minecraft:potion", "minecraft:bucket", "minecraft:glass_bottle"}
 
+func (s *Entities) traderFree(m *Mob) bool {
+	have := m.Gear[MainHand]
+	return have.Count <= 0 || slices.ContainsFunc(traderCups[:], func(name key.Key) bool { return s.isItem(have, name) })
+}
+
 // traderDrinks lets a trader drink. It does so twice in a row, since it is still seen, or unseen, in the moment in which its cup is empty.
 func traderDrinks(rank int8) goal {
-	free := func(t *thought) bool {
-		have := t.m.Gear[MainHand]
-		return have.Count <= 0 || slices.ContainsFunc(traderCups[:], func(name key.Key) bool { return t.w.s.isItem(have, name) })
-	}
 	return goal{name: "use_item", rank: rank, each: true, begin: func(t *thought) bool {
 		potion, milk := traderThirst(t)
-		if !potion && !milk || !free(t) {
+		if !potion && !milk || !t.w.s.traderFree(t.m) {
 			return false
 		}
 		x := t.m.Nature.(*Trader)
@@ -208,8 +209,13 @@ func traderDrinks(rank int8) goal {
 	}}
 }
 
-// traderRaises puts a drink into the hand of a trader.
+// traderRaises puts a drink into the hand of a trader, unless it has got something else meanwhile.
 func traderRaises(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if !s.traderFree(m) {
+		x := m.Nature.(*Trader)
+		x.sips, x.again = -1, false
+		return
+	}
 	st := s.one(traderMilk)
 	if d.name != traderMilk {
 		st = s.withPart(s.one("minecraft:potion"), potionPart, nbt.NewCompound().Put("potion", string(traderPotion)))

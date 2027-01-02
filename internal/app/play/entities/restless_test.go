@@ -71,6 +71,18 @@ func TestWhatGoesOnWhileOthersRest(t *testing.T) {
 	b.until("the warden digs itself in", wardenCalm+wardenDigging, func() bool { return !alive(warden) })
 }
 
+// TestCubesCatchTheirBreathAlone has a cube that nobody is near to, and that is short of air.
+func TestCubesCatchTheirBreathAlone(t *testing.T) {
+	b := drowsyLab(t, "26.4.1")
+	b.join("Anna", -100.5, 64, 0.5)
+	_, m, _ := b.sulfur("stone", 0.5, 64, 0.5)
+	b.pass(3 * perSecond)
+	equal(t, "rests", b.rests(m), true)
+	m.Air = 20
+	b.pass(100)
+	equal(t, "air", m.Air, int32(fullAir))
+}
+
 func TestRestingVillagersRun(t *testing.T) {
 	for _, version := range versions {
 		b := drowsyLab(t, version)
