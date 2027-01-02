@@ -212,7 +212,8 @@ type Beings interface {
 	// OrderIn returns how often the command of a minecart inside of a box has worked the last time, or false when none there has one.
 	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
-	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
+	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody. It
+	// belongs to the blocks afterwards.
 	Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 	Keen
 	Wildlife
@@ -398,10 +399,12 @@ type Blocks struct {
 	hot      Frequent             // events somebody waits for
 	spurned  map[footing]struct{} // whom listeners have refused in this tick
 	messages messages
-	drops    []item.Stack // buffer
-	reached  []uint64     // buffer
-	before   Cells        // buffer
-	owners   []uint16     // buffer
+	drops    []item.Stack            // buffer
+	reached  []uint64                // buffer
+	nearby   []being                 // buffer
+	pushed   map[entity.ID]geom.Vec3 // buffer
+	before   Cells                   // buffer
+	owners   []uint16                // buffer
 
 	lays       []*laying // structures on their way into the world, the first one at work
 	laid       int       // blocks of them in this tick
