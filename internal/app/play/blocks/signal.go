@@ -160,6 +160,8 @@ func removedPlate(l *level, p pos, s state, moved bool) {
 	}
 }
 
+const platesTellAll = 775 // protocol from which on plates tell of every change, and not only when they are pressed and when they are free again
+
 func tickPlate(l *level, p pos, s state) {
 	if plateStrength(l, p, s) > 0 {
 		l.weigh(p, s)
@@ -181,7 +183,9 @@ func (l *level) weigh(p pos, s state) {
 	} else if on > 0 {
 		now = fullPower
 	}
-	now = l.current(p, s, old, now)
+	if old == 0 || now == 0 || l.b.data.Version.Protocol >= platesTellAll {
+		now = l.current(p, s, old, now)
+	}
 	if l.get(p) != s {
 		return
 	}

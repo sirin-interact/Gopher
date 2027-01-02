@@ -2130,7 +2130,6 @@ func TestDeadPiglinBirth(t *testing.T) {
 			}
 			if m.Baby() {
 				babies++
-				b.pass(1)
 				if v := b.level.Ents.ByID(e.Vehicle); v != nil {
 					riders++
 					equal(t, "its chicken belongs to it", v.Logic.(*Mob).Nature.(*Chicken).Ridden, true)
@@ -2145,7 +2144,8 @@ func TestDeadPiglinBirth(t *testing.T) {
 		for range 400 {
 			b.put("chicken", 2.5, 64, 0.5)
 			e, m := b.netherBaby("zombified_piglin", 0.5, 0.5)
-			zombieRides(b.Entities, e, m, nil)
+			m.mind.mounts = true
+			zombieRides(b.Entities, e, m)
 			if e.Vehicle != 0 {
 				met++
 			}

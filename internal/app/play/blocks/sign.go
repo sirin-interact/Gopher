@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -154,7 +155,12 @@ func (l *level) signAt(p pos) *signData {
 	return nil
 }
 
-// facingFront reports whether somebody stands before the front of a sign.
+const (
+	signBehind = 0.4375 // how far behind the middle of its block the plate of a wall sign is
+	signPlane  = 1e-7   // who is no farther from it is in the plane of a sign
+)
+
+// facingFront reports whether somebody stands before the front of a sign. In its plane that is the front too, but for two sides.
 func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 	t := l.b.table
 	way := block.Toward(t.Facing(s))
@@ -162,7 +168,15 @@ func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 		way = block.Gazing(geom.Rot{Yaw: float32(t.Get(s, block.Rotation)) * 22.5})
 	}
 	at := block.Middle(p)
-	return (who.X-at.X)*way.X+(who.Z-at.Z)*way.Z >= 0
+	if l.b.data.BlockOf(s).Class == "WallSignBlock" {
+		at.X, at.Z = at.X-signBehind*way.X, at.Z-signBehind*way.Z
+	}
+	x, z := who.X-at.X, who.Z-at.Z
+	if ahead := x*way.X + z*way.Z; math.Abs(ahead) > signPlane {
+		return ahead > 0
+	}
+	west, north := way.X < signPlane-1, way.Z < signPlane-1
+	return !(west && z > 0 || north && x < 0 && l.kind(s).is(onWallForm))
 }
 
 // Why somebody gets to write on a sign, in the words of the plugin API.

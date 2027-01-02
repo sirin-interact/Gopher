@@ -144,7 +144,7 @@ type thought struct {
 	m     *Mob
 	b     *entity.Body // what becomes of it
 	mount *entity.Body // of the mob that it steers, nil for none
-	under *species     // of that mob
+	under *Mob         // that mob
 	dst   []tick.Intent
 	gait  gait
 	near  *Player // the closest one, nil for nobody
@@ -284,9 +284,6 @@ func (t *thought) live() {
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
 	}
-	if !m.Dead() && !t.sleeps {
-		t.takesGear()
-	}
 	if m.kind.ever != nil && (!m.Dead() || m.kind.undying) && !t.sleeps {
 		m.kind.ever(t)
 	}
@@ -305,6 +302,9 @@ func (t *thought) live() {
 		t.think()
 	}
 	m.mind.brain.passes()
+	if !m.Dead() && !t.sleeps {
+		t.takesGear() // after all else that may fill a hand
+	}
 	if e.Vehicle != 0 {
 		t.facesAhead()
 		t.bids()

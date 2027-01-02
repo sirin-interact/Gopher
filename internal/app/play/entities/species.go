@@ -47,6 +47,7 @@ type species struct {
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
+	sinks    bool // its ways lead along the ground of water
 
 	hooks
 }
@@ -87,7 +88,7 @@ func newKinds() map[string]*species {
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
-		hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
+		habit("restrict_sun", 0), hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
 	})
 	skeleton.gills, skeleton.burns, skeleton.shelters = true, true, true
 
@@ -104,6 +105,10 @@ func newKinds() map[string]*species {
 	spider.act = clings
 
 	slime := &species{
+		goals: []goal{
+			habit("cube_mob_float", walks|jumps), habit("cube_mob_keep_on_jumping", walks|jumps),
+			habit("cube_mob_attack", looks), habit("cube_mob_random_direction", looks),
+		},
 		hunts: []goal{huntsPlayers(1, level)}, costs: path.Plain, act: hops, voice: "slime", loud: 0.4, prowls: true,
 		nature: func() nature { return &Slime{Size: 1} },
 	}
@@ -135,6 +140,7 @@ func (s *Entities) readKinds() {
 			if info.Is("Animal") && k.costs[path.Fire] > 0 {
 				k.costs[path.Fire] = -1
 			}
+			k.sinks = slices.ContainsFunc(sinkers[:], info.Is)
 			s.kinds[i] = k
 		}
 		if slotsOn(info) > 0 {

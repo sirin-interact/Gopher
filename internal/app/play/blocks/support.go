@@ -59,11 +59,12 @@ func (b *Blocks) learnSupport() {
 			k.support = known[own[0]]
 		}
 		for _, name := range [...]string{"supportBlocks", "stemSupportBlocks"} {
-			if tag, ok := info.Extra[name].(string); ok {
-				if set, ok := b.table.Tag(registryKey(tag)); ok {
-					k.support = set
-				}
+			if tag, ok := info.Extra[name].(string); ok && b.data.Knows(blockTags, registryKey(tag)) {
+				k.support, _ = b.table.Tag(registryKey(tag))
 			}
+		}
+		if tag, ok := info.Extra["fruitSupportBlocks"].(string); ok && b.data.Knows(blockTags, registryKey(tag)) {
+			k.soil, _ = b.table.Tag(registryKey(tag))
 		}
 	}
 }
@@ -253,7 +254,7 @@ func caneStands(l *level, p pos, s state) bool {
 	}
 	for _, side := range block.Sides {
 		beside := l.get(block.Next(under, side))
-		if t.Liquid(beside) == block.Water || l.kind(beside).is(frosted) {
+		if l.inFluid(beside, l.b.caneFluids) || t.In(beside, l.b.tags.BesideCane) {
 			return true
 		}
 	}
@@ -269,12 +270,12 @@ func lilyStands(l *level, p pos, s state) bool {
 func spawnStands(l *level, p pos, _ state) bool {
 	t := l.b.table
 	below := l.get(block.Next(p, geom.Down))
-	return t.Fluid(below).Source && t.Liquid(below) == block.Water && t.Fluid(l.get(p)).Amount == 0
+	return (t.Fluid(below).Source && l.inFluid(below, l.b.spawnFluids) || t.In(below, l.b.tags.HoldsSpawn)) && t.Fluid(l.get(p)).Amount == 0
 }
 
 func underwaterGrows(l *level, p pos, s state) bool {
 	below := l.get(block.Next(p, geom.Down))
-	return l.b.table.Sturdy(below, geom.Up, block.Full) && !l.b.table.In(below, l.b.tags.BubblesDown)
+	return l.b.table.Sturdy(below, geom.Up, block.Full) && !l.b.table.In(below, l.b.tags.NoSeagrass)
 }
 
 func tallUnderwaterGrows(l *level, p pos, s state) bool {
@@ -292,7 +293,7 @@ func vineStands(l *level, p pos, s state) bool {
 	k := l.kind(s)
 	from := block.Opposite(k.grows)
 	behind := l.get(block.Next(p, from))
-	if k.is(submerged) && l.b.table.In(behind, l.b.tags.BubblesDown) {
+	if k.is(submerged) && l.b.table.In(behind, l.b.tags.NoKelp) {
 		return false
 	}
 	return l.sameVine(behind, s) || l.holds(p, from, block.Full)
@@ -452,7 +453,7 @@ func mossHangs(l *level, p pos, s state) bool {
 
 func propaguleStands(l *level, p pos, s state) bool {
 	if l.b.table.Is(s, block.Hanging) {
-		return l.b.table.In(l.get(block.Next(p, geom.Up)), l.b.tags.Leaves)
+		return l.b.table.In(l.get(block.Next(p, geom.Up)), l.b.tags.HoldsPropagule)
 	}
 	return onGround(l, p, s)
 }

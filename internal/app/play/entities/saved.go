@@ -208,6 +208,7 @@ func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
 	}
 	s.admit(e, l)
 	s.seat(e, 0)
+	s.landed(e)
 	return nil
 }
 

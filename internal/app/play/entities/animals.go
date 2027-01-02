@@ -536,12 +536,16 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return s.milk(p, e, slot, s.one("minecraft:mushroom_stew"), "minecraft:entity.mooshroom.milk")
 	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
 		if x, ok := m.Nature.(*Creeper); ok {
-			if r := s.roomOf(e); !s.env.Listener.Kindling(e) || !s.still(r, e, m) || p.gone() || p.Inventory.Get(slot) != st {
+			r := s.roomOf(e)
+			lights := s.env.Listener.Kindling(e)
+			if !s.still(r, e, m) || p.gone() || p.Inventory.Get(slot) != st {
 				return false
 			}
-			x.Lit = true
-			x.show(s, e)
-			s.play(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, true)
+			if lights {
+				x.Lit = true
+				x.show(s, e)
+			}
+			s.playExcept(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, p.Entity) // whose client plays it by itself
 			if s.carries(st, "minecraft:max_damage") {
 				s.blunt(p, slot, st, 1)
 			} else {
@@ -561,7 +565,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 
 func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	switch {
-	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
+	case m.Growth == 0 && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, -m.Growth/perSecond/mealShare)
 		if m.thriving == 0 {
