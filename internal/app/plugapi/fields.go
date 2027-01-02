@@ -321,6 +321,7 @@ var worldFields = map[string]worldField{
 	"simulationDistance": distance(true),
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"begun":              flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Begun }, nil),
+	"natural":            flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Natural }, nil),
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},

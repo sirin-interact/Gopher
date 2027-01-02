@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.bukkit.FeatureFlag;
@@ -58,8 +59,10 @@ public abstract class HostRegion implements LimitedRegion {
     private int centerX;
     private int centerZ;
     private int minY;
-    /** By rows from the north west. Somebody else may read them too. */
+    private int height;
+    /** By rows from the north west, each null until somebody looks there. Somebody else may read them too. */
     private Draft[] land;
+    private IntFunction<Draft> source;
     private Decoration[] changes;
     private Object official;
     private Runnable atEnd;
@@ -71,13 +74,15 @@ public abstract class HostRegion implements LimitedRegion {
         return world.getMoonPhase();
     }
 
-    static HostRegion around(HostWorld world, int centerX, int centerZ, Draft[] land) {
+    static HostRegion around(HostWorld world, int centerX, int centerZ, IntFunction<Draft> source) {
         HostRegion region = HostContext.current().synthesizer().create(CLASS);
         region.world = world;
         region.centerX = centerX;
         region.centerZ = centerZ;
         region.minY = world.getMinHeight();
-        region.land = land;
+        region.height = world.getMaxHeight() - region.minY;
+        region.land = new Draft[CHUNKS];
+        region.source = source;
         region.beings = new ArrayList<>();
         region.changes = new Decoration[CHUNKS];
         for (int i = 0; i < CHUNKS; i++) {
@@ -88,6 +93,14 @@ public abstract class HostRegion implements LimitedRegion {
 
     Decoration[] changes() {
         return changes;
+    }
+
+    private Draft land(int chunk) {
+        Draft known = land[chunk];
+        if (known == null) {
+            land[chunk] = known = source.apply(chunk);
+        }
+        return known;
     }
 
     /** What a populator does later can be taken back by running the answer. */
@@ -127,7 +140,7 @@ public abstract class HostRegion implements LimitedRegion {
     private int state(int x, int y, int z) {
         int chunk = chunkAt(x, z);
         Integer changed = changes[chunk].state(Decoration.key(x, y - minY, z));
-        return changed == null ? land[chunk].get(x & 15, y - minY, z & 15) : changed;
+        return changed == null ? land(chunk).get(x & 15, y - minY, z & 15) : changed;
     }
 
     @Override
@@ -168,7 +181,7 @@ public abstract class HostRegion implements LimitedRegion {
     @Override
     public boolean isInRegion(int x, int y, int z) {
         return Math.abs((x >> 4) - centerX) <= 1 && Math.abs((z >> 4) - centerZ) <= 1
-                && y >= minY && y < minY + land[0].height();
+                && y >= minY && y < minY + height;
     }
 
     @Override
@@ -196,7 +209,7 @@ public abstract class HostRegion implements LimitedRegion {
         int key = Decoration.key(x, y - minY, z);
         Compound tile = changes[chunk].tile(key);
         if (tile == null && changes[chunk].state(key) == null) {
-            tile = land[chunk].tile(x & 15, y - minY, z & 15);
+            tile = land(chunk).tile(x & 15, y - minY, z & 15);
         }
         HostBlockState state = (HostBlockState) BlockStates.loose(data, tile);
         state.at(x, y, z);
@@ -225,7 +238,7 @@ public abstract class HostRegion implements LimitedRegion {
         for (int i = 0; i < CHUNKS; i++) {
             int cornerX = centerX - 1 + i % SIDE << 4;
             int cornerZ = centerZ - 1 + i / SIDE << 4;
-            land[i].tiles().keySet().forEach(key ->
+            land(i).tiles().keySet().forEach(key ->
                     found.add(getBlockState(cornerX + (key & 15), minY + (key >> 8), cornerZ + (key >> 4 & 15))));
         }
         return found;
@@ -236,7 +249,7 @@ public abstract class HostRegion implements LimitedRegion {
         check(x, y, z);
         int chunk = chunkAt(x, z);
         Integer changed = changes[chunk].biome(Decoration.key(x, y - minY, z));
-        return Registries.BIOMES.get(changed == null ? land[chunk].biome(x & 15, y - minY, z & 15) : changed);
+        return Registries.BIOMES.get(changed == null ? land(chunk).biome(x & 15, y - minY, z & 15) : changed);
     }
 
     @Override
@@ -424,7 +437,7 @@ public abstract class HostRegion implements LimitedRegion {
         int y = at.getBlockY();
         int z = at.getBlockZ();
         check(x, y, z);
-        int top = minY + land[0].height();
+        int top = minY + height;
         List<BlockSet> blocks = Trees.grown(() -> Live.core().landTree(
                 x, y, z, Trees.number(species), random.nextLong(), REACH, DEPTH, top, around(x, y, z, top)));
         for (BlockSet block : blocks) {
@@ -457,6 +470,6 @@ public abstract class HostRegion implements LimitedRegion {
     @Override
     public int getHighestBlockYAt(int x, int z, HeightMap map) {
         check(x, minY, z);
-        return minY + Heights.above(map, land[0].height(), y -> state(x, minY + y, z)) - 1;
+        return minY + Heights.above(map, height, y -> state(x, minY + y, z)) - 1;
     }
 }

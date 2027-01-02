@@ -92,6 +92,11 @@ public final class Terrains {
         PluginHost.current().subscriptions().refresh();
     }
 
+    /** Whether the core has to ask for new chunks. Plugins may bring populators at any time. */
+    public static boolean makeLand() {
+        return worlds().anyMatch(world -> world.terrain() != null && world.terrain().hasWork());
+    }
+
     /** Whether the core has to tell about new chunks although no plugin listens. */
     public static boolean populate() {
         return worlds().anyMatch(world -> !world.getPopulators().isEmpty());
@@ -105,6 +110,9 @@ public final class Terrains {
         Terrain terrain = COMING.remove(world.getKey().toString());
         boolean begins = terrain != null && terrain.generator() != null
                 && world.field("begun") instanceof Number begun && begun.intValue() == 0;
+        if (terrain == null && world.field("natural") instanceof Number natural && natural.intValue() != 0) {
+            terrain = Terrain.ofTheGame();
+        }
         if (terrain != null) {
             begin(world, terrain);
         }

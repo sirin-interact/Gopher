@@ -7,16 +7,21 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.gen.Err;
 import gopher.gen.Events;
+import gopher.gen.NewChunk;
 import gopher.gen.OpException;
 import gopher.live.core.MemoryCore;
 import gopher.live.terrain.Terrains;
 import gopher.live.world.Sections;
 import gopher.live.world.Worlds;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.function.BiFunction;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -28,6 +33,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.block.Biome;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.EntityType;
 import org.bukkit.generator.BiomeProvider;
@@ -233,6 +239,104 @@ final class TerrainChecks {
         return all.toString();
     }
 
+    private static final List<byte[]> WILD = new ArrayList<>();
+
+    /** A world of stone that the game makes. */
+    private static World wild(String name) {
+        core.natural.add(name);
+        core.addWorld("minecraft:" + name, name, 0);
+        if (WILD.isEmpty()) {
+            for (int i = 0; i < 24; i++) {
+                WILD.add(Sections.bytes(new char[] {(char) MemoryCore.state(i < 4 ? Material.STONE : Material.AIR)}));
+            }
+        }
+        core.extras().wilds.clear();
+        core.extras().wild = (x, z) -> new NewChunk(x, z, WILD, List.of(), NbtWriter.file(Compound.of("tiles", List.of())));
+        return Bukkit.getWorld(name);
+    }
+
+    private static Events.ChunkGenerate wild(World world, int x, int z) {
+        return core.generate(id(world), x, z, WILD, List.of(NbtWriter.network(Compound.of("id", "minecraft:cow"))));
+    }
+
+    /** What the newer populators add does not depend on the chunk that somebody asks for first. */
+    public static void populatorsAddToLandOfTheGame() {
+        World world = wild("meadow");
+        same(null, world.getGenerator());
+        holds(!Terrains.makeLand() && !Terrains.populate(), "nobody adds anything");
+        same(WILD.size(), wild(world, 0, 0).sections().size());
+        world.getPopulators().add(new BlockPopulator() {
+            @Override
+            public void populate(World there, Random random, Chunk chunk) {}
+        });
+        holds(!Terrains.makeLand() && Terrains.populate(), "an old one waits for the chunk");
+        wild(world, 0, 0);
+        same(List.of(), core.extras().wilds);
+        world.getPopulators().add(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                int cornerX = x << 4;
+                int cornerZ = z << 4;
+                same(Material.STONE, region.getType(cornerX, -1, cornerZ));
+                same(Material.AIR, region.getType(cornerX, 0, cornerZ));
+                region.setType(cornerX + random.nextInt(16), 1, cornerZ, Material.SAND);
+                region.setType(cornerX + 16, x & 1, cornerZ, Material.DIRT);
+            }
+        });
+        holds(Terrains.makeLand(), "a new one wants to see the land");
+        List<String> one = new ArrayList<>();
+        for (int x = 0; x < 4; x++) {
+            Events.ChunkGenerate chunk = wild(world, x, 3);
+            one.add(summary(chunk));
+            same(MemoryCore.state(Material.DIRT), at(chunk, 0, x + 1 & 1, 0));
+            same(1, chunk.entities().size());
+        }
+        same(List.of(8, 3, 3, 3), core.extras().wilds);
+        core.extras().wilds.clear();
+        world.getPopulators().add(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                same(Material.STONE, region.getType((x << 4) + 16, -1, (z << 4) + 16));
+            }
+        });
+        wild(world, 40, 40);
+        same(List.of(8, 1, 1, 1, 1, 1), core.extras().wilds); // further out only what somebody looks at
+        Bukkit.unloadWorld(world, false);
+        world = wild("meadow");
+        world.getPopulators().addAll(List.of(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                region.setType((x << 4) + random.nextInt(16), 1, z << 4, Material.SAND);
+                region.setType((x << 4) + 16, x & 1, z << 4, Material.DIRT);
+            }
+        }));
+        List<String> other = new ArrayList<>();
+        for (int x = 3; x >= 0; x--) {
+            other.addFirst(summary(wild(world, x, 3)));
+        }
+        same(one, other);
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** Land that is missing costs the whole chunk until it is there. */
+    public static void populatorsWaitForTheLandAround() {
+        World world = wild("steppe");
+        world.getPopulators().add(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                region.setType(x << 4, 0, z << 4, Material.SAND);
+            }
+        });
+        BiFunction<Integer, Integer, NewChunk> known = core.extras().wild;
+        core.extras().wild = (x, z) -> {
+            throw new OpException(Err.INTERNAL, "there is no land");
+        };
+        fails(IllegalStateException.class, () -> wild(world, 20, 20));
+        core.extras().wild = known;
+        same(MemoryCore.state(Material.SAND), at(wild(world, 20, 20), 0, 0, 0));
+        Bukkit.unloadWorld(world, false);
+    }
+
     /** A populator that fails costs only its own part. */
     public static void populatorsThatFailLeaveTheChunk() {
         World world = create("steppe", new Floor(new BlockPopulator() {
@@ -319,6 +423,31 @@ final class TerrainChecks {
         }));
         make(world, 0, 0);
         same(Arrays.asList(null, true, Component.text("loot"), List.of(17, 12, 3), false, Material.CHEST, true, Material.BARREL), seen);
+        Bukkit.unloadWorld(world, false);
+    }
+
+    /** What many blocks of many chunks were changed to would fill the memory. */
+    public static void fewOfManyChangesAreKept() {
+        needsPack();
+        BlockData sand = Material.SAND.createBlockData();
+        List<Integer> runs = new ArrayList<>();
+        World world = create("desert", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                runs.add(x);
+                for (int i = 0; i < 1 << 16; i++) {
+                    region.setBlockData((x << 4) + (i & 15), i >> 8, (z << 4) + (i >> 4 & 15), sand);
+                }
+            }
+        }));
+        String first = summary(make(world, 0, 0));
+        same(9, runs.size());
+        make(world, 1, 0);
+        same(12, runs.size());
+        make(world, 90, 0);
+        same(21, runs.size());
+        same(first, summary(make(world, 0, 0)));
+        holds(runs.size() > 21, "the first ones are made again");
         Bukkit.unloadWorld(world, false);
     }
 

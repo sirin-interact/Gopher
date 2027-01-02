@@ -1,5 +1,6 @@
 package gopher.live.terrain;
 
+import gopher.gen.NewChunk;
 import gopher.gen.Pos;
 import gopher.live.world.Sections;
 import gopher.value.Values;
@@ -45,11 +46,18 @@ final class Draft {
         for (int i = 0; i < Math.min(sections, cells.size()); i++) {
             biomes[i] = Sections.chars(cells.get(i));
         }
-        for (byte[] stored : blockEntities) {
-            Compound tile = (Compound) NbtReader.network(stored);
-            put(tile.integer("x", 0) & 15, tile.integer("y", 0) - minY, tile.integer("z", 0) & 15, tile);
-        }
+        blockEntities.forEach(stored -> put((Compound) NbtReader.network(stored), minY));
         mobs.forEach(stored -> entities.add((Compound) NbtReader.network(stored)));
+    }
+
+    /** A chunk of the game without what lives there. */
+    void take(NewChunk made, int minY) {
+        take(made.blocks(), made.biomes(), List.of(), List.of(), minY);
+        NbtReader.file(made.tiles()).list("tiles").forEach(tile -> put((Compound) tile, minY));
+    }
+
+    private void put(Compound tile, int minY) {
+        put(tile.integer("x", 0) & 15, tile.integer("y", 0) - minY, tile.integer("z", 0) & 15, tile);
     }
 
     Draft copy() {

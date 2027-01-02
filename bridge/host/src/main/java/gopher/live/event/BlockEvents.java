@@ -94,7 +94,7 @@ final class BlockEvents {
         bridge.on(Events.ChunkLoad.NUMBER, BlockEvents::chunkLoaded, ChunkLoadEvent.class,
                 ChunkPopulateEvent.class, EntitiesLoadEvent.class);
         bridge.on(Events.ChunkGenerate.NUMBER, BlockEvents::generated);
-        bridge.always(Events.ChunkGenerate.NUMBER);
+        bridge.when(Events.ChunkGenerate.NUMBER, Terrains::makeLand);
         bridge.when(Events.ChunkLoad.NUMBER, Terrains::populate);
         bridge.on(Events.ChunkUnload.NUMBER, BlockEvents::chunkUnloaded, ChunkUnloadEvent.class,
                 EntitiesUnloadEvent.class);

@@ -55,7 +55,7 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator),
-		Structures: place.structures, BonusChest: place.bonusChest, Begun: r.begun(place)}
+		Structures: place.structures, BonusChest: place.bonusChest, Begun: r.begun(place), Natural: !place.byPlugin}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -422,8 +422,13 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 	if l.refusal != nil {
 		return nil, l.refusal
 	}
+	w := int32(slices.Index(s.game.lands, l))
 	if !l.byPlugin {
-		return s.ground(d)
+		made, err := s.ground(d)
+		if err != nil || s.game.api == nil {
+			return made, err
+		}
+		return s.game.api.Sown(w, made), nil
 	}
 	var under port.Generator
 	if l.layered {
@@ -432,7 +437,7 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 			return nil, fmt.Errorf("a plugin wants to change land that is missing: %w", err)
 		}
 	}
-	return s.game.api.Maker(int32(slices.Index(s.game.lands, l)), under), nil
+	return s.game.api.Maker(w, under), nil
 }
 
 // ground is generator with the bedrock and the snow that the owner wants.

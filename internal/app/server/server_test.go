@@ -436,6 +436,20 @@ func TestLoginsAreDeniedUntilThePluginsAreBack(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+// TestNewLandWaitsOnceThePluginsHaveGone: it would lack what they add to it, and the next run makes it anyway.
+func TestNewLandWaitsOnceThePluginsHaveGone(t *testing.T) {
+	r := newRig(t, nil)
+	r.runUntilDone()
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+	if p := r.Plugins(); !p.Wants(event.KindChunkGenerate) || p.Wants(99) {
+		t.Errorf("new land is wanted: %v, another event: %v", p.Wants(event.KindChunkGenerate), p.Wants(99))
+	}
+	if err := r.Plugins().FireAsync(t.Context(), &blockBreak{}); !errors.Is(err, port.ErrHostGone) {
+		t.Errorf("FireAsync after the end = %v", err)
+	}
+}
+
 func TestHostLostJustBeforeTheFirstTick(t *testing.T) {
 	r := newRig(t, nil)
 	r.onListen = func() {
