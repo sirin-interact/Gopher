@@ -24,6 +24,7 @@ func testRanger(t *testing.T, version string) {
 	x.order("gamerule minecraft:mob_griefing true")
 	x.order("effect give Alice minecraft:resistance infinite 4")
 	x.census()
+	x.fuses(version)
 	x.pets()
 	x.nether()
 	x.tempers()
@@ -176,6 +177,24 @@ func (x *eavesdropper) tempers() {
 	x.order("summon minecraft:bat %.1f %.1f %.1f {BatFlags:1b}", float64(roof.X)+0.5, float64(roof.Y)-0.9, float64(roof.Z)+0.5)
 	x.hears("Heard BatToggleSleepEvent BAT true")
 	x.sets(roof, "minecraft:air")
+	x.field()
+}
+
+func (x *eavesdropper) fuses(version string) {
+	x.Helper()
+	x.command("ranger fuses")
+	x.hears("Heard CreeperIgniteEvent CREEPER true", "A creeper burns true false", "Heard CreeperIgniteEvent CREEPER false")
+	rail, under := x.at(3, 0, 0), x.at(3, -1, 0)
+	x.sets(under, "minecraft:redstone_block")
+	x.sets(rail, "minecraft:activator_rail")
+	x.summons("tnt_minecart", 3, "{}")
+	if version == "1.21.11" { // its plugin API has no event for that
+		x.tells("@e[type=tnt_minecart,nbt=!{fuse:-1}]", "a minecart that burns")
+	} else {
+		x.hears("Heard EntityIgniteEvent TNT_MINECART 80", "It burns long true")
+	}
+	x.sets(rail, "minecraft:air")
+	x.sets(under, "minecraft:stone")
 	x.field()
 }
 

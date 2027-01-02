@@ -115,6 +115,9 @@ func (b beings) Kindling(e *entity.Entity) bool {
 	return !x.Cancelled && x.Lit
 }
 
+// Igniting fires the event of creepers. The host knows from the entity which one plugins get, and sets another fuse in its field.
+func (b beings) Igniting(e *entity.Entity, _ *int32) bool { return b.Kindling(e) }
+
 func (b beings) Springing(e *entity.Entity, near []*entities.Player) bool {
 	if !b.bus.Wants(event.KindTrapSprings) {
 		return true
