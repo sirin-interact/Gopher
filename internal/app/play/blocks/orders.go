@@ -44,7 +44,7 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 		}
 		return int64(-1), class == "BellBlock"
 	case "open":
-		return b.LidOpen(l, at), true
+		return b.LidHeld(l, at), true
 	case "dispense":
 		if d := x.storageAt(at); class != "DispenserBlock" || d == nil || d.Inventory == nil || isEmpty(d.Inventory) {
 			return false, class == "DispenserBlock"

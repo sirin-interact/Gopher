@@ -42,7 +42,7 @@ func testSurveyor(t *testing.T, k *kit) {
 	r.command("setblock 8 -60 10 chest")
 	alice.seesBlock(chest, "minecraft:chest")
 	alice.must("open the chest", alice.Open(soon(t), chest, geom.Up))
-	surveys("Lids", 8, -60, 10, "lid=true false 1", "lid again=true false")
+	surveys("Lids", 8, -60, 10, "lid=false false 1", "lid again=true false")
 	alice.must("close the chest", alice.CloseWindow())
 
 	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "command minecart= 0 fine 3", "no output= 3")
