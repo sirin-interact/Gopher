@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"testing/iotest"
 
@@ -119,6 +120,51 @@ func TestPacketCallbacks(t *testing.T) {
 		t.Errorf("callbacks %q, Alice %q, Bob %q; want %q, AADDZ, %q", calls, alice, bob, input, input)
 	}
 	t.Logf("packetcheck callbacks=%s Alice=%s Bob=%s", calls, a, b)
+}
+
+// Send real compressed chat packets through a byte-level plugin. In addition
+// to cancellation and duplication, mutate in place, through a slice and an
+// NIO view. H is retained across another packet before being emitted at Z.
+func TestPacketFrameTickets(t *testing.T) {
+	k := *endToEnd(t, newest())
+	k.args = hostOptions
+	dir := k.pluginFolder(t, "difficulty=peaceful\n", testPlugin(t, "tickets"))
+	e := &insider{running: k.start(t, dir)}
+	e.begin()
+	e.command("tickets Alice")
+	e.says("Frame check ready")
+	const prefix = "frame-check-"
+	const input = "AAMSNDCHBZ"
+	tail := strings.Repeat("반복", 64)
+	for _, step := range input {
+		e.command("say " + prefix + string(step) + tail)
+	}
+	for _, client := range []*trace{e.toAlice, e.toBob} {
+		e.gets(client, "system_chat", prefix+"Z"+tail)
+	}
+	e.stop()
+	alice, _ := e.markers(e.toAlice, prefix)
+	bob, _ := e.markers(e.toBob, prefix)
+	if alice != "AAXYWDDBHZ" || bob != input {
+		t.Fatalf("compressed markers: Alice %q, Bob %q", alice, bob)
+	}
+	e.checkPacketPaths("Tickets")
+}
+
+func (e *insider) checkPacketPaths(plugin string) {
+	e.Helper()
+	text := regexp.MustCompile(`Packet bypass in \d+, out \d+, unopened \d+, frames \d+, unchanged \d+`).FindString(e.output())
+	var in, out, unopened, frames, unchanged uint64
+	if _, err := fmt.Sscanf(text, "Packet bypass in %d, out %d, unopened %d, frames %d, unchanged %d", &in, &out, &unopened, &frames, &unchanged); err != nil {
+		e.Fatalf("missing packet counters for %s: %v", plugin, err)
+	}
+	e.Logf("%s: %s", plugin, text)
+	if plugin == "Tickets" && (frames < 10 || unchanged < 5) {
+		e.Errorf("expected compressed offers and unchanged echoes, got %s", text)
+	}
+	if plugin == "ProtocolLib" && (out == 0 || unopened == 0) {
+		e.Errorf("expected unobserved PLAY frames to bypass the host, got %s", text)
+	}
 }
 
 // A positive control for this unmodified, compressible world. The exact

@@ -47,3 +47,29 @@ func TestChildCannotShortenTheRegion(t *testing.T) {
 	}
 	r.Bytes()[size-1] = 1
 }
+
+func TestReserveTakesOnlyThatPart(t *testing.T) {
+	r, err := Create("", size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	taken := func() int {
+		var st unix.Stat_t
+		if err := unix.Fstat(int(r.Files()[0].Fd()), &st); err != nil {
+			t.Fatal(err)
+		}
+		return int(st.Blocks) * 512
+	}
+	if n := taken(); n != 0 {
+		t.Fatalf("a new region takes %d bytes", n)
+	}
+	for i := 1; i <= 2; i++ {
+		if err := r.Reserve(size-i<<20, 1<<20); err != nil {
+			t.Fatal(err)
+		}
+		if n := taken(); n != i<<20 {
+			t.Fatalf("%d MiB are reserved, and the region takes %d bytes", i, n)
+		}
+	}
+}

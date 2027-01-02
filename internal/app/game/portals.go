@@ -290,7 +290,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			if alongX {
 				axis = block.AxisX
 			}
-			made, ok := g.blocks.MakePortal(way.To.Level, block.At(way.To.Pos), axis, way.Reach)
+			made, ok := g.blocks.MakePortal(way.To.Level, block.At(way.To.Pos), axis, way.Reach, e)
 			if !ok {
 				stay()
 				return
@@ -656,7 +656,7 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 				g.leaveTwin(e, from)
 			}
 			if g.data.Version.Protocol < protocol26_4 || !clicksPortals(e) {
-				middle = g.blocks.EndPlatform(to.level)
+				middle = g.blocks.EndPlatform(to.level, e)
 			}
 			at := middle.Foot()
 			if !isPlayer(e) {
@@ -776,6 +776,9 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			return
 		}
 		way := plugapi.Passage{To: place(e)}
+		if from.Ents.ByID(id) != e { // a plugin that has heard of the platform has sent it away
+			return
+		}
 		usual := way.To
 		if cause == entities.ThroughEnd && (!g.admits(e, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X)) {
 			stay()

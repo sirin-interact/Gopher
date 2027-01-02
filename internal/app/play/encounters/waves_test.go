@@ -1,9 +1,11 @@
 package encounters
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -12,7 +14,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // raidSpan is the least and the most raiders of a kind in a wave.
@@ -206,6 +207,10 @@ func TestRaidCaptain(t *testing.T) {
 func TestRaidArms(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		const tries = 2000
+		spells, err := enchant.Load(b.s.env.Items)
+		if err != nil {
+			b.t.Fatal(err)
+		}
 		for level, odds := range []float64{1: 0, 2: 0.1, 3: 0.25, 4: 0.5, 5: 0.75} {
 			for wave, want := range map[int32][2]int32{1: {0, 1}, 3: {0, 1}, 4: {1, 1}, 5: {1, 1}, 6: {2, 2}, 8: {2, 2}} {
 				if level == 0 {
@@ -214,11 +219,11 @@ func TestRaidArms(t *testing.T) {
 				r := newRaid(1, int32(level), pos(0, 64, 0))
 				r.spawned = wave
 				for i, name := range []key.Key{raidPillager, raidVindicator} {
-					spell := []registry.ID{b.s.known.quickCharge, b.s.known.sharpness}[i]
+					spell := b.data.ID(enchant.Registry, []key.Key{"minecraft:quick_charge", "minecraft:sharpness"}[i])
 					found := 0
 					for range tries {
-						st := b.s.raidArm(r, name)
-						list := b.s.spells.On(st)
+						st := b.s.raidArm(r, name, 1)
+						list := spells.On(st)
 						if name == raidVindicator && st.Item != b.s.known.ironAxe || len(list) == 0 && name == raidPillager && !st.Empty() {
 							b.t.Fatalf("a %s of a raid of level %d brings %+v", name, level, st)
 						}
@@ -239,12 +244,54 @@ func TestRaidArms(t *testing.T) {
 				}
 			}
 		}
-		if st := b.s.raidArm(newRaid(1, 5, pos(0, 64, 0)), raidWitch); !st.Empty() {
+		if st := b.s.raidArm(newRaid(1, 5, pos(0, 64, 0)), raidWitch, 1); !st.Empty() {
 			b.t.Errorf("a witch brings %+v", st)
 		}
-		b.s.known.sharpness = registry.None
-		if st := b.s.raidArm(newRaid(1, 5, pos(0, 64, 0)), raidVindicator); !st.Empty() {
-			b.t.Errorf("without the enchantment a vindicator brings %+v", st)
+	})
+}
+
+// TestRaidArmsOfDatapacks has a file for the axes of early waves, and a broken one for those of late waves.
+func TestRaidArmsOfDatapacks(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		read := b.data.Files
+		defer func() { b.data.Files = read }()
+		b.data.Files = func(path string) ([]byte, bool) {
+			switch path {
+			case "data/minecraft/enchantment_provider/raid/vindicator.json":
+				return []byte(`{"type":"minecraft:single","enchantment":"minecraft:efficiency","level":4}`), true
+			case "data/minecraft/enchantment_provider/raid/vindicator_post_wave_5.json":
+				return []byte(`{"type":"minecraft:single"}`), true
+			}
+			return read(path)
+		}
+		var warned []string
+		env := b.s.env
+		env.Warn = func(format string, args ...any) { warned = append(warned, fmt.Sprintf(format, args...)) }
+		s, err := New(env)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		if len(warned) != 1 || !strings.Contains(warned[0], "raid/vindicator_post_wave_5") {
+			b.t.Errorf("warnings %q", warned)
+		}
+		spells, err := enchant.Load(env.Items)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		for wave, want := range map[int32]int32{1: 4, 6: 0} {
+			r, most := newRaid(1, 5, pos(0, 64, 0)), int32(0)
+			r.spawned = wave
+			for range 200 {
+				for _, l := range spells.On(s.raidArm(r, raidVindicator, 0)) {
+					if b.data.Reg[enchant.Registry].Key(l.ID) != "minecraft:efficiency" {
+						b.t.Fatalf("wave %d brings %+v", wave, l)
+					}
+					most = l.Level
+				}
+			}
+			if most != want {
+				b.t.Errorf("axes of wave %d have level %d, want %d", wave, most, want)
+			}
 		}
 	})
 }

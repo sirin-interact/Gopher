@@ -53,12 +53,12 @@ final class PacketLoop extends SingleThreadEventLoop {
 
     @Override
     public void execute(Runnable task) {
-        super.execute(inOrder(PacketLine.placed(task)));
+        super.execute(inOrder(task));
     }
 
     @Override
     public void lazyExecute(Runnable task) {
-        super.lazyExecute(inOrder(PacketLine.placed(task)));
+        super.lazyExecute(inOrder(task));
     }
 
     private Runnable inOrder(Runnable task) {
@@ -107,6 +107,10 @@ final class PacketLoop extends SingleThreadEventLoop {
 
     void report(int thread, int given) {
         port.given(thread, given);
+    }
+
+    void tasks(int thread, int delta) {
+        port.tasks(thread, delta);
     }
 
     void reportDone(int thread, int done) {

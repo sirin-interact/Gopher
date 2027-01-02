@@ -52,7 +52,7 @@ func (x *plugin) Consuming(*entities.Player, *item.Stack, bool, **item.Stack) bo
 func (x *plugin) Afflicting(_ *entity.Entity, _, _ entities.Effect, _ entities.Affliction, replace bool) (bool, bool) {
 	return replace, x.answer()
 }
-func (x *plugin) Resting(_ *entities.Player, _ geom.BlockPos, how entities.BedResult) entities.BedResult {
+func (x *plugin) Resting(_ *entities.Player, _ geom.BlockPos, how entities.BedResult, _ bool) entities.BedResult {
 	if !x.answer() {
 		return entities.NoReason
 	}
@@ -366,7 +366,7 @@ func TestEatingShootingAndSleeping(t *testing.T) {
 		}
 	}
 	sleeps := func(how entities.BedResult) func(entities.Listener) bool {
-		return func(l entities.Listener) bool { return l.Resting(p.Player, geom.BlockPos{}, how) == how }
+		return func(l entities.Listener) bool { return l.Resting(p.Player, geom.BlockPos{}, how, false) == how }
 	}
 	for _, x := range []struct {
 		about string

@@ -25,18 +25,27 @@ var (
 	errFlood    = errors.New("rawpipe: plugins pass on more than the server can take")
 )
 
-// sender returns false once the plugin host is gone.
-type sender func(method uint16, connection uint32, body []byte) bool
+// One sender per packet worker. Keep the routing table immutable until detach.
+type routes struct {
+	region *ring.Region
+	lanes  []func(method uint16, connection uint32, body []byte) bool
+}
+
+func (r *routes) tell(method uint16, connection uint32, body []byte) bool {
+	return r.lanes[ring.PacketLane(connection, len(r.lanes))](method, connection, body)
+}
 
 // Hub knows the connections that plugins may look at. Without a plugin host that asks for them it does nothing.
 type Hub struct {
 	frames *frame.Encoder
+	index  frame.PacketIndex
+	play   playIDs
 	lastID atomic.Uint32
-	send   atomic.Pointer[sender] // nil while no plugin is interested
+	send   atomic.Pointer[routes] // nil while no plugin is interested
 	flow   flow
 	chunks chunkCache
 
-	mu    sync.Mutex
+	mu    sync.RWMutex
 	conns map[uint32]*Conn
 }
 
@@ -51,6 +60,14 @@ func New(level int) (*Hub, error) {
 	return h, nil
 }
 
+// PacketIndex connects the server's encoders to selective delivery.
+func (h *Hub) PacketIndex() *frame.PacketIndex {
+	if h == nil {
+		return nil
+	}
+	return &h.index
+}
+
 // Accept returns the connection that the server has to use instead of tcp, or nil when it can use tcp itself.
 func (h *Hub) Accept(ctx context.Context, tcp Socket, remote netip.AddrPort) (*Conn, error) {
 	send := h.send.Load()
@@ -61,7 +78,7 @@ func (h *Hub) Accept(ctx context.Context, tcp Socket, remote netip.AddrPort) (*C
 	h.mu.Lock()
 	h.conns[c.id] = c
 	h.mu.Unlock()
-	(*send)(ring.PacketOpen, c.id, []byte(remote.String()))
+	send.tell(ring.PacketOpen, c.id, []byte(remote.String()))
 	if h.send.Load() != send {
 		c.answer(0) // the host may have gone before it knew of the connection
 	}
@@ -80,12 +97,12 @@ func (h *Hub) Accept(ctx context.Context, tcp Socket, remote netip.AddrPort) (*C
 
 func (h *Hub) tell(method uint16, connection uint32, body []byte) bool {
 	send := h.send.Load()
-	return send != nil && (*send)(method, connection, body)
+	return send != nil && send.tell(method, connection, body)
 }
 
 func (h *Hub) find(id uint32) *Conn {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	return h.conns[id]
 }
 
@@ -95,10 +112,17 @@ func (h *Hub) forget(c *Conn) {
 	delete(h.conns, c.id)
 }
 
-// Attach comes when plugins ask for packets.
-func (h *Hub) Attach(send func(method uint16, connection uint32, body []byte) bool) {
-	to := sender(send)
-	h.send.Store(&to)
+// Attach connects transports without a mapped host. They see all packets.
+func (h *Hub) Attach(send ...func(uint16, uint32, []byte) bool) {
+	h.AttachPackets(nil, send...)
+}
+
+// AttachPackets comes when plugins ask for packets.
+func (h *Hub) AttachPackets(region *ring.Region, send ...func(method uint16, connection uint32, body []byte) bool) {
+	if len(send) == 0 || len(send) > ring.Threads {
+		panic("rawpipe: invalid packet lane count")
+	}
+	h.send.Store(&routes{region: region, lanes: send})
 }
 
 // Detach lets the packets of everybody pass directly, so that players can still be told why they have to leave.
@@ -116,6 +140,7 @@ func (h *Hub) Detach() {
 		c.straighten()
 		c.settle()
 	}
+	h.index.Disable()
 }
 
 // Receive gets what comes back from the plugins. Connections that are gone meanwhile are normal.
@@ -130,6 +155,8 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 			return fmt.Errorf("answer of %d bytes", len(body))
 		}
 		c.answer(body[0])
+	case ring.PacketInterest:
+		return c.subscribe(body)
 	case ring.PacketEcho:
 		return c.echo(body)
 	case ring.PacketDivert:
@@ -152,7 +179,7 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 		if len(body) != markSize {
 			return fmt.Errorf("mark of %d bytes", len(body))
 		}
-		c.passed(body)
+		return c.passed(body)
 	case ring.PacketClose:
 		c.closed()
 	case ring.PacketAdmit:

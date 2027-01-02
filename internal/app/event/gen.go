@@ -1198,6 +1198,7 @@ type PlayerBedEnter struct { // event 98
 	P      int32
 	Bed    geom.BlockPos
 	Result uint8
+	Light  bool
 	Use    uint8 // mut
 }
 
@@ -2698,6 +2699,7 @@ type BedFail struct { // event 432
 	P        int32
 	Bed      geom.BlockPos
 	Result   uint8
+	Light    bool
 	Explodes bool       // mut
 	Note     *text.Text // mut
 }
