@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -21,9 +22,17 @@ func onlyWhen(so func(*thought) bool, g goal) goal {
 	return g
 }
 
+// readFluids learns what water is good for. Versions without the tags, some of which came with 26.3 and some with 26.4, mean water.
+func (s *Entities) readFluids() {
+	water := s.data.ID(fluids, "minecraft:water")
+	for tag, to := range map[key.Key]*bool{"minecraft:entity_floatable": &s.buoys, "minecraft:swimmable": &s.swims, "minecraft:axolotl_tries_to_find": &s.lures} {
+		*to = !s.data.Knows(fluids, tag) || s.data.Tagged(fluids, tag, water)
+	}
+}
+
 func swimming(t *thought) bool {
 	im := &t.m.fluids
-	return im.Lava > 0 || im.Water > t.m.wades()
+	return im.Lava > 0 || t.w.s.buoys && im.Water > t.m.wades()
 }
 
 // wades returns the depth up to which a being walks through water. Small ones and cubes swim in any.

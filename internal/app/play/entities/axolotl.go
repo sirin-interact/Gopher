@@ -279,7 +279,7 @@ func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
 func axolotlSeeksWater(rank int8) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if t.m.fluids.Water > 0 || m.dice.below(axolotlLookOdds) != 0 || !t.mayLook() {
+		if !t.w.s.lures || t.m.fluids.Water > 0 || m.dice.below(axolotlLookOdds) != 0 || !t.mayLook() {
 			return false
 		}
 		at, ok := shoreFind(t, axolotlFinds, -4, 2, shoreDeep)
