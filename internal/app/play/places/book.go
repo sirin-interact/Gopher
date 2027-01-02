@@ -70,7 +70,7 @@ func (b *Book) Renew(d *registry.Data) {
 	b.tags, b.barred = d.TagsOf(interests), nil
 	b.village = kindsOf(b.tags[villages])
 	b.edition++
-	beds, limited := d.TagsOf("minecraft:block")[restful]
+	beds, limited := d.TagsOf("minecraft:block")[restful], d.Knows("minecraft:block", restful)
 	id := b.names.ID(home)
 	if !limited || id < 0 || int(id) >= len(d.Interests) {
 		return

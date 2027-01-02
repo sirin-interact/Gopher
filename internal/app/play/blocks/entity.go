@@ -317,7 +317,7 @@ const shortStates = 5006
 func readState(t *block.Table, c *nbt.Compound, name string) state {
 	v, _ := c.Get(name)
 	if text, ok := v.(string); ok {
-		s, _ := t.Find(key.Key(text))
+		s, _ := t.Find(key.Full(text))
 		return s
 	}
 	saved, ok := v.(*nbt.Compound)
@@ -328,7 +328,7 @@ func readState(t *block.Table, c *nbt.Compound, name string) state {
 	if !ok {
 		id, _ = saved.String("id")
 	}
-	s, ok := t.Find(key.Key(id))
+	s, ok := t.Find(key.Full(id))
 	if !ok {
 		return block.Air
 	}

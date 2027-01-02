@@ -177,17 +177,23 @@ func TestBabyZombiesRideChickens(t *testing.T) {
 			if !b.has(key.MC(name)) {
 				continue
 			}
-			e, m := b.put(name, 0.5, 64, 0.5)
 			b.births(name, 1, 200, func(_ *entity.Entity, m *Mob) { equal(t, name+": may ride", m.mind.mounts, m.Baby()) })
-			m.mind.mounts = true
-			b.pass(1)
-			equal(t, name+": rides only as a baby", e.Vehicle, 0)
-			b.exit(e, entity.Discarded)
+			appears := func(growth int32) *entity.Entity {
+				e := b.newMob(b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+				e.Logic.(*Mob).mind.mounts = true
+				b.SetGrowth(e, growth)
+				b.appear(e, b.level, Naturally)
+				return e
+			}
+			for range 100 {
+				e := appears(0)
+				equal(t, name+": rides only as a baby", e.Vehicle, 0)
+				b.exit(e, entity.Discarded)
+			}
 			riders := 0
 			for range 1500 {
-				e, _ := b.put(name, 0.5, 64, 0.5)
-				b.SetGrowth(e, forever)
-				if zombieRides(b.Entities, e, e.Logic.(*Mob), nil); e.Vehicle != 0 {
+				e := appears(forever)
+				if e.Vehicle != 0 {
 					riders++
 					x := b.level.Ents.ByID(e.Vehicle)
 					equal(t, name+": a grown chicken of its own", !x.Logic.(*Mob).Baby() && x.Logic.(*Mob).Nature.(*Chicken).Ridden, true)

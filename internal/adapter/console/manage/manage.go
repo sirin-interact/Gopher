@@ -39,6 +39,8 @@ type Server struct {
 	// Heartbeat is the number of seconds between two of them before Start, 0 for none. Before 26.2 there are none.
 	Heartbeat int
 	Warnf     func(format string, args ...any)
+	// Final waits until the world is saved for the last time and reports whether it is. Clients stay for that when it is there.
+	Final func() bool
 
 	mu      sync.Mutex
 	clients map[*client]struct{}
@@ -87,7 +89,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	err := h.Serve(listener)
 	stopped := ctx.Err() != nil
 	cancel()
-	s.farewell()
+	s.farewell(stopped)
 	end()
 	open.Wait()
 	if stopped {

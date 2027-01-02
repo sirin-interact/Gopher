@@ -3,7 +3,9 @@ package chunks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -143,6 +145,135 @@ func TestSavingWaitsForTheDiskInsteadOfFillingTheMemory(t *testing.T) {
 	if most > f.writes.most+16<<10 {
 		t.Fatalf("%d bytes waited for the disk", most)
 	}
+}
+
+func TestEntitiesThatStayAsTheyWereAreNotWrittenAgain(t *testing.T) {
+	f := open(t, func(f *fixture) { f.interval = 20 })
+	l, here := f.level(0), at(0, 0)
+	f.Ticket(l, here, 1, -1)
+	f.until("loaded", func() bool { return f.allIn(here, 1) })
+	cow := nbt.NewCompound().Put("id", "minecraft:cow")
+	f.mobs.Load(l, here, []*nbt.Compound{cow})
+	must(t, f.save())
+	written := func(what string, want int, mobs int) {
+		t.Helper()
+		n := f.disk.written()
+		must(t, f.save())
+		if n = f.disk.written() - n; n != want {
+			t.Errorf("%s: %d chunks written, want %d", what, n, want)
+		}
+		if _, list := f.disk.saved(l.Dim.Key, here); len(list) != mobs {
+			t.Errorf("%s: %d entities saved, want %d", what, len(list), mobs)
+		}
+		f.tick()
+	}
+	written("nothing has changed", 0, 1)
+	f.mobs.Load(l, here, []*nbt.Compound{cow.Copy().Put("Age", int32(1))})
+	written("the cow is older", 1, 1)
+	f.put(geom.BlockPos{X: 1}, stone)
+	written("a block beside the same cow", 1, 1)
+	f.levels[0].chunks[here].column.Inhabited++
+	written("players were near", 1, 1)
+	f.mobs.Unload(l, here)
+	written("the cow has gone", 1, 0)
+	written("nobody is there", 0, 0)
+
+	f.mobs.Load(l, here, []*nbt.Compound{cow})
+	f.disk.set(func() { f.disk.fail = errors.New("disk full") })
+	if f.save() == nil {
+		t.Fatal("no error")
+	}
+	f.disk.set(func() { f.disk.fail = nil })
+	written("the last attempt has failed", 1, 1)
+
+	f.disk.set(func() { f.disk.bad = map[[2]int32]bool{{0, 0}: true} })
+	f.put(geom.BlockPos{X: 17}, stone)
+	f.until("the failure", func() bool { return len(f.failing) > 0 })
+	f.disk.set(func() { f.disk.bad = nil })
+	f.until("the file heals although the cow is the same", func() bool { return len(f.failing) == 0 })
+}
+
+// lots counts the images that come together.
+type lots struct {
+	*disk
+	mu   sync.Mutex
+	most int
+	n    int
+}
+
+func (l *lots) Save(ctx context.Context, images []*world.Image) error {
+	l.mu.Lock()
+	l.n++
+	l.most = max(l.most, len(images))
+	l.mu.Unlock()
+	return l.disk.Save(ctx, images)
+}
+
+func TestTheEndNeedsNoWorkersAndFewWrites(t *testing.T) {
+	store := &lots{}
+	f := open(t, func(f *fixture) { f.workers, store.disk, f.store = 1, f.disk, store })
+	f.Ticket(f.level(0), at(16, 16), 14, 0)
+	f.until("loaded", func() bool { return f.allIn(at(16, 16), 14) })
+	busy, free := make(chan struct{}), make(chan struct{})
+	f.jobs.Go(context.Background(), urgent, func(context.Context, func()) { close(busy); <-free })
+	<-busy
+	result := make(chan error, 1)
+	store.n = 0
+	f.Save(func(err error) { result <- err })
+	select {
+	case <-f.writes.below(0):
+	case <-time.After(time.Minute):
+		t.Fatal("the chunks wait for a worker")
+	}
+	close(free)
+	must(t, <-result)
+	if store.most != imagesInRush || store.n > 29*29/imagesInRush+6 {
+		t.Errorf("%d writes of at most %d chunks", store.n, store.most)
+	}
+	if n := f.dirty(); n > 0 {
+		t.Errorf("%d chunks are not saved", n)
+	}
+}
+
+// narrow has room for few images at once, and cannot do anything with one of them.
+type narrow struct {
+	*disk
+	broken *geom.ChunkPos
+}
+
+func (n *narrow) Save(ctx context.Context, images []*world.Image) error {
+	if n.broken != nil && slices.ContainsFunc(images, func(im *world.Image) bool { return im.Pos == *n.broken }) {
+		panic("broken image")
+	}
+	if len(images) > imagesPerJob {
+		return errors.New("disk full")
+	}
+	return n.disk.Save(ctx, images)
+}
+
+func TestTheEndTriesFewAtATimeWhenManyDoNotFit(t *testing.T) {
+	store := &narrow{}
+	f := open(t, func(f *fixture) { store.disk, f.store = f.disk, store })
+	f.Ticket(f.level(0), at(16, 16), 10, 0)
+	f.until("loaded", func() bool { return f.allIn(at(16, 16), 10) })
+	f.until("unlisted", func() bool { return f.writes.bytes.Load() == 0 })
+	must(t, f.save())
+	if n := f.dirty(); n > 0 {
+		t.Errorf("%d chunks are not saved", n)
+	}
+	for _, c := range f.levels[0].loaded {
+		c.column.Dirty = true
+	}
+	store.broken = &geom.ChunkPos{X: 16, Z: 16}
+	if err := f.save(); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d chunks are not saved", imagesPerJob)) || !strings.Contains(err.Error(), "broken image") {
+		t.Errorf("error %v", err)
+	}
+	f.collect()
+	if n := f.dirty(); n != imagesPerJob {
+		t.Errorf("%d chunks are not saved, want %d", n, imagesPerJob)
+	}
+	store.broken = nil
+	must(t, f.save())
 }
 
 func TestDiskFailure(t *testing.T) {

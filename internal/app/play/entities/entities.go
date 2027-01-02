@@ -170,7 +170,7 @@ type Entities struct {
 	visits    visits
 	smith     smith
 	mimics    mimicry
-	strained  [2]bool // which sounds of crossbows that mobs load have been heard
+	strained  [2]bool // which sounds of crossbows that somebody draws have been heard
 	lore      []batch
 	says      environmentRules
 	env       Env
@@ -182,6 +182,7 @@ type Entities struct {
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items
 	touches   []touch      // by block
+	chokes    []bool       // by state: eyes in it suffocate
 	kinds     []*species   // by entity type, nil for those that only stand there
 	herds     []Herd       // by entity type
 	flights   []*flight    // by entity type, nil for those that do not fly
@@ -190,17 +191,22 @@ type Entities struct {
 	locks     []entity.Slot // of babies that never grow up
 	tames     []entity.Slot // of the flags of pets
 	dances    []entity.Slot
-	feigns    []entity.Slot // of who can play dead
-	unsaid    [][]bool      // the metadata of each type that no file has
+	feigns    []entity.Slot   // of who can play dead
+	unsaid    [][]bool        // the metadata of each type that no file has
+	usual     []*nbt.Compound // by entity type, see readUsual
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
+	snowfeet  []bool                   // powder snow carries them, by entity type
 	lawn      []bool                   // grass, by block
 	pasture   []bool                   // and mycelium
 	fodder    []bool                   // what sheep eat, by block
 	tracks    []*track                 // by state
 	glides    bool                     // the experiment for minecarts is on
 	living    entity.Kinds             // types of all that can push a minecart then
+	buoys     bool                     // beings float in water
+	swims     bool                     // players swim in it
+	lures     bool                     // axolotls look for it
 	villagers entity.Kinds
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
@@ -221,12 +227,12 @@ type Entities struct {
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
 	ailing    []*entity.Entity // that have effects, in the order they got the first one
+	handlers  []handler        // that use something because of a plugin
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	opened    uint32                // levels
 	met       map[entity.UUID]visit // villagers who have been in any level
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64
@@ -359,8 +365,12 @@ func New(env Env) (*Entities, error) {
 	s.readHerds()
 	s.readEffects()
 	s.readLooks()
+	if err := s.readUsual(); err != nil {
+		return nil, err
+	}
 	s.readHangings()
 	s.readStands()
+	s.readFluids()
 	s.readMannequins()
 	s.readTracks()
 	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
@@ -386,6 +396,7 @@ func (s *Entities) Renew() {
 	s.readTouches()
 	s.readFrost()
 	s.readEffects()
+	s.readFluids()
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)
 	}
@@ -507,6 +518,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
+	e.AddCommit(tick.Entities, tick.Resting(system{"handling", s.tickHandling}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
 	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})

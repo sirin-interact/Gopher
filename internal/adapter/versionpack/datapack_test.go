@@ -51,7 +51,7 @@ func TestDatapackEntriesFollowVanillaOnes(t *testing.T) {
 	equal(t, "custom", biomes.Custom, []bool{false, true, false, true, true})
 	equal(t, "id", biomes.ID("zzz:sea"), registry.ID(4))
 	equal(t, "biome bits", d.BiomeBits, uint8(3))
-	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{1, 3})
+	equal(t, "tag", d.TagsOf("minecraft:worldgen/biome")["minecraft:hills"], []registry.ID{1, 3})
 	equal(t, "damage types", d.Reg["minecraft:damage_type"].Custom, []bool(nil))
 	noises := d.Reg["minecraft:worldgen/noise"]
 	equal(t, "noises", noises.Keys, []key.Key{"minecraft:cave", "aaa:bumps"})
@@ -83,8 +83,23 @@ func TestDatapackPriority(t *testing.T) {
 	stick, _ := d.Files("data/minecraft/recipe/stick.json")
 	chest, _ := d.Files("data/minecraft/recipe/chest.json")
 	equal(t, "recipes", []string{string(stick), string(chest)}, []string{`"low"`, `"high"`})
-	equal(t, "merged tag", d.Tags["minecraft:block"]["minecraft:logs"], []registry.ID{1, 2, 3})
-	equal(t, "replaced tag", d.Tags["minecraft:block"]["minecraft:mineable/axe"], []registry.ID{0})
+	equal(t, "merged tag", d.TagsOf("minecraft:block")["minecraft:logs"], []registry.ID{1, 2, 3})
+	equal(t, "replaced tag", d.TagsOf("minecraft:block")["minecraft:mineable/axe"], []registry.ID{0})
+}
+
+// The rules ask for the tags that the version itself has, and a pack does not teach an old version new ones.
+func TestDatapacksTeachNoRules(t *testing.T) {
+	d, warnings, err := loadWith(t, datapack(map[string]string{
+		"data/minecraft/tags/block/brand_new.json": `{"values":["minecraft:air"]}`,
+		"data/minecraft/tags/block/logs.json":      `{"replace":true,"values":[]}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "warnings", warnings, "")
+	blocks := d.TagsOf("minecraft:block")
+	equal(t, "tags", [2]int{len(blocks["minecraft:brand_new"]), len(blocks["minecraft:logs"])}, [2]int{1, 0})
+	equal(t, "known", [2]bool{d.Knows("minecraft:block", "minecraft:brand_new"), d.Knows("minecraft:block", "minecraft:logs")}, [2]bool{false, true})
 }
 
 func TestDatapackProblemsAreReported(t *testing.T) {
@@ -105,7 +120,7 @@ func TestDatapackProblemsAreReported(t *testing.T) {
 		}
 	}
 	equal(t, "files", len(d.Dir("data/a/")), 0)
-	if _, ok := d.Tags["minecraft:block"]["minecraft:logs"]; ok {
+	if _, ok := d.TagsOf("minecraft:block")["minecraft:logs"]; ok {
 		t.Error("a tag with a missing entry must be left out")
 	}
 
@@ -387,7 +402,7 @@ func TestExperiments(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"})
-	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{0})
+	equal(t, "tag", d.TagsOf("minecraft:worldgen/biome")["minecraft:hills"], []registry.ID{0})
 	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:flying_cows yet, so it changes nothing\n"+
 		"datapack gone: skipped, there is no such datapack\n")
 	names, metas := Experiments(d)

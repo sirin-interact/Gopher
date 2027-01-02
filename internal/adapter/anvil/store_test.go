@@ -915,6 +915,49 @@ func TestFailedSaveCanBeRepeated(t *testing.T) {
 	}
 }
 
+func TestBrokenImageAmongMany(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	var images []*world.Image
+	for x := range int32(20) {
+		c := f.dim.NewColumn(geom.ChunkPos{X: x})
+		c.Set(0, 0, 0, 5)
+		images = append(images, f.Freeze(c, nil))
+	}
+	images[7].Data = images[7].Data[:8]
+	if err := f.Save(background, images); err == nil || !strings.Contains(err.Error(), "panic") {
+		t.Fatalf("error %v", err)
+	}
+	for x := range int32(20) {
+		if there := f.tree(t, regionDir, geom.ChunkPos{X: x}) != nil; there != (x != 7) {
+			t.Errorf("chunk %d: on the disk %v", x, there)
+		}
+	}
+}
+
+// TestAlmostFullDisk has chunks that all change again and again.
+func TestAlmostFullDisk(t *testing.T) {
+	const chunks = 200
+	for name, c := range map[string]struct {
+		free  int64
+		grows int // sectors for what is written before its old place is free
+	}{"almost full": {scarce - 1, fewChunks}, "with room": {scarce, batch}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, 5141, nil)
+			f.free = func(string) (int64, error) { return c.free, nil }
+			for range 3 {
+				var images []*world.Image
+				for i := range chunks {
+					images = append(images, f.Freeze(f.dim.NewColumn(geom.ChunkPos{X: int32(i % 32), Z: int32(i / 32)}), nil))
+				}
+				must(t, f.Save(background, images))
+			}
+			if n := len(f.disk.files[f.region(f.dim.Key, regionDir, geom.ChunkPos{}).name()]) / sector; n > tables+chunks+c.grows {
+				t.Errorf("the file has %d sectors, want at most %d", n, tables+chunks+c.grows)
+			}
+		})
+	}
+}
+
 // TestTheWorldComesBeforeItsChunks has a world whose own files cannot be written at first.
 func TestTheWorldComesBeforeItsChunks(t *testing.T) {
 	var asked []key.Key

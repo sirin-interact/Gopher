@@ -371,11 +371,7 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 		}
 		return float64(m.Growth), true
 	case NumUsedFor, NumUseLeft:
-		p, ok := e.Logic.(*entities.Player)
-		if !ok {
-			return 0, true
-		}
-		_, ticks, left := p.Using()
+		ticks, left := a.game.Entities.InUse(e)
 		if n == NumUseLeft {
 			return float64(left), true
 		}
@@ -667,6 +663,12 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 		}
 		a.game.Entities.SetAbsorption(e, float32(v))
 		return true, nil
+	case NumUseLeft:
+		ticks, err := whole(v, 0, math.MaxInt32)
+		if err == nil {
+			a.game.Entities.SetLeft(e, ticks)
+		}
+		return true, err
 	case NumAir:
 		ticks, err := whole(v, math.MinInt16, math.MaxInt16)
 		if err == nil {

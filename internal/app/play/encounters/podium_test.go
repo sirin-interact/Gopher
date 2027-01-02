@@ -3,6 +3,7 @@ package encounters
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -52,6 +53,35 @@ func TestPodiumHasItsBlocks(t *testing.T) {
 						b.t.Errorf("a torch at %v looks %v", c.Pos, away)
 					}
 				}
+			}
+		}
+	})
+}
+
+// TestPodiumLeavesWhatStandsBesideIt draws it into solid ground. The game changes the same 145 blocks in each of its versions.
+func TestPodiumLeavesWhatStandsBesideIt(t *testing.T) {
+	layers := [...]string{
+		"  ***  / ***** /*******/*******/*******/ ***** /  ***  ", "  ***  / ***** /*******/*******/*******/ ***** /  ***  ", "  ***  / ***** /*******/*******/*******/ ***** /  ***  ",
+		"       / ***** / ***** / ***** / ***** / ***** /       ", "       /       /  ***  /  ***  /  ***  /       /       ",
+	}
+	eachVersionIn(t, theEnd, func(b *lab) {
+		for _, active := range []bool{false, true} {
+			drawn := map[geom.BlockPos]bool{}
+			for _, c := range b.s.podium(pos(0, 0, 0), active) {
+				drawn[c.Pos] = true
+			}
+			for i, layer := range layers {
+				for z, row := range strings.Split(layer, "/") {
+					for x, c := range row {
+						if at := pos(int32(x)-podiumReach, int32(i)-1, int32(z)-podiumReach); drawn[at] != (c == '*') {
+							b.t.Errorf("open: %t, drawn at %v: %t", active, at, drawn[at])
+						}
+						delete(drawn, pos(int32(x)-podiumReach, int32(i)-1, int32(z)-podiumReach))
+					}
+				}
+			}
+			if len(drawn) > 0 {
+				b.t.Errorf("open: %t, drawn elsewhere: %v", active, drawn)
 			}
 		}
 	})

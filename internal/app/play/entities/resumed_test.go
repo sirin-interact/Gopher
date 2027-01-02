@@ -210,7 +210,7 @@ func TestNaturesGoOnWithNewData(t *testing.T) {
 func TestMobsGoOnWithNewData(t *testing.T) {
 	b := newMeadow(t, nil)
 	e, _ := b.put("cow", 0.5, 64, 0.5)
-	b.unsettled(e, func() any { return e.Logic })
+	b.unsettled(e, func() any { return e.Logic }, "hurtBy", "hurtAt", "hearsay") // which files name only as long as the other one is there
 }
 
 // TestThingsGoOnWithNewData is the same for what is no being. Whoever finds a field here adds it to save, if files have it, and to resumes.

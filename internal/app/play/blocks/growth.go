@@ -813,8 +813,8 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) || l.sparesFeet(p, e) {
 		return
 	}
-	to, hears := l.kind(s).into, l.b.env.Listener
-	if hears.Triggering(e, l.place(p, s)) && l.get(p) == s && hears.Touching(e, l.place(p, s), to) && l.get(p) == s {
+	to := l.kind(s).into
+	if l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s && l.mayBecome(p, s, to, e) {
 		if l.set(p, to, notify) {
 			l.noiseAt(noise.BlockChange, p, e, to)
 		}
@@ -858,7 +858,7 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 	if l.hot(p) || by != nil && by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_ice_melting") {
 		return
 	}
-	if under := l.get(block.Next(p, geom.Down)); l.b.table.Any(under, registry.Solid|registry.Liquid) {
+	if under := l.get(block.Next(p, geom.Down)); l.b.table.In(under, l.b.tags.HoldsMelt) || l.b.table.Any(under, registry.Liquid) {
 		l.set(p, l.b.known.water, notify)
 	}
 }

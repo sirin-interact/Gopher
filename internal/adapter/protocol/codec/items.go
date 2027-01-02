@@ -1,11 +1,14 @@
 package codec
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -22,6 +25,8 @@ const (
 
 // maxComponent limits the network form of one component from a client.
 const maxComponent = 1 << 20
+
+const largestStack = 99
 
 var (
 	errNoShape = errors.New("this version has no layout for it")
@@ -78,6 +83,9 @@ func (e *Encoder) CountedTemplate(s item.Stack) {
 func (e *Encoder) stack(name key.Key, count int32) {
 	if name == air || count < 1 {
 		e.Fail(errEmpty)
+	}
+	if e.limits && count > largestStack {
+		e.want("a smaller stack", count)
 	}
 	e.VarInt(count)
 }
@@ -139,43 +147,70 @@ func (e *Encoder) value(id registry.ID, v any) {
 	s.Write(e, v)
 }
 
-// Untrusted reads a stack from the creative inventory and leaves out components that other clients might fail to parse.
+// Untrusted reads a stack from the creative inventory. It fails where the game ends the connection, and leaves out components that the
+// game takes although other clients might fail to parse them.
 func (d *Decoder) Untrusted() item.Stack {
 	n := d.VarInt()
 	if n <= 0 {
 		return item.Stack{}
 	}
+	if n > largestStack {
+		d.Failf("item count %d", n)
+	}
+	d.limits = true
+	defer func() { d.limits = false }()
 	s := item.Stack{Item: d.ID(items), Count: n}
-	added, removed := d.patchSize()
+	if added, removed := d.patchSize(); added+removed > 0 {
+		s.Patch = d.madeUp(added, removed)
+	}
+	if d.Err() != nil || d.codec.items.Keys[s.Item] == air {
+		return item.Stack{}
+	}
+	return s
+}
+
+func (d *Decoder) madeUp(added, removed int) *item.Patch {
 	p := &item.Patch{}
 	for i := 0; i < added && d.Err() == nil; i++ {
 		id := d.ID(componentTypes)
-		raw := d.Bytes(maxComponent)
+		raw := d.Bytes(math.MaxInt32)
 		if d.Err() != nil {
 			break
 		}
-		if v, err := d.detached(id, raw); err == nil {
+		v, err := any(nil), ErrMemory
+		if len(raw) <= maxComponent {
+			v, err = d.detached(id, raw)
+		}
+		if err == nil {
 			p.Set = append(p.Set, item.Value{Type: id, Data: v})
+		} else if !leftOut(err) {
+			d.Fail(fmt.Errorf("component %s: %w", d.codec.types.Key(id), err))
 		}
 	}
 	for i := 0; i < removed && d.Err() == nil; i++ {
 		p.Removed = append(p.Removed, d.ID(componentTypes))
 	}
-	if d.Err() != nil || d.codec.data.Reg[items].Keys[s.Item] == air {
-		return item.Stack{}
+	if normalise(p); len(p.Set)+len(p.Removed) == 0 {
+		return nil
 	}
-	if !normalise(p) {
-		d.Failf("a component appears twice")
-	}
-	if len(p.Set)+len(p.Removed) > 0 {
-		s.Patch = p
-	}
-	return s
+	return p
 }
 
+// patchSize takes a negative number for none when the other one makes up for it, like the game.
 func (d *Decoder) patchSize() (added, removed int) {
-	known := len(d.codec.components)
-	return d.Count(known, 1), d.Count(known, 1)
+	n, m := d.VarInt(), d.VarInt()
+	a, b := max(int(n), 0), max(int(m), 0)
+	switch known := len(d.codec.components); {
+	case n+m < 0:
+		d.Failf("%d and %d components", n, m)
+	case a+b > d.Remaining():
+		d.Fail(wire.ErrTruncated)
+	case a > known || b > known:
+		d.Fail(ErrMemory)
+	default:
+		return a, b
+	}
+	return 0, 0
 }
 
 // Component returns the saved form of a component from its network form. One without a layout stays as it is.
@@ -199,10 +234,10 @@ func (c *Codec) Component(id registry.ID, wire []byte) (any, error) {
 // CheckComponent tells why clients cannot get the saved form of a component. One without a layout passes.
 func (c *Codec) CheckComponent(id registry.ID, saved any) error {
 	e := c.encoder(nil)
-	e.checking = true
+	e.checking, e.limits = true, true
 	e.component(&item.Value{Type: id, Data: saved})
 	err := e.err
-	e.B, e.err, e.checking = nil, nil, false
+	e.B, e.err, e.checking, e.limits = nil, nil, false, false
 	c.encoders.Put(e)
 	if errors.Is(err, errNoShape) {
 		return nil
@@ -220,7 +255,10 @@ func (d *Decoder) detached(id registry.ID, raw []byte) (any, error) {
 	d.Reset(raw)
 	d.untrusted = true
 	v := s.Read(d)
-	err := d.Close()
+	err := d.Err()
+	if !d.limits {
+		err = d.Close() // the game does not mind what follows in an item of a client
+	}
 	d.Reader, d.untrusted, d.depth = outer, false, 0
 	return v, err
 }
@@ -313,7 +351,7 @@ func readTemplate(d *Decoder, counted bool) any {
 	if !counted {
 		n = d.VarInt()
 	}
-	if n < 1 {
+	if n < 1 || d.limits && n > largestStack {
 		d.Failf("item count %d", n)
 	}
 	d.spend(2 * compoundMemory)
@@ -335,37 +373,45 @@ func (d *Decoder) persistentPatch() *nbt.Compound {
 	}
 	for i := 0; i < removed && d.Err() == nil; i++ {
 		name := d.Name(componentTypes)
-		if c.Has(name) {
-			d.Failf("component %s is both set and removed", name)
-		}
+		c.Delete(name)
 		c.Put("!"+name, nbt.NewCompound())
 	}
 	return c
 }
 
-func (d *Decoder) component(into *nbt.Compound) {
+// component reports whether there was a value for it already.
+func (d *Decoder) component(into *nbt.Compound) (again bool) {
 	id := d.ID(componentTypes)
 	if d.Err() != nil {
-		return
+		return false
 	}
 	s, name := d.codec.components[id], string(d.codec.data.Reg[componentTypes].Keys[id])
 	if s.Read == nil {
 		d.Failf("component %s inside another item has no layout", name)
-		return
+		return false
 	}
+	again = into.Has(name)
 	// Components without a persistent form are lost here, as when the game saves them.
 	if v := s.Read(d); v != nil {
 		if _, transient := v.(item.Opaque); !transient {
 			put(into, name, v)
 		}
 	}
+	return again
 }
 
-// normalise sorts the patch and reports whether it names every component only once.
-func normalise(p *item.Patch) bool {
-	return sortUnique(p.Set, func(v item.Value) registry.ID { return v.Type }) &&
-		sortUnique(p.Removed, func(id registry.ID) registry.ID { return id }) &&
-		!slices.ContainsFunc(p.Set, func(v item.Value) bool { return slices.Contains(p.Removed, v.Type) })
+// normalise sorts the patch. Of several values for a component the last one counts, and none of them when it is removed as well.
+func normalise(p *item.Patch) {
+	slices.Sort(p.Removed)
+	p.Removed = slices.Compact(p.Removed)
+	slices.SortStableFunc(p.Set, func(a, b item.Value) int { return cmp.Compare(a.Type, b.Type) })
+	kept := p.Set[:0]
+	for i, v := range p.Set {
+		if (i+1 == len(p.Set) || p.Set[i+1].Type != v.Type) && !slices.Contains(p.Removed, v.Type) {
+			kept = append(kept, v)
+		}
+	}
+	p.Set = kept
 }
 
 // Transient is a component that is never saved. It is checked and then kept as its network bytes.

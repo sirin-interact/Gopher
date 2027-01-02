@@ -403,8 +403,11 @@ final class DetailEvents {
         if (e.potion() != Entities.NOBODY) {
             if (EventBridge.hasListener(LingeringPotionSplashEvent.getHandlerList())) {
                 ThrownPotion potion = Wire.entity(e.potion(), ThrownPotion.class);
-                EventBridge.call(e, new LingeringPotionSplashEvent(potion, Wire.entity(e.hit()),
-                        Wire.block(potion, e.block()), Wire.face(e.face()), cloud));
+                LingeringPotionSplashEvent event = new LingeringPotionSplashEvent(potion, Wire.entity(e.hit()),
+                        Wire.block(potion, e.block()), Wire.face(e.face()), cloud);
+                if (EventBridge.call(e, event) && event.allowsEmptyCreation()) {
+                    e.bare(true);
+                }
             }
             return;
         }
@@ -454,7 +457,7 @@ final class DetailEvents {
         EventBridge.call(e, new PlayerBedLeaveEvent(player, Wire.block(player, e.bed()), true));
     }
 
-    /** The event of Bukkit comes first. What it changes is what the one of Paper begins with. */
+    /** The event of Bukkit comes first, with the speed after the push. What it changes is what the one of Paper begins with. */
     @SuppressWarnings({"deprecation", "removal"})
     private static void pushed(Events.EntityPush e) {
         LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);
@@ -464,14 +467,18 @@ final class DetailEvents {
             org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause cause = Enums.named(
                     org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.class, e.cause(),
                     org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.UNKNOWN);
+            Vector was = entity.getVelocity();
+            Vector then = was.clone().add(push);
             org.bukkit.event.entity.EntityKnockbackEvent event = by == null
-                    ? new org.bukkit.event.entity.EntityKnockbackEvent(entity, cause, e.strength(), push.clone(), push.clone())
+                    ? new org.bukkit.event.entity.EntityKnockbackEvent(entity, cause, e.strength(), push.clone(), then.clone())
                     : new org.bukkit.event.entity.EntityKnockbackByEntityEvent(
-                            entity, by, cause, e.strength(), push.clone(), push.clone());
+                            entity, by, cause, e.strength(), push.clone(), then.clone());
             if (!EventBridge.call(e, event)) {
                 return;
             }
-            push = event.getFinalKnockback();
+            if (!event.getFinalKnockback().equals(then)) {
+                push = event.getFinalKnockback().subtract(was);
+            }
         }
         if (EventBridge.hasListener(EntityKnockbackEvent.getHandlerList())) {
             EntityKnockbackEvent.Cause cause = Enums.named(

@@ -787,7 +787,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     @Override
     public boolean leaveVehicle() {
         Entity vehicle = getVehicle();
-        return vehicle != null && vehicle.removePassenger(this);
+        if (vehicle != null) {
+            vehicle.removePassenger(this);
+        }
+        return vehicle != null;
     }
 
     // ---- state ----

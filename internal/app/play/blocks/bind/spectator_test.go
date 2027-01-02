@@ -49,3 +49,18 @@ func TestWhatSpectatorsLookInto(t *testing.T) {
 		looks("a lectern with a book", "lectern")
 	})
 }
+
+// Measured on Paper.
+func TestCakeFeeds(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
+		p := s.me.Body().Logic.(*entities.Player)
+		for _, cake := range []string{"cake", "candle_cake"} {
+			s.put(at, cake)
+			p.Mode, p.Food = entities.Survival, entities.Food{Level: 5}
+			if s.click(at); p.Food.Level != 7 || p.Food.Saturation != 0.4 {
+				t.Errorf("%s: food %d, saturation %v", cake, p.Food.Level, p.Food.Saturation)
+			}
+		}
+	})
+}

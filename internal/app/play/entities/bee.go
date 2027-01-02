@@ -444,7 +444,7 @@ func beeActs(lore *beeLore) func(*thought) {
 			t.plan(deed{do: beeTurns})
 		}
 		if x.Until != calm {
-			if t.m.mind.target != 0 && t.w.s.data.Version.Data <= beeFierce && t.e.Age%perSecond == 0 {
+			if t.m.mind.target != 0 && t.w.s.data.Version.Data <= beeFierce {
 				t.plan(deed{do: beeInsists})
 			} else if !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 				t.plan(deed{do: beeCalms, n: 1})
@@ -484,8 +484,9 @@ func beeCalms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x.calmsDown()
-	x.any, m.mind.target = false, 0
+	x.any = false
 	x.show(s, e)
+	s.forgets(e, m)
 }
 
 func (t *thought) beeFeeds() {

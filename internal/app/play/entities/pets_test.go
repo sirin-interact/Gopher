@@ -970,7 +970,7 @@ func TestAngryWolves(t *testing.T) {
 		}
 		b.exit(tame, entity.Discarded) // it would help the player
 		x := m.Nature.(*Wolf)
-		if left := x.Until - now; m.mind.target != p.ID || left < wolfCalmest || left > 800 || x.At != p.UUID {
+		if left := x.Until - now; m.mind.target != p.ID || left < wolfCalmest || left >= wolfCalmest+wolfMadder || x.At != p.UUID {
 			t.Errorf("the wolf hunts %d for %d ticks", m.mind.target, left)
 		}
 		equal(t, "end of its anger", b.metaOf(e, "Wolf", "DATA_ANGER_END_TIME"), any(x.Until))
@@ -2801,7 +2801,7 @@ func TestWhomFoxesFear(t *testing.T) {
 			b.SetMode(p, Survival)
 			e, m := b.put("fox", 0.5, 64, 0.5)
 			k := *m.kind
-			k.hunts, k.goals = nil, slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 2 })
+			k.hunts, k.goals = nil, slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 3 })
 			m.kind = &k
 			o := p.Entity
 			if x.who == "player" {

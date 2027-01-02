@@ -1,9 +1,11 @@
 package entities
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -207,5 +209,108 @@ func TestLoadingWithoutSight(t *testing.T) {
 		x.p.Body.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 6.5}
 		x.aimAt(x.m, x.p.Entity)
 		x.volley()
+	}, "pillager", "piglin")
+}
+
+// Measured at official servers with two players far from each other: all who draw a crossbow share what has been heard. Times are ticks after
+// the first click, and Anna has her tick before Bert.
+func TestTwoWhoDrawCrossbowsShareTheirSounds(t *testing.T) {
+	inSpellLabs(t, func(t *testing.T, b *lab) {
+		anna, _ := b.join("Anna", 0.5, 64, 0.5)
+		bert, _ := b.join("Bert", 4.5, 64, 0.5)
+		for _, c := range []struct {
+			quick [2]int32
+			later int // when Bert begins
+			stop  int // when Anna lets go
+			heard [2]string
+		}{
+			{later: 90, stop: 90, heard: [2]string{"S6 M14 E26", ""}},
+			{heard: [2]string{"S6 M14 E26", "E26"}, stop: 90},
+			{later: 3, stop: 90, heard: [2]string{"S6 S7 S8 S9 M14 E26", "E29"}},
+			{later: 11, stop: 90, heard: [2]string{"S6 S12 S13 S14 M14 S15 M15 S16 M16 S17 M17 E26", "E37"}},
+			{later: 20, stop: 90, heard: [2]string{"S6 M14 S21 M21 S22 M22 S23 M23 S24 M24 S25 M25 S26 M26 E26", "E46"}},
+			{later: 9, stop: 7, heard: [2]string{"S6", "S15 M23 E35"}},
+			{quick: [2]int32{3, 0}, stop: 90, heard: [2]string{"Q3 Q4 Q5 Q6 E11", "E26"}},
+			{quick: [2]int32{4, 0}, later: 90, stop: 90, heard: [2]string{"Q2 E6", ""}},
+			{quick: [2]int32{5, 0}, later: 90, stop: 90, heard: [2]string{"Q2 E2", ""}},
+		} {
+			both := [2]*Player{anna, bert}
+			for i, p := range both {
+				bow := b.stack("crossbow", 1)
+				if c.quick[i] > 0 {
+					bow = b.spelled("crossbow", "quick_charge", c.quick[i])
+				}
+				p.Inventory.Set(p.Held, bow)
+				p.Inventory.Set(5, b.stack("arrow", 1))
+			}
+			var heard [2][]string
+			for now := range 50 {
+				if now == 0 {
+					equal(t, "Anna draws", b.UseItem(anna, false), true)
+				}
+				if now == c.stop {
+					b.Release(anna)
+				}
+				if now == c.later {
+					equal(t, "Bert draws", b.UseItem(bert, false), true)
+				}
+				b.audience.near = nil
+				b.pass(1)
+				for _, m := range b.audience.near {
+					s, ok := m.(*out.Sound)
+					if !ok || !strings.HasPrefix(string(s.Name), "minecraft:item.crossbow.") {
+						continue
+					}
+					letter := map[string]string{"loading_start": "S", "loading_middle": "M", "loading_end": "E"}[strings.TrimPrefix(string(s.Name), "minecraft:item.crossbow.")]
+					who := 0
+					if s.At.X > 2 {
+						who = 1
+					}
+					heard[who] = append(heard[who], cmp.Or(letter, "Q")+strconv.Itoa(now+1))
+				}
+			}
+			for i, p := range both {
+				if got := strings.Join(heard[i], " "); got != c.heard[i] {
+					t.Errorf("quick charge %v, Bert %d later, Anna until %d: %s is heard %q, want %q", c.quick, c.later, c.stop, p.Name, got, c.heard[i])
+				}
+				b.Release(p)
+			}
+		}
+	})
+}
+
+// Measured with a player and a pillager: it lets a player be heard again, also one who holds on to a crossbow that is loaded.
+func TestPlayersAndMobsShareTheSoundsOfCrossbows(t *testing.T) {
+	inSpellLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.hold(p, "crossbow", 1)
+		p.Inventory.Set(5, b.stack("arrow", 1))
+		e, m := b.put("pillager", 4.5, 64, 0.5)
+		b.rearm(e, m, MainHand, b.stack("crossbow", 1))
+		m.Still = true
+		b.UseItem(p, false)
+		for starts, ticks := range []int{8, 20} {
+			b.audience.near = nil
+			b.pass(ticks)
+			equal(t, "starts alone", len(b.soundsOf("item.crossbow.loading_start")), 1-starts)
+			m.mind.aiming = b.loadTime(m.Gear[MainHand]) - 1
+			strains(b.Entities, e, m, nil)
+			b.pass(1)
+			equal(t, "starts beside a pillager", len(b.soundsOf("item.crossbow.loading_start")), 2-starts)
+		}
+		equal(t, "loaded", b.loaded(p.Inventory.Get(p.Held)), true)
+	})
+}
+
+// Measured: a mob that somebody else has made heard again is also heard in the tick in which its crossbow is loaded.
+func TestMobsAreHeardUntilTheirCrossbowsAreLoaded(t *testing.T) {
+	bolters(t, func(t *testing.T, x *bolter) {
+		x.until("it has all but loaded", 100, func() bool { return x.m.mind.strafe == loading && x.m.mind.aiming == 1 })
+		x.strained = [2]bool{} // as if somebody began to draw one
+		var heard []string
+		for _, s := range x.lives() {
+			heard = append(heard, strings.TrimPrefix(string(s.Name), "minecraft:item.crossbow."))
+		}
+		equal(t, "sounds", strings.Join(heard, " "), "loading_start loading_middle loading_end")
 	}, "pillager", "piglin")
 }

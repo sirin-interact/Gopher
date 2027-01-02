@@ -54,15 +54,15 @@ func firesCrossbow(rank int8, pace, within float64, sure int32, keeps bool) goal
 				t.plan(deed{do: cranks, n: 1 + float32(switched(keeps))})
 			}
 		case loading:
-			if m.sighted > outOfSight {
+			if m.sighted > outOfSight || m.aiming > 0 && t.usesFor() < 0 { // a plugin may have stopped it
 				m.strafe = unloaded
 				t.plan(deed{do: cranks})
 			} else if m.aiming > 0 {
-				if m.aiming--; m.aiming == 0 {
+				m.aiming--
+				t.plan(deed{do: strains})
+				if m.aiming == 0 {
 					m.strafe, m.rest = ready, crossbowWait+1+m.dice.below(crossbowWait)
 					t.plan(deed{do: loadsBolt})
-				} else {
-					t.plan(deed{do: strains})
 				}
 			}
 		case ready:
@@ -86,54 +86,51 @@ func cranks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	st, on := m.Gear[MainHand], d.n > 0
 	if d.n == 1 && len(s.bolts(st)) > 0 { // since it lost sight of somebody
 		m.mind.strafe, m.mind.rest = ready, crossbowWait
+		s.grasp(e, m, false)
 		return
 	}
 	s.cranking(e, on)
 	if on && s.isItem(st, crossbow) {
-		m.mind.aiming = max(s.loadTime(st), 1)
+		m.mind.aiming = max(s.loadTime(st)-(e.Age-m.grasped), 1)
 	}
 }
 
-// strains lets everybody hear how a crossbow is drawn. All mobs share what has been heard, so several that load at once can be heard more often.
 func strains(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	st := m.Gear[MainHand]
-	total := s.loadTime(st)
-	gone := float32(total - m.mind.aiming - 1)
-	if !s.isItem(st, crossbow) {
-		return
-	}
-	for n, share := range [...]float32{windStart, windMiddle} {
-		if from := share * float32(total); gone < windStart*float32(total) {
-			s.strained[n] = false
-		} else if gone >= from && !s.strained[n] {
-			s.strained[n] = true
-			s.creaks(e, st, n)
-		}
+	if st := m.Gear[MainHand]; s.isItem(st, crossbow) {
+		total := s.loadTime(st)
+		s.strain(e, st, total-m.mind.aiming-1, total)
 	}
 }
 
 func (s *Entities) cranking(e *entity.Entity, on bool) {
-	e.SetFlag(s.known.living, usesItem, on)
+	if m, ok := e.Logic.(*Mob); ok {
+		s.grasp(e, m, on)
+	}
 	s.mark(e, "Pillager", "IS_CHARGING_CROSSBOW", on)
 	s.mark(e, "Piglin", "DATA_IS_CHARGING_CROSSBOW", on)
 }
 
 // loadsBolt puts an arrow of the other hand into a crossbow, for pillagers also a rocket, or an arrow that costs nothing.
 func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	s.cranking(e, false)
-	st, arrow, off := m.Gear[MainHand], s.one("minecraft:arrow"), m.Gear[OffHand]
-	if !s.isItem(st, crossbow) {
-		return
+	if s.cranking(e, false); s.isItem(m.Gear[MainHand], crossbow) && !s.loaded(m.Gear[MainHand]) {
+		s.arms(e, &m.Living, false)
 	}
-	uses := off.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", off.Item) || s.isItem(off, rocketItem) && RaiderOf(e) != nil
+}
+
+// arms loads the crossbow in a hand with what is in the other one.
+func (s *Entities) arms(e *entity.Entity, l *Living, off bool) {
+	gear, beside := handOf(off), handOf(!off)
+	st, arrow, other := l.Gear[gear], s.one("minecraft:arrow"), l.Gear[beside]
+	uses := other.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", other.Item) || s.isItem(other, rocketItem) && RaiderOf(e) != nil
 	if uses {
-		arrow = off.WithCount(1)
+		arrow = other.WithCount(1)
 	}
-	if !s.env.Listener.Loading(e, st, false, &uses) || !alive(e) || m.Dead() || m.Gear[MainHand] != st || m.Gear[OffHand] != off {
+	takes := true
+	if !s.env.Listener.Loading(e, st, off, &takes) || !alive(e) || l.Dead() || l.Gear[gear] != st || l.Gear[beside] != other {
 		return
 	}
-	if uses && off.Count > 0 {
-		off = shrunk(off)
+	if uses && takes && other.Count > 0 {
+		other = shrunk(other)
 	}
 	count := s.volley(st)
 	list := nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))
@@ -141,14 +138,14 @@ func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		list.Append(s.env.Items.Encode(s.with(arrow, freeArrow, nbt.NewCompound())))
 	}
 	full := s.withPart(st, loadedPart, list)
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
+	s.dress(e, l, func(slot uint8) item.Stack {
 		switch slot {
-		case MainHand:
+		case gear:
 			return full
-		case OffHand:
-			return off
+		case beside:
+			return other
 		}
-		return m.Gear[slot]
+		return l.Gear[slot]
 	})
 	s.clicks(e, st)
 }

@@ -328,8 +328,9 @@ func (p *Player) Teleport(to Place, cause string) bool {
 		p.Respawn(to, KeepAttributes|KeepMetadata)
 		return true
 	}
-	p.s.opt.Game.Free(p.body)
-	p.place(to.Pos, to.Rot, to.Relative)
+	if p.s.opt.Game.Departs(p.body) && !p.gone {
+		p.place(to.Pos, to.Rot, to.Relative)
+	}
 	return true
 }
 
@@ -359,6 +360,11 @@ func (p *Player) Held() bool { return !p.gone && p.walk.held }
 
 // Put makes the client follow to where its player is already, such as beside a vehicle that it left.
 func (p *Player) Put() { p.place(p.body.Body.Pos, p.body.Body.Rot, 0) }
+
+// PutFreely is Put for a client that goes on looking and moving as it does.
+func (p *Player) PutFreely() {
+	p.place(p.body.Body.Pos, p.body.Body.Rot, relativeSpeed|relativeYaw|relativePitch)
+}
 
 const (
 	relativeX = 1 << iota

@@ -20,6 +20,9 @@ type Index struct {
 	Solid  []geom.AABB // beings that nothing gets through
 	Lids   []geom.AABB // of open shulker boxes, which nothing gets through either
 
+	// Moving adds the boxes of what a piston moves through p to dst. nil as long as nobody knows them.
+	Moving func(dst []geom.AABB, p geom.BlockPos) []geom.AABB
+
 	// Firm are the types that are in the way of others like blocks, and everything is in the way of the Blunt ones, both as far as
 	// Stops agrees. by is nil for nobody in particular. Like Common they have to be set before the first Add.
 	Firm, Blunt Kinds

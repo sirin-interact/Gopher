@@ -442,9 +442,13 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		if !sleeps(who) {
 			t.Fatal("the night ends although Bob is up")
 		}
+		up := hear[event.PlayerTeleport](h, nil)
 		r.must("gamerule minecraft:players_sleeping_percentage 50")
 		r.until("the morning", func() bool { return !sleeps(who) })
 		r.do(func() {
+			if len(*up) != 1 || (*up)[0].Cause != "EXIT_BED" || (*up)[0].To.X != who.body.Body.Pos.X {
+				t.Errorf("Alice gets up at %+v, the plugins heard of %+v", who.body.Body.Pos, *up)
+			}
 			if day := (heavens{r.Game}).DayTime(r.main().level) % 24000; day > 200 {
 				t.Errorf("Alice wakes up at %d", day)
 			}
@@ -915,10 +919,16 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 		if m := last[*out.VehicleMove](a); m.Pos.X > from.X-0.4 || m.Pos.X < from.X-0.7 {
 			t.Errorf("the client hears that its boat is at %+v", m.Pos)
 		}
+		var seat geom.Vec3
+		r.do(func() { seat = who.body.Body.Pos })
+		off := hear[event.PlayerTeleport](h, nil)
 		a.push(in.Input{Flags: 32})
 		a.settle()
 		a.confirm()
 		r.do(func() {
+			if len(*off) != 1 || (*off)[0].Cause != "DISMOUNT" || (*off)[0].From.X != seat.X || (*off)[0].To.X != who.body.Body.Pos.X {
+				t.Errorf("Alice gets off at %+v, the plugins heard of %+v", who.body.Body.Pos, *off)
+			}
 			if who.body.Vehicle != 0 || len(*boarded) != 2 || !(*boarded)[1].Exit {
 				t.Errorf("Alice still sits, the plugins heard of %+v", *boarded)
 			}

@@ -50,17 +50,17 @@ const (
 func camelKind() *species {
 	k := mountable(animal("camel", camelFlees, camelFollows, camelFollows, "minecraft:camel_food"), &riding{seats: 2, seat: camelSeat, holds: steedHolds, pace: camelPace, leaps: camelDashes})
 	k.goals = []goal{
-		camelFloats(0), mountFears(brainFears(1, camelFlees)), brainBreeds(2, 1, 2), camelComes(3), brainFollows(4, camelFollows), brainStrolls(5, camelStrolls, true, camelChooses), camelWaits(6),
+		camelFloats(0), mountFears(brainFears(1, camelFlees)), brainBreeds(2, 1, 2), camelComes(3), brainFollows(4, camelFollows, false), brainStrolls(5, camelStrolls, true, camelChooses), camelWaits(6),
 		gazes(7, gaze{player: 0.5, aside: 0.4, most: camelNeck}),
 	}
-	k.costs[path.NearThorns], k.wilful, k.born = 0, true, camelBorn
+	k.costs[path.NearThorns], k.wilful, k.born, k.rejoins = 0, true, camelBorn, camelFollows
 	k.nature, k.act = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives
 	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		if alive(e) && !m.Dead() {
 			s.camelRises(e, m, true)
 		}
 	}
-	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true})
+	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true, same: true})
 	k.sound = mountSound("camel", "", horseLoud)
 	k.spawns, k.stiff, k.firm = onBlocks("minecraft:camels_spawnable_on"), true, camelNeck
 	return k
@@ -71,7 +71,7 @@ func camelHuskKind() *species {
 	k.voice, k.diet, k.breeds, k.gills, k.spawns = "camel_husk", "minecraft:camel_husk_food", false, true, nil // husks bring it
 	k.rush = 4
 	k.clings = true
-	k.uses = steedUses(steedWays{meals: camelHuskMeals[:], wild: true, bars: func(*Entities, *entity.Entity) bool { return true }})
+	k.uses = steedUses(steedWays{meals: camelHuskMeals[:], wild: true, same: true, bars: func(*Entities, *entity.Entity) bool { return true }})
 	k.sound, k.balks = mountSound("camel_husk", "", horseLoud), monsterRides
 	k.pairs = func(_, _ *entity.Entity) bool { return false } // not even when its data say that it is in love
 	return k
@@ -211,7 +211,7 @@ func camelComes(rank int8) goal {
 	g := brainTempted(rank, camelFollows, camelNear)
 	run := g.run
 	g.each, g.run = true, func(t *thought) {
-		if t.player(t.m.mind.feeder) != nil {
+		if t.feeder() != nil {
 			run(t)
 		}
 	}

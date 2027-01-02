@@ -239,9 +239,9 @@ func guardianBeams(rank int8, charge int32, magic float32) goal {
 		case charge:
 			t.plan(deed{do: guardianLocks, other: o.ID})
 		case 0:
-			x.done, x.calm, t.m.mind.target = true, t.e.Age+guardianCalms, 0
+			x.done, x.calm = true, t.e.Age+guardianCalms
 			t.plan(deed{do: guardianHurts, other: o.ID, n: magic})
-			t.plan(deed{do: forgetsTarget})
+			t.forgets()
 		}
 	}, end: func(t *thought) { t.plan(deed{do: guardianLocks}) }}
 }
@@ -314,10 +314,8 @@ func guardianRoams(rank int8, starts int32) goal {
 // guardianStings hurts those that hit a guardian with their own hands while its spikes are out, and lets it swim away. It is a wounded hook.
 func guardianStings(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	x := m.Nature.(*Guardian)
-	if x.done, x.calm = true, e.Age+guardianCalms; m.mind.target != 0 {
-		m.mind.target = 0
-		forgetsTarget(s, e, m, nil)
-	}
+	x.done, x.calm = true, e.Age+guardianCalms
+	s.forgets(e, m)
 	if x.Moving || LivingOf(h.By) == nil || h.Direct != nil && h.Direct != h.By || s.data.Tagged(damageTypes, "minecraft:avoids_guardian_thorns", h.Type) {
 		return
 	}
