@@ -458,8 +458,10 @@ func init() {
 					c.Get(e.t[1])
 				}
 				c.Get(e.operand(base+4, t.kind))
-				if volatile || t.kind == kindRef {
+				if volatile {
 					c.Atomic(t.astore, 0)
+				} else if t.kind == kindRef {
+					e.storeRef(0)
 				} else {
 					c.Mem(t.store, 0)
 				}

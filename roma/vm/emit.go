@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"runtime"
 	"slices"
 
 	"github.com/sirin-interact/gopher/roma/classfile"
@@ -1060,7 +1061,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.barrier(func() { c.Get(e.t[1]); c.Mem(w.I32Load, 12) })
 		c.Get(e.t[1])
 		e.get(d - 1)
-		c.Atomic(w.AtomicI32Store, 12)
+		e.storeRef(12)
 
 	case op.Getfield:
 		k := kindOf(e.desc(in))
@@ -1340,10 +1341,20 @@ func (e *emitter) store(q, plain, volatile uint16, off uint32) {
 		return
 	}
 	if q == plain+4 {
-		c.Atomic(w.AtomicI32Store, off)
+		e.storeRef(off)
 		return
 	}
 	c.Mem([]byte{w.I32Store8, w.I32Store16, w.I32Store, w.I64Store}[q-plain], off)
+}
+
+// storeRef writes a reference. Who reads it has to see what was written to the object before, which is so for all stores of amd64. Others need
+// an atomic one.
+func (e *emitter) storeRef(off uint32) {
+	if runtime.GOARCH == "amd64" {
+		e.c.Mem(w.I32Store, off)
+	} else {
+		e.c.Atomic(w.AtomicI32Store, off)
+	}
 }
 
 // barrier records what is overwritten while the collector marks.
