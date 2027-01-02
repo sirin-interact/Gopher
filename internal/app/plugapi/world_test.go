@@ -568,7 +568,8 @@ func TestWorldFields(t *testing.T) {
 		if v, err := core.WorldGet(0, "usualRule:minecraft:nonsense"); err != nil || v.(*nbt.Compound).Len() != 0 {
 			t.Errorf("the usual value of no rule is %v, %v", v, err)
 		}
-		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat"} {
+		r.ether.dark = 11
+		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat", "darkness": int32(11)} {
 			if got, err := core.WorldGet(0, field); err != nil || got != v {
 				t.Errorf("%s: %v, %v", field, got, err)
 			}

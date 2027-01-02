@@ -131,6 +131,8 @@ public abstract class HostWorld implements World {
     /** Null when no plugin makes the chunks. */
     private volatile Terrain terrain;
     private volatile Compound dimension;
+    /** The tick in the upper half, and how dark it is then. Threads of plugins may ask, too. */
+    private volatile long darkness = -1L << 32;
     /** What stands for it on the side of the server internals. It lasts as long as this object. */
     private volatile Object official;
 
@@ -335,6 +337,17 @@ public abstract class HostWorld implements World {
             return known;
         }
         return ask(() -> Live.core().blockView(id(), x, y, z).light(), hasSkyLight() ? OPEN_SKY : 0);
+    }
+
+    /** What night and weather take away from the light of the sky in this tick. Plugins ask for the light of many blocks at once. */
+    int darkness() {
+        int tick = Live.tick();
+        long known = darkness;
+        if ((int) (known >> 32) != tick) {
+            known = (long) tick << 32 | number("darkness");
+            darkness = known;
+        }
+        return (int) known;
     }
 
     @Override
