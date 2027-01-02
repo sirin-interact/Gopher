@@ -56,6 +56,24 @@ func (s *Store) renew(raw []byte, upgrade func(from int32, raw []byte) ([]byte, 
 	return now, true, err
 }
 
+// halfway reports whether a chunk was finished in an older version and lacks steps that are new since then. The game and Paper save the
+// neighbours of the chunks that they load like that. Unlike a chunk that is only begun, such a one has entities and data of plugins.
+func (t *tree) halfway() bool {
+	if status := t.status(); status == "" || status == statusFull {
+		return false
+	}
+	for _, name := range [...]string{"retrogen", "below_zero_retrogen"} {
+		if e := t.find(name); e != nil {
+			v, _ := e.value()
+			record, _ := v.(*nbt.Compound)
+			if target, _ := record.String("target_status"); target == statusFull || target == statusLast {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // keyPluginValues is what plugins keep with a chunk. Some old chunks go through the generator of Mojang, which drops it.
 const keyPluginValues = "ChunkBukkitValues"
 

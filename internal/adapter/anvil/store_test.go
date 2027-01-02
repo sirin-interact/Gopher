@@ -833,6 +833,63 @@ func TestUpgrade(t *testing.T) {
 	})
 }
 
+// finisher is a generator that finishes chunks and drops what it does not know.
+type finisher struct{ entityUpgrader }
+
+func (u finisher) Chunk(_ context.Context, _ key.Key, from int32, data []byte) ([]byte, error) {
+	return u.change(from, data, func(c *nbt.Compound) {
+		for _, name := range []string{"status", "Status", "retrogen", "below_zero_retrogen", keyPluginValues} {
+			c.Delete(name)
+		}
+		c.Put("DataVersion", from).Put("status", statusFull)
+	})
+}
+
+// TestHalfUpgradedChunks: Paper leaves finished chunks of older versions in the middle of their upgrade, with the number of its own version.
+func TestHalfUpgradedChunks(t *testing.T) {
+	const mine = `{"plugin:owner":"me"}`
+	for name, c := range map[string]struct {
+		version int32
+		left    string
+		whole   bool
+	}{
+		"finished":         {5141, `{status:"minecraft:noise_biomes",retrogen:{statuses_to_rerun:["minecraft:biomes"],target_status:"minecraft:full"}}`, true},
+		"finished in 1.12": {5141, `{status:"minecraft:noise_biomes",retrogen:{target_status:"minecraft:spawn"}}`, true},
+		"finished in 1.17": {4671, `{Status:"minecraft:noise",below_zero_retrogen:{target_status:"minecraft:full"}}`, true},
+		"begun before":     {5141, `{status:"minecraft:noise_biomes",retrogen:{target_status:"minecraft:features"}}`, false},
+		"begun":            {5141, `{status:"minecraft:noise_biomes"}`, false},
+		"begun in 1.21":    {4671, `{Status:"minecraft:noise"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, p := newFixture(t, c.version, func(o *Options) { o.Upgrader = finisher{} }), geom.ChunkPos{}
+			edited(t, f, func(root, _ *nbt.Compound) {
+				for name, v := range snbt(t, c.left).All() {
+					root.Put(name, v)
+				}
+				root.Put(keyPluginValues, snbt(t, mine))
+			})
+			f.write(t, entityDir, p, snbt(t, fmt.Sprintf(`{DataVersion:%d,Position:[I;0,0],Entities:[{id:"minecraft:villager"}]}`, c.version)))
+			got, entities := f.load(t, p)
+			if !c.whole {
+				if got.Status != world.Partial || !got.Extra.Has("status") || len(entities) != 0 {
+					t.Errorf("nobody would finish the chunk: %+v with %d entities", got, len(entities))
+				}
+				return
+			}
+			if got.Status != world.Full || len(entities) != 1 || got.Inhabited != 12345 {
+				t.Fatalf("%+v with %d entities", got, len(entities))
+			}
+			f.save(t, got, entities...)
+			if v, _ := f.tree(t, regionDir, p).Compound(keyPluginValues); !nbt.Equal(v, snbt(t, mine)) {
+				t.Errorf("data of plugins is saved as %v", v)
+			}
+			if list, _ := f.tree(t, entityDir, p).List("Entities"); list.Len() != 1 {
+				t.Errorf("%d entities are saved", list.Len())
+			}
+		})
+	}
+}
+
 // TestAStageAtATime: whoever begins does not wait, and whoever waits needs nothing that others could need.
 func TestAStageAtATime(t *testing.T) {
 	stopped := errors.New("helper stopped")
