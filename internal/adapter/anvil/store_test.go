@@ -350,6 +350,48 @@ func TestPackerAgainstSlow(t *testing.T) {
 	}
 }
 
+// TestUnpackerAgainstSlow reads the cells of sections with palettes of every size, in long stretches and thrown by dice, and some that refer to an entry that is not there.
+func TestUnpackerAgainstSlow(t *testing.T) {
+	rng := rand.New(rand.NewPCG(12, 3))
+	u := new(unpacker)
+	for round := range 3000 {
+		n := []int{world.Volume, 64}[rng.IntN(2)]
+		u.palette = u.palette[:0]
+		for range 1 + rng.IntN([]int{1, 2, 16, 40, 300, 4096}[rng.IntN(6)]) {
+			u.palette = append(u.palette, uint16(rng.Uint32()))
+		}
+		atLeast := 1 + rng.IntN(4)
+		width := bitsFor(len(u.palette), atLeast)
+		want, words := make([]uint16, n), make([]int64, wordsFor(n, width))
+		long, broken := []int{1, 5, 100, 2000}[rng.IntN(4)], false
+		for i, v, left := 0, 0, 0; i < n; i++ {
+			if left == 0 {
+				v, left = rng.IntN(len(u.palette)), 1+rng.IntN(long)
+				if width > 0 && 1<<width > len(u.palette) && rng.IntN(20000) == 0 {
+					v, broken = len(u.palette), true
+				}
+			}
+			left--
+			if v < len(u.palette) {
+				want[i] = u.palette[v]
+			}
+			if width > 0 {
+				words[i/(64/width)] |= int64(v) << (i % (64 / width) * width)
+			}
+		}
+		for i := range u.cells {
+			u.cells[i] = 0xABCD // of the section before
+		}
+		err := u.unpack(nbt.Raw{Kind: nbt.LongArray, Data: nbt.AppendValue(nil, words)}, atLeast, n)
+		if (err != nil) != broken || err == nil && !slices.Equal(u.cells[:n], want) {
+			t.Fatalf("round %d: %d cells of %d kinds come back as others, or the error %v", round, n, len(u.palette), err)
+		}
+		if n < world.Volume && u.cells[n] != 0xABCD {
+			t.Fatalf("round %d: more than %d cells were written", round, n)
+		}
+	}
+}
+
 func TestStatesAreSpelledLikeVanilla(t *testing.T) {
 	log := registry.State(1) // axis x, the default is y
 	for _, c := range []struct {
