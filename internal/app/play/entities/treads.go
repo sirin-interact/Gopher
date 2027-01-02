@@ -85,13 +85,18 @@ func (s *Entities) treads(r *room, e *entity.Entity, what noise.Event) {
 	s.feeling.Noise(r.Level, what, at, e, on)
 }
 
-// drops reports whether an item or an orb comes down.
+// drops reports whether an item, an orb or a minecart beside rails comes down. In water a minecart does so in silence.
 func drops(e *entity.Entity) bool {
-	switch e.Logic.(type) {
+	switch x := e.Logic.(type) {
+	case *Cart:
+		if x.railed || x.wet {
+			return false
+		}
 	case *Item, *Orb:
-		return !e.Body.OnGround && e.Next.OnGround && e.Next.Pos.Y < e.Body.Pos.Y
+	default:
+		return false
 	}
-	return false
+	return e.Next.OnGround && e.Next.Pos.Y < e.Body.Pos.Y
 }
 
 // comesDown is the noise of a landing: since 26.4 one bounces on slime, beds and shelf mushrooms, unless one sneaks.
