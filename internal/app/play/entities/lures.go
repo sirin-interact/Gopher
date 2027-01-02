@@ -12,8 +12,8 @@ func (s *Entities) askLures(t *tick.Tick) {
 			continue
 		}
 		clear(r.zone.own)
-		if r.set.NoArrivals || !s.rule(r.Level, "minecraft:spawn_mobs") {
-			continue
+		if s.hears&Arrivals == 0 && r.set.SpawnReach >= 0 || r.set.NoArrivals || !s.rule(r.Level, "minecraft:spawn_mobs") {
+			continue // without listeners everybody has the usual reach
 		}
 		s.asked = append(s.asked[:0], r.players...)
 		for _, p := range s.asked {

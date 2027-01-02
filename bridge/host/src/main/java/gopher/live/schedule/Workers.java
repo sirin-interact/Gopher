@@ -2,6 +2,7 @@ package gopher.live.schedule;
 
 import gopher.boot.HostContext;
 import gopher.live.Live;
+import gopher.live.world.Edits;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -47,10 +48,18 @@ final class Workers {
     }
 
     void start(Task task) {
+        handOver();
         try {
             pool.execute(() -> run(task));
         } catch (RejectedExecutionException stopping) {
             task.cancel();
+        }
+    }
+
+    /** A task of another thread finds in the core what the server thread has done before it. */
+    static void handOver() {
+        if (Live.onServerThread()) {
+            Edits.flush();
         }
     }
 

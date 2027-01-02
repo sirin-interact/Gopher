@@ -38,6 +38,11 @@ public final class TestRegion {
         playerValue(region, Layout.OFF_LATENCIES, id, millis);
     }
 
+    /** As if the core were in the middle of a chain of updates. */
+    public static void unsettled(Region region, boolean unsettled) {
+        region.unsettled(unsettled);
+    }
+
     public static void roster(Region region, long revision) {
         Region.LONGS.setVolatile(region.memory, (long) Layout.OFF_ROSTER, revision);
     }

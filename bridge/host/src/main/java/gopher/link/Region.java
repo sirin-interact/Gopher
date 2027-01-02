@@ -28,6 +28,7 @@ public final class Region {
     private SharedWorlds worlds;
     /** Whether the core has got ops of the server thread since the last one that it has answered. Only for that thread. */
     private boolean unanswered;
+    private boolean unsettled;
 
     private Region(MemorySegment memory) {
         this.memory = memory;
@@ -97,6 +98,15 @@ public final class Region {
     /** Whether the core may still be busy with something that the server thread told it to do. Only for that thread. */
     public boolean isUnanswered() {
         return unanswered;
+    }
+
+    void unsettled(boolean unsettled) {
+        this.unsettled = unsettled;
+    }
+
+    /** Whether the core is in the middle of a chain of updates, which will reach what the server thread changes now. Only for that thread. */
+    public boolean isUnsettled() {
+        return unsettled;
     }
 
     Ring ring(int channel, boolean up) {

@@ -641,7 +641,7 @@ func (b *lab) perch(p *Player, look int32) {
 	e.Age = parrotStays
 	for range 5 {
 		b.pass(1)
-		b.tickShoulders(nil)
+		b.turnShoulders()
 	}
 	if alive(e) {
 		b.t.Fatal("not on a shoulder")
@@ -651,7 +651,7 @@ func (b *lab) perch(p *Player, look int32) {
 func TestParrotsOnShoulders(t *testing.T) {
 	inEverySky(t, "parrot", func(t *testing.T, b *lab, _ *testSky) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
-		b.tickShoulders(nil)
+		b.turnShoulders()
 		looks, taken := b.shoulders(p)
 		equal(t, "empty", looks, [2]int32{-1, -1})
 		equal(t, "nobody there", taken, 0)
@@ -665,7 +665,7 @@ func TestParrotsOnShoulders(t *testing.T) {
 		looks, _ = b.shoulders(p)
 		equal(t, "left first", looks, [2]int32{3, -1})
 		p.Fallen = 2
-		b.tickShoulders(nil)
+		b.turnShoulders()
 		_, taken = b.shoulders(p)
 		equal(t, "stays for a moment", taken, 1)
 		p.Fallen = 0
@@ -713,7 +713,7 @@ func TestParrotsOnShoulders(t *testing.T) {
 		b.Leave(p)
 		b.Join(again, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
 		b.pass(30)
-		b.tickShoulders(nil)
+		b.turnShoulders()
 		looks, taken = b.shoulders(again)
 		equal(t, "after joining again", looks, [2]int32{3, 1})
 		equal(t, "both are still there", taken, 2)
@@ -752,7 +752,7 @@ func TestParrotsTalkOnShoulders(t *testing.T) {
 				}
 			}
 		}
-		hear := func() { listen(ticks, func() { b.tickShoulders(nil) }) }
+		hear := func() { listen(ticks, func() { b.turnShoulders() }) }
 		between := func(what string, n, least, most int) {
 			if n < least || n > most {
 				t.Errorf("%s: %d, not from %d to %d", what, n, least, most)
@@ -824,7 +824,7 @@ func TestParrotsLeaveShoulders(t *testing.T) {
 			b.pass(shoulderRests)
 			x.does(b, p)
 			b.tickPlayers(&tick.Tick{})
-			b.tickShoulders(nil)
+			b.turnShoulders()
 			_, taken := b.shoulders(p)
 			equal(t, "stay", taken == 2, x.stays)
 			equal(t, "all are somewhere", taken+len(b.of("parrot")), 2)
@@ -874,13 +874,13 @@ func TestParrotsStayWhenSomebodyObjects(t *testing.T) {
 	p.Abilities.Flying = true
 	for range 2 * shoulderRests {
 		b.pass(1)
-		b.tickShoulders(nil)
+		b.turnShoulders()
 	}
 	_, taken := b.shoulders(p)
 	equal(t, "stays up", [2]int{taken, len(b.of("parrot"))}, [2]int{1, 0})
 	b.env.Listener = was
 	b.pass(shoulderRests)
-	b.tickShoulders(nil)
+	b.turnShoulders()
 	_, taken = b.shoulders(p)
 	equal(t, "leaves", [2]int{taken, len(b.of("parrot"))}, [2]int{0, 1})
 }
@@ -915,12 +915,30 @@ func TestParrotsStayWithTheirPlayer(t *testing.T) {
 				b.env.Listener = was
 				does(b, p)
 			}}
-			b.tickShoulders(nil)
+			b.turnShoulders()
 			_, taken := b.shoulders(p)
 			_, other := b.shoulders(q)
 			equal(t, "with its player, with the other one and in the world", [3]int{taken, other, len(b.of("parrot"))}, [3]int{1, 0, 1})
 		})
 	}
+}
+
+// A plugin that hears of one parrot may set another one on somebody whose turn is later in the same tick.
+func TestParrotForSomebodyElse(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Ben", 20.5, 64, 0.5)
+	b.perch(p, 2)
+	c, was := p.Perched(0), b.env.Listener
+	b.pass(shoulderRests)
+	p.Fallen = 2
+	b.env.Listener = skyMidst{was, func() {
+		b.env.Listener = was
+		q.Perch(0, c)
+	}}
+	b.turnShoulders()
+	looks, taken := b.shoulders(q)
+	equal(t, "the other shoulder", [2]int32{looks[0], int32(taken)}, [2]int32{2, 1})
 }
 
 func TestSkiesComeBack(t *testing.T) {
@@ -1045,8 +1063,8 @@ func TestShouldersCostNothing(t *testing.T) {
 	for i := range 50 {
 		b.join(fmt.Sprint(i), float64(i), 64, 0.5)
 	}
-	b.tickShoulders(nil)
-	if n := testing.AllocsPerRun(20, func() { b.tickShoulders(nil) }); n > 5 {
+	b.turnShoulders()
+	if n := testing.AllocsPerRun(20, func() { b.turnShoulders() }); n > 5 {
 		t.Errorf("%v allocations for 50 players without parrots", n)
 	}
 }
@@ -1997,7 +2015,7 @@ func TestArrowsAndStingersCountDown(t *testing.T) {
 		t.Helper()
 		for range n {
 			b.pass(1)
-			b.tickShoulders(nil)
+			b.turnShoulders()
 		}
 		for _, e := range all {
 			l := LivingOf(e)
@@ -2081,7 +2099,7 @@ func TestStingersFallOff(t *testing.T) {
 		b.pass(1)
 		p.SetInt(slot, int32(from))
 		b.until("one falls off", most, func() bool {
-			b.tickShoulders(nil)
+			b.turnShoulders()
 			return p.Meta[slot] != any(int32(from))
 		})
 	}
@@ -2091,7 +2109,7 @@ func TestStingersFallOff(t *testing.T) {
 		falls(fallAtOnce, perSecond+1)
 	}
 	b.Kill(p.Entity)
-	b.tickShoulders(nil)
+	b.turnShoulders()
 	equal(t, "on a dead player", p.Meta[slot], any(int32(0)))
 }
 

@@ -220,6 +220,10 @@ type Blocks interface {
 	Edit(l *tick.Level, c *world.Column, section int, cells *[world.Volume]uint16) bool
 	// React lets the new blocks settle and their neighbours answer after an edit of these cells, which had the states olds.
 	React(l *tick.Level, c *world.Column, section int, cells *world.Cells, olds *[world.Volume]uint16, settle, neighbours bool)
+	// Notices lists for each state whether it answers to changes next to it (1) and does something itself when it comes or goes (2).
+	Notices() []byte
+	// Unsettled reports whether updates of blocks wait their turn, which reach what a plugin changes meanwhile.
+	Unsettled() bool
 	// Fit returns what a block turns into at a place because of its neighbours.
 	Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State
 	// Saved returns the data of the block entity at a place, or nil. SetSaved reports false when there is none.

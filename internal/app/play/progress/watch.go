@@ -44,7 +44,7 @@ type watch struct {
 	carried [inventory.PlayerSize]item.Stack
 	opened  bool             // a window, since the last look: all that the player carries counts as new in it
 	effects []effect         // by id
-	ailed   bool             // there was one
+	ails    []registry.ID    // those of them that there were
 	givers  []*entity.Entity // one for each change of an effect since the last look, nil for nobody
 	cleared bool             // all effects at once, since the last look
 }
@@ -59,6 +59,14 @@ type way struct {
 type effect struct {
 	Effect
 	works bool
+}
+
+// news compares an effect with how it was. Clients hear again of one that goes on for long, and that counts, too.
+func (is effect) news(was effect) (changed, again bool) {
+	again = is.Ticks > 0 && is.Ticks < was.Ticks && is.Ticks%entities.RemindsEvery == 0
+	longer := uint32(is.Ticks) > uint32(was.Ticks) // one that never ends is longer than any other
+	is.Ticks = was.Ticks
+	return longer || is != was, again
 }
 
 func (w *way) follow(goes bool, at geom.Vec3, now uint64) {
@@ -122,21 +130,55 @@ func (s *Service) look(st *state, now uint64) {
 // goroutines may call it at once, each for its own players.
 func (s *Service) Idles(p *entities.Player, now uint64) bool {
 	st := s.players[p.ID]
-	if st == nil || !st.joined || st.gains.paying || p.Dead() || p.Removed != entity.Alive || p.Vehicle != 0 {
+	if st == nil || !st.joined || st.gains.paying || p.Vehicle != 0 {
 		return false
 	}
 	w, g, r, l := &st.watch, &st.gains, &st.learned, s.env.Entities().Level(p.Entity)
 	switch {
-	case l == nil || w.level != l || w.vehicle != 0 || w.rev != st.screen.Inv.Rev() || w.fall.goes && p.Fallen <= 0 || p.Blown != nil && (p.Fallen > 0 || p.Blown.Amid):
 	case len(st.pending)+len(g.unpaid)+len(g.asked)+len(r.used)+len(r.asking)+len(r.lost)+len(r.fresh) > 0 || r.again != nil || r.ghost != nil:
 	case st.view.shown == nil || len(st.view.changes)+len(st.view.moved) > 0 || s.recipes.stale:
-	case st.awaits(s.tree.steady.tick) || p.Age%placeEvery == 0 && st.awaits(s.tree.steady.place):
-	case s.env.Effect != nil && (w.ailed || len(w.givers) > 0 || s.env.Ailing == nil || s.env.Ailing(p)) || s.entersAny(st, l):
+	case p.Dead() || p.Removed != entity.Alive:
+		if w.level != nil || w.givers != nil || w.cleared {
+			return false
+		}
+		g.led, r.clicks = false, 0
+		return true
+	case l == nil || w.level != l || w.vehicle != 0 || w.rev != st.screen.Inv.Rev() || w.fall.goes && p.Fallen <= 0 || p.Blown != nil && (p.Fallen > 0 || p.Blown.Amid):
+	case st.awaits(s.tree.steady.tick) || p.Age%placeEvery == 0 && s.mayBeHere(st):
+	case s.entersAny(st, l) || !s.ailsOn(st):
 	default:
+		for _, id := range w.ails {
+			w.effects[id].Effect, _ = s.env.Effect(p, id)
+		}
 		g.led, r.clicks, w.lava, w.lift.goes = false, 0, way{}, false
 		w.fall.follow(p.Fallen > 0, p.Body.Pos, now)
 		w.at = p.Body.Pos
 		return true
+	}
+	return false
+}
+
+// mayBeHere reports whether the place of a player can meet a criterion, also when only the tick goroutine could tell.
+func (s *Service) mayBeHere(st *state) bool {
+	g := s.tree.steady.place
+	if !st.awaits(g) {
+		return false
+	}
+	var x *occasion
+	for _, at := range g.any {
+		c := s.tree.criteria[at]
+		if !st.wants(c, at) {
+			continue
+		}
+		if !c.test.looks {
+			return true
+		}
+		if x == nil {
+			x = s.occasion(st, &Happening{})
+		}
+		if c.test.meets(x) {
+			return true
+		}
 	}
 	return false
 }
@@ -355,32 +397,49 @@ func (s *Service) lookBelow(st *state, l *tick.Level, now uint64) {
 	}
 }
 
+// ailsOn reports whether lookForEffects has nothing to tell, because a player has no effects or the same as before.
+func (s *Service) ailsOn(st *state) bool {
+	w, kinds := &st.watch, s.env.Items.Data.Reg[effectTypes]
+	if s.env.Effect == nil {
+		return true
+	}
+	if len(w.givers) > 0 || s.env.Ailing == nil || s.env.Ailing(st.p) != len(w.ails) {
+		return false
+	}
+	return !slices.ContainsFunc(w.ails, func(id registry.ID) bool {
+		is := effect{works: true}
+		var ok bool
+		is.Effect, ok = s.env.Effect(st.p, id)
+		changed, again := is.news(w.effects[id])
+		return !ok || changed || again || kinds.Keys[id] == levitationName
+	})
+}
+
 func (s *Service) lookForEffects(st *state, now uint64) {
 	p, w, kinds := st.p, &st.watch, s.env.Items.Data.Reg[effectTypes]
 	givers := w.givers
 	if w.givers, w.cleared = nil, false; s.env.Effect == nil || kinds == nil {
 		return
 	}
-	if !w.ailed && len(givers) == 0 && s.env.Ailing != nil && !s.env.Ailing(p) {
+	if len(w.ails)+len(givers) == 0 && s.env.Ailing != nil && s.env.Ailing(p) == 0 {
 		w.lift.goes = false
 		return
 	}
-	if w.ailed = false; w.effects == nil {
+	if w.ails = w.ails[:0]; w.effects == nil {
 		w.effects = make([]effect, len(kinds.Keys))
 	}
 	changed, floats := false, false
 	for i, was := range w.effects {
 		var is effect
 		if e, ok := s.env.Effect(p, registry.ID(i)); ok {
-			is, w.ailed = effect{e, true}, true
+			is, w.ails = effect{e, true}, append(w.ails, registry.ID(i))
 			floats = floats || kinds.Keys[i] == levitationName
 		}
-		if w.effects[i] = is; is.Ticks > 0 && is.Ticks < was.Ticks && is.Ticks%entities.RemindsEvery == 0 {
-			givers = append(givers, nil) // clients hear of it again, and that counts
+		w.effects[i] = is
+		other, again := is.news(was)
+		if changed = changed || other; again {
+			givers = append(givers, nil)
 		}
-		longer := uint32(is.Ticks) > uint32(was.Ticks) // one that never ends is longer than any other
-		is.Ticks = was.Ticks
-		changed = changed || longer || is != was
 	}
 	if changed && len(givers) == 0 {
 		givers = append(givers, nil)

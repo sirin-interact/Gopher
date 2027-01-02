@@ -531,23 +531,33 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 				}
 			}
 		}
-		// Every step may ask a listener, who may send the player to another level.
-		if !ghost {
-			s.digest(s.roomOf(e), p)
-			if !p.gone() { // or its body would take what it has just dropped
-				s.gather(s.roomOf(e), p)
-			}
-		}
-		if alive(e) {
-			s.stand(s.roomOf(e), p)
-		}
-		if alive(e) && !ghost && !s.frozen { // who does not move would gather all pushes
-			s.sways(s.roomOf(e), p)
-		}
-		if alive(e) {
-			s.cramp(s.roomOf(e), p)
+		s.fares(p, ghost)
+	}
+	s.news(p)
+}
+
+// fares is what food and everything around do to a player in its turn. Every step may ask a listener, who may send it to another level.
+func (s *Entities) fares(p *Player, ghost bool) {
+	e := p.Entity
+	if !ghost {
+		s.digest(s.roomOf(e), p)
+		if !p.gone() { // or its body would take what it has just dropped
+			s.gather(s.roomOf(e), p)
 		}
 	}
+	if alive(e) {
+		s.stand(s.roomOf(e), p)
+	}
+	if alive(e) && !ghost && !s.frozen { // who does not move would gather all pushes
+		s.sways(s.roomOf(e), p)
+	}
+	if alive(e) {
+		s.cramp(s.roomOf(e), p)
+	}
+}
+
+// news ends the turn of a player.
+func (s *Entities) news(p *Player) {
 	if !p.levelTold.known {
 		p.levelTold.known, p.levelTold.level = true, p.XP.Level
 	} else if was := p.levelTold.level; was != p.XP.Level {
