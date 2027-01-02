@@ -39,6 +39,29 @@ func beesIn(e blockEntity) []any {
 	return nil
 }
 
+// readBees leaves out the bees of a command that lack a known kind or their times, and writes the kinds of the others in full.
+func (b *Blocks) readBees(saved *nbt.Compound) {
+	list, ok := saved.List("bees")
+	if !ok || list.Kind != nbt.CompoundKind {
+		return
+	}
+	bees := make([]any, 0, len(list.Items))
+	for _, x := range list.Items {
+		inside := x.(*nbt.Compound)
+		bee, _ := inside.Compound("entity_data")
+		name, _ := bee.String("id")
+		id := key.Full(name)
+		_, waits := inside.Int32("ticks_in_hive")
+		_, stays := inside.Int32("min_ticks_in_hive")
+		if !waits || !stays || b.entityNamed(id) == registry.None {
+			continue
+		}
+		bee.Put("id", string(id))
+		bees = append(bees, inside)
+	}
+	saved.Put("bees", nbt.NewList(nbt.CompoundKind, bees...))
+}
+
 // roomIn is how many bees a hive takes in, which plugins can change.
 func roomIn(e blockEntity) int {
 	if room, ok := e.Extra.Int32("Gopher.MaxEntities"); ok {

@@ -75,7 +75,7 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 		class := d.Entities[i].Class
 		switch {
 		case strings.HasPrefix(class, "Minecart"), strings.HasSuffix(class, "Boat"), strings.HasSuffix(class, "Raft"),
-			class == "FallingBlockEntity", class == "PrimedTnt", class == "EndCrystal":
+			class == "PrimedTnt", class == "EndCrystal":
 			b.solid[i] = true
 		}
 		b.light[i] = class == "Bat"

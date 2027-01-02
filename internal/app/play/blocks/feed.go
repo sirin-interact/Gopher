@@ -85,6 +85,9 @@ func (l *level) sprouts(c Change, planned map[pos]state) bool {
 // feedNylium lets the plants of a nether forest sprout.
 func feedNylium(l *level, p pos, s state, by Player) bool {
 	const whole = "minecraft:nylium_bonemeal"
+	if !l.reachable(block.Next(p, geom.Up)) {
+		return false
+	}
 	if l.b.env.Flora != nil && l.b.env.Flora.Knows(whole) {
 		return l.feedWith(p, s, by, whole)
 	}
@@ -101,7 +104,7 @@ func feedNylium(l *level, p pos, s state, by Player) bool {
 // feedGrass lets grass and flowers sprout around.
 func feedGrass(l *level, p pos, s state, by Player) bool {
 	up := block.Next(p, geom.Up)
-	if !l.air(up) {
+	if !l.air(up) || !l.reachable(up) {
 		return false
 	}
 	short, ok := l.b.table.Find("minecraft:short_grass")
@@ -256,10 +259,13 @@ func feedNetherrack(l *level, p pos, s state, by Player) bool {
 }
 
 func feedAzalea(l *level, p pos, s state, by Player) bool {
-	return !l.chance(0.45) || l.growAnyTree(p, s, by) != refused
+	return l.roomForTree(p, s) && (!l.chance(0.45) || l.growAnyTree(p, s, by) != refused)
 }
 
 func feedTallGrass(l *level, p pos, s state, by Player) bool {
+	if !l.fitsGround(p, s) {
+		return false
+	}
 	changes := l.tallGrass(p, s)
 	return changes != nil && l.fertilized(p, s, by, changes...)
 }
@@ -272,7 +278,7 @@ func (l *level) tallGrass(p pos, s state) []Change {
 	}
 	next, ok := l.b.table.Find(name)
 	up := block.Next(p, geom.Up)
-	if !ok || !l.air(up) || !l.inside(up) {
+	if !ok || !l.air(up) || !l.reachable(up) {
 		return nil
 	}
 	return l.bothHalves(p, next)
@@ -341,7 +347,7 @@ func feedPitcher(l *level, p pos, s state, by Player) bool {
 		p = block.Next(p, geom.Down)
 		s = l.get(p)
 	}
-	if !l.kind(s).is(tall) || fullyGrown(l, p, s) {
+	if !l.kind(s).is(tall) || fullyGrown(l, p, s) || !l.reachable(block.Next(p, geom.Up)) {
 		return false
 	}
 	parts := l.riperPitcher(p, s)
@@ -354,7 +360,7 @@ func feedMoss(l *level, p pos, s state, by Player) bool {
 		s = l.get(p)
 	}
 	at := block.Next(p, geom.Down)
-	return l.air(at) && l.inside(at) && l.fertilized(p, s, by, Change{at, l.b.table.Put(s, block.Tip, true)})
+	return l.air(at) && l.reachable(at) && l.fertilized(p, s, by, Change{at, l.b.table.Put(s, block.Tip, true)})
 }
 
 func feedSeagrass(l *level, p pos, s state, by Player) bool {
@@ -420,8 +426,11 @@ func feedDripleaf(l *level, p pos, s state, by Player) bool {
 	up := block.Next(p, geom.Up)
 	there := l.get(up)
 	wet := l.kind(there).is(liquid) && t.Liquid(there) == block.Water
-	if !l.inside(up) || !l.air(up) && !wet {
+	if !l.reachable(up) || !l.air(up) && !wet {
 		return false
+	}
+	if !l.inside(up) {
+		return l.fertilized(p, s, by)
 	}
 	return l.fertilized(p, s, by, Change{p, t.Copy(s, t.Default(l.kind(s).other))}, Change{up, t.Put(t.With(s, block.Tilt, block.TiltNone), block.Waterlogged, wet)})
 }

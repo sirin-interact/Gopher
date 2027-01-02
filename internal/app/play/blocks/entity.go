@@ -242,6 +242,42 @@ func readSignal(b *Blocks, c *nbt.Compound) entityData {
 	return &signalData{min(max(n, 0), fullPower)}
 }
 
+// named are the keys in the data of blocks that hold a name, or something with such keys in it.
+var named = [...]string{"LootTable", "note_block_sound", "primary_effect", "secondary_effect", "SpawnData", "SpawnPotentials", "spawn_data", "spawn_potentials", "data", "equipment", "loot_table",
+	"normal_config", "ominous_config", "loot_tables_to_eject", "config", "override_loot_table_to_display", "patterns", "pattern"}
+
+// spell writes names in full that a command has left without their namespace, and leaves out what can be none. Of the beings in spawners
+// that is only the kind: what rides on them or what they carry stays as it is.
+func spell(c *nbt.Compound) {
+	for _, where := range named {
+		switch v, _ := c.Get(where); v := v.(type) {
+		case string:
+			spellOut(c, where, v)
+		case *nbt.Compound:
+			spell(v)
+		case *nbt.List:
+			for _, x := range v.Items {
+				if inner, ok := x.(*nbt.Compound); ok {
+					spell(inner)
+				}
+			}
+		}
+	}
+	if being, ok := c.Compound("entity"); ok {
+		if name, ok := being.String("id"); ok {
+			spellOut(being, "id", name)
+		}
+	}
+}
+
+func spellOut(c *nbt.Compound, where, name string) {
+	if full := key.Full(name); full.Valid() {
+		c.Put(where, string(full))
+	} else {
+		c.Delete(where)
+	}
+}
+
 // fillIn puts names, scores and data into the texts of a block entity that has got new ones.
 func (l *level) fillIn(p pos, e blockEntity) {
 	at, env := l.place(p, l.get(p)), &l.b.env
@@ -357,7 +393,11 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	ran, _ := before.(*commandData)
 	song := d.song()
 	e.Extra = data.Clone()
+	spell(e.Extra)
 	switch k := l.kind(l.get(at)); {
+	case k.is(hive):
+		l.b.readBees(e.Extra)
+		e.Data = k.plain(e)
 	case d != nil: // stays, because plugins hold it and players look into it
 		d.read(e.Extra)
 	case k.read != nil:
