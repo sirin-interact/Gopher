@@ -174,13 +174,13 @@ func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {
 	return 1, nil
 }
 
-// turns lets a being look elsewhere without a teleport, which would end its ride and turn those who ride on it. It returns false for those who
-// have to be told or hung anew.
+// turns lets a being look elsewhere without a teleport, which plugins would hear of, and which would end its ride and turn those who ride on it.
+// It returns false for players, as somebody has to tell them.
 func (c *Commands) turns(e *entity.Entity, to geom.Rot) bool {
 	x, ok := c.env.Drops.(interface {
 		Look(e *entity.Entity, to geom.Rot)
 	})
-	if _, plays := c.env.Players.Of(e); !ok || plays || c.env.Data.Entities[e.Type].Is("BlockAttachedEntity") {
+	if _, plays := c.env.Players.Of(e); !ok || plays {
 		return false
 	}
 	x.Look(e, to)

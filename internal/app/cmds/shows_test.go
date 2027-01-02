@@ -373,6 +373,13 @@ func TestRotatedBeingsStay(t *testing.T) {
 	}
 	c.Run(src, "rotate Alice 90 10")
 	g.did(t, fmt.Sprintf("teleport %d relative 231", alice.body.ID))
+
+	g.data.Entities[cow.Type].Classes = []string{"HangingEntity"} // its data says where it looks
+	g.done = nil
+	c.Run(src, "data merge entity @e[type=cow,limit=1] {Rotation:[40f,20f]}")
+	g.did(t)
+	c.Run(src, "rotate @e[type=cow,limit=1] 50 10")
+	g.did(t, fmt.Sprintf("look %d 50 10", cow.ID))
 }
 
 func TestBeings(t *testing.T) {
