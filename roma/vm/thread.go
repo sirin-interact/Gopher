@@ -18,6 +18,7 @@ type Frame struct {
 	Locals uint32 // address of local 0
 	SP     uint32 // address of the next free operand, as it was at the last call
 	Locked Ref    // what a synchronized method has locked
+	Left   uint32 // where the frame of the interpreter begins that the code of a loop has come from. It has all of that itself. 0 for others
 }
 
 // Thread runs Java code on one goroutine.
@@ -169,7 +170,7 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 			return false
 		}
 	}
-	t.frames = append(t.frames, Frame{m, c, -1, locals, locals + uint32(m.Locals)*8, locked})
+	t.frames = append(t.frames, Frame{M: m, Code: c, PC: -1, Locals: locals, SP: locals + uint32(m.Locals)*8, Locked: locked})
 	return true
 }
 

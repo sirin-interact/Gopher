@@ -358,6 +358,8 @@ func (h *Heap) sweepBlock(b uint32, state uint8) {
 // release gives free blocks back to the system when more is free than the next cycle will need. Most of what is new goes into the holes
 // between what has survived. The lowest blocks are kept, as they are taken first.
 func (h *Heap) release() {
+	h.releasing.Store(true)
+	defer h.releasing.Store(false)
 	next := h.trigger.Load()
 	keep := max(next/4, next+next/4-h.holes.Load()) / BlockSize
 	for i := range uint32(len(h.open)) {

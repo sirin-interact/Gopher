@@ -2,7 +2,9 @@ package vm
 
 import (
 	"fmt"
+	"math/bits"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 )
@@ -18,6 +20,9 @@ type collector struct {
 	closed  bool
 	wake    func()
 	running sync.WaitGroup
+
+	dead dead
+	skip []uint32 // slots of the stack that is being looked at
 
 	pending []Ref // references for the library, guarded by mu
 	poke    *sync.Cond
@@ -111,12 +116,13 @@ func (vm *VM) cycle(soft bool) {
 	still := time.Since(begin)
 	vm.Threads(func(t *Thread) { h.Flush(t.Cache) })
 	h.StartMark(soft)
-	vm.Threads(vm.stackRoots)
+	vm.Threads(func(t *Thread) { vm.stackRoots(t, soft || vm.Options.Stress) })
 	vm.linking.Lock()
 	roots, statics := vm.roots, vm.staticRefs
 	vm.linking.Unlock()
 	vm.StartWorld()
 	c.First = time.Since(begin)
+	c.dead.learn()
 
 	// What is overwritten from now on is recorded, so these may be read while the program runs.
 	h.Roots(roots)
@@ -162,9 +168,10 @@ func (vm *VM) cycle(soft bool) {
 	}
 }
 
-// stackRoots marks what a thread holds. Slots of its stack may be anything, so only what is surely an object counts.
-func (vm *VM) stackRoots(t *Thread) {
-	h := vm.Heap
+// stackRoots marks what a thread holds. Slots of its stack may be anything, so only what is surely an object counts. now says that it is worth
+// some time to find out which locals are dead.
+func (vm *VM) stackRoots(t *Thread, now bool) {
+	h, c := vm.Heap, &vm.collecting
 	h.Root(t.Object)
 	h.Root(*t.exc)
 	h.Root(t.ScopedCache)
@@ -180,7 +187,32 @@ func (vm *VM) stackRoots(t *Thread) {
 			*vm.slot(a) = 1<<64 - 1
 		}
 	}
+	dead := c.skip[:0]
+	for i := range t.frames {
+		f := &t.frames[i]
+		for l := c.dead.at(f, now); l != 0; l &= l - 1 {
+			dead = append(dead, f.Locals+uint32(bits.TrailingZeros64(l))*8)
+		}
+		if f.Left != 0 {
+			for a := f.Left; a < f.Locals; a += 8 {
+				dead = append(dead, a)
+			}
+		}
+	}
+	if vm.Options.Stress { // it is an error when somebody reads them
+		for _, a := range dead {
+			*vm.slot(a) = 1<<64 - 1
+		}
+	}
+	slices.Sort(dead)
+	c.skip = dead
 	for a := t.base; a < end; a += 4 { // compiled frames keep references in half a slot
+		for len(dead) > 0 && dead[0] < a&^7 {
+			dead = dead[1:]
+		}
+		if len(dead) > 0 && dead[0] == a&^7 {
+			continue
+		}
 		if r := h.Find(uint64(*(*uint32)(vm.at(a)))); r != 0 {
 			h.Root(r)
 		}

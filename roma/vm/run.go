@@ -771,7 +771,11 @@ func (t *Thread) compiled(stub, slot, locals, sp uint32, locked Ref) {
 	before := *first
 	*first = start
 	n := len(t.frames)
-	t.frames = append(t.frames, Frame{Locals: start, SP: start, Locked: locked})
+	k := Frame{Locals: start, SP: start, Locked: locked}
+	if stub == t.VM.jit.onloop {
+		k.Left = locals
+	}
+	t.frames = append(t.frames, k)
 	t.nest++
 	s := &t.passed[t.nest&7]
 	*s = [4]uint64{uint64(t.tp), uint64(locals), uint64(slot), uint64(stub)}

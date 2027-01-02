@@ -236,8 +236,16 @@ func (e *emitter) prologue(params []byte) {
 	c.Begin(w.If, w.Void) // the stack is full, or somebody wants the thread to stop
 	c.Seldom()
 	i := 0
+	if e.osr {
+		for j, k := range e.f.blocks[e.f.entry].in.locals {
+			if k == kindRef {
+				e.spill(j, k)
+			}
+		}
+		params = nil
+	}
 	for _, k := range params {
-		if k == kindRef && !e.osr {
+		if k == kindRef {
 			e.spill(i, k)
 		}
 		if i++; wide(k) {

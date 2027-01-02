@@ -3,6 +3,7 @@ package heap
 
 import (
 	"math/bits"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -45,9 +46,9 @@ const (
 	BlockSize = 64 << 10
 
 	group     = 16 // blocks that are committed together
-	maxSmall  = 8192
+	maxSmall  = 32768
 	markWords = BlockSize / 16 / 64
-	classes   = 28
+	classes   = 36
 
 	minTrigger = 32 << 20
 )
@@ -60,7 +61,7 @@ const (
 	rest // of a large object
 )
 
-var cellSizes = [classes]uint32{16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 1024, 1280, 1536, 2048, 3072, 4096, 8192}
+var cellSizes = [classes]uint32{16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 1024, 1280, 1536, 2048, 2560, 3072, 4096, 5456, 6552, 8192, 10920, 13104, 16384, 21840, 32768}
 
 var (
 	classOf  [maxSmall/8 + 1]uint8 // by (size+7)/8
@@ -113,6 +114,7 @@ type Heap struct {
 	sweep     atomic.Uint32 // next block to sweep
 	sweepers  atomic.Int32
 	swept     atomic.Bool
+	releasing atomic.Bool
 	fresh     atomic.Int64 // bytes of blocks taken since the last collection
 	liveBytes atomic.Int64
 	trigger   atomic.Int64
@@ -299,6 +301,14 @@ func (h *Heap) takeBlock(k uint32) (uint32, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b, ok := h.findFree(1)
+	if !ok && h.settle() {
+		if l := h.partial[k]; len(l) > 0 {
+			b = l[len(l)-1]
+			h.partial[k] = l[:len(l)-1]
+			return b, true
+		}
+		b, ok = h.findFree(1)
+	}
 	if !ok {
 		return 0, false
 	}
@@ -383,6 +393,20 @@ func (h *Heap) findFree(n uint32) (uint32, bool) {
 	return b, true
 }
 
+// settle waits until nobody sweeps or gives memory back any more, as they may have blocks in their hands that are free. h.mu is held, but not
+// meanwhile. It reports whether there was somebody.
+func (h *Heap) settle() bool {
+	if h.sweepers.Load() == 0 && !h.releasing.Load() {
+		return false
+	}
+	h.mu.Unlock()
+	for h.sweepers.Load() > 0 || h.releasing.Load() {
+		runtime.Gosched()
+	}
+	h.mu.Lock()
+	return true
+}
+
 // giveBack makes blocks free. h.mu is held.
 func (h *Heap) giveBack(b, n uint32) {
 	for i := b; i < b+n; i++ {
@@ -405,6 +429,9 @@ func (h *Heap) allocLarge(class, size uint32) Ref {
 		if b, ok = h.findFree(n); !more {
 			break
 		}
+	}
+	if !ok && h.settle() {
+		b, ok = h.findFree(n)
 	}
 	if !ok {
 		h.mu.Unlock()
