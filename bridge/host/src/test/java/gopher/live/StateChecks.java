@@ -5,6 +5,7 @@ import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.player;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
+import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.patch;
@@ -509,15 +510,23 @@ final class StateChecks {
         core.extras().answers.put("conduit", Compound.of("active", (byte) 1).with("range", 32).with("frame", new int[] {6, 82, -40, 6, 78, -40}));
         same(List.of(true, false, 32, 2), List.of(conduit.isActive(), conduit.isHunting(), conduit.getRange(), conduit.getFrameBlockCount()));
         same(List.of(block.getRelative(0, 2, 0), block.getRelative(0, -2, 0)), List.copyOf(conduit.getFrameBlocks()));
-        same(0, ((Conduit) Material.CONDUIT.createBlockData().createBlockState()).getFrameBlockCount());
+        Conduit nowhere = (Conduit) Material.CONDUIT.createBlockData().createBlockState();
+        fails(IllegalStateException.class, nowhere::getFrameBlockCount);
+        fails(IllegalStateException.class, nowhere::getTarget);
         core.extras().answers.clear();
         Zombie zombie = world().spawn(block.getLocation(), Zombie.class);
         holds(conduit.setTarget(zombie) && !conduit.setTarget(zombie) && conduit.hasTarget(), "it has a target");
         same(zombie, ((Conduit) block.getState()).getTarget());
+        holds(conduit.setTarget(null) && !conduit.setTarget(null) && !conduit.hasTarget(), "it has none");
+        zombie.teleport(block.getLocation().add(7, 0, 0));
+        holds(conduit.setTarget(zombie) && conduit.hasTarget(), "it reaches 7 blocks");
+        zombie.teleport(block.getLocation().add(8, 0, 0));
+        conduit.setTarget(null);
+        holds(conduit.setTarget(zombie) && !conduit.hasTarget(), "it does not reach 8");
         zombie.remove();
-        holds(!conduit.hasTarget() && conduit.setTarget(null) && !conduit.setTarget(null), "it has none");
         holds(!core.tile(0, 6, 80, -40).has("Target"), "the world has none either");
         block.setType(Material.AIR);
+        holds(!conduit.setTarget(null) && conduit.getTarget() == null, "it is gone");
     }
 
     public static void spawnersAndBannersAreChanged() {

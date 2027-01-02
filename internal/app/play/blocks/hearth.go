@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"math/bits"
+
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -351,6 +353,7 @@ func (l *level) plays(e being) bool {
 type conduit struct {
 	awake   bool
 	loaded  bool        // it was saved, so nobody hears it wake
+	frame   uint64      // the blocks around it at the last look
 	murmurs int64       // when it can be heard again
 	prey    entity.UUID // the monster it fights, zero for none
 }
@@ -397,12 +400,12 @@ func runConduit(l *level, p pos, s state, e *world.BlockEntity) {
 		}
 		return
 	}
-	var frame int32
 	if j := l.surveyed(p, s, checkConduit); j != nil {
-		frame = j.value
+		d.frame = j.spots
 	} else {
-		frame = l.conduitFrame(p)
+		d.frame = l.conduitFrame(p)
 	}
+	frame := int32(bits.OnesCount64(d.frame))
 	if awake := frame >= conduitFrame; awake != d.awake {
 		if d.awake, d.murmurs = awake, now; !d.loaded {
 			l.sound(p, oneOf(awake, l.b.sounds.ConduitOn, l.b.sounds.ConduitOff), 1, 1, 0)
@@ -433,8 +436,8 @@ func runConduit(l *level, p pos, s state, e *world.BlockEntity) {
 // conduitReach is how many blocks away a conduit helps with so many blocks around it.
 func conduitReach(frame int32) int32 { return frame / 7 * 16 }
 
-// conduitFrame counts the blocks of the frame of a conduit that is in water on all sides.
-func (l *level) conduitFrame(p pos) (n int32) {
+// conduitFrame returns which blocks of its frame a conduit has, none when water is missing on any side.
+func (l *level) conduitFrame(p pos) (frame uint64) {
 	for x := int32(-1); x <= 1; x++ {
 		for y := int32(-1); y <= 1; y++ {
 			for z := int32(-1); z <= 1; z++ {
@@ -444,33 +447,39 @@ func (l *level) conduitFrame(p pos) (n int32) {
 			}
 		}
 	}
-	l.framing(p, func(pos) { n++ })
-	return n
+	framing(p, func(i int, at pos) {
+		if l.b.table.In(l.get(at), l.b.tags.ConduitFrame) {
+			frame |= 1 << i
+		}
+	})
+	return frame
 }
 
-// about tells plugins what a conduit does. It counts its frame even when water is missing.
-func (l *level) about(p pos, d *conduit) *nbt.Compound {
-	frame := []int32{}
-	l.framing(p, func(at pos) { frame = append(frame, at.X, at.Y, at.Z) })
-	n, reach := int32(len(frame)/3), int32(0)
-	if d.awake {
-		reach = conduitReach(n)
-	}
-	return nbt.NewCompound().Put("frame", frame).Put("range", reach).PutBool("active", d.awake).PutBool("hunting", d.awake && n >= conduitWhole)
-}
-
-// framing calls f with every block of the frame of a conduit.
-func (l *level) framing(p pos, f func(pos)) {
+// framing calls f with the 42 places around a conduit where its frame can be.
+func framing(p pos, f func(i int, at pos)) {
+	i := 0
 	for x := int32(-2); x <= 2; x++ {
 		for y := int32(-2); y <= 2; y++ {
 			for z := int32(-2); z <= 2; z++ {
-				ring := x == 0 && max(y, -y, z, -z) == 2 || y == 0 && max(x, -x, z, -z) == 2 || z == 0 && max(x, -x, y, -y) == 2
-				if at := block.Add(p, x, y, z); ring && l.b.table.In(l.get(at), l.b.tags.ConduitFrame) {
-					f(at)
+				if x == 0 && max(y, -y, z, -z) == 2 || y == 0 && max(x, -x, z, -z) == 2 || z == 0 && max(x, -x, y, -y) == 2 {
+					f(i, block.Add(p, x, y, z))
+					i++
 				}
 			}
 		}
 	}
+}
+
+// about tells plugins what a conduit has found at its last look.
+func (d *conduit) about(p pos) *nbt.Compound {
+	frame := []int32{}
+	framing(p, func(i int, at pos) {
+		if d.frame>>i&1 != 0 {
+			frame = append(frame, at.X, at.Y, at.Z)
+		}
+	})
+	n := int32(len(frame) / 3)
+	return nbt.NewCompound().Put("frame", frame).Put("range", conduitReach(n)).PutBool("active", d.awake).PutBool("hunting", n >= conduitWhole)
 }
 
 // fight hurts one monster near a whole conduit, always the same until it is dead or gone. Only then it looks for another one.

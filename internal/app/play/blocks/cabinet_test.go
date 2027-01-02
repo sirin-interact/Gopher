@@ -385,14 +385,27 @@ func TestConduitsTellOfTheirFrame(t *testing.T) {
 				}
 			}
 		}
-		tells("not yet awake", 42, 0, false, false)
+		tells("not yet awake", 0, 0, false, false) // measured on Paper: it tells what it has found at its last look
 		s.run(2 * conduitEvery)
 		tells("a whole frame", 42, 96, true, true)
+		s.b.SetEntityData(s.l.Level, at, s.b.Saved(s.l.Level, at))
+		tells("with data of a plugin", 42, 96, true, true)
 		s.raw(p3(0, 1, 0), "water")
+		tells("just one block less", 42, 96, true, true)
+		s.run(2 * conduitEvery)
 		tells("one block less", 41, 80, true, false)
+		n := 41
+		framing(at, func(_ int, p pos) {
+			if n > 15 && p != p3(0, 1, 0) {
+				s.raw(p, "water")
+				n--
+			}
+		})
+		s.run(2 * conduitEvery)
+		tells("too few", 15, 32, false, false)
 		s.put(p3(1, 3, 0), "stone")
 		s.run(2 * conduitEvery)
-		tells("without water", 41, 0, false, false)
+		tells("without water", 0, 0, false, false)
 		if _, ok := s.b.Order(s.l.Level, p3(0, 1, 0), "conduit", nil); ok {
 			t.Error("water is a conduit")
 		}

@@ -3,16 +3,20 @@ package gopher.live.world.state;
 import gopher.live.FieldTable;
 import gopher.live.Fields;
 import gopher.value.nbt.Compound;
-import gopher.value.nbt.Nbt;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.BoundingBox;
 
-/** A conduit. Its frame and its strength are those of the block in the world, also for a copy, and nothing when it has gone. */
+/**
+ * A conduit. Measured on Paper: also a copy tells what the block in the world has found at its last look, and nothing when that has gone. What it hunts
+ * is read and changed there as well.
+ */
 public final class ConduitTraits {
     private static final String TARGET = "Target";
     private static final int HUNTS = 8;
@@ -20,7 +24,7 @@ public final class ConduitTraits {
     private ConduitTraits() {}
 
     private static Compound about(HostBlockState self) {
-        return self.hasPlace() && RareStates.order(self.getBlock(), "conduit", Compound.EMPTY) instanceof Compound about ? about : Compound.EMPTY;
+        return RareStates.order(self.getBlock(), "conduit", Compound.EMPTY) instanceof Compound about ? about : Compound.EMPTY;
     }
 
     private static int[] frame(HostBlockState self) {
@@ -53,12 +57,17 @@ public final class ConduitTraits {
     }
 
     public static BoundingBox getHuntingArea(HostBlockState self) {
-        return new BoundingBox(self.getX(), self.getY(), self.getZ(), self.getX() + 1, self.getY() + 1, self.getZ() + 1).expand(HUNTS);
+        return BoundingBox.of(self.getBlock()).expand(HUNTS);
+    }
+
+    private static LivingEntity target(HostBlockState self, Fields real) {
+        UUID id = real == null ? null : FieldTable.uuid(real.field(TARGET));
+        return id != null && self.getWorld().getEntity(id) instanceof LivingEntity target ? target : null;
     }
 
     public static LivingEntity getTarget(HostBlockState self) {
-        UUID id = FieldTable.uuid(self.field(TARGET));
-        return id != null && self.hasPlace() && self.getWorld().getEntity(id) instanceof LivingEntity target ? target : null;
+        self.getBlock(); // a conduit that is nowhere refuses
+        return target(self, BlockStates.inWorld(self));
     }
 
     public static boolean hasTarget(HostBlockState self) {
@@ -66,15 +75,20 @@ public final class ConduitTraits {
         return target != null && !target.isDead();
     }
 
-    /** The conduit hunts it at once. Whom it may not hunt it lets go again. */
+    /** Whom it cannot reach it lets go at once, and yet that is a change. */
     public static boolean setTarget(HostBlockState self, LivingEntity target) {
-        Object id = FieldTable.stored(target == null ? null : target.getUniqueId());
+        Block block = self.getBlock();
         Fields real = BlockStates.inWorld(self);
-        boolean changed = !Nbt.equal(real == null ? self.field(TARGET) : real.field(TARGET), id);
-        if (real != null) {
-            real.field(TARGET, id);
+        if (real == null) {
+            return false;
         }
-        self.field(TARGET, id);
+        boolean changed = !Objects.equals(target(self, real), target);
+        real.field(TARGET, FieldTable.stored(target != null && reaches(block, target) ? target.getUniqueId() : null));
         return changed;
+    }
+
+    private static boolean reaches(Block block, LivingEntity target) {
+        Location at = target.getLocation();
+        return !target.isDead() && at.getWorld() == block.getWorld() && at.toBlockLocation().distanceSquared(block.getLocation()) < HUNTS * HUNTS;
     }
 }

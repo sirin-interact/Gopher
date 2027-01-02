@@ -51,7 +51,7 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 		return true, true
 	case "conduit":
 		if d, ok := x.dataAt(at).(*conduit); ok {
-			return x.about(at, d), true
+			return d.about(at), true
 		}
 		return nil, false
 	case "drop":

@@ -42,9 +42,14 @@ final class Conduits extends Part {
             say("no target", live.setTarget(null), live.setTarget(null), live.hasTarget());
             zombie.remove();
             world.getBlockAt(x, y + 2, z).setType(Material.GLASS, false);
-            say("conduit with a hole", about(copy));
-            block.setType(Material.GLASS, false);
-            say("conduit gone", about(copy), about(live));
+            say("just a hole", about(copy));
+            when(() -> !copy.isHunting(), () -> gone(block, copy, live));
         });
+    }
+
+    private void gone(Block block, Conduit copy, Conduit live) {
+        say("conduit with a hole", about(copy));
+        block.setType(Material.GLASS, false);
+        say("conduit gone", about(copy), about(live));
     }
 }
