@@ -232,7 +232,8 @@ func (s *Entities) Beam(e *entity.Entity) (ticks, lasts int32, ok bool) {
 
 // ShowBeam lets the beam of a guardian shine at its prey, or go out. It reports false without prey.
 func (s *Entities) ShowBeam(e *entity.Entity, on bool) bool {
-	if _, ok := natureIn[*Guardian](e); !ok {
+	x, ok := natureIn[*Guardian](e)
+	if !ok {
 		return false
 	}
 	var at int32
@@ -241,6 +242,7 @@ func (s *Entities) ShowBeam(e *entity.Entity, on bool) bool {
 			return false
 		}
 	}
+	x.lit = on
 	s.mark(e, "Guardian", "DATA_ID_ATTACK_TARGET", at)
 	return true
 }

@@ -440,6 +440,9 @@ func beeActs(lore *beeLore) func(*thought) {
 				t.hurt(anything, t.m.Health)
 			}
 		}
+		if x.rolls && x.Rolls == entity.Unsaid && (x.Stung || t.prey() == nil) { // a plugin has let it go
+			t.plan(deed{do: beeTurns})
+		}
 		if x.Until != calm {
 			if t.m.mind.target != 0 && t.w.s.data.Version.Data <= beeFierce && t.e.Age%perSecond == 0 {
 				t.plan(deed{do: beeInsists})

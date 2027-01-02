@@ -152,6 +152,49 @@ func TestPluginsLightBeams(t *testing.T) {
 	}
 }
 
+// A beam that a plugin lights goes out with the prey, also before the guardian has lit it itself.
+func TestLitBeamsGoOut(t *testing.T) {
+	for _, v := range versions {
+		for _, wait := range []int{0, 1, 4, guardianAims + 4} {
+			b, p := seaLab(t, v)
+			e, _ := b.put("guardian", 0.5, 56, 0.5)
+			b.seaGo(p.Entity, 8.5, 56, 0.5)
+			b.SetTarget(e, p.Entity, AimByPlugin)
+			slot := b.Types.Of(e.Type, "Guardian", "DATA_ID_ATTACK_TARGET")
+			equal(t, v+": the beam is lit", b.ShowBeam(e, true), true)
+			b.pass(wait)
+			equal(t, v+": whom it shines at", e.Meta[slot], any(int32(p.ID)))
+			if wait == 0 {
+				b.blocks.Fill(5, 50, -20, 5, 63, 20, "stone")
+				b.pass(3)
+				equal(t, v+": the beam behind a wall", e.Meta[slot], any(int32(0)))
+				continue
+			}
+			p.Mode = Creative
+			p.Abilities.Invulnerable = true
+			b.pass(8)
+			equal(t, v+": whom it hunts then", TargetOf(e), entity.ID(0))
+			equal(t, fmt.Sprintf("%s: the beam, %d ticks later", v, wait), e.Meta[slot], any(int32(0)))
+		}
+	}
+}
+
+// A bee that no plugin keeps rolling any more stops, although it hunts nobody.
+func TestBeesStopToRoll(t *testing.T) {
+	for _, v := range versions {
+		b := newPackLab(t, v, &testSky{})
+		b.blocks.Fill(-8, 63, -8, 8, 63, 8, "grass_block")
+		e, m := b.put("bee", 0.5, 66, 0.5)
+		x := m.Nature.(*Bee)
+		b.SetRolling(e, entity.Always)
+		b.pass(5)
+		equal(t, v+": rolls as it is told", x.rolls, true)
+		b.SetRolling(e, entity.Unsaid)
+		b.pass(2)
+		equal(t, v+": rolls when it may decide", x.rolls, false)
+	}
+}
+
 // TestPluginsRollBees whatever they do, until they may decide again.
 func TestPluginsRollBees(t *testing.T) {
 	b := newMeadow(t, nil)
