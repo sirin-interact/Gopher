@@ -86,9 +86,15 @@ func (b *Blocks) AnyBedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
 	}
 	x.Rule = lvl.bedRule(s, x.Head)
 	for _, half := range [...]pos{x.Head, x.Foot} {
-		x.Covered = x.Covered || b.table.Any(lvl.get(block.Next(half, geom.Up)), registry.Suffocates)
+		x.Covered = x.Covered || b.chokes(lvl.get(block.Next(half, geom.Up)))
 	}
 	return x, true
+}
+
+// chokes reports whether one suffocates in a block, so that nobody lies down below it.
+func (b *Blocks) chokes(s state) bool {
+	const tag = "minecraft:causes_suffocation"
+	return b.table.Any(s, registry.Suffocates) && (!b.data.Knows(blockTags, tag) || b.data.Tagged(blockTags, tag, b.table.Block(s)))
 }
 
 // AnchorAt returns the charges of a respawn anchor that works. ok is false when there is none.

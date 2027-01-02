@@ -234,10 +234,7 @@ func (s *Entities) shulkerLeaves(e *entity.Entity, m *Mob, p geom.BlockPos, side
 		s.sound(r.Level, from, "minecraft:entity.shulker.teleport", s.sourceOf(there), 1, 1)
 	}
 	x.show(s, there)
-	if m.mind.target != 0 {
-		m.mind.target = 0
-		forgetsTarget(s, there, m, nil)
-	}
+	s.forgets(there, m)
 	s.noise(there, noise.Teleport)
 	s.happen(r.Level, blockAt(from), "PARTICLES_SHULKER_TELEPORT", shulkerTrail(blockAt(from), p))
 	return there

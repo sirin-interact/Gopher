@@ -41,12 +41,19 @@ func Load(o Options) (*registry.Data, error) {
 	d := s.data
 	d.Features = []key.Key{registry.Vanilla}
 	s.turnOn(o.Features)
-	if d.Tags, err = s.lay(files, o, d.Reg); err != nil {
+	fresh, err := s.lay(files, o, d.Reg)
+	if err != nil {
 		return nil, err
 	}
+	d.Tags = fresh.Tags
+	d.Renew(&registry.Fresh{Order: fresh.Order})
 	d.Files, d.Dir, d.Altered = files.read, files.list, files.altered
 	s.showRules()
 	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
+	if len(o.Datapacks) > 0 {
+		d.Renew(&registry.Fresh{Tags: d.Tags, Order: fresh.Order, File: d.Files, List: d.Dir, Altered: d.Altered})
+		d.Tags = s.own
+	}
 	return d, nil
 }
 
@@ -58,11 +65,12 @@ func Reload(o Options, d *registry.Data) (*registry.Fresh, error) {
 		return nil, err
 	}
 	s.live = d
-	tags, err := s.lay(files, o, d.Reg)
+	fresh, err := s.lay(files, o, d.Reg)
 	if err != nil {
 		return nil, err
 	}
-	return &registry.Fresh{Tags: tags, File: files.read, List: files.list, Altered: files.altered}, nil
+	fresh.File, fresh.List, fresh.Altered = files.read, files.list, files.altered
+	return fresh, nil
 }
 
 // open reads the pack and the vanilla files.
@@ -101,12 +109,13 @@ func open(o Options) (s *static, files *fileSet, err error) {
 }
 
 // lay puts the datapacks over the vanilla files and returns the tags of the result.
-func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Registry) (map[key.Key]map[key.Key][]registry.ID, error) {
+func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Registry) (*registry.Fresh, error) {
 	var broken problems
-	tags := resolveTags(files.tags, s.data.Reg, func(err error) { broken = append(broken, err) })
+	tags, order := resolveTags(files.tags, s.data.Reg, func(err error) { broken = append(broken, err) })
 	if len(broken) > 0 {
 		return nil, fmt.Errorf("data bundle %s: %w", o.Bundle, errors.Join(broken...))
 	}
+	s.own = tags
 	if len(o.Datapacks) > 0 || s.live != nil {
 		warn := o.Warn
 		if warn == nil {
@@ -115,17 +124,18 @@ func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Regist
 		if err := s.addDatapacks(files, o, warn); err != nil {
 			return nil, err
 		}
-		tags = resolveTags(files.tags, reg, warn)
+		tags, order = resolveTags(files.tags, reg, warn)
 	}
 	files.seal()
-	return tags, nil
+	return &registry.Fresh{Tags: tags, Order: order}, nil
 }
 
 // static is the state of one load of the .gvp file.
 type static struct {
 	*pack
 	data       *registry.Data
-	dynamic    map[*registry.Registry]bool // registries that datapacks may extend
+	own        map[key.Key]map[key.Key][]registry.ID // tags without those of datapacks
+	dynamic    map[*registry.Registry]bool           // registries that datapacks may extend
 	documents  map[string][]byte
 	packFormat formatVersion
 	live       *registry.Data // that is in use already, nil at the start

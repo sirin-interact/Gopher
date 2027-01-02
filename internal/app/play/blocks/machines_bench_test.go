@@ -5,6 +5,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // Machines that players build, each a few ticks of work. Run them with -covermode=count to see how much is done, whatever else the computer does.
@@ -124,6 +126,29 @@ func BenchmarkPistonRow(b *testing.B) {
 	toggled(b, s, pistonRow(s))
 	s.run(4)
 	s.expect(p3(5, 1, 2), "stone")
+}
+
+// BenchmarkPistonsPushCrowd has a dozen pistons push ten beings each.
+func BenchmarkPistonsPushCrowd(b *testing.B) {
+	s := newScene(b).floor()
+	lever := pistonRow(s)
+	var all []*entity.Entity
+	for i := range 120 {
+		all = append(all, s.crowd.add("cow", geom.Vec3{X: float64(i%12) + 1.5, Y: 1, Z: 3.5}))
+	}
+	for b.Loop() {
+		for _, e := range all {
+			e.Body.Pos.Z = 3.5
+			s.crowd.store.Moved(e)
+		}
+		s.put(lever, "redstone_block")
+		s.run(4)
+		s.put(lever, "air")
+		s.run(4)
+	}
+	if z := all[0].Body.Pos.Z; z < 4 {
+		b.Errorf("nobody was pushed: %v", z)
+	}
 }
 
 // clocks fills a floor with loops of repeaters that never rest.

@@ -174,9 +174,10 @@ func (t *Turns) Turn(s State) State    { return turned(t.Clockwise, s) }
 func (t *Turns) MirrorZ(s State) State { return turned(t.LeftRight, s) }
 func (t *Turns) MirrorX(s State) State { return turned(t.FrontBack, s) }
 
-// Fresh is what datapacks may change while the server runs.
+// Fresh is what datapacks may change while the server runs. Where Tags, File or List are nil, what the data has had at first counts.
 type Fresh struct {
-	Tags    map[key.Key]map[key.Key][]ID
+	Tags    map[key.Key]map[key.Key][]ID // sorted ids
+	Order   map[key.Key]map[key.Key][]ID // those tags whose files have another order
 	File    func(path string) ([]byte, bool)
 	List    func(prefix string) []string
 	Altered []string
@@ -198,9 +199,12 @@ func (d *Data) With(f *Fresh) *Data {
 // Renew replaces the tags and files. Whoever has made something of the old ones has to make it anew.
 func (d *Data) Renew(f *Fresh) { d.fresh.Store(f) }
 
+// Knows reports whether the version itself has a tag. What a datapack names beyond that means nothing to the rules.
+func (d *Data) Knows(registry, tag key.Key) bool { _, ok := d.Tags[registry][tag]; return ok }
+
 // TagsOf returns the tags of a registry as they are now.
 func (d *Data) TagsOf(registry key.Key) map[key.Key][]ID {
-	if f := d.fresh.Load(); f != nil {
+	if f := d.fresh.Load(); f != nil && f.Tags != nil {
 		return f.Tags[registry]
 	}
 	return d.Tags[registry]
@@ -208,15 +212,23 @@ func (d *Data) TagsOf(registry key.Key) map[key.Key][]ID {
 
 // AllTags returns the tags of all registries as they are now.
 func (d *Data) AllTags() map[key.Key]map[key.Key][]ID {
-	if f := d.fresh.Load(); f != nil {
+	if f := d.fresh.Load(); f != nil && f.Tags != nil {
 		return f.Tags
 	}
 	return d.Tags
 }
 
+// InOrder returns the entries of a tag as its files list them. Clients show and number them like that.
+func (d *Data) InOrder(registry, tag key.Key) []ID {
+	if f := d.fresh.Load(); f != nil && f.Order[registry][tag] != nil {
+		return f.Order[registry][tag]
+	}
+	return d.TagsOf(registry)[tag]
+}
+
 // File returns a file of the datapacks as it is now.
 func (d *Data) File(path string) ([]byte, bool) {
-	if f := d.fresh.Load(); f != nil {
+	if f := d.fresh.Load(); f != nil && f.File != nil {
 		return f.File(path)
 	}
 	return d.Files(path)
@@ -224,7 +236,7 @@ func (d *Data) File(path string) ([]byte, bool) {
 
 // List returns the sorted paths of the files that begin with a prefix.
 func (d *Data) List(prefix string) []string {
-	if f := d.fresh.Load(); f != nil {
+	if f := d.fresh.Load(); f != nil && f.List != nil {
 		return f.List(prefix)
 	}
 	return d.Dir(prefix)
@@ -232,7 +244,7 @@ func (d *Data) List(prefix string) []string {
 
 // Changed returns the sorted paths of the files that come from datapacks.
 func (d *Data) Changed() []string {
-	if f := d.fresh.Load(); f != nil {
+	if f := d.fresh.Load(); f != nil && f.List != nil {
 		return f.Altered
 	}
 	return d.Altered

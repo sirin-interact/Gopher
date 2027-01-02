@@ -40,6 +40,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	}
 	m.Air, m.Fire, m.DeadFor = brief(c, "Air", fullAir), brief(c, "Fire", 0), brief(c, "DeathTime", 0)
 	m.Fallen = decimal(c, "fall_distance", 0)
+	loadWronged(e, &m.Living, c)
 	s.loadDash(e, m, c)
 	if m.Nature != nil {
 		m.Nature.load(s, e, c)
@@ -101,6 +102,7 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 		}
 	}
 	s.placeOnSeat(e, c)
+	defer s.addUsual(e, c)
 	usual("Air", int16(fullAir))
 	usual("Fire", short(Fire(e)))
 	usual("fall_distance", Fallen(e))
@@ -117,19 +119,19 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	if _, ok := e.Logic.(*Mob); !ok {
 		return c
 	}
-	for _, name := range []string{"PersistenceRequired", "NoAI", "CanPickUpLoot", "LeftHanded"} {
+	for _, name := range []string{"PersistenceRequired", "CanPickUpLoot", "LeftHanded"} {
 		usual(name, int8(0))
 	}
 	if s.Types.Info(e.Type).Is("Zombie") {
 		usual(mayBreak, int8(0))
 	}
-	if s.Types.Info(e.Type).Is("AgeableMob") {
+	if s.aged(e.Type) {
 		usual("Age", int32(0))
-		usual("InLove", int32(0))
+		usual("ForcedAge", int32(0))
 		if s.locks[e.Type] != entity.NoSlot {
 			usual(dandelionLock, int8(0))
 		}
-	} else if s.babies[e.Type] != entity.NoSlot {
+	} else if s.babies[e.Type] != entity.NoSlot && !s.Types.Info(e.Type).Is("AgeableMob") {
 		usual("IsBaby", int8(0))
 	}
 	if x, ok := e.Logic.(*Mob).Nature.(interface{ usual(func(string, any)) }); ok {
@@ -153,6 +155,7 @@ func (s *Entities) restore(e *entity.Entity, l *Living, c *nbt.Compound) {
 	l.Invulnerable, _ = c.Bool("Invulnerable")
 	l.Air, l.Fire = brief(c, "Air", fullAir), brief(c, "Fire", 0)
 	l.Fallen = decimal(c, "fall_distance", 0)
+	loadWronged(e, l, c)
 	s.SetHealth(e, float32(decimal(c, "Health", l.Value(s.known.maxHealth))))
 	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
 }
@@ -199,6 +202,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	note(c, "fall_distance", m.Fallen, m.Fallen == 0)
 	note(c, "Invulnerable", switched(m.Invulnerable), !m.Invulnerable)
 	m.saveImmune(c, e.Age)
+	s.saveWronged(e, &m.Living, c)
 	note(c, "PersistenceRequired", switched(m.Stays), !m.Stays)
 	note(c, "NoAI", switched(m.Still), !m.Still)
 	note(c, savedAware, switched(!m.Dull), !m.Dull)

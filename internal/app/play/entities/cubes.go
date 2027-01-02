@@ -350,11 +350,19 @@ func (t *thought) sulfurTempted(x *SulfurCube) {
 		}
 		return st.Count > 0 && t.w.s.data.Tagged(itemTypes, sulfurMeals, st.Item)
 	}
+	var feeder *Player
 	for _, g := range t.w.humans(reach) {
 		if d := between(g.at, t.b.Pos); d <= reach*reach && d < best && t.may("sulfur_cube_tempt") {
 			if p := t.w.room.players[g.who]; likes(p.Gear[MainHand]) || likes(p.Gear[OffHand]) {
-				best, x.lure, x.tempted = d, g.at, true
+				best, feeder = d, p
 			}
+		}
+	}
+	if feeder != nil {
+		if o := t.comesTo(feeder, false); o != nil {
+			x.lure, x.tempted = o.Body.Pos, true
+		} else {
+			best = math.Inf(1)
 		}
 	}
 	if t.m.Baby() || x.Wait > 0 || !t.may("sulfur_cube_search_for_items") || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.room.griefs {

@@ -167,6 +167,7 @@ func (g doorways) Run(*tick.Tick) {
 			g.blocks.Inside(g.entities.Level(p.body.Entity), p.body.Entity)
 		}
 	}
+	g.blocks.EndTick()
 	list := g.leaving
 	g.leaving = nil
 	for _, leave := range list {
@@ -561,10 +562,10 @@ func turned(v geom.Vec3, yaw, pitch float32) geom.Vec3 {
 
 // arrive lets an entity appear on the other side, with everybody who rides it. Everything but a player is a new entity there.
 func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *passage) {
-	id, party := e.ID, g.entities.Party(e)
+	id, party, was := e.ID, g.entities.Party(e), *e
 	delete(g.portals.by, id)
 	from, speed := e.Body, e.Body.Vel
-	was := g.entities.Level(e)
+	home := g.entities.Level(e)
 	now := g.entities.Teleport(e, to, cause)
 	if now == nil {
 		if x.rests = g.thisTick() + retryPortal; e.Removed == entity.Alive {
@@ -577,7 +578,7 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 	}
 	if g.personOf(now) == nil && g.api != nil {
 		there := to
-		g.api.Exiting(now, event.Loc{W: int32(was.Index), X: from.Pos.X, Y: from.Pos.Y, Z: from.Pos.Z, Yaw: from.Rot.Yaw, Pitch: from.Rot.Pitch}, speed, &there)
+		g.api.Exiting(now, event.Loc{W: int32(home.Index), X: from.Pos.X, Y: from.Pos.Y, Z: from.Pos.Z, Yaw: from.Rot.Yaw, Pitch: from.Rot.Pitch}, speed, &there)
 		if there != to && now.Removed == entity.Alive {
 			now, to = g.entities.Move(now, there), there
 		}
@@ -586,14 +587,16 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		}
 	}
 	g.arrived(now, to.Level, x)
-	there := map[entity.ID]*entity.Entity{id: now}
+	there, before := map[entity.ID]*entity.Entity{id: now}, map[entity.ID]*entity.Entity{id: &was}
 	for _, r := range party {
 		on := there[r.On]
 		if on == nil || on.Removed != entity.Alive || r.Entity.Removed != entity.Alive || r.Entity.Vehicle == on.ID {
 			continue
 		}
 		delete(g.portals.by, r.Entity.ID)
-		seat := entities.Place{Level: to.Level, Pos: on.Body.Pos, Rot: r.Entity.Body.Rot}
+		left := *r.Entity
+		before[left.ID] = &left
+		seat := g.entities.Along(r.Entity, before[r.On], on)
 		// A plugin may keep a rider back, but not send it elsewhere than its mount.
 		way := plugapi.Passage{To: seat}
 		if cause != entities.ThroughGateway && !isPlayer(r.Entity) && !g.admits(r.Entity, &way, cause) {
@@ -607,7 +610,7 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		if g.arrived(came, to.Level, &passage{}); !isPlayer(came) {
 			delete(g.portals.by, came.ID) // only what carried it has to wait
 		}
-		g.entities.Seat(came, on)
+		g.entities.Board(came, on)
 	}
 }
 

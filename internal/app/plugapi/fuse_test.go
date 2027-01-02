@@ -20,8 +20,8 @@ func TestPluginsSetFuses(t *testing.T) {
 		asked = append(asked, x.Fuse)
 		x.Fuse, x.Cancelled = 200, refuse
 	})
-	r.ether.SetRule(nil, "minecraft:tnt_explodes", 1)
 	r.do(func() {
+		r.ether.SetRule(nil, "minecraft:tnt_explodes", 1)
 		for _, refuse = range []bool{false, true} {
 			cart, err := r.api.Core().WorldSpawn(r.here(3, 1, 3), r.typeOf("tnt_minecart"), nil, "CUSTOM")
 			if err != nil || cart == nobody {

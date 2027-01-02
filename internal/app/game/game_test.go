@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -567,6 +568,28 @@ func TestStepsAndFloating(t *testing.T) {
 			t.Error("somebody who can fly falls")
 		}
 	})
+}
+
+func TestPacksLetPlayersWalkOnSnow(t *testing.T) {
+	for _, treads := range []bool{false, true} {
+		data := testData()
+		if treads {
+			const kinds = "minecraft:entity_type"
+			tags := map[key.Key][]registry.ID{"minecraft:powder_snow_walkable_mobs": {data.ID(kinds, "minecraft:player")}}
+			maps.Copy(tags, data.Tags[kinds])
+			data.Tags[kinds] = tags
+		}
+		r := start(t, newDisk(data), nil)
+		e := r.join("Alice").person().body.Entity
+		r.run("fill 7 4 7 9 6 9 minecraft:powder_snow")
+		r.do(func() {
+			r.entities.Move(e, entities.Place{Level: r.main().level, Pos: geom.Vec3{X: 8.5, Y: 7, Z: 8.5}})
+			e.Body.OnGround = true
+			if got := (bodies{r.Game}).Stands(r.main().level, e, 0.55); got != treads {
+				t.Errorf("a player in the tag: %v, stands on snow: %v", treads, got)
+			}
+		})
+	}
 }
 
 func TestCommandsReachTheGame(t *testing.T) {

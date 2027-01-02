@@ -214,8 +214,9 @@ func cureBegins(s *Entities, c *click) (done, swings bool) {
 
 // cureHelped reports whether a block makes a cure faster.
 func (s *Entities) cureHelped(b *registry.Block, id registry.ID) bool {
-	if tag, ok := s.data.TagsOf(blocks)["minecraft:speeds_up_zombie_villager_curing"]; ok {
-		return contains(tag, id)
+	const named = "minecraft:speeds_up_zombie_villager_curing"
+	if s.data.Knows(blocks, named) {
+		return s.data.Tagged(blocks, named, id)
 	}
 	return b.Class == "BedBlock" || b.Key == "minecraft:iron_bars"
 }

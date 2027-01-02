@@ -109,7 +109,7 @@ type hurt struct {
 	ignoresResistance, ignoresShields        bool
 	ignoresEnchantments, ignoresInvulnerable bool
 	ignoresCooldown, noKnockback             bool
-	onHelmet, blast                          bool
+	onHelmet, blast, deepest                 bool
 }
 
 var painSounds = map[string]key.Key{
@@ -144,7 +144,7 @@ func (s *Entities) readDamageTypes() {
 			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance, "bypasses_shield": &h.ignoresShields,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
 			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
-			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast,
+			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast, "always_most_significant_fall": &h.deepest,
 		} {
 			*to = s.data.Tagged(damageTypes, "minecraft:"+tag, id)
 		}
@@ -433,8 +433,10 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		l.lastHurt = max(l.lastHurt-blocked, 0)
 		harm.Taken, harm.Blocked = harm.Taken-blocked, true
 	}
-	if p, ok := e.Logic.(*Player); ok {
-		s.WakeUp(p)
+	if p, ok := e.Logic.(*Player); ok && p.sleeps {
+		if s.WakeUp(p); !p.sleeps {
+			p.rose = 0 // it is wide awake at once
+		}
 	}
 	m, mob := e.Logic.(*Mob)
 	if s.angers(e, src.Type) {
@@ -451,13 +453,13 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	s.credit(e, l, src.By)
 	if LivingOf(src.By) != nil && !s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type) {
-		l.hurtBy, l.hurtAt = src.By.UUID, e.Age
+		l.hurtBy, l.hurtAt, l.hearsay = src.By.UUID, e.Age, false
 	}
 	if s.dreaded(e, src.Type) {
 		l.scared = e.Age + fright
 	}
 	if mob {
-		m.mind.idle = 0
+		m.mind.idle, m.Love = 0, 0
 	}
 	if src.kindles > 0 { // before it dies, or its meat would be raw
 		spark := Spark{By: src.By}
@@ -478,6 +480,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if s.wounded(e, &hit); alive(e) && !hit.Unseen {
 		s.tells(e, l, &hit)
 	}
+	e = s.followed(e) // a plugin may have sent it into another world
 	if !alive(e) || l.Dead() && !ends {
 		return true // what the hit has set off has ended it already
 	}

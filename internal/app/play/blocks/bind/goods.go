@@ -393,7 +393,7 @@ func (g *Goods) Parries(s item.Stack) bool {
 func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
 	t := &g.Items.Types
 	dyed := key.Key("minecraft:cauldron_can_remove_dye")
-	if _, known := g.Items.Data.TagsOf("minecraft:item")[dyed]; !known {
+	if !g.Items.Data.Knows("minecraft:item", dyed) {
 		dyed = "minecraft:dyeable"
 	}
 	is := func(tag key.Key) bool { return g.Items.Tagged("minecraft:item", tag, s.Item) }

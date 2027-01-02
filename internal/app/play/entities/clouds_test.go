@@ -186,6 +186,7 @@ func TestPluginsHearOfCloudsInEveryRound(t *testing.T) {
 		cloud := b.lay(t, "area_effect_cloud", 0.5, 64, 0.5)
 		c := cloud.Logic.(*Cloud)
 		c.Lasts, c.Waits, c.Pauses = 400, 0, 40
+		c.list = []Effect{{ID: b.effect("speed"), Ticks: 100}} // plugins do not hear of others
 		b.pass(20)
 		equal(t, "heard without anybody", len(x.heard), 0)
 		_, m := b.put("pig", 0.5, 64, 0.5)
@@ -250,6 +251,36 @@ func TestEffectsLastATickLongerForOlderMobs(t *testing.T) {
 				} else {
 					b.exit(e, entity.Discarded)
 				}
+			}
+		}
+	})
+}
+
+// Measured on the official server: a cloud gets smaller with everybody it touches, and may be too small for the next one.
+func TestCloudsShrinkWhileTheyTouch(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.place(-8, 63, -8, 8, 63, 8, "stone")
+		for _, c := range []struct {
+			far     float64
+			touched int
+		}{{2, 1}, {1.5, 2}, {0.6, 4}} {
+			var husks []*Mob
+			for i := range 4 {
+				_, m := b.put("husk", 0.5+c.far*float64(i%2*2-1), 64, 0.5+c.far*float64(i/2*2-1))
+				m.Still = true
+				husks = append(husks, m)
+			}
+			b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:lingering_potion"), Item: b.potion("lingering_potion", "swiftness"), At: geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 0.6})
+			b.pass(50)
+			n := 0
+			for _, m := range husks {
+				if len(m.ailments) > 0 {
+					n++
+				}
+			}
+			equal(t, fmt.Sprintf("touched at %v", c.far), n, c.touched)
+			for _, e := range b.all() {
+				b.exit(e, entity.Discarded)
 			}
 		}
 	})

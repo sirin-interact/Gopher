@@ -205,6 +205,7 @@ func (s *scene) run(ticks int) {
 		s.b.runBodies(t)
 		s.b.runBlockEntities(t)
 		s.b.runVibrations(t)
+		s.b.EndTick()
 	}
 }
 
@@ -431,6 +432,11 @@ func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logi
 	e.Next = e.Body
 	c.store.Add(e)
 	return e
+}
+
+func (c *crowd) Fall(at Place, kind registry.ID, _ registry.State, logic any, leave func()) *entity.Entity {
+	leave()
+	return c.Spawn(at.Level, kind, at.Pos.Foot(), geom.Vec3{}, logic)
 }
 
 func (c *crowd) Hang(_ *tick.Level, at geom.Vec3, s item.Stack, after int64) *entity.Entity {

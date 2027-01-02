@@ -53,7 +53,7 @@ type Frog struct {
 func newFrog(x *shoreline) *species {
 	k := animal("frog", 2, 1.25, 1, "minecraft:frog_food")
 	k.goals = []goal{
-		staysAfloat(0), panics(1, 2), breeds(2, 1), frogLays(2), tempted(3, 1.25), frogEats(3), frogLeaps(4, x), frogCroaks(5), shoreRoams(6, frogRoams),
+		staysAfloat(0), brainFears(1, 2), brainBreeds(2, 1, 2), frogLays(2), brainTempted(3, 1.25, temptedNear), frogEats(3), frogLeaps(4, x), frogCroaks(5), shoreRoams(6, frogRoams),
 		gazes(7, gaze{player: 1, brief: true, aside: 0.5, most: frogNeck, rooted: true}),
 	}
 	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Frog).shoreEyes }, x.frogFinds, frogWants)}

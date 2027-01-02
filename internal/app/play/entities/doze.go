@@ -178,6 +178,10 @@ func (t *thought) busy() bool {
 		}
 	}
 	switch x := m.Nature.(type) {
+	case *Allay:
+		if x.due > 0 || x.Heeds > 0 {
+			return true
+		}
 	case *Creeper:
 		return x.Lit || x.rising || x.Swell > 0
 	case *Sheep:
@@ -205,6 +209,7 @@ func (t *thought) nap() bool {
 		return true
 	}
 	t.labors()
+	t.takesGear()
 	if m.Growth != 0 {
 		e.Next = e.Body
 		t.dst = append(t.dst, moved(e))

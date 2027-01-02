@@ -942,7 +942,7 @@ func TestAxolotlBabiesLieStill(t *testing.T) {
 	b.put("axolotl", 6.5, 61, 0.5)
 	e, m := b.put("axolotl", -0.5, 61, 0.5)
 	b.SetGrowth(e, -childhood)
-	b.until("it follows", 400, func() bool { return m.mind.parent != 0 && m.mind.at < len(m.mind.way) })
+	b.until("it follows", 400, func() bool { return m.mind.goals>>5&1 != 0 && m.mind.at < len(m.mind.way) })
 	m.Nature.(*Axolotl).playing = 200
 	b.pass(60)
 	at := e.Body.Pos
@@ -1237,24 +1237,61 @@ func TestShoreBucketsKeepThemHere(t *testing.T) {
 	}
 }
 
+// axolotlGoes reports whether an axolotl sets out for the water within some ticks, as it does not look in each.
+func (b *lab) axolotlGoes(e *entity.Entity) bool {
+	goes := axolotlSeeksWater(0).begin
+	for range axolotlLooks {
+		if goes(b.shoreThought(e)) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestAxolotlStrays(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	b.shorePond(0, 0, 4, 4, 3)
-	goes := axolotlSeeksWater(0).begin
-	for _, c := range [][2]float64{{12.5, 0}, {8.5, 1.0 / axolotlLookOdds}, {2.5, 0}} {
-		x, want := c[0], c[1]
-		e, m := b.put("axolotl", x, 64, 2.5)
+	for _, c := range []struct {
+		x         float64
+		goes, now bool // and while it is on its way to somewhere else
+	}{{12.5, false, false}, {8.5, true, false}, {2.5, false, false}} {
+		e, m := b.put("axolotl", c.x, 64, 2.5)
 		b.pass(3)
-		n := 0
-		for range 20000 {
-			if m.mind.way = m.mind.way[:0]; goes(b.shoreThought(e)) {
-				n++
-			}
-		}
-		if got := float64(n) / 20000; math.Abs(got-want) > want/3 {
-			t.Errorf("it goes in %.4f of all ticks from %v on, want %.4f", got, x, want)
-		}
+		m.mind.way = append(m.mind.way[:0], geom.BlockPos{X: 20, Y: 64, Z: 2})
+		m.mind.at = 0
+		equal(t, fmt.Sprintf("goes from %v on, in the middle of a stroll", c.x), b.axolotlGoes(e), c.now)
+		m.mind.way = m.mind.way[:0]
+		equal(t, fmt.Sprintf("goes from %v on", c.x), b.axolotlGoes(e), c.goes)
+		b.exit(e, entity.Discarded)
 	}
+}
+
+// TestAxolotlsFindPuddles has one block of water, or what looks like it. They set out at once, before they stroll around.
+func TestAxolotlsFindPuddles(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-12, 62, -12, 12, 63, 12, "stone")
+		for _, c := range []struct {
+			x, z  int32
+			block string
+			goes  bool
+		}{{3, 0, "water", true}, {6, 0, "water", true}, {6, 6, "water", true}, {-4, 5, "water", true}, {7, 0, "water", false}, {7, 3, "water", false}, {3, 0, "oak_stairs[waterlogged=true]", false}} {
+			b.blocks.Put(c.x, 63, c.z, c.block)
+			e, m := b.put("axolotl", 0.5, 64, 0.5)
+			b.pass(5)
+			if c.goes {
+				end := geom.BlockPos{}
+				if n := len(m.mind.way); n > 0 {
+					end = m.mind.way[n-1]
+				}
+				equal(t, fmt.Sprintf("where to, %+v", c), [2]int32{end.X, end.Z}, [2]int32{c.x, c.z})
+			} else {
+				m.mind.way = m.mind.way[:0]
+				equal(t, fmt.Sprintf("goes to %+v", c), b.axolotlGoes(e), false)
+			}
+			b.exit(e, entity.Discarded)
+			b.blocks.Put(c.x, 63, c.z, "stone")
+		}
+	})
 }
 
 func TestAxolotlBreeds(t *testing.T) {
@@ -2604,11 +2641,6 @@ func TestDrownedRiders(t *testing.T) {
 					continue
 				}
 				b.appear(e, b.level, x.why)
-				if m.Nature.(*drownedLife).rides {
-					drownedMounts(b.Entities, e, m, nil)
-				} else if m.mind.mounts {
-					zombieRides(b.Entities, e, m, nil)
-				}
 				mount := b.level.Ents.ByID(e.Vehicle)
 				switch {
 				case m.Baby():
@@ -2639,13 +2671,13 @@ func TestDrownedRiders(t *testing.T) {
 	})
 }
 
-func TestDrownedMountsByItself(t *testing.T) {
+func TestDrownedComeWithTheirMount(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
 	b.mindless("zombie_nautilus")
 	b.shorePond(-4, -4, 4, 4, 4)
-	e, m := b.put("drowned", 0.5, 61, 0.5)
-	m.Nature.(*drownedLife).rides = true
-	b.pass(2)
+	e := b.newMob(b.Types.ID("minecraft:drowned"), geom.Vec3{X: 0.5, Y: 61, Z: 0.5})
+	e.Logic.(*Mob).Nature.(*drownedLife).rides = true
+	b.appear(e, b.level, Naturally)
 	equal(t, "rides", e.Vehicle != 0, true)
 	equal(t, "mounts", len(b.of("zombie_nautilus")), 1)
 	b.pass(20)
@@ -3161,4 +3193,99 @@ func TestFrogsRestOnLand(t *testing.T) {
 	if share := float64(moves) / float64(n); share < 0.3 || share > 0.6 {
 		t.Errorf("they walk in %.2f of all ticks, want 0.47", share)
 	}
+}
+
+// Steps of the first ticks of a way to the left, in thousandths of a block.
+func TestFrogsTurnBeforeTheyWalk(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for name, pace := range map[string]float64{"frog": 1, "axolotl": 0.1 / axolotlCrawl} {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			aimless := *m.kind
+			aimless.goals, aimless.hunts = nil, nil
+			m.kind = &aimless
+			e.Body.Rot.Yaw, e.Body.HeadYaw = 0, 0
+			b.pass(3)
+			m.mind.way = append(m.mind.way[:0], geom.BlockPos{X: -3, Y: 64}, geom.BlockPos{X: -6, Y: 64})
+			m.mind.at, m.mind.pace, m.mind.origin, m.mind.since = 0, pace, e.Body.Pos, b.clock
+			var steps []int
+			for range 11 {
+				at := e.Body.Pos
+				b.pass(1)
+				steps = append(steps, int(math.Round(1000*math.Sqrt(between(at, e.Body.Pos)))))
+			}
+			equal(t, name, fmt.Sprint(steps), "[0 0 0 0 2 4 6 13 17 19 21]")
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// Steps of axolotls on the way to a mate, on land and in the water, in ten thousandths of a block for each tick.
+func TestPacesOfAxolotls(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.shorePond(-10, 20, 10, 24, 3)
+		for _, x := range []struct {
+			where string
+			y, z  float64
+			want  int
+		}{{"land", 64, 0.5, 220}, {"water", 62, 22.5, 400}} {
+			e, m := b.put("axolotl", 3.5, x.y, x.z)
+			o, mate := b.put("axolotl", -3.5, x.y, x.z)
+			mate.Still = true
+			m.Love, mate.Love = inLove, inLove
+			step := 0.0
+			for range 90 {
+				m.Love, mate.Love = inLove, inLove
+				at := e.Body.Pos
+				b.pass(1)
+				step = math.Sqrt(between(at, e.Body.Pos))
+			}
+			if got := int(math.Round(step * 1e4)); got < x.want-15 || got > x.want+15 {
+				t.Errorf("on its way to its mate %s: %d", x.where, got)
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+		}
+	})
+}
+
+// A young axolotl swims about first, and goes to a grown one that is far away when its way has ended.
+func TestYoungAxolotlsFollowAfterTheirWay(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.shorePond(-10, 20, 10, 28, 3)
+		follows := 0
+		for range 8 {
+			o, old := b.put("axolotl", -8.5, 62, 24.5)
+			old.Still = true
+			e, m := b.put("axolotl", 1.5, 62, 24.5)
+			b.SetGrowth(e, -childhood)
+			for range 110 {
+				way := m.mind.since
+				b.pass(1)
+				if m.mind.goals>>5&1 != 0 {
+					if follows++; e.Age <= brainLooks {
+						t.Errorf("it follows after %d ticks", e.Age)
+					}
+					break
+				}
+				if far := flat(e, o); e.Age > brainLooks+2 && m.mind.since != way && m.mind.brain.seen != 0 && far > brainStrays+1 && far < brainSees-1 {
+					t.Errorf("%.1f blocks away it swims on", far)
+				}
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+		}
+		if follows < 4 {
+			t.Errorf("%d of 8 follow", follows)
+		}
+		o, old := b.put("axolotl", -8.5, 64, 0.5)
+		old.Still = true
+		e, m := b.put("axolotl", 1.5, 64, 0.5)
+		b.SetGrowth(e, -childhood)
+		for range 120 {
+			if b.pass(1); m.mind.goals>>5&1 != 0 {
+				t.Fatal("on land it breaks off its way")
+			}
+		}
+		b.exit(o, entity.Discarded)
+	})
 }

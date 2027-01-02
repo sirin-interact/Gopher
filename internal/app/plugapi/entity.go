@@ -54,35 +54,16 @@ func (o ops) EntityRemove(id int32) error {
 		o.api.abort(e)
 		return nil
 	}
-	o.api.free(e, 0)
 	o.api.game.Entities.Vanish(e)
 	o.api.goodbye(e)
 	return nil
 }
 
-// free takes an entity off its vehicle and everything off the entity, except for what the bits of Keep say.
-func (a *API) free(e *entity.Entity, keep uint32) {
-	l, game := a.game.Entities.Level(e), a.game.Entities
-	if l == nil {
-		return
-	}
-	if keep>>KeepVehicle&1 == 0 {
-		game.Unseat(e)
-	}
-	if keep>>KeepPassengers&1 == 0 {
-		for _, id := range e.Riders {
-			if r := l.Ents.ByID(id); r != nil {
-				game.Unseat(r)
-			}
-		}
-	}
-}
-
 // justTurns are the flags of Entity.setRotation. Nobody hears of that, and who rides on the entity looks on as before.
 const justTurns = 1<<KeepPassengers | 1<<KeepVehicle | 1<<KeepView | 1<<KeepVelocityX | 1<<KeepVelocityY | 1<<KeepVelocityZ
 
-// EntityTeleport loads the chunk an entity goes to first. In another world everything but a player becomes a new entity, so
-// that nobody can go there together with a vehicle or a rider.
+// EntityTeleport loads the chunk an entity goes to first. Its riders come along, but nobody brings them into another world who is a player itself.
+// Only with KeepVehicle, as when it is just turned, it stays on what it rides.
 func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error) {
 	a := o.api
 	if _, err := a.entity(id); err != nil {
@@ -108,8 +89,12 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 		return false, nil
 	}
 	from, target := a.game.Entities.Level(e), entities.Place{Level: l, Pos: p, Rot: r}
-	if from != l && (len(e.Riders) > 0 && flags>>KeepPassengers&1 != 0 || e.Vehicle != 0 && flags>>KeepVehicle&1 != 0) {
+	if p := playerIn(e); from != l && (p != nil && len(e.Riders) > 0 || e.Vehicle != 0 && flags>>KeepVehicle&1 != 0) {
 		return false, nil
+	} else if p != nil && flags>>KeepVehicle&1 == 0 {
+		if _, asleep := p.Asleep(); asleep {
+			return false, nil
+		}
 	}
 	if s := a.game.Sessions.Of(e.ID); s != nil {
 		return a.teleportPlayer(s, session.Place{Level: l, Pos: p, Rot: r, Relative: int32(flags & relativeBits)}, cause, flags), nil
@@ -118,9 +103,9 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 		return a.relocate(e, target), nil
 	}
 	defer entities.KeepFall(e)()
-	vehicle := e.Vehicle
-	a.free(e, flags)
+	sits := a.keeps(e, flags)
 	moved := a.game.Entities.Teleport(e, target, cause)
+	sits()
 	if moved == nil {
 		return false, nil
 	}
@@ -128,13 +113,28 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 		a.goodbye(e)
 		if a.game.Entered != nil {
 			a.game.Entered(l, moved)
+			for _, x := range a.game.Entities.Party(moved) {
+				a.game.Entered(l, x.Entity)
+			}
 		}
 	}
 	a.brake(moved, flags)
-	if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
-		a.game.Entities.Seat(moved, v)
-	}
 	return true, nil
+}
+
+// keeps lets somebody go to another place in its world without getting off for good. It is on its vehicle again after the returned call.
+func (a *API) keeps(e *entity.Entity, flags uint32) (sits func()) {
+	l, game := a.game.Entities.Level(e), a.game.Entities
+	vehicle := l.Ents.ByID(e.Vehicle)
+	if flags>>KeepVehicle&1 == 0 || vehicle == nil {
+		return func() {}
+	}
+	game.Unseat(e)
+	return func() {
+		if game.Level(e) == l {
+			game.Seat(e, vehicle)
+		}
+	}
 }
 
 // brake stops whoever a plugin has teleported, as far as the flags do not say that it keeps its speed.
@@ -147,28 +147,14 @@ const relativeBits = 1<<(KeepTurnVelocity+1) - 1
 
 // teleportPlayer lets the session do the work, which ends every ride.
 func (a *API) teleportPlayer(s *session.Player, to session.Place, cause string, flags uint32) bool {
-	e, l := s.Body(), s.Level()
-	vehicle, riders := e.Vehicle, e.Riders
+	e := s.Body()
+	sits := a.keeps(e, flags)
 	defer entities.KeepFall(e)()
-	if !s.Teleport(to, cause) {
-		return false
-	}
-	if s.Gone() {
-		return true
+	went := s.Teleport(to, cause)
+	if sits(); !went || s.Gone() {
+		return went
 	}
 	a.brake(e, flags)
-	if s.Level() == l {
-		if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {
-			a.game.Entities.Seat(e, v)
-		}
-		if flags>>KeepPassengers&1 != 0 {
-			for _, id := range riders {
-				if r := l.Ents.ByID(id); r != nil {
-					a.game.Entities.Seat(r, e)
-				}
-			}
-		}
-	}
 	if screen := a.game.Screen(bodyOf(s)); flags>>KeepView&1 == 0 && screen.Window().Kind != "" {
 		screen.Close(container.Teleported)
 	}
@@ -248,7 +234,7 @@ func (o ops) EntityEject(id int32) (bool, error) {
 			o.api.game.Entities.Dismount(r)
 		}
 	}
-	return len(e.Riders) == 0, nil
+	return true, nil // also when plugins keep them on their seats, as on Paper
 }
 
 // EntityRide puts a rider on an entity or takes it off. It refuses circles and riders from other worlds.
@@ -263,7 +249,11 @@ func (o ops) EntityRide(id, rider int32, on bool) (bool, error) {
 	}
 	game := o.api.game.Entities
 	if !on {
-		return r.Vehicle == e.ID && game.Dismount(r), nil
+		if r.Vehicle != e.ID {
+			return false, nil
+		}
+		game.Dismount(r)
+		return true, nil
 	}
 	return game.Ride(r, e), nil
 }

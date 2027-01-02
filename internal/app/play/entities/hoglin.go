@@ -88,7 +88,7 @@ func hoglins(lore *netherLore) *species {
 }
 
 // hoglinPicks chooses whom a hoglin hunts: who has struck it, or the closest player that it saw in its last look. It lets go of anybody
-// and rests from hunts for a while when it finds something close by that it cannot stand.
+// and rests from hunts for a while when it finds something close by that it cannot stand. Until its young one is born it looks for nobody.
 func hoglinPicks(t *thought, lore *netherLore) {
 	x := t.m.Nature.(*Hoglin)
 	around, apart := x.wakes(t)
@@ -110,7 +110,7 @@ func hoglinPicks(t *thought, lore *netherLore) {
 	}
 	x.strikesBack(t)
 	x.hunts(t, func(t *thought) (*entity.Entity, Aim) {
-		if t.m.Nature.(*Hoglin).calm > 0 {
+		if t.m.Nature.(*Hoglin).calm > 0 || t.m.mind.mate != 0 {
 			return nil, ""
 		}
 		return t.known(t.m.Nature.(*Hoglin).near), AtPlayer
@@ -120,7 +120,7 @@ func hoglinPicks(t *thought, lore *netherLore) {
 // hoglinCourts is breeds for hoglins, who keep some distance and take their time.
 func hoglinCourts(rank int8, pace float64) goal {
 	const near = 9
-	g := breeds(rank, pace)
+	g := petWhen(breeds(rank, pace), func(t *thought) bool { return t.m.ready() })
 	begin, end := g.begin, g.end
 	g.end = func(t *thought) {
 		t.m.mind.mate = 0

@@ -431,8 +431,11 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 		edit(o, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = e.Body.Pos, e.Body.Rot, e.Body.HeadYaw })
 	}
 	riders, vehicle := e.Riders, r.ents.ByID(e.Vehicle)
+	tied := r.takeLead(e)
 	s.exitAs(e, entity.Discarded, Transformed)
-	if s.appear(o, l, StruckByLightning) {
+	appears := s.appear(o, l, StruckByLightning)
+	s.giveLead(r, tied, o)
+	if appears {
 		s.seatsAgain(r, o, vehicle, riders)
 	}
 	return true

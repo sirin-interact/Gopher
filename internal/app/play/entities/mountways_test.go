@@ -286,3 +286,45 @@ func TestZombieHorsesAppearBelowRoofs(t *testing.T) {
 		})
 	}
 }
+
+// TestLlamasRunFromBlows: on the official servers they run after every hit that makes others run, and not after a fall.
+func TestLlamasRunFromBlows(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, name := range []string{"llama", "trader_llama"} {
+			for damage, runs := range map[key.Key]bool{"player_attack": true, "arrow": true, "magic": true, "cactus": true, "fall": false} {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				b.pass(3)
+				b.Hurt(e, b.Damage("minecraft:"+damage), 1)
+				ran := false
+				for range 30 {
+					b.pass(1)
+					ran = ran || m.mind.pace > 1 && len(m.mind.way) > 0
+				}
+				equal(t, fmt.Sprintf("a %s runs from %s", name, damage), ran, runs)
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestLlamasSpitOrRun: on the official servers a wild llama that somebody hits stands and spits after 40 ticks, and that of a trader runs first.
+func TestLlamasSpitOrRun(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, name := range []string{"llama", "trader_llama"} {
+			foe := b.load(t, "cow", geom.Vec3{X: 7, Y: 64, Z: 0.5}, "NoAI", int8(1))
+			e, m := b.put(name, 0.5, 64, 0.5)
+			b.pass(3)
+			b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: foe}, 1)
+			ran := false
+			after := b.until(name+" spits", 160, func() bool {
+				ran = ran || m.mind.pace == 2 && len(m.mind.way) > 0
+				return len(b.of("llama_spit")) > 0
+			})
+			equal(t, name+" runs", ran, name == "trader_llama")
+			equal(t, name+" spits soon", after < 45, name == "llama")
+			for _, o := range append(b.of("llama_spit"), e, foe) {
+				b.exit(o, entity.Discarded)
+			}
+		}
+	})
+}

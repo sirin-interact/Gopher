@@ -184,6 +184,7 @@ type result struct {
 	Registries  map[string]int // sizes, once the configuration is complete
 	Sections    []section      // of a chunk
 	Chat        *signedAgain   // for a signed message
+	Menu        []string       // packets that take the items of the creative inventory, when CONFORMANCE_MENU is set
 
 	sent []byte
 }

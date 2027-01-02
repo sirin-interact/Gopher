@@ -63,6 +63,7 @@ func recipeVectors(r release) []progressVector {
 		return &recipe.View{Form: recipe.Cooked, Category: "smoker_food", At: at, Inputs: []recipe.Choice{one}, Result: made, Ticks: 200, Experience: 0.35}
 	}
 	cut := &recipe.View{Form: recipe.Cut, Category: "stonecutter", Inputs: []recipe.Choice{two}, Result: made}
+	listed := &recipe.View{Form: recipe.Cut, Inputs: []recipe.Choice{{Items: recipe.Ingredient{1, 2}, Listed: []registry.ID{2, 1}}}, Result: made}
 	forged := &recipe.View{Form: recipe.Forged, Category: "smithing", Inputs: []recipe.Choice{{}, one, two}, Result: made}
 	return []progressVector{
 		{"place_ghost_recipe", &out.GhostRecipe{Container: 300, Recipe: shaped}, "ac02" + shapedHex},
@@ -74,6 +75,7 @@ func recipeVectors(r release) []progressVector {
 		{"place_ghost_recipe", &out.GhostRecipe{Container: 1, Recipe: cooked(recipe.Campfire)}, "01" + cookedHex(d.campfire)},
 		{"place_ghost_recipe", &out.GhostRecipe{Container: 1, Recipe: cut}, "01" + cutHex},
 		{"place_ghost_recipe", &out.GhostRecipe{Container: 1, Recipe: forged}, "01" + forgedHex},
+		{"place_ghost_recipe", &out.GhostRecipe{Container: 1, Recipe: listed}, "01" + "03" + d.composite + "02" + second + first + result + d.cutter},
 		{"recipe_book_add", &out.RecipeBook{Reset: true, Added: []out.BookRecipe{{ID: 300, Recipe: shaped, Toast: true, New: true},
 			{ID: 7, Group: 5, Recipe: cooked(recipe.Smoker), New: true}, {ID: 8, Recipe: forged, Toast: true}, {Recipe: cut}}}, "04" +
 			"ac02" + shapedHex + "00" + "02" + "01" + "03" + "0201" + "030102" + "0201" + "03" +

@@ -760,6 +760,8 @@ func TestAnAlmostFullDiskIsNamedWithEachSave(t *testing.T) {
 		}
 		must(t, l.Save(info))
 		must(t, l.Save(info))
+		l.o.Ending = func() bool { return true } // the official server says nothing when it stops
+		must(t, l.Save(info))
 		must(t, l.Close())
 		out.Close()
 		want := 0
