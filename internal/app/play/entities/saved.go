@@ -413,6 +413,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	if h := p.Home; h != nil {
 		c.Put("respawn", h.save().Put("yaw", h.Rot.Yaw).Put("pitch", h.Rot.Pitch).PutBool("forced", h.Forced))
 	}
+	s.addUsual(p.Entity, c)
 	return c
 }
 

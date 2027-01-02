@@ -1237,24 +1237,61 @@ func TestShoreBucketsKeepThemHere(t *testing.T) {
 	}
 }
 
+// axolotlGoes reports whether an axolotl sets out for the water within some ticks, as it does not look in each.
+func (b *lab) axolotlGoes(e *entity.Entity) bool {
+	goes := axolotlSeeksWater(0).begin
+	for range axolotlLooks {
+		if goes(b.shoreThought(e)) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestAxolotlStrays(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	b.shorePond(0, 0, 4, 4, 3)
-	goes := axolotlSeeksWater(0).begin
-	for _, c := range [][2]float64{{12.5, 0}, {8.5, 1.0 / axolotlLookOdds}, {2.5, 0}} {
-		x, want := c[0], c[1]
-		e, m := b.put("axolotl", x, 64, 2.5)
+	for _, c := range []struct {
+		x         float64
+		goes, now bool // and while it is on its way to somewhere else
+	}{{12.5, false, false}, {8.5, true, false}, {2.5, false, false}} {
+		e, m := b.put("axolotl", c.x, 64, 2.5)
 		b.pass(3)
-		n := 0
-		for range 20000 {
-			if m.mind.way = m.mind.way[:0]; goes(b.shoreThought(e)) {
-				n++
-			}
-		}
-		if got := float64(n) / 20000; math.Abs(got-want) > want/3 {
-			t.Errorf("it goes in %.4f of all ticks from %v on, want %.4f", got, x, want)
-		}
+		m.mind.way = append(m.mind.way[:0], geom.BlockPos{X: 20, Y: 64, Z: 2})
+		m.mind.at = 0
+		equal(t, fmt.Sprintf("goes from %v on, in the middle of a stroll", c.x), b.axolotlGoes(e), c.now)
+		m.mind.way = m.mind.way[:0]
+		equal(t, fmt.Sprintf("goes from %v on", c.x), b.axolotlGoes(e), c.goes)
+		b.exit(e, entity.Discarded)
 	}
+}
+
+// TestAxolotlsFindPuddles has one block of water, or what looks like it. They set out at once, before they stroll around.
+func TestAxolotlsFindPuddles(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-12, 62, -12, 12, 63, 12, "stone")
+		for _, c := range []struct {
+			x, z  int32
+			block string
+			goes  bool
+		}{{3, 0, "water", true}, {6, 0, "water", true}, {6, 6, "water", true}, {-4, 5, "water", true}, {7, 0, "water", false}, {7, 3, "water", false}, {3, 0, "oak_stairs[waterlogged=true]", false}} {
+			b.blocks.Put(c.x, 63, c.z, c.block)
+			e, m := b.put("axolotl", 0.5, 64, 0.5)
+			b.pass(5)
+			if c.goes {
+				end := geom.BlockPos{}
+				if n := len(m.mind.way); n > 0 {
+					end = m.mind.way[n-1]
+				}
+				equal(t, fmt.Sprintf("where to, %+v", c), [2]int32{end.X, end.Z}, [2]int32{c.x, c.z})
+			} else {
+				m.mind.way = m.mind.way[:0]
+				equal(t, fmt.Sprintf("goes to %+v", c), b.axolotlGoes(e), false)
+			}
+			b.exit(e, entity.Discarded)
+			b.blocks.Put(c.x, 63, c.z, "stone")
+		}
+	})
 }
 
 func TestAxolotlBreeds(t *testing.T) {
