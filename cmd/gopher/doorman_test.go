@@ -37,6 +37,9 @@ func testDoorman(t *testing.T, version string) {
 		t.Fatal(err)
 	}
 	r := k.start(t, folder)
+	if r.status(); version == newest() {
+		r.says("ask owner@doorman.example about the server")
+	}
 	refused := func(name, why string) {
 		t.Helper()
 		if _, err := r.dial(client.Options{Name: name}); err == nil || !strings.Contains(err.Error(), why) {

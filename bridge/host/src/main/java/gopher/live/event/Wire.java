@@ -6,6 +6,7 @@ import gopher.gen.Loc;
 import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.gen.Vec;
+import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
@@ -16,6 +17,7 @@ import gopher.live.world.state.BlockStates;
 import gopher.value.block.BlockForms;
 import gopher.value.damage.DamageSources;
 import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
 import gopher.value.text.Texts;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +29,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.Event.Result;
 import org.bukkit.inventory.EquipmentSlot;
@@ -169,6 +172,21 @@ final class Wire {
         Entity culprit = entity(by);
         return DamageSources.of(Registries.DAMAGE.get(type), culprit, direct == Entities.NOBODY ? culprit : entity(direct),
                 at == null ? null : location(at));
+    }
+
+    /** What takes an entity down at this moment. Something without a kind when it was no damage. */
+    static DamageSource harm(Entity hit, Entity by) {
+        if (!(((Fields) hit).field("harm") instanceof Compound harm)) {
+            return DamageSources.of(DamageType.GENERIC, by, by, null);
+        }
+        Location at = null;
+        if (!harm.list("at").isEmpty()) {
+            List<Object> place = harm.list("at");
+            at = new Location(hit.getWorld(), (double) place.get(0), (double) place.get(1), (double) place.get(2));
+        }
+        Entity culprit = entity(harm.integer("by", Entities.NOBODY));
+        Entity direct = entity(harm.integer("direct", Entities.NOBODY));
+        return DamageSources.of(Registries.DAMAGE.get(harm.integer("type", 0)), culprit, direct == null ? culprit : direct, at);
     }
 
     static Location location(Loc place) {

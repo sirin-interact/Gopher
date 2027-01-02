@@ -15,6 +15,7 @@ import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigu
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
+import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.ServerListPingEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Decides about players before they are in the world. */
@@ -60,6 +62,15 @@ public final class Doorman extends JavaPlugin implements Listener {
         if ("Friend".equals(event.getPlayerProfile().getName())) {
             say("Friend was listed: " + event.isWhitelisted());
             event.setWhitelisted(true);
+        }
+    }
+
+    @EventHandler
+    public void onPing(ServerListPingEvent event) throws ReflectiveOperationException {
+        for (Method method : event.getClass().getMethods()) {
+            if (method.getName().equals("getContact")) { // new in 26.4.1
+                say("ask " + method.invoke(event) + " about the server");
+            }
         }
     }
 

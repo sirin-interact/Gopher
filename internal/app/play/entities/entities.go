@@ -171,6 +171,7 @@ type Entities struct {
 	visits    visits
 	smith     smith
 	mimics    mimicry
+	harm      harm
 	strained  [2]bool // which sounds of crossbows that somebody draws have been heard
 	lore      []batch
 	says      environmentRules
@@ -179,6 +180,7 @@ type Entities struct {
 	data      *registry.Data
 	shapes    *entity.Shapes
 	terrain   *path.Terrain
+	unseen    *entity.Entity // does not fly to whoever takes it now
 	known     known
 	hurts     []hurt
 	gear      [][]modifier // attribute modifiers of the plain items

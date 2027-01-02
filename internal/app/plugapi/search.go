@@ -29,6 +29,7 @@ var searches = map[string]func(a *API, l *tick.Level, at geom.BlockPos, v *nbt.C
 	"ruins":     (*API).ruins,
 	"interests": (*API).interests,
 	"rod":       (*API).rodNear,
+	"bounds":    (*API).bounds,
 }
 
 // longestSearch is how long the server waits for one search of a plugin.
@@ -233,6 +234,17 @@ type Search struct {
 	What   key.Key // the structure there
 }
 
+// bounds takes over how far and for what the search goes of which plugins are hearing at this moment.
+func (a *API) bounds(_ *tick.Level, _ geom.BlockPos, v *nbt.Compound) (any, error) {
+	radius, ok := v.Int32("radius")
+	fresh, _ := v.Bool("fresh")
+	if a.search == nil || !ok {
+		return nil, ErrArgument
+	}
+	a.search.Radius, a.search.Fresh = radius, fresh
+	return nil, nil
+}
+
 // Searches reports whether anybody wants to hear of searches for structures.
 func (a *API) Searches() bool { return a.bus.Wants(event.KindStructureSearch) }
 
@@ -242,7 +254,10 @@ func (a *API) Searching(l *tick.Level, from geom.BlockPos, s *Search) bool {
 		return true
 	}
 	x := event.StructureSearch{W: int32(l.Index), From: from, Names: s.Names, Radius: s.Radius, Fresh: s.Fresh}
+	was := a.search
+	a.search = s
 	a.bus.Fire(&x)
+	a.search = was
 	s.Names, s.Found, s.What = x.Names, x.Found, key.Key(x.What)
 	return !x.Cancelled
 }
