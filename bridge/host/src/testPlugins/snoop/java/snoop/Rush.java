@@ -2,7 +2,10 @@ package snoop;
 
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -101,7 +104,7 @@ final class Rush implements Listener {
         }
         look(player, "arrival");
         Turnstile turnstile = new Turnstile(player.getName(), met.add(player.getUniqueId()));
-        SnoopPlugin.channel(player).pipeline().addBefore("packet_handler", "rush", turnstile);
+        SnoopPlugin.channel(player).pipeline().addBefore("packet_handler", "rush", turnstile.handler());
         turnstiles.put(player.getUniqueId(), turnstile);
         heard.put(player.getUniqueId(), 0);
     }
@@ -131,6 +134,31 @@ final class Rush implements Listener {
         Turnstile(String name, boolean isNew) {
             this.name = name;
             hangs = isNew && name.startsWith("Hanging");
+        }
+
+        /** Some look at one direction only. The server may then lead the other one past them. */
+        private ChannelHandler handler() {
+            if (name.startsWith("Listening")) {
+                return new ChannelInboundHandlerAdapter() {
+                    @Override
+                    public void channelRead(ChannelHandlerContext context, Object packet) throws Exception {
+                        pass(context.channel());
+                        inUse = true;
+                        super.channelRead(context, packet);
+                    }
+                };
+            }
+            if (name.startsWith("Talking")) {
+                return new ChannelOutboundHandlerAdapter() {
+                    @Override
+                    public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
+                        pass(context.channel());
+                        inUse = true;
+                        super.write(context, packet, promise);
+                    }
+                };
+            }
+            return this;
         }
 
         private void pass(Channel channel) throws InterruptedException {

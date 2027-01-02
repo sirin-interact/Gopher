@@ -1,0 +1,8 @@
+name: LurkerPlugin
+version: "1.0"
+main: lurker.LurkerPlugin
+api-version: "1.21"
+softdepend: [ProtocolLib]
+commands:
+  lurk:
+    description: Join the connection of a player in an unusual way

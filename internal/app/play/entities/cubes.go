@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -116,7 +117,6 @@ type SulfurCube struct {
 	fixed int32        // the size that its health and speed are of, 0 while they are of none
 	most  int32        // what its fuse began with
 	quiet int32        // ticks until it sounds again when somebody pushes it
-	froze geom.BlockPos
 
 	hopper
 	tempted bool
@@ -137,7 +137,7 @@ const (
 )
 
 func newSulfurCube(all *sulfurTraits) *species {
-	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives, heels: -1}
+	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", ever: sulfurHolds, undying: true, act: sulfurLives, heels: -1}
 	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1, size: sulfurLarge} }
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, moved: sulfurMoved, sound: sulfurVoice,
@@ -178,13 +178,14 @@ func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
 	x.settles(c)
 }
 
+// rereads leaves the block as it was, so that fit takes back what it did when the new data have another one.
 func (x *SulfurCube) rereads(_ *Entities, fresh nature) {
 	f := fresh.(*SulfurCube)
 	if x.Fuse != f.Fuse {
 		x.Fuse, x.most = f.Fuse, f.most
 	}
 	x.Wait, x.Bucket, x.grounded, x.Homely = f.Wait, f.Bucket, f.grounded, f.Homely
-	x.size, x.young, x.fixed, x.block, x.trait = f.size, f.young, f.fixed, f.block, f.trait
+	x.size, x.young, x.fixed = f.size, f.young, f.fixed
 }
 
 func (x *SulfurCube) show(s *Entities, e *entity.Entity) {
@@ -260,6 +261,20 @@ func (x *SulfurCube) fit(s *Entities, e *entity.Entity, m *Mob) {
 			m.Modify(mod.id, mod.Modifier, true)
 		}
 	}
+	m.dwell(x.block, x.habits())
+}
+
+// habits returns what it does by itself where it gets to.
+func (x *SulfurCube) habits() (list []*loot.Habits) {
+	if x.trait == nil {
+		return nil
+	}
+	for _, h := range x.trait.habits {
+		if h.Moves() {
+			list = append(list, h)
+		}
+	}
+	return list
 }
 
 func sulfurFits(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.(*SulfurCube).show(s, e) }
@@ -282,17 +297,37 @@ func sulfurVoice(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 	return name + key.Key(sound), volume, pitch
 }
 
+// sulfurHolds is what a sulfur cube does with its block, also without a will of its own.
+func sulfurHolds(t *thought) {
+	if x := t.m.Nature.(*SulfurCube); x.trait != nil {
+		t.sulfurActs(x)
+	}
+}
+
+// refills lets a sulfur cube take over a block that somebody else has put into it, before its effects are asked.
+func (t *thought) refills() bool {
+	x, ok := t.m.Nature.(*SulfurCube)
+	if !ok {
+		return false
+	}
+	if x.fits(t.m) {
+		if t.m.charms == nil {
+			t.m.charms = &charms{}
+		}
+		t.m.charms.stays(t.b.Pos)
+		return false
+	}
+	t.plan(deed{do: sulfurFits})
+	return true
+}
+
 // sulfurLives is one tick in the life of a sulfur cube: it hops around until it has swallowed a block.
 func sulfurLives(t *thought) {
 	x := t.m.Nature.(*SulfurCube)
-	if !x.fits(t.m) {
-		t.plan(deed{do: sulfurFits})
-	}
 	if x.Wait > 0 {
 		x.Wait--
 	}
 	if x.trait != nil {
-		t.sulfurActs(x)
 		return
 	}
 	if x.looks(t) {
@@ -489,10 +524,10 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 	return false, false
 }
 
-// divide leaves two small cubes when the body of a large one goes away.
+// divide leaves two small cubes when the body of a large one goes away. One that was about to explode leaves none.
 func (x *SulfurCube) divide(s *Entities, e *entity.Entity) {
 	m, count := e.Logic.(*Mob), int32(sulfurParts)
-	if x.size < sulfurLarge || !s.env.Listener.Dividing(e, &count) || count <= 0 {
+	if x.size < sulfurLarge || x.Fuse >= 0 || !s.env.Listener.Dividing(e, &count) || count <= 0 {
 		return
 	}
 	// Up to 26.3 the small ones do not remember the bucket.

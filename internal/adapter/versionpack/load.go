@@ -28,6 +28,7 @@ type Options struct {
 	// Layouts maps "component/damage" to the layout hash that the codec was written for in a protocol. nil skips the check.
 	Layouts   func(protocol int32) map[string]string
 	Datapacks []Datapack  // enabled datapacks besides the vanilla one, lowest priority first
+	Features  []key.Key   // that the world has; without any it is new, and gets those that the datapacks need
 	Warn      func(error) // receives problems of datapacks that vanilla would only log; may be nil
 }
 
@@ -38,11 +39,12 @@ func Load(o Options) (*registry.Data, error) {
 		return nil, err
 	}
 	d := s.data
+	d.Features = []key.Key{registry.Vanilla}
+	s.turnOn(o.Features)
 	if d.Tags, err = s.lay(files, o, d.Reg); err != nil {
 		return nil, err
 	}
 	d.Files, d.Dir, d.Altered = files.read, files.list, files.altered
-	d.Features = append([]key.Key{vanilla}, s.features...)
 	s.showRules()
 	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
 	return d, nil
@@ -110,7 +112,7 @@ func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Regist
 		if warn == nil {
 			warn = func(error) {}
 		}
-		if err := s.addDatapacks(files, o.Datapacks, warn); err != nil {
+		if err := s.addDatapacks(files, o, warn); err != nil {
 			return nil, err
 		}
 		tags = resolveTags(files.tags, reg, warn)
@@ -127,7 +129,6 @@ type static struct {
 	documents  map[string][]byte
 	packFormat formatVersion
 	live       *registry.Data // that is in use already, nil at the start
-	features   []key.Key      // that datapacks turn on
 	ruled      [][]key.Key    // the features that each game rule needs
 }
 

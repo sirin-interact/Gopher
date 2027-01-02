@@ -196,8 +196,8 @@ func (b beings) Bending(by, arrow *entity.Entity, x *entities.BowShot) bool {
 	return true
 }
 
-func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult) entities.BedResult {
-	how = b.Listener.Resting(p, bed, how)
+func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult, light bool) entities.BedResult {
+	how = b.Listener.Resting(p, bed, how, light)
 	if how == entities.Sleeps && !b.s.strewn(p, bed) {
 		b.s.Happened(p, "minecraft:slept_in_bed", Happening{})
 	}
