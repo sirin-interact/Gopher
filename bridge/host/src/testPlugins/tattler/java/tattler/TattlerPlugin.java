@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Location;
@@ -68,7 +69,12 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent",
             "io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent",
             "io.papermc.paper.event.world.StructuresLocateEvent",
-            "org.bukkit.event.block.BellResonateEvent");
+            "org.bukkit.event.block.BellResonateEvent",
+            "org.bukkit.event.block.BrewingStartEvent",
+            "org.bukkit.event.player.PlayerAttemptPickupItemEvent",
+            "org.bukkit.event.player.PlayerGameModeChangeEvent",
+            "org.bukkit.event.player.PlayerPickupArrowEvent",
+            "org.bukkit.event.vehicle.VehicleEntityCollisionEvent");
     /** What every event has. */
     private static final Set<String> USUAL = Set.of("getHandlers", "getHandlerList", "getEventName", "getEntityType", "isCancelled",
             "isAsynchronous", "callEvent");
@@ -106,7 +112,9 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
         }
         String[] change = changes.get(name);
         if (change != null) {
-            change(event, change[0], change[1]);
+            for (int i = 0; i < change.length; i += 2) {
+                change(event, change[i], change[i + 1]);
+            }
             say("Changed " + name + describe(event));
         }
     }
@@ -189,7 +197,8 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
                 refused.remove(arguments[1]);
                 changes.remove(arguments[1]);
             }
-            case "change" -> changes.put(arguments[1], new String[] {arguments[2], arguments[3]});
+            case "change" -> changes.merge(arguments[1], new String[] {arguments[2], arguments[3]},
+                    (old, more) -> Stream.of(old, more).flatMap(Stream::of).toArray(String[]::new));
             case "locate" -> {
                 Location at = getServer().getOnlinePlayers().iterator().next().getLocation();
                 var found = at.getWorld().locateNearestStructure(at, Structure.IGLOO, 7, true);

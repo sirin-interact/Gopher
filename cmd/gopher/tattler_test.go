@@ -15,7 +15,8 @@ import (
 func TestTattler(t *testing.T) {
 	for _, version := range []string{"1.21.11", newest()} {
 		t.Run(version, func(t *testing.T) {
-			x := eavesdrop(t, version, "tattler")
+			seen := &trace{}
+			x := eavesdrop(t, version, "tattler", seen)
 			x.settles()
 			x.order("gamerule minecraft:mob_griefing true")
 			x.order("effect give Alice minecraft:resistance infinite 4 true")
@@ -31,6 +32,10 @@ func TestTattler(t *testing.T) {
 			x.pangs()
 			x.splashes()
 			x.searches()
+			x.modes(version)
+			x.brews(seen)
+			x.riders()
+			x.takes(seen)
 			if version == newest() {
 				x.builds()
 				x.swallows()
