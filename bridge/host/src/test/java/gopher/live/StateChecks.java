@@ -527,6 +527,10 @@ final class StateChecks {
         same(16, ((SculkSensor) block.getState()).getListenerRange());
         sensor.update();
         same(3, ((SculkSensor) block.getState()).getListenerRange());
+        same(3, core.tile(0, 9, 80, -40).get("Paper.ListenerRange"));
+        sensor.setListenerRange(16);
+        sensor.update();
+        holds(!core.tile(0, 9, 80, -40).has("Paper.ListenerRange"), "the usual range is not saved");
         block.setType(Material.SCULK_SHRIEKER);
         ((SculkShrieker) block.getState()).tryShriek(player("Alice"));
         same(Compound.of("by", player("Alice").getEntityId()), core.extras().orders.get("shriek"));
@@ -535,7 +539,8 @@ final class StateChecks {
         catalyst.bloom(block.getRelative(1, 0, 0), 7);
         same(Compound.of("at", new int[] {10, 80, -40}).with("charge", 7), core.extras().orders.get("bloom"));
         catalyst.bloom(Position.fine(-0.5, 63.9, 2), 5);
-        same(Compound.of("at", new int[] {-1, 64, 2}).with("charge", 5), core.extras().orders.get("bloom"));
+        same(Compound.of("at", new int[] {-1, 63, 2}).with("charge", 5), core.extras().orders.get("bloom"));
+        fails(IllegalArgumentException.class, () -> catalyst.bloom(block, 0));
         block.setType(Material.AIR);
     }
 

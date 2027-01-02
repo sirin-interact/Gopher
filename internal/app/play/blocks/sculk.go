@@ -17,8 +17,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// savedEar is how far a plugin lets a sensor hear. Files of the game have no place for it.
-const savedEar = "Gopher.ListenerRange"
+// savedEar is how far a plugin lets a sensor hear. Paper saves it under this name.
+const savedEar = "Paper.ListenerRange"
 
 const (
 	sensorReach     = 8 // blocks
@@ -153,6 +153,7 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 	reach := min(float64(radius), farthestEar)
 	from, to := block.At(geom.Vec3{X: at.X - reach, Z: at.Z - reach}).Chunk(), block.At(geom.Vec3{X: at.X + reach, Z: at.Z + reach}).Chunk()
 	here := block.At(at)
+	low, high := (here.Y-int32(reach))>>4, (here.Y+int32(reach))>>4 // as in the game, whole sections are near enough
 	for z := from.Z; z <= to.Z; z++ {
 		for x := from.X; x <= to.X; x++ {
 			chunk := geom.ChunkPos{X: x, Z: z}
@@ -160,7 +161,7 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 			for _, e := range list {
 				if !l.listens(e) {
 					gone = true
-				} else if gap(e.at, here) <= min(e.reach*e.reach, float64(radius)*float64(radius)) {
+				} else if y := e.at.Y >> 4; y >= low && y <= high && gap(e.at, here) <= e.reach*e.reach {
 					l.listen(e, what, about.Frequency, at, by, on)
 				}
 			}
