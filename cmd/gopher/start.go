@@ -162,15 +162,18 @@ func divideMemory(line cli.Line, plugins bool, logger log.Logger) (mem.Plan, *me
 	logger.Infof("This server may use %s", limit)
 	plan := mem.WithoutPlugins(limit.Bytes)
 	if plugins {
-		// The JVM lets this variable win over its command line.
-		flags := append(slices.Clone(line.JVM), strings.Fields(os.Getenv("_JAVA_OPTIONS"))...)
-		plan = mem.WithPlugins(limit.Bytes, flags, line.KeepHeap)
+		plan = mem.WithPlugins(limit.Bytes, jvmFlags(line), line.KeepHeap)
 	}
 	for _, warning := range plan.Warnings {
 		logger.Warnf("%s", warning)
 	}
 	plan.Apply()
 	return plan, plan.Share(limit.Bytes), nil
+}
+
+// jvmFlags are the options for Java. The JVM lets this variable win over its command line.
+func jvmFlags(line cli.Line) []string {
+	return append(slices.Clone(line.JVM), strings.Fields(os.Getenv("_JAVA_OPTIONS"))...)
 }
 
 func hasPlugins(line cli.Line) (bool, error) {

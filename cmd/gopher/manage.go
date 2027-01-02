@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -99,7 +100,7 @@ func (s *site) listenManager() *managed {
 }
 
 func (s *site) jvmFlag(name string) string {
-	for _, flag := range s.flags {
+	for _, flag := range slices.Backward(jvmFlags(s.line)) { // the last one counts
 		if v, ok := strings.CutPrefix(flag, name); ok {
 			return v
 		}
