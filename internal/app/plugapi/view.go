@@ -287,6 +287,9 @@ func (a *API) topOf(p *entities.Player, w *container.Window) int32 {
 		x.parts = partsOf(w.Slots[:n])
 	}
 	if x.parts != nil {
+		if len(x.parts) == 1 && p.Ender == entities.Inventory(x.parts[0]) {
+			x.kind, x.menu, x.holder = kindEnder, registry.None, idOf(p.Entity) // as for EntityInventory
+		}
 		return a.shelve(x)
 	}
 	x.window, x.key = w, content{w, n}

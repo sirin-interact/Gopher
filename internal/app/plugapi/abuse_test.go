@@ -284,6 +284,26 @@ func TestNothingIsLeftOfAPlayer(t *testing.T) {
 	})
 }
 
+// TestWindowOfAnEnderChest looks into it before any plugin has asked for its inventory.
+func TestWindowOfAnEnderChest(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		w, err := r.screen(c).Chest(container.Station{At: &geom.BlockPos{X: 4, Y: 1, Z: 4}}, r.people[entity.ID(c.id)].body.Ender.(*inventory.Inventory))
+		if err != nil || !r.screen(c).Open(w, text.Plain("")) {
+			t.Fatalf("no window: %v", err)
+		}
+		v, _ := core.ViewInfo(c.id)
+		if info, err := core.InvInfo(v.Top); err != nil || info.Kind != "ENDER_CHEST" || info.Holder != c.id {
+			t.Errorf("plugins see %+v, %v", info, err)
+		}
+		if own, err := core.EntityInventory(c.id, enderChest); own != v.Top || err != nil {
+			t.Errorf("the inventory %d is %d for plugins, %v", v.Top, own, err)
+		}
+	})
+}
+
 func TestGridOfSomebodyElse(t *testing.T) {
 	r := newRig(t)
 	a, b := r.join("Steve"), r.join("Alex")
