@@ -241,6 +241,7 @@ func noWait() tick.Clock {
 
 // lab is a flat test world with everything in reach.
 type lab struct {
+	workless bool // no worker helps with the turns of players
 	*Entities
 	t        testing.TB
 	data     *registry.Data
@@ -368,7 +369,11 @@ func (b *lab) pass(n int) {
 				b.commit(tk, j.level, &j.intents[i])
 			}
 		}
-		b.tickPlayers(tk)
+		if b.workless {
+			b.turnAlone(tk)
+		} else {
+			b.tickPlayers(tk)
+		}
 		b.tickRiders(tk)
 		b.tickEffects(tk)
 		b.tickHandling(tk)

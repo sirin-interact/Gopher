@@ -28,9 +28,24 @@ func (s *Entities) tickPlayers(tk *tick.Tick) {
 	x := turns{s}
 	x.Items(tk)
 	for i, p := range s.turn {
-		if s.quiet[i] = alive(p.Entity) && s.idlesLikeAll(p); s.quiet[i] {
-			quietTurns++
+		if s.left[i] = everything; !alive(p.Entity) {
+			continue
 		}
+		if s.left[i] = s.idlesLikeAll(p); s.left[i] == 0 {
+			quietTurns++
+		} else if s.left[i] != everything {
+			sharedTurns++
+		}
+	}
+	x.Run(tk)
+}
+
+// turnAlone is turnPlayers without the workers.
+func (s *Entities) turnAlone(tk *tick.Tick) {
+	x := turns{s}
+	x.Items(tk)
+	for i := range s.left {
+		s.left[i] = everything
 	}
 	x.Run(tk)
 }
@@ -55,16 +70,20 @@ func (s *Entities) turnShoulders() {
 	x.Run(nil)
 }
 
-var quietTurns int
+var quietTurns, sharedTurns int
 
-func (s *Entities) idlesLikeAll(p *Player) bool {
+// idlesLikeAll is idles. What a worker does alone is compared with tickPlayer, and it must do nothing when it leaves everything.
+func (s *Entities) idlesLikeAll(p *Player) leftovers {
 	e, r, w := p.Entity, s.roomOf(p.Entity), &s.workers[0]
 	w.enter(s, r)
 	player, body, meta := *p, *e, slices.Clone(e.Meta)
 	client, _ := p.Client.(*testClient)
-	quiet := s.idles(w.space, r, p)
+	left := s.idles(w.space, r, p)
+	if left != 0 && left != everything {
+		return left
+	}
 	quietPlayer, quietBody, quietMeta := *p, *e, slices.Clone(e.Meta)
-	if quiet {
+	if left == 0 {
 		*p, *e = player, body
 		copy(e.Meta, meta)
 		heard := 0
@@ -79,7 +98,64 @@ func (s *Entities) idlesLikeAll(p *Player) bool {
 	if !reflect.DeepEqual(quietPlayer, *p) || !reflect.DeepEqual(quietBody, *e) || !reflect.DeepEqual(quietMeta, e.Meta) {
 		panic("a quiet turn does not do the same as every other")
 	}
-	return quiet
+	return left
+}
+
+// TestSharedTurns plays the same once with and once without workers, which must not make a difference to anybody.
+func TestSharedTurns(t *testing.T) {
+	play := func(workless bool) (lines []string) {
+		b := newLab(t, nil)
+		b.workless = workless
+		r := rand.New(rand.NewPCG(5, 5))
+		var clients []*testClient
+		for i := range 6 {
+			p, c := b.join(fmt.Sprint(i), 0.5+float64(i%3), 64, 0.5+float64(i/3))
+			p.Food.Saturation = float32(i)
+			clients = append(clients, c)
+		}
+		for range 10 {
+			b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{X: r.Float64() * 5, Y: 64, Z: r.Float64() * 5}, Summoned)
+		}
+		for range 400 {
+			p := b.players[r.IntN(len(b.players))]
+			switch r.IntN(12) {
+			case 0:
+				b.Hurt(p.Entity, b.Damage(cactus), r.Float32()*4)
+			case 1:
+				p.Food.Exhaustion += r.Float32() * 8
+			case 2:
+				p.Food.Level, p.Food.Saturation = r.Int32N(fullFood+1), r.Float32()*5
+			case 3:
+				b.AddLevels(p, r.Int32N(3)-1)
+			case 4:
+				b.SetHealth(p.Entity, 20)
+			case 5:
+				p.sway.vel = geom.Vec3{X: r.Float64() - 0.5, Z: r.Float64() - 0.5}
+			case 6, 7, 8:
+				b.Walk(p, plus(p.Body.Pos, geom.Vec3{X: r.Float64()*0.4 - 0.2, Z: r.Float64()*0.4 - 0.2}), true)
+			}
+			b.pass(1)
+			line := ""
+			for i, p := range b.players {
+				line += fmt.Sprint(p.Name, p.Age, p.Health, p.Food, p.sway, p.Body, p.XP, p.pace, p.stride, len(clients[i].got), " ")
+			}
+			for _, e := range b.of("cow") {
+				line += fmt.Sprint(e.ID, e.Body, " ")
+			}
+			lines = append(lines, line)
+		}
+		return lines
+	}
+	quietTurns, sharedTurns = 0, 0
+	got, want := play(false), play(true)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tick %d:\n%s\nwithout workers:\n%s", i, got[i], want[i])
+		}
+	}
+	if quietTurns < 1000 || sharedTurns < 100 {
+		t.Errorf("workers did %d turns alone and a part of %d others", quietTurns, sharedTurns)
+	}
 }
 
 func TestNothingHappensToMostPlayers(t *testing.T) {

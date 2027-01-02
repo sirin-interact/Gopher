@@ -14,6 +14,16 @@ type turns struct{ s *Entities }
 
 const playersPerItem = 32
 
+// leftovers are what is left of a turn when a worker has done the rest of it. All of it is left where a worker cannot do anything.
+type leftovers uint8
+
+const (
+	mustEat    leftovers = 1 << iota // digest
+	mustSway                         // sways
+	mustTell                         // news
+	everything leftovers = 0xFF
+)
+
 func (turns) Name() string { return "players" }
 
 func (x turns) Items(t *tick.Tick) int {
@@ -26,7 +36,9 @@ func (x turns) Items(t *tick.Tick) int {
 			r.ents.Ready()
 		}
 	}
-	return s.shareTurns()
+	n := s.shareTurns()
+	s.left = append(s.left[:0], make([]leftovers, len(s.turn))...)
+	return n
 }
 
 // shareTurns begins a system in which the workers first look for the players to whom nothing happens. It returns the number of items.
@@ -44,10 +56,12 @@ func (s *Entities) turnsOf(item int) (from, to int) {
 func (x turns) Ahead(_ *tick.Tick, n, item int) {
 	s, w := x.s, &x.s.workers[n]
 	for i, to := s.turnsOf(item); i < to; i++ {
-		if p := s.turn[i]; alive(p.Entity) {
+		if p := s.turn[i]; !alive(p.Entity) {
+			s.left[i] = everything // somebody may bring it back before its turn
+		} else {
 			r := s.roomOf(p.Entity)
 			w.enter(s, r)
-			s.quiet[i] = s.idles(w.space, r, p)
+			s.left[i] = s.idles(w.space, r, p)
 		}
 	}
 }
@@ -55,42 +69,48 @@ func (x turns) Ahead(_ *tick.Tick, n, item int) {
 func (x turns) Run(*tick.Tick) {
 	s := x.s
 	for i, p := range s.turn {
-		if !s.quiet[i] && alive(p.Entity) {
-			s.tickPlayer(s.roomOf(p.Entity), p)
+		if left := s.left[i]; left != 0 && alive(p.Entity) {
+			s.complete(p, left)
 		}
 	}
 	clear(s.turn)
 }
 
-// idles is tickPlayer for a player to whom nothing happens. It reports false, and has changed nothing, when something may.
-// It runs on the workers, so it touches nothing but the player.
-func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
+// complete does what a worker has left over, in the order of tickPlayer.
+func (s *Entities) complete(p *Player, left leftovers) {
+	if left == everything {
+		s.tickPlayer(s.roomOf(p.Entity), p)
+		return
+	}
+	if left&mustEat != 0 {
+		s.digest(s.roomOf(p.Entity), p)
+	}
+	if left&mustSway != 0 && alive(p.Entity) {
+		s.sways(s.roomOf(p.Entity), p)
+	}
+	s.news(p)
+}
+
+// idles is tickPlayer as far as a worker can do it, for a player to whom next to nothing happens. It returns what is left, and has
+// changed nothing when that is everything. It touches nothing but the player.
+func (s *Entities) idles(sp *entity.Space, r *room, p *Player) (left leftovers) {
 	e, l, k, now := p.Entity, &p.Living, &s.known, p.Age+1
 	if p.Mode == Spectator || l.Dead() || l.Jumping || l.jumpWait > 0 || p.coasting || p.velocityDue || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 || e.Flag(k.living, spinsFlag) ||
 		l.fitted != l.rev || l.Fire > 0 || l.Air != l.MostAir() || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
-		return false
+		return everything
 	}
 	if n, _ := e.Meta[k.arrows].(int32); n > 0 {
-		return false
+		return everything
 	}
 	if !p.dressed || p.worn != (outfit{p.Inventory.Rev(), p.Held}) || l.charms.due(e.Body.Pos) || (now+int32(p.ID))%compassEvery == 0 && s.hasLead(p) ||
 		s.isItem(l.Gear[Head], turtleHelmet) {
-		return false
+		return everything
 	}
 	if slices.ContainsFunc(p.pauses, func(x pause) bool { return x.until <= now }) {
-		return false
+		return everything
 	}
-	food, digested, tired := &p.Food, int32(0), p.Food.Exhaustion > hungerStep
-	if tired && food.Saturation <= 1 || r.feasts && now%peacefulFeed == 0 {
-		return false
-	}
-	if wait, _ := s.digestion(p, r.heals); wait != 0 {
-		if digested = food.timer + 1; digested >= wait {
-			return false
-		}
-	}
-	if !p.levelTold.known || p.levelTold.level != p.XP.Level || p.combat.ends(now) || p.lent || p.lending || p.stale() || !p.informed() {
-		return false
+	if p.combat.ends(now) || p.lent || p.lending {
+		return everything
 	}
 	sneaks := e.Flag(k.flags, flagSneaking)
 	pose := k.standing
@@ -101,21 +121,33 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	}
 	eye := s.eye(e)
 	if e.Body.Pose != pose || sp.Immerse(&e.Body, eye) != (entity.Immersion{}) || s.stifled(sp, &e.Body, eye) {
-		return false
+		return everything
 	}
 	if _, ok := s.presses(r, p); ok {
-		return false
+		return everything
 	}
 	f := s.feel(sp, newWay(e.Body.Size, e.Body.Pos, e.Body.Pos, geom.Vec3{}), l.Fallen)
 	if f.noticed = false; f != (felt{}) || e.Body.OnGround && !sneaks && s.heat(sp, e.Body.Pos) > 0 || s.finds(r, p) || p.Mode != Spectator && s.cramped(r, p.Entity, e.Body.Box(), r.around) || !e.Posed && !s.fits(sp, p, pose) {
-		return false
-	}
-	next, alone := s.swaysAlone(sp, r, p)
-	if !alone {
-		return false
+		return everything
 	}
 
-	e.Age, p.sway = now, next
+	food, digested, tired := &p.Food, int32(0), p.Food.Exhaustion > hungerStep
+	wait, _ := s.digestion(p, r.heals)
+	if wait != 0 {
+		digested = food.timer + 1
+	}
+	if wait != 0 && digested >= wait || tired && food.Saturation <= 1 || r.feasts && now%peacefulFeed == 0 {
+		left |= mustEat
+	}
+	if next, alone := s.swaysAlone(sp, r, p); alone {
+		p.sway = next
+	} else {
+		left |= mustSway
+	}
+	if !p.levelTold.known || p.levelTold.level != p.XP.Level || p.stale() || !p.informed() {
+		left |= mustTell
+	}
+	e.Age = now
 	if p.orbPause > 0 {
 		p.orbPause--
 	}
@@ -132,11 +164,14 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	p.rests()
 	p.swung++
 	p.coastAtRest(k)
-	if food.timer = digested; tired {
-		food.Exhaustion -= hungerStep
-		food.Saturation--
+	if left&mustEat == 0 {
+		food.timer = digested
+		if tired {
+			food.Exhaustion -= hungerStep
+			food.Saturation--
+		}
 	}
-	return true
+	return left
 }
 
 // finds reports whether there is something that a player may pick up.

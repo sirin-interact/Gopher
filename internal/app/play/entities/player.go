@@ -546,6 +546,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 			s.cramp(s.roomOf(e), p)
 		}
 	}
+	s.news(p)
+}
+
+// news ends the turn of a player.
+func (s *Entities) news(p *Player) {
 	if !p.levelTold.known {
 		p.levelTold.known, p.levelTold.level = true, p.XP.Level
 	} else if was := p.levelTold.level; was != p.XP.Level {

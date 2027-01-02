@@ -266,7 +266,8 @@ type Entities struct {
 	kit      *nbt.Compound   // the loot table for what a spawner is about to let out
 	withheld withheld
 	turn     []*Player                   // buffer
-	quiet    []bool                      // by turn, the players that a worker has dealt with
+	quiet    []bool                      // by turn, the players to whom nothing happens
+	left     []leftovers                 // by turn, what workers leave over
 	perched  [len(shoulders)]entity.Slot // what clients know of their shoulders
 	vehicles []*entity.Entity            // in the order in which plugins hear of them
 	near     []*entity.Entity            // buffer
