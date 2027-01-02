@@ -427,10 +427,10 @@ func TestKick(t *testing.T) {
 func TestRespawn(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
-	spares := false
+	spares, hurries := false, false
 	r.host.On(event.KindPlayerDeath, func(e event.Event) {
 		x := e.(*event.PlayerDeath)
-		if x.Cancelled = spares; spares {
+		if x.Cancelled = spares; spares || hurries {
 			if err := r.api.Core().PlayerRespawn(c.id); err != nil {
 				t.Error(err)
 			}
@@ -471,10 +471,16 @@ func TestRespawn(t *testing.T) {
 			}
 		}
 		dies()
-		if err := core.PlayerRespawn(c.id); err != nil {
-			t.Error(err)
+		if err := core.PlayerRespawn(c.id); err != nil || body.Dead() {
+			t.Errorf("a plugin revives a player, which is dead afterwards: %v, %v", body.Dead(), err)
 		}
+		dies()
 		back()
+		hurries = true
+		if dies(); body.Dead() {
+			t.Error("a plugin revives a player during its death in vain")
+		}
+		hurries = false
 		dies()
 		back()
 		spares = true
@@ -484,7 +490,7 @@ func TestRespawn(t *testing.T) {
 		spares = false
 		dies()
 		back()
-		if want := []string{"DEATH", "PLUGIN", "DEATH", "DEATH"}; !slices.Equal(why, want) {
+		if want := []string{"DEATH", "PLUGIN", "DEATH", "PLUGIN", "DEATH", "DEATH"}; !slices.Equal(why, want) {
 			t.Errorf("respawns because of %v, want %v", why, want)
 		}
 	})

@@ -111,7 +111,7 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	if _, ok := e.Logic.(*entities.Player); ok {
 		kind = event.KindPlayerDeath
 		if x := b.peers.find(int32(e.ID)); x != nil {
-			x.raised = false // a plugin may have wanted that for somebody who did not die after all
+			x.raised = false // a plugin may have revived it in another way while the land came
 		}
 	}
 	if !b.bus.Wants(kind) {
@@ -308,20 +308,22 @@ func (b beings) Respawning(p *entities.Player, to *entities.Place, lost bool) {
 	if x := b.peers.find(int32(p.ID)); x != nil && x.raised {
 		why, x.raised = "PLUGIN", false
 	}
-	b.returning(p, to, lost, why)
+	b.returning(p, to, lost, true, why)
 }
 
-// ComesHome is asked where a player who leaves the End gets to. lost says that its bed or anchor is gone. It fails when somebody closes that world.
-func (a *API) ComesHome(p *entities.Player, to *entities.Place, lost bool) bool {
-	beings{API: a}.returning(p, to, lost, entities.ThroughEnd)
+// ComesHome is asked where a player who leaves the End gets to, with or without the credits. lost says that its bed or anchor is gone. It fails when
+// somebody closes that world.
+func (a *API) ComesHome(p *entities.Player, to *entities.Place, lost, credits bool) bool {
+	beings{API: a}.returning(p, to, lost, credits, entities.ThroughEnd)
 	return a.open(to.Level)
 }
 
-func (b beings) returning(p *entities.Player, to *entities.Place, lost bool, why string) {
+// returning also lets plugins know when the player is there, unless it comes without the credits.
+func (b beings) returning(p *entities.Player, to *entities.Place, lost, told bool, why string) {
 	if !b.bus.Wants(event.KindPlayerRespawn) || to.Level == nil {
 		return
 	}
-	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Missing: lost, Reason: why}
+	x := event.PlayerRespawn{P: idOf(p.Entity), At: at(int32(to.Level.Index), to.Pos, to.Rot), Missing: lost, Reason: why, Told: told}
 	if !lost {
 		x.Bed, x.Anchor = b.homeOf(p, to)
 	}

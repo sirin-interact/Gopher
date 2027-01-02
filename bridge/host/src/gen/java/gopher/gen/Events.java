@@ -1237,6 +1237,7 @@ public final class Events {
         private final boolean anchor;
         private final boolean missing;
         private final String reason;
+        private final boolean told;
 
         PlayerRespawn(In in) {
             super(NUMBER, false);
@@ -1246,6 +1247,7 @@ public final class Events {
             this.anchor = in.bool();
             this.missing = in.bool();
             this.reason = in.str();
+            this.told = in.bool();
         }
 
         public int p() {
@@ -1275,6 +1277,10 @@ public final class Events {
 
         public String reason() {
             return this.reason;
+        }
+
+        public boolean told() {
+            return this.told;
         }
 
         @Override

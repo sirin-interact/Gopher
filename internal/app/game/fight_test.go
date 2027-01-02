@@ -826,14 +826,15 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 			t.Error("Alice is home before the credits end")
 		}
 		var home plugapi.Loc
+		r.do(func() { *passages = nil })
 		lives := hear(h, func(x *event.PlayerRespawn) { home, x.At.X = x.At, 20.5 })
 		a.push(in.Respawn{})
 		r.until("the way home", func() bool { return level() == overworld })
 		if len(*lives) != 1 || (*lives)[0].Reason != "END_PORTAL" || (*lives)[0].Missing || home.X < 8 || home.X > 11 || home.Z < 8 || home.Z > 11 {
 			t.Errorf("the plugins hear that Alice comes home to %+v: %+v", home, *lives)
 		}
-		if at := a.at(); at.X != 20.5 || at.Z != home.Z {
-			t.Errorf("Alice comes home to %+v although a plugin sends her elsewhere", at)
+		if at := a.at(); at.X != 20.5 || at.Z != home.Z || len(*passages) != 0 {
+			t.Errorf("Alice comes home to %+v although a plugin sends her elsewhere, through %+v", at, *passages)
 		}
 	})
 }
