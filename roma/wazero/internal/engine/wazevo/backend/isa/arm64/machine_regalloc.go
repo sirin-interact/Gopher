@@ -217,6 +217,9 @@ func (pos *labelPosition) Succs() int { return pos.sb.Succs() }
 // LoopHeader implements regalloc.Block.
 func (pos *labelPosition) LoopHeader() bool { return pos.sb.LoopHeader() }
 
+// Cold implements regalloc.Block.
+func (pos *labelPosition) Cold() bool { return pos.sb.Cold() }
+
 // LoopNestingForestChildren implements regalloc.Block.
 func (pos *labelPosition) LoopNestingForestChildren() int {
 	return len(pos.sb.LoopNestingForestChildren())

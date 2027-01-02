@@ -128,6 +128,8 @@ type (
 		// phiDefInstList is a list of instructions that defines this phi value.
 		// This is used to determine the spill location, and only valid if isPhi=true.
 		*phiDefInstList[I]
+		// reloadedAsNew says that a way to the block of this phi value reloads what it has just defined.
+		reloadedAsNew bool
 	}
 
 	// phiDefInstList is a linked list of instructions that defines a phi value.
@@ -213,6 +215,7 @@ func resetVrState[I Instr, B Block[I], F Function[I, B]](vs *vrState[I, B, F]) {
 	vs.lca = nilBlk
 	vs.isPhi = false
 	vs.phiDefInstList = nil
+	vs.reloadedAsNew = false
 	vs.desiredLoc = desiredLocUnspecified
 }
 
@@ -564,9 +567,7 @@ func (a *Allocator[I, B, F]) alloc(f F) {
 		if wazevoapi.RegAllocLoggingEnabled {
 			fmt.Printf("========== allocating blk%d ========\n", blk.ID())
 		}
-		if blk.Entry() {
-			a.finalizeStartReg(f, blk)
-		}
+		a.finalizeStartReg(f, blk, true)
 		a.allocBlock(f, blk)
 	}
 	// After the allocation, we all know the start and end state of each block. So we can fix the merge states.
@@ -585,7 +586,8 @@ func (a *Allocator[I, B, F]) updateLiveInVRState(liveness *blockState[I, B, F]) 
 	}
 }
 
-func (a *Allocator[I, B, F]) finalizeStartReg(f F, blk B) {
+// finalizeStartReg chooses the state with which a block begins. Unless it is the last moment, it waits for a way that often goes there.
+func (a *Allocator[I, B, F]) finalizeStartReg(f F, blk B, last bool) {
 	bID := blk.ID()
 	s := &a.state
 	currentBlkState := a.getOrAllocateBlockState(bID)
@@ -593,10 +595,21 @@ func (a *Allocator[I, B, F]) finalizeStartReg(f F, blk B) {
 		return
 	}
 
+	preds := blk.Preds()
+	if !last && preds > 1 && !blk.Cold() {
+		warm := false
+		for i := 0; i < preds && !warm; i++ {
+			pred := f.Pred(blk, i)
+			warm = !pred.Cold() && a.getOrAllocateBlockState(pred.ID()).visited
+		}
+		if !warm {
+			return
+		}
+	}
+
 	s.currentBlockID = bID
 	a.updateLiveInVRState(currentBlkState)
 
-	preds := blk.Preds()
 	var predState *blockState[I, B, F]
 	switch preds {
 	case 0: // This is the entry block.
@@ -605,13 +618,14 @@ func (a *Allocator[I, B, F]) finalizeStartReg(f F, blk B) {
 		predState = a.getOrAllocateBlockState(predID)
 		currentBlkState.startFromPredIndex = 0
 	default:
-		// TODO: there should be some better heuristic to choose the predecessor.
 		for i := 0; i < preds; i++ {
-			predID := f.Pred(blk, i).ID()
-			if _predState := a.getOrAllocateBlockState(predID); _predState.visited {
+			pred := f.Pred(blk, i)
+			if _predState := a.getOrAllocateBlockState(pred.ID()); _predState.visited && (predState == nil || !pred.Cold()) {
 				predState = _predState
 				currentBlkState.startFromPredIndex = i
-				break
+				if !pred.Cold() {
+					break
+				}
 			}
 		}
 	}
@@ -921,7 +935,7 @@ func (a *Allocator[I, B, F]) allocBlock(f F, blk B) {
 			continue
 		}
 		// If the successor is not visited yet, finalize the start state.
-		a.finalizeStartReg(f, succ)
+		a.finalizeStartReg(f, succ, false)
 	}
 }
 
@@ -1057,6 +1071,9 @@ func (a *Allocator[I, B, F]) reconcileEdge(f F,
 			s.releaseRealReg(r)
 
 			desiredState.recordReload(f, pred)
+			if desiredState.isPhi && desiredState.defBlk.ID() == a.state.currentBlockID {
+				desiredState.reloadedAsNew = true
+			}
 			f.ReloadRegisterBefore(desiredVReg.SetRealReg(r), pred.LastInstrForInsertion())
 			s.useRealReg(r, desiredState)
 			return
@@ -1102,6 +1119,9 @@ func (a *Allocator[I, B, F]) reconcileEdge(f F,
 			// Case 4: Both currentVReg and desiredVReg are not valid.
 			// We simply need to reload the desired value into the register.
 			desiredState.recordReload(f, pred)
+			if desiredState.isPhi && desiredState.defBlk.ID() == a.state.currentBlockID {
+				desiredState.reloadedAsNew = true
+			}
 			f.ReloadRegisterBefore(desiredVReg.SetRealReg(r), pred.LastInstrForInsertion())
 		}
 		s.useRealReg(r, desiredState)
@@ -1125,6 +1145,16 @@ func (a *Allocator[I, B, F]) scheduleSpill(f F, vs *vrState[I, B, F]) {
 	v := vs.v
 	// If the value is the phi value, we need to insert a spill after each phi definition.
 	if vs.isPhi {
+		var nilBlk B
+		for pos := vs.lca; !vs.reloadedAsNew && pos != nilBlk && pos != vs.defBlk && !pos.Entry(); pos = f.Idom(pos) { // as below
+			st := a.getOrAllocateBlockState(pos.ID())
+			for r := RealReg(0); r < 64; r++ {
+				if x := st.startRegs.get(r); x != nil && x.v == v {
+					f.StoreRegisterAfter(v.SetRealReg(r), pos.FirstInstr())
+					return
+				}
+			}
+		}
 		for defInstr := vs.phiDefInstList; defInstr != nil; defInstr = defInstr.next {
 			f.StoreRegisterAfter(defInstr.v, defInstr.instr)
 		}

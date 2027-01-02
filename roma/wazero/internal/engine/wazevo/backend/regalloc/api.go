@@ -90,6 +90,8 @@ type (
 		Succs() int
 		// LoopHeader returns true if this block is a loop header.
 		LoopHeader() bool
+		// Cold returns true if this block seldom runs.
+		Cold() bool
 		// LoopNestingForestChildren returns the number of children of this block in the loop nesting forest.
 		LoopNestingForestChildren() int
 	}

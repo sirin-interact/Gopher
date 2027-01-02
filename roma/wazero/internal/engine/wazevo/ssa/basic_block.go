@@ -67,6 +67,9 @@ type BasicBlock interface {
 	// LoopHeader returns true if this block is a loop header.
 	LoopHeader() bool
 
+	// Cold returns true if this block seldom runs.
+	Cold() bool
+
 	// LoopNestingForestChildren returns the children of this block in the loop nesting forest.
 	LoopNestingForestChildren() []BasicBlock
 }
@@ -378,6 +381,9 @@ func (bb *basicBlock) String() string {
 func (bb *basicBlock) LoopNestingForestChildren() []BasicBlock {
 	return bb.loopNestingForestChildren.View()
 }
+
+// LoopHeader implements BasicBlock.LoopHeader.
+func (bb *basicBlock) Cold() bool { return bb.cold }
 
 // LoopHeader implements BasicBlock.LoopHeader.
 func (bb *basicBlock) LoopHeader() bool {
