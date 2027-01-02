@@ -36,7 +36,7 @@ func newWilderness(t *testing.T, version string, seed uint64) *wilderness {
 		}
 		return uint16(s)
 	}
-	grass, stone, brick, water, lava, rack := block("grass_block"), block("stone"), block("nether_bricks"), block("water"), block("lava"), block("netherrack")
+	grass, stone, brick, water, lava, rack, clay := block("grass_block"), block("stone"), block("nether_bricks"), block("water"), block("lava"), block("netherrack"), block("clay")
 	var lives []uint16
 	for _, name := range []string{"plains", "ocean", "swamp", "mushroom_fields", "deep_dark", "lush_caves", "nether_wastes", "soul_sand_valley", "warped_forest", "the_void", "the_end", "desert", "warm_ocean", "river"} {
 		lives = append(lives, uint16(w.data.ID(biomes, key.MC(name))))
@@ -62,7 +62,7 @@ func newWilderness(t *testing.T, version string, seed uint64) *wilderness {
 				s = grass
 			case kind == 1 && y < 29:
 				if s = water; y < 2 {
-					s = stone
+					s = clay
 				}
 			case kind == 2 && y%5 == 0:
 				s = []uint16{stone, rack, brick}[uint32(p.X+p.Z)%3]
@@ -109,7 +109,7 @@ func newWilderness(t *testing.T, version string, seed uint64) *wilderness {
 				Put("starts", nbt.NewCompound().Put(name, nbt.NewCompound().Put("id", name).Put("Children", children))))
 		}
 		c.BuildHeights()
-		if kind == 2 {
+		if kind == 2 || kind == 1 && w.IntN(2) == 0 {
 			dark = append(dark, p)
 		}
 		if err := land.Add(c); err != nil {
@@ -142,6 +142,7 @@ func (w *wilderness) appoint() {
 	r, set := w.rooms[0], Usual()
 	set.Shared, set.Unseen = w.IntN(3) == 0, w.IntN(2) == 0
 	set.SpawnReach = []int32{8, 8, 8, 5, 2}[w.IntN(5)]
+	set.WaterLow = []int32{-64, seaBottom}[w.IntN(2)]
 	for h := range set.Dozes {
 		if set.Dozes[h] = (Doze{}); w.IntN(2) == 0 {
 			set.Dozes[h] = Doze{Beyond: int32(uint32(math.MaxInt32) >> w.IntN(31)), Every: 100, For: 20, Most: 4}
@@ -386,7 +387,7 @@ func (w *wilderness) gathers(k tick.RegionKey) {
 func TestSpawningAsksAllWhoMatter(t *testing.T) {
 	for n, version := range versions {
 		t.Run(version, func(t *testing.T) {
-			came, kinds := 0, map[registry.State]bool{}
+			came, kinds, groups := 0, map[registry.State]bool{}, map[uint8]int{}
 			for seed := uint64(n); seed < 15; seed += uint64(len(versions)) {
 				w := newWilderness(t, version, seed)
 				for now := range uint64(60) {
@@ -397,13 +398,14 @@ func TestSpawningAsksAllWhoMatter(t *testing.T) {
 						w.gathers(tick.RegionKey{X: k.X + int32(now&1), Z: k.Z + int32(now>>1&1)})
 						for _, in := range got {
 							kinds[in.State] = true
+							groups[w.data.Entities[in.State].Category]++
 						}
 						came += len(got)
 					})
 				}
 			}
-			if t.Logf("%d beings of %d kinds wanted to appear", came, len(kinds)); came < 2000 || len(kinds) < 20 {
-				t.Errorf("only %d beings of %d kinds wanted to appear", came, len(kinds))
+			if t.Logf("%d beings of %d kinds wanted to appear, by category %v", came, len(kinds), groups); came < 2000 || len(kinds) < 20 || len(groups) < 7 {
+				t.Errorf("only %d beings of %d kinds in %d categories wanted to appear", came, len(kinds), len(groups))
 			}
 		})
 	}

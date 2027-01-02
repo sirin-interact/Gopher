@@ -95,6 +95,19 @@ func TestFortressHasItsOwnMonsters(t *testing.T) {
 	}
 }
 
+// TestFortressInBarrenLand has a fortress where the biomes around know no monsters.
+func TestFortressInBarrenLand(t *testing.T) {
+	b := newWild(t, `{"spawners": {"monster": []}}`, &testSky{darkness: night})
+	b.haunts = map[string]*haunt{fortress: {habitat: b.habitatOf(map[string][]spawnEntry{"monster": {{Type: "minecraft:spider", Weight: 1, MinCount: 4, MaxCount: 4}}}), parts: 1}}
+	b.place(-192, 60, -192, 191, 63, 191, "stone")
+	b.light(64)
+	b.builds(fortress, []int32{-60, 60, -60, 60, 70, -30})
+	b.join("Anna", 0.5, 64, 0.5)
+	if b.appearFor(1600); len(b.of("spider")) == 0 {
+		t.Error("nobody lives there")
+	}
+}
+
 // TestStructuresCountFarFromTheirStart: who is at the far end of a fortress may never come near to the chunk in which it begins.
 func TestStructuresCountFarFromTheirStart(t *testing.T) {
 	b := newWild(t, `{"spawners": {"monster": [{"type": "minecraft:zombie", "weight": 1, "minCount": 4, "maxCount": 4}]}}`, &testSky{darkness: night})
