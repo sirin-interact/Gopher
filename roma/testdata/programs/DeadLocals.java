@@ -33,8 +33,6 @@ public class DeadLocals {
         } catch (ArrayIndexOutOfBoundsException e) {
             System.out.println("caught: " + e.getMessage() + " " + (lost == null) + " " + count(kept, 3)); // the handler reads it
         }
-        byte[][] next = make(4);
-        System.out.println("next: " + count(next, 4));
     }
 
     public static void main(String[] args) {

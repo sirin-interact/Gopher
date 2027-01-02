@@ -21,7 +21,6 @@ type collector struct {
 	wake    func()
 	running sync.WaitGroup
 
-	dead dead
 	skip []uint32 // slots of the stack that is being looked at
 
 	pending []Ref // references for the library, guarded by mu
@@ -116,13 +115,12 @@ func (vm *VM) cycle(soft bool) {
 	still := time.Since(begin)
 	vm.Threads(func(t *Thread) { h.Flush(t.Cache) })
 	h.StartMark(soft)
-	vm.Threads(func(t *Thread) { vm.stackRoots(t, soft || vm.Options.Stress) })
+	vm.Threads(func(t *Thread) { vm.stackRoots(t, soft) })
 	vm.linking.Lock()
 	roots, statics := vm.roots, vm.staticRefs
 	vm.linking.Unlock()
 	vm.StartWorld()
 	c.First = time.Since(begin)
-	c.dead.learn()
 
 	// What is overwritten from now on is recorded, so these may be read while the program runs.
 	h.Roots(roots)
@@ -168,9 +166,9 @@ func (vm *VM) cycle(soft bool) {
 	}
 }
 
-// stackRoots marks what a thread holds. Slots of its stack may be anything, so only what is surely an object counts. now says that it is worth
-// some time to find out which locals are dead.
-func (vm *VM) stackRoots(t *Thread, now bool) {
+// stackRoots marks what a thread holds. Slots of its stack may be anything, so only what is surely an object counts. last says that
+// there is no memory left, so that dead locals do not count.
+func (vm *VM) stackRoots(t *Thread, last bool) {
 	h, c := vm.Heap, &vm.collecting
 	h.Root(t.Object)
 	h.Root(*t.exc)
@@ -190,8 +188,10 @@ func (vm *VM) stackRoots(t *Thread, now bool) {
 	dead := c.skip[:0]
 	for i := range t.frames {
 		f := &t.frames[i]
-		for l := c.dead.at(f, now); l != 0; l &= l - 1 {
-			dead = append(dead, f.Locals+uint32(bits.TrailingZeros64(l))*8)
+		if last {
+			for l := f.dead(); l != 0; l &= l - 1 {
+				dead = append(dead, f.Locals+uint32(bits.TrailingZeros64(l))*8)
+			}
 		}
 		if f.Left != 0 {
 			for a := f.Left; a < f.Locals; a += 8 {

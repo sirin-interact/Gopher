@@ -6,56 +6,16 @@ import (
 	op "github.com/sirin-interact/gopher/roma/opcode"
 )
 
-// What a method has in a local that it will never read again is garbage. Methods that run as long as the program, like the loop of a server,
-// would otherwise keep whatever they had last. Compiled code only tells the collector about what it needs, so this is for the interpreter.
+// What a method has in a local that it will never read again is garbage. A real JVM keeps it nevertheless while the method is interpreted, and
+// there are programs that hold something only in this way. So do we, until there is no memory left otherwise. Compiled code tells the collector
+// what it still needs, here and there.
 
-// deadKey is a place where a frame stands.
-type deadKey struct {
-	code *Code
-	pc   int32
-}
-
-const deadMost = 1 << 14 // places whose answers are kept
-
-// dead is used by the goroutine of the collector alone.
-type dead struct {
-	known  map[deadKey]uint64 // a bit for each local that is not read any more
-	wanted map[deadKey]*Method
-}
-
-// at returns the dead locals of a frame. While the world stands still there is no time to find out, so the answer comes with the next
-// collection, unless now is set.
-func (d *dead) at(f *Frame, now bool) uint64 {
+// dead returns the locals of a frame of the interpreter that are not read any more, a bit for each.
+func (f *Frame) dead() uint64 {
 	if f.M == nil || f.Code == nil || f.M.Locals == 0 || f.M.Locals > 64 {
 		return 0
 	}
-	k := deadKey{f.Code, f.PC}
-	v, ok := d.known[k]
-	if !ok && now {
-		v = deadLocals(f.M, f.Code, f.PC)
-		d.keep(k, v)
-	} else if !ok {
-		if d.wanted == nil {
-			d.wanted = map[deadKey]*Method{}
-		}
-		d.wanted[k] = f.M
-	}
-	return v
-}
-
-func (d *dead) keep(k deadKey, v uint64) {
-	if d.known == nil || len(d.known) >= deadMost {
-		d.known = map[deadKey]uint64{}
-	}
-	d.known[k] = v
-}
-
-// learn finds the answers that were missing.
-func (d *dead) learn() {
-	for k, m := range d.wanted {
-		d.keep(k, deadLocals(m, k.code, k.pc))
-	}
-	clear(d.wanted)
+	return deadLocals(f.M, f.Code, f.PC)
 }
 
 // deadLocals finds the locals that nothing reads before it is written, from a word on where a frame stands. Whether that instruction runs
