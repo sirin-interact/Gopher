@@ -368,3 +368,19 @@ func TestPackEverything(t *testing.T) {
 		x.sound(x.p)
 	})
 }
+
+// Nothing of the game itself makes a player wait for the tick goroutine whenever its place is looked at.
+func TestPackPlacesAreIdle(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, nil)
+		g := s.tree.steady.place
+		if g == nil || len(g.any) < 50 {
+			t.Fatal("hardly any places")
+		}
+		for _, at := range g.any {
+			if c := s.tree.criteria[at]; !c.test.looks {
+				t.Errorf("%s of %s", c.name, c.of.Name)
+			}
+		}
+	})
+}

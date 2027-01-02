@@ -184,14 +184,25 @@ func (m *mainline) drain() error {
 	}
 }
 
+// mood is what every message tells of the core.
+func (m *mainline) mood() uint8 {
+	if g := m.s.game.Load(); g != nil {
+		if core, ok := g.Core.(interface{ Unsettled() bool }); ok && core.Unsettled() {
+			return ring.Unsettled
+		}
+	}
+	return 0
+}
+
 // put adds a message to the outgoing ring without publishing it.
 func (m *mainline) put(h ring.Header, body []byte) error {
+	mood := m.mood()
 	for {
 		part := body[:min(len(body), ring.Fragment)]
 		body = body[len(part):]
-		h.Flags = 0
+		h.Flags = mood
 		if len(body) > 0 {
-			h.Flags = ring.More
+			h.Flags |= ring.More
 		}
 		for {
 			dst, ok, err := m.out.Reserve(h, len(part))

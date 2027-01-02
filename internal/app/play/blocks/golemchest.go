@@ -30,7 +30,7 @@ func (b *Blocks) OpenChest(l *tick.Level, at geom.BlockPos, by *entity.Entity, o
 		return false
 	}
 	if d.user == nil {
-		lvl.look(first, 1)
+		lvl.look(first, 1, false)
 	}
 	d.user = by
 	lvl.schedule(first, lvl.get(first), userCheck)
@@ -47,7 +47,7 @@ func (b *Blocks) ChestTaken(l *tick.Level, at geom.BlockPos, by *entity.Entity) 
 
 func (l *level) leaveChest(p pos, d *Storage) {
 	d.user = nil
-	l.look(p, -1)
+	l.look(p, -1, false)
 }
 
 // tickChest shuts a chest whose user is gone.

@@ -161,6 +161,10 @@ func (y yard) React(l *tick.Level, c *world.Column, section int, cells *world.Ce
 	y.blocks.React(l, c, section, cells, olds, settle, neighbours)
 }
 
+func (y yard) Notices() []byte { return y.blocks.Notices() }
+
+func (y yard) Unsettled() bool { return y.blocks.Unsettled() }
+
 func (y yard) Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State {
 	return y.blocks.Fit(l, at, s)
 }
@@ -239,6 +243,13 @@ func (w works) BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack, suit
 
 func (w works) Lid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	return w.blocks.HoldLid(l, at, open)
+}
+func (w works) Look(l *tick.Level, at geom.BlockPos, begins bool) {
+	if begins {
+		w.blocks.Opened(l, at)
+	} else {
+		w.blocks.Closed(l, at)
+	}
 }
 func (w works) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (any, bool) {
 	return w.blocks.Order(l, at, what, v)

@@ -31,6 +31,7 @@ func (b beings) Wants() (f entities.Frequent) {
 		{event.KindLands, entities.Landings},
 		{event.KindEffectWorks, entities.Pangs},
 		{event.KindEntityTarget, entities.Lures},
+		{event.KindPlayerLures, entities.Arrivals},
 	} {
 		if b.bus.Wants(x.kind) {
 			f |= x.bit
@@ -60,6 +61,9 @@ func (a *API) entering(e *entity.Entity, l *tick.Level) {
 }
 
 func (b beings) Going(e *entity.Entity, l *tick.Level, why entities.Exit) {
+	if e.Seen && why != "" {
+		b.farewells.note(int32(e.ID), why)
+	}
 	if !b.bus.Wants(event.KindEntityLeaves) || b.joining(e) {
 		return
 	}

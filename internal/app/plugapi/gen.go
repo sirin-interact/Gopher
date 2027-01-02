@@ -1685,6 +1685,7 @@ type Core interface {
 	ServerRuleDefault(name string) (string, error)                                                                               // op 901, sync
 	ServerWords() ([]string, error)                                                                                              // op 910, free
 	ServerSizes() ([]float64, error)                                                                                             // op 950, free
+	ServerNotices() ([]byte, error)                                                                                              // op 951, free
 	EntityFight(id int32) (Fight, error)                                                                                         // op 960, main
 	EntitySetFight(id int32, pains []Pain) error                                                                                 // op 961, main
 }
@@ -2172,5 +2173,6 @@ func (Unsupported) ServerUsage() (ret Usage, err error)              { return re
 func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }
 func (Unsupported) ServerWords() (ret []string, err error)           { return ret, ErrUnsupported }
 func (Unsupported) ServerSizes() (ret []float64, err error)          { return ret, ErrUnsupported }
+func (Unsupported) ServerNotices() (ret []byte, err error)           { return ret, ErrUnsupported }
 func (Unsupported) EntityFight(int32) (ret Fight, err error)         { return ret, ErrUnsupported }
 func (Unsupported) EntitySetFight(int32, []Pain) error               { return ErrUnsupported }

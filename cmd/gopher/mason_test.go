@@ -98,6 +98,15 @@ func testMason(t *testing.T, version string) {
 	x.command("mason place test:nothing 0 0 0")
 	x.hears("[Mason] no test:nothing")
 
+	// What a plugin changes is there at once, and with physics it is the same whether somebody listens or not.
+	x.command("mason mix " + at(-16, 16, -24))
+	x.hears("[Mason] mixed, 0 lost, 0 unlike")
+	x.command("mason await " + at(4, 2, 8))
+	x.order("setblock %s minecraft:redstone_wire", at(8, 0, 8))
+	x.order("setblock %s minecraft:redstone_block", at(9, 0, 8))
+	test(at(4, 2, 8), "stone", "a current lets the plugin build")
+	test(at(3, 2, 8), "oak_fence[east=true]", "and its fence holds on to the stone")
+
 	// A file of 1.20 has a name that nobody knows any more.
 	cell := func(x int32) *nbt.Compound {
 		return nbt.NewCompound().Put("pos", nbt.NewList(nbt.Int, x, int32(0), int32(0))).Put("state", x)

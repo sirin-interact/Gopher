@@ -102,6 +102,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if v := o.api.visitors.about(id, name); v != nil {
 		return v, nil
 	}
+	if name == "exit" { // also of who is gone
+		return o.api.exitOf(id), nil
+	}
 	e, err := o.api.entity(id)
 	if err != nil {
 		return nil, err

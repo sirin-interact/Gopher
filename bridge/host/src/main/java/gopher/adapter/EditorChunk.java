@@ -135,7 +135,7 @@ public class EditorChunk {
     /** What was there before an edit, or null when this is the chunk itself. */
     private Before before;
 
-    private record Copy(int revision, char[] numbers) {}
+    private record Copy(long revision, char[] numbers) {}
 
     private record Before(char[][] blocks, Map<Object, Object> tiles, Map<UUID, Object> entities) {}
 
@@ -178,9 +178,9 @@ public class EditorChunk {
         if (next != null) {
             return next;
         }
-        int revision = Live.region().sectionRevision(world.id(), chunkX, lowest + index, chunkZ);
         Copy known = copies.get(index);
-        if (known == null || known.revision != revision) {
+        if (known == null || known.revision != Sections.revision(world.id(), chunkX, lowest + index, chunkZ)) {
+            long revision = Sections.revisionForCopy(world.id(), chunkX, lowest + index, chunkZ);
             known = new Copy(revision, numbers(Sections.states(world.id(), chunkX, lowest + index, chunkZ)));
             copies.set(index, known);
         }

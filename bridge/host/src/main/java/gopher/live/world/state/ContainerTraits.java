@@ -290,9 +290,13 @@ public final class ContainerTraits {
 
         private Lid() {}
 
+        /** Whether a plugin holds it open. Those who look into it do not count, as on Paper. */
         public static boolean isOpen(HostBlockState self) {
-            return self.hasPlace() && HELD.contains(self.getBlock())
-                    || self instanceof InventoryHolder holder && !holder.getInventory().getViewers().isEmpty();
+            if (!self.hasPlace() || !Live.onServerThread()) {
+                return self.hasPlace() && HELD.contains(self.getBlock());
+            }
+            return self.getWorld().isChunkLoaded(self.getX() >> 4, self.getZ() >> 4)
+                    && RareStates.order(self.getBlock(), "open", Compound.EMPTY) instanceof Number open && open.intValue() != 0;
         }
 
         public static void open(HostBlockState self) {

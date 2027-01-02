@@ -741,9 +741,7 @@ func TestNearFindsWhatInBoxFinds(t *testing.T) {
 	prepared := 0
 	for round := range 2000 {
 		if round%5 == 0 {
-			for _, e := range all {
-				x.Ready(e.ID)
-			}
+			x.Ready()
 		}
 		for range r.IntN(3) {
 			i := r.IntN(len(all))

@@ -41,8 +41,8 @@ type Env struct {
 	About func(*entity.Entity) loot.Entity
 	// Effect returns an effect of a player that has not run out.
 	Effect func(p *entities.Player, id registry.ID) (Effect, bool)
-	// Ailing reports whether a player has any effects. Without it all of them are looked for in every tick.
-	Ailing func(p *entities.Player) bool
+	// Ailing returns how many effects a player has. Without it all of them are looked for in every tick.
+	Ailing func(p *entities.Player) int
 	// Run runs a function for a player.
 	Run func(p *entities.Player, function key.Key)
 	// Weather reports whether it rains and thunders in a level. Without it the sky is always clear.
