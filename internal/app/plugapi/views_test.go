@@ -23,7 +23,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone"}, name) { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone", "stance"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -247,6 +247,41 @@ func TestShouldersAndBeds(t *testing.T) {
 		if v, err := core.EntityOrder(c.id, "lie", nbt.NewCompound().Put("pos", []int32{far.X, far.Y, far.Z})); err != nil || v != truth(true) {
 			t.Errorf("a bed in land that is not loaded yet: %v, %v", v, err)
 		}
+	})
+}
+
+// TestPosesAreFixed gives a player and a cow poses that they keep.
+func TestPosesAreFixed(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		for _, id := range []int32{c.id, cow} {
+			is := func(what string, pose int32, fixed bool) {
+				t.Helper()
+				want := nbt.NewCompound().Put("pose", pose).PutBool("fixed", fixed)
+				if v, err := core.EntityMeta(id, "stance"); err != nil || !nbt.Equal(v, want) {
+					t.Errorf("%s: %v, %v", what, v, err)
+				}
+			}
+			set := func(v *nbt.Compound) {
+				if err := core.EntitySetMeta(id, "stance", v); err != nil {
+					t.Error(err)
+				}
+			}
+			is("at first", 0, false)
+			set(nbt.NewCompound().Put("pose", int32(r.api.known.sleeping)).PutBool("fixed", true))
+			is("fixed", int32(r.api.known.sleeping), true)
+			if e, err := r.api.entity(id); err != nil || r.api.flagsOf(e)&(1<<FlagSleeping) != 0 != (id == cow) {
+				t.Errorf("the cow does not sleep, or the player does: %v", err)
+			}
+			set(nbt.NewCompound())
+		}
+		if v, _ := core.EntityMeta(c.id, "stance"); !nbt.Equal(v, nbt.NewCompound().Put("pose", int32(0)).PutBool("fixed", false)) {
+			t.Errorf("a player does not stand up: %v", v)
+		}
+		r.wantErr("no such pose", core.EntitySetMeta(cow, "stance", nbt.NewCompound().Put("pose", int32(-1))), ErrArgument)
 	})
 }
 

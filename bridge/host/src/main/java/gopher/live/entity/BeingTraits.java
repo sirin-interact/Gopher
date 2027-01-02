@@ -37,6 +37,7 @@ public final class BeingTraits {
     private BeingTraits() {}
 
     public static final class OfAll {
+        private static final String STANCE = "stance";
         private static final String LOCKED = "Paper.FreezeLock";
         private static final String FRICTION = "friction";
         private static final int FROM_FEET = 0;
@@ -112,15 +113,20 @@ public final class BeingTraits {
             return self.field("pushed") instanceof String how ? PistonMoveReaction.valueOf(how) : PistonMoveReaction.MOVE;
         }
 
-        /** The game works out the pose of players itself. */
         public static void setPose(HostEntity self, Pose pose, boolean fixed) {
-            if (!(self instanceof Player)) {
+            if (self instanceof LivingEntity) {
+                self.field(STANCE, Compound.of("pose", pose.ordinal()).with("fixed", Nbt.flag(fixed)));
+            } else {
                 self.field("DATA_POSE", pose.ordinal());
             }
         }
 
         public static boolean hasFixedPose(HostEntity self) {
-            return !(self instanceof Player) && self.getPose() != Pose.STANDING;
+            return self.field(STANCE) instanceof Compound stance && stance.flag("fixed", false);
+        }
+
+        public static void unsetFixedPose(HostEntity self) {
+            self.field(STANCE, Compound.EMPTY);
         }
 
         public static boolean isFreezeTickingLocked(HostEntity self) {

@@ -59,7 +59,11 @@ func (a *API) flagsOf(e *entity.Entity) uint32 {
 		put(FlagInvulnerable, a.extra(e, savedInvulnerable))
 	}
 	if k.living {
-		put(FlagSleeping, e.Body.Pose == a.known.sleeping && a.known.sleeping != 0)
+		asleep := e.Body.Pose == a.known.sleeping && a.known.sleeping != 0
+		if p, ok := e.Logic.(*entities.Player); ok { // whatever pose a plugin gives it
+			_, asleep = p.Asleep()
+		}
+		put(FlagSleeping, asleep)
 		put(FlagUsesItem, e.Flag(k.hand, bitUsesItem))
 		put(FlagCollides, l == nil || !l.Aloof)
 		put(FlagBaby, meta[bool](e, k.baby))
