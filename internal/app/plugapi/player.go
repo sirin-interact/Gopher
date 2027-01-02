@@ -5,7 +5,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -308,14 +307,19 @@ func (o ops) PlayerSetStat(id int32, kind, name string, value int32) error {
 	return nil
 }
 
-// PlayerRespawn does nothing for somebody who is alive.
+// PlayerRespawn does nothing for somebody who is alive. Who is just dying comes back right after that.
 func (o ops) PlayerRespawn(id int32) error {
-	p, s, err := o.api.player(id)
-	if err != nil {
+	p, _, err := o.api.player(id)
+	if err != nil || !p.Dead() {
 		return err
 	}
-	if p.Dead() && s.Push(in.Respawn{}) != nil {
-		return ErrGone // it is about to leave
-	}
+	p.Settled(func() {
+		x := o.api.peers.find(id)
+		if x == nil || !p.Dead() {
+			return
+		}
+		x.raised = true
+		o.api.game.Revive(p)
+	})
 	return nil
 }

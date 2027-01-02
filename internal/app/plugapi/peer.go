@@ -27,6 +27,7 @@ type peer struct {
 	core   map[string]bool // commands in its tree that are not from plugins
 
 	leavesItems bool // where they are, because a plugin wants it so
+	raised      bool // from the dead, by a plugin and not by a click
 	leavesWorld bool // for good, so that it is in none any more, although it is still online
 
 	opening  *container.Window // plugins are being asked about it

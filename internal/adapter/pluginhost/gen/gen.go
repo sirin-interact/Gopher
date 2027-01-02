@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x1a8ed6cc068761ff
+const Schema uint64 = 0x693a9bfddd391052
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -6140,6 +6140,7 @@ func eventPlayerRespawn(res *msg.Writer, ev event.Event) bool {
 	res.Bool(e.Anchor)
 	res.Bool(e.Missing)
 	res.Str(e.Reason)
+	res.Bool(e.Told)
 	return true
 }
 
