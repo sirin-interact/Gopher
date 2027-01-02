@@ -1,0 +1,50 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// TestSurveyor lets a plugin ask blocks for what only they know.
+func TestSurveyor(t *testing.T) { eachVersion(t, testSurveyor) }
+
+func testSurveyor(t *testing.T, k *kit) {
+	if hostProgram() == "" {
+		t.Skip("the plugin host is not built")
+	}
+	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "surveyor.jar")
+	if _, err := os.Stat(jar); err != nil {
+		t.Skip("the plugin that looks into blocks is not built")
+	}
+	own := *k
+	own.args = hostOptions
+	k = &own
+	r := k.start(t, k.pluginFolder(t, "difficulty=easy\nspawn-protection=0\ngamemode=creative\n", jar))
+	alice := r.join(client.Options{Name: "Alice"})
+	r.command("op Alice")
+	r.command("gamerule spawn_mobs false")
+	r.command("minecraft:tp Alice 8 -60 8")
+	alice.until("the ground", func() bool { return alice.feet() == geom.BlockPos{X: 8, Y: -60, Z: 8} })
+	surveys := func(part string, x, y, z int32, want ...string) {
+		t.Helper()
+		alice.runs(fmt.Sprintf("survey %s %d %d %d", part, x, y, z))
+		for _, line := range want {
+			r.says("CHECK " + line + " done")
+		}
+	}
+
+	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "another command=say hi 0", "command minecart= 0 fine 3", "no output= 0 say hi Ann")
+	r.command("data get block 10 -60 8 SuccessCount")
+	r.says("has the following block data: 7")
+	r.command("data get block 10 -60 8 LastOutput")
+	r.says(`has the following block data: "well"`)
+
+	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE EAST back pushed STICKY_PISTON EAST back head")
+	r.command("stop")
+	r.wantEnd(exitOK)
+}

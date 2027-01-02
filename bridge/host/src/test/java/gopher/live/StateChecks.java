@@ -17,6 +17,7 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
+import io.papermc.paper.block.MovingPiston;
 import io.papermc.paper.block.TileStateInventoryHolder;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.block.fluid.type.FallingFluidData;
@@ -38,8 +39,10 @@ import org.bukkit.block.Banner;
 import org.bukkit.block.Barrel;
 import org.bukkit.block.Bell;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.CommandBlock;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.EnderChest;
 import org.bukkit.block.Furnace;
@@ -53,6 +56,7 @@ import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Cat;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
@@ -545,6 +549,52 @@ final class StateChecks {
         core.extras().answers.putAll(Map.of("swings", 12L, "hums", 6L));
         same(List.of(true, 12, true, 6), List.of(bell.isShaking(), bell.getShakingTicks(), bell.isResonating(), bell.getResonatingTicks()));
         core.extras().answers.clear();
+        block.setType(Material.AIR);
+    }
+
+    /** Measured on Paper: the face is that of the piston, also when it pulls. What moves is saved in different forms. */
+    public static void movingBlocksAreNamed() {
+        needsPack();
+        Compound stairs = Compound.of("Properties", Compound.of("facing", "west")).with("Name", "minecraft:oak_stairs");
+        for (Object saved : List.of("minecraft:stone", stairs, Compound.of("id", "minecraft:oak_stairs").with("properties", stairs.get("Properties")))) {
+            MovingPiston out = moving(Compound.of("blockState", saved).with("facing", (byte) 5).with("extending", (byte) 1));
+            same(saved instanceof String ? Material.STONE.createBlockData() : Bukkit.createBlockData("oak_stairs[facing=west]"), out.getMovingBlock());
+            same(List.of(BlockFace.EAST, true, false), List.of(out.getDirection(), out.isExtending(), out.isPistonHead()));
+        }
+        MovingPiston back = moving(Compound.of("facing", (byte) 1).with("source", (byte) 1));
+        same(List.of(Material.AIR, BlockFace.UP, false, true),
+                List.of(back.getMovingBlock().getMaterial(), back.getDirection(), back.isExtending(), back.isPistonHead()));
+    }
+
+    private static MovingPiston moving(Compound inside) {
+        return (MovingPiston) BlockStates.loose(Material.MOVING_PISTON.createBlockData(), inside);
+    }
+
+    public static void commandBlocksKnowTheirResult() {
+        needsPack();
+        Block block = fresh(10, Material.COMMAND_BLOCK);
+        CommandBlock state = (CommandBlock) block.getState();
+        same(Component.empty(), state.lastOutput());
+        state.lastOutput(Component.text("done"));
+        state.setSuccessCount(4);
+        state.update();
+        CommandBlock now = (CommandBlock) block.getState();
+        same(List.of(Component.text("done"), 4), List.of(now.lastOutput(), now.getSuccessCount()));
+        now.setCommand("say hi");
+        same(List.of("say hi", 0), List.of(now.getCommand(), now.getSuccessCount()));
+        now.setCommand(null);
+        same("", now.getCommand());
+        CommandMinecart cart = world().spawn(block.getLocation(), CommandMinecart.class);
+        cart.lastOutput(Component.text("done"));
+        cart.setSuccessCount(4);
+        same(List.of(Component.text("done"), 4), List.of(cart.lastOutput(), cart.getSuccessCount()));
+        cart.setCommand("say hi");
+        same(List.of("say hi", 0), List.of(cart.getCommand(), cart.getSuccessCount()));
+        cart.setName("Ann");
+        same("Ann", cart.getName());
+        cart.setName(null);
+        same("@", cart.getName());
+        cart.remove();
         block.setType(Material.AIR);
     }
 
