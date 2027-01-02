@@ -374,10 +374,7 @@ func TestSavedRecipes(t *testing.T) {
 	want := nbt.NewCompound().
 		Put("recipes", recipeNames("minecraft:gone", "minecraft:stick", "minecraft:torch", "my:gone")).
 		Put("toBeDisplayed", recipeNames("minecraft:stick", "my:gone"))
-	for _, name := range []string{"isGuiOpen", "isFilteringCraftable", "isFurnaceGuiOpen", "isFurnaceFilteringCraftable", "isBlastingFurnaceGuiOpen",
-		"isBlastingFurnaceFilteringCraftable", "isSmokerGuiOpen", "isSmokerFilteringCraftable"} {
-		want.PutBool(name, name == "isFilteringCraftable" || name == "isSmokerGuiOpen")
-	}
+	want.PutBool("isFilteringCraftable", true).PutBool("isSmokerGuiOpen", true)
 	if !nbt.Equal(first, want) {
 		t.Errorf("saved %v", first)
 	}
