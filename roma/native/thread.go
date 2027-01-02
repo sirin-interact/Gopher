@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -203,4 +204,23 @@ func findBindings(t *vm.Thread, _ vm.Args) uint64 {
 		return true
 	})
 	return uint64(r)
+}
+
+// SetHandles switches off what the library does to help another compiler: a class of its own for each method handle that is called often, and
+// counters for the branches of handles. Here it only takes time, in the middle of whatever the program does. Options of the program go first.
+func SetHandles(t *vm.Thread) {
+	c := t.LoadClass(t.VM.Boot, "java/lang/invoke/MethodHandleStatics")
+	if c == nil || !t.Init(c) {
+		t.Catch()
+		return
+	}
+	given := func(name string) bool {
+		return slices.ContainsFunc(t.VM.Options.Properties, func(p [2]string) bool { return p[0] == "java.lang.invoke.MethodHandle."+name })
+	}
+	if f := c.FindField("CUSTOMIZE_THRESHOLD", "I"); f != nil && !given(f.Name) {
+		t.VM.SetInt(vm.Ref(c.Statics), f.Offset, -1)
+	}
+	if f := c.FindField("PROFILE_GWT", "Z"); f != nil && !given(f.Name) {
+		t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 0)
+	}
 }

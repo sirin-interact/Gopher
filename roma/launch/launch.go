@@ -560,6 +560,7 @@ func Boot(m *vm.VM) error {
 	if !t.Ready() {
 		return step("errors")
 	}
+	native.SetHandles(t)
 	if r := int32(t.Call(system, "initPhase2", "(ZZ)I", 1, 1)); t.Exception() != 0 || r != 0 {
 		if err := step("phase 2"); err != nil {
 			return err
