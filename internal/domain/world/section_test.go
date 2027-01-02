@@ -307,3 +307,66 @@ func BenchmarkSetBiome(b *testing.B) {
 		i++
 	}
 }
+
+// TestPaletteAgainstSlow has stretches of equal blocks around those where its steps begin and end, among one kind of blocks, a few and very many, in places of every size that a
+// section has for blocks and biomes.
+func TestPaletteAgainstSlow(t *testing.T) {
+	r := seeded(8, 1)
+	sc := new(scratch)
+	lengths := []int{1, 1, 1, 2, 3, 15, 16, 17, 79, 80, 81, 143, 144, 145, 1000, Volume}
+	for round := range 2000 {
+		cells := make([]uint16, []int{64, 256, Volume}[round%3])
+		kinds := []int{1, 2, 4, 17, 300, maxStates}[r.IntN(6)]
+		for i := 0; i < len(cells); {
+			v := uint16(r.IntN(kinds))
+			for range min(lengths[r.IntN(1+r.IntN(len(lengths)))], len(cells)-i) {
+				cells[i] = v
+				i++
+			}
+		}
+		var pal []uint16
+		count := map[uint16]uint16{}
+		for _, v := range cells {
+			if count[v] == 0 {
+				pal = append(pal, v)
+			}
+			count[v]++
+		}
+		n := sc.palette(cells)
+		if !slices.Equal(sc.pal[:n], pal) {
+			t.Fatalf("round %d: %d kinds instead of %d, or in another order", round, n, len(pal))
+		}
+		for k, v := range pal {
+			if sc.count[k] != count[v] || int(sc.index[v]) != k+1 {
+				t.Fatalf("round %d: %d blocks of %d with the index %d, want %d with %d", round, sc.count[k], v, sc.index[v], count[v], k+1)
+			}
+		}
+		sc.done(n)
+	}
+}
+
+func BenchmarkPalette(b *testing.B) {
+	r := seeded(4, 4)
+	rows := func(kinds, long int) *[Volume]uint16 {
+		cells := new([Volume]uint16)
+		for i := 0; i < Volume; {
+			v := uint16(r.IntN(kinds))
+			for n := 1 + r.IntN(long); n > 0 && i < Volume; n-- {
+				cells[i] = v
+				i++
+			}
+		}
+		return cells
+	}
+	for _, tc := range []struct {
+		name  string
+		cells *[Volume]uint16
+	}{{"air", rows(1, 1)}, {"stone and ores", rows(8, 60)}, {"2 mixed", rows(2, 1)}, {"4 mixed", rows(4, 1)}, {"4 in rows of 4", rows(4, 7)}, {"200 mixed", rows(200, 1)}} {
+		b.Run(tc.name, func(b *testing.B) {
+			sc := new(scratch)
+			for b.Loop() {
+				sc.done(sc.palette(tc.cells[:]))
+			}
+		})
+	}
+}
