@@ -34,3 +34,11 @@ func (s *Space) Close() error { return unix.MunmapPtr(s.base, Size) }
 func (s *Space) bytes(from, size uint32) []byte {
 	return unsafe.Slice((*byte)(unsafe.Add(s.base, uintptr(from))), size)
 }
+
+// Pages returns zeros that the collector of Go knows nothing about. They cost memory when they are written.
+func Pages(n uintptr) ([]byte, error) {
+	return unix.Mmap(-1, 0, int(n), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE|unix.MAP_ANON|unix.MAP_NORESERVE)
+}
+
+// FreePages is the end of what Pages has returned.
+func FreePages(b []byte) { unix.Munmap(b) }

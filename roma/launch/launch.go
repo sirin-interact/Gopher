@@ -8,7 +8,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +24,7 @@ import (
 type Command struct {
 	Profile string // a file for a profile of the VM itself, whose summary goes to the same name with .txt
 	Report  string
+	Heap    string
 	vm.Options
 	Main    string
 	Jar     bool
@@ -114,6 +117,8 @@ func Parse(args []string) (*Command, error) {
 				c.Eager = true
 			case "profile": // where Go spends time, for pprof
 				c.Profile = v
+			case "heap": // what the VM itself has in the heap of Go at the end, for pprof
+				c.Heap = v
 			case "count": // to a file, or to the end of the output
 				c.Count, c.Report = true, v
 			case "cache":
@@ -259,6 +264,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	c.Stdout, c.Stderr = stdout, stderr
+	if os.Getenv("GOGC") == "" { // the heap of Go has little garbage once the program is warm
+		debug.SetGCPercent(50)
+	}
 	exit := make(chan int, 1)
 	c.Exit = func(code int) {
 		select {
@@ -309,6 +317,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}()
 	code := <-exit
 	stop()
+	if f, err := os.Create(c.Heap); c.Heap != "" && err == nil {
+		runtime.GC()
+		pprof.WriteHeapProfile(f)
+		f.Close()
+	}
 	if c.Count {
 		out := stderr
 		if c.Report != "" {
@@ -318,6 +331,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		fmt.Fprintln(out, "collections:", m.Cycles())
+		var g runtime.MemStats
+		runtime.ReadMemStats(&g)
+		fmt.Fprintf(out, "Go: %d KiB alive, %d KiB of spans, %d KiB released, %d KiB of stacks, %d KiB for its own use; %d collections\n", g.HeapAlloc>>10, g.HeapSys>>10, g.HeapReleased>>10, g.StackSys>>10, (g.GCSys+g.MSpanSys+g.MCacheSys+g.BuckHashSys+g.OtherSys)>>10, g.NumGC)
 		n := m.Counts()
 		for i, k := range slices.SortedFunc(maps.Keys(n), func(a, b string) int { return n[b] - n[a] }) {
 			if i == 100 {

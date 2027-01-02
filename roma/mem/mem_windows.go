@@ -28,3 +28,15 @@ func (s *Space) Decommit(from, size uint32) error {
 
 // Close ends the use of the space.
 func (s *Space) Close() error { return windows.VirtualFree(uintptr(s.base), 0, windows.MEM_RELEASE) }
+
+// Pages returns zeros that the collector of Go knows nothing about. They cost memory when they are written.
+func Pages(n uintptr) ([]byte, error) {
+	a, err := windows.VirtualAlloc(0, n, windows.MEM_RESERVE|windows.MEM_COMMIT, windows.PAGE_READWRITE)
+	if err != nil {
+		return nil, err
+	}
+	return unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&a))), n), nil
+}
+
+// FreePages is the end of what Pages has returned.
+func FreePages(b []byte) { windows.VirtualFree(uintptr(unsafe.Pointer(&b[0])), 0, windows.MEM_RELEASE) }

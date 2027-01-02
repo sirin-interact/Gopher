@@ -137,7 +137,7 @@ func New(space *mem.Space, o Options) *Heap {
 	h := &Heap{space: space, base: space.Base(), from: o.From, count: n, freed: n, Wanted: make(chan struct{}, 1)}
 	h.state, h.class, h.clean = make([]uint8, n), make([]uint8, n), make([]bool, n)
 	h.done = make([]uint8, n)
-	h.live, h.marks = make([]uint64, n*markWords), make([]uint64, n*markWords)
+	h.live, h.marks = bitmap(n*markWords), bitmap(n*markWords)
 	h.ready = make([]bool, n/group+1)
 	h.open = make([]uint64, n/64+1)
 	for i := range n {
@@ -150,6 +150,23 @@ func New(space *mem.Space, o Options) *Heap {
 	h.trigger.Store(min(minTrigger, int64(o.To-o.From)/4))
 	h.marker.init()
 	return h
+}
+
+// bitmap makes room that the collector of Go does not count, as most of it is never touched.
+func bitmap(words uint32) []uint64 {
+	b, err := mem.Pages(uintptr(words) * 8)
+	if err != nil {
+		return make([]uint64, words)
+	}
+	return unsafe.Slice((*uint64)(unsafe.Pointer(&b[0])), words)
+}
+
+// Close gives back what New has taken.
+func (h *Heap) Close() {
+	for _, l := range [][]uint64{h.live, h.marks} {
+		mem.FreePages(unsafe.Slice((*byte)(unsafe.Pointer(&l[0])), len(l)*8))
+	}
+	h.live, h.marks = nil, nil
 }
 
 // SetLayout has to come before the first object of a class.

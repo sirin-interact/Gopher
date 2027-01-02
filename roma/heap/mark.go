@@ -3,6 +3,7 @@ package heap
 import (
 	"math/bits"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -262,7 +263,14 @@ func (h *Heap) Sweep() {
 	for h.sweepers.Load() > 0 {
 		runtime.Gosched()
 	}
-	clear(h.marks)
+	h.mu.Lock()
+	ready := slices.Clone(h.ready)
+	h.mu.Unlock()
+	for g, used := range ready { // nobody has marked anything elsewhere, and looking would take memory
+		if from := g * group * markWords; used {
+			clear(h.marks[from:min(from+group*markWords, len(h.marks))])
+		}
+	}
 	h.release()
 }
 

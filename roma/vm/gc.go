@@ -160,10 +160,12 @@ func (vm *VM) stackRoots(t *Thread) {
 	for i := range t.frames {
 		f := &t.frames[i]
 		h.Root(f.Locked)
-		if f.Code != nil {
-			end = max(end, f.Locals+(uint32(f.M.Locals)+uint32(f.M.Stack)+1)*8)
-		}
 		end = max(end, f.SP)
+	}
+	if vm.Options.Stress { // nobody may need what is behind the end
+		for a := (end + 7) &^ 7; a < min(end+512, t.tp+t.stack); a += 8 {
+			*vm.slot(a) = 1<<64 - 1
+		}
 	}
 	for a := t.base; a < end; a += 4 { // compiled frames keep references in half a slot
 		if r := h.Find(uint64(*(*uint32)(vm.at(a)))); r != 0 {

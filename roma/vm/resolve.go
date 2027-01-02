@@ -15,7 +15,7 @@ func (t *Thread) fail(c *Class, i uint16) {
 	vm := t.VM
 	vm.linking.Lock()
 	defer vm.linking.Unlock()
-	if k := &c.Pool[i]; !k.Done.Load() && k.Failed == 0 {
+	if k := c.Const(i); !k.Done.Load() && k.Failed == 0 {
 		vm.roots = append(vm.roots, e)
 		k.Failed = e
 	}
@@ -34,7 +34,7 @@ func (t *Thread) failed(k *Constant) bool {
 
 // ResolveClass returns the class that a constant of c names. Nil when an exception is pending.
 func (t *Thread) ResolveClass(c *Class, i uint16) *Class {
-	k := &c.Pool[i]
+	k := c.Const(i)
 	if k.Done.Load() {
 		return k.Class
 	}
@@ -111,7 +111,7 @@ func (c *Class) canUse(t *Thread, d, via *Class, access uint16) bool {
 
 // ResolveField returns the field that a constant of c names.
 func (t *Thread) ResolveField(c *Class, i uint16) *Field {
-	k := &c.Pool[i]
+	k := c.Const(i)
 	if k.Done.Load() {
 		return k.Field
 	}
@@ -151,7 +151,7 @@ func access(a uint16) string {
 
 // ResolveMethod returns the method that a constant of c names. For signature polymorphic methods see handles.go.
 func (t *Thread) ResolveMethod(c *Class, i uint16) *Method {
-	k := &c.Pool[i]
+	k := c.Const(i)
 	if k.Done.Load() {
 		return k.Method
 	}
@@ -197,7 +197,7 @@ func (t *Thread) ResolveMethod(c *Class, i uint16) *Method {
 
 // ResolveConstant returns what ldc pushes, as the bits of a slot. ref says that it is a reference. False when an exception is pending.
 func (t *Thread) ResolveConstant(c *Class, i uint16) (v uint64, ref, ok bool) {
-	k := &c.Pool[i]
+	k := c.Const(i)
 	e := &c.File.Pool[i]
 	switch e.Tag {
 	case classfile.TagInteger, classfile.TagFloat, classfile.TagLong, classfile.TagDouble:

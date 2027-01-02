@@ -65,7 +65,7 @@ type Class struct {
 	Refs    []uint32 // offsets of all references of an instance, also inherited ones
 	Statics uint32   // address of the static fields
 
-	Pool []Constant // indexed like the pool of the file
+	pool []atomic.Pointer[Constant] // indexed like the pool of the file, see Const
 
 	itab    atomic.Pointer[itab]
 	byName  atomic.Pointer[map[member]*Method] // declared methods, made when first asked for
@@ -93,6 +93,19 @@ type Constant struct {
 	Value  uint64 // numbers, and references of strings, method types, method handles and dynamic constants
 	Failed Ref    // the exception with which the resolution has ended, guarded by VM.linking
 	Extra  Ref    // the appendix of a call site or of an invokehandle
+}
+
+// Const returns what is known about an entry of the constant pool. Most entries of most classes are never looked at.
+func (c *Class) Const(i uint16) *Constant {
+	p := &c.pool[i]
+	if k := p.Load(); k != nil {
+		return k
+	}
+	k := &Constant{}
+	if !p.CompareAndSwap(nil, k) {
+		return p.Load()
+	}
+	return k
 }
 
 // Field of a class.

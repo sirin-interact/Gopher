@@ -1041,7 +1041,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		e.low = d - 1
 		if o := e.object(d - 1); o != 0 {
 			// On a way that is never taken it may be something else.
-			if x := e.m.Class.Pool[in.A].Field; x != nil && (trusted(x.Class) || x.Info.Stable) && e.vm.ClassOf(o).Is(x.Class) {
+			if x := e.m.Class.Const(uint16(in.A)).Field; x != nil && (trusted(x.Class) || x.Info.Stable) && e.vm.ClassOf(o).Is(x.Class) {
 				if v, ok := e.constant(x, uint32(o)+uint32(arg)); ok {
 					e.push(k, v)
 					set(d-1, k)
@@ -1081,7 +1081,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		e.low = d
 		k := kindOf(e.desc(in))
-		if x := e.m.Class.Pool[in.A].Field; x != nil && x.Class.state.Load() == Initialised && (x.Class.Name != "java/lang/System" || k != kindRef) {
+		if x := e.m.Class.Const(uint16(in.A)).Field; x != nil && x.Class.state.Load() == Initialised && (x.Class.Name != "java/lang/System" || k != kindRef) {
 			if v, ok := e.constant(x, uint32(arg)); ok {
 				e.push(k, v)
 				set(d, k)
@@ -1134,8 +1134,8 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		c.Op(w.I32Eqz)
 		e.branchIf(func() { e.caught(b) })
 	case op.Multianewarray:
-		k := e.m.Class.Pool[in.A].Class
-		if !e.m.Class.Pool[in.A].Done.Load() {
+		k := e.m.Class.Const(uint16(in.A)).Class
+		if !e.m.Class.Const(uint16(in.A)).Done.Load() {
 			e.resume(i, false)
 			return
 		}

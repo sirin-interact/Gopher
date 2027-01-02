@@ -6,6 +6,7 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/roma/classfile"
 	"github.com/sirin-interact/gopher/roma/heap"
@@ -237,7 +238,7 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 		t.duplicate(l, f.Name)
 		return nil
 	}
-	c := &Class{VM: vm, Name: f.Name, Access: f.Access, Loader: l, File: f, Hidden: o.Hidden, Host: o.Host, Data: o.Data, Pool: make([]Constant, len(f.Pool))}
+	c := &Class{VM: vm, Name: f.Name, Access: f.Access, Loader: l, File: f, Hidden: o.Hidden, Host: o.Host, Data: o.Data, pool: make([]atomic.Pointer[Constant], len(f.Pool))}
 	if o.Hidden {
 		c.Name += fmt.Sprintf("+0x%x", vm.hidden.Add(1))
 	}

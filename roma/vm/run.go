@@ -35,7 +35,7 @@ const (
 	subclassEntries = 4096
 	ifaceEntries    = 8192
 
-	tableSize = 1 << 19
+	tableSize = 1 << 17 // methods that can be compiled
 	memPages  = 1<<16 - 1
 
 	maxNest = 1500 // calls from Go into compiled code inside each other; beyond that everything is interpreted

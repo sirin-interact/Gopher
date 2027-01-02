@@ -49,6 +49,7 @@ func (vm *VM) Close() error {
 	vm.jit.end()
 	vm.collecting.end()
 	vm.Image.Close()
+	vm.Heap.Close()
 	return vm.Space.Close()
 }
 

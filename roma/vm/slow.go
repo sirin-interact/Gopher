@@ -186,7 +186,7 @@ func (t *Thread) link(f *Frame, c *Class, i uint16, o uint16, again func(uint16,
 		return again(qInvokeIface, m.Args, m.ID)
 	case m.Class.IsInterface(): // a class that inherits it from an interface: its table has a place for it
 		e := c.File.Pool[i]
-		d := c.Pool[e.A].Class
+		d := c.Const(uint16(e.A)).Class
 		if !t.Link(d) {
 			return false
 		}
