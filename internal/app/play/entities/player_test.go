@@ -1921,6 +1921,7 @@ func TestStrikesAreForgotten(t *testing.T) {
 			near(t, "x", v.Vel.X, -0.4)
 			near(t, "y", v.Vel.Y, 0.3608)
 			equal(t, "sways", p.sway, sway{})
+			near(t, "right afterwards", b.SpeedOf(p.Entity).Y, -0.0784)
 			b.pass(2)
 			equal(t, "asked again", len(l.shown), 1)
 			near(t, "afterwards", VelocityOf(p.Entity).Y, -0.0784)

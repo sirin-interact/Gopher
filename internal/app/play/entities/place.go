@@ -417,10 +417,10 @@ func VelocityOf(e *entity.Entity) geom.Vec3 {
 
 // SpeedOf is VelocityOf with the fall or the flight of a player whose client moves it.
 func (s *Entities) SpeedOf(e *entity.Entity) geom.Vec3 {
-	if v := VelocityOf(e); v != (geom.Vec3{}) || e.Body.OnGround {
-		return v
+	if isPlayer(e) && !e.Body.OnGround {
+		return s.paceOf(e)
 	}
-	return s.paceOf(e)
+	return VelocityOf(e)
 }
 
 // OfferVelocity applies a plugin's change at once. The last change before

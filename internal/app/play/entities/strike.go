@@ -396,10 +396,10 @@ func (s *Entities) struck(e *entity.Entity) (end func(hurt bool)) {
 	if !ok {
 		return func(bool) {}
 	}
-	was, shown, coasts, sway := e.Body.Vel, s.paceOf(e), p.coasting, p.sway
+	was, shown, coasts, rest, sway := e.Body.Vel, s.paceOf(e), p.coasting, p.restY, p.sway
 	return func(hurt bool) {
 		if hurt && p.velocityDue && alive(e) && s.tellSpeed(p, s.paceOf(e), shown) {
-			p.coasting, p.sway = coasts, sway
+			p.coasting, p.restY, p.sway = coasts, rest, sway
 			edit(e, func(b *entity.Body) { b.Vel = was })
 		}
 	}
