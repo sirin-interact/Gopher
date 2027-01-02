@@ -241,7 +241,11 @@ func (vm *VM) StopWorld(by *Thread) {
 	h.Lock()
 	l := h.all
 	h.Unlock()
-	vm.nudge()
+	for _, t := range l {
+		if t != nil && t != by && t.state.Load() == running {
+			t.nudge()
+		}
+	}
 	for _, t := range l {
 		if t == nil || t == by {
 			continue
@@ -250,6 +254,7 @@ func (vm *VM) StopWorld(by *Thread) {
 			if i < 50 {
 				continue // most are at the next safepoint within a microsecond
 			}
+			t.nudge() // Go may have taken the first one for its own before the thread came back into compiled code
 			select {
 			case <-h.arrived:
 			case <-time.After(time.Millisecond): // its message may have gone to an earlier round

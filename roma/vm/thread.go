@@ -56,9 +56,10 @@ type Thread struct {
 	left        bool          // the code of a loop has ended at backPC with backDepth operands, and the method has not
 	backPC      int32
 	backDepth   uint32
-	gates       []api.Function // the ways into it, by nest
-	passed      [8][4]uint64   // their arguments
-	fence       uint32         // written with a locked instruction where the order of memory matters
+	guard       atomic.Pointer[uintptr] // of its goroutine, when that has run compiled code
+	gates       []api.Function          // the ways into it, by nest
+	passed      [8][4]uint64            // their arguments
+	fence       uint32                  // written with a locked instruction where the order of memory matters
 }
 
 // reserve is what a thread has left to throw and handle a StackOverflowError.

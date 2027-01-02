@@ -226,6 +226,10 @@ func (e *emitter) prologue(params []byte) {
 	c.Get(tpArg)
 	c.Mem(w.I32Load, tpLimit)
 	c.Op(w.I32GtU)
+	if e.calls() { // recursion may go on for long without a loop
+		c.Wanted()
+		c.Op(w.I32Or)
+	}
 	c.Begin(w.If, w.Void) // the stack is full, or somebody wants the thread to stop
 	c.Seldom()
 	i := 0
@@ -246,6 +250,11 @@ func (e *emitter) prologue(params []byte) {
 	e.leave()
 	c.Op(w.End, w.End)
 	e.enterMonitor()
+}
+
+// calls reports whether the method calls others.
+func (e *emitter) calls() bool {
+	return slices.ContainsFunc(e.f.insts, func(i op.Inst) bool { return i.Op >= op.Invokevirtual && i.Op <= op.Invokedynamic })
 }
 
 // leave ends the frame and returns zero or nothing, when an exception is pending.
@@ -363,14 +372,10 @@ func (e *emitter) branchIf(f func()) { // the condition is on the stack
 	e.c.Op(w.End)
 }
 
-// safepoint lets the thread stop where a loop begins again, when the VM or Go wants that. Go has to be asked as well: once it has begun to stop
-// the world, nobody is left who could set the flag, and the loop may wait for a thread that stands still already.
+// safepoint lets the thread stop where a loop begins again, when the VM or Go wants that. Both set the guard of the goroutine.
 func (e *emitter) safepoint(to int32) {
 	c := e.c
-	c.Get(tpArg)
-	c.Mem(w.I32Load, tpFlag)
 	c.Wanted()
-	c.Op(w.I32Or)
 	c.Begin(w.If, w.Void)
 	c.Seldom()
 	live := e.nodes[to].live

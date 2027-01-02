@@ -88,29 +88,20 @@ func (vm *VM) threadAt(tp uint64) *Thread {
 	return (*vm.running.Load())[*(*uint32)(vm.at(uint32(tp) + tpNumber))]
 }
 
-// nudge makes compiled code come to a safepoint: loops look at the flag, and methods at the limit of the stack.
-// It does so for all threads that run, and reports whether there is one.
-func (vm *VM) nudge() bool {
-	h := &vm.threads
-	h.Lock() // so that no stack goes away meanwhile
-	defer h.Unlock()
-	busy := false
-	for _, t := range h.all {
-		if t != nil && t.state.Load() == running {
-			atomic.StoreUint32((*uint32)(vm.at(t.tp+tpFlag)), 1)
-			atomic.StoreUint32((*uint32)(vm.at(t.tp+tpLimit)), 0)
-			busy = true
-		}
+// stackPreempt is what Go writes into the guard of a goroutine.
+const stackPreempt = 1<<64 - 1314
+
+// nudge makes compiled code come to a safepoint: loops look at the guard of their goroutine, and methods at the limit of the stack.
+func (t *Thread) nudge() {
+	atomic.StoreUint32((*uint32)(t.VM.at(t.tp+tpLimit)), 0)
+	if g := t.guard.Load(); g != nil {
+		atomic.StoreUintptr(g, stackPreempt)
 	}
-	return busy
 }
 
-// tick nudges the threads that run from time to time. Go cannot interrupt compiled code, so others would wait for their turn, and the
-// collector of Go as well.
+// tick does what has to be done from time to time.
 func (j *jit) tick() {
-	const often, rarely = 2 * time.Millisecond, 32 * time.Millisecond
-	d := often
-	w := time.NewTimer(d)
+	w := time.NewTicker(100 * time.Millisecond)
 	defer w.Stop()
 	compiled, last := int64(0), time.Now() // how many methods, and when that changed
 	given := int64(0)                      // how many there were when memory was given back
@@ -132,11 +123,6 @@ func (j *jit) tick() {
 		if time.Since(j.regular.looked) > regularEvery {
 			j.lookForRegular()
 		}
-		busy := j.vm.nudge()
-		if d = min(2*d, rarely); busy {
-			d = often
-		}
-		w.Reset(d)
 	}
 }
 
@@ -308,9 +294,7 @@ func (j *jit) hostFuncs() []hostFunc {
 	}}
 	l[hostSafepoint] = hostFunc{"safepoint", "i", "", func(_ context.Context, _ api.Module, s []uint64) {
 		t := enter(s[0])
-		atomic.StoreUint32((*uint32)(vm.at(t.tp+tpFlag)), 0)
-		atomic.StoreUint32((*uint32)(vm.at(t.tp+tpLimit)), t.limit)
-		runtime.Gosched()
+		atomic.StoreUint32((*uint32)(vm.at(t.tp+tpLimit)), t.limit) // Go has looked at the guard when it has called this
 		t.Poll()
 		if t.sp > t.limit {
 			t.overflow()
@@ -774,6 +758,9 @@ func (t *Thread) compiled(stub, slot, locals, sp uint32, locked Ref) {
 			SetHost(f func(index int, stack []uint64))
 		}).SetHost(t.VM.jit.host)
 		t.gates = append(t.gates, f)
+	}
+	if g := guard(); t.guard.Load() != g {
+		t.guard.Store(g)
 	}
 	f := t.gates[t.nest]
 	start := (sp + 7) &^ 7

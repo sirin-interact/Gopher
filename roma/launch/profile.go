@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime"
 	"runtime/pprof"
 	"slices"
 	"time"
@@ -23,6 +24,7 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 	seen, all := map[string]int{}, 0
 	slow := map[string]int{}                                         // samples in the interpreter by thread
 	threads, within := map[string]int{}, map[string]map[string]int{} // samples of each thread, and of the methods that were on its stack
+	runtime.MemProfileRate = 16 << 10
 	busy, every := bursts{thread: os.Getenv("ROMA_PROFILE_BURSTS")}, 3*time.Millisecond
 	if busy.thread != "" {
 		every = 300 * time.Microsecond
@@ -82,6 +84,10 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 			return
 		}
 		m.ResetCounts()
+		allocations(file + ".before")
+		var g runtime.MemStats
+		runtime.ReadMemStats(&g)
+		collected, given := g.NumGC, g.TotalAlloc
 		begin, last := time.Now(), time.Now()
 		for {
 			select {
@@ -117,6 +123,12 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 			if time.Since(begin) > time.Minute { // enough
 				pprof.StopCPUProfile()
 				write()
+				allocations(file + ".after")
+				runtime.ReadMemStats(&g)
+				if out, err := os.OpenFile(file+".txt", os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+					fmt.Fprintf(out, "\nGo in this time: %d collections, %d KiB allocated\n", g.NumGC-collected, (g.TotalAlloc-given)>>10)
+					out.Close()
+				}
 				return
 			}
 		}
@@ -128,4 +140,12 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 		f.Close()
 		write()
 	}, nil
+}
+
+// allocations writes what Go has allocated so far. The difference of two such files is what was allocated between them.
+func allocations(file string) {
+	if f, err := os.Create(file); err == nil {
+		pprof.Lookup("allocs").WriteTo(f, 0)
+		f.Close()
+	}
 }

@@ -2,10 +2,9 @@ package vm
 
 // The state of a thread that compiled code uses, at the beginning of its stack. Offsets from Thread.tp.
 const (
-	tpExc    = 0  // the pending exception
-	tpSP     = 4  // where the next compiled frame begins
-	tpLimit  = 8  // no frame may end behind it
-	tpFlag   = 12 // not 0 when the thread should come to a safepoint
+	tpExc    = 0 // the pending exception
+	tpSP     = 4 // where the next compiled frame begins
+	tpLimit  = 8 // no frame may end behind it
 	tpNumber = 16
 	tpCaught = 20 // the exception for a handler that begins
 	tpObject = 24 // the java.lang.Thread

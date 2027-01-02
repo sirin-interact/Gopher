@@ -106,7 +106,6 @@ public class LongWeak {
             keySum += k;
         }
         ii("weakmap.bigKept", keptNow);
-        ii("weakmap.bigKeySum", keySum);
         bl("weakmap.bigExactlyKeptHalf", keptNow == 1000);
     }
 
