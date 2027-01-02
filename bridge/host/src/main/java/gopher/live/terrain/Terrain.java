@@ -53,6 +53,8 @@ public final class Terrain {
     private HostWorld world;
     private int defaultBiome;
     private volatile boolean old = true;
+    /** The game puts its own things on what the generator makes. Then the core asks twice: for the bare land, and for what the populators add. */
+    private boolean continued;
 
     /** One of both may be null. */
     Terrain(ChunkGenerator generator, BiomeProvider biomes) {
@@ -110,6 +112,11 @@ public final class Terrain {
         if (natural) {
             wild = new Wild(world, this::rename);
         }
+    }
+
+    /** What the game makes of this world. */
+    void leave(int parts) {
+        continued = parts != 0 && (parts & 1 << Parts.NOISE.ordinal()) == 0;
     }
 
     boolean hasWork() {
@@ -245,13 +252,15 @@ public final class Terrain {
         if (!e.sections().isEmpty()) {
             Draft draft = new Draft(height(), defaultBiome);
             draft.take(e.sections(), e.biomes(), e.tiles(), e.entities(), world.getMinHeight());
-            build(draft, e.x(), e.z());
+            if (!continued) {
+                build(draft, e.x(), e.z());
+            }
             if (!populators.isEmpty()) {
                 alone(draft, e.x(), e.z(), populators);
             }
             return draft;
         }
-        if (populators.isEmpty()) {
+        if (continued || populators.isEmpty()) {
             Draft draft = new Draft(height(), defaultBiome);
             build(draft, e.x(), e.z());
             return draft;

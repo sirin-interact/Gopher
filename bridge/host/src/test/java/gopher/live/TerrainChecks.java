@@ -576,6 +576,32 @@ final class TerrainChecks {
         });
     }
 
+    /** The core asks for the bare land first, and for what belongs on top once the game has added its own things. */
+    public static void theGameGoesOnWithWhatGeneratorsMake() {
+        World made = create("continued", new Floor(new BlockPopulator() {
+            @Override
+            public void populate(WorldInfo info, Random random, int x, int z, LimitedRegion region) {
+                region.setType((x << 4) + 5, region.getHighestBlockYAt((x << 4) + 5, (z << 4) + 5) + 1, (z << 4) + 5, Material.SAND);
+            }
+        }) {
+            @Override
+            public boolean shouldGenerateDecorations() {
+                return true;
+            }
+        });
+        same("world continued is plugin;normal", core.sent().getLast());
+        needsPack();
+        int stone = MemoryCore.state(Material.STONE);
+        int air = MemoryCore.state(Material.AIR);
+        Events.ChunkGenerate bare = make(made, 0, 0);
+        same(stone, at(bare, 5, 9, 5));
+        same(air, at(bare, 5, 10, 5));
+        Events.ChunkGenerate grown = core.generate(id(made), 0, 0, List.of(Sections.bytes(new char[] {(char) stone})));
+        same(MemoryCore.state(Material.SAND), at(grown, 5, BOTTOM + 16, 5));
+        same(air, at(grown, 3, 10, 4));
+        Bukkit.unloadWorld(made, false);
+    }
+
     /** The core keeps its worlds when the plugins start anew. */
     public static void worldsGetTheirGeneratorBack() {
         core.addWorld("minecraft:kept", "kept", 0);

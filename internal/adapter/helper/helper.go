@@ -77,6 +77,8 @@ type Options struct {
 	Running      func(bool) // is told when a JVM starts and when it has ended, may be nil
 	Cache        string     // folder for what makes later starts faster, which servers may share; empty for none
 	Preparing    func(bool) // is told the same about the JVMs that make it, may be nil
+	// Encode returns a chunk in the form of the files, for Grow.
+	Encode func(*world.Column) ([]byte, error)
 
 	Idle    time.Duration // after which the JVM is stopped, default five minutes
 	Silence time.Duration // without any answer, after which it is given up, default ten minutes
@@ -114,7 +116,8 @@ type Helper struct {
 	filling  chan struct{} // holds a value while somebody fills room
 	names    *names
 	twins    twins
-	trims    sync.Mutex                // held while a world is opened again with other parts
+	trims    sync.Mutex // held while a world is opened again with other parts
+	shapes   shapes
 	fixed    *archive                  // to be used in any case
 	flags    func(dir string) []string // more of them for the JVM, which runs in dir
 
@@ -280,6 +283,7 @@ func (h *Helper) drop(name key.Key) {
 		return
 	}
 	delete(h.places, name)
+	h.shapes.forget(w)
 	h.edition++
 	clear(h.refused) // the next world of this name may be another one
 	s := h.session
@@ -325,16 +329,17 @@ func (h *Helper) Parallel() int { return 4 * h.o.Threads }
 
 // Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
 func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	return h.generate(ctx, d.Key, d, p)
+	return h.generate(ctx, d.Key, d, p, nil)
 }
 
-func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+// generate takes the shapes of chunks as Grow writes them, or nothing.
+func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension, p geom.ChunkPos, shapes []byte) (*world.Column, []*nbt.Compound, error) {
 	if err := h.await(ctx, place); err != nil {
 		return nil, nil, err
 	}
 	var c *world.Column
 	var entities []*nbt.Compound
-	err := h.ask(ctx, makeChunk, chunkRequest(place, p), func(ctx context.Context, s *session, answer []byte) error {
+	err := h.ask(ctx, makeChunk, append(chunkRequest(place, p), shapes...), func(ctx context.Context, s *session, answer []byte) error {
 		names, err := s.numbers(ctx, h.o.Data, place)
 		if err != nil {
 			return err

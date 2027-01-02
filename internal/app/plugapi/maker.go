@@ -32,12 +32,13 @@ var errNoMaker = errors.New("the plugin that makes the chunks is not there")
 type maker struct {
 	api      *API
 	w        int32
-	under    func() (port.Generator, error) // makes what the plugin changes, or nil for nothing
+	under    func(port.Shaper) (port.Generator, error) // makes what the plugin changes, or nil for nothing
 	patience time.Duration
 }
 
-// Maker returns the generator of a world whose chunks come from a plugin. It asks for what is underneath before each chunk.
-func (a *API) Maker(w int32, under func() (port.Generator, error)) port.Generator {
+// Maker returns the generator of a world whose chunks come from a plugin. It asks for what is underneath before each chunk. That may want
+// to know what the plugin alone makes.
+func (a *API) Maker(w int32, under func(port.Shaper) (port.Generator, error)) port.Generator {
 	return &maker{a, w, under, makerPatience}
 }
 
@@ -50,7 +51,7 @@ func (m *maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 	e := event.ChunkGenerate{W: m.w, X: p.X, Z: p.Z}
 	var blocks, fluids []world.ScheduledTick
 	var extra *nbt.Compound // with the structures
-	under, err := m.under()
+	under, err := m.under(m.shape)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -63,19 +64,32 @@ func (m *maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		blocks, fluids, extra = c.BlockTicks, c.FluidTicks, c.Extra
 		c.Release()
 	}
-	limited, cancel := context.WithTimeout(ctx, m.patience)
-	defer cancel()
-	if err := m.api.bus.FireAsync(limited, &e); err != nil {
-		return nil, nil, fmt.Errorf("the plugin did not make chunk %d %d: %w", p.X, p.Z, err)
-	}
 	c := d.NewColumn(p)
 	c.BlockTicks, c.FluidTicks, c.Extra = blocks, fluids, extra
-	entities, err := m.api.build(c, &e)
+	entities, err := m.fill(ctx, c, &e)
+	return c, entities, err
+}
+
+// shape has a plugin make a chunk that the game finishes.
+func (m *maker) shape(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, error) {
+	c := d.NewColumn(p)
+	_, err := m.fill(ctx, c, &event.ChunkGenerate{W: m.w, X: p.X, Z: p.Z})
+	return c, err
+}
+
+// fill releases the chunk when the plugin does not make it.
+func (m *maker) fill(ctx context.Context, c *world.Column, e *event.ChunkGenerate) (entities []*nbt.Compound, err error) {
+	limited, cancel := context.WithTimeout(ctx, m.patience)
+	defer cancel()
+	if err = m.api.bus.FireAsync(limited, e); err != nil {
+		err = fmt.Errorf("the plugin did not make chunk %d %d: %w", c.Pos.X, c.Pos.Z, err)
+	} else if entities, err = m.api.build(c, e); err != nil {
+		err = fmt.Errorf("the plugin made chunk %d %d wrong: %w", c.Pos.X, c.Pos.Z, err)
+	}
 	if err != nil {
 		c.Release()
-		return nil, nil, fmt.Errorf("the plugin made chunk %d %d wrong: %w", p.X, p.Z, err)
 	}
-	return c, entities, nil
+	return entities, err
 }
 
 func describe(e *event.ChunkGenerate, c *world.Column, entities []*nbt.Compound) {

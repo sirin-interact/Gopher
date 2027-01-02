@@ -350,7 +350,7 @@ var worldFields = map[string]worldField{
 	"begun":              flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Begun }, nil),
 	"natural":            flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Natural }, nil),
 	"biomeProvider":      {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).BiomeProvider }},
-	"parts":              {set: setParts},
+	"parts":              {func(a *API, l *tick.Level) any { return int32(a.game.Worlds.Parts(l)) }, setParts},
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},

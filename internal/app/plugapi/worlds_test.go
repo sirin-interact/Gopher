@@ -181,7 +181,7 @@ func TestChunksOfPlugins(t *testing.T) {
 	cells := make([]uint16, world.Volume)
 	cells[5<<8|4<<4|3] = chest
 	var seen *event.ChunkGenerate
-	m := r.api.Maker(7, func() (port.Generator, error) { return nil, nil })
+	m := r.api.Maker(7, func(port.Shaper) (port.Generator, error) { return nil, nil })
 	if _, _, err := m.Generate(t.Context(), dim, at); !errors.Is(err, errNoMaker) {
 		t.Errorf("without a plugin: %v", err)
 	}
@@ -225,9 +225,29 @@ func TestChunksOfPlugins(t *testing.T) {
 	})
 	var given int
 	answer = func(e *event.ChunkGenerate) { given = len(e.Sections[1]) }
-	c, mobs, err = r.api.Maker(7, func() (port.Generator, error) { return under, nil }).Generate(t.Context(), dim, at)
+	c, mobs, err = r.api.Maker(7, func(port.Shaper) (port.Generator, error) { return under, nil }).Generate(t.Context(), dim, at)
 	if err != nil || given != stateBytes*world.Volume || uint16(c.Get(-29, 5, 52)) != chest || len(mobs) != 1 || len(c.FluidTicks) != 1 || !c.Extra.Has("structures") {
 		t.Errorf("what is underneath got lost: %d bytes, %v", given, err)
+	}
+	c.Release()
+
+	var asked []int
+	answer = func(e *event.ChunkGenerate) {
+		if asked = append(asked, len(e.Sections)); len(e.Sections) == 0 {
+			e.Sections = [][]byte{numbers(stone)}
+		}
+	}
+	c, _, err = r.api.Maker(7, func(shape port.Shaper) (port.Generator, error) {
+		return fake.GeneratorFunc(func(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+			c, err := shape(ctx, d, p)
+			if err == nil {
+				c.Set(-32, 20, 48, registry.State(chest))
+			}
+			return c, nil, err
+		}), nil
+	}).Generate(t.Context(), dim, at)
+	if err != nil || len(asked) != 2 || asked[0] != 0 || asked[1] == 0 || uint16(c.Get(-32, -16, 48)) != stone || uint16(c.Get(-32, 20, 48)) != chest {
+		t.Errorf("the game goes on with what the plugin was asked for with %v sections, %v", asked, err)
 	}
 	c.Release()
 
@@ -297,7 +317,7 @@ func (deaf) FireAsync(ctx context.Context, _ event.Event) error {
 
 func TestAGeneratorThatHangs(t *testing.T) {
 	r := newRig(t)
-	alone := func() (port.Generator, error) { return nil, nil }
+	alone := func(port.Shaper) (port.Generator, error) { return nil, nil }
 	m := &maker{api: &API{bus: deaf{}, data: r.data}, under: alone, patience: 20 * time.Millisecond}
 	if _, _, err := m.Generate(t.Context(), r.levels[0].Dim, geom.ChunkPos{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("got %v", err)

@@ -89,6 +89,51 @@ func TestPartsOfTheGame(t *testing.T) {
 	})
 }
 
+// TestTheGameGoesOnWithGround that the generator of a plugin has shaped: hills of stone with a chest in each chunk.
+func TestTheGameGoesOnWithGround(t *testing.T) {
+	jar := diggerJar(t)
+	oneByOne(t, func(t *testing.T, kit *kit) {
+		k := *kit
+		k.args = hostOptions
+		dir := k.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar)
+		r := k.startLand(t, dir)
+		const x, z = 4, 4
+		r.misses("the ground alone", r.digs("bare", "nothing", x, z), "strange", "coal", "structures")
+		meadow := r.digs("meadow", "meadow,decorations,mobs,structures", x, z)
+		for _, kind := range []string{"grass_block", "leaves", "coal", "animals", "rails", "structures"} {
+			if meadow[kind] == 0 {
+				t.Errorf("the game adds no %s", kind)
+			}
+		}
+		r.misses("without its surface the game", meadow, "bedrock")
+		rough := r.digs("rough", "surface,caves,decorations", x, z)
+		if all := k.data.Version.Data < oneStep; all != (rough["bedrock"] > 0) || all != (rough["grass_block"] > 0) {
+			t.Errorf("the surface of the game has %d of bedrock and %d of grass", rough["bedrock"], rough["grass_block"])
+		}
+		const most = 5000 // blocks that ores, geodes and trees change in 36 chunks, where the caves of the game would change more in one
+		if n := r.digs("ores", "decorations", x, z)["strange"]; n == 0 || n > most {
+			t.Errorf("%d blocks are not as the plugin wants them", n)
+		}
+		for _, chests := range []map[string]int{meadow, rough} {
+			if chests["chest"] < 30 {
+				t.Errorf("%d of 36 chests are left", chests["chest"])
+			}
+		}
+		r.command("stop")
+		r.wantEnd(exitOK)
+
+		r = k.startLand(t, dir) // beside chunks that are finished or begun
+		if n := r.digs("ores", "decorations", x+6, z)["strange"]; n > most {
+			t.Errorf("after a new start %d blocks are not as the plugin wants them", n)
+		}
+		r.command("stop")
+		r.wantEnd(exitOK)
+	})
+}
+
+// oneStep is the data version from which on the game makes the surface and the caves together with the ground.
+const oneStep = 5023
+
 func (r *running) misses(what string, found map[string]int, kinds ...string) {
 	r.Helper()
 	for _, kind := range kinds {

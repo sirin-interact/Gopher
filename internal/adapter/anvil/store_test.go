@@ -170,6 +170,23 @@ func TestChunksComeBackInEveryForm(t *testing.T) {
 	}
 }
 
+// TestChunksAreEncodedAsInTheFiles for those who have no store.
+func TestChunksAreEncodedAsInTheFiles(t *testing.T) {
+	for _, version := range versions {
+		f := newFixture(t, version, nil)
+		c := sampleColumn(t, f, geom.ChunkPos{X: 3, Z: -2})
+		raw, err := Encode(f.dialect.data, c)
+		must(t, err)
+		_, got, err := nbt.Decode(raw)
+		must(t, err)
+		f.save(t, c)
+		if want := f.tree(t, regionDir, c.Pos); !nbt.Equal(got, want) {
+			t.Errorf("%d: %.300s instead of %.300s", version, nbt.Format(got), nbt.Format(want))
+		}
+		must(t, f.Close())
+	}
+}
+
 func compareColumns(t *testing.T, from string, want, got *world.Column) {
 	t.Helper()
 	if got.Status != world.Full || got.LightValid != want.LightValid || got.Inhabited != want.Inhabited || got.Heights != want.Heights || got.Dirty {

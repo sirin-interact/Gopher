@@ -260,6 +260,14 @@ func (g *gardener) Trim(_ key.Key, without port.Parts) error {
 	return nil
 }
 
+func (g *gardener) Grows() port.Parts { return port.Mobs | port.Structures }
+
+func (g *gardener) Grow(ctx context.Context, d *world.Dimension, p geom.ChunkPos, shape port.Shaper) (*world.Column, []*nbt.Compound, error) {
+	g.made.Add(1)
+	c, err := shape(ctx, d, p)
+	return c, nil, err
+}
+
 // TestPluginsChooseThePartsOfTheGame after their world is there, but before its first chunk.
 func TestPluginsChooseThePartsOfTheGame(t *testing.T) {
 	for _, x := range []struct {
@@ -267,12 +275,15 @@ func TestPluginsChooseThePartsOfTheGame(t *testing.T) {
 		parts   any // nil for a plugin that says nothing
 		asked   bool
 		without port.Parts
+		made    port.Parts
 	}{
-		{"plugin", nil, false, 0},
-		{"plugin;normal", nil, true, 0},
-		{"plugin;normal", int32(port.Noise | port.Mobs), true, port.AllParts &^ (port.Noise | port.Mobs)},
-		{"plugin;normal", int32(port.AllParts &^ port.Noise), false, 0},
-		{"plugin;" + stoneFloor, int32(port.Noise), false, 0},
+		{"plugin", nil, false, 0, 0},
+		{"plugin;normal", nil, true, 0, port.AllParts},
+		{"plugin;normal", int32(port.Noise | port.Mobs), true, port.AllParts &^ (port.Noise | port.Mobs), port.Noise | port.Mobs},
+		{"plugin;normal", int32(port.Mobs | port.Caves), true, port.AllParts &^ port.Mobs, port.Mobs},
+		{"plugin;normal", int32(port.Caves), false, 0, 0},
+		{"plugin;" + stoneFloor, int32(port.Noise), false, 0, port.Noise},
+		{"plugin;" + stoneFloor, int32(port.Mobs), false, 0, 0},
 	} {
 		d := newDisk(testData())
 		a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
@@ -287,6 +298,9 @@ func TestPluginsChooseThePartsOfTheGame(t *testing.T) {
 					t.Error(err)
 				}
 			}
+			if made, err := h.core.WorldGet(int32(len(r.lands)-1), "parts"); made != int32(x.made) || err != nil {
+				t.Errorf("%s with the parts %v: the game makes %v, %v", x.gen, x.parts, made, err)
+			}
 		}
 		l := r.create(arena(x.gen))
 		r.do(func() {
@@ -297,6 +311,19 @@ func TestPluginsChooseThePartsOfTheGame(t *testing.T) {
 		if asked := g.made.Load() > before; asked != x.asked || port.Parts(g.without.Load()) != x.without {
 			t.Errorf("%s with the parts %v: the game makes land is %v, without %b", x.gen, x.parts, asked, g.without.Load())
 		}
+		r.do(func() {
+			maker, err := r.levels.maker(l.Dim)
+			if err != nil {
+				t.Fatal(err)
+			}
+			place := r.lands[l.Index]
+			r.lands[l.Index] = nil // somebody closes the world before its last chunk is made
+			c, _, err := maker.Generate(t.Context(), l.Dim, geom.ChunkPos{X: 99})
+			if r.lands[l.Index] = place; err != nil {
+				t.Fatal(err)
+			}
+			c.Release()
+		})
 		r.stop(server.ExitOK)
 	}
 }

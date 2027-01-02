@@ -154,6 +154,16 @@ type Trimmer interface {
 	Trim(dim key.Key, without Parts) error
 }
 
+// Grower goes on with land that somebody else has shaped. Grows tells which parts it can add, and shape is asked for chunks around as well.
+type Grower interface {
+	Trimmer
+	Grows() Parts
+	Grow(ctx context.Context, d *world.Dimension, p geom.ChunkPos, shape Shaper) (*world.Column, []*nbt.Compound, error)
+}
+
+// Shaper makes a chunk of which the blocks and biomes count.
+type Shaper func(context.Context, *world.Dimension, geom.ChunkPos) (*world.Column, error)
+
 // Painter puts features and structures of the game into a world. A Generator may implement it. It may take minutes.
 type Painter interface {
 	// Paint tells what would be different then, or returns nil when there is no way to do it. The chunks have to be on the disk;

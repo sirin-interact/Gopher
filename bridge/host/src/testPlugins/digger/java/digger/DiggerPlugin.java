@@ -1,5 +1,6 @@
 package digger;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -10,10 +11,12 @@ import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.block.Biome;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.Entity;
+import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -42,6 +45,10 @@ public final class DiggerPlugin extends JavaPlugin {
         return true;
     }
 
+    private static int hill(int x, int z) {
+        return (int) (75 + 10 * Math.sin(x / 12D) * Math.cos(z / 12D));
+    }
+
     private static Map<String, Integer> count(World world, int fromX, int fromZ) {
         Map<String, Integer> found = new TreeMap<>();
         for (int i = 0; i < SIDE * SIDE; i++) {
@@ -49,7 +56,13 @@ public final class DiggerPlugin extends JavaPlugin {
             ChunkSnapshot blocks = chunk.getChunkSnapshot(false, false, false);
             for (int y = world.getMinHeight(); y < world.getMaxHeight(); y++) {
                 for (int column = 0; column < 256 && !blocks.isSectionEmpty(y - world.getMinHeight() >> 4); column++) {
-                    found.merge(kind(blocks.getBlockType(column & 15, y, column >> 4)), 1, Integer::sum);
+                    int x = column & 15;
+                    int z = column >> 4;
+                    Material block = blocks.getBlockType(x, y, z);
+                    found.merge(kind(block), 1, Integer::sum);
+                    if (block.isSolid() != y < hill((chunk.getX() << 4) + x, (chunk.getZ() << 4) + z)) {
+                        found.merge("strange", 1, Integer::sum);
+                    }
                 }
             }
             for (Entity entity : chunk.getEntities()) {
@@ -63,7 +76,7 @@ public final class DiggerPlugin extends JavaPlugin {
     private static String kind(Material block) {
         String name = block.name();
         return switch (block) {
-            case BEDROCK, GRASS_BLOCK, LAVA, WATER -> name.toLowerCase();
+            case BEDROCK, CHEST, GRASS_BLOCK, LAVA, WATER -> name.toLowerCase();
             default -> name.endsWith("_LEAVES") ? "leaves" : name.endsWith("COAL_ORE") ? "coal" : name.endsWith("RAIL") ? "rails" : "rest";
         };
     }
@@ -73,6 +86,37 @@ public final class DiggerPlugin extends JavaPlugin {
 
         Chosen(Set<String> parts) {
             this.parts = parts;
+        }
+
+        /** Hills of stone with a chest in each chunk, when the game makes no ground. */
+        @Override
+        public void generateNoise(WorldInfo world, Random random, int x, int z, ChunkData chunk) {
+            if (parts.contains("noise")) {
+                return;
+            }
+            for (int column = 0; column < 256; column++) {
+                int top = hill((x << 4) + (column & 15), (z << 4) + (column >> 4));
+                chunk.setRegion(column & 15, world.getMinHeight(), column >> 4, (column & 15) + 1, top, (column >> 4) + 1, Material.STONE);
+                if (parts.contains("meadow")) {
+                    chunk.setBlock(column & 15, top, column >> 4, Material.GRASS_BLOCK);
+                }
+            }
+            chunk.setBlock(8, 20, 8, Material.CHEST);
+        }
+
+        @Override
+        public BiomeProvider getDefaultBiomeProvider(WorldInfo world) {
+            return parts.contains("noise") ? null : new BiomeProvider() {
+                @Override
+                public Biome getBiome(WorldInfo world, int x, int y, int z) {
+                    return Biome.FOREST;
+                }
+
+                @Override
+                public List<Biome> getBiomes(WorldInfo world) {
+                    return List.of(Biome.FOREST);
+                }
+            };
         }
 
         @Override

@@ -5,6 +5,7 @@ import static gopher.helper.Reflect.callStatic;
 import static gopher.helper.Reflect.game;
 import static gopher.helper.Reflect.getStatic;
 
+import gopher.helper.Shaper.Shape;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -12,7 +13,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,7 +89,11 @@ public final class Main {
                     Place place = place(text(in));
                     int x = in.readInt();
                     int z = in.readInt();
-                    answer(id, place.land.ask(terrain -> terrain.chunk(place.dimension, x, z, false)).thenApplyAsync(Main::compact, workers));
+                    List<Shape> shapes = new ArrayList<>();
+                    while (in.available() > 0) {
+                        shapes.add(new Shape(in.readInt(), in.readInt(), in.readNBytes(in.readInt())));
+                    }
+                    answer(id, place.land.ask(terrain -> terrain.chunk(place.dimension, x, z, false, shapes)).thenApplyAsync(Main::compact, workers));
                 }
                 case UPGRADE_CHUNK -> {
                     String dimension = text(in);
