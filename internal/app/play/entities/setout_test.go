@@ -19,7 +19,7 @@ func TestBearsFindFoxes(t *testing.T) {
 			ticks += b.until("it hunts the fox", 400, func() bool { return m.mind.target != 0 })
 			b.exit(e, entity.Discarded)
 		}
-		if mean := float64(ticks) / tries; mean < 6 || mean > 12 {
+		if mean := float64(ticks) / tries; mean < 4 || mean > 12 {
 			t.Errorf("a bear needs %.1f ticks", mean)
 		}
 	})

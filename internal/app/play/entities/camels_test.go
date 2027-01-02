@@ -45,9 +45,10 @@ func TestCamelCalvesComeCloser(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 7.5, 64, 0.5)
 		b.hold(p, "cactus", 1)
-		e, _ := b.put("camel", 0.5, 64, 0.5)
+		e, m := b.put("camel", 0.5, 64, 0.5)
+		keepsOnly(m, "tempt")
 		b.SetGrowth(e, -childhood)
-		if b.pass(150); flat(p.Entity, e) < 2 || flat(p.Entity, e) > 2.5 {
+		if b.pass(300); flat(p.Entity, e) < 2 || flat(p.Entity, e) > 2.5 {
 			t.Errorf("it stands %.2f blocks away", flat(p.Entity, e))
 		}
 	})

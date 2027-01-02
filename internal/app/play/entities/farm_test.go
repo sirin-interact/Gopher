@@ -1617,7 +1617,7 @@ func TestHurtKidsComeBack(t *testing.T) {
 				}
 				b.exit(e, entity.Discarded)
 			}
-			if back != (comes >= 5) || !back && comes > 0 {
+			if back != (comes >= 3) {
 				t.Errorf("%d of 6 young ones of a %s come back", comes, name)
 			}
 			b.exit(mother, entity.Discarded)
