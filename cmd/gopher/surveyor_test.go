@@ -38,7 +38,7 @@ func testSurveyor(t *testing.T, k *kit) {
 		}
 	}
 
-	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "command minecart= 0 fine 3", "no output= 3")
+	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "another command=say hi 0", "command minecart= 0 fine 3", "no output= 0 say hi Ann")
 	r.command("data get block 10 -60 8 SuccessCount")
 	r.says("has the following block data: 7")
 	r.command("data get block 10 -60 8 LastOutput")
@@ -48,7 +48,7 @@ func testSurveyor(t *testing.T, k *kit) {
 		"target=false null true false true true true", "no target=true false false", "just a hole=true true 42 42 96 false", "conduit with a hole=true false 41 41 80 true",
 		"conduit gone=false false 0 0 0 true false false 0 0 0 true")
 
-	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE WEST back pushed STICKY_PISTON WEST back head")
+	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE EAST back pushed STICKY_PISTON EAST back head")
 	r.command("stop")
 	r.wantEnd(exitOK)
 }

@@ -558,7 +558,7 @@ final class StateChecks {
         block.setType(Material.AIR);
     }
 
-    /** The face is that of the piston, which pulls the other way. What moves is saved in different forms. */
+    /** Measured on Paper: the face is that of the piston, also when it pulls. What moves is saved in different forms. */
     public static void movingBlocksAreNamed() {
         needsPack();
         Compound stairs = Compound.of("Properties", Compound.of("facing", "west")).with("Name", "minecraft:oak_stairs");
@@ -568,7 +568,7 @@ final class StateChecks {
             same(List.of(BlockFace.EAST, true, false), List.of(out.getDirection(), out.isExtending(), out.isPistonHead()));
         }
         MovingPiston back = moving(Compound.of("facing", (byte) 1).with("source", (byte) 1));
-        same(List.of(Material.AIR, BlockFace.DOWN, false, true),
+        same(List.of(Material.AIR, BlockFace.UP, false, true),
                 List.of(back.getMovingBlock().getMaterial(), back.getDirection(), back.isExtending(), back.isPistonHead()));
     }
 
@@ -586,10 +586,20 @@ final class StateChecks {
         state.update();
         CommandBlock now = (CommandBlock) block.getState();
         same(List.of(Component.text("done"), 4), List.of(now.lastOutput(), now.getSuccessCount()));
+        now.setCommand("say hi");
+        same(List.of("say hi", 0), List.of(now.getCommand(), now.getSuccessCount()));
+        now.setCommand(null);
+        same("", now.getCommand());
         CommandMinecart cart = world().spawn(block.getLocation(), CommandMinecart.class);
         cart.lastOutput(Component.text("done"));
         cart.setSuccessCount(4);
         same(List.of(Component.text("done"), 4), List.of(cart.lastOutput(), cart.getSuccessCount()));
+        cart.setCommand("say hi");
+        same(List.of("say hi", 0), List.of(cart.getCommand(), cart.getSuccessCount()));
+        cart.setName("Ann");
+        same("Ann", cart.getName());
+        cart.setName(null);
+        same("@", cart.getName());
         cart.remove();
         block.setType(Material.AIR);
     }
