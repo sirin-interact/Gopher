@@ -245,7 +245,7 @@ func (s *Entities) takesPose(r *room, p *Player) {
 // stance picks the pose a player wants and that fits where it is. It reports false when none does.
 func (s *Entities) stance(sp *entity.Space, p *Player) (pose uint8, ok bool) {
 	k, e := &s.known, p.Entity
-	if p.sleeps {
+	if p.sleeps && e.Vehicle == 0 {
 		return k.sleeping, true
 	}
 	pose = k.standing

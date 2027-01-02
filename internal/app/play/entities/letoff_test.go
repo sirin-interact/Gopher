@@ -317,7 +317,7 @@ func TestPlayersGetOffWhenTheyLeaveTheGame(t *testing.T) {
 	alike(t, "its file", []any{file.Has(rootVehicle), p.Body.Pos, alive(boat)}, []any{true, seat, false})
 }
 
-// How high somebody sits has nothing to do with whether it holds the key for sneaking, or lives.
+// How high somebody sits has nothing to do with whether it holds the key for sneaking, lives or sleeps.
 func TestPlayersSitAlikeInEveryPose(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.blocks.Fill(-9, 63, -9, 9, 63, 9, "grass_block")
@@ -326,11 +326,19 @@ func TestPlayersSitAlikeInEveryPose(t *testing.T) {
 		b.pass(1)
 		seat := p.Body.Pos
 		near(t, "height", seat.Y, 64-0.4125)
-		for _, pose := range []string{"crouching", "sleeping", "dying"} {
-			b.setPose(p.Entity, b.Types.Pose(pose))
-			if b.sit(b.rooms[0], b.level.Ents.ByID(p.Vehicle)); p.Body.Pos != seat {
-				t.Errorf("%s at %v, want %v", pose, p.Body.Pos, seat)
-			}
+		b.SetSneaking(p, true)
+		b.pass(2)
+		alike(t, "sneaks", p.Body.Pos, seat)
+		b.Hurt(p.Entity, b.Damage("minecraft:generic_kill"), 1000)
+		b.pass(2)
+		alike(t, "is dead", []any{p.Dead(), p.Body.Pos}, []any{true, seat})
+
+		q, _ := b.join("Bob", 2.5, 64, 2.5)
+		intoTheBed(b, q)
+		b.Ride(q.Entity, b.launch("oak_boat", 0.5, 64, 0.5))
+		for range 3 {
+			alike(t, "sleeps", []any{b.Sleeps(q.Entity), q.Body.Pose, q.Body.Pos}, []any{true, b.known.standing, seat})
+			b.pass(1)
 		}
 	})
 }

@@ -697,7 +697,9 @@ func (s *Entities) mount(rider, vehicle *entity.Entity) {
 		l.Fallen = 0
 	}
 	if p, ok := rider.Logic.(*Player); ok {
-		p.put = false // its client follows the vehicle now
+		if p.put = false; p.sleeps { // its client follows the vehicle now, on which it sits also while it sleeps
+			s.takesPose(r, p)
+		}
 	}
 }
 
