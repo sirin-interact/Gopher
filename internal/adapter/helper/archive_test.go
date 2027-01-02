@@ -258,6 +258,24 @@ func exists(path string) bool {
 	return err == nil
 }
 
+// TestFinalFields has every Java change them, which Minecraft needs, and lets those that take it use an archive.
+func TestFinalFields(t *testing.T) {
+	h, _ := pretended(t, nil)
+	for major, want := range map[int]string{25: "", 26: "--illegal-final-field-mutation=allow", 27: "--illegal-final-field-mutation=allow", 28: "--enable-final-field-mutation=ALL-UNNAMED"} {
+		all, err := h.arguments(Runtime{Major: major}, h.o.Dir, "helper.jar")
+		must(t, err)
+		got := ""
+		for _, a := range all {
+			if strings.Contains(a, "final-field") {
+				got += a
+			}
+		}
+		if got != want {
+			t.Errorf("Java %d starts with %q", major, got)
+		}
+	}
+}
+
 // TestArchiveDependsOnItsFiles has nobody use an archive of another jar.
 func TestArchiveDependsOnItsFiles(t *testing.T) {
 	w := newWorkshop(t)

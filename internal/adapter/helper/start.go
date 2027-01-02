@@ -47,6 +47,7 @@ const (
 
 	// noFinalFields is the major version from which on Java wants to be told that final fields are changed.
 	noFinalFields = 26
+	warnsOnly     = 27 // the last one that is known to do no more than warn about it otherwise
 )
 
 // start returns at once. The session gets ready, or ends, later.
@@ -199,8 +200,11 @@ func (h *Helper) arguments(r Runtime, dir, jar string, more ...string) ([]string
 	} else {
 		args = append(args, "-XX:+UseG1GC", "-XX:ConcGCThreads=1", "-XX:ParallelGCThreads="+strconv.Itoa(h.o.Threads))
 	}
-	if r.Major >= noFinalFields {
+	switch {
+	case r.Major > warnsOnly:
 		args = append(args, "--enable-final-field-mutation=ALL-UNNAMED")
+	case r.Major >= noFinalFields: // the other flag takes half of the archive away in Java 26, and all of it in 27
+		args = append(args, "--illegal-final-field-mutation=allow")
 	}
 	return append(append(args, more...), "-cp", strings.Join(entries, string(os.PathListSeparator)), mainClass), nil
 }
