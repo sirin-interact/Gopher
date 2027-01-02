@@ -77,3 +77,60 @@ func TestYoungOnesFollowAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestNothingKeepsYoungOnesFromFollowing: on the official servers a calf that was hit gets 5.3 blocks closer to its mother in 40 ticks,
+// and one on its way to food turns to her every ten ticks and has come 2.5 of 3.6 blocks far after 30.
+func TestNothingKeepsYoungOnesFromFollowing(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 20.5)
+	mother, m := b.put("cow", 8.5, 64, 0.5)
+	m.Still = true
+	b.pass(20)
+	young := func() *entity.Entity {
+		e, _ := b.put("cow", 0.5, 64, 0.5)
+		b.SetGrowth(e, -childhood)
+		return e
+	}
+	for range 5 {
+		e := young()
+		b.pass(5)
+		b.Hurt(e, b.Damage("minecraft:player_attack"), 1)
+		if b.pass(60); flat(e, mother) > 5.5 {
+			t.Errorf("a calf that was hit is %.1f blocks away from its mother", flat(e, mother))
+		}
+		b.exit(e, entity.Discarded)
+	}
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -5.5, Y: 64, Z: 0.5}})
+	b.hold(p, "wheat", 1)
+	b.pass(2)
+	e := young()
+	if b.pass(30); e.Body.Pos.X > -1.5 || e.Body.Pos.X < -2.6 {
+		t.Errorf("a calf between food and its mother has gone %.1f blocks", 0.5-e.Body.Pos.X)
+	}
+}
+
+// TestFoodKeepsFoalsFromFollowing: on the official servers a mare does not turn a foal away from food, as a cow does a calf, but one that
+// was hit goes on to her.
+func TestFoodKeepsFoalsFromFollowing(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", -5.5, 64, 0.5)
+		b.hold(p, "golden_carrot", 1)
+		for _, name := range []string{"horse", "donkey"} {
+			mare, m := b.put(name, 6.5, 64, 0.5)
+			m.Still = true
+			e, m := b.put(name, 0.5, 64, 0.5)
+			b.SetGrowth(e, -childhood)
+			for range 30 {
+				if b.pass(1); e.Body.Vel.X > 0 {
+					t.Fatalf("a young %s turns away from food", name)
+				}
+			}
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 30.5}})
+			b.Hurt(e, b.Damage("minecraft:player_attack"), 1)
+			b.until("it goes to the mare", 40, func() bool { return m.mind.pace == 1 && between(m.mind.goal, mare.Body.Pos) < 0.01 })
+			b.exit(e, entity.Discarded)
+			b.exit(mare, entity.Discarded)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -5.5, Y: 64, Z: 0.5}})
+		}
+	})
+}

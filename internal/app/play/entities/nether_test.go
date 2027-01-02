@@ -2000,8 +2000,8 @@ func TestDeadPiglinForgets(t *testing.T) {
 			b.pass(1)
 		}
 		equal(t, "end of its anger", x.Until, calm)
-		if _, angry := b.Save(e).Get("anger_end_time"); angry {
-			t.Error("a calm one is saved with anger")
+		if until, _ := b.Save(e).Int64("anger_end_time"); until != calm {
+			t.Errorf("a calm one is saved with anger until %d", until)
 		}
 		if n < deadPiglinRage-20 || n > deadPiglinRage+deadPiglinRageMore {
 			t.Errorf("it forgets after %d ticks", n)

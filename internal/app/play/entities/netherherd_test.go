@@ -454,3 +454,22 @@ func TestIngotsOfKilledPiglinsStay(t *testing.T) {
 		equal(t, "ingots", p.Inventory.Get(p.Held).Count+b.dropped()["minecraft:gold_ingot"], int32(3))
 	})
 }
+
+// TestHoglinsCourtInPeace: on the official servers two that have chosen each other aim at a player only after the young one is born.
+func TestHoglinsCourtInPeace(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 40.5)
+		_, m := b.put("hoglin", 0.5, 64, 0.5)
+		_, x := b.put("hoglin", 6.5, 64, 0.5)
+		m.Love, x.Love = inLove, inLove
+		b.until("they choose each other", 30, func() bool { return m.mind.mate != 0 && x.mind.mate != 0 })
+		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 5.5}})
+		b.until("a young one is born", 200, func() bool {
+			if m.Love > 0 && (m.mind.target != 0 || x.mind.target != 0) {
+				t.Fatal("they hunt before that")
+			}
+			return m.Love == 0
+		})
+		b.until("they hunt after that", 60, func() bool { return m.mind.target == p.ID && x.mind.target == p.ID })
+	})
+}

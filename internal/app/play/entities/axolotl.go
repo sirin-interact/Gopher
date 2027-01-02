@@ -28,9 +28,9 @@ const (
 	axolotlMostHelp  = 2400
 	axolotlBlue      = 4
 	axolotlBlueOdds  = 1200
-	axolotlCommon    = 4  // colors that appear by themselves
-	axolotlFinds     = 5  // blocks from which it finds back to the water
-	axolotlLookOdds  = 10 // of so many tries to look for water, because it looks at many blocks
+	axolotlCommon    = 4 // colors that appear by themselves
+	axolotlFinds     = 6 // blocks from which it finds back to the water
+	axolotlLooks     = 5 // tries until it looks for water again while it stands, because it looks at many blocks
 
 	axolotlCruise = 0.1
 	axolotlCrawl  = 0.15 // share of its speed that it has on land
@@ -279,10 +279,16 @@ func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
 func axolotlSeeksWater(rank int8) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if !t.w.s.lures || t.m.fluids.Water > 0 || m.dice.below(axolotlLookOdds) != 0 || !t.mayLook() {
+		if !t.w.s.lures || t.m.fluids.Water > 0 || !t.b.OnGround { // no way begins in the air
+			return false
+		} else if t.walking() { // it ends its stroll first
+			m.retry = 0
+			return false
+		} else if m.retry--; m.retry > 0 || !t.mayLook() {
 			return false
 		}
-		at, ok := shoreFind(t, axolotlFinds, -4, 2, shoreDeep)
+		m.retry = axolotlLooks
+		at, ok := shoreFind(t, axolotlFinds, -4, 2, turtleWater)
 		return ok && t.leave(middle(at), axolotlPace)
 	}, stay: walking, end: halts}
 }

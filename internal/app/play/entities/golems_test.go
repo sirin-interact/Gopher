@@ -237,7 +237,7 @@ func TestIronGolemAnger(t *testing.T) {
 				equal(t, "hunts the wolf", TargetOf(e), wolf.ID)
 				continue
 			}
-			if x.Until < now+ironGolemRage || x.Until > now+ironGolemRage+ironGolemRageMore {
+			if x.Until < now+rage || x.Until > now+rage+rageMore {
 				t.Errorf("angry until %d", x.Until)
 			}
 			saved := b.again(e)
@@ -378,7 +378,7 @@ func TestIronGolemsStayAngry(t *testing.T) {
 	now += 1000
 	b.pass(1)
 	equal(t, "at whom", x.At, husk.UUID)
-	if x.Until < now+ironGolemRage || x.Until > now+ironGolemRage+ironGolemRageMore {
+	if x.Until < now+rage || x.Until > now+rage+rageMore {
 		t.Errorf("angry until %d at %d", x.Until, now)
 	}
 	b.Kill(husk)
