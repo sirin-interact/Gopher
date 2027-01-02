@@ -90,6 +90,8 @@ public final class EntityKinds {
         TRAITS.put("Bee", AnimalTraits.OfBee.class);
         TRAITS.put("PigZombie", MonsterTraits.OfPigZombie.class);
         TRAITS.put("entity.minecart.SpawnerMinecart", SpawnerCart.class);
+        TRAITS.put("entity.Parrot", AnimalTraits.OfParrot.class);
+        TRAITS.put("entity.Skeleton", MonsterTraits.OfSkeleton.class);
         TRAITS.put("minecart.SpawnerMinecart", SpawnerTraits.class);
         TRAITS.put("Rabbit", AnimalTraits.OfRabbit.class);
         TRAITS.put("Creeper", MonsterTraits.OfCreeper.class);
@@ -137,6 +139,7 @@ public final class EntityKinds {
         TRAITS.put("entity.Zombie", FormerTraits.OfZombie.class);
         TRAITS.put("Ocelot", FormerTraits.OfOcelot.class);
         TRAITS.put("entity.Boat", FormerTraits.OfBoat.class);
+        TRAITS.put("bukkit.entity.Guardian", FormerTraits.OfGuardian.class);
         TRAITS.put("EvokerFangs", FormerTraits.OfFangs.class);
         TRAITS.put("entity.AbstractHorse", FormerTraits.OfHorse.class);
         TRAITS.put("entity.AbstractSkeleton", FormerTraits.OfSkeleton.class);

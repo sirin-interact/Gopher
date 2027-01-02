@@ -67,7 +67,10 @@ var views = map[string]view{
 		n, ok := v.Int32(theValue)
 		return ok && entities.SetSips(e, n)
 	}},
-	"roams": {roamsView, setRoams},
+	"roams":     {roamsView, setRoams},
+	"igniter":   {(*API).igniterView, (*API).setIgniter},
+	"sways":     {get: (*API).swaysView},
+	"snowedFor": {get: func(_ *API, e *entity.Entity) any { return ticksIn(entities.InSnowFor(e)) }},
 	// Where its ways may lead.
 	"passage": {func(a *API, e *entity.Entity) any {
 		x := a.game.Entities.PassageOf(e)

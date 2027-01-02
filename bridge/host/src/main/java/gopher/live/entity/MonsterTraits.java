@@ -82,6 +82,7 @@ public final class MonsterTraits {
     }
 
     public static final class OfCreeper {
+        private static final String IGNITER = "igniter";
         private static final String LIT = "DATA_IS_IGNITED";
         private static final String POWERED = "DATA_IS_POWERED";
 
@@ -92,16 +93,25 @@ public final class MonsterTraits {
         }
 
         public static void ignite(HostEntity self) {
-            setIgnited(self, true);
+            light(self, true, null);
+        }
+
+        public static void ignite(HostEntity self, Entity igniter) {
+            light(self, true, igniter);
         }
 
         public static void setIgnited(HostEntity self, boolean ignited) {
+            light(self, ignited, null);
+        }
+
+        private static void light(HostEntity self, boolean ignited, Entity igniter) {
             if (self.flag(LIT, false) == ignited) {
                 return;
             }
             CreeperIgniteEvent event = new CreeperIgniteEvent((Creeper) self, ignited);
             if (event.callEvent()) {
                 self.field(LIT, Nbt.flag(event.isIgnited()));
+                self.field(IGNITER, Entities.idOf(igniter));
             }
         }
 
@@ -116,13 +126,16 @@ public final class MonsterTraits {
             self.field(POWERED, Nbt.flag(powered));
         }
 
-        public static void ignite(HostEntity self, Entity igniter) {
-            ignite(self);
-        }
-
-        /** The core does not remember who it was. */
         public static Entity getIgniter(HostEntity self) {
-            return null;
+            return Live.entities().byId(self.integer(IGNITER, Entities.NOBODY));
+        }
+    }
+
+    public static final class OfSkeleton {
+        private OfSkeleton() {}
+
+        public static int inPowderedSnowTime(HostEntity self) {
+            return self.integer("snowedFor", 0);
         }
     }
 

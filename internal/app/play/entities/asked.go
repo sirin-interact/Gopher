@@ -283,6 +283,51 @@ func DancesTo(e *entity.Entity) (at geom.BlockPos, ok bool) {
 	return at, false
 }
 
+// ParrotDances reports whether a parrot dances to a jukebox.
+func (s *Entities) ParrotDances(e *entity.Entity) (dances, ok bool) {
+	x, ok := natureIn[*Parrot](e)
+	if !ok || !x.dances {
+		return false, ok
+	}
+	box, music := s.feeling.(jukeboxes)
+	return music && between(middle(x.music), e.Body.Pos) <= parrotMusic*parrotMusic && box.Plays(s.Level(e), x.music), true
+}
+
+// Igniter returns who has lit a creeper, nil if nobody has or that one is not here.
+func (s *Entities) Igniter(e *entity.Entity) *entity.Entity {
+	if x, ok := natureIn[*Creeper](e); ok && x.Lit {
+		return s.anyone(x.igniter)
+	}
+	return nil
+}
+
+// SetIgniter says who has lit a creeper, nil for nobody.
+func SetIgniter(e, by *entity.Entity) bool {
+	x, ok := natureIn[*Creeper](e)
+	if ok {
+		if x.igniter = (entity.UUID{}); by != nil {
+			x.igniter = by.UUID
+		}
+	}
+	return ok
+}
+
+// InSnowFor returns for how many ticks a being has been in powder snow that can change it, also those since it has begun to turn.
+func InSnowFor(e *entity.Entity) (ticks int32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return 0, false
+	}
+	x := turningOf(m)
+	switch {
+	case x == nil:
+		return 0, false
+	case x.Turns >= 0:
+		return turnIces + max(turnLasts-x.Turns, 0), true
+	}
+	return x.Iced, true
+}
+
 // SinceSting returns the ticks since a bee has stung. The more there are, the sooner it dies.
 func SinceSting(e *entity.Entity) (ticks int32, ok bool) {
 	x, ok := natureIn[*Bee](e)
