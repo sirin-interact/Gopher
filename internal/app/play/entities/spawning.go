@@ -36,6 +36,7 @@ type flock struct {
 	box      geom.AABB // around their feet
 	from, to int       // in zone.feet
 	reach    int32     // chunks around them in which beings appear, 0 for none
+	runs     int32     // chunks around them that run, which are at least as many
 	more     int32     // chunks beyond those of the census that count for them
 }
 
@@ -50,9 +51,9 @@ func (f *flock) reaches(p geom.ChunkPos, chunks int32) bool {
 
 // foot is where a player is.
 type foot struct {
-	home  geom.ChunkPos
-	at    geom.Vec3
-	reach int32
+	home        geom.ChunkPos
+	at          geom.Vec3
+	reach, runs int32
 }
 
 // ring is the chunks around a home.
@@ -71,9 +72,10 @@ type zone struct {
 	list    []tick.RegionKey
 	next    []ring // buffer
 
-	living int32             // chunks up to spawnReach away from players in which something can live, as of the last survey
+	around int32             // chunks up to spawnReach away from players, as of the last survey
 	reach  int32             // chunks around a player in which beings appear
 	own    map[*Player]int32 // the same for those to whom a plugin gives another reach
+	runs   func(*Player) int32
 }
 
 func (z *zone) gather(players []*Player) {
@@ -84,20 +86,24 @@ func (z *zone) gather(players []*Player) {
 			if !ok {
 				reach = z.reach
 			}
-			z.feet = append(z.feet, foot{entity.ChunkAt(p.Body.Pos), p.Body.Pos, reach})
+			runs := max(z.reach, spawnReach)
+			if z.runs != nil {
+				runs = z.runs(p)
+			}
+			z.feet = append(z.feet, foot{entity.ChunkAt(p.Body.Pos), p.Body.Pos, min(reach, runs), runs})
 		}
 	}
 	slices.SortFunc(z.feet, func(a, b foot) int { return byPlace(a.home, b.home) })
 	for i, f := range z.feet {
 		if i == 0 || f.home != z.feet[i-1].home {
-			z.flocks = append(z.flocks, flock{home: f.home, box: geom.AABB{Min: f.at, Max: f.at}, from: i, reach: f.reach})
+			z.flocks = append(z.flocks, flock{home: f.home, box: geom.AABB{Min: f.at, Max: f.at}, from: i})
 		}
 		k := &z.flocks[len(z.flocks)-1]
 		k.box, k.to = geom.AABB{
 			Min: geom.Vec3{X: min(k.box.Min.X, f.at.X), Y: min(k.box.Min.Y, f.at.Y), Z: min(k.box.Min.Z, f.at.Z)},
 			Max: geom.Vec3{X: max(k.box.Max.X, f.at.X), Y: max(k.box.Max.Y, f.at.Y), Z: max(k.box.Max.Z, f.at.Z)},
 		}, i+1
-		k.reach = max(k.reach, f.reach)
+		k.reach, k.runs = max(k.reach, f.reach), max(k.runs, f.runs)
 	}
 }
 
@@ -236,15 +242,15 @@ func (z *zone) cover(r *room, c ring, by int32) {
 
 // census counts the beings that share the limits of their category.
 type census struct {
-	total   []int32   // by category
+	total   []int32   // by category, when it was taken
 	homes   []flock   // the players when it was taken, by row
-	at      [][]int32 // by home and category
+	at, had [][]int32 // by home and category, now and when it was taken
 	charges []charge
 	here    []tally // the beings of the chunk that is being counted
-	reach   int32   // chunks around a home that count for it
-	more    int32   // chunks beyond that which count for some of them
+	shared  bool    // the limit of all players together matters, too
+	reach   int32   // then the chunks around a home that count for it
+	wide    int32   // the most chunks around any home that count for it
 	open    uint64  // categories with room for more, one bit each
-	before  []int32 // total as it was counted
 	turn    uint64  // of the regions, from 0 to spawnTurns-1
 	luck    float64 // rounds the share of a turn, so that no region has an advantage
 }
@@ -257,19 +263,22 @@ type charge struct {
 
 func (s *Entities) count(r *room) {
 	c := &r.census
-	c.reach, c.more = r.set.SpawnReach, 0
+	c.shared, c.reach, c.wide = r.set.Shared, r.set.SpawnReach, 0
 	c.total = append(c.total[:0], make([]int32, len(s.data.Categories))...)
 	c.homes = append(c.homes[:0], r.zone.flocks...)
-	c.at = slices.Grow(c.at[:0], len(c.homes))[:len(c.homes)]
+	c.at, c.had = slices.Grow(c.at[:0], len(c.homes))[:len(c.homes)], slices.Grow(c.had[:0], len(c.homes))[:len(c.homes)]
 	for i := range c.at {
-		c.homes[i].more = max(c.homes[i].reach-c.reach, 0)
-		c.more = max(c.more, c.homes[i].more)
+		f := &c.homes[i]
+		if f.more = max(f.reach-c.reach, 0); c.shared {
+			c.wide = max(c.wide, c.reach+f.more)
+		} else {
+			c.wide = max(c.wide, f.runs)
+		}
 		c.at[i] = append(c.at[i][:0], make([]int32, len(s.data.Categories))...)
 	}
 	c.charges = c.charges[:0]
 	d := dice(s.env.Seed ^ s.clock*0x9E3779B97F4A7C15)
 	c.luck = d.share()
-	defer func() { c.before = append(c.before[:0], c.total...) }()
 	for p := range r.ents.Chunks() {
 		c.here = c.here[:0]
 		for _, e := range r.ents.InChunk(p) {
@@ -288,12 +297,23 @@ func (s *Entities) count(r *room) {
 		}
 		c.addAll(p)
 	}
+	for i := range c.at {
+		c.had[i] = append(c.had[i][:0], c.at[i]...)
+	}
+}
+
+// holds reports whether what lives in a chunk fills the limits of the players of a home.
+func (c *census) holds(f *flock, p geom.ChunkPos) bool {
+	if c.shared {
+		return f.reaches(p, c.reach+f.more)
+	}
+	return max(abs(p.X-f.home.X), abs(p.Z-f.home.Z)) <= f.runs
 }
 
 // add counts one more being of a category for everybody who lives around a chunk.
 func (c *census) add(p geom.ChunkPos, group uint8) {
 	for i, end := c.rows(p); i < end; i++ {
-		if f := &c.homes[i]; f.reaches(p, c.reach+f.more) {
+		if c.holds(&c.homes[i], p) {
 			c.at[i][group]++
 		}
 	}
@@ -323,7 +343,7 @@ func (c *census) addAll(p geom.ChunkPos) {
 		return
 	}
 	for i, end := c.rows(p); i < end; i++ {
-		if f := &c.homes[i]; f.reaches(p, c.reach+f.more) {
+		if c.holds(&c.homes[i], p) {
 			for _, t := range c.here {
 				c.at[i][t.group] += t.n
 			}
@@ -339,7 +359,7 @@ func (c *census) follow(flocks []flock) bool {
 		if !ok {
 			continue
 		}
-		if h.reach = flocks[k].reach; h.reach > c.reach+h.more {
+		if h.reach = flocks[k].reach; c.shared && h.reach > c.reach+h.more || !c.shared && h.runs != flocks[k].runs {
 			return false
 		}
 	}
@@ -349,8 +369,8 @@ func (c *census) follow(flocks []flock) bool {
 // rows returns the range of the homes in the rows around a chunk.
 func (c *census) rows(p geom.ChunkPos) (first, end int) {
 	before := func(f flock, z int32) int { return int(f.home.Z) - int(z) }
-	first, _ = slices.BinarySearchFunc(c.homes, p.Z-c.reach-c.more, before)
-	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+c.reach+c.more+1, before)
+	first, _ = slices.BinarySearchFunc(c.homes, p.Z-c.wide, before)
+	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+c.wide+1, before)
 	return first, first + n
 }
 
@@ -367,9 +387,8 @@ func (s *Entities) habitat(r *room, p geom.BlockPos) *habitat {
 	return nil
 }
 
-// survey counts the chunks around players in which something can live. A short simulation distance leaves room for fewer beings.
-func (s *Entities) survey(r *room) {
-	z := &r.zone
+// survey counts the chunks up to spawnReach away from players, whether they run or not.
+func (z *zone) survey() {
 	near := z.chunks
 	if z.reach != spawnReach {
 		near = map[geom.ChunkPos]int32{}
@@ -381,63 +400,57 @@ func (s *Entities) survey(r *room) {
 			}
 		}
 	}
-	z.living = 0
-	for p := range near {
-		if s.active(r, p) || s.outermost(r, p) {
-			z.living++
-		}
-	}
-}
-
-// outermost reports whether a chunk stands still only because it is at the edge of the land that is loaded.
-func (s *Entities) outermost(r *room, p geom.ChunkPos) bool {
-	if c := r.Blocks.Column(p); c == nil || c.Status != world.Full {
-		return false
-	}
-	var around [9]geom.ChunkPos
-	for i := range around {
-		around[i] = geom.ChunkPos{X: p.X + int32(i%3) - 1, Z: p.Z + int32(i/3) - 1}
-	}
-	return slices.ContainsFunc(around[:], func(p geom.ChunkPos) bool { return r.Blocks.Column(p) == nil }) &&
-		slices.ContainsFunc(around[:], func(p geom.ChunkPos) bool { return s.active(r, p) })
+	z.around = int32(len(near))
 }
 
 // limit is how many members of a category all players together may have.
 func (r *room) limit(group int) int64 {
-	return int64(r.groups[group].Cap) * int64(r.zone.living) / limitChunks
+	return int64(r.groups[group].Cap) * int64(r.zone.around) / limitChunks
 }
 
-// full reports whether a category has as many members as all players together may have by now. Regions have their turns one after the
-// other, and those of the first one leave their share of the room to the others.
-func (r *room) full(group int) bool {
-	c, limit := &r.census, r.limit(group)
-	before := int64(c.before[group])
+// quota is how much of a limit may be used up by now. Regions have their turns one after the other, and those of the first one
+// leave their share of the room to the others.
+func (c *census) quota(had int32, limit int64) int64 {
+	before := int64(had)
 	if room := limit - before; room > 0 {
-		limit = before + int64(float64(room)*float64(c.turn+1)/spawnTurns+c.luck)
+		return before + int64(float64(room)*float64(c.turn+1)/spawnTurns+c.luck)
 	}
-	return int64(c.total[group]) >= limit
+	return limit
 }
 
-// allows reports whether a category may grow around a chunk. One that no player reaches does not stop a group that comes there from another one.
-func (s *Entities) allows(r *room, group uint8, p geom.ChunkPos) bool {
-	limit := r.groups[group].Cap
-	if r.full(int(group)) {
-		return false
+// full reports whether no more members of a category may appear anywhere by now.
+func (r *room) full(group int) bool {
+	c := &r.census
+	if c.shared {
+		return int64(c.total[group]) >= r.limit(group)
 	}
-	if r.set.Shared {
-		return true
+	return !slices.ContainsFunc(c.at, func(n []int32) bool { return n[group] < r.groups[group].Cap })
+}
+
+// vacancies returns how many more members of a category may appear in a chunk. Everybody whose limits it fills must have room for
+// them. When all players share a limit, one of them is enough, and a group that begins below it is carried through.
+func (s *Entities) vacancies(r *room, group uint8, p geom.ChunkPos) (left int64) {
+	c, limit := &r.census, int64(r.groups[group].Cap)
+	if c.shared && r.full(int(group)) {
+		return 0
 	}
-	c, reached := &r.census, false
 	for i, end := c.rows(p); i < end; i++ {
-		switch f := &c.homes[i]; {
-		case !f.reaches(p, c.reach+f.more):
-		case c.at[i][group] >= limit:
-			reached = true
-		case f.reaches(p, f.reach):
-			return true
+		f := &c.homes[i]
+		if !c.holds(f, p) {
+			continue
+		}
+		have := int64(c.at[i][group])
+		open := have < c.quota(c.had[i][group], limit)
+		switch {
+		case !c.shared && !open:
+			return 0
+		case !c.shared && (left == 0 || limit-have < left):
+			left = limit - have
+		case c.shared && open && f.reaches(p, f.reach):
+			return math.MaxInt64
 		}
 	}
-	return !reached
+	return left
 }
 
 // Share is how much of a limit a category of beings has used up.
@@ -449,7 +462,7 @@ type Share struct {
 // Shares counts the beings of a level, for all players together, and says in how many chunks they may appear by themselves.
 func (s *Entities) Shares(l *tick.Level) (list []Share, chunks int) {
 	r := s.rooms[l.Index]
-	s.survey(r)
+	r.zone.survey()
 	s.count(r)
 	for i := range r.groups {
 		if c := &r.groups[i]; c.Cap >= 0 {
@@ -491,14 +504,16 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 			continue
 		}
 		s.look(r)
+		r.zone.runs = s.env.Runs
 		r.zone.move(r)
 		r.dwell(t.Number)
 		if r.census.open = 0; len(r.zone.homes) == 0 || r.set.NoArrivals || !s.rule(r.Level, "minecraft:spawn_mobs") {
+			r.census.total = nil // many may be gone when it goes on
 			continue
 		}
 		s.lookForStart(r)
-		if t.Number%surveyEvery == 0 || r.zone.living == 0 {
-			s.survey(r)
+		if r.set.Shared && (t.Number%surveyEvery == 0 || r.zone.around == 0) {
+			r.zone.survey()
 		}
 		if t.Number%spawnTurns == 0 || r.census.total == nil || !r.census.follow(r.zone.flocks) {
 			s.count(r)
@@ -553,7 +568,7 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 		d := dice(s.env.Seed ^ t.Number*0x9E3779B97F4A7C15 ^ uint64(uint32(p.X))<<32 ^ uint64(uint32(p.Z)) ^ uint64(k.Dim)<<60)
 		d = dice(d.next()) // otherwise the numbers of one tick are those of the last one, moved by a place
 		for group := range s.data.Categories {
-			if r.census.open>>group&1 == 0 || !s.allows(r, uint8(group), p) {
+			if r.census.open>>group&1 == 0 || s.vacancies(r, uint8(group), p) <= 0 {
 				continue
 			}
 			for range r.attempts(group, t.Number) {
@@ -590,7 +605,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 			at.Z += d.below(spawnSide) - d.below(spawnSide)
 			spot := middle(at)
 			far := r.zone.distance(w.close, spot, leastFar*leastFar)
-			if far <= leastFar*leastFar || far > eyesight*eyesight || r.begins && between(r.start, spot) < leastFar*leastFar {
+			if far <= leastFar*leastFar || far > eyesight*eyesight || r.begins && between(r.start, spot) < leastFar*leastFar || at.Chunk() != p && !s.active(r, at.Chunk()) {
 				continue
 			}
 			h := s.habitat(r, at)
@@ -607,7 +622,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 			if pick.kind == registry.None || !lives.has(group, pick.kind) || !w.suits(d, pick.kind, at, far) || !s.affords(r, h, pick.kind, spot) {
 				continue
 			}
-			dst = append(dst, tick.Intent{Kind: tick.SpawnEntity, Pos: at, State: registry.State(pick.kind), Amount: lot, Vec: geom.Vec3{X: order}})
+			dst = append(dst, tick.Intent{Kind: tick.SpawnEntity, Pos: at, State: registry.State(pick.kind), Amount: lot, Vec: geom.Vec3{X: order, Y: float64(p.X), Z: float64(p.Z)}})
 			if made++; made >= s.flock(pick.kind) {
 				return dst
 			}
@@ -766,60 +781,60 @@ func (s *Entities) noteSpawn(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	r.comers = append(r.comers, *in)
 }
 
-// settleSpawns lets those appear that the chunks of a tick have found, one attempt after the other in random order. An attempt
-// that begins below the limit is carried through.
+// settleSpawns lets those appear that the chunks of a tick have found, one attempt after the other in random order, as long as the
+// chunk where it began has room.
 func (s *Entities) settleSpawns(t *tick.Tick) {
 	for _, r := range s.rooms {
 		if r == nil || len(r.comers) == 0 {
 			continue
 		}
 		slices.SortStableFunc(r.comers, func(a, b tick.Intent) int { return cmp.Compare(a.Vec.X, b.Vec.X) })
-		open := false
+		left := int64(0)
 		for i := range r.comers {
 			in := &r.comers[i]
 			if i == 0 || in.Vec.X != r.comers[i-1].Vec.X {
-				open = s.allows(r, s.data.Entities[in.State].Category, in.Pos.Chunk())
+				left = s.vacancies(r, s.data.Entities[in.State].Category, geom.ChunkPos{X: int32(in.Vec.Y), Z: int32(in.Vec.Z)})
 			}
-			if open {
-				s.commitSpawn(t, r.Level, in)
+			if left > 0 && s.commitSpawn(t, r.Level, in) {
+				left--
 			}
 		}
 		r.comers = r.comers[:0]
 	}
 }
 
-// commitSpawn lets one being appear, if its place is still free.
-func (s *Entities) commitSpawn(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
+// commitSpawn lets one being appear, if its place is still free, and reports whether it did.
+func (s *Entities) commitSpawn(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool {
 	r, kind := s.rooms[l.Index], registry.ID(in.State)
 	group := s.data.Entities[kind].Category
 	if !s.roomy(r, kind, in.Pos) {
-		return
+		return false
 	}
 	at, h, crowded := middle(in.Pos), s.habitat(r, in.Pos), false
 	if h == nil || !s.affords(r, h, kind, at) {
-		return
+		return false
 	}
 	r.ents.InBox(s.sizeOf(kind).At(at), func(o *entity.Entity) bool {
 		crowded = pushes(o)
 		return !crowded
 	})
 	if crowded || !s.isMob(kind) || r.stopped == (stopped{s.clock, in.Pos.Chunk(), group}) {
-		return
+		return false
 	}
 	ok, stop := s.env.Listener.Planning(l, at, kind, Naturally, nil)
 	if stop {
 		r.stopped = stopped{s.clock, in.Pos.Chunk(), group}
 	}
 	if !ok {
-		return
+		return false
 	}
 	e := s.newMob(kind, at)
 	if s.finishOneOf(e, l, Naturally, in.Amount); !s.appear(e, l, Naturally) {
-		return
+		return false
 	}
-	r.census.total[group]++
 	r.census.add(in.Pos.Chunk(), group)
 	if cost, ok := h.costs[kind]; ok {
 		r.census.charges = append(r.census.charges, charge{at, cost.charge})
 	}
+	return true
 }

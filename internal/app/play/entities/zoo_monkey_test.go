@@ -124,6 +124,7 @@ func (h *hoard) Breathing(*entity.Entity, *int32) bool            { return h.oft
 func (h *hoard) Lodging(*entity.Entity, int32, *int32, bool) bool { return h.answer() }
 func (h *hoard) Offering(*entity.Entity, *item.Offer, bool) bool  { return h.answer() }
 func (h *hoard) Hiring(*entity.Entity, *registry.ID) bool         { return h.answer() }
+func (h *hoard) Igniting(*entity.Entity, *int32) bool             { return h.answer() }
 
 func (h *hoard) Loading(_ *entity.Entity, _ item.Stack, _ bool, uses *bool) bool {
 	*uses = *uses && h.r.IntN(3) > 0

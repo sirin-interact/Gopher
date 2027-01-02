@@ -67,7 +67,7 @@ public final class EventSamples {
             Map.entry("Barter.id", "piglin"), Map.entry("MountJump.id", "horse"), Map.entry("SpellCast.id", "evoker"),
             Map.entry("PiglinRage.id", "zombified_piglin"), Map.entry("WardenRage.id", "warden"), Map.entry("BatSleeps.id", "bat"),
             Map.entry("StriderShivers.id", "strider"), Map.entry("DragonPhase.id", "ender_dragon"), Map.entry("RaidWave.wave", "pillager"),
-            Map.entry("CreeperLit.id", "creeper"), Map.entry("TrapSprings.id", "skeleton_horse"),
+            Map.entry("CreeperLit.id", "creeper"), Map.entry("FuseLit.id", "tnt_minecart"), Map.entry("TrapSprings.id", "skeleton_horse"),
             Map.entry("SlimeHops.id", "slime"), Map.entry("EndermanDares.id", "enderman"),
             Map.entry("EndermanEscapes.id", "enderman"), Map.entry("TurtleGoes.id", "turtle"), Map.entry("TurtleDigs.id", "turtle"),
             Map.entry("TurtleLays.id", "turtle"), Map.entry("WitchPotion.id", "witch"), Map.entry("FishPuffs.id", "pufferfish"),

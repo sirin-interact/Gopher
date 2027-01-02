@@ -275,6 +275,7 @@ public final class Events {
             case 528 -> new StriderShivers(in);
             case 534 -> new MobHops(in);
             case 535 -> new CreeperLit(in);
+            case 538 -> new FuseLit(in);
             case 536 -> new TrapSprings(in);
             case 537 -> new GolemVisits(in);
             case 540 -> new MobPath(in);
@@ -12090,6 +12091,38 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.bool(this.lit);
+            }
+        }
+    }
+
+    public static final class FuseLit extends Event {
+        public static final int NUMBER = 538;
+        private final int id;
+        private int fuse;
+
+        FuseLit(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.fuse = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int fuse() {
+            return this.fuse;
+        }
+
+        public void fuse(int v) {
+            this.fuse = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.fuse);
             }
         }
     }

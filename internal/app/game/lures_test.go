@@ -55,3 +55,17 @@ func TestPluginsAndNaturalSpawning(t *testing.T) {
 		}
 	})
 }
+
+// The limits of mobs count in as many chunks as run around a player.
+func TestChunksThatRunAroundSomebody(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	p := r.join("Alice").person()
+	r.do(func() {
+		for _, x := range [][3]int32{{7, 3, 3}, {4, 9, 4}} {
+			r.sessions.SetReach(r.main().level, x[0], x[1])
+			if n := r.runsAround(p.body); n != x[2] {
+				t.Errorf("%d chunks with a view of %d and a simulation of %d", n, x[0], x[1])
+			}
+		}
+	})
+}

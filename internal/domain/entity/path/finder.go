@@ -416,7 +416,11 @@ func (f *Finder) fall(p geom.BlockPos) int32 {
 // sink returns the bottom of the water at a node.
 func (f *Finder) sink(i int32) int32 {
 	for {
-		below := f.look(up(f.nodes[i].at, -1))
+		at := up(f.nodes[i].at, -1)
+		if f.kindAt(at) != Water { // the head can still be in water when the feet are not
+			return i
+		}
+		below := f.look(at)
 		if below == noNode || f.nodes[below].kind != Water {
 			return i
 		}
@@ -564,6 +568,20 @@ func (f *Finder) Surface(p geom.BlockPos) geom.BlockPos {
 			return p
 		}
 		p.Y++
+	}
+	return p
+}
+
+// Bed returns the lowest place in the water at p, or p itself where there is none.
+func (f *Finder) Bed(p geom.BlockPos) geom.BlockPos {
+	if f.kindAt(p) != Water {
+		return p
+	}
+	for range farthest {
+		if f.kindAt(up(p, -1)) != Water {
+			return p
+		}
+		p.Y--
 	}
 	return p
 }
