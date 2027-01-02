@@ -45,7 +45,7 @@ func bearKind(f *farmFinds) *species {
 	}
 	k.hunts = []goal{
 		onlyWhen(farmGrown, strikesBack(1, false)), onlyWhen(farmGrown, bearGuardsCub(2)), onlyWhen(farmGrown, bearRemembers(3)),
-		huntsAny(4, 10, &f.foxes, func(t *thought, _ *entity.Entity, _ *Mob) bool {
+		huntsAny(4, huntOdds, &f.foxes, func(t *thought, _ *entity.Entity, _ *Mob) bool {
 			return !t.m.Baby() || t.w.s.locks[t.e.Type] == entity.NoSlot
 		}),
 	}

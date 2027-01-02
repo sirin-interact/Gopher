@@ -1509,6 +1509,28 @@ func TestZombiesHuntGolemsAndTurtles(t *testing.T) {
 	}
 }
 
+// TestTurtlesAreFoundAsSoonAsOthers: on the official servers zombies, skeletons and drowned have seen a young turtle after 7.8 to 11.3
+// ticks on average.
+func TestTurtlesAreFoundAsSoonAsOthers(t *testing.T) {
+	inUndeadLabs(t, "zombie", func(t *testing.T, b *lab) {
+		b.mindless("turtle")
+		turtle, _ := b.put("turtle", 5.5, 64, 0.5)
+		b.SetGrowth(turtle, -100000)
+		for _, name := range []string{"zombie", "skeleton", "drowned"} {
+			ticks := 0
+			const tries = 100
+			for range tries {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				ticks += b.until("it hunts the turtle", 400, func() bool { return m.mind.target == turtle.ID })
+				b.exit(e, entity.Discarded)
+			}
+			if mean := float64(ticks) / tries; mean < 6 || mean > 12.5 {
+				t.Errorf("a %s needs %.1f ticks", name, mean)
+			}
+		}
+	})
+}
+
 // undeadBiomes lets the columns of a dimension hold biomes.
 func (b *lab) undeadBiomes(d *world.Dimension) world.Slots {
 	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
