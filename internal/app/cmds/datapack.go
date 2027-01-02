@@ -123,7 +123,7 @@ func (c *Commands) listPacks(src *Source, line *command.Context) (int, error) {
 					}
 					var names []text.Text
 					for i := range packs {
-						if p := &packs[i]; p.Enabled == kind.enabled && (p.Enabled || p.Source != port.Experiment) { // the game hides experiments that are off
+						if p := &packs[i]; p.Enabled == kind.enabled && len(c.env.Data.Lacks(p.Features)) == 0 {
 							names = append(names, p.label())
 						}
 					}
@@ -155,13 +155,13 @@ func (c *Commands) enablePack(src *Source, line *command.Context) (int, error) {
 					return 0, err
 				}
 				p := packNamed(packs, name)
-				switch {
-				case p == nil:
+				if p == nil {
 					return 0, command.Fail("commands.datapack.unknown", name)
-				case p.Enabled:
+				}
+				if missing := c.env.Data.Lacks(p.Features); len(missing) > 0 {
+					return 0, command.Fail("commands.datapack.enable.failed.no_flags", name, listOf(missing))
+				} else if p.Enabled {
 					return 0, command.Fail("commands.datapack.enable.failed", name)
-				case p.Source == port.Experiment:
-					return 0, command.Fail("commands.datapack.enable.failed.no_flags", name, listOf(p.Features))
 				}
 				var names []string
 				for _, x := range packs {
