@@ -162,6 +162,10 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
                 new Shepherd(this).goals();
                 return true;
             }
+            case "doors" -> {
+                new Shepherd(this).doors();
+                return true;
+            }
             case "walk" -> {
                 new Shepherd(this).walk();
                 return true;

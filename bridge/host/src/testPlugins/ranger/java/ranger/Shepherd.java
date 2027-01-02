@@ -118,6 +118,19 @@ final class Shepherd {
         pig.remove();
     }
 
+    /** Where its ways may lead. */
+    void doors() {
+        Cow cow = world.spawn(start.clone().add(4, 0, 4), Cow.class);
+        Pathfinder feet = cow.getPathfinder();
+        String before = feet.canOpenDoors() + " " + feet.canPassDoors() + ' ' + feet.canFloat();
+        feet.setCanOpenDoors(true);
+        feet.setCanFloat(false);
+        String after = feet.canOpenDoors() + " " + feet.canPassDoors() + ' ' + feet.canFloat();
+        feet.setCanPassDoors(false);
+        say("A cow goes through doors " + before + ", then " + after + ", then " + feet.canPassDoors());
+        cow.remove();
+    }
+
     void walk() {
         Pig pig = world.spawn(start.clone().add(4, 0, 4), Pig.class);
         Location to = start.clone().add(12, 0, 4);

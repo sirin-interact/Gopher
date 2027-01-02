@@ -5,6 +5,7 @@ import gopher.boot.HostContext;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.Location;
@@ -20,6 +21,11 @@ public abstract class HostPathfinder implements Pathfinder {
     /** Blocks to an entity that are close enough. */
     private static final int BESIDE = 1;
     private static final double MIDDLE = 0.5;
+    /** Where the ways of a mob may lead: through closed and open doors, and along the surface of water. */
+    private static final String PASSAGE = "passage";
+    private static final String CLOSED = "closed";
+    private static final String OPEN = "open";
+    private static final String FLOATS = "floats";
 
     private HostMob mob;
 
@@ -118,16 +124,36 @@ public abstract class HostPathfinder implements Pathfinder {
         return mob.did("walk", to(target.getLocation(), BESIDE).with("pace", speed));
     }
 
+    private boolean may(String where) {
+        return mob.field(PASSAGE) instanceof Compound passage && passage.flag(where, false);
+    }
+
+    private void let(String where, boolean may) {
+        mob.field(PASSAGE, Compound.of(where, Nbt.flag(may)));
+    }
+
     public boolean canOpenDoors() {
-        return false;
+        return may(CLOSED);
+    }
+
+    public void setCanOpenDoors(boolean may) {
+        let(CLOSED, may);
     }
 
     public boolean canPassDoors() {
-        return true;
+        return may(OPEN);
+    }
+
+    public void setCanPassDoors(boolean may) {
+        let(OPEN, may);
     }
 
     public boolean canFloat() {
-        return true;
+        return may(FLOATS);
+    }
+
+    public void setCanFloat(boolean may) {
+        let(FLOATS, may);
     }
 
     @Override
