@@ -91,6 +91,10 @@ The interpreter counts calls and rounds of loops. A method that is used a lot is
 
 Synchronized methods, loops inside handlers and recursion are all compiled; `jsr`, loops with several entries, class initialisers, methods over 8,000 bytes and those whose locals the VM looks for (`runWith`) are not.
 
+Compiled methods have no WebAssembly instance of their own: they share that of the first one, and only their machine code goes into the function table. What an instruction names is resolved before its method is compiled, as far as all classes are loaded. Code that did not run while the method was interpreted is called, not put in place. An If or Else that begins with a nop seldom runs; the fork puts its code at the end of the function and lets the other ways choose the registers. A comparison, or a method whose result only an If looks at, goes to the branch directly (`fuse.go`). Each class has the classes above it in front of its vtable, which answers casts and `instanceof` with one comparison. Native methods that are called through tables or method handles have functions as well (`wrap.go`).
+
+Class files, and the code for the interpreter, are in an arena outside of the heap of Go: they live as long as the VM and have no pointers.
+
 ## Exceptions
 
 `Thread.exc` holds the pending exception. Every function in Go that can throw says so, returns a zero value after throwing, and its callers check `t.exc != 0` and return. There are no Go panics for Java exceptions.
@@ -136,4 +140,4 @@ HotSpot is the oracle. `roma/testdata/programs/NAME.java` are run on both, and t
 5. Native libraries of plugins in Go, server internals, `java.desktop`, extractor and helper.
 6. Cache of machine code, snapshot of the booted heap, long runs, default.
 
-Known gaps: compiled frames keep references that are dead until the method returns (the collector reads all places of a frame); handles of native libraries exist only for what is in `roma/lib`; the class verifier is that of the library for the code it makes, not for classes from outside.
+Known gaps: gray images are drawn through their colors, where a real JVM copies the gray values; compiled frames keep references that are dead until the method returns (the collector reads all places of a frame); handles of native libraries exist only for what is in `roma/lib`; the class verifier is that of the library for the code it makes, not for classes from outside.
