@@ -29,11 +29,11 @@ func (s *Entities) factor(e *entity.Entity) float32 {
 
 // built returns the size and the height of the eyes that a being has in a pose.
 func (s *Entities) built(e *entity.Entity, pose uint8, baby bool) (entity.Size, float32) {
+	if s.prone(e, pose) {
+		return s.Types.Size(e.Type, pose, false)
+	}
 	size, eyes := s.Types.Size(e.Type, pose, baby)
 	f := s.factor(e)
-	if s.prone(e, pose) {
-		f = 1
-	}
 	return entity.Size{Width: size.Width * f, Height: size.Height * f}, eyes * f
 }
 

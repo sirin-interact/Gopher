@@ -79,7 +79,9 @@ func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	}
 	m.eyes = eyes
 	edit(e, func(b *entity.Body) { b.Size = size })
-	e.Set(s.babies[e.Type], m.Baby())
+	if slot := s.babies[e.Type]; m.Baby() || int(slot) < len(e.Meta) && e.Meta[slot] != nil {
+		e.Set(slot, m.Baby())
+	}
 	s.hurries(m, s.roomOf(e))
 	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
 		r.ents.Moved(e)

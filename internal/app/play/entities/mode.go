@@ -294,6 +294,11 @@ func (s *Entities) Pose(e *entity.Entity, pose uint8, fixed bool) {
 	case *Mannequin:
 		x.pose = pose
 	}
+	if r := s.roomOf(e); e.Vehicle != 0 && r != nil { // or its eyes would be in the seat
+		if v := r.ents.ByID(e.Vehicle); v != nil {
+			s.sit(r, v)
+		}
+	}
 }
 
 // Unpose ends a fixed pose. A player takes on its own at once.
@@ -315,5 +320,9 @@ func (s *Entities) setPose(e *entity.Entity, pose uint8) {
 	}
 	edit(e, func(b *entity.Body) { b.Pose = pose })
 	e.Set(s.known.pose, pose)
+	if l := LivingOf(e); l != nil && s.misfits(e, l) {
+		s.refit(e)
+		return
+	}
 	s.reshape(e)
 }

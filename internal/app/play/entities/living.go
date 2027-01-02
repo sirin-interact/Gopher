@@ -465,6 +465,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		if l.Fire = min(l.Fire, 0); !isMob { // the body of a mob is seen burning on
 			s.flame(e, false)
 		}
+		if isMob {
+			leavesBed(s, e, m, nil)
+		}
 		if d.Unseen {
 			s.cryOut(e, d.Cry)
 		} else {

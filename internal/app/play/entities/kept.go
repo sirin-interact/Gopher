@@ -340,13 +340,13 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw
 		}
 	})
+	if e.Body.Pose != fresh.Body.Pose {
+		s.reshape(e)
+	}
 	if x, ok := e.Logic.(*Mannequin); ok {
 		if x.stand(s, e, x.pose); e.Posed {
 			x.pose = e.Body.Pose
 		}
-	}
-	if e.Body.Pose != fresh.Body.Pose {
-		s.reshape(e)
 	}
 	s.ownPose(e)
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {
