@@ -134,6 +134,23 @@ func distance(simulation bool) worldField {
 	})
 }
 
+var sendDistance = worldField{
+	func(a *API, l *tick.Level) any { return a.game.Sessions.Sends(l) },
+	func(a *API, l *tick.Level, v any) bool {
+		n, ok := sendable(v)
+		if ok {
+			a.game.Sessions.SetSends(l, n)
+		}
+		return ok
+	},
+}
+
+// sendable reads how many chunks away players get them, where -1 stands for as far as they see and becomes 0.
+func sendable(v any) (int32, bool) {
+	n, ok := nbt.AsInt32(v)
+	return max(n, 0), ok && (n == -1 || n >= 2 && n <= farthest)
+}
+
 func decimalField(part func(*entities.Settings) *float64) worldField {
 	return worldField{
 		func(a *API, l *tick.Level) any { return *part(a.game.Entities.Decided(l)) },
@@ -319,6 +336,7 @@ var worldFields = map[string]worldField{
 	"clearTicks":         skyTicks(func(w *Weather) *int32 { return &w.ClearFor }),
 	"viewDistance":       distance(false),
 	"simulationDistance": distance(true),
+	"sendViewDistance":   sendDistance,
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"begun":              flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Begun }, nil),
 	"data":               {(*API).worldValues, (*API).setWorldValues},

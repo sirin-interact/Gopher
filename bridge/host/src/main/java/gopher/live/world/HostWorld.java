@@ -1118,7 +1118,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getSendViewDistance() {
-        return getViewDistance();
+        return (int) number("sendViewDistance");
     }
 
     @Override
