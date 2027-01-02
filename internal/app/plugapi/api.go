@@ -309,6 +309,7 @@ type API struct {
 	rights       map[string]string
 	chores       chores
 	readings     map[int64]rereading
+	search       *Search // of which plugins are hearing
 	lastReading  int64
 	motd         *string          // that a plugin has set
 	ambience     *ambience.Reader // nil until a plugin asks what a world is like

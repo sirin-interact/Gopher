@@ -101,7 +101,7 @@ public final class WorldSearches {
     public record Ruin(Structure getStructure, BoundingBox getBoundingBox, Collection<StructurePiece> getPieces,
             PersistentDataContainer getPersistentDataContainer) implements GeneratedStructure {}
 
-    static Object find(HostWorld self, Location at, String what, Compound question) {
+    public static Object find(HostWorld self, Location at, String what, Compound question) {
         return NbtReader.network(Live.core().worldFind(Places.toWire(at.getWorld() == null ? Places.in(self, at) : at), what,
                 NbtWriter.network(question)));
     }
