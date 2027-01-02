@@ -398,6 +398,7 @@ func TestPluginsPutPlayersToBed(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
 		who := a.person()
+		tries := hear[event.PlayerBedEnter](h, nil)
 		r.must("time set midnight")
 		for _, dim := range []key.Key{overworld, theNether} {
 			there := fmt.Sprintf("execute in %s run ", dim)
@@ -418,6 +419,18 @@ func TestPluginsPutPlayersToBed(t *testing.T) {
 				})
 			}
 		}
+		r.must("time set noon")
+		r.must("tp Alice 4.5 4 4.5")
+		a.confirm()
+		r.do(func() {
+			if _, err := h.core.EntityOrder(int32(who.body.ID), "lie", nbt.NewCompound().Put("pos", []int32{12, 4, 4}).PutBool("forced", true)); err != nil {
+				t.Error(err)
+			}
+			_, asleep := who.body.Asleep()
+			if last := (*tries)[len(*tries)-1]; !asleep || last.Result != uint8(entities.Sleeps) || !last.Light || (*tries)[0].Light {
+				t.Errorf("put to bed at noon, Alice sleeps %t, and the plugins hear of %+v", asleep, last)
+			}
+		})
 	})
 }
 

@@ -808,7 +808,8 @@ event 94 EntityCombust main cancel E2 { id entity; by entity; block pos; mut sec
 event 95 EntityShootBow main cancel E2 { id entity; bow item; arrow item; mut projectile entity; hand u8; force f32; mut consume bool; }
 event 96 ItemSpawn main cancel E2 { id entity; at Loc; it item; }
 event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; action u8; hotbar i8; }
-event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; mut use u8; }
+// light is true while nobody may sleep there, even if somebody is put to bed. Then the event begins as cancelled.
+event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; light bool; mut use u8; }
 event 99 PlayerItemConsume main cancel E2 { p player; mut it item; hand u8; mut left opt<item>; }
 // A portal is looked for within search blocks, and the ground for a new one within reach blocks.
 event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; mut reach i32; }
@@ -1067,7 +1068,7 @@ event 430 AttackReset main cancel E2 { p player; id entity; force f32; }
 struct ClientSettings { locale str; distance i32; chat u8; colors bool; skin u8; left bool; filter bool; listed bool; particles u8; }
 event 431 ClientOptions main E2 { p player; now ClientSettings; }
 // result is what PlayerBedEnter has ended with.
-event 432 BedFail main cancel E2 { p player; bed pos; result u8; mut explodes bool; mut note opt<text>; }
+event 432 BedFail main cancel E2 { p player; bed pos; result u8; light bool; mut explodes bool; mut note opt<text>; }
 // Something falls out of a block that stays, such as berries.
 event 433 Harvest main cancel E2 { p player; block pos; hand u8; mut drops list<item>; }
 event 434 FlowerPot main cancel E2 { p player; block pos; it item; places bool; }

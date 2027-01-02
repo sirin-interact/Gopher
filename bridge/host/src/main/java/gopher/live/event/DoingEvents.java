@@ -214,7 +214,7 @@ final class DoingEvents {
         HostPlayer player = Wire.player(e.p());
         Component note = Wire.text(e.note());
         PlayerBedFailEnterEvent event = new PlayerBedFailEnterEvent(player, RESTLESS[e.result()], Wire.block(player, e.bed()),
-                e.explodes(), note, BedActions.of(PlayerEvents.BEDS[e.result()]));
+                e.explodes(), note, BedActions.of(PlayerEvents.BEDS[e.result()], e.light()));
         EventBridge.call(e, event);
         if (event.getMessage() != note) {
             e.note(Wire.text(event.getMessage()));
