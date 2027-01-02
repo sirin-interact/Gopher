@@ -20,6 +20,7 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 	}
 	after, _ := time.ParseDuration(os.Getenv("ROMA_PROFILE_AFTER") + "s")
 	seen, all := map[string]int{}, 0
+	slow := map[string]int{} // samples in the interpreter by thread
 	threads, within := map[string]int{}, map[string]map[string]int{} // samples of each thread, and of the methods that were on its stack
 	end, done := make(chan struct{}), make(chan struct{})
 	write := func() {
@@ -49,6 +50,8 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 		}
 		fmt.Fprintln(out, "\nby thread")
 		table(threads, all, 30)
+		fmt.Fprintln(out, "\ninterpreted by thread")
+		table(slow, all, 10)
 		for i, k := range slices.SortedFunc(maps.Keys(threads), func(a, b string) int { return threads[b] - threads[a] }) {
 			if i == 3 {
 				break
@@ -79,6 +82,7 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 				name := stack[0].String()
 				if !compiled {
 					name += " (interpreted)"
+					slow[thread]++
 				}
 				seen[name]++
 				all++
