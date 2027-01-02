@@ -152,6 +152,24 @@ func TestChunkIsReadAsItIs(t *testing.T) {
 	}
 }
 
+func TestTerrainWithPluginStates(t *testing.T) {
+	d := smallData()
+	d.States = append(d.States, d.States[1], d.States[1], d.States[1])
+	d.DisplayStates = []uint16{1, 1, 1}
+	// Only the plugin JVM knows about the last three states.
+	n, err := newNumbers(registryList(302, "minecraft:plains"), d)
+	must(t, err)
+	if v, err := n.state(301); err != nil || v != 301 {
+		t.Fatalf("last original state became %d: %v", v, err)
+	}
+	if _, err := n.state(302); err == nil {
+		t.Error("the terrain helper can send a plugin state")
+	}
+	if _, err := newNumbers(registryList(305, "minecraft:plains"), d); err == nil {
+		t.Error("the plugin count hid a different server version")
+	}
+}
+
 func TestOtherDataIsRefused(t *testing.T) {
 	d := smallData()
 	for want, list := range map[string][]byte{

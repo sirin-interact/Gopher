@@ -412,10 +412,11 @@ func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting)
 			return errShort
 		}
 		painted = &port.Painted{Blocks: make([]port.PaintedBlock, n)}
+		states := registry.State(h.o.Data.ClientStateCount())
 		for i := range painted.Blocks {
 			b := &painted.Blocks[i]
 			b.At = geom.BlockPos{X: int32(r.u32()), Y: int32(r.u32()), Z: int32(r.u32())}
-			if b.State = registry.State(r.u32()); int(b.State) >= len(h.o.Data.States) {
+			if b.State = registry.State(r.u32()); b.State >= states {
 				return fmt.Errorf("there is no block state %d", b.State)
 			}
 		}

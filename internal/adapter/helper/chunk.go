@@ -25,10 +25,12 @@ type numbers struct {
 
 func newNumbers(list []byte, d *registry.Data) (*numbers, error) {
 	r := reader{b: list}
-	if states := int(r.u32()); states != len(d.States) {
-		return nil, fmt.Errorf("the server file has %d block states and the version data %d", states, len(d.States))
+	// The terrain JVM runs without plugins. Its states are the same prefix that clients know.
+	states := d.ClientStateCount()
+	if count := int(r.u32()); count != states {
+		return nil, fmt.Errorf("the server file has %d block states and the version data %d", count, states)
 	}
-	n := &numbers{states: uint16(len(d.States) - 1), biomeSize: d.BiomeSize}
+	n := &numbers{states: uint16(states - 1), biomeSize: d.BiomeSize}
 	biomes := d.Reg["minecraft:worldgen/biome"]
 	for range r.u32() {
 		name := string(r.take(int(r.u16())))
