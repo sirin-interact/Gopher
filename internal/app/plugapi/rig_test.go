@@ -775,6 +775,7 @@ func newRigOn(t testing.TB, arena *offheap.Arena[world.Class, world.Ref], listed
 	r.api.Attach(Game{
 		Entities: r.entities, Sessions: r.sessions, Publisher: r.publisher, Encode: encode, Items: r.items, Recipes: r.book,
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
+		Revive: func(p *entities.Player) { r.entities.Respawn(p, r.homeOf()) },
 		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
 			if who == "Stranger" {

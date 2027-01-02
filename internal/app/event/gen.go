@@ -617,6 +617,7 @@ type PlayerRespawn struct { // event 24
 	Anchor  bool
 	Missing bool
 	Reason  string
+	Told    bool
 }
 
 func (*PlayerRespawn) Kind() Kind { return KindPlayerRespawn }

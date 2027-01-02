@@ -195,6 +195,13 @@ func (x *eavesdropper) gateways() {
 	time.Sleep(time.Second) // no portal works for somebody who has just come out of one
 	x.order("execute at Alice run setblock ~ ~ ~ minecraft:end_portal")
 	x.alice.until("the way home after the credits", func() bool { return x.alice.World() == "minecraft:overworld" })
+	x.hears("Heard PlayerRespawnEvent Alice by END_PORTAL", "Heard PlayerPostRespawnEvent Alice by END_PORTAL")
+	x.lands("come home")
+	x.order("kill Alice")
+	x.hears("Heard PlayerRespawnEvent Alice by DEATH")
+	x.lands("come back")
+	x.command("juggle revive")
+	x.hears("Heard PlayerRespawnEvent Alice by PLUGIN")
 }
 
 // TestEyesFindStrongholds throws an eye of ender in the land of the game.

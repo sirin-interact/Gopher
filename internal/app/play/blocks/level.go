@@ -53,6 +53,7 @@ type level struct {
 	flow      flow
 	liquids   [block.Lava + 1]nature
 	views     views
+	crater    crater
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work
 	beside    []Port

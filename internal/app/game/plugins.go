@@ -83,6 +83,7 @@ func (g *Game) attachPlugins() {
 		Mount:   g.letOpenMount,
 		Sleep:   g.sleep,
 		Home:    func(p *entities.Player) (entities.Place, bool) { to, ok, _ := g.home(p); return to, ok },
+		Revive:  g.raise,
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},
