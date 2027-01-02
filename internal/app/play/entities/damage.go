@@ -78,6 +78,15 @@ func (x Source) touching(block geom.BlockPos) Source {
 	return x
 }
 
+// harm is what hurts somebody at this moment, for listeners that hear only of what comes of it.
+type harm struct {
+	hit *entity.Entity
+	by  Source
+}
+
+// Harming returns what hurts e at this moment.
+func (s *Entities) Harming(e *entity.Entity) (by Source, ok bool) { return s.harm.by, s.harm.hit == e }
+
 // Damage returns a source without anybody to blame.
 func (s *Entities) Damage(name key.Key) Source { return Source{Type: s.data.ID(damageTypes, name)} }
 
@@ -174,6 +183,9 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 	if !alive(e) || s.leaves(e) { // or a fish that a bucket has caught would leave its loot as well
 		return false
 	}
+	was := s.harm
+	s.harm = harm{e, src}
+	defer func() { s.harm = was }()
 	switch l := e.Logic.(type) {
 	case *Stand:
 		return s.hurtStand(e, l, src, amount)

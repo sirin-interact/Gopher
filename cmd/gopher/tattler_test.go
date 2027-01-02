@@ -29,6 +29,9 @@ func TestTattler(t *testing.T) {
 			x.families()
 			x.casts()
 			x.pangs()
+			x.creepers()
+			x.hints()
+			x.harms(version)
 			x.splashes()
 			x.searches()
 			if version == newest() {

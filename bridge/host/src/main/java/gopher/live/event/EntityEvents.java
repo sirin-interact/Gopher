@@ -42,7 +42,6 @@ import org.bukkit.block.TrialSpawner;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Door;
 import org.bukkit.damage.DamageSource;
-import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Boss;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
@@ -369,10 +368,11 @@ final class EntityEvents {
 
     private static void vehicleDamaged(Events.VehicleDamage e) {
         Entity by = Wire.entity(e.by());
-        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
+        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
+        DamageSource source = Wire.harm(vehicle, by);
         VehicleDamageEvent event;
         try {
-            event = (VehicleDamageEvent) VEHICLE_DAMAGE.invokeExact(Wire.entity(e.id(), Vehicle.class), source, by, e.damage());
+            event = (VehicleDamageEvent) VEHICLE_DAMAGE.invokeExact(vehicle, source, by, e.damage());
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }

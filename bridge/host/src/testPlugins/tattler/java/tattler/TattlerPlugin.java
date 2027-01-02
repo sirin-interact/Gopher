@@ -20,12 +20,16 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
@@ -51,6 +55,14 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "io.papermc.paper.event.block.BellRevealRaiderEvent",
             "io.papermc.paper.event.block.DragonEggFormEvent",
             "io.papermc.paper.event.entity.ElderGuardianAppearanceEvent",
+            "io.papermc.paper.event.entity.EntityBreakByEntityEvent",
+            "org.bukkit.event.enchantment.EnchantItemEvent",
+            "org.bukkit.event.enchantment.PrepareItemEnchantEvent",
+            "org.bukkit.event.entity.CreeperPowerEvent",
+            "org.bukkit.event.hanging.HangingBreakByEntityEvent",
+            "org.bukkit.event.player.PlayerExpCooldownChangeEvent",
+            "org.bukkit.event.vehicle.VehicleDamageEvent",
+            "org.bukkit.event.vehicle.VehicleDestroyEvent",
             "io.papermc.paper.event.entity.EntityConstructEvent",
             "io.papermc.paper.event.entity.EntityFertilizeEggEvent",
             "io.papermc.paper.event.entity.EntityToggleSitEvent",
@@ -104,6 +116,9 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
         if (no) {
             ((Cancellable) event).setCancelled(true);
         }
+        if (event instanceof PrepareItemEnchantEvent table && table.getOffers()[0] != null) { // what no table offers
+            table.getOffers()[0].setEnchantment(Enchantment.MENDING);
+        }
         String[] change = changes.get(name);
         if (change != null) {
             change(event, change[0], change[1]);
@@ -153,6 +168,8 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             case InventoryView view -> view.getType().name();
             case Component text -> PlainTextComponentSerializer.plainText().serialize(text);
             case Collection<?> list -> list.stream().map(TattlerPlugin::word).sorted().toList().toString();
+            case Enchantment magic -> magic.getKey().getKey();
+            case DamageSource hurt -> hurt.getDamageType().getKey().getKey() + " of " + word(hurt.getCausingEntity()) + " by " + word(hurt.getDirectEntity());
             case Enum<?> name -> name.name();
             case Number number -> number.toString();
             case Boolean yes -> yes.toString();
@@ -194,6 +211,19 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
                 Location at = getServer().getOnlinePlayers().iterator().next().getLocation();
                 var found = at.getWorld().locateNearestStructure(at, Structure.IGLOO, 7, true);
                 getLogger().info("Found " + (found == null ? "nothing" : "something"));
+                return true;
+            }
+            case "power" -> {
+                for (Creeper creeper : getServer().getWorlds().getFirst().getEntitiesByClass(Creeper.class)) {
+                    creeper.setPowered(Boolean.parseBoolean(arguments[1]));
+                    getLogger().info("A creeper after power " + arguments[1] + ": " + creeper.isPowered());
+                }
+                return true;
+            }
+            case "pause" -> {
+                Player player = getServer().getPlayerExact("Alice");
+                player.setExpCooldown(Integer.parseInt(arguments[1]));
+                getLogger().info("A pause of " + arguments[1] + " lasts " + player.getExpCooldown());
                 return true;
             }
             default -> {
