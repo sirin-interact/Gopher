@@ -667,9 +667,9 @@ const (
 
 // winds lets everybody hear how a crossbow is drawn, and loads it as soon as that is done.
 func (s *Entities) winds(p *Player, u *using) {
-	gone, total := u.ticks-1, max(s.loadTime(u.st), 1) // measured: the tick in which the player begins does not count
-	s.strain(p.Entity, u.st, gone, total)
-	if gone >= total && !s.loaded(u.st) {
+	total := max(s.loadTime(u.st), 1)
+	s.strain(p.Entity, u.st, u.ticks, total)
+	if u.ticks >= total && !s.loaded(u.st) {
 		s.load(p, u.off, u.st)
 	}
 }
