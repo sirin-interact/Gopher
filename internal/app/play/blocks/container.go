@@ -555,6 +555,7 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	}
 	if k.is(shulkerBox) && was == 0 && d.viewers > 0 {
 		l.gape(p, s)
+		l.watchLid(p)
 	}
 }
 

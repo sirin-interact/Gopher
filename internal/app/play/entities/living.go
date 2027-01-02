@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -637,9 +638,24 @@ func (s *Entities) sound(l *tick.Level, at geom.Vec3, name key.Key, source uint8
 }
 
 func (s *Entities) soundExcept(l *tick.Level, at geom.Vec3, name key.Key, source uint8, volume, pitch float32, except *entity.Entity) {
-	s.env.Audience.Near(l, at, soundReach*float64(max(volume, 1)), except, &out.Sound{
-		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: s.rand.Int64(),
-	})
+	s.tone(l, at, loot.Tone{Name: name}, source, volume, pitch, except)
+}
+
+// tone is soundExcept for a sound that may have a range of its own.
+func (s *Entities) tone(l *tick.Level, at geom.Vec3, x loot.Tone, source uint8, volume, pitch float32, except *entity.Entity) {
+	m, reach := s.toneOf(x, source, volume, pitch)
+	m.At, m.Entity = at, -1
+	s.env.Audience.Near(l, at, reach, except, m)
+}
+
+// toneOf returns a sound without its place, and how far it is heard.
+func (s *Entities) toneOf(x loot.Tone, source uint8, volume, pitch float32) (m *out.Sound, reach float64) {
+	m = &out.Sound{ID: s.data.ID(sounds, x.Name), Name: x.Name, Range: -1, Source: source, Volume: volume, Pitch: pitch, Seed: s.rand.Int64()}
+	if x.Range > 0 {
+		m.ID, m.Range = registry.None, x.Range
+		return m, float64(x.Range)
+	}
+	return m, soundReach * float64(max(volume, 1))
 }
 
 // call lets a mob make one of its sounds.

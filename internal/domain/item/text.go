@@ -59,6 +59,47 @@ func Foreign(v any) bool {
 	return false
 }
 
+// Tidied is Text for all texts, also for those that have no shape here. It is false for what is no text.
+func Tidied(v any) (any, bool) {
+	if saved, ok := Text(v); ok {
+		return saved, true
+	}
+	if !Foreign(v) {
+		return nil, false
+	}
+	return tidied(v), true
+}
+
+// tidied writes a text in the form in which it is saved, whatever it shows: a list as its first text with the others behind it, and plain words
+// as a string.
+func tidied(v any) any {
+	if Length(v) >= 0 {
+		whole, ok := joined(v)
+		if !ok {
+			return v
+		}
+		v = whole
+	}
+	c, ok := v.(*nbt.Compound)
+	if !ok {
+		return v
+	}
+	if s, plain := c.String("text"); plain && c.Len() == 1 {
+		return s
+	}
+	c = c.Copy()
+	for _, name := range [...]string{"extra", "with"} {
+		if list, ok := c.Get(name); ok && Length(list) > 0 {
+			parts := make([]any, Length(list))
+			for i := range parts {
+				parts[i] = tidied(Element(list, i))
+			}
+			c.Put(name, Pack(parts))
+		}
+	}
+	return c
+}
+
 // contentOf returns what a text shows. Without a type it is the first one that is there. It is nil when there is none.
 func contentOf(c *nbt.Compound) *content {
 	kind, typed := c.String("type")
@@ -94,7 +135,7 @@ func joined(v any) (any, bool) {
 	if !ok {
 		return nil, false
 	}
-	whole = whole.Clone()
+	whole = whole.Copy()
 	var parts []any
 	if extra, has := whole.Get("extra"); has {
 		if Length(extra) < 1 {

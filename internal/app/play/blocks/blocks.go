@@ -48,6 +48,8 @@ type Env struct {
 	Log      Logger
 	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// Works is the same for what needs no entities and no luck: scheduled ticks, block events and block entities. Nil stands for Active.
+	Works func(*tick.Level, geom.ChunkPos) bool
 	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
@@ -148,8 +150,8 @@ type Beings interface {
 	// Hurt takes the name of a damage type. by is nil when no being is to blame.
 	// by is who is to blame, direct what has hit. Both may be nil.
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
-	// Blow is Hurt by an explosion. It reports whether the explosion may push e.
-	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool
+	// Blow is Hurt by an explosion. It reports whether the explosion may push e. from is where a block burst, or nil.
+	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool
 	// Scald is what the lava in a block does to whoever gets into it.
 	Scald(e *entity.Entity, block geom.BlockPos)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
@@ -206,7 +208,7 @@ type Beings interface {
 	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
-	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
+	Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 	Keen
 	Wildlife
 }
@@ -239,6 +241,7 @@ type Being struct {
 	Creative bool    // plays in creative mode
 	Flies    bool    // does so in the air, where no explosion pushes it
 	Noisy    bool    // sculk hears it
+	Soft     bool    // it is an item of wool, of which sculk feels only the weight
 	Firm     float64 // share of the push of an explosion it resists
 	Hangs    bool    // on a block, where an explosion in water does nothing to it
 }
@@ -287,7 +290,7 @@ type Items interface {
 type Transform struct {
 	*registry.Transform // without Changes
 	// Becomes returns what comes to the place of a block. It is false when the next Transform counts.
-	Becomes func(l *tick.Level, at geom.BlockPos) (registry.State, bool)
+	Becomes func(b *Blocks, l *tick.Level, at geom.BlockPos) (registry.State, bool)
 }
 
 // Spoils decides what broken blocks leave behind.
@@ -494,7 +497,7 @@ func (b *Blocks) Renew() {
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}}
 	lvl.space.Beings, _ = l.Ents.(*entity.Index)
-	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
+	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.works, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	w.Heed(lvl.mindful())
@@ -558,6 +561,13 @@ func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (b *Blocks) active(l *tick.Level, p geom.ChunkPos) bool {
 	return b.env.Active == nil || b.env.Active(l, p)
+}
+
+func (b *Blocks) works(l *tick.Level, p geom.ChunkPos) bool {
+	if b.env.Works == nil {
+		return b.active(l, p)
+	}
+	return b.env.Works(l, p)
 }
 
 // each calls f with every level the package knows.

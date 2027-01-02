@@ -83,6 +83,15 @@ var usualLooks = map[key.Key][]struct {
 	"minecraft:wolf": {{"variant", "minecraft:wolf_variant", "minecraft:pale"}, {"sound_variant", "minecraft:wolf_sound_variant", "minecraft:classic"}},
 }
 
+// placeOnSeat puts a rider into the middle of what it rides, as the game says it, wherever the seat is.
+func (s *Entities) placeOnSeat(e *entity.Entity, c *nbt.Compound) {
+	if r := s.roomOf(e); r != nil && e.Vehicle != 0 {
+		if v := r.ents.ByID(e.Vehicle); v != nil {
+			c.Put("Pos", doubles(geom.Vec3{X: v.Body.Pos.X, Y: e.Body.Pos.Y, Z: v.Body.Pos.Z}))
+		}
+	}
+}
+
 // Describe is Save for those who ask for single values, also for ones that a file does without because they are as usual.
 func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	c := s.Save(e)
@@ -91,11 +100,7 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 			c.Put(name, v)
 		}
 	}
-	if r := s.roomOf(e); r != nil && e.Vehicle != 0 {
-		if v := r.ents.ByID(e.Vehicle); v != nil { // as the game says it, whatever the seat is
-			c.Put("Pos", doubles(geom.Vec3{X: v.Body.Pos.X, Y: e.Body.Pos.Y, Z: v.Body.Pos.Z}))
-		}
-	}
+	s.placeOnSeat(e, c)
 	usual("Air", int16(fullAir))
 	usual("Fire", short(Fire(e)))
 	usual("fall_distance", Fallen(e))

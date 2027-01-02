@@ -3,6 +3,7 @@ package entities
 import (
 	"cmp"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -153,6 +154,8 @@ func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	s.blast(e, by, skullPower, false)
 }
 
+const breezeBurst key.Key = "minecraft:entity.breeze.wind_burst"
+
 // blows is what a wind charge does: it hurts little, and pushes everybody away.
 func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	if victim != nil {
@@ -165,15 +168,20 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if n := len(x.deeds); victim == nil && n > 0 && !x.deeds[n-1].high {
 		at = plus(at, overlay(facing(x.deeds[n-1].hit.Face), gustOff, gustOff, gustOff))
 	}
-	blast := Blast{At: at, Power: gustPower, Spares: true, Works: true, Push: gustPush, Source: e, By: by}
+	blast := Blast{At: at, Power: gustPower, Spares: true, Works: true, Walls: s.windproof(), Push: gustPush, Source: e, By: by}
 	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
 		blast.Power, blast.Push = breezePower, 1
-		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), s.data.ID(sounds, "minecraft:entity.breeze.wind_burst")
+		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), &out.Tone{Name: breezeBurst}
 	}
 	if !s.env.Listener.Priming(e, &blast.Power, &blast.Fire) || !alive(e) {
 		return
 	}
 	s.env.Blasts.Explode(s.Level(e), blast)
+}
+
+// windproof are the blocks that hold up the gust of a wind charge. It is never nil, which would mean the usual ones.
+func (s *Entities) windproof() []registry.ID {
+	return append([]registry.ID{}, s.data.TagsOf("minecraft:block")["minecraft:blocks_wind_charge_explosions"]...)
 }
 
 // deflect sends a fireball or a wind charge back the way its attacker looks.

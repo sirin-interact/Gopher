@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -113,7 +114,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	im := w.space.Immerse(b, w.s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &x.drift, &im, dst)
-	x.alight, x.noticed = x.fire > 0, false
+	x.alight, x.noticed, x.treads = x.fire > 0, false, false
 	if e.Vehicle != 0 { // a minecart carries it
 		b.Vel, x.meets = geom.Vec3{}, false
 		return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
@@ -139,7 +140,9 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if im.Lava > 0 {
 		x.fallen *= lavaCushion
 	}
-	x.meet(w, e, b, !im.EyesWet && !x.steered(w, e))
+	steered := x.steered(w, e)
+	x.meet(w, e, b, !im.EyesWet && !steered)
+	x.treads = !steered && w.treads(b)
 	return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
 }
 
@@ -154,7 +157,7 @@ func (x *Boat) arrive(w *worker, e *entity.Entity, from, again geom.Vec3, dst []
 		s := w.s
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.expel(e) }})
 	}
-	if x.meets || x.noticed {
+	if x.meets || x.noticed || x.treads {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
@@ -364,5 +367,41 @@ func (x *Boat) settle(s *Entities, e *entity.Entity) {
 	}
 	if len(e.Riders) == 0 {
 		x.paddle(s, e, false, false)
+	}
+}
+
+const (
+	boatTurn  = 105 // degrees from the bow that a body turns to where it may turn
+	boatNeck  = 15  // degrees that a goat turns its head there, and everybody who wants to walk
+	boatTurns = "minecraft:can_turn_in_boats"
+)
+
+// facesAhead keeps whoever is in a boat with its body to the bow and lets it look around. An animal that fills the boat sits across. Before
+// 26.3 the body may turn halfway around, and the head does not turn.
+func (t *thought) facesAhead() {
+	v := t.w.room.ents.ByID(t.e.Vehicle)
+	x, ok := entityLogic[*Boat](v)
+	if !ok || t.w.s.data.Tagged(entityTypes, boatTurns, t.e.Type) {
+		return
+	}
+	b, bow, across, neck := t.b, v.Body.Rot.Yaw, float32(0), t.m.kind.firm
+	if _, ok := t.m.Nature.(*Goat); ok {
+		neck = boatNeck
+	}
+	if t.w.s.Types.Info(t.e.Type).Is("Animal") && len(v.Riders) >= x.seats() {
+		across = 90 - 180*float32(t.e.ID&1)
+	}
+	near := func(yaw, to, most float32) float32 { return between180(to + min(max(between180(yaw-to), -most), most)) }
+	if t.w.s.data.Version.Data >= version263 {
+		if t.walking() {
+			b.HeadYaw, neck = b.Rot.Yaw, boatNeck
+		}
+		b.Rot.Yaw = between180(bow + across)
+		b.HeadYaw = near(b.HeadYaw, b.Rot.Yaw, cmp.Or(neck, mostHeadTurn))
+		return
+	}
+	b.Rot.Yaw = near(b.Rot.Yaw, bow, boatTurn)
+	if b.HeadYaw = between180(b.Rot.Yaw + across); neck > 0 {
+		b.HeadYaw = near(b.HeadYaw, bow, neck)
 	}
 }

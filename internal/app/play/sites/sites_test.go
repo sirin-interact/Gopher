@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -87,5 +88,20 @@ func TestPlaces(t *testing.T) {
 	}
 	if s.Dimension() != "a:b" || s.Smokey(geom.BlockPos{X: 99}) || s.Within(geom.BlockPos{}, nil) {
 		t.Error("another dimension, or smoke and structures out of nothing")
+	}
+}
+
+func TestHeights(t *testing.T) {
+	s, _ := meadow(blocktest.New())
+	for y, want := range map[int32]bool{-65: false, -64: true, 319: true, 320: false} {
+		if s.Inside(y) != want {
+			t.Errorf("%d is inside: %t", y, !want)
+		}
+	}
+	for name, want := range map[key.Key][3]int32{"minecraft:overworld": {-64, 320, 63}, "minecraft:the_nether": {0, 128, 32}, "minecraft:the_end": {0, 128, 0}} {
+		s.Dim = &world.Dimension{Key: name, MinY: -64, Sections: 24}
+		if bottom, top, sea := s.Ends(); [3]int32{bottom, top, sea} != want {
+			t.Errorf("%s: %d, %d, %d", name, bottom, top, sea)
+		}
 	}
 }

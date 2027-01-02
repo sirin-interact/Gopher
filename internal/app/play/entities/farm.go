@@ -1,10 +1,10 @@
 package entities
 
 import (
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -176,13 +176,13 @@ func (s *Entities) farmTells(e *entity.Entity, name key.Key, volume, pitch float
 
 func (s *Entities) farmTellsAs(e *entity.Entity, source uint8, name key.Key, volume, pitch float32) {
 	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet {
-		s.soundAlong(e, name, source, volume, pitch, nil)
+		s.soundAlong(e, loot.Tone{Name: name}, source, volume, pitch, nil)
 	}
 }
 
 // soundAlong is soundExcept for a sound that moves with somebody.
-func (s *Entities) soundAlong(e *entity.Entity, name key.Key, source uint8, volume, pitch float32, except *entity.Entity) {
-	s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach*float64(max(volume, 1)), except, &out.Sound{
-		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, Entity: int32(e.ID), Volume: volume, Pitch: pitch, Seed: s.rand.Int64(),
-	})
+func (s *Entities) soundAlong(e *entity.Entity, x loot.Tone, source uint8, volume, pitch float32, except *entity.Entity) {
+	m, reach := s.toneOf(x, source, volume, pitch)
+	m.Entity = int32(e.ID)
+	s.env.Audience.Near(s.Level(e), e.Body.Pos, reach, except, m)
 }

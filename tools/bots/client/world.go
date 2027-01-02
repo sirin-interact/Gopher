@@ -178,6 +178,37 @@ func expectedChunk(x, z, view int32, fullView bool) bool {
 	return dx*dx+dz*dz < view*view
 }
 
+// Around counts the chunks within a distance of the one where the bot is, and those of them that it has. The edge of the view does not count.
+func (b *Bot) Around(distance int32) (there, all int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.around(distance)
+}
+
+func (b *Bot) around(distance int32) (there, all int) {
+	at := blockAt(b.body.pos).Chunk()
+	distance = min(distance, b.view-1)
+	for x := at.X - distance; x <= at.X+distance; x++ {
+		for z := at.Z - distance; z <= at.Z+distance; z++ {
+			if all++; b.world.columns[geom.ChunkPos{X: x, Z: z}] != nil {
+				there++
+			}
+		}
+	}
+	return there, all
+}
+
+// Arrive waits until the server has moved the bot to a place, whatever the height, and has sent all chunks within a distance of it.
+func (b *Bot) Arrive(ctx context.Context, x, z float64, distance int32) error {
+	return b.await(ctx, func() (bool, error) {
+		if b.body.pos.X != x || b.body.pos.Z != z {
+			return false, nil
+		}
+		there, all := b.around(distance)
+		return there == all, nil
+	})
+}
+
 func (b *Bot) loaded(p geom.ChunkPos) (*column, error) {
 	c := b.world.columns[p]
 	if c == nil {
@@ -251,6 +282,7 @@ func (b *Bot) setBlock(p geom.BlockPos, s registry.State) error {
 		c.edits = map[int32]registry.State{}
 	}
 	c.edits[cellOf(p, y)] = s
+	b.stats.Blocks++
 	return nil
 }
 

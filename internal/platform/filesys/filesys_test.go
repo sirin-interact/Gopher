@@ -109,3 +109,13 @@ func TestReadWaits(t *testing.T) {
 		t.Errorf("read %q, %v", content, err)
 	}
 }
+
+func TestFree(t *testing.T) {
+	dir := t.TempDir()
+	if free, err := Free(dir); err != nil || free < 0 {
+		t.Errorf("%d bytes, %v", free, err)
+	}
+	if free, err := Free(filepath.Join(dir, "missing")); err == nil {
+		t.Errorf("%d bytes in a folder that is not there", free)
+	}
+}

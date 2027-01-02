@@ -64,7 +64,8 @@ func (g *Game) Reconfigure(before, now *Options, noted bool) {
 		g.api.Reconfigure(g.opt.QuietRemote, g.opt.Unknown, g.opt.OpLevel)
 	}
 	for _, p := range g.people {
-		p.session.Promoted() // permissions decide about its commands
+		p.session.Viewer().Revive() // the land may have another simulation distance
+		p.session.Promoted()        // permissions decide about its commands
 	}
 }
 

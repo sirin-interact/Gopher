@@ -20,6 +20,7 @@ func (b *Blocks) runBlockTicks(*tick.Tick) {
 }
 
 func (l *level) active(c *world.Column) bool { return l.b.active(l.Level, c.Pos) }
+func (l *level) works(c *world.Column) bool  { return l.b.works(l.Level, c.Pos) }
 
 func (l *level) runBlock(t world.ScheduledTick) {
 	p := t.Pos
@@ -28,7 +29,7 @@ func (l *level) runBlock(t world.ScheduledTick) {
 	if k.id != t.Target {
 		return
 	}
-	if k.slow && !k.stands(l, p, s) {
+	if k.slow && !k.is(scaffold) && !k.stands(l, p, s) {
 		l.destroy(p, true)
 		return
 	}
@@ -258,7 +259,7 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 			e := l.events[i]
 			s, ok := l.world.Get(e.at)
 			// Who is told of a piston may give it reason to try again as often as it does.
-			if ok && (!b.active(l.Level, e.at.Chunk()) || slices.Contains(l.balked, e.at)) {
+			if ok && (!b.works(l.Level, e.at.Chunk()) || slices.Contains(l.balked, e.at)) {
 				l.events[later] = e
 				later++
 				continue
@@ -281,6 +282,7 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 		b.recipes = g.Recipes()
 		b.each((*level).wakeAll)
 	}
+	b.each((*level).stretchLids)
 	b.each((*level).runTickers)
 }
 

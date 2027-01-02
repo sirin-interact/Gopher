@@ -525,6 +525,24 @@ func TestGustsWorkBlocks(t *testing.T) {
 	})
 }
 
+// One of an enchantment that names no blocks is held up by all of them, as much as a real explosion.
+func TestGustsBehindWalls(t *testing.T) {
+	s := newScene(t).floor()
+	glass := []registry.ID{s.data.ID("minecraft:block", "minecraft:glass")}
+	for _, c := range []struct {
+		wall    string
+		walls   []registry.ID
+		reaches bool
+	}{{"obsidian", nil, false}, {"air", nil, true}, {"obsidian", glass, true}, {"glass", glass, false}} {
+		s.put(p3(2, 1, 0), "lever[face=floor]")
+		s.fill(p3(1, 0, -3), p3(1, 7, 3), c.wall)
+		s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: -0.5, Y: 1.5, Z: 0.5}, Power: 3, Spares: true, Gust: 1, Works: true, Walls: c.walls})
+		if got := s.is(p3(2, 1, 0), block.Powered); got != c.reaches {
+			t.Errorf("behind %s, held up by %v: reaches the lever %t", c.wall, c.walls, got)
+		}
+	}
+}
+
 // An enchantment can let something explode that breaks blocks and pushes, but hurts nobody.
 func TestGustsBreakBlocks(t *testing.T) {
 	s := newScene(t).floor()
@@ -913,6 +931,87 @@ func TestBedsExplodeInTheNether(t *testing.T) {
 	if p.home != p3(5, 1, 5) {
 		t.Errorf("home is %v", p.home)
 	}
+}
+
+// Plugins are asked while the bed is still there. Nothing but the swing is seen of a bed that they spare.
+func TestPluginsSpareBedsInTheNether(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"white_bed", "straw_bed"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			for _, refuses := range []bool{true, false} {
+				x := &rude{}
+				s := sceneOf(t, d, "minecraft:the_nether", func(e *Env) { e.Listener = x }).floor()
+				p := s.player()
+				s.raw(p3(2, 1, 0), name+"[part=foot,facing=south]")
+				s.raw(p3(2, 1, 1), name+"[part=head,facing=south]")
+				foot, head, asked := s.l.get(p3(2, 1, 0)), s.l.get(p3(2, 1, 1)), 0
+				x.do = func(what string, at Place, _ *entity.Entity) {
+					if x.refuses = refuses && what == "Bursting"; what == "Bursting" {
+						if asked++; at.Pos != p3(2, 1, 1) || at.State != head || s.l.get(at.Pos) != head {
+							t.Errorf("%s: asked about %+v", name, at)
+						}
+					}
+				}
+				p.click(p3(2, 1, 0), geom.Up)
+				if spared := s.l.get(p3(2, 1, 0)) == foot && s.l.get(p3(2, 1, 1)) == head; asked != 1 || spared != refuses || len(p.slept) != 0 {
+					t.Errorf("%s: refused %t, asked %d times, and the bed is still there: %t", name, refuses, asked, spared)
+				}
+			}
+		}
+	})
+}
+
+// What a listener has put in the place of one half stays there.
+func TestHalfABedDoesNotBurst(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"white_bed", "straw_bed"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			x := &rude{}
+			s := sceneOf(t, d, "minecraft:the_nether", func(e *Env) { e.Listener = x }).floor()
+			s.raw(p3(2, 1, 0), name+"[part=foot,facing=south]")
+			s.raw(p3(2, 1, 1), name+"[part=head,facing=south]")
+			x.once("Bursting", func() { s.raw(p3(2, 1, 1), "stone") })
+			s.player().click(p3(2, 1, 0), geom.Up)
+			if s.expect(p3(2, 1, 1), "stone"); s.crowd.blasts != 0 {
+				t.Errorf("half a %s bursts", name)
+			}
+		}
+	})
+}
+
+// The foot breaks with pieces while the head bursts, and clients learn where the blow came from.
+func TestPiecesOfBedsThatBurst(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for name, event := range map[string]string{"white_bed": "PARTICLES_AND_SOUND_DESTROY_BLOCK", "straw_bed": "PARTICLES_DESTROY_BLOCK"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None || d.LevelEvents[event].Number == 0 {
+				continue
+			}
+			for _, at := range []geom.BlockPos{p3(2, 1, 0), p3(2, 1, 1)} {
+				s := sceneOf(t, d, "minecraft:the_nether").floor()
+				p := s.player()
+				s.raw(p3(2, 1, 0), name+"[part=foot,facing=south]")
+				s.raw(p3(2, 1, 1), name+"[part=head,facing=south]")
+				foot := s.l.get(p3(2, 1, 0))
+				p.click(at, geom.Up)
+				if want := (out.WorldEvent{Code: d.LevelEvents[event], Pos: p3(2, 1, 0), Data: int32(foot)}); len(s.news.happens) != 1 || s.news.happens[0] != want {
+					t.Errorf("%s clicked at %v: %+v, want %+v", name, at, s.news.happens, want)
+				}
+				if !p.swings() {
+					t.Errorf("%s clicked at %v: no swing", name, at)
+				}
+				if name == "white_bed" && (s.crowd.burst == nil || *s.crowd.burst != block.Middle(p3(2, 1, 1))) {
+					t.Errorf("%s clicked at %v: hurts from %v", name, at, s.crowd.burst)
+				}
+				if s.crowd.dropped[name] != 0 {
+					t.Errorf("%s clicked at %v: the bed is an item, too", name, at)
+				}
+			}
+		}
+	})
 }
 
 // Whoever uses them is no killer, not even his own.

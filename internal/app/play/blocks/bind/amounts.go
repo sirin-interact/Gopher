@@ -249,11 +249,21 @@ func (g *Goods) Transforms(name key.Key) ([]blocks.Transform, bool) {
 		}
 		for i := range read {
 			one := &read[i]
-			list[i] = blocks.Transform{Transform: &one.Transform, Becomes: func(l *tick.Level, at geom.BlockPos) (registry.State, bool) {
-				return one.Becomes(g.rand, sites.Site{Level: l, Data: g.table.Data}, at)
+			list[i] = blocks.Transform{Transform: &one.Transform, Becomes: func(b *blocks.Blocks, l *tick.Level, at geom.BlockPos) (registry.State, bool) {
+				return one.Becomes(g.rand, ground{sites.Site{Level: l, Data: g.table.Data}, b}, at)
 			}}
 		}
 		g.changes[name] = list
 	}
 	return list, list != nil
+}
+
+// ground is a level that knows what can be where.
+type ground struct {
+	sites.Site
+	blocks *blocks.Blocks
+}
+
+func (g ground) Stands(at geom.BlockPos, s registry.State) bool {
+	return g.blocks.Stands(g.Level, at, s)
 }

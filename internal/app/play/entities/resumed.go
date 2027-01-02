@@ -49,7 +49,7 @@ func (x *Projectile) resumes(was *Projectile) {
 	if x.carried, x.was = was.carried, was.was; x.Owner == was.Owner {
 		x.shooter = was.shooter
 	}
-	x.sent, x.start, x.wet, x.landed, x.returning, x.rested = was.sent, was.start, was.wet, was.landed, was.returning, was.rested
+	x.sent, x.start, x.spot, x.wet, x.landed, x.returning, x.rested = was.sent, was.start, was.spot, was.wet, was.landed, was.returning, was.rested
 	x.struck, x.killed, x.deeds, x.landing, x.flew, x.dice = was.struck, was.killed, was.deeds, was.landing, was.flew, was.dice
 	x.work, x.passes = was.work, was.passes
 	if was.stuck {
@@ -68,7 +68,7 @@ func (h *Hull) resumes(was *Hull) {
 	h.Damage, h.rocking, h.side, h.grip, h.age = was.Damage, was.rocking, was.side, was.grip, was.age
 	h.was, h.stood, h.acted, h.owed, h.paid, h.alone = was.was, was.stood, was.acted, was.owed, was.paid, was.alone
 	h.takes, h.meets, h.others, h.shoved, h.ahead, h.lets = was.takes, was.meets, was.others, was.shoved, was.ahead, was.lets
-	h.noticed, h.bumps, h.tread, h.work = was.noticed, was.bumps, was.tread, was.work
+	h.noticed, h.treads, h.bumps, h.tread, h.work = was.noticed, was.treads, was.bumps, was.tread, was.work
 	h.cargo = renewed(was.cargo, h.cargo)
 }
 

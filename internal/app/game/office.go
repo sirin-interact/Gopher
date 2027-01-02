@@ -10,6 +10,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
+const stopLevel = 3 // of operators who hear about the disk
+
 // Office is what programs that manage the server see of it. Its methods belong to the tick goroutine.
 type Office struct{ g *Game }
 
@@ -54,6 +56,15 @@ func (o Office) Say(what text.Text, bar bool, to [][16]byte) {
 	for _, id := range to {
 		if p := o.g.sessions.ByID(id); p != nil {
 			p.Viewer().Send(m)
+		}
+	}
+}
+
+// NearlyFull tells operators that a save found the disk almost full.
+func (o Office) NearlyFull() {
+	for _, p := range o.g.sessions.Players() {
+		if p.Op() >= stopLevel {
+			p.Viewer().Send(&out.LowDisk{})
 		}
 	}
 }

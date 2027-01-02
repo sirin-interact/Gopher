@@ -582,9 +582,12 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m, b, f := &t.m.mind, t.legs(), t.w.paths
 	m.low = t.m.kind.tamely && t.free() && t.after != 0 && t.after == m.target && !t.preyInWater()
 	if !m.low && t.glides(to) {
+		if t.m.kind.roams == flies && t.e.Vehicle != 0 && t.mount == nil {
+			return false // birds do not want to leave what they sit in
+		}
 		return t.glide(to, pace, reach)
 	}
-	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
+	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && (t.e.Vehicle == 0 || t.mount != nil) {
 		return false // nobody turns around in the air
 	}
 	if t.mount != nil && t.m.kind.skims && t.under.skims && f.Kind(blockAt(b.Pos)) == path.Lava {
@@ -755,7 +758,7 @@ func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockP
 		return t.openSpot(side, up, away)
 	}
 	m, f, here := &t.m.mind, t.w.paths, blockAt(t.legs().Pos)
-	most, railed := math.Inf(-1), t.onRails()
+	most, railed, fence := math.Inf(-1), t.onRails(), t.fence(side)
 	for range placeTries {
 		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
 		if away != nil {
@@ -764,8 +767,8 @@ func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockP
 				d.X, d.Z = -d.X, -d.Z
 			}
 		}
-		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
-		if t.heldFrom(p) {
+		p := fence.pulls(t, geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z})
+		if t.heldFrom(p) || fence.shuts(p, false) {
 			continue
 		}
 		if p = f.Ground(p, 2*up); !fits(p, here.Y+d.Y) {

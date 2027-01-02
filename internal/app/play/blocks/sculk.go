@@ -233,7 +233,7 @@ func (b *Blocks) quiet(by being, what registry.ID) bool {
 	if about.Sneaking && b.stealthy[what] {
 		b.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:avoid_vibration"})
 	}
-	return !about.Noisy || about.Sneaking && b.stealthy[what]
+	return !about.Noisy || about.Soft || about.Sneaking && b.stealthy[what]
 }
 
 // muffled reports whether wool is in every way from a place to a block.
@@ -272,7 +272,7 @@ func (b *Blocks) runVibrations(*tick.Tick) {
 			if !l.listens(e) {
 				continue
 			}
-			if d, ok := e.entity.Data.(*sculk); ok && (!b.active(l.Level, e.at.Chunk()) || !l.ends.Holds(e.at) || l.approach(e, d)) {
+			if d, ok := e.entity.Data.(*sculk); ok && (!b.works(l.Level, e.at.Chunk()) || !l.ends.Holds(e.at) || l.approach(e, d)) {
 				l.stirred = append(l.stirred, e)
 			} else {
 				e.listed = false

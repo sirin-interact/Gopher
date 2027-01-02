@@ -8,9 +8,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
-var bolts = [...]Bolt{BoltCommand, BoltCustom, BoltTrident, BoltTrap, BoltWeather}
+var bolts = [...]Bolt{BoltCommand, BoltCustom, BoltTrident, BoltTrap, BoltWeather, BoltEnchantment}
 
-var boltCauses = [...]entities.Thunder{entities.BoltByCommand, entities.BoltByPlugin, entities.ByTrident, entities.ByTrap, entities.ByWeather}
+var boltCauses = [...]entities.Thunder{entities.BoltByCommand, entities.BoltByPlugin, entities.ByTrident, entities.ByTrap, entities.ByWeather, entities.BoltBySpell}
 
 func (b beings) Flashing(bolt *entity.Entity, why entities.Thunder) bool {
 	return b.flashing(bolt, why)

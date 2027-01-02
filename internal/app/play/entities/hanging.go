@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -471,9 +472,14 @@ func (s *Entities) unhang(e *entity.Entity, h *Hanging, why Unhanging, by *entit
 	return true
 }
 
-// Dislodge takes something off its wall that a piston pushes. It returns false for everything that does not hang.
+// unmoved are the classes of beings that stay where they are, whatever pushes them.
+var unmoved = [...]string{"AreaEffectCloud", "Interaction", "OminousItemSpawner"}
+
+// Dislodge takes something off its wall that a piston or a lid pushes. It returns false for everything that has to move instead.
 func (s *Entities) Dislodge(e *entity.Entity) bool {
 	switch x := e.Logic.(type) {
+	case *Player:
+		return x.Mode == Spectator
 	case *Hanging:
 		if !x.Fixed && s.unhang(e, x, ByLoss, nil) {
 			s.noise(e, noise.Die)
@@ -485,7 +491,7 @@ func (s *Entities) Dislodge(e *entity.Entity) bool {
 			s.noise(e, noise.Die)
 		}
 	default:
-		return false
+		return slices.Contains(unmoved[:], s.Types.Info(e.Type).Class)
 	}
 	return true
 }

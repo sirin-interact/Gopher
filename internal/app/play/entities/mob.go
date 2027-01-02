@@ -110,6 +110,7 @@ func (t *thought) settleDown() {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
 		m.rest.here, _ = t.w.room.Blocks.Get(blockAt(b.Pos))
+		m.rest.now = !t.w.treads(b)
 	}
 }
 
@@ -299,6 +300,7 @@ func (t *thought) live() {
 	}
 	m.mind.brain.passes()
 	if e.Vehicle != 0 {
+		t.facesAhead()
 		t.bids()
 		t.douses(m.fluids.Water > 0)
 		if !t.sleeps && !m.Dead() && !m.apart() && !m.kind.ghosts {

@@ -226,9 +226,9 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	case f.embers > 0:
 		dst = append(dst, touchedLater(e.ID, s.Damage(campfire).Type, f.embers, f.ember))
 	}
-	if f.noticed {
+	if f.noticed || w.treads(b) {
 		l, id := w.room.Level, e.ID
-		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.weighsOn(l, id) }})
 	}
 	if f.strung {
 		dst = append(dst, w.flies(e, speed))
@@ -285,7 +285,7 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 	r.now = b.OnGround && x.ground.Supported && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && x.fluids.Water <= 0 && x.fluids.Lava <= 0 && x.grip == (geom.Vec3{})
 	r.base, _ = w.room.Blocks.Get(x.ground.Support)
 	r.here, _ = w.room.Blocks.Get(blockAt(b.Pos))
-	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside {
+	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside || w.treads(b) {
 		r.now = false
 	}
 }

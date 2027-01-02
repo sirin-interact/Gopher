@@ -38,6 +38,7 @@ Settings that only tune the inside of Paper pass without a word, because Gopher 
 | `environment.optimize-explosions` | There is only one implementation. |
 | `spam-limiter.incoming-packet-threshold` | Quick clicks are never ignored. `packet-limiter` limits them. |
 | `key-rotation-period-seconds` in `server.properties` | Every connection has a key of its own. |
+| `entities.markers.tick`, `entities.armor-stands.do-collision-entity-lookups`, `entities.behavior.stuck-entity-poi-retry-delay`, `chunks.prevent-moving-into-unloaded-chunks`, `chunks.unload-frozen-chunks`, `maps.item-frame-map-cursor-update-interval`, `misc.max-tracking-combat-entries`, `scoreboards.track-plugin-scoreboards`, `tick-rates.behavior.*`, `tick-rates.sensor.*` | No effect, although their names sound like a change of the game. |
 | `spark.*` | spark is not built in. Its plugin works, and `/gopher report` needs no plugin, see [a slow server](troubleshooting.md#the-server-is-slow). |
 
 Other differences:
@@ -81,7 +82,7 @@ If your players have their accounts somewhere else than at Mojang, name the serv
 
 ## Commands and permissions
 
-The commands of Minecraft have their usual permissions, `minecraft.command.<name>`. These are not from Minecraft:
+The commands of Minecraft have their usual permissions, `minecraft.command.<name>`. `/perf`, `/jfr`, `/debug start` and `/debug stop` measure nothing here and name `/gopher report` and `/gopher profile` instead. These are not from Minecraft:
 
 | Command | Permission | Without a permission plugin | |
 |---|---|---|---|

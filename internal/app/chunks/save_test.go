@@ -65,7 +65,7 @@ func (f *fixture) checkLight(radius int32) {
 
 func TestShutdownSavesEverythingWithItsLight(t *testing.T) {
 	f := open(t)
-	f.Ticket(f.level(0), at(0, 0), 3, 2)
+	f.Ticket(f.level(0), at(0, 0), 3, 1)
 	f.until("loaded", func() bool { return f.allIn(at(0, 0), 3) })
 	must(t, f.save())
 	n := f.disk.written()
@@ -112,7 +112,7 @@ func TestLightThatCannotBeComputedIsMarked(t *testing.T) {
 
 func TestBrokenChunkDoesNotStopTheOthers(t *testing.T) {
 	f := open(t)
-	f.Ticket(f.level(0), at(0, 0), 1, 0)
+	f.Ticket(f.level(0), at(0, 0), 1, -1)
 	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
 	f.levels[0].chunks[at(0, 0)].column.Dim = nil
 	err := f.save()

@@ -39,6 +39,7 @@ type Hull struct {
 	work    func(*tick.Tick)
 	cargo   *cargo // nil for one that carries nothing
 	noticed bool   // a block wants to hear of it
+	treads  bool   // so does the one that it stands on
 	bumps   bumps
 	tread   tread
 	ahead   []entity.ID // who was in the way of its last move, for those who listen
@@ -569,6 +570,11 @@ func (s *Entities) labour(l *tick.Level, id entity.ID) {
 			s.passes(l, e, x)
 		}
 		if s.isInside(l, id); !alive(e) {
+			return
+		}
+	}
+	if v, ok := e.Logic.(vessel); ok && v.hull().treads {
+		if s.standsOn(l, id); !alive(e) {
 			return
 		}
 	}
@@ -1431,8 +1437,9 @@ func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) {
 	s.file(lot{by: p}, r.ents, []*entity.Entity{root})
 }
 
-// ShowVehicle adds what a player rides to its data, for commands.
+// ShowVehicle adds what a player rides to its data, for commands, and says where it is as Describe does.
 func (s *Entities) ShowVehicle(p *Player, data *nbt.Compound) *nbt.Compound {
+	s.placeOnSeat(p.Entity, data)
 	if root, seat := s.stackOf(p); root != nil {
 		data.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
 	}

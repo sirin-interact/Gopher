@@ -118,14 +118,21 @@ func listOf(items []any) *nbt.List {
 	return l.(*nbt.List)
 }
 
-// speaker returns what replaces the scores, names and data in a text, or nil when the function names nobody whose they are.
+// speaker returns what replaces the scores, names and data in a text, or nil when the function names nobody whose they are. Without that one
+// the text stays as it is.
 func (p *parser) speaker(n datafile.Node) func(*Context, any) any {
 	target := n.Field("entity")
 	if !target.Present() {
 		return nil
 	}
 	who := p.entity(target)
-	return func(x *Context, text any) any { return p.server().Resolve(text, beingOf(who(x))) }
+	return func(x *Context, text any) any {
+		b := beingOf(who(x))
+		if b == nil {
+			return text
+		}
+		return p.server().Resolve(text, b)
+	}
 }
 
 // listChange reads how new elements get into a list: instead of all, behind them, before one, or instead of some.

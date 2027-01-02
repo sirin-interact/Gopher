@@ -257,6 +257,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		dst = x.brush(w, e, b.Pos, b.Vel, dst)
 	}
 	dst = x.brush(w, e, b.Pos, b.Vel, dst)
+	x.treads = w.treads(b)
 	im := w.space.Immerse(b, 0)
 	im.Push(&b.Vel, w.room.fastLava, false)
 	x.wet = im.Water > 0
@@ -265,7 +266,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		x.fallen *= lavaCushion
 		dst = append(dst, hurtLater(e.ID, w.s.Damage(inLava).Type, lavaDamage))
 	}
-	if x.Hull.meets || len(x.ahead) > 0 || x.glide != nil && x.taking != 0 || x.noticed || x.busy(e) {
+	if x.Hull.meets || len(x.ahead) > 0 || x.glide != nil && x.taking != 0 || x.noticed || x.treads || x.busy(e) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	if x.burner && x.glide == nil { // in the experiment the friction on rails does it

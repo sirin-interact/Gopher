@@ -104,7 +104,7 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
 	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
 	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
-		d.Noisy = false
+		d.Soft = true
 	}
 	if l := entities.LivingOf(e); l != nil {
 		d.Living, d.Dead, d.InTheWay, d.Burning, d.Eyes = true, l.Dead(), true, l.Fire > 0, b.Ents.Eyes(e)
@@ -213,9 +213,9 @@ func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	}
 }
 
-func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	src := b.Ents.Damage(damage)
-	src.By, src.Direct = by, direct
+	src.By, src.Direct, src.At = by, direct, from
 	return src.Type == registry.None || b.Ents.Blow(e, src, amount)
 }
 
@@ -332,7 +332,11 @@ func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 
 const blastHeard = 64
 
-func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
+func (b *Beings) Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
+	told := out.Message(&m.Explosion)
+	if m.Tone != nil {
+		told = m
+	}
 	for _, p := range b.Ents.Players() {
 		if p.Client == nil || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard || p.Entity.Dim != l.Dim.Key {
 			continue
@@ -343,7 +347,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pus
 			p.Client.Send(&out.EntityImpulse{ID: int32(p.Entity.ID), Vel: v}) // since 26.4, where the explosion says nothing about it
 			b.Ents.BlownBy(p, by)
 		}
-		p.Client.Send(m)
+		p.Client.Send(told)
 	}
 	m.Knock = nil
 }

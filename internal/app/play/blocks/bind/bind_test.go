@@ -459,7 +459,7 @@ func TestNobodyHearsOfHitsOnBodies(t *testing.T) {
 			e := ents.Types.New(ents.NewID(), entity.UUID{1}, d.ID("minecraft:entity_type", key.MC(name)))
 			e.Logic = logic
 			was := *e
-			if !b.Blow(e, "minecraft:explosion", 20, nil, nil) || x.hits != 0 || e.Removed != was.Removed || e.Body != was.Body {
+			if !b.Blow(e, "minecraft:explosion", 20, nil, nil, nil) || x.hits != 0 || e.Removed != was.Removed || e.Body != was.Body {
 				t.Errorf("%s feels a hit, and %d are asked", name, x.hits)
 			}
 		}
@@ -723,6 +723,41 @@ func TestExplosionsPushNobodyWhoFlies(t *testing.T) {
 	})
 }
 
+func TestExplosionsWithLooksOfTheirOwn(t *testing.T) {
+	g := newGame(t, version())
+	g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+	small, large := &out.Look{Type: 5, Options: 1, Pieces: []out.Piece{{Type: 7}}}, &out.Look{Type: 6}
+	seen := func(x blocks.Explosion) *out.Burst {
+		g.hall.heard, x.At, x.Gust = nil, geom.Vec3{X: 9, Y: 1.5, Z: 0.5}, 1
+		g.blocks.Explode(g.level, x)
+		for _, m := range g.hall.heard {
+			switch m := m.(type) {
+			case *out.Burst:
+				return m
+			case *out.Explosion:
+				return nil
+			}
+		}
+		t.Fatal("no explosion")
+		return nil
+	}
+	if m := seen(blocks.Explosion{Power: 1.9, Small: small, Large: large, Sound: &out.Tone{Name: "my:bang"}}); m == nil || m.Particle != 5 || m.Options != 1 || len(m.Pieces) != 1 || m.Tone.Name != "my:bang" {
+		t.Errorf("a small one is seen as %+v", m)
+	}
+	if m := seen(blocks.Explosion{Power: 2, Works: true, Spares: true, Small: small, Large: large, Sound: &out.Tone{}}); m == nil || m.Particle != 6 || m.Options != nil || m.Pieces != nil || m.Tone.Name != "" {
+		t.Errorf("a large one is seen as %+v", m)
+	}
+	for _, alone := range []bool{false, true} {
+		small.Alone = alone
+		if m := seen(blocks.Explosion{Power: 2, Spares: true, Small: small, Large: large, Sound: &out.Tone{}}); m == nil || m.Particle != 5 || (m.Blocks == 0) != alone {
+			t.Errorf("one that breaks nothing, alone %t, is seen as %+v", alone, m)
+		}
+	}
+	if m := seen(blocks.Explosion{Power: 1}); m != nil {
+		t.Errorf("a usual one is seen as %+v", m)
+	}
+}
+
 // Clients before 26.4 read the push in the message about the explosion, later ones in one of its own that comes first.
 func TestPlayersHearOfTheirPush(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
@@ -827,7 +862,7 @@ func TestPlayersAreNearOnlyInTheirOwnLevel(t *testing.T) {
 	}
 	blast := func(l *tick.Level) bool {
 		g.hall.heard = nil
-		b.Blasted(l, &out.Explosion{At: geom.Vec3{X: 0, Y: 1, Z: 10}}, nil, nil)
+		b.Blasted(l, &out.Burst{Explosion: out.Explosion{At: geom.Vec3{X: 0, Y: 1, Z: 10}}}, nil, nil)
 		return len(g.hall.heard) > 0
 	}
 	if !blast(g.level) || blast(nether) {

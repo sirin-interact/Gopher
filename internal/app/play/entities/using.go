@@ -648,12 +648,9 @@ func (s *Entities) winds(p *Player, u *using) {
 
 // creaks is the sound of a crossbow that somebody begins to draw, or has half drawn when n is 1.
 func (s *Entities) creaks(e *entity.Entity, st item.Stack, n int) {
-	sound := [...]key.Key{"minecraft:item.crossbow.loading_start", "minecraft:item.crossbow.loading_middle"}[n]
-	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(n), st); ok {
-		sound = s.data.Reg[sounds].Key(own)
-	}
-	if quiet, _ := e.Meta[s.known.silent].(bool); sound != "" && !quiet {
-		s.sound(s.Level(e), e.Body.Pos, sound, sourcePlayers, 0.5, 1)
+	sound := s.ownVoice(loot.CrossbowStart+loot.Voice(n), st, [...]key.Key{"minecraft:item.crossbow.loading_start", "minecraft:item.crossbow.loading_middle"}[n])
+	if sound.Name != "" && !s.isSilent(e) {
+		s.tone(s.Level(e), e.Body.Pos, sound, sourcePlayers, 0.5, 1, nil)
 	}
 }
 
@@ -694,11 +691,23 @@ func (s *Entities) countsNot(arrow item.Stack) (item.Stack, bool) {
 
 // clicks is the sound of a crossbow that is loaded.
 func (s *Entities) clicks(e *entity.Entity, st item.Stack) {
-	sound := key.Key("minecraft:item.crossbow.loading_end")
-	if own, ok := s.env.Spells.Voice(loot.CrossbowEnd, st); ok {
-		sound = s.data.Reg[sounds].Key(own)
+	sound, pitch := s.ownVoice(loot.CrossbowEnd, st, "minecraft:item.crossbow.loading_end"), 1/(s.rand.Float32()*0.5+1)+0.2
+	if sound.Name != "" && !s.isSilent(e) {
+		s.tone(s.Level(e), e.Body.Pos, sound, s.sourceOf(e), 1, pitch, nil)
 	}
-	s.play(e, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+}
+
+// ownVoice is the sound that an enchantment gives to an item, or else the usual one.
+func (s *Entities) ownVoice(v loot.Voice, st item.Stack, usual key.Key) loot.Tone {
+	if own, ok := s.env.Spells.Voice(v, st); ok {
+		return own
+	}
+	return loot.Tone{Name: usual}
+}
+
+func (s *Entities) isSilent(e *entity.Entity) bool {
+	silent, _ := e.Meta[s.known.silent].(bool)
+	return silent
 }
 
 // withPart returns a stack with another component.

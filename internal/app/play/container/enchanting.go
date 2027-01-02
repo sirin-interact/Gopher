@@ -32,9 +32,7 @@ func (e *enchanting) refresh() {
 	}
 	e.rev, e.ready = e.in.Rev(), true
 	e.costs = [enchantOffers]int32{}
-	for i := range e.clues {
-		e.clues[i] = enchant.Level{ID: registry.None, Level: -1}
-	}
+	e.forget()
 	x, table := e.in.Get(0), e.screen.book.Enchantments
 	if table.Enchantable(x) <= 0 || !table.Holds(x) || len(table.On(x)) > 0 {
 		return
@@ -61,6 +59,13 @@ func (e *enchanting) refresh() {
 			e.clues[i], e.costs[i] = o.Level, o.Cost
 		}
 		e.window.seen.pending = true
+	}
+}
+
+// forget leaves the table without hints at what it gives.
+func (e *enchanting) forget() {
+	for i := range e.clues {
+		e.clues[i] = enchant.Level{ID: registry.None, Level: -1}
 	}
 }
 
@@ -117,6 +122,7 @@ func (e *enchanting) take(n int32) {
 func (s *Screen) EnchantingTable(st Station, shelves func() int32) *Window {
 	w := newWindow(s, "enchantment", st)
 	e := &enchanting{screen: s, window: w, shelves: shelves}
+	e.forget()
 	lapis := s.book.Items.Item("minecraft:lapis_lazuli")
 	e.in = w.addLoose(inventory.Slot{Max: 1}, inventory.Slot{Accept: func(x item.Stack) bool { return x.Item == lapis }})
 	w.addPlayer()

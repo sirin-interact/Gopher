@@ -3,16 +3,18 @@ package entities
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -169,6 +171,70 @@ func TestExplosionsOfEnchantments(t *testing.T) {
 	}
 	if x := bursts(loot.Blast{Push: 1, Breaks: "minecraft:tnt_explosion_drop_decay"}); x.Spares {
 		t.Errorf("one like that of TNT is %+v", x)
+	}
+}
+
+// fertile are blocks on which everything stands from a height on.
+type fertile struct {
+	Feeling
+	from int32
+}
+
+func (f fertile) Stands(_ *tick.Level, at geom.BlockPos, _ registry.State) bool {
+	return at.Y >= f.from
+}
+
+// Official servers fill one layer with a height of 1 or more, and one more underneath for each step below that.
+func TestBlocksPutByEnchantments(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	d := b.data
+	sword := b.spelled("iron_sword", "sharpness", 1)
+	e, _ := b.put("cow", 0.5, 80, 0.5)
+	was := d.Files
+	t.Cleanup(func() { d.Files = was })
+	puts := func(effect string) (layers []int32) {
+		t.Helper()
+		d.Files = func(path string) ([]byte, bool) {
+			if path == "data/minecraft/enchantment/sharpness.json" {
+				return []byte(`{"slots":["any"],"effects":{"minecraft:tick":[{"effect":` + effect + `}]}}`), true
+			}
+			return was(path)
+		}
+		spells, err := b.env.Loot.(*loot.Tables).Spells()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.blocks.Fill(-2, 70, -2, 2, 90, 2, "air")
+		for _, deed := range spells.Ticked(nil, "mainhand", sword, b.context(e, Occasion{})) {
+			b.enact(b.roomOf(e), e, &deedOf{Deed: deed, owner: e})
+		}
+		gold, _ := d.ParseState("gold_block")
+		for y := int32(70); y <= 90; y++ {
+			if s, _ := b.level.Blocks.Get(geom.BlockPos{Y: y}); s == gold {
+				layers = append(layers, y)
+			}
+		}
+		return layers
+	}
+	disk := func(height int, predicate string) string {
+		return fmt.Sprintf(`{"type":"replace_disk","offset":[0,-1,0],"radius":1,"height":%d,"block_state":{"id":"gold_block"},"predicate":%s}`, height, predicate)
+	}
+	for height, want := range map[int][]int32{3: {79}, 1: {79}, 0: {78, 79}, -2: {76, 77, 78, 79}} {
+		if got := puts(disk(height, `{"type":"true"}`)); !reflect.DeepEqual(got, want) {
+			t.Errorf("the height %d fills %v, want %v", height, got, want)
+		}
+	}
+	b.feeling = fertile{b.feeling, 78}
+	equal(t, "where it stands", fmt.Sprint(puts(disk(-2, `{"type":"would_survive","state":{"id":"poppy"}}`))), "[78 79]")
+	sea := int32(63)
+	b.env.Sea = func(*tick.Level) int32 { return sea }
+	for _, c := range []struct {
+		sea  int32
+		low  string
+		want string
+	}{{63, `"above_bottom":142`, "[78 79]"}, {63, `"relative_to_sea_level":16`, "[79]"}, {flatSea, `"above_bottom":78`, "[78 79]"}, {flatSea, `"relative_to_sea_level":142`, "[79]"}} {
+		sea = c.sea
+		equal(t, c.low, fmt.Sprint(puts(disk(-2, `{"type":"height_range","min_inclusive":{`+c.low+`},"max_inclusive":{"absolute":100}}`))), c.want)
 	}
 }
 
@@ -368,6 +434,104 @@ func TestFallsAfterSmashes(t *testing.T) {
 	}
 }
 
+func TestLooksAndSoundsOfEnchantments(t *testing.T) {
+	b, blasts := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	husk, _ := b.put("husk", 2.5, 64, 0.5)
+	acts := func(to *entity.Entity, d loot.Deed) []out.Message {
+		b.quiet()
+		b.enact(b.roomOf(to), to, &deedOf{Deed: d, owner: to})
+		return b.audience.near
+	}
+	red := nbt.NewCompound().Put("color", int32(0xFF0000)).Put("scale", float32(2))
+	for _, m := range acts(husk, loot.Deed{Kind: loot.Shows, Particle: &loot.Particle{Type: 3, Options: red}, Spray: &loot.Spray{Base: [3]float64{1, 2, 3}}}) {
+		if x := m.(*out.Particles); x.Type != 3 || x.Options != any(red) || x.Spread != [3]float32{1, 2, 3} {
+			t.Errorf("shows %+v", x)
+		}
+	}
+	horn := loot.Deed{Kind: loot.Sounds, Sound: loot.Tone{Name: "my:horn", Range: 30}, Amount: 0.5, Pitch: 1}
+	for e, source := range map[*entity.Entity]uint8{husk: sourceHostile, p.Entity: sourcePlayers} {
+		if heard := acts(e, horn); len(heard) != 1 {
+			t.Errorf("%d sounds", len(heard))
+		} else if x := heard[0].(*out.Sound); x.ID != registry.None || x.Name != "my:horn" || x.Range != 30 || x.Source != source {
+			t.Errorf("sounds like %+v, want the source %d", x, source)
+		}
+	}
+	husk.Meta[b.known.silent] = true
+	equal(t, "sounds of a silent one", len(acts(husk, horn)), 0)
+	acts(husk, loot.Deed{Kind: loot.Explodes, Blast: &loot.Blast{Radius: 1, Damage: registry.None, Small: &loot.Particle{Type: 3, Options: red}, Sound: loot.Tone{Name: "my:horn"},
+		Pieces: []loot.Piece{{Particle: loot.Particle{Type: 4}, Scaling: 0.5, Speed: 2, Weight: 3}}}})
+	x, pieces := blasts.list[len(blasts.list)-1], []out.Piece{{Type: 4, Scaling: 0.5, Speed: 2, Weight: 3}}
+	if x.Small.Type != 3 || x.Small.Options != any(red) || !reflect.DeepEqual(x.Small.Pieces, pieces) || *x.Sound != (out.Tone{Name: "my:horn"}) {
+		t.Errorf("a small one looks like %+v and sounds like %+v", x.Small, x.Sound)
+	}
+	if x.Large.Type != registry.None || !reflect.DeepEqual(x.Large.Pieces, pieces) {
+		t.Errorf("a large one without a particle looks like %+v", x.Large)
+	}
+	for _, c := range []struct {
+		breaks       key.Key
+		works, rule  bool
+		fire, spares bool
+		alone        bool
+	}{
+		{"", false, true, false, true, true},
+		{"", true, true, true, true, false},
+		{"minecraft:mob_explosion_drop_decay", false, true, true, false, false},
+		{"minecraft:mob_explosion_drop_decay", false, false, true, true, false},
+		{"minecraft:block_explosion_drop_decay", false, false, true, false, false},
+	} {
+		b.rules.off["minecraft:mob_griefing"] = !c.rule
+		acts(husk, loot.Deed{Kind: loot.Explodes, Blast: &loot.Blast{Radius: 1, Damage: registry.None, Fire: true, Breaks: c.breaks, Works: c.works}})
+		if x := blasts.list[len(blasts.list)-1]; x.Fire != c.fire || x.Spares != c.spares || x.Small.Alone != c.alone || x.Large.Alone != c.alone {
+			t.Errorf("%q, works %t, rule %t: fire %t, spares %t, alone %t", c.breaks, c.works, c.rule, x.Fire, x.Spares, x.Small.Alone)
+		}
+	}
+}
+
+// spellWitness remembers who appears and why, and lets nobody in while it is shut.
+type spellWitness struct {
+	Quiet
+	came []string
+	shut bool
+}
+
+func (x *spellWitness) Spawning(_ *entity.Entity, _ *tick.Level, why Reason) bool {
+	x.came = append(x.came, string(why))
+	return !x.shut
+}
+
+func (x *spellWitness) Flashing(_ *entity.Entity, why Thunder) bool {
+	x.came = append(x.came, "bolt "+string(why))
+	return !x.shut
+}
+
+// On official servers they join the team of whom the enchantment works on, here a cow, and not of who has the item.
+func TestBeingsSummonedByEnchantments(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, _ := b.put("cow", 2.5, 64, 0.5)
+	x := &spellWitness{}
+	b.env.Listener = x
+	joined := 0
+	b.env.Join = func(e, of *entity.Entity) {
+		if e == nil || of != cow {
+			t.Errorf("%v joins %v", e, of)
+		}
+		joined++
+	}
+	summons := func(name string, item string, joins bool) string {
+		x.came = nil
+		b.enact(b.roomOf(cow), cow, &deedOf{Deed: loot.Deed{Kind: loot.Summons, Entity: b.Types.ID(key.MC(name)), Joins: joins}, owner: p.Entity, st: b.stack(item, 1)})
+		return fmt.Sprint(x.came, joined)
+	}
+	equal(t, "a pig", summons("pig", "stick", false), "[ENCHANTMENT] 0")
+	equal(t, "a pig for the team", summons("pig", "stick", true), "[ENCHANTMENT] 1")
+	equal(t, "lightning", summons("lightning_bolt", "stick", false), "[bolt ENCHANTMENT] 1")
+	equal(t, "lightning of a trident", summons("lightning_bolt", "trident", false), "[bolt TRIDENT] 1")
+	x.shut = true
+	equal(t, "one that may not appear", summons("pig", "stick", true), "[ENCHANTMENT] 1")
+}
+
 // Measured with a stand, 0.5 blocks wide and 1.975 high, and 480 particles of each kind.
 func TestWhereParticlesOfEnchantmentsAppear(t *testing.T) {
 	b := newLab(t, nil)
@@ -385,7 +549,7 @@ func TestWhereParticlesOfEnchantmentsAppear(t *testing.T) {
 		b.quiet()
 		low, highest := [2]float64{9, 9}, [2]float64{-9, -9}
 		for range 2000 {
-			b.shower(b.roomOf(p.Entity), p.Entity, 0, &x.spray)
+			b.shower(b.roomOf(p.Entity), p.Entity, &loot.Particle{}, &x.spray)
 		}
 		for _, m := range b.audience.near {
 			if m, ok := m.(*out.Particles); ok {

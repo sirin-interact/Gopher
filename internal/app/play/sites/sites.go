@@ -24,10 +24,37 @@ func (s Site) Block(p geom.BlockPos) (registry.State, bool) { return s.Blocks.Ge
 
 func (s Site) Biome(p geom.BlockPos) registry.ID {
 	c := s.Blocks.Column(p.Chunk())
-	if c == nil || p.Y < s.Dim.MinY || p.Y >= s.Dim.MinY+16*s.Dim.Sections {
+	if c == nil || !s.Inside(p.Y) {
 		return registry.None
 	}
 	return c.Biome(p.X, p.Y, p.Z)
+}
+
+var _ loot.Bounded = Site{}
+
+func (s Site) Inside(y int32) bool { return y >= s.Dim.MinY && y < s.Dim.MinY+16*s.Dim.Sections }
+
+// Ends returns what the usual generator fills. It leaves the upper half of the Nether and of the End empty.
+func (s Site) Ends() (bottom, top, sea int32) {
+	switch s.Dim.Key {
+	case "minecraft:the_nether":
+		return 0, 128, 32
+	case "minecraft:the_end":
+		return 0, 128, 0
+	}
+	return s.Dim.MinY, s.Dim.MinY + 16*s.Dim.Sections, 63
+}
+
+func (s Site) Surface(kind string, x, z int32) (y int32, ok bool) {
+	c := s.Blocks.Column(geom.BlockPos{X: x, Z: z}.Chunk())
+	if c == nil {
+		return 0, false
+	}
+	return c.Height(heightMaps[kind], x, z), true
+}
+
+var heightMaps = map[string]uint8{
+	"WORLD_SURFACE": world.WorldSurface, "OCEAN_FLOOR": world.OceanFloor, "MOTION_BLOCKING": world.MotionBlocking, "MOTION_BLOCKING_NO_LEAVES": world.MotionBlockingNoLeaves,
 }
 
 func (s Site) Dimension() key.Key { return s.Dim.Key }

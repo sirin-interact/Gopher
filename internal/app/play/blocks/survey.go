@@ -26,7 +26,7 @@ func (l *level) surveyCharges() {
 		return
 	}
 	for _, d := range l.seething {
-		if !l.atWork(d) || !l.b.active(l.Level, d.at.Chunk()) || !l.ends.Holds(d.at) {
+		if !l.atWork(d) || !l.b.works(l.Level, d.at.Chunk()) || !l.ends.Holds(d.at) {
 			continue
 		}
 		for _, c := range d.charges {
@@ -75,7 +75,7 @@ func (l *level) surveyEntities() {
 	scan := func(slots []int, what query, radius int32) {
 		for _, i := range slots {
 			p := l.tickers[i].at
-			if l.ends.Holds(p) && l.b.active(l.Level, p.Chunk()) {
+			if l.ends.Holds(p) && l.b.works(l.Level, p.Chunk()) {
 				l.askRegion(p, l.get(p), what, radius)
 			}
 		}

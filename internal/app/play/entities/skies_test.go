@@ -3659,6 +3659,7 @@ func TestTemptingHappyGhasts(t *testing.T) {
 				closest = happyLures - 1
 			}
 			equal(t, "keeps away", between(e.Body.Pos, p.Body.Pos) > closest*closest, true)
+			equal(t, "off the ground", e.Body.Pos.Y > 64.5, true)
 			b.hold(p, "dirt", 1)
 			old, near := m.Nature.(*HappyGhast).Home, map[geom.BlockPos]bool{}
 			for range 3 {
@@ -3670,6 +3671,25 @@ func TestTemptingHappyGhasts(t *testing.T) {
 			equal(t, "new home", [2]bool{home != old, near[home]}, [2]bool{true, true})
 		})
 	}
+}
+
+// TestGhastlingsStayAbovePlants: where they come down they are as high above plants as above the ground.
+func TestGhastlingsStayAbovePlants(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		e := b.load(t, "happy_ghast", geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, "Age", int32(-24000))
+		for _, c := range []struct {
+			plant string
+			want  [2]int32
+		}{{"air", [2]int32{64, 65}}, {"short_grass", [2]int32{65, 66}}, {"wither_rose", [2]int32{65, 66}}} {
+			b.blocks.Fill(0, 64, 0, 0, 64, 0, c.plant)
+			got := [2]int32{99, 0}
+			for range 200 {
+				y := b.shoreThought(e).happyPerch(geom.BlockPos{Y: 66}).Y
+				got = [2]int32{min(got[0], y), max(got[1], y)}
+			}
+			equal(t, c.plant, got, c.want)
+		}
+	})
 }
 
 func TestHappyGhastsKeepCalm(t *testing.T) {

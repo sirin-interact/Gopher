@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -30,8 +31,8 @@ type Explosion struct {
 	Works        bool          // it does not break blocks but works them, such as buttons and doors
 	Walls        []registry.ID // only these let nothing through; nil for the usual ones
 	Harm         key.Key       // damage type of a gust that hurts; empty for one that does not
-	Small, Large registry.ID   // particles, 0 for the usual ones
-	Sound        registry.ID   // 0 for the usual one
+	Small, Large *out.Look     // nil for the usual ones
+	Sound        *out.Tone     // nil for the usual one
 
 	Resists func(s registry.State, usual float32) float32 // replaces how firm a block is, nil for the usual
 }
@@ -40,7 +41,7 @@ type Explosion struct {
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
 		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust, hurts: x.Hurts,
-		works: x.Works, walls: x.Walls, harm: x.Harm, particles: [2]registry.ID{x.Small, x.Large}, sound: x.Sound, resists: x.Resists,
+		works: x.Works, walls: x.Walls, harm: x.Harm, looks: [2]*out.Look{x.Small, x.Large}, sound: x.Sound, resists: x.Resists,
 	})
 }
 
@@ -57,8 +58,8 @@ type explosion struct {
 	works      bool
 	walls      []registry.ID
 	harm       key.Key
-	particles  [2]registry.ID
-	sound      registry.ID
+	looks      [2]*out.Look
+	sound      *out.Tone
 	broken     []pos
 	empty      []pos    // places in the air that the rays get to, for the fire
 	reached    int32    // places that the rays get to, with those in the air
@@ -88,9 +89,6 @@ func (l *level) explode(x *explosion) bool {
 	x.yield = 1
 	if x.decay && !x.works {
 		x.yield = min(1/x.power, 1)
-	}
-	if x.works && x.walls == nil {
-		x.walls = l.b.data.TagsOf("minecraft:block")["minecraft:blocks_wind_charge_explosions"]
 	}
 	l.findBroken(x)
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
@@ -164,7 +162,7 @@ func (l *level) findBroken(x *explosion) {
 							break
 						}
 						last, air, holds = p, l.b.table.Any(s, registry.Air), false
-						if x.works || x.walls != nil {
+						if x.walls != nil {
 							if slices.Contains(x.walls, l.b.table.Block(s)) {
 								force = 0
 							}
@@ -348,15 +346,16 @@ func unfeeling(e being) bool {
 // blow hurts a being with the force that reaches it. It reports whether that may push it, too.
 func (l *level) blow(x *explosion, e being, force float64) bool {
 	source, reach := key.Key("minecraft:explosion"), float64(x.power)*2
+	var from *geom.Vec3
 	if x.by != nil {
 		source = "minecraft:player_explosion"
 	} else if x.block != block.Air {
-		source = "minecraft:bad_respawn_point"
+		source, from = "minecraft:bad_respawn_point", &x.at
 	}
 	if x.harm != "" {
 		source = x.harm
 	}
-	return l.b.env.Beings.Blow(e, source, float32((force*force+force)/2*7*reach+1), x.by, x.source)
+	return l.b.env.Beings.Blow(e, source, float32((force*force+force)/2*7*reach+1), x.by, x.source, from)
 }
 
 // limbed is the logic of a being that is hurt in its parts, which are nil for the usual.
@@ -587,9 +586,9 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 	l.noise(noise.Explode, x.at, x.source, 0)
 	m := &l.b.messages.blast
 	m.At, m.Radius, m.Blocks = x.at, x.power, x.reached
-	name := l.b.small
-	if x.power >= 2 && !x.spares {
-		name = l.b.large
+	name, own := l.b.small, x.looks[0]
+	if x.power >= 2 && (!x.spares || x.works) {
+		name, own = l.b.large, x.looks[1]
 	}
 	m.Particle, m.Sound, m.Debris = name, l.b.sounds.Explode, x.gust == 0
 	if x.gust != 0 {
@@ -598,11 +597,12 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 			m.Particle = l.b.storm
 		}
 	}
-	if own := x.particles[min(int(x.power/2), 1)]; own > 0 {
-		m.Particle = own
-	}
-	if x.sound > 0 {
-		m.Sound = x.sound
+	m.Options, m.Pieces, m.Tone = nil, nil, x.sound
+	if own != nil {
+		m.Particle, m.Options, m.Pieces = own.Type, own.Options, own.Pieces
+		if own.Alone {
+			m.Blocks = 0
+		}
 	}
 	l.b.env.Beings.Blasted(l.Level, m, x.source, pushed)
 }

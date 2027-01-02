@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -25,6 +26,7 @@ func (b *lab) bursts() *burstLog {
 func TestWindChargesBurst(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		b.join("Anna", 40.5, 64, 40.5)
+		b.rules.off["minecraft:mob_griefing"] = true
 		b.blocks.Fill(-2, 64, 6, 2, 68, 6, "stone")
 		log := b.bursts()
 		for _, c := range []struct {
@@ -39,13 +41,23 @@ func TestWindChargesBurst(t *testing.T) {
 				t.Fatalf("%s bursts %d times", c.name, len(log.list))
 			}
 			x := log.list[0]
+			equal(t, c.name+": blocks hold it up", len(x.Walls) > 0, true)
 			equal(t, c.name+": its power and push", [2]float32{x.Power, x.Push}, [2]float32{c.power, c.push})
 			if math.Abs(x.At.Z-5.75) > 0.001 {
 				t.Errorf("%s bursts at %v", c.name, x.At)
 			}
 			if c.sound != "" {
-				equal(t, c.name+": its sound", x.Sound, b.data.ID(sounds, c.sound))
+				equal(t, c.name+": its sound", *x.Sound, out.Tone{Name: c.sound})
 			}
+		}
+		tags := b.data.Tags[blocks]
+		was := tags["minecraft:blocks_wind_charge_explosions"]
+		defer func() { tags["minecraft:blocks_wind_charge_explosions"] = was }()
+		tags["minecraft:blocks_wind_charge_explosions"], log.list = nil, nil
+		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:wind_charge"), At: geom.Vec3{X: 0.5, Y: 66, Z: 3.5}, Way: geom.Vec3{Z: 1}, Force: 0.5})
+		b.pass(10)
+		if len(log.list) != 1 || log.list[0].Walls == nil || len(log.list[0].Walls) != 0 {
+			t.Errorf("without blocks in the tag it bursts as %+v", log.list)
 		}
 	})
 }
