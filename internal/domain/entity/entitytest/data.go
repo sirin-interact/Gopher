@@ -398,6 +398,7 @@ func addDamage(d *registry.Data) {
 	tag(d, kind, "ignites_armor_stands", "in_fire", "campfire")
 	tag(d, kind, "can_break_armor_stand", "player_attack", "player_explosion")
 	tag(d, kind, "always_kills_armor_stands", "arrow")
+	tag(d, kind, "no_impact", "drown")
 	tag(d, kind, "no_knockback", "in_fire", "on_fire", "lava", "hot_floor", "in_wall", "drown", "starve", "cactus", "fall", "out_of_world", "generic_kill", "sweet_berry_bush", "stalagmite", "campfire", "explosion", "player_explosion")
 }
 

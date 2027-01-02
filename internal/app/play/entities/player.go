@@ -80,6 +80,7 @@ type Player struct {
 	strode      bool             // in this tick
 	coasting    bool             // still moving from a jump or a plugin's push
 	velocityDue bool             // the client has not been told yet
+	jolted      bool             // hurt, which its client has to feel
 	restY       float64          // downward speed between turns on the ground
 	sway        sway             // what the server alone knows of its speed
 	touched     touched          // by its spear
@@ -488,6 +489,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if p.velocityDue {
 		p.sendVelocity(s, r)
 		if !s.in(r, e) {
+			return
+		}
+	}
+	if p.jolted {
+		if s.stops(p); !s.in(r, e) {
 			return
 		}
 	}

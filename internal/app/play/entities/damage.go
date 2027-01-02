@@ -108,7 +108,7 @@ type hurt struct {
 	ignoresArmor, ignoresEffects             bool
 	ignoresResistance, ignoresShields        bool
 	ignoresEnchantments, ignoresInvulnerable bool
-	ignoresCooldown, noKnockback             bool
+	ignoresCooldown, noKnockback, noImpact   bool
 	onHelmet, blast                          bool
 }
 
@@ -143,7 +143,7 @@ func (s *Entities) readDamageTypes() {
 			"is_fire": &h.fire, "is_fall": &h.fall, "is_drowning": &h.drowning, "is_freezing": &h.freezing,
 			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance, "bypasses_shield": &h.ignoresShields,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
-			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
+			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback, "no_impact": &h.noImpact,
 			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast,
 		} {
 			*to = s.data.Tagged(damageTypes, "minecraft:"+tag, id)
@@ -585,27 +585,32 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 		}
 	}
 	s.show(e, &m)
+	p, player := e.Logic.(*Player)
+	if player {
+		p.jolted = p.jolted || !h.noImpact
+	}
 	if h.noKnockback {
 		return
 	}
+	var x, z float64 // stay 0 when the harm comes from somewhere
+	by, why := src.By, ShovedByDamage
 	if at, ok := src.position(); ok {
-		why := ShovedByDamage
-		if src.By != nil {
+		if by != nil {
 			why = ShovedByHit
 		}
-		x, z := at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z
+		x, z = at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z
 		if src.Direct != nil {
 			if shot, ok := src.Direct.Logic.(*Projectile); ok && shot.flew != (geom.Vec3{}) {
 				x, z = -shot.flew.X, -shot.flew.Z // wherever it hits
 			}
 		}
-		if p, ok := e.Logic.(*Player); ok {
-			p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
-		}
-		s.Knock(e, l, src.By, why, hitPush, x, z)
 	} else {
-		s.Knock(e, l, nil, ShovedByDamage, hitPush, 0, 0) // somewhere
+		by = nil
 	}
+	if player {
+		p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
+	}
+	s.Knock(e, l, by, why, hitPush, x, z)
 }
 
 // Knock pushes a being away from where x and z point to. by may be nil.
@@ -638,11 +643,27 @@ const (
 func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 	v := e.Body.Vel
 	p, ok := e.Logic.(*Player)
-	if !ok || v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 || p.fluids.Water > 0 || p.Flag(s.known.flags, flagGliding) {
+	switch {
+	case !ok || v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 || p.fluids.Water > 0:
 		return v
+	case p.Flag(s.known.flags, flagGliding):
+		if p.went != (geom.Vec3{}) {
+			return p.went
+		}
+		return p.pace
 	}
-	y := -fallSpeed * airDrag
-	if !e.Body.OnGround {
+	return s.paceAfoot(p)
+}
+
+func (s *Entities) paceAfoot(p *Player) geom.Vec3 {
+	g := p.gravity(&s.known, true)
+	y := -g * airDrag
+	switch {
+	case p.fluids.Water > 0:
+		y = -g / 16
+	case p.fluids.Lava > 0:
+		y = -g / 4
+	case !p.Body.OnGround:
 		if y = p.went.Y; y == 0 {
 			y = p.pace.Y
 		}
@@ -658,6 +679,33 @@ func (s *Entities) slipUnder(e *entity.Entity) float64 {
 		return float64(s.data.BlockOf(below).Friction)
 	}
 	return 1
+}
+
+// believed is the speed of a player as its data name it.
+func (s *Entities) believed(p *Player) geom.Vec3 {
+	if v := s.paceOf(p.Entity); v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 {
+		return v
+	}
+	return s.paceAfoot(p)
+}
+
+// stops tells the client of a player that was hurt how fast it is for the server, which does not know how it runs: it stops for a moment.
+func (s *Entities) stops(p *Player) {
+	p.jolted = false
+	v := p.Body.Vel
+	if p.Dead() || p.sleeps || p.Abilities.Flying || p.Vehicle != 0 || p.Flag(s.known.flags, flagGliding) { // the client knows better
+		return
+	}
+	if p.coasting && v != (geom.Vec3{}) {
+		s.tellSpeed(p, v)
+		return
+	}
+	pace := s.paceAfoot(p)
+	if v != (geom.Vec3{}) { // an explosion has pushed it as well
+		s.hurl(p.Entity, plus(pace, v))
+		return
+	}
+	s.tellSpeed(p, pace)
 }
 
 // hurl pushes a being. Up to 26.3 a player that is hit during a tick has slowed down once before its client hears of it, unlike one that

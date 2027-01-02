@@ -385,7 +385,7 @@ func (s *Entities) Brake(e *entity.Entity, x, y, z bool) {
 }
 
 func (p *Player) sendVelocity(s *Entities, r *room) {
-	p.velocityDue = false
+	p.velocityDue, p.jolted = false, false
 	was := VelocityOf(p.Entity)
 	v, send := s.env.Listener.Hurling(p, was)
 	if !s.in(r, p.Entity) {
@@ -446,10 +446,26 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
 	if p != nil {
-		p.restY, p.velocityDue, p.coasting = 0, false, false
+		p.restY, p.velocityDue, p.coasting, p.jolted = 0, false, false, false
 		p.sway.vel = v
 		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: told})
 	}
+}
+
+// tellSpeed tells the client of a player the speed that the server believes it to have, which stays as it is unless a listener wants another.
+func (s *Entities) tellSpeed(p *Player, v geom.Vec3) {
+	told, ok := s.env.Listener.Hurling(p, v)
+	if !ok || !alive(p.Entity) {
+		return
+	}
+	if told, ok = limited(told); !ok {
+		return
+	}
+	if told != v {
+		p.coasting, p.restY, p.sway.vel = true, 0, told
+		edit(p.Entity, func(b *entity.Body) { b.Vel = told })
+	}
+	p.send(&out.EntityVelocity{ID: int32(p.ID), Vel: told})
 }
 
 // Look turns an entity.

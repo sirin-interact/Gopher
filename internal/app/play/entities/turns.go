@@ -59,7 +59,7 @@ func (x turns) Run(t *tick.Tick) {
 // It runs on the workers, so it touches nothing but the player.
 func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	e, l, k, now := p.Entity, &p.Living, &s.known, p.Age+1
-	if p.Mode == Spectator || l.Dead() || l.Jumping || l.jumpWait > 0 || p.coasting || p.velocityDue || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 ||
+	if p.Mode == Spectator || l.Dead() || l.Jumping || l.jumpWait > 0 || p.coasting || p.velocityDue || p.jolted || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 ||
 		l.fitted != l.rev || l.Fire > 0 || l.Air != l.MostAir() || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
 		return false
 	}
