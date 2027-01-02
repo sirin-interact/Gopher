@@ -7,6 +7,7 @@ import java.util.TreeMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
@@ -35,7 +36,8 @@ public final class DiggerPlugin extends JavaPlugin {
             Set<String> parts = Set.of(arguments[2].split(","));
             ChunkGenerator generator = parts.contains("chunkwise") ? new Chunkwise(parts) : new Chosen(parts);
             World world = new WorldCreator(name).seed(SEED).generator(generator).createWorld();
-            getLogger().info("opened " + world.getName());
+            Location spawn = world.getSpawnLocation();
+            getLogger().info("opened " + world.getName() + " with the spawn " + spawn.getBlockX() + ' ' + spawn.getBlockY() + ' ' + spawn.getBlockZ());
         } else {
             getLogger().info("in " + name + " are " + count(Bukkit.getWorld(name), Integer.parseInt(arguments[2]), Integer.parseInt(arguments[3])) + " done");
         }
@@ -73,6 +75,11 @@ public final class DiggerPlugin extends JavaPlugin {
 
         Chosen(Set<String> parts) {
             this.parts = parts;
+        }
+
+        @Override
+        public boolean canSpawn(World world, int x, int z) {
+            return !parts.contains("remote") || x == 7 && z == -11;
         }
 
         @Override

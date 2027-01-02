@@ -10,9 +10,12 @@ final class Parts {
 
     /** Then the world has to be there before somebody can ask, and what it says without one does not count. */
     static boolean sayNoiseByChunk(ChunkGenerator generator) {
+        return overrides(generator, "shouldGenerateNoise", WorldInfo.class, Random.class, int.class, int.class);
+    }
+
+    static boolean overrides(ChunkGenerator generator, String method, Class<?>... parameters) {
         try {
-            return generator.getClass().getMethod("shouldGenerateNoise", WorldInfo.class, Random.class, int.class, int.class)
-                .getDeclaringClass() != ChunkGenerator.class;
+            return generator.getClass().getMethod(method, parameters).getDeclaringClass() != ChunkGenerator.class;
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(e);
         }

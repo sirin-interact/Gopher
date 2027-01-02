@@ -27,6 +27,7 @@ import org.bukkit.plugin.Plugin;
 /** Brings worlds and those who make their chunks together. Server thread only. */
 public final class Terrains {
     private static final String BY_PLUGIN = "plugin";
+    private static final int SPAWN_RINGS = 24;
 
     /** By the key of a world that the core has not announced yet. */
     private static final Map<String, Terrain> COMING = new HashMap<>();
@@ -126,11 +127,38 @@ public final class Terrains {
         Bukkit.getPluginManager().callEvent(new WorldInitEvent(world));
         if (begins) {
             Location spawn = terrain.generator().getFixedSpawnLocation(world, new Random(world.getSeed()));
+            if (spawn == null && Parts.overrides(terrain.generator(), "canSpawn", World.class, int.class, int.class)) {
+                spawn = accepted(world, terrain.generator());
+            }
             if (spawn != null) {
                 world.setSpawnLocation(spawn);
             }
         }
         PluginHost.current().subscriptions().refresh();
+    }
+
+    /** The nearest ground that a generator takes for a spawn, or null when it has nothing against the place where the core looks anyway. */
+    private static Location accepted(World world, ChunkGenerator generator) {
+        Location usual = world.getSpawnLocation();
+        int x = usual.getBlockX();
+        int z = usual.getBlockZ();
+        if (generator.canSpawn(world, x, z)) {
+            return null;
+        }
+        for (int ring = 1; ring <= SPAWN_RINGS; ring++) {
+            for (int i = 0; i < 8 * ring; i++) {
+                int along = i % (2 * ring) - ring;
+                int atX = x + switch (i / (2 * ring)) { case 0 -> along; case 1 -> ring; case 2 -> -along; default -> -ring; };
+                int atZ = z + switch (i / (2 * ring)) { case 0 -> -ring; case 1 -> along; case 2 -> ring; default -> -along; };
+                if (generator.canSpawn(world, atX, atZ)) {
+                    int top = world.getHighestBlockYAt(atX, atZ);
+                    if (!world.getBlockAt(atX, top, atZ).isEmpty()) {
+                        return new Location(world, atX, top + 1, atZ);
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** The generator that the settings of the server name, as Plugin or Plugin:id. Answers what belongs underneath, or null. */

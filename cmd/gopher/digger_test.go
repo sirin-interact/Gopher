@@ -89,6 +89,27 @@ func TestPartsOfTheGame(t *testing.T) {
 	})
 }
 
+// TestGeneratorsChooseWherePlayersBegin when they refuse the usual place.
+func TestGeneratorsChooseWherePlayersBegin(t *testing.T) {
+	jar := diggerJar(t)
+	oneByOne(t, func(t *testing.T, kit *kit) {
+		k := *kit
+		k.args = hostOptions
+		r := k.startLand(t, k.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar))
+		for world, far := range map[string]bool{"usual": false, "remote": true} {
+			r.command("digger open " + world + " noise,surface," + world)
+			said := regexp.MustCompile("opened " + world + ` with the spawn (-?\d+) (-?\d+) (-?\d+)`)
+			r.expect(said, landLimit)
+			at := said.FindStringSubmatch(r.output())[1:]
+			if high, _ := strconv.Atoi(at[1]); (at[0] == "7" && at[2] == "-11") != far || far && high < 60 {
+				t.Errorf("players begin at %s in the world %s", at, world)
+			}
+		}
+		r.command("stop")
+		r.wantEnd(exitOK)
+	})
+}
+
 func (r *running) misses(what string, found map[string]int, kinds ...string) {
 	r.Helper()
 	for _, kind := range kinds {
