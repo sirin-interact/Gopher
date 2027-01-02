@@ -8,6 +8,7 @@ import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.command.Command;
@@ -17,6 +18,7 @@ import org.bukkit.entity.Pig;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.WorldInitEvent;
+import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
@@ -37,6 +39,25 @@ public final class PlanterPlugin extends JavaPlugin implements Listener {
     public void onInit(WorldInitEvent e) {
         if (e.getWorld().getEnvironment() == World.Environment.NORMAL) {
             e.getWorld().getPopulators().addAll(List.of(new Ores(), new Broken(), new Bridges()));
+        }
+    }
+
+    @Override
+    public BiomeProvider getDefaultBiomeProvider(String worldName, String id) {
+        getLogger().info("asked for the biomes " + id + " of " + worldName);
+        return "stripes".equals(id) ? new Stripes() : null;
+    }
+
+    /** Every second chunk is a desert, and deep down all are caves. */
+    private static final class Stripes extends BiomeProvider {
+        @Override
+        public Biome getBiome(WorldInfo world, int x, int y, int z) {
+            return y < 0 ? Biome.LUSH_CAVES : (x >> 4 & 1) == 0 ? Biome.DESERT : Biome.CHERRY_GROVE;
+        }
+
+        @Override
+        public List<Biome> getBiomes(WorldInfo world) {
+            return List.of(Biome.DESERT, Biome.CHERRY_GROVE, Biome.LUSH_CAVES);
         }
     }
 
@@ -91,6 +112,25 @@ public final class PlanterPlugin extends JavaPlugin implements Listener {
                 Chunk chunk = world.getChunkAt(Integer.parseInt(args[1]), Integer.parseInt(args[2]));
                 expect(wrong, Material.LAPIS_BLOCK, chunk.getBlock(1, SKY, 1));
                 expect(wrong, Material.COAL_BLOCK, chunk.getBlock(1, SKY + 1, 1));
+            }
+            case "stripes" -> {
+                int x = Integer.parseInt(args[1]) * 16;
+                int z = Integer.parseInt(args[2]) * 16;
+                for (int i = 0; i < 32; i += 4) {
+                    for (int y : new int[] {world.getMinHeight(), -4, 0, world.getMaxHeight() - 1}) {
+                        Biome want = new Stripes().getBiome(world, x + i, y, z + i);
+                        Biome is = world.getBiome(x + i, y, z + i);
+                        if (is != want) {
+                            wrong.add(y + " is " + is + " and not " + want);
+                        }
+                    }
+                }
+                if (!(world.getBiomeProvider() instanceof Stripes) || Bukkit.getWorlds().get(1).getBiomeProvider() != null) {
+                    wrong.add("the providers are " + world.getBiomeProvider() + " and " + Bukkit.getWorlds().get(1).getBiomeProvider());
+                }
+                if (world.getGenerator() == null && world.getBlockAt(x, world.getMinHeight(), z).getType() != Material.BEDROCK) {
+                    wrong.add("the land is not that of the game");
+                }
             }
             default -> wrong.add("nobody knows " + args[0]);
         }

@@ -134,10 +134,12 @@ func flatSettings(d *registry.Data, settings string) (*nbt.Compound, error) {
 // land is a dimension with its settings.
 type land struct {
 	config.World
-	generator string  // the plugin that makes its chunks
-	reach     []int32 // in chunks, by entity type
-	heights   []int32 // in blocks
+	makers  config.Generator
+	reach   []int32 // in chunks, by entity type
+	heights []int32 // in blocks
 }
+
+func (w *land) byPlugins() bool { return w.makers != config.Generator{} }
 
 // lands reads the settings of dimensions when they are first needed.
 type lands struct {
@@ -157,7 +159,7 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 		return w, nil
 	}
 	c := l.config
-	w := &land{generator: c.Generators[name].Generator}
+	w := &land{makers: c.Generators[name]}
 	var err error
 	// Up to 1.21.11 the file is in the world folder, not in that of the dimension.
 	files := []string{filepath.Join(l.level.Folder(dim), worldFile), filepath.Join(c.WorldContainer, name, worldFile)}
@@ -165,9 +167,6 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 		return nil, err
 	}
 	l.site.drawSeeds(&w.Seeds, name, files)
-	if p := c.Generators[name].BiomeProvider; p != "" {
-		l.site.log.Warnf("The settings name the biome provider %s for %s, but only a generator can bring one yet", p, name)
-	}
 	w.reach, w.heights = reachOf(l.site.data, &w.Tracking, c.EntityRange), heightsOf(l.site.data, &w.TrackingHeights)
 	l.known[dim] = w
 	return w, nil
@@ -190,7 +189,7 @@ func (l *lands) world(dim key.Key, name string) game.World {
 	return game.World{
 		Orders: ordersOf(&w.World, l.site.log.Warnf), WindowPause: w.WindowPause, ToldSigns: w.ToldSigns, Twins: twinsOf(&w.World), OnlyPlayerTeams: !w.TeamsOfAll,
 		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, EveryDragonEgg: w.EveryDragonEgg, Bosses: bossesOf(&w.World), WideSearch: w.WideSearch, FlatBedrock: w.FlatBedrock, TreeSnow: w.TreeSnow, TeamNames: w.TeamNames, OldTreasures: w.OldTreasures, OldWares: w.OldWares, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, l.config, dim), Blocks: blocksOf(&w.World, l.config),
-		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
+		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.makers.Generator, BiomeProvider: w.makers.BiomeProvider, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
 		Height: func(kind registry.ID) int32 { return w.heights[kind] },
 	}
 }
