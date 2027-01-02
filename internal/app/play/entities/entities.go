@@ -207,9 +207,11 @@ type Entities struct {
 	bells     *world.BlockSet
 	claimed   [claimKinds]places.Kinds // what villagers claim, by claim
 	folk      []villagerPart
-	village   folkBlocks        // what villagers look for
-	habitats  []habitat         // by biome
+	village   folkBlocks // what villagers look for
+	habitats  []habitat  // by biome
+	seasons   map[season][]habitat
 	haunts    map[string]*haunt // by the name of the structure
+	doser     *entity.Entity    // the cloud, potion or arrow that gives effects at the moment
 	siegeHour int64             // tick of a day at which sieges are drawn, or -1
 	largest   int32             // most beings of a kind that appear together
 	shoal     shoal             // those who appear together now
@@ -305,6 +307,7 @@ type room struct {
 	leads         map[entity.ID]*lead
 	tied          []*lead // the same in the order they came
 	gloom         gloom
+	habitats      []habitat // by biome, when not only those have a say
 	zone          zone
 	census        census
 	comers        []tick.Intent // who wants to appear in this tick

@@ -21,7 +21,7 @@ const (
 
 // barters reports whether a piglin would take an ingot now.
 func (x *Piglin) barters(s *Entities, m *Mob, difficulty uint8) bool {
-	return !m.Baby() && !m.Still && !x.holds(s, m) && (x.refuses == 0 || x.again > 0) &&
+	return !m.Baby() && !x.holds(s, m) && (x.refuses == 0 || x.again > 0) &&
 		!(difficulty == peaceful && x.away > 0)
 }
 

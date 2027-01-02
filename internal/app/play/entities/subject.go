@@ -187,7 +187,12 @@ func (x subject) Component(name key.Key) any {
 		}
 	}
 	i := slices.IndexFunc(hints, func(h hint) bool { return h.part == name })
-	if i < 0 || m == nil || key.Key("minecraft:"+kind) != x.s.Types.Info(x.e.Type).Key {
+	switch {
+	case key.Key("minecraft:"+kind) != x.s.Types.Info(x.e.Type).Key:
+		return nil
+	case name == "minecraft:painting/variant", name == "minecraft:cushion/color":
+		return x.s.shown(x.e, about)
+	case i < 0, m == nil:
 		return nil
 	}
 	v, ok := x.e.Extra.Get(hints[i].name)
@@ -203,6 +208,16 @@ func (x subject) Component(name key.Key) any {
 		return hints[i].take(x.s, v)
 	case kind == "frog", name == "minecraft:chicken/variant":
 		return "minecraft:temperate" // what those without one look like
+	}
+	return nil
+}
+
+// shown returns a part of the saved form that clients see.
+func (s *Entities) shown(e *entity.Entity, name string) any {
+	for _, l := range s.looks[e.Type] {
+		if l.key == name {
+			return l.write(s, e.Meta[l.slot])
+		}
 	}
 	return nil
 }
@@ -263,8 +278,11 @@ func (x subject) Detail(kind, name string) any {
 			return n.Size
 		}
 	case interface{ raider() *Raider }:
-		if kind == "raider" && name == "is_captain" {
-			return x.s.captain(x.e, n.raider())
+		switch {
+		case kind == "raider" && name == "is_captain":
+			return n.raider().Leads && item.Same(m.Gear[Head], x.s.OminousBanner())
+		case kind == "raider" && name == "has_raid":
+			return x.s.raids(x.e, n.raider())
 		}
 	case interface{ detail(kind, name string) any }:
 		return n.detail(kind, name)

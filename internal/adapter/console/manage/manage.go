@@ -34,15 +34,18 @@ type Server struct {
 	Secret  string
 	Origins []string    // of the web pages whose clients may connect
 	TLS     *tls.Config // nil for none
-	Backend Backend
+	Backend Backend     // nil for one that comes with Start
 	Version Version
-	Warnf   func(format string, args ...any)
+	// Heartbeat is the number of seconds between two of them before Start, 0 for none. Before 26.2 there are none.
+	Heartbeat int
+	Warnf     func(format string, args ...any)
 
 	mu      sync.Mutex
 	clients map[*client]struct{}
 	last    *census // what the clients know, nil without any
 	every   time.Duration
 	warned  time.Time
+	started chan struct{} // closed once there is a Backend
 }
 
 type client struct {
@@ -56,7 +59,9 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if s.Secret == "" {
 		return errors.Join(errors.New("manage: there is no secret"), listener.Close())
 	}
+	s.mu.Lock()
 	s.clients = map[*client]struct{}{}
+	s.mu.Unlock()
 	if s.every == 0 {
 		s.every = watchEvery
 	}
@@ -89,6 +94,54 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		return nil
 	}
 	return fmt.Errorf("manage: %w", err)
+}
+
+// Start gives the clients a server that runs and tells them so. Not for the tick goroutine, which has to answer.
+func (s *Server) Start(ctx context.Context, b Backend) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ready := s.ready()
+	s.Backend = b
+	if now, err := s.look(ctx); err == nil && len(s.clients) > 0 {
+		s.last = now
+	}
+	close(ready)
+	s.tell([]notice{told("server/started")})
+}
+
+// ready needs the lock.
+func (s *Server) ready() chan struct{} {
+	if s.started == nil {
+		if s.started = make(chan struct{}); s.Backend != nil {
+			close(s.started)
+		}
+	}
+	return s.started
+}
+
+func closed(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// await holds up a method until the server has started. Since 26.2 the client has to ask again.
+func (s *Server) await(ctx context.Context, name string) error {
+	s.mu.Lock()
+	ready := s.ready()
+	s.mu.Unlock()
+	if s.Version.Protocol >= protocol26_2 && !closed(ready) {
+		return &failure{badRequest, "Invalid Request", "Method cannot be dispatched pre server initialization: " + name}
+	}
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // quiet drops what the web server says about strangers.
@@ -172,7 +225,7 @@ func (s *Server) enter(ctx context.Context, c *client) bool {
 	if len(s.clients) >= maxClients {
 		return false
 	}
-	if len(s.clients) == 0 {
+	if len(s.clients) == 0 && closed(s.ready()) {
 		now, err := s.look(ctx)
 		if err != nil {
 			return false
@@ -326,6 +379,9 @@ func (s *Server) call(ctx context.Context, name string, params json.RawMessage) 
 	}
 	arg, err := m.pick(params)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.await(ctx, name); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)

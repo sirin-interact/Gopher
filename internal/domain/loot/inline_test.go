@@ -545,6 +545,23 @@ func TestWrittenTypes(t *testing.T) {
 	of := func(predicate string) string {
 		return `{condition:"entity_properties",entity:"this",predicate:` + predicate + `}`
 	}
+	// As the official 1.21.11 and 26.4.1: what it does not say about a raider has to be false.
+	for about, want := range map[string][3]bool{ // for a captain of a raid, another raider of it, and a captain without one
+		"has_raid:1b,is_captain:1b": {true}, "has_raid:1b": {false, true}, "is_captain:1b": {false, false, true}, "has_raid:0b": {}, "is_captain:0b": {}, "": {},
+	} {
+		holds, err := l.Predicate(snbt(t, of(`{type_specific:{type:"raider",`+about+`}}`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, who := range []map[string]any{{"raider/has_raid": true, "raider/is_captain": true}, {"raider/has_raid": true, "raider/is_captain": false}, {"raider/has_raid": false, "raider/is_captain": true}} {
+			if got := holds(&Context{Rand: newRand(), This: mob{details: who}}); got != want[i] {
+				t.Errorf("{%s} is %v for %v", about, got, who)
+			}
+		}
+		if holds(x) {
+			t.Errorf("{%s} fits to what is no raider", about)
+		}
+	}
 	for text, want := range map[string]bool{
 		of(`{"type_specific/sheep":{sheared:true}}`): true, of(`{"type_specific/sheep":{sheared:false}}`): false, of(`{"type_specific/slime":{size:1b}}`): true, of(`{"type_specific/slime":{size:{min:2b}}}`): false,
 		of(`{flags:{is_baby:1b}}`): true, of(`{flags:{is_baby:0b}}`): false, `{condition:"random_chance",chance:1b}`: true, `{condition:"random_chance",chance:0b}`: false,

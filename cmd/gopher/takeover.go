@@ -48,9 +48,13 @@ func (s *site) takeOver(ctx context.Context) error {
 	if !s.line.NoPlugins {
 		o.PluginFolders, o.Plugins = append([]string{cmp.Or(s.line.Plugins, "plugins")}, s.line.ExtraPluginDirs...), s.line.ExtraPlugins
 	}
+	if s.manager != nil {
+		o.Moving = s.manager.Upgrading
+	}
 	if err := migrate.Run(ctx, o); err != nil {
 		return err
 	}
+	o.Moving = nil // it is about the world of the server
 	s.guests = migrate.NewWorlds(o)
 	s.guests.Finish(ctx)
 	return nil

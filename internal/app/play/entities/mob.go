@@ -105,7 +105,7 @@ func (t *thought) settleDown() {
 	dx, dz := b.Pos.X-t.e.Body.Pos.X, b.Pos.Z-t.e.Body.Pos.Z
 	m.mind.went += math.Sqrt(dx*dx + dz*dz)
 	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
-	m.rest.now = stands && !m.rest.hurts && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
+	m.rest.now = stands && !m.rest.hurts && !m.ground.Sprung && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
@@ -243,7 +243,11 @@ func (t *thought) live() {
 		return
 	}
 	if m.charms.due(b.Pos) && !m.Dead() {
-		t.plan(deed{do: enchants})
+		stood := float32(0)
+		if b.OnGround {
+			stood = 1
+		}
+		t.plan(deed{do: enchants, at: b.Pos, n: stood})
 	}
 	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
@@ -405,8 +409,8 @@ func (t *thought) land(f *felt) {
 	if !b.OnGround {
 		return
 	}
-	if m.Fallen > 0 {
-		m.charms.again()
+	if m.Fallen > 0 && m.charms.walks() {
+		t.plan(deed{do: enchantsLanding})
 	}
 	if m.cushion != nil {
 		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil
@@ -590,8 +594,6 @@ func (t *thought) speak() {
 		}
 	}
 }
-
-func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.roomOf(e), e, &m.Living) }
 
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
 

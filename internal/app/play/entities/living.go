@@ -157,7 +157,7 @@ func (s *Entities) SetAbsorption(e *entity.Entity, v float32) {
 // Heal gives health back to a being that is not dead.
 func (s *Entities) Heal(e *entity.Entity, amount float32, why Heal) {
 	l := LivingOf(e)
-	if l == nil || l.Dead() || l.Health >= float32(l.Value(s.known.maxHealth)) {
+	if l == nil || !alive(e) || l.Dead() || l.Health >= float32(l.Value(s.known.maxHealth)) {
 		return
 	}
 	if s.env.Listener.Healing(e, &amount, why) && alive(e) && !l.Dead() {

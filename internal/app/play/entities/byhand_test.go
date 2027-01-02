@@ -174,7 +174,7 @@ var handfuls = []handful{
 	// gear put on
 	{holds: "saddle", being: "horse{Tame:1b}"}, {holds: "iron_horse_armor", being: "horse{Tame:1b}"}, {holds: "white_carpet", being: "llama{Tame:1b}"}, {holds: "white_harness", being: "happy_ghast{}"}, {holds: "saddle", being: "pig{}"},
 	{holds: "saddle", being: "strider{}"}, {holds: "saddle", being: "camel{}"}, {holds: "saddle", being: "nautilus{Tame:1b}"}, {holds: "iron_nautilus_armor", being: "nautilus{Tame:1b}"}, {holds: "wolf_armor", being: "wolf{Tame:1b}"},
-	{holds: "chest", being: "donkey{Tame:1b}", uses: 1}, {holds: "chest", being: "llama{Tame:1b}", uses: 1}, {holds: "oak_planks", being: "sulfur_cube{Size:1}"},
+	{holds: "chest", being: "donkey{Tame:1b}", uses: 1}, {holds: "chest", being: "llama{Tame:1b}", uses: 1}, {holds: "oak_planks", being: "sulfur_cube{Size:1}"}, {holds: "oak_planks", being: "sulfur_cube{Size:1," + dressedIn("body", "stone") + "}", counts: "oak_planks; stone"},
 	{holds: "armadillo_scute", being: `wolf{Tame:1b,equipment:{body:{id:"minecraft:wolf_armor",count:1,components:{damage:60}}}}`, counts: "armadillo_scute; wolf_armor", uses: 1},
 	// food, medicine and colors
 	{holds: "wheat", being: "cow{}", uses: 1}, {holds: "wheat", being: "cow{Age:-9000}", uses: 1}, {holds: "bone", being: "wolf{}", uses: 1}, {holds: "beef", being: "wolf{Tame:1b,Health:3f}", uses: 1}, {holds: "cod", being: "cat{}", uses: 1},

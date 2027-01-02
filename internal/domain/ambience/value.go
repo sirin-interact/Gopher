@@ -2,6 +2,7 @@ package ambience
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -167,8 +168,32 @@ func (c *change) on(v value) value {
 		return value{kind: logical, on: joined(v.on, c.how, c.with.on)}
 	case c.with.kind == numeric:
 		return value{kind: numeric, number: c.counted(v.number)}
+	case c.how == "overlay":
+		return value{kind: other, other: overlaid(v.other, c.with.other)}
 	}
 	return c.with
+}
+
+// overlaid puts the entries of each part of a value in the place of those of the same name below it.
+func overlaid(below, above any) any {
+	was, ok := below.(map[string]any)
+	now, both := above.(map[string]any)
+	if !ok || !both {
+		return above
+	}
+	all := maps.Clone(was)
+	for part, x := range now {
+		old, ok := was[part].(map[string]any)
+		entries, both := x.(map[string]any)
+		if !ok || !both {
+			all[part] = x
+			continue
+		}
+		old = maps.Clone(old)
+		maps.Copy(old, entries)
+		all[part] = old
+	}
+	return all
 }
 
 func (c *change) counted(a float64) float64 {

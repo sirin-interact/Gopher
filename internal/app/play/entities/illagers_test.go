@@ -204,6 +204,31 @@ func TestCaptains(t *testing.T) {
 	})
 }
 
+// TestRaidersOfARaid has the answers of the official 1.21.11 and 26.4.1.
+func TestRaidersOfARaid(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		near := false
+		b.WatchRaids(func(*entity.Entity) bool { return near })
+		e, _ := b.put("pillager", 1.5, 64, 1.5)
+		b.patrols(e, true, nil)
+		has := func(what string, want bool) {
+			t.Helper()
+			equal(t, what, b.About(e).Detail("raider", "has_raid"), any(want))
+			equal(t, what+", as a captain", b.About(e).Detail("raider", "is_captain"), any(true))
+		}
+		has("no raid", false)
+		near = true
+		has("beside one that it has not joined", true)
+		near = false
+		b.Enlist(e, 3, 1)
+		has("far away from its own", true)
+		LivingOf(e).Health = 0
+		has("dead", false)
+		e.Logic.(*Mob).Gear[Head] = item.Stack{}
+		equal(t, "a captain without its banner", b.About(e).Detail("raider", "is_captain"), any(false))
+	})
+}
+
 // TestOminousBanner compares the banner of a captain with what the advancement for killing one wants.
 func TestOminousBanner(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {

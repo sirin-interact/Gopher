@@ -107,6 +107,28 @@ func TestModifiers(t *testing.T) {
 	}
 }
 
+// TestOverlays has a value of parts with entries, as the lists of beings that appear by themselves.
+func TestOverlays(t *testing.T) {
+	const world, day, list = "minecraft/dimension_type/overworld", "minecraft/timeline/day", "minecraft:gameplay/natural_mob_spawns"
+	for above, want := range map[string]string{
+		`{}`: `map[a:map[x:1 y:2] b:3]`, `{"a":{}}`: `map[a:map[x:1 y:2] b:3]`, `{"a":{"y":[4]}}`: `map[a:map[x:1 y:[4]] b:3]`, `{"b":{"z":5}}`: `map[a:map[x:1 y:2] b:map[z:5]]`, `6`: `6`,
+	} {
+		a := ambience.New(version(776, map[string]string{
+			world: `{"timelines":"minecraft:day","attributes":{"` + list + `":{"a":{"x":1,"y":2},"b":3}}}`,
+			day:   `{"period_ticks":100,"tracks":{"` + list + `":{"modifier":"overlay","keyframes":[{"ticks":10,"value":{"c":7}},{"ticks":50,"value":` + above + `}]}}}`,
+		})).Attribute(list)
+		if got := fmt.Sprint(a.Value(at(60))); got != want {
+			t.Errorf("%s makes %s, want %s", above, got, want)
+		}
+		if !a.Beyond(0) || a.Beyond(1) || a.Beyond(registry.None) {
+			t.Error("only the first dimension type says something")
+		}
+		if early, late := a.Hour(at(10)), a.Hour(at(149)); early != late || early == a.Hour(at(50)) || early == a.Hour(at(5)) {
+			t.Errorf("hours %d, %d, %d and %d", a.Hour(at(5)), early, a.Hour(at(50)), late)
+		}
+	}
+}
+
 // TestTimelinesAsMeasured has values that the official 26.2 gave for these timelines, with the number provider for environment attributes.
 func TestTimelinesAsMeasured(t *testing.T) {
 	const day = "minecraft/timeline/day"

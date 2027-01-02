@@ -27,7 +27,7 @@ func (x *Endermite) rereads(_ *Entities, fresh nature) { *x = *fresh.(*Endermite
 
 func newEndermite() *species {
 	k := monster("endermite", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{staysAfloat(1), fights(2, 1, nil), stroll(3, 1)})
-	k.worth, k.light, k.act = 3, true, endermiteAges
+	k.worth, k.light, k.act, k.firm = 3, true, endermiteAges, 180
 	k.nature = func() nature { return &Endermite{} }
 	return k
 }

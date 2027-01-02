@@ -93,7 +93,9 @@ func (t *thought) seaNoses(g gait, strength float64) {
 	d := geom.Vec3{X: to.X - b.Pos.X, Y: to.Y - b.Pos.Y, Z: to.Z - b.Pos.Z}
 	pitch := min(max(pitchTo(d), -seaSteep), seaSteep)
 	b.Rot = turned(geom.Rot{Yaw: towards(was.Yaw, yawTo(d), seaTurn), Pitch: towards(was.Pitch, pitch, seaTilt)})
-	b.HeadYaw = b.Rot.Yaw
+	if b.HeadYaw = b.Rot.Yaw; t.m.kind.roams == swims && t.w.s.data.Version.Protocol < protocol26_4 {
+		b.HeadYaw = was.Yaw // it turns a tick after the body
+	}
 	b.Vel = plus(b.Vel, seaAhead(b.Rot, float64(g.pace)*strength))
 }
 

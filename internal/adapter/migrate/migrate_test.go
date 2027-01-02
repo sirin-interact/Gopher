@@ -57,6 +57,8 @@ func TestEveryKindOfFolder(t *testing.T) {
 		t.Run(k.name, func(t *testing.T) {
 			dir := t.TempDir()
 			o := options(dir, k.to)
+			told := ""
+			o.Moving = func() func(error) { told += "begun "; return func(err error) { told += fmt.Sprint(err) } }
 			k.make(t, o.Dir, k.from)
 			before := contentOf(t, dir)
 			w, err := look(o.Dir)
@@ -65,6 +67,9 @@ func TestEveryKindOfFolder(t *testing.T) {
 				t.Errorf("it is taken for %s", w.software())
 			}
 			must(t, Run(t.Context(), o))
+			if moves := k.from.Data < store.NewFolders && k.to.Data >= store.NewFolders; moves != (told == "begun <nil>") || !moves && told != "" {
+				t.Errorf("whoever waits hears %q", told)
+			}
 			after := contentOf(t, dir)
 			if !k.convert && !maps.Equal(before, after) {
 				t.Errorf("the world has changed: %v", namesOf(after))

@@ -111,8 +111,18 @@ func (s *Server) watch(ctx context.Context) {
 		case <-tick.C:
 		}
 		s.mu.Lock()
-		if len(s.clients) > 0 {
+		switch {
+		case len(s.clients) == 0:
+		case !closed(s.ready()):
+			if at := time.Now(); s.Version.Protocol >= protocol26_2 && s.Heartbeat > 0 && at.Sub(beat) >= time.Duration(s.Heartbeat)*time.Second {
+				beat = at
+				s.tell([]notice{told("server/status", state{Version: s.Version})})
+			}
+		default:
 			if now, err := s.look(ctx); err == nil {
+				if s.last == nil { // they were there before the server
+					s.last = now
+				}
 				notices := now.since(s.last)
 				at := time.Now()
 				if now.visits != s.last.visits && at.Sub(active) >= activityEvery {
@@ -127,6 +137,28 @@ func (s *Server) watch(ctx context.Context) {
 		}
 		s.mu.Unlock()
 	}
+}
+
+// Upgrading tells clients since 26.3 that the folders of a world change. The function that it returns tells how that ended.
+func (s *Server) Upgrading() (end func(error)) {
+	s.announce("world/upgrade_started")
+	s.announce("world/upgrade_progress", 0.0)
+	return func(err error) {
+		if err != nil {
+			s.announce("world/upgrade_failed", "The world upgrade failed during file fixing")
+			return
+		}
+		s.announce("world/upgrade_finished")
+	}
+}
+
+func (s *Server) announce(name string, params ...any) {
+	if s.Version.Protocol < protocol26_3 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tell([]notice{told(name, params...)})
 }
 
 // tell needs the lock. A client that does not read for a long time loses its connection.

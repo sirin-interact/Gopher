@@ -105,6 +105,31 @@ func TestFallingBlocksAreHeard(t *testing.T) {
 	})
 }
 
+// On a shelf mushroom a falling block bounces once, to be heard by all, before it lands. Lit TNT does so in silence.
+func TestFallingBlocksBounceOnShelfMushrooms(t *testing.T) {
+	whereKnown(t, "minecraft:shelf_mushroom", func(t *testing.T, s *scene) {
+		bounce := s.b.soundNamed("minecraft:block.shelf_mushroom.bounce")
+		if bounce == registry.None {
+			t.Skip("these mushrooms make no sound")
+		}
+		for _, c := range []struct {
+			kind  registry.ID
+			logic any
+			want  int
+		}{{s.b.known.falling, &Falling{State: s.state("sand"), Ticks: 1}, 1}, {s.b.known.primed, &Primed{Fuse: 60, State: s.b.known.tnt}, 0}} {
+			s.put(p3(0, 1, 1), "stone")
+			s.put(p3(0, 1, 0), "shelf_mushroom[facing=north]")
+			s.news.sounds = nil
+			s.b.Track(s.l.Level, s.crowd.Spawn(nil, c.kind, geom.Vec3{X: 0.5, Y: 4, Z: 0.5}, geom.Vec3{}, c.logic))
+			s.run(30)
+			heard := slices.DeleteFunc(slices.Clone(s.news.sounds), func(id registry.ID) bool { return id != bounce })
+			if len(heard) != c.want {
+				t.Errorf("%T is heard %d times, not %d", c.logic, len(heard), c.want)
+			}
+		}
+	})
+}
+
 // landing is a listener that does something when a falling block comes down.
 type landing struct {
 	Quiet
