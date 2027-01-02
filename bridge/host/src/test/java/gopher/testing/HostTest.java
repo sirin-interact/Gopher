@@ -259,18 +259,21 @@ class HostTest {
     void pluginsChangeWhatClientsSeeOfCommands(String version) throws IOException {
         install("usher");
         HostRun run = HostRun.start(version, folder, "plugins", script("core trigger", "core me", "join Guest", "tree Guest",
-                "as Guest hall keys 3", "join Knot", "tree Knot").toString());
+                "as Guest hall keys 3", "join Knot", "tree Knot", "join Late", "tree Late", "join Never", "tree Never").toString());
         List<String> usual = List.of("usher:bell args", "bell args", "usher:again args", "again args");
         List<String> core = List.of("minecraft:trigger args", "trigger args", "minecraft:me args", "me args");
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertEquals(List.of("async false, before false, beside false, hall [open, keys, back]"), run.checks("Guest"), run::toString),
+                () -> assertEquals(List.of("async true, before false, beside true, hall [open, keys, back]",
+                        "async false, before true, beside false, hall [open, back]"), run.checks("Guest"), run::toString),
                 () -> assertEquals(List.of("keys 3"), run.checks("hall"), "what is hidden works as before"),
                 () -> assertTrue(run.logged("have made of the commands of Knot"), run::toString),
                 () -> assertEquals(Stream.of(
                         List.of("/", "usher:again args", "again args", "hall*128 open", "hall*128 back ->0", "usher:hall*128 open",
                                 "usher:hall*128 keys count", "usher:hall*128 back ->0", "trigger*192 party", "minecraft:me args", "map*128 north0",
                                 "map*128 south", "me*128 tea", "usher:bell*64", "bell*64", "minecraft:trigger*64"),
+                        List.of("/"), usual, hall(""), core,
+                        List.of("/"), usual, hall("*128"), core, List.of("patience*128"),
                         List.of("/"), usual, hall(""), core).flatMap(List::stream).toList(),
                         shown(run.results("node")), run::toString),
                 () -> assertFalse(run.logged("Could not pass event"), run::toString));

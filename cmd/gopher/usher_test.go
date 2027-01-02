@@ -35,7 +35,8 @@ func TestUsher(t *testing.T) {
 		}
 
 		guest, seen := join("Guest")
-		r.says("CHECK Guest=async false, before false, beside false, hall [open, keys, back]")
+		r.says("CHECK Guest=async true, before false, beside true, hall [open, keys, back]")
+		r.says("CHECK Guest=async false, before true, beside false, hall [open, back]")
 		r.says("CHECK names of Guest=true false")
 		e.gets(seen, "commands", "north0", "south", "tea", "party", "objective", "usher:hall", "minecraft:me")
 		for _, hidden := range []string{"bell", "staff", "vault", "minecraft:trigger"} {
@@ -62,6 +63,11 @@ func TestUsher(t *testing.T) {
 		r.says("have made of the commands of Knot")
 		e.gets(seen, "commands", "bell", "usher:hall", "minecraft:trigger")
 		knot.must("arrive", knot.Ready(soon(t)))
+		_, seen = join("Late")
+		e.gets(seen, "commands", "patience")
+		if n := count(seen); n != 1 {
+			t.Errorf("the commands came %d times to somebody who had to wait for them", n)
+		}
 		r.command("stop")
 		r.wantEnd(exitOK)
 	})

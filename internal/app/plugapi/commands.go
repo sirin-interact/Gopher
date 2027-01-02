@@ -277,18 +277,25 @@ func (a *API) sendTrees() {
 			return
 		}
 		if p := a.peers.find(id); p != nil {
-			if tree := a.treeFor(p); tree != nil {
+			if tree, _ := a.treeFor(p); tree != nil {
 				p.Viewer().Send(tree)
 			}
 		}
 	}
 }
 
+// Tree returns nil while plugins change the commands. They follow at the end of a tick.
 func (c crossing) Tree(p *session.Player) *out.Commands {
-	if tree := c.treeFor(c.meet(p)); tree != nil {
-		return tree
+	x := c.meet(p)
+	if x.drafting {
+		c.peers.outdate(x.id)
+		return nil
 	}
-	return c.own.Tree(p)
+	tree, answered := c.treeFor(x)
+	if !answered {
+		return c.own.Tree(p)
+	}
+	return tree
 }
 
 // Bits of Node.flags, as on the wire.
@@ -298,7 +305,7 @@ const (
 	nodeRestricted = 32
 )
 
-// The bits that the wire leaves free say what plugins have done to a command.
+// The bits that the wire leaves free say what plugins have done to a command, or at the root, with nodeHidden, that they are still at it.
 const (
 	nodeMarks  = nodeHidden | nodeAsItIs
 	nodeHidden = 64                      // it is not shown
@@ -306,18 +313,23 @@ const (
 	nodeOnTop  = nodeHidden | nodeAsItIs // what is below it comes on top of what the core knows
 )
 
-// treeFor returns all commands a player may use, or nil when the plugins do not answer. The plugins know a command of the
-// core only by name, so that its arguments come from here.
-func (a *API) treeFor(p *peer) *out.Commands {
+// treeFor returns all commands a player may use, and whether the plugins answer at all. The tree is nil when they need more time, and is asked for again
+// then. The plugins know a command of the core only by name, so that its arguments come from here.
+func (a *API) treeFor(p *peer) (tree *out.Commands, answered bool) {
 	nodes, err := a.opt.Host().Tree(p.id)
+	later := err == nil && len(nodes) > 0 && nodes[0].Flags&nodeMarks == nodeHidden
+	a.peers.drafts(p.id, later)
+	if later {
+		return nil, true
+	}
 	if err != nil || len(nodes) == 0 {
-		return nil
+		return nil, false
 	}
 	if !connected(nodes) {
 		a.log.Errorf("The plugins have sent commands for %s that lead nowhere", p.Login())
-		return nil
+		return nil, false
 	}
-	tree := &out.Commands{Nodes: make([]out.CommandNode, len(nodes))}
+	tree = &out.Commands{Nodes: make([]out.CommandNode, len(nodes))}
 	for i, n := range nodes {
 		tree.Nodes[i] = nodeOf(n)
 	}
@@ -328,7 +340,7 @@ func (a *API) treeFor(p *peer) *out.Commands {
 		graft(tree, a.game.Commands.Whole(), p.core, marks)
 	}
 	tree.Nodes[0].Children = a.offered(p, tree, tree.Nodes[0].Children)
-	return pruned(tree)
+	return pruned(tree), true
 }
 
 // pruned returns a tree without the nodes that nothing leads to, so that a client cannot read of commands that are hidden from it.

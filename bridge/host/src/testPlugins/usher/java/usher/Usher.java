@@ -8,6 +8,8 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -18,7 +20,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** Shows each player other commands. Guest gets fewer and some that do not exist, and Knot a tangle. */
+/** Shows each player other commands. Guest gets fewer and some that do not exist, Knot a tangle, Late his only after some ticks, and Never none. */
 public final class Usher extends JavaPlugin implements Listener {
     private int round;
 
@@ -51,7 +53,7 @@ public final class Usher extends JavaPlugin implements Listener {
     }
 
     @EventHandler(priority = EventPriority.LOW)
-    public void first(AsyncPlayerSendCommandsEvent<CommandSourceStack> event) {
+    public void first(AsyncPlayerSendCommandsEvent<CommandSourceStack> event) throws InterruptedException {
         String name = event.getPlayer().getName();
         RootCommandNode<CommandSourceStack> root = event.getCommandNode();
         getLogger().info("CHECK " + name + "=async " + event.isAsynchronous() + ", before " + event.hasFiredAsync()
@@ -73,6 +75,12 @@ public final class Usher extends JavaPlugin implements Listener {
                 end.addChild(start);
                 root.addChild(start);
             }
+            case "Late" -> {
+                CountDownLatch ticks = new CountDownLatch(1);
+                getServer().getScheduler().runTaskLater(this, ticks::countDown, 3);
+                root.addChild(Commands.literal(ticks.await(20, TimeUnit.SECONDS) ? "patience" : "haste").build());
+            }
+            case "Never" -> new CountDownLatch(1).await();
             default -> { }
         }
     }

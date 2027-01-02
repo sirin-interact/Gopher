@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,6 +80,7 @@ public final class CommandHub {
     private boolean treeChanged;
     /** Null when plugins have to be asked again. */
     private OfferedTrees offered;
+    private final Map<Player, TreeDraft> drafts = new HashMap<>();
     private boolean unreadable;
 
     public CommandHub(HostServer server, HostContext context) {
@@ -393,9 +395,11 @@ public final class CommandHub {
         if (offered == null) {
             offered = OfferedTrees.wanted() ? OfferedTrees.collect(known, this::isOwn) : new OfferedTrees();
         }
-        if (TreeDraft.wanted() && sender instanceof Player player) {
+        if (!TreeDraft.wanted()) {
+            drafts.clear();
+        } else if (sender instanceof Player player) {
             try {
-                return new TreeDraft(player, new TreeWriter(player, this::reportBroken), known, offered).finish();
+                return shown(player);
             } catch (RuntimeException e) {
                 if (!unreadable) {
                     unreadable = true;
@@ -411,6 +415,21 @@ public final class CommandHub {
             offered = new OfferedTrees();
             return new TreeWriter(sender, this::reportBroken).write(known, offered);
         }
+    }
+
+    /** What plugins make of the commands of a player. The core does not wait while they are at it, but asks again. */
+    private List<TreeNode> shown(Player player) {
+        TreeDraft draft = drafts.get(player);
+        if (draft == null) {
+            drafts.keySet().removeIf(other -> !other.isConnected());
+            drafts.put(player, new TreeDraft(player, new TreeWriter(player, this::reportBroken), known, offered));
+            return TreeNode.LATER;
+        }
+        if (!draft.isReady() && !draft.takesTooLong()) {
+            return TreeNode.LATER;
+        }
+        drafts.remove(player);
+        return draft.finish();
     }
 
     private void reportBroken(String command, Throwable reason) {
