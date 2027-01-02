@@ -660,14 +660,8 @@ func (l *level) grassLives(above state) bool {
 	return l.lightPasses(above)
 }
 
-// takesGrass reports whether grass can come to a block. There is less room for it than where it lives.
-func (l *level) takesGrass(there, above state, soil registry.ID) bool {
-	return l.b.table.Block(there) == soil && l.grassLives(above) && l.b.table.Liquid(above) != block.Water
-}
-
 func randomGrass(l *level, p pos, s state) {
-	t, r := l.b.table, l.b.rand
-	up := block.Next(p, geom.Up)
+	r, up := l.b.rand, block.Next(p, geom.Up)
 	if !l.grassLives(l.get(up)) {
 		l.turn(p, s, l.kind(s).into, Fades, p)
 		return
@@ -675,16 +669,43 @@ func randomGrass(l *level, p pos, s state) {
 	if l.light(up) < plantLight {
 		return
 	}
-	soil := t.Block(l.kind(s).into)
 	for range 4 {
-		at := block.Add(p, r.Int32N(3)-1, r.Int32N(5)-3, r.Int32N(3)-1)
-		there, ok := l.world.Get(at)
-		above := l.get(block.Next(at, geom.Up))
-		if !ok || !l.takesGrass(there, above, soil) {
-			continue
-		}
+		l.spreadGrass(p, s, block.Add(p, r.Int32N(3)-1, r.Int32N(5)-3, r.Int32N(3)-1))
+	}
+}
+
+// soilFor returns what is at a place and above it, and whether some grass can come there.
+func (l *level) soilFor(s state, at pos) (there, above state, ok bool) {
+	there, ok = l.world.Get(at)
+	if !ok || l.b.table.Block(there) != l.b.table.Block(l.kind(s).into) {
+		return there, block.Air, false
+	}
+	above = l.get(block.Next(at, geom.Up))
+	return there, above, l.grassLives(above) && l.b.table.Liquid(above) != block.Water
+}
+
+func (l *level) spreadGrass(p pos, s state, at pos) {
+	t := l.b.table
+	if there, above, ok := l.soilFor(s, at); ok {
 		l.turn(at, there, shapeSnowy(l, at, t.Default(t.Block(s)), geom.Up, above), Spreads, p)
 	}
+}
+
+func scoutGrass(l *level, p pos, s state, n uint64, list []pick) []pick {
+	up := block.Next(p, geom.Up)
+	if !l.grassLives(l.get(up)) {
+		return append(list, pick{kind: pickBlock, at: p, state: s})
+	}
+	if l.light(up) < plantLight {
+		return list
+	}
+	for range 4 {
+		to := strideTo(lot(&n, 3)-1, lot(&n, 5)-3, lot(&n, 3)-1)
+		if _, _, ok := l.soilFor(s, to.from(p)); ok {
+			list = append(list, pick{pickSpread, to, p, s})
+		}
+	}
+	return list
 }
 
 // idleGrass lets workers skip the many places that are too dark for grass to spread or have no soil near that it could take.
@@ -696,16 +717,12 @@ func idleGrass(l *level, p pos, s state) bool {
 	if l.light(up) < plantLight {
 		return true
 	}
-	soil := l.b.table.Block(l.kind(s).into)
 	for x := int32(-1); x <= 1; x++ {
 		for z := int32(-1); z <= 1; z++ {
-			above := l.get(block.Add(p, x, 2, z))
-			for y := int32(1); y >= -3; y-- {
-				there := l.get(block.Add(p, x, y, z))
-				if l.takesGrass(there, above, soil) {
+			for y := int32(-3); y <= 1; y++ {
+				if _, _, ok := l.soilFor(s, block.Add(p, x, y, z)); ok {
 					return false
 				}
-				above = there
 			}
 		}
 	}
@@ -757,6 +774,14 @@ func (l *level) irrigated(p pos) bool {
 				return false
 			}
 		}
+	}
+	_, ok := l.waterFor(p)
+	return ok
+}
+
+func idleFarmland(l *level, p pos, s state) bool {
+	if l.b.table.Get(s, block.Moisture) < 7 {
+		return false
 	}
 	_, ok := l.waterFor(p)
 	return ok
@@ -838,8 +863,12 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 
 // --- ice, snow, leaves and coral ------------------------------------------------------------------------------------
 
+func idleIce(l *level, p pos, s state) bool {
+	return int(l.lamp(p)) <= 11-int(l.b.table.Info(s).Dampening)
+}
+
 func randomIce(l *level, p pos, s state) {
-	if int(l.lamp(p)) > 11-int(l.b.table.Info(s).Dampening) {
+	if !idleIce(l, p, s) {
 		l.melt(p, s)
 	}
 }
@@ -877,8 +906,10 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 	}
 }
 
+func idleSnow(l *level, p pos, _ state) bool { return l.lamp(p) <= 11 }
+
 func randomSnow(l *level, p pos, s state) {
-	if l.lamp(p) > 11 && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
+	if !idleSnow(l, p, s) && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
 		l.spoil(&Broken{Pos: p, State: s}, l.remains(s), notify)
 		if l.b.data.Version.Protocol >= newTools {
 			l.noiseAt(noise.BlockDestroy, p, nil, s)

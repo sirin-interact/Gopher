@@ -112,13 +112,7 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 }
 
 // undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.
-func undone(name string) bool {
-	switch name {
-	case "hurtDirection":
-		return true
-	}
-	return strings.HasPrefix(name, cooldownField)
-}
+func undone(name string) bool { return strings.HasPrefix(name, cooldownField) }
 
 const (
 	cooldownField = "cooldown:"

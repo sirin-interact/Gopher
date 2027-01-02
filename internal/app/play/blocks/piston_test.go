@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -698,5 +699,17 @@ func TestHoneyTakesAlongWhoStandsOnIt(t *testing.T) {
 		if s.run(2); math.Abs(mite.Body.Pos.X-c.want) > 1e-6 {
 			t.Errorf("from %v, %v, standing: %v: it is at %v, want %v", c.x, c.y, c.stands, mite.Body.Pos.X, c.want)
 		}
+	}
+}
+
+// Measured: the face of a moving block is that of its piston, as a byte, also when it is pulled the other way.
+func TestMovingBlocksAreSavedAsInTheGame(t *testing.T) {
+	s, saved := newScene(t), nbt.NewCompound()
+	(&movingData{table: s.b.table, state: s.state("stone"), facing: geom.East}).Save(saved)
+	if way, _ := saved.Get("facing"); way != int8(5) {
+		t.Errorf("saved as %s", nbt.Format(saved))
+	}
+	if again := readMoving(s.b, saved).(*movingData); again.facing != geom.East || again.state != s.state("stone") || again.extending || again.source {
+		t.Errorf("read as %+v", again)
 	}
 }

@@ -545,7 +545,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 				return false
 			}
 			if lights {
-				x.Lit = true
+				x.Lit, x.igniter = true, p.UUID
 				x.show(s, e)
 			}
 			s.playExcept(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, p.Entity) // whose client plays it by itself

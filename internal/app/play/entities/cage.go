@@ -195,7 +195,7 @@ func lightFits(rules *nbt.Compound, name string, light uint8) bool {
 // runCage lets the spawner in a minecart do its work.
 func (s *Entities) runCage(l *tick.Level, e *entity.Entity, x *Cart) {
 	c, at := x.cage, blockAt(e.Body.Pos)
-	if !s.watched(l, e.Body.Pos, float64(c.Players)) || !s.rule(l, "minecraft:spawner_blocks_work") {
+	if !s.watched(l, block.Middle(at), float64(c.Players)) || !s.rule(l, "minecraft:spawner_blocks_work") {
 		return
 	}
 	c.Run(1, s.rand, func(in cage.Inmate) cage.Birth {
@@ -216,10 +216,10 @@ func (s *Entities) runCage(l *tick.Level, e *entity.Entity, x *Cart) {
 	}, func() { s.emit(e, "JUMP") }) // the same number tells clients that a cart starts to wait again
 }
 
-// watched reports whether a player is within some blocks of a place.
+// watched reports whether a player who counts for spawners is within some blocks of a place.
 func (s *Entities) watched(l *tick.Level, at geom.Vec3, blocks float64) bool {
 	for _, p := range s.rooms[l.Index].players {
-		if p.Mode != Spectator && between(p.Body.Pos, at) < blocks*blocks {
+		if p.Mode != Spectator && !p.Unnoticed && (blocks < 0 || between(p.Body.Pos, at) < blocks*blocks) {
 			return true
 		}
 	}

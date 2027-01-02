@@ -31,6 +31,9 @@ const (
 	nether    = key.Key("minecraft:the_nether")
 	theEnd    = key.Key("minecraft:the_end")
 
+	debugWorld     = key.Key("minecraft:debug_all_block_states")
+	debugOverworld = 779 // first protocol in which the other dimensions of such a world are usual ones
+
 	worldFile    = "paper-world.yml"
 	blocksAChunk = 16
 )
@@ -60,6 +63,13 @@ func dimensionsOf(d *registry.Data, kind key.Key, settings string, warnf func(st
 	if err != nil {
 		warnf("level-type %s is unknown, so the new world is a normal one: %v", kind, err)
 		return nil
+	}
+	if kind == debugWorld && d.Version.Protocol < debugOverworld {
+		for _, v := range dimensions.All() {
+			if dim, ok := v.(*nbt.Compound); ok {
+				dim.Put("generator", nbt.NewCompound().Put("type", "minecraft:debug"))
+			}
+		}
 	}
 	if settings = strings.TrimSpace(settings); settings == "" || settings == "{}" {
 		return dimensions

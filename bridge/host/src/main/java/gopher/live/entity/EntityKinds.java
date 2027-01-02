@@ -20,6 +20,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.bukkit.entity.Creature;
+import org.bukkit.entity.EnderDragon;
+import org.bukkit.entity.EnderDragonPart;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -64,6 +66,7 @@ public final class EntityKinds {
         TRAITS.put("bukkit.entity.Interaction", RareTraits.OfInteraction.class);
         TRAITS.put("bukkit.entity.Minecart", RareTraits.OfMinecart.class);
         TRAITS.put("bukkit.entity.minecart.ExplosiveMinecart", RareTraits.OfBomb.class);
+        TRAITS.put("bukkit.entity.minecart.CommandMinecart", RareTraits.OfCommandMinecart.class);
         TRAITS.put("bukkit.entity.AbstractArrow", RareTraits.OfAnyArrow.class);
         TRAITS.put("bukkit.entity.Firework", RareTraits.OfRocket.class);
         TRAITS.put("bukkit.entity.FallingBlock", RareTraits.OfFallingBlock.class);
@@ -90,6 +93,8 @@ public final class EntityKinds {
         TRAITS.put("Bee", AnimalTraits.OfBee.class);
         TRAITS.put("PigZombie", MonsterTraits.OfPigZombie.class);
         TRAITS.put("entity.minecart.SpawnerMinecart", SpawnerCart.class);
+        TRAITS.put("entity.Parrot", AnimalTraits.OfParrot.class);
+        TRAITS.put("entity.Skeleton", MonsterTraits.OfSkeleton.class);
         TRAITS.put("minecart.SpawnerMinecart", SpawnerTraits.class);
         TRAITS.put("Rabbit", AnimalTraits.OfRabbit.class);
         TRAITS.put("Creeper", MonsterTraits.OfCreeper.class);
@@ -137,6 +142,7 @@ public final class EntityKinds {
         TRAITS.put("entity.Zombie", FormerTraits.OfZombie.class);
         TRAITS.put("Ocelot", FormerTraits.OfOcelot.class);
         TRAITS.put("entity.Boat", FormerTraits.OfBoat.class);
+        TRAITS.put("bukkit.entity.Guardian", FormerTraits.OfGuardian.class);
         TRAITS.put("EvokerFangs", FormerTraits.OfFangs.class);
         TRAITS.put("entity.AbstractHorse", FormerTraits.OfHorse.class);
         TRAITS.put("entity.AbstractSkeleton", FormerTraits.OfSkeleton.class);
@@ -186,6 +192,14 @@ public final class EntityKinds {
         return entity;
     }
 
+    /** The part of a dragon. The core only knows it by the number after that of its dragon. */
+    static HostDragon.Part dragonPart() {
+        Synthesizer synthesizer = HostContext.current().synthesizer();
+        return synthesizer.<HostDragon.Part>factory(synthesizer.load(synthesizer.register(ClassSpec.named(PREFIX + "EnderDragonPart")
+                .extending(HostDragon.Part.class.getName()).implementing(EnderDragonPart.class.getName())
+                .traits(traitsOf(EnderDragonPart.class)).genericBody(Properties.class.getName())))).get();
+    }
+
     private static Supplier<HostEntity> factory(EntityType type) {
         Synthesizer synthesizer = HostContext.current().synthesizer();
         return synthesizer.factory(synthesizer.load(register(synthesizer, type)));
@@ -210,6 +224,7 @@ public final class EntityKinds {
             name.append(word.charAt(0)).append(word.substring(1).toLowerCase(Locale.ROOT));
         }
         Class<?> base = Creature.class.isAssignableFrom(api) ? HostCreature.class
+                : EnderDragon.class.isAssignableFrom(api) ? HostDragon.class
                 : Mob.class.isAssignableFrom(api) ? HostMob.class
                 : LivingEntity.class.isAssignableFrom(api) ? HostLiving.class : HostEntity.class;
         return synthesizer.register(ClassSpec.named(name.toString()).extending(base.getName())

@@ -885,9 +885,13 @@ func TestPlayersAreNearOnlyInTheirOwnLevel(t *testing.T) {
 	nether, _ := g.raise("minecraft:the_nether", 1)
 	b := NewBeings(g.d, g.ents, &nothing{}, 1)
 	p := g.join(geom.Vec3{X: 10, Y: 1, Z: 10})
-	near := func(l *tick.Level, x float64) bool { return b.PlayerNear(l, geom.Vec3{X: x, Y: 1, Z: 10}, 16) }
+	near := func(l *tick.Level, x float64) bool { return b.PlayerNear(l, geom.Vec3{X: x, Y: 1, Z: 10}, 16, true) }
 	if !near(g.level, 0) || near(g.level, -6) || near(nether, 10) {
 		t.Errorf("close by %t, 16 blocks away %t, in another level %t", near(g.level, 0), near(g.level, -6), near(nether, 10))
+	}
+	anywhere := func(l *tick.Level, distance float64) bool { return b.PlayerNear(l, geom.Vec3{X: 500}, distance, true) }
+	if !anywhere(g.level, -1) || anywhere(g.level, 0) || anywhere(nether, -1) {
+		t.Errorf("below 0 %t, at 0 %t, in another level %t", anywhere(g.level, -1), anywhere(g.level, 0), anywhere(nether, -1))
 	}
 	blast := func(l *tick.Level) bool {
 		g.hall.heard = nil
@@ -897,8 +901,13 @@ func TestPlayersAreNearOnlyInTheirOwnLevel(t *testing.T) {
 	if !blast(g.level) || blast(nether) {
 		t.Errorf("who is close hears a blast: %t, who is in another level: %t", blast(g.level), blast(nether))
 	}
+	p.Unnoticed = true // measured on Paper: spawners and hearts wait, and fire spreads
+	if near(g.level, 10) || anywhere(g.level, -1) || !b.PlayerNear(g.level, geom.Vec3{X: 10, Y: 1, Z: 10}, 16, false) {
+		t.Error("whom a plugin takes out counts for spawners, or does not for fire")
+	}
+	p.Unnoticed = false
 	p.Mode = entities.Spectator
-	if near(g.level, 10) {
+	if near(g.level, 10) || anywhere(g.level, -1) {
 		t.Error("a spectator counts")
 	}
 }

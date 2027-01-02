@@ -629,7 +629,8 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 		by = nil
 	}
 	if player {
-		p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
+		l.HurtFrom = float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw
+		p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: l.HurtFrom})
 	}
 	s.Knock(e, l, by, why, hitPush, x, z)
 }

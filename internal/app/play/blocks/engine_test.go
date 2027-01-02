@@ -258,7 +258,7 @@ func BenchmarkRandomTicksPerChunk(b *testing.B) {
 	for b.Loop() {
 		tk.Number++
 		r.Compute(tk, 0, tick.RegionKey{}, chunks, nil)
-		s.b.picks[0] = picks{s.b.picks[0].list[:0], s.b.picks[0].chunks[:0]}
+		s.b.picks[0].list, s.b.picks[0].chunks = s.b.picks[0].list[:0], s.b.picks[0].chunks[:0]
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/4, "ns/chunk")
 }

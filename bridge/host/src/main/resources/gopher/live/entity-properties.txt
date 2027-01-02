@@ -55,9 +55,9 @@ Chicken ChickenJockey IsChickenJockey flag
 Chicken EggLayTime EggLayTime number
 Chicken SoundVariant DATA_SOUND_VARIANT_ID key
 Chicken Variant DATA_VARIANT_ID key
+CommandBlockHolder LastOutput DATA_ID_LAST_OUTPUT text
+CommandBlockHolder SuccessCount SuccessCount number
 CommandMinecart Command DATA_ID_COMMAND_NAME string
-CommandMinecart LastOutput DATA_ID_LAST_OUTPUT text
-CommandMinecart SuccessCount SuccessCount number
 CopperGolem GolemState COPPER_GOLEM_STATE enum
 CopperGolem WeatheringState DATA_WEATHER_STATE enum
 Cow SoundVariant DATA_SOUND_VARIANT_ID key

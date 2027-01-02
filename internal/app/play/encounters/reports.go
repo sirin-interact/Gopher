@@ -263,6 +263,40 @@ func (s *Service) SetPrey(e *entity.Entity, head int, o *entity.Entity) bool {
 	return ok
 }
 
+// --- dragons ------------------------------------------------------------------------------------------------------------
+
+func (s *Service) dragonIn(e *entity.Entity) *land {
+	if l := s.landWith(e); l != nil && e.Type == s.known.dragon {
+		return l
+	}
+	return nil
+}
+
+// Podium returns where a dragon lands if a plugin has chosen that, or nil.
+func (s *Service) Podium(e *entity.Entity) *geom.Vec3 {
+	if l := s.dragonIn(e); l != nil {
+		return l.dragons.mind(e).podium
+	}
+	return nil
+}
+
+// SetPodium chooses where a dragon lands from now on, nil for the usual place.
+func (s *Service) SetPodium(e *entity.Entity, at *geom.Vec3) bool {
+	l := s.dragonIn(e)
+	if l != nil {
+		l.dragons.mind(e).podium = at
+	}
+	return l != nil
+}
+
+// Limbs returns the boxes of the parts of a dragon in the order of their ids, which follow its own.
+func (s *Service) Limbs(e *entity.Entity) []geom.AABB {
+	if l := s.dragonIn(e); l != nil {
+		return s.shapeDragon(l, e)
+	}
+	return nil
+}
+
 // --- bars ---------------------------------------------------------------------------------------------------------------
 
 // Bar is the boss bar of a raid, a wither or a dragon.

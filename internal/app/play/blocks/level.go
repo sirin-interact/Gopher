@@ -85,6 +85,7 @@ type level struct {
 	blind bool         // and one of them is not loaded
 
 	speed      int32     // random ticks per section, for the present tick
+	kindles    bool      // the same for the fire of lava
 	infiniburn block.Set // fire on these never ends
 }
 

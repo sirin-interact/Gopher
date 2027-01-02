@@ -574,11 +574,6 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     }
 
     @Override
-    public void setHurtDirection(float direction) {
-        field("hurtDirection", direction);
-    }
-
-    @Override
     public Entity getShoulderEntityLeft() {
         return onShoulder("leftShoulder");
     }
