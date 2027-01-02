@@ -13,19 +13,49 @@ import (
 func TestFusesWithoutAI(t *testing.T) {
 	blasts := &testBlasts{}
 	b := newMeadow(t, func(e *Env) { e.Blasts = blasts })
-	for _, fuse := range []int32{12, creeperFuse} {
+	for _, still := range []bool{true, false} { // one that a plugin keeps from noticing anything does the same
+		for _, fuse := range []int32{12, creeperFuse} {
+			e, m := b.put("creeper", 0.5, 64, 0.5)
+			x := m.Nature.(*Creeper)
+			m.Still, m.Dull, x.Lit, x.Fuse = still, !still, true, fuse
+			equal(t, "ticks", int32(b.until("it explodes", 100, func() bool { return !alive(e) })), fuse)
+		}
 		e, m := b.put("creeper", 0.5, 64, 0.5)
-		x := m.Nature.(*Creeper)
-		m.Still, x.Lit, x.Fuse = true, true, fuse
-		equal(t, "ticks", int32(b.until("it explodes", 100, func() bool { return !alive(e) })), fuse)
+		m.Still, m.Dull = still, !still
+		b.pass(2 * creeperFuse)
+		equal(t, "one that nobody has lit is there", alive(e), true)
+		m.Nature.(*Creeper).Swell, m.Nature.(*Creeper).rising = 15, true
+		b.until("it goes on", creeperFuse-15+1, func() bool { return !alive(e) })
 	}
-	e, m := b.put("creeper", 0.5, 64, 0.5)
-	m.Still = true
-	b.pass(2 * creeperFuse)
-	equal(t, "one that nobody has lit is there", alive(e), true)
-	m.Nature.(*Creeper).Swell, m.Nature.(*Creeper).rising = 15, true
-	b.until("it goes on", creeperFuse-15+1, func() bool { return !alive(e) })
-	equal(t, "explosions", len(blasts.list), 3)
+	equal(t, "explosions", len(blasts.list), 6)
+}
+
+type damper struct {
+	Quiet
+	asked int
+}
+
+func (x *damper) Priming(*entity.Entity, *float32, *bool) bool { x.asked++; return false }
+
+// TestRefusedExplosions: who may not explode is not lit any more. One with a will of its own calms down, the others begin anew.
+func TestRefusedExplosions(t *testing.T) {
+	b, x := newMeadow(t, nil), &damper{}
+	b.env.Listener = x
+	for _, c := range []struct {
+		still, dull bool
+		asked       int
+	}{{false, false, 1}, {true, false, 4}, {false, true, 4}} {
+		e, m := b.put("creeper", 0.5, 64, 0.5)
+		n := m.Nature.(*Creeper)
+		m.Still, m.Dull, n.Lit, n.Fuse, x.asked = c.still, c.dull, true, 10, 0
+		b.pass(10)
+		equal(t, "asked once", x.asked, 1)
+		equal(t, "lit", n.Lit, false)
+		b.pass(33)
+		equal(t, "asked", x.asked, c.asked)
+		equal(t, "swells", n.Swell > 0, c.asked > 1)
+		b.exit(e, entity.Discarded)
+	}
 }
 
 // TestBreathWithoutAI: nautiluses, axolotls and dolphins without a will of their own do not dry out on land.
@@ -67,13 +97,13 @@ func TestBreathWithoutAI(t *testing.T) {
 	})
 }
 
-// TestGogglesWithoutAI: the goggles of a happy ghast move with and without a harness, and a will of its own.
+// TestGogglesWithoutAI: the goggles of a happy ghast move with and without a harness, a will of its own, and noticing anything.
 func TestGogglesWithoutAI(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
-		for _, still := range []bool{false, true} {
+		for _, mind := range [][2]bool{{false, false}, {true, false}, {false, true}} {
 			for _, harness := range []bool{false, true} {
 				e, m := b.put("happy_ghast", 0.5, 66, 0.5)
-				if m.Still = still; harness {
+				if m.Still, m.Dull = mind[0], mind[1]; harness {
 					m.Gear[BodyArmor] = b.stack("blue_harness", 1)
 				}
 				cow, _ := b.put("cow", 8.5, 64, 0.5)

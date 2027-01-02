@@ -38,7 +38,7 @@ func (t *thought) restless() bool {
 	case *deadVillager:
 		return x.Left > 0
 	case *Dolphin:
-		return x.Moistness < dolphinMoist
+		return x.Moistness < dolphinMoist && !m.Still
 	case *Fox:
 		return x.stuck > 0
 	case *Frog:

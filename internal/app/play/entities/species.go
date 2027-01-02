@@ -61,10 +61,11 @@ func animal(voice string, fear, hunger, family float64, diet key.Key) *species {
 	}
 }
 
-// mindless is for what goes on in those without a will of their own, too. In all others act does it.
+// mindless is for what goes on in those without a will of their own and in those that plugins keep from noticing anything, too. In all others
+// act does it.
 func mindless(do func(*thought)) func(*thought) {
 	return func(t *thought) {
-		if t.m.Still {
+		if t.m.Still || t.m.Dull {
 			do(t)
 		}
 	}

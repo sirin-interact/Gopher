@@ -193,7 +193,9 @@ func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	if !s.env.Listener.Priming(e, &power, &fire) || !alive(e) {
 		if now, ok := natureIn[*Creeper](e); ok { // another one than x if a plugin has changed its data
-			now.Swell = 0
+			m = e.Logic.(*Mob)
+			now.Swell, now.rising, now.Lit = 0, now.rising || now.Lit && (m.Still || m.Dull), false // nothing else stops the fuse of these
+			now.show(s, e)
 		}
 		return
 	}
