@@ -1,8 +1,9 @@
 package classfile
 
 import (
+	"encoding/binary"
 	"fmt"
-	"math/bits"
+	"unsafe"
 )
 
 // Tags of the constant pool.
@@ -32,30 +33,69 @@ type Entry struct {
 	Tag  uint8
 	A, B uint16
 	Bits uint64
-	Text string // of a Utf8 entry
 }
 
-// Pool is indexed like the class file. Parse has checked all indices in it, so only those from elsewhere can be wrong.
-type Pool []Entry
-
-func (p Pool) has(i uint16, tags uint32) bool {
-	return int(i) < len(p) && p[i].Tag != 0 && tags>>p[i].Tag&1 != 0
+// Pool is the constant pool where it is in the class file, so that it costs little memory. Parse has checked all indices in it, and only
+// those from elsewhere can be wrong.
+type Pool struct {
+	data []byte
+	at   []uint32 // where each entry begins, 0 for none
 }
+
+// Len is one more than the last index.
+func (p Pool) Len() int { return len(p.at) }
+
+// At takes an entry apart. It is zero when there is none.
+func (p Pool) At(i uint16) (e Entry) {
+	if int(i) >= len(p.at) || p.at[i] == 0 {
+		return Entry{}
+	}
+	b := p.data[p.at[i]:]
+	be := binary.BigEndian
+	switch e.Tag = b[0]; e.Tag {
+	case TagInteger:
+		e.Bits = uint64(int64(int32(be.Uint32(b[1:]))))
+	case TagFloat:
+		e.Bits = uint64(be.Uint32(b[1:]))
+	case TagLong, TagDouble:
+		e.Bits = be.Uint64(b[1:])
+	case TagClass, TagString, TagMethodType, TagModule, TagPackage:
+		e.A = be.Uint16(b[1:])
+	case TagFieldref, TagMethodref, TagInterfaceMethodref, TagNameAndType, TagDynamic, TagInvokeDynamic:
+		e.A, e.B = be.Uint16(b[1:]), be.Uint16(b[3:])
+	case TagMethodHandle:
+		e.A, e.B = uint16(b[1]), be.Uint16(b[2:])
+	}
+	return e
+}
+
+func (p Pool) has(i uint16, tags uint32) bool { return tags>>p.Tag(i)&1 != 0 && p.Tag(i) != 0 }
 
 // Tag of an entry, 0 when there is none.
 func (p Pool) Tag(i uint16) uint8 {
-	if int(i) >= len(p) {
+	if int(i) >= len(p.at) || p.at[i] == 0 {
 		return 0
 	}
-	return p[i].Tag
+	return p.data[p.at[i]]
 }
 
-// Utf8 is the text of an entry, "" when it is none.
+// Utf8 is the text of an entry, "" when it is none. Texts without special letters are parts of the class file.
 func (p Pool) Utf8(i uint16) string {
-	if !p.has(i, 1<<TagUtf8) {
+	if p.Tag(i) != TagUtf8 {
 		return ""
 	}
-	return p[i].Text
+	b := p.data[p.at[i]+1:]
+	n := int(binary.BigEndian.Uint16(b))
+	if b = b[2 : 2+n]; n == 0 {
+		return ""
+	}
+	for _, c := range b {
+		if c >= 0x80 || c == 0 {
+			s, _ := DecodeMUTF8(b)
+			return s
+		}
+	}
+	return unsafe.String(&b[0], n) // nobody writes to a class file
 }
 
 // Name is the text that a Class, String, MethodType, Module or Package entry points to, "" when i is none of these.
@@ -63,74 +103,78 @@ func (p Pool) Name(i uint16) string {
 	if !p.has(i, 1<<TagClass|1<<TagString|1<<TagMethodType|1<<TagModule|1<<TagPackage) {
 		return ""
 	}
-	return p[p[i].A].Text
+	return p.Utf8(p.At(i).A)
 }
 
 // NameAndType of an entry of that kind.
 func (p Pool) NameAndType(i uint16) (name, desc string) {
-	if !p.has(i, 1<<TagNameAndType) {
+	if p.Tag(i) != TagNameAndType {
 		return "", ""
 	}
-	return p[p[i].A].Text, p[p[i].B].Text
+	e := p.At(i)
+	return p.Utf8(e.A), p.Utf8(e.B)
 }
 
 // Ref takes a field, method or interface method apart. For dynamic entries class is "".
 func (p Pool) Ref(i uint16) (class, name, desc string) {
-	switch p.Tag(i) {
+	e := p.At(i)
+	switch e.Tag {
 	case TagFieldref, TagMethodref, TagInterfaceMethodref:
-		class = p.Name(p[i].A)
+		class = p.Name(e.A)
 	case TagDynamic, TagInvokeDynamic:
 	default:
 		return "", "", ""
 	}
-	name, desc = p.NameAndType(p[i].B)
+	name, desc = p.NameAndType(e.B)
 	return class, name, desc
 }
 
-func (r *reader) pool() Pool {
+func (r *reader) pool(data []byte) Pool {
 	n := int(r.u2())
 	if n == 0 || n > len(r.b)/3+2 {
 		r.fail("constant pool of %d entries", n)
-		return nil
+		return Pool{}
 	}
-	p := make(Pool, n)
+	p := Pool{data, make([]uint32, n)}
 	for i := 1; i < n && r.err == nil; i++ {
-		e := &p[i]
-		e.Tag = r.u1()
-		switch e.Tag {
+		p.at[i] = uint32(len(data) - len(r.b))
+		switch tag := r.u1(); tag {
 		case TagUtf8:
-			var ok bool
-			if e.Text, ok = DecodeMUTF8(r.take(int(r.u2()))); !ok {
-				r.fail("text of constant %d", i)
+			b := r.take(int(r.u2()))
+			for _, c := range b {
+				if c >= 0x80 || c == 0 {
+					if _, ok := DecodeMUTF8(b); !ok {
+						r.fail("text of constant %d", i)
+					}
+					break
+				}
 			}
-		case TagInteger:
-			e.Bits = uint64(int64(int32(r.u4())))
-		case TagFloat:
-			e.Bits = uint64(r.u4())
+		case TagInteger, TagFloat:
+			r.take(4)
 		case TagLong, TagDouble:
-			e.Bits = uint64(r.u4())<<32 | uint64(r.u4())
+			r.take(8)
 			if i++; i >= n {
 				r.fail("constant %d has no room for its second half", i-1)
 			}
 		case TagClass, TagString, TagMethodType, TagModule, TagPackage:
-			e.A = r.u2()
+			r.take(2)
 		case TagFieldref, TagMethodref, TagInterfaceMethodref, TagNameAndType, TagDynamic, TagInvokeDynamic:
-			e.A, e.B = r.u2(), r.u2()
+			r.take(4)
 		case TagMethodHandle:
-			e.A, e.B = uint16(r.u1()), r.u2()
+			r.take(3)
 		default:
-			r.fail("constant %d has the unknown tag %d", i, e.Tag)
+			r.fail("constant %d has the unknown tag %d", i, tag)
 		}
 	}
 	for i := 1; i < n && r.err == nil; i++ {
-		if e := &p[i]; !p.valid(e) {
+		if e := p.At(uint16(i)); !p.valid(e) {
 			r.fail("constant %d of kind %d points to a wrong one", i, e.Tag)
 		}
 	}
 	return p
 }
 
-func (p Pool) valid(e *Entry) bool {
+func (p Pool) valid(e Entry) bool {
 	const text, pair = 1 << TagUtf8, 1 << TagNameAndType
 	switch e.Tag {
 	case TagClass, TagString, TagMethodType, TagModule, TagPackage:
@@ -183,14 +227,14 @@ func (r *reader) u1() uint8 {
 
 func (r *reader) u2() uint16 {
 	if b := r.take(2); b != nil {
-		return uint16(b[0])<<8 | uint16(b[1])
+		return binary.BigEndian.Uint16(b)
 	}
 	return 0
 }
 
 func (r *reader) u4() uint32 {
 	if b := r.take(4); b != nil {
-		return bits.ReverseBytes32(uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24)
+		return binary.BigEndian.Uint32(b)
 	}
 	return 0
 }

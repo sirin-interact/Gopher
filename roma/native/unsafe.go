@@ -392,7 +392,7 @@ func closeScope(t *vm.Thread, a vm.Args) uint64 {
 			}
 			n := 0
 			o.Locals(func(k *vm.Method, local func(int) vm.Ref) bool {
-				if n++; k.Class.Name == "jdk/internal/misc/ScopedMemoryAccess" && k.Info != nil && k.Info.Code != nil {
+				if n++; k.Class.Name == "jdk/internal/misc/ScopedMemoryAccess" && k.Info != nil && k.Info.Bytecode() != nil {
 					for i := range int(k.Locals) {
 						busy = busy || local(i) == session
 					}

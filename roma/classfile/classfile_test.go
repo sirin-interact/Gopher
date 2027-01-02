@@ -57,7 +57,7 @@ func TestWholeLibrary(t *testing.T) {
 	f, _ := Parse(class(t, m, "java/util/HashMap"))
 	if f.Super != "java/util/AbstractMap" || !slices.Equal(f.Interfaces, []string{"java/util/Map", "java/lang/Cloneable", "java/io/Serializable"}) ||
 		!slices.ContainsFunc(f.Methods, func(m Member) bool {
-			return m.Name == "resize" && m.Desc == "()[Ljava/util/HashMap$Node;" && len(m.Code.Lines) > 10
+			return m.Name() == "resize" && m.Desc() == "()[Ljava/util/HashMap$Node;" && len(m.Lines()) > 10
 		}) {
 		t.Errorf("HashMap is %s %v", f.Super, f.Interfaces)
 	}
@@ -192,15 +192,15 @@ func TestLocalVariableTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Methods) != 1 || f.Methods[0].Code == nil {
+	if len(f.Methods) != 1 || f.Methods[0].Code() == nil {
 		t.Fatal("no method")
 	}
-	c := f.Methods[0].Code
-	if a, b, d := c.Local(f.Pool, 0, 0), c.Local(f.Pool, 1, 0), c.Local(f.Pool, 0, 1); a != "s" || b != "" || d != "" {
+	m := &f.Methods[0]
+	if a, b, d := m.Local(0, 0), m.Local(1, 0), m.Local(0, 1); a != "s" || b != "" || d != "" {
 		t.Errorf("the local is %q, behind its range %q, and its neighbour %q", a, b, d)
 	}
-	if want := []Line{{PC: 0, Line: 1}}; !slices.Equal(f.Methods[0].Code.Lines, want) {
-		t.Errorf("Lines = %v, want %v", f.Methods[0].Code.Lines, want)
+	if want := []Line{{PC: 0, Line: 1}}; !slices.Equal(f.Methods[0].Lines(), want) {
+		t.Errorf("Lines = %v, want %v", f.Methods[0].Lines(), want)
 	}
 }
 

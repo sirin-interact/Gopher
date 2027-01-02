@@ -238,7 +238,7 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 		t.duplicate(l, f.Name)
 		return nil
 	}
-	c := &Class{VM: vm, Name: f.Name, Access: f.Access, Loader: l, File: f, Hidden: o.Hidden, Host: o.Host, Data: o.Data, pool: make([]atomic.Pointer[Constant], len(f.Pool))}
+	c := &Class{VM: vm, Name: f.Name, Access: f.Access, Loader: l, File: f, Hidden: o.Hidden, Host: o.Host, Data: o.Data, pool: make([]atomic.Pointer[Constant], f.Pool.Len())}
 	if o.Hidden {
 		c.Name += fmt.Sprintf("+0x%x", vm.hidden.Add(1))
 	}
@@ -270,17 +270,24 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 	}
 	trusted := l.Object == 0
 	c.Fields = make([]*Field, len(f.Fields))
+	fields := make([]Field, len(f.Fields))
 	for i := range f.Fields {
 		m := &f.Fields[i]
-		c.Fields[i] = &Field{Class: c, Name: m.Name, Desc: m.Desc, Access: m.Access, Slot: i, Info: m}
+		if !trusted {
+			m.Stable = false
+		}
+		fields[i] = Field{Class: c, Name: m.Name(), Desc: m.Desc(), Access: m.Access, Slot: i, Info: m}
+		c.Fields[i] = &fields[i]
 	}
 	c.Methods = make([]*Method, len(f.Methods))
+	methods := make([]Method, len(f.Methods))
 	for i := range f.Methods {
 		m := &f.Methods[i]
 		if !trusted {
 			m.CallerSensitive, m.Hidden, m.ForceInline, m.Stable = false, false, false, false
 		}
-		n := classfile.ArgSlots(m.Desc)
+		desc := m.Desc()
+		n := classfile.ArgSlots(desc)
 		if m.Access&AccStatic == 0 {
 			n++
 		}
@@ -288,9 +295,10 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 			t.Throw("java/lang/ClassFormatError", "Too many arguments in method signature in class file "+f.Name)
 			return nil
 		}
-		k := &Method{Class: c, Name: m.Name, Desc: m.Desc, Access: m.Access, Slot: i, Info: m, Args: uint16(n), Ret: classfile.ReturnKind(m.Desc), VIndex: -1}
-		if m.Code != nil {
-			if k.Locals, k.Stack = m.Code.MaxLocals, m.Code.MaxStack; k.Locals < k.Args {
+		k := &methods[i]
+		k.Class, k.Name, k.Desc, k.Access, k.Slot, k.Info, k.Args, k.Ret, k.VIndex = c, m.Name(), desc, m.Access, int32(i), m, uint16(n), classfile.ReturnKind(desc), -1
+		if stack, locals, ok := m.Limits(); ok {
+			if k.Locals, k.Stack = locals, stack; k.Locals < k.Args {
 				t.Throw("java/lang/ClassFormatError", fmt.Sprintf("Arguments can't fit into locals in class file %s", f.Name))
 				return nil
 			}
@@ -450,7 +458,7 @@ func (vm *VM) OfMirror(r Ref) *Class { return vm.Class(uint32(vm.Int(r, vm.Well.
 // Modifiers are the flags that reflection shows: those of InnerClasses for a nested class.
 func (c *Class) Modifiers() uint16 {
 	if c.File != nil {
-		for _, i := range c.File.InnerClasses {
+		for _, i := range c.File.InnerClasses() {
 			if i.Class == c.File.Name {
 				return i.Access &^ AccSuper
 			}
@@ -603,7 +611,7 @@ func (t *Thread) layout(c *Class) bool {
 		if f.Info.Constant == 0 {
 			continue
 		}
-		switch v := c.File.Pool[f.Info.Constant].Bits; f.Desc[0] {
+		switch v := c.File.Pool.At(uint16(f.Info.Constant)).Bits; f.Desc[0] {
 		case 'Z', 'B':
 			*(*uint8)(vm.at(a)) = uint8(v)
 		case 'C', 'S':

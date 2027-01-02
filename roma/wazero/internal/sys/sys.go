@@ -149,7 +149,7 @@ func NewContext(
 	}
 
 	if randSource == nil {
-		sysCtx.randSource = platform.NewFakeRandSource()
+		sysCtx.randSource = nil // nobody asks for it, and it has 5 KiB
 	} else {
 		sysCtx.randSource = randSource
 	}

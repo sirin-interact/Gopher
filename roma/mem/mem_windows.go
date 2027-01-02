@@ -1,6 +1,7 @@
 package mem
 
 import (
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -40,3 +41,29 @@ func Pages(n uintptr) ([]byte, error) {
 
 // FreePages is the end of what Pages has returned.
 func FreePages(b []byte) { windows.VirtualFree(uintptr(unsafe.Pointer(&b[0])), 0, windows.MEM_RELEASE) }
+
+// MapFile makes a file readable as memory. Nobody may write to it. end gives the memory back.
+func MapFile(path string) (b []byte, end func() error, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	s, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.Size() == 0 {
+		return nil, func() error { return nil }, nil
+	}
+	h, err := windows.CreateFileMapping(windows.Handle(f.Fd()), nil, windows.PAGE_READONLY, 0, 0, nil)
+	if err != nil {
+		return nil, nil, &os.PathError{Op: "map", Path: path, Err: err}
+	}
+	defer windows.CloseHandle(h) // the view keeps the mapping
+	a, err := windows.MapViewOfFile(h, windows.FILE_MAP_READ, 0, 0, 0)
+	if err != nil {
+		return nil, nil, &os.PathError{Op: "map", Path: path, Err: err}
+	}
+	return unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&a))), s.Size()), func() error { return windows.UnmapViewOfFile(a) }, nil
+}

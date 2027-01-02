@@ -411,6 +411,10 @@ func (s *Store) instantiate(
 			return nil, fmt.Errorf("start %s failed: %w", module.funcDesc(SectionIDFunction, funcIdx), err)
 		}
 	}
+	if !module.IsHostModule && len(module.Exports) == 0 { // nobody can ask for anything in it any more
+		module.ImportSection, module.ImportPerModule = nil, nil
+		module.CodeSection, module.ElementSection, module.DataSection, module.NameSection = nil, nil, nil, nil
+	}
 	return
 }
 

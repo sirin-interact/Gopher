@@ -3,6 +3,7 @@
 package mem
 
 import (
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -42,3 +43,23 @@ func Pages(n uintptr) ([]byte, error) {
 
 // FreePages is the end of what Pages has returned.
 func FreePages(b []byte) { unix.Munmap(b) }
+
+// MapFile makes a file readable as memory. Nobody may write to it. end gives the memory back.
+func MapFile(path string) (b []byte, end func() error, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	s, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.Size() == 0 {
+		return nil, func() error { return nil }, nil
+	}
+	if b, err = unix.Mmap(int(f.Fd()), 0, int(s.Size()), unix.PROT_READ, unix.MAP_PRIVATE); err != nil {
+		return nil, nil, &os.PathError{Op: "map", Path: path, Err: err}
+	}
+	return b, func() error { return unix.Munmap(b) }, nil
+}

@@ -8,8 +8,9 @@ import (
 
 // prepare makes the words of a method from its bytecode. Nil when an exception is pending.
 func (t *Thread) prepare(m *Method) *Code {
-	m.prepared.Lock()
-	defer m.prepared.Unlock()
+	p := &m.Class.VM.preparing[m.ID%uint32(len(m.Class.VM.preparing))]
+	p.Lock()
+	defer p.Unlock()
 	if c := m.code.Load(); c != nil {
 		return c
 	}
@@ -24,7 +25,7 @@ func (t *Thread) prepare(m *Method) *Code {
 
 // translate gives each instruction one word. Operands from the constant pool stay indices; slow resolves them.
 func translate(m *Method) (*Code, error) {
-	info := m.Info.Code
+	info := m.Info.Code()
 	list, err := op.Scan(info.Bytes)
 	if err != nil {
 		return nil, err
@@ -116,13 +117,13 @@ func translate(m *Method) (*Code, error) {
 		case o == op.Multianewarray:
 			w = Word(o, uint16(in.B), in.A)
 		case o == op.Ldc2W:
-			if in.A <= 0 || int(in.A) >= len(m.Class.File.Pool) || len(c.Longs) > 1<<16-1 {
+			if in.A <= 0 || int(in.A) >= m.Class.File.Pool.Len() || len(c.Longs) > 1<<16-1 {
 				return nil, fmt.Errorf("constant %d", in.A)
 			}
 			w = Word(o, uint16(len(c.Longs)), in.A) // with a place for the value
 			c.Longs = append(c.Longs, 0)
 		case o == op.Ldc || o == op.LdcW || o >= op.Getstatic && o <= op.Invokedynamic || o == op.New || o == op.Anewarray || o == op.Checkcast || o == op.Instanceof:
-			if in.A <= 0 || int(in.A) >= len(m.Class.File.Pool) {
+			if in.A <= 0 || int(in.A) >= m.Class.File.Pool.Len() {
 				return nil, fmt.Errorf("constant %d", in.A)
 			}
 			w = Word(o, 0, in.A)
@@ -163,14 +164,8 @@ func ends(o uint8) bool {
 // Line of the source for a word of the code, 0 when the file does not say.
 func (m *Method) Line(pc int32) int {
 	c := m.code.Load()
-	if c == nil || m.Info.Code == nil || int(pc) >= len(c.PCs) {
+	if c == nil || m.Info.Bytecode() == nil || int(pc) >= len(c.PCs) {
 		return 0
 	}
-	at, best, line := uint16(c.PCs[max(0, pc)]), -1, 0
-	for _, l := range m.Info.Code.Lines {
-		if l.PC <= at && int(l.PC) >= best {
-			best, line = int(l.PC), int(l.Line)
-		}
-	}
-	return line
+	return m.Info.Line(int(c.PCs[max(0, pc)]))
 }

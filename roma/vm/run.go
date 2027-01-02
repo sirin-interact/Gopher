@@ -393,7 +393,7 @@ func (vm *VM) slotOf(m *Method) *uint32 { return (*uint32)(vm.at(slotsAt + m.ID*
 func (t *Thread) match(m *Method, context int32) int32 {
 	e := *t.exc
 	c := m.code.Load()
-	j := (*m.contexts.Load())[context]
+	j := (*m.tune().contexts.Load())[context]
 	for i, h := range j {
 		k := c.Handlers[h].Type
 		if k != 0 {
@@ -420,7 +420,11 @@ func (t *Thread) match(m *Method, context int32) int32 {
 
 // want asks for a method to be compiled, from a loop or from its beginning.
 func (j *jit) want(m *Method, osr int32) {
-	if !j.on || m.refused.Load() {
+	if !j.on {
+		return
+	}
+	u := m.tune()
+	if u.refused.Load() {
 		return
 	}
 	now := false
@@ -432,18 +436,18 @@ func (j *jit) want(m *Method, osr int32) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if osr < 0 {
-		if m.asked {
+		if u.asked {
 			return
 		}
-		m.asked = true
+		u.asked = true
 	} else {
-		if m.osr == nil {
-			m.osr = map[int32]uint32{}
+		if u.osr == nil {
+			u.osr = map[int32]uint32{}
 		}
-		if _, ok := m.osr[osr]; ok {
+		if _, ok := u.osr[osr]; ok {
 			return
 		}
-		m.osr[osr] = 0
+		u.osr[osr] = 0
 	}
 	if now = j.vm.Options.Eager; !now {
 		j.queue = append(j.queue, job{m, osr, false})
@@ -487,7 +491,7 @@ func (j *jit) pick() job {
 
 func (j *jit) try(k job) {
 	if err := j.compile(k); err != nil {
-		k.m.refused.Store(true)
+		k.m.tune().refused.Store(true)
 		j.Refused.Add(1)
 		if j.vm.Trace != nil {
 			j.vm.Trace(fmt.Sprintf("refuse %s: %v", k.m, err))
@@ -498,7 +502,7 @@ func (j *jit) try(k job) {
 // compilable says which methods are left to the interpreter.
 func compilable(m *Method) bool {
 	switch {
-	case m.Info == nil || m.Info.Code == nil || len(m.Info.Code.Bytes) > 8000, m.Name == "<clinit>":
+	case m.Info == nil || m.Info.Bytecode() == nil || len(m.Info.Bytecode()) > 8000, m.Name == "<clinit>":
 		return false
 	case m.Name == "runWith" || m.Name == "runWithBindings":
 		return false // the VM looks for their locals
@@ -550,10 +554,11 @@ func (j *jit) compile(k job) (err error) {
 	}
 	if k.osr >= 0 {
 		j.mu.Lock()
-		m.osr[k.osr] = slot
-		o := maps.Clone(m.osr) // others read it without a lock
+		u := m.tune()
+		u.osr[k.osr] = slot
+		o := maps.Clone(u.osr) // others read it without a lock
 		j.mu.Unlock()
-		m.loops.Store(&o)
+		u.loops.Store(&o)
 		return nil
 	}
 	n, err := j.stub(m.shape())
@@ -761,7 +766,8 @@ const (
 // loop looks for compiled code that goes on at the loop that begins at a word. It reports whether the method has ended there.
 func (t *Thread) loop(f *Frame, word int32) bool {
 	m := f.M
-	if o := m.loops.Load(); o != nil && t.nest < maxNest {
+	if u := m.tuned.Load(); u != nil && u.loops.Load() != nil && t.nest < maxNest {
+		o := u.loops.Load()
 		if slot := (*o)[word]; slot != 0 {
 			k := *f
 			t.frames = t.frames[:len(t.frames)-1]
@@ -825,7 +831,7 @@ func (j *jit) constants() []Ref {
 // back counts how often the code of a method could not go on. When that was often, parts of the method are resolved by now and the code is
 // made again.
 func (j *jit) back(m *Method) {
-	n := m.resumed.Add(1)
+	n := m.tune().resumed.Add(1)
 	if n != 50 && n != 2000 && n != 50000 {
 		return
 	}
@@ -835,7 +841,7 @@ func (j *jit) back(m *Method) {
 	if m.slot.Load() != 0 {
 		l = append(l, job{m, -1, true})
 	}
-	for k, slot := range m.osr {
+	for k, slot := range m.tune().osr {
 		if slot != 0 {
 			l = append(l, job{m, k, true})
 		}

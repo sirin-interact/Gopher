@@ -145,7 +145,7 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 	if c == nil || !compilable(m) {
 		return nil
 	}
-	n, most, budget := len(m.Info.Code.Bytes), 50, e.budget
+	n, most, budget := len(m.Info.Bytecode()), 50, e.budget
 	if d := e.depthOf(); d < len(inlineBytes) {
 		most = inlineBytes[d]
 	}
@@ -190,7 +190,7 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 	if err != nil {
 		return nil
 	}
-	m.contexts.Store(&f.contexts)
+	m.tune().contexts.Store(&f.contexts)
 	_, ret := splitShape(m.shape())
 	p = &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
 	p.room(e.fs)
@@ -200,7 +200,7 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 // embed writes the code of a method in place of a call, with its result. It reports whether the method ever returns.
 func (e *emitter) embed(k *emitter, b *block, i int32, base int, appendix Ref) bool {
 	c := e.c
-	if n := len(k.m.Info.Code.Bytes); k.m.form() {
+	if n := len(k.m.Info.Bytecode()); k.m.form() {
 		e.forms -= n
 	} else {
 		e.budget -= n

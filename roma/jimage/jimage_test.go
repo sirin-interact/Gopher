@@ -54,11 +54,11 @@ func TestDamaged(t *testing.T) {
 	names := "\x00java.base\x00java/lang\x00Object\x00class\x00"
 	place := []byte{attrModule<<3 | 0, 1, attrParent << 3, 11, attrBase << 3, 21, attrExtension << 3, 28, attrOffset<<3 | 1, 0, 2, attrSize << 3, 4, 0}
 	var b []byte
-	for _, v := range []uint32{magic, 1 << 16, 0, 1, 1, uint32(len(place)), uint32(len(names)), 0, 0} {
+	for _, v := range []uint32{magic, 1 << 16, 0, 1, 1, uint32(len(place)), uint32(len(names)), 0xffffffff, 0} {
 		b = binary.LittleEndian.AppendUint32(b, v)
 	}
 	b = append(append(append(b, place...), names...), "..body"...)
-	m, err := read(bytes.NewReader(b), int64(len(b)))
+	m, err := read(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +66,13 @@ func TestDamaged(t *testing.T) {
 		t.Errorf("%q %v %v", got, ok, err)
 	}
 	for i := range b {
-		if _, err := read(bytes.NewReader(b[:i]), int64(i)); err == nil {
+		if _, err := read(b[:i]); err == nil {
 			t.Errorf("%d bytes are accepted", i)
 		}
 		c := bytes.Clone(b)
 		c[i] = 0xff
-		read(bytes.NewReader(c), int64(len(c)))
+		if m, err := read(c); err == nil {
+			m.Find("java.base", "java/lang/Object.class")
+		}
 	}
 }

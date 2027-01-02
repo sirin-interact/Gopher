@@ -102,7 +102,7 @@ func registerReflect(m *vm.VM) {
 	pool := func(f func(t *vm.Thread, k *vm.Class, i uint16) uint64) vm.Native {
 		return func(t *vm.Thread, a vm.Args) uint64 {
 			k := t.Class(a.Ref(1))
-			if k == nil || k.File == nil || a.Int(2) < 1 || int(a.Int(2)) >= len(k.File.Pool) {
+			if k == nil || k.File == nil || a.Int(2) < 1 || int(a.Int(2)) >= k.File.Pool.Len() {
 				if k != nil {
 					t.Throw("java/lang/IllegalArgumentException", "Constant pool index out of bounds")
 				}
@@ -117,7 +117,7 @@ func registerReflect(m *vm.VM) {
 				t.Throw("java/lang/IllegalArgumentException", "Wrong type at constant pool index")
 				return 0
 			}
-			return k.File.Pool[i].Bits
+			return k.File.Pool.At(uint16(i)).Bits
 		})
 	}
 	class := pool(func(t *vm.Thread, k *vm.Class, i uint16) uint64 {
@@ -132,7 +132,7 @@ func registerReflect(m *vm.VM) {
 	})
 	m.Register(p+"getSize0(Ljava/lang/Object;)I", func(t *vm.Thread, a vm.Args) uint64 {
 		if k := t.Class(a.Ref(1)); k != nil && k.File != nil {
-			return uint64(len(k.File.Pool))
+			return uint64(k.File.Pool.Len())
 		}
 		return 0
 	})
@@ -151,8 +151,8 @@ func registerReflect(m *vm.VM) {
 	}))
 	m.Register(p+"getStringAt0(Ljava/lang/Object;I)Ljava/lang/String;", pool(func(t *vm.Thread, k *vm.Class, i uint16) uint64 { return uint64(t.Intern(k.File.Pool.Name(i))) }))
 	m.Register(p+"getTagAt0(Ljava/lang/Object;I)B", pool(func(_ *vm.Thread, k *vm.Class, i uint16) uint64 { return uint64(k.File.Pool.Tag(i)) }))
-	m.Register(p+"getClassRefIndexAt0(Ljava/lang/Object;I)I", pool(func(_ *vm.Thread, k *vm.Class, i uint16) uint64 { return uint64(k.File.Pool[i].A) }))
-	m.Register(p+"getNameAndTypeRefIndexAt0(Ljava/lang/Object;I)I", pool(func(_ *vm.Thread, k *vm.Class, i uint16) uint64 { return uint64(k.File.Pool[i].B) }))
+	m.Register(p+"getClassRefIndexAt0(Ljava/lang/Object;I)I", pool(func(_ *vm.Thread, k *vm.Class, i uint16) uint64 { return uint64(k.File.Pool.At(uint16(i)).A) }))
+	m.Register(p+"getNameAndTypeRefIndexAt0(Ljava/lang/Object;I)I", pool(func(_ *vm.Thread, k *vm.Class, i uint16) uint64 { return uint64(k.File.Pool.At(uint16(i)).B) }))
 	m.Register(p+"getMemberRefInfoAt0(Ljava/lang/Object;I)[Ljava/lang/String;", pool(func(t *vm.Thread, k *vm.Class, i uint16) uint64 {
 		c, n, d := k.File.Pool.Ref(i)
 		return uint64(newStrings(t, []string{c, n, d}))
@@ -236,13 +236,13 @@ func registerReflect(m *vm.VM) {
 	m.Register("java/lang/reflect/Executable.getParameters0()[Ljava/lang/reflect/Parameter;", parameters)
 	m.Register("java/lang/reflect/Executable.getTypeAnnotationBytes0()[B", func(t *vm.Thread, a vm.Args) uint64 {
 		if x := executable(t, a.Ref(0)); x != nil {
-			return uint64(newBytes(t, x.Info.TypeAnnotations))
+			return uint64(newBytes(t, x.Info.TypeAnnotations()))
 		}
 		return 0
 	})
 	m.Register("java/lang/reflect/Field.getTypeAnnotationBytes0()[B", func(t *vm.Thread, a vm.Args) uint64 {
 		if f := reflected(t, a.Ref(0)); f != nil {
-			return uint64(newBytes(t, f.Info.TypeAnnotations))
+			return uint64(newBytes(t, f.Info.TypeAnnotations()))
 		}
 		return 0
 	})
@@ -470,18 +470,18 @@ func callerClass(t *vm.Thread, _ vm.Args) uint64 {
 
 func parameters(t *vm.Thread, a vm.Args) uint64 {
 	x := executable(t, a.Ref(0))
-	if x == nil || x.Info.Parameters == nil {
+	if x == nil || x.Info.Parameters() == nil {
 		return 0
 	}
 	c := t.LoadClass(t.VM.Boot, "java/lang/reflect/Parameter")
 	if c == nil {
 		return 0
 	}
-	r := t.NewArray(t.VM.ArrayOf(c), len(x.Info.Parameters))
+	r := t.NewArray(t.VM.ArrayOf(c), len(x.Info.Parameters()))
 	if r == 0 {
 		return 0
 	}
-	for i, p := range x.Info.Parameters {
+	for i, p := range x.Info.Parameters() {
 		e := t.Construct(c, "(Ljava/lang/String;ILjava/lang/reflect/Executable;I)V", uint64(newText(t, p.Name)), uint64(p.Access), uint64(a.Ref(0)), uint64(i))
 		if e == 0 {
 			return 0

@@ -17,10 +17,10 @@ const maxDepth = 5
 
 // NullMessage explains which null the instruction at pc (in the bytecode) of m has met. It is "" when the instruction cannot throw one.
 func NullMessage(m *Method, pc int32) string {
-	if m == nil || m.Class == nil || m.Class.File == nil || m.Info == nil || m.Info.Code == nil {
+	if m == nil || m.Class == nil || m.Class.File == nil || m.Info == nil || m.Info.Bytecode() == nil {
 		return ""
 	}
-	insts, err := opcode.Scan(m.Info.Code.Bytes)
+	insts, err := opcode.Scan(m.Info.Bytecode())
 	if err != nil {
 		return ""
 	}
@@ -28,7 +28,7 @@ func NullMessage(m *Method, pc int32) string {
 	if k < 0 || !canThrow(insts[k].Op) {
 		return ""
 	}
-	s := &nullSim{m: m, pool: m.Class.File.Pool, insts: insts, code: m.Info.Code.Bytes}
+	s := &nullSim{m: m, pool: m.Class.File.Pool, insts: insts, code: m.Info.Bytecode()}
 	s.run()
 	what := s.attempted(k)
 	if what == "" {
@@ -283,7 +283,7 @@ func (s *nullSim) successors(k int, in *opcode.Inst) []succ {
 			add(in.PC + in.Len)
 		}
 	}
-	for _, h := range s.m.Info.Code.Handlers {
+	for _, h := range s.m.Info.Code().Handlers {
 		if int32(h.Start) <= in.PC && in.PC < int32(h.End) {
 			if j := opcode.Find(s.insts, int32(h.Target)); j >= 0 {
 				out = append(out, succ{k: j, handler: true})
@@ -490,8 +490,8 @@ func (s *nullSim) constNum(in *opcode.Inst) (int32, bool) {
 	case opcode.Bipush, opcode.Sipush:
 		return in.A, true
 	case opcode.Ldc, opcode.LdcW:
-		if int(in.A) < len(s.pool) && s.pool[in.A].Tag == classfile.TagInteger {
-			return int32(s.pool[in.A].Bits), true
+		if int(in.A) < s.pool.Len() && s.pool.At(uint16(in.A)).Tag == classfile.TagInteger {
+			return int32(s.pool.At(uint16(in.A)).Bits), true
 		}
 	}
 	return 0, false
@@ -500,7 +500,7 @@ func (s *nullSim) constNum(in *opcode.Inst) (int32, bool) {
 // localName is how the language calls a local: its name from the LocalVariableTable when the class has one for the pc,
 // and a place holder otherwise.
 func (s *nullSim) localName(in *opcode.Inst, slot int32) string {
-	if name := s.m.Info.Code.Local(s.pool, int(in.PC), int(slot)); name != "" {
+	if name := s.m.Info.Local(int(in.PC), int(slot)); name != "" {
 		return name
 	}
 	if !s.m.Static() && slot == 0 {

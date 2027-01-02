@@ -133,7 +133,7 @@ func fillElement(t *vm.Thread, e vm.Ref, p place) bool {
 	}
 	file := ""
 	if c.File != nil {
-		file = c.File.SourceFile
+		file = c.File.SourceFile()
 	}
 	return set("declaringClass", c.External()) && set("methodName", p.m.Name) && set("fileName", file) &&
 		set("moduleName", module) && set("moduleVersion", version) && set("classLoaderName", loaderName(m, c))

@@ -75,11 +75,11 @@ func (c *Class) Nest(t *Thread) *Class {
 		return c.Host
 	}
 	h := c
-	if c.File != nil && c.File.NestHost != "" {
-		if d := t.LoadClass(c.Loader, c.File.NestHost); d == nil {
+	if c.File != nil && c.File.NestHost() != "" {
+		if d := t.LoadClass(c.Loader, c.File.NestHost()); d == nil {
 			*t.exc = 0
 		} else if d.File != nil && d.SamePackage(c) {
-			for _, n := range d.File.NestMembers {
+			for _, n := range d.File.NestMembers() {
 				if n == c.File.Name {
 					h = d
 				}
@@ -118,7 +118,7 @@ func (t *Thread) ResolveField(c *Class, i uint16) *Field {
 	if t.failed(k) {
 		return nil
 	}
-	e := c.File.Pool[i]
+	e := c.File.Pool.At(uint16(i))
 	d := t.ResolveClass(c, e.A)
 	if d == nil {
 		return nil
@@ -158,7 +158,7 @@ func (t *Thread) ResolveMethod(c *Class, i uint16) *Method {
 	if t.failed(k) {
 		return nil
 	}
-	e := c.File.Pool[i]
+	e := c.File.Pool.At(uint16(i))
 	d := t.ResolveClass(c, e.A)
 	if d == nil {
 		return nil
@@ -198,7 +198,7 @@ func (t *Thread) ResolveMethod(c *Class, i uint16) *Method {
 // ResolveConstant returns what ldc pushes, as the bits of a slot. ref says that it is a reference. False when an exception is pending.
 func (t *Thread) ResolveConstant(c *Class, i uint16) (v uint64, ref, ok bool) {
 	k := c.Const(i)
-	e := &c.File.Pool[i]
+	e := c.File.Pool.At(uint16(i))
 	switch e.Tag {
 	case classfile.TagInteger, classfile.TagFloat, classfile.TagLong, classfile.TagDouble:
 		return e.Bits, false, true
@@ -246,7 +246,7 @@ func (t *Thread) ResolveConstant(c *Class, i uint16) (v uint64, ref, ok bool) {
 	return v, ref, true
 }
 
-func dynamicType(c *Class, e *classfile.Entry) string {
+func dynamicType(c *Class, e classfile.Entry) string {
 	_, d := c.File.Pool.NameAndType(e.B)
 	return d
 }

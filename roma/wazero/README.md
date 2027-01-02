@@ -10,5 +10,6 @@ This is a part of [wazero](https://github.com/tetratelabs/wazero) v1.12.0, which
 - The context of CompileModule can have a function that gets the machine code.
 - Code calls one Go function for everything, which SetHost of a function gives. Listeners, snapshots and the like do not work, and panics stay panics.
 - Calls through the function table do not check the index and the type.
+- Modules without exports forget their sections when they are instantiated.
 
 So only run WebAssembly that Roma has made.

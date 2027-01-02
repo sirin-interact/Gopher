@@ -68,22 +68,22 @@ func registerClass(m *vm.VM) {
 			return uint64(r)
 		},
 		c + "getGenericSignature0()Ljava/lang/String;": self(func(t *vm.Thread, k *vm.Class) uint64 {
-			if k.File == nil || k.File.Signature == "" {
+			if k.File == nil || k.File.Signature() == "" {
 				return 0
 			}
-			return uint64(t.NewString(k.File.Signature))
+			return uint64(t.NewString(k.File.Signature()))
 		}),
 		c + "getRawAnnotations()[B": self(func(t *vm.Thread, k *vm.Class) uint64 {
 			if k.File == nil {
 				return 0
 			}
-			return uint64(newBytes(t, k.File.Annotations))
+			return uint64(newBytes(t, k.File.Annotations()))
 		}),
 		c + "getRawTypeAnnotations()[B": self(func(t *vm.Thread, k *vm.Class) uint64 {
 			if k.File == nil {
 				return 0
 			}
-			return uint64(newBytes(t, k.File.TypeAnnotations))
+			return uint64(newBytes(t, k.File.TypeAnnotations()))
 		}),
 		c + "getDeclaredFields0(Z)[Ljava/lang/reflect/Field;": func(t *vm.Thread, a vm.Args) uint64 {
 			return declared(t, t.VM.OfMirror(a.Ref(0)), "java/lang/reflect/Field", func(k *vm.Class) (l []vm.Ref) {
@@ -119,7 +119,7 @@ func registerClass(m *vm.VM) {
 		c + "getDeclaredClasses0()[Ljava/lang/Class;": self(func(t *vm.Thread, k *vm.Class) uint64 {
 			var l []*vm.Class
 			if k.File != nil {
-				for _, i := range k.File.InnerClasses {
+				for _, i := range k.File.InnerClasses() {
 					if i.Outer == k.File.Name && i.Class != k.File.Name {
 						d := t.LoadClass(k.Loader, i.Class)
 						if d == nil {
@@ -146,18 +146,22 @@ func registerClass(m *vm.VM) {
 			return 0
 		}),
 		c + "getEnclosingMethod0()[Ljava/lang/Object;": self(func(t *vm.Thread, k *vm.Class) uint64 {
-			if k.File == nil || k.File.EnclosingClass == "" {
+			if k.File == nil {
 				return 0
 			}
-			d := t.LoadClass(k.Loader, k.File.EnclosingClass)
+			class, method, desc := k.File.Enclosing()
+			if class == "" {
+				return 0
+			}
+			d := t.LoadClass(k.Loader, class)
 			r := t.NewArray(t.VM.ArrayOf(t.VM.Well.Object), 3)
 			if d == nil || r == 0 {
 				return 0
 			}
 			t.VM.SetElem(r, 0, d.Mirror)
-			if k.File.EnclosingMethod != "" {
-				t.VM.SetElem(r, 1, t.NewString(k.File.EnclosingMethod))
-				t.VM.SetElem(r, 2, t.NewString(k.File.EnclosingDesc))
+			if method != "" {
+				t.VM.SetElem(r, 1, t.NewString(method))
+				t.VM.SetElem(r, 2, t.NewString(desc))
 			}
 			return uint64(r)
 		}),
@@ -166,7 +170,7 @@ func registerClass(m *vm.VM) {
 			h := k.Nest(t)
 			l := []*vm.Class{h}
 			if h.File != nil {
-				for _, n := range h.File.NestMembers {
+				for _, n := range h.File.NestMembers() {
 					d := t.LoadClass(h.Loader, n)
 					if d == nil {
 						t.Catch()
@@ -183,11 +187,11 @@ func registerClass(m *vm.VM) {
 			return uint64(mirrors(t, l))
 		}),
 		c + "getPermittedSubclasses0()[Ljava/lang/Class;": self(func(t *vm.Thread, k *vm.Class) uint64 {
-			if k.File == nil || k.File.PermittedSubclasses == nil {
+			if k.File == nil || k.File.PermittedSubclasses() == nil {
 				return 0
 			}
 			var l []*vm.Class
-			for _, n := range k.File.PermittedSubclasses {
+			for _, n := range k.File.PermittedSubclasses() {
 				if d := t.LoadClass(k.Loader, n); d != nil {
 					l = append(l, d)
 				} else {
@@ -308,8 +312,9 @@ var builtin = map[string]bool{"java": true, "nio": true, "net": true, "zip": tru
 
 func inner(k *vm.Class) *classfile.Inner {
 	if k.File != nil {
-		for i := range k.File.InnerClasses {
-			if e := &k.File.InnerClasses[i]; e.Class == k.File.Name {
+		l := k.File.InnerClasses()
+		for i := range l {
+			if e := &l[i]; e.Class == k.File.Name {
 				return e
 			}
 		}
@@ -401,7 +406,7 @@ func newField(t *vm.Thread, f *vm.Field) vm.Ref {
 	trusted := f.Access&vm.AccFinal != 0 && (f.Static() || f.Class.Hidden || f.Class.File.IsRecord)
 	return t.Construct(t.LoadClass(t.VM.Boot, "java/lang/reflect/Field"), "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;IZILjava/lang/String;[B)V",
 		uint64(f.Class.Mirror), uint64(t.Intern(f.Name)), uint64(typ.Mirror), uint64(f.Access), vm.Bool(trusted), uint64(f.Slot),
-		uint64(newText(t, f.Info.Signature)), uint64(newBytes(t, f.Info.Annotations)))
+		uint64(newText(t, f.Info.Signature())), uint64(newBytes(t, f.Info.Annotations())))
 }
 
 func newMethod(t *vm.Thread, x *vm.Method) vm.Ref {
@@ -418,7 +423,7 @@ func newMethod(t *vm.Thread, x *vm.Method) vm.Ref {
 		}
 		types = append(types, c)
 	}
-	for _, e := range i.Exceptions {
+	for _, e := range i.Exceptions() {
 		c := t.LoadClass(l, e)
 		if c == nil {
 			return 0
@@ -427,8 +432,8 @@ func newMethod(t *vm.Thread, x *vm.Method) vm.Ref {
 	}
 	if x.Name == "<init>" {
 		return t.Construct(t.LoadClass(t.VM.Boot, "java/lang/reflect/Constructor"), "(Ljava/lang/Class;[Ljava/lang/Class;[Ljava/lang/Class;IILjava/lang/String;[B[B)V",
-			uint64(x.Class.Mirror), uint64(mirrors(t, types)), uint64(mirrors(t, throws)), uint64(x.Access), uint64(x.Slot), uint64(newText(t, i.Signature)),
-			uint64(newBytes(t, i.Annotations)), uint64(newBytes(t, i.ParamAnnots)))
+			uint64(x.Class.Mirror), uint64(mirrors(t, types)), uint64(mirrors(t, throws)), uint64(x.Access), uint64(x.Slot), uint64(newText(t, i.Signature())),
+			uint64(newBytes(t, i.Annotations())), uint64(newBytes(t, i.ParamAnnots())))
 	}
 	r := t.TypeClass(l, ret)
 	if r == nil {
@@ -436,7 +441,7 @@ func newMethod(t *vm.Thread, x *vm.Method) vm.Ref {
 	}
 	return t.Construct(t.LoadClass(t.VM.Boot, "java/lang/reflect/Method"), "(Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/Class;Ljava/lang/Class;[Ljava/lang/Class;IILjava/lang/String;[B[B[B)V",
 		uint64(x.Class.Mirror), uint64(t.Intern(x.Name)), uint64(mirrors(t, types)), uint64(r.Mirror), uint64(mirrors(t, throws)), uint64(x.Access), uint64(x.Slot),
-		uint64(newText(t, i.Signature)), uint64(newBytes(t, i.Annotations)), uint64(newBytes(t, i.ParamAnnots)), uint64(newBytes(t, i.DefaultValue)))
+		uint64(newText(t, i.Signature())), uint64(newBytes(t, i.Annotations())), uint64(newBytes(t, i.ParamAnnots())), uint64(newBytes(t, i.DefaultValue())))
 }
 
 func recordComponents(t *vm.Thread, k *vm.Class) uint64 {
@@ -444,27 +449,27 @@ func recordComponents(t *vm.Thread, k *vm.Class) uint64 {
 	if c == nil || k.File == nil {
 		return 0
 	}
-	r := t.NewArray(t.VM.ArrayOf(c), len(k.File.Record))
+	r := t.NewArray(t.VM.ArrayOf(c), len(k.File.Record()))
 	if r == 0 {
 		return 0
 	}
-	for i := range k.File.Record {
-		x := &k.File.Record[i]
+	for i := range k.File.Record() {
+		x := &k.File.Record()[i]
 		e := t.New(c)
-		typ := t.TypeClass(k.Loader, x.Desc)
+		typ := t.TypeClass(k.Loader, x.Desc())
 		if e == 0 || typ == nil {
 			return 0
 		}
 		set := func(name, desc string, v vm.Ref) { t.VM.SetRef(e, c.FindField(name, desc).Offset, v) }
 		set("clazz", "Ljava/lang/Class;", k.Mirror)
-		set("name", "Ljava/lang/String;", t.Intern(x.Name))
+		set("name", "Ljava/lang/String;", t.Intern(x.Name()))
 		set("type", "Ljava/lang/Class;", typ.Mirror)
-		if a := k.Declared(x.Name, "()"+x.Desc); a != nil && !a.Static() {
+		if a := k.Declared(x.Name(), "()"+x.Desc()); a != nil && !a.Static() {
 			set("accessor", "Ljava/lang/reflect/Method;", newMethod(t, a))
 		}
-		set("signature", "Ljava/lang/String;", newText(t, x.Signature))
-		set("annotations", "[B", newBytes(t, x.Annotations))
-		set("typeAnnotations", "[B", newBytes(t, x.TypeAnnotations))
+		set("signature", "Ljava/lang/String;", newText(t, x.Signature()))
+		set("annotations", "[B", newBytes(t, x.Annotations()))
+		set("typeAnnotations", "[B", newBytes(t, x.TypeAnnotations()))
 		if t.Exception() != 0 {
 			return 0
 		}

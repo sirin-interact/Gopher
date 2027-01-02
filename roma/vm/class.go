@@ -132,11 +132,11 @@ type Method struct {
 	Name   string
 	Desc   string
 	Access uint16
-	Slot   int // place in Class.Methods
+	Ret    byte  // first letter of the return type
+	Slot   int32 // place in Class.Methods
 	Info   *classfile.Member
 
 	Args   uint16 // slots of the arguments, with the receiver
-	Ret    byte   // first letter of the return type
 	VIndex int32  // place in the vtable, -1 when it is not called through it
 	Locals uint16
 	Stack  uint16
@@ -144,20 +144,32 @@ type Method struct {
 	Conflict  bool  // stands for several default methods of a class, calling it is an error
 	Intrinsic uint8 // one of the signature polymorphic methods, see handles.go
 
-	code     atomic.Pointer[Code]
-	native   atomic.Pointer[Native]
-	prepared sync.Mutex
+	code   atomic.Pointer[Code]
+	native atomic.Pointer[Native]
 
 	// For the compiler. The counter may lose some when several threads call at once.
-	calls    int32
-	slot     atomic.Uint32             // in the function table, 0 while there is no code
-	stub     uint32                    // the slot of the code that calls it from Go
+	calls int32
+	slot  atomic.Uint32 // in the function table, 0 while there is no code
+	stub  uint32        // the slot of the code that calls it from Go
+	tuned atomic.Pointer[tuned]
+}
+
+// tuned is what the compiler keeps about the few methods that it has looked at.
+type tuned struct {
 	contexts atomic.Pointer[[][]int32] // handlers by context, as the code knows them
 	refused  atomic.Bool
 	resumed  atomic.Int32                     // how often the code had to go back to the interpreter
 	asked    bool                             // guarded by jit.mu
 	osr      map[int32]uint32                 // the same: slots of code that begins at a loop, by word, 0 while it is made
 	loops    atomic.Pointer[map[int32]uint32] // the last complete copy of osr
+}
+
+func (m *Method) tune() *tuned {
+	if t := m.tuned.Load(); t != nil {
+		return t
+	}
+	m.tuned.CompareAndSwap(nil, &tuned{})
+	return m.tuned.Load()
 }
 
 func (m *Method) Static() bool       { return m.Access&AccStatic != 0 }

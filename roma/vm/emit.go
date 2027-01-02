@@ -135,7 +135,7 @@ func (vm *VM) compile(mod *w.Module, m *Method, c *Code, osr int32) (uint32, err
 		return 0, err
 	}
 	nodes, err := f.structure()
-	m.contexts.Store(&f.contexts) // the same for each time
+	m.tune().contexts.Store(&f.contexts) // the same for each time
 	if err != nil {
 		return 0, err
 	}
@@ -721,7 +721,7 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		set(d, kindDouble)
 	case op.Ldc, op.LdcW, op.Ldc2W:
 		k := e.f.constantKind(uint16(in.A))
-		bits := e.m.Class.File.Pool[in.A].Bits
+		bits := e.m.Class.File.Pool.At(uint16(in.A)).Bits
 		switch k {
 		case kindInt:
 			c.Int(int32(bits))

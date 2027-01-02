@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"testing"
 
 	"github.com/sirin-interact/gopher/roma/classfile"
@@ -8,28 +9,35 @@ import (
 )
 
 // testPool builds the constant pool of a test, the way a class file would.
-type testPool struct{ p classfile.Pool }
+type testPool struct {
+	bytes []byte
+	at    map[string]uint16
+}
 
-func newPool() *testPool { return &testPool{p: make(classfile.Pool, 1)} }
+func newPool() *testPool { return &testPool{at: map[string]uint16{}} }
+
+func (b *testPool) put(e []byte) uint16 {
+	if i, ok := b.at[string(e)]; ok {
+		return i
+	}
+	i := uint16(len(b.at) + 1)
+	b.at[string(e)], b.bytes = i, append(b.bytes, e...)
+	return i
+}
 
 func (b *testPool) utf8(s string) uint16 {
-	for i, e := range b.p {
-		if e.Tag == classfile.TagUtf8 && e.Text == s {
-			return uint16(i)
-		}
-	}
-	b.p = append(b.p, classfile.Entry{Tag: classfile.TagUtf8, Text: s})
-	return uint16(len(b.p) - 1)
+	return b.put(append(binary.BigEndian.AppendUint16([]byte{classfile.TagUtf8}, uint16(len(s))), s...))
 }
 
 func (b *testPool) add(e classfile.Entry) uint16 {
-	for i, old := range b.p {
-		if old == e {
-			return uint16(i)
-		}
+	l := binary.BigEndian.AppendUint16([]byte{e.Tag}, e.A)
+	switch e.Tag {
+	case classfile.TagInteger:
+		l = binary.BigEndian.AppendUint32(l[:1], uint32(e.Bits))
+	case classfile.TagNameAndType, classfile.TagFieldref, classfile.TagMethodref, classfile.TagInterfaceMethodref:
+		l = binary.BigEndian.AppendUint16(l, e.B)
 	}
-	b.p = append(b.p, e)
-	return uint16(len(b.p) - 1)
+	return b.put(l)
 }
 
 func (b *testPool) class(name string) uint16 {
@@ -48,14 +56,32 @@ func (b *testPool) field(cls, name, desc string) uint16 {
 	return b.add(classfile.Entry{Tag: classfile.TagFieldref, A: b.class(cls), B: b.nameAndType(name, desc)})
 }
 
-// npeMethod makes a Method with only what NullMessage reads.
+// npeMethod makes a class file with one method, and of its Method only what NullMessage reads.
 func npeMethod(desc string, static bool, pool *testPool, code []byte, handlers []classfile.Handler) *Method {
-	m := &Method{Desc: desc, Info: &classfile.Member{Code: &classfile.Code{Bytes: code, Handlers: handlers}}}
-	m.Access = AccPublic
+	m := &Method{Desc: desc, Access: AccPublic}
 	if static {
 		m.Access |= AccStatic
 	}
-	m.Class = &Class{File: &classfile.File{Pool: pool.p}}
+	self, super, name, typ, attr := pool.class("T"), pool.class("java/lang/Object"), pool.utf8("m"), pool.utf8(desc), pool.utf8("Code")
+	u2 := func(b []byte, l ...uint16) []byte {
+		for _, v := range l {
+			b = binary.BigEndian.AppendUint16(b, v)
+		}
+		return b
+	}
+	b := u2([]byte{0xca, 0xfe, 0xba, 0xbe}, 0, 69, uint16(len(pool.at)+1))
+	b = u2(append(b, pool.bytes...), AccPublic, self, super, 0, 0, 1, m.Access, name, typ, 1, attr)
+	b = binary.BigEndian.AppendUint32(b, uint32(12+len(code)+8*len(handlers)))
+	b = binary.BigEndian.AppendUint32(u2(b, 20, 20), uint32(len(code)))
+	b = u2(append(b, code...), uint16(len(handlers)))
+	for _, h := range handlers {
+		b = u2(b, h.Start, h.End, h.Target, h.Type)
+	}
+	f, err := classfile.Parse(u2(b, 0, 0))
+	if err != nil {
+		panic(err)
+	}
+	m.Class, m.Info = &Class{File: f}, &f.Methods[0]
 	return m
 }
 

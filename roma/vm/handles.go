@@ -179,8 +179,8 @@ func (t *Thread) natives(name, desc string, args ...uint64) uint64 {
 }
 
 // methodHandle makes the handle of a constant, 5.4.3.5.
-func (t *Thread) methodHandle(c *Class, e *classfile.Entry) Ref {
-	p := &c.File.Pool[e.B]
+func (t *Thread) methodHandle(c *Class, e classfile.Entry) Ref {
+	p := c.File.Pool.At(uint16(e.B))
 	d := t.ResolveClass(c, p.A)
 	if d == nil {
 		return 0
@@ -208,8 +208,8 @@ func (t *Thread) methodHandle(c *Class, e *classfile.Entry) Ref {
 }
 
 // bootstrap resolves the method and the arguments of a dynamic constant or call site. What it returns is in t.held.
-func (t *Thread) bootstrap(c *Class, e *classfile.Entry) (method, name, args Ref) {
-	b := &c.File.Bootstraps[e.A]
+func (t *Thread) bootstrap(c *Class, e classfile.Entry) (method, name, args Ref) {
+	b := c.File.Bootstrap(int(e.A))
 	v, _, ok := t.ResolveConstant(c, b.Method)
 	if !ok {
 		return 0, 0, 0
@@ -234,9 +234,9 @@ func (t *Thread) bootstrap(c *Class, e *classfile.Entry) (method, name, args Ref
 		}
 		r := Ref(v)
 		if !ref {
-			kind := map[uint8]byte{classfile.TagInteger: 'I', classfile.TagFloat: 'F', classfile.TagLong: 'J', classfile.TagDouble: 'D'}[c.File.Pool[k].Tag]
+			kind := map[uint8]byte{classfile.TagInteger: 'I', classfile.TagFloat: 'F', classfile.TagLong: 'J', classfile.TagDouble: 'D'}[c.File.Pool.At(uint16(k)).Tag]
 			if kind == 0 {
-				kind = dynamicType(c, &c.File.Pool[k])[0]
+				kind = dynamicType(c, c.File.Pool.At(uint16(k)))[0]
 			}
 			if r = t.Box(kind, v); r == 0 {
 				return 0, 0, 0
@@ -301,7 +301,7 @@ func (t *Thread) Unbox(r Ref) (v uint64, kind byte) {
 }
 
 // dynamic computes a dynamic constant, 5.4.3.6.
-func (t *Thread) dynamic(c *Class, e *classfile.Entry) uint64 {
+func (t *Thread) dynamic(c *Class, e classfile.Entry) uint64 {
 	n := len(t.held)
 	defer func() { t.held = t.held[:n] }()
 	method, name, args := t.bootstrap(c, e)
@@ -395,7 +395,7 @@ func (t *Thread) linkSite(f *Frame, c *Class, i uint16, again func(uint16, uint1
 	}
 	n := len(t.held)
 	defer func() { t.held = t.held[:n] }()
-	k, x := t.callSite(c, &c.File.Pool[i])
+	k, x := t.callSite(c, c.File.Pool.At(uint16(i)))
 	if k == nil {
 		t.VM.linking.Lock()
 		if code.failed == nil {
@@ -406,11 +406,11 @@ func (t *Thread) linkSite(f *Frame, c *Class, i uint16, again func(uint16, uint1
 		t.VM.linking.Unlock()
 		return false
 	}
-	_, desc := c.File.Pool.NameAndType(c.File.Pool[i].B)
+	_, desc := c.File.Pool.NameAndType(c.File.Pool.At(uint16(i)).B)
 	return again(qInvokeHandle, uint16(classfile.ArgSlots(desc)), t.site(k, x))
 }
 
-func (t *Thread) callSite(c *Class, e *classfile.Entry) (*Method, Ref) {
+func (t *Thread) callSite(c *Class, e classfile.Entry) (*Method, Ref) {
 	method, name, args := t.bootstrap(c, e)
 	if method == 0 {
 		return nil, 0

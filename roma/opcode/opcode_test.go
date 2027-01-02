@@ -31,21 +31,22 @@ func TestWholeLibrary(t *testing.T) {
 			t.Fatal(name, err)
 		}
 		for _, k := range f.Methods {
-			if k.Code == nil {
+			c := k.Code()
+			if c == nil {
 				continue
 			}
-			l, err := Scan(k.Code.Bytes)
+			l, err := Scan(c.Bytes)
 			if err != nil {
-				t.Errorf("%s.%s: %v", name, k.Name, err)
+				t.Errorf("%s.%s: %v", name, k.Name(), err)
 				continue
 			}
 			methods++
 			for _, in := range l {
 				used[in.Op]++
 			}
-			for _, h := range k.Code.Handlers {
+			for _, h := range c.Handlers {
 				if Find(l, int32(h.Target)) < 0 || Find(l, int32(h.Start)) < 0 {
-					t.Errorf("%s.%s: handler inside of an instruction", name, k.Name)
+					t.Errorf("%s.%s: handler inside of an instruction", name, k.Name())
 				}
 			}
 		}

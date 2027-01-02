@@ -51,6 +51,7 @@ type VM struct {
 	stop       atomic.Bool // threads have to stop at the next safepoint
 	threads    threads
 	pins       pins
+	preparing  [64]sync.Mutex // for translate, by method ID
 	copyArrays Native         // System.arraycopy
 	alive      sync.WaitGroup // threads that are no daemons, without the main one
 	threadIDs  uint32
