@@ -135,7 +135,7 @@ func (vm *VM) compile(mod *w.Module, m *Method, c *Code, osr int32) (uint32, err
 		return 0, err
 	}
 	nodes, err := f.structure()
-	m.tune().contexts.Store(&f.contexts) // the same for each time
+	m.tune().know(f.contexts)
 	if err != nil {
 		return 0, err
 	}

@@ -238,7 +238,8 @@ func (t *Thread) Define(l *Loader, name string, data []byte, o DefineOptions) *C
 		t.duplicate(l, f.Name)
 		return nil
 	}
-	c := &Class{VM: vm, Name: f.Name, Access: f.Access, Loader: l, File: f, Hidden: o.Hidden, Host: o.Host, Data: o.Data, pool: make([]atomic.Pointer[Constant], f.Pool.Len())}
+	f.Pool.Move(vm.Lasting.Room)
+	c := &Class{VM: vm, Name: f.Name, Access: f.Access, Loader: l, File: f, Hidden: o.Hidden, Host: o.Host, Data: o.Data, pool: make([]atomic.Pointer[constants], f.Pool.Len()/16+1)}
 	if o.Hidden {
 		c.Name += fmt.Sprintf("+0x%x", vm.hidden.Add(1))
 	}

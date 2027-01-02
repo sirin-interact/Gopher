@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -69,6 +70,8 @@ type jit struct {
 	counts  map[string]int
 	kept    []Ref // objects that code names, for the collector
 
+	first atomic.Pointer[api.Module] // the module of the first method, which the code of all others shares
+
 	Compiled, Refused atomic.Int64
 }
 
@@ -108,6 +111,7 @@ func (j *jit) tick() {
 	w := time.NewTimer(d)
 	defer w.Stop()
 	compiled, last := int64(0), time.Now() // how many methods, and when that changed
+	given := int64(0)                      // how many there were when memory was given back
 	for {
 		select {
 		case <-j.stop:
@@ -118,7 +122,10 @@ func (j *jit) tick() {
 			compiled, last = n, time.Now()
 		} else if !last.IsZero() && time.Since(last) > 2*time.Second {
 			experimental.DropSpares()
-			last = time.Time{}
+			if last = (time.Time{}); compiled > given+300 { // much was made meanwhile, and what is left of that only takes room
+				given = compiled
+				go debug.FreeOSMemory()
+			}
 		}
 		busy := j.vm.nudge()
 		if d = min(2*d, rarely); busy {
@@ -197,7 +204,7 @@ func (j *jit) start(vm *VM) error {
 	lib.ImportMemory("roma", "memory", memPages, memPages)
 	lib.ImportTable("roma", "table", tableSize, tableSize)
 	library(lib)
-	if err := j.load(j.ctx, lib); err != nil {
+	if _, err := j.load(j.ctx, lib); err != nil {
 		return fmt.Errorf("start the compiler: %w", err)
 	}
 	if err := j.gate(); err != nil {
@@ -557,7 +564,15 @@ func (j *jit) compile(k job) (err error) {
 			out(fmt.Sprintf("%x %x %s %d %x\n", uintptr(unsafe.Pointer(&code[0])), len(code), m, k.osr, code))
 		})
 	}
-	if err := j.load(ctx, mod); err != nil {
+	like := j.first.Load()
+	if like == nil {
+		if like, err = j.load(ctx, mod); err == nil {
+			j.first.Store(like)
+		}
+	} else {
+		err = wazero.Install(ctx, j.runtime, *like, mod.Bytes(), slot)
+	}
+	if err != nil {
 		return err
 	}
 	j.Compiled.Add(1)
@@ -595,9 +610,9 @@ func (j *jit) signatures() []hostFunc {
 	return j.sigs
 }
 
-func (j *jit) load(ctx context.Context, mod *w.Module) error {
-	_, err := j.runtime.InstantiateWithConfig(ctx, mod.Bytes(), wazero.NewModuleConfig().WithName(fmt.Sprintf("m%d", j.modules.Add(1))).WithStartFunctions())
-	return err
+func (j *jit) load(ctx context.Context, mod *w.Module) (*api.Module, error) {
+	m, err := j.runtime.InstantiateWithConfig(ctx, mod.Bytes(), wazero.NewModuleConfig().WithName(fmt.Sprintf("m%d", j.modules.Add(1))).WithStartFunctions())
+	return &m, err
 }
 
 // install lets everybody use the code of a method.
@@ -692,7 +707,7 @@ func (j *jit) stub(shape string) (uint32, error) {
 	j.next++
 	j.mu.Unlock()
 	mod.Elem(n, mod.Func(typ, c))
-	if err := j.load(j.ctx, mod); err != nil {
+	if _, err := j.load(j.ctx, mod); err != nil {
 		return 0, err
 	}
 	j.stubs[shape] = n

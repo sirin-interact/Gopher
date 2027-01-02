@@ -30,8 +30,7 @@ func (vm *VM) wrap(mod *w.Module, m *Method) (uint32, error) {
 	params, ret := splitShape(shape)
 	n := int(m.Args) + 2
 	b := &block{end: 1, in: state{locals: make([]byte, n)}, live: make([]uint64, n/64+1)}
-	f := &flow{m: m, code: &Code{Words: make([]uint64, 1), PCs: make([]int32, 1)}, insts: []op.Inst{{Op: op.Nop, Len: 1}}, blocks: []*block{b}, at: []int32{0}, contexts: [][]int32{nil}, given: []bool{false}}
-	m.tune().contexts.Store(&f.contexts)
+	f := &flow{m: m, code: &Code{Words: make([]uint64, 1)}, insts: []op.Inst{{Op: op.Nop, Len: 1}}, blocks: []*block{b}, at: []int32{0}, contexts: [][]int32{nil}, given: []bool{false}}
 	e := &emitter{function: &function{vm: vm, mod: mod}, m: m, f: f, nodes: f.blocks, ret: ret, vars: map[int]uint32{}, size: (frameRefs + 4*uint32(n) + 7) &^ 7}
 	e.root = e
 	e.incoming = map[int32]*facts{}

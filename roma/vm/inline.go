@@ -17,10 +17,11 @@ import (
 
 const (
 	inlineForm   = 400  // for the code of method handles, most of which goes away
-	inlineBudget = 3000 // for everything in one function
+	inlineBudget = 500  // for everything in one function
 	inlineForms  = 3000 // the same for the code of method handles
 	inlineDepth  = 9    // without that code
 	inlineAgain  = 12   // times that the same code of method handles may be inside of itself
+	tiny         = 12   // bytes of code that are never more than a call
 	inlineFrame  = 8192 // bytes of frames in one function. Less than reserve, as only the outermost method looks at the limit
 )
 
@@ -146,6 +147,10 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 		return nil
 	}
 	n, most, budget := len(m.Info.Bytecode()), 50, e.budget
+	if j := &e.vm.jit; n > tiny && !e.vm.Options.Eager && (k.cold || !m.form() && m.slot.Load() == 0 && m.calls < j.warm/4) {
+		why = "it seldom runs"
+		return nil
+	}
 	if d := e.depthOf(); d < len(inlineBytes) {
 		most = inlineBytes[d]
 	}
@@ -190,7 +195,7 @@ func (e *emitter) plan(m *Method, k *call) (p *emitter) {
 	if err != nil {
 		return nil
 	}
-	m.tune().contexts.Store(&f.contexts)
+	m.tune().know(f.contexts)
 	_, ret := splitShape(m.shape())
 	p = &emitter{function: e.function, m: m, f: f, nodes: nodes, ret: ret, vars: map[int]uint32{}, base: e.end(), size: size, parent: e}
 	p.room(e.fs)
@@ -328,6 +333,7 @@ type call struct {
 	slots    int
 	appendix Ref
 	null     bool // whether the receiver has to be looked at
+	cold     bool // it has not run while the method was interpreted
 }
 
 func (e *emitter) invoke(b *block, i int32, word uint64) {
@@ -344,6 +350,7 @@ func (e *emitter) invoke(b *block, i int32, word uint64) {
 		k.kinds = append(k.kinds, kindOf(p))
 	}
 	k.base = len(e.s.stack) - k.slots
+	k.cold = e.f.code.cold(i)
 	e.low = k.base
 	seen := func() *Class {
 		if p := e.f.code.Seen.Load(); p != nil && (*p)[i] != 0 {

@@ -2,6 +2,8 @@ package vm
 
 import (
 	"fmt"
+	"sync/atomic"
+	"unsafe"
 
 	op "github.com/sirin-interact/gopher/roma/opcode"
 )
@@ -23,6 +25,14 @@ func (t *Thread) prepare(m *Method) *Code {
 	return c
 }
 
+// words makes room for the instructions of a method. Those of <clinit> go away after they have run.
+func words(m *Method, n int) []uint64 {
+	if m.Name == "<clinit>" {
+		return make([]uint64, n)
+	}
+	return unsafe.Slice((*uint64)(unsafe.Pointer(unsafe.SliceData(m.Class.VM.Lasting.Room(8*n)))), n)
+}
+
 // translate gives each instruction one word. Operands from the constant pool stay indices; slow resolves them.
 func translate(m *Method) (*Code, error) {
 	info := m.Info.Code()
@@ -30,10 +40,9 @@ func translate(m *Method) (*Code, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Code{Words: make([]uint64, len(list)), PCs: make([]int32, len(list))}
+	c := &Code{Words: words(m, len(list)), early: make([]atomic.Uint64, len(list)/64+1)}
 	word := make([]int32, len(info.Bytes)+1) // by pc, one more than the index so that 0 is none
 	for i, in := range list {
-		c.PCs[i] = in.PC
 		word[in.PC] = int32(i) + 1
 	}
 	word[len(info.Bytes)] = int32(len(list)) + 1
@@ -163,9 +172,8 @@ func ends(o uint8) bool {
 
 // Line of the source for a word of the code, 0 when the file does not say.
 func (m *Method) Line(pc int32) int {
-	c := m.code.Load()
-	if c == nil || m.Info.Bytecode() == nil || int(pc) >= len(c.PCs) {
+	if m.Info == nil {
 		return 0
 	}
-	return m.Info.Line(int(c.PCs[max(0, pc)]))
+	return m.Info.Line(int(m.Bytecode(pc)))
 }

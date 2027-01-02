@@ -65,7 +65,7 @@ type Class struct {
 	Refs    []uint32 // offsets of all references of an instance, also inherited ones
 	Statics uint32   // address of the static fields
 
-	pool []atomic.Pointer[Constant] // indexed like the pool of the file, see Const
+	pool []atomic.Pointer[constants] // for each 16 entries of the pool of the file, see Const
 
 	itab    atomic.Pointer[itab]
 	byName  atomic.Pointer[map[member]*Method] // declared methods, made when first asked for
@@ -95,9 +95,16 @@ type Constant struct {
 	Extra  Ref    // the appendix of a call site or of an invokehandle
 }
 
+type constants [16]atomic.Pointer[Constant]
+
 // Const returns what is known about an entry of the constant pool. Most entries of most classes are never looked at.
 func (c *Class) Const(i uint16) *Constant {
-	p := &c.pool[i]
+	l := c.pool[i/16].Load()
+	if l == nil {
+		c.pool[i/16].CompareAndSwap(nil, &constants{})
+		l = c.pool[i/16].Load()
+	}
+	p := &l[i%16]
 	if k := p.Load(); k != nil {
 		return k
 	}
@@ -165,6 +172,13 @@ type tuned struct {
 	loops    atomic.Pointer[map[int32]uint32] // the last complete copy of osr
 }
 
+// know keeps the contexts of a method, which are the same each time. Most have only the one without handlers.
+func (u *tuned) know(l [][]int32) {
+	if len(l) > 1 {
+		u.contexts.Store(&l)
+	}
+}
+
 func (m *Method) tune() *tuned {
 	if t := m.tuned.Load(); t != nil {
 		return t
@@ -182,12 +196,12 @@ func (m *Method) String() string     { return m.Class.Name + "." + m.Name + m.De
 // Code is the bytecode of a method as the interpreter runs it.
 type Code struct {
 	Words    []uint64 // op | A<<16 | B<<32
-	PCs      []int32  // pc in the file for each word
 	Handlers []Handler
 	Longs    []uint64 // constants that do not fit into B
 	Switches []Switch
 
 	Seen   atomic.Pointer[[]uint32] // for each word that is a call the class of the last receiver, when the method is used often
+	early  []atomic.Uint64          // a bit for each word that was not reached before the method was compiled
 	turns  int32                    // how often loops were looked at, in units of spins
 	failed map[int32]Ref            // exceptions of call sites that cannot be linked, by word, guarded by VM.linking
 }

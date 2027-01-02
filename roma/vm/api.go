@@ -4,6 +4,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	op "github.com/sirin-interact/gopher/roma/opcode"
 )
 
 // This file has what native methods need beyond the helpers of access.go.
@@ -256,23 +258,35 @@ func (t *Thread) Walk(n int) any {
 }
 
 // Bytecode is the pc in the class file for a word of the code.
-func (m *Method) Bytecode(pc int32) int32 {
-	if c := m.code.Load(); c != nil && int(pc) < len(c.PCs) && pc >= 0 {
-		return c.PCs[pc]
+func (m *Method) Bytecode(word int32) int32 {
+	if m.Info == nil {
+		return 0
 	}
-	return 0
+	code, pc := m.Info.Bytecode(), 0
+	for ; word > 0; word-- {
+		in, err := op.Decode(code, pc)
+		if err != nil {
+			return 0
+		}
+		pc += int(in.Len)
+	}
+	return int32(pc)
 }
 
 // WordAt is the inverse of Bytecode.
 func (m *Method) WordAt(pc int32) int32 {
-	if c := m.code.Load(); c != nil {
-		for i, p := range c.PCs {
-			if p == pc {
-				return int32(i)
-			}
-		}
+	if m.Info == nil {
+		return 0
 	}
-	return 0
+	code, word := m.Info.Bytecode(), int32(0)
+	for at := int32(0); at < pc; word++ {
+		in, err := op.Decode(code, int(at))
+		if err != nil {
+			return 0
+		}
+		at += in.Len
+	}
+	return word
 }
 
 // MemberFlags are the flags of a method in a MemberName without the kind of reference.
@@ -456,4 +470,17 @@ func (vm *VM) Pauses() time.Duration {
 	vm.collecting.mu.Lock()
 	defer vm.collecting.mu.Unlock()
 	return vm.collecting.Total
+}
+
+// Area is a part of the address space of the process.
+type Area struct {
+	Name     string
+	From, To uintptr
+}
+
+// Areas are the parts of the space of the VM.
+func (vm *VM) Areas() []Area {
+	at := func(a uint64) uintptr { return uintptr(vm.Base) + uintptr(a) }
+	return []Area{{"tables", at(0), at(staticsAt)}, {"statics", at(staticsAt), at(stacksAt)}, {"stacks", at(stacksAt), at(nativeAt)},
+		{"malloc", at(nativeAt), at(heapAt)}, {"heap", at(heapAt), at(1 << 32)}}
 }

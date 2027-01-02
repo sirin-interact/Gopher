@@ -50,6 +50,7 @@ func (vm *VM) Close() error {
 	vm.collecting.end()
 	vm.Image.Close()
 	vm.Heap.Close()
+	vm.Lasting.Close()
 	return vm.Space.Close()
 }
 

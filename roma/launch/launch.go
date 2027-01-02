@@ -375,6 +375,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		var g runtime.MemStats
 		runtime.ReadMemStats(&g)
 		fmt.Fprintf(out, "Go: %d KiB alive, %d KiB of spans, %d KiB released, %d KiB of stacks, %d KiB for its own use; %d collections\n", g.HeapAlloc>>10, g.HeapSys>>10, g.HeapReleased>>10, g.StackSys>>10, (g.GCSys+g.MSpanSys+g.MCacheSys+g.BuckHashSys+g.OtherSys)>>10, g.NumGC)
+		x := m.Heap.Stats()
+		fmt.Fprintf(out, "Java heap: %+v\n", x)
+		io.WriteString(out, memory(m))
 		n := m.Counts()
 		for i, k := range slices.SortedFunc(maps.Keys(n), func(a, b string) int { return n[b] - n[a] }) {
 			if i == 100 {

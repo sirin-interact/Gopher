@@ -36,6 +36,7 @@ type (
 		compiledModules map[wasm.ModuleID]*compiledModuleWithCount
 		// sortedCompiledModules is a list of compiled modules sorted by the initial address of the executable.
 		sortedCompiledModules []*compiledModule
+		installed             []installed
 		mux                   sync.RWMutex
 		// sharedFunctions is compiled functions shared by all modules.
 		sharedFunctions *sharedFunctions
@@ -774,6 +775,31 @@ func (e *engine) compiledModuleOfAddr(addr uintptr) *compiledModule {
 
 func checkAddrInBytes(addr uintptr, b []byte) bool {
 	return uintptr(unsafe.Pointer(&b[0])) <= addr && addr <= uintptr(unsafe.Pointer(&b[len(b)-1]))
+}
+
+// Install is for the function of the same name in the package wazero.
+func (e *engine) Install(m *wasm.Module, t *wasm.ModuleInstance, slot uint32) error {
+	cm, ok := e.getCompiledModuleFromMemory(m, false)
+	if !ok {
+		return errors.New("the module is not compiled")
+	}
+	f := &functionInstance{
+		executable:             &cm.executable[cm.functionOffsets[0]],
+		moduleContextOpaquePtr: t.Engine.(*moduleEngine).opaquePtr,
+		typeID:                 t.TypeIDs[0], // nobody looks at it
+		indexInModule:          m.ImportFunctionCount,
+	}
+	e.mux.Lock()
+	defer e.mux.Unlock()
+	e.installed = append(e.installed, installed{f, cm.executables})
+	atomic.StoreUintptr(&t.Tables[0].References[slot], uintptr(unsafe.Pointer(f)))
+	return nil
+}
+
+// installed keeps the collector away from a function.
+type installed struct {
+	f    *functionInstance
+	code *executables
 }
 
 // NewModuleEngine implements wasm.Engine.

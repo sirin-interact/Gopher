@@ -496,7 +496,7 @@ func defineBytes(t *vm.Thread, l *vm.Loader, name vm.Ref, b []byte, o vm.DefineO
 	if name != 0 {
 		s = vm.Internal(t.VM.Text(name))
 	}
-	k := t.Define(l, s, append([]byte(nil), b...), o)
+	k := t.Define(l, s, t.VM.Lasting.Copy(classfile.Strip(b)), o)
 	if k == nil {
 		return 0
 	}

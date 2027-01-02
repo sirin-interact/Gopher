@@ -3,7 +3,9 @@ package classfile
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/roma/jimage"
@@ -210,4 +212,48 @@ func BenchmarkParse(b *testing.B) {
 	for b.Loop() {
 		Parse(c)
 	}
+}
+
+func TestStrip(t *testing.T) {
+	m := library(t)
+	var before, after int
+	m.Each("java.base", func(name string) bool {
+		if !strings.HasSuffix(name, ".class") {
+			return true
+		}
+		b, _, err := m.Find("java.base", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := Strip(b)
+		before, after = before+len(b), after+len(s)
+		f, err := Parse(b)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		g, err := Parse(s)
+		if err != nil {
+			t.Error(name, err)
+			return true
+		}
+		if f.Signature() != g.Signature() || f.SourceFile() != g.SourceFile() || !bytes.Equal(f.Annotations(), g.Annotations()) || len(f.Record()) != len(g.Record()) ||
+			len(f.InnerClasses()) != len(g.InnerClasses()) || len(f.Fields) != len(g.Fields) || len(f.Methods) != len(g.Methods) {
+			t.Error(name, "is another class")
+			return true
+		}
+		for i := range f.Methods {
+			x, y := &f.Methods[i], &g.Methods[i]
+			if x.Name() != y.Name() || x.Desc() != y.Desc() || x.Signature() != y.Signature() || !reflect.DeepEqual(x.Code(), y.Code()) || !slices.Equal(x.Lines(), y.Lines()) ||
+				!bytes.Equal(x.Annotations(), y.Annotations()) || !bytes.Equal(x.DefaultValue(), y.DefaultValue()) || x.Local(0, 0) != y.Local(0, 0) {
+				t.Error(name, x.Name(), "is another method")
+			}
+		}
+		for _, n := range []int{0, 9, len(b) / 3, len(b) - 1} { // damaged ones are for Parse
+			if !bytes.Equal(Strip(b[:n]), b[:n]) {
+				t.Error(name, n, "bytes are changed")
+			}
+		}
+		return true
+	})
+	t.Logf("%d bytes instead of %d", after, before)
 }

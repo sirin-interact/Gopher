@@ -15,10 +15,14 @@ func (vm *VM) early(m *Method, c *Code) {
 		if o := uint16(w); o < qConst { // the rest is quick
 			if q := vm.quick(m, o, uint16(w>>32)); q != 0 {
 				atomic.CompareAndSwapUint64(&c.Words[i], w, q)
+				c.early[i/64].Or(1 << (i % 64))
 			}
 		}
 	}
 }
+
+// cold reports whether an instruction that names something was not reached while the method was interpreted.
+func (c *Code) cold(i int32) bool { return c.early != nil && c.early[i/64].Load()>>(i%64)&1 != 0 }
 
 // quick returns the quick form of an instruction, or 0.
 func (vm *VM) quick(m *Method, o, i uint16) uint64 {

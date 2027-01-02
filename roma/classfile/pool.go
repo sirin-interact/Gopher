@@ -42,6 +42,13 @@ type Pool struct {
 	at   []uint32 // where each entry begins, 0 for none
 }
 
+// Move puts the index of the pool into other memory, which room gives.
+func (p *Pool) Move(room func(n int) []byte) {
+	at := unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(room(4*len(p.at))))), len(p.at))
+	copy(at, p.at)
+	p.at = at
+}
+
 // Len is one more than the last index.
 func (p Pool) Len() int { return len(p.at) }
 

@@ -52,6 +52,7 @@ type VM struct {
 	threads    threads
 	pins       pins
 	preparing  [64]sync.Mutex // for translate, by method ID
+	Lasting    mem.Arena      // class files and code for the interpreter
 	copyArrays Native         // System.arraycopy
 	alive      sync.WaitGroup // threads that are no daemons, without the main one
 	threadIDs  uint32

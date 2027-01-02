@@ -318,6 +318,7 @@ func (t *Thread) Init(c *Class) bool {
 	}
 	if m := c.Declared("<clinit>", "()V"); m != nil {
 		t.Invoke(m)
+		m.code.Store(nil) // it never runs again
 	}
 	if *t.exc == 0 {
 		end(Initialised, 0)
