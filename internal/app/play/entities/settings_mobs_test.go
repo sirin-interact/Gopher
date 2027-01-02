@@ -168,7 +168,7 @@ func TestParrotsHoldOn(t *testing.T) {
 		b.pass(shoulderRests)
 		x.does(b, p)
 		b.tickPlayers(&tick.Tick{})
-		b.tickShoulders(nil)
+		b.turnShoulders()
 		_, taken := b.shoulders(p)
 		equal(t, "stays with "+x.name, taken == 1, x.stays)
 		equal(t, "may come with "+x.name, b.shoulderBears(b.rooms[0], p), x.name == "a fall")

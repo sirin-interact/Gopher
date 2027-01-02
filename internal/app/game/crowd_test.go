@@ -56,6 +56,51 @@ func (w *roamer) push(t *testing.T, list ...in.Message) {
 	}
 }
 
+// enter lets all of them join, a few at a time.
+func (r *rig) enter(list []*roamer, view int8) {
+	var joining sync.WaitGroup
+	for i, w := range list {
+		w.link = &sink{Link: fake.Link{Num: uint32(i + 1), Addr: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(i+1))}}
+		joining.Go(func() {
+			who := port.Profile{ID: idOf(fmt.Sprint("Bot", i)), Name: fmt.Sprint("Bot", i)}
+			a, err := r.Door().Admit(r.Context(), port.LoginAttempt{Profile: who, Remote: w.link.Addr})
+			if err != nil || !a.OK {
+				r.Errorf("%s is not let in: %+v, %v", who.Name, a, err)
+				return
+			}
+			if w.inbox, err = r.Door().Join(r.Context(), w.link, port.Player{Profile: who, Settings: in.Settings{ViewDistance: view, SkinParts: 127}}); err != nil {
+				r.Error(err)
+			}
+		})
+		if i%20 == 19 {
+			joining.Wait()
+		}
+	}
+	if joining.Wait(); r.Failed() {
+		r.FailNow()
+	}
+}
+
+// station sends the i-th of them somewhere on the ground, where its client shows the world.
+func (r *rig) station(w *roamer, i int, at geom.Vec3) *person {
+	p := r.sessions.ByName(fmt.Sprint("Bot", i))
+	w.pos = geom.Vec3{X: at.X, Y: p.Body().Body.Pos.Y, Z: at.Z}
+	w.link.Take()
+	p.Teleport(session.Place{Pos: w.pos}, "PLUGIN")
+	r.arrives(w)
+	return r.personOf(p.Body())
+}
+
+// arrives answers when the server has put somebody somewhere, and takes no notice of anything from then on.
+func (r *rig) arrives(w *roamer) {
+	for _, m := range r.tape.Read(w.link.Take()...) {
+		if at, ok := m.(*out.Position); ok {
+			w.push(r.T, in.TeleportDone{ID: at.ID, Pos: at.Pos, Rot: at.Rot}, in.Loaded{})
+			w.link.full = true
+		}
+	}
+}
+
 // TestSpeedOfACrowd logs what the phases of a tick take while everybody walks around in 96x96 blocks. It needs GOPHER_PERF, which
 // may be the number of players.
 func TestSpeedOfACrowd(t *testing.T) {
@@ -84,37 +129,13 @@ func TestSpeedOfACrowd(t *testing.T) {
 	})
 	dice := rand.New(rand.NewPCG(1, 2))
 	list := make([]*roamer, players)
-	var joining sync.WaitGroup
 	for i := range list {
-		w := &roamer{link: &sink{Link: fake.Link{Num: uint32(i + 1), Addr: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(i+1))}}, heading: dice.Float64() * 2 * math.Pi}
-		list[i] = w
-		joining.Go(func() {
-			who := port.Profile{ID: idOf(fmt.Sprint("Bot", i)), Name: fmt.Sprint("Bot", i)}
-			if a, err := r.Door().Admit(t.Context(), port.LoginAttempt{Profile: who, Remote: w.link.Addr}); err != nil || !a.OK {
-				t.Errorf("%s is not let in: %+v, %v", who.Name, a, err)
-				return
-			}
-			if w.inbox, err = r.Door().Join(t.Context(), w.link, port.Player{Profile: who, Settings: in.Settings{ViewDistance: 6, SkinParts: 127}}); err != nil {
-				t.Error(err)
-			}
-		})
+		list[i] = &roamer{heading: dice.Float64() * 2 * math.Pi}
 	}
-	joining.Wait()
-	if t.Failed() {
-		return
-	}
+	r.enter(list, 6)
 	r.do(func() {
 		for i, w := range list {
-			p := r.sessions.ByName(fmt.Sprint("Bot", i))
-			w.pos = geom.Vec3{X: dice.Float64() * side, Y: p.Body().Body.Pos.Y, Z: dice.Float64() * side}
-			w.link.Take()
-			p.Teleport(session.Place{Pos: w.pos}, "PLUGIN")
-			for _, m := range r.tape.Read(w.link.Take()...) {
-				if at, ok := m.(*out.Position); ok {
-					w.push(t, in.TeleportDone{ID: at.ID, Pos: at.Pos, Rot: at.Rot}, in.Loaded{})
-				}
-			}
-			w.link.full = true
+			r.station(w, i, geom.Vec3{X: dice.Float64() * side, Z: dice.Float64() * side})
 		}
 	})
 	var spent time.Duration
