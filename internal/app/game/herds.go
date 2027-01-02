@@ -30,7 +30,9 @@ func (h *herds) AddLevel(l *tick.Level) {
 	place.space.Beings = l.Ents.(*entity.Index)
 	h.game.entities.SetWorldSeed(l, place.seed)
 	place.clock, place.timed = h.game.defaultClock(l.Dim)
-	h.game.blocks.AddLevel(l, l.Blocks.(*world.World))
+	blocks := l.Blocks.(*world.World)
+	blocks.Fixed = h.game.fixed(place)
+	h.game.blocks.AddLevel(l, blocks)
 	h.game.encounters.AddLevel(l, place.encounters)
 	h.game.entities.LoadTrader(l, place.trader)
 }

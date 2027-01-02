@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"maps"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -236,6 +237,20 @@ type counting struct {
 func (c *counting) AppendChunk(dst []byte, col *world.Column) ([]byte, error) {
 	*c.lists = append(*c.lists, len(col.Entities))
 	return c.Tape.AppendChunk(dst, col)
+}
+
+// TestChunksGoToSleepWhileTheyAreSent is for the race detector: whoever keeps the chunks marks them while workers write them for players.
+func TestChunksGoToSleepWhileTheyAreSent(t *testing.T) {
+	q := solidQuarry(t, oresOnly, nil, nil)
+	col := q.level.Blocks.Column(geom.ChunkPos{})
+	var both sync.WaitGroup
+	both.Go(func() { col.Awake = !col.Awake })
+	both.Go(func() {
+		if got := new(hiding).copyOf(col); got.Pos != col.Pos || len(got.Sec) != len(col.Sec) || got.Heights != col.Heights {
+			t.Error("the copy is another chunk")
+		}
+	})
+	both.Wait()
 }
 
 func TestHiddenChestHasNoEntity(t *testing.T) {

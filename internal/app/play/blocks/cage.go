@@ -66,7 +66,7 @@ func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 		return
 	}
 	if !c.looked || every > 1 || (l.world.Time+offset)%cageLooks == 0 {
-		c.looked, c.somebody = true, l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(c.Players))
+		c.looked, c.somebody = true, l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(c.Players), true)
 	}
 	if !c.somebody {
 		if every == 1 {

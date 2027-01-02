@@ -60,6 +60,9 @@ func TestCage(t *testing.T) {
 	if nbt.Format(saved) != nbt.Format(again) {
 		t.Errorf("saves %s, then %s", nbt.Format(saved), nbt.Format(again))
 	}
+	if far := Read(nbt.NewCompound().Put("RequiredPlayerRange", int16(-20))); far.Players != -20 {
+		t.Errorf("players count up to %d blocks", far.Players)
+	}
 	c.Put("minecraft:bat")
 	if clear(kinds); c.Empty() || c.choice != nil {
 		t.Errorf("one kind: %+v", c)

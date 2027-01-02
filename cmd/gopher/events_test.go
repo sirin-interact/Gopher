@@ -102,8 +102,8 @@ func (x *eavesdropper) looksDown(dx float64) {
 	x.alice.must("look", x.alice.Aim(geom.Vec3{X: float64(x.spot.X) + 0.5 + dx, Y: float64(x.spot.Y), Z: float64(x.spot.Z) + 0.5}, 0))
 }
 
-// eavesdrop starts a server with one of our plugins and a player.
-func eavesdrop(t *testing.T, version, plugin string) *eavesdropper {
+// eavesdrop starts a server with one of our plugins and a player, whose client can write down what it gets.
+func eavesdrop(t *testing.T, version, plugin string, tapes ...*trace) *eavesdropper {
 	t.Helper()
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
@@ -115,7 +115,11 @@ func eavesdrop(t *testing.T, version, plugin string) *eavesdropper {
 	k := *endToEnd(t, version)
 	k.args = hostOptions
 	r := k.start(t, k.pluginFolder(t, "level-type=flat\ndifficulty=easy\nspawn-protection=0\ngenerate-structures=false\n", jar))
-	return &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"}), orders: plugin}
+	alice := client.Options{Name: "Alice"}
+	for _, tape := range tapes {
+		tape.names, alice.Record = k.data.Packets["play.clientbound"], tape.record
+	}
+	return &eavesdropper{running: r, alice: r.join(alice), orders: plugin}
 }
 
 // settles brings Alice to the ground, in a world where nothing happens by itself.

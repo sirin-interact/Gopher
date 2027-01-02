@@ -45,6 +45,8 @@ type Works interface {
 	Lectern(l *tick.Level, at geom.BlockPos) *container.Lectern
 
 	HasLoot(table key.Key) bool
+	// LootValues is what a table may ask for, with an exclamation mark in front of what has to be there. known is false for anything.
+	LootValues(table key.Key) (values []string, known bool)
 	Loot(l *tick.Level, at geom.BlockPos, table key.Key, o LootOf) ([]item.Stack, error)
 }
 

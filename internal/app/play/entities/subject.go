@@ -1,7 +1,7 @@
 package entities
 
 import (
-	"slices"
+	"cmp"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -175,41 +175,56 @@ func (x subject) Flag(name string) bool {
 
 // Component reads what tells the kinds of a mob apart, such as a variant.
 func (x subject) Component(name key.Key) any {
-	m, _ := x.e.Logic.(*Mob)
 	_, path, _ := strings.Cut(string(name), ":")
 	kind, about, ok := strings.Cut(path, "/")
-	if !ok {
-		return x.common(path)
-	}
-	if about == "color" && m != nil {
-		if sheep, ok := m.Nature.(*Sheep); ok {
-			return x.s.dye(sheep.Color)
-		}
-	}
-	i := slices.IndexFunc(hints, func(h hint) bool { return h.part == name })
 	switch {
-	case key.Key("minecraft:"+kind) != x.s.Types.Info(x.e.Type).Key:
+	case !ok:
+		return x.common(path)
+	case kind != x.s.species(x.e.Type):
 		return nil
 	case name == "minecraft:painting/variant", name == "minecraft:cushion/color":
 		return x.s.shown(x.e, about)
-	case i < 0, m == nil:
+	}
+	h := hintOf(name)
+	m, _ := x.e.Logic.(*Mob)
+	if h == nil || m == nil {
 		return nil
 	}
-	v, ok := x.e.Extra.Get(hints[i].name)
+	if sheep, ok := m.Nature.(*Sheep); ok {
+		return x.s.dye(sheep.Color)
+	}
+	if v := x.kept(m, h.name); v != nil {
+		return h.take(x.s, v)
+	}
+	return nil
+}
+
+// relatives have the components of another species.
+var relatives = map[string]string{"trader_llama": "llama", "zombie_villager": "villager"}
+
+// species returns what the names of the components of a type begin with.
+func (s *Entities) species(kind registry.ID) string {
+	name := strings.TrimPrefix(string(s.Types.Info(kind).Key), "minecraft:")
+	return cmp.Or(relatives[name], name)
+}
+
+// kept returns a part of the saved form of a mob, also one that a file does without because it is as usual.
+func (x subject) kept(m *Mob, name string) any {
 	if m.Nature != nil {
 		own := nbt.NewCompound()
 		m.Nature.save(x.s, own)
-		if now, kept := own.Get(hints[i].name); kept {
-			v, ok = now, true
+		if v, ok := own.Get(name); ok {
+			return v
 		}
 	}
-	switch {
-	case ok:
-		return hints[i].take(x.s, v)
-	case kind == "frog", name == "minecraft:chicken/variant":
-		return "minecraft:temperate" // what those without one look like
+	if v, ok := x.e.Extra.Get(name); ok {
+		return v
 	}
-	return nil
+	if v, ok := x.s.usualLook(x.e.Type, name); ok {
+		return v
+	}
+	v, _ := x.s.usual[x.e.Type].Get(name)
+	return v
 }
 
 // shown returns a part of the saved form that clients see.
@@ -223,20 +238,39 @@ func (s *Entities) shown(e *entity.Entity, name string) any {
 }
 
 // common returns a component that is not about how a kind of being looks.
-func (x subject) common(name string) (v any) {
-	switch cloud, ok := x.e.Logic.(*Cloud); {
-	case name == "custom_name":
+func (x subject) common(name string) any {
+	switch name {
+	case "custom_name":
 		if given, ok := x.e.Meta[x.s.known.customName].(*text.Text); ok && given != nil {
 			return given.Value
 		}
-	case name == "custom_data":
-		v, _ = x.e.Extra.Get("data")
-	case ok && name == "potion_contents" && cloud.contents != nil:
-		return cloud.contents
-	case ok && name == "potion_duration_scale":
-		return float32(cloud.scale)
+		return nil
+	case "custom_data":
+		if v, ok := x.e.Extra.Get("data"); ok {
+			return v
+		}
+		return nbt.NewCompound()
 	}
-	return v
+	switch l := x.e.Logic.(type) {
+	case *Cloud:
+		switch {
+		case name == "potion_duration_scale":
+			return float32(l.scale)
+		case name == "potion_contents" && l.contents != nil:
+			return l.contents
+		case name == "potion_contents":
+			return nbt.NewCompound()
+		}
+	case *Mannequin:
+		if name == "profile" {
+			return x.s.profileOf(x.e)
+		}
+	case *Mob:
+		if block := l.Gear[BodyArmor]; name == "sulfur_cube_content" && block.Count > 0 && x.s.Types.Info(x.e.Type).Is("SulfurCube") {
+			return x.s.env.Items.Encode(block)
+		}
+	}
+	return nil
 }
 
 // dye returns the name of a color as data files spell it.

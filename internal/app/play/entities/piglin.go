@@ -2,6 +2,7 @@ package entities
 
 import (
 	"iter"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -9,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
@@ -29,6 +31,10 @@ const (
 	piglinIngot  key.Key = "minecraft:gold_ingot"
 	piglinNugget key.Key = "minecraft:gold_nugget"
 	piglinHead   key.Key = "minecraft:piglin_head"
+
+	// What plugins have given to one piglin: for these it barters as for ingots, and those it picks up as it does with gold.
+	savedGoods  = "Gopher.Barters"
+	savedCharms = "Gopher.Interests"
 )
 
 // Piglin is what only piglins have. All that is not saved starts again when it is loaded.
@@ -39,6 +45,8 @@ type Piglin struct {
 	netherFlight
 	lance
 	CannotHunt bool
+	goods      []registry.ID
+	charms     []registry.ID
 	view       piglinView
 	gold       entity.ID // the closest that it saw in its last look, 0 for none
 	admires    int32     // ticks that it still looks at what it holds, or cares for nothing but the gold that it sees
@@ -52,6 +60,7 @@ type Piglin struct {
 	feasts     int32     // ticks that it still celebrates
 	arrives    bool      // at the place of the feast
 	dances     bool      // while it does
+	performs   int32     // ticks that it dances because a plugin wants it
 	party      geom.Vec3
 	quarry     entity.ID // whom it hunted in the last tick
 	bare       entity.ID // the player without gold whom it saw in its last look, 0 for none
@@ -84,9 +93,10 @@ func piglins(lore *netherLore) *species {
 	return k
 }
 
-func (x *Piglin) load(_ *Entities, e *entity.Entity, c *nbt.Compound) {
+func (x *Piglin) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.netherExile.load(c)
 	x.CannotHunt, _ = c.Bool("CannotHunt")
+	x.goods, x.charms = s.itemsIn(c, savedGoods), s.itemsIn(c, savedCharms)
 	x.piglinGrudge.load(c)
 	piglinTakes(e)
 	for name, ticks := range x.memories() {
@@ -117,13 +127,45 @@ func (x *Piglin) save(_ *Entities, c *nbt.Compound) {
 func (x *Piglin) rereads(_ *Entities, fresh nature) {
 	f := fresh.(*Piglin)
 	x.piglinGrudge.takes(&f.piglinGrudge)
-	x.netherExile, x.CannotHunt = f.netherExile, f.CannotHunt
+	x.netherExile, x.CannotHunt, x.goods, x.charms = f.netherExile, f.CannotHunt, f.goods, f.charms
 	x.admires, x.refuses, x.weary = f.admires, f.refuses, f.weary
+}
+
+// itemsIn reads a list of names of items. It leaves out those that there are not.
+func (s *Entities) itemsIn(c *nbt.Compound, name string) (all []registry.ID) {
+	list, _ := c.List(name)
+	for i := range list.Len() {
+		word, _ := list.Items[i].(string)
+		if id := s.data.ID(itemTypes, key.Key(word)); id > 0 {
+			all = append(all, id)
+		}
+	}
+	return all
+}
+
+// bartersFor reports whether something is worth as much to a piglin as an ingot.
+func (x *Piglin) bartersFor(s *Entities, st item.Stack) bool {
+	return s.isItem(st, piglinIngot) || st.Count > 0 && slices.Contains(x.goods, st.Item)
+}
+
+// loves reports whether a piglin wants something for itself.
+func (x *Piglin) loves(s *Entities, st item.Stack) bool {
+	return s.piglinLoves(st) || st.Count > 0 && (slices.Contains(x.goods, st.Item) || slices.Contains(x.charms, st.Item))
 }
 
 func (x *Piglin) show(s *Entities, e *entity.Entity) {
 	x.showOf(s, e, "AbstractPiglin")
-	e.Switch(s.Types.Of(e.Type, "Piglin", "DATA_IS_DANCING"), x.dances && x.feasts > 0)
+	e.Switch(s.Types.Of(e.Type, "Piglin", "DATA_IS_DANCING"), x.dances && x.feasts > 0 || x.performs > 0)
+}
+
+// LetDance lets a piglin dance for some ticks, whatever else it does. With 0 it stops, also at a feast.
+func (s *Entities) LetDance(e *entity.Entity, ticks int32) bool {
+	x, ok := natureIn[*Piglin](e)
+	if ok {
+		x.performs, x.dances = max(ticks, 0), x.dances && ticks > 0
+		x.show(s, e)
+	}
+	return ok
 }
 
 func piglinBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
@@ -175,9 +217,14 @@ func livesAsPiglin(t *thought, lore *netherLore) {
 	for _, ticks := range [...]*int32{&x.runs, &x.refuses, &x.again, &x.weary, &x.sated, &x.ignores, &x.feasts, &x.rests, &x.piglinGrudge.ticks} {
 		*ticks = max(*ticks-1, 0)
 	}
+	if x.performs > 0 {
+		if x.performs--; x.performs == 0 {
+			t.plan(deed{do: showsItself})
+		}
+	}
 	x.finishes(t)
 	x.admires, x.paid = max(x.admires-1, 0), false
-	if !t.w.s.piglinKeepsNot(t.m.Gear[OffHand]) {
+	if !x.keepsNot(t.w.s, t.m.Gear[OffHand]) {
 		x.heedsGold(t)
 	} else if x.admires == 0 {
 		x.paid = true
@@ -227,7 +274,7 @@ func (x *Piglin) sees(t *thought) (gold *entity.Entity, near bool) {
 
 // holds reports whether a piglin looks at something in its hand.
 func (x *Piglin) holds(s *Entities, m *Mob) bool {
-	return x.admires > 0 && s.piglinKeepsNot(m.Gear[OffHand])
+	return x.admires > 0 && x.keepsNot(s, m.Gear[OffHand])
 }
 
 // piglinFires is firesCrossbow for those that soon stop to load without seeing their target, and that walk on a bit when they begin to.
@@ -281,7 +328,7 @@ func (t *thought) netherWitness(reach float64) (id entity.ID) {
 
 // picks reports whether a piglin picks something up now. It only reads.
 func (x *Piglin) picks(s *Entities, e *entity.Entity, m *Mob, st item.Stack, difficulty uint8) bool {
-	busy := !m.Baby() && (m.mind.target != 0 && !s.isItem(st, piglinIngot) || x.does(m) == busyFleeing && !x.paid)
+	busy := !m.Baby() && (m.mind.target != 0 && !x.bartersFor(s, st) || x.does(m) == busyFleeing && !x.paid)
 	return (!busy || s.piglinEats(st)) && x.takes(s, e, m, st, difficulty)
 }
 
@@ -295,14 +342,14 @@ func (x *Piglin) takes(s *Entities, e *entity.Entity, m *Mob, st item.Stack, dif
 		return x.sated == 0
 	case m.Baby() && s.data.Tagged(itemTypes, "minecraft:ignored_by_piglin_babies", st.Item):
 		return false
-	case !m.Baby() && s.isItem(st, piglinIngot):
+	case !m.Baby() && x.bartersFor(s, st):
 		return x.barters(s, m, difficulty)
-	case s.piglinLoves(st):
+	case x.loves(s, st):
 		return x.refuses == 0 && m.room(s, st) > 0
 	case s.isItem(st, piglinNugget):
 		return m.room(s, st) > 0
 	}
-	return s.netherOutdoes(m, st, piglinTasteOf(m))
+	return s.netherOutdoes(m, st, x.taste(m))
 }
 
 func piglinPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
@@ -312,8 +359,8 @@ func piglinPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !ok || !alive(o) || !x.picks(s, e, m, it.Stack, s.env.Rules.Difficulty(s.Level(e))) {
 		return
 	}
-	count, loved := int32(1), s.piglinLoves(it.Stack)
-	if !loved && !s.piglinEats(it.Stack) && !s.netherOutdoes(m, it.Stack, piglinTasteOf(m)) {
+	count, loved := int32(1), x.loves(s, it.Stack)
+	if !loved && !s.piglinEats(it.Stack) && !s.netherOutdoes(m, it.Stack, x.taste(m)) {
 		count = m.room(s, it.Stack)
 	}
 	got := s.grab(e, m, o, it, count)
@@ -341,16 +388,16 @@ func piglinPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func (x *Piglin) stows(s *Entities, e *entity.Entity, m *Mob, st item.Stack, who entity.ID) (away bool) {
 	if s.still(s.roomOf(e), e, m) {
 		slot, wears := s.netherGearPlace(st)
-		if s.netherOutdoes(m, st, piglinTasteOf(m)) {
+		if s.netherOutdoes(m, st, x.taste(m)) {
 			s.equip(e, m, slot, st)
 			return false
 		}
 		switch was := m.Gear[MainHand]; {
-		case !s.piglinLoves(st):
+		case !x.loves(s, st):
 		case m.Baby():
 			s.rearm(e, m, MainHand, item.Stack{})
 			s.equip(e, m, MainHand, st)
-			if !s.piglinLoves(was) {
+			if !x.loves(s, was) {
 				s.shed(e, s.Level(e), s.mouth(e), s.barterThrow(e, who), was)
 				return false
 			}
@@ -456,23 +503,21 @@ func piglinTaste(s *Entities, st item.Stack) int {
 	return 0
 }
 
-// piglinTasteOf returns the taste of a piglin. Babies like all weapons of gold the same.
-func piglinTasteOf(m *Mob) func(*Entities, item.Stack) int {
+// taste returns the taste of a piglin. Babies like all that they love the same.
+func (x *Piglin) taste(m *Mob) func(*Entities, item.Stack) int {
 	if m.Baby() {
-		return piglinYoungTaste
+		return func(s *Entities, st item.Stack) int { return int(switched(x.loves(s, st))) }
 	}
 	return piglinTaste
 }
 
-func piglinYoungTaste(s *Entities, st item.Stack) int { return int(switched(s.piglinLoves(st))) }
-
-// piglinKeepsNot reports whether something in the other hand of a piglin does not belong there.
-func (s *Entities) piglinKeepsNot(st item.Stack) bool {
+// keepsNot reports whether something in the other hand of a piglin does not belong there.
+func (x *Piglin) keepsNot(s *Entities, st item.Stack) bool {
 	if st.Count <= 0 {
 		return false
 	}
 	slot, _ := s.netherGearPlace(st)
-	return slot != OffHand
+	return slot != OffHand || x.bartersFor(s, st)
 }
 
 // piglinWantsGold makes a piglin walk to gold that it sees.

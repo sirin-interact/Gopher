@@ -195,6 +195,9 @@ func (b beings) ModeChanging(p *entities.Player, to entities.Mode) bool {
 	}
 	x := event.PlayerGameModeChange{P: idOf(p.Entity), Mode: uint8(to), Cause: uint8(cause)}
 	b.bus.Fire(&x)
+	if x.Cancelled && x.Message != nil {
+		p.ModeNote = *x.Message
+	}
 	return !x.Cancelled
 }
 

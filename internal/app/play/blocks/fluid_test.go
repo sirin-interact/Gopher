@@ -199,6 +199,37 @@ func TestBubbles(t *testing.T) {
 	s.expect(p3(0, 6, 0), "water[level=0]")
 }
 
+// A high column costs each of its blocks a tick or two when it comes, is cut, heals or goes. Then it rests.
+func TestHighColumnRests(t *testing.T) {
+	const high = 60
+	s := newScene(t).floor()
+	s.fill(p3(-1, 1, -1), p3(1, high+1, 1), "glass")
+	s.fill(p3(0, 1, 0), p3(0, high, 0), "water")
+	for _, step := range []struct {
+		at         pos
+		is         string
+		below, top string
+	}{
+		{p3(0, 0, 0), "soul_sand", "bubble_column[drag=false]", "bubble_column[drag=false]"},
+		{p3(0, 30, 0), "stone", "bubble_column[drag=false]", "water[level=0]"},
+		{p3(0, 30, 0), "water", "bubble_column[drag=false]", "bubble_column[drag=false]"},
+		{p3(0, 0, 0), "stone", "water[level=0]", "water[level=0]"},
+	} {
+		s.put(step.at, step.is)
+		made, waiting := 0, 0
+		for range 40 {
+			s.run(1)
+			now := s.l.world.BlockTicks.Len() + s.l.world.FluidTicks.Len()
+			made, waiting = made+max(0, now-waiting), now
+		}
+		s.expect(p3(0, 29, 0), step.below)
+		s.expect(p3(0, high, 0), step.top)
+		if made > 2*high+10 || waiting != 0 {
+			t.Errorf("%s at %v: %d ticks, and %d still wait", step.is, step.at, made, waiting)
+		}
+	}
+}
+
 // A stream carries on around a corner and over an edge, the same every time.
 func TestStreamIsStable(t *testing.T) {
 	s := newScene(t).floor()

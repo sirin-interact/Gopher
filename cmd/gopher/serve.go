@@ -150,14 +150,14 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	o := server.Options{
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }, Nap: clock.Nap},
 		Started: t.began,
-		Pool:    s.pool, Slots: s.arena, Log: s.log, CatchUp: settings.CatchUp.Value,
+		Pool:    s.pool, Slots: s.arena, Log: s.log, CatchUp: settings.CatchUp.Value, Quiet: settings.QuietOverload,
 		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
 			s.giveUp(code)
 			os.Exit(code)
 		},
-		Watchdog: watchdog(settings.Timeout),
+		Watchdog: watchdog(settings.Global),
 		Prepare: []func(context.Context) error{func(ctx context.Context) (err error) {
 			s.pack, err = s.files.Pack(ctx, t.version)
 			close(packed)

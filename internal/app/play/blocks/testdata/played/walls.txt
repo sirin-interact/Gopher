@@ -1,0 +1,2969 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+scene walls_0 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=low,west=none,east=tall,up=true]
+set 2 2 1 2 2 1 hopper
+set 2 2 3 2 2 3 oak_fence_gate[facing=east]
+set 1 2 2 1 2 2 oak_slab
+set 3 2 2 3 2 2 snow[layers=8]
+set 2 3 2 2 3 2 hopper
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=true]
+set 6 2 1 6 2 1 glass
+set 6 2 3 6 2 3 oak_slab
+set 5 2 2 5 2 2 pumpkin
+set 7 2 2 7 2 2 oak_fence_gate[facing=north]
+set 6 3 2 6 3 2 oak_pressure_plate
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=none,west=tall,east=tall,up=false]
+set 10 2 1 10 2 1 oak_stairs[facing=west]
+set 10 2 3 10 2 3 oak_fence_gate[facing=east]
+set 9 2 2 9 2 2 brick_wall
+set 11 2 2 11 2 2 oak_slab[type=top]
+set 10 3 2 10 3 2 cobblestone_wall[up=true]
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=none,west=low,east=low,up=true]
+set 2 2 5 2 2 5 cobblestone_wall
+set 2 2 7 2 2 7 air
+set 1 2 6 1 2 6 air
+set 3 2 6 3 2 6 oak_fence
+set 2 3 6 2 3 6 cobblestone_wall[up=false,north=low,south=low]
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=low,west=low,east=none,up=false]
+set 6 2 5 6 2 5 dirt_path
+set 6 2 7 6 2 7 snow[layers=8]
+set 5 2 6 5 2 6 oak_fence
+set 7 2 6 7 2 6 brick_wall
+set 6 3 6 6 3 6 end_rod
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=tall,west=tall,east=none,up=false]
+set 10 2 5 10 2 5 brick_wall
+set 10 2 7 10 2 7 cobblestone_wall
+set 9 2 6 9 2 6 oak_fence_gate[facing=east]
+set 11 2 6 11 2 6 stone
+set 10 3 6 10 3 6 oak_slab
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=none,west=low,east=low,up=true]
+set 2 2 9 2 2 9 glass_pane
+set 2 2 11 2 2 11 oak_slab
+set 1 2 10 1 2 10 glass_pane
+set 3 2 10 3 2 10 pumpkin
+set 2 3 10 2 3 10 end_rod
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=low,west=low,east=low,up=true]
+set 6 2 9 6 2 9 oak_fence_gate[facing=east]
+set 6 2 11 6 2 11 air
+set 5 2 10 5 2 10 oak_slab
+set 7 2 10 7 2 10 oak_slab[type=top]
+set 6 3 10 6 3 10 air
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=low,west=low,east=tall,up=false]
+set 10 2 9 10 2 9 air
+set 10 2 11 10 2 11 brick_wall
+set 9 2 10 9 2 10 hopper
+set 11 2 10 11 2 10 oak_fence
+set 10 3 10 10 3 10 stone
+at 0
+set 2 2 1 2 2 1 brick_wall
+set 6 2 3 6 2 3 oak_fence
+set 9 2 2 9 2 2 cobblestone_wall
+set 3 2 6 3 2 6 chest
+set 6 3 6 6 3 6 glass_pane
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 air
+set 6 2 11 6 2 11 barrier
+set 9 2 10 9 2 10 barrier
+is 0 2 2 1 2 2 1 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 3 2 2 3 2 2 air
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 7 2 2 7 2 2 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 9 2 2 9 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 2 2 3 2 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 3 6 2 3 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 3 10 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 5 2 2 5 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=tall,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 chest[facing=north,type=single,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 7 2 6 7 2 6 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 glass
+is 0 6 2 7 6 2 7 air
+is 0 2 2 9 2 2 9 air
+is 0 6 2 9 6 2 9 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 1 2 10 1 2 10 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 barrier[waterlogged=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 barrier[waterlogged=false]
+is 0 10 2 11 10 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+scene walls_2 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=tall,west=tall,east=low,up=false]
+set 2 2 1 2 2 1 chest
+set 2 2 3 2 2 3 dirt_path
+set 1 2 2 1 2 2 air
+set 3 2 2 3 2 2 glass_pane
+set 2 3 2 2 3 2 oak_slab[type=top]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=low,west=tall,east=low,up=false]
+set 6 2 1 6 2 1 glass_pane
+set 6 2 3 6 2 3 iron_bars
+set 5 2 2 5 2 2 snow[layers=8]
+set 7 2 2 7 2 2 brick_wall
+set 6 3 2 6 3 2 oak_trapdoor[half=top]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=low,east=tall,up=false]
+set 10 2 1 10 2 1 oak_leaves[persistent=true]
+set 10 2 3 10 2 3 glass_pane
+set 9 2 2 9 2 2 barrier
+set 11 2 2 11 2 2 snow[layers=8]
+set 10 3 2 10 3 2 campfire
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=true]
+set 2 2 5 2 2 5 oak_slab
+set 2 2 7 2 2 7 brick_wall
+set 1 2 6 1 2 6 oak_leaves[persistent=true]
+set 3 2 6 3 2 6 oak_slab
+set 2 3 6 2 3 6 oak_slab
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=none,west=tall,east=tall,up=false]
+set 6 2 5 6 2 5 pumpkin
+set 6 2 7 6 2 7 glass_pane
+set 5 2 6 5 2 6 stone
+set 7 2 6 7 2 6 dirt_path
+set 6 3 6 6 3 6 chest
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=none,west=none,east=tall,up=false]
+set 10 2 5 10 2 5 hopper
+set 10 2 7 10 2 7 water
+set 9 2 6 9 2 6 snow[layers=8]
+set 11 2 6 11 2 6 oak_fence_gate[facing=east]
+set 10 3 6 10 3 6 chest
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=low,up=true]
+set 2 2 9 2 2 9 snow[layers=8]
+set 2 2 11 2 2 11 brick_wall
+set 1 2 10 1 2 10 oak_fence_gate[facing=north]
+set 3 2 10 3 2 10 dirt_path
+set 2 3 10 2 3 10 cobblestone_wall[up=true]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=none,west=tall,east=none,up=false]
+set 6 2 9 6 2 9 air
+set 6 2 11 6 2 11 cobblestone_wall
+set 5 2 10 5 2 10 glass
+set 7 2 10 7 2 10 iron_bars
+set 6 3 10 6 3 10 cobblestone_wall[up=true]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=none,west=none,east=tall,up=false]
+set 10 2 9 10 2 9 oak_slab
+set 10 2 11 10 2 11 oak_slab[type=top]
+set 9 2 10 9 2 10 dirt_path
+set 11 2 10 11 2 10 hopper
+set 10 3 10 10 3 10 air
+at 0
+set 2 2 1 2 2 1 oak_fence_gate[facing=east]
+set 6 2 3 6 2 3 oak_fence_gate[facing=east]
+set 9 2 2 9 2 2 oak_stairs[facing=west]
+set 3 2 6 3 2 6 oak_slab[type=top]
+set 6 3 6 6 3 6 torch
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 brick_wall
+set 6 2 11 6 2 11 pumpkin
+set 9 2 10 9 2 10 air
+is 0 2 2 1 2 2 1 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 1 6 2 1 glass_pane[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=low,south=low,up=false,waterlogged=false,west=low]
+is 0 3 2 2 3 2 2 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 5 2 2 5 2 2 air
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 7 2 2 7 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=none,north=tall,south=tall,up=false,waterlogged=false,west=none]
+is 0 11 2 2 11 2 2 air
+is 0 6 2 3 6 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 10 2 3 10 2 3 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 3 2 6 3 2 6 oak_slab[type=top,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 torch
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 6 2 7 6 2 7 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 9 2 2 9 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 1 2 10 1 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 7 2 10 7 2 10 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 10 9 2 10 air
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 11 2 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 pumpkin
+scene walls_4 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=low,west=tall,east=tall,up=false]
+set 2 2 1 2 2 1 snow[layers=8]
+set 2 2 3 2 2 3 hopper
+set 1 2 2 1 2 2 glass
+set 3 2 2 3 2 2 air
+set 2 3 2 2 3 2 glass
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=low,south=tall,west=tall,east=tall,up=true]
+set 6 2 1 6 2 1 glass_pane
+set 6 2 3 6 2 3 barrier
+set 5 2 2 5 2 2 air
+set 7 2 2 7 2 2 oak_leaves[persistent=true]
+set 6 3 2 6 3 2 oak_slab[type=top]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=tall,west=tall,east=none,up=true]
+set 10 2 1 10 2 1 air
+set 10 2 3 10 2 3 oak_fence_gate[facing=east]
+set 9 2 2 9 2 2 water
+set 11 2 2 11 2 2 oak_leaves[persistent=true]
+set 10 3 2 10 3 2 campfire
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=low,west=low,east=low,up=true]
+set 2 2 5 2 2 5 oak_stairs[facing=west]
+set 2 2 7 2 2 7 hopper
+set 1 2 6 1 2 6 chest
+set 3 2 6 3 2 6 snow[layers=8]
+set 2 3 6 2 3 6 redstone_wire
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=tall,west=low,east=tall,up=false]
+set 6 2 5 6 2 5 oak_leaves[persistent=true]
+set 6 2 7 6 2 7 stone
+set 5 2 6 5 2 6 glass_pane
+set 7 2 6 7 2 6 air
+set 6 3 6 6 3 6 end_rod
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=tall,west=none,east=low,up=true]
+set 10 2 5 10 2 5 cobblestone_wall
+set 10 2 7 10 2 7 brick_wall
+set 9 2 6 9 2 6 pumpkin
+set 11 2 6 11 2 6 water
+set 10 3 6 10 3 6 lantern
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=low,west=tall,east=low,up=true]
+set 2 2 9 2 2 9 oak_fence_gate[facing=north]
+set 2 2 11 2 2 11 oak_fence_gate[facing=east]
+set 1 2 10 1 2 10 stone
+set 3 2 10 3 2 10 stone
+set 2 3 10 2 3 10 campfire
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=tall,up=true]
+set 6 2 9 6 2 9 pumpkin
+set 6 2 11 6 2 11 air
+set 5 2 10 5 2 10 glass
+set 7 2 10 7 2 10 glass
+set 6 3 10 6 3 10 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=none,west=none,east=tall,up=true]
+set 10 2 9 10 2 9 oak_leaves[persistent=true]
+set 10 2 11 10 2 11 cobblestone_wall
+set 9 2 10 9 2 10 brick_wall
+set 11 2 10 11 2 10 hopper
+set 10 3 10 10 3 10 cobblestone_wall[up=true]
+at 0
+set 2 2 1 2 2 1 hopper
+set 6 2 3 6 2 3 air
+set 9 2 2 9 2 2 oak_stairs[facing=west]
+set 3 2 6 3 2 6 glass_pane
+set 6 3 6 6 3 6 torch
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 oak_stairs[facing=west]
+set 6 2 11 6 2 11 oak_slab
+set 9 2 10 9 2 10 air
+is 0 2 2 1 2 2 1 hopper[enabled=true,facing=down]
+is 0 6 2 1 6 2 1 glass_pane[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=none,north=none,south=tall,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 air
+is 0 10 2 3 10 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=low,north=low,south=low,up=false,waterlogged=false,west=low]
+is 0 2 3 6 2 3 6 air
+is 0 3 2 6 3 2 6 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 5 2 6 5 2 6 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 torch
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=tall,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 10 9 2 10 air
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 11 2 2 11 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 11 6 2 11 oak_slab[type=bottom,waterlogged=false]
+is 0 10 2 11 10 2 11 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+scene walls_6 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=false]
+set 2 2 1 2 2 1 oak_stairs[facing=west]
+set 2 2 3 2 2 3 oak_slab
+set 1 2 2 1 2 2 barrier
+set 3 2 2 3 2 2 air
+set 2 3 2 2 3 2 oak_trapdoor[half=top]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=none,west=low,east=low,up=false]
+set 6 2 1 6 2 1 glass
+set 6 2 3 6 2 3 air
+set 5 2 2 5 2 2 air
+set 7 2 2 7 2 2 brick_wall
+set 6 3 2 6 3 2 cobblestone_wall[up=false,north=low,south=low]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=low,east=none,up=true]
+set 10 2 1 10 2 1 oak_stairs[facing=west]
+set 10 2 3 10 2 3 pumpkin
+set 9 2 2 9 2 2 glass_pane
+set 11 2 2 11 2 2 hopper
+set 10 3 2 10 3 2 glass_pane
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=none,west=tall,east=low,up=true]
+set 2 2 5 2 2 5 snow[layers=8]
+set 2 2 7 2 2 7 brick_wall
+set 1 2 6 1 2 6 stone
+set 3 2 6 3 2 6 oak_slab
+set 2 3 6 2 3 6 oak_pressure_plate
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=none,west=low,east=low,up=false]
+set 6 2 5 6 2 5 brick_wall
+set 6 2 7 6 2 7 glass_pane
+set 5 2 6 5 2 6 dirt_path
+set 7 2 6 7 2 6 oak_fence_gate[facing=north]
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=tall,west=low,east=low,up=false]
+set 10 2 5 10 2 5 air
+set 10 2 7 10 2 7 dirt_path
+set 9 2 6 9 2 6 oak_leaves[persistent=true]
+set 11 2 6 11 2 6 pumpkin
+set 10 3 6 10 3 6 glass
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=tall,west=none,east=tall,up=true]
+set 2 2 9 2 2 9 oak_fence_gate[facing=north]
+set 2 2 11 2 2 11 brick_wall
+set 1 2 10 1 2 10 air
+set 3 2 10 3 2 10 oak_fence
+set 2 3 10 2 3 10 end_rod
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=low,west=low,east=none,up=false]
+set 6 2 9 6 2 9 oak_slab[type=top]
+set 6 2 11 6 2 11 oak_slab
+set 5 2 10 5 2 10 dirt_path
+set 7 2 10 7 2 10 glass_pane
+set 6 3 10 6 3 10 cobblestone_wall[up=true]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=tall,west=low,east=tall,up=false]
+set 10 2 9 10 2 9 oak_fence_gate[facing=north]
+set 10 2 11 10 2 11 brick_wall
+set 9 2 10 9 2 10 dirt_path
+set 11 2 10 11 2 10 oak_fence
+set 10 3 10 10 3 10 air
+at 0
+set 2 2 1 2 2 1 stone
+set 6 2 3 6 2 3 stone
+set 9 2 2 9 2 2 cobblestone_wall
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 6 3 6 6 3 6 glass
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 snow[layers=8]
+set 6 2 11 6 2 11 brick_wall
+set 9 2 10 9 2 10 air
+is 0 2 2 1 2 2 1 stone
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=none,south=tall,up=true,waterlogged=false,west=low]
+is 0 7 2 2 7 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 stone
+is 0 2 2 5 2 2 5 air
+is 0 6 2 5 6 2 5 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 glass
+is 0 7 2 6 7 2 6 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 2 2 7 2 2 7 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 7 6 2 7 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 9 2 2 9 air
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 7 2 10 7 2 10 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 10 9 2 10 air
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 11 2 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 11 10 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+scene walls_8 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=false]
+set 2 2 1 2 2 1 iron_bars
+set 2 2 3 2 2 3 oak_slab[type=top]
+set 1 2 2 1 2 2 water
+set 3 2 2 3 2 2 air
+set 2 3 2 2 3 2 torch
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=low,west=tall,east=none,up=false]
+set 6 2 1 6 2 1 snow[layers=8]
+set 6 2 3 6 2 3 air
+set 5 2 2 5 2 2 air
+set 7 2 2 7 2 2 oak_stairs[facing=west]
+set 6 3 2 6 3 2 oak_fence
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=tall,south=low,west=low,east=none,up=true]
+set 10 2 1 10 2 1 glass_pane
+set 10 2 3 10 2 3 brick_wall
+set 9 2 2 9 2 2 cobblestone_wall
+set 11 2 2 11 2 2 oak_fence_gate[facing=east]
+set 10 3 2 10 3 2 lantern
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=low,west=low,east=low,up=true]
+set 2 2 5 2 2 5 water
+set 2 2 7 2 2 7 air
+set 1 2 6 1 2 6 air
+set 3 2 6 3 2 6 glass
+set 2 3 6 2 3 6 air
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=low,west=none,east=none,up=true]
+set 6 2 5 6 2 5 barrier
+set 6 2 7 6 2 7 oak_stairs[facing=west]
+set 5 2 6 5 2 6 cobblestone_wall
+set 7 2 6 7 2 6 oak_slab
+set 6 3 6 6 3 6 cobblestone_wall[up=false,north=low,south=low]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=none,west=low,east=low,up=false]
+set 10 2 5 10 2 5 oak_fence_gate[facing=east]
+set 10 2 7 10 2 7 barrier
+set 9 2 6 9 2 6 hopper
+set 11 2 6 11 2 6 brick_wall
+set 10 3 6 10 3 6 redstone_wire
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=low,west=none,east=low,up=true]
+set 2 2 9 2 2 9 iron_bars
+set 2 2 11 2 2 11 iron_bars
+set 1 2 10 1 2 10 oak_leaves[persistent=true]
+set 3 2 10 3 2 10 oak_fence_gate[facing=north]
+set 2 3 10 2 3 10 glass_pane[north=true,south=true]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=none,west=low,east=tall,up=true]
+set 6 2 9 6 2 9 water
+set 6 2 11 6 2 11 pumpkin
+set 5 2 10 5 2 10 pumpkin
+set 7 2 10 7 2 10 hopper
+set 6 3 10 6 3 10 air
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=low,west=low,east=low,up=true]
+set 10 2 9 10 2 9 air
+set 10 2 11 10 2 11 air
+set 9 2 10 9 2 10 chest
+set 11 2 10 11 2 10 oak_fence_gate[facing=north]
+set 10 3 10 10 3 10 lantern
+at 0
+set 2 2 1 2 2 1 cobblestone_wall
+set 6 2 3 6 2 3 cobblestone_wall
+set 9 2 2 9 2 2 chest
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 6 3 6 6 3 6 stone
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 brick_wall
+set 6 2 11 6 2 11 oak_fence
+set 9 2 10 9 2 10 oak_fence
+is 0 2 2 1 2 2 1 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 1 6 2 1 air
+is 0 10 2 1 10 2 1 glass_pane[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 3 10 2 3 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 5 2 6 5 2 6 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=none,north=tall,south=tall,up=true,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 stone
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=tall,south=tall,up=true,waterlogged=false,west=none]
+is 0 3 2 10 3 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=none,south=none,up=false,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 11 2 10 11 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 2 2 11 2 2 11 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 6 2 11 6 2 11 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 5 1 1 2 1 1 2 water[level=8]
+is 5 2 1 5 2 1 5 water[level=8]
+is 5 6 1 9 6 1 9 water[level=8]
+scene walls_10 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=low,west=low,east=low,up=true]
+set 2 2 1 2 2 1 brick_wall
+set 2 2 3 2 2 3 snow[layers=8]
+set 1 2 2 1 2 2 barrier
+set 3 2 2 3 2 2 oak_fence
+set 2 3 2 2 3 2 campfire
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=low,south=low,west=tall,east=none,up=true]
+set 6 2 1 6 2 1 oak_slab
+set 6 2 3 6 2 3 oak_fence_gate[facing=north]
+set 5 2 2 5 2 2 glass
+set 7 2 2 7 2 2 oak_fence
+set 6 3 2 6 3 2 torch
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=tall,west=tall,east=tall,up=false]
+set 10 2 1 10 2 1 snow[layers=8]
+set 10 2 3 10 2 3 oak_stairs[facing=west]
+set 9 2 2 9 2 2 brick_wall
+set 11 2 2 11 2 2 oak_fence_gate[facing=north]
+set 10 3 2 10 3 2 redstone_wire
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=low,west=low,east=low,up=true]
+set 2 2 5 2 2 5 oak_fence_gate[facing=north]
+set 2 2 7 2 2 7 oak_stairs[facing=west]
+set 1 2 6 1 2 6 pumpkin
+set 3 2 6 3 2 6 barrier
+set 2 3 6 2 3 6 anvil
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=low,west=tall,east=tall,up=true]
+set 6 2 5 6 2 5 iron_bars
+set 6 2 7 6 2 7 brick_wall
+set 5 2 6 5 2 6 oak_stairs[facing=west]
+set 7 2 6 7 2 6 air
+set 6 3 6 6 3 6 glass
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=low,west=tall,east=none,up=true]
+set 10 2 5 10 2 5 oak_fence
+set 10 2 7 10 2 7 iron_bars
+set 9 2 6 9 2 6 hopper
+set 11 2 6 11 2 6 glass
+set 10 3 6 10 3 6 redstone_wire
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=tall,west=low,east=none,up=false]
+set 2 2 9 2 2 9 cobblestone_wall
+set 2 2 11 2 2 11 barrier
+set 1 2 10 1 2 10 stone
+set 3 2 10 3 2 10 iron_bars
+set 2 3 10 2 3 10 cobblestone_wall[up=false,north=low,south=low]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=low,west=none,east=low,up=true]
+set 6 2 9 6 2 9 air
+set 6 2 11 6 2 11 oak_fence
+set 5 2 10 5 2 10 dirt_path
+set 7 2 10 7 2 10 brick_wall
+set 6 3 10 6 3 10 stone
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=none,west=low,east=none,up=true]
+set 10 2 9 10 2 9 oak_leaves[persistent=true]
+set 10 2 11 10 2 11 iron_bars
+set 9 2 10 9 2 10 brick_wall
+set 11 2 10 11 2 10 water
+set 10 3 10 10 3 10 oak_trapdoor[half=top]
+at 0
+set 2 2 1 2 2 1 chest
+set 6 2 3 6 2 3 stone
+set 9 2 2 9 2 2 oak_leaves[persistent=true]
+set 3 2 6 3 2 6 snow[layers=8]
+set 6 3 6 6 3 6 glass_pane[north=true,south=true]
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 glass
+set 6 2 11 6 2 11 hopper
+set 9 2 10 9 2 10 oak_fence_gate[facing=north]
+is 0 2 2 1 2 2 1 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 1 10 2 1 air
+is 0 2 2 2 2 2 2 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 10 3 2 10 3 2 air
+is 0 11 2 2 11 2 2 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 2 2 3 2 2 3 air
+is 0 6 2 3 6 2 3 stone
+is 0 6 2 5 6 2 5 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 3 2 6 3 2 6 snow[layers=8]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=tall,south=tall,up=false,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 glass_pane[east=false,north=true,south=true,waterlogged=false,west=false]
+is 0 10 1 6 10 1 6 dirt
+is 0 6 2 7 6 2 7 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 9 2 2 9 glass
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=tall,south=tall,up=false,waterlogged=false,west=low]
+is 0 3 2 10 3 2 10 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=tall,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 10 7 2 10 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 11 6 2 11 hopper[enabled=true,facing=down]
+is 0 10 2 11 10 2 11 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 5 11 1 10 11 1 10 water[level=8]
+scene walls_12 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=none,west=none,east=low,up=false]
+set 2 2 1 2 2 1 dirt_path
+set 2 2 3 2 2 3 snow[layers=8]
+set 1 2 2 1 2 2 hopper
+set 3 2 2 3 2 2 snow[layers=8]
+set 2 3 2 2 3 2 oak_trapdoor[half=top]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=low,south=none,west=low,east=none,up=false]
+set 6 2 1 6 2 1 oak_slab[type=top]
+set 6 2 3 6 2 3 air
+set 5 2 2 5 2 2 brick_wall
+set 7 2 2 7 2 2 iron_bars
+set 6 3 2 6 3 2 glass
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=low,east=none,up=true]
+set 10 2 1 10 2 1 oak_slab[type=top]
+set 10 2 3 10 2 3 oak_stairs[facing=west]
+set 9 2 2 9 2 2 oak_fence
+set 11 2 2 11 2 2 oak_fence_gate[facing=east]
+set 10 3 2 10 3 2 glass
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=low,west=none,east=none,up=true]
+set 2 2 5 2 2 5 oak_leaves[persistent=true]
+set 2 2 7 2 2 7 stone
+set 1 2 6 1 2 6 stone
+set 3 2 6 3 2 6 dirt_path
+set 2 3 6 2 3 6 oak_pressure_plate
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=none,west=low,east=tall,up=true]
+set 6 2 5 6 2 5 iron_bars
+set 6 2 7 6 2 7 hopper
+set 5 2 6 5 2 6 oak_leaves[persistent=true]
+set 7 2 6 7 2 6 cobblestone_wall
+set 6 3 6 6 3 6 glass_pane[north=true,south=true]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=low,west=low,east=none,up=true]
+set 10 2 5 10 2 5 brick_wall
+set 10 2 7 10 2 7 oak_stairs[facing=west]
+set 9 2 6 9 2 6 stone
+set 11 2 6 11 2 6 oak_fence_gate[facing=east]
+set 10 3 6 10 3 6 glass
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=tall,west=low,east=low,up=false]
+set 2 2 9 2 2 9 barrier
+set 2 2 11 2 2 11 water
+set 1 2 10 1 2 10 stone
+set 3 2 10 3 2 10 glass_pane
+set 2 3 10 2 3 10 stone
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=none,west=low,east=none,up=true]
+set 6 2 9 6 2 9 pumpkin
+set 6 2 11 6 2 11 water
+set 5 2 10 5 2 10 chest
+set 7 2 10 7 2 10 oak_leaves[persistent=true]
+set 6 3 10 6 3 10 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=none,west=none,east=none,up=false]
+set 10 2 9 10 2 9 cobblestone_wall
+set 10 2 11 10 2 11 oak_fence_gate[facing=north]
+set 9 2 10 9 2 10 pumpkin
+set 11 2 10 11 2 10 dirt_path
+set 10 3 10 10 3 10 end_rod
+at 0
+set 2 2 1 2 2 1 oak_stairs[facing=west]
+set 6 2 3 6 2 3 oak_fence_gate[facing=east]
+set 9 2 2 9 2 2 brick_wall
+set 3 2 6 3 2 6 pumpkin
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 oak_slab
+set 6 2 11 6 2 11 oak_slab[type=top]
+set 9 2 10 9 2 10 oak_fence_gate[facing=north]
+is 0 2 2 1 2 2 1 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 3 2 2 3 2 2 air
+is 0 5 2 2 5 2 2 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 7 2 2 7 2 2 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 2 9 2 2 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=none,north=tall,south=tall,up=true,waterlogged=false,west=tall]
+is 0 2 2 3 2 2 3 air
+is 0 6 2 3 6 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 5 6 2 5 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 3 2 6 3 2 6 pumpkin
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 air
+is 0 7 2 6 7 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 9 2 2 9 oak_slab[type=bottom,waterlogged=false]
+is 0 10 2 9 10 2 9 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 3 2 10 3 2 10 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=tall]
+is 0 9 2 10 9 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 11 6 2 11 oak_slab[type=top,waterlogged=false]
+is 5 2 1 11 2 1 11 water[level=8]
+scene walls_14 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=true]
+set 2 2 1 2 2 1 oak_stairs[facing=west]
+set 2 2 3 2 2 3 barrier
+set 1 2 2 1 2 2 hopper
+set 3 2 2 3 2 2 oak_leaves[persistent=true]
+set 2 3 2 2 3 2 anvil
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=low,east=tall,up=true]
+set 6 2 1 6 2 1 dirt_path
+set 6 2 3 6 2 3 chest
+set 5 2 2 5 2 2 stone
+set 7 2 2 7 2 2 air
+set 6 3 2 6 3 2 air
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=low,east=low,up=true]
+set 10 2 1 10 2 1 dirt_path
+set 10 2 3 10 2 3 oak_fence_gate[facing=east]
+set 9 2 2 9 2 2 glass
+set 11 2 2 11 2 2 oak_slab[type=top]
+set 10 3 2 10 3 2 torch
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=tall,west=none,east=low,up=false]
+set 2 2 5 2 2 5 barrier
+set 2 2 7 2 2 7 dirt_path
+set 1 2 6 1 2 6 pumpkin
+set 3 2 6 3 2 6 oak_leaves[persistent=true]
+set 2 3 6 2 3 6 oak_pressure_plate
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=tall,west=low,east=low,up=false]
+set 6 2 5 6 2 5 oak_fence
+set 6 2 7 6 2 7 oak_leaves[persistent=true]
+set 5 2 6 5 2 6 stone
+set 7 2 6 7 2 6 cobblestone_wall
+set 6 3 6 6 3 6 oak_slab[type=top]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=low,west=tall,east=low,up=true]
+set 10 2 5 10 2 5 oak_fence
+set 10 2 7 10 2 7 cobblestone_wall
+set 9 2 6 9 2 6 pumpkin
+set 11 2 6 11 2 6 brick_wall
+set 10 3 6 10 3 6 campfire
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=true]
+set 2 2 9 2 2 9 oak_stairs[facing=west]
+set 2 2 11 2 2 11 oak_fence_gate[facing=east]
+set 1 2 10 1 2 10 chest
+set 3 2 10 3 2 10 pumpkin
+set 2 3 10 2 3 10 hopper
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=none,west=low,east=low,up=false]
+set 6 2 9 6 2 9 water
+set 6 2 11 6 2 11 oak_fence_gate[facing=east]
+set 5 2 10 5 2 10 iron_bars
+set 7 2 10 7 2 10 glass_pane
+set 6 3 10 6 3 10 anvil
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=tall,west=none,east=low,up=true]
+set 10 2 9 10 2 9 oak_fence_gate[facing=east]
+set 10 2 11 10 2 11 pumpkin
+set 9 2 10 9 2 10 snow[layers=8]
+set 11 2 10 11 2 10 snow[layers=8]
+set 10 3 10 10 3 10 air
+at 0
+set 2 2 1 2 2 1 stone
+set 6 2 3 6 2 3 dirt_path
+set 9 2 2 9 2 2 oak_slab
+set 3 2 6 3 2 6 snow[layers=8]
+set 6 3 6 6 3 6 cobblestone_wall[up=true]
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 oak_leaves[persistent=true]
+set 6 2 11 6 2 11 water
+set 9 2 10 9 2 10 glass
+is 0 2 2 1 2 2 1 stone
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 oak_slab[type=bottom,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 dirt_path
+is 0 10 2 3 10 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 3 2 6 3 2 6 air
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 6 7 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 10 2 9 10 2 9 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 5 2 10 5 2 10 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 7 2 10 7 2 10 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 10 9 2 10 glass
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 11 2 10 11 2 10 air
+is 0 2 2 11 2 2 11 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 11 6 2 11 water[level=0]
+is 5 6 1 9 6 1 9 water[level=8]
+is 5 6 1 11 6 1 11 water[level=8]
+scene walls_16 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=none,west=none,east=tall,up=true]
+set 2 2 1 2 2 1 oak_fence
+set 2 2 3 2 2 3 oak_leaves[persistent=true]
+set 1 2 2 1 2 2 glass
+set 3 2 2 3 2 2 oak_leaves[persistent=true]
+set 2 3 2 2 3 2 cobblestone_wall[up=false,east=tall,west=tall]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=none,east=low,up=false]
+set 6 2 1 6 2 1 oak_fence_gate[facing=east]
+set 6 2 3 6 2 3 hopper
+set 5 2 2 5 2 2 oak_leaves[persistent=true]
+set 7 2 2 7 2 2 dirt_path
+set 6 3 2 6 3 2 cobblestone_wall[up=true]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=none,west=low,east=tall,up=false]
+set 10 2 1 10 2 1 oak_slab
+set 10 2 3 10 2 3 air
+set 9 2 2 9 2 2 water
+set 11 2 2 11 2 2 water
+set 10 3 2 10 3 2 stone
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=none,west=low,east=none,up=false]
+set 2 2 5 2 2 5 pumpkin
+set 2 2 7 2 2 7 barrier
+set 1 2 6 1 2 6 hopper
+set 3 2 6 3 2 6 glass_pane
+set 2 3 6 2 3 6 anvil
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=tall,west=none,east=none,up=false]
+set 6 2 5 6 2 5 oak_stairs[facing=west]
+set 6 2 7 6 2 7 oak_slab
+set 5 2 6 5 2 6 cobblestone_wall
+set 7 2 6 7 2 6 glass_pane
+set 6 3 6 6 3 6 redstone_wire
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=tall,west=low,east=low,up=false]
+set 10 2 5 10 2 5 glass_pane
+set 10 2 7 10 2 7 oak_stairs[facing=west]
+set 9 2 6 9 2 6 dirt_path
+set 11 2 6 11 2 6 glass_pane
+set 10 3 6 10 3 6 glass_pane
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=none,west=tall,east=low,up=false]
+set 2 2 9 2 2 9 hopper
+set 2 2 11 2 2 11 air
+set 1 2 10 1 2 10 brick_wall
+set 3 2 10 3 2 10 chest
+set 2 3 10 2 3 10 lantern
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=tall,west=none,east=none,up=true]
+set 6 2 9 6 2 9 air
+set 6 2 11 6 2 11 oak_fence_gate[facing=north]
+set 5 2 10 5 2 10 water
+set 7 2 10 7 2 10 air
+set 6 3 10 6 3 10 lantern
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=low,west=tall,east=none,up=false]
+set 10 2 9 10 2 9 oak_fence_gate[facing=north]
+set 10 2 11 10 2 11 dirt_path
+set 9 2 10 9 2 10 oak_slab[type=top]
+set 11 2 10 11 2 10 snow[layers=8]
+set 10 3 10 10 3 10 stone
+at 0
+set 2 2 1 2 2 1 pumpkin
+set 6 2 3 6 2 3 dirt_path
+set 9 2 2 9 2 2 dirt_path
+set 3 2 6 3 2 6 iron_bars
+set 6 3 6 6 3 6 cobblestone_wall[up=true]
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 oak_slab
+set 6 2 11 6 2 11 water
+set 9 2 10 9 2 10 air
+is 0 2 2 1 2 2 1 pumpkin
+is 0 6 2 1 6 2 1 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 2 9 2 2 dirt_path
+is 0 10 2 2 10 2 2 cobblestone_wall[east=tall,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 dirt_path
+is 0 2 2 6 2 2 6 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 5 2 6 5 2 6 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 6 7 2 6 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 2 2 9 2 2 9 oak_slab[type=bottom,waterlogged=false]
+is 0 1 2 10 1 2 10 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 10 9 2 10 air
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=tall,south=tall,up=false,waterlogged=false,west=none]
+is 0 11 2 10 11 2 10 air
+is 0 6 2 11 6 2 11 water[level=0]
+is 5 11 1 2 11 1 2 water[level=8]
+is 5 5 1 10 5 1 10 water[level=8]
+is 5 6 1 11 6 1 11 water[level=8]
+scene walls_18 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=tall,west=none,east=none,up=true]
+set 2 2 1 2 2 1 oak_fence
+set 2 2 3 2 2 3 oak_fence
+set 1 2 2 1 2 2 iron_bars
+set 3 2 2 3 2 2 chest
+set 2 3 2 2 3 2 oak_fence
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=tall,west=low,east=none,up=true]
+set 6 2 1 6 2 1 snow[layers=8]
+set 6 2 3 6 2 3 glass
+set 5 2 2 5 2 2 hopper
+set 7 2 2 7 2 2 oak_stairs[facing=west]
+set 6 3 2 6 3 2 oak_slab[type=top]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=tall,south=low,west=low,east=tall,up=true]
+set 10 2 1 10 2 1 cobblestone_wall
+set 10 2 3 10 2 3 oak_stairs[facing=west]
+set 9 2 2 9 2 2 glass
+set 11 2 2 11 2 2 air
+set 10 3 2 10 3 2 end_rod
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=tall,south=low,west=low,east=low,up=false]
+set 2 2 5 2 2 5 cobblestone_wall
+set 2 2 7 2 2 7 oak_slab
+set 1 2 6 1 2 6 air
+set 3 2 6 3 2 6 air
+set 2 3 6 2 3 6 chest
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=tall,west=low,east=none,up=true]
+set 6 2 5 6 2 5 hopper
+set 6 2 7 6 2 7 water
+set 5 2 6 5 2 6 oak_stairs[facing=west]
+set 7 2 6 7 2 6 brick_wall
+set 6 3 6 6 3 6 oak_pressure_plate
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=none,west=none,east=tall,up=false]
+set 10 2 5 10 2 5 glass_pane
+set 10 2 7 10 2 7 glass
+set 9 2 6 9 2 6 barrier
+set 11 2 6 11 2 6 stone
+set 10 3 6 10 3 6 oak_trapdoor[half=bottom]
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=none,west=low,east=tall,up=true]
+set 2 2 9 2 2 9 stone
+set 2 2 11 2 2 11 iron_bars
+set 1 2 10 1 2 10 oak_stairs[facing=west]
+set 3 2 10 3 2 10 brick_wall
+set 2 3 10 2 3 10 oak_slab
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=low,west=tall,east=low,up=true]
+set 6 2 9 6 2 9 stone
+set 6 2 11 6 2 11 snow[layers=8]
+set 5 2 10 5 2 10 dirt_path
+set 7 2 10 7 2 10 snow[layers=8]
+set 6 3 10 6 3 10 air
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=tall,west=none,east=tall,up=true]
+set 10 2 9 10 2 9 glass_pane
+set 10 2 11 10 2 11 cobblestone_wall
+set 9 2 10 9 2 10 oak_stairs[facing=west]
+set 11 2 10 11 2 10 oak_fence_gate[facing=east]
+set 10 3 10 10 3 10 anvil
+at 0
+set 2 2 1 2 2 1 oak_slab[type=top]
+set 6 2 3 6 2 3 chest
+set 9 2 2 9 2 2 barrier
+set 3 2 6 3 2 6 oak_slab[type=top]
+set 6 3 6 6 3 6 hopper
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 water
+set 6 2 11 6 2 11 oak_leaves[persistent=true]
+set 9 2 10 9 2 10 glass_pane
+is 0 2 2 1 2 2 1 oak_slab[type=top,waterlogged=false]
+is 0 6 2 1 6 2 1 air
+is 0 10 2 1 10 2 1 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 1 2 2 1 2 2 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 barrier[waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 chest[facing=north,type=single,waterlogged=false]
+is 0 2 2 5 2 2 5 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 oak_slab[type=top,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 hopper[enabled=true,facing=down]
+is 0 7 2 6 7 2 6 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 water[level=0]
+is 0 10 2 9 10 2 9 glass_pane[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 3 2 10 3 2 10 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 7 2 10 7 2 10 air
+is 0 9 2 10 9 2 10 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 2 2 11 2 2 11 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 6 2 11 6 2 11 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 10 2 11 10 2 11 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 5 6 1 7 6 1 7 water[level=8]
+is 5 2 1 9 2 1 9 water[level=8]
+scene walls_20 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=low,west=tall,east=none,up=false]
+set 2 2 1 2 2 1 hopper
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 glass
+set 3 2 2 3 2 2 oak_leaves[persistent=true]
+set 2 3 2 2 3 2 oak_fence
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=tall,west=low,east=low,up=false]
+set 6 2 1 6 2 1 oak_leaves[persistent=true]
+set 6 2 3 6 2 3 oak_fence_gate[facing=east]
+set 5 2 2 5 2 2 cobblestone_wall
+set 7 2 2 7 2 2 cobblestone_wall
+set 6 3 2 6 3 2 chest
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=none,east=tall,up=true]
+set 10 2 1 10 2 1 brick_wall
+set 10 2 3 10 2 3 oak_stairs[facing=west]
+set 9 2 2 9 2 2 air
+set 11 2 2 11 2 2 dirt_path
+set 10 3 2 10 3 2 oak_pressure_plate
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=none,west=none,east=none,up=false]
+set 2 2 5 2 2 5 hopper
+set 2 2 7 2 2 7 barrier
+set 1 2 6 1 2 6 oak_leaves[persistent=true]
+set 3 2 6 3 2 6 glass
+set 2 3 6 2 3 6 torch
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=tall,west=low,east=none,up=false]
+set 6 2 5 6 2 5 pumpkin
+set 6 2 7 6 2 7 chest
+set 5 2 6 5 2 6 dirt_path
+set 7 2 6 7 2 6 barrier
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=low,west=none,east=low,up=false]
+set 10 2 5 10 2 5 hopper
+set 10 2 7 10 2 7 oak_slab
+set 9 2 6 9 2 6 brick_wall
+set 11 2 6 11 2 6 air
+set 10 3 6 10 3 6 air
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=low,west=low,east=none,up=true]
+set 2 2 9 2 2 9 oak_fence
+set 2 2 11 2 2 11 air
+set 1 2 10 1 2 10 oak_fence_gate[facing=north]
+set 3 2 10 3 2 10 iron_bars
+set 2 3 10 2 3 10 oak_slab
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=tall,west=none,east=tall,up=false]
+set 6 2 9 6 2 9 oak_fence
+set 6 2 11 6 2 11 glass
+set 5 2 10 5 2 10 glass_pane
+set 7 2 10 7 2 10 glass
+set 6 3 10 6 3 10 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=low,west=none,east=none,up=false]
+set 10 2 9 10 2 9 oak_fence_gate[facing=east]
+set 10 2 11 10 2 11 oak_stairs[facing=west]
+set 9 2 10 9 2 10 brick_wall
+set 11 2 10 11 2 10 oak_fence_gate[facing=east]
+set 10 3 10 10 3 10 torch
+at 0
+set 2 2 1 2 2 1 oak_slab[type=top]
+set 6 2 3 6 2 3 brick_wall
+set 9 2 2 9 2 2 pumpkin
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 6 3 6 6 3 6 glass_pane
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 glass
+set 6 2 11 6 2 11 oak_slab
+set 9 2 10 9 2 10 air
+is 0 2 2 1 2 2 1 oak_slab[type=top,waterlogged=false]
+is 0 10 2 1 10 2 1 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 5 2 2 5 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 7 2 2 7 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 pumpkin
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 3 2 6 3 2 6 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 2 2 9 2 2 9 glass
+is 0 10 2 9 10 2 9 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 1 2 10 1 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 3 2 10 3 2 10 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 5 2 10 5 2 10 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 9 2 10 9 2 10 air
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 oak_slab[type=bottom,waterlogged=false]
+scene walls_22 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=tall,west=tall,east=tall,up=false]
+set 2 2 1 2 2 1 brick_wall
+set 2 2 3 2 2 3 snow[layers=8]
+set 1 2 2 1 2 2 glass_pane
+set 3 2 2 3 2 2 oak_slab[type=top]
+set 2 3 2 2 3 2 oak_fence
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=tall,west=none,east=tall,up=true]
+set 6 2 1 6 2 1 oak_fence
+set 6 2 3 6 2 3 oak_leaves[persistent=true]
+set 5 2 2 5 2 2 water
+set 7 2 2 7 2 2 water
+set 6 3 2 6 3 2 redstone_wire
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=tall,west=none,east=low,up=false]
+set 10 2 1 10 2 1 brick_wall
+set 10 2 3 10 2 3 glass_pane
+set 9 2 2 9 2 2 water
+set 11 2 2 11 2 2 air
+set 10 3 2 10 3 2 cobblestone_wall[up=false,north=low,south=low]
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=tall,west=none,east=none,up=true]
+set 2 2 5 2 2 5 stone
+set 2 2 7 2 2 7 snow[layers=8]
+set 1 2 6 1 2 6 oak_slab
+set 3 2 6 3 2 6 glass_pane
+set 2 3 6 2 3 6 end_rod
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=low,west=none,east=low,up=false]
+set 6 2 5 6 2 5 oak_slab[type=top]
+set 6 2 7 6 2 7 oak_leaves[persistent=true]
+set 5 2 6 5 2 6 oak_fence_gate[facing=east]
+set 7 2 6 7 2 6 stone
+set 6 3 6 6 3 6 lantern
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=tall,west=tall,east=low,up=false]
+set 10 2 5 10 2 5 air
+set 10 2 7 10 2 7 oak_slab[type=top]
+set 9 2 6 9 2 6 hopper
+set 11 2 6 11 2 6 hopper
+set 10 3 6 10 3 6 air
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=tall,west=tall,east=none,up=false]
+set 2 2 9 2 2 9 dirt_path
+set 2 2 11 2 2 11 brick_wall
+set 1 2 10 1 2 10 oak_slab
+set 3 2 10 3 2 10 oak_stairs[facing=west]
+set 2 3 10 2 3 10 anvil
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=none,west=low,east=low,up=false]
+set 6 2 9 6 2 9 chest
+set 6 2 11 6 2 11 hopper
+set 5 2 10 5 2 10 hopper
+set 7 2 10 7 2 10 dirt_path
+set 6 3 10 6 3 10 air
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=none,up=false]
+set 10 2 9 10 2 9 brick_wall
+set 10 2 11 10 2 11 oak_leaves[persistent=true]
+set 9 2 10 9 2 10 pumpkin
+set 11 2 10 11 2 10 pumpkin
+set 10 3 10 10 3 10 glass_pane[north=true,south=true]
+at 0
+set 2 2 1 2 2 1 cobblestone_wall
+set 6 2 3 6 2 3 barrier
+set 9 2 2 9 2 2 oak_fence_gate[facing=east]
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 6 3 6 6 3 6 oak_trapdoor[half=top]
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 oak_fence_gate[facing=north]
+set 6 2 11 6 2 11 barrier
+set 9 2 10 9 2 10 oak_fence_gate[facing=north]
+is 0 2 2 1 2 2 1 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 10 2 1 10 2 1 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 1 2 2 1 2 2 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 3 2 6 3 2 air
+is 0 9 2 2 9 2 2 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=tall,south=tall,up=true,waterlogged=false,west=none]
+is 0 2 2 3 2 2 3 air
+is 0 6 2 3 6 2 3 barrier[waterlogged=false]
+is 0 10 2 3 10 2 3 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 3 2 6 3 2 6 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 3 6 6 3 6 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 2 2 7 2 2 7 air
+is 0 2 2 9 2 2 9 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+is 0 10 2 9 10 2 9 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=tall,south=tall,up=true,waterlogged=false,west=low]
+is 0 2 2 11 2 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 barrier[waterlogged=false]
+is 5 5 1 2 5 1 2 water[level=8]
+is 5 7 1 2 7 1 2 water[level=8]
+scene walls_24 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=none,west=none,east=low,up=false]
+set 2 2 1 2 2 1 brick_wall
+set 2 2 3 2 2 3 air
+set 1 2 2 1 2 2 oak_stairs[facing=west]
+set 3 2 2 3 2 2 snow[layers=8]
+set 2 3 2 2 3 2 glass_pane
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=low,south=none,west=tall,east=tall,up=true]
+set 6 2 1 6 2 1 glass
+set 6 2 3 6 2 3 air
+set 5 2 2 5 2 2 iron_bars
+set 7 2 2 7 2 2 glass_pane
+set 6 3 2 6 3 2 oak_trapdoor[half=bottom]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=tall,west=none,east=low,up=false]
+set 10 2 1 10 2 1 water
+set 10 2 3 10 2 3 glass_pane
+set 9 2 2 9 2 2 oak_fence_gate[facing=east]
+set 11 2 2 11 2 2 stone
+set 10 3 2 10 3 2 glass_pane
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=low,west=none,east=none,up=true]
+set 2 2 5 2 2 5 pumpkin
+set 2 2 7 2 2 7 glass
+set 1 2 6 1 2 6 glass_pane
+set 3 2 6 3 2 6 barrier
+set 2 3 6 2 3 6 air
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=tall,west=tall,east=low,up=false]
+set 6 2 5 6 2 5 barrier
+set 6 2 7 6 2 7 hopper
+set 5 2 6 5 2 6 oak_slab[type=top]
+set 7 2 6 7 2 6 barrier
+set 6 3 6 6 3 6 cobblestone_wall[up=false,north=low,south=low]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=low,west=none,east=tall,up=false]
+set 10 2 5 10 2 5 cobblestone_wall
+set 10 2 7 10 2 7 air
+set 9 2 6 9 2 6 air
+set 11 2 6 11 2 6 glass
+set 10 3 6 10 3 6 anvil
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=none,west=low,east=low,up=false]
+set 2 2 9 2 2 9 water
+set 2 2 11 2 2 11 oak_fence_gate[facing=north]
+set 1 2 10 1 2 10 iron_bars
+set 3 2 10 3 2 10 pumpkin
+set 2 3 10 2 3 10 oak_fence
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=tall,west=low,east=none,up=false]
+set 6 2 9 6 2 9 oak_fence_gate[facing=east]
+set 6 2 11 6 2 11 stone
+set 5 2 10 5 2 10 hopper
+set 7 2 10 7 2 10 chest
+set 6 3 10 6 3 10 oak_trapdoor[half=bottom]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=none,up=false]
+set 10 2 9 10 2 9 dirt_path
+set 10 2 11 10 2 11 brick_wall
+set 9 2 10 9 2 10 air
+set 11 2 10 11 2 10 oak_fence_gate[facing=north]
+set 10 3 10 10 3 10 glass_pane
+at 0
+set 2 2 1 2 2 1 stone
+set 6 2 3 6 2 3 oak_stairs[facing=west]
+set 9 2 2 9 2 2 iron_bars
+set 3 2 6 3 2 6 dirt_path
+set 6 3 6 6 3 6 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 stone
+set 6 2 11 6 2 11 air
+set 9 2 10 9 2 10 glass_pane
+is 0 2 2 1 2 2 1 stone
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 3 2 2 3 2 2 air
+is 0 5 2 2 5 2 2 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=tall,north=tall,south=none,up=true,waterlogged=false,west=tall]
+is 0 7 2 2 7 2 2 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 2 9 2 2 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 3 6 2 3 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 3 10 2 3 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 3 2 6 3 2 6 dirt_path
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=low,south=low,up=false,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 9 2 2 9 stone
+is 0 6 2 9 6 2 9 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 1 2 10 1 2 10 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=tall,south=none,up=true,waterlogged=false,west=tall]
+is 0 9 2 10 9 2 10 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 11 2 10 11 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 6 2 11 6 2 11 air
+is 0 10 2 11 10 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 5 10 1 1 10 1 1 water[level=8]
+scene walls_26 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=tall,west=tall,east=tall,up=true]
+set 2 2 1 2 2 1 brick_wall
+set 2 2 3 2 2 3 pumpkin
+set 1 2 2 1 2 2 oak_fence
+set 3 2 2 3 2 2 oak_slab[type=top]
+set 2 3 2 2 3 2 glass_pane[north=true,south=true]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=tall,west=tall,east=tall,up=false]
+set 6 2 1 6 2 1 oak_fence
+set 6 2 3 6 2 3 glass
+set 5 2 2 5 2 2 oak_stairs[facing=west]
+set 7 2 2 7 2 2 brick_wall
+set 6 3 2 6 3 2 hopper
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=tall,west=tall,east=none,up=true]
+set 10 2 1 10 2 1 air
+set 10 2 3 10 2 3 air
+set 9 2 2 9 2 2 dirt_path
+set 11 2 2 11 2 2 water
+set 10 3 2 10 3 2 oak_slab[type=top]
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=tall,west=low,east=tall,up=true]
+set 2 2 5 2 2 5 chest
+set 2 2 7 2 2 7 snow[layers=8]
+set 1 2 6 1 2 6 iron_bars
+set 3 2 6 3 2 6 glass_pane
+set 2 3 6 2 3 6 end_rod
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=low,west=low,east=tall,up=false]
+set 6 2 5 6 2 5 hopper
+set 6 2 7 6 2 7 pumpkin
+set 5 2 6 5 2 6 glass_pane
+set 7 2 6 7 2 6 hopper
+set 6 3 6 6 3 6 oak_pressure_plate
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=tall,west=tall,east=tall,up=true]
+set 10 2 5 10 2 5 iron_bars
+set 10 2 7 10 2 7 air
+set 9 2 6 9 2 6 glass_pane
+set 11 2 6 11 2 6 dirt_path
+set 10 3 6 10 3 6 oak_pressure_plate
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=low,west=tall,east=tall,up=true]
+set 2 2 9 2 2 9 stone
+set 2 2 11 2 2 11 glass
+set 1 2 10 1 2 10 stone
+set 3 2 10 3 2 10 chest
+set 2 3 10 2 3 10 stone
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=low,west=low,east=tall,up=false]
+set 6 2 9 6 2 9 cobblestone_wall
+set 6 2 11 6 2 11 pumpkin
+set 5 2 10 5 2 10 oak_stairs[facing=west]
+set 7 2 10 7 2 10 air
+set 6 3 10 6 3 10 lantern
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=low,up=true]
+set 10 2 9 10 2 9 barrier
+set 10 2 11 10 2 11 snow[layers=8]
+set 9 2 10 9 2 10 water
+set 11 2 10 11 2 10 oak_fence
+set 10 3 10 10 3 10 oak_trapdoor[half=top]
+at 0
+set 2 2 1 2 2 1 snow[layers=8]
+set 6 2 3 6 2 3 glass_pane
+set 9 2 2 9 2 2 brick_wall
+set 3 2 6 3 2 6 cobblestone_wall
+set 6 3 6 6 3 6 oak_slab
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 oak_slab[type=top]
+set 6 2 11 6 2 11 glass
+set 9 2 10 9 2 10 stone
+is 0 2 2 1 2 2 1 air
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=none,south=tall,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 7 2 2 7 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 3 6 2 3 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 1 2 6 1 2 6 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 5 2 6 5 2 6 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 oak_slab[type=bottom,waterlogged=false]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 7 2 2 7 air
+is 0 2 2 9 2 2 9 oak_slab[type=top,waterlogged=false]
+is 0 6 2 9 6 2 9 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 stone
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 11 6 2 11 glass
+is 0 10 2 11 10 2 11 air
+is 5 11 1 2 11 1 2 water[level=8]
+scene walls_28 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=tall,west=low,east=none,up=true]
+set 2 2 1 2 2 1 oak_fence
+set 2 2 3 2 2 3 pumpkin
+set 1 2 2 1 2 2 oak_stairs[facing=west]
+set 3 2 2 3 2 2 oak_slab
+set 2 3 2 2 3 2 oak_pressure_plate
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=tall,east=low,up=true]
+set 6 2 1 6 2 1 dirt_path
+set 6 2 3 6 2 3 dirt_path
+set 5 2 2 5 2 2 glass_pane
+set 7 2 2 7 2 2 oak_fence_gate[facing=east]
+set 6 3 2 6 3 2 air
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=none,west=low,east=tall,up=true]
+set 10 2 1 10 2 1 iron_bars
+set 10 2 3 10 2 3 cobblestone_wall
+set 9 2 2 9 2 2 chest
+set 11 2 2 11 2 2 hopper
+set 10 3 2 10 3 2 glass
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=low,west=none,east=low,up=true]
+set 2 2 5 2 2 5 air
+set 2 2 7 2 2 7 dirt_path
+set 1 2 6 1 2 6 oak_slab
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 2 3 6 2 3 6 lantern
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=tall,west=none,east=tall,up=false]
+set 6 2 5 6 2 5 brick_wall
+set 6 2 7 6 2 7 chest
+set 5 2 6 5 2 6 barrier
+set 7 2 6 7 2 6 air
+set 6 3 6 6 3 6 oak_trapdoor[half=top]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=low,west=none,east=tall,up=true]
+set 10 2 5 10 2 5 glass
+set 10 2 7 10 2 7 pumpkin
+set 9 2 6 9 2 6 air
+set 11 2 6 11 2 6 water
+set 10 3 6 10 3 6 cobblestone_wall[up=false,east=tall,west=tall]
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=low,west=low,east=low,up=true]
+set 2 2 9 2 2 9 oak_slab
+set 2 2 11 2 2 11 glass
+set 1 2 10 1 2 10 air
+set 3 2 10 3 2 10 glass
+set 2 3 10 2 3 10 end_rod
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=none,west=none,east=none,up=false]
+set 6 2 9 6 2 9 chest
+set 6 2 11 6 2 11 oak_leaves[persistent=true]
+set 5 2 10 5 2 10 chest
+set 7 2 10 7 2 10 oak_fence
+set 6 3 10 6 3 10 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=none,west=none,east=none,up=true]
+set 10 2 9 10 2 9 pumpkin
+set 10 2 11 10 2 11 air
+set 9 2 10 9 2 10 dirt_path
+set 11 2 10 11 2 10 oak_fence_gate[facing=east]
+set 10 3 10 10 3 10 anvil
+at 0
+set 2 2 1 2 2 1 stone
+set 6 2 3 6 2 3 hopper
+set 9 2 2 9 2 2 air
+set 3 2 6 3 2 6 oak_slab
+set 6 3 6 6 3 6 stone
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 oak_slab[type=top]
+set 6 2 11 6 2 11 dirt_path
+set 9 2 10 9 2 10 water
+is 0 2 2 1 2 2 1 stone
+is 0 10 2 1 10 2 1 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 5 2 2 5 2 2 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 air
+is 0 10 2 2 10 2 2 cobblestone_wall[east=tall,north=tall,south=tall,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 hopper[enabled=true,facing=down]
+is 0 10 2 3 10 2 3 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 5 6 2 5 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 3 2 6 3 2 6 oak_slab[type=bottom,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=true,waterlogged=false,west=none]
+is 0 6 3 6 6 3 6 stone
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 9 2 2 9 oak_slab[type=top,waterlogged=false]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 10 9 2 10 water[level=0]
+is 0 6 2 11 6 2 11 dirt_path
+is 5 9 1 10 9 1 10 water[level=8]
+scene walls_30 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=none,east=none,up=true]
+set 2 2 1 2 2 1 glass
+set 2 2 3 2 2 3 oak_fence_gate[facing=east]
+set 1 2 2 1 2 2 cobblestone_wall
+set 3 2 2 3 2 2 oak_fence_gate[facing=east]
+set 2 3 2 2 3 2 glass
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=tall,east=tall,up=false]
+set 6 2 1 6 2 1 hopper
+set 6 2 3 6 2 3 stone
+set 5 2 2 5 2 2 cobblestone_wall
+set 7 2 2 7 2 2 water
+set 6 3 2 6 3 2 redstone_wire
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=none,east=tall,up=true]
+set 10 2 1 10 2 1 oak_stairs[facing=west]
+set 10 2 3 10 2 3 glass
+set 9 2 2 9 2 2 oak_slab[type=top]
+set 11 2 2 11 2 2 glass_pane
+set 10 3 2 10 3 2 oak_pressure_plate
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=low,west=low,east=none,up=false]
+set 2 2 5 2 2 5 oak_fence
+set 2 2 7 2 2 7 chest
+set 1 2 6 1 2 6 oak_slab
+set 3 2 6 3 2 6 oak_fence_gate[facing=north]
+set 2 3 6 2 3 6 hopper
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=low,west=none,east=tall,up=false]
+set 6 2 5 6 2 5 oak_stairs[facing=west]
+set 6 2 7 6 2 7 oak_slab[type=top]
+set 5 2 6 5 2 6 hopper
+set 7 2 6 7 2 6 cobblestone_wall
+set 6 3 6 6 3 6 oak_fence
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=tall,west=tall,east=tall,up=false]
+set 10 2 5 10 2 5 dirt_path
+set 10 2 7 10 2 7 oak_slab[type=top]
+set 9 2 6 9 2 6 stone
+set 11 2 6 11 2 6 dirt_path
+set 10 3 6 10 3 6 campfire
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=tall,west=low,east=tall,up=true]
+set 2 2 9 2 2 9 water
+set 2 2 11 2 2 11 water
+set 1 2 10 1 2 10 glass_pane
+set 3 2 10 3 2 10 brick_wall
+set 2 3 10 2 3 10 air
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=none,west=none,east=tall,up=false]
+set 6 2 9 6 2 9 oak_leaves[persistent=true]
+set 6 2 11 6 2 11 pumpkin
+set 5 2 10 5 2 10 stone
+set 7 2 10 7 2 10 snow[layers=8]
+set 6 3 10 6 3 10 oak_slab
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=tall,west=low,east=tall,up=false]
+set 10 2 9 10 2 9 air
+set 10 2 11 10 2 11 glass_pane
+set 9 2 10 9 2 10 brick_wall
+set 11 2 10 11 2 10 pumpkin
+set 10 3 10 10 3 10 stone
+at 0
+set 2 2 1 2 2 1 oak_slab[type=top]
+set 6 2 3 6 2 3 dirt_path
+set 9 2 2 9 2 2 cobblestone_wall
+set 3 2 6 3 2 6 oak_slab[type=top]
+set 6 3 6 6 3 6 cobblestone_wall[up=true]
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 air
+set 6 2 11 6 2 11 chest
+set 9 2 10 9 2 10 chest
+is 0 2 2 1 2 2 1 oak_slab[type=top,waterlogged=false]
+is 0 1 2 2 1 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 5 2 2 5 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 2 6 3 2 air
+is 0 9 2 2 9 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 11 2 2 11 2 2 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 2 2 3 2 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 3 6 2 3 dirt_path
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 oak_slab[type=top,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 3 6 6 3 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 6 7 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 air
+is 0 1 2 10 1 2 10 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 10 3 2 10 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=tall,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 10 7 2 10 air
+is 0 9 2 10 9 2 10 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=tall,north=tall,south=tall,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 11 10 2 11 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 5 7 1 2 7 1 2 water[level=8]
+is 5 2 1 11 2 1 11 water[level=8]
+scene walls_32 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=low,west=tall,east=none,up=true]
+set 2 2 1 2 2 1 iron_bars
+set 2 2 3 2 2 3 oak_stairs[facing=west]
+set 1 2 2 1 2 2 oak_slab[type=top]
+set 3 2 2 3 2 2 oak_fence
+set 2 3 2 2 3 2 cobblestone_wall[up=true]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=tall,east=low,up=true]
+set 6 2 1 6 2 1 barrier
+set 6 2 3 6 2 3 dirt_path
+set 5 2 2 5 2 2 stone
+set 7 2 2 7 2 2 iron_bars
+set 6 3 2 6 3 2 redstone_wire
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=tall,south=tall,west=low,east=none,up=true]
+set 10 2 1 10 2 1 oak_fence_gate[facing=east]
+set 10 2 3 10 2 3 oak_slab
+set 9 2 2 9 2 2 oak_fence_gate[facing=east]
+set 11 2 2 11 2 2 oak_slab
+set 10 3 2 10 3 2 campfire
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=none,west=low,east=low,up=true]
+set 2 2 5 2 2 5 cobblestone_wall
+set 2 2 7 2 2 7 dirt_path
+set 1 2 6 1 2 6 oak_slab[type=top]
+set 3 2 6 3 2 6 chest
+set 2 3 6 2 3 6 torch
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=none,west=tall,east=low,up=false]
+set 6 2 5 6 2 5 iron_bars
+set 6 2 7 6 2 7 oak_stairs[facing=west]
+set 5 2 6 5 2 6 oak_fence_gate[facing=north]
+set 7 2 6 7 2 6 iron_bars
+set 6 3 6 6 3 6 oak_pressure_plate
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=none,west=tall,east=tall,up=false]
+set 10 2 5 10 2 5 barrier
+set 10 2 7 10 2 7 oak_fence
+set 9 2 6 9 2 6 snow[layers=8]
+set 11 2 6 11 2 6 oak_slab[type=top]
+set 10 3 6 10 3 6 campfire
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=low,west=none,east=low,up=true]
+set 2 2 9 2 2 9 dirt_path
+set 2 2 11 2 2 11 air
+set 1 2 10 1 2 10 dirt_path
+set 3 2 10 3 2 10 stone
+set 2 3 10 2 3 10 oak_fence
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=none,west=none,east=low,up=false]
+set 6 2 9 6 2 9 pumpkin
+set 6 2 11 6 2 11 iron_bars
+set 5 2 10 5 2 10 cobblestone_wall
+set 7 2 10 7 2 10 barrier
+set 6 3 10 6 3 10 oak_slab[type=top]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=none,west=none,east=low,up=false]
+set 10 2 9 10 2 9 stone
+set 10 2 11 10 2 11 air
+set 9 2 10 9 2 10 brick_wall
+set 11 2 10 11 2 10 chest
+set 10 3 10 10 3 10 stone
+at 0
+set 2 2 1 2 2 1 barrier
+set 6 2 3 6 2 3 water
+set 9 2 2 9 2 2 oak_stairs[facing=west]
+set 3 2 6 3 2 6 cobblestone_wall
+set 6 3 6 6 3 6 glass
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 air
+set 6 2 11 6 2 11 pumpkin
+set 9 2 10 9 2 10 pumpkin
+is 0 2 2 1 2 2 1 barrier[waterlogged=false]
+is 0 10 2 1 10 2 1 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 2 6 3 2 air
+is 0 7 2 2 7 2 2 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 2 9 2 2 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=none,north=tall,south=tall,up=false,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 water[level=0]
+is 0 6 2 5 6 2 5 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 3 2 6 3 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 5 2 6 5 2 6 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=tall,south=none,up=true,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 glass
+is 0 7 2 6 7 2 6 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 9 2 2 9 air
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 5 2 10 5 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 pumpkin
+is 0 10 2 10 10 2 10 cobblestone_wall[east=tall,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 pumpkin
+is 5 6 1 3 6 1 3 water[level=8]
+scene walls_34 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=false]
+set 2 2 1 2 2 1 oak_leaves[persistent=true]
+set 2 2 3 2 2 3 air
+set 1 2 2 1 2 2 oak_slab
+set 3 2 2 3 2 2 brick_wall
+set 2 3 2 2 3 2 stone
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=tall,west=tall,east=tall,up=true]
+set 6 2 1 6 2 1 oak_slab[type=top]
+set 6 2 3 6 2 3 brick_wall
+set 5 2 2 5 2 2 oak_stairs[facing=west]
+set 7 2 2 7 2 2 dirt_path
+set 6 3 2 6 3 2 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=tall,west=tall,east=tall,up=true]
+set 10 2 1 10 2 1 oak_fence_gate[facing=east]
+set 10 2 3 10 2 3 oak_fence_gate[facing=north]
+set 9 2 2 9 2 2 oak_stairs[facing=west]
+set 11 2 2 11 2 2 stone
+set 10 3 2 10 3 2 air
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=none,west=none,east=low,up=false]
+set 2 2 5 2 2 5 snow[layers=8]
+set 2 2 7 2 2 7 oak_stairs[facing=west]
+set 1 2 6 1 2 6 oak_fence
+set 3 2 6 3 2 6 oak_slab[type=top]
+set 2 3 6 2 3 6 glass_pane
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=none,west=none,east=tall,up=false]
+set 6 2 5 6 2 5 oak_fence_gate[facing=east]
+set 6 2 7 6 2 7 oak_fence_gate[facing=east]
+set 5 2 6 5 2 6 glass_pane
+set 7 2 6 7 2 6 water
+set 6 3 6 6 3 6 glass_pane
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=low,west=low,east=none,up=true]
+set 10 2 5 10 2 5 iron_bars
+set 10 2 7 10 2 7 stone
+set 9 2 6 9 2 6 glass
+set 11 2 6 11 2 6 cobblestone_wall
+set 10 3 6 10 3 6 oak_trapdoor[half=bottom]
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=none,west=none,east=none,up=true]
+set 2 2 9 2 2 9 oak_stairs[facing=west]
+set 2 2 11 2 2 11 oak_fence
+set 1 2 10 1 2 10 oak_fence_gate[facing=north]
+set 3 2 10 3 2 10 barrier
+set 2 3 10 2 3 10 cobblestone_wall[up=true]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=low,west=tall,east=tall,up=false]
+set 6 2 9 6 2 9 oak_slab
+set 6 2 11 6 2 11 oak_fence_gate[facing=east]
+set 5 2 10 5 2 10 oak_stairs[facing=west]
+set 7 2 10 7 2 10 glass_pane
+set 6 3 10 6 3 10 stone
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=low,west=tall,east=tall,up=true]
+set 10 2 9 10 2 9 hopper
+set 10 2 11 10 2 11 water
+set 9 2 10 9 2 10 snow[layers=8]
+set 11 2 10 11 2 10 air
+set 10 3 10 10 3 10 air
+at 0
+set 2 2 1 2 2 1 snow[layers=8]
+set 6 2 3 6 2 3 pumpkin
+set 9 2 2 9 2 2 cobblestone_wall
+set 3 2 6 3 2 6 air
+set 6 3 6 6 3 6 torch
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 air
+set 6 2 11 6 2 11 air
+set 9 2 10 9 2 10 oak_stairs[facing=west]
+is 0 2 2 1 2 2 1 air
+is 0 10 2 1 10 2 1 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 3 2 2 3 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=tall,north=low,south=none,up=true,waterlogged=false,west=tall]
+is 0 9 2 2 9 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=false,waterlogged=false,west=low]
+is 0 6 2 3 6 2 3 pumpkin
+is 0 2 2 5 2 2 5 air
+is 0 6 2 5 6 2 5 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 3 2 6 3 2 6 air
+is 0 5 2 6 5 2 6 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 torch
+is 0 10 1 6 10 1 6 glass
+is 0 6 2 7 6 2 7 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 9 2 2 9 air
+is 0 1 2 10 1 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 7 2 10 7 2 10 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 10 9 2 10 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 air
+is 5 7 1 6 7 1 6 water[level=8]
+is 5 10 1 11 10 1 11 water[level=8]
+scene walls_36 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=low,west=low,east=low,up=true]
+set 2 2 1 2 2 1 dirt_path
+set 2 2 3 2 2 3 water
+set 1 2 2 1 2 2 water
+set 3 2 2 3 2 2 barrier
+set 2 3 2 2 3 2 end_rod
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=tall,west=tall,east=tall,up=false]
+set 6 2 1 6 2 1 pumpkin
+set 6 2 3 6 2 3 air
+set 5 2 2 5 2 2 oak_fence
+set 7 2 2 7 2 2 snow[layers=8]
+set 6 3 2 6 3 2 lantern
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=tall,west=none,east=tall,up=false]
+set 10 2 1 10 2 1 snow[layers=8]
+set 10 2 3 10 2 3 oak_fence_gate[facing=north]
+set 9 2 2 9 2 2 glass
+set 11 2 2 11 2 2 water
+set 10 3 2 10 3 2 lantern
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=low,west=none,east=none,up=true]
+set 2 2 5 2 2 5 air
+set 2 2 7 2 2 7 barrier
+set 1 2 6 1 2 6 chest
+set 3 2 6 3 2 6 oak_leaves[persistent=true]
+set 2 3 6 2 3 6 hopper
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=low,west=tall,east=none,up=true]
+set 6 2 5 6 2 5 brick_wall
+set 6 2 7 6 2 7 pumpkin
+set 5 2 6 5 2 6 stone
+set 7 2 6 7 2 6 oak_slab[type=top]
+set 6 3 6 6 3 6 glass_pane[north=true,south=true]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=tall,west=low,east=none,up=false]
+set 10 2 5 10 2 5 oak_fence_gate[facing=east]
+set 10 2 7 10 2 7 brick_wall
+set 9 2 6 9 2 6 oak_fence
+set 11 2 6 11 2 6 oak_fence_gate[facing=north]
+set 10 3 6 10 3 6 oak_pressure_plate
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=tall,west=tall,east=tall,up=true]
+set 2 2 9 2 2 9 chest
+set 2 2 11 2 2 11 oak_fence
+set 1 2 10 1 2 10 snow[layers=8]
+set 3 2 10 3 2 10 stone
+set 2 3 10 2 3 10 campfire
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=low,west=low,east=low,up=false]
+set 6 2 9 6 2 9 oak_slab[type=top]
+set 6 2 11 6 2 11 stone
+set 5 2 10 5 2 10 oak_fence
+set 7 2 10 7 2 10 pumpkin
+set 6 3 10 6 3 10 chest
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=low,west=none,east=none,up=true]
+set 10 2 9 10 2 9 dirt_path
+set 10 2 11 10 2 11 snow[layers=8]
+set 9 2 10 9 2 10 dirt_path
+set 11 2 10 11 2 10 chest
+set 10 3 10 10 3 10 oak_trapdoor[half=top]
+at 0
+set 2 2 1 2 2 1 chest
+set 6 2 3 6 2 3 oak_slab[type=top]
+set 9 2 2 9 2 2 dirt_path
+set 3 2 6 3 2 6 air
+set 6 3 6 6 3 6 anvil
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 oak_slab[type=top]
+set 6 2 11 6 2 11 oak_slab
+set 9 2 10 9 2 10 chest
+is 0 2 2 1 2 2 1 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 1 10 2 1 air
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 7 2 2 7 2 2 air
+is 0 9 2 2 9 2 2 dirt_path
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 oak_slab[type=top,waterlogged=false]
+is 0 6 2 5 6 2 5 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 3 2 6 3 2 6 air
+is 0 6 2 6 6 2 6 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 anvil[facing=north]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 9 2 2 9 oak_slab[type=top,waterlogged=false]
+is 0 1 2 10 1 2 10 air
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=none]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 oak_slab[type=bottom,waterlogged=false]
+is 0 10 2 11 10 2 11 air
+is 5 1 1 2 1 1 2 water[level=8]
+is 5 11 1 2 11 1 2 water[level=8]
+is 5 2 1 3 2 1 3 water[level=8]
+scene walls_38 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=low,south=none,west=tall,east=low,up=true]
+set 2 2 1 2 2 1 oak_fence_gate[facing=north]
+set 2 2 3 2 2 3 oak_fence
+set 1 2 2 1 2 2 air
+set 3 2 2 3 2 2 air
+set 2 3 2 2 3 2 glass_pane[north=true,south=true]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=false]
+set 6 2 1 6 2 1 hopper
+set 6 2 3 6 2 3 air
+set 5 2 2 5 2 2 water
+set 7 2 2 7 2 2 brick_wall
+set 6 3 2 6 3 2 glass
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=low,west=none,east=tall,up=false]
+set 10 2 1 10 2 1 oak_fence
+set 10 2 3 10 2 3 pumpkin
+set 9 2 2 9 2 2 oak_fence_gate[facing=north]
+set 11 2 2 11 2 2 brick_wall
+set 10 3 2 10 3 2 lantern
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=none,west=tall,east=none,up=true]
+set 2 2 5 2 2 5 oak_leaves[persistent=true]
+set 2 2 7 2 2 7 barrier
+set 1 2 6 1 2 6 iron_bars
+set 3 2 6 3 2 6 hopper
+set 2 3 6 2 3 6 chest
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=none,west=tall,east=tall,up=true]
+set 6 2 5 6 2 5 water
+set 6 2 7 6 2 7 glass_pane
+set 5 2 6 5 2 6 barrier
+set 7 2 6 7 2 6 stone
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=none,west=low,east=tall,up=true]
+set 10 2 5 10 2 5 glass
+set 10 2 7 10 2 7 oak_slab[type=top]
+set 9 2 6 9 2 6 air
+set 11 2 6 11 2 6 glass_pane
+set 10 3 6 10 3 6 stone
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=tall,west=low,east=tall,up=true]
+set 2 2 9 2 2 9 water
+set 2 2 11 2 2 11 iron_bars
+set 1 2 10 1 2 10 water
+set 3 2 10 3 2 10 barrier
+set 2 3 10 2 3 10 stone
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=tall,west=tall,east=none,up=true]
+set 6 2 9 6 2 9 glass_pane
+set 6 2 11 6 2 11 barrier
+set 5 2 10 5 2 10 water
+set 7 2 10 7 2 10 brick_wall
+set 6 3 10 6 3 10 campfire
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=low,west=low,east=tall,up=false]
+set 10 2 9 10 2 9 oak_fence_gate[facing=east]
+set 10 2 11 10 2 11 oak_fence
+set 9 2 10 9 2 10 oak_leaves[persistent=true]
+set 11 2 10 11 2 10 snow[layers=8]
+set 10 3 10 10 3 10 anvil
+at 0
+set 2 2 1 2 2 1 hopper
+set 6 2 3 6 2 3 oak_slab
+set 9 2 2 9 2 2 chest
+set 3 2 6 3 2 6 oak_fence
+set 6 3 6 6 3 6 campfire
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 barrier
+set 6 2 11 6 2 11 snow[layers=8]
+set 9 2 10 9 2 10 hopper
+is 0 2 2 1 2 2 1 hopper[enabled=true,facing=down]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=tall,north=tall,south=none,up=true,waterlogged=false,west=tall]
+is 0 7 2 2 7 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 11 2 2 11 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 3 6 2 3 oak_slab[type=bottom,waterlogged=false]
+is 0 1 2 6 1 2 6 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]
+is 0 10 1 6 10 1 6 dirt
+is 0 6 2 7 6 2 7 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 9 2 2 9 barrier[waterlogged=false]
+is 0 10 2 9 10 2 9 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 9 2 10 9 2 10 hopper[enabled=true,facing=down]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 11 2 10 11 2 10 air
+is 0 2 2 11 2 2 11 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 6 2 11 6 2 11 snow[layers=8]
+is 5 5 1 2 5 1 2 water[level=8]
+is 5 6 1 5 6 1 5 water[level=8]
+is 5 1 1 10 1 1 10 water[level=8]
+scene walls_40 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=true]
+set 2 2 1 2 2 1 water
+set 2 2 3 2 2 3 pumpkin
+set 1 2 2 1 2 2 oak_fence
+set 3 2 2 3 2 2 brick_wall
+set 2 3 2 2 3 2 oak_trapdoor[half=bottom]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=low,east=low,up=false]
+set 6 2 1 6 2 1 glass_pane
+set 6 2 3 6 2 3 oak_slab[type=top]
+set 5 2 2 5 2 2 chest
+set 7 2 2 7 2 2 chest
+set 6 3 2 6 3 2 oak_trapdoor[half=bottom]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=low,west=low,east=none,up=true]
+set 10 2 1 10 2 1 water
+set 10 2 3 10 2 3 iron_bars
+set 9 2 2 9 2 2 oak_fence_gate[facing=north]
+set 11 2 2 11 2 2 oak_fence_gate[facing=north]
+set 10 3 2 10 3 2 glass_pane[north=true,south=true]
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=none,west=low,east=low,up=true]
+set 2 2 5 2 2 5 air
+set 2 2 7 2 2 7 oak_leaves[persistent=true]
+set 1 2 6 1 2 6 chest
+set 3 2 6 3 2 6 glass
+set 2 3 6 2 3 6 anvil
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=low,west=tall,east=none,up=false]
+set 6 2 5 6 2 5 stone
+set 6 2 7 6 2 7 iron_bars
+set 5 2 6 5 2 6 glass_pane
+set 7 2 6 7 2 6 glass_pane
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=low,west=low,east=tall,up=false]
+set 10 2 5 10 2 5 oak_fence_gate[facing=north]
+set 10 2 7 10 2 7 oak_fence
+set 9 2 6 9 2 6 oak_fence
+set 11 2 6 11 2 6 glass
+set 10 3 6 10 3 6 anvil
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=none,west=tall,east=tall,up=true]
+set 2 2 9 2 2 9 barrier
+set 2 2 11 2 2 11 stone
+set 1 2 10 1 2 10 dirt_path
+set 3 2 10 3 2 10 glass_pane
+set 2 3 10 2 3 10 hopper
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=tall,west=low,east=tall,up=false]
+set 6 2 9 6 2 9 iron_bars
+set 6 2 11 6 2 11 air
+set 5 2 10 5 2 10 chest
+set 7 2 10 7 2 10 barrier
+set 6 3 10 6 3 10 redstone_wire
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=tall,west=tall,east=tall,up=true]
+set 10 2 9 10 2 9 iron_bars
+set 10 2 11 10 2 11 pumpkin
+set 9 2 10 9 2 10 barrier
+set 11 2 10 11 2 10 oak_fence
+set 10 3 10 10 3 10 glass_pane
+at 0
+set 2 2 1 2 2 1 pumpkin
+set 6 2 3 6 2 3 brick_wall
+set 9 2 2 9 2 2 hopper
+set 3 2 6 3 2 6 stone
+set 6 3 6 6 3 6 campfire
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 dirt_path
+set 6 2 11 6 2 11 oak_slab[type=top]
+set 9 2 10 9 2 10 oak_slab[type=top]
+is 0 2 2 1 2 2 1 pumpkin
+is 0 6 2 1 6 2 1 glass_pane[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 3 2 2 3 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 9 2 2 9 2 2 hopper[enabled=true,facing=down]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=none,south=tall,up=true,waterlogged=false,west=none]
+is 0 11 2 2 11 2 2 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 6 2 3 6 2 3 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 3 10 2 3 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 3 2 6 3 2 6 stone
+is 0 5 2 6 5 2 6 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]
+is 0 7 2 6 7 2 6 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 10 1 6 10 1 6 glass
+is 0 6 2 7 6 2 7 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 9 2 2 9 dirt_path
+is 0 6 2 9 6 2 9 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 10 2 9 10 2 9 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 10 3 2 10 glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 10 6 3 10 air
+is 0 9 2 10 9 2 10 oak_slab[type=top,waterlogged=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 oak_slab[type=top,waterlogged=false]
+is 5 10 1 1 10 1 1 water[level=8]
+scene walls_42 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=tall,west=tall,east=low,up=true]
+set 2 2 1 2 2 1 oak_leaves[persistent=true]
+set 2 2 3 2 2 3 glass
+set 1 2 2 1 2 2 chest
+set 3 2 2 3 2 2 oak_slab
+set 2 3 2 2 3 2 cobblestone_wall[up=false,north=low,south=low]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=tall,west=low,east=low,up=false]
+set 6 2 1 6 2 1 oak_slab
+set 6 2 3 6 2 3 oak_fence_gate[facing=east]
+set 5 2 2 5 2 2 stone
+set 7 2 2 7 2 2 oak_leaves[persistent=true]
+set 6 3 2 6 3 2 air
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=tall,south=low,west=none,east=low,up=false]
+set 10 2 1 10 2 1 oak_fence_gate[facing=east]
+set 10 2 3 10 2 3 oak_leaves[persistent=true]
+set 9 2 2 9 2 2 barrier
+set 11 2 2 11 2 2 air
+set 10 3 2 10 3 2 air
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=tall,west=tall,east=low,up=true]
+set 2 2 5 2 2 5 oak_slab
+set 2 2 7 2 2 7 glass_pane
+set 1 2 6 1 2 6 air
+set 3 2 6 3 2 6 oak_slab[type=top]
+set 2 3 6 2 3 6 hopper
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=low,west=low,east=low,up=false]
+set 6 2 5 6 2 5 oak_fence_gate[facing=east]
+set 6 2 7 6 2 7 barrier
+set 5 2 6 5 2 6 cobblestone_wall
+set 7 2 6 7 2 6 brick_wall
+set 6 3 6 6 3 6 oak_slab
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=none,west=none,east=none,up=false]
+set 10 2 5 10 2 5 stone
+set 10 2 7 10 2 7 brick_wall
+set 9 2 6 9 2 6 barrier
+set 11 2 6 11 2 6 iron_bars
+set 10 3 6 10 3 6 glass_pane
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=low,west=low,east=none,up=false]
+set 2 2 9 2 2 9 snow[layers=8]
+set 2 2 11 2 2 11 oak_fence_gate[facing=east]
+set 1 2 10 1 2 10 air
+set 3 2 10 3 2 10 water
+set 2 3 10 2 3 10 air
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=false]
+set 6 2 9 6 2 9 stone
+set 6 2 11 6 2 11 pumpkin
+set 5 2 10 5 2 10 oak_fence
+set 7 2 10 7 2 10 iron_bars
+set 6 3 10 6 3 10 chest
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=none,west=tall,east=low,up=true]
+set 10 2 9 10 2 9 oak_slab
+set 10 2 11 10 2 11 brick_wall
+set 9 2 10 9 2 10 air
+set 11 2 10 11 2 10 glass
+set 10 3 10 10 3 10 glass_pane
+at 0
+set 2 2 1 2 2 1 oak_fence_gate[facing=north]
+set 6 2 3 6 2 3 pumpkin
+set 9 2 2 9 2 2 brick_wall
+set 3 2 6 3 2 6 snow[layers=8]
+set 6 3 6 6 3 6 oak_trapdoor[half=top]
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 barrier
+set 6 2 11 6 2 11 oak_fence_gate[facing=north]
+set 9 2 10 9 2 10 iron_bars
+is 0 2 2 1 2 2 1 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+is 0 10 2 1 10 2 1 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=none,south=tall,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=none,south=none,up=false,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=false,waterlogged=false,west=low]
+is 0 6 2 3 6 2 3 pumpkin
+is 0 6 2 5 6 2 5 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 air
+is 0 5 2 6 5 2 6 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=false,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 7 2 6 7 2 6 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 2 2 7 2 2 7 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 9 2 2 9 barrier[waterlogged=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 7 2 10 7 2 10 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 10 9 2 10 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 2 2 11 2 2 11 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 11 6 2 11 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+is 0 10 2 11 10 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 5 3 1 10 3 1 10 water[level=8]
+scene walls_44 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=none,west=none,east=low,up=true]
+set 2 2 1 2 2 1 chest
+set 2 2 3 2 2 3 air
+set 1 2 2 1 2 2 glass_pane
+set 3 2 2 3 2 2 brick_wall
+set 2 3 2 2 3 2 end_rod
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=low,south=low,west=none,east=low,up=false]
+set 6 2 1 6 2 1 hopper
+set 6 2 3 6 2 3 oak_stairs[facing=west]
+set 5 2 2 5 2 2 stone
+set 7 2 2 7 2 2 barrier
+set 6 3 2 6 3 2 cobblestone_wall[up=false,north=low,south=low]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=tall,south=tall,west=low,east=tall,up=true]
+set 10 2 1 10 2 1 oak_slab[type=top]
+set 10 2 3 10 2 3 glass
+set 9 2 2 9 2 2 snow[layers=8]
+set 11 2 2 11 2 2 chest
+set 10 3 2 10 3 2 oak_trapdoor[half=top]
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=none,west=low,east=low,up=true]
+set 2 2 5 2 2 5 cobblestone_wall
+set 2 2 7 2 2 7 oak_fence_gate[facing=east]
+set 1 2 6 1 2 6 barrier
+set 3 2 6 3 2 6 brick_wall
+set 2 3 6 2 3 6 oak_trapdoor[half=bottom]
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=low,west=none,east=tall,up=true]
+set 6 2 5 6 2 5 oak_fence_gate[facing=east]
+set 6 2 7 6 2 7 cobblestone_wall
+set 5 2 6 5 2 6 iron_bars
+set 7 2 6 7 2 6 chest
+set 6 3 6 6 3 6 oak_pressure_plate
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=low,west=low,east=low,up=true]
+set 10 2 5 10 2 5 air
+set 10 2 7 10 2 7 air
+set 9 2 6 9 2 6 oak_stairs[facing=west]
+set 11 2 6 11 2 6 hopper
+set 10 3 6 10 3 6 stone
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=none,west=tall,east=low,up=false]
+set 2 2 9 2 2 9 oak_fence
+set 2 2 11 2 2 11 oak_fence
+set 1 2 10 1 2 10 oak_fence_gate[facing=east]
+set 3 2 10 3 2 10 hopper
+set 2 3 10 2 3 10 oak_pressure_plate
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=tall,west=low,east=low,up=false]
+set 6 2 9 6 2 9 barrier
+set 6 2 11 6 2 11 hopper
+set 5 2 10 5 2 10 dirt_path
+set 7 2 10 7 2 10 iron_bars
+set 6 3 10 6 3 10 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=none,west=none,east=low,up=true]
+set 10 2 9 10 2 9 oak_fence_gate[facing=north]
+set 10 2 11 10 2 11 hopper
+set 9 2 10 9 2 10 iron_bars
+set 11 2 10 11 2 10 snow[layers=8]
+set 10 3 10 10 3 10 oak_trapdoor[half=top]
+at 0
+set 2 2 1 2 2 1 oak_slab
+set 6 2 3 6 2 3 barrier
+set 9 2 2 9 2 2 oak_stairs[facing=west]
+set 3 2 6 3 2 6 oak_stairs[facing=west]
+set 6 3 6 6 3 6 glass_pane
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 glass
+set 6 2 11 6 2 11 glass
+set 9 2 10 9 2 10 oak_stairs[facing=west]
+is 0 2 2 1 2 2 1 oak_slab[type=bottom,waterlogged=false]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=tall,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 2 9 2 2 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 barrier[waterlogged=false]
+is 0 2 2 5 2 2 5 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 5 6 2 5 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 3 2 6 3 2 6 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 5 2 6 5 2 6 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 7 2 2 7 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 7 6 2 7 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 9 2 2 9 glass
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=tall,north=low,south=low,up=false,waterlogged=false,west=tall]
+is 0 7 2 10 7 2 10 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 9 2 10 9 2 10 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 6 2 11 6 2 11 glass
+scene walls_46 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=none,west=none,east=low,up=true]
+set 2 2 1 2 2 1 dirt_path
+set 2 2 3 2 2 3 oak_slab
+set 1 2 2 1 2 2 dirt_path
+set 3 2 2 3 2 2 barrier
+set 2 3 2 2 3 2 chest
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=none,west=low,east=none,up=true]
+set 6 2 1 6 2 1 brick_wall
+set 6 2 3 6 2 3 brick_wall
+set 5 2 2 5 2 2 oak_fence_gate[facing=north]
+set 7 2 2 7 2 2 glass
+set 6 3 2 6 3 2 cobblestone_wall[up=false,north=low,south=low]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=none,west=none,east=none,up=true]
+set 10 2 1 10 2 1 air
+set 10 2 3 10 2 3 air
+set 9 2 2 9 2 2 snow[layers=8]
+set 11 2 2 11 2 2 oak_stairs[facing=west]
+set 10 3 2 10 3 2 torch
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=tall,south=low,west=low,east=low,up=false]
+set 2 2 5 2 2 5 air
+set 2 2 7 2 2 7 oak_slab
+set 1 2 6 1 2 6 oak_leaves[persistent=true]
+set 3 2 6 3 2 6 brick_wall
+set 2 3 6 2 3 6 hopper
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=none,south=none,west=none,east=none,up=true]
+set 6 2 5 6 2 5 water
+set 6 2 7 6 2 7 cobblestone_wall
+set 5 2 6 5 2 6 brick_wall
+set 7 2 6 7 2 6 oak_fence_gate[facing=north]
+set 6 3 6 6 3 6 oak_trapdoor[half=top]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=tall,west=low,east=none,up=false]
+set 10 2 5 10 2 5 dirt_path
+set 10 2 7 10 2 7 hopper
+set 9 2 6 9 2 6 pumpkin
+set 11 2 6 11 2 6 oak_fence
+set 10 3 6 10 3 6 oak_trapdoor[half=bottom]
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=low,south=low,west=tall,east=tall,up=false]
+set 2 2 9 2 2 9 pumpkin
+set 2 2 11 2 2 11 air
+set 1 2 10 1 2 10 glass
+set 3 2 10 3 2 10 oak_fence_gate[facing=east]
+set 2 3 10 2 3 10 air
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=low,west=none,east=none,up=true]
+set 6 2 9 6 2 9 stone
+set 6 2 11 6 2 11 water
+set 5 2 10 5 2 10 oak_fence_gate[facing=east]
+set 7 2 10 7 2 10 snow[layers=8]
+set 6 3 10 6 3 10 oak_slab
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=none,west=tall,east=low,up=false]
+set 10 2 9 10 2 9 air
+set 10 2 11 10 2 11 oak_leaves[persistent=true]
+set 9 2 10 9 2 10 chest
+set 11 2 10 11 2 10 iron_bars
+set 10 3 10 10 3 10 redstone_wire
+at 0
+set 2 2 1 2 2 1 snow[layers=8]
+set 6 2 3 6 2 3 iron_bars
+set 9 2 2 9 2 2 oak_fence_gate[facing=east]
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 6 3 6 6 3 6 oak_pressure_plate
+set 10 1 6 10 1 6 dirt
+set 2 2 9 2 2 9 oak_fence_gate[facing=north]
+set 6 2 11 6 2 11 air
+set 9 2 10 9 2 10 brick_wall
+is 0 2 2 1 2 2 1 air
+is 0 6 2 1 6 2 1 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 5 2 2 5 2 2 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=tall,south=tall,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 6 2 3 6 2 3 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+is 0 6 3 6 6 3 6 oak_pressure_plate[powered=false]
+is 0 10 1 6 10 1 6 dirt
+is 0 2 2 9 2 2 9 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 10 7 2 10 air
+is 0 9 2 10 9 2 10 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 10 3 10 10 3 10 air
+is 0 11 2 10 11 2 10 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 6 2 11 6 2 11 air
+scene walls_48 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=low,west=none,east=low,up=false]
+set 2 2 1 2 2 1 snow[layers=8]
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 stone
+set 3 2 2 3 2 2 brick_wall
+set 2 3 2 2 3 2 air
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=none,west=tall,east=none,up=false]
+set 6 2 1 6 2 1 dirt_path
+set 6 2 3 6 2 3 glass
+set 5 2 2 5 2 2 brick_wall
+set 7 2 2 7 2 2 glass
+set 6 3 2 6 3 2 stone
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=none,west=tall,east=low,up=true]
+set 10 2 1 10 2 1 oak_leaves[persistent=true]
+set 10 2 3 10 2 3 hopper
+set 9 2 2 9 2 2 brick_wall
+set 11 2 2 11 2 2 pumpkin
+set 10 3 2 10 3 2 oak_trapdoor[half=bottom]
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=tall,west=none,east=none,up=true]
+set 2 2 5 2 2 5 snow[layers=8]
+set 2 2 7 2 2 7 glass
+set 1 2 6 1 2 6 glass_pane
+set 3 2 6 3 2 6 brick_wall
+set 2 3 6 2 3 6 chest
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=none,west=none,east=tall,up=true]
+set 6 2 5 6 2 5 iron_bars
+set 6 2 7 6 2 7 oak_slab[type=top]
+set 5 2 6 5 2 6 oak_leaves[persistent=true]
+set 7 2 6 7 2 6 air
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=low,south=low,west=none,east=none,up=false]
+set 10 2 5 10 2 5 oak_stairs[facing=west]
+set 10 2 7 10 2 7 glass
+set 9 2 6 9 2 6 oak_stairs[facing=west]
+set 11 2 6 11 2 6 hopper
+set 10 3 6 10 3 6 redstone_wire
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=tall,west=none,east=none,up=false]
+set 2 2 9 2 2 9 snow[layers=8]
+set 2 2 11 2 2 11 chest
+set 1 2 10 1 2 10 oak_fence
+set 3 2 10 3 2 10 snow[layers=8]
+set 2 3 10 2 3 10 cobblestone_wall[up=false,east=tall,west=tall]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=tall,west=low,east=low,up=true]
+set 6 2 9 6 2 9 glass
+set 6 2 11 6 2 11 oak_stairs[facing=west]
+set 5 2 10 5 2 10 air
+set 7 2 10 7 2 10 oak_fence_gate[facing=north]
+set 6 3 10 6 3 10 stone
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=tall,west=low,east=none,up=false]
+set 10 2 9 10 2 9 chest
+set 10 2 11 10 2 11 chest
+set 9 2 10 9 2 10 water
+set 11 2 10 11 2 10 oak_slab
+set 10 3 10 10 3 10 cobblestone_wall[up=false,north=low,south=low]
+at 0
+set 2 2 1 2 2 1 brick_wall
+set 6 2 3 6 2 3 oak_leaves[persistent=true]
+set 9 2 2 9 2 2 glass_pane
+set 3 2 6 3 2 6 chest
+set 6 3 6 6 3 6 torch
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 oak_fence
+set 6 2 11 6 2 11 glass_pane
+set 9 2 10 9 2 10 barrier
+is 0 2 2 1 2 2 1 brick_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 3 2 2 3 2 2 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 5 2 2 5 2 2 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=tall]
+is 0 9 2 2 9 2 2 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+is 0 6 2 3 6 2 3 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 2 2 5 2 2 5 air
+is 0 6 2 5 6 2 5 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 1 2 6 1 2 6 glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 chest[facing=north,type=single,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 3 6 6 3 6 torch
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 3 2 10 3 2 10 air
+is 0 6 2 10 6 2 10 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 7 2 10 7 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 9 2 10 9 2 10 barrier[waterlogged=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=none,north=tall,south=tall,up=false,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 glass_pane[east=false,north=true,south=false,waterlogged=false,west=false]
+scene walls_50 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=none,west=low,east=none,up=true]
+set 2 2 1 2 2 1 iron_bars
+set 2 2 3 2 2 3 stone
+set 1 2 2 1 2 2 glass_pane
+set 3 2 2 3 2 2 snow[layers=8]
+set 2 3 2 2 3 2 anvil
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=low,south=tall,west=low,east=low,up=true]
+set 6 2 1 6 2 1 pumpkin
+set 6 2 3 6 2 3 cobblestone_wall
+set 5 2 2 5 2 2 oak_fence_gate[facing=east]
+set 7 2 2 7 2 2 oak_stairs[facing=west]
+set 6 3 2 6 3 2 oak_trapdoor[half=bottom]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=low,west=tall,east=low,up=false]
+set 10 2 1 10 2 1 barrier
+set 10 2 3 10 2 3 air
+set 9 2 2 9 2 2 brick_wall
+set 11 2 2 11 2 2 cobblestone_wall
+set 10 3 2 10 3 2 end_rod
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=low,south=tall,west=tall,east=none,up=true]
+set 2 2 5 2 2 5 stone
+set 2 2 7 2 2 7 oak_leaves[persistent=true]
+set 1 2 6 1 2 6 oak_slab
+set 3 2 6 3 2 6 stone
+set 2 3 6 2 3 6 end_rod
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=none,west=tall,east=none,up=false]
+set 6 2 5 6 2 5 water
+set 6 2 7 6 2 7 glass
+set 5 2 6 5 2 6 iron_bars
+set 7 2 6 7 2 6 air
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=none,west=tall,east=low,up=false]
+set 10 2 5 10 2 5 barrier
+set 10 2 7 10 2 7 glass
+set 9 2 6 9 2 6 stone
+set 11 2 6 11 2 6 hopper
+set 10 3 6 10 3 6 air
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=none,west=low,east=none,up=false]
+set 2 2 9 2 2 9 oak_fence
+set 2 2 11 2 2 11 stone
+set 1 2 10 1 2 10 hopper
+set 3 2 10 3 2 10 air
+set 2 3 10 2 3 10 oak_fence
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=low,south=tall,west=tall,east=low,up=true]
+set 6 2 9 6 2 9 iron_bars
+set 6 2 11 6 2 11 oak_slab
+set 5 2 10 5 2 10 snow[layers=8]
+set 7 2 10 7 2 10 barrier
+set 6 3 10 6 3 10 oak_trapdoor[half=top]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=low,south=tall,west=tall,east=low,up=false]
+set 10 2 9 10 2 9 oak_stairs[facing=west]
+set 10 2 11 10 2 11 oak_leaves[persistent=true]
+set 9 2 10 9 2 10 oak_slab[type=top]
+set 11 2 10 11 2 10 oak_leaves[persistent=true]
+set 10 3 10 10 3 10 campfire
+at 0
+set 2 2 1 2 2 1 dirt_path
+set 6 2 3 6 2 3 pumpkin
+set 9 2 2 9 2 2 oak_fence
+set 3 2 6 3 2 6 glass
+set 6 3 6 6 3 6 oak_trapdoor[half=top]
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 hopper
+set 6 2 11 6 2 11 oak_fence
+set 9 2 10 9 2 10 cobblestone_wall
+is 0 2 2 1 2 2 1 dirt_path
+is 0 6 2 2 6 2 2 cobblestone_wall[east=tall,north=tall,south=none,up=true,waterlogged=false,west=tall]
+is 0 9 2 2 9 2 2 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 11 2 2 11 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 3 6 2 3 pumpkin
+is 0 2 2 6 2 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 glass
+is 0 5 2 6 5 2 6 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 2 2 9 2 2 9 hopper[enabled=true,facing=down]
+is 0 6 2 9 6 2 9 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 5 2 10 5 2 10 air
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 10 9 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 6 2 11 6 2 11 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 5 6 1 5 6 1 5 water[level=8]
+scene walls_52 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=tall,west=tall,east=low,up=false]
+set 2 2 1 2 2 1 water
+set 2 2 3 2 2 3 oak_fence
+set 1 2 2 1 2 2 dirt_path
+set 3 2 2 3 2 2 snow[layers=8]
+set 2 3 2 2 3 2 air
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=tall,east=none,up=true]
+set 6 2 1 6 2 1 glass
+set 6 2 3 6 2 3 oak_stairs[facing=west]
+set 5 2 2 5 2 2 snow[layers=8]
+set 7 2 2 7 2 2 oak_fence_gate[facing=east]
+set 6 3 2 6 3 2 end_rod
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=low,west=low,east=low,up=false]
+set 10 2 1 10 2 1 iron_bars
+set 10 2 3 10 2 3 cobblestone_wall
+set 9 2 2 9 2 2 air
+set 11 2 2 11 2 2 barrier
+set 10 3 2 10 3 2 air
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=none,south=none,west=tall,east=none,up=true]
+set 2 2 5 2 2 5 oak_stairs[facing=west]
+set 2 2 7 2 2 7 brick_wall
+set 1 2 6 1 2 6 stone
+set 3 2 6 3 2 6 oak_leaves[persistent=true]
+set 2 3 6 2 3 6 oak_slab
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=low,west=tall,east=tall,up=true]
+set 6 2 5 6 2 5 cobblestone_wall
+set 6 2 7 6 2 7 oak_leaves[persistent=true]
+set 5 2 6 5 2 6 oak_fence_gate[facing=east]
+set 7 2 6 7 2 6 brick_wall
+set 6 3 6 6 3 6 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=tall,south=low,west=tall,east=tall,up=false]
+set 10 2 5 10 2 5 water
+set 10 2 7 10 2 7 oak_fence_gate[facing=north]
+set 9 2 6 9 2 6 oak_fence_gate[facing=east]
+set 11 2 6 11 2 6 iron_bars
+set 10 3 6 10 3 6 anvil
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=none,west=none,east=low,up=true]
+set 2 2 9 2 2 9 water
+set 2 2 11 2 2 11 iron_bars
+set 1 2 10 1 2 10 pumpkin
+set 3 2 10 3 2 10 oak_slab
+set 2 3 10 2 3 10 hopper
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=none,up=true]
+set 6 2 9 6 2 9 oak_slab
+set 6 2 11 6 2 11 oak_fence
+set 5 2 10 5 2 10 oak_leaves[persistent=true]
+set 7 2 10 7 2 10 barrier
+set 6 3 10 6 3 10 stone
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=low,west=none,east=low,up=false]
+set 10 2 9 10 2 9 barrier
+set 10 2 11 10 2 11 oak_leaves[persistent=true]
+set 9 2 10 9 2 10 cobblestone_wall
+set 11 2 10 11 2 10 chest
+set 10 3 10 10 3 10 oak_pressure_plate
+at 0
+set 2 2 1 2 2 1 oak_leaves[persistent=true]
+set 6 2 3 6 2 3 iron_bars
+set 9 2 2 9 2 2 oak_slab[type=top]
+set 3 2 6 3 2 6 oak_stairs[facing=west]
+set 6 3 6 6 3 6 glass
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 air
+set 6 2 11 6 2 11 stone
+set 9 2 10 9 2 10 brick_wall
+is 0 2 2 1 2 2 1 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 10 2 1 10 2 1 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 3 2 2 3 2 2 air
+is 0 5 2 2 5 2 2 air
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 9 2 2 9 2 2 oak_slab[type=top,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 10 2 3 10 2 3 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 5 6 2 5 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 3 2 6 3 2 6 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 6 3 6 6 3 6 glass
+is 0 7 2 6 7 2 6 brick_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 7 2 2 7 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 9 2 2 9 air
+is 0 2 2 10 2 2 10 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=none,north=tall,south=tall,up=false,waterlogged=false,west=none]
+is 0 9 2 10 9 2 10 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 2 2 11 2 2 11 iron_bars[east=false,north=true,south=false,waterlogged=false,west=false]
+is 0 6 2 11 6 2 11 stone
+scene walls_54 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=none,south=none,west=low,east=tall,up=false]
+set 2 2 1 2 2 1 iron_bars
+set 2 2 3 2 2 3 oak_fence_gate[facing=east]
+set 1 2 2 1 2 2 cobblestone_wall
+set 3 2 2 3 2 2 pumpkin
+set 2 3 2 2 3 2 oak_trapdoor[half=bottom]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=tall,south=low,west=tall,east=tall,up=false]
+set 6 2 1 6 2 1 snow[layers=8]
+set 6 2 3 6 2 3 snow[layers=8]
+set 5 2 2 5 2 2 snow[layers=8]
+set 7 2 2 7 2 2 snow[layers=8]
+set 6 3 2 6 3 2 cobblestone_wall[up=false,east=tall,west=tall]
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=none,south=low,west=tall,east=low,up=true]
+set 10 2 1 10 2 1 oak_leaves[persistent=true]
+set 10 2 3 10 2 3 air
+set 9 2 2 9 2 2 dirt_path
+set 11 2 2 11 2 2 oak_fence
+set 10 3 2 10 3 2 campfire
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=tall,south=low,west=low,east=tall,up=false]
+set 2 2 5 2 2 5 stone
+set 2 2 7 2 2 7 air
+set 1 2 6 1 2 6 brick_wall
+set 3 2 6 3 2 6 oak_fence_gate[facing=east]
+set 2 3 6 2 3 6 oak_slab
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=tall,west=tall,east=none,up=false]
+set 6 2 5 6 2 5 oak_leaves[persistent=true]
+set 6 2 7 6 2 7 snow[layers=8]
+set 5 2 6 5 2 6 oak_stairs[facing=west]
+set 7 2 6 7 2 6 oak_slab
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=tall,west=tall,east=none,up=true]
+set 10 2 5 10 2 5 oak_fence
+set 10 2 7 10 2 7 cobblestone_wall
+set 9 2 6 9 2 6 glass_pane
+set 11 2 6 11 2 6 barrier
+set 10 3 6 10 3 6 air
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=tall,west=none,east=none,up=true]
+set 2 2 9 2 2 9 air
+set 2 2 11 2 2 11 oak_fence_gate[facing=east]
+set 1 2 10 1 2 10 oak_fence_gate[facing=north]
+set 3 2 10 3 2 10 pumpkin
+set 2 3 10 2 3 10 torch
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=tall,west=tall,east=tall,up=true]
+set 6 2 9 6 2 9 oak_leaves[persistent=true]
+set 6 2 11 6 2 11 oak_leaves[persistent=true]
+set 5 2 10 5 2 10 oak_fence_gate[facing=north]
+set 7 2 10 7 2 10 hopper
+set 6 3 10 6 3 10 oak_pressure_plate
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=none,west=low,east=low,up=false]
+set 10 2 9 10 2 9 glass_pane
+set 10 2 11 10 2 11 oak_slab
+set 9 2 10 9 2 10 hopper
+set 11 2 10 11 2 10 oak_stairs[facing=west]
+set 10 3 10 10 3 10 redstone_wire
+at 0
+set 2 2 1 2 2 1 hopper
+set 6 2 3 6 2 3 oak_leaves[persistent=true]
+set 9 2 2 9 2 2 oak_slab
+set 3 2 6 3 2 6 iron_bars
+set 6 3 6 6 3 6 oak_slab[type=top]
+set 10 1 6 10 1 6 oak_slab[type=top]
+set 2 2 9 2 2 9 pumpkin
+set 6 2 11 6 2 11 snow[layers=8]
+set 9 2 10 9 2 10 iron_bars
+is 0 2 2 1 2 2 1 hopper[enabled=true,facing=down]
+is 0 6 2 1 6 2 1 air
+is 0 1 2 2 1 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=tall]
+is 0 5 2 2 5 2 2 air
+is 0 6 2 2 6 2 2 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 7 2 2 7 2 2 air
+is 0 9 2 2 9 2 2 oak_slab[type=bottom,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=tall,north=none,south=tall,up=true,waterlogged=false,west=none]
+is 0 2 2 3 2 2 3 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 3 6 2 3 oak_leaves[distance=7,persistent=true,waterlogged=false]
+is 0 1 2 6 1 2 6 brick_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 3 2 6 3 2 6 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 6 2 6 6 2 6 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 oak_slab[type=top,waterlogged=false]
+is 0 10 1 6 10 1 6 oak_slab[type=top,waterlogged=false]
+is 0 6 2 7 6 2 7 air
+is 0 2 2 9 2 2 9 pumpkin
+is 0 10 2 9 10 2 9 glass_pane[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 1 2 10 1 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 5 2 10 5 2 10 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 10 3 10 10 3 10 air
+is 0 2 2 11 2 2 11 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+is 0 6 2 11 6 2 11 air
+scene walls_56 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=low,west=low,east=low,up=false]
+set 2 2 1 2 2 1 oak_slab
+set 2 2 3 2 2 3 oak_leaves[persistent=true]
+set 1 2 2 1 2 2 glass
+set 3 2 2 3 2 2 oak_leaves[persistent=true]
+set 2 3 2 2 3 2 oak_trapdoor[half=top]
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=none,west=tall,east=tall,up=true]
+set 6 2 1 6 2 1 water
+set 6 2 3 6 2 3 glass_pane
+set 5 2 2 5 2 2 oak_fence_gate[facing=east]
+set 7 2 2 7 2 2 water
+set 6 3 2 6 3 2 chest
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=tall,south=none,west=none,east=low,up=false]
+set 10 2 1 10 2 1 snow[layers=8]
+set 10 2 3 10 2 3 stone
+set 9 2 2 9 2 2 oak_slab[type=top]
+set 11 2 2 11 2 2 glass
+set 10 3 2 10 3 2 oak_pressure_plate
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=tall,south=none,west=tall,east=low,up=true]
+set 2 2 5 2 2 5 water
+set 2 2 7 2 2 7 oak_slab
+set 1 2 6 1 2 6 hopper
+set 3 2 6 3 2 6 oak_slab[type=top]
+set 2 3 6 2 3 6 oak_slab[type=top]
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=low,south=low,west=none,east=none,up=false]
+set 6 2 5 6 2 5 air
+set 6 2 7 6 2 7 pumpkin
+set 5 2 6 5 2 6 pumpkin
+set 7 2 6 7 2 6 iron_bars
+set 6 3 6 6 3 6 cobblestone_wall[up=false,north=low,south=low]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=none,west=low,east=low,up=true]
+set 10 2 5 10 2 5 oak_leaves[persistent=true]
+set 10 2 7 10 2 7 barrier
+set 9 2 6 9 2 6 glass_pane
+set 11 2 6 11 2 6 oak_stairs[facing=west]
+set 10 3 6 10 3 6 end_rod
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=true]
+set 2 2 9 2 2 9 oak_fence
+set 2 2 11 2 2 11 oak_fence
+set 1 2 10 1 2 10 air
+set 3 2 10 3 2 10 snow[layers=8]
+set 2 3 10 2 3 10 cobblestone_wall[up=true]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=low,west=low,east=low,up=true]
+set 6 2 9 6 2 9 air
+set 6 2 11 6 2 11 stone
+set 5 2 10 5 2 10 chest
+set 7 2 10 7 2 10 glass
+set 6 3 10 6 3 10 glass_pane[north=true,south=true]
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=none,south=low,west=tall,east=tall,up=true]
+set 10 2 9 10 2 9 cobblestone_wall
+set 10 2 11 10 2 11 brick_wall
+set 9 2 10 9 2 10 glass_pane
+set 11 2 10 11 2 10 air
+set 10 3 10 10 3 10 cobblestone_wall[up=true]
+at 0
+set 2 2 1 2 2 1 cobblestone_wall
+set 6 2 3 6 2 3 cobblestone_wall
+set 9 2 2 9 2 2 chest
+set 3 2 6 3 2 6 stone
+set 6 3 6 6 3 6 end_rod
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 air
+set 6 2 11 6 2 11 oak_stairs[facing=west]
+set 9 2 10 9 2 10 hopper
+is 0 2 2 1 2 2 1 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 10 2 1 10 2 1 air
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=low,south=low,up=false,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=none,south=low,up=true,waterlogged=false,west=low]
+is 0 9 2 2 9 2 2 chest[facing=north,type=single,waterlogged=false]
+is 0 10 2 2 10 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 6 3 2 6 stone
+is 0 6 2 6 6 2 6 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 3 6 6 3 6 end_rod[facing=up]
+is 0 7 2 6 7 2 6 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 9 2 2 9 air
+is 0 10 2 9 10 2 9 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 3 2 10 3 2 10 air
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 hopper[enabled=true,facing=down]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=none]
+is 0 6 2 11 6 2 11 oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+is 0 10 2 11 10 2 11 brick_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 5 6 1 1 6 1 1 water[level=8]
+is 5 7 1 2 7 1 2 water[level=8]
+is 5 2 1 5 2 1 5 water[level=8]
+scene walls_58 6 real
+set 2 1 2 2 1 2 stone
+set 2 2 2 2 2 2 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=true]
+set 2 2 1 2 2 1 oak_slab
+set 2 2 3 2 2 3 oak_slab[type=top]
+set 1 2 2 1 2 2 air
+set 3 2 2 3 2 2 stone
+set 2 3 2 2 3 2 oak_pressure_plate
+set 6 1 2 6 1 2 stone
+set 6 2 2 6 2 2 cobblestone_wall[north=none,south=tall,west=none,east=tall,up=true]
+set 6 2 1 6 2 1 hopper
+set 6 2 3 6 2 3 pumpkin
+set 5 2 2 5 2 2 air
+set 7 2 2 7 2 2 stone
+set 6 3 2 6 3 2 air
+set 10 1 2 10 1 2 stone
+set 10 2 2 10 2 2 cobblestone_wall[north=low,south=none,west=none,east=low,up=true]
+set 10 2 1 10 2 1 air
+set 10 2 3 10 2 3 oak_stairs[facing=west]
+set 9 2 2 9 2 2 cobblestone_wall
+set 11 2 2 11 2 2 chest
+set 10 3 2 10 3 2 oak_slab
+set 2 1 6 2 1 6 stone
+set 2 2 6 2 2 6 cobblestone_wall[north=tall,south=low,west=low,east=none,up=true]
+set 2 2 5 2 2 5 oak_fence_gate[facing=north]
+set 2 2 7 2 2 7 cobblestone_wall
+set 1 2 6 1 2 6 oak_leaves[persistent=true]
+set 3 2 6 3 2 6 dirt_path
+set 2 3 6 2 3 6 oak_trapdoor[half=bottom]
+set 6 1 6 6 1 6 stone
+set 6 2 6 6 2 6 cobblestone_wall[north=tall,south=none,west=low,east=none,up=true]
+set 6 2 5 6 2 5 oak_slab[type=top]
+set 6 2 7 6 2 7 hopper
+set 5 2 6 5 2 6 hopper
+set 7 2 6 7 2 6 air
+set 6 3 6 6 3 6 glass_pane[north=true,south=true]
+set 10 1 6 10 1 6 stone
+set 10 2 6 10 2 6 cobblestone_wall[north=none,south=tall,west=low,east=none,up=false]
+set 10 2 5 10 2 5 brick_wall
+set 10 2 7 10 2 7 barrier
+set 9 2 6 9 2 6 oak_leaves[persistent=true]
+set 11 2 6 11 2 6 oak_slab[type=top]
+set 10 3 6 10 3 6 glass_pane
+set 2 1 10 2 1 10 stone
+set 2 2 10 2 2 10 cobblestone_wall[north=none,south=tall,west=none,east=low,up=false]
+set 2 2 9 2 2 9 oak_leaves[persistent=true]
+set 2 2 11 2 2 11 oak_leaves[persistent=true]
+set 1 2 10 1 2 10 iron_bars
+set 3 2 10 3 2 10 oak_fence
+set 2 3 10 2 3 10 oak_trapdoor[half=bottom]
+set 6 1 10 6 1 10 stone
+set 6 2 10 6 2 10 cobblestone_wall[north=none,south=low,west=tall,east=low,up=false]
+set 6 2 9 6 2 9 iron_bars
+set 6 2 11 6 2 11 oak_leaves[persistent=true]
+set 5 2 10 5 2 10 pumpkin
+set 7 2 10 7 2 10 stone
+set 6 3 10 6 3 10 glass_pane
+set 10 1 10 10 1 10 stone
+set 10 2 10 10 2 10 cobblestone_wall[north=tall,south=none,west=tall,east=tall,up=false]
+set 10 2 9 10 2 9 snow[layers=8]
+set 10 2 11 10 2 11 dirt_path
+set 9 2 10 9 2 10 glass_pane
+set 11 2 10 11 2 10 cobblestone_wall
+set 10 3 10 10 3 10 oak_trapdoor[half=bottom]
+at 0
+set 2 2 1 2 2 1 cobblestone_wall
+set 6 2 3 6 2 3 hopper
+set 9 2 2 9 2 2 air
+set 3 2 6 3 2 6 air
+set 6 3 6 6 3 6 air
+set 10 1 6 10 1 6 glass
+set 2 2 9 2 2 9 iron_bars
+set 6 2 11 6 2 11 stone
+set 9 2 10 9 2 10 oak_fence
+is 0 2 2 1 2 2 1 cobblestone_wall[east=none,north=none,south=low,up=true,waterlogged=false,west=none]
+is 0 2 2 2 2 2 2 cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 2 6 2 2 cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 9 2 2 9 2 2 air
+is 0 10 2 2 10 2 2 cobblestone_wall[east=tall,north=tall,south=none,up=true,waterlogged=false,west=none]
+is 0 6 2 3 6 2 3 hopper[enabled=true,facing=down]
+is 0 2 2 6 2 2 6 cobblestone_wall[east=none,north=tall,south=tall,up=true,waterlogged=false,west=tall]
+is 0 3 2 6 3 2 6 air
+is 0 6 2 6 6 2 6 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=low]
+is 0 6 3 6 6 3 6 air
+is 0 10 1 6 10 1 6 glass
+is 0 2 2 7 2 2 7 cobblestone_wall[east=none,north=low,south=none,up=true,waterlogged=false,west=none]
+is 0 2 2 9 2 2 9 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 6 2 9 6 2 9 iron_bars[east=false,north=false,south=true,waterlogged=false,west=false]
+is 0 10 2 9 10 2 9 air
+is 0 1 2 10 1 2 10 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+is 0 2 2 10 2 2 10 cobblestone_wall[east=tall,north=tall,south=tall,up=false,waterlogged=false,west=tall]
+is 0 6 2 10 6 2 10 cobblestone_wall[east=low,north=low,south=low,up=true,waterlogged=false,west=low]
+is 0 9 2 10 9 2 10 oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+is 0 10 2 10 10 2 10 cobblestone_wall[east=tall,north=none,south=none,up=true,waterlogged=false,west=none]
+is 0 11 2 10 11 2 10 cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+is 0 6 2 11 6 2 11 stone

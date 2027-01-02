@@ -770,6 +770,9 @@ func TestPluginsUseBlocksAndLoot(t *testing.T) {
 		if ok, _ := core.LootKnown("minecraft:nothing"); ok {
 			t.Error("a loot table that does not exist is known")
 		}
+		if v, err := core.ServerGet("lootValues:minecraft:nothing"); err != nil || nbt.Format(v) != "{}" {
+			t.Errorf("a loot table that does not exist needs %v, %v", v, err)
+		}
 		where := plugapi.Loc{X: float64(at.X), Y: 4, Z: float64(at.Z)}
 		if list, err := core.LootRoll("minecraft:blocks/stone", where, 5, none, id, 1); len(list) != 1 || err != nil {
 			t.Errorf("loot %v, %v", list, err)

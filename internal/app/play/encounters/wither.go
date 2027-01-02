@@ -121,6 +121,9 @@ func (s *Service) runWither(l *land, e *entity.Entity, m *witherMind) {
 	if ents.Stifled(l.space, e) {
 		ents.Hurt(e, ents.Damage("minecraft:in_wall"), 1)
 	}
+	if !s.Stays(e) { // only then do blocks have to know where it is
+		s.env.Blocks().Inside(l.Level, e)
+	}
 	if !s.lives(l, e) || x.Still {
 		return
 	}

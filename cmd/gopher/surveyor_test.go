@@ -46,6 +46,7 @@ func testSurveyor(t *testing.T, k *kit) {
 	alice.must("close the chest", alice.CloseWindow())
 
 	surveys("Commands", 10, -60, 8, "command block= 0  0 well 7", "another command=say hi 0", "command minecart= 0 fine 3", "no output= 0 say hi Ann")
+	surveys("Spawners", 12, -60, 8, "spawner=true false true true false true", "spawner gone=STONE null", "spawner minecart=true false true true")
 	r.command("data get block 10 -60 8 SuccessCount")
 	r.says("has the following block data: 7")
 	r.command("data get block 10 -60 8 LastOutput")

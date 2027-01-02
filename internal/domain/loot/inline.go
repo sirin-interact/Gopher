@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -148,27 +149,64 @@ var entityParameters = map[string]string{
 
 const noCommandTables = 779 // first protocol in which a table of the type command is as any other
 
-// tableValues are the values that places have, by the type of the loot tables for them. Other tables may ask for anything.
+// tableValues are the values that places have, by the type of the loot tables for them, with a mark for those that are always there.
+// Other tables may ask for anything.
 var tableValues = map[string]string{
-	"advancement_entity": "origin this_entity", "advancement_reward": "origin this_entity", "chest": "origin this_entity", "equipment": "origin this_entity",
-	"gift": "origin this_entity", "selector": "origin this_entity", "command": "origin this_entity", "barter": "this_entity", "empty": "",
-	"archaeology": "origin this_entity tool", "fishing": "origin this_entity tool", "shearing": "origin this_entity tool", "vault": "origin this_entity tool",
-	"advancement_location": "origin this_entity tool block_state block_entity", "block": "origin this_entity tool block_state block_entity explosion_radius",
-	"block_use": "origin this_entity block_state", "block_interact": "origin interacting_entity tool block_state block_entity",
-	"entity":          "origin this_entity attacking_entity direct_attacking_entity damage_source last_damage_player",
-	"entity_interact": "target_entity interacting_entity tool",
+	"advancement_entity": "!origin !this_entity", "advancement_reward": "!origin !this_entity", "chest": "!origin this_entity", "equipment": "!origin !this_entity",
+	"gift": "!origin !this_entity", "selector": "!origin !this_entity", "command": "!origin this_entity", "barter": "!this_entity", "empty": "",
+	"archaeology": "!origin !this_entity !tool", "fishing": "!origin this_entity !tool", "shearing": "!origin !this_entity !tool", "vault": "!origin this_entity tool",
+	"advancement_location": "!origin !this_entity !tool !block_state block_entity", "block": "!origin this_entity !tool !block_state block_entity explosion_radius",
+	"block_use": "!origin !this_entity !block_state", "block_interact": "!origin interacting_entity tool !block_state block_entity",
+	"entity":          "!origin !this_entity attacking_entity direct_attacking_entity !damage_source last_damage_player",
+	"entity_interact": "!target_entity interacting_entity !tool",
+}
+
+// rareTableValues are those of the types that no table of the game has. Only 26.4 is known to check them all.
+var rareTableValues = map[string]string{
+	"villager_trade": "!origin !this_entity !additional_cost_component_allowed", "hit_block": "!origin !this_entity !block_state !enchantment_level",
+	"enchanted_damage": "!origin !this_entity attacking_entity direct_attacking_entity !damage_source !enchantment_level", "enchanted_item": "!tool !enchantment_level",
+	"enchanted_entity": "!origin !this_entity !enchantment_level", "enchanted_location": "!origin !this_entity !enchantment_level !enchantment_active",
+	"command_compute_default": "!origin this_entity", "command_modifier": "!origin this_entity", "command_predicate": "!origin this_entity",
+	"command_compute_entity": "!origin this_entity !target_entity", "command_compute_position": "!origin this_entity !block_state block_entity",
+	"command_slot_source": "!origin this_entity !container", "container_process": "!origin !block_state !block_entity !container",
+}
+
+func (t *Tables) valuesOf(kind string) (values string, known bool) {
+	if values, known = tableValues[kind]; t.items.Data.Version.Protocol < noCommandTables {
+		return values, known
+	}
+	if kind == "command" {
+		return "", false
+	}
+	return cmp.Or(values, rareTableValues[kind]), known || rareTableValues[kind] != ""
+}
+
+// Values returns what a table may ask for, with an exclamation mark in front of what has to be there. known is false when it may ask
+// for anything.
+func (t *Tables) Values(name key.Key) (values []string, known bool) {
+	table, err := t.Table(name)
+	if err != nil {
+		return nil, false
+	}
+	all, known := t.valuesOf(table.kind)
+	return strings.Fields(all), known
+}
+
+func kindOf(table datafile.Node) string {
+	if of := table.Field("type"); of.Present() {
+		return bare(of.Name())
+	}
+	return ""
 }
 
 // check warns of a table that asks for what its kind does not have. It is used all the same.
 func (t *Tables) check(name key.Key, n datafile.Node) {
-	of := n.Field("type")
-	kind := bare(of.Name())
-	given, known := tableValues[kind]
-	if t.Warn == nil || !of.Present() || !known || kind == "command" && t.items.Data.Version.Protocol >= noCommandTables {
+	given, known := t.valuesOf(kindOf(n))
+	if t.Warn == nil || !known {
 		return
 	}
 	p := t.parser
-	p.given, p.lacks, p.picky = strings.Fields(given), new(error), true
+	p.given, p.lacks, p.picky = strings.Fields(strings.ReplaceAll(given, "!", "")), new(error), true
 	if p.table(n); *p.lacks != nil {
 		t.Warn(fmt.Errorf("loot table %s: %w", name, *p.lacks))
 	}

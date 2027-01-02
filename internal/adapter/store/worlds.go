@@ -137,8 +137,7 @@ func (l layout) former(name string) string {
 
 // AddWorld makes the folder of a new world, but its files are only drafts until FinishWorld or somebody who writes to the world.
 func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	at, err := l.placeFor(&w)
 	if err != nil {
 		return nil, err
@@ -298,8 +297,7 @@ func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore, lo
 }
 
 func (l *Level) PutWorld(d *world.Dimension, s port.WorldState) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	_, added := l.layout.added.of(d.Key)
 	if _, known := l.ids.id(d.Key); !l.open || !added && !(known && l.layout.paper) {
 		return ErrClosed
@@ -343,8 +341,7 @@ func (l *Level) putState(dim key.Key, s port.WorldState) error {
 }
 
 func (l *Level) DropWorld(d *world.Dimension) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if _, ok := l.ids.id(d.Key); !ok || d.Key == overworld {
 		return ErrClosed
 	}

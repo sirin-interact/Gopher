@@ -6,7 +6,6 @@ import gopher.gen.Unhanging;
 import gopher.live.Enums;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
-import gopher.value.damage.DamageSources;
 import gopher.value.item.Stacks;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction;
@@ -14,7 +13,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import org.bukkit.block.BlockFace;
 import org.bukkit.damage.DamageSource;
-import org.bukkit.damage.DamageType;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
@@ -81,7 +79,7 @@ final class OrnamentEvents {
             EventBridge.call(e, new HangingBreakEvent(hanging, UNHANGINGS[e.cause()]));
             return;
         }
-        DamageSource source = DamageSources.of(DamageType.GENERIC, by, by, null);
+        DamageSource source = Wire.harm(hanging, by);
         try {
             EventBridge.call(e, (HangingBreakByEntityEvent) HANGING_BREAK.invokeExact(
                     hanging, by, source, UNHANGINGS[e.cause()]));

@@ -27,7 +27,7 @@ func (x *Piglin) barters(s *Entities, m *Mob, difficulty uint8) bool {
 
 func piglinUses(s *Entities, c *click) (done, swings bool) {
 	x := c.m.Nature.(*Piglin)
-	if !s.isItem(c.st, piglinIngot) || x.does(c.m) == busyFleeing || !x.barters(s, c.m, s.env.Rules.Difficulty(s.Level(c.e))) || !s.takeOne(c) {
+	if !x.bartersFor(s, c.st) || x.does(c.m) == busyFleeing || !x.barters(s, c.m, s.env.Rules.Difficulty(s.Level(c.e))) || !s.takeOne(c) {
 		return false, false
 	}
 	piglinAdmiring(s, c.e, c.m, x, c.st.WithCount(1))
@@ -38,8 +38,8 @@ func piglinUses(s *Entities, c *click) (done, swings bool) {
 func piglinAdmiring(s *Entities, e *entity.Entity, m *Mob, x *Piglin, st item.Stack) {
 	x.admires = barterLooks
 	stays := m.Stays
-	s.equip(e, m, OffHand, st)                    // before anybody hears of anything, who may kill it
-	m.Stays = stays || !s.isItem(st, piglinIngot) // or all who barter would stay for ever
+	s.equip(e, m, OffHand, st)              // before anybody hears of anything, who may kill it
+	m.Stays = stays || !x.bartersFor(s, st) // or all who barter would stay for ever
 	if m.mind.target != 0 && !x.fresh && alive(e) && !m.Dead() {
 		x.chosen = 0
 		e.SetFlag(s.known.mobFlags, mobAngry, false)
@@ -63,12 +63,12 @@ func piglinAdmires(rank int8) goal {
 // piglinPutsAway ends the look at something. An ingot is paid for, anything else is kept.
 func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, st := m.Nature.(*Piglin), m.Gear[OffHand]
-	if x.admires > 0 || !s.piglinKeepsNot(st) {
+	if x.admires > 0 || !x.keepsNot(s, st) {
 		return
 	}
 	r := s.roomOf(e)
 	s.rearm(e, m, OffHand, item.Stack{})
-	if !s.isItem(st, piglinIngot) || m.Baby() {
+	if !x.bartersFor(s, st) || m.Baby() {
 		if x.stows(s, e, m, st, d.other) {
 			s.swingsOff(e)
 		}
@@ -119,7 +119,7 @@ func (x *Piglin) loses(s *Entities, e *entity.Entity, m *Mob, byPlayer bool) {
 	s.call(e, string(netherWaiting))
 	st := m.Gear[OffHand]
 	s.rearm(e, m, OffHand, item.Stack{})
-	if st.Count > 0 && !s.isItem(st, piglinIngot) {
+	if st.Count > 0 && !x.bartersFor(s, st) {
 		x.stows(s, e, m, st, 0)
 	}
 }

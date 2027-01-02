@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"math/rand/v2"
@@ -507,6 +508,7 @@ func blockBox(px, py, pz float64) geom.AABB {
 func TestWithinVisitsTheSame(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 8))
 	x := NewIndex("a")
+	x.Common = 3
 	random := func() geom.Vec3 {
 		return geom.Vec3{X: r.NormFloat64()*10 - 8, Y: r.Float64() * 4, Z: r.NormFloat64()*10 - 8}
 	}
@@ -522,6 +524,9 @@ func TestWithinVisitsTheSame(t *testing.T) {
 	add := func() {
 		p := random()
 		e := at(next, p.X, p.Y, p.Z, float32(r.IntN(30))/10)
+		if next%6 == 0 {
+			e.Type = x.Common
+		}
 		next++
 		x.Add(e)
 		list = append(list, e)
@@ -596,6 +601,9 @@ func TestWithinVisitsTheSame(t *testing.T) {
 			if got := visited(x.Within, box, most); !slices.Equal(got, want) {
 				t.Fatalf("step %d: Within visits %v in %v, InBox %v", step, got, box, want)
 			}
+			if got, want := visited(x.OthersWithin, box, most), visited(x.Others, box, most); !slices.Equal(got, want) {
+				t.Fatalf("step %d: OthersWithin visits %v in %v, Others %v", step, got, box, want)
+			}
 			if len(want) == most {
 				stopped++
 			}
@@ -628,6 +636,28 @@ func TestWithinVisitsTheSame(t *testing.T) {
 	})
 	if want := visited(x.InBox, whole, 1<<20); !slices.Equal(outer, want) || len(inner) == 0 {
 		t.Errorf("with a look around in between Within visits %d entities and %d around one, InBox %d", len(outer), len(inner), len(want))
+	}
+}
+
+// Where a search may reach more chunks than there are, it takes them in the order of the list and not from the north-west to the south-east.
+func TestWithinInTheOrderOfFewChunks(t *testing.T) {
+	x := NewIndex("a")
+	for i := range ID(3 * crowd) {
+		side := []float64{1, -1, 2}[i%3]
+		x.Add(at(i+1, side, 64, side, 0.25))
+	}
+	ids := func(search func(geom.AABB, func(*Entity) bool)) (out []ID) {
+		box := Grow(geom.AABB{Min: geom.Vec3{Y: 64}, Max: geom.Vec3{Y: 64}}, 3, 3, 3)
+		search(box, func(e *Entity) bool { out = append(out, e.ID); return true })
+		return out
+	}
+	for range 2 * patience {
+		if got, want := ids(x.Within), ids(x.InBox); !slices.Equal(got, want) || len(got) != x.Len() {
+			t.Fatalf("Within visits %v, InBox %v", got, want)
+		}
+		if got, want := ids(x.OthersWithin), ids(x.Others); !slices.Equal(got, want) || len(got) != x.Len() {
+			t.Fatalf("OthersWithin visits %v, Others %v", got, want)
+		}
 	}
 }
 
@@ -769,6 +799,52 @@ func TestAroundOfInAWideBox(t *testing.T) {
 		slices.Sort(want)
 		if slices.Sort(got); !slices.Equal(got, want) {
 			t.Fatalf("%v are found in %v, want %v", got, box, want)
+		}
+	}
+}
+
+// BenchmarkHeap has every thing of a heap look for others once, as items do that are equally old, and lets every eighth one go.
+func BenchmarkHeap(b *testing.B) {
+	type search = func(*Index, geom.AABB, func(*Entity) bool)
+	for _, where := range []struct {
+		name string
+		wide float64
+	}{{"over a chunk", 16}, {"on one block", 0.7}} {
+		for _, how := range []struct {
+			name string
+			search
+			stir bool // somebody moves before each search
+		}{{"others", (*Index).Others, false}, {"within", (*Index).OthersWithin, false}, {"others, moving", (*Index).Others, true}, {"within, moving", (*Index).OthersWithin, true}} {
+			for _, n := range []int{100, 5000} {
+				b.Run(fmt.Sprintf("%s/%s/%d", where.name, how.name, n), func(b *testing.B) {
+					for b.Loop() {
+						b.StopTimer()
+						r := rand.New(rand.NewPCG(1, 1))
+						x := NewIndex("a")
+						var all []*Entity
+						for i := range n {
+							all = append(all, at(ID(i+1), 8+(r.Float64()-0.5)*where.wide, 64, 8+(r.Float64()-0.5)*where.wide, 0.25))
+							x.Add(all[i])
+						}
+						b.StartTimer()
+						for i, e := range all {
+							if how.stir {
+								x.Moved(all[n-1])
+							}
+							left := 32 // one in ten is of the same kind
+							how.search(x, Grow(e.Body.Box(), 0.5, 0, 0.5), func(o *Entity) bool {
+								if o.ID%10 == e.ID%10 {
+									left--
+								}
+								return left > 0
+							})
+							if i%8 == 0 && i < n-1 {
+								x.Remove(e.ID, Discarded)
+							}
+						}
+					}
+				})
+			}
 		}
 	}
 }

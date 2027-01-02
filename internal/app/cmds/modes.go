@@ -3,12 +3,13 @@ package cmds
 import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Modes changes game modes.
 type Modes interface {
-	// SetMode reports false when p had the mode already or a plugin refused.
-	SetMode(p Player, mode uint8) bool
+	// SetMode reports false when p had the mode already or a plugin refused, which may say why.
+	SetMode(p Player, mode uint8) (changed bool, why text.Text)
 }
 
 // about names one target or counts several. It completes a message key with .single or .multiple.
@@ -58,7 +59,10 @@ func (c *Commands) gamemode(src *Source, line *command.Context) (int, error) {
 	name := command.Translate("gameMode." + command.GameModeName(mode))
 	changed := 0
 	for p := range playing(targets) {
-		if !c.env.Modes.SetMode(p, mode) {
+		if ok, why := c.env.Modes.SetMode(p, mode); !ok {
+			if why.Value != nil {
+				src.Send(why)
+			}
 			continue
 		}
 		changed++

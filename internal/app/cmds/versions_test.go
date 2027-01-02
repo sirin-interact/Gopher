@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -248,24 +249,31 @@ func TestFetchProfileOfMannequins(t *testing.T) {
 		}
 		doll, pig := g.spawn(g.data.ID("minecraft:entity_type", "minecraft:mannequin"), 0, 1, 2, 3), g.spawn(g.data.ID("minecraft:entity_type", "minecraft:pig"), 0, 1, 2, 3)
 		doll.Tags, pig.Tags = []string{"doll"}, []string{"pig"}
-		const links = "Resolved profile for entity Mannequin: [Copy Component] [Give Item] [Summon Mannequin]"
-		g.says(t, c, "fetchprofile entity @e[tag=doll,limit=1]", links)
+		const links = "Resolved profile for entity Mannequin: [Copy Component] [Give Item] [Summon Mannequin] [Copy [%s head]]"
+		g.says(t, c, "fetchprofile entity @e[tag=doll,limit=1]", fmt.Sprintf(links, "unknown player"))
 		doll.Extra = nbt.NewCompound().Put("profile", nbt.NewCompound().Put("name", "Alex"))
-		g.says(t, c, "fetchprofile entity @e[tag=doll,limit=1]", links)
+		g.says(t, c, "fetchprofile entity @e[tag=doll,limit=1]", fmt.Sprintf(links, "Alex"))
 		g.says(t, c, "fetchprofile entity @e[tag=pig,limit=1]", "Entity Pig has no profile")
 
 		profile, _ := c.mannequin(doll)
 		var does []string
-		for _, l := range c.linksOf(profile) {
-			tree, _ := l.Value.(*nbt.Compound)
+		parts, _ := linksOf(profile).Value.(*nbt.Compound).List("extra")
+		for _, l := range parts.Items {
+			tree, _ := l.(*nbt.Compound)
+			inner, _ := tree.List("with") // the brackets are not part of the link
+			if inner.Len() == 0 {
+				continue
+			}
+			tree, _ = inner.Items[0].(*nbt.Compound)
 			if click, ok := tree.Compound("click_event"); ok {
 				does = append(does, nbt.Format(click))
 			}
 		}
 		want := []string{
 			`{action:"copy_to_clipboard",value:'{name:"Alex"}'}`,
-			`{action:"run_command",command:'give @s minecraft:player_head[minecraft:profile={name:"Alex"}]'}`,
+			`{action:"run_command",command:'give @s minecraft:player_head[profile={name:"Alex"}]'}`,
 			`{action:"run_command",command:'summon minecraft:mannequin ~ ~ ~ {profile:{name:"Alex"}}'}`,
+			`{action:"copy_to_clipboard",value:'{player:{name:"Alex"}}'}`,
 		}
 		if !slices.Equal(does, want) {
 			t.Errorf("the links do %q", does)

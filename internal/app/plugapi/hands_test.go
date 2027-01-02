@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func TestHands(t *testing.T) {
@@ -122,6 +123,16 @@ func TestSmallEvents(t *testing.T) {
 		}
 		if x := seen[event.KindPlayerGameModeChange].(*event.PlayerGameModeChange); ModeCause(x.Cause) != ModeCausePlugin {
 			t.Errorf("event %+v", x)
+		}
+		r.host.On(event.KindPlayerGameModeChange, func(e event.Event) {
+			x, why := e.(*event.PlayerGameModeChange), text.Plain("not here")
+			x.Cancelled, x.Message = x.Mode == 1, &why
+		})
+		if r.entities.SetMode(p, 1) || p.ModeNote != text.Plain("not here") {
+			t.Errorf("a plugin that refuses says %v", p.ModeNote)
+		}
+		if !r.entities.SetMode(p, 2) || p.ModeNote.Value != nil {
+			t.Errorf("a plugin that allows says %v", p.ModeNote)
 		}
 	})
 }

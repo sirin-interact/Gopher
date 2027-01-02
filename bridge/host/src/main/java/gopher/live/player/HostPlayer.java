@@ -567,6 +567,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
+    public InetSocketAddress getHAProxyAddress() {
+        return Addresses.balancer(field(Addresses.BALANCER));
+    }
+
+    @Override
     public double getHealthScale() {
         return healthScale;
     }
@@ -619,12 +624,12 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public int getSendViewDistance() {
-        return getViewDistance();
+        return field("sendViewDistance") instanceof Number distance ? distance.intValue() : getViewDistance();
     }
 
     @Override
     public void setSendViewDistance(int distance) {
-        setViewDistance(distance);
+        field("sendViewDistance", distance);
     }
 
     @Override

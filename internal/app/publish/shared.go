@@ -154,6 +154,12 @@ func (p *Publisher) Acquainted(id entity.UUID, m out.Message) {
 	p.share(shared{frame: p.Frame(m), to: knowing, about: id})
 }
 
+// Listed sends a frame, which stays that of the caller, to everybody who has the list of players.
+func (p *Publisher) Listed(f *buf.Frame) {
+	f.Retain(1)
+	p.share(shared{frame: f, to: knowing})
+}
+
 // Chat sends a chat message to everybody. Clients refuse it from somebody they do not know, so those get the words. The sender is
 // empty when nobody knows it.
 func (p *Publisher) Chat(sender entity.UUID, m *out.PlayerChat, words out.Message) {

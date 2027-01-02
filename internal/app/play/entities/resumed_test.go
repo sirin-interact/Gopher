@@ -19,7 +19,7 @@ import (
 // passing are the fields that a being may lose when somebody writes its data, by the end of their path. Everything else has to be saved or to stay.
 var passing = []string{
 	// The rest of the data says it, or what others see.
-	".Tame.tamed", ".Tame.shown", "Fox.Trusted", "Fox.shown", "Pet.voice", "Pig.voice", "Goat.screams", "Rabbit.killer", "IronGolem.cracks", "DeadPiglin.older",
+	".Tame.tamed", ".Tame.shown", "Fox.Trusted", "Fox.shown", "Pet.voice", "Pig.voice", "Goat.screams", "Rabbit.killer", "IronGolem.cracks", "DeadPiglin.older", "Piglin.goods", "Piglin.charms",
 	"SulfurCube.size", "SulfurCube.young", "SulfurCube.fixed", "SulfurCube.block", "SulfurCube.trait", "Mob.wild", "Mob.shaded", "Mob.InPeace",
 	// It is the same for all of a kind, or nobody saves it in such a state.
 	"Steed.ever", "Steed.Tame.Sits", "Turning.soaks", "Turning.Wet", "Turning.Sinks", "Vindicator.tame", "Sniffer.found",
@@ -215,7 +215,7 @@ func TestMobsGoOnWithNewData(t *testing.T) {
 
 // TestThingsGoOnWithNewData is the same for what is no being. Whoever finds a field here adds it to save, if files have it, and to resumes.
 func TestThingsGoOnWithNewData(t *testing.T) {
-	arrows := []string{"Damage", "Crit", "Pickup", "Pierce", "life", "shake", "stuck", "in", "held"}
+	arrows := []string{"Damage", "Crit", "Pickup", "Pierce", "Thud", "life", "shake", "stuck", "in", "held"}
 	bullets, balls := []string{"turns", "wish", "side", "sided"}, []string{"Power", "Kindle", "Push"}
 	but := func(lists ...[]string) []string { return slices.Concat(append(lists, []string{"rocket"})...) }
 	logic := func(e *entity.Entity) any { return e.Logic }

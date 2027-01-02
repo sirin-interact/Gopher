@@ -252,10 +252,11 @@ func (r *region) place(rec *record) (uint32, error) {
 	return uint32(at)<<8 | uint32(n), nil
 }
 
+// publish writes the table. Readers go on with the old one until then, whose sectors are still as they were, so a slow disk does not hold them up. The caller keeps other writers away.
 func (r *region) publish(records []record, places []uint32) (old []uint32, err error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
 	next, times := r.places, r.times
+	r.mu.RUnlock()
 	now := uint32(time.Now().Unix())
 	first, last := perRegion, 0
 	for i, rec := range records {
@@ -266,11 +267,15 @@ func (r *region) publish(records []record, places []uint32) (old []uint32, err e
 	if err := r.writeTable(0, next[first:last+1], first); err != nil {
 		return nil, err
 	}
+	r.mu.Lock()
 	r.places = next
+	r.mu.Unlock()
 	if err := r.writeTable(sector, times[first:last+1], first); err != nil {
 		return nil, err
 	}
+	r.mu.Lock()
 	r.times = times
+	r.mu.Unlock()
 	return old, nil
 }
 

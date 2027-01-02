@@ -1,0 +1,393 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+scene shaft_soul_last 200
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_first 400
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 1 7 7 1 7 soul_sand
+at 0
+set 7 2 7 7 2 7 water
+at 30
+set 7 3 7 7 3 7 water
+at 60
+set 7 4 7 7 4 7 water
+at 90
+set 7 5 7 7 5 7 water
+at 120
+set 7 6 7 7 6 7 water
+at 150
+set 7 7 7 7 7 7 water
+at 180
+set 7 8 7 7 8 7 water
+at 210
+set 7 9 7 7 9 7 water
+at 240
+set 7 10 7 7 10 7 water
+at 270
+set 7 11 7 7 11 7 water
+is 0 7 2 7 7 2 7 water[level=0]
+is 20 7 2 7 7 2 7 bubble_column[drag=false]
+is 31 7 3 7 7 3 7 water[level=0]
+is 35 7 3 7 7 3 7 bubble_column[drag=false]
+is 61 7 4 7 7 4 7 water[level=0]
+is 65 7 4 7 7 4 7 bubble_column[drag=false]
+is 91 7 5 7 7 5 7 water[level=0]
+is 95 7 5 7 7 5 7 bubble_column[drag=false]
+is 121 7 6 7 7 6 7 water[level=0]
+is 125 7 6 7 7 6 7 bubble_column[drag=false]
+is 151 7 7 7 7 7 7 water[level=0]
+is 155 7 7 7 7 7 7 bubble_column[drag=false]
+is 181 7 8 7 7 8 7 water[level=0]
+is 185 7 8 7 7 8 7 bubble_column[drag=false]
+is 211 7 9 7 7 9 7 water[level=0]
+is 215 7 9 7 7 9 7 bubble_column[drag=false]
+is 241 7 10 7 7 10 7 water[level=0]
+is 245 7 10 7 7 10 7 bubble_column[drag=false]
+is 271 7 11 7 7 11 7 water[level=0]
+is 275 7 11 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_down 400
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 1 7 7 1 7 soul_sand
+at 0
+set 7 11 7 7 11 7 water
+at 30
+set 7 10 7 7 10 7 water
+at 60
+set 7 9 7 7 9 7 water
+at 90
+set 7 8 7 7 8 7 water
+at 120
+set 7 7 7 7 7 7 water
+at 150
+set 7 6 7 7 6 7 water
+at 180
+set 7 5 7 7 5 7 water
+at 210
+set 7 4 7 7 4 7 water
+at 240
+set 7 3 7 7 3 7 water
+at 270
+set 7 2 7 7 2 7 water
+is 0 7 11 7 7 11 7 water[level=0]
+is 5 7 10 7 7 10 7 water[level=8]
+is 10 7 9 7 7 9 7 water[level=8]
+is 15 7 8 7 7 8 7 water[level=8]
+is 20 7 7 7 7 7 7 water[level=8]
+is 25 7 6 7 7 6 7 water[level=8]
+is 30 7 5 7 7 5 7 water[level=8]
+is 31 7 10 7 7 10 7 water[level=0]
+is 35 7 4 7 7 4 7 water[level=8]
+is 40 7 3 7 7 3 7 water[level=8]
+is 45 7 2 7 7 2 7 water[level=8]
+is 61 7 9 7 7 9 7 water[level=0]
+is 91 7 8 7 7 8 7 water[level=0]
+is 121 7 7 7 7 7 7 water[level=0]
+is 151 7 6 7 7 6 7 water[level=0]
+is 181 7 5 7 7 5 7 water[level=0]
+is 211 7 4 7 7 4 7 water[level=0]
+is 241 7 3 7 7 3 7 water[level=0]
+is 271 7 2 7 7 2 7 water[level=0]
+is 290 7 2 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_block_2 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 60
+set 7 2 7 7 2 7 stone
+at 120
+set 7 2 7 7 2 7 air
+at 160
+set 7 2 7 7 2 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 11 7 bubble_column[drag=false]
+is 61 7 2 7 7 2 7 stone
+is 65 7 3 7 7 11 7 water[level=0]
+is 121 7 2 7 7 2 7 air
+is 125 7 2 7 7 2 7 water[level=8]
+is 161 7 2 7 7 2 7 water[level=0]
+is 180 7 2 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_block_6 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 60
+set 7 6 7 7 6 7 stone
+at 120
+set 7 6 7 7 6 7 air
+at 160
+set 7 6 7 7 6 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 11 7 bubble_column[drag=false]
+is 61 7 6 7 7 6 7 stone
+is 65 7 7 7 7 11 7 water[level=0]
+is 121 7 6 7 7 6 7 air
+is 125 7 6 7 7 6 7 water[level=8]
+is 161 7 6 7 7 6 7 water[level=0]
+is 165 7 6 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_block_11 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 60
+set 7 11 7 7 11 7 stone
+at 120
+set 7 11 7 7 11 7 air
+at 160
+set 7 11 7 7 11 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 11 7 bubble_column[drag=false]
+is 61 7 11 7 7 11 7 stone
+is 121 7 11 7 7 11 7 air
+is 161 7 11 7 7 11 7 water[level=0]
+is 165 7 11 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_kelp_2 200
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 1 7 7 1 7 dirt
+set 7 2 7 7 10 7 kelp_plant
+set 7 11 7 7 11 7 kelp
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 40
+set 7 2 7 7 2 7 water
+is 0 7 1 7 7 1 7 soul_sand
+is 41 7 2 7 7 3 7 water[level=0]
+is 42 7 4 7 7 4 7 water[level=0]
+is 43 7 5 7 7 5 7 water[level=0]
+is 44 7 6 7 7 6 7 water[level=0]
+is 45 7 7 7 7 7 7 water[level=0]
+is 46 7 8 7 7 8 7 water[level=0]
+is 47 7 9 7 7 9 7 water[level=0]
+is 48 7 10 7 7 10 7 water[level=0]
+is 49 7 11 7 7 11 7 water[level=0]
+is 60 7 2 7 7 11 7 bubble_column[drag=false]
+scene shaft_soul_gate 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+set 7 6 7 7 6 7 oak_trapdoor[waterlogged=true,open=true]
+at 0
+set 7 1 7 7 1 7 soul_sand
+at 60
+set 7 6 7 7 6 7 water
+at 120
+set 7 1 7 7 1 7 stone
+is 0 7 1 7 7 1 7 soul_sand
+is 20 7 2 7 7 5 7 bubble_column[drag=false]
+is 61 7 6 7 7 6 7 water[level=0]
+is 65 7 6 7 7 11 7 bubble_column[drag=false]
+is 121 7 1 7 7 1 7 stone
+is 125 7 2 7 7 11 7 water[level=0]
+scene shaft_magma_last 200
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 11 7 bubble_column[drag=true]
+scene shaft_magma_first 400
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 1 7 7 1 7 magma_block
+at 0
+set 7 2 7 7 2 7 water
+at 30
+set 7 3 7 7 3 7 water
+at 60
+set 7 4 7 7 4 7 water
+at 90
+set 7 5 7 7 5 7 water
+at 120
+set 7 6 7 7 6 7 water
+at 150
+set 7 7 7 7 7 7 water
+at 180
+set 7 8 7 7 8 7 water
+at 210
+set 7 9 7 7 9 7 water
+at 240
+set 7 10 7 7 10 7 water
+at 270
+set 7 11 7 7 11 7 water
+is 0 7 2 7 7 2 7 water[level=0]
+is 20 7 2 7 7 2 7 bubble_column[drag=true]
+is 31 7 3 7 7 3 7 water[level=0]
+is 35 7 3 7 7 3 7 bubble_column[drag=true]
+is 61 7 4 7 7 4 7 water[level=0]
+is 65 7 4 7 7 4 7 bubble_column[drag=true]
+is 91 7 5 7 7 5 7 water[level=0]
+is 95 7 5 7 7 5 7 bubble_column[drag=true]
+is 121 7 6 7 7 6 7 water[level=0]
+is 125 7 6 7 7 6 7 bubble_column[drag=true]
+is 151 7 7 7 7 7 7 water[level=0]
+is 155 7 7 7 7 7 7 bubble_column[drag=true]
+is 181 7 8 7 7 8 7 water[level=0]
+is 185 7 8 7 7 8 7 bubble_column[drag=true]
+is 211 7 9 7 7 9 7 water[level=0]
+is 215 7 9 7 7 9 7 bubble_column[drag=true]
+is 241 7 10 7 7 10 7 water[level=0]
+is 245 7 10 7 7 10 7 bubble_column[drag=true]
+is 271 7 11 7 7 11 7 water[level=0]
+is 275 7 11 7 7 11 7 bubble_column[drag=true]
+scene shaft_magma_down 400
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 1 7 7 1 7 magma_block
+at 0
+set 7 11 7 7 11 7 water
+at 30
+set 7 10 7 7 10 7 water
+at 60
+set 7 9 7 7 9 7 water
+at 90
+set 7 8 7 7 8 7 water
+at 120
+set 7 7 7 7 7 7 water
+at 150
+set 7 6 7 7 6 7 water
+at 180
+set 7 5 7 7 5 7 water
+at 210
+set 7 4 7 7 4 7 water
+at 240
+set 7 3 7 7 3 7 water
+at 270
+set 7 2 7 7 2 7 water
+is 0 7 11 7 7 11 7 water[level=0]
+is 5 7 10 7 7 10 7 water[level=8]
+is 10 7 9 7 7 9 7 water[level=8]
+is 15 7 8 7 7 8 7 water[level=8]
+is 20 7 7 7 7 7 7 water[level=8]
+is 25 7 6 7 7 6 7 water[level=8]
+is 30 7 5 7 7 5 7 water[level=8]
+is 31 7 10 7 7 10 7 water[level=0]
+is 35 7 4 7 7 4 7 water[level=8]
+is 40 7 3 7 7 3 7 water[level=8]
+is 45 7 2 7 7 2 7 water[level=8]
+is 61 7 9 7 7 9 7 water[level=0]
+is 91 7 8 7 7 8 7 water[level=0]
+is 121 7 7 7 7 7 7 water[level=0]
+is 151 7 6 7 7 6 7 water[level=0]
+is 181 7 5 7 7 5 7 water[level=0]
+is 211 7 4 7 7 4 7 water[level=0]
+is 241 7 3 7 7 3 7 water[level=0]
+is 271 7 2 7 7 2 7 water[level=0]
+is 290 7 2 7 7 11 7 bubble_column[drag=true]
+scene shaft_magma_block_2 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 60
+set 7 2 7 7 2 7 stone
+at 120
+set 7 2 7 7 2 7 air
+at 160
+set 7 2 7 7 2 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 11 7 bubble_column[drag=true]
+is 61 7 2 7 7 2 7 stone
+is 65 7 3 7 7 11 7 water[level=0]
+is 121 7 2 7 7 2 7 air
+is 125 7 2 7 7 2 7 water[level=8]
+is 161 7 2 7 7 2 7 water[level=0]
+is 180 7 2 7 7 11 7 bubble_column[drag=true]
+scene shaft_magma_block_6 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 60
+set 7 6 7 7 6 7 stone
+at 120
+set 7 6 7 7 6 7 air
+at 160
+set 7 6 7 7 6 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 11 7 bubble_column[drag=true]
+is 61 7 6 7 7 6 7 stone
+is 65 7 7 7 7 11 7 water[level=0]
+is 121 7 6 7 7 6 7 air
+is 125 7 6 7 7 6 7 water[level=8]
+is 161 7 6 7 7 6 7 water[level=0]
+is 165 7 6 7 7 11 7 bubble_column[drag=true]
+scene shaft_magma_block_11 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+at 0
+set 7 1 7 7 1 7 magma_block
+at 60
+set 7 11 7 7 11 7 stone
+at 120
+set 7 11 7 7 11 7 air
+at 160
+set 7 11 7 7 11 7 water
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 11 7 bubble_column[drag=true]
+is 61 7 11 7 7 11 7 stone
+is 121 7 11 7 7 11 7 air
+is 161 7 11 7 7 11 7 water[level=0]
+is 165 7 11 7 7 11 7 bubble_column[drag=true]
+scene shaft_magma_kelp_2 200
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 1 7 7 1 7 dirt
+set 7 2 7 7 10 7 kelp_plant
+set 7 11 7 7 11 7 kelp
+at 0
+set 7 1 7 7 1 7 dirt
+at 40
+set 7 2 7 7 2 7 water
+is 41 7 2 7 7 3 7 water[level=0]
+is 42 7 4 7 7 4 7 water[level=0]
+is 43 7 5 7 7 5 7 water[level=0]
+is 44 7 6 7 7 6 7 water[level=0]
+is 45 7 7 7 7 7 7 water[level=0]
+is 46 7 8 7 7 8 7 water[level=0]
+is 47 7 9 7 7 9 7 water[level=0]
+is 48 7 10 7 7 10 7 water[level=0]
+is 49 7 11 7 7 11 7 water[level=0]
+scene shaft_magma_gate 300
+set 6 1 6 8 12 8 glass
+set 7 1 7 7 12 7 air
+set 7 2 7 7 11 7 water
+set 7 1 7 7 1 7 stone
+set 7 6 7 7 6 7 oak_trapdoor[waterlogged=true,open=true]
+at 0
+set 7 1 7 7 1 7 magma_block
+at 60
+set 7 6 7 7 6 7 water
+at 120
+set 7 1 7 7 1 7 stone
+is 0 7 1 7 7 1 7 magma_block
+is 20 7 2 7 7 5 7 bubble_column[drag=true]
+is 61 7 6 7 7 6 7 water[level=0]
+is 65 7 6 7 7 11 7 bubble_column[drag=true]
+is 121 7 1 7 7 1 7 stone
+is 125 7 2 7 7 11 7 water[level=0]
