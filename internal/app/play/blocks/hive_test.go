@@ -305,6 +305,35 @@ func TestDispensersRobHives(t *testing.T) {
 	})
 }
 
+// TestBeesInCommands has the bees that commands put into a hive, without those that cannot come out again.
+func TestBeesInCommands(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		in := func(id string) *nbt.Compound {
+			return nbt.NewCompound().Put("entity_data", nbt.NewCompound().Put("id", id)).Put("ticks_in_hive", int32(0)).Put("min_ticks_in_hive", int32(600))
+		}
+		late, rider := in("bee"), in("minecraft:bee")
+		late.Delete("ticks_in_hive")
+		mount, _ := rider.Compound("entity_data")
+		mount.Put("Passengers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "bee")))
+		nobody := nbt.NewCompound().Put("ticks_in_hive", int32(0)).Put("min_ticks_in_hive", int32(600))
+		bees := nbt.NewList(nbt.CompoundKind, in("bee"), in("x:bee"), in("Bee"), late, nobody, nobody.Clone().Put("entity_data", nbt.NewCompound()), rider, in("cow"))
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("bees", bees))
+		var names []string
+		for _, x := range beesIn(s.l.entity(at)) {
+			bee, _ := x.(*nbt.Compound).Compound("entity_data")
+			name, _ := bee.String("id")
+			names = append(names, name)
+			if riders, ok := bee.List("Passengers"); ok {
+				name, _ = riders.Items[0].(*nbt.Compound).String("id")
+				names = append(names, name)
+			}
+		}
+		if want := []string{"minecraft:bee", "minecraft:bee", "bee", "minecraft:cow"}; !slices.Equal(names, want) {
+			t.Errorf("inside are %v, want %v", names, want)
+		}
+	})
+}
+
 func TestWhatHivesKeep(t *testing.T) {
 	eachHive(t, func(t *testing.T, s *scene, at pos) {
 		flower, others := []int32{1, 2, 3}, []int32{4, 5, 6}
