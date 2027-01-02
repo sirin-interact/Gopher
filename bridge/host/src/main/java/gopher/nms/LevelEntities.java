@@ -60,7 +60,7 @@ public final class LevelEntities {
             return null;
         }
         Object chunk = Official.allocate(Official.named(CHUNK));
-        Official.set(chunk, HERE, world.getChunkAt(x, z).getEntities());
+        Official.set(chunk, HERE, world.getChunkAt(x, z, false).getEntities());
         return chunk;
     }
 
@@ -74,7 +74,7 @@ public final class LevelEntities {
 
     public static Entity[] inChunk(Object level, int x, int z) {
         World world = LevelAccess.world(level);
-        return world.isChunkLoaded(x, z) ? world.getChunkAt(x, z).getEntities() : new Entity[0];
+        return world.isChunkLoaded(x, z) ? world.getChunkAt(x, z, false).getEntities() : new Entity[0];
     }
 
     private static List<Object> officials(Iterable<Entity> entities) {

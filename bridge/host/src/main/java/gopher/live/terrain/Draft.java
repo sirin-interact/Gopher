@@ -19,6 +19,7 @@ final class Draft {
     static final int WIDTH = 16;
     private static final int VOLUME = 4096;
     private static final int BIOME_CELLS = 64;
+    private static final int BIOMES_OF_BLOCKS = 5116; // by the number of the data
 
     private final int sections;
     /** By section, with one entry where all of it is the same. */
@@ -150,6 +151,24 @@ final class Draft {
             biomes[y >> 4] = section = full(section[0], BIOME_CELLS);
         }
         section[cell(x, y, z, section.length)] = (char) biome;
+    }
+
+    /** Newer versions have a biome for each block. */
+    static boolean isFine() {
+        return Values.current().dataVersion() >= BIOMES_OF_BLOCKS;
+    }
+
+    /** The biome of a block alone, or of the cell around it in the other versions. */
+    void biomeAt(int x, int y, int z, int biome) {
+        char[] section = biomes[y >> 4];
+        if (isFine() && section.length < VOLUME && biome(x, y, z) != biome) {
+            char[] fine = new char[VOLUME];
+            for (int i = 0; i < VOLUME; i++) {
+                fine[i] = section[cell(i & 15, i >> 8, i >> 4 & 15, section.length)];
+            }
+            biomes[y >> 4] = fine;
+        }
+        biome(x, y, z, biome);
     }
 
     /** Fills 4 by 4 by 4 blocks, the least that all versions tell apart. */

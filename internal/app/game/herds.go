@@ -56,6 +56,7 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 		if !h.unique(l, e) || h.game.entities.Enter(e, l) != nil {
 			continue
 		}
+		h.game.entities.Settled(e)
 		h.game.blocks.Track(l, e)
 		list = append(list, e)
 	}

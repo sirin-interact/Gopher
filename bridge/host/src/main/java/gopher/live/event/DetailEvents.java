@@ -158,7 +158,7 @@ final class DetailEvents {
 
     private static void seen(Events.PlayerChunk e) {
         HostPlayer player = Wire.player(e.p());
-        Chunk chunk = Wire.world(e.w()).getChunkAt(e.x(), e.z());
+        Chunk chunk = Wire.world(e.w()).getChunkAt(e.x(), e.z(), false);
         EventBridge.call(e, e.on() ? new PlayerChunkLoadEvent(chunk, player) : new PlayerChunkUnloadEvent(chunk, player));
     }
 

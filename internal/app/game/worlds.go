@@ -55,10 +55,8 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator),
-		Structures: place.structures, BonusChest: place.bonusChest, Begun: r.begun(place), Natural: !place.byPlugin}
-	if a.Natural || place.named {
-		a.BiomeProvider = place.settings.BiomeProvider
-	}
+		Structures: place.structures, BonusChest: place.bonusChest, Begun: r.begun(place), Natural: !place.byPlugin,
+		BiomeProvider: place.settings.BiomeProvider}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}

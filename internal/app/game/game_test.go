@@ -889,6 +889,35 @@ func TestCopiedEntitiesGetTheirOwnUUID(t *testing.T) {
 	}
 }
 
+// TestLandSaysWhereItsBeingsComeFrom: on Paper all have an origin, and animals that nobody keeps have appeared by themselves.
+func TestLandSaysWhereItsBeingsComeFrom(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	r.do(func() {
+		h, l, p := &herds{game: r.Game}, r.main().level, geom.ChunkPos{}
+		for _, x := range []struct {
+			being *nbt.Compound
+			why   string
+		}{
+			{nbt.NewCompound().Put("id", "minecraft:cow"), "NATURAL"},
+			{nbt.NewCompound().Put("id", "minecraft:cow").PutBool("PersistenceRequired", true), ""},
+			{nbt.NewCompound().Put("id", "minecraft:cow").Put("Paper.SpawnReason", "BREEDING"), "BREEDING"},
+			{nbt.NewCompound().Put("id", "minecraft:zombie"), ""},
+			{nbt.NewCompound().Put("id", "minecraft:chest_minecart"), ""},
+		} {
+			h.Load(l, p, []*nbt.Compound{x.being.Put("Pos", nbt.NewList(nbt.Double, 1.5, 4.0, 1.5))})
+			saved := h.Freeze(l, p)
+			h.Unload(l, p)
+			if len(saved) != 1 || !saved[0].Has("Paper.Origin") {
+				t.Errorf("saved %v", saved)
+				continue
+			}
+			if why, _ := saved[0].String("Paper.SpawnReason"); why != x.why {
+				t.Errorf("%v is there because of %q", x.being, why)
+			}
+		}
+	})
+}
+
 func TestRidersStayWithTheirMount(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)

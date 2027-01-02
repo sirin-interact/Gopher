@@ -46,7 +46,20 @@ public final class ContainerTraits {
     private static Inventory inventory(HostBlockState self, boolean whole) {
         HostInventory real = self.hasPlace() ? Live.inventories().of(self.getBlock(), whole) : null;
         HostInventory held = gone(self, real, whole);
-        return held != null ? held : real == null ? getSnapshotInventory(self) : real;
+        if (held != null || real != null) {
+            return held != null ? held : real;
+        }
+        return self.home() == null ? getSnapshotInventory(self) : inLand(self.home(), typeOf(self.getType()));
+    }
+
+    /** The items of a block in land that is still being made, which need no update. */
+    private static Inventory inLand(HostBlockState.Home home, InventoryType type) {
+        return LocalInventory.of(type, type.getDefaultSize(), null, itemsIn(known(home.tile()), type),
+                items -> home.tile(withItems(known(home.tile()), type, items)));
+    }
+
+    private static Compound known(Compound inside) {
+        return inside == null ? Compound.EMPTY : inside;
     }
 
     /** The inventory that the block had when the state was made, if that has gone since, or null. There may be another block with one. */
@@ -90,7 +103,7 @@ public final class ContainerTraits {
         }
         InventoryType type = typeOf(self.getType());
         LocalInventory inventory = LocalInventory.of(type, type.getDefaultSize(),
-                self instanceof InventoryHolder holder ? holder : null, itemsIn(self, type), items -> {
+                self instanceof InventoryHolder holder ? holder : null, itemsIn(known(self.tile()), type), items -> {
                     self.change(inside -> withItems(inside, type, items));
                     if (type == InventoryType.JUKEBOX) {
                         OfJukebox.show(self);
@@ -104,12 +117,12 @@ public final class ContainerTraits {
         return inventory;
     }
 
-    private static List<Object> itemsIn(HostBlockState self, InventoryType type) {
+    private static List<Object> itemsIn(Compound inside, InventoryType type) {
         String single = SINGLE.get(type);
         if (single == null) {
-            return Nbt.list(self.field(ITEMS));
+            return Nbt.list(inside.get(ITEMS));
         }
-        return self.field(single) instanceof Compound item && !item.isEmpty() ? List.of(item.with(SLOT, (byte) 0)) : List.of();
+        return inside.get(single) instanceof Compound item && !item.isEmpty() ? List.of(item.with(SLOT, (byte) 0)) : List.of();
     }
 
     private static Compound withItems(Compound inside, InventoryType type, List<Object> items) {

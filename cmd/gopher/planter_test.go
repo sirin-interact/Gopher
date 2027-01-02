@@ -74,7 +74,7 @@ func TestBiomeProviders(t *testing.T) {
 		for _, generator := range []string{"", "    generator: StagePlugin:main\n"} {
 			dir := k.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar, stage)
 			settings := "worlds:\n  world:\n    biome-provider: Planter:stripes\n" + generator +
-				"  world_nether:\n    biome-provider: Nobody\n  world_the_end:\n    biome-provider: Planter\n"
+				"  world_nether:\n    biome-provider: Nobody\n  world_the_end:\n    biome-provider: Planter\n  both:\n    generator: StagePlugin:main\n"
 			if err := os.WriteFile(filepath.Join(dir, "bukkit.yml"), []byte(settings), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -88,6 +88,7 @@ func TestBiomeProviders(t *testing.T) {
 				}
 			}
 			r.plants("stripes 40 40")
+			r.plants("both")
 			r.command("stop")
 			r.wantEnd(exitOK)
 		}

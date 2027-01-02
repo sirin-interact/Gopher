@@ -33,7 +33,7 @@ func (n nature) Painter(l *tick.Level) func(context.Context, port.Painting) (*po
 
 func (n nature) Remaker(l *tick.Level) func(context.Context, *int64, geom.ChunkPos) (*world.Column, error) {
 	dim := l.Dim
-	if n.land(l).byPlugin {
+	if place := n.land(l); place.byPlugin && !place.layered {
 		return nil
 	}
 	maker, err := n.levels.generator(dim)

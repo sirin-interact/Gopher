@@ -135,8 +135,7 @@ public abstract class HostRegion implements LimitedRegion {
 
     private void check(int x, int y, int z) {
         if (!isInRegion(x, y, z)) {
-            throw new IllegalArgumentException(x + ", " + y + ", " + z + " is outside of the region around the chunk "
-                    + centerX + ", " + centerZ);
+            throw new IllegalArgumentException("Coordinates " + x + ", " + y + ", " + z + " are not in the region");
         }
     }
 
@@ -218,23 +217,46 @@ public abstract class HostRegion implements LimitedRegion {
         changes[chunkAt(x, z)].state(Decoration.key(x, y - minY, z), BlockForms.stateOf(block));
     }
 
-    @Override
-    public BlockState getBlockState(int x, int y, int z) {
-        BlockData data = getBlockData(x, y, z);
+    private Compound tileAt(int x, int y, int z) {
         int chunk = chunkAt(x, z);
         int key = Decoration.key(x, y - minY, z);
         Compound tile = changes[chunk].tile(key);
-        if (tile == null && changes[chunk].state(key) == null) {
-            tile = land(chunk).tile(x & 15, y - minY, z & 15);
-        }
+        return tile == null && changes[chunk].state(key) == null ? land(chunk).tile(x & 15, y - minY, z & 15) : tile;
+    }
+
+    @Override
+    public BlockState getBlockState(int x, int y, int z) {
+        BlockData data = getBlockData(x, y, z);
+        Compound tile = tileAt(x, y, z);
+        int chunk = chunkAt(x, z);
+        int key = Decoration.key(x, y - minY, z);
         HostBlockState state = (HostBlockState) BlockStates.loose(data, tile);
         state.at(x, y, z);
-        state.home(force -> {
-            boolean same = force || getType(x, y, z) == state.getType();
-            if (same) {
-                setBlockState(x, y, z, state);
+        state.home(new HostBlockState.Home() {
+            @Override
+            public HostWorld world() {
+                return world;
             }
-            return same;
+
+            @Override
+            public boolean update(boolean force) {
+                boolean same = force || getType(x, y, z) == state.getType();
+                if (same) {
+                    setBlockState(x, y, z, state);
+                }
+                return same;
+            }
+
+            @Override
+            public Compound tile() {
+                return tileAt(x, y, z);
+            }
+
+            @Override
+            public void tile(Compound now) {
+                changes[chunk].state(key, state(x, y, z));
+                changes[chunk].tile(key, now);
+            }
         });
         return state;
     }
@@ -264,7 +286,7 @@ public abstract class HostRegion implements LimitedRegion {
     public Biome getBiome(int x, int y, int z) {
         check(x, y, z);
         int chunk = chunkAt(x, z);
-        Integer changed = changes[chunk].biome(Decoration.key(x, y - minY, z));
+        Integer changed = changes[chunk].biome(cell(x, y, z));
         return Registries.BIOMES.get(changed == null ? land(chunk).biome(x & 15, y - minY, z & 15) : changed);
     }
 
@@ -276,7 +298,13 @@ public abstract class HostRegion implements LimitedRegion {
     @Override
     public void setBiome(int x, int y, int z, Biome biome) {
         check(x, y, z);
-        changes[chunkAt(x, z)].biome(Decoration.key(x, y - minY, z), Registries.BIOMES.of(biome));
+        changes[chunkAt(x, z)].biome(cell(x, y, z), Registries.BIOMES.of(biome));
+    }
+
+    /** What has the same biome as a block has the same key. */
+    private int cell(int x, int y, int z) {
+        int corner = Draft.isFine() ? -1 : -4;
+        return Decoration.key(x & corner, y - minY & corner, z & corner);
     }
 
     // ---- updates and beings ----
@@ -486,9 +514,11 @@ public abstract class HostRegion implements LimitedRegion {
         return getHighestBlockYAt(at.getBlockX(), at.getBlockZ(), map);
     }
 
+    /** As on Paper this is the place above the highest block, one more than in a world. Two of the maps do not know what populators change. */
     @Override
     public int getHighestBlockYAt(int x, int z, HeightMap map) {
         check(x, minY, z);
-        return minY + Heights.above(map, height, y -> state(x, minY + y, z)) - 1;
+        boolean early = map == HeightMap.OCEAN_FLOOR_WG || map == HeightMap.WORLD_SURFACE_WG;
+        return minY + Heights.above(map, height, y -> early ? land(chunkAt(x, z)).get(x & 15, y, z & 15) : state(x, minY + y, z));
     }
 }

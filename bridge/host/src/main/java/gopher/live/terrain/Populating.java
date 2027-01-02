@@ -68,7 +68,7 @@ public final class Populating {
         for (BlockPopulator populator : world.getPopulators()) {
             try {
                 populator.populate(world, random, chunk);
-            } catch (RuntimeException | LinkageError e) {
+            } catch (Throwable e) {
                 failed(populator, world, chunk.getX(), chunk.getZ(), e);
             }
         }

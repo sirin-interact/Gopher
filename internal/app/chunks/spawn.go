@@ -23,6 +23,7 @@ const (
 	progressEvery = time.Second
 
 	belowCeiling = 64 // where the game looks for a spawn in dimensions like the Nether
+	overVoid     = 64 // height of the spawn of a world without any land
 	bodyRoom     = 2  // free blocks that somebody needs there
 )
 
@@ -160,7 +161,9 @@ func (q *quest) see(c *world.Column) (over bool, err error) {
 		if c.Status != world.Full {
 			return false, fmt.Errorf("the generator has not finished chunk %d %d", c.Pos.X, c.Pos.Z)
 		}
-		q.begun, q.at.Y = true, q.s.topOf(c, q.at.X, q.at.Z)
+		if q.begun, q.at.Y = true, q.s.topOf(c, q.at.X, q.at.Z); q.seeks && q.at.Y == c.Dim.MinY {
+			q.at.Y = overVoid
+		}
 	}
 	q.left = q.left[1:]
 	if !q.seeks {

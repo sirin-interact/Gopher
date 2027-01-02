@@ -63,9 +63,12 @@ public final class Terrains {
         String key = creator.key().toString();
         Terrain terrain = of(creator);
         if (terrain != null) {
+            terrain.list(new PlannedWorld(creator)); // as on Paper there is no world when that fails
+            COMING.put(key, terrain);
+        }
+        if (creator.generator() != null) {
             String under = under(creator.generator(), kind);
             kind = under.isEmpty() ? BY_PLUGIN : BY_PLUGIN + ';' + under;
-            COMING.put(key, terrain);
         }
         Loc spawn = CHOOSES ? NewerCreators.spawn(creator) : null;
         try {
@@ -78,10 +81,11 @@ public final class Terrains {
         }
     }
 
-    /** A world outlives the plugins when they start anew. Then it waits for its generator. */
+    /** A world outlives the plugins when they start anew. Then it waits for its generator or provider. */
     public static void resume(HostWorld world, WorldCreator creator) {
         Terrain terrain = of(creator);
-        if (terrain != null && world.terrain() == null) {
+        Terrain now = world.terrain();
+        if (terrain != null && (now == null || terrain.generator() == null && now.generator() == null && now.biomes() == null)) {
             begin(world, terrain);
         }
     }
@@ -113,9 +117,9 @@ public final class Terrains {
         Terrain terrain = COMING.remove(world.getKey().toString());
         boolean begins = terrain != null && terrain.generator() != null
                 && world.field("begun") instanceof Number begun && begun.intValue() == 0;
-        BiomeProvider provider = provider(world);
+        BiomeProvider provider = terrain != null && terrain.biomes() != null ? null : provider(world);
         if (terrain == null && world.field("natural") instanceof Number natural && natural.intValue() != 0) {
-            terrain = Terrain.ofTheGame(provider);
+            terrain = new Terrain(null, provider);
         } else if (terrain != null && provider != null) {
             terrain = new Terrain(terrain.generator(), provider);
         }
@@ -138,7 +142,8 @@ public final class Terrains {
         if (generator == null) {
             return null;
         }
-        COMING.put(key, new Terrain(generator, null));
+        Terrain coming = COMING.get(key);
+        COMING.put(key, coming == null ? new Terrain(generator, null) : coming.with(generator));
         return under(generator, "normal");
     }
 

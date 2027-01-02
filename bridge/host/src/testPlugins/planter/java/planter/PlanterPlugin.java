@@ -8,6 +8,7 @@ import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.WorldCreator;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
@@ -17,6 +18,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Pig;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.world.WorldInitEvent;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
@@ -132,6 +134,13 @@ public final class PlanterPlugin extends JavaPlugin implements Listener {
                     wrong.add("the land is not that of the game");
                 }
             }
+            case "both" -> { // the settings name a generator for this world
+                World both = new WorldCreator("both").biomeProvider(new Stripes()).createWorld();
+                if (both.getGenerator() == null || !(both.getBiomeProvider() instanceof Stripes)) {
+                    wrong.add("they are " + both.getGenerator() + " and " + both.getBiomeProvider());
+                }
+                Bukkit.unloadWorld(both, false);
+            }
             default -> wrong.add("nobody knows " + args[0]);
         }
         getLogger().info(String.join(" ", args) + (wrong.isEmpty() ? " is well" : " is wrong: " + wrong));
@@ -158,7 +167,8 @@ public final class PlanterPlugin extends JavaPlugin implements Listener {
             wrong.add("the chest is " + chunk.getBlock(8, y + 1, 8).getState());
         }
         chunk.load();
-        long pigs = List.of(chunk.getEntities()).stream().filter(being -> being.getScoreboardTags().contains("planted")).count();
+        long pigs = List.of(chunk.getEntities()).stream().filter(being -> being.getScoreboardTags().contains("planted")
+                && being.getEntitySpawnReason() == SpawnReason.NATURAL).count(); // as on Paper
         if (pigs != 1) {
             wrong.add(pigs + " pigs");
         }

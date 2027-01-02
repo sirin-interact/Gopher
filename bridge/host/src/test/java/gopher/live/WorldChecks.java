@@ -473,12 +473,10 @@ final class WorldChecks {
     public static void chunksComeAndGo() {
         World world = world();
         holds(!world.isChunkLoaded(70, 70), "nobody has been there");
-        Chunk chunk = world.getChunkAt(70, 70);
-        holds(!chunk.isLoaded(), "an object loads nothing");
         CompletableFuture<Chunk> arrives = world.getChunkAtAsync(70, 70);
         holds(!arrives.isDone(), "it takes a tick");
         ticks(1);
-        same(chunk, arrives.join());
+        Chunk chunk = arrives.join();
         holds(chunk.isLoaded() && List.of(world.getLoadedChunks()).contains(chunk), "loaded");
         same(1120, chunk.getBlock(0, 5, 0).getX());
         ChunkSnapshot before = chunk.getChunkSnapshot();
@@ -491,6 +489,10 @@ final class WorldChecks {
         holds(!chunk.isLoaded(), "gone");
         same(Material.SAND, chunk.getBlock(1, GROUND, 1).getType());
         holds(chunk.isLoaded(), "back");
+        holds(chunk.unload(), "unloaded once more");
+        ticks(1);
+        same(chunk, world.getBlockAt(1120, 5, 1120).getChunk());
+        holds(chunk.isLoaded(), "whoever asks for a chunk loads it, as on Paper");
     }
 
     /** In land that is loaded a plugin gets its own mistake back at once. */

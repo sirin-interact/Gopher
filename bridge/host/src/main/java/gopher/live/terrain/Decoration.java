@@ -62,7 +62,7 @@ final class Decoration {
 
     void applyTo(Draft draft) {
         states.forEach((key, state) -> draft.set(key & 15, key >> 8, key >> 4 & 15, state));
-        biomes.forEach((key, biome) -> draft.biome(key & 15, key >> 8, key >> 4 & 15, biome));
+        biomes.forEach((key, biome) -> draft.biomeAt(key & 15, key >> 8, key >> 4 & 15, biome));
         tiles.forEach((key, tile) -> draft.put(key & 15, key >> 8, key >> 4 & 15, tile));
         entities.forEach(draft::put);
         draft.blockTicks.addAll(blockTicks);
