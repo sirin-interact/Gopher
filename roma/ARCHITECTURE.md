@@ -11,7 +11,7 @@ This file is the contract between the parts. Change it in the same commit as the
 | 1 | A process of its own, started like `java` | A fault of the VM must not end the server or lose its worlds. The bridge, the watchdog and the restart exist already |
 | 2 | The class library is that of OpenJDK 25, unchanged | Reflection, method handles, the class file API and records come with it. We write only its native methods |
 | 3 | An interpreter first, a compiler for hot methods later | The interpreter is right before it is fast, and runs whatever the compiler refuses |
-| 4 | The compiler makes WebAssembly for wazero | Machine code for amd64 and arm64 without cgo |
+| 4 | The compiler makes WebAssembly for a changed wazero in `roma/wazero` | Machine code for amd64 and arm64 without cgo. The checks that Roma does not need are gone, which made code 1.4 times faster and its translation twice as fast |
 | 5 | One goroutine for each Java thread, all state behind a thread pointer | Shared code must not depend on the globals of a module instance |
 | 6 | Objects never move, marking runs beside the program | A pause for marking 180 MB is 70 to 140 ms, more than a tick |
 
@@ -23,7 +23,7 @@ Where knowledge comes from: the JVM and Java language specifications, the public
 roma/classfile  reads class files                    roma/heap    objects, allocation, collector
 roma/jimage     reads lib/modules of a JDK           roma/vm      classes, linking, threads, interpreter
 roma/opcode     table and decoder of instructions    roma/native  native methods of the class library
-roma/mem        the 4 GiB space                      roma/jit     hot methods to WebAssembly
+roma/mem        the 4 GiB space                      roma/wasm    writes WebAssembly modules
 roma/cmd/roma   the program                          roma/testdata/programs  Java programs with the output of a real JVM
 ```
 
@@ -36,7 +36,7 @@ One reservation of 4 GiB. A reference is a `uint32` offset into it (`heap.Ref`),
 | From | Size | Content |
 |---|---:|---|
 | 0 | 64 KiB | never accessible |
-| 64 KiB | 16 MiB | class blocks, 256 bytes for each class, for compiled code |
+| 64 KiB | 16 MiB | what compiled code looks up: slots of methods, vtables, mirrors, answers about subclasses and interfaces. The places are in `vm/run.go` |
 | 16 MiB + 64 KiB | 64 MiB | static fields |
 | then | 768 MiB | thread blocks and stacks, committed for each thread |
 | then | 512 MiB | memory of `Unsafe.allocateMemory` and direct buffers |
@@ -76,6 +76,21 @@ At the first call the bytecode of a method becomes `[]uint64`, one word for each
 
 What needs a pointer (methods, classes, constants of 64 bits, switch tables) is in slices of the class or method, B is the index. Entries are written before the instruction that uses them.
 
+## Compiled code
+
+The interpreter counts calls and rounds of loops. A method that is used a lot is translated in the background from its bytecode and the quick instructions, which know what was resolved: `flow.go` finds blocks, kinds and live locals, `emit.go` writes structured WebAssembly, `inline.go` the calls, `facts.go` follows what is known about values, `intrinsic.go` has methods that need no call, `run.go` is the part that runs. A loop that is hot while its method runs gets code that begins there.
+
+- A Java method is a function `(thread, arguments…) → result`. Its slot in the one function table is at `slotsAt + 4 × method ID`, 0 while it has no code, and in the vtables of `vtablesAt`. Calls load a slot and call it, or ask Go.
+- **Frames.** Each method has a frame in the stack of its thread: method ID and size, the word where it is, and a place for every local and operand. A reference goes there only before something that may collect garbage, when it is needed afterwards. A method inside of another has its frame behind that of the other, at a fixed distance, and writes its header only then. So stack traces, the collector and `getCallerClass` see what they would see without inlining. In `Thread.frames` one entry without a method stands for a run of compiled frames.
+- **Leaving.** An instruction that was not resolved when the method was translated writes all values into an interpreter frame and lets the interpreter finish. When that happens often, the method is translated again. Handlers that cover themselves (`synchronized` in javac's form) are left to the interpreter when they really catch something.
+- **Exceptions.** After each call the code looks at the pending exception of the thread. Go finds the handler for a context, a list of handlers that is in force, and the code goes there.
+- **Inlining.** Small methods, and any code of method handles whose handle is known. The receiver of a virtual call is guessed from the last one that the interpreter has seen; a wrong guess is an ordinary call.
+- **Values.** Static finals of initialised classes, final fields of records, hidden classes and `java.lang.invoke`, and `@Stable` arrays are constants. `null`, exact classes and indices that were checked are known from then on, and ways that are never taken are not written. Objects that code names are roots for ever.
+- **Memory outside of the space** has addresses of 64 bits, which the changed wazero takes as they are.
+- Everything that Go hands to code as `int` may have garbage in its upper half in the other direction: host functions have to cut it off.
+
+Synchronized methods, loops inside handlers and recursion are all compiled; `jsr`, loops with several entries, class initialisers, methods over 8,000 bytes and those whose locals the VM looks for (`runWith`) are not.
+
 ## Exceptions
 
 `Thread.exc` holds the pending exception. Every function in Go that can throw says so, returns a zero value after throwing, and its callers check `t.exc != 0` and return. There are no Go panics for Java exceptions.
@@ -86,7 +101,7 @@ What needs a pointer (methods, classes, constants of 64 bits, switch tables) is 
 
 ## Threads and safepoints
 
-States: running, blocked (inside `Block`), stopped. To stop all, the VM sets `VM.stop` and waits until no thread is running. The interpreter looks at it at backward branches, calls and allocation slow paths; compiled code counts down a number instead, because a goroutine in machine code that cannot be preempted would keep everybody from setting a flag. A thread that leaves `Block` while the VM is stopping waits.
+States: running, blocked (inside `Block`), stopped. To stop all, the VM sets `VM.stop` and waits until no thread is running. The interpreter looks at it at backward branches, calls and allocation slow paths. Compiled code looks at a flag of its own thread where a loop begins again, and at the limit of the stack where a method begins; both are set to stop it, and every 2 ms while a thread runs, because Go cannot interrupt such code and others would wait. A thread that leaves `Block` while the VM is stopping waits.
 
 ## Heap
 
@@ -110,13 +125,15 @@ Virtual threads use the path of the library for a VM without continuations: each
 
 ## Tests
 
-HotSpot is the oracle. `roma/testdata/programs/NAME.java` has beside it what a real JVM prints. Modes of the VM for tests: `-Xroma:gc=stress` collects at every slow allocation and fills dead cells with garbage, `-Xroma:int` never compiles, `-Xroma:jit=eager` compiles at the first call.
+HotSpot is the oracle. `roma/testdata/programs/NAME.java` are run on both, and the output has to be the same. Modes of the VM for tests: `-Xroma:gc=stress` collects all the time and writes garbage behind the ends of stacks, `-Xroma:int` never compiles, `-Xroma:eager` compiles at the third call, before it goes on. `-Xroma:count=FILE` counts what compiled code asks Go for, `-Xroma:profile=FILE` tells where the time goes, `-Xroma:trace` says what is compiled, what is refused and why a call is not put into its caller. `ROMA_OPTIONS` gives options to a VM that another program starts; `ROMA_CRASH` and `ROMA_CODE` name files for what Go says about a crash and for the machine code.
 
 ## Order of work
 
 1. Classes, interpreter, natives until the library boots and prints. Then the programs for the language and the library.
 2. Threads and the collector, all programs under stress.
 3. The plugin host of Gopher on Roma without a JDK, first plugins. Speed and memory are recorded from here on.
-4. The compiler. Measured against HotSpot before it grows: when compiled code is on average more than four times slower, the approach is looked at again.
+4. The compiler. Done; code is on average about four times slower than HotSpot in small loops that HotSpot folds away, and close to it where memory or calls into the library dominate.
 5. Native libraries of plugins in Go, server internals, `java.desktop`, extractor and helper.
 6. Cache of machine code, snapshot of the booted heap, long runs, default.
+
+Known gaps: compiled frames keep references that are dead until the method returns (the collector reads all places of a frame); handles of native libraries exist only for what is in `roma/lib`; the class verifier is that of the library for the code it makes, not for classes from outside.
