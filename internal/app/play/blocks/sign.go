@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -18,9 +19,8 @@ import (
 type signData struct {
 	sides  [2]*nbt.Compound // front and back
 	waxed  bool
-	rights bool      // an operator allows it what only operators may do
-	mute   bool      // clicks do nothing
-	writer entity.ID // who may write on it now
+	rights bool // an operator allows it what only operators may do
+	mute   bool // clicks do nothing
 }
 
 var signSides = [2]string{"front_text", "back_text"}
@@ -155,7 +155,12 @@ func (l *level) signAt(p pos) *signData {
 	return nil
 }
 
-// facingFront reports whether somebody stands before the front of a sign.
+const (
+	signBehind = 0.4375 // how far behind the middle of its block the plate of a wall sign is
+	signPlane  = 1e-7   // who is no farther from it is in the plane of a sign
+)
+
+// facingFront reports whether somebody stands before the front of a sign. In its plane that is the front too, but for two sides.
 func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 	t := l.b.table
 	way := block.Toward(t.Facing(s))
@@ -163,7 +168,15 @@ func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 		way = block.Gazing(geom.Rot{Yaw: float32(t.Get(s, block.Rotation)) * 22.5})
 	}
 	at := block.Middle(p)
-	return (who.X-at.X)*way.X+(who.Z-at.Z)*way.Z >= 0
+	if l.b.data.BlockOf(s).Class == "WallSignBlock" {
+		at.X, at.Z = at.X-signBehind*way.X, at.Z-signBehind*way.Z
+	}
+	x, z := who.X-at.X, who.Z-at.Z
+	if ahead := x*way.X + z*way.Z; math.Abs(ahead) > signPlane {
+		return ahead > 0
+	}
+	west, north := way.X < signPlane-1, way.Z < signPlane-1
+	return !(west && z > 0 || north && x < 0 && l.kind(s).is(onWallForm))
 }
 
 // Why somebody gets to write on a sign, in the words of the plugin API.
@@ -177,7 +190,7 @@ func followSign(l *level, p pos, s state, c *placing) {
 		if !l.b.env.Listener.Signing(c.by, l.place(p, s), true, signPlaced) || l.signAt(p) != d {
 			return
 		}
-		d.writer = c.by.Body().ID
+		l.lend(p, c.by.Body().UUID)
 		c.by.Open(l.place(p, s), Window{Kind: SignText, Front: true})
 	}
 }
@@ -244,23 +257,70 @@ func useSign(l *level, p pos, s state, c *Click) result {
 	if !c.By.Builds(p, s) || !editable(d.side(front)) {
 		return passed
 	}
-	if other := l.Ents.ByID(d.writer); d.writer != 0 && d.writer != c.By.Body().ID && other != nil && l.near(other, p) {
+	if other := l.writer(p); other != (entity.UUID{}) && other != c.By.Body().UUID {
 		return refused
 	}
 	if !l.b.env.Listener.Signing(c.By, l.place(p, s), front, signClicked) || l.signAt(p) != d {
 		return refused
 	}
-	d.writer = c.By.Body().ID
+	l.lend(p, c.By.Body().UUID)
 	l.waves(c)
 	c.By.Open(l.place(p, s), Window{Kind: SignText, Front: front})
 	return done
 }
 
+// The pen of a sign belongs to whoever may write on it now, until that one has written or gets too far away.
+
+// signPen is the field by which plugins lend it. It is not saved.
+const signPen = "allowed_editor"
+
+func (l *level) lend(p pos, to entity.UUID) {
+	if l.pens == nil {
+		l.pens = map[pos]entity.UUID{}
+	}
+	l.pens[p] = to
+}
+
+// writer returns who has the pen of a sign, or nobody.
+func (l *level) writer(p pos) entity.UUID {
+	who, lent := l.pens[p]
+	if lent && !l.near(who, p) {
+		delete(l.pens, p)
+		return entity.UUID{}
+	}
+	return who
+}
+
+// takePens takes the pens of all who have gone away.
+func (l *level) takePens() {
+	for p := range l.pens {
+		l.writer(p)
+	}
+}
+
+// penned takes the pen out of the data that a plugin has for a sign.
+func (l *level) penned(p pos, data *nbt.Compound) *nbt.Compound {
+	name, ok := data.String(signPen)
+	if !ok || l.signAt(p) == nil {
+		return data
+	}
+	who, _ := entity.ParseUUID(name)
+	l.b.Lend(l.Level, p, who)
+	data = data.Clone()
+	data.Delete(signPen)
+	return data
+}
+
+const penReach = 4 // blocks farther than one that the writer can click
+
 // near tells whether a writer is still close to the sign.
-func (l *level) near(e being, p pos) bool {
-	const reach = 8
-	at, mid := e.Body.Pos, block.Middle(p)
-	return squared(at.X-mid.X, at.Y-mid.Y, at.Z-mid.Z) <= reach*reach
+func (l *level) near(who entity.UUID, p pos) bool {
+	e := l.Ents.ByUUID(who)
+	if e == nil {
+		return false
+	}
+	by := l.b.env.Beings.PlayerOf(e)
+	return by != nil && within(by, p, penReach)
 }
 
 func useSignWith(l *level, p pos, s state, c *Click) result {
@@ -342,10 +402,10 @@ const longestLine = 384
 func (b *Blocks) Write(p Player, m *in.SignText) {
 	l := b.of(p.Level())
 	d := l.signAt(m.Pos)
-	if d == nil || d.waxed || d.writer != p.Body().ID || !b.inReach(p, m.Pos) {
+	if d == nil || d.waxed || l.writer(m.Pos) != p.Body().UUID {
 		return
 	}
-	d.writer = 0
+	delete(l.pens, m.Pos)
 	var lines [4]text.Text
 	for i, line := range m.Lines {
 		if len(line) > longestLine {

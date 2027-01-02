@@ -34,23 +34,25 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /** All connections of the server, as far as plugins can touch them. */
-public final class Connections implements PacketLoop.Sorter {
+public final class Connections {
     private static final long READER_PATIENCE = 5_000_000_000L;
     private static final long ARRIVAL_PATIENCE = 500_000_000L;
+    private static final long REVIEW = 50;
 
     private final Protocols protocols;
     private final Hollow hollow;
     private final Logger logger;
     private final Map<Integer, PlayerConnection> open = new ConcurrentHashMap<>();
     private final Map<Object, PlayerConnection> official = Collections.synchronizedMap(new IdentityHashMap<>());
-    private final ChunkDictionary chunks = new ChunkDictionary();
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
     /** Those of players who have joined, until their thread knows it as well. */
     private final Map<UUID, PlayerConnection> arriving = new ConcurrentHashMap<>();
@@ -60,17 +62,15 @@ public final class Connections implements PacketLoop.Sorter {
     private final ThreadLocal<PlayerConnection> sending = new ThreadLocal<>();
     /** The connections of this thread that got something to write since their last flush. */
     private final ThreadLocal<Set<PlayerConnection>> unflushed = ThreadLocal.withInitial(LinkedHashSet::new);
-    /** The threads that the reading thread has something for. Only that thread uses it. */
-    private final Set<PacketWorker> busy = new LinkedHashSet<>();
     /** The number of the packet after which the client leaves the play phase. */
     private final int leavePlay;
     /** The number of the packet around packets that belong together. */
     private final int delimiter;
-    private PacketPort port;
-    private PacketLoop loop;
+    private PacketPort[] ports;
+    private Lane[] lanes;
+    private PacketLoop[] readers;
     private PacketCrew crew;
     private ChannelFuture gate;
-    private ByteBuf pieces;
 
     Connections(Protocols protocols, Hollow hollow, Logger logger) {
         this.protocols = protocols;
@@ -81,14 +81,51 @@ public final class Connections implements PacketLoop.Sorter {
     }
 
     /** Opens what looks like the port of the server. From now on nobody can join without an answer from here. */
-    ChannelFuture listen(PacketPort port, InetSocketAddress address) {
-        this.port = port;
-        loop = new PacketLoop(port, this, logger);
-        crew = new PacketCrew(loop, logger);
-        gate = new ServerBootstrap().group(loop, crew).channelFactory(GateChannel::new)
+    ChannelFuture listen(PacketPort[] ports, InetSocketAddress address) {
+        this.ports = ports;
+        readers = new PacketLoop[ports.length];
+        lanes = new Lane[ports.length];
+        for (int i = 0; i < ports.length; i++) {
+            lanes[i] = new Lane();
+            readers[i] = new PacketLoop(ports[i], lanes[i], logger);
+        }
+        crew = new PacketCrew(readers, logger);
+        gate = new ServerBootstrap().group(readers[0], crew).channelFactory(GateChannel::new)
                 .childHandler(new Initializer()).bind(address).syncUninterruptibly();
-        loop.open();
+        for (int i = 0; i < ports.length; i++) {
+            lanes[i].worker = crew.worker(i);
+        }
+        ProtocolListeners.listen(this);
+        for (PacketLoop reader : readers) {
+            reader.open();
+        }
+        crew.forEach(worker -> worker.scheduleWithFixedDelay(() -> review((PacketWorker) worker), REVIEW, REVIEW, TimeUnit.MILLISECONDS));
         return gate;
+    }
+
+    PacketPort subscriptions() {
+        // Epochs and pipeline versions live in the common superblock.
+        return ports[0];
+    }
+
+    void invalidateSubscriptions() {
+        subscriptions().invalidateAll();
+    }
+
+    void refreshSubscriptions() {
+        if (!open.isEmpty()) {
+            for (Lane lane : lanes) {
+                lane.refresh();
+            }
+        }
+    }
+
+    private void review(PacketWorker worker) {
+        for (PlayerConnection target : open.values()) {
+            if (target.worker() == worker) {
+                target.review();
+            }
+        }
     }
 
     void finishPackets() {
@@ -167,115 +204,178 @@ public final class Connections implements PacketLoop.Sorter {
         return value;
     }
 
-    @Override
-    public void record(int method, int connection, ByteBuffer body, boolean more) {
-        if (pieces != null && (method == Layout.PACKET_DEFINE || method == Layout.PACKET_CHUNK)) {
-            throw new IllegalStateException("chunk interrupted a packet");
-        }
-        if (method == Layout.PACKET_DEFINE) {
-            chunks.define(connection, body, more);
-            return;
-        }
-        if (method == Layout.PACKET_CHUNK) {
-            if (more) {
-                throw new IllegalStateException("fragmented chunk reference");
-            }
-            ChunkDictionary.Offer offer = chunks.resolve(body);
-            PlayerConnection target = open.get(connection);
-            PacketWorker worker = target == null ? null : target.worker();
-            if (worker != null) {
-                worker.take(() -> write(target, offer.copy(ByteBufAllocator.DEFAULT), offer));
-                busy.add(worker);
-            }
-            return;
-        }
-        if (pieces != null || more) {
-            if (pieces == null) {
-                pieces = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
-            }
-            pieces.writeBytes(body);
-            if (more) {
+    /** Fragments and chunk definitions never cross a lane boundary. */
+    private final class Lane implements PacketLoop.Sorter {
+        private final ChunkDictionary chunks = new ChunkDictionary();
+        private ByteBuf pieces;
+        private PacketWorker worker;
+        private final AtomicBoolean refreshing = new AtomicBoolean();
+
+        /** Registration often comes in bursts. One pending scan per lane
+         * suffices because the old epoch already forces full delivery. */
+        void refresh() {
+            if (!refreshing.compareAndSet(false, true)) {
                 return;
             }
+            try {
+                worker.execute(() -> {
+                    refreshing.set(false);
+                    for (PlayerConnection target : open.values()) {
+                        if (target.worker() == worker) {
+                            target.subscriptions();
+                        }
+                    }
+                });
+            } catch (RejectedExecutionException closed) {
+                // Disabling plugins can remove listeners after shutdown.
+                refreshing.set(false);
+            }
         }
-        ByteBuf whole = pieces;
-        pieces = null;
-        try {
-            // The ring is borrowed until this call returns. Copy control records
-            // straight to their final representation before handing them over.
-            if (whole != null && method != Layout.PACKET_IN && method != Layout.PACKET_OUT) {
-                body = whole.nioBuffer();
+
+        @Override
+        public void record(int method, int connection, ByteBuffer body, boolean more) {
+            if (method != Layout.PACKET_DEFINE && crew.worker(connection) != worker) {
+                throw new IllegalStateException("packet on the wrong lane");
             }
-            if (method == Layout.PACKET_OPEN) {
-                accept(connection, StandardCharsets.UTF_8.decode(body).toString());
+            if (pieces != null && (method == Layout.PACKET_DEFINE || method == Layout.PACKET_CHUNK)) {
+                throw new IllegalStateException("chunk interrupted a packet");
+            }
+            if (method == Layout.PACKET_DEFINE) {
+                chunks.define(connection, body, more);
                 return;
             }
-            PlayerConnection target = open.get(connection);
-            if (target == null) {
+            if (method == Layout.PACKET_CHUNK) {
+                if (more) {
+                    throw new IllegalStateException("fragmented chunk reference");
+                }
+                ChunkDictionary.Offer offer = chunks.resolve(body);
+                PlayerConnection target = open.get(connection);
+                if (target != null && target.worker() == worker) {
+                    worker.take(() -> write(target, offer.view(ByteBufAllocator.DEFAULT), offer));
+                }
                 return;
             }
+            if (pieces != null || more) {
+                if (pieces == null) {
+                    pieces = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
+                }
+                pieces.writeBytes(body);
+                if (more) {
+                    return;
+                }
+            }
+            ByteBuf whole = pieces;
+            pieces = null;
+            try {
+                // The ring is borrowed until this call returns. Copy control records
+                // straight to their final representation before handing them over.
+                if (whole != null && method != Layout.PACKET_IN && method != Layout.PACKET_OUT) {
+                    body = whole.nioBuffer();
+                }
+                if (method == Layout.PACKET_OPEN) {
+                    String address = StandardCharsets.UTF_8.decode(body).toString();
+                    // The gate belongs to the first loop. The core waits for
+                    // its answer before it sends traffic on this lane.
+                    atGate(() -> accept(connection, address));
+                    return;
+                }
+                PlayerConnection target = open.get(connection);
+                if (target == null || target.worker() == null) {
+                    if (method == Layout.PACKET_CLOSE) {
+                        // An acceptance may still be waiting on the gate after
+                        // the core has given up waiting for its answer.
+                        atGate(() -> closePending(connection));
+                    }
+                    return;
+                }
+                if (target.worker() != worker) {
+                    throw new IllegalStateException("packet worker changed");
+                }
+                switch (method) {
+                    case Layout.PACKET_MARK -> {
+                        byte[] mark = new byte[body.remaining()];
+                        body.get(mark);
+                        worker.take(() -> target.mark(mark));
+                    }
+                    case Layout.PACKET_PLAYING -> {
+                        UUID player = new UUID(body.getLong(), body.getLong());
+                        arriving.put(player, target);
+                        worker.take(() -> playing(target, player));
+                    }
+                    case Layout.PACKET_CLOSE -> worker.take(target::closeFromCore);
+                    case Layout.PACKET_FRAME -> {
+                        byte[] bytes = new byte[body.remaining()];
+                        body.get(bytes);
+                        worker.take(() -> {
+                            ChunkDictionary.Offer offer = target.frame(bytes);
+                            write(target, offer.view(ByteBufAllocator.DEFAULT), offer);
+                        });
+                    }
+                    case Layout.PACKET_IN, Layout.PACKET_OUT -> {
+                        if (whole == null) {
+                            whole = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
+                            whole.writeBytes(body);
+                        }
+                        ByteBuf packet = whole;
+                        worker.take(method == Layout.PACKET_IN
+                                ? () -> target.clientPacket(packet) : () -> write(target, packet, null));
+                        whole = null; // the worker now owns the buffer
+                    }
+                    default -> throw new IllegalStateException("unknown record " + method + " of the core");
+                }
+            } finally {
+                if (whole != null) {
+                    whole.release();
+                }
+            }
+        }
+
+        /** The threads of the players begin with what has been read for them, and flush at its end. */
+        @Override
+        public void handOver() {
+            worker.handOver(Connections.this::flush);
+        }
+
+        @Override
+        public boolean settle() {
+            return Live.settle();
+        }
+    }
+
+    private void atGate(Runnable action) {
+        if (readers[0].inEventLoop()) {
+            action.run();
+        } else {
+            readers[0].execute(action);
+        }
+    }
+
+    private void closePending(int id) {
+        PlayerConnection target = open.get(id);
+        if (target != null) {
             PacketWorker worker = target.worker();
             if (worker == null) {
-                if (method == Layout.PACKET_CLOSE) {
-                    forget(target);
-                    target.gone();
-                }
-                return;
-            }
-            switch (method) {
-                case Layout.PACKET_MARK -> {
-                    byte[] mark = new byte[body.remaining()];
-                    body.get(mark);
-                    worker.take(() -> target.mark(mark));
-                }
-                case Layout.PACKET_PLAYING -> {
-                    UUID player = new UUID(body.getLong(), body.getLong());
-                    arriving.put(player, target);
-                    worker.take(() -> playing(target, player));
-                }
-                case Layout.PACKET_CLOSE -> worker.take(target::closeFromCore);
-                case Layout.PACKET_IN, Layout.PACKET_OUT -> {
-                    if (whole == null) {
-                        whole = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
-                        whole.writeBytes(body);
-                    }
-                    ByteBuf packet = whole;
-                    worker.take(method == Layout.PACKET_IN
-                            ? () -> target.clientPacket(packet) : () -> write(target, packet, null));
-                    whole = null; // the worker now owns the buffer
-                }
-                default -> throw new IllegalStateException("unknown record " + method + " of the core");
-            }
-            busy.add(worker);
-        } finally {
-            if (whole != null) {
-                whole.release();
+                forget(target);
+                target.gone();
+            } else {
+                worker.execute(target::closeFromCore);
             }
         }
-    }
-
-    /** The threads of the players begin with what has been read for them, and flush at its end. */
-    @Override
-    public void handOver() {
-        for (PacketWorker worker : busy) {
-            worker.handOver(this::flush);
-        }
-        busy.clear();
-    }
-
-    @Override
-    public boolean settle() {
-        return Live.settle();
     }
 
     private void write(PlayerConnection target, ByteBuf packet, ChunkDictionary.Offer offer) {
+        unflushed.get().add(target);
         sending.set(target);
         try {
             target.serverPacket(packet, offer);
         } finally {
             sending.set(null);
         }
-        unflushed.get().add(target);
+    }
+
+    /** Whether this thread flushes the connection when it has passed on what the core has sent. */
+    boolean flushes(PlayerConnection connection) {
+        return unflushed.get().contains(connection);
     }
 
     private void flush() {
@@ -324,7 +424,7 @@ public final class Connections implements PacketLoop.Sorter {
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "A plugin failed to accept a connection", e);
         }
-        EventLoop thread = loop;
+        EventLoop thread = readers[0];
         try {
             thread = connection.channel.eventLoop();
         } catch (IllegalStateException e) {
@@ -359,7 +459,15 @@ public final class Connections implements PacketLoop.Sorter {
 
     private void send(int method, int connection, MemorySegment body) {
         try {
-            port.send(method, connection, body);
+            PacketWorker worker = crew.worker(connection);
+            if (!worker.inEventLoop()) {
+                // Direct calls of Connection and rejected children can
+                // run off the event loop. Borrowed buffers end here.
+                byte[] copy = body.toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
+                worker.execute(() -> send(method, connection, copy));
+                return;
+            }
+            ports[worker.number()].send(method, connection, body);
         } catch (IOException e) {
             throw new IllegalStateException("the core does not answer any more", e);
         }
@@ -420,7 +528,10 @@ public final class Connections implements PacketLoop.Sorter {
     Object connectionOf(UUID player) {
         boolean waits = !onNetworkThread();
         if (waits) {
-            loop.catchUp(loop.sent(), READER_PATIENCE);
+            long begin = System.nanoTime();
+            for (PacketLoop reader : readers) {
+                reader.catchUp(reader.sent(), READER_PATIENCE - (System.nanoTime() - begin));
+            }
         }
         PlayerConnection connection = arriving.get(player);
         if (connection == null) {
@@ -450,8 +561,10 @@ public final class Connections implements PacketLoop.Sorter {
     }
 
     private boolean onNetworkThread() {
-        if (loop.inEventLoop()) {
-            return true;
+        for (PacketLoop reader : readers) {
+            if (reader.inEventLoop()) {
+                return true;
+            }
         }
         for (EventExecutor thread : crew) {
             if (thread.inEventLoop()) {

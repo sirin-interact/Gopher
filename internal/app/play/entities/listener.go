@@ -86,8 +86,9 @@ type Listener interface {
 	Blasting(rocket *entity.Entity) bool
 	// Boosting is asked before a rocket pulls a player along who glides. It may keep the item from being used up.
 	Boosting(p *Player, rocket *entity.Entity, st item.Stack, off bool, uses *bool) bool
-	// Resting is asked before a player goes to bed, with what speaks against it. It returns what is to happen.
-	Resting(p *Player, bed geom.BlockPos, how BedResult) BedResult
+	// Resting is asked before a player goes to bed, with what speaks against it. light is true while nobody may sleep there, whatever becomes of this
+	// one. It returns what is to happen.
+	Resting(p *Player, bed geom.BlockPos, how BedResult, light bool) BedResult
 
 	// Fishing is asked before something happens on the line of a fishing rod. It may change the experience of a catch.
 	Fishing(p *Player, c *Catch) bool
@@ -239,16 +240,16 @@ func (Quiet) Reviving(_ *entity.Entity, hand uint8) bool                  { retu
 func (Quiet) Boarding(_, _ *entity.Entity) bool                           { return true }
 func (Quiet) Leaving(_, _ *entity.Entity) bool                            { return true }
 
-func (Quiet) Targeting(*entity.Entity, **entity.Entity, Aim) bool            { return true }
-func (Quiet) Bending(_, _ *entity.Entity, _ *BowShot) bool                   { return true }
-func (Quiet) Splashing(*entity.Entity, []Splash) bool                        { return true }
-func (Quiet) Consuming(*Player, *item.Stack, bool, **item.Stack) bool        { return true }
-func (Quiet) Cracking(_, _ *entity.Entity, _ *float32) bool                  { return true }
-func (Quiet) Rolls() bool                                                    { return false }
-func (Quiet) Rolled(*entity.Entity, entity.Body)                             {}
-func (Quiet) Blasting(*entity.Entity) bool                                   { return true }
-func (Quiet) Boosting(*Player, *entity.Entity, item.Stack, bool, *bool) bool { return true }
-func (Quiet) Resting(_ *Player, _ geom.BlockPos, how BedResult) BedResult    { return how }
+func (Quiet) Targeting(*entity.Entity, **entity.Entity, Aim) bool                 { return true }
+func (Quiet) Bending(_, _ *entity.Entity, _ *BowShot) bool                        { return true }
+func (Quiet) Splashing(*entity.Entity, []Splash) bool                             { return true }
+func (Quiet) Consuming(*Player, *item.Stack, bool, **item.Stack) bool             { return true }
+func (Quiet) Cracking(_, _ *entity.Entity, _ *float32) bool                       { return true }
+func (Quiet) Rolls() bool                                                         { return false }
+func (Quiet) Rolled(*entity.Entity, entity.Body)                                  {}
+func (Quiet) Blasting(*entity.Entity) bool                                        { return true }
+func (Quiet) Boosting(*Player, *entity.Entity, item.Stack, bool, *bool) bool      { return true }
+func (Quiet) Resting(_ *Player, _ geom.BlockPos, how BedResult, _ bool) BedResult { return how }
 func (Quiet) Placing(*Player, *entity.Entity, geom.BlockPos, geom.Face, bool, item.Stack) bool {
 	return true
 }

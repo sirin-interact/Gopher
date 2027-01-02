@@ -60,7 +60,7 @@ func TestSummonedSpiders(t *testing.T) {
 			b.exit(e, entity.Discarded)
 		}
 		farmShare(t, "summoned spiders with a rider", ridden, births, spiderRiders)
-		farmShare(t, "summoned spiders with an effect", charmed, births, spiderCharms*float64(b.harshness(b.level, geom.BlockPos{Y: 64})))
+		farmShare(t, "summoned spiders with an effect", charmed, births, spiderCharms*float64(b.Harshness(b.level, geom.BlockPos{Y: 64})))
 	})
 }
 
@@ -76,7 +76,7 @@ func TestSpidersOfHardWorlds(t *testing.T) {
 			return e.Logic.(*Mob).Effects()
 		}
 		b.rules.difficulty = hard
-		most := spiderCharms * float64(b.harshness(b.level, geom.BlockPos{Y: 64}))
+		most := spiderCharms * float64(b.Harshness(b.level, geom.BlockPos{Y: 64}))
 		for _, x := range []struct {
 			lot  float64
 			want string

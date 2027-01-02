@@ -63,6 +63,7 @@ type Guardian struct {
 	done bool      // its beam has hurt somebody, or it got hurt, so that it swims away
 	calm int32     // age until which it does not look for prey after that
 	gaze geom.Vec3 // where it looks while it swims
+	lit  bool      // a plugin has lit its beam before its time
 }
 
 func (*Guardian) load(*Entities, *entity.Entity, *nbt.Compound) {}
@@ -184,6 +185,9 @@ func guardianActs(t *thought) {
 		t.b.Rot = turned(geom.Rot{Yaw: float32(360 * t.m.mind.dice.share())})
 		t.b.HeadYaw = t.b.Rot.Yaw
 	}
+	if x.lit && !guardianAble(t) {
+		t.plan(deed{do: guardianLocks})
+	}
 	swims := t.walking() && t.m.fluids.Water > 0
 	if swims {
 		x.gazes(t)
@@ -203,14 +207,16 @@ func guardianStirs(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x.show(s, e)
 }
 
-// guardianBeams lets a guardian aim at its prey, as far away as it hunts, until its beam hurts. Nobody may come in between.
+// guardianAble reports whether a guardian can aim at its prey, as far away as it hunts. Nobody may come in between.
+func guardianAble(t *thought) bool {
+	o, reach := t.prey(), t.sight()
+	return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
+}
+
+// guardianBeams lets a guardian aim at its prey until its beam hurts.
 func guardianBeams(rank int8, charge int32, magic float32) goal {
-	able := func(t *thought) bool {
-		o, reach := t.prey(), t.sight()
-		return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
-	}
 	return goal{name: "guardian_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if !able(t) {
+		if !guardianAble(t) {
 			return false
 		}
 		t.halt()
@@ -220,7 +226,7 @@ func guardianBeams(rank int8, charge int32, magic float32) goal {
 			x.turn = mostHeadTurn
 		}
 		return true
-	}, stay: func(t *thought) bool { return t.m.mind.target == t.m.Nature.(*Guardian).whom && able(t) }, run: func(t *thought) {
+	}, stay: func(t *thought) bool { return t.m.mind.target == t.m.Nature.(*Guardian).whom && guardianAble(t) }, run: func(t *thought) {
 		x, o := t.m.Nature.(*Guardian), t.prey()
 		if o == nil || o.ID != x.whom || x.aims <= 0 {
 			return
@@ -237,15 +243,12 @@ func guardianBeams(rank int8, charge int32, magic float32) goal {
 			t.plan(deed{do: guardianHurts, other: o.ID, n: magic})
 			t.forgets()
 		}
-	}, end: func(t *thought) {
-		if t.m.Nature.(*Guardian).aims <= charge {
-			t.plan(deed{do: guardianLocks})
-		}
-	}}
+	}, end: func(t *thought) { t.plan(deed{do: guardianLocks}) }}
 }
 
 // guardianLocks shows at whom the beam points. Without anybody it goes out.
-func guardianLocks(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+func guardianLocks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	m.Nature.(*Guardian).lit = false
 	s.mark(e, "Guardian", "DATA_ID_ATTACK_TARGET", int32(d.other))
 	if d.other != 0 {
 		s.emit(e, "GUARDIAN_ATTACK_SOUND")
