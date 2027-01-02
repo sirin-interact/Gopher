@@ -346,9 +346,6 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 // bringsAlong tells of those who ride on something that goes to another place. When that is in another level it returns them, and they have got off.
 func (s *Entities) bringsAlong(e *entity.Entity, to Place, cause string) (off []*entity.Entity) {
 	if s.Level(e) == to.Level {
-		if to.Pos == e.Body.Pos {
-			return nil
-		}
 		there := *e
 		there.Body.Pos, there.Body.Rot = to.Pos, to.Rot
 		for _, x := range s.Party(e) {

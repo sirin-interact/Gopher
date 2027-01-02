@@ -58,6 +58,31 @@ func (x *wake) Rolled(e *entity.Entity, from entity.Body) {
 	x.ways = append(x.ways, [2]geom.Vec3{{X: from.Pos.X, Y: float64(from.Rot.Yaw)}, {X: e.Body.Pos.X, Y: float64(e.Body.Rot.Yaw)}})
 }
 
+type gate struct {
+	Quiet
+	to map[entity.ID]geom.Rot
+}
+
+func (x *gate) Teleporting(e *entity.Entity, to *Place, _ string) bool {
+	x.to[e.ID] = to.Rot
+	return true
+}
+
+// TestTeleportsThatOnlyTurn tell plugins of the riders, too.
+func TestTeleportsThatOnlyTurn(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		x, at := &gate{to: map[entity.ID]geom.Rot{}}, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
+		b.env.Listener = x
+		v, e := b.load(t, "minecart", at), b.load(t, "armor_stand", at)
+		b.Mount(e, v)
+		b.Look(e, geom.Rot{Yaw: 10})
+		b.Teleport(v, Place{Level: b.level, Pos: v.Body.Pos, Rot: geom.Rot{Yaw: 90}}, "COMMAND")
+		if len(x.to) != 2 || x.to[v.ID].Yaw != 90 || x.to[e.ID].Yaw != 100 || e.Body.Rot.Yaw != 100 || e.Vehicle != v.ID {
+			t.Errorf("told %v, the rider looks to %v and rides on %d", x.to, e.Body.Rot.Yaw, e.Vehicle)
+		}
+	})
+}
+
 // TestPluginsHearOfTurnedBoats: a boat that somebody puts or turns has gone that way for plugins. Minecarts have not.
 func TestPluginsHearOfTurnedBoats(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
