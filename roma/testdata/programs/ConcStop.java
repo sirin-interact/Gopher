@@ -590,10 +590,11 @@ public class ConcStop {
         });
         waiting.start();
         waitState.await();
-        synchronized (monitor) {
-            monitor.notifyAll();
-        }
-        release.await();
+        do { // it may not wait yet
+            synchronized (monitor) {
+                monitor.notifyAll();
+            }
+        } while (!release.await(5, TimeUnit.MILLISECONDS));
         waiting.join();
         str("interrupt.waitedState", state.get());
         pool.shutdownNow();

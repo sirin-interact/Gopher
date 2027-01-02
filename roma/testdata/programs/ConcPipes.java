@@ -459,6 +459,7 @@ public class ConcPipes {
         ii("scheduled.tasksDropped", late.cancel(false) ? 1 : 0);
         ii("scheduled.lateRan", lateRun.getCount());
         bl("scheduled.isShutdown", exec.isShutdown());
+        exec.awaitTermination(5, TimeUnit.SECONDS);
         ii("scheduled.isTerminated", exec.isTerminated() ? 1 : 0);
 
         ScheduledThreadPoolExecutor fixed = new ScheduledThreadPoolExecutor(1);
