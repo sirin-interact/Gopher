@@ -68,6 +68,7 @@ const (
 	components  = "minecraft:data_component_type"
 	entityTypes = "minecraft:entity_type"
 	itemTypes   = "minecraft:item"
+	fluids      = "minecraft:fluid"
 )
 
 func (s *Entities) findKnown() (known, error) {

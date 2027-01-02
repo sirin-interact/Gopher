@@ -246,11 +246,11 @@ func TestSoilAfterTagChange(t *testing.T) {
 		t.Fatalf("before: %g", got)
 	}
 	tags := maps.Clone(d.AllTags())
-	blocks := maps.Clone(tags["minecraft:block"])
+	blocks := d.Tags["minecraft:block"] // as if the version had these tags
 	stone := d.ID("minecraft:block", "minecraft:stone")
 	blocks["minecraft:grows_crops"] = []registry.ID{stone}
 	blocks["minecraft:prevents_nearby_leaf_decay"] = []registry.ID{stone}
-	blocks["minecraft:blocks_fluid_flow"] = []registry.ID{}
+	blocks["minecraft:washed_away_by_fluids"] = []registry.ID{stone}
 	if s.l.fromLog(s.state("stone")) != farFromLog || !s.b.rates[s.state("stone")].dam {
 		t.Fatal("expected stone to stop water but not leaf decay")
 	}

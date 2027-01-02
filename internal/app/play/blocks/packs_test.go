@@ -249,7 +249,7 @@ func TestNamesExist(t *testing.T) {
 			for _, word := range groups.Field(i).Interface().(block.Set) {
 				empty = empty && word == 0
 			}
-			if empty {
+			if empty && groups.Type().Field(i).Name != "HoldsSpawn" { // which names fluids only
 				t.Errorf("no block belongs to %s", groups.Type().Field(i).Name)
 			}
 		}

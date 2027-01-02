@@ -53,7 +53,7 @@ func (f *petFinds) fill(s *Entities) {
 	f.foxPrey, f.foxFish = of("Chicken", "Rabbit", "Turtle"), of("Cod", "Salmon", "TropicalFish")
 	f.llamas, f.foxFears = of("Llama"), of("Wolf", "PolarBear")
 	f.foxSpares = of("Dolphin", "Goat", "IronGolem", "Bee", "Rabbit", "Slime", "MagmaCube", "Hoglin", "Zoglin")
-	if _, known := s.data.TagsOf(damageTypes)["minecraft:no_wolf_retaliation"]; known {
+	if s.data.Knows(damageTypes, "minecraft:no_wolf_retaliation") {
 		f.cubes = []registry.ID{s.Types.ID("minecraft:sulfur_cube")}
 	}
 	f.turtle, f.maxHealth = s.Types.ID("minecraft:turtle"), s.known.maxHealth
@@ -383,7 +383,7 @@ func (s *Entities) petDyes(c *click, tag key.Key) bool {
 
 // petDye returns the color that an item gives to collars, or None.
 func (s *Entities) petDye(st item.Stack, tag key.Key) registry.ID {
-	if list, named := s.data.TagsOf(itemTypes)[tag]; st.Count <= 0 || named && !contains(list, st.Item) {
+	if st.Count <= 0 || s.data.Knows(itemTypes, tag) && !s.data.Tagged(itemTypes, tag, st.Item) {
 		return registry.None
 	}
 	return s.data.Items[st.Item].Dye

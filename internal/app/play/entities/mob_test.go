@@ -567,7 +567,7 @@ func TestNothingMovesTheStill(t *testing.T) {
 		m.Still = true
 		b.put("cow", 0.7, y, 0.5)
 		b.Hurt(cow, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
-		b.shove(cow, p.Entity, 2)
+		b.shove(cow, p.Entity, 2, ShovedByHit)
 		b.pass(100)
 		equal(t, "place", cow.Body.Pos, geom.Vec3{X: 0.5, Y: y, Z: 0.5})
 		equal(t, "health", m.Health, float32(9))
