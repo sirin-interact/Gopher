@@ -1322,8 +1322,10 @@ func (e *emitter) barrier(old func()) {
 	c.Mem(w.I32Load, markingAt)
 	c.Begin(w.If, w.Void)
 	old()
+	c.Begin(w.If, w.Void) // mostly it is null
+	old()                 // when it is another one by now, whoever has written that has recorded the first
 	c.With(w.Call, hostPre)
-	c.Op(w.End)
+	c.Op(w.End, w.End)
 }
 
 // subclass pushes whether the class a is the class b or below it. With the highest bit set, b is an array class and a has to fit into it.

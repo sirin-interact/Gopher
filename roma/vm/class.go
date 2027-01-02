@@ -158,7 +158,8 @@ type Method struct {
 type tuned struct {
 	contexts atomic.Pointer[[][]int32] // handlers by context, as the code knows them
 	refused  atomic.Bool
-	resumed  atomic.Int32                     // how often the code had to go back to the interpreter
+	resumed  atomic.Int32                     // how often the code had to go back to the interpreter since it is made
+	remade   atomic.Int32                     // how often it was made again for that
 	asked    bool                             // guarded by jit.mu
 	osr      map[int32]uint32                 // the same: slots of code that begins at a loop, by word, 0 while it is made
 	loops    atomic.Pointer[map[int32]uint32] // the last complete copy of osr

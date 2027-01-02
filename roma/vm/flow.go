@@ -143,6 +143,7 @@ var errShape = errors.New("the method has a shape that is not compiled")
 
 // analyse finds blocks, kinds and liveness. osr is the word of a loop where the code begins, or -1.
 func analyse(m *Method, c *Code, osr int32) (*flow, error) {
+	m.Class.VM.early(m, c)
 	insts, err := op.Scan(m.Info.Bytecode())
 	if err != nil {
 		return nil, err

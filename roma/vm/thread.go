@@ -127,6 +127,9 @@ func (t *Thread) enter(m *Method, sp uint32) bool {
 	}
 	locals := sp - uint32(m.Args)*8
 	if m.Access&(AccNative|AccAbstract) != 0 {
+		if m.calls++; m.calls == t.VM.jit.hot {
+			t.VM.jit.wanted(m)
+		}
 		return t.native(m, locals, sp)
 	}
 	c := m.code.Load()

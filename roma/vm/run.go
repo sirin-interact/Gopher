@@ -518,7 +518,7 @@ func (j *jit) compile(k job) (err error) {
 	}()
 	m := k.m
 	c := m.code.Load()
-	if c == nil || !compilable(m) {
+	if !m.IsNative() && (c == nil || !compilable(m)) {
 		return errShape
 	}
 	mod := &w.Module{}
@@ -527,7 +527,12 @@ func (j *jit) compile(k job) (err error) {
 	}
 	mod.ImportMemory("roma", "memory", memPages, memPages)
 	mod.ImportTable("roma", "table", tableSize, tableSize)
-	fn, err := j.vm.compile(mod, m, c, k.osr)
+	fn, err := uint32(0), error(nil)
+	if m.IsNative() {
+		fn, err = j.vm.wrap(mod, m)
+	} else {
+		fn, err = j.vm.compile(mod, m, c, k.osr)
+	}
 	if err != nil {
 		return err
 	}
@@ -549,6 +554,10 @@ func (j *jit) compile(k job) (err error) {
 		return err
 	}
 	j.Compiled.Add(1)
+	if u := m.tune(); k.again {
+		u.remade.Add(1)
+		u.resumed.Store(0)
+	}
 	if j.vm.Trace != nil {
 		j.vm.Trace(fmt.Sprintf("compile %s %d", m, k.osr))
 	}
@@ -831,8 +840,8 @@ func (j *jit) constants() []Ref {
 // back counts how often the code of a method could not go on. When that was often, parts of the method are resolved by now and the code is
 // made again.
 func (j *jit) back(m *Method) {
-	n := m.tune().resumed.Add(1)
-	if n != 50 && n != 2000 && n != 50000 {
+	u := m.tune()
+	if u.resumed.Add(1) != 50<<min(2*u.remade.Load(), 20) { // since the code is made
 		return
 	}
 	j.mu.Lock()

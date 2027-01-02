@@ -66,7 +66,7 @@ func (t *Thread) slow(f *Frame, w uint64) bool {
 			t.Throw("java/lang/IncompatibleClassChangeError", "Expected non-static field "+d.Class.External()+"."+d.Name)
 			return false
 		}
-		if o == op.Putfield && !t.mayWrite(f.M, d, "<init>") {
+		if o == op.Putfield && !t.mayWrite(f.M, d, "<init>") || !t.Link(d.Class) { // where it is, is known after that, and the object may be null
 			return false
 		}
 		return again(quickField(d, o == op.Putfield, false), 0, d.Offset)
@@ -157,6 +157,9 @@ func (t *Thread) link(f *Frame, c *Class, i uint16, o uint16, again func(uint16,
 			want = "static"
 		}
 		t.Throw("java/lang/IncompatibleClassChangeError", "Expected "+want+" method '"+m.signature(true)+"'")
+		return false
+	}
+	if !t.Link(m.Class) { // its place in the table is known after that
 		return false
 	}
 	switch {
