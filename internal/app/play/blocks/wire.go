@@ -370,8 +370,15 @@ func insideString(l *level, p pos, s state, e being) {
 	if t.Is(s, block.Powered) || !entity.Overlap(block.Placed(l.stringArea(p, s), p), e.Body.Box()) || !l.b.env.Beings.Describe(e).Weighs {
 		return
 	}
-	if !t.Is(s, block.Attached) || l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
-		l.pressString(p, s, true)
+	if !t.Is(s, block.Attached) || l.b.env.Listener.Triggering(e, l.place(p, s)) {
+		l.pluckString(p)
+	}
+}
+
+// pluckString presses a string that a listener may have pressed or taken away since.
+func (l *level) pluckString(p pos) {
+	if s := l.get(p); l.kind(s).is(tripwire) {
+		l.pressString(p, l.b.table.Put(s, block.Powered, false), true)
 	}
 }
 
@@ -397,8 +404,8 @@ func (l *level) pluck(p pos, e being, from, to geom.Vec3) {
 		return
 	}
 	at := l.place(p, s)
-	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && (!l.b.table.Is(s, block.Attached) || hears.Triggering(e, at)) && l.get(p) == s {
-		l.pressString(p, s, true)
+	if (l.b.hot&Insides == 0 || hears.Crossing(e, at)) && (!l.b.table.Is(s, block.Attached) || hears.Triggering(e, at)) {
+		l.pluckString(p)
 	}
 }
 

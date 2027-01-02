@@ -177,7 +177,9 @@ func (l *level) weigh(p pos, s state) {
 	}
 	now = l.current(p, s, old, now)
 	if l.get(p) != s {
-		return
+		if s = l.get(p); l.kind(s) != k {
+			return
+		}
 	}
 	if now != old {
 		next := t.Put(s, block.Powered, now > 0)
