@@ -365,13 +365,18 @@ func (x *Index) Within(box geom.AABB, visit func(*Entity) bool) {
 // askers is how many of the common type have to be in a crowded chunk for Ready to pay off.
 const askers = 4
 
-// Ready prepares the chunk of an entity for Near, if that is crowded and some of the common type are there, who may all ask. It is for the
-// tick goroutine at a time when no worker reads the store.
-func (x *Index) Ready(id ID) {
+// Ready prepares those crowded chunks for Near in which some of the common type are, who may all ask. It is for the tick goroutine at a
+// time when no worker reads the store.
+func (x *Index) Ready() {
 	x.settle()
-	if c := x.ids[id].cell; c != nil && c.stamp != x.stamp && len(c.ents) >= crowd && len(c.ents)-len(c.rest) >= askers {
-		c.stamp = x.stamp
-		c.now = c.lay(&c.spots, c.now)
+	if x.Count(x.Common) < askers {
+		return
+	}
+	for _, c := range x.list {
+		if len(c.ents) >= crowd && len(c.ents)-len(c.rest) >= askers && c.stamp != x.stamp {
+			c.stamp = x.stamp
+			c.now = c.lay(&c.spots, c.now)
+		}
 	}
 }
 

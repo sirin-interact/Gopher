@@ -195,6 +195,52 @@ func TestBiomeAndClothes(t *testing.T) {
 	}
 }
 
+// A look at the place of a player is left to the tick goroutine when it meets something, or asks for more than the place and the clothes.
+func TestIdleLooksAtPlaces(t *testing.T) {
+	person := func(predicate string) string {
+		return `{"type":"minecraft:entity_properties","entity":"this","predicate":` + predicate + `}`
+	}
+	desert, plains := person(`{"location":{"biomes":"desert"}}`), person(`{"location":{"biomes":"plains"}}`)
+	for about, x := range map[string]struct {
+		player      string
+		idles, fits bool
+	}{
+		"another biome":        {desert, true, false},
+		"this biome":           {plains, false, true},
+		"another dimension":    {person(`{"location":{"dimension":"the_nether"}}`), true, false},
+		"this dimension":       {person(`{"location":{"dimension":"overworld"}}`), false, true},
+		"no structure":         {person(`{"location":{"structures":[]}}`), true, false},
+		"too low":              {person(`{"location":{"position":{"y":{"min":70}}}}`), true, false},
+		"another floor":        {person(`{"stepping_on":{"block":{"blocks":"glass"}}}`), true, false},
+		"no boots":             {person(`{"equipment":{"feet":{"items":"leather_boots"}},"stepping_on":{"block":{"blocks":"stone"}}}`), true, false},
+		"not in a desert":      {`{"type":"minecraft:inverted","term":` + desert + `}`, false, true},
+		"not in the plains":    {`{"type":"minecraft:inverted","term":` + plains + `}`, true, false},
+		"one of both":          {`{"type":"minecraft:any_of","terms":[` + desert + `,` + plains + `]}`, false, true},
+		"both":                 {`{"type":"minecraft:all_of","terms":[` + plains + `,` + desert + `]}`, true, false},
+		"chance":               {`{"type":"minecraft:random_chance","chance":0}`, false, false},
+		"chance in the plains": {`{"type":"minecraft:all_of","terms":[` + plains + `,{"type":"minecraft:random_chance","chance":0}]}`, false, false},
+		"flags":                {person(`{"flags":{"is_on_fire":true}}`), false, false},
+		"many":                 {person(`{"equipment":{"feet":{"items":"egg","count":{"min":9}}}}`), false, false},
+	} {
+		s := noticing(t, map[string][2]string{"here": {"location", `{"player":` + x.player + `}`}}, nil)
+		here := land{s.blocks, s.level.Dim.NewColumn(geom.ChunkPos{})}
+		s.level.Blocks = here
+		here.become(s.data.ID("minecraft:worldgen/biome", "minecraft:plains"))
+		p := s.enter("Alice")
+		s.turns(3, p)
+		s.idle = 0
+		s.turns(placeEvery, p)
+		if (s.idle == placeEvery) != x.idles {
+			t.Errorf("%s: %d of %d turns were idle", about, s.idle, placeEvery)
+		}
+		if x.fits {
+			s.expect(p, about, "here")
+		} else {
+			s.expect(p, about)
+		}
+	}
+}
+
 func (s *scene) savedEntrance(p *person) []any {
 	if l, _ := p.Kept().List("entered_nether_pos"); l.Len() > 0 {
 		return l.Items
@@ -554,7 +600,7 @@ func TestEffects(t *testing.T) {
 		"up":     {"levitation", `{"distance":{"y":{"min":5}}}`}, "long": {"levitation", `{"duration":{"min":3}}`},
 	}, func(e *Env) {
 		e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
-		e.Ailing = func(*entities.Player) bool { return len(works) > 0 }
+		e.Ailing = func(*entities.Player) int { return len(works) }
 	})
 	p := s.enter("Alice")
 	speed, lift := s.data.ID("minecraft:mob_effect", "minecraft:speed"), s.data.ID("minecraft:mob_effect", "minecraft:levitation")
@@ -596,6 +642,60 @@ func TestEffects(t *testing.T) {
 	s.expect(p, "without speed", "changed")
 }
 
+// Effects that only last on, and the time after a death, leave nothing to do for the tick goroutine.
+func TestIdleWithEffects(t *testing.T) {
+	works := map[registry.ID]Effect{}
+	s := noticing(t, map[string][2]string{"changed": {"effects_changed", ""}}, func(e *Env) {
+		e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
+		e.Ailing = func(*entities.Player) int { return len(works) }
+	})
+	p := s.enter("Alice")
+	speed, haste, lift := s.data.ID("minecraft:mob_effect", "minecraft:speed"), s.data.ID("minecraft:mob_effect", "minecraft:haste"), s.data.ID("minecraft:mob_effect", "minecraft:levitation")
+	passes := func(about string, want int) {
+		t.Helper()
+		s.idle = 0
+		for range 10 {
+			for id, x := range works {
+				if x.Ticks > 0 {
+					x.Ticks--
+					works[id] = x
+				}
+			}
+			s.turns(1, p)
+		}
+		if s.noticed(p); s.idle != want {
+			t.Errorf("%s: %d of 10 turns were idle, want %d", about, s.idle, want)
+		}
+	}
+	s.turns(3, p)
+	passes("nothing", 10)
+	works[speed] = Effect{Ticks: -1}
+	s.turns(3, p)
+	s.noticed(p)
+	passes("speed for ever", 10)
+	works[haste] = Effect{Ticks: 500}
+	s.turns(3, p)
+	s.noticed(p)
+	passes("haste for a while, too", 10)
+	works[haste] = Effect{Ticks: entities.RemindsEvery + 4}
+	s.turns(3, p)
+	s.noticed(p)
+	passes("haste that clients hear of again", 9)
+	works[lift] = Effect{Ticks: 500}
+	s.turns(3, p)
+	s.noticed(p)
+	passes("levitation", 0)
+	clear(works)
+	s.turns(3, p)
+	s.noticed(p)
+	s.beings.SetHealth(p.Entity, 0)
+	s.turns(1, p)
+	passes("after its death", 10)
+	s.beings.SetHealth(p.Entity, 20)
+	s.turns(3, p)
+	passes("alive again", 10)
+}
+
 // The source of a change is whoever gave the effect, and nobody when it ends.
 func TestGiversOfEffects(t *testing.T) {
 	works := map[registry.ID]Effect{}
@@ -603,7 +703,7 @@ func TestGiversOfEffects(t *testing.T) {
 		"changed": {"effects_changed", ""}, "cow": {"effects_changed", `{"source":{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}}`}, "self": {"effects_changed", `{"source":{"type":"entity_properties","entity":"this","predicate":{"type":"player"}}}`},
 	}, func(e *Env) {
 		e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
-		e.Ailing = func(*entities.Player) bool { return len(works) > 0 }
+		e.Ailing = func(*entities.Player) int { return len(works) }
 	})
 	p, cow := s.enter("Alice"), s.spawn("cow", 1, 64, 1)
 	speed := s.data.ID("minecraft:mob_effect", "minecraft:speed")
@@ -786,7 +886,7 @@ func TestLookIsCheap(t *testing.T) {
 	s.turns(1, p)
 	s.idle = 0
 	s.turns(placeEvery, p)
-	if s.idle != placeEvery-1 {
+	if s.idle != placeEvery {
 		t.Errorf("%d of %d turns were idle", s.idle, placeEvery)
 	}
 }

@@ -3,6 +3,7 @@ package progress
 import (
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -185,6 +186,7 @@ func (s *scene) turn(p *person) {
 		return
 	}
 	before, heard, blown := *st, len(p.got), entities.Blown{}
+	before.watch.effects = slices.Clone(before.watch.effects)
 	if p.Blown != nil {
 		blown = *p.Blown
 	}

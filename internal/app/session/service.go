@@ -234,7 +234,7 @@ type Service struct {
 	turns     []*Player
 	strolls   []stroll // by turn
 	follows   bool     // the workers leave moves that reach the event threshold to Run
-	tickEnds  bool     // likewise for the end of a client's tick
+	tickEnds  bool     // somebody wants to hear of the end of a client's tick
 	static    []*buf.Frame
 	said      said
 }
@@ -468,11 +468,11 @@ func (s *Service) Items(t *tick.Tick) int {
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	s.strolls = append(s.strolls[:0], make([]stroll, len(s.turns))...)
+	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	if !s.opt.Game.Strolls() {
 		return 0
 	}
 	s.follows = s.events.Follows()
-	s.tickEnds = s.events.ClientTicks() || s.handlers[reflect.TypeFor[in.TickEnd]()] != nil
 	return (len(s.turns) + playersPerItem - 1) / playersPerItem
 }
 
@@ -483,7 +483,7 @@ func (s *Service) Run(*tick.Tick) {
 		}
 	}
 	for i, p := range s.turns {
-		if !p.gone && !s.strolls[i].done {
+		if !s.strolls[i].done && !p.gone {
 			p.turn()
 		}
 	}

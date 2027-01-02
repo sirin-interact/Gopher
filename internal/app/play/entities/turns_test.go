@@ -35,6 +35,26 @@ func (s *Entities) tickPlayers(tk *tick.Tick) {
 	x.Run(tk)
 }
 
+// turnShoulders is the system as the engine runs it. It checks that nobody is left out to whom something happens.
+func (s *Entities) turnShoulders() {
+	x := perches{s}
+	for i := range x.Items(nil) {
+		x.Ahead(nil, 0, i)
+	}
+	for i, p := range s.turn {
+		if !s.quiet[i] || !alive(p.Entity) {
+			continue
+		}
+		dirt, wait := p.MetaDirt, p.StingerCooldown
+		p.MetaDirt = 0
+		if s.tickShoulders(p) || p.MetaDirt != 0 || p.StingerCooldown != wait {
+			panic("something happens on shoulders that seemed to be bare")
+		}
+		p.MetaDirt = dirt
+	}
+	x.Run(nil)
+}
+
 var quietTurns int
 
 func (s *Entities) idlesLikeAll(p *Player) bool {
@@ -84,6 +104,21 @@ func TestNothingHappensToMostPlayers(t *testing.T) {
 	quiet("sneaking on", true, nil)
 	quiet("getting up", false, func() { b.SetSneaking(p, false) })
 	quiet("a wound", false, func() { b.Hurt(p.Entity, b.Damage(cactus), 3) })
+	quiet("a wound that heals later", true, nil)
+	p.Food.Saturation = 5
+	quiet("tired after a good meal", true, func() { p.Food.Exhaustion = hungerStep + 0.5 })
+	equal(t, "food after that", [2]float32{p.Food.Exhaustion, p.Food.Saturation}, [2]float32{0.5, 4})
+	p.Food.Saturation = 1
+	quiet("tired and hungry", false, func() { p.Food.Exhaustion = hungerStep + 0.5 })
+	p.Food = fed
+	quiet("a push that nobody else feels", true, func() { p.sway.vel = geom.Vec3{X: 0.2} })
+	if x := p.sway.vel.X; x <= 0 || x >= 0.2 {
+		t.Errorf("the push goes on with %v", x)
+	}
+	cow := b.Spawn(b.level, b.Types.ID("minecraft:cow"), plus(p.Body.Pos, geom.Vec3{X: 0.9}), Summoned)
+	bodyOf(cow).Still = true
+	quiet("a push towards a cow", false, func() { p.sway.vel = geom.Vec3{X: 0.4} })
+	b.exit(cow, entity.Discarded)
 	quiet("a thing at its feet", false, func() {
 		b.pass(400)
 		b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, b.stack("stone", 1), 0)

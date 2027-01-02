@@ -16,26 +16,34 @@ const playersPerItem = 32
 
 func (turns) Name() string { return "players" }
 
-func (x turns) Items(*tick.Tick) int {
+func (x turns) Items(t *tick.Tick) int {
 	s := x.s
+	s.frozen = t.Still
 	for _, r := range s.rooms {
 		if r != nil {
-			r.feasts, r.around = s.env.Rules.Difficulty(r.Level) == peaceful && s.rule(r.Level, regeneration), s.mostAround(r)
+			r.heals, r.around = s.rule(r.Level, regeneration), s.mostAround(r)
+			r.feasts = r.heals && s.env.Rules.Difficulty(r.Level) == peaceful
+			r.ents.Ready()
 		}
 	}
+	return s.shareTurns()
+}
+
+// shareTurns begins a system in which the workers first look for the players to whom nothing happens. It returns the number of items.
+func (s *Entities) shareTurns() int {
 	s.turn = append(s.turn[:0], s.players...)
-	for _, p := range s.turn {
-		if r := s.roomOf(p.Entity); r != nil {
-			r.ents.Ready(p.ID)
-		}
-	}
 	s.quiet = append(s.quiet[:0], make([]bool, len(s.turn))...)
 	return (len(s.turn) + playersPerItem - 1) / playersPerItem
 }
 
+// turnsOf returns which turns an item has.
+func (s *Entities) turnsOf(item int) (from, to int) {
+	return item * playersPerItem, min((item+1)*playersPerItem, len(s.turn))
+}
+
 func (x turns) Ahead(_ *tick.Tick, n, item int) {
 	s, w := x.s, &x.s.workers[n]
-	for i := item * playersPerItem; i < min((item+1)*playersPerItem, len(s.turn)); i++ {
+	for i, to := s.turnsOf(item); i < to; i++ {
 		if p := s.turn[i]; alive(p.Entity) {
 			r := s.roomOf(p.Entity)
 			w.enter(s, r)
@@ -44,9 +52,8 @@ func (x turns) Ahead(_ *tick.Tick, n, item int) {
 	}
 }
 
-func (x turns) Run(t *tick.Tick) {
+func (x turns) Run(*tick.Tick) {
 	s := x.s
-	s.frozen = t.Still
 	for i, p := range s.turn {
 		if !s.quiet[i] && alive(p.Entity) {
 			s.tickPlayer(s.roomOf(p.Entity), p)
@@ -73,9 +80,14 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	if slices.ContainsFunc(p.pauses, func(x pause) bool { return x.until <= now }) {
 		return false
 	}
-	food := &p.Food
-	if food.Exhaustion > hungerStep || food.Level <= 0 || p.Health < float32(p.Value(k.maxHealth)) || r.feasts && now%peacefulFeed == 0 {
+	food, digested, tired := &p.Food, int32(0), p.Food.Exhaustion > hungerStep
+	if tired && food.Saturation <= 1 || r.feasts && now%peacefulFeed == 0 {
 		return false
+	}
+	if wait, _ := s.digestion(p, r.heals); wait != 0 {
+		if digested = food.timer + 1; digested >= wait {
+			return false
+		}
 	}
 	if !p.levelTold.known || p.levelTold.level != p.XP.Level || p.combat.ends(now) || p.lent || p.lending || p.stale() || !p.informed() {
 		return false
@@ -95,11 +107,15 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 		return false
 	}
 	f := s.feel(sp, newWay(e.Body.Size, e.Body.Pos, e.Body.Pos, geom.Vec3{}), l.Fallen)
-	if f.noticed = false; f != (felt{}) || e.Body.OnGround && !sneaks && s.heat(sp, e.Body.Pos) > 0 || s.finds(r, p) || s.jostled(r, p) || p.Mode != Spectator && s.cramped(r, p.Entity, e.Body.Box(), r.around) || !e.Posed && !s.fits(sp, p, pose) {
+	if f.noticed = false; f != (felt{}) || e.Body.OnGround && !sneaks && s.heat(sp, e.Body.Pos) > 0 || s.finds(r, p) || p.Mode != Spectator && s.cramped(r, p.Entity, e.Body.Box(), r.around) || !e.Posed && !s.fits(sp, p, pose) {
+		return false
+	}
+	next, alone := s.swaysAlone(sp, r, p)
+	if !alone {
 		return false
 	}
 
-	e.Age = now
+	e.Age, p.sway = now, next
 	if p.orbPause > 0 {
 		p.orbPause--
 	}
@@ -116,7 +132,10 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	p.rests()
 	p.swung++
 	p.coastAtRest(k)
-	food.timer = 0
+	if food.timer = digested; tired {
+		food.Exhaustion -= hungerStep
+		food.Saturation--
+	}
 	return true
 }
 

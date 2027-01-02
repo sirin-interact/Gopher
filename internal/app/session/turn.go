@@ -111,7 +111,9 @@ func (p *Player) handle(m in.Message) {
 		p.move(m)
 		return
 	case in.TickEnd:
-		p.walk.steps = 0
+		if p.walk.steps = 0; !p.s.tickEnds {
+			return
+		}
 		if p.s.events.ClientTick(p); !p.gone {
 			p.pass(m)
 		}
