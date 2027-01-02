@@ -106,6 +106,7 @@ public record BuiltIns(List<AddedBlock> blocks, List<AddedItem> items) {
             }
             newItems.add(new AddedItem(nameOf(itemTable, item), base.id(), block, stack));
         }
+        data.palettes = ChunkPalettes.added(values, states, stateCount, newBlocks);
         Bridges.reserveStates(stateCount);
         return new BuiltIns(List.copyOf(newBlocks), List.copyOf(newItems));
     }

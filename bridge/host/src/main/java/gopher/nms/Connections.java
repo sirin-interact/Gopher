@@ -154,7 +154,11 @@ public final class Connections implements PacketLoop.Sorter {
         return id == delimiter ? Boundary.DELIMITER : id == leavePlay ? Boundary.LEAVE_PLAY : Boundary.NONE;
     }
 
-    private static int firstVarInt(ByteBuf bytes) {
+    ChunkPalettes palettes() {
+        return hollow.data().palettes;
+    }
+
+    static int firstVarInt(ByteBuf bytes) {
         int value = 0;
         int at = bytes.readerIndex();
         for (int shift = 0; shift < 35 && at < bytes.writerIndex(); shift += 7) {

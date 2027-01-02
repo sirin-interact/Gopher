@@ -48,6 +48,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private Protocols.Phase inbound;
     private Protocols.Phase outbound;
     private ChunkDictionary.Offer offered;
+    private ChunkPalettes palettes;
     private boolean diverted;
     /** Packets of the core come through here. Until then it has some that those of plugins must not overtake. */
     private boolean passing;
@@ -150,6 +151,14 @@ final class PlayerConnection implements PlayerChannel.Wire {
         if (outbound == null) {
             packet.release();
             return;
+        }
+        if (palettes != null && palettes.isChunk(packet)) {
+            try {
+                palettes.convert(packet, true);
+            } catch (RuntimeException e) {
+                packet.release();
+                throw e;
+            }
         }
         offered = offer;
         if (!inBundle) {
@@ -302,6 +311,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     /** The official encoder changes its phase by the packets it sees, but most pass here as bytes. */
     private void outbound(Protocols.Phase phase) {
         outbound = phase;
+        palettes = phase == connections.protocols().play ? connections.palettes() : null;
         channel.flush();
         if (channel.direct().get("encoder") != null) {
             channel.direct().replace("encoder", "outbound_config", (ChannelHandler) create(UNCONFIGURED_OUTBOUND));
@@ -324,6 +334,23 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     @Override
     public void packet(ByteBuf packet) {
+        if (palettes != null && palettes.isChunk(packet)) {
+            if (packet.isReadOnly() || packet.refCnt() > 1) {
+                ByteBuf copy = packet.copy();
+                try {
+                    palettes.convert(copy, false);
+                    forward(copy);
+                } finally {
+                    copy.release();
+                }
+                return;
+            }
+            palettes.convert(packet, false);
+        }
+        forward(packet);
+    }
+
+    private void forward(ByteBuf packet) {
         int method = passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT;
         injected = passing ? injected : System.nanoTime();
         if (line.isEmpty()) {

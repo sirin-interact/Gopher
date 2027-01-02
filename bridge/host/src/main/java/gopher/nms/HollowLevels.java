@@ -8,6 +8,7 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import com.google.common.base.Suppliers;
 import gopher.live.Live;
 import gopher.live.LiveUnsafe;
 import gopher.live.world.HostWorld;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import net.kyori.adventure.key.Key;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
@@ -34,7 +36,7 @@ final class HollowLevels {
     private final OfficialData data;
     private final Object server;
     private final Object store;
-    private final Object containers;
+    private final Supplier<Object> containers;
 
     private record Crowd(int tick, long revision, List<Object> players) {}
 
@@ -64,14 +66,17 @@ final class HollowLevels {
             }
         }
         this.data = data;
-        containers = callStatic(type("world.level.chunk.PalettedContainerFactory"), "create", data.access);
+        // The factory fixes the bit width of direct palettes. Wait for the first world so
+        // the calculation includes the states registered by bootstrappers.
+        containers = Suppliers.memoize(() ->
+                callStatic(type("world.level.chunk.PalettedContainerFactory"), "create", data.access));
         this.server = server;
         this.store = store;
     }
 
     /** What makes the sections of chunks. */
     Object containers() {
-        return containers;
+        return containers.get();
     }
 
     synchronized Object of(World world) {
@@ -142,7 +147,7 @@ final class HollowLevels {
         if (Official.hasField(level.getClass(), "levelStorageAccess")) {
             set(level, "levelStorageAccess", Official.get(server, "storageSource"));
         }
-        set(level, "palettedContainerFactory", containers);
+        set(level, "palettedContainerFactory", containers());
         set(level, "pathTypesByPosCache", create(type("world.level.pathfinder.PathTypeCache")));
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);

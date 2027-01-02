@@ -21,6 +21,8 @@ final class OfficialData {
     final Object access;
     /** The same as a LayeredRegistryAccess. */
     final Object layers;
+    /** Present only when bootstrap increased the width of the direct palette. */
+    volatile ChunkPalettes palettes;
 
     private final int initializers;
 
