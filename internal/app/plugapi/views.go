@@ -883,6 +883,9 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
 	},
+	"dance": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.LetDance(e, number(v, theValue)))
+	},
 	// Whether the beam of a guardian shines now as it should.
 	"shine": func(a *API, e *entity.Entity, v any) (any, error) {
 		return did(a.game.Entities.ShowBeam(e, number(v, theValue) != 0))
