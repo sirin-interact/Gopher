@@ -22,6 +22,11 @@ type charms struct {
 	known        bool
 	landed       bool
 	works        [gearSlots][]loot.Active
+
+	habits []*loot.Habits // of its own, which count for its body
+	block  registry.ID    // in its body, that they are for
+	settle bool           // they have not been asked yet
+	kept   [][]loot.Active
 }
 
 // charm follows a change of what a being wears in a slot.
@@ -37,10 +42,13 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 		l.charms = &charms{}
 	}
 	c, bit := l.charms, uint8(1)<<slot
-	if c.moves|c.ticks == 0 { // nobody has looked where the being is since it wore such a thing last
+	if (moves || ticks) && c.moves|c.ticks == 0 && len(c.habits) == 0 { // nobody has looked where the being is since it wore such a thing last
 		c.known, c.landed = false, false
 	}
 	c.moves, c.ticks, c.fresh, c.works[slot] = c.moves&^bit, c.ticks&^bit, c.fresh&^bit, nil
+	if slot == BodyArmor {
+		clear(c.kept)
+	}
 	if moves {
 		c.moves |= bit
 		c.fresh |= bit
@@ -48,6 +56,18 @@ func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
 	if ticks {
 		c.ticks |= bit
 	}
+}
+
+// dwell gives a being the habits of a block instead of those that it had.
+func (l *Living) dwell(block registry.ID, habits []*loot.Habits) {
+	if len(habits) == 0 && (l.charms == nil || len(l.charms.habits) == 0) {
+		return
+	}
+	if l.charms == nil {
+		l.charms = &charms{}
+	}
+	c := l.charms
+	c.habits, c.block, c.settle, c.kept = habits, block, len(habits) > 0, make([][]loot.Active, len(habits))
 }
 
 // goOn lets what a being still wears work as before, when its data have been read anew. A function of an enchantment may have
@@ -69,6 +89,9 @@ func (l *Living) goOn(was *Living) {
 		}
 		bit := uint8(1) << slot
 		c.works[slot], c.fresh = old.works[slot], c.fresh&^bit|old.fresh&bit
+		if slot == BodyArmor {
+			c.habits, c.block, c.settle, c.kept = old.habits, old.block, old.settle, old.kept
+		}
 		for i := range was.changed {
 			for _, m := range was.changed[i].mods {
 				if m.worn == slot+1 {
@@ -83,7 +106,14 @@ func (l *Living) goOn(was *Living) {
 
 // due reports whether the enchantments of a being have something to do at a place.
 func (c *charms) due(at geom.Vec3) bool {
-	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.walks() && (c.landed || !c.known || c.at != blockAt(at)))
+	return c != nil && (c.ticks != 0 || c.fresh != 0 || c.settle || c.walks() && (c.landed || !c.known || c.at != blockAt(at)))
+}
+
+// stays keeps in mind where a being without any of them is, for those that it gets next.
+func (c *charms) stays(at geom.Vec3) {
+	if !c.walks() && c.ticks == 0 {
+		c.known, c.landed, c.at = true, false, blockAt(at)
+	}
 }
 
 // again lets them ask anew where the being is, which has just come to the ground.
@@ -94,7 +124,7 @@ func (c *charms) again() {
 }
 
 // walks reports whether any of them work where the being is.
-func (c *charms) walks() bool { return c != nil && c.moves != 0 }
+func (c *charms) walks() bool { return c != nil && (c.moves != 0 || len(c.habits) > 0) }
 
 // enchants does so as a tick of a mob begins. Its body has moved since, but the block and the ground from before count.
 func enchants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
@@ -126,8 +156,8 @@ func (s *Entities) enchantAt(r *room, e *entity.Entity, l *Living, at geom.Block
 		return
 	}
 	came := c.landed || c.known && c.at != at || !c.known && e.Age <= 1 // who puts on its first such thing later has not moved
-	fresh := c.fresh
-	c.known, c.landed, c.at, c.fresh = true, false, at, 0
+	fresh, settles := c.fresh, c.settle
+	c.known, c.landed, c.at, c.fresh, c.settle = true, false, at, 0, false
 	var few [4]loot.Deed
 	for slot := range gearSlots {
 		st, deeds := l.Gear[slot], few[:0]
@@ -145,6 +175,19 @@ func (s *Entities) enchantAt(r *room, e *entity.Entity, l *Living, at geom.Block
 				return
 			}
 			s.enact(r, e, &deedOf{deeds[i], e, slot, st})
+		}
+	}
+	for i := 0; i < len(c.habits) && (came || settles) && l.Gear[BodyArmor].Count > 0 && l.Gear[BodyArmor].Item == c.block; i++ {
+		h, deeds := c.habits[i], few[:0]
+		if came && settles {
+			deeds, c.kept[i] = h.Moved(deeds, s.context(e, Occasion{}), c.kept[i])
+		}
+		deeds, c.kept[i] = h.Moved(deeds, s.context(e, Occasion{}), c.kept[i])
+		for j := range deeds {
+			if !s.in(r, e) || l.Dead() || i >= len(c.habits) || c.habits[i] != h {
+				return
+			}
+			s.enact(r, e, &deedOf{deeds[j], e, BodyArmor, l.Gear[BodyArmor]})
 		}
 	}
 }
