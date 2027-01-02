@@ -11,6 +11,8 @@ import (
 // attributes are those of the surroundings that blocks ask for.
 type attributes struct {
 	evaporates, fastLava, anchors, portals, burnsOut, blossoms, creaks, eggs, beds, straws, hives *ambience.Attribute
+
+	still []bool // by dimension type, where the sun does not move
 }
 
 func (b *Blocks) findAttributes() {
@@ -22,6 +24,20 @@ func (b *Blocks) findAttributes() {
 	} {
 		*to = r.Attribute("minecraft:gameplay/" + name)
 	}
+	if types := b.data.Reg["minecraft:dimension_type"]; types != nil {
+		b.says.still = make([]bool, len(types.Keys))
+		for i, about := range types.Values {
+			if about != nil {
+				b.says.still[i], _ = about.Bool("has_fixed_time")
+			}
+		}
+	}
+}
+
+// sunMoves reports whether a level has days and nights. In the end a clock goes on, but the sun does not follow it.
+func (l *level) sunMoves() bool {
+	kind := int(l.Dim.Type)
+	return kind < 0 || kind >= len(l.b.says.still) || !l.b.says.still[kind]
 }
 
 // scene is a place at the present time.
