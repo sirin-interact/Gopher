@@ -131,7 +131,11 @@ func (s *Service) saveRecipes(st *state, c *nbt.Compound) {
 		l.touched = nil
 		l.saved = nbt.NewCompound().Put("recipes", l.names).Put("toBeDisplayed", l.marked)
 		for i, k := range savedStates {
-			l.saved.PutBool(k[0], l.books[i].Open).PutBool(k[1], l.books[i].Filtering)
+			for j, on := range [...]bool{l.books[i].Open, l.books[i].Filtering} {
+				if on {
+					l.saved.PutBool(k[j], true)
+				}
+			}
 		}
 	}
 	c.Put(savedBook, l.saved)

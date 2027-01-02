@@ -22,6 +22,8 @@ const (
 	turnIces   = 140 // the same in powder snow
 	turnLasts  = 300
 	turnsAgain = 20 // ticks until somebody who objected is asked again
+
+	savedIced = "FreezingTime"
 )
 
 // turnFate is what becomes of a being, and the name of the event that lets others hear it.
@@ -93,9 +95,11 @@ func (s *Entities) turnTimes(e *entity.Entity) (names []string) {
 	switch {
 	case iced == registry.None:
 	case info.Is("Zombie"):
-		names = append(names, "FrostbiteConversionTime")
+		names = append(names, "FrostbiteConversionTime", savedIced)
 	default:
-		names = append(names, "StrayConversionTime")
+		if names = append(names, "StrayConversionTime"); s.data.Version.Protocol >= protocol26_3 {
+			names = append(names, savedIced)
+		}
 	}
 	return names
 }

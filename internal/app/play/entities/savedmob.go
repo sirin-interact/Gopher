@@ -102,6 +102,7 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 		}
 	}
 	s.placeOnSeat(e, c)
+	defer s.addUsual(e, c)
 	usual("Air", int16(fullAir))
 	usual("Fire", short(Fire(e)))
 	usual("fall_distance", Fallen(e))
@@ -118,19 +119,19 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	if _, ok := e.Logic.(*Mob); !ok {
 		return c
 	}
-	for _, name := range []string{"PersistenceRequired", "NoAI", "CanPickUpLoot", "LeftHanded"} {
+	for _, name := range []string{"PersistenceRequired", "CanPickUpLoot", "LeftHanded"} {
 		usual(name, int8(0))
 	}
 	if s.Types.Info(e.Type).Is("Zombie") {
 		usual(mayBreak, int8(0))
 	}
-	if s.Types.Info(e.Type).Is("AgeableMob") {
+	if s.aged(e.Type) {
 		usual("Age", int32(0))
-		usual("InLove", int32(0))
+		usual("ForcedAge", int32(0))
 		if s.locks[e.Type] != entity.NoSlot {
 			usual(dandelionLock, int8(0))
 		}
-	} else if s.babies[e.Type] != entity.NoSlot {
+	} else if s.babies[e.Type] != entity.NoSlot && !s.Types.Info(e.Type).Is("AgeableMob") {
 		usual("IsBaby", int8(0))
 	}
 	if x, ok := e.Logic.(*Mob).Nature.(interface{ usual(func(string, any)) }); ok {
